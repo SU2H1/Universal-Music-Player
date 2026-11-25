@@ -31,8 +31,18 @@ through miniaudio (https://github.com/irmen/pyminiaudio), which plays them.
   ``output_info()["bit_perfect"]`` says why.  Since 2.3 the equalizer is not
   bypassed: when it is on, FFmpeg runs it in double precision at the song's
   rate, and the samples it changed get TPDF dither of ±1 LSB of the device's
-  integer format in ``_pull()`` (``_tpdf()``) before they are rounded and
-  clamped; with the equalizer off the output stays bit-exact.
+  integer format in ``_pull()`` before they are rounded and clamped (since 2.5
+  the dither of the setting ``dither``, from ``dither.py``); with the equalizer
+  off the output stays bit-exact.
+
+* ReplayGain, resampling, the output format and dither (2.5): `filter_chain()`
+  assembles a song's FFmpeg filters in the order of the spec (ReplayGain, mono
+  to stereo, the resampler, the equalizer; the DSP chain of item 11 comes after
+  the equalizer), ``set_replaygain()`` / ``set_resampling()`` /
+  ``set_output_format()`` / ``set_dither()`` take the settings, and for an integer
+  device ``_pull()`` turns the floats into integers itself (`_integers()`): exact
+  rounding for samples that are still the file's own, ``dither.Dither`` for
+  everything that was changed.
 
 Nothing here touches Tk: the desktop app polls ``poll()`` for events
 ("advanced", "finished", "error") and ``position()`` for the seek bar.  The
@@ -56,8 +66,11 @@ from typing import Callable, Dict, List, Optional, Tuple
 
 import numpy as np
 
+from . import audioout
 from . import bitperfect as bp
+from . import dither as dither_mod
 from . import eq as eq_mod
+from . import replaygain as rg_mod
 from .probe import _no_window, tool
 
 BACKEND_ENV = "REALHIRES_AUDIO_BACKEND"   # "null": miniaudio's NULL backend (tests, no sound hardware)
@@ -154,14 +167,28 @@ def _first_line(text: str) -> str:
     return line.rstrip(".") + "."
 
 
-def filter_chain(info: SongInfo, out_rate: int, eq_state: Optional[dict]) -> Optional[str]:
-    """The -af chain: mono duplicated to both channels, the resampler when the output
-    runs at another rate, and the equalizer (at the output rate, in double precision)."""
+def filter_chain(info: SongInfo, out_rate: int, eq_state: Optional[dict],
+                 gain: Optional[rg_mod.Applied] = None, quality: str = audioout.DEFAULT_QUALITY) -> Optional[str]:
+    """A song's -af chain.  This is the one place where the stages of the signal path
+    that run inside FFmpeg are put together, in the order of the spec:
+
+    1. ReplayGain (`replaygain.volume_filter()`, the song's first filter);
+    2. a mono song copied to both channels;
+    3. the resampler, when the output runs at another rate (`audioout.resample_filter()`);
+    4. the equalizer (at the output rate, in double precision);
+    5. (2.5 item 11: the DSP chain and the VST adapter go here, after the equalizer).
+
+    The output conversion follows outside FFmpeg's filters: `decode_command()` asks for
+    32-bit float stereo, and the engine applies the volume and, for an integer device,
+    the dither (`Player._integers()`)."""
     parts = []
+    rg_filter = rg_mod.volume_filter(gain)
+    if rg_filter:
+        parts.append(rg_filter)
     if info.channels == 1:
         parts.append("pan=stereo|c0=c0|c1=c0")   # -ac 2 alone would lower a mono song by 3 dB
     if info.rate != out_rate:
-        parts.append(f"aresample={out_rate}" + (":resampler=soxr:precision=28" if has_soxr() else ""))
+        parts.append(audioout.resample_filter(out_rate, quality, has_soxr()))
     eq_chain = eq_mod.ffmpeg_filter(eq_state, out_rate) if eq_state else None
     if eq_chain:
         parts.append("aformat=sample_fmts=dbl")
@@ -172,6 +199,13 @@ def filter_chain(info: SongInfo, out_rate: int, eq_state: Optional[dict]) -> Opt
 def eq_changes(eq_state: Optional[dict], rate: int) -> bool:
     """Whether the equalizer changes the samples at this rate (its FFmpeg chain is not empty)."""
     return bool(eq_state) and eq_mod.ffmpeg_filter(eq_state, rate) is not None  # type: ignore[arg-type]
+
+
+def chain_changes(info: SongInfo, out_rate: int, eq_state: Optional[dict],
+                  gain: Optional[rg_mod.Applied] = None) -> bool:
+    """Whether `filter_chain()` changes the song's samples (ReplayGain, the resampler or
+    the equalizer; a mono song's copy to both channels does not)."""
+    return rg_mod.changes(gain) or (bool(info.rate) and info.rate != out_rate) or eq_changes(eq_state, out_rate)
 
 
 def decode_command(path: str, start: float, out_rate: int, chain: Optional[str],
@@ -197,9 +231,11 @@ def device_samples(block: np.ndarray, fmt: str, channels: int = CHANNELS) -> np.
     round(x * 2^(bits - 1)), clamped (int16 for I16, int32 for I24 and I32), with silent
     extra channels when the device has more than two (as `bitperfect.int_sample()`)."""
     if channels > block.shape[1]:
-        wide = np.zeros((len(block), channels), np.float32)
+        wide = np.zeros((len(block), channels), block.dtype if block.dtype.kind == "i" else np.float32)
         wide[:, :block.shape[1]] = block
         block = wide
+    if block.dtype.kind == "i" and fmt != bp.F32:  # the engine made the integers itself (2.5: dither)
+        return np.ascontiguousarray(block, np.int16 if fmt == bp.I16 else np.int32)
     if fmt == bp.F32:
         return np.ascontiguousarray(block, np.float32)
     top = float(1 << (bp.CONTAINER_BITS[fmt] - 1))
@@ -221,10 +257,10 @@ class _Decoder:
     """One FFmpeg process decoding one song from `start`."""
 
     def __init__(self, info: SongInfo, start: float, out_rate: int, chain: Optional[str],
-                 slow_seek: bool = False, native: bool = False, eq: bool = False):
+                 slow_seek: bool = False, native: bool = False, changed: bool = False):
         self.info, self.start, self.rate, self.chain = info, start, out_rate, chain
         self.slow_seek, self.native = slow_seek, native
-        self.eq = eq  # the chain holds the equalizer: its samples are dithered for an integer device
+        self.changed = changed  # the samples are no longer the file's own: dithered for an integer device
         self.frames = 0
         self._rest = b""
         self.proc = subprocess.Popen(decode_command(info.path, start, out_rate, chain, slow_seek, native),
@@ -297,6 +333,7 @@ class DeviceInfo:
     id: object = None          # the backend's device id (miniaudio cdata), None for the default
     default: bool = False
     rates: List[int] = field(default_factory=list)  # sample rates it runs at natively; [] or 0 = any
+    formats: List[str] = field(default_factory=list)  # sample formats it takes natively; [] = any (2.5)
 
 
 @dataclass
@@ -365,6 +402,11 @@ class Output:
         if not dev.rates or 0 in dev.rates or song_rate in dev.rates:
             return song_rate
         return self.native_rate(dev)
+
+    def normal_formats(self, device: str) -> List[str]:
+        """The sample formats the device takes on the normal path ([]: any), for the
+        setting `output_format` (2.5)."""
+        return list(self.device_for(device).formats)
 
     def exclusive(self, device: str) -> Exclusive:
         """How bit-perfect playback reaches `device` and what it offers there."""
@@ -456,6 +498,22 @@ def _miniaudio_device(ma, fmt: str, channels: int, rate: int, device_id, backend
     return Device()
 
 
+def _native_formats(lib, info) -> List[str]:
+    """The sample formats a miniaudio device runs in natively on the normal path ([]:
+    any, or unknown), without the ones only exclusive mode offers."""
+    names = {int(lib.ma_format_s16): bp.I16, int(lib.ma_format_s24): bp.I24, int(lib.ma_format_s32): bp.I32,
+             int(lib.ma_format_f32): bp.F32}
+    found = set()
+    for k in range(info.nativeDataFormatCount):
+        nd = info.nativeDataFormats[k]
+        if nd.flags & 2:                       # MA_DATA_FORMAT_FLAG_EXCLUSIVE_MODE
+            continue
+        if int(nd.format) not in names:        # ma_format_unknown: any format
+            return []
+        found.add(names[int(nd.format)])
+    return [f for f in bp.FORMATS if f in found]
+
+
 class MiniaudioOutput(Output):
     """A sound device through miniaudio.  `backends` = None: the system's real sound
     systems in miniaudio's order of preference (never the silent NULL backend, unless
@@ -498,7 +556,8 @@ class MiniaudioOutput(Output):
                     rates = sorted({int(info.nativeDataFormats[k].sampleRate)
                                     for k in range(info.nativeDataFormatCount)})
                     out.append(DeviceInfo(ffi.string(info.name).decode("utf-8", "replace"),
-                                          ffi.new("ma_device_id *", info.id), bool(info.isDefault), rates))
+                                          ffi.new("ma_device_id *", info.id), bool(info.isDefault), rates,
+                                          _native_formats(lib, info)))
             self.backend = ctx.backend
             del ctx
         except Exception:  # noqa: BLE001 - no sound system at all: no devices
@@ -791,17 +850,20 @@ class ManualOutput(Output):
     """A pretend device for tests: nothing plays until `pull(n)` asks for frames.
     `rates` are the rates it accepts (empty: any), like a device's native formats;
     `formats` the sample formats it takes for bit-perfect playback (empty: any);
-    `busy`: another program holds it, so bit-perfect playback cannot have it.  `pull()`
+    `busy`: another program holds it, so bit-perfect playback cannot have it;
+    `shared_formats` the formats it takes on the normal path (2.5, empty: any).  `pull()`
     returns what the device gets: float32 frames, or the integers of `fmt`."""
 
     realtime = False
 
     def __init__(self, rates: Optional[List[int]] = None, name: str = "Test output",
-                 formats: Optional[List[str]] = None, busy: bool = False):
+                 formats: Optional[List[str]] = None, busy: bool = False,
+                 shared_formats: Optional[List[str]] = None):
         self.name = name
         self.backend = "manual"
         self.rates = list(rates or [])
         self.formats = list(formats or [])
+        self.shared_formats = list(shared_formats or [])
         self.busy = busy
         self.rate = 0
         self.fmt = bp.F32
@@ -813,7 +875,7 @@ class ManualOutput(Output):
         self._ready: Optional[Callable[[int, float], None]] = None
 
     def devices(self) -> List[DeviceInfo]:
-        return [DeviceInfo(self.name, None, True, list(self.rates))]
+        return [DeviceInfo(self.name, None, True, list(self.rates), list(self.shared_formats))]
 
     def native_rate(self, dev: DeviceInfo) -> int:
         return self.rates[0] if self.rates else 48000
@@ -875,6 +937,7 @@ class _Segment:
     rate: int
     start: Optional[int] = None
     out: Optional["_OutPlan"] = None
+    gain: Optional[rg_mod.Applied] = None   # the ReplayGain it is played with (2.5)
 
 
 @dataclass
@@ -889,6 +952,8 @@ class _OutPlan:
     song: Optional[bp.Song] = None
     access: str = bp.DIRECT
     label: str = ""
+    wanted: str = bp.F32      # the format the setting `output_format` asks for (2.5)
+    fixed: int = 0            # the rate the setting `resample_to` asks for (0: none)
 
     def key(self) -> tuple:
         """Songs with the same key play one after the other on the open device."""
@@ -901,11 +966,22 @@ class _OutPlan:
 
 
 @dataclass
+class _Stages:
+    """How a song is processed on its way to the device: FFmpeg's filter chain, the
+    ReplayGain in it, and whether the samples that come out are still the file's own
+    (`changed` False) or must be dithered for an integer device."""
+    chain: Optional[str] = None
+    gain: Optional[rg_mod.Applied] = None
+    changed: bool = False
+
+
+@dataclass
 class _Prefetch:
     path: str
     info: Optional[SongInfo] = None
     out: Optional[_OutPlan] = None
     chain: Optional[str] = None
+    gain: Optional[rg_mod.Applied] = None
     decoder: Optional[_Decoder] = None
     error: str = ""
     done: threading.Event = field(default_factory=threading.Event)
@@ -942,7 +1018,15 @@ class Player:
         self._out_plan: Optional[_OutPlan] = None   # how the open device was opened
         self._eq = eq_mod.default_state()
         self._eq_timer: Optional[threading.Timer] = None
-        self._rng = np.random.default_rng()       # the TPDF dither (2.3)
+        # 2.5: ReplayGain, resampling, the output format and dither (the settings' defaults)
+        self._rg: Tuple[str, float, bool] = (rg_mod.OFF, 0.0, True)
+        self.loudness: Optional[Callable[[str], Tuple[Optional[rg_mod.Measured], Optional[rg_mod.Measured]]]] = None
+        self._tag_cache: Dict[str, Tuple[Tuple[int, int], rg_mod.TagGain]] = {}
+        self._quality = audioout.DEFAULT_QUALITY
+        self._resample_to = audioout.RESAMPLE_AUTO
+        self._format = audioout.FLOAT32
+        self._dither_mode = dither_mod.DEFAULT
+        self._dither = dither_mod.Dither(int.from_bytes(os.urandom(8), "little"), CHANNELS)
         self._next_path: Optional[str] = None
         self._next_after: Optional[str] = None
         self._prefetch: Optional[_Prefetch] = None
@@ -1081,9 +1165,10 @@ class Player:
         state = eq_mod.normalize(state)
         with self._lock:
             seg = self._current_seg()
-            old = filter_chain(seg.info, seg.rate, self._eq_used()) if seg is not None and seg.info.rate else None
+            live = seg is not None and seg.info.rate
+            old = filter_chain(seg.info, seg.rate, self._eq_used(), seg.gain, self._quality) if live else None
             self._eq = state
-            new = filter_chain(seg.info, seg.rate, self._eq_used()) if seg is not None and seg.info.rate else None
+            new = filter_chain(seg.info, seg.rate, self._eq_used(), seg.gain, self._quality) if live else None
             if seg is None or not self._active or old == new:
                 return
             if self._eq_timer is not None:
@@ -1098,6 +1183,119 @@ class Player:
             if not self._active:
                 return
         self.seek(self.position())
+
+    # ---- 2.5: ReplayGain, resampling, the output format and dither -------------
+    def _restart_here(self) -> None:
+        """Go on with the song playing where it is, decoded (and the device opened) as
+        the settings say now."""
+        with self._lock:
+            if not self._active:
+                return
+        self.seek(self.position())
+
+    def set_replaygain(self, mode: str, preamp_db: float = 0.0, prevent_clipping: bool = True) -> None:
+        """ReplayGain "Off", "Track" or "Album", the pre-amp in dB and "Prevent clipping":
+        from the next song, and at once for the song playing when its gain changes (it
+        restarts at its position)."""
+        new = (rg_mod.clean_mode(mode), float(preamp_db), bool(prevent_clipping))
+        with self._lock:
+            if new == self._rg:
+                return
+            self._rg = new
+            seg = self._current_seg()
+            live = seg is not None and self._active and bool(seg.info.rate)
+            path, old = (seg.path, seg.gain) if live else ("", None)
+        if not live:
+            return
+        gain = self.gain_for(path)
+        if rg_mod.volume_filter(gain) != rg_mod.volume_filter(old):
+            self._restart_here()
+            return
+        with self._lock:
+            if self._segs and self._segs[0].path == path:
+                self._segs[0].gain = gain   # the same level, said the new way
+
+    def set_resampling(self, quality: str, resample_to: str = audioout.RESAMPLE_AUTO) -> None:
+        """The resampler's quality and the fixed output rate ("Only when the device needs
+        it" or "96 kHz"…): from the next song, and at once for the song playing."""
+        quality = audioout.clean_quality(quality)
+        to = resample_to if audioout.fixed_rate(resample_to) else audioout.RESAMPLE_AUTO
+        with self._lock:
+            if (quality, to) == (self._quality, self._resample_to):
+                return
+            rate_changed = to != self._resample_to
+            self._quality, self._resample_to = quality, to
+            seg = self._current_seg()
+            resampled = seg is not None and bool(seg.info.rate) and seg.info.rate != seg.rate
+        if rate_changed or resampled:
+            self._restart_here()
+
+    def set_output_format(self, setting: str) -> None:
+        """The sample format the device is opened with on the normal path ("32-bit float",
+        "16-bit", "24-bit", "32-bit"): the device is opened again for the song playing."""
+        setting = setting if setting in audioout.OUTPUT_FORMATS else audioout.FLOAT32
+        with self._lock:
+            if setting == self._format:
+                return
+            self._format = setting
+            on = self._bit_perfect
+        if not on:   # bit-perfect playback chooses the format itself
+            self._restart_here()
+
+    def set_dither(self, mode: str) -> None:
+        """How floats become a device's integers: "Off", "TPDF" or "Noise shaping" (heard at once)."""
+        with self._lock:
+            self._dither_mode = dither_mod.clean_mode(mode)
+
+    def _tags(self, path: str) -> rg_mod.TagGain:
+        """The ReplayGain tags of a file (ffprobe, remembered until the file changes)."""
+        try:
+            st = os.stat(path)
+            stamp = (st.st_mtime_ns, st.st_size)
+        except OSError:
+            return rg_mod.TagGain()
+        with self._lock:
+            hit = self._tag_cache.get(path)
+        if hit is not None and hit[0] == stamp:
+            return hit[1]
+        tags = rg_mod.read_tags(path)
+        with self._lock:
+            if len(self._tag_cache) > 512:
+                self._tag_cache.clear()
+            self._tag_cache[path] = (stamp, tags)
+        return tags
+
+    def gain_for(self, path: str) -> Optional[rg_mod.Applied]:
+        """The ReplayGain `path` is played with as the settings are now (None: none): from
+        its tags, else from what `loudness(path)` knows (the song's and its album's
+        measurements, given by the app)."""
+        with self._lock:
+            mode, preamp, prevent = self._rg
+            source = self.loudness
+        if mode == rg_mod.OFF:
+            return None
+        tags = self._tags(path)
+        song = album = None
+        if not tags.any and source is not None:
+            try:
+                song, album = source(path)
+            except Exception:  # noqa: BLE001 - the app's table must never stop a song
+                song = album = None
+        return rg_mod.choose(mode, rg_mod.Known(tags, song, album), preamp, prevent)
+
+    def _stages(self, info: SongInfo, out: "_OutPlan") -> _Stages:
+        """How `info` is processed for the device opened as `out` (the chain FFmpeg runs,
+        and whether its samples need dither on an integer device).  Every decoder of the
+        engine is started from this."""
+        gain = self.gain_for(info.path)
+        with self._lock:
+            eq_state, quality = self._eq_used(), self._quality
+        chain = filter_chain(info, out.rate, eq_state, gain, quality)
+        changed = chain_changes(info, out.rate, eq_state, gain)
+        if out.plan is None and out.fmt in bp.CONTAINER_BITS:
+            # the normal path with an integer format: only a song whose own integers fit it stays exact
+            changed = changed or not audioout.exact_fit(info.song(), out.fmt)
+        return _Stages(chain, gain, changed)
 
     # --------------------------------------------------------------- state ---
     @property
@@ -1173,18 +1371,31 @@ class Player:
             if out is not None and out_rate:
                 bits = bp.song_bits(out.song) if out.song is not None else 0
                 fmt, channels, label = out.fmt, out.channels, bp.format_label(out.fmt, bits)
+            gain = seg.gain if seg is not None else None
+            fixed = out.fixed if out is not None else audioout.fixed_rate(self._resample_to)
             status = bp.OFF
             if self._bit_perfect:
                 status = bp.ON_IDLE
                 if out is not None and out.plan is not None and out_rate and self._active:
                     eq_on = seg is not None and eq_changes(self._eq, seg.rate or out_rate)
-                    status = bp.status(out.song, out.plan, out.access, out.label, eq_on=eq_on)
+                    more = [rg_mod.CHANGES if rg_mod.changes(gain) else "",
+                            audioout.fixed_reason(song_rate, out_rate, fixed)]
+                    status = audioout.status(out.song, out.plan, out.access, out.label, eq_on=eq_on, more=more)
+            playing = bool(self._active and out_rate and song_rate)
             return {"device": self.output.name or "System default", "backend": self.output.backend,
                     "rate": out_rate, "channels": channels, "format": label, "sample_format": fmt,
                     "song_rate": song_rate,
                     "resampler": resampler_name() if out_rate and song_rate and out_rate != song_rate else "",
                     "gain": self._gain, "muted": self._muted, "gapless": self.gapless,
-                    "bit_perfect_on": self._bit_perfect, "bit_perfect": status, "error": self._error}
+                    "bit_perfect_on": self._bit_perfect, "bit_perfect": status, "error": self._error,
+                    # 2.5
+                    "replaygain": rg_mod.row_text(self._rg[0], gain, playing),
+                    "replaygain_db": gain.gain_db if gain is not None and playing else None,
+                    "resampling": audioout.resampling_text(song_rate, out_rate, has_soxr(), self._quality,
+                                                           fixed) if playing else "—",
+                    "format_note": audioout.format_note(out.wanted, out.fmt) if out is not None and out_rate
+                    and out.plan is None else "",
+                    "dither": self._dither_mode}
 
     # ------------------------------------------------------------ internals ---
     def _new_generation(self) -> int:
@@ -1215,40 +1426,54 @@ class Player:
             self._segs.popleft()
             self._events.append(("advanced", self._segs[0].path))
 
-    def _tpdf(self, frames: int, top: float) -> np.ndarray:
-        """TPDF dither of ±1 LSB for an integer device whose full scale is `top` (2.3): the
-        sum of two uniform numbers in [-0.5, 0.5) LSB, as a float added to the samples."""
-        r = self._rng.random((2, frames, CHANNELS))
-        return (r[0] + r[1] - 1.0) / top
+    def _integers(self, out: np.ndarray, spans: List[Tuple[int, int]], gain: float, bits: int,
+                  mode: str) -> np.ndarray:
+        """The frames of `_pull()` as the integers of a `bits`-bit device (int32).  The gain
+        comes first, then the rounding: exact (`dither.round_samples()`, which gives a
+        file's own integers back) for frames that are still the file's own, and with the
+        dither of the setting (`mode`) for the frames in `spans`, which FFmpeg's chain
+        changed or which do not fit the format, and for every frame when the volume is
+        not full."""
+        x = out.astype(np.float64)
+        if gain != 1.0:
+            x *= gain
+        ints = dither_mod.round_samples(x, bits)
+        if mode != dither_mod.OFF and gain != 0.0:
+            if gain != 1.0:
+                spans = [(0, len(x))]
+            for a, b in spans:
+                if b > a:
+                    ints[a:b] = self._dither.quantise(x[a:b], bits, mode)
+        return ints
 
     def _pull(self, n: int) -> np.ndarray:
-        """The device callback: n frames (fewer when the decoder is behind).  For an
-        integer device, the frames the equalizer changed get TPDF dither, and then the
-        block is float64, so that `device_samples()` rounds the dithered values exactly."""
+        """The device callback: n frames (fewer when the decoder is behind): float32 for a
+        float device, else int32 integers of the device's format (`_integers()`), which
+        `device_samples()` passes on as they are."""
         out = np.zeros((n, CHANNELS), np.float32)
         try:
             now = time.monotonic()
             with self._lock:
                 filled = 0
                 plan = self._out_plan
-                top = float(1 << (bp.CONTAINER_BITS[plan.fmt] - 1)) if plan is not None and \
-                    plan.fmt in bp.CONTAINER_BITS else 0.0
+                bits = bp.CONTAINER_BITS.get(plan.fmt, 0) if plan is not None else 0
+                spans: List[Tuple[int, int]] = []
                 if not self._paused and self._active:
                     while filled < n and self._chunks:
                         item = self._chunks[0]
-                        gen, seg, block, off, eq_on = item
+                        gen, seg, block, off, changed = item
                         if gen != self._gen:
                             self._chunks.popleft()
                             continue
                         if seg.start is None:
                             seg.start = self._played + filled
                         take = min(n - filled, len(block) - off)
-                        if eq_on and top:
-                            if out.dtype != np.float64:
-                                out = out.astype(np.float64)
-                            out[filled:filled + take] = block[off:off + take] + self._tpdf(take, top)
-                        else:
-                            out[filled:filled + take] = block[off:off + take]
+                        out[filled:filled + take] = block[off:off + take]
+                        if changed and bits:
+                            if spans and spans[-1][1] == filled:
+                                spans[-1] = (spans[-1][0], filled + take)
+                            else:
+                                spans.append((filled, filled + take))
                         filled += take
                         if off + take >= len(block):
                             self._chunks.popleft()
@@ -1258,9 +1483,12 @@ class Player:
                 self._blk_time, self._blk_start, self._blk_len = now, self._played, filled
                 self._played += filled
                 gain = self._gain
+                mode = self._dither_mode
                 self._cond.notify_all()
             if filled < n:
                 out = out[:filled] if not self.output.realtime else out
+            if bits:
+                return self._integers(out, spans, gain, bits, mode)
             if gain != 1.0:
                 out *= out.dtype.type(gain)
         except Exception:  # noqa: BLE001 - the audio thread must never die
@@ -1294,16 +1522,30 @@ class Player:
         decides from what the device offers for this app alone."""
         with self._lock:
             on = self._bit_perfect
+            fixed = audioout.fixed_rate(self._resample_to)
+            wanted = audioout.wanted_format(self._format)
         if not on:
-            return _OutPlan(self.output.pick_rate(device, info.rate))
+            # 2.5: the rate chosen in Settings when the device runs at it, and the format asked for
+            # (or the nearest the device has)
+            if audioout.fixed_usable(fixed, self.output.device_for(device).rates):
+                rate = fixed
+            else:
+                rate = self.output.pick_rate(device, info.rate)
+            fmt = audioout.pick_format(wanted, self.output.normal_formats(device))
+            return _OutPlan(rate, fmt, wanted=wanted, fixed=fixed)
         song = info.song()
         ex = self.output.exclusive(device)
         if ex.error:
             return self._shared_plan(device, song, ex.error, ex)
-        p = bp.plan(song, ex.modes)
+        target = song
+        if fixed and fixed != song.rate and (not bp.usable(ex.modes) or fixed in bp.rates_offered(ex.modes)):
+            # 2.5: a fixed rate is applied with bit-perfect playback too: the device, still this
+            # app's alone, runs at that rate, and the Bit-perfect line says the song is resampled
+            target = bp.Song(fixed, song.channels, song.bits, song.is_float, song.is_lossy)
+        p = bp.plan(target, ex.modes)
         if ex.note and p.reasons:
             p.reasons.append(ex.note)
-        return _OutPlan(p.rate, p.format, p.channels, ex, p, song, ex.access, ex.label)
+        return _OutPlan(p.rate, p.format, p.channels, ex, p, song, ex.access, ex.label, fixed=fixed)
 
     def _shared_plan(self, device: str, song: bp.Song, why: str, ex: Optional[Exclusive] = None) -> _OutPlan:
         """Bit-perfect playback could not have the device: the normal path (no EQ, gain 1)."""
@@ -1360,9 +1602,9 @@ class Player:
                 self._segs.clear()
                 self._segs.append(_Segment(path, SongInfo(path, 0), 0.0, 0))
 
-    def _push(self, gen: int, seg: _Segment, block: np.ndarray, eq: bool = False) -> bool:
+    def _push(self, gen: int, seg: _Segment, block: np.ndarray, changed: bool = False) -> bool:
         """Queue decoded frames, waiting while the buffer is full.  False: stop decoding.
-        `eq`: the equalizer changed them (they are dithered for an integer device)."""
+        `changed`: they are no longer the file's own (they are dithered for an integer device)."""
         limit = int(BUFFER_SECONDS * max(seg.rate, 8000))
         with self._lock:
             while self._alive(gen) and self._buffered >= limit:
@@ -1370,7 +1612,7 @@ class Player:
             if not self._alive(gen):
                 return False
             if len(block):
-                self._chunks.append([gen, seg, block, 0, eq])
+                self._chunks.append([gen, seg, block, 0, changed])
                 self._buffered += len(block)
                 self._cond.notify_all()
             return True
@@ -1404,18 +1646,19 @@ class Player:
         with self._lock:
             self._drop_prefetch()
             self._prefetch = pf
-            eq_state, device = self._eq_used(), self.device
+            device = self.device
 
         def work():
             try:
                 pf.info = song_info(path)
                 pf.out = self._plan_output(device, pf.info)
-                pf.chain = filter_chain(pf.info, pf.out.rate, eq_state)
+                st = self._stages(pf.info, pf.out)
+                pf.chain, pf.gain = st.chain, st.gain
                 with self._lock:
                     wanted = self._alive(gen) and self._prefetch is pf
                 if wanted:
                     pf.decoder = _Decoder(pf.info, 0.0, pf.out.rate, pf.chain, native=pf.out.native,
-                                          eq=eq_changes(eq_state, pf.out.rate))
+                                          changed=st.changed)
             except PlayerError as exc:
                 pf.error = str(exc)
             except OSError as exc:
@@ -1432,7 +1675,7 @@ class Player:
             if nxt:
                 self._next_path = self._next_after = None  # used once
             pf = self._prefetch
-            eq_state, device = self._eq_used(), self.device
+            device = self.device
         if not nxt:
             return None
         if pf is None or pf.path != nxt:
@@ -1451,13 +1694,14 @@ class Player:
                 pf.decoder.close()
             return None
         out = self._plan_output(device, pf.info)
-        chain = filter_chain(pf.info, out.rate, eq_state)
-        if (pf.decoder is None or chain != pf.chain or pf.out is None or out.key() != pf.out.key()
-                or out.native != pf.out.native):
+        st = self._stages(pf.info, out)
+        if (pf.decoder is None or st.chain != pf.chain or pf.out is None or out.key() != pf.out.key()
+                or out.native != pf.out.native or pf.decoder.changed != st.changed):
             if pf.decoder is not None:
                 pf.decoder.close()
-            pf.out, pf.chain = out, chain
-            pf.decoder = _Decoder(pf.info, 0.0, out.rate, chain, native=out.native, eq=eq_changes(eq_state, out.rate))
+            pf.out, pf.chain = out, st.chain
+            pf.decoder = _Decoder(pf.info, 0.0, out.rate, st.chain, native=out.native, changed=st.changed)
+        pf.gain = st.gain
         return pf
 
     def _run(self, gen: int, path: str, start: float, info: Optional[SongInfo]) -> None:
@@ -1468,7 +1712,7 @@ class Player:
             try:
                 info = info if info is not None and info.rate else song_info(path)
                 with self._lock:
-                    device, eq_state = self.device, self._eq_used()
+                    device = self.device
                 out = self._ensure_output(gen, self._plan_output(device, info))
                 if out is None:
                     return
@@ -1476,14 +1720,14 @@ class Player:
             except PlayerError as exc:
                 self._post_error(gen, path, str(exc))
                 return
+            stages = self._stages(info, out)
             with self._lock:
                 if not self._alive(gen):
                     return
                 seg = self._segs[0]
-                seg.info, seg.rate, seg.out = info, rate, out
-                chain = filter_chain(info, rate, eq_state)
+                seg.info, seg.rate, seg.out, seg.gain = info, rate, out, stages.gain
             try:
-                decoder = _Decoder(info, start, rate, chain, native=out.native, eq=eq_changes(eq_state, rate))
+                decoder = _Decoder(info, start, rate, stages.chain, native=out.native, changed=stages.changed)
             except OSError as exc:
                 self._post_error(gen, path, f"FFmpeg could not be started: {exc}.")
                 return
@@ -1493,7 +1737,7 @@ class Player:
                     block = decoder.read()
                     if block is None:
                         break
-                    if not self._push(gen, seg, block, decoder.eq):
+                    if not self._push(gen, seg, block, decoder.changed):
                         return
                     if not prefetched and self.gapless:
                         left = (info.duration - decoder.decoded_seconds) if info.duration else 0.0
@@ -1507,12 +1751,12 @@ class Player:
                 got = decoder.frames
                 retry = (decoder.info, decoder.start, decoder.rate, decoder.chain)
                 retry = retry if not got and decoder.start > 0 and not decoder.slow_seek else None
-                native, eq_on = decoder.native, decoder.eq
+                native, changed = decoder.native, decoder.changed
                 decoder.close()
                 decoder = None
                 if retry:  # FFmpeg could not seek in this file: decode from the start instead
                     try:
-                        decoder = _Decoder(*retry, slow_seek=True, native=native, eq=eq_on)
+                        decoder = _Decoder(*retry, slow_seek=True, native=native, changed=changed)
                     except OSError as exc:
                         self._post_error(gen, seg.path, f"FFmpeg could not be started: {exc}.")
                         return
@@ -1542,7 +1786,8 @@ class Player:
                             self._paused = True
                     return
                 nout: _OutPlan = pf.out  # type: ignore[assignment]
-                nseg = _Segment(pf.path, pf.info, 0.0, nout.rate, out=nout)  # type: ignore[arg-type]
+                nseg = _Segment(pf.path, pf.info, 0.0, nout.rate, out=nout,  # type: ignore[arg-type]
+                                gain=pf.gain)
                 if nout.key() != out.key():
                     # the next song needs another rate or format: let this one be heard to the end, then reopen
                     if not self._wait_heard(gen):
@@ -1572,9 +1817,10 @@ class Player:
                     if used.rate != nout.rate or used.native != nout.native:  # fell back to the normal path
                         pf.decoder.close()  # type: ignore[union-attr]
                         try:
-                            pf.decoder = _Decoder(pf.info, 0.0, used.rate,  # type: ignore[arg-type]
-                                                  filter_chain(pf.info, used.rate, self._eq_used()),  # type: ignore
-                                                  native=used.native, eq=eq_changes(self._eq_used(), used.rate))
+                            st = self._stages(pf.info, used)  # type: ignore[arg-type]
+                            nseg.gain = st.gain
+                            pf.decoder = _Decoder(pf.info, 0.0, used.rate, st.chain,  # type: ignore[arg-type]
+                                                  native=used.native, changed=st.changed)
                         except OSError as exc:
                             self._post_error(gen, pf.path, f"FFmpeg could not be started: {exc}.")
                             return
@@ -1659,4 +1905,4 @@ __all__ = ["Player", "PlayerError", "SongInfo", "song_info", "Output", "Miniaudi
            "DeviceInfo", "list_devices", "default_output", "has_soxr", "ffmpeg_version", "resampler_name",
            "filter_chain", "decode_command", "eq_summary", "fmt_gain", "fmt_khz", "fmt_db", "channels_label",
            "bit_depth_label", "bit_rate_label", "resampling_label", "output_label", "Exclusive", "OpenError",
-           "device_samples", "device_bytes", "eq_changes"]
+           "device_samples", "device_bytes", "eq_changes", "chain_changes"]

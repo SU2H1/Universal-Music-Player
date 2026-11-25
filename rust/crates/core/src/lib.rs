@@ -17,8 +17,10 @@ pub const APP_NAME: &str = "Universal Music Player";
 pub const PROJECT_URL: &str = "https://github.com/SU2H1/Universal-Music-Player";
 
 pub mod analysis;
+pub mod audioout;
 pub mod bitperfect;
 pub mod covers;
+pub mod dither;
 pub mod dsp;
 pub mod embed;
 pub mod eq;
@@ -37,6 +39,7 @@ pub mod places;
 pub mod playerstate;
 pub mod playqueue;
 pub mod probe;
+pub mod replaygain;
 pub mod pyfmt;
 pub mod pyunicode;
 pub mod report;
