@@ -454,7 +454,7 @@ def lyrics_ok():
     def entries(m):
         return [m.entrycget(i, "label") if m.type(i) != "separator" else "-" for i in range(m.index("end") + 1)]
     ALBUM_MENU = ["Play", "Shuffle", "Play Next", "Add to Queue", "-", "Album Properties…", "Acquire Metadata…",
-                  "Change Cover…", "-", "Colour Label"]  # 2.3: Colour Label
+                  "Change Cover…", "Tag Tools…", "-", "Colour Label"]  # 2.3: Colour Label; 2.5: Tag Tools…
     assert entries(am) == ALBUM_MENU, entries(am)
     assert app.last_menu is am
     am.invoke(ALBUM_MENU.index("Add to Queue")); root.update()
@@ -1915,7 +1915,7 @@ def loaded():
     # rename a genre from its page ("…"): the files change, the page follows the new name
     app.show_page("group", kind="genres", group="Jazz")
     gp = app.page("group")
-    assert labels(gp.menu()) == ["Play", "Shuffle", "Rename genre…", "Merge into…", "Colour Label"]  # 2.3
+    assert labels(gp.menu()) == ["Play", "Shuffle", "Rename genre…", "Merge into…", "Tag Tools…", "Colour Label"]
     answer("Smooth Jazz")
     job = player_pages.rename_group(app, "genres", "Jazz")
     state["job"] = job

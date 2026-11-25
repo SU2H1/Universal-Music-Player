@@ -387,6 +387,7 @@ def album_menu(app, album: dict) -> tk.Menu:
     m.add_command(label=tr("Acquire Metadata…"), command=lambda: app.album_musicbrainz(album))
     first = next((t.path for t in album["tracks"] if not getattr(t, "missing", False)), "")
     m.add_command(label=tr("Change Cover…"), command=lambda: app.open_cover_window(first))
+    m.add_command(label=tr("Tag Tools…"), command=lambda: app.tag_tools(album["tracks"], name))  # 2.5
     m.add_separator()
     app.add_label_menu(m, "album", album["key"])  # 2.3
     app.theme_menu(m)
@@ -884,6 +885,8 @@ def group_menu(app, kind: str, name: str, here: bool = False) -> tk.Menu:
         m.add_command(label=tr(RENAME_TEXTS[kind]["menu"]), command=lambda: rename_group(app, kind, name))
         if kind == "genres":
             m.add_command(label=tr("Merge into…"), command=lambda: merge_groups(app, kind, [name]))
+    m.add_separator()
+    m.add_command(label=tr("Tag Tools…"), command=lambda: songs() and app.tag_tools(songs(), shown))  # 2.5
     if kind in app.GROUP_LABEL_KINDS:  # 2.3
         m.add_separator()
         app.add_label_menu(m, app.GROUP_LABEL_KINDS[kind], name)
