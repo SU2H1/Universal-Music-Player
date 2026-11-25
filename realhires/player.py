@@ -1427,20 +1427,20 @@ class Player:
             self._events.append(("advanced", self._segs[0].path))
 
     def _integers(self, out: np.ndarray, spans: List[Tuple[int, int]], gain: float, bits: int,
-                  mode: str) -> np.ndarray:
+                  mode: str, filled: int) -> np.ndarray:
         """The frames of `_pull()` as the integers of a `bits`-bit device (int32).  The gain
         comes first, then the rounding: exact (`dither.round_samples()`, which gives a
         file's own integers back) for frames that are still the file's own, and with the
         dither of the setting (`mode`) for the frames in `spans`, which FFmpeg's chain
-        changed or which do not fit the format, and for every frame when the volume is
-        not full."""
+        changed or which do not fit the format, and for every frame of audio (the first
+        `filled`) when the volume is not full.  Silence is never dithered."""
         x = out.astype(np.float64)
         if gain != 1.0:
             x *= gain
         ints = dither_mod.round_samples(x, bits)
         if mode != dither_mod.OFF and gain != 0.0:
             if gain != 1.0:
-                spans = [(0, len(x))]
+                spans = [(0, min(filled, len(x)))]
             for a, b in spans:
                 if b > a:
                     ints[a:b] = self._dither.quantise(x[a:b], bits, mode)
@@ -1488,7 +1488,7 @@ class Player:
             if filled < n:
                 out = out[:filled] if not self.output.realtime else out
             if bits:
-                return self._integers(out, spans, gain, bits, mode)
+                return self._integers(out, spans, gain, bits, mode, filled)
             if gain != 1.0:
                 out *= out.dtype.type(gain)
         except Exception:  # noqa: BLE001 - the audio thread must never die
