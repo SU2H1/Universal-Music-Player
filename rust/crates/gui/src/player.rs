@@ -3989,9 +3989,9 @@ mod tests {
         for want in [
             "Output=96 kHz, 16-bit integer, stereo",
             "Bit-perfect=No: The equalizer is on, so the samples are changed. The device still runs at 96 kHz.",
-            "Volume=0.0 dB",
+            "Volume=0.0 dB", // 2.5: followed by why the volume is not used
         ] {
-            assert!(flat.contains(&want.to_string()), "{want}: {flat:?}");
+            assert!(flat.iter().any(|x| x.starts_with(want)), "{want}: {flat:?}");
         }
         assert!(flat.iter().any(|x| x.starts_with("Equalizer=Graphic: Rock")), "{flat:?}");
         p.eq_open = true;

@@ -361,7 +361,6 @@ root.mainloop()
     assert (saved.replaygain, saved.dither, saved.output_format, saved.resampler_quality, saved.resample_to) == (
         "Off", "Noise shaping", "16-bit", "Very high", "96 kHz")
     # what the player measured is kept for the next start
-    os.environ_before = None
     store = rg.LoudnessStore(str(tmp_path / "library.sqlite"))
     assert store.counts() == (2, 1)
     store.close()
