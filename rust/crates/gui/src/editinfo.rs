@@ -14,6 +14,11 @@
 //! (`crate::web::clipboard_text()`, every `WATCH_POLL_MS` for `WATCH_SECONDS`): the
 //! first new text copied is put into that field (`tagedit::clipboard_value()`),
 //! which flashes in the accent colour.
+//!
+//! 2.5: the title bar's X does what Cancel does (Close once saving has finished,
+//! nothing while a save runs, as the window's buttons then); the rename window's X
+//! closes it once its files are written.  While the clipboard is watched, the note
+//! has a small X ("Stop waiting for a copied answer") that stops the watch at once.
 
 use std::sync::mpsc::{self, Receiver};
 use std::time::{Duration, Instant};
@@ -78,11 +83,15 @@ pub struct EditInfo {
     pub filled: Option<(usize, Instant)>,
     /// where each field's Search button was drawn last (tests click them)
     pub search_rects: Vec<egui::Rect>,
+    /// where the X of the clipboard-watch note was drawn last (2.5; None without a watch)
+    pub watch_x: Option<egui::Rect>,
     ctx: egui::Context,
 }
 
 /// While a Search button watches the clipboard (translated where it is shown).
 pub const WATCHING: &str = n_!("Copy the answer in your browser and it will be filled in here.");
+/// The tooltip of the small X beside that note (2.5).
+pub const STOP_WATCHING: &str = n_!("Stop waiting for a copied answer");
 /// After a copied text was put into a field.
 pub const FILLED: &str = n_!("Filled in from the clipboard.");
 /// How long a filled-in field flashes.
@@ -126,6 +135,7 @@ impl EditInfo {
             note: String::new(),
             filled: None,
             search_rects: vec![egui::Rect::NOTHING; FIELDS.len()],
+            watch_x: None,
             ctx: ctx.clone(),
         }
     }
@@ -331,9 +341,12 @@ impl EditInfo {
             None => Outcome::Open,
         };
         let mut close = false;
+        let mut open = true;
+        self.watch_x = None;
         let n = self.paths.len();
         egui::Window::new(i18n::tr(TITLE))
             .id(egui::Id::new(WINDOW_ID))
+            .open(&mut open)
             .collapsible(false)
             .resizable([true, true])
             .default_width(560.0)
@@ -425,7 +438,19 @@ impl EditInfo {
                 }
                 if !self.note.is_empty() {
                     ui.add_space(4.0);
-                    ui.label(RichText::new(&self.note).small().color(pal.secondary));
+                    let mut stop = false;
+                    ui.horizontal(|ui| {
+                        ui.label(RichText::new(&self.note).small().color(pal.secondary));
+                        // 2.5: while the clipboard is watched, a small X ends the wait at once
+                        if self.watch.is_some() {
+                            let b = icons::button(ui, Icon::Close, 18.0, false, true, i18n::tr(STOP_WATCHING));
+                            self.watch_x = Some(b.rect);
+                            stop = b.clicked();
+                        }
+                    });
+                    if stop {
+                        self.stop_watch();
+                    }
                 }
                 if !self.error.is_empty() {
                     ui.add_space(4.0);
@@ -455,6 +480,11 @@ impl EditInfo {
                     });
                 });
             });
+        // 2.5: the title bar's X does what Cancel does (and Close after saving); while a save
+        // runs it does nothing, as the window's own buttons then
+        if !open && !self.saving() {
+            close = true;
+        }
         if close {
             self.stop_watch();
             result = match result {
@@ -531,6 +561,7 @@ impl RenameJob {
             self.reported = true;
         }
         let mut close = false;
+        let mut open = true;
         let n = self.paths.len();
         // "Giving 3 songs the genre “Jazz”", whole sentences per grouping (as the Python app's)
         let (one, many) = match self.kind {
@@ -544,6 +575,7 @@ impl RenameJob {
         );
         egui::Window::new(self.title.clone())
             .id(egui::Id::new("player-rename-job"))
+            .open(&mut open)
             .collapsible(false)
             .resizable(false)
             .pivot(Align2::CENTER_CENTER)
@@ -581,6 +613,10 @@ impl RenameJob {
                     }
                 }
             });
+        // 2.5: the title bar's X is Close; while the files are being written the window stays
+        if !open && self.outcomes.is_some() {
+            close = true;
+        }
         (!close, finished)
     }
 }

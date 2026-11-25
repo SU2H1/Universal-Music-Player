@@ -7,6 +7,8 @@ mod app;
 mod audio;
 #[cfg(windows)]
 mod audio_wasapi;
+#[cfg(test)]
+mod closebuttons;
 mod cover_cache;
 mod coversearch;
 mod coverwin;

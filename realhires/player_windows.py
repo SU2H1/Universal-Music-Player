@@ -758,6 +758,7 @@ class EditInfoWindow:
     SEVERAL = N_("Several values: kept unless you type here")  # shown as tr(SEVERAL)
     WATCHING = N_("Copy the answer in your browser and it will be filled in here.")
     FILLED = N_("Filled in from the clipboard.")
+    STOP_WATCHING = N_("Stop waiting for a copied answer")  # the tooltip of the X beside the note (2.5)
     MIN_WIDTH = 560
     FLASH_MS = 1200
 
@@ -822,8 +823,13 @@ class EditInfoWindow:
                 note.grid_remove()
             self.vars[f], self.entries[f], self.notes[f] = var, e, note
         grid.columnconfigure(1, weight=1)
-        self.watch_note = label(box, t, "", "small", fg="text2", wraplength=520, justify="left")
-        self.watch_note.pack(anchor="w", pady=(10, 0))
+        note_row = frame(box, t)
+        note_row.pack(anchor="w", pady=(10, 0))
+        self.watch_note = label(note_row, t, "", "small", fg="text2", wraplength=480, justify="left")
+        self.watch_note.pack(side="left")
+        # 2.5: while the clipboard is watched, a small X beside the note ends the wait at once
+        self.watch_x = IconButton(note_row, t, "close", command=self.stop_watch, size=20, icon_size=14,
+                                  tooltip=lambda: tr(self.STOP_WATCHING))
         self.error = label(box, t, "", "small", fg="error", wraplength=520, justify="left")
         self.error.pack(anchor="w", pady=(4, 0))
         self.summary = label(box, t, "", "body", wraplength=520, justify="left")
@@ -988,6 +994,7 @@ class EditInfoWindow:
             return
         self.watch = {"field": f, "start": self.app.clipboard_text(), "until": self.clock() + tagedit.WATCH_SECONDS}
         self.watch_note.configure(text=tr(self.WATCHING))
+        self.watch_x.pack(side="left", padx=(6, 0))
         self._watch_job = self.win.after(tagedit.WATCH_POLL_MS, self._watch_tick)
 
     def stop_watch(self) -> None:
@@ -1001,6 +1008,7 @@ class EditInfoWindow:
             self.watch = None
             try:
                 self.watch_note.configure(text="")
+                self.watch_x.pack_forget()
             except tk.TclError:
                 pass
 
