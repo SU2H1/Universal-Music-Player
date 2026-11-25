@@ -214,6 +214,54 @@ impl PlayerState {
         self.disliked.dedup();
     }
 
+    /// A song's file was renamed (2.5, Tag Tools; Python `rename_path`): its like or
+    /// dislike, its place in every playlist, its colour label and the song that was
+    /// playing last follow it to the new path.  True when anything was kept under the
+    /// old one.
+    pub fn rename_path(&mut self, old: &str, new: &str) -> bool {
+        if old.is_empty() || new.is_empty() || old == new {
+            return false;
+        }
+        let mut changed = false;
+        if self.is_liked(old) {
+            self.liked.retain(|p| p != old && p != new);
+            self.liked.push(new.to_string());
+            self.liked.sort();
+            self.disliked.retain(|p| p != new);
+            changed = true;
+        }
+        if self.is_disliked(old) {
+            self.disliked.retain(|p| p != old && p != new);
+            if !self.is_liked(new) {
+                self.disliked.push(new.to_string());
+            }
+            self.disliked.sort();
+            changed = true;
+        }
+        for p in &mut self.playlists {
+            if p.songs.iter().any(|s| s == old) {
+                let mut songs: Vec<String> = vec![];
+                for s in &p.songs {
+                    let s = if s == old { new } else { s.as_str() };
+                    if !songs.iter().any(|x| x == s) {
+                        songs.push(s.to_string());
+                    }
+                }
+                p.songs = songs;
+                changed = true;
+            }
+        }
+        if let Some(color) = self.labels.remove(&("song".to_string(), old.to_string())) {
+            self.labels.insert(("song".to_string(), new.to_string()), color);
+            changed = true;
+        }
+        if self.last_path == old {
+            self.last_path = new.to_string();
+            changed = true;
+        }
+        changed
+    }
+
     // ---------------------------------------------------- colour labels ---
     /// The colour label ("#rrggbb") of a song, album, artist... or None.
     pub fn label_of(&self, kind: &str, key: &str) -> Option<&str> {

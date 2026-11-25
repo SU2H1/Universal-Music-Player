@@ -45,6 +45,7 @@ pub mod smarttabs;
 pub mod stats;
 pub mod store;
 pub mod tagedit;
+pub mod tagformat;
 pub mod themes;
 pub mod verdict;
 

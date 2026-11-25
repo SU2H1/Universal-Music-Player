@@ -473,6 +473,38 @@ impl Library {
         self.tracks()
     }
 
+    /// A file was renamed by the app (2.5, Tag Tools; Python `Library.rename_path`):
+    /// everything kept under its path follows it to the new one, in every table of the
+    /// database that has a `path` column (the index, the play history, the moods, the
+    /// MusicBrainz log, and tables added later).  A row another file left behind under
+    /// the new path gives way.  Returns the number of rows moved.
+    pub fn rename_path(&self, old: &str, new: &str) -> usize {
+        if old.is_empty() || new.is_empty() || old == new {
+            return 0;
+        }
+        let names = |sql: &str, column: usize| -> Vec<String> {
+            let Ok(mut st) = self.db.prepare(sql) else { return vec![] };
+            let rows = st.query_map([], |r| r.get::<_, String>(column));
+            rows.map(|rows| rows.flatten().collect()).unwrap_or_default()
+        };
+        let mut moved = 0;
+        for table in names("SELECT name FROM sqlite_master WHERE type = 'table'", 0) {
+            let quoted = format!("\"{}\"", table.replace('"', "\"\""));
+            if table.starts_with("sqlite_") || !names(&format!("PRAGMA table_info({quoted})"), 1).iter().any(|c| c == "path") {
+                continue;
+            }
+            let sql = format!("UPDATE OR REPLACE {quoted} SET path = ?1 WHERE path = ?2");
+            moved += self.db.execute(&sql, params![new, old]).unwrap_or(0);
+        }
+        // the index keeps the path inside the track too
+        let data: Option<String> = self.db.query_row("SELECT data FROM tracks WHERE path = ?1", params![new], |r| r.get(0)).ok();
+        if let Some(mut t) = data.and_then(|d| json::parse(&d).ok()).and_then(|v| Track::from_json(&v)) {
+            t.path = new.to_string();
+            self.put(&t);
+        }
+        moved
+    }
+
     /// A file was changed by Real-Hi-Res (lyrics embedded, fixed): read it again.
     pub fn update_file(&self, path: &str) {
         if let (Some((size, mtime)), Ok(info)) = (stat(path), probe(path)) {
