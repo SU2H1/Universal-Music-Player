@@ -26,6 +26,7 @@ mod player;
 mod plots;
 mod style;
 mod tabs;
+mod tagtools;
 mod upnext;
 mod web;
 mod work;

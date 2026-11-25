@@ -729,6 +729,9 @@ pub struct Player {
     pub edit_info: Option<crate::editinfo::EditInfo>,
     /// the Cover window (one at a time)
     pub cover_win: Option<crate::coverwin::CoverWin>,
+    /// 2.5: the Tag Tools window and the All Tags window (one of each at a time)
+    pub tagtools: Option<crate::tagtools::TagTools>,
+    pub alltags: Option<crate::tagtools::AllTagsWin>,
     /// the MusicBrainz window (2.1, one at a time)
     pub mb_win: Option<crate::mbwin::MbWindow>,
     /// the automatic MusicBrainz lookup (2.1): its messages, stop flag, progress and last summary
@@ -889,6 +892,8 @@ impl Player {
             file_themes_read: Instant::now(),
             themes_gen: 0,
             edit_info: None,
+            tagtools: None,
+            alltags: None,
             cover_win: None,
             mb_win: None,
             mb_rx: None,
@@ -1017,7 +1022,7 @@ impl Player {
             self.covers.library_changed(&self.lib.albums);
             self.covers.prefetch(&self.lib.albums);
             if let Some(q) = self.queue.as_mut() {
-                q.library = self.lib.songs.clone();
+                q.set_library(self.lib.songs.clone());
             }
             if std::mem::take(&mut self.check_after_update) && !self.scanner.scanning {
                 let page = self.page.clone();
@@ -3065,6 +3070,9 @@ impl Player {
         if crate::tabs::tab_window(self, ctx, pal) {
             return; // Esc and Enter belong to the tab window while it is open (2.3)
         }
+        if crate::tagtools::windows(self, ctx, pal) {
+            return; // Esc belongs to the Tag Tools or All Tags window while it is open (2.5)
+        }
         if let Some(mut w) = self.edit_info.take() {
             let cfg = self.scanner.cfg.clone();
             // Esc and Enter belong to the MusicBrainz window when Acquire Metadata… opened it over this one
@@ -3072,6 +3080,8 @@ impl Player {
             let outcome = w.show(ctx, pal, &cfg, keys);
             // 2.3: Acquire Metadata… at the bottom left: the MusicBrainz window for the same songs
             let acquire = std::mem::take(&mut w.acquire).then(|| (w.paths.clone(), w.album, w.heading.clone(), w.subheading.clone()));
+            let all_tags = std::mem::take(&mut w.all_tags);
+            let tools = (all_tags || std::mem::take(&mut w.tag_tools)).then(|| (w.paths.clone(), w.heading.clone()));
             match outcome {
                 crate::editinfo::Outcome::Open => self.edit_info = Some(w),
                 crate::editinfo::Outcome::Closed => {}
@@ -3084,6 +3094,14 @@ impl Player {
             }
             if let Some((paths, album, heading, sub)) = acquire {
                 self.open_musicbrainz(paths, album, heading, sub);
+            }
+            // 2.5: All Tags… and Tag Tools… beside it
+            if let Some((paths, heading)) = tools {
+                if all_tags {
+                    self.all_tags(&paths[0]);
+                } else {
+                    self.tag_tools(paths, heading, &[]);
+                }
             }
             if self.edit_info.is_some() && self.mb_win.is_none() {
                 return; // Esc belongs to the Edit Info window while it is open

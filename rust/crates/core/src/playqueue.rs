@@ -159,6 +159,12 @@ impl PlayQueue {
         }
     }
 
+    /// The library was read again: the queue goes on with the songs as they are now.
+    pub fn set_library(&mut self, library: Vec<Song>) {
+        self.by_path = library.iter().enumerate().map(|(i, s)| (s.path.clone(), i)).collect();
+        self.library = library;
+    }
+
     fn song(&self, path: &str) -> Option<&Song> {
         self.by_path.get(path).map(|i| &self.library[*i])
     }

@@ -70,6 +70,9 @@ pub struct EditInfo {
     pub error: String,
     /// Acquire Metadata… was clicked: the player opens the MusicBrainz window (and clears this)
     pub acquire: bool,
+    /// 2.5: All Tags… or Tag Tools… was clicked: the player opens that window (and clears this)
+    pub all_tags: bool,
+    pub tag_tools: bool,
     /// the clipboard watch of a Search button
     pub watch: Option<Watch>,
     /// the line under the fields: "Copy the answer…", "Filled in from the clipboard."
@@ -122,6 +125,8 @@ impl EditInfo {
             text: vec![String::new(); FIELDS.len()],
             error: String::new(),
             acquire: false,
+            all_tags: false,
+            tag_tools: false,
             watch: None,
             note: String::new(),
             filled: None,
@@ -336,8 +341,8 @@ impl EditInfo {
             .id(egui::Id::new(WINDOW_ID))
             .collapsible(false)
             .resizable([true, true])
-            .default_width(560.0)
-            .min_width(420.0)
+            .default_width(620.0)
+            .min_width(540.0) // 2.5: room for All Tags… and Tag Tools… beside Acquire Metadata…
             .pivot(Align2::CENTER_CENTER)
             .default_pos(ctx.content_rect().center())
             .show(ctx, |ui| {
@@ -438,6 +443,13 @@ impl EditInfo {
                     // 2.3: the MusicBrainz window for the same songs, at the bottom left
                     if ui.add_enabled(!saving, egui::Button::new(tr!("Acquire Metadata…"))).clicked() {
                         self.acquire = true;
+                    }
+                    // 2.5: every tag of the file (one song), and the Tag Tools window for the songs
+                    if n == 1 && ui.add_enabled(!saving, egui::Button::new(tr!("All Tags…"))).clicked() {
+                        self.all_tags = true;
+                    }
+                    if ui.add_enabled(!saving, egui::Button::new(tr!("Tag Tools…"))).clicked() {
+                        self.tag_tools = true;
                     }
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                         if ui.add_enabled(editing, egui::Button::new(RichText::new(tr!("Save")).strong())).clicked()
