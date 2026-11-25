@@ -385,10 +385,10 @@ def playing():
     root.update()
     out = rows()
     print("rows", out, flush=True)
-    assert list(out) == ["デバイス", "出力", "出力フォーマット", "ディザ", "ビットパーフェクト", "リサンプリング",
+    assert list(out) == ["デバイス", "出力", "出力形式", "ディザ", "ビットパーフェクト", "リサンプリング",
                          "リサンプリング品質", "リプレイゲイン", "音量", "イコライザ", "ギャップレス"], list(out)
     assert out["リプレイゲイン"] == "トラックゲイン −6.00 dB（曲のタグから）", out["リプレイゲイン"]
-    assert out["出力フォーマット"] == "24ビット" and out["ディザ"] == "TPDF" and out["リサンプリング品質"] == "高"
+    assert out["出力形式"] == "24ビット" and out["ディザ"] == "TPDF" and out["リサンプリング品質"] == "高"
     assert out["出力"] == "44.1 kHz、24ビット整数、ステレオ", out["出力"]
     c = app.info_window.controls
     assert [s for _, s in c["replaygain"].choices] == ["オフ", "トラック", "アルバム"]
