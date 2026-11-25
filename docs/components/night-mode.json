@@ -1,0 +1,33 @@
+{
+  "format": "universal-music-player-component",
+  "version": 1,
+  "type": "dsp",
+  "id": "examples.night-mode",
+  "name": "Night mode",
+  "author": "Universal Music Player examples",
+  "description": "For listening quietly: loud passages are held back strongly and quiet ones are raised, with a limiter behind it.",
+  "homepage": "https://github.com/SU2H1/Universal-Music-Player",
+  "params": [
+    {
+      "key": "ratio",
+      "label": "Ratio",
+      "kind": "number",
+      "min": 2,
+      "max": 12,
+      "step": 0.5,
+      "default": 6,
+      "unit": ":1"
+    },
+    {
+      "key": "makeup",
+      "label": "Make-up gain",
+      "kind": "number",
+      "min": 0,
+      "max": 12,
+      "step": 0.5,
+      "default": 8,
+      "unit": "dB"
+    }
+  ],
+  "filter": "acompressor=threshold=-30dB:ratio={ratio}:attack=10:release=400:makeup={makeup}dB,alimiter=limit=-1dB:release=100"
+}

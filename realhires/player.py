@@ -57,6 +57,7 @@ from typing import Callable, Dict, List, Optional, Tuple
 import numpy as np
 
 from . import bitperfect as bp
+from . import dspchain  # 2.5: the DSP chain
 from . import eq as eq_mod
 from .probe import _no_window, tool
 
@@ -166,12 +167,17 @@ def filter_chain(info: SongInfo, out_rate: int, eq_state: Optional[dict]) -> Opt
     if eq_chain:
         parts.append("aformat=sample_fmts=dbl")
         parts.append(eq_chain)
+    dsp_chain = dspchain.filter_of(eq_state, out_rate)  # 2.5: the DSP chain, after the equalizer
+    if dsp_chain:
+        parts.append(dsp_chain)
     return ",".join(parts) or None
 
 
 def eq_changes(eq_state: Optional[dict], rate: int) -> bool:
-    """Whether the equalizer changes the samples at this rate (its FFmpeg chain is not empty)."""
-    return bool(eq_state) and eq_mod.ffmpeg_filter(eq_state, rate) is not None  # type: ignore[arg-type]
+    """Whether the equalizer changes the samples at this rate (its FFmpeg chain is not empty),
+    or the DSP chain that travels with its state does (2.5, `dspchain.with_chain()`)."""
+    return bool(eq_state) and (eq_mod.ffmpeg_filter(eq_state, rate) is not None  # type: ignore[arg-type]
+                               or dspchain.filter_of(eq_state, rate) is not None)
 
 
 def decode_command(path: str, start: float, out_rate: int, chain: Optional[str],
@@ -942,6 +948,8 @@ class Player:
         self._out_plan: Optional[_OutPlan] = None   # how the open device was opened
         self._eq = eq_mod.default_state()
         self._eq_timer: Optional[threading.Timer] = None
+        self._dsp: Optional[dspchain.Active] = None   # 2.5: the DSP chain (None: off or empty)
+        self._dsp_error = ""                          # FFmpeg's words when it refused the chain
         self._rng = np.random.default_rng()       # the TPDF dither (2.3)
         self._next_path: Optional[str] = None
         self._next_after: Optional[str] = None
@@ -1058,8 +1066,9 @@ class Player:
 
     def _eq_used(self) -> Optional[dict]:
         """The equalizer FFmpeg runs (2.3: also while bit-perfect playback is on; it was
-        bypassed then before)."""
-        return self._eq
+        bypassed then before), with the DSP chain it runs after it (2.5; not a chain that
+        FFmpeg refused)."""
+        return dspchain.with_chain(self._eq, None if self._dsp_error else self._dsp)
 
     def set_gapless(self, on: bool) -> None:
         with self._lock:
@@ -1091,6 +1100,40 @@ class Player:
             self._eq_timer = threading.Timer(EQ_RESTART_DELAY_S, self._apply_eq)
             self._eq_timer.daemon = True
             self._eq_timer.start()
+
+    def set_dsp(self, chain: Optional[dspchain.Active]) -> None:
+        """2.5: the DSP chain (`dspchain.active()`; None: off).  Heard at once, as the
+        equalizer is; a chain FFmpeg refused before is tried again."""
+        with self._lock:
+            seg = self._current_seg()
+            old = filter_chain(seg.info, seg.rate, self._eq_used()) if seg is not None and seg.info.rate else None
+            if chain != self._dsp:
+                self._dsp_error = ""
+            self._dsp = chain
+            new = filter_chain(seg.info, seg.rate, self._eq_used()) if seg is not None and seg.info.rate else None
+            if seg is None or not self._active or old == new:
+                return
+            if self._eq_timer is not None:
+                self._eq_timer.cancel()
+            self._eq_timer = threading.Timer(EQ_RESTART_DELAY_S, self._apply_eq)
+            self._eq_timer.daemon = True
+            self._eq_timer.start()
+
+    @property
+    def dsp_error(self) -> str:
+        """FFmpeg's complaint when it refused the DSP chain ('' when it did not): the music
+        plays without the chain until `set_dsp()` gets another one."""
+        with self._lock:
+            return self._dsp_error
+
+    def _dsp_refused(self, chain: Optional[str], err: str) -> bool:
+        """A decoder ended with an error before its first sample: True when the DSP chain
+        was among its filters, which is then left out from now on."""
+        with self._lock:
+            if not chain or dspchain.PREFIX not in chain or self._dsp is None or self._dsp_error:
+                return False
+            self._dsp_error = err or "FFmpeg stopped."
+            return True
 
     def _apply_eq(self) -> None:
         with self._lock:
@@ -1178,13 +1221,16 @@ class Player:
                 status = bp.ON_IDLE
                 if out is not None and out.plan is not None and out_rate and self._active:
                     eq_on = seg is not None and eq_changes(self._eq, seg.rate or out_rate)
-                    status = bp.status(out.song, out.plan, out.access, out.label, eq_on=eq_on)
+                    dsp_on = seg is not None and dspchain.filter_of(self._eq_used(), seg.rate or out_rate) is not None
+                    status = bp.status(out.song, out.plan, out.access, out.label, eq_on=eq_on or dsp_on)
+                    status = dspchain.bit_perfect_status(status, eq_on, dsp_on, bp.EQ_ON)  # 2.5
             return {"device": self.output.name or "System default", "backend": self.output.backend,
                     "rate": out_rate, "channels": channels, "format": label, "sample_format": fmt,
                     "song_rate": song_rate,
                     "resampler": resampler_name() if out_rate and song_rate and out_rate != song_rate else "",
                     "gain": self._gain, "muted": self._muted, "gapless": self.gapless,
-                    "bit_perfect_on": self._bit_perfect, "bit_perfect": status, "error": self._error}
+                    "bit_perfect_on": self._bit_perfect, "bit_perfect": status, "error": self._error,
+                    "dsp_error": self._dsp_error}
 
     # ------------------------------------------------------------ internals ---
     def _new_generation(self) -> int:
@@ -1487,6 +1533,7 @@ class Player:
             except OSError as exc:
                 self._post_error(gen, path, f"FFmpeg could not be started: {exc}.")
                 return
+            dsp_retry = False
             while True:
                 prefetched = False
                 while True:
@@ -1508,8 +1555,22 @@ class Player:
                 retry = (decoder.info, decoder.start, decoder.rate, decoder.chain)
                 retry = retry if not got and decoder.start > 0 and not decoder.slow_seek else None
                 native, eq_on = decoder.native, decoder.eq
+                dsp_retry = dsp_retry and not got
+                refused = bool(err) and not got and self._dsp_refused(decoder.chain, err)
                 decoder.close()
                 decoder = None
+                if refused:  # 2.5: FFmpeg refused the DSP chain, so the song plays without it
+                    dsp_retry, eq_state = True, self._eq_used()
+                    try:
+                        decoder = _Decoder(seg.info, seg.base, seg.rate, filter_chain(seg.info, seg.rate, eq_state),
+                                           native=native, eq=eq_changes(eq_state, seg.rate))
+                    except OSError as exc:
+                        self._post_error(gen, seg.path, f"FFmpeg could not be started: {exc}.")
+                        return
+                    continue
+                if err and not got and dsp_retry:  # it was not the chain: the song cannot be played at all
+                    with self._lock:
+                        self._dsp_error = ""
                 if retry:  # FFmpeg could not seek in this file: decode from the start instead
                     try:
                         decoder = _Decoder(*retry, slow_seek=True, native=native, eq=eq_on)

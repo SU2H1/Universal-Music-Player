@@ -1,0 +1,23 @@
+{
+  "format": "universal-music-player-component",
+  "version": 1,
+  "type": "dsp",
+  "id": "examples.centre-remover",
+  "name": "Centre remover",
+  "author": "Universal Music Player examples",
+  "description": "Takes away what is the same on the left and on the right, which is often the lead voice.",
+  "homepage": "https://github.com/SU2H1/Universal-Music-Player",
+  "params": [
+    {
+      "key": "amount",
+      "label": "Amount",
+      "kind": "number",
+      "min": 0,
+      "max": 1,
+      "step": 0.05,
+      "default": 1,
+      "unit": ""
+    }
+  ],
+  "filter": "pan=stereo|c0=c0-{amount}*c1|c1=c1-{amount}*c0"
+}
