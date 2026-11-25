@@ -131,6 +131,7 @@ class PlaybackInfoWindow:
         box = frame(self.win, t)
         box.pack(fill="both", expand=True, padx=24, pady=18)
         self.values: Dict[Tuple[str, str], tk.Label] = {}
+        self.controls: dict = {}  # 2.5: the rows that are controls, by what they control (player_audio.ControlRow)
         self.body = frame(box, t)
         self.body.pack(fill="both", expand=True)
         bottom = frame(box, t)
@@ -159,19 +160,32 @@ class PlaybackInfoWindow:
         for w in self.body.winfo_children():
             w.destroy()
         t.prune()
-        self.values = {}
-        row = 0
+        self.values, self.controls = {}, {}
+        # 2.5: two columns, so that the window fits a 768 pixel high screen with the Output
+        # section's controls: Output at the right, the other sections at the left
+        two = len(sections) > 1
+        sides = [frame(self.body, t), frame(self.body, t)]
+        sides[0].pack(side="left", anchor="n", fill="both", expand=True)
+        if two:
+            sides[1].pack(side="left", anchor="n", fill="both", expand=True, padx=(28, 0))
+        placed = [0, 0]
         for s, rows in sections:
-            label(self.body, t, s, "h2").grid(row=row, column=0, columnspan=2, sticky="w",
-                                               pady=(0 if row == 0 else 14, 4))
+            side = 1 if two and s == tr("Output") else 0
+            box, row = sides[side], placed[side]
+            label(box, t, s, "h2").grid(row=row, column=0, columnspan=2, sticky="w", pady=(0 if row == 0 else 14, 4))
             row += 1
             for k, v in rows:
-                label(self.body, t, k, "body", fg="text2").grid(row=row, column=0, sticky="nw", padx=(0, 18))
-                val = label(self.body, t, v, "body", wraplength=520, justify="left")
-                val.grid(row=row, column=1, sticky="w")
+                label(box, t, k, "body", fg="text2").grid(row=row, column=0, sticky="nw", padx=(0, 18))
+                val = self.app.info_control(self, box, s, k, v)  # a menu, a switch or a slider, or None
+                if val is None:
+                    val = label(box, t, v, "body", wraplength=320 if two else 520, justify="left")
+                else:
+                    val.configure(text=v)
+                val.grid(row=row, column=1, sticky="w", pady=(0, 4) if val in self.controls.values() else 0)
                 self.values[(s, k)] = val
                 row += 1
-        self.body.columnconfigure(1, weight=1)
+            placed[side] = row
+            box.columnconfigure(1, weight=1)
 
     def text(self) -> str:
         lines = []
