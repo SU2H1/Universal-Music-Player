@@ -1084,6 +1084,8 @@ class PlayerApp(TabsMixin, PlacesMixin, MoodsMixin, ForYouMixin, JacketMixin):
             return None
         if self.page_name == "genres" and self.name_dialog is None:
             g = self.pages.get("genres")
+            if isinstance(g, GroupPage) and g.cancel_drag():  # 2.5: Esc ends a drag of genres first
+                return "break"
             if isinstance(g, GroupPage) and g.selecting():
                 g.done_selecting()
                 return "break"

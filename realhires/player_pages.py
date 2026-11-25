@@ -723,11 +723,33 @@ class GroupPage(Page):
                                 label_of=lambda a: app.label_of(app.GROUP_LABEL_KINDS[kind], a.get("name", "")))
         self.grid_w.pack(fill="both", expand=True)
         self.grid_w.canvas.bind("<Escape>", lambda e: self.done_selecting())
+        self.drag = None
+        if kind == "genres":  # 2.5: a genre dragged onto another merges them (player_genredrag)
+            from .player_genredrag import CardDrag
+
+            self.sub.configure(justify="left")
+            self.drag = CardDrag(self.grid_w, self.merge_dragged, on_escape=self.done_selecting)
         self.refresh()
 
     def show(self, **kw) -> None:
+        self.cancel_drag()
         if self.grid_w.select_mode or self.grid_w.selected:  # a page shown again starts without a selection
             self.done_selecting()
+
+    def cancel_drag(self) -> bool:
+        """End a drag of genre cards without merging anything (Esc); True when one was going on."""
+        return self.drag is not None and self.drag.cancel()
+
+    def merge_dragged(self, cards: List[dict], onto: dict, target: Optional[str] = None, confirm: bool = True):
+        """Genres dropped onto another (2.5): the Merge dialog with all of them chosen and the
+        name of the genre they were dropped onto filled in; then the files are confirmed."""
+        names = [c["name"] for c in cards if c["key"] != onto["key"]] + [onto["name"]]
+        if len(names) < 2:
+            return None
+        job = merge_groups(self.app, self.kind, names, target, confirm, initial=onto["name"])
+        if job is not None:
+            self.done_selecting()
+        return job
 
     def refresh(self) -> None:
         self.items = library_groups(self.app, self.kind)
@@ -745,6 +767,8 @@ class GroupPage(Page):
         if self.grid_w.multi and self.items:
             text += " · " + (tr("Click genres to select them") if self.grid_w.select_mode else
                              tr("Press Select or {mod}-click genres to merge or rename them", mod=MOD_NAME))
+            if len(self.items) > 1:  # 2.5
+                text += "\n" + tr("Drag a genre onto another to merge them.")
         self.sub.configure(text=text)
         for w in (self.select_b, self.done_b, self.rename_b, self.merge_b, self.count_l):
             w.pack_forget()
@@ -985,8 +1009,10 @@ def rename_group(app, kind: str, name: str, new: Optional[str] = None, confirm: 
     return _retag(app, kind, [g], new, confirm, tr(texts["title"]), what)
 
 
-def merge_groups(app, kind: str, names: List[str], target: Optional[str] = None, confirm: bool = True):
-    """Merge into… (one genre) or Merge N genres… (several): their songs get one genre."""
+def merge_groups(app, kind: str, names: List[str], target: Optional[str] = None, confirm: bool = True,
+                 initial: Optional[str] = None):
+    """Merge into… (one genre) or Merge N genres… (several): their songs get one genre.
+    `initial` (2.5, a genre dropped onto another): the name the dialog starts with."""
     groups = [g for g in (find_group(app, kind, n) for n in names) if g is not None]
     if not groups:
         return None
@@ -1004,7 +1030,8 @@ def merge_groups(app, kind: str, names: List[str], target: Optional[str] = None,
             names_ = [g["name"] for g in biggest if g["name"] != UNKNOWN.get(kind)]
             target = ask_name_dialog(app, tr("Merge {count} genres", count=len(groups)),
                                      tr("Merge {count} genres into one. Its name:", count=len(groups)),
-                                     names_[0] if names_ else "", _check(kind), N_("Merge"), choices=names_)
+                                     initial if initial in names_ else names_[0] if names_ else "",
+                                     _check(kind), N_("Merge"), choices=names_)
     if not target:
         return None
     target = tagedit.check_group_name(kind, target)
