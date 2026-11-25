@@ -224,12 +224,10 @@ pub fn info_window(p: &mut Player, ctx: &egui::Context, pal: &Palette) {
                 ui.add_space(12.0);
             };
             egui::ScrollArea::vertical().max_height(560.0).show(ui, |ui| {
+                // 2.5: the Output section, with its controls, at the right; the others at the left
                 ui.columns(2, |cols| {
-                    if let Some((t, rows)) = sections.first() {
-                        section(&mut cols[0], t, rows);
-                    }
-                    for (t, rows) in sections.iter().skip(1) {
-                        section(&mut cols[1], t, rows);
+                    for (t, rows) in sections.iter() {
+                        section(&mut cols[if *t == output_title { 1 } else { 0 }], t, rows);
                     }
                 });
             });
