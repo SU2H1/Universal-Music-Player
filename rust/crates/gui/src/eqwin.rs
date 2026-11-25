@@ -187,7 +187,11 @@ pub fn info_window(p: &mut Player, ctx: &egui::Context, pal: &Palette) {
     let n_album = p.lib.album_of(&path).map(|a| a.tracks.len()).unwrap_or(0);
     let out = p.engine.info();
     let sections = info_sections(&t, n_album, out.as_ref(), &p.state, &p.scanner.cfg, info.verdict.as_ref());
-    let output_title = tr!("Output");
+    // 2.5: the Output section, with its controls, and the Quality check at the right; the track and
+    // the decoder at the left
+    let right = [tr!("Output"), tr!("Quality check")];
+    let output_title = right[0];
+    let max_height = (ctx.content_rect().height() - 150.0).clamp(300.0, 640.0);
     let mut open = true;
     // 2.5: what the controls of the Output section were used for, and where they were drawn
     let mut actions: Vec<crate::audioinfo::Action> = vec![];
@@ -223,11 +227,10 @@ pub fn info_window(p: &mut Player, ctx: &egui::Context, pal: &Palette) {
                 });
                 ui.add_space(12.0);
             };
-            egui::ScrollArea::vertical().max_height(560.0).show(ui, |ui| {
-                // 2.5: the Output section, with its controls, at the right; the others at the left
+            egui::ScrollArea::vertical().max_height(max_height).show(ui, |ui| {
                 ui.columns(2, |cols| {
                     for (t, rows) in sections.iter() {
-                        section(&mut cols[if *t == output_title { 1 } else { 0 }], t, rows);
+                        section(&mut cols[if right.contains(t) { 1 } else { 0 }], t, rows);
                     }
                 });
             });

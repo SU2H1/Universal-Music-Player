@@ -1449,7 +1449,7 @@ impl Engine {
                 Output::Manual { state: RenderState::new(&self.shared, rate), info, key, bp: bp.clone() }
             } else {
                 let stop = Arc::new(AtomicBool::new(false));
-                spawn_null(self.shared.clone(), rate, stop.clone());
+                spawn_null(self.shared.clone(), rate, stop.clone(), format);
                 Output::Null { stop, info, key, bp: bp.clone() }
             };
         } else {
@@ -1809,17 +1809,23 @@ impl Drop for Engine {
     }
 }
 
-fn spawn_null(shared: Arc<Shared>, rate: u32, stop: Arc<AtomicBool>) {
+fn spawn_null(shared: Arc<Shared>, rate: u32, stop: Arc<AtomicBool>, format: Format) {
     std::thread::Builder::new()
         .name("player-null-output".into())
         .spawn(move || {
             let mut st = RenderState::new(&shared, rate);
             let block = 1024usize;
             let mut out = vec![0.0f32; block * CHANNELS];
+            let mut ints = vec![0i32; block * CHANNELS];
             let start = Instant::now();
             let mut done: u64 = 0;
             while !stop.load(Ordering::Relaxed) {
-                render(&shared, &mut st, &mut out, CHANNELS);
+                // as a device of that format would be fed (integers through the dither's path)
+                if format == Format::F32 {
+                    render(&shared, &mut st, &mut out, CHANNELS);
+                } else {
+                    render_ints(&shared, &mut st, &mut ints, CHANNELS, format);
+                }
                 done += block as u64;
                 let due = start + Duration::from_secs_f64(done as f64 / rate as f64);
                 if let Some(wait) = due.checked_duration_since(Instant::now()) {

@@ -1212,8 +1212,8 @@ display bitrate/kHz."
   playback is off ("Only used when the output format is 16-, 24- or 32-bit."). The Equalizer menu chooses a built-in
   preset (the graphic bands alone, the equalizer on), one of the user's presets, Off, or opens the Equalizer window,
   which follows when it is open; it shows "Custom" while the equalizer is none of them. "Resample to" is set in
-  Settings only. The Output section is the window's right column and the other sections its left one, so that the
-  window fits a 1024 × 768 screen. The DSP row of item 11 is one more control row.
+  Settings only. The Output section and the Quality check are the window's right column, the track and the decoder
+  its left one, so that the window fits a 1024 × 768 screen. The DSP row of item 11 is one more control row.
 
 ### 8. ReplayGain, dithering and resampling
 

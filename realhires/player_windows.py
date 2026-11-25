@@ -162,7 +162,8 @@ class PlaybackInfoWindow:
         t.prune()
         self.values, self.controls = {}, {}
         # 2.5: two columns, so that the window fits a 768 pixel high screen with the Output
-        # section's controls: Output at the right, the other sections at the left
+        # section's controls: Output and the Quality check at the right, the track and the
+        # decoder at the left
         two = len(sections) > 1
         sides = [frame(self.body, t), frame(self.body, t)]
         sides[0].pack(side="left", anchor="n", fill="both", expand=True)
@@ -170,7 +171,7 @@ class PlaybackInfoWindow:
             sides[1].pack(side="left", anchor="n", fill="both", expand=True, padx=(28, 0))
         placed = [0, 0]
         for s, rows in sections:
-            side = 1 if two and s == tr("Output") else 0
+            side = 1 if two and s in (tr("Output"), tr("Quality check")) else 0
             box, row = sides[side], placed[side]
             label(box, t, s, "h2").grid(row=row, column=0, columnspan=2, sticky="w", pady=(0 if row == 0 else 14, 4))
             row += 1
