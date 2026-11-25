@@ -182,6 +182,33 @@ class PlayerState:
             s.discard(path)
         self.disliked = sorted(s)
 
+    def rename_path(self, old: str, new: str) -> bool:
+        """A song's file was renamed (2.5, Tag Tools): its like or dislike, its place in
+        every playlist, its colour label and the song that was playing last follow it to
+        the new path.  True when anything was kept under the old one."""
+        if not old or not new or old == new:
+            return False
+        changed = False
+        if old in self.liked:
+            self.liked = sorted((set(self.liked) - {old}) | {new})
+            self.disliked = sorted(set(self.disliked) - {new})
+            changed = True
+        if old in self.disliked:
+            self.disliked = sorted(set(self.disliked) - {old} | ({new} if new not in self.liked else set()))
+            changed = True
+        for p in self.playlists:
+            if old in p["songs"]:
+                p["songs"] = list(dict.fromkeys(new if s == old else s for s in p["songs"]))
+                changed = True
+        songs = self.labels.get("song")
+        if songs and old in songs:
+            songs[new] = songs.pop(old)
+            changed = True
+        if self.last_path == old:
+            self.last_path = new
+            changed = True
+        return changed
+
     # ------------------------------------------------------- EQ presets ---
     def eq_preset(self, name: str) -> Optional[dict]:
         return next((p for p in self.eq_presets if p["name"] == name), None)
