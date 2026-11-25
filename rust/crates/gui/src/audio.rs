@@ -23,17 +23,29 @@
 //! the output stays bit-exact.  When the device cannot be had, the song plays
 //! through the normal path and `OutputInfo::bit_perfect` says why.  Gapless
 //! joins only songs with the same rate and format.
+//!
+//! ReplayGain, resampling, the output format and dither (2.5): `filter_chain()`
+//! assembles a song's FFmpeg filters in the order of the spec (ReplayGain, mono
+//! to stereo, the resampler; the equalizer runs in the callback, and the DSP
+//! chain of item 11 comes after the equalizer), `set_replaygain()`,
+//! `set_resampling()`, `set_output_format()` and `set_dither()` take the
+//! settings, and for an integer device `render_ints()` rounds exactly the
+//! samples that are still the file's own and dithers every other one
+//! (`realhires::dither::Dither`).
 
-use std::collections::VecDeque;
+use std::collections::{HashMap, VecDeque};
 use std::io::{BufRead, Read};
 use std::process::{Child, Stdio};
-use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, AtomicU8, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
+use realhires::audioout;
 use realhires::bitperfect::{self, Access, Format, Mode, Plan, Song};
+use realhires::dither::{self, Dither};
 use realhires::eq::{EqProcessor, EqState};
+use realhires::replaygain::{self, Applied, Measured, TagGain};
 use realhires::probe::{command, tool};
 use realhires::{n_, tr};
 
@@ -71,6 +83,43 @@ pub struct OutputInfo {
     pub sample_format: Format,
     /// the Playback info's "Bit-perfect" line ("Off", "Yes: …", "No: …")
     pub bit_perfect: String,
+    /// 2.5: the ReplayGain row (`replaygain::row_text()`), and the gain applied in dB
+    pub replaygain: String,
+    pub replaygain_db: Option<f64>,
+    /// the Resampling row (`audioout::resampling_text()`)
+    pub resampling: String,
+    /// why the device does not get the format `output_format` asks for ("" when it does)
+    pub format_note: String,
+    /// the setting `dither` in use
+    pub dither: String,
+}
+
+/// The measured loudness of a song and of its album, for songs without ReplayGain
+/// tags (given by the app; the decoder thread calls it).
+pub type LoudnessSource = Arc<dyn Fn(&str) -> (Option<Measured>, Option<Measured>) + Send + Sync>;
+
+/// The 2.5 settings the engine plays with (the settings' defaults).
+#[derive(Clone, Debug, PartialEq)]
+struct AudioSettings {
+    replaygain: String,
+    preamp_db: f64,
+    prevent_clipping: bool,
+    quality: String,
+    resample_to: String,
+    output_format: String,
+}
+
+impl Default for AudioSettings {
+    fn default() -> Self {
+        AudioSettings {
+            replaygain: replaygain::OFF.into(),
+            preamp_db: 0.0,
+            prevent_clipping: true,
+            quality: audioout::DEFAULT_QUALITY.into(),
+            resample_to: audioout::RESAMPLE_AUTO.into(),
+            output_format: audioout::FLOAT32.into(),
+        }
+    }
 }
 
 pub(crate) enum Item {
@@ -105,6 +154,13 @@ struct Segment {
     /// decoded without -ar (bit-perfect at the song's own rate)
     native: bool,
     announce: bool,
+    /// 2.5: the ReplayGain it is played with (set by the decoder thread before it decodes)
+    gain: Option<Applied>,
+    /// its samples are no longer the file's own when they reach the callback (ReplayGain,
+    /// resampling, or integers that do not fit the device's format): dithered for an integer device
+    changed: bool,
+    /// the rate `resample_to` asked for when it was opened (0: none)
+    fixed: u32,
 }
 
 #[derive(Clone)]
@@ -131,11 +187,75 @@ pub(crate) struct Shared {
     next: Mutex<Option<Next>>,
     gapless: AtomicBool,
     ids: AtomicU64,
+    /// 2.5: ReplayGain, the resampler's quality, the fixed rate and the output format
+    settings: Mutex<AudioSettings>,
+    /// the setting `dither`: 0 Off, 1 TPDF, 2 Noise shaping
+    dither_mode: AtomicU8,
+    /// the seed of the next output's dither (0: from the clock; tests set one)
+    dither_seed: AtomicU64,
+    loudness: Mutex<Option<LoudnessSource>>,
+    /// the ReplayGain tags read so far: path → ((modification time, size), tags)
+    tag_cache: Mutex<HashMap<String, ((u128, u64), TagGain)>>,
+    /// whether the samples being taken now were changed on their way (`Segment::changed`)
+    heard_changed: AtomicBool,
 }
 
 impl Shared {
     fn new_id(&self) -> u64 {
         self.ids.fetch_add(1, Ordering::Relaxed) + 1
+    }
+
+    fn dither(&self) -> dither::Mode {
+        match self.dither_mode.load(Ordering::Relaxed) {
+            0 => dither::Mode::Off,
+            2 => dither::Mode::Shaped,
+            _ => dither::Mode::Tpdf,
+        }
+    }
+
+    /// The ReplayGain tags of a file (ffprobe, remembered until the file changes).
+    fn tags(&self, path: &str) -> TagGain {
+        let Ok(meta) = std::fs::metadata(path) else { return TagGain::default() };
+        let mtime = meta
+            .modified()
+            .ok()
+            .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+            .map(|d| d.as_nanos())
+            .unwrap_or(0);
+        let stamp = (mtime, meta.len());
+        if let Some((s, tags)) = self.tag_cache.lock().unwrap().get(path) {
+            if *s == stamp {
+                return *tags;
+            }
+        }
+        let tags = replaygain::read_tags(path);
+        let mut cache = self.tag_cache.lock().unwrap();
+        if cache.len() > 512 {
+            cache.clear();
+        }
+        cache.insert(path.to_string(), (stamp, tags));
+        tags
+    }
+
+    /// The ReplayGain `path` is played with as the settings are now (None: none): from
+    /// its tags, else from what the app measured (the song's and its album's loudness).
+    fn gain_for(&self, path: &str) -> Option<Applied> {
+        let (mode, preamp, prevent) = {
+            let s = self.settings.lock().unwrap();
+            (s.replaygain.clone(), s.preamp_db, s.prevent_clipping)
+        };
+        if mode == replaygain::OFF {
+            return None;
+        }
+        let tags = self.tags(path);
+        let (mut measured, mut album) = (None, None);
+        if !tags.any() {
+            let source = self.loudness.lock().unwrap().clone();
+            if let Some(f) = source {
+                (measured, album) = f(path);
+            }
+        }
+        replaygain::choose(&mode, Some(&replaygain::Known { tags, measured, album }), preamp, prevent)
     }
 
     fn segment(&self, id: u64) -> Option<Segment> {
@@ -148,37 +268,29 @@ pub(crate) struct RenderState {
     eq: EqProcessor,
     eq_version: u64,
     scratch: Vec<f32>,
-    /// the equalizer's 64-bit output before it is dithered (bit-perfect playback, 2.3)
+    /// the samples in 64-bit float, after the equalizer and the volume, before they become integers
     wide: Vec<f64>,
-    /// SplitMix64 state of the TPDF dither
-    dither: u64,
+    /// per frame of `scratch`: 0 no audio (silence), 1 the file's own samples, 2 changed on the way
+    flags: Vec<u8>,
+    /// the dither of this output (2.5: TPDF or noise shaping, `realhires::dither`)
+    dither: Dither,
 }
 
 impl RenderState {
     pub(crate) fn new(shared: &Shared, rate: u32) -> RenderState {
         let (version, state) = shared.eq.lock().unwrap().clone();
-        let seed = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos() as u64).unwrap_or(1);
+        let seed = match shared.dither_seed.load(Ordering::Relaxed) {
+            0 => std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos() as u64).unwrap_or(1) ^ 0x5DEE_CE66_D1CE_4E5B,
+            seed => seed,
+        };
         RenderState {
             eq: EqProcessor::new(&state, rate as f64, CHANNELS),
             eq_version: version,
             scratch: vec![],
             wide: vec![],
-            dither: seed ^ 0x5DEE_CE66_D1CE_4E5B,
+            flags: vec![],
+            dither: Dither::new(seed, CHANNELS),
         }
-    }
-
-    /// A uniform number in [0, 1).
-    fn uniform(&mut self) -> f64 {
-        self.dither = self.dither.wrapping_add(0x9E37_79B9_7F4A_7C15);
-        let mut z = self.dither;
-        z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
-        z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
-        ((z ^ (z >> 31)) >> 11) as f64 * (1.0 / (1u64 << 53) as f64)
-    }
-
-    /// TPDF dither in LSB: the sum of two uniform numbers in [-0.5, 0.5), within ±1.
-    fn tpdf(&mut self) -> f64 {
-        self.uniform() + self.uniform() - 1.0
     }
 
     /// The equalizer as it is set now (taken over between callbacks, never waited for).
@@ -196,6 +308,8 @@ impl RenderState {
 fn take_due(shared: &Shared, st: &mut RenderState, frames: usize) {
     st.scratch.clear();
     st.scratch.resize(frames * CHANNELS, 0.0);
+    st.flags.clear();
+    st.flags.resize(frames, 0);
     if !shared.paused.load(Ordering::Relaxed) {
         let mut filled = 0usize;
         let mut buf = shared.buf.lock().unwrap();
@@ -207,6 +321,8 @@ fn take_due(shared: &Shared, st: &mut RenderState, frames: usize) {
                     st.scratch[filled * CHANNELS..(filled + n) * CHANNELS]
                         .copy_from_slice(&data[*pos..*pos + n * CHANNELS]);
                     *pos += n * CHANNELS;
+                    let flag = if shared.heard_changed.load(Ordering::Relaxed) { 2 } else { 1 };
+                    st.flags[filled..filled + n].fill(flag);
                     filled += n;
                     shared.heard_frames.fetch_add(n as u64, Ordering::Relaxed);
                     if *pos >= data.len() {
@@ -268,10 +384,12 @@ pub(crate) fn render(shared: &Shared, st: &mut RenderState, out: &mut [f32], dev
 }
 
 /// Fill `out` with what is due as the integers of `format` (I16, I24 or I32 at the
-/// container's scale), for a device that bit-perfect playback opened: the floats as
-/// they are (`bitperfect::int_sample`), so the device gets the file's own integers;
-/// with the equalizer on, its 64-bit output with TPDF dither of ±1 LSB, rounded and
-/// clamped (`bitperfect::dithered_int_sample`).
+/// container's scale): the equalizer (in 64-bit float) and the gain come first, then
+/// the rounding.  Samples that are still the file's own (no ReplayGain, resampling or
+/// equalizer, full volume, a format that holds them) are rounded exactly
+/// (`dither::round_sample`, as `bitperfect::int_sample`), so the device gets the
+/// file's integers; every other sample gets the dither of the setting (`Shared::dither`:
+/// TPDF or noise shaping, rounding alone when it is off).  Silence is never dithered.
 pub(crate) fn render_ints(shared: &Shared, st: &mut RenderState, out: &mut [i32], dev_channels: usize, format: Format) {
     let dev_channels = dev_channels.max(1);
     let frames = out.len() / dev_channels;
@@ -279,21 +397,21 @@ pub(crate) fn render_ints(shared: &Shared, st: &mut RenderState, out: &mut [i32]
     let gain = render_gain(shared) as f64;
     st.update_eq(shared);
     let eq_on = st.eq.is_active() && gain > 0.0;
+    st.wide.clear();
+    st.wide.extend(st.scratch.iter().map(|x| *x as f64 * gain));
     if eq_on {
-        st.wide.clear();
-        st.wide.extend(st.scratch.iter().map(|x| *x as f64 * gain));
         st.eq.process_f64(&mut st.wide);
     }
+    let bits = format.container_bits();
+    let mode = shared.dither();
+    let all = eq_on || gain != 1.0; // every sample of audio was changed
     for (f, frame) in out.chunks_exact_mut(dev_channels).enumerate() {
+        let flag = st.flags[f];
+        let dithered = mode != dither::Mode::Off && gain > 0.0 && (flag == 2 || (flag == 1 && all));
         let mut lr = [0i32; 2];
         for (c, v) in lr.iter_mut().enumerate() {
-            let i = f * CHANNELS + c;
-            *v = if eq_on {
-                let d = st.tpdf();
-                bitperfect::dithered_int_sample(st.wide[i], format, d)
-            } else {
-                bitperfect::int_sample(st.scratch[i] as f64 * gain, format)
-            };
+            let x = st.wide[f * CHANNELS + c];
+            *v = if dithered { st.dither.sample(x, c, bits, mode) } else { dither::round_sample(x, bits) };
         }
         if dev_channels == 1 {
             frame[0] = ((lr[0] as i64 + lr[1] as i64) / 2) as i32;
@@ -312,7 +430,9 @@ fn marker(shared: &Shared, item: Item) {
         Item::Begin(id) => {
             shared.heard_seg.store(id, Ordering::Relaxed);
             shared.heard_frames.store(0, Ordering::Relaxed);
-            match shared.segment(id) {
+            let seg = shared.segment(id);
+            shared.heard_changed.store(seg.as_ref().is_some_and(|s| s.changed), Ordering::Relaxed);
+            match seg {
                 Some(s) if s.announce => Some(Event::Started { token: s.token, path: s.path }),
                 _ => None,
             }
@@ -362,35 +482,92 @@ pub fn song_of_file(path: &str) -> Song {
     }
 }
 
+/// What a song's FFmpeg decode is given: everything `filter_chain()` needs.
+#[derive(Clone, Debug, Default)]
+pub struct Stages {
+    /// a mono song (it is copied to both channels)
+    pub mono: bool,
+    pub song_rate: u32,
+    pub out_rate: u32,
+    /// bit-perfect at the song's own rate: no `-ar`, the samples as they are
+    pub native: bool,
+    /// the ReplayGain the song is played with (2.5)
+    pub gain: Option<Applied>,
+    /// the setting `resampler_quality`
+    pub quality: String,
+}
+
+impl Stages {
+    /// The stages of a song without ReplayGain, at the default quality.
+    #[cfg_attr(not(test), allow(dead_code))]
+    pub fn plain(song_rate: u32, out_rate: u32, mono: bool, native: bool) -> Stages {
+        Stages { mono, song_rate, out_rate, native, gain: None, quality: audioout::DEFAULT_QUALITY.into() }
+    }
+
+    fn resampled(&self) -> bool {
+        !self.native && self.song_rate != 0 && self.song_rate != self.out_rate
+    }
+
+    /// Whether FFmpeg's chain changes the song's samples (ReplayGain or the resampler; a
+    /// mono song's copy to both channels does not).
+    pub fn changes(&self) -> bool {
+        replaygain::changes(self.gain.as_ref()) || self.resampled()
+    }
+}
+
+/// A song's `-af` chain.  This is the one place where the stages of the signal path
+/// that run inside FFmpeg are put together, in the order of the spec:
+///
+/// 1. ReplayGain (`replaygain::volume_filter()`, the song's first filter);
+/// 2. a mono song copied to both channels;
+/// 3. the resampler, when the output runs at another rate (`audioout::resample_filter()`);
+/// 4. the equalizer: in this app it runs natively in the output callback
+///    (`render()`/`render_ints()`), so it is not in this list;
+/// 5. (2.5 item 11: the DSP chain and the VST adapter go here, after the equalizer.
+///    While they are active the equalizer must run in FFmpeg too, before them.)
+///
+/// The output conversion follows outside FFmpeg's filters: `decode_args_for()` asks for
+/// 32-bit float stereo, and the callback applies the volume and, for an integer
+/// device, the dither (`render_ints()`).
+pub fn filter_chain(st: &Stages) -> Vec<String> {
+    let mut filters: Vec<String> = vec![];
+    if let Some(f) = replaygain::volume_filter(st.gain.as_ref()) {
+        filters.push(f);
+    }
+    if st.mono {
+        filters.push("pan=stereo|c0=c0|c1=c0".into());
+    }
+    if st.resampled() {
+        filters.push(audioout::resample_filter(st.out_rate, &st.quality, has_soxr()));
+    }
+    filters
+}
+
 /// The FFmpeg arguments that decode `path` from `start` seconds for the engine.
-/// `native` (bit-perfect at the song's own rate): no `-ar`, the samples as they are.
-pub fn decode_args(path: &str, start: f64, song_rate: u32, out_rate: u32, mono: bool, native: bool) -> Vec<String> {
+pub fn decode_args_for(path: &str, start: f64, st: &Stages) -> Vec<String> {
     let mut args: Vec<String> =
         ["-nostdin", "-hide_banner", "-v", "error"].iter().map(|s| s.to_string()).collect();
     if start > 0.0 {
         args.extend(["-ss".into(), format!("{start:.3}")]);
     }
     args.extend(["-i".into(), path.into(), "-map".into(), "0:a:0".into(), "-vn".into()]);
-    let mut filters: Vec<String> = vec![];
-    if mono {
-        filters.push("pan=stereo|c0=c0|c1=c0".into());
-    }
-    if !native && song_rate != 0 && song_rate != out_rate {
-        filters.push(if has_soxr() {
-            format!("aresample={out_rate}:resampler=soxr:precision=28")
-        } else {
-            format!("aresample={out_rate}:filter_size=256:cutoff=0.97:phase_shift=10")
-        });
-    }
+    let filters = filter_chain(st);
     if !filters.is_empty() {
         args.extend(["-af".into(), filters.join(",")]);
     }
     args.extend(["-ac".to_string(), "2".to_string()]);
-    if !native {
-        args.extend(["-ar".to_string(), out_rate.to_string()]);
+    if !st.native {
+        args.extend(["-ar".to_string(), st.out_rate.to_string()]);
     }
     args.extend(["-f", "f32le", "-acodec", "pcm_f32le", "pipe:1"].iter().map(|s| s.to_string()));
     args
+}
+
+/// `decode_args_for()` without ReplayGain, at the default resampling quality.
+/// `native` (bit-perfect at the song's own rate): no `-ar`, the samples as they are.
+#[cfg_attr(not(test), allow(dead_code))]
+pub fn decode_args(path: &str, start: f64, song_rate: u32, out_rate: u32, mono: bool, native: bool) -> Vec<String> {
+    decode_args_for(path, start, &Stages::plain(song_rate, out_rate, mono, native))
 }
 
 struct Job {
@@ -398,6 +575,33 @@ struct Job {
     gen: u64,
     mono: bool,
     key: OutKey,
+}
+
+impl Job {
+    /// How this song is processed (called in the decoder thread before it decodes: the
+    /// ReplayGain comes from the tags, which ffprobe reads).  It also notes on the
+    /// segment what the Playback info and the dither need to know.
+    fn stages(&mut self, shared: &Shared) -> Stages {
+        let quality = shared.settings.lock().unwrap().quality.clone();
+        let st = Stages {
+            mono: self.mono,
+            song_rate: self.seg.song.rate,
+            out_rate: self.seg.rate,
+            native: self.seg.native,
+            gain: shared.gain_for(&self.seg.path),
+            quality,
+        };
+        let format = self.key.1;
+        // an integer format on the normal path: only a song whose own integers fit it stays exact
+        let misfit = !self.key.3 && format != Format::F32 && !audioout::exact_fit(&self.seg.song, format);
+        self.seg.gain = st.gain.clone();
+        self.seg.changed = st.changes() || misfit;
+        if let Some(seg) = shared.segments.lock().unwrap().iter_mut().find(|s| s.id == self.seg.id) {
+            seg.gain = self.seg.gain.clone();
+            seg.changed = self.seg.changed;
+        }
+        st
+    }
 }
 
 fn spawn_decoder(shared: Arc<Shared>, job: Job) {
@@ -416,8 +620,8 @@ enum Decoded {
 
 /// Run FFmpeg for `job` from `start` seconds, dropping the first `skip`
 /// frames, and push its audio into the buffer while it is not cancelled.
-fn run_decoder(shared: &Shared, job: &Job, gen: u64, start: f64, mut skip: usize) -> Decoded {
-    let args = decode_args(&job.seg.path, start, job.seg.song.rate, job.seg.rate, job.mono, job.seg.native);
+fn run_decoder(shared: &Shared, job: &Job, stages: &Stages, gen: u64, start: f64, mut skip: usize) -> Decoded {
+    let args = decode_args_for(&job.seg.path, start, stages);
     let child = command(tool("ffmpeg"))
         .args(&args)
         .stdin(Stdio::null())
@@ -504,6 +708,10 @@ fn decode_loop(shared: Arc<Shared>, mut job: Job) {
     loop {
         let gen = job.gen;
         let alive = |s: &Shared| s.buf.lock().unwrap().gen == gen;
+        if !alive(&shared) {
+            return;
+        }
+        let stages = job.stages(&shared); // before Begin: the callback reads the segment's `changed` there
         {
             let mut buf = shared.buf.lock().unwrap();
             if buf.gen != gen {
@@ -511,12 +719,12 @@ fn decode_loop(shared: Arc<Shared>, mut job: Job) {
             }
             buf.items.push_back(Item::Begin(job.seg.id));
         }
-        let mut result = run_decoder(&shared, &job, gen, job.seg.start, 0);
+        let mut result = run_decoder(&shared, &job, &stages, gen, job.seg.start, 0);
         // FFmpeg cannot seek in some short files (FLAC without a seek table) and
         // then gives nothing: decode from the start and drop the audio before
         if matches!(result, Decoded::Done(0, true, _)) && job.seg.start > 0.0 {
             let skip = (job.seg.start * job.seg.rate as f64).round() as usize;
-            result = run_decoder(&shared, &job, gen, 0.0, skip);
+            result = run_decoder(&shared, &job, &stages, gen, 0.0, skip);
         }
         let (decoded, ok, errors) = match result {
             Decoded::Done(d, ok, e) => (d, ok, e),
@@ -567,6 +775,9 @@ fn decode_loop(shared: Arc<Shared>, mut job: Job) {
             plan: n.plan.clone(),
             native: n.native,
             announce: true,
+            gain: None,
+            changed: false,
+            fixed: job.seg.fixed,
         };
         shared.segments.lock().unwrap().push(seg.clone());
         let mono = if n.song.channels > 0 { n.song.channels == 1 } else { song_channels(&n.path) == 1 };
@@ -669,6 +880,20 @@ pub struct TestDevice {
     pub rates: Vec<u32>,
     pub formats: Vec<Format>,
     pub busy: bool,
+    /// the formats it takes on the normal path (2.5, `output_format`; empty: any)
+    pub shared_formats: Vec<Format>,
+}
+
+/// The song bit-perfect playback plans the device for: the song itself, or (2.5) the
+/// song at the rate chosen in `resample_to` when the device offers that rate.  The
+/// device, still this app's alone, then runs at that rate, and the Bit-perfect line
+/// says that the song is resampled.
+fn bit_perfect_target(song: &Song, modes: &[Mode], fixed: u32) -> Song {
+    if fixed != 0 && fixed != song.rate && (bitperfect::usable(modes).is_empty() || bitperfect::rates_offered(modes).contains(&fixed)) {
+        Song { rate: fixed, ..*song }
+    } else {
+        *song
+    }
 }
 
 /// The engine the player window owns (one per app).
@@ -767,6 +992,12 @@ impl Engine {
             next: Mutex::new(None),
             gapless: AtomicBool::new(true),
             ids: AtomicU64::new(0),
+            settings: Mutex::new(AudioSettings::default()),
+            dither_mode: AtomicU8::new(1),
+            dither_seed: AtomicU64::new(0),
+            loudness: Mutex::new(None),
+            tag_cache: Mutex::new(HashMap::new()),
+            heard_changed: AtomicBool::new(false),
         });
         Engine {
             shared,
@@ -843,6 +1074,117 @@ impl Engine {
         self.shared.gapless.store(on, Ordering::Relaxed);
     }
 
+    // ---- 2.5: ReplayGain, resampling, the output format and dither -----------
+
+    /// Go on with the song playing where it is, decoded (and the device opened) as the
+    /// settings say now.
+    fn replay_here(&mut self) {
+        if let Some(pos) = self.position() {
+            if self.now().is_some() {
+                self.seek(pos);
+            }
+        }
+    }
+
+    /// The segment of the song being heard (or about to be), as the decoder thread left it.
+    fn live_segment(&self) -> Option<Segment> {
+        let seg = self.heard_segment().or_else(|| self.current.clone())?;
+        Some(self.shared.segment(seg.id).unwrap_or(seg))
+    }
+
+    /// ReplayGain "Off", "Track" or "Album", the pre-amp in dB and "Prevent clipping":
+    /// from the next song, and at once for the song playing when its gain changes (it
+    /// restarts at its position).
+    pub fn set_replaygain(&mut self, mode: &str, preamp_db: f64, prevent_clipping: bool) {
+        {
+            let mut s = self.shared.settings.lock().unwrap();
+            let mode = replaygain::clean_mode(mode);
+            if s.replaygain == mode && s.preamp_db == preamp_db && s.prevent_clipping == prevent_clipping {
+                return;
+            }
+            s.replaygain = mode.into();
+            s.preamp_db = preamp_db;
+            s.prevent_clipping = prevent_clipping;
+        }
+        let Some(seg) = self.live_segment().filter(|s| s.rate > 0) else { return };
+        let gain = self.shared.gain_for(&seg.path);
+        if replaygain::volume_filter(gain.as_ref()) != replaygain::volume_filter(seg.gain.as_ref()) {
+            self.replay_here();
+        } else if let Some(live) = self.shared.segments.lock().unwrap().iter_mut().find(|s| s.id == seg.id) {
+            live.gain = gain; // the same level, said the new way
+        }
+    }
+
+    /// The resampler's quality and the fixed output rate ("Only when the device needs
+    /// it" or "96 kHz"…): from the next song, and at once for the song playing.
+    pub fn set_resampling(&mut self, quality: &str, resample_to: &str) {
+        let quality = audioout::clean_quality(quality);
+        let to = if audioout::fixed_rate(resample_to) != 0 { resample_to } else { audioout::RESAMPLE_AUTO };
+        let rate_changed = {
+            let mut s = self.shared.settings.lock().unwrap();
+            if s.quality == quality && s.resample_to == to {
+                return;
+            }
+            let changed = s.resample_to != to;
+            s.quality = quality.into();
+            s.resample_to = to.into();
+            changed
+        };
+        let resampled = self.live_segment().is_some_and(|s| s.rate > 0 && s.song.rate != 0 && s.song.rate != s.rate);
+        if rate_changed || resampled {
+            self.replay_here();
+        }
+    }
+
+    /// The sample format the device is opened with on the normal path ("32-bit float",
+    /// "16-bit", "24-bit", "32-bit"): the device is opened again for the song playing.
+    pub fn set_output_format(&mut self, setting: &str) {
+        let setting = audioout::OUTPUT_FORMATS.iter().copied().find(|f| *f == setting).unwrap_or(audioout::FLOAT32);
+        {
+            let mut s = self.shared.settings.lock().unwrap();
+            if s.output_format == setting {
+                return;
+            }
+            s.output_format = setting.into();
+        }
+        if !self.bit_perfect {
+            self.replay_here(); // bit-perfect playback chooses the format itself
+        }
+    }
+
+    /// How floats become a device's integers: "Off", "TPDF" or "Noise shaping" (heard at once).
+    pub fn set_dither(&self, mode: &str) {
+        let n = match dither::Mode::from_name(mode) {
+            dither::Mode::Off => 0,
+            dither::Mode::Tpdf => 1,
+            dither::Mode::Shaped => 2,
+        };
+        self.shared.dither_mode.store(n, Ordering::Relaxed);
+    }
+
+    /// Tests: the seed of the dither of the outputs opened from now on (0: from the clock).
+    #[cfg(test)]
+    pub fn set_dither_seed(&self, seed: u64) {
+        self.shared.dither_seed.store(seed, Ordering::Relaxed);
+    }
+
+    /// Who knows the measured loudness of songs without ReplayGain tags (the app).
+    pub fn set_loudness_source(&self, source: Option<LoudnessSource>) {
+        *self.shared.loudness.lock().unwrap() = source;
+    }
+
+    /// The ReplayGain `path` would be played with as the settings are now.
+    #[cfg_attr(not(test), allow(dead_code))]
+    pub fn gain_for(&self, path: &str) -> Option<Applied> {
+        self.shared.gain_for(path)
+    }
+
+    /// The rate chosen in `resample_to` (0: none) and the format `output_format` asks for.
+    fn wanted(&self) -> (u32, Format) {
+        let s = self.shared.settings.lock().unwrap();
+        (audioout::fixed_rate(&s.resample_to), audioout::wanted_format(&s.output_format))
+    }
+
     /// Tests: the song set to follow gaplessly.
     #[cfg(test)]
     pub fn next_path(&self) -> Option<String> {
@@ -870,7 +1212,7 @@ impl Engine {
         }
         let bp = self.output.bp().cloned().unwrap_or_default();
         if key.3 {
-            let plan = bitperfect::plan(song, &bp.modes, "");
+            let plan = bitperfect::plan(&bit_perfect_target(song, &bp.modes, self.wanted().0), &bp.modes, "");
             let native = plan.rate == song.rate;
             return Opened { rate: plan.rate, key: (plan.rate, plan.format, plan.channels as u16, true), plan: Some(plan), native };
         }
@@ -882,9 +1224,13 @@ impl Engine {
 
     /// The output rate a song of `song_rate` gets on the open output.
     pub fn rate_for(&self, song_rate: u32) -> u32 {
+        let fixed = self.wanted().0;
         match &self.output {
-            Output::Cpal { rates, default_rate, .. } => {
-                if song_rate > 0 && rates.iter().any(|(lo, hi)| *lo <= song_rate && song_rate <= *hi) {
+            Output::Cpal { rates, default_rate, key, .. } => {
+                let has = |r: u32| r > 0 && rates.iter().any(|(lo, hi)| *lo <= r && r <= *hi);
+                if !key.3 && has(fixed) {
+                    fixed // 2.5: the rate chosen in Settings, when the device runs at it
+                } else if has(song_rate) {
                     song_rate
                 } else {
                     *default_rate
@@ -897,6 +1243,10 @@ impl Engine {
     /// The rate the test and null outputs run a song at on the normal path.
     fn test_rate(&self, song_rate: u32) -> u32 {
         let rates = &self.test_device.rates;
+        let fixed = self.wanted().0;
+        if audioout::fixed_usable(fixed, rates) {
+            return fixed;
+        }
         if song_rate == 0 {
             rates.first().copied().unwrap_or(48_000)
         } else if rates.is_empty() || rates.contains(&song_rate) {
@@ -908,7 +1258,7 @@ impl Engine {
 
     pub fn info(&self) -> Option<OutputInfo> {
         let mut info = self.output.info()?.clone();
-        let seg = self.heard_segment().or_else(|| self.current.clone());
+        let seg = self.live_segment();
         if let Some(seg) = &seg {
             info.resampled_from = (seg.song.rate != 0 && seg.song.rate != info.rate).then_some(seg.song.rate);
         }
@@ -917,20 +1267,39 @@ impl Engine {
             let bits = seg.as_ref().map(|s| bitperfect::song_bits(&s.song)).unwrap_or(0);
             info.format = bitperfect::format_label(key.1, bits);
         }
+        let (mode, quality) = {
+            let s = self.shared.settings.lock().unwrap();
+            (s.replaygain.clone(), s.quality.clone())
+        };
+        let playing = seg.as_ref().filter(|s| s.rate > 0 && s.song.rate > 0);
+        let gain = playing.and_then(|s| s.gain.clone());
+        let fixed = playing.map(|s| s.fixed).unwrap_or_else(|| self.wanted().0);
         info.bit_perfect = if !self.bit_perfect {
             bitperfect::OFF.into()
         } else {
             let bp = self.output.bp().cloned().unwrap_or_default();
             match seg.as_ref().filter(|s| s.plan.is_some() && s.rate > 0) {
                 Some(s) => {
-                    // 2.3: the equalizer is heard with bit-perfect playback too, and then says so
+                    // 2.3: the equalizer is heard with bit-perfect playback too, and then says so;
+                    // 2.5: so are ReplayGain and a fixed rate
                     let eq = self.shared.eq.lock().unwrap().1.clone();
                     let eq_on = EqProcessor::new(&eq, s.rate as f64, CHANNELS).is_active();
-                    bitperfect::status_eq(Some(&s.song), s.plan.as_ref(), bp.access(), &bp.label, true, eq_on)
+                    let more = [
+                        if replaygain::changes(gain.as_ref()) { replaygain::CHANGES.to_string() } else { String::new() },
+                        audioout::fixed_reason(s.song.rate, s.rate, fixed),
+                    ];
+                    audioout::status(Some(&s.song), s.plan.as_ref(), bp.access(), &bp.label, true, eq_on, &more)
                 }
                 None => bitperfect::ON_IDLE.into(),
             }
         };
+        info.replaygain = replaygain::row_text(&mode, gain.as_ref(), playing.is_some());
+        info.replaygain_db = gain.as_ref().map(|g| g.gain_db);
+        info.resampling = match playing {
+            Some(s) => audioout::resampling_text(s.song.rate, info.rate, info.soxr, &quality, fixed),
+            None => "—".into(),
+        };
+        info.dither = self.shared.dither().name().into();
         Some(info)
     }
 
@@ -977,6 +1346,9 @@ impl Engine {
                     plan: None,
                     native: false,
                     announce: true,
+                    gain: None,
+                    changed: false,
+                    fixed: 0,
                 };
                 self.shared.segments.lock().unwrap().push(seg.clone());
                 self.shared.events.lock().unwrap().push(Event::Failed { token, path: path.into(), message: e });
@@ -997,6 +1369,9 @@ impl Engine {
             plan: opened.plan,
             native: opened.native,
             announce,
+            gain: None,
+            changed: false,
+            fixed: self.wanted().0,
         };
         {
             let mut segs = self.shared.segments.lock().unwrap();
@@ -1032,8 +1407,10 @@ impl Engine {
         let name = if self.manual { n_!("Test output") } else { n_!("Null output (no sound)") };
         let normal = self.test_rate(song.rate);
         let dev = self.test_device.clone();
+        let (fixed, wanted) = self.wanted();
         let (rate, format, channels, plan, exclusive, bp) = if !self.bit_perfect {
-            (normal, Format::F32, 2u32, None, false, None)
+            // 2.5: the format `output_format` asks for, or the nearest the device has
+            (normal, audioout::pick_format(wanted, &dev.shared_formats), 2u32, None, false, None)
         } else if dev.busy {
             let plan = bitperfect::plan(song, &[Mode::new(Format::F32, normal, normal, 2)], bitperfect::BUSY);
             let bp = BpDevice { access: Some(Access::Direct), label: name.into(), failure: bitperfect::BUSY.into(), ..Default::default() };
@@ -1047,7 +1424,7 @@ impl Engine {
                 let formats: Vec<Format> = if dev.formats.is_empty() { Format::ALL.to_vec() } else { dev.formats.clone() };
                 formats.iter().flat_map(|f| rates.iter().map(move |r| Mode::new(*f, *r, *r, 2))).collect()
             };
-            let plan = bitperfect::plan(song, &modes, "");
+            let plan = bitperfect::plan(&bit_perfect_target(song, &modes, fixed), &modes, "");
             let bp = BpDevice { access: Some(Access::Direct), label: name.into(), modes, ..Default::default() };
             (plan.rate, plan.format, plan.channels, Some(plan), true, Some(bp))
         };
@@ -1058,11 +1435,12 @@ impl Engine {
                 device: name.into(),
                 rate,
                 channels: channels as u16,
-                format: n_!("32-bit float").into(),
+                format: bitperfect::format_label(format, 0),
                 resampled_from: None,
                 soxr: has_soxr(),
                 sample_format: format,
-                bit_perfect: String::new(),
+                format_note: if exclusive || self.bit_perfect { String::new() } else { audioout::format_note(wanted, format) },
+                ..Default::default()
             };
             if let Output::Null { stop, .. } = &self.output {
                 stop.store(true, Ordering::Relaxed);
@@ -1077,7 +1455,11 @@ impl Engine {
         } else {
             // the same device keeps running: the reason (busy or not) is the latest one
             match &mut self.output {
-                Output::Null { bp: b, .. } | Output::Manual { bp: b, .. } => *b = bp,
+                Output::Null { bp: b, info, .. } | Output::Manual { bp: b, info, .. } => {
+                    *b = bp;
+                    info.format_note =
+                        if exclusive || self.bit_perfect { String::new() } else { audioout::format_note(wanted, format) };
+                }
                 _ => {}
             }
         }
@@ -1108,18 +1490,24 @@ impl Engine {
             return Err(tr!("No audio output device was found.").into());
         };
         let name = device.description().map(|d| d.name().to_string()).unwrap_or_else(|_| n_!("Output").into());
-        let config = choose_config(&device, song_rate)?;
+        // 2.5: the rate chosen in Settings when the device runs at it, and the format asked for (or
+        // the nearest the device has); bit-perfect playback that could not have the device plays floats
+        let (fixed, wanted) = if bp.is_some() { (0, Format::F32) } else { self.wanted() };
+        let config = choose_config(&device, song_rate, fixed, wanted)?;
         let rate = config.sample_rate();
+        let format = config.sample_format();
+        let ours = format_of(format).unwrap_or(Format::F32);
+        let note = if bp.is_some() { String::new() } else { audioout::format_note(wanted, ours) };
         let plan = bp.as_ref().map(|b| bitperfect::plan(song, &[Mode::new(Format::F32, rate, rate, 2)], &b.failure));
         if let Output::Cpal { info, device: dev, key, bp: old, .. } = &mut self.output {
-            if info.rate == rate && *dev == name && !key.3 {
+            if info.rate == rate && *dev == name && !key.3 && key.1 == ours {
                 *old = bp;
+                info.format_note = note;
                 let key = *key;
                 return Ok(Opened { rate, plan, native: false, key });
             }
         }
         self.output = Output::None; // close the old stream first
-        let format = config.sample_format();
         let channels = config.channels();
         let rates: Vec<(u32, u32)> = device
             .supported_output_configs()
@@ -1136,13 +1524,17 @@ impl Engine {
             device: name.clone(),
             rate,
             channels,
-            format: format_label(format),
+            format: match format_of(format) {
+                Some(f) => bitperfect::format_label(f, 0),
+                None => format_label(format),
+            },
             resampled_from: None,
             soxr: has_soxr(),
-            sample_format: format_of(format).unwrap_or(Format::F32),
-            bit_perfect: String::new(),
+            sample_format: ours,
+            format_note: note,
+            ..Default::default()
         };
-        let key: OutKey = (rate, format_of(format).unwrap_or(Format::F32), channels, false);
+        let key: OutKey = (rate, ours, channels, false);
         self.output = Output::Cpal { _stream: stream, info, device: name, rates, default_rate, key, bp };
         Ok(Opened { rate, plan, native: false, key })
     }
@@ -1172,7 +1564,7 @@ impl Engine {
                 self.probe_bit_perfect()?
             }
         };
-        let plan = bitperfect::plan(song, &found.modes, "");
+        let plan = bitperfect::plan(&bit_perfect_target(song, &found.modes, self.wanted().0), &found.modes, "");
         let key: OutKey = (plan.rate, plan.format, plan.channels as u16, true);
         let native = plan.rate == song.rate;
         if self.output.key() == Some(key) {
@@ -1271,7 +1663,7 @@ impl Engine {
             resampled_from: None,
             soxr: has_soxr(),
             sample_format: plan.format,
-            bit_perfect: String::new(),
+            ..Default::default()
         };
         #[cfg(windows)]
         {
@@ -1450,50 +1842,42 @@ fn supported_modes(device: &cpal::Device) -> Result<Vec<Mode>, cpal::Error> {
         .collect())
 }
 
-/// The song's own rate when the device can run at it (stereo preferred, float
-/// preferred), else the device's default configuration.
-fn choose_config(device: &cpal::Device, song_rate: u32) -> Result<cpal::SupportedStreamConfig, String> {
+/// The configuration of the normal path: the rate chosen in Settings (`fixed`, 0: none)
+/// when the device can run at it, else the song's own rate when it can, else the
+/// device's default rate; in the format asked for (`wanted`) or the nearest the device
+/// has at that rate (`audioout::pick_format`), stereo preferred.
+fn choose_config(device: &cpal::Device, song_rate: u32, fixed: u32, wanted: Format) -> Result<cpal::SupportedStreamConfig, String> {
     use cpal::SampleFormat as F;
-    let rank = |f: F| match f {
-        F::F32 => 0,
-        F::I32 => 1,
-        F::I24 => 2,
-        F::I16 => 3,
-        _ => 9,
-    };
-    let usable = |f: F| matches!(f, F::F32 | F::I32 | F::I16 | F::U16);
-    if song_rate > 0 {
-        if let Ok(ranges) = device.supported_output_configs() {
-            let mut best: Option<(i32, cpal::SupportedStreamConfigRange)> = None;
-            for r in ranges {
-                if !usable(r.sample_format()) || r.min_sample_rate() > song_rate || r.max_sample_rate() < song_rate {
-                    continue;
-                }
-                let score = rank(r.sample_format()) * 10 + if r.channels() == 2 { 0 } else { 5 };
-                if best.as_ref().is_none_or(|(s, _)| score < *s) {
-                    best = Some((score, r));
-                }
-            }
-            if let Some((_, r)) = best {
-                return Ok(r.with_sample_rate(song_rate));
-            }
+    let ranges: Vec<cpal::SupportedStreamConfigRange> =
+        device.supported_output_configs().map(|it| it.collect()).unwrap_or_default();
+    // the best configuration at `rate`: our formats first (as `pick_format` orders them), then U16
+    let at = |rate: u32| -> Option<cpal::SupportedStreamConfig> {
+        if rate == 0 {
+            return None;
         }
+        let here: Vec<&cpal::SupportedStreamConfigRange> =
+            ranges.iter().filter(|r| r.min_sample_rate() <= rate && rate <= r.max_sample_rate()).collect();
+        let offered: Vec<Format> = here.iter().filter_map(|r| format_of(r.sample_format())).collect();
+        let pick = (!offered.is_empty()).then(|| audioout::pick_format(wanted, &offered));
+        here.iter()
+            .filter(|r| match pick {
+                Some(f) => format_of(r.sample_format()) == Some(f),
+                None => r.sample_format() == F::U16,
+            })
+            .min_by_key(|r| if r.channels() == 2 { 0 } else { 1 })
+            .map(|r| (*r).with_sample_rate(rate))
+    };
+    if let Some(c) = at(fixed).or_else(|| at(song_rate)) {
+        return Ok(c);
     }
     let def = device.default_output_config().map_err(|e| tr!("The audio device has no usable format: {e}.", e = e))?;
-    if usable(def.sample_format()) {
+    if let Some(c) = at(def.sample_rate()) {
+        return Ok(c);
+    }
+    if format_of(def.sample_format()).is_some() || def.sample_format() == F::U16 {
         return Ok(def);
     }
-    // a default in a format we do not write: the same rate in one we do
-    let rate = def.sample_rate();
-    device
-        .supported_output_configs()
-        .ok()
-        .and_then(|it| {
-            it.filter(|r| usable(r.sample_format()) && r.min_sample_rate() <= rate && r.max_sample_rate() >= rate)
-                .min_by_key(|r| rank(r.sample_format()))
-        })
-        .map(|r| r.with_sample_rate(rate))
-        .ok_or_else(|| tr!("The audio device supports no sample format this player can write.").to_string())
+    Err(tr!("The audio device supports no sample format this player can write.").to_string())
 }
 
 fn build_stream(
@@ -1504,10 +1888,13 @@ fn build_stream(
 ) -> Result<cpal::Stream, String> {
     use cpal::SampleFormat as F;
     let err = |e: cpal::Error| tr!("The audio output could not be opened: {e}.", e = e);
+    // 2.5: integers are made by `render_ints()`: exact for samples that are the file's own,
+    // dithered as the setting says for the others
     match format {
         F::F32 => stream_of::<f32>(device, config, shared, |x| x).map_err(err),
-        F::I32 => stream_of::<i32>(device, config, shared, <i32 as cpal::FromSample<f32>>::from_sample_).map_err(err),
-        F::I16 => stream_of::<i16>(device, config, shared, <i16 as cpal::FromSample<f32>>::from_sample_).map_err(err),
+        F::I32 => int_stream_of::<i32>(device, config, shared, Format::I32, |x| x).map_err(err),
+        F::I24 => int_stream_of::<cpal::I24>(device, config, shared, Format::I24, cpal::I24::new_unchecked).map_err(err),
+        F::I16 => int_stream_of::<i16>(device, config, shared, Format::I16, |x| x as i16).map_err(err),
         F::U16 => stream_of::<u16>(device, config, shared, <u16 as cpal::FromSample<f32>>::from_sample_).map_err(err),
         other => Err(tr!("The audio device wants {format} samples, which this player cannot write.", format = format!("{other:?}"))),
     }
@@ -1532,7 +1919,6 @@ fn build_exact_stream(
 
 /// A stream of the device's integers (`render_ints()` in `format`, then `convert`ed
 /// to cpal's sample type).
-#[cfg(not(windows))]
 fn int_stream_of<T>(
     device: &cpal::Device,
     config: &cpal::StreamConfig,
@@ -1928,6 +2314,352 @@ mod tests {
             ev.iter().any(|x| matches!(x, Event::Ended { path, chained: false, .. } if *path == a)),
             "c needs a 32-bit format, so a ends on its own: {ev:?}"
         );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    // ------------------------------------------------------------------ 2.5 ---
+
+    /// A copy of a song with these tags (the audio is not touched).
+    fn tagged(src: &str, dir: &std::path::Path, name: &str, tags: &[&str]) -> String {
+        let p = dir.join(name);
+        let mut cmd = command(tool("ffmpeg"));
+        cmd.args(["-v", "error", "-y", "-i", src, "-c", "copy"]);
+        for t in tags {
+            cmd.args(["-metadata", t]);
+        }
+        assert!(cmd.arg(&p).status().unwrap().success());
+        p.to_string_lossy().into_owned()
+    }
+
+    /// What FFmpeg decodes with the gain the engine applies (its own filter, so exactly).
+    fn gained(path: &str, db: f64) -> Vec<f32> {
+        let af = format!("volume={db:.2}dB:precision=double");
+        let out = command(tool("ffmpeg")).args(["-v", "error", "-i", path, "-af", &af, "-f", "f32le", "-ac", "2", "-"]).output().unwrap();
+        out.stdout.chunks_exact(4).map(|b| f32::from_le_bytes([b[0], b[1], b[2], b[3]])).collect()
+    }
+
+    fn pull_floats_until_end(e: &mut Engine, frames: usize) -> (Vec<f32>, Vec<Event>) {
+        pull_until(e, frames, |ev| ev.iter().any(|x| matches!(x, Event::Ended { chained: false, .. } | Event::Failed { .. })))
+    }
+
+    fn rms(v: &[f32]) -> f64 {
+        (v.iter().map(|x| (*x as f64) * (*x as f64)).sum::<f64>() / v.len().max(1) as f64).sqrt()
+    }
+
+    fn wait_ready(e: &Engine, frames: usize) {
+        let t0 = Instant::now();
+        while !e.ready(frames) && t0.elapsed() < Duration::from_secs(20) {
+            std::thread::sleep(Duration::from_millis(2));
+        }
+    }
+
+    #[test]
+    fn replaygain_comes_from_tags_or_measurements_and_albums_stay_gapless() {
+        let dir = std::env::temp_dir().join(format!("rhr-replaygain-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let plain = noise(&dir, "plain.flac", 0.5, 44_100, 16, 2);
+        let a = tagged(
+            &plain,
+            &dir,
+            "a.flac",
+            &["REPLAYGAIN_TRACK_GAIN=-6.48 dB", "REPLAYGAIN_TRACK_PEAK=0.5", "REPLAYGAIN_ALBUM_GAIN=-3.00 dB", "REPLAYGAIN_ALBUM_PEAK=0.5"],
+        );
+        let song = song_of_file(&a);
+        // off (the default): exactly the decoded samples
+        let mut e = Engine::manual();
+        e.play(&a, 0.0, song);
+        let (got, _) = pull_floats_until_end(&mut e, 999);
+        let want = ffmpeg_floats(&a);
+        assert_eq!(&got[..want.len()], &want[..]);
+        e.play(&a, 0.0, song);
+        wait_ready(&e, 500);
+        let _ = e.pull(500);
+        assert_eq!(e.info().unwrap().replaygain, "Off");
+        // Track: the tags' gain, as the song's first filter
+        e.set_replaygain("Track", 0.0, true);
+        e.play(&a, 0.0, song);
+        let (got, _) = pull_floats_until_end(&mut e, 999);
+        let want = gained(&a, -6.48);
+        assert_eq!(&got[..want.len()], &want[..], "the level FFmpeg's volume filter gives");
+        assert!((20.0 * (rms(&want) / rms(&ffmpeg_floats(&a))).log10() + 6.48).abs() < 0.01);
+        e.play(&a, 0.0, song);
+        wait_ready(&e, 500);
+        let _ = e.pull(500);
+        let info = e.info().unwrap();
+        assert_eq!(info.replaygain, "Track gain −6.48 dB (from the song's tags)");
+        assert_eq!(info.replaygain_db, Some(-6.48));
+        // changed while playing: heard at once (the song goes on where it is), and said
+        e.set_replaygain("Album", 0.0, true);
+        wait_ready(&e, 2000);
+        let quiet = e.pull(2000);
+        assert_eq!(e.info().unwrap().replaygain, "Album gain −3.00 dB (from the song's tags)");
+        e.set_replaygain("Album", 12.0, true); // −3 + 12 = +9, but the album's peak is 0.5: +6.02 at most
+        wait_ready(&e, 2000);
+        let loud = e.pull(2000);
+        assert!((20.0 * (rms(&loud) / rms(&quiet)).log10() - 9.02).abs() < 0.3, "{} {}", rms(&loud), rms(&quiet));
+        assert_eq!(
+            e.info().unwrap().replaygain,
+            "Album gain +6.02 dB (from the song's tags). The pre-amp of +12.00 dB is included. Lowered from +9.00 dB to prevent clipping."
+        );
+        assert_eq!(e.gain_for(&a).unwrap().gain_db, 6.02);
+        // a song with no gain plays unchanged, and the row says so
+        e.set_replaygain("Track", 0.0, true);
+        e.play(&plain, 0.0, song);
+        let (got, _) = pull_floats_until_end(&mut e, 999);
+        let want = ffmpeg_floats(&plain);
+        assert_eq!(&got[..want.len()], &want[..]);
+        e.play(&plain, 0.0, song);
+        wait_ready(&e, 500);
+        let _ = e.pull(500);
+        assert_eq!(e.info().unwrap().replaygain, "No gain known for this song yet");
+
+        // measured loudness for songs without tags; Album gives both songs the album's gain,
+        // so they still play into each other without a gap
+        let b = noise(&dir, "b.flac", 0.4, 44_100, 16, 2);
+        let album = replaygain::album_measured(&[
+            Measured { lufs: -12.0, peak_db: Some(-12.1), duration: 0.5 },
+            Measured { lufs: -20.0, peak_db: Some(-12.1), duration: 0.4 },
+        ]);
+        let (pa, pb) = (plain.clone(), b.clone());
+        e.set_loudness_source(Some(Arc::new(move |path: &str| {
+            let song = if path == pa {
+                Some(Measured { lufs: -12.0, peak_db: Some(-12.1), duration: 0.5 })
+            } else if path == pb {
+                Some(Measured { lufs: -20.0, peak_db: Some(-12.1), duration: 0.4 })
+            } else {
+                None
+            };
+            (song, album)
+        })));
+        e.set_replaygain("Track", 0.0, false);
+        e.play(&plain, 0.0, song);
+        let (got, _) = pull_floats_until_end(&mut e, 999);
+        let want = gained(&plain, -6.0);
+        assert_eq!(&got[..want.len()], &want[..]);
+        e.play(&plain, 0.0, song);
+        wait_ready(&e, 500);
+        let _ = e.pull(500);
+        assert_eq!(e.info().unwrap().replaygain, "Track gain −6.00 dB (measured by the player)");
+        let gain = replaygain::gain_from_loudness(album.unwrap().lufs).unwrap();
+        e.set_replaygain("Album", 0.0, false);
+        e.play(&plain, 0.0, song);
+        e.set_next(Some((&b, song)));
+        let (got, events) = pull_floats_until_end(&mut e, 777);
+        let chained: Vec<bool> = events.iter().filter_map(|x| if let Event::Ended { chained, .. } = x { Some(*chained) } else { None }).collect();
+        assert_eq!(chained, vec![true, false], "{events:?}");
+        let want: Vec<f32> = gained(&plain, gain).into_iter().chain(gained(&b, gain)).collect();
+        assert_eq!(&got[..want.len()], &want[..], "the album's level on both sides of the join");
+
+        // the chain: ReplayGain first, then the copy of a mono song and the resampler
+        let st = Stages { mono: true, song_rate: 44_100, out_rate: 48_000, native: false, gain: e.gain_for(&plain), quality: "Very high".into() };
+        let chain = filter_chain(&st);
+        assert_eq!(chain[0], format!("volume={gain:.2}dB:precision=double"));
+        assert_eq!(chain[1], "pan=stereo|c0=c0|c1=c0");
+        assert!(chain[2].starts_with("aresample=48000") && chain.len() == 3, "{chain:?}");
+        assert!(st.changes() && !Stages::plain(44_100, 44_100, true, false).changes() && Stages::plain(44_100, 48_000, false, false).changes());
+        let args = decode_args_for(&plain, 0.0, &st).join(" ");
+        assert!(args.contains(&format!("-af volume={gain:.2}dB:precision=double,pan=stereo|c0=c0|c1=c0,aresample=48000")), "{args}");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn resampling_quality_and_a_fixed_rate() {
+        let dir = std::env::temp_dir().join(format!("rhr-resampling-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let a = noise(&dir, "a.flac", 0.5, 44_100, 16, 2);
+        let song = song_of_file(&a);
+        let filter = |quality: &str| filter_chain(&Stages { quality: quality.into(), ..Stages::plain(44_100, 48_000, false, false) }).join(",");
+        if has_soxr() {
+            assert_eq!(filter("High"), "aresample=48000:resampler=soxr:precision=28", "as before");
+            assert_eq!(filter("Standard"), "aresample=48000:resampler=soxr:precision=20");
+            assert_eq!(filter("Very high"), "aresample=48000:resampler=soxr:precision=33");
+        } else {
+            assert_eq!(filter("High"), "aresample=48000:filter_size=64");
+        }
+        let name = if has_soxr() { "soxr" } else { "FFmpeg's resampler" };
+        // a fixed rate: every song is converted when the device takes it
+        let mut e = Engine::manual();
+        e.set_resampling("High", "96 kHz");
+        e.play(&a, 0.0, song);
+        let (got, _) = pull_floats_until_end(&mut e, 999);
+        let info = e.info().unwrap();
+        assert_eq!(info.rate, 96_000);
+        let heard = got.iter().rposition(|x| x.abs() > 1e-6).unwrap() / 2;
+        assert!((heard as f64 - 48_000.0).abs() < 300.0, "{heard}");
+        e.play(&a, 0.0, song);
+        wait_ready(&e, 500);
+        let _ = e.pull(500);
+        assert_eq!(e.info().unwrap().resampling, format!("From 44.1 kHz to 96 kHz ({name}, High quality). This rate is chosen in Settings."));
+        e.set_resampling("Very high", "96 kHz"); // the quality alone: the song restarts with the other filter
+        wait_ready(&e, 500);
+        let _ = e.pull(500);
+        assert!(e.info().unwrap().resampling.starts_with(&format!("From 44.1 kHz to 96 kHz ({name}, Very high quality)")));
+        e.set_resampling("Very high", "44.1 kHz");
+        wait_ready(&e, 500);
+        let _ = e.pull(500);
+        let info = e.info().unwrap();
+        assert_eq!((info.rate, info.resampling.as_str()), (44_100, "None: the song already has the rate chosen in Settings, 44.1 kHz"));
+        e.set_resampling("High", audioout::RESAMPLE_AUTO);
+        wait_ready(&e, 500);
+        let _ = e.pull(500);
+        assert_eq!(e.info().unwrap().resampling, "None: the device runs at the song's rate");
+        // a device that cannot run at the chosen rate plays as before, and the row says why
+        let mut e = Engine::manual_device(TestDevice { rates: vec![44_100, 48_000], ..Default::default() });
+        e.set_resampling("High", "192 kHz");
+        e.play(&a, 0.0, song);
+        wait_ready(&e, 500);
+        let _ = e.pull(500);
+        let info = e.info().unwrap();
+        assert_eq!(info.rate, 44_100);
+        assert_eq!(
+            info.resampling,
+            "None: the device runs at the song's rate. The device cannot run at 192 kHz, so the rate chosen in Settings is not used."
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn an_integer_output_format_is_exact_for_a_song_that_fits_and_dithered_otherwise() {
+        let dir = std::env::temp_dir().join(format!("rhr-format-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let cd = noise(&dir, "cd.flac", 0.4, 44_100, 16, 2);
+        let hi = noise(&dir, "hi.flac", 0.4, 44_100, 24, 2);
+        let (cd_song, hi_song) = (song_of_file(&cd), song_of_file(&hi));
+        let mut e = Engine::manual();
+        e.set_output_format("16-bit");
+        e.play(&cd, 0.0, cd_song);
+        let info = e.info().unwrap();
+        assert_eq!((info.sample_format, info.format.as_str(), info.format_note.as_str()), (Format::I16, "16-bit integer", ""));
+        let (got, _) = pull_ints_until_end(&mut e, 999);
+        let want = ffmpeg_ints(&cd, 16);
+        assert_eq!(&got[..want.len()], &want[..], "a 16-bit song at full volume is not dithered");
+        assert_eq!(e.info().unwrap().bit_perfect, "Off");
+        // the same song into 24 bits: its integers, shifted
+        e.set_output_format("24-bit");
+        e.play(&cd, 0.0, cd_song);
+        assert_eq!(e.info().unwrap().sample_format, Format::I24);
+        let (got, _) = pull_ints_until_end(&mut e, 999);
+        assert!(got[..want.len()].iter().zip(&want).all(|(g, w)| *g == *w * 256));
+        // a 24-bit song into 16 bits is dithered: the engine's stream is the core's, sample for sample
+        e.set_output_format("16-bit");
+        let reference: Vec<f64> = ffmpeg_floats(&hi).into_iter().map(|x| x as f64).collect();
+        for (name, mode) in [("TPDF", dither::Mode::Tpdf), ("Noise shaping", dither::Mode::Shaped)] {
+            e.set_dither(name);
+            e.set_dither_seed(77);
+            e.stop();
+            e.output = Output::None; // a new output takes the seed
+            e.play(&hi, 0.0, hi_song);
+            let (got, _) = pull_ints_until_end(&mut e, 999);
+            let want = Dither::new(77, 2).quantise(&reference, 16, mode);
+            assert_eq!(&got[..want.len()], &want[..], "{name}");
+            assert_eq!(e.info().unwrap().dither, name);
+            let err: Vec<f64> = got.iter().zip(&reference).map(|(g, r)| *g as f64 - r * 32768.0).collect();
+            let mean = err.iter().sum::<f64>() / err.len() as f64;
+            let worst = err.iter().fold(0f64, |m, x| m.max(x.abs()));
+            assert!(mean.abs() < 0.05 && worst <= if mode == dither::Mode::Tpdf { 1.5 } else { 6.0 }, "{name}: {mean} {worst}");
+        }
+        e.set_dither("Off");
+        e.play(&hi, 0.0, hi_song);
+        let (got, _) = pull_ints_until_end(&mut e, 999);
+        assert!(got.iter().zip(&reference).all(|(g, r)| *g == dither::round_sample(*r, 16)));
+        // the volume changes the samples, so they are dithered even for a song that fits
+        e.set_dither("TPDF");
+        e.set_gain(0.25);
+        e.set_dither_seed(5);
+        e.stop();
+        e.output = Output::None;
+        e.play(&cd, 0.0, cd_song);
+        let (got, _) = pull_ints_until_end(&mut e, 999);
+        let quiet: Vec<f64> = ffmpeg_floats(&cd).into_iter().map(|x| x as f64 * 0.25).collect();
+        let want = Dither::new(5, 2).quantise(&quiet, 16, dither::Mode::Tpdf);
+        assert_eq!(&got[..want.len()], &want[..]);
+        // silence (paused, or muted) is never dithered
+        e.set_gain(0.0);
+        e.play(&cd, 0.0, cd_song);
+        wait_ready(&e, 500);
+        assert!(e.pull_ints(500).iter().all(|x| *x == 0), "muted: silence, without noise");
+        e.set_gain(0.25);
+        e.pause();
+        assert!(e.pull_ints(500).iter().all(|x| *x == 0), "paused: silence, without noise");
+
+        // a device without the format asked for gets the nearest it has, and the note says so
+        let mut e = Engine::manual_device(TestDevice { shared_formats: vec![Format::F32], ..Default::default() });
+        e.set_output_format("24-bit");
+        e.play(&cd, 0.0, cd_song);
+        let info = e.info().unwrap();
+        assert_eq!(info.sample_format, Format::F32);
+        assert_eq!(info.format_note, "The device has no 24-bit format, so 32-bit float is used.");
+        let mut e = Engine::manual_device(TestDevice { shared_formats: vec![Format::I16, Format::I32], ..Default::default() });
+        e.set_output_format("24-bit");
+        e.play(&cd, 0.0, cd_song);
+        let info = e.info().unwrap();
+        assert_eq!((info.sample_format, info.format_note.as_str()), (Format::I32, "The device has no 24-bit format, so 32-bit is used."));
+        e.set_output_format("16-bit"); // changed while playing: the device opens again
+        let info = e.info().unwrap();
+        assert_eq!((info.sample_format, info.format_note.as_str()), (Format::I16, ""));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn bit_perfect_applies_replaygain_and_a_fixed_rate_and_says_so() {
+        let dir = std::env::temp_dir().join(format!("rhr-bitperfect25-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let plain = noise(&dir, "plain.flac", 0.4, 44_100, 16, 2);
+        let a = tagged(&plain, &dir, "a.flac", &["REPLAYGAIN_TRACK_GAIN=-6.00 dB"]);
+        let song = song_of_file(&a);
+        let mut e = Engine::manual();
+        e.set_bit_perfect(true);
+        e.set_replaygain("Track", 0.0, true);
+        // a song without a gain stays bit-perfect
+        e.play(&plain, 0.0, song);
+        let (got, _) = pull_ints_until_end(&mut e, 999);
+        let want = ffmpeg_ints(&plain, 16);
+        assert_eq!(&got[..want.len()], &want[..]);
+        e.play(&plain, 0.0, song);
+        wait_ready(&e, 500);
+        let _ = e.pull_ints(500);
+        assert_eq!(e.info().unwrap().bit_perfect, "Yes: 16-bit, 44.1 kHz, Test output");
+        // with a gain: applied, dithered, the device still the app's alone at the song's rate
+        e.set_dither_seed(9);
+        e.stop();
+        e.output = Output::None;
+        e.play(&a, 0.0, song);
+        let info = e.info().unwrap();
+        assert_eq!((info.rate, info.sample_format), (44_100, Format::I16));
+        let (got, _) = pull_ints_until_end(&mut e, 999);
+        let reference: Vec<f64> = gained(&a, -6.0).into_iter().map(|x| x as f64).collect();
+        let want = Dither::new(9, 2).quantise(&reference, 16, dither::Mode::Tpdf);
+        assert_eq!(&got[..want.len()], &want[..]);
+        e.play(&a, 0.0, song);
+        wait_ready(&e, 500);
+        let _ = e.pull_ints(500);
+        assert_eq!(e.info().unwrap().bit_perfect, "No: ReplayGain is on, so the samples are changed. The device still runs at 44.1 kHz.");
+        assert_eq!(e.gain(), 1.0);
+        // off again while playing: bit-perfect again
+        e.set_replaygain("Off", 0.0, true);
+        wait_ready(&e, 500);
+        let _ = e.pull_ints(500);
+        assert!(e.info().unwrap().bit_perfect.starts_with("Yes: "), "{}", e.info().unwrap().bit_perfect);
+        // a fixed rate: the song is resampled, the device runs at that rate, and the line says why
+        e.set_resampling("High", "96 kHz");
+        wait_ready(&e, 500);
+        let _ = e.pull_ints(500);
+        let info = e.info().unwrap();
+        assert_eq!(info.rate, 96_000);
+        assert_eq!(
+            info.bit_perfect,
+            "No: The song is resampled to 96 kHz as set in Settings, so the samples are changed. The device still runs at 96 kHz."
+        );
+        assert!(info.resampling.ends_with("This rate is chosen in Settings.") && info.format_note.is_empty());
+        // a device without that rate: the song's own rate, bit-perfect as before
+        let mut e = Engine::manual_device(TestDevice { rates: vec![44_100, 48_000], formats: vec![Format::I16], ..Default::default() });
+        e.set_bit_perfect(true);
+        e.set_resampling("High", "96 kHz");
+        e.play(&plain, 0.0, song);
+        assert_eq!(e.info().unwrap().rate, 44_100);
+        let (got, _) = pull_ints_until_end(&mut e, 999);
+        let want = ffmpeg_ints(&plain, 16);
+        assert_eq!(&got[..want.len()], &want[..]);
         let _ = std::fs::remove_dir_all(&dir);
     }
 }
