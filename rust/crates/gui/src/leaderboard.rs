@@ -1214,13 +1214,19 @@ mod tests {
 
     /// Rest the pointer at `pos` until a tooltip holding `needle` is drawn; its text.
     fn tooltip(ctx: &egui::Context, p: &mut Player, pos: Pos2, needle: &str) -> String {
-        run(ctx, p, vec![Event::PointerMoved(pos2(pos.x - 30.0, pos.y))]);
+        let d0 = run(ctx, p, vec![Event::PointerMoved(pos2(pos.x - 30.0, pos.y))]);
+        // what is on the page already is no tooltip (one frame after a move none is shown yet):
+        // the slow linux-arm64 runner moved Details' Format row ("FLAC · 16-bit/44.1 kHz · … kbps")
+        // away from the pointer, and the row's own text was taken for the tooltip
+        let before: Vec<String> = d0.texts.iter().filter(|(t, _)| t.contains(needle)).map(|(t, _)| t.clone()).collect();
         run(ctx, p, vec![Event::PointerMoved(pos)]);
         let mut seen = vec![];
         for _ in 0..240 {
             let d = run(ctx, p, vec![]);
             // a tooltip is drawn near the pointer, apart from the cell's own text
-            if let Some((t, _)) = d.texts.iter().find(|(t, r)| t.contains(needle) && r.top() > pos.y - 60.0 && r.top() < pos.y + 80.0 && !r.contains(pos)) {
+            if let Some((t, _)) = d.texts.iter().find(|(t, r)| {
+                t.contains(needle) && !before.contains(t) && r.top() > pos.y - 60.0 && r.top() < pos.y + 80.0 && !r.contains(pos)
+            }) {
                 return t.clone();
             }
             seen = d.texts.iter().filter(|(t, r)| t.contains(needle) || (r.center().y - pos.y).abs() < 60.0).map(|(t, r)| (t.clone(), *r)).collect();
