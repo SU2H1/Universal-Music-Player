@@ -277,6 +277,33 @@ class Library:
         self.db.commit()
         return n
 
+    def rename_path(self, old: str, new: str) -> int:
+        """A file was renamed by the app (2.5, Tag Tools): everything kept under its path
+        follows it to the new one, in every table of the database that has a `path`
+        column (the index, the play history, the moods, the MusicBrainz log, and tables
+        added later).  A row another file left behind under the new path gives way.
+        Returns the number of rows moved."""
+        if not old or not new or old == new:
+            return 0
+        moved = 0
+        tables = [r[0] for r in self.db.execute("SELECT name FROM sqlite_master WHERE type = 'table'")]
+        for table in tables:
+            quoted = '"' + table.replace('"', '""') + '"'
+            if table.startswith("sqlite_") or "path" not in [r[1] for r in self.db.execute(
+                    f"PRAGMA table_info({quoted})")]:
+                continue
+            moved += self.db.execute(f"UPDATE OR REPLACE {quoted} SET path = ? WHERE path = ?", (new, old)).rowcount
+        row = self.db.execute("SELECT data FROM tracks WHERE path = ?", (new,)).fetchone()
+        if row is not None:
+            try:  # the index keeps the path inside the track too
+                t = Track.from_json(json.loads(row[0]))
+                t.path = new
+                self.put(t)
+            except (ValueError, TypeError):
+                pass
+        self.db.commit()
+        return moved
+
     def update_file(self, path: str) -> None:
         """A file was changed by Real-Hi-Res (lyrics embedded, fixed): read it again."""
         from .probe import probe

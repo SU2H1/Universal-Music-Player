@@ -1413,6 +1413,8 @@ class PlayerApp(TabsMixin, PlacesMixin, MoodsMixin, ForYouMixin, JacketMixin, Au
             # 2.3: the Cover window of the song's album (it was "Cover…")
             m.add_command(label=tr("Change Cover…"), command=lambda: self.open_cover_window(path))
             add_search_menu(self, m, path)  # 2.5: Search Cover Online ▸ MusicBrainz…, Google Images
+            # 2.5: the Tag Tools window for this song, or for the list it stands in
+            m.add_command(label=tr("Tag Tools…"), command=lambda: self.tag_tools([track], rows=rows))
             m.add_command(label=tr("Show in folder"), command=lambda: gui.reveal_in_file_manager(path))
         if path == self.current:
             m.add_command(label=tr("Playback Info…"), command=self.open_info)
@@ -1440,6 +1442,12 @@ class PlayerApp(TabsMixin, PlacesMixin, MoodsMixin, ForYouMixin, JacketMixin, Au
             return None
         self.edit_window = EditInfoWindow(self, tracks, heading, subheading, album=album)
         return self.edit_window
+
+    def tag_tools(self, tracks: List[Track], heading: str = "", rows=None):
+        """The Tag Tools window for these songs (2.5, player_tagtools.py); one at a time."""
+        from . import player_tagtools
+
+        return player_tagtools.open_tag_tools(self, tracks, heading, rows)
 
     def musicbrainz(self, tracks: List[Track], album: bool = False, heading: str = "",
                     subheading: str = "") -> Optional[MusicBrainzWindow]:

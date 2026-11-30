@@ -312,7 +312,7 @@ fn be32(b: &[u8]) -> usize {
     u32::from_be_bytes([b[0], b[1], b[2], b[3]]) as usize
 }
 
-fn id3_frames(data: &[u8]) -> Result<(u8, Vec<Frame>, usize), EmbedError> {
+pub(crate) fn id3_frames(data: &[u8]) -> Result<(u8, Vec<Frame>, usize), EmbedError> {
     if data.len() < 10 || &data[..3] != b"ID3" {
         return Ok((4, vec![], 0));
     }
@@ -437,7 +437,7 @@ pub fn mp3_with_lyrics(data: &[u8], synced: &str, plain: &str) -> Result<Vec<u8>
     mp3_rewrite(data, edit, "The lyrics are too long for an ID3 tag.")
 }
 
-fn split_text(b: &[u8], encoding: u8) -> (String, &[u8]) {
+pub(crate) fn split_text(b: &[u8], encoding: u8) -> (String, &[u8]) {
     if encoding == 1 || encoding == 2 {
         let mut i = 0;
         while i + 1 < b.len() && !(b[i] == 0 && b[i + 1] == 0) {
@@ -456,7 +456,7 @@ fn split_text(b: &[u8], encoding: u8) -> (String, &[u8]) {
     (text, b.get(i + 1..).unwrap_or(&[]))
 }
 
-fn decode_utf16(raw: &[u8], big_endian: bool) -> String {
+pub(crate) fn decode_utf16(raw: &[u8], big_endian: bool) -> String {
     let (mut be, mut data) = (big_endian, raw);
     if !big_endian && raw.len() >= 2 {
         if raw[..2] == [0xFF, 0xFE] {
@@ -518,7 +518,7 @@ pub fn mp3_lyrics(data: &[u8]) -> (String, String) {
 // -------------------------------------------------------------- the files ---
 
 /// Only the tag area of the file (Python `_tag_bytes`).
-fn tag_bytes(path: &str, ext: &str) -> std::io::Result<Vec<u8>> {
+pub(crate) fn tag_bytes(path: &str, ext: &str) -> std::io::Result<Vec<u8>> {
     let mut f = std::fs::File::open(path)?;
     let mut head = [0u8; 10];
     let n = f.read(&mut head)?;
