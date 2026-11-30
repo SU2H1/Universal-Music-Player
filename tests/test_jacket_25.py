@@ -448,8 +448,13 @@ def front():
     # a dot turns the jacket over: the side is chosen at once, the turn shows it
     state["n"] = j.frames
     side, a, b, c, d = np_.dots[1]
-    click(np_.art, int((a + c) / 2), int((b + d) / 2))
+    x, y = int((a + c) / 2), int((b + d) / 2)
+    np_.art.event_generate("<ButtonPress-1>", x=x, y=y)
+    np_.art.event_generate("<ButtonRelease-1>", x=x, y=y)
+    # checked before Tk runs anything else: on a slow runner the 360 ms turn and its fade
+    # could both be over by the time click()'s update() returned (macOS x86_64 CI)
     assert app.np_side == "songs" and j.turning(), (app.np_side, j.turn)
+    settle()
     wait(lambda: not j.turning(), back, what="the turn")
 
 def back():

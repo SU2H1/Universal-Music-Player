@@ -714,6 +714,9 @@ pub struct Player {
     pub selected_song: Option<String>,
     /// "Check new songs when the app starts": scan once the library is read
     check_after_update: bool,
+    /// An update was asked for while one was running: run it again when that one ends
+    /// (Python's `lib_again`), so a change made meanwhile is not lost.
+    lib_again: bool,
     /// the genres selected (Select, or Ctrl/Cmd-click) on the Genres page, to be merged or renamed
     pub group_selected: Vec<String>,
     /// the Genres page's select mode (2.3): a click on a card selects it
@@ -892,6 +895,7 @@ impl Player {
             font_used: String::new(),
             selected_song: None,
             check_after_update: false,
+            lib_again: false,
             group_selected: vec![],
             group_select_mode: false,
             album_sort: None,
@@ -976,6 +980,7 @@ impl Player {
     /// Read the tags of new and changed files in the library folders.
     pub fn update_library(&mut self) {
         if self.lib_rx.is_some() {
+            self.lib_again = true;
             return;
         }
         let cfg = self.scanner.cfg.clone();
@@ -1035,6 +1040,11 @@ impl Player {
             self.covers.prefetch(&self.lib.albums);
             if let Some(q) = self.queue.as_mut() {
                 q.library = self.lib.songs.clone();
+            }
+            if std::mem::take(&mut self.lib_again) {
+                // read the files changed while that update ran; the check waits for this one
+                self.update_library();
+                return;
             }
             if std::mem::take(&mut self.check_after_update) && !self.scanner.scanning {
                 let page = self.page.clone();
@@ -4099,6 +4109,46 @@ mod tests {
         run_until(&ctx, &mut p, "the new cover", |p| shown(p).len() == 2);
         let after = shown(&p);
         assert!(after.iter().any(|(k, id)| *k == key_a && !before.contains(&(k.clone(), *id))));
+        drop(p);
+        let _ = std::fs::remove_dir_all(&tmp);
+    }
+
+    /// An update asked for while one runs is not dropped: it runs once that one ends
+    /// (Python's `lib_again`), so a song changed meanwhile is read. Before 2.5 the
+    /// request was lost, which the jacket test hit on the slow Windows runner.
+    #[test]
+    fn an_update_asked_for_while_one_runs_runs_afterwards() {
+        let _env = crate::TEST_ENV.lock().unwrap_or_else(|e| e.into_inner());
+        let tmp = std::env::temp_dir().join(format!("rhr-player-again-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&tmp);
+        let music = tmp.join("Music");
+        std::env::set_var("REALHIRES_RESULTS", tmp.join("results.sqlite"));
+        std::env::set_var("REALHIRES_SETTINGS", tmp.join("settings.json"));
+        std::env::set_var(musiclib::LIBRARY_ENV, tmp.join("library.sqlite"));
+        std::env::set_var(playerstate::PLAYER_ENV, tmp.join("player.json"));
+        std::env::set_var(crate::audio::BACKEND_ENV, "null");
+        std::env::set_var(realhires::themes::THEMES_ENV, tmp.join("themes.json"));
+        std::env::set_var(realhires::smarttabs::TABS_ENV, tmp.join("tabs"));
+        std::env::set_var(realhires::covers::COVERS_ENV, tmp.join("covers"));
+        let a1 = song(&music, "Paper Lanterns", "Lanterns Over Water", "Mira Calloway", "Pop", 1, 44_100, 0.5);
+        let mut cfg = Settings::default();
+        cfg.library_folders = vec![music.to_string_lossy().into_owned()];
+        realhires::settings::save(&cfg, None).unwrap();
+        let ctx = egui::Context::default();
+        let mut p = Player::new(&ctx, cfg, vec![]);
+        run_until(&ctx, &mut p, "the library index", |p| p.lib.tracks.len() == 1 && p.lib_rx.is_none());
+        let old = p.lib.track(&a1).unwrap().mtime_ns;
+        p.update_library();
+        assert!(p.lib_rx.is_some() && !p.lib_again, "an update runs");
+        // the song changes while that update may already have read it
+        let f = std::fs::File::options().write(true).open(&a1).unwrap();
+        f.set_modified(std::time::SystemTime::now() - Duration::from_secs(2 * 86_400)).unwrap();
+        drop(f);
+        p.update_library();
+        assert!(p.lib_again, "asked again while it runs: remembered");
+        run_until(&ctx, &mut p, "both updates", |p| p.lib_rx.is_none() && !p.lib_again);
+        let new = p.lib.track(&a1).unwrap().mtime_ns;
+        assert!(new != old, "the change made meanwhile was read ({old} -> {new})");
         drop(p);
         let _ = std::fs::remove_dir_all(&tmp);
     }
