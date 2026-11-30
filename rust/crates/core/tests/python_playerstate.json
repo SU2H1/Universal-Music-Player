@@ -317,7 +317,20 @@
 "chain": [],
 "presets": [],
 "vst": []
-}
+},
+"layout": {
+"sidebar_order": [],
+"sidebar_hidden": [],
+"sidebar_side": "left",
+"sidebar_width": 220,
+"bar": "top",
+"library_order": [],
+"library_hidden": [],
+"cover": "left",
+"rows": "comfortable",
+"start": "library"
+},
+"last_page": ""
 },
 "ops_out": {
 "_version": 1,
@@ -523,7 +536,20 @@
 "chain": [],
 "presets": [],
 "vst": []
-}
+},
+"layout": {
+"sidebar_order": [],
+"sidebar_hidden": [],
+"sidebar_side": "left",
+"sidebar_width": 220,
+"bar": "top",
+"library_order": [],
+"library_hidden": [],
+"cover": "left",
+"rows": "comfortable",
+"start": "library"
+},
+"last_page": ""
 },
 "name_errors": [
 [
@@ -709,7 +735,20 @@
 "chain": [],
 "presets": [],
 "vst": []
-}
+},
+"layout": {
+"sidebar_order": [],
+"sidebar_hidden": [],
+"sidebar_side": "left",
+"sidebar_width": 220,
+"bar": "top",
+"library_order": [],
+"library_hidden": [],
+"cover": "left",
+"rows": "comfortable",
+"start": "library"
+},
+"last_page": ""
 }
 },
 {
@@ -835,7 +874,20 @@
 "chain": [],
 "presets": [],
 "vst": []
-}
+},
+"layout": {
+"sidebar_order": [],
+"sidebar_hidden": [],
+"sidebar_side": "left",
+"sidebar_width": 220,
+"bar": "top",
+"library_order": [],
+"library_hidden": [],
+"cover": "left",
+"rows": "comfortable",
+"start": "library"
+},
+"last_page": ""
 }
 },
 {
@@ -959,7 +1011,20 @@
 "chain": [],
 "presets": [],
 "vst": []
-}
+},
+"layout": {
+"sidebar_order": [],
+"sidebar_hidden": [],
+"sidebar_side": "left",
+"sidebar_width": 220,
+"bar": "top",
+"library_order": [],
+"library_hidden": [],
+"cover": "left",
+"rows": "comfortable",
+"start": "library"
+},
+"last_page": ""
 }
 },
 {
@@ -1085,7 +1150,20 @@
 "chain": [],
 "presets": [],
 "vst": []
-}
+},
+"layout": {
+"sidebar_order": [],
+"sidebar_hidden": [],
+"sidebar_side": "left",
+"sidebar_width": 220,
+"bar": "top",
+"library_order": [],
+"library_hidden": [],
+"cover": "left",
+"rows": "comfortable",
+"start": "library"
+},
+"last_page": ""
 }
 },
 {
@@ -1210,7 +1288,20 @@
 "chain": [],
 "presets": [],
 "vst": []
-}
+},
+"layout": {
+"sidebar_order": [],
+"sidebar_hidden": [],
+"sidebar_side": "left",
+"sidebar_width": 220,
+"bar": "top",
+"library_order": [],
+"library_hidden": [],
+"cover": "left",
+"rows": "comfortable",
+"start": "library"
+},
+"last_page": ""
 }
 },
 {
@@ -1336,7 +1427,20 @@
 "chain": [],
 "presets": [],
 "vst": []
-}
+},
+"layout": {
+"sidebar_order": [],
+"sidebar_hidden": [],
+"sidebar_side": "left",
+"sidebar_width": 220,
+"bar": "top",
+"library_order": [],
+"library_hidden": [],
+"cover": "left",
+"rows": "comfortable",
+"start": "library"
+},
+"last_page": ""
 }
 },
 {
@@ -1462,7 +1566,20 @@
 "chain": [],
 "presets": [],
 "vst": []
-}
+},
+"layout": {
+"sidebar_order": [],
+"sidebar_hidden": [],
+"sidebar_side": "left",
+"sidebar_width": 220,
+"bar": "top",
+"library_order": [],
+"library_hidden": [],
+"cover": "left",
+"rows": "comfortable",
+"start": "library"
+},
+"last_page": ""
 }
 },
 {
@@ -1588,7 +1705,20 @@
 "chain": [],
 "presets": [],
 "vst": []
-}
+},
+"layout": {
+"sidebar_order": [],
+"sidebar_hidden": [],
+"sidebar_side": "left",
+"sidebar_width": 220,
+"bar": "top",
+"library_order": [],
+"library_hidden": [],
+"cover": "left",
+"rows": "comfortable",
+"start": "library"
+},
+"last_page": ""
 }
 },
 {
@@ -1714,7 +1844,20 @@
 "chain": [],
 "presets": [],
 "vst": []
-}
+},
+"layout": {
+"sidebar_order": [],
+"sidebar_hidden": [],
+"sidebar_side": "left",
+"sidebar_width": 220,
+"bar": "top",
+"library_order": [],
+"library_hidden": [],
+"cover": "left",
+"rows": "comfortable",
+"start": "library"
+},
+"last_page": ""
 }
 },
 {
@@ -1840,7 +1983,20 @@
 "chain": [],
 "presets": [],
 "vst": []
-}
+},
+"layout": {
+"sidebar_order": [],
+"sidebar_hidden": [],
+"sidebar_side": "left",
+"sidebar_width": 220,
+"bar": "top",
+"library_order": [],
+"library_hidden": [],
+"cover": "left",
+"rows": "comfortable",
+"start": "library"
+},
+"last_page": ""
 }
 }
 ],

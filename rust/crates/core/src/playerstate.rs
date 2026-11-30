@@ -164,6 +164,9 @@ pub struct PlayerState {
     pub labels: std::collections::BTreeMap<(String, String), String>,
     /// 2.5: the DSP chain, its presets and the VST plugins (`dspchain::clean_state()`)
     pub dsp: crate::dspchain::DspState,
+    /// 2.5: a layout of your own (`layout::Layout`) and the page open last (an entry key)
+    pub layout: crate::layout::Layout,
+    pub last_page: String,
 }
 
 impl Default for PlayerState {
@@ -184,6 +187,8 @@ impl Default for PlayerState {
             columns: vec![],
             labels: Default::default(),
             dsp: Default::default(),
+            layout: Default::default(),
+            last_page: String::new(),
         }
     }
 }
@@ -547,6 +552,8 @@ impl PlayerState {
                 labels.build()
             })
             .put("dsp", self.dsp.to_json())
+            .put("layout", self.layout.cleaned().to_json())
+            .put("last_page", crate::layout::clean_last(Some(&Value::Str(self.last_page.clone()))))
             .build()
     }
 
@@ -647,6 +654,8 @@ impl PlayerState {
             }
         }
         st.dsp = crate::dspchain::clean_state(data.get("dsp"));
+        st.layout = crate::layout::Layout::from_json(data.get("layout").unwrap_or(&Value::Null));
+        st.last_page = crate::layout::clean_last(data.get("last_page"));
         if let Some(last @ Value::Object(_)) = data.get("last") {
             st.last_path = last.get("path").and_then(Value::as_str).unwrap_or("").to_string();
             st.last_position = last.get("position").and_then(as_num).filter(|v| !v.is_nan()).unwrap_or(0.0).max(0.0);

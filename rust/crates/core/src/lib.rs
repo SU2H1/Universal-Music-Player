@@ -32,6 +32,7 @@ pub mod i18n;
 pub mod imaging;
 pub mod jacket;
 pub mod json;
+pub mod layout;
 pub mod library;
 pub mod lyrics;
 pub mod moods;
