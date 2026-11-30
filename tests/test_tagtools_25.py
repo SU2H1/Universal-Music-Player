@@ -718,6 +718,9 @@ def rename_plan(w, glacier, light, sun, drift):
     assert ("02 Glacier Song.flac", "File name", "02 Glacier Song.lrc", "02 - Aurora Fields - Glacier Song.lrc") in rows
     assert rows[-1] == ("04 Polar Drift.flac", "", "", "Skipped: This song is playing; a file is not renamed while it plays.")
     assert w.status.cget("text") == "3 of 4 files will change · 1 skipped"
+    # Properties and All Tags of Midnight Sun are open while it is renamed
+    app.edit_info([app.by_path[sun]])
+    player_tagtools.open_all_tags(app, app.by_path[sun])
     press(w.apply_b)
     wait(lambda: not w.busy and not app.library_busy(), lambda: renamed(w, glacier, light, sun, drift), what="renaming")
 
@@ -756,6 +759,11 @@ def renamed(w, glacier, light, sun, drift):
     found = rs.lookup(new[sun], store.settings_key(app.cfg))
     assert found is not None and found.saved["moved_from"] is None
     ms.close(); ls.close(); rs.close()
+    # the open Properties and All Tags windows go on with the new name
+    assert app.edit_window.paths == [new[sun]] and app.alltags_window.path == new[sun]
+    assert app.alltags_window.file_l.cget("text") == "03 - Aurora Fields - Midnight Sun.flac"
+    app.alltags_window.close()
+    app.edit_window.close()
     # nothing is left to rename, except the song that still plays
     assert w.status.cget("text") == "0 of 4 files will change · 1 skipped"
     w.close()

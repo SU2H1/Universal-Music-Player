@@ -778,6 +778,20 @@ pub fn paths_renamed(p: &mut Player, pairs: &[(String, String)]) {
         p.likes_gen += 1;
         p.save_state();
     }
+    // an open Properties or All Tags window (Tag Tools… is one of their buttons) goes on with the new names
+    let moved: HashMap<&str, &str> = pairs.iter().map(|(a, b)| (a.as_str(), b.as_str())).collect();
+    if let Some(e) = p.edit_info.as_mut() {
+        for path in e.paths.iter_mut() {
+            if let Some(new) = moved.get(path.as_str()) {
+                *path = new.to_string();
+            }
+        }
+    }
+    if let Some(a) = p.alltags.as_mut() {
+        if let Some(new) = moved.get(a.path.as_str()) {
+            a.path = new.to_string();
+        }
+    }
     if p.queue.is_some() && !p.playing_path().is_empty() {
         p.update_next(); // the engine may hold the song that follows gaplessly under its old path
     }
@@ -1622,8 +1636,12 @@ mod tests {
         assert!(shown.contains(&row("02 Glacier Song.flac", "File name", "02 Glacier Song.lrc", "02 - Aurora Fields - Glacier Song.lrc")), "{shown:?}");
         assert_eq!(shown.last().unwrap()[3], "Skipped: This song is playing; a file is not renamed while it plays.");
         assert_eq!(tools(&mut p).status(), "3 of 4 files will change · 1 skipped");
-        let apply = tools(&mut p).apply_rect.center();
-        click(&ctx, &mut p, apply);
+        // Properties and All Tags of Midnight Sun are open while it is renamed (over the Apply button,
+        // so it is pressed directly)
+        p.edit_song_info(&sun);
+        p.all_tags(&sun);
+        run_until(&ctx, &mut p, "Properties", |p| p.edit_info.as_ref().is_some_and(|e| e.editing()));
+        assert!(tools(&mut p).apply());
         assert!(matches!(tools(&mut p).busy, Busy::Apply(true)));
         let new = |name: &str| realhires::paths::abspath(&lights.join(name).to_string_lossy());
         let (new_light, new_glacier, new_sun) =
@@ -1653,6 +1671,12 @@ mod tests {
         assert!(p.label_of("song", &new_glacier).is_some() && p.label_of("song", &glacier).is_none());
         assert!(title_is(&p, &new_light, "First Light") && p.lib.track(&light).is_none());
         assert!(p.lib.track(&sun).is_none() && p.lib.track(&new_sun).is_some());
+        // the open Properties and All Tags windows go on with the new name
+        assert_eq!(p.edit_info.as_ref().map(|e| e.paths.clone()), Some(vec![new_sun.clone()]));
+        assert_eq!(p.alltags.as_ref().map(|a| a.path.clone()), Some(new_sun.clone()));
+        assert!(has(&placed(&ctx, &mut p), "03 - Aurora Fields - Midnight Sun.flac"));
+        p.alltags = None;
+        p.edit_info = None;
         let saved = playerstate::load(None);
         assert_eq!(saved.liked, vec![new_glacier.clone()]);
         assert_eq!(saved.playlists[0].songs, vec![new_glacier.clone(), new_light.clone()]);

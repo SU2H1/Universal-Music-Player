@@ -1457,6 +1457,21 @@ will change before anything is written, through `tagedit.save_tags()`:
   - Properties gets an **All tags** view: every tag the file holds, as name and value, where the format lets the app
     write free fields (FLAC, Ogg, Opus: any name; MP3: `TXXX`), with Add, Edit and Remove.
 
+Settled while building: song lists select one song at a time, so a song's menu opens Tag Tools for that song and
+the window offers "All N songs of this list" (the list the menu was opened in) beside "This song"; album and group
+menus give their songs in album order. The preview has one row per changed field (File, Field, Before, After),
+lyrics files that follow a renamed song in grey, files with nothing to do dimmed and skipped files in red with the
+reason; the egui table also sets each new value in bold, which a Tk Treeview cannot do per cell. `%folder%` parts
+are written as a pattern per folder level, separated by `/` (`%artist%/%album%/%track% %title%`), and `%skip%`
+ignores a part; a pattern that reads names holds fields and text only. Set a field starts with Album artist ←
+`%artist%`. A rename also carries the saved quality check results (`ResultStore.rename_path()`), the moods and
+loudness the apps keep in memory, the song the engine holds for the gapless join and an open Properties or All Tags
+window; "never while that song plays" covers the current song while paused too. All Tags is a window opened from
+Properties (one song); in MP3 files only `TXXX` frames are free, the other frames are shown (those that hold a field
+of Properties with its name, "TIT2 (Title)"); pictures and lyrics are shown but changed only with Change Cover… and
+Get lyrics…; a value of several lines can be removed but not typed over; other formats are written through FFmpeg,
+which keeps only the usual fields, so their tags are only shown.
+
 **11e. A layout of your own.** Core `realhires/layout.py` / `layout.rs` (vectors): the layout is kept in
 `player.json` as `layout` and can be exported and imported as a file (format `universal-music-player-layout`).
 Settings → Appearance → **Layout** (and **Customize Layout…** on a right-click of the sidebar):

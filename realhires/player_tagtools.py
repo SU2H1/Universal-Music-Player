@@ -97,6 +97,14 @@ def paths_renamed(app: "PlayerApp", pairs: List[Tuple[str, str]]) -> None:
                     loudness[new] = loudness.pop(old)
     if changed:
         app.save_state()
+    # an open Properties or All Tags window (Tag Tools… is one of their buttons) goes on with the new names
+    moved = dict(pairs)
+    e = getattr(app, "edit_window", None)
+    if e is not None:
+        e.paths = [moved.get(p, p) for p in e.paths]
+    a = getattr(app, "alltags_window", None)
+    if a is not None and a.path in moved:
+        a.renamed(moved[a.path])
     if pairs:
         app._update_next()  # the engine may hold the song that follows gaplessly under its old path
         if getattr(app, "up_next_shown", False):
@@ -718,7 +726,8 @@ class AllTagsWindow:
         box = frame(self.win, t)
         box.pack(fill="both", expand=True, padx=22, pady=16)
         label(box, t, track.display_title, "h2").pack(anchor="w")
-        label(box, t, os.path.basename(self.path), "small", fg="text2").pack(anchor="w")
+        self.file_l = label(box, t, os.path.basename(self.path), "small", fg="text2")
+        self.file_l.pack(anchor="w")
         self.note = label(box, t, tr("Reading the tags of 1 song…"), "small", fg="text2", justify="left",
                           wraplength=600)
         self.note.pack(anchor="w", fill="x", pady=(6, 0))
@@ -760,6 +769,11 @@ class AllTagsWindow:
         self.win.minsize(min(520, w), min(400, h))
         self.read()
         self.win.after(80, self._poll)
+
+    def renamed(self, path: str) -> None:
+        """The song's file was renamed (Tag Tools): the window goes on with its new name."""
+        self.path = path
+        self.file_l.configure(text=os.path.basename(path))
 
     def _tag_colours(self) -> None:
         t = self.app.theme
