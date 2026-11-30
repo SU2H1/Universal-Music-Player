@@ -188,3 +188,26 @@ song still set (Rust through `Engine::poll()`, woken by `Engine::set_waker()`). 
 `add_in_use_check()` (`/proc`; macOS `lsof`, not run here): `tests/test_release_25.py`, the Rust audio test, the jacket
 test. In Rust, take the next-song slot only with the buffer locked. Release notes: "On Windows you can now change the
 cover or the information of the song that is playing or paused; before, that song was skipped with 'Access is denied'."
+
+### Close buttons (item 3) and genre drag-to-merge (item 10), finished
+Release notes (from the helper): "Genres can be merged by dragging, like making a folder on a phone. On the Genres page,
+press a genre and move it: a see-through copy follows the pointer, and the genre under it grows a little inside a
+coloured ring. Let go there, and the Merge dialog opens with both genres chosen and that genre's name filled in; the
+confirmation says how many files will change. Let go anywhere else, or press Esc, and nothing happens. To merge several
+at once, select them first (Select, or Ctrl-click; Cmd-click on a Mac) and drag one of them onto the target; a badge
+shows how many. Every window now has a close button (X) at the right of its title bar, including Properties, Acquire
+Metadata, Tag Tools and All Tags, and while Properties waits for an answer you copied from the browser, a small X beside
+its note stops waiting."
+CLAUDE.md facts: Tk `player_genredrag.py` (`CardDrag`: `START` 5, `EDGE` 40, `SCROLL_MS` 30, `SCROLL_STEP` 14, `GHOST`
+4/5, `GROW` 17/16; `scaled()`, `translucent(img, alpha, master)`, `GHOST_ALPHA` 0.72; hooks `GroupPage.drag`,
+`cancel_drag()`, `merge_dragged()`, `_fit_sub()`; `merge_groups(..., initial=)`; `PlayerApp._escape()` ends a drag
+first; `AlbumGrid` cards act on button release). Rust `genredrag.rs` (`GenreDrag` = `Player::genre_drag`, `CardState`,
+`genre_card()`, `genre_drag_frame()`, `merge_dragged()`, `target_painter()` with `TARGET_ROOM` 16; `DRAG_START` 5,
+`EDGE` 40, `GROW` 1.06; the copy on an `Order::Tooltip` layer; cards `Sense::click_and_drag()`; `page_shown()` cancels
+a drag; header buttons' width in egui temp data `("group-head-buttons", kind)`), `closebuttons.rs` (the test),
+`dialogs::modal_heading()` (X on the Quality check's modal boxes). Tests `tests/test_library_25.py`,
+`genredrag::tests::genres_are_dragged_onto_each_other_to_merge`, `closebuttons::every_window_has_a_close_button_that_closes_it`.
+Gotchas: egui `Painter::with_clip_rect` only narrows (clone and `set_clip_rect()` to paint past a scroll area's edge);
+a card half under a page header takes clicks only on its visible part, and egui keeps a grid's scroll offset when a
+page is opened again; Tk 8.6 blends partly transparent photo pixels; draw a ring on a cover's edge (Tk's round_rect
+corners are squarer); every new egui window needs `.open(&mut open)` and a place in the close-button test.
