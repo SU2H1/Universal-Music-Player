@@ -715,6 +715,7 @@ class DspManager:
         tree.tag_configure("off", foreground=self.app.theme.c("text2"))
         if keep and tree.exists(keep[0]):
             tree.selection_set(keep[0])
+            tree.see(keep[0])
         self._available_selected()
 
     def selected_component(self) -> Optional[dict]:
