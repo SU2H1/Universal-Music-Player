@@ -331,9 +331,23 @@ pub fn check_binary(data: &[u8], system: &str, machine: &str) -> String {
     wrong_arch(arch_name(cpus.first().copied().unwrap_or("other")), arch_name(machine))
 }
 
+/// A path without the separators at its end (Python's `normpath()` for what the names need;
+/// `paths::normpath()` exists only off Windows).
+fn tidy(path: &str) -> String {
+    #[cfg(not(windows))]
+    {
+        crate::paths::normpath(path)
+    }
+    #[cfg(windows)]
+    {
+        let t = path.trim_end_matches(['/', '\\']);
+        if t.is_empty() { path.to_string() } else { t.to_string() }
+    }
+}
+
 /// The last part of a path (a bundle's folder name too).
 pub fn file_name(path: &str) -> String {
-    let p = crate::paths::normpath(path);
+    let p = tidy(path);
     match Path::new(&p).file_name() {
         Some(n) => n.to_string_lossy().into_owned(),
         None => path.to_string(),
@@ -342,7 +356,7 @@ pub fn file_name(path: &str) -> String {
 
 /// Why `path` is not the name of a plugin file of `system` ('' when it is).
 pub fn check_name(path: &str, system: &str) -> String {
-    let low = crate::paths::normpath(path).to_lowercase();
+    let low = tidy(path).to_lowercase();
     if low.ends_with(".vst3") {
         return VST3.into();
     }
