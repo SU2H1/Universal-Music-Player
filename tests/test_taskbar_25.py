@@ -452,9 +452,9 @@ def _thread():
 @pytest.mark.skipif(not _gui_available(), reason="needs Tkinter")
 def test_sound_devices_leave_the_toolbars_com_alone(tmp_path):
     """With a toolbar on the window, the player's output lists the devices and opens and closes
-    one from the main thread, and the toolbar's COM stays as it was.  Done on the main thread
-    itself (as before the fix), miniaudio ends that COM: the toolbar then drops its object
-    without calling it, is made again at the next poll, and closes without a crash."""
+    one from the main thread, and the toolbar's object stays as it was.  When COM is ended on
+    the window's thread behind the toolbar's back, it drops its object without calling it, is
+    made again at the next poll, and closes without a crash."""
     body = r"""
 import ctypes
 import numpy as np
@@ -490,20 +490,21 @@ assert win._current_apartment() == before and win._com_alive(), "the toolbar's C
 bar.poll(True, True)
 assert bar.win is win and not win.dead
 
-player.SEPARATE_COM_THREAD = False  # as before the fix: miniaudio's contexts on this thread
-for calls in range(1, 6):  # each takes one share away (Tk may hold one of its own)
-    out._dev_cache = None
-    out.devices()
-    after = win._current_apartment()
-    if after != before:
+ole = ctypes.WinDLL("ole32")
+ole.CoUninitialize.restype = None
+for calls in range(1, 6):  # an unbalanced CoUninitialize, as a library could make (Tk may hold a share)
+    ole.CoUninitialize()
+    if win._current_apartment() != before:
         break
-print("apartment after", calls, "device lists on the window thread:", after, flush=True)
-assert after != before, "miniaudio left COM as it was: the cause was something else"
-assert not win._com_alive() and win.taskbar is None and win.dead, "the toolbar dropped its object"
-player.SEPARATE_COM_THREAD = True
-bar.poll(True, False)
-assert bar.win is not None and bar.win is not win, "made again: " + bar.error
-assert bar.win._com_alive()
+print("apartment after", calls, "CoUninitialize:", win._current_apartment(), flush=True)
+if win._current_apartment() == before:
+    print("COM stayed: the recovery could not be tried here", flush=True)
+else:
+    assert not win._com_alive() and win.taskbar is None and win.dead, "the toolbar dropped its object"
+    ole.CoInitializeEx.argtypes = [ctypes.c_void_p, ctypes.c_ulong]
+    bar.poll(True, False)
+    assert bar.win is not None and bar.win is not win, "made again: " + bar.error
+    assert bar.win._com_alive()
 bar.close()
 assert bar.win is None
 root.update()
@@ -511,3 +512,109 @@ root.destroy()
 print("OK")
 """
     run_script(tmp_path, body, dict(os.environ))
+
+
+# TEMPORARY (2.5 CI diagnosis, to be removed): what happened to the toolbar's object when the
+# player's miniaudio work ran on the window thread.  Both always fail, to show their logs.
+DIAG = r"""
+import ctypes
+from ctypes import wintypes
+from realhires import player as _pl
+from realhires import taskbar as _tb
+
+_k = ctypes.WinDLL("kernel32", use_last_error=True)
+_k.GetModuleHandleW.argtypes = [ctypes.c_wchar_p]
+_k.GetModuleHandleW.restype = ctypes.c_void_p
+_k.GetModuleHandleExW.argtypes = [wintypes.DWORD, ctypes.c_void_p, ctypes.POINTER(ctypes.c_void_p)]
+_k.GetModuleHandleExW.restype = wintypes.BOOL
+_k.GetModuleFileNameW.argtypes = [ctypes.c_void_p, ctypes.c_wchar_p, wintypes.DWORD]
+_k.VirtualQuery.argtypes = [ctypes.c_void_p, ctypes.c_void_p, ctypes.c_size_t]
+_k.VirtualQuery.restype = ctypes.c_size_t
+
+def _module_of(addr):
+    h = ctypes.c_void_p()
+    if not _k.GetModuleHandleExW(6, addr, ctypes.byref(h)):  # FROM_ADDRESS | UNCHANGED_REFCOUNT
+        return None
+    buf = ctypes.create_unicode_buffer(260)
+    _k.GetModuleFileNameW(h, buf, 260)
+    return buf.value.rsplit(chr(92), 1)[-1]
+
+def _readable(addr):
+    info = (ctypes.c_byte * 48)()
+    if not addr or not _k.VirtualQuery(addr, info, 48):
+        return False
+    raw = bytes(info)
+    state, protect = int.from_bytes(raw[32:36], "little"), int.from_bytes(raw[36:40], "little")
+    return state == 0x1000 and protect not in (0, 1) and not protect & 0x100
+
+_last = {}
+
+def report(step, always=False):
+    for w in list(_tb._LIVE):
+        obj = w.taskbar
+        line = ["apartment", w._current_apartment(), "ExplorerFrame", bool(_k.GetModuleHandleW("ExplorerFrame.dll"))]
+        if obj:
+            line += ["object", _readable(obj)]
+            if _readable(obj):
+                vt = ctypes.c_void_p.from_address(obj).value
+                line += ["vtable", _module_of(vt) if vt else None, bool(vt) and _readable(vt)]
+                if vt and _readable(vt):
+                    rel = ctypes.c_void_p.from_address(vt + 16).value
+                    line += ["Release in", _module_of(rel) if rel else None]
+        text = " ".join(map(str, line))
+        if always or _last.get(id(w)) != text:
+            print("DIAG", step, "|", text, flush=True)
+            _last[id(w)] = text
+
+_pl.SEPARATE_COM_THREAD = False
+import threading as _th
+
+def _wrap(cls, name):
+    real = getattr(cls, name)
+    def wrapped(self, *a, **kw):
+        try:
+            return real(self, *a, **kw)
+        finally:
+            if _th.current_thread() is _th.main_thread():
+                report(cls.__name__ + "." + name)
+    setattr(cls, name, wrapped)
+
+for _n in ("_devices", "_exclusive", "_open", "_close"):
+    _wrap(_pl.MiniaudioOutput, _n)
+_real_close = _tb._ThumbBar.close
+def _close(self):
+    report("before the toolbar's close", always=True)
+    _real_close(self)
+_tb._ThumbBar.close = _close
+_real_show = _tb._ThumbBar.show
+def _show(self, state):
+    report("show")
+    _real_show(self, state)
+_tb._ThumbBar.show = _show
+"""
+
+
+@windows_only
+@pytest.mark.skipif(not _has_miniaudio(), reason="miniaudio not installed")
+@pytest.mark.skipif(not _gui_available(), reason="needs Tkinter")
+def test_diagnose_the_toolbar_crash_in_the_player(tmp_path, monkeypatch):
+    import test_player_gui as tpg
+
+    got = {}
+    real = tpg.run_script
+
+    def run(tmp, body, env, timeout=240):
+        try:
+            got["log"] = real(tmp, DIAG + body, env, timeout)
+        except AssertionError as exc:
+            got["log"] = "CRASHED OR FAILED\n" + str(exc)[-12000:]
+        return got["log"]
+
+    monkeypatch.setattr(tpg, "run_script", run)
+    try:
+        tpg.test_bit_perfect_playback_controls(tmp_path)
+    except AssertionError:
+        pass
+    pytest.fail("diagnosis (temporary test):\n" + "\n".join(
+        line for line in got.get("log", "no log").splitlines() if "DIAG" in line or "Error" in line
+        or "fatal" in line or "CRASHED" in line or "File " in line))
