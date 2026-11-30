@@ -42,7 +42,11 @@ through miniaudio (https://github.com/irmen/pyminiaudio), which plays them.
   ``set_output_format()`` / ``set_dither()`` take the settings, and for an integer
   device ``_pull()`` turns the floats into integers itself (`_integers()`): exact
   rounding for samples that are still the file's own, ``dither.Dither`` for
-  everything that was changed.
+  everything that was changed or that the device's format does not hold (also
+  with bit-perfect playback).  A ReplayGain change works out the gain of the song
+  playing in a thread (``_regain()``: ffprobe may read its tags), which restarts
+  the song at its position when its level changes; ``wait_replaygain()`` waits
+  for it (tests).
 
 Nothing here touches Tk: the desktop app polls ``poll()`` for events
 ("advanced", "finished", "error") and ``position()`` for the seek bar.  The
@@ -959,6 +963,7 @@ class _Segment:
     start: Optional[int] = None
     out: Optional["_OutPlan"] = None
     gain: Optional[rg_mod.Applied] = None   # the ReplayGain it is played with (2.5)
+    rg_token: Optional[int] = None          # the ReplayGain settings `gain` was worked out for (None: not yet)
 
 
 @dataclass
@@ -994,6 +999,7 @@ class _Stages:
     chain: Optional[str] = None
     gain: Optional[rg_mod.Applied] = None
     changed: bool = False
+    rg_token: int = 0      # the ReplayGain settings the gain is for (`Player._rg_token`)
 
 
 @dataclass
@@ -1003,6 +1009,7 @@ class _Prefetch:
     out: Optional[_OutPlan] = None
     chain: Optional[str] = None
     gain: Optional[rg_mod.Applied] = None
+    rg_token: int = 0
     decoder: Optional[_Decoder] = None
     error: str = ""
     done: threading.Event = field(default_factory=threading.Event)
@@ -1041,6 +1048,8 @@ class Player:
         self._eq_timer: Optional[threading.Timer] = None
         # 2.5: ReplayGain, resampling, the output format and dither (the settings' defaults)
         self._rg: Tuple[str, float, bool] = (rg_mod.OFF, 0.0, True)
+        self._rg_token = 0                     # bumped by every change of `_rg`
+        self._rg_busy = 0                      # threads working out the playing song's gain (`_regain()`)
         self.loudness: Optional[Callable[[str], Tuple[Optional[rg_mod.Measured], Optional[rg_mod.Measured]]]] = None
         self._tag_cache: Dict[str, Tuple[Tuple[int, int], rg_mod.TagGain]] = {}
         self._quality = audioout.DEFAULT_QUALITY
@@ -1216,25 +1225,75 @@ class Player:
 
     def set_replaygain(self, mode: str, preamp_db: float = 0.0, prevent_clipping: bool = True) -> None:
         """ReplayGain "Off", "Track" or "Album", the pre-amp in dB and "Prevent clipping":
-        from the next song, and at once for the song playing when its gain changes (it
-        restarts at its position)."""
+        from the next song, and for the song playing as soon as a thread has worked out
+        its gain (it restarts at its position when its level changes).  ffprobe may have
+        to read the song's tags for that, so it never runs in the caller's thread (the
+        window's)."""
         new = (rg_mod.clean_mode(mode), float(preamp_db), bool(prevent_clipping))
         with self._lock:
             if new == self._rg:
                 return
             self._rg = new
+            self._rg_token += 1
             seg = self._current_seg()
-            live = seg is not None and self._active and bool(seg.info.rate)
-            path, old = (seg.path, seg.gain) if live else ("", None)
-        if not live:
-            return
-        gain = self.gain_for(path)
-        if rg_mod.volume_filter(gain) != rg_mod.volume_filter(old):
-            self._restart_here()
-            return
+            if self._active and seg is not None and seg.rg_token is not None:
+                self._start_regain()
+
+    def _start_regain(self) -> None:
+        """(With _lock held.)  Start a thread that gives the song playing the gain of the
+        ReplayGain settings as they are now (`_regain()`)."""
+        self._rg_busy += 1
+        threading.Thread(target=self._regain, args=(self._rg_token,), daemon=True,
+                         name="realhires-replaygain").start()
+
+    def _regain_due(self) -> bool:
+        """(With _lock held.)  Whether the song playing was given its gain for older
+        ReplayGain settings (changed while it was being prepared, or before it followed
+        gaplessly) and no thread sees to it yet."""
+        seg = self._current_seg()
+        return (not self._rg_busy and self._active and seg is not None and seg.rg_token is not None
+                and seg.rg_token != self._rg_token)
+
+    def _regain(self, token: int) -> None:
+        """The thread of a ReplayGain change: the gain of the song playing (from its tags,
+        which ffprobe may read, or the measurements); the song restarts at its position
+        when its level changes, as before, otherwise only the row's text follows."""
+        try:
+            path, gain = None, None
+            while True:
+                with self._lock:
+                    self._advance()                       # the song heard now
+                    seg = self._current_seg()
+                    if (token != self._rg_token or not self._active or seg is None or seg.rg_token is None
+                            or seg.rg_token == token):
+                        return   # newer settings have their own thread; or the song already has this gain
+                    if seg.path == path:
+                        seg.rg_token = token
+                        if rg_mod.volume_filter(gain) != rg_mod.volume_filter(seg.gain):
+                            self.seek(self.position())   # heard at once: it goes on where it is
+                        else:
+                            seg.gain = gain               # the same level, said the new way
+                        return
+                    path = seg.path                       # (again when another song is heard by now)
+                gain = self.gain_for(path)
+        finally:
+            with self._lock:
+                self._rg_busy -= 1
+                if self._regain_due():
+                    self._start_regain()
+                self._cond.notify_all()
+
+    def wait_replaygain(self, timeout: float = 30.0) -> bool:
+        """Wait until no thread is working out the playing song's gain any more (tests:
+        after `set_replaygain()`, the song then plays with the new gain).  False on timeout."""
+        end = time.monotonic() + timeout
         with self._lock:
-            if self._segs and self._segs[0].path == path:
-                self._segs[0].gain = gain   # the same level, said the new way
+            while self._rg_busy:
+                left = end - time.monotonic()
+                if left <= 0:
+                    return False
+                self._cond.wait(min(left, 0.05))
+        return True
 
     def set_resampling(self, quality: str, resample_to: str = audioout.RESAMPLE_AUTO) -> None:
         """The resampler's quality and the fixed output rate ("Only when the device needs
@@ -1308,15 +1367,18 @@ class Player:
         """How `info` is processed for the device opened as `out` (the chain FFmpeg runs,
         and whether its samples need dither on an integer device).  Every decoder of the
         engine is started from this."""
+        with self._lock:
+            token = self._rg_token       # taken before the settings: a change in between is seen as one
         gain = self.gain_for(info.path)
         with self._lock:
             eq_state, quality = self._eq_used(), self._quality
         chain = filter_chain(info, out.rate, eq_state, gain, quality)
         changed = chain_changes(info, out.rate, eq_state, gain)
-        if out.plan is None and out.fmt in bp.CONTAINER_BITS:
-            # the normal path with an integer format: only a song whose own integers fit it stays exact
+        if out.fmt in bp.CONTAINER_BITS:
+            # an integer device: only a song whose own integers fit its format stays exact; a 24-bit
+            # song on a 16-bit device, or a lossy or float one, is dithered, with bit-perfect playback too
             changed = changed or not audioout.exact_fit(info.song(), out.fmt)
-        return _Stages(chain, gain, changed)
+        return _Stages(chain, gain, changed, token)
 
     # --------------------------------------------------------------- state ---
     @property
@@ -1446,6 +1508,8 @@ class Player:
         while len(self._segs) > 1 and self._segs[1].start is not None and heard >= self._segs[1].start:
             self._segs.popleft()
             self._events.append(("advanced", self._segs[0].path))
+            if self._regain_due():       # it was prepared before ReplayGain was changed
+                self._start_regain()
 
     def _integers(self, out: np.ndarray, spans: List[Tuple[int, int]], gain: float, bits: int,
                   mode: str, filled: int) -> np.ndarray:
@@ -1722,7 +1786,7 @@ class Player:
                 pf.decoder.close()
             pf.out, pf.chain = out, st.chain
             pf.decoder = _Decoder(pf.info, 0.0, out.rate, st.chain, native=out.native, changed=st.changed)
-        pf.gain = st.gain
+        pf.gain, pf.rg_token = st.gain, st.rg_token
         return pf
 
     def _run(self, gen: int, path: str, start: float, info: Optional[SongInfo]) -> None:
@@ -1747,6 +1811,9 @@ class Player:
                     return
                 seg = self._segs[0]
                 seg.info, seg.rate, seg.out, seg.gain = info, rate, out, stages.gain
+                seg.rg_token = stages.rg_token
+                if self._regain_due():   # ReplayGain was changed while its tags were read
+                    self._start_regain()
             try:
                 decoder = _Decoder(info, start, rate, stages.chain, native=out.native, changed=stages.changed)
             except OSError as exc:
@@ -1808,7 +1875,7 @@ class Player:
                     return
                 nout: _OutPlan = pf.out  # type: ignore[assignment]
                 nseg = _Segment(pf.path, pf.info, 0.0, nout.rate, out=nout,  # type: ignore[arg-type]
-                                gain=pf.gain)
+                                gain=pf.gain, rg_token=pf.rg_token)
                 if nout.key() != out.key():
                     # the next song needs another rate or format: let this one be heard to the end, then reopen
                     if not self._wait_heard(gen):
@@ -1839,7 +1906,7 @@ class Player:
                         pf.decoder.close()  # type: ignore[union-attr]
                         try:
                             st = self._stages(pf.info, used)  # type: ignore[arg-type]
-                            nseg.gain = st.gain
+                            nseg.gain, nseg.rg_token = st.gain, st.rg_token
                             pf.decoder = _Decoder(pf.info, 0.0, used.rate, st.chain,  # type: ignore[arg-type]
                                                   native=used.native, changed=st.changed)
                         except OSError as exc:
@@ -1859,6 +1926,14 @@ class Player:
 
 
 # ----------------------------------------------------- texts for the window ---
+def format_in_use(info: dict) -> str:
+    """The sample format the device runs with now ("" while none is open), from
+    `Player.output_info()`: Playback info's Dither control follows it, not what the
+    setting `output_format` asks for (a device without a float format gets integers,
+    which are dithered)."""
+    return str(info.get("sample_format", "")) if info.get("rate") else ""
+
+
 def fmt_khz(hz: int) -> str:
     """96000 -> '96 kHz', 44100 -> '44.1 kHz'."""
     return f"{hz / 1000:g} kHz" if hz else "—"

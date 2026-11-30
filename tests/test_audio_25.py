@@ -262,18 +262,22 @@ def test_replaygain_from_tags_is_the_first_filter_and_changes_the_level(tmp_path
     p.play(a)                                    # the default: Off, exactly the decoded samples
     assert np.array_equal(out.pull(2000), ref[:2000]) and p.output_info()["replaygain"] == "Off"
     p.set_replaygain("Track")                    # heard at once: the song restarts where it is
+    assert p.wait_replaygain()                   # (its tags are read in a thread, never the caller's)
     got = out.pull(2000)
     assert np.array_equal(got, gained(a, -6.48)[2000:4000])
     assert abs(rms_db(got) - rms_db(ref[2000:4000]) + 6.48) < 0.01
     info = p.output_info()
     assert info["replaygain"] == "Track gain −6.48 dB (from the song's tags)" and info["replaygain_db"] == -6.48
     p.set_replaygain("Album")
+    assert p.wait_replaygain()
     assert np.array_equal(out.pull(1000), gained(a, -3.0)[4000:5000])
     assert p.output_info()["replaygain"] == "Album gain −3.00 dB (from the song's tags)"
     # the pre-amp is added; Prevent clipping keeps peak × gain within full scale
     p.set_replaygain("Track", 12.0, False)
+    assert p.wait_replaygain()
     assert np.array_equal(out.pull(1000), gained(a, 5.52)[5000:6000])
     p.set_replaygain("Album", 12.0, True)        # −3 + 12 = +9, but the album's peak is 0.5: +6.02 at most
+    assert p.wait_replaygain()
     assert np.array_equal(out.pull(1000), gained(a, 6.02)[6000:7000])
     assert p.output_info()["replaygain"] == ("Album gain +6.02 dB (from the song's tags). The pre-amp of +12.00 dB "
                                              "is included. Lowered from +9.00 dB to prevent clipping.")
@@ -473,6 +477,37 @@ def test_the_nearest_format_is_used_when_the_device_lacks_the_one_asked_for(tmp_
     assert audioout.pick_format(bp.I16, []) == bp.I16 and audioout.pick_format(bp.I16, [bp.F32, bp.I32]) == bp.I32
     assert audioout.dither_control("32-bit float", False) == (False, audioout.DITHER_OFF)
     assert audioout.dither_control("16-bit", False) == (True, "") == audioout.dither_control("32-bit float", True)
+    # what counts is the format the device was opened with, once one is open
+    assert audioout.dither_control("32-bit float", False, bp.I16) == (True, "")
+    assert audioout.dither_control("16-bit", False, bp.F32) == (False, audioout.DITHER_OFF)
+    assert audioout.dither_control("16-bit", True, bp.F32) == (True, "")
+
+
+@needs_ffmpeg
+def test_a_device_without_float_is_dithered_and_playback_info_says_so(tmp_path):
+    """The default "32-bit float" on a device that offers only 16-bit integers (a PulseAudio
+    sink in s16le): the device gets integers, the engine dithers what does not fit, and the
+    Dither control is enabled, as it follows the format in use (review of 2.5)."""
+    format_in_use = player.format_in_use
+    hi = int_song(tmp_path / "hi.flac", 0.5, 44100, 24, seed=8)
+    out = ManualOutput(shared_formats=["i16"])
+    p = Player(out)
+    p.set_volume(1.0)
+    assert format_in_use(p.output_info()) == ""                  # nothing is open yet: the setting counts
+    assert audioout.dither_control(audioout.FLOAT32, False, format_in_use(p.output_info()))[0] is False
+    p._dither = dither.Dither(31)
+    p.play(hi)
+    got, _ = pull_all(p, out, block=999)
+    assert out.opened_formats == ["i16"]
+    want = dither.Dither(31).quantise(decoded(hi).astype(np.float64), 16, dither.TPDF)
+    assert np.array_equal(got, want), "a 24-bit song on a 16-bit device is dithered"
+    p.play(hi)
+    out.pull(100)
+    info = p.output_info()
+    assert format_in_use(info) == bp.I16 and info["format_note"] == ("The device has no 32-bit float format, so "
+                                                                    "16-bit is used.")
+    assert audioout.dither_control(audioout.FLOAT32, False, format_in_use(info)) == (True, "")
+    p.close()
 
 
 # ------------------------------------------------------ with bit-perfect on ---
@@ -505,6 +540,7 @@ def test_bit_perfect_applies_replaygain_and_a_fixed_rate_and_says_so(tmp_path):
                                               "runs at 44.1 kHz.")
     assert p.gain == 1.0
     p.set_replaygain("Off")                       # off again while playing: exact again
+    assert p.wait_replaygain()
     assert np.array_equal(out.pull(1000).reshape(-1), ints(a, 16)[200:2200])
     assert p.output_info()["bit_perfect"].startswith("Yes: ")
     # a fixed rate: the song is resampled, the device runs at that rate, and the line says why
@@ -527,3 +563,70 @@ def test_bit_perfect_applies_replaygain_and_a_fixed_rate_and_says_so(tmp_path):
     p.close()
     assert audioout.volume_control(True) == (False, audioout.VOLUME_OFF) and audioout.volume_control(False)[0]
     assert audioout.format_control(True) == (False, audioout.FORMAT_OFF)
+
+
+@needs_ffmpeg
+def test_bit_perfect_dithers_a_song_the_device_format_does_not_hold(tmp_path):
+    """Bit-perfect playback on an exclusive device that has only 16-bit integers: a
+    24-bit song is converted with the dither of the setting (it used to be only rounded),
+    while a 16-bit song still reaches the device exactly (review of 2.5)."""
+    cd = int_song(tmp_path / "cd.flac", 0.4, 44100, 16)
+    hi = int_song(tmp_path / "hi.flac", 0.4, 44100, 24, seed=6)
+    out = ManualOutput(formats=["i16"])
+    p = Player(out)
+    p.set_bit_perfect(True)
+    p.play(cd)
+    got, _ = pull_all(p, out, block=999)
+    assert out.exclusive_opened == [True] and out.opened_formats == ["i16"]
+    assert np.array_equal(got.reshape(-1), ints(cd, 16)), "a song that fits stays bit-perfect"
+    ref = decoded(hi).astype(np.float64)
+    for mode in (dither.TPDF, dither.SHAPED):
+        p.set_dither(mode)
+        p._dither = dither.Dither(41)
+        p.play(hi)
+        got, _ = pull_all(p, out, block=999)
+        assert out.exclusive_opened[-1] is True and out.opened_formats[-1] == "i16"
+        assert np.array_equal(got, dither.Dither(41).quantise(ref, 16, mode)), mode
+    p.play(hi)
+    out.pull(100)
+    assert p.output_info()["bit_perfect"] == "No: The device has no 24-bit format, so the samples are converted."
+    p.set_dither("Off")                           # Off: rounding alone, as before
+    p.play(hi)
+    got, _ = pull_all(p, out, block=999)
+    assert np.array_equal(got, dither.round_samples(ref, 16))
+    p.close()
+
+
+@needs_ffmpeg
+def test_switching_replaygain_on_never_reads_tags_on_the_callers_thread(tmp_path, monkeypatch):
+    """A song started with ReplayGain off never had its tags read; turning ReplayGain on
+    reads them (ffprobe, which a slow disk can hold up for seconds) in a thread, never in
+    the window's, and the song then goes on with the gain at its position (review of 2.5)."""
+    plain = song(tmp_path / "plain.flac", 1.0, seed=3)
+    a = tagged(plain, tmp_path / "a.flac", REPLAYGAIN_TRACK_GAIN="-6.48 dB")
+    read_on = []
+    real = rg.read_tags
+
+    def slow_read(path):
+        read_on.append(threading.current_thread())
+        return real(path)
+
+    monkeypatch.setattr(player.rg_mod, "read_tags", slow_read)
+    out = ManualOutput()
+    p = Player(out)
+    p.set_volume(1.0)
+    p.play(a)
+    assert np.array_equal(out.pull(2000), decoded(a)[:2000]) and not read_on, "Off: the tags are not read"
+    p.set_replaygain("Track")
+    assert threading.current_thread() not in read_on
+    assert p.wait_replaygain()
+    assert read_on and threading.current_thread() not in read_on, "ffprobe ran on the caller's thread"
+    assert np.array_equal(out.pull(2000), gained(a, -6.48)[2000:4000]), "heard at its position"
+    assert p.output_info()["replaygain"] == "Track gain −6.48 dB (from the song's tags)"
+    # a change that keeps the level only changes the row's text, without a restart
+    p.set_replaygain("Album")                     # no album gain: the track's, said the new way
+    assert p.wait_replaygain()
+    assert np.array_equal(out.pull(1000), gained(a, -6.48)[4000:5000])
+    assert p.output_info()["replaygain"] == "Track gain −6.48 dB (from the song's tags). This song has no album gain."
+    assert threading.current_thread() not in read_on
+    p.close()

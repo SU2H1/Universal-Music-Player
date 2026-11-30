@@ -132,11 +132,12 @@ class Settings:
         choices=["32-bit float", "16-bit", "24-bit", "32-bit"], kind="choice")
     dither: str = _f(
         "TPDF", "Playback", "Dither",
-        "How samples are rounded when the app itself converts them to integers (an integer output format, and "
-        "bit-perfect playback while the equalizer or ReplayGain is on): Off, TPDF (a tiny triangular noise that "
-        "turns rounding errors into a steady, very quiet hiss) or Noise shaping (the same, with the hiss moved to "
-        "the highest frequencies, where the ear hardly hears it). A song that already fits the format and is "
-        "not changed is never dithered.",
+        "How samples are rounded when the app itself converts them to integers (for a device opened with "
+        "integers: an integer output format, or a device without a float format; with bit-perfect playback "
+        "too, for a song the device's format does not hold or while the equalizer, ReplayGain or a fixed rate "
+        "changes it): Off, TPDF (a tiny triangular noise that turns rounding errors into a steady, very quiet "
+        "hiss) or Noise shaping (the same, with the hiss moved to the highest frequencies, where the ear hardly "
+        "hears it). A song that already fits the format and is not changed is never dithered.",
         choices=["Off", "TPDF", "Noise shaping"], kind="choice")
     # 2.4: where songs were played (places.py); off until the user turns it on
     play_location: bool = _f(

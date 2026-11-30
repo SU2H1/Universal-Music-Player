@@ -1411,6 +1411,8 @@ impl Player {
     }
 
     fn poll_engine(&mut self) {
+        // 2.5: a ReplayGain change of the song playing, worked out in the engine's thread
+        self.engine.poll();
         // bit-perfect playback may also be switched in the Quality check page's Settings window
         if self.engine.bit_perfect() != self.scanner.cfg.bit_perfect {
             let on = self.scanner.cfg.bit_perfect;
@@ -2516,6 +2518,8 @@ impl Player {
         self.windows(&ctx, &pal);
         if self.is_playing() {
             ctx.request_repaint_after(Duration::from_millis(if self.page == Page::NowPlaying { 50 } else { 200 }));
+        } else if self.engine.regain_pending() {
+            ctx.request_repaint_after(Duration::from_millis(50)); // a paused song's new ReplayGain (`Engine::poll`)
         } else if self.message.as_ref().is_some_and(|m| m.1.is_some()) || self.lib_rx.is_some() {
             ctx.request_repaint_after(Duration::from_millis(200));
         }

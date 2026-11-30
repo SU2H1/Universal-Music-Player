@@ -433,3 +433,102 @@ wait(lambda: len(app.tracks) == 3 and not app.library_busy(), loaded, what="the 
 root.mainloop()
 """
     run_script(tmp_path, body, env)
+
+
+@needs_ffmpeg
+@needs_miniaudio
+@needs_gui
+def test_dither_follows_the_device_and_replaygain_never_reads_tags_in_the_window(tmp_path):
+    """Review of 2.5 in the Tk player: with the default "32-bit float" on a device that has
+    only 16-bit integers, the Dither control is enabled (the app dithers for that device)
+    and the Output format row says why; the note says what the device was opened with
+    whenever it is open; turning ReplayGain on reads the song's tags in a thread, never in
+    the window's; albums' measured loudness follows a library change; and the moods job's
+    progress in the sidebar replaces the loudness job's, which comes back after it."""
+    music, songs = make_library(tmp_path)
+    env = _env(tmp_path, music)
+    body = f"""
+S = {json.dumps(songs)}
+""" + HELPERS + """
+import threading
+from realhires import player as player_mod
+read_on = []
+real_read = player_mod.rg_mod.read_tags
+
+def recording_read(path):
+    read_on.append(threading.current_thread().name)
+    return real_read(path)
+
+player_mod.rg_mod.read_tags = recording_read
+rg.read_tags = recording_read
+
+def loaded():
+    # the sidebar's status: the moods job's progress replaces the loudness job's (as in Rust),
+    # the loudness job's comes back after it, and neither replaces another text
+    st = app.sidebar.status
+    assert st.cget("text") == ""
+    app._set_loudness_status("Measuring loudness: 1 of 3 songs")
+    assert st.cget("text") == "Measuring loudness: 1 of 3 songs"
+    app._set_mood_status("Analysing moods: 1 of 3 songs")
+    assert st.cget("text") == "Analysing moods: 1 of 3 songs"
+    app._set_loudness_status("Measuring loudness: 2 of 3 songs")
+    assert st.cget("text") == "Analysing moods: 1 of 3 songs"
+    app._set_mood_status("")
+    assert st.cget("text") == "Measuring loudness: 2 of 3 songs"
+    app._set_loudness_status("")
+    assert st.cget("text") == ""
+    app.sidebar.set_status("Updating the library: 1 of 3 songs")
+    app._set_loudness_status("Measuring loudness: 1 of 3 songs")
+    app._set_mood_status("Analysing moods: 1 of 3 songs")
+    assert st.cget("text") == "Updating the library: 1 of 3 songs"
+    app.sidebar.set_status("")
+    app._set_loudness_status("")
+    assert st.cget("text") == ""
+    # a device that has only 16-bit integers (a PulseAudio sink in s16le)
+    app.engine.output.normal_formats = lambda device: ["i16"]
+    app.play_list([app.by_path[S["Tagged"]]], 0)
+    wait(lambda: app.engine.output_info()["sample_format"] == "i16" and app.engine.position() > 0.2, playing,
+         what="the song playing on the 16-bit device")
+
+def playing():
+    assert app.cfg.output_format == "32-bit float" and not read_on, read_on
+    app.open_info()
+    root.update()
+    out = rows()
+    print("rows", out, flush=True)
+    assert out["Output"] == "44.1 kHz, 16-bit integer, stereo", out["Output"]
+    assert out["Output format"] == "32-bit float. The device has no 32-bit float format, so 16-bit is used."
+    assert out["Dither"] == "TPDF", out["Dither"]
+    c = app.info_window.controls
+    assert c["dither"].enabled and str(c["dither"].box.cget("state")) == "readonly"
+    assert c["dither"].note.winfo_manager() == ""
+    # the note says what the device was opened with, also while the window shows another song
+    other = dict(app.audio_output_rows(app.engine.output_info(), False, 0))
+    assert other["Output format"] == out["Output format"], other
+    # ReplayGain on from the window: the tags are read in a thread, the song goes on with the gain
+    c["replaygain"].choose("Album")
+    root.update()
+    assert app.cfg.replaygain == "Album"
+    assert "MainThread" not in read_on, read_on
+    wait(lambda: gain_row().startswith("Album gain") and app.loud_last is not None, measured,
+         what="the album's gain heard and the loudness job done")
+
+def measured():
+    assert gain_row() == "Album gain −3.00 dB (from the song's tags)", gain_row()
+    assert read_on and "MainThread" not in read_on, read_on
+    # albums' measured loudness follows the library: without Quiet, the album is Loud alone
+    loud, quiet = app.loudness[S["Loud"]], app.loudness[S["Quiet"]]
+    assert app.loudness_of(S["Loud"]) == (loud, rg.album_measured([loud, quiet]))
+    everything = list(app.tracks)
+    app.set_tracks([t for t in everything if t.path != S["Quiet"]])
+    assert app.loudness_of(S["Loud"]) == (loud, rg.album_measured([loud])), app.loudness_of(S["Loud"])
+    app.set_tracks(everything)
+    assert app.loudness_of(S["Loud"]) == (loud, rg.album_measured([loud, quiet]))
+    app.info_window.close()
+    app.quit()
+    print("OK", flush=True)
+
+wait(lambda: len(app.tracks) == 3 and not app.library_busy(), loaded, what="the library")
+root.mainloop()
+"""
+    run_script(tmp_path, body, env)

@@ -1182,6 +1182,7 @@ class PlayerApp(TabsMixin, PlacesMixin, MoodsMixin, ForYouMixin, JacketMixin, Au
         self.albums = musiclib.albums(self.tracks)
         self.album_by_key = {a["key"]: a for a in self.albums}
         self._album_key = {t.path: a["key"] for a in self.albums for t in a["tracks"]}
+        self.audio_library_changed()  # 2.5: albums' loudness for ReplayGain is worked out again
         self.covers.library_changed(self.albums)  # covers are kept unless an album's songs changed
         self.attach_moods()  # 2.4: each track's mood analysis
         self.tab_cache_clear()

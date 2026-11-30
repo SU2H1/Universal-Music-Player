@@ -268,7 +268,9 @@ write("python_audioout.json", {
                       (0, 96000, 96000), (44100, 176400, 176400))],
     "controls": {"volume": [list(audioout.volume_control(b)) for b in (False, True)],
                  "format": [list(audioout.format_control(b)) for b in (False, True)],
-                 "dither": [[f, b, list(audioout.dither_control(f, b))] for f in list(audioout.OUTPUT_FORMATS) + ["x"]
-                            for b in (False, True)]},
+                 # [setting, bit-perfect, the format in use ("": no device open), the answer]
+                 "dither": [[f, b, u, list(audioout.dither_control(f, b, u))]
+                            for f in list(audioout.OUTPUT_FORMATS) + ["x"] for b in (False, True)
+                            for u in ("",) + bp.FORMATS]},
 })
 print("wrote python_replaygain.json, python_dither.json and python_audioout.json to", OUT)

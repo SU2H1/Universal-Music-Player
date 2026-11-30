@@ -11,7 +11,8 @@ decisions and the texts, shared by both players.
   format the device is opened with where it offers it, else the nearest one it
   has (`pick_format()`), which `format_note()` says.
 * `exact_fit()`: whether a song's own integers fit an integer format unchanged
-  (then, without processing and at full volume, they are not dithered).
+  (then, without processing and at full volume, they are not dithered; otherwise they
+  are, on the normal path and with bit-perfect playback alike).
 * The Playback info window's texts: `resampling_text()`, `status()` (the
   Bit-perfect line with everything that changes the samples), and which of its
   controls cannot apply and why (`volume_control()`, `format_control()`,
@@ -164,10 +165,14 @@ def format_control(bit_perfect: bool) -> Tuple[bool, str]:
     return (False, FORMAT_OFF) if bit_perfect else (True, "")
 
 
-def dither_control(output_format: str, bit_perfect: bool) -> Tuple[bool, str]:
-    """Dither applies when the app itself may convert to integers: an integer output
-    format, or bit-perfect playback (whose device often takes integers)."""
-    if bit_perfect or wanted_format(output_format) != bp.F32:
+def dither_control(output_format: str, bit_perfect: bool, in_use: str = "") -> Tuple[bool, str]:
+    """Dither applies when the app itself may convert to integers: a device opened with
+    integers, or bit-perfect playback (whose device often takes integers).  `in_use` is
+    the format the device runs with now (`bitperfect.F32`, I16, I24 or I32): a device
+    without a float format gets integers even when `output_format` asks for float.  While
+    no device is open ("" or an unknown name), the format `output_format` asks for counts."""
+    fmt = in_use if in_use in bp.FORMATS else wanted_format(output_format)
+    if bit_perfect or fmt != bp.F32:
         return True, ""
     return False, DITHER_OFF
 

@@ -4,6 +4,43 @@
    [
     "32-bit float",
     false,
+    "",
+    [
+     false,
+     "Only used when the output format is 16-, 24- or 32-bit."
+    ]
+   ],
+   [
+    "32-bit float",
+    false,
+    "i16",
+    [
+     true,
+     ""
+    ]
+   ],
+   [
+    "32-bit float",
+    false,
+    "i24",
+    [
+     true,
+     ""
+    ]
+   ],
+   [
+    "32-bit float",
+    false,
+    "i32",
+    [
+     true,
+     ""
+    ]
+   ],
+   [
+    "32-bit float",
+    false,
+    "f32",
     [
      false,
      "Only used when the output format is 16-, 24- or 32-bit."
@@ -12,6 +49,43 @@
    [
     "32-bit float",
     true,
+    "",
+    [
+     true,
+     ""
+    ]
+   ],
+   [
+    "32-bit float",
+    true,
+    "i16",
+    [
+     true,
+     ""
+    ]
+   ],
+   [
+    "32-bit float",
+    true,
+    "i24",
+    [
+     true,
+     ""
+    ]
+   ],
+   [
+    "32-bit float",
+    true,
+    "i32",
+    [
+     true,
+     ""
+    ]
+   ],
+   [
+    "32-bit float",
+    true,
+    "f32",
     [
      true,
      ""
@@ -20,6 +94,52 @@
    [
     "16-bit",
     false,
+    "",
+    [
+     true,
+     ""
+    ]
+   ],
+   [
+    "16-bit",
+    false,
+    "i16",
+    [
+     true,
+     ""
+    ]
+   ],
+   [
+    "16-bit",
+    false,
+    "i24",
+    [
+     true,
+     ""
+    ]
+   ],
+   [
+    "16-bit",
+    false,
+    "i32",
+    [
+     true,
+     ""
+    ]
+   ],
+   [
+    "16-bit",
+    false,
+    "f32",
+    [
+     false,
+     "Only used when the output format is 16-, 24- or 32-bit."
+    ]
+   ],
+   [
+    "16-bit",
+    true,
+    "",
     [
      true,
      ""
@@ -28,6 +148,34 @@
    [
     "16-bit",
     true,
+    "i16",
+    [
+     true,
+     ""
+    ]
+   ],
+   [
+    "16-bit",
+    true,
+    "i24",
+    [
+     true,
+     ""
+    ]
+   ],
+   [
+    "16-bit",
+    true,
+    "i32",
+    [
+     true,
+     ""
+    ]
+   ],
+   [
+    "16-bit",
+    true,
+    "f32",
     [
      true,
      ""
@@ -36,6 +184,52 @@
    [
     "24-bit",
     false,
+    "",
+    [
+     true,
+     ""
+    ]
+   ],
+   [
+    "24-bit",
+    false,
+    "i16",
+    [
+     true,
+     ""
+    ]
+   ],
+   [
+    "24-bit",
+    false,
+    "i24",
+    [
+     true,
+     ""
+    ]
+   ],
+   [
+    "24-bit",
+    false,
+    "i32",
+    [
+     true,
+     ""
+    ]
+   ],
+   [
+    "24-bit",
+    false,
+    "f32",
+    [
+     false,
+     "Only used when the output format is 16-, 24- or 32-bit."
+    ]
+   ],
+   [
+    "24-bit",
+    true,
+    "",
     [
      true,
      ""
@@ -44,6 +238,34 @@
    [
     "24-bit",
     true,
+    "i16",
+    [
+     true,
+     ""
+    ]
+   ],
+   [
+    "24-bit",
+    true,
+    "i24",
+    [
+     true,
+     ""
+    ]
+   ],
+   [
+    "24-bit",
+    true,
+    "i32",
+    [
+     true,
+     ""
+    ]
+   ],
+   [
+    "24-bit",
+    true,
+    "f32",
     [
      true,
      ""
@@ -52,6 +274,52 @@
    [
     "32-bit",
     false,
+    "",
+    [
+     true,
+     ""
+    ]
+   ],
+   [
+    "32-bit",
+    false,
+    "i16",
+    [
+     true,
+     ""
+    ]
+   ],
+   [
+    "32-bit",
+    false,
+    "i24",
+    [
+     true,
+     ""
+    ]
+   ],
+   [
+    "32-bit",
+    false,
+    "i32",
+    [
+     true,
+     ""
+    ]
+   ],
+   [
+    "32-bit",
+    false,
+    "f32",
+    [
+     false,
+     "Only used when the output format is 16-, 24- or 32-bit."
+    ]
+   ],
+   [
+    "32-bit",
+    true,
+    "",
     [
      true,
      ""
@@ -60,6 +328,34 @@
    [
     "32-bit",
     true,
+    "i16",
+    [
+     true,
+     ""
+    ]
+   ],
+   [
+    "32-bit",
+    true,
+    "i24",
+    [
+     true,
+     ""
+    ]
+   ],
+   [
+    "32-bit",
+    true,
+    "i32",
+    [
+     true,
+     ""
+    ]
+   ],
+   [
+    "32-bit",
+    true,
+    "f32",
     [
      true,
      ""
@@ -68,6 +364,43 @@
    [
     "x",
     false,
+    "",
+    [
+     false,
+     "Only used when the output format is 16-, 24- or 32-bit."
+    ]
+   ],
+   [
+    "x",
+    false,
+    "i16",
+    [
+     true,
+     ""
+    ]
+   ],
+   [
+    "x",
+    false,
+    "i24",
+    [
+     true,
+     ""
+    ]
+   ],
+   [
+    "x",
+    false,
+    "i32",
+    [
+     true,
+     ""
+    ]
+   ],
+   [
+    "x",
+    false,
+    "f32",
     [
      false,
      "Only used when the output format is 16-, 24- or 32-bit."
@@ -76,6 +409,43 @@
    [
     "x",
     true,
+    "",
+    [
+     true,
+     ""
+    ]
+   ],
+   [
+    "x",
+    true,
+    "i16",
+    [
+     true,
+     ""
+    ]
+   ],
+   [
+    "x",
+    true,
+    "i24",
+    [
+     true,
+     ""
+    ]
+   ],
+   [
+    "x",
+    true,
+    "i32",
+    [
+     true,
+     ""
+    ]
+   ],
+   [
+    "x",
+    true,
+    "f32",
     [
      true,
      ""

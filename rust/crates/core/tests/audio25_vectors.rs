@@ -399,8 +399,9 @@ fn audioout_decides_and_says_what_python_does() {
     }
     for row in arr(controls, "dither") {
         let r = row.as_array().unwrap();
-        let (ok, why) = audioout::dither_control(r[0].as_str().unwrap(), r[1].as_bool().unwrap());
-        assert_eq!((ok, why.to_string()), pair(&r[2]), "{row:?}");
+        let in_use = Format::from_name(r[2].as_str().unwrap());
+        let (ok, why) = audioout::dither_control(r[0].as_str().unwrap(), r[1].as_bool().unwrap(), in_use);
+        assert_eq!((ok, why.to_string()), pair(&r[3]), "{row:?}");
     }
 }
 

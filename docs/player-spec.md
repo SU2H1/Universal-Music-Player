@@ -1326,6 +1326,17 @@ display bitrate/kHz."
   resample for the device, and for a device of the Rust app that offers only integers. The Bit-perfect line's new
   reasons are "ReplayGain is on, so the samples are changed." and "The song is resampled to 96 kHz as set in
   Settings, so the samples are changed."; a fixed rate the exclusive device does not offer is not used.
+- **Settled after the review (2026-11-30).** The Dither control follows the format the device was opened with
+  (a device without a float format gets integers even with "32-bit float", and they are dithered), and the
+  format `output_format` asks for only while no device is open. With bit-perfect playback a song the device's
+  format does not hold (a 24-bit song on a 16-bit device, a lossy or float song on an integer device) is dithered
+  too; a song that fits stays bit-exact. Bit-perfect playback that cannot have the device plays through the normal
+  path without the rate chosen in Settings (as before in the Tk app), so its songs still follow each other
+  gaplessly. A ReplayGain change works out the gain of the song playing in a thread (ffprobe may have to read its
+  tags), never in the window's; the song restarts at its position as soon as the gain is known and differs. The
+  Output format row's note is shown whenever the device is open. In the sidebar's status the moods job's progress
+  replaces the loudness job's, which comes back when the moods job's goes. On the way to an integer device the
+  equalizer comes before the volume in both apps, as on the float path.
 
 ### 9. Covers: MusicBrainz or Google, and what a click on the jacket does
 

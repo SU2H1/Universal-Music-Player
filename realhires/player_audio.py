@@ -114,6 +114,13 @@ class AudioMixin:
         self._settings_page_again()
         return True
 
+    def audio_library_changed(self: "PlayerApp") -> None:
+        """The library changed (`set_tracks()`): albums' loudness is worked out again, since
+        their songs may be others now (Rust: `poll_loudness()` on every library generation)."""
+        with self._loud_lock:
+            self._album_loudness.clear()
+            self._loud_ver += 1
+
     # ---- what the engine asks -------------------------------------------------
     def loudness_of(self: "PlayerApp", path: str) -> Tuple[Optional[rg.Measured], Optional[rg.Measured]]:
         """(the song's measured loudness, its album's), for a song without ReplayGain tags.
@@ -209,10 +216,13 @@ class AudioMixin:
             pass
 
     def _set_loudness_status(self: "PlayerApp", text: str) -> None:
-        """The job's progress in the sidebar's status: it never replaces another text."""
+        """The job's progress in the sidebar's status, the least important of its texts: it
+        never replaces another one, not even the moods job's, which replaces it (as Rust's
+        `status_line()` does); `_loud_status` keeps it, and it comes back when the moods
+        job's text goes (`player_moods._set_mood_status()`)."""
+        old, self._loud_status = self._loud_status, text
         shown = self.sidebar.status.cget("text")
-        if not shown or shown == self._loud_status:
-            self._loud_status = text
+        if not shown or shown == old:
             self.sidebar.set_status(text)
 
     # ---- Playback info: the Output section ----------------------------------------
@@ -227,9 +237,10 @@ class AudioMixin:
             return tr("{value}. {note}", value=value, note=tr_text(note)) if note else value
 
         fmt_ok, fmt_why = audioout.format_control(bit_perfect)
-        dither_ok, dither_why = audioout.dither_control(cfg.output_format, bit_perfect)
+        dither_ok, dither_why = audioout.dither_control(cfg.output_format, bit_perfect, player_mod.format_in_use(info))
         vol_ok, vol_why = audioout.volume_control(bit_perfect)
-        fmt_note = fmt_why if not fmt_ok else (info.get("format_note", "") if playing else "")
+        # the note says what the device was opened with: shown whenever it is open (as the Rust app does)
+        fmt_note = fmt_why if not fmt_ok else info.get("format_note", "")
         return [
             (tr("Device"), info["device"] or tr("System default")),
             (tr("Output"), tr_text(player_mod.output_label(rate, info["channels"], info["format"]))),
@@ -432,7 +443,8 @@ class ControlRow:
             ok, why = audioout.format_control(bp)
             return ok, tr_text(why) if not ok else self._after_value()
         if kind == "dither":
-            ok, why = audioout.dither_control(app.cfg.output_format, bp)
+            in_use = player_mod.format_in_use(app.engine.output_info())   # the device's format, not the setting's
+            ok, why = audioout.dither_control(app.cfg.output_format, bp, in_use)
             return ok, tr_text(why) if not ok else ""
         if kind in ("replaygain", "eq", "device"):
             cur = self.current()

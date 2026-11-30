@@ -140,6 +140,13 @@ pub fn control_of(label: &str) -> Option<Control> {
     .map(|(_, c)| c)
 }
 
+/// Whether the Dither control applies, and why not: it follows the format the device was
+/// opened with (`out`; a device without a float format gets integers, which are dithered),
+/// and while none is open the format `output_format` asks for (`audioout::dither_control`).
+fn dither_control(out: Option<&OutputInfo>, cfg: &Settings) -> (bool, &'static str) {
+    audioout::dither_control(&cfg.output_format, cfg.bit_perfect, out.map(|o| o.sample_format))
+}
+
 fn with_note(value: &str, note: &str) -> String {
     if note.is_empty() {
         value.to_string()
@@ -154,8 +161,9 @@ pub fn output_rows(out: Option<&OutputInfo>, state: &PlayerState, cfg: &Settings
     let bit_perfect = cfg.bit_perfect;
     let gain = engine_gain(state, bit_perfect);
     let (fmt_ok, fmt_why) = audioout::format_control(bit_perfect);
-    let (dither_ok, dither_why) = audioout::dither_control(&cfg.output_format, bit_perfect);
+    let (dither_ok, dither_why) = dither_control(out, cfg);
     let (vol_ok, vol_why) = audioout::volume_control(bit_perfect);
+    // the note says what the device was opened with: shown whenever it is open (as the Tk app does)
     let fmt_note = if !fmt_ok { fmt_why.to_string() } else { out.map(|o| o.format_note.clone()).unwrap_or_default() };
     let volume = if gain <= 0.0 { tr!("Muted").to_string() } else { crate::eqwin::db(20.0 * (gain as f64).log10()) };
     vec![
@@ -255,7 +263,7 @@ pub fn control(p: &Player, ui: &mut egui::Ui, pal: &Palette, label: &str, text: 
     let (ok, why) = match kind {
         Control::Volume => audioout::volume_control(bit_perfect),
         Control::OutputFormat => audioout::format_control(bit_perfect),
-        Control::Dither => audioout::dither_control(&cfg.output_format, bit_perfect),
+        Control::Dither => dither_control(p.engine.info().as_ref(), cfg),
         _ => (true, ""),
     };
     let inner = ui.vertical(|ui| {
@@ -665,6 +673,36 @@ mod tests {
 
     fn bytes(path: &str) -> Vec<u8> {
         std::fs::read(path).unwrap()
+    }
+
+    #[test]
+    fn dither_follows_the_format_the_device_was_opened_with() {
+        // review of 2.5: the default "32-bit float" on a device that has only integers (an ALSA
+        // hw device): the engine dithers for it, so the Dither control applies and says nothing
+        i18n::set_thread_language("en");
+        let cfg = Settings::default();
+        assert_eq!((cfg.output_format.as_str(), cfg.dither.as_str()), ("32-bit float", "TPDF"));
+        let state = PlayerState::default();
+        let text = |out: Option<&OutputInfo>, label: &str| -> String {
+            output_rows(out, &state, &cfg).into_iter().find(|(k, _)| *k == label).unwrap().1
+        };
+        let off = format!("TPDF. {}", audioout::DITHER_OFF);
+        assert_eq!(text(None, "Dither"), off, "nothing open yet: the setting counts");
+        assert_eq!(dither_control(None, &cfg), (false, audioout::DITHER_OFF));
+        let float = OutputInfo { rate: 44_100, sample_format: Format::F32, ..Default::default() };
+        assert_eq!(text(Some(&float), "Dither"), off);
+        let note = audioout::format_note(Format::F32, Format::I16);
+        let ints = OutputInfo { rate: 44_100, sample_format: Format::I16, format_note: note.clone(), ..Default::default() };
+        assert_eq!(text(Some(&ints), "Dither"), "TPDF");
+        assert_eq!(dither_control(Some(&ints), &cfg), (true, ""));
+        assert_eq!(text(Some(&ints), "Output format"), format!("32-bit float. {note}"));
+        // a 16-bit setting on a device that has only float: nothing is dithered
+        let mut sixteen = cfg.clone();
+        sixteen.output_format = "16-bit".into();
+        assert_eq!(dither_control(Some(&float), &sixteen), (false, audioout::DITHER_OFF));
+        assert_eq!(dither_control(None, &sixteen), (true, ""));
+        sixteen.bit_perfect = true;
+        assert_eq!(dither_control(Some(&float), &sixteen), (true, ""));
     }
 
     #[test]

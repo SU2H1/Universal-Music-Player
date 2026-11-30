@@ -283,11 +283,13 @@ settings! {
            bit-perfect playback the format follows the song instead."), Choice, None, None,
         &crate::audioout::OUTPUT_FORMATS;
     dither: String = s("TPDF"), "Playback", "Dither",
-        s("How samples are rounded when the app itself converts them to integers (an integer output format, and \
-           bit-perfect playback while the equalizer or ReplayGain is on): Off, TPDF (a tiny triangular noise that \
-           turns rounding errors into a steady, very quiet hiss) or Noise shaping (the same, with the hiss moved to \
-           the highest frequencies, where the ear hardly hears it). A song that already fits the format and is \
-           not changed is never dithered."), Choice, None, None, &crate::dither::MODES;
+        s("How samples are rounded when the app itself converts them to integers (for a device opened with \
+           integers: an integer output format, or a device without a float format; with bit-perfect playback \
+           too, for a song the device's format does not hold or while the equalizer, ReplayGain or a fixed rate \
+           changes it): Off, TPDF (a tiny triangular noise that turns rounding errors into a steady, very quiet \
+           hiss) or Noise shaping (the same, with the hiss moved to the highest frequencies, where the ear hardly \
+           hears it). A song that already fits the format and is not changed is never \
+           dithered."), Choice, None, None, &crate::dither::MODES;
     // 2.4: where songs were played (`places`); off until the user turns it on
     play_location: bool = false, "Playback", "Remember where songs were played",
         s("Store the approximate place (city, region and country) with each song in the play history, for Your \

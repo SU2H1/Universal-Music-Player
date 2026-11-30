@@ -213,10 +213,14 @@ pub fn format_control(bit_perfect: bool) -> (bool, &'static str) {
     }
 }
 
-/// Dither applies when the app itself may convert to integers: an integer output
-/// format, or bit-perfect playback (whose device often takes integers).
-pub fn dither_control(output_format: &str, bit_perfect: bool) -> (bool, &'static str) {
-    if bit_perfect || wanted_format(output_format) != Format::F32 {
+/// Dither applies when the app itself may convert to integers: a device opened with
+/// integers, or bit-perfect playback (whose device often takes integers).  `in_use` is
+/// the format the device runs with now: a device without a float format gets integers
+/// even when `output_format` asks for float.  While no device is open (None), the
+/// format `output_format` asks for counts.
+pub fn dither_control(output_format: &str, bit_perfect: bool, in_use: Option<Format>) -> (bool, &'static str) {
+    let format = in_use.unwrap_or_else(|| wanted_format(output_format));
+    if bit_perfect || format != Format::F32 {
         (true, "")
     } else {
         (false, DITHER_OFF)
