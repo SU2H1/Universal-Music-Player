@@ -538,6 +538,39 @@ def _miniaudio_device(ma, fmt: str, channels: int, rate: int, device_id, backend
 
 _OPEN_OUTPUTS: "weakref.WeakSet[MiniaudioOutput]" = weakref.WeakSet()
 
+# On Windows miniaudio's context init calls CoInitializeEx(COINIT_MULTITHREADED) and its uninit
+# calls CoUninitialize without checking whether the init worked.  On the window's thread, whose
+# COM the taskbar buttons set up single-threaded, the init fails (RPC_E_CHANGED_MODE) but the
+# uninit still takes one away: COM ends on that thread, the taskbar's COM object goes with it,
+# and the next call to it crashes the app (2.5 CI: an access violation in ITaskbarList3::Release
+# after the Playback info window had listed the devices).  So every miniaudio context the main
+# thread would make or end is made and ended on a short-lived thread of its own instead.
+SEPARATE_COM_THREAD = sys.platform == "win32"
+
+
+def away_from_ui(fn: Callable, *args, **kwargs):
+    """`fn(*args, **kwargs)`, run on a thread of its own when called on the main thread on
+    Windows (see SEPARATE_COM_THREAD); its result is returned and its exception raised here."""
+    if not SEPARATE_COM_THREAD or threading.current_thread() is not threading.main_thread():
+        return fn(*args, **kwargs)
+    box: dict = {}
+
+    def run():
+        try:
+            box["value"] = fn(*args, **kwargs)
+        except BaseException as exc:  # noqa: BLE001 - handed to the caller
+            box["error"] = exc
+
+    try:
+        t = threading.Thread(target=run, daemon=True, name="realhires-miniaudio")
+        t.start()
+    except RuntimeError:  # no new threads while Python shuts down: COM no longer matters then
+        return fn(*args, **kwargs)
+    t.join()
+    if "error" in box:
+        raise box["error"]
+    return box["value"]
+
 
 @atexit.register
 def _close_open_outputs() -> None:
@@ -594,6 +627,9 @@ class MiniaudioOutput(Output):
 
     def devices(self) -> List[DeviceInfo]:
         """The playback devices (cached for 5 s; the list is asked for on every song)."""
+        return away_from_ui(self._devices)
+
+    def _devices(self) -> List[DeviceInfo]:
         now = time.monotonic()
         if self._dev_cache is not None and now - self._dev_cache[0] < 5.0:
             return self._dev_cache[1]
@@ -622,6 +658,9 @@ class MiniaudioOutput(Output):
 
     # ---- bit-perfect access ---------------------------------------------
     def exclusive(self, device: str) -> Exclusive:
+        return away_from_ui(self._exclusive, device)
+
+    def _exclusive(self, device: str) -> Exclusive:
         """What bit-perfect playback gets on this system: WASAPI exclusive mode, the ALSA
         hardware device, or the device switched to the song's rate (CoreAudio).  The
         answer for the device open now is reused (probing would find it busy)."""
@@ -675,6 +714,9 @@ class MiniaudioOutput(Output):
 
     # ---- playing -----------------------------------------------------------
     def open(self, device, rate, callback, ready=None, fmt=bp.F32, channels=CHANNELS, exclusive=None) -> None:
+        away_from_ui(self._open, device, rate, callback, ready, fmt, channels, exclusive)
+
+    def _open(self, device, rate, callback, ready, fmt, channels, exclusive) -> None:
         ma = _miniaudio()
         self.close()
         dev = self.device_for(device)
@@ -727,6 +769,9 @@ class MiniaudioOutput(Output):
         self.backend = d.backend
 
     def close(self) -> None:
+        away_from_ui(self._close)
+
+    def _close(self) -> None:
         d, self._device = self._device, None
         self._ex_open = False
         _OPEN_OUTPUTS.discard(self)

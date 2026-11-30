@@ -240,3 +240,18 @@ handler with no event. Test `test_a_destroyed_widgets_timers_are_cancelled_with_
 sometimes never returned on the macOS arm64 runner). The Rust Quality check Settings window is capped at the screen
 and its grid scrolls both ways (the Windows runner drew a row wider). Do not build a worktree into another
 checkout's `rust/target`: cargo hashes path dependencies relative to the workspace, so the two overwrite each other.
+
+### miniaudio and the toolbar's COM (found by the Windows CI after package 5)
+miniaudio's context init calls `CoInitializeEx(COINIT_MULTITHREADED)` and its uninit `CoUninitialize()` without
+checking the first. On the Tk thread, whose COM the taskbar toolbar set up single-threaded, the init fails
+(`RPC_E_CHANGED_MODE`) but the uninit still takes a share away, so after the Playback info window had listed the devices
+COM ended on that thread, the `ITaskbarList3` went with it and Quit crashed in its `Release` (access violation,
+`test_audio_gui_25` and `test_bit_perfect_playback_controls` on Windows). `player.away_from_ui()` runs
+`MiniaudioOutput.devices()`, `exclusive()`, `open()` and `close()` on a short-lived thread of their own when the main
+thread calls them on Windows (`SEPARATE_COM_THREAD`; at interpreter shutdown, where no thread can start, directly).
+`taskbar._ThumbBar._com_alive()` compares the thread's apartment (`CoGetApartmentType`) with the one the object was
+made in before every call; when COM was ended behind its back it drops the pointer without calling it, marks the
+toolbar dead, and `Taskbar._attach()` makes it again. Tests `test_miniaudio_works_off_the_window_thread_on_windows`
+and the Windows-only `test_sound_devices_leave_the_toolbars_com_alone`. The Rust app needs nothing: cpal and
+`audio_wasapi.rs` undo COM only when their init worked. CLAUDE.md gotcha: never let a library make miniaudio contexts
+on the Tk thread on Windows; call `MiniaudioOutput` through its public methods.

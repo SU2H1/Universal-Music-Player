@@ -396,3 +396,118 @@ root.destroy()
 print("OK")
 """
     run_script(tmp_path, body, dict(os.environ))
+
+
+# ------------------------------------------- miniaudio and the window thread's COM ---
+def test_miniaudio_works_off_the_window_thread_on_windows(monkeypatch):
+    """miniaudio's context init calls CoInitializeEx and its uninit CoUninitialize without
+    checking the first, which on the window's thread ended the COM the toolbar's object
+    lives in (an access violation at Quit in the 2.5 CI).  On Windows the player's output
+    therefore lists, probes, opens and closes devices on a thread of its own when the main
+    thread asks; elsewhere, and on other threads, nothing changes."""
+    from realhires import player
+
+    seen = []
+    monkeypatch.setattr(player.MiniaudioOutput, "_devices", lambda self: seen.append(("devices", _thread())) or [])
+    monkeypatch.setattr(player.MiniaudioOutput, "_exclusive", lambda self, d: seen.append(("exclusive", _thread())))
+    monkeypatch.setattr(player.MiniaudioOutput, "_open", lambda self, *a: seen.append(("open", _thread())))
+    monkeypatch.setattr(player.MiniaudioOutput, "_close", lambda self: seen.append(("close", _thread())))
+    out = player.MiniaudioOutput()
+
+    def use():
+        out.devices()
+        out.exclusive("")
+        out.open("", 44100, lambda n: None)
+        out.close()
+
+    monkeypatch.setattr(player, "SEPARATE_COM_THREAD", True)
+    use()
+    assert [k for k, _ in seen] == ["devices", "exclusive", "open", "close"]
+    assert all(name == "realhires-miniaudio" for _, name in seen), seen
+    seen.clear()
+    t = __import__("threading").Thread(target=use, name="engine")
+    t.start()
+    t.join()
+    assert all(name == "engine" for _, name in seen), "another thread does the work itself"
+    seen.clear()
+    monkeypatch.setattr(player, "SEPARATE_COM_THREAD", False)
+    use()
+    assert all(name == "MainThread" for _, name in seen), "outside Windows nothing changes"
+
+    def broken():
+        raise ValueError("no device")
+
+    monkeypatch.setattr(player, "SEPARATE_COM_THREAD", True)
+    with pytest.raises(ValueError, match="no device"):
+        player.away_from_ui(broken)
+    assert player.away_from_ui(lambda a, b=0: a + b, 2, b=3) == 5
+
+
+def _thread():
+    return __import__("threading").current_thread().name
+
+
+@windows_only
+@pytest.mark.skipif(not _has_miniaudio(), reason="miniaudio not installed")
+@pytest.mark.skipif(not _gui_available(), reason="needs Tkinter")
+def test_sound_devices_leave_the_toolbars_com_alone(tmp_path):
+    """With a toolbar on the window, the player's output lists the devices and opens and closes
+    one from the main thread, and the toolbar's COM stays as it was.  Done on the main thread
+    itself (as before the fix), miniaudio ends that COM: the toolbar then drops its object
+    without calling it, is made again at the next poll, and closes without a crash."""
+    body = r"""
+import ctypes
+import numpy as np
+import tkinter as tk
+import miniaudio
+from realhires import player
+from realhires import taskbar as t
+
+def mapped(w):
+    start = time.monotonic()
+    while not w.winfo_ismapped():
+        assert time.monotonic() - start < 30, "the window never appeared"
+        w.update()
+    w.update()
+
+root = tk.Tk()
+root.geometry("320x200+40+40")
+mapped(root)
+bar = t.Taskbar(root)
+bar.poll(True, False)
+assert bar.win is not None, "the toolbar did not attach: " + bar.error
+win = bar.win
+before = win._current_apartment()
+print("apartment:", before, flush=True)
+assert before == win.apartment and win._com_alive()
+out = player.MiniaudioOutput(backends=[miniaudio.Backend.NULL])
+for _ in range(3):
+    out._dev_cache = None
+    print("devices:", [d.name for d in out.devices()], flush=True)
+    out.open("", 44100, lambda n: np.zeros((n, 2), np.float32))
+    out.close()
+assert win._current_apartment() == before and win._com_alive(), "the toolbar's COM was ended"
+bar.poll(True, True)
+assert bar.win is win and not win.dead
+
+player.SEPARATE_COM_THREAD = False  # as before the fix: miniaudio's contexts on this thread
+for calls in range(1, 6):  # each takes one share away (Tk may hold one of its own)
+    out._dev_cache = None
+    out.devices()
+    after = win._current_apartment()
+    if after != before:
+        break
+print("apartment after", calls, "device lists on the window thread:", after, flush=True)
+assert after != before, "miniaudio left COM as it was: the cause was something else"
+assert not win._com_alive() and win.taskbar is None and win.dead, "the toolbar dropped its object"
+player.SEPARATE_COM_THREAD = True
+bar.poll(True, False)
+assert bar.win is not None and bar.win is not win, "made again: " + bar.error
+assert bar.win._com_alive()
+bar.close()
+assert bar.win is None
+root.update()
+root.destroy()
+print("OK")
+"""
+    run_script(tmp_path, body, dict(os.environ))
