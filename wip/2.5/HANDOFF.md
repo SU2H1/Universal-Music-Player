@@ -215,3 +215,28 @@ CI fixes after package 4: the Tk close-button test waits until a window has the 
 (Windows moved the focus from Properties to Acquire Metadata only a moment later); the Rust close-button test checks
 the X against the title text's row (the CI runners, without the CJK fallback font, drew Playback info's X 32 px below
 the window's top). The Rust quality tooltip test hovers Details' Format row only once it stands still.
+
+### Windows taskbar buttons (item 6), built; the Windows side has run only on CI
+Release notes: "On Windows, rest the pointer on the player's taskbar button: the preview now has Previous, Play/Pause
+and Next buttons, so you can skip or pause without opening the window."
+CLAUDE.md facts: `realhires/taskbar.py` and `rust/crates/core/src/taskbar.rs` (shared: `buttons(has_song, playing)`,
+command ids 0x7A01-0x7A03, `decode_command()` takes only `WM_COMMAND` with `THBN_CLICKED`, icon size 16 px × DPI/96 up
+to 96, white or black icons from polygons on a 16-unit grid, `light_taskbar()` with a missing `SystemUsesLightTheme`
+= dark); `rust/crates/gui/src/taskbar.rs` (Windows side, `SetWindowSubclass` looked up at run time, the subclass only
+queues, `Player::taskbar_tick()` drains every frame); vectors `rust/tools/gen_taskbar_vectors.py` →
+`python_taskbar.json`, `taskbar_vectors.rs`; tests `tests/test_taskbar_25.py` (a Windows-only real-window test),
+Rust `taskbar::tests::*` and `taskbar::win::tests` (Windows only). `windows` 0.62 features added: `Win32_UI_Shell`,
+`Win32_UI_WindowsAndMessaging`, `Win32_System_LibraryLoader`, `Win32_System_Registry`. Gotchas: window procedures only
+queue (COM calls can re-enter them); take only `THBN_CLICKED` commands (Tk treats other `WM_COMMAND` ids as menu
+entries); never send `WM_DPICHANGED` with a NULL lParam to a Tk window in tests; a Python window procedure must stay
+alive (`_KEEP`) and the original be restored before the window or the interpreter goes (`_LIVE`, atexit).
+
+### Tk timers and macOS update() (found by CI after package 4)
+`player_theme.guard_timers()` (installed once by the player and `gui.scanner_main()`) wraps `tk.Misc.destroy()` and
+`tk.Misc.deletecommand()` so that a widget's pending `after()` timers are cancelled with it: Tkinter names callbacks by
+the Python object's id and reuses names, and on the Windows runner a closed window's timer called a new Slider's
+handler with no event. Test `test_a_destroyed_widgets_timers_are_cancelled_with_it`. The shared `HEADER` of
+`tests/test_player_gui.run_script()` makes `update()` handle a bounded number of events on aqua only (Tk's update()
+sometimes never returned on the macOS arm64 runner). The Rust Quality check Settings window is capped at the screen
+and its grid scrolls both ways (the Windows runner drew a row wider). Do not build a worktree into another
+checkout's `rust/target`: cargo hashes path dependencies relative to the workspace, so the two overwrite each other.
