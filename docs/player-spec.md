@@ -1254,6 +1254,17 @@ display bitrate/kHz."
   own controls are (`output_device`, `gapless`, the player state's equalizer). The rows of item 8 (ReplayGain,
   Resampling quality, Output format, Dither) and the DSP row of item 11 ("3 active" and **DSP Manager…**) are controls
   there too. A control that cannot apply (the volume with bit-perfect playback…) is disabled and says why.
+- **Settled while building.** The Output section's rows are, in this order: Device (menu), Output, Output format
+  (menu), Dither (menu), Bit-perfect, Resampling, Resampling quality (menu), ReplayGain (menu), Volume (slider),
+  Equalizer (menu) and Gapless (switch); Output, Bit-perfect and Resampling stay texts. A control's row keeps its text
+  (what Copy copies): the value, and after it the note shown under the control ("16-bit. Bit-perfect playback chooses
+  the format: the song's own where the device has it."). Disabled with the reason as their note: the volume and the
+  output format while bit-perfect playback is on, and dither while the output format is 32-bit float and bit-perfect
+  playback is off ("Only used when the output format is 16-, 24- or 32-bit."). The Equalizer menu chooses a built-in
+  preset (the graphic bands alone, the equalizer on), one of the user's presets, Off, or opens the Equalizer window,
+  which follows when it is open; it shows "Custom" while the equalizer is none of them. "Resample to" is set in
+  Settings only. The Output section and the Quality check are the window's right column, the track and the decoder
+  its left one, so that the window fits a 1024 × 768 screen. The DSP row of item 11 is one more control row.
 
 ### 8. ReplayGain, dithering and resampling
 
@@ -1286,6 +1297,35 @@ display bitrate/kHz."
 - With bit-perfect playback on, ReplayGain, a fixed resampling rate and the DSP chain follow the equalizer's rule of
   2.3: what is switched on is applied, the device keeps its exclusive access, and the Bit-perfect line names what
   changes the samples.
+- **Settled while building.** *ReplayGain*: tags win over measurements (album tag, else track tag; a file whose tags
+  hold only an album gain uses it in Track mode too), then the album's measured loudness (Album), then the song's.
+  The job only notes songs whose tags hold a gain (table `loudness`: path, size, mtime_ns, lufs, peak_db, duration,
+  tagged, version; `MEASURE_VERSION` 1) and measures the others with `ebur128=peak=true:framelog=quiet` (a mono song
+  through `pan=stereo|c0=c0|c1=c0` first, as it is played); an FFmpeg whose ebur128 has no `peak` option gives the
+  sample peak through `volumedetect`, one without `framelog=quiet` uses `framelog=verbose`, and one without ebur128
+  measures nothing (songs then play unchanged). A measurement at or below −70 LUFS (silence) gives no gain; the
+  pre-amp is limited to ±12 dB and the result to −60…+24 dB; without a known peak Prevent clipping lowers nothing; a
+  gain of 0.00 dB adds no filter. The filter is `volume=<x>dB:precision=double`, x with two decimals. The row adds
+  sentences: "This song has no album gain.", "The pre-amp of +2.00 dB is included.", "Lowered from +8.00 dB to prevent
+  clipping.", and reads "Nothing is playing" while nothing plays. The gain of the song playing changes at once when
+  the setting changes (it goes on at its position), but not when a measurement arrives while it plays. The job's
+  progress ("Measuring loudness: 3 of 120 songs") is the least important text of the sidebar's status. *Resampling*:
+  FFmpeg's own resampler gets `filter_size=32/64/128` (before, the Python app used its default of 32 and the Rust app
+  256 taps for builds without soxr); "Resample to" is a menu of the six rates; the Resampling row reads "From 44.1 kHz
+  to 96 kHz (soxr, High quality). This rate is chosen in Settings.", "None: the song already has the rate chosen in
+  Settings, 96 kHz", or adds "The device cannot run at 192 kHz, so the rate chosen in Settings is not used.". *Output
+  format*: when the device lacks the format asked for, the next larger integers are tried, then float, then smaller
+  ones, and the Output format row says "The device has no 24-bit format, so 32-bit is used."; the Python app asks
+  miniaudio for the device's native formats (a system mixer that takes only float keeps float). *Dither*
+  (`dither.py`/`dither.rs`): samples become fixed-point numbers with 16 bits below the output's LSB; the noise is
+  SplitMix64 used as a counter, two 16-bit numbers per sample (TPDF of ±1 LSB); noise shaping is the error feedback
+  1 − 2z⁻¹ + z⁻², clamped afterwards (the Python version computes it for whole blocks as a double running sum, the
+  Rust one sample by sample, with the same integers). Dithered are the samples that are no longer the file's own:
+  after ReplayGain, resampling or the equalizer, at a volume below full, and integers or floats that do not fit the
+  format; silence (paused, muted, an empty buffer) never is. This now also holds for bit-perfect playback that has to
+  resample for the device, and for a device of the Rust app that offers only integers. The Bit-perfect line's new
+  reasons are "ReplayGain is on, so the samples are changed." and "The song is resampled to 96 kHz as set in
+  Settings, so the samples are changed."; a fixed rate the exclusive device does not offer is not used.
 
 ### 9. Covers: MusicBrainz or Google, and what a click on the jacket does
 

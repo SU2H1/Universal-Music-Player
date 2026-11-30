@@ -787,6 +787,8 @@ pub struct Player {
     pub moods: crate::moodpages::MoodState,
     /// the mixes of For You (2.5, `foryou.rs`)
     pub foryou: crate::foryou::ForYouState,
+    /// 2.5: ReplayGain's measurements and job (`audioinfo.rs`)
+    pub audio: crate::audioinfo::AudioState,
 }
 
 fn seed_now() -> u64 {
@@ -936,6 +938,7 @@ impl Player {
             places: Default::default(),
             moods: Default::default(),
             foryou: Default::default(),
+            audio: Default::default(),
             seed: seed_now(),
             state,
             state_dirty: false,
@@ -945,6 +948,7 @@ impl Player {
         p.file_themes = realhires::themes::load_folder(&p.custom_themes, None);
         p.reload_tabs(); // 2.3: the tabs folder
         p.load_moods(); // 2.4: the moods analysed before
+        p.init_audio(); // 2.5: ReplayGain, resampling, the output format and dither
         p.covers.library_changed(&p.lib.albums);
         p.fill_choices();
         p.engine.set_device(&p.scanner.cfg.output_device.clone());
@@ -1043,6 +1047,7 @@ impl Player {
                 self.page = page;
             }
             self.analyse_moods(false); // 2.4: the new and changed songs' moods, in the background
+            self.measure_loudness(false); // 2.5: while ReplayGain is on, songs without its tags
             self.lookup_library(false);
         }
     }
@@ -1166,7 +1171,7 @@ impl Player {
             Some(_) => None,
             None if !self.mb_summary.is_empty() => Some(tr_text(&self.mb_summary)),
             // 2.4: the mood analysis's progress, the least important text
-            None => self.mood_status_line(),
+            None => self.mood_status_line().or_else(|| self.loudness_status_line()), // 2.5: the loudness job's too
         }
     }
 
@@ -2236,6 +2241,11 @@ impl Player {
         self.settings_draft.as_mut().unwrap()
     }
 
+    /// The Settings page's draft, when one is being edited (2.5: Playback info's controls change it too).
+    pub fn settings_draft_mut(&mut self) -> Option<&mut Settings> {
+        self.settings_draft.as_mut()
+    }
+
     /// A Settings page being edited follows the Library page's layout buttons (2.3).
     pub fn set_draft_library_layout(&mut self, layout: &str) {
         if let Some(draft) = self.settings_draft.as_mut() {
@@ -2281,6 +2291,7 @@ impl Player {
         if new.analyse_moods != old.analyse_moods {
             self.moods_setting_changed(new.analyse_moods); // 2.4
         }
+        self.audio_settings_changed(&old, &new); // 2.5: ReplayGain, resampling, the output format, dither
         if new.library_folders != old.library_folders || new.extension_set() != old.extension_set() {
             self.lib_stop.store(true, Ordering::Relaxed);
             self.lib_rx = None;
@@ -2437,6 +2448,7 @@ impl Player {
         self.poll_library();
         self.poll_musicbrainz();
         self.poll_moods(); // 2.4
+        self.poll_loudness(); // 2.5
         self.poll_engine();
         self.track_listening();
         self.places_tick(); // 2.4: the place the plays are stored with
@@ -3300,6 +3312,7 @@ impl Player {
         self.mb_stop.store(true, Ordering::Relaxed);
         crate::places::stop(&self.places);
         self.stop_moods();
+        self.stop_loudness();
         self.engine.stop();
     }
 }
@@ -3762,7 +3775,7 @@ mod tests {
         p.set_eq();
         frame(&ctx, &mut p);
         let t = p.lib.track(&a1).unwrap().clone();
-        let secs = crate::eqwin::info_sections(&t, 2, p.engine.info().as_ref(), &p.state, true, false, None);
+        let secs = crate::eqwin::info_sections(&t, 2, p.engine.info().as_ref(), &p.state, &p.scanner.cfg, None);
         let flat: Vec<String> = secs.iter().flat_map(|(_, r)| r.iter().map(|(k, v)| format!("{k}={v}"))).collect();
         assert!(flat.contains(&"Sample rate=44.1 kHz".to_string()), "{flat:?}");
         assert!(flat.contains(&"Track=1 of 2".to_string()), "{flat:?}");
@@ -3998,14 +4011,14 @@ mod tests {
         let info = p.engine.info().unwrap();
         assert_eq!((info.rate, info.sample_format), (96_000, realhires::bitperfect::Format::I16));
         let t = p.lib.track(&a).unwrap().clone();
-        let secs = crate::eqwin::info_sections(&t, 1, Some(&info), &p.state, true, true, None);
+        let secs = crate::eqwin::info_sections(&t, 1, Some(&info), &p.state, &p.scanner.cfg, None);
         let flat: Vec<String> = secs.iter().flat_map(|(_, r)| r.iter().map(|(k, v)| format!("{k}={v}"))).collect();
         for want in [
             "Output=96 kHz, 16-bit integer, stereo",
             "Bit-perfect=No: The equalizer is on, so the samples are changed. The device still runs at 96 kHz.",
-            "Volume=0.0 dB",
+            "Volume=0.0 dB", // 2.5: followed by why the volume is not used
         ] {
-            assert!(flat.contains(&want.to_string()), "{want}: {flat:?}");
+            assert!(flat.iter().any(|x| x.starts_with(want)), "{want}: {flat:?}");
         }
         assert!(flat.iter().any(|x| x.starts_with("Equalizer=Graphic: Rock")), "{flat:?}");
         p.eq_open = true;

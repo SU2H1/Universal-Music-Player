@@ -54,6 +54,7 @@ from .player_tabs import TabPage, TabsMixin
 from .player_moods import MoodPage, MoodsMixin, MoodsPage  # noqa: E402  (2.4)
 from .player_foryou import MIX_NAMES, ForYouMixin, ForYouPage, MixPage  # noqa: E402  (2.5)
 from .player_jacket import JacketMixin, add_search_menu  # noqa: E402  (2.5)
+from .player_audio import AudioMixin  # noqa: E402  (2.5)
 from . import musicbrainz
 from .playqueue import REPEAT_LABELS, REPEAT_MODES, SHUFFLE_LABELS, SHUFFLE_MODES, PlayQueue, SplitMix64
 
@@ -666,9 +667,10 @@ class UpNextPanel(tk.Frame):
 
 
 # ------------------------------------------------------------ the app ---
-class PlayerApp(TabsMixin, PlacesMixin, MoodsMixin, ForYouMixin, JacketMixin):
+class PlayerApp(TabsMixin, PlacesMixin, MoodsMixin, ForYouMixin, JacketMixin, AudioMixin):
     """The main window (custom tabs, 2.3: TabsMixin in player_tabs.py; where songs were
-    played, 2.4: PlacesMixin in player_places.py; moods, 2.4: MoodsMixin in player_moods.py)."""
+    played, 2.4: PlacesMixin in player_places.py; moods, 2.4: MoodsMixin in player_moods.py;
+    ReplayGain and Playback info's controls, 2.5: AudioMixin in player_audio.py)."""
 
     def __init__(self, root: tk.Tk, initial: Optional[List[str]] = None):
         self.root = root
@@ -685,6 +687,7 @@ class PlayerApp(TabsMixin, PlacesMixin, MoodsMixin, ForYouMixin, JacketMixin):
         self.engine.set_volume(self.state.volume, self.state.muted)
         self.engine.set_eq(self.state.eq)
         self.engine.set_bit_perfect(cfg.bit_perfect)
+        self._init_audio(cfg)  # 2.5: ReplayGain, resampling, the output format and dither
         self.covers = CoverCache(root)
         self.q: queue.Queue = queue.Queue()
         self.tracks: List[Track] = []
@@ -1244,6 +1247,7 @@ class PlayerApp(TabsMixin, PlacesMixin, MoodsMixin, ForYouMixin, JacketMixin):
             self.lib_then_check = False
             self.check_library(switch=False)
         self.analyse_moods()  # 2.4: the new and changed songs' moods, in the background
+        self.measure_loudness()  # 2.5: while ReplayGain is on, the loudness of songs without its tags
         self.lookup_library()
 
     def choose_music_folder(self) -> None:
@@ -1312,6 +1316,7 @@ class PlayerApp(TabsMixin, PlacesMixin, MoodsMixin, ForYouMixin, JacketMixin):
                 page.area.redraw()
             self._settings_page_again()
         self.moods_settings_changed(old, new)  # 2.4: analyse_moods
+        self.audio_settings_changed(old, new)  # 2.5: ReplayGain, resampling, the output format, dither
         if old.output_device != new.output_device:
             self.engine.set_device(new.output_device)
         if old.gapless != new.gapless:
@@ -2384,18 +2389,7 @@ class PlayerApp(TabsMixin, PlacesMixin, MoodsMixin, ForYouMixin, JacketMixin):
         info = self.engine.output_info()
         playing = self.engine.active and self.engine.current == t.path
         rate = info["rate"] if playing else 0
-        bit_perfect = self.cfg.bit_perfect
-        gain = 0.0 if self.state.muted else 1.0 if bit_perfect else self.state.volume ** 2
-        output = [(tr("Device"), info["device"] or tr("System default")),
-                  (tr("Output"), tr_text(player_mod.output_label(rate, info["channels"], info["format"]))),
-                  (tr("Bit-perfect"), tr_text(info["bit_perfect"] if playing else
-                                              bitperfect.status(None, None, enabled=bit_perfect))),
-                  (tr("Resampling"), tr_text(player_mod.resampling_label(t.sample_rate, rate,
-                                                                         player_mod.resampler_name()))
-                   if rate else dash),
-                  (tr("Volume"), tr_text(player_mod.fmt_gain(gain, self.state.muted))),
-                  (tr("Equalizer"), tr_text(player_mod.eq_summary(self.state.eq))),
-                  (tr("Gapless"), tr("On") if self.cfg.gapless else tr("Off"))]
+        output = self.audio_output_rows(info, playing, rate)  # 2.5: most of them are controls (player_audio.py)
         quality = [(tr("Verdict"), tr("Not checked yet"))]
         store = self.qc.store
         if store is not None:
@@ -2523,6 +2517,7 @@ class PlayerApp(TabsMixin, PlacesMixin, MoodsMixin, ForYouMixin, JacketMixin):
         self.mb_stop.set()
         self._places_shutdown()
         self.stop_moods()
+        self.stop_loudness()
         self.engine.close()
         self.covers.close()
         self.qc.shutdown()
