@@ -731,7 +731,8 @@ fn active_column(ui: &mut egui::Ui, p: &Player, pal: &Palette, w: &mut DspWindow
                     }
                     let text = if e.on { RichText::new(&names[i]) } else { RichText::new(&names[i]).color(pal.secondary) };
                     // the whole row's width, so that it is easy to take and drag
-                    let row = egui::Button::selectable(w.selected == Some(i), text).min_size(egui::vec2(ui.available_width(), 0.0));
+                    // (the text at the left: an atom that grows takes the rest of the row)
+                    let row = egui::Button::selectable(w.selected == Some(i), (text, egui::Atom::grow())).min_size(egui::vec2(ui.available_width(), 0.0));
                     let r = ui.add(row).interact(Sense::click_and_drag());
                     if r.clicked() {
                         acts.push(Act::Select(i));

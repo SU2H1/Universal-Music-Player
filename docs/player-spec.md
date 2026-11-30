@@ -1465,6 +1465,36 @@ components folder**, **Remove** (the file is deleted). The format is documented 
 this FFmpeg accepts). Themes, custom tabs, DSP components and chain presets, layouts (11e) and VST plugins are the
 app's open extension points, and the document names them all.
 
+Settled while building (11a and 11b): the built-in components are the twelve listed plus **Gain** (`volume`,
+−24…+12 dB, to leave room for a boost); Balance uses `stereotools=balance_out` (one parameter cannot be two `pan`
+gains). **Echo** is one echo (`aecho`, delay 20–1000 ms, level 0.05–0.7, dry sound unchanged); it is the only
+allowed filter that changes a song's length: its tail (at most its delay, `ECHO_MAX_MS` 1 s) is heard after the
+song's last sample, before the next song; every other filter keeps every sample's count and timing (tested on each
+built-in and example at its defaults and extremes). The template language is parsed and the filter text written
+again from the parse (`parse_template()`, `render()`), so only names from `ALLOWED_FILTERS` and numbers the app
+formats reach FFmpeg; levels can be written in dB, frequencies are capped at 45 % of the decode rate, options the
+player must set are added (`alimiter` `level=0:latency=1`, `aemphasis` `mode=reproduction`, `volume`
+`precision=double`, `dynaudnorm` `maxgain=4` unless set). The chain's text starts with
+`aformat=sample_fmts=dbl:channel_layouts=stereo`. The apps ask `ffmpeg -filters` once, in a thread
+(`dspchain.ffmpeg_filters()`); a component whose filter is missing is shown "(not in this FFmpeg)" and left out of the
+chain. A chain FFmpeg refuses (a decoder that ends with an error before its first sample while the chain is in its
+filters) plays the song without it, and the DSP Manager's status line and Playback info's DSP row say "FFmpeg
+refused the DSP chain…" until the chain is changed; when the song fails without the chain too, it was the song's
+fault and the chain is tried again. A change restarts the song at its position after 80 ms without changes (as the
+equalizer); in the Rust app the equalizer runs in FFmpeg (`dspchain::eq_filter()`, Python's `eq.ffmpeg_filter()`
+text) before the chain while the chain is on, the callback leaves those frames alone (`eq_done`), and an equalizer
+change then restarts the song too. With bit-perfect playback the Bit-perfect line adds "The DSP chain is on, so the
+samples are changed." (`audioout.status(more=)`), and the changed samples are dithered for integer devices. The DSP
+Manager: Active's switch is the On column (Tk: a click on it) or a checkbox (egui) per row, and the selected entry also
+has an On switch beside Reset; adding a component switches the chain on; removing an installed component also takes
+it out of the chain; an entry whose component is not installed is shown "(not installed)" and can be removed; a chain
+preset is loaded by choosing it in the menu (it replaces the chain and switches it on); Import… keeps the file as a
+preset (a taken name gets " 2") and loads it, naming the components that are not installed; Export… writes the
+chain under the chosen preset's name, else "DSP chain". In the egui window the questions (Save as preset…'s name,
+Delete…, Remove…) are a row inside the Manager, and its lists shrink with the screen's height so that the window
+never grows past it. The equalizer button's tooltip says "Equalizer (right-click: DSP Manager)". Playback info's DSP
+row comes after Equalizer. `REALHIRES_COMPONENTS` names the components folder (tests).
+
 **11c. VST adapter.** Core `realhires/vsthost.py` / `rust/crates/core/src/vsthost.rs` (or the gui crate where it
 needs the engine): a host for **VST 2.4 effect plugins** (64-bit `.dll` on Windows, `.so` on Linux, `.vst` bundles
 and `.dylib` on macOS, the same processor architecture as the app), written against the plugin ABI only (the
