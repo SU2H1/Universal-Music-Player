@@ -358,11 +358,16 @@ impl SettingsWindow {
     fn show(&mut self, app: &mut App, ctx: &egui::Context) -> bool {
         let mut open = true;
         let mut result: Option<bool> = None;
+        // never wider or taller than the screen (the Windows runner's fonts made a row of it wider,
+        // and the window grew to 1,065 px of a 1,024 px screen, its title bar off the screen)
+        let screen = ctx.content_rect();
         egui::Window::new(tr!("Settings"))
             .id(egui::Id::unique("scanner-settings"))
             .open(&mut open)
             .collapsible(false)
-            .default_width(780.0)
+            .default_width(780.0_f32.min(screen.width() - 32.0))
+            .max_width(screen.width() - 32.0)
+            .max_height(screen.height() - 32.0)
             .resizable(true)
             .pivot(Align2::CENTER_CENTER)
             .default_pos(ctx.content_rect().center())
