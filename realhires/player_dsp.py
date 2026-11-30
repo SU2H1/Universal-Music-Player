@@ -26,6 +26,7 @@ import tkinter as tk
 from tkinter import filedialog, messagebox, ttk
 from typing import TYPE_CHECKING, Dict, List, Optional, Tuple
 
+from . import APP_NAME
 from . import dspchain as d
 from .i18n import N_, tr, tr_text
 from .player_pages import frame, label
@@ -516,7 +517,7 @@ class DspManager:
             name = comp_text(c, c["name"])
             tags = ("off",) if d.unavailable(c, self.app.dsp_filters) else ()
             tree.insert(parent, "end", iid="c:" + c["id"], text=name,
-                        values=(tr("Universal Music Player") if c["builtin"] else c["author"],), tags=tags)
+                        values=(APP_NAME if c["builtin"] else c["author"],), tags=tags)
         if not theirs:
             tree.insert("g:installed", "end", iid="g:none", text=tr("None yet: import a component file."), tags=("off",))
         tree.tag_configure("off", foreground=self.app.theme.c("text2"))

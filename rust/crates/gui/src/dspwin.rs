@@ -880,7 +880,7 @@ fn available_column(ui: &mut egui::Ui, p: &Player, pal: &Palette, w: &mut DspWin
                 lines.push(comp_text(c, &c.description).into_owned());
             }
             if c.builtin {
-                lines.push(tr!("By {author}", author = tr!("Universal Music Player")));
+                lines.push(tr!("By {author}", author = realhires::APP_NAME));
             } else {
                 if !c.author.is_empty() {
                     lines.push(tr!("By {author}", author = c.author));
@@ -1212,7 +1212,9 @@ mod tests {
         let win = window(&ctx, &texts, &title).expect("the DSP Manager in Japanese");
         assert!(win.right() <= W + 0.5 && win.bottom() <= H + 0.5, "{win:?}");
         assert!(find(&texts, i18n::tr("Crossfeed for headphones")).is_some());
-        assert!(find(&texts, "Vocal presence").is_some(), "a third-party component is shown as written");
+        // a third-party component is shown as written (it is lower in the list, scrolled away here)
+        let theirs = p.dsp.component("examples.vocal-presence").unwrap();
+        assert_eq!(comp_text(theirs, &theirs.name), "Vocal presence");
         i18n::set_thread_language("en");
         p.on_exit();
         drop(p);

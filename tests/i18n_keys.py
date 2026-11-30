@@ -47,6 +47,7 @@ PY_FILES += ["realhires/player_foryou.py"]  # 2.5
 PY_FILES += ["realhires/player_audio.py"]  # 2.5: Playback info's controls, ReplayGain
 PY_FILES += ["realhires/player_tagtools.py"]  # 2.5: Tag Tools
 PY_FILES += ["realhires/taskbar.py"]  # 2.5: the Windows taskbar's tooltips (the playback bar's)
+PY_FILES += ["realhires/player_dsp.py"]  # 2.5: the DSP Manager
 RUST_DIR = "rust/crates/gui/src"
 TR_NAMES = {"tr", "N_"}
 CATALOG = os.path.join(ROOT, "realhires", "assets", "lang", "ja.json")
@@ -209,6 +210,19 @@ def core_keys() -> Dict[str, List[str]]:
 
     for v in tagformat.CASE_LABELS.values():
         add(v, "tagformat.CASE_LABELS")
+    # 2.5: the DSP chain (the built-in components' names, descriptions and parameters, and the
+    # fixed messages of check_component() and the chain files; those with values are patterns)
+    from realhires import dspchain
+
+    for c in dspchain.BUILTIN:
+        add(c["name"], "dspchain.BUILTIN")
+        add(c["description"], "dspchain.BUILTIN")
+        for p in c["params"]:
+            add(p["label"], "dspchain.BUILTIN params")
+            for ch in p.get("choices", []):
+                add(ch["label"], "dspchain.BUILTIN choices")
+    for v in dspchain.FIXED_MESSAGES:
+        add(v, "dspchain.FIXED_MESSAGES")
     for name in i18n.PLACEHOLDER_NAMES:
         add(name, "i18n.PLACEHOLDER_NAMES")
     for v in i18n.VERDICT_NAMES:
