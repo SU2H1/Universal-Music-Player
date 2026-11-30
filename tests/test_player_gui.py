@@ -246,7 +246,7 @@ def lyrics_ok():
     # started before the lyrics checks below; the checks drive the lyrics' position
     # themselves (update_position)
     app.play_pause()
-    assert not app.engine.playing
+    assert not app.engine.playing and app.current == glacier
     np = app.page("nowplaying")
     item = np.lyrics.items[0]
     assert np.lyrics.itemcget(item, "text") == "Blue ice under a silver sky"
