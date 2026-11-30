@@ -211,3 +211,7 @@ Gotchas: egui `Painter::with_clip_rect` only narrows (clone and `set_clip_rect()
 a card half under a page header takes clicks only on its visible part, and egui keeps a grid's scroll offset when a
 page is opened again; Tk 8.6 blends partly transparent photo pixels; draw a ring on a cover's edge (Tk's round_rect
 corners are squarer); every new egui window needs `.open(&mut open)` and a place in the close-button test.
+CI fixes after package 4: the Tk close-button test waits until a window has the keyboard focus before sending Esc
+(Windows moved the focus from Properties to Acquire Metadata only a moment later); the Rust close-button test checks
+the X against the title text's row (the CI runners, without the CJK fallback font, drew Playback info's X 32 px below
+the window's top). The Rust quality tooltip test hovers Details' Format row only once it stands still.
