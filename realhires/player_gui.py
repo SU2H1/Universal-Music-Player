@@ -58,7 +58,7 @@ from .player_jacket import JacketMixin, add_search_menu  # noqa: E402  (2.5)
 from .player_audio import AudioMixin  # noqa: E402  (2.5)
 from .player_dsp import DspMixin  # noqa: E402  (2.5: the DSP chain and the DSP Manager)
 from . import vsthost  # noqa: E402  (2.5: VST is a trademark…, in About)
-from .player_layout import LayoutMixin  # noqa: E402  (2.5: a layout of your own)
+from .player_layout import GRIP, LayoutMixin  # noqa: E402  (2.5: a layout of your own)
 from . import layout as layout_mod  # noqa: E402
 from . import musicbrainz
 from .playqueue import REPEAT_LABELS, REPEAT_MODES, SHUFFLE_LABELS, SHUFFLE_MODES, PlayQueue, SplitMix64
@@ -165,7 +165,8 @@ class Sidebar(tk.Frame):
     PAGES = {"library", "playlists"} | {k for k, _, _ in LIBRARY + PLAYLISTS + HISTORY} | {k for k, _, _ in FOOT}
 
     def __init__(self, master, app: "PlayerApp"):
-        super().__init__(master, width=app.state.layout["sidebar_width"], bd=0, highlightthickness=0)
+        # the layout's width holds the sidebar and its edge (GRIP), so the edge takes nothing from the page
+        super().__init__(master, width=app.state.layout["sidebar_width"] - GRIP, bd=0, highlightthickness=0)
         self.app, t = app, app.theme
         t.reg(self, bg="sidebar")
         self.pack_propagate(False)
@@ -191,7 +192,7 @@ class Sidebar(tk.Frame):
         t.reg(bottom, bg="sidebar")
         bottom.pack(side="bottom", fill="x", padx=8, pady=(0, 10))
         self.status = tk.Label(bottom, text="", font=t.f("small"), anchor="w", justify="left",
-                               wraplength=app.state.layout["sidebar_width"] - 32, bd=0)
+                               wraplength=app.state.layout["sidebar_width"] - GRIP - 32, bd=0)
         t.reg(self.status, bg="sidebar", fg="text2")
         self.status.pack(side="bottom", fill="x", padx=10, pady=(6, 0))
         self.foot = tk.Canvas(bottom, height=self.ROW * len(self.foot_items()) + 4, highlightthickness=0, bd=0)
@@ -270,6 +271,10 @@ class Sidebar(tk.Frame):
                 if k in layout_mod.shown_foot(self.app.state.layout)]
 
     def set_width(self, width: int) -> None:
+        """The layout's sidebar width: the sidebar itself is the edge (GRIP) narrower, so that
+        the two together take what the sidebar took before it had an edge to drag (at 1024
+        pixels the playback bar's display has not a pixel to spare)."""
+        width -= GRIP
         if int(self.cget("width")) != width:
             self.configure(width=width)
             self.status.configure(wraplength=width - 32)

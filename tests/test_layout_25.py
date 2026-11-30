@@ -321,8 +321,12 @@ def choices():
         root.update()
     g.event_generate("<ButtonRelease-1>", x=-38, y=100, rootx=x0 - 40, rooty=y0)
     root.update()
-    assert saved()["sidebar_width"] == 260 and int(app.sidebar.cget("width")) == 260
-    assert app.sidebar.winfo_width() == 260, app.sidebar.winfo_width()
+    assert saved()["sidebar_width"] == 260
+    shown = app.sidebar.winfo_width() + app.sidebar_grip.winfo_width()
+    assert shown == 260, shown  # the sidebar and its edge together
+    # ... and take nothing more from the page (the playback bar's display needs every pixel at 1024)
+    rest = root.winfo_width() - app.main.winfo_width() - app.sidebar_sep.winfo_width()
+    assert rest == 260, rest
     assert "260" in w.width_l.cget("text")
     # the playback bar at the bottom
     choose(c, "bar", "bottom")
@@ -418,7 +422,8 @@ root.mainloop()
 def loaded():
     app.engine.pause()
     assert app.page_name == "genres", app.page_name
-    assert app.sidebar.winfo_rootx() > app.main.winfo_rootx() and app.sidebar.winfo_width() == 260
+    assert app.sidebar.winfo_rootx() > app.main.winfo_rootx()
+    assert app.sidebar.winfo_width() + app.sidebar_grip.winfo_width() == 260
     assert app.bar.winfo_rooty() > app.body.winfo_rooty()
     ks = keys()
     assert ks[0] == "stats" and "moods" not in ks and ks.index("liked") < ks.index("foryou"), ks
