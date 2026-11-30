@@ -38,7 +38,7 @@ through miniaudio (https://github.com/irmen/pyminiaudio), which plays them.
 * ReplayGain, resampling, the output format and dither (2.5): `filter_chain()`
   assembles a song's FFmpeg filters in the order of the spec (ReplayGain, mono
   to stereo, the resampler, the equalizer, the DSP chain of item 11a; the VST plugins
-  of 11c will follow it), ``set_replaygain()`` / ``set_resampling()`` /
+  of 11c follow it in the decode thread, `set_vst()`), ``set_replaygain()`` / ``set_resampling()`` /
   ``set_output_format()`` / ``set_dither()`` take the settings, and for an integer
   device ``_pull()`` turns the floats into integers itself (`_integers()`): exact
   rounding for samples that are still the file's own, ``dither.Dither`` for
@@ -91,6 +91,7 @@ from . import dither as dither_mod
 from . import dspchain
 from . import eq as eq_mod
 from . import replaygain as rg_mod
+from . import vsthost
 from .probe import _no_window, tool
 
 BACKEND_ENV = "REALHIRES_AUDIO_BACKEND"   # "null": miniaudio's NULL backend (tests, no sound hardware)
@@ -200,7 +201,7 @@ def filter_chain(info: SongInfo, out_rate: int, eq_state: Optional[dict],
     4. the equalizer (at the output rate, in double precision);
     5. the DSP chain (2.5 item 11a, `dspchain.Active.filter()`, at the output rate);
     6. (item 11c: the VST plugins come after the chain, outside FFmpeg, in the decoder
-       thread, before the volume).
+       thread, before the volume: `Player.set_vst()`, `vsthost.Rack.process()`).
 
     The output conversion follows outside FFmpeg's filters: `decode_command()` asks for
     32-bit float stereo, and the engine applies the volume and, for an integer device,
@@ -1160,6 +1161,7 @@ class Player:
         self._eq_timer: Optional[threading.Timer] = None
         self._dsp: Optional[dspchain.Active] = None   # 2.5: the DSP chain (None: off or empty)
         self._dsp_error = ""                          # FFmpeg's words when it refused the chain
+        self._vst: Optional[vsthost.Rack] = None      # 2.5: the VST plugins (None: off)
         # 2.5: ReplayGain, resampling, the output format and dither (the settings' defaults)
         self._rg: Tuple[str, float, bool] = (rg_mod.OFF, 0.0, True)
         self._rg_token = 0                     # bumped by every change of `_rg`
@@ -1371,6 +1373,33 @@ class Player:
                 return
             self._restart_soon()
 
+    def set_vst(self, rack: Optional[vsthost.Rack]) -> None:
+        """2.5 (11c): the VST plugins (a `vsthost.Rack`; None: off), which process the
+        decoded blocks in the decode thread after FFmpeg's chain.  The app calls this after
+        every change of the plugins (one switched on or off, moved, set): heard at once, as
+        a change of the equalizer is (the song restarts at the position heard)."""
+        with self._lock:
+            self._vst = rack
+            seg = self._current_seg()
+            if seg is None or not self._active or not seg.info.rate:
+                return
+            self._restart_soon()
+
+    def _vst_used(self) -> Optional[vsthost.Rack]:
+        """The VST plugins that process the songs (None: off, or none is on and loaded)."""
+        with self._lock:
+            rack = self._vst
+        return rack if rack is not None and rack.active() else None
+
+    def _vst_block(self, gen: int, block: np.ndarray, rate: int) -> np.ndarray:
+        """A decoded block through the VST plugins (the decode thread; nothing for a
+        generation that is no longer wanted)."""
+        with self._lock:
+            rack = self._vst if self._alive(gen) else None
+        if rack is None or not len(block):
+            return block
+        return rack.process(block, rate)
+
     @property
     def dsp_error(self) -> str:
         """What FFmpeg said when it refused the DSP chain ('' when it did not): the music
@@ -1555,7 +1584,7 @@ class Player:
         with self._lock:
             eq_state, quality, dsp = self._eq_used(), self._quality, self._dsp_used()
         chain = filter_chain(info, out.rate, eq_state, gain, quality, dsp)
-        changed = chain_changes(info, out.rate, eq_state, gain, dsp)
+        changed = chain_changes(info, out.rate, eq_state, gain, dsp) or self._vst_used() is not None  # 2.5: VST
         if out.fmt in bp.CONTAINER_BITS:
             # an integer device: only a song whose own integers fit its format stays exact; a 24-bit
             # song on a 16-bit device, or a lossy or float one, is dithered, with bit-perfect playback too
@@ -1643,8 +1672,10 @@ class Player:
                 status = bp.ON_IDLE
                 if out is not None and out.plan is not None and out_rate and self._active:
                     eq_on = seg is not None and eq_changes(self._eq, seg.rate or out_rate)
+                    vst = self._vst
                     more = [rg_mod.CHANGES if rg_mod.changes(gain) else "",
                             dspchain.DSP_ON if dsp_changes(self._dsp_used()) else "",   # 2.5: the DSP chain
+                            vsthost.on_text(vst.active_names()) if vst is not None else "",   # 2.5: VST
                             audioout.fixed_reason(song_rate, out_rate, fixed)]
                     status = audioout.status(out.song, out.plan, out.access, out.label, eq_on=eq_on, more=more)
             playing = bool(self._active and out_rate and song_rate)
@@ -2144,6 +2175,7 @@ class Player:
                     block = decoder.read()
                     if block is None:
                         break
+                    block = self._vst_block(gen, block, seg.rate)   # 2.5: the VST plugins, after FFmpeg's chain
                     if not self._push(gen, seg, block, decoder.changed):
                         return
                     if not prefetched and self.gapless:

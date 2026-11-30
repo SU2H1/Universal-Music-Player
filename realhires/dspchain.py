@@ -31,7 +31,7 @@ nothing but process samples:
 
 The chain is kept in ``player.json`` under ``dsp`` (`clean_state()`):
 ``{"on", "chain": [{"id", "on", "params"}], "presets": [{"name", "chain"}], "vst"}``
-(``vst`` is kept as it is for the VST adapter, 11c).  The components folder
+(``vst``: the VST plugins of item 11c, cleaned by `clean_vst()`).  The components folder
 (`components_folder()`: "components" in `store.data_dir()`, or
 ``$REALHIRES_COMPONENTS``) holds one .json file per third-party component, read in
 file-name order (`load_components()`); chain presets are exported and imported as
@@ -81,6 +81,11 @@ NYQUIST_PART = 0.45       # a frequency is at most this part of the sample rate
 GAIN_MAX = 4.0            # the largest factor a gain option takes (+12 dB)
 PAN_GAIN_MAX = 4.0
 ECHO_MAX_MS = 1000.0      # the longest echo delay (aecho adds this much after a song's end)
+MAX_VST = 16              # VST plugins (11c)
+MAX_VST_PARAMS = 1024     # parameter values kept per plugin
+MAX_VST_CHUNK = 2_000_000  # characters of a plugin's chunk (base64)
+MAX_VST_PATH = 4096
+MAX_VST_NAME = 64
 # what the chain's filter text starts with: its filters work on 64-bit floats (so nothing
 # is rounded or clipped between them) and on stereo (a song with more channels is mixed
 # down first, as `-ac 2` would do at the end)
@@ -790,9 +795,47 @@ def clean_state(data) -> dict:
             continue
         seen.add(name.casefold())
         st["presets"].append({"name": name, "chain": _loose_chain(p.get("chain"))})
-    if isinstance(data.get("vst"), list):
-        st["vst"] = data["vst"]
+    st["vst"] = clean_vst(data.get("vst"))
     return st
+
+
+_B64 = re.compile(r"[A-Za-z0-9+/]*={0,2}\Z")
+
+
+def clean_vst(data) -> List[dict]:
+    """``dsp.vst`` as it is kept (11c): at most MAX_VST plugins, each
+    ``{"path", "on", "params", "chunk", "name", "vendor", "stamp"}``: the path as it was
+    given (an entry without one is dropped), on unless it says false, the parameter values
+    clamped to 0..1 (anything else 0), the chunk as base64 text or None, the plugin's name
+    and vendor, and the size and time (ns) of the file it was checked with ([] when not
+    known); other keys are dropped."""
+    out: List[dict] = []
+    for e in data if isinstance(data, list) else []:
+        if len(out) >= MAX_VST:
+            break
+        if not isinstance(e, dict):
+            continue
+        path = e.get("path")
+        if not isinstance(path, str) or not path.strip() or len(path) > MAX_VST_PATH or "\0" in path:
+            continue
+        params = []
+        for v in e.get("params") if isinstance(e.get("params"), list) else []:
+            if len(params) >= MAX_VST_PARAMS:
+                break
+            f = _number(v)
+            params.append(min(max(f, 0.0), 1.0) if f is not None and math.isfinite(f) else 0.0)
+        chunk = e.get("chunk")
+        if not (isinstance(chunk, str) and chunk and len(chunk) <= MAX_VST_CHUNK and len(chunk) % 4 == 0
+                and _B64.match(chunk)):
+            chunk = None
+        st = e.get("stamp")
+        stamp = [int(x) for x in st] if (isinstance(st, list) and len(st) == 2 and all(
+            isinstance(x, int) and not isinstance(x, bool) and x >= 0 for x in st)) else []
+        out.append({"path": path, "on": e.get("on", True) is not False, "params": params, "chunk": chunk,
+                    "name": clean_text(e.get("name") if isinstance(e.get("name"), str) else "", MAX_VST_NAME),
+                    "vendor": clean_text(e.get("vendor") if isinstance(e.get("vendor"), str) else "", MAX_VST_NAME),
+                    "stamp": stamp})
+    return out
 
 
 def preset(state: dict, name: str) -> Optional[dict]:
