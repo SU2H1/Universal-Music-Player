@@ -429,7 +429,7 @@ def test_all_tags_of_a_file_are_shown_and_free_fields_edited(tmp_path):
         stale = tf.write_all_tags(song, new, len(free) + 1, cfg)
         assert not stale.ok and "changed in the meantime" in stale.message
         bad = tf.write_all_tags(song, new + [(None, "", "x")], len(free), cfg)
-        assert not bad.ok and bad.message == f"Could not save the tags of song.{ext}: Give the field a name."
+        assert not bad.ok and bad.message == f"The tags of song.{ext} could not be saved: Give the field a name."
         assert tf.read_all_tags(song) == all_tags
         saved = tf.write_all_tags(song, new, len(free), cfg)
         assert saved.ok and saved.tags.get("title") == "Old", (ext, saved)
@@ -680,6 +680,11 @@ def rename(w):
     app.set_label("song", glacier, "#34c759")
     album = [app.by_path[p] for p in (light, glacier, sun, drift)]
     app.play_list(album, 3, "Northern Lights")          # Polar Drift plays
+    wait(lambda: app.current == drift and app.engine.active, lambda: rename_plan(w, glacier, light, sun, drift),
+         what="the song playing")
+
+def rename_plan(w, glacier, light, sun, drift):
+    app.play_pause()                                    # paused, so the short song stays the current one
     root.update()
     assert app.current == drift
     app.queue_songs([glacier], first=True)

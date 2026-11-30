@@ -1258,7 +1258,7 @@ def write_all_tags(path: str, new: List[Free], seen: int, cfg=None) -> tagedit.T
             data = embed.mp3_rewrite(data, id3, "The tags are too long for an ID3 tag.")
         embed.replace_file(path, data)
     except (TagError, embed.EmbedError, OSError) as exc:
-        return tagedit.TagOutcome(path, False, f"Could not save the tags of {name}: {exc}")
+        return tagedit.TagOutcome(path, False, f"The tags of {name} could not be saved: {exc}")
     try:
         tags = probe(path).tags or {}
     except Exception:  # noqa: BLE001

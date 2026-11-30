@@ -1240,3 +1240,510 @@ impl AllTagsWin {
         (!close, saved)
     }
 }
+
+#[cfg(test)]
+mod tests {
+    //! Tag Tools and All Tags in the egui player, headlessly at 1024 x 740, as
+    //! `tests/test_tagtools_25.py` checks them in the Tk one: Tag Tools… in the song,
+    //! album and group menus, the first pattern that fits, a broken pattern explained,
+    //! the preview following the options, Apply (case, set, rename) with the files, the
+    //! library, the likes, the playlist, the colour label and the queue following, the
+    //! song that plays left alone, the session's memory, All Tags… and Tag Tools… in
+    //! Properties, adding, editing and removing free fields, and Japanese.
+    use super::*;
+    use crate::player::Page;
+    use realhires::{musiclib, playerstate};
+    use std::time::{Duration, Instant};
+
+    const WIDTH: f32 = 1024.0;
+    const HEIGHT: f32 = 740.0;
+
+    fn song(dir: &std::path::Path, n: usize, title: &str, album: &str, artist: &str, genre: &str) -> String {
+        std::fs::create_dir_all(dir).unwrap();
+        let out = dir.join(format!("{n:02} {title}.flac"));
+        let mut args: Vec<String> = ["-v", "error", "-y", "-f", "lavfi", "-i"].iter().map(|s| s.to_string()).collect();
+        args.push(format!("sine=frequency={}:duration=2", 220 * n));
+        for m in [
+            format!("title={title}"),
+            format!("artist={artist}"),
+            format!("album={album}"),
+            format!("album_artist={artist}"),
+            format!("genre={genre}"),
+            format!("track={n}/4"),
+            "composer=Lena Frost".to_string(),
+        ] {
+            args.extend(["-metadata".to_string(), m]);
+        }
+        args.extend(["-ac".to_string(), "2".to_string(), out.to_string_lossy().into_owned()]);
+        assert!(std::process::Command::new(realhires::probe::tool("ffmpeg")).args(&args).status().unwrap().success());
+        realhires::paths::abspath(&out.to_string_lossy())
+    }
+
+    fn input(events: Vec<egui::Event>) -> egui::RawInput {
+        egui::RawInput { screen_rect: Some(Rect::from_min_size(pos2(0.0, 0.0), vec2(WIDTH, HEIGHT))), events, ..Default::default() }
+    }
+
+    fn frame_with(ctx: &egui::Context, p: &mut Player, events: Vec<egui::Event>) {
+        ctx.run_ui(input(events), |ui| p.ui(ui)).drop_without_applying_deltas();
+    }
+
+    fn frame(ctx: &egui::Context, p: &mut Player) {
+        frame_with(ctx, p, vec![]);
+    }
+
+    /// Every text the last of a few frames drew and where, in drawing order.
+    fn placed(ctx: &egui::Context, p: &mut Player) -> Vec<(String, Rect)> {
+        fn walk(shape: &egui::Shape, out: &mut Vec<(String, Rect)>) {
+            match shape {
+                egui::Shape::Text(t) => out.push((t.galley.text().to_string(), t.visual_bounding_rect())),
+                egui::Shape::Vec(v) => v.iter().for_each(|s| walk(s, out)),
+                _ => {}
+            }
+        }
+        for _ in 0..3 {
+            frame(ctx, p);
+        }
+        let output = ctx.run_ui(input(vec![]), |ui| p.ui(ui));
+        let mut out = vec![];
+        output.shapes.iter().for_each(|s| walk(&s.shape, &mut out));
+        output.drop_without_applying_deltas();
+        out
+    }
+
+    fn names(texts: &[(String, Rect)]) -> Vec<&str> {
+        texts.iter().map(|(t, _)| t.as_str()).collect()
+    }
+
+    fn has(texts: &[(String, Rect)], text: &str) -> bool {
+        texts.iter().any(|(t, _)| t == text)
+    }
+
+    fn last(texts: &[(String, Rect)], text: &str) -> Rect {
+        texts.iter().rev().find(|(t, _)| t == text).unwrap_or_else(|| panic!("no {text:?} in {:?}", names(texts))).1
+    }
+
+    /// The lowest place a text was drawn at (the page's row or card, not the playback bar).
+    fn lowest(texts: &[(String, Rect)], text: &str) -> Rect {
+        let found = texts.iter().filter(|(t, _)| t == text).map(|(_, r)| *r).max_by(|a, b| a.top().total_cmp(&b.top()));
+        found.unwrap_or_else(|| panic!("no {text:?} in {:?}", names(texts)))
+    }
+
+    fn new_texts(before: &[(String, Rect)], after: &[(String, Rect)]) -> Vec<String> {
+        let mut rest = names(before);
+        let mut out = vec![];
+        for (t, _) in after {
+            match rest.iter().position(|b| b == t) {
+                Some(i) => {
+                    rest.remove(i);
+                }
+                None => out.push(t.clone()),
+            }
+        }
+        out
+    }
+
+    fn press(ctx: &egui::Context, p: &mut Player, at: egui::Pos2, button: egui::PointerButton) {
+        frame_with(ctx, p, vec![egui::Event::PointerMoved(at)]);
+        for pressed in [true, false] {
+            frame_with(ctx, p, vec![egui::Event::PointerButton { pos: at, button, pressed, modifiers: Default::default() }]);
+        }
+    }
+
+    fn click(ctx: &egui::Context, p: &mut Player, at: egui::Pos2) {
+        press(ctx, p, at, egui::PointerButton::Primary);
+    }
+
+    /// Right-click at `at`: the texts of the menu that opens, and where everything is.
+    fn menu_at(ctx: &egui::Context, p: &mut Player, at: egui::Pos2) -> (Vec<String>, Vec<(String, Rect)>) {
+        frame_with(ctx, p, vec![egui::Event::PointerMoved(at)]);
+        let before = placed(ctx, p);
+        press(ctx, p, at, egui::PointerButton::Secondary);
+        let after = placed(ctx, p);
+        (new_texts(&before, &after), after)
+    }
+
+    fn run_until(ctx: &egui::Context, p: &mut Player, what: &str, done: impl Fn(&Player) -> bool) {
+        let t0 = Instant::now();
+        while !done(p) {
+            assert!(t0.elapsed() < Duration::from_secs(90), "timed out waiting for {what}");
+            frame(ctx, p);
+            std::thread::sleep(Duration::from_millis(15));
+        }
+    }
+
+    fn idle(p: &Player) -> bool {
+        p.tagtools.as_ref().is_some_and(|w| w.busy == Busy::No) && p.lib_progress.is_none()
+    }
+
+    fn tools(p: &mut Player) -> &mut TagTools {
+        p.tagtools.as_mut().expect("the Tag Tools window")
+    }
+
+    fn rows(p: &Player) -> Vec<[String; 4]> {
+        p.tagtools.as_ref().unwrap().rows.iter().map(TagTools::row_text).collect()
+    }
+
+    fn row(a: &str, b: &str, c: &str, d: &str) -> [String; 4] {
+        [a.to_string(), b.to_string(), c.to_string(), d.to_string()]
+    }
+
+    fn tag(path: &str, field: &str) -> String {
+        tf::current_value(&tf::read_item(path).tags, field)
+    }
+
+    fn title_is(p: &Player, path: &str, title: &str) -> bool {
+        p.lib.track(path).is_some_and(|t| t.title == title)
+    }
+
+    #[test]
+    fn tag_tools_and_all_tags_in_the_player() {
+        let _env = crate::TEST_ENV.lock().unwrap_or_else(|e| e.into_inner());
+        i18n::set_thread_language("en");
+        *MEMORY.lock().unwrap() = None;
+        let tmp = std::env::temp_dir().join(format!("rhr-tagtools-ui-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&tmp);
+        std::env::set_var("REALHIRES_RESULTS", tmp.join("results.sqlite"));
+        std::env::set_var("REALHIRES_SETTINGS", tmp.join("settings.json"));
+        std::env::set_var(musiclib::LIBRARY_ENV, tmp.join("library.sqlite"));
+        std::env::set_var(playerstate::PLAYER_ENV, tmp.join("player.json"));
+        std::env::set_var(crate::audio::BACKEND_ENV, "null");
+        std::env::set_var(realhires::themes::THEMES_ENV, tmp.join("themes.json"));
+        std::env::set_var(realhires::smarttabs::TABS_ENV, tmp.join("tabs"));
+        std::env::set_var(realhires::covers::COVERS_ENV, tmp.join("covers"));
+        let lights = tmp.join("Music").join("Aurora Fields").join("Northern Lights");
+        let titles = ["First Light", "Glacier Song", "Midnight Sun", "Polar Drift"];
+        let album: Vec<String> =
+            titles.iter().enumerate().map(|(i, t)| song(&lights, i + 1, t, "Northern Lights", "Aurora Fields", "Ambient")).collect();
+        let (light, glacier, sun, drift) = (album[0].clone(), album[1].clone(), album[2].clone(), album[3].clone());
+        std::fs::write(lights.join("02 Glacier Song.lrc"), "[00:00.50] Blue ice\n").unwrap();
+        let kettle = song(&tmp.join("Music").join("June Harbor").join("Small Hours"), 1, "Blue Kettle", "Small Hours", "June Harbor", "Jazz");
+        let mut cfg = Settings::default();
+        cfg.library_folders = vec![tmp.join("Music").to_string_lossy().into_owned()];
+        cfg.analyse_moods = false;
+        realhires::settings::save(&cfg, None).unwrap();
+        let ctx = egui::Context::default();
+        let mut p = Player::new(&ctx, cfg, vec![]);
+        run_until(&ctx, &mut p, "the library", |p| p.lib.tracks.len() == 5 && p.lib_progress.is_none());
+        let screen = Rect::from_min_size(pos2(0.0, 0.0), vec2(WIDTH, HEIGHT));
+
+        // ---- a song's menu on its album's page: Tag Tools… after Change Cover…
+        let key = p.lib.album_of(&light).unwrap().key.clone();
+        p.go(Page::Album(key));
+        let shown = placed(&ctx, &mut p);
+        let (items, after) = menu_at(&ctx, &mut p, lowest(&shown, "First Light").center());
+        let at = items.iter().position(|t| t == "Tag Tools…").unwrap_or_else(|| panic!("{items:?}"));
+        assert_eq!(items[at - 1], "Change Cover…", "{items:?}");
+        click(&ctx, &mut p, last(&after, "Tag Tools…").center());
+        assert_eq!(tools(&mut p).own, vec![light.clone()]);
+        assert_eq!(tools(&mut p).listed.as_ref().map(Vec::len), Some(4), "the album page's list");
+        p.tag_tools(vec![drift.clone()], String::new(), &[]);
+        assert_eq!(tools(&mut p).own, vec![light.clone()], "one at a time");
+        run_until(&ctx, &mut p, "the song's tags", idle);
+        frame(&ctx, &mut p);
+
+        // ---- the first pattern that fits "01 First Light", and the window on the screen
+        {
+            let w = tools(&mut p);
+            assert_eq!((w.o.op, w.o.names_pattern.as_str()), ("names", "%track% %title%"));
+            assert!(screen.contains_rect(w.window_rect), "{:?}", w.window_rect);
+            assert!(w.window_rect.contains_rect(w.apply_rect) && w.window_rect.contains_rect(w.close_rect));
+            assert!(!w.can_apply());
+        }
+        assert_eq!(rows(&p), vec![row("01 First Light.flac", "", "", "No change")]);
+        let shown = placed(&ctx, &mut p);
+        for s in [
+            "Tag Tools",
+            "First Light",
+            "This song",
+            "All 4 songs of this list",
+            "Fill tags from file names",
+            "Rename files from tags",
+            "0 of 1 files will change",
+            "Apply",
+            "Close",
+            "No change",
+        ] {
+            assert!(has(&shown, s), "{s}: {:?}", names(&shown));
+        }
+        // a broken pattern is explained, and nothing can be applied
+        tools(&mut p).o.names_pattern = "%track% %title".into();
+        frame(&ctx, &mut p);
+        assert!(tools(&mut p).error.starts_with("The pattern has a % without its partner") && !tools(&mut p).can_apply());
+        assert!(rows(&p).is_empty() && tools(&mut p).status().is_empty());
+        tools(&mut p).o.names_pattern = "%track% - %title%".into();
+        frame(&ctx, &mut p);
+        assert_eq!(rows(&p)[0][3], "Skipped: The file's name does not fit the pattern.");
+        assert_eq!(tools(&mut p).status(), "0 of 1 files will change · 1 skipped");
+        tools(&mut p).selected = Some(0);
+        assert_eq!(tools(&mut p).detail(), "01 First Light.flac: Skipped: The file's name does not fit the pattern.");
+
+        // ---- Change case, applied with the Apply button
+        tools(&mut p).o.op = "case";
+        tools(&mut p).o.case_mode = "upper".into();
+        frame(&ctx, &mut p);
+        assert_eq!(rows(&p), vec![row("01 First Light.flac", "Title", "First Light", "FIRST LIGHT")]);
+        let shown = placed(&ctx, &mut p);
+        assert!(has(&shown, "FIRST LIGHT") && has(&shown, "1 of 1 files will change"), "{:?}", names(&shown));
+        let apply = tools(&mut p).apply_rect.center();
+        click(&ctx, &mut p, apply);
+        assert!(matches!(tools(&mut p).busy, Busy::Apply(false)));
+        let close = tools(&mut p).close_rect.center();
+        click(&ctx, &mut p, close);
+        assert!(p.tagtools.is_some(), "it cannot be closed while it writes");
+        run_until(&ctx, &mut p, "the case change", |p| idle(p) && title_is(p, &light, "FIRST LIGHT"));
+        assert_eq!(tag(&light, "title"), "FIRST LIGHT");
+        assert_eq!(tools(&mut p).headline, "Saved the information of 1 song.");
+        frame(&ctx, &mut p);
+        assert_eq!(rows(&p)[0][3], "No change", "read again: nothing left to do");
+
+        // ---- the whole list instead of the one song
+        tools(&mut p).set_scope(true);
+        run_until(&ctx, &mut p, "the list's tags", idle);
+        frame(&ctx, &mut p);
+        assert_eq!(tools(&mut p).paths(), album);
+        {
+            let o = &mut tools(&mut p).o;
+            o.op = "set";
+            o.set_field = "title".into();
+            o.set_pattern = "$caps(%title%)".into();
+        }
+        frame(&ctx, &mut p);
+        assert_eq!(rows(&p)[0], row("01 First Light.flac", "Title", "FIRST LIGHT", "First Light"));
+        assert_eq!(tools(&mut p).status(), "1 of 4 files will change");
+        // Find and replace in all text fields
+        {
+            let o = &mut tools(&mut p).o;
+            o.op = "replace";
+            o.find = "northern".into();
+            o.replacement = "Southern".into();
+        }
+        frame(&ctx, &mut p);
+        let shown = rows(&p);
+        assert!(shown.len() == 4 && shown.iter().all(|r| r[1..] == row("", "Album", "Northern Lights", "Southern Lights")[1..]), "{shown:?}");
+        tools(&mut p).o.match_case = true;
+        frame(&ctx, &mut p);
+        assert_eq!(tools(&mut p).status(), "0 of 4 files will change");
+        tools(&mut p).o.find.clear();
+        frame(&ctx, &mut p);
+        assert_eq!(tools(&mut p).error, "Write the text to find.");
+        // Number the tracks from 5 with the number of tracks, and a disc
+        {
+            let o = &mut tools(&mut p).o;
+            o.op = "numbers";
+            o.start = "5".into();
+            o.total = true;
+            o.disc = "2".into();
+        }
+        frame(&ctx, &mut p);
+        assert_eq!(rows(&p)[0], row("01 First Light.flac", "Track", "1/4", "5/8"));
+        assert_eq!(rows(&p)[1], row("01 First Light.flac", "Disc", "", "2"));
+        tools(&mut p).o.start = "x".into();
+        frame(&ctx, &mut p);
+        assert_eq!(tools(&mut p).error, "Write the number to start at, such as 1.");
+        {
+            let o = &mut tools(&mut p).o;
+            o.start = "1".into();
+            o.total = false;
+            o.disc.clear();
+        }
+        frame(&ctx, &mut p);
+        assert_eq!(tools(&mut p).status(), "0 of 4 files will change");
+        // every operation's options fit the window
+        for op in OPS {
+            tools(&mut p).o.op = op;
+            frame(&ctx, &mut p);
+            frame(&ctx, &mut p);
+            let w = tools(&mut p);
+            assert!(screen.contains_rect(w.window_rect) && w.window_rect.contains_rect(w.apply_rect), "{op}: {:?} {:?}", w.window_rect, w.apply_rect);
+        }
+        // the title set back, for the list
+        tools(&mut p).o.op = "set";
+        frame(&ctx, &mut p);
+        assert!(tools(&mut p).apply());
+        run_until(&ctx, &mut p, "the title set back", |p| idle(p) && title_is(p, &light, "First Light"));
+
+        // ---- Rename files from tags: what the app keeps under the paths follows
+        p.toggle_like(&glacier);
+        let pid = p.new_playlist("Road", &[glacier.clone(), light.clone()]);
+        p.set_label("song", &glacier, Some("#34c759"));
+        p.play_list(album.clone(), Some(&drift), "Northern Lights");
+        run_until(&ctx, &mut p, "the song playing", |p| p.playing_path() == drift);
+        p.toggle_play(); // paused, so the short song stays the current one
+        p.queue_songs(&[glacier.clone()], true);
+        {
+            let o = &mut tools(&mut p).o;
+            o.op = "rename";
+            o.rename_pattern = "$num(%track%,2) - %artist% - %title%".into();
+        }
+        frame(&ctx, &mut p);
+        let shown = rows(&p);
+        assert_eq!(shown[0], row("01 First Light.flac", "File name", "01 First Light.flac", "01 - Aurora Fields - First Light.flac"));
+        assert!(shown.contains(&row("02 Glacier Song.flac", "File name", "02 Glacier Song.lrc", "02 - Aurora Fields - Glacier Song.lrc")), "{shown:?}");
+        assert_eq!(shown.last().unwrap()[3], "Skipped: This song is playing; a file is not renamed while it plays.");
+        assert_eq!(tools(&mut p).status(), "3 of 4 files will change · 1 skipped");
+        let apply = tools(&mut p).apply_rect.center();
+        click(&ctx, &mut p, apply);
+        assert!(matches!(tools(&mut p).busy, Busy::Apply(true)));
+        let new = |name: &str| realhires::paths::abspath(&lights.join(name).to_string_lossy());
+        let (new_light, new_glacier, new_sun) =
+            (new("01 - Aurora Fields - First Light.flac"), new("02 - Aurora Fields - Glacier Song.flac"), new("03 - Aurora Fields - Midnight Sun.flac"));
+        run_until(&ctx, &mut p, "renaming", |p| idle(p) && p.lib.track(&new_glacier).is_some() && p.lib.track(&glacier).is_none());
+        let mut found: Vec<String> = std::fs::read_dir(&lights).unwrap().flatten().map(|e| e.file_name().to_string_lossy().into_owned()).collect();
+        found.sort();
+        assert_eq!(
+            found,
+            [
+                "01 - Aurora Fields - First Light.flac",
+                "02 - Aurora Fields - Glacier Song.flac",
+                "02 - Aurora Fields - Glacier Song.lrc",
+                "03 - Aurora Fields - Midnight Sun.flac",
+                "04 Polar Drift.flac"
+            ]
+        );
+        assert_eq!(tools(&mut p).headline, "Renamed 3 files.");
+        assert_eq!(tools(&mut p).paths(), vec![new_light.clone(), new_glacier.clone(), new_sun.clone(), drift.clone()]);
+        // the playing song goes on, and the queue knows the next one under its new name
+        assert_eq!(p.playing_path(), drift);
+        assert_eq!(p.queue.as_ref().unwrap().up_next(50)[0], new_glacier);
+        // the like, the playlist, the colour label and the library followed, and they are saved
+        assert!(p.state.is_liked(&new_glacier) && !p.state.is_liked(&glacier));
+        assert_eq!(p.playlist_songs(&pid), vec![new_glacier.clone(), new_light.clone()]);
+        assert!(p.label_of("song", &new_glacier).is_some() && p.label_of("song", &glacier).is_none());
+        assert!(title_is(&p, &new_light, "First Light") && p.lib.track(&light).is_none());
+        assert!(p.lib.track(&sun).is_none() && p.lib.track(&new_sun).is_some());
+        let saved = playerstate::load(None);
+        assert_eq!(saved.liked, vec![new_glacier.clone()]);
+        assert_eq!(saved.playlists[0].songs, vec![new_glacier.clone(), new_light.clone()]);
+        frame(&ctx, &mut p);
+        assert_eq!(tools(&mut p).status(), "0 of 4 files will change · 1 skipped", "only the song that plays is left");
+        let close = tools(&mut p).close_rect.center();
+        click(&ctx, &mut p, close);
+        assert!(p.tagtools.is_none());
+
+        // ---- an album's menu: its songs in track order, no list to choose, the session's operation
+        p.go(Page::Albums);
+        let shown = placed(&ctx, &mut p);
+        let card = lowest(&shown, "Northern Lights");
+        let (items, after) = menu_at(&ctx, &mut p, pos2(card.left() + 60.0, card.top() - 80.0));
+        let at = items.iter().position(|t| t == "Tag Tools…").unwrap_or_else(|| panic!("{items:?}"));
+        assert_eq!(items[at - 1], "Change Cover…", "{items:?}");
+        click(&ctx, &mut p, last(&after, "Tag Tools…").center());
+        {
+            let w = tools(&mut p);
+            assert_eq!(w.own, vec![new_light.clone(), new_glacier.clone(), new_sun.clone(), drift.clone()]);
+            assert!(w.listed.is_none() && w.heading == "Northern Lights" && w.o.op == "rename");
+        }
+        p.tagtools = None;
+        // a genre's menu has it too, for the genre's songs
+        p.go(Page::Genres);
+        let shown = placed(&ctx, &mut p);
+        let card = lowest(&shown, "Ambient");
+        let (items, after) = menu_at(&ctx, &mut p, pos2(card.left() + 60.0, card.top() - 80.0));
+        assert!(items.iter().any(|t| t == "Tag Tools…"), "{items:?}");
+        click(&ctx, &mut p, last(&after, "Tag Tools…").center());
+        assert_eq!((tools(&mut p).own.len(), tools(&mut p).heading.as_str()), (4, "Ambient"));
+        p.tagtools = None;
+
+        // ---- Properties: All Tags… for one song, Tag Tools… for its songs
+        p.go(Page::AllSongs);
+        p.edit_song_info(&kettle);
+        run_until(&ctx, &mut p, "Properties", |p| p.edit_info.as_ref().is_some_and(|e| e.editing()));
+        let shown = placed(&ctx, &mut p);
+        let window = ctx.memory(|m| m.area_rect(egui::Id::new(crate::editinfo::WINDOW_ID))).unwrap();
+        for s in ["Acquire Metadata…", "All Tags…", "Tag Tools…", "Save", "Cancel"] {
+            let r = last(&shown, s);
+            assert!(window.contains_rect(r) && screen.contains_rect(r), "{s}: {r:?} in {window:?}");
+        }
+        click(&ctx, &mut p, last(&shown, "Tag Tools…").center());
+        assert_eq!(tools(&mut p).own, vec![kettle.clone()]);
+        p.tagtools = None;
+        let shown = placed(&ctx, &mut p);
+        click(&ctx, &mut p, last(&shown, "All Tags…").center());
+        assert_eq!(p.alltags.as_ref().map(|w| w.path.clone()), Some(kettle.clone()));
+        run_until(&ctx, &mut p, "every tag", |p| p.alltags.as_ref().is_some_and(|w| w.tags.is_some()));
+        let shown = placed(&ctx, &mut p);
+        for s in ["All Tags", "01 Blue Kettle.flac", "Name", "Value", "Lena Frost", "Add…", "Edit…", "Remove", "Save", "Close"] {
+            assert!(has(&shown, s), "{s}: {:?}", names(&shown));
+        }
+        {
+            let w = p.alltags.as_mut().unwrap();
+            assert!(screen.contains_rect(w.window_rect), "{:?}", w.window_rect);
+            assert!(w.button_rects.iter().all(|r| w.window_rect.contains_rect(*r)), "{:?} {:?}", w.window_rect, w.button_rects);
+            assert!(w.writable() && !w.dirty());
+            let find = |w: &AllTagsWin, name: &str| w.work.iter().position(|r| r.name.eq_ignore_ascii_case(name)).unwrap();
+            assert_eq!(w.work[find(w, "title")].value, "Blue Kettle");
+            w.add("mood", "calm and  blue").unwrap();
+            assert_eq!(w.work.last().map(|r| (r.name.as_str(), r.value.as_str())), Some(("MOOD", "calm and blue")));
+            let title = find(w, "title");
+            let name = w.work[title].name.clone();
+            w.edit(title, &name, "Blue Kettle (Live)").unwrap();
+            let composer = find(w, "composer");
+            w.remove(composer);
+            assert!(w.add("x=y", "v").unwrap_err().0.starts_with("A field's name can hold plain letters"));
+            assert!(w.dirty());
+        }
+        frame(&ctx, &mut p);
+        let save = p.alltags.as_ref().unwrap().button_rects[3].center();
+        click(&ctx, &mut p, save);
+        run_until(&ctx, &mut p, "saving every tag", |p| {
+            let w = p.alltags.as_ref().unwrap();
+            !w.saving && w.outcome.is_some() && !w.dirty() && p.lib_progress.is_none() && title_is(p, &w.path, "Blue Kettle (Live)")
+        });
+        assert!(p.alltags.as_ref().unwrap().outcome.as_ref().unwrap().ok);
+        assert_eq!((tag(&kettle, "title"), tag(&kettle, "composer")), ("Blue Kettle (Live)".to_string(), String::new()));
+        let shown = placed(&ctx, &mut p);
+        assert!(has(&shown, "calm and blue") && has(&shown, "Saved."), "{:?}", names(&shown));
+        // the Properties window read the song again
+        run_until(&ctx, &mut p, "Properties reading the song again", |p| p.edit_info.as_ref().is_some_and(|e| e.text[0] == "Blue Kettle (Live)"));
+        // Add… asks for a name and a value, and says what is wrong with them
+        let add = p.alltags.as_ref().unwrap().button_rects[0].center();
+        click(&ctx, &mut p, add);
+        assert!(p.alltags.as_ref().unwrap().dialog.is_some());
+        let shown = placed(&ctx, &mut p);
+        assert!(has(&shown, "Add a field") && has(&shown, "Add"), "{:?}", names(&shown));
+        p.alltags.as_mut().unwrap().dialog.as_mut().unwrap().value = "v".into();
+        click(&ctx, &mut p, last(&shown, "Add").center());
+        assert_eq!(p.alltags.as_ref().unwrap().dialog.as_ref().map(|d| d.error.as_str()), Some("Give the field a name."));
+        let shown = placed(&ctx, &mut p);
+        click(&ctx, &mut p, last(&shown, "Cancel").center());
+        assert!(p.alltags.as_ref().unwrap().dialog.is_none() && !p.alltags.as_ref().unwrap().dirty());
+        let close = p.alltags.as_ref().unwrap().button_rects[4].center();
+        click(&ctx, &mut p, close);
+        assert!(p.alltags.is_none() && p.edit_info.is_some());
+        p.edit_info = None;
+
+        // ---- in Japanese
+        i18n::set_thread_language("日本語");
+        *MEMORY.lock().unwrap() = None;
+        p.tag_tools(vec![new_light.clone(), new_glacier.clone()], "Northern Lights".into(), &[]);
+        run_until(&ctx, &mut p, "the tags", idle);
+        {
+            let o = &mut tools(&mut p).o;
+            o.op = "case";
+            o.case_mode = "upper".into();
+        }
+        frame(&ctx, &mut p);
+        assert_eq!(tools(&mut p).status(), "2ファイル中2ファイルが変更されます");
+        assert_eq!(rows(&p)[0][1], "タイトル");
+        let shown = placed(&ctx, &mut p);
+        for s in ["タグツール", "適用", "閉じる", "大文字と小文字を変更", "2ファイル中2ファイルが変更されます"] {
+            assert!(has(&shown, s), "{s}: {:?}", names(&shown));
+        }
+        for op in OPS {
+            tools(&mut p).o.op = op;
+            frame(&ctx, &mut p);
+            frame(&ctx, &mut p);
+            let w = tools(&mut p);
+            assert!(screen.contains_rect(w.window_rect) && w.window_rect.contains_rect(w.apply_rect), "{op}: {:?} {:?}", w.window_rect, w.apply_rect);
+            assert!(!w.help_text().starts_with("Fields") && !w.help_text().starts_with("The songs"), "{}", w.help_text());
+        }
+        tools(&mut p).o.op = "names";
+        tools(&mut p).o.names_pattern = "%track% - %title%".into();
+        frame(&ctx, &mut p);
+        assert_eq!(rows(&p)[0][3], "スキップ：ファイル名がパターンに合いません。");
+        p.tagtools = None;
+        i18n::set_thread_language("en");
+        *MEMORY.lock().unwrap() = None;
+        let _ = std::fs::remove_dir_all(&tmp);
+    }
+}

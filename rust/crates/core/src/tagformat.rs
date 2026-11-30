@@ -1604,7 +1604,7 @@ pub fn write_all_tags(path: &str, new: &[Free], seen: usize, cfg: Option<&Settin
     let (size, mtime) = match written {
         Ok(before) => before,
         Err(e) => {
-            return TagOutcome { path: path.to_string(), ok: false, message: format!("Could not save the tags of {name}: {e}"), tags: vec![] }
+            return TagOutcome { path: path.to_string(), ok: false, message: format!("The tags of {name} could not be saved: {e}"), tags: vec![] }
         }
     };
     let tags = probe::probe(path).map(|i| i.tags).unwrap_or_default();

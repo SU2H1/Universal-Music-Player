@@ -447,7 +447,7 @@ fn files_are_renamed_safely_and_free_tags_are_written() {
     let mut bad = new.clone();
     bad.push((None, "x=y".into(), "v".into()));
     let refused = tf::write_all_tags(&song, &bad, seen, None);
-    assert!(!refused.ok && refused.message.starts_with("Could not save the tags of tags.flac: A field's name"), "{refused:?}");
+    assert!(!refused.ok && refused.message.starts_with("The tags of tags.flac could not be saved: A field's name"), "{refused:?}");
     assert_eq!(tf::read_all_tags(&song), all, "a refused edit leaves the file as it was");
     let saved = tf::write_all_tags(&song, &new, seen, None);
     assert!(saved.ok, "{saved:?}");
