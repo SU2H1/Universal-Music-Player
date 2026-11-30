@@ -30,13 +30,13 @@ import tkinter as tk
 from tkinter import ttk
 from typing import TYPE_CHECKING, Dict, List, Optional, Tuple
 
-from . import audioout, bitperfect, eq
+from . import audioout, bitperfect, dspchain, eq
 from . import player as player_mod
 from . import replaygain as rg
 from . import settings as settings_mod
 from .i18n import N_, tr, tr_text
 from .player_pages import frame, label, text_width
-from .player_theme import Slider
+from .player_theme import PillButton, Slider
 
 if TYPE_CHECKING:  # pragma: no cover
     from .player_gui import PlayerApp
@@ -48,7 +48,7 @@ OPEN_EQ = N_("Open Equalizer…")
 # the rows of Playback info's Output section that are controls: the row's label → what it controls
 CONTROLS = {N_("Device"): "device", N_("Output format"): "output_format", N_("Dither"): "dither",
             N_("Resampling quality"): "resampler_quality", N_("ReplayGain"): "replaygain", N_("Volume"): "volume",
-            N_("Equalizer"): "eq", N_("Gapless"): "gapless"}
+            N_("Equalizer"): "eq", N_("DSP"): "dsp", N_("Gapless"): "gapless"}
 # the controls that are a menu of a setting's choices
 SETTING_MENUS = ("output_format", "dither", "resampler_quality", "replaygain")
 
@@ -254,6 +254,7 @@ class AudioMixin:
                                        rg.row_text(cfg.replaygain, None, False))),
             (tr("Volume"), with_note(tr_text(player_mod.fmt_gain(gain, self.state.muted)), "" if vol_ok else vol_why)),
             (tr("Equalizer"), tr_text(player_mod.eq_summary(self.state.eq))),
+            (tr("DSP"), self.dsp_row()),  # 2.5: the DSP chain ("3 active" and DSP Manager…, player_dsp.py)
             (tr("Gapless"), tr("On") if cfg.gapless else tr("Off")),
         ]
 
@@ -338,6 +339,7 @@ class ControlRow:
         self.var: Optional[tk.Variable] = None
         self.check: Optional[ttk.Checkbutton] = None
         self.slider: Optional[Slider] = None
+        self.shown: Optional[tk.Label] = None       # the DSP row's "3 active" (2.5)
         self.choices: List[Tuple[object, str]] = []     # (value, text shown)
         self.enabled = True
         self._build()
@@ -366,6 +368,13 @@ class ControlRow:
         elif kind == "volume":
             self.slider = Slider(self.frame, t, 0.0, 1.0, self.app.state.volume, self.app.set_info_volume, length=170)
             self.slider.pack(anchor="w")
+        elif kind == "dsp":  # 2.5: the DSP chain's summary and the button that opens the DSP Manager
+            row = frame(self.frame, t)
+            row.pack(anchor="w")
+            self.shown = label(row, t, "", "body")
+            self.shown.pack(side="left")
+            PillButton(row, t, tr("DSP Manager…"), kind="plain", command=self.app.open_dsp).pack(side="left",
+                                                                                                padx=(10, 0))
         else:
             self.var = tk.StringVar()
             self.box = ttk.Combobox(self.frame, textvariable=self.var, state="readonly", style="P.TCombobox",
@@ -404,6 +413,8 @@ class ControlRow:
             return bool(app.cfg.gapless)
         if kind == "volume":
             return 1.0 if app.cfg.bit_perfect else app.state.volume
+        if kind == "dsp":
+            return app.dsp_summary()
         return getattr(app.cfg, kind)
 
     # ---- acting -----------------------------------------------------------
@@ -446,6 +457,8 @@ class ControlRow:
             in_use = player_mod.format_in_use(app.engine.output_info())   # the device's format, not the setting's
             ok, why = audioout.dither_control(app.cfg.output_format, bp, in_use)
             return ok, tr_text(why) if not ok else ""
+        if kind == "dsp":  # the note: why FFmpeg refused the chain
+            return True, tr_text(dspchain.REFUSED) if app.engine.dsp_error else ""
         if kind in ("replaygain", "eq", "device"):
             cur = self.current()
             shown = dict(self.choices).get(cur, "")
@@ -475,6 +488,9 @@ class ControlRow:
                 if bool(self.var.get()) != bool(cur):
                     self.var.set(bool(cur))
                 self.check.configure(text=tr("On") if cur else tr("Off"), state="normal" if ok else "disabled")
+            elif self.shown is not None:
+                if self.shown.cget("text") != cur:
+                    self.shown.configure(text=cur)
             elif self.slider is not None:
                 if abs(self.slider.value - float(cur)) > 1e-9 or self.slider.enabled != ok:
                     self.slider.set(float(cur), enabled=ok)

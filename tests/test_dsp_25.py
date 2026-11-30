@@ -28,11 +28,14 @@ from realhires import dspchain as d
 from realhires import eq, player, playerstate
 from realhires.player import ManualOutput, Player
 from test_playback import decoded, int_song, ints, pull_all, rock, song, wait_for
+from test_player_gui import _gui_available, _has_miniaudio, run_script
 
 ROOT = Path(__file__).resolve().parents[1]
 VECTORS = ROOT / "rust" / "crates" / "core" / "tests" / "python_dspchain.json"
 EXAMPLES = ROOT / "docs" / "components"
 needs_ffmpeg = pytest.mark.skipif(shutil.which("ffmpeg") is None, reason="ffmpeg not installed")
+needs_gui = pytest.mark.skipif(not _gui_available(), reason="needs Tkinter and a display")
+needs_miniaudio = pytest.mark.skipif(not _has_miniaudio(), reason="miniaudio not installed")
 RATE = 44100
 
 
@@ -807,3 +810,305 @@ def test_bit_perfect_playback_follows_the_equalizers_rule(tmp_path, bits, rate, 
         "No: The equalizer is on, so the samples are changed. The DSP chain is on, so the samples are changed. "
         f"The device still runs at {khz}.")
     p.close()
+
+
+@needs_ffmpeg
+def test_order_matters_and_each_entry_is_heard_in_the_engine(tmp_path):
+    """The chain runs in the order of its entries (balance, then mono makes both sides alike;
+    mono, then balance does not), and an entry switched off is left out."""
+    a = song(tmp_path / "a.flac", 0.5, seed=3)
+    out = ManualOutput()
+    p = Player(out)
+    p.set_volume(1.0)
+    balance = {"id": "builtin.balance", "on": True, "params": {"balance": -0.8}}
+    mono = {"id": "builtin.mono", "on": True, "params": {}}
+    got = {}
+    for name, chain in (("balance first", [balance, mono]), ("mono first", [mono, balance]),
+                        ("mono off", [dict(mono, on=False), balance])):
+        p.set_dsp(_chain(*chain))
+        p.play(a)
+        got[name], events = pull_all(p, out)
+        assert events[-1] == ("finished", a)
+    assert np.array_equal(got["balance first"][:, 0], got["balance first"][:, 1])
+    assert not np.array_equal(got["mono first"][:, 0], got["mono first"][:, 1])
+    only_balance = decoded(a, extra=("-af", _chain(balance).filter(RATE)))
+    assert np.array_equal(got["mono off"], only_balance)
+    p.close()
+
+
+# ------------------------------------------------------------ the DSP Manager ---
+def _gui_env(tmp_path, language="English", theme="Light"):
+    from test_audio_gui_25 import _env, make_library
+
+    music, songs = make_library(tmp_path, seconds=4)
+    comps = tmp_path / "components"
+    comps.mkdir()
+    shutil.copy(EXAMPLES / "vocal-presence.json", comps / "vocal-presence.json")
+    (comps / "broken.json").write_text("{not json", encoding="utf-8")
+    env = _env(tmp_path, music, language=language, theme=theme)
+    env["REALHIRES_COMPONENTS"] = str(comps)
+    return env, songs
+
+
+GUI_HELPERS = """
+import tkinter as tk
+from realhires import dspchain as d, player_gui, player_dsp, playerstate
+from realhires.i18n import tr, tr_text
+player_gui.messagebox.askyesno = lambda *a, **k: True
+player_dsp.messagebox.askyesno = lambda *a, **k: True
+
+def fail(exc, val, tb):
+    import traceback
+    traceback.print_exception(exc, val, tb)
+    os._exit(1)
+
+def wait(cond, then, timeout=120.0, what="", start=None):
+    start = start or time.monotonic()
+    if cond():
+        return root.after(50, then)
+    assert time.monotonic() - start < timeout, "timed out: " + what
+    root.after(100, lambda: wait(cond, then, timeout, what, start))
+
+def chain_ids():
+    return [e["id"] for e in app.state.dsp["chain"]]
+
+def saved():
+    return playerstate.load().dsp
+
+def click(widget, x, y, release=True):
+    widget.event_generate("<ButtonPress-1>", x=x, y=y)
+    if release:
+        widget.event_generate("<ButtonRelease-1>", x=x, y=y)
+
+def press_button(parent, text):
+    # the PillButton showing `text` among the children of `parent`
+    found = []
+    def walk(w):
+        for c in w.winfo_children():
+            if isinstance(c, player_dsp.PillButton) and c.text == text:
+                found.append(c)
+            walk(c)
+    walk(parent)
+    assert found, text
+    b = found[0]
+    b.event_generate("<ButtonRelease-1>", x=5, y=5)
+    return b
+
+root = tk.Tk()
+root.geometry(os.environ.get("DSP_GEOMETRY", "1024x740+0+0"))  # the CI runners' 1024 x 768 screens
+root.report_callback_exception = fail
+app = player_gui.PlayerApp(root)
+"""
+
+
+@needs_ffmpeg
+@needs_miniaudio
+@needs_gui
+def test_dsp_manager_in_the_player(tmp_path):
+    env, songs = _gui_env(tmp_path)
+    exported = tmp_path / "evening.json"
+    other = tmp_path / "downloads"
+    other.mkdir()
+    shutil.copy(EXAMPLES / "night-mode.json", other / "night.json")
+    (other / "evil.json").write_text(json.dumps(comp("amovie=x=1", cid="ann.evil", name="Evil")), encoding="utf-8")
+    (other / "friend.json").write_text(json.dumps(
+        {"format": d.CHAIN_FORMAT, "version": 1, "name": "From a friend",
+         "chain": [{"id": "builtin.treble", "on": True, "params": {"gain": 6}}, {"id": "nobody.gone"}]}),
+        encoding="utf-8")
+    body = f"""
+S = {json.dumps(songs)}
+EXPORTED, OTHER = {str(exported)!r}, {str(other)!r}
+""" + GUI_HELPERS + """
+def loaded():
+    assert app.components[-1]["id"] == "examples.vocal-presence", [c["id"] for c in app.components]
+    assert [n for n, _ in app.component_problems] == ["broken.json"]
+    app.play_list([app.by_path[S["Loud"]]], 0)
+    wait(lambda: app.engine.position() > 0.2 and app.dsp_filters is not None, playing, what="playing")
+
+def playing():
+    # a right click on the equalizer button opens the DSP Manager
+    app.bar.eq.event_generate("<Button-3>", x=5, y=5)
+    root.update()
+    w = app.dsp_window
+    assert w is not None and w.win.winfo_exists() and w.win.title() == "DSP Manager"
+    sw, sh = w.win.winfo_screenwidth(), w.win.winfo_screenheight()
+    assert w.win.winfo_width() <= sw and w.win.winfo_height() <= sh - 60, (w.win.winfo_width(), w.win.winfo_height())
+    assert not app.state.dsp["on"] and app.engine._dsp is None and w.status.cget("text") == "Off"
+    # Available: the built-in components, then the installed ones; the broken file says why
+    builtin = w.avail.get_children("g:builtin")
+    assert [i[2:] for i in builtin] == [c["id"] for c in d.BUILTIN]
+    assert w.avail.get_children("g:installed") == ("c:examples.vocal-presence",)
+    assert w.problems.cget("text") == "broken.json: " + d.NOT_A_COMPONENT
+    # add Bass boost (choose and Add) and Swap (Return): the chain is on and heard at once
+    w.avail.selection_set("c:builtin.bass"); root.update()
+    assert "Raises the low frequencies." in w.desc.cget("text")
+    press_button(w.win, "Add")
+    w.avail.selection_set("c:builtin.swap"); w.avail.focus_set(); root.update()
+    w.avail.event_generate("<Return>")
+    root.update()
+    assert chain_ids() == ["builtin.bass", "builtin.swap"] and app.state.dsp["on"]
+    assert app.engine._dsp == app.dsp_active() and len(app.engine._dsp) == 2
+    assert saved()["chain"] == app.state.dsp["chain"]
+    assert w.status.cget("text") == "2 active"
+    wait(lambda: app.engine._eq_timer is None, reorder, what="the restart")
+
+def reorder():
+    w = app.dsp_window
+    t = w.active
+    # drag Swap above Bass boost
+    x0, y0, _, h0 = t.bbox("e0")
+    x1, y1, _, h1 = t.bbox("e1")
+    t.event_generate("<ButtonPress-1>", x=x1 + 80, y=y1 + h1 // 2)
+    t.event_generate("<B1-Motion>", x=x0 + 80, y=y0 + h0 // 2)
+    t.event_generate("<ButtonRelease-1>", x=x0 + 80, y=y0 + h0 // 2)
+    root.update()
+    assert chain_ids() == ["builtin.swap", "builtin.bass"], chain_ids()
+    assert [e["id"] for e in saved()["chain"]] == chain_ids()
+    assert app.engine._dsp.filter(44100).endswith("pan=stereo|c0=c1|c1=c0,bass=g=4:f=100:w=0.5")
+    # a click on the On column switches an entry off and on
+    x, y, _, h = t.bbox("e0")
+    click(t, x + 10, y + h // 2)
+    root.update()
+    assert app.state.dsp["chain"][0]["on"] is False and t.set("e0", "on") == "Off"
+    assert len(app.engine._dsp) == 1 and w.status.cget("text") == "1 active"
+    click(t, x + 10, y + h // 2)
+    root.update()
+    assert app.state.dsp["chain"][0]["on"] is True
+    # Up and Down
+    t.selection_set("e1"); root.update()
+    press_button(w.win, "Up")
+    root.update()
+    assert chain_ids() == ["builtin.bass", "builtin.swap"] and w.selected == 0
+    # the parameters of the selected entry: a slider snaps to its step, Reset gives the defaults
+    rows = w.p_rows
+    assert set(rows) == {"gain", "freq"} and w.p_title.cget("text") == "Bass boost"
+    slider, value = rows["gain"]
+    slider.command(9.3, True)
+    root.update()
+    assert app.state.dsp["chain"][0]["params"]["gain"] == 9.5 and value.cget("text") == "9.5 dB"
+    assert "bass=g=9.5:f=100" in app.engine._dsp.filter(44100)
+    press_button(w.win, "Reset")
+    root.update()
+    assert app.state.dsp["chain"][0]["params"] == {"gain": 4.0, "freq": 100.0}
+    # a choice is a menu (the leveller's Response)
+    w.avail.selection_set("c:builtin.leveller"); root.update()
+    w.add_selected(); root.update()
+    box, _ = w.p_rows["speed"]
+    assert box.get() == "Normal" and list(box.cget("values")) == ["Fast", "Normal", "Slow"]
+    box.current(2); box.event_generate("<<ComboboxSelected>>"); root.update()
+    assert app.state.dsp["chain"][2]["params"]["speed"] == 101.0
+    presets()
+
+def presets():
+    w = app.dsp_window
+    assert w.save_preset("Evening") == "Evening" and w.v_preset.get() == "Evening"
+    assert [p["name"] for p in saved()["presets"]] == ["Evening"]
+    assert w.export_chain(EXPORTED) == EXPORTED
+    text = open(EXPORTED, encoding="utf-8").read()
+    assert d.parse_chain(text)[0] == "Evening" and len(d.parse_chain(text)[1]) == 3
+    # another chain, then the preset again
+    w.remove_entry(); w.remove_entry(); root.update()
+    assert len(chain_ids()) == 1
+    w.load_preset("Evening"); root.update()
+    assert chain_ids() == ["builtin.bass", "builtin.swap", "builtin.leveller"]
+    # importing a chain file: kept as a preset (a taken name gets " 2"), loaded; what is missing is said
+    assert w.import_chain(EXPORTED) == "Evening 2"
+    assert w.import_chain(os.path.join(OTHER, "friend.json")) == "From a friend"
+    assert chain_ids() == ["builtin.treble"] and "nobody.gone" in w.note.cget("text")
+    w.v_preset.set("Evening 2"); w.delete_preset(confirm=False)
+    assert [p["name"] for p in saved()["presets"]] == ["Evening", "From a friend"]
+    components()
+
+def components():
+    w = app.dsp_window
+    # importing a component file copies it into the components folder
+    c = w.import_component(os.path.join(OTHER, "night.json"))
+    assert c is not None and os.path.dirname(c["file"]) == os.environ["REALHIRES_COMPONENTS"]
+    # (in file-name order: the copy is called after its id, "examples.night-mode.json")
+    assert w.avail.get_children("g:installed") == ("c:examples.night-mode", "c:examples.vocal-presence")
+    assert w.import_component(os.path.join(OTHER, "evil.json")) is None
+    assert w.note.cget("text").startswith("The FFmpeg filter “amovie” cannot be used")
+    # a component in the chain, then removed: its file is deleted and it leaves the chain
+    w.avail.selection_set("c:examples.night-mode"); root.update()
+    w.add_selected(); root.update()
+    assert chain_ids() == ["builtin.treble", "examples.night-mode"]
+    assert w.remove_component(confirm=False)
+    assert not os.path.exists(c["file"]) and chain_ids() == ["builtin.treble"]
+    opened = []
+    assert w.open_folder(opener=opened.append) == os.environ["REALHIRES_COMPONENTS"] and opened
+    # a component of the chain that is not installed any more is shown, and can be removed
+    app.state.dsp["chain"].append({"id": "nobody.gone", "on": True, "params": {}})
+    w.refresh(); root.update()
+    assert w.active.set("e1", "name") == "nobody.gone (not installed)"
+    w.active.selection_set("e1"); root.update()
+    w.remove_entry(); root.update()
+    # FFmpeg refused the chain: the status line and Playback info's row say so
+    app.engine._dsp_error = "Option not found"
+    w._show_status()
+    assert d.REFUSED in w.status.cget("text")
+    app.engine._dsp_error = ""
+    info()
+
+def info():
+    # Playback info's DSP row: the summary, and DSP Manager… brings the same window
+    app.open_info(); root.update()
+    rows = dict(next(r for s, r in app.info_window.sections if s == tr("Output")))
+    assert rows["DSP"] == "1 active", rows
+    row = app.info_window.controls["dsp"]
+    assert row.shown.cget("text") == "1 active"
+    before = app.dsp_window
+    press_button(row.frame, "DSP Manager…")
+    root.update()
+    assert app.dsp_window is before
+    app.info_window.close()
+    # DSP off: nothing runs, the chain is kept
+    w = app.dsp_window
+    w.v_on.set(False); w._toggle_on(); root.update()
+    assert app.engine._dsp is None and saved()["on"] is False and chain_ids() == ["builtin.treble"]
+    # Esc closes it; Settings → Playback opens it again
+    w.win.event_generate("<<Close>>"); root.update()
+    assert app.dsp_window is None
+    app.show_page("settings", group="Playback"); root.update()
+    press_button(app.pages["settings"], "DSP Manager…")
+    root.update()
+    assert app.dsp_window is not None and app.dsp_window.win.winfo_exists()
+    app.dsp_window.close()
+    print("OK", flush=True)
+    app.quit()
+
+wait(lambda: len(app.tracks) == 3, loaded, what="the library")
+root.mainloop()
+"""
+    run_script(tmp_path, body, env)
+
+
+@needs_ffmpeg
+@needs_miniaudio
+@needs_gui
+def test_dsp_manager_in_japanese(tmp_path):
+    env, songs = _gui_env(tmp_path, language="日本語", theme="Dark")
+    body = GUI_HELPERS + """
+def loaded():
+    w = app.open_dsp()
+    root.update()
+    assert w.win.title() == tr("DSP Manager") != "DSP Manager"
+    sw, sh = w.win.winfo_screenwidth(), w.win.winfo_screenheight()
+    assert w.win.winfo_width() <= sw and w.win.winfo_height() <= sh - 60
+    # the built-in components are translated, the others shown as their authors wrote them
+    names = [w.avail.item(i, "text") for i in w.avail.get_children("g:builtin")]
+    assert names[0] == tr("Crossfeed for headphones") != "Crossfeed for headphones", names
+    assert w.avail.item("c:examples.vocal-presence", "text") == "Vocal presence"
+    w.avail.selection_set("c:builtin.compressor"); root.update()
+    w.add_selected(); root.update()
+    assert w.p_title.cget("text") == tr("Compressor")
+    assert w.status.cget("text") == tr_text("1 active") != "1 active"
+    assert w.problems.cget("text").startswith("broken.json")
+    assert tr_text(d.NOT_A_COMPONENT) in w.problems.cget("text") and d.NOT_A_COMPONENT not in w.problems.cget("text")
+    w.close()
+    print("OK", flush=True)
+    app.quit()
+
+wait(lambda: len(app.tracks) == 3, loaded, what="the library")
+root.mainloop()
+"""
+    run_script(tmp_path, body, env)

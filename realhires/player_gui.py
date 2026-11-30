@@ -56,6 +56,7 @@ from .player_moods import MoodPage, MoodsMixin, MoodsPage  # noqa: E402  (2.4)
 from .player_foryou import MIX_NAMES, ForYouMixin, ForYouPage, MixPage  # noqa: E402  (2.5)
 from .player_jacket import JacketMixin, add_search_menu  # noqa: E402  (2.5)
 from .player_audio import AudioMixin  # noqa: E402  (2.5)
+from .player_dsp import DspMixin  # noqa: E402  (2.5: the DSP chain and the DSP Manager)
 from . import musicbrainz
 from .playqueue import REPEAT_LABELS, REPEAT_MODES, SHUFFLE_LABELS, SHUFFLE_MODES, PlayQueue, SplitMix64
 
@@ -597,7 +598,9 @@ class PlaybackBar(tk.Frame):
         self.queue = IconButton(right, t, "queue", command=app.toggle_up_next, size=32, icon_size=17,
                                 tooltip=lambda: tr("Up Next"))
         self.eq = IconButton(right, t, "eq", command=app.open_eq, size=32, icon_size=17,
-                             tooltip=lambda: tr("Equalizer"))
+                             tooltip=lambda: tr("Equalizer (right-click: DSP Manager)"))
+        for seq in ("<Button-3>", "<Button-2>"):  # 2.5: a right click opens the DSP Manager (Button-2 on macOS)
+            self.eq.bind(seq, lambda e: app.open_dsp())
         self.speaker = IconButton(right, t, "speaker", command=app.toggle_mute, size=30, icon_size=16,
                                   tooltip=lambda: tr("Unmute") if app.state.muted else tr("Mute"))
         self.volume = Slider(right, t, 0.0, 1.0, app.state.volume, command=app.volume_changed, length=90)
@@ -668,7 +671,7 @@ class UpNextPanel(tk.Frame):
 
 
 # ------------------------------------------------------------ the app ---
-class PlayerApp(TabsMixin, PlacesMixin, MoodsMixin, ForYouMixin, JacketMixin, AudioMixin):
+class PlayerApp(TabsMixin, PlacesMixin, MoodsMixin, ForYouMixin, JacketMixin, AudioMixin, DspMixin):
     """The main window (custom tabs, 2.3: TabsMixin in player_tabs.py; where songs were
     played, 2.4: PlacesMixin in player_places.py; moods, 2.4: MoodsMixin in player_moods.py;
     ReplayGain and Playback info's controls, 2.5: AudioMixin in player_audio.py)."""
@@ -692,6 +695,7 @@ class PlayerApp(TabsMixin, PlacesMixin, MoodsMixin, ForYouMixin, JacketMixin, Au
         self.engine.set_eq(self.state.eq)
         self.engine.set_bit_perfect(cfg.bit_perfect)
         self._init_audio(cfg)  # 2.5: ReplayGain, resampling, the output format and dither
+        self._init_dsp()  # 2.5: the DSP chain (player_dsp.py)
         self.covers = CoverCache(root)
         self.q: queue.Queue = queue.Queue()
         self.tracks: List[Track] = []

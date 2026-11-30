@@ -2665,7 +2665,7 @@ class SettingsPage(Page):
                     (tr("Import tab…"), app.import_tab_file),  # 2.3: custom tabs
                     (tr("Open tabs folder"), app.open_tabs_folder)]
         elif self.group == "Playback":
-            acts = [(tr("Equalizer…"), app.open_eq)]
+            acts = [(tr("Equalizer…"), app.open_eq), (tr("DSP Manager…"), app.open_dsp)]  # 2.5: the DSP chain
         elif self.group == "Saved results":
             acts = [(tr("Delete all saved results…"), app.qc.forget_saved)]
             st = app.qc.store.stats() if app.qc.store is not None else None

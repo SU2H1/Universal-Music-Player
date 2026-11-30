@@ -135,7 +135,8 @@ def playing():
     out = rows()
     print("rows", out, flush=True)
     assert list(out) == ["Device", "Output", "Output format", "Dither", "Bit-perfect", "Resampling",
-                         "Resampling quality", "ReplayGain", "Volume", "Equalizer", "Gapless"], list(out)
+                         "Resampling quality", "ReplayGain", "Volume", "Equalizer", "DSP", "Gapless"], list(out)
+    assert out["DSP"] == "Off"  # 2.5 item 11a: the DSP chain's row
     assert out["Device"] == "NULL Playback Device" and out["Output"] == "44.1 kHz, 32-bit float, stereo"
     assert out["Output format"] == "32-bit float" and out["Resampling quality"] == "High"
     assert out["Dither"] == "TPDF. Only used when the output format is 16-, 24- or 32-bit."
@@ -144,7 +145,7 @@ def playing():
     # item 7: these rows are controls
     c = w.controls
     assert set(c) == {"device", "output_format", "dither", "resampler_quality", "replaygain", "volume", "eq",
-                      "gapless"}, set(c)
+                      "dsp", "gapless"}, set(c)
     assert c["replaygain"].var.get() == "Off" and c["output_format"].var.get() == "32-bit float"
     assert [s for _, s in c["replaygain"].choices] == ["Off", "Track", "Album"]
     assert [s for _, s in c["dither"].choices] == ["Off", "TPDF", "Noise shaping"]
@@ -385,7 +386,7 @@ def playing():
     out = rows()
     print("rows", out, flush=True)
     assert list(out) == ["デバイス", "出力", "出力形式", "ディザ", "ビットパーフェクト", "リサンプリング",
-                         "リサンプリング品質", "リプレイゲイン", "音量", "イコライザ", "ギャップレス"], list(out)
+                         "リサンプリング品質", "リプレイゲイン", "音量", "イコライザ", "DSP", "ギャップレス"], list(out)
     assert out["リプレイゲイン"] == "トラックゲイン −6.00 dB（曲のタグから）", out["リプレイゲイン"]
     assert out["出力形式"] == "24ビット" and out["ディザ"] == "TPDF" and out["リサンプリング品質"] == "高"
     assert out["出力"] == "44.1 kHz、24ビット整数、ステレオ", out["出力"]
