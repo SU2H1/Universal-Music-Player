@@ -3135,6 +3135,7 @@ dependencies = [
  "chrono",
  "crc32fast",
  "flate2",
+ "libloading",
  "realfft",
  "rusqlite",
  "rustls",

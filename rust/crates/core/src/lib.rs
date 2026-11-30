@@ -57,6 +57,7 @@ pub mod tagformat;
 pub mod taskbar;
 pub mod themes;
 pub mod verdict;
+pub mod vsthost;
 
 /// The version of Real-Hi-Res this port corresponds to (also written into
 /// saved results).  Kept equal to `realhires.__version__`.

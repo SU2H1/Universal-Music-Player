@@ -57,6 +57,13 @@ pub const NYQUIST_PART: f64 = 0.45;
 pub const GAIN_MAX: f64 = 4.0;
 pub const PAN_GAIN_MAX: f64 = 4.0;
 pub const ECHO_MAX_MS: f64 = 1000.0;
+/// 11c: VST plugins kept, parameter values kept per plugin, characters of a plugin's chunk
+/// (base64), of a plugin's path and of its name
+pub const MAX_VST: usize = 16;
+pub const MAX_VST_PARAMS: usize = 1024;
+pub const MAX_VST_CHUNK: usize = 2_000_000;
+pub const MAX_VST_PATH: usize = 4096;
+pub const MAX_VST_NAME: usize = 64;
 /// What the chain's filter text starts with: 64-bit floats, stereo.
 pub const PREFIX: &str = "aformat=sample_fmts=dbl:channel_layouts=stereo";
 pub const TEMPLATE_CHARS: &str = "abcdefghijklmnopqrstuvwxyz0123456789_.-+*|<=:,{}B";
@@ -1556,14 +1563,96 @@ pub struct DspState {
     pub on: bool,
     pub chain: Vec<Entry>,
     pub presets: Vec<Preset>,
-    /// the VST adapter's list (11c), kept as it is
-    pub vst: Value,
+    /// the VST plugins (11c, `clean_vst()`)
+    pub vst: Vec<VstEntry>,
 }
 
 impl Default for DspState {
     fn default() -> Self {
-        DspState { on: false, chain: vec![], presets: vec![], vst: Value::Array(vec![]) }
+        DspState { on: false, chain: vec![], presets: vec![], vst: vec![] }
     }
+}
+
+/// One VST plugin of `dsp.vst` (11c): its file (as it was given), whether it is on, its
+/// parameter values (0..1), its own chunk as base64 text, its name and vendor, and the size
+/// and modification time (ns) of its program when it was checked (`[]`: not known).
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct VstEntry {
+    pub path: String,
+    pub on: bool,
+    pub params: Vec<f64>,
+    pub chunk: Option<String>,
+    pub name: String,
+    pub vendor: String,
+    pub stamp: Vec<i64>,
+}
+
+impl VstEntry {
+    pub fn to_json(&self) -> Value {
+        Obj::new()
+            .put("path", self.path.as_str())
+            .put("on", self.on)
+            .put("params", Value::Array(self.params.iter().map(|v| Value::Float(*v)).collect()))
+            .put("chunk", match &self.chunk {
+                Some(c) => Value::Str(c.clone()),
+                None => Value::Null,
+            })
+            .put("name", self.name.as_str())
+            .put("vendor", self.vendor.as_str())
+            .put("stamp", Value::Array(self.stamp.iter().map(|v| Value::Int(*v)).collect()))
+            .build()
+    }
+}
+
+fn base64_ok(s: &str) -> bool {
+    let body = s.trim_end_matches('=');
+    s.len() - body.len() <= 2 && body.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'+' || b == b'/')
+}
+
+/// `dsp.vst` as it is kept (Python `clean_vst()`): at most MAX_VST plugins; an entry without
+/// a path is dropped; on unless it says false; the parameter values clamped to 0..1 (anything
+/// else 0); the chunk as base64 text or None; the name and vendor cleaned; the stamp two
+/// whole numbers of at least 0, else empty; other keys dropped.
+pub fn clean_vst(data: Option<&Value>) -> Vec<VstEntry> {
+    let mut out = vec![];
+    let Some(Value::Array(items)) = data else { return out };
+    for e in items {
+        if out.len() >= MAX_VST {
+            break;
+        }
+        if !matches!(e, Value::Object(_)) {
+            continue;
+        }
+        let path = match e.get("path") {
+            Some(Value::Str(p)) if !strip(p).is_empty() && p.chars().count() <= MAX_VST_PATH && !p.contains('\0') => p.clone(),
+            _ => continue,
+        };
+        let mut params = vec![];
+        if let Some(Value::Array(values)) = e.get("params") {
+            for v in values {
+                if params.len() >= MAX_VST_PARAMS {
+                    break;
+                }
+                params.push(number(Some(v)).map(|f| f.clamp(0.0, 1.0)).unwrap_or(0.0));
+            }
+        }
+        let chunk = match e.get("chunk") {
+            Some(Value::Str(c)) if !c.is_empty() && c.chars().count() <= MAX_VST_CHUNK && c.len() % 4 == 0 && base64_ok(c) => Some(c.clone()),
+            _ => None,
+        };
+        let stamp = match e.get("stamp") {
+            Some(Value::Array(st)) if st.len() == 2 && st.iter().all(|x| matches!(x, Value::Int(i) if *i >= 0)) => {
+                st.iter().filter_map(|x| x.as_i64()).collect()
+            }
+            _ => vec![],
+        };
+        let text = |key: &str| match e.get(key) {
+            Some(Value::Str(t)) => clean_text(t, MAX_VST_NAME),
+            _ => String::new(),
+        };
+        out.push(VstEntry { path, on: !matches!(e.get("on"), Some(Value::Bool(false))), params, chunk, name: text("name"), vendor: text("vendor"), stamp });
+    }
+    out
 }
 
 impl DspState {
@@ -1582,7 +1671,7 @@ impl DspState {
                         .collect(),
                 ),
             )
-            .put("vst", self.vst.clone())
+            .put("vst", Value::Array(self.vst.iter().map(VstEntry::to_json).collect()))
             .build()
     }
 
@@ -1656,9 +1745,7 @@ pub fn clean_state(data: Option<&Value>) -> DspState {
             st.presets.push(Preset { name, chain: loose_chain(p.get("chain")) });
         }
     }
-    if let Some(v @ Value::Array(_)) = data.get("vst") {
-        st.vst = v.clone();
-    }
+    st.vst = clean_vst(data.get("vst"));
     st
 }
 
