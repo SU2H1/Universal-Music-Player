@@ -296,6 +296,7 @@ def song_table(page: Page, parent, columns=None, value=None, extra_menu=None, so
         columns = list(prefix) + song_columns(app.state.columns_of(kind))
     kw.setdefault("label_of", lambda r: app.label_of("song", r.path))  # 2.3: the colour label's dot
     kw.setdefault("cell_color", lambda r, key: track_color(page.theme, r, key))
+    kw.setdefault("row_height", app.row_height())  # 2.5: comfortable or compact rows (the layout)
     table = SongList(parent, page.theme, columns or SONG_COLUMNS, value or track_value, sort_value or track_sort,
                      on_heart=lambda r: app.toggle_like(r.path), is_liked=lambda r: app.is_liked(r.path),
                      is_current=lambda r: r.path == app.current, on_context=context,
@@ -1867,7 +1868,10 @@ class NowPlayingPage(Page):
         text = self.app.back_label()
         if text:
             self.back_link.set(text)
-            self.back_link.place(x=16, y=10)
+            # 2.5: with the cover on the right (the layout) the link is at the top left of the
+            # cover's half, clear of the switch above the lyrics
+            right = self.app.cover_right() and self.mode() == "halves"
+            self.back_link.place(relx=0.5 if right else 0.0, x=16, y=10)
             tk.Misc.tkraise(self.back_link)  # (Canvas.tkraise raises canvas items)
         else:
             self.back_link.place_forget()
@@ -1947,7 +1951,7 @@ class NowPlayingPage(Page):
 
     def _raise_back(self) -> None:
         if self.back_link.winfo_manager():
-            tk.Misc.tkraise(self.back_link)
+            self.update_back()  # (its place follows the cover's side, 2.5)
 
     def _place(self) -> None:
         mode = self.mode()
@@ -1971,9 +1975,10 @@ class NowPlayingPage(Page):
         if wide:  # Lyrics only: no cover, the lyrics use the whole page
             self.art.place_forget()
             self.right.place(relx=0, rely=0, relwidth=1, relheight=1, anchor="nw")
-        else:
-            self.art.place(relx=0, rely=0, relwidth=0.5, relheight=1)
-            self.right.place(relx=0.5, rely=0, relwidth=0.5, relheight=1, anchor="nw")
+        else:  # 2.5: the cover on the left or the right (the layout)
+            cover_x = 0.5 if self.app.cover_right() else 0.0
+            self.art.place(relx=cover_x, rely=0, relwidth=0.5, relheight=1)
+            self.right.place(relx=0.5 - cover_x, rely=0, relwidth=0.5, relheight=1, anchor="nw")
         self._raise_back()
         tab = self.app.np_tab
         for pane, on in ((self.lyrics_pane, tab == "lyrics"), (self.upnext_pane, tab == "upnext"),
@@ -2470,6 +2475,7 @@ class SettingsPage(Page):
             w.destroy()
         t.prune()
         self.help_labels, self.vars, self.boxes, self.restart_note = {}, {}, {}, None
+        self.layout_box = None  # 2.5: the Layout section (Appearance)
         box = frame(self.inner, t)
         box.pack(fill="both", expand=True, padx=28, pady=(6, 24))
         label(box, t, tr(self.group), "h1").pack(anchor="w", pady=(0, 10))
@@ -2562,6 +2568,10 @@ class SettingsPage(Page):
             self.theme_editor.pack(anchor="w", fill="x", pady=(12, 0))
         if name == "location_server":  # 2.4: what is sent, the lookup, Forget play locations…
             self.app.places_settings_rows(self, row)
+        if name == "library_layout":  # 2.5: Settings → Appearance → Layout
+            from .player_layout import layout_section
+
+            layout_section(self, parent)
 
     def _language_note(self, parent, value: str) -> None:
         """Another language than the one the app runs in was chosen: it is used after a

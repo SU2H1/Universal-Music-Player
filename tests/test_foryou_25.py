@@ -356,10 +356,12 @@ S = {json.dumps(lib["songs"])}
 """ + HELPERS + """
 def loaded():
     assert len(app.tracks) == 11
-    # the sidebar's Playlists section starts with For You, the Library page has it after Playlists
+    # the sidebar's Playlists section starts with Playlists and For You (2.5: as in the Rust app),
+    # the Library page has it after Playlists
     items = app.sidebar.items()
     keys = [k for k, _, _ in items]
-    assert keys[keys.index("foryou") - 1] == "head" and keys[keys.index("foryou") + 1] == "liked", keys
+    assert keys[keys.index("foryou") - 1] == "playlists" and keys[keys.index("foryou") - 2] == "head", keys
+    assert keys[keys.index("foryou") + 1] == "liked", keys
     assert ("foryou", "For You", "sparkle") in items
     page = app.page("library")
     entries = page.entries()

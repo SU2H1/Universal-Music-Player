@@ -57,6 +57,8 @@ from .player_foryou import MIX_NAMES, ForYouMixin, ForYouPage, MixPage  # noqa: 
 from .player_jacket import JacketMixin, add_search_menu  # noqa: E402  (2.5)
 from .player_audio import AudioMixin  # noqa: E402  (2.5)
 from .player_dsp import DspMixin  # noqa: E402  (2.5: the DSP chain and the DSP Manager)
+from .player_layout import LayoutMixin  # noqa: E402  (2.5: a layout of your own)
+from . import layout as layout_mod  # noqa: E402
 from . import musicbrainz
 from .playqueue import REPEAT_LABELS, REPEAT_MODES, SHUFFLE_LABELS, SHUFFLE_MODES, PlayQueue, SplitMix64
 
@@ -143,7 +145,9 @@ class Sidebar(tk.Frame):
     "Playlists": Liked Songs, Disliked Songs, the playlists and New Playlist…;
     "Tabs" (2.3): the custom tabs and New Tab… (a right click on a tab: its menu);
     "History": Recently Played, Recently Added, Your Stats; at the bottom Quality
-    Check and Settings (FOOT)."""
+    Check and Settings (FOOT).  2.5: the entries, their order and the width follow the
+    layout (`layout.shown_sidebar()`, player_layout.py); a right click anywhere offers
+    Customize Layout…."""
 
     WIDTH = 220
     ROW, HEAD = 28, 26
@@ -157,10 +161,10 @@ class Sidebar(tk.Frame):
     FOOT = [("quality", N_("Quality Check"), "check"), ("settings", N_("Settings"), "gear")]
     PLAYLISTS = [("foryou", N_("For You"), "sparkle"),  # 2.5
                  ("liked", N_("Liked Songs"), "heart"), ("disliked", N_("Disliked Songs"), "thumbs_down")]
-    PAGES = {"library"} | {k for k, _, _ in LIBRARY + PLAYLISTS + HISTORY} | {k for k, _, _ in FOOT}
+    PAGES = {"library", "playlists"} | {k for k, _, _ in LIBRARY + PLAYLISTS + HISTORY} | {k for k, _, _ in FOOT}
 
     def __init__(self, master, app: "PlayerApp"):
-        super().__init__(master, width=self.WIDTH, bd=0, highlightthickness=0)
+        super().__init__(master, width=app.state.layout["sidebar_width"], bd=0, highlightthickness=0)
         self.app, t = app, app.theme
         t.reg(self, bg="sidebar")
         self.pack_propagate(False)
@@ -186,13 +190,15 @@ class Sidebar(tk.Frame):
         t.reg(bottom, bg="sidebar")
         bottom.pack(side="bottom", fill="x", padx=8, pady=(0, 10))
         self.status = tk.Label(bottom, text="", font=t.f("small"), anchor="w", justify="left",
-                               wraplength=self.WIDTH - 32, bd=0)
+                               wraplength=app.state.layout["sidebar_width"] - 32, bd=0)
         t.reg(self.status, bg="sidebar", fg="text2")
         self.status.pack(side="bottom", fill="x", padx=10, pady=(6, 0))
-        self.foot = tk.Canvas(bottom, height=self.ROW * len(self.FOOT) + 4, highlightthickness=0, bd=0)
+        self.foot = tk.Canvas(bottom, height=self.ROW * len(self.foot_items()) + 4, highlightthickness=0, bd=0)
         t.reg(self.foot, bg="sidebar")
         self.foot.pack(side="bottom", fill="x")
         self.foot.bind("<Button-1>", lambda e: self._foot_click(e.y))
+        for seq in ("<Button-3>", "<Button-2>"):  # 2.5: Customize Layout…
+            self.foot.bind(seq, lambda e: self._show_menu(self.app.sidebar_menu(self._foot_key(e.y)), e))
         self.foot.bind("<Motion>", lambda e: self._hover(self._foot_key(e.y)))
         self.foot.bind("<Leave>", lambda e: self._hover(None))
         # the pages (scrolls when there are many playlists)
@@ -246,15 +252,35 @@ class Sidebar(tk.Frame):
 
     # ---- items ----------------------------------------------------------
     def items(self) -> List[tuple]:
-        lists = [(f"playlist:{p['id']}", p["name"], "playlist") for p in self.app.state.playlists]
-        tabs = [(f"tab:{t['name']}", t["name"], "filter") for t in self.app.tabs]
-        library = [(k, tr(text), icon) for k, text, icon in self.LIBRARY]
-        history = [(k, tr(text), icon) for k, text, icon in self.HISTORY]
-        return ([("library", tr("Library"), "library"), ("head", tr("Library"), "")] + library
-                + [("head", tr("Playlists"), "")] + [(k, tr(text), icon) for k, text, icon in self.PLAYLISTS]
-                + lists
-                + [("new_playlist", tr("New Playlist…"), "plus"), ("head", tr("Tabs"), "")] + tabs
-                + [("new_tab", tr("New Tab…"), "plus"), ("head", tr("History"), "")] + history)
+        """The rows of the list as the layout arranges them (2.5): (key, name, icon), a
+        heading as ("head", name, "")."""
+        app = self.app
+        out = []
+        for key in layout_mod.shown_sidebar(app.state.layout, app.sidebar_available()):
+            if layout_mod.is_heading(key):
+                out.append(("head", tr(layout_mod.entry_name(key)), ""))
+            else:
+                out.append((key, app.entry_label(key), app.entry_icon(key)))
+        return out
+
+    def foot_items(self) -> List[tuple]:
+        """Quality Check (unless the layout hides it) and Settings."""
+        return [(k, name, self.app.entry_icon(k)) for k, name in layout_mod.FOOT
+                if k in layout_mod.shown_foot(self.app.state.layout)]
+
+    def set_width(self, width: int) -> None:
+        if int(self.cget("width")) != width:
+            self.configure(width=width)
+            self.status.configure(wraplength=width - 32)
+
+    def layout_changed(self) -> None:
+        """The layout's entries changed: the foot's height and the rows again."""
+        self.foot.configure(height=self.ROW * len(self.foot_items()) + 4)
+        self.redraw()
+
+    def _show_menu(self, menu: tk.Menu, e) -> None:
+        self.app.last_sidebar_menu = menu
+        menu.tk_popup(e.x_root, e.y_root)
 
     def _rows(self):
         rows, y = [], 2
@@ -292,12 +318,9 @@ class Sidebar(tk.Frame):
 
     def _context(self, e) -> None:
         """Right click on a playlist or a tab: its menu (2.3: Play, Shuffle, Rename…, Delete…,
-        Colour Label; Edit Tab…, Export Tab…, Delete Tab…, Colour Label)."""
-        key = self._key_at(self.nav.canvasy(e.y))
-        if key and key.startswith("playlist:"):
-            self.app.playlist_menu(key.split(":", 1)[1]).tk_popup(e.x_root, e.y_root)
-        elif key and key.startswith("tab:"):
-            self.app.tab_menu(key[4:]).tk_popup(e.x_root, e.y_root)
+        Colour Label; Edit Tab…, Export Tab…, Delete Tab…, Colour Label); 2.5: with
+        Customize Layout… at its end, and anywhere else Customize Layout… alone."""
+        self._show_menu(self.app.sidebar_menu(self._key_at(self.nav.canvasy(e.y))), e)
 
     def label_of(self, key: str) -> Optional[str]:
         """The colour label of a sidebar entry (playlists and tabs; 2.3), drawn after its name."""
@@ -309,7 +332,8 @@ class Sidebar(tk.Frame):
 
     def _foot_key(self, y: float) -> Optional[str]:
         i = int((y - 2) // self.ROW)
-        return self.FOOT[i][0] if 0 <= i < len(self.FOOT) and y >= 2 else None
+        foot = self.foot_items()
+        return foot[i][0] if 0 <= i < len(foot) and y >= 2 else None
 
     def _foot_click(self, y: float) -> None:
         key = self._foot_key(y)
@@ -336,6 +360,7 @@ class Sidebar(tk.Frame):
 
     def redraw(self) -> None:
         t, c = self.app.theme, self.nav
+        self.app.layout_sidebar_redrawn()  # 2.5: the Customize Layout window follows new playlists and tabs
         c.delete("all")
         W = c.winfo_width()
         if W > 1:
@@ -350,7 +375,7 @@ class Sidebar(tk.Frame):
         f = self.foot
         f.delete("all")
         if f.winfo_width() > 1:
-            for i, (key, text, icon) in enumerate(self.FOOT):
+            for i, (key, text, icon) in enumerate(self.foot_items()):
                 self._item(f, key, tr(text), icon, 2 + i * self.ROW, self.ROW, f.winfo_width())
 
     def set_status(self, text: str) -> None:
@@ -671,7 +696,7 @@ class UpNextPanel(tk.Frame):
 
 
 # ------------------------------------------------------------ the app ---
-class PlayerApp(TabsMixin, PlacesMixin, MoodsMixin, ForYouMixin, JacketMixin, AudioMixin, DspMixin):
+class PlayerApp(TabsMixin, PlacesMixin, MoodsMixin, ForYouMixin, JacketMixin, AudioMixin, DspMixin, LayoutMixin):
     """The main window (custom tabs, 2.3: TabsMixin in player_tabs.py; where songs were
     played, 2.4: PlacesMixin in player_places.py; moods, 2.4: MoodsMixin in player_moods.py;
     ReplayGain and Playback info's controls, 2.5: AudioMixin in player_audio.py)."""
@@ -761,6 +786,8 @@ class PlayerApp(TabsMixin, PlacesMixin, MoodsMixin, ForYouMixin, JacketMixin, Au
         self.url_opener: Callable[[str], None] = gui.open_url  # how web pages are opened (tests record them, 2.3)
         self.clipboard_reader: Optional[Callable[[], str]] = None  # the clipboard's text (tests set a fake)
         self._init_tabs()  # 2.3: the tabs folder, read before the sidebar is drawn
+        self._init_layout()  # 2.5: a layout of your own (player_layout.py)
+        self.last_sidebar_menu: Optional[tk.Menu] = None  # the sidebar's right-click menu shown last
         self._init_moods()  # 2.4: the moods analysed before, from library.sqlite
         self._build()
         self.qc = QualityCheck(root, self, parent=self.pages["quality"], initial=initial, cfg=cfg)
@@ -773,7 +800,10 @@ class PlayerApp(TabsMixin, PlacesMixin, MoodsMixin, ForYouMixin, JacketMixin, Au
             self.set_tracks(self.lib.tracks())
         except Exception as exc:  # noqa: BLE001 - a broken index must not stop the app
             self.sidebar.set_status(tr("The library index could not be read: {error}", error=exc))
-        self.show_page("quality" if initial else "library")
+        if initial:
+            self.show_page("quality")
+        else:
+            self.open_start_page()  # 2.5: Library, the page open last or a chosen entry (the layout)
         if self.cfg.library_folders:
             self.refresh_library(then_check=self.cfg.scan_library_on_start)
         self._init_places()  # 2.4: the place the plays are stored with
@@ -788,15 +818,16 @@ class PlayerApp(TabsMixin, PlacesMixin, MoodsMixin, ForYouMixin, JacketMixin, Au
     def _build(self) -> None:
         t = self.theme
         self.sidebar = Sidebar(self.root, self)
-        self.sidebar.pack(side="left", fill="y")
-        frame(self.root, t, bg="sep", width=1).pack(side="left", fill="y")
-        main = frame(self.root, t)
-        main.pack(side="left", fill="both", expand=True)
+        # 2.5: the sidebar on the left or the right with its edge to drag, the playback bar at the
+        # top or the bottom (player_layout.py: place_sidebar(), place_bar())
+        self.sidebar_grip = self.make_sidebar_grip()
+        self.sidebar_sep = frame(self.root, t, bg="sep", width=1)
+        main = self.main = frame(self.root, t)
         self.bar = PlaybackBar(main, self)
-        self.bar.pack(side="top", fill="x")
-        frame(main, t, bg="sep", height=1).pack(side="top", fill="x")
-        body = frame(main, t)
-        body.pack(side="top", fill="both", expand=True)
+        self.bar_sep = frame(main, t, bg="sep", height=1)
+        body = self.body = frame(main, t)
+        self.place_sidebar()
+        self.place_bar()
         self.content = frame(body, t)
         self.content.pack(side="left", fill="both", expand=True)
         self.content.rowconfigure(0, weight=1)
@@ -960,6 +991,7 @@ class PlayerApp(TabsMixin, PlacesMixin, MoodsMixin, ForYouMixin, JacketMixin, Au
         else:
             side = {"mood": "moods", "foryou_mix": "foryou"}.get(name, name)  # a card's page: its section
             self.sidebar.select(side if side in Sidebar.PAGES else None)
+        self.remember_page(name)  # 2.5: the page open last (a start page of the layout)
         self.bar.update_controls()
 
     def _page_args(self) -> dict:

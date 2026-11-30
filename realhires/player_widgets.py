@@ -598,6 +598,13 @@ class SongList(tk.Frame):
             else:
                 c.create_text(x, mid, text=text, anchor="w", fill=color, font=body, tags=tags)
 
+    def set_row_height(self, height: int) -> None:
+        """Comfortable or compact rows (2.5, the layout): the first row shown stays first."""
+        if height != self.rh and height > 0:
+            self.top = self.top / self.rh * height
+            self.rh = height
+            self.redraw()
+
     def _visible_range(self, H: int) -> Tuple[int, int]:
         first = int(self.top // self.rh)
         return first, min(len(self.rows), int((self.top + H) // self.rh) + 2)

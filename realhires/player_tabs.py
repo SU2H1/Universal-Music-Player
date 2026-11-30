@@ -140,6 +140,7 @@ class TabsMixin:
         return next((t for t in self.tabs if t.get("file") == saved["file"]), saved)
 
     def _tab_renamed(self: "PlayerApp", old: str, new: str) -> None:
+        self.layout_tab_renamed(old, new)  # 2.5: its place in the layout follows the name
         color = self.label_of("tab", old)  # the colour label follows the name (2.3)
         if color and old != new:
             self.state.set_label("tab", new, color)

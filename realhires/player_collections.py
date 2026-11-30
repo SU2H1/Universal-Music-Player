@@ -11,6 +11,7 @@ from tkinter import ttk
 from typing import Callable, Dict, List, Optional, Tuple
 
 from . import i18n, musiclib, player_stats, stats
+from . import layout as layout_mod  # 2.5: the Library page's entries follow the layout
 from . import settings as settings_mod
 from .i18n import N_, tr, tr_name, tr_text
 from .musiclib import Track
@@ -166,10 +167,12 @@ class LibraryPage(Page):
 
     def entries(self) -> List[Tuple[str, str, str, str, Callable[[], None]]]:
         """The page's entries in their order, as (key, name shown, icon, count, open): the
-        fifteen of TILES, then the entries that come after them (more_entries())."""
+        fifteen of TILES, then the entries that come after them (more_entries()); 2.5: those
+        the layout shows, in its order (`layout.shown_library()`)."""
         out = [(key, tr(name), icon, self.counts.get(key, ""), lambda key=key: self.app.show_page(key))
                for key, name, icon in TILES]
-        return out + self.more_entries()
+        by_key = {e[0]: e for e in out + self.more_entries()}
+        return [by_key[k] for k in layout_mod.shown_library(self.app.state.layout, list(by_key)) if k in by_key]
 
     def more_entries(self) -> List[Tuple[str, str, str, str, Callable[[], None]]]:
         """Entries after the fifteen: the custom tabs (2.3), with their songs."""
@@ -197,7 +200,7 @@ class LibraryPage(Page):
         m = self.MARGIN
         cols = max(1, int((W - 2 * m + self.GAP) // (self.TILE_W + self.GAP)))
         if i18n.language() != "en":  # fewer, wider tiles rather than cut names (Japanese names are longer)
-            widest = max(t.f("tile").measure(e[1]) for e in entries)
+            widest = max((t.f("tile").measure(e[1]) for e in entries), default=0)
             while cols > 1 and (W - 2 * m - (cols - 1) * self.GAP) / cols - 66 < widest:
                 cols -= 1
         tw = (W - 2 * m - (cols - 1) * self.GAP) / cols

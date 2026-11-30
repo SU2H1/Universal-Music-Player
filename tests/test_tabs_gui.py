@@ -270,7 +270,7 @@ def by_hand():
         side_click("tab:Short", "<Button-3>")
         m = app.last_menu
         assert [m.entrycget(i, "label") for i in range(m.index("end") + 1) if m.type(i) != "separator"] == [
-            "Edit Tab…", "Export Tab…", "Delete Tab…", "Colour Label"]
+            "Edit Tab…", "Export Tab…", "Delete Tab…", "Colour Label", "Customize Layout…"]  # 2.5: the layout
         m.unpost()
     print("OK")
     root.destroy()

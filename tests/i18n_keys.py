@@ -48,6 +48,7 @@ PY_FILES += ["realhires/player_audio.py"]  # 2.5: Playback info's controls, Repl
 PY_FILES += ["realhires/player_tagtools.py"]  # 2.5: Tag Tools
 PY_FILES += ["realhires/taskbar.py"]  # 2.5: the Windows taskbar's tooltips (the playback bar's)
 PY_FILES += ["realhires/player_dsp.py"]  # 2.5: the DSP Manager
+PY_FILES += ["realhires/player_layout.py"]  # 2.5: a layout of your own
 RUST_DIR = "rust/crates/gui/src"
 TR_NAMES = {"tr", "N_"}
 CATALOG = os.path.join(ROOT, "realhires", "assets", "lang", "ja.json")
@@ -223,6 +224,18 @@ def core_keys() -> Dict[str, List[str]]:
                 add(ch["label"], "dspchain.BUILTIN choices")
     for v in dspchain.FIXED_MESSAGES:
         add(v, "dspchain.FIXED_MESSAGES")
+    # 2.5: a layout of your own (the entries' names, the choices and the fixed messages of the
+    # layout files; the export's error is a pattern)
+    from realhires import layout as layout_mod
+
+    for _, name in layout_mod.SIDEBAR + layout_mod.FOOT + layout_mod.LIBRARY:
+        add(name, "layout entries")
+    for table in (layout_mod.SIDE_LABELS, layout_mod.BAR_LABELS, layout_mod.COVER_LABELS, layout_mod.ROW_LABELS):
+        for v in table.values():
+            add(v, "layout choices")
+    add(layout_mod.START_LAST_LABEL, "layout.START_LAST_LABEL")
+    for v in layout_mod.FIXED_MESSAGES:
+        add(v, "layout.FIXED_MESSAGES")
     for name in i18n.PLACEHOLDER_NAMES:
         add(name, "i18n.PLACEHOLDER_NAMES")
     for v in i18n.VERDICT_NAMES:
