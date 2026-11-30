@@ -281,6 +281,22 @@ impl Player {
         }
     }
 
+    /// 2.5: files were renamed (Tag Tools): their moods follow them to the new paths
+    /// (the table in library.sqlite followed already).
+    pub fn moods_renamed(&mut self, pairs: &[(String, String)]) {
+        if !pairs.iter().any(|(old, _)| self.moods.map.contains_key(old)) {
+            return;
+        }
+        let mut map = (*self.moods.map).clone();
+        for (old, new) in pairs {
+            if let Some(m) = map.remove(old) {
+                map.insert(new.clone(), m);
+            }
+        }
+        self.moods.map = Arc::new(map);
+        self.moods_changed();
+    }
+
     /// New results: the pages, the song lists, the tabs and Details show them.
     fn moods_changed(&mut self) {
         self.moods.gen += 1;

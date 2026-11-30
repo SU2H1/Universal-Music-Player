@@ -1161,15 +1161,19 @@ pub fn move_file(src: &str, dst: &str) -> std::io::Result<()> {
 /// a new name.  A file is never replaced; the song that plays (`playing()`, asked again
 /// for each file) is left alone; a song's lyrics files follow it, and when one of them
 /// cannot follow, everything of that song is put back as it was.  What the library
-/// keeps under the path follows through `Library::rename_path()`; the caller carries
-/// the player state (`PlayerState::rename_path()`).
+/// keeps under the path (the index, the play history, the moods, the loudness…) follows
+/// through `Library::rename_path()`, and with `cfg` the saved quality check results
+/// through `ResultStore::rename_path()`; the caller carries the player state
+/// (`PlayerState::rename_path()`).
 pub fn rename_files(
     plans: &[FilePlan],
     mut progress: impl FnMut(usize, usize, &str),
     playing: &dyn Fn() -> String,
+    cfg: Option<&Settings>,
 ) -> Vec<RenameOutcome> {
     let todo: Vec<&FilePlan> = plans.iter().filter(|p| !p.new_path.is_empty()).collect();
     let lib = crate::musiclib::Library::open(None).ok();
+    let results = cfg.and_then(crate::store::open_store);
     let mut out: Vec<RenameOutcome> = vec![];
     for (i, p) in todo.iter().enumerate() {
         progress(i, todo.len(), &p.path);
@@ -1219,9 +1223,12 @@ pub fn rename_files(
                 out.push(fail(if left.contains(&p.new_path) { &p.new_path } else { &p.path }, message));
             }
         }
-        if let (Some(lib), Some(last)) = (&lib, out.last()) {
-            if last.new_path != p.path {
+        if out.last().is_some_and(|last| last.new_path != p.path) {
+            if let Some(lib) = &lib {
                 lib.rename_path(&p.path, &p.new_path);
+            }
+            if let Some(results) = &results {
+                results.rename_path(&p.path, &p.new_path);
             }
         }
     }
@@ -1265,6 +1272,26 @@ pub const VORBIS_EXTS: [&str; 4] = [".flac", ".ogg", ".oga", ".opus"];
 pub const ID3_NOTE: &str = "In MP3 files the free fields (TXXX) can be added, changed and removed here; the other \
                             frames are shown as they are.";
 pub const PROTECTED_NOTE: &str = "Pictures and lyrics are changed with Change Cover… and Get lyrics….";
+
+/// The ID3 frames that hold the fields of Properties: the All Tags view names them beside
+/// their id (Python `ID3_FIELDS`).
+pub const ID3_FIELDS: [(&str, &str); 10] = [
+    ("TIT2", "title"),
+    ("TPE1", "artist"),
+    ("TALB", "album"),
+    ("TPE2", "album_artist"),
+    ("TCON", "genre"),
+    ("TDRC", "date"),
+    ("TYER", "date"),
+    ("TRCK", "track"),
+    ("TPOS", "disc"),
+    ("TCOM", "composer"),
+];
+
+/// The field of Properties an ID3 frame holds ("TIT2" → "title").
+pub fn id3_field(id: &str) -> Option<&'static str> {
+    ID3_FIELDS.iter().find(|(f, _)| *f == id).map(|(_, field)| *field)
+}
 
 fn protected(name: &str) -> Option<&'static str> {
     match name {

@@ -319,6 +319,21 @@ class ResultStore:
             self._rollback()
             return 0
 
+    def rename_path(self, old: str, new: str) -> int:
+        """The app renamed the file (2.5, Tag Tools): its saved results follow it to the new
+        path, under every settings key (a result another file left under the new path gives
+        way).  Returns the number of rows moved."""
+        old, new = os.path.abspath(old), os.path.abspath(new)
+        if old == new:
+            return 0
+        try:
+            cur = self.db.execute("UPDATE OR REPLACE results SET path=? WHERE path=?", (new, old))
+            self.db.commit()
+            return cur.rowcount
+        except sqlite3.Error:
+            self._rollback()
+            return 0
+
     def put_plot(self, path: str, skey: str, plot: dict) -> None:
         """Add graphs to a saved result (they were drawn later, on demand)."""
         if not plot or self.graphs_limit <= 0:

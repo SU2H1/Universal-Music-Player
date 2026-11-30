@@ -1607,7 +1607,7 @@
   "Examples": "例",
   "Fields: {fields}. Put a / between folder names and the file's name, as in %artist%/%album%/%track% %title%.": "フィールド：{fields}。フォルダ名とファイル名の間には / を入れます（例：%artist%/%album%/%track% %title%）。",
   "Fields: {fields}. Functions: {functions}. Write %% for a percent sign, and put other signs between apostrophes.": "フィールド：{fields}。関数：{functions}。パーセント記号は %% と書き、ほかの記号はアポストロフィで囲みます。",
-  "A file keeps its folder and its extension, its lyrics files (.lrc, .txt) follow it, a name that is taken gets “ (2)”, and the song that is playing is left alone.": "ファイルのフォルダと拡張子は変わらず、歌詞ファイル（.lrc、.txt）も一緒に名前が変わります。すでに使われている名前には「 (2)」が付き、再生中の曲は変更されません。",
+  "A file keeps its folder and its extension, its lyrics files (.lrc, .txt) follow it, a name that is taken gets “ (2)”, and the song that is playing is left alone.": "ファイルのフォルダと拡張子は変わらず、歌詞ファイル（.lrc、.txt）も一緒に名前が変わります。すでに使われている名前には末尾に「(2)」が付き、再生中の曲は変更されません。",
   "The songs are numbered in the order of the list below.": "曲には下のリストの順に番号が付きます。",
   "Title Case gives every word a capital; Sentence case only the first. Words written all in capitals (USA) stay as they are unless the whole text is.": "「各単語の先頭を大文字」ではすべての単語の先頭が、「文頭のみ大文字」では最初の単語だけが大文字になります。すべて大文字の単語（USA）は、テキスト全体が大文字でない限りそのままです。",
   "Title Case": "各単語の先頭を大文字",
@@ -1937,6 +1937,7 @@
   "{ext} files are written through FFmpeg, which keeps only the usual fields, so their tags are shown here but cannot be changed.": "{ext}ファイルはFFmpegを通して書き込まれ、FFmpegは一般的な項目しか保持しないため、タグはここに表示されますが変更はできません。",
   "The tags of this file cannot be changed here: {error}": "このファイルのタグはここでは変更できません：{error}",
   "The tags of this file could not be read: {error}": "このファイルのタグを読み込めませんでした：{error}",
-  "The tags of {file} could not be saved: {error}": "{file}のタグを保存できませんでした：{error}"
+  "The tags of {file} could not be saved: {error}": "{file}のタグを保存できませんでした：{error}",
+  "The information in {ext} files cannot be changed here, because FFmpeg can read them but not write them.": "{ext}ファイルの情報はここでは変更できません。FFmpegは読み込めますが書き込めないためです。"
  }
 }

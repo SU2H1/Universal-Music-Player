@@ -12,9 +12,10 @@
 //! does not stop the others.  The window stays open for the next operation.
 //!
 //! Renamed files take what the app keeps under their path along: the library index, the
-//! play history and the moods in the thread (`Library::rename_path()`), and the likes,
-//! dislikes, playlists, colour labels, the last song and the queue here
-//! (`paths_renamed()`).
+//! play history, the moods and the loudness (`Library::rename_path()`) and the saved
+//! quality check results (`ResultStore::rename_path()`) in the thread, and the likes,
+//! dislikes, playlists, colour labels, the last song, the queue and the moods and loudness
+//! the player holds in memory here (`paths_renamed()`).
 //!
 //! **All Tags…** (a button in the Properties window of one song) lists every tag the
 //! file holds (`tagformat::read_all_tags()`); in FLAC, Ogg and Opus files every field,
@@ -58,6 +59,9 @@ pub const RENAME_PRESETS: [&str; 5] = [
 ];
 /// Find and replace → In: all text fields.
 pub const ALL_TEXT: &str = "all";
+/// Set a field from a pattern: the field it starts with (the spec's example, Album artist ←
+/// %artist%, rather than overwriting every title).
+pub const SET_FIELD: &str = "album_artist";
 /// Rows the preview draws; the rest is counted.
 pub const MAX_ROWS: usize = 600;
 /// Sentences of the summary after Apply.
@@ -126,7 +130,7 @@ impl Default for Options {
         Options {
             op: OPS[0],
             names_pattern: NAME_PRESETS[0].into(),
-            set_field: tagedit::FIELDS[0].into(),
+            set_field: SET_FIELD.into(),
             set_pattern: SET_PRESETS[0].into(),
             replace_in: ALL_TEXT.into(),
             find: String::new(),
@@ -359,7 +363,7 @@ impl TagTools {
                 pctx.request_repaint();
             };
             let msg = if rename {
-                Msg::Renamed(tf::rename_files(&plans, progress, &|| playing.lock().map(|p| p.clone()).unwrap_or_default()))
+                Msg::Renamed(tf::rename_files(&plans, progress, &|| playing.lock().map(|p| p.clone()).unwrap_or_default(), Some(&cfg)))
             } else {
                 Msg::Tags(tf::apply_tags(&plans, Some(&cfg), progress))
             };
@@ -750,8 +754,9 @@ impl TagTools {
     }
 }
 
-/// Files were renamed: the likes, dislikes, playlists, colour labels, the last song and
-/// the queue follow them, and the library is read again (its index knows the new paths).
+/// Files were renamed: the likes, dislikes, playlists, colour labels, the last song, the
+/// queue, and the moods and loudness kept in memory follow them, the caches of the play
+/// history are made again, and the library is read again (its index knows the new paths).
 pub fn paths_renamed(p: &mut Player, pairs: &[(String, String)]) {
     if pairs.is_empty() {
         return;
@@ -773,6 +778,12 @@ pub fn paths_renamed(p: &mut Player, pairs: &[(String, String)]) {
         p.likes_gen += 1;
         p.save_state();
     }
+    if p.queue.is_some() && !p.playing_path().is_empty() {
+        p.update_next(); // the engine may hold the song that follows gaplessly under its old path
+    }
+    p.moods_renamed(pairs);
+    p.loudness_renamed(pairs);
+    p.history_gen += 1; // Recently Played, Your Stats, Most Played and For You read the history again
     request_update(p);
 }
 
@@ -1028,6 +1039,15 @@ impl AllTagsWin {
         true
     }
 
+    /// What a row's name cell shows: an MP3 frame that holds a field of Properties gets the
+    /// field's name beside its id ("TIT2 (Title)").
+    pub fn shown_name(&self, row: &WorkRow) -> String {
+        match tf::id3_field(&row.name).filter(|_| self.kind() == "id3") {
+            Some(field) => format!("{} ({})", row.name, i18n::tr(tagedit::label(field))),
+            None => row.name.clone(),
+        }
+    }
+
     /// What a row's value cell shows.
     pub fn shown_value(row: &WorkRow) -> String {
         match row.kind {
@@ -1180,7 +1200,7 @@ impl AllTagsWin {
                             ui.painter().rect_filled(rect, CornerRadius::same(4), pal.zebra);
                         }
                         let color = if row.free { pal.text } else { pal.secondary };
-                        let g = elided(ui, &row.name, look::text(12.5), color, name_w - 10.0);
+                        let g = elided(ui, &self.shown_name(row), look::text(12.5), color, name_w - 10.0);
                         ui.painter_at(rect).galley(pos2(rect.left() + 4.0, rect.center().y - g.size().y / 2.0), g, color);
                         let g = elided(ui, &Self::shown_value(row), look::text(12.5), color, w - name_w - 10.0);
                         ui.painter_at(rect).galley(pos2(rect.left() + name_w + 4.0, rect.center().y - g.size().y / 2.0), g, color);
@@ -1432,7 +1452,7 @@ mod tests {
         let shown = placed(&ctx, &mut p);
         let (items, after) = menu_at(&ctx, &mut p, lowest(&shown, "First Light").center());
         let at = items.iter().position(|t| t == "Tag Tools…").unwrap_or_else(|| panic!("{items:?}"));
-        assert_eq!(items[at - 1], "Change Cover…", "{items:?}");
+        assert_eq!(items[at - 2..at], ["Change Cover…", "Search Cover Online"], "{items:?}");
         click(&ctx, &mut p, last(&after, "Tag Tools…").center());
         assert_eq!(tools(&mut p).own, vec![light.clone()]);
         assert_eq!(tools(&mut p).listed.as_ref().map(Vec::len), Some(4), "the album page's list");
@@ -1566,6 +1586,27 @@ mod tests {
         p.toggle_like(&glacier);
         let pid = p.new_playlist("Road", &[glacier.clone(), light.clone()]);
         p.set_label("song", &glacier, Some("#34c759"));
+        // a play, the mood, the loudness and a saved quality check result of Midnight Sun
+        let (size, mtime) = realhires::store::stat(&sun).unwrap();
+        let sun_track = p.lib.track(&sun).unwrap().clone();
+        let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_secs_f64();
+        assert!(p.history.as_ref().unwrap().add_play(&sun_track, now - 600.0, 60.0));
+        p.history_gen += 1;
+        let mood = realhires::moods::Mood { bpm: 123, mood: "Calm".into(), ..Default::default() };
+        realhires::moods::MoodStore::open(None).unwrap().put(&sun, size, mtime, &mood).unwrap();
+        let mut map = (*p.moods.map).clone();
+        map.insert(sun.clone(), mood.clone());
+        p.moods.map = std::sync::Arc::new(map);
+        let loud = realhires::replaygain::Measured { lufs: -14.5, peak_db: Some(-1.0), duration: 2.0 };
+        realhires::replaygain::LoudnessStore::open(None).unwrap().put(&sun, size, mtime, Some(&loud)).unwrap();
+        p.audio.book.lock().unwrap().songs.insert(sun.clone(), loud);
+        let scan_cfg = p.scanner.cfg.clone();
+        let skey = realhires::store::settings_key(&scan_cfg);
+        {
+            let mut results = realhires::store::open_store(&scan_cfg).unwrap();
+            assert!(results.put(&realhires::verdict::analyze_file(&sun, None, false, false, Some(&scan_cfg)), &skey, None, None));
+        }
+        assert_eq!(p.recently_played()[0].0, sun);
         p.play_list(album.clone(), Some(&drift), "Northern Lights");
         run_until(&ctx, &mut p, "the song playing", |p| p.playing_path() == drift);
         p.toggle_play(); // paused, so the short song stays the current one
@@ -1605,6 +1646,7 @@ mod tests {
         // the playing song goes on, and the queue knows the next one under its new name
         assert_eq!(p.playing_path(), drift);
         assert_eq!(p.queue.as_ref().unwrap().up_next(50)[0], new_glacier);
+        assert_eq!(p.engine.next_path(), Some(new_glacier.clone()), "the gapless next song too");
         // the like, the playlist, the colour label and the library followed, and they are saved
         assert!(p.state.is_liked(&new_glacier) && !p.state.is_liked(&glacier));
         assert_eq!(p.playlist_songs(&pid), vec![new_glacier.clone(), new_light.clone()]);
@@ -1614,6 +1656,20 @@ mod tests {
         let saved = playerstate::load(None);
         assert_eq!(saved.liked, vec![new_glacier.clone()]);
         assert_eq!(saved.playlists[0].songs, vec![new_glacier.clone(), new_light.clone()]);
+        // the play history, the mood, the loudness and the saved result of Midnight Sun follow it too
+        let recent: Vec<String> = p.recently_played().into_iter().map(|(path, _)| path).collect();
+        assert!(recent[0] == new_sun && !recent.contains(&sun), "{recent:?}");
+        assert!(p.moods.map.get(&new_sun).is_some_and(|m| m.bpm == 123) && !p.moods.map.contains_key(&sun));
+        assert_eq!(crate::moodpages::cell(&new_sun, false), "123");
+        {
+            let mut book = p.audio.book.lock().unwrap();
+            assert_eq!(book.lookup(&new_sun).0.map(|m| m.lufs), Some(-14.5));
+            assert!(!book.songs.contains_key(&sun));
+        }
+        assert_eq!(realhires::moods::MoodStore::open(None).unwrap().get(&new_sun).map(|m| m.bpm), Some(123));
+        assert_eq!(realhires::replaygain::LoudnessStore::open(None).unwrap().get(&new_sun).map(|m| m.lufs), Some(-14.5));
+        let found = realhires::store::open_store(&scan_cfg).unwrap().lookup(&new_sun, &skey, None).expect("the saved result");
+        assert_eq!(found.saved.map(|s| s.moved_from), Some(None));
         frame(&ctx, &mut p);
         assert_eq!(tools(&mut p).status(), "0 of 4 files will change · 1 skipped", "only the song that plays is left");
         let close = tools(&mut p).close_rect.center();
@@ -1626,7 +1682,7 @@ mod tests {
         let card = lowest(&shown, "Northern Lights");
         let (items, after) = menu_at(&ctx, &mut p, pos2(card.left() + 60.0, card.top() - 80.0));
         let at = items.iter().position(|t| t == "Tag Tools…").unwrap_or_else(|| panic!("{items:?}"));
-        assert_eq!(items[at - 1], "Change Cover…", "{items:?}");
+        assert_eq!(items[at - 2..at], ["Change Cover…", "Search Cover Online"], "{items:?}");
         click(&ctx, &mut p, last(&after, "Tag Tools…").center());
         {
             let w = tools(&mut p);
@@ -1711,6 +1767,24 @@ mod tests {
         click(&ctx, &mut p, close);
         assert!(p.alltags.is_none() && p.edit_info.is_some());
         p.edit_info = None;
+        // an MP3 file: its frames are shown under their ids, with the field a frame holds
+        let mp3 = tmp.join("frames.mp3");
+        let made = std::process::Command::new(realhires::probe::tool("ffmpeg"))
+            .args(["-v", "error", "-y", "-f", "lavfi", "-i", "sine=duration=1", "-c:a", "libmp3lame", "-metadata", "title=Frames", "-metadata", "artist=Ada"])
+            .arg(&mp3)
+            .status()
+            .is_ok_and(|s| s.success());
+        if made {
+            p.all_tags(&mp3.to_string_lossy());
+            run_until(&ctx, &mut p, "the MP3's tags", |p| p.alltags.as_ref().is_some_and(|w| w.tags.is_some()));
+            let shown = placed(&ctx, &mut p);
+            for s in ["TIT2 (Title)", "TPE1 (Artist)", "Frames", "Ada", tf::ID3_NOTE] {
+                assert!(has(&shown, s), "{s}: {:?}", names(&shown));
+            }
+            p.alltags = None;
+        } else {
+            eprintln!("no MP3 encoder: the MP3 part of All Tags is skipped");
+        }
 
         // ---- in Japanese
         i18n::set_thread_language("日本語");
@@ -1738,7 +1812,7 @@ mod tests {
             assert!(!w.help_text().starts_with("Fields") && !w.help_text().starts_with("The songs"), "{}", w.help_text());
         }
         tools(&mut p).o.op = "names";
-        tools(&mut p).o.names_pattern = "%track% - %title%".into();
+        tools(&mut p).o.names_pattern = "%track%. %title%".into();
         frame(&ctx, &mut p);
         assert_eq!(rows(&p)[0][3], "スキップ：ファイル名がパターンに合いません。");
         p.tagtools = None;

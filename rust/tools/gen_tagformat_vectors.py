@@ -327,6 +327,6 @@ with open(OUT, "w", encoding="utf-8") as fh:
                "lists": {"fields": tf.FIELD_LIST, "functions": tf.FUNCTION_LIST, "name_fields": tf.NAME_FIELD_LIST,
                          "text_fields": list(tf.TEXT_FIELDS), "case_modes": list(tf.CASE_MODES),
                          "case_labels": [tf.CASE_LABELS[m] for m in tf.CASE_MODES], "id3_note": tf.ID3_NOTE,
-                         "protected_note": tf.PROTECTED_NOTE}},
+                         "protected_note": tf.PROTECTED_NOTE, "id3_fields": tf.ID3_FIELDS}},
               fh, indent=0, ensure_ascii=False)
 print(len(formats), "formats,", len(names), "names,", len(plans) + len(renames), "plans ->", OUT)

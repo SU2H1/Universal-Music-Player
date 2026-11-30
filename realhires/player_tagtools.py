@@ -11,8 +11,10 @@ is `tagedit.save_tags_each()`, or `tagformat.rename_files()`); a failure on one 
 listed and does not stop the others.  The window stays open for the next operation.
 
 Renamed files take what the app keeps under their path along: the library index, the
-play history and the moods in the thread (`Library.rename_path()`), and the likes,
-dislikes, playlists, colour labels, the last song and the queue here (`paths_renamed()`).
+play history, the moods and the loudness (`Library.rename_path()`) and the saved quality
+check results (`ResultStore.rename_path()`) in the thread, and the likes, dislikes,
+playlists, colour labels, the last song, the queue and the moods and loudness the window
+holds in memory here (`paths_renamed()`).
 
 **All Tags…** (a button in the Properties window of one song) lists every tag the file
 holds (`tagformat.read_all_tags()`); in FLAC, Ogg and Opus files every field, in MP3
@@ -50,6 +52,7 @@ SET_PRESETS = ("%artist%", "$caps(%title%)", "$trim(%title%)", "%filename%", "$n
 RENAME_PRESETS = ("$num(%track%,2). %title%", "$num(%track%,2) - %title%", "$num(%track%,2) - %artist% - %title%",
                   "%artist% - %title%", "%title%")
 ALL_TEXT = "all"            # Find and replace → In: all text fields
+SET_FIELD = "album_artist"  # Set a field from a pattern: the field it starts with
 MAX_ROWS = 600              # rows the preview shows; the rest is counted
 MAX_LINES = 6               # sentences of the summary after Apply
 DELAY_MS = 250              # typing pauses this long before the preview follows
@@ -72,9 +75,12 @@ def count_text(plans: list) -> str:
 
 def paths_renamed(app: "PlayerApp", pairs: List[Tuple[str, str]]) -> None:
     """Files were renamed (old path, new path): the likes, dislikes, playlists, colour
-    labels, the last song and the queue follow them, and the library is read again
+    labels, the last song, the queue, and the moods and loudness kept in memory follow
+    them, the pages of the play history are drawn again, and the library is read again
     (its index already knows the new paths)."""
     changed = False
+    moods = getattr(app, "moods", None)
+    loudness, lock = getattr(app, "loudness", None), getattr(app, "_loud_lock", None)
     for old, new in pairs:
         changed = app.state.rename_path(old, new) or changed
         if app.queue is not None:
@@ -83,11 +89,20 @@ def paths_renamed(app: "PlayerApp", pairs: List[Tuple[str, str]]) -> None:
         if t is not None:  # until the library has been read again
             t.path = new
             app.by_path[new] = t
+        if isinstance(moods, dict) and old in moods:  # 2.4: the songs' moods
+            moods[new] = moods.pop(old)
+        if isinstance(loudness, dict) and lock is not None:  # 2.5: ReplayGain's measurements
+            with lock:
+                if old in loudness:
+                    loudness[new] = loudness.pop(old)
     if changed:
         app.save_state()
     if pairs:
+        app._update_next()  # the engine may hold the song that follows gaplessly under its old path
         if getattr(app, "up_next_shown", False):
             app.up_next.refresh()
+        app.foryou_changed()  # the play history now names the new paths
+        app._refresh_pages({"played", "stats", "stats_details", "most_played", "place"})
         app.refresh_library()
 
 
@@ -276,10 +291,11 @@ class TagToolsWindow:
         cb.pack(side="left", fill="x", expand=True)
         return cb
 
-    def _choice(self, parent, text: str, name: str, values: list, labels: list, memory: dict) -> ttk.Combobox:
+    def _choice(self, parent, text: str, name: str, values: list, labels: list, memory: dict,
+                default: Optional[str] = None) -> ttk.Combobox:
         """A drop-down that shows `labels` and keeps the value of `values` in self.v[name]."""
         t = self.app.theme
-        var = self._var(name, values[0], memory)
+        var = self._var(name, default or values[0], memory)
         if var.get() not in values:
             var.set(values[0])
         row = self._row(parent, text)
@@ -288,6 +304,8 @@ class TagToolsWindow:
                           font=t.f("body"), width=max(len(x) for x in labels) + 4)
         cb.pack(side="left")
         cb.bind("<<ComboboxSelected>>", lambda e: var.set(values[cb.current()]))
+        # the label follows the value when it is set from elsewhere (the session's memory, tests)
+        var.trace_add("write", lambda *a: var.get() in values and shown.set(labels[values.index(var.get())]))
         cb.shown = shown  # type: ignore[attr-defined]
         return cb
 
@@ -299,7 +317,8 @@ class TagToolsWindow:
         if op == "names":
             self._pattern(f, "names_pattern", NAME_PRESETS, memory)
         elif op == "set":
-            self._choice(f, tr("Field"), "set_field", fields, names, memory)
+            # the spec's example, Album artist ← %artist%, rather than overwriting every title
+            self._choice(f, tr("Field"), "set_field", fields, names, memory, default=SET_FIELD)
             self._pattern(f, "set_pattern", SET_PRESETS, memory)
         elif op == "replace":
             self._choice(f, tr("In"), "replace_in", [ALL_TEXT] + fields, [tr("All text fields")] + names, memory)
@@ -576,7 +595,7 @@ class TagToolsWindow:
         def work() -> None:
             try:
                 if self.applying == "rename":
-                    out = tagformat.rename_files(plans, progress, playing=lambda: app.current or "")
+                    out = tagformat.rename_files(plans, progress, playing=lambda: app.current or "", cfg=cfg)
                 else:
                     out = tagformat.apply_tags(plans, cfg, progress)
             except Exception as exc:  # noqa: BLE001 (neither raises; this is a last resort)
@@ -787,6 +806,12 @@ class AllTagsWindow:
         self.note.configure(text=" ".join(notes))
         self._draw()
 
+    def shown_name(self, row: list) -> str:
+        """A row's name: an MP3 frame that holds a field of Properties gets the field's name
+        beside its id ("TIT2 (Title)")."""
+        field = tagformat.ID3_FIELDS.get(row[1]) if self.tags is not None and self.tags.kind == "id3" else None
+        return f"{row[1]} ({tr(tagedit.LABELS[field])})" if field else row[1]
+
     def shown_value(self, row: list) -> str:
         _, _, value, kind = row
         if kind == "picture":
@@ -800,7 +825,7 @@ class AllTagsWindow:
     def _draw(self) -> None:
         self.tree.delete(*self.tree.get_children())
         for i, row in enumerate(self.work):
-            self.tree.insert("", "end", iid=str(i), values=(row[1], self.shown_value(row)),
+            self.tree.insert("", "end", iid=str(i), values=(self.shown_name(row), self.shown_value(row)),
                              tags=("free" if row[3] in tagformat.FREE_KINDS else "fixed",))
         self._buttons()
 

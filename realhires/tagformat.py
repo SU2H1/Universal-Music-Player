@@ -917,21 +917,26 @@ def _reason(exc: OSError) -> str:
 
 
 def rename_files(plans: List[FilePlan], progress: Optional[Callable[[int, int, str], None]] = None,
-                 playing: Optional[Callable[[], str]] = None) -> List[RenameOutcome]:
+                 playing: Optional[Callable[[], str]] = None, cfg=None) -> List[RenameOutcome]:
     """Rename the files of a plan (`plan_rename()`), one outcome per file that gets a new
     name.  A file is never replaced (`move_file()`); the song that plays (`playing()`,
     asked again for each file) is left alone; a song's lyrics files follow it, and when
     one of them cannot follow, everything of that song is put back as it was.  What the
-    library keeps under the path (the index, the play history, moods…) follows through
-    `Library.rename_path()`; the caller carries the player state
+    library keeps under the path (the index, the play history, the moods, the loudness…)
+    follows through `Library.rename_path()`, and with `cfg` the saved quality check
+    results through `ResultStore.rename_path()`; the caller carries the player state
     (`PlayerState.rename_path()`).  Never raises."""
-    from . import musiclib
+    from . import musiclib, store as store_mod
 
     todo = [p for p in plans if p.new_path]
     try:
         lib = musiclib.Library()
     except Exception:  # noqa: BLE001
         lib = None
+    try:
+        results = store_mod.open_store(cfg) if cfg is not None and getattr(cfg, "save_results", True) else None
+    except Exception:  # noqa: BLE001
+        results = None
     out: List[RenameOutcome] = []
     try:
         for i, p in enumerate(todo):
@@ -962,16 +967,19 @@ def rename_files(plans: List[FilePlan], progress: Optional[Callable[[int, int, s
                 out.append(RenameOutcome(p.path, p.new_path if p.new_path in left else p.path, False, message))
             else:
                 out.append(RenameOutcome(p.path, p.new_path, True, "", done[1:]))
-            if lib is not None and out[-1].new_path != p.path:
-                try:
-                    lib.rename_path(p.path, p.new_path)
-                except Exception:  # noqa: BLE001 - the next library update reads the file under its new name
-                    pass
+            if out[-1].new_path != p.path:
+                for kept in (lib, results):
+                    if kept is not None:
+                        try:
+                            kept.rename_path(p.path, p.new_path)
+                        except Exception:  # noqa: BLE001 - the next update reads the file under its new name
+                            pass
         if progress is not None:
             progress(len(todo), len(todo), "")
     finally:
-        if lib is not None:
-            lib.close()
+        for kept in (lib, results):
+            if kept is not None:
+                kept.close()
     return out
 
 
@@ -1170,6 +1178,9 @@ class AllTags:
 
 ID3_NOTE = ("In MP3 files the free fields (TXXX) can be added, changed and removed here; the other frames are "
             "shown as they are.")
+# the ID3 frames that hold the fields of Properties: the All Tags view names them beside their id
+ID3_FIELDS = {"TIT2": "title", "TPE1": "artist", "TALB": "album", "TPE2": "album_artist", "TCON": "genre",
+              "TDRC": "date", "TYER": "date", "TRCK": "track", "TPOS": "disc", "TCOM": "composer"}
 PROTECTED_NOTE = "Pictures and lyrics are changed with Change Cover… and Get lyrics…."
 
 

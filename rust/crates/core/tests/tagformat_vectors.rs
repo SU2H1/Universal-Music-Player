@@ -68,6 +68,10 @@ fn patterns_format_as_in_python() {
     assert_eq!(tf::CASE_MODES.map(tf::case_label).to_vec(), strings(lists.get("case_labels").unwrap()));
     assert_eq!(tf::ID3_NOTE, text(lists, "id3_note"));
     assert_eq!(tf::PROTECTED_NOTE, text(lists, "protected_note"));
+    let Some(realhires::json::Value::Object(fields)) = lists.get("id3_fields") else { panic!("id3_fields") };
+    let want: Vec<(String, String)> = fields.iter().map(|(k, v)| (k.clone(), v.as_str().unwrap().to_string())).collect();
+    assert_eq!(tf::ID3_FIELDS.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect::<Vec<_>>(), want);
+    assert_eq!((tf::id3_field("TPE2"), tf::id3_field("TXXX")), (Some("album_artist"), None));
 }
 
 #[test]
@@ -370,11 +374,19 @@ fn files_are_renamed_safely_and_free_tags_are_written() {
     assert_eq!(plans[1].new_path, p("one (3).flac"));
     assert_eq!(plans[1].sidecars, vec![(p("two.txt"), p("one (3).txt"))]);
     assert_eq!(plans[2].skip, "This song is playing; a file is not renamed while it plays.");
+    // a saved quality check result of the first song
+    let cfg = realhires::settings::Settings::default();
+    let skey = realhires::store::settings_key(&cfg);
+    {
+        let mut results = realhires::store::open_store(&cfg).unwrap();
+        let r = realhires::verdict::FileResult::new(&p("01 one.flac"), realhires::verdict::Verdict::NotHires);
+        assert!(results.put(&r, &skey, None, None));
+    }
     // a file that appears under a planned name after the plan was made is not replaced, and the
     // song's lyrics file stays with it
     write("one (3).txt", "appeared");
     let mut steps = vec![];
-    let out = tf::rename_files(&plans, |i, n, _| steps.push((i, n)), &String::new);
+    let out = tf::rename_files(&plans, |i, n, _| steps.push((i, n)), &String::new, Some(&cfg));
     assert_eq!(steps, vec![(0, 2), (1, 2), (2, 2)]);
     assert!(out[0].ok && out[0].new_path == p("one (2).flac") && out[0].sidecars == plans[0].sidecars, "{out:?}");
     assert!(!out[1].ok && out[1].new_path == p("two.flac"), "{out:?}");
@@ -389,7 +401,7 @@ fn files_are_renamed_safely_and_free_tags_are_written() {
     let late = tf::plan_rename(&items[2..], "%title%", &tf::folder_paths(&[p("three.flac")]), "").unwrap();
     assert_eq!(late[0].new_path, p("song.flac"));
     let playing = p("three.flac");
-    let out = tf::rename_files(&late, |_, _, _| {}, &|| playing.clone());
+    let out = tf::rename_files(&late, |_, _, _| {}, &|| playing.clone(), None);
     assert_eq!(out[0].message, "three.flac is playing, so it was not renamed.");
     assert!(dir.join("three.flac").exists());
 
@@ -408,6 +420,14 @@ fn files_are_renamed_safely_and_free_tags_are_written() {
     };
     assert_eq!(rows, vec![(p("one (2).flac"), -7.5)]);
     drop(db);
+
+    // the saved result followed it too, as it was (not found again as a moved file)
+    {
+        let results = realhires::store::open_store(&cfg).unwrap();
+        let found = results.lookup(&p("one (2).flac"), &skey, None).expect("the saved result under the new name");
+        assert_eq!(found.saved.as_ref().map(|s| s.moved_from.clone()), Some(None));
+        assert_eq!(results.rename_path(&p("01 one.flac"), &p("x.flac")), 0, "nothing is left under the old name");
+    }
 
     // a name that differs only by the case of its letters is the file itself
     tf::move_file(&p("One.flac"), &p("ONE.flac")).unwrap();

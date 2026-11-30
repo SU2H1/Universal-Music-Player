@@ -273,7 +273,7 @@ def test_renaming_files_from_tags_loses_nothing_and_everything_follows(tmp_path)
     # song's lyrics file cannot follow, so the song is put back as it was
     (folder / "Closing_ The End_.lrc").write_text("appeared\n", encoding="utf-8")
     seen = []
-    out = tf.rename_files(plans, lambda i, n, p: seen.append((i, n)), playing=lambda: four)
+    out = tf.rename_files(plans, lambda i, n, p: seen.append((i, n)), playing=lambda: four, cfg=cfg)
     assert seen == [(0, 3), (1, 3), (2, 3), (3, 3)]
     assert [(o.ok, os.path.basename(o.new_path)) for o in out] == \
         [(True, "Opening (2).flac"), (True, "Opening (3).flac"), (False, "track3.flac")], out
@@ -310,9 +310,12 @@ def test_renaming_files_from_tags_loses_nothing_and_everything_follows(tmp_path)
     ms.close()
     mb.close()
     lib.close()
-    # the saved quality check result recognises the renamed file by itself
+    # the saved quality check result followed the file (it is not found again as a moved file)
     found = st.lookup(new_one, skey)
-    assert found is not None and found.saved.get("moved_from") == one
+    assert found is not None and found.saved.get("moved_from") is None and found.verdict == analyze_file(
+        new_one, settings=cfg).verdict
+    assert st.db.execute("SELECT count(*) FROM results WHERE path=?", (one,)).fetchone()[0] == 0
+    assert st.rename_path(one, new_one) == 0 and st.rename_path(new_one, new_one) == 0
     st.close()
     # likes, dislikes, playlists, colour labels, the last song and the queue follow in the app
     for o in out:
@@ -571,10 +574,10 @@ def start():
     light = song("First Light")
     m = app.song_menu(light, rows=[t for t in app.tracks if t.album == "Northern Lights"], index=0)
     names = labels(m)
-    assert names[names.index("Change Cover…") + 1] == "Tag Tools…", names
+    assert names[names.index("Change Cover…") + 1:][:2] == ["Search Cover Online", "Tag Tools…"], names
     album = next(a for a in app.albums if a["title"] == "Northern Lights")
     names = labels(player_pages.album_menu(app, album))
-    assert names[names.index("Change Cover…") + 1] == "Tag Tools…", names
+    assert names[names.index("Change Cover…") + 1:][:2] == ["Search Cover Online", "Tag Tools…"], names
     assert "Tag Tools…" in labels(player_pages.group_menu(app, "genres", "Jazz"))
     assert "Tag Tools…" in labels(player_pages.group_menu(app, "artists", "June Harbor"))
     invoke(m, "Tag Tools…")
@@ -678,6 +681,24 @@ def rename(w):
     app.toggle_like(glacier)
     app.new_playlist([glacier, light], name="Road")
     app.set_label("song", glacier, "#34c759")
+    # a play, the mood, the loudness and a saved quality check result of Midnight Sun
+    from realhires import moods, replaygain, store
+    from realhires.verdict import analyze_file
+    st = os.stat(sun)
+    assert app.lib.add_play(app.by_path[sun], time.time() - 600, 60.0)
+    ms = moods.MoodStore()
+    ms.put(sun, st.st_size, st.st_mtime_ns, moods.Mood(bpm=123, mood="Calm"))
+    ms.close()
+    app.moods[sun] = moods.Mood(bpm=123, mood="Calm")
+    loud = replaygain.Measured(-14.5, -1.0, 2.0)
+    ls = replaygain.LoudnessStore()
+    ls.put(sun, st.st_size, st.st_mtime_ns, loud)
+    ls.close()
+    with app._loud_lock:
+        app.loudness[sun] = loud
+    rs = store.open_store(app.cfg)
+    assert rs.put(analyze_file(sun, settings=app.cfg), store.settings_key(app.cfg))
+    rs.close()
     album = [app.by_path[p] for p in (light, glacier, sun, drift)]
     app.play_list(album, 3, "Northern Lights")          # Polar Drift plays
     wait(lambda: app.current == drift and app.engine.active, lambda: rename_plan(w, glacier, light, sun, drift),
@@ -712,6 +733,7 @@ def renamed(w, glacier, light, sun, drift):
     assert table(w.tree)[-1][3].startswith("Skipped: This song is playing")
     # the playing song goes on, and the queue knows the next one under its new name
     assert app.current == drift and app.queue.up_next()[0] == new[glacier]
+    assert app.engine._next_path == os.path.abspath(new[glacier])    # the gapless next song too
     # likes, the playlist, the colour label and the library follow
     assert app.is_liked(new[glacier]) and not app.is_liked(glacier)
     pid = app.state.playlists[0]["id"]
@@ -722,6 +744,18 @@ def renamed(w, glacier, light, sun, drift):
     assert set(new.values()) <= set(app.by_path) and not {glacier, light, sun} & set(app.by_path)
     saved = playerstate.load()
     assert saved.liked == [new[glacier]] and saved.playlists[0]["songs"] == [new[glacier], new[light]]
+    # the play history, the mood, the loudness and the saved result of Midnight Sun follow it too
+    from realhires import moods, replaygain, store
+    assert app.recently_played()[0] == new[sun] and sun not in app.recently_played()
+    assert app.moods.get(new[sun]).bpm == 123 and sun not in app.moods
+    assert app.by_path[new[sun]].mood.bpm == 123
+    assert app.loudness_of(new[sun])[0].lufs == -14.5 and sun not in app.loudness
+    ms, ls, rs = moods.MoodStore(), replaygain.LoudnessStore(), store.open_store(app.cfg)
+    assert ms.get(new[sun]).bpm == 123 and ms.get(sun) is None
+    assert ls.get(new[sun]).lufs == -14.5 and ls.get(sun) is None
+    found = rs.lookup(new[sun], store.settings_key(app.cfg))
+    assert found is not None and found.saved["moved_from"] is None
+    ms.close(); ls.close(); rs.close()
     # nothing is left to rename, except the song that still plays
     assert w.status.cget("text") == "0 of 4 files will change · 1 skipped"
     w.close()
@@ -805,6 +839,8 @@ def mp3_tags(a):
     assert a.tags.kind == "id3" and a.note.cget("text").startswith("In MP3 files the free fields (TXXX)")
     kinds = {r[1]: r[3] for r in a.work}
     assert kinds["TIT2"] == "fixed" and a.add_b.enabled
+    shown = [r[0] for r in table(a.tree)]
+    assert "TIT2 (Title)" in shown and "TPE1 (Artist)" in shown and "TIT2" not in shown, shown   # the frames' fields
     a.tree.selection_set(str(next(i for i, r in enumerate(a.work) if r[1] == "TIT2")))
     root.update()
     assert not a.edit_b.enabled and not a.remove_b.enabled     # a frame of its own: shown only

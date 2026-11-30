@@ -557,6 +557,17 @@ impl ResultStore {
             .unwrap_or(0)
     }
 
+    /// The app renamed the file (2.5, Tag Tools; Python `ResultStore.rename_path`): its
+    /// saved results follow it to the new path, under every settings key (a result another
+    /// file left under the new path gives way).  Returns the number of rows moved.
+    pub fn rename_path(&self, old: &str, new: &str) -> usize {
+        let (old, new) = (abspath(old), abspath(new));
+        if old == new {
+            return 0;
+        }
+        self.db.execute("UPDATE OR REPLACE results SET path=?1 WHERE path=?2", params![new, old]).unwrap_or(0)
+    }
+
     /// Drop the least recently viewed graphs above the size limit.
     pub fn trim_graphs(&self) {
         let res = (|| -> rusqlite::Result<()> {

@@ -18363,6 +18363,18 @@ null,
 "lower case"
 ],
 "id3_note": "In MP3 files the free fields (TXXX) can be added, changed and removed here; the other frames are shown as they are.",
-"protected_note": "Pictures and lyrics are changed with Change Cover… and Get lyrics…."
+"protected_note": "Pictures and lyrics are changed with Change Cover… and Get lyrics….",
+"id3_fields": {
+"TIT2": "title",
+"TPE1": "artist",
+"TALB": "album",
+"TPE2": "album_artist",
+"TCON": "genre",
+"TDRC": "date",
+"TYER": "date",
+"TRCK": "track",
+"TPOS": "disc",
+"TCOM": "composer"
+}
 }
 }

@@ -517,6 +517,18 @@ impl Player {
     }
 
     /// Every frame: the job's results and progress, and the library's albums for the engine.
+    /// 2.5: files were renamed (Tag Tools): their measured loudness follows them to the new
+    /// paths (the table in library.sqlite followed already).
+    pub fn loudness_renamed(&mut self, pairs: &[(String, String)]) {
+        let mut book = self.audio.book.lock().unwrap();
+        for (old, new) in pairs {
+            if let Some(m) = book.songs.remove(old) {
+                book.songs.insert(new.clone(), m);
+                book.cache.clear();
+            }
+        }
+    }
+
     pub fn poll_loudness(&mut self) {
         if self.audio.lib_gen != Some(self.lib.gen) {
             self.audio.lib_gen = Some(self.lib.gen);
