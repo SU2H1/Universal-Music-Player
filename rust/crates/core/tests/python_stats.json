@@ -321,7 +321,8 @@
 "album_artist": "Various",
 "genre": "Pop",
 "year": "2001",
-"composer": ""
+"composer": "",
+"place": null
 },
 {
 "path": "/lib/B/07.flac",
@@ -334,7 +335,8 @@
 "album_artist": "",
 "genre": "Jazz",
 "year": "x",
-"composer": "Ann"
+"composer": "Ann",
+"place": null
 },
 {
 "path": "/lib/A/sub/00.flac",
@@ -347,7 +349,8 @@
 "album_artist": "Various",
 "genre": "Pop",
 "year": "2001",
-"composer": ""
+"composer": "",
+"place": null
 },
 {
 "path": "/lib/B/07.flac",
@@ -360,7 +363,8 @@
 "album_artist": "",
 "genre": "Jazz",
 "year": "x",
-"composer": "Ann"
+"composer": "Ann",
+"place": null
 },
 {
 "path": "/lib/A/sub/00.flac",
@@ -373,7 +377,8 @@
 "album_artist": "Various",
 "genre": "Pop",
 "year": "2001",
-"composer": ""
+"composer": "",
+"place": null
 },
 {
 "path": "/lib/B/07.flac",
@@ -386,7 +391,8 @@
 "album_artist": "",
 "genre": "Jazz",
 "year": "x",
-"composer": "Ann"
+"composer": "Ann",
+"place": null
 },
 {
 "path": "/lib/A/sub/00.flac",
@@ -399,7 +405,8 @@
 "album_artist": "Various",
 "genre": "Pop",
 "year": "2001",
-"composer": ""
+"composer": "",
+"place": null
 },
 {
 "path": "/lib/B/07.flac",
@@ -412,7 +419,8 @@
 "album_artist": "",
 "genre": "Jazz",
 "year": "x",
-"composer": "Ann"
+"composer": "Ann",
+"place": null
 },
 {
 "path": "/lib/A/sub/00.flac",
@@ -425,7 +433,8 @@
 "album_artist": "Various",
 "genre": "Pop",
 "year": "2001",
-"composer": ""
+"composer": "",
+"place": null
 },
 {
 "path": "/lib/B/07.flac",
@@ -438,7 +447,8 @@
 "album_artist": "",
 "genre": "Jazz",
 "year": "x",
-"composer": "Ann"
+"composer": "Ann",
+"place": null
 },
 {
 "path": "/lib/A/sub/00.flac",
@@ -451,7 +461,8 @@
 "album_artist": "Various",
 "genre": "Pop",
 "year": "2001",
-"composer": ""
+"composer": "",
+"place": null
 },
 {
 "path": "/lib/B/07.flac",
@@ -464,7 +475,8 @@
 "album_artist": "",
 "genre": "Jazz",
 "year": "x",
-"composer": "Ann"
+"composer": "Ann",
+"place": null
 },
 {
 "path": "/lib/A/sub/00.flac",
@@ -477,7 +489,8 @@
 "album_artist": "Various",
 "genre": "Pop",
 "year": "2001",
-"composer": ""
+"composer": "",
+"place": null
 },
 {
 "path": "/lib/B/07.flac",
@@ -490,7 +503,8 @@
 "album_artist": "",
 "genre": "Jazz",
 "year": "x",
-"composer": "Ann"
+"composer": "Ann",
+"place": null
 },
 {
 "path": "/lib/A/sub/00.flac",
@@ -503,7 +517,8 @@
 "album_artist": "Various",
 "genre": "Pop",
 "year": "2001",
-"composer": ""
+"composer": "",
+"place": null
 },
 {
 "path": "/lib/B/07.flac",
@@ -516,7 +531,8 @@
 "album_artist": "",
 "genre": "Jazz",
 "year": "x",
-"composer": "Ann"
+"composer": "Ann",
+"place": null
 },
 {
 "path": "/lib/A/sub/00.flac",
@@ -529,7 +545,8 @@
 "album_artist": "Various",
 "genre": "Pop",
 "year": "2001",
-"composer": ""
+"composer": "",
+"place": null
 },
 {
 "path": "/lib/B/07.flac",
@@ -542,7 +559,8 @@
 "album_artist": "",
 "genre": "Jazz",
 "year": "x",
-"composer": "Ann"
+"composer": "Ann",
+"place": null
 },
 {
 "path": "/lib/A/sub/00.flac",
@@ -555,7 +573,8 @@
 "album_artist": "Various",
 "genre": "Pop",
 "year": "2001",
-"composer": ""
+"composer": "",
+"place": null
 },
 {
 "path": "/lib/B/07.flac",
@@ -568,7 +587,8 @@
 "album_artist": "",
 "genre": "Jazz",
 "year": "x",
-"composer": "Ann"
+"composer": "Ann",
+"place": null
 },
 {
 "path": "/lib/A/sub/00.flac",
@@ -581,7 +601,8 @@
 "album_artist": "Various",
 "genre": "Pop",
 "year": "2001",
-"composer": ""
+"composer": "",
+"place": null
 },
 {
 "path": "/lib/B/07.flac",
@@ -594,7 +615,8 @@
 "album_artist": "",
 "genre": "Jazz",
 "year": "x",
-"composer": "Ann"
+"composer": "Ann",
+"place": null
 },
 {
 "path": "/lib/A/sub/00.flac",
@@ -607,7 +629,8 @@
 "album_artist": "Various",
 "genre": "Pop",
 "year": "2001",
-"composer": ""
+"composer": "",
+"place": null
 },
 {
 "path": "/lib/B/07.flac",
@@ -620,7 +643,8 @@
 "album_artist": "",
 "genre": "Jazz",
 "year": "x",
-"composer": "Ann"
+"composer": "Ann",
+"place": null
 },
 {
 "path": "/lib/A/sub/00.flac",
@@ -633,7 +657,8 @@
 "album_artist": "Various",
 "genre": "Pop",
 "year": "2001",
-"composer": ""
+"composer": "",
+"place": null
 },
 {
 "path": "/lib/B/07.flac",
@@ -646,7 +671,8 @@
 "album_artist": "",
 "genre": "Jazz",
 "year": "x",
-"composer": "Ann"
+"composer": "Ann",
+"place": null
 },
 {
 "path": "/lib/A/sub/00.flac",
@@ -659,7 +685,8 @@
 "album_artist": "Various",
 "genre": "Pop",
 "year": "2001",
-"composer": ""
+"composer": "",
+"place": null
 },
 {
 "path": "/lib/B/07.flac",
@@ -672,7 +699,8 @@
 "album_artist": "",
 "genre": "Jazz",
 "year": "x",
-"composer": "Ann"
+"composer": "Ann",
+"place": null
 },
 {
 "path": "/lib/A/sub/00.flac",
@@ -685,7 +713,8 @@
 "album_artist": "Various",
 "genre": "Pop",
 "year": "2001",
-"composer": ""
+"composer": "",
+"place": null
 },
 {
 "path": "/lib/B/07.flac",
@@ -698,7 +727,8 @@
 "album_artist": "",
 "genre": "Jazz",
 "year": "x",
-"composer": "Ann"
+"composer": "Ann",
+"place": null
 },
 {
 "path": "/lib/A/sub/00.flac",
@@ -711,7 +741,8 @@
 "album_artist": "Various",
 "genre": "Pop",
 "year": "2001",
-"composer": ""
+"composer": "",
+"place": null
 },
 {
 "path": "/lib/B/07.flac",
@@ -724,7 +755,8 @@
 "album_artist": "",
 "genre": "Jazz",
 "year": "x",
-"composer": "Ann"
+"composer": "Ann",
+"place": null
 },
 {
 "path": "/lib/A/sub/00.flac",
@@ -737,7 +769,8 @@
 "album_artist": "Various",
 "genre": "Pop",
 "year": "2001",
-"composer": ""
+"composer": "",
+"place": null
 },
 {
 "path": "/lib/B/07.flac",
@@ -750,7 +783,8 @@
 "album_artist": "",
 "genre": "Jazz",
 "year": "x",
-"composer": "Ann"
+"composer": "Ann",
+"place": null
 },
 {
 "path": "/lib/A/sub/00.flac",
@@ -763,7 +797,8 @@
 "album_artist": "Various",
 "genre": "Pop",
 "year": "2001",
-"composer": ""
+"composer": "",
+"place": null
 },
 {
 "path": "/lib/B/07.flac",
@@ -776,7 +811,8 @@
 "album_artist": "",
 "genre": "Jazz",
 "year": "x",
-"composer": "Ann"
+"composer": "Ann",
+"place": null
 },
 {
 "path": "/lib/A/sub/00.flac",
@@ -789,7 +825,8 @@
 "album_artist": "Various",
 "genre": "Pop",
 "year": "2001",
-"composer": ""
+"composer": "",
+"place": null
 },
 {
 "path": "/lib/B/07.flac",
@@ -802,7 +839,8 @@
 "album_artist": "",
 "genre": "Jazz",
 "year": "x",
-"composer": "Ann"
+"composer": "Ann",
+"place": null
 },
 {
 "path": "/lib/A/sub/00.flac",
@@ -815,7 +853,8 @@
 "album_artist": "Various",
 "genre": "Pop",
 "year": "2001",
-"composer": ""
+"composer": "",
+"place": null
 },
 {
 "path": "/lib/B/07.flac",
@@ -828,7 +867,8 @@
 "album_artist": "",
 "genre": "Jazz",
 "year": "x",
-"composer": "Ann"
+"composer": "Ann",
+"place": null
 },
 {
 "path": "/lib/A/sub/00.flac",
@@ -841,7 +881,8 @@
 "album_artist": "Various",
 "genre": "Pop",
 "year": "2001",
-"composer": ""
+"composer": "",
+"place": null
 },
 {
 "path": "/lib/B/07.flac",
@@ -854,7 +895,8 @@
 "album_artist": "",
 "genre": "Jazz",
 "year": "x",
-"composer": "Ann"
+"composer": "Ann",
+"place": null
 },
 {
 "path": "/lib/A/sub/00.flac",
@@ -867,7 +909,8 @@
 "album_artist": "Various",
 "genre": "Pop",
 "year": "2001",
-"composer": ""
+"composer": "",
+"place": null
 },
 {
 "path": "/lib/B/07.flac",
@@ -880,7 +923,8 @@
 "album_artist": "",
 "genre": "Jazz",
 "year": "x",
-"composer": "Ann"
+"composer": "Ann",
+"place": null
 },
 {
 "path": "/lib/A/sub/00.flac",
@@ -893,7 +937,8 @@
 "album_artist": "Various",
 "genre": "Pop",
 "year": "2001",
-"composer": ""
+"composer": "",
+"place": null
 },
 {
 "path": "/lib/B/07.flac",
@@ -906,7 +951,8 @@
 "album_artist": "",
 "genre": "Jazz",
 "year": "x",
-"composer": "Ann"
+"composer": "Ann",
+"place": null
 },
 {
 "path": "/lib/A/sub/00.flac",
@@ -919,7 +965,8 @@
 "album_artist": "Various",
 "genre": "Pop",
 "year": "2001",
-"composer": ""
+"composer": "",
+"place": null
 },
 {
 "path": "/lib/B/07.flac",
@@ -932,7 +979,8 @@
 "album_artist": "",
 "genre": "Jazz",
 "year": "x",
-"composer": "Ann"
+"composer": "Ann",
+"place": null
 },
 {
 "path": "/lib/A/sub/00.flac",
@@ -945,7 +993,8 @@
 "album_artist": "Various",
 "genre": "Pop",
 "year": "2001",
-"composer": ""
+"composer": "",
+"place": null
 },
 {
 "path": "/lib/B/07.flac",
@@ -958,7 +1007,8 @@
 "album_artist": "",
 "genre": "Jazz",
 "year": "x",
-"composer": "Ann"
+"composer": "Ann",
+"place": null
 },
 {
 "path": "/lib/A/sub/00.flac",
@@ -971,7 +1021,8 @@
 "album_artist": "Various",
 "genre": "Pop",
 "year": "2001",
-"composer": ""
+"composer": "",
+"place": null
 },
 {
 "path": "/lib/B/07.flac",
@@ -984,7 +1035,8 @@
 "album_artist": "",
 "genre": "Jazz",
 "year": "x",
-"composer": "Ann"
+"composer": "Ann",
+"place": null
 },
 {
 "path": "/lib/A/sub/00.flac",
@@ -997,7 +1049,8 @@
 "album_artist": "Various",
 "genre": "Pop",
 "year": "2001",
-"composer": ""
+"composer": "",
+"place": null
 },
 {
 "path": "/lib/B/07.flac",
@@ -1010,7 +1063,8 @@
 "album_artist": "",
 "genre": "Jazz",
 "year": "x",
-"composer": "Ann"
+"composer": "Ann",
+"place": null
 },
 {
 "path": "/lib/A/sub/00.flac",
@@ -1023,7 +1077,8 @@
 "album_artist": "Various",
 "genre": "Pop",
 "year": "2001",
-"composer": ""
+"composer": "",
+"place": null
 },
 {
 "path": "/lib/B/07.flac",
@@ -1036,7 +1091,8 @@
 "album_artist": "",
 "genre": "Jazz",
 "year": "x",
-"composer": "Ann"
+"composer": "Ann",
+"place": null
 },
 {
 "path": "/lib/A/sub/00.flac",
@@ -1049,7 +1105,8 @@
 "album_artist": "Various",
 "genre": "Pop",
 "year": "2001",
-"composer": ""
+"composer": "",
+"place": null
 },
 {
 "path": "/lib/B/07.flac",
@@ -1062,7 +1119,8 @@
 "album_artist": "",
 "genre": "Jazz",
 "year": "x",
-"composer": "Ann"
+"composer": "Ann",
+"place": null
 },
 {
 "path": "/lib/A/sub/00.flac",
@@ -1075,7 +1133,8 @@
 "album_artist": "Various",
 "genre": "Pop",
 "year": "2001",
-"composer": ""
+"composer": "",
+"place": null
 },
 {
 "path": "/lib/B/07.flac",
@@ -1088,7 +1147,8 @@
 "album_artist": "",
 "genre": "Jazz",
 "year": "x",
-"composer": "Ann"
+"composer": "Ann",
+"place": null
 }
 ],
 "offset": 32400,
@@ -1790,5 +1850,1569 @@
 "9 PM",
 "10 PM",
 "11 PM"
+],
+"calendar_plays": [
+{
+"path": "/lib/x/Night Walk.flac",
+"started": 1702997940.0,
+"seconds": 75.0,
+"duration": 200.0,
+"title": "  ",
+"artist": " ",
+"album": "",
+"album_artist": " Harbour Choir ",
+"genre": "",
+"year": "",
+"composer": "",
+"place": null
+},
+{
+"path": "/lib/x/Night Walk.flac",
+"started": 1702998000.0,
+"seconds": 29.0,
+"duration": 200.0,
+"title": "Night Walk",
+"artist": "",
+"album": "",
+"album_artist": "",
+"genre": "",
+"year": "",
+"composer": "",
+"place": null
+},
+{
+"path": "/lib/y/Long.flac",
+"started": 1703001600.0,
+"seconds": 75631.0,
+"duration": 99999.0,
+"title": "Long",
+"artist": "Ann",
+"album": "",
+"album_artist": "",
+"genre": "",
+"year": "",
+"composer": "",
+"place": null
+}
+],
+"calendar": [
+{
+"year": 2023,
+"month": 11,
+"title": "November 2023",
+"grid": [
+[
+0,
+0,
+1,
+2,
+3,
+4,
+5
+],
+[
+6,
+7,
+8,
+9,
+10,
+11,
+12
+],
+[
+13,
+14,
+15,
+16,
+17,
+18,
+19
+],
+[
+20,
+21,
+22,
+23,
+24,
+25,
+26
+],
+[
+27,
+28,
+29,
+30,
+0,
+0,
+0
+]
+],
+"minutes": [
+0.0,
+0.0,
+0.0,
+0.0,
+0.0,
+0.0,
+0.0,
+0.0,
+0.0,
+0.0,
+0.0,
+0.0,
+0.0,
+0.0,
+0.41666666666666663,
+0.5166666666666667,
+0.0,
+0.0,
+1.8166666666666667,
+0.5166666666666667,
+0.0,
+0.0,
+0.7916666666666666,
+0.5166666666666667,
+0.0,
+0.0,
+0.5083333333333333,
+1.3083333333333331,
+0.5166666666666667,
+0.0
+],
+"levels": [
+0,
+0,
+0,
+0,
+0,
+0,
+0,
+0,
+0,
+0,
+0,
+0,
+0,
+0,
+1,
+2,
+0,
+0,
+4,
+2,
+0,
+0,
+2,
+2,
+0,
+0,
+2,
+3,
+2,
+0
+],
+"days": [
+{
+"day": 1,
+"title": "Wednesday 1 November 2023",
+"plays": [],
+"summary": "No music on this day."
+},
+{
+"day": 15,
+"title": "Wednesday 15 November 2023",
+"plays": [
+{
+"path": "/lib/B/07.flac",
+"started": 1700018600.0,
+"time": "12:23",
+"title": "Song 7",
+"artist": "Juniper Vale",
+"seconds": 5.0,
+"minutes": "<1 min",
+"place": ""
+},
+{
+"path": "/lib/A/sub/00.flac",
+"started": 1700000600.0,
+"time": "07:23",
+"title": "Song 0",
+"artist": "Mira Calloway",
+"seconds": 20.0,
+"minutes": "<1 min",
+"place": ""
+}
+],
+"summary": "2 songs played, 0 minutes"
+},
+{
+"day": 16,
+"title": "Thursday 16 November 2023",
+"plays": [
+{
+"path": "/lib/A/sub/00.flac",
+"started": 1700105000.0,
+"time": "12:23",
+"title": "Song 0",
+"artist": "Mira Calloway",
+"seconds": 31.0,
+"minutes": "1 min",
+"place": ""
+}
+],
+"summary": "1 song played, 1 minute"
+},
+{
+"day": 19,
+"title": "Sunday 19 November 2023",
+"plays": [
+{
+"path": "/lib/A/sub/00.flac",
+"started": 1700384600.0,
+"time": "18:03",
+"title": "Song 0",
+"artist": "Mira Calloway",
+"seconds": 5.0,
+"minutes": "<1 min",
+"place": ""
+},
+{
+"path": "/lib/B/07.flac",
+"started": 1700366600.0,
+"time": "13:03",
+"title": "Song 7",
+"artist": "Juniper Vale",
+"seconds": 61.0,
+"minutes": "1 min",
+"place": ""
+},
+{
+"path": "/lib/A/sub/00.flac",
+"started": 1700366000.0,
+"time": "12:53",
+"title": "Song 0",
+"artist": "Mira Calloway",
+"seconds": 12.5,
+"minutes": "<1 min",
+"place": ""
+},
+{
+"path": "/lib/B/07.flac",
+"started": 1700364200.0,
+"time": "12:23",
+"title": "Song 7",
+"artist": "Juniper Vale",
+"seconds": 30.5,
+"minutes": "1 min",
+"place": ""
+}
+],
+"summary": "4 songs played, 2 minutes"
+},
+{
+"day": 20,
+"title": "Monday 20 November 2023",
+"plays": [
+{
+"path": "/lib/B/07.flac",
+"started": 1700471000.0,
+"time": "18:03",
+"title": "Song 7",
+"artist": "Juniper Vale",
+"seconds": 31.0,
+"minutes": "1 min",
+"place": ""
+}
+],
+"summary": "1 song played, 1 minute"
+},
+{
+"day": 23,
+"title": "Thursday 23 November 2023",
+"plays": [
+{
+"path": "/lib/B/07.flac",
+"started": 1700750600.0,
+"time": "23:43",
+"title": "Song 7",
+"artist": "Juniper Vale",
+"seconds": 5.0,
+"minutes": "<1 min",
+"place": ""
+},
+{
+"path": "/lib/A/sub/00.flac",
+"started": 1700732600.0,
+"time": "18:43",
+"title": "Song 0",
+"artist": "Mira Calloway",
+"seconds": 20.0,
+"minutes": "<1 min",
+"place": ""
+},
+{
+"path": "/lib/B/07.flac",
+"started": 1700732000.0,
+"time": "18:33",
+"title": "Song 7",
+"artist": "Juniper Vale",
+"seconds": 12.5,
+"minutes": "<1 min",
+"place": ""
+},
+{
+"path": "/lib/A/sub/00.flac",
+"started": 1700730200.0,
+"time": "18:03",
+"title": "Song 0",
+"artist": "Mira Calloway",
+"seconds": 10.0,
+"minutes": "<1 min",
+"place": ""
+}
+],
+"summary": "4 songs played, 1 minute"
+},
+{
+"day": 24,
+"title": "Friday 24 November 2023",
+"plays": [
+{
+"path": "/lib/A/sub/00.flac",
+"started": 1700837000.0,
+"time": "23:43",
+"title": "Song 0",
+"artist": "Mira Calloway",
+"seconds": 31.0,
+"minutes": "1 min",
+"place": ""
+}
+],
+"summary": "1 song played, 1 minute"
+},
+{
+"day": 27,
+"title": "Monday 27 November 2023",
+"plays": [
+{
+"path": "/lib/B/07.flac",
+"started": 1701096200.0,
+"time": "23:43",
+"title": "Song 7",
+"artist": "Juniper Vale",
+"seconds": 30.5,
+"minutes": "1 min",
+"place": ""
+}
+],
+"summary": "1 song played, 1 minute"
+},
+{
+"day": 28,
+"title": "Tuesday 28 November 2023",
+"plays": [
+{
+"path": "/lib/A/sub/00.flac",
+"started": 1701116600.0,
+"time": "05:23",
+"title": "Song 0",
+"artist": "Mira Calloway",
+"seconds": 5.0,
+"minutes": "<1 min",
+"place": ""
+},
+{
+"path": "/lib/B/07.flac",
+"started": 1701098600.0,
+"time": "00:23",
+"title": "Song 7",
+"artist": "Juniper Vale",
+"seconds": 61.0,
+"minutes": "1 min",
+"place": ""
+},
+{
+"path": "/lib/A/sub/00.flac",
+"started": 1701098000.0,
+"time": "00:13",
+"title": "Song 0",
+"artist": "Mira Calloway",
+"seconds": 12.5,
+"minutes": "<1 min",
+"place": ""
+}
+],
+"summary": "3 songs played, 1 minute"
+},
+{
+"day": 29,
+"title": "Wednesday 29 November 2023",
+"plays": [
+{
+"path": "/lib/B/07.flac",
+"started": 1701203000.0,
+"time": "05:23",
+"title": "Song 7",
+"artist": "Juniper Vale",
+"seconds": 31.0,
+"minutes": "1 min",
+"place": ""
+}
+],
+"summary": "1 song played, 1 minute"
+}
+]
+},
+{
+"year": 2023,
+"month": 12,
+"title": "December 2023",
+"grid": [
+[
+0,
+0,
+0,
+0,
+1,
+2,
+3
+],
+[
+4,
+5,
+6,
+7,
+8,
+9,
+10
+],
+[
+11,
+12,
+13,
+14,
+15,
+16,
+17
+],
+[
+18,
+19,
+20,
+21,
+22,
+23,
+24
+],
+[
+25,
+26,
+27,
+28,
+29,
+30,
+31
+]
+],
+"minutes": [
+0.0,
+0.7916666666666666,
+0.5166666666666667,
+0.0,
+0.0,
+1.8166666666666667,
+0.5166666666666667,
+0.0,
+0.0,
+0.7916666666666666,
+0.5166666666666667,
+0.0,
+0.0,
+1.7333333333333334,
+0.08333333333333333,
+0.5166666666666667,
+0.0,
+0.0,
+2.0416666666666665,
+1261.5166666666667,
+0.0,
+0.0,
+1.8166666666666667,
+0.5166666666666667,
+0.0,
+0.0,
+0.7916666666666666,
+0.5166666666666667,
+0.0,
+0.0,
+1.7333333333333334
+],
+"levels": [
+0,
+1,
+1,
+0,
+0,
+1,
+1,
+0,
+0,
+1,
+1,
+0,
+0,
+1,
+1,
+1,
+0,
+0,
+1,
+4,
+0,
+0,
+1,
+1,
+0,
+0,
+1,
+1,
+0,
+0,
+1
+],
+"days": [
+{
+"day": 1,
+"title": "Friday 1 December 2023",
+"plays": [],
+"summary": "No music on this day."
+},
+{
+"day": 2,
+"title": "Saturday 2 December 2023",
+"plays": [
+{
+"path": "/lib/B/07.flac",
+"started": 1701482600.0,
+"time": "11:03",
+"title": "Song 7",
+"artist": "Juniper Vale",
+"seconds": 5.0,
+"minutes": "<1 min",
+"place": ""
+},
+{
+"path": "/lib/A/sub/00.flac",
+"started": 1701464600.0,
+"time": "06:03",
+"title": "Song 0",
+"artist": "Mira Calloway",
+"seconds": 20.0,
+"minutes": "<1 min",
+"place": ""
+},
+{
+"path": "/lib/B/07.flac",
+"started": 1701464000.0,
+"time": "05:53",
+"title": "Song 7",
+"artist": "Juniper Vale",
+"seconds": 12.5,
+"minutes": "<1 min",
+"place": ""
+},
+{
+"path": "/lib/A/sub/00.flac",
+"started": 1701462200.0,
+"time": "05:23",
+"title": "Song 0",
+"artist": "Mira Calloway",
+"seconds": 10.0,
+"minutes": "<1 min",
+"place": ""
+}
+],
+"summary": "4 songs played, 1 minute"
+},
+{
+"day": 3,
+"title": "Sunday 3 December 2023",
+"plays": [
+{
+"path": "/lib/A/sub/00.flac",
+"started": 1701569000.0,
+"time": "11:03",
+"title": "Song 0",
+"artist": "Mira Calloway",
+"seconds": 31.0,
+"minutes": "1 min",
+"place": ""
+}
+],
+"summary": "1 song played, 1 minute"
+},
+{
+"day": 6,
+"title": "Wednesday 6 December 2023",
+"plays": [
+{
+"path": "/lib/A/sub/00.flac",
+"started": 1701848600.0,
+"time": "16:43",
+"title": "Song 0",
+"artist": "Mira Calloway",
+"seconds": 5.0,
+"minutes": "<1 min",
+"place": ""
+},
+{
+"path": "/lib/B/07.flac",
+"started": 1701830600.0,
+"time": "11:43",
+"title": "Song 7",
+"artist": "Juniper Vale",
+"seconds": 61.0,
+"minutes": "1 min",
+"place": ""
+},
+{
+"path": "/lib/A/sub/00.flac",
+"started": 1701830000.0,
+"time": "11:33",
+"title": "Song 0",
+"artist": "Mira Calloway",
+"seconds": 12.5,
+"minutes": "<1 min",
+"place": ""
+},
+{
+"path": "/lib/B/07.flac",
+"started": 1701828200.0,
+"time": "11:03",
+"title": "Song 7",
+"artist": "Juniper Vale",
+"seconds": 30.5,
+"minutes": "1 min",
+"place": ""
+}
+],
+"summary": "4 songs played, 2 minutes"
+},
+{
+"day": 7,
+"title": "Thursday 7 December 2023",
+"plays": [
+{
+"path": "/lib/B/07.flac",
+"started": 1701935000.0,
+"time": "16:43",
+"title": "Song 7",
+"artist": "Juniper Vale",
+"seconds": 31.0,
+"minutes": "1 min",
+"place": ""
+}
+],
+"summary": "1 song played, 1 minute"
+},
+{
+"day": 10,
+"title": "Sunday 10 December 2023",
+"plays": [
+{
+"path": "/lib/B/07.flac",
+"started": 1702214600.0,
+"time": "22:23",
+"title": "Song 7",
+"artist": "Juniper Vale",
+"seconds": 5.0,
+"minutes": "<1 min",
+"place": ""
+},
+{
+"path": "/lib/A/sub/00.flac",
+"started": 1702196600.0,
+"time": "17:23",
+"title": "Song 0",
+"artist": "Mira Calloway",
+"seconds": 20.0,
+"minutes": "<1 min",
+"place": ""
+},
+{
+"path": "/lib/B/07.flac",
+"started": 1702196000.0,
+"time": "17:13",
+"title": "Song 7",
+"artist": "Juniper Vale",
+"seconds": 12.5,
+"minutes": "<1 min",
+"place": ""
+},
+{
+"path": "/lib/A/sub/00.flac",
+"started": 1702194200.0,
+"time": "16:43",
+"title": "Song 0",
+"artist": "Mira Calloway",
+"seconds": 10.0,
+"minutes": "<1 min",
+"place": ""
+}
+],
+"summary": "4 songs played, 1 minute"
+},
+{
+"day": 11,
+"title": "Monday 11 December 2023",
+"plays": [
+{
+"path": "/lib/A/sub/00.flac",
+"started": 1702301000.0,
+"time": "22:23",
+"title": "Song 0",
+"artist": "Mira Calloway",
+"seconds": 31.0,
+"minutes": "1 min",
+"place": ""
+}
+],
+"summary": "1 song played, 1 minute"
+},
+{
+"day": 14,
+"title": "Thursday 14 December 2023",
+"plays": [
+{
+"path": "/lib/B/07.flac",
+"started": 1702562600.0,
+"time": "23:03",
+"title": "Song 7",
+"artist": "Juniper Vale",
+"seconds": 61.0,
+"minutes": "1 min",
+"place": ""
+},
+{
+"path": "/lib/A/sub/00.flac",
+"started": 1702562000.0,
+"time": "22:53",
+"title": "Song 0",
+"artist": "Mira Calloway",
+"seconds": 12.5,
+"minutes": "<1 min",
+"place": ""
+},
+{
+"path": "/lib/B/07.flac",
+"started": 1702560200.0,
+"time": "22:23",
+"title": "Song 7",
+"artist": "Juniper Vale",
+"seconds": 30.5,
+"minutes": "1 min",
+"place": ""
+}
+],
+"summary": "3 songs played, 2 minutes"
+},
+{
+"day": 15,
+"title": "Friday 15 December 2023",
+"plays": [
+{
+"path": "/lib/A/sub/00.flac",
+"started": 1702580600.0,
+"time": "04:03",
+"title": "Song 0",
+"artist": "Mira Calloway",
+"seconds": 5.0,
+"minutes": "<1 min",
+"place": ""
+}
+],
+"summary": "1 song played, 0 minutes"
+},
+{
+"day": 16,
+"title": "Saturday 16 December 2023",
+"plays": [
+{
+"path": "/lib/B/07.flac",
+"started": 1702667000.0,
+"time": "04:03",
+"title": "Song 7",
+"artist": "Juniper Vale",
+"seconds": 31.0,
+"minutes": "1 min",
+"place": ""
+}
+],
+"summary": "1 song played, 1 minute"
+},
+{
+"day": 19,
+"title": "Tuesday 19 December 2023",
+"plays": [
+{
+"path": "/lib/x/Night Walk.flac",
+"started": 1702997940.0,
+"time": "23:59",
+"title": "Night Walk",
+"artist": "Harbour Choir",
+"seconds": 75.0,
+"minutes": "1 min",
+"place": ""
+},
+{
+"path": "/lib/B/07.flac",
+"started": 1702946600.0,
+"time": "09:43",
+"title": "Song 7",
+"artist": "Juniper Vale",
+"seconds": 5.0,
+"minutes": "<1 min",
+"place": ""
+},
+{
+"path": "/lib/A/sub/00.flac",
+"started": 1702928600.0,
+"time": "04:43",
+"title": "Song 0",
+"artist": "Mira Calloway",
+"seconds": 20.0,
+"minutes": "<1 min",
+"place": ""
+},
+{
+"path": "/lib/B/07.flac",
+"started": 1702928000.0,
+"time": "04:33",
+"title": "Song 7",
+"artist": "Juniper Vale",
+"seconds": 12.5,
+"minutes": "<1 min",
+"place": ""
+},
+{
+"path": "/lib/A/sub/00.flac",
+"started": 1702926200.0,
+"time": "04:03",
+"title": "Song 0",
+"artist": "Mira Calloway",
+"seconds": 10.0,
+"minutes": "<1 min",
+"place": ""
+}
+],
+"summary": "5 songs played, 2 minutes"
+},
+{
+"day": 20,
+"title": "Wednesday 20 December 2023",
+"plays": [
+{
+"path": "/lib/A/sub/00.flac",
+"started": 1703033000.0,
+"time": "09:43",
+"title": "Song 0",
+"artist": "Mira Calloway",
+"seconds": 31.0,
+"minutes": "1 min",
+"place": ""
+},
+{
+"path": "/lib/y/Long.flac",
+"started": 1703001600.0,
+"time": "01:00",
+"title": "Long",
+"artist": "Ann",
+"seconds": 75631.0,
+"minutes": "1,261 min",
+"place": ""
+},
+{
+"path": "/lib/x/Night Walk.flac",
+"started": 1702998000.0,
+"time": "00:00",
+"title": "Night Walk",
+"artist": "Unknown Artist",
+"seconds": 29.0,
+"minutes": "<1 min",
+"place": ""
+}
+],
+"summary": "3 songs played, 1,262 minutes"
+},
+{
+"day": 23,
+"title": "Saturday 23 December 2023",
+"plays": [
+{
+"path": "/lib/A/sub/00.flac",
+"started": 1703312600.0,
+"time": "15:23",
+"title": "Song 0",
+"artist": "Mira Calloway",
+"seconds": 5.0,
+"minutes": "<1 min",
+"place": ""
+},
+{
+"path": "/lib/B/07.flac",
+"started": 1703294600.0,
+"time": "10:23",
+"title": "Song 7",
+"artist": "Juniper Vale",
+"seconds": 61.0,
+"minutes": "1 min",
+"place": ""
+},
+{
+"path": "/lib/A/sub/00.flac",
+"started": 1703294000.0,
+"time": "10:13",
+"title": "Song 0",
+"artist": "Mira Calloway",
+"seconds": 12.5,
+"minutes": "<1 min",
+"place": ""
+},
+{
+"path": "/lib/B/07.flac",
+"started": 1703292200.0,
+"time": "09:43",
+"title": "Song 7",
+"artist": "Juniper Vale",
+"seconds": 30.5,
+"minutes": "1 min",
+"place": ""
+}
+],
+"summary": "4 songs played, 2 minutes"
+},
+{
+"day": 24,
+"title": "Sunday 24 December 2023",
+"plays": [
+{
+"path": "/lib/B/07.flac",
+"started": 1703399000.0,
+"time": "15:23",
+"title": "Song 7",
+"artist": "Juniper Vale",
+"seconds": 31.0,
+"minutes": "1 min",
+"place": ""
+}
+],
+"summary": "1 song played, 1 minute"
+},
+{
+"day": 27,
+"title": "Wednesday 27 December 2023",
+"plays": [
+{
+"path": "/lib/B/07.flac",
+"started": 1703678600.0,
+"time": "21:03",
+"title": "Song 7",
+"artist": "Juniper Vale",
+"seconds": 5.0,
+"minutes": "<1 min",
+"place": ""
+},
+{
+"path": "/lib/A/sub/00.flac",
+"started": 1703660600.0,
+"time": "16:03",
+"title": "Song 0",
+"artist": "Mira Calloway",
+"seconds": 20.0,
+"minutes": "<1 min",
+"place": ""
+},
+{
+"path": "/lib/B/07.flac",
+"started": 1703660000.0,
+"time": "15:53",
+"title": "Song 7",
+"artist": "Juniper Vale",
+"seconds": 12.5,
+"minutes": "<1 min",
+"place": ""
+},
+{
+"path": "/lib/A/sub/00.flac",
+"started": 1703658200.0,
+"time": "15:23",
+"title": "Song 0",
+"artist": "Mira Calloway",
+"seconds": 10.0,
+"minutes": "<1 min",
+"place": ""
+}
+],
+"summary": "4 songs played, 1 minute"
+},
+{
+"day": 28,
+"title": "Thursday 28 December 2023",
+"plays": [
+{
+"path": "/lib/A/sub/00.flac",
+"started": 1703765000.0,
+"time": "21:03",
+"title": "Song 0",
+"artist": "Mira Calloway",
+"seconds": 31.0,
+"minutes": "1 min",
+"place": ""
+}
+],
+"summary": "1 song played, 1 minute"
+},
+{
+"day": 31,
+"title": "Sunday 31 December 2023",
+"plays": [
+{
+"path": "/lib/B/07.flac",
+"started": 1704026600.0,
+"time": "21:43",
+"title": "Song 7",
+"artist": "Juniper Vale",
+"seconds": 61.0,
+"minutes": "1 min",
+"place": ""
+},
+{
+"path": "/lib/A/sub/00.flac",
+"started": 1704026000.0,
+"time": "21:33",
+"title": "Song 0",
+"artist": "Mira Calloway",
+"seconds": 12.5,
+"minutes": "<1 min",
+"place": ""
+},
+{
+"path": "/lib/B/07.flac",
+"started": 1704024200.0,
+"time": "21:03",
+"title": "Song 7",
+"artist": "Juniper Vale",
+"seconds": 30.5,
+"minutes": "1 min",
+"place": ""
+}
+],
+"summary": "3 songs played, 2 minutes"
+}
+]
+},
+{
+"year": 2024,
+"month": 1,
+"title": "January 2024",
+"grid": [
+[
+1,
+2,
+3,
+4,
+5,
+6,
+7
+],
+[
+8,
+9,
+10,
+11,
+12,
+13,
+14
+],
+[
+15,
+16,
+17,
+18,
+19,
+20,
+21
+],
+[
+22,
+23,
+24,
+25,
+26,
+27,
+28
+],
+[
+29,
+30,
+31,
+0,
+0,
+0,
+0
+]
+],
+"minutes": [
+0.08333333333333333,
+0.5166666666666667,
+0.0,
+0.0,
+0.375,
+0.0,
+0.0,
+0.0,
+0.0,
+0.0,
+0.0,
+0.0,
+0.0,
+0.0,
+0.0,
+0.0,
+0.0,
+0.0,
+0.0,
+0.0,
+0.0,
+0.0,
+0.0,
+0.0,
+0.0,
+0.0,
+0.0,
+0.0,
+0.0,
+0.0,
+0.0
+],
+"levels": [
+1,
+4,
+0,
+0,
+3,
+0,
+0,
+0,
+0,
+0,
+0,
+0,
+0,
+0,
+0,
+0,
+0,
+0,
+0,
+0,
+0,
+0,
+0,
+0,
+0,
+0,
+0,
+0,
+0,
+0,
+0
+],
+"days": [
+{
+"day": 1,
+"title": "Monday 1 January 2024",
+"plays": [
+{
+"path": "/lib/A/sub/00.flac",
+"started": 1704044600.0,
+"time": "02:43",
+"title": "Song 0",
+"artist": "Mira Calloway",
+"seconds": 5.0,
+"minutes": "<1 min",
+"place": ""
+}
+],
+"summary": "1 song played, 0 minutes"
+},
+{
+"day": 2,
+"title": "Tuesday 2 January 2024",
+"plays": [
+{
+"path": "/lib/B/07.flac",
+"started": 1704131000.0,
+"time": "02:43",
+"title": "Song 7",
+"artist": "Juniper Vale",
+"seconds": 31.0,
+"minutes": "1 min",
+"place": ""
+}
+],
+"summary": "1 song played, 1 minute"
+},
+{
+"day": 5,
+"title": "Friday 5 January 2024",
+"plays": [
+{
+"path": "/lib/B/07.flac",
+"started": 1704392000.0,
+"time": "03:13",
+"title": "Song 7",
+"artist": "Juniper Vale",
+"seconds": 12.5,
+"minutes": "<1 min",
+"place": ""
+},
+{
+"path": "/lib/A/sub/00.flac",
+"started": 1704390200.0,
+"time": "02:43",
+"title": "Song 0",
+"artist": "Mira Calloway",
+"seconds": 10.0,
+"minutes": "<1 min",
+"place": ""
+}
+],
+"summary": "2 songs played, 0 minutes"
+}
+]
+},
+{
+"year": 2024,
+"month": 2,
+"title": "February 2024",
+"grid": [
+[
+0,
+0,
+0,
+1,
+2,
+3,
+4
+],
+[
+5,
+6,
+7,
+8,
+9,
+10,
+11
+],
+[
+12,
+13,
+14,
+15,
+16,
+17,
+18
+],
+[
+19,
+20,
+21,
+22,
+23,
+24,
+25
+],
+[
+26,
+27,
+28,
+29,
+0,
+0,
+0
+]
+],
+"minutes": [
+0.0,
+0.0,
+0.0,
+0.0,
+0.0,
+0.0,
+0.0,
+0.0,
+0.0,
+0.0,
+0.0,
+0.0,
+0.0,
+0.0,
+0.0,
+0.0,
+0.0,
+0.0,
+0.0,
+0.0,
+0.0,
+0.0,
+0.0,
+0.0,
+0.0,
+0.0,
+0.0,
+0.0,
+0.0
+],
+"levels": [
+0,
+0,
+0,
+0,
+0,
+0,
+0,
+0,
+0,
+0,
+0,
+0,
+0,
+0,
+0,
+0,
+0,
+0,
+0,
+0,
+0,
+0,
+0,
+0,
+0,
+0,
+0,
+0,
+0
+],
+"days": [
+{
+"day": 1,
+"title": "Thursday 1 February 2024",
+"plays": [],
+"summary": "No music on this day."
+}
+]
+},
+{
+"year": 2026,
+"month": 11,
+"title": "November 2026",
+"grid": [
+[
+0,
+0,
+0,
+0,
+0,
+0,
+1
+],
+[
+2,
+3,
+4,
+5,
+6,
+7,
+8
+],
+[
+9,
+10,
+11,
+12,
+13,
+14,
+15
+],
+[
+16,
+17,
+18,
+19,
+20,
+21,
+22
+],
+[
+23,
+24,
+25,
+26,
+27,
+28,
+29
+],
+[
+30,
+0,
+0,
+0,
+0,
+0,
+0
+]
+],
+"minutes": [
+0.0,
+0.0,
+0.0,
+0.0,
+0.0,
+0.0,
+0.0,
+0.0,
+0.0,
+0.0,
+0.0,
+0.0,
+0.0,
+0.0,
+0.0,
+0.0,
+0.0,
+0.0,
+0.0,
+0.0,
+0.0,
+0.0,
+0.0,
+0.0,
+0.0,
+0.0,
+0.0,
+0.0,
+0.0,
+0.0
+],
+"levels": [
+0,
+0,
+0,
+0,
+0,
+0,
+0,
+0,
+0,
+0,
+0,
+0,
+0,
+0,
+0,
+0,
+0,
+0,
+0,
+0,
+0,
+0,
+0,
+0,
+0,
+0,
+0,
+0,
+0,
+0
+],
+"days": [
+{
+"day": 1,
+"title": "Sunday 1 November 2026",
+"plays": [],
+"summary": "No music on this day."
+}
+]
+}
+],
+"minutes_labels": [
+[
+0.0,
+"<1 min"
+],
+[
+1.0,
+"<1 min"
+],
+[
+29.9,
+"<1 min"
+],
+[
+30.0,
+"1 min"
+],
+[
+89.9,
+"1 min"
+],
+[
+90.0,
+"2 min"
+],
+[
+74043.0,
+"1,234 min"
+]
+],
+"shift_month": [
+[
+2026,
+11,
+1,
+2026,
+12
+],
+[
+2026,
+12,
+1,
+2027,
+1
+],
+[
+2026,
+1,
+-1,
+2025,
+12
+],
+[
+2026,
+3,
+-27,
+2023,
+12
+],
+[
+1999,
+7,
+0,
+1999,
+7
+]
 ]
 }

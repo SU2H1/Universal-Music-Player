@@ -58,10 +58,11 @@ translation yet.
 | Open folder / Open file / Copy path / Show in folder | フォルダを開く / ファイルを開く / パスをコピー / フォルダに表示 |
 | Search / Find | 検索 / 検索 |
 | Save / Cancel / Close / OK / Apply / Delete… / Rename… / Remove | 保存 / キャンセル / 閉じる / OK / 適用 / 削除… / 名前を変更… / 取り除く |
+| Colour Label / Custom… / None / More colours / (automatic) | カラーラベル / カスタム… / なし / その他の色 / （自動） |
 | Import… / Export… | 読み込む… / 書き出す… |
 | Add folder… / Choose a music folder… | フォルダを追加… / 音楽フォルダを選択… |
 | Update the library now | ライブラリを今すぐ更新 |
 | Clear the play history… | 再生履歴を消去… |
 | Unknown Artist / Unknown Album / Unknown Genre / Unknown Composer / Unknown Year | 不明なアーティスト / 不明なアルバム / 不明なジャンル / 不明な作曲者 / 不明な年 |
 | Match the system | システムに合わせる |
-| Get info from MusicBrainz… | MusicBrainzから情報を取得… |
+| Acquire Metadata… (2.2; "Get info from MusicBrainz…" in 2.1) | メタデータを取得… (2.1: MusicBrainzから情報を取得…) |

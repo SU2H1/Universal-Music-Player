@@ -5,18 +5,29 @@
 
 mod app;
 mod audio;
+#[cfg(windows)]
+mod audio_wasapi;
+mod cover_cache;
+mod coverwin;
 mod dialogs;
 mod editinfo;
 mod eqwin;
 mod icons;
+mod labels;
+mod leaderboard;
 mod look;
 mod library_pages;
 mod lyrics;
 mod mbwin;
+mod moodpages;
 mod pages;
+mod places;
 mod player;
 mod plots;
 mod style;
+mod tabs;
+mod upnext;
+mod web;
 mod work;
 
 /// The headless app tests set process-wide variables (where results, settings,

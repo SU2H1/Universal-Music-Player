@@ -33,6 +33,8 @@ LYRICS_SAVE_CHOICES = ["An .lrc file next to the song", "Inside the audio file (
                        "Both: .lrc file and inside the audio file", "Plain lyrics inside the audio file (no timing)"]
 # the built-in theme names (2.0); the full list, with the user's own themes, is themes.names()
 THEMES = ["Match the system", "Light", "Dark", "Midnight", "Graphite", "Forest", "Ocean", "Sepia", "Rose"]
+# how the player's Library page shows its entries (2.3)
+LIBRARY_LAYOUTS = ["Tiles", "List"]
 DEFAULT_EXTENSIONS = (".flac .wav .wave .w64 .rf64 .aif .aiff .aifc .caf .m4a .mp4 .alac .ape .wv "
                       ".tta .tak .dsf .dff .mka .ogg .oga .opus .mp3 .aac .wma .mpc .ac3 .dts")
 
@@ -62,14 +64,20 @@ class Settings:
         False, "Library", "Download lyrics while scanning",
         "While a scan runs, look each song up on LRCLIB as soon as it has been analysed and save its "
         "lyrics as set on the Lyrics tab (one request at a time, as LRCLIB asks).", kind="bool")
+    analyse_moods: bool = _f(
+        True, "Library", "Analyse moods and tempo",
+        "Listen to each song of the library on this computer, one at a time in the background, for its tempo "
+        "(BPM), energy, brightness and key, and give it the estimated labels of the Moods page: Happy, Sad, Chill "
+        "or Intense, and Up-tempo, Mid-tempo or Slow. Nothing is sent anywhere, and a song is analysed again only "
+        "when its file changes. The labels are a guess from the sound, not a fact about the song.", kind="bool")
 
     musicbrainz_auto: bool = _f(
         False, "Library", "Add song information from MusicBrainz automatically",
         "When new songs come into the library, look those that miss some information (artist, album, album "
         "artist, release date, track number or genre) up on MusicBrainz and fill in what is missing. Only a "
         "certain match is used, and information already in a tag is never replaced. Each song is looked up once, "
-        "one request per second, as MusicBrainz asks. Off: use Get info from MusicBrainz… in a song's or an "
-        "album's menu.", kind="bool")
+        "one request per second, as MusicBrainz asks. Off: use Acquire Metadata… in a song's or an album's "
+        "right-click menu.", kind="bool")
     musicbrainz_server: str = _f(
         "https://musicbrainz.org", "Library", "MusicBrainz server",
         "Address of the MusicBrainz server the song information comes from. Change it only for a mirror of your "
@@ -83,8 +91,28 @@ class Settings:
         True, "Playback", "Gapless playback",
         "Start the next song without a pause, so albums that flow from track to track play as one.",
         kind="bool")
+    bit_perfect: bool = _f(
+        False, "Playback", "Bit-perfect playback",
+        "Send each song's samples to the sound device exactly as they are in the file: at the song's own sample "
+        "rate, without the equalizer, the volume control or resampling, and with the device to this app alone "
+        "where the system allows it (exclusive mode on Windows, the ALSA hardware device on Linux; on macOS the "
+        "device is switched to the song's rate). Set the volume on your amplifier or DAC. While a song plays "
+        "this way, other programs may not be heard.", kind="bool")
+    # 2.4: where songs were played (places.py); off until the user turns it on
+    play_location: bool = _f(
+        False, "Playback", "Remember where songs were played",
+        "Store the approximate place (city, region and country) with each song in the play history, for Your "
+        "Stats. The place is asked from the location service below when the app starts and again at most every 2 "
+        "hours while music plays: only that request goes out, and the service sees this computer's IP address and "
+        "the app's name, never a song, path or tag. The places are kept only on this computer. Off: nothing is "
+        "asked and no place is stored.", kind="bool")
+    location_server: str = _f(
+        "https://free.freeipapi.com/api/v1/json/", "Playback", "Location service",
+        "Address the approximate place is asked from: FreeIPAPI's free service, which needs no account or key "
+        "(terms: freeipapi.com/terms). Another service that answers with the same kind of JSON can be used.",
+        kind="str")
 
-    # ---- Appearance (2.0) ---------------------------------------------------
+    # ---- Appearance (2.0)---------------------------------------------------
     language: str = _f(
         "English", "Appearance", "Language",
         "The language of the app's menus, pages and windows: English or 日本語 (Japanese). The information of "
@@ -95,6 +123,11 @@ class Settings:
         "The font of the app. Empty = SF Pro, the system font, on macOS and Inter on Windows and Linux "
         "(SF Pro may only be used on Apple systems). Any font installed on your computer can be chosen.",
         kind="str")
+    library_layout: str = _f(
+        "Tiles", "Appearance", "Library page",
+        "How the Library page shows All Songs, Folders, Albums and its other entries: as tiles, several side by "
+        "side, or as a list with one entry per row. The two buttons at the right of the Library page's title "
+        "switch it too.", choices=LIBRARY_LAYOUTS, kind="choice")
     theme: str = _f(
         "Match the system", "Appearance", "Theme",
         "The colours of the app: \"Match the system\" (light or dark as the system is), a built-in theme "

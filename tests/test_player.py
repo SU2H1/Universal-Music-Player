@@ -134,6 +134,83 @@ def test_queue_repeat_modes():
     assert q.previous() == everything[1]
 
 
+def test_queue_play_next_and_add_to_queue():
+    """2.1: Play Next / Add to Queue from a song's menu, and Up Next jumps over them."""
+    lib = _library()
+    album0 = [s.path for s in album_order(s for s in lib if s.album == "Band A Album 0")]
+    other = [s.path for s in lib if s.album != "Band A Album 0"][:4]
+    for repeat in ("off", "album"):
+        q = PlayQueue(lib, album0, repeat=repeat)
+        q.start(album0[0])
+        q.add_to_queue([other[0]])
+        q.play_next([other[1], other[2]])  # before the song queued earlier
+        q.add_to_queue([other[3]])
+        assert q.up_next(6) == [other[1], other[2], other[0], other[3], album0[1], album0[2]]
+        assert q.next(auto=True) == other[1]  # queued songs play whatever the album
+        assert q.next() == other[2] and q.previous() == other[1] and q.next() == other[2]
+        assert q.jump(1) == other[3] and q.queued == []  # the queued song before it is dropped
+        assert q.next(auto=True) == album0[1]  # then the list goes on
+    q = PlayQueue(lib, album0)
+    q.start(album0[0])
+    q.add_to_queue([other[0]])
+    assert q.jump(2) == album0[2] and q.queued == []  # a jump into the list drops the queue
+    assert q.jump(99) is None and q.current == album0[2]
+
+
+def test_up_next_can_be_reordered_and_songs_removed():
+    """2.3: Up Next's songs can be dragged to another place and removed with a right click."""
+    lib = _library()
+    album0 = [s.path for s in album_order(s for s in lib if s.album == "Band A Album 0")]
+    a, b, c, d = album0
+    q = PlayQueue(lib, album0)
+    q.start(a)
+    assert q.move_upcoming(2, 0) and q.up_next() == [d, b, c]      # d dragged to the top
+    assert q.move_upcoming(0, 2) and q.up_next() == [b, c, d]      # and back to the end
+    assert not q.move_upcoming(0, 3) and not q.move_upcoming(1, 1) and not q.move_upcoming(-1, 0)
+    assert q.up_next() == [b, c, d]
+    assert q.remove_upcoming(1) == c and q.up_next() == [b, d] and q.removed == {c}
+    assert q.remove_upcoming(5) is None and q.remove_upcoming(-1) is None and q.current == a
+    assert q.next() == b and q.next() == d and q.next() is None    # c is skipped
+    # a removed song stays out when the order is built again, until a new list starts
+    q.start(a)
+    assert q.removed == set() and q.up_next() == [b, c, d]
+    q.remove_upcoming(0)
+    q.set_shuffle("songs")
+    assert sorted(q.up_next()) == sorted([c, d])
+    q.set_shuffle("off")
+    assert q.up_next() == [c, d]
+    q = PlayQueue(lib, album0, repeat="album")
+    q.start(c)
+    q.remove_upcoming(0)                                            # d
+    assert q.next(auto=True) == a and q.up_next() == [b, c]         # the album again, without d
+    # the three parts: songs stepped back over, queued songs, the rest of the list
+    other = [s.path for s in lib if s.album != "Band A Album 0"][:3]
+    q = PlayQueue(lib, album0)
+    q.start(a)
+    q.next(), q.next(), q.previous(), q.previous()                  # back at a: b and c were played
+    q.play_next([other[0]])
+    q.add_to_queue([other[1]])
+    assert q.up_next() == [b, c, other[0], other[1], d] and q.top == 2
+    assert q.move_upcoming(3, 0)                                    # a queued song before b: stepped back
+    assert q.up_next() == [other[1], b, c, other[0], d] and q.queued == [other[0]] and q.top == 3
+    assert q.move_upcoming(1, 3)                                    # b before d: the rest of the list
+    assert q.up_next() == [other[1], c, other[0], b, d] and q.top == 2
+    assert q.move_upcoming(1, 2)                                    # c before b: still the list, after the queue
+    assert q.up_next() == [other[1], other[0], c, b, d] and q.queued == [other[0]] and q.top == 1
+    assert q.move_upcoming(2, 0)                                    # c to the very top: stepped back again
+    assert q.up_next() == [c, other[1], other[0], b, d] and q.top == 2
+    assert q.remove_upcoming(2) == other[0] and q.queued == [] and other[0] not in q.removed
+    assert q.remove_upcoming(0) == c and c in q.removed and q.top == 1
+    assert [q.next(), q.next(), q.next(), q.next()] == [other[1], b, d, None]
+    # a queued song moved among the list's songs is still an interruption for repeat album
+    q = PlayQueue(lib, album0, repeat="album")
+    q.start(a)
+    q.add_to_queue([other[2]])
+    assert q.up_next() == [other[2], b, c, d]
+    assert q.move_upcoming(0, 1) and q.queued == [] and q.up_next() == [b, other[2], c, d]
+    assert [q.next(auto=True) for _ in range(5)] == [b, other[2], c, d, a]
+
+
 def test_splitmix_matches_the_reference_values():
     rng = SplitMix64(1234567)
     # reference values of SplitMix64 (Steele, Lea, Flood) for this seed
@@ -156,6 +233,26 @@ def test_player_state_round_trip(tmp_path):
     assert again.eq["graphic"]["preset"] == "Jazz"
     (tmp_path / "player.json").write_text("{broken", encoding="utf-8")
     assert playerstate.load(path).liked == []
+
+
+def test_lyrics_size_is_kept_within_its_limits(tmp_path):
+    """Now Playing's A− / A+: 16 to 48 px in steps of 2, 26 by default, saved in player.json."""
+    path = str(tmp_path / "player.json")
+    st = playerstate.load(path)
+    assert st.lyrics_size == playerstate.LYRICS_SIZE_DEFAULT == 26
+    assert st.step_lyrics_size(1) == 28 and st.step_lyrics_size(-3) == 22
+    playerstate.save(st, path)
+    assert json.loads((tmp_path / "player.json").read_text(encoding="utf-8"))["lyrics_size"] == 22
+    assert playerstate.load(path).lyrics_size == 22
+    for _ in range(30):
+        st.step_lyrics_size(1)
+    assert st.lyrics_size == playerstate.LYRICS_SIZE_MAX == 48
+    assert st.step_lyrics_size(-100) == playerstate.LYRICS_SIZE_MIN == 16
+    for saved, size in ((30, 30), ("34", 34), (12, 16), (99, 48), (27.5, 28), ("big", 26), (None, 26),
+                        (float("nan"), 26), (float("inf"), 26)):
+        assert playerstate.PlayerState.from_json({"lyrics_size": saved}).lyrics_size == size, saved
+    assert playerstate.PlayerState.from_json({}).lyrics_size == 26  # a player.json of 2.0.0
+    assert playerstate.plain_lyrics_size(26) == 18 and playerstate.plain_lyrics_size(48) == 34
 
 
 # ------------------------------------------------------- embedded lyrics ---
@@ -239,3 +336,24 @@ def test_library_index(tmp_path, monkeypatch):
     (music / "B" / "03.flac").unlink()
     assert len(lib.refresh(musiclib.library_files(cfg))) == 2 and calls == []
     lib.close()
+
+
+def test_listening_is_counted_from_where_the_song_starts():
+    # 2.4: the time before the first position update counts (a busy computer updates it
+    # less often), steps over 1.5 s still count as seeks, as before
+    import types
+
+    pytest.importorskip("tkinter")
+    from realhires.player_gui import PlayerApp
+
+    fake = types.SimpleNamespace(listen=None, current="a.flac", engine=types.SimpleNamespace(current="a.flac"),
+                                 _listen_end=lambda: None)
+    PlayerApp._listen_start(fake, "a.flac", 0.0)
+    for pos in (0.7, 1.2):
+        PlayerApp._listen_tick(fake, pos)
+    assert abs(fake.listen["seconds"] - 1.2) < 1e-9
+    PlayerApp._listen_tick(fake, 5.0)  # a seek
+    assert abs(fake.listen["seconds"] - 1.2) < 1e-9 and fake.listen["last"] == 5.0
+    PlayerApp._listen_start(fake, "a.flac")  # no known start: from the first update, as before
+    PlayerApp._listen_tick(fake, 0.7)
+    assert fake.listen["seconds"] == 0.0

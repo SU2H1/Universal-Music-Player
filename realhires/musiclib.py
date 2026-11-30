@@ -102,6 +102,26 @@ def resolution(t: Track) -> str:
     return f"{t.bits}-bit{' float' if t.is_float else ''}/{khz}"
 
 
+def quality_detail(t: Track) -> str:
+    """The tooltip of the song tables' Quality column (which shows `quality()`): the
+    resolution ("24-bit/96 kHz", `resolution()`), and for a lossy song its codec, bit
+    rate and sample rate ("MP3 · 320 kbps · 44.1 kHz")."""
+    if t.is_lossy:
+        parts = [t.codec.upper()]
+        if t.bit_rate:
+            parts.append(f"{round(t.bit_rate / 1000)} kbps")
+        if t.sample_rate:
+            parts.append(f"{t.sample_rate / 1000:g} kHz")
+        return " · ".join(p for p in parts if p)
+    return resolution(t) or quality(t)
+
+
+def quality_sort(t: Track) -> tuple:
+    """What a click on the Quality heading sorts by: the bit depth (lossy songs, which
+    have none, first), then the sample rate (then integer before float, then the bit rate)."""
+    return (int(t.bits or 0), int(t.sample_rate or 0), bool(t.is_float), int(t.bit_rate or 0))
+
+
 def track_from_info(info, size: int = 0, mtime_ns: int = 0) -> Track:
     tags = info.tags or {}
     bits = 0 if info.is_lossy else (info.claimed_bits or (32 if info.is_float else 0))
@@ -126,6 +146,7 @@ class Library:
                         "mtime_ns INTEGER, data TEXT)")
         self.db.execute("CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT)")
         self.db.execute(_PLAYS_TABLE)
+        _add_place_columns(self.db)  # 2.4
         row = self.db.execute("SELECT value FROM meta WHERE key = 'version'").fetchone()
         if row is not None and _int(row[0]) < LIBRARY_VERSION:
             self.db.execute("DELETE FROM tracks")  # read every file again for the new tags
@@ -193,29 +214,47 @@ class Library:
         return self.tracks()
 
     # ---------------------------------------------------------- history ---
-    def add_play(self, t: Track, started: float, seconds: float) -> bool:
+    def add_play(self, t: Track, started: float, seconds: float, place=None) -> bool:
         """Log that `t` was listened to for `seconds` from `started` (Unix time).
-        A copy of its tags is kept, so the statistics survive moved files."""
+        A copy of its tags is kept, so the statistics survive moved files; `place`
+        (2.4, a places.Place) is where it was played, None when not known."""
         if seconds < MIN_LOGGED_SECONDS:
             return False
+        where = _place_values(place)
         self.db.execute("INSERT INTO plays (path, started, seconds, duration, title, artist, album, album_artist, "
-                        "genre, year, composer) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                        "genre, year, composer, " + ", ".join(PLACE_COLUMNS) + ") VALUES (?, ?, ?, ?, ?, ?, ?, ?, "
+                        "?, ?, ?, ?, ?, ?, ?, ?, ?)",
                         (t.path, float(started), float(seconds), float(t.duration or 0.0), t.display_title,
-                         t.artist, t.album, t.album_artist, t.genre, t.year, t.composer))
+                         t.artist, t.album, t.album_artist, t.genre, t.year, t.composer) + where)
         self.db.commit()
         return True
 
     def plays(self, since: float = 0.0, until: Optional[float] = None) -> List["Play"]:
-        """The logged plays that started in [since, until), oldest first."""
+        """The logged plays that started in [since, until), oldest first, each with
+        its place (None for plays logged without one, as every play before 2.4)."""
         from .stats import Play
 
-        q = ("SELECT path, started, seconds, duration, title, artist, album, album_artist, genre, year, composer "
-             "FROM plays WHERE started >= ?")
+        q = ("SELECT path, started, seconds, duration, title, artist, album, album_artist, genre, year, composer, "
+             + ", ".join(PLACE_COLUMNS) + " FROM plays WHERE started >= ?")
         args: list = [float(since)]
         if until is not None:
             q += " AND started < ?"
             args.append(float(until))
-        return [Play(*row) for row in self.db.execute(q + " ORDER BY started, id", args)]
+        return [Play(*row[:11], place=_place_of(row[11:])) for row in self.db.execute(q + " ORDER BY started, id", args)]
+
+    def forget_places(self) -> int:
+        """Clear the place of every play (2.4, Settings → Forget play locations…); the
+        plays stay.  Returns how many plays had one."""
+        n = self.db.execute("UPDATE plays SET " + ", ".join(f"{c} = NULL" for c in PLACE_COLUMNS)
+                            + " WHERE " + " OR ".join(f"{c} IS NOT NULL" for c in PLACE_COLUMNS)).rowcount
+        self.db.commit()
+        return n
+
+    def places_count(self) -> int:
+        """How many plays have a place."""
+        row = self.db.execute("SELECT COUNT(*) FROM plays WHERE "
+                              + " OR ".join(f"{c} IS NOT NULL" for c in PLACE_COLUMNS)).fetchone()
+        return int(row[0]) if row else 0
 
     def recently_played(self, limit: int = 200) -> List[str]:
         """The songs played last, newest first, each once."""
@@ -243,6 +282,34 @@ class Library:
 _PLAYS_TABLE = ("CREATE TABLE IF NOT EXISTS plays (id INTEGER PRIMARY KEY AUTOINCREMENT, path TEXT, "
                 "started REAL, seconds REAL, duration REAL, title TEXT, artist TEXT, album TEXT, "
                 "album_artist TEXT, genre TEXT, year TEXT, composer TEXT)")
+
+
+# 2.4: where each song was played (places.py); older databases get the columns, their plays none
+PLACE_COLUMNS = ("place_city", "place_region", "place_country", "place_country_code", "place_latitude",
+                 "place_longitude")
+_PLACE_TYPES = ("TEXT", "TEXT", "TEXT", "TEXT", "REAL", "REAL")
+
+
+def _add_place_columns(db) -> None:
+    have = {row[1] for row in db.execute("PRAGMA table_info(plays)")}
+    for name, kind in zip(PLACE_COLUMNS, _PLACE_TYPES):
+        if name not in have:
+            db.execute(f"ALTER TABLE plays ADD COLUMN {name} {kind}")
+
+
+def _place_values(place) -> tuple:
+    if place is None:
+        return (None,) * len(PLACE_COLUMNS)
+    return (place.city, place.region, place.country, place.country_code, place.latitude, place.longitude)
+
+
+def _place_of(values):
+    from .places import make_place
+
+    city, region, country, code, lat, lon = values
+    if city is None and region is None and country is None:
+        return None
+    return make_place(city or "", region or "", country or "", code or "", lat, lon)
 
 
 def _int(text) -> int:
@@ -294,14 +361,120 @@ def _group_by(tracks: Iterable[Track], name_of: Callable[[Track], str]) -> List[
                   key=lambda a: a["name"].casefold())
 
 
+# ------------------------------------------------- several artists in one ---
+# 2.1, as the user asked: "Mariah Carey, Michael Bublé" is two artists, and a click on
+# "Michael Bublé" opens his page.  ';' (how FFmpeg joins several ARTIST tags) and
+# "feat."/"ft."/"featuring" always separate artists; ", ", " & ", " x " and " / " only when
+# one of the names they give is an artist of the library on its own (`known_artists()`),
+# so that "Earth, Wind & Fire" and "Simon & Garfunkel" stay one artist.  Letters of a
+# separator match in any case (ASCII only), so both versions split alike.
+ALWAYS_SEPARATORS = (";", " feat. ", " feat ", " ft. ", " ft ", " featuring ", " (feat. ", " (ft. ",
+                     " (featuring ")
+MAYBE_SEPARATORS = (", ", " & ", " x ", " / ")
+
+
+def _split_on(text: str, seps: Iterable[str]) -> List[str]:
+    """`text` cut at every separator of `seps` (the longest that matches at a place)."""
+    seps = sorted(seps, key=len, reverse=True)
+    low = text.lower()
+    if not any(sep in low for sep in seps):  # the common case, at C speed
+        return [text]
+    out, start, i, n = [], 0, 0, len(text)
+    while i < n:
+        for sep in seps:
+            m = len(sep)
+            if i + m <= n and all(c == x or (c.isascii() and c.lower() == x) for c, x in zip(text[i:i + m], sep)):
+                out.append(text[start:i])
+                i = start = i + m
+                break
+        else:
+            i += 1
+    out.append(text[start:])
+    return out
+
+
+def _clean_names(parts: Iterable[str]) -> List[str]:
+    out = []
+    for p in parts:
+        p = p.strip()
+        if p.endswith(")") and p.count("(") < p.count(")"):  # "A (feat. B)" leaves "B)"
+            p = p[:-1].strip()
+        if p:
+            out.append(p)
+    return out
+
+
+def artist_pieces(name: str) -> List[str]:
+    """The artists an artist field always stands for (split at ';' and "feat.")."""
+    return _clean_names(_split_on(name, ALWAYS_SEPARATORS))
+
+
+def known_artists(tracks: Iterable[Track]) -> set:
+    """Casefolded names that stand on their own in an artist or album artist field."""
+    known = set()
+    for t in tracks:
+        for field in (t.artist, t.album_artist):
+            for piece in artist_pieces(field):
+                known.add(piece.casefold())
+    return known
+
+
+def split_artists(name: str, known: set) -> List[str]:
+    """The artists of an artist field, in order and without repeats (see above)."""
+    out: List[str] = []
+    seen = set()
+    for piece in artist_pieces(name):
+        parts = _clean_names(_split_on(piece, MAYBE_SEPARATORS))
+        names = parts if len(parts) > 1 and any(p.casefold() in known for p in parts) else [piece]
+        for n in names:
+            if n.casefold() not in seen:
+                seen.add(n.casefold())
+                out.append(n)
+    return out
+
+
+def _group_by_many(tracks: Iterable[Track], names_of: Callable[[Track], List[str]]) -> List[dict]:
+    """As _group_by(), but a track may belong to several groups (once to each)."""
+    groups: Dict[str, List[Track]] = {}
+    names: Dict[str, str] = {}
+    for t in tracks:
+        for key in dict.fromkeys(n.strip().casefold() for n in names_of(t)):  # once per group
+            groups.setdefault(key, []).append(t)
+        for name in names_of(t):
+            names.setdefault(name.strip().casefold(), name)
+    return sorted(({"name": names[k], "tracks": sort_songs(v)} for k, v in groups.items()),
+                  key=lambda a: a["name"].casefold())
+
+
 def artists(tracks: Iterable[Track]) -> List[dict]:
-    """{"name", "tracks"} per performing artist (the track's artist), sorted by name."""
-    return _group_by(tracks, lambda t: t.display_artist)
+    """{"name", "tracks"} per performing artist (each artist of the track's artist field,
+    `split_artists()`), sorted by name."""
+    tracks = list(tracks)
+    known = known_artists(tracks)
+    cache: Dict[str, List[str]] = {}
+
+    def names(t: Track) -> List[str]:
+        field = t.display_artist
+        if field not in cache:
+            cache[field] = split_artists(field, known) or [field]
+        return cache[field]
+    return _group_by_many(tracks, names)
 
 
 def album_artists(tracks: Iterable[Track]) -> List[dict]:
-    """{"name", "tracks"} per album artist (else the track's artist), sorted by name."""
-    return _group_by(tracks, lambda t: t.album_artist.strip() or t.display_artist)
+    """{"name", "tracks"} per album artist (else the track's artist), each artist of the
+    field on its own, sorted by name."""
+    tracks = list(tracks)
+    known = known_artists(tracks)
+
+    cache: Dict[str, List[str]] = {}
+
+    def names(t: Track) -> List[str]:
+        field = t.album_artist.strip() or t.display_artist
+        if field not in cache:
+            cache[field] = split_artists(field, known) or [field]
+        return cache[field]
+    return _group_by_many(tracks, names)
 
 
 def genres(tracks: Iterable[Track]) -> List[dict]:

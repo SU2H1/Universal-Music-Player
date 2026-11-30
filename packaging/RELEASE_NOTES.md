@@ -1,8 +1,14 @@
-## What's new in 2.1.0
+## What's new in 2.4.0
 
-**English or Japanese (日本語).** Settings → Appearance → **Language** switches the whole app between English and Japanese: the player's menus, pages and windows, every setting and its explanation, and the quality checker with its verdicts, explanations, Fix and lyrics windows. The Rust version changes language at once; the Python version asks to restart (**Restart now**). Your songs' own information is shown as it is, and the command-line tools keep writing English. The Rust version now also shows Japanese titles with a system font that has Japanese characters.
+**Folders scroll.** The Folders page is one list again: a folder's subfolders come first, then its songs, and the whole page scrolls with the mouse wheel, the trackpad or the scroll bar, however many subfolders and songs it holds.
 
-**Song information from MusicBrainz.** **Get info from MusicBrainz…** (a song's menu) and **Get album info from MusicBrainz…** (an album page) look the song or the album up on [MusicBrainz](https://musicbrainz.org), list the releases found, match your songs to the chosen release's tracks and show what would change, field by field, before anything is written: title, artist, album, album artist, release date (when the album first came out), track and disc numbers, genre and composer. Choose the fields to write, or fill in only empty ones. **Settings → Library → Add song information from MusicBrainz automatically** (off by default) fills in the missing information of new songs by itself, only from certain matches and never replacing what a tag already holds; **Look up the library on MusicBrainz now** runs it at once. Only the tags change, never the audio. The app keeps to MusicBrainz's one request per second and names itself in every request.
+**Your Stats.** Every song, artist, album and genre named on Your Stats is now a link: a song plays (with the rest of that list after it), an artist, album or genre opens its page, and a right-click on a song opens its menu. The new **Leaderboard** ranks your most played **Songs**, **Artists** or **Albums** of the chosen period, with plays and minutes and the top three on gold, silver and bronze; **See All** opens **Most Played**, the whole ranking of up to 100, with Play and Shuffle.
+
+**Where a song was played.** Turn on **Settings → Playback → Remember where songs were played** (it is off until you do) and each play is stored with the approximate place you were in: the city, region and country. Your Stats then names the place beside each play of the day you pick in the calendar, and a **Places** part lists where you listened, with plays and minutes; click a place to play its songs. The place comes from FreeIPAPI's free service (free.freeipapi.com), which sees only your computer's IP address: one request when the app starts or the setting is turned on, then at most every two hours while music plays, and no song, path or tag is ever sent. The places stay in your library file on your computer, and **Forget play locations…** removes them.
+
+**Moods and playlists.** The player listens to your songs on your computer, in the background, and estimates each one's tempo (BPM), energy and key. From these it labels songs **Up-tempo**, **Mid-tempo** or **Slow**, **Energetic** or **Calm**, and **Happy**, **Sad**, **Chill** or **Intense**. They are estimates from the sound, and the app says so. The new **Moods** entry on the Library page shows a card for each label with its songs, and **Create Playlist** turns any of them into a playlist ("Sad songs"). Song lists can show **BPM** and **Mood** columns, Now Playing's Details shows the mood, tempo and key, and custom tabs can use them as rules. Nothing is sent anywhere; **Settings → Library → Analyse moods and tempo** turns it off.
+
+Everything new is in Japanese too when Settings → Appearance → Language is set to 日本語.
 
 ## Download
 
@@ -34,7 +40,7 @@ The `.zip` files for macOS contain the same app as the `.dmg` files. The Linux p
 
 ## Credits
 
-Synced lyrics come from [LRCLIB](https://lrclib.net) and the people who contribute to it, and the lyrics feature is modelled on LRCGET by tranxuanthang ([github.com/tranxuanthang/lrcget](https://github.com/tranxuanthang/lrcget)), who also makes LRCLIB. Both are MIT-licensed, and Real-Hi-Res's own lyrics code contains no code from either. Both apps credit them in the lyrics window and in Help → About. Thank you to them.
+Synced lyrics come from [LRCLIB](https://lrclib.net) and the people who contribute to it, and the lyrics feature is modelled on LRCGET by tranxuanthang ([github.com/tranxuanthang/lrcget](https://github.com/tranxuanthang/lrcget)), who also makes LRCLIB. Both are MIT-licensed, and Real-Hi-Res's own lyrics code contains no code from either. Both apps credit them in the lyrics window and in the About box (Settings → About Universal Music Player). Thank you to them.
 
 Song information comes from [MusicBrainz](https://musicbrainz.org) and the people who contribute to it (core data CC0, genres CC BY-NC-SA 3.0); the app's MusicBrainz code is its own, written against MusicBrainz's published web service, and contains no code from MusicBrainz or Picard.
 

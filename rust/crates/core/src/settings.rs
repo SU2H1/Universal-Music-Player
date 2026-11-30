@@ -26,6 +26,8 @@ pub const LYRICS_SAVE_CHOICES: [&str; 4] = [
 /// The built-in theme names (2.0); with the user's own themes: `themes::names()`.
 pub const THEMES: [&str; 9] = ["Match the system", "Light", "Dark", "Midnight", "Graphite", "Forest", "Ocean", "Sepia", "Rose"];
 pub const SETTINGS_VERSION: i64 = 160;
+/// How the player's Library page shows its entries (2.3).
+pub const LIBRARY_LAYOUTS: [&str; 2] = ["Tiles", "List"];
 
 pub const ALL_VERDICTS: [&str; 7] =
     ["FAKE LOSSLESS", "FAKE HI-RES", "SUSPICIOUS", "REAL HI-RES", "NOT HI-RES", "LOSSY FORMAT", "ERROR"];
@@ -224,13 +226,19 @@ settings! {
     lyrics_while_scanning: bool = false, "Library", "Download lyrics while scanning",
         s("While a scan runs, look each song up on LRCLIB as soon as it has been analysed and save its lyrics as \
            set on the Lyrics tab (one request at a time, as LRCLIB asks)."), Bool, None, None, NUMS;
+    analyse_moods: bool = true, "Library", "Analyse moods and tempo",
+        s("Listen to each song of the library on this computer, one at a time in the background, for its tempo \
+           (BPM), energy, brightness and key, and give it the estimated labels of the Moods page: Happy, Sad, Chill \
+           or Intense, and Up-tempo, Mid-tempo or Slow. Nothing is sent anywhere, and a song is analysed again only \
+           when its file changes. The labels are a guess from the sound, not a fact about the song."), Bool, None,
+        None, NUMS;
 
     musicbrainz_auto: bool = false, "Library", "Add song information from MusicBrainz automatically",
         s("When new songs come into the library, look those that miss some information (artist, album, album \
            artist, release date, track number or genre) up on MusicBrainz and fill in what is missing. Only a \
            certain match is used, and information already in a tag is never replaced. Each song is looked up once, \
-           one request per second, as MusicBrainz asks. Off: use Get info from MusicBrainz… in a song's or an \
-           album's menu."), Bool, None, None, NUMS;
+           one request per second, as MusicBrainz asks. Off: use Acquire Metadata… in a song's or an album's \
+           right-click menu."), Bool, None, None, NUMS;
     musicbrainz_server: String = s("https://musicbrainz.org"), "Library", "MusicBrainz server",
         s("Address of the MusicBrainz server the song information comes from. Change it only for a mirror of your \
            own."), Str, None, None, NUMS;
@@ -241,8 +249,25 @@ settings! {
     gapless: bool = true, "Playback", "Gapless playback",
         s("Start the next song without a pause, so albums that flow from track to track play as one."), Bool, None,
         None, NUMS;
+    bit_perfect: bool = false, "Playback", "Bit-perfect playback",
+        s("Send each song's samples to the sound device exactly as they are in the file: at the song's own sample \
+           rate, without the equalizer, the volume control or resampling, and with the device to this app alone \
+           where the system allows it (exclusive mode on Windows, the ALSA hardware device on Linux; on macOS the \
+           device is switched to the song's rate). Set the volume on your amplifier or DAC. While a song plays \
+           this way, other programs may not be heard."), Bool, None, None, NUMS;
+    // 2.4: where songs were played (`places`); off until the user turns it on
+    play_location: bool = false, "Playback", "Remember where songs were played",
+        s("Store the approximate place (city, region and country) with each song in the play history, for Your \
+           Stats. The place is asked from the location service below when the app starts and again at most every 2 \
+           hours while music plays: only that request goes out, and the service sees this computer's IP address and \
+           the app's name, never a song, path or tag. The places are kept only on this computer. Off: nothing is \
+           asked and no place is stored."), Bool, None, None, NUMS;
+    location_server: String = s(crate::places::DEFAULT_SERVER), "Playback", "Location service",
+        s("Address the approximate place is asked from: FreeIPAPI's free service, which needs no account or key \
+           (terms: freeipapi.com/terms). Another service that answers with the same kind of JSON can be used."), Str,
+        None, None, NUMS;
 
-    // ---- Appearance (2.0) ---------------------------------------------------
+    // ---- Appearance (2.0)---------------------------------------------------
     language: String = s(crate::i18n::DEFAULT_LANGUAGE), "Appearance", "Language",
         s("The language of the app's menus, pages and windows: English or 日本語 (Japanese). The information of your \
            songs is shown as it is in their tags, and the command-line tool always writes English."), Choice, None,
@@ -250,6 +275,10 @@ settings! {
     font_family: String = s(""), "Appearance", "Font",
         s("The font of the app. Empty = SF Pro, the system font, on macOS and Inter on Windows and Linux (SF Pro may \
            only be used on Apple systems). Any font installed on your computer can be chosen."), Str, None, None, NUMS;
+    library_layout: String = s("Tiles"), "Appearance", "Library page",
+        s("How the Library page shows All Songs, Folders, Albums and its other entries: as tiles, several side by \
+           side, or as a list with one entry per row. The two buttons at the right of the Library page's title \
+           switch it too."), Choice, None, None, &LIBRARY_LAYOUTS;
     theme: String = s("Match the system"), "Appearance", "Theme",
         s("The colours of the app: \"Match the system\" (light or dark as the system is), a built-in theme (Light, \
            Dark, Midnight, Graphite, Forest, Ocean, Sepia, Rose), one of your own themes, or a theme file put into \
@@ -662,6 +691,22 @@ mod tests {
         assert_eq!(Settings::from_json(&v).fix_output, "Replace the file");
         let v = json::parse(r#"{"fix_output": "Saving a copy next to it", "_version": 160}"#).unwrap();
         assert_eq!(Settings::from_json(&v).fix_output, "Saving a copy next to it");
+    }
+
+    #[test]
+    fn library_layout_is_an_appearance_choice() {
+        // 2.3: "Tiles" (the default) or "List"; not a Detection setting, so saved results stay valid
+        let s = Settings::default();
+        assert_eq!(s.library_layout, "Tiles");
+        let info = Settings::field_info().into_iter().find(|f| f.name == "library_layout").unwrap();
+        assert_eq!((info.group, info.label, info.kind, info.choices), ("Appearance", "Library page", Kind::Choice, &LIBRARY_LAYOUTS[..]));
+        let mut list = s.clone();
+        list.set_value("library_layout", "List").unwrap();
+        assert_eq!(Settings::from_json(&list.to_json()).library_layout, "List");
+        assert!(list.set_value("library_layout", "Grid").is_err());
+        let bad = json::parse(r#"{"library_layout": "Grid"}"#).unwrap();
+        assert_eq!(Settings::from_json(&bad).library_layout, "Tiles");
+        assert_eq!(crate::store::settings_key(&list), crate::store::settings_key(&s));
     }
 
     #[test]

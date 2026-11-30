@@ -14,6 +14,97 @@ pub const FILE_NAME: &str = "player.json";
 pub const STATE_VERSION: i64 = 1;
 /// Characters of a playlist or preset name.
 pub const MAX_NAME: usize = 80;
+/// The size of the lyrics on Now Playing (A− / A+), in pixels.
+pub const LYRICS_SIZE_DEFAULT: i64 = 26;
+pub const LYRICS_SIZE_MIN: i64 = 16;
+pub const LYRICS_SIZE_MAX: i64 = 48;
+pub const LYRICS_SIZE_STEP: i64 = 2;
+
+/// A lyrics size as saved (Python `clean_lyrics_size`): a whole number of pixels from
+/// LYRICS_SIZE_MIN to LYRICS_SIZE_MAX (numbers and numeric text are rounded, half to
+/// even); anything else gives the default.
+pub fn clean_lyrics_size(value: Option<&Value>) -> i64 {
+    match value.and_then(as_num) {
+        Some(v) if v.is_finite() => crate::pyfmt::round_int(v).clamp(LYRICS_SIZE_MIN, LYRICS_SIZE_MAX),
+        _ => LYRICS_SIZE_DEFAULT,
+    }
+}
+
+/// The size of plain (not synced) lyrics shown at lyrics size `size`.
+pub fn plain_lyrics_size(size: i64) -> i64 {
+    crate::pyfmt::round_int(size.clamp(LYRICS_SIZE_MIN, LYRICS_SIZE_MAX) as f64 * 0.7)
+}
+
+/// The columns of song lists (2.1, chosen by the user per kind of list,
+/// "columns" in player.json): every column in table order, and the defaults
+/// (Python `SONG_COLUMNS`, `DEFAULT_COLUMNS`).
+pub const SONG_COLUMNS: [&str; 18] = [
+    "num", "title", "artist", "album", "album_artist", "composer", "genre", "year", "disc", "time", "quality", "format",
+    "bit_rate", "bpm", "mood", "added", "file", "like",
+];
+pub const COLUMN_KINDS: [&str; 3] = ["songs", "folders", "album"];
+
+pub fn default_columns(kind: &str) -> Vec<String> {
+    let cols: &[&str] = if kind == "album" {
+        &["num", "title", "artist", "album", "genre", "time", "quality", "like"]
+    } else {
+        &["title", "artist", "album", "genre", "time", "quality", "like"]
+    };
+    cols.iter().map(|c| c.to_string()).collect()
+}
+
+/// The known column names of `names`, in table order, with Title always there;
+/// the default when none is left (Python `normalize_columns`).
+pub fn normalize_columns(kind: &str, names: &[String]) -> Vec<String> {
+    let wanted: Vec<&str> = SONG_COLUMNS.iter().copied().filter(|c| names.iter().any(|n| n == c)).collect();
+    if wanted.is_empty() {
+        return default_columns(kind);
+    }
+    SONG_COLUMNS.iter().filter(|c| **c == "title" || wanted.contains(c)).map(|c| c.to_string()).collect()
+}
+
+/// Colour labels (2.3, "allow user to color code anything"): {kind: {key: "#rrggbb"}} in
+/// player.json (Python `LABEL_KINDS`).  The keys: a song's path, an album's key
+/// (`playqueue::Song::album_key`), the name of an artist, album artist, genre or composer
+/// (case-folded, as the groupings join names in any case), a year as written, a
+/// playlist's id and a tab's name.
+pub const LABEL_KINDS: [&str; 9] = ["song", "album", "artist", "album_artist", "genre", "year", "composer", "playlist", "tab"];
+const FOLDED_KINDS: [&str; 4] = ["artist", "album_artist", "genre", "composer"];
+/// The fixed colours of the Colour Label menu (Apple's system colours, which read on
+/// light and dark themes); Custom… takes any other colour (Python `LABEL_COLORS`).
+pub const LABEL_COLORS: [(&str, &str); 7] = [
+    ("Red", "#ff3b30"),
+    ("Orange", "#ff9500"),
+    ("Yellow", "#ffcc00"),
+    ("Green", "#34c759"),
+    ("Blue", "#007aff"),
+    ("Purple", "#af52de"),
+    ("Grey", "#8e8e93"),
+];
+
+/// "#rrggbb" in lower case, or "" for anything else (Python `clean_label_color`).
+pub fn clean_label_color(value: &str) -> String {
+    let v = crate::pyunicode::strip(value).to_lowercase();
+    if v.len() == 7 && v.starts_with('#') && v[1..].bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b)) {
+        v
+    } else {
+        String::new()
+    }
+}
+
+/// The key a label of this kind is kept under ("" when there is none): names of artists,
+/// album artists, genres and composers case-folded, the others as they are (Python
+/// `label_key`).
+pub fn label_key(kind: &str, key: &str) -> String {
+    if !LABEL_KINDS.contains(&kind) || key.is_empty() {
+        return String::new();
+    }
+    if FOLDED_KINDS.contains(&kind) {
+        casefold(key)
+    } else {
+        key.to_string()
+    }
+}
 
 /// A playlist or preset name that cannot be used; the message says why.
 #[derive(Clone, Debug, PartialEq)]
@@ -65,6 +156,12 @@ pub struct PlayerState {
     pub disliked: Vec<String>,
     pub eq_presets: Vec<EqPreset>,
     pub playlists: Vec<Playlist>,
+    /// pixels, Now Playing's A− / A+
+    pub lyrics_size: i64,
+    /// the columns the user chose per kind of song list ("songs", "folders", "album")
+    pub columns: Vec<(String, Vec<String>)>,
+    /// the colour labels (2.3): (kind, key) -> "#rrggbb"
+    pub labels: std::collections::BTreeMap<(String, String), String>,
 }
 
 impl Default for PlayerState {
@@ -81,6 +178,9 @@ impl Default for PlayerState {
             disliked: vec![],
             eq_presets: vec![],
             playlists: vec![],
+            lyrics_size: LYRICS_SIZE_DEFAULT,
+            columns: vec![],
+            labels: Default::default(),
         }
     }
 }
@@ -112,6 +212,42 @@ impl PlayerState {
         }
         self.disliked.sort();
         self.disliked.dedup();
+    }
+
+    // ---------------------------------------------------- colour labels ---
+    /// The colour label ("#rrggbb") of a song, album, artist... or None.
+    pub fn label_of(&self, kind: &str, key: &str) -> Option<&str> {
+        let k = label_key(kind, key);
+        if k.is_empty() {
+            return None;
+        }
+        self.labels.get(&(kind.to_string(), k)).map(String::as_str)
+    }
+
+    /// Give a song, album, artist... a colour label, or take it away (None, or a value
+    /// that is not a colour); returns the label it has now.
+    pub fn set_label(&mut self, kind: &str, key: &str, color: Option<&str>) -> Option<String> {
+        let k = label_key(kind, key);
+        if k.is_empty() {
+            return None;
+        }
+        let c = clean_label_color(color.unwrap_or(""));
+        if c.is_empty() {
+            self.labels.remove(&(kind.to_string(), k));
+            None
+        } else {
+            self.labels.insert((kind.to_string(), k), c.clone());
+            Some(c)
+        }
+    }
+
+    // ------------------------------------------------------ lyrics size ---
+    /// A+ (+1) or A− (-1): LYRICS_SIZE_STEP pixels larger or smaller per step, within the
+    /// limits; returns the new size.
+    pub fn step_lyrics_size(&mut self, steps: i64) -> i64 {
+        let now = self.lyrics_size.clamp(LYRICS_SIZE_MIN, LYRICS_SIZE_MAX);
+        self.lyrics_size = now.saturating_add(steps.saturating_mul(LYRICS_SIZE_STEP)).clamp(LYRICS_SIZE_MIN, LYRICS_SIZE_MAX);
+        self.lyrics_size
     }
 
     // ------------------------------------------------------- EQ presets ---
@@ -163,9 +299,15 @@ impl PlayerState {
         self.eq_presets.retain(|p| p.name != name);
     }
 
-    /// The name of the user preset the current EQ is, or "".
+    /// The name of the user preset the current EQ is, or "".  Whether the
+    /// equalizer is on is not part of a preset (choosing one keeps the equalizer
+    /// on), so it is not compared (Python `matching_eq_preset`).
     pub fn matching_eq_preset(&self) -> String {
-        self.eq_presets.iter().find(|p| p.eq == self.eq).map(|p| p.name.clone()).unwrap_or_default()
+        self.eq_presets
+            .iter()
+            .find(|p| EqState { enabled: self.eq.enabled, ..p.eq.clone() } == self.eq)
+            .map(|p| p.name.clone())
+            .unwrap_or_default()
     }
 
     // -------------------------------------------------------- playlists ---
@@ -247,12 +389,52 @@ impl PlayerState {
         p.songs.insert(j, s);
     }
 
+    // ------------------------------------------------------------ columns ---
+    /// The columns a kind of song list shows ("songs", "folders", "album").
+    pub fn columns_of(&self, kind: &str) -> Vec<String> {
+        match self.columns.iter().find(|(k, _)| k == kind) {
+            Some((_, c)) => normalize_columns(kind, c),
+            None => default_columns(kind),
+        }
+    }
+
+    pub fn set_columns(&mut self, kind: &str, names: &[String]) -> Vec<String> {
+        let cols = normalize_columns(kind, names);
+        self.columns.retain(|(k, _)| k != kind);
+        self.columns.push((kind.to_string(), cols.clone()));
+        cols
+    }
+
+    /// Show or hide one column (Title stays).
+    pub fn toggle_column(&mut self, kind: &str, name: &str) -> Vec<String> {
+        let mut cols = self.columns_of(kind);
+        if name == "title" || !SONG_COLUMNS.contains(&name) {
+            return cols;
+        }
+        if cols.iter().any(|c| c == name) {
+            cols.retain(|c| c != name);
+        } else {
+            cols.push(name.to_string());
+        }
+        self.set_columns(kind, &cols)
+    }
+
+    pub fn reset_columns(&mut self, kind: &str) -> Vec<String> {
+        self.columns.retain(|(k, _)| k != kind);
+        self.columns_of(kind)
+    }
+
     pub fn to_json(&self) -> Value {
         let mut liked = self.liked.clone();
         liked.sort();
         liked.dedup();
+        let mut columns = ObjectBuilder::new();
+        for k in COLUMN_KINDS {
+            columns = columns.put(k, Value::Array(self.columns_of(k).into_iter().map(Value::Str).collect()));
+        }
         ObjectBuilder::new()
             .put("_version", STATE_VERSION)
+            .put("columns", columns.build())
             .put("liked", Value::Array(liked.into_iter().map(Value::Str).collect()))
             .put("volume", self.volume)
             .put("muted", self.muted)
@@ -295,6 +477,24 @@ impl PlayerState {
                         .collect(),
                 ),
             )
+            .put("lyrics_size", self.lyrics_size.clamp(LYRICS_SIZE_MIN, LYRICS_SIZE_MAX))
+            .put("labels", {
+                let mut labels = ObjectBuilder::new();
+                for kind in LABEL_KINDS {
+                    let mut of = ObjectBuilder::new();
+                    let mut any = false;
+                    for ((k, key), c) in &self.labels {
+                        if k == kind {
+                            of = of.put(key, c.as_str());
+                            any = true;
+                        }
+                    }
+                    if any {
+                        labels = labels.put(kind, of.build());
+                    }
+                }
+                labels.build()
+            })
             .build()
     }
 
@@ -373,6 +573,27 @@ impl PlayerState {
                 });
             }
         }
+        st.lyrics_size = clean_lyrics_size(data.get("lyrics_size"));
+        if let Some(cols @ Value::Object(_)) = data.get("columns") {
+            for k in COLUMN_KINDS {
+                if let Some(v) = cols.get(k) {
+                    let names: Vec<String> = match v {
+                        Value::Array(a) => a.iter().filter_map(Value::as_str).map(str::to_string).collect(),
+                        _ => vec![],
+                    };
+                    st.columns.push((k.to_string(), normalize_columns(k, &names)));
+                }
+            }
+        }
+        if let Some(labels @ Value::Object(_)) = data.get("labels") {
+            for kind in LABEL_KINDS {
+                if let Some(Value::Object(given)) = labels.get(kind) {
+                    for (key, color) in given {
+                        st.set_label(kind, key, color.as_str());
+                    }
+                }
+            }
+        }
         if let Some(last @ Value::Object(_)) = data.get("last") {
             st.last_path = last.get("path").and_then(Value::as_str).unwrap_or("").to_string();
             st.last_position = last.get("position").and_then(as_num).filter(|v| !v.is_nan()).unwrap_or(0.0).max(0.0);
@@ -436,5 +657,21 @@ mod tests {
         assert_eq!((again.shuffle.as_str(), again.repeat.as_str(), again.volume), ("genre", "off", 0.5));
         assert_eq!(again.eq.preset, "Jazz");
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_preset_saved_with_the_equalizer_off_is_found_once_it_is_on() {
+        let mut st = PlayerState::default();
+        st.eq.apply_preset("Rock");
+        st.eq.enabled = false;
+        let saved = st.eq.clone();
+        st.save_eq_preset("Quiet", &saved, false).unwrap();
+        st.eq.enabled = true; // choosing a preset keeps the equalizer on
+        assert_eq!(st.matching_eq_preset(), "Quiet");
+        st.eq.gains[0] += 0.5; // changed since: no preset any more
+        assert_eq!(st.matching_eq_preset(), "");
+        st.eq = saved;
+        st.delete_eq_preset("Quiet");
+        assert!(st.eq_presets.is_empty() && st.matching_eq_preset().is_empty());
     }
 }
