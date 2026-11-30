@@ -108,6 +108,8 @@ pub enum Control {
     ReplayGain,
     Volume,
     Equalizer,
+    /// 2.5: the DSP chain ("3 active" and DSP Manager…)
+    Dsp,
     Gapless,
 }
 
@@ -119,6 +121,8 @@ pub enum Action {
     Equalizer(String),
     Gapless(bool),
     Volume(f64),
+    /// 2.5: DSP Manager… (the DSP chain's row)
+    OpenDsp,
     /// a setting with choices (`replaygain`, `resampler_quality`, `resample_to`, `output_format`, `dither`)
     Setting(&'static str, String),
 }
@@ -133,6 +137,7 @@ pub fn control_of(label: &str) -> Option<Control> {
         (tr!("ReplayGain"), Control::ReplayGain),
         (tr!("Volume"), Control::Volume),
         (tr!("Equalizer"), Control::Equalizer),
+        (tr!("DSP"), Control::Dsp),
         (tr!("Gapless"), Control::Gapless),
     ]
     .into_iter()
@@ -203,6 +208,8 @@ pub fn output_rows(out: Option<&OutputInfo>, state: &PlayerState, cfg: &Settings
         (tr!("Volume"), with_note(&volume, if vol_ok { "" } else { vol_why })),
         // 2.3: the equalizer is heard with bit-perfect playback too
         (tr!("Equalizer"), crate::eqwin::eq_summary(state)),
+        // 2.5: the DSP chain, after the equalizer as it is heard
+        (tr!("DSP"), crate::dspwin::row_text(&state.dsp, out.map(|o| o.dsp_error.as_str()).unwrap_or(""))),
         (tr!("Gapless"), if cfg.gapless { tr!("On").into() } else { tr!("Off").into() }),
     ]
 }
@@ -324,6 +331,16 @@ pub fn control(p: &Player, ui: &mut egui::Ui, pal: &Palette, label: &str, text: 
                     action = Some(Action::Gapless(on));
                 }
             }
+            Control::Dsp => {
+                // the summary, and the button that opens the DSP Manager; the note: why FFmpeg refused the chain
+                ui.horizontal(|ui| {
+                    ui.label(p.dsp_summary());
+                    if ui.button(tr!("DSP Manager…")).clicked() {
+                        action = Some(Action::OpenDsp);
+                    }
+                });
+                note = if p.engine.dsp_error().is_empty() { String::new() } else { tr_text(realhires::dspchain::REFUSED) };
+            }
             Control::Volume => {
                 let mut v = if bit_perfect { 1.0 } else { p.state.volume };
                 ui.spacing_mut().slider_width = 170.0;
@@ -427,6 +444,7 @@ impl Player {
                 });
             }
             Action::Equalizer(what) => self.choose_eq(&what),
+            Action::OpenDsp => self.open_dsp(),
         }
     }
 
@@ -767,7 +785,7 @@ mod tests {
         let labels: Vec<&str> = rows(&p).iter().map(|(k, _)| *k).collect();
         assert_eq!(
             labels,
-            ["Device", "Output", "Output format", "Dither", "Bit-perfect", "Resampling", "Resampling quality", "ReplayGain", "Volume", "Equalizer", "Gapless"]
+            ["Device", "Output", "Output format", "Dither", "Bit-perfect", "Resampling", "Resampling quality", "ReplayGain", "Volume", "Equalizer", "DSP", "Gapless"]
         );
         assert_eq!(row(&p, "Device"), "Null output (no sound)");
         assert_eq!(row(&p, "Output"), "44.1 kHz, 32-bit float, stereo");
@@ -781,7 +799,7 @@ mod tests {
         let kinds: Vec<Control> = p.audio.rects.iter().map(|(k, _)| *k).collect();
         assert_eq!(
             kinds,
-            [Control::Device, Control::OutputFormat, Control::Dither, Control::Quality, Control::ReplayGain, Control::Volume, Control::Equalizer, Control::Gapless]
+            [Control::Device, Control::OutputFormat, Control::Dither, Control::Quality, Control::ReplayGain, Control::Volume, Control::Equalizer, Control::Dsp, Control::Gapless]
         );
         // the window and every control fit the screen of the CI runners
         settle(&ctx, &mut p);

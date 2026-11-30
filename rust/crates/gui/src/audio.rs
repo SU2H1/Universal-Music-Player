@@ -1513,6 +1513,18 @@ impl Engine {
         self.shared.dsp.lock().unwrap().refused.clone()
     }
 
+    /// Tests: the DSP chain the engine has now.
+    #[cfg(test)]
+    pub fn dsp_chain(&self) -> Option<Active> {
+        self.shared.dsp.lock().unwrap().active.clone()
+    }
+
+    /// Tests: make the engine say that FFmpeg refused the chain.
+    #[cfg(test)]
+    pub fn refuse_dsp_for_test(&self, why: &str) {
+        self.shared.dsp.lock().unwrap().refused = why.to_string();
+    }
+
     fn restart_soon(&mut self) {
         if self.now().is_some() {
             self.restart_due = Some(Instant::now() + RESTART_DELAY);

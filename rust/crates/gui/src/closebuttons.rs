@@ -190,6 +190,7 @@ fn every_window_has_a_close_button_that_closes_it() {
     std::env::set_var(realhires::themes::THEMES_ENV, tmp.join("themes.json"));
     std::env::set_var(realhires::smarttabs::TABS_ENV, tmp.join("tabs"));
     std::env::set_var(realhires::covers::COVERS_ENV, tmp.join("covers"));
+    std::env::set_var(realhires::dspchain::COMPONENTS_ENV, tmp.join("components"));
     std::env::set_var(realhires::musicbrainz::INTERVAL_ENV, "0");
     let a = song(&music, "Four Hours", "Dawn", "Folk", 1);
     let b = song(&music, "Four Hours", "Noon", "Folk", 2);
@@ -283,6 +284,11 @@ fn every_window_has_a_close_button_that_closes_it() {
     p.eq_open = true;
     close_with_x(&ctx, &mut p, "Equalizer");
     assert!(!p.eq_open);
+
+    // 2.5 (11a): the DSP Manager
+    p.open_dsp();
+    close_with_x(&ctx, &mut p, "DSP Manager");
+    assert!(p.dsp.win.is_none());
 
     p.info = Some(InfoWindow { path: a.clone(), verdict: None });
     close_with_x(&ctx, &mut p, "Playback info");

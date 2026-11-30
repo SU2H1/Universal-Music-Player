@@ -14,6 +14,7 @@ mod cover_cache;
 mod coversearch;
 mod coverwin;
 mod dialogs;
+mod dspwin;
 mod editinfo;
 mod eqwin;
 mod foryou;

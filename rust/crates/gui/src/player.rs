@@ -636,7 +636,7 @@ pub struct Player {
     pub scanner: App,
     pub ctx: egui::Context,
     pub state: PlayerState,
-    state_dirty: bool,
+    pub(crate) state_dirty: bool,
     state_saved: Instant,
     pub lib: LibView,
     lib_rx: Option<Receiver<LibMsg>>,
@@ -799,6 +799,10 @@ pub struct Player {
     pub foryou: crate::foryou::ForYouState,
     /// 2.5: ReplayGain's measurements and job (`audioinfo.rs`)
     pub audio: crate::audioinfo::AudioState,
+    /// 2.5: the DSP chain's components, FFmpeg's filters and the DSP Manager (`dspwin.rs`)
+    pub dsp: crate::dspwin::Dsp,
+    /// where the playback bar's equalizer button was drawn (its right click opens the DSP Manager; tests)
+    pub eq_button: Option<egui::Rect>,
 }
 
 fn seed_now() -> u64 {
@@ -958,6 +962,8 @@ impl Player {
             moods: Default::default(),
             foryou: Default::default(),
             audio: Default::default(),
+            dsp: crate::dspwin::Dsp::new(),
+            eq_button: None,
             seed: seed_now(),
             state,
             state_dirty: false,
@@ -968,6 +974,7 @@ impl Player {
         p.reload_tabs(); // 2.3: the tabs folder
         p.load_moods(); // 2.4: the moods analysed before
         p.init_audio(); // 2.5: ReplayGain, resampling, the output format and dither
+        p.apply_dsp(); // 2.5: the DSP chain (dspwin.rs)
         p.covers.library_changed(&p.lib.albums);
         p.fill_choices();
         p.engine.set_device(&p.scanner.cfg.output_device.clone());
@@ -2487,6 +2494,7 @@ impl Player {
         self.taskbar_tick(); // 2.5: the Windows taskbar's state and clicks
         self.track_listening();
         self.places_tick(); // 2.4: the place the plays are stored with
+        self.dsp_tick(); // 2.5: FFmpeg's filters for the DSP chain, once known
         self.apply_settings_due(&ctx);
         if let Some(at) = self.search_due {
             if Instant::now() >= at {
@@ -2801,9 +2809,14 @@ impl Player {
                     self.toggle_mute();
                 }
                 ui.add_space(6.0);
-                if icons::button(ui, Icon::Equalizer, 28.0, self.state.eq.enabled, true, tr!("Equalizer")).clicked() {
+                let eq = icons::button(ui, Icon::Equalizer, 28.0, self.state.eq.enabled, true, tr!("Equalizer (right-click: DSP Manager)"));
+                if eq.clicked() {
                     self.eq_open = !self.eq_open;
                 }
+                if eq.secondary_clicked() {
+                    self.open_dsp(); // 2.5: a right click opens the DSP Manager
+                }
+                self.eq_button = Some(eq.rect);
                 if icons::button(ui, Icon::UpNext, 28.0, self.show_up_next, true, tr!("Up Next")).clicked() {
                     self.show_up_next = !self.show_up_next;
                 }
@@ -3211,7 +3224,9 @@ impl Player {
             }
         }
         // Esc closes the topmost of the player's windows
-        if ctx.input(|i| i.key_pressed(egui::Key::Escape)) && !ctx.egui_wants_keyboard_input() && !cover_open && !tools_open {
+        // (2.5: Esc belongs to the DSP Manager while it is open, `dspwin.rs`)
+        let dsp_open = self.dsp.win.is_some();
+        if ctx.input(|i| i.key_pressed(egui::Key::Escape)) && !ctx.egui_wants_keyboard_input() && !cover_open && !tools_open && !dsp_open {
             if self.eq_open {
                 self.eq_open = false;
                 self.save_state();
@@ -3233,6 +3248,7 @@ impl Player {
         if self.eq_open {
             crate::eqwin::eq_window(self, ctx, pal);
         }
+        crate::dspwin::dsp_window(self, ctx, pal); // 2.5: the DSP Manager
     }
 
     /// The name and confirmation dialogs.

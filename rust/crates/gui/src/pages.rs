@@ -1969,6 +1969,9 @@ impl Player {
                     if ui.button(tr!("Equalizer…")).clicked() {
                         self.eq_open = true;
                     }
+                    if ui.button(tr!("DSP Manager…")).clicked() {
+                        self.open_dsp(); // 2.5: the DSP chain
+                    }
                     if ui.button(tr!("List the output devices again")).clicked() {
                         self.fill_choices();
                     }
