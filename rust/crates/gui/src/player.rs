@@ -639,7 +639,7 @@ pub struct Player {
     state_dirty: bool,
     state_saved: Instant,
     pub lib: LibView,
-    lib_rx: Option<Receiver<LibMsg>>,
+    pub(crate) lib_rx: Option<Receiver<LibMsg>>,
     pub lib_progress: Option<(usize, usize)>,
     lib_stop: Arc<AtomicBool>,
     pub page: Page,
@@ -716,7 +716,7 @@ pub struct Player {
     check_after_update: bool,
     /// An update was asked for while one was running: run it again when that one ends
     /// (Python's `lib_again`), so a change made meanwhile is not lost.
-    lib_again: bool,
+    pub(crate) lib_again: bool,
     /// the genres selected (Select, or Ctrl/Cmd-click) on the Genres page, to be merged or renamed
     pub group_selected: Vec<String>,
     /// the Genres page's select mode (2.3): a click on a card selects it
