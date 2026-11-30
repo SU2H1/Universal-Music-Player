@@ -255,6 +255,39 @@ settings! {
            where the system allows it (exclusive mode on Windows, the ALSA hardware device on Linux; on macOS the \
            device is switched to the song's rate). Set the volume on your amplifier or DAC. While a song plays \
            this way, other programs may not be heard."), Bool, None, None, NUMS;
+    // 2.5: ReplayGain, resampling, the output format and dither (`replaygain`, `audioout`, `dither`)
+    replaygain: String = s("Off"), "Playback", "ReplayGain",
+        s("Play every song (Track) or every album (Album) about as loud as the others. The gain comes from the \
+           song's ReplayGain tags; for a song without them the player measures the loudness itself, in the \
+           background, one song at a time, and keeps the result in its library (your files are never changed). \
+           Album keeps the differences between the songs of an album and falls back to the track's gain."),
+        Choice, None, None, &crate::replaygain::MODES;
+    replaygain_preamp_db: f64 = 0.0, "Playback", "ReplayGain pre-amp (dB)",
+        s("Added to every ReplayGain gain: above 0 plays everything louder, below 0 quieter."), Float, Some(-12.0),
+        Some(12.0), NUMS;
+    replaygain_prevent_clipping: bool = true, "Playback", "ReplayGain: prevent clipping",
+        s("Lower a song's gain as far as needed so that its loudest peak stays within full scale."), Bool, None,
+        None, NUMS;
+    resampler_quality: String = s("High"), "Playback", "Resampling quality",
+        s("How carefully a song is converted when it cannot play at its own sample rate: Standard, High or Very \
+           high (soxr with a precision of 20, 28 or 33 bits; an FFmpeg without soxr uses its own resampler with a \
+           32-, 64- or 128-tap filter). Higher takes a little more processor time."), Choice, None, None,
+        &crate::audioout::QUALITIES;
+    resample_to: String = s("Only when the device needs it"), "Playback", "Resample to",
+        s("Convert every song to one sample rate, when the device runs at it. \"Only when the device needs it\" \
+           plays each song at its own rate wherever the device can."), Choice, None, None,
+        &crate::audioout::RESAMPLE_CHOICES;
+    output_format: String = s("32-bit float"), "Playback", "Output format",
+        s("The sample format the sound device is opened with: 32-bit float, or 16-, 24- or 32-bit integers. When \
+           the device does not offer it, the nearest format it has is used, and Playback info says so. With \
+           bit-perfect playback the format follows the song instead."), Choice, None, None,
+        &crate::audioout::OUTPUT_FORMATS;
+    dither: String = s("TPDF"), "Playback", "Dither",
+        s("How samples are rounded when the app itself converts them to integers (an integer output format, and \
+           bit-perfect playback while the equalizer or ReplayGain is on): Off, TPDF (a tiny triangular noise that \
+           turns rounding errors into a steady, very quiet hiss) or Noise shaping (the same, with the hiss moved to \
+           the highest frequencies, where the ear hardly hears it). A song that already fits the format and is \
+           not changed is never dithered."), Choice, None, None, &crate::dither::MODES;
     // 2.4: where songs were played (`places`); off until the user turns it on
     play_location: bool = false, "Playback", "Remember where songs were played",
         s("Store the approximate place (city, region and country) with each song in the play history, for Your \

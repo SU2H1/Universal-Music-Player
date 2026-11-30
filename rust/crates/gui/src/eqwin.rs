@@ -9,7 +9,7 @@ use realhires::{n_, tr};
 
 use crate::audio::OutputInfo;
 use crate::look::{self, Palette};
-use crate::player::{engine_gain, NameAction, Player};
+use crate::player::{NameAction, Player};
 
 /// "44.1 kHz", "96 kHz".
 pub fn khz(rate: i64) -> String {
@@ -40,7 +40,7 @@ fn thousands(n: i64) -> String {
     }
 }
 
-fn db(v: f64) -> String {
+pub(crate) fn db(v: f64) -> String {
     let t = format!("{:.1} dB", v.abs());
     if v < -0.05 {
         format!("−{t}")
@@ -61,7 +61,7 @@ fn channels(n: i64) -> String {
 }
 
 /// The same in the middle of a line ("48 kHz, 32-bit float, stereo").
-fn channels_lower(n: i64) -> String {
+pub(crate) fn channels_lower(n: i64) -> String {
     match n {
         1 => tr!("mono").into(),
         2 => tr!("stereo").into(),
@@ -110,8 +110,7 @@ pub fn info_sections(
     album_tracks: usize,
     out: Option<&OutputInfo>,
     state: &PlayerState,
-    gapless: bool,
-    bit_perfect: bool,
+    cfg: &realhires::settings::Settings,
     verdict: Option<&(realhires::verdict::Verdict, String)>,
 ) -> Vec<(&'static str, Vec<(&'static str, String)>)> {
     let dash = |s: &str| if s.trim().is_empty() { "—".to_string() } else { s.to_string() };
@@ -169,47 +168,8 @@ pub fn info_sections(
             },
         ),
     ];
-    let gain = engine_gain(state, bit_perfect);
-    let output = match out {
-        Some(o) => vec![
-            // the null and test outputs' names and the sample formats are the engine's English words
-            (tr!("Device"), i18n::tr(&o.device).to_string()),
-            (
-                tr!("Output"),
-                tr!(
-                    "{rate}, {format}, {channels}",
-                    rate = khz(o.rate as i64),
-                    format = tr_text(&o.format),
-                    channels = channels_lower(o.channels as i64)
-                ),
-            ),
-            // `bitperfect::status()`'s English text, translated when shown
-            (tr!("Bit-perfect"), tr_text(&o.bit_perfect)),
-            (
-                tr!("Resampling"),
-                match o.resampled_from {
-                    None => tr!("None: the device runs at the song's rate").into(),
-                    Some(from) => tr!(
-                        "From {from} to {to} ({resampler})",
-                        from = khz(from as i64),
-                        to = khz(o.rate as i64),
-                        resampler = if o.soxr { "soxr" } else { tr!("FFmpeg's resampler") }
-                    ),
-                },
-            ),
-            (tr!("Volume"), if gain <= 0.0 { tr!("Muted").into() } else { db(20.0 * (gain as f64).log10()) }),
-            // 2.3: the equalizer is heard with bit-perfect playback too
-            (tr!("Equalizer"), eq_summary(state)),
-            (tr!("Gapless"), if gapless { tr!("On").into() } else { tr!("Off").into() }),
-        ],
-        None => vec![
-            (tr!("Device"), tr!("Not open yet").into()),
-            (
-                tr!("Bit-perfect"),
-                tr_text(&realhires::bitperfect::status(None, None, realhires::bitperfect::Access::Direct, "", bit_perfect)),
-            ),
-        ],
-    };
+    // 2.5: most of the Output rows are controls (`audioinfo.rs` draws them and gives their texts)
+    let output = crate::audioinfo::output_rows(out, state, cfg);
     // the summary is the core's English text
     let check = vec![match verdict {
         Some((v, s)) => {
@@ -226,9 +186,16 @@ pub fn info_window(p: &mut Player, ctx: &egui::Context, pal: &Palette) {
     let t = p.lib.track(&path).cloned().unwrap_or_else(|| Track { path: path.clone(), ..Default::default() });
     let n_album = p.lib.album_of(&path).map(|a| a.tracks.len()).unwrap_or(0);
     let out = p.engine.info();
-    let cfg = &p.scanner.cfg;
-    let sections = info_sections(&t, n_album, out.as_ref(), &p.state, cfg.gapless, cfg.bit_perfect, info.verdict.as_ref());
+    let sections = info_sections(&t, n_album, out.as_ref(), &p.state, &p.scanner.cfg, info.verdict.as_ref());
+    // 2.5: the Output section, with its controls, and the Quality check at the right; the track and
+    // the decoder at the left
+    let right = [tr!("Output"), tr!("Quality check")];
+    let output_title = right[0];
+    let max_height = (ctx.content_rect().height() - 150.0).clamp(300.0, 640.0);
     let mut open = true;
+    // 2.5: what the controls of the Output section were used for, and where they were drawn
+    let mut actions: Vec<crate::audioinfo::Action> = vec![];
+    let mut rects: Vec<(crate::audioinfo::Control, egui::Rect)> = vec![];
     egui::Window::new(tr!("Playback info"))
         .id(egui::Id::unique("player-playback-info"))
         .open(&mut open)
@@ -238,25 +205,32 @@ pub fn info_window(p: &mut Player, ctx: &egui::Context, pal: &Palette) {
         .pivot(Align2::CENTER_CENTER)
         .default_pos(ctx.content_rect().center())
         .show(ctx, |ui| {
-            let section = |ui: &mut egui::Ui, title: &str, rows: &[(&'static str, String)]| {
+            let mut section = |ui: &mut egui::Ui, title: &str, rows: &[(&'static str, String)]| {
                 ui.label(RichText::new(title).font(look::title(15.0)).color(pal.text));
                 ui.add_space(2.0);
                 egui::Grid::new(("info", title)).num_columns(2).spacing([16.0, 4.0]).show(ui, |ui| {
                     for (k, v) in rows {
                         ui.label(RichText::new(*k).color(pal.secondary));
-                        ui.add(egui::Label::new(RichText::new(v).color(pal.text)).wrap());
+                        // a row of the Output section may be a control: a menu, a switch or a slider
+                        let drawn = if title == output_title { crate::audioinfo::control(p, ui, pal, k, v) } else { None };
+                        match drawn {
+                            Some((kind, rect, action)) => {
+                                rects.push((kind, rect));
+                                actions.extend(action);
+                            }
+                            None => {
+                                ui.add(egui::Label::new(RichText::new(v).color(pal.text)).wrap());
+                            }
+                        }
                         ui.end_row();
                     }
                 });
                 ui.add_space(12.0);
             };
-            egui::ScrollArea::vertical().max_height(560.0).show(ui, |ui| {
+            egui::ScrollArea::vertical().max_height(max_height).show(ui, |ui| {
                 ui.columns(2, |cols| {
-                    if let Some((t, rows)) = sections.first() {
-                        section(&mut cols[0], t, rows);
-                    }
-                    for (t, rows) in sections.iter().skip(1) {
-                        section(&mut cols[1], t, rows);
+                    for (t, rows) in sections.iter() {
+                        section(&mut cols[if right.contains(t) { 1 } else { 0 }], t, rows);
                     }
                 });
             });
@@ -272,6 +246,10 @@ pub fn info_window(p: &mut Player, ctx: &egui::Context, pal: &Palette) {
                 ui.ctx().copy_text(text);
             }
         });
+    p.audio.rects = rects;
+    for a in actions {
+        p.info_action(a);
+    }
     if !open {
         p.info = None;
     }

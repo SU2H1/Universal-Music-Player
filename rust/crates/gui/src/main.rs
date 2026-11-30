@@ -5,6 +5,7 @@
 
 mod app;
 mod audio;
+mod audioinfo;
 #[cfg(windows)]
 mod audio_wasapi;
 mod cover_cache;
