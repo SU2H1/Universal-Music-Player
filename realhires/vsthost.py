@@ -743,6 +743,7 @@ def decode_chunk(text: Optional[str]) -> Optional[bytes]:
 
 def new_entry(path: str, info: dict) -> dict:
     """The ``dsp.vst`` entry of a plugin that passed its check (`probe()`)."""
+    path = os.fspath(path)
     return dspchain.clean_vst([{"path": path, "on": True, "params": [p["value"] for p in info.get("params", [])],
                                 "chunk": None, "name": info.get("name", ""), "vendor": info.get("vendor", ""),
                                 "stamp": stamp(path)}])[0]
@@ -762,11 +763,12 @@ class Slot:
     why) and its parameters' values right after loading (Reset)."""
 
     def __init__(self, entry: dict, plugin: Optional[Plugin] = None, error: str = "",
-                 defaults: Optional[List[float]] = None):
+                 defaults: Optional[List[float]] = None, waiting: bool = False):
         self.entry = entry
         self.plugin = plugin
         self.error = error
         self.defaults = defaults or []
+        self.waiting = waiting    # not loaded yet: it is loaded when it is switched on (`LoadGuard`)
 
     @property
     def on(self) -> bool:
@@ -843,10 +845,12 @@ class Rack:
         except VstError as exc:
             return Slot(entry, error=str(exc))
 
-    def load(self, entries: List[dict]) -> None:
+    def load(self, entries: List[dict], load: bool = True) -> None:
         """Load the plugins of ``dsp.vst`` (the cleaned entries; a plugin that is gone or
-        fails is kept as an entry with its reason)."""
-        slots = [self._load_slot(dict(e)) for e in entries[:dspchain.MAX_VST]]
+        fails is kept as an entry with its reason).  `load` False: none is loaded now, each
+        one when it is switched on (after a start that crashed loading them)."""
+        slots = [self._load_slot(dict(e)) if load else Slot(dict(e), waiting=True)
+                 for e in entries[:dspchain.MAX_VST]]
         with self.lock:
             old, self.slots = self.slots, slots
             self.version += 1
@@ -909,6 +913,8 @@ class Rack:
     def set_on(self, i: int, on: bool) -> None:
         with self.lock:
             if 0 <= i < len(self.slots):
+                if on and self.slots[i].waiting:
+                    self.slots[i] = self._load_slot(self.slots[i].entry)
                 self.slots[i].entry["on"] = bool(on)
                 self.version += 1
 

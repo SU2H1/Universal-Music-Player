@@ -3579,7 +3579,14 @@ class App(ttk.Frame):
 
 def main(argv=None) -> int:
     """The desktop app (2.0: the music player, with this app as its Quality check
-    page).  Paths on the command line open the Quality check page and scan them."""
+    page).  Paths on the command line open the Quality check page and scan them.
+    2.5 (11c): ``--vst-probe PLUGIN ANSWER`` checks a VST plugin instead, in this
+    process of its own (how the frozen app runs `vsthost.probe()`)."""
+    from .vsthost import PROBE_ARG, probe_main
+
+    args = list(sys.argv[1:] if argv is None else argv)
+    if args[:1] == [PROBE_ARG]:
+        return probe_main(args[1:])
     from .player_gui import main as player_main
 
     return player_main(argv)

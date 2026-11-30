@@ -40604,9 +40604,12 @@ false
 "on": true,
 "params": [
 0.5,
-1
+1.0
 ],
-"chunk": null
+"chunk": null,
+"name": "",
+"vendor": "",
+"stamp": []
 }
 ]
 }

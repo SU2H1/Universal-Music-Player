@@ -57,6 +57,7 @@ from .player_foryou import MIX_NAMES, ForYouMixin, ForYouPage, MixPage  # noqa: 
 from .player_jacket import JacketMixin, add_search_menu  # noqa: E402  (2.5)
 from .player_audio import AudioMixin  # noqa: E402  (2.5)
 from .player_dsp import DspMixin  # noqa: E402  (2.5: the DSP chain and the DSP Manager)
+from . import vsthost  # noqa: E402  (2.5: VST is a trademark…, in About)
 from .player_layout import LayoutMixin  # noqa: E402  (2.5: a layout of your own)
 from . import layout as layout_mod  # noqa: E402
 from . import musicbrainz
@@ -2521,7 +2522,7 @@ class PlayerApp(TabsMixin, PlacesMixin, MoodsMixin, ForYouMixin, JacketMixin, Au
             + f"\n\n{tr_text(lyrics_mod.ABOUT_CREDIT)}\n{tr_text(musicbrainz.ABOUT_CREDIT)}\n"
             + f"{tr_text(gui.coverart_credit())}\n\n"
             + tr("On Windows and Linux the app uses the Inter typeface by Rasmus Andersson, under the SIL Open Font "
-                 "License.") + "\n\n" + PROJECT_URL, parent=self.root)
+                 "License.") + "\n\n" + tr_text(vsthost.TRADEMARK) + "\n\n" + PROJECT_URL, parent=self.root)
 
     def restart_command(self) -> List[str]:
         """How to start the app again with the same arguments: the frozen program

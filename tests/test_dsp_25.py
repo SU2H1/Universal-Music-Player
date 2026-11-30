@@ -330,7 +330,8 @@ def test_the_chain_its_state_and_its_filter_text(tmp_path):
     state = d.clean_state({"on": True, "chain": chain, "vst": [{"path": "/p.so", "on": True}], "junk": 1,
                            "presets": [{"name": "  Night  ", "chain": chain[:1]}, {"name": "night", "chain": []},
                                        {"name": ""}, 5, {"name": "Day", "chain": "x"}]})
-    assert state["on"] is True and state["vst"] == [{"path": "/p.so", "on": True}]
+    assert state["on"] is True and state["vst"] == [{"path": "/p.so", "on": True, "params": [], "chunk": None,
+                                                    "name": "", "vendor": "", "stamp": []}]   # (11c: clean_vst())
     assert [e["id"] for e in state["chain"]] == ["builtin.bass", "builtin.width", "nobody.gone", "builtin.gain"]
     assert state["chain"][3] == {"id": "builtin.gain", "on": True, "params": {"extra": 1.0, "gain": -3.0}}
     assert [p["name"] for p in state["presets"]] == ["Night", "Day"] and state["presets"][1]["chain"] == []

@@ -13,8 +13,13 @@ DSP chain and its components" and "11b. Third-party components").
   entry's parameters as sliders and menus with Reset); Available (built-in, then installed
   components, with author and description; double-click or Add; Import component…, Open
   components folder, Remove, which deletes the file); named chain presets (save, load,
-  delete, export and import as `universal-music-player-dsp-chain` files).  VST plugins
-  (item 11c) will be listed in Available after the installed components.
+  delete, export and import as `universal-music-player-dsp-chain` files).
+* VST plugins (2.5 item 11c, `player_vst.VstMixin`): Available's "VST plugins" group holds
+  Add VST plugin… (a file dialog, the question `vsthost.QUESTION`, then the check in a
+  process of its own); the plugins follow the chain in Active (rows ``v<i>``), each with
+  its On switch, moved among themselves (drag, Up/Down), removed, and set with sliders that
+  show the plugin's own names and value texts (asked from the plugin), with Reset (the
+  values the plugin had when it was loaded).  "DSP on" switches them too.
 """
 
 from __future__ import annotations
@@ -28,10 +33,12 @@ from typing import TYPE_CHECKING, Dict, List, Optional, Tuple
 
 from . import APP_NAME
 from . import dspchain as d
+from . import vsthost
 from .i18n import N_, tr, tr_text
 from .player_pages import frame, label
 from .player_theme import PillButton, Slider
 from .player_windows import _window, ask_name, close_window
+from .player_vst import VstMixin
 
 if TYPE_CHECKING:  # pragma: no cover
     from .player_gui import PlayerApp
@@ -51,6 +58,12 @@ def comp_text(comp: Optional[dict], text: str) -> str:
     return text
 
 
+def vst_value_text(p: dict) -> str:
+    """A VST parameter's value as its plugin writes it ("-6.0 dB"), else as a percentage."""
+    text = " ".join(x for x in (p.get("display", ""), p.get("label", "")) if x)
+    return text or f"{round(float(p.get('value', 0.0)) * 100)} %"
+
+
 def value_shown(p: dict, value) -> str:
     """A parameter's value as the Manager shows it ("4 dB", "Normal")."""
     if p["kind"] == "choice":
@@ -61,8 +74,9 @@ def value_shown(p: dict, value) -> str:
     return f"{text} {unit}".strip() if unit and unit not in ("×", ":1") else text + unit
 
 
-class DspMixin:
-    """The DSP chain of the Tk player: its components, FFmpeg's filters, the engine's chain."""
+class DspMixin(VstMixin):
+    """The DSP chain of the Tk player: its components, FFmpeg's filters, the engine's chain
+    (and the VST plugins, `VstMixin`)."""
 
     def _init_dsp(self: "PlayerApp") -> None:
         self.components, self.component_problems = d.load_components()
@@ -72,6 +86,7 @@ class DspMixin:
         threading.Thread(target=self._ask_dsp_filters, name="dsp-filters", daemon=True).start()
         self.root.after(POLL_MS, self._wait_dsp_filters)
         self.apply_dsp()
+        self._init_vst()  # 2.5 (11c): the VST plugins (player_vst.py)
 
     def _ask_dsp_filters(self: "PlayerApp") -> None:
         self._dsp_found = (d.ffmpeg_filters(),)
@@ -100,14 +115,16 @@ class DspMixin:
         """The chain was changed in the Manager: heard at once, saved (`save`), and Playback
         info's DSP row follows."""
         self.apply_dsp()
+        self.apply_vst()  # ("DSP on" switches the VST plugins too)
         if save:
             self.save_state()
         if self.info_window is not None and self.info_window.win.winfo_exists():
             self.info_window.refresh()
 
     def dsp_summary(self: "PlayerApp") -> str:
-        """Playback info's DSP row: "Off" or "3 active" (translated)."""
-        return tr_text(d.summary(self.state.dsp, self.components, self.dsp_filters))
+        """Playback info's DSP row: "Off" or "3 active" (translated; the VST plugins that are on count too)."""
+        n = d.count_active(self.state.dsp, self.components, self.dsp_filters) + len(self.vst_names())
+        return tr_text(f"{n} active" if n else d.OFF)
 
     def dsp_row(self: "PlayerApp") -> str:
         """The DSP row's text (what Copy copies): the summary, and why FFmpeg refused the chain."""
@@ -138,7 +155,9 @@ class DspManager:
         self.win.protocol("WM_DELETE_WINDOW", self.close)
         self.win.bind("<<Close>>", lambda e: self.close())
         self.selected: Optional[int] = None     # the Active entry shown below the list
+        self.vst_sel: Optional[int] = None      # or the VST plugin (11c)
         self._drag: Optional[int] = None
+        self._drag_vst = False
         self._dragged = False
         box = frame(self.win, t)
         box.pack(fill="both", expand=True, padx=20, pady=14)
@@ -263,6 +282,8 @@ class DspManager:
             row=1, column=0, sticky="w", padx=(0, 8))
         PillButton(btns, t, tr("Open components folder"), kind="plain", command=self.open_folder).grid(
             row=1, column=1, sticky="w")
+        PillButton(btns, t, tr("Add VST plugin…"), kind="plain", command=self.add_vst_plugin).grid(
+            row=2, column=0, sticky="w", pady=(6, 0))
         self.problems = label(parent, t, "", "small", fg="error", justify="left", wraplength=WRAP)
         self.problems.pack(anchor="w", fill="x", pady=(6, 0))
 
@@ -310,8 +331,14 @@ class DspManager:
         text = self.app.dsp_summary()
         if self.app.engine.dsp_error:
             text = tr("{value}. {note}", value=text, note=tr_text(d.REFUSED))
+        error = bool(self.app.engine.dsp_error)
+        if self.app.vst_checking:
+            text = tr("{value}. {note}", value=text, note=tr("Checking {file}…",
+                                                               file=vsthost.file_name(self.app.vst_checking)))
+        elif self.app.vst_note:
+            text, error = tr("{value}. {note}", value=text, note=tr_text(self.app.vst_note)), True
         if self.status.cget("text") != text:
-            self.status.configure(text=text, fg=self.app.theme.c("error" if self.app.engine.dsp_error else "text2"))
+            self.status.configure(text=text, fg=self.app.theme.c("error" if error else "text2"))
 
     def _tick(self) -> None:
         try:
@@ -333,64 +360,109 @@ class DspManager:
         name = comp_text(c, c["name"])
         return tr("{name} (not in this FFmpeg)", name=name) if why else name
 
+    @property
+    def slots(self) -> List[vsthost.Slot]:
+        return self.app.vst_rack.slots if self.app.vst_loaded else []
+
+    def _vst_name(self, slot: vsthost.Slot) -> str:
+        name = vsthost.shown_name(slot.entry)
+        if slot.missing:
+            return tr_text(vsthost.SHOWN_NOT_FOUND.format(name=name))
+        if slot.plugin is None and not slot.waiting:
+            return tr_text(vsthost.SHOWN_FAILED.format(name=name))
+        return tr("{name} (VST)", name=name)
+
     def _fill_active(self) -> None:
         tree = self.active
         tree.delete(*tree.get_children())
         for i, e in enumerate(self.chain):
             tree.insert("", "end", iid=f"e{i}", values=(tr("On") if e.get("on", True) else tr("Off"),
                                                         self._entry_name(e)))
+        for i, slot in enumerate(self.slots):     # 2.5 (11c): the VST plugins, after the chain
+            tree.insert("", "end", iid=f"v{i}", values=(tr("On") if slot.on else tr("Off"), self._vst_name(slot)))
         if self.selected is not None and self.selected >= len(self.chain):
             self.selected = len(self.chain) - 1 if self.chain else None
-        if self.selected is not None:
-            tree.selection_set(f"e{self.selected}")
-            tree.see(f"e{self.selected}")
+        if self.vst_sel is not None and self.vst_sel >= len(self.slots):
+            self.vst_sel = len(self.slots) - 1 if self.slots else None
+        iid = f"e{self.selected}" if self.selected is not None else \
+            f"v{self.vst_sel}" if self.vst_sel is not None else None
+        if iid is not None:
+            tree.selection_set(iid)
+            tree.see(iid)
         self._show_params()
+
+    def _select(self, iid: Optional[str]) -> None:
+        self.selected = int(iid[1:]) if iid and iid[0] == "e" else None
+        self.vst_sel = int(iid[1:]) if iid and iid[0] == "v" else None
 
     def _active_selected(self) -> None:
         sel = self.active.selection()
-        self.selected = int(sel[0][1:]) if sel else None
+        self._select(sel[0] if sel else None)
         self._show_params()
 
     def _press(self, e) -> None:
         row = self.active.identify_row(e.y)
         self._drag = int(row[1:]) if row else None
+        self._drag_vst = bool(row) and row[0] == "v"
         self._dragged = False
 
     def _motion(self, e) -> None:
         if self._drag is None:
             return
         row = self.active.identify_row(e.y)
-        if not row:
+        if not row or (row[0] == "v") != self._drag_vst:   # each kind moves among its own
             return
         to = int(row[1:])
         if to != self._drag:
-            self.chain.insert(to, self.chain.pop(self._drag))
-            self._drag = self.selected = to
+            if self._drag_vst:
+                self.app.vst_rack.move(self._drag, to - self._drag)
+                self._drag = self.vst_sel = to
+            else:
+                self.chain.insert(to, self.chain.pop(self._drag))
+                self._drag = self.selected = to
             self._dragged = True
             self._fill_active()
-            self.app.dsp_changed(save=False)
+            if self._drag_vst:
+                self.app.vst_changed(save=False)
+            else:
+                self.app.dsp_changed(save=False)
 
     def _release(self, e) -> None:
         if self._dragged:
-            self.changed()
+            if self._drag_vst:
+                self.vst_done()
+            else:
+                self.changed()
         elif self._drag is not None and self.active.identify_column(e.x) == "#1":
-            self.toggle_entry(self._drag)       # a click on the On column switches the entry
+            if self._drag_vst:      # a click on the On column switches the entry
+                self.toggle_vst(self._drag)
+            else:
+                self.toggle_entry(self._drag)
         self._drag, self._dragged = None, False
 
     def toggle_entry(self, i: int) -> None:
         if 0 <= i < len(self.chain):
             self.chain[i]["on"] = not self.chain[i].get("on", True)
-            self.selected = i
+            self._select(f"e{i}")
             self._fill_active()
             self.changed()
 
     def _entry_toggled(self) -> None:
+        if self.vst_sel is not None:
+            self.set_vst_on(self.vst_sel, bool(self.v_entry_on.get()))
+            return
         if self.selected is not None and 0 <= self.selected < len(self.chain):
             self.chain[self.selected]["on"] = bool(self.v_entry_on.get())
             self._fill_active()
             self.changed()
 
     def move(self, step: int) -> None:
+        if self.vst_sel is not None:
+            if self.app.vst_rack.move(self.vst_sel, step):
+                self.vst_sel += step
+                self._fill_active()
+                self.vst_done()
+            return
         i = self.selected
         if i is None or not 0 <= i + step < len(self.chain):
             return
@@ -400,6 +472,9 @@ class DspManager:
         self.changed()
 
     def remove_entry(self) -> None:
+        if self.vst_sel is not None:
+            self.remove_vst(self.vst_sel)
+            return
         i = self.selected
         if i is None or not 0 <= i < len(self.chain):
             return
@@ -408,12 +483,122 @@ class DspManager:
         self._fill_active()
         self.changed()
 
+    # ---- 2.5 (11c): the VST plugins in Active ---------------------------------------
+    def vst_done(self, save: bool = True) -> None:
+        self.app.vst_changed(save)
+        self._show_status()
+
+    def toggle_vst(self, i: int) -> None:
+        if 0 <= i < len(self.slots):
+            self.set_vst_on(i, not self.slots[i].on)
+
+    def set_vst_on(self, i: int, on: bool) -> None:
+        if 0 <= i < len(self.slots):
+            self.app.vst_rack.set_on(i, on)
+            self._select(f"v{i}")
+            self._fill_active()
+            self.vst_done()
+
+    def remove_vst(self, i: int) -> None:
+        if 0 <= i < len(self.slots):
+            name = vsthost.shown_name(self.slots[i].entry)
+            self.app.vst_rack.remove(i)
+            self.vst_sel = min(i, len(self.slots) - 1) if self.slots else None
+            self._fill_active()
+            self.vst_done()
+            self.say(tr("{name} was removed.", name=name))
+
+    def _show_vst_params(self, i: int) -> None:
+        t = self.app.theme
+        slot = self.slots[i]
+        n = len(self.slots)
+        self.up_b.set(enabled=i > 0)
+        self.down_b.set(enabled=i < n - 1)
+        self.remove_b.set(enabled=True)
+        self.p_title.configure(text=self._vst_name(slot))
+        self.v_entry_on.set(slot.on)
+        if not self.entry_on.winfo_manager():
+            self.entry_on.pack(side="right", padx=(0, 10))
+        params = self.app.vst_rack.params(i)
+        self.reset_b.set(enabled=bool(params))
+        vendor = slot.entry.get("vendor", "")
+        if vendor:
+            label(self.params, t, tr("By {author}", author=vendor), "small", fg="text2").pack(anchor="w")
+        if slot.error or slot.waiting:
+            why = tr("Switch it on to load it.") if slot.waiting else tr_text(slot.error)
+            label(self.params, t, why, "small", fg="text2" if slot.waiting else "error", wraplength=WRAP,
+                  justify="left").pack(anchor="w")
+        elif not params:
+            label(self.params, t, tr("This plugin has nothing to set."), "small", fg="text2").pack(anchor="w")
+        for k, p in enumerate(params):
+            row = frame(self.params, t)
+            row.pack(fill="x", pady=3)
+            label(row, t, p["name"], "body", fg="text2", width=16, anchor="w").pack(side="left")
+            val = label(row, t, vst_value_text(p), "small", fg="text", width=12, anchor="w")
+            s = Slider(row, t, 0.0, 1.0, float(p["value"]),
+                       command=lambda v, final, k=k: self.set_vst_param(k, v, final), length=170,
+                       reset=slot.defaults[k] if k < len(slot.defaults) else None)
+            s.pack(side="left", padx=(0, 8))
+            val.pack(side="left")
+            self.p_rows[f"vst:{k}"] = (s, val)
+        self._params_size()
+
+    def set_vst_param(self, k: int, value: float, final: bool) -> None:
+        i = self.vst_sel
+        if i is None:
+            return
+        p = self.app.vst_rack.set_param(i, k, value)
+        widget, val = self.p_rows.get(f"vst:{k}", (None, None))
+        if p is not None and val is not None:
+            val.configure(text=vst_value_text(p))
+        self.app.vst_changed(save=final)
+
+    def add_vst_plugin(self, path: Optional[str] = None, confirm: bool = True) -> bool:
+        """Add VST plugin…: choose the file, answer the question, then the plugin is checked
+        in a process of its own and added only when it passed."""
+        if self.app.vst_checking:
+            return False
+        if path is None:
+            kinds = {"windows": "*.dll", "macos": "*.vst *.dylib", "linux": "*.so"}[vsthost.app_system()]
+            path = filedialog.askopenfilename(parent=self.win, title=tr("Add VST plugin"),
+                                              filetypes=[(tr("VST plugin"), kinds), (tr("All files"), "*")])
+        if not path:
+            return False
+        if confirm and not messagebox.askokcancel(
+                tr("Add VST plugin"), tr_text(vsthost.QUESTION) + "\n\n" + vsthost.file_name(path),
+                icon="warning", parent=self.win):
+            return False
+
+        def done(slot: Optional[vsthost.Slot], why: str) -> None:
+            if not self.win.winfo_exists():
+                return
+            if slot is None:
+                self.say(tr_text(why), error=True)
+            else:
+                self.vst_sel, self.selected = len(self.slots) - 1, None
+                self.v_on.set(bool(self.dsp.get("on")))
+                self.say(tr("{name} was added after the chain.", name=vsthost.shown_name(slot.entry)))
+            self._fill_active()
+            self._show_status()
+            self.add_b.set(enabled=self.selected_component() is not None or self._vst_row_chosen())
+
+        if not self.app.add_vst(path, done):
+            return False
+        self.say(tr("Checking {file}…", file=vsthost.file_name(path)))
+        self._show_status()
+        self.add_b.set(enabled=False)
+        return True
+
     def _show_params(self) -> None:
         t = self.app.theme
         for w in self.params.winfo_children():
             w.destroy()
         t.prune()
         self.p_rows = {}
+        if self.vst_sel is not None and 0 <= self.vst_sel < len(self.slots):
+            self._show_vst_params(self.vst_sel)
+            return
+        self.vst_sel = None
         i = self.selected
         e = self.chain[i] if i is not None and 0 <= i < len(self.chain) else None
         c = self.comp(e["id"]) if e is not None else None
@@ -490,6 +675,11 @@ class DspManager:
         self.changed(save=final)
 
     def reset_params(self) -> None:
+        if self.vst_sel is not None:
+            self.app.vst_rack.reset(self.vst_sel)
+            self._show_params()
+            self.vst_done()
+            return
         i = self.selected
         if i is None or not 0 <= i < len(self.chain):
             return
@@ -520,6 +710,8 @@ class DspManager:
                         values=(APP_NAME if c["builtin"] else c["author"],), tags=tags)
         if not theirs:
             tree.insert("g:installed", "end", iid="g:none", text=tr("None yet: import a component file."), tags=("off",))
+        tree.insert("", "end", iid="g:vst", text=tr("VST plugins"), open=True)    # 2.5 (11c)
+        tree.insert("g:vst", "end", iid="vst:add", text=tr("Add VST plugin…"), values=("",))
         tree.tag_configure("off", foreground=self.app.theme.c("text2"))
         if keep and tree.exists(keep[0]):
             tree.selection_set(keep[0])
@@ -531,10 +723,17 @@ class DspManager:
             return None
         return self.comp(sel[0][2:])
 
+    def _vst_row_chosen(self) -> bool:
+        sel = self.avail.selection()
+        return bool(sel) and sel[0] in ("vst:add", "g:vst")
+
     def _available_selected(self) -> None:
         c = self.selected_component()
-        self.add_b.set(enabled=c is not None)
+        self.add_b.set(enabled=c is not None or (self._vst_row_chosen() and not self.app.vst_checking))
         self.rm_comp_b.set(enabled=c is not None and not c["builtin"])
+        if self._vst_row_chosen():
+            self.desc.configure(text=tr_text(vsthost.NOTE))
+            return
         if c is None:
             self.desc.configure(text=tr("Double-click a component, or choose it and click Add, to put it at the end "
                                         "of the chain."))
@@ -550,6 +749,9 @@ class DspManager:
         self.desc.configure(text="\n".join(x for x in lines if x))
 
     def add_selected(self) -> None:
+        if self._vst_row_chosen():
+            self.add_vst_plugin()
+            return
         c = self.selected_component()
         if c is None:
             return
@@ -714,4 +916,4 @@ class DspManager:
         close_window(self.win)
 
 
-__all__ = ["DspMixin", "DspManager", "DSP_MANAGER", "comp_text", "value_shown"]
+__all__ = ["DspMixin", "DspManager", "DSP_MANAGER", "comp_text", "value_shown", "vst_value_text"]
