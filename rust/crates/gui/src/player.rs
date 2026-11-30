@@ -721,6 +721,8 @@ pub struct Player {
     pub group_selected: Vec<String>,
     /// the Genres page's select mode (2.3): a click on a card selects it
     pub group_select_mode: bool,
+    /// a genre card being dragged onto another to merge them (2.5)
+    pub genre_drag: crate::genredrag::GenreDrag,
     /// the sort of album pages (None: track order) and the album it is for
     pub album_sort: Option<(SongCol, bool)>,
     album_sort_for: String,
@@ -907,6 +909,7 @@ impl Player {
             lib_again: false,
             group_selected: vec![],
             group_select_mode: false,
+            genre_drag: Default::default(),
             album_sort: None,
             album_sort_for: String::new(),
             list_cache: HashMap::new(),
@@ -2424,6 +2427,7 @@ impl Player {
         if self.page == Page::Genres && *old != Page::Genres {
             self.done_selecting();
         }
+        self.genre_drag.cancel(); // 2.5: a drag of genre cards ends with its page
         // 2.3: tab files copied into the tabs folder appear when these pages are shown (and
         // Settings → Library names the files there that are not tabs)
         if matches!(self.page, Page::Library | Page::Tab(_) | Page::Settings) {

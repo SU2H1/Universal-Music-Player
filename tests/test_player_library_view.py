@@ -104,6 +104,7 @@ def texts(canvas):
 def click(canvas, box, **kw):  # a click in the middle of a box drawn on a canvas
     x, y = (box[0] + box[2]) / 2 - canvas.canvasx(0), (box[1] + box[3]) / 2 - canvas.canvasy(0)
     canvas.event_generate("<Button-1>", x=int(x), y=int(y), **kw)
+    canvas.event_generate("<ButtonRelease-1>", x=int(x), y=int(y), **kw)  # 2.5: genre cards act when let go
     root.update()
 
 def press(button):  # a PillButton or IconButton, as a click releases it

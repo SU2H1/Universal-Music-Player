@@ -1067,6 +1067,10 @@ impl Player {
                     };
                 }
                 ui.label(RichText::new(sub).color(pal.secondary));
+                if multi && n > 1 {
+                    // 2.5: a genre dragged onto another merges them (`genredrag.rs`)
+                    ui.label(RichText::new(tr!("Drag a genre onto another to merge them.")).color(pal.secondary));
+                }
             });
             if selecting || (multi && n > 0) {
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
@@ -1094,6 +1098,9 @@ impl Player {
         let cols = ((width + gap) / (180.0 + gap)).floor().max(1.0) as usize;
         let size = ((width + gap) / cols as f32 - gap).min(240.0);
         let rows = n.div_ceil(cols);
+        if multi {
+            self.genre_drag.begin_frame();
+        }
         egui::ScrollArea::vertical().auto_shrink([false, false]).id_salt(("groups", kind)).show_rows(ui, size + 44.0 + gap, rows, |ui, range| {
             for r in range {
                 ui.horizontal(|ui| {
@@ -1103,6 +1110,9 @@ impl Player {
                     }
                 });
                 ui.add_space(gap - ui.spacing().item_spacing.y);
+            }
+            if multi {
+                self.genre_drag_frame(ui, pal); // 2.5: the ghost, the scrolling near the edges, the drop
             }
         });
     }
@@ -1138,7 +1148,9 @@ impl Player {
     }
 
     fn group_card(&mut self, ui: &mut Ui, pal: &Palette, kind: &'static str, i: usize, size: f32) {
-        let (rect, resp) = ui.allocate_exact_size(vec2(size, size + 44.0), Sense::click());
+        // 2.5: a genre's card can be dragged onto another (`genredrag.rs`)
+        let sense = if kind == "genres" { Sense::click_and_drag() } else { Sense::click() };
+        let (rect, resp) = ui.allocate_exact_size(vec2(size, size + 44.0), sense);
         if !ui.is_rect_visible(rect) {
             return;
         }
@@ -1146,7 +1158,15 @@ impl Player {
         let songs = self.lib.groups(kind)[i].tracks.len();
         let albums = self.lib.group_albums.get(kind).and_then(|v| v.get(i)).cloned().unwrap_or_default();
         let crect = Rect::from_min_size(rect.min, vec2(size, size));
-        self.group_mosaic(ui.painter(), crect, &albums, &name);
+        let drag = if kind == "genres" { self.genre_card(ui, &resp, crect, &name, &albums) } else { Default::default() };
+        if drag.target {
+            // the dragged genres would be merged into this one: its cover 6 % larger, in a ring
+            let big = crect.expand(size * (crate::genredrag::GROW - 1.0) / 2.0);
+            self.group_mosaic(ui.painter(), big, &albums, &name);
+            ui.painter().rect_stroke(big.expand(3.0), CornerRadius::same(10), Stroke::new(3.0, pal.accent), egui::StrokeKind::Inside);
+        } else {
+            self.group_mosaic(ui.painter(), crect, &albums, &name);
+        }
         if let Some(c) = label_kind(kind).and_then(|k| self.label_of(k, &name)) {
             crate::labels::paint_cover_dot(ui.painter(), crect, c, pal); // 2.3: its colour label
         }
@@ -1156,7 +1176,7 @@ impl Player {
             let c = crect.right_top() + vec2(-20.0, 20.0);
             ui.painter().circle_filled(c, 13.0, pal.accent);
             icons::paint(ui.painter(), Rect::from_center_size(c, vec2(16.0, 16.0)), Icon::Check, Color32::WHITE);
-        } else if resp.hovered() {
+        } else if resp.hovered() && !drag.busy {
             ui.painter().rect_filled(crect, CornerRadius::same(8), Color32::from_black_alpha(30));
         }
         // "Unknown Genre" and the like in the language in use
@@ -1168,7 +1188,7 @@ impl Player {
         let resp = resp.on_hover_cursor(egui::CursorIcon::PointingHand);
         // macOS: Ctrl-click is a right-click there (Cmd-click selects)
         let mac_menu = cfg!(target_os = "macos") && resp.clicked() && ui.input(|i| i.modifiers.ctrl && !i.modifiers.mac_cmd);
-        if resp.clicked() && !mac_menu {
+        if resp.clicked() && !mac_menu && !drag.busy {
             // select mode, or Ctrl-click (Cmd-click on macOS): select or unselect the card
             let toggle = kind == "genres" && (self.group_select_mode || ui.input(|i| i.modifiers.command));
             if toggle {
