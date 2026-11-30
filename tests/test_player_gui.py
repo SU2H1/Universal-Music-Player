@@ -78,6 +78,23 @@ sys.path.insert(0, {REPO!r})
 sys.path.insert(0, {TESTS!r})
 faulthandler.enable()  # a crash (the macOS runner once ended a script with SIGSEGV) shows its stack
 faulthandler.dump_traceback_later(200, exit=True)
+import _tkinter, tkinter
+_tk_update = tkinter.Misc.update
+
+
+def _update(self):
+    # On the macOS arm64 runner Tk's update() sometimes never returns (2.4's cover grid test,
+    # 2.5's Playback info test, each once, the window long drawn): there, handle the events
+    # waiting now, a bounded number of them, as test_covers.py's events() does.  Elsewhere
+    # Tk's own update(), which also waits for the X server.
+    if self.tk.call("tk", "windowingsystem") != "aqua":
+        return _tk_update(self)
+    for _ in range(5000):
+        if not self.tk.dooneevent(_tkinter.ALL_EVENTS | _tkinter.DONT_WAIT):
+            break
+
+
+tkinter.Misc.update = _update
 """
 
 
