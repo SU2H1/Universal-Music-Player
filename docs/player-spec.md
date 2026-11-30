@@ -1262,6 +1262,21 @@ display bitrate/kHz."
 - The pure parts (button states from the player's state, the icon bitmaps) are tested everywhere; a Windows-only test
   adds the toolbar to a real window and sends it the button messages.
 
+Settled while building: the pure part is a core module in both languages (`realhires/taskbar.py`,
+`rust/crates/core/src/taskbar.rs`, vectors `python_taskbar.json`), so both apps draw the same pixels: the icons are
+convex polygons on a 16-unit grid (two triangles for Previous and Next, as in the playback bar; straight edges on
+whole pixels so they stay sharp at 100 %), 4 × 4 samples per pixel, 16 px × DPI / 96 (at most 96 px), made again
+when Windows reports a changed setting or DPI (so switching the taskbar between light and dark changes their colour).
+The buttons' command ids are 0x7A01–0x7A03, and only `WM_COMMAND`s whose high word is `THBN_CLICKED` are taken (a
+menu command with the same id stays the window's). The window procedure only queues what arrived; the player's tick
+(Tk, every 100 ms) or frame (egui, woken by the click) adds or updates the buttons and acts on the clicks; Previous
+and Next clicks are ignored while nothing is loaded, as their disabled buttons would be. The tooltips are the playback
+bar's texts, shown in the app's language (the Rust app updates them when the language changes). The Tk app wraps the
+frame window's procedure on the first tick after the window is mapped (and adds the buttons at once if the taskbar
+button exists already), gives it back in Quit, when the window is destroyed and at exit; the Rust app attaches from
+eframe's creation context and looks up comctl32's subclass functions and `GetDpiForWindow` at run time, so that a
+missing one only means no toolbar.
+
 ### 7. Playback info: choose the equalizer, gapless and the output device
 
 "When accessing playback info, user should be able to choose equalizer, gapless and output device."

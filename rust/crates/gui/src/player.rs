@@ -723,6 +723,8 @@ pub struct Player {
     pub group_select_mode: bool,
     /// a genre card being dragged onto another to merge them (2.5)
     pub genre_drag: crate::genredrag::GenreDrag,
+    /// Previous, Play/Pause and Next on the Windows taskbar (2.5; main.rs attaches it)
+    pub taskbar: crate::taskbar::Taskbar,
     /// the sort of album pages (None: track order) and the album it is for
     pub album_sort: Option<(SongCol, bool)>,
     album_sort_for: String,
@@ -910,6 +912,7 @@ impl Player {
             group_selected: vec![],
             group_select_mode: false,
             genre_drag: Default::default(),
+            taskbar: Default::default(),
             album_sort: None,
             album_sort_for: String::new(),
             list_cache: HashMap::new(),
@@ -2481,6 +2484,7 @@ impl Player {
         self.poll_moods(); // 2.4
         self.poll_loudness(); // 2.5
         self.poll_engine();
+        self.taskbar_tick(); // 2.5: the Windows taskbar's state and clicks
         self.track_listening();
         self.places_tick(); // 2.4: the place the plays are stored with
         self.apply_settings_due(&ctx);

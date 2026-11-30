@@ -46,6 +46,7 @@ PY_FILES += ["realhires/player_stats.py"]  # 2.5: the leaderboard's controls
 PY_FILES += ["realhires/player_foryou.py"]  # 2.5
 PY_FILES += ["realhires/player_audio.py"]  # 2.5: Playback info's controls, ReplayGain
 PY_FILES += ["realhires/player_tagtools.py"]  # 2.5: Tag Tools
+PY_FILES += ["realhires/taskbar.py"]  # 2.5: the Windows taskbar's tooltips (the playback bar's)
 RUST_DIR = "rust/crates/gui/src"
 TR_NAMES = {"tr", "N_"}
 CATALOG = os.path.join(ROOT, "realhires", "assets", "lang", "ja.json")

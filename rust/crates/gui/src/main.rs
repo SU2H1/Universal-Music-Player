@@ -34,6 +34,7 @@ mod plots;
 mod style;
 mod tabs;
 mod tagtools;
+mod taskbar;
 mod upnext;
 mod web;
 mod work;
@@ -87,7 +88,11 @@ fn main() {
     let res = eframe::run_native(
         realhires::APP_NAME,
         options,
-        Box::new(move |cc| Ok(Box::new(GuiApp(player::Player::new(&cc.egui_ctx, cfg, args))))),
+        Box::new(move |cc| {
+            let mut player = player::Player::new(&cc.egui_ctx, cfg, args);
+            player.taskbar.attach(cc, &cc.egui_ctx); // 2.5: the Windows taskbar's buttons (nothing elsewhere)
+            Ok(Box::new(GuiApp(player)))
+        }),
     );
     if let Err(e) = res {
         let text = realhires::tr!(

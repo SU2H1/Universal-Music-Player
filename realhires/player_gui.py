@@ -33,6 +33,7 @@ from typing import Callable, Dict, List, Optional, Tuple
 
 from . import APP_NAME, PROJECT_URL, __version__, gui, i18n, musiclib, playerstate, probe, stats, themes
 from . import bitperfect
+from . import taskbar  # 2.5: Previous, Play/Pause and Next on the Windows taskbar
 from .i18n import N_, tr, tr_name, tr_text
 from . import lyrics as lyrics_mod
 from . import settings as settings_mod
@@ -769,6 +770,7 @@ class PlayerApp(TabsMixin, PlacesMixin, MoodsMixin, ForYouMixin, JacketMixin, Au
         if self.cfg.library_folders:
             self.refresh_library(then_check=self.cfg.scan_library_on_start)
         self._init_places()  # 2.4: the place the plays are stored with
+        self.taskbar = taskbar.Taskbar(root)  # 2.5: the Windows taskbar's buttons (nothing elsewhere)
         self.root.after(TICK_MS, self._tick)
 
     @property
@@ -2422,6 +2424,7 @@ class PlayerApp(TabsMixin, PlacesMixin, MoodsMixin, ForYouMixin, JacketMixin, Au
             for ev in self.engine.poll():
                 self._engine_event(ev)
             self._drain()
+            taskbar.tick(self)  # 2.5: the Windows taskbar's state and clicks
             pos = self.position()
             t = self.track(self.current)
             dur = (self.engine.duration if self.engine.active else 0.0) or (t.duration if t else 0.0)
@@ -2529,6 +2532,7 @@ class PlayerApp(TabsMixin, PlacesMixin, MoodsMixin, ForYouMixin, JacketMixin, Au
         self._places_shutdown()
         self.stop_moods()
         self.stop_loudness()
+        self.taskbar.close()  # 2.5: its window procedure back before the window goes
         self.engine.close()
         self.covers.close()
         self.qc.shutdown()
