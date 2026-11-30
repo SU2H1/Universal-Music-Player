@@ -616,3 +616,40 @@ root.mainloop()
         run_script(tmp_path, body, env)
     finally:
         fake.close()
+
+
+def test_a_destroyed_widgets_timers_are_cancelled_with_it():
+    """A timer of a widget that is destroyed before it fires is cancelled (2.5,
+    player_theme.guard_timers()): otherwise Tcl keeps it, and when it fires its name may
+    belong to a new callback by then (Tkinter reuses ids), which the Windows runner saw
+    call a new Slider's handler with no event."""
+    if not _gui_available():
+        pytest.skip("needs Tk and a display")
+    import tkinter as tk
+    from realhires.player_theme import guard_timers
+
+    guard_timers()
+    root = tk.Tk()
+    try:
+        win = tk.Toplevel(root)
+        label = tk.Label(win)
+        fired = []
+        ids = [win.after(60_000, lambda: fired.append("window")), label.after(60_000, lambda: fired.append("label")),
+               win.after_idle(lambda: fired.append("idle"))]
+        keep = root.after(60_000, lambda: fired.append("root"))
+        pending = set(root.tk.splitlist(root.tk.call("after", "info")))
+        assert set(ids) <= pending and keep in pending
+        win.destroy()
+        pending = set(root.tk.splitlist(root.tk.call("after", "info")))
+        assert not set(ids) & pending, "the destroyed window's timers are cancelled"
+        assert keep in pending, "other timers stay"
+        root.update()
+        assert fired == []
+        # a timer cancelled the usual way, and one that has fired, still work as before
+        n = root.after(10, lambda: fired.append("fired"))
+        root.after_cancel(root.after(60_000, lambda: fired.append("cancelled")))
+        while n in root.tk.splitlist(root.tk.call("after", "info")):
+            root.update()
+        assert fired == ["fired"]
+    finally:
+        root.destroy()
