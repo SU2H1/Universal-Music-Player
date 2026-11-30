@@ -45,6 +45,7 @@ PY_FILES += ["realhires/player_moods.py"]  # 2.4
 PY_FILES += ["realhires/player_stats.py"]  # 2.5: the leaderboard's controls
 PY_FILES += ["realhires/player_foryou.py"]  # 2.5
 PY_FILES += ["realhires/player_audio.py"]  # 2.5: Playback info's controls, ReplayGain
+PY_FILES += ["realhires/player_tagtools.py"]  # 2.5: Tag Tools
 RUST_DIR = "rust/crates/gui/src"
 TR_NAMES = {"tr", "N_"}
 CATALOG = os.path.join(ROOT, "realhires", "assets", "lang", "ja.json")
@@ -201,6 +202,12 @@ def core_keys() -> Dict[str, List[str]]:
               "No: " + replaygain.CHANGES, audioout.VOLUME_OFF, audioout.FORMAT_OFF, audioout.DITHER_OFF,
               audioout.resampling_text(44100, 44100, True, "High", 0) + ".", "This rate is chosen in Settings."):
         add(v, "replaygain/audioout")
+
+    # 2.5: Tag Tools (the names of the cases; its fixed sentences are patterns)
+    from realhires import tagformat
+
+    for v in tagformat.CASE_LABELS.values():
+        add(v, "tagformat.CASE_LABELS")
     for name in i18n.PLACEHOLDER_NAMES:
         add(name, "i18n.PLACEHOLDER_NAMES")
     for v in i18n.VERDICT_NAMES:

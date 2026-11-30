@@ -773,7 +773,7 @@ class EditInfoWindow:
     SEVERAL = N_("Several values: kept unless you type here")  # shown as tr(SEVERAL)
     WATCHING = N_("Copy the answer in your browser and it will be filled in here.")
     FILLED = N_("Filled in from the clipboard.")
-    MIN_WIDTH = 560
+    MIN_WIDTH = 660   # 2.5: room for All Tags… and Tag Tools… beside Acquire Metadata…
     FLASH_MS = 1200
 
     def __init__(self, app: "PlayerApp", tracks: list, heading: str = "", subheading: str = "",
@@ -852,6 +852,10 @@ class EditInfoWindow:
         # 2.3: the MusicBrainz window for the same songs, at the bottom left
         self.acquire_b = PillButton(self.btns, t, tr("Acquire Metadata…"), kind="plain", command=self.acquire)
         self.acquire_b.pack(side="left")
+        # 2.5: All Tags… (one song) and Tag Tools… (player_tagtools.py), after it
+        from . import player_tagtools
+
+        self.tool_bs = player_tagtools.properties_buttons(self, self.btns)
         if app.edit_size:
             self.win.geometry("%dx%d" % app.edit_size)
         self._fit()
@@ -1081,6 +1085,8 @@ class EditInfoWindow:
         self.save_b.pack_forget()
         self.cancel_b.pack_forget()
         self.acquire_b.pack_forget()
+        for b in self.tool_bs:
+            b.pack_forget()
         n = len(self.paths)
         self.status.configure(text=tr("Saving {i} of {n}…", i="1", n=f"{n:,}") if n > 1 else tr("Saving…"))
         threading.Thread(target=self._write, args=(changes,), daemon=True, name="realhires-edit-save").start()

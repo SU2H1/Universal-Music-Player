@@ -529,6 +529,10 @@ impl Player {
         if let Some(first) = paths.first().cloned() {
             self.search_cover_menu(ui, &first); // 2.5: MusicBrainz…, Google Images
         }
+        if ui.add_enabled(self.tagtools.is_none(), egui::Button::new(tr!("Tag Tools…"))).clicked() {
+            self.tag_tools(paths.clone(), title.clone(), &[]); // 2.5
+            ui.close();
+        }
         ui.separator();
         let key = self.lib.albums[album].key.clone();
         self.label_menu(ui, "album", &key); // 2.3
@@ -659,6 +663,12 @@ impl Player {
 
     /// The right-click menu of a song.
     pub fn song_menu(&mut self, ui: &mut Ui, path: &str) {
+        self.song_menu_in(ui, path, &[]);
+    }
+
+    /// The right-click menu of a song that stands in the list `rows` (2.5: Tag Tools… can
+    /// work on the whole list).
+    pub fn song_menu_in(&mut self, ui: &mut Ui, path: &str, rows: &[String]) {
         if ui.button(tr!("Play Next")).clicked() {
             self.queue_songs(&[path.to_string()], true);
             ui.close();
@@ -740,6 +750,11 @@ impl Player {
             ui.close();
         }
         self.search_cover_menu(ui, path); // 2.5: MusicBrainz…, Google Images
+        // 2.5: the Tag Tools window for this song, or for the list it stands in
+        if ui.add_enabled(self.tagtools.is_none(), egui::Button::new(tr!("Tag Tools…"))).clicked() {
+            self.tag_tools_song(path, rows);
+            ui.close();
+        }
         if ui.button(tr!("Check its quality")).clicked() {
             self.scanner.clear();
             self.scanner.add_source(path);
@@ -1007,7 +1022,7 @@ impl Player {
                     play = Some(path.clone());
                 }
                 let p2 = path.clone();
-                resp.context_menu(|ui| self.song_menu(ui, &p2));
+                resp.context_menu(|ui| self.song_menu_in(ui, &p2, list));
             }
         });
         if let Some(p) = open {
@@ -1222,6 +1237,14 @@ impl Player {
                 self.ask_merge_groups(kind, vec![name.to_string()]);
                 ui.close();
             }
+        }
+        ui.separator();
+        if ui.add_enabled(self.tagtools.is_none(), egui::Button::new(tr!("Tag Tools…"))).clicked() {
+            // 2.5: the group's songs, in album order
+            let mut tracks = self.lib.find_group(kind, name).map(|i| self.lib.groups(kind)[i].tracks.clone()).unwrap_or_default();
+            musiclib::album_sorted(&mut tracks);
+            self.tag_tools(tracks.into_iter().map(|t| t.path).collect(), name.to_string(), &[]);
+            ui.close();
         }
         if let Some(k) = label_kind(kind) {
             ui.separator();

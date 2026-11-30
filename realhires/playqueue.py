@@ -140,6 +140,23 @@ class PlayQueue:
     def current(self) -> Optional[str]:
         return self.order[self.pos] if 0 <= self.pos < len(self.order) else None
 
+    def rename_path(self, old: str, new: str) -> bool:
+        """A song's file was renamed (2.5, Tag Tools): the queue goes on with it under
+        its new path, wherever it stands.  False when the queue does not know the song."""
+        if old == new or old not in self.by_path or new in self.by_path:
+            return False
+        song = self.by_path.pop(old)
+        song.path = new
+        self.by_path[new] = song
+        self.context = [new if p == old else p for p in self.context]
+        self.order = [new if p == old else p for p in self.order]
+        self.queued = [new if p == old else p for p in self.queued]
+        for group in (self.disliked, self.removed):
+            if old in group:
+                group.discard(old)
+                group.add(new)
+        return True
+
     def _pool(self, path: str) -> List[str]:
         """The songs the current shuffle (or repeat album) mode draws from, in list order."""
         cur = self.by_path.get(path)

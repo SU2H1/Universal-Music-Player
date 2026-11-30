@@ -741,6 +741,9 @@ pub struct Player {
     pub edit_info: Option<crate::editinfo::EditInfo>,
     /// the Cover window (one at a time)
     pub cover_win: Option<crate::coverwin::CoverWin>,
+    /// 2.5: the Tag Tools window and the All Tags window (one of each at a time)
+    pub tagtools: Option<crate::tagtools::TagTools>,
+    pub alltags: Option<crate::tagtools::AllTagsWin>,
     /// the MusicBrainz window (2.1, one at a time)
     pub mb_win: Option<crate::mbwin::MbWindow>,
     /// the automatic MusicBrainz lookup (2.1): its messages, stop flag, progress and last summary
@@ -910,6 +913,8 @@ impl Player {
             file_themes_read: Instant::now(),
             themes_gen: 0,
             edit_info: None,
+            tagtools: None,
+            alltags: None,
             cover_win: None,
             mb_win: None,
             mb_rx: None,
@@ -1049,7 +1054,7 @@ impl Player {
             self.covers.library_changed(&self.lib.albums);
             self.covers.prefetch(&self.lib.albums);
             if let Some(q) = self.queue.as_mut() {
-                q.library = self.lib.songs.clone();
+                q.set_library(self.lib.songs.clone());
             }
             if std::mem::take(&mut self.lib_again) {
                 // read the files changed while that update ran; the check waits for this one
@@ -3124,13 +3129,17 @@ impl Player {
         if crate::tabs::tab_window(self, ctx, pal) {
             return; // Esc and Enter belong to the tab window while it is open (2.3)
         }
+        // 2.5: the Tag Tools and All Tags windows; Esc and Enter belong to them while they are open
+        let tools_open = crate::tagtools::windows(self, ctx, pal);
         if let Some(mut w) = self.edit_info.take() {
             let cfg = self.scanner.cfg.clone();
             // Esc and Enter belong to the MusicBrainz window when Acquire Metadata… opened it over this one
-            let keys = self.mb_win.is_none();
+            let keys = self.mb_win.is_none() && !tools_open;
             let outcome = w.show(ctx, pal, &cfg, keys);
             // 2.3: Acquire Metadata… at the bottom left: the MusicBrainz window for the same songs
             let acquire = std::mem::take(&mut w.acquire).then(|| (w.paths.clone(), w.album, w.heading.clone(), w.subheading.clone()));
+            let all_tags = std::mem::take(&mut w.all_tags);
+            let tools = (all_tags || std::mem::take(&mut w.tag_tools)).then(|| (w.paths.clone(), w.heading.clone()));
             match outcome {
                 crate::editinfo::Outcome::Open => self.edit_info = Some(w),
                 crate::editinfo::Outcome::Closed => {}
@@ -3143,6 +3152,14 @@ impl Player {
             }
             if let Some((paths, album, heading, sub)) = acquire {
                 self.open_musicbrainz(paths, album, heading, sub);
+            }
+            // 2.5: All Tags… and Tag Tools… beside it
+            if let Some((paths, heading)) = tools {
+                if all_tags {
+                    self.all_tags(&paths[0]);
+                } else {
+                    self.tag_tools(paths, heading, &[]);
+                }
             }
             if self.edit_info.is_some() && self.mb_win.is_none() {
                 return; // Esc belongs to the Edit Info window while it is open
@@ -3181,7 +3198,7 @@ impl Player {
             }
         }
         // Esc closes the topmost of the player's windows
-        if ctx.input(|i| i.key_pressed(egui::Key::Escape)) && !ctx.egui_wants_keyboard_input() && !cover_open {
+        if ctx.input(|i| i.key_pressed(egui::Key::Escape)) && !ctx.egui_wants_keyboard_input() && !cover_open && !tools_open {
             if self.eq_open {
                 self.eq_open = false;
                 self.save_state();
@@ -5347,7 +5364,7 @@ mod tests {
         // 2.2: an album card's right-click menu, as the user asked ("right click songs/album
         // and press acquire metadata")
         let (items, after) = album_card_menu(&ctx, &mut p, "Night Drive");
-        assert_eq!(items, ["Play", "Shuffle", "Play Next", "Add to Queue", "Album Properties…", "Acquire Metadata…", "Change Cover…", "Search Cover Online", "Colour Label"]);
+        assert_eq!(items, ["Play", "Shuffle", "Play Next", "Add to Queue", "Album Properties…", "Acquire Metadata…", "Change Cover…", "Search Cover Online", "Tag Tools…", "Colour Label"]);
         click_only(&ctx, &mut p, last_text(&after, "Acquire Metadata…"));
         p.mb_win.as_mut().expect("Acquire Metadata… opens the MusicBrainz window").set_client(crate::mbwin::test_client());
         {
@@ -5502,7 +5519,7 @@ mod tests {
         frame(&ctx, &mut p);
         // an album card's menu and the album page's "…" menu
         let (items, after) = album_card_menu(&ctx, &mut p, "Night Drive");
-        assert_eq!(items, ["Play", "Shuffle", "Play Next", "Add to Queue", "Album Properties…", "Acquire Metadata…", "Change Cover…", "Search Cover Online", "Colour Label"]);
+        assert_eq!(items, ["Play", "Shuffle", "Play Next", "Add to Queue", "Album Properties…", "Acquire Metadata…", "Change Cover…", "Search Cover Online", "Tag Tools…", "Colour Label"]);
         click_only(&ctx, &mut p, last_text(&after, "Change Cover…"));
         assert_eq!(p.cover_win.as_ref().map(|w| w.target_paths()), Some(paths.clone()));
         p.cover_win = None;
@@ -5521,7 +5538,7 @@ mod tests {
             p.mb_win = None;
             frame_with(&ctx, &mut p, vec![egui::Event::PointerMoved(pos2(5.0, 835.0))]);
         }
-        assert_eq!(new_texts(&before, &after), ["Play", "Shuffle", "Play Next", "Add to Queue", "Album Properties…", "Acquire Metadata…", "Change Cover…", "Search Cover Online", "Colour Label"]);
+        assert_eq!(new_texts(&before, &after), ["Play", "Shuffle", "Play Next", "Add to Queue", "Album Properties…", "Acquire Metadata…", "Change Cover…", "Search Cover Online", "Tag Tools…", "Colour Label"]);
         click_only(&ctx, &mut p, last_text(&after, "Change Cover…"));
         assert!(p.cover_win.is_some(), "the page's menu opens the Cover window");
         p.cover_win = None;

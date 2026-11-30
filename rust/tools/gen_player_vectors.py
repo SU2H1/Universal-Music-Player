@@ -461,8 +461,23 @@ for name in ("rock", "my jazz", "", "  "):
         errors.append([name, None])
     except playerstate.InvalidName as exc:
         errors.append([name, str(exc)])
+# 2.5: a renamed file (Tag Tools) takes its like or dislike, its place in the playlists,
+# its colour label and "the last song" along (`PlayerState.rename_path()`)
+rename_state = {"liked": ["/m/a.flac", "/m/b.flac"], "disliked": ["/m/c.flac", "/m/d.flac"],
+                "playlists": [{"id": "p1", "name": "One", "created": 1.0,
+                               "songs": ["/m/b.flac", "/m/a.flac", "/m/c.flac", "/m/new.flac"]},
+                              {"id": "p2", "name": "Two", "created": 2.0, "songs": ["/m/x.flac"]}],
+                "labels": {"song": {"/m/a.flac": "#ff3b30", "/m/new.flac": "#34c759"}, "genre": {"/m/a.flac": "#007aff"}},
+                "last": {"path": "/m/a.flac", "position": 12.5}}
+renames = []
+for old, new in (("/m/a.flac", "/m/new.flac"), ("/m/a.flac", "/m/01 a.flac"), ("/m/c.flac", "/m/b.flac"),
+                 ("/m/c.flac", "/m/z.flac"), ("/m/b.flac", "/m/d.flac"), ("/m/x.flac", "/m/y.flac"),
+                 ("/m/none.flac", "/m/a.flac"), ("/m/a.flac", "/m/a.flac"), ("", "/m/q.flac"), ("/m/a.flac", "")):
+    rst = playerstate.PlayerState.from_json(rename_state)
+    renames.append({"old": old, "new": new, "changed": rst.rename_path(old, new), "out": rst.to_json()})
 with open(os.path.join(OUT, "python_playerstate.json"), "w", encoding="utf-8") as fh:
     json.dump({"messy": messy, "messy_out": ps.to_json(), "ops_out": ops.to_json(), "name_errors": errors,
+               "rename_state": rename_state, "renames": renames,
                "lyrics_sizes": sizes, "lyrics_size_steps": size_steps,
                "lyrics_size_limits": [playerstate.LYRICS_SIZE_MIN, playerstate.LYRICS_SIZE_DEFAULT,
                                       playerstate.LYRICS_SIZE_MAX, playerstate.LYRICS_SIZE_STEP],
