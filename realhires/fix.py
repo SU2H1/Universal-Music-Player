@@ -43,6 +43,7 @@ from typing import Callable, Dict, List, Optional, Tuple
 
 import numpy as np
 
+from . import embed
 from .analysis import detection_params
 from .probe import _no_window, iter_pcm, tool
 from .verdict import ERROR, FAKE, FAKE_LOSSLESS, LOSSY, FileResult, analyze_file, fmt_rate
@@ -853,26 +854,29 @@ def run_fix(plan: FixPlan, cfg=None) -> FixOutcome:
             if os.path.exists(output) and os.path.normcase(os.path.abspath(output)) != \
                     os.path.normcase(os.path.abspath(plan.source)):
                 output = _unique(output)  # extension changed (e.g. APE -> FLAC): never overwrite others
-            if plan.backup == "none":
-                os.replace(tmp, output)
-                if os.path.abspath(output) != os.path.abspath(plan.source):
-                    os.remove(plan.source)
-                note = "original deleted"
-            else:
-                if plan.backup == "bak":
-                    backup = _unique(plan.source + ".bak")
+            # 2.5: the player lets go of the song while it is replaced (on Windows a file being
+            # decoded cannot be moved), and takes it up again, fixed, when it is back in place
+            with embed.Released() as rel:
+                if plan.backup == "none":
+                    embed.replace_retrying(tmp, output, released=rel)
+                    if os.path.abspath(output) != os.path.abspath(plan.source):
+                        embed.retrying(lambda: os.remove(plan.source), (plan.source,), released=rel)
+                    note = "original deleted"
                 else:
-                    os.makedirs(plan.backup_dir, exist_ok=True)
-                    backup = _unique(os.path.join(plan.backup_dir, os.path.basename(plan.source)))
-                shutil.move(plan.source, backup)
-                try:
-                    os.replace(tmp, output)
-                except OSError:
-                    shutil.move(backup, plan.source)  # put the original back
-                    raise
-                where = (os.path.basename(backup) if plan.backup == "bak"
-                         else os.path.join(os.path.basename(plan.backup_dir), os.path.basename(backup)))
-                note = f"original moved to {where}"
+                    if plan.backup == "bak":
+                        backup = _unique(plan.source + ".bak")
+                    else:
+                        os.makedirs(plan.backup_dir, exist_ok=True)
+                        backup = _unique(os.path.join(plan.backup_dir, os.path.basename(plan.source)))
+                    embed.retrying(lambda: shutil.move(plan.source, backup), (plan.source,), released=rel)
+                    try:
+                        embed.replace_retrying(tmp, output, released=rel)
+                    except OSError:
+                        shutil.move(backup, plan.source)  # put the original back
+                        raise
+                    where = (os.path.basename(backup) if plan.backup == "bak"
+                             else os.path.join(os.path.basename(plan.backup_dir), os.path.basename(backup)))
+                    note = f"original moved to {where}"
         else:
             output = _unique(output) if os.path.exists(output) else output
             os.replace(tmp, output)

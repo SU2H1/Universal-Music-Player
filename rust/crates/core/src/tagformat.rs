@@ -1117,7 +1117,8 @@ fn same_file(a: &str, b: &str) -> bool {
 /// Rename a file without ever replacing another one (Python `move_file`): an error of
 /// kind `AlreadyExists` when `dst` is there, unless it is the same file under another
 /// case of letters.  On Windows the name is looked for and the rename tried again while
-/// another program has the file open; elsewhere a hard link takes the new name first
+/// another program has the file open (2.5: the player lets go of a song it decodes first,
+/// `embed::retrying()`); elsewhere a hard link takes the new name first
 /// (which fails when it is taken) and the old name is removed after it; where hard
 /// links are not possible the name is looked for and the file renamed.
 pub fn move_file(src: &str, dst: &str) -> std::io::Result<()> {
@@ -1132,23 +1133,31 @@ pub fn move_file(src: &str, dst: &str) -> std::io::Result<()> {
     }
     #[cfg(windows)]
     {
+        // tried again while another program has the file open, after the player let go of it (2.5)
         embed::rename_retrying(std::path::Path::new(src), dst)
     }
     #[cfg(not(windows))]
     {
-        let link = std::fs::symlink_metadata(src).map(|m| m.file_type().is_symlink()).unwrap_or(false);
-        if !link {
+        // (through `embed::retrying()`, so a test's refusal works as on Windows: the player lets go)
+        let linked = embed::retrying(&[src, dst], None, || {
+            let link = std::fs::symlink_metadata(src).map(|m| m.file_type().is_symlink()).unwrap_or(false);
+            if link {
+                return Ok(false);
+            }
             match std::fs::hard_link(src, dst) {
                 Ok(()) => {
                     if let Err(e) = std::fs::remove_file(src) {
                         let _ = std::fs::remove_file(dst);
                         return Err(e);
                     }
-                    return Ok(());
+                    Ok(true)
                 }
-                Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => return Err(taken()),
-                Err(_) => {} // no hard links here (FAT, some network drives), or the folder cannot be written
+                Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => Err(taken()),
+                Err(_) => Ok(false), // no hard links here (FAT, some network drives), or the folder cannot be written
             }
+        })?;
+        if linked {
+            return Ok(());
         }
         if std::fs::symlink_metadata(dst).is_ok() {
             return Err(taken());

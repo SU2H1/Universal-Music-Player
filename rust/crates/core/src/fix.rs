@@ -15,6 +15,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::OnceLock;
 
 use crate::analysis::{detection_params, imap_get};
+use crate::embed;
 use crate::json::{self, Value};
 use crate::library::track_key;
 use crate::paths::{abspath, extension, file_name, parent, BACKUP_DIR_NAME};
@@ -1203,10 +1204,13 @@ pub fn run_fix(plan: &FixPlan, cfg: &Settings) -> FixOutcome {
             if Path::new(&output).exists() && !same_file(&output, &plan.source) {
                 output = unique(&output); // extension changed (e.g. APE -> FLAC): never overwrite others
             }
+            // 2.5: the player lets go of the song while it is replaced (on Windows a file being
+            // decoded cannot be moved), and takes it up again, fixed, when `rel` is dropped
+            let mut rel = embed::Released::new();
             if plan.backup == Backup::None {
-                std::fs::rename(&tmp, &output)?;
+                embed::rename_retrying_in(Path::new(&tmp), &output, &mut rel)?;
                 if abspath(&output) != abspath(&plan.source) {
-                    std::fs::remove_file(&plan.source)?;
+                    embed::retrying(&[&plan.source], Some(&mut rel), || std::fs::remove_file(&plan.source))?;
                 }
                 note = "original deleted".to_string();
             } else {
@@ -1217,8 +1221,8 @@ pub fn run_fix(plan: &FixPlan, cfg: &Settings) -> FixOutcome {
                     std::fs::create_dir_all(&dir)?;
                     unique(&join(&dir, &file_name(&plan.source)))
                 };
-                move_file(&plan.source, &backup)?;
-                if let Err(e) = std::fs::rename(&tmp, &output) {
+                embed::retrying(&[&plan.source], Some(&mut rel), || move_file(&plan.source, &backup))?;
+                if let Err(e) = embed::rename_retrying_in(Path::new(&tmp), &output, &mut rel) {
                     let _ = move_file(&backup, &plan.source); // put the original back
                     return Err(e);
                 }

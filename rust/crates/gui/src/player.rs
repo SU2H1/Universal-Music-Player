@@ -846,6 +846,10 @@ impl Player {
         engine.set_eq(&state.eq);
         engine.set_gapless(scanner.cfg.gapless);
         engine.set_bit_perfect(scanner.cfg.bit_perfect);
+        // 2.5: a write that made the engine let go of a song wakes the window, whose `poll_engine()`
+        // takes the song up again
+        let waker = ctx.clone();
+        engine.set_waker(Arc::new(move || waker.request_repaint()));
         let mut p = Player {
             covers: Covers::new(ctx),
             ctx: ctx.clone(),
@@ -2529,8 +2533,9 @@ impl Player {
         self.windows(&ctx, &pal);
         if self.is_playing() {
             ctx.request_repaint_after(Duration::from_millis(if self.page == Page::NowPlaying { 50 } else { 200 }));
-        } else if self.engine.regain_pending() {
-            ctx.request_repaint_after(Duration::from_millis(50)); // a paused song's new ReplayGain (`Engine::poll`)
+        } else if self.engine.regain_pending() || self.engine.retake_pending() {
+            // a paused song's new ReplayGain, or a song a write let go of (`Engine::poll`)
+            ctx.request_repaint_after(Duration::from_millis(50));
         } else if self.message.as_ref().is_some_and(|m| m.1.is_some()) || self.lib_rx.is_some() {
             ctx.request_repaint_after(Duration::from_millis(200));
         }

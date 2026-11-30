@@ -1078,12 +1078,30 @@ mod tests {
         assert!(t.iter().any(|x| x.0 == "Night Drive — The Example Band  ·  2001 · JP · CD"));
         assert!(t.iter().any(|x| x.0 == "All 14 songs of this album") && t.iter().any(|x| x.0 == "This song only"));
         let mtimes: Vec<i64> = songs.iter().map(|s| p.lib.track(s).map(|t| t.mtime_ns).unwrap_or(0)).collect();
+        // 2.5: the song double-clicked above is loaded and paused, and its FFmpeg waits with the file
+        // open; Windows refuses to replace it then ("Access is denied", song 7 on the Windows runner),
+        // and on Linux the same refusal is made here while any process has the file open
+        let root = std::fs::canonicalize(&music).unwrap().to_string_lossy().into_owned();
+        let check = cfg!(target_os = "linux").then(|| {
+            realhires::embed::add_in_use_check(std::sync::Arc::new(move |f: &str| {
+                std::fs::canonicalize(f).is_ok_and(|c| c.to_string_lossy().starts_with(&root)) && crate::audio::tests::held_open(f)
+            }))
+        });
+        let releases = p.engine.releases();
         click(&ctx, &mut p, at(&t, "Use this cover"));
         assert!(p.cover_win.as_ref().is_some_and(|w| w.search.is_none() && (w.busy || !w.summary.is_empty())), "the Cover window sets it");
         run_until(&ctx, &mut p, "the covers to be changed", |p| p.cover_win.as_ref().is_some_and(|w| w.idle() && !w.summary.is_empty()));
         // the summary first: a cover that could not be written says why here (the Windows runner
         // timed out below twice without saying more)
         assert_eq!(p.cover_win.as_ref().unwrap().summary, "Changed the cover of 14 songs.");
+        if let Some(id) = check {
+            realhires::embed::remove_in_use_check(id);
+        }
+        if cfg!(any(windows, target_os = "linux")) {
+            assert!(p.engine.releases() > releases, "the engine let go of the loaded song for its new cover");
+        }
+        run_until(&ctx, &mut p, "the song taken up again", |p| !p.engine.retake_pending());
+        assert!(!p.is_playing() && p.now.as_ref().is_some_and(|n| n.path == row.1), "still loaded and paused");
         let t0 = Instant::now();
         while !songs.iter().zip(&mtimes).all(|(s, m)| p.lib.track(s).is_some_and(|t| t.mtime_ns != *m)) {
             if t0.elapsed() > Duration::from_secs(90) {

@@ -588,33 +588,173 @@ pub fn embed_lyrics(path: &str, synced: &str, plain: &str) -> Result<(), EmbedEr
     replace_file(path, &new).map_err(EmbedError::Io)
 }
 
-/// Write `data` over the file through a temporary file in its folder (keeping
-/// its permissions), so a failure never leaves half a file (Python `replace_file`).
 /// 2.4: on Windows a file that another program has open (FFmpeg reading it for the mood
 /// analysis or a scan, an antivirus scanner, the search indexer) cannot be replaced for a
 /// moment, so the rename is tried again for up to this long (Python `REPLACE_RETRY_S`).
 pub const REPLACE_RETRY_S: f64 = 5.0;
 
-/// `fs::rename(tmp, path)`, tried again while Windows says the file is in use (access
-/// denied or a sharing violation); elsewhere a rename never waits for readers.
-pub fn rename_retrying(tmp: &Path, path: &str) -> std::io::Result<()> {
-    let deadline = std::time::Instant::now() + std::time::Duration::from_secs_f64(REPLACE_RETRY_S);
-    let mut delay = std::time::Duration::from_millis(50);
-    loop {
-        match std::fs::rename(tmp, path) {
-            Ok(()) => return Ok(()),
-            Err(e) if cfg!(windows)
-                && (e.kind() == std::io::ErrorKind::PermissionDenied || e.raw_os_error() == Some(32))
-                && std::time::Instant::now() < deadline =>
-            {
-                std::thread::sleep(delay);
-                delay = (delay * 2).min(std::time::Duration::from_millis(400));
-            }
-            Err(e) => return Err(e),
+// 2.5: the player itself keeps the song it plays open (FFmpeg decodes it into a pipe and
+// waits there while the song is paused or the buffer is full), and the next song too once
+// it is decoded for a gapless join, for as long as that lasts.  On Windows such a file
+// cannot be replaced or renamed, so a write that is refused because a file is in use asks
+// the parts of this program that read audio files to let go of it (Python
+// `add_release_hook()`): every release hook (the player's engine registers one) stops what
+// reads the file and returns what takes it up again (the song where it was, paused or
+// playing, the next song prepared again), which runs once the write is done or has failed.
+
+/// What takes a file up again after a write (returned by a release hook).
+pub type FileRelease = Box<dyn FnOnce() + Send>;
+/// `hook(path)`: let go of `path` and say how to take it up again (None: it did not have
+/// the file open).  It runs in the writer's thread.
+pub type ReleaseHook = dyn Fn(&str) -> Option<FileRelease> + Send + Sync;
+/// Tests: `check(path)` true while `path` counts as in use (Python `add_in_use_check()`).
+pub type InUseCheck = dyn Fn(&str) -> bool + Send + Sync;
+
+static RELEASE_HOOKS: std::sync::Mutex<Vec<(u64, std::sync::Arc<ReleaseHook>)>> = std::sync::Mutex::new(Vec::new());
+static IN_USE_CHECKS: std::sync::Mutex<Vec<(u64, std::sync::Arc<InUseCheck>)>> = std::sync::Mutex::new(Vec::new());
+static NEXT_ID: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+
+/// Register a release hook; the id is for `remove_release_hook()`.
+pub fn add_release_hook(hook: std::sync::Arc<ReleaseHook>) -> u64 {
+    let id = NEXT_ID.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    RELEASE_HOOKS.lock().unwrap_or_else(|e| e.into_inner()).push((id, hook));
+    id
+}
+
+pub fn remove_release_hook(id: u64) {
+    RELEASE_HOOKS.lock().unwrap_or_else(|e| e.into_inner()).retain(|(i, _)| *i != id);
+}
+
+/// Ask every release hook to let go of `path`; what takes it up again, one per hook that
+/// had it open (Python `release_file()`).
+pub fn release_file(path: &str) -> Vec<FileRelease> {
+    let hooks: Vec<std::sync::Arc<ReleaseHook>> =
+        RELEASE_HOOKS.lock().unwrap_or_else(|e| e.into_inner()).iter().map(|(_, h)| h.clone()).collect();
+    hooks.iter().filter_map(|h| h(path)).collect()
+}
+
+/// The hooks that let go of files during a write; dropping it (or `restore()`) takes the
+/// files up again.  A write of several steps (Fix moves the original away, then puts the
+/// new file in its place) passes one to each step, so the player takes the song up only
+/// when the file is back (Python `Released`).
+#[derive(Default)]
+pub struct Released(Vec<FileRelease>);
+
+impl Released {
+    pub fn new() -> Released {
+        Released::default()
+    }
+
+    pub fn restore(&mut self) {
+        for again in std::mem::take(&mut self.0) {
+            again();
         }
     }
 }
 
+impl Drop for Released {
+    fn drop(&mut self) {
+        self.restore();
+    }
+}
+
+/// Tests: while `check(path)` is true, replacing, renaming or removing `path` through
+/// `retrying()` fails as it fails on Windows while another program has the file open.
+pub fn add_in_use_check(check: std::sync::Arc<InUseCheck>) -> u64 {
+    let id = NEXT_ID.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    IN_USE_CHECKS.lock().unwrap_or_else(|e| e.into_inner()).push((id, check));
+    id
+}
+
+pub fn remove_in_use_check(id: u64) {
+    IN_USE_CHECKS.lock().unwrap_or_else(|e| e.into_inner()).retain(|(i, _)| *i != id);
+}
+
+/// The refusal of an in-use check (Python `FileInUse`).
+#[derive(Debug)]
+struct FileInUse;
+
+impl std::fmt::Display for FileInUse {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("The file is in use by another program")
+    }
+}
+
+impl std::error::Error for FileInUse {}
+
+fn refuse_if_in_use(path: &str) -> std::io::Result<()> {
+    let checks: Vec<std::sync::Arc<InUseCheck>> =
+        IN_USE_CHECKS.lock().unwrap_or_else(|e| e.into_inner()).iter().map(|(_, c)| c.clone()).collect();
+    if checks.iter().any(|c| c(path)) {
+        return Err(std::io::Error::new(std::io::ErrorKind::PermissionDenied, FileInUse));
+    }
+    Ok(())
+}
+
+/// Whether a refusal means that another program has the file open: on Windows access
+/// denied or a sharing violation, elsewhere only an in-use check's refusal (a rename never
+/// waits for readers there).
+pub fn in_use(e: &std::io::Error) -> bool {
+    e.get_ref().is_some_and(|inner| inner.is::<FileInUse>())
+        || (cfg!(windows) && (e.kind() == std::io::ErrorKind::PermissionDenied || e.raw_os_error() == Some(32)))
+}
+
+/// Run `op`, which replaces, renames or removes the audio files `paths`, and try it again
+/// while it is refused because one of them is in use (`in_use()`): each refusal first asks
+/// the release hooks to let go of the files (the player stops decoding them), and when
+/// none had them, it waits a little for the other program, for up to `REPLACE_RETRY_S`
+/// seconds.  The files are taken up again when it returns, or with `released` when the
+/// caller's `Released` is dropped (Python `retrying()`).
+pub fn retrying<T>(
+    paths: &[&str],
+    released: Option<&mut Released>,
+    mut op: impl FnMut() -> std::io::Result<T>,
+) -> std::io::Result<T> {
+    let mut own = Released::new();
+    let rel = match released {
+        Some(r) => r,
+        None => &mut own,
+    };
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs_f64(REPLACE_RETRY_S);
+    let mut delay = std::time::Duration::from_millis(50);
+    loop {
+        let res = paths.iter().try_for_each(|p| refuse_if_in_use(p)).and_then(|_| op());
+        match res {
+            Err(e) if in_use(&e) && std::time::Instant::now() < deadline => {
+                let mut got = vec![];
+                for (i, p) in paths.iter().enumerate() {
+                    if !paths[..i].contains(p) {
+                        got.extend(release_file(p));
+                    }
+                }
+                if got.is_empty() {
+                    // nothing of this program had it: another program, for a moment
+                    std::thread::sleep(delay);
+                    delay = (delay * 2).min(std::time::Duration::from_millis(400));
+                }
+                rel.0.extend(got);
+            }
+            other => return other,
+        }
+    }
+}
+
+/// `fs::rename(tmp, path)` through `retrying()`: tried again while the file is in use (on
+/// Windows), after the player has let go of it (2.5) and while another program holds it;
+/// elsewhere a rename never waits for readers.
+pub fn rename_retrying(tmp: &Path, path: &str) -> std::io::Result<()> {
+    let tmp_name = tmp.to_string_lossy().into_owned();
+    retrying(&[path, &tmp_name], None, || std::fs::rename(tmp, path))
+}
+
+/// `rename_retrying()` with the files taken up again when `released` is dropped.
+pub fn rename_retrying_in(tmp: &Path, path: &str, released: &mut Released) -> std::io::Result<()> {
+    let tmp_name = tmp.to_string_lossy().into_owned();
+    retrying(&[path, &tmp_name], Some(released), || std::fs::rename(tmp, path))
+}
+
+/// Write `data` over the file through a temporary file in its folder (keeping
+/// its permissions), so a failure never leaves half a file (Python `replace_file`).
 pub fn replace_file(path: &str, data: &[u8]) -> std::io::Result<()> {
     let ext = extension(&file_name(path)).to_lowercase();
     let folder = crate::paths::parent(&crate::paths::abspath(path));
@@ -713,5 +853,62 @@ mod tests {
             assert!(out.ends_with(&mp3));
             assert_eq!(mp3_lyrics(&out), ("[00:01.00] la ♪".to_string(), "la ♪".to_string()));
         }
+    }
+
+    #[test]
+    fn retrying_asks_the_release_hooks_once_and_gives_the_file_back_after_the_write() {
+        // (Python test_release_25.py::test_retrying_asks_the_hooks_once_and_gives_the_file_back_after_the_write)
+        use std::sync::{Arc, Mutex};
+        let dir = std::env::temp_dir().join(format!("rhr-embed-release-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let (src, dst, other) = (dir.join("new.flac"), dir.join("song.flac"), dir.join("other.flac"));
+        std::fs::write(&src, b"new").unwrap();
+        std::fs::write(&dst, b"old").unwrap();
+        std::fs::write(&other, b"other").unwrap();
+        let dst_name = dst.to_string_lossy().into_owned();
+        let log: Arc<Mutex<Vec<String>>> = Arc::default();
+        let holding = Arc::new(std::sync::atomic::AtomicBool::new(true));
+        let hook = {
+            let (log, holding, dst_name, dst) = (log.clone(), holding.clone(), dst_name.clone(), dst.clone());
+            add_release_hook(Arc::new(move |p: &str| -> Option<FileRelease> {
+                if p != dst_name || !holding.swap(false, std::sync::atomic::Ordering::SeqCst) {
+                    return None;
+                }
+                log.lock().unwrap().push("let go".into());
+                let (log, dst) = (log.clone(), dst.clone());
+                Some(Box::new(move || {
+                    let now = String::from_utf8(std::fs::read(&dst).unwrap()).unwrap();
+                    log.lock().unwrap().push(format!("taken up: {now}"));
+                }))
+            }))
+        };
+        let check = {
+            let (holding, dst_name) = (holding.clone(), dst_name.clone());
+            add_in_use_check(Arc::new(move |p: &str| p == dst_name && holding.load(std::sync::atomic::Ordering::SeqCst)))
+        };
+        rename_retrying(&src, &dst_name).unwrap();
+        assert_eq!(*log.lock().unwrap(), ["let go", "taken up: new"]);
+        // a write in steps gives the file back when its `Released` is dropped
+        log.lock().unwrap().clear();
+        holding.store(true, std::sync::atomic::Ordering::SeqCst);
+        {
+            let mut rel = Released::new();
+            rename_retrying_in(&other, &dst_name, &mut rel).unwrap();
+            assert_eq!(*log.lock().unwrap(), ["let go"]);
+        }
+        assert_eq!(*log.lock().unwrap(), ["let go", "taken up: other"]);
+        // a refusal that is not "in use" (a real permission problem away from Windows) asks nobody
+        if !cfg!(windows) {
+            log.lock().unwrap().clear();
+            holding.store(true, std::sync::atomic::Ordering::SeqCst);
+            let denied = retrying(&["elsewhere.flac"], None, || -> std::io::Result<()> {
+                Err(std::io::Error::from(std::io::ErrorKind::PermissionDenied))
+            });
+            assert!(denied.is_err() && log.lock().unwrap().is_empty());
+        }
+        remove_release_hook(hook);
+        remove_in_use_check(check);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

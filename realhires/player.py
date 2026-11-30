@@ -48,6 +48,18 @@ through miniaudio (https://github.com/irmen/pyminiaudio), which plays them.
   the song at its position when its level changes; ``wait_replaygain()`` waits
   for it (tests).
 
+* Writing the songs it plays (2.5): FFmpeg keeps the song it decodes open while
+  it waits for the buffer to empty (a paused song: for as long as it is paused),
+  and the next song too once it is decoded for a gapless join.  On Windows such a
+  file cannot be replaced or renamed, so the engine registers a release hook with
+  ``embed.add_release_hook()``: a tag writer that is refused because the file is
+  in use asks it to let go (``_release_file()``), the engine stops every FFmpeg
+  that reads the file and starts none for it until the write is over (``_held``),
+  and then takes it up again: the song heard at the position heard, paused or
+  playing as before, with the next song still set to follow (a new generation,
+  as ``seek()`` makes), or, when only the prepared next song had it, that
+  song prepared again (``_refill_prefetch()``).
+
 Nothing here touches Tk: the desktop app polls ``poll()`` for events
 ("advanced", "finished", "error") and ``position()`` for the seek bar.  The
 output is pluggable: ``MiniaudioOutput`` plays through a sound device (with
@@ -74,6 +86,7 @@ import numpy as np
 
 from . import audioout
 from . import bitperfect as bp
+from . import embed
 from . import dither as dither_mod
 from . import eq as eq_mod
 from . import replaygain as rg_mod
@@ -85,6 +98,7 @@ PREFETCH_SECONDS = 10.0                   # the next song's FFmpeg starts this l
 CHUNK_FRAMES = 2048                       # frames read from FFmpeg at a time
 PERIOD_MS = 40                            # the device asks for this much audio per callback
 EQ_RESTART_DELAY_S = 0.08                 # EQ changes within this time restart FFmpeg once
+HOLD_MAX_S = 30.0                         # the longest a decoder waits for a write that asked the engine to let go
 CHANNELS = 2
 FRAME_BYTES = 4 * CHANNELS                # float32 stereo
 SAMPLE_FORMAT_LABEL = "32-bit float"
@@ -259,16 +273,27 @@ def device_bytes(samples: np.ndarray, fmt: str) -> bytes:
     return samples.astype("<i4" if fmt == bp.I32 else "<f4").tobytes()
 
 
+def file_key(path: str) -> str:
+    """How the engine compares the path of a song it reads with a path being written."""
+    return os.path.normcase(os.path.abspath(path))
+
+
 class _Decoder:
-    """One FFmpeg process decoding one song from `start`."""
+    """One FFmpeg process decoding one song from `start`.  `on_close` is told when it has
+    ended (the engine's list of the files its decoders hold, 2.5)."""
 
     def __init__(self, info: SongInfo, start: float, out_rate: int, chain: Optional[str],
-                 slow_seek: bool = False, native: bool = False, changed: bool = False):
+                 slow_seek: bool = False, native: bool = False, changed: bool = False,
+                 on_close: Optional[Callable[["_Decoder"], None]] = None):
         self.info, self.start, self.rate, self.chain = info, start, out_rate, chain
         self.slow_seek, self.native = slow_seek, native
         self.changed = changed  # the samples are no longer the file's own: dithered for an integer device
         self.frames = 0
         self._rest = b""
+        self.key = file_key(info.path)
+        self.on_close = on_close
+        self.prefetch: Optional["_Prefetch"] = None  # the next song's preparation that made it (2.5)
+        self.doomed = False   # a write asked the engine to let go of its file: it is being stopped
         self.proc = subprocess.Popen(decode_command(info.path, start, out_rate, chain, slow_seek, native),
                                      stdin=subprocess.DEVNULL,
                                      stdout=subprocess.PIPE, stderr=subprocess.PIPE, **_no_window())
@@ -321,15 +346,22 @@ class _Decoder:
                 self.proc.kill()
         except OSError:
             pass
+        try:  # (before the pipes: a thread reading them gets its end once FFmpeg is gone)
+            self.proc.wait(timeout=5)
+        except (subprocess.TimeoutExpired, OSError):
+            pass
         for stream in (self.proc.stdout, self.proc.stderr):
             try:
                 stream.close()  # type: ignore[union-attr]
-            except (OSError, AttributeError):
+            except (OSError, AttributeError, ValueError):
                 pass
         try:
             self.proc.wait(timeout=5)
         except (subprocess.TimeoutExpired, OSError):
             pass
+        done, self.on_close = self.on_close, None
+        if done is not None:
+            done(self)
 
 
 # ------------------------------------------------------------------ outputs ---
@@ -1062,6 +1094,13 @@ class Player:
         self._prefetch: Optional[_Prefetch] = None
         self._events: collections.deque = collections.deque()
         self._error = ""
+        # 2.5: the files the decoders have open, and those a write asked the engine to let go of
+        # (`_release_file()`); never take _lock while holding _files
+        self._files = threading.Condition(threading.Lock())
+        self._decoders: set = set()
+        self._held: Dict[str, int] = {}
+        self._taken: Optional[Tuple[str, str]] = None   # (song, next song) of the last gapless join begun
+        embed.add_release_hook(weakref.WeakMethod(self._release_file))
 
     # ------------------------------------------------------------ controls ---
     def play(self, path: str, position: float = 0.0, info: Optional[SongInfo] = None,
@@ -1069,13 +1108,22 @@ class Player:
         """Start `path` at `position` seconds (the queue's next song comes from `set_next()`)."""
         path = os.path.abspath(path)
         with self._lock:
-            gen = self._new_generation()
-            self._paused = paused
-            self._active = True
-            self._error = ""
-            placeholder = info or SongInfo(path, 0, 2, 0.0)
-            self._segs.append(_Segment(path, placeholder, max(0.0, position), 0))
-        threading.Thread(target=self._run, args=(gen, path, max(0.0, position), info), daemon=True,
+            gen = self._begin(path, position, info, paused)
+        self._spawn_run(gen, path, max(0.0, position), info)
+
+    def _begin(self, path: str, position: float, info: Optional[SongInfo], paused: bool) -> int:
+        """`play()` up to its decoder thread (with _lock held): a new generation whose song
+        is `path` at `position`."""
+        gen = self._new_generation()
+        self._paused = paused
+        self._active = True
+        self._error = ""
+        placeholder = info or SongInfo(path, 0, 2, 0.0)
+        self._segs.append(_Segment(path, placeholder, max(0.0, position), 0))
+        return gen
+
+    def _spawn_run(self, gen: int, path: str, position: float, info: Optional[SongInfo]) -> None:
+        threading.Thread(target=self._run, args=(gen, path, position, info), daemon=True,
                          name="realhires-decoder").start()
 
     def pause(self) -> None:
@@ -1720,6 +1768,124 @@ class Player:
                 if self._draining == gen:
                     self._draining = 0
 
+    # ---- 2.5: writing the songs it plays --------------------------------------
+    def _start_decoder(self, gen: Optional[int], info: SongInfo, start: float, rate: int,
+                       chain: Optional[str], prefetch: Optional[_Prefetch] = None, **kw) -> Optional[_Decoder]:
+        """A new FFmpeg for `info.path` (raises OSError), listed in `_decoders` until it is
+        closed.  While a write has asked the engine to let go of the file it waits until
+        the write is over (at most HOLD_MAX_S), so the file is free when it is replaced;
+        None when generation `gen` is no longer wanted by then."""
+        key = file_key(info.path)
+        end = time.monotonic() + HOLD_MAX_S
+        with self._files:
+            while key in self._held and time.monotonic() < end:
+                if gen is not None and not self._alive(gen):
+                    return None
+                self._files.wait(0.05)
+            if gen is not None and not self._alive(gen):
+                return None
+            dec = _Decoder(info, start, rate, chain, on_close=self._decoder_closed, **kw)
+            dec.prefetch = prefetch
+            self._decoders.add(dec)
+        return dec
+
+    def _decoder_closed(self, dec: _Decoder) -> None:
+        with self._files:
+            self._decoders.discard(dec)
+
+    def decoding(self) -> List[str]:
+        """The files the engine's FFmpeg processes have open now (tests)."""
+        with self._files:
+            return sorted({d.info.path for d in self._decoders})
+
+    def _release_file(self, path: str) -> Optional[Callable[[], None]]:
+        """The release hook (`embed.add_release_hook()`), called in the thread of a write
+        that was refused because `path` is in use: stop every FFmpeg of the engine that
+        reads it, start none for it until the write is over, and return what takes it up
+        again then.  When the song heard (or the next one, decoded behind it) has it, a new
+        generation keeps that song at the position heard, paused or playing as before, and
+        the next song set to follow; its decoder thread starts once the file is written
+        (and reads the song again: Fix changes it).  When only the next song's preparation
+        has it, the song heard plays on and the next song is prepared again afterwards.
+        None when no decoder has the file open."""
+        key = file_key(path)
+        with self._files:
+            victims = [d for d in self._decoders if d.key == key]
+            if not victims:
+                return None
+            self._held[key] = self._held.get(key, 0) + 1
+        restart: Optional[Tuple[int, str, float]] = None
+        refill: Optional[Tuple[int, _Prefetch]] = None
+        with self._lock:
+            for d in victims:
+                d.doomed = True
+            self._advance()
+            pf = self._prefetch
+            if pf is not None and all(d.prefetch is pf for d in victims):
+                pf.decoder = None
+                refill = (self._gen, pf)
+            elif self._active and self._segs:
+                seg = self._segs[0]
+                pos = self.position()
+                if len(self._segs) > 1:   # the next song was already being decoded behind it
+                    self._next_path, self._next_after = self._segs[1].path, seg.path
+                elif self._next_path is None and self._taken is not None and self._taken[0] == seg.path:
+                    self._next_path, self._next_after = self._taken[1], seg.path  # taken, not queued yet
+                events = list(self._events)   # ("advanced" may still wait for the window)
+                gen = self._begin(seg.path, pos, seg.info if seg.info.rate else None, self._paused)
+                self._events.extend(events)
+                if pf is not None and file_key(pf.path) == key:
+                    self._prefetch = None   # (its decoder stops below; the song prepares the next one again)
+                restart = (gen, seg.path, pos)
+        for d in victims:
+            d.close()
+
+        def take_up() -> None:
+            with self._files:
+                left = self._held.get(key, 0) - 1
+                if left > 0:
+                    self._held[key] = left
+                else:
+                    self._held.pop(key, None)
+                self._files.notify_all()
+            if restart is not None:
+                gen, song, pos = restart
+                with self._lock:
+                    if not self._alive(gen):
+                        return   # something else was played meanwhile
+                self._spawn_run(gen, song, pos, None)
+            elif refill is not None:
+                threading.Thread(target=self._refill_prefetch, args=refill, daemon=True,
+                                 name="realhires-prefetch").start()
+
+        return take_up
+
+    def _refill_prefetch(self, gen: int, pf: _Prefetch) -> None:
+        """Prepare the next song again after a write let go of it, as `_start_prefetch()`
+        does (read again: the write may have changed it), unless the decoder thread has
+        taken it meanwhile (it then starts its own decoder) or it is no longer wanted."""
+        try:
+            info = song_info(pf.path)
+            with self._lock:
+                device = self.device
+            out = self._plan_output(device, info)
+            st = self._stages(info, out)
+            with self._lock:
+                if not self._alive(gen) or self._prefetch is not pf or pf.decoder is not None:
+                    return
+            dec = self._start_decoder(gen, info, 0.0, out.rate, st.chain, native=out.native,
+                                      changed=st.changed, prefetch=pf)
+        except (PlayerError, OSError):
+            return   # (it is gone, renamed perhaps: the queue sets the next song again)
+        if dec is None:
+            return
+        with self._lock:
+            if self._alive(gen) and self._prefetch is pf and pf.decoder is None and not dec.doomed:
+                pf.info, pf.out, pf.chain, pf.gain, pf.rg_token = info, out, st.chain, st.gain, st.rg_token
+                pf.decoder = dec
+                return
+        dec.close()
+
     def _drop_prefetch(self) -> None:
         pf, self._prefetch = self._prefetch, None
         if pf is not None and pf.decoder is not None:
@@ -1742,8 +1908,15 @@ class Player:
                 with self._lock:
                     wanted = self._alive(gen) and self._prefetch is pf
                 if wanted:
-                    pf.decoder = _Decoder(pf.info, 0.0, pf.out.rate, pf.chain, native=pf.out.native,
-                                          changed=st.changed)
+                    dec = self._start_decoder(gen, pf.info, 0.0, pf.out.rate, pf.chain, native=pf.out.native,
+                                              changed=st.changed, prefetch=pf)
+                    if dec is not None:
+                        with self._lock:
+                            keep = self._alive(gen) and self._prefetch is pf and not dec.doomed
+                            if keep:
+                                pf.decoder = dec
+                        if not keep:
+                            dec.close()
             except PlayerError as exc:
                 pf.error = str(exc)
             except OSError as exc:
@@ -1756,9 +1929,12 @@ class Player:
     def _take_next(self, gen: int, path: str) -> Optional[_Prefetch]:
         """At the end of `path`: the next song, ready to decode (None: stop here)."""
         with self._lock:
+            if not self._alive(gen):
+                return None
             nxt = self._next_for(path)
             if nxt:
                 self._next_path = self._next_after = None  # used once
+                self._taken = (path, nxt)
             pf = self._prefetch
             device = self.device
         if not nxt:
@@ -1780,12 +1956,15 @@ class Player:
             return None
         out = self._plan_output(device, pf.info)
         st = self._stages(pf.info, out)
-        if (pf.decoder is None or st.chain != pf.chain or pf.out is None or out.key() != pf.out.key()
-                or out.native != pf.out.native or pf.decoder.changed != st.changed):
+        if (pf.decoder is None or pf.decoder.doomed or st.chain != pf.chain or pf.out is None
+                or out.key() != pf.out.key() or out.native != pf.out.native or pf.decoder.changed != st.changed):
             if pf.decoder is not None:
                 pf.decoder.close()
             pf.out, pf.chain = out, st.chain
-            pf.decoder = _Decoder(pf.info, 0.0, out.rate, st.chain, native=out.native, changed=st.changed)
+            pf.decoder = self._start_decoder(gen, pf.info, 0.0, out.rate, st.chain, native=out.native,
+                                             changed=st.changed)
+            if pf.decoder is None:
+                return None
         pf.gain, pf.rg_token = st.gain, st.rg_token
         return pf
 
@@ -1815,9 +1994,12 @@ class Player:
                 if self._regain_due():   # ReplayGain was changed while its tags were read
                     self._start_regain()
             try:
-                decoder = _Decoder(info, start, rate, stages.chain, native=out.native, changed=stages.changed)
+                decoder = self._start_decoder(gen, info, start, rate, stages.chain, native=out.native,
+                                              changed=stages.changed)
             except OSError as exc:
                 self._post_error(gen, path, f"FFmpeg could not be started: {exc}.")
+                return
+            if decoder is None:
                 return
             while True:
                 prefetched = False
@@ -1842,11 +2024,13 @@ class Player:
                 native, changed = decoder.native, decoder.changed
                 decoder.close()
                 decoder = None
-                if retry:  # FFmpeg could not seek in this file: decode from the start instead
+                if retry and self._alive(gen):  # FFmpeg could not seek in this file: decode from the start
                     try:
-                        decoder = _Decoder(*retry, slow_seek=True, native=native, changed=changed)
+                        decoder = self._start_decoder(gen, *retry, slow_seek=True, native=native, changed=changed)
                     except OSError as exc:
                         self._post_error(gen, seg.path, f"FFmpeg could not be started: {exc}.")
+                        return
+                    if decoder is None:
                         return
                     continue
                 if err and not got:
@@ -1907,10 +2091,12 @@ class Player:
                         try:
                             st = self._stages(pf.info, used)  # type: ignore[arg-type]
                             nseg.gain, nseg.rg_token = st.gain, st.rg_token
-                            pf.decoder = _Decoder(pf.info, 0.0, used.rate, st.chain,  # type: ignore[arg-type]
-                                                  native=used.native, changed=st.changed)
+                            pf.decoder = self._start_decoder(gen, pf.info, 0.0, used.rate,  # type: ignore[arg-type]
+                                                             st.chain, native=used.native, changed=st.changed)
                         except OSError as exc:
                             self._post_error(gen, pf.path, f"FFmpeg could not be started: {exc}.")
+                            return
+                        if pf.decoder is None:
                             return
                     out, rate = used, used.rate
                 else:

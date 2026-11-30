@@ -864,12 +864,11 @@ class RenameOutcome:
 def move_file(src: str, dst: str) -> None:
     """Rename a file without ever replacing another one (FileExistsError when `dst` is
     there, unless it is the same file under another case of letters).  On Windows a
-    rename never replaces and is tried again while another program has the file open;
+    rename never replaces and is tried again while another program has the file open
+    (2.5: the player lets go of a song it decodes first, `embed.retrying()`);
     elsewhere a hard link takes the new name first (which fails when it is taken) and
     the old name is removed after it; where hard links are not possible the name is
     looked for and the file renamed."""
-    import time
-
     if os.path.lexists(dst):
         try:
             same = os.path.samefile(src, dst)
@@ -880,33 +879,32 @@ def move_file(src: str, dst: str) -> None:
         os.rename(src, dst)  # only the case of its letters changes
         return
     if os.name == "nt":
-        deadline = time.monotonic() + embed.REPLACE_RETRY_S
-        delay = 0.05
-        while True:
-            try:
-                os.rename(src, dst)
-                return
-            except FileExistsError:
-                raise FileExistsError(f"a file called {os.path.basename(dst)} is already there") from None
-            except PermissionError:
-                if time.monotonic() >= deadline:
-                    raise
-                time.sleep(delay)
-                delay = min(delay * 2, 0.4)
-    if not os.path.islink(src):
+        try:
+            # tried again while another program has the file open, after the player let go of it
+            embed.retrying(lambda: os.rename(src, dst), (src, dst))
+        except FileExistsError:
+            raise FileExistsError(f"a file called {os.path.basename(dst)} is already there") from None
+        return
+
+    def link_and_unlink() -> bool:
+        if os.path.islink(src):
+            return False
         try:
             os.link(src, dst)
         except FileExistsError:
             raise FileExistsError(f"a file called {os.path.basename(dst)} is already there") from None
         except OSError:
-            pass  # no hard links here (FAT, some network drives), or the folder cannot be written
-        else:
-            try:
-                os.unlink(src)
-            except OSError:
-                os.unlink(dst)
-                raise
-            return
+            return False  # no hard links here (FAT, some network drives), or the folder cannot be written
+        try:
+            os.unlink(src)
+        except OSError:
+            os.unlink(dst)
+            raise
+        return True
+
+    # (through `embed.retrying()`, so a test's refusal works as on Windows: the player lets go)
+    if embed.retrying(link_and_unlink, (src, dst)):
+        return
     if os.path.lexists(dst):
         raise FileExistsError(f"a file called {os.path.basename(dst)} is already there")
     os.rename(src, dst)

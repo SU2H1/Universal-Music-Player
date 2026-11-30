@@ -137,6 +137,19 @@ the update. Covers come from `covers.cover_png()` (cached per album, loaded in a
   heard. Seeking restarts FFmpeg at the new position and drops the buffer.
 - Errors (no output device, unreadable file) show in the LCD's second line for that song, and playback moves to the
   next song after 2 s, except when every song failed.
+- Writing a song the engine has open (2.5; found by CI's Windows runner, where Change Cover… could not change the song
+  that was loaded and paused): FFmpeg keeps the song it decodes open while it waits for the buffer to empty (a paused
+  song: as long as it is paused), and the next song once it is decoded for a gapless join; Windows refuses to replace
+  or rename such a file. Every write of an audio file (tags, covers, lyrics inside the file, MusicBrainz, Tag Tools,
+  renames, Fix) goes through `embed.retrying()` / `embed::retrying()`: when it is refused because the file is in use,
+  it asks the release hooks (`add_release_hook()`; the engine registers one when it is created) to let go of the file
+  and tries again at once (the 5 s retry for other programs stays). The engine stops every FFmpeg that reads the file,
+  starts none for it until the write is over, and then takes it up again: the song heard goes on at the position
+  heard, paused or playing as before, with the next song still set to follow (a new generation, as a seek makes;
+  the song is read again, since Fix changes it; Rust starts it in `Engine::poll()`, woken through `set_waker()`);
+  when only the next song's preparation had the file (Python prepares it about 10 s ahead), the song heard plays on
+  and the next song is prepared again. Elsewhere a rename never fails because of readers, so nothing changes there;
+  tests make writes refuse as Windows does with `add_in_use_check()`.
 - On quit the player state saves the song and position (`last_path`, `last_position`); on start the LCD shows that
   song paused at that position (it does not start playing by itself), with its album as the list it plays from.
 

@@ -36,12 +36,23 @@
 //! song playing in a thread (`start_regain()`: ffprobe may read its tags), and
 //! `Engine::poll()`, which the player calls every frame, restarts the song at its
 //! position when its level changes.
+//!
+//! Writing the songs it plays (2.5): FFmpeg keeps the song it decodes open while it
+//! waits for the buffer to empty (a paused song: for as long as it is paused), and the
+//! next song too once the decoder has gone on with it for a gapless join.  On Windows such
+//! a file cannot be replaced or renamed, so the engine registers a release hook with
+//! `realhires::embed::add_release_hook()`: a write that is refused because the file is in
+//! use asks it to let go (`release_file()`, in the writer's thread), the engine stops
+//! every FFmpeg that reads the file (`Files`), starts none for it until the write is over,
+//! and then takes it up again: `Engine::poll()` starts the song heard at the position
+//! heard, paused or playing as before, with the next song set to follow again (`Retake`;
+//! the window is woken for it through `set_waker()`).
 
 use std::collections::{HashMap, VecDeque};
 use std::io::{BufRead, Read};
 use std::process::{Child, Stdio};
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, AtomicU8, Ordering};
-use std::sync::{Arc, Mutex, OnceLock};
+use std::sync::{Arc, Condvar, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
@@ -57,6 +68,8 @@ use realhires::{n_, tr};
 pub const CHANNELS: usize = 2;
 const BLOCK_FRAMES: usize = 4096;
 const AHEAD_SECONDS: f64 = 2.0;
+/// The longest a decoder waits for a write that asked the engine to let go of its file.
+const HOLD_MAX: Duration = Duration::from_secs(30);
 /// `REALHIRES_AUDIO_BACKEND=null` plays into a timer instead of a sound device.
 pub const BACKEND_ENV: &str = "REALHIRES_AUDIO_BACKEND";
 
@@ -225,6 +238,135 @@ pub(crate) struct Shared {
     /// bumped by every change of the ReplayGain settings
     rg_version: AtomicU64,
     regains: Mutex<Regains>,
+    /// 2.5: the FFmpeg processes decoding now, and the files a write asked the engine to let go of
+    files: Mutex<Files>,
+    files_changed: Condvar,
+    /// the segment `Engine::start()` began last (the song heard before its first sample is taken)
+    started_seg: AtomicU64,
+    /// the song to take up again after a write let go of it (`Engine::poll()` starts it)
+    retake: Mutex<Option<Retake>>,
+    /// wakes the window, so that `Engine::poll()` runs (`Engine::set_waker()`)
+    waker: Mutex<Option<Waker>>,
+    /// how often a write made the engine let go of a song (tests)
+    releases: AtomicU64,
+}
+
+/// Wakes the window (egui's `request_repaint`).
+pub type Waker = Arc<dyn Fn() + Send + Sync>;
+
+/// 2.5: an FFmpeg process decoding `path` (`key`: `file_key()`).
+struct Decoding {
+    id: u64,
+    key: String,
+    #[cfg_attr(not(test), allow(dead_code))]
+    path: String,
+    child: Arc<Mutex<Child>>,
+}
+
+#[derive(Default)]
+struct Files {
+    decoding: Vec<Decoding>,
+    /// file key → the writes that asked the engine to let go of it and are not over yet
+    held: HashMap<String, usize>,
+}
+
+/// The song heard when a write made the engine let go of it, to go on with once the file
+/// is written (`release_file()`, `Engine::poll()`).
+struct Retake {
+    /// the generation the release made (a newer one: the window played something else)
+    gen: u64,
+    path: String,
+    pos: f64,
+    token: u64,
+    song: Song,
+    /// the song the decoder had already gone on with gaplessly (it follows again)
+    chained: Option<(String, Song)>,
+}
+
+/// How the engine compares the path of a song it decodes with a path being written.
+fn file_key(path: &str) -> String {
+    let p = realhires::paths::abspath(path);
+    if cfg!(windows) {
+        p.to_lowercase()
+    } else {
+        p
+    }
+}
+
+/// The release hook (`realhires::embed::add_release_hook()`), called in the thread of a
+/// write that was refused because `path` is in use: stop every FFmpeg of the engine that
+/// reads it, start none for it until the write is over, and return what takes it up again
+/// then.  The song heard (whether it, or the next song the decoder went on with, has the
+/// file) stops in a new generation at the position heard; once the file is written it is
+/// read again (Fix changes it) and `Engine::poll()` starts it there, paused or playing as
+/// before, with the next song set to follow.  None when no decoder has the file open.
+fn release_file(shared: &Arc<Shared>, path: &str) -> Option<realhires::embed::FileRelease> {
+    let key = file_key(path);
+    let victims: Vec<Arc<Mutex<Child>>> = {
+        let mut files = shared.files.lock().unwrap();
+        let v: Vec<_> = files.decoding.iter().filter(|d| d.key == key).map(|d| d.child.clone()).collect();
+        if v.is_empty() {
+            return None;
+        }
+        *files.held.entry(key.clone()).or_insert(0) += 1;
+        v
+    };
+    shared.releases.fetch_add(1, Ordering::Relaxed);
+    let retake = {
+        let mut buf = shared.buf.lock().unwrap();
+        let heard = shared.heard_seg.load(Ordering::Relaxed);
+        let base = if heard != 0 { heard } else { shared.started_seg.load(Ordering::Relaxed) };
+        let retake = {
+            let segs = shared.segments.lock().unwrap();
+            segs.iter().position(|s| s.id == base && base != 0).map(|i| {
+                let s = &segs[i];
+                let pos = if heard == s.id && s.rate > 0 {
+                    s.start + shared.heard_frames.load(Ordering::Relaxed) as f64 / s.rate as f64
+                } else {
+                    s.start
+                };
+                // (segments after the song heard were chained from it by its decoder)
+                let chained = segs.get(i + 1).map(|n| (n.path.clone(), n.song));
+                Retake { gen: 0, path: s.path.clone(), pos, token: s.token, song: s.song, chained }
+            })
+        };
+        buf.gen += 1;
+        buf.items.clear();
+        buf.frames = 0;
+        retake.map(|r| Retake { gen: buf.gen, ..r })
+    };
+    for child in &victims {
+        let mut c = child.lock().unwrap();
+        let _ = c.kill();
+        let _ = c.wait();
+    }
+    let weak = Arc::downgrade(shared);
+    Some(Box::new(move || {
+        let Some(shared) = weak.upgrade() else { return };
+        {
+            let mut files = shared.files.lock().unwrap();
+            match files.held.get_mut(&key) {
+                Some(n) if *n > 1 => *n -= 1,
+                _ => {
+                    files.held.remove(&key);
+                }
+            }
+        }
+        shared.files_changed.notify_all();
+        let Some(mut r) = retake else { return };
+        if shared.buf.lock().unwrap().gen != r.gen {
+            return; // something else was played meanwhile
+        }
+        let probed = song_of_file(&r.path); // read again: the write may have changed it (Fix)
+        if probed.rate > 0 {
+            r.song = probed;
+        }
+        *shared.retake.lock().unwrap() = Some(r);
+        let waker = shared.waker.lock().unwrap().clone();
+        if let Some(wake) = waker {
+            wake();
+        }
+    }))
 }
 
 impl Shared {
@@ -678,24 +820,61 @@ enum Decoded {
 
 /// Run FFmpeg for `job` from `start` seconds, dropping the first `skip`
 /// frames, and push its audio into the buffer while it is not cancelled.
-fn run_decoder(shared: &Shared, job: &Job, stages: &Stages, gen: u64, start: f64, mut skip: usize) -> Decoded {
+fn run_decoder(shared: &Shared, job: &Job, stages: &Stages, gen: u64, start: f64, skip: usize) -> Decoded {
     let args = decode_args_for(&job.seg.path, start, stages);
-    let child = command(tool("ffmpeg"))
-        .args(&args)
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn();
-    let mut child: Child = match child {
-        Ok(c) => c,
-        Err(e) => return Decoded::Failed(tr!("FFmpeg could not be started: {e}.", e = e)),
+    let key = file_key(&job.seg.path);
+    let alive = || shared.buf.lock().unwrap().gen == gen;
+    // 2.5: listed in `Files` while it runs; while a write has asked the engine to let go of the
+    // file, it waits until the write is over (so the file is free when it is replaced)
+    let (child, id, err, mut out) = {
+        let mut files = shared.files.lock().unwrap();
+        let end = Instant::now() + HOLD_MAX;
+        while files.held.contains_key(&key) && Instant::now() < end {
+            if !alive() {
+                return Decoded::Cancelled;
+            }
+            files = shared.files_changed.wait_timeout(files, Duration::from_millis(50)).unwrap().0;
+        }
+        if !alive() {
+            return Decoded::Cancelled;
+        }
+        let spawned = command(tool("ffmpeg"))
+            .args(&args)
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn();
+        let mut child: Child = match spawned {
+            Ok(c) => c,
+            Err(e) => return Decoded::Failed(tr!("FFmpeg could not be started: {e}.", e = e)),
+        };
+        let err = child.stderr.take();
+        let out = child.stdout.take().unwrap();
+        let child = Arc::new(Mutex::new(child));
+        let id = shared.new_id();
+        files.decoding.push(Decoding { id, key, path: job.seg.path.clone(), child: child.clone() });
+        (child, id, err, out)
     };
-    let stderr = child.stderr.take().map(|err| {
+    let result = decode_from(shared, job, gen, &child, err, &mut out, skip);
+    shared.files.lock().unwrap().decoding.retain(|d| d.id != id);
+    result
+}
+
+/// `run_decoder()` once FFmpeg runs: push its audio while the generation lives.
+fn decode_from(
+    shared: &Shared,
+    job: &Job,
+    gen: u64,
+    child: &Mutex<Child>,
+    err: Option<std::process::ChildStderr>,
+    out: &mut std::process::ChildStdout,
+    mut skip: usize,
+) -> Decoded {
+    let stderr = err.map(|err| {
         std::thread::spawn(move || {
             std::io::BufReader::new(err).lines().map_while(Result::ok).collect::<Vec<String>>().join(" ")
         })
     });
-    let mut out = child.stdout.take().unwrap();
     let ahead = (AHEAD_SECONDS * job.seg.rate as f64) as usize;
     let mut bytes = vec![0u8; BLOCK_FRAMES * CHANNELS * 4];
     let mut have = 0usize;
@@ -753,11 +932,12 @@ fn run_decoder(shared: &Shared, job: &Job, stages: &Stages, gen: u64, start: f64
         }
     }
     if cancelled {
-        let _ = child.kill();
-        let _ = child.wait();
+        let mut c = child.lock().unwrap();
+        let _ = c.kill();
+        let _ = c.wait();
         return Decoded::Cancelled;
     }
-    let ok = child.wait().map(|s| s.success()).unwrap_or(false);
+    let ok = child.lock().unwrap().wait().map(|s| s.success()).unwrap_or(false);
     let errors = stderr.and_then(|h| h.join().ok()).unwrap_or_default();
     Decoded::Done(decoded, ok, errors)
 }
@@ -796,8 +976,14 @@ fn decode_loop(shared: Arc<Shared>, mut job: Job) {
             }
         };
         let failed = decoded == 0 && !ok;
+        let mut buf = shared.buf.lock().unwrap();
+        if buf.gen != gen {
+            return;
+        }
         // gapless: go straight on with the next song when the open output plays it as it is
-        // (the same rate, and with bit-perfect playback the same format)
+        // (the same rate, and with bit-perfect playback the same format); taken and chained
+        // with the buffer locked, so a write that lets go of a song (`release_file()`) finds
+        // the next song either still set or chained
         let next = if !failed && shared.gapless.load(Ordering::Relaxed) {
             let mut slot = shared.next.lock().unwrap();
             match slot.as_ref() {
@@ -807,10 +993,6 @@ fn decode_loop(shared: Arc<Shared>, mut job: Job) {
         } else {
             None
         };
-        let mut buf = shared.buf.lock().unwrap();
-        if buf.gen != gen {
-            return;
-        }
         if failed {
             let why = if errors.trim().is_empty() {
                 tr!("FFmpeg could not decode this file.").to_string()
@@ -821,7 +1003,6 @@ fn decode_loop(shared: Arc<Shared>, mut job: Job) {
             return;
         }
         buf.items.push_back(Item::Finish(job.seg.id, next.is_some()));
-        drop(buf);
         let Some(n) = next else { return };
         let seg = Segment {
             id: shared.new_id(),
@@ -839,6 +1020,7 @@ fn decode_loop(shared: Arc<Shared>, mut job: Job) {
             rg_version: None,
         };
         shared.segments.lock().unwrap().push(seg.clone());
+        drop(buf);
         let mono = if n.song.channels > 0 { n.song.channels == 1 } else { song_channels(&n.path) == 1 };
         job = Job { seg, gen, mono, key: job.key };
         if !alive(&shared) {
@@ -968,6 +1150,8 @@ pub struct Engine {
     bit_perfect: bool,
     pub last_error: String,
     current: Option<Segment>,
+    /// the id of the engine's release hook (`realhires::embed::add_release_hook()`, 2.5)
+    release_hook: u64,
 }
 
 fn null_backend() -> bool {
@@ -1062,7 +1246,18 @@ impl Engine {
             heard_changed: AtomicBool::new(false),
             rg_version: AtomicU64::new(0),
             regains: Mutex::new(Regains::default()),
+            files: Mutex::new(Files::default()),
+            files_changed: Condvar::new(),
+            started_seg: AtomicU64::new(0),
+            retake: Mutex::new(None),
+            waker: Mutex::new(None),
+            releases: AtomicU64::new(0),
         });
+        let weak = Arc::downgrade(&shared);
+        let release_hook = realhires::embed::add_release_hook(Arc::new(move |path: &str| {
+            let shared = weak.upgrade()?;
+            release_file(&shared, path)
+        }));
         Engine {
             shared,
             output: Output::None,
@@ -1072,6 +1267,7 @@ impl Engine {
             bit_perfect: false,
             last_error: String::new(),
             current: None,
+            release_hook,
         }
     }
 
@@ -1106,6 +1302,32 @@ impl Engine {
         } else {
             self.output = Output::None;
         }
+    }
+
+    /// What wakes the window when a song a write let go of can be taken up again (2.5): the
+    /// window then calls `poll()`, which starts it.
+    pub fn set_waker(&self, waker: Waker) {
+        *self.shared.waker.lock().unwrap() = Some(waker);
+    }
+
+    /// Whether a song a write let go of waits for `poll()` to take it up again.
+    pub fn retake_pending(&self) -> bool {
+        self.shared.retake.lock().unwrap().is_some()
+    }
+
+    /// Tests: how often a write made the engine let go of a song.
+    #[cfg(test)]
+    pub fn releases(&self) -> u64 {
+        self.shared.releases.load(Ordering::Relaxed)
+    }
+
+    /// Tests: the files the engine's FFmpeg processes have open now.
+    #[cfg(test)]
+    pub fn decoding(&self) -> Vec<String> {
+        let mut v: Vec<String> = self.shared.files.lock().unwrap().decoding.iter().map(|d| d.path.clone()).collect();
+        v.sort();
+        v.dedup();
+        v
     }
 
     pub fn set_gain(&self, gain: f32) {
@@ -1188,6 +1410,19 @@ impl Engine {
     /// the song restarts at its position when its level changes, otherwise only the row's
     /// text follows.  The player calls this every frame.
     pub fn poll(&mut self) {
+        // 2.5: a song a write made the engine let go of goes on where it was, paused or playing,
+        // with the next song set to follow (the one set now, else the one it had gone on with)
+        let retake = self.shared.retake.lock().unwrap().take();
+        if let Some(r) = retake {
+            if self.shared.buf.lock().unwrap().gen == r.gen {
+                let next = self.shared.next.lock().unwrap().take().map(|n| (n.path, n.song)).or(r.chained);
+                let paused = self.is_paused();
+                self.start(&r.path, r.pos, r.song, Some(r.token), paused);
+                if let Some((path, song)) = next {
+                    self.set_next(Some((&path, song)));
+                }
+            }
+        }
         let version = self.shared.rg_version.load(Ordering::SeqCst);
         let answer = self.shared.regains.lock().unwrap().answer.take();
         if let (Some(r), Some(seg)) = (answer, self.regain_due()) {
@@ -1468,6 +1703,7 @@ impl Engine {
                     rg_version: None,
                 };
                 self.shared.segments.lock().unwrap().push(seg.clone());
+                self.shared.started_seg.store(seg.id, Ordering::Relaxed);
                 self.shared.events.lock().unwrap().push(Event::Failed { token, path: path.into(), message: e });
                 self.current = Some(seg);
                 return token;
@@ -1498,6 +1734,7 @@ impl Engine {
             }
             segs.push(seg.clone());
         }
+        self.shared.started_seg.store(seg.id, Ordering::Relaxed);
         self.current = Some(seg.clone());
         let mono = song.channels == 1;
         spawn_decoder(self.shared.clone(), Job { seg, gen, mono, key: opened.key });
@@ -1855,6 +2092,7 @@ impl Engine {
         drop(buf);
         *self.shared.next.lock().unwrap() = None;
         self.shared.heard_seg.store(0, Ordering::Relaxed);
+        self.shared.started_seg.store(0, Ordering::Relaxed);
         self.current = None;
     }
 
@@ -1923,6 +2161,7 @@ impl Engine {
 
 impl Drop for Engine {
     fn drop(&mut self) {
+        realhires::embed::remove_release_hook(self.release_hook);
         self.stop();
         if let Output::Null { stop, .. } = &self.output {
             stop.store(true, Ordering::Relaxed);
@@ -2106,7 +2345,7 @@ where
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
 
     /// The threads ffprobe read ReplayGain tags on, and the files (`Shared::tags`).
@@ -2944,6 +3183,168 @@ mod tests {
         }
         assert_eq!(state.wide, want, "the equalizer first, then the volume");
         assert!(got.iter().zip(&want).all(|(g, w)| *g == dither::round_sample(*w, 32)));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// Whether any process has the file open: what makes Windows refuse to replace it (seen
+    /// in /proc on Linux, with lsof on macOS; Windows refuses by itself).
+    pub(crate) fn held_open(path: &str) -> bool {
+        #[cfg(target_os = "linux")]
+        {
+            let Ok(target) = std::fs::canonicalize(path) else { return false };
+            let Ok(procs) = std::fs::read_dir("/proc") else { return false };
+            for proc_dir in procs.flatten() {
+                if !proc_dir.file_name().to_string_lossy().chars().all(|c| c.is_ascii_digit()) {
+                    continue;
+                }
+                let Ok(fds) = std::fs::read_dir(proc_dir.path().join("fd")) else { continue };
+                if fds.flatten().any(|fd| std::fs::read_link(fd.path()).is_ok_and(|l| l == target)) {
+                    return true;
+                }
+            }
+            false
+        }
+        #[cfg(target_os = "macos")]
+        {
+            // (FFmpeg only: what the engine has open, not an indexer that looks in)
+            std::process::Command::new("lsof")
+                .args(["-a", "-c", "ffmpeg", "-t", "--", path])
+                .output()
+                .is_ok_and(|o| !String::from_utf8_lossy(&o.stdout).trim().is_empty())
+        }
+        #[cfg(not(any(target_os = "linux", target_os = "macos")))]
+        {
+            let _ = path;
+            false
+        }
+    }
+
+    /// Waits until FFmpeg has the file open (it is started a moment before).
+    fn wait_held(e: &Engine, path: &str) {
+        let t0 = Instant::now();
+        while !e.decoding().iter().any(|p| p == path) || (!cfg!(windows) && !held_open(path)) {
+            assert!(t0.elapsed() < Duration::from_secs(15), "FFmpeg never opened {path}: {:?}", e.decoding());
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        if cfg!(windows) {
+            std::thread::sleep(Duration::from_millis(1000));
+        }
+    }
+
+    /// Exactly `frames` stereo frames from the manual output.
+    fn take(e: &mut Engine, frames: usize) -> Vec<f32> {
+        let mut out = vec![];
+        while out.len() < frames * CHANNELS {
+            let n = (frames - out.len() / CHANNELS).min(1000);
+            let t0 = Instant::now();
+            while !e.ready(n) {
+                assert!(t0.elapsed() < Duration::from_secs(15), "nothing more came");
+                std::thread::sleep(Duration::from_millis(2));
+            }
+            out.extend(e.pull(n));
+        }
+        out
+    }
+
+    #[test]
+    fn a_song_being_written_is_let_go_of_and_plays_on_where_it_was() {
+        // 2.5: FFmpeg keeps the song it decodes open (a paused song: as long as it is paused), and
+        // Windows then refuses to replace it (the jacket test's song 7 on the Windows runner);
+        // elsewhere an in-use check refuses as Windows does while a process has the file open
+        let dir = std::env::temp_dir().join(format!("rhr-audio-release-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let root = std::fs::canonicalize(&dir).unwrap().to_string_lossy().into_owned();
+        let check = (!cfg!(windows)).then(|| {
+            let root = root.clone();
+            realhires::embed::add_in_use_check(Arc::new(move |p: &str| {
+                std::fs::canonicalize(p).is_ok_and(|c| c.to_string_lossy().starts_with(&root)) && held_open(p)
+            }))
+        });
+        let checkable = cfg!(any(windows, target_os = "linux", target_os = "macos"));
+        let song = Song { rate: 44_100, channels: 2, bits: 16, ..Default::default() };
+        let a = noise(&dir, "a.flac", 12.0, 44_100, 16, 2);
+        let b = noise(&dir, "b.flac", 1.5, 44_100, 16, 2);
+        let (ref_a, ref_b) = (ffmpeg_floats(&a), ffmpeg_floats(&b));
+        let started = |ev: &[Event], p: &str| ev.iter().any(|x| matches!(x, Event::Started { path, .. } if path == p));
+        let ended = |ev: &[Event], p: &str| ev.iter().any(|x| matches!(x, Event::Ended { path, chained: false, .. } if path == p));
+
+        for paused in [true, false] {
+            let mut e = Engine::manual();
+            let token = e.play(&a, 0.0, song);
+            e.set_next(Some((&b, song)));
+            let first = take(&mut e, 44_100);
+            assert!(started(&e.take_events(), &a));
+            if paused {
+                e.pause();
+            }
+            wait_held(&e, &a);
+            let gen = e.shared.buf.lock().unwrap().gen;
+            // lyrics saved into the song (a tag write: the audio stays as it is)
+            realhires::embed::embed_lyrics(&a, "[00:00.50]la la", "la la").expect("the write goes ahead");
+            assert_eq!(realhires::embed::embedded_lyrics(&a).0, "[00:00.50]la la");
+            if checkable {
+                assert_eq!(e.releases(), 1, "the write was refused and the engine let go of the song");
+                assert!(e.shared.buf.lock().unwrap().gen > gen);
+            }
+            // the same song, at the same place, paused or playing as before, until `poll()` takes it up
+            assert_eq!(e.now(), Some((token, a.clone())));
+            assert!((e.position().unwrap() - 1.0).abs() < 1e-9, "{:?}", e.position());
+            assert_eq!(e.is_paused(), paused);
+            if checkable {
+                assert!(e.retake_pending());
+            }
+            e.poll();
+            assert!(!e.retake_pending());
+            wait_held(&e, &a);
+            assert_eq!(e.now(), Some((token, a.clone())));
+            assert!((e.position().unwrap() - 1.0).abs() < 1e-9, "{:?}", e.position());
+            assert_eq!(e.is_paused(), paused);
+            assert_eq!(e.next_path().as_deref(), Some(b.as_str()), "the next song still follows");
+            if paused {
+                assert!(e.pull(1000).iter().all(|x| *x == 0.0));
+                e.resume();
+            }
+            let (rest, events) = pull_until(&mut e, 999, |ev| ended(ev, &b));
+            assert!(!events.iter().any(|x| matches!(x, Event::Started { path, .. } if *path == a)), "{events:?}");
+            assert!(started(&events, &b) && ended(&events, &b), "{events:?}");
+            let n = ref_a.len() - first.len();
+            assert_eq!(first[..], ref_a[..first.len()]);
+            assert!(rest[..n].iter().zip(&ref_a[first.len()..]).all(|(x, y)| (x - y).abs() < 1e-6), "the song did not go on where it was");
+            assert_eq!(rest[n..n + ref_b.len()], ref_b[..], "the next song lost its gapless join");
+        }
+
+        // the decoder had gone on with the next song for the gapless join: that song is written,
+        // the song heard goes on where it was, and the next one follows it again without a gap
+        let c = noise(&dir, "c.flac", 2.5, 44_100, 16, 2);
+        let d = noise(&dir, "d.flac", 6.0, 44_100, 16, 2);
+        let (ref_c, ref_d) = (ffmpeg_floats(&c), ffmpeg_floats(&d));
+        let mut e = Engine::manual();
+        let token = e.play(&c, 0.0, song);
+        e.set_next(Some((&d, song)));
+        let first = take(&mut e, 44_100);
+        wait_held(&e, &d);
+        assert_eq!(e.decoding(), vec![d.clone()], "c is decoded to its end; d is decoded behind it");
+        assert!(e.next_path().is_none());
+        let releases = e.releases();
+        realhires::embed::embed_lyrics(&d, "", "words").expect("the write goes ahead");
+        if checkable {
+            assert_eq!(e.releases(), releases + 1);
+        }
+        assert_eq!(e.now(), Some((token, c.clone())));
+        e.poll();
+        assert_eq!(e.next_path().as_deref(), Some(d.as_str()), "the next song follows again");
+        let (rest, events) = pull_until(&mut e, 777, |ev| ended(ev, &d));
+        assert!(started(&events, &d), "{events:?}");
+        let got: Vec<f32> = first.into_iter().chain(rest).collect();
+        let want: Vec<f32> = ref_c.iter().chain(&ref_d).copied().collect();
+        assert!(got.len() >= want.len());
+        assert!(got[..want.len()].iter().zip(&want).all(|(x, y)| (x - y).abs() < 1e-6), "a gap or a lost sample");
+        assert!(got[want.len()..].iter().all(|x| *x == 0.0));
+        drop(e);
+        if let Some(id) = check {
+            realhires::embed::remove_in_use_check(id);
+        }
         let _ = std::fs::remove_dir_all(&dir);
     }
 }
