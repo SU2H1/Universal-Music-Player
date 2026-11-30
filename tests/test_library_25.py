@@ -451,9 +451,22 @@ def system_close(win):  # what the window manager's close button does
     win.tk.eval(win.protocol("WM_DELETE_WINDOW"))
     root.update()
 
+def has_focus(win):
+    try:
+        f = win.focus_get()
+    except (KeyError, tk.TclError):  # (a menu has it)
+        return False
+    return f is not None and (str(f) == str(win) or str(f).startswith(str(win) + "."))
+
 def escape(win):
+    # Tk sends a key to the window with the keyboard focus; on the Windows runner focus_force()
+    # moved it from Properties to the window above only a moment later, and the Esc went to
+    # Properties: wait until the window really has it (up to 3 s)
     win.focus_force()
-    win.update()
+    end = time.monotonic() + 3.0
+    while not has_focus(win) and time.monotonic() < end:
+        win.update()
+        time.sleep(0.02)
     win.event_generate("<Escape>")
     root.update()
 
@@ -538,7 +551,7 @@ def saving():
         root.update()
         assert app.mb_window is mb and not mb.stop.is_set()
         close(mb.win)
-        assert gone(mb.win) and app.mb_window is None and mb.stop.is_set(), close.__name__
+        assert gone(mb.win) and app.mb_window is None and mb.stop.is_set(), (close.__name__, has_focus(mb.win) if not gone(mb.win) else None)
         assert app.edit_window is w and not gone(w.win)
     mb = w.acquire()
     mb.saving = True
