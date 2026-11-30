@@ -23,6 +23,7 @@ pub mod coverart;
 pub mod covers;
 pub mod dither;
 pub mod dsp;
+pub mod dspchain;
 pub mod embed;
 pub mod eq;
 pub mod eta;

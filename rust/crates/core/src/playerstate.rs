@@ -162,6 +162,8 @@ pub struct PlayerState {
     pub columns: Vec<(String, Vec<String>)>,
     /// the colour labels (2.3): (kind, key) -> "#rrggbb"
     pub labels: std::collections::BTreeMap<(String, String), String>,
+    /// 2.5: the DSP chain, its presets and the VST plugins (`dspchain::clean_state()`)
+    pub dsp: crate::dspchain::DspState,
 }
 
 impl Default for PlayerState {
@@ -181,6 +183,7 @@ impl Default for PlayerState {
             lyrics_size: LYRICS_SIZE_DEFAULT,
             columns: vec![],
             labels: Default::default(),
+            dsp: Default::default(),
         }
     }
 }
@@ -543,6 +546,7 @@ impl PlayerState {
                 }
                 labels.build()
             })
+            .put("dsp", self.dsp.to_json())
             .build()
     }
 
@@ -642,6 +646,7 @@ impl PlayerState {
                 }
             }
         }
+        st.dsp = crate::dspchain::clean_state(data.get("dsp"));
         if let Some(last @ Value::Object(_)) = data.get("last") {
             st.last_path = last.get("path").and_then(Value::as_str).unwrap_or("").to_string();
             st.last_position = last.get("position").and_then(as_num).filter(|v| !v.is_nan()).unwrap_or(0.0).max(0.0);
