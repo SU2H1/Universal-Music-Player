@@ -17,6 +17,7 @@ import time
 from typing import List, Optional
 
 from . import eq
+from . import dspchain  # 2.5: the DSP chain
 from .playqueue import REPEAT_MODES, SHUFFLE_MODES
 
 PLAYER_ENV = "REALHIRES_PLAYER"
@@ -127,6 +128,8 @@ class PlayerState:
     columns: dict = field(default_factory=dict)
     # {kind: {key: "#rrggbb"}}: the colour labels (2.3, LABEL_KINDS)
     labels: dict = field(default_factory=dict)
+    # 2.5: the DSP chain, its presets and the VST plugins (dspchain.clean_state())
+    dsp: dict = field(default_factory=dspchain.default_state)
 
     # ------------------------------------------------------ colour labels ---
     def label_of(self, kind: str, key) -> Optional[str]:
@@ -348,7 +351,8 @@ class PlayerState:
                               for p in self.playlists],
                 "lyrics_size": clean_lyrics_size(self.lyrics_size),
                 "labels": {kind: dict(sorted(self.labels[kind].items())) for kind in LABEL_KINDS
-                           if self.labels.get(kind)}}
+                           if self.labels.get(kind)},
+                "dsp": dspchain.clean_state(self.dsp)}
 
     @classmethod
     def from_json(cls, data) -> "PlayerState":
@@ -408,6 +412,7 @@ class PlayerState:
                     continue
                 for key, color in given.items():
                     st.set_label(kind, key, color)
+        st.dsp = dspchain.clean_state(data.get("dsp"))
         last = data.get("last")
         if isinstance(last, dict):
             st.last_path = last.get("path") if isinstance(last.get("path"), str) else ""

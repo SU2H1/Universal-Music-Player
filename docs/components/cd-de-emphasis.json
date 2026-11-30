@@ -1,0 +1,12 @@
+{
+  "format": "universal-music-player-component",
+  "version": 1,
+  "type": "dsp",
+  "id": "examples.cd-de-emphasis",
+  "name": "CD de-emphasis",
+  "author": "Universal Music Player examples",
+  "description": "For the few early CDs that were mastered with pre-emphasis and sound too bright: lowers the highs by the standard curve.",
+  "homepage": "https://github.com/SU2H1/Universal-Music-Player",
+  "params": [],
+  "filter": "aemphasis=type=cd"
+}
