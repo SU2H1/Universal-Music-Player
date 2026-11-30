@@ -396,3 +396,142 @@ root.destroy()
 print("OK")
 """
     run_script(tmp_path, body, dict(os.environ))
+
+
+# ------------------------------------------- miniaudio and the window thread's COM ---
+def test_miniaudio_contexts_are_made_and_ended_on_one_thread_on_windows(monkeypatch):
+    """A miniaudio context undoes COM on the thread that ends it when its CoInitializeEx worked
+    on the thread that made it, so a device opened by the engine and closed by the window ended
+    the window thread's COM, and the taskbar toolbar's object with it (an access violation at
+    Quit in the 2.5 CI).  On Windows the player's output therefore lists, probes, opens and
+    closes devices on one audio control thread, whichever thread asks; elsewhere nothing changes."""
+    import threading
+
+    from realhires import player
+
+    seen = []
+    monkeypatch.setattr(player.MiniaudioOutput, "_devices", lambda self: seen.append(("devices", _thread())) or [])
+    monkeypatch.setattr(player.MiniaudioOutput, "_exclusive", lambda self, d: seen.append(("exclusive", _thread())))
+    monkeypatch.setattr(player.MiniaudioOutput, "_open", lambda self, *a: seen.append(("open", _thread())))
+    monkeypatch.setattr(player.MiniaudioOutput, "_close", lambda self: seen.append(("close", _thread())))
+    out = player.MiniaudioOutput()
+
+    def use():
+        out.devices()
+        out.exclusive("")
+        out.open("", 44100, lambda n: None)
+        out.close()
+
+    monkeypatch.setattr(player, "SEPARATE_COM_THREAD", True)
+    use()
+    assert [k for k, _ in seen] == ["devices", "exclusive", "open", "close"]
+    assert {name for _, name in seen} == {"realhires-audio-control"}, seen
+    worker = player._AUDIO_THREAD
+    seen.clear()
+    t = threading.Thread(target=use, name="engine")
+    t.start()
+    t.join()
+    assert {name for _, name in seen} == {"realhires-audio-control"}, "the engine's calls go there too"
+    assert player._AUDIO_THREAD is worker, "one thread for all of them"
+    assert player.on_audio_thread(lambda: player.on_audio_thread(_thread)) == "realhires-audio-control", \
+        "a job that asks again runs at once (no deadlock)"
+
+    def broken():
+        raise ValueError("no device")
+
+    with pytest.raises(ValueError, match="no device"):
+        player.on_audio_thread(broken)
+    assert player.on_audio_thread(lambda a, b=0: a + b, 2, b=3) == 5
+    seen.clear()
+    monkeypatch.setattr(player, "SEPARATE_COM_THREAD", False)
+    use()
+    assert {name for _, name in seen} == {"MainThread"}, "outside Windows nothing changes"
+
+
+def _thread():
+    return __import__("threading").current_thread().name
+
+
+@windows_only
+@pytest.mark.skipif(not _has_miniaudio(), reason="miniaudio not installed")
+@pytest.mark.skipif(not _gui_available(), reason="needs Tkinter")
+def test_sound_devices_leave_the_toolbars_com_alone(tmp_path):
+    """With a toolbar on the window, the player's output lists the devices, opens one on another
+    thread and closes it on the window's (the crash's pattern), and opens and closes one on the
+    window's thread, and the toolbar's COM and object stay as they were.  When COM is ended on
+    the window's thread behind the toolbar's back, it drops its object without calling it, is
+    made again at the next poll, and closes without a crash."""
+    body = r"""
+import ctypes
+import numpy as np
+import tkinter as tk
+import miniaudio
+from realhires import player
+from realhires import taskbar as t
+
+def mapped(w):
+    start = time.monotonic()
+    while not w.winfo_ismapped():
+        assert time.monotonic() - start < 30, "the window never appeared"
+        w.update()
+    w.update()
+
+root = tk.Tk()
+root.geometry("320x200+40+40")
+mapped(root)
+bar = t.Taskbar(root)
+bar.poll(True, False)
+assert bar.win is not None, "the toolbar did not attach: " + bar.error
+win = bar.win
+before = win._current_apartment()
+print("apartment:", before, flush=True)
+assert before == win.apartment and win._com_alive()
+import threading
+k = ctypes.WinDLL("kernel32")
+k.GetModuleHandleW.argtypes = [ctypes.c_wchar_p]
+k.GetModuleHandleW.restype = ctypes.c_void_p
+def frame_loaded():
+    return bool(k.GetModuleHandleW("ExplorerFrame.dll"))
+assert frame_loaded()
+out = player.MiniaudioOutput(backends=[miniaudio.Backend.NULL])
+ex = player.Exclusive(player.bp.DIRECT, "NULL Playback Device", [], target=("null", None))
+for fmt, exclusive in ((player.bp.F32, None), (player.bp.I16, ex), (player.bp.I24, ex)):
+    out._dev_cache = None
+    print("devices:", [d.name for d in out.devices()], flush=True)
+    # the crash's pattern: the engine's thread opens the device, the window's thread closes it
+    opener = threading.Thread(target=out.open, args=("", 44100, lambda n: np.zeros((n, 2), np.float32)),
+                              kwargs=dict(fmt=fmt, exclusive=exclusive), name="engine")
+    opener.start()
+    opener.join()
+    time.sleep(0.2)
+    out.close()
+    out.open("", 48000, lambda n: np.zeros((n, 2), np.float32))  # and both on the window's thread
+    out.close()
+    assert win._current_apartment() == before, f"the window thread's COM changed: {win._current_apartment()}"
+    assert frame_loaded() and win._com_alive(), "the toolbar's object went"
+bar.poll(True, True)
+assert bar.win is win and not win.dead
+
+ole = ctypes.WinDLL("ole32")
+ole.CoUninitialize.restype = None
+for calls in range(1, 6):  # an unbalanced CoUninitialize, as a library could make (Tk may hold a share)
+    ole.CoUninitialize()
+    if win._current_apartment() != before:
+        break
+print("apartment after", calls, "CoUninitialize:", win._current_apartment(), flush=True)
+if win._current_apartment() == before:
+    print("COM stayed: the recovery could not be tried here", flush=True)
+else:
+    assert not win._com_alive() and win.taskbar is None and win.dead, "the toolbar dropped its object"
+    ole.CoInitializeEx.argtypes = [ctypes.c_void_p, ctypes.c_ulong]
+    bar.poll(True, False)
+    assert bar.win is not None and bar.win is not win, "made again: " + bar.error
+    assert bar.win._com_alive()
+bar.close()
+assert bar.win is None
+root.update()
+root.destroy()
+print("OK")
+"""
+    run_script(tmp_path, body, dict(os.environ))
+

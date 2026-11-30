@@ -396,6 +396,7 @@ class _ThumbBar:
         self.icons: dict = {}
         self.taskbar: Optional[int] = None  # the ITaskbarList3 pointer
         self.com_init = False
+        self.apartment: Optional[Tuple[int, int]] = None  # where the taskbar object was made
         self.old: Optional[int] = None
         self.last_error = ""
         self._load()
@@ -452,6 +453,10 @@ class _ThumbBar:
         o.CoCreateInstance.argtypes = [ctypes.POINTER(GUID), ctypes.c_void_p, _DWORD, ctypes.POINTER(GUID),
                                        ctypes.POINTER(ctypes.c_void_p)]
         o.CoCreateInstance.restype = ctypes.c_long
+        self._apartment = getattr(o, "CoGetApartmentType", None)  # Windows 7 and newer
+        if self._apartment is not None:
+            self._apartment.argtypes = [ctypes.POINTER(ctypes.c_int), ctypes.POINTER(ctypes.c_int)]
+            self._apartment.restype = ctypes.c_long
 
     def _method(self, index: int, *argtypes):
         """ITaskbarList3's method `index` (its vtable's entry), as a function of its arguments."""
@@ -470,9 +475,33 @@ class _ThumbBar:
         if not _hr_ok(hr) or not ptr.value:
             raise OSError(f"CoCreateInstance(TaskbarList) failed: 0x{hr & 0xFFFFFFFF:08X}")
         self.taskbar = ptr.value
+        self.apartment = self._current_apartment()
         hr = self._method(_HRINIT)()
         if not _hr_ok(hr):
             raise OSError(f"ITaskbarList3::HrInit failed: 0x{hr & 0xFFFFFFFF:08X}")
+
+    def _current_apartment(self) -> Optional[Tuple[int, int]]:
+        """This thread's COM apartment (type, qualifier), or None when COM is not set up here."""
+        if self._apartment is None:
+            return None
+        kind, qualifier = ctypes.c_int(), ctypes.c_int()
+        if self._apartment(ctypes.byref(kind), ctypes.byref(qualifier)) != 0:
+            return None
+        return kind.value, qualifier.value
+
+    def _com_alive(self) -> bool:
+        """False once COM was ended on this thread behind our back (another library's unbalanced
+        CoUninitialize, as miniaudio's): the taskbar object went with it, and calling it would
+        crash the app.  The pointer is then dropped without a call, and the toolbar made again."""
+        if self.taskbar is None or self._apartment is None:
+            return self.taskbar is not None
+        if self._current_apartment() == self.apartment:
+            return True
+        self.taskbar = None
+        self.com_init = False  # our share of COM was the one taken away
+        self.dead = True       # Taskbar._attach() makes the toolbar again
+        self.last_error = "COM was ended on the window's thread"
+        return False
 
     def _hook(self) -> None:
         if self._filter is not None:  # an elevated app still hears Explorer and the clicks
@@ -575,6 +604,8 @@ class _ThumbBar:
 
     def _send(self, index: int, state: Tuple[bool, bool]) -> bool:
         """ThumbBarAddButtons or ThumbBarUpdateButtons (`index`); True when it worked."""
+        if not self._com_alive():
+            return False
         try:
             arr = self._array(state)
             hr = self._method(index, _HWND, _UINT, ctypes.POINTER(THUMBBUTTON))(self.hwnd, 3, arr)
@@ -614,7 +645,7 @@ class _ThumbBar:
     def close(self) -> None:
         self._unhook()
         self._free_icons()
-        if self.taskbar is not None:
+        if self._com_alive():
             try:
                 self._method(_RELEASE)()
             except Exception:  # noqa: BLE001
