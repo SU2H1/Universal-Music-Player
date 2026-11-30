@@ -150,6 +150,8 @@ pub struct DspWindow {
     /// where the Active rows and the Available rows were drawn (tests, dragging)
     pub rows: Vec<Rect>,
     pub avail_rows: Vec<(String, Rect)>,
+    /// Where the Available list is shown, as its clip rectangle (as wide as the window; for tests).
+    pub avail_list: Rect,
     /// where the buttons were drawn, by their English text (tests)
     pub buttons: HashMap<&'static str, Rect>,
     /// where the selected entry's parameters were drawn (sliders and menus; tests)
@@ -168,6 +170,7 @@ impl DspWindow {
             dragged: false,
             rows: vec![],
             avail_rows: vec![],
+            avail_list: Rect::NOTHING,
             buttons: HashMap::new(),
             params: vec![],
         }
@@ -513,7 +516,7 @@ impl Player {
                 self.dsp_changed(true);
             }
             Act::ImportComponent => {
-                if let Some(path) = rfd::FileDialog::new().set_title(tr!("Import component")).add_filter(tr!("Component"), &["json"]).pick_file() {
+                if let Some(path) = pick_json(tr!("Import component"), tr!("Component"), None) {
                     self.import_component_path(&path);
                 }
             }
@@ -529,18 +532,13 @@ impl Player {
                 }
             }
             Act::ImportChain => {
-                if let Some(path) = rfd::FileDialog::new().set_title(tr!("Import DSP chain")).add_filter(tr!("DSP chain"), &["json"]).pick_file() {
+                if let Some(path) = pick_json(tr!("Import DSP chain"), tr!("DSP chain"), None) {
                     self.import_chain_path(&path);
                 }
             }
             Act::ExportChain => {
                 let name = self.dsp.win.as_ref().map(|w| w.preset.clone()).filter(|n| !n.is_empty()).unwrap_or_else(|| tr!("DSP chain").to_string());
-                if let Some(path) = rfd::FileDialog::new()
-                    .set_title(tr!("Export DSP chain"))
-                    .set_file_name(format!("{name}.json"))
-                    .add_filter(tr!("DSP chain"), &["json"])
-                    .save_file()
-                {
+                if let Some(path) = pick_json(tr!("Export DSP chain"), tr!("DSP chain"), Some(format!("{name}.json"))) {
                     self.export_chain_path(&path);
                 }
             }
@@ -550,6 +548,26 @@ impl Player {
 }
 
 /// A button whose place is kept under its English `key` (tests click it there).
+/// A JSON file chosen in the system's file dialog (`save_as`: the name proposed for a new file).
+/// Tests never open a dialog (rfd cannot open one from a test thread on macOS): the question is
+/// recorded in `ASKED`, and nothing is chosen.
+fn pick_json(title: &str, filter: &str, save_as: Option<String>) -> Option<std::path::PathBuf> {
+    #[cfg(test)]
+    {
+        let _ = (&filter, &save_as);
+        tests::ASKED.with(|a| a.borrow_mut().push(title.to_string()));
+        None
+    }
+    #[cfg(not(test))]
+    {
+        let dialog = rfd::FileDialog::new().set_title(title).add_filter(filter, &["json"]);
+        match save_as {
+            Some(name) => dialog.set_file_name(name).save_file(),
+            None => dialog.pick_file(),
+        }
+    }
+}
+
 fn button(ui: &mut egui::Ui, rects: &mut HashMap<&'static str, Rect>, key: &'static str, text: &str, enabled: bool) -> bool {
     let r = ui.add_enabled(enabled, egui::Button::new(text));
     rects.insert(key, r.rect);
@@ -868,9 +886,14 @@ fn available_column(ui: &mut egui::Ui, p: &Player, pal: &Palette, w: &mut DspWin
                 if r.double_clicked() {
                     acts.push(Act::Add(c.id.clone()));
                 }
-                w.avail_rows.push((c.id.clone(), r.rect));
+                // only the part of the row that is shown (a row scrolled away is under other widgets)
+                let shown = r.rect.intersect(ui.clip_rect());
+                if shown.height() >= r.rect.height() * 0.5 {
+                    w.avail_rows.push((c.id.clone(), shown));
+                }
             }
         }
+        w.avail_list = ui.clip_rect();
     });
     let chosen = w.avail.as_deref().and_then(|id| p.dsp.component(id));
     let mut lines: Vec<String> = vec![];
@@ -921,6 +944,10 @@ fn available_column(ui: &mut egui::Ui, p: &Player, pal: &Palette, w: &mut DspWin
 
 #[cfg(test)]
 mod tests {
+    thread_local! {
+        /// The file dialogs the Manager asked for (`pick_json()`): a test never opens one.
+        pub(super) static ASKED: std::cell::RefCell<Vec<String>> = const { std::cell::RefCell::new(Vec::new()) };
+    }
     use super::*;
     use egui::{pos2, vec2, Event, PointerButton, Pos2};
     use realhires::settings::Settings;
@@ -962,20 +989,45 @@ mod tests {
         settle(ctx, p);
     }
 
+    #[track_caller]
     fn click(ctx: &egui::Context, p: &mut Player, at: Pos2) {
         press(ctx, p, at, PointerButton::Primary);
+        no_dialog(&format!("the click at {at:?} (line {})", std::panic::Location::caller().line()));
+    }
+
+    /// A click meant for a button of the Manager must never have opened a file dialog.
+    fn no_dialog(what: &str) {
+        let asked = ASKED.with(|a| a.borrow().clone());
+        assert!(asked.is_empty(), "{what} opened the file dialog(s) {asked:?}");
     }
 
     /// Click the Manager's button `key` (its English text), found again after a settled frame.
     fn button(ctx: &egui::Context, p: &mut Player, key: &str) {
         settle(ctx, p);
-        let r = *p.dsp.win.as_ref().unwrap().buttons.get(key).unwrap_or_else(|| panic!("no button {key}"));
-        click(ctx, p, r.center());
+        let w = p.dsp.win.as_ref().unwrap();
+        let r = *w.buttons.get(key).unwrap_or_else(|| panic!("no button {key}"));
+        let others: Vec<String> = w.buttons.iter().filter(|(k, b)| **k != key && b.contains(r.center())).map(|(k, _)| k.to_string()).collect();
+        press(ctx, p, r.center(), PointerButton::Primary);
+        no_dialog(&format!("the click on “{key}” at {r:?} (also under it: {others:?})"));
     }
 
+    /// Choose the Available row `id`, scrolling the list until it is shown.
     fn avail(ctx: &egui::Context, p: &mut Player, id: &str) {
         settle(ctx, p);
-        let r = p.dsp.win.as_ref().unwrap().avail_rows.iter().find(|(x, _)| x == id).unwrap_or_else(|| panic!("no row {id}")).1;
+        let mut r = None;
+        for _ in 0..40 {
+            let w = p.dsp.win.as_ref().unwrap();
+            r = w.avail_rows.iter().find(|(x, _)| x == id).map(|(_, r)| *r);
+            if r.is_some() {
+                break;
+            }
+            // over the list (its clip rectangle is as wide as the window: take a shown row's x)
+            let x = w.avail_rows.first().map(|(_, r)| r.center().x).unwrap_or(w.avail_list.center().x);
+            let at = pos2(x, w.avail_list.center().y);
+            run(ctx, p, vec![Event::PointerMoved(at), Event::MouseWheel { unit: egui::MouseWheelUnit::Point, delta: egui::vec2(0.0, -60.0), phase: egui::TouchPhase::Move, source: egui::MouseWheelSource::Wheel, modifiers: Default::default() }]);
+            settle(ctx, p);
+        }
+        let r = r.unwrap_or_else(|| panic!("the row {id} never came into view"));
         if r.bottom() > H || r.top() < 0.0 {
             panic!("the row {id} is not on the screen: {r:?}");
         }
@@ -1207,6 +1259,14 @@ mod tests {
 
         // ---- in Japanese: the window still fits, and the built-in components are translated
         i18n::set_thread_language("ja");
+        settle(&ctx, &mut p);
+        for _ in 0..20 {
+            // the list is still scrolled down from choosing an installed component: back to its top
+            let w = p.dsp.win.as_ref().unwrap();
+            let x = w.avail_rows.first().map(|(_, r)| r.center().x).unwrap_or(w.avail_list.center().x);
+            let at = pos2(x, w.avail_list.center().y);
+            run(&ctx, &mut p, vec![Event::PointerMoved(at), Event::MouseWheel { unit: egui::MouseWheelUnit::Point, delta: egui::vec2(0.0, 120.0), phase: egui::TouchPhase::Move, source: egui::MouseWheelSource::Wheel, modifiers: Default::default() }]);
+        }
         let texts = settle(&ctx, &mut p);
         let title = i18n::tr("DSP Manager").to_string();
         assert_ne!(title, "DSP Manager");
@@ -1217,6 +1277,8 @@ mod tests {
         let theirs = p.dsp.component("examples.vocal-presence").unwrap();
         assert_eq!(comp_text(theirs, &theirs.name), "Vocal presence");
         i18n::set_thread_language("en");
+        let asked = ASKED.with(|a| a.borrow().clone());
+        assert!(asked.is_empty(), "a click meant for another button opened the file dialog(s) {asked:?}");
         p.on_exit();
         drop(p);
         let _ = std::fs::remove_dir_all(&tmp);

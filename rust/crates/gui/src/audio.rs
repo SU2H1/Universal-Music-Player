@@ -1866,6 +1866,9 @@ impl Engine {
             buf.frames = 0;
             buf.gen
         };
+        // the new decoder uses the equalizer and the DSP chain as they are now: a restart still
+        // waiting for them would replay a moment of the new song
+        self.restart_due = None;
         self.shared.paused.store(paused, Ordering::Relaxed);
         *self.shared.next.lock().unwrap() = None;
         self.shared.heard_seg.store(0, Ordering::Relaxed);
@@ -2842,7 +2845,9 @@ pub(crate) mod tests {
         // first one longer than the buffer, so its decoder is still at work when the next is set)
         let long = noise(&dir, "long.flac", 2.5, 44_100, 16, 2);
         e.set_eq(&EqState::default());
+        assert!(e.restart_pending());
         e.play(&long, 0.0, song_of_file(&long));
+        assert!(!e.restart_pending(), "a new song drops a restart still waiting (it would replay a moment)");
         e.set_next(Some((&b, song_of_file(&b))));
         let (both, events) = pull_until(&mut e, 999, |ev| ev.iter().any(|x| matches!(x, Event::Ended { path, .. } if *path == b)));
         assert!(events.iter().any(|x| matches!(x, Event::Ended { path, chained: true, .. } if *path == long)), "{events:?}");
