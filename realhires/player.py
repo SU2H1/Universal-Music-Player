@@ -538,35 +538,57 @@ def _miniaudio_device(ma, fmt: str, channels: int, rate: int, device_id, backend
 
 _OPEN_OUTPUTS: "weakref.WeakSet[MiniaudioOutput]" = weakref.WeakSet()
 
-# On Windows miniaudio's context init calls CoInitializeEx(COINIT_MULTITHREADED) and its uninit
-# calls CoUninitialize without checking whether the init worked.  On the window's thread, whose
-# COM the taskbar buttons set up single-threaded, the init fails (RPC_E_CHANGED_MODE) but the
-# uninit still takes one away: COM ends on that thread, the taskbar's COM object goes with it,
-# and the next call to it crashes the app (2.5 CI: an access violation in ITaskbarList3::Release
-# after the Playback info window had listed the devices).  So every miniaudio context the main
-# thread would make or end is made and ended on a short-lived thread of its own instead.
-SEPARATE_COM_THREAD = sys.platform == "win32"
+# On Windows a miniaudio context calls CoInitializeEx(COINIT_MULTITHREADED) on the thread that
+# makes it and, when that worked, CoUninitialize on the thread that ends it.  The engine thread
+# opens the device and the window's thread sometimes closes it (a change of format or of
+# bit-perfect playback, Quit), so the window's thread lost a share of COM it never had: its COM
+# ended, ExplorerFrame.dll was unloaded, and the taskbar toolbar's ITaskbarList3 pointed at freed
+# code (an access violation at Quit, found by the 2.5 CI and by test_taskbar_25's diagnosis).
+# So on Windows every miniaudio context is made and ended on one thread of its own, the audio
+# control thread, whatever thread asks (REALHIRES_AUDIO_THREAD=1 does so elsewhere too, for tests).
+SEPARATE_COM_THREAD = sys.platform == "win32" or os.environ.get("REALHIRES_AUDIO_THREAD", "") == "1"
+_AUDIO_LOCK = threading.Lock()
+_AUDIO_THREAD: Optional[threading.Thread] = None
+_AUDIO_JOBS = None  # a queue.Queue of (fn, args, kwargs, box, done)
 
 
-def away_from_ui(fn: Callable, *args, **kwargs):
-    """`fn(*args, **kwargs)`, run on a thread of its own when called on the main thread on
-    Windows (see SEPARATE_COM_THREAD); its result is returned and its exception raised here."""
-    if not SEPARATE_COM_THREAD or threading.current_thread() is not threading.main_thread():
-        return fn(*args, **kwargs)
-    box: dict = {}
-
-    def run():
+def _audio_worker(jobs) -> None:
+    while True:
+        fn, args, kwargs, box, done = jobs.get()
         try:
             box["value"] = fn(*args, **kwargs)
         except BaseException as exc:  # noqa: BLE001 - handed to the caller
             box["error"] = exc
+        finally:
+            done.set()
 
-    try:
-        t = threading.Thread(target=run, daemon=True, name="realhires-miniaudio")
-        t.start()
-    except RuntimeError:  # no new threads while Python shuts down: COM no longer matters then
+
+def on_audio_thread(fn: Callable, *args, **kwargs):
+    """`fn(*args, **kwargs)` run on the audio control thread on Windows (see SEPARATE_COM_THREAD)
+    and directly elsewhere, on that thread itself, and at interpreter shutdown when the thread
+    cannot be started; its result is returned and its exception raised here."""
+    global _AUDIO_THREAD, _AUDIO_JOBS
+    if not SEPARATE_COM_THREAD or threading.current_thread() is _AUDIO_THREAD:
         return fn(*args, **kwargs)
-    t.join()
+    import queue
+
+    with _AUDIO_LOCK:
+        if _AUDIO_THREAD is None or not _AUDIO_THREAD.is_alive():
+            jobs: "queue.Queue" = queue.Queue()
+            t = threading.Thread(target=_audio_worker, args=(jobs,), daemon=True, name="realhires-audio-control")
+            try:
+                t.start()
+            except RuntimeError:  # no new threads while Python shuts down
+                t = None
+            if t is not None:
+                _AUDIO_THREAD, _AUDIO_JOBS = t, jobs
+        jobs = _AUDIO_JOBS if _AUDIO_THREAD is not None and _AUDIO_THREAD.is_alive() else None
+    if jobs is None:
+        return fn(*args, **kwargs)
+    box: dict = {}
+    done = threading.Event()
+    jobs.put((fn, args, kwargs, box, done))
+    done.wait()
     if "error" in box:
         raise box["error"]
     return box["value"]
@@ -627,7 +649,7 @@ class MiniaudioOutput(Output):
 
     def devices(self) -> List[DeviceInfo]:
         """The playback devices (cached for 5 s; the list is asked for on every song)."""
-        return away_from_ui(self._devices)
+        return on_audio_thread(self._devices)
 
     def _devices(self) -> List[DeviceInfo]:
         now = time.monotonic()
@@ -658,7 +680,7 @@ class MiniaudioOutput(Output):
 
     # ---- bit-perfect access ---------------------------------------------
     def exclusive(self, device: str) -> Exclusive:
-        return away_from_ui(self._exclusive, device)
+        return on_audio_thread(self._exclusive, device)
 
     def _exclusive(self, device: str) -> Exclusive:
         """What bit-perfect playback gets on this system: WASAPI exclusive mode, the ALSA
@@ -714,7 +736,7 @@ class MiniaudioOutput(Output):
 
     # ---- playing -----------------------------------------------------------
     def open(self, device, rate, callback, ready=None, fmt=bp.F32, channels=CHANNELS, exclusive=None) -> None:
-        away_from_ui(self._open, device, rate, callback, ready, fmt, channels, exclusive)
+        on_audio_thread(self._open, device, rate, callback, ready, fmt, channels, exclusive)
 
     def _open(self, device, rate, callback, ready, fmt, channels, exclusive) -> None:
         ma = _miniaudio()
@@ -769,7 +791,7 @@ class MiniaudioOutput(Output):
         self.backend = d.backend
 
     def close(self) -> None:
-        away_from_ui(self._close)
+        on_audio_thread(self._close)
 
     def _close(self) -> None:
         d, self._device = self._device, None

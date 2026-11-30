@@ -242,16 +242,22 @@ and its grid scrolls both ways (the Windows runner drew a row wider). Do not bui
 checkout's `rust/target`: cargo hashes path dependencies relative to the workspace, so the two overwrite each other.
 
 ### miniaudio and the toolbar's COM (found by the Windows CI after package 5)
-miniaudio's context init calls `CoInitializeEx(COINIT_MULTITHREADED)` and its uninit `CoUninitialize()` without
-checking the first. On the Tk thread, whose COM the taskbar toolbar set up single-threaded, the init fails
-(`RPC_E_CHANGED_MODE`) but the uninit still takes a share away, so after the Playback info window had listed the devices
-COM ended on that thread, the `ITaskbarList3` went with it and Quit crashed in its `Release` (access violation,
-`test_audio_gui_25` and `test_bit_perfect_playback_controls` on Windows). `player.away_from_ui()` runs
-`MiniaudioOutput.devices()`, `exclusive()`, `open()` and `close()` on a short-lived thread of their own when the main
-thread calls them on Windows (`SEPARATE_COM_THREAD`; at interpreter shutdown, where no thread can start, directly).
-`taskbar._ThumbBar._com_alive()` compares the thread's apartment (`CoGetApartmentType`) with the one the object was
-made in before every call; when COM was ended behind its back it drops the pointer without calling it, marks the
-toolbar dead, and `Taskbar._attach()` makes it again. Tests `test_miniaudio_works_off_the_window_thread_on_windows`
-and the Windows-only `test_sound_devices_leave_the_toolbars_com_alone`. The Rust app needs nothing: cpal and
-`audio_wasapi.rs` undo COM only when their init worked. CLAUDE.md gotcha: never let a library make miniaudio contexts
-on the Tk thread on Windows; call `MiniaudioOutput` through its public methods.
+A miniaudio 0.11 context calls `CoInitializeEx(COINIT_MULTITHREADED)` on the thread that makes it and, when that
+worked, `CoUninitialize()` on the thread that ends it. The engine thread opened the sound device and the Tk thread
+sometimes closed it (a format or bit-perfect change, Quit), so the Tk thread lost a share of COM it never had: its COM
+ended, `ExplorerFrame.dll` was unloaded and the taskbar toolbar's `ITaskbarList3` pointed at freed code, so Quit crashed
+in its `Release` (access violation in `test_audio_gui_25` and `test_bit_perfect_playback_controls` on Windows). A
+temporary CI diagnosis (commit 84e9943, removed) showed the apartment gone and the DLL unloaded right after
+`MiniaudioOutput._close` on the main thread; miniaudio's own `CoInitializeEx`/`CoUninitialize` are balanced only per
+context, not per thread. Fix: `player.on_audio_thread()` runs `MiniaudioOutput.devices()`, `exclusive()`, `open()` and
+`close()` on one long-lived audio control thread on Windows (`SEPARATE_COM_THREAD`; `REALHIRES_AUDIO_THREAD=1` does it
+elsewhere for tests; directly on that thread itself and at interpreter shutdown), so every context is made and ended on
+the same thread. Safeguard: `taskbar._ThumbBar._com_alive()` compares the thread's apartment (`CoGetApartmentType`) with
+the one its object was made in before every call; when COM was ended behind its back it drops the pointer without a
+call, marks the toolbar dead, and `Taskbar._attach()` makes it again. Tests
+`test_miniaudio_contexts_are_made_and_ended_on_one_thread_on_windows` and the Windows-only
+`test_sound_devices_leave_the_toolbars_com_alone` (opens on another thread, closes on the window's, checks the apartment
+and `ExplorerFrame.dll`; then a deliberate unbalanced `CoUninitialize` and the toolbar made again). The Rust app needs
+nothing: cpal keeps COM per thread and undoes it only on that thread, and `audio_wasapi.rs`'s `Com` guard is scoped.
+CLAUDE.md gotcha: on Windows never make or end a miniaudio context outside `MiniaudioOutput`'s public methods (they go
+through `on_audio_thread()`); a context ended on another thread than the one that made it ends that thread's COM.
