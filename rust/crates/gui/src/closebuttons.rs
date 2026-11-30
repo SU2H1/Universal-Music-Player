@@ -88,14 +88,19 @@ fn run_until(ctx: &egui::Context, p: &mut Player, what: &str, done: impl Fn(&Pla
     }
 }
 
-/// The window whose title bar shows `title`: its rectangle, when it is on the screen.
-fn window_rect(ctx: &egui::Context, d: &Drawn, title: &str) -> Option<Rect> {
+/// The window whose title bar shows `title`: its rectangle and the title text's, when it
+/// is on the screen.
+fn window_and_title(ctx: &egui::Context, d: &Drawn, title: &str) -> Option<(Rect, Rect)> {
     d.texts.iter().filter(|(t, _)| t == title).find_map(|(_, r)| {
         let layer = ctx.layer_id_at(r.center())?;
         let area = ctx.memory(|m| m.area_rect(layer.id))?;
         // a window's title is the first thing in it
-        (layer.order == egui::Order::Middle && r.top() - area.top() < 30.0).then_some(area)
+        (layer.order == egui::Order::Middle && r.top() - area.top() < 30.0).then_some((area, *r))
     })
+}
+
+fn window_rect(ctx: &egui::Context, d: &Drawn, title: &str) -> Option<Rect> {
+    window_and_title(ctx, d, title).map(|(w, _)| w)
 }
 
 /// The X at the right end of that window's title bar: the middle of two crossing
@@ -119,10 +124,15 @@ fn close_button(ctx: &egui::Context, d: &Drawn, title: &str) -> Option<Pos2> {
 /// The window `title` is open with an X in its title bar; a click on the X closes it.
 fn close_with_x(ctx: &egui::Context, p: &mut Player, title: &str) {
     let d = settle(ctx, p);
-    let w = window_rect(ctx, &d, title).unwrap_or_else(|| panic!("the window {title:?} is not open: {:?}", d.texts.iter().map(|t| &t.0).collect::<Vec<_>>()));
+    let (w, t) = window_and_title(ctx, &d, title).unwrap_or_else(|| panic!("the window {title:?} is not open: {:?}", d.texts.iter().map(|t| &t.0).collect::<Vec<_>>()));
     assert!(w.right() <= W + 0.5 && w.top() >= -0.5, "{title:?} at {w:?}: its title bar is on the screen");
     let x = close_button(ctx, &d, title).unwrap_or_else(|| panic!("the window {title:?} has no close button"));
-    assert!(w.right() - x.x < 30.0 && x.y - w.top() < 30.0, "{title:?}: the X at {x:?} is at the right end of the title bar of {w:?}");
+    // on the title's row at the right end (measured from the title text, not the window's top:
+    // the linux-arm64 runner drew Playback info's X 32 px below its top, on the title's row)
+    assert!(
+        w.right() - x.x < 30.0 && (x.y - t.center().y).abs() < 12.0,
+        "{title:?}: the X at {x:?} is at the right end of the title bar of {w:?} (title at {t:?})"
+    );
     click(ctx, p, x);
     let d = settle(ctx, p);
     assert!(window_rect(ctx, &d, title).is_none(), "the X did not close the window {title:?}");
