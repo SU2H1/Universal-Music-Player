@@ -13,7 +13,11 @@
 //!   with Reset); Available (built-in, then installed components, with author and
 //!   description; double-click or Add; Import component…, Open components folder, Remove,
 //!   which deletes the file); named chain presets (save, load, delete, export, import).
-//!   VST plugins (item 11c) will be listed in Available after the installed components.
+//!   VST plugins (item 11c, `vstwin.rs`): Available's "VST plugins" group holds Add VST
+//!   plugin… (a file dialog, the question `vsthost::QUESTION` as a row, then the check in a
+//!   process of its own); the plugins follow the chain in Active, each with its switch,
+//!   moved among themselves (drag, Up/Down), removed, and set with sliders that show the
+//!   plugin's own names and value texts, with Reset.  "DSP on" switches them too.
 //! * Playback info's DSP row (`row_text()`, `audioinfo.rs`): "3 active" and DSP Manager….
 
 use std::cell::RefCell;
@@ -22,6 +26,7 @@ use std::sync::mpsc::{channel, Receiver};
 
 use egui::{Align2, Rect, RichText, Sense};
 use realhires::dspchain::{self as d, Component, Entry, Val};
+use realhires::vsthost::{self as vst, SlotView};
 use realhires::i18n::{self, tr_text};
 use realhires::tr;
 
@@ -38,6 +43,8 @@ thread_local! {
     /// The components and FFmpeg's filters as the player has them now, for Playback info's
     /// DSP row (`row_text()`), which is made without the player at hand.
     static KNOWN: RefCell<(Vec<Component>, Option<Vec<String>>)> = RefCell::new((d::builtin().to_vec(), None));
+    /// 2.5 (11c): how many VST plugins process the songs now (`Player::apply_vst()`)
+    pub static VST_ACTIVE: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }
 
 /// The DSP row's text (what Copy copies): "Off" or "3 active" (translated), and why FFmpeg
@@ -45,7 +52,13 @@ thread_local! {
 pub fn row_text(state: &d::DspState, refused: &str) -> String {
     let summary = KNOWN.with(|k| {
         let k = k.borrow();
-        d::summary(state, &k.0, k.1.as_deref())
+        // (the VST plugins that are on count too)
+        let n = d::count_active(state, &k.0, k.1.as_deref()) + if state.on { VST_ACTIVE.with(|c| c.get()) } else { 0 };
+        if n == 0 {
+            d::OFF.to_string()
+        } else {
+            format!("{n} active")
+        }
     });
     let summary = tr_text(&summary);
     if refused.is_empty() {
@@ -92,6 +105,8 @@ pub struct Dsp {
     filters_rx: Option<Receiver<Option<Vec<String>>>>,
     /// the DSP Manager (one at a time)
     pub win: Option<DspWindow>,
+    /// 2.5 (11c): the VST plugins
+    pub vst: crate::vstwin::VstState,
 }
 
 impl Default for Dsp {
@@ -107,7 +122,7 @@ impl Dsp {
         let _ = std::thread::Builder::new().name("dsp-filters".into()).spawn(move || {
             let _ = tx.send(d::ffmpeg_filters());
         });
-        let dsp = Dsp { components, problems, filters: None, filters_rx: Some(rx), win: None };
+        let dsp = Dsp { components, problems, filters: None, filters_rx: Some(rx), win: None, vst: Default::default() };
         dsp.publish();
         dsp
     }
@@ -132,12 +147,19 @@ pub enum Ask {
     SavePreset(String, String),
     DeletePreset(String),
     RemoveComponent(String),
+    /// 2.5 (11c): Add VST plugin… for this file: "A VST plugin is a program…"
+    AddVst(String),
 }
 
 /// The DSP Manager window.
 pub struct DspWindow {
     /// the Active entry whose parameters are shown
     pub selected: Option<usize>,
+    /// or the VST plugin (11c)
+    pub vst_sel: Option<usize>,
+    /// where the plugins' rows were drawn (tests, dragging)
+    pub vst_rows: Vec<Rect>,
+    drag_vst: bool,
     /// the component chosen in Available
     pub avail: Option<String>,
     /// the chain preset chosen in the menu
@@ -156,12 +178,17 @@ pub struct DspWindow {
     pub buttons: HashMap<&'static str, Rect>,
     /// where the selected entry's parameters were drawn (sliders and menus; tests)
     pub params: Vec<(String, Rect)>,
+    /// the selected plugin's parameters as it showed them: (plugin, rack version, parameters)
+    vst_params: Option<(usize, u64, Vec<vst::ParamInfo>)>,
 }
 
 impl DspWindow {
     fn new() -> DspWindow {
         DspWindow {
             selected: None,
+            vst_sel: None,
+            vst_rows: vec![],
+            drag_vst: false,
             avail: None,
             preset: String::new(),
             note: (String::new(), false),
@@ -173,6 +200,7 @@ impl DspWindow {
             avail_list: Rect::NOTHING,
             buttons: HashMap::new(),
             params: vec![],
+            vst_params: None,
         }
     }
 
@@ -205,11 +233,21 @@ enum Act {
     ImportChain,
     ExportChain,
     DragEnd,
+    // 2.5 (11c): the VST plugins
+    VstSelect(usize),
+    VstToggle(usize, bool),
+    VstMove(usize, usize),
+    VstRemove(usize),
+    VstParam(usize, usize, f64, bool),
+    VstReset(usize),
+    PickVst,
+    AddVst(String),
 }
 
 impl Player {
     /// Every frame: FFmpeg's filters, once the thread knows them.
     pub fn dsp_tick(&mut self) {
+        self.vst_tick(); // 2.5 (11c): the VST plugins
         let Some(rx) = &self.dsp.filters_rx else { return };
         if let Ok(found) = rx.try_recv() {
             self.dsp.filters = found;
@@ -240,6 +278,7 @@ impl Player {
     /// A change of the chain: heard at once, and saved (`save`; else when the player saves next).
     pub fn dsp_changed(&mut self, save: bool) {
         self.apply_dsp();
+        self.apply_vst(); // ("DSP on" switches the VST plugins too)
         if save {
             self.save_state();
         } else {
@@ -247,9 +286,10 @@ impl Player {
         }
     }
 
-    /// Playback info's DSP row ("Off", "3 active"; translated).
+    /// Playback info's DSP row ("Off", "3 active"; translated; the VST plugins that are on count too).
     pub fn dsp_summary(&self) -> String {
-        tr_text(&d::summary(&self.state.dsp, &self.dsp.components, self.dsp.filters.as_deref()))
+        let n = d::count_active(&self.state.dsp, &self.dsp.components, self.dsp.filters.as_deref()) + self.vst_names().len();
+        tr_text(&if n == 0 { d::OFF.to_string() } else { format!("{n} active") })
     }
 
     /// The DSP Manager (Settings → Playback, Playback info's DSP row, a right click on the
@@ -378,6 +418,7 @@ impl Player {
             Act::Select(i) => {
                 if let Some(w) = self.dsp.win.as_mut() {
                     w.selected = Some(i);
+                    w.vst_sel = None;
                 }
             }
             Act::Toggle(i, on) if i < n => {
@@ -398,8 +439,11 @@ impl Player {
                 self.dsp_changed(!dragging);
             }
             Act::DragEnd => {
-                let dragged = self.dsp.win.as_mut().map(|w| (std::mem::take(&mut w.dragged), w.drag.take()).0).unwrap_or(false);
-                if dragged {
+                let (dragged, plugins) =
+                    self.dsp.win.as_mut().map(|w| ((std::mem::take(&mut w.dragged), w.drag.take()).0, std::mem::take(&mut w.drag_vst))).unwrap_or((false, false));
+                if dragged && plugins {
+                    self.vst_changed(true);
+                } else if dragged {
                     self.dsp_changed(true);
                 }
             }
@@ -536,6 +580,69 @@ impl Player {
                     self.import_chain_path(&path);
                 }
             }
+            // ---- 2.5 (11c): the VST plugins
+            Act::VstSelect(i) => {
+                if let Some(w) = self.dsp.win.as_mut() {
+                    w.vst_sel = Some(i);
+                    w.selected = None;
+                }
+            }
+            Act::VstToggle(i, on) => {
+                self.dsp.vst.rack.set_on(i, on);
+                if let Some(w) = self.dsp.win.as_mut() {
+                    w.vst_sel = Some(i);
+                    w.selected = None;
+                }
+                self.vst_changed(true);
+            }
+            Act::VstMove(from, to) => {
+                if from != to && self.dsp.vst.rack.move_slot(from, to as isize - from as isize) {
+                    let dragging = self.dsp.win.as_ref().is_some_and(|w| w.drag.is_some());
+                    if let Some(w) = self.dsp.win.as_mut() {
+                        w.vst_sel = Some(to);
+                        if dragging {
+                            w.drag = Some(to);
+                            w.dragged = true;
+                        }
+                    }
+                    self.vst_changed(!dragging);
+                }
+            }
+            Act::VstRemove(i) => {
+                let name = self.dsp.vst.rack.views().get(i).map(|s| vst::shown_name(&s.entry));
+                let Some(name) = name else { return };
+                self.dsp.vst.rack.remove(i);
+                let left = self.dsp.vst.rack.len();
+                if let Some(w) = self.dsp.win.as_mut() {
+                    w.vst_sel = if left == 0 { None } else { Some(i.min(left - 1)) };
+                    w.say(tr!("{name} was removed.", name = name), false);
+                }
+                self.vst_changed(true);
+            }
+            Act::VstParam(i, k, value, last) => {
+                if self.dsp.vst.rack.set_param(i, k, value).is_some() {
+                    self.vst_changed(last);
+                }
+            }
+            Act::VstReset(i) => {
+                self.dsp.vst.rack.reset(i);
+                self.vst_changed(true);
+            }
+            Act::PickVst => {
+                if self.dsp.vst.checking.is_none() {
+                    if let Some(path) = pick_vst(tr!("Add VST plugin")) {
+                        if let Some(w) = self.dsp.win.as_mut() {
+                            w.ask = Some(Ask::AddVst(path.to_string_lossy().into_owned()));
+                        }
+                    }
+                }
+            }
+            Act::AddVst(path) => {
+                if let Some(w) = self.dsp.win.as_mut() {
+                    w.ask = None;
+                }
+                self.add_vst(&path);
+            }
             Act::ExportChain => {
                 let name = self.dsp.win.as_ref().map(|w| w.preset.clone()).filter(|n| !n.is_empty()).unwrap_or_else(|| tr!("DSP chain").to_string());
                 if let Some(path) = pick_json(tr!("Export DSP chain"), tr!("DSP chain"), Some(format!("{name}.json"))) {
@@ -568,11 +675,37 @@ fn pick_json(title: &str, filter: &str, save_as: Option<String>) -> Option<std::
     }
 }
 
+/// A VST plugin file chosen in the system's file dialog (2.5, 11c).  Tests never open a dialog:
+/// they put the file to choose in `vstwin`'s test queue (`CHOSEN`), else the question is
+/// recorded in `ASKED` and nothing is chosen.
+fn pick_vst(title: &str) -> Option<std::path::PathBuf> {
+    #[cfg(test)]
+    {
+        if let Some(path) = tests::CHOSEN.with(|c| c.borrow_mut().pop()) {
+            return Some(path.into());
+        }
+        tests::ASKED.with(|a| a.borrow_mut().push(title.to_string()));
+        None
+    }
+    #[cfg(not(test))]
+    {
+        let (name, exts): (String, &[&str]) = match vst::app_system() {
+            "windows" => (tr!("VST plugin").to_string(), &["dll"]),
+            "macos" => (tr!("VST plugin").to_string(), &["vst", "dylib"]),
+            _ => (tr!("VST plugin").to_string(), &["so"]),
+        };
+        rfd::FileDialog::new().set_title(title).add_filter(name, exts).pick_file()
+    }
+}
+
 fn button(ui: &mut egui::Ui, rects: &mut HashMap<&'static str, Rect>, key: &'static str, text: &str, enabled: bool) -> bool {
     let r = ui.add_enabled(enabled, egui::Button::new(text));
     rects.insert(key, r.rect);
     r.clicked()
 }
+
+/// Available's row for Add VST plugin… (2.5, 11c).
+pub const VST_ROW: &str = "vst:add";
 
 /// The DSP Manager (drawn every frame while it is open).
 pub fn dsp_window(p: &mut Player, ctx: &egui::Context, pal: &Palette) {
@@ -587,6 +720,7 @@ pub fn dsp_window(p: &mut Player, ctx: &egui::Context, pal: &Palette) {
     let refused = p.engine.dsp_error();
     let chain = p.state.dsp.chain.clone();
     let names: Vec<String> = chain.iter().map(|e| p.entry_name(e)).collect();
+    let plugins = p.dsp.vst.rack.views(); // 2.5 (11c)
     w.buttons.clear();
     egui::Window::new(tr!("DSP Manager"))
         .id(egui::Id::unique("player-dsp-manager"))
@@ -608,10 +742,19 @@ pub fn dsp_window(p: &mut Player, ctx: &egui::Context, pal: &Palette) {
                         acts.push(Act::On(on));
                     }
                     let mut status = p.dsp_summary();
+                    let mut error = !refused.is_empty();
                     if !refused.is_empty() {
                         status = tr!("{value}. {note}", value = status, note = tr_text(d::REFUSED));
                     }
-                    let color = if refused.is_empty() { pal.secondary } else { pal.verdict_error };
+                    if let Some(file) = &p.dsp.vst.checking {
+                        let note = tr!("Checking {file}…", file = vst::file_name(file));
+                        status = tr!("{value}. {note}", value = status, note = note);
+                        ui.ctx().request_repaint_after(std::time::Duration::from_millis(100));
+                    } else if !p.dsp.vst.note.is_empty() {
+                        status = tr!("{value}. {note}", value = status, note = tr_text(&p.dsp.vst.note));
+                        error = true;
+                    }
+                    let color = if error { pal.verdict_error } else { pal.secondary };
                     ui.add(egui::Label::new(RichText::new(status).small().color(color)).wrap());
                 });
                 ui.add_space(6.0);
@@ -672,6 +815,18 @@ pub fn dsp_window(p: &mut Player, ctx: &egui::Context, pal: &Palette) {
                             }
                         });
                     }
+                    Some(Ask::AddVst(path)) => {
+                        ui.horizontal_wrapped(|ui| {
+                            ui.add(egui::Label::new(RichText::new(tr_text(vst::QUESTION)).strong()).wrap());
+                            ui.label(RichText::new(vst::file_name(&path)).color(pal.secondary));
+                            if button(ui, &mut w.buttons, "Add plugin", tr!("Add"), true) {
+                                acts.push(Act::AddVst(path.clone()));
+                            }
+                            if button(ui, &mut w.buttons, "Cancel", tr!("Cancel"), true) {
+                                acts.push(Act::Cancel);
+                            }
+                        });
+                    }
                     Some(Ask::RemoveComponent(id)) => {
                         let name = p.dsp.component(&id).map(|c| c.name.clone()).unwrap_or(id.clone());
                         ui.horizontal_wrapped(|ui| {
@@ -689,7 +844,7 @@ pub fn dsp_window(p: &mut Player, ctx: &egui::Context, pal: &Palette) {
                 ui.add_space(8.0);
                 let (list_h, params_h) = heights(screen.height());
                 ui.columns(2, |cols| {
-                    active_column(&mut cols[0], p, pal, &mut w, &chain, &names, &mut acts, (list_h, params_h));
+                    active_column(&mut cols[0], p, pal, &mut w, (&chain, &names, &plugins), &mut acts, (list_h, params_h));
                     available_column(&mut cols[1], p, pal, &mut w, &mut acts, list_h);
                 });
                 ui.separator();
@@ -731,7 +886,15 @@ pub fn dsp_window(p: &mut Player, ctx: &egui::Context, pal: &Palette) {
 }
 
 #[allow(clippy::too_many_arguments)]
-fn active_column(ui: &mut egui::Ui, p: &Player, pal: &Palette, w: &mut DspWindow, chain: &[Entry], names: &[String], acts: &mut Vec<Act>, (list_h, params_h): (f32, f32)) {
+fn active_column(
+    ui: &mut egui::Ui,
+    p: &Player,
+    pal: &Palette,
+    w: &mut DspWindow,
+    (chain, names, plugins): (&[Entry], &[String], &[SlotView]),
+    acts: &mut Vec<Act>,
+    (list_h, params_h): (f32, f32),
+) {
     ui.label(RichText::new(tr!("Active")).font(crate::look::title(15.0)).color(pal.text));
     w.rows.clear();
     w.params.clear();
@@ -757,6 +920,7 @@ fn active_column(ui: &mut egui::Ui, p: &Player, pal: &Palette, w: &mut DspWindow
                     }
                     if r.drag_started() {
                         w.drag = Some(i);
+                        w.drag_vst = false;
                         acts.push(Act::Select(i));
                     }
                 })
@@ -764,25 +928,71 @@ fn active_column(ui: &mut egui::Ui, p: &Player, pal: &Palette, w: &mut DspWindow
                 .rect;
             w.rows.push(r);
         }
+        // 2.5 (11c): the VST plugins, after the chain
+        w.vst_rows.clear();
+        if !plugins.is_empty() {
+            ui.add_space(4.0);
+            ui.label(RichText::new(tr!("VST plugins")).small().strong().color(pal.secondary));
+        }
+        for (i, s) in plugins.iter().enumerate() {
+            let name = Player::vst_row_name(s);
+            let r = ui
+                .horizontal(|ui| {
+                    let mut on = s.entry.on;
+                    if ui.checkbox(&mut on, "").on_hover_text(tr!("On")).changed() {
+                        acts.push(Act::VstToggle(i, on));
+                    }
+                    let text = if s.entry.on && s.loaded { RichText::new(name) } else { RichText::new(name).color(pal.secondary) };
+                    let row = egui::Button::selectable(w.vst_sel == Some(i), (text, egui::Atom::grow())).min_size(egui::vec2(ui.available_width(), 0.0));
+                    let r = ui.add(row).interact(Sense::click_and_drag());
+                    if r.clicked() {
+                        acts.push(Act::VstSelect(i));
+                    }
+                    if r.drag_started() {
+                        w.drag = Some(i);
+                        w.drag_vst = true;
+                        acts.push(Act::VstSelect(i));
+                    }
+                })
+                .response
+                .rect;
+            w.vst_rows.push(r);
+        }
     });
-    // dragging: the entry moves to the row under the pointer
+    // dragging: the entry moves to the row under the pointer (a plugin among the plugins)
     if let (Some(from), Some(pos)) = (w.drag, ui.ctx().pointer_latest_pos()) {
-        if let Some(to) = w.rows.iter().position(|r| pos.y >= r.top() && pos.y < r.bottom()) {
+        let rows = if w.drag_vst { &w.vst_rows } else { &w.rows };
+        if let Some(to) = rows.iter().position(|r| pos.y >= r.top() && pos.y < r.bottom()) {
             if to != from {
-                acts.push(Act::Move(from, to));
+                acts.push(if w.drag_vst { Act::VstMove(from, to) } else { Act::Move(from, to) });
             }
         }
     }
-    let sel = w.selected.filter(|i| *i < chain.len());
+    let vsel = w.vst_sel.filter(|i| *i < plugins.len());
+    let sel = w.selected.filter(|i| *i < chain.len() && vsel.is_none());
     ui.horizontal_wrapped(|ui| {
-        if button(ui, &mut w.buttons, "Up", tr!("Up"), sel.is_some_and(|i| i > 0)) {
-            acts.push(Act::Move(sel.unwrap(), sel.unwrap() - 1));
+        let (up, down, n) = match (vsel, sel) {
+            (Some(i), _) => (i > 0, i + 1 < plugins.len(), true),
+            (None, Some(i)) => (i > 0, i + 1 < chain.len(), true),
+            _ => (false, false, false),
+        };
+        if button(ui, &mut w.buttons, "Up", tr!("Up"), up) {
+            acts.push(match vsel {
+                Some(i) => Act::VstMove(i, i - 1),
+                None => Act::Move(sel.unwrap(), sel.unwrap() - 1),
+            });
         }
-        if button(ui, &mut w.buttons, "Down", tr!("Down"), sel.is_some_and(|i| i + 1 < chain.len())) {
-            acts.push(Act::Move(sel.unwrap(), sel.unwrap() + 1));
+        if button(ui, &mut w.buttons, "Down", tr!("Down"), down) {
+            acts.push(match vsel {
+                Some(i) => Act::VstMove(i, i + 1),
+                None => Act::Move(sel.unwrap(), sel.unwrap() + 1),
+            });
         }
-        if button(ui, &mut w.buttons, "Remove entry", tr!("Remove"), sel.is_some()) {
-            acts.push(Act::Remove(sel.unwrap()));
+        if button(ui, &mut w.buttons, "Remove entry", tr!("Remove"), n) {
+            acts.push(match vsel {
+                Some(i) => Act::VstRemove(i),
+                None => Act::Remove(sel.unwrap()),
+            });
         }
     });
     ui.add(
@@ -794,6 +1004,10 @@ fn active_column(ui: &mut egui::Ui, p: &Player, pal: &Palette, w: &mut DspWindow
         .wrap(),
     );
     ui.add_space(6.0);
+    if let Some(i) = vsel {
+        vst_params(ui, p, pal, w, &plugins[i], i, acts, params_h);
+        return;
+    }
     let Some(i) = sel else {
         ui.label(RichText::new(tr!("Choose a component of the chain to set it.")).strong());
         return;
@@ -864,6 +1078,58 @@ fn active_column(ui: &mut egui::Ui, p: &Player, pal: &Palette, w: &mut DspWindow
     });
 }
 
+/// The selected VST plugin's parameters: sliders with the plugin's own names and value texts
+/// (asked from the plugin once per change of the rack), Reset and its On switch.
+#[allow(clippy::too_many_arguments)]
+fn vst_params(ui: &mut egui::Ui, p: &Player, pal: &Palette, w: &mut DspWindow, s: &SlotView, i: usize, acts: &mut Vec<Act>, params_h: f32) {
+    let version = p.dsp.vst.rack.version();
+    if w.vst_params.as_ref().is_none_or(|(at, v, _)| *at != i || *v != version) {
+        w.vst_params = Some((i, version, p.dsp.vst.rack.params(i)));
+    }
+    let params = w.vst_params.as_ref().map(|(_, _, ps)| ps.clone()).unwrap_or_default();
+    ui.horizontal(|ui| {
+        ui.label(RichText::new(Player::vst_row_name(s)).strong());
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            if button(ui, &mut w.buttons, "Reset", tr!("Reset"), !params.is_empty()) {
+                acts.push(Act::VstReset(i));
+            }
+            let mut on = s.entry.on;
+            if ui.checkbox(&mut on, tr!("On")).changed() {
+                acts.push(Act::VstToggle(i, on));
+            }
+        });
+    });
+    if !s.entry.vendor.is_empty() {
+        ui.label(RichText::new(tr!("By {author}", author = s.entry.vendor)).small().color(pal.secondary));
+    }
+    if s.waiting {
+        ui.label(RichText::new(tr!("Switch it on to load it.")).small().color(pal.secondary));
+    } else if !s.error.is_empty() {
+        ui.add(egui::Label::new(RichText::new(tr_text(&s.error)).small().color(pal.verdict_error)).wrap());
+    } else if params.is_empty() {
+        ui.label(RichText::new(tr!("This plugin has nothing to set.")).small().color(pal.secondary));
+    }
+    if params.is_empty() {
+        return;
+    }
+    egui::ScrollArea::vertical().id_salt("dsp-vst-params").max_height(params_h).show(ui, |ui| {
+        egui::Grid::new("dsp-vst-params-grid").num_columns(3).spacing([10.0, 6.0]).show(ui, |ui| {
+            for (k, param) in params.iter().enumerate() {
+                ui.label(RichText::new(&param.name).color(pal.secondary));
+                let mut v = param.value;
+                ui.spacing_mut().slider_width = 160.0;
+                let r = ui.add(egui::Slider::new(&mut v, 0.0..=1.0).show_value(false));
+                w.params.push((format!("vst:{k}"), r.rect));
+                if r.changed() || r.drag_stopped() {
+                    acts.push(Act::VstParam(i, k, v, !r.dragged()));
+                }
+                ui.label(param.value_text());
+                ui.end_row();
+            }
+        });
+    });
+}
+
 fn available_column(ui: &mut egui::Ui, p: &Player, pal: &Palette, w: &mut DspWindow, acts: &mut Vec<Act>, list_h: f32) {
     ui.label(RichText::new(tr!("Available")).font(crate::look::title(15.0)).color(pal.text));
     w.avail_rows.clear();
@@ -893,11 +1159,26 @@ fn available_column(ui: &mut egui::Ui, p: &Player, pal: &Palette, w: &mut DspWin
                 }
             }
         }
+        // 2.5 (11c): the VST plugins
+        ui.label(RichText::new(tr!("VST plugins")).small().strong().color(pal.secondary));
+        let r = ui.selectable_label(w.avail.as_deref() == Some(VST_ROW), tr!("Add VST plugin…"));
+        if r.clicked() {
+            acts.push(Act::Avail(VST_ROW.into()));
+        }
+        if r.double_clicked() {
+            acts.push(Act::PickVst);
+        }
+        let shown = r.rect.intersect(ui.clip_rect());
+        if shown.height() >= r.rect.height() * 0.5 {
+            w.avail_rows.push((VST_ROW.into(), shown));
+        }
         w.avail_list = ui.clip_rect();
     });
+    let vst_row = w.avail.as_deref() == Some(VST_ROW);
     let chosen = w.avail.as_deref().and_then(|id| p.dsp.component(id));
     let mut lines: Vec<String> = vec![];
     match chosen {
+        None if vst_row => lines.push(tr_text(vst::NOTE)),
         None => lines.push(tr!("Double-click a component, or choose it and click Add, to put it at the end of the chain.").to_string()),
         Some(c) => {
             if !c.description.is_empty() {
@@ -923,8 +1204,12 @@ fn available_column(ui: &mut egui::Ui, p: &Player, pal: &Palette, w: &mut DspWin
     }
     ui.add(egui::Label::new(RichText::new(lines.join("\n")).small().color(pal.secondary)).wrap());
     ui.horizontal_wrapped(|ui| {
-        if button(ui, &mut w.buttons, "Add", tr!("Add"), chosen.is_some()) {
-            acts.push(Act::Add(chosen.unwrap().id.clone()));
+        let checking = p.dsp.vst.checking.is_some();
+        if button(ui, &mut w.buttons, "Add", tr!("Add"), chosen.is_some() || (vst_row && !checking)) {
+            acts.push(match chosen {
+                Some(c) => Act::Add(c.id.clone()),
+                None => Act::PickVst,
+            });
         }
         if button(ui, &mut w.buttons, "Remove…", tr!("Remove…"), chosen.is_some_and(|c| !c.builtin)) {
             acts.push(Act::Ask(Ask::RemoveComponent(chosen.unwrap().id.clone())));
@@ -935,6 +1220,9 @@ fn available_column(ui: &mut egui::Ui, p: &Player, pal: &Palette, w: &mut DspWin
         if button(ui, &mut w.buttons, "Open components folder", tr!("Open components folder"), true) {
             acts.push(Act::OpenFolder);
         }
+        if button(ui, &mut w.buttons, "Add VST plugin…", tr!("Add VST plugin…"), !checking && p.dsp.vst.loaded) {
+            acts.push(Act::PickVst);
+        }
     });
     if !p.dsp.problems.is_empty() {
         let text: Vec<String> = p.dsp.problems.iter().map(|(n, why)| tr!("{file}: {why}", file = n, why = tr_text(why))).collect();
@@ -943,10 +1231,12 @@ fn available_column(ui: &mut egui::Ui, p: &Player, pal: &Palette, w: &mut DspWin
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     thread_local! {
         /// The file dialogs the Manager asked for (`pick_json()`): a test never opens one.
-        pub(super) static ASKED: std::cell::RefCell<Vec<String>> = const { std::cell::RefCell::new(Vec::new()) };
+        pub(crate) static ASKED: std::cell::RefCell<Vec<String>> = const { std::cell::RefCell::new(Vec::new()) };
+        /// The files a test "chooses" in Add VST plugin…'s dialog (`pick_vst()`, 2.5).
+        pub(crate) static CHOSEN: std::cell::RefCell<Vec<String>> = const { std::cell::RefCell::new(Vec::new()) };
     }
     use super::*;
     use egui::{pos2, vec2, Event, PointerButton, Pos2};

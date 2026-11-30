@@ -6,7 +6,6 @@
 //! own (the crashing and the hanging plugin) and the rack (parameters, chunks, files checked
 //! again, the load guard).
 
-use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::time::Duration;
 
@@ -58,14 +57,24 @@ fn file_checks_state_and_texts_are_pythons() {
         assert_eq!(cpus, want_cpus);
     }
     for case in arr(&data, "check_name") {
-        assert_eq!(v::check_name(text(case, "path"), text(case, "system")), text(case, "why"), "{}", text(case, "path"));
+        assert_eq!(
+            v::check_name(text(case, "path"), text(case, "system")),
+            text(case, "why"),
+            "{}",
+            text(case, "path")
+        );
     }
     for case in arr(&data, "clean") {
         let got: Value = match case.get("state") {
             Some(state) => d::clean_state(Some(state)).to_json(),
             None => Value::Array(d::clean_vst(case.get("in")).iter().map(|e| e.to_json()).collect()),
         };
-        assert!(same(&got, case.get("out").unwrap()), "{}\n got  {}", json::dumps(case, json::Style::DEFAULT), json::dumps(&got, json::Style::DEFAULT));
+        assert!(
+            same(&got, case.get("out").unwrap()),
+            "{}\n got  {}",
+            json::dumps(case, json::Style::DEFAULT),
+            json::dumps(&got, json::Style::DEFAULT)
+        );
     }
     let t = data.get("texts").unwrap();
     assert_eq!(v::vendor_version() as i64, t.get("vendor_version").unwrap().as_i64().unwrap());
@@ -93,82 +102,12 @@ fn file_checks_state_and_texts_are_pythons() {
 
 // ------------------------------------------------------------- the plugins ---
 fn suffix() -> &'static str {
-    if cfg!(windows) {
-        ".dll"
-    } else if cfg!(target_os = "macos") {
-        ".dylib"
-    } else {
-        ".so"
-    }
-}
-
-fn which(name: &str) -> Option<PathBuf> {
-    let path = std::env::var_os("PATH")?;
-    for dir in std::env::split_paths(&path) {
-        for ext in ["", ".exe"] {
-            let p = dir.join(format!("{name}{ext}"));
-            if p.is_file() {
-                return Some(p);
-            }
-        }
-    }
-    None
-}
-
-const KINDS: [(&str, u32); 9] = [
-    ("gain", 0), ("synth", 1), ("mono", 2), ("crash", 3), ("hang", 4), ("noreplacing", 5), ("noentry", 6),
-    ("badmagic", 7), ("nan", 8),
-];
-
-/// The test plugins built into `dir` (None: no C compiler on the PATH), as tests/vst_plugins.py builds them.
-fn build(dir: &Path) -> Option<Vec<(String, String)>> {
-    let source = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../tests/vst/gain.c");
-    let cc = ["cc", "gcc", "clang"].iter().find_map(|n| which(n)).map(|p| p.to_string_lossy().into_owned());
-    let cl = if cc.is_none() && cfg!(windows) { which("cl").map(|_| "cl".to_string()) } else { None };
-    if cc.is_none() && cl.is_none() {
-        eprintln!("skipped: no C compiler (cc, gcc, clang or cl) on the PATH to build the test VST plugins");
-        return None;
-    }
-    std::fs::create_dir_all(dir).unwrap();
-    let mut out = vec![];
-    for (kind, n) in KINDS {
-        let file = dir.join(format!("{kind}{}", suffix()));
-        if !file.exists() {
-            let mut cmd = match (&cc, &cl) {
-                (_, Some(_)) => {
-                    let mut c = Command::new("cl");
-                    c.args(["/nologo", "/LD", "/O2", &format!("/DKIND={n}")]).arg(&source).arg(format!("/Fe{}", file.display()));
-                    c.arg(format!("/Fo{}", dir.join(format!("{kind}.obj")).display()));
-                    c
-                }
-                (Some(cc), None) => {
-                    let mut c = Command::new(cc);
-                    if cfg!(target_os = "macos") {
-                        c.arg("-dynamiclib");
-                    } else if cfg!(windows) {
-                        c.arg("-shared");
-                    } else {
-                        c.args(["-shared", "-fPIC"]);
-                    }
-                    c.args(["-O2", &format!("-DKIND={n}"), "-o"]).arg(&file).arg(&source);
-                    if !cfg!(windows) && !cfg!(target_os = "macos") {
-                        c.arg("-lm");
-                    }
-                    c
-                }
-                _ => unreachable!(),
-            };
-            let st = cmd.current_dir(dir).output().unwrap();
-            assert!(st.status.success(), "{}", String::from_utf8_lossy(&st.stderr));
-        }
-        out.push((kind.to_string(), file.to_string_lossy().into_owned()));
-    }
-    Some(out)
+    v::test_plugins::suffix()
 }
 
 fn plugins(name: &str) -> Option<std::collections::HashMap<String, String>> {
     let dir = std::env::temp_dir().join(format!("rhr-vst-{name}-{}", std::process::id()));
-    build(&dir).map(|v| v.into_iter().collect())
+    v::test_plugins::build(&dir)
 }
 
 /// The child of `probe()` in these tests: this test binary, running only `probe_child`.
@@ -196,13 +135,19 @@ fn every_plugin_is_checked_and_the_gain_plugin_gives_pythons_samples() {
     for (kind, path) in &p {
         let Some(want) = probes.get(kind) else { continue };
         let got = v::probe_json(path);
-        assert!(same(&got, want), "{kind}:\n got  {}\n want {}", json::dumps(&got, json::Style::DEFAULT), json::dumps(want, json::Style::DEFAULT));
+        assert!(
+            same(&got, want),
+            "{kind}:\n got  {}\n want {}",
+            json::dumps(&got, json::Style::DEFAULT),
+            json::dumps(want, json::Style::DEFAULT)
+        );
     }
     // the same samples as Python's host, for the same input and values
     let input: Vec<f32> = arr(&data, "input").iter().map(|x| x.as_f64().unwrap() as f32).collect();
     let mut plugin = v::Plugin::load(&p["gain"], 48000.0).unwrap();
     for (case, shown) in arr(&data, "process").iter().zip(arr(&data, "params")) {
-        let (value, polarity) = (case.get("value").unwrap().as_f64().unwrap(), case.get("polarity").unwrap().as_f64().unwrap());
+        let (value, polarity) =
+            (case.get("value").unwrap().as_f64().unwrap(), case.get("polarity").unwrap().as_f64().unwrap());
         plugin.set_param(0, value);
         plugin.set_param(1, polarity);
         let params = Value::Array(vec![plugin.param(0).to_json(), plugin.param(1).to_json()]);
@@ -219,8 +164,19 @@ fn every_plugin_is_checked_and_the_gain_plugin_gives_pythons_samples() {
     assert_eq!(v::encode_chunk(plugin.get_chunk().as_deref()).as_deref(), data.get("chunk").unwrap().as_str());
     // what the host told the plugin
     let told = v::program_name(&plugin);
-    for part in ["version=2400", "rate=48000", "block=512", "level=1", "process_level=2", "vendor=SU2H1",
-                 "product=Universal Music Player", "language=1", "set_rate=48000", "set_block=512", "mains=1"] {
+    for part in [
+        "version=2400",
+        "rate=48000",
+        "block=512",
+        "level=1",
+        "process_level=2",
+        "vendor=SU2H1",
+        "product=Universal Music Player",
+        "language=1",
+        "set_rate=48000",
+        "set_block=512",
+        "mains=1",
+    ] {
         assert!(told.contains(part), "{part} in {told}");
     }
     assert!(told.contains(&format!("vendor_version={}", v::vendor_version())), "{told}");
@@ -239,7 +195,10 @@ fn the_check_in_a_process_of_its_own_survives_crashing_and_hanging_plugins() {
     assert_eq!(v::probe(&p["synth"], child_command, Duration::from_secs(60)).unwrap_err(), v::INSTRUMENT);
     assert_eq!(v::probe(&p["hang"], child_command, Duration::from_secs(2)).unwrap_err(), v::hung(2));
     let gone = std::env::temp_dir().join(format!("nothing-here{}", suffix()));
-    assert_eq!(v::probe(&gone.to_string_lossy(), child_command, Duration::from_secs(5)).unwrap_err(), v::not_found(&format!("nothing-here{}", suffix())));
+    assert_eq!(
+        v::probe(&gone.to_string_lossy(), child_command, Duration::from_secs(5)).unwrap_err(),
+        v::not_found(&format!("nothing-here{}", suffix()))
+    );
 }
 
 #[test]

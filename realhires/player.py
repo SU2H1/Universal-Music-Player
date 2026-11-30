@@ -1162,6 +1162,7 @@ class Player:
         self._dsp: Optional[dspchain.Active] = None   # 2.5: the DSP chain (None: off or empty)
         self._dsp_error = ""                          # FFmpeg's words when it refused the chain
         self._vst: Optional[vsthost.Rack] = None      # 2.5: the VST plugins (None: off)
+        self._vst_key: Optional[tuple] = None         # the rack and its version when it was given
         # 2.5: ReplayGain, resampling, the output format and dither (the settings' defaults)
         self._rg: Tuple[str, float, bool] = (rg_mod.OFF, 0.0, True)
         self._rg_token = 0                     # bumped by every change of `_rg`
@@ -1377,9 +1378,13 @@ class Player:
         """2.5 (11c): the VST plugins (a `vsthost.Rack`; None: off), which process the
         decoded blocks in the decode thread after FFmpeg's chain.  The app calls this after
         every change of the plugins (one switched on or off, moved, set): heard at once, as
-        a change of the equalizer is (the song restarts at the position heard)."""
+        a change of the equalizer is (the song restarts at the position heard); the same
+        rack unchanged (`Rack.version`) restarts nothing."""
+        key = (id(rack), rack.version) if rack is not None else None
         with self._lock:
-            self._vst = rack
+            if key == self._vst_key and rack is self._vst:
+                return
+            self._vst, self._vst_key = rack, key
             seg = self._current_seg()
             if seg is None or not self._active or not seg.info.rate:
                 return

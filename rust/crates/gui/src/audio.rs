@@ -44,8 +44,13 @@
 //! equalizer), and natively in the callback as before otherwise.  A change of the chain,
 //! or of the equalizer while the chain is on, restarts the song at its position once the
 //! changes stop for `RESTART_DELAY` (`poll()`).  A chain FFmpeg refuses plays the song
-//! without it and says why (`OutputInfo::dsp_error`).  The VST plugins of item 11c will
-//! run after the chain, in the decoder thread, before the volume.
+//! without it and says why (`OutputInfo::dsp_error`).
+//!
+//! The VST plugins (2.5, item 11c): `set_vst()` takes the app's `realhires::vsthost::Rack`;
+//! the plugins that are on process each decoded block in the decoder thread, after FFmpeg's
+//! chain and before the callback's volume and dither (`decode_from()`).  While one is on, the
+//! equalizer runs in FFmpeg (as for the DSP chain), so that it comes before them, and the
+//! samples count as changed (dither for an integer device; the Bit-perfect line names them).
 //!
 //! Writing the songs it plays (2.5): FFmpeg keeps the song it decodes open while it
 //! waits for the buffer to empty (a paused song: for as long as it is paused), and the
@@ -72,6 +77,7 @@ use realhires::dither::{self, Dither};
 use realhires::dspchain::{self, Active};
 use realhires::eq::{EqProcessor, EqState};
 use realhires::replaygain::{self, Applied, Measured, TagGain};
+use realhires::vsthost::{self, Rack};
 use realhires::probe::{command, tool};
 use realhires::{n_, tr};
 
@@ -257,6 +263,8 @@ pub(crate) struct Shared {
     heard_eq_ffmpeg: AtomicBool,
     /// 2.5: the DSP chain, and what FFmpeg said when it refused it
     dsp: Mutex<DspSlot>,
+    /// 2.5 (11c): the VST plugins (None: off)
+    vst: Mutex<Option<Arc<Rack>>>,
     /// bumped by every change of the ReplayGain settings
     rg_version: AtomicU64,
     regains: Mutex<Regains>,
@@ -468,6 +476,12 @@ impl Shared {
 
     fn segment(&self, id: u64) -> Option<Segment> {
         self.segments.lock().unwrap().iter().find(|s| s.id == id).cloned()
+    }
+
+    /// 2.5 (11c): the VST plugins that process the songs (None: off, or none is on and loaded).
+    fn vst_used(&self) -> Option<Arc<Rack>> {
+        let rack = self.vst.lock().unwrap().clone()?;
+        rack.active().then_some(rack)
     }
 }
 
@@ -760,23 +774,25 @@ pub struct Stages {
     pub eq: Option<String>,
     /// 2.5: the DSP chain's filter text (`dspchain::Active::filter()`)
     pub dsp: Option<String>,
+    /// 2.5 (11c): VST plugins process the decoded samples (outside FFmpeg)
+    pub vst: bool,
 }
 
 impl Stages {
     /// The stages of a song without ReplayGain, at the default quality.
     #[cfg_attr(not(test), allow(dead_code))]
     pub fn plain(song_rate: u32, out_rate: u32, mono: bool, native: bool) -> Stages {
-        Stages { mono, song_rate, out_rate, native, gain: None, quality: audioout::DEFAULT_QUALITY.into(), eq: None, dsp: None }
+        Stages { mono, song_rate, out_rate, native, gain: None, quality: audioout::DEFAULT_QUALITY.into(), eq: None, dsp: None, vst: false }
     }
 
     fn resampled(&self) -> bool {
         !self.native && self.song_rate != 0 && self.song_rate != self.out_rate
     }
 
-    /// Whether FFmpeg's chain changes the song's samples (ReplayGain, the resampler, the
-    /// equalizer or the DSP chain; a mono song's copy to both channels does not).
+    /// Whether the song's samples are changed on their way (ReplayGain, the resampler, the
+    /// equalizer, the DSP chain or the VST plugins; a mono song's copy to both channels is not).
     pub fn changes(&self) -> bool {
-        replaygain::changes(self.gain.as_ref()) || self.resampled() || self.eq.is_some() || self.dsp.is_some()
+        replaygain::changes(self.gain.as_ref()) || self.resampled() || self.eq.is_some() || self.dsp.is_some() || self.vst
     }
 }
 
@@ -790,7 +806,7 @@ impl Stages {
 ///    (`render()`/`render_ints()`), except while the DSP chain is on: then it runs
 ///    here (`Stages::eq`, `dspchain::eq_filter()`), before the chain;
 /// 5. the DSP chain (2.5 item 11a, `Stages::dsp`);
-/// 6. (item 11c: the VST plugins come after the chain, in the decoder thread.)
+/// 6. (item 11c: the VST plugins come after the chain, in the decoder thread: `decode_from()`.)
 ///
 /// The output conversion follows outside FFmpeg's filters: `decode_args_for()` asks for
 /// 32-bit float stereo, and the callback applies the volume and, for an integer
@@ -858,11 +874,12 @@ impl Job {
         // taken before the settings: a ReplayGain change in between is seen as one (`Engine::poll`)
         let version = shared.rg_version.load(Ordering::SeqCst);
         let quality = shared.settings.lock().unwrap().quality.clone();
-        // 2.5: the DSP chain, and the equalizer before it in FFmpeg while it is on
+        // 2.5: the DSP chain, and the equalizer before it in FFmpeg while it (or a VST plugin) is on
         let dsp = shared.dsp.lock().unwrap().used().and_then(|a| a.filter(self.seg.rate as f64));
-        let eq = match &dsp {
-            Some(_) => dspchain::eq_filter(&shared.eq.lock().unwrap().1, self.seg.rate as f64),
-            None => None,
+        let vst = shared.vst_used().is_some();
+        let eq = match dsp.is_some() || vst {
+            true => dspchain::eq_filter(&shared.eq.lock().unwrap().1, self.seg.rate as f64),
+            false => None,
         };
         let st = Stages {
             mono: self.mono,
@@ -873,6 +890,7 @@ impl Job {
             quality,
             eq,
             dsp,
+            vst,
         };
         let format = self.key.1;
         // an integer device: only a song whose own integers fit its format stays exact; a 24-bit song on a
@@ -881,7 +899,7 @@ impl Job {
         self.seg.gain = st.gain.clone();
         self.seg.changed = st.changes() || misfit;
         self.seg.rg_version = Some(version);
-        self.seg.eq_ffmpeg = st.dsp.is_some();
+        self.seg.eq_ffmpeg = st.dsp.is_some() || st.vst;
         if let Some(seg) = shared.segments.lock().unwrap().iter_mut().find(|s| s.id == self.seg.id) {
             seg.gain = self.seg.gain.clone();
             seg.changed = self.seg.changed;
@@ -1009,6 +1027,11 @@ fn decode_from(
                 skip -= drop;
             }
             let frames = samples.len() / CHANNELS;
+            // 2.5 (11c): the VST plugins, after FFmpeg's chain (never for a generation no longer wanted)
+            let rack = shared.vst.lock().unwrap().clone();
+            if let Some(rack) = rack.filter(|_| frames > 0 && shared.buf.lock().unwrap().gen == gen) {
+                rack.process(&mut samples, job.seg.rate as f64);
+            }
             if frames > 0 {
                 decoded += frames;
                 let mut buf = shared.buf.lock().unwrap();
@@ -1275,6 +1298,8 @@ pub struct Engine {
     /// 2.5: when the song playing restarts at its position for a change of the DSP chain
     /// (or of the equalizer while it runs in FFmpeg); `poll()` does it
     restart_due: Option<Instant>,
+    /// 2.5 (11c): the VST rack the engine was given and its version then (`set_vst()`)
+    vst_key: Option<(usize, u64)>,
 }
 
 fn null_backend() -> bool {
@@ -1369,6 +1394,7 @@ impl Engine {
             heard_changed: AtomicBool::new(false),
             heard_eq_ffmpeg: AtomicBool::new(false),
             dsp: Mutex::new(DspSlot::default()),
+            vst: Mutex::new(None),
             rg_version: AtomicU64::new(0),
             regains: Mutex::new(Regains::default()),
             files: Mutex::new(Files::default()),
@@ -1394,6 +1420,7 @@ impl Engine {
             current: None,
             release_hook,
             restart_due: None,
+            vst_key: None,
         }
     }
 
@@ -1483,8 +1510,8 @@ impl Engine {
             eq.0 += 1;
             eq.1 = state.clone();
         }
-        // 2.5: while the DSP chain is on, FFmpeg runs the equalizer: heard at once (FFmpeg restarts)
-        if self.shared.dsp.lock().unwrap().used().is_some() {
+        // 2.5: while the DSP chain or a VST plugin is on, FFmpeg runs the equalizer: heard at once (FFmpeg restarts)
+        if self.shared.dsp.lock().unwrap().used().is_some() || self.shared.vst_used().is_some() {
             self.restart_soon();
         }
     }
@@ -1506,6 +1533,26 @@ impl Engine {
         if was || self.shared.dsp.lock().unwrap().used().is_some() {
             self.restart_soon();
         }
+    }
+
+    /// 2.5 (11c): the VST plugins (the app's rack; None: off).  The app calls this after every
+    /// change of the plugins (one switched on or off, moved, set): heard at once, as a change
+    /// of the DSP chain is (the song restarts at its position).
+    pub fn set_vst(&mut self, rack: Option<Arc<Rack>>) {
+        // (the same rack unchanged restarts nothing)
+        let key = rack.as_ref().map(|r| (Arc::as_ptr(r) as usize, r.version()));
+        if key == self.vst_key {
+            return;
+        }
+        self.vst_key = key;
+        *self.shared.vst.lock().unwrap() = rack;
+        self.restart_soon();
+    }
+
+    /// Tests: whether the engine has the VST plugins now.
+    #[cfg(test)]
+    pub fn vst_rack(&self) -> Option<Arc<Rack>> {
+        self.shared.vst.lock().unwrap().clone()
     }
 
     /// What FFmpeg said when it refused the DSP chain ("" when it did not).
@@ -1821,9 +1868,11 @@ impl Engine {
                     let eq = self.shared.eq.lock().unwrap().1.clone();
                     let eq_on = EqProcessor::new(&eq, s.rate as f64, CHANNELS).is_active();
                     let dsp_on = self.shared.dsp.lock().unwrap().used().is_some();
+                    let vst = self.shared.vst.lock().unwrap().clone().map(|r| r.active_names()).unwrap_or_default();
                     let more = [
                         if replaygain::changes(gain.as_ref()) { replaygain::CHANGES.to_string() } else { String::new() },
                         if dsp_on { dspchain::DSP_ON.to_string() } else { String::new() }, // 2.5: the DSP chain
+                        vsthost::on_text(&vst),                                                  // 2.5: VST
                         audioout::fixed_reason(s.song.rate, s.rate, fixed),
                     ];
                     audioout::status(Some(&s.song), s.plan.as_ref(), bp.access(), &bp.label, true, eq_on, &more)
@@ -2907,6 +2956,115 @@ pub(crate) mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
+    /// 2.5 (11c): the test gain plugin as a rack (Gain at `value`), or None without a C compiler.
+    fn gain_rack(dir: &std::path::Path, value: f64) -> Option<(Arc<Rack>, String)> {
+        let plugins = vsthost::test_plugins::build(&dir.join("vst"))?;
+        let path = plugins["gain"].clone();
+        let info = vsthost::probe_here(&path).unwrap();
+        let rack = Arc::new(Rack::new(Box::new(|_: &str| Err("not checked again in this test".into()))));
+        rack.add(&path, &info).unwrap();
+        rack.set_param(0, 0, value);
+        Some((rack, path))
+    }
+
+    /// The factor of the test gain plugin for a Gain value (−24..+12 dB), as the plugin works it out.
+    fn plugin_gain(value: f64) -> f32 {
+        10f64.powf((-24.0 + 36.0 * (value as f32) as f64) / 20.0) as f32
+    }
+
+    #[test]
+    fn vst_plugins_run_after_the_chain_stay_loaded_and_dither_with_bit_perfect() {
+        let dir = std::env::temp_dir().join(format!("rhr-vst-engine-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let Some((rack, _)) = gain_rack(&dir, 0.9) else { return };
+        let a = noise(&dir, "a.flac", 0.8, 44_100, 16, 2);
+        let b = noise(&dir, "b.flac", 0.4, 44_100, 24, 2);
+        let mut e = Engine::manual();
+        e.set_gain(1.0);
+        // after the chain (a limiter, then +8.4 dB: the peaks pass the limit), sample for sample
+        let limiter = chain_of(&[("limiter", &[("limit", -12.0)])]).unwrap();
+        e.set_dsp(Some(limiter.clone()));
+        e.set_vst(Some(rack.clone()));
+        e.play(&a, 0.0, song_of_file(&a));
+        let (got, events) = pull_floats_until_end(&mut e, 777);
+        assert!(events.iter().any(|x| matches!(x, Event::Ended { chained: false, .. })), "{events:?}");
+        let g = plugin_gain(0.9);
+        let want: Vec<f32> = ffmpeg_floats_through(&a, &limiter.filter(44_100.0).unwrap()).iter().map(|x| x * g).collect();
+        assert_eq!(&got[..want.len()], &want[..], "not the chain's samples through the plugin");
+        assert!(got.iter().any(|x| x.abs() > 0.37), "the plugin ran before the limiter");
+        // the same as Python's host gives: the plugin multiplies FFmpeg's floats (tests/test_vst_25.py)
+        // without the chain, with the equalizer: the equalizer runs in FFmpeg, before the plugin
+        e.set_dsp(None);
+        let mut eq = EqState::default();
+        eq.enabled = true;
+        eq.graphic_enabled = true;
+        eq.apply_preset("Rock");
+        e.set_eq(&eq);
+        e.play(&a, 0.0, song_of_file(&a));
+        let (got, _) = pull_floats_until_end(&mut e, 777);
+        let af = format!("aformat=sample_fmts=dbl,{}", dspchain::eq_filter(&eq, 44_100.0).unwrap());
+        let want: Vec<f32> = ffmpeg_floats_through(&a, &af).iter().map(|x| x * g).collect();
+        assert_eq!(&got[..want.len()], &want[..], "the equalizer did not run before the plugin");
+        e.set_eq(&EqState::default());
+        // two songs gaplessly, through the same plugin (never loaded again; the first one longer
+        // than the buffer, so its decoder is still at work when the next is set); a change restarts at once
+        let long = noise(&dir, "long.flac", 2.5, 44_100, 16, 2);
+        e.play(&long, 0.0, song_of_file(&long));
+        e.set_next(Some((&b, song_of_file(&b))));
+        let (both, events) = pull_until(&mut e, 999, |ev| ev.iter().any(|x| matches!(x, Event::Ended { path, .. } if *path == b)));
+        assert!(events.iter().any(|x| matches!(x, Event::Ended { path, chained: true, .. } if *path == long)), "{events:?}");
+        let mut want: Vec<f32> = ffmpeg_floats(&long).iter().map(|x| x * g).collect();
+        want.extend(ffmpeg_floats(&b).iter().map(|x| x * g));
+        assert_eq!(&both[..want.len()], &want[..]);
+        e.set_vst(Some(rack.clone()));
+        assert!(!e.restart_pending(), "the same rack unchanged restarts nothing");
+        e.play(&a, 0.0, song_of_file(&a));
+        let _ = pull_until(&mut e, 4410, |_| true);
+        rack.set_param(0, 0, 2.0 / 3.0);
+        e.set_vst(Some(rack.clone()));
+        assert!(e.restart_pending());
+        std::thread::sleep(RESTART_DELAY + Duration::from_millis(20));
+        e.poll();
+        let pos = e.position().unwrap();
+        let (after, _) = pull_until(&mut e, 2000, |_| true);
+        let plain = ffmpeg_floats(&a);
+        let at = (pos * 44_100.0).round() as usize * 2;
+        assert!(after[..4000].iter().zip(&plain[at..at + 4000]).all(|(x, y)| (x - y).abs() < 1e-6), "the change was not heard at once");
+        // a song at 48 kHz: the plugin is told the rate (suspended, resumed), not loaded again
+        let c = noise(&dir, "c.flac", 0.3, 48_000, 16, 2);
+        e.play(&c, 0.0, song_of_file(&c));
+        let _ = pull_floats_until_end(&mut e, 777);
+        let told = vsthost::with_plugin(&rack, 0, vsthost::program_name).unwrap();
+        assert!(told.contains("set_rate=48000") && told.contains("mains=1"), "{told}");
+        // bit-perfect: applied, with dither for the integer device, and the Bit-perfect line names it
+        let path = noise(&dir, "d16.flac", 0.6, 44_100, 16, 2);
+        rack.set_param(0, 0, 0.5);
+        e.set_vst(Some(rack.clone()));
+        e.set_bit_perfect(true);
+        e.play(&path, 0.0, song_of_file(&path));
+        let (ints, _) = pull_ints_until_end(&mut e, 999);
+        let g = plugin_gain(0.5);
+        let reference: Vec<f64> = ffmpeg_floats(&path).iter().map(|x| (x * g) as f64 * 32768.0).collect();
+        assert_eq!(e.info().unwrap().sample_format, Format::I16);
+        let worst = ints.iter().zip(&reference).map(|(i, r)| (*i as f64 - r).abs()).fold(0.0, f64::max);
+        assert!(worst < 1.5, "more than the dither: {worst}");
+        let moved = ints.iter().zip(&reference).filter(|(i, r)| **i as f64 != r.round_ties_even()).count();
+        let share = moved as f64 / reference.len() as f64;
+        assert!((0.2..0.7).contains(&share), "the changed samples were not dithered: {share}");
+        e.play(&path, 0.0, song_of_file(&path));
+        wait_ready(&e, 2500);
+        let _ = e.pull_ints(500);
+        assert_eq!(e.info().unwrap().bit_perfect, "No: VST plugins are on (Test Gain), so the samples are changed. The device still runs at 44.1 kHz.");
+        // switched off: the file's own integers again
+        rack.set_on(0, false);
+        e.set_vst(None);
+        e.play(&path, 0.0, song_of_file(&path));
+        let (ints, _) = pull_ints_until_end(&mut e, 999);
+        let want = ffmpeg_ints(&path, 16);
+        assert_eq!(&ints[..want.len()], &want[..]);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
     #[test]
     fn bit_perfect_with_the_equalizer_on_applies_it_with_dither() {
         // 2.3: the equalizer is no longer bypassed: the device keeps the song's rate and its
@@ -3182,7 +3340,7 @@ pub(crate) mod tests {
         assert_eq!(&got[..want.len()], &want[..], "the album's level on both sides of the join");
 
         // the chain: ReplayGain first, then the copy of a mono song and the resampler
-        let st = Stages { mono: true, song_rate: 44_100, out_rate: 48_000, native: false, gain: e.gain_for(&plain), quality: "Very high".into(), eq: None, dsp: None };
+        let st = Stages { mono: true, song_rate: 44_100, out_rate: 48_000, native: false, gain: e.gain_for(&plain), quality: "Very high".into(), eq: None, dsp: None, vst: false };
         let chain = filter_chain(&st);
         assert_eq!(chain[0], format!("volume={gain:.2}dB:precision=double"));
         assert_eq!(chain[1], "pan=stereo|c0=c0|c1=c0");

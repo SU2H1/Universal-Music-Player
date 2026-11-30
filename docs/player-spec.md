@@ -1508,6 +1508,33 @@ is native code, adding one asks: "A VST plugin is a program. Only add plugins yo
 Tests build a small gain plugin from C (`tests/vst/`) where a C compiler is present and check both hosts sample for
 sample. "VST is a trademark of Steinberg Media Technologies GmbH" is stated in the README and About.
 
+Settled while building (11c): the host is our own code against the ABI (`realhires/vsthost.py` with `ctypes`,
+`rust/crates/core/src/vsthost.rs` with `libloading`, which was already in the lock file); both answer the plugin's
+questions alike (VST version 2400, the rate, the block size `BLOCK_FRAMES` 512, the process level: 2 while processing,
+1 otherwise, vendor "SU2H1", product "Universal Music Player", the app's version as 2500, English) and 0 to the rest.
+The check (`probe()`) runs the app's own program with `--vst-probe PLUGIN ANSWER.json` (the frozen Python app through
+`gui.main()`, Python from source as `python -m realhires.vsthost`, the Rust app through `main.rs`), which writes its
+answer to the file (a windowed program may have no standard output); before loading anything it checks the name
+(`.dll`/`.so`/`.vst`/`.dylib`; `.vst3` is refused with its own sentence) and the first bytes (`check_binary()`: a
+library of another system, or for another processor, "This plugin is made for 32-bit x86, but the player runs on 64-bit
+x86 (x64)…"), then the entry point, the 'VstP' mark, an effect (not the synth flag or the synth, generator or shell
+category), at least two inputs and outputs (more are fed silence and left out), `processReplacing`, at most 100,000
+parameters, and finite samples for 2,048 frames of noise; it is refused after `PROBE_TIMEOUT_S` 30 s. A check is never
+needed again unless the plugin's file changes: its size and time are kept (`stamp`), and a changed file is checked
+again before it is loaded. A start that crashed while loading the plugins (the file `vst-loading` beside player.json is
+still there) switches them off and loads none; each is loaded when it is switched on again, and the DSP Manager says
+why. Plugins are listed in Active after the chain entries (a "VST plugins" heading in egui), move only among themselves
+(they always run after the chain), and have a "VST plugins" group in Available whose only row, Add VST plugin…, shows
+the note (VST 2.4 effects only, 64-bit, no VST3, no instruments, no plugin windows); Add VST plugin… is also a button.
+The question comes after the file is chosen (with its name); in egui it is a row inside the Manager. "DSP on" switches
+the plugins too, and Playback info's DSP row counts them. A plugin's parameters are sliders 0…1 with its own name and
+"display label" text (never translated), Reset gives the values it had when it was loaded, and its chunk (when it keeps
+one) is restored before its parameter values. A change of the plugins restarts the song at its position after 80 ms,
+as the equalizer does; the same rack unchanged restarts nothing (`Rack.version`). While a plugin is on, the Rust app
+runs the equalizer in FFmpeg, so that it comes before the plugins. A plugin's output that is not a number becomes 0.
+Plugin libraries are never unloaded while the app runs. Not verified here: loading Windows `.dll` and macOS `.vst`
+plugins (only CI's runners can), real third-party plugins, and the frozen packages' `--vst-probe`.
+
 **11d. Tag tools.** Core `realhires/tagformat.py` / `tagformat.rs` (vectors): a small pattern language,
 `%title%`, `%artist%`, `%album%`, `%album artist%`, `%track%`, `%disc%`, `%year%`, `%genre%`, `%composer%`,
 `%filename%`, `%folder%`, and the functions `$upper(x)`, `$lower(x)`, `$caps(x)` (the first letter of each word),

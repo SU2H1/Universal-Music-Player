@@ -38,6 +38,7 @@ mod tabs;
 mod tagtools;
 mod taskbar;
 mod upnext;
+mod vstwin;
 mod web;
 mod work;
 
@@ -67,6 +68,10 @@ fn icon() -> Option<egui::IconData> {
 
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
+    // 2.5 (11c): the app checks a VST plugin in a process of its own (`vstwin::probe_command()`)
+    if args.first().map(String::as_str) == Some(realhires::vsthost::PROBE_ARG) {
+        std::process::exit(realhires::vsthost::probe_main(&args[1..]));
+    }
     if args.iter().any(|a| a == "--version") {
         println!("universal-music-player {}", realhires::VERSION);
         return;

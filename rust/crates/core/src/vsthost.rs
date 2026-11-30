@@ -95,7 +95,8 @@ pub const TRADEMARK: &str = "VST is a trademark of Steinberg Media Technologies 
 pub const NOTE: &str = "VST 2.4 effect plugins can be added (64-bit, for this computer's processor); they run after the DSP chain, in their order. VST3 plugins and instruments are not supported, and a plugin's own window is not opened: its settings are shown here.";
 pub const VST3: &str = "VST3 plugins are not supported: the player can use VST 2 effect plugins only.";
 pub const WRONG_FILE_WINDOWS: &str = "This is not a VST plugin file: on Windows a VST 2 plugin is a .dll file.";
-pub const WRONG_FILE_MACOS: &str = "This is not a VST plugin file: on macOS a VST 2 plugin is a .vst bundle or a .dylib file.";
+pub const WRONG_FILE_MACOS: &str =
+    "This is not a VST plugin file: on macOS a VST 2 plugin is a .vst bundle or a .dylib file.";
 pub const WRONG_FILE_LINUX: &str = "This is not a VST plugin file: on Linux a VST 2 plugin is a .so file.";
 pub const NO_BUNDLE_BINARY: &str = "This .vst bundle holds no plugin program.";
 pub const NO_ENTRY: &str = "This file is not a VST 2 plugin: it has no VSTPluginMain entry point.";
@@ -123,7 +124,9 @@ pub fn load_failed(error: &str) -> String {
     format!("The plugin could not be loaded: {error}")
 }
 pub fn channels(inputs: i32, outputs: i32) -> String {
-    format!("The player needs an effect with stereo input and output, but this plugin has {inputs} in and {outputs} out.")
+    format!(
+        "The player needs an effect with stereo input and output, but this plugin has {inputs} in and {outputs} out."
+    )
 }
 pub fn broken_params(count: i32) -> String {
     format!("This plugin says it has {count} parameters, which no plugin has.")
@@ -150,8 +153,25 @@ pub fn on_text(names: &[String]) -> String {
 }
 /// Every fixed text (Python's `FIXED_MESSAGES`, in its order).
 pub const FIXED_MESSAGES: [&str; 19] = [
-    QUESTION, TRADEMARK, NOTE, VST3, NO_BUNDLE_BINARY, NO_ENTRY, NO_EFFECT, BAD_MAGIC, INSTRUMENT, SHELL, NO_REPLACING,
-    BAD_SAMPLES, CRASHED, NO_ANSWER, TOO_MANY, GUARD_OFF, WRONG_FILE_WINDOWS, WRONG_FILE_MACOS, WRONG_FILE_LINUX,
+    QUESTION,
+    TRADEMARK,
+    NOTE,
+    VST3,
+    NO_BUNDLE_BINARY,
+    NO_ENTRY,
+    NO_EFFECT,
+    BAD_MAGIC,
+    INSTRUMENT,
+    SHELL,
+    NO_REPLACING,
+    BAD_SAMPLES,
+    CRASHED,
+    NO_ANSWER,
+    TOO_MANY,
+    GUARD_OFF,
+    WRONG_FILE_WINDOWS,
+    WRONG_FILE_MACOS,
+    WRONG_FILE_LINUX,
 ];
 
 pub fn system_name(system: &str) -> &str {
@@ -358,7 +378,10 @@ pub fn bundle_binary(path: &str) -> Result<String, String> {
     }
     let mut files: Vec<String> = std::fs::read_dir(&macos)
         .map(|rd| {
-            rd.filter_map(|e| e.ok()).filter(|e| e.path().is_file()).map(|e| e.file_name().to_string_lossy().into_owned()).collect()
+            rd.filter_map(|e| e.ok())
+                .filter(|e| e.path().is_file())
+                .map(|e| e.file_name().to_string_lossy().into_owned())
+                .collect()
         })
         .unwrap_or_default();
     files.sort();
@@ -473,7 +496,14 @@ unsafe fn copy_text(ptr: *mut c_void, text: &str, room: usize) {
     std::ptr::copy_nonoverlapping(bytes.as_ptr(), ptr as *mut u8, bytes.len());
 }
 
-extern "C" fn host_callback(effect: *mut AEffect, opcode: i32, _index: i32, _value: isize, ptr: *mut c_void, _opt: f32) -> isize {
+extern "C" fn host_callback(
+    effect: *mut AEffect,
+    opcode: i32,
+    _index: i32,
+    _value: isize,
+    ptr: *mut c_void,
+    _opt: f32,
+) -> isize {
     let rate = unsafe {
         if effect.is_null() || (*effect).host_1 == 0 {
             PROBE_RATE
@@ -562,7 +592,12 @@ impl ParamInfo {
 
     /// The value as the plugin writes it ("-6.0 dB"), else as a percentage.
     pub fn value_text(&self) -> String {
-        let text = [self.display.as_str(), self.label.as_str()].iter().filter(|x| !x.is_empty()).copied().collect::<Vec<_>>().join(" ");
+        let text = [self.display.as_str(), self.label.as_str()]
+            .iter()
+            .filter(|x| !x.is_empty())
+            .copied()
+            .collect::<Vec<_>>()
+            .join(" ");
         if text.is_empty() {
             format!("{} %", (self.value * 100.0).round() as i64)
         } else {
@@ -690,7 +725,8 @@ impl Plugin {
         if unsafe { (*effect).magic } != MAGIC {
             return Err(BAD_MAGIC.into());
         }
-        let host: &'static HostData = Box::leak(Box::new(HostData { rate_bits: std::sync::atomic::AtomicU64::new(rate.to_bits()) }));
+        let host: &'static HostData =
+            Box::leak(Box::new(HostData { rate_bits: std::sync::atomic::AtomicU64::new(rate.to_bits()) }));
         unsafe { (*effect).host_1 = host as *const HostData as isize };
         let (n_in, n_out) = unsafe { ((*effect).num_inputs.max(0) as usize, (*effect).num_outputs.max(0) as usize) };
         let mut p = Plugin {
@@ -1034,7 +1070,12 @@ pub fn probe(path: &str, command: impl FnOnce(&str, &str) -> Command, timeout: D
         };
         match Info::from_json(&data) {
             Some(info) => Ok(info),
-            None => Err(data.get("reason").and_then(|r| r.as_str()).filter(|r| !r.is_empty()).unwrap_or(NO_ANSWER).to_string()),
+            None => Err(data
+                .get("reason")
+                .and_then(|r| r.as_str())
+                .filter(|r| !r.is_empty())
+                .unwrap_or(NO_ANSWER)
+                .to_string()),
         }
     })();
     let _ = std::fs::remove_file(&answer);
@@ -1187,7 +1228,8 @@ impl Rack {
     }
 
     fn load_slot(&self, mut entry: VstEntry, rate: f64) -> Slot {
-        let fail = |entry: VstEntry, error: String| Slot { entry, plugin: None, error, defaults: vec![], waiting: false };
+        let fail =
+            |entry: VstEntry, error: String| Slot { entry, plugin: None, error, defaults: vec![], waiting: false };
         if !Path::new(&entry.path).exists() {
             let why = not_found(&file_name(&entry.path));
             return fail(entry, why);
@@ -1434,4 +1476,101 @@ pub fn program_name(plugin: &Plugin) -> String {
 pub fn with_plugin<T>(rack: &Rack, i: usize, f: impl FnOnce(&Plugin) -> T) -> Option<T> {
     let inner = rack.inner.lock().unwrap();
     inner.slots.get(i).and_then(|s| s.plugin.as_ref()).map(f)
+}
+
+/// The test plugins of `tests/vst/gain.c`, built with the C compiler on the PATH (cc, gcc or
+/// clang; cl on Windows), as `tests/vst_plugins.py` builds them: for the tests of both crates.
+pub mod test_plugins {
+    use std::collections::HashMap;
+    use std::path::{Path, PathBuf};
+    use std::process::Command;
+
+    pub const KINDS: [(&str, u32); 9] = [
+        ("gain", 0),
+        ("synth", 1),
+        ("mono", 2),
+        ("crash", 3),
+        ("hang", 4),
+        ("noreplacing", 5),
+        ("noentry", 6),
+        ("badmagic", 7),
+        ("nan", 8),
+    ];
+    pub const NO_COMPILER: &str = "no C compiler (cc, gcc, clang or cl) on the PATH to build the test VST plugins";
+
+    pub fn suffix() -> &'static str {
+        if cfg!(windows) {
+            ".dll"
+        } else if cfg!(target_os = "macos") {
+            ".dylib"
+        } else {
+            ".so"
+        }
+    }
+
+    fn which(name: &str) -> Option<PathBuf> {
+        let path = std::env::var_os("PATH")?;
+        for dir in std::env::split_paths(&path) {
+            for ext in ["", ".exe"] {
+                let p = dir.join(format!("{name}{ext}"));
+                if p.is_file() {
+                    return Some(p);
+                }
+            }
+        }
+        None
+    }
+
+    /// The source, found from this crate's folder (the repository's `tests/vst/gain.c`).
+    pub fn source() -> PathBuf {
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../tests/vst/gain.c")
+    }
+
+    /// Every test plugin built into `dir` (kind → file), or None without a compiler.
+    pub fn build(dir: &Path) -> Option<HashMap<String, String>> {
+        let source = source();
+        let cc = ["cc", "gcc", "clang"].iter().find_map(|n| which(n)).map(|p| p.to_string_lossy().into_owned());
+        let cl = if cc.is_none() && cfg!(windows) { which("cl").map(|_| "cl".to_string()) } else { None };
+        if cc.is_none() && cl.is_none() {
+            eprintln!("skipped: {NO_COMPILER}");
+            return None;
+        }
+        std::fs::create_dir_all(dir).ok()?;
+        let mut out = HashMap::new();
+        for (kind, n) in KINDS {
+            let file = dir.join(format!("{kind}{}", suffix()));
+            if !file.exists() {
+                let mut cmd = match (&cc, &cl) {
+                    (_, Some(_)) => {
+                        let mut c = Command::new("cl");
+                        c.args(["/nologo", "/LD", "/O2", &format!("/DKIND={n}")])
+                            .arg(&source)
+                            .arg(format!("/Fe{}", file.display()));
+                        c.arg(format!("/Fo{}", dir.join(format!("{kind}.obj")).display()));
+                        c
+                    }
+                    (Some(cc), None) => {
+                        let mut c = Command::new(cc);
+                        if cfg!(target_os = "macos") {
+                            c.arg("-dynamiclib");
+                        } else if cfg!(windows) {
+                            c.arg("-shared");
+                        } else {
+                            c.args(["-shared", "-fPIC"]);
+                        }
+                        c.args(["-O2", &format!("-DKIND={n}"), "-o"]).arg(&file).arg(&source);
+                        if !cfg!(windows) && !cfg!(target_os = "macos") {
+                            c.arg("-lm");
+                        }
+                        c
+                    }
+                    _ => return None,
+                };
+                let st = cmd.current_dir(dir).output().ok()?;
+                assert!(st.status.success(), "{}", String::from_utf8_lossy(&st.stderr));
+            }
+            out.insert(kind.to_string(), file.to_string_lossy().into_owned());
+        }
+        Some(out)
+    }
 }

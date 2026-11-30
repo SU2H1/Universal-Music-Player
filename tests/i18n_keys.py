@@ -49,6 +49,7 @@ PY_FILES += ["realhires/player_tagtools.py"]  # 2.5: Tag Tools
 PY_FILES += ["realhires/taskbar.py"]  # 2.5: the Windows taskbar's tooltips (the playback bar's)
 PY_FILES += ["realhires/player_dsp.py"]  # 2.5: the DSP Manager
 PY_FILES += ["realhires/player_layout.py"]  # 2.5: a layout of your own
+PY_FILES += ["realhires/player_vst.py"]  # 2.5: VST plugins
 RUST_DIR = "rust/crates/gui/src"
 TR_NAMES = {"tr", "N_"}
 CATALOG = os.path.join(ROOT, "realhires", "assets", "lang", "ja.json")
@@ -236,6 +237,11 @@ def core_keys() -> Dict[str, List[str]]:
     add(layout_mod.START_LAST_LABEL, "layout.START_LAST_LABEL")
     for v in layout_mod.FIXED_MESSAGES:
         add(v, "layout.FIXED_MESSAGES")
+    # 2.5 (11c): the VST adapter's fixed sentences (those with values are patterns)
+    from realhires import vsthost
+
+    for v in vsthost.FIXED_MESSAGES:
+        add(v, "vsthost.FIXED_MESSAGES")
     for name in i18n.PLACEHOLDER_NAMES:
         add(name, "i18n.PLACEHOLDER_NAMES")
     for v in i18n.VERDICT_NAMES:
