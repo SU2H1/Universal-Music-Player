@@ -127,3 +127,52 @@ pure part (button states, tooltips, icon pixels, decoding the message) that is t
 Windows-only part, which must fail silently. Neither can be run on Linux: check the Rust part with `cargo check
 --target x86_64-pc-windows-gnu` if possible, and write Windows-only tests that CI's Windows runner runs (attach to a
 real window, send the button messages, check the callbacks). Reuse the playback bar's existing tooltip texts.
+
+## Progress of the session that continued on 2026-11-30 (branch `claude/tender-volta-n6x67y-2.5` of SU2H1/Universal-Music-Player, PR #10)
+
+### CI fixes (package 1)
+- Rust `Player::update_library()` dropped a request made while an update ran; it now sets `lib_again` and runs again
+  when the update ends (Python's `lib_again`). Test `player::tests::an_update_asked_for_while_one_runs_runs_afterwards`.
+- Tk jacket test: the turn is checked right after the press/release (before Tk runs anything else).
+- Rust quality tooltip test helper skips texts already on the page (linux-arm64 took Details' row for the tooltip).
+- The Rust jacket test reports the cover window's summary first; on Windows it said "Could not change the cover of
+  07 Song Number 7.flac: Access is denied. (os error 5)": the paused current song's FFmpeg decoder holds the file.
+  Fix pending (task: release the playing song's file before a write, both engines).
+- `tests/test_player_gui.py` history check prints each play's start and length (macOS x86_64 logged First Light
+  twice once in 2.4.0 code; not reproduced).
+
+### Audio (items 7 and 8), merged, reviewed and fixed
+Release notes facts: ReplayGain (Settings → Playback: Off/Track/Album, pre-amp −12…+12 dB, prevent clipping; tags
+incl. Opus R128, else the player's own measurement with FFmpeg's ebur128 in the background, kept in `library.sqlite`
+table `loudness`; files never changed), resampling quality (Standard/High/Very high = soxr 20/28/33, swr 32/64/128
+taps) and Resample to (a fixed rate when the device takes it), Output format (32-bit float default, 16/24/32-bit
+integers, nearest offered), Dither (Off, TPDF default, Noise shaping), and Playback info's rows as controls (Device,
+Equalizer, Gapless, ReplayGain, Resampling, Output format, Dither). After the review: "Dither is now available (and
+used) on sound devices without a float format, and bit-perfect playback dithers songs the device cannot hold."
+CLAUDE.md facts: core `replaygain.py/.rs`, `dither.py/.rs`, `audioout.py/.rs` (vectors `gen_audio_vectors.py` →
+`python_audioout.json` etc., `audio25_vectors.rs`); Tk `player_audio.py` (`AudioMixin`, `audio_library_changed()`,
+`ControlRow`), Rust `audioinfo.rs` (`AudioState`, `dither_control()`); engines: `Player._regain()`/`_rg_token`/
+`wait_replaygain()`, `format_in_use()`; Rust `start_regain()`, `Engine::poll()` every frame, `regain_pending()`,
+`Segment::rg_version`, `Opened::fixed`, `rate_with()`; `dither_control(format, bit_perfect, in_use)`. Gotchas: a
+ReplayGain change never reads tags on the window's thread; the EQ comes before the volume on every path (integer too);
+processing order ReplayGain, EQ, DSP chain, VST, volume, dither. Tests `tests/test_audio_25.py`,
+`tests/test_audio_gui_25.py`, Rust `audioinfo::tests::*`, `audio::tests::*` (fixed rate with bit-perfect fallback,
+EQ before volume, ReplayGain off the UI thread). A running loudness measurement is not killed on quit (like moods).
+
+### Tag tools (item 11d), finished
+Release notes (from the helper): "Tag Tools: right-click a song (or an album, artist, genre, year or composer), or
+click Tag Tools… in Properties. Fill tags from file names, set a field from a pattern (such as Album artist from
+%artist%), find and replace, change case, number the tracks, or rename the files from their tags. A preview shows
+every change and how many files will change before anything is written. A song's menu can work on the whole list it
+stands in. Renamed files keep their lyrics files, likes, playlists, colour labels, play history, moods, loudness and
+saved quality results. The song that is playing is never renamed, and a name that is taken gets " (2)". Properties →
+All Tags… shows every tag a file holds; in FLAC, Ogg and Opus files any field, in MP3 files the free (TXXX) fields,
+can be added, edited and removed."
+CLAUDE.md facts: `tagformat.py/.rs` (vectors `gen_tagformat_vectors.py` → `python_tagformat.json`,
+`tagformat_vectors.rs`; `ID3_FIELDS`), `player_tagtools.py`, `tagtools.rs`; `ResultStore.rename_path()`,
+`rename_files(..., cfg)` → `Library.rename_path()` (every table with a path column) and `ResultStore.rename_path()`,
+then `paths_renamed()` (player state, queue, in-memory moods and loudness, history views, the engine's gapless next,
+an open Properties/All Tags window). Gotchas: any new in-memory map keyed by path must be added to `paths_renamed()`
+in both apps; on Windows Rust `std::fs::rename` replaces an existing file, so `move_file()` checks first. Tests
+`tests/test_tagtools_25.py`, Rust `tagtools::tests::tag_tools_and_all_tags_in_the_player`. Gap left: the Rust Your
+Stats/leaderboard song menus open Tag Tools without "All songs of this list" (those menus have no list).
