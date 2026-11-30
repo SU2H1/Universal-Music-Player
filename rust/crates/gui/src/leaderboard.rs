@@ -1290,7 +1290,19 @@ mod tests {
         p.go(Page::NowPlaying);
         p.np_tab = crate::player::NpTab::Details;
         let d = frames(&ctx, &mut p);
-        let format = d.texts.iter().find(|(t, _)| t.starts_with("FLAC · 16-bit/44.1 kHz")).map(|(_, r)| r.center()).expect("the Format row");
+        // Details settles over a few frames (its block is centred by the height of the frame
+        // before); on the slow linux-arm64 runner the row moved 25 px after frames(), so the
+        // pointer missed it: hover only once the row stands still
+        let row = |d: &Drawn| d.texts.iter().find(|(t, _)| t.starts_with("FLAC · 16-bit/44.1 kHz")).map(|(_, r)| *r).expect("the Format row");
+        let mut last = row(&d);
+        for _ in 0..120 {
+            let now = row(&frames(&ctx, &mut p));
+            if now == last {
+                break;
+            }
+            last = now;
+        }
+        let format = last.center();
         assert_eq!(tooltip(&ctx, &mut p, format, "kbps"), want, "Details");
         // in Japanese
         realhires::i18n::set_thread_language("日本語");
