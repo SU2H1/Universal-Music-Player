@@ -1197,6 +1197,9 @@ class Player:
         """`play()` up to its decoder thread (with _lock held): a new generation whose song
         is `path` at `position`."""
         gen = self._new_generation()
+        if self._eq_timer is not None:  # the new decoder uses the equalizer and chain as they are now
+            self._eq_timer.cancel()
+            self._eq_timer = None
         self._paused = paused
         self._active = True
         self._error = ""
@@ -1347,9 +1350,10 @@ class Player:
         (a slider being dragged restarts it once; called with _lock held)."""
         if self._eq_timer is not None:
             self._eq_timer.cancel()
-        self._eq_timer = threading.Timer(EQ_RESTART_DELAY_S, self._apply_eq)
-        self._eq_timer.daemon = True
-        self._eq_timer.start()
+        timer = threading.Timer(EQ_RESTART_DELAY_S, lambda: self._apply_eq(timer))
+        timer.daemon = True
+        self._eq_timer = timer
+        timer.start()
 
     def set_dsp(self, chain: Optional[dspchain.Active]) -> None:
         """2.5: the DSP chain (`dspchain.active()`; None: off).  Heard at once, as the
@@ -1383,8 +1387,10 @@ class Player:
             self._dsp_error = _first_line(err or "FFmpeg stopped.")
             return True
 
-    def _apply_eq(self) -> None:
+    def _apply_eq(self, timer: threading.Timer) -> None:
         with self._lock:
+            if self._eq_timer is not timer:  # a song or a position started since: it has the change
+                return
             self._eq_timer = None
             if not self._active:
                 return

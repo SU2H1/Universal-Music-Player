@@ -17,6 +17,7 @@ import os
 import re
 import shutil
 import subprocess
+import time
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
@@ -532,6 +533,37 @@ def test_rust_vectors_hold_pythons_answers(tmp_path):
     with pytest.raises(AssertionError):
         _same({"f": "volume=-5.2687dB"}, {"f": "volume=-5.2688dB"})
 
+
+
+@needs_ffmpeg
+def test_a_song_started_after_a_change_is_not_restarted_again(tmp_path):
+    """A change of the chain (or the equalizer) restarts the song at its position a moment
+    later; a song or a position started in that moment already has the change, so the
+    restart is dropped and no sample is heard twice (the macOS arm64 runner played 0.05 s
+    twice when the restart came after the new song had started)."""
+    path = int_song(tmp_path / "s.flac", 1.0, 44100, 16)
+    out = ManualOutput()
+    p = Player(out)
+    p.play(path)
+    out.pull(4410)
+    p.set_dsp(_chain({"id": "builtin.gain", "on": True, "params": {"gain": -6.0}}))
+    assert p._eq_timer is not None, "the change waits to be heard"
+    p.play(path)
+    assert p._eq_timer is None, "the new song has the change already"
+    time.sleep(player.EQ_RESTART_DELAY_S * 4)  # where the restart would have come
+    got, events = pull_all(p, out, block=999)
+    assert events[-1] == ("finished", path) and got.shape == (44100, 2), got.shape
+    # the equalizer's restart likewise
+    p.play(path)
+    out.pull(4410)
+    p.set_eq(dict(eq.default_state(), enabled=True, graphic=dict(eq.default_state()["graphic"], enabled=True,
+                                                                     gains=[6.0] + [0.0] * 9)))
+    assert p._eq_timer is not None
+    p.seek(0.0)
+    assert p._eq_timer is None
+    time.sleep(player.EQ_RESTART_DELAY_S * 4)
+    got, _ = pull_all(p, out, block=999)
+    assert got.shape == (44100, 2), got.shape
 
 # ------------------------------------------------------- through real FFmpeg ---
 def _signals(rate=RATE, seconds=0.75):
