@@ -857,8 +857,11 @@ def first_heard():
 def second_heard():
     app.next()  # the second song stops being the current one: it is logged too
     plays = app.plays()
-    assert [p.path for p in plays] == [S["First Light"], S["Glacier Song"]], [p.path for p in plays]
-    assert all(1.0 < p.seconds < 3.5 for p in plays), [p.seconds for p in plays]
+    # (each play's file, start and length in the message: CI's macOS x86_64 runner once logged First
+    # Light twice here, which could not be reproduced; the times tell a split session from an earlier one)
+    got = [(os.path.basename(p.path), round(p.started - plays[0].started, 2), round(p.seconds, 2)) for p in plays]
+    assert [p.path for p in plays] == [S["First Light"], S["Glacier Song"]], got
+    assert all(1.0 < p.seconds < 3.5 for p in plays), got
     app.engine.pause()
     app.show_page("played")
     rp = app.page("played")
