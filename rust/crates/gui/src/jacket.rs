@@ -1094,7 +1094,7 @@ mod tests {
                 let now: Vec<Option<i64>> = songs.iter().map(|s| p.lib.track(s).map(|t| t.mtime_ns)).collect();
                 panic!(
                     "timed out waiting for the library reading the changed songs: before {mtimes:?}, in the library {now:?}, on disk {disk:?}, updating {}, again {}",
-                    p.lib_rx.is_some(),
+                    p.library_updating(),
                     p.lib_again
                 );
             }

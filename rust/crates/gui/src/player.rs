@@ -639,7 +639,7 @@ pub struct Player {
     state_dirty: bool,
     state_saved: Instant,
     pub lib: LibView,
-    pub(crate) lib_rx: Option<Receiver<LibMsg>>,
+    lib_rx: Option<Receiver<LibMsg>>,
     pub lib_progress: Option<(usize, usize)>,
     lib_stop: Arc<AtomicBool>,
     pub page: Page,
@@ -980,6 +980,12 @@ impl Player {
     }
 
     // ------------------------------------------------------------ library ---
+
+    /// Whether a library update is running (for tests in other modules).
+    #[cfg(test)]
+    pub(crate) fn library_updating(&self) -> bool {
+        self.lib_rx.is_some()
+    }
 
     /// Read the tags of new and changed files in the library folders.
     pub fn update_library(&mut self) {
