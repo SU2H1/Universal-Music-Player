@@ -448,7 +448,7 @@ impl Player {
             ),
         ];
         out.extend(self.more_library_entries());
-        out
+        self.arrange_library_entries(out) // 2.5: the entries the layout shows, in its order
     }
 
     /// Entries after the fifteen: the custom tabs (2.3), with their songs.

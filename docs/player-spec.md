@@ -1555,3 +1555,31 @@ Settings → Appearance → **Layout** (and **Customize Layout…** on a right-c
   - Start page: Library (default), the page that was open last, or one chosen entry.
   - **Reset layout**, **Export layout…**, **Import layout…**. Entries the layout does not know (a new version's, a
     new tab) are shown after the known ones, so nothing can disappear by an update.
+
+Settled while building (11e): the layout is one object in `player.json` (`layout`: `sidebar_order`, `sidebar_hidden`,
+`sidebar_side`, `sidebar_width` 180–360 px (default 220; the Rust sidebar was 224 before), `bar`, `library_order`,
+`library_hidden`, `cover`, `rows`, `start`), cleaned by `layout.clean_layout()`; a layout file is
+`{"format": "universal-music-player-layout", "version": 1, "layout": {…}}` (at most 64 KB). The sidebar's list is one
+list of keys in which the headings ("head:library", "head:playlists", "head:tabs", "head:history") are entries too, so
+an entry can be moved under another heading and a heading can be hidden; a heading with no shown entry under it is
+left out. Each playlist (`playlist:<id>`) and tab (`tab:<name>`) is an entry of its own; a renamed tab keeps its place,
+whether it is shown, and the start page. The merge rule (`arrange()`): an entry the layout does not know is placed right
+after the entry that comes before it in the default order (a new playlist after the playlist before it, a new tab after
+its tab, a newer version's entry after its neighbour), never hidden; entries that are gone are left out. Quality Check
+and Settings stay at the bottom of the sidebar: Quality Check can be hidden, neither is moved, and the Customize Layout
+list shows them last ("Quality Check (at the bottom)"). The Tk sidebar gained the Playlists entry the Rust one had, so
+both start from the same default. Customize Layout is a window (both apps' other editors are windows; one at a time, Esc
+and the X close it, it never grows past the screen and its lists scroll): the choices (two per row), then the sidebar's
+and the Library page's lists side by side (a box per entry, a click on a row selects it for Up and Down, a drag moves
+it; the egui list moves the entry live and saves when the pointer lets go), then Reset layout, Export layout…, Import
+layout… and Done; Settings → Appearance → Layout (after Library page) has the same choices, one per row, the width, and
+the four buttons. A right-click anywhere on the sidebar offers Customize Layout…; on a playlist or a tab it is the last
+entry of that row's own menu. The sidebar's width is changed by dragging its inner edge (Tk: a 5-pixel grip beside the
+separator line; egui: the panel's own resize edge) and kept when the pointer lets go. With the cover on the right, Now
+Playing's halves change places and its back link moves to the top left of the cover's half, clear of the switch above
+the lyrics. Compact rows are 24 px in Tk (32 comfortable) and 22 px in egui (30), in every song list (Up Next keeps its
+two-line rows). "The page that was open last" is the sidebar entry of the last page shown (an album page counts as
+Albums, a genre as Genres, Your Stats' Details, Most Played and a place as Your Stats, a mix as For You); Settings, Now
+Playing and Search are never remembered, so a start after closing on Settings opens the page before it. A start page
+that is gone (a deleted playlist or tab) gives Library. Export and import errors are shown in the window's and the
+Settings section's note line, never in a message box.

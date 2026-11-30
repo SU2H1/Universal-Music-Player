@@ -803,6 +803,8 @@ pub struct Player {
     pub dsp: crate::dspwin::Dsp,
     /// where the playback bar's equalizer button was drawn (its right click opens the DSP Manager; tests)
     pub eq_button: Option<egui::Rect>,
+    /// 2.5: a layout of your own: the Customize Layout window and what the layout needs (`layoutwin.rs`)
+    pub layout_ui: crate::layoutwin::LayoutUi,
 }
 
 fn seed_now() -> u64 {
@@ -964,6 +966,7 @@ impl Player {
             audio: Default::default(),
             dsp: crate::dspwin::Dsp::new(),
             eq_button: None,
+            layout_ui: Default::default(),
             seed: seed_now(),
             state,
             state_dirty: false,
@@ -972,6 +975,9 @@ impl Player {
         };
         p.file_themes = realhires::themes::load_folder(&p.custom_themes, None);
         p.reload_tabs(); // 2.3: the tabs folder
+        if !quality_first {
+            p.page = p.start_page(); // 2.5: Library, the page open last or a chosen entry (the layout)
+        }
         p.load_moods(); // 2.4: the moods analysed before
         p.init_audio(); // 2.5: ReplayGain, resampling, the output format and dither
         p.apply_dsp(); // 2.5: the DSP chain (dspwin.rs)
@@ -2522,13 +2528,27 @@ impl Player {
         self.keys(&ctx);
         let pal = look::current(&ctx);
 
-        egui::Panel::left("player-sidebar")
-            .exact_size(224.0)
-            .resizable(false)
-            .frame(Frame::new().fill(pal.sidebar).inner_margin(Margin::symmetric(12, 14)))
-            .show(ui, |ui| self.sidebar(ui, &pal));
-        egui::Panel::top("player-bar")
-            .exact_size(70.0)
+        // 2.5: the sidebar on the left or the right at its width (its edge can be dragged, and the
+        // width is kept when the pointer lets go), the playback bar at the top or the bottom (layoutwin.rs)
+        self.layout_tick();
+        let lay = self.state.layout.clone();
+        let want = lay.sidebar_width as f32;
+        let side = if lay.sidebar_right() { egui::Panel::right("player-sidebar") } else { egui::Panel::left("player-sidebar") };
+        let side = side
+            .resizable(true)
+            .default_size(want)
+            .size_range(realhires::layout::SIDEBAR_MIN_WIDTH as f32..=realhires::layout::SIDEBAR_MAX_WIDTH as f32)
+            .frame(Frame::new().fill(pal.sidebar).inner_margin(Margin::symmetric(12, 14)));
+        let force = std::mem::take(&mut self.layout_ui.force_width);
+        let side = if force { side.exact_size(want) } else { side };
+        let shown = side.show(ui, |ui| self.sidebar(ui, &pal));
+        self.layout_ui.sidebar_rect = Some(shown.response.rect);
+        let width = shown.response.rect.width().round() as i64;
+        if !force && width != lay.sidebar_width && !ctx.input(|i| i.pointer.any_down()) {
+            self.change_layout("sidebar_width", realhires::json::Value::Int(width));
+        }
+        let bar = if lay.bar_bottom() { egui::Panel::bottom("player-bar") } else { egui::Panel::top("player-bar") };
+        bar.exact_size(70.0)
             .resizable(false)
             .frame(Frame::new().fill(pal.bg).inner_margin(Margin::symmetric(14, 8)))
             .show(ui, |ui| self.playback_bar(ui, &pal));
@@ -2612,6 +2632,9 @@ impl Player {
     }
 
     fn sidebar(&mut self, ui: &mut Ui, pal: &Palette) {
+        // 2.5: a right click on the sidebar where there is no entry: Customize Layout…
+        let bg = ui.interact(ui.max_rect(), ui.scope_id().with("sidebar-background"), egui::Sense::click());
+        bg.context_menu(|ui| self.layout_menu_item(ui));
         ui.horizontal(|ui| {
             ui.add_space(4.0);
             ui.label(RichText::new(realhires::APP_NAME).font(look::title(17.0)).color(pal.text));
@@ -2626,110 +2649,19 @@ impl Player {
             self.search_due = Some(Instant::now() + Duration::from_millis(200));
         }
         ui.add_space(10.0);
-        let section = |ui: &mut Ui, text: &str| {
-            ui.add_space(8.0);
-            ui.label(RichText::new(text).font(look::title(11.5)).color(pal.secondary));
-            ui.add_space(2.0);
-        };
         // room at the bottom for Quality Check, Settings and the library status
         let height = ui.available_height() - 96.0;
+        // 2.5: the entries the layout shows, in its order (layoutwin.rs); a right click: Customize Layout…
         egui::ScrollArea::vertical().id_salt("sidebar").max_height(height.max(100.0)).auto_shrink([false, true]).show(ui, |ui| {
-            if sidebar_item(ui, pal, Icon::Library, tr!("Library"), self.page == Page::Library).clicked() {
-                self.back.clear();
-                self.go(Page::Library);
-            }
-            section(ui, tr!("Library"));
-            let items: [(Icon, &str, Page); 9] = [
-                (Icon::Note, n_!("All Songs"), Page::AllSongs),
-                (Icon::Folder, n_!("Folders"), Page::Folders(None)),
-                (Icon::Albums, n_!("Albums"), Page::Albums),
-                (Icon::Person, n_!("Artists"), Page::Artists),
-                (Icon::People, n_!("Album Artists"), Page::AlbumArtists),
-                (Icon::Genres, n_!("Genres"), Page::Genres),
-                (Icon::Calendar, n_!("Years"), Page::Years),
-                (Icon::Composer, n_!("Composers"), Page::Composers),
-                (Icon::Mood, n_!("Moods"), Page::Moods), // 2.4
-            ];
-            for (icon, label, page) in items {
-                let selected = self.page == page
-                    || matches!(
-                        (&self.page, &page),
-                        (Page::Album(_), Page::Albums) | (Page::Folders(Some(_)), Page::Folders(None)) | (Page::Mood(..), Page::Moods)
-                    );
-                if sidebar_item(ui, pal, icon, i18n::tr(label), selected).clicked() {
-                    self.back.clear();
-                    self.go(page);
-                }
-            }
-            section(ui, tr!("Playlists"));
-            if sidebar_item(ui, pal, Icon::Playlist, tr!("Playlists"), self.page == Page::Playlists).clicked() {
-                self.go(Page::Playlists);
-            }
-            // 2.5: For You, above Liked Songs
-            if sidebar_item(ui, pal, Icon::Sparkle, tr!("For You"), matches!(self.page, Page::ForYou | Page::Mix(_))).clicked() {
-                self.go(Page::ForYou);
-            }
-            if sidebar_item(ui, pal, Icon::Heart, tr!("Liked Songs"), self.page == Page::Liked).clicked() {
-                self.go(Page::Liked);
-            }
-            if sidebar_item(ui, pal, Icon::ThumbDown, tr!("Disliked Songs"), self.page == Page::Disliked).clicked() {
-                self.go(Page::Disliked);
-            }
-            let lists: Vec<(String, String)> = self.state.playlists.iter().map(|p| (p.id.clone(), p.name.clone())).collect();
-            for (id, name) in lists {
-                let page = Page::Playlist(id.clone());
-                // 2.3: its colour label after the name, and its menu on a right click
-                let resp = sidebar_item_dot(ui, pal, Icon::Note, &name, self.page == page, self.label_of("playlist", &id));
-                if resp.clicked() {
-                    self.go(page);
-                }
-                resp.context_menu(|ui| self.playlist_menu(ui, &id));
-            }
-            if sidebar_item(ui, pal, Icon::Playlist, tr!("New Playlist…"), false).clicked() {
-                self.ask_name(tr!("New Playlist"), tr!("New Playlist"), NameAction::NewPlaylist(vec![]));
-            }
-            // 2.3: the custom tabs, with their menu on a right click
-            section(ui, tr!("Tabs"));
-            self.tab_hits.sidebar.clear();
-            for name in self.tab_names() {
-                let page = Page::Tab(name.clone());
-                let r = sidebar_item_dot(ui, pal, Icon::Filter, &name, self.page == page, self.label_of("tab", &name));
-                self.tab_hits.sidebar.push((name.clone(), r.rect));
-                if r.clicked() {
-                    self.go(page);
-                }
-                r.context_menu(|ui| self.tab_menu(ui, &name));
-            }
-            let r = sidebar_item(ui, pal, Icon::Filter, tr!("New Tab…"), false);
-            self.tab_hits.new_tab = Some(r.rect);
-            if r.clicked() {
-                self.new_tab();
-            }
-            section(ui, tr!("History"));
-            let items: [(Icon, &str, Page); 3] = [
-                (Icon::Clock, n_!("Recently Played"), Page::RecentlyPlayed),
-                (Icon::Albums, n_!("Recently Added"), Page::Recent),
-                (Icon::Chart, n_!("Your Stats"), Page::Stats),
-            ];
-            for (icon, label, page) in items {
-                let selected = self.page == page || (page == Page::Stats && self.page == Page::StatsDetails);
-                if sidebar_item(ui, pal, icon, i18n::tr(label), selected).clicked() {
-                    self.go(page);
-                }
-            }
+            self.sidebar_entries_ui(ui, pal);
         });
         ui.with_layout(Layout::bottom_up(Align::Min), |ui| {
             if let Some(s) = self.status_line() {
                 ui.label(RichText::new(s).small().color(pal.secondary));
                 ui.add_space(4.0);
             }
-            if sidebar_item(ui, pal, Icon::Gear, tr!("Settings"), self.page == Page::Settings).clicked() {
-                self.go(Page::Settings);
-            }
-            // always there (2.1: the menu bars are gone), just above Settings
-            if sidebar_item(ui, pal, Icon::Check, tr!("Quality Check"), self.page == Page::Quality).clicked() {
-                self.go(Page::Quality);
-            }
+            // Settings, and Quality Check above it (always there unless the layout hides it, 2.1)
+            self.sidebar_foot_ui(ui, pal);
         });
     }
 
@@ -3224,8 +3156,8 @@ impl Player {
             }
         }
         // Esc closes the topmost of the player's windows
-        // (2.5: Esc belongs to the DSP Manager while it is open, `dspwin.rs`)
-        let dsp_open = self.dsp.win.is_some();
+        // (2.5: Esc belongs to the DSP Manager while it is open, `dspwin.rs`, and to Customize Layout)
+        let dsp_open = self.dsp.win.is_some() || self.layout_ui.win.is_some();
         if ctx.input(|i| i.key_pressed(egui::Key::Escape)) && !ctx.egui_wants_keyboard_input() && !cover_open && !tools_open && !dsp_open {
             if self.eq_open {
                 self.eq_open = false;
@@ -3249,6 +3181,9 @@ impl Player {
             crate::eqwin::eq_window(self, ctx, pal);
         }
         crate::dspwin::dsp_window(self, ctx, pal); // 2.5: the DSP Manager
+        if self.dsp.win.is_none() {
+            crate::layoutwin::layout_window(self, ctx, pal); // 2.5: Customize Layout
+        }
     }
 
     /// The name and confirmation dialogs.
@@ -3387,11 +3322,8 @@ pub fn fmt_time(sec: f64) -> String {
     crate::style::fmt_duration(Some(sec.floor()))
 }
 
-fn sidebar_item(ui: &mut Ui, pal: &Palette, icon: Icon, label: &str, selected: bool) -> egui::Response {
-    sidebar_item_dot(ui, pal, icon, label, selected, None)
-}
-
-/// A sidebar entry with its colour label's dot after the name (2.3: playlists).
+/// A sidebar entry with its colour label's dot after the name (2.3: playlists; 2.5: every
+/// entry is drawn through it, `layoutwin.rs`).
 pub(crate) fn sidebar_item_dot(ui: &mut Ui, pal: &Palette, icon: Icon, label: &str, selected: bool, dot: Option<Color32>) -> egui::Response {
     let (rect, resp) = ui.allocate_exact_size(vec2(ui.available_width(), 28.0), Sense::click());
     if selected {
@@ -4558,7 +4490,8 @@ mod tests {
         assert!(texts.iter().any(|t| t.0 == "Up Next"), "the switch stays");
         assert!(p.np_hits.lyrics_rect.is_none() && p.np_hits.get_lyrics.is_none() && p.np_hits.wide_button.is_none());
         let cover = p.np_hits.cover.expect("the cover");
-        assert!((cover.center().x - (224.0 + 1280.0) / 2.0).abs() < 2.0, "in the middle of the page: {cover:?}");
+        let side = p.layout_ui.sidebar_rect.expect("the sidebar").right(); // (2.5: the layout's width, 220 by default)
+        assert!((cover.center().x - (side + 1280.0) / 2.0).abs() < 2.0, "in the middle of the page: {cover:?}");
         p.toggle_lyrics_wide(); // Lyrics only does not apply to an instrumental song
         assert_eq!(p.np_mode(), NpMode::Instrumental);
         p.toggle_lyrics_wide();

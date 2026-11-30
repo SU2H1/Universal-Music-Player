@@ -799,7 +799,7 @@ impl Player {
     /// its number of songs; a click opens it (the path is returned).
     fn folder_row(&mut self, ui: &mut Ui, pal: &Palette, row: &(String, String, usize), i: usize, w: f32) -> Option<String> {
         let (path, name, n) = row;
-        let (rect, resp) = ui.allocate_exact_size(vec2(w, 30.0), Sense::click());
+        let (rect, resp) = ui.allocate_exact_size(vec2(w, self.song_row_h()), Sense::click());
         let resp = resp.on_hover_cursor(egui::CursorIcon::PointingHand);
         if resp.hovered() {
             ui.painter().rect_filled(rect, CornerRadius::same(5), pal.row_hover);
@@ -854,6 +854,7 @@ impl Player {
         // 2.4: the Folders page's subfolders, rows of the same list above the songs
         let folders = std::mem::take(&mut self.table_folders);
         let w = ui.available_width();
+        let rh = self.song_row_h(); // 2.5: comfortable or compact rows (the layout)
         let heart = cols.contains(&SongCol::Like);
         let heart_w = if heart { 30.0 } else { 6.0 };
         let shown: Vec<SongCol> = cols.iter().copied().filter(|c| *c != SongCol::Like).collect();
@@ -872,7 +873,7 @@ impl Player {
         if list.is_empty() && !folders.is_empty() {
             // only subfolders: no headings
             let mut open = None;
-            egui::ScrollArea::vertical().auto_shrink([false, false]).id_salt(("songs", name)).show_rows(ui, 30.0, folders.len(), |ui, range| {
+            egui::ScrollArea::vertical().auto_shrink([false, false]).id_salt(("songs", name)).show_rows(ui, rh, folders.len(), |ui, range| {
                 for i in range {
                     if let Some(p) = self.folder_row(ui, pal, &folders[i], i, w) {
                         open = Some(p);
@@ -929,7 +930,7 @@ impl Player {
         let mcols: Vec<usize> = shown.iter().enumerate().filter(|(_, c)| matches!(c, SongCol::Bpm | SongCol::Mood)).map(|(i, _)| i).collect();
         let nf = folders.len();
         let mut open = None;
-        egui::ScrollArea::vertical().auto_shrink([false, false]).id_salt(("songs", name)).show_rows(ui, 30.0, nf + list.len(), |ui, range| {
+        egui::ScrollArea::vertical().auto_shrink([false, false]).id_salt(("songs", name)).show_rows(ui, rh, nf + list.len(), |ui, range| {
             for i in range {
                 if i < nf {
                     if let Some(p) = self.folder_row(ui, pal, &folders[i], i, w) {
@@ -942,7 +943,7 @@ impl Player {
                 let path = &list[i];
                 let Some(t) = self.lib.track(path) else {
                     // a playlist song whose file is gone
-                    let (rect, resp) = ui.allocate_exact_size(vec2(w, 30.0), Sense::click());
+                    let (rect, resp) = ui.allocate_exact_size(vec2(w, rh), Sense::click());
                     let p = ui.painter_at(rect);
                     let g = elided(ui, &realhires::paths::file_name(path), look::text(13.0), pal.secondary.gamma_multiply(0.7), usable * 0.5);
                     p.galley(pos2(rect.left() + heart_w + 4.0, rect.center().y - g.size().y / 2.0), g, pal.secondary);
@@ -951,7 +952,7 @@ impl Player {
                     resp.context_menu(|ui| self.song_menu(ui, &p2));
                     continue;
                 };
-                let (rect, resp) = ui.allocate_exact_size(vec2(w, 30.0), Sense::click());
+                let (rect, resp) = ui.allocate_exact_size(vec2(w, rh), Sense::click());
                 let selected = self.selected_song.as_deref() == Some(path.as_str());
                 let playing = now.as_deref() == Some(path.as_str());
                 if selected {
@@ -1409,11 +1410,15 @@ impl Player {
         use crate::player::NpMode;
         self.np_hits = NpHits::default();
         let area = ui.available_rect_before_wrap();
+        // 2.5: the cover on the right (the layout): the halves change places, and the back link is
+        // at the top left of the cover's half, clear of the switch above the lyrics
+        let cover_right = self.cover_right() && self.np_mode() == NpMode::Halves;
         // the way back (2.3): "‹ All Songs" at the top left, when there is a page to go back to
         if let Some(label) = self.back_label() {
             let font = look::title(14.0);
             let galley = ui.painter().layout_no_wrap(label.clone(), font, pal.accent);
-            let rect = Rect::from_min_size(area.left_top(), vec2(24.0 + galley.size().x + 6.0, 28.0));
+            let corner = if cover_right { pos2(area.center().x + 10.0, area.top()) } else { area.left_top() };
+            let rect = Rect::from_min_size(corner, vec2(24.0 + galley.size().x + 6.0, 28.0));
             let resp = ui.interact(rect, ui.scope_id().with("np-back"), Sense::click());
             icons::paint(ui.painter(), Rect::from_center_size(pos2(rect.left() + 9.0, rect.center().y), vec2(18.0, 18.0)), Icon::Back, pal.accent);
             let text_pos = pos2(rect.left() + 24.0, rect.center().y - galley.size().y / 2.0);
@@ -1443,6 +1448,7 @@ impl Player {
         let mode = self.np_mode();
         let left = match mode {
             NpMode::Wide => None,
+            NpMode::Halves if cover_right => Some(Rect::from_min_max(pos2(area.center().x, area.top()), area.max)),
             NpMode::Halves => Some(Rect::from_min_max(area.min, pos2(area.center().x, area.bottom()))),
             _ => Some(area),
         };
@@ -1466,7 +1472,13 @@ impl Player {
         if !matches!(mode, NpMode::Halves | NpMode::Wide) {
             return; // the lyrics are hidden (the Lyrics button), or the song is instrumental: the block only
         }
-        let rrect = if mode == NpMode::Wide { area } else { Rect::from_min_max(pos2(area.center().x + 10.0, area.top()), area.max) };
+        let rrect = if mode == NpMode::Wide {
+            area
+        } else if cover_right {
+            Rect::from_min_max(area.min, pos2(area.center().x - 10.0, area.bottom()))
+        } else {
+            Rect::from_min_max(pos2(area.center().x + 10.0, area.top()), area.max)
+        };
         ui.scope_builder(egui::UiBuilder::new().max_rect(rrect), |ui| {
             ui.vertical_centered(|ui| {
                 ui.add_space(4.0);
@@ -1880,6 +1892,7 @@ impl Player {
                             ui.add_space(4.0);
                             ui.label(RichText::new(tr!("Font in use: {font}.", font = self.font_used)).color(pal.secondary));
                         }
+                        self.layout_settings_ui(ui, pal); // 2.5: Settings → Appearance → Layout
                         ui.add_space(14.0);
                         ui.label(RichText::new(tr!("Themes")).font(look::title(15.0)).color(pal.text));
                         ui.add_space(4.0);

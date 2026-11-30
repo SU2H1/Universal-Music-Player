@@ -856,7 +856,8 @@ mod tests {
         frame(&ctx, &mut p, vec![]);
         let cover = p.np_hits.cover.unwrap();
         assert!(cover.width() >= 120.0 && (cover.width() - cover.height()).abs() < 0.5, "{cover:?}");
-        assert!(cover.right() < 224.0 + (SCREEN.x - 224.0) / 2.0 + 1.0, "in the left half at 1024 x 768: {cover:?}");
+        let side = p.layout_ui.sidebar_rect.expect("the sidebar").right(); // (2.5: the layout's width)
+        assert!(cover.right() < side + (SCREEN.x - side) / 2.0 + 1.0, "in the left half at 1024 x 768: {cover:?}");
         assert_eq!((p.jacket.shows, p.jacket.painted), ("cover", Some(cover)));
         assert!(p.np_hits.album_songs.is_empty() && p.np_hits.dots.len() == 2);
 

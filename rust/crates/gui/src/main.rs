@@ -22,6 +22,7 @@ mod genredrag;
 mod icons;
 mod jacket;
 mod labels;
+mod layoutwin;
 mod leaderboard;
 mod look;
 mod library_pages;

@@ -529,7 +529,7 @@ mod tests {
         let shown = p.genre_drag.cards.iter().find(|c| c.0 == "Ambient").unwrap().2;
         assert!((shown.width() / cover.width() - 1.06).abs() < 0.005, "{shown:?} {cover:?}");
         let plain = p.genre_drag.cards.iter().find(|c| c.0 == "Classical").unwrap().2;
-        assert_eq!(plain.width(), cover.width());
+        assert!((plain.width() - cover.width()).abs() < 0.01, "{plain:?} {cover:?}"); // (float rounding only)
         // dropped beside the cards (under the page's title): nothing happens
         let beside = pos2(view.center().x, view.top() - 30.0);
         run(&ctx, &mut p, vec![Event::PointerMoved(beside)]);

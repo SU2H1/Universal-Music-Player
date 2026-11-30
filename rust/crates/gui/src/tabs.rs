@@ -242,6 +242,7 @@ impl Player {
     }
 
     fn tab_renamed(&mut self, old: &str, new: &str) {
+        self.layout_tab_renamed(old, new); // 2.5: its place in the layout follows the name
         // the colour label follows the name (2.3)
         if let Some(color) = self.state.label_of("tab", old).map(str::to_string) {
             if old != new {

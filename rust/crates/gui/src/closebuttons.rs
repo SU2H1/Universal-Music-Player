@@ -289,6 +289,9 @@ fn every_window_has_a_close_button_that_closes_it() {
     p.open_dsp();
     close_with_x(&ctx, &mut p, "DSP Manager");
     assert!(p.dsp.win.is_none());
+    p.customize_layout(); // 2.5: a layout of your own
+    close_with_x(&ctx, &mut p, "Customize Layout");
+    assert!(p.layout_ui.win.is_none());
 
     p.info = Some(InfoWindow { path: a.clone(), verdict: None });
     close_with_x(&ctx, &mut p, "Playback info");
