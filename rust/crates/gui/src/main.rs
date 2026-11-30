@@ -16,6 +16,7 @@ mod dialogs;
 mod editinfo;
 mod eqwin;
 mod foryou;
+mod genredrag;
 mod icons;
 mod jacket;
 mod labels;
