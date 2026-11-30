@@ -92,7 +92,7 @@ texts = {
 }
 
 probes, params, process = {}, [], []
-with tempfile.TemporaryDirectory() as tmp:
+with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:  # loaded libraries stay on Windows
     built = vst_plugins.build_all(tmp)
     if built is None:
         sys.exit(vst_plugins.NO_COMPILER)

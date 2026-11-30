@@ -193,6 +193,15 @@ def test_the_host_answers_and_processes_sample_for_sample(plugins):
         p.close()
 
 
+def _set_aside(path: str) -> None:
+    """Move a plugin file out of the way: a library that is loaded cannot be deleted on Windows
+    (WinError 5), but it can be renamed, and the code that runs stays as it was."""
+    n = 1
+    while os.path.exists(f"{path}.old{n}"):
+        n += 1
+    os.replace(path, f"{path}.old{n}")
+
+
 @needs_cc
 def test_the_rack_keeps_params_and_chunks_and_checks_changed_files_again(plugins, tmp_path):
     path = str(shutil.copy(plugins["gain"], tmp_path / ("gain" + vst_plugins.suffix())))
@@ -225,11 +234,11 @@ def test_the_rack_keeps_params_and_chunks_and_checks_changed_files_again(plugins
     # the file changed since it was checked: checked again first; a file that fails stays out
     again.load([dict(entries[0], stamp=[1, 2])])
     assert asked == [path] and again.slots[0].plugin is not None and again.slots[0].entry["stamp"] == v.stamp(path)
-    os.remove(path)   # (a new file: writing over a library that is loaded changes the code that runs)
+    _set_aside(path)   # (a new file: writing over a library that is loaded changes the code that runs)
     shutil.copy(plugins["synth"], path)
     again.load(entries)
     assert again.slots[0].plugin is None and again.slots[0].error == v.INSTRUMENT
-    os.remove(path)
+    _set_aside(path)
     again.load(entries)
     assert again.slots[0].plugin is None and again.slots[0].missing and "could not be found" in again.slots[0].error
     # after a start that crashed loading them, none is loaded until it is switched on
