@@ -638,6 +638,13 @@ def done():
     # the cover search goes with its Cover window
     w = app.open_cover_search(LONG[0])
     assert w is not None and app.cover_search is w
+    state["w"] = w
+    # (its search starts at once in a thread: wait for it, or on a slow runner the window was closed
+    # before the request went out, and the server saw two requests instead of three; macOS arm64 CI)
+    wait(lambda: w.done and not w.searching, closed, what="the search on opening")
+
+def closed():
+    cw = state["cw"]
     cw.close()
     settle()
     assert app.cover_window is None and app.cover_search is None
