@@ -1081,10 +1081,26 @@ mod tests {
         click(&ctx, &mut p, at(&t, "Use this cover"));
         assert!(p.cover_win.as_ref().is_some_and(|w| w.search.is_none() && (w.busy || !w.summary.is_empty())), "the Cover window sets it");
         run_until(&ctx, &mut p, "the covers to be changed", |p| p.cover_win.as_ref().is_some_and(|w| w.idle() && !w.summary.is_empty()));
-        run_until(&ctx, &mut p, "the library reading the changed songs", |p| {
-            songs.iter().zip(&mtimes).all(|(s, m)| p.lib.track(s).is_some_and(|t| t.mtime_ns != *m))
-        });
+        // the summary first: a cover that could not be written says why here (the Windows runner
+        // timed out below twice without saying more)
         assert_eq!(p.cover_win.as_ref().unwrap().summary, "Changed the cover of 14 songs.");
+        let t0 = Instant::now();
+        while !songs.iter().zip(&mtimes).all(|(s, m)| p.lib.track(s).is_some_and(|t| t.mtime_ns != *m)) {
+            if t0.elapsed() > Duration::from_secs(90) {
+                let disk: Vec<i64> = songs
+                    .iter()
+                    .map(|s| std::fs::metadata(s).ok().and_then(|m| m.modified().ok()).and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).map(|d| d.as_nanos() as i64).unwrap_or(-1))
+                    .collect();
+                let now: Vec<Option<i64>> = songs.iter().map(|s| p.lib.track(s).map(|t| t.mtime_ns)).collect();
+                panic!(
+                    "timed out waiting for the library reading the changed songs: before {mtimes:?}, in the library {now:?}, on disk {disk:?}, updating {}, again {}",
+                    p.lib_rx.is_some(),
+                    p.lib_again
+                );
+            }
+            frame(&ctx, &mut p, vec![]);
+            std::thread::sleep(Duration::from_millis(10));
+        }
         assert_eq!(covers::cover_source(&[songs[3].clone()]).map(|s| (s.kind, s.data)), Some(("embedded", fake.full.clone())));
         // what was asked: the album's artist and title of MusicBrainz, the releases' ids of
         // the archive, each once, one download at a time, by name, and never a path
