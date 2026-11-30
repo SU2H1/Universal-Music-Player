@@ -2541,8 +2541,8 @@ impl Player {
         self.windows(&ctx, &pal);
         if self.is_playing() {
             ctx.request_repaint_after(Duration::from_millis(if self.page == Page::NowPlaying { 50 } else { 200 }));
-        } else if self.engine.regain_pending() || self.engine.retake_pending() {
-            // a paused song's new ReplayGain, or a song a write let go of (`Engine::poll`)
+        } else if self.engine.regain_pending() || self.engine.retake_pending() || self.engine.restart_pending() {
+            // a paused song's new ReplayGain, a song a write let go of, or a change of the DSP chain (`Engine::poll`)
             ctx.request_repaint_after(Duration::from_millis(50));
         } else if self.message.as_ref().is_some_and(|m| m.1.is_some()) || self.lib_rx.is_some() {
             ctx.request_repaint_after(Duration::from_millis(200));

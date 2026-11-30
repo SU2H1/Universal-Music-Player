@@ -37,6 +37,16 @@
 //! `Engine::poll()`, which the player calls every frame, restarts the song at its
 //! position when its level changes.
 //!
+//! The DSP chain (2.5, item 11a): `set_dsp()` takes the chain the app built from its
+//! components (`realhires::dspchain::Active`); it runs inside the song's FFmpeg decode
+//! after the equalizer, so while it is on the equalizer runs in FFmpeg too, before it
+//! (`Stages::eq`, `Segment::eq_ffmpeg`: the callback then leaves those frames to FFmpeg's
+//! equalizer), and natively in the callback as before otherwise.  A change of the chain,
+//! or of the equalizer while the chain is on, restarts the song at its position once the
+//! changes stop for `RESTART_DELAY` (`poll()`).  A chain FFmpeg refuses plays the song
+//! without it and says why (`OutputInfo::dsp_error`).  The VST plugins of item 11c will
+//! run after the chain, in the decoder thread, before the volume.
+//!
 //! Writing the songs it plays (2.5): FFmpeg keeps the song it decodes open while it
 //! waits for the buffer to empty (a paused song: for as long as it is paused), and the
 //! next song too once the decoder has gone on with it for a gapless join.  On Windows such
@@ -59,6 +69,7 @@ use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use realhires::audioout;
 use realhires::bitperfect::{self, Access, Format, Mode, Plan, Song};
 use realhires::dither::{self, Dither};
+use realhires::dspchain::{self, Active};
 use realhires::eq::{EqProcessor, EqState};
 use realhires::replaygain::{self, Applied, Measured, TagGain};
 use realhires::probe::{command, tool};
@@ -70,6 +81,9 @@ const BLOCK_FRAMES: usize = 4096;
 const AHEAD_SECONDS: f64 = 2.0;
 /// The longest a decoder waits for a write that asked the engine to let go of its file.
 const HOLD_MAX: Duration = Duration::from_secs(30);
+/// 2.5: changes of the DSP chain (or of the equalizer while it runs in FFmpeg) within this
+/// time restart FFmpeg once (Python `EQ_RESTART_DELAY_S`).
+const RESTART_DELAY: Duration = Duration::from_millis(80);
 /// `REALHIRES_AUDIO_BACKEND=null` plays into a timer instead of a sound device.
 pub const BACKEND_ENV: &str = "REALHIRES_AUDIO_BACKEND";
 
@@ -109,6 +123,8 @@ pub struct OutputInfo {
     pub format_note: String,
     /// the setting `dither` in use
     pub dither: String,
+    /// 2.5: what FFmpeg said when it refused the DSP chain ("" when it did not)
+    pub dsp_error: String,
 }
 
 /// The measured loudness of a song and of its album, for songs without ReplayGain
@@ -180,6 +196,8 @@ struct Segment {
     fixed: u32,
     /// the ReplayGain settings (`Shared::rg_version`) `gain` was worked out for (None: not yet)
     rg_version: Option<u64>,
+    /// 2.5: the equalizer runs in FFmpeg before the DSP chain (the callback leaves it out)
+    eq_ffmpeg: bool,
 }
 
 /// 2.5: the gain of the song playing after a ReplayGain change, worked out in a thread
@@ -235,6 +253,10 @@ pub(crate) struct Shared {
     tag_cache: Mutex<HashMap<String, ((u128, u64), TagGain)>>,
     /// whether the samples being taken now were changed on their way (`Segment::changed`)
     heard_changed: AtomicBool,
+    /// whether FFmpeg ran the equalizer on the samples being taken now (`Segment::eq_ffmpeg`)
+    heard_eq_ffmpeg: AtomicBool,
+    /// 2.5: the DSP chain, and what FFmpeg said when it refused it
+    dsp: Mutex<DspSlot>,
     /// bumped by every change of the ReplayGain settings
     rg_version: AtomicU64,
     regains: Mutex<Regains>,
@@ -253,6 +275,21 @@ pub(crate) struct Shared {
 
 /// Wakes the window (egui's `request_repaint`).
 pub type Waker = Arc<dyn Fn() + Send + Sync>;
+
+/// 2.5: the DSP chain the engine runs (None: off or empty), and FFmpeg's words when it
+/// refused it (the songs then play without it until the chain is changed).
+#[derive(Default)]
+struct DspSlot {
+    active: Option<Active>,
+    refused: String,
+}
+
+impl DspSlot {
+    /// The chain FFmpeg runs: not one it refused.
+    fn used(&self) -> Option<&Active> {
+        self.active.as_ref().filter(|_| self.refused.is_empty())
+    }
+}
 
 /// 2.5: an FFmpeg process decoding `path` (`key`: `file_key()`).
 struct Decoding {
@@ -461,6 +498,8 @@ pub(crate) struct RenderState {
     wide: Vec<f64>,
     /// per frame of `scratch`: 0 no audio (silence), 1 the file's own samples, 2 changed on the way
     flags: Vec<u8>,
+    /// per frame of `scratch`: FFmpeg ran the equalizer on it already (2.5, the DSP chain is on)
+    eq_done: Vec<bool>,
     /// the dither of this output (2.5: TPDF or noise shaping, `realhires::dither`)
     dither: Dither,
 }
@@ -478,6 +517,7 @@ impl RenderState {
             scratch: vec![],
             wide: vec![],
             flags: vec![],
+            eq_done: vec![],
             dither: Dither::new(seed, CHANNELS),
         }
     }
@@ -499,6 +539,8 @@ fn take_due(shared: &Shared, st: &mut RenderState, frames: usize) {
     st.scratch.resize(frames * CHANNELS, 0.0);
     st.flags.clear();
     st.flags.resize(frames, 0);
+    st.eq_done.clear();
+    st.eq_done.resize(frames, shared.heard_eq_ffmpeg.load(Ordering::Relaxed));
     if !shared.paused.load(Ordering::Relaxed) {
         let mut filled = 0usize;
         let mut buf = shared.buf.lock().unwrap();
@@ -512,6 +554,7 @@ fn take_due(shared: &Shared, st: &mut RenderState, frames: usize) {
                     *pos += n * CHANNELS;
                     let flag = if shared.heard_changed.load(Ordering::Relaxed) { 2 } else { 1 };
                     st.flags[filled..filled + n].fill(flag);
+                    st.eq_done[filled..filled + n].fill(shared.heard_eq_ffmpeg.load(Ordering::Relaxed));
                     filled += n;
                     shared.heard_frames.fetch_add(n as u64, Ordering::Relaxed);
                     if *pos >= data.len() {
@@ -530,6 +573,27 @@ fn take_due(shared: &Shared, st: &mut RenderState, frames: usize) {
             let item = buf.items.pop_front().unwrap();
             marker(shared, item);
         }
+    }
+}
+
+/// Run the equalizer in the callback on the frames FFmpeg has not run it on (2.5: while
+/// the DSP chain is on, FFmpeg runs it before the chain).
+fn native_eq<T>(eq: &mut EqProcessor, eq_done: &[bool], samples: &mut [T], run: impl Fn(&mut EqProcessor, &mut [T])) {
+    if !eq_done.iter().any(|d| *d) {
+        run(eq, samples);
+        return;
+    }
+    let mut f = 0;
+    while f < eq_done.len() {
+        let skip = eq_done[f];
+        let mut end = f;
+        while end < eq_done.len() && eq_done[end] == skip {
+            end += 1;
+        }
+        if !skip {
+            run(eq, &mut samples[f * CHANNELS..end * CHANNELS]);
+        }
+        f = end;
     }
 }
 
@@ -556,7 +620,7 @@ pub(crate) fn render(shared: &Shared, st: &mut RenderState, out: &mut [f32], dev
     take_due(shared, st, frames);
     let gain = render_gain(shared);
     st.update_eq(shared);
-    st.eq.process(&mut st.scratch);
+    native_eq(&mut st.eq, &st.eq_done, &mut st.scratch, |eq, x| eq.process(x));
     for (f, frame) in out.chunks_exact_mut(dev_channels).enumerate() {
         let l = (st.scratch[f * 2] * gain).clamp(-1.0, 1.0);
         let r = (st.scratch[f * 2 + 1] * gain).clamp(-1.0, 1.0);
@@ -590,7 +654,7 @@ pub(crate) fn render_ints(shared: &Shared, st: &mut RenderState, out: &mut [i32]
     st.wide.clear();
     st.wide.extend(st.scratch.iter().map(|x| *x as f64));
     if eq_on {
-        st.eq.process_f64(&mut st.wide);
+        native_eq(&mut st.eq, &st.eq_done, &mut st.wide, |eq, x| eq.process_f64(x));
     }
     if gain != 1.0 {
         for x in st.wide.iter_mut() {
@@ -599,9 +663,10 @@ pub(crate) fn render_ints(shared: &Shared, st: &mut RenderState, out: &mut [i32]
     }
     let bits = format.container_bits();
     let mode = shared.dither();
-    let all = eq_on || gain != 1.0; // every sample of audio was changed
     for (f, frame) in out.chunks_exact_mut(dev_channels).enumerate() {
         let flag = st.flags[f];
+        // every sample of audio was changed here: by the equalizer, or by the volume
+        let all = (eq_on && !st.eq_done[f]) || gain != 1.0;
         let dithered = mode != dither::Mode::Off && gain > 0.0 && (flag == 2 || (flag == 1 && all));
         let mut lr = [0i32; 2];
         for (c, v) in lr.iter_mut().enumerate() {
@@ -627,6 +692,7 @@ fn marker(shared: &Shared, item: Item) {
             shared.heard_frames.store(0, Ordering::Relaxed);
             let seg = shared.segment(id);
             shared.heard_changed.store(seg.as_ref().is_some_and(|s| s.changed), Ordering::Relaxed);
+            shared.heard_eq_ffmpeg.store(seg.as_ref().is_some_and(|s| s.eq_ffmpeg), Ordering::Relaxed);
             match seg {
                 Some(s) if s.announce => Some(Event::Started { token: s.token, path: s.path }),
                 _ => None,
@@ -690,23 +756,27 @@ pub struct Stages {
     pub gain: Option<Applied>,
     /// the setting `resampler_quality`
     pub quality: String,
+    /// 2.5: the equalizer's FFmpeg filters, while the DSP chain is on (it runs before it)
+    pub eq: Option<String>,
+    /// 2.5: the DSP chain's filter text (`dspchain::Active::filter()`)
+    pub dsp: Option<String>,
 }
 
 impl Stages {
     /// The stages of a song without ReplayGain, at the default quality.
     #[cfg_attr(not(test), allow(dead_code))]
     pub fn plain(song_rate: u32, out_rate: u32, mono: bool, native: bool) -> Stages {
-        Stages { mono, song_rate, out_rate, native, gain: None, quality: audioout::DEFAULT_QUALITY.into() }
+        Stages { mono, song_rate, out_rate, native, gain: None, quality: audioout::DEFAULT_QUALITY.into(), eq: None, dsp: None }
     }
 
     fn resampled(&self) -> bool {
         !self.native && self.song_rate != 0 && self.song_rate != self.out_rate
     }
 
-    /// Whether FFmpeg's chain changes the song's samples (ReplayGain or the resampler; a
-    /// mono song's copy to both channels does not).
+    /// Whether FFmpeg's chain changes the song's samples (ReplayGain, the resampler, the
+    /// equalizer or the DSP chain; a mono song's copy to both channels does not).
     pub fn changes(&self) -> bool {
-        replaygain::changes(self.gain.as_ref()) || self.resampled()
+        replaygain::changes(self.gain.as_ref()) || self.resampled() || self.eq.is_some() || self.dsp.is_some()
     }
 }
 
@@ -717,9 +787,10 @@ impl Stages {
 /// 2. a mono song copied to both channels;
 /// 3. the resampler, when the output runs at another rate (`audioout::resample_filter()`);
 /// 4. the equalizer: in this app it runs natively in the output callback
-///    (`render()`/`render_ints()`), so it is not in this list;
-/// 5. (2.5 item 11: the DSP chain and the VST adapter go here, after the equalizer.
-///    While they are active the equalizer must run in FFmpeg too, before them.)
+///    (`render()`/`render_ints()`), except while the DSP chain is on: then it runs
+///    here (`Stages::eq`, `dspchain::eq_filter()`), before the chain;
+/// 5. the DSP chain (2.5 item 11a, `Stages::dsp`);
+/// 6. (item 11c: the VST plugins come after the chain, in the decoder thread.)
 ///
 /// The output conversion follows outside FFmpeg's filters: `decode_args_for()` asks for
 /// 32-bit float stereo, and the callback applies the volume and, for an integer
@@ -734,6 +805,13 @@ pub fn filter_chain(st: &Stages) -> Vec<String> {
     }
     if st.resampled() {
         filters.push(audioout::resample_filter(st.out_rate, &st.quality, has_soxr()));
+    }
+    if let Some(eq) = &st.eq {
+        filters.push("aformat=sample_fmts=dbl".into());
+        filters.push(eq.clone());
+    }
+    if let Some(dsp) = &st.dsp {
+        filters.push(dsp.clone());
     }
     filters
 }
@@ -780,6 +858,12 @@ impl Job {
         // taken before the settings: a ReplayGain change in between is seen as one (`Engine::poll`)
         let version = shared.rg_version.load(Ordering::SeqCst);
         let quality = shared.settings.lock().unwrap().quality.clone();
+        // 2.5: the DSP chain, and the equalizer before it in FFmpeg while it is on
+        let dsp = shared.dsp.lock().unwrap().used().and_then(|a| a.filter(self.seg.rate as f64));
+        let eq = match &dsp {
+            Some(_) => dspchain::eq_filter(&shared.eq.lock().unwrap().1, self.seg.rate as f64),
+            None => None,
+        };
         let st = Stages {
             mono: self.mono,
             song_rate: self.seg.song.rate,
@@ -787,6 +871,8 @@ impl Job {
             native: self.seg.native,
             gain: shared.gain_for(&self.seg.path),
             quality,
+            eq,
+            dsp,
         };
         let format = self.key.1;
         // an integer device: only a song whose own integers fit its format stays exact; a 24-bit song on a
@@ -795,10 +881,17 @@ impl Job {
         self.seg.gain = st.gain.clone();
         self.seg.changed = st.changes() || misfit;
         self.seg.rg_version = Some(version);
+        self.seg.eq_ffmpeg = st.dsp.is_some();
         if let Some(seg) = shared.segments.lock().unwrap().iter_mut().find(|s| s.id == self.seg.id) {
             seg.gain = self.seg.gain.clone();
             seg.changed = self.seg.changed;
             seg.rg_version = self.seg.rg_version;
+            seg.eq_ffmpeg = self.seg.eq_ffmpeg;
+        }
+        // a song decoded again (a refused chain) whose Begin the callback has taken already
+        if shared.heard_seg.load(Ordering::Relaxed) == self.seg.id {
+            shared.heard_changed.store(self.seg.changed, Ordering::Relaxed);
+            shared.heard_eq_ffmpeg.store(self.seg.eq_ffmpeg, Ordering::Relaxed);
         }
         st
     }
@@ -949,7 +1042,7 @@ fn decode_loop(shared: Arc<Shared>, mut job: Job) {
         if !alive(&shared) {
             return;
         }
-        let stages = job.stages(&shared); // before Begin: the callback reads the segment's `changed` there
+        let mut stages = job.stages(&shared); // before Begin: the callback reads the segment's `changed` there
         {
             let mut buf = shared.buf.lock().unwrap();
             if buf.gen != gen {
@@ -957,12 +1050,26 @@ fn decode_loop(shared: Arc<Shared>, mut job: Job) {
             }
             buf.items.push_back(Item::Begin(job.seg.id));
         }
-        let mut result = run_decoder(&shared, &job, &stages, gen, job.seg.start, 0);
-        // FFmpeg cannot seek in some short files (FLAC without a seek table) and
-        // then gives nothing: decode from the start and drop the audio before
-        if matches!(result, Decoded::Done(0, true, _)) && job.seg.start > 0.0 {
-            let skip = (job.seg.start * job.seg.rate as f64).round() as usize;
-            result = run_decoder(&shared, &job, &stages, gen, 0.0, skip);
+        let decode = |job: &Job, stages: &Stages| {
+            let mut result = run_decoder(&shared, job, stages, gen, job.seg.start, 0);
+            // FFmpeg cannot seek in some short files (FLAC without a seek table) and
+            // then gives nothing: decode from the start and drop the audio before
+            if matches!(result, Decoded::Done(0, true, _)) && job.seg.start > 0.0 {
+                let skip = (job.seg.start * job.seg.rate as f64).round() as usize;
+                result = run_decoder(&shared, job, stages, gen, 0.0, skip);
+            }
+            result
+        };
+        let mut result = decode(&job, &stages);
+        // 2.5: FFmpeg refused the DSP chain: the song plays without it, and the engine says why
+        if let Decoded::Done(0, false, errors) = &result {
+            if stages.dsp.is_some() && refuse_dsp(&shared, errors) {
+                stages = job.stages(&shared);
+                result = decode(&job, &stages);
+                if matches!(result, Decoded::Done(0, false, _)) {
+                    shared.dsp.lock().unwrap().refused.clear(); // not the chain's fault: the song cannot be played
+                }
+            }
         }
         let (decoded, ok, errors) = match result {
             Decoded::Done(d, ok, e) => (d, ok, e),
@@ -1018,6 +1125,7 @@ fn decode_loop(shared: Arc<Shared>, mut job: Job) {
             changed: false,
             fixed: job.seg.fixed,
             rg_version: None,
+            eq_ffmpeg: false,
         };
         shared.segments.lock().unwrap().push(seg.clone());
         drop(buf);
@@ -1027,6 +1135,18 @@ fn decode_loop(shared: Arc<Shared>, mut job: Job) {
             return;
         }
     }
+}
+
+/// A decoder with the DSP chain ended with an error before its first sample: the chain is
+/// left out from now on (true), unless it was refused already.
+fn refuse_dsp(shared: &Shared, errors: &str) -> bool {
+    let mut slot = shared.dsp.lock().unwrap();
+    if slot.active.is_none() || !slot.refused.is_empty() {
+        return false;
+    }
+    let first = errors.trim();
+    slot.refused = if first.is_empty() { "FFmpeg stopped.".to_string() } else { first.chars().take(300).collect() };
+    true
 }
 
 fn song_channels(path: &str) -> i64 {
@@ -1152,6 +1272,9 @@ pub struct Engine {
     current: Option<Segment>,
     /// the id of the engine's release hook (`realhires::embed::add_release_hook()`, 2.5)
     release_hook: u64,
+    /// 2.5: when the song playing restarts at its position for a change of the DSP chain
+    /// (or of the equalizer while it runs in FFmpeg); `poll()` does it
+    restart_due: Option<Instant>,
 }
 
 fn null_backend() -> bool {
@@ -1244,6 +1367,8 @@ impl Engine {
             loudness: Mutex::new(None),
             tag_cache: Mutex::new(HashMap::new()),
             heard_changed: AtomicBool::new(false),
+            heard_eq_ffmpeg: AtomicBool::new(false),
+            dsp: Mutex::new(DspSlot::default()),
             rg_version: AtomicU64::new(0),
             regains: Mutex::new(Regains::default()),
             files: Mutex::new(Files::default()),
@@ -1268,6 +1393,7 @@ impl Engine {
             last_error: String::new(),
             current: None,
             release_hook,
+            restart_due: None,
         }
     }
 
@@ -1348,12 +1474,54 @@ impl Engine {
         }
     }
 
-    pub fn set_eq(&self, state: &EqState) {
-        let mut eq = self.shared.eq.lock().unwrap();
-        if eq.1 != *state {
+    pub fn set_eq(&mut self, state: &EqState) {
+        {
+            let mut eq = self.shared.eq.lock().unwrap();
+            if eq.1 == *state {
+                return;
+            }
             eq.0 += 1;
             eq.1 = state.clone();
         }
+        // 2.5: while the DSP chain is on, FFmpeg runs the equalizer: heard at once (FFmpeg restarts)
+        if self.shared.dsp.lock().unwrap().used().is_some() {
+            self.restart_soon();
+        }
+    }
+
+    /// 2.5: the DSP chain (`dspchain::active()`; None: off or empty).  Heard at once: the
+    /// song playing restarts at its position (once changes stop for `RESTART_DELAY`); a
+    /// chain FFmpeg refused before is tried again when it is changed.
+    pub fn set_dsp(&mut self, chain: Option<Active>) {
+        let was = {
+            let mut slot = self.shared.dsp.lock().unwrap();
+            if slot.active == chain {
+                return;
+            }
+            let was = slot.used().is_some();
+            slot.refused.clear();
+            slot.active = chain;
+            was
+        };
+        if was || self.shared.dsp.lock().unwrap().used().is_some() {
+            self.restart_soon();
+        }
+    }
+
+    /// What FFmpeg said when it refused the DSP chain ("" when it did not).
+    pub fn dsp_error(&self) -> String {
+        self.shared.dsp.lock().unwrap().refused.clone()
+    }
+
+    fn restart_soon(&mut self) {
+        if self.now().is_some() {
+            self.restart_due = Some(Instant::now() + RESTART_DELAY);
+        }
+    }
+
+    /// Whether a restart for a change of the DSP chain waits for `poll()`.
+    pub fn restart_pending(&self) -> bool {
+        self.restart_due.is_some()
     }
 
     pub fn set_gapless(&self, on: bool) {
@@ -1410,6 +1578,11 @@ impl Engine {
     /// the song restarts at its position when its level changes, otherwise only the row's
     /// text follows.  The player calls this every frame.
     pub fn poll(&mut self) {
+        // 2.5: a change of the DSP chain (or of the equalizer while FFmpeg runs it) is heard at once
+        if self.restart_due.is_some_and(|t| Instant::now() >= t) {
+            self.restart_due = None;
+            self.replay_here();
+        }
         // 2.5: a song a write made the engine let go of goes on where it was, paused or playing,
         // with the next song set to follow (the one set now, else the one it had gone on with)
         let retake = self.shared.retake.lock().unwrap().take();
@@ -1635,8 +1808,10 @@ impl Engine {
                     // 2.5: so are ReplayGain and a fixed rate
                     let eq = self.shared.eq.lock().unwrap().1.clone();
                     let eq_on = EqProcessor::new(&eq, s.rate as f64, CHANNELS).is_active();
+                    let dsp_on = self.shared.dsp.lock().unwrap().used().is_some();
                     let more = [
                         if replaygain::changes(gain.as_ref()) { replaygain::CHANGES.to_string() } else { String::new() },
+                        if dsp_on { dspchain::DSP_ON.to_string() } else { String::new() }, // 2.5: the DSP chain
                         audioout::fixed_reason(s.song.rate, s.rate, fixed),
                     ];
                     audioout::status(Some(&s.song), s.plan.as_ref(), bp.access(), &bp.label, true, eq_on, &more)
@@ -1651,6 +1826,7 @@ impl Engine {
             None => "—".into(),
         };
         info.dither = self.shared.dither().name().into();
+        info.dsp_error = self.shared.dsp.lock().unwrap().refused.clone();
         Some(info)
     }
 
@@ -1701,6 +1877,7 @@ impl Engine {
                     changed: false,
                     fixed: 0,
                     rg_version: None,
+                    eq_ffmpeg: false,
                 };
                 self.shared.segments.lock().unwrap().push(seg.clone());
                 self.shared.started_seg.store(seg.id, Ordering::Relaxed);
@@ -1726,6 +1903,7 @@ impl Engine {
             changed: false,
             fixed: opened.fixed,
             rg_version: None,
+            eq_ffmpeg: false,
         };
         {
             let mut segs = self.shared.segments.lock().unwrap();
@@ -2564,6 +2742,154 @@ pub(crate) mod tests {
         out.stdout.chunks_exact(4).map(|b| f32::from_le_bytes([b[0], b[1], b[2], b[3]])).collect()
     }
 
+    /// 2.5: FFmpeg's decode of `path` through `af` (32-bit float stereo), the reference the
+    /// engine's samples must equal.
+    fn ffmpeg_floats_through(path: &str, af: &str) -> Vec<f32> {
+        let out = command(tool("ffmpeg")).args(["-v", "error", "-i", path, "-af", af, "-f", "f32le", "-ac", "2", "-"]).output().unwrap();
+        assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+        out.stdout.chunks_exact(4).map(|b| f32::from_le_bytes([b[0], b[1], b[2], b[3]])).collect()
+    }
+
+    fn chain_of(entries: &[(&str, &[(&str, f64)])]) -> Option<Active> {
+        let chain = entries
+            .iter()
+            .map(|(id, params)| dspchain::Entry {
+                id: format!("builtin.{id}"),
+                on: true,
+                params: params.iter().map(|(k, v)| (k.to_string(), dspchain::Val::Num(*v))).collect(),
+            })
+            .collect();
+        dspchain::active(&dspchain::DspState { on: true, chain, ..Default::default() }, dspchain::builtin(), None)
+    }
+
+    #[test]
+    fn the_dsp_chain_runs_after_the_equalizer_in_ffmpeg_and_order_matters() {
+        let dir = std::env::temp_dir().join(format!("rhr-dsp-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let a = noise(&dir, "a.flac", 0.8, 44_100, 16, 2);
+        let b = noise(&dir, "b.flac", 0.4, 44_100, 24, 2);
+        let plain = ffmpeg_floats(&a);
+        let mut e = Engine::manual();
+        e.set_gain(1.0);
+        // off or empty: the file's own samples, and no chain in the filters
+        for chain in [None, dspchain::active(&dspchain::DspState { on: true, ..Default::default() }, dspchain::builtin(), None)] {
+            e.set_dsp(chain);
+            e.play(&a, 0.0, song_of_file(&a));
+            let (got, events) = pull_floats_until_end(&mut e, 777);
+            assert!(events.iter().any(|x| matches!(x, Event::Ended { chained: false, .. })), "{events:?}");
+            assert_eq!(&got[..plain.len()], &plain[..]);
+        }
+        // on, with the equalizer: FFmpeg runs the equalizer and then the chain, the callback no equalizer
+        let mut eq = EqState::default();
+        eq.enabled = true;
+        eq.graphic_enabled = true;
+        eq.apply_preset("Rock");
+        e.set_eq(&eq);
+        let mono_then_balance = chain_of(&[("mono", &[]), ("balance", &[("balance", -0.8)])]).unwrap();
+        e.set_dsp(Some(mono_then_balance.clone()));
+        e.play(&a, 0.0, song_of_file(&a));
+        let (got, events) = pull_floats_until_end(&mut e, 777);
+        assert!(events.iter().any(|x| matches!(x, Event::Ended { chained: false, .. })), "{events:?}");
+        let af = format!("aformat=sample_fmts=dbl,{},{}", dspchain::eq_filter(&eq, 44_100.0).unwrap(), mono_then_balance.filter(44_100.0).unwrap());
+        let want = ffmpeg_floats_through(&a, &af);
+        assert_eq!(want.len(), plain.len(), "the chain changed the song's length");
+        assert_eq!(&got[..want.len()], &want[..], "not FFmpeg's equalizer and chain, or the equalizer ran twice");
+        assert!(got[want.len()..].iter().all(|x| *x == 0.0));
+        // the other order gives other samples: balance, then mono makes both sides alike
+        let balance_then_mono = chain_of(&[("balance", &[("balance", -0.8)]), ("mono", &[])]).unwrap();
+        e.set_eq(&EqState::default());
+        e.set_dsp(Some(balance_then_mono.clone()));
+        e.play(&a, 0.0, song_of_file(&a));
+        let (other, _) = pull_floats_until_end(&mut e, 777);
+        let frames = plain.len() / 2;
+        let same_sides = (0..frames).all(|f| other[2 * f] == other[2 * f + 1]);
+        let first_sides = (0..frames).all(|f| got[2 * f] == got[2 * f + 1]);
+        assert!(same_sides && !first_sides, "the order of the chain did not matter");
+        // a change of the chain while playing is heard at once, at the position
+        let gain = chain_of(&[("gain", &[("gain", -6.0)])]).unwrap();
+        e.set_dsp(None);
+        e.play(&a, 0.0, song_of_file(&a));
+        let _ = pull_until(&mut e, 4410, |_| true);
+        e.set_dsp(Some(gain.clone()));
+        assert!(e.restart_pending());
+        std::thread::sleep(RESTART_DELAY + Duration::from_millis(20));
+        e.poll();
+        assert!(!e.restart_pending());
+        let pos = e.position().unwrap();
+        assert!((pos - 0.1).abs() < 0.01, "{pos}");
+        let (after, _) = pull_until(&mut e, 2000, |_| true);
+        let quiet = ffmpeg_floats_through(&a, &gain.filter(44_100.0).unwrap());
+        let at = (pos * 44_100.0).round() as usize * 2;
+        assert_eq!(&after[..4000], &quiet[at..at + 4000]);
+        // the same chain again restarts nothing; the equalizer while the chain is on does
+        e.set_dsp(chain_of(&[("gain", &[("gain", -6.0)])]));
+        assert!(!e.restart_pending());
+        e.set_eq(&eq);
+        assert!(e.restart_pending());
+        // two songs with the chain on follow each other gaplessly: not a sample more or less (the
+        // first one longer than the buffer, so its decoder is still at work when the next is set)
+        let long = noise(&dir, "long.flac", 2.5, 44_100, 16, 2);
+        e.set_eq(&EqState::default());
+        e.play(&long, 0.0, song_of_file(&long));
+        e.set_next(Some((&b, song_of_file(&b))));
+        let (both, events) = pull_until(&mut e, 999, |ev| ev.iter().any(|x| matches!(x, Event::Ended { path, .. } if *path == b)));
+        assert!(events.iter().any(|x| matches!(x, Event::Ended { path, chained: true, .. } if *path == long)), "{events:?}");
+        let mut want = ffmpeg_floats_through(&long, &gain.filter(44_100.0).unwrap());
+        want.extend(ffmpeg_floats_through(&b, &gain.filter(44_100.0).unwrap()));
+        assert_eq!(&both[..want.len()], &want[..]);
+        assert!(both[want.len()..].iter().all(|x| *x == 0.0));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_chain_ffmpeg_refuses_plays_the_song_without_it_and_bit_perfect_names_the_chain() {
+        let dir = std::env::temp_dir().join(format!("rhr-dsp-refused-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let a = noise(&dir, "a.flac", 0.5, 44_100, 16, 2);
+        // a component the checks would never let through (an FFmpeg older than an option a
+        // component uses does the same): "volume=volume=nosuchword"
+        let mut bad = dspchain::builtin().iter().find(|c| c.id == "builtin.gain").unwrap().clone();
+        bad.params.clear();
+        bad.plan = vec![dspchain::Filter::Plain { name: "volume".into(), options: vec![("volume".into(), dspchain::TVal::Word("nosuchword".into()))] }];
+        let mut e = Engine::manual();
+        e.set_gain(1.0);
+        e.set_dsp(Some(Active { entries: vec![(bad, vec![])] }));
+        e.play(&a, 0.0, song_of_file(&a));
+        let (got, events) = pull_floats_until_end(&mut e, 777);
+        assert!(events.iter().any(|x| matches!(x, Event::Ended { chained: false, .. })), "{events:?}");
+        let plain = ffmpeg_floats(&a);
+        assert_eq!(&got[..plain.len()], &plain[..], "the song did not play without the chain");
+        assert!(!e.dsp_error().is_empty() && e.info().unwrap().dsp_error == e.dsp_error());
+        // another chain is tried again, and works
+        e.set_dsp(chain_of(&[("gain", &[("gain", -6.0)])]));
+        assert_eq!(e.dsp_error(), "");
+        // bit-perfect playback: the chain is applied, dithered, and the line says so
+        let mut e = Engine::manual();
+        e.set_bit_perfect(true);
+        e.set_dsp(chain_of(&[("gain", &[("gain", -6.0)])]));
+        e.play(&a, 0.0, song_of_file(&a));
+        let (ints, _) = pull_ints_until_end(&mut e, 999);
+        let own = ffmpeg_ints(&a, 16);
+        assert_ne!(&ints[..own.len()], &own[..]);
+        e.play(&a, 0.0, song_of_file(&a));
+        let t0 = Instant::now();
+        while !e.ready(2500) && t0.elapsed() < Duration::from_secs(20) {
+            std::thread::sleep(Duration::from_millis(2));
+        }
+        let _ = e.pull_ints(500);
+        assert_eq!(e.info().unwrap().bit_perfect, "No: The DSP chain is on, so the samples are changed. The device still runs at 44.1 kHz.");
+        e.set_dsp(None);
+        std::thread::sleep(RESTART_DELAY + Duration::from_millis(20));
+        e.poll();
+        let t0 = Instant::now();
+        while !e.ready(2500) && t0.elapsed() < Duration::from_secs(20) {
+            std::thread::sleep(Duration::from_millis(2));
+        }
+        let _ = e.pull_ints(500);
+        assert!(e.info().unwrap().bit_perfect.starts_with("Yes: "), "{}", e.info().unwrap().bit_perfect);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
     #[test]
     fn bit_perfect_with_the_equalizer_on_applies_it_with_dither() {
         // 2.3: the equalizer is no longer bypassed: the device keeps the song's rate and its
@@ -2839,7 +3165,7 @@ pub(crate) mod tests {
         assert_eq!(&got[..want.len()], &want[..], "the album's level on both sides of the join");
 
         // the chain: ReplayGain first, then the copy of a mono song and the resampler
-        let st = Stages { mono: true, song_rate: 44_100, out_rate: 48_000, native: false, gain: e.gain_for(&plain), quality: "Very high".into() };
+        let st = Stages { mono: true, song_rate: 44_100, out_rate: 48_000, native: false, gain: e.gain_for(&plain), quality: "Very high".into(), eq: None, dsp: None };
         let chain = filter_chain(&st);
         assert_eq!(chain[0], format!("volume={gain:.2}dB:precision=double"));
         assert_eq!(chain[1], "pan=stereo|c0=c0|c1=c0");
