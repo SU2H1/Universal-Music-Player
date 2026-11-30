@@ -176,3 +176,15 @@ an open Properties/All Tags window). Gotchas: any new in-memory map keyed by pat
 in both apps; on Windows Rust `std::fs::rename` replaces an existing file, so `move_file()` checks first. Tests
 `tests/test_tagtools_25.py`, Rust `tagtools::tests::tag_tools_and_all_tags_in_the_player`. Gap left: the Rust Your
 Stats/leaderboard song menus open Tag Tools without "All songs of this list" (those menus have no list).
+
+### Writing a loaded song on Windows (found by the jacket test's diagnostics), fixed in both engines
+Cause: the engine's FFmpeg keeps the song it decodes open (a paused song indefinitely; the next song once decoded for a
+gapless join), and Windows refuses to replace it ("Access is denied", os error 5), also after the 5 s retry. Bug since
+2.2 (Change Cover…, Properties, MusicBrainz, Tag Tools, Fix on the album you listen to). Fix: every replace, rename or
+removal of an audio file goes through `embed.retrying()` / `embed::retrying()` (`Released` keeps files let go during
+Fix's steps); an in-use refusal asks the hooks of `add_release_hook()`; the engines register one, stop their FFmpeg on
+that file, start none while it is held, and take the song up at the position heard, paused or playing, with the next
+song still set (Rust through `Engine::poll()`, woken by `Engine::set_waker()`). Tests make Linux refuse like Windows with
+`add_in_use_check()` (`/proc`; macOS `lsof`, not run here): `tests/test_release_25.py`, the Rust audio test, the jacket
+test. In Rust, take the next-song slot only with the buffer locked. Release notes: "On Windows you can now change the
+cover or the information of the song that is playing or paused; before, that song was skipped with 'Access is denied'."
