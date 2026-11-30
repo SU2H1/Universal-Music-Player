@@ -1,0 +1,43 @@
+{
+  "format": "universal-music-player-component",
+  "version": 1,
+  "type": "dsp",
+  "id": "examples.tube-warmth",
+  "name": "Tube warmth",
+  "author": "Universal Music Player examples",
+  "description": "A soft clipper: peaks above the threshold are rounded off as a valve amplifier does, which adds gentle harmonics.",
+  "homepage": "https://github.com/SU2H1/Universal-Music-Player",
+  "params": [
+    {
+      "key": "threshold",
+      "label": "Threshold",
+      "kind": "number",
+      "min": -24,
+      "max": 0,
+      "step": 0.5,
+      "default": -6,
+      "unit": "dB"
+    },
+    {
+      "key": "curve",
+      "label": "Curve",
+      "kind": "choice",
+      "default": "tanh",
+      "choices": [
+        {
+          "value": "tanh",
+          "label": "Smooth"
+        },
+        {
+          "value": "atan",
+          "label": "Round"
+        },
+        {
+          "value": "cubic",
+          "label": "Gentle"
+        }
+      ]
+    }
+  ],
+  "filter": "asoftclip=type={curve}:threshold={threshold}dB:output=1"
+}

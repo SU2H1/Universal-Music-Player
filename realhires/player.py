@@ -37,8 +37,8 @@ through miniaudio (https://github.com/irmen/pyminiaudio), which plays them.
 
 * ReplayGain, resampling, the output format and dither (2.5): `filter_chain()`
   assembles a song's FFmpeg filters in the order of the spec (ReplayGain, mono
-  to stereo, the resampler, the equalizer; the DSP chain of item 11 comes after
-  the equalizer), ``set_replaygain()`` / ``set_resampling()`` /
+  to stereo, the resampler, the equalizer, the DSP chain of item 11a; the VST plugins
+  of 11c will follow it), ``set_replaygain()`` / ``set_resampling()`` /
   ``set_output_format()`` / ``set_dither()`` take the settings, and for an integer
   device ``_pull()`` turns the floats into integers itself (`_integers()`): exact
   rounding for samples that are still the file's own, ``dither.Dither`` for
@@ -88,6 +88,7 @@ from . import audioout
 from . import bitperfect as bp
 from . import embed
 from . import dither as dither_mod
+from . import dspchain
 from . import eq as eq_mod
 from . import replaygain as rg_mod
 from .probe import _no_window, tool
@@ -188,7 +189,8 @@ def _first_line(text: str) -> str:
 
 
 def filter_chain(info: SongInfo, out_rate: int, eq_state: Optional[dict],
-                 gain: Optional[rg_mod.Applied] = None, quality: str = audioout.DEFAULT_QUALITY) -> Optional[str]:
+                 gain: Optional[rg_mod.Applied] = None, quality: str = audioout.DEFAULT_QUALITY,
+                 dsp: Optional[dspchain.Active] = None) -> Optional[str]:
     """A song's -af chain.  This is the one place where the stages of the signal path
     that run inside FFmpeg are put together, in the order of the spec:
 
@@ -196,7 +198,9 @@ def filter_chain(info: SongInfo, out_rate: int, eq_state: Optional[dict],
     2. a mono song copied to both channels;
     3. the resampler, when the output runs at another rate (`audioout.resample_filter()`);
     4. the equalizer (at the output rate, in double precision);
-    5. (2.5 item 11: the DSP chain and the VST adapter go here, after the equalizer).
+    5. the DSP chain (2.5 item 11a, `dspchain.Active.filter()`, at the output rate);
+    6. (item 11c: the VST plugins come after the chain, outside FFmpeg, in the decoder
+       thread, before the volume).
 
     The output conversion follows outside FFmpeg's filters: `decode_command()` asks for
     32-bit float stereo, and the engine applies the volume and, for an integer device,
@@ -213,6 +217,9 @@ def filter_chain(info: SongInfo, out_rate: int, eq_state: Optional[dict],
     if eq_chain:
         parts.append("aformat=sample_fmts=dbl")
         parts.append(eq_chain)
+    dsp_chain = dsp.filter(out_rate) if dsp is not None else None
+    if dsp_chain:
+        parts.append(dsp_chain)
     return ",".join(parts) or None
 
 
@@ -222,10 +229,16 @@ def eq_changes(eq_state: Optional[dict], rate: int) -> bool:
 
 
 def chain_changes(info: SongInfo, out_rate: int, eq_state: Optional[dict],
-                  gain: Optional[rg_mod.Applied] = None) -> bool:
-    """Whether `filter_chain()` changes the song's samples (ReplayGain, the resampler or
-    the equalizer; a mono song's copy to both channels does not)."""
-    return rg_mod.changes(gain) or (bool(info.rate) and info.rate != out_rate) or eq_changes(eq_state, out_rate)
+                  gain: Optional[rg_mod.Applied] = None, dsp: Optional[dspchain.Active] = None) -> bool:
+    """Whether `filter_chain()` changes the song's samples (ReplayGain, the resampler, the
+    equalizer or the DSP chain; a mono song's copy to both channels does not)."""
+    return (rg_mod.changes(gain) or (bool(info.rate) and info.rate != out_rate) or eq_changes(eq_state, out_rate)
+            or dsp_changes(dsp))
+
+
+def dsp_changes(dsp: Optional[dspchain.Active]) -> bool:
+    """Whether the DSP chain changes the samples (any entry that is on does)."""
+    return dsp is not None and len(dsp) > 0
 
 
 def decode_command(path: str, start: float, out_rate: int, chain: Optional[str],
@@ -1078,6 +1091,8 @@ class Player:
         self._out_plan: Optional[_OutPlan] = None   # how the open device was opened
         self._eq = eq_mod.default_state()
         self._eq_timer: Optional[threading.Timer] = None
+        self._dsp: Optional[dspchain.Active] = None   # 2.5: the DSP chain (None: off or empty)
+        self._dsp_error = ""                          # FFmpeg's words when it refused the chain
         # 2.5: ReplayGain, resampling, the output format and dither (the settings' defaults)
         self._rg: Tuple[str, float, bool] = (rg_mod.OFF, 0.0, True)
         self._rg_token = 0                     # bumped by every change of `_rg`
@@ -1223,6 +1238,10 @@ class Player:
         bypassed then before)."""
         return self._eq
 
+    def _dsp_used(self) -> Optional[dspchain.Active]:
+        """The DSP chain FFmpeg runs (2.5): not a chain FFmpeg refused (called with _lock held)."""
+        return None if self._dsp_error else self._dsp
+
     def set_gapless(self, on: bool) -> None:
         with self._lock:
             self.gapless = bool(on)
@@ -1244,16 +1263,58 @@ class Player:
         with self._lock:
             seg = self._current_seg()
             live = seg is not None and seg.info.rate
-            old = filter_chain(seg.info, seg.rate, self._eq_used(), seg.gain, self._quality) if live else None
+            old = self._chain_now(seg) if live else None
             self._eq = state
-            new = filter_chain(seg.info, seg.rate, self._eq_used(), seg.gain, self._quality) if live else None
+            new = self._chain_now(seg) if live else None
             if seg is None or not self._active or old == new:
                 return
-            if self._eq_timer is not None:
-                self._eq_timer.cancel()
-            self._eq_timer = threading.Timer(EQ_RESTART_DELAY_S, self._apply_eq)
-            self._eq_timer.daemon = True
-            self._eq_timer.start()
+            self._restart_soon()
+
+    def _chain_now(self, seg) -> Optional[str]:
+        """The FFmpeg chain of the song playing as the equalizer and the DSP chain are now
+        (called with _lock held)."""
+        return filter_chain(seg.info, seg.rate, self._eq_used(), seg.gain, self._quality, self._dsp_used())
+
+    def _restart_soon(self) -> None:
+        """Restart FFmpeg at the position heard once changes stop for EQ_RESTART_DELAY_S
+        (a slider being dragged restarts it once; called with _lock held)."""
+        if self._eq_timer is not None:
+            self._eq_timer.cancel()
+        self._eq_timer = threading.Timer(EQ_RESTART_DELAY_S, self._apply_eq)
+        self._eq_timer.daemon = True
+        self._eq_timer.start()
+
+    def set_dsp(self, chain: Optional[dspchain.Active]) -> None:
+        """2.5: the DSP chain (`dspchain.active()`; None: off).  Heard at once, as the
+        equalizer is (FFmpeg restarts at the position heard); a chain that FFmpeg refused
+        before is tried again when it is changed."""
+        with self._lock:
+            seg = self._current_seg()
+            live = seg is not None and seg.info.rate
+            old = self._chain_now(seg) if live else None
+            if chain != self._dsp:
+                self._dsp_error = ""
+            self._dsp = chain
+            new = self._chain_now(seg) if live else None
+            if seg is None or not self._active or old == new:
+                return
+            self._restart_soon()
+
+    @property
+    def dsp_error(self) -> str:
+        """What FFmpeg said when it refused the DSP chain ('' when it did not): the music
+        then plays without the chain until `set_dsp()` gets another one."""
+        with self._lock:
+            return self._dsp_error
+
+    def _dsp_refused(self, chain: Optional[str], err: str) -> bool:
+        """A decoder ended with an error before its first sample: True when the DSP chain
+        was among its filters, which is then left out from now on (`dsp_error`)."""
+        with self._lock:
+            if not chain or dspchain.PREFIX not in chain or self._dsp is None or self._dsp_error:
+                return False
+            self._dsp_error = _first_line(err or "FFmpeg stopped.")
+            return True
 
     def _apply_eq(self) -> None:
         with self._lock:
@@ -1419,9 +1480,9 @@ class Player:
             token = self._rg_token       # taken before the settings: a change in between is seen as one
         gain = self.gain_for(info.path)
         with self._lock:
-            eq_state, quality = self._eq_used(), self._quality
-        chain = filter_chain(info, out.rate, eq_state, gain, quality)
-        changed = chain_changes(info, out.rate, eq_state, gain)
+            eq_state, quality, dsp = self._eq_used(), self._quality, self._dsp_used()
+        chain = filter_chain(info, out.rate, eq_state, gain, quality, dsp)
+        changed = chain_changes(info, out.rate, eq_state, gain, dsp)
         if out.fmt in bp.CONTAINER_BITS:
             # an integer device: only a song whose own integers fit its format stays exact; a 24-bit
             # song on a 16-bit device, or a lossy or float one, is dithered, with bit-perfect playback too
@@ -1510,6 +1571,7 @@ class Player:
                 if out is not None and out.plan is not None and out_rate and self._active:
                     eq_on = seg is not None and eq_changes(self._eq, seg.rate or out_rate)
                     more = [rg_mod.CHANGES if rg_mod.changes(gain) else "",
+                            dspchain.DSP_ON if dsp_changes(self._dsp_used()) else "",   # 2.5: the DSP chain
                             audioout.fixed_reason(song_rate, out_rate, fixed)]
                     status = audioout.status(out.song, out.plan, out.access, out.label, eq_on=eq_on, more=more)
             playing = bool(self._active and out_rate and song_rate)
@@ -1526,7 +1588,8 @@ class Player:
                                                            fixed) if playing else "—",
                     "format_note": audioout.format_note(out.wanted, out.fmt) if out is not None and out_rate
                     and out.plan is None else "",
-                    "dither": self._dither_mode}
+                    "dither": self._dither_mode,
+                    "dsp_error": self._dsp_error}
 
     # ------------------------------------------------------------ internals ---
     def _new_generation(self) -> int:
@@ -2001,6 +2064,7 @@ class Player:
                 return
             if decoder is None:
                 return
+            dsp_retry = False   # the decoder was started again without a DSP chain FFmpeg refused
             while True:
                 prefetched = False
                 while True:
@@ -2022,8 +2086,27 @@ class Player:
                 retry = (decoder.info, decoder.start, decoder.rate, decoder.chain)
                 retry = retry if not got and decoder.start > 0 and not decoder.slow_seek else None
                 native, changed = decoder.native, decoder.changed
+                again = (decoder.start, decoder.slow_seek)
+                refused = bool(err) and not got and self._dsp_refused(decoder.chain, err)
                 decoder.close()
                 decoder = None
+                if refused and self._alive(gen):  # 2.5: FFmpeg refused the DSP chain: the song plays without it
+                    dsp_retry = True
+                    try:
+                        st = self._stages(seg.info, seg.out) if seg.out is not None else None
+                        if st is not None:
+                            decoder = self._start_decoder(gen, seg.info, again[0], seg.rate, st.chain,
+                                                          slow_seek=again[1], native=native, changed=st.changed)
+                    except OSError as exc:
+                        self._post_error(gen, seg.path, f"FFmpeg could not be started: {exc}.")
+                        return
+                    if decoder is None:
+                        return
+                    continue
+                if err and not got and dsp_retry:  # not the chain's fault: the song cannot be played at all
+                    with self._lock:
+                        self._dsp_error = ""
+                dsp_retry = dsp_retry and not got
                 if retry and self._alive(gen):  # FFmpeg could not seek in this file: decode from the start
                     try:
                         decoder = self._start_decoder(gen, *retry, slow_seek=True, native=native, changed=changed)
