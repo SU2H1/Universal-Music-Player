@@ -130,6 +130,25 @@ def up(at):
 def titles():
     return [c["title"] for c in app.page("genres").grid_w.albums]
 
+def alpha_at(name):  # the alpha of a picture's middle pixel, read from the PNG Tk writes (rows of filter 0)
+    import struct, zlib
+    data = root.tk.call(name, "data", "-format", "png")
+    i, idat, w, h, kind = 8, b"", 0, 0, 0
+    while i < len(data):
+        n, = struct.unpack(">I", data[i:i + 4])
+        tag, body = data[i + 4:i + 8], data[i + 8:i + 8 + n]
+        if tag == b"IHDR":
+            w, h, _depth, kind = struct.unpack(">IIBB", body[:10])
+        elif tag == b"IDAT":
+            idat += body
+        i += 12 + n
+    if kind != 6:
+        return 255
+    raw = zlib.decompress(idat)
+    row = raw[(h // 2) * (w * 4 + 1):(h // 2 + 1) * (w * 4 + 1)]
+    assert row[0] == 0, "Tk writes no row filters"
+    return row[1 + (w // 2) * 4 + 3]
+
 ALL = {t: genre_of(p) for t, p in S.items()}
 
 def loaded():
@@ -178,6 +197,9 @@ def clicks_and_drags():
     assert 0.78 * g.COVER <= gw <= 0.86 * g.COVER, (gw, "the ghost is the cover at 80 %")
     gx, gy = (ghost[0] + ghost[2]) / 2 - c.canvasx(0), (ghost[1] + ghost[3]) / 2 - c.canvasy(0)
     assert abs(gx - (a[0] + 6)) <= 2 and abs(gy - (a[1] + 3)) <= 2, "under the pointer"
+    # "a slightly transparent copy": Tk 8.6 blends the picture's partly transparent pixels
+    pic = [c.itemcget(i, "image") for i in c.find_withtag("dragghost") if c.type(i) == "image"]
+    assert pic and 150 <= alpha_at(pic[0]) <= 220, ("the ghost is translucent", pic)
     assert str(c.cget("cursor")) == "fleur"
     # over another card: that card is marked (a ring, its cover about 6 % larger)
     b = card("Electronic")
@@ -351,6 +373,11 @@ def merged_two():
         c.event_generate("<ButtonRelease-1>", x=at[0], y=at[1], state=mod)
         root.update()
     assert [x["title"] for x in g.selected_items()] == ["Ambient", "Jazz"] and app.page_name == "genres"
+    # the title row's grey lines wrap beside "2 selected" and its buttons, which keep their room
+    root.update()
+    cl = page.count_l
+    assert cl.cget("text") == "2 selected" and cl.winfo_width() >= cl.winfo_reqwidth(), (cl.winfo_width(), cl.winfo_reqwidth())
+    assert page.sub.winfo_rootx() + page.sub.winfo_width() <= cl.winfo_rootx(), "the lines end before the buttons"
     a, b = card("Jazz"), card("Electronic")
     down(a)
     move(a, b)
@@ -531,6 +558,11 @@ def others():
     both(lambda: app.open_cover_window(taxi.path), lambda w: w.win, lambda: app.cover_window is None)
     both(app.new_tab, lambda w: w.win, lambda: app.tab_window is None and not app.tabs)
     both(lambda: app.open_cover_search(taxi.path), lambda w: w.win, lambda: app.cover_search is None)
+    # Tag Tools and All Tags (2.5, 11d)
+    from realhires import player_tagtools
+    both(lambda: app.tag_tools([taxi]), lambda w: w.win, lambda: getattr(app, "tagtools_window", None) is None)
+    both(lambda: player_tagtools.open_all_tags(app, taxi), lambda w: w.win,
+         lambda: getattr(app, "alltags_window", None) is None)
     if app.cover_window is not None:
         app.cover_window.close()
     # the name dialog (it waits for its answer): both are Cancel

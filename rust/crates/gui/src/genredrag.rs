@@ -8,7 +8,8 @@
 //! the card's cover follows the pointer (with a badge saying how many genres are
 //! dragged when it is one of several selected ones), and the card under the
 //! pointer shows that it will take them: a ring in the accent colour and its
-//! cover drawn 6 % larger.  Letting go there opens the Merge dialog of 2.3 with
+//! cover drawn 6 % larger (`target_painter()` lets it reach past the grid's edges into
+//! the page's margins).  Letting go there opens the Merge dialog of 2.3 with
 //! all of them chosen and the target's name filled in; letting go anywhere else,
 //! or Esc, does nothing.  Near the grid's top or bottom edge (`EDGE` pixels) the
 //! grid scrolls along, and the wheel scrolls it as always.  A press that never
@@ -30,6 +31,21 @@ const GHOST_SIZE: f32 = 0.8;
 const GHOST_ALPHA: f32 = 0.72;
 /// The target's cover is drawn this much larger.
 pub const GROW: f32 = 1.06;
+
+/// How far the target's enlarged cover may reach past the grid's left, right and top
+/// edges (the page's margins and the space under its title leave that much room).
+const TARGET_ROOM: f32 = 16.0;
+
+/// A painter for the enlarged cover of the card `cover` (its picture's place): clipped to
+/// the grid's view grown by `TARGET_ROOM`, upwards only when the card is not scrolled
+/// under the page's title (then it is clipped there, as the cards are).
+pub fn target_painter(ui: &Ui, cover: Rect) -> egui::Painter {
+    let view = ui.clip_rect();
+    let top = if cover.top() >= view.top() - 0.5 { view.top() - TARGET_ROOM } else { view.top() };
+    let mut painter = ui.painter().clone();
+    painter.set_clip_rect(Rect::from_min_max(pos2(view.left() - TARGET_ROOM, top), pos2(view.right() + TARGET_ROOM, view.bottom())));
+    painter
+}
 
 /// The drag of genre cards (one per player; `names` is empty when nothing is dragged).
 pub struct GenreDrag {
@@ -314,6 +330,25 @@ mod tests {
         out
     }
 
+    /// The alpha of what a frame painted exactly over `rect` (the ghost's picture), if anything.
+    fn alpha_over(ctx: &egui::Context, p: &mut Player, rect: Rect) -> Option<u8> {
+        fn walk(shape: &egui::Shape, rect: Rect, out: &mut Option<u8>) {
+            match shape {
+                egui::Shape::Rect(r) if r.rect.center().distance(rect.center()) < 1.0 && (r.rect.width() - rect.width()).abs() < 1.0 && r.fill.a() > 0 => {
+                    *out = Some(r.fill.a());
+                }
+                egui::Shape::Vec(v) => v.iter().for_each(|s| walk(s, rect, out)),
+                _ => {}
+            }
+        }
+        let raw = egui::RawInput { screen_rect: Some(Rect::from_min_size(pos2(0.0, 0.0), vec2(W, H))), ..Default::default() };
+        let output = ctx.run_ui(raw, |ui| p.ui(ui));
+        let mut out = None;
+        output.shapes.iter().for_each(|s| walk(&s.shape, rect, &mut out));
+        output.drop_without_applying_deltas();
+        out
+    }
+
     fn run_until(ctx: &egui::Context, p: &mut Player, what: &str, done: impl Fn(&Player) -> bool) {
         let t0 = Instant::now();
         while !done(p) {
@@ -338,6 +373,10 @@ mod tests {
         panic!("the grid never stood still");
     }
 
+    fn wheel(dy: f32) -> Event {
+        Event::MouseWheel { unit: MouseWheelUnit::Point, delta: vec2(0.0, dy), phase: TouchPhase::Move, source: MouseWheelSource::Wheel, modifiers: egui::Modifiers::NONE }
+    }
+
     fn button(pos: Pos2, pressed: bool) -> Event {
         Event::PointerButton { pos, button: PointerButton::Primary, pressed, modifiers: Default::default() }
     }
@@ -360,10 +399,13 @@ mod tests {
         run(ctx, p, vec![Event::ModifiersChanged(egui::Modifiers::NONE), Event::PointerMoved(pos2(5.0, H - 5.0))]);
     }
 
-    /// The middle of a genre card's cover, as drawn last.
+    /// The middle of the part of a genre card's cover the grid shows, as drawn last (a
+    /// card scrolled half under the page's title takes clicks only below it).
     fn card(p: &Player, name: &str) -> Pos2 {
         let c = p.genre_drag.cards.iter().find(|c| c.0 == name).unwrap_or_else(|| panic!("no card of {name} on the screen"));
-        pos2(c.1.center().x, c.1.top() + c.1.width() / 2.0)
+        let shown = Rect::from_min_size(c.1.min, vec2(c.1.width(), c.1.width())).intersect(p.genre_drag.view);
+        assert!(shown.height() > 30.0, "the card of {name} is out of sight: {:?} in {:?}", c.1, p.genre_drag.view);
+        shown.center()
     }
 
     /// Press on `from` and move the pointer to `to` in steps, the button held.
@@ -474,6 +516,9 @@ mod tests {
         let (ghost, badge) = p.genre_drag.ghost.expect("the ghost");
         assert!(ghost.center().distance(a + vec2(6.0, 3.0)) < 1.0, "under the pointer: {ghost:?}");
         assert!((ghost.width() / cover.width() - 0.8).abs() < 0.01 && badge == 0);
+        // "a slightly transparent copy of the card"
+        let alpha = alpha_over(&ctx, &mut p, ghost).expect("the ghost's picture");
+        assert!((150..=220).contains(&alpha), "the ghost is translucent: alpha {alpha}");
         // over another card: that card is marked (its cover 6 % larger)
         let b = card(&p, "Ambient");
         for k in 1..=5 {
@@ -601,12 +646,24 @@ mod tests {
         p.go(Page::Library);
         p.go(Page::Genres);
         still(&ctx, &mut p);
+        // (the grid is where it was left: the wheel takes it back to its first row)
+        let t0 = Instant::now();
+        while !p.genre_drag.cards.iter().any(|c| c.0 == "Ambient" && c.1.top() >= p.genre_drag.view.top() - 1.0) {
+            assert!(t0.elapsed() < Duration::from_secs(60), "the grid did not scroll back to its first row");
+            run(&ctx, &mut p, vec![Event::PointerMoved(view.center()), wheel(120.0)]);
+            still(&ctx, &mut p);
+        }
         let at = card(&p, "Ambient");
         command_click(&ctx, &mut p, at);
         let at = card(&p, "Blues");
         command_click(&ctx, &mut p, at);
         assert_eq!(p.group_selected, vec!["Ambient".to_string(), "Blues".to_string()]);
-        still(&ctx, &mut p);
+        let t = still(&ctx, &mut p);
+        // the lines under the title wrap before "2 selected" and the buttons (2.5: at 1024 px
+        // the 2.3 line ran into them)
+        let count = t.iter().find(|(s, _)| s == "2 selected").expect("N selected").1;
+        let sub = t.iter().find(|(s, _)| s.contains("merge or rename")).expect("the line under the title").1;
+        assert!(sub.right() <= count.left(), "{sub:?} runs into {count:?}");
         let (a, b) = (card(&p, "Blues"), card(&p, "Classical"));
         drag(&ctx, &mut p, a, b);
         run(&ctx, &mut p, vec![]);

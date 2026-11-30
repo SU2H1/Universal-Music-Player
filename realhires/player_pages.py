@@ -730,6 +730,8 @@ class GroupPage(Page):
 
             self.sub.configure(justify="left")
             self.drag = CardDrag(self.grid_w, self.merge_dragged, on_escape=self.done_selecting)
+            head.bind("<Configure>", lambda e: self._fit_sub(), add="+")
+        self._head = head
         self.refresh()
 
     def show(self, **kw) -> None:
@@ -783,6 +785,24 @@ class GroupPage(Page):
             self.count_l.pack(side="right", padx=(0, 14))
         elif self.grid_w.multi and self.items:
             self.select_b.pack(side="right")
+        self._fit_sub()
+
+    def _fit_sub(self) -> None:
+        """(2.5) The grey lines under the title wrap beside the title row's buttons, so they
+        never squeeze "N selected" or a button out of the row in a narrow window."""
+        if not self.grid_w.multi:
+            return
+        pads = ((self.select_b, 0), (self.done_b, 0), (self.rename_b, 10), (self.merge_b, 10), (self.count_l, 14))
+        try:
+            width = self._head.winfo_width()
+            right = sum(w.winfo_reqwidth() + pad for w, pad in pads if w.winfo_manager())
+        except tk.TclError:
+            return
+        if width <= 1:
+            return
+        wrap = max(200, width - right - 24)
+        if int(str(self.sub.cget("wraplength")) or 0) != wrap:
+            self.sub.configure(wraplength=wrap)
 
     def start_selecting(self) -> None:
         """Select: a click on a card now selects it."""

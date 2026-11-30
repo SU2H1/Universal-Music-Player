@@ -652,8 +652,10 @@ impl TagTools {
         let size = vec2((screen.width() - 40.0).min(900.0), (screen.height() - 60.0).min(640.0));
         let mut apply = false;
         let mut scope = None;
+        let mut open = true;
         let shown = egui::Window::new(tr!("Tag Tools"))
             .id(egui::Id::new(WINDOW_ID))
+            .open(&mut open)
             .collapsible(false)
             .resizable([true, true])
             .default_size(size)
@@ -743,6 +745,10 @@ impl TagTools {
             });
         if let Some(r) = shown {
             self.window_rect = r.response.rect;
+        }
+        // 2.5: the title bar's X is Close; while the files are written it does nothing, as Close then
+        if !open && !applying {
+            events.close = true;
         }
         if let Some(listed) = scope {
             self.set_scope(listed);
@@ -1095,8 +1101,10 @@ impl AllTagsWin {
         let Some(mut d) = self.dialog.take() else { return };
         let mut done: Option<bool> = None;
         let title = if d.index.is_some() { tr!("Edit the field") } else { tr!("Add a field") };
+        let mut open = true;
         egui::Window::new(title)
             .id(egui::Id::new("player-all-tags-field"))
+            .open(&mut open)
             .collapsible(false)
             .resizable(false)
             .pivot(Align2::CENTER_CENTER)
@@ -1133,6 +1141,9 @@ impl AllTagsWin {
                     }
                 });
             });
+        if !open && done.is_none() {
+            done = Some(false); // 2.5: the title bar's X is Cancel
+        }
         match done {
             Some(true) => {
                 let result = match d.index {
@@ -1174,8 +1185,10 @@ impl AllTagsWin {
         let size = vec2((screen.width() - 40.0).min(700.0), (screen.height() - 60.0).min(560.0));
         let ok = self.writable();
         let kind = self.selected.and_then(|i| self.work.get(i)).filter(|r| r.free).map(|r| r.kind).unwrap_or("");
+        let mut open = true;
         let shown = egui::Window::new(tr!("All Tags"))
             .id(egui::Id::new(ALL_TAGS_ID))
+            .open(&mut open)
             .collapsible(false)
             .resizable([true, true])
             .default_size(size)
@@ -1270,7 +1283,15 @@ impl AllTagsWin {
         if let Some(r) = shown {
             self.window_rect = r.response.rect;
         }
-        self.dialog_ui(ctx);
+        // 2.5: the title bar's X is Close; while the file is written it does nothing, as Close then
+        if !open && !self.saving {
+            close = true;
+        }
+        if close {
+            self.dialog = None; // its field dialog goes with it
+        } else {
+            self.dialog_ui(ctx);
+        }
         (!close, saved)
     }
 }

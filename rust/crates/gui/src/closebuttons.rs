@@ -4,7 +4,10 @@
 //! player's and the Quality check page's), finds the X in the title bar (two
 //! crossing lines at its right end) and clicks it; the Properties window's X
 //! also ends a clipboard watch, the MusicBrainz window's a lookup that runs,
-//! and the X on Properties' clipboard-watch note ends the watch alone.
+//! and the X on Properties' clipboard-watch note ends the watch alone.  Tag Tools,
+//! All Tags and its field dialog (whose X is Cancel) have it too, and so do the
+//! Quality check page's questions and messages, egui `Modal`s without a title bar,
+//! at the right end of their heading (`dialogs::modal_heading()`: No, and OK).
 
 use egui::{pos2, vec2, Event, PointerButton, Pos2, Rect};
 use realhires::settings::Settings;
@@ -123,6 +126,27 @@ fn close_with_x(ctx: &egui::Context, p: &mut Player, title: &str) {
     click(ctx, p, x);
     let d = settle(ctx, p);
     assert!(window_rect(ctx, &d, title).is_none(), "the X did not close the window {title:?}");
+}
+
+/// A question or message of the Quality check page (an egui `Modal`, which has no title
+/// bar): its heading `title` has the X at the right end of its row, and the X closes it.
+fn close_box_with_x(ctx: &egui::Context, p: &mut Player, title: &str) {
+    let d = settle(ctx, p);
+    let heading = d.texts.iter().find(|(t, _)| t == title).unwrap_or_else(|| panic!("the box {title:?} is not open")).1;
+    let falling = |l: &[Pos2; 2]| (l[1].x - l[0].x) * (l[1].y - l[0].y) > 0.0;
+    let row: Vec<&[Pos2; 2]> = d
+        .lines
+        .iter()
+        .filter(|l| l[0].x > heading.right() && (l[0].lerp(l[1], 0.5).y - heading.center().y).abs() < 10.0 && l[0].distance(l[1]) < 30.0)
+        .collect();
+    let x = row
+        .iter()
+        .find_map(|a| row.iter().find(|b| falling(a) && !falling(b) && a[0].lerp(a[1], 0.5).distance(b[0].lerp(b[1], 0.5)) < 1.0).map(|_| a[0].lerp(a[1], 0.5)))
+        .unwrap_or_else(|| panic!("the box {title:?} has no close button"));
+    assert!(x.x - heading.right() < 480.0, "{title:?}: the X at {x:?} belongs to the heading {heading:?}");
+    click(ctx, p, x);
+    let d = settle(ctx, p);
+    assert!(!d.texts.iter().any(|(t, _)| t == title), "the X did not close the box {title:?}");
 }
 
 #[test]
@@ -245,6 +269,36 @@ fn every_window_has_a_close_button_that_closes_it() {
     assert!(p.cover_win.as_ref().is_some_and(|w| w.search.is_none()), "only the search closed");
     close_with_x(&ctx, &mut p, "Cover");
     assert!(p.cover_win.is_none());
+
+    // ---- Tag Tools, All Tags and its field dialog (2.5, 11d): the X is Close (and Cancel)
+    p.tag_tools_song(&a, &[]);
+    run_until(&ctx, &mut p, "Tag Tools' preview", |p| p.tagtools.as_ref().is_some_and(|w| w.busy == crate::tagtools::Busy::No));
+    close_with_x(&ctx, &mut p, "Tag Tools");
+    assert!(p.tagtools.is_none());
+    assert_eq!(tag(&a, "title").as_deref(), Some("Dawn"), "the X wrote nothing");
+
+    p.all_tags(&a);
+    run_until(&ctx, &mut p, "All Tags' fields", |p| p.alltags.as_ref().is_some_and(|w| w.tags.is_some()));
+    settle(&ctx, &mut p);
+    let add = p.alltags.as_ref().unwrap().button_rects[0].center();
+    click(&ctx, &mut p, add);
+    assert!(p.alltags.as_ref().unwrap().dialog.is_some(), "Add… asks for the field");
+    close_with_x(&ctx, &mut p, "Add a field");
+    assert!(p.alltags.as_ref().is_some_and(|w| w.dialog.is_none() && !w.dirty()), "the X is Cancel; All Tags stays");
+    close_with_x(&ctx, &mut p, "All Tags");
+    assert!(p.alltags.is_none());
+
+    // ---- the Quality check page's questions and messages: the X is No, and OK
+    p.scanner.confirm = Some(crate::dialogs::Confirm {
+        title: "Delete all saved results?".into(),
+        text: "Every file is analysed again at its next scan.".into(),
+        action: crate::dialogs::ConfirmAction::ForgetSaved,
+    });
+    close_box_with_x(&ctx, &mut p, "Delete all saved results?");
+    assert!(p.scanner.confirm.is_none());
+    p.scanner.info = Some(("Nothing scanned yet".into(), "Add a folder first.".into()));
+    close_box_with_x(&ctx, &mut p, "Nothing scanned yet");
+    assert!(p.scanner.info.is_none());
 
     // ---- the Quality check page's windows (drawn over every page)
     p.scanner.show_about();

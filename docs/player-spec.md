@@ -1188,6 +1188,11 @@ from the front, the album's name or Go to Album.
   browser and it will be filled in here." gets a small **X** (tooltip "Stop waiting for a copied answer") that stops
   the watch at once; the note then disappears.
 
+Settled while building: Tag Tools, All Tags and its Add a field / Edit the field dialog (built after this item, for
+11d) got the X as well: Close, or Cancel in the dialog, and nothing while files are written, as their buttons then.
+The Quality check page's questions and messages in the Rust app are egui modal boxes without a title bar; their
+heading row gets the X at its right end (No for a question, OK for a message), drawn as egui draws a window's.
+
 ### 4. Your Stats: the cards lead on, and a leaderboard you can filter
 
 "The stats on the bottom like top song and top artist should redirect user after clicking. After clicking top
@@ -1396,6 +1401,14 @@ can be made by merging apps."
   nothing. With several genres selected (Select mode or Ctrl/Cmd-click), dragging one of them drags them all (a
   badge shows how many) and merges them into the target. The page's hint says "Drag a genre onto another to merge
   them."
+
+Settled while building: in both apps the copy that follows the pointer is the card's cover (its mosaic) at 80 % of
+its size, 72 % opaque, in a 2-pixel ring of the accent colour (Tk makes it translucent with an RGBA picture, which
+Tk 8.6 blends with what lies under it). During a drag the wheel scrolls the grid as always, and near the grid's top or
+bottom edge (40 px) the grid scrolls along, so a genre far down can be reached. A press that never moves 5 px is the
+click it always was (open, or select in select mode). The target's enlarged cover may reach into the page's margins
+(it is not cut off at the grid's edge). The grey lines under the title wrap beside the title row's buttons, so "N
+selected" and the buttons keep their room in a 1024 px window (the 2.3 line ran into them there).
 
 ### 11. Components, a DSP chain, a VST adapter, tag tools and a layout of your own
 

@@ -67,7 +67,9 @@ pub fn show_all(app: &mut App, ctx: &egui::Context) {
         egui::Modal::new(egui::Id::unique("realhires-confirm")).show(ctx, |ui| {
             let pal = pal(ui);
             ui.set_max_width(460.0);
-            ui.label(window_heading(&c.title, &pal));
+            if modal_heading(ui, &c.title, &pal) {
+                answer = Some(false); // 2.5: the X is No
+            }
             ui.add_space(6.0);
             ui.add(egui::Label::new(RichText::new(&c.text).color(pal.text)).wrap());
             ui.add_space(12.0);
@@ -108,7 +110,9 @@ pub fn show_all(app: &mut App, ctx: &egui::Context) {
         egui::Modal::new(egui::Id::unique("realhires-info")).show(ctx, |ui| {
             let pal = pal(ui);
             ui.set_max_width(460.0);
-            ui.label(window_heading(&title, &pal));
+            if modal_heading(ui, &title, &pal) {
+                close = true; // 2.5: the X is OK
+            }
             ui.add_space(6.0);
             ui.add(egui::Label::new(RichText::new(&text).color(pal.text)).wrap());
             ui.add_space(12.0);
@@ -124,6 +128,25 @@ pub fn show_all(app: &mut App, ctx: &egui::Context) {
             app.info = Some((title, text));
         }
     }
+}
+
+/// A question's or message's heading with the X at its right end, drawn as egui draws a
+/// window's (2.5: every window of the app has one); true when the X was clicked.
+fn modal_heading(ui: &mut egui::Ui, title: &str, pal: &Palette) -> bool {
+    let mut clicked = false;
+    ui.horizontal(|ui| {
+        ui.label(window_heading(title, pal));
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            let side = ui.spacing().icon_width;
+            let (rect, resp) = ui.allocate_exact_size(vec2(side, side), Sense::click());
+            let visuals = ui.style().interact(&resp);
+            let r = rect.shrink(2.0).expand(visuals.expansion);
+            ui.painter().line_segment([r.left_top(), r.right_bottom()], visuals.fg_stroke);
+            ui.painter().line_segment([r.right_top(), r.left_bottom()], visuals.fg_stroke);
+            clicked = resp.clicked();
+        });
+    });
+    clicked
 }
 
 // ----------------------------------------------------------------- summary ---

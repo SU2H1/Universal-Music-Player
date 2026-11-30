@@ -4,9 +4,9 @@ phone.
 
 `CardDrag` is put on the Genres page's `AlbumGrid` by `GroupPage`.  A press on a
 card becomes a drag once the pointer has moved `START` pixels: a small copy of the
-card's cover (a Canvas has no translucent pictures, so the ghost is the cover at
-80 % in a 2-pixel ring of the accent colour) follows the pointer, with a badge
-saying how many genres are dragged when it is one of several selected ones.  The
+card's cover (the cover at 80 %, `GHOST_ALPHA` opaque through `translucent()`, in a
+2-pixel ring of the accent colour) follows the pointer, with a badge saying how
+many genres are dragged when it is one of several selected ones.  The
 card under the pointer shows that it will take them: its cover is drawn about 6 %
 larger in a ring of the accent colour.  Letting go there calls `on_drop(dragged
 cards, target card)`; letting go anywhere else, or Esc, does nothing.  Near the
@@ -19,13 +19,18 @@ bindings.
 
 from __future__ import annotations
 
+import base64
 import math
+import re
 import tkinter as tk
 from types import SimpleNamespace
 from typing import Callable, Dict, List, Optional
 
+from .imaging import to_png
 from .player_theme import draw_icon, round_rect
 from .player_widgets import AlbumGrid
+
+GHOST_ALPHA = 0.72  # how opaque the dragged copy of a cover is (as in the Rust app)
 
 
 def scaled(img: tk.PhotoImage, num: int, den: int) -> tk.PhotoImage:
@@ -34,6 +39,37 @@ def scaled(img: tk.PhotoImage, num: int, den: int) -> tk.PhotoImage:
     picture in between stays small)."""
     wide = img.zoom(num, 1).subsample(den, 1)
     return wide.zoom(1, num).subsample(1, den)
+
+
+def translucent(img: tk.PhotoImage, alpha: float, master: tk.Misc) -> Optional[tk.PhotoImage]:
+    """`img` as a picture `alpha` opaque with rounded corners, as covers are drawn (Tk 8.6
+    blends a picture's partly transparent pixels with what lies under it); None when Tk
+    cannot give its pixels.  It reads them as PPM, which Tk writes in well under a
+    millisecond."""
+    import numpy as np
+
+    try:
+        ppm = img.tk.call(img.name, "data", "-format", "ppm")
+        if isinstance(ppm, str):
+            ppm = ppm.encode("latin-1")
+        m = re.match(rb"P6\s+(\d+)\s+(\d+)\s+255\s", ppm)
+        if m is None:
+            return None
+        w, h = int(m.group(1)), int(m.group(2))
+        rgb = np.frombuffer(ppm, dtype=np.uint8, count=w * h * 3, offset=m.end()).reshape(h, w, 3)
+    except (tk.TclError, ValueError):
+        return None
+    r = max(3.0, round(min(w, h) * 0.045))
+    x, y = np.arange(w) + 0.5, np.arange(h) + 0.5
+    dx = np.maximum(np.maximum(r - x, x - (w - r)), 0.0)[None, :]
+    dy = np.maximum(np.maximum(r - y, y - (h - r)), 0.0)[:, None]
+    inside = dx * dx + dy * dy <= r * r
+    a = np.where(inside, int(round(alpha * 255)), 0).astype(np.uint8)
+    try:
+        return tk.PhotoImage(master=master, data=base64.b64encode(to_png(np.dstack([rgb, a]))).decode("ascii"),
+                             format="png")
+    except tk.TclError:
+        return None
 
 
 class CardDrag:
@@ -199,9 +235,13 @@ class CardDrag:
             whole = self._picture(a)
             if whole is not None:
                 try:
-                    img = self._images[k] = scaled(whole, *scale)
+                    img = scaled(whole, *scale)
                 except tk.TclError:
                     img = None
+                if img is not None and tag == self.GHOST_TAG:
+                    img = translucent(img, GHOST_ALPHA, c) or img  # "a slightly transparent copy"
+                if img is not None:
+                    self._images[k] = img
         if img is not None:
             size = img.width()
             c.create_image(cx - size / 2, cy - size / 2, image=img, anchor="nw", tags=tag)
@@ -220,9 +260,10 @@ class CardDrag:
         cs = g.COVER
         cx, cy = x + cs / 2, y + cs / 2
         size = self._draw_cover(self.target, cx, cy, self.GROW, self.TARGET_TAG)
-        h = size / 2 + 2
-        round_rect(c, cx - h, cy - h, cx + h, cy + h, 10, fill="", outline=t.c("accent"), width=3,
-                   tags=self.TARGET_TAG)
+        # the ring on the enlarged cover's edge, with its corners (so no corner shows between them)
+        h = size / 2
+        round_rect(c, cx - h, cy - h, cx + h, cy + h, max(3, round(size * 0.045)), fill="", outline=t.c("accent"),
+                   width=3, tags=self.TARGET_TAG)
 
     def _draw_ghost(self) -> None:
         g, c, t = self.grid, self.grid.canvas, self.grid.theme

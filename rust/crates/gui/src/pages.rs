@@ -1054,8 +1054,14 @@ impl Player {
         let multi = kind == "genres";
         let selected = if multi { self.group_selected.len() } else { 0 };
         let selecting = multi && (self.group_select_mode || selected > 0);
+        // the title and its lines wrap beside the title row's buttons (as wide as they were
+        // drawn last frame), so "N selected" never runs into them at 1024 px (2.5)
+        let buttons_id = egui::Id::unique(("group-head-buttons", kind));
+        let buttons_w: f32 = ui.ctx().data(|d| d.get_temp(buttons_id)).unwrap_or(0.0);
         ui.horizontal(|ui| {
+            let left_w = (ui.available_width() - buttons_w - 16.0).max(200.0);
             ui.vertical(|ui| {
+                ui.set_max_width(left_w);
                 ui.label(RichText::new(i18n::tr(title)).font(look::title(28.0)).color(pal.text));
                 let mut sub = crate::player::plural(n, noun);
                 if multi && n > 0 {
@@ -1073,7 +1079,7 @@ impl Player {
                 }
             });
             if selecting || (multi && n > 0) {
-                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                let right = ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                     if selecting {
                         if pill_button(ui, pal, None, tr!("Done"), true, true).clicked() {
                             self.done_selecting();
@@ -1089,7 +1095,9 @@ impl Player {
                     } else if pill_button(ui, pal, Some(Icon::Check), tr!("Select"), false, true).clicked() {
                         self.group_select_mode = true;
                     }
+                    ui.min_rect().width()
                 });
+                ui.ctx().data_mut(|d| d.insert_temp(buttons_id, right.inner));
             }
         });
         ui.add_space(12.0);
@@ -1161,9 +1169,11 @@ impl Player {
         let drag = if kind == "genres" { self.genre_card(ui, &resp, crect, &name, &albums) } else { Default::default() };
         if drag.target {
             // the dragged genres would be merged into this one: its cover 6 % larger, in a ring
+            // (`genredrag::target_painter()`: past the grid's edges, which leave room for it)
             let big = crect.expand(size * (crate::genredrag::GROW - 1.0) / 2.0);
-            self.group_mosaic(ui.painter(), big, &albums, &name);
-            ui.painter().rect_stroke(big.expand(3.0), CornerRadius::same(10), Stroke::new(3.0, pal.accent), egui::StrokeKind::Inside);
+            let painter = crate::genredrag::target_painter(ui, crect);
+            self.group_mosaic(&painter, big, &albums, &name);
+            painter.rect_stroke(big, CornerRadius::same(8), Stroke::new(3.0, pal.accent), egui::StrokeKind::Inside);
         } else {
             self.group_mosaic(ui.painter(), crect, &albums, &name);
         }
@@ -1172,7 +1182,9 @@ impl Player {
         }
         let is_sel = kind == "genres" && self.group_selected.iter().any(|s| *s == name);
         if is_sel {
-            ui.painter().rect_stroke(crect.expand(3.0), CornerRadius::same(10), Stroke::new(3.0, pal.accent), egui::StrokeKind::Inside);
+            // (the ring may reach past the grid's edges, as the drag target's, 2.5)
+            let ring = if kind == "genres" { crate::genredrag::target_painter(ui, crect) } else { ui.painter().clone() };
+            ring.rect_stroke(crect.expand(3.0), CornerRadius::same(10), Stroke::new(3.0, pal.accent), egui::StrokeKind::Inside);
             let c = crect.right_top() + vec2(-20.0, 20.0);
             ui.painter().circle_filled(c, 13.0, pal.accent);
             icons::paint(ui.painter(), Rect::from_center_size(c, vec2(16.0, 16.0)), Icon::Check, Color32::WHITE);
