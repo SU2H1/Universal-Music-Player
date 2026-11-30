@@ -1552,6 +1552,8 @@
   "Nothing was played in this period.": "この期間には何も再生されていません。",
   "Previous period": "前の期間",
   "Next period": "次の期間",
+  "Stop waiting for a copied answer": "コピーした答えを待つのをやめる",
+  "Drag a genre onto another to merge them.": "ジャンルを別のジャンルにドラッグすると統合できます。",
   "ReplayGain": "リプレイゲイン",
   "Play every song (Track) or every album (Album) about as loud as the others. The gain comes from the song's ReplayGain tags; for a song without them the player measures the loudness itself, in the background, one song at a time, and keeps the result in its library (your files are never changed). Album keeps the differences between the songs of an album and falls back to the track's gain.": "すべての曲（トラック）またはすべてのアルバム（アルバム）を、ほかと同じくらいの音量で再生します。ゲインは曲のリプレイゲインのタグから取ります。タグのない曲は、プレーヤーがバックグラウンドで1曲ずつラウドネスを測定し、結果をライブラリに保存します（ファイルは決して変更しません）。「アルバム」はアルバム内の曲どうしの音量差を保ち、アルバムのゲインがなければトラックのゲインを使います。",
   "ReplayGain pre-amp (dB)": "リプレイゲインのプリアンプ（dB）",

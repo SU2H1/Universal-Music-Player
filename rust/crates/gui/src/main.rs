@@ -8,6 +8,8 @@ mod audio;
 mod audioinfo;
 #[cfg(windows)]
 mod audio_wasapi;
+#[cfg(test)]
+mod closebuttons;
 mod cover_cache;
 mod coversearch;
 mod coverwin;
@@ -15,6 +17,7 @@ mod dialogs;
 mod editinfo;
 mod eqwin;
 mod foryou;
+mod genredrag;
 mod icons;
 mod jacket;
 mod labels;
