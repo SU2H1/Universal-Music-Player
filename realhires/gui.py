@@ -3588,11 +3588,12 @@ def main(argv=None) -> int:
 def scanner_main(argv=None) -> int:
     """The 1.x scanner on its own, in a window of its own (with its menu bar), in the
     player's look."""
-    from .player_theme import load_bundled_font
+    from .player_theme import guard_timers, load_bundled_font
 
     multiprocessing.freeze_support()
     args = list(sys.argv[1:] if argv is None else argv)
     load_bundled_font()  # before Tk creates its fonts
+    guard_timers()  # 2.5: a destroyed widget's timers are cancelled with it
     try:
         root = tk.Tk()
     except tk.TclError as exc:  # e.g. started over SSH or on a server without a desktop

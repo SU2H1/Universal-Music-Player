@@ -1212,8 +1212,22 @@ mod tests {
         let _ = std::fs::remove_dir_all(&tmp);
     }
 
+    /// A few frames with real time between them (for what arrives from threads).
+    fn frame_wait(ctx: &egui::Context, p: &mut Player) {
+        for _ in 0..10 {
+            run(ctx, p, vec![Event::PointerMoved(pos2(5.0, H - 5.0))]);
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
+    }
+
     /// Rest the pointer at `pos` until a tooltip holding `needle` is drawn; its text.
     fn tooltip(ctx: &egui::Context, p: &mut Player, pos: Pos2, needle: &str) -> String {
+        find_tooltip(ctx, p, pos, needle, 240).unwrap_or_else(|seen| panic!("no tooltip with {needle:?} at {pos:?}; near it: {seen:?}"))
+    }
+
+    /// The tooltip holding `needle` once the pointer rests at `pos` for up to `frames`
+    /// frames, or what was drawn near it.
+    fn find_tooltip(ctx: &egui::Context, p: &mut Player, pos: Pos2, needle: &str, frames: usize) -> Result<String, Vec<(String, Rect)>> {
         let d0 = run(ctx, p, vec![Event::PointerMoved(pos2(pos.x - 30.0, pos.y))]);
         // what is on the page already is no tooltip (one frame after a move none is shown yet):
         // the slow linux-arm64 runner moved Details' Format row ("FLAC · 16-bit/44.1 kHz · … kbps")
@@ -1221,17 +1235,17 @@ mod tests {
         let before: Vec<String> = d0.texts.iter().filter(|(t, _)| t.contains(needle)).map(|(t, _)| t.clone()).collect();
         run(ctx, p, vec![Event::PointerMoved(pos)]);
         let mut seen = vec![];
-        for _ in 0..240 {
+        for _ in 0..frames {
             let d = run(ctx, p, vec![]);
             // a tooltip is drawn near the pointer, apart from the cell's own text
             if let Some((t, _)) = d.texts.iter().find(|(t, r)| {
                 t.contains(needle) && !before.contains(t) && r.top() > pos.y - 60.0 && r.top() < pos.y + 80.0 && !r.contains(pos)
             }) {
-                return t.clone();
+                return Ok(t.clone());
             }
             seen = d.texts.iter().filter(|(t, r)| t.contains(needle) || (r.center().y - pos.y).abs() < 60.0).map(|(t, r)| (t.clone(), *r)).collect();
         }
-        panic!("no tooltip with {needle:?} at {pos:?}; near it: {seen:?}");
+        Err(seen)
     }
 
     #[test]
@@ -1291,19 +1305,21 @@ mod tests {
         p.np_tab = crate::player::NpTab::Details;
         let d = frames(&ctx, &mut p);
         // Details settles over a few frames (its block is centred by the height of the frame
-        // before); on the slow linux-arm64 runner the row moved 25 px after frames(), so the
-        // pointer missed it: hover only once the row stands still
+        // before), and on the slow linux runners its Format row moved again later, after the
+        // pointer had come to rest (the cover arrives in the background): find the row anew and
+        // try again, a few times, instead of hovering where it was once
         let row = |d: &Drawn| d.texts.iter().find(|(t, _)| t.starts_with("FLAC · 16-bit/44.1 kHz")).map(|(_, r)| *r).expect("the Format row");
-        let mut last = row(&d);
-        for _ in 0..120 {
-            let now = row(&frames(&ctx, &mut p));
-            if now == last {
+        let _ = d;
+        let mut got = Err(vec![]);
+        for _ in 0..8 {
+            let at = row(&frames(&ctx, &mut p)).center();
+            got = find_tooltip(&ctx, &mut p, at, "kbps", 90);
+            if got.is_ok() {
                 break;
             }
-            last = now;
+            frame_wait(&ctx, &mut p);
         }
-        let format = last.center();
-        assert_eq!(tooltip(&ctx, &mut p, format, "kbps"), want, "Details");
+        assert_eq!(got.unwrap_or_else(|seen| panic!("no Details tooltip; near the row: {seen:?}")), want, "Details");
         // in Japanese
         realhires::i18n::set_thread_language("日本語");
         p.go(Page::AllSongs);

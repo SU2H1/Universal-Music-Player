@@ -677,6 +677,9 @@ class PlayerApp(TabsMixin, PlacesMixin, MoodsMixin, ForYouMixin, JacketMixin, Au
         self.root = root
         cfg = settings_mod.load()
         i18n.set_language(cfg.language)  # 2.1: the language is chosen once per start (Settings → Appearance)
+        from .player_theme import guard_timers
+
+        guard_timers()  # 2.5: a destroyed widget's timers are cancelled with it
         self.theme = Theme(root)
         self.theme.configure(cfg.theme, cfg.font_family)
         self.theme.styles()  # the player's styles, and the standard ones for the Quality check page

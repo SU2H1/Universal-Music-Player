@@ -139,6 +139,53 @@ def system_is_dark() -> bool:
 
 
 # ------------------------------------------------------------------ theme ---
+_timers_guarded = False
+
+
+def guard_timers() -> None:
+    """Let a timer die with its widget (2.5).  Tkinter names a callback after its Python
+    object's id and deletes the name when the widget that registered it is destroyed, but
+    an `after()` timer of that widget stays scheduled in Tcl.  When it fires, its name may
+    meanwhile belong to a new callback of another widget (ids are reused), which is then
+    called with the wrong arguments: on the Windows runner a destroyed window's timer called
+    a new Slider's `<Configure>` handler with no event.  So deleting a callback's name also
+    cancels every pending timer that would call it.  Installed once, for every Tk app."""
+    global _timers_guarded
+    if _timers_guarded:
+        return
+    _timers_guarded = True
+
+    def cancel_timers(widget, names) -> None:
+        if not names:
+            return
+        try:
+            for ev in widget.tk.splitlist(widget.tk.call("after", "info")):
+                try:
+                    script = widget.tk.splitlist(widget.tk.call("after", "info", ev))[0]
+                except tk.TclError:
+                    continue
+                words = widget.tk.splitlist(script) if script else ()
+                if words and str(words[0]) in names:
+                    widget.tk.call("after", "cancel", ev)
+        except tk.TclError:
+            pass
+
+    # Misc.destroy() deletes a widget's names through the interpreter directly, so both it
+    # and Misc.deletecommand() (after_cancel, explicit deletions) are wrapped
+    destroy, deletecommand = tk.Misc.destroy, tk.Misc.deletecommand
+
+    def guarded_destroy(self):
+        cancel_timers(self, set(getattr(self, "_tclCommands", None) or ()))
+        destroy(self)
+
+    def guarded_deletecommand(self, name):
+        cancel_timers(self, {name})
+        deletecommand(self, name)
+
+    tk.Misc.destroy = guarded_destroy
+    tk.Misc.deletecommand = guarded_deletecommand
+
+
 class Theme:
     """The current colours and fonts.  Widgets register which option takes which
     colour (`reg`), Canvas widgets register a redraw hook (`on_change`), and
