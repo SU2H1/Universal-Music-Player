@@ -462,8 +462,12 @@ def back():
     assert j.frames > state["n"] and frames, "no frame of the turn was drawn"
     others = [f.other for f in frames]
     assert others == sorted(others), ("first the cover, then its back", others)
-    if len(frames) >= 6:  # (a machine that drew this many saw the jacket get narrow on the way)
-        assert min(f.width for f in frames) < 0.9 and True in others and False in others, frames
+    # the front narrows and then the back widens again, however the frames fall in time (a slow
+    # runner drew 7 frames, all near the turn's start and end: none of them narrow, macOS arm64)
+    front = [f.width for f in frames if not f.other]
+    rear = [f.width for f in frames if f.other]
+    assert all(a >= b - 1e-9 for a, b in zip(front, front[1:])), ("the front narrows", front)
+    assert all(a <= b + 1e-9 for a, b in zip(rear, rear[1:])), ("the back widens", rear)
     # the back: inside the square, the album's songs in white over the blurred cover
     art = np_.art
     assert art.find_withtag("back") and not art.find_withtag("turn") and inside()
