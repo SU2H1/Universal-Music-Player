@@ -478,6 +478,20 @@ def test_the_documentation_names_every_allowed_filter_and_the_open_formats():
         assert word in doc, word
     for p in EXAMPLES.glob("*.json"):
         assert p.name in doc, f"docs/components.md does not mention the example {p.name}"
+    # the examples in the text itself: a component that loads and that FFmpeg accepts, and a chain file
+    blocks = re.findall(r"```json\n(.*?)```", doc, re.S)
+    assert len(blocks) == 2, len(blocks)
+    c = d.parse_component(blocks[0])
+    assert (c["id"], [p["key"] for p in c["params"]]) == ("ann.presence", ["gain", "width"])
+    if shutil.which("ffmpeg"):
+        text = d.ffmpeg_filter([d.new_entry(c)], [c], 44100)
+        assert subprocess.run(["ffmpeg"] + d.probe_args(text), capture_output=True).returncode == 0, text
+    name, chain = d.parse_chain(blocks[1])
+    assert name == "Evening" and [e["id"] for e in d.clean_chain(chain, d.BUILTIN + [c])] == ["builtin.bass", "ann.presence"]
+    # every built-in component is named, and the count is right
+    assert "thirteen built-in components" in doc and len(d.BUILTIN) == 13
+    for b in d.BUILTIN:
+        assert b["name"] in doc, b["name"]
 
 
 def test_rust_vectors_hold_pythons_answers(tmp_path):
