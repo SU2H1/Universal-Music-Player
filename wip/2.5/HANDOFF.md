@@ -261,3 +261,45 @@ and `ExplorerFrame.dll`; then a deliberate unbalanced `CoUninitialize` and the t
 nothing: cpal keeps COM per thread and undoes it only on that thread, and `audio_wasapi.rs`'s `Com` guard is scoped.
 CLAUDE.md gotcha: on Windows never make or end a miniaudio context outside `MiniaudioOutput`'s public methods (they go
 through `on_audio_thread()`); a context ended on another thread than the one that made it ends that thread's COM.
+
+### The DSP chain and its components (package 6 finished)
+Release-notes paragraph: "DSP Manager: shape the sound with a chain of effects that runs after the equalizer. Open it
+from Settings → Playback, from the DSP row of Playback info, or by right-clicking the equalizer button. Thirteen effects
+come with the player: Crossfeed for headphones, Stereo width, Bass boost, Treble, Compressor, Limiter, Volume leveller,
+Mono, Swap left and right, Balance, Subsonic filter, Echo and Gain. Add them, switch each on or off, drag them into the
+order you like, and set them with sliders. Save chains as presets, and export or import them to share. Anyone can write
+new effects as small JSON files (docs/components.md explains how). Use Import component… or drop the file into the
+components folder; the player checks every file, and no file can run a program."
+
+CLAUDE.md facts. Core `realhires/dspchain.py` / `rust/crates/core/src/dspchain.rs`: `BUILTIN` (13 components),
+`check_component()` (full-sentence reasons, `ComponentError`), `parse_template()`/`render()`, `ALLOWED_FILTERS` (name →
+options with ranges, fixed options, ensured options; `pan` has its own grammar `parse_pan()`), `TEMPLATE_CHARS`,
+`clean_chain()`, `MAX_CHAIN` 16, `MAX_PRESETS` 100, `MAX_FILE_BYTES` 1 MB, `ECHO_MAX_MS` 1000, `ffmpeg_filter()`,
+`ffmpeg_filters()` (`ffmpeg -filters` asked once; components using a missing filter are shown "not in this FFmpeg"),
+`active()`, `summary()`, the components folder `components` in `data_dir()` (`$REALHIRES_COMPONENTS`),
+`load_components()`, `import_component()`, `delete_component()`, chain files `export_chain()`/`import_chain()`; formats
+`universal-music-player-component` and `universal-music-player-dsp-chain`; player.json key `dsp` =
+`{on, chain, presets, vst}` (params kept sorted by key: compare chains through `clean_state()`). Rust also has
+`eq_filter()` (Python's `eq.ffmpeg_filter()` text). Vectors `python3 rust/tools/gen_dspchain_vectors.py` →
+`python_dspchain.json`, `dspchain_vectors.rs` (rerun after changing `dspchain.py` or `docs/components/*.json`).
+Engines: Python `filter_chain(dsp=)`, `chain_changes(dsp=)`, `dsp_changes()`, `Player.set_dsp()` (restarts the song at its
+position after 80 ms), `dsp_error` (a chain FFmpeg refuses plays the song without it; cleared when the song fails without
+it too), `_dsp_used()`, `_dsp_refused()`, `_restart_soon()`; the chain counts as changing the samples for dither and the
+Bit-perfect line ("The DSP chain is on, so the samples are changed.", `audioout.status(more=)`); the VST place (11c) is
+after it. Rust `Engine::set_dsp()`/`dsp_error()`/`restart_pending()`, `Stages::{eq,dsp}`, `Segment::eq_ffmpeg` (while
+the chain is on the equalizer runs in FFmpeg before it, natively otherwise; the callback skips the frames FFmpeg
+already equalised by a per-frame `eq_done` flag), `native_eq()`, `refuse_dsp()`, `RESTART_DELAY` 80 ms. Tk
+`realhires/player_dsp.py`: `DspMixin` (`components`, `component_problems`, `dsp_filters`, `apply_dsp`, `dsp_changed`,
+`dsp_summary`, `dsp_row`, `open_dsp`, `reload_components`) and `DspManager`; egui `rust/crates/gui/src/dspwin.rs`: `Dsp`,
+`DspWindow`, `row_text()` (thread-local `KNOWN`), `Player::open_dsp`/`apply_dsp`/`dsp_changed`/`import_component_path`/
+`import_chain_path`/`export_chain_path`/`load_dsp_preset`/`save_dsp_preset`; the egui window's questions (preset name,
+Delete…, Remove…) are a row inside it. Opened from Settings → Playback, Playback info's DSP row ("3 active", DSP
+Manager…) and the equalizer button's right-click (tooltip "Equalizer (right-click: DSP Manager)"). `docs/components.md`
+for authors (also lists the extension points: themes, tabs, components and chain presets, layouts, VST); its examples are
+in `docs/components/` and tested. Japanese `i18n/ja/76-dsp-2.5.json` (54 patterns for the check sentences). Tests
+`tests/test_dsp_25.py` (incl. `test_real_ffmpeg_accepts_every_builtin_and_example_and_each_allowed_option`),
+`dspchain_vectors.rs`, the Rust engine and Manager tests, the DSP row in `test_audio_gui_25.py`. Gotchas: keep a reference
+to a Tk menu's `StringVar` (else the menu shows empty); an egui window holding a ScrollArea can lay out short when no
+further frame comes, so size its lists to the screen; `egui::Button::selectable` with `min_size` centres its text (add
+`Atom::grow()`); a Rust gapless test whose first song is shorter than the 2 s decode buffer races `set_next()`. Not
+verified: CI's static FFmpeg builds (the FFmpeg test runs there), real sound hardware.
