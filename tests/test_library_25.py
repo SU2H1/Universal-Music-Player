@@ -576,6 +576,7 @@ def others():
     both(lambda: app.tag_tools([taxi]), lambda w: w.win, lambda: getattr(app, "tagtools_window", None) is None)
     both(lambda: player_tagtools.open_all_tags(app, taxi), lambda w: w.win,
          lambda: getattr(app, "alltags_window", None) is None)
+    both(app.customize_layout, lambda w: w.win, lambda: app.layout_window is None)  # 2.5, 11e
     if app.cover_window is not None:
         app.cover_window.close()
     # the name dialog (it waits for its answer): both are Cancel
