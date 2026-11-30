@@ -123,7 +123,21 @@ fn close_button(ctx: &egui::Context, d: &Drawn, title: &str) -> Option<Pos2> {
 
 /// The window `title` is open with an X in its title bar; a click on the X closes it.
 fn close_with_x(ctx: &egui::Context, p: &mut Player, title: &str) {
-    let d = settle(ctx, p);
+    // a window that fills in rows in the background (Playback info) grows and, centred, moves
+    // for a while; on the slower CI runners the X was found in one place and clicked after the
+    // window had moved: look for it only once the window stands still in two settled frames
+    let mut d = settle(ctx, p);
+    let mut last = window_rect(ctx, &d, title);
+    for _ in 0..60 {
+        let next = settle(ctx, p);
+        let now = window_rect(ctx, &next, title);
+        d = next;
+        if now == last {
+            break;
+        }
+        last = now;
+        std::thread::sleep(Duration::from_millis(20));
+    }
     let (w, t) = window_and_title(ctx, &d, title).unwrap_or_else(|| panic!("the window {title:?} is not open: {:?}", d.texts.iter().map(|t| &t.0).collect::<Vec<_>>()));
     assert!(w.right() <= W + 0.5 && w.top() >= -0.5, "{title:?} at {w:?}: its title bar is on the screen");
     let x = close_button(ctx, &d, title).unwrap_or_else(|| panic!("the window {title:?} has no close button"));
@@ -135,7 +149,9 @@ fn close_with_x(ctx: &egui::Context, p: &mut Player, title: &str) {
     );
     click(ctx, p, x);
     let d = settle(ctx, p);
-    assert!(window_rect(ctx, &d, title).is_none(), "the X did not close the window {title:?}");
+    if let Some(after) = window_rect(ctx, &d, title) {
+        panic!("the X at {x:?} did not close the window {title:?}: it was at {w:?} with its title at {t:?}, and is now at {after:?}");
+    }
 }
 
 /// A question or message of the Quality check page (an egui `Modal`, which has no title
