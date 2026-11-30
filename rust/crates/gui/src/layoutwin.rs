@@ -45,15 +45,17 @@ pub struct LayoutUi {
     /// the sidebar's width is set from the layout in the next frame (at start, after a
     /// reset or an import), else the panel keeps the width it was dragged to
     pub force_width: bool,
-    /// where the sidebar was drawn last (tests)
+    /// where the sidebar was drawn last (also for the width: see `Player::ui()`)
     pub sidebar_rect: Option<Rect>,
+    /// the pointer is down and the sidebar's width changed: its edge is being dragged
+    pub edge_dragged: bool,
     /// where each sidebar entry was drawn last (tests)
     pub sidebar_rows: Vec<(String, Rect)>,
 }
 
 impl Default for LayoutUi {
     fn default() -> Self {
-        LayoutUi { win: None, message: String::new(), force_width: true, sidebar_rect: None, sidebar_rows: vec![] }
+        LayoutUi { win: None, message: String::new(), force_width: true, sidebar_rect: None, edge_dragged: false, sidebar_rows: vec![] }
     }
 }
 
@@ -997,6 +999,15 @@ mod tests {
         assert_eq!(saved().sidebar_width, p.state.layout.sidebar_width);
         let side = p.layout_ui.sidebar_rect.unwrap();
         assert!((side.width() - p.state.layout.sidebar_width as f32).abs() < 1.0 && side.right() > W - 1.0, "{side:?}");
+        // a window too narrow for the sidebar never changes the width that is kept
+        let kept_w = p.state.layout.sidebar_width;
+        for _ in 0..4 {
+            let raw = egui::RawInput { screen_rect: Some(Rect::from_min_size(pos2(0.0, 0.0), vec2(200.0, H))), ..Default::default() };
+            ctx.run_ui(raw, |ui| p.ui(ui)).drop_without_applying_deltas();
+        }
+        assert_eq!(p.state.layout.sidebar_width, kept_w);
+        settle(&ctx, &mut p);
+        assert!((p.layout_ui.sidebar_rect.unwrap().width() - kept_w as f32).abs() < 1.0, "the width again");
 
         // ---- the playback bar at the bottom
         p.change_layout("bar", Value::Str("bottom".into()));

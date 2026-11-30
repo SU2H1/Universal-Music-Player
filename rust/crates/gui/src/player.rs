@@ -2539,12 +2539,20 @@ impl Player {
             .default_size(want)
             .size_range(realhires::layout::SIDEBAR_MIN_WIDTH as f32..=realhires::layout::SIDEBAR_MAX_WIDTH as f32)
             .frame(Frame::new().fill(pal.sidebar).inner_margin(Margin::symmetric(12, 14)));
-        let force = std::mem::take(&mut self.layout_ui.force_width);
+        // only a drag of its edge changes the width that is kept; any other difference (a window
+        // too narrow for it, a reset or an import) gives the layout's width back
+        let down = ctx.input(|i| i.pointer.any_down());
+        let drawn = self.layout_ui.sidebar_rect.map(|r| r.width().round() as i64);
+        let force = std::mem::take(&mut self.layout_ui.force_width)
+            || (!down && !self.layout_ui.edge_dragged && drawn.is_some_and(|w| w != lay.sidebar_width));
         let side = if force { side.exact_size(want) } else { side };
         let shown = side.show(ui, |ui| self.sidebar(ui, &pal));
         self.layout_ui.sidebar_rect = Some(shown.response.rect);
         let width = shown.response.rect.width().round() as i64;
-        if !force && width != lay.sidebar_width && !ctx.input(|i| i.pointer.any_down()) {
+        if down && !force && drawn.is_some_and(|w| w != width) {
+            self.layout_ui.edge_dragged = true;
+        }
+        if !down && std::mem::take(&mut self.layout_ui.edge_dragged) && width != lay.sidebar_width {
             self.change_layout("sidebar_width", realhires::json::Value::Int(width));
         }
         let bar = if lay.bar_bottom() { egui::Panel::bottom("player-bar") } else { egui::Panel::top("player-bar") };
