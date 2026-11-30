@@ -335,3 +335,47 @@ tests. Gotchas: a new sidebar or Library page entry must be added to `layout.SID
 apps' key↔page maps (Tk `ICONS`/`page_entry()`, Rust `entry_page()`/`page_entry()`/`entry_icon()`); tests must never
 hard-code the sidebar's width or side (`p.layout_ui.sidebar_rect`, Tk `app.sidebar.winfo_*`). Not verified: Windows and
 macOS (CI), the Tk sidebar right-click outside X11 (the tests call the menu directly there).
+
+### The VST adapter (package 8 finished)
+Release-notes paragraph: "VST plugins: you can now add VST 2.4 effect plugins to the sound. Open the DSP Manager,
+choose Add VST plugin… and pick the plugin file (.dll on Windows, .vst or .dylib on macOS, .so on Linux). Because a
+plugin is a program, the player asks first and tests it in a separate process; a plugin that crashes, hangs or is not a
+stereo effect is refused with the reason. Added plugins run after the DSP chain, in the order you set; switch each on or
+off, drag or move them with Up and Down, and set their controls with sliders that show the plugin's own names and
+values. Settings are kept between starts. VST3 plugins, instruments and the plugins' own windows are not supported. VST
+is a trademark of Steinberg Media Technologies GmbH."
+
+CLAUDE.md facts. Hosts written against the VST 2.4 ABI only (no SDK header): `realhires/vsthost.py` (ctypes) and
+`rust/crates/core/src/vsthost.rs` (`libloading` 0.8.9, ISC, already in Cargo.lock): entry `VSTPluginMain`, else `main`
+or `main_macho`; the host callback answers the version 2400, rate, block size (`BLOCK_FRAMES` 512), process level (2
+while processing, 1 otherwise), vendor "SU2H1", product "Universal Music Player", the app's version and the language,
+0 otherwise; `.dll`, `.so`, `.dylib` and `.vst` bundles (Info.plist), `.vst3` refused. The check runs in a separate
+process: `PROBE_ARG` `--vst-probe PLUGIN ANSWER.json` reaches `gui.main()` (frozen) / `python -m realhires.vsthost`
+(source) / `main.rs` (Rust); the answer goes to a file (a windowed program may have no stdout); `PROBE_TIMEOUT_S` 30;
+it checks the file and its first bytes (system, processor), the entry, `'VstP'`, effect (not instrument or shell), at
+least 2 in and 2 out, `processReplacing`, finite output for `TEST_FRAMES` of noise; every failure is a full sentence
+(`CRASHED`, `HUNG`, …); the check runs in a thread in both apps. A plugin whose file size or time (`stamp`) changed is
+checked again before it is loaded; the load guard file `vst-loading` beside player.json makes the start after a crash
+while loading plugins switch them all off and say why. Processing: each plugin that is on gets float32 stereo blocks of
+at most 512 frames in the decode thread, after the FFmpeg chain, before the volume and dither; every call goes through
+the rack's lock; a rate change suspends, sets rate and block size, resumes; seeks and new songs keep the plugins; a
+change restarts the song after 80 ms, nothing when the rack is unchanged (`Rack.version`); NaN output becomes 0 (±inf
+±1); libraries are never unloaded while the app runs; plugin latency (`initialDelay`) is ignored. Bit-perfect: applied
+and dithered, the line says "VST plugins are on (names), so the samples are changed."; Rust runs the equalizer in FFmpeg
+while a plugin is on. State `dsp.vst` = `[{path, on, params, chunk, name, vendor, stamp}]`, `dspchain.clean_vst()` (both;
+`MAX_VST` 16, values 0..1, chunk only valid base64; the chunk is restored first, then the values); a missing file shows
+"(not found)". DSP Manager: plugins after the chain in Active ("VST plugins" heading in egui), switch, Up/Down, drag among
+the plugins, Remove, sliders with the plugin's names and value texts and Reset; Available's "VST plugins" group with its
+note and Add VST plugin…; the question `QUESTION`; DSP on switches the plugins too and Playback info's DSP row counts
+them. Tk `realhires/player_vst.py` (`VstMixin`), egui `rust/crates/gui/src/vstwin.rs` (`pick_vst()` reads the test queue
+`CHOSEN`, so tests never open a dialog). "VST is a trademark of Steinberg Media Technologies GmbH" (`vsthost.TRADEMARK`)
+is in About in both apps and must be in the README. Japanese `i18n/ja/77-vst-2.5.json`. Tests: `tests/vst/gain.c` (our own
+gain plugin, plus refusal cases from `tests/vst_plugins.py`), built at test time with cc, gcc, clang or cl and skipped
+without one; `tests/test_vst_25.py`, `rust/tools/gen_vst_vectors.py` → `python_vsthost.json` (cross-host samples; needs a
+C compiler), `vsthost_vectors.rs`, `audio::tests::vst_plugins_run_after_the_chain_stay_loaded_and_dither_with_bit_perfect`,
+`vstwin::tests::vst_plugins_in_the_dsp_manager`; the Rust tests' probe child is their own test binary with
+`--exact <path>::probe_child` and `REALHIRES_VST_PROBE_CHILD`; `vsthost::test_plugins::build()` builds the C plugin for
+both crates. Gotchas: never write over a loaded plugin file in place (the code being run changes and the app segfaults;
+tests delete the file first); never call a rack method while holding the engine lock (lock order rack → engine); a
+plugin that crashes while processing still crashes the app (it runs in-process). Not verified: Windows `.dll` and macOS
+`.vst`/`.dylib` loading (CI), real third-party plugins, `--vst-probe` inside the frozen packages.
