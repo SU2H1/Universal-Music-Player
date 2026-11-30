@@ -303,3 +303,35 @@ to a Tk menu's `StringVar` (else the menu shows empty); an egui window holding a
 further frame comes, so size its lists to the screen; `egui::Button::selectable` with `min_size` centres its text (add
 `Atom::grow()`); a Rust gapless test whose first song is shorter than the 2 s decode buffer races `set_next()`. Not
 verified: CI's static FFmpeg builds (the FFmpeg test runs there), real sound hardware.
+
+### A layout of your own (package 7 finished)
+Release-notes paragraph: "A layout of your own: open Settings → Appearance → Layout, or right-click the sidebar and
+choose Customize Layout…. Put the sidebar on the left or the right and drag its edge to make it wider; put the playback
+bar at the top or the bottom; show Now Playing's cover on the left or the right; choose comfortable or compact rows for
+song lists; and choose the page the app opens on: Library, the page you had open last, or any entry. In Customize
+Layout, tick the entries the sidebar and the Library page should show, and drag them (or use Up and Down) into the order
+you like. Reset layout goes back to the default, and Export layout…/Import layout… share a layout as a file. New
+playlists, tabs and entries from later versions always appear next to their neighbours, so nothing can go missing."
+
+CLAUDE.md facts. Core `realhires/layout.py` / `rust/crates/core/src/layout.rs`: `clean_layout`, `arrange` (the merge
+rule: an entry the layout does not know comes right after the one before it in the default order, never hidden), `rows`,
+`shown_sidebar`, `shown_foot`, `shown_library`, `move`/`move_entry`, `move_to`, `set_shown`, `set_value`, `rename_tab`,
+`start_choices`, `start_page`, `clean_last`, `layout_text`, `parse_layout`, `import_layout`, `export_layout`; tables
+`SIDEBAR`, `FOOT`, `LIBRARY`, `ALWAYS` (Library and Settings always shown; Quality Check can be hidden, not moved; the
+headings are entries, and a heading with nothing shown under it is not drawn). player.json `layout` (`sidebar_order`,
+`sidebar_hidden`, `sidebar_side`, `sidebar_width` 180–360 default 220, `bar`, `library_order`, `library_hidden`,
+`cover`, `rows`, `start`) and `last_page` (the sidebar entry of the last page shown; Settings, Now Playing and Search
+never). Layout file `{"format": "universal-music-player-layout", "version": 1, "layout": {…}}`, at most 64 KB. Vectors
+`python3 rust/tools/gen_layout_vectors.py` → `python_layout.json`, `layout_vectors.rs`. Tk `realhires/player_layout.py`
+(`LayoutMixin`, `LayoutWindow`, `EntryList`, `LayoutSection`; `place_sidebar()`/`place_bar()`, `remember_page()` in
+`show_page`, `app.row_height()`, `SongList.set_row_height()` (Comfortable 32 px, Compact 24 px), errors in
+`app.layout_message`); egui `rust/crates/gui/src/layoutwin.rs` (the sidebar body moved there, `p.layout_ui.sidebar_rect`,
+`Player::song_row_h()` 30/22 px; the width is saved only after a real drag of the edge). The Tk sidebar gained a
+Playlists entry (as Rust had), and the Rust default sidebar width is 220 px (was 224). Now Playing with the cover on the
+right puts the back link in the cover's half. Settings → Appearance → Layout, and Customize Layout… on a right-click of the
+sidebar (the last item of a playlist's or tab's own menu). Japanese `i18n/ja/79-layout-2.5.json`. Tests
+`tests/test_layout_25.py`, `layoutwin::tests::a_layout_of_your_own_applied_at_once_kept_and_shared`, both close-button
+tests. Gotchas: a new sidebar or Library page entry must be added to `layout.SIDEBAR`/`LIBRARY` in both cores and to the
+apps' key↔page maps (Tk `ICONS`/`page_entry()`, Rust `entry_page()`/`page_entry()`/`entry_icon()`); tests must never
+hard-code the sidebar's width or side (`p.layout_ui.sidebar_rect`, Tk `app.sidebar.winfo_*`). Not verified: Windows and
+macOS (CI), the Tk sidebar right-click outside X11 (the tests call the menu directly there).
