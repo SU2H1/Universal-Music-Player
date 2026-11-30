@@ -261,8 +261,9 @@ fn the_rack_keeps_values_and_chunks_and_checks_changed_files_again() {
     let guard = v::LoadGuard::new(&dir);
     guard.during(|| assert!(guard.crashed_before()));
     assert!(!guard.crashed_before());
-    // a plugin file that is gone
-    std::fs::remove_file(&path).unwrap();
+    // a plugin file that is gone (moved away: a library that is loaded cannot be deleted on Windows,
+    // WinError 5, but it can be renamed)
+    std::fs::rename(&path, format!("{path}.old")).unwrap();
     again.load(&entries, true);
     assert!(again.views()[0].missing && again.views()[0].error.contains("could not be found"));
 }
