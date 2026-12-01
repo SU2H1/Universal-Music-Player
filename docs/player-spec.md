@@ -1768,10 +1768,15 @@ as a reference."
 
 - The Lyrics button (and Ctrl/Cmd+L) on Now Playing with the lyrics shown hides them and centres the cover with the
   title and artist under it; pressed again it shows them. This has been the rule since 2.2 (`toggle_now_playing()`,
-  `lyrics_button()`, `lyrics_hidden`, `NpMode::Centred`), so it fails somewhere in the user's use: find where in both
-  apps (with the lyrics only mode of 2.3, the instrumental layout, the cover on the right (2.5 layout), the jacket
-  turned over (2.5), Up Next or Details chosen, Now Playing opened from the LCD's cover, and a song change while
-  hidden), fix it, and test each of those. The user saw it in the Rust app of 2.5.0 (2026-12-01), so start there.
+  `lyrics_button()`, `lyrics_hidden`, `NpMode::Centred`), and the user found which button fails (2026-12-01, Rust
+  app of 2.5.0): "the top right lyric button works but not the button that has the letter lyrics next to up next
+  button". The playback bar's Lyrics icon button toggles as it should; the **Lyrics segment of Now Playing's switch**
+  (Lyrics / Up Next / Details, 2.2) does not, because choosing a segment always shows its view
+  (`set_np_tab()` sets `lyrics_hidden` to false in both apps). So a click on the Lyrics segment while it is already
+  chosen and the lyrics are shown hides them and centres the cover, and another click shows them again, exactly as
+  the icon button does; choosing Up Next or Details still shows that view. The segment is drawn chosen only while
+  the lyrics are shown, like the icon button. Test it in both apps, also with the lyrics only mode of 2.3, the
+  instrumental layout, the cover on the right (2.5 layout) and the jacket turned over (2.5).
 - The current line of synced lyrics is kept at the height of the cover's centre (its middle level with the middle of
   the jacket beside it), instead of a third from the top as now (`LyricsView._line_target()` and the Rust
   equivalent); the lyrics column scrolls to keep it there, the first lines can sit lower before the song reaches them
