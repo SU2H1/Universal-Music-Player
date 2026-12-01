@@ -1714,6 +1714,16 @@ example the 5,000 invented songs of `profile_big_library` and a year of plays), 
 song lists: work out and draw only what changes, keep covers and texts that are already made, and draw only the
 rows on the screen. A test measures the time per scroll step on that history in both apps.
 
+### 1g. Pasting lyrics
+
+"Allow user to just paste text for lyrics." The Lyrics tab of Properties (1e), and Now Playing's lyrics view when a
+song has none, get Paste lyrics… (and Edit lyrics… when it has some): a text box the user pastes or types into,
+with Save and Cancel. Text with LRC time stamps (`[mm:ss.xx]`) is saved as synced lyrics, other text as plain
+lyrics, in the place `lyrics_save_as` chooses (an .lrc or .txt next to the song, inside the file, or both), through
+the same code as downloaded lyrics (`lyrics.save_lyrics()`, `write_text()`, `embed`), so LRCGET's conventions hold
+and the audio never changes. Line endings and a byte-order mark are cleaned; empty text saves nothing (removing
+lyrics is not part of this). Now Playing shows the new lyrics at once.
+
 ### 2. Search finds artists, their albums, the songs they are featured on, and parts of titles
 
 "When you use the search bar (as an example the weekend), it only shows the song that has the word the weekend
