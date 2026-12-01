@@ -1866,6 +1866,43 @@ files are scanned. Results already shown are kept, as are the filters, the sort,
 still there, and the scroll position. It is greyed out while a scan or a fix runs. The status line says what was
 found ("3 new files, 1 removed, 2 changed").
 
+### 1q. Watch music video
+
+"Watch music video" (asked on 2026-12-01): a button (Now Playing, beside the song's title) and a song-menu entry,
+Watch Music Video, that open a YouTube search for the song's artist and title in the web browser:
+`https://www.youtube.com/results?search_query=<artist> <title>`, the query URL-encoded (as Properties' Search
+buttons do, `tagedit.web_search_url()`, through `PlayerApp.open_url()` / Rust `web.rs`, so tests never open a
+browser). A song without an artist searches for the title alone; without a title the entry is greyed out.
+
+Ruled out, with the user's reasons: the YouTube Data API (a search costs 100 of the 10,000 daily quota units, and a
+key built into the app would be shared by every user); yt-dlp or any other scraping (YouTube's Terms of Service
+forbid automated access and downloading, and, as the user notes, VLC removed its youtube.lua script in May 2026
+because scraping no longer works). Playing the video inside the app would only be allowed through YouTube's official
+embedded player (at least 200 × 200 pixels) in a web view, which can be a later option.
+
+### 1r. Download lyrics for a whole album
+
+The player downloads lyrics for one song (Now Playing, a song's menu: `App.get_lyrics(paths)` in
+`realhires/player_gui.py`) or for the whole library (`lyrics_for_library()`, and Rust `Player::lyrics_for_library()`),
+but not for an album. The album page (its "…" menu and its button row) and the album card's right-click menu get
+Download Lyrics for This Album, which opens the lyrics window for all songs of the album in track order (disc, then
+track, as `album_sorted()` orders them), starting at once as Get lyrics does, in both apps, with English and
+Japanese texts (`i18n/ja/`). The window's usual rules hold (songs with lyrics skipped per `lyrics_existing`, one
+download window at a time, LRCLIB's request rules), and Now Playing shows the lyrics of the playing song as soon as
+they are saved.
+
+### 1s. Showing whether lyrics are being downloaded
+
+"Also let user know whether lyrics are getting scanned" (2026-12-01). Today lyrics downloads show their progress
+only in the lyrics window, and the ones made by "Download lyrics while scanning" only on the Quality Check page's
+status line ("Lyrics: 12 saved, 3 not found, 40 to go"). The player itself shows nothing, so on any other page the
+user cannot tell whether lyrics are being fetched. While any lyrics download runs (the lyrics window, an album
+(1r), the whole library, or while scanning), the sidebar's status line (where moods show "Analysing moods: …",
+2.4) says so: "Downloading lyrics: 12 of 340" and, when it ends, "Lyrics: 300 saved, 40 not found" for a few
+seconds; a click on it opens the lyrics window (or the Quality Check page for downloads made while scanning). Now
+Playing shows "Looking for lyrics…" in the lyrics column while the playing song's lyrics are being looked up, and
+"No lyrics found" afterwards. The lyrics status comes before the moods status, which is the least important.
+
 ### 2. Search finds artists, their albums, the songs they are featured on, and parts of titles
 
 "When you use the search bar (as an example the weekend), it only shows the song that has the word the weekend
@@ -1948,3 +1985,25 @@ from the Internet), in both desktop apps and later the Android version (9):
 To settle before building: the protocols (UPnP/DLNA, the common standard for local-network media servers and
 players, is the default choice; whether AirPlay, Chromecast or others are wanted too is the user's choice), the
 remote-control protocol between copies, and the firewall prompts on Windows and macOS.
+
+### 11. For You through the Every Noise at Once genre map
+
+Asked on 2026-12-01. Bundle the genre map of Every Noise at Once (https://everynoise.com/) in the app: 6,291 genres,
+each with a position (the "top" and "left" pixel values of its element on the site: up is more mechanical and
+electric, down more organic; left is dense and atmospheric, right spiky and bouncy) and a colour. The site states no
+licence; the owner of this project has decided to bundle it (credited, like LRCLIB and MusicBrainz, in About, the
+README, the packaged READMEs and the release notes).
+
+- **Matching tags to the map**: a song's genre tag is matched to the map by a percentage similarity of the words,
+  not by exact names (for example the overlap of words after lower-casing and splitting on spaces, hyphens and
+  slashes), so tags such as "Electronic", "J-Pop" or "Alternative/Indie" still find their nearest map genres. A
+  field of several genres (1d) is matched genre by genre. A tag that matches nothing well enough has no place on the
+  map and is left to today's rules.
+- **Scoring**: the For You algorithm (`realhires/recommend.py`, `rust/crates/core/src/recommend.rs`, kept identical
+  through `rust/crates/core/tests/python_recommend.json` and `rust/tools/gen_recommend_vectors.py`) already scores
+  songs by likes and dislikes and by retention (the share of each song heard). It also scores a song by how close
+  its genre lies on the map to the genres of songs the user likes and listens to the end, and how far from those of
+  disliked ones. New For You and the Daily Mix use this instead of the exact genre match, and a new mix of
+  neighbouring genres is considered.
+- **Determinism**: results stay deterministic and equal in both versions (distances on whole pixels, ties broken
+  by path, as `recommend.key()` does), with new vectors for the matching and the scores.
