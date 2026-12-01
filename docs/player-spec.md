@@ -1684,9 +1684,26 @@ The song menu then keeps what acts on the song (Play, Play Next, Add to Queue, L
 Colour Label ▸, Show album, Properties…, and Playback Info… for the song that is playing); Get lyrics…, Acquire
 Metadata…, Change Cover…, Search Cover Online ▸, Tag Tools… and Show in folder move into Properties' tabs.
 
-Not asked for, so not included unless the user asks: the screenshots' "Sort as" fields, Rating, a per-song
-Equalizer, Kind, Move to other folder…, Convert cover art, Accumulated transfers, and the Proprietor, Distributor
-and Copyright rows.
+The user's answers about the screenshots' other parts (2026-12-01): "no star rating Sort as" fields" (read as no
+Rating and no "Sort as" fields); "Move to other folder just means open in folder" (that is the File tab's Show in
+folder); and three additions:
+
+- **Equalizer per song** ("allow user to choose custom eqs for song but also for the option to have them off"): a
+  choice on Song info with *The player's equalizer* (the default: whatever the Equalizer window has on), *Off* (no
+  equalizer for this song, so it stays bit-exact where bit-perfect allows), and every preset, built-in and the
+  user's own. It is kept in player.json by path (and follows renames, `paths_renamed()`), applied when the song
+  starts (also at a gapless join, from the next song's first sample), and wins over the equalizer chosen by the
+  output device (item 7). Playback info's Equalizer row and the Equalizer window say when the playing song has its
+  own choice. Several songs (Album Properties…) set it for all of them.
+- **Convert cover art**: a button on the Cover tab that re-saves the embedded cover in a chosen format (JPEG or PNG)
+  and largest size (for example 500, 600, 1000 pixels or as it is), for players and devices that cannot show large
+  or PNG covers; it writes through the cover code of 2.2 (`set_cover()`), so the audio never changes. (The user
+  named the button; what it converts is our reading of it, to be confirmed before it is built.)
+- **Proprietor, Distributor and Copyright rows** on the File tab, read from the file's tags (copyright: Vorbis
+  `COPYRIGHT`, ID3 `TCOP`, MP4 `cprt`; the exact tags of the other two are settled while building, among ID3 `TOWN`
+  and `TPUB` and Vorbis `ORGANIZATION`/`LABEL`/`PUBLISHER`); empty rows stay empty, as in the screenshot.
+
+Not included: Kind and Accumulated transfers (not asked for).
 
 ### 2. Search finds artists, their albums, the songs they are featured on, and parts of titles
 
