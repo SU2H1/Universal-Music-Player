@@ -1641,6 +1641,15 @@ link), with the same hover look and hand pointer.
 and Shuffle buttons (album pages, the headers of song lists, and wherever else they appear) show their icon and text
 at the left of the button; the icon and text together are centred in it, in both languages.
 
+### 1d. Genres are links
+
+"Genre should be clickable." Wherever a song's or an album's genre is shown as text, it becomes a link like the
+artist and album names: a click opens that genre's page (the page a card of the Genres page opens), with the same
+hover look and hand pointer. That is the album page's line under the title ("Pop · 2020": the genre part only),
+Now Playing's Details (the Genre row), the Track section of Playback info, the Genre column of the song lists, and
+the turned jacket's back if it shows the genre. Your Stats already links its genres (2.4). A song without a genre
+shows no link, and the genre is matched as the Genres page groups it.
+
 ### 2. Search finds artists, their albums, the songs they are featured on, and parts of titles
 
 "When you use the search bar (as an example the weekend), it only shows the song that has the word the weekend
