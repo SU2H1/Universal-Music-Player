@@ -19,7 +19,9 @@ jobs:
             code=$(curl -s -o out.json -w '%{http_code}' "$url" -H "x-api-key: $KEY" -H "anthropic-version: 2023-06-01")
             echo "GET $url -> HTTP $code: $(jq -c '{type: .type, error: .error, id: .id}' out.json)"
           done
-          code=$(curl -s -o out.json -w '%{http_code}' https://api.anthropic.com/v1/messages \
+          code=$(curl -s -D headers.txt -o out.json -w '%{http_code}' https://api.anthropic.com/v1/messages \
             -H "x-api-key: $KEY" -H "anthropic-version: 2023-06-01" -H "content-type: application/json" \
             -d '{"model":"claude-opus-5-5","max_tokens":16,"messages":[{"role":"user","content":"Say OK."}]}')
           echo "POST /v1/messages (claude-opus-5-5) -> HTTP $code: $(jq -c '{type: .type, error: .error, stop_reason: .stop_reason}' out.json)"
+          echo "Rate limits the API reported for this key:"
+          grep -i '^anthropic-ratelimit-' headers.txt | grep -iv 'reset' | tr -d '\r'
