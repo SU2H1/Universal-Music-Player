@@ -1735,6 +1735,19 @@ Queue, then the rest of the list, asking first). Removing works as 2.3's `remove
 songs stay out until something new is played), the song that is playing is never removed, and dragging to reorder
 keeps working.
 
+### 1i. Column widths of the song lists
+
+"So there's like tabs on top title, artist, album, allow user to adjust the width of them." The headings of the song
+lists (Title, Artist, Album and the other columns of 2.2) get a draggable edge: the pointer turns into a
+left-right arrow on the line between two headings, and dragging it makes the column to its left wider or narrower
+(each column has a smallest width, so its heading stays readable). A double-click on the edge fits the column to
+the widest text it shows. Today the text columns share the free width by fixed proportions (Title 300, Artist 200,
+Album 200, …); a width the user set is kept, the columns they did not touch still share what is left, and when the
+list is too narrow for the widths set, the columns that stretch shrink first, down to their smallest widths. The
+widths are kept per kind of list, like the chosen columns, in player.json (`column_widths`, logical pixels at 100 %
+scale, so both apps and every screen scale agree), and the headings' menu's Reset columns resets them too. Up Next's
+single column is not part of this.
+
 ### 2. Search finds artists, their albums, the songs they are featured on, and parts of titles
 
 "When you use the search bar (as an example the weekend), it only shows the song that has the word the weekend
