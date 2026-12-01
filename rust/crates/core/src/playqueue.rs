@@ -159,6 +159,12 @@ impl PlayQueue {
         }
     }
 
+    /// The library was read again: the queue goes on with the songs as they are now.
+    pub fn set_library(&mut self, library: Vec<Song>) {
+        self.by_path = library.iter().enumerate().map(|(i, s)| (s.path.clone(), i)).collect();
+        self.library = library;
+    }
+
     fn song(&self, path: &str) -> Option<&Song> {
         self.by_path.get(path).map(|i| &self.library[*i])
     }
@@ -175,6 +181,29 @@ impl PlayQueue {
 
     pub fn current(&self) -> Option<&str> {
         self.order.get(self.pos).map(String::as_str)
+    }
+
+    /// A song's file was renamed (2.5, Tag Tools; Python `rename_path`): the queue goes on
+    /// with it under its new path, wherever it stands.  False when the queue does not
+    /// know the song.
+    pub fn rename_path(&mut self, old: &str, new: &str) -> bool {
+        if old == new || self.by_path.contains_key(new) {
+            return false;
+        }
+        let Some(i) = self.by_path.remove(old) else { return false };
+        self.library[i].path = new.to_string();
+        self.by_path.insert(new.to_string(), i);
+        for list in [&mut self.context, &mut self.order, &mut self.queued] {
+            for p in list.iter_mut().filter(|p| *p == old) {
+                *p = new.to_string();
+            }
+        }
+        for group in [&mut self.disliked, &mut self.removed] {
+            if group.remove(old) {
+                group.insert(new.to_string());
+            }
+        }
+        true
     }
 
     fn album_paths(&self, key: &str) -> Vec<String> {

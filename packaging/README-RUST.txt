@@ -25,8 +25,8 @@ The music player (2.0)
 The app opens on your Library.  The first time, choose your music folder
 (the Library page has a button, or Settings > Library).  The Library page
 and the sidebar lead to All Songs, Folders, Albums, Artists, Album Artists,
-Genres, Years, Composers, Playlists, Liked Songs, Disliked Songs, Recently
-Played, Recently Added and Your Stats.  Double-click a song to play it.
+Genres, Years, Composers, Moods, Playlists, For You, Liked Songs, Disliked
+Songs, Recently Played, Recently Added and Your Stats.  Double-click a song to play it.
 
 The playback bar has Shuffle (off, this list, the whole library, same genre,
 same artist, same album), Previous, Play/Pause, Next and Repeat (off, song,
@@ -69,6 +69,32 @@ most played songs, artists and albums.  Settings > Playback > "Remember
 where songs were played" (off by default) stores the approximate city of
 each play, looked up from your IP address by FreeIPAPI (free.freeipapi.com;
 nothing else is sent), shown beside the calendar and under Places.
+
+2.5: For You (on the Library page and in the sidebar) makes mixes from
+the songs you like, how much of each song you hear and how long you listen
+(Favourites Mix, On Repeat, Rediscover, New For You, Daily Mix), worked out
+on your computer.  On Now Playing the cover turns over like a record sleeve
+to show the album's songs (swipe it, click the dots or press the arrow
+keys); a click on it opens the album, a right-click offers Cover..., Change
+Cover..., Search Cover Online (MusicBrainz... or Google Images) and Go to
+Album.  Settings > Playback has ReplayGain (Off/Track/Album), resampling
+quality, Resample to, the output format and dither, and Playback info's
+rows (device, equalizer, gapless, ReplayGain, output format, dither, DSP)
+are controls.  The DSP Manager (Settings > Playback, or right-click the
+equalizer button) runs a chain of effects after the equalizer: 13 built in,
+more as component files anyone can write (docs/components.md on GitHub;
+no component can run a program), and VST 2.4 effect plugins (Add VST
+plugin...; the app asks first and tests each plugin in a separate process).
+Tag Tools... (in song, album and group menus, and in Properties) fills
+tags from file names, sets fields from patterns, finds and replaces,
+changes case, numbers tracks and renames files from their tags, with a
+preview; Properties > All Tags... shows every tag.  Drag a genre onto
+another to merge them.  Settings > Appearance > Layout (or right-click the
+sidebar > Customize Layout...) arranges the sidebar, the playback bar, the
+cover, the rows and the start page.  Your Stats' cards open Most Played,
+which sorts by times played or time listened, for a day, week, month, year
+or all time.  Hovering a Quality shows the bit rate too.  On Windows the
+taskbar button's preview has Previous, Play/Pause and Next.
 
 Every other function is in Settings too:
 Settings > Library > "Scan library" checks your library for fake files in
@@ -163,6 +189,14 @@ is public domain (CC0); tags and genres are under CC BY-NC-SA 3.0
 (https://musicbrainz.org/doc/About/Data_License).  The app's MusicBrainz
 code was written for it against MusicBrainz's published web service and
 contains no code from MusicBrainz or MusicBrainz Picard.
+
+Covers found with Search Cover Online > MusicBrainz... come from the Cover
+Art Archive (https://coverartarchive.org), a joint project of MusicBrainz
+and the Internet Archive; the pictures belong to their owners.
+
+VST is a trademark of Steinberg Media Technologies GmbH.  The app's VST
+host is its own code, written against the VST 2.4 plugin interface without
+Steinberg's SDK; no plugin is bundled.
 
 On Windows and Linux the app uses the Inter typeface
 (https://rsms.me/inter/, Copyright (c) 2016 The Inter Project Authors),

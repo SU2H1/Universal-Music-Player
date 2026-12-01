@@ -23,17 +23,61 @@
 //! the output stays bit-exact.  When the device cannot be had, the song plays
 //! through the normal path and `OutputInfo::bit_perfect` says why.  Gapless
 //! joins only songs with the same rate and format.
+//!
+//! ReplayGain, resampling, the output format and dither (2.5): `filter_chain()`
+//! assembles a song's FFmpeg filters in the order of the spec (ReplayGain, mono
+//! to stereo, the resampler; the equalizer runs in the callback, and the DSP
+//! chain of item 11 comes after the equalizer), `set_replaygain()`,
+//! `set_resampling()`, `set_output_format()` and `set_dither()` take the
+//! settings, and for an integer device `render_ints()` rounds exactly the
+//! samples that are still the file's own and dithers every other one
+//! (`realhires::dither::Dither`), also with bit-perfect playback when the device's
+//! format does not hold the song.  A ReplayGain change works out the gain of the
+//! song playing in a thread (`start_regain()`: ffprobe may read its tags), and
+//! `Engine::poll()`, which the player calls every frame, restarts the song at its
+//! position when its level changes.
+//!
+//! The DSP chain (2.5, item 11a): `set_dsp()` takes the chain the app built from its
+//! components (`realhires::dspchain::Active`); it runs inside the song's FFmpeg decode
+//! after the equalizer, so while it is on the equalizer runs in FFmpeg too, before it
+//! (`Stages::eq`, `Segment::eq_ffmpeg`: the callback then leaves those frames to FFmpeg's
+//! equalizer), and natively in the callback as before otherwise.  A change of the chain,
+//! or of the equalizer while the chain is on, restarts the song at its position once the
+//! changes stop for `RESTART_DELAY` (`poll()`).  A chain FFmpeg refuses plays the song
+//! without it and says why (`OutputInfo::dsp_error`).
+//!
+//! The VST plugins (2.5, item 11c): `set_vst()` takes the app's `realhires::vsthost::Rack`;
+//! the plugins that are on process each decoded block in the decoder thread, after FFmpeg's
+//! chain and before the callback's volume and dither (`decode_from()`).  While one is on, the
+//! equalizer runs in FFmpeg (as for the DSP chain), so that it comes before them, and the
+//! samples count as changed (dither for an integer device; the Bit-perfect line names them).
+//!
+//! Writing the songs it plays (2.5): FFmpeg keeps the song it decodes open while it
+//! waits for the buffer to empty (a paused song: for as long as it is paused), and the
+//! next song too once the decoder has gone on with it for a gapless join.  On Windows such
+//! a file cannot be replaced or renamed, so the engine registers a release hook with
+//! `realhires::embed::add_release_hook()`: a write that is refused because the file is in
+//! use asks it to let go (`release_file()`, in the writer's thread), the engine stops
+//! every FFmpeg that reads the file (`Files`), starts none for it until the write is over,
+//! and then takes it up again: `Engine::poll()` starts the song heard at the position
+//! heard, paused or playing as before, with the next song set to follow again (`Retake`;
+//! the window is woken for it through `set_waker()`).
 
-use std::collections::VecDeque;
+use std::collections::{HashMap, VecDeque};
 use std::io::{BufRead, Read};
 use std::process::{Child, Stdio};
-use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
-use std::sync::{Arc, Mutex, OnceLock};
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, AtomicU8, Ordering};
+use std::sync::{Arc, Condvar, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
+use realhires::audioout;
 use realhires::bitperfect::{self, Access, Format, Mode, Plan, Song};
+use realhires::dither::{self, Dither};
+use realhires::dspchain::{self, Active};
 use realhires::eq::{EqProcessor, EqState};
+use realhires::replaygain::{self, Applied, Measured, TagGain};
+use realhires::vsthost::{self, Rack};
 use realhires::probe::{command, tool};
 use realhires::{n_, tr};
 
@@ -41,6 +85,11 @@ use realhires::{n_, tr};
 pub const CHANNELS: usize = 2;
 const BLOCK_FRAMES: usize = 4096;
 const AHEAD_SECONDS: f64 = 2.0;
+/// The longest a decoder waits for a write that asked the engine to let go of its file.
+const HOLD_MAX: Duration = Duration::from_secs(30);
+/// 2.5: changes of the DSP chain (or of the equalizer while it runs in FFmpeg) within this
+/// time restart FFmpeg once (Python `EQ_RESTART_DELAY_S`).
+const RESTART_DELAY: Duration = Duration::from_millis(80);
 /// `REALHIRES_AUDIO_BACKEND=null` plays into a timer instead of a sound device.
 pub const BACKEND_ENV: &str = "REALHIRES_AUDIO_BACKEND";
 
@@ -71,6 +120,45 @@ pub struct OutputInfo {
     pub sample_format: Format,
     /// the Playback info's "Bit-perfect" line ("Off", "Yes: …", "No: …")
     pub bit_perfect: String,
+    /// 2.5: the ReplayGain row (`replaygain::row_text()`), and the gain applied in dB
+    pub replaygain: String,
+    pub replaygain_db: Option<f64>,
+    /// the Resampling row (`audioout::resampling_text()`)
+    pub resampling: String,
+    /// why the device does not get the format `output_format` asks for ("" when it does)
+    pub format_note: String,
+    /// the setting `dither` in use
+    pub dither: String,
+    /// 2.5: what FFmpeg said when it refused the DSP chain ("" when it did not)
+    pub dsp_error: String,
+}
+
+/// The measured loudness of a song and of its album, for songs without ReplayGain
+/// tags (given by the app; the decoder thread calls it).
+pub type LoudnessSource = Arc<dyn Fn(&str) -> (Option<Measured>, Option<Measured>) + Send + Sync>;
+
+/// The 2.5 settings the engine plays with (the settings' defaults).
+#[derive(Clone, Debug, PartialEq)]
+struct AudioSettings {
+    replaygain: String,
+    preamp_db: f64,
+    prevent_clipping: bool,
+    quality: String,
+    resample_to: String,
+    output_format: String,
+}
+
+impl Default for AudioSettings {
+    fn default() -> Self {
+        AudioSettings {
+            replaygain: replaygain::OFF.into(),
+            preamp_db: 0.0,
+            prevent_clipping: true,
+            quality: audioout::DEFAULT_QUALITY.into(),
+            resample_to: audioout::RESAMPLE_AUTO.into(),
+            output_format: audioout::FLOAT32.into(),
+        }
+    }
 }
 
 pub(crate) enum Item {
@@ -105,6 +193,35 @@ struct Segment {
     /// decoded without -ar (bit-perfect at the song's own rate)
     native: bool,
     announce: bool,
+    /// 2.5: the ReplayGain it is played with (set by the decoder thread before it decodes)
+    gain: Option<Applied>,
+    /// its samples are no longer the file's own when they reach the callback (ReplayGain,
+    /// resampling, or integers that do not fit the device's format): dithered for an integer device
+    changed: bool,
+    /// the rate `resample_to` asked for when it was opened (0: none)
+    fixed: u32,
+    /// the ReplayGain settings (`Shared::rg_version`) `gain` was worked out for (None: not yet)
+    rg_version: Option<u64>,
+    /// 2.5: the equalizer runs in FFmpeg before the DSP chain (the callback leaves it out)
+    eq_ffmpeg: bool,
+}
+
+/// 2.5: the gain of the song playing after a ReplayGain change, worked out in a thread
+/// (ffprobe may read the song's tags, which must never happen on the window's thread);
+/// `Engine::poll()` applies it.
+struct Regain {
+    /// the ReplayGain settings it is for (`Shared::rg_version`)
+    version: u64,
+    /// the segment it is for
+    seg: u64,
+    gain: Option<Applied>,
+}
+
+/// The threads working out a ReplayGain change, and the answer of the last one.
+#[derive(Default)]
+struct Regains {
+    busy: usize,
+    answer: Option<Regain>,
 }
 
 #[derive(Clone)]
@@ -131,6 +248,170 @@ pub(crate) struct Shared {
     next: Mutex<Option<Next>>,
     gapless: AtomicBool,
     ids: AtomicU64,
+    /// 2.5: ReplayGain, the resampler's quality, the fixed rate and the output format
+    settings: Mutex<AudioSettings>,
+    /// the setting `dither`: 0 Off, 1 TPDF, 2 Noise shaping
+    dither_mode: AtomicU8,
+    /// the seed of the next output's dither (0: from the clock; tests set one)
+    dither_seed: AtomicU64,
+    loudness: Mutex<Option<LoudnessSource>>,
+    /// the ReplayGain tags read so far: path → ((modification time, size), tags)
+    tag_cache: Mutex<HashMap<String, ((u128, u64), TagGain)>>,
+    /// whether the samples being taken now were changed on their way (`Segment::changed`)
+    heard_changed: AtomicBool,
+    /// whether FFmpeg ran the equalizer on the samples being taken now (`Segment::eq_ffmpeg`)
+    heard_eq_ffmpeg: AtomicBool,
+    /// 2.5: the DSP chain, and what FFmpeg said when it refused it
+    dsp: Mutex<DspSlot>,
+    /// 2.5 (11c): the VST plugins (None: off)
+    vst: Mutex<Option<Arc<Rack>>>,
+    /// bumped by every change of the ReplayGain settings
+    rg_version: AtomicU64,
+    regains: Mutex<Regains>,
+    /// 2.5: the FFmpeg processes decoding now, and the files a write asked the engine to let go of
+    files: Mutex<Files>,
+    files_changed: Condvar,
+    /// the segment `Engine::start()` began last (the song heard before its first sample is taken)
+    started_seg: AtomicU64,
+    /// the song to take up again after a write let go of it (`Engine::poll()` starts it)
+    retake: Mutex<Option<Retake>>,
+    /// wakes the window, so that `Engine::poll()` runs (`Engine::set_waker()`)
+    waker: Mutex<Option<Waker>>,
+    /// how often a write made the engine let go of a song (tests)
+    releases: AtomicU64,
+}
+
+/// Wakes the window (egui's `request_repaint`).
+pub type Waker = Arc<dyn Fn() + Send + Sync>;
+
+/// 2.5: the DSP chain the engine runs (None: off or empty), and FFmpeg's words when it
+/// refused it (the songs then play without it until the chain is changed).
+#[derive(Default)]
+struct DspSlot {
+    active: Option<Active>,
+    refused: String,
+}
+
+impl DspSlot {
+    /// The chain FFmpeg runs: not one it refused.
+    fn used(&self) -> Option<&Active> {
+        self.active.as_ref().filter(|_| self.refused.is_empty())
+    }
+}
+
+/// 2.5: an FFmpeg process decoding `path` (`key`: `file_key()`).
+struct Decoding {
+    id: u64,
+    key: String,
+    #[cfg_attr(not(test), allow(dead_code))]
+    path: String,
+    child: Arc<Mutex<Child>>,
+}
+
+#[derive(Default)]
+struct Files {
+    decoding: Vec<Decoding>,
+    /// file key → the writes that asked the engine to let go of it and are not over yet
+    held: HashMap<String, usize>,
+}
+
+/// The song heard when a write made the engine let go of it, to go on with once the file
+/// is written (`release_file()`, `Engine::poll()`).
+struct Retake {
+    /// the generation the release made (a newer one: the window played something else)
+    gen: u64,
+    path: String,
+    pos: f64,
+    token: u64,
+    song: Song,
+    /// the song the decoder had already gone on with gaplessly (it follows again)
+    chained: Option<(String, Song)>,
+}
+
+/// How the engine compares the path of a song it decodes with a path being written.
+fn file_key(path: &str) -> String {
+    let p = realhires::paths::abspath(path);
+    if cfg!(windows) {
+        p.to_lowercase()
+    } else {
+        p
+    }
+}
+
+/// The release hook (`realhires::embed::add_release_hook()`), called in the thread of a
+/// write that was refused because `path` is in use: stop every FFmpeg of the engine that
+/// reads it, start none for it until the write is over, and return what takes it up again
+/// then.  The song heard (whether it, or the next song the decoder went on with, has the
+/// file) stops in a new generation at the position heard; once the file is written it is
+/// read again (Fix changes it) and `Engine::poll()` starts it there, paused or playing as
+/// before, with the next song set to follow.  None when no decoder has the file open.
+fn release_file(shared: &Arc<Shared>, path: &str) -> Option<realhires::embed::FileRelease> {
+    let key = file_key(path);
+    let victims: Vec<Arc<Mutex<Child>>> = {
+        let mut files = shared.files.lock().unwrap();
+        let v: Vec<_> = files.decoding.iter().filter(|d| d.key == key).map(|d| d.child.clone()).collect();
+        if v.is_empty() {
+            return None;
+        }
+        *files.held.entry(key.clone()).or_insert(0) += 1;
+        v
+    };
+    shared.releases.fetch_add(1, Ordering::Relaxed);
+    let retake = {
+        let mut buf = shared.buf.lock().unwrap();
+        let heard = shared.heard_seg.load(Ordering::Relaxed);
+        let base = if heard != 0 { heard } else { shared.started_seg.load(Ordering::Relaxed) };
+        let retake = {
+            let segs = shared.segments.lock().unwrap();
+            segs.iter().position(|s| s.id == base && base != 0).map(|i| {
+                let s = &segs[i];
+                let pos = if heard == s.id && s.rate > 0 {
+                    s.start + shared.heard_frames.load(Ordering::Relaxed) as f64 / s.rate as f64
+                } else {
+                    s.start
+                };
+                // (segments after the song heard were chained from it by its decoder)
+                let chained = segs.get(i + 1).map(|n| (n.path.clone(), n.song));
+                Retake { gen: 0, path: s.path.clone(), pos, token: s.token, song: s.song, chained }
+            })
+        };
+        buf.gen += 1;
+        buf.items.clear();
+        buf.frames = 0;
+        retake.map(|r| Retake { gen: buf.gen, ..r })
+    };
+    for child in &victims {
+        let mut c = child.lock().unwrap();
+        let _ = c.kill();
+        let _ = c.wait();
+    }
+    let weak = Arc::downgrade(shared);
+    Some(Box::new(move || {
+        let Some(shared) = weak.upgrade() else { return };
+        {
+            let mut files = shared.files.lock().unwrap();
+            match files.held.get_mut(&key) {
+                Some(n) if *n > 1 => *n -= 1,
+                _ => {
+                    files.held.remove(&key);
+                }
+            }
+        }
+        shared.files_changed.notify_all();
+        let Some(mut r) = retake else { return };
+        if shared.buf.lock().unwrap().gen != r.gen {
+            return; // something else was played meanwhile
+        }
+        let probed = song_of_file(&r.path); // read again: the write may have changed it (Fix)
+        if probed.rate > 0 {
+            r.song = probed;
+        }
+        *shared.retake.lock().unwrap() = Some(r);
+        let waker = shared.waker.lock().unwrap().clone();
+        if let Some(wake) = waker {
+            wake();
+        }
+    }))
 }
 
 impl Shared {
@@ -138,8 +419,87 @@ impl Shared {
         self.ids.fetch_add(1, Ordering::Relaxed) + 1
     }
 
+    fn dither(&self) -> dither::Mode {
+        match self.dither_mode.load(Ordering::Relaxed) {
+            0 => dither::Mode::Off,
+            2 => dither::Mode::Shaped,
+            _ => dither::Mode::Tpdf,
+        }
+    }
+
+    /// The ReplayGain tags of a file (ffprobe, remembered until the file changes).
+    fn tags(&self, path: &str) -> TagGain {
+        let Ok(meta) = std::fs::metadata(path) else { return TagGain::default() };
+        let mtime = meta
+            .modified()
+            .ok()
+            .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+            .map(|d| d.as_nanos())
+            .unwrap_or(0);
+        let stamp = (mtime, meta.len());
+        if let Some((s, tags)) = self.tag_cache.lock().unwrap().get(path) {
+            if *s == stamp {
+                return *tags;
+            }
+        }
+        #[cfg(test)]
+        tests::TAG_READS.lock().unwrap().push((std::thread::current().id(), path.to_string()));
+        let tags = replaygain::read_tags(path);
+        let mut cache = self.tag_cache.lock().unwrap();
+        if cache.len() > 512 {
+            cache.clear();
+        }
+        cache.insert(path.to_string(), (stamp, tags));
+        tags
+    }
+
+    /// The ReplayGain `path` is played with as the settings are now (None: none): from
+    /// its tags, else from what the app measured (the song's and its album's loudness).
+    fn gain_for(&self, path: &str) -> Option<Applied> {
+        let (mode, preamp, prevent) = {
+            let s = self.settings.lock().unwrap();
+            (s.replaygain.clone(), s.preamp_db, s.prevent_clipping)
+        };
+        if mode == replaygain::OFF {
+            return None;
+        }
+        let tags = self.tags(path);
+        let (mut measured, mut album) = (None, None);
+        if !tags.any() {
+            let source = self.loudness.lock().unwrap().clone();
+            if let Some(f) = source {
+                (measured, album) = f(path);
+            }
+        }
+        replaygain::choose(&mode, Some(&replaygain::Known { tags, measured, album }), preamp, prevent)
+    }
+
     fn segment(&self, id: u64) -> Option<Segment> {
         self.segments.lock().unwrap().iter().find(|s| s.id == id).cloned()
+    }
+
+    /// 2.5 (11c): the VST plugins that process the songs (None: off, or none is on and loaded).
+    fn vst_used(&self) -> Option<Arc<Rack>> {
+        let rack = self.vst.lock().unwrap().clone()?;
+        rack.active().then_some(rack)
+    }
+}
+
+/// Work out in a thread the gain the segment `seg` (playing `path`) gets with the
+/// ReplayGain settings of `version`; `Engine::poll()` applies the answer.
+fn start_regain(shared: &Arc<Shared>, seg: u64, path: String, version: u64) {
+    shared.regains.lock().unwrap().busy += 1;
+    let worker = shared.clone();
+    let started = std::thread::Builder::new().name("player-replaygain".into()).spawn(move || {
+        let gain = worker.gain_for(&path); // ffprobe may read the tags
+        let mut r = worker.regains.lock().unwrap();
+        r.busy -= 1;
+        if worker.rg_version.load(Ordering::SeqCst) == version {
+            r.answer = Some(Regain { version, seg, gain });
+        }
+    });
+    if started.is_err() {
+        shared.regains.lock().unwrap().busy -= 1;
     }
 }
 
@@ -148,37 +508,32 @@ pub(crate) struct RenderState {
     eq: EqProcessor,
     eq_version: u64,
     scratch: Vec<f32>,
-    /// the equalizer's 64-bit output before it is dithered (bit-perfect playback, 2.3)
+    /// the samples in 64-bit float, after the equalizer and the volume, before they become integers
     wide: Vec<f64>,
-    /// SplitMix64 state of the TPDF dither
-    dither: u64,
+    /// per frame of `scratch`: 0 no audio (silence), 1 the file's own samples, 2 changed on the way
+    flags: Vec<u8>,
+    /// per frame of `scratch`: FFmpeg ran the equalizer on it already (2.5, the DSP chain is on)
+    eq_done: Vec<bool>,
+    /// the dither of this output (2.5: TPDF or noise shaping, `realhires::dither`)
+    dither: Dither,
 }
 
 impl RenderState {
     pub(crate) fn new(shared: &Shared, rate: u32) -> RenderState {
         let (version, state) = shared.eq.lock().unwrap().clone();
-        let seed = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos() as u64).unwrap_or(1);
+        let seed = match shared.dither_seed.load(Ordering::Relaxed) {
+            0 => std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos() as u64).unwrap_or(1) ^ 0x5DEE_CE66_D1CE_4E5B,
+            seed => seed,
+        };
         RenderState {
             eq: EqProcessor::new(&state, rate as f64, CHANNELS),
             eq_version: version,
             scratch: vec![],
             wide: vec![],
-            dither: seed ^ 0x5DEE_CE66_D1CE_4E5B,
+            flags: vec![],
+            eq_done: vec![],
+            dither: Dither::new(seed, CHANNELS),
         }
-    }
-
-    /// A uniform number in [0, 1).
-    fn uniform(&mut self) -> f64 {
-        self.dither = self.dither.wrapping_add(0x9E37_79B9_7F4A_7C15);
-        let mut z = self.dither;
-        z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
-        z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
-        ((z ^ (z >> 31)) >> 11) as f64 * (1.0 / (1u64 << 53) as f64)
-    }
-
-    /// TPDF dither in LSB: the sum of two uniform numbers in [-0.5, 0.5), within ±1.
-    fn tpdf(&mut self) -> f64 {
-        self.uniform() + self.uniform() - 1.0
     }
 
     /// The equalizer as it is set now (taken over between callbacks, never waited for).
@@ -196,6 +551,10 @@ impl RenderState {
 fn take_due(shared: &Shared, st: &mut RenderState, frames: usize) {
     st.scratch.clear();
     st.scratch.resize(frames * CHANNELS, 0.0);
+    st.flags.clear();
+    st.flags.resize(frames, 0);
+    st.eq_done.clear();
+    st.eq_done.resize(frames, shared.heard_eq_ffmpeg.load(Ordering::Relaxed));
     if !shared.paused.load(Ordering::Relaxed) {
         let mut filled = 0usize;
         let mut buf = shared.buf.lock().unwrap();
@@ -207,6 +566,9 @@ fn take_due(shared: &Shared, st: &mut RenderState, frames: usize) {
                     st.scratch[filled * CHANNELS..(filled + n) * CHANNELS]
                         .copy_from_slice(&data[*pos..*pos + n * CHANNELS]);
                     *pos += n * CHANNELS;
+                    let flag = if shared.heard_changed.load(Ordering::Relaxed) { 2 } else { 1 };
+                    st.flags[filled..filled + n].fill(flag);
+                    st.eq_done[filled..filled + n].fill(shared.heard_eq_ffmpeg.load(Ordering::Relaxed));
                     filled += n;
                     shared.heard_frames.fetch_add(n as u64, Ordering::Relaxed);
                     if *pos >= data.len() {
@@ -225,6 +587,27 @@ fn take_due(shared: &Shared, st: &mut RenderState, frames: usize) {
             let item = buf.items.pop_front().unwrap();
             marker(shared, item);
         }
+    }
+}
+
+/// Run the equalizer in the callback on the frames FFmpeg has not run it on (2.5: while
+/// the DSP chain is on, FFmpeg runs it before the chain).
+fn native_eq<T>(eq: &mut EqProcessor, eq_done: &[bool], samples: &mut [T], run: impl Fn(&mut EqProcessor, &mut [T])) {
+    if !eq_done.iter().any(|d| *d) {
+        run(eq, samples);
+        return;
+    }
+    let mut f = 0;
+    while f < eq_done.len() {
+        let skip = eq_done[f];
+        let mut end = f;
+        while end < eq_done.len() && eq_done[end] == skip {
+            end += 1;
+        }
+        if !skip {
+            run(eq, &mut samples[f * CHANNELS..end * CHANNELS]);
+        }
+        f = end;
     }
 }
 
@@ -251,7 +634,7 @@ pub(crate) fn render(shared: &Shared, st: &mut RenderState, out: &mut [f32], dev
     take_due(shared, st, frames);
     let gain = render_gain(shared);
     st.update_eq(shared);
-    st.eq.process(&mut st.scratch);
+    native_eq(&mut st.eq, &st.eq_done, &mut st.scratch, |eq, x| eq.process(x));
     for (f, frame) in out.chunks_exact_mut(dev_channels).enumerate() {
         let l = (st.scratch[f * 2] * gain).clamp(-1.0, 1.0);
         let r = (st.scratch[f * 2 + 1] * gain).clamp(-1.0, 1.0);
@@ -268,10 +651,13 @@ pub(crate) fn render(shared: &Shared, st: &mut RenderState, out: &mut [f32], dev
 }
 
 /// Fill `out` with what is due as the integers of `format` (I16, I24 or I32 at the
-/// container's scale), for a device that bit-perfect playback opened: the floats as
-/// they are (`bitperfect::int_sample`), so the device gets the file's own integers;
-/// with the equalizer on, its 64-bit output with TPDF dither of ±1 LSB, rounded and
-/// clamped (`bitperfect::dithered_int_sample`).
+/// container's scale): the equalizer (in 64-bit float), then the gain (the spec's order:
+/// ReplayGain, equalizer, DSP chain, VST, volume, dither, as in `render()`), then the
+/// rounding.  Samples that are still the file's own (no ReplayGain, resampling or
+/// equalizer, full volume, a format that holds them) are rounded exactly
+/// (`dither::round_sample`, as `bitperfect::int_sample`), so the device gets the
+/// file's integers; every other sample gets the dither of the setting (`Shared::dither`:
+/// TPDF or noise shaping, rounding alone when it is off).  Silence is never dithered.
 pub(crate) fn render_ints(shared: &Shared, st: &mut RenderState, out: &mut [i32], dev_channels: usize, format: Format) {
     let dev_channels = dev_channels.max(1);
     let frames = out.len() / dev_channels;
@@ -279,21 +665,27 @@ pub(crate) fn render_ints(shared: &Shared, st: &mut RenderState, out: &mut [i32]
     let gain = render_gain(shared) as f64;
     st.update_eq(shared);
     let eq_on = st.eq.is_active() && gain > 0.0;
+    st.wide.clear();
+    st.wide.extend(st.scratch.iter().map(|x| *x as f64));
     if eq_on {
-        st.wide.clear();
-        st.wide.extend(st.scratch.iter().map(|x| *x as f64 * gain));
-        st.eq.process_f64(&mut st.wide);
+        native_eq(&mut st.eq, &st.eq_done, &mut st.wide, |eq, x| eq.process_f64(x));
     }
+    if gain != 1.0 {
+        for x in st.wide.iter_mut() {
+            *x *= gain;
+        }
+    }
+    let bits = format.container_bits();
+    let mode = shared.dither();
     for (f, frame) in out.chunks_exact_mut(dev_channels).enumerate() {
+        let flag = st.flags[f];
+        // every sample of audio was changed here: by the equalizer, or by the volume
+        let all = (eq_on && !st.eq_done[f]) || gain != 1.0;
+        let dithered = mode != dither::Mode::Off && gain > 0.0 && (flag == 2 || (flag == 1 && all));
         let mut lr = [0i32; 2];
         for (c, v) in lr.iter_mut().enumerate() {
-            let i = f * CHANNELS + c;
-            *v = if eq_on {
-                let d = st.tpdf();
-                bitperfect::dithered_int_sample(st.wide[i], format, d)
-            } else {
-                bitperfect::int_sample(st.scratch[i] as f64 * gain, format)
-            };
+            let x = st.wide[f * CHANNELS + c];
+            *v = if dithered { st.dither.sample(x, c, bits, mode) } else { dither::round_sample(x, bits) };
         }
         if dev_channels == 1 {
             frame[0] = ((lr[0] as i64 + lr[1] as i64) / 2) as i32;
@@ -312,7 +704,10 @@ fn marker(shared: &Shared, item: Item) {
         Item::Begin(id) => {
             shared.heard_seg.store(id, Ordering::Relaxed);
             shared.heard_frames.store(0, Ordering::Relaxed);
-            match shared.segment(id) {
+            let seg = shared.segment(id);
+            shared.heard_changed.store(seg.as_ref().is_some_and(|s| s.changed), Ordering::Relaxed);
+            shared.heard_eq_ffmpeg.store(seg.as_ref().is_some_and(|s| s.eq_ffmpeg), Ordering::Relaxed);
+            match seg {
                 Some(s) if s.announce => Some(Event::Started { token: s.token, path: s.path }),
                 _ => None,
             }
@@ -362,35 +757,106 @@ pub fn song_of_file(path: &str) -> Song {
     }
 }
 
+/// What a song's FFmpeg decode is given: everything `filter_chain()` needs.
+#[derive(Clone, Debug, Default)]
+pub struct Stages {
+    /// a mono song (it is copied to both channels)
+    pub mono: bool,
+    pub song_rate: u32,
+    pub out_rate: u32,
+    /// bit-perfect at the song's own rate: no `-ar`, the samples as they are
+    pub native: bool,
+    /// the ReplayGain the song is played with (2.5)
+    pub gain: Option<Applied>,
+    /// the setting `resampler_quality`
+    pub quality: String,
+    /// 2.5: the equalizer's FFmpeg filters, while the DSP chain is on (it runs before it)
+    pub eq: Option<String>,
+    /// 2.5: the DSP chain's filter text (`dspchain::Active::filter()`)
+    pub dsp: Option<String>,
+    /// 2.5 (11c): VST plugins process the decoded samples (outside FFmpeg)
+    pub vst: bool,
+}
+
+impl Stages {
+    /// The stages of a song without ReplayGain, at the default quality.
+    #[cfg_attr(not(test), allow(dead_code))]
+    pub fn plain(song_rate: u32, out_rate: u32, mono: bool, native: bool) -> Stages {
+        Stages { mono, song_rate, out_rate, native, gain: None, quality: audioout::DEFAULT_QUALITY.into(), eq: None, dsp: None, vst: false }
+    }
+
+    fn resampled(&self) -> bool {
+        !self.native && self.song_rate != 0 && self.song_rate != self.out_rate
+    }
+
+    /// Whether the song's samples are changed on their way (ReplayGain, the resampler, the
+    /// equalizer, the DSP chain or the VST plugins; a mono song's copy to both channels is not).
+    pub fn changes(&self) -> bool {
+        replaygain::changes(self.gain.as_ref()) || self.resampled() || self.eq.is_some() || self.dsp.is_some() || self.vst
+    }
+}
+
+/// A song's `-af` chain.  This is the one place where the stages of the signal path
+/// that run inside FFmpeg are put together, in the order of the spec:
+///
+/// 1. ReplayGain (`replaygain::volume_filter()`, the song's first filter);
+/// 2. a mono song copied to both channels;
+/// 3. the resampler, when the output runs at another rate (`audioout::resample_filter()`);
+/// 4. the equalizer: in this app it runs natively in the output callback
+///    (`render()`/`render_ints()`), except while the DSP chain is on: then it runs
+///    here (`Stages::eq`, `dspchain::eq_filter()`), before the chain;
+/// 5. the DSP chain (2.5 item 11a, `Stages::dsp`);
+/// 6. (item 11c: the VST plugins come after the chain, in the decoder thread: `decode_from()`.)
+///
+/// The output conversion follows outside FFmpeg's filters: `decode_args_for()` asks for
+/// 32-bit float stereo, and the callback applies the volume and, for an integer
+/// device, the dither (`render_ints()`).
+pub fn filter_chain(st: &Stages) -> Vec<String> {
+    let mut filters: Vec<String> = vec![];
+    if let Some(f) = replaygain::volume_filter(st.gain.as_ref()) {
+        filters.push(f);
+    }
+    if st.mono {
+        filters.push("pan=stereo|c0=c0|c1=c0".into());
+    }
+    if st.resampled() {
+        filters.push(audioout::resample_filter(st.out_rate, &st.quality, has_soxr()));
+    }
+    if let Some(eq) = &st.eq {
+        filters.push("aformat=sample_fmts=dbl".into());
+        filters.push(eq.clone());
+    }
+    if let Some(dsp) = &st.dsp {
+        filters.push(dsp.clone());
+    }
+    filters
+}
+
 /// The FFmpeg arguments that decode `path` from `start` seconds for the engine.
-/// `native` (bit-perfect at the song's own rate): no `-ar`, the samples as they are.
-pub fn decode_args(path: &str, start: f64, song_rate: u32, out_rate: u32, mono: bool, native: bool) -> Vec<String> {
+pub fn decode_args_for(path: &str, start: f64, st: &Stages) -> Vec<String> {
     let mut args: Vec<String> =
         ["-nostdin", "-hide_banner", "-v", "error"].iter().map(|s| s.to_string()).collect();
     if start > 0.0 {
         args.extend(["-ss".into(), format!("{start:.3}")]);
     }
     args.extend(["-i".into(), path.into(), "-map".into(), "0:a:0".into(), "-vn".into()]);
-    let mut filters: Vec<String> = vec![];
-    if mono {
-        filters.push("pan=stereo|c0=c0|c1=c0".into());
-    }
-    if !native && song_rate != 0 && song_rate != out_rate {
-        filters.push(if has_soxr() {
-            format!("aresample={out_rate}:resampler=soxr:precision=28")
-        } else {
-            format!("aresample={out_rate}:filter_size=256:cutoff=0.97:phase_shift=10")
-        });
-    }
+    let filters = filter_chain(st);
     if !filters.is_empty() {
         args.extend(["-af".into(), filters.join(",")]);
     }
     args.extend(["-ac".to_string(), "2".to_string()]);
-    if !native {
-        args.extend(["-ar".to_string(), out_rate.to_string()]);
+    if !st.native {
+        args.extend(["-ar".to_string(), st.out_rate.to_string()]);
     }
     args.extend(["-f", "f32le", "-acodec", "pcm_f32le", "pipe:1"].iter().map(|s| s.to_string()));
     args
+}
+
+/// `decode_args_for()` without ReplayGain, at the default resampling quality.
+/// `native` (bit-perfect at the song's own rate): no `-ar`, the samples as they are.
+#[cfg_attr(not(test), allow(dead_code))]
+pub fn decode_args(path: &str, start: f64, song_rate: u32, out_rate: u32, mono: bool, native: bool) -> Vec<String> {
+    decode_args_for(path, start, &Stages::plain(song_rate, out_rate, mono, native))
 }
 
 struct Job {
@@ -398,6 +864,55 @@ struct Job {
     gen: u64,
     mono: bool,
     key: OutKey,
+}
+
+impl Job {
+    /// How this song is processed (called in the decoder thread before it decodes: the
+    /// ReplayGain comes from the tags, which ffprobe reads).  It also notes on the
+    /// segment what the Playback info and the dither need to know.
+    fn stages(&mut self, shared: &Shared) -> Stages {
+        // taken before the settings: a ReplayGain change in between is seen as one (`Engine::poll`)
+        let version = shared.rg_version.load(Ordering::SeqCst);
+        let quality = shared.settings.lock().unwrap().quality.clone();
+        // 2.5: the DSP chain, and the equalizer before it in FFmpeg while it (or a VST plugin) is on
+        let dsp = shared.dsp.lock().unwrap().used().and_then(|a| a.filter(self.seg.rate as f64));
+        let vst = shared.vst_used().is_some();
+        let eq = match dsp.is_some() || vst {
+            true => dspchain::eq_filter(&shared.eq.lock().unwrap().1, self.seg.rate as f64),
+            false => None,
+        };
+        let st = Stages {
+            mono: self.mono,
+            song_rate: self.seg.song.rate,
+            out_rate: self.seg.rate,
+            native: self.seg.native,
+            gain: shared.gain_for(&self.seg.path),
+            quality,
+            eq,
+            dsp,
+            vst,
+        };
+        let format = self.key.1;
+        // an integer device: only a song whose own integers fit its format stays exact; a 24-bit song on a
+        // 16-bit device, or a lossy or float one, is dithered, with bit-perfect playback too
+        let misfit = format != Format::F32 && !audioout::exact_fit(&self.seg.song, format);
+        self.seg.gain = st.gain.clone();
+        self.seg.changed = st.changes() || misfit;
+        self.seg.rg_version = Some(version);
+        self.seg.eq_ffmpeg = st.dsp.is_some() || st.vst;
+        if let Some(seg) = shared.segments.lock().unwrap().iter_mut().find(|s| s.id == self.seg.id) {
+            seg.gain = self.seg.gain.clone();
+            seg.changed = self.seg.changed;
+            seg.rg_version = self.seg.rg_version;
+            seg.eq_ffmpeg = self.seg.eq_ffmpeg;
+        }
+        // a song decoded again (a refused chain) whose Begin the callback has taken already
+        if shared.heard_seg.load(Ordering::Relaxed) == self.seg.id {
+            shared.heard_changed.store(self.seg.changed, Ordering::Relaxed);
+            shared.heard_eq_ffmpeg.store(self.seg.eq_ffmpeg, Ordering::Relaxed);
+        }
+        st
+    }
 }
 
 fn spawn_decoder(shared: Arc<Shared>, job: Job) {
@@ -416,24 +931,61 @@ enum Decoded {
 
 /// Run FFmpeg for `job` from `start` seconds, dropping the first `skip`
 /// frames, and push its audio into the buffer while it is not cancelled.
-fn run_decoder(shared: &Shared, job: &Job, gen: u64, start: f64, mut skip: usize) -> Decoded {
-    let args = decode_args(&job.seg.path, start, job.seg.song.rate, job.seg.rate, job.mono, job.seg.native);
-    let child = command(tool("ffmpeg"))
-        .args(&args)
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn();
-    let mut child: Child = match child {
-        Ok(c) => c,
-        Err(e) => return Decoded::Failed(tr!("FFmpeg could not be started: {e}.", e = e)),
+fn run_decoder(shared: &Shared, job: &Job, stages: &Stages, gen: u64, start: f64, skip: usize) -> Decoded {
+    let args = decode_args_for(&job.seg.path, start, stages);
+    let key = file_key(&job.seg.path);
+    let alive = || shared.buf.lock().unwrap().gen == gen;
+    // 2.5: listed in `Files` while it runs; while a write has asked the engine to let go of the
+    // file, it waits until the write is over (so the file is free when it is replaced)
+    let (child, id, err, mut out) = {
+        let mut files = shared.files.lock().unwrap();
+        let end = Instant::now() + HOLD_MAX;
+        while files.held.contains_key(&key) && Instant::now() < end {
+            if !alive() {
+                return Decoded::Cancelled;
+            }
+            files = shared.files_changed.wait_timeout(files, Duration::from_millis(50)).unwrap().0;
+        }
+        if !alive() {
+            return Decoded::Cancelled;
+        }
+        let spawned = command(tool("ffmpeg"))
+            .args(&args)
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn();
+        let mut child: Child = match spawned {
+            Ok(c) => c,
+            Err(e) => return Decoded::Failed(tr!("FFmpeg could not be started: {e}.", e = e)),
+        };
+        let err = child.stderr.take();
+        let out = child.stdout.take().unwrap();
+        let child = Arc::new(Mutex::new(child));
+        let id = shared.new_id();
+        files.decoding.push(Decoding { id, key, path: job.seg.path.clone(), child: child.clone() });
+        (child, id, err, out)
     };
-    let stderr = child.stderr.take().map(|err| {
+    let result = decode_from(shared, job, gen, &child, err, &mut out, skip);
+    shared.files.lock().unwrap().decoding.retain(|d| d.id != id);
+    result
+}
+
+/// `run_decoder()` once FFmpeg runs: push its audio while the generation lives.
+fn decode_from(
+    shared: &Shared,
+    job: &Job,
+    gen: u64,
+    child: &Mutex<Child>,
+    err: Option<std::process::ChildStderr>,
+    out: &mut std::process::ChildStdout,
+    mut skip: usize,
+) -> Decoded {
+    let stderr = err.map(|err| {
         std::thread::spawn(move || {
             std::io::BufReader::new(err).lines().map_while(Result::ok).collect::<Vec<String>>().join(" ")
         })
     });
-    let mut out = child.stdout.take().unwrap();
     let ahead = (AHEAD_SECONDS * job.seg.rate as f64) as usize;
     let mut bytes = vec![0u8; BLOCK_FRAMES * CHANNELS * 4];
     let mut have = 0usize;
@@ -475,6 +1027,11 @@ fn run_decoder(shared: &Shared, job: &Job, gen: u64, start: f64, mut skip: usize
                 skip -= drop;
             }
             let frames = samples.len() / CHANNELS;
+            // 2.5 (11c): the VST plugins, after FFmpeg's chain (never for a generation no longer wanted)
+            let rack = shared.vst.lock().unwrap().clone();
+            if let Some(rack) = rack.filter(|_| frames > 0 && shared.buf.lock().unwrap().gen == gen) {
+                rack.process(&mut samples, job.seg.rate as f64);
+            }
             if frames > 0 {
                 decoded += frames;
                 let mut buf = shared.buf.lock().unwrap();
@@ -491,11 +1048,12 @@ fn run_decoder(shared: &Shared, job: &Job, gen: u64, start: f64, mut skip: usize
         }
     }
     if cancelled {
-        let _ = child.kill();
-        let _ = child.wait();
+        let mut c = child.lock().unwrap();
+        let _ = c.kill();
+        let _ = c.wait();
         return Decoded::Cancelled;
     }
-    let ok = child.wait().map(|s| s.success()).unwrap_or(false);
+    let ok = child.lock().unwrap().wait().map(|s| s.success()).unwrap_or(false);
     let errors = stderr.and_then(|h| h.join().ok()).unwrap_or_default();
     Decoded::Done(decoded, ok, errors)
 }
@@ -504,6 +1062,10 @@ fn decode_loop(shared: Arc<Shared>, mut job: Job) {
     loop {
         let gen = job.gen;
         let alive = |s: &Shared| s.buf.lock().unwrap().gen == gen;
+        if !alive(&shared) {
+            return;
+        }
+        let mut stages = job.stages(&shared); // before Begin: the callback reads the segment's `changed` there
         {
             let mut buf = shared.buf.lock().unwrap();
             if buf.gen != gen {
@@ -511,12 +1073,26 @@ fn decode_loop(shared: Arc<Shared>, mut job: Job) {
             }
             buf.items.push_back(Item::Begin(job.seg.id));
         }
-        let mut result = run_decoder(&shared, &job, gen, job.seg.start, 0);
-        // FFmpeg cannot seek in some short files (FLAC without a seek table) and
-        // then gives nothing: decode from the start and drop the audio before
-        if matches!(result, Decoded::Done(0, true, _)) && job.seg.start > 0.0 {
-            let skip = (job.seg.start * job.seg.rate as f64).round() as usize;
-            result = run_decoder(&shared, &job, gen, 0.0, skip);
+        let decode = |job: &Job, stages: &Stages| {
+            let mut result = run_decoder(&shared, job, stages, gen, job.seg.start, 0);
+            // FFmpeg cannot seek in some short files (FLAC without a seek table) and
+            // then gives nothing: decode from the start and drop the audio before
+            if matches!(result, Decoded::Done(0, true, _)) && job.seg.start > 0.0 {
+                let skip = (job.seg.start * job.seg.rate as f64).round() as usize;
+                result = run_decoder(&shared, job, stages, gen, 0.0, skip);
+            }
+            result
+        };
+        let mut result = decode(&job, &stages);
+        // 2.5: FFmpeg refused the DSP chain: the song plays without it, and the engine says why
+        if let Decoded::Done(0, false, errors) = &result {
+            if stages.dsp.is_some() && refuse_dsp(&shared, errors) {
+                stages = job.stages(&shared);
+                result = decode(&job, &stages);
+                if matches!(result, Decoded::Done(0, false, _)) {
+                    shared.dsp.lock().unwrap().refused.clear(); // not the chain's fault: the song cannot be played
+                }
+            }
         }
         let (decoded, ok, errors) = match result {
             Decoded::Done(d, ok, e) => (d, ok, e),
@@ -530,8 +1106,14 @@ fn decode_loop(shared: Arc<Shared>, mut job: Job) {
             }
         };
         let failed = decoded == 0 && !ok;
+        let mut buf = shared.buf.lock().unwrap();
+        if buf.gen != gen {
+            return;
+        }
         // gapless: go straight on with the next song when the open output plays it as it is
-        // (the same rate, and with bit-perfect playback the same format)
+        // (the same rate, and with bit-perfect playback the same format); taken and chained
+        // with the buffer locked, so a write that lets go of a song (`release_file()`) finds
+        // the next song either still set or chained
         let next = if !failed && shared.gapless.load(Ordering::Relaxed) {
             let mut slot = shared.next.lock().unwrap();
             match slot.as_ref() {
@@ -541,10 +1123,6 @@ fn decode_loop(shared: Arc<Shared>, mut job: Job) {
         } else {
             None
         };
-        let mut buf = shared.buf.lock().unwrap();
-        if buf.gen != gen {
-            return;
-        }
         if failed {
             let why = if errors.trim().is_empty() {
                 tr!("FFmpeg could not decode this file.").to_string()
@@ -555,7 +1133,6 @@ fn decode_loop(shared: Arc<Shared>, mut job: Job) {
             return;
         }
         buf.items.push_back(Item::Finish(job.seg.id, next.is_some()));
-        drop(buf);
         let Some(n) = next else { return };
         let seg = Segment {
             id: shared.new_id(),
@@ -567,14 +1144,32 @@ fn decode_loop(shared: Arc<Shared>, mut job: Job) {
             plan: n.plan.clone(),
             native: n.native,
             announce: true,
+            gain: None,
+            changed: false,
+            fixed: job.seg.fixed,
+            rg_version: None,
+            eq_ffmpeg: false,
         };
         shared.segments.lock().unwrap().push(seg.clone());
+        drop(buf);
         let mono = if n.song.channels > 0 { n.song.channels == 1 } else { song_channels(&n.path) == 1 };
         job = Job { seg, gen, mono, key: job.key };
         if !alive(&shared) {
             return;
         }
     }
+}
+
+/// A decoder with the DSP chain ended with an error before its first sample: the chain is
+/// left out from now on (true), unless it was refused already.
+fn refuse_dsp(shared: &Shared, errors: &str) -> bool {
+    let mut slot = shared.dsp.lock().unwrap();
+    if slot.active.is_none() || !slot.refused.is_empty() {
+        return false;
+    }
+    let first = errors.trim();
+    slot.refused = if first.is_empty() { "FFmpeg stopped.".to_string() } else { first.chars().take(300).collect() };
+    true
 }
 
 fn song_channels(path: &str) -> i64 {
@@ -654,12 +1249,15 @@ impl Output {
 }
 
 /// How a song is opened: the output rate, the bit-perfect decision, whether
-/// FFmpeg decodes it without -ar, and the output's key.
+/// FFmpeg decodes it without -ar, the output's key, and the rate `resample_to` asked
+/// the output for (0: none; bit-perfect playback that could not have the device asks
+/// for none, as Python's `_shared_plan()`).
 struct Opened {
     rate: u32,
     plan: Option<Plan>,
     native: bool,
     key: OutKey,
+    fixed: u32,
 }
 
 /// A test device for `Engine::manual_device`: the rates and formats it takes
@@ -669,6 +1267,20 @@ pub struct TestDevice {
     pub rates: Vec<u32>,
     pub formats: Vec<Format>,
     pub busy: bool,
+    /// the formats it takes on the normal path (2.5, `output_format`; empty: any)
+    pub shared_formats: Vec<Format>,
+}
+
+/// The song bit-perfect playback plans the device for: the song itself, or (2.5) the
+/// song at the rate chosen in `resample_to` when the device offers that rate.  The
+/// device, still this app's alone, then runs at that rate, and the Bit-perfect line
+/// says that the song is resampled.
+fn bit_perfect_target(song: &Song, modes: &[Mode], fixed: u32) -> Song {
+    if fixed != 0 && fixed != song.rate && (bitperfect::usable(modes).is_empty() || bitperfect::rates_offered(modes).contains(&fixed)) {
+        Song { rate: fixed, ..*song }
+    } else {
+        *song
+    }
 }
 
 /// The engine the player window owns (one per app).
@@ -681,6 +1293,13 @@ pub struct Engine {
     bit_perfect: bool,
     pub last_error: String,
     current: Option<Segment>,
+    /// the id of the engine's release hook (`realhires::embed::add_release_hook()`, 2.5)
+    release_hook: u64,
+    /// 2.5: when the song playing restarts at its position for a change of the DSP chain
+    /// (or of the equalizer while it runs in FFmpeg); `poll()` does it
+    restart_due: Option<Instant>,
+    /// 2.5 (11c): the VST rack the engine was given and its version then (`set_vst()`)
+    vst_key: Option<(usize, u64)>,
 }
 
 fn null_backend() -> bool {
@@ -767,7 +1386,29 @@ impl Engine {
             next: Mutex::new(None),
             gapless: AtomicBool::new(true),
             ids: AtomicU64::new(0),
+            settings: Mutex::new(AudioSettings::default()),
+            dither_mode: AtomicU8::new(1),
+            dither_seed: AtomicU64::new(0),
+            loudness: Mutex::new(None),
+            tag_cache: Mutex::new(HashMap::new()),
+            heard_changed: AtomicBool::new(false),
+            heard_eq_ffmpeg: AtomicBool::new(false),
+            dsp: Mutex::new(DspSlot::default()),
+            vst: Mutex::new(None),
+            rg_version: AtomicU64::new(0),
+            regains: Mutex::new(Regains::default()),
+            files: Mutex::new(Files::default()),
+            files_changed: Condvar::new(),
+            started_seg: AtomicU64::new(0),
+            retake: Mutex::new(None),
+            waker: Mutex::new(None),
+            releases: AtomicU64::new(0),
         });
+        let weak = Arc::downgrade(&shared);
+        let release_hook = realhires::embed::add_release_hook(Arc::new(move |path: &str| {
+            let shared = weak.upgrade()?;
+            release_file(&shared, path)
+        }));
         Engine {
             shared,
             output: Output::None,
@@ -777,6 +1418,9 @@ impl Engine {
             bit_perfect: false,
             last_error: String::new(),
             current: None,
+            release_hook,
+            restart_due: None,
+            vst_key: None,
         }
     }
 
@@ -813,6 +1457,32 @@ impl Engine {
         }
     }
 
+    /// What wakes the window when a song a write let go of can be taken up again (2.5): the
+    /// window then calls `poll()`, which starts it.
+    pub fn set_waker(&self, waker: Waker) {
+        *self.shared.waker.lock().unwrap() = Some(waker);
+    }
+
+    /// Whether a song a write let go of waits for `poll()` to take it up again.
+    pub fn retake_pending(&self) -> bool {
+        self.shared.retake.lock().unwrap().is_some()
+    }
+
+    /// Tests: how often a write made the engine let go of a song.
+    #[cfg(test)]
+    pub fn releases(&self) -> u64 {
+        self.shared.releases.load(Ordering::Relaxed)
+    }
+
+    /// Tests: the files the engine's FFmpeg processes have open now.
+    #[cfg(test)]
+    pub fn decoding(&self) -> Vec<String> {
+        let mut v: Vec<String> = self.shared.files.lock().unwrap().decoding.iter().map(|d| d.path.clone()).collect();
+        v.sort();
+        v.dedup();
+        v
+    }
+
     pub fn set_gain(&self, gain: f32) {
         self.shared.gain_bits.store(gain.max(0.0).to_bits(), Ordering::Relaxed);
     }
@@ -831,16 +1501,264 @@ impl Engine {
         }
     }
 
-    pub fn set_eq(&self, state: &EqState) {
-        let mut eq = self.shared.eq.lock().unwrap();
-        if eq.1 != *state {
+    pub fn set_eq(&mut self, state: &EqState) {
+        {
+            let mut eq = self.shared.eq.lock().unwrap();
+            if eq.1 == *state {
+                return;
+            }
             eq.0 += 1;
             eq.1 = state.clone();
         }
+        // 2.5: while the DSP chain or a VST plugin is on, FFmpeg runs the equalizer: heard at once (FFmpeg restarts)
+        if self.shared.dsp.lock().unwrap().used().is_some() || self.shared.vst_used().is_some() {
+            self.restart_soon();
+        }
+    }
+
+    /// 2.5: the DSP chain (`dspchain::active()`; None: off or empty).  Heard at once: the
+    /// song playing restarts at its position (once changes stop for `RESTART_DELAY`); a
+    /// chain FFmpeg refused before is tried again when it is changed.
+    pub fn set_dsp(&mut self, chain: Option<Active>) {
+        let was = {
+            let mut slot = self.shared.dsp.lock().unwrap();
+            if slot.active == chain {
+                return;
+            }
+            let was = slot.used().is_some();
+            slot.refused.clear();
+            slot.active = chain;
+            was
+        };
+        if was || self.shared.dsp.lock().unwrap().used().is_some() {
+            self.restart_soon();
+        }
+    }
+
+    /// 2.5 (11c): the VST plugins (the app's rack; None: off).  The app calls this after every
+    /// change of the plugins (one switched on or off, moved, set): heard at once, as a change
+    /// of the DSP chain is (the song restarts at its position).
+    pub fn set_vst(&mut self, rack: Option<Arc<Rack>>) {
+        // (the same rack unchanged restarts nothing)
+        let key = rack.as_ref().map(|r| (Arc::as_ptr(r) as usize, r.version()));
+        if key == self.vst_key {
+            return;
+        }
+        self.vst_key = key;
+        *self.shared.vst.lock().unwrap() = rack;
+        self.restart_soon();
+    }
+
+    /// Tests: whether the engine has the VST plugins now.
+    #[cfg(test)]
+    pub fn vst_rack(&self) -> Option<Arc<Rack>> {
+        self.shared.vst.lock().unwrap().clone()
+    }
+
+    /// What FFmpeg said when it refused the DSP chain ("" when it did not).
+    pub fn dsp_error(&self) -> String {
+        self.shared.dsp.lock().unwrap().refused.clone()
+    }
+
+    /// Tests: the DSP chain the engine has now.
+    #[cfg(test)]
+    pub fn dsp_chain(&self) -> Option<Active> {
+        self.shared.dsp.lock().unwrap().active.clone()
+    }
+
+    /// Tests: make the engine say that FFmpeg refused the chain.
+    #[cfg(test)]
+    pub fn refuse_dsp_for_test(&self, why: &str) {
+        self.shared.dsp.lock().unwrap().refused = why.to_string();
+    }
+
+    fn restart_soon(&mut self) {
+        if self.now().is_some() {
+            self.restart_due = Some(Instant::now() + RESTART_DELAY);
+        }
+    }
+
+    /// Whether a restart for a change of the DSP chain waits for `poll()`.
+    pub fn restart_pending(&self) -> bool {
+        self.restart_due.is_some()
     }
 
     pub fn set_gapless(&self, on: bool) {
         self.shared.gapless.store(on, Ordering::Relaxed);
+    }
+
+    // ---- 2.5: ReplayGain, resampling, the output format and dither -----------
+
+    /// Go on with the song playing where it is, decoded (and the device opened) as the
+    /// settings say now.
+    fn replay_here(&mut self) {
+        if let Some(pos) = self.position() {
+            if self.now().is_some() {
+                self.seek(pos);
+            }
+        }
+    }
+
+    /// The segment of the song being heard (or about to be), as the decoder thread left it.
+    fn live_segment(&self) -> Option<Segment> {
+        let seg = self.heard_segment().or_else(|| self.current.clone())?;
+        Some(self.shared.segment(seg.id).unwrap_or(seg))
+    }
+
+    /// ReplayGain "Off", "Track" or "Album", the pre-amp in dB and "Prevent clipping":
+    /// from the next song, and for the song playing as soon as a thread has worked out its
+    /// gain (`poll()` then restarts it at its position when its level changes).  ffprobe may
+    /// have to read the song's tags for that, so it never runs on the caller's thread (the
+    /// window's).
+    pub fn set_replaygain(&mut self, mode: &str, preamp_db: f64, prevent_clipping: bool) {
+        {
+            let mut s = self.shared.settings.lock().unwrap();
+            let mode = replaygain::clean_mode(mode);
+            if s.replaygain == mode && s.preamp_db == preamp_db && s.prevent_clipping == prevent_clipping {
+                return;
+            }
+            s.replaygain = mode.into();
+            s.preamp_db = preamp_db;
+            s.prevent_clipping = prevent_clipping;
+            self.shared.rg_version.fetch_add(1, Ordering::SeqCst);
+        }
+        self.poll();
+    }
+
+    /// The song playing, when it was given its gain for older ReplayGain settings (they
+    /// were changed since, or while it was being prepared, or before it followed gaplessly).
+    fn regain_due(&self) -> Option<Segment> {
+        let version = self.shared.rg_version.load(Ordering::SeqCst);
+        self.live_segment().filter(|s| s.rate > 0 && s.rg_version.is_some_and(|v| v != version))
+    }
+
+    /// What the engine's threads worked out, finished on the window's thread: the gain of
+    /// the song playing after a ReplayGain change (worked out in a thread, `start_regain`);
+    /// the song restarts at its position when its level changes, otherwise only the row's
+    /// text follows.  The player calls this every frame.
+    pub fn poll(&mut self) {
+        // 2.5: a change of the DSP chain (or of the equalizer while FFmpeg runs it) is heard at once
+        if self.restart_due.is_some_and(|t| Instant::now() >= t) {
+            self.restart_due = None;
+            self.replay_here();
+        }
+        // 2.5: a song a write made the engine let go of goes on where it was, paused or playing,
+        // with the next song set to follow (the one set now, else the one it had gone on with)
+        let retake = self.shared.retake.lock().unwrap().take();
+        if let Some(r) = retake {
+            if self.shared.buf.lock().unwrap().gen == r.gen {
+                let next = self.shared.next.lock().unwrap().take().map(|n| (n.path, n.song)).or(r.chained);
+                let paused = self.is_paused();
+                self.start(&r.path, r.pos, r.song, Some(r.token), paused);
+                if let Some((path, song)) = next {
+                    self.set_next(Some((&path, song)));
+                }
+            }
+        }
+        let version = self.shared.rg_version.load(Ordering::SeqCst);
+        let answer = self.shared.regains.lock().unwrap().answer.take();
+        if let (Some(r), Some(seg)) = (answer, self.regain_due()) {
+            if r.version == version && r.seg == seg.id {
+                let restart = replaygain::volume_filter(r.gain.as_ref()) != replaygain::volume_filter(seg.gain.as_ref());
+                if let Some(live) = self.shared.segments.lock().unwrap().iter_mut().find(|s| s.id == seg.id) {
+                    live.rg_version = Some(version);
+                    if !restart {
+                        live.gain = r.gain; // the same level, said the new way
+                    }
+                }
+                if restart {
+                    self.replay_here(); // heard at once: it goes on where it is
+                }
+                return;
+            }
+        }
+        if let Some(seg) = self.regain_due() {
+            if self.shared.regains.lock().unwrap().busy == 0 {
+                start_regain(&self.shared, seg.id, seg.path, version);
+            }
+        }
+    }
+
+    /// Whether the song playing still waits for the gain of a ReplayGain change (`poll()`
+    /// has something to do: the player then asks for frames until it is done).
+    pub fn regain_pending(&self) -> bool {
+        {
+            let r = self.shared.regains.lock().unwrap();
+            if r.busy > 0 || r.answer.is_some() {
+                return true;
+            }
+        }
+        self.regain_due().is_some()
+    }
+
+    /// The resampler's quality and the fixed output rate ("Only when the device needs
+    /// it" or "96 kHz"…): from the next song, and at once for the song playing.
+    pub fn set_resampling(&mut self, quality: &str, resample_to: &str) {
+        let quality = audioout::clean_quality(quality);
+        let to = if audioout::fixed_rate(resample_to) != 0 { resample_to } else { audioout::RESAMPLE_AUTO };
+        let rate_changed = {
+            let mut s = self.shared.settings.lock().unwrap();
+            if s.quality == quality && s.resample_to == to {
+                return;
+            }
+            let changed = s.resample_to != to;
+            s.quality = quality.into();
+            s.resample_to = to.into();
+            changed
+        };
+        let resampled = self.live_segment().is_some_and(|s| s.rate > 0 && s.song.rate != 0 && s.song.rate != s.rate);
+        if rate_changed || resampled {
+            self.replay_here();
+        }
+    }
+
+    /// The sample format the device is opened with on the normal path ("32-bit float",
+    /// "16-bit", "24-bit", "32-bit"): the device is opened again for the song playing.
+    pub fn set_output_format(&mut self, setting: &str) {
+        let setting = audioout::OUTPUT_FORMATS.iter().copied().find(|f| *f == setting).unwrap_or(audioout::FLOAT32);
+        {
+            let mut s = self.shared.settings.lock().unwrap();
+            if s.output_format == setting {
+                return;
+            }
+            s.output_format = setting.into();
+        }
+        if !self.bit_perfect {
+            self.replay_here(); // bit-perfect playback chooses the format itself
+        }
+    }
+
+    /// How floats become a device's integers: "Off", "TPDF" or "Noise shaping" (heard at once).
+    pub fn set_dither(&self, mode: &str) {
+        let n = match dither::Mode::from_name(mode) {
+            dither::Mode::Off => 0,
+            dither::Mode::Tpdf => 1,
+            dither::Mode::Shaped => 2,
+        };
+        self.shared.dither_mode.store(n, Ordering::Relaxed);
+    }
+
+    /// Tests: the seed of the dither of the outputs opened from now on (0: from the clock).
+    #[cfg(test)]
+    pub fn set_dither_seed(&self, seed: u64) {
+        self.shared.dither_seed.store(seed, Ordering::Relaxed);
+    }
+
+    /// Who knows the measured loudness of songs without ReplayGain tags (the app).
+    pub fn set_loudness_source(&self, source: Option<LoudnessSource>) {
+        *self.shared.loudness.lock().unwrap() = source;
+    }
+
+    /// The ReplayGain `path` would be played with as the settings are now.
+    #[cfg_attr(not(test), allow(dead_code))]
+    pub fn gain_for(&self, path: &str) -> Option<Applied> {
+        self.shared.gain_for(path)
+    }
+
+    /// The rate chosen in `resample_to` (0: none) and the format `output_format` asks for.
+    fn wanted(&self) -> (u32, Format) {
+        let s = self.shared.settings.lock().unwrap();
+        (audioout::fixed_rate(&s.resample_to), audioout::wanted_format(&s.output_format))
     }
 
     /// Tests: the song set to follow gaplessly.
@@ -861,42 +1779,57 @@ impl Engine {
 
     /// How the open output would play `song` (without opening anything).
     fn plan_on_open_output(&self, song: &Song) -> Opened {
+        let fixed = self.wanted().0;
         let Some(key) = self.output.key() else {
-            return Opened { rate: song.rate, plan: None, native: false, key: (0, Format::F32, 0, false) };
+            return Opened { rate: song.rate, plan: None, native: false, key: (0, Format::F32, 0, false), fixed };
         };
         if !self.bit_perfect {
             let rate = self.rate_for(song.rate);
-            return Opened { rate, plan: None, native: false, key: (rate, key.1, key.2, false) };
+            return Opened { rate, plan: None, native: false, key: (rate, key.1, key.2, false), fixed };
         }
         let bp = self.output.bp().cloned().unwrap_or_default();
         if key.3 {
-            let plan = bitperfect::plan(song, &bp.modes, "");
+            let plan = bitperfect::plan(&bit_perfect_target(song, &bp.modes, fixed), &bp.modes, "");
             let native = plan.rate == song.rate;
-            return Opened { rate: plan.rate, key: (plan.rate, plan.format, plan.channels as u16, true), plan: Some(plan), native };
+            let key = (plan.rate, plan.format, plan.channels as u16, true);
+            return Opened { rate: plan.rate, key, plan: Some(plan), native, fixed };
         }
-        // bit-perfect playback could not have the device: the normal path (gain 1)
-        let rate = self.rate_for(song.rate);
+        // bit-perfect playback could not have the device: the normal path (gain 1), without the
+        // rate chosen in Settings, as `open_shared()` opened it (else no song would follow gaplessly)
+        let rate = self.rate_with(song.rate, 0);
         let plan = bitperfect::plan(song, &[Mode::new(Format::F32, rate, rate, 2)], &bp.failure);
-        Opened { rate, plan: Some(plan), native: false, key: (rate, key.1, key.2, false) }
+        Opened { rate, plan: Some(plan), native: false, key: (rate, key.1, key.2, false), fixed: 0 }
     }
 
     /// The output rate a song of `song_rate` gets on the open output.
     pub fn rate_for(&self, song_rate: u32) -> u32 {
+        self.rate_with(song_rate, self.wanted().0)
+    }
+
+    /// `rate_for()` with `fixed` as the rate chosen in Settings (0: none).
+    fn rate_with(&self, song_rate: u32, fixed: u32) -> u32 {
         match &self.output {
-            Output::Cpal { rates, default_rate, .. } => {
-                if song_rate > 0 && rates.iter().any(|(lo, hi)| *lo <= song_rate && song_rate <= *hi) {
+            Output::Cpal { rates, default_rate, key, .. } => {
+                let has = |r: u32| r > 0 && rates.iter().any(|(lo, hi)| *lo <= r && r <= *hi);
+                if !key.3 && has(fixed) {
+                    fixed // 2.5: the rate chosen in Settings, when the device runs at it
+                } else if has(song_rate) {
                     song_rate
                 } else {
                     *default_rate
                 }
             }
-            _ => self.test_rate(song_rate),
+            _ => self.test_rate(song_rate, fixed),
         }
     }
 
-    /// The rate the test and null outputs run a song at on the normal path.
-    fn test_rate(&self, song_rate: u32) -> u32 {
+    /// The rate the test and null outputs run a song at on the normal path (`fixed`: the
+    /// rate chosen in Settings, 0: none).
+    fn test_rate(&self, song_rate: u32, fixed: u32) -> u32 {
         let rates = &self.test_device.rates;
+        if audioout::fixed_usable(fixed, rates) {
+            return fixed;
+        }
         if song_rate == 0 {
             rates.first().copied().unwrap_or(48_000)
         } else if rates.is_empty() || rates.contains(&song_rate) {
@@ -908,7 +1841,7 @@ impl Engine {
 
     pub fn info(&self) -> Option<OutputInfo> {
         let mut info = self.output.info()?.clone();
-        let seg = self.heard_segment().or_else(|| self.current.clone());
+        let seg = self.live_segment();
         if let Some(seg) = &seg {
             info.resampled_from = (seg.song.rate != 0 && seg.song.rate != info.rate).then_some(seg.song.rate);
         }
@@ -917,20 +1850,44 @@ impl Engine {
             let bits = seg.as_ref().map(|s| bitperfect::song_bits(&s.song)).unwrap_or(0);
             info.format = bitperfect::format_label(key.1, bits);
         }
+        let (mode, quality) = {
+            let s = self.shared.settings.lock().unwrap();
+            (s.replaygain.clone(), s.quality.clone())
+        };
+        let playing = seg.as_ref().filter(|s| s.rate > 0 && s.song.rate > 0);
+        let gain = playing.and_then(|s| s.gain.clone());
+        let fixed = playing.map(|s| s.fixed).unwrap_or_else(|| self.wanted().0);
         info.bit_perfect = if !self.bit_perfect {
             bitperfect::OFF.into()
         } else {
             let bp = self.output.bp().cloned().unwrap_or_default();
             match seg.as_ref().filter(|s| s.plan.is_some() && s.rate > 0) {
                 Some(s) => {
-                    // 2.3: the equalizer is heard with bit-perfect playback too, and then says so
+                    // 2.3: the equalizer is heard with bit-perfect playback too, and then says so;
+                    // 2.5: so are ReplayGain and a fixed rate
                     let eq = self.shared.eq.lock().unwrap().1.clone();
                     let eq_on = EqProcessor::new(&eq, s.rate as f64, CHANNELS).is_active();
-                    bitperfect::status_eq(Some(&s.song), s.plan.as_ref(), bp.access(), &bp.label, true, eq_on)
+                    let dsp_on = self.shared.dsp.lock().unwrap().used().is_some();
+                    let vst = self.shared.vst.lock().unwrap().clone().map(|r| r.active_names()).unwrap_or_default();
+                    let more = [
+                        if replaygain::changes(gain.as_ref()) { replaygain::CHANGES.to_string() } else { String::new() },
+                        if dsp_on { dspchain::DSP_ON.to_string() } else { String::new() }, // 2.5: the DSP chain
+                        vsthost::on_text(&vst),                                                  // 2.5: VST
+                        audioout::fixed_reason(s.song.rate, s.rate, fixed),
+                    ];
+                    audioout::status(Some(&s.song), s.plan.as_ref(), bp.access(), &bp.label, true, eq_on, &more)
                 }
                 None => bitperfect::ON_IDLE.into(),
             }
         };
+        info.replaygain = replaygain::row_text(&mode, gain.as_ref(), playing.is_some());
+        info.replaygain_db = gain.as_ref().map(|g| g.gain_db);
+        info.resampling = match playing {
+            Some(s) => audioout::resampling_text(s.song.rate, info.rate, info.soxr, &quality, fixed),
+            None => "—".into(),
+        };
+        info.dither = self.shared.dither().name().into();
+        info.dsp_error = self.shared.dsp.lock().unwrap().refused.clone();
         Some(info)
     }
 
@@ -958,6 +1915,9 @@ impl Engine {
             buf.frames = 0;
             buf.gen
         };
+        // the new decoder uses the equalizer and the DSP chain as they are now: a restart still
+        // waiting for them would replay a moment of the new song
+        self.restart_due = None;
         self.shared.paused.store(paused, Ordering::Relaxed);
         *self.shared.next.lock().unwrap() = None;
         self.shared.heard_seg.store(0, Ordering::Relaxed);
@@ -977,8 +1937,14 @@ impl Engine {
                     plan: None,
                     native: false,
                     announce: true,
+                    gain: None,
+                    changed: false,
+                    fixed: 0,
+                    rg_version: None,
+                    eq_ffmpeg: false,
                 };
                 self.shared.segments.lock().unwrap().push(seg.clone());
+                self.shared.started_seg.store(seg.id, Ordering::Relaxed);
                 self.shared.events.lock().unwrap().push(Event::Failed { token, path: path.into(), message: e });
                 self.current = Some(seg);
                 return token;
@@ -997,6 +1963,11 @@ impl Engine {
             plan: opened.plan,
             native: opened.native,
             announce,
+            gain: None,
+            changed: false,
+            fixed: opened.fixed,
+            rg_version: None,
+            eq_ffmpeg: false,
         };
         {
             let mut segs = self.shared.segments.lock().unwrap();
@@ -1005,6 +1976,7 @@ impl Engine {
             }
             segs.push(seg.clone());
         }
+        self.shared.started_seg.store(seg.id, Ordering::Relaxed);
         self.current = Some(seg.clone());
         let mono = song.channels == 1;
         spawn_decoder(self.shared.clone(), Job { seg, gen, mono, key: opened.key });
@@ -1030,11 +2002,14 @@ impl Engine {
     fn open_test_output(&mut self, song: &Song) -> Opened {
         // English, shown with `i18n::tr()`
         let name = if self.manual { n_!("Test output") } else { n_!("Null output (no sound)") };
-        let normal = self.test_rate(song.rate);
         let dev = self.test_device.clone();
+        let (fixed, wanted) = self.wanted();
         let (rate, format, channels, plan, exclusive, bp) = if !self.bit_perfect {
-            (normal, Format::F32, 2u32, None, false, None)
+            // 2.5: the format `output_format` asks for, or the nearest the device has
+            (self.test_rate(song.rate, fixed), audioout::pick_format(wanted, &dev.shared_formats), 2u32, None, false, None)
         } else if dev.busy {
+            // the normal path in floats, without the rate chosen in Settings (as `open_shared()`)
+            let normal = self.test_rate(song.rate, 0);
             let plan = bitperfect::plan(song, &[Mode::new(Format::F32, normal, normal, 2)], bitperfect::BUSY);
             let bp = BpDevice { access: Some(Access::Direct), label: name.into(), failure: bitperfect::BUSY.into(), ..Default::default() };
             (normal, Format::F32, 2, Some(plan), false, Some(bp))
@@ -1047,7 +2022,7 @@ impl Engine {
                 let formats: Vec<Format> = if dev.formats.is_empty() { Format::ALL.to_vec() } else { dev.formats.clone() };
                 formats.iter().flat_map(|f| rates.iter().map(move |r| Mode::new(*f, *r, *r, 2))).collect()
             };
-            let plan = bitperfect::plan(song, &modes, "");
+            let plan = bitperfect::plan(&bit_perfect_target(song, &modes, fixed), &modes, "");
             let bp = BpDevice { access: Some(Access::Direct), label: name.into(), modes, ..Default::default() };
             (plan.rate, plan.format, plan.channels, Some(plan), true, Some(bp))
         };
@@ -1058,11 +2033,12 @@ impl Engine {
                 device: name.into(),
                 rate,
                 channels: channels as u16,
-                format: n_!("32-bit float").into(),
+                format: bitperfect::format_label(format, 0),
                 resampled_from: None,
                 soxr: has_soxr(),
                 sample_format: format,
-                bit_perfect: String::new(),
+                format_note: if exclusive || self.bit_perfect { String::new() } else { audioout::format_note(wanted, format) },
+                ..Default::default()
             };
             if let Output::Null { stop, .. } = &self.output {
                 stop.store(true, Ordering::Relaxed);
@@ -1071,18 +2047,23 @@ impl Engine {
                 Output::Manual { state: RenderState::new(&self.shared, rate), info, key, bp: bp.clone() }
             } else {
                 let stop = Arc::new(AtomicBool::new(false));
-                spawn_null(self.shared.clone(), rate, stop.clone());
+                spawn_null(self.shared.clone(), rate, stop.clone(), format);
                 Output::Null { stop, info, key, bp: bp.clone() }
             };
         } else {
             // the same device keeps running: the reason (busy or not) is the latest one
             match &mut self.output {
-                Output::Null { bp: b, .. } | Output::Manual { bp: b, .. } => *b = bp,
+                Output::Null { bp: b, info, .. } | Output::Manual { bp: b, info, .. } => {
+                    *b = bp;
+                    info.format_note =
+                        if exclusive || self.bit_perfect { String::new() } else { audioout::format_note(wanted, format) };
+                }
                 _ => {}
             }
         }
         let native = plan.as_ref().is_some_and(|p| exclusive && p.rate == song.rate);
-        Opened { rate, plan, native, key }
+        let fixed = if self.bit_perfect && !exclusive { 0 } else { fixed };
+        Opened { rate, plan, native, key, fixed }
     }
 
     /// The device as the user chose it (or the system's default).
@@ -1108,18 +2089,24 @@ impl Engine {
             return Err(tr!("No audio output device was found.").into());
         };
         let name = device.description().map(|d| d.name().to_string()).unwrap_or_else(|_| n_!("Output").into());
-        let config = choose_config(&device, song_rate)?;
+        // 2.5: the rate chosen in Settings when the device runs at it, and the format asked for (or
+        // the nearest the device has); bit-perfect playback that could not have the device plays floats
+        let (fixed, wanted) = if bp.is_some() { (0, Format::F32) } else { self.wanted() };
+        let config = choose_config(&device, song_rate, fixed, wanted)?;
         let rate = config.sample_rate();
+        let format = config.sample_format();
+        let ours = format_of(format).unwrap_or(Format::F32);
+        let note = if bp.is_some() { String::new() } else { audioout::format_note(wanted, ours) };
         let plan = bp.as_ref().map(|b| bitperfect::plan(song, &[Mode::new(Format::F32, rate, rate, 2)], &b.failure));
         if let Output::Cpal { info, device: dev, key, bp: old, .. } = &mut self.output {
-            if info.rate == rate && *dev == name && !key.3 {
+            if info.rate == rate && *dev == name && !key.3 && key.1 == ours {
                 *old = bp;
+                info.format_note = note;
                 let key = *key;
-                return Ok(Opened { rate, plan, native: false, key });
+                return Ok(Opened { rate, plan, native: false, key, fixed });
             }
         }
         self.output = Output::None; // close the old stream first
-        let format = config.sample_format();
         let channels = config.channels();
         let rates: Vec<(u32, u32)> = device
             .supported_output_configs()
@@ -1136,15 +2123,19 @@ impl Engine {
             device: name.clone(),
             rate,
             channels,
-            format: format_label(format),
+            format: match format_of(format) {
+                Some(f) => bitperfect::format_label(f, 0),
+                None => format_label(format),
+            },
             resampled_from: None,
             soxr: has_soxr(),
-            sample_format: format_of(format).unwrap_or(Format::F32),
-            bit_perfect: String::new(),
+            sample_format: ours,
+            format_note: note,
+            ..Default::default()
         };
-        let key: OutKey = (rate, format_of(format).unwrap_or(Format::F32), channels, false);
+        let key: OutKey = (rate, ours, channels, false);
         self.output = Output::Cpal { _stream: stream, info, device: name, rates, default_rate, key, bp };
-        Ok(Opened { rate, plan, native: false, key })
+        Ok(Opened { rate, plan, native: false, key, fixed })
     }
 
     /// Bit-perfect playback: the device for this app alone, at the song's rate
@@ -1172,15 +2163,16 @@ impl Engine {
                 self.probe_bit_perfect()?
             }
         };
-        let plan = bitperfect::plan(song, &found.modes, "");
+        let fixed = self.wanted().0;
+        let plan = bitperfect::plan(&bit_perfect_target(song, &found.modes, fixed), &found.modes, "");
         let key: OutKey = (plan.rate, plan.format, plan.channels as u16, true);
         let native = plan.rate == song.rate;
         if self.output.key() == Some(key) {
-            return Ok(Opened { rate: plan.rate, plan: Some(plan), native, key });
+            return Ok(Opened { rate: plan.rate, plan: Some(plan), native, key, fixed });
         }
         self.output = Output::None;
         self.open_exclusive(&found, &plan).map_err(|failure| BpDevice { failure, ..found.clone() })?;
-        Ok(Opened { rate: plan.rate, plan: Some(plan), native, key })
+        Ok(Opened { rate: plan.rate, plan: Some(plan), native, key, fixed })
     }
 
     /// What the device offers for this app alone (Windows: WASAPI exclusive
@@ -1271,7 +2263,7 @@ impl Engine {
             resampled_from: None,
             soxr: has_soxr(),
             sample_format: plan.format,
-            bit_perfect: String::new(),
+            ..Default::default()
         };
         #[cfg(windows)]
         {
@@ -1342,6 +2334,7 @@ impl Engine {
         drop(buf);
         *self.shared.next.lock().unwrap() = None;
         self.shared.heard_seg.store(0, Ordering::Relaxed);
+        self.shared.started_seg.store(0, Ordering::Relaxed);
         self.current = None;
     }
 
@@ -1410,6 +2403,7 @@ impl Engine {
 
 impl Drop for Engine {
     fn drop(&mut self) {
+        realhires::embed::remove_release_hook(self.release_hook);
         self.stop();
         if let Output::Null { stop, .. } = &self.output {
             stop.store(true, Ordering::Relaxed);
@@ -1417,17 +2411,23 @@ impl Drop for Engine {
     }
 }
 
-fn spawn_null(shared: Arc<Shared>, rate: u32, stop: Arc<AtomicBool>) {
+fn spawn_null(shared: Arc<Shared>, rate: u32, stop: Arc<AtomicBool>, format: Format) {
     std::thread::Builder::new()
         .name("player-null-output".into())
         .spawn(move || {
             let mut st = RenderState::new(&shared, rate);
             let block = 1024usize;
             let mut out = vec![0.0f32; block * CHANNELS];
+            let mut ints = vec![0i32; block * CHANNELS];
             let start = Instant::now();
             let mut done: u64 = 0;
             while !stop.load(Ordering::Relaxed) {
-                render(&shared, &mut st, &mut out, CHANNELS);
+                // as a device of that format would be fed (integers through the dither's path)
+                if format == Format::F32 {
+                    render(&shared, &mut st, &mut out, CHANNELS);
+                } else {
+                    render_ints(&shared, &mut st, &mut ints, CHANNELS, format);
+                }
                 done += block as u64;
                 let due = start + Duration::from_secs_f64(done as f64 / rate as f64);
                 if let Some(wait) = due.checked_duration_since(Instant::now()) {
@@ -1450,50 +2450,42 @@ fn supported_modes(device: &cpal::Device) -> Result<Vec<Mode>, cpal::Error> {
         .collect())
 }
 
-/// The song's own rate when the device can run at it (stereo preferred, float
-/// preferred), else the device's default configuration.
-fn choose_config(device: &cpal::Device, song_rate: u32) -> Result<cpal::SupportedStreamConfig, String> {
+/// The configuration of the normal path: the rate chosen in Settings (`fixed`, 0: none)
+/// when the device can run at it, else the song's own rate when it can, else the
+/// device's default rate; in the format asked for (`wanted`) or the nearest the device
+/// has at that rate (`audioout::pick_format`), stereo preferred.
+fn choose_config(device: &cpal::Device, song_rate: u32, fixed: u32, wanted: Format) -> Result<cpal::SupportedStreamConfig, String> {
     use cpal::SampleFormat as F;
-    let rank = |f: F| match f {
-        F::F32 => 0,
-        F::I32 => 1,
-        F::I24 => 2,
-        F::I16 => 3,
-        _ => 9,
-    };
-    let usable = |f: F| matches!(f, F::F32 | F::I32 | F::I16 | F::U16);
-    if song_rate > 0 {
-        if let Ok(ranges) = device.supported_output_configs() {
-            let mut best: Option<(i32, cpal::SupportedStreamConfigRange)> = None;
-            for r in ranges {
-                if !usable(r.sample_format()) || r.min_sample_rate() > song_rate || r.max_sample_rate() < song_rate {
-                    continue;
-                }
-                let score = rank(r.sample_format()) * 10 + if r.channels() == 2 { 0 } else { 5 };
-                if best.as_ref().is_none_or(|(s, _)| score < *s) {
-                    best = Some((score, r));
-                }
-            }
-            if let Some((_, r)) = best {
-                return Ok(r.with_sample_rate(song_rate));
-            }
+    let ranges: Vec<cpal::SupportedStreamConfigRange> =
+        device.supported_output_configs().map(|it| it.collect()).unwrap_or_default();
+    // the best configuration at `rate`: our formats first (as `pick_format` orders them), then U16
+    let at = |rate: u32| -> Option<cpal::SupportedStreamConfig> {
+        if rate == 0 {
+            return None;
         }
+        let here: Vec<&cpal::SupportedStreamConfigRange> =
+            ranges.iter().filter(|r| r.min_sample_rate() <= rate && rate <= r.max_sample_rate()).collect();
+        let offered: Vec<Format> = here.iter().filter_map(|r| format_of(r.sample_format())).collect();
+        let pick = (!offered.is_empty()).then(|| audioout::pick_format(wanted, &offered));
+        here.iter()
+            .filter(|r| match pick {
+                Some(f) => format_of(r.sample_format()) == Some(f),
+                None => r.sample_format() == F::U16,
+            })
+            .min_by_key(|r| if r.channels() == 2 { 0 } else { 1 })
+            .map(|r| (*r).with_sample_rate(rate))
+    };
+    if let Some(c) = at(fixed).or_else(|| at(song_rate)) {
+        return Ok(c);
     }
     let def = device.default_output_config().map_err(|e| tr!("The audio device has no usable format: {e}.", e = e))?;
-    if usable(def.sample_format()) {
+    if let Some(c) = at(def.sample_rate()) {
+        return Ok(c);
+    }
+    if format_of(def.sample_format()).is_some() || def.sample_format() == F::U16 {
         return Ok(def);
     }
-    // a default in a format we do not write: the same rate in one we do
-    let rate = def.sample_rate();
-    device
-        .supported_output_configs()
-        .ok()
-        .and_then(|it| {
-            it.filter(|r| usable(r.sample_format()) && r.min_sample_rate() <= rate && r.max_sample_rate() >= rate)
-                .min_by_key(|r| rank(r.sample_format()))
-        })
-        .map(|r| r.with_sample_rate(rate))
-        .ok_or_else(|| tr!("The audio device supports no sample format this player can write.").to_string())
+    Err(tr!("The audio device supports no sample format this player can write.").to_string())
 }
 
 fn build_stream(
@@ -1504,10 +2496,13 @@ fn build_stream(
 ) -> Result<cpal::Stream, String> {
     use cpal::SampleFormat as F;
     let err = |e: cpal::Error| tr!("The audio output could not be opened: {e}.", e = e);
+    // 2.5: integers are made by `render_ints()`: exact for samples that are the file's own,
+    // dithered as the setting says for the others
     match format {
         F::F32 => stream_of::<f32>(device, config, shared, |x| x).map_err(err),
-        F::I32 => stream_of::<i32>(device, config, shared, <i32 as cpal::FromSample<f32>>::from_sample_).map_err(err),
-        F::I16 => stream_of::<i16>(device, config, shared, <i16 as cpal::FromSample<f32>>::from_sample_).map_err(err),
+        F::I32 => int_stream_of::<i32>(device, config, shared, Format::I32, |x| x).map_err(err),
+        F::I24 => int_stream_of::<cpal::I24>(device, config, shared, Format::I24, cpal::I24::new_unchecked).map_err(err),
+        F::I16 => int_stream_of::<i16>(device, config, shared, Format::I16, |x| x as i16).map_err(err),
         F::U16 => stream_of::<u16>(device, config, shared, <u16 as cpal::FromSample<f32>>::from_sample_).map_err(err),
         other => Err(tr!("The audio device wants {format} samples, which this player cannot write.", format = format!("{other:?}"))),
     }
@@ -1532,7 +2527,6 @@ fn build_exact_stream(
 
 /// A stream of the device's integers (`render_ints()` in `format`, then `convert`ed
 /// to cpal's sample type).
-#[cfg(not(windows))]
 fn int_stream_of<T>(
     device: &cpal::Device,
     config: &cpal::StreamConfig,
@@ -1593,8 +2587,16 @@ where
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
+
+    /// The threads ffprobe read ReplayGain tags on, and the files (`Shared::tags`).
+    pub(super) static TAG_READS: Mutex<Vec<(std::thread::ThreadId, String)>> = Mutex::new(Vec::new());
+
+    fn tags_read_here(path: &str) -> bool {
+        let me = std::thread::current().id();
+        TAG_READS.lock().unwrap().iter().any(|(t, p)| *t == me && p == path)
+    }
 
     fn tone(dir: &std::path::Path, name: &str, seconds: f64, rate: u32, extra: &[&str]) -> String {
         let p = dir.join(name);
@@ -1804,6 +2806,265 @@ mod tests {
         out.stdout.chunks_exact(4).map(|b| f32::from_le_bytes([b[0], b[1], b[2], b[3]])).collect()
     }
 
+    /// 2.5: FFmpeg's decode of `path` through `af` (32-bit float stereo), the reference the
+    /// engine's samples must equal.
+    fn ffmpeg_floats_through(path: &str, af: &str) -> Vec<f32> {
+        let out = command(tool("ffmpeg")).args(["-v", "error", "-i", path, "-af", af, "-f", "f32le", "-ac", "2", "-"]).output().unwrap();
+        assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+        out.stdout.chunks_exact(4).map(|b| f32::from_le_bytes([b[0], b[1], b[2], b[3]])).collect()
+    }
+
+    fn chain_of(entries: &[(&str, &[(&str, f64)])]) -> Option<Active> {
+        let chain = entries
+            .iter()
+            .map(|(id, params)| dspchain::Entry {
+                id: format!("builtin.{id}"),
+                on: true,
+                params: params.iter().map(|(k, v)| (k.to_string(), dspchain::Val::Num(*v))).collect(),
+            })
+            .collect();
+        dspchain::active(&dspchain::DspState { on: true, chain, ..Default::default() }, dspchain::builtin(), None)
+    }
+
+    #[test]
+    fn the_dsp_chain_runs_after_the_equalizer_in_ffmpeg_and_order_matters() {
+        let dir = std::env::temp_dir().join(format!("rhr-dsp-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let a = noise(&dir, "a.flac", 0.8, 44_100, 16, 2);
+        let b = noise(&dir, "b.flac", 0.4, 44_100, 24, 2);
+        let plain = ffmpeg_floats(&a);
+        let mut e = Engine::manual();
+        e.set_gain(1.0);
+        // off or empty: the file's own samples, and no chain in the filters
+        for chain in [None, dspchain::active(&dspchain::DspState { on: true, ..Default::default() }, dspchain::builtin(), None)] {
+            e.set_dsp(chain);
+            e.play(&a, 0.0, song_of_file(&a));
+            let (got, events) = pull_floats_until_end(&mut e, 777);
+            assert!(events.iter().any(|x| matches!(x, Event::Ended { chained: false, .. })), "{events:?}");
+            assert_eq!(&got[..plain.len()], &plain[..]);
+        }
+        // on, with the equalizer: FFmpeg runs the equalizer and then the chain, the callback no equalizer
+        let mut eq = EqState::default();
+        eq.enabled = true;
+        eq.graphic_enabled = true;
+        eq.apply_preset("Rock");
+        e.set_eq(&eq);
+        let mono_then_balance = chain_of(&[("mono", &[]), ("balance", &[("balance", -0.8)])]).unwrap();
+        e.set_dsp(Some(mono_then_balance.clone()));
+        e.play(&a, 0.0, song_of_file(&a));
+        let (got, events) = pull_floats_until_end(&mut e, 777);
+        assert!(events.iter().any(|x| matches!(x, Event::Ended { chained: false, .. })), "{events:?}");
+        let af = format!("aformat=sample_fmts=dbl,{},{}", dspchain::eq_filter(&eq, 44_100.0).unwrap(), mono_then_balance.filter(44_100.0).unwrap());
+        let want = ffmpeg_floats_through(&a, &af);
+        assert_eq!(want.len(), plain.len(), "the chain changed the song's length");
+        assert_eq!(&got[..want.len()], &want[..], "not FFmpeg's equalizer and chain, or the equalizer ran twice");
+        assert!(got[want.len()..].iter().all(|x| *x == 0.0));
+        // the other order gives other samples: balance, then mono makes both sides alike
+        let balance_then_mono = chain_of(&[("balance", &[("balance", -0.8)]), ("mono", &[])]).unwrap();
+        e.set_eq(&EqState::default());
+        e.set_dsp(Some(balance_then_mono.clone()));
+        e.play(&a, 0.0, song_of_file(&a));
+        let (other, _) = pull_floats_until_end(&mut e, 777);
+        let frames = plain.len() / 2;
+        let same_sides = (0..frames).all(|f| other[2 * f] == other[2 * f + 1]);
+        let first_sides = (0..frames).all(|f| got[2 * f] == got[2 * f + 1]);
+        assert!(same_sides && !first_sides, "the order of the chain did not matter");
+        // a change of the chain while playing is heard at once, at the position
+        let gain = chain_of(&[("gain", &[("gain", -6.0)])]).unwrap();
+        e.set_dsp(None);
+        e.play(&a, 0.0, song_of_file(&a));
+        let _ = pull_until(&mut e, 4410, |_| true);
+        e.set_dsp(Some(gain.clone()));
+        assert!(e.restart_pending());
+        std::thread::sleep(RESTART_DELAY + Duration::from_millis(20));
+        e.poll();
+        assert!(!e.restart_pending());
+        let pos = e.position().unwrap();
+        assert!((pos - 0.1).abs() < 0.01, "{pos}");
+        let (after, _) = pull_until(&mut e, 2000, |_| true);
+        let quiet = ffmpeg_floats_through(&a, &gain.filter(44_100.0).unwrap());
+        let at = (pos * 44_100.0).round() as usize * 2;
+        assert_eq!(&after[..4000], &quiet[at..at + 4000]);
+        // the same chain again restarts nothing; the equalizer while the chain is on does
+        e.set_dsp(chain_of(&[("gain", &[("gain", -6.0)])]));
+        assert!(!e.restart_pending());
+        e.set_eq(&eq);
+        assert!(e.restart_pending());
+        // two songs with the chain on follow each other gaplessly: not a sample more or less (the
+        // first one longer than the buffer, so its decoder is still at work when the next is set)
+        let long = noise(&dir, "long.flac", 2.5, 44_100, 16, 2);
+        e.set_eq(&EqState::default());
+        assert!(e.restart_pending());
+        e.play(&long, 0.0, song_of_file(&long));
+        assert!(!e.restart_pending(), "a new song drops a restart still waiting (it would replay a moment)");
+        e.set_next(Some((&b, song_of_file(&b))));
+        let (both, events) = pull_until(&mut e, 999, |ev| ev.iter().any(|x| matches!(x, Event::Ended { path, .. } if *path == b)));
+        assert!(events.iter().any(|x| matches!(x, Event::Ended { path, chained: true, .. } if *path == long)), "{events:?}");
+        let mut want = ffmpeg_floats_through(&long, &gain.filter(44_100.0).unwrap());
+        want.extend(ffmpeg_floats_through(&b, &gain.filter(44_100.0).unwrap()));
+        assert_eq!(&both[..want.len()], &want[..]);
+        assert!(both[want.len()..].iter().all(|x| *x == 0.0));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_chain_ffmpeg_refuses_plays_the_song_without_it_and_bit_perfect_names_the_chain() {
+        let dir = std::env::temp_dir().join(format!("rhr-dsp-refused-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let a = noise(&dir, "a.flac", 0.5, 44_100, 16, 2);
+        // a component the checks would never let through (an FFmpeg older than an option a
+        // component uses does the same): "volume=volume=nosuchword"
+        let mut bad = dspchain::builtin().iter().find(|c| c.id == "builtin.gain").unwrap().clone();
+        bad.params.clear();
+        bad.plan = vec![dspchain::Filter::Plain { name: "volume".into(), options: vec![("volume".into(), dspchain::TVal::Word("nosuchword".into()))] }];
+        let mut e = Engine::manual();
+        e.set_gain(1.0);
+        e.set_dsp(Some(Active { entries: vec![(bad, vec![])] }));
+        e.play(&a, 0.0, song_of_file(&a));
+        let (got, events) = pull_floats_until_end(&mut e, 777);
+        assert!(events.iter().any(|x| matches!(x, Event::Ended { chained: false, .. })), "{events:?}");
+        let plain = ffmpeg_floats(&a);
+        assert_eq!(&got[..plain.len()], &plain[..], "the song did not play without the chain");
+        assert!(!e.dsp_error().is_empty() && e.info().unwrap().dsp_error == e.dsp_error());
+        // another chain is tried again, and works
+        e.set_dsp(chain_of(&[("gain", &[("gain", -6.0)])]));
+        assert_eq!(e.dsp_error(), "");
+        // bit-perfect playback: the chain is applied, dithered, and the line says so
+        let mut e = Engine::manual();
+        e.set_bit_perfect(true);
+        e.set_dsp(chain_of(&[("gain", &[("gain", -6.0)])]));
+        e.play(&a, 0.0, song_of_file(&a));
+        let (ints, _) = pull_ints_until_end(&mut e, 999);
+        let own = ffmpeg_ints(&a, 16);
+        assert_ne!(&ints[..own.len()], &own[..]);
+        e.play(&a, 0.0, song_of_file(&a));
+        let t0 = Instant::now();
+        while !e.ready(2500) && t0.elapsed() < Duration::from_secs(20) {
+            std::thread::sleep(Duration::from_millis(2));
+        }
+        let _ = e.pull_ints(500);
+        assert_eq!(e.info().unwrap().bit_perfect, "No: The DSP chain is on, so the samples are changed. The device still runs at 44.1 kHz.");
+        e.set_dsp(None);
+        std::thread::sleep(RESTART_DELAY + Duration::from_millis(20));
+        e.poll();
+        let t0 = Instant::now();
+        while !e.ready(2500) && t0.elapsed() < Duration::from_secs(20) {
+            std::thread::sleep(Duration::from_millis(2));
+        }
+        let _ = e.pull_ints(500);
+        assert!(e.info().unwrap().bit_perfect.starts_with("Yes: "), "{}", e.info().unwrap().bit_perfect);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// 2.5 (11c): the test gain plugin as a rack (Gain at `value`), or None without a C compiler.
+    fn gain_rack(dir: &std::path::Path, value: f64) -> Option<(Arc<Rack>, String)> {
+        let plugins = vsthost::test_plugins::build(&dir.join("vst"))?;
+        let path = plugins["gain"].clone();
+        let info = vsthost::probe_here(&path).unwrap();
+        let rack = Arc::new(Rack::new(Box::new(|_: &str| Err("not checked again in this test".into()))));
+        rack.add(&path, &info).unwrap();
+        rack.set_param(0, 0, value);
+        Some((rack, path))
+    }
+
+    /// The factor of the test gain plugin for a Gain value (−24..+12 dB), as the plugin works it out.
+    fn plugin_gain(value: f64) -> f32 {
+        10f64.powf((-24.0 + 36.0 * (value as f32) as f64) / 20.0) as f32
+    }
+
+    #[test]
+    fn vst_plugins_run_after_the_chain_stay_loaded_and_dither_with_bit_perfect() {
+        let dir = std::env::temp_dir().join(format!("rhr-vst-engine-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let Some((rack, _)) = gain_rack(&dir, 0.9) else { return };
+        let a = noise(&dir, "a.flac", 0.8, 44_100, 16, 2);
+        let b = noise(&dir, "b.flac", 0.4, 44_100, 24, 2);
+        let mut e = Engine::manual();
+        e.set_gain(1.0);
+        // after the chain (a limiter, then +8.4 dB: the peaks pass the limit), sample for sample
+        let limiter = chain_of(&[("limiter", &[("limit", -12.0)])]).unwrap();
+        e.set_dsp(Some(limiter.clone()));
+        e.set_vst(Some(rack.clone()));
+        e.play(&a, 0.0, song_of_file(&a));
+        let (got, events) = pull_floats_until_end(&mut e, 777);
+        assert!(events.iter().any(|x| matches!(x, Event::Ended { chained: false, .. })), "{events:?}");
+        let g = plugin_gain(0.9);
+        let want: Vec<f32> = ffmpeg_floats_through(&a, &limiter.filter(44_100.0).unwrap()).iter().map(|x| x * g).collect();
+        assert_eq!(&got[..want.len()], &want[..], "not the chain's samples through the plugin");
+        assert!(got.iter().any(|x| x.abs() > 0.37), "the plugin ran before the limiter");
+        // the same as Python's host gives: the plugin multiplies FFmpeg's floats (tests/test_vst_25.py)
+        // without the chain, with the equalizer: the equalizer runs in FFmpeg, before the plugin
+        e.set_dsp(None);
+        let mut eq = EqState::default();
+        eq.enabled = true;
+        eq.graphic_enabled = true;
+        eq.apply_preset("Rock");
+        e.set_eq(&eq);
+        e.play(&a, 0.0, song_of_file(&a));
+        let (got, _) = pull_floats_until_end(&mut e, 777);
+        let af = format!("aformat=sample_fmts=dbl,{}", dspchain::eq_filter(&eq, 44_100.0).unwrap());
+        let want: Vec<f32> = ffmpeg_floats_through(&a, &af).iter().map(|x| x * g).collect();
+        assert_eq!(&got[..want.len()], &want[..], "the equalizer did not run before the plugin");
+        e.set_eq(&EqState::default());
+        // two songs gaplessly, through the same plugin (never loaded again; the first one longer
+        // than the buffer, so its decoder is still at work when the next is set); a change restarts at once
+        let long = noise(&dir, "long.flac", 2.5, 44_100, 16, 2);
+        e.play(&long, 0.0, song_of_file(&long));
+        e.set_next(Some((&b, song_of_file(&b))));
+        let (both, events) = pull_until(&mut e, 999, |ev| ev.iter().any(|x| matches!(x, Event::Ended { path, .. } if *path == b)));
+        assert!(events.iter().any(|x| matches!(x, Event::Ended { path, chained: true, .. } if *path == long)), "{events:?}");
+        let mut want: Vec<f32> = ffmpeg_floats(&long).iter().map(|x| x * g).collect();
+        want.extend(ffmpeg_floats(&b).iter().map(|x| x * g));
+        assert_eq!(&both[..want.len()], &want[..]);
+        e.set_vst(Some(rack.clone()));
+        assert!(!e.restart_pending(), "the same rack unchanged restarts nothing");
+        e.play(&a, 0.0, song_of_file(&a));
+        let _ = pull_until(&mut e, 4410, |_| true);
+        rack.set_param(0, 0, 2.0 / 3.0);
+        e.set_vst(Some(rack.clone()));
+        assert!(e.restart_pending());
+        std::thread::sleep(RESTART_DELAY + Duration::from_millis(20));
+        e.poll();
+        let pos = e.position().unwrap();
+        let (after, _) = pull_until(&mut e, 2000, |_| true);
+        let plain = ffmpeg_floats(&a);
+        let at = (pos * 44_100.0).round() as usize * 2;
+        assert!(after[..4000].iter().zip(&plain[at..at + 4000]).all(|(x, y)| (x - y).abs() < 1e-6), "the change was not heard at once");
+        // a song at 48 kHz: the plugin is told the rate (suspended, resumed), not loaded again
+        let c = noise(&dir, "c.flac", 0.3, 48_000, 16, 2);
+        e.play(&c, 0.0, song_of_file(&c));
+        let _ = pull_floats_until_end(&mut e, 777);
+        let told = vsthost::with_plugin(&rack, 0, vsthost::program_name).unwrap();
+        assert!(told.contains("set_rate=48000") && told.contains("mains=1"), "{told}");
+        // bit-perfect: applied, with dither for the integer device, and the Bit-perfect line names it
+        let path = noise(&dir, "d16.flac", 0.6, 44_100, 16, 2);
+        rack.set_param(0, 0, 0.5);
+        e.set_vst(Some(rack.clone()));
+        e.set_bit_perfect(true);
+        e.play(&path, 0.0, song_of_file(&path));
+        let (ints, _) = pull_ints_until_end(&mut e, 999);
+        let g = plugin_gain(0.5);
+        let reference: Vec<f64> = ffmpeg_floats(&path).iter().map(|x| (x * g) as f64 * 32768.0).collect();
+        assert_eq!(e.info().unwrap().sample_format, Format::I16);
+        let worst = ints.iter().zip(&reference).map(|(i, r)| (*i as f64 - r).abs()).fold(0.0, f64::max);
+        assert!(worst < 1.5, "more than the dither: {worst}");
+        let moved = ints.iter().zip(&reference).filter(|(i, r)| **i as f64 != r.round_ties_even()).count();
+        let share = moved as f64 / reference.len() as f64;
+        assert!((0.2..0.7).contains(&share), "the changed samples were not dithered: {share}");
+        e.play(&path, 0.0, song_of_file(&path));
+        wait_ready(&e, 2500);
+        let _ = e.pull_ints(500);
+        assert_eq!(e.info().unwrap().bit_perfect, "No: VST plugins are on (Test Gain), so the samples are changed. The device still runs at 44.1 kHz.");
+        // switched off: the file's own integers again
+        rack.set_on(0, false);
+        e.set_vst(None);
+        e.play(&path, 0.0, song_of_file(&path));
+        let (ints, _) = pull_ints_until_end(&mut e, 999);
+        let want = ffmpeg_ints(&path, 16);
+        assert_eq!(&ints[..want.len()], &want[..]);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
     #[test]
     fn bit_perfect_with_the_equalizer_on_applies_it_with_dither() {
         // 2.3: the equalizer is no longer bypassed: the device keeps the song's rate and its
@@ -1928,6 +3189,663 @@ mod tests {
             ev.iter().any(|x| matches!(x, Event::Ended { path, chained: false, .. } if *path == a)),
             "c needs a 32-bit format, so a ends on its own: {ev:?}"
         );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    // ------------------------------------------------------------------ 2.5 ---
+
+    /// A copy of a song with these tags (the audio is not touched).
+    fn tagged(src: &str, dir: &std::path::Path, name: &str, tags: &[&str]) -> String {
+        let p = dir.join(name);
+        let mut cmd = command(tool("ffmpeg"));
+        cmd.args(["-v", "error", "-y", "-i", src, "-c", "copy"]);
+        for t in tags {
+            cmd.args(["-metadata", t]);
+        }
+        assert!(cmd.arg(&p).status().unwrap().success());
+        p.to_string_lossy().into_owned()
+    }
+
+    /// What FFmpeg decodes with the gain the engine applies (its own filter, so exactly).
+    fn gained(path: &str, db: f64) -> Vec<f32> {
+        let af = format!("volume={db:.2}dB:precision=double");
+        let out = command(tool("ffmpeg")).args(["-v", "error", "-i", path, "-af", &af, "-f", "f32le", "-ac", "2", "-"]).output().unwrap();
+        out.stdout.chunks_exact(4).map(|b| f32::from_le_bytes([b[0], b[1], b[2], b[3]])).collect()
+    }
+
+    fn pull_floats_until_end(e: &mut Engine, frames: usize) -> (Vec<f32>, Vec<Event>) {
+        pull_until(e, frames, |ev| ev.iter().any(|x| matches!(x, Event::Ended { chained: false, .. } | Event::Failed { .. })))
+    }
+
+    fn rms(v: &[f32]) -> f64 {
+        (v.iter().map(|x| (*x as f64) * (*x as f64)).sum::<f64>() / v.len().max(1) as f64).sqrt()
+    }
+
+    fn wait_ready(e: &Engine, frames: usize) {
+        let t0 = Instant::now();
+        while !e.ready(frames) && t0.elapsed() < Duration::from_secs(20) {
+            std::thread::sleep(Duration::from_millis(2));
+        }
+    }
+
+    /// After a ReplayGain change while a song plays: run `poll()` (as the player does every
+    /// frame) until the song has the new gain (its tags are read in a thread).
+    fn settle_replaygain(e: &mut Engine) {
+        let t0 = Instant::now();
+        e.poll();
+        while e.regain_pending() {
+            assert!(t0.elapsed() < Duration::from_secs(30), "the ReplayGain change was never applied");
+            std::thread::sleep(Duration::from_millis(2));
+            e.poll();
+        }
+    }
+
+    #[test]
+    fn replaygain_comes_from_tags_or_measurements_and_albums_stay_gapless() {
+        let dir = std::env::temp_dir().join(format!("rhr-replaygain-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let plain = noise(&dir, "plain.flac", 0.5, 44_100, 16, 2);
+        let a = tagged(
+            &plain,
+            &dir,
+            "a.flac",
+            &["REPLAYGAIN_TRACK_GAIN=-6.48 dB", "REPLAYGAIN_TRACK_PEAK=0.5", "REPLAYGAIN_ALBUM_GAIN=-3.00 dB", "REPLAYGAIN_ALBUM_PEAK=0.5"],
+        );
+        let song = song_of_file(&a);
+        // off (the default): exactly the decoded samples
+        let mut e = Engine::manual();
+        e.play(&a, 0.0, song);
+        let (got, _) = pull_floats_until_end(&mut e, 999);
+        let want = ffmpeg_floats(&a);
+        assert_eq!(&got[..want.len()], &want[..]);
+        e.play(&a, 0.0, song);
+        wait_ready(&e, 500);
+        let _ = e.pull(500);
+        assert_eq!(e.info().unwrap().replaygain, "Off");
+        // Track: the tags' gain, as the song's first filter
+        e.set_replaygain("Track", 0.0, true);
+        e.play(&a, 0.0, song);
+        let (got, _) = pull_floats_until_end(&mut e, 999);
+        let want = gained(&a, -6.48);
+        assert_eq!(&got[..want.len()], &want[..], "the level FFmpeg's volume filter gives");
+        assert!((20.0 * (rms(&want) / rms(&ffmpeg_floats(&a))).log10() + 6.48).abs() < 0.01);
+        e.play(&a, 0.0, song);
+        wait_ready(&e, 500);
+        let _ = e.pull(500);
+        let info = e.info().unwrap();
+        assert_eq!(info.replaygain, "Track gain −6.48 dB (from the song's tags)");
+        assert_eq!(info.replaygain_db, Some(-6.48));
+        // changed while playing: heard at once (the song goes on where it is), and said
+        e.set_replaygain("Album", 0.0, true);
+        settle_replaygain(&mut e);
+        wait_ready(&e, 2000);
+        let quiet = e.pull(2000);
+        assert_eq!(e.info().unwrap().replaygain, "Album gain −3.00 dB (from the song's tags)");
+        e.set_replaygain("Album", 12.0, true); // −3 + 12 = +9, but the album's peak is 0.5: +6.02 at most
+        settle_replaygain(&mut e);
+        wait_ready(&e, 2000);
+        let loud = e.pull(2000);
+        assert!((20.0 * (rms(&loud) / rms(&quiet)).log10() - 9.02).abs() < 0.3, "{} {}", rms(&loud), rms(&quiet));
+        assert_eq!(
+            e.info().unwrap().replaygain,
+            "Album gain +6.02 dB (from the song's tags). The pre-amp of +12.00 dB is included. Lowered from +9.00 dB to prevent clipping."
+        );
+        assert_eq!(e.gain_for(&a).unwrap().gain_db, 6.02);
+        // a song with no gain plays unchanged, and the row says so
+        e.set_replaygain("Track", 0.0, true);
+        e.play(&plain, 0.0, song);
+        let (got, _) = pull_floats_until_end(&mut e, 999);
+        let want = ffmpeg_floats(&plain);
+        assert_eq!(&got[..want.len()], &want[..]);
+        e.play(&plain, 0.0, song);
+        wait_ready(&e, 500);
+        let _ = e.pull(500);
+        assert_eq!(e.info().unwrap().replaygain, "No gain known for this song yet");
+
+        // measured loudness for songs without tags; Album gives both songs the album's gain,
+        // so they still play into each other without a gap
+        let b = noise(&dir, "b.flac", 0.4, 44_100, 16, 2);
+        let album = replaygain::album_measured(&[
+            Measured { lufs: -12.0, peak_db: Some(-12.1), duration: 0.5 },
+            Measured { lufs: -20.0, peak_db: Some(-12.1), duration: 0.4 },
+        ]);
+        let (pa, pb) = (plain.clone(), b.clone());
+        e.set_loudness_source(Some(Arc::new(move |path: &str| {
+            let song = if path == pa {
+                Some(Measured { lufs: -12.0, peak_db: Some(-12.1), duration: 0.5 })
+            } else if path == pb {
+                Some(Measured { lufs: -20.0, peak_db: Some(-12.1), duration: 0.4 })
+            } else {
+                None
+            };
+            (song, album)
+        })));
+        e.set_replaygain("Track", 0.0, false);
+        e.play(&plain, 0.0, song);
+        let (got, _) = pull_floats_until_end(&mut e, 999);
+        let want = gained(&plain, -6.0);
+        assert_eq!(&got[..want.len()], &want[..]);
+        e.play(&plain, 0.0, song);
+        wait_ready(&e, 500);
+        let _ = e.pull(500);
+        assert_eq!(e.info().unwrap().replaygain, "Track gain −6.00 dB (measured by the player)");
+        let gain = replaygain::gain_from_loudness(album.unwrap().lufs).unwrap();
+        e.set_replaygain("Album", 0.0, false);
+        e.play(&plain, 0.0, song);
+        e.set_next(Some((&b, song)));
+        let (got, events) = pull_floats_until_end(&mut e, 777);
+        let chained: Vec<bool> = events.iter().filter_map(|x| if let Event::Ended { chained, .. } = x { Some(*chained) } else { None }).collect();
+        assert_eq!(chained, vec![true, false], "{events:?}");
+        let want: Vec<f32> = gained(&plain, gain).into_iter().chain(gained(&b, gain)).collect();
+        assert_eq!(&got[..want.len()], &want[..], "the album's level on both sides of the join");
+
+        // the chain: ReplayGain first, then the copy of a mono song and the resampler
+        let st = Stages { mono: true, song_rate: 44_100, out_rate: 48_000, native: false, gain: e.gain_for(&plain), quality: "Very high".into(), eq: None, dsp: None, vst: false };
+        let chain = filter_chain(&st);
+        assert_eq!(chain[0], format!("volume={gain:.2}dB:precision=double"));
+        assert_eq!(chain[1], "pan=stereo|c0=c0|c1=c0");
+        assert!(chain[2].starts_with("aresample=48000") && chain.len() == 3, "{chain:?}");
+        assert!(st.changes() && !Stages::plain(44_100, 44_100, true, false).changes() && Stages::plain(44_100, 48_000, false, false).changes());
+        let args = decode_args_for(&plain, 0.0, &st).join(" ");
+        assert!(args.contains(&format!("-af volume={gain:.2}dB:precision=double,pan=stereo|c0=c0|c1=c0,aresample=48000")), "{args}");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn resampling_quality_and_a_fixed_rate() {
+        let dir = std::env::temp_dir().join(format!("rhr-resampling-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let a = noise(&dir, "a.flac", 0.5, 44_100, 16, 2);
+        let song = song_of_file(&a);
+        let filter = |quality: &str| filter_chain(&Stages { quality: quality.into(), ..Stages::plain(44_100, 48_000, false, false) }).join(",");
+        if has_soxr() {
+            assert_eq!(filter("High"), "aresample=48000:resampler=soxr:precision=28", "as before");
+            assert_eq!(filter("Standard"), "aresample=48000:resampler=soxr:precision=20");
+            assert_eq!(filter("Very high"), "aresample=48000:resampler=soxr:precision=33");
+        } else {
+            assert_eq!(filter("High"), "aresample=48000:filter_size=64");
+        }
+        let name = if has_soxr() { "soxr" } else { "FFmpeg's resampler" };
+        // a fixed rate: every song is converted when the device takes it
+        let mut e = Engine::manual();
+        e.set_resampling("High", "96 kHz");
+        e.play(&a, 0.0, song);
+        let (got, _) = pull_floats_until_end(&mut e, 999);
+        let info = e.info().unwrap();
+        assert_eq!(info.rate, 96_000);
+        let heard = got.iter().rposition(|x| x.abs() > 1e-6).unwrap() / 2;
+        assert!((heard as f64 - 48_000.0).abs() < 300.0, "{heard}");
+        e.play(&a, 0.0, song);
+        wait_ready(&e, 500);
+        let _ = e.pull(500);
+        assert_eq!(e.info().unwrap().resampling, format!("From 44.1 kHz to 96 kHz ({name}, High quality). This rate is chosen in Settings."));
+        e.set_resampling("Very high", "96 kHz"); // the quality alone: the song restarts with the other filter
+        wait_ready(&e, 500);
+        let _ = e.pull(500);
+        assert!(e.info().unwrap().resampling.starts_with(&format!("From 44.1 kHz to 96 kHz ({name}, Very high quality)")));
+        e.set_resampling("Very high", "44.1 kHz");
+        wait_ready(&e, 500);
+        let _ = e.pull(500);
+        let info = e.info().unwrap();
+        assert_eq!((info.rate, info.resampling.as_str()), (44_100, "None: the song already has the rate chosen in Settings, 44.1 kHz"));
+        e.set_resampling("High", audioout::RESAMPLE_AUTO);
+        wait_ready(&e, 500);
+        let _ = e.pull(500);
+        assert_eq!(e.info().unwrap().resampling, "None: the device runs at the song's rate");
+        // a device that cannot run at the chosen rate plays as before, and the row says why
+        let mut e = Engine::manual_device(TestDevice { rates: vec![44_100, 48_000], ..Default::default() });
+        e.set_resampling("High", "192 kHz");
+        e.play(&a, 0.0, song);
+        wait_ready(&e, 500);
+        let _ = e.pull(500);
+        let info = e.info().unwrap();
+        assert_eq!(info.rate, 44_100);
+        assert_eq!(
+            info.resampling,
+            "None: the device runs at the song's rate. The device cannot run at 192 kHz, so the rate chosen in Settings is not used."
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn an_integer_output_format_is_exact_for_a_song_that_fits_and_dithered_otherwise() {
+        let dir = std::env::temp_dir().join(format!("rhr-format-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let cd = noise(&dir, "cd.flac", 0.4, 44_100, 16, 2);
+        let hi = noise(&dir, "hi.flac", 0.4, 44_100, 24, 2);
+        let (cd_song, hi_song) = (song_of_file(&cd), song_of_file(&hi));
+        let mut e = Engine::manual();
+        e.set_output_format("16-bit");
+        e.play(&cd, 0.0, cd_song);
+        let info = e.info().unwrap();
+        assert_eq!((info.sample_format, info.format.as_str(), info.format_note.as_str()), (Format::I16, "16-bit integer", ""));
+        let (got, _) = pull_ints_until_end(&mut e, 999);
+        let want = ffmpeg_ints(&cd, 16);
+        assert_eq!(&got[..want.len()], &want[..], "a 16-bit song at full volume is not dithered");
+        assert_eq!(e.info().unwrap().bit_perfect, "Off");
+        // the same song into 24 bits: its integers, shifted
+        e.set_output_format("24-bit");
+        e.play(&cd, 0.0, cd_song);
+        assert_eq!(e.info().unwrap().sample_format, Format::I24);
+        let (got, _) = pull_ints_until_end(&mut e, 999);
+        assert!(got[..want.len()].iter().zip(&want).all(|(g, w)| *g == *w * 256));
+        // a 24-bit song into 16 bits is dithered: the engine's stream is the core's, sample for sample
+        e.set_output_format("16-bit");
+        let reference: Vec<f64> = ffmpeg_floats(&hi).into_iter().map(|x| x as f64).collect();
+        for (name, mode) in [("TPDF", dither::Mode::Tpdf), ("Noise shaping", dither::Mode::Shaped)] {
+            e.set_dither(name);
+            e.set_dither_seed(77);
+            e.stop();
+            e.output = Output::None; // a new output takes the seed
+            e.play(&hi, 0.0, hi_song);
+            let (got, _) = pull_ints_until_end(&mut e, 999);
+            let want = Dither::new(77, 2).quantise(&reference, 16, mode);
+            assert_eq!(&got[..want.len()], &want[..], "{name}");
+            assert_eq!(e.info().unwrap().dither, name);
+            let err: Vec<f64> = got.iter().zip(&reference).map(|(g, r)| *g as f64 - r * 32768.0).collect();
+            let mean = err.iter().sum::<f64>() / err.len() as f64;
+            let worst = err.iter().fold(0f64, |m, x| m.max(x.abs()));
+            assert!(mean.abs() < 0.05 && worst <= if mode == dither::Mode::Tpdf { 1.5 } else { 6.0 }, "{name}: {mean} {worst}");
+        }
+        e.set_dither("Off");
+        e.play(&hi, 0.0, hi_song);
+        let (got, _) = pull_ints_until_end(&mut e, 999);
+        assert!(got.iter().zip(&reference).all(|(g, r)| *g == dither::round_sample(*r, 16)));
+        // the volume changes the samples, so they are dithered even for a song that fits
+        e.set_dither("TPDF");
+        e.set_gain(0.25);
+        e.set_dither_seed(5);
+        e.stop();
+        e.output = Output::None;
+        e.play(&cd, 0.0, cd_song);
+        let (got, _) = pull_ints_until_end(&mut e, 999);
+        let quiet: Vec<f64> = ffmpeg_floats(&cd).into_iter().map(|x| x as f64 * 0.25).collect();
+        let want = Dither::new(5, 2).quantise(&quiet, 16, dither::Mode::Tpdf);
+        assert_eq!(&got[..want.len()], &want[..]);
+        // silence (paused, or muted) is never dithered
+        e.set_gain(0.0);
+        e.play(&cd, 0.0, cd_song);
+        wait_ready(&e, 500);
+        assert!(e.pull_ints(500).iter().all(|x| *x == 0), "muted: silence, without noise");
+        e.set_gain(0.25);
+        e.pause();
+        assert!(e.pull_ints(500).iter().all(|x| *x == 0), "paused: silence, without noise");
+
+        // a device without the format asked for gets the nearest it has, and the note says so
+        let mut e = Engine::manual_device(TestDevice { shared_formats: vec![Format::F32], ..Default::default() });
+        e.set_output_format("24-bit");
+        e.play(&cd, 0.0, cd_song);
+        let info = e.info().unwrap();
+        assert_eq!(info.sample_format, Format::F32);
+        assert_eq!(info.format_note, "The device has no 24-bit format, so 32-bit float is used.");
+        let mut e = Engine::manual_device(TestDevice { shared_formats: vec![Format::I16, Format::I32], ..Default::default() });
+        e.set_output_format("24-bit");
+        e.play(&cd, 0.0, cd_song);
+        let info = e.info().unwrap();
+        assert_eq!((info.sample_format, info.format_note.as_str()), (Format::I32, "The device has no 24-bit format, so 32-bit is used."));
+        e.set_output_format("16-bit"); // changed while playing: the device opens again
+        let info = e.info().unwrap();
+        assert_eq!((info.sample_format, info.format_note.as_str()), (Format::I16, ""));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn bit_perfect_applies_replaygain_and_a_fixed_rate_and_says_so() {
+        let dir = std::env::temp_dir().join(format!("rhr-bitperfect25-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let plain = noise(&dir, "plain.flac", 0.4, 44_100, 16, 2);
+        let a = tagged(&plain, &dir, "a.flac", &["REPLAYGAIN_TRACK_GAIN=-6.00 dB"]);
+        let song = song_of_file(&a);
+        let mut e = Engine::manual();
+        e.set_bit_perfect(true);
+        e.set_replaygain("Track", 0.0, true);
+        // a song without a gain stays bit-perfect
+        e.play(&plain, 0.0, song);
+        let (got, _) = pull_ints_until_end(&mut e, 999);
+        let want = ffmpeg_ints(&plain, 16);
+        assert_eq!(&got[..want.len()], &want[..]);
+        e.play(&plain, 0.0, song);
+        wait_ready(&e, 500);
+        let _ = e.pull_ints(500);
+        assert_eq!(e.info().unwrap().bit_perfect, "Yes: 16-bit, 44.1 kHz, Test output");
+        // with a gain: applied, dithered, the device still the app's alone at the song's rate
+        e.set_dither_seed(9);
+        e.stop();
+        e.output = Output::None;
+        e.play(&a, 0.0, song);
+        let info = e.info().unwrap();
+        assert_eq!((info.rate, info.sample_format), (44_100, Format::I16));
+        let (got, _) = pull_ints_until_end(&mut e, 999);
+        let reference: Vec<f64> = gained(&a, -6.0).into_iter().map(|x| x as f64).collect();
+        let want = Dither::new(9, 2).quantise(&reference, 16, dither::Mode::Tpdf);
+        assert_eq!(&got[..want.len()], &want[..]);
+        e.play(&a, 0.0, song);
+        wait_ready(&e, 500);
+        let _ = e.pull_ints(500);
+        assert_eq!(e.info().unwrap().bit_perfect, "No: ReplayGain is on, so the samples are changed. The device still runs at 44.1 kHz.");
+        assert_eq!(e.gain(), 1.0);
+        // off again while playing: bit-perfect again
+        e.set_replaygain("Off", 0.0, true);
+        settle_replaygain(&mut e);
+        wait_ready(&e, 500);
+        let _ = e.pull_ints(500);
+        assert!(e.info().unwrap().bit_perfect.starts_with("Yes: "), "{}", e.info().unwrap().bit_perfect);
+        // a fixed rate: the song is resampled, the device runs at that rate, and the line says why
+        e.set_resampling("High", "96 kHz");
+        wait_ready(&e, 500);
+        let _ = e.pull_ints(500);
+        let info = e.info().unwrap();
+        assert_eq!(info.rate, 96_000);
+        assert_eq!(
+            info.bit_perfect,
+            "No: The song is resampled to 96 kHz as set in Settings, so the samples are changed. The device still runs at 96 kHz."
+        );
+        assert!(info.resampling.ends_with("This rate is chosen in Settings.") && info.format_note.is_empty());
+        // a device without that rate: the song's own rate, bit-perfect as before
+        let mut e = Engine::manual_device(TestDevice { rates: vec![44_100, 48_000], formats: vec![Format::I16], ..Default::default() });
+        e.set_bit_perfect(true);
+        e.set_resampling("High", "96 kHz");
+        e.play(&plain, 0.0, song);
+        assert_eq!(e.info().unwrap().rate, 44_100);
+        let (got, _) = pull_ints_until_end(&mut e, 999);
+        let want = ffmpeg_ints(&plain, 16);
+        assert_eq!(&got[..want.len()], &want[..]);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+    // ------------------------------------------------------ the 2.5 review ---
+
+    #[test]
+    fn a_fixed_rate_is_not_used_when_bit_perfect_playback_cannot_have_the_device() {
+        // bit-perfect playback that could not have the device plays through the normal path
+        // without the rate chosen in Settings (as Python's `_shared_plan()`), and the next song
+        // is planned the same way, so the songs still follow each other gaplessly
+        let dir = std::env::temp_dir().join(format!("rhr-busy-fixed-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let a = noise(&dir, "a.flac", 0.3, 44_100, 16, 2);
+        let b = noise(&dir, "b.flac", 0.2, 44_100, 16, 2);
+        let (sa, sb) = (song_of_file(&a), song_of_file(&b));
+        let mut e = Engine::manual_device(TestDevice { busy: true, ..Default::default() });
+        e.set_bit_perfect(true);
+        e.set_resampling("High", "96 kHz");
+        e.play(&a, 0.0, sa);
+        e.set_next(Some((&b, sb)));
+        let info = e.info().unwrap();
+        assert_eq!((info.rate, info.sample_format), (44_100, Format::F32));
+        assert_eq!(info.bit_perfect, format!("No: {}", bitperfect::BUSY));
+        assert_eq!(info.resampling, "None: the device runs at the song's rate", "not 'The device cannot run at 96 kHz'");
+        assert_eq!(e.live_segment().unwrap().fixed, 0);
+        let (_, ev) = pull_until(&mut e, 700, |ev| ev.iter().any(|x| matches!(x, Event::Ended { chained: false, .. })));
+        let chained: Vec<bool> = ev.iter().filter_map(|x| if let Event::Ended { chained, .. } = x { Some(*chained) } else { None }).collect();
+        assert_eq!(chained, vec![true, false], "a and b follow each other gaplessly: {ev:?}");
+        // without bit-perfect playback the same device takes the rate chosen in Settings
+        e.set_bit_perfect(false);
+        e.play(&a, 0.0, sa);
+        assert_eq!(e.info().unwrap().rate, 96_000);
+        assert_eq!(e.live_segment().unwrap().fixed, 96_000);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn bit_perfect_dithers_a_song_the_device_format_does_not_hold() {
+        // an exclusive device with only 16-bit integers: a 24-bit song is converted with the
+        // dither of the setting (it used to be only rounded); a 16-bit song stays exact
+        let dir = std::env::temp_dir().join(format!("rhr-bp-misfit-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let cd = noise(&dir, "cd.flac", 0.4, 44_100, 16, 2);
+        let hi = noise(&dir, "hi.flac", 0.4, 44_100, 24, 2);
+        let (cd_song, hi_song) = (song_of_file(&cd), song_of_file(&hi));
+        let mut e = Engine::manual_device(TestDevice { formats: vec![Format::I16], ..Default::default() });
+        e.set_bit_perfect(true);
+        e.play(&cd, 0.0, cd_song);
+        assert_eq!(e.info().unwrap().sample_format, Format::I16);
+        let (got, _) = pull_ints_until_end(&mut e, 999);
+        let want = ffmpeg_ints(&cd, 16);
+        assert_eq!(&got[..want.len()], &want[..], "a song that fits stays bit-perfect");
+        let reference: Vec<f64> = ffmpeg_floats(&hi).into_iter().map(|x| x as f64).collect();
+        for (name, mode) in [("TPDF", dither::Mode::Tpdf), ("Noise shaping", dither::Mode::Shaped)] {
+            e.set_dither(name);
+            e.set_dither_seed(41);
+            e.stop();
+            e.output = Output::None; // a new output takes the seed
+            e.play(&hi, 0.0, hi_song);
+            let info = e.info().unwrap();
+            assert_eq!(info.sample_format, Format::I16);
+            assert_eq!(info.bit_perfect, "No: The device has no 24-bit format, so the samples are converted.");
+            let (got, _) = pull_ints_until_end(&mut e, 999);
+            let want = Dither::new(41, 2).quantise(&reference, 16, mode);
+            assert_eq!(&got[..want.len()], &want[..], "{name}");
+        }
+        e.set_dither("Off"); // rounding alone, as before
+        e.play(&hi, 0.0, hi_song);
+        let (got, _) = pull_ints_until_end(&mut e, 999);
+        assert!(got.iter().zip(&reference).all(|(g, r)| *g == dither::round_sample(*r, 16)));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn switching_replaygain_on_reads_the_tags_in_a_thread() {
+        // a song started with ReplayGain off never had its tags read: turning it on reads them
+        // (ffprobe, which a slow disk holds up) in a thread, never on the caller's (the window's)
+        let dir = std::env::temp_dir().join(format!("rhr-regain-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let plain = noise(&dir, "plain.flac", 1.0, 44_100, 16, 2);
+        let a = tagged(&plain, &dir, "a.flac", &["REPLAYGAIN_TRACK_GAIN=-6.48 dB"]);
+        let song = song_of_file(&a);
+        let mut e = Engine::manual();
+        e.play(&a, 0.0, song);
+        wait_ready(&e, 4000);
+        let before = e.pull(4000);
+        assert!(!TAG_READS.lock().unwrap().iter().any(|(_, p)| *p == a), "Off: the tags are not read");
+        e.set_replaygain("Track", 0.0, true);
+        assert!(!tags_read_here(&a), "set_replaygain() read the tags on the caller's thread");
+        settle_replaygain(&mut e);
+        assert!(!tags_read_here(&a) && TAG_READS.lock().unwrap().iter().any(|(_, p)| *p == a));
+        wait_ready(&e, 4000);
+        let after = e.pull(4000);
+        assert_eq!(e.info().unwrap().replaygain, "Track gain −6.48 dB (from the song's tags)");
+        let db = 20.0 * (rms(&after) / rms(&before)).log10();
+        assert!((db + 6.48).abs() < 0.3, "heard at once: {db} dB");
+        // a change that keeps the level only changes the row's text, without a restart
+        let id = e.live_segment().unwrap().id;
+        e.set_replaygain("Album", 0.0, true); // no album gain: the track's, said the new way
+        settle_replaygain(&mut e);
+        assert_eq!(e.live_segment().unwrap().id, id, "restarted for the same level");
+        assert_eq!(e.info().unwrap().replaygain, "Track gain −6.48 dB (from the song's tags). This song has no album gain.");
+        assert!(!tags_read_here(&a));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn the_equalizer_comes_before_the_volume_for_an_integer_device() {
+        // the spec's order (ReplayGain, equalizer, DSP chain, VST, volume, dither), as on the float
+        // path and in the Tk app: the samples before the rounding are the equalizer's, times the gain
+        let dir = std::env::temp_dir().join(format!("rhr-eq-order-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let a = noise(&dir, "a.flac", 0.4, 44_100, 16, 2);
+        let mut eq = EqState::default();
+        eq.enabled = true;
+        eq.graphic_enabled = true;
+        eq.apply_preset("Rock");
+        let mut e = Engine::manual();
+        e.set_output_format("32-bit");
+        e.set_dither("Off");
+        e.set_eq(&eq);
+        e.set_gain(0.3);
+        e.play(&a, 0.0, song_of_file(&a));
+        wait_ready(&e, 2000);
+        let got = e.pull_ints(2000);
+        let Output::Manual { state, .. } = &e.output else { panic!("the test output") };
+        let mut want: Vec<f64> = ffmpeg_floats(&a)[..4000].iter().map(|x| *x as f64).collect();
+        let mut reference = EqProcessor::new(&eq, 44_100.0, CHANNELS);
+        reference.process_f64(&mut want);
+        let gain = 0.3f32 as f64;
+        for x in want.iter_mut() {
+            *x *= gain;
+        }
+        assert_eq!(state.wide, want, "the equalizer first, then the volume");
+        assert!(got.iter().zip(&want).all(|(g, w)| *g == dither::round_sample(*w, 32)));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// Whether any process has the file open: what makes Windows refuse to replace it (seen
+    /// in /proc on Linux, with lsof on macOS; Windows refuses by itself).
+    pub(crate) fn held_open(path: &str) -> bool {
+        #[cfg(target_os = "linux")]
+        {
+            let Ok(target) = std::fs::canonicalize(path) else { return false };
+            let Ok(procs) = std::fs::read_dir("/proc") else { return false };
+            for proc_dir in procs.flatten() {
+                if !proc_dir.file_name().to_string_lossy().chars().all(|c| c.is_ascii_digit()) {
+                    continue;
+                }
+                let Ok(fds) = std::fs::read_dir(proc_dir.path().join("fd")) else { continue };
+                if fds.flatten().any(|fd| std::fs::read_link(fd.path()).is_ok_and(|l| l == target)) {
+                    return true;
+                }
+            }
+            false
+        }
+        #[cfg(target_os = "macos")]
+        {
+            // (FFmpeg only: what the engine has open, not an indexer that looks in)
+            std::process::Command::new("lsof")
+                .args(["-a", "-c", "ffmpeg", "-t", "--", path])
+                .output()
+                .is_ok_and(|o| !String::from_utf8_lossy(&o.stdout).trim().is_empty())
+        }
+        #[cfg(not(any(target_os = "linux", target_os = "macos")))]
+        {
+            let _ = path;
+            false
+        }
+    }
+
+    /// Waits until FFmpeg has the file open (it is started a moment before).
+    fn wait_held(e: &Engine, path: &str) {
+        let t0 = Instant::now();
+        while !e.decoding().iter().any(|p| p == path) || (!cfg!(windows) && !held_open(path)) {
+            assert!(t0.elapsed() < Duration::from_secs(15), "FFmpeg never opened {path}: {:?}", e.decoding());
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        if cfg!(windows) {
+            std::thread::sleep(Duration::from_millis(1000));
+        }
+    }
+
+    /// Exactly `frames` stereo frames from the manual output.
+    fn take(e: &mut Engine, frames: usize) -> Vec<f32> {
+        let mut out = vec![];
+        while out.len() < frames * CHANNELS {
+            let n = (frames - out.len() / CHANNELS).min(1000);
+            let t0 = Instant::now();
+            while !e.ready(n) {
+                assert!(t0.elapsed() < Duration::from_secs(15), "nothing more came");
+                std::thread::sleep(Duration::from_millis(2));
+            }
+            out.extend(e.pull(n));
+        }
+        out
+    }
+
+    #[test]
+    fn a_song_being_written_is_let_go_of_and_plays_on_where_it_was() {
+        // 2.5: FFmpeg keeps the song it decodes open (a paused song: as long as it is paused), and
+        // Windows then refuses to replace it (the jacket test's song 7 on the Windows runner);
+        // elsewhere an in-use check refuses as Windows does while a process has the file open
+        let dir = std::env::temp_dir().join(format!("rhr-audio-release-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let root = std::fs::canonicalize(&dir).unwrap().to_string_lossy().into_owned();
+        let check = (!cfg!(windows)).then(|| {
+            let root = root.clone();
+            realhires::embed::add_in_use_check(Arc::new(move |p: &str| {
+                std::fs::canonicalize(p).is_ok_and(|c| c.to_string_lossy().starts_with(&root)) && held_open(p)
+            }))
+        });
+        let checkable = cfg!(any(windows, target_os = "linux", target_os = "macos"));
+        let song = Song { rate: 44_100, channels: 2, bits: 16, ..Default::default() };
+        let a = noise(&dir, "a.flac", 12.0, 44_100, 16, 2);
+        let b = noise(&dir, "b.flac", 1.5, 44_100, 16, 2);
+        let (ref_a, ref_b) = (ffmpeg_floats(&a), ffmpeg_floats(&b));
+        let started = |ev: &[Event], p: &str| ev.iter().any(|x| matches!(x, Event::Started { path, .. } if path == p));
+        let ended = |ev: &[Event], p: &str| ev.iter().any(|x| matches!(x, Event::Ended { path, chained: false, .. } if path == p));
+
+        for paused in [true, false] {
+            let mut e = Engine::manual();
+            let token = e.play(&a, 0.0, song);
+            e.set_next(Some((&b, song)));
+            let first = take(&mut e, 44_100);
+            assert!(started(&e.take_events(), &a));
+            if paused {
+                e.pause();
+            }
+            wait_held(&e, &a);
+            let gen = e.shared.buf.lock().unwrap().gen;
+            // lyrics saved into the song (a tag write: the audio stays as it is)
+            realhires::embed::embed_lyrics(&a, "[00:00.50]la la", "la la").expect("the write goes ahead");
+            assert_eq!(realhires::embed::embedded_lyrics(&a).0, "[00:00.50]la la");
+            if checkable {
+                assert_eq!(e.releases(), 1, "the write was refused and the engine let go of the song");
+                assert!(e.shared.buf.lock().unwrap().gen > gen);
+            }
+            // the same song, at the same place, paused or playing as before, until `poll()` takes it up
+            assert_eq!(e.now(), Some((token, a.clone())));
+            assert!((e.position().unwrap() - 1.0).abs() < 1e-9, "{:?}", e.position());
+            assert_eq!(e.is_paused(), paused);
+            if checkable {
+                assert!(e.retake_pending());
+            }
+            e.poll();
+            assert!(!e.retake_pending());
+            wait_held(&e, &a);
+            assert_eq!(e.now(), Some((token, a.clone())));
+            assert!((e.position().unwrap() - 1.0).abs() < 1e-9, "{:?}", e.position());
+            assert_eq!(e.is_paused(), paused);
+            assert_eq!(e.next_path().as_deref(), Some(b.as_str()), "the next song still follows");
+            if paused {
+                assert!(e.pull(1000).iter().all(|x| *x == 0.0));
+                e.resume();
+            }
+            let (rest, events) = pull_until(&mut e, 999, |ev| ended(ev, &b));
+            assert!(!events.iter().any(|x| matches!(x, Event::Started { path, .. } if *path == a)), "{events:?}");
+            assert!(started(&events, &b) && ended(&events, &b), "{events:?}");
+            let n = ref_a.len() - first.len();
+            assert_eq!(first[..], ref_a[..first.len()]);
+            assert!(rest[..n].iter().zip(&ref_a[first.len()..]).all(|(x, y)| (x - y).abs() < 1e-6), "the song did not go on where it was");
+            assert_eq!(rest[n..n + ref_b.len()], ref_b[..], "the next song lost its gapless join");
+        }
+
+        // the decoder had gone on with the next song for the gapless join: that song is written,
+        // the song heard goes on where it was, and the next one follows it again without a gap
+        let c = noise(&dir, "c.flac", 2.5, 44_100, 16, 2);
+        let d = noise(&dir, "d.flac", 6.0, 44_100, 16, 2);
+        let (ref_c, ref_d) = (ffmpeg_floats(&c), ffmpeg_floats(&d));
+        let mut e = Engine::manual();
+        let token = e.play(&c, 0.0, song);
+        e.set_next(Some((&d, song)));
+        let first = take(&mut e, 44_100);
+        wait_held(&e, &d);
+        assert_eq!(e.decoding(), vec![d.clone()], "c is decoded to its end; d is decoded behind it");
+        assert!(e.next_path().is_none());
+        let releases = e.releases();
+        realhires::embed::embed_lyrics(&d, "", "words").expect("the write goes ahead");
+        if checkable {
+            assert_eq!(e.releases(), releases + 1);
+        }
+        assert_eq!(e.now(), Some((token, c.clone())));
+        e.poll();
+        assert_eq!(e.next_path().as_deref(), Some(d.as_str()), "the next song follows again");
+        let (rest, events) = pull_until(&mut e, 777, |ev| ended(ev, &d));
+        assert!(started(&events, &d), "{events:?}");
+        let got: Vec<f32> = first.into_iter().chain(rest).collect();
+        let want: Vec<f32> = ref_c.iter().chain(&ref_d).copied().collect();
+        assert!(got.len() >= want.len());
+        assert!(got[..want.len()].iter().zip(&want).all(|(x, y)| (x - y).abs() < 1e-6), "a gap or a lost sample");
+        assert!(got[want.len()..].iter().all(|x| *x == 0.0));
+        drop(e);
+        if let Some(id) = check {
+            realhires::embed::remove_in_use_check(id);
+        }
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

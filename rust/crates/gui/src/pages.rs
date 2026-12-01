@@ -300,8 +300,6 @@ fn segmented<T: Copy + PartialEq>(ui: &mut Ui, pal: &Palette, options: &[(T, &st
 
 /// Lyrics only (2.3): the lyrics this many pixels larger than the chosen size.
 pub const LYRICS_WIDE_EXTRA: i64 = 4;
-/// A sideways drag this long turns Now Playing's left half (2.3).
-pub const SWIPE_PX: f32 = 60.0;
 /// Now Playing's Details: the values' column at most this wide (2.3).
 const DETAILS_VALUE_W: f32 = 420.0;
 
@@ -414,6 +412,8 @@ impl Player {
             Page::Place(key) => self.place_page(ui, pal, &key),
             Page::Moods => self.moods_page(ui, pal),
             Page::Mood(kind, label) => self.mood_page(ui, pal, kind, &label),
+            Page::ForYou => self.foryou_page(ui, pal), // 2.5
+            Page::Mix(id) => self.mix_page(ui, pal, &id),
         }
     }
 
@@ -526,6 +526,13 @@ impl Player {
             }
             ui.close();
         }
+        if let Some(first) = paths.first().cloned() {
+            self.search_cover_menu(ui, &first); // 2.5: MusicBrainz…, Google Images
+        }
+        if ui.add_enabled(self.tagtools.is_none(), egui::Button::new(tr!("Tag Tools…"))).clicked() {
+            self.tag_tools(paths.clone(), title.clone(), &[]); // 2.5
+            ui.close();
+        }
         ui.separator();
         let key = self.lib.albums[album].key.clone();
         self.label_menu(ui, "album", &key); // 2.3
@@ -571,9 +578,21 @@ impl Player {
             self.set_album_sort_for(key);
         }
         ui.horizontal(|ui| {
-            let (crect, _) = ui.allocate_exact_size(vec2(220.0, 220.0), Sense::hover());
+            // 2.5: a click opens the Cover window (the page is the album already), a right click
+            // the cover's menu (Cover…, Change Cover…, Search Cover Online ▸)
+            let (crect, cresp) = ui.allocate_exact_size(vec2(220.0, 220.0), Sense::click());
             let tex = self.covers.get(&a.key, &self.lib.album_paths[idx]);
             cover(ui.painter(), crect, tex.as_ref(), &a.title, 10);
+            self.album_cover_rect = Some(crect);
+            if let Some(first) = paths.iter().find(|p| std::path::Path::new(p).is_file()).cloned() {
+                if cresp.hovered() {
+                    ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+                }
+                if cresp.clicked() {
+                    self.open_cover_window(&first);
+                }
+                cresp.context_menu(|ui| self.cover_menu(ui, &first, false));
+            }
             ui.add_space(22.0);
             ui.vertical(|ui| {
                 ui.add_space(70.0);
@@ -644,6 +663,12 @@ impl Player {
 
     /// The right-click menu of a song.
     pub fn song_menu(&mut self, ui: &mut Ui, path: &str) {
+        self.song_menu_in(ui, path, &[]);
+    }
+
+    /// The right-click menu of a song that stands in the list `rows` (2.5: Tag Tools… can
+    /// work on the whole list).
+    pub fn song_menu_in(&mut self, ui: &mut Ui, path: &str, rows: &[String]) {
         if ui.button(tr!("Play Next")).clicked() {
             self.queue_songs(&[path.to_string()], true);
             ui.close();
@@ -724,6 +749,12 @@ impl Player {
             self.open_cover_window(path);
             ui.close();
         }
+        self.search_cover_menu(ui, path); // 2.5: MusicBrainz…, Google Images
+        // 2.5: the Tag Tools window for this song, or for the list it stands in
+        if ui.add_enabled(self.tagtools.is_none(), egui::Button::new(tr!("Tag Tools…"))).clicked() {
+            self.tag_tools_song(path, rows);
+            ui.close();
+        }
         if ui.button(tr!("Check its quality")).clicked() {
             self.scanner.clear();
             self.scanner.add_source(path);
@@ -768,7 +799,7 @@ impl Player {
     /// its number of songs; a click opens it (the path is returned).
     fn folder_row(&mut self, ui: &mut Ui, pal: &Palette, row: &(String, String, usize), i: usize, w: f32) -> Option<String> {
         let (path, name, n) = row;
-        let (rect, resp) = ui.allocate_exact_size(vec2(w, 30.0), Sense::click());
+        let (rect, resp) = ui.allocate_exact_size(vec2(w, self.song_row_h()), Sense::click());
         let resp = resp.on_hover_cursor(egui::CursorIcon::PointingHand);
         if resp.hovered() {
             ui.painter().rect_filled(rect, CornerRadius::same(5), pal.row_hover);
@@ -823,6 +854,7 @@ impl Player {
         // 2.4: the Folders page's subfolders, rows of the same list above the songs
         let folders = std::mem::take(&mut self.table_folders);
         let w = ui.available_width();
+        let rh = self.song_row_h(); // 2.5: comfortable or compact rows (the layout)
         let heart = cols.contains(&SongCol::Like);
         let heart_w = if heart { 30.0 } else { 6.0 };
         let shown: Vec<SongCol> = cols.iter().copied().filter(|c| *c != SongCol::Like).collect();
@@ -841,7 +873,7 @@ impl Player {
         if list.is_empty() && !folders.is_empty() {
             // only subfolders: no headings
             let mut open = None;
-            egui::ScrollArea::vertical().auto_shrink([false, false]).id_salt(("songs", name)).show_rows(ui, 30.0, folders.len(), |ui, range| {
+            egui::ScrollArea::vertical().auto_shrink([false, false]).id_salt(("songs", name)).show_rows(ui, rh, folders.len(), |ui, range| {
                 for i in range {
                     if let Some(p) = self.folder_row(ui, pal, &folders[i], i, w) {
                         open = Some(p);
@@ -898,7 +930,7 @@ impl Player {
         let mcols: Vec<usize> = shown.iter().enumerate().filter(|(_, c)| matches!(c, SongCol::Bpm | SongCol::Mood)).map(|(i, _)| i).collect();
         let nf = folders.len();
         let mut open = None;
-        egui::ScrollArea::vertical().auto_shrink([false, false]).id_salt(("songs", name)).show_rows(ui, 30.0, nf + list.len(), |ui, range| {
+        egui::ScrollArea::vertical().auto_shrink([false, false]).id_salt(("songs", name)).show_rows(ui, rh, nf + list.len(), |ui, range| {
             for i in range {
                 if i < nf {
                     if let Some(p) = self.folder_row(ui, pal, &folders[i], i, w) {
@@ -911,7 +943,7 @@ impl Player {
                 let path = &list[i];
                 let Some(t) = self.lib.track(path) else {
                     // a playlist song whose file is gone
-                    let (rect, resp) = ui.allocate_exact_size(vec2(w, 30.0), Sense::click());
+                    let (rect, resp) = ui.allocate_exact_size(vec2(w, rh), Sense::click());
                     let p = ui.painter_at(rect);
                     let g = elided(ui, &realhires::paths::file_name(path), look::text(13.0), pal.secondary.gamma_multiply(0.7), usable * 0.5);
                     p.galley(pos2(rect.left() + heart_w + 4.0, rect.center().y - g.size().y / 2.0), g, pal.secondary);
@@ -920,7 +952,7 @@ impl Player {
                     resp.context_menu(|ui| self.song_menu(ui, &p2));
                     continue;
                 };
-                let (rect, resp) = ui.allocate_exact_size(vec2(w, 30.0), Sense::click());
+                let (rect, resp) = ui.allocate_exact_size(vec2(w, rh), Sense::click());
                 let selected = self.selected_song.as_deref() == Some(path.as_str());
                 let playing = now.as_deref() == Some(path.as_str());
                 if selected {
@@ -991,7 +1023,7 @@ impl Player {
                     play = Some(path.clone());
                 }
                 let p2 = path.clone();
-                resp.context_menu(|ui| self.song_menu(ui, &p2));
+                resp.context_menu(|ui| self.song_menu_in(ui, &p2, list));
             }
         });
         if let Some(p) = open {
@@ -1023,8 +1055,14 @@ impl Player {
         let multi = kind == "genres";
         let selected = if multi { self.group_selected.len() } else { 0 };
         let selecting = multi && (self.group_select_mode || selected > 0);
+        // the title and its lines wrap beside the title row's buttons (as wide as they were
+        // drawn last frame), so "N selected" never runs into them at 1024 px (2.5)
+        let buttons_id = egui::Id::unique(("group-head-buttons", kind));
+        let buttons_w: f32 = ui.ctx().data(|d| d.get_temp(buttons_id)).unwrap_or(0.0);
         ui.horizontal(|ui| {
+            let left_w = (ui.available_width() - buttons_w - 16.0).max(200.0);
             ui.vertical(|ui| {
+                ui.set_max_width(left_w);
                 ui.label(RichText::new(i18n::tr(title)).font(look::title(28.0)).color(pal.text));
                 let mut sub = crate::player::plural(n, noun);
                 if multi && n > 0 {
@@ -1036,9 +1074,13 @@ impl Player {
                     };
                 }
                 ui.label(RichText::new(sub).color(pal.secondary));
+                if multi && n > 1 {
+                    // 2.5: a genre dragged onto another merges them (`genredrag.rs`)
+                    ui.label(RichText::new(tr!("Drag a genre onto another to merge them.")).color(pal.secondary));
+                }
             });
             if selecting || (multi && n > 0) {
-                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                let right = ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                     if selecting {
                         if pill_button(ui, pal, None, tr!("Done"), true, true).clicked() {
                             self.done_selecting();
@@ -1054,7 +1096,9 @@ impl Player {
                     } else if pill_button(ui, pal, Some(Icon::Check), tr!("Select"), false, true).clicked() {
                         self.group_select_mode = true;
                     }
+                    ui.min_rect().width()
                 });
+                ui.ctx().data_mut(|d| d.insert_temp(buttons_id, right.inner));
             }
         });
         ui.add_space(12.0);
@@ -1063,6 +1107,9 @@ impl Player {
         let cols = ((width + gap) / (180.0 + gap)).floor().max(1.0) as usize;
         let size = ((width + gap) / cols as f32 - gap).min(240.0);
         let rows = n.div_ceil(cols);
+        if multi {
+            self.genre_drag.begin_frame();
+        }
         egui::ScrollArea::vertical().auto_shrink([false, false]).id_salt(("groups", kind)).show_rows(ui, size + 44.0 + gap, rows, |ui, range| {
             for r in range {
                 ui.horizontal(|ui| {
@@ -1072,6 +1119,9 @@ impl Player {
                     }
                 });
                 ui.add_space(gap - ui.spacing().item_spacing.y);
+            }
+            if multi {
+                self.genre_drag_frame(ui, pal); // 2.5: the ghost, the scrolling near the edges, the drop
             }
         });
     }
@@ -1107,7 +1157,9 @@ impl Player {
     }
 
     fn group_card(&mut self, ui: &mut Ui, pal: &Palette, kind: &'static str, i: usize, size: f32) {
-        let (rect, resp) = ui.allocate_exact_size(vec2(size, size + 44.0), Sense::click());
+        // 2.5: a genre's card can be dragged onto another (`genredrag.rs`)
+        let sense = if kind == "genres" { Sense::click_and_drag() } else { Sense::click() };
+        let (rect, resp) = ui.allocate_exact_size(vec2(size, size + 44.0), sense);
         if !ui.is_rect_visible(rect) {
             return;
         }
@@ -1115,17 +1167,29 @@ impl Player {
         let songs = self.lib.groups(kind)[i].tracks.len();
         let albums = self.lib.group_albums.get(kind).and_then(|v| v.get(i)).cloned().unwrap_or_default();
         let crect = Rect::from_min_size(rect.min, vec2(size, size));
-        self.group_mosaic(ui.painter(), crect, &albums, &name);
+        let drag = if kind == "genres" { self.genre_card(ui, &resp, crect, &name, &albums) } else { Default::default() };
+        if drag.target {
+            // the dragged genres would be merged into this one: its cover 6 % larger, in a ring
+            // (`genredrag::target_painter()`: past the grid's edges, which leave room for it)
+            let big = crect.expand(size * (crate::genredrag::GROW - 1.0) / 2.0);
+            let painter = crate::genredrag::target_painter(ui, crect);
+            self.group_mosaic(&painter, big, &albums, &name);
+            painter.rect_stroke(big, CornerRadius::same(8), Stroke::new(3.0, pal.accent), egui::StrokeKind::Inside);
+        } else {
+            self.group_mosaic(ui.painter(), crect, &albums, &name);
+        }
         if let Some(c) = label_kind(kind).and_then(|k| self.label_of(k, &name)) {
             crate::labels::paint_cover_dot(ui.painter(), crect, c, pal); // 2.3: its colour label
         }
         let is_sel = kind == "genres" && self.group_selected.iter().any(|s| *s == name);
         if is_sel {
-            ui.painter().rect_stroke(crect.expand(3.0), CornerRadius::same(10), Stroke::new(3.0, pal.accent), egui::StrokeKind::Inside);
+            // (the ring may reach past the grid's edges, as the drag target's, 2.5)
+            let ring = if kind == "genres" { crate::genredrag::target_painter(ui, crect) } else { ui.painter().clone() };
+            ring.rect_stroke(crect.expand(3.0), CornerRadius::same(10), Stroke::new(3.0, pal.accent), egui::StrokeKind::Inside);
             let c = crect.right_top() + vec2(-20.0, 20.0);
             ui.painter().circle_filled(c, 13.0, pal.accent);
             icons::paint(ui.painter(), Rect::from_center_size(c, vec2(16.0, 16.0)), Icon::Check, Color32::WHITE);
-        } else if resp.hovered() {
+        } else if resp.hovered() && !drag.busy {
             ui.painter().rect_filled(crect, CornerRadius::same(8), Color32::from_black_alpha(30));
         }
         // "Unknown Genre" and the like in the language in use
@@ -1137,7 +1201,7 @@ impl Player {
         let resp = resp.on_hover_cursor(egui::CursorIcon::PointingHand);
         // macOS: Ctrl-click is a right-click there (Cmd-click selects)
         let mac_menu = cfg!(target_os = "macos") && resp.clicked() && ui.input(|i| i.modifiers.ctrl && !i.modifiers.mac_cmd);
-        if resp.clicked() && !mac_menu {
+        if resp.clicked() && !mac_menu && !drag.busy {
             // select mode, or Ctrl-click (Cmd-click on macOS): select or unselect the card
             let toggle = kind == "genres" && (self.group_select_mode || ui.input(|i| i.modifiers.command));
             if toggle {
@@ -1206,6 +1270,14 @@ impl Player {
                 self.ask_merge_groups(kind, vec![name.to_string()]);
                 ui.close();
             }
+        }
+        ui.separator();
+        if ui.add_enabled(self.tagtools.is_none(), egui::Button::new(tr!("Tag Tools…"))).clicked() {
+            // 2.5: the group's songs, in album order
+            let mut tracks = self.lib.find_group(kind, name).map(|i| self.lib.groups(kind)[i].tracks.clone()).unwrap_or_default();
+            musiclib::album_sorted(&mut tracks);
+            self.tag_tools(tracks.into_iter().map(|t| t.path).collect(), name.to_string(), &[]);
+            ui.close();
         }
         if let Some(k) = label_kind(kind) {
             ui.separator();
@@ -1338,11 +1410,15 @@ impl Player {
         use crate::player::NpMode;
         self.np_hits = NpHits::default();
         let area = ui.available_rect_before_wrap();
+        // 2.5: the cover on the right (the layout): the halves change places, and the back link is
+        // at the top left of the cover's half, clear of the switch above the lyrics
+        let cover_right = self.cover_right() && self.np_mode() == NpMode::Halves;
         // the way back (2.3): "‹ All Songs" at the top left, when there is a page to go back to
         if let Some(label) = self.back_label() {
             let font = look::title(14.0);
             let galley = ui.painter().layout_no_wrap(label.clone(), font, pal.accent);
-            let rect = Rect::from_min_size(area.left_top(), vec2(24.0 + galley.size().x + 6.0, 28.0));
+            let corner = if cover_right { pos2(area.center().x + 10.0, area.top()) } else { area.left_top() };
+            let rect = Rect::from_min_size(corner, vec2(24.0 + galley.size().x + 6.0, 28.0));
             let resp = ui.interact(rect, ui.scope_id().with("np-back"), Sense::click());
             icons::paint(ui.painter(), Rect::from_center_size(pos2(rect.left() + 9.0, rect.center().y), vec2(18.0, 18.0)), Icon::Back, pal.accent);
             let text_pos = pos2(rect.left() + 24.0, rect.center().y - galley.size().y / 2.0);
@@ -1372,6 +1448,7 @@ impl Player {
         let mode = self.np_mode();
         let left = match mode {
             NpMode::Wide => None,
+            NpMode::Halves if cover_right => Some(Rect::from_min_max(pos2(area.center().x, area.top()), area.max)),
             NpMode::Halves => Some(Rect::from_min_max(area.min, pos2(area.center().x, area.bottom()))),
             _ => Some(area),
         };
@@ -1395,7 +1472,13 @@ impl Player {
         if !matches!(mode, NpMode::Halves | NpMode::Wide) {
             return; // the lyrics are hidden (the Lyrics button), or the song is instrumental: the block only
         }
-        let rrect = if mode == NpMode::Wide { area } else { Rect::from_min_max(pos2(area.center().x + 10.0, area.top()), area.max) };
+        let rrect = if mode == NpMode::Wide {
+            area
+        } else if cover_right {
+            Rect::from_min_max(area.min, pos2(area.center().x - 10.0, area.bottom()))
+        } else {
+            Rect::from_min_max(pos2(area.center().x + 10.0, area.top()), area.max)
+        };
         ui.scope_builder(egui::UiBuilder::new().max_rect(rrect), |ui| {
             ui.vertical_centered(|ui| {
                 ui.add_space(4.0);
@@ -1413,45 +1496,14 @@ impl Player {
     }
 
     /// Now Playing's left half (or the whole page when the block is in the middle): the
-    /// cover block, or the album's songs (`np_songs`, 2.3), with two dots under it that switch
-    /// between them; a sideways drag of more than `SWIPE_PX` (either way) or a sideways scroll
-    /// turns it.  Returns true when a link opened another page.
+    /// cover block, whose cover turns over to the album's songs (`np_songs`, 2.3; 2.5: the
+    /// back of the jacket, `jacket.rs`), with two dots under it that switch between them.
+    /// Returns true when a link opened another page.
     fn np_left(&mut self, ui: &mut Ui, pal: &Palette, left: Rect, path: &str, track: &Track, instrumental: bool) -> bool {
         let album = self.lib.album_of(path).cloned();
-        if album.is_some() {
-            // the swipe: a drag that started here, or a sideways scroll over it
-            let (origin, latest, down, hover, dx) = ui.input(|i| {
-                (i.pointer.press_origin(), i.pointer.latest_pos(), i.pointer.primary_down(), i.pointer.hover_pos(), i.smooth_scroll_delta.x)
-            });
-            if !down {
-                self.np_swiped = false;
-            } else if let (Some(o), Some(p)) = (origin, latest) {
-                let d = p - o;
-                if left.contains(o) && !self.np_swiped && d.x.abs() > SWIPE_PX && d.x.abs() > d.y.abs() {
-                    self.np_swiped = true; // one turn per drag
-                    self.np_songs = !self.np_songs;
-                }
-            }
-            if hover.is_some_and(|h| left.contains(h)) && dx != 0.0 {
-                // the content moving left (a swipe to the left) shows the songs, to the right the cover
-                self.np_hscroll += dx;
-                if self.np_hscroll.abs() > 30.0 {
-                    self.set_np_side(self.np_hscroll < 0.0);
-                    self.np_hscroll = 0.0;
-                }
-            } else {
-                self.np_hscroll = 0.0;
-            }
-        }
-        let opened = match &album {
-            Some(a) if self.np_songs => {
-                // below the switch when it stands above the block
-                let list = if instrumental { Rect::from_min_max(left.min + vec2(0.0, 40.0), left.max) } else { left };
-                self.np_album_songs(ui, pal, list, path, a);
-                false
-            }
-            _ => self.np_block(ui, pal, left, path, track, album.is_some(), instrumental),
-        };
+        // 2.5: the album's songs are the back of the jacket, which `np_block()` draws in the
+        // cover's own square (`np_jacket()`: the swipe, the turn, the keys)
+        let opened = self.np_block(ui, pal, left, path, track, album.as_ref(), instrumental);
         if opened {
             return true;
         }
@@ -1479,9 +1531,10 @@ impl Player {
     /// The cover with the title and "Artist — Album" under it (and "Instrumental"), one
     /// block in the middle of `left`.  Returns true when a link opened another page.
     #[allow(clippy::too_many_arguments)]
-    fn np_block(&mut self, ui: &mut Ui, pal: &Palette, left: Rect, path: &str, track: &Track, has_album: bool, instrumental: bool) -> bool {
+    fn np_block(&mut self, ui: &mut Ui, pal: &Palette, left: Rect, path: &str, track: &Track, album: Option<&Album>, instrumental: bool) -> bool {
+        let has_album = album.is_some();
         let key = track.song().album_key();
-        let paths: Vec<String> = self.lib.album_of(path).map(|a| a.tracks.iter().map(|t| t.path.clone()).collect()).unwrap_or_else(|| vec![path.to_string()]);
+        let paths: Vec<String> = album.map(|a| a.tracks.iter().map(|t| t.path.clone()).collect()).unwrap_or_else(|| vec![path.to_string()]);
         let tex = self.covers.get_large(&key, &paths);
         // the block: the cover, the title and "Artist — Album" (80 px, and "Instrumental"), in the middle of `left`
         let text_h = if instrumental { 106.0 } else { 80.0 };
@@ -1489,15 +1542,12 @@ impl Player {
         let room = Rect::from_min_max(pos2(left.left(), left.top() + top), left.max);
         let size = (room.width() - 80.0).min(room.height() - 80.0 - text_h).clamp(120.0, 480.0);
         let crect = Rect::from_min_size(pos2(room.center().x - size / 2.0, room.center().y - (size + text_h) / 2.0), vec2(size, size));
-        cover(ui.painter(), crect, tex.as_ref(), &track.display_album(), 12);
-        let cresp = ui.interact(crect, ui.scope_id().with("np-cover"), Sense::click());
-        if cresp.hovered() {
-            ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
-        }
+        // 2.5: the cover, its back or the turn; a click on the cover opens the album (the Cover
+        // window is on its right-click menu)
         self.np_hits.cover = Some(crect);
-        if cresp.clicked() {
-            // a click without a drag (a drag is not a click): the Cover window
-            self.open_cover_window(path);
+        if self.np_jacket(ui, pal, crect, left, tex.as_ref(), path, album, &track.display_album()) == crate::jacket::Action::OpenAlbum {
+            self.open_album_of(path);
+            return true;
         }
         let title = elided(ui, &track.display_title(), look::title(20.0), pal.text, left.width() - 60.0);
         ui.painter().galley(pos2(left.center().x - title.size().x / 2.0, crect.bottom() + 30.0 - title.size().y / 2.0), title, pal.text);
@@ -1519,54 +1569,6 @@ impl Player {
                 true
             }
             None => false,
-        }
-    }
-
-    /// The album's songs in track order (2.3): number (the speaker for the song playing, whose
-    /// title is bold), title, time; a double-click plays one with the album as the list.
-    fn np_album_songs(&mut self, ui: &mut Ui, pal: &Palette, left: Rect, path: &str, album: &Album) {
-        let width = (left.width() - 80.0).min(560.0);
-        let x0 = left.center().x - width / 2.0;
-        let title = elided(ui, tr_name(&album.title), look::title(18.0), pal.text, width - 20.0);
-        ui.painter().galley(pos2(x0 + 10.0, left.top() + 36.0), title, pal.text);
-        let list = Rect::from_min_max(pos2(x0, left.top() + 78.0), pos2(x0 + width, left.bottom() - 36.0));
-        let new_album = self.np_songs_album != album.key;
-        self.np_songs_album = album.key.clone();
-        let mut play = None;
-        ui.scope_builder(egui::UiBuilder::new().max_rect(list), |ui| {
-            egui::ScrollArea::vertical().id_salt(("np-album-songs", &album.key)).auto_shrink([false, false]).show(ui, |ui| {
-                ui.spacing_mut().item_spacing.y = 0.0;
-                for t in &album.tracks {
-                    let (r, resp) = ui.allocate_exact_size(vec2(ui.available_width(), 36.0), Sense::click());
-                    let playing = t.path == path;
-                    if resp.hovered() {
-                        ui.painter().rect_filled(r.shrink2(vec2(0.0, 1.0)), CornerRadius::same(6), pal.row_hover);
-                    }
-                    let mid = r.center().y;
-                    if playing {
-                        icons::paint(ui.painter(), Rect::from_center_size(pos2(r.left() + 22.0, mid), vec2(16.0, 16.0)), Icon::Speaker, pal.accent);
-                        if new_album {
-                            resp.scroll_to_me(None);
-                        }
-                    } else if t.track > 0 {
-                        ui.painter().text(pos2(r.left() + 30.0, mid), Align2::RIGHT_CENTER, t.track.to_string(), look::text(13.0), pal.secondary);
-                    }
-                    let when = if t.duration > 0.0 { fmt_time(t.duration) } else { String::new() };
-                    let time_w = text_width(ui, &when, &look::text(13.0));
-                    ui.painter().text(pos2(r.right() - 12.0, mid), Align2::RIGHT_CENTER, &when, look::text(13.0), pal.secondary);
-                    let font = if playing { look::title(13.5) } else { look::text(13.5) };
-                    let name = elided(ui, &t.display_title(), font, pal.text, r.width() - 44.0 - time_w - 28.0);
-                    ui.painter().galley(pos2(r.left() + 44.0, mid - name.size().y / 2.0), name, pal.text);
-                    if resp.double_clicked() {
-                        play = Some(t.path.clone());
-                    }
-                    self.np_hits.album_songs.push((r, t.path.clone(), playing));
-                }
-            });
-        });
-        if let Some(p) = play {
-            let paths: Vec<String> = album.tracks.iter().map(|t| t.path.clone()).collect();
-            self.play_list(paths, Some(&p), &album.title);
         }
     }
 
@@ -1812,6 +1814,11 @@ impl Player {
                     });
                 });
                 block = block.union(Rect::from_min_max(pos2(row.response.rect.left() + indent, top), row.response.rect.max));
+                if *k == "Format" {
+                    // 2.5: hovering the format shows the quality tooltip (bit rate, sample rate)
+                    let r = row.response.rect;
+                    crate::leaderboard::format_row_tip(ui, Rect::from_min_max(pos2(r.left() + indent, r.top()), r.max), track);
+                }
             }
             ui.add_space(8.0);
         });
@@ -1885,6 +1892,7 @@ impl Player {
                             ui.add_space(4.0);
                             ui.label(RichText::new(tr!("Font in use: {font}.", font = self.font_used)).color(pal.secondary));
                         }
+                        self.layout_settings_ui(ui, pal); // 2.5: Settings → Appearance → Layout
                         ui.add_space(14.0);
                         ui.label(RichText::new(tr!("Themes")).font(look::title(15.0)).color(pal.text));
                         ui.add_space(4.0);
@@ -1973,6 +1981,9 @@ impl Player {
                 ui.horizontal(|ui| {
                     if ui.button(tr!("Equalizer…")).clicked() {
                         self.eq_open = true;
+                    }
+                    if ui.button(tr!("DSP Manager…")).clicked() {
+                        self.open_dsp(); // 2.5: the DSP chain
                     }
                     if ui.button(tr!("List the output devices again")).clicked() {
                         self.fill_choices();

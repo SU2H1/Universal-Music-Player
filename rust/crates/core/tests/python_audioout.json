@@ -1,0 +1,3077 @@
+{
+ "controls": {
+  "dither": [
+   [
+    "32-bit float",
+    false,
+    "",
+    [
+     false,
+     "Only used when the output format is 16-, 24- or 32-bit."
+    ]
+   ],
+   [
+    "32-bit float",
+    false,
+    "i16",
+    [
+     true,
+     ""
+    ]
+   ],
+   [
+    "32-bit float",
+    false,
+    "i24",
+    [
+     true,
+     ""
+    ]
+   ],
+   [
+    "32-bit float",
+    false,
+    "i32",
+    [
+     true,
+     ""
+    ]
+   ],
+   [
+    "32-bit float",
+    false,
+    "f32",
+    [
+     false,
+     "Only used when the output format is 16-, 24- or 32-bit."
+    ]
+   ],
+   [
+    "32-bit float",
+    true,
+    "",
+    [
+     true,
+     ""
+    ]
+   ],
+   [
+    "32-bit float",
+    true,
+    "i16",
+    [
+     true,
+     ""
+    ]
+   ],
+   [
+    "32-bit float",
+    true,
+    "i24",
+    [
+     true,
+     ""
+    ]
+   ],
+   [
+    "32-bit float",
+    true,
+    "i32",
+    [
+     true,
+     ""
+    ]
+   ],
+   [
+    "32-bit float",
+    true,
+    "f32",
+    [
+     true,
+     ""
+    ]
+   ],
+   [
+    "16-bit",
+    false,
+    "",
+    [
+     true,
+     ""
+    ]
+   ],
+   [
+    "16-bit",
+    false,
+    "i16",
+    [
+     true,
+     ""
+    ]
+   ],
+   [
+    "16-bit",
+    false,
+    "i24",
+    [
+     true,
+     ""
+    ]
+   ],
+   [
+    "16-bit",
+    false,
+    "i32",
+    [
+     true,
+     ""
+    ]
+   ],
+   [
+    "16-bit",
+    false,
+    "f32",
+    [
+     false,
+     "Only used when the output format is 16-, 24- or 32-bit."
+    ]
+   ],
+   [
+    "16-bit",
+    true,
+    "",
+    [
+     true,
+     ""
+    ]
+   ],
+   [
+    "16-bit",
+    true,
+    "i16",
+    [
+     true,
+     ""
+    ]
+   ],
+   [
+    "16-bit",
+    true,
+    "i24",
+    [
+     true,
+     ""
+    ]
+   ],
+   [
+    "16-bit",
+    true,
+    "i32",
+    [
+     true,
+     ""
+    ]
+   ],
+   [
+    "16-bit",
+    true,
+    "f32",
+    [
+     true,
+     ""
+    ]
+   ],
+   [
+    "24-bit",
+    false,
+    "",
+    [
+     true,
+     ""
+    ]
+   ],
+   [
+    "24-bit",
+    false,
+    "i16",
+    [
+     true,
+     ""
+    ]
+   ],
+   [
+    "24-bit",
+    false,
+    "i24",
+    [
+     true,
+     ""
+    ]
+   ],
+   [
+    "24-bit",
+    false,
+    "i32",
+    [
+     true,
+     ""
+    ]
+   ],
+   [
+    "24-bit",
+    false,
+    "f32",
+    [
+     false,
+     "Only used when the output format is 16-, 24- or 32-bit."
+    ]
+   ],
+   [
+    "24-bit",
+    true,
+    "",
+    [
+     true,
+     ""
+    ]
+   ],
+   [
+    "24-bit",
+    true,
+    "i16",
+    [
+     true,
+     ""
+    ]
+   ],
+   [
+    "24-bit",
+    true,
+    "i24",
+    [
+     true,
+     ""
+    ]
+   ],
+   [
+    "24-bit",
+    true,
+    "i32",
+    [
+     true,
+     ""
+    ]
+   ],
+   [
+    "24-bit",
+    true,
+    "f32",
+    [
+     true,
+     ""
+    ]
+   ],
+   [
+    "32-bit",
+    false,
+    "",
+    [
+     true,
+     ""
+    ]
+   ],
+   [
+    "32-bit",
+    false,
+    "i16",
+    [
+     true,
+     ""
+    ]
+   ],
+   [
+    "32-bit",
+    false,
+    "i24",
+    [
+     true,
+     ""
+    ]
+   ],
+   [
+    "32-bit",
+    false,
+    "i32",
+    [
+     true,
+     ""
+    ]
+   ],
+   [
+    "32-bit",
+    false,
+    "f32",
+    [
+     false,
+     "Only used when the output format is 16-, 24- or 32-bit."
+    ]
+   ],
+   [
+    "32-bit",
+    true,
+    "",
+    [
+     true,
+     ""
+    ]
+   ],
+   [
+    "32-bit",
+    true,
+    "i16",
+    [
+     true,
+     ""
+    ]
+   ],
+   [
+    "32-bit",
+    true,
+    "i24",
+    [
+     true,
+     ""
+    ]
+   ],
+   [
+    "32-bit",
+    true,
+    "i32",
+    [
+     true,
+     ""
+    ]
+   ],
+   [
+    "32-bit",
+    true,
+    "f32",
+    [
+     true,
+     ""
+    ]
+   ],
+   [
+    "x",
+    false,
+    "",
+    [
+     false,
+     "Only used when the output format is 16-, 24- or 32-bit."
+    ]
+   ],
+   [
+    "x",
+    false,
+    "i16",
+    [
+     true,
+     ""
+    ]
+   ],
+   [
+    "x",
+    false,
+    "i24",
+    [
+     true,
+     ""
+    ]
+   ],
+   [
+    "x",
+    false,
+    "i32",
+    [
+     true,
+     ""
+    ]
+   ],
+   [
+    "x",
+    false,
+    "f32",
+    [
+     false,
+     "Only used when the output format is 16-, 24- or 32-bit."
+    ]
+   ],
+   [
+    "x",
+    true,
+    "",
+    [
+     true,
+     ""
+    ]
+   ],
+   [
+    "x",
+    true,
+    "i16",
+    [
+     true,
+     ""
+    ]
+   ],
+   [
+    "x",
+    true,
+    "i24",
+    [
+     true,
+     ""
+    ]
+   ],
+   [
+    "x",
+    true,
+    "i32",
+    [
+     true,
+     ""
+    ]
+   ],
+   [
+    "x",
+    true,
+    "f32",
+    [
+     true,
+     ""
+    ]
+   ]
+  ],
+  "format": [
+   [
+    true,
+    ""
+   ],
+   [
+    false,
+    "Bit-perfect playback chooses the format: the song's own where the device has it."
+   ]
+  ],
+  "volume": [
+   [
+    true,
+    ""
+   ],
+   [
+    false,
+    "Not used with bit-perfect playback: set the volume on your amplifier or DAC."
+   ]
+  ]
+ },
+ "default_quality": "High",
+ "filters": [
+  [
+   44100,
+   "Standard",
+   true,
+   "aresample=44100:resampler=soxr:precision=20"
+  ],
+  [
+   44100,
+   "Standard",
+   false,
+   "aresample=44100:filter_size=32"
+  ],
+  [
+   44100,
+   "High",
+   true,
+   "aresample=44100:resampler=soxr:precision=28"
+  ],
+  [
+   44100,
+   "High",
+   false,
+   "aresample=44100:filter_size=64"
+  ],
+  [
+   44100,
+   "Very high",
+   true,
+   "aresample=44100:resampler=soxr:precision=33"
+  ],
+  [
+   44100,
+   "Very high",
+   false,
+   "aresample=44100:filter_size=128"
+  ],
+  [
+   44100,
+   "",
+   true,
+   "aresample=44100:resampler=soxr:precision=28"
+  ],
+  [
+   44100,
+   "",
+   false,
+   "aresample=44100:filter_size=64"
+  ],
+  [
+   44100,
+   "Best",
+   true,
+   "aresample=44100:resampler=soxr:precision=28"
+  ],
+  [
+   44100,
+   "Best",
+   false,
+   "aresample=44100:filter_size=64"
+  ],
+  [
+   96000,
+   "Standard",
+   true,
+   "aresample=96000:resampler=soxr:precision=20"
+  ],
+  [
+   96000,
+   "Standard",
+   false,
+   "aresample=96000:filter_size=32"
+  ],
+  [
+   96000,
+   "High",
+   true,
+   "aresample=96000:resampler=soxr:precision=28"
+  ],
+  [
+   96000,
+   "High",
+   false,
+   "aresample=96000:filter_size=64"
+  ],
+  [
+   96000,
+   "Very high",
+   true,
+   "aresample=96000:resampler=soxr:precision=33"
+  ],
+  [
+   96000,
+   "Very high",
+   false,
+   "aresample=96000:filter_size=128"
+  ],
+  [
+   96000,
+   "",
+   true,
+   "aresample=96000:resampler=soxr:precision=28"
+  ],
+  [
+   96000,
+   "",
+   false,
+   "aresample=96000:filter_size=64"
+  ],
+  [
+   96000,
+   "Best",
+   true,
+   "aresample=96000:resampler=soxr:precision=28"
+  ],
+  [
+   96000,
+   "Best",
+   false,
+   "aresample=96000:filter_size=64"
+  ]
+ ],
+ "fit": [
+  [
+   [
+    44100,
+    2,
+    16,
+    false,
+    false
+   ],
+   "i16",
+   true
+  ],
+  [
+   [
+    44100,
+    2,
+    16,
+    false,
+    false
+   ],
+   "i24",
+   true
+  ],
+  [
+   [
+    44100,
+    2,
+    16,
+    false,
+    false
+   ],
+   "i32",
+   true
+  ],
+  [
+   [
+    44100,
+    2,
+    16,
+    false,
+    false
+   ],
+   "f32",
+   false
+  ],
+  [
+   [
+    96000,
+    2,
+    24,
+    false,
+    false
+   ],
+   "i16",
+   false
+  ],
+  [
+   [
+    96000,
+    2,
+    24,
+    false,
+    false
+   ],
+   "i24",
+   true
+  ],
+  [
+   [
+    96000,
+    2,
+    24,
+    false,
+    false
+   ],
+   "i32",
+   true
+  ],
+  [
+   [
+    96000,
+    2,
+    24,
+    false,
+    false
+   ],
+   "f32",
+   false
+  ],
+  [
+   [
+    48000,
+    2,
+    32,
+    false,
+    false
+   ],
+   "i16",
+   false
+  ],
+  [
+   [
+    48000,
+    2,
+    32,
+    false,
+    false
+   ],
+   "i24",
+   false
+  ],
+  [
+   [
+    48000,
+    2,
+    32,
+    false,
+    false
+   ],
+   "i32",
+   false
+  ],
+  [
+   [
+    48000,
+    2,
+    32,
+    false,
+    false
+   ],
+   "f32",
+   false
+  ],
+  [
+   [
+    48000,
+    2,
+    32,
+    true,
+    false
+   ],
+   "i16",
+   false
+  ],
+  [
+   [
+    48000,
+    2,
+    32,
+    true,
+    false
+   ],
+   "i24",
+   false
+  ],
+  [
+   [
+    48000,
+    2,
+    32,
+    true,
+    false
+   ],
+   "i32",
+   false
+  ],
+  [
+   [
+    48000,
+    2,
+    32,
+    true,
+    false
+   ],
+   "f32",
+   false
+  ],
+  [
+   [
+    44100,
+    2,
+    0,
+    false,
+    true
+   ],
+   "i16",
+   false
+  ],
+  [
+   [
+    44100,
+    2,
+    0,
+    false,
+    true
+   ],
+   "i24",
+   false
+  ],
+  [
+   [
+    44100,
+    2,
+    0,
+    false,
+    true
+   ],
+   "i32",
+   false
+  ],
+  [
+   [
+    44100,
+    2,
+    0,
+    false,
+    true
+   ],
+   "f32",
+   false
+  ],
+  [
+   [
+    44100,
+    1,
+    16,
+    false,
+    false
+   ],
+   "i16",
+   true
+  ],
+  [
+   [
+    44100,
+    1,
+    16,
+    false,
+    false
+   ],
+   "i24",
+   true
+  ],
+  [
+   [
+    44100,
+    1,
+    16,
+    false,
+    false
+   ],
+   "i32",
+   true
+  ],
+  [
+   [
+    44100,
+    1,
+    16,
+    false,
+    false
+   ],
+   "f32",
+   false
+  ],
+  [
+   [
+    48000,
+    6,
+    24,
+    false,
+    false
+   ],
+   "i16",
+   false
+  ],
+  [
+   [
+    48000,
+    6,
+    24,
+    false,
+    false
+   ],
+   "i24",
+   false
+  ],
+  [
+   [
+    48000,
+    6,
+    24,
+    false,
+    false
+   ],
+   "i32",
+   false
+  ],
+  [
+   [
+    48000,
+    6,
+    24,
+    false,
+    false
+   ],
+   "f32",
+   false
+  ],
+  [
+   [
+    44100,
+    2,
+    0,
+    false,
+    false
+   ],
+   "i16",
+   false
+  ],
+  [
+   [
+    44100,
+    2,
+    0,
+    false,
+    false
+   ],
+   "i24",
+   false
+  ],
+  [
+   [
+    44100,
+    2,
+    0,
+    false,
+    false
+   ],
+   "i32",
+   false
+  ],
+  [
+   [
+    44100,
+    2,
+    0,
+    false,
+    false
+   ],
+   "f32",
+   false
+  ]
+ ],
+ "fixed": [
+  [
+   "Only when the device needs it",
+   0
+  ],
+  [
+   "44.1 kHz",
+   44100
+  ],
+  [
+   "48 kHz",
+   48000
+  ],
+  [
+   "88.2 kHz",
+   88200
+  ],
+  [
+   "96 kHz",
+   96000
+  ],
+  [
+   "176.4 kHz",
+   176400
+  ],
+  [
+   "192 kHz",
+   192000
+  ],
+  [
+   "",
+   0
+  ],
+  [
+   "96000",
+   0
+  ],
+  [
+   "96 khz",
+   0
+  ],
+  [
+   "22 kHz",
+   0
+  ]
+ ],
+ "fixed_reason": [
+  [
+   44100,
+   96000,
+   96000,
+   "The song is resampled to 96 kHz as set in Settings, so the samples are changed."
+  ],
+  [
+   96000,
+   96000,
+   96000,
+   ""
+  ],
+  [
+   44100,
+   48000,
+   96000,
+   ""
+  ],
+  [
+   44100,
+   96000,
+   0,
+   ""
+  ],
+  [
+   0,
+   96000,
+   96000,
+   ""
+  ],
+  [
+   44100,
+   176400,
+   176400,
+   "The song is resampled to 176.4 kHz as set in Settings, so the samples are changed."
+  ]
+ ],
+ "idle": [
+  "On",
+  "Off"
+ ],
+ "notes": [
+  [
+   "i16",
+   "i16",
+   ""
+  ],
+  [
+   "i16",
+   "i24",
+   "The device has no 16-bit format, so 24-bit is used."
+  ],
+  [
+   "i16",
+   "i32",
+   "The device has no 16-bit format, so 32-bit is used."
+  ],
+  [
+   "i16",
+   "f32",
+   "The device has no 16-bit format, so 32-bit float is used."
+  ],
+  [
+   "i24",
+   "i16",
+   "The device has no 24-bit format, so 16-bit is used."
+  ],
+  [
+   "i24",
+   "i24",
+   ""
+  ],
+  [
+   "i24",
+   "i32",
+   "The device has no 24-bit format, so 32-bit is used."
+  ],
+  [
+   "i24",
+   "f32",
+   "The device has no 24-bit format, so 32-bit float is used."
+  ],
+  [
+   "i32",
+   "i16",
+   "The device has no 32-bit format, so 16-bit is used."
+  ],
+  [
+   "i32",
+   "i24",
+   "The device has no 32-bit format, so 24-bit is used."
+  ],
+  [
+   "i32",
+   "i32",
+   ""
+  ],
+  [
+   "i32",
+   "f32",
+   "The device has no 32-bit format, so 32-bit float is used."
+  ],
+  [
+   "f32",
+   "i16",
+   "The device has no 32-bit float format, so 16-bit is used."
+  ],
+  [
+   "f32",
+   "i24",
+   "The device has no 32-bit float format, so 24-bit is used."
+  ],
+  [
+   "f32",
+   "i32",
+   "The device has no 32-bit float format, so 32-bit is used."
+  ],
+  [
+   "f32",
+   "f32",
+   ""
+  ],
+  [
+   "x",
+   "i16",
+   ""
+  ],
+  [
+   "x",
+   "i24",
+   ""
+  ],
+  [
+   "x",
+   "i32",
+   ""
+  ],
+  [
+   "x",
+   "f32",
+   ""
+  ]
+ ],
+ "output_formats": [
+  "32-bit float",
+  "16-bit",
+  "24-bit",
+  "32-bit"
+ ],
+ "pick": [
+  [
+   "i16",
+   [],
+   "i16"
+  ],
+  [
+   "i16",
+   [
+    "f32"
+   ],
+   "f32"
+  ],
+  [
+   "i16",
+   [
+    "i16"
+   ],
+   "i16"
+  ],
+  [
+   "i16",
+   [
+    "i16",
+    "f32"
+   ],
+   "i16"
+  ],
+  [
+   "i16",
+   [
+    "i24",
+    "i32"
+   ],
+   "i24"
+  ],
+  [
+   "i16",
+   [
+    "i32"
+   ],
+   "i32"
+  ],
+  [
+   "i16",
+   [
+    "i16",
+    "i24",
+    "i32",
+    "f32"
+   ],
+   "i16"
+  ],
+  [
+   "i16",
+   [
+    "u8"
+   ],
+   "i16"
+  ],
+  [
+   "i16",
+   [
+    "u8",
+    "i24"
+   ],
+   "i24"
+  ],
+  [
+   "i24",
+   [],
+   "i24"
+  ],
+  [
+   "i24",
+   [
+    "f32"
+   ],
+   "f32"
+  ],
+  [
+   "i24",
+   [
+    "i16"
+   ],
+   "i16"
+  ],
+  [
+   "i24",
+   [
+    "i16",
+    "f32"
+   ],
+   "f32"
+  ],
+  [
+   "i24",
+   [
+    "i24",
+    "i32"
+   ],
+   "i24"
+  ],
+  [
+   "i24",
+   [
+    "i32"
+   ],
+   "i32"
+  ],
+  [
+   "i24",
+   [
+    "i16",
+    "i24",
+    "i32",
+    "f32"
+   ],
+   "i24"
+  ],
+  [
+   "i24",
+   [
+    "u8"
+   ],
+   "i24"
+  ],
+  [
+   "i24",
+   [
+    "u8",
+    "i24"
+   ],
+   "i24"
+  ],
+  [
+   "i32",
+   [],
+   "i32"
+  ],
+  [
+   "i32",
+   [
+    "f32"
+   ],
+   "f32"
+  ],
+  [
+   "i32",
+   [
+    "i16"
+   ],
+   "i16"
+  ],
+  [
+   "i32",
+   [
+    "i16",
+    "f32"
+   ],
+   "f32"
+  ],
+  [
+   "i32",
+   [
+    "i24",
+    "i32"
+   ],
+   "i32"
+  ],
+  [
+   "i32",
+   [
+    "i32"
+   ],
+   "i32"
+  ],
+  [
+   "i32",
+   [
+    "i16",
+    "i24",
+    "i32",
+    "f32"
+   ],
+   "i32"
+  ],
+  [
+   "i32",
+   [
+    "u8"
+   ],
+   "i32"
+  ],
+  [
+   "i32",
+   [
+    "u8",
+    "i24"
+   ],
+   "i24"
+  ],
+  [
+   "f32",
+   [],
+   "f32"
+  ],
+  [
+   "f32",
+   [
+    "f32"
+   ],
+   "f32"
+  ],
+  [
+   "f32",
+   [
+    "i16"
+   ],
+   "i16"
+  ],
+  [
+   "f32",
+   [
+    "i16",
+    "f32"
+   ],
+   "f32"
+  ],
+  [
+   "f32",
+   [
+    "i24",
+    "i32"
+   ],
+   "i32"
+  ],
+  [
+   "f32",
+   [
+    "i32"
+   ],
+   "i32"
+  ],
+  [
+   "f32",
+   [
+    "i16",
+    "i24",
+    "i32",
+    "f32"
+   ],
+   "f32"
+  ],
+  [
+   "f32",
+   [
+    "u8"
+   ],
+   "f32"
+  ],
+  [
+   "f32",
+   [
+    "u8",
+    "i24"
+   ],
+   "i24"
+  ],
+  [
+   "x",
+   [],
+   "f32"
+  ],
+  [
+   "x",
+   [
+    "f32"
+   ],
+   "f32"
+  ],
+  [
+   "x",
+   [
+    "i16"
+   ],
+   "i16"
+  ],
+  [
+   "x",
+   [
+    "i16",
+    "f32"
+   ],
+   "f32"
+  ],
+  [
+   "x",
+   [
+    "i24",
+    "i32"
+   ],
+   "i32"
+  ],
+  [
+   "x",
+   [
+    "i32"
+   ],
+   "i32"
+  ],
+  [
+   "x",
+   [
+    "i16",
+    "i24",
+    "i32",
+    "f32"
+   ],
+   "f32"
+  ],
+  [
+   "x",
+   [
+    "u8"
+   ],
+   "f32"
+  ],
+  [
+   "x",
+   [
+    "u8",
+    "i24"
+   ],
+   "i24"
+  ]
+ ],
+ "qualities": [
+  "Standard",
+  "High",
+  "Very high"
+ ],
+ "resample_choices": [
+  "Only when the device needs it",
+  "44.1 kHz",
+  "48 kHz",
+  "88.2 kHz",
+  "96 kHz",
+  "176.4 kHz",
+  "192 kHz"
+ ],
+ "resampling": [
+  [
+   44100,
+   44100,
+   true,
+   "Standard",
+   0,
+   "None: the device runs at the song's rate"
+  ],
+  [
+   44100,
+   44100,
+   true,
+   "High",
+   0,
+   "None: the device runs at the song's rate"
+  ],
+  [
+   44100,
+   44100,
+   true,
+   "Very high",
+   0,
+   "None: the device runs at the song's rate"
+  ],
+  [
+   44100,
+   44100,
+   true,
+   "x",
+   0,
+   "None: the device runs at the song's rate"
+  ],
+  [
+   44100,
+   44100,
+   false,
+   "Standard",
+   0,
+   "None: the device runs at the song's rate"
+  ],
+  [
+   44100,
+   44100,
+   false,
+   "High",
+   0,
+   "None: the device runs at the song's rate"
+  ],
+  [
+   44100,
+   44100,
+   false,
+   "Very high",
+   0,
+   "None: the device runs at the song's rate"
+  ],
+  [
+   44100,
+   44100,
+   false,
+   "x",
+   0,
+   "None: the device runs at the song's rate"
+  ],
+  [
+   44100,
+   48000,
+   true,
+   "Standard",
+   0,
+   "From 44.1 kHz to 48 kHz (soxr, Standard quality)"
+  ],
+  [
+   44100,
+   48000,
+   true,
+   "High",
+   0,
+   "From 44.1 kHz to 48 kHz (soxr, High quality)"
+  ],
+  [
+   44100,
+   48000,
+   true,
+   "Very high",
+   0,
+   "From 44.1 kHz to 48 kHz (soxr, Very high quality)"
+  ],
+  [
+   44100,
+   48000,
+   true,
+   "x",
+   0,
+   "From 44.1 kHz to 48 kHz (soxr, High quality)"
+  ],
+  [
+   44100,
+   48000,
+   false,
+   "Standard",
+   0,
+   "From 44.1 kHz to 48 kHz (FFmpeg's resampler, Standard quality)"
+  ],
+  [
+   44100,
+   48000,
+   false,
+   "High",
+   0,
+   "From 44.1 kHz to 48 kHz (FFmpeg's resampler, High quality)"
+  ],
+  [
+   44100,
+   48000,
+   false,
+   "Very high",
+   0,
+   "From 44.1 kHz to 48 kHz (FFmpeg's resampler, Very high quality)"
+  ],
+  [
+   44100,
+   48000,
+   false,
+   "x",
+   0,
+   "From 44.1 kHz to 48 kHz (FFmpeg's resampler, High quality)"
+  ],
+  [
+   44100,
+   96000,
+   true,
+   "Standard",
+   96000,
+   "From 44.1 kHz to 96 kHz (soxr, Standard quality). This rate is chosen in Settings."
+  ],
+  [
+   44100,
+   96000,
+   true,
+   "High",
+   96000,
+   "From 44.1 kHz to 96 kHz (soxr, High quality). This rate is chosen in Settings."
+  ],
+  [
+   44100,
+   96000,
+   true,
+   "Very high",
+   96000,
+   "From 44.1 kHz to 96 kHz (soxr, Very high quality). This rate is chosen in Settings."
+  ],
+  [
+   44100,
+   96000,
+   true,
+   "x",
+   96000,
+   "From 44.1 kHz to 96 kHz (soxr, High quality). This rate is chosen in Settings."
+  ],
+  [
+   44100,
+   96000,
+   false,
+   "Standard",
+   96000,
+   "From 44.1 kHz to 96 kHz (FFmpeg's resampler, Standard quality). This rate is chosen in Settings."
+  ],
+  [
+   44100,
+   96000,
+   false,
+   "High",
+   96000,
+   "From 44.1 kHz to 96 kHz (FFmpeg's resampler, High quality). This rate is chosen in Settings."
+  ],
+  [
+   44100,
+   96000,
+   false,
+   "Very high",
+   96000,
+   "From 44.1 kHz to 96 kHz (FFmpeg's resampler, Very high quality). This rate is chosen in Settings."
+  ],
+  [
+   44100,
+   96000,
+   false,
+   "x",
+   96000,
+   "From 44.1 kHz to 96 kHz (FFmpeg's resampler, High quality). This rate is chosen in Settings."
+  ],
+  [
+   96000,
+   96000,
+   true,
+   "Standard",
+   96000,
+   "None: the song already has the rate chosen in Settings, 96 kHz"
+  ],
+  [
+   96000,
+   96000,
+   true,
+   "High",
+   96000,
+   "None: the song already has the rate chosen in Settings, 96 kHz"
+  ],
+  [
+   96000,
+   96000,
+   true,
+   "Very high",
+   96000,
+   "None: the song already has the rate chosen in Settings, 96 kHz"
+  ],
+  [
+   96000,
+   96000,
+   true,
+   "x",
+   96000,
+   "None: the song already has the rate chosen in Settings, 96 kHz"
+  ],
+  [
+   96000,
+   96000,
+   false,
+   "Standard",
+   96000,
+   "None: the song already has the rate chosen in Settings, 96 kHz"
+  ],
+  [
+   96000,
+   96000,
+   false,
+   "High",
+   96000,
+   "None: the song already has the rate chosen in Settings, 96 kHz"
+  ],
+  [
+   96000,
+   96000,
+   false,
+   "Very high",
+   96000,
+   "None: the song already has the rate chosen in Settings, 96 kHz"
+  ],
+  [
+   96000,
+   96000,
+   false,
+   "x",
+   96000,
+   "None: the song already has the rate chosen in Settings, 96 kHz"
+  ],
+  [
+   44100,
+   44100,
+   true,
+   "Standard",
+   192000,
+   "None: the device runs at the song's rate. The device cannot run at 192 kHz, so the rate chosen in Settings is not used."
+  ],
+  [
+   44100,
+   44100,
+   true,
+   "High",
+   192000,
+   "None: the device runs at the song's rate. The device cannot run at 192 kHz, so the rate chosen in Settings is not used."
+  ],
+  [
+   44100,
+   44100,
+   true,
+   "Very high",
+   192000,
+   "None: the device runs at the song's rate. The device cannot run at 192 kHz, so the rate chosen in Settings is not used."
+  ],
+  [
+   44100,
+   44100,
+   true,
+   "x",
+   192000,
+   "None: the device runs at the song's rate. The device cannot run at 192 kHz, so the rate chosen in Settings is not used."
+  ],
+  [
+   44100,
+   44100,
+   false,
+   "Standard",
+   192000,
+   "None: the device runs at the song's rate. The device cannot run at 192 kHz, so the rate chosen in Settings is not used."
+  ],
+  [
+   44100,
+   44100,
+   false,
+   "High",
+   192000,
+   "None: the device runs at the song's rate. The device cannot run at 192 kHz, so the rate chosen in Settings is not used."
+  ],
+  [
+   44100,
+   44100,
+   false,
+   "Very high",
+   192000,
+   "None: the device runs at the song's rate. The device cannot run at 192 kHz, so the rate chosen in Settings is not used."
+  ],
+  [
+   44100,
+   44100,
+   false,
+   "x",
+   192000,
+   "None: the device runs at the song's rate. The device cannot run at 192 kHz, so the rate chosen in Settings is not used."
+  ],
+  [
+   44100,
+   48000,
+   true,
+   "Standard",
+   192000,
+   "From 44.1 kHz to 48 kHz (soxr, Standard quality). The device cannot run at 192 kHz, so the rate chosen in Settings is not used."
+  ],
+  [
+   44100,
+   48000,
+   true,
+   "High",
+   192000,
+   "From 44.1 kHz to 48 kHz (soxr, High quality). The device cannot run at 192 kHz, so the rate chosen in Settings is not used."
+  ],
+  [
+   44100,
+   48000,
+   true,
+   "Very high",
+   192000,
+   "From 44.1 kHz to 48 kHz (soxr, Very high quality). The device cannot run at 192 kHz, so the rate chosen in Settings is not used."
+  ],
+  [
+   44100,
+   48000,
+   true,
+   "x",
+   192000,
+   "From 44.1 kHz to 48 kHz (soxr, High quality). The device cannot run at 192 kHz, so the rate chosen in Settings is not used."
+  ],
+  [
+   44100,
+   48000,
+   false,
+   "Standard",
+   192000,
+   "From 44.1 kHz to 48 kHz (FFmpeg's resampler, Standard quality). The device cannot run at 192 kHz, so the rate chosen in Settings is not used."
+  ],
+  [
+   44100,
+   48000,
+   false,
+   "High",
+   192000,
+   "From 44.1 kHz to 48 kHz (FFmpeg's resampler, High quality). The device cannot run at 192 kHz, so the rate chosen in Settings is not used."
+  ],
+  [
+   44100,
+   48000,
+   false,
+   "Very high",
+   192000,
+   "From 44.1 kHz to 48 kHz (FFmpeg's resampler, Very high quality). The device cannot run at 192 kHz, so the rate chosen in Settings is not used."
+  ],
+  [
+   44100,
+   48000,
+   false,
+   "x",
+   192000,
+   "From 44.1 kHz to 48 kHz (FFmpeg's resampler, High quality). The device cannot run at 192 kHz, so the rate chosen in Settings is not used."
+  ],
+  [
+   0,
+   48000,
+   true,
+   "Standard",
+   0,
+   "—"
+  ],
+  [
+   0,
+   48000,
+   true,
+   "High",
+   0,
+   "—"
+  ],
+  [
+   0,
+   48000,
+   true,
+   "Very high",
+   0,
+   "—"
+  ],
+  [
+   0,
+   48000,
+   true,
+   "x",
+   0,
+   "—"
+  ],
+  [
+   0,
+   48000,
+   false,
+   "Standard",
+   0,
+   "—"
+  ],
+  [
+   0,
+   48000,
+   false,
+   "High",
+   0,
+   "—"
+  ],
+  [
+   0,
+   48000,
+   false,
+   "Very high",
+   0,
+   "—"
+  ],
+  [
+   0,
+   48000,
+   false,
+   "x",
+   0,
+   "—"
+  ],
+  [
+   44100,
+   0,
+   true,
+   "Standard",
+   0,
+   "—"
+  ],
+  [
+   44100,
+   0,
+   true,
+   "High",
+   0,
+   "—"
+  ],
+  [
+   44100,
+   0,
+   true,
+   "Very high",
+   0,
+   "—"
+  ],
+  [
+   44100,
+   0,
+   true,
+   "x",
+   0,
+   "—"
+  ],
+  [
+   44100,
+   0,
+   false,
+   "Standard",
+   0,
+   "—"
+  ],
+  [
+   44100,
+   0,
+   false,
+   "High",
+   0,
+   "—"
+  ],
+  [
+   44100,
+   0,
+   false,
+   "Very high",
+   0,
+   "—"
+  ],
+  [
+   44100,
+   0,
+   false,
+   "x",
+   0,
+   "—"
+  ],
+  [
+   96000,
+   44100,
+   true,
+   "Standard",
+   44100,
+   "From 96 kHz to 44.1 kHz (soxr, Standard quality). This rate is chosen in Settings."
+  ],
+  [
+   96000,
+   44100,
+   true,
+   "High",
+   44100,
+   "From 96 kHz to 44.1 kHz (soxr, High quality). This rate is chosen in Settings."
+  ],
+  [
+   96000,
+   44100,
+   true,
+   "Very high",
+   44100,
+   "From 96 kHz to 44.1 kHz (soxr, Very high quality). This rate is chosen in Settings."
+  ],
+  [
+   96000,
+   44100,
+   true,
+   "x",
+   44100,
+   "From 96 kHz to 44.1 kHz (soxr, High quality). This rate is chosen in Settings."
+  ],
+  [
+   96000,
+   44100,
+   false,
+   "Standard",
+   44100,
+   "From 96 kHz to 44.1 kHz (FFmpeg's resampler, Standard quality). This rate is chosen in Settings."
+  ],
+  [
+   96000,
+   44100,
+   false,
+   "High",
+   44100,
+   "From 96 kHz to 44.1 kHz (FFmpeg's resampler, High quality). This rate is chosen in Settings."
+  ],
+  [
+   96000,
+   44100,
+   false,
+   "Very high",
+   44100,
+   "From 96 kHz to 44.1 kHz (FFmpeg's resampler, Very high quality). This rate is chosen in Settings."
+  ],
+  [
+   96000,
+   44100,
+   false,
+   "x",
+   44100,
+   "From 96 kHz to 44.1 kHz (FFmpeg's resampler, High quality). This rate is chosen in Settings."
+  ],
+  [
+   88200,
+   88200,
+   true,
+   "Standard",
+   0,
+   "None: the device runs at the song's rate"
+  ],
+  [
+   88200,
+   88200,
+   true,
+   "High",
+   0,
+   "None: the device runs at the song's rate"
+  ],
+  [
+   88200,
+   88200,
+   true,
+   "Very high",
+   0,
+   "None: the device runs at the song's rate"
+  ],
+  [
+   88200,
+   88200,
+   true,
+   "x",
+   0,
+   "None: the device runs at the song's rate"
+  ],
+  [
+   88200,
+   88200,
+   false,
+   "Standard",
+   0,
+   "None: the device runs at the song's rate"
+  ],
+  [
+   88200,
+   88200,
+   false,
+   "High",
+   0,
+   "None: the device runs at the song's rate"
+  ],
+  [
+   88200,
+   88200,
+   false,
+   "Very high",
+   0,
+   "None: the device runs at the song's rate"
+  ],
+  [
+   88200,
+   88200,
+   false,
+   "x",
+   0,
+   "None: the device runs at the song's rate"
+  ]
+ ],
+ "status": [
+  {
+   "access": "wasapi",
+   "device": "",
+   "eq_on": false,
+   "modes": [
+    [
+     "i16",
+     44100,
+     44100,
+     2
+    ]
+   ],
+   "more": [],
+   "off": "Off",
+   "out": "Yes: 16-bit, 44.1 kHz, exclusive mode (WASAPI)",
+   "song": [
+    44100,
+    2,
+    16,
+    false,
+    false
+   ]
+  },
+  {
+   "access": "wasapi",
+   "device": "",
+   "eq_on": false,
+   "modes": [
+    [
+     "i16",
+     44100,
+     44100,
+     2
+    ]
+   ],
+   "more": [
+    "ReplayGain is on, so the samples are changed."
+   ],
+   "off": "Off",
+   "out": "No: ReplayGain is on, so the samples are changed. The device still runs at 44.1 kHz in exclusive mode.",
+   "song": [
+    44100,
+    2,
+    16,
+    false,
+    false
+   ]
+  },
+  {
+   "access": "wasapi",
+   "device": "",
+   "eq_on": false,
+   "modes": [
+    [
+     "i16",
+     44100,
+     44100,
+     2
+    ]
+   ],
+   "more": [
+    "",
+    "The song is resampled to 96 kHz as set in Settings, so the samples are changed."
+   ],
+   "off": "Off",
+   "out": "No: The song is resampled to 96 kHz as set in Settings, so the samples are changed. The device still runs at 44.1 kHz in exclusive mode.",
+   "song": [
+    44100,
+    2,
+    16,
+    false,
+    false
+   ]
+  },
+  {
+   "access": "wasapi",
+   "device": "",
+   "eq_on": false,
+   "modes": [
+    [
+     "i16",
+     44100,
+     44100,
+     2
+    ]
+   ],
+   "more": [
+    "ReplayGain is on, so the samples are changed.",
+    "The song is resampled to 96 kHz as set in Settings, so the samples are changed."
+   ],
+   "off": "Off",
+   "out": "No: ReplayGain is on, so the samples are changed. The song is resampled to 96 kHz as set in Settings, so the samples are changed. The device still runs at 44.1 kHz in exclusive mode.",
+   "song": [
+    44100,
+    2,
+    16,
+    false,
+    false
+   ]
+  },
+  {
+   "access": "wasapi",
+   "device": "",
+   "eq_on": true,
+   "modes": [
+    [
+     "i16",
+     44100,
+     44100,
+     2
+    ]
+   ],
+   "more": [],
+   "off": "Off",
+   "out": "No: The equalizer is on, so the samples are changed. The device still runs at 44.1 kHz in exclusive mode.",
+   "song": [
+    44100,
+    2,
+    16,
+    false,
+    false
+   ]
+  },
+  {
+   "access": "wasapi",
+   "device": "",
+   "eq_on": true,
+   "modes": [
+    [
+     "i16",
+     44100,
+     44100,
+     2
+    ]
+   ],
+   "more": [
+    "ReplayGain is on, so the samples are changed."
+   ],
+   "off": "Off",
+   "out": "No: The equalizer is on, so the samples are changed. ReplayGain is on, so the samples are changed. The device still runs at 44.1 kHz in exclusive mode.",
+   "song": [
+    44100,
+    2,
+    16,
+    false,
+    false
+   ]
+  },
+  {
+   "access": "wasapi",
+   "device": "",
+   "eq_on": true,
+   "modes": [
+    [
+     "i16",
+     44100,
+     44100,
+     2
+    ]
+   ],
+   "more": [
+    "",
+    "The song is resampled to 96 kHz as set in Settings, so the samples are changed."
+   ],
+   "off": "Off",
+   "out": "No: The equalizer is on, so the samples are changed. The song is resampled to 96 kHz as set in Settings, so the samples are changed. The device still runs at 44.1 kHz in exclusive mode.",
+   "song": [
+    44100,
+    2,
+    16,
+    false,
+    false
+   ]
+  },
+  {
+   "access": "wasapi",
+   "device": "",
+   "eq_on": true,
+   "modes": [
+    [
+     "i16",
+     44100,
+     44100,
+     2
+    ]
+   ],
+   "more": [
+    "ReplayGain is on, so the samples are changed.",
+    "The song is resampled to 96 kHz as set in Settings, so the samples are changed."
+   ],
+   "off": "Off",
+   "out": "No: The equalizer is on, so the samples are changed. ReplayGain is on, so the samples are changed. The song is resampled to 96 kHz as set in Settings, so the samples are changed. The device still runs at 44.1 kHz in exclusive mode.",
+   "song": [
+    44100,
+    2,
+    16,
+    false,
+    false
+   ]
+  },
+  {
+   "access": "alsa",
+   "device": "hw:0",
+   "eq_on": false,
+   "modes": [
+    [
+     "i32",
+     96000,
+     96000,
+     2
+    ]
+   ],
+   "more": [],
+   "off": "Off",
+   "out": "Yes: 24-bit, 96 kHz, ALSA hardware device hw:0",
+   "song": [
+    96000,
+    2,
+    24,
+    false,
+    false
+   ]
+  },
+  {
+   "access": "alsa",
+   "device": "hw:0",
+   "eq_on": false,
+   "modes": [
+    [
+     "i32",
+     96000,
+     96000,
+     2
+    ]
+   ],
+   "more": [
+    "ReplayGain is on, so the samples are changed."
+   ],
+   "off": "Off",
+   "out": "No: ReplayGain is on, so the samples are changed. The ALSA hardware device hw:0 still runs at 96 kHz.",
+   "song": [
+    96000,
+    2,
+    24,
+    false,
+    false
+   ]
+  },
+  {
+   "access": "alsa",
+   "device": "hw:0",
+   "eq_on": false,
+   "modes": [
+    [
+     "i32",
+     96000,
+     96000,
+     2
+    ]
+   ],
+   "more": [
+    "",
+    ""
+   ],
+   "off": "Off",
+   "out": "Yes: 24-bit, 96 kHz, ALSA hardware device hw:0",
+   "song": [
+    96000,
+    2,
+    24,
+    false,
+    false
+   ]
+  },
+  {
+   "access": "alsa",
+   "device": "hw:0",
+   "eq_on": false,
+   "modes": [
+    [
+     "i32",
+     96000,
+     96000,
+     2
+    ]
+   ],
+   "more": [
+    "ReplayGain is on, so the samples are changed.",
+    "The song is resampled to 96 kHz as set in Settings, so the samples are changed."
+   ],
+   "off": "Off",
+   "out": "No: ReplayGain is on, so the samples are changed. The song is resampled to 96 kHz as set in Settings, so the samples are changed. The ALSA hardware device hw:0 still runs at 96 kHz.",
+   "song": [
+    96000,
+    2,
+    24,
+    false,
+    false
+   ]
+  },
+  {
+   "access": "alsa",
+   "device": "hw:0",
+   "eq_on": true,
+   "modes": [
+    [
+     "i32",
+     96000,
+     96000,
+     2
+    ]
+   ],
+   "more": [],
+   "off": "Off",
+   "out": "No: The equalizer is on, so the samples are changed. The ALSA hardware device hw:0 still runs at 96 kHz.",
+   "song": [
+    96000,
+    2,
+    24,
+    false,
+    false
+   ]
+  },
+  {
+   "access": "alsa",
+   "device": "hw:0",
+   "eq_on": true,
+   "modes": [
+    [
+     "i32",
+     96000,
+     96000,
+     2
+    ]
+   ],
+   "more": [
+    "ReplayGain is on, so the samples are changed."
+   ],
+   "off": "Off",
+   "out": "No: The equalizer is on, so the samples are changed. ReplayGain is on, so the samples are changed. The ALSA hardware device hw:0 still runs at 96 kHz.",
+   "song": [
+    96000,
+    2,
+    24,
+    false,
+    false
+   ]
+  },
+  {
+   "access": "alsa",
+   "device": "hw:0",
+   "eq_on": true,
+   "modes": [
+    [
+     "i32",
+     96000,
+     96000,
+     2
+    ]
+   ],
+   "more": [
+    "",
+    ""
+   ],
+   "off": "Off",
+   "out": "No: The equalizer is on, so the samples are changed. The ALSA hardware device hw:0 still runs at 96 kHz.",
+   "song": [
+    96000,
+    2,
+    24,
+    false,
+    false
+   ]
+  },
+  {
+   "access": "alsa",
+   "device": "hw:0",
+   "eq_on": true,
+   "modes": [
+    [
+     "i32",
+     96000,
+     96000,
+     2
+    ]
+   ],
+   "more": [
+    "ReplayGain is on, so the samples are changed.",
+    "The song is resampled to 96 kHz as set in Settings, so the samples are changed."
+   ],
+   "off": "Off",
+   "out": "No: The equalizer is on, so the samples are changed. ReplayGain is on, so the samples are changed. The song is resampled to 96 kHz as set in Settings, so the samples are changed. The ALSA hardware device hw:0 still runs at 96 kHz.",
+   "song": [
+    96000,
+    2,
+    24,
+    false,
+    false
+   ]
+  },
+  {
+   "access": "direct",
+   "device": "Test output",
+   "eq_on": false,
+   "modes": [
+    [
+     "i16",
+     48000,
+     48000,
+     2
+    ]
+   ],
+   "more": [],
+   "off": "Off",
+   "out": "No: The device cannot play 96 kHz, so the song is resampled to 48 kHz. The device has no 24-bit format, so the samples are converted.",
+   "song": [
+    96000,
+    2,
+    24,
+    false,
+    false
+   ]
+  },
+  {
+   "access": "direct",
+   "device": "Test output",
+   "eq_on": false,
+   "modes": [
+    [
+     "i16",
+     48000,
+     48000,
+     2
+    ]
+   ],
+   "more": [
+    "ReplayGain is on, so the samples are changed."
+   ],
+   "off": "Off",
+   "out": "No: The device cannot play 96 kHz, so the song is resampled to 48 kHz. The device has no 24-bit format, so the samples are converted. ReplayGain is on, so the samples are changed.",
+   "song": [
+    96000,
+    2,
+    24,
+    false,
+    false
+   ]
+  },
+  {
+   "access": "direct",
+   "device": "Test output",
+   "eq_on": false,
+   "modes": [
+    [
+     "i16",
+     48000,
+     48000,
+     2
+    ]
+   ],
+   "more": [
+    "",
+    ""
+   ],
+   "off": "Off",
+   "out": "No: The device cannot play 96 kHz, so the song is resampled to 48 kHz. The device has no 24-bit format, so the samples are converted.",
+   "song": [
+    96000,
+    2,
+    24,
+    false,
+    false
+   ]
+  },
+  {
+   "access": "direct",
+   "device": "Test output",
+   "eq_on": false,
+   "modes": [
+    [
+     "i16",
+     48000,
+     48000,
+     2
+    ]
+   ],
+   "more": [
+    "ReplayGain is on, so the samples are changed.",
+    "The song is resampled to 96 kHz as set in Settings, so the samples are changed."
+   ],
+   "off": "Off",
+   "out": "No: The device cannot play 96 kHz, so the song is resampled to 48 kHz. The device has no 24-bit format, so the samples are converted. ReplayGain is on, so the samples are changed. The song is resampled to 96 kHz as set in Settings, so the samples are changed.",
+   "song": [
+    96000,
+    2,
+    24,
+    false,
+    false
+   ]
+  },
+  {
+   "access": "direct",
+   "device": "Test output",
+   "eq_on": true,
+   "modes": [
+    [
+     "i16",
+     48000,
+     48000,
+     2
+    ]
+   ],
+   "more": [],
+   "off": "Off",
+   "out": "No: The device cannot play 96 kHz, so the song is resampled to 48 kHz. The device has no 24-bit format, so the samples are converted. The equalizer is on, so the samples are changed.",
+   "song": [
+    96000,
+    2,
+    24,
+    false,
+    false
+   ]
+  },
+  {
+   "access": "direct",
+   "device": "Test output",
+   "eq_on": true,
+   "modes": [
+    [
+     "i16",
+     48000,
+     48000,
+     2
+    ]
+   ],
+   "more": [
+    "ReplayGain is on, so the samples are changed."
+   ],
+   "off": "Off",
+   "out": "No: The device cannot play 96 kHz, so the song is resampled to 48 kHz. The device has no 24-bit format, so the samples are converted. The equalizer is on, so the samples are changed. ReplayGain is on, so the samples are changed.",
+   "song": [
+    96000,
+    2,
+    24,
+    false,
+    false
+   ]
+  },
+  {
+   "access": "direct",
+   "device": "Test output",
+   "eq_on": true,
+   "modes": [
+    [
+     "i16",
+     48000,
+     48000,
+     2
+    ]
+   ],
+   "more": [
+    "",
+    ""
+   ],
+   "off": "Off",
+   "out": "No: The device cannot play 96 kHz, so the song is resampled to 48 kHz. The device has no 24-bit format, so the samples are converted. The equalizer is on, so the samples are changed.",
+   "song": [
+    96000,
+    2,
+    24,
+    false,
+    false
+   ]
+  },
+  {
+   "access": "direct",
+   "device": "Test output",
+   "eq_on": true,
+   "modes": [
+    [
+     "i16",
+     48000,
+     48000,
+     2
+    ]
+   ],
+   "more": [
+    "ReplayGain is on, so the samples are changed.",
+    "The song is resampled to 96 kHz as set in Settings, so the samples are changed."
+   ],
+   "off": "Off",
+   "out": "No: The device cannot play 96 kHz, so the song is resampled to 48 kHz. The device has no 24-bit format, so the samples are converted. The equalizer is on, so the samples are changed. ReplayGain is on, so the samples are changed. The song is resampled to 96 kHz as set in Settings, so the samples are changed.",
+   "song": [
+    96000,
+    2,
+    24,
+    false,
+    false
+   ]
+  },
+  {
+   "access": "coreaudio",
+   "device": "",
+   "eq_on": false,
+   "modes": [
+    [
+     "f32",
+     44100,
+     192000,
+     0
+    ]
+   ],
+   "more": [],
+   "off": "Off",
+   "out": "Yes (decoded lossy audio): 32-bit float, 44.1 kHz, the device runs at 44.1 kHz (CoreAudio)",
+   "song": [
+    44100,
+    2,
+    0,
+    false,
+    true
+   ]
+  },
+  {
+   "access": "coreaudio",
+   "device": "",
+   "eq_on": false,
+   "modes": [
+    [
+     "f32",
+     44100,
+     192000,
+     0
+    ]
+   ],
+   "more": [
+    "ReplayGain is on, so the samples are changed."
+   ],
+   "off": "Off",
+   "out": "No: ReplayGain is on, so the samples are changed. The device still runs at 44.1 kHz (CoreAudio). The song is decoded from a lossy format, so it is played as decoded.",
+   "song": [
+    44100,
+    2,
+    0,
+    false,
+    true
+   ]
+  },
+  {
+   "access": "coreaudio",
+   "device": "",
+   "eq_on": false,
+   "modes": [
+    [
+     "f32",
+     44100,
+     192000,
+     0
+    ]
+   ],
+   "more": [
+    "",
+    "The song is resampled to 96 kHz as set in Settings, so the samples are changed."
+   ],
+   "off": "Off",
+   "out": "No: The song is resampled to 96 kHz as set in Settings, so the samples are changed. The device still runs at 44.1 kHz (CoreAudio). The song is decoded from a lossy format, so it is played as decoded.",
+   "song": [
+    44100,
+    2,
+    0,
+    false,
+    true
+   ]
+  },
+  {
+   "access": "coreaudio",
+   "device": "",
+   "eq_on": false,
+   "modes": [
+    [
+     "f32",
+     44100,
+     192000,
+     0
+    ]
+   ],
+   "more": [
+    "ReplayGain is on, so the samples are changed.",
+    "The song is resampled to 96 kHz as set in Settings, so the samples are changed."
+   ],
+   "off": "Off",
+   "out": "No: ReplayGain is on, so the samples are changed. The song is resampled to 96 kHz as set in Settings, so the samples are changed. The device still runs at 44.1 kHz (CoreAudio). The song is decoded from a lossy format, so it is played as decoded.",
+   "song": [
+    44100,
+    2,
+    0,
+    false,
+    true
+   ]
+  },
+  {
+   "access": "coreaudio",
+   "device": "",
+   "eq_on": true,
+   "modes": [
+    [
+     "f32",
+     44100,
+     192000,
+     0
+    ]
+   ],
+   "more": [],
+   "off": "Off",
+   "out": "No: The equalizer is on, so the samples are changed. The device still runs at 44.1 kHz (CoreAudio). The song is decoded from a lossy format, so it is played as decoded.",
+   "song": [
+    44100,
+    2,
+    0,
+    false,
+    true
+   ]
+  },
+  {
+   "access": "coreaudio",
+   "device": "",
+   "eq_on": true,
+   "modes": [
+    [
+     "f32",
+     44100,
+     192000,
+     0
+    ]
+   ],
+   "more": [
+    "ReplayGain is on, so the samples are changed."
+   ],
+   "off": "Off",
+   "out": "No: The equalizer is on, so the samples are changed. ReplayGain is on, so the samples are changed. The device still runs at 44.1 kHz (CoreAudio). The song is decoded from a lossy format, so it is played as decoded.",
+   "song": [
+    44100,
+    2,
+    0,
+    false,
+    true
+   ]
+  },
+  {
+   "access": "coreaudio",
+   "device": "",
+   "eq_on": true,
+   "modes": [
+    [
+     "f32",
+     44100,
+     192000,
+     0
+    ]
+   ],
+   "more": [
+    "",
+    "The song is resampled to 96 kHz as set in Settings, so the samples are changed."
+   ],
+   "off": "Off",
+   "out": "No: The equalizer is on, so the samples are changed. The song is resampled to 96 kHz as set in Settings, so the samples are changed. The device still runs at 44.1 kHz (CoreAudio). The song is decoded from a lossy format, so it is played as decoded.",
+   "song": [
+    44100,
+    2,
+    0,
+    false,
+    true
+   ]
+  },
+  {
+   "access": "coreaudio",
+   "device": "",
+   "eq_on": true,
+   "modes": [
+    [
+     "f32",
+     44100,
+     192000,
+     0
+    ]
+   ],
+   "more": [
+    "ReplayGain is on, so the samples are changed.",
+    "The song is resampled to 96 kHz as set in Settings, so the samples are changed."
+   ],
+   "off": "Off",
+   "out": "No: The equalizer is on, so the samples are changed. ReplayGain is on, so the samples are changed. The song is resampled to 96 kHz as set in Settings, so the samples are changed. The device still runs at 44.1 kHz (CoreAudio). The song is decoded from a lossy format, so it is played as decoded.",
+   "song": [
+    44100,
+    2,
+    0,
+    false,
+    true
+   ]
+  }
+ ],
+ "usable": [
+  [
+   0,
+   [],
+   false
+  ],
+  [
+   0,
+   [
+    0
+   ],
+   false
+  ],
+  [
+   0,
+   [
+    44100,
+    48000
+   ],
+   false
+  ],
+  [
+   0,
+   [
+    96000
+   ],
+   false
+  ],
+  [
+   0,
+   [
+    48000,
+    0
+   ],
+   false
+  ],
+  [
+   44100,
+   [],
+   true
+  ],
+  [
+   44100,
+   [
+    0
+   ],
+   true
+  ],
+  [
+   44100,
+   [
+    44100,
+    48000
+   ],
+   true
+  ],
+  [
+   44100,
+   [
+    96000
+   ],
+   false
+  ],
+  [
+   44100,
+   [
+    48000,
+    0
+   ],
+   true
+  ],
+  [
+   96000,
+   [],
+   true
+  ],
+  [
+   96000,
+   [
+    0
+   ],
+   true
+  ],
+  [
+   96000,
+   [
+    44100,
+    48000
+   ],
+   false
+  ],
+  [
+   96000,
+   [
+    96000
+   ],
+   true
+  ],
+  [
+   96000,
+   [
+    48000,
+    0
+   ],
+   true
+  ]
+ ],
+ "wanted": [
+  [
+   "32-bit float",
+   "f32"
+  ],
+  [
+   "16-bit",
+   "i16"
+  ],
+  [
+   "24-bit",
+   "i24"
+  ],
+  [
+   "32-bit",
+   "i32"
+  ],
+  [
+   "",
+   "f32"
+  ],
+  [
+   "64-bit",
+   "f32"
+  ]
+ ]
+}

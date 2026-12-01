@@ -1,0 +1,599 @@
+//! A layout of your own (2.5, `docs/player-spec.md` item 11e), the port of
+//! `realhires/layout.py`: which entries the sidebar and the Library page show and in
+//! which order, the sidebar on the left or the right and its width, the playback bar at
+//! the top or the bottom, Now Playing's cover on the left or the right, comfortable or
+//! compact rows in song lists, and the page the app starts on.
+//!
+//! Kept in `player.json` as `layout` (`PlayerState::layout`), exported and imported as a
+//! file of the format `universal-music-player-layout`.  Checked against Python's answers
+//! in `tests/python_layout.json` (`rust/tools/gen_layout_vectors.py`, `layout_vectors.rs`).
+//!
+//! An entry the layout does not know (a newer version's, a new playlist or tab) is shown
+//! after the entry that comes before it by default (`arrange()`), so nothing can disappear
+//! by an update; Library and Settings always stay in the sidebar.
+
+use std::collections::HashSet;
+use std::path::{Path, PathBuf};
+
+use crate::json::{self, Obj, Style, Value};
+
+pub const FORMAT: &str = "universal-music-player-layout";
+pub const VERSION: i64 = 1;
+pub const MAX_FILE_BYTES: u64 = 64 * 1024;
+/// keys kept per list
+pub const MAX_ENTRIES: usize = 500;
+/// characters of a key
+pub const MAX_KEY: usize = 300;
+
+pub const SIDEBAR_WIDTH: i64 = 220;
+pub const SIDEBAR_MIN_WIDTH: i64 = 180;
+pub const SIDEBAR_MAX_WIDTH: i64 = 360;
+
+pub const SIDES: [&str; 2] = ["left", "right"];
+pub const BAR_PLACES: [&str; 2] = ["top", "bottom"];
+pub const COVER_SIDES: [&str; 2] = ["left", "right"];
+pub const ROW_SIZES: [&str; 2] = ["comfortable", "compact"];
+pub const START_LIBRARY: &str = "library";
+pub const START_LAST: &str = "last";
+
+/// The choices as the apps show them (English; translated by the apps).
+pub const SIDE_LABELS: [(&str, &str); 2] = [("left", "On the left"), ("right", "On the right")];
+pub const BAR_LABELS: [(&str, &str); 2] = [("top", "At the top"), ("bottom", "At the bottom")];
+pub const COVER_LABELS: [(&str, &str); 2] = [("left", "On the left"), ("right", "On the right")];
+pub const ROW_LABELS: [(&str, &str); 2] = [("comfortable", "Comfortable"), ("compact", "Compact")];
+pub const START_LAST_LABEL: &str = "The page that was open last";
+
+/// The sidebar's entries in their default order: (key, English name). "head:" keys are
+/// the headings; the user's playlists come before New Playlist…, the tabs before New Tab….
+pub const SIDEBAR: [(&str, &str); 23] = [
+    ("library", "Library"),
+    ("head:library", "Library"),
+    ("songs", "All Songs"),
+    ("folders", "Folders"),
+    ("albums", "Albums"),
+    ("artists", "Artists"),
+    ("album_artists", "Album Artists"),
+    ("genres", "Genres"),
+    ("years", "Years"),
+    ("composers", "Composers"),
+    ("moods", "Moods"),
+    ("head:playlists", "Playlists"),
+    ("playlists", "Playlists"),
+    ("foryou", "For You"),
+    ("liked", "Liked Songs"),
+    ("disliked", "Disliked Songs"),
+    ("new_playlist", "New Playlist…"),
+    ("head:tabs", "Tabs"),
+    ("new_tab", "New Tab…"),
+    ("head:history", "History"),
+    ("played", "Recently Played"),
+    ("recent", "Recently Added"),
+    ("stats", "Your Stats"),
+];
+/// At the bottom of the sidebar, always in this order.
+pub const FOOT: [(&str, &str); 2] = [("quality", "Quality Check"), ("settings", "Settings")];
+/// Never hidden.
+pub const ALWAYS: [&str; 2] = ["library", "settings"];
+/// The Library page's entries (the tabs come after them).
+pub const LIBRARY: [(&str, &str); 16] = [
+    ("songs", "All Songs"),
+    ("folders", "Folders"),
+    ("albums", "Albums"),
+    ("artists", "Artists"),
+    ("album_artists", "Album Artists"),
+    ("genres", "Genres"),
+    ("years", "Years"),
+    ("composers", "Composers"),
+    ("moods", "Moods"),
+    ("playlists", "Playlists"),
+    ("foryou", "For You"),
+    ("liked", "Liked Songs"),
+    ("disliked", "Disliked Songs"),
+    ("played", "Recently Played"),
+    ("recent", "Recently Added"),
+    ("stats", "Your Stats"),
+];
+pub const PLAYLIST_PREFIX: &str = "playlist:";
+pub const TAB_PREFIX: &str = "tab:";
+pub const HEAD_PREFIX: &str = "head:";
+const ACTIONS: [&str; 2] = ["new_playlist", "new_tab"];
+
+/// The keys of the layout, in the order it is written.
+pub const KEYS: [&str; 10] = [
+    "sidebar_order",
+    "sidebar_hidden",
+    "sidebar_side",
+    "sidebar_width",
+    "bar",
+    "library_order",
+    "library_hidden",
+    "cover",
+    "rows",
+    "start",
+];
+
+pub const NOT_A_LAYOUT: &str = "This file is not a layout of Universal Music Player.";
+pub const UNKNOWN_VERSION: &str = "This layout has a format version that Universal Music Player does not know.";
+pub const NEWER_VERSION: &str = "This layout was made by a newer version of Universal Music Player. Update the app to use it.";
+pub const TOO_LARGE: &str = "The file is larger than 64 KB, which no layout is.";
+pub const UNREADABLE: &str = "The file could not be read.";
+pub const FIXED_MESSAGES: [&str; 5] = [NOT_A_LAYOUT, UNKNOWN_VERSION, NEWER_VERSION, TOO_LARGE, UNREADABLE];
+
+/// A file that is not a layout, or that cannot be read or written; the text says why.
+#[derive(Clone, Debug, PartialEq)]
+pub struct LayoutError(pub String);
+
+impl std::fmt::Display for LayoutError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+
+impl std::error::Error for LayoutError {}
+
+/// The sidebar's list or the Library page's.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Part {
+    Sidebar,
+    Library,
+}
+
+impl Part {
+    pub fn from_name(name: &str) -> Option<Part> {
+        match name {
+            "sidebar" => Some(Part::Sidebar),
+            "library" => Some(Part::Library),
+            _ => None,
+        }
+    }
+}
+
+/// A layout, always clean (`from_json()` and every change clean it).
+#[derive(Clone, Debug, PartialEq)]
+pub struct Layout {
+    pub sidebar_order: Vec<String>,
+    pub sidebar_hidden: Vec<String>,
+    pub sidebar_side: String,
+    pub sidebar_width: i64,
+    pub bar: String,
+    pub library_order: Vec<String>,
+    pub library_hidden: Vec<String>,
+    pub cover: String,
+    pub rows: String,
+    pub start: String,
+}
+
+impl Default for Layout {
+    fn default() -> Self {
+        Layout {
+            sidebar_order: vec![],
+            sidebar_hidden: vec![],
+            sidebar_side: SIDES[0].into(),
+            sidebar_width: SIDEBAR_WIDTH,
+            bar: BAR_PLACES[0].into(),
+            library_order: vec![],
+            library_hidden: vec![],
+            cover: COVER_SIDES[0].into(),
+            rows: ROW_SIZES[0].into(),
+            start: START_LIBRARY.into(),
+        }
+    }
+}
+
+// ------------------------------------------------------------------ keys ---
+
+fn dynamic(key: &str) -> bool {
+    [PLAYLIST_PREFIX, TAB_PREFIX].iter().any(|p| key.starts_with(p) && key.len() > p.len())
+}
+
+fn sized(key: &str) -> bool {
+    let n = key.chars().count();
+    n > 0 && n <= MAX_KEY
+}
+
+pub fn is_heading(key: &str) -> bool {
+    key.starts_with(HEAD_PREFIX)
+}
+
+/// A key of the sidebar's list (its scrolling part: everything but Quality Check and Settings).
+pub fn sidebar_key(key: &str) -> bool {
+    sized(key) && (SIDEBAR.iter().any(|(k, _)| *k == key) || dynamic(key))
+}
+
+/// A key of the Library page's list.
+pub fn library_key(key: &str) -> bool {
+    sized(key) && (LIBRARY.iter().any(|(k, _)| *k == key) || (key.starts_with(TAB_PREFIX) && key.len() > TAB_PREFIX.len()))
+}
+
+/// An entry that is a page (one the app can start on): the sidebar's entries but the
+/// headings and New Playlist… / New Tab…, and Quality Check (not Settings).
+pub fn page_key(key: &str) -> bool {
+    (sidebar_key(key) && !is_heading(key) && !ACTIONS.contains(&key)) || key == "quality"
+}
+
+/// The English name of a fixed entry or heading ("" for a playlist or a tab).
+pub fn entry_name(key: &str) -> &'static str {
+    LIBRARY.iter().chain(SIDEBAR.iter()).chain(FOOT.iter()).rev().find(|(k, _)| *k == key).map(|(_, n)| *n).unwrap_or("")
+}
+
+fn dedup(keys: impl IntoIterator<Item = String>) -> Vec<String> {
+    let mut seen = HashSet::new();
+    keys.into_iter().filter(|k| seen.insert(k.clone())).collect()
+}
+
+/// Every entry of the sidebar's list in its default order, with the user's playlists
+/// (their ids) and tabs (their names).
+pub fn sidebar_entries<P: AsRef<str>, T: AsRef<str>>(playlists: &[P], tabs: &[T]) -> Vec<String> {
+    let mut out = vec![];
+    for (key, _) in SIDEBAR {
+        if key == "new_playlist" {
+            out.extend(playlists.iter().map(|p| p.as_ref()).filter(|p| !p.is_empty()).map(|p| format!("{PLAYLIST_PREFIX}{p}")));
+        }
+        if key == "new_tab" {
+            out.extend(tabs.iter().map(|t| t.as_ref()).filter(|t| !t.is_empty()).map(|t| format!("{TAB_PREFIX}{t}")));
+        }
+        out.push(key.to_string());
+    }
+    dedup(out)
+}
+
+/// Every entry of the Library page in its default order: the sixteen, then the tabs.
+pub fn library_entries<T: AsRef<str>>(tabs: &[T]) -> Vec<String> {
+    let out = LIBRARY
+        .iter()
+        .map(|(k, _)| k.to_string())
+        .chain(tabs.iter().map(|t| t.as_ref()).filter(|t| !t.is_empty()).map(|t| format!("{TAB_PREFIX}{t}")));
+    dedup(out)
+}
+
+// ---------------------------------------------------------------- values ---
+
+fn keys_of(value: Option<&Value>, valid: impl Fn(&str) -> bool) -> Vec<String> {
+    let Some(Value::Array(items)) = value else { return vec![] };
+    let mut out = dedup(items.iter().filter_map(Value::as_str).filter(|k| valid(k)).map(str::to_string));
+    out.truncate(MAX_ENTRIES);
+    out
+}
+
+fn sorted(mut v: Vec<String>) -> Vec<String> {
+    v.sort();
+    v
+}
+
+/// The sidebar's width: a number of pixels (rounded, half to even) within
+/// SIDEBAR_MIN_WIDTH..SIDEBAR_MAX_WIDTH; anything else gives the default.
+pub fn clean_width(value: Option<&Value>) -> i64 {
+    let w = match value {
+        Some(Value::Int(i)) => *i,
+        Some(Value::Float(f)) if f.is_finite() => f.round_ties_even() as i64,
+        _ => return SIDEBAR_WIDTH,
+    };
+    w.clamp(SIDEBAR_MIN_WIDTH, SIDEBAR_MAX_WIDTH)
+}
+
+fn choice(value: Option<&Value>, choices: &[&str]) -> String {
+    value.and_then(Value::as_str).filter(|v| choices.contains(v)).unwrap_or(choices[0]).to_string()
+}
+
+/// The start page: "library", "last" or an entry that is a page.
+pub fn clean_start(value: Option<&Value>) -> String {
+    match value.and_then(Value::as_str) {
+        Some(v) if v == START_LAST || page_key(v) => v.to_string(),
+        _ => START_LIBRARY.to_string(),
+    }
+}
+
+/// The page open last as it is kept in player.json ("" when it is not a page).
+pub fn clean_last(value: Option<&Value>) -> String {
+    value.and_then(Value::as_str).filter(|v| page_key(v)).unwrap_or("").to_string()
+}
+
+fn strings(v: &[String]) -> Value {
+    Value::Array(v.iter().cloned().map(Value::Str).collect())
+}
+
+impl Layout {
+    /// The layout of `data`, with unknown keys and values dropped and the defaults filled in.
+    pub fn from_json(data: &Value) -> Layout {
+        let d = |k: &str| data.get(k);
+        Layout {
+            sidebar_order: keys_of(d("sidebar_order"), sidebar_key),
+            sidebar_hidden: sorted(keys_of(d("sidebar_hidden"), |k| (sidebar_key(k) || k == "quality") && !ALWAYS.contains(&k))),
+            sidebar_side: choice(d("sidebar_side"), &SIDES),
+            sidebar_width: clean_width(d("sidebar_width")),
+            bar: choice(d("bar"), &BAR_PLACES),
+            library_order: keys_of(d("library_order"), library_key),
+            library_hidden: sorted(keys_of(d("library_hidden"), library_key)),
+            cover: choice(d("cover"), &COVER_SIDES),
+            rows: choice(d("rows"), &ROW_SIZES),
+            start: clean_start(d("start")),
+        }
+    }
+
+    pub fn to_json(&self) -> Value {
+        Obj::new()
+            .put("sidebar_order", strings(&self.sidebar_order))
+            .put("sidebar_hidden", strings(&self.sidebar_hidden))
+            .put("sidebar_side", self.sidebar_side.as_str())
+            .put("sidebar_width", Value::Int(self.sidebar_width))
+            .put("bar", self.bar.as_str())
+            .put("library_order", strings(&self.library_order))
+            .put("library_hidden", strings(&self.library_hidden))
+            .put("cover", self.cover.as_str())
+            .put("rows", self.rows.as_str())
+            .put("start", self.start.as_str())
+            .build()
+    }
+
+    /// The same layout cleaned again (after a field was set by hand).
+    pub fn cleaned(&self) -> Layout {
+        Layout::from_json(&self.to_json())
+    }
+
+    pub fn is_default(&self) -> bool {
+        self.cleaned() == Layout::default()
+    }
+
+    pub fn sidebar_right(&self) -> bool {
+        self.sidebar_side == "right"
+    }
+
+    pub fn bar_bottom(&self) -> bool {
+        self.bar == "bottom"
+    }
+
+    pub fn cover_right(&self) -> bool {
+        self.cover == "right"
+    }
+
+    pub fn compact(&self) -> bool {
+        self.rows == "compact"
+    }
+
+    fn lists(&self, part: Part) -> (&Vec<String>, &Vec<String>) {
+        match part {
+            Part::Sidebar => (&self.sidebar_order, &self.sidebar_hidden),
+            Part::Library => (&self.library_order, &self.library_hidden),
+        }
+    }
+
+    fn lists_mut(&mut self, part: Part) -> (&mut Vec<String>, &mut Vec<String>) {
+        match part {
+            Part::Sidebar => (&mut self.sidebar_order, &mut self.sidebar_hidden),
+            Part::Library => (&mut self.library_order, &mut self.library_hidden),
+        }
+    }
+}
+
+// -------------------------------------------------------- the merge rule ---
+
+/// The entries of `available` (in their default order) as `order` arranges them: those it
+/// names in its order; each one it does not name (a newer version's entry, a new playlist or
+/// tab) right after the entry that comes before it by default, at the start when none does.
+/// Keys of `order` that are not available are left out.
+pub fn arrange<O: AsRef<str>, A: AsRef<str>>(order: &[O], available: &[A]) -> Vec<String> {
+    let avail = dedup(available.iter().map(|k| k.as_ref().to_string()));
+    let have: HashSet<&str> = avail.iter().map(String::as_str).collect();
+    let mut out: Vec<String> = dedup(order.iter().map(|k| k.as_ref().to_string())).into_iter().filter(|k| have.contains(k.as_str())).collect();
+    let known: HashSet<String> = out.iter().cloned().collect();
+    let mut anchor: Option<&str> = None;
+    for k in &avail {
+        if !known.contains(k) {
+            let at = anchor.and_then(|a| out.iter().position(|x| x == a)).map(|i| i + 1).unwrap_or(0);
+            out.insert(at, k.clone());
+        }
+        anchor = Some(k);
+    }
+    out
+}
+
+/// Every entry of a list as it is arranged, with whether it is shown (the Customize Layout lists).
+pub fn rows<A: AsRef<str>>(layout: &Layout, part: Part, available: &[A]) -> Vec<(String, bool)> {
+    let (order, hidden) = layout.lists(part);
+    arrange(order, available)
+        .into_iter()
+        .map(|k| {
+            let on = ALWAYS.contains(&k.as_str()) || !hidden.contains(&k);
+            (k, on)
+        })
+        .collect()
+}
+
+/// The keys the sidebar's list shows, in order; a heading with no shown entry under it
+/// (before the next heading) is left out.
+pub fn shown_sidebar<A: AsRef<str>>(layout: &Layout, available: &[A]) -> Vec<String> {
+    let keys: Vec<String> = rows(layout, Part::Sidebar, available).into_iter().filter(|(_, on)| *on).map(|(k, _)| k).collect();
+    keys.iter()
+        .enumerate()
+        .filter(|(i, k)| !is_heading(k) || keys.get(i + 1).is_some_and(|n| !is_heading(n)))
+        .map(|(_, k)| k.clone())
+        .collect()
+}
+
+/// The entries at the bottom of the sidebar: Quality Check (unless hidden) and Settings.
+pub fn shown_foot(layout: &Layout) -> Vec<&'static str> {
+    FOOT.iter().map(|(k, _)| *k).filter(|k| ALWAYS.contains(k) || !layout.sidebar_hidden.iter().any(|h| h == k)).collect()
+}
+
+/// The keys the Library page shows, in order.
+pub fn shown_library<A: AsRef<str>>(layout: &Layout, available: &[A]) -> Vec<String> {
+    rows(layout, Part::Library, available).into_iter().filter(|(_, on)| *on).map(|(k, _)| k).collect()
+}
+
+// --------------------------------------------------------------- changes ---
+
+pub fn set_order<K: AsRef<str>>(layout: &Layout, part: Part, keys: &[K]) -> Layout {
+    let mut lay = layout.clone();
+    *lay.lists_mut(part).0 = keys.iter().map(|k| k.as_ref().to_string()).collect();
+    lay.cleaned()
+}
+
+/// Up (-1) or Down (+1) in the arranged list; the whole list is kept as the order.
+pub fn move_entry<A: AsRef<str>>(layout: &Layout, part: Part, available: &[A], key: &str, delta: i64) -> Layout {
+    let mut keys = arrange(layout.lists(part).0, available);
+    let Some(i) = keys.iter().position(|k| k == key) else { return layout.cleaned() };
+    let j = (i as i64 + delta).clamp(0, keys.len() as i64 - 1) as usize;
+    let k = keys.remove(i);
+    keys.insert(j, k);
+    set_order(layout, part, &keys)
+}
+
+/// Drag: the entry gets the place `index` in the arranged list (its index after the move).
+pub fn move_to<A: AsRef<str>>(layout: &Layout, part: Part, available: &[A], key: &str, index: i64) -> Layout {
+    let mut keys = arrange(layout.lists(part).0, available);
+    let Some(i) = keys.iter().position(|k| k == key) else { return layout.cleaned() };
+    let k = keys.remove(i);
+    let at = index.clamp(0, keys.len() as i64) as usize;
+    keys.insert(at, k);
+    set_order(layout, part, &keys)
+}
+
+/// Show or hide an entry (Library and Settings stay).
+pub fn set_shown(layout: &Layout, part: Part, key: &str, shown: bool) -> Layout {
+    let mut lay = layout.clone();
+    let hidden = lay.lists_mut(part).1;
+    hidden.retain(|k| k != key);
+    if !shown {
+        hidden.push(key.to_string());
+    }
+    lay.cleaned()
+}
+
+/// One of the choices: sidebar_side, sidebar_width, bar, cover, rows or start (None for another name).
+pub fn set_value(layout: &Layout, name: &str, value: &Value) -> Option<Layout> {
+    if !["sidebar_side", "sidebar_width", "bar", "cover", "rows", "start"].contains(&name) {
+        return None;
+    }
+    let Value::Object(mut items) = layout.to_json() else { unreachable!() };
+    for (k, v) in items.iter_mut() {
+        if k == name {
+            *v = value.clone();
+        }
+    }
+    Some(Layout::from_json(&Value::Object(items)))
+}
+
+/// A tab was renamed: its place, whether it is shown, and the start page follow it.
+pub fn rename_tab(layout: &Layout, old: &str, new: &str) -> Layout {
+    let mut lay = layout.clone();
+    if old.is_empty() || new.is_empty() || old == new {
+        return lay.cleaned();
+    }
+    let (a, b) = (format!("{TAB_PREFIX}{old}"), format!("{TAB_PREFIX}{new}"));
+    let swap = |keys: &mut Vec<String>| {
+        *keys = keys.iter().filter(|k| **k != b).map(|k| if *k == a { b.clone() } else { k.clone() }).collect();
+    };
+    swap(&mut lay.sidebar_order);
+    swap(&mut lay.sidebar_hidden);
+    swap(&mut lay.library_order);
+    swap(&mut lay.library_hidden);
+    if lay.start == a {
+        lay.start = b.clone();
+    }
+    lay.cleaned()
+}
+
+// ------------------------------------------------------------- the start ---
+
+/// The start pages the menu offers: Library, the page open last, then each entry of the
+/// sidebar that is a page (in the default order) and Quality Check.
+pub fn start_choices<A: AsRef<str>>(available: &[A]) -> Vec<String> {
+    let mut out = vec![START_LIBRARY.to_string(), START_LAST.to_string()];
+    out.extend(available.iter().map(|k| k.as_ref()).filter(|k| page_key(k) && *k != START_LIBRARY).map(str::to_string));
+    out.push("quality".into());
+    dedup(out)
+}
+
+/// The page to start on: an entry key (Library when the chosen entry, or the page open
+/// last, is not there any more).
+pub fn start_page<A: AsRef<str>>(layout: &Layout, last: &str, available: &[A]) -> String {
+    let want = if layout.start == START_LAST { last } else { layout.start.as_str() };
+    let ok = want == "quality" || want == START_LIBRARY || available.iter().any(|k| k.as_ref() == want && page_key(want));
+    if ok { want.to_string() } else { START_LIBRARY.to_string() }
+}
+
+// ----------------------------------------------------------------- files ---
+
+/// The text of a layout file.
+pub fn layout_text(layout: &Layout) -> String {
+    let data = Obj::new().put("format", FORMAT).put("version", Value::Int(VERSION)).put("layout", layout.cleaned().to_json()).build();
+    json::dumps(&data, Style::PRETTY) + "\n"
+}
+
+/// The layout of a layout file's text.
+pub fn parse_layout(text: &str) -> Result<Layout, LayoutError> {
+    let err = |m: &str| Err(LayoutError(m.to_string()));
+    let Ok(data) = json::parse(text.trim_start_matches('\u{feff}')) else { return err(NOT_A_LAYOUT) };
+    if !matches!(data, Value::Object(_))
+        || data.get("format").and_then(Value::as_str) != Some(FORMAT)
+        || !matches!(data.get("layout"), Some(Value::Object(_)))
+    {
+        return err(NOT_A_LAYOUT);
+    }
+    let version = match data.get("version") {
+        Some(Value::Int(v)) if *v >= 1 => *v,
+        _ => return err(UNKNOWN_VERSION),
+    };
+    if version > VERSION {
+        return err(NEWER_VERSION);
+    }
+    Ok(Layout::from_json(data.get("layout").unwrap()))
+}
+
+pub fn import_layout(path: &Path) -> Result<Layout, LayoutError> {
+    let meta = std::fs::metadata(path).map_err(|_| LayoutError(UNREADABLE.into()))?;
+    if meta.len() > MAX_FILE_BYTES {
+        return Err(LayoutError(TOO_LARGE.into()));
+    }
+    let raw = std::fs::read(path).map_err(|_| LayoutError(UNREADABLE.into()))?;
+    if raw.len() as u64 > MAX_FILE_BYTES {
+        return Err(LayoutError(TOO_LARGE.into()));
+    }
+    let text = String::from_utf8(raw).map_err(|_| LayoutError(NOT_A_LAYOUT.into()))?;
+    parse_layout(&text)
+}
+
+/// Write a layout file (through a temp file).
+pub fn export_layout(layout: &Layout, path: &Path) -> Result<PathBuf, LayoutError> {
+    let text = layout_text(layout);
+    let folder = path.parent().map(Path::to_path_buf).filter(|p| !p.as_os_str().is_empty()).unwrap_or_else(|| PathBuf::from("."));
+    let stamp = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(0);
+    let tmp = folder.join(format!(".layout-{}-{stamp}.tmp", std::process::id()));
+    let res = std::fs::write(&tmp, text.as_bytes()).and_then(|_| std::fs::rename(&tmp, path));
+    match res {
+        Ok(()) => Ok(path.to_path_buf()),
+        Err(e) => {
+            let _ = std::fs::remove_file(&tmp);
+            Err(LayoutError(format!("The layout could not be exported: {e}")))
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_new_playlist_comes_after_the_one_before_it() {
+        let av = sidebar_entries(&["a", "b"], &["T"]);
+        let lay = move_entry(&Layout::default(), Part::Sidebar, &av, "playlist:b", -100);
+        assert_eq!(lay.sidebar_order[0], "playlist:b");
+        let av2 = sidebar_entries(&["a", "b", "c"], &["T"]);
+        let shown = shown_sidebar(&lay, &av2);
+        assert_eq!(&shown[..2], &["playlist:b".to_string(), "playlist:c".to_string()]);
+    }
+
+    #[test]
+    fn files_round_trip() {
+        let dir = std::env::temp_dir().join(format!("rhr-layout-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let p = dir.join("mine.json");
+        let lay = set_value(&Layout::default(), "bar", &Value::Str("bottom".into())).unwrap();
+        export_layout(&lay, &p).unwrap();
+        assert_eq!(import_layout(&p).unwrap(), lay);
+        std::fs::write(&p, vec![b' '; MAX_FILE_BYTES as usize + 1]).unwrap();
+        assert_eq!(import_layout(&p).unwrap_err().0, TOO_LARGE);
+        assert_eq!(import_layout(&dir.join("none.json")).unwrap_err().0, UNREADABLE);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+}

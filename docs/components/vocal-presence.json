@@ -1,0 +1,33 @@
+{
+  "format": "universal-music-player-component",
+  "version": 1,
+  "type": "dsp",
+  "id": "examples.vocal-presence",
+  "name": "Vocal presence",
+  "author": "Universal Music Player examples",
+  "description": "Lifts the range where voices are understood, so singers stand a little in front of the band.",
+  "homepage": "https://github.com/SU2H1/Universal-Music-Player",
+  "params": [
+    {
+      "key": "gain",
+      "label": "Boost",
+      "kind": "number",
+      "min": 0,
+      "max": 8,
+      "step": 0.5,
+      "default": 3,
+      "unit": "dB"
+    },
+    {
+      "key": "freq",
+      "label": "Around",
+      "kind": "number",
+      "min": 1500,
+      "max": 5000,
+      "step": 100,
+      "default": 3000,
+      "unit": "Hz"
+    }
+  ],
+  "filter": "equalizer=f={freq}:g={gain}:w=1.2"
+}

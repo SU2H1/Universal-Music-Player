@@ -232,11 +232,13 @@ class MoodsMixin:
 
     def _set_mood_status(self: "PlayerApp", text: str) -> None:
         """The job's progress in the sidebar's status, the least important of its texts:
-        it never replaces another one (the library update, MusicBrainz, a message)."""
+        it never replaces another one (the library update, MusicBrainz, a message), but
+        the loudness job's (2.5), which comes back when this one goes."""
         shown = self.sidebar.status.cget("text")
-        if not shown or shown == self._mood_status:
+        loud = getattr(self, "_loud_status", "")
+        if not shown or shown == self._mood_status or (loud and shown == loud):
             self._mood_status = text
-            self.sidebar.set_status(text)
+            self.sidebar.set_status(text or loud)
 
     def _moods_finished(self: "PlayerApp", res) -> None:
         self.mood_progress = None

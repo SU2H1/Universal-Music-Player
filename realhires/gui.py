@@ -54,6 +54,13 @@ def musicbrainz_credit() -> str:
     from .musicbrainz import ABOUT_CREDIT
 
     return ABOUT_CREDIT
+
+
+def coverart_credit() -> str:
+    """The Cover Art Archive's line of About (2.5: Search Cover Online → MusicBrainz…)."""
+    from .coverart import ABOUT_CREDIT
+
+    return ABOUT_CREDIT
 from . import settings as settings_mod
 from .eta import ScanEta, file_sizes, fmt_about
 from .fix import FIXABLE_VERDICTS, fix_advice, fix_outlook
@@ -3544,7 +3551,8 @@ class App(ttk.Frame):
             tr("{name} {version}: the Real-Hi-Res quality checker", name=APP_NAME, version=__version__) + "\n\n"
             + tr("Finds fake hi-res audio (upsampled or 16-bit padded) and fake lossless files (FLAC/WAV/ALAC "
                  "made from MP3/AAC) by analysing the audio itself.") + "\n\n"
-            + f"{tr_text(lyrics_mod.ABOUT_CREDIT)}\n{tr_text(musicbrainz_credit())}\n\n" + PROJECT_URL)
+            + f"{tr_text(lyrics_mod.ABOUT_CREDIT)}\n{tr_text(musicbrainz_credit())}\n{tr_text(coverart_credit())}\n\n"
+            + PROJECT_URL)
 
     def quit_app(self) -> None:
         if self.embedded and self.quit_callback is not None:
@@ -3571,7 +3579,14 @@ class App(ttk.Frame):
 
 def main(argv=None) -> int:
     """The desktop app (2.0: the music player, with this app as its Quality check
-    page).  Paths on the command line open the Quality check page and scan them."""
+    page).  Paths on the command line open the Quality check page and scan them.
+    2.5 (11c): ``--vst-probe PLUGIN ANSWER`` checks a VST plugin instead, in this
+    process of its own (how the frozen app runs `vsthost.probe()`)."""
+    from .vsthost import PROBE_ARG, probe_main
+
+    args = list(sys.argv[1:] if argv is None else argv)
+    if args[:1] == [PROBE_ARG]:
+        return probe_main(args[1:])
     from .player_gui import main as player_main
 
     return player_main(argv)
@@ -3580,11 +3595,12 @@ def main(argv=None) -> int:
 def scanner_main(argv=None) -> int:
     """The 1.x scanner on its own, in a window of its own (with its menu bar), in the
     player's look."""
-    from .player_theme import load_bundled_font
+    from .player_theme import guard_timers, load_bundled_font
 
     multiprocessing.freeze_support()
     args = list(sys.argv[1:] if argv is None else argv)
     load_bundled_font()  # before Tk creates its fonts
+    guard_timers()  # 2.5: a destroyed widget's timers are cancelled with it
     try:
         root = tk.Tk()
     except tk.TclError as exc:  # e.g. started over SSH or on a server without a desktop

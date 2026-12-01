@@ -67,7 +67,9 @@ pub fn show_all(app: &mut App, ctx: &egui::Context) {
         egui::Modal::new(egui::Id::unique("realhires-confirm")).show(ctx, |ui| {
             let pal = pal(ui);
             ui.set_max_width(460.0);
-            ui.label(window_heading(&c.title, &pal));
+            if modal_heading(ui, &c.title, &pal) {
+                answer = Some(false); // 2.5: the X is No
+            }
             ui.add_space(6.0);
             ui.add(egui::Label::new(RichText::new(&c.text).color(pal.text)).wrap());
             ui.add_space(12.0);
@@ -108,7 +110,9 @@ pub fn show_all(app: &mut App, ctx: &egui::Context) {
         egui::Modal::new(egui::Id::unique("realhires-info")).show(ctx, |ui| {
             let pal = pal(ui);
             ui.set_max_width(460.0);
-            ui.label(window_heading(&title, &pal));
+            if modal_heading(ui, &title, &pal) {
+                close = true; // 2.5: the X is OK
+            }
             ui.add_space(6.0);
             ui.add(egui::Label::new(RichText::new(&text).color(pal.text)).wrap());
             ui.add_space(12.0);
@@ -124,6 +128,25 @@ pub fn show_all(app: &mut App, ctx: &egui::Context) {
             app.info = Some((title, text));
         }
     }
+}
+
+/// A question's or message's heading with the X at its right end, drawn as egui draws a
+/// window's (2.5: every window of the app has one); true when the X was clicked.
+fn modal_heading(ui: &mut egui::Ui, title: &str, pal: &Palette) -> bool {
+    let mut clicked = false;
+    ui.horizontal(|ui| {
+        ui.label(window_heading(title, pal));
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            let side = ui.spacing().icon_width;
+            let (rect, resp) = ui.allocate_exact_size(vec2(side, side), Sense::click());
+            let visuals = ui.style().interact(&resp);
+            let r = rect.shrink(2.0).expand(visuals.expansion);
+            ui.painter().line_segment([r.left_top(), r.right_bottom()], visuals.fg_stroke);
+            ui.painter().line_segment([r.right_top(), r.left_bottom()], visuals.fg_stroke);
+            clicked = resp.clicked();
+        });
+    });
+    clicked
 }
 
 // ----------------------------------------------------------------- summary ---
@@ -335,11 +358,16 @@ impl SettingsWindow {
     fn show(&mut self, app: &mut App, ctx: &egui::Context) -> bool {
         let mut open = true;
         let mut result: Option<bool> = None;
+        // never wider or taller than the screen (the Windows runner's fonts made a row of it wider,
+        // and the window grew to 1,065 px of a 1,024 px screen, its title bar off the screen)
+        let screen = ctx.content_rect();
         egui::Window::new(tr!("Settings"))
             .id(egui::Id::unique("scanner-settings"))
             .open(&mut open)
             .collapsible(false)
-            .default_width(780.0)
+            .default_width(780.0_f32.min(screen.width() - 32.0))
+            .max_width(screen.width() - 32.0)
+            .max_height(screen.height() - 32.0)
             .resizable(true)
             .pivot(Align2::CENTER_CENTER)
             .default_pos(ctx.content_rect().center())
@@ -375,7 +403,9 @@ impl SettingsWindow {
                         let group = GROUPS[self.tab];
                         ui.label(RichText::new(i18n::tr(group)).font(look::title(18.0)).color(pal.text));
                         ui.add_space(6.0);
-                        egui::ScrollArea::vertical().max_height(430.0).show(ui, |ui| {
+                        // both ways: a row wider than the window (the Windows runner's fonts made one
+                        // so) scrolls instead of widening the window past the screen
+                        egui::ScrollArea::both().max_height(430.0).show(ui, |ui| {
                             egui::Grid::new("settings").num_columns(2).spacing([14.0, 8.0]).show(ui, |ui| {
                                 for info in Settings::field_info().into_iter().filter(|i| i.group == group) {
                                     if let Some(e) = setting_row(ui, &info, &mut self.draft, &app.choices) {

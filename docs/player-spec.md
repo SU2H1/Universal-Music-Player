@@ -137,6 +137,19 @@ the update. Covers come from `covers.cover_png()` (cached per album, loaded in a
   heard. Seeking restarts FFmpeg at the new position and drops the buffer.
 - Errors (no output device, unreadable file) show in the LCD's second line for that song, and playback moves to the
   next song after 2 s, except when every song failed.
+- Writing a song the engine has open (2.5; found by CI's Windows runner, where Change Cover… could not change the song
+  that was loaded and paused): FFmpeg keeps the song it decodes open while it waits for the buffer to empty (a paused
+  song: as long as it is paused), and the next song once it is decoded for a gapless join; Windows refuses to replace
+  or rename such a file. Every write of an audio file (tags, covers, lyrics inside the file, MusicBrainz, Tag Tools,
+  renames, Fix) goes through `embed.retrying()` / `embed::retrying()`: when it is refused because the file is in use,
+  it asks the release hooks (`add_release_hook()`; the engine registers one when it is created) to let go of the file
+  and tries again at once (the 5 s retry for other programs stays). The engine stops every FFmpeg that reads the file,
+  starts none for it until the write is over, and then takes it up again: the song heard goes on at the position
+  heard, paused or playing as before, with the next song still set to follow (a new generation, as a seek makes;
+  the song is read again, since Fix changes it; Rust starts it in `Engine::poll()`, woken through `set_waker()`);
+  when only the next song's preparation had the file (Python prepares it about 10 s ahead), the song heard plays on
+  and the next song is prepared again. Elsewhere a rename never fails because of readers, so nothing changes there;
+  tests make writes refuse as Windows does with `add_in_use_check()`.
 - On quit the player state saves the song and position (`last_path`, `last_position`); on start the LCD shows that
   song paused at that position (it does not start playing by itself), with its album as the list it plays from.
 
@@ -1060,3 +1073,540 @@ it says is dropped.
   as All Songs is in each app. Create Playlist stays on the card's page and says what it made ("Made the playlist
   “Sad songs” with 12 songs."); the playlist's name is in the language in use. Turning `analyse_moods` off stops a
   running job (the results are kept).
+
+## 2.5 (asked for on 2026-11-25, after 2.3.0 was released and while 2.4.0 was being finished)
+
+The user's list, each point quoted under its heading. Everything is built in both apps, with Japanese texts in the
+part's own file (`i18n/ja/7x-<part>-2.5.json`), parity vectors for every new piece of shared maths or data, and
+tests that also hold at 1024 × 768. New settings are not Detection settings (they never change `settings_key()`).
+
+### 1. For You: playlists made from likes, retention and listening time
+
+"Make playlist algorithm based on user like and retention for the songs and time played back."
+
+- Core `realhires/recommend.py` / `rust/crates/core/src/recommend.rs` (vectors `python_recommend.json`). Inputs: the
+  library's tracks, the whole play history (`Library.plays()`), the liked and disliked sets and the time now. No
+  randomness that differs between the versions (a day's order comes from SHA-1 of the date and the path).
+- Per song, from its plays: `r` of a play is the part of the song heard, `min(1, seconds / duration)` (a play without
+  a known duration: `min(1, seconds / 30)`); `w` of a play is its recency weight `0.5 ** (age in days /
+  HALF_LIFE_DAYS)` (60). **Retention** is the smoothed, recency-weighted mean of `r`: `(Σ w·r + PRIOR_R·PRIOR_N) /
+  (Σ w + PRIOR_N)` with `PRIOR_R` 0.5 and `PRIOR_N` 2, so one play never decides it. **Time** is `Σ w·seconds`.
+  **Score** = `LIKE_POINTS` (2.0) when liked + `RETENTION_POINTS` (4.0) × (retention − 0.5) + log2(1 + time / 180)
+  (three minutes of recent listening are worth one point). A song never played and not liked scores 0. Disliked
+  songs and songs no longer in the library are never in a mix. `song_stats()` returns per song: plays (counted as in
+  `stats.counted()`), skips (plays that are not counted), seconds, retention, last played, score.
+- The mixes (`recommend.mixes()` → `[{"id", "name", "description", "paths"}]`, in this order, a mix with fewer than
+  `MIN_SONGS` (5) songs is left out):
+  - **Favourites Mix** (`favourites`): the songs with the highest scores above 0, at most 50.
+  - **On Repeat** (`on_repeat`): the songs heard most in the last 30 days (by counted plays, then seconds), at most 30.
+  - **Rediscover** (`rediscover`): songs you liked or heard to the end often (at least 3 counted plays and a
+    retention of 0.6 or more) that were not played in the last 60 days, by the score without the recency weight, at
+    most 30.
+  - **New For You** (`discover`): songs never played (no counted play), ranked by how much you like their artist,
+    album and genre (the mean score of the played songs that share it; artist counts twice), only those above 0, at
+    most 30.
+  - **Daily Mix** (`daily`): 40 songs for today: 24 from the favourites' candidates, 8 from Rediscover's and 8 from
+    New For You's (missing ones filled from the favourites), put in the order of SHA-1(`YYYY-MM-DD` + path), so it
+    changes every day and both apps show the same one.
+  - In every mix no artist has more than `MAX_PER_ARTIST` (4) songs (Daily Mix: 3), and two songs of one artist do
+    not follow each other where the mix can avoid it (`spread_artists()`).
+- Both apps: a new Library entry **For You** (after Playlists, on the Library page, and in the sidebar's Playlists
+  section above Liked Songs; a sparkle icon drawn as a vector). Its page shows a card per mix (the playlist mosaic
+  of its first songs, the name, "N songs" and the description in secondary text) and one line on how they are made:
+  "Made on this computer from your likes, how much of each song you listen to and the time you spend with it."
+  Without mixes: "Play and like some songs, and your mixes will appear here." A mix's page: the mosaic, the name, the
+  description, "N songs, M minutes", Play, Shuffle and **Save as Playlist** (an ordinary playlist with the mix's
+  name, a taken name gets " 2"; the page says what it made), then the song table in the mix's order, with the usual
+  song menu. The mixes are computed when the page opens and again after a song is logged, liked or disliked.
+- **Settled while building** (the constants and rules are in `recommend.py`'s docstring, which the Rust module
+  follows step by step). *Time* is `Σ w·seconds·r`, not `Σ w·seconds`: with every second counting, a song skipped
+  after ten seconds a hundred times collected enough "listening" to score +0.8 and enter the favourites; counted by
+  the part heard it scores −1.5, and a song heard to the end counts in full. A dislike takes `LIKE_POINTS` off (it
+  only matters for New For You, where one disliked song speaks against its artist). On Repeat and Rediscover take
+  only songs with a score above 0 (Rediscover: the score without the recency weight, at least one play, and the
+  *plain* retention ≥ 0.6, because the weighted one fades to 0.5 for exactly the songs it is about). New For You
+  leaves out liked songs (they are favourites) and songs skipped more than once (`DISCOVER_SKIPS`), ranks by
+  `(2·artist + album + genre) / 4` over the songs the user knows (a counted play, a like or a dislike) plus the
+  song's own score, a missing tag counting 0. The Daily Mix draws each part from the best three times as many
+  candidates (24, 24, 72) in the day's order, so its songs change with the day, not only their order. The artist of
+  a song is the first name of its artist field (else of the album artist), any case; songs without one are not
+  limited; when the limit leaves a mix under `MIN_FILL` (12) songs it rises one song at a time, or a library of one
+  or two artists would get no mix at all. Scores are ordered as whole millionths with the path as the tie-break, so
+  a last-bit difference of `pow` or `log2` between platforms cannot change an order. Pages: the Library entry says
+  "N mixes" or "No mixes yet"; Save as Playlist stays on the mix and names the playlist in the language in use; a
+  mix that has gone (too few songs after a dislike or a cleared history) shows its page without songs; the Tk mix
+  page numbers its songs as its playlist page does, the egui one does not (as its playlist page). The Japanese
+  names are おすすめ, お気に入りミックス, ヘビーローテーション, 再発見, 新しい発見 and デイリーミックス.
+
+### 2. The cover turns over like a record sleeve
+
+"Swiping the cover to see the album's songs: the length and width should be within the album jacket, it should be
+the similar aesthetic as flipping over a cd or vinyl jacket. Maybe make the background mirrored and blurred. Also
+when flipping it, there should be some kind of animation."
+
+- The album's songs (2.3, item 11) are the **back of the jacket**: drawn inside the cover's own square (same place,
+  same size, same rounded corners), never wider or taller than it. Its background is the cover itself, mirrored left
+  to right and blurred (`covers.back_picture()`: the picture is flipped, scaled down to 64 px, box-blurred three times
+  with radius 3 and scaled up again), under a black scrim of 50 %, so the text reads on any cover: the album's title
+  (bold) and artist at the top, then the tracks (number, title, time) in white, secondary texts in white at 70 %,
+  the song playing bold with the speaker icon, hover as a white tint of 12 %. More tracks than fit scroll inside the
+  square (wheel, trackpad, a thin bar). A double-click plays that song with the album as the list, as before.
+- **The turn.** Swiping (a sideways drag of the cover, a sideways scroll or trackpad swipe over it), a click on one
+  of the two dots under it, or the keys ← / → while the pointer is over it turn the jacket about its vertical axis in
+  `FLIP_MS` (360 ms, ease in-out): the face shown gets narrower until it is edge-on at the half-way point, then the
+  other face grows from the edge, darkened by up to 35 % while it is turned away, with the far edge drawn slightly
+  shorter (a perspective of about 6 % of the height) where the toolkit can draw it. While the pointer drags, the turn
+  follows it (a drag of the cover's width is a half turn) and on release it finishes when the drag passed 60 px or a
+  quarter of the width, and springs back otherwise. During the turn the faces are pictures only (the cover, and the
+  blurred back); the back's text fades in over 120 ms when the turn ends. With "reduce motion" there is none to read,
+  so the turn is always shown; tests can set the duration to 0 (`REALHIRES_NO_ANIMATION=1`).
+- The dots, the session-long choice and following the song stay as in 2.3.
+
+Settled while building: the title and "Artist — Album" stay under the square while it turns (only the square is the
+jacket). The measures of the back come from one function (`jacket.back_layout(size)`: four steps of text size and row
+height by the square's size, 4 rows at 160 px, 12 at 480 px). A sideways drag may start anywhere in the left half, as
+in 2.3, and the side changes when the pointer lets go (in 2.3: when the drag passed 60 px); "60 px or a quarter of the
+width" is whichever is less. A sideways scroll keeps 2.3's meaning (one way the songs, the other way the cover); the
+arrow keys always turn to the other face, in the key's direction, and a turn asked for during a turn goes back from
+where it is. The easing is cubic. The far edge is drawn shorter and the near edge keeps the whole height, so the
+jacket never leaves its square. An album without a cover turns as a plain sleeve in the placeholder's colour. In Tk
+the back's text cannot be translucent: its colours are white mixed with the back's average colour (the fade too), and
+the hover tint is a brightened copy of the row's pixels; the Tk app scrolls the back by whole rows (three a wheel
+step), egui by pixels. A click on the back does nothing (a double-click on a song plays it), so the album is opened
+from the front, the album's name or Go to Album.
+
+### 3. Close buttons
+
+"Acquire Metadata… and per-field Search buttons in Properties: there should be an X button."
+
+- Rust app: the Properties window and the MusicBrainz (Acquire Metadata) window had no close button in their title
+  bars (every other window has one). Every window of the app now has the **X** at the right end of its title bar;
+  in Properties it does what Cancel does, in the MusicBrainz window what Close does (a lookup that runs is stopped).
+  A test opens every window and checks for the close button. Tk app: the same windows close with the system's own
+  close button and with Esc.
+- While Properties watches the clipboard after a Search click (2.3, item 12), the note "Copy the answer in your
+  browser and it will be filled in here." gets a small **X** (tooltip "Stop waiting for a copied answer") that stops
+  the watch at once; the note then disappears.
+
+Settled while building: Tag Tools, All Tags and its Add a field / Edit the field dialog (built after this item, for
+11d) got the X as well: Close, or Cancel in the dialog, and nothing while files are written, as their buttons then.
+The Quality check page's questions and messages in the Rust app are egui modal boxes without a title bar; their
+heading row gets the X at its right end (No for a question, OK for a message), drawn as egui draws a window's.
+
+### 4. Your Stats: the cards lead on, and a leaderboard you can filter
+
+"The stats on the bottom like top song and top artist should redirect user after clicking. After clicking top
+song, it should be more detailed like a leaderboard. Also there should be an option for top song by times played or
+length played. Leaderboard should have a button to filter by year, month, week, day etc."
+
+- Every card of Your Stats is one click target (hand pointer, the card lifts slightly on hover): **Top song** opens
+  Most Played with Songs, **Top artist** with Artists, **Top album** with Albums, **Top genre** with the new kind
+  Genres; the listening-time and plays cards open Details; the busiest-day card selects that day in the calendar and
+  scrolls to it. (The names inside those cards are no longer links of their own: the whole card is.)
+- `stats.leaderboard(plays, kind, top, by)` gains `by`: `"plays"` (as in 2.4) or `"time"`, which orders by the
+  seconds listened (the whole minutes as shown, then plays, then the name) and ranks rows with the same minutes and
+  plays together; and the kind `"genres"` (the genre's name; its songs most played first). Most Played gets a
+  **Sort by** switch: **Times played** / **Time listened**; the number sorted by is drawn in the text colour and the
+  other in secondary text. The switch is kept for the session and shared by the section on Your Stats.
+- **Filtering by time.** Most Played has its own period control: the units **Day**, **Week**, **Month**, **Year**
+  and **All time** as a segmented switch, and for the first four a row with ‹ and › and the period's name between
+  them ("25 November 2026", "23 – 29 November 2026", "November 2026", "2026"); › is disabled at the present. Weeks
+  run Monday to Sunday. Core: `stats.span_range(unit, offset, now, localtime, mktime)` → `(since, until)` and
+  `stats.span_title(unit, offset, now, localtime)` (offset 0 is the day/week/month/year of `now`, −1 the one
+  before), with vectors. Opened from Your Stats it starts from that page's period: Last 30 days → Month, This year →
+  Year, Last year → Year one back, All time → All time. Without counted plays in the period: "Nothing was played in
+  this period."
+- Settled while building (2026-11-25): the cards that are not named above (songs played, listening hour, listening
+  day, longest streak) open Details too, the listening hour and day scrolled to their charts; a right click on the
+  top song's card still opens that song's menu. With "time" the same rows are ranked as with "plays" (those with at
+  least one counted play), a row's songs come the longest listened first, and Play / Shuffle follow that order.
+  Genres rows are one line (the name, a link to the genre's page). The three switches are segmented controls (a
+  panel, the chosen segment raised) and each is one unit when the row wraps. ‹ is disabled when the history holds no
+  play before the period shown (`Library.first_play()`), so one cannot page into years without music; a unit's
+  button returns to the present. Core: `span_days(unit, offset, today)` and `span_name()` are the pure parts with
+  vectors, `span_range()`/`span_title()` take the local time; a week across months or years reads "30 November – 6
+  December 2026" / "28 December 2026 – 3 January 2027". The section of Your Stats keeps that page's period and the
+  text "No plays yet in this period."; See All opens Most Played from that period.
+
+### 5. Quality: hover for the bit rate and sample rate
+
+"In all songs, album discography, artist discography and folder content, when user hovers upon quality, it should
+display bitrate/kHz."
+
+- `musiclib.quality_detail()` (the Quality cell's tooltip) now names the bit rate for every song that has one: a
+  lossless song reads "24-bit/96 kHz · 2,304 kbps", a lossy one "MP3 · 320 kbps · 44.1 kHz" as before (vectors).
+- The tooltip shows wherever a song's quality is shown: every song table (All Songs, album pages, the songs of an
+  artist, album artist, genre, year or composer, folders, playlists, tabs, moods, search, Recently Played, Liked and
+  Disliked Songs, Most Played), the playback bar's quality badge and Now Playing's Details. A test hovers the Quality
+  cell on All Songs, an album page, an artist's songs and a folder in both apps.
+- Settled while building (2026-11-25): the tooltip already appeared on every song table of both apps (they share one
+  table each); what it lacked was the bit rate of lossless songs. A bit rate that rounds to 0 kbps is left out, and a
+  lossless song without a known sample rate reads "Hi-Res Lossless · 4,608 kbps". An artist's page shows the artist's
+  albums as cards (as since 2.0), so an artist's songs are the tables of those albums: the tests open an artist,
+  click an album there and hover, and also hover a genre's songs. On the playback bar's badge the tooltip has a
+  second line, "Playback info" (what a click opens, as the Rust app said before). In Details the Format row has the
+  tooltip. The Rust app's badge could not be hovered in a 1024-pixel window, because the bar's LCD was at least
+  280 px wide and ran under the Like button; the LCD now gets as narrow as 200 px.
+
+### 6. Previous, Play/Pause and Next on the taskbar (Windows)
+
+"When user hovers on app on task bar, allow user to skip, pause or play."
+
+- On Windows both apps add a thumbnail toolbar to their taskbar button (the preview that appears when the pointer
+  rests on it): **Previous**, **Play** / **Pause** (the icon and tooltip follow the state) and **Next**. Previous and
+  Next are disabled when nothing plays, as in the playback bar. The icons are drawn by the app (white, or black when
+  Windows' light taskbar is in use). Python: `realhires/taskbar.py` (ctypes: `ITaskbarList3`, the window procedure of
+  the Tk toplevel wrapped to receive `THBN_CLICKED`); Rust: `rust/crates/gui/src/taskbar.rs` (the `windows` crate,
+  `SetWindowSubclass`). Any failure leaves the app without the toolbar and is never shown to the user. Other systems:
+  nothing changes (the modules do nothing there).
+- The pure parts (button states from the player's state, the icon bitmaps) are tested everywhere; a Windows-only test
+  adds the toolbar to a real window and sends it the button messages.
+
+Settled while building: the pure part is a core module in both languages (`realhires/taskbar.py`,
+`rust/crates/core/src/taskbar.rs`, vectors `python_taskbar.json`), so both apps draw the same pixels: the icons are
+convex polygons on a 16-unit grid (two triangles for Previous and Next, as in the playback bar; straight edges on
+whole pixels so they stay sharp at 100 %), 4 × 4 samples per pixel, 16 px × DPI / 96 (at most 96 px), made again
+when Windows reports a changed setting or DPI (so switching the taskbar between light and dark changes their colour).
+The buttons' command ids are 0x7A01–0x7A03, and only `WM_COMMAND`s whose high word is `THBN_CLICKED` are taken (a
+menu command with the same id stays the window's). The window procedure only queues what arrived; the player's tick
+(Tk, every 100 ms) or frame (egui, woken by the click) adds or updates the buttons and acts on the clicks; Previous
+and Next clicks are ignored while nothing is loaded, as their disabled buttons would be. The tooltips are the playback
+bar's texts, shown in the app's language (the Rust app updates them when the language changes). The Tk app wraps the
+frame window's procedure on the first tick after the window is mapped (and adds the buttons at once if the taskbar
+button exists already), gives it back in Quit, when the window is destroyed and at exit; the Rust app attaches from
+eframe's creation context and looks up comctl32's subclass functions and `GetDpiForWindow` at run time, so that a
+missing one only means no toolbar.
+
+### 7. Playback info: choose the equalizer, gapless and the output device
+
+"When accessing playback info, user should be able to choose equalizer, gapless and output device."
+
+- In the Playback info window the Output section's rows **Device**, **Equalizer** and **Gapless** are controls: a
+  menu of the output devices ("System default" first), a menu with Off, the built-in presets, My presets and
+  "Open Equalizer…", and a switch. They act at once and are saved as the Settings page's and the Equalizer window's
+  own controls are (`output_device`, `gapless`, the player state's equalizer). The rows of item 8 (ReplayGain,
+  Resampling quality, Output format, Dither) and the DSP row of item 11 ("3 active" and **DSP Manager…**) are controls
+  there too. A control that cannot apply (the volume with bit-perfect playback…) is disabled and says why.
+- **Settled while building.** The Output section's rows are, in this order: Device (menu), Output, Output format
+  (menu), Dither (menu), Bit-perfect, Resampling, Resampling quality (menu), ReplayGain (menu), Volume (slider),
+  Equalizer (menu) and Gapless (switch); Output, Bit-perfect and Resampling stay texts. A control's row keeps its text
+  (what Copy copies): the value, and after it the note shown under the control ("16-bit. Bit-perfect playback chooses
+  the format: the song's own where the device has it."). Disabled with the reason as their note: the volume and the
+  output format while bit-perfect playback is on, and dither while the output format is 32-bit float and bit-perfect
+  playback is off ("Only used when the output format is 16-, 24- or 32-bit."). The Equalizer menu chooses a built-in
+  preset (the graphic bands alone, the equalizer on), one of the user's presets, Off, or opens the Equalizer window,
+  which follows when it is open; it shows "Custom" while the equalizer is none of them. "Resample to" is set in
+  Settings only. The Output section and the Quality check are the window's right column, the track and the decoder
+  its left one, so that the window fits a 1024 × 768 screen. The DSP row of item 11 is one more control row.
+
+### 8. ReplayGain, dithering and resampling
+
+"Add replay gain, high quality dithering and resampling."
+
+- **ReplayGain.** Settings → Playback: `replaygain` ("Off" by default, "Track", "Album"), `replaygain_preamp_db`
+  (−12…+12 dB, 0) and `replaygain_prevent_clipping` (on). Core `realhires/replaygain.py` / `replaygain.rs` (vectors):
+  the gain is read from the song's tags (`REPLAYGAIN_TRACK_GAIN`, `REPLAYGAIN_ALBUM_GAIN`, `REPLAYGAIN_TRACK_PEAK`,
+  `REPLAYGAIN_ALBUM_PEAK` in any case, from the file's and the stream's tags, and Opus' `R128_TRACK_GAIN` /
+  `R128_ALBUM_GAIN`, which are 1/256 dB relative to −23 LUFS: + 5 dB), Album falling back to the track's gain. A song
+  without tags uses the loudness the player measured itself: a background job like the moods job (FFmpeg's `ebur128`
+  with the true peak, the whole song, below normal priority, one song at a time, only while `replaygain` is not Off)
+  keeps each song's integrated loudness and peak in `library.sqlite` (table `loudness`, keyed by path, size and
+  modification time; the song's file is never changed); the gain is −18 LUFS minus the loudness, and an album's is
+  computed from its measured songs (the duration-weighted mean power). A song with neither plays unchanged. With
+  Prevent clipping the gain is lowered so that peak × gain ≤ 1. The gain is applied as the first FFmpeg filter of the
+  song (`volume=<x>dB`) in both apps, so gapless albums keep their levels in Album mode. Playback info's **ReplayGain**
+  row says what was applied and where it came from ("Track gain −6.48 dB (from the song's tags)", "Album gain −5.10 dB
+  (measured by the player)", "No gain known for this song yet", "Off").
+- **Resampling.** `resampler_quality`: "Standard", "High" (default, as before) and "Very high" (soxr precision 20, 28
+  and 33; FFmpeg builds without soxr use swr with a 32-, 64- and 128-tap filter), and `resample_to`: "Only when the
+  device needs it" (default) or a fixed rate (44.1, 48, 88.2, 96, 176.4, 192 kHz) that every song is converted to when
+  the device takes it (otherwise the device's rate, as before; Playback info says which and why).
+- **Output format and dither.** `output_format`: "32-bit float" (default), "16-bit", "24-bit", "32-bit" integers
+  (the device is opened in that format where it offers it; otherwise the nearest it offers, and Playback info says
+  so), and `dither`: "Off", "TPDF" (default) and "Noise shaping" (TPDF with a second-order error feedback), used
+  whenever the app itself converts to integers (an integer output format, and bit-perfect playback with processing
+  on). Core `realhires/dither.py` / `dither.rs` with a seeded generator, so both versions give the same samples
+  (vectors); without processing and at full volume a 16- or 24-bit song still reaches a same-depth device unchanged.
+- With bit-perfect playback on, ReplayGain, a fixed resampling rate and the DSP chain follow the equalizer's rule of
+  2.3: what is switched on is applied, the device keeps its exclusive access, and the Bit-perfect line names what
+  changes the samples.
+- **Settled while building.** *ReplayGain*: tags win over measurements (album tag, else track tag; a file whose tags
+  hold only an album gain uses it in Track mode too), then the album's measured loudness (Album), then the song's.
+  The job only notes songs whose tags hold a gain (table `loudness`: path, size, mtime_ns, lufs, peak_db, duration,
+  tagged, version; `MEASURE_VERSION` 1) and measures the others with `ebur128=peak=true:framelog=quiet` (a mono song
+  through `pan=stereo|c0=c0|c1=c0` first, as it is played); an FFmpeg whose ebur128 has no `peak` option gives the
+  sample peak through `volumedetect`, one without `framelog=quiet` uses `framelog=verbose`, and one without ebur128
+  measures nothing (songs then play unchanged). A measurement at or below −70 LUFS (silence) gives no gain; the
+  pre-amp is limited to ±12 dB and the result to −60…+24 dB; without a known peak Prevent clipping lowers nothing; a
+  gain of 0.00 dB adds no filter. The filter is `volume=<x>dB:precision=double`, x with two decimals. The row adds
+  sentences: "This song has no album gain.", "The pre-amp of +2.00 dB is included.", "Lowered from +8.00 dB to prevent
+  clipping.", and reads "Nothing is playing" while nothing plays. The gain of the song playing changes at once when
+  the setting changes (it goes on at its position), but not when a measurement arrives while it plays. The job's
+  progress ("Measuring loudness: 3 of 120 songs") is the least important text of the sidebar's status. *Resampling*:
+  FFmpeg's own resampler gets `filter_size=32/64/128` (before, the Python app used its default of 32 and the Rust app
+  256 taps for builds without soxr); "Resample to" is a menu of the six rates; the Resampling row reads "From 44.1 kHz
+  to 96 kHz (soxr, High quality). This rate is chosen in Settings.", "None: the song already has the rate chosen in
+  Settings, 96 kHz", or adds "The device cannot run at 192 kHz, so the rate chosen in Settings is not used.". *Output
+  format*: when the device lacks the format asked for, the next larger integers are tried, then float, then smaller
+  ones, and the Output format row says "The device has no 24-bit format, so 32-bit is used."; the Python app asks
+  miniaudio for the device's native formats (a system mixer that takes only float keeps float). *Dither*
+  (`dither.py`/`dither.rs`): samples become fixed-point numbers with 16 bits below the output's LSB; the noise is
+  SplitMix64 used as a counter, two 16-bit numbers per sample (TPDF of ±1 LSB); noise shaping is the error feedback
+  1 − 2z⁻¹ + z⁻², clamped afterwards (the Python version computes it for whole blocks as a double running sum, the
+  Rust one sample by sample, with the same integers). Dithered are the samples that are no longer the file's own:
+  after ReplayGain, resampling or the equalizer, at a volume below full, and integers or floats that do not fit the
+  format; silence (paused, muted, an empty buffer) never is. This now also holds for bit-perfect playback that has to
+  resample for the device, and for a device of the Rust app that offers only integers. The Bit-perfect line's new
+  reasons are "ReplayGain is on, so the samples are changed." and "The song is resampled to 96 kHz as set in
+  Settings, so the samples are changed."; a fixed rate the exclusive device does not offer is not used.
+- **Settled after the review (2026-11-30).** The Dither control follows the format the device was opened with
+  (a device without a float format gets integers even with "32-bit float", and they are dithered), and the
+  format `output_format` asks for only while no device is open. With bit-perfect playback a song the device's
+  format does not hold (a 24-bit song on a 16-bit device, a lossy or float song on an integer device) is dithered
+  too; a song that fits stays bit-exact. Bit-perfect playback that cannot have the device plays through the normal
+  path without the rate chosen in Settings (as before in the Tk app), so its songs still follow each other
+  gaplessly. A ReplayGain change works out the gain of the song playing in a thread (ffprobe may have to read its
+  tags), never in the window's; the song restarts at its position as soon as the gain is known and differs. The
+  Output format row's note is shown whenever the device is open. In the sidebar's status the moods job's progress
+  replaces the loudness job's, which comes back when the moods job's goes. On the way to an integer device the
+  equalizer comes before the volume in both apps, as on the float path.
+
+### 9. Covers: MusicBrainz or Google, and what a click on the jacket does
+
+"Change Cover… in song and album menus, and Search Cover Online: this should have the option to be MusicBrainz or
+Google. Additionally, right clicking the jacket and then clicking another button should lead the user to it. Clicking
+the jacket itself should direct the user to the album."
+
+- **Search Cover Online** becomes a menu button with **MusicBrainz…** and **Google Images**. Google Images opens the
+  browser as before. MusicBrainz… opens a part of the Cover window (or a window of its own) that looks the album up
+  on MusicBrainz (the existing client, its one request a second and User-Agent) and shows the front covers of up to
+  12 matching releases from the Cover Art Archive (`https://coverartarchive.org/release/<mbid>/front-250` for the
+  grid, `/front` for the chosen one; one download at a time, redirects followed, at most 20 MB): a grid of
+  thumbnails with the release's title, artist, year, country and format; a click shows it large with its size in
+  pixels, and **Use this cover** sets it exactly as Change cover… does (for the album or the song). Only the
+  album's artist and title are sent, never a path. Tests use a fake MusicBrainz and a fake Cover Art Archive.
+  MusicBrainz and the Cover Art Archive are credited where MusicBrainz already is.
+- **Clicking a jacket goes to the album; the Cover window is on the right-click menu.** On Now Playing a click on the
+  cover (without a drag) opens the album's page. A right-click on that cover opens a menu: **Cover…** (the Cover
+  window), **Change Cover…**, **Search Cover Online ▸** (MusicBrainz…, Google Images) and **Go to Album**. The album
+  page's own cover gets the same menu (without Go to Album) and keeps opening the Cover window on a click, since the
+  page is the album already. Album cards and song menus keep Change Cover… and gain Search Cover Online ▸.
+
+Settled while building: the cover search belongs to the Cover window (MusicBrainz… opens the Cover window first when
+it is not open; Tk: a window on top of it, egui: a window beside it), so Use this cover goes through the Cover window's
+own Change cover… path, with its choice of songs and its "also save as cover.jpg" (both are shown again with the
+chosen cover) and its summary. The search fields (Album, Artist) are filled from the tags and can be changed; a song
+without an album is looked up by its title. Releases without a front cover are not shown (the status line counts
+them). A cover chosen a second time is not downloaded again. The archive is never asked twice for the same thing:
+HTTP 404 is "no cover", 429/503 end the batch with a message, anything else is that picture's error. Its address is
+`coverart.DEFAULT_SERVER`, or `$REALHIRES_COVERART` for tests. In a cover's own menu Cover… opens the Cover window
+and Change Cover… opens it with its file chooser at once (in the other menus Change Cover… opens the window, as in
+2.3). The cover's menu is also on the back of the jacket. The credit is in the search window and in About
+(`coverart.CREDIT`, `ABOUT_CREDIT`).
+
+### 10. Genres: drag one onto another to merge
+
+"Selecting several genres to merge or rename: user should be able to drag genre via mouse, like how iPhone folders
+can be made by merging apps."
+
+- On the Genres page a card can be dragged (a press becomes a drag after 5 px; a slightly transparent copy of the
+  card follows the pointer). The card under the pointer shows that it will take the dragged one: a ring in the accent
+  colour and the cover drawn 6 % larger. Dropping opens the Merge dialog of 2.3 with both genres chosen and the
+  target's name filled in; the confirmation says how many files change, as before. Dropping elsewhere, or Esc, does
+  nothing. With several genres selected (Select mode or Ctrl/Cmd-click), dragging one of them drags them all (a
+  badge shows how many) and merges them into the target. The page's hint says "Drag a genre onto another to merge
+  them."
+
+Settled while building: in both apps the copy that follows the pointer is the card's cover (its mosaic) at 80 % of
+its size, 72 % opaque, in a 2-pixel ring of the accent colour (Tk makes it translucent with an RGBA picture, which
+Tk 8.6 blends with what lies under it). During a drag the wheel scrolls the grid as always, and near the grid's top or
+bottom edge (40 px) the grid scrolls along, so a genre far down can be reached. A press that never moves 5 px is the
+click it always was (open, or select in select mode). The target's enlarged cover may reach into the page's margins
+(it is not cut off at the grid's edge). The grey lines under the title wrap beside the title row's buttons, so "N
+selected" and the buttons keep their room in a 1024 px window (the 2.3 line ran into them there).
+
+### 11. Components, a DSP chain, a VST adapter, tag tools and a layout of your own
+
+"Make it more customizable like foobar2000 by adding DSP components, 3rd party components support via open
+component architecture, VST Adapter, advanced tagging capabilities and customizable layout."
+
+**11a. The DSP chain and its components.** Core `realhires/dspchain.py` / `rust/crates/core/src/dspchain.rs`
+(vectors `python_dspchain.json`).
+
+- A **component** is a description, not code: an id, a name, an author, a description, parameters (key, label, kind
+  `number` with min/max/step/default/unit or `choice` with choices and default) and an FFmpeg audio-filter template
+  with `{key}` placeholders. Both apps run the chain inside the song's FFmpeg decode (`-af`), so they sound the same.
+  The order of processing is: ReplayGain, the equalizer, the DSP chain, the VST plugins (11c), the volume, dither.
+  (The Rust app runs its equalizer through FFmpeg, as the Python app always has, while the chain or a plugin is
+  active, and natively as before otherwise.)
+- Built-in components (`dspchain.BUILTIN`): Crossfeed for headphones (`crossfeed`), Stereo width (`extrastereo`),
+  Bass boost (`bass`), Treble (`treble`), Compressor (`acompressor`), Limiter (`alimiter`), Volume leveller
+  (`dynaudnorm`), Mono (`pan`), Swap left and right (`pan`), Balance (`pan`), Subsonic filter (`highpass`), Echo
+  (`aecho`). Each with sensible ranges and defaults that are safe for the ears (no gain above +12 dB).
+- The chain is kept in `player.json` as `dsp`: `{"on": true, "chain": [{"id", "on", "params"}]}`; `clean_chain()`
+  drops unknown components and clamps values; `ffmpeg_filter(chain, components)` builds the filter text; at most
+  `MAX_CHAIN` (16) entries. A change is heard at once (the decoder restarts at the position, as for the equalizer).
+- **DSP Manager** (a window, from Settings → Playback, the Playback info window and the equalizer button's
+  right-click): "DSP on" switch; left **Active** (the chain in order: a switch per entry, drag to reorder or Up/Down,
+  Remove, and the selected entry's parameters as sliders/menus with Reset); right **Available** (built-in, then
+  installed components and VST plugins, with author and description; double-click or Add). Named **chain presets**
+  can be saved, loaded, exported and imported (`.json`, format `universal-music-player-dsp-chain`).
+
+**11b. Third-party components: an open, file-based format.** A component file is JSON (`{"format":
+"universal-music-player-component", "version": 1, "type": "dsp", "id": "author.name", "name", "author",
+"description", "homepage", "params": […], "filter": "…"}`) in the components folder (`components` in
+`store.data_dir()`, `$REALHIRES_COMPONENTS`), read like tabs and themes (at start, after changes in the app and when
+the DSP Manager opens). No code runs: the template may only use FFmpeg filters from `dspchain.ALLOWED_FILTERS`
+(sample-processing audio filters that read no file, load no library and open no device or network), its characters
+are restricted, a parameter value is always a checked number or one of the listed choices, and
+`check_component()` says in a full sentence what is wrong with a file. DSP Manager: **Import component…**, **Open
+components folder**, **Remove** (the file is deleted). The format is documented for authors in
+`docs/components.md` with example files in `docs/components/` (tested: every example loads and builds a filter that
+this FFmpeg accepts). Themes, custom tabs, DSP components and chain presets, layouts (11e) and VST plugins are the
+app's open extension points, and the document names them all.
+
+Settled while building (11a and 11b): the built-in components are the twelve listed plus **Gain** (`volume`,
+−24…+12 dB, to leave room for a boost); Balance uses `stereotools=balance_out` (one parameter cannot be two `pan`
+gains). **Echo** is one echo (`aecho`, delay 20–1000 ms, level 0.05–0.7, dry sound unchanged); it is the only
+allowed filter that changes a song's length: its tail (at most its delay, `ECHO_MAX_MS` 1 s) is heard after the
+song's last sample, before the next song; every other filter keeps every sample's count and timing (tested on each
+built-in and example at its defaults and extremes). The template language is parsed and the filter text written
+again from the parse (`parse_template()`, `render()`), so only names from `ALLOWED_FILTERS` and numbers the app
+formats reach FFmpeg; levels can be written in dB, frequencies are capped at 45 % of the decode rate, options the
+player must set are added (`alimiter` `level=0:latency=1`, `aemphasis` `mode=reproduction`, `volume`
+`precision=double`, `dynaudnorm` `maxgain=4` unless set). The chain's text starts with
+`aformat=sample_fmts=dbl:channel_layouts=stereo`. The apps ask `ffmpeg -filters` once, in a thread
+(`dspchain.ffmpeg_filters()`); a component whose filter is missing is shown "(not in this FFmpeg)" and left out of the
+chain. A chain FFmpeg refuses (a decoder that ends with an error before its first sample while the chain is in its
+filters) plays the song without it, and the DSP Manager's status line and Playback info's DSP row say "FFmpeg
+refused the DSP chain…" until the chain is changed; when the song fails without the chain too, it was the song's
+fault and the chain is tried again. A change restarts the song at its position after 80 ms without changes (as the
+equalizer); in the Rust app the equalizer runs in FFmpeg (`dspchain::eq_filter()`, Python's `eq.ffmpeg_filter()`
+text) before the chain while the chain is on, the callback leaves those frames alone (`eq_done`), and an equalizer
+change then restarts the song too. With bit-perfect playback the Bit-perfect line adds "The DSP chain is on, so the
+samples are changed." (`audioout.status(more=)`), and the changed samples are dithered for integer devices. The DSP
+Manager: Active's switch is the On column (Tk: a click on it) or a checkbox (egui) per row, and the selected entry also
+has an On switch beside Reset; adding a component switches the chain on; removing an installed component also takes
+it out of the chain; an entry whose component is not installed is shown "(not installed)" and can be removed; a chain
+preset is loaded by choosing it in the menu (it replaces the chain and switches it on); Import… keeps the file as a
+preset (a taken name gets " 2") and loads it, naming the components that are not installed; Export… writes the
+chain under the chosen preset's name, else "DSP chain". In the egui window the questions (Save as preset…'s name,
+Delete…, Remove…) are a row inside the Manager, and its lists shrink with the screen's height so that the window
+never grows past it. The equalizer button's tooltip says "Equalizer (right-click: DSP Manager)". Playback info's DSP
+row comes after Equalizer. `REALHIRES_COMPONENTS` names the components folder (tests).
+
+**11c. VST adapter.** Core `realhires/vsthost.py` / `rust/crates/core/src/vsthost.rs` (or the gui crate where it
+needs the engine): a host for **VST 2.4 effect plugins** (64-bit `.dll` on Windows, `.so` on Linux, `.vst` bundles
+and `.dylib` on macOS, the same processor architecture as the app), written against the plugin ABI only (the
+`AEffect` structure, `VSTPluginMain`/`main`, the dispatcher opcodes, `processReplacing`), without Steinberg's SDK.
+The DSP Manager's **Add VST plugin…** registers a plugin file (kept in `player.json` under `dsp.vst`: path, on, the
+parameter values and the plugin's own chunk when it has one); its parameters show as sliders with the plugin's own
+names and value texts (the plugin's own editor window is not opened). Plugins process 32-bit float stereo blocks of
+the decoded stream in the engine's decode thread, after the FFmpeg chain. A plugin that fails to load, is not an
+effect, has no stereo in/out or crashes its load check is refused with the reason and never added. Because a plugin
+is native code, adding one asks: "A VST plugin is a program. Only add plugins you trust." VST3 is not supported.
+Tests build a small gain plugin from C (`tests/vst/`) where a C compiler is present and check both hosts sample for
+sample. "VST is a trademark of Steinberg Media Technologies GmbH" is stated in the README and About.
+
+Settled while building (11c): the host is our own code against the ABI (`realhires/vsthost.py` with `ctypes`,
+`rust/crates/core/src/vsthost.rs` with `libloading`, which was already in the lock file); both answer the plugin's
+questions alike (VST version 2400, the rate, the block size `BLOCK_FRAMES` 512, the process level: 2 while processing,
+1 otherwise, vendor "SU2H1", product "Universal Music Player", the app's version as 2500, English) and 0 to the rest.
+The check (`probe()`) runs the app's own program with `--vst-probe PLUGIN ANSWER.json` (the frozen Python app through
+`gui.main()`, Python from source as `python -m realhires.vsthost`, the Rust app through `main.rs`), which writes its
+answer to the file (a windowed program may have no standard output); before loading anything it checks the name
+(`.dll`/`.so`/`.vst`/`.dylib`; `.vst3` is refused with its own sentence) and the first bytes (`check_binary()`: a
+library of another system, or for another processor, "This plugin is made for 32-bit x86, but the player runs on 64-bit
+x86 (x64)…"), then the entry point, the 'VstP' mark, an effect (not the synth flag or the synth, generator or shell
+category), at least two inputs and outputs (more are fed silence and left out), `processReplacing`, at most 100,000
+parameters, and finite samples for 2,048 frames of noise; it is refused after `PROBE_TIMEOUT_S` 30 s. A check is never
+needed again unless the plugin's file changes: its size and time are kept (`stamp`), and a changed file is checked
+again before it is loaded. A start that crashed while loading the plugins (the file `vst-loading` beside player.json is
+still there) switches them off and loads none; each is loaded when it is switched on again, and the DSP Manager says
+why. Plugins are listed in Active after the chain entries (a "VST plugins" heading in egui), move only among themselves
+(they always run after the chain), and have a "VST plugins" group in Available whose only row, Add VST plugin…, shows
+the note (VST 2.4 effects only, 64-bit, no VST3, no instruments, no plugin windows); Add VST plugin… is also a button.
+The question comes after the file is chosen (with its name); in egui it is a row inside the Manager. "DSP on" switches
+the plugins too, and Playback info's DSP row counts them. A plugin's parameters are sliders 0…1 with its own name and
+"display label" text (never translated), Reset gives the values it had when it was loaded, and its chunk (when it keeps
+one) is restored before its parameter values. A change of the plugins restarts the song at its position after 80 ms,
+as the equalizer does; the same rack unchanged restarts nothing (`Rack.version`). While a plugin is on, the Rust app
+runs the equalizer in FFmpeg, so that it comes before the plugins. A plugin's output that is not a number becomes 0.
+Plugin libraries are never unloaded while the app runs. Not verified here: loading Windows `.dll` and macOS `.vst`
+plugins (only CI's runners can), real third-party plugins, and the frozen packages' `--vst-probe`.
+
+**11d. Tag tools.** Core `realhires/tagformat.py` / `tagformat.rs` (vectors): a small pattern language,
+`%title%`, `%artist%`, `%album%`, `%album artist%`, `%track%`, `%disc%`, `%year%`, `%genre%`, `%composer%`,
+`%filename%`, `%folder%`, and the functions `$upper(x)`, `$lower(x)`, `$caps(x)` (the first letter of each word),
+`$trim(x)`, `$num(x,n)` (zero-padded), `$left(x,n)`, `$right(x,n)`, `$replace(x,a,b)`, `$if2(a,b)` (a, or b when a
+is empty); `format_value()`, `parse_name()` (the reverse: a pattern against a file name gives the fields),
+`safe_file_name()`. A **Tag Tools…** window (every song menu for the selected songs, album and group menus, and a
+button in Properties), with a preview table (file, before, after; changed cells marked) and the number of files that
+will change before anything is written, through `tagedit.save_tags()`:
+  - **Fill tags from file names** (pattern, e.g. `%track%. %artist% - %title%`; `%folder%` parts with `/`).
+  - **Set a field from a pattern** (target field and pattern, e.g. Album artist ← `%artist%`).
+  - **Find and replace** (field or all text fields, match case, whole text only).
+  - **Change case** (Title Case, Sentence case, UPPER, lower; fields chosen).
+  - **Number the tracks** (in the order shown, from a start number, with or without the total, the disc number).
+  - **Rename files from tags** (pattern for the file name, within its folder; characters a file system refuses are
+    replaced, a taken name gets " (2)"; the song's `.lrc`/`.txt` follow; likes, dislikes, playlists, colour labels,
+    the play history, moods and loudness follow the new path through `PlayerState.rename_path()` and
+    `Library.rename_path()`; never while that song plays).
+  - Properties gets an **All tags** view: every tag the file holds, as name and value, where the format lets the app
+    write free fields (FLAC, Ogg, Opus: any name; MP3: `TXXX`), with Add, Edit and Remove.
+
+Settled while building: song lists select one song at a time, so a song's menu opens Tag Tools for that song and
+the window offers "All N songs of this list" (the list the menu was opened in) beside "This song"; album and group
+menus give their songs in album order. The preview has one row per changed field (File, Field, Before, After),
+lyrics files that follow a renamed song in grey, files with nothing to do dimmed and skipped files in red with the
+reason; the egui table also sets each new value in bold, which a Tk Treeview cannot do per cell. `%folder%` parts
+are written as a pattern per folder level, separated by `/` (`%artist%/%album%/%track% %title%`), and `%skip%`
+ignores a part; a pattern that reads names holds fields and text only. Set a field starts with Album artist ←
+`%artist%`. A rename also carries the saved quality check results (`ResultStore.rename_path()`), the moods and
+loudness the apps keep in memory, the song the engine holds for the gapless join and an open Properties or All Tags
+window; "never while that song plays" covers the current song while paused too. All Tags is a window opened from
+Properties (one song); in MP3 files only `TXXX` frames are free, the other frames are shown (those that hold a field
+of Properties with its name, "TIT2 (Title)"); pictures and lyrics are shown but changed only with Change Cover… and
+Get lyrics…; a value of several lines can be removed but not typed over; other formats are written through FFmpeg,
+which keeps only the usual fields, so their tags are only shown.
+
+**11e. A layout of your own.** Core `realhires/layout.py` / `layout.rs` (vectors): the layout is kept in
+`player.json` as `layout` and can be exported and imported as a file (format `universal-music-player-layout`).
+Settings → Appearance → **Layout** (and **Customize Layout…** on a right-click of the sidebar):
+  - Sidebar: which entries are shown and in which order (drag, or Up/Down; Library and Settings always stay), on the
+    left or the right, and its width (drag its edge; kept).
+  - Playback bar: at the top (default) or at the bottom.
+  - Library page: which entries are shown and in which order.
+  - Now Playing: the cover on the left (default) or on the right.
+  - Song lists: Comfortable (default) or Compact rows.
+  - Start page: Library (default), the page that was open last, or one chosen entry.
+  - **Reset layout**, **Export layout…**, **Import layout…**. Entries the layout does not know (a new version's, a
+    new tab) are shown after the known ones, so nothing can disappear by an update.
+
+Settled while building (11e): the layout is one object in `player.json` (`layout`: `sidebar_order`, `sidebar_hidden`,
+`sidebar_side`, `sidebar_width` 180–360 px (default 220; the Rust sidebar was 224 before), `bar`, `library_order`,
+`library_hidden`, `cover`, `rows`, `start`), cleaned by `layout.clean_layout()`; a layout file is
+`{"format": "universal-music-player-layout", "version": 1, "layout": {…}}` (at most 64 KB). The sidebar's list is one
+list of keys in which the headings ("head:library", "head:playlists", "head:tabs", "head:history") are entries too, so
+an entry can be moved under another heading and a heading can be hidden; a heading with no shown entry under it is
+left out. Each playlist (`playlist:<id>`) and tab (`tab:<name>`) is an entry of its own; a renamed tab keeps its place,
+whether it is shown, and the start page. The merge rule (`arrange()`): an entry the layout does not know is placed right
+after the entry that comes before it in the default order (a new playlist after the playlist before it, a new tab after
+its tab, a newer version's entry after its neighbour), never hidden; entries that are gone are left out. Quality Check
+and Settings stay at the bottom of the sidebar: Quality Check can be hidden, neither is moved, and the Customize Layout
+list shows them last ("Quality Check (at the bottom)"). The Tk sidebar gained the Playlists entry the Rust one had, so
+both start from the same default. Customize Layout is a window (both apps' other editors are windows; one at a time, Esc
+and the X close it, it never grows past the screen and its lists scroll): the choices (two per row), then the sidebar's
+and the Library page's lists side by side (a box per entry, a click on a row selects it for Up and Down, a drag moves
+it; the egui list moves the entry live and saves when the pointer lets go), then Reset layout, Export layout…, Import
+layout… and Done; Settings → Appearance → Layout (after Library page) has the same choices, one per row, the width, and
+the four buttons. A right-click anywhere on the sidebar offers Customize Layout…; on a playlist or a tab it is the last
+entry of that row's own menu. The sidebar's width is changed by dragging its inner edge (Tk: a 5-pixel grip beside the
+separator line; egui: the panel's own resize edge) and kept when the pointer lets go. With the cover on the right, Now
+Playing's halves change places and its back link moves to the top left of the cover's half, clear of the switch above
+the lyrics. Compact rows are 24 px in Tk (32 comfortable) and 22 px in egui (30), in every song list (Up Next keeps its
+two-line rows). "The page that was open last" is the sidebar entry of the last page shown (an album page counts as
+Albums, a genre as Genres, Your Stats' Details, Most Played and a place as Your Stats, a mix as For You); Settings, Now
+Playing and Search are never remembered, so a start after closing on Settings opens the page before it. A start page
+that is gone (a deleted playlist or tab) gives Library. Export and import errors are shown in the window's and the
+Settings section's note line, never in a message box.

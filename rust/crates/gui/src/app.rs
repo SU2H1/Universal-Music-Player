@@ -1654,7 +1654,9 @@ impl App {
                         (tr!("This is the Rust version; it shares its settings, saved results, library and player state with the Python version.").to_string(), pal.text),
                         (tr_text(realhires::lyrics::ABOUT_CREDIT), pal.secondary),
                         (tr_text(realhires::musicbrainz::ABOUT_CREDIT), pal.secondary),
+                        (tr_text(realhires::coverart::ABOUT_CREDIT), pal.secondary),
                         (tr!("Windows and Linux use the Inter typeface by The Inter Project Authors (SIL Open Font License 1.1).").to_string(), pal.secondary),
+                        (tr_text(realhires::vsthost::TRADEMARK), pal.secondary), // 2.5 (11c)
                     ] {
                         ui.add(egui::Label::new(RichText::new(text).color(color)).wrap());
                         ui.add_space(4.0);
@@ -3012,7 +3014,8 @@ mod tests {
         w.hidden = true;
         app.fix_win = Some(w);
         run_until(&ctx, &mut app, "the fix", |a| a.status.starts_with("Fix: "));
-        assert_eq!(app.status, "Fix: 1 fixed.");
+        // (the pop-up names the first failure: once on the Windows runner the fix failed)
+        assert_eq!(app.status, "Fix: 1 fixed.", "{:?}", app.fix_done.as_ref().map(|d| (&d.headline, &d.lines)));
         assert!(music.join("Real-Hi-Res backups").join("03 fake.wav").exists());
         let fixed = app.results.values().find(|r| r.path.ends_with("03 fake.wav")).unwrap();
         assert_eq!((fixed.verdict, fixed.claimed()), (Verdict::NotHires, "16/44.1".to_string()));

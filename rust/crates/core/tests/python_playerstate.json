@@ -311,7 +311,26 @@
 "tab": {
 "Hi-Res": "#c9a227"
 }
-}
+},
+"dsp": {
+"on": false,
+"chain": [],
+"presets": [],
+"vst": []
+},
+"layout": {
+"sidebar_order": [],
+"sidebar_hidden": [],
+"sidebar_side": "left",
+"sidebar_width": 220,
+"bar": "top",
+"library_order": [],
+"library_hidden": [],
+"cover": "left",
+"rows": "comfortable",
+"start": "library"
+},
+"last_page": ""
 },
 "ops_out": {
 "_version": 1,
@@ -511,7 +530,26 @@
 "tab": {
 "Hi-Res": "#c9a227"
 }
-}
+},
+"dsp": {
+"on": false,
+"chain": [],
+"presets": [],
+"vst": []
+},
+"layout": {
+"sidebar_order": [],
+"sidebar_hidden": [],
+"sidebar_side": "left",
+"sidebar_width": 220,
+"bar": "top",
+"library_order": [],
+"library_hidden": [],
+"cover": "left",
+"rows": "comfortable",
+"start": "library"
+},
+"last_page": ""
 },
 "name_errors": [
 [
@@ -530,6 +568,1437 @@
 "  ",
 "Give the preset a name."
 ]
+],
+"rename_state": {
+"liked": [
+"/m/a.flac",
+"/m/b.flac"
+],
+"disliked": [
+"/m/c.flac",
+"/m/d.flac"
+],
+"playlists": [
+{
+"id": "p1",
+"name": "One",
+"created": 1.0,
+"songs": [
+"/m/b.flac",
+"/m/a.flac",
+"/m/c.flac",
+"/m/new.flac"
+]
+},
+{
+"id": "p2",
+"name": "Two",
+"created": 2.0,
+"songs": [
+"/m/x.flac"
+]
+}
+],
+"labels": {
+"song": {
+"/m/a.flac": "#ff3b30",
+"/m/new.flac": "#34c759"
+},
+"genre": {
+"/m/a.flac": "#007aff"
+}
+},
+"last": {
+"path": "/m/a.flac",
+"position": 12.5
+}
+},
+"renames": [
+{
+"old": "/m/a.flac",
+"new": "/m/new.flac",
+"changed": true,
+"out": {
+"_version": 1,
+"columns": {
+"songs": [
+"title",
+"artist",
+"album",
+"genre",
+"time",
+"quality",
+"like"
+],
+"folders": [
+"title",
+"artist",
+"album",
+"genre",
+"time",
+"quality",
+"like"
+],
+"album": [
+"num",
+"title",
+"artist",
+"album",
+"genre",
+"time",
+"quality",
+"like"
+]
+},
+"liked": [
+"/m/b.flac",
+"/m/new.flac"
+],
+"volume": 0.8,
+"muted": false,
+"shuffle": "off",
+"repeat": "off",
+"eq": {
+"enabled": false,
+"prevent_clipping": true,
+"graphic": {
+"enabled": true,
+"preset": "Flat",
+"preamp": 0.0,
+"gains": [
+0.0,
+0.0,
+0.0,
+0.0,
+0.0,
+0.0,
+0.0,
+0.0,
+0.0,
+0.0
+]
+},
+"parametric": {
+"enabled": false,
+"preamp": 0.0,
+"bands": [
+{
+"type": "peak",
+"freq": 1000.0,
+"gain": 0.0,
+"q": 1.0,
+"on": true
+}
+]
+}
+},
+"last": {
+"path": "/m/new.flac",
+"position": 12.5
+},
+"disliked": [
+"/m/c.flac",
+"/m/d.flac"
+],
+"eq_presets": [],
+"playlists": [
+{
+"id": "p1",
+"name": "One",
+"created": 1.0,
+"songs": [
+"/m/b.flac",
+"/m/new.flac",
+"/m/c.flac"
+]
+},
+{
+"id": "p2",
+"name": "Two",
+"created": 2.0,
+"songs": [
+"/m/x.flac"
+]
+}
+],
+"lyrics_size": 26,
+"labels": {
+"song": {
+"/m/new.flac": "#ff3b30"
+},
+"genre": {
+"/m/a.flac": "#007aff"
+}
+},
+"dsp": {
+"on": false,
+"chain": [],
+"presets": [],
+"vst": []
+},
+"layout": {
+"sidebar_order": [],
+"sidebar_hidden": [],
+"sidebar_side": "left",
+"sidebar_width": 220,
+"bar": "top",
+"library_order": [],
+"library_hidden": [],
+"cover": "left",
+"rows": "comfortable",
+"start": "library"
+},
+"last_page": ""
+}
+},
+{
+"old": "/m/a.flac",
+"new": "/m/01 a.flac",
+"changed": true,
+"out": {
+"_version": 1,
+"columns": {
+"songs": [
+"title",
+"artist",
+"album",
+"genre",
+"time",
+"quality",
+"like"
+],
+"folders": [
+"title",
+"artist",
+"album",
+"genre",
+"time",
+"quality",
+"like"
+],
+"album": [
+"num",
+"title",
+"artist",
+"album",
+"genre",
+"time",
+"quality",
+"like"
+]
+},
+"liked": [
+"/m/01 a.flac",
+"/m/b.flac"
+],
+"volume": 0.8,
+"muted": false,
+"shuffle": "off",
+"repeat": "off",
+"eq": {
+"enabled": false,
+"prevent_clipping": true,
+"graphic": {
+"enabled": true,
+"preset": "Flat",
+"preamp": 0.0,
+"gains": [
+0.0,
+0.0,
+0.0,
+0.0,
+0.0,
+0.0,
+0.0,
+0.0,
+0.0,
+0.0
+]
+},
+"parametric": {
+"enabled": false,
+"preamp": 0.0,
+"bands": [
+{
+"type": "peak",
+"freq": 1000.0,
+"gain": 0.0,
+"q": 1.0,
+"on": true
+}
+]
+}
+},
+"last": {
+"path": "/m/01 a.flac",
+"position": 12.5
+},
+"disliked": [
+"/m/c.flac",
+"/m/d.flac"
+],
+"eq_presets": [],
+"playlists": [
+{
+"id": "p1",
+"name": "One",
+"created": 1.0,
+"songs": [
+"/m/b.flac",
+"/m/01 a.flac",
+"/m/c.flac",
+"/m/new.flac"
+]
+},
+{
+"id": "p2",
+"name": "Two",
+"created": 2.0,
+"songs": [
+"/m/x.flac"
+]
+}
+],
+"lyrics_size": 26,
+"labels": {
+"song": {
+"/m/01 a.flac": "#ff3b30",
+"/m/new.flac": "#34c759"
+},
+"genre": {
+"/m/a.flac": "#007aff"
+}
+},
+"dsp": {
+"on": false,
+"chain": [],
+"presets": [],
+"vst": []
+},
+"layout": {
+"sidebar_order": [],
+"sidebar_hidden": [],
+"sidebar_side": "left",
+"sidebar_width": 220,
+"bar": "top",
+"library_order": [],
+"library_hidden": [],
+"cover": "left",
+"rows": "comfortable",
+"start": "library"
+},
+"last_page": ""
+}
+},
+{
+"old": "/m/c.flac",
+"new": "/m/b.flac",
+"changed": true,
+"out": {
+"_version": 1,
+"columns": {
+"songs": [
+"title",
+"artist",
+"album",
+"genre",
+"time",
+"quality",
+"like"
+],
+"folders": [
+"title",
+"artist",
+"album",
+"genre",
+"time",
+"quality",
+"like"
+],
+"album": [
+"num",
+"title",
+"artist",
+"album",
+"genre",
+"time",
+"quality",
+"like"
+]
+},
+"liked": [
+"/m/a.flac",
+"/m/b.flac"
+],
+"volume": 0.8,
+"muted": false,
+"shuffle": "off",
+"repeat": "off",
+"eq": {
+"enabled": false,
+"prevent_clipping": true,
+"graphic": {
+"enabled": true,
+"preset": "Flat",
+"preamp": 0.0,
+"gains": [
+0.0,
+0.0,
+0.0,
+0.0,
+0.0,
+0.0,
+0.0,
+0.0,
+0.0,
+0.0
+]
+},
+"parametric": {
+"enabled": false,
+"preamp": 0.0,
+"bands": [
+{
+"type": "peak",
+"freq": 1000.0,
+"gain": 0.0,
+"q": 1.0,
+"on": true
+}
+]
+}
+},
+"last": {
+"path": "/m/a.flac",
+"position": 12.5
+},
+"disliked": [
+"/m/d.flac"
+],
+"eq_presets": [],
+"playlists": [
+{
+"id": "p1",
+"name": "One",
+"created": 1.0,
+"songs": [
+"/m/b.flac",
+"/m/a.flac",
+"/m/new.flac"
+]
+},
+{
+"id": "p2",
+"name": "Two",
+"created": 2.0,
+"songs": [
+"/m/x.flac"
+]
+}
+],
+"lyrics_size": 26,
+"labels": {
+"song": {
+"/m/a.flac": "#ff3b30",
+"/m/new.flac": "#34c759"
+},
+"genre": {
+"/m/a.flac": "#007aff"
+}
+},
+"dsp": {
+"on": false,
+"chain": [],
+"presets": [],
+"vst": []
+},
+"layout": {
+"sidebar_order": [],
+"sidebar_hidden": [],
+"sidebar_side": "left",
+"sidebar_width": 220,
+"bar": "top",
+"library_order": [],
+"library_hidden": [],
+"cover": "left",
+"rows": "comfortable",
+"start": "library"
+},
+"last_page": ""
+}
+},
+{
+"old": "/m/c.flac",
+"new": "/m/z.flac",
+"changed": true,
+"out": {
+"_version": 1,
+"columns": {
+"songs": [
+"title",
+"artist",
+"album",
+"genre",
+"time",
+"quality",
+"like"
+],
+"folders": [
+"title",
+"artist",
+"album",
+"genre",
+"time",
+"quality",
+"like"
+],
+"album": [
+"num",
+"title",
+"artist",
+"album",
+"genre",
+"time",
+"quality",
+"like"
+]
+},
+"liked": [
+"/m/a.flac",
+"/m/b.flac"
+],
+"volume": 0.8,
+"muted": false,
+"shuffle": "off",
+"repeat": "off",
+"eq": {
+"enabled": false,
+"prevent_clipping": true,
+"graphic": {
+"enabled": true,
+"preset": "Flat",
+"preamp": 0.0,
+"gains": [
+0.0,
+0.0,
+0.0,
+0.0,
+0.0,
+0.0,
+0.0,
+0.0,
+0.0,
+0.0
+]
+},
+"parametric": {
+"enabled": false,
+"preamp": 0.0,
+"bands": [
+{
+"type": "peak",
+"freq": 1000.0,
+"gain": 0.0,
+"q": 1.0,
+"on": true
+}
+]
+}
+},
+"last": {
+"path": "/m/a.flac",
+"position": 12.5
+},
+"disliked": [
+"/m/d.flac",
+"/m/z.flac"
+],
+"eq_presets": [],
+"playlists": [
+{
+"id": "p1",
+"name": "One",
+"created": 1.0,
+"songs": [
+"/m/b.flac",
+"/m/a.flac",
+"/m/z.flac",
+"/m/new.flac"
+]
+},
+{
+"id": "p2",
+"name": "Two",
+"created": 2.0,
+"songs": [
+"/m/x.flac"
+]
+}
+],
+"lyrics_size": 26,
+"labels": {
+"song": {
+"/m/a.flac": "#ff3b30",
+"/m/new.flac": "#34c759"
+},
+"genre": {
+"/m/a.flac": "#007aff"
+}
+},
+"dsp": {
+"on": false,
+"chain": [],
+"presets": [],
+"vst": []
+},
+"layout": {
+"sidebar_order": [],
+"sidebar_hidden": [],
+"sidebar_side": "left",
+"sidebar_width": 220,
+"bar": "top",
+"library_order": [],
+"library_hidden": [],
+"cover": "left",
+"rows": "comfortable",
+"start": "library"
+},
+"last_page": ""
+}
+},
+{
+"old": "/m/b.flac",
+"new": "/m/d.flac",
+"changed": true,
+"out": {
+"_version": 1,
+"columns": {
+"songs": [
+"title",
+"artist",
+"album",
+"genre",
+"time",
+"quality",
+"like"
+],
+"folders": [
+"title",
+"artist",
+"album",
+"genre",
+"time",
+"quality",
+"like"
+],
+"album": [
+"num",
+"title",
+"artist",
+"album",
+"genre",
+"time",
+"quality",
+"like"
+]
+},
+"liked": [
+"/m/a.flac",
+"/m/d.flac"
+],
+"volume": 0.8,
+"muted": false,
+"shuffle": "off",
+"repeat": "off",
+"eq": {
+"enabled": false,
+"prevent_clipping": true,
+"graphic": {
+"enabled": true,
+"preset": "Flat",
+"preamp": 0.0,
+"gains": [
+0.0,
+0.0,
+0.0,
+0.0,
+0.0,
+0.0,
+0.0,
+0.0,
+0.0,
+0.0
+]
+},
+"parametric": {
+"enabled": false,
+"preamp": 0.0,
+"bands": [
+{
+"type": "peak",
+"freq": 1000.0,
+"gain": 0.0,
+"q": 1.0,
+"on": true
+}
+]
+}
+},
+"last": {
+"path": "/m/a.flac",
+"position": 12.5
+},
+"disliked": [
+"/m/c.flac"
+],
+"eq_presets": [],
+"playlists": [
+{
+"id": "p1",
+"name": "One",
+"created": 1.0,
+"songs": [
+"/m/d.flac",
+"/m/a.flac",
+"/m/c.flac",
+"/m/new.flac"
+]
+},
+{
+"id": "p2",
+"name": "Two",
+"created": 2.0,
+"songs": [
+"/m/x.flac"
+]
+}
+],
+"lyrics_size": 26,
+"labels": {
+"song": {
+"/m/a.flac": "#ff3b30",
+"/m/new.flac": "#34c759"
+},
+"genre": {
+"/m/a.flac": "#007aff"
+}
+},
+"dsp": {
+"on": false,
+"chain": [],
+"presets": [],
+"vst": []
+},
+"layout": {
+"sidebar_order": [],
+"sidebar_hidden": [],
+"sidebar_side": "left",
+"sidebar_width": 220,
+"bar": "top",
+"library_order": [],
+"library_hidden": [],
+"cover": "left",
+"rows": "comfortable",
+"start": "library"
+},
+"last_page": ""
+}
+},
+{
+"old": "/m/x.flac",
+"new": "/m/y.flac",
+"changed": true,
+"out": {
+"_version": 1,
+"columns": {
+"songs": [
+"title",
+"artist",
+"album",
+"genre",
+"time",
+"quality",
+"like"
+],
+"folders": [
+"title",
+"artist",
+"album",
+"genre",
+"time",
+"quality",
+"like"
+],
+"album": [
+"num",
+"title",
+"artist",
+"album",
+"genre",
+"time",
+"quality",
+"like"
+]
+},
+"liked": [
+"/m/a.flac",
+"/m/b.flac"
+],
+"volume": 0.8,
+"muted": false,
+"shuffle": "off",
+"repeat": "off",
+"eq": {
+"enabled": false,
+"prevent_clipping": true,
+"graphic": {
+"enabled": true,
+"preset": "Flat",
+"preamp": 0.0,
+"gains": [
+0.0,
+0.0,
+0.0,
+0.0,
+0.0,
+0.0,
+0.0,
+0.0,
+0.0,
+0.0
+]
+},
+"parametric": {
+"enabled": false,
+"preamp": 0.0,
+"bands": [
+{
+"type": "peak",
+"freq": 1000.0,
+"gain": 0.0,
+"q": 1.0,
+"on": true
+}
+]
+}
+},
+"last": {
+"path": "/m/a.flac",
+"position": 12.5
+},
+"disliked": [
+"/m/c.flac",
+"/m/d.flac"
+],
+"eq_presets": [],
+"playlists": [
+{
+"id": "p1",
+"name": "One",
+"created": 1.0,
+"songs": [
+"/m/b.flac",
+"/m/a.flac",
+"/m/c.flac",
+"/m/new.flac"
+]
+},
+{
+"id": "p2",
+"name": "Two",
+"created": 2.0,
+"songs": [
+"/m/y.flac"
+]
+}
+],
+"lyrics_size": 26,
+"labels": {
+"song": {
+"/m/a.flac": "#ff3b30",
+"/m/new.flac": "#34c759"
+},
+"genre": {
+"/m/a.flac": "#007aff"
+}
+},
+"dsp": {
+"on": false,
+"chain": [],
+"presets": [],
+"vst": []
+},
+"layout": {
+"sidebar_order": [],
+"sidebar_hidden": [],
+"sidebar_side": "left",
+"sidebar_width": 220,
+"bar": "top",
+"library_order": [],
+"library_hidden": [],
+"cover": "left",
+"rows": "comfortable",
+"start": "library"
+},
+"last_page": ""
+}
+},
+{
+"old": "/m/none.flac",
+"new": "/m/a.flac",
+"changed": false,
+"out": {
+"_version": 1,
+"columns": {
+"songs": [
+"title",
+"artist",
+"album",
+"genre",
+"time",
+"quality",
+"like"
+],
+"folders": [
+"title",
+"artist",
+"album",
+"genre",
+"time",
+"quality",
+"like"
+],
+"album": [
+"num",
+"title",
+"artist",
+"album",
+"genre",
+"time",
+"quality",
+"like"
+]
+},
+"liked": [
+"/m/a.flac",
+"/m/b.flac"
+],
+"volume": 0.8,
+"muted": false,
+"shuffle": "off",
+"repeat": "off",
+"eq": {
+"enabled": false,
+"prevent_clipping": true,
+"graphic": {
+"enabled": true,
+"preset": "Flat",
+"preamp": 0.0,
+"gains": [
+0.0,
+0.0,
+0.0,
+0.0,
+0.0,
+0.0,
+0.0,
+0.0,
+0.0,
+0.0
+]
+},
+"parametric": {
+"enabled": false,
+"preamp": 0.0,
+"bands": [
+{
+"type": "peak",
+"freq": 1000.0,
+"gain": 0.0,
+"q": 1.0,
+"on": true
+}
+]
+}
+},
+"last": {
+"path": "/m/a.flac",
+"position": 12.5
+},
+"disliked": [
+"/m/c.flac",
+"/m/d.flac"
+],
+"eq_presets": [],
+"playlists": [
+{
+"id": "p1",
+"name": "One",
+"created": 1.0,
+"songs": [
+"/m/b.flac",
+"/m/a.flac",
+"/m/c.flac",
+"/m/new.flac"
+]
+},
+{
+"id": "p2",
+"name": "Two",
+"created": 2.0,
+"songs": [
+"/m/x.flac"
+]
+}
+],
+"lyrics_size": 26,
+"labels": {
+"song": {
+"/m/a.flac": "#ff3b30",
+"/m/new.flac": "#34c759"
+},
+"genre": {
+"/m/a.flac": "#007aff"
+}
+},
+"dsp": {
+"on": false,
+"chain": [],
+"presets": [],
+"vst": []
+},
+"layout": {
+"sidebar_order": [],
+"sidebar_hidden": [],
+"sidebar_side": "left",
+"sidebar_width": 220,
+"bar": "top",
+"library_order": [],
+"library_hidden": [],
+"cover": "left",
+"rows": "comfortable",
+"start": "library"
+},
+"last_page": ""
+}
+},
+{
+"old": "/m/a.flac",
+"new": "/m/a.flac",
+"changed": false,
+"out": {
+"_version": 1,
+"columns": {
+"songs": [
+"title",
+"artist",
+"album",
+"genre",
+"time",
+"quality",
+"like"
+],
+"folders": [
+"title",
+"artist",
+"album",
+"genre",
+"time",
+"quality",
+"like"
+],
+"album": [
+"num",
+"title",
+"artist",
+"album",
+"genre",
+"time",
+"quality",
+"like"
+]
+},
+"liked": [
+"/m/a.flac",
+"/m/b.flac"
+],
+"volume": 0.8,
+"muted": false,
+"shuffle": "off",
+"repeat": "off",
+"eq": {
+"enabled": false,
+"prevent_clipping": true,
+"graphic": {
+"enabled": true,
+"preset": "Flat",
+"preamp": 0.0,
+"gains": [
+0.0,
+0.0,
+0.0,
+0.0,
+0.0,
+0.0,
+0.0,
+0.0,
+0.0,
+0.0
+]
+},
+"parametric": {
+"enabled": false,
+"preamp": 0.0,
+"bands": [
+{
+"type": "peak",
+"freq": 1000.0,
+"gain": 0.0,
+"q": 1.0,
+"on": true
+}
+]
+}
+},
+"last": {
+"path": "/m/a.flac",
+"position": 12.5
+},
+"disliked": [
+"/m/c.flac",
+"/m/d.flac"
+],
+"eq_presets": [],
+"playlists": [
+{
+"id": "p1",
+"name": "One",
+"created": 1.0,
+"songs": [
+"/m/b.flac",
+"/m/a.flac",
+"/m/c.flac",
+"/m/new.flac"
+]
+},
+{
+"id": "p2",
+"name": "Two",
+"created": 2.0,
+"songs": [
+"/m/x.flac"
+]
+}
+],
+"lyrics_size": 26,
+"labels": {
+"song": {
+"/m/a.flac": "#ff3b30",
+"/m/new.flac": "#34c759"
+},
+"genre": {
+"/m/a.flac": "#007aff"
+}
+},
+"dsp": {
+"on": false,
+"chain": [],
+"presets": [],
+"vst": []
+},
+"layout": {
+"sidebar_order": [],
+"sidebar_hidden": [],
+"sidebar_side": "left",
+"sidebar_width": 220,
+"bar": "top",
+"library_order": [],
+"library_hidden": [],
+"cover": "left",
+"rows": "comfortable",
+"start": "library"
+},
+"last_page": ""
+}
+},
+{
+"old": "",
+"new": "/m/q.flac",
+"changed": false,
+"out": {
+"_version": 1,
+"columns": {
+"songs": [
+"title",
+"artist",
+"album",
+"genre",
+"time",
+"quality",
+"like"
+],
+"folders": [
+"title",
+"artist",
+"album",
+"genre",
+"time",
+"quality",
+"like"
+],
+"album": [
+"num",
+"title",
+"artist",
+"album",
+"genre",
+"time",
+"quality",
+"like"
+]
+},
+"liked": [
+"/m/a.flac",
+"/m/b.flac"
+],
+"volume": 0.8,
+"muted": false,
+"shuffle": "off",
+"repeat": "off",
+"eq": {
+"enabled": false,
+"prevent_clipping": true,
+"graphic": {
+"enabled": true,
+"preset": "Flat",
+"preamp": 0.0,
+"gains": [
+0.0,
+0.0,
+0.0,
+0.0,
+0.0,
+0.0,
+0.0,
+0.0,
+0.0,
+0.0
+]
+},
+"parametric": {
+"enabled": false,
+"preamp": 0.0,
+"bands": [
+{
+"type": "peak",
+"freq": 1000.0,
+"gain": 0.0,
+"q": 1.0,
+"on": true
+}
+]
+}
+},
+"last": {
+"path": "/m/a.flac",
+"position": 12.5
+},
+"disliked": [
+"/m/c.flac",
+"/m/d.flac"
+],
+"eq_presets": [],
+"playlists": [
+{
+"id": "p1",
+"name": "One",
+"created": 1.0,
+"songs": [
+"/m/b.flac",
+"/m/a.flac",
+"/m/c.flac",
+"/m/new.flac"
+]
+},
+{
+"id": "p2",
+"name": "Two",
+"created": 2.0,
+"songs": [
+"/m/x.flac"
+]
+}
+],
+"lyrics_size": 26,
+"labels": {
+"song": {
+"/m/a.flac": "#ff3b30",
+"/m/new.flac": "#34c759"
+},
+"genre": {
+"/m/a.flac": "#007aff"
+}
+},
+"dsp": {
+"on": false,
+"chain": [],
+"presets": [],
+"vst": []
+},
+"layout": {
+"sidebar_order": [],
+"sidebar_hidden": [],
+"sidebar_side": "left",
+"sidebar_width": 220,
+"bar": "top",
+"library_order": [],
+"library_hidden": [],
+"cover": "left",
+"rows": "comfortable",
+"start": "library"
+},
+"last_page": ""
+}
+},
+{
+"old": "/m/a.flac",
+"new": "",
+"changed": false,
+"out": {
+"_version": 1,
+"columns": {
+"songs": [
+"title",
+"artist",
+"album",
+"genre",
+"time",
+"quality",
+"like"
+],
+"folders": [
+"title",
+"artist",
+"album",
+"genre",
+"time",
+"quality",
+"like"
+],
+"album": [
+"num",
+"title",
+"artist",
+"album",
+"genre",
+"time",
+"quality",
+"like"
+]
+},
+"liked": [
+"/m/a.flac",
+"/m/b.flac"
+],
+"volume": 0.8,
+"muted": false,
+"shuffle": "off",
+"repeat": "off",
+"eq": {
+"enabled": false,
+"prevent_clipping": true,
+"graphic": {
+"enabled": true,
+"preset": "Flat",
+"preamp": 0.0,
+"gains": [
+0.0,
+0.0,
+0.0,
+0.0,
+0.0,
+0.0,
+0.0,
+0.0,
+0.0,
+0.0
+]
+},
+"parametric": {
+"enabled": false,
+"preamp": 0.0,
+"bands": [
+{
+"type": "peak",
+"freq": 1000.0,
+"gain": 0.0,
+"q": 1.0,
+"on": true
+}
+]
+}
+},
+"last": {
+"path": "/m/a.flac",
+"position": 12.5
+},
+"disliked": [
+"/m/c.flac",
+"/m/d.flac"
+],
+"eq_presets": [],
+"playlists": [
+{
+"id": "p1",
+"name": "One",
+"created": 1.0,
+"songs": [
+"/m/b.flac",
+"/m/a.flac",
+"/m/c.flac",
+"/m/new.flac"
+]
+},
+{
+"id": "p2",
+"name": "Two",
+"created": 2.0,
+"songs": [
+"/m/x.flac"
+]
+}
+],
+"lyrics_size": 26,
+"labels": {
+"song": {
+"/m/a.flac": "#ff3b30",
+"/m/new.flac": "#34c759"
+},
+"genre": {
+"/m/a.flac": "#007aff"
+}
+},
+"dsp": {
+"on": false,
+"chain": [],
+"presets": [],
+"vst": []
+},
+"layout": {
+"sidebar_order": [],
+"sidebar_hidden": [],
+"sidebar_side": "left",
+"sidebar_width": 220,
+"bar": "top",
+"library_order": [],
+"library_hidden": [],
+"cover": "left",
+"rows": "comfortable",
+"start": "library"
+},
+"last_page": ""
+}
+}
 ],
 "lyrics_sizes": [
 [

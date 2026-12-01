@@ -24,3 +24,5 @@ rustls = { version = "0.23", default-features = false, features = ["ring", "std"
 rustls-native-certs = "0.8"
 webpki-roots = "0.26"
 unicode-normalization = "0.1"
+# 2.5 (11c): loading VST plugins (dlopen / LoadLibraryExW); ISC licence, already in the lock file through winit
+libloading = "0.8.9"

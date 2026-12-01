@@ -296,6 +296,7 @@ def song_table(page: Page, parent, columns=None, value=None, extra_menu=None, so
         columns = list(prefix) + song_columns(app.state.columns_of(kind))
     kw.setdefault("label_of", lambda r: app.label_of("song", r.path))  # 2.3: the colour label's dot
     kw.setdefault("cell_color", lambda r, key: track_color(page.theme, r, key))
+    kw.setdefault("row_height", app.row_height())  # 2.5: comfortable or compact rows (the layout)
     table = SongList(parent, page.theme, columns or SONG_COLUMNS, value or track_value, sort_value or track_sort,
                      on_heart=lambda r: app.toggle_like(r.path), is_liked=lambda r: app.is_liked(r.path),
                      is_current=lambda r: r.path == app.current, on_context=context,
@@ -387,6 +388,11 @@ def album_menu(app, album: dict) -> tk.Menu:
     m.add_command(label=tr("Acquire Metadata…"), command=lambda: app.album_musicbrainz(album))
     first = next((t.path for t in album["tracks"] if not getattr(t, "missing", False)), "")
     m.add_command(label=tr("Change Cover…"), command=lambda: app.open_cover_window(first))
+    if first:  # 2.5: Search Cover Online ▸ MusicBrainz…, Google Images
+        from .player_jacket import add_search_menu
+
+        add_search_menu(app, m, first)
+    m.add_command(label=tr("Tag Tools…"), command=lambda: app.tag_tools(album["tracks"], name))  # 2.5
     m.add_separator()
     app.add_label_menu(m, "album", album["key"])  # 2.3
     app.theme_menu(m)
@@ -470,6 +476,11 @@ class AlbumPage(Page):
         self.cover = tk.Canvas(top, width=self.COVER, height=self.COVER, highlightthickness=0, bd=0)
         t.reg(self.cover, bg="bg")
         self.cover.pack(side="left")
+        # 2.5: a click opens the Cover window, a right click the cover's menu
+        self.cover.configure(cursor="hand2")
+        self.cover.bind("<ButtonRelease-1>", lambda e: self.open_cover())
+        for seq in ("<Button-3>", "<Button-2>"):  # Button-2: the right click on macOS
+            self.cover.bind(seq, self._cover_context)
         info = frame(top, t)
         info.pack(side="left", fill="both", expand=True, padx=(24, 0))
         self.title_l = label(info, t, "", "big", wraplength=600, justify="left")
@@ -527,6 +538,26 @@ class AlbumPage(Page):
         if self.album is not None:
             return self.app.album_musicbrainz(self.album)
         return None
+
+    def cover_path(self) -> str:
+        """The album's first song that is still there (whose Cover window is the album's)."""
+        tracks = self.album["tracks"] if self.album else []
+        return next((t.path for t in tracks if not getattr(t, "missing", False)), "")
+
+    def open_cover(self):
+        """A click on the cover: the Cover window (the page is the album already)."""
+        path = self.cover_path()
+        return self.app.open_cover_window(path) if path else None
+
+    def cover_menu(self) -> Optional[tk.Menu]:
+        """The cover's right-click menu (2.5): Cover…, Change Cover…, Search Cover Online ▸."""
+        path = self.cover_path()
+        return self.app.cover_menu(path, go_album=False) if path else None
+
+    def _cover_context(self, e) -> None:
+        m = self.cover_menu()
+        if m is not None:
+            m.tk_popup(e.x_root, e.y_root)
 
     def menu(self) -> Optional[tk.Menu]:
         """The "…" button's menu: the album card's menu (album_menu())."""
@@ -694,11 +725,35 @@ class GroupPage(Page):
                                 label_of=lambda a: app.label_of(app.GROUP_LABEL_KINDS[kind], a.get("name", "")))
         self.grid_w.pack(fill="both", expand=True)
         self.grid_w.canvas.bind("<Escape>", lambda e: self.done_selecting())
+        self.drag = None
+        if kind == "genres":  # 2.5: a genre dragged onto another merges them (player_genredrag)
+            from .player_genredrag import CardDrag
+
+            self.sub.configure(justify="left")
+            self.drag = CardDrag(self.grid_w, self.merge_dragged, on_escape=self.done_selecting)
+            head.bind("<Configure>", lambda e: self._fit_sub(), add="+")
+        self._head = head
         self.refresh()
 
     def show(self, **kw) -> None:
+        self.cancel_drag()
         if self.grid_w.select_mode or self.grid_w.selected:  # a page shown again starts without a selection
             self.done_selecting()
+
+    def cancel_drag(self) -> bool:
+        """End a drag of genre cards without merging anything (Esc); True when one was going on."""
+        return self.drag is not None and self.drag.cancel()
+
+    def merge_dragged(self, cards: List[dict], onto: dict, target: Optional[str] = None, confirm: bool = True):
+        """Genres dropped onto another (2.5): the Merge dialog with all of them chosen and the
+        name of the genre they were dropped onto filled in; then the files are confirmed."""
+        names = [c["name"] for c in cards if c["key"] != onto["key"]] + [onto["name"]]
+        if len(names) < 2:
+            return None
+        job = merge_groups(self.app, self.kind, names, target, confirm, initial=onto["name"])
+        if job is not None:
+            self.done_selecting()
+        return job
 
     def refresh(self) -> None:
         self.items = library_groups(self.app, self.kind)
@@ -716,6 +771,8 @@ class GroupPage(Page):
         if self.grid_w.multi and self.items:
             text += " · " + (tr("Click genres to select them") if self.grid_w.select_mode else
                              tr("Press Select or {mod}-click genres to merge or rename them", mod=MOD_NAME))
+            if len(self.items) > 1:  # 2.5
+                text += "\n" + tr("Drag a genre onto another to merge them.")
         self.sub.configure(text=text)
         for w in (self.select_b, self.done_b, self.rename_b, self.merge_b, self.count_l):
             w.pack_forget()
@@ -729,6 +786,24 @@ class GroupPage(Page):
             self.count_l.pack(side="right", padx=(0, 14))
         elif self.grid_w.multi and self.items:
             self.select_b.pack(side="right")
+        self._fit_sub()
+
+    def _fit_sub(self) -> None:
+        """(2.5) The grey lines under the title wrap beside the title row's buttons, so they
+        never squeeze "N selected" or a button out of the row in a narrow window."""
+        if not self.grid_w.multi:
+            return
+        pads = ((self.select_b, 0), (self.done_b, 0), (self.rename_b, 10), (self.merge_b, 10), (self.count_l, 14))
+        try:
+            width = self._head.winfo_width()
+            right = sum(w.winfo_reqwidth() + pad for w, pad in pads if w.winfo_manager())
+        except tk.TclError:
+            return
+        if width <= 1:
+            return
+        wrap = max(200, width - right - 24)
+        if int(str(self.sub.cget("wraplength")) or 0) != wrap:
+            self.sub.configure(wraplength=wrap)
 
     def start_selecting(self) -> None:
         """Select: a click on a card now selects it."""
@@ -884,6 +959,8 @@ def group_menu(app, kind: str, name: str, here: bool = False) -> tk.Menu:
         m.add_command(label=tr(RENAME_TEXTS[kind]["menu"]), command=lambda: rename_group(app, kind, name))
         if kind == "genres":
             m.add_command(label=tr("Merge into…"), command=lambda: merge_groups(app, kind, [name]))
+    m.add_separator()
+    m.add_command(label=tr("Tag Tools…"), command=lambda: songs() and app.tag_tools(songs(), shown))  # 2.5
     if kind in app.GROUP_LABEL_KINDS:  # 2.3
         m.add_separator()
         app.add_label_menu(m, app.GROUP_LABEL_KINDS[kind], name)
@@ -956,8 +1033,10 @@ def rename_group(app, kind: str, name: str, new: Optional[str] = None, confirm: 
     return _retag(app, kind, [g], new, confirm, tr(texts["title"]), what)
 
 
-def merge_groups(app, kind: str, names: List[str], target: Optional[str] = None, confirm: bool = True):
-    """Merge into… (one genre) or Merge N genres… (several): their songs get one genre."""
+def merge_groups(app, kind: str, names: List[str], target: Optional[str] = None, confirm: bool = True,
+                 initial: Optional[str] = None):
+    """Merge into… (one genre) or Merge N genres… (several): their songs get one genre.
+    `initial` (2.5, a genre dropped onto another): the name the dialog starts with."""
     groups = [g for g in (find_group(app, kind, n) for n in names) if g is not None]
     if not groups:
         return None
@@ -975,7 +1054,8 @@ def merge_groups(app, kind: str, names: List[str], target: Optional[str] = None,
             names_ = [g["name"] for g in biggest if g["name"] != UNKNOWN.get(kind)]
             target = ask_name_dialog(app, tr("Merge {count} genres", count=len(groups)),
                                      tr("Merge {count} genres into one. Its name:", count=len(groups)),
-                                     names_[0] if names_ else "", _check(kind), N_("Merge"), choices=names_)
+                                     initial if initial in names_ else names_[0] if names_ else "",
+                                     _check(kind), N_("Merge"), choices=names_)
     if not target:
         return None
     target = tagedit.check_group_name(kind, target)
@@ -1625,8 +1705,8 @@ class DetailsView(tk.Canvas):
 from .player_theme import draw_icon  # noqa: E402
 
 LYRICS_WIDE_EXTRA = 4   # Lyrics only: the lyrics this many pixels larger than the chosen size (2.3)
-SWIPE_PX = 60           # a sideways drag this long turns Now Playing's left half (2.3)
-DRAG_START_PX = 5       # a press that moves further is a drag, not a click
+from .jacket import SWIPE_PX  # noqa: E402,F401  (a drag this long turns Now Playing's jacket: 2.3, 2.5)
+from .player_jacket import DRAG_START_PX, Jacket  # noqa: E402,F401
 
 
 class BackLink(tk.Canvas):
@@ -1673,8 +1753,9 @@ class BackLink(tk.Canvas):
 
 class NowPlayingPage(Page):
     """The cover with the title and "Artist — Album" under it, as one block in the middle of
-    the left half (the album name opens the album, each artist name that artist, the cover
-    the Cover window);
+    the left half (the album name opens the album, each artist name that artist; 2.5: the
+    cover opens the album too, and a right click on it the cover's menu, with the Cover
+    window);
     on the right a switch Lyrics | Up Next | Details (`app.np_tab`).  Lyrics: a label
     ("Synced lyrics" / "Lyrics (not synced)", where they come from), A− / A+, Lyrics only
     and the lyrics; without lyrics "Get lyrics".  With the lyrics hidden (the Lyrics button
@@ -1682,12 +1763,14 @@ class NowPlayingPage(Page):
 
     2.3: an instrumental song's Lyrics view is the block in the middle too, with
     "Instrumental" under it (`mode()`); Lyrics only (`app.lyrics_wide`) hides the cover and
-    the lyrics fill the page; a sideways drag (or a horizontal scroll) turns the left half
+    the lyrics fill the page; a sideways drag (or a horizontal scroll) turns the cover
     to the album's songs (`app.np_side`, two dots under it); a back link at the top left
-    names the page it returns to (`app.back_label()`); Details is one centred block."""
+    names the page it returns to (`app.back_label()`); Details is one centred block.
+
+    2.5: the album's songs are the back of the jacket, inside the cover's square, and the
+    jacket turns over like a record sleeve (`self.jacket`, player_jacket.Jacket)."""
 
     SIZES = (160, 200, 240, 280, 320, 360, 400, 440, 480)
-    SONG_ROW = 36  # the album's songs in the left half (2.3)
 
     def __init__(self, app):
         super().__init__(app)
@@ -1698,12 +1781,8 @@ class NowPlayingPage(Page):
         self.hover_link: Optional[str] = None
         self.song_rows: List[tuple] = []      # the album's songs shown: (index, x0, y0, x1, y1)
         self.dots: List[tuple] = []           # the two dots: (side, x0, y0, x1, y1)
-        self.songs_first = 0                  # the first of the album's songs shown (scrolled)
-        self.songs_key: Optional[str] = None  # the album they are of
-        self.songs_hover: Optional[int] = None
-        self.press: Optional[tuple] = None    # where the button went down (x, y), for the swipe
-        self.dragged = False                  # the press moved: no click
-        self.swiped = False                   # this press turned the left half already
+        self.path: Optional[str] = None
+        self.jacket = Jacket(self)            # 2.5: the cover's square: front, back and the turn
         self.art.bind("<Configure>", lambda e: self.draw_art())
         self.art.bind("<Motion>", self._art_motion)
         self.art.bind("<Leave>", lambda e: self._art_leave())
@@ -1711,6 +1790,8 @@ class NowPlayingPage(Page):
         self.art.bind("<B1-Motion>", self._art_drag)
         self.art.bind("<ButtonRelease-1>", self._art_click)
         self.art.bind("<Double-Button-1>", self._art_double)
+        for seq in ("<Button-3>", "<Button-2>"):  # 2.5: the cover's menu (Button-2: the right click on macOS)
+            self.art.bind(seq, self._art_context)
         bind_wheel(self.art, self._art_wheel)
         self.art.bind("<Shift-MouseWheel>", lambda e: self.swipe(-1 if e.delta > 0 else 1))
         if self.art.tk.call("tk", "windowingsystem") == "x11":
@@ -1762,6 +1843,9 @@ class NowPlayingPage(Page):
         self.queue_paths: Optional[list] = None
         # Details
         self.details = DetailsView(self.body, t, on_artist=app.open_artist)
+        from .player_quality import details_tip  # 2.5: the Format row's tooltip (bit rate, sample rate)
+
+        self.details_tip = details_tip(self.details, lambda: app.track(self.path))
         self.detail_extra: Dict[str, tuple] = {}  # path -> (comment, verdict), read once per song
         self.detail_busy: set = set()
         self.kind = ""
@@ -1784,7 +1868,10 @@ class NowPlayingPage(Page):
         text = self.app.back_label()
         if text:
             self.back_link.set(text)
-            self.back_link.place(x=16, y=10)
+            # 2.5: with the cover on the right (the layout) the link is at the top left of the
+            # cover's half, clear of the switch above the lyrics
+            right = self.app.cover_right() and self.mode() == "halves"
+            self.back_link.place(relx=0.5 if right else 0.0, x=16, y=10)
             tk.Misc.tkraise(self.back_link)  # (Canvas.tkraise raises canvas items)
         else:
             self.back_link.place_forget()
@@ -1864,7 +1951,7 @@ class NowPlayingPage(Page):
 
     def _raise_back(self) -> None:
         if self.back_link.winfo_manager():
-            tk.Misc.tkraise(self.back_link)
+            self.update_back()  # (its place follows the cover's side, 2.5)
 
     def _place(self) -> None:
         mode = self.mode()
@@ -1888,9 +1975,10 @@ class NowPlayingPage(Page):
         if wide:  # Lyrics only: no cover, the lyrics use the whole page
             self.art.place_forget()
             self.right.place(relx=0, rely=0, relwidth=1, relheight=1, anchor="nw")
-        else:
-            self.art.place(relx=0, rely=0, relwidth=0.5, relheight=1)
-            self.right.place(relx=0.5, rely=0, relwidth=0.5, relheight=1, anchor="nw")
+        else:  # 2.5: the cover on the left or the right (the layout)
+            cover_x = 0.5 if self.app.cover_right() else 0.0
+            self.art.place(relx=cover_x, rely=0, relwidth=0.5, relheight=1)
+            self.right.place(relx=0.5 - cover_x, rely=0, relwidth=0.5, relheight=1, anchor="nw")
         self._raise_back()
         tab = self.app.np_tab
         for pane, on in ((self.lyrics_pane, tab == "lyrics"), (self.upnext_pane, tab == "upnext"),
@@ -1988,10 +2076,12 @@ class NowPlayingPage(Page):
     # ---- the cover block ---------------------------------------------------------
     def draw_art(self) -> None:
         """The left half (or the whole page in the centred layouts): the cover block, or
-        the album's songs (`app.np_side`, 2.3), and the two dots that switch between them."""
+        its back, the album's songs (`app.np_side`; 2.5: the jacket draws the square), and
+        the two dots that switch between them."""
         t, c = self.theme, self.art
         c.delete("all")
         self.links, self.song_rows, self.dots = [], [], []
+        self.jacket.box = None
         W, H = c.winfo_width(), c.winfo_height()
         if W <= 1:
             return
@@ -2000,10 +2090,7 @@ class NowPlayingPage(Page):
             c.create_text(W / 2, H / 2, text=tr("Nothing is playing"), fill=t.c("text2"), font=t.f("h2"))
             return
         album = self.app.album_of(trk)
-        if album is not None and self.app.np_side == "songs":
-            self._draw_songs(album, W, H)
-        else:
-            self._draw_block(trk, album, W, H)
+        self._draw_block(trk, album, W, H)
         if album is not None:
             self._draw_dots(W, H)
         self._underline()
@@ -2022,8 +2109,8 @@ class NowPlayingPage(Page):
         img = self.app.covers.get(key, paths, size)
         x = (W - size) / 2
         y = top + (H - top - size - text_h) / 2
-        draw_cover(c, t, img, x, y, size)
-        self.links.append(("cover", x, y, x + size, y + size, None))  # the Cover window
+        self.jacket.draw(x, y, size, img, key, paths, album)  # the cover, its back or the turn (2.5)
+        self.links.append(("cover", x, y, x + size, y + size, None))  # the album; a right click: its menu
         fit: dict = {}
         c.create_text(W / 2, y + size + 30, text=fit_text(t.f("h1"), trk.display_title, W - 60, fit),
                       fill=t.c("text"), font=t.f("h1"))
@@ -2039,58 +2126,6 @@ class NowPlayingPage(Page):
         if instrumental:
             c.create_text(W / 2, ty + 28, text=tr("Instrumental"), fill=t.c("text2"), font=t.f("body"),
                           tags=("instrumental",))
-
-    def _draw_songs(self, album: dict, W: int, H: int) -> None:
-        """The album's songs in track order: number (the speaker for the song playing, whose
-        title is bold), title, time; hover; a double-click plays one with the album as the
-        list (2.3)."""
-        t, c = self.theme, self.art
-        rows = list(album["tracks"])
-        if album["key"] != self.songs_key:  # another album: from the top, with the song playing in view
-            self.songs_key, self.songs_first = album["key"], 0
-            self._songs_to_current(rows, H)
-        width = min(W - 80, 560)
-        x0 = (W - width) / 2
-        fit: dict = {}
-        top = 52 + (40 if self.mode() == "instrumental" else 0)  # under the back link (and the switch)
-        c.create_text(x0 + 10, top, text=fit_text(t.f("h2"), tr_name(album["title"]), width - 20, fit), anchor="nw",
-                      fill=t.c("text"), font=t.f("h2"))
-        list_top = top + 44
-        shown = self._songs_shown(H - (top - 52))
-        self.songs_first = min(max(self.songs_first, 0), max(0, len(rows) - shown))
-        body, bold = t.f("body"), t.f("body_b")
-        R = self.SONG_ROW
-        for k in range(shown):
-            i = self.songs_first + k
-            if i >= len(rows):
-                break
-            r = rows[i]
-            y0 = list_top + k * R
-            mid = y0 + R / 2
-            if i == self.songs_hover:
-                round_rect(c, x0, y0 + 1, x0 + width, y0 + R - 1, 6, fill=t.c("hover"), outline="")
-            playing = r.path == self.path
-            if playing:
-                draw_icon(c, "speaker", x0 + 22, mid, 13, t.c("accent"))
-            elif r.track:
-                c.create_text(x0 + 30, mid, text=str(r.track), anchor="e", fill=t.c("text2"), font=body)
-            when = fmt_time(r.duration) if r.duration else ""
-            c.create_text(x0 + width - 12, mid, text=when, anchor="e", fill=t.c("text2"), font=body)
-            room = width - 44 - body.measure(when) - 28
-            c.create_text(x0 + 44, mid, text=fit_text(bold if playing else body, r.display_title, room, fit),
-                          anchor="w", fill=t.c("text"), font=bold if playing else body,
-                          tags=("song", "playing") if playing else ("song",))
-            self.song_rows.append((i, x0, y0, x0 + width, y0 + R))
-
-    def _songs_shown(self, H: int) -> int:
-        """How many of the album's songs fit between the album's name and the dots."""
-        return max(1, int((H - 52 - 44 - 44) // self.SONG_ROW))
-
-    def _songs_to_current(self, rows: List[Track], H: int) -> None:
-        i = next((k for k, r in enumerate(rows) if r.path == self.path), 0)
-        shown = self._songs_shown(H)
-        if i >= self.songs_first + shown:
-            self.songs_first = i - shown + 1
 
     def _draw_dots(self, W: int, H: int) -> None:
         """Two dots at the bottom: the cover, the album's songs; the one shown is filled."""
@@ -2115,11 +2150,11 @@ class NowPlayingPage(Page):
         return next((side for side, x0, y0, x1, y1 in self.dots if x0 <= x <= x1 and y0 <= y <= y1), None)
 
     def _art_motion(self, e) -> None:
-        self._art_hover(self._link_at(e.x, e.y))
-        song = self._song_at(e.x, e.y)
-        if song != self.songs_hover:
-            self.songs_hover = song
-            self.draw_art()
+        i = self._link_at(e.x, e.y)
+        if i is not None and self.links[i][0] == "cover" and self.jacket.side() == "songs":
+            i = None  # the back of the jacket is not a link: its rows are songs
+        self._art_hover(i)
+        self.jacket.pointer(e.x, e.y)
         if self.hover_link is None:
             self.art.configure(cursor="hand2" if self._dot_at(e.x, e.y) else "")
 
@@ -2131,9 +2166,7 @@ class NowPlayingPage(Page):
 
     def _art_leave(self) -> None:
         self._art_hover(None)
-        if self.songs_hover is not None:
-            self.songs_hover = None
-            self.draw_art()
+        self.jacket.left()
 
     def _underline(self) -> None:
         """The artist or album name under the pointer is underlined (not the cover)."""
@@ -2143,36 +2176,24 @@ class NowPlayingPage(Page):
             _, x0, _, x1, y1, _ = self.links[i]
             self.art.create_line(x0, y1 - 1, x1, y1 - 1, fill=self.theme.c("text2"), tags="underline")
 
-    # ---- the swipe (2.3) ------------------------------------------------------------
+    # ---- the swipe (2.3) and the turning jacket (2.5) ---------------------------------
     def _art_press(self, e) -> None:
-        self.press, self.dragged, self.swiped = (e.x, e.y), False, False
+        self.jacket.pressed(e)
 
     def _art_drag(self, e) -> None:
-        if self.press is None:
-            return
-        dx, dy = e.x - self.press[0], e.y - self.press[1]
-        if abs(dx) > DRAG_START_PX or abs(dy) > DRAG_START_PX:
-            self.dragged = True
-        if not self.swiped and abs(dx) > SWIPE_PX and abs(dx) > abs(dy):
-            self.swiped = True  # one turn per drag, either way
-            self.app.set_np_side("cover" if self.app.np_side == "songs" else "songs")
+        self.jacket.moved(e)  # a sideways drag turns the jacket with the pointer
 
     def swipe(self, direction: int) -> None:
         """A sideways scroll or trackpad swipe: to the right (1) the album's songs, to the
         left (-1) the cover again."""
         if self.path is not None:
-            self.app.set_np_side("songs" if direction > 0 else "cover")
+            self.app.set_np_side("songs" if direction > 0 else "cover", -direction)
 
     def _art_wheel(self, n: int) -> None:
-        if self.app.np_side != "songs" or not self.song_rows:
-            return
-        self.songs_first += n * 3
-        self.draw_art()
+        self.jacket.wheel(n)
 
     def _art_click(self, e) -> None:
-        dragged, self.press = self.dragged, None
-        self.dragged = False
-        if dragged:
+        if self.jacket.released(e):
             return  # a drag (or a swipe) is not a click
         side = self._dot_at(e.x, e.y)
         if side is not None:
@@ -2185,12 +2206,23 @@ class NowPlayingPage(Page):
         what, *_, name = self.links[i]
         if what == "artist":
             self.app.open_artist(name)
-        elif what == "cover":
-            self.app.open_cover_window(trk.path)
-        else:
+        elif what == "cover" and self.jacket.side() == "songs":
+            return  # the back of the jacket: a double-click on a song plays it
+        else:  # the album's name, and (2.5) the cover: the album's page
             album = self.app.album_of(trk)
             if album is not None:
                 self.app.open_album(album)
+
+    def cover_menu(self) -> Optional[tk.Menu]:
+        """The right-click menu of the cover (2.5): Cover…, Change Cover…, Search Cover
+        Online ▸ and Go to Album."""
+        return self.app.cover_menu(self.path) if self.path else None
+
+    def _art_context(self, e) -> None:
+        if self.jacket.contains(e.x, e.y):
+            m = self.cover_menu()
+            if m is not None:
+                m.tk_popup(e.x_root, e.y_root)
 
     def _art_double(self, e) -> None:
         self._art_press(e)  # (a second press soon after a click comes here, not to _art_press)
@@ -2443,6 +2475,7 @@ class SettingsPage(Page):
             w.destroy()
         t.prune()
         self.help_labels, self.vars, self.boxes, self.restart_note = {}, {}, {}, None
+        self.layout_box = None  # 2.5: the Layout section (Appearance)
         box = frame(self.inner, t)
         box.pack(fill="both", expand=True, padx=28, pady=(6, 24))
         label(box, t, tr(self.group), "h1").pack(anchor="w", pady=(0, 10))
@@ -2535,6 +2568,10 @@ class SettingsPage(Page):
             self.theme_editor.pack(anchor="w", fill="x", pady=(12, 0))
         if name == "location_server":  # 2.4: what is sent, the lookup, Forget play locations…
             self.app.places_settings_rows(self, row)
+        if name == "library_layout":  # 2.5: Settings → Appearance → Layout
+            from .player_layout import layout_section
+
+            layout_section(self, parent)
 
     def _language_note(self, parent, value: str) -> None:
         """Another language than the one the app runs in was chosen: it is used after a
@@ -2638,7 +2675,7 @@ class SettingsPage(Page):
                     (tr("Import tab…"), app.import_tab_file),  # 2.3: custom tabs
                     (tr("Open tabs folder"), app.open_tabs_folder)]
         elif self.group == "Playback":
-            acts = [(tr("Equalizer…"), app.open_eq)]
+            acts = [(tr("Equalizer…"), app.open_eq), (tr("DSP Manager…"), app.open_dsp)]  # 2.5: the DSP chain
         elif self.group == "Saved results":
             acts = [(tr("Delete all saved results…"), app.qc.forget_saved)]
             st = app.qc.store.stats() if app.qc.store is not None else None

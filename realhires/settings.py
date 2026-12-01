@@ -98,6 +98,47 @@ class Settings:
         "where the system allows it (exclusive mode on Windows, the ALSA hardware device on Linux; on macOS the "
         "device is switched to the song's rate). Set the volume on your amplifier or DAC. While a song plays "
         "this way, other programs may not be heard.", kind="bool")
+    # 2.5: ReplayGain, resampling, the output format and dither (replaygain.py, audioout.py, dither.py)
+    replaygain: str = _f(
+        "Off", "Playback", "ReplayGain",
+        "Play every song (Track) or every album (Album) about as loud as the others. The gain comes from the "
+        "song's ReplayGain tags; for a song without them the player measures the loudness itself, in the "
+        "background, one song at a time, and keeps the result in its library (your files are never changed). "
+        "Album keeps the differences between the songs of an album and falls back to the track's gain.",
+        choices=["Off", "Track", "Album"], kind="choice")
+    replaygain_preamp_db: float = _f(
+        0.0, "Playback", "ReplayGain pre-amp (dB)",
+        "Added to every ReplayGain gain: above 0 plays everything louder, below 0 quieter.", -12, 12)
+    replaygain_prevent_clipping: bool = _f(
+        True, "Playback", "ReplayGain: prevent clipping",
+        "Lower a song's gain as far as needed so that its loudest peak stays within full scale.", kind="bool")
+    resampler_quality: str = _f(
+        "High", "Playback", "Resampling quality",
+        "How carefully a song is converted when it cannot play at its own sample rate: Standard, High or Very "
+        "high (soxr with a precision of 20, 28 or 33 bits; an FFmpeg without soxr uses its own resampler with a "
+        "32-, 64- or 128-tap filter). Higher takes a little more processor time.",
+        choices=["Standard", "High", "Very high"], kind="choice")
+    resample_to: str = _f(
+        "Only when the device needs it", "Playback", "Resample to",
+        "Convert every song to one sample rate, when the device runs at it. \"Only when the device needs it\" "
+        "plays each song at its own rate wherever the device can.",
+        choices=["Only when the device needs it", "44.1 kHz", "48 kHz", "88.2 kHz", "96 kHz", "176.4 kHz",
+                 "192 kHz"], kind="choice")
+    output_format: str = _f(
+        "32-bit float", "Playback", "Output format",
+        "The sample format the sound device is opened with: 32-bit float, or 16-, 24- or 32-bit integers. When "
+        "the device does not offer it, the nearest format it has is used, and Playback info says so. With "
+        "bit-perfect playback the format follows the song instead.",
+        choices=["32-bit float", "16-bit", "24-bit", "32-bit"], kind="choice")
+    dither: str = _f(
+        "TPDF", "Playback", "Dither",
+        "How samples are rounded when the app itself converts them to integers (for a device opened with "
+        "integers: an integer output format, or a device without a float format; with bit-perfect playback "
+        "too, for a song the device's format does not hold or while the equalizer, ReplayGain or a fixed rate "
+        "changes it): Off, TPDF (a tiny triangular noise that turns rounding errors into a steady, very quiet "
+        "hiss) or Noise shaping (the same, with the hiss moved to the highest frequencies, where the ear hardly "
+        "hears it). A song that already fits the format and is not changed is never dithered.",
+        choices=["Off", "TPDF", "Noise shaping"], kind="choice")
     # 2.4: where songs were played (places.py); off until the user turns it on
     play_location: bool = _f(
         False, "Playback", "Remember where songs were played",
