@@ -1903,6 +1903,18 @@ seconds; a click on it opens the lyrics window (or the Quality Check page for do
 Playing shows "Looking for lyrics…" in the lyrics column while the playing song's lyrics are being looked up, and
 "No lyrics found" afterwards. The lyrics status comes before the moods status, which is the least important.
 
+### 1t. Songs without a composer at the end of the Composers page
+
+"When you click composer theres a list of composer and their songs right now, when user scrolls down, there should
+be a folder? of songs that don't have composers." Songs without a composer are already grouped as "Unknown
+Composer" (`musiclib.composers()`, Rust `musiclib.rs`), but `_group_by()` sorts that group by its name among the
+others, so it sits somewhere under "U" and is easy to miss. It moves to the very end of the Composers page (as
+"Unknown Year" already ends the Years page), drawn as a folder card (a folder icon instead of the composer card) named
+"Songs without a composer", with its number of songs; a click opens its songs like any composer's page. The same for
+"Unknown Genre" on the Genres page ("Songs without a genre"). The stored name stays "Unknown Composer" (and its
+Japanese translation through `tr_name()`), so renaming (2.2), colour labels and tabs keep working; only the place
+and the label change, in the tile and list layouts of 2.3, in both apps, with the vectors regenerated.
+
 ### 2. Search finds artists, their albums, the songs they are featured on, and parts of titles
 
 "When you use the search bar (as an example the weekend), it only shows the song that has the word the weekend
