@@ -1759,6 +1759,25 @@ widths are kept per kind of list, like the chosen columns, in player.json (`colu
 scale, so both apps and every screen scale agree), and the headings' menu's Reset columns resets them too. Up Next's
 single column is not part of this.
 
+### 1j. The Lyrics button hides the lyrics, and the current line sits level with the cover's centre
+
+"When lyrics are displayed and user clicks lyrics button again, lyrics should dissapear and jacket should be
+centered. Also I don't think lyrics are currently centered. The current lyric should be in the center of the jacket
+as a reference."
+
+- The Lyrics button (and Ctrl/Cmd+L) on Now Playing with the lyrics shown hides them and centres the cover with the
+  title and artist under it; pressed again it shows them. This has been the rule since 2.2 (`toggle_now_playing()`,
+  `lyrics_button()`, `lyrics_hidden`, `NpMode::Centred`), so it fails somewhere in the user's use: find where in both
+  apps (with the lyrics only mode of 2.3, the instrumental layout, the cover on the right (2.5 layout), the jacket
+  turned over (2.5), Up Next or Details chosen, Now Playing opened from the LCD's cover, and a song change while
+  hidden), fix it, and test each of those.
+- The current line of synced lyrics is kept at the height of the cover's centre (its middle level with the middle of
+  the jacket beside it), instead of a third from the top as now (`LyricsView._line_target()` and the Rust
+  equivalent); the lyrics column scrolls to keep it there, the first lines can sit lower before the song reaches them
+  and the last ones higher at the end. In the lyrics only mode (2.3), with no cover beside it, the current line is in
+  the middle of the page. Scrolling away and Back to the current line (2.2) work as before. Plain lyrics start level
+  with the cover's top, as now.
+
 ### 2. Search finds artists, their albums, the songs they are featured on, and parts of titles
 
 "When you use the search bar (as an example the weekend), it only shows the song that has the word the weekend
