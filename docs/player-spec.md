@@ -1660,6 +1660,10 @@ songs on which the artist appears, as main artist or featured: "feat."/"ft."/"wi
 and the several-artists field of 2.2), each opening its page. Matching ignores case, accents and punctuation, so
 "the weeknd" and "The Weeknd" agree.
 
+"Genre should be also searchable and show up in search results." The results also have a Genres group: the genres
+whose name contains the words typed (as the Genres page groups them), each opening the genre's page (1d), with the
+number of its songs.
+
 ### 3. Ripping audio CDs and converting between every supported format
 
 "Support for ripping Audio CDs as well as transcoding all supported audio formats." A converter for songs, albums
