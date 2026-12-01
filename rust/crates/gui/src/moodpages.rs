@@ -281,6 +281,22 @@ impl Player {
         }
     }
 
+    /// 2.5: files were renamed (Tag Tools): their moods follow them to the new paths
+    /// (the table in library.sqlite followed already).
+    pub fn moods_renamed(&mut self, pairs: &[(String, String)]) {
+        if !pairs.iter().any(|(old, _)| self.moods.map.contains_key(old)) {
+            return;
+        }
+        let mut map = (*self.moods.map).clone();
+        for (old, new) in pairs {
+            if let Some(m) = map.remove(old) {
+                map.insert(new.clone(), m);
+            }
+        }
+        self.moods.map = Arc::new(map);
+        self.moods_changed();
+    }
+
     /// New results: the pages, the song lists, the tabs and Details show them.
     fn moods_changed(&mut self) {
         self.moods.gen += 1;
@@ -476,7 +492,7 @@ impl Player {
 }
 
 /// A rounded button with an icon: filled with the accent colour (Play, Shuffle) or grey.
-fn pill(ui: &mut Ui, pal: &Palette, icon: Icon, label: &str, accent: bool) -> egui::Response {
+pub(crate) fn pill(ui: &mut Ui, pal: &Palette, icon: Icon, label: &str, accent: bool) -> egui::Response {
     let font = look::title(13.0);
     let w = ui.ctx().fonts_mut(|f| f.layout_no_wrap(label.to_string(), font.clone(), Color32::WHITE).size().x) + 46.0;
     let (rect, resp) = ui.allocate_exact_size(vec2(w.max(110.0), 32.0), Sense::click());

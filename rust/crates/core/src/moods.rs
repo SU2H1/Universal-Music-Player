@@ -158,7 +158,7 @@ fn find_nice() -> Option<PathBuf> {
 
 /// The decoding command, below normal priority: through `nice` on macOS and Linux,
 /// in the below-normal priority class on Windows.
-fn low_priority_command(args: &[String]) -> std::process::Command {
+pub(crate) fn low_priority_command(args: &[String]) -> std::process::Command {
     let ffmpeg = crate::probe::tool("ffmpeg");
     #[cfg(windows)]
     {

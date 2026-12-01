@@ -181,9 +181,11 @@ pub fn resolution(t: &Track) -> String {
     format!("{}-bit{}/{khz}", t.bits, if t.is_float { " float" } else { "" })
 }
 
-/// The tooltip of the song tables' Quality column (which shows `quality()`):
-/// the resolution ("24-bit/96 kHz"), and for a lossy song its codec, bit rate
-/// and sample rate ("MP3 · 320 kbps · 44.1 kHz") (Python `quality_detail`).
+/// The tooltip of a song's quality (the song tables' Quality column, which shows
+/// `quality()`, the playback bar's badge and Details): the resolution and, for every
+/// song that has one, the bit rate ("24-bit/96 kHz · 2,304 kbps", 2.5); for a lossy song
+/// its codec, bit rate and sample rate ("MP3 · 320 kbps · 44.1 kHz") (Python
+/// `quality_detail`).
 pub fn quality_detail(t: &Track) -> String {
     if t.is_lossy {
         let mut parts = vec![t.codec.to_uppercase()];
@@ -196,11 +198,12 @@ pub fn quality_detail(t: &Track) -> String {
         return parts.into_iter().filter(|p| !p.is_empty()).collect::<Vec<_>>().join(" · ");
     }
     let r = resolution(t);
-    if r.is_empty() {
-        quality(t)
-    } else {
-        r
+    let mut detail = if r.is_empty() { quality(t) } else { r };
+    let kbps = crate::pyfmt::round_int(t.bit_rate as f64 / 1000.0);
+    if t.bit_rate > 0 && kbps > 0 {
+        detail += &format!(" · {} kbps", crate::stats::thousands(kbps));
     }
+    detail
 }
 
 /// What a click on the Quality heading sorts by: the bit depth (lossy songs,
@@ -378,6 +381,12 @@ impl Library {
         rows.map(|it| it.filter_map(Result::ok).collect()).unwrap_or_default()
     }
 
+    /// When the oldest logged play started (None without plays): Most Played's
+    /// period control goes back no further (2.5; Python `first_play`).
+    pub fn first_play(&self) -> Option<f64> {
+        self.db.query_row("SELECT MIN(started) FROM plays", [], |r| r.get::<_, Option<f64>>(0)).ok().flatten()
+    }
+
     /// Clear the place of every play (2.4, Settings → Forget play locations…);
     /// the plays stay.  Returns how many plays had one.
     pub fn forget_places(&self) -> usize {
@@ -471,6 +480,38 @@ impl Library {
             let _ = tx.commit();
         }
         self.tracks()
+    }
+
+    /// A file was renamed by the app (2.5, Tag Tools; Python `Library.rename_path`):
+    /// everything kept under its path follows it to the new one, in every table of the
+    /// database that has a `path` column (the index, the play history, the moods, the
+    /// MusicBrainz log, and tables added later).  A row another file left behind under
+    /// the new path gives way.  Returns the number of rows moved.
+    pub fn rename_path(&self, old: &str, new: &str) -> usize {
+        if old.is_empty() || new.is_empty() || old == new {
+            return 0;
+        }
+        let names = |sql: &str, column: usize| -> Vec<String> {
+            let Ok(mut st) = self.db.prepare(sql) else { return vec![] };
+            let rows = st.query_map([], |r| r.get::<_, String>(column));
+            rows.map(|rows| rows.flatten().collect()).unwrap_or_default()
+        };
+        let mut moved = 0;
+        for table in names("SELECT name FROM sqlite_master WHERE type = 'table'", 0) {
+            let quoted = format!("\"{}\"", table.replace('"', "\"\""));
+            if table.starts_with("sqlite_") || !names(&format!("PRAGMA table_info({quoted})"), 1).iter().any(|c| c == "path") {
+                continue;
+            }
+            let sql = format!("UPDATE OR REPLACE {quoted} SET path = ?1 WHERE path = ?2");
+            moved += self.db.execute(&sql, params![new, old]).unwrap_or(0);
+        }
+        // the index keeps the path inside the track too
+        let data: Option<String> = self.db.query_row("SELECT data FROM tracks WHERE path = ?1", params![new], |r| r.get(0)).ok();
+        if let Some(mut t) = data.and_then(|d| json::parse(&d).ok()).and_then(|v| Track::from_json(&v)) {
+            t.path = new.to_string();
+            self.put(&t);
+        }
+        moved
     }
 
     /// A file was changed by Real-Hi-Res (lyrics embedded, fixed): read it again.

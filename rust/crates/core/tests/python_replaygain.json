@@ -1,0 +1,4014 @@
+{
+ "albums": [
+  {
+   "out": {
+    "duration": 600.0,
+    "lufs": -13.47,
+    "peak_db": -0.5
+   },
+   "songs": [
+    [
+     -10.0,
+     -0.5,
+     200.0
+    ],
+    [
+     -14.0,
+     -1.2,
+     100.0
+    ],
+    [
+     -20.0,
+     null,
+     300.0
+    ]
+   ]
+  },
+  {
+   "out": {
+    "duration": 0.0,
+    "lufs": -10.68,
+    "peak_db": 0.3
+   },
+   "songs": [
+    [
+     -9.3,
+     -0.1,
+     0.0
+    ],
+    [
+     -12.7,
+     0.3,
+     0.0
+    ]
+   ]
+  },
+  {
+   "out": {
+    "duration": 4.9,
+    "lufs": -33.8,
+    "peak_db": -33.1
+   },
+   "songs": [
+    [
+     -70.0,
+     null,
+     100.0
+    ],
+    [
+     -33.8,
+     -33.1,
+     4.9
+    ]
+   ]
+  },
+  {
+   "out": null,
+   "songs": [
+    [
+     -70.0,
+     -80.0,
+     10.0
+    ]
+   ]
+  },
+  {
+   "out": null,
+   "songs": []
+  },
+  {
+   "out": {
+    "duration": 439.2,
+    "lufs": -15.01,
+    "peak_db": null
+   },
+   "songs": [
+    [
+     -16.5,
+     null,
+     251.3
+    ],
+    [
+     -18.2,
+     null,
+     0.0
+    ],
+    [
+     -12.0,
+     null,
+     187.9
+    ]
+   ]
+  },
+  {
+   "out": {
+    "duration": 600.0,
+    "lufs": -23.0,
+    "peak_db": -3.0
+   },
+   "songs": [
+    [
+     -23.0,
+     -3.0,
+     600.0
+    ]
+   ]
+  }
+ ],
+ "choose": [
+  {
+   "album": null,
+   "changes": true,
+   "filter": "volume=-6.48dB:precision=double",
+   "idle": "Nothing is playing",
+   "measured": null,
+   "mode": "Track",
+   "out": {
+    "fallback": false,
+    "gain_db": -6.48,
+    "kind": "track",
+    "lowered_from": null,
+    "preamp_db": 0.0,
+    "source": "tags"
+   },
+   "preamp": 0.0,
+   "prevent": true,
+   "row": "Track gain −6.48 dB (from the song's tags)",
+   "tags": [
+    -6.48,
+    0.988553,
+    -5.1,
+    1.0
+   ]
+  },
+  {
+   "album": null,
+   "changes": true,
+   "filter": "volume=-5.10dB:precision=double",
+   "idle": "Nothing is playing",
+   "measured": null,
+   "mode": "Album",
+   "out": {
+    "fallback": false,
+    "gain_db": -5.1,
+    "kind": "album",
+    "lowered_from": null,
+    "preamp_db": 0.0,
+    "source": "tags"
+   },
+   "preamp": 0.0,
+   "prevent": true,
+   "row": "Album gain −5.10 dB (from the song's tags)",
+   "tags": [
+    -6.48,
+    0.988553,
+    -5.1,
+    1.0
+   ]
+  },
+  {
+   "album": null,
+   "changes": true,
+   "filter": "volume=-3.48dB:precision=double",
+   "idle": "Nothing is playing",
+   "measured": null,
+   "mode": "Track",
+   "out": {
+    "fallback": false,
+    "gain_db": -3.48,
+    "kind": "track",
+    "lowered_from": null,
+    "preamp_db": 3.0,
+    "source": "tags"
+   },
+   "preamp": 3.0,
+   "prevent": true,
+   "row": "Track gain −3.48 dB (from the song's tags). The pre-amp of +3.00 dB is included.",
+   "tags": [
+    -6.48,
+    0.988553,
+    -5.1,
+    1.0
+   ]
+  },
+  {
+   "album": null,
+   "changes": true,
+   "filter": "volume=-9.60dB:precision=double",
+   "idle": "Nothing is playing",
+   "measured": null,
+   "mode": "Album",
+   "out": {
+    "fallback": false,
+    "gain_db": -9.6,
+    "kind": "album",
+    "lowered_from": null,
+    "preamp_db": -4.5,
+    "source": "tags"
+   },
+   "preamp": -4.5,
+   "prevent": true,
+   "row": "Album gain −9.60 dB (from the song's tags). The pre-amp of −4.50 dB is included.",
+   "tags": [
+    -6.48,
+    0.988553,
+    -5.1,
+    1.0
+   ]
+  },
+  {
+   "album": null,
+   "changes": true,
+   "filter": "volume=5.52dB:precision=double",
+   "idle": "Nothing is playing",
+   "measured": null,
+   "mode": "Track",
+   "out": {
+    "fallback": false,
+    "gain_db": 5.52,
+    "kind": "track",
+    "lowered_from": null,
+    "preamp_db": 12.0,
+    "source": "tags"
+   },
+   "preamp": 12.0,
+   "prevent": false,
+   "row": "Track gain +5.52 dB (from the song's tags). The pre-amp of +12.00 dB is included.",
+   "tags": [
+    -6.48,
+    0.988553,
+    -5.1,
+    1.0
+   ]
+  },
+  {
+   "album": null,
+   "changes": true,
+   "filter": "volume=6.90dB:precision=double",
+   "idle": "Nothing is playing",
+   "measured": null,
+   "mode": "Album",
+   "out": {
+    "fallback": false,
+    "gain_db": 6.9,
+    "kind": "album",
+    "lowered_from": null,
+    "preamp_db": 12.0,
+    "source": "tags"
+   },
+   "preamp": 20.0,
+   "prevent": false,
+   "row": "Album gain +6.90 dB (from the song's tags). The pre-amp of +12.00 dB is included.",
+   "tags": [
+    -6.48,
+    0.988553,
+    -5.1,
+    1.0
+   ]
+  },
+  {
+   "album": null,
+   "changes": false,
+   "filter": null,
+   "idle": "Off",
+   "measured": null,
+   "mode": "Off",
+   "out": null,
+   "preamp": 0.0,
+   "prevent": true,
+   "row": "Off",
+   "tags": [
+    -6.48,
+    0.988553,
+    -5.1,
+    1.0
+   ]
+  },
+  {
+   "album": null,
+   "changes": false,
+   "filter": null,
+   "idle": "Off",
+   "measured": null,
+   "mode": "Other",
+   "out": null,
+   "preamp": 0.0,
+   "prevent": true,
+   "row": "Off",
+   "tags": [
+    -6.48,
+    0.988553,
+    -5.1,
+    1.0
+   ]
+  },
+  {
+   "album": null,
+   "changes": true,
+   "filter": "volume=-6.48dB:precision=double",
+   "idle": "Nothing is playing",
+   "measured": null,
+   "mode": "Track",
+   "out": {
+    "fallback": false,
+    "gain_db": -6.48,
+    "kind": "track",
+    "lowered_from": null,
+    "preamp_db": 0.0,
+    "source": "tags"
+   },
+   "preamp": null,
+   "prevent": true,
+   "row": "Track gain −6.48 dB (from the song's tags)",
+   "tags": [
+    -6.48,
+    0.988553,
+    -5.1,
+    1.0
+   ]
+  },
+  {
+   "album": null,
+   "changes": true,
+   "filter": "volume=2.31dB:precision=double",
+   "idle": "Nothing is playing",
+   "measured": null,
+   "mode": "Track",
+   "out": {
+    "fallback": false,
+    "gain_db": 2.31,
+    "kind": "track",
+    "lowered_from": null,
+    "preamp_db": 0.0,
+    "source": "tags"
+   },
+   "preamp": 0.0,
+   "prevent": true,
+   "row": "Track gain +2.31 dB (from the song's tags)",
+   "tags": [
+    2.31,
+    0.5,
+    null,
+    null
+   ]
+  },
+  {
+   "album": null,
+   "changes": true,
+   "filter": "volume=2.31dB:precision=double",
+   "idle": "Nothing is playing",
+   "measured": null,
+   "mode": "Album",
+   "out": {
+    "fallback": true,
+    "gain_db": 2.31,
+    "kind": "track",
+    "lowered_from": null,
+    "preamp_db": 0.0,
+    "source": "tags"
+   },
+   "preamp": 0.0,
+   "prevent": true,
+   "row": "Track gain +2.31 dB (from the song's tags). This song has no album gain.",
+   "tags": [
+    2.31,
+    0.5,
+    null,
+    null
+   ]
+  },
+  {
+   "album": null,
+   "changes": true,
+   "filter": "volume=5.31dB:precision=double",
+   "idle": "Nothing is playing",
+   "measured": null,
+   "mode": "Track",
+   "out": {
+    "fallback": false,
+    "gain_db": 5.31,
+    "kind": "track",
+    "lowered_from": null,
+    "preamp_db": 3.0,
+    "source": "tags"
+   },
+   "preamp": 3.0,
+   "prevent": true,
+   "row": "Track gain +5.31 dB (from the song's tags). The pre-amp of +3.00 dB is included.",
+   "tags": [
+    2.31,
+    0.5,
+    null,
+    null
+   ]
+  },
+  {
+   "album": null,
+   "changes": true,
+   "filter": "volume=-2.19dB:precision=double",
+   "idle": "Nothing is playing",
+   "measured": null,
+   "mode": "Album",
+   "out": {
+    "fallback": true,
+    "gain_db": -2.19,
+    "kind": "track",
+    "lowered_from": null,
+    "preamp_db": -4.5,
+    "source": "tags"
+   },
+   "preamp": -4.5,
+   "prevent": true,
+   "row": "Track gain −2.19 dB (from the song's tags). This song has no album gain. The pre-amp of −4.50 dB is included.",
+   "tags": [
+    2.31,
+    0.5,
+    null,
+    null
+   ]
+  },
+  {
+   "album": null,
+   "changes": true,
+   "filter": "volume=14.31dB:precision=double",
+   "idle": "Nothing is playing",
+   "measured": null,
+   "mode": "Track",
+   "out": {
+    "fallback": false,
+    "gain_db": 14.31,
+    "kind": "track",
+    "lowered_from": null,
+    "preamp_db": 12.0,
+    "source": "tags"
+   },
+   "preamp": 12.0,
+   "prevent": false,
+   "row": "Track gain +14.31 dB (from the song's tags). The pre-amp of +12.00 dB is included.",
+   "tags": [
+    2.31,
+    0.5,
+    null,
+    null
+   ]
+  },
+  {
+   "album": null,
+   "changes": true,
+   "filter": "volume=14.31dB:precision=double",
+   "idle": "Nothing is playing",
+   "measured": null,
+   "mode": "Album",
+   "out": {
+    "fallback": true,
+    "gain_db": 14.31,
+    "kind": "track",
+    "lowered_from": null,
+    "preamp_db": 12.0,
+    "source": "tags"
+   },
+   "preamp": 20.0,
+   "prevent": false,
+   "row": "Track gain +14.31 dB (from the song's tags). This song has no album gain. The pre-amp of +12.00 dB is included.",
+   "tags": [
+    2.31,
+    0.5,
+    null,
+    null
+   ]
+  },
+  {
+   "album": null,
+   "changes": false,
+   "filter": null,
+   "idle": "Off",
+   "measured": null,
+   "mode": "Off",
+   "out": null,
+   "preamp": 0.0,
+   "prevent": true,
+   "row": "Off",
+   "tags": [
+    2.31,
+    0.5,
+    null,
+    null
+   ]
+  },
+  {
+   "album": null,
+   "changes": false,
+   "filter": null,
+   "idle": "Off",
+   "measured": null,
+   "mode": "Other",
+   "out": null,
+   "preamp": 0.0,
+   "prevent": true,
+   "row": "Off",
+   "tags": [
+    2.31,
+    0.5,
+    null,
+    null
+   ]
+  },
+  {
+   "album": null,
+   "changes": true,
+   "filter": "volume=2.31dB:precision=double",
+   "idle": "Nothing is playing",
+   "measured": null,
+   "mode": "Track",
+   "out": {
+    "fallback": false,
+    "gain_db": 2.31,
+    "kind": "track",
+    "lowered_from": null,
+    "preamp_db": 0.0,
+    "source": "tags"
+   },
+   "preamp": null,
+   "prevent": true,
+   "row": "Track gain +2.31 dB (from the song's tags)",
+   "tags": [
+    2.31,
+    0.5,
+    null,
+    null
+   ]
+  },
+  {
+   "album": null,
+   "changes": true,
+   "filter": "volume=0.91dB:precision=double",
+   "idle": "Nothing is playing",
+   "measured": null,
+   "mode": "Track",
+   "out": {
+    "fallback": false,
+    "gain_db": 0.91,
+    "kind": "track",
+    "lowered_from": 6.0,
+    "preamp_db": 0.0,
+    "source": "tags"
+   },
+   "preamp": 0.0,
+   "prevent": true,
+   "row": "Track gain +0.91 dB (from the song's tags). Lowered from +6.00 dB to prevent clipping.",
+   "tags": [
+    6.0,
+    0.9,
+    4.0,
+    0.95
+   ]
+  },
+  {
+   "album": null,
+   "changes": true,
+   "filter": "volume=0.44dB:precision=double",
+   "idle": "Nothing is playing",
+   "measured": null,
+   "mode": "Album",
+   "out": {
+    "fallback": false,
+    "gain_db": 0.44,
+    "kind": "album",
+    "lowered_from": 4.0,
+    "preamp_db": 0.0,
+    "source": "tags"
+   },
+   "preamp": 0.0,
+   "prevent": true,
+   "row": "Album gain +0.44 dB (from the song's tags). Lowered from +4.00 dB to prevent clipping.",
+   "tags": [
+    6.0,
+    0.9,
+    4.0,
+    0.95
+   ]
+  },
+  {
+   "album": null,
+   "changes": true,
+   "filter": "volume=0.91dB:precision=double",
+   "idle": "Nothing is playing",
+   "measured": null,
+   "mode": "Track",
+   "out": {
+    "fallback": false,
+    "gain_db": 0.91,
+    "kind": "track",
+    "lowered_from": 9.0,
+    "preamp_db": 3.0,
+    "source": "tags"
+   },
+   "preamp": 3.0,
+   "prevent": true,
+   "row": "Track gain +0.91 dB (from the song's tags). The pre-amp of +3.00 dB is included. Lowered from +9.00 dB to prevent clipping.",
+   "tags": [
+    6.0,
+    0.9,
+    4.0,
+    0.95
+   ]
+  },
+  {
+   "album": null,
+   "changes": true,
+   "filter": "volume=-0.50dB:precision=double",
+   "idle": "Nothing is playing",
+   "measured": null,
+   "mode": "Album",
+   "out": {
+    "fallback": false,
+    "gain_db": -0.5,
+    "kind": "album",
+    "lowered_from": null,
+    "preamp_db": -4.5,
+    "source": "tags"
+   },
+   "preamp": -4.5,
+   "prevent": true,
+   "row": "Album gain −0.50 dB (from the song's tags). The pre-amp of −4.50 dB is included.",
+   "tags": [
+    6.0,
+    0.9,
+    4.0,
+    0.95
+   ]
+  },
+  {
+   "album": null,
+   "changes": true,
+   "filter": "volume=18.00dB:precision=double",
+   "idle": "Nothing is playing",
+   "measured": null,
+   "mode": "Track",
+   "out": {
+    "fallback": false,
+    "gain_db": 18.0,
+    "kind": "track",
+    "lowered_from": null,
+    "preamp_db": 12.0,
+    "source": "tags"
+   },
+   "preamp": 12.0,
+   "prevent": false,
+   "row": "Track gain +18.00 dB (from the song's tags). The pre-amp of +12.00 dB is included.",
+   "tags": [
+    6.0,
+    0.9,
+    4.0,
+    0.95
+   ]
+  },
+  {
+   "album": null,
+   "changes": true,
+   "filter": "volume=16.00dB:precision=double",
+   "idle": "Nothing is playing",
+   "measured": null,
+   "mode": "Album",
+   "out": {
+    "fallback": false,
+    "gain_db": 16.0,
+    "kind": "album",
+    "lowered_from": null,
+    "preamp_db": 12.0,
+    "source": "tags"
+   },
+   "preamp": 20.0,
+   "prevent": false,
+   "row": "Album gain +16.00 dB (from the song's tags). The pre-amp of +12.00 dB is included.",
+   "tags": [
+    6.0,
+    0.9,
+    4.0,
+    0.95
+   ]
+  },
+  {
+   "album": null,
+   "changes": false,
+   "filter": null,
+   "idle": "Off",
+   "measured": null,
+   "mode": "Off",
+   "out": null,
+   "preamp": 0.0,
+   "prevent": true,
+   "row": "Off",
+   "tags": [
+    6.0,
+    0.9,
+    4.0,
+    0.95
+   ]
+  },
+  {
+   "album": null,
+   "changes": false,
+   "filter": null,
+   "idle": "Off",
+   "measured": null,
+   "mode": "Other",
+   "out": null,
+   "preamp": 0.0,
+   "prevent": true,
+   "row": "Off",
+   "tags": [
+    6.0,
+    0.9,
+    4.0,
+    0.95
+   ]
+  },
+  {
+   "album": null,
+   "changes": true,
+   "filter": "volume=0.91dB:precision=double",
+   "idle": "Nothing is playing",
+   "measured": null,
+   "mode": "Track",
+   "out": {
+    "fallback": false,
+    "gain_db": 0.91,
+    "kind": "track",
+    "lowered_from": 6.0,
+    "preamp_db": 0.0,
+    "source": "tags"
+   },
+   "preamp": null,
+   "prevent": true,
+   "row": "Track gain +0.91 dB (from the song's tags). Lowered from +6.00 dB to prevent clipping.",
+   "tags": [
+    6.0,
+    0.9,
+    4.0,
+    0.95
+   ]
+  },
+  {
+   "album": null,
+   "changes": true,
+   "filter": "volume=-7.50dB:precision=double",
+   "idle": "Nothing is playing",
+   "measured": null,
+   "mode": "Track",
+   "out": {
+    "fallback": false,
+    "gain_db": -7.5,
+    "kind": "album",
+    "lowered_from": null,
+    "preamp_db": 0.0,
+    "source": "tags"
+   },
+   "preamp": 0.0,
+   "prevent": true,
+   "row": "Album gain −7.50 dB (from the song's tags)",
+   "tags": [
+    null,
+    null,
+    -7.5,
+    0.9
+   ]
+  },
+  {
+   "album": null,
+   "changes": true,
+   "filter": "volume=-7.50dB:precision=double",
+   "idle": "Nothing is playing",
+   "measured": null,
+   "mode": "Album",
+   "out": {
+    "fallback": false,
+    "gain_db": -7.5,
+    "kind": "album",
+    "lowered_from": null,
+    "preamp_db": 0.0,
+    "source": "tags"
+   },
+   "preamp": 0.0,
+   "prevent": true,
+   "row": "Album gain −7.50 dB (from the song's tags)",
+   "tags": [
+    null,
+    null,
+    -7.5,
+    0.9
+   ]
+  },
+  {
+   "album": null,
+   "changes": true,
+   "filter": "volume=-4.50dB:precision=double",
+   "idle": "Nothing is playing",
+   "measured": null,
+   "mode": "Track",
+   "out": {
+    "fallback": false,
+    "gain_db": -4.5,
+    "kind": "album",
+    "lowered_from": null,
+    "preamp_db": 3.0,
+    "source": "tags"
+   },
+   "preamp": 3.0,
+   "prevent": true,
+   "row": "Album gain −4.50 dB (from the song's tags). The pre-amp of +3.00 dB is included.",
+   "tags": [
+    null,
+    null,
+    -7.5,
+    0.9
+   ]
+  },
+  {
+   "album": null,
+   "changes": true,
+   "filter": "volume=-12.00dB:precision=double",
+   "idle": "Nothing is playing",
+   "measured": null,
+   "mode": "Album",
+   "out": {
+    "fallback": false,
+    "gain_db": -12.0,
+    "kind": "album",
+    "lowered_from": null,
+    "preamp_db": -4.5,
+    "source": "tags"
+   },
+   "preamp": -4.5,
+   "prevent": true,
+   "row": "Album gain −12.00 dB (from the song's tags). The pre-amp of −4.50 dB is included.",
+   "tags": [
+    null,
+    null,
+    -7.5,
+    0.9
+   ]
+  },
+  {
+   "album": null,
+   "changes": true,
+   "filter": "volume=4.50dB:precision=double",
+   "idle": "Nothing is playing",
+   "measured": null,
+   "mode": "Track",
+   "out": {
+    "fallback": false,
+    "gain_db": 4.5,
+    "kind": "album",
+    "lowered_from": null,
+    "preamp_db": 12.0,
+    "source": "tags"
+   },
+   "preamp": 12.0,
+   "prevent": false,
+   "row": "Album gain +4.50 dB (from the song's tags). The pre-amp of +12.00 dB is included.",
+   "tags": [
+    null,
+    null,
+    -7.5,
+    0.9
+   ]
+  },
+  {
+   "album": null,
+   "changes": true,
+   "filter": "volume=4.50dB:precision=double",
+   "idle": "Nothing is playing",
+   "measured": null,
+   "mode": "Album",
+   "out": {
+    "fallback": false,
+    "gain_db": 4.5,
+    "kind": "album",
+    "lowered_from": null,
+    "preamp_db": 12.0,
+    "source": "tags"
+   },
+   "preamp": 20.0,
+   "prevent": false,
+   "row": "Album gain +4.50 dB (from the song's tags). The pre-amp of +12.00 dB is included.",
+   "tags": [
+    null,
+    null,
+    -7.5,
+    0.9
+   ]
+  },
+  {
+   "album": null,
+   "changes": false,
+   "filter": null,
+   "idle": "Off",
+   "measured": null,
+   "mode": "Off",
+   "out": null,
+   "preamp": 0.0,
+   "prevent": true,
+   "row": "Off",
+   "tags": [
+    null,
+    null,
+    -7.5,
+    0.9
+   ]
+  },
+  {
+   "album": null,
+   "changes": false,
+   "filter": null,
+   "idle": "Off",
+   "measured": null,
+   "mode": "Other",
+   "out": null,
+   "preamp": 0.0,
+   "prevent": true,
+   "row": "Off",
+   "tags": [
+    null,
+    null,
+    -7.5,
+    0.9
+   ]
+  },
+  {
+   "album": null,
+   "changes": true,
+   "filter": "volume=-7.50dB:precision=double",
+   "idle": "Nothing is playing",
+   "measured": null,
+   "mode": "Track",
+   "out": {
+    "fallback": false,
+    "gain_db": -7.5,
+    "kind": "album",
+    "lowered_from": null,
+    "preamp_db": 0.0,
+    "source": "tags"
+   },
+   "preamp": null,
+   "prevent": true,
+   "row": "Album gain −7.50 dB (from the song's tags)",
+   "tags": [
+    null,
+    null,
+    -7.5,
+    0.9
+   ]
+  },
+  {
+   "album": [
+    -11.0,
+    -0.5,
+    400.0
+   ],
+   "changes": true,
+   "filter": "volume=3.00dB:precision=double",
+   "idle": "Nothing is playing",
+   "measured": [
+    -10.0,
+    -1.0,
+    100.0
+   ],
+   "mode": "Track",
+   "out": {
+    "fallback": false,
+    "gain_db": 3.0,
+    "kind": "track",
+    "lowered_from": null,
+    "preamp_db": 0.0,
+    "source": "tags"
+   },
+   "preamp": 0.0,
+   "prevent": true,
+   "row": "Track gain +3.00 dB (from the song's tags)",
+   "tags": [
+    3.0,
+    null,
+    null,
+    null
+   ]
+  },
+  {
+   "album": [
+    -11.0,
+    -0.5,
+    400.0
+   ],
+   "changes": true,
+   "filter": "volume=3.00dB:precision=double",
+   "idle": "Nothing is playing",
+   "measured": [
+    -10.0,
+    -1.0,
+    100.0
+   ],
+   "mode": "Album",
+   "out": {
+    "fallback": true,
+    "gain_db": 3.0,
+    "kind": "track",
+    "lowered_from": null,
+    "preamp_db": 0.0,
+    "source": "tags"
+   },
+   "preamp": 0.0,
+   "prevent": true,
+   "row": "Track gain +3.00 dB (from the song's tags). This song has no album gain.",
+   "tags": [
+    3.0,
+    null,
+    null,
+    null
+   ]
+  },
+  {
+   "album": [
+    -11.0,
+    -0.5,
+    400.0
+   ],
+   "changes": true,
+   "filter": "volume=6.00dB:precision=double",
+   "idle": "Nothing is playing",
+   "measured": [
+    -10.0,
+    -1.0,
+    100.0
+   ],
+   "mode": "Track",
+   "out": {
+    "fallback": false,
+    "gain_db": 6.0,
+    "kind": "track",
+    "lowered_from": null,
+    "preamp_db": 3.0,
+    "source": "tags"
+   },
+   "preamp": 3.0,
+   "prevent": true,
+   "row": "Track gain +6.00 dB (from the song's tags). The pre-amp of +3.00 dB is included.",
+   "tags": [
+    3.0,
+    null,
+    null,
+    null
+   ]
+  },
+  {
+   "album": [
+    -11.0,
+    -0.5,
+    400.0
+   ],
+   "changes": true,
+   "filter": "volume=-1.50dB:precision=double",
+   "idle": "Nothing is playing",
+   "measured": [
+    -10.0,
+    -1.0,
+    100.0
+   ],
+   "mode": "Album",
+   "out": {
+    "fallback": true,
+    "gain_db": -1.5,
+    "kind": "track",
+    "lowered_from": null,
+    "preamp_db": -4.5,
+    "source": "tags"
+   },
+   "preamp": -4.5,
+   "prevent": true,
+   "row": "Track gain −1.50 dB (from the song's tags). This song has no album gain. The pre-amp of −4.50 dB is included.",
+   "tags": [
+    3.0,
+    null,
+    null,
+    null
+   ]
+  },
+  {
+   "album": [
+    -11.0,
+    -0.5,
+    400.0
+   ],
+   "changes": true,
+   "filter": "volume=15.00dB:precision=double",
+   "idle": "Nothing is playing",
+   "measured": [
+    -10.0,
+    -1.0,
+    100.0
+   ],
+   "mode": "Track",
+   "out": {
+    "fallback": false,
+    "gain_db": 15.0,
+    "kind": "track",
+    "lowered_from": null,
+    "preamp_db": 12.0,
+    "source": "tags"
+   },
+   "preamp": 12.0,
+   "prevent": false,
+   "row": "Track gain +15.00 dB (from the song's tags). The pre-amp of +12.00 dB is included.",
+   "tags": [
+    3.0,
+    null,
+    null,
+    null
+   ]
+  },
+  {
+   "album": [
+    -11.0,
+    -0.5,
+    400.0
+   ],
+   "changes": true,
+   "filter": "volume=15.00dB:precision=double",
+   "idle": "Nothing is playing",
+   "measured": [
+    -10.0,
+    -1.0,
+    100.0
+   ],
+   "mode": "Album",
+   "out": {
+    "fallback": true,
+    "gain_db": 15.0,
+    "kind": "track",
+    "lowered_from": null,
+    "preamp_db": 12.0,
+    "source": "tags"
+   },
+   "preamp": 20.0,
+   "prevent": false,
+   "row": "Track gain +15.00 dB (from the song's tags). This song has no album gain. The pre-amp of +12.00 dB is included.",
+   "tags": [
+    3.0,
+    null,
+    null,
+    null
+   ]
+  },
+  {
+   "album": [
+    -11.0,
+    -0.5,
+    400.0
+   ],
+   "changes": false,
+   "filter": null,
+   "idle": "Off",
+   "measured": [
+    -10.0,
+    -1.0,
+    100.0
+   ],
+   "mode": "Off",
+   "out": null,
+   "preamp": 0.0,
+   "prevent": true,
+   "row": "Off",
+   "tags": [
+    3.0,
+    null,
+    null,
+    null
+   ]
+  },
+  {
+   "album": [
+    -11.0,
+    -0.5,
+    400.0
+   ],
+   "changes": false,
+   "filter": null,
+   "idle": "Off",
+   "measured": [
+    -10.0,
+    -1.0,
+    100.0
+   ],
+   "mode": "Other",
+   "out": null,
+   "preamp": 0.0,
+   "prevent": true,
+   "row": "Off",
+   "tags": [
+    3.0,
+    null,
+    null,
+    null
+   ]
+  },
+  {
+   "album": [
+    -11.0,
+    -0.5,
+    400.0
+   ],
+   "changes": true,
+   "filter": "volume=3.00dB:precision=double",
+   "idle": "Nothing is playing",
+   "measured": [
+    -10.0,
+    -1.0,
+    100.0
+   ],
+   "mode": "Track",
+   "out": {
+    "fallback": false,
+    "gain_db": 3.0,
+    "kind": "track",
+    "lowered_from": null,
+    "preamp_db": 0.0,
+    "source": "tags"
+   },
+   "preamp": null,
+   "prevent": true,
+   "row": "Track gain +3.00 dB (from the song's tags)",
+   "tags": [
+    3.0,
+    null,
+    null,
+    null
+   ]
+  },
+  {
+   "album": [
+    -21.4,
+    -2.3,
+    2400.0
+   ],
+   "changes": true,
+   "filter": "volume=5.80dB:precision=double",
+   "idle": "Nothing is playing",
+   "measured": [
+    -23.8,
+    -6.1,
+    201.0
+   ],
+   "mode": "Track",
+   "out": {
+    "fallback": false,
+    "gain_db": 5.8,
+    "kind": "track",
+    "lowered_from": null,
+    "preamp_db": 0.0,
+    "source": "measured"
+   },
+   "preamp": 0.0,
+   "prevent": true,
+   "row": "Track gain +5.80 dB (measured by the player)",
+   "tags": null
+  },
+  {
+   "album": [
+    -21.4,
+    -2.3,
+    2400.0
+   ],
+   "changes": true,
+   "filter": "volume=2.30dB:precision=double",
+   "idle": "Nothing is playing",
+   "measured": [
+    -23.8,
+    -6.1,
+    201.0
+   ],
+   "mode": "Album",
+   "out": {
+    "fallback": false,
+    "gain_db": 2.3,
+    "kind": "album",
+    "lowered_from": 3.4,
+    "preamp_db": 0.0,
+    "source": "measured"
+   },
+   "preamp": 0.0,
+   "prevent": true,
+   "row": "Album gain +2.30 dB (measured by the player). Lowered from +3.40 dB to prevent clipping.",
+   "tags": null
+  },
+  {
+   "album": [
+    -21.4,
+    -2.3,
+    2400.0
+   ],
+   "changes": true,
+   "filter": "volume=6.10dB:precision=double",
+   "idle": "Nothing is playing",
+   "measured": [
+    -23.8,
+    -6.1,
+    201.0
+   ],
+   "mode": "Track",
+   "out": {
+    "fallback": false,
+    "gain_db": 6.1,
+    "kind": "track",
+    "lowered_from": 8.8,
+    "preamp_db": 3.0,
+    "source": "measured"
+   },
+   "preamp": 3.0,
+   "prevent": true,
+   "row": "Track gain +6.10 dB (measured by the player). The pre-amp of +3.00 dB is included. Lowered from +8.80 dB to prevent clipping.",
+   "tags": null
+  },
+  {
+   "album": [
+    -21.4,
+    -2.3,
+    2400.0
+   ],
+   "changes": true,
+   "filter": "volume=-1.10dB:precision=double",
+   "idle": "Nothing is playing",
+   "measured": [
+    -23.8,
+    -6.1,
+    201.0
+   ],
+   "mode": "Album",
+   "out": {
+    "fallback": false,
+    "gain_db": -1.1,
+    "kind": "album",
+    "lowered_from": null,
+    "preamp_db": -4.5,
+    "source": "measured"
+   },
+   "preamp": -4.5,
+   "prevent": true,
+   "row": "Album gain −1.10 dB (measured by the player). The pre-amp of −4.50 dB is included.",
+   "tags": null
+  },
+  {
+   "album": [
+    -21.4,
+    -2.3,
+    2400.0
+   ],
+   "changes": true,
+   "filter": "volume=17.80dB:precision=double",
+   "idle": "Nothing is playing",
+   "measured": [
+    -23.8,
+    -6.1,
+    201.0
+   ],
+   "mode": "Track",
+   "out": {
+    "fallback": false,
+    "gain_db": 17.8,
+    "kind": "track",
+    "lowered_from": null,
+    "preamp_db": 12.0,
+    "source": "measured"
+   },
+   "preamp": 12.0,
+   "prevent": false,
+   "row": "Track gain +17.80 dB (measured by the player). The pre-amp of +12.00 dB is included.",
+   "tags": null
+  },
+  {
+   "album": [
+    -21.4,
+    -2.3,
+    2400.0
+   ],
+   "changes": true,
+   "filter": "volume=15.40dB:precision=double",
+   "idle": "Nothing is playing",
+   "measured": [
+    -23.8,
+    -6.1,
+    201.0
+   ],
+   "mode": "Album",
+   "out": {
+    "fallback": false,
+    "gain_db": 15.4,
+    "kind": "album",
+    "lowered_from": null,
+    "preamp_db": 12.0,
+    "source": "measured"
+   },
+   "preamp": 20.0,
+   "prevent": false,
+   "row": "Album gain +15.40 dB (measured by the player). The pre-amp of +12.00 dB is included.",
+   "tags": null
+  },
+  {
+   "album": [
+    -21.4,
+    -2.3,
+    2400.0
+   ],
+   "changes": false,
+   "filter": null,
+   "idle": "Off",
+   "measured": [
+    -23.8,
+    -6.1,
+    201.0
+   ],
+   "mode": "Off",
+   "out": null,
+   "preamp": 0.0,
+   "prevent": true,
+   "row": "Off",
+   "tags": null
+  },
+  {
+   "album": [
+    -21.4,
+    -2.3,
+    2400.0
+   ],
+   "changes": false,
+   "filter": null,
+   "idle": "Off",
+   "measured": [
+    -23.8,
+    -6.1,
+    201.0
+   ],
+   "mode": "Other",
+   "out": null,
+   "preamp": 0.0,
+   "prevent": true,
+   "row": "Off",
+   "tags": null
+  },
+  {
+   "album": [
+    -21.4,
+    -2.3,
+    2400.0
+   ],
+   "changes": true,
+   "filter": "volume=5.80dB:precision=double",
+   "idle": "Nothing is playing",
+   "measured": [
+    -23.8,
+    -6.1,
+    201.0
+   ],
+   "mode": "Track",
+   "out": {
+    "fallback": false,
+    "gain_db": 5.8,
+    "kind": "track",
+    "lowered_from": null,
+    "preamp_db": 0.0,
+    "source": "measured"
+   },
+   "preamp": null,
+   "prevent": true,
+   "row": "Track gain +5.80 dB (measured by the player)",
+   "tags": null
+  },
+  {
+   "album": null,
+   "changes": true,
+   "filter": "volume=-8.10dB:precision=double",
+   "idle": "Nothing is playing",
+   "measured": [
+    -9.9,
+    0.4,
+    180.0
+   ],
+   "mode": "Track",
+   "out": {
+    "fallback": false,
+    "gain_db": -8.1,
+    "kind": "track",
+    "lowered_from": null,
+    "preamp_db": 0.0,
+    "source": "measured"
+   },
+   "preamp": 0.0,
+   "prevent": true,
+   "row": "Track gain −8.10 dB (measured by the player)",
+   "tags": null
+  },
+  {
+   "album": null,
+   "changes": true,
+   "filter": "volume=-8.10dB:precision=double",
+   "idle": "Nothing is playing",
+   "measured": [
+    -9.9,
+    0.4,
+    180.0
+   ],
+   "mode": "Album",
+   "out": {
+    "fallback": true,
+    "gain_db": -8.1,
+    "kind": "track",
+    "lowered_from": null,
+    "preamp_db": 0.0,
+    "source": "measured"
+   },
+   "preamp": 0.0,
+   "prevent": true,
+   "row": "Track gain −8.10 dB (measured by the player). This song has no album gain.",
+   "tags": null
+  },
+  {
+   "album": null,
+   "changes": true,
+   "filter": "volume=-5.10dB:precision=double",
+   "idle": "Nothing is playing",
+   "measured": [
+    -9.9,
+    0.4,
+    180.0
+   ],
+   "mode": "Track",
+   "out": {
+    "fallback": false,
+    "gain_db": -5.1,
+    "kind": "track",
+    "lowered_from": null,
+    "preamp_db": 3.0,
+    "source": "measured"
+   },
+   "preamp": 3.0,
+   "prevent": true,
+   "row": "Track gain −5.10 dB (measured by the player). The pre-amp of +3.00 dB is included.",
+   "tags": null
+  },
+  {
+   "album": null,
+   "changes": true,
+   "filter": "volume=-12.60dB:precision=double",
+   "idle": "Nothing is playing",
+   "measured": [
+    -9.9,
+    0.4,
+    180.0
+   ],
+   "mode": "Album",
+   "out": {
+    "fallback": true,
+    "gain_db": -12.6,
+    "kind": "track",
+    "lowered_from": null,
+    "preamp_db": -4.5,
+    "source": "measured"
+   },
+   "preamp": -4.5,
+   "prevent": true,
+   "row": "Track gain −12.60 dB (measured by the player). This song has no album gain. The pre-amp of −4.50 dB is included.",
+   "tags": null
+  },
+  {
+   "album": null,
+   "changes": true,
+   "filter": "volume=3.90dB:precision=double",
+   "idle": "Nothing is playing",
+   "measured": [
+    -9.9,
+    0.4,
+    180.0
+   ],
+   "mode": "Track",
+   "out": {
+    "fallback": false,
+    "gain_db": 3.9,
+    "kind": "track",
+    "lowered_from": null,
+    "preamp_db": 12.0,
+    "source": "measured"
+   },
+   "preamp": 12.0,
+   "prevent": false,
+   "row": "Track gain +3.90 dB (measured by the player). The pre-amp of +12.00 dB is included.",
+   "tags": null
+  },
+  {
+   "album": null,
+   "changes": true,
+   "filter": "volume=3.90dB:precision=double",
+   "idle": "Nothing is playing",
+   "measured": [
+    -9.9,
+    0.4,
+    180.0
+   ],
+   "mode": "Album",
+   "out": {
+    "fallback": true,
+    "gain_db": 3.9,
+    "kind": "track",
+    "lowered_from": null,
+    "preamp_db": 12.0,
+    "source": "measured"
+   },
+   "preamp": 20.0,
+   "prevent": false,
+   "row": "Track gain +3.90 dB (measured by the player). This song has no album gain. The pre-amp of +12.00 dB is included.",
+   "tags": null
+  },
+  {
+   "album": null,
+   "changes": false,
+   "filter": null,
+   "idle": "Off",
+   "measured": [
+    -9.9,
+    0.4,
+    180.0
+   ],
+   "mode": "Off",
+   "out": null,
+   "preamp": 0.0,
+   "prevent": true,
+   "row": "Off",
+   "tags": null
+  },
+  {
+   "album": null,
+   "changes": false,
+   "filter": null,
+   "idle": "Off",
+   "measured": [
+    -9.9,
+    0.4,
+    180.0
+   ],
+   "mode": "Other",
+   "out": null,
+   "preamp": 0.0,
+   "prevent": true,
+   "row": "Off",
+   "tags": null
+  },
+  {
+   "album": null,
+   "changes": true,
+   "filter": "volume=-8.10dB:precision=double",
+   "idle": "Nothing is playing",
+   "measured": [
+    -9.9,
+    0.4,
+    180.0
+   ],
+   "mode": "Track",
+   "out": {
+    "fallback": false,
+    "gain_db": -8.1,
+    "kind": "track",
+    "lowered_from": null,
+    "preamp_db": 0.0,
+    "source": "measured"
+   },
+   "preamp": null,
+   "prevent": true,
+   "row": "Track gain −8.10 dB (measured by the player)",
+   "tags": null
+  },
+  {
+   "album": [
+    -12.0,
+    -0.2,
+    900.0
+   ],
+   "changes": false,
+   "filter": null,
+   "idle": "Nothing is playing",
+   "measured": null,
+   "mode": "Track",
+   "out": null,
+   "preamp": 0.0,
+   "prevent": true,
+   "row": "No gain known for this song yet",
+   "tags": null
+  },
+  {
+   "album": [
+    -12.0,
+    -0.2,
+    900.0
+   ],
+   "changes": true,
+   "filter": "volume=-6.00dB:precision=double",
+   "idle": "Nothing is playing",
+   "measured": null,
+   "mode": "Album",
+   "out": {
+    "fallback": false,
+    "gain_db": -6.0,
+    "kind": "album",
+    "lowered_from": null,
+    "preamp_db": 0.0,
+    "source": "measured"
+   },
+   "preamp": 0.0,
+   "prevent": true,
+   "row": "Album gain −6.00 dB (measured by the player)",
+   "tags": null
+  },
+  {
+   "album": [
+    -12.0,
+    -0.2,
+    900.0
+   ],
+   "changes": false,
+   "filter": null,
+   "idle": "Nothing is playing",
+   "measured": null,
+   "mode": "Track",
+   "out": null,
+   "preamp": 3.0,
+   "prevent": true,
+   "row": "No gain known for this song yet",
+   "tags": null
+  },
+  {
+   "album": [
+    -12.0,
+    -0.2,
+    900.0
+   ],
+   "changes": true,
+   "filter": "volume=-10.50dB:precision=double",
+   "idle": "Nothing is playing",
+   "measured": null,
+   "mode": "Album",
+   "out": {
+    "fallback": false,
+    "gain_db": -10.5,
+    "kind": "album",
+    "lowered_from": null,
+    "preamp_db": -4.5,
+    "source": "measured"
+   },
+   "preamp": -4.5,
+   "prevent": true,
+   "row": "Album gain −10.50 dB (measured by the player). The pre-amp of −4.50 dB is included.",
+   "tags": null
+  },
+  {
+   "album": [
+    -12.0,
+    -0.2,
+    900.0
+   ],
+   "changes": false,
+   "filter": null,
+   "idle": "Nothing is playing",
+   "measured": null,
+   "mode": "Track",
+   "out": null,
+   "preamp": 12.0,
+   "prevent": false,
+   "row": "No gain known for this song yet",
+   "tags": null
+  },
+  {
+   "album": [
+    -12.0,
+    -0.2,
+    900.0
+   ],
+   "changes": true,
+   "filter": "volume=6.00dB:precision=double",
+   "idle": "Nothing is playing",
+   "measured": null,
+   "mode": "Album",
+   "out": {
+    "fallback": false,
+    "gain_db": 6.0,
+    "kind": "album",
+    "lowered_from": null,
+    "preamp_db": 12.0,
+    "source": "measured"
+   },
+   "preamp": 20.0,
+   "prevent": false,
+   "row": "Album gain +6.00 dB (measured by the player). The pre-amp of +12.00 dB is included.",
+   "tags": null
+  },
+  {
+   "album": [
+    -12.0,
+    -0.2,
+    900.0
+   ],
+   "changes": false,
+   "filter": null,
+   "idle": "Off",
+   "measured": null,
+   "mode": "Off",
+   "out": null,
+   "preamp": 0.0,
+   "prevent": true,
+   "row": "Off",
+   "tags": null
+  },
+  {
+   "album": [
+    -12.0,
+    -0.2,
+    900.0
+   ],
+   "changes": false,
+   "filter": null,
+   "idle": "Off",
+   "measured": null,
+   "mode": "Other",
+   "out": null,
+   "preamp": 0.0,
+   "prevent": true,
+   "row": "Off",
+   "tags": null
+  },
+  {
+   "album": [
+    -12.0,
+    -0.2,
+    900.0
+   ],
+   "changes": false,
+   "filter": null,
+   "idle": "Nothing is playing",
+   "measured": null,
+   "mode": "Track",
+   "out": null,
+   "preamp": null,
+   "prevent": true,
+   "row": "No gain known for this song yet",
+   "tags": null
+  },
+  {
+   "album": null,
+   "changes": false,
+   "filter": null,
+   "idle": "Nothing is playing",
+   "measured": [
+    -70.0,
+    null,
+    3.0
+   ],
+   "mode": "Track",
+   "out": null,
+   "preamp": 0.0,
+   "prevent": true,
+   "row": "No gain known for this song yet",
+   "tags": null
+  },
+  {
+   "album": null,
+   "changes": false,
+   "filter": null,
+   "idle": "Nothing is playing",
+   "measured": [
+    -70.0,
+    null,
+    3.0
+   ],
+   "mode": "Album",
+   "out": null,
+   "preamp": 0.0,
+   "prevent": true,
+   "row": "No gain known for this song yet",
+   "tags": null
+  },
+  {
+   "album": null,
+   "changes": false,
+   "filter": null,
+   "idle": "Nothing is playing",
+   "measured": [
+    -70.0,
+    null,
+    3.0
+   ],
+   "mode": "Track",
+   "out": null,
+   "preamp": 3.0,
+   "prevent": true,
+   "row": "No gain known for this song yet",
+   "tags": null
+  },
+  {
+   "album": null,
+   "changes": false,
+   "filter": null,
+   "idle": "Nothing is playing",
+   "measured": [
+    -70.0,
+    null,
+    3.0
+   ],
+   "mode": "Album",
+   "out": null,
+   "preamp": -4.5,
+   "prevent": true,
+   "row": "No gain known for this song yet",
+   "tags": null
+  },
+  {
+   "album": null,
+   "changes": false,
+   "filter": null,
+   "idle": "Nothing is playing",
+   "measured": [
+    -70.0,
+    null,
+    3.0
+   ],
+   "mode": "Track",
+   "out": null,
+   "preamp": 12.0,
+   "prevent": false,
+   "row": "No gain known for this song yet",
+   "tags": null
+  },
+  {
+   "album": null,
+   "changes": false,
+   "filter": null,
+   "idle": "Nothing is playing",
+   "measured": [
+    -70.0,
+    null,
+    3.0
+   ],
+   "mode": "Album",
+   "out": null,
+   "preamp": 20.0,
+   "prevent": false,
+   "row": "No gain known for this song yet",
+   "tags": null
+  },
+  {
+   "album": null,
+   "changes": false,
+   "filter": null,
+   "idle": "Off",
+   "measured": [
+    -70.0,
+    null,
+    3.0
+   ],
+   "mode": "Off",
+   "out": null,
+   "preamp": 0.0,
+   "prevent": true,
+   "row": "Off",
+   "tags": null
+  },
+  {
+   "album": null,
+   "changes": false,
+   "filter": null,
+   "idle": "Off",
+   "measured": [
+    -70.0,
+    null,
+    3.0
+   ],
+   "mode": "Other",
+   "out": null,
+   "preamp": 0.0,
+   "prevent": true,
+   "row": "Off",
+   "tags": null
+  },
+  {
+   "album": null,
+   "changes": false,
+   "filter": null,
+   "idle": "Nothing is playing",
+   "measured": [
+    -70.0,
+    null,
+    3.0
+   ],
+   "mode": "Track",
+   "out": null,
+   "preamp": null,
+   "prevent": true,
+   "row": "No gain known for this song yet",
+   "tags": null
+  },
+  {
+   "album": [
+    -38.0,
+    -24.0,
+    120.0
+   ],
+   "changes": true,
+   "filter": "volume=23.50dB:precision=double",
+   "idle": "Nothing is playing",
+   "measured": [
+    -41.5,
+    -30.2,
+    60.0
+   ],
+   "mode": "Track",
+   "out": {
+    "fallback": false,
+    "gain_db": 23.5,
+    "kind": "track",
+    "lowered_from": null,
+    "preamp_db": 0.0,
+    "source": "measured"
+   },
+   "preamp": 0.0,
+   "prevent": true,
+   "row": "Track gain +23.50 dB (measured by the player)",
+   "tags": null
+  },
+  {
+   "album": [
+    -38.0,
+    -24.0,
+    120.0
+   ],
+   "changes": true,
+   "filter": "volume=20.00dB:precision=double",
+   "idle": "Nothing is playing",
+   "measured": [
+    -41.5,
+    -30.2,
+    60.0
+   ],
+   "mode": "Album",
+   "out": {
+    "fallback": false,
+    "gain_db": 20.0,
+    "kind": "album",
+    "lowered_from": null,
+    "preamp_db": 0.0,
+    "source": "measured"
+   },
+   "preamp": 0.0,
+   "prevent": true,
+   "row": "Album gain +20.00 dB (measured by the player)",
+   "tags": null
+  },
+  {
+   "album": [
+    -38.0,
+    -24.0,
+    120.0
+   ],
+   "changes": true,
+   "filter": "volume=24.00dB:precision=double",
+   "idle": "Nothing is playing",
+   "measured": [
+    -41.5,
+    -30.2,
+    60.0
+   ],
+   "mode": "Track",
+   "out": {
+    "fallback": false,
+    "gain_db": 24.0,
+    "kind": "track",
+    "lowered_from": null,
+    "preamp_db": 3.0,
+    "source": "measured"
+   },
+   "preamp": 3.0,
+   "prevent": true,
+   "row": "Track gain +24.00 dB (measured by the player). The pre-amp of +3.00 dB is included.",
+   "tags": null
+  },
+  {
+   "album": [
+    -38.0,
+    -24.0,
+    120.0
+   ],
+   "changes": true,
+   "filter": "volume=15.50dB:precision=double",
+   "idle": "Nothing is playing",
+   "measured": [
+    -41.5,
+    -30.2,
+    60.0
+   ],
+   "mode": "Album",
+   "out": {
+    "fallback": false,
+    "gain_db": 15.5,
+    "kind": "album",
+    "lowered_from": null,
+    "preamp_db": -4.5,
+    "source": "measured"
+   },
+   "preamp": -4.5,
+   "prevent": true,
+   "row": "Album gain +15.50 dB (measured by the player). The pre-amp of −4.50 dB is included.",
+   "tags": null
+  },
+  {
+   "album": [
+    -38.0,
+    -24.0,
+    120.0
+   ],
+   "changes": true,
+   "filter": "volume=24.00dB:precision=double",
+   "idle": "Nothing is playing",
+   "measured": [
+    -41.5,
+    -30.2,
+    60.0
+   ],
+   "mode": "Track",
+   "out": {
+    "fallback": false,
+    "gain_db": 24.0,
+    "kind": "track",
+    "lowered_from": null,
+    "preamp_db": 12.0,
+    "source": "measured"
+   },
+   "preamp": 12.0,
+   "prevent": false,
+   "row": "Track gain +24.00 dB (measured by the player). The pre-amp of +12.00 dB is included.",
+   "tags": null
+  },
+  {
+   "album": [
+    -38.0,
+    -24.0,
+    120.0
+   ],
+   "changes": true,
+   "filter": "volume=24.00dB:precision=double",
+   "idle": "Nothing is playing",
+   "measured": [
+    -41.5,
+    -30.2,
+    60.0
+   ],
+   "mode": "Album",
+   "out": {
+    "fallback": false,
+    "gain_db": 24.0,
+    "kind": "album",
+    "lowered_from": null,
+    "preamp_db": 12.0,
+    "source": "measured"
+   },
+   "preamp": 20.0,
+   "prevent": false,
+   "row": "Album gain +24.00 dB (measured by the player). The pre-amp of +12.00 dB is included.",
+   "tags": null
+  },
+  {
+   "album": [
+    -38.0,
+    -24.0,
+    120.0
+   ],
+   "changes": false,
+   "filter": null,
+   "idle": "Off",
+   "measured": [
+    -41.5,
+    -30.2,
+    60.0
+   ],
+   "mode": "Off",
+   "out": null,
+   "preamp": 0.0,
+   "prevent": true,
+   "row": "Off",
+   "tags": null
+  },
+  {
+   "album": [
+    -38.0,
+    -24.0,
+    120.0
+   ],
+   "changes": false,
+   "filter": null,
+   "idle": "Off",
+   "measured": [
+    -41.5,
+    -30.2,
+    60.0
+   ],
+   "mode": "Other",
+   "out": null,
+   "preamp": 0.0,
+   "prevent": true,
+   "row": "Off",
+   "tags": null
+  },
+  {
+   "album": [
+    -38.0,
+    -24.0,
+    120.0
+   ],
+   "changes": true,
+   "filter": "volume=23.50dB:precision=double",
+   "idle": "Nothing is playing",
+   "measured": [
+    -41.5,
+    -30.2,
+    60.0
+   ],
+   "mode": "Track",
+   "out": {
+    "fallback": false,
+    "gain_db": 23.5,
+    "kind": "track",
+    "lowered_from": null,
+    "preamp_db": 0.0,
+    "source": "measured"
+   },
+   "preamp": null,
+   "prevent": true,
+   "row": "Track gain +23.50 dB (measured by the player)",
+   "tags": null
+  },
+  {
+   "album": [
+    -18.0,
+    -1.0,
+    60.0
+   ],
+   "changes": false,
+   "filter": null,
+   "idle": "Nothing is playing",
+   "measured": [
+    -18.0,
+    -1.0,
+    60.0
+   ],
+   "mode": "Track",
+   "out": {
+    "fallback": false,
+    "gain_db": 0.0,
+    "kind": "track",
+    "lowered_from": null,
+    "preamp_db": 0.0,
+    "source": "measured"
+   },
+   "preamp": 0.0,
+   "prevent": true,
+   "row": "Track gain 0.00 dB (measured by the player)",
+   "tags": null
+  },
+  {
+   "album": [
+    -18.0,
+    -1.0,
+    60.0
+   ],
+   "changes": false,
+   "filter": null,
+   "idle": "Nothing is playing",
+   "measured": [
+    -18.0,
+    -1.0,
+    60.0
+   ],
+   "mode": "Album",
+   "out": {
+    "fallback": false,
+    "gain_db": 0.0,
+    "kind": "album",
+    "lowered_from": null,
+    "preamp_db": 0.0,
+    "source": "measured"
+   },
+   "preamp": 0.0,
+   "prevent": true,
+   "row": "Album gain 0.00 dB (measured by the player)",
+   "tags": null
+  },
+  {
+   "album": [
+    -18.0,
+    -1.0,
+    60.0
+   ],
+   "changes": true,
+   "filter": "volume=1.00dB:precision=double",
+   "idle": "Nothing is playing",
+   "measured": [
+    -18.0,
+    -1.0,
+    60.0
+   ],
+   "mode": "Track",
+   "out": {
+    "fallback": false,
+    "gain_db": 1.0,
+    "kind": "track",
+    "lowered_from": 3.0,
+    "preamp_db": 3.0,
+    "source": "measured"
+   },
+   "preamp": 3.0,
+   "prevent": true,
+   "row": "Track gain +1.00 dB (measured by the player). The pre-amp of +3.00 dB is included. Lowered from +3.00 dB to prevent clipping.",
+   "tags": null
+  },
+  {
+   "album": [
+    -18.0,
+    -1.0,
+    60.0
+   ],
+   "changes": true,
+   "filter": "volume=-4.50dB:precision=double",
+   "idle": "Nothing is playing",
+   "measured": [
+    -18.0,
+    -1.0,
+    60.0
+   ],
+   "mode": "Album",
+   "out": {
+    "fallback": false,
+    "gain_db": -4.5,
+    "kind": "album",
+    "lowered_from": null,
+    "preamp_db": -4.5,
+    "source": "measured"
+   },
+   "preamp": -4.5,
+   "prevent": true,
+   "row": "Album gain −4.50 dB (measured by the player). The pre-amp of −4.50 dB is included.",
+   "tags": null
+  },
+  {
+   "album": [
+    -18.0,
+    -1.0,
+    60.0
+   ],
+   "changes": true,
+   "filter": "volume=12.00dB:precision=double",
+   "idle": "Nothing is playing",
+   "measured": [
+    -18.0,
+    -1.0,
+    60.0
+   ],
+   "mode": "Track",
+   "out": {
+    "fallback": false,
+    "gain_db": 12.0,
+    "kind": "track",
+    "lowered_from": null,
+    "preamp_db": 12.0,
+    "source": "measured"
+   },
+   "preamp": 12.0,
+   "prevent": false,
+   "row": "Track gain +12.00 dB (measured by the player). The pre-amp of +12.00 dB is included.",
+   "tags": null
+  },
+  {
+   "album": [
+    -18.0,
+    -1.0,
+    60.0
+   ],
+   "changes": true,
+   "filter": "volume=12.00dB:precision=double",
+   "idle": "Nothing is playing",
+   "measured": [
+    -18.0,
+    -1.0,
+    60.0
+   ],
+   "mode": "Album",
+   "out": {
+    "fallback": false,
+    "gain_db": 12.0,
+    "kind": "album",
+    "lowered_from": null,
+    "preamp_db": 12.0,
+    "source": "measured"
+   },
+   "preamp": 20.0,
+   "prevent": false,
+   "row": "Album gain +12.00 dB (measured by the player). The pre-amp of +12.00 dB is included.",
+   "tags": null
+  },
+  {
+   "album": [
+    -18.0,
+    -1.0,
+    60.0
+   ],
+   "changes": false,
+   "filter": null,
+   "idle": "Off",
+   "measured": [
+    -18.0,
+    -1.0,
+    60.0
+   ],
+   "mode": "Off",
+   "out": null,
+   "preamp": 0.0,
+   "prevent": true,
+   "row": "Off",
+   "tags": null
+  },
+  {
+   "album": [
+    -18.0,
+    -1.0,
+    60.0
+   ],
+   "changes": false,
+   "filter": null,
+   "idle": "Off",
+   "measured": [
+    -18.0,
+    -1.0,
+    60.0
+   ],
+   "mode": "Other",
+   "out": null,
+   "preamp": 0.0,
+   "prevent": true,
+   "row": "Off",
+   "tags": null
+  },
+  {
+   "album": [
+    -18.0,
+    -1.0,
+    60.0
+   ],
+   "changes": false,
+   "filter": null,
+   "idle": "Nothing is playing",
+   "measured": [
+    -18.0,
+    -1.0,
+    60.0
+   ],
+   "mode": "Track",
+   "out": {
+    "fallback": false,
+    "gain_db": 0.0,
+    "kind": "track",
+    "lowered_from": null,
+    "preamp_db": 0.0,
+    "source": "measured"
+   },
+   "preamp": null,
+   "prevent": true,
+   "row": "Track gain 0.00 dB (measured by the player)",
+   "tags": null
+  },
+  {
+   "album": null,
+   "changes": false,
+   "filter": null,
+   "idle": "Nothing is playing",
+   "measured": null,
+   "mode": "Track",
+   "out": null,
+   "preamp": 0.0,
+   "prevent": true,
+   "row": "No gain known for this song yet",
+   "tags": null
+  },
+  {
+   "album": null,
+   "changes": false,
+   "filter": null,
+   "idle": "Nothing is playing",
+   "measured": null,
+   "mode": "Album",
+   "out": null,
+   "preamp": 0.0,
+   "prevent": true,
+   "row": "No gain known for this song yet",
+   "tags": null
+  },
+  {
+   "album": null,
+   "changes": false,
+   "filter": null,
+   "idle": "Nothing is playing",
+   "measured": null,
+   "mode": "Track",
+   "out": null,
+   "preamp": 3.0,
+   "prevent": true,
+   "row": "No gain known for this song yet",
+   "tags": null
+  },
+  {
+   "album": null,
+   "changes": false,
+   "filter": null,
+   "idle": "Nothing is playing",
+   "measured": null,
+   "mode": "Album",
+   "out": null,
+   "preamp": -4.5,
+   "prevent": true,
+   "row": "No gain known for this song yet",
+   "tags": null
+  },
+  {
+   "album": null,
+   "changes": false,
+   "filter": null,
+   "idle": "Nothing is playing",
+   "measured": null,
+   "mode": "Track",
+   "out": null,
+   "preamp": 12.0,
+   "prevent": false,
+   "row": "No gain known for this song yet",
+   "tags": null
+  },
+  {
+   "album": null,
+   "changes": false,
+   "filter": null,
+   "idle": "Nothing is playing",
+   "measured": null,
+   "mode": "Album",
+   "out": null,
+   "preamp": 20.0,
+   "prevent": false,
+   "row": "No gain known for this song yet",
+   "tags": null
+  },
+  {
+   "album": null,
+   "changes": false,
+   "filter": null,
+   "idle": "Off",
+   "measured": null,
+   "mode": "Off",
+   "out": null,
+   "preamp": 0.0,
+   "prevent": true,
+   "row": "Off",
+   "tags": null
+  },
+  {
+   "album": null,
+   "changes": false,
+   "filter": null,
+   "idle": "Off",
+   "measured": null,
+   "mode": "Other",
+   "out": null,
+   "preamp": 0.0,
+   "prevent": true,
+   "row": "Off",
+   "tags": null
+  },
+  {
+   "album": null,
+   "changes": false,
+   "filter": null,
+   "idle": "Nothing is playing",
+   "measured": null,
+   "mode": "Track",
+   "out": null,
+   "preamp": null,
+   "prevent": true,
+   "row": "No gain known for this song yet",
+   "tags": null
+  },
+  {
+   "album": null,
+   "changes": true,
+   "filter": "volume=-60.00dB:precision=double",
+   "idle": "Nothing is playing",
+   "measured": null,
+   "mode": "Track",
+   "out": {
+    "fallback": false,
+    "gain_db": -60.0,
+    "kind": "track",
+    "lowered_from": null,
+    "preamp_db": 0.0,
+    "source": "tags"
+   },
+   "preamp": 0.0,
+   "prevent": true,
+   "row": "Track gain −60.00 dB (from the song's tags)",
+   "tags": [
+    -80.0,
+    1.0,
+    90.0,
+    0.001
+   ]
+  },
+  {
+   "album": null,
+   "changes": true,
+   "filter": "volume=24.00dB:precision=double",
+   "idle": "Nothing is playing",
+   "measured": null,
+   "mode": "Album",
+   "out": {
+    "fallback": false,
+    "gain_db": 24.0,
+    "kind": "album",
+    "lowered_from": null,
+    "preamp_db": 0.0,
+    "source": "tags"
+   },
+   "preamp": 0.0,
+   "prevent": true,
+   "row": "Album gain +24.00 dB (from the song's tags)",
+   "tags": [
+    -80.0,
+    1.0,
+    90.0,
+    0.001
+   ]
+  },
+  {
+   "album": null,
+   "changes": true,
+   "filter": "volume=-60.00dB:precision=double",
+   "idle": "Nothing is playing",
+   "measured": null,
+   "mode": "Track",
+   "out": {
+    "fallback": false,
+    "gain_db": -60.0,
+    "kind": "track",
+    "lowered_from": null,
+    "preamp_db": 3.0,
+    "source": "tags"
+   },
+   "preamp": 3.0,
+   "prevent": true,
+   "row": "Track gain −60.00 dB (from the song's tags). The pre-amp of +3.00 dB is included.",
+   "tags": [
+    -80.0,
+    1.0,
+    90.0,
+    0.001
+   ]
+  },
+  {
+   "album": null,
+   "changes": true,
+   "filter": "volume=24.00dB:precision=double",
+   "idle": "Nothing is playing",
+   "measured": null,
+   "mode": "Album",
+   "out": {
+    "fallback": false,
+    "gain_db": 24.0,
+    "kind": "album",
+    "lowered_from": null,
+    "preamp_db": -4.5,
+    "source": "tags"
+   },
+   "preamp": -4.5,
+   "prevent": true,
+   "row": "Album gain +24.00 dB (from the song's tags). The pre-amp of −4.50 dB is included.",
+   "tags": [
+    -80.0,
+    1.0,
+    90.0,
+    0.001
+   ]
+  },
+  {
+   "album": null,
+   "changes": true,
+   "filter": "volume=-60.00dB:precision=double",
+   "idle": "Nothing is playing",
+   "measured": null,
+   "mode": "Track",
+   "out": {
+    "fallback": false,
+    "gain_db": -60.0,
+    "kind": "track",
+    "lowered_from": null,
+    "preamp_db": 12.0,
+    "source": "tags"
+   },
+   "preamp": 12.0,
+   "prevent": false,
+   "row": "Track gain −60.00 dB (from the song's tags). The pre-amp of +12.00 dB is included.",
+   "tags": [
+    -80.0,
+    1.0,
+    90.0,
+    0.001
+   ]
+  },
+  {
+   "album": null,
+   "changes": true,
+   "filter": "volume=24.00dB:precision=double",
+   "idle": "Nothing is playing",
+   "measured": null,
+   "mode": "Album",
+   "out": {
+    "fallback": false,
+    "gain_db": 24.0,
+    "kind": "album",
+    "lowered_from": null,
+    "preamp_db": 12.0,
+    "source": "tags"
+   },
+   "preamp": 20.0,
+   "prevent": false,
+   "row": "Album gain +24.00 dB (from the song's tags). The pre-amp of +12.00 dB is included.",
+   "tags": [
+    -80.0,
+    1.0,
+    90.0,
+    0.001
+   ]
+  },
+  {
+   "album": null,
+   "changes": false,
+   "filter": null,
+   "idle": "Off",
+   "measured": null,
+   "mode": "Off",
+   "out": null,
+   "preamp": 0.0,
+   "prevent": true,
+   "row": "Off",
+   "tags": [
+    -80.0,
+    1.0,
+    90.0,
+    0.001
+   ]
+  },
+  {
+   "album": null,
+   "changes": false,
+   "filter": null,
+   "idle": "Off",
+   "measured": null,
+   "mode": "Other",
+   "out": null,
+   "preamp": 0.0,
+   "prevent": true,
+   "row": "Off",
+   "tags": [
+    -80.0,
+    1.0,
+    90.0,
+    0.001
+   ]
+  },
+  {
+   "album": null,
+   "changes": true,
+   "filter": "volume=-60.00dB:precision=double",
+   "idle": "Nothing is playing",
+   "measured": null,
+   "mode": "Track",
+   "out": {
+    "fallback": false,
+    "gain_db": -60.0,
+    "kind": "track",
+    "lowered_from": null,
+    "preamp_db": 0.0,
+    "source": "tags"
+   },
+   "preamp": null,
+   "prevent": true,
+   "row": "Track gain −60.00 dB (from the song's tags)",
+   "tags": [
+    -80.0,
+    1.0,
+    90.0,
+    0.001
+   ]
+  },
+  {
+   "album": null,
+   "changes": false,
+   "filter": null,
+   "idle": "Nothing is playing",
+   "measured": null,
+   "mode": "Track",
+   "out": {
+    "fallback": false,
+    "gain_db": 0.0,
+    "kind": "track",
+    "lowered_from": null,
+    "preamp_db": 0.0,
+    "source": "tags"
+   },
+   "preamp": 0.0,
+   "prevent": true,
+   "row": "Track gain 0.00 dB (from the song's tags)",
+   "tags": [
+    0.0,
+    1.0,
+    0.004,
+    1.0
+   ]
+  },
+  {
+   "album": null,
+   "changes": false,
+   "filter": null,
+   "idle": "Nothing is playing",
+   "measured": null,
+   "mode": "Album",
+   "out": {
+    "fallback": false,
+    "gain_db": 0.0,
+    "kind": "album",
+    "lowered_from": null,
+    "preamp_db": 0.0,
+    "source": "tags"
+   },
+   "preamp": 0.0,
+   "prevent": true,
+   "row": "Album gain 0.00 dB (from the song's tags)",
+   "tags": [
+    0.0,
+    1.0,
+    0.004,
+    1.0
+   ]
+  },
+  {
+   "album": null,
+   "changes": false,
+   "filter": null,
+   "idle": "Nothing is playing",
+   "measured": null,
+   "mode": "Track",
+   "out": {
+    "fallback": false,
+    "gain_db": 0.0,
+    "kind": "track",
+    "lowered_from": 3.0,
+    "preamp_db": 3.0,
+    "source": "tags"
+   },
+   "preamp": 3.0,
+   "prevent": true,
+   "row": "Track gain 0.00 dB (from the song's tags). The pre-amp of +3.00 dB is included. Lowered from +3.00 dB to prevent clipping.",
+   "tags": [
+    0.0,
+    1.0,
+    0.004,
+    1.0
+   ]
+  },
+  {
+   "album": null,
+   "changes": true,
+   "filter": "volume=-4.50dB:precision=double",
+   "idle": "Nothing is playing",
+   "measured": null,
+   "mode": "Album",
+   "out": {
+    "fallback": false,
+    "gain_db": -4.5,
+    "kind": "album",
+    "lowered_from": null,
+    "preamp_db": -4.5,
+    "source": "tags"
+   },
+   "preamp": -4.5,
+   "prevent": true,
+   "row": "Album gain −4.50 dB (from the song's tags). The pre-amp of −4.50 dB is included.",
+   "tags": [
+    0.0,
+    1.0,
+    0.004,
+    1.0
+   ]
+  },
+  {
+   "album": null,
+   "changes": true,
+   "filter": "volume=12.00dB:precision=double",
+   "idle": "Nothing is playing",
+   "measured": null,
+   "mode": "Track",
+   "out": {
+    "fallback": false,
+    "gain_db": 12.0,
+    "kind": "track",
+    "lowered_from": null,
+    "preamp_db": 12.0,
+    "source": "tags"
+   },
+   "preamp": 12.0,
+   "prevent": false,
+   "row": "Track gain +12.00 dB (from the song's tags). The pre-amp of +12.00 dB is included.",
+   "tags": [
+    0.0,
+    1.0,
+    0.004,
+    1.0
+   ]
+  },
+  {
+   "album": null,
+   "changes": true,
+   "filter": "volume=12.00dB:precision=double",
+   "idle": "Nothing is playing",
+   "measured": null,
+   "mode": "Album",
+   "out": {
+    "fallback": false,
+    "gain_db": 12.0,
+    "kind": "album",
+    "lowered_from": null,
+    "preamp_db": 12.0,
+    "source": "tags"
+   },
+   "preamp": 20.0,
+   "prevent": false,
+   "row": "Album gain +12.00 dB (from the song's tags). The pre-amp of +12.00 dB is included.",
+   "tags": [
+    0.0,
+    1.0,
+    0.004,
+    1.0
+   ]
+  },
+  {
+   "album": null,
+   "changes": false,
+   "filter": null,
+   "idle": "Off",
+   "measured": null,
+   "mode": "Off",
+   "out": null,
+   "preamp": 0.0,
+   "prevent": true,
+   "row": "Off",
+   "tags": [
+    0.0,
+    1.0,
+    0.004,
+    1.0
+   ]
+  },
+  {
+   "album": null,
+   "changes": false,
+   "filter": null,
+   "idle": "Off",
+   "measured": null,
+   "mode": "Other",
+   "out": null,
+   "preamp": 0.0,
+   "prevent": true,
+   "row": "Off",
+   "tags": [
+    0.0,
+    1.0,
+    0.004,
+    1.0
+   ]
+  },
+  {
+   "album": null,
+   "changes": false,
+   "filter": null,
+   "idle": "Nothing is playing",
+   "measured": null,
+   "mode": "Track",
+   "out": {
+    "fallback": false,
+    "gain_db": 0.0,
+    "kind": "track",
+    "lowered_from": null,
+    "preamp_db": 0.0,
+    "source": "tags"
+   },
+   "preamp": null,
+   "prevent": true,
+   "row": "Track gain 0.00 dB (from the song's tags)",
+   "tags": [
+    0.0,
+    1.0,
+    0.004,
+    1.0
+   ]
+  },
+  {
+   "album": null,
+   "changes": true,
+   "filter": "volume=5.48dB:precision=double",
+   "idle": "Nothing is playing",
+   "measured": null,
+   "mode": "Track",
+   "out": {
+    "fallback": false,
+    "gain_db": 5.48,
+    "kind": "track",
+    "lowered_from": null,
+    "preamp_db": 0.0,
+    "source": "tags"
+   },
+   "preamp": 0.0,
+   "prevent": true,
+   "row": "Track gain +5.48 dB (from the song's tags)",
+   "tags": [
+    5.4799999,
+    0.5321,
+    5.48,
+    0.5321
+   ]
+  },
+  {
+   "album": null,
+   "changes": true,
+   "filter": "volume=5.48dB:precision=double",
+   "idle": "Nothing is playing",
+   "measured": null,
+   "mode": "Album",
+   "out": {
+    "fallback": false,
+    "gain_db": 5.48,
+    "kind": "album",
+    "lowered_from": null,
+    "preamp_db": 0.0,
+    "source": "tags"
+   },
+   "preamp": 0.0,
+   "prevent": true,
+   "row": "Album gain +5.48 dB (from the song's tags)",
+   "tags": [
+    5.4799999,
+    0.5321,
+    5.48,
+    0.5321
+   ]
+  },
+  {
+   "album": null,
+   "changes": true,
+   "filter": "volume=5.48dB:precision=double",
+   "idle": "Nothing is playing",
+   "measured": null,
+   "mode": "Track",
+   "out": {
+    "fallback": false,
+    "gain_db": 5.48,
+    "kind": "track",
+    "lowered_from": 8.48,
+    "preamp_db": 3.0,
+    "source": "tags"
+   },
+   "preamp": 3.0,
+   "prevent": true,
+   "row": "Track gain +5.48 dB (from the song's tags). The pre-amp of +3.00 dB is included. Lowered from +8.48 dB to prevent clipping.",
+   "tags": [
+    5.4799999,
+    0.5321,
+    5.48,
+    0.5321
+   ]
+  },
+  {
+   "album": null,
+   "changes": true,
+   "filter": "volume=0.98dB:precision=double",
+   "idle": "Nothing is playing",
+   "measured": null,
+   "mode": "Album",
+   "out": {
+    "fallback": false,
+    "gain_db": 0.98,
+    "kind": "album",
+    "lowered_from": null,
+    "preamp_db": -4.5,
+    "source": "tags"
+   },
+   "preamp": -4.5,
+   "prevent": true,
+   "row": "Album gain +0.98 dB (from the song's tags). The pre-amp of −4.50 dB is included.",
+   "tags": [
+    5.4799999,
+    0.5321,
+    5.48,
+    0.5321
+   ]
+  },
+  {
+   "album": null,
+   "changes": true,
+   "filter": "volume=17.48dB:precision=double",
+   "idle": "Nothing is playing",
+   "measured": null,
+   "mode": "Track",
+   "out": {
+    "fallback": false,
+    "gain_db": 17.48,
+    "kind": "track",
+    "lowered_from": null,
+    "preamp_db": 12.0,
+    "source": "tags"
+   },
+   "preamp": 12.0,
+   "prevent": false,
+   "row": "Track gain +17.48 dB (from the song's tags). The pre-amp of +12.00 dB is included.",
+   "tags": [
+    5.4799999,
+    0.5321,
+    5.48,
+    0.5321
+   ]
+  },
+  {
+   "album": null,
+   "changes": true,
+   "filter": "volume=17.48dB:precision=double",
+   "idle": "Nothing is playing",
+   "measured": null,
+   "mode": "Album",
+   "out": {
+    "fallback": false,
+    "gain_db": 17.48,
+    "kind": "album",
+    "lowered_from": null,
+    "preamp_db": 12.0,
+    "source": "tags"
+   },
+   "preamp": 20.0,
+   "prevent": false,
+   "row": "Album gain +17.48 dB (from the song's tags). The pre-amp of +12.00 dB is included.",
+   "tags": [
+    5.4799999,
+    0.5321,
+    5.48,
+    0.5321
+   ]
+  },
+  {
+   "album": null,
+   "changes": false,
+   "filter": null,
+   "idle": "Off",
+   "measured": null,
+   "mode": "Off",
+   "out": null,
+   "preamp": 0.0,
+   "prevent": true,
+   "row": "Off",
+   "tags": [
+    5.4799999,
+    0.5321,
+    5.48,
+    0.5321
+   ]
+  },
+  {
+   "album": null,
+   "changes": false,
+   "filter": null,
+   "idle": "Off",
+   "measured": null,
+   "mode": "Other",
+   "out": null,
+   "preamp": 0.0,
+   "prevent": true,
+   "row": "Off",
+   "tags": [
+    5.4799999,
+    0.5321,
+    5.48,
+    0.5321
+   ]
+  },
+  {
+   "album": null,
+   "changes": true,
+   "filter": "volume=5.48dB:precision=double",
+   "idle": "Nothing is playing",
+   "measured": null,
+   "mode": "Track",
+   "out": {
+    "fallback": false,
+    "gain_db": 5.48,
+    "kind": "track",
+    "lowered_from": null,
+    "preamp_db": 0.0,
+    "source": "tags"
+   },
+   "preamp": null,
+   "prevent": true,
+   "row": "Track gain +5.48 dB (from the song's tags)",
+   "tags": [
+    5.4799999,
+    0.5321,
+    5.48,
+    0.5321
+   ]
+  }
+ ],
+ "logs": [
+  [
+   "[Parsed_ebur128_0 @ 0x55] Summary:\n\n  Integrated loudness:\n    I:         -33.8 LUFS\n    Threshold: -43.8 LUFS\n\n  Loudness range:\n    LRA:         0.0 LU\n    Threshold: -53.8 LUFS\n    LRA low:   -33.8 LUFS\n    LRA high:  -33.8 LUFS\n\n  True peak:\n    Peak:      -33.1 dBFS\n",
+   [
+    -33.8,
+    -33.1
+   ]
+  ],
+  [
+   "Input #0, flac\n  Metadata:\n    I: -1.0 LUFS\n[Parsed_ebur128_0 @ 0x1] Summary:\r\n\r\n  Integrated loudness:\r\n    I:          -9.4 LUFS\r\n    Threshold: -19.9 LUFS\r\n\r\n  True peak:\r\n    Peak:        0.7 dBFS\r\n",
+   [
+    -9.4,
+    0.7
+   ]
+  ],
+  [
+   "[Parsed_ebur128_1 @ 0x1] Summary:\n  Integrated loudness:\n    I:         -70.0 LUFS\n    Threshold:   0.0 LUFS\n  Sample peak:\n    Peak:       -inf dBFS\n",
+   [
+    -70.0,
+    null
+   ]
+  ],
+  [
+   "[Parsed_ebur128_0 @ 0x1] Summary:\n  Integrated loudness:\n    I:         -inf LUFS\n",
+   [
+    -70.0,
+    null
+   ]
+  ],
+  [
+   "[Parsed_ebur128_0 @ 0x1] Summary:\n  Integrated loudness:\n    I:         -14.2 LUFS\n    Threshold: -24.4 LUFS\n[Parsed_volumedetect_1 @ 0x2] n_samples: 882000\n[Parsed_volumedetect_1 @ 0x2] mean_volume: -17.5 dB\n[Parsed_volumedetect_1 @ 0x2] max_volume: -0.3 dB\n[Parsed_volumedetect_1 @ 0x2] histogram_0db: 12\n",
+   [
+    -14.2,
+    -0.3
+   ]
+  ],
+  [
+   "[Parsed_ebur128_0 @ 0x1] Summary:\n  I: -20.0 LUFS\n[Parsed_ebur128_0 @ 0x1] Summary:\n  Integrated loudness:\n    I:         -12.5 LUFS\n  True peak:\n    Peak:       -1.5 dBFS\n    Peak:       -9.9 dBFS\n",
+   [
+    -12.5,
+    -1.5
+   ]
+  ],
+  [
+   "x.flac: No such file or directory\n",
+   null
+  ],
+  [
+   "",
+   null
+  ],
+  [
+   "Summary:\n  nothing here\n",
+   null
+  ],
+  [
+   "[Parsed_ebur128_0 @ 0x1] Summary:\n  Integrated loudness:\n    I:         -75.3 LUFS\n  True peak:\n    Peak:       nan dBFS\n",
+   [
+    -70.0,
+    null
+   ]
+  ]
+ ],
+ "loudness": [
+  [
+   -33.8,
+   15.8
+  ],
+  [
+   -18.0,
+   0.0
+  ],
+  [
+   -9.37,
+   -8.63
+  ],
+  [
+   -70.0,
+   null
+  ],
+  [
+   -70.1,
+   null
+  ],
+  [
+   -69.9,
+   51.9
+  ],
+  [
+   0.0,
+   -18.0
+  ],
+  [
+   3.5,
+   -21.5
+  ]
+ ],
+ "meters": [
+  {
+   "filters": [
+    "pan=stereo|c0=c0|c1=c0,ebur128=peak=true:framelog=quiet",
+    "ebur128=peak=true:framelog=quiet",
+    "ebur128=peak=true:framelog=quiet"
+   ],
+   "help": "Filter ebur128\n  EBU R128 scanner.\nebur128 AVOptions:\n   video  <boolean> ..FV.... set video output\n   framelog  <int> ..FVA...... force frame logging level\n     quiet  -8  ..FVA...... logging disabled\n     info   32  ..FVA......\n     verbose 40 ..FVA......\n   peak  <flags> ..F.A...... set peak mode\n     none   ..F.A......\n     sample ..F.A......\n     true   ..F.A...... enable true-peak mode\n",
+   "out": [
+    true,
+    true,
+    true
+   ]
+  },
+  {
+   "filters": [
+    "pan=stereo|c0=c0|c1=c0,ebur128=peak=true:framelog=verbose",
+    "ebur128=peak=true:framelog=verbose",
+    "ebur128=peak=true:framelog=verbose"
+   ],
+   "help": "Filter ebur128\nebur128 AVOptions:\n  video <int> ..FV..\n  framelog <int> ..FVA.\n     info 32\n     verbose 40\n  peak <flags> ..F.A.\n     none\n     sample\n     true\n",
+   "out": [
+    true,
+    true,
+    false
+   ]
+  },
+  {
+   "filters": [
+    "pan=stereo|c0=c0|c1=c0,ebur128=framelog=verbose,volumedetect",
+    "ebur128=framelog=verbose,volumedetect",
+    "ebur128=framelog=verbose,volumedetect"
+   ],
+   "help": "Filter ebur128\nebur128 AVOptions:\n  video <int>\n  meter <int>\n  framelog <int>\n     info\n     verbose\n",
+   "out": [
+    true,
+    false,
+    false
+   ]
+  },
+  {
+   "filters": [],
+   "help": "Unknown filter 'ebur128'.\n",
+   "out": [
+    false,
+    false,
+    false
+   ]
+  },
+  {
+   "filters": [],
+   "help": "",
+   "out": [
+    false,
+    false,
+    false
+   ]
+  }
+ ],
+ "numbers": [
+  [
+   "-6.48 dB",
+   -6.48,
+   null,
+   null
+  ],
+  [
+   "+3.20dB",
+   3.2,
+   null,
+   null
+  ],
+  [
+   "-6.48",
+   -6.48,
+   null,
+   -6.48
+  ],
+  [
+   " 2.5 DB ",
+   2.5,
+   null,
+   null
+  ],
+  [
+   "−7.1 dB",
+   -7.1,
+   null,
+   null
+  ],
+  [
+   ".5",
+   0.5,
+   0.5,
+   0.5
+  ],
+  [
+   "5.",
+   5.0,
+   5.0,
+   5.0
+  ],
+  [
+   "+.25 dB",
+   0.25,
+   null,
+   null
+  ],
+  [
+   "",
+   null,
+   null,
+   null
+  ],
+  [
+   "dB",
+   null,
+   null,
+   null
+  ],
+  [
+   "abc",
+   null,
+   null,
+   null
+  ],
+  [
+   "1e3",
+   null,
+   null,
+   null
+  ],
+  [
+   "nan",
+   null,
+   null,
+   null
+  ],
+  [
+   "inf",
+   null,
+   null,
+   null
+  ],
+  [
+   "1_000",
+   null,
+   null,
+   null
+  ],
+  [
+   "--1",
+   null,
+   null,
+   null
+  ],
+  [
+   "1.2.3",
+   null,
+   null,
+   null
+  ],
+  [
+   "0.988",
+   0.988,
+   0.988,
+   0.988
+  ],
+  [
+   "1.0",
+   1.0,
+   1.0,
+   1.0
+  ],
+  [
+   "0",
+   0.0,
+   null,
+   0.0
+  ],
+  [
+   "-1",
+   -1.0,
+   null,
+   -1.0
+  ],
+  [
+   "250",
+   null,
+   null,
+   250.0
+  ],
+  [
+   "100",
+   100.0,
+   100.0,
+   100.0
+  ],
+  [
+   "100.1",
+   null,
+   null,
+   100.1
+  ],
+  [
+   "-100",
+   -100.0,
+   null,
+   -100.0
+  ],
+  [
+   "-100.01",
+   null,
+   null,
+   -100.01
+  ],
+  [
+   "0.0",
+   0.0,
+   null,
+   0.0
+  ],
+  [
+   "1,5",
+   null,
+   null,
+   null
+  ],
+  [
+   "12345678901234567890123456",
+   null,
+   null,
+   null
+  ],
+  [
+   "+",
+   null,
+   null,
+   null
+  ],
+  [
+   "-",
+   null,
+   null,
+   null
+  ],
+  [
+   ".",
+   null,
+   null,
+   null
+  ],
+  [
+   "−",
+   null,
+   null,
+   null
+  ],
+  [
+   "3 dB dB",
+   null,
+   null,
+   null
+  ],
+  [
+   "6 d b",
+   null,
+   null,
+   null
+  ],
+  [
+   "٣",
+   null,
+   null,
+   null
+  ]
+ ],
+ "peaks": [
+  [
+   1.0,
+   0.0
+  ],
+  [
+   0.5,
+   -6.020599913279624
+  ],
+  [
+   0.988553,
+   -0.10000083170015645
+  ],
+  [
+   2.0,
+   6.020599913279624
+  ],
+  [
+   0.001,
+   -60.0
+  ],
+  [
+   1.023,
+   0.19751267424320237
+  ]
+ ],
+ "probes": [
+  [
+   "{\"streams\": [{\"tags\": {\"R128_TRACK_GAIN\": \"-900\"}}], \"format\": {\"tags\": {\"title\": \"Song\", \"REPLAYGAIN_ALBUM_GAIN\": \"-4.20 dB\"}}}",
+   [
+    1.484375,
+    null,
+    -4.2,
+    null
+   ]
+  ],
+  [
+   "{\"streams\": [], \"format\": {}}",
+   [
+    null,
+    null,
+    null,
+    null
+   ]
+  ],
+  [
+   "{\"streams\": [{}], \"format\": {\"tags\": {\"replaygain_track_gain\": \"1.5 dB\"}}}",
+   [
+    1.5,
+    null,
+    null,
+    null
+   ]
+  ],
+  [
+   "not json",
+   [
+    null,
+    null,
+    null,
+    null
+   ]
+  ],
+  [
+   "[1, 2]",
+   [
+    null,
+    null,
+    null,
+    null
+   ]
+  ],
+  [
+   "{\"streams\": \"x\", \"format\": {\"tags\": []}}",
+   [
+    null,
+    null,
+    null,
+    null
+   ]
+  ],
+  [
+   "{}",
+   [
+    null,
+    null,
+    null,
+    null
+   ]
+  ],
+  [
+   "{\"format\": {\"tags\": {\"REPLAYGAIN_TRACK_GAIN\": \"-8.00 dB\", \"REPLAYGAIN_TRACK_PEAK\": \"1.023\"}}}",
+   [
+    -8.0,
+    1.023,
+    null,
+    null
+   ]
+  ]
+ ],
+ "r128": [
+  [
+   "-1280",
+   0.0
+  ],
+  [
+   "0",
+   5.0
+  ],
+  [
+   "256",
+   6.0
+  ],
+  [
+   "+512",
+   7.0
+  ],
+  [
+   " -300 ",
+   3.828125
+  ],
+  [
+   "12.5",
+   null
+  ],
+  [
+   "x",
+   null
+  ],
+  [
+   "",
+   null
+  ],
+  [
+   "1234567",
+   null
+  ],
+  [
+   "-0",
+   5.0
+  ],
+  [
+   "−256",
+   null
+  ],
+  [
+   "999999",
+   3911.24609375
+  ],
+  [
+   "-999999",
+   -3901.24609375
+  ]
+ ],
+ "rounding": [
+  [
+   -6.48,
+   -6.48,
+   -6.48,
+   "−6.48 dB"
+  ],
+  [
+   6.479999,
+   6.48,
+   6.48,
+   "+6.48 dB"
+  ],
+  [
+   5.4799999,
+   5.48,
+   5.48,
+   "+5.48 dB"
+  ],
+  [
+   5.48,
+   5.48,
+   5.48,
+   "+5.48 dB"
+  ],
+  [
+   0.004,
+   0.0,
+   0.0,
+   "0.00 dB"
+  ],
+  [
+   -0.004,
+   0.0,
+   -0.01,
+   "0.00 dB"
+  ],
+  [
+   0.005,
+   0.01,
+   0.0,
+   "0.01 dB"
+  ],
+  [
+   -0.005,
+   0.0,
+   -0.01,
+   "0.01 dB"
+  ],
+  [
+   0.0,
+   0.0,
+   0.0,
+   "0.00 dB"
+  ],
+  [
+   12.345,
+   12.35,
+   12.34,
+   "+12.35 dB"
+  ],
+  [
+   -12.345,
+   -12.34,
+   -12.35,
+   "−12.35 dB"
+  ],
+  [
+   1.005,
+   1.0,
+   1.0,
+   "+1.00 dB"
+  ],
+  [
+   23.999,
+   24.0,
+   23.99,
+   "+24.00 dB"
+  ],
+  [
+   -60.0,
+   -60.0,
+   -60.0,
+   "−60.00 dB"
+  ],
+  [
+   0.125,
+   0.13,
+   0.12,
+   "+0.12 dB"
+  ],
+  [
+   -0.125,
+   -0.12,
+   -0.13,
+   "−0.12 dB"
+  ]
+ ],
+ "tags": [
+  {
+   "out": [
+    -6.48,
+    0.988553,
+    -5.1,
+    1.0
+   ],
+   "stream": {},
+   "tags": {
+    "REPLAYGAIN_ALBUM_GAIN": "-5.10 dB",
+    "REPLAYGAIN_ALBUM_PEAK": "1.000000",
+    "REPLAYGAIN_TRACK_GAIN": "-6.48 dB",
+    "REPLAYGAIN_TRACK_PEAK": "0.988553",
+    "TITLE": "x"
+   }
+  },
+  {
+   "out": [
+    2.31,
+    0.5,
+    null,
+    null
+   ],
+   "stream": {},
+   "tags": {
+    "replaygain_track_gain": "+2.31 dB",
+    "replaygain_track_peak": "0.5"
+   }
+  },
+  {
+   "out": [
+    -3.0,
+    null,
+    -2.0,
+    null
+   ],
+   "stream": {
+    "REPLAYGAIN_ALBUM_GAIN": "-2.00 dB",
+    "REPLAYGAIN_TRACK_GAIN": "9 dB"
+   },
+   "tags": {
+    "ReplayGain_Track_Gain": "-3.00 dB"
+   }
+  },
+  {
+   "out": [
+    0.0,
+    null,
+    6.0,
+    null
+   ],
+   "stream": {
+    "R128_ALBUM_GAIN": "256",
+    "R128_TRACK_GAIN": "-1280"
+   },
+   "tags": {}
+  },
+  {
+   "out": [
+    -1.0,
+    null,
+    null,
+    null
+   ],
+   "stream": {},
+   "tags": {
+    "R128_TRACK_GAIN": "-512",
+    "REPLAYGAIN_TRACK_GAIN": "-1.00 dB"
+   }
+  },
+  {
+   "out": [
+    -4.0,
+    null,
+    null,
+    null
+   ],
+   "stream": {
+    "REPLAYGAIN_TRACK_GAIN": "-4 dB"
+   },
+   "tags": {
+    "R128_TRACK_GAIN": "512",
+    "REPLAYGAIN_TRACK_GAIN": "loud"
+   }
+  },
+  {
+   "out": [
+    null,
+    null,
+    null,
+    null
+   ],
+   "stream": {},
+   "tags": {
+    "REPLAYGAIN_ALBUM_PEAK": "-1",
+    "REPLAYGAIN_TRACK_PEAK": "0"
+   }
+  },
+  {
+   "out": [
+    -2.0,
+    null,
+    null,
+    null
+   ],
+   "stream": {},
+   "tags": {
+    "REPLAYGAIN_TRACK_GAIN": "-2 dB",
+    "Replaygain_Track_Gain": "-3 dB",
+    "replaygain_track_gain": "-1 dB"
+   }
+  },
+  {
+   "out": [
+    null,
+    null,
+    null,
+    null
+   ],
+   "stream": {},
+   "tags": {}
+  },
+  {
+   "out": [
+    null,
+    null,
+    -7.5,
+    0.9
+   ],
+   "stream": {},
+   "tags": {
+    "REPLAYGAIN_ALBUM_GAIN": "-7.5 dB",
+    "REPLAYGAIN_ALBUM_PEAK": "0.9"
+   }
+  }
+ ],
+ "texts": {
+  "changes": "ReplayGain is on, so the samples are changed.",
+  "modes": [
+   "Off",
+   "Track",
+   "Album"
+  ],
+  "no_meter": "This FFmpeg has no ebur128 filter, so the player cannot measure loudness itself.",
+  "not_known": "No gain known for this song yet",
+  "not_playing": "Nothing is playing"
+ }
+}

@@ -78,6 +78,23 @@ sys.path.insert(0, {REPO!r})
 sys.path.insert(0, {TESTS!r})
 faulthandler.enable()  # a crash (the macOS runner once ended a script with SIGSEGV) shows its stack
 faulthandler.dump_traceback_later(200, exit=True)
+import _tkinter, tkinter
+_tk_update = tkinter.Misc.update
+
+
+def _update(self):
+    # On the macOS arm64 runner Tk's update() sometimes never returns (2.4's cover grid test,
+    # 2.5's Playback info test, each once, the window long drawn): there, handle the events
+    # waiting now, a bounded number of them, as test_covers.py's events() does.  Elsewhere
+    # Tk's own update(), which also waits for the X server.
+    if self.tk.call("tk", "windowingsystem") != "aqua":
+        return _tk_update(self)
+    for _ in range(5000):
+        if not self.tk.dooneevent(_tkinter.ALL_EVENTS | _tkinter.DONT_WAIT):
+            break
+
+
+tkinter.Misc.update = _update
 """
 
 
@@ -274,8 +291,7 @@ def lyrics_ok():
         assert needed in np.details.text(), (needed, np.details.text())
     app.toggle_now_playing(); root.update()  # the Lyrics button chooses Lyrics again
     assert app.np_tab == "lyrics" and np.lyrics.winfo_ismapped() and app.bar.lyrics.on and not app.lyrics_hidden
-    # the names are links: the artist opens the artist, the album name the album; the cover
-    # opens the Cover window (another branch)
+    # the names are links: the artist opens the artist, the album name the album
     class At:
         def __init__(self, box):
             self.x, self.y = (box[1] + box[3]) / 2, (box[2] + box[4]) / 2
@@ -286,10 +302,15 @@ def lyrics_ok():
     np._art_click(At(links["album_name"])); root.update()
     assert app.page_name == "album" and app.page("album").title_l.cget("text") == "Northern Lights"
     app.go_back(); root.update()
+    # 2.5: a click on the cover opens the album; the Cover window is on the cover's menu
     opened = []
     app.open_cover_window = opened.append
     np._art_click(At(links["cover"])); root.update()
-    assert app.page_name == "nowplaying" and opened == [glacier]
+    assert app.page_name == "album" and opened == [], (app.page_name, opened)
+    app.go_back(); root.update()
+    menu = np.cover_menu()
+    menu.invoke(0); root.update()  # Cover…
+    assert menu.entrycget(0, "label") == "Cover…" and app.page_name == "nowplaying" and opened == [glacier], opened
     del app.open_cover_window
     # several artists in one field: each one its own link, on Now Playing, in the LCD and in Details
     tr = app.track(glacier)
@@ -454,7 +475,7 @@ def lyrics_ok():
     def entries(m):
         return [m.entrycget(i, "label") if m.type(i) != "separator" else "-" for i in range(m.index("end") + 1)]
     ALBUM_MENU = ["Play", "Shuffle", "Play Next", "Add to Queue", "-", "Album Properties…", "Acquire Metadata…",
-                  "Change Cover…", "-", "Colour Label"]  # 2.3: Colour Label
+                  "Change Cover…", "Search Cover Online", "Tag Tools…", "-", "Colour Label"]  # 2.3: Colour Label
     assert entries(am) == ALBUM_MENU, entries(am)
     assert app.last_menu is am
     am.invoke(ALBUM_MENU.index("Add to Queue")); root.update()
@@ -737,12 +758,13 @@ root.report_callback_exception = fail
 app = player_gui.PlayerApp(root)
 
 def loaded():
-    # the Library start page: fifteen tiles (2.4: Moods), each opening its page
+    # the Library start page: sixteen tiles (2.4: Moods, 2.5: For You), each opening its page
     assert app.page_name == "library"
     page = app.page("library")
     names = [n for _, n, _ in TILES]
     assert names == ["All Songs", "Folders", "Albums", "Artists", "Album Artists", "Genres", "Years", "Composers",
-                     "Moods", "Playlists", "Liked Songs", "Disliked Songs", "Recently Played", "Recently Added",
+                     "Moods", "Playlists", "For You", "Liked Songs", "Disliked Songs", "Recently Played",
+                     "Recently Added",
                      "Your Stats"]
     shown = texts(page.c)
     assert all(n in shown for n in names) and "11 songs" in shown and "Recently Added" in shown, shown
@@ -852,8 +874,11 @@ def first_heard():
 def second_heard():
     app.next()  # the second song stops being the current one: it is logged too
     plays = app.plays()
-    assert [p.path for p in plays] == [S["First Light"], S["Glacier Song"]], [p.path for p in plays]
-    assert all(1.0 < p.seconds < 3.5 for p in plays), [p.seconds for p in plays]
+    # (each play's file, start and length in the message: CI's macOS x86_64 runner once logged First
+    # Light twice here, which could not be reproduced; the times tell a split session from an earlier one)
+    got = [(os.path.basename(p.path), round(p.started - plays[0].started, 2), round(p.seconds, 2)) for p in plays]
+    assert [p.path for p in plays] == [S["First Light"], S["Glacier Song"]], got
+    assert all(1.0 < p.seconds < 3.5 for p in plays), got
     app.engine.pause()
     app.show_page("played")
     rp = app.page("played")
@@ -1253,7 +1278,7 @@ def loaded():
     # an album card's menu (2.2) and the album page's buttons
     am = player_pages.album_menu(app, album)
     assert menu_labels(am) == [tr("Play"), tr("Shuffle"), "次に再生", "キューに追加", "アルバムのプロパティ…",
-                               "メタデータを取得…", "アートワークを変更…", "カラーラベル"], menu_labels(am)
+                               "メタデータを取得…", "アートワークを変更…", "オンラインでアートワークを検索", "タグツール…", "カラーラベル"], menu_labels(am)
     assert app.page("album").mb_b.text == "メタデータを取得…" and app.page("album").edit_b.text == "アルバムのプロパティ…"
     # a name dialog: a new playlist
     def answer(tries=0):
@@ -1884,7 +1909,8 @@ def loaded():
     assert ap.table.rows[0].display_title == "Polar Drift"
     # the Quality column: "Hi-Res Lossless", the resolution as its tooltip; sorted by bits, then rate
     assert player_pages.track_value(ap.table.rows[0], "quality") == "Hi-Res Lossless"
-    assert ap.table.show_tip(0, "quality") == "24-bit/96 kHz" and ap.table.tip_text == "24-bit/96 kHz"
+    tip = ap.table.show_tip(0, "quality")  # 2.5: with the bit rate, "24-bit/96 kHz · 2,304 kbps"
+    assert tip.startswith("24-bit/96 kHz · ") and tip.endswith(" kbps") and ap.table.tip_text == tip, tip
     ap.table.hide_tip()
     app.show_page("songs")
     root.update()
@@ -1916,7 +1942,7 @@ def loaded():
     # rename a genre from its page ("…"): the files change, the page follows the new name
     app.show_page("group", kind="genres", group="Jazz")
     gp = app.page("group")
-    assert labels(gp.menu()) == ["Play", "Shuffle", "Rename genre…", "Merge into…", "Colour Label"]  # 2.3
+    assert labels(gp.menu()) == ["Play", "Shuffle", "Rename genre…", "Merge into…", "Tag Tools…", "Colour Label"]
     answer("Smooth Jazz")
     job = player_pages.rename_group(app, "genres", "Jazz")
     state["job"] = job

@@ -5,15 +5,24 @@
 
 mod app;
 mod audio;
+mod audioinfo;
 #[cfg(windows)]
 mod audio_wasapi;
+#[cfg(test)]
+mod closebuttons;
 mod cover_cache;
+mod coversearch;
 mod coverwin;
 mod dialogs;
+mod dspwin;
 mod editinfo;
 mod eqwin;
+mod foryou;
+mod genredrag;
 mod icons;
+mod jacket;
 mod labels;
+mod layoutwin;
 mod leaderboard;
 mod look;
 mod library_pages;
@@ -26,7 +35,10 @@ mod player;
 mod plots;
 mod style;
 mod tabs;
+mod tagtools;
+mod taskbar;
 mod upnext;
+mod vstwin;
 mod web;
 mod work;
 
@@ -56,6 +68,10 @@ fn icon() -> Option<egui::IconData> {
 
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
+    // 2.5 (11c): the app checks a VST plugin in a process of its own (`vstwin::probe_command()`)
+    if args.first().map(String::as_str) == Some(realhires::vsthost::PROBE_ARG) {
+        std::process::exit(realhires::vsthost::probe_main(&args[1..]));
+    }
     if args.iter().any(|a| a == "--version") {
         println!("universal-music-player {}", realhires::VERSION);
         return;
@@ -79,7 +95,11 @@ fn main() {
     let res = eframe::run_native(
         realhires::APP_NAME,
         options,
-        Box::new(move |cc| Ok(Box::new(GuiApp(player::Player::new(&cc.egui_ctx, cfg, args))))),
+        Box::new(move |cc| {
+            let mut player = player::Player::new(&cc.egui_ctx, cfg, args);
+            player.taskbar.attach(cc, &cc.egui_ctx); // 2.5: the Windows taskbar's buttons (nothing elsewhere)
+            Ok(Box::new(GuiApp(player)))
+        }),
     );
     if let Err(e) = res {
         let text = realhires::tr!(

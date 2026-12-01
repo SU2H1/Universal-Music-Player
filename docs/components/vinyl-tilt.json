@@ -1,0 +1,33 @@
+{
+  "format": "universal-music-player-component",
+  "version": 1,
+  "type": "dsp",
+  "id": "examples.vinyl-tilt",
+  "name": "Vinyl-style tilt",
+  "author": "Universal Music Player examples",
+  "description": "Warmer lows and softer highs, as an old record sounds, and nothing below 25 Hz.",
+  "homepage": "https://github.com/SU2H1/Universal-Music-Player",
+  "params": [
+    {
+      "key": "warmth",
+      "label": "Warmth",
+      "kind": "number",
+      "min": 0,
+      "max": 6,
+      "step": 0.5,
+      "default": 3,
+      "unit": "dB"
+    },
+    {
+      "key": "air",
+      "label": "Highs",
+      "kind": "number",
+      "min": -9,
+      "max": 0,
+      "step": 0.5,
+      "default": -3,
+      "unit": "dB"
+    }
+  ],
+  "filter": "lowshelf=g={warmth}:f=200:w=0.6,highshelf=g={air}:f=8000:w=0.6,highpass=f=25:p=2:w=0.707"
+}

@@ -17,16 +17,22 @@ pub const APP_NAME: &str = "Universal Music Player";
 pub const PROJECT_URL: &str = "https://github.com/SU2H1/Universal-Music-Player";
 
 pub mod analysis;
+pub mod audioout;
 pub mod bitperfect;
+pub mod coverart;
 pub mod covers;
+pub mod dither;
 pub mod dsp;
+pub mod dspchain;
 pub mod embed;
 pub mod eq;
 pub mod eta;
 pub mod fix;
 pub mod i18n;
 pub mod imaging;
+pub mod jacket;
 pub mod json;
+pub mod layout;
 pub mod library;
 pub mod lyrics;
 pub mod moods;
@@ -37,16 +43,21 @@ pub mod places;
 pub mod playerstate;
 pub mod playqueue;
 pub mod probe;
+pub mod replaygain;
 pub mod pyfmt;
 pub mod pyunicode;
+pub mod recommend;
 pub mod report;
 pub mod settings;
 pub mod smarttabs;
 pub mod stats;
 pub mod store;
 pub mod tagedit;
+pub mod tagformat;
+pub mod taskbar;
 pub mod themes;
 pub mod verdict;
+pub mod vsthost;
 
 /// The version of Real-Hi-Res this port corresponds to (also written into
 /// saved results).  Kept equal to `realhires.__version__`.

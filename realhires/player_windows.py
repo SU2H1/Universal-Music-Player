@@ -131,6 +131,7 @@ class PlaybackInfoWindow:
         box = frame(self.win, t)
         box.pack(fill="both", expand=True, padx=24, pady=18)
         self.values: Dict[Tuple[str, str], tk.Label] = {}
+        self.controls: dict = {}  # 2.5: the rows that are controls, by what they control (player_audio.ControlRow)
         self.body = frame(box, t)
         self.body.pack(fill="both", expand=True)
         bottom = frame(box, t)
@@ -159,19 +160,33 @@ class PlaybackInfoWindow:
         for w in self.body.winfo_children():
             w.destroy()
         t.prune()
-        self.values = {}
-        row = 0
+        self.values, self.controls = {}, {}
+        # 2.5: two columns, so that the window fits a 768 pixel high screen with the Output
+        # section's controls: Output and the Quality check at the right, the track and the
+        # decoder at the left
+        two = len(sections) > 1
+        sides = [frame(self.body, t), frame(self.body, t)]
+        sides[0].pack(side="left", anchor="n", fill="both", expand=True)
+        if two:
+            sides[1].pack(side="left", anchor="n", fill="both", expand=True, padx=(28, 0))
+        placed = [0, 0]
         for s, rows in sections:
-            label(self.body, t, s, "h2").grid(row=row, column=0, columnspan=2, sticky="w",
-                                               pady=(0 if row == 0 else 14, 4))
+            side = 1 if two and s in (tr("Output"), tr("Quality check")) else 0
+            box, row = sides[side], placed[side]
+            label(box, t, s, "h2").grid(row=row, column=0, columnspan=2, sticky="w", pady=(0 if row == 0 else 14, 4))
             row += 1
             for k, v in rows:
-                label(self.body, t, k, "body", fg="text2").grid(row=row, column=0, sticky="nw", padx=(0, 18))
-                val = label(self.body, t, v, "body", wraplength=520, justify="left")
-                val.grid(row=row, column=1, sticky="w")
+                label(box, t, k, "body", fg="text2").grid(row=row, column=0, sticky="nw", padx=(0, 18))
+                val = self.app.info_control(self, box, s, k, v)  # a menu, a switch or a slider, or None
+                if val is None:
+                    val = label(box, t, v, "body", wraplength=320 if two else 520, justify="left")
+                else:
+                    val.configure(text=v)
+                val.grid(row=row, column=1, sticky="w", pady=(0, 4) if val in self.controls.values() else 0)
                 self.values[(s, k)] = val
                 row += 1
-        self.body.columnconfigure(1, weight=1)
+            placed[side] = row
+            box.columnconfigure(1, weight=1)
 
     def text(self) -> str:
         lines = []
@@ -758,7 +773,8 @@ class EditInfoWindow:
     SEVERAL = N_("Several values: kept unless you type here")  # shown as tr(SEVERAL)
     WATCHING = N_("Copy the answer in your browser and it will be filled in here.")
     FILLED = N_("Filled in from the clipboard.")
-    MIN_WIDTH = 560
+    STOP_WATCHING = N_("Stop waiting for a copied answer")  # the tooltip of the X beside the note (2.5)
+    MIN_WIDTH = 660   # 2.5: room for All Tags… and Tag Tools… beside Acquire Metadata…
     FLASH_MS = 1200
 
     def __init__(self, app: "PlayerApp", tracks: list, heading: str = "", subheading: str = "",
@@ -822,8 +838,13 @@ class EditInfoWindow:
                 note.grid_remove()
             self.vars[f], self.entries[f], self.notes[f] = var, e, note
         grid.columnconfigure(1, weight=1)
-        self.watch_note = label(box, t, "", "small", fg="text2", wraplength=520, justify="left")
-        self.watch_note.pack(anchor="w", pady=(10, 0))
+        note_row = frame(box, t)
+        note_row.pack(anchor="w", pady=(10, 0))
+        self.watch_note = label(note_row, t, "", "small", fg="text2", wraplength=480, justify="left")
+        self.watch_note.pack(side="left")
+        # 2.5: while the clipboard is watched, a small X beside the note ends the wait at once
+        self.watch_x = IconButton(note_row, t, "close", command=self.stop_watch, size=20, icon_size=14,
+                                  tooltip=lambda: tr(self.STOP_WATCHING))
         self.error = label(box, t, "", "small", fg="error", wraplength=520, justify="left")
         self.error.pack(anchor="w", pady=(4, 0))
         self.summary = label(box, t, "", "body", wraplength=520, justify="left")
@@ -837,6 +858,10 @@ class EditInfoWindow:
         # 2.3: the MusicBrainz window for the same songs, at the bottom left
         self.acquire_b = PillButton(self.btns, t, tr("Acquire Metadata…"), kind="plain", command=self.acquire)
         self.acquire_b.pack(side="left")
+        # 2.5: All Tags… (one song) and Tag Tools… (player_tagtools.py), after it
+        from . import player_tagtools
+
+        self.tool_bs = player_tagtools.properties_buttons(self, self.btns)
         if app.edit_size:
             self.win.geometry("%dx%d" % app.edit_size)
         self._fit()
@@ -988,6 +1013,7 @@ class EditInfoWindow:
             return
         self.watch = {"field": f, "start": self.app.clipboard_text(), "until": self.clock() + tagedit.WATCH_SECONDS}
         self.watch_note.configure(text=tr(self.WATCHING))
+        self.watch_x.pack(side="left", padx=(6, 0))
         self._watch_job = self.win.after(tagedit.WATCH_POLL_MS, self._watch_tick)
 
     def stop_watch(self) -> None:
@@ -1001,6 +1027,7 @@ class EditInfoWindow:
             self.watch = None
             try:
                 self.watch_note.configure(text="")
+                self.watch_x.pack_forget()
             except tk.TclError:
                 pass
 
@@ -1066,6 +1093,8 @@ class EditInfoWindow:
         self.save_b.pack_forget()
         self.cancel_b.pack_forget()
         self.acquire_b.pack_forget()
+        for b in self.tool_bs:
+            b.pack_forget()
         n = len(self.paths)
         self.status.configure(text=tr("Saving {i} of {n}…", i="1", n=f"{n:,}") if n > 1 else tr("Saving…"))
         threading.Thread(target=self._write, args=(changes,), daemon=True, name="realhires-edit-save").start()
@@ -1225,8 +1254,9 @@ class CoverWindow:
     the cover of a song's album as large as the window allows (FFmpeg makes a PNG that
     fits, covers.fit_png(), because Tk cannot decode JPEG), its size in pixels, format
     and where it comes from (covers.cover_source()), and Change cover…, Search Cover
-    Online (2.3: Google Images in the browser, covers.cover_search_url()), Save image as…,
-    Remove cover, Show album and Close.  Changing and removing run in a thread
+    Online (2.3: Google Images in the browser, covers.cover_search_url(); 2.5: a menu
+    button with MusicBrainz…, the cover search window of player_coverart, and Google
+    Images), Save image as…, Remove cover, Show album and Close.  Changing and removing run in a thread
     (tagedit.set_cover()/remove_cover()) for all the album's songs or this song only,
     with a progress line and tagedit.cover_summary() afterwards; the player's covers
     are drawn again and the library reads the songs again.  Results reach Tk through
@@ -1311,7 +1341,9 @@ class CoverWindow:
         self.album_b.pack(side="right", padx=(16, 8))  # a gap from the left group when the window is narrow
         self.change_b = PillButton(btns, t, tr("Change cover…"), command=self.change)
         self.change_b.pack(side="left")
-        self.search_b = PillButton(btns, t, tr("Search Cover Online"), kind="plain", command=self.search_online)
+        # 2.5: a menu button: MusicBrainz… (covers from the Cover Art Archive) or Google Images
+        self.search_b = PillButton(btns, t, tr("Search Cover Online"), kind="plain", command=self.show_search_menu,
+                                   arrow=True)
         self.search_b.pack(side="left", padx=(8, 0))
         self.save_b = PillButton(btns, t, tr("Save image as…"), kind="plain", command=self.save_image)
         self.save_b.pack(side="left", padx=(8, 0))
@@ -1558,6 +1590,19 @@ class CoverWindow:
         self._start(data)
         return True
 
+    def change_to_data(self, data: bytes, name: str) -> bool:
+        """Make this picture the cover, as Change cover… does with a file (2.5: Use this
+        cover of the cover search); `name` says what it is when it cannot be used."""
+        if self.busy:
+            return False
+        try:
+            tagedit.check_picture(data)
+        except tagedit.TagError as exc:
+            self.summary.configure(text=tr("{file} cannot be used: {error}", file=name, error=tr_text(str(exc))))
+            return False
+        self._start(data)
+        return True
+
     def remove(self, confirm: bool = True) -> bool:
         """Remove cover: after a confirmation, the covers inside the songs go."""
         from tkinter import messagebox
@@ -1582,10 +1627,27 @@ class CoverWindow:
         return covers.cover_search_url(t.album_artist, t.artist, t.album, t.title or t.display_title)
 
     def search_online(self) -> None:
-        """Search Cover Online (2.3): the browser looks for the cover; a picture saved from
-        it can then be chosen with Change cover…."""
+        """Search Cover Online → Google Images (2.3): the browser looks for the cover; a
+        picture saved from it can then be chosen with Change cover…."""
         error = self.app.open_url(self.search_url())
         self.status.configure(text=error)
+
+    def search_menu(self) -> tk.Menu:
+        """Search Cover Online's menu (2.5): MusicBrainz… and Google Images."""
+        m = tk.Menu(self.win, tearoff=False)
+        m.add_command(label=tr("MusicBrainz…"), command=self.search_musicbrainz)
+        m.add_command(label=tr("Google Images"), command=self.search_online)
+        self.app.theme_menu(m)
+        self.last_menu = m
+        return m
+
+    def show_search_menu(self) -> None:
+        b = self.search_b
+        self.search_menu().tk_popup(b.winfo_rootx(), b.winfo_rooty() + b.winfo_height())
+
+    def search_musicbrainz(self):
+        """Search Cover Online → MusicBrainz… (2.5): the cover search window of this album."""
+        return self.app.open_cover_search(self.path)
 
     def save_image(self) -> None:
         """Save image as…: the picture as it is stored."""
@@ -1623,6 +1685,9 @@ class CoverWindow:
             return
         if getattr(self.app, "cover_window", None) is self:
             self.app.cover_window = None
+        search = getattr(self.app, "cover_search", None)
+        if search is not None and search.cw is self:  # its cover search window goes with it (2.5)
+            search.close()
         close_window(self.win)
 
 

@@ -434,8 +434,10 @@ impl MbWindow {
             None => Outcome::Open,
         };
         let mut close = false;
+        let mut open = true;
         egui::Window::new(tr!("MusicBrainz"))
             .id(egui::Id::new("player-musicbrainz"))
+            .open(&mut open)
             .collapsible(false)
             .resizable(true)
             .default_width(680.0)
@@ -533,6 +535,11 @@ impl MbWindow {
                 ui.add_space(6.0);
                 ui.label(RichText::new(tr_text(mb::CREDIT)).small().color(pal.secondary));
             });
+        // 2.5: the title bar's X does what Cancel and Close do (dropping the window stops a
+        // lookup that runs); while a save runs it does nothing, as Cancel then
+        if !open && !self.saving {
+            close = true;
+        }
         if close {
             result = match result {
                 Outcome::Saved { .. } => Outcome::Saved { close: true },

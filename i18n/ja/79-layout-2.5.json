@@ -1,0 +1,41 @@
+{
+ "strings": {
+  "Layout": "レイアウト",
+  "Customize Layout…": "レイアウトをカスタマイズ…",
+  "Customize Layout": "レイアウトのカスタマイズ",
+  "Playback bar": "再生バー",
+  "Now Playing cover": "再生中のジャケット",
+  "Song lists": "曲のリスト",
+  "Start page": "起動時のページ",
+  "On the left": "左側",
+  "On the right": "右側",
+  "At the top": "上部",
+  "At the bottom": "下部",
+  "Comfortable": "標準",
+  "Compact": "コンパクト",
+  "The page that was open last": "最後に開いていたページ",
+  "Sidebar entries": "サイドバーの項目",
+  "Library page entries": "ライブラリのページの項目",
+  "Heading: {name}": "見出し: {name}",
+  "{name} (at the bottom)": "{name}（下端）",
+  "Reset layout": "レイアウトをリセット",
+  "Export layout…": "レイアウトを書き出す…",
+  "Import layout…": "レイアウトを読み込む…",
+  "Export the layout": "レイアウトを書き出す",
+  "Import a layout": "レイアウトを読み込む",
+  "{app} layout": "{app}のレイアウト",
+  "Drag an entry to move it, or use Up and Down; click its box to show or hide it. Library and Settings always stay in the sidebar.": "項目はドラッグするか「上へ」「下へ」で移動できます。チェックボックスをクリックすると表示・非表示が切り替わります。ライブラリと設定はいつもサイドバーに表示されます。",
+  "The sidebar is {n} pixels wide; drag its edge to change it.": "サイドバーの幅は{n}ピクセルです。端をドラッグすると変更できます。",
+  "Where the sidebar, the playback bar and Now Playing's cover are, how tall the rows of song lists are, which entries the sidebar and the Library page show, and the page the app starts on.": "サイドバー、再生バー、再生中のジャケットの位置、曲のリストの行の高さ、サイドバーとライブラリのページに表示する項目、アプリの起動時に開くページを選べます。",
+  "The layout is the default one again.": "レイアウトを初期設定に戻しました。",
+  "The layout of {file} is used now.": "{file}のレイアウトを使用しています。",
+  "The layout was exported to {file}.": "レイアウトを{file}に書き出しました。",
+  "This file is not a layout of Universal Music Player.": "このファイルはUniversal Music Playerのレイアウトではありません。",
+  "This layout has a format version that Universal Music Player does not know.": "このレイアウトのフォーマットのバージョンはUniversal Music Playerでは使用できません。",
+  "This layout was made by a newer version of Universal Music Player. Update the app to use it.": "このレイアウトは新しいバージョンのUniversal Music Playerで作成されました。使用するにはアプリをアップデートしてください。",
+  "The file is larger than 64 KB, which no layout is.": "このファイルは64 KBより大きいため、レイアウトではありません。"
+ },
+ "patterns": {
+  "The layout could not be exported: {error}": "レイアウトを書き出せませんでした：{error}"
+ }
+}

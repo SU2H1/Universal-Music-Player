@@ -17,6 +17,8 @@ import time
 from typing import List, Optional
 
 from . import eq
+from . import dspchain  # 2.5: the DSP chain
+from . import layout as layout_mod  # 2.5: a layout of your own
 from .playqueue import REPEAT_MODES, SHUFFLE_MODES
 
 PLAYER_ENV = "REALHIRES_PLAYER"
@@ -127,6 +129,11 @@ class PlayerState:
     columns: dict = field(default_factory=dict)
     # {kind: {key: "#rrggbb"}}: the colour labels (2.3, LABEL_KINDS)
     labels: dict = field(default_factory=dict)
+    # 2.5: the DSP chain, its presets and the VST plugins (dspchain.clean_state())
+    dsp: dict = field(default_factory=dspchain.default_state)
+    # 2.5: a layout of your own (layout.clean_layout()) and the page open last (an entry key)
+    layout: dict = field(default_factory=layout_mod.default_layout)
+    last_page: str = ""
 
     # ------------------------------------------------------ colour labels ---
     def label_of(self, kind: str, key) -> Optional[str]:
@@ -181,6 +188,33 @@ class PlayerState:
         else:
             s.discard(path)
         self.disliked = sorted(s)
+
+    def rename_path(self, old: str, new: str) -> bool:
+        """A song's file was renamed (2.5, Tag Tools): its like or dislike, its place in
+        every playlist, its colour label and the song that was playing last follow it to
+        the new path.  True when anything was kept under the old one."""
+        if not old or not new or old == new:
+            return False
+        changed = False
+        if old in self.liked:
+            self.liked = sorted((set(self.liked) - {old}) | {new})
+            self.disliked = sorted(set(self.disliked) - {new})
+            changed = True
+        if old in self.disliked:
+            self.disliked = sorted(set(self.disliked) - {old} | ({new} if new not in self.liked else set()))
+            changed = True
+        for p in self.playlists:
+            if old in p["songs"]:
+                p["songs"] = list(dict.fromkeys(new if s == old else s for s in p["songs"]))
+                changed = True
+        songs = self.labels.get("song")
+        if songs and old in songs:
+            songs[new] = songs.pop(old)
+            changed = True
+        if self.last_path == old:
+            self.last_path = new
+            changed = True
+        return changed
 
     # ------------------------------------------------------- EQ presets ---
     def eq_preset(self, name: str) -> Optional[dict]:
@@ -321,7 +355,9 @@ class PlayerState:
                               for p in self.playlists],
                 "lyrics_size": clean_lyrics_size(self.lyrics_size),
                 "labels": {kind: dict(sorted(self.labels[kind].items())) for kind in LABEL_KINDS
-                           if self.labels.get(kind)}}
+                           if self.labels.get(kind)},
+                "dsp": dspchain.clean_state(self.dsp),
+                "layout": layout_mod.clean_layout(self.layout), "last_page": layout_mod.clean_last(self.last_page)}
 
     @classmethod
     def from_json(cls, data) -> "PlayerState":
@@ -381,6 +417,9 @@ class PlayerState:
                     continue
                 for key, color in given.items():
                     st.set_label(kind, key, color)
+        st.dsp = dspchain.clean_state(data.get("dsp"))
+        st.layout = layout_mod.clean_layout(data.get("layout"))
+        st.last_page = layout_mod.clean_last(data.get("last_page"))
         last = data.get("last")
         if isinstance(last, dict):
             st.last_path = last.get("path") if isinstance(last.get("path"), str) else ""

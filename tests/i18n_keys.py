@@ -42,6 +42,14 @@ PY_FILES = ["realhires/gui.py", "realhires/player_gui.py", "realhires/player_pag
             "realhires/player_theme.py", "realhires/player_mb.py", "realhires/player_tabs.py",
             "realhires/player_places.py"]
 PY_FILES += ["realhires/player_moods.py"]  # 2.4
+PY_FILES += ["realhires/player_stats.py"]  # 2.5: the leaderboard's controls
+PY_FILES += ["realhires/player_foryou.py"]  # 2.5
+PY_FILES += ["realhires/player_audio.py"]  # 2.5: Playback info's controls, ReplayGain
+PY_FILES += ["realhires/player_tagtools.py"]  # 2.5: Tag Tools
+PY_FILES += ["realhires/taskbar.py"]  # 2.5: the Windows taskbar's tooltips (the playback bar's)
+PY_FILES += ["realhires/player_dsp.py"]  # 2.5: the DSP Manager
+PY_FILES += ["realhires/player_layout.py"]  # 2.5: a layout of your own
+PY_FILES += ["realhires/player_vst.py"]  # 2.5: VST plugins
 RUST_DIR = "rust/crates/gui/src"
 TR_NAMES = {"tr", "N_"}
 CATALOG = os.path.join(ROOT, "realhires", "assets", "lang", "ja.json")
@@ -181,6 +189,59 @@ def core_keys() -> Dict[str, List[str]]:
     for v in moods.CARD_NOTES.values():
         add(v, "moods.CARD_NOTES")
     add(moods.ESTIMATE_NOTE, "moods.ESTIMATE_NOTE")
+    # 2.5: For You (the mixes' names and descriptions, the page's two notes)
+    from realhires import recommend
+
+    for _mid, name, text in recommend.MIXES:
+        add(name, "recommend.MIXES")
+        add(text, "recommend.MIXES")
+    add(recommend.HOW_NOTE, "recommend.HOW_NOTE")
+    add(recommend.EMPTY_NOTE, "recommend.EMPTY_NOTE")
+
+    # 2.5: ReplayGain, resampling, the output format and dither (the fixed texts of Playback info)
+    from realhires import audioout
+    from realhires import replaygain
+
+    for v in (replaygain.NOT_KNOWN, replaygain.NOT_PLAYING, replaygain.NO_ALBUM_GAIN, replaygain.CHANGES,
+              "No: " + replaygain.CHANGES, audioout.VOLUME_OFF, audioout.FORMAT_OFF, audioout.DITHER_OFF,
+              audioout.resampling_text(44100, 44100, True, "High", 0) + ".", "This rate is chosen in Settings."):
+        add(v, "replaygain/audioout")
+
+    # 2.5: Tag Tools (the names of the cases; its fixed sentences are patterns)
+    from realhires import tagformat
+
+    for v in tagformat.CASE_LABELS.values():
+        add(v, "tagformat.CASE_LABELS")
+    # 2.5: the DSP chain (the built-in components' names, descriptions and parameters, and the
+    # fixed messages of check_component() and the chain files; those with values are patterns)
+    from realhires import dspchain
+
+    for c in dspchain.BUILTIN:
+        add(c["name"], "dspchain.BUILTIN")
+        add(c["description"], "dspchain.BUILTIN")
+        for p in c["params"]:
+            add(p["label"], "dspchain.BUILTIN params")
+            for ch in p.get("choices", []):
+                add(ch["label"], "dspchain.BUILTIN choices")
+    for v in dspchain.FIXED_MESSAGES:
+        add(v, "dspchain.FIXED_MESSAGES")
+    # 2.5: a layout of your own (the entries' names, the choices and the fixed messages of the
+    # layout files; the export's error is a pattern)
+    from realhires import layout as layout_mod
+
+    for _, name in layout_mod.SIDEBAR + layout_mod.FOOT + layout_mod.LIBRARY:
+        add(name, "layout entries")
+    for table in (layout_mod.SIDE_LABELS, layout_mod.BAR_LABELS, layout_mod.COVER_LABELS, layout_mod.ROW_LABELS):
+        for v in table.values():
+            add(v, "layout choices")
+    add(layout_mod.START_LAST_LABEL, "layout.START_LAST_LABEL")
+    for v in layout_mod.FIXED_MESSAGES:
+        add(v, "layout.FIXED_MESSAGES")
+    # 2.5 (11c): the VST adapter's fixed sentences (those with values are patterns)
+    from realhires import vsthost
+
+    for v in vsthost.FIXED_MESSAGES:
+        add(v, "vsthost.FIXED_MESSAGES")
     for name in i18n.PLACEHOLDER_NAMES:
         add(name, "i18n.PLACEHOLDER_NAMES")
     for v in i18n.VERDICT_NAMES:

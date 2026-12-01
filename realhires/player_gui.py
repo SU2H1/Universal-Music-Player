@@ -33,6 +33,7 @@ from typing import Callable, Dict, List, Optional, Tuple
 
 from . import APP_NAME, PROJECT_URL, __version__, gui, i18n, musiclib, playerstate, probe, stats, themes
 from . import bitperfect
+from . import taskbar  # 2.5: Previous, Play/Pause and Next on the Windows taskbar
 from .i18n import N_, tr, tr_name, tr_text
 from . import lyrics as lyrics_mod
 from . import settings as settings_mod
@@ -52,6 +53,13 @@ from .player_stats import MostPlayedPage
 from .player_places import PlacePage, PlacesMixin
 from .player_tabs import TabPage, TabsMixin
 from .player_moods import MoodPage, MoodsMixin, MoodsPage  # noqa: E402  (2.4)
+from .player_foryou import MIX_NAMES, ForYouMixin, ForYouPage, MixPage  # noqa: E402  (2.5)
+from .player_jacket import JacketMixin, add_search_menu  # noqa: E402  (2.5)
+from .player_audio import AudioMixin  # noqa: E402  (2.5)
+from .player_dsp import DspMixin  # noqa: E402  (2.5: the DSP chain and the DSP Manager)
+from . import vsthost  # noqa: E402  (2.5: VST is a trademark…, in About)
+from .player_layout import GRIP, LayoutMixin  # noqa: E402  (2.5: a layout of your own)
+from . import layout as layout_mod  # noqa: E402
 from . import musicbrainz
 from .playqueue import REPEAT_LABELS, REPEAT_MODES, SHUFFLE_LABELS, SHUFFLE_MODES, PlayQueue, SplitMix64
 
@@ -92,6 +100,7 @@ PAGE_TITLES = {
     "most_played": N_("Most Played"),  # 2.4: the leaderboard's page
     "place": N_("Places"),  # 2.4: a place of Your Stats
     "moods": N_("Moods"), "mood": N_("Moods"),  # 2.4
+    "foryou": N_("For You"), "foryou_mix": N_("For You"),  # 2.5
 }
 
 
@@ -137,7 +146,9 @@ class Sidebar(tk.Frame):
     "Playlists": Liked Songs, Disliked Songs, the playlists and New Playlist…;
     "Tabs" (2.3): the custom tabs and New Tab… (a right click on a tab: its menu);
     "History": Recently Played, Recently Added, Your Stats; at the bottom Quality
-    Check and Settings (FOOT)."""
+    Check and Settings (FOOT).  2.5: the entries, their order and the width follow the
+    layout (`layout.shown_sidebar()`, player_layout.py); a right click anywhere offers
+    Customize Layout…."""
 
     WIDTH = 220
     ROW, HEAD = 28, 26
@@ -149,10 +160,13 @@ class Sidebar(tk.Frame):
     HISTORY = [("played", N_("Recently Played"), "history"), ("recent", N_("Recently Added"), "clock"),
                ("stats", N_("Your Stats"), "stats")]
     FOOT = [("quality", N_("Quality Check"), "check"), ("settings", N_("Settings"), "gear")]
-    PAGES = {"library"} | {k for k, _, _ in LIBRARY + HISTORY} | {"liked", "disliked"} | {k for k, _, _ in FOOT}
+    PLAYLISTS = [("foryou", N_("For You"), "sparkle"),  # 2.5
+                 ("liked", N_("Liked Songs"), "heart"), ("disliked", N_("Disliked Songs"), "thumbs_down")]
+    PAGES = {"library", "playlists"} | {k for k, _, _ in LIBRARY + PLAYLISTS + HISTORY} | {k for k, _, _ in FOOT}
 
     def __init__(self, master, app: "PlayerApp"):
-        super().__init__(master, width=self.WIDTH, bd=0, highlightthickness=0)
+        # the layout's width holds the sidebar and its edge (GRIP), so the edge takes nothing from the page
+        super().__init__(master, width=app.state.layout["sidebar_width"] - GRIP, bd=0, highlightthickness=0)
         self.app, t = app, app.theme
         t.reg(self, bg="sidebar")
         self.pack_propagate(False)
@@ -178,13 +192,15 @@ class Sidebar(tk.Frame):
         t.reg(bottom, bg="sidebar")
         bottom.pack(side="bottom", fill="x", padx=8, pady=(0, 10))
         self.status = tk.Label(bottom, text="", font=t.f("small"), anchor="w", justify="left",
-                               wraplength=self.WIDTH - 32, bd=0)
+                               wraplength=app.state.layout["sidebar_width"] - GRIP - 32, bd=0)
         t.reg(self.status, bg="sidebar", fg="text2")
         self.status.pack(side="bottom", fill="x", padx=10, pady=(6, 0))
-        self.foot = tk.Canvas(bottom, height=self.ROW * len(self.FOOT) + 4, highlightthickness=0, bd=0)
+        self.foot = tk.Canvas(bottom, height=self.ROW * len(self.foot_items()) + 4, highlightthickness=0, bd=0)
         t.reg(self.foot, bg="sidebar")
         self.foot.pack(side="bottom", fill="x")
         self.foot.bind("<Button-1>", lambda e: self._foot_click(e.y))
+        for seq in ("<Button-3>", "<Button-2>"):  # 2.5: Customize Layout…
+            self.foot.bind(seq, lambda e: self._show_menu(self.app.sidebar_menu(self._foot_key(e.y)), e))
         self.foot.bind("<Motion>", lambda e: self._hover(self._foot_key(e.y)))
         self.foot.bind("<Leave>", lambda e: self._hover(None))
         # the pages (scrolls when there are many playlists)
@@ -238,15 +254,39 @@ class Sidebar(tk.Frame):
 
     # ---- items ----------------------------------------------------------
     def items(self) -> List[tuple]:
-        lists = [(f"playlist:{p['id']}", p["name"], "playlist") for p in self.app.state.playlists]
-        tabs = [(f"tab:{t['name']}", t["name"], "filter") for t in self.app.tabs]
-        library = [(k, tr(text), icon) for k, text, icon in self.LIBRARY]
-        history = [(k, tr(text), icon) for k, text, icon in self.HISTORY]
-        return ([("library", tr("Library"), "library"), ("head", tr("Library"), "")] + library
-                + [("head", tr("Playlists"), ""), ("liked", tr("Liked Songs"), "heart"),
-                   ("disliked", tr("Disliked Songs"), "thumbs_down")] + lists
-                + [("new_playlist", tr("New Playlist…"), "plus"), ("head", tr("Tabs"), "")] + tabs
-                + [("new_tab", tr("New Tab…"), "plus"), ("head", tr("History"), "")] + history)
+        """The rows of the list as the layout arranges them (2.5): (key, name, icon), a
+        heading as ("head", name, "")."""
+        app = self.app
+        out = []
+        for key in layout_mod.shown_sidebar(app.state.layout, app.sidebar_available()):
+            if layout_mod.is_heading(key):
+                out.append(("head", tr(layout_mod.entry_name(key)), ""))
+            else:
+                out.append((key, app.entry_label(key), app.entry_icon(key)))
+        return out
+
+    def foot_items(self) -> List[tuple]:
+        """Quality Check (unless the layout hides it) and Settings."""
+        return [(k, name, self.app.entry_icon(k)) for k, name in layout_mod.FOOT
+                if k in layout_mod.shown_foot(self.app.state.layout)]
+
+    def set_width(self, width: int) -> None:
+        """The layout's sidebar width: the sidebar itself is the edge (GRIP) narrower, so that
+        the two together take what the sidebar took before it had an edge to drag (at 1024
+        pixels the playback bar's display has not a pixel to spare)."""
+        width -= GRIP
+        if int(self.cget("width")) != width:
+            self.configure(width=width)
+            self.status.configure(wraplength=width - 32)
+
+    def layout_changed(self) -> None:
+        """The layout's entries changed: the foot's height and the rows again."""
+        self.foot.configure(height=self.ROW * len(self.foot_items()) + 4)
+        self.redraw()
+
+    def _show_menu(self, menu: tk.Menu, e) -> None:
+        self.app.last_sidebar_menu = menu
+        menu.tk_popup(e.x_root, e.y_root)
 
     def _rows(self):
         rows, y = [], 2
@@ -284,12 +324,9 @@ class Sidebar(tk.Frame):
 
     def _context(self, e) -> None:
         """Right click on a playlist or a tab: its menu (2.3: Play, Shuffle, Rename…, Delete…,
-        Colour Label; Edit Tab…, Export Tab…, Delete Tab…, Colour Label)."""
-        key = self._key_at(self.nav.canvasy(e.y))
-        if key and key.startswith("playlist:"):
-            self.app.playlist_menu(key.split(":", 1)[1]).tk_popup(e.x_root, e.y_root)
-        elif key and key.startswith("tab:"):
-            self.app.tab_menu(key[4:]).tk_popup(e.x_root, e.y_root)
+        Colour Label; Edit Tab…, Export Tab…, Delete Tab…, Colour Label); 2.5: with
+        Customize Layout… at its end, and anywhere else Customize Layout… alone."""
+        self._show_menu(self.app.sidebar_menu(self._key_at(self.nav.canvasy(e.y))), e)
 
     def label_of(self, key: str) -> Optional[str]:
         """The colour label of a sidebar entry (playlists and tabs; 2.3), drawn after its name."""
@@ -301,7 +338,8 @@ class Sidebar(tk.Frame):
 
     def _foot_key(self, y: float) -> Optional[str]:
         i = int((y - 2) // self.ROW)
-        return self.FOOT[i][0] if 0 <= i < len(self.FOOT) and y >= 2 else None
+        foot = self.foot_items()
+        return foot[i][0] if 0 <= i < len(foot) and y >= 2 else None
 
     def _foot_click(self, y: float) -> None:
         key = self._foot_key(y)
@@ -328,6 +366,7 @@ class Sidebar(tk.Frame):
 
     def redraw(self) -> None:
         t, c = self.app.theme, self.nav
+        self.app.layout_sidebar_redrawn()  # 2.5: the Customize Layout window follows new playlists and tabs
         c.delete("all")
         W = c.winfo_width()
         if W > 1:
@@ -342,7 +381,7 @@ class Sidebar(tk.Frame):
         f = self.foot
         f.delete("all")
         if f.winfo_width() > 1:
-            for i, (key, text, icon) in enumerate(self.FOOT):
+            for i, (key, text, icon) in enumerate(self.foot_items()):
                 self._item(f, key, tr(text), icon, 2 + i * self.ROW, self.ROW, f.winfo_width())
 
     def set_status(self, text: str) -> None:
@@ -379,6 +418,9 @@ class Lcd(tk.Canvas):
         self.artists: Dict[str, str] = {}  # "artist:0"... -> the name of that link
         t.on_change(lambda: (self._fit.clear(), self.redraw()))
         app.covers.listeners.append(lambda key, size: size == self.COVER and self.redraw())
+        from .player_quality import badge_tip  # 2.5: hovering the quality badge shows the bit rate and sample rate
+
+        self.badge_tip = badge_tip(self)
 
     def set_song(self, track: Optional[Track], error: str = "") -> None:
         self.track, self.error = track, error
@@ -587,7 +629,9 @@ class PlaybackBar(tk.Frame):
         self.queue = IconButton(right, t, "queue", command=app.toggle_up_next, size=32, icon_size=17,
                                 tooltip=lambda: tr("Up Next"))
         self.eq = IconButton(right, t, "eq", command=app.open_eq, size=32, icon_size=17,
-                             tooltip=lambda: tr("Equalizer"))
+                             tooltip=lambda: tr("Equalizer (right-click: DSP Manager)"))
+        for seq in ("<Button-3>", "<Button-2>"):  # 2.5: a right click opens the DSP Manager (Button-2 on macOS)
+            self.eq.bind(seq, lambda e: app.open_dsp())
         self.speaker = IconButton(right, t, "speaker", command=app.toggle_mute, size=30, icon_size=16,
                                   tooltip=lambda: tr("Unmute") if app.state.muted else tr("Mute"))
         self.volume = Slider(right, t, 0.0, 1.0, app.state.volume, command=app.volume_changed, length=90)
@@ -658,14 +702,18 @@ class UpNextPanel(tk.Frame):
 
 
 # ------------------------------------------------------------ the app ---
-class PlayerApp(TabsMixin, PlacesMixin, MoodsMixin):
+class PlayerApp(TabsMixin, PlacesMixin, MoodsMixin, ForYouMixin, JacketMixin, AudioMixin, DspMixin, LayoutMixin):
     """The main window (custom tabs, 2.3: TabsMixin in player_tabs.py; where songs were
-    played, 2.4: PlacesMixin in player_places.py; moods, 2.4: MoodsMixin in player_moods.py)."""
+    played, 2.4: PlacesMixin in player_places.py; moods, 2.4: MoodsMixin in player_moods.py;
+    ReplayGain and Playback info's controls, 2.5: AudioMixin in player_audio.py)."""
 
     def __init__(self, root: tk.Tk, initial: Optional[List[str]] = None):
         self.root = root
         cfg = settings_mod.load()
         i18n.set_language(cfg.language)  # 2.1: the language is chosen once per start (Settings → Appearance)
+        from .player_theme import guard_timers
+
+        guard_timers()  # 2.5: a destroyed widget's timers are cancelled with it
         self.theme = Theme(root)
         self.theme.configure(cfg.theme, cfg.font_family)
         self.theme.styles()  # the player's styles, and the standard ones for the Quality check page
@@ -677,6 +725,8 @@ class PlayerApp(TabsMixin, PlacesMixin, MoodsMixin):
         self.engine.set_volume(self.state.volume, self.state.muted)
         self.engine.set_eq(self.state.eq)
         self.engine.set_bit_perfect(cfg.bit_perfect)
+        self._init_audio(cfg)  # 2.5: ReplayGain, resampling, the output format and dither
+        self._init_dsp()  # 2.5: the DSP chain (player_dsp.py)
         self.covers = CoverCache(root)
         self.q: queue.Queue = queue.Queue()
         self.tracks: List[Track] = []
@@ -724,6 +774,8 @@ class PlayerApp(TabsMixin, PlacesMixin, MoodsMixin):
         self.repeat_var = tk.StringVar(value=self.state.repeat)
         self.stats_period = stats.DEFAULT_PERIOD
         self.leaderboard_kind = "songs"             # 2.4: the leaderboard's switch (songs, artists, albums)
+        self.leaderboard_by = "plays"               # 2.5: its "Sort by" (plays, time)
+        self.leaderboard_span = ("all", 0)          # 2.5: Most Played's period (a stats.SPAN_UNITS unit, offset)
         self.listen: Optional[dict] = None          # the song being listened to, for the play history
         self.name_dialog = None                     # an open NameDialog (tests fill it in)
         self.last_menu: Optional[tk.Menu] = None    # the song menu shown last
@@ -740,6 +792,8 @@ class PlayerApp(TabsMixin, PlacesMixin, MoodsMixin):
         self.url_opener: Callable[[str], None] = gui.open_url  # how web pages are opened (tests record them, 2.3)
         self.clipboard_reader: Optional[Callable[[], str]] = None  # the clipboard's text (tests set a fake)
         self._init_tabs()  # 2.3: the tabs folder, read before the sidebar is drawn
+        self._init_layout()  # 2.5: a layout of your own (player_layout.py)
+        self.last_sidebar_menu: Optional[tk.Menu] = None  # the sidebar's right-click menu shown last
         self._init_moods()  # 2.4: the moods analysed before, from library.sqlite
         self._build()
         self.qc = QualityCheck(root, self, parent=self.pages["quality"], initial=initial, cfg=cfg)
@@ -752,10 +806,14 @@ class PlayerApp(TabsMixin, PlacesMixin, MoodsMixin):
             self.set_tracks(self.lib.tracks())
         except Exception as exc:  # noqa: BLE001 - a broken index must not stop the app
             self.sidebar.set_status(tr("The library index could not be read: {error}", error=exc))
-        self.show_page("quality" if initial else "library")
+        if initial:
+            self.show_page("quality")
+        else:
+            self.open_start_page()  # 2.5: Library, the page open last or a chosen entry (the layout)
         if self.cfg.library_folders:
             self.refresh_library(then_check=self.cfg.scan_library_on_start)
         self._init_places()  # 2.4: the place the plays are stored with
+        self.taskbar = taskbar.Taskbar(root)  # 2.5: the Windows taskbar's buttons (nothing elsewhere)
         self.root.after(TICK_MS, self._tick)
 
     @property
@@ -766,15 +824,16 @@ class PlayerApp(TabsMixin, PlacesMixin, MoodsMixin):
     def _build(self) -> None:
         t = self.theme
         self.sidebar = Sidebar(self.root, self)
-        self.sidebar.pack(side="left", fill="y")
-        frame(self.root, t, bg="sep", width=1).pack(side="left", fill="y")
-        main = frame(self.root, t)
-        main.pack(side="left", fill="both", expand=True)
+        # 2.5: the sidebar on the left or the right with its edge to drag, the playback bar at the
+        # top or the bottom (player_layout.py: place_sidebar(), place_bar())
+        self.sidebar_grip = self.make_sidebar_grip()
+        self.sidebar_sep = frame(self.root, t, bg="sep", width=1)
+        main = self.main = frame(self.root, t)
         self.bar = PlaybackBar(main, self)
-        self.bar.pack(side="top", fill="x")
-        frame(main, t, bg="sep", height=1).pack(side="top", fill="x")
-        body = frame(main, t)
-        body.pack(side="top", fill="both", expand=True)
+        self.bar_sep = frame(main, t, bg="sep", height=1)
+        body = self.body = frame(main, t)
+        self.place_sidebar()
+        self.place_bar()
         self.content = frame(body, t)
         self.content.pack(side="left", fill="both", expand=True)
         self.content.rowconfigure(0, weight=1)
@@ -812,6 +871,8 @@ class PlayerApp(TabsMixin, PlacesMixin, MoodsMixin):
             "place": lambda: PlacePage(self),
             "moods": lambda: MoodsPage(self),  # 2.4
             "mood": lambda: MoodPage(self),
+            "foryou": lambda: ForYouPage(self),  # 2.5
+            "foryou_mix": lambda: MixPage(self),
         }
 
     def _build_popups(self) -> None:
@@ -882,6 +943,8 @@ class PlayerApp(TabsMixin, PlacesMixin, MoodsMixin):
             r.bind(seq, lambda e, fn=fn: None if self._typing(e) else (fn(), "break")[1])
         r.bind("<ButtonPress>", self._nav_button, add="+")
         r.bind("<Escape>", self._escape, add="+")
+        r.bind("<Left>", lambda e: self.jacket_key(e, -1))   # 2.5: over Now Playing's jacket they turn it
+        r.bind("<Right>", lambda e: self.jacket_key(e, 1))
 
     def _typing(self, e) -> bool:
         w = e.widget
@@ -932,7 +995,9 @@ class PlayerApp(TabsMixin, PlacesMixin, MoodsMixin):
         elif name == "tab":
             self.sidebar.select(f"tab:{self.pages['tab'].name}")
         else:
-            self.sidebar.select("moods" if name == "mood" else name if name in Sidebar.PAGES else None)
+            side = {"mood": "moods", "foryou_mix": "foryou"}.get(name, name)  # a card's page: its section
+            self.sidebar.select(side if side in Sidebar.PAGES else None)
+        self.remember_page(name)  # 2.5: the page open last (a start page of the layout)
         self.bar.update_controls()
 
     def _page_args(self) -> dict:
@@ -955,6 +1020,8 @@ class PlayerApp(TabsMixin, PlacesMixin, MoodsMixin):
             return {"place": p.key}
         if self.page_name == "mood" and isinstance(p, MoodPage):  # 2.4
             return {"kind": p.kind, "label": p.value}
+        if self.page_name == "foryou_mix" and isinstance(p, MixPage):  # 2.5
+            return {"mix": p.mid}
         return {}
 
     def go_back(self) -> None:
@@ -1048,14 +1115,16 @@ class PlayerApp(TabsMixin, PlacesMixin, MoodsMixin):
             p.size_changed()
             p.tab_changed()
 
-    def set_np_side(self, side: str) -> None:
-        """Now Playing's left half (2.3): the "cover" or the album's "songs" (a swipe, the
-        dots); kept for the session."""
+    def set_np_side(self, side: str, direction: int = 0) -> None:
+        """Now Playing's jacket (2.3, 2.5): the "cover" or its back, the album's "songs" (a
+        swipe, the dots, the arrow keys); kept for the session.  The jacket turns over
+        (`direction`: the way the pointer went)."""
         if side in ("cover", "songs") and side != self.np_side:
-            self.np_side = side
             p = self.pages.get("nowplaying")
             if isinstance(p, NowPlayingPage):
-                p.draw_art()
+                p.jacket.turn_to(side, direction)
+            else:
+                self.np_side = side
 
     def _escape(self, e) -> Optional[str]:
         """Esc on Now Playing with Lyrics only on brings the cover back, and on the Genres page
@@ -1065,6 +1134,8 @@ class PlayerApp(TabsMixin, PlacesMixin, MoodsMixin):
             return None
         if self.page_name == "genres" and self.name_dialog is None:
             g = self.pages.get("genres")
+            if isinstance(g, GroupPage) and g.cancel_drag():  # 2.5: Esc ends a drag of genres first
+                return "break"
             if isinstance(g, GroupPage) and g.selecting():
                 g.done_selecting()
                 return "break"
@@ -1096,6 +1167,8 @@ class PlayerApp(TabsMixin, PlacesMixin, MoodsMixin):
             return self.place_name(args["place"]) or tr(PAGE_TITLES["place"])
         if name == "mood" and args.get("label"):  # a mood's or tempo's name (2.4)
             return tr(args["label"])
+        if name == "foryou_mix" and args.get("mix"):  # a mix's name (2.5)
+            return tr(MIX_NAMES.get(args["mix"], "For You"))
         return tr(PAGE_TITLES.get(name, "Library"))
 
     def back_label(self) -> str:
@@ -1158,6 +1231,7 @@ class PlayerApp(TabsMixin, PlacesMixin, MoodsMixin):
         self.albums = musiclib.albums(self.tracks)
         self.album_by_key = {a["key"]: a for a in self.albums}
         self._album_key = {t.path: a["key"] for a in self.albums for t in a["tracks"]}
+        self.audio_library_changed()  # 2.5: albums' loudness for ReplayGain is worked out again
         self.covers.library_changed(self.albums)  # covers are kept unless an album's songs changed
         self.attach_moods()  # 2.4: each track's mood analysis
         self.tab_cache_clear()
@@ -1223,6 +1297,7 @@ class PlayerApp(TabsMixin, PlacesMixin, MoodsMixin):
             self.lib_then_check = False
             self.check_library(switch=False)
         self.analyse_moods()  # 2.4: the new and changed songs' moods, in the background
+        self.measure_loudness()  # 2.5: while ReplayGain is on, the loudness of songs without its tags
         self.lookup_library()
 
     def choose_music_folder(self) -> None:
@@ -1291,6 +1366,7 @@ class PlayerApp(TabsMixin, PlacesMixin, MoodsMixin):
                 page.area.redraw()
             self._settings_page_again()
         self.moods_settings_changed(old, new)  # 2.4: analyse_moods
+        self.audio_settings_changed(old, new)  # 2.5: ReplayGain, resampling, the output format, dither
         if old.output_device != new.output_device:
             self.engine.set_device(new.output_device)
         if old.gapless != new.gapless:
@@ -1386,6 +1462,9 @@ class PlayerApp(TabsMixin, PlacesMixin, MoodsMixin):
             m.add_command(label=tr("Acquire Metadata…"), command=lambda: self.musicbrainz([track]))
             # 2.3: the Cover window of the song's album (it was "Cover…")
             m.add_command(label=tr("Change Cover…"), command=lambda: self.open_cover_window(path))
+            add_search_menu(self, m, path)  # 2.5: Search Cover Online ▸ MusicBrainz…, Google Images
+            # 2.5: the Tag Tools window for this song, or for the list it stands in
+            m.add_command(label=tr("Tag Tools…"), command=lambda: self.tag_tools([track], rows=rows))
             m.add_command(label=tr("Show in folder"), command=lambda: gui.reveal_in_file_manager(path))
         if path == self.current:
             m.add_command(label=tr("Playback Info…"), command=self.open_info)
@@ -1413,6 +1492,12 @@ class PlayerApp(TabsMixin, PlacesMixin, MoodsMixin):
             return None
         self.edit_window = EditInfoWindow(self, tracks, heading, subheading, album=album)
         return self.edit_window
+
+    def tag_tools(self, tracks: List[Track], heading: str = "", rows=None):
+        """The Tag Tools window for these songs (2.5, player_tagtools.py); one at a time."""
+        from . import player_tagtools
+
+        return player_tagtools.open_tag_tools(self, tracks, heading, rows)
 
     def musicbrainz(self, tracks: List[Track], album: bool = False, heading: str = "",
                     subheading: str = "") -> Optional[MusicBrainzWindow]:
@@ -1672,6 +1757,7 @@ class PlayerApp(TabsMixin, PlacesMixin, MoodsMixin):
             self.lib.add_play(t, li["started"], li["seconds"], place=self.play_place())
         except Exception:  # noqa: BLE001 - the history must never stop playback
             return
+        self.foryou_changed()  # 2.5: the mixes follow the history
         self._refresh_pages({"played", "library", "stats", "stats_details", "most_played", "place"})
 
     def plays(self, since: float = 0.0, until: Optional[float] = None):
@@ -1702,6 +1788,7 @@ class PlayerApp(TabsMixin, PlacesMixin, MoodsMixin):
                 parent=self.root):
             return
         self.lib.clear_history()
+        self.foryou_changed()  # 2.5
         self._refresh_pages({"played", "library", "stats", "stats_details", "most_played"})
 
     # ---- themes ----------------------------------------------------------------
@@ -2360,18 +2447,7 @@ class PlayerApp(TabsMixin, PlacesMixin, MoodsMixin):
         info = self.engine.output_info()
         playing = self.engine.active and self.engine.current == t.path
         rate = info["rate"] if playing else 0
-        bit_perfect = self.cfg.bit_perfect
-        gain = 0.0 if self.state.muted else 1.0 if bit_perfect else self.state.volume ** 2
-        output = [(tr("Device"), info["device"] or tr("System default")),
-                  (tr("Output"), tr_text(player_mod.output_label(rate, info["channels"], info["format"]))),
-                  (tr("Bit-perfect"), tr_text(info["bit_perfect"] if playing else
-                                              bitperfect.status(None, None, enabled=bit_perfect))),
-                  (tr("Resampling"), tr_text(player_mod.resampling_label(t.sample_rate, rate,
-                                                                         player_mod.resampler_name()))
-                   if rate else dash),
-                  (tr("Volume"), tr_text(player_mod.fmt_gain(gain, self.state.muted))),
-                  (tr("Equalizer"), tr_text(player_mod.eq_summary(self.state.eq))),
-                  (tr("Gapless"), tr("On") if self.cfg.gapless else tr("Off"))]
+        output = self.audio_output_rows(info, playing, rate)  # 2.5: most of them are controls (player_audio.py)
         quality = [(tr("Verdict"), tr("Not checked yet"))]
         store = self.qc.store
         if store is not None:
@@ -2393,6 +2469,7 @@ class PlayerApp(TabsMixin, PlacesMixin, MoodsMixin):
             for ev in self.engine.poll():
                 self._engine_event(ev)
             self._drain()
+            taskbar.tick(self)  # 2.5: the Windows taskbar's state and clicks
             pos = self.position()
             t = self.track(self.current)
             dur = (self.engine.duration if self.engine.active else 0.0) or (t.duration if t else 0.0)
@@ -2447,9 +2524,10 @@ class PlayerApp(TabsMixin, PlacesMixin, MoodsMixin):
             f"{APP_NAME} {__version__}\n\n"
             + tr("A music player (formerly Real-Hi-Res) that also finds fake hi-res audio (upsampled or 16-bit "
                  "padded) and fake lossless files (FLAC/WAV/ALAC made from MP3/AAC) by analysing the audio itself.")
-            + f"\n\n{tr_text(lyrics_mod.ABOUT_CREDIT)}\n{tr_text(musicbrainz.ABOUT_CREDIT)}\n\n"
+            + f"\n\n{tr_text(lyrics_mod.ABOUT_CREDIT)}\n{tr_text(musicbrainz.ABOUT_CREDIT)}\n"
+            + f"{tr_text(gui.coverart_credit())}\n\n"
             + tr("On Windows and Linux the app uses the Inter typeface by Rasmus Andersson, under the SIL Open Font "
-                 "License.") + "\n\n" + PROJECT_URL, parent=self.root)
+                 "License.") + "\n\n" + tr_text(vsthost.TRADEMARK) + "\n\n" + PROJECT_URL, parent=self.root)
 
     def restart_command(self) -> List[str]:
         """How to start the app again with the same arguments: the frozen program
@@ -2498,6 +2576,8 @@ class PlayerApp(TabsMixin, PlacesMixin, MoodsMixin):
         self.mb_stop.set()
         self._places_shutdown()
         self.stop_moods()
+        self.stop_loudness()
+        self.taskbar.close()  # 2.5: its window procedure back before the window goes
         self.engine.close()
         self.covers.close()
         self.qc.shutdown()

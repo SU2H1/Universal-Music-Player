@@ -18,7 +18,11 @@ import os
 import re
 import struct
 import tempfile
-from typing import List, Optional, Tuple
+import threading
+import weakref
+from typing import Callable, Dict, List, Optional, Sequence, Tuple, TypeVar
+
+T = TypeVar("T")
 
 SUPPORTED = (".flac", ".mp3")
 VENDOR = "Real-Hi-Res"
@@ -403,23 +407,158 @@ def embed_lyrics(path: str, synced: str, plain: str) -> None:
 # moment; os.replace() then fails with a sharing violation, so it is tried again briefly
 REPLACE_RETRY_S = 5.0
 
+# 2.5: the player itself keeps the song it plays open (FFmpeg decodes it into a pipe and
+# waits there while the song is paused or the buffer is full), and the next song too once
+# it is being decoded for a gapless join, for as long as that lasts.  On Windows such a
+# file cannot be replaced or renamed, so a write that is refused because a file is in use
+# asks the programs of this process that read audio files to let go of it: every release
+# hook (`add_release_hook()`, the player's engine registers one) stops what reads the file
+# and returns a callable that takes it up again (the song where it was, paused or playing,
+# the next song prepared again), which is called once the write is done or has failed.
+_HOOKS_LOCK = threading.Lock()
+_RELEASE_HOOKS: Dict[int, object] = {}    # id -> a callable, or a weak reference to one
+_IN_USE_CHECKS: Dict[int, Callable[[str], bool]] = {}
+_NEXT_ID = [0]
 
-def replace_retrying(tmp: str, path: str, timeout: float = REPLACE_RETRY_S) -> None:
-    """os.replace(tmp, path), tried again for up to `timeout` seconds while Windows says
-    the file is in use (PermissionError); elsewhere a rename never waits for readers."""
+
+def add_release_hook(hook) -> int:
+    """Register `hook(path) -> Optional[callable]`: asked to let go of `path`, it stops
+    whatever of it reads the file and returns what takes it up again (None: it did not
+    have the file open).  It runs in the writer's thread.  `hook` may be a weak reference
+    (`weakref.WeakMethod`), which is dropped once its object is gone.  Returns the id for
+    `remove_release_hook()`."""
+    with _HOOKS_LOCK:
+        _NEXT_ID[0] += 1
+        _RELEASE_HOOKS[_NEXT_ID[0]] = hook
+        return _NEXT_ID[0]
+
+
+def remove_release_hook(hook_id: int) -> None:
+    with _HOOKS_LOCK:
+        _RELEASE_HOOKS.pop(hook_id, None)
+
+
+def release_file(path: str) -> List[Callable[[], None]]:
+    """Ask every release hook to let go of `path`; what takes it up again, one callable
+    per hook that had it open (call each once the write is over)."""
+    with _HOOKS_LOCK:
+        hooks = list(_RELEASE_HOOKS.items())
+    got: List[Callable[[], None]] = []
+    for hook_id, hook in hooks:
+        if isinstance(hook, weakref.ref):
+            hook = hook()
+            if hook is None:
+                remove_release_hook(hook_id)
+                continue
+        try:
+            again = hook(path)  # type: ignore[operator]
+        except Exception:  # noqa: BLE001 - a hook must never stop the write
+            again = None
+        if again is not None:
+            got.append(again)
+    return got
+
+
+class Released:
+    """The hooks that let go of files during a write; `restore()` (or the end of a `with`
+    block) takes the files up again.  A write of several steps (Fix moves the original
+    away, then puts the new file in its place) passes one to each step, so the player
+    takes the song up only when the file is back."""
+
+    def __init__(self) -> None:
+        self.handles: List[Callable[[], None]] = []
+
+    def __enter__(self) -> "Released":
+        return self
+
+    def __exit__(self, *exc) -> None:
+        self.restore()
+
+    def restore(self) -> None:
+        handles, self.handles = self.handles, []
+        for again in handles:
+            try:
+                again()
+            except Exception:  # noqa: BLE001
+                pass
+
+
+class FileInUse(PermissionError):
+    """The refusal a test makes through `add_in_use_check()`: what Windows answers while
+    another program has the file open, on any system."""
+
+
+def add_in_use_check(check: Callable[[str], bool]) -> int:
+    """Tests: while `check(path)` is true, replacing, renaming or removing `path` through
+    `retrying()` fails with `FileInUse`, as it fails on Windows while another program has
+    the file open.  Returns the id for `remove_in_use_check()`."""
+    with _HOOKS_LOCK:
+        _NEXT_ID[0] += 1
+        _IN_USE_CHECKS[_NEXT_ID[0]] = check
+        return _NEXT_ID[0]
+
+
+def remove_in_use_check(check_id: int) -> None:
+    with _HOOKS_LOCK:
+        _IN_USE_CHECKS.pop(check_id, None)
+
+
+def _refuse_if_in_use(path: str) -> None:
+    with _HOOKS_LOCK:
+        checks = list(_IN_USE_CHECKS.values())
+    if any(check(path) for check in checks):
+        raise FileInUse(13, "The file is in use by another program", path)
+
+
+def in_use(exc: BaseException) -> bool:
+    """Whether a refusal means that another program has the file open: on Windows every
+    PermissionError of a rename (access denied, a sharing violation), elsewhere only a
+    test's `FileInUse` (a rename never waits for readers there)."""
+    return isinstance(exc, FileInUse) or (os.name == "nt" and isinstance(exc, PermissionError))
+
+
+def retrying(op: Callable[[], T], paths: Sequence[str], timeout: float = REPLACE_RETRY_S,
+             released: Optional[Released] = None) -> T:
+    """Run `op()`, which replaces, renames or removes the audio files `paths`, and try it
+    again while it is refused because one of them is in use (`in_use()`): each refusal
+    first asks the release hooks to let go of the files (the player stops decoding them),
+    and when none had them, it waits a little for the other program (an antivirus
+    scanner, the indexer, FFmpeg analysing the song), for up to `timeout` seconds.  The
+    files are taken up again when it returns or raises, or with `released` when the
+    caller's `Released` ends."""
     import time
 
+    own = released is None
+    rel = released if released is not None else Released()
     deadline = time.monotonic() + timeout
     delay = 0.05
-    while True:
-        try:
-            os.replace(tmp, path)
-            return
-        except PermissionError:
-            if os.name != "nt" or time.monotonic() >= deadline:
-                raise
-            time.sleep(delay)
-            delay = min(delay * 2, 0.4)
+    try:
+        while True:
+            try:
+                for p in paths:
+                    _refuse_if_in_use(p)
+                return op()
+            except PermissionError as exc:
+                if not in_use(exc) or time.monotonic() >= deadline:
+                    raise
+                got: List[Callable[[], None]] = []
+                for p in dict.fromkeys(paths):
+                    got += release_file(p)
+                rel.handles += got
+                if not got:  # nothing of this process had it: another program, for a moment
+                    time.sleep(delay)
+                    delay = min(delay * 2, 0.4)
+    finally:
+        if own:
+            rel.restore()
+
+
+def replace_retrying(tmp: str, path: str, timeout: float = REPLACE_RETRY_S,
+                     released: Optional[Released] = None) -> None:
+    """os.replace(tmp, path) through `retrying()`: tried again while the file is in use
+    (on Windows), after the player has let go of it (2.5) and for up to `timeout` seconds
+    while another program holds it; elsewhere a rename never waits for readers."""
+    retrying(lambda: os.replace(tmp, path), (path, tmp), timeout, released)
 
 
 def replace_file(path: str, data: bytes) -> None:
