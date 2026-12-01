@@ -1779,6 +1779,42 @@ as a reference."
   the middle of the page. Scrolling away and Back to the current line (2.2) work as before. Plain lyrics start level
   with the cover's top, as now.
 
+### 1k. Choosing several songs in a list
+
+"Be able to select multiple files in genre or albums etc." Every song list (All Songs, an album, a genre, artist,
+year or composer page, a playlist, a tab, Folders, search results, Most Played, Recently Played, Moods) lets the
+user choose several songs, as file managers do: Ctrl-click (Cmd-click on macOS) adds or removes one, Shift-click
+chooses the range from the last one clicked, Ctrl/Cmd+A chooses every song shown, and Esc or a click on one song
+alone goes back to one. The chosen rows are drawn in the selection colour. A right-click on a chosen song acts on
+all of them (Play, Play Next, Add to Queue, Add to playlist ▸, Like, Dislike, Colour Label ▸, Properties…, Get
+lyrics…, Mark as instrumental, Acquire Metadata…, Tag Tools…), with the count in the menu ("Play Next (5 songs)");
+a right-click on a song that is not chosen chooses it alone first. Enter or a double-click still plays from the
+song clicked. Dragging chosen songs onto a playlist in the sidebar adds them all. Folder rows (2.4) are never
+chosen.
+
+### 1l. Properties of several songs at once
+
+"If selected songs have same property be able to change them as a batch (ie select multiple songs and be able to
+right click select properties and change songs)." Properties… on several chosen songs (1k) opens the Properties
+window (1e) for all of them, as Album Properties… does since 2.0: a field the songs share shows its value, a field
+that differs shows "Several values" (empty, with the note), and only the fields the user changes are written, to
+every chosen song (`tagedit.save_tags()`, so the audio never changes and each file keeps its other tags). The
+title bar says how many songs ("5 songs"). The Cover tab sets one cover for all of them; the per-song equalizer
+(1e) is set for all of them; the File and Lyrics tabs show the songs as a list (name, format, quality) instead of
+one file. Previous and Next are hidden while several songs are open.
+
+### 1m. Marking a song as instrumental
+
+"Add tag for insturmental like lrcget." A song can be marked as instrumental by hand, as LRCGET marks one: Mark as
+instrumental (song menu, several chosen songs at once (1k), and the Lyrics tab of Properties (1e)) writes the
+LRCGET mark `[au: instrumental]` (`lyrics.INSTRUMENTAL_LRC`, written since 1.12.0 when LRCLIB says a song is
+instrumental) as the song's `.lrc`, or inside the file, where `lyrics_save_as` says. Now Playing then shows the
+instrumental layout of 2.3, the lyrics download skips the song, and a custom tab can pick such songs (a yes/no field
+"Instrumental"). A song that already has lyrics asks before they are replaced by the mark. Not instrumental (the
+same places, shown instead when the song is marked) removes the mark: an `.lrc` that holds only the mark is
+removed, the one exception to "lyrics files are never deleted", allowed only for a file whose whole content is the
+mark; anything else in the file keeps it.
+
 ### 2. Search finds artists, their albums, the songs they are featured on, and parts of titles
 
 "When you use the search bar (as an example the weekend), it only shows the song that has the word the weekend
