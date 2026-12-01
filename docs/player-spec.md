@@ -1915,6 +1915,17 @@ others, so it sits somewhere under "U" and is easy to miss. It moves to the very
 Japanese translation through `tr_name()`), so renaming (2.2), colour labels and tabs keep working; only the place
 and the label change, in the tile and list layouts of 2.3, in both apps, with the vectors regenerated.
 
+### 1u. A built-in theme in the style of Spotify
+
+"Add theme similar to spotify" (2026-12-01). A ninth built-in theme (`themes.BUILTIN`, both apps, with a Japanese
+name) with Spotify's well-known dark look: a near-black page (background about `#121212`), a black sidebar
+(`#000000`), dark grey panels (playback panel about `#181818`, highlight and row hover about `#282828`), white text
+and light grey secondary text (about `#b3b3b3`), thin dark lines (about `#2a2a2a`), and a bright green accent (about
+`#1ed760`, with black text on it: `on_accent`), the quality and verdict colours left to `derived()`. It is named
+without Spotify's name or logo (a trademark; for example "Green Dark", to be settled), and the README may say it is
+inspired by Spotify's dark look. The theme changes colours only; the layout, which can already be arranged with
+Customize Layout (2.5), stays as it is. The vectors of `python_themes.json` gain it.
+
 ### 2. Search finds artists, their albums, the songs they are featured on, and parts of titles
 
 "When you use the search bar (as an example the weekend), it only shows the song that has the word the weekend
