@@ -1610,3 +1610,75 @@ Albums, a genre as Genres, Your Stats' Details, Most Played and a place as Your 
 Playing and Search are never remembered, so a start after closing on Settings opens the page before it. A start page
 that is gone (a deleted playlist or tab) gives Library. Export and import errors are shown in the window's and the
 Settings section's note line, never in a message box.
+
+## 2.6 (asked for on 2026-12-01, after 2.5.0 was released)
+
+The user's list, each point quoted under its heading, with the answers they gave on 2026-12-01 to the questions
+asked before the work began. As before, everything is built in both apps (except the Android version, below), with
+Japanese texts in the part's own file (`i18n/ja/8x-<part>-2.6.json`), parity vectors for every new piece of shared
+maths or data, and tests that also hold at 1024 × 768. Each part is specified in full under its heading before it is
+built, and its decisions are added as "Settled while building" paragraphs.
+
+### 1. The back of the turned jacket while its songs scroll
+
+"When you flip the jacket and scroll, there's a weird texture that appears on the back of the jacket, like an outline
+for a square or a rectangle." A bug of 2.5's turning jacket (item 2 of 2.5): find what draws the outline in each app
+and remove it; the back must look the same scrolled as unscrolled.
+
+### 2. Search finds artists, their albums, the songs they are featured on, and parts of titles
+
+"When you use the search bar (as an example the weekend), it only shows the song that has the word the weekend
+instead of the artist itself, the artist's album, the song the artist is featured in and the words/letters in a
+song's name." Search results are grouped: Artists (the artist, also when the words match only part of the name),
+Albums (by the artist, and albums whose title matches), Songs (titles that contain the letters typed anywhere, and
+songs on which the artist appears, as main artist or featured: "feat."/"ft."/"with" in the title or the artist tag,
+and the several-artists field of 2.2), each opening its page. Matching ignores case, accents and punctuation, so
+"the weeknd" and "The Weeknd" agree.
+
+### 3. Ripping audio CDs and converting between every supported format
+
+"Support for ripping Audio CDs as well as transcoding all supported audio formats." A converter for songs, albums
+and lists into any format FFmpeg can write, keeping tags and covers, and a CD ripper (the disc read on each system,
+looked up on MusicBrainz by its disc id, checked with AccurateRip where possible), writing through the converter.
+Neither this machine nor CI has an optical drive, so the ripper is tested against a simulated disc.
+
+### 4. Every encoder
+
+"Compatible with every encoder." Besides FFmpeg's own encoders, any command-line encoder (LAME, qaac, opusenc, flac,
+…) through a command template with the input and output placeholders, as foobar2000's converter does.
+
+### 5. Full ReplayGain
+
+"Full ReplayGain support." 2.5 plays ReplayGain from tags or its own measurement. Added: a ReplayGain scanner that
+writes track and album gain and peak into the files (`REPLAYGAIN_*`, and R128 gains for Opus), removes them, and
+shows what it found, through the tag writers of 2.0 (the audio never changes).
+
+### 6. An open component architecture with an add-on browser
+
+"Open component architecture allowing third-party developers to extend functionality of the player - browse add-on
+components." Answer to "only file-based components, or add-ons that run their own code?": "Same as foobar2000",
+that is, components are programs that run inside the player and extend it, and an online list lets the user browse,
+install, update and remove them. To be designed as one component interface that both apps load (a C ABI, as the VST
+host of 2.5 loads plugins in both), with a published SDK and documentation for developers, the services a component
+can offer, a check in a separate process before a component is loaded, the question "A component is a program.
+Only add components you trust.", and a catalog the player reads and the user browses.
+
+### 7. An equalizer chosen by the output device
+
+"Automatically apply EQ base on output device/type." An equalizer preset can be tied to an output device or a kind of
+device (headphones, speakers, USB DAC, …, recognised through each system's own interface), and is applied when that
+device is used; correction curves for known headphones can be suggested from the AutoEQ data.
+
+### 8. Profiles
+
+"Profiles like netflix accounts." Answer to "should profiles share one music library?": "Same library". Every
+profile has its own likes and dislikes, play history and Your Stats, playlists, For You, layout, theme, equalizer and
+other personal settings, over one shared library and its shared scan results, moods and loudness; a profile picker
+at the start; the data the user has now becomes the first profile.
+
+### 9. An Android version
+
+"Making a apk version of this latest program/function." Answer to "a first working version first, or a full
+touch-friendly design?": "Full touch friendly design". The Rust app on Android (the Python/Tk app cannot run there),
+with a design made for touch rather than the desktop's mouse layout, FFmpeg built for Android, Android's audio output
+and storage access, signed APKs built by CI; tested in an emulator.
