@@ -1635,6 +1635,12 @@ album name." The album title and the artist name at the top of the turned jacket
 album and artist name in the player: the album opens its page, the artist theirs (several artists: each name its own
 link), with the same hover look and hand pointer.
 
+### 1c. Play and Shuffle buttons with their text in the centre
+
+"Also the play button and shuffle button text is not centered for the button, it's on the left not center." The Play
+and Shuffle buttons (album pages, the headers of song lists, and wherever else they appear) show their icon and text
+at the left of the button; the icon and text together are centred in it, in both languages.
+
 ### 2. Search finds artists, their albums, the songs they are featured on, and parts of titles
 
 "When you use the search bar (as an example the weekend), it only shows the song that has the word the weekend
