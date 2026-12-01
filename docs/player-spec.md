@@ -1945,6 +1945,18 @@ song with lyrics shows them again in the two halves, without a click. While the 
 looked up (1s) the page stays centred with "Looking for lyrics…" under the artist, and moves to the two halves when
 lyrics arrive. The lyrics only mode (2.3) also falls back to the centred layout for such a song. In both apps.
 
+### 1w. Hiding the pointer on Now Playing when the mouse rests
+
+"When player is in full screen ie jacket in middle or lyrics diplayed or non displayed, if mouse is idle, hide mouse
+curors" (2026-12-01). On Now Playing, in every layout (the two halves, the cover centred with the lyrics hidden, an
+instrumental song or one without lyrics, Lyrics only, Up Next or Details chosen), the mouse pointer is hidden when it
+has not moved for 3 seconds over the window, as video players do. Any movement, click, scroll or key shows it again
+at once. It is never hidden while a menu, a window of the app, a tooltip or a drag is open or a mouse button is held,
+nor on any other page. Tk: the cursor `none` on the window and its widgets, restored to each widget's own cursor
+(links keep their hand); egui: `ctx.set_cursor_icon(CursorIcon::None)` each frame while hidden, with a repaint
+scheduled for the 3-second mark. In both apps, with a test that the pointer hides after the wait and comes back on a
+move.
+
 ### 2. Search finds artists, their albums, the songs they are featured on, and parts of titles
 
 "When you use the search bar (as an example the weekend), it only shows the song that has the word the weekend

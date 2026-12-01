@@ -41,6 +41,7 @@ day), L (several days), XL (a project of its own).
 | 1 | 1j Lyrics tab hides the lyrics; current line level with the cover's centre | S | |
 | 2 | 1v A song without lyrics gets the centred cover | S | 1j |
 | 3 | 1c Play and Shuffle text centred | S | |
+| 3b | 1w Hiding the pointer on Now Playing when the mouse rests | S | |
 | 4 | 1 Outline on the turned jacket's back while scrolling | S–M | |
 | 5 | 1b Names on the jacket's back are links | S | |
 | 6 | 1t Songs without a composer (or genre) at the end | S | |
@@ -112,6 +113,7 @@ Paths are relative to the repository. "Tk" is the Python app, "egui" the Rust ap
   `NowPlayingPage.mode()` and `LyricsView._line_target()` (`player_pages.py`); egui `Player::set_np_tab()`,
   `lyrics_button()`, `np_mode()` (`player.rs`) and the lyrics view in `pages.rs`. The cause of 1j is known:
   `set_np_tab()` always sets `lyrics_hidden` to false.
+- **1w Hiding the pointer**: Tk `NowPlayingPage` (`player_pages.py`, its `<Motion>` bindings and an `after()` timer; restore each widget's own `cursor`), egui the Now Playing page in `pages.rs` / `player.rs` (`ui.ctx().set_cursor_icon(egui::CursorIcon::None)`, `request_repaint_after`).
 - **1k / 1l Choosing several songs**: Tk `SongList.selected` (one index today) in `player_widgets.py`, egui
   `pages.rs` table; Properties for several songs already exists for albums (`common_values()`, "Several values").
 - **1n / 1o Merge lists, renaming artists, albums and composers**: Tk `NameDialog(choices=)` in
