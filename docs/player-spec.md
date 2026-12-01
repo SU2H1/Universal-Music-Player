@@ -1854,6 +1854,18 @@ another). Composers already have Rename… (2.2) but none of the rest, which onl
 "genres"` in `player_pages.py`, `kind == "genres"` in `pages.rs`): composers get Merge into…, choosing several,
 Merge N composers… and dragging too. A composer field is changed as a whole, as genres are.
 
+### 1p. A Refresh button on the Quality Check page
+
+"Add refresh button for quality check." Today the Quality Check page lists its sources once (and again only when
+the file extensions or "Include subfolders" change), so files added, removed, renamed or changed since then are not
+seen until the app is restarted. A Refresh button (the circular-arrow icon, with the tooltip "Refresh: look for new,
+changed and removed files") next to Scan, also F5 and Ctrl/Cmd+R, lists every source again: rows of files that are
+gone are dropped, new files appear (with their saved results at once where the store has them, else "Not
+scanned"), renamed files keep their results (the store's fingerprint, 1.9.0), and then only the new and changed
+files are scanned. Results already shown are kept, as are the filters, the sort, the selection where the file is
+still there, and the scroll position. It is greyed out while a scan or a fix runs. The status line says what was
+found ("3 new files, 1 removed, 2 changed").
+
 ### 2. Search finds artists, their albums, the songs they are featured on, and parts of titles
 
 "When you use the search bar (as an example the weekend), it only shows the song that has the word the weekend
