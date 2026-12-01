@@ -1849,6 +1849,12 @@ keeps its other tags, and `cannot_edit()` formats are named and left alone), wit
 (2.3), the play history's names and the MusicBrainz lookup log follow the new names. Several cards renamed at
 once with one name is a merge, and the window says so.
 
+"So like the same function for genres. Do that for composers as well." Each of these works exactly as genres do
+(the same Rename…, Merge into…, Select, Ctrl/Cmd-click, Merge N…, the list of 1n and dragging one card onto
+another). Composers already have Rename… (2.2) but none of the rest, which only genres have (`multi=kind ==
+"genres"` in `player_pages.py`, `kind == "genres"` in `pages.rs`): composers get Merge into…, choosing several,
+Merge N composers… and dragging too. A composer field is changed as a whole, as genres are.
+
 ### 2. Search finds artists, their albums, the songs they are featured on, and parts of titles
 
 "When you use the search bar (as an example the weekend), it only shows the song that has the word the weekend
