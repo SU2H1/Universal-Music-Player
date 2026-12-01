@@ -1724,6 +1724,17 @@ the same code as downloaded lyrics (`lyrics.save_lyrics()`, `write_text()`, `emb
 and the audio never changes. Line endings and a byte-order mark are cleaned; empty text saves nothing (removing
 lyrics is not part of this). Now Playing shows the new lyrics at once.
 
+### 1h. Removing songs from Up Next without hunting for it
+
+"Allow user to remove songs from up next." Since 2.3 a song leaves Up Next only through its right-click menu
+(Remove from Up Next), one song at a time, which the user did not find. Up Next (the panel and Now Playing's Up
+Next view) gets an × on the row under the pointer that removes that song; several songs can be chosen (Ctrl- or, on
+macOS, Cmd-click, and Shift-click for a range) and removed together with the Delete key or the menu (Remove N
+songs from Up Next); and a Clear button at the top empties Up Next (the songs added with Play Next and Add to
+Queue, then the rest of the list, asking first). Removing works as 2.3's `remove_upcoming()` does (removed list
+songs stay out until something new is played), the song that is playing is never removed, and dragging to reorder
+keeps working.
+
 ### 2. Search finds artists, their albums, the songs they are featured on, and parts of titles
 
 "When you use the search bar (as an example the weekend), it only shows the song that has the word the weekend
