@@ -1927,3 +1927,24 @@ at the start; the data the user has now becomes the first profile.
 touch-friendly design?": "Full touch friendly design". The Rust app on Android (the Python/Tk app cannot run there),
 with a design made for touch rather than the desktop's mouse layout, FFmpeg built for Android, Android's audio output
 and storage access, signed APKs built by CI; tested in an emulator.
+
+### 10. Music on the local network
+
+"Stream music on your local network; foobar2000 can be used to control network audio players or foobar2000 running
+on another device." Three parts, all off until turned on in Settings, all on the local network only (never reached
+from the Internet), in both desktop apps and later the Android version (9):
+
+- **Sharing the library**: the player can offer its library to other devices on the network, so network players,
+  TVs, phones and other copies of Universal Music Player can browse it (by album, artist, genre, folder, playlist)
+  and stream its songs unchanged (no transcoding unless the other device cannot play the format).
+- **Playing on a network player**: the output device menu (Playback info, 2.5) also lists the network audio players
+  found on the network, and the song that is playing, the queue, pause, seek and volume then go to that player
+  instead of the computer's own output.
+- **Controlling another copy of the player**: the player can find another Universal Music Player on the network
+  (a desktop or the Android version) and act as its remote: see what it plays, its Up Next and its library, and
+  play, pause, skip, seek, change the volume and choose songs there. A copy accepts a remote only after the user
+  allows it on that device once (pairing), and can forget remotes again.
+
+To settle before building: the protocols (UPnP/DLNA, the common standard for local-network media servers and
+players, is the default choice; whether AirPlay, Chromecast or others are wanted too is the user's choice), the
+remote-control protocol between copies, and the firewall prompts on Windows and macOS.
