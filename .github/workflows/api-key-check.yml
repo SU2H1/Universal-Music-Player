@@ -1,0 +1,25 @@
+# One-off check of the ANTHROPIC_API_KEY secret (2026-12-01): the Claude Code runs on
+# pull request #14 failed in under a second without an error message. This asks the API
+# about the key and the model and prints only the HTTP status and the API's error, never
+# the key. It runs only on pushes to this branch.
+name: API key check
+on:
+  push:
+    branches: ["claude/tender-volta-n6x67y-keycheck"]
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Ask the API about the key and the model
+        env:
+          KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+        run: |
+          echo "Key length: ${#KEY} characters; starts with sk-ant-: $([[ "$KEY" == sk-ant-* ]] && echo yes || echo no); whitespace inside or at the ends: $([[ "$KEY" =~ [[:space:]] ]] && echo yes || echo no)"
+          for url in https://api.anthropic.com/v1/models/claude-opus-5-5; do
+            code=$(curl -s -o out.json -w '%{http_code}' "$url" -H "x-api-key: $KEY" -H "anthropic-version: 2023-06-01")
+            echo "GET $url -> HTTP $code: $(jq -c '{type: .type, error: .error, id: .id}' out.json)"
+          done
+          code=$(curl -s -o out.json -w '%{http_code}' https://api.anthropic.com/v1/messages \
+            -H "x-api-key: $KEY" -H "anthropic-version: 2023-06-01" -H "content-type: application/json" \
+            -d '{"model":"claude-opus-5-5","max_tokens":16,"messages":[{"role":"user","content":"Say OK."}]}')
+          echo "POST /v1/messages (claude-opus-5-5) -> HTTP $code: $(jq -c '{type: .type, error: .error, stop_reason: .stop_reason}' out.json)"
