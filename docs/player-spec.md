@@ -1810,10 +1810,9 @@ instrumental (song menu, several chosen songs at once (1k), and the Lyrics tab o
 LRCGET mark `[au: instrumental]` (`lyrics.INSTRUMENTAL_LRC`, written since 1.12.0 when LRCLIB says a song is
 instrumental) as the song's `.lrc`, or inside the file, where `lyrics_save_as` says. Now Playing then shows the
 instrumental layout of 2.3, the lyrics download skips the song, and a custom tab can pick such songs (a yes/no field
-"Instrumental"). A song that already has lyrics asks before they are replaced by the mark. Not instrumental (the
-same places, shown instead when the song is marked) removes the mark: an `.lrc` that holds only the mark is
-removed, the one exception to "lyrics files are never deleted", allowed only for a file whose whole content is the
-mark; anything else in the file keeps it.
+"Instrumental"). A song that already has lyrics asks before they are replaced by the mark. There is no "Not instrumental": a
+mark set by mistake is replaced by real lyrics, pasted (1g) or downloaded with "Download again and replace
+them", so no lyrics file is ever deleted (asked on 2026-12-01; the user did not want an undo).
 
 ### 1n. Merge into… narrows its list while typing
 
