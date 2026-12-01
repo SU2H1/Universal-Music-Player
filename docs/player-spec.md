@@ -1628,6 +1628,13 @@ Rust app, whose list scrolls by pixels and cuts rows in half at its edges) show 
 where the scrolled list meets the album title, with a lighter band below it and a matching cut edge at the bottom,
 and the row under the pointer as a lighter rounded box whose edges stand out against the blurred cover.
 
+### 1b. The names on the jacket's back are links
+
+"When you flip the jacket, you can see artist name and album name, make those clickable like other artist name and
+album name." The album title and the artist name at the top of the turned jacket's back become links like every other
+album and artist name in the player: the album opens its page, the artist theirs (several artists: each name its own
+link), with the same hover look and hand pointer.
+
 ### 2. Search finds artists, their albums, the songs they are featured on, and parts of titles
 
 "When you use the search bar (as an example the weekend), it only shows the song that has the word the weekend
