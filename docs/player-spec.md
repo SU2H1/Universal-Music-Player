@@ -1705,6 +1705,15 @@ folder); and three additions:
 
 Not included: Kind and Accumulated transfers (not asked for).
 
+### 1f. Your Stats' Details scrolls smoothly
+
+"Your stats's detail is laggy when scrolling." The Details page of Your Stats (its top lists, cards and links)
+stutters while it scrolls. Find out what each scroll step costs in both apps (a redraw of the whole page, covers
+made again, the stats or leaderboards worked out again, links measured again) with a long play history (for
+example the 5,000 invented songs of `profile_big_library` and a year of plays), and make scrolling as smooth as the
+song lists: work out and draw only what changes, keep covers and texts that are already made, and draw only the
+rows on the screen. A test measures the time per scroll step on that history in both apps.
+
 ### 2. Search finds artists, their albums, the songs they are featured on, and parts of titles
 
 "When you use the search bar (as an example the weekend), it only shows the song that has the word the weekend
