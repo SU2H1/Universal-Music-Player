@@ -1826,6 +1826,29 @@ number of songs, each with its number of songs. Up and Down move through the lis
 highlighted genre, and when nothing in the list matches the text exactly, its first row is "New genre “…”" for
 the typed name. Composers and years merged or renamed the same way (2.2) get the same list.
 
+### 1o. Renaming and merging artists and albums, several at once
+
+"Add function to merge artists and rename artist (in a batch). Same for albums please." Since 2.2 only genres,
+composers and years can be renamed and merged (Rename…, Merge into…, Select, Ctrl/Cmd-click, and since 2.5
+dragging one card onto another). Artists, album artists and albums get the same:
+
+- **Artists and album artists** (their pages' cards, an artist's page, the right-click menus): Rename…, Merge
+  into… (with the list of 1n), choosing several cards and Merge N artists… or Rename…, and dragging one artist card
+  onto another. An artist inside a field of several (2.2, `split_artists()`) is changed alone, keeping the others
+  and the field's separators; the change is made in the artist and the album artist fields alike (a choice in the
+  window: "Artist and album artist" (default), "Artist only", "Album artist only").
+- **Albums** (Albums page cards, the album page's "…", the right-click menu): Rename… sets the album title of all
+  its songs; Merge into… / Merge N albums… give the chosen albums' songs one album title and one album artist (the
+  target's, or one typed), for albums split by a "(Disc 2)" or a different album artist; when their disc and track
+  numbers would clash, the window offers to number the discs in the albums' order (1, 2, …). Dragging one album
+  card onto another merges them too.
+
+Everything is written through `tagedit.rename_group()` / `save_tags_each()` (the audio never changes, each file
+keeps its other tags, and `cannot_edit()` formats are named and left alone), with the confirmation sentence of 2.2
+("The artist of 24 songs changes"), a progress window for big libraries, and afterwards the library, colour labels
+(2.3), the play history's names and the MusicBrainz lookup log follow the new names. Several cards renamed at
+once with one name is a merge, and the window says so.
+
 ### 2. Search finds artists, their albums, the songs they are featured on, and parts of titles
 
 "When you use the search bar (as an example the weekend), it only shows the song that has the word the weekend
