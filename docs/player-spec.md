@@ -1623,7 +1623,10 @@ built, and its decisions are added as "Settled while building" paragraphs.
 
 "When you flip the jacket and scroll, there's a weird texture that appears on the back of the jacket, like an outline
 for a square or a rectangle." A bug of 2.5's turning jacket (item 2 of 2.5): find what draws the outline in each app
-and remove it; the back must look the same scrolled as unscrolled.
+and remove it; the back must look the same scrolled as unscrolled. The user's screenshots (album "My Everything", the
+Rust app, whose list scrolls by pixels and cuts rows in half at its edges) show a hard grey line across the back
+where the scrolled list meets the album title, with a lighter band below it and a matching cut edge at the bottom,
+and the row under the pointer as a lighter rounded box whose edges stand out against the blurred cover.
 
 ### 2. Search finds artists, their albums, the songs they are featured on, and parts of titles
 
