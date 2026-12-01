@@ -1931,6 +1931,20 @@ without Spotify's name or logo (a trademark; for example "Green Dark", to be set
 inspired by Spotify's dark look. The theme changes colours only; the layout, which can already be arranged with
 Customize Layout (2.5), stays as it is. The vectors of `python_themes.json` gain it.
 
+### 1v. A song without lyrics gets the centred cover, like an instrumental one
+
+"Even if previous songs had lyrics and display lyrics was turned on, when the song has no lyrics or is
+instrumental, jacket should automatically be centered like instrumental songs" (2026-12-01). Today an instrumental
+song gets the centred layout of 2.3 (`NowPlayingPage.mode()` "instrumental", Rust `NpMode::Instrumental`), but a
+song with no lyrics at all keeps the two halves with an empty lyrics column. From now on, with Lyrics chosen and
+the lyrics shown, a song that has no lyrics (no `.lrc`, `.txt` or lyrics inside the file) gets the same centred
+layout as an instrumental one: the cover in the middle, the title and artist under it, the switch (Lyrics / Up Next
+/ Details) above, and under the artist a small Get lyrics button (and Paste lyrics…, 1g) instead of the empty column.
+This follows each song by itself: the user's choice to show lyrics (`lyrics_hidden`, 1j) is not changed, so the next
+song with lyrics shows them again in the two halves, without a click. While the playing song's lyrics are being
+looked up (1s) the page stays centred with "Looking for lyrics…" under the artist, and moves to the two halves when
+lyrics arrive. The lyrics only mode (2.3) also falls back to the centred layout for such a song. In both apps.
+
 ### 2. Search finds artists, their albums, the songs they are featured on, and parts of titles
 
 "When you use the search bar (as an example the weekend), it only shows the song that has the word the weekend
