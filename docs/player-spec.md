@@ -1650,6 +1650,44 @@ Now Playing's Details (the Genre row), the Track section of Playback info, the G
 the turned jacket's back if it shows the genre. Your Stats already links its genres (2.4). A song without a genre
 shows no link, and the genre is matched as the Genres page groups it.
 
+### 1e. Properties with tabs: Song info, Cover, File and Lyrics
+
+"When you right click on a songs, there's a lot of options so let's put the options that can be compiled to
+properties like this. Song info, jacket, file info (song quality as well) let's add lyric info. Keep our current
+asthetic but implment this kind of UI." The user showed three screenshots of another player's properties window: a
+title bar with the song's title and an X, tabs (General, Cover art, File) under it with the chosen one underlined,
+the tab's content, and at the bottom Previous and Next at the left and OK (accent filled) and Cancel at the right.
+General holds the tag fields as labelled rows; Cover art the picture at the left and its buttons at the right
+(Select cover art…, Delete, Acquire cover art, Convert cover art); File the path (a link) with Move to other
+folder…, then format, bit rate, sampling frequency, bit depth, file size, channels and the analysis state in two
+columns, then the dates and the play count.
+
+The Properties window (2.2) takes this layout in the player's own look (its colours, fonts, pill buttons and the
+segmented or underlined tabs it already uses), in both apps, with four tabs:
+
+- **Song info**: today's fields (title, artist, album, album artist, genre, year, track, disc, composer) with their
+  Search buttons, and Acquire Metadata…, Tag Tools… and All Tags….
+- **Cover**: the album's cover large, with what the Cover window (2.2) and the menus offer: Change Cover…,
+  Remove, Search Cover Online ▸ (MusicBrainz…, Google Images) and the picture's size and format.
+- **File**: the path as a link with Show in folder, the format, bit rate, sample rate, bit depth, channels, file
+  size, the date added, last played and play count, the ReplayGain values and the mood analysis (2.4); and the song
+  quality: the Quality check's verdict, its one-line reason and the After fix outlook, with Check quality (or
+  Re-scan).
+- **Lyrics**: the song's lyrics as Now Playing shows them, where they come from (.lrc, .txt, inside the file) and
+  whether they are synced, with Get lyrics….
+
+Previous and Next step through the list the song was opened from (asking first when changes are unsaved), and OK
+saves and closes while Cancel closes without saving, as in the screenshots. Several songs (Album Properties…) keep
+today's "Several values" fields; the File and Lyrics tabs then summarise or name the first song.
+
+The song menu then keeps what acts on the song (Play, Play Next, Add to Queue, Like, Dislike, Add to playlist ▸,
+Colour Label ▸, Show album, Properties…, and Playback Info… for the song that is playing); Get lyrics…, Acquire
+Metadata…, Change Cover…, Search Cover Online ▸, Tag Tools… and Show in folder move into Properties' tabs.
+
+Not asked for, so not included unless the user asks: the screenshots' "Sort as" fields, Rating, a per-song
+Equalizer, Kind, Move to other folder…, Convert cover art, Accumulated transfers, and the Proprietor, Distributor
+and Copyright rows.
+
 ### 2. Search finds artists, their albums, the songs they are featured on, and parts of titles
 
 "When you use the search bar (as an example the weekend), it only shows the song that has the word the weekend
