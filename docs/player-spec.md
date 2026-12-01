@@ -1815,6 +1815,17 @@ same places, shown instead when the song is marked) removes the mark: an `.lrc` 
 removed, the one exception to "lyrics files are never deleted", allowed only for a file whose whole content is the
 mark; anything else in the file keeps it.
 
+### 1n. Merge into… narrows its list while typing
+
+"Make search bar for merge into narrow down when typing in." The Merge into… and Merge N genres… windows (2.2, and
+the one a genre dropped onto another opens, 2.5) ask for the genre's name in a field with every genre to choose
+from (a drop-down in the Tk app, a list under the field in the Rust app), and the list does not change as the user
+types. It becomes a list under the field in both apps that shows only the genres whose names contain what is typed
+(case, accents and punctuation ignored, as search does (2)), names that start with it first, then the others by
+number of songs, each with its number of songs. Up and Down move through the list, Enter or a click takes the
+highlighted genre, and when nothing in the list matches the text exactly, its first row is "New genre “…”" for
+the typed name. Composers and years merged or renamed the same way (2.2) get the same list.
+
 ### 2. Search finds artists, their albums, the songs they are featured on, and parts of titles
 
 "When you use the search bar (as an example the weekend), it only shows the song that has the word the weekend
