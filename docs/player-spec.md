@@ -1723,7 +1723,8 @@ stutters while it scrolls. Find out what each scroll step costs in both apps (a 
 made again, the stats or leaderboards worked out again, links measured again) with a long play history (for
 example the 5,000 invented songs of `profile_big_library` and a year of plays), and make scrolling as smooth as the
 song lists: work out and draw only what changes, keep covers and texts that are already made, and draw only the
-rows on the screen. A test measures the time per scroll step on that history in both apps.
+rows on the screen. A test measures the time per scroll step on that history in both apps. The user saw it in the Rust app
+of 2.5.0 (2026-12-01), so start there.
 
 ### 1g. Pasting lyrics
 
@@ -1770,7 +1771,7 @@ as a reference."
   `lyrics_button()`, `lyrics_hidden`, `NpMode::Centred`), so it fails somewhere in the user's use: find where in both
   apps (with the lyrics only mode of 2.3, the instrumental layout, the cover on the right (2.5 layout), the jacket
   turned over (2.5), Up Next or Details chosen, Now Playing opened from the LCD's cover, and a song change while
-  hidden), fix it, and test each of those.
+  hidden), fix it, and test each of those. The user saw it in the Rust app of 2.5.0 (2026-12-01), so start there.
 - The current line of synced lyrics is kept at the height of the cover's centre (its middle level with the middle of
   the jacket beside it), instead of a third from the top as now (`LyricsView._line_target()` and the Rust
   equivalent); the lyrics column scrolls to keep it there, the first lines can sit lower before the song reaches them
