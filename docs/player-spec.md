@@ -1650,6 +1650,17 @@ Now Playing's Details (the Genre row), the Track section of Playback info, the G
 the turned jacket's back if it shows the genre. Your Stats already links its genres (2.4). A song without a genre
 shows no link, and the genre is matched as the Genres page groups it.
 
+Several genres in one field: "so for genre's song songs have two and displayed like the following: Pop Rap;Trap or
+Pop Rap/Trap or Pop Rap&Trap. Make the genre clickable as pop rap and trap." A genre field is split into its genres
+the way 2.2 splits artists (`musiclib.split_artists()`): at ";" always (FFmpeg also gives several genre tags
+joined with ";"), and at "/" and "&" only when the field is not a known genre on its own and at least one of its
+parts is (a genre that stands alone in some song's field, or a common name such as R&B, Drum & Bass, Rock & Roll or
+Hip-Hop/Rap, which stay whole). Each genre is its own link ("Pop Rap" and "Trap", with the field's own separator
+between them), and the song is in both genres' groups: the Genres page lists Pop Rap and Trap (not "Pop Rap;Trap"),
+each genre's page holds the song, and the genre search (2), custom tabs' genre rules, Your Stats' genres and the
+leaderboard count it under each. Renaming or merging a genre (2.2, 2.5) changes only that genre inside a field of
+several and keeps the field's separator. Shared code with parity vectors: `split_genres()` and `known_genres()`.
+
 ### 1e. Properties with tabs: Song info, Cover, File and Lyrics
 
 "When you right click on a songs, there's a lot of options so let's put the options that can be compiled to
