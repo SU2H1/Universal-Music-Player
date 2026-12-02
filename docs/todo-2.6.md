@@ -46,6 +46,7 @@ day), L (several days), XL (a project of its own).
 | 3d | 12 An error log (Show Log…, Copy Diagnostic Information) | M | |
 | 3e | 1z A playback error says what went wrong in a sentence | S–M | 12 |
 | 3f | 1y Get lyrics is no longer blocked by the scan's lyrics download | M | 1s |
+| 3g | 1aa Recently Added keeps the date a song was added | M | |
 | 4 | 1 Outline on the turned jacket's back while scrolling | S–M | |
 | 5 | 1b Names on the jacket's back are links | S | |
 | 6 | 1t Songs without a composer (or genre) at the end | S | |
@@ -122,6 +123,7 @@ Paths are relative to the repository. "Tk" is the Python app, "egui" the Rust ap
 - **1y Lyrics while scanning**: egui `App::download_lyrics_now()`, `scan_lyrics_busy()`, `scan_lyrics_counts` (`rust/crates/gui/src/app.rs`), the worker in `work.rs`; Tk `gui.py` (`_lyrics_while_scanning`, `download_lyrics()`).
 - **1z Playback errors**: egui `audio.rs` (the decoder's stderr, about line 956–1057), the LCD in `player.rs`; Tk `realhires/player.py` (the decoder's errors) and the LCD in `player_gui.py`.
 - **12 Log**: new core module (Python `realhires/applog.py`, Rust `applog.rs`) used by both apps and the CLI; `store.data_dir()` for the folder; Settings → About in both apps.
+- **1aa Date added**: core `realhires/musiclib.py` (`Track`, `Library.refresh()`, `update_file()`, `rename_path()`, `LIBRARY_VERSION`) and `musiclib.rs`; `LibraryPage` (`self.newest`) in `player_collections.py`; `smarttabs.field_value()` `added_days` and its Rust twin; the Recently Added page in both apps.
 - **1k / 1l Choosing several songs**: Tk `SongList.selected` (one index today) in `player_widgets.py`, egui
   `pages.rs` table; Properties for several songs already exists for albums (`common_values()`, "Several values").
 - **1n / 1o Merge lists, renaming artists, albums and composers**: Tk `NameDialog(choices=)` in

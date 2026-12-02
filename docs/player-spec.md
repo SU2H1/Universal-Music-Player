@@ -2005,6 +2005,24 @@ reads), which also happens when the engine stops reading early (a seek, a skip, 
 a normal stop is not reported as an error; then reproduce with the user's file if needed (its format and the full
 log line, once 12 exists).
 
+### 1aa. Recently Added keeps the date a song was added
+
+"Why it's added to newest" (2026-12-02). Recently Added (the Library page's newest albums and its page) and a tab's
+"Days since added" rule use the file's modification time (`Track.mtime_ns`: `LibraryPage` sorts `app.albums` by the
+newest `mtime_ns`, `smarttabs.field_value("added_days")` counts from it, and the Rust app does the same). Every
+write to a song changes that time: Properties, Acquire Metadata and the automatic MusicBrainz lookup, Change Cover,
+lyrics saved inside the file, Fix, Tag Tools and renames. So an album that was only edited jumps to the top of
+Recently Added as if it were new, which is what the user saw. From now on the library index keeps a separate date
+added: the first time a file is seen in the library (`library.sqlite`, a new column `added`, kept when the file
+changes and moved along with renames by `Library.rename_path()`). For songs already in the index the migration
+(`LIBRARY_VERSION` bump) takes the file's creation time where the system records one (Windows, macOS), else its
+current modification time once. Recently Added, "Days since added" and any "Date added" column sort by it, and
+writing tags never moves an album up again. Both apps, with vectors for the migration rule and a test that an album
+edited in Properties keeps its place in Recently Added.
+
+(This reads "why it's added to newest" as an edited album showing up in Recently Added; if the user meant something
+else, this item changes.)
+
 ### 2. Search finds artists, their albums, the songs they are featured on, and parts of titles
 
 "When you use the search bar (as an example the weekend), it only shows the song that has the word the weekend
