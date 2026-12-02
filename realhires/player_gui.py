@@ -1089,8 +1089,13 @@ class PlayerApp(TabsMixin, PlacesMixin, MoodsMixin, ForYouMixin, JacketMixin, Au
             self.show_page("nowplaying")
 
     def set_np_tab(self, tab: str) -> None:
-        """Now Playing's switch: Lyrics, Up Next or Details (kept for the session)."""
-        self.np_tab, self.lyrics_hidden = tab, False
+        """Now Playing's switch: Lyrics, Up Next or Details (kept for the session).  2.6 (1j):
+        Lyrics chosen again while it is chosen hides or shows the lyrics, as the Lyrics button
+        does; Up Next and Details always show their view."""
+        if tab == "lyrics" and self.np_tab == "lyrics" and self.page_name == "nowplaying":
+            self.lyrics_hidden = not self.lyrics_hidden
+        else:
+            self.np_tab, self.lyrics_hidden = tab, False
         p = self.pages.get("nowplaying")
         if isinstance(p, NowPlayingPage):
             p.tab_changed()
@@ -1942,7 +1947,7 @@ class PlayerApp(TabsMixin, PlacesMixin, MoodsMixin, ForYouMixin, JacketMixin, Au
     # ---- playback -------------------------------------------------------
     def play_list(self, tracks: List[Track], index: int = 0, name: str = "", shuffle: bool = False) -> None:
         """Play `tracks` (the list shown) from `index`; Shuffle starts a random song with
-        shuffle "Songs in this list" on."""
+        shuffle "Songs in this list" on, replacing any other shuffle mode chosen before."""
         chosen = tracks[min(max(index, 0), len(tracks) - 1)] if tracks else None
         tracks = [t for t in tracks if not getattr(t, "missing", False)]  # files that are gone are skipped
         if not tracks:
@@ -1950,8 +1955,8 @@ class PlayerApp(TabsMixin, PlacesMixin, MoodsMixin, ForYouMixin, JacketMixin, Au
         index = tracks.index(chosen) if chosen in tracks else 0
         paths = [t.path for t in tracks]
         if shuffle:
-            if self.state.shuffle == "off":
-                self.set_shuffle("songs", rebuild=False)
+            # 2.6 (1x): a page's Shuffle always means "Songs in this list", whatever mode was on
+            self.set_shuffle("songs", rebuild=False)
             index = random.randrange(len(paths))
         self.queue = PlayQueue(library=[t.song() for t in self.tracks] or [t.song() for t in tracks],
                                context=paths, shuffle=self.state.shuffle, repeat=self.state.repeat,

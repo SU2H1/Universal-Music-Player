@@ -54,9 +54,23 @@ jobs:
       - name: Install Rust
         run: bash packaging/install_rust.sh >> "$GITHUB_PATH"
       - uses: anthropics/claude-code-action@v1
+        id: claude
         with:
           anthropic_api_key: ${{ secrets.ANTHROPIC_API_KEY }}
           claude_args: |
             --model claude-opus-5-5
             --max-turns 300
             --allowedTools Bash,Read,Write,Edit,Glob,Grep,WebFetch,WebSearch
+      # The action hides the API's answer when a run fails (show_full_output would print every
+      # tool result into this public repository's log), so print only the final result entry:
+      # it names the refusal, e.g. an invalid key, no credit or a model the key cannot use.
+      - name: Show why Claude stopped
+        if: failure()
+        run: |
+          f="${{ steps.claude.outputs.execution_file }}"
+          [ -n "$f" ] || f="$RUNNER_TEMP/claude-execution-output.json"
+          if [ -f "$f" ]; then
+            jq -c '[.[] | select(.type == "result" or (.type == "assistant" and .error != null))]' "$f" || cat "$f" | tail -c 4000
+          else
+            echo "No execution log at $f; the action stopped before Claude Code ran."
+          fi

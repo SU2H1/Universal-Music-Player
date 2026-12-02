@@ -3119,7 +3119,7 @@ dependencies = [
 
 [[package]]
 name = "realhires-cli"
-version = "2.5.0"
+version = "2.5.1"
 dependencies = [
  "clap",
  "ctrlc",
@@ -3130,7 +3130,7 @@ dependencies = [
 
 [[package]]
 name = "realhires-core"
-version = "2.5.0"
+version = "2.5.1"
 dependencies = [
  "chrono",
  "crc32fast",
@@ -3148,7 +3148,7 @@ dependencies = [
 
 [[package]]
 name = "realhires-gui"
-version = "2.5.0"
+version = "2.5.1"
 dependencies = [
  "arboard",
  "chrono",

@@ -834,6 +834,11 @@ mod tests {
         std::env::remove_var(core::NO_ANIMATION_ENV); // the turn takes its time here
         let songs: Vec<String> = (1..=14).map(|n| song(&music, "Night Drive", &format!("Song Number {n}"), "The Example Band", n)).collect();
         let plain = song(&music, "Plain", "No Cover Here", "Someone", 1);
+        // plain lyrics, so Now Playing keeps its two halves (2.6, 1v: a song without lyrics
+        // has the cover in the middle)
+        for s in &songs {
+            std::fs::write(realhires::lyrics::sidecar(s, ".txt"), "Words of the song\n").unwrap();
+        }
         // the cover: yellow on the left, dark blue on the right
         let cover_file = music.join("Night Drive").join("cover.png");
         ffmpeg(&["-f", "lavfi", "-i", "color=c=0x101060:s=300x300:d=1,drawbox=x=0:y=0:w=150:h=300:color=0xf0d020:t=fill", "-frames:v", "1", &cover_file.to_string_lossy()]);

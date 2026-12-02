@@ -418,6 +418,9 @@ pub struct NpHits {
     pub wide_button: Option<Rect>,
     /// where the lyrics are drawn
     pub lyrics_rect: Option<Rect>,
+    /// Where the current synced line's middle is kept, in screen pixels (2.6, 1j: level with the
+    /// cover's centre)
+    pub lyrics_mid: Option<f32>,
     /// the album's songs on the back of the jacket (2.3, 2.5): (row, path, drawn bold as the song playing)
     pub album_songs: Vec<(Rect, String, bool)>,
     /// the two dots under the left half: the cover, the album's songs (2.3)
@@ -454,13 +457,16 @@ impl NpTab {
 }
 
 /// How Now Playing is laid out (2.3): nothing plays; only the block in the middle (the
-/// lyrics hidden); an instrumental song's Lyrics (the block in the middle, the switch above
-/// it); Lyrics only (the lyrics fill the page); or the two halves.
+/// lyrics hidden; 2.6 1j: with the switch above it, no segment chosen); an instrumental
+/// song's Lyrics (the block in the middle, the switch above it); a song without lyrics
+/// (2.6 1v: the same, with Get lyrics under the artist); Lyrics only (the lyrics fill the
+/// page); or the two halves.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum NpMode {
     Nothing,
     Centred,
     Instrumental,
+    NoLyrics,
     Wide,
     Halves,
 }
@@ -1261,8 +1267,9 @@ impl Player {
     }
 
     /// The Shuffle button of a page: shuffle on (songs of the list) and play.
+    /// A page's Shuffle: always "Songs in this list", replacing any mode chosen before (2.6, 1x).
     pub fn shuffle_list(&mut self, list: Vec<String>, name: &str) {
-        if self.state.shuffle == "off" {
+        if self.state.shuffle != "songs" {
             self.state.shuffle = "songs".into();
             self.state_dirty = true;
         }
@@ -2809,10 +2816,26 @@ impl Player {
         }
     }
 
-    /// Now Playing's switch: Lyrics, Up Next or Details (kept for the session).
+    /// Now Playing's switch: Lyrics, Up Next or Details (kept for the session).  2.6 (1j):
+    /// Lyrics chosen again while it is chosen hides or shows the lyrics, as the Lyrics button
+    /// does; Up Next and Details always show their view.
     pub fn set_np_tab(&mut self, tab: NpTab) {
-        self.np_tab = tab;
-        self.lyrics_hidden = false;
+        if tab == NpTab::Lyrics && self.np_tab == NpTab::Lyrics && self.page == Page::NowPlaying {
+            self.lyrics_hidden = !self.lyrics_hidden;
+        } else {
+            self.np_tab = tab;
+            self.lyrics_hidden = false;
+        }
+    }
+
+    /// The segment Now Playing's switch draws chosen: Lyrics only while the lyrics are shown
+    /// (2.6, 1j).
+    pub fn np_switch_value(&self) -> Option<NpTab> {
+        if self.lyrics_hidden {
+            None
+        } else {
+            Some(self.np_tab)
+        }
     }
 
     /// How Now Playing is laid out now (2.3).
@@ -2826,6 +2849,7 @@ impl Player {
         if self.np_tab == NpTab::Lyrics {
             match self.lyrics_of_now() {
                 Some(ShownLyrics::Instrumental) => return NpMode::Instrumental,
+                None => return NpMode::NoLyrics, // 2.6 (1v): the cover in the middle, Get lyrics under it
                 Some(_) if self.lyrics_wide => return NpMode::Wide,
                 _ => {}
             }
@@ -4163,6 +4187,103 @@ mod tests {
     }
 
     /// A click as a person makes it: the pointer moves there, presses, releases.
+    /// 2.6 (1j, 1v, 1x): Lyrics chosen again hides and shows the lyrics with the switch kept
+    /// above the cover; the current synced line is level with the cover's centre; a song
+    /// without lyrics gets the centred cover with Get lyrics under it; a page's Shuffle is
+    /// always "Songs in this list".
+    #[test]
+    fn now_playing_26_lyrics_switch_line_level_no_lyrics_and_shuffle() {
+        let _env = crate::TEST_ENV.lock().unwrap_or_else(|e| e.into_inner());
+        let tmp = std::env::temp_dir().join(format!("rhr-player-np26-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&tmp);
+        let music = tmp.join("Music");
+        std::env::set_var(realhires::jacket::NO_ANIMATION_ENV, "1");
+        std::env::set_var("REALHIRES_RESULTS", tmp.join("results.sqlite"));
+        std::env::set_var("REALHIRES_SETTINGS", tmp.join("settings.json"));
+        std::env::set_var(musiclib::LIBRARY_ENV, tmp.join("library.sqlite"));
+        std::env::set_var(playerstate::PLAYER_ENV, tmp.join("player.json"));
+        std::env::set_var(crate::audio::BACKEND_ENV, "null");
+        std::env::set_var(realhires::themes::THEMES_ENV, tmp.join("themes.json"));
+        std::env::set_var(realhires::smarttabs::TABS_ENV, tmp.join("tabs"));
+        std::env::set_var(realhires::covers::COVERS_ENV, tmp.join("covers"));
+        let first = song(&music, "Northern Lights", "First Light", "Aurora Fields", "Ambient", 1, 44_100, 20.0);
+        let glacier = song(&music, "Northern Lights", "Glacier Song", "Aurora Fields", "Ambient", 2, 44_100, 20.0);
+        let lines: Vec<String> = (0..12).map(|i| format!("[00:{:02}.00]Line number {i}", 1 + i)).collect();
+        std::fs::write(realhires::lyrics::sidecar(&glacier, ".lrc"), lines.join("\n") + "\n").unwrap();
+        let mut cfg = Settings::default();
+        cfg.library_folders = vec![music.to_string_lossy().into_owned()];
+        realhires::settings::save(&cfg, None).unwrap();
+        let ctx = egui::Context::default();
+        let mut p = Player::new(&ctx, cfg, vec![]);
+        run_until(&ctx, &mut p, "the library index", |p| p.lib.tracks.len() == 2 && p.lib_rx.is_none());
+        let album = vec![first.clone(), glacier.clone()];
+        p.play_list(album.clone(), Some(&glacier), "Northern Lights");
+        run_until(&ctx, &mut p, "playback", |p| p.engine.position().is_some());
+        if p.is_playing() {
+            p.toggle_play();
+        }
+        p.lyrics_button();
+        assert_eq!(p.np_mode(), NpMode::Halves);
+
+        // the current line (Line number 4 at 5.5 s) stands level with the cover's centre
+        p.seek(5.5);
+        for _ in 0..40 {
+            frame(&ctx, &mut p);
+            std::thread::sleep(Duration::from_millis(15)); // the scroll takes 0.35 s
+        }
+        let texts = placed_texts(&ctx, &mut p);
+        let cover = p.np_hits.cover.expect("the cover");
+        let line = texts.iter().find(|t| t.0 == "Line number 4").expect("the current line").1;
+        assert!((line.center().y - cover.center().y).abs() < 10.0, "level with the cover's centre: {line:?} {cover:?}");
+        assert!((p.np_hits.lyrics_mid.unwrap() - cover.center().y).abs() < 1.0);
+
+        // 1j: Lyrics clicked again hides the lyrics; the switch stays above the centred cover
+        // with no segment chosen; clicked again, the lyrics come back
+        let seg = texts.iter().filter(|t| t.0 == "Lyrics" && t.1.top() < 140.0).map(|t| t.1).next().expect("the Lyrics segment");
+        click(&ctx, &mut p, seg.center());
+        assert!(p.lyrics_hidden && p.np_mode() == NpMode::Centred && p.np_switch_value().is_none());
+        let texts = placed_texts(&ctx, &mut p);
+        assert!(texts.iter().any(|t| t.0 == "Up Next"), "the switch stays");
+        let cover = p.np_hits.cover.expect("the cover");
+        let side = p.layout_ui.sidebar_rect.expect("the sidebar").right();
+        assert!((cover.center().x - (side + 1280.0) / 2.0).abs() < 2.0, "in the middle of the page: {cover:?}");
+        let seg2 = texts.iter().filter(|t| t.0 == "Lyrics" && t.1.top() < 140.0).map(|t| t.1).next().expect("the Lyrics segment");
+        assert!(seg2.bottom() < cover.top(), "the switch is above the cover");
+        click(&ctx, &mut p, seg2.center());
+        assert!(!p.lyrics_hidden && p.np_mode() == NpMode::Halves && p.np_switch_value() == Some(NpTab::Lyrics));
+        // Up Next and Details always show their view
+        p.set_np_tab(NpTab::UpNext);
+        p.set_np_tab(NpTab::UpNext);
+        assert!(!p.lyrics_hidden && p.np_tab == NpTab::UpNext);
+        p.set_np_tab(NpTab::Lyrics);
+
+        // 1v: a song without lyrics: the cover in the middle, Get lyrics under the artist
+        p.play_list(album.clone(), Some(&first), "Northern Lights");
+        run_until(&ctx, &mut p, "playback", |p| p.now.as_ref().is_some_and(|n| n.path == first));
+        if p.is_playing() {
+            p.toggle_play();
+        }
+        assert_eq!(p.np_mode(), NpMode::NoLyrics);
+        let texts = placed_texts(&ctx, &mut p);
+        let cover = p.np_hits.cover.expect("the cover");
+        assert!((cover.center().x - (side + 1280.0) / 2.0).abs() < 2.0, "in the middle of the page: {cover:?}");
+        let get = p.np_hits.get_lyrics.expect("Get lyrics");
+        assert!(get.top() > cover.bottom() + 60.0 && (get.center().x - cover.center().x).abs() < 2.0, "under the artist: {get:?}");
+        assert!(p.np_hits.lyrics_rect.is_none() && !texts.iter().any(|t| t.0 == "No lyrics for this song."));
+        assert!(texts.iter().any(|t| t.0 == "Up Next"), "the switch stays");
+        p.toggle_lyrics_wide(); // Lyrics only has no lyrics to fill the page with
+        assert_eq!(p.np_mode(), NpMode::NoLyrics);
+        p.toggle_lyrics_wide();
+
+        // 1x: Shuffle on a page means "Songs in this list", whatever mode was on
+        for mode in ["album", "artist", "genre", "library", "off"] {
+            p.state.shuffle = mode.into();
+            p.shuffle_list(album.clone(), "Northern Lights");
+            assert_eq!(p.state.shuffle, "songs", "after {mode}");
+        }
+        let _ = std::fs::remove_dir_all(&tmp);
+    }
+
     fn click(ctx: &egui::Context, p: &mut Player, at: egui::Pos2) {
         frame_with(ctx, p, vec![egui::Event::PointerMoved(at)]);
         let button = |pressed| egui::Event::PointerButton {
@@ -5709,7 +5830,7 @@ mod tests {
         p.play_list(vec![b1.clone()], None, "All Songs");
         p.show_up_next = true;
         let t = texts(&ctx, &mut p);
-        has(&t, &["この曲には歌詞がありません。", "歌詞を取得", "再生元：すべての曲", "この曲の後に再生する曲はありません。"], "Now Playing");
+        has(&t, &["歌詞を取得", "再生元：すべての曲", "この曲の後に再生する曲はありません。"], "Now Playing");
         p.show_up_next = false;
         // 2.2: Now Playing's switch and its Details, a grouping grid and the Cover window
         p.set_np_tab(NpTab::Details);

@@ -272,8 +272,10 @@ pub fn song_details(t: &Track, album_tracks: usize, comment: &str, verdict: Opti
 }
 
 /// A segmented switch (Now Playing's Lyrics | Up Next | Details): a rounded panel in the LCD
-/// colour, the chosen segment raised in the page colour.  Returns the segment clicked.
-fn segmented<T: Copy + PartialEq>(ui: &mut Ui, pal: &Palette, options: &[(T, &str)], value: T) -> Option<T> {
+/// colour, the chosen segment raised in the page colour (none when `value` is None: 2.6 1j,
+/// the lyrics hidden).  Returns the segment clicked, also the chosen one (Lyrics again hides
+/// or shows the lyrics).
+fn segmented<T: Copy + PartialEq>(ui: &mut Ui, pal: &Palette, options: &[(T, &str)], value: Option<T>) -> Option<T> {
     let font = look::title(13.0);
     // the labels are English, shown in the language in use
     let seg = options.iter().map(|(_, t)| text_width(ui, i18n::tr(t), &font)).fold(0.0, f32::max) + 30.0;
@@ -283,11 +285,13 @@ fn segmented<T: Copy + PartialEq>(ui: &mut Ui, pal: &Palette, options: &[(T, &st
     for (i, (key, text)) in options.iter().enumerate() {
         let r = Rect::from_min_size(pos2(rect.left() + 2.0 + i as f32 * seg, rect.top() + 2.0), vec2(seg, 26.0));
         let resp = ui.interact(r, ui.scope_id().with(("segment", i)), Sense::click());
-        let on = *key == value;
+        let on = Some(*key) == value;
         if on {
             ui.painter().rect_filled(r, CornerRadius::same(7), pal.bg);
         } else if resp.hovered() {
             ui.painter().rect_filled(r, CornerRadius::same(7), pal.hover);
+        }
+        if resp.hovered() {
             ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
         }
         ui.painter().text(r.center(), Align2::CENTER_CENTER, i18n::tr(text), font.clone(), if on { pal.text } else { pal.secondary });
@@ -1452,25 +1456,27 @@ impl Player {
             NpMode::Halves => Some(Rect::from_min_max(area.min, pos2(area.center().x, area.bottom()))),
             _ => Some(area),
         };
-        if mode == NpMode::Instrumental {
-            // the switch stays above the block, so Up Next and Details are at hand
+        if matches!(mode, NpMode::Instrumental | NpMode::NoLyrics | NpMode::Centred) {
+            // the switch stays above the block, so Up Next and Details are at hand (2.6, 1j:
+            // also with the lyrics hidden, then with no segment chosen)
             let top = Rect::from_min_max(area.min, pos2(area.right(), area.top() + 40.0));
+            let value = self.np_switch_value();
             ui.scope_builder(egui::UiBuilder::new().max_rect(top), |ui| {
                 ui.vertical_centered(|ui| {
                     ui.add_space(4.0);
-                    if let Some(tab) = segmented(ui, pal, &NpTab::ALL, self.np_tab) {
+                    if let Some(tab) = segmented(ui, pal, &NpTab::ALL, value) {
                         self.set_np_tab(tab);
                     }
                 });
             });
         }
         if let Some(left) = left {
-            if self.np_left(ui, pal, left, &path, &track, mode == NpMode::Instrumental) {
+            if self.np_left(ui, pal, left, &path, &track, mode) {
                 return; // it opened another page
             }
         }
         if !matches!(mode, NpMode::Halves | NpMode::Wide) {
-            return; // the lyrics are hidden (the Lyrics button), or the song is instrumental: the block only
+            return; // the lyrics are hidden, the song is instrumental or has no lyrics: the block only
         }
         let rrect = if mode == NpMode::Wide {
             area
@@ -1482,7 +1488,7 @@ impl Player {
         ui.scope_builder(egui::UiBuilder::new().max_rect(rrect), |ui| {
             ui.vertical_centered(|ui| {
                 ui.add_space(4.0);
-                if let Some(tab) = segmented(ui, pal, &NpTab::ALL, self.np_tab) {
+                if let Some(tab) = segmented(ui, pal, &NpTab::ALL, Some(self.np_tab)) {
                     self.set_np_tab(tab);
                 }
                 ui.add_space(8.0);
@@ -1499,11 +1505,11 @@ impl Player {
     /// cover block, whose cover turns over to the album's songs (`np_songs`, 2.3; 2.5: the
     /// back of the jacket, `jacket.rs`), with two dots under it that switch between them.
     /// Returns true when a link opened another page.
-    fn np_left(&mut self, ui: &mut Ui, pal: &Palette, left: Rect, path: &str, track: &Track, instrumental: bool) -> bool {
+    fn np_left(&mut self, ui: &mut Ui, pal: &Palette, left: Rect, path: &str, track: &Track, mode: crate::player::NpMode) -> bool {
         let album = self.lib.album_of(path).cloned();
         // 2.5: the album's songs are the back of the jacket, which `np_block()` draws in the
         // cover's own square (`np_jacket()`: the swipe, the turn, the keys)
-        let opened = self.np_block(ui, pal, left, path, track, album.as_ref(), instrumental);
+        let opened = self.np_block(ui, pal, left, path, track, album.as_ref(), mode);
         if opened {
             return true;
         }
@@ -1528,17 +1534,22 @@ impl Player {
         false
     }
 
-    /// The cover with the title and "Artist — Album" under it (and "Instrumental"), one
-    /// block in the middle of `left`.  Returns true when a link opened another page.
+    /// The cover with the title and "Artist — Album" under it (and "Instrumental", or for a
+    /// song without lyrics a Get lyrics button: 2.6 1v), one block in the middle of `left`.
+    /// Returns true when a link opened another page.
     #[allow(clippy::too_many_arguments)]
-    fn np_block(&mut self, ui: &mut Ui, pal: &Palette, left: Rect, path: &str, track: &Track, album: Option<&Album>, instrumental: bool) -> bool {
+    fn np_block(&mut self, ui: &mut Ui, pal: &Palette, left: Rect, path: &str, track: &Track, album: Option<&Album>, mode: crate::player::NpMode) -> bool {
+        use crate::player::NpMode;
+        let instrumental = mode == NpMode::Instrumental;
+        let nolyrics = mode == NpMode::NoLyrics;
         let has_album = album.is_some();
         let key = track.song().album_key();
         let paths: Vec<String> = album.map(|a| a.tracks.iter().map(|t| t.path.clone()).collect()).unwrap_or_else(|| vec![path.to_string()]);
         let tex = self.covers.get_large(&key, &paths);
         // the block: the cover, the title and "Artist — Album" (80 px, and "Instrumental"), in the middle of `left`
-        let text_h = if instrumental { 106.0 } else { 80.0 };
-        let top = if instrumental { 44.0 } else { 0.0 }; // below the switch
+        let text_h = 80.0 + if instrumental { 26.0 } else { 0.0 } + if nolyrics { 40.0 } else { 0.0 };
+        // below the switch (2.6: also with the lyrics hidden or none)
+        let top = if matches!(mode, NpMode::Instrumental | NpMode::NoLyrics | NpMode::Centred) { 44.0 } else { 0.0 };
         let room = Rect::from_min_max(pos2(left.left(), left.top() + top), left.max);
         let size = (room.width() - 80.0).min(room.height() - 80.0 - text_h).clamp(120.0, 480.0);
         let crect = Rect::from_min_size(pos2(room.center().x - size / 2.0, room.center().y - (size + text_h) / 2.0), vec2(size, size));
@@ -1558,6 +1569,23 @@ impl Player {
         if instrumental {
             let r = ui.painter().text(pos2(left.center().x, crect.bottom() + 86.0), Align2::CENTER_CENTER, tr!("Instrumental"), look::text(14.0), pal.secondary);
             self.np_hits.instrumental = Some(r);
+        }
+        if nolyrics {
+            // 2.6 (1v): Get lyrics under the artist, instead of an empty lyrics column
+            let label = tr!("Get lyrics");
+            let w = text_width(ui, label, &look::title(13.0)) + 60.0;
+            let r = Rect::from_center_size(pos2(left.center().x, crect.bottom() + 96.0), vec2(w, 32.0));
+            let mut got = false;
+            ui.scope_builder(egui::UiBuilder::new().max_rect(r.expand(4.0)), |ui| {
+                ui.vertical_centered(|ui| {
+                    let b = pill(ui, pal, Icon::Lyrics, label);
+                    self.np_hits.get_lyrics = Some(b.rect);
+                    got = b.clicked();
+                });
+            });
+            if got {
+                self.get_lyrics(vec![path.to_string()]);
+            }
         }
         match clicked {
             Some(Link::Artist(name)) => {
@@ -1629,10 +1657,33 @@ impl Player {
         let back = std::mem::take(&mut self.lyrics_back);
         let mut cur_in_view = None;
         let mut cur_line = None;
+        // 2.6 (1j): the current line is kept level with the cover's centre beside it (the middle
+        // of the page with Lyrics only), never closer than a line to the top or bottom; the first
+        // line starts there, so the lines sit lower before the song reaches them
+        let synced = matches!(lyrics, ShownLyrics::Synced(_));
+        let h = lrect.height();
+        let line_h = ui.painter().layout_no_wrap("Ag".to_string(), font.clone(), pal.text).size().y;
+        let mid = match self.np_hits.cover {
+            Some(c) if !wide => c.center().y - lrect.top(),
+            _ if wide => h / 2.0,
+            _ => h / 3.0,
+        }
+        .clamp(line_h, (h - line_h).max(line_h));
+        self.np_hits.lyrics_mid = Some(lrect.top() + mid);
+        // the cover moved (the window was resized): the current line follows its centre
+        let mid_id = ui.scope_id().with("lyrics-mid");
+        let before = ui.ctx().data(|d| d.get_temp::<f32>(mid_id));
+        if before.is_some_and(|b| (b - mid).abs() > 1.0) && !self.lyrics_away {
+            self.lyrics_line = None;
+        }
+        ui.ctx().data_mut(|d| d.insert_temp(mid_id, mid));
+        // Align::Center puts a rect's centre in the middle of the view: shifted by this, the
+        // line's centre lands at `mid`
+        let shift = vec2(0.0, h / 2.0 - mid);
         egui::ScrollArea::vertical().id_salt("lyrics").auto_shrink([false, false]).show(ui, |ui| {
             // Lyrics only: each line centred on the page
             ui.with_layout(Layout::top_down(halign), |ui| {
-                ui.add_space(if matches!(lyrics, ShownLyrics::Synced(_)) { lrect.height() * 0.3 } else { 6.0 });
+                ui.add_space(if synced { (mid - line_h / 2.0).max(6.0) } else { 6.0 });
                 match &lyrics {
                     ShownLyrics::Synced(lines) => {
                         let cur = lines.iter().rposition(|(ms, _)| *ms <= pos_ms);
@@ -1653,11 +1704,11 @@ impl Player {
                             if i == seen {
                                 cur_in_view = Some(ui.clip_rect().contains_rect(resp.rect));
                                 if back {
-                                    resp.scroll_to_me_animation(Some(Align::Center), egui::style::ScrollAnimation::none());
+                                    ui.scroll_to_rect_animation(resp.rect.translate(shift), Some(Align::Center), egui::style::ScrollAnimation::none());
                                 }
                             }
                             if is_cur && !back && !self.lyrics_away && self.lyrics_line != Some(i) {
-                                resp.scroll_to_me_animation(Some(Align::Center), egui::style::ScrollAnimation::duration(0.35));
+                                ui.scroll_to_rect_animation(resp.rect.translate(shift), Some(Align::Center), egui::style::ScrollAnimation::duration(0.35));
                             }
                         }
                     }
@@ -1668,7 +1719,7 @@ impl Player {
                         ui.label(RichText::new(tr!("This song is instrumental.")).font(plain_font.clone()).color(pal.secondary));
                     }
                 }
-                ui.add_space(lrect.height() * 0.5);
+                ui.add_space(if synced { (h - mid).max(0.0) } else { h * 0.5 });
             });
         });
         if matches!(lyrics, ShownLyrics::Synced(_)) {
