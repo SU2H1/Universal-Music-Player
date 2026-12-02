@@ -2151,3 +2151,36 @@ Settings → About gets Show Log… (a window that shows the log as it grows, li
 the last errors), so the user can paste it into an issue. Error messages in the app (1z, the lyrics and fix windows,
 the Quality Check page) link to their entry. The command-line tool keeps printing to the terminal and gains
 `--log FILE`. In both apps, with the same file format, and tests that a failure is logged with its whole text.
+
+### 13. Likes, playlists and history travel with a library on a USB drive
+
+"Currently if songs are on usb and you change laptops/pc, there's no data on liked songs/playlist etc, make it so
+they are transferred" (2026-12-02). Today everything the player learns about the songs lives on the computer, in the
+data folder (`store.data_dir()`: `player.json` with likes, dislikes, playlists, colour labels and the last song;
+`library.sqlite` with the play history, moods, loudness and the MusicBrainz log; `results.sqlite`), and songs are
+known by their full path (`E:\Music\…`). On another computer the drive gets another letter or mount point
+(`F:\`, `/media/usb/…`) and the data folder is empty, so nothing comes along. From now on:
+
+- **The library's data lives with the library.** Each library folder gets a small hidden folder of its own
+  (`.universal-music-player/` at the folder's top, with a file in the format both apps share) holding the likes,
+  dislikes, playlists, colour labels, play history, moods, loudness measurements and the Quality Check results of its
+  songs, with every path relative to that folder. The app writes it as it changes (through a temporary file, as
+  elsewhere) and also keeps its own copy in the data folder, so nothing is lost when the drive is unplugged. A
+  setting (Library, on by default) turns it off, and a drive that cannot be written to is used read-only.
+- **The same songs on another drive letter or computer are recognised.** A song is matched by its path inside the
+  library folder, and when that fails by the fingerprint the saved results already use (size, and the first and last
+  64 KB: `store.fingerprint()`), so `E:\Music` today and `F:\Music` or `/media/usb/Music` tomorrow are the same
+  library, also on the same computer when Windows hands out another letter.
+- **Adding the folder on another computer brings the data in.** When a library folder with that data is added (or
+  plugged in again), the app says what it found ("This library has 230 liked songs, 12 playlists and 1,840 plays from
+  another computer") and merges it: likes and dislikes as a union (a song liked on one and disliked on the other asks),
+  playlists by name (the same name with other songs asks: merge, keep both, or keep this computer's), the play history
+  by time without doubles, colour labels where this computer has none. Settings that belong to the computer (sound
+  device, layout, theme, EQ) are not carried by the library.
+- **Export and import without a drive.** Settings → Library gets Export My Data… and Import My Data… (one file with
+  likes, playlists, history, labels, EQ presets, themes, tabs, components, the layout and the settings), for moving to
+  a new computer or keeping a backup.
+
+Both apps read and write the same files, with vectors for the format and the merge rules, and tests with a library
+that moves from one path to another and from one data folder to another. To settle while building: the file format
+(one SQLite file or JSON), and what to do when two computers changed the same playlist while apart.

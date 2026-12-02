@@ -68,6 +68,7 @@ day), L (several days), XL (a project of its own).
 | 22 | 5 Full ReplayGain (scanner that writes tags) | M | |
 | 23 | 7 Equalizer chosen by the output device | M | 1e (per-song EQ wins) |
 | 24 | 11 Every Noise at Once genre map in For You | L | 1d |
+| 24b | 13 Likes, playlists and history travel with a library on a USB drive (and Export/Import My Data) | L | 1aa |
 | 25 | 3 Ripping CDs and converting; 4 every encoder | XL | |
 | 26 | 8 Profiles sharing one library | L | |
 | 27 | 6 Open component architecture with an add-on browser | XL | |
@@ -160,6 +161,7 @@ Paths are relative to the repository. "Tk" is the Python app, "egui" the Rust ap
   touch friendly design"), signed APKs from CI.
 - **10 Network**: UPnP/DLNA is the default choice; AirPlay or Chromecast only if the user asks. Off by default,
   local network only, pairing before remote control.
+- **13 Portable library data**: `realhires/playerstate.py` (player.json), `realhires/musiclib.py` (`library.sqlite`, the `plays`, `moods`, `loudness`, `musicbrainz` tables, `rename_path()`), `realhires/store.py` (`fingerprint()`, `results.sqlite`), `settings.library_folders`, and their Rust twins; a new core module for the library's own data file and the merge rules, with vectors.
 - **11 Every Noise at Once**: the data (6,291 genres, positions and colours) is bundled; the owner decided so
   (no licence stated on the site); credit it. Core `realhires/recommend.py` / `recommend.rs`, vectors
   `python_recommend.json` (`gen_recommend_vectors.py`); results deterministic and equal in both versions.
