@@ -97,5 +97,23 @@
     ],
     "detection": "Trojan:Script/Wacatac.B!ml",
     "note": "this disk image holds exactly the same 10 files as `UniversalMusicPlayer-Rust-2.3.0-macos-arm64.zip` (every file has the same SHA-256), plus the usual shortcut to the Applications folder, and no engine flags that .zip. Only Microsoft's machine-learning heuristic (the `!ml` in the name) flags the disk image itself, so this is a false positive on the .dmg container, not on the program; the same happened to earlier disk images (Real-Hi-Res 1.10.0 to 1.12.1, Universal Music Player 2.0.0). If you prefer, download the .zip, which holds the same app."
+  },
+  "3e170e37a890e498d168598f3c799a41fc83286bf16c9657beca5870dbdaa201": {
+    "file": "UniversalMusicPlayer-2.5.0-macos-arm64.dmg",
+    "date": "2026-12-01",
+    "engines": [
+      "Microsoft"
+    ],
+    "detection": "Trojan:Script/Wacatac.B!ml",
+    "note": "this disk image holds exactly the same 443 files as `UniversalMusicPlayer-2.5.0-macos-arm64.zip` (every file has the same SHA-256) and the same 28 links, plus the usual shortcut to the Applications folder, and no engine flags that .zip. Only Microsoft's machine-learning heuristic (the `!ml` in the name) flags the disk image itself, so this is a false positive on the .dmg container, not on the program; the same happened to earlier disk images (Real-Hi-Res 1.10.0 to 1.12.1, Universal Music Player 2.0.0 to 2.3.0). If you prefer, download the .zip, which holds the same app."
+  },
+  "803bf85f54e9825c093b3d01123f7efaa0160b266cde7cc81e719eb5e1e78304": {
+    "file": "UniversalMusicPlayer-Rust-2.5.0-macos-x86_64.dmg",
+    "date": "2026-12-01",
+    "engines": [
+      "Microsoft"
+    ],
+    "detection": "Trojan:Script/Wacatac.B!ml",
+    "note": "this disk image holds exactly the same 10 files as `UniversalMusicPlayer-Rust-2.5.0-macos-x86_64.zip` (every file has the same SHA-256), plus the usual shortcut to the Applications folder, and no engine flags that .zip. Only Microsoft's machine-learning heuristic (the `!ml` in the name) flags the disk image itself, so this is a false positive on the .dmg container, not on the program; the same happened to earlier disk images (Real-Hi-Res 1.10.0 to 1.12.1, Universal Music Player 2.0.0 to 2.3.0). If you prefer, download the .zip, which holds the same app."
   }
 }

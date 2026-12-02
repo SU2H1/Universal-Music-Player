@@ -561,6 +561,10 @@ python3 -m pytest -q
 
 The Rust version has its own tests, including one that drives the whole desktop app without a screen, which run with `cargo test` in the `rust` folder. Once it is built (`cargo build --release`), `python3 -m pytest -q` also runs the comparison of the two versions in `tests/test_rust_parity.py`.
 
+### Working on the code with Claude on GitHub
+
+[`.github/workflows/claude.yml`](.github/workflows/claude.yml) runs Claude Code on GitHub Actions, billed to an Anthropic API key rather than to a Claude subscription. To use it, put the key under Settings → Secrets and variables → Actions as `ANTHROPIC_API_KEY` and keep the Claude GitHub App installed on the repository. Then write `@claude` followed by what you want in an issue, a comment on an issue or pull request, or a pull request review. On a pull request Claude commits to that pull request's branch; on an issue it works on a new branch and links it so that you can open the pull request. Only people with write access to the repository can start a run. Each run installs what the tests need (FFmpeg, Python with NumPy and miniaudio, Rust), uses Claude Opus 5.5, and stops after 300 turns or about five and a half hours. You pay for the API tokens it uses and for the GitHub Actions minutes; a spending limit can be set in the Anthropic Console.
+
 ### Building the packages and publishing a release
 
 The release packages are built by GitHub Actions ([`.github/workflows/build.yml`](.github/workflows/build.yml)) in six jobs: Windows x64, macOS Apple Silicon, macOS Intel, Linux x64 and Linux ARM64. The Linux jobs run inside an AlmaLinux 8 container so that the packages only need glibc 2.28. Every job runs [`packaging/ci_build.sh`](packaging/ci_build.sh), which goes through the following steps in order:
