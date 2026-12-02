@@ -731,6 +731,8 @@ pub struct Player {
     pub genre_drag: crate::genredrag::GenreDrag,
     /// Previous, Play/Pause and Next on the Windows taskbar (2.5; main.rs attaches it)
     pub taskbar: crate::taskbar::Taskbar,
+    /// 2.6 (1w): the pointer hidden on Now Playing when the mouse rests (pointer.rs)
+    pub pointer: crate::pointer::PointerIdle,
     /// the sort of album pages (None: track order) and the album it is for
     pub album_sort: Option<(SongCol, bool)>,
     album_sort_for: String,
@@ -925,6 +927,7 @@ impl Player {
             group_select_mode: false,
             genre_drag: Default::default(),
             taskbar: Default::default(),
+            pointer: Default::default(),
             album_sort: None,
             album_sort_for: String::new(),
             list_cache: HashMap::new(),
@@ -2582,6 +2585,7 @@ impl Player {
             }
         });
         self.windows(&ctx, &pal);
+        self.pointer_tick(&ctx); // 2.6 (1w): last, after everything that sets a cursor
         if self.is_playing() {
             ctx.request_repaint_after(Duration::from_millis(if self.page == Page::NowPlaying { 50 } else { 200 }));
         } else if self.engine.regain_pending() || self.engine.retake_pending() || self.engine.restart_pending() {
@@ -4379,6 +4383,189 @@ mod tests {
         p.on_exit();
         drop(p);
         realhires::i18n::set_thread_language("en");
+        let _ = std::fs::remove_dir_all(&tmp);
+    }
+
+    /// 2.6, 1w: on Now Playing, in every layout, the pointer is hidden once it has rested for
+    /// 3 seconds over the window (with a repaint asked for at that mark), and a movement, a
+    /// key, a scroll or a click shows it again at once, a link with its hand.  It is never
+    /// hidden on another page, while a menu, a window or a tooltip is open, while a button is
+    /// held, or with the pointer outside the window.  The frames carry their own time.
+    /// `tests/test_pointer_26.py` checks the Tk app.
+    #[test]
+    fn pointer_26_hidden_on_now_playing_when_the_mouse_rests() {
+        let _env = crate::TEST_ENV.lock().unwrap_or_else(|e| e.into_inner());
+        let tmp = std::env::temp_dir().join(format!("rhr-player-pointer26-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&tmp);
+        let music = tmp.join("Music");
+        std::env::set_var(realhires::jacket::NO_ANIMATION_ENV, "1");
+        std::env::set_var("REALHIRES_RESULTS", tmp.join("results.sqlite"));
+        std::env::set_var("REALHIRES_SETTINGS", tmp.join("settings.json"));
+        std::env::set_var(musiclib::LIBRARY_ENV, tmp.join("library.sqlite"));
+        std::env::set_var(playerstate::PLAYER_ENV, tmp.join("player.json"));
+        std::env::set_var(crate::audio::BACKEND_ENV, "null");
+        std::env::set_var(realhires::themes::THEMES_ENV, tmp.join("themes.json"));
+        std::env::set_var(realhires::smarttabs::TABS_ENV, tmp.join("tabs"));
+        std::env::set_var(realhires::covers::COVERS_ENV, tmp.join("covers"));
+        let first = song(&music, "Northern Lights", "First Light", "Aurora Fields", "Ambient", 1, 44_100, 20.0);
+        let glacier = song(&music, "Northern Lights", "Glacier Song", "Aurora Fields", "Ambient", 2, 44_100, 20.0);
+        let midnight = song(&music, "Northern Lights", "Midnight Sun", "Aurora Fields", "Ambient", 3, 44_100, 20.0);
+        std::fs::write(realhires::lyrics::sidecar(&glacier, ".lrc"), "[00:01.00]Line one\n[00:03.00]Line two\n").unwrap();
+        std::fs::write(realhires::lyrics::sidecar(&midnight, ".lrc"), "[au: instrumental]\n").unwrap();
+        let mut cfg = Settings::default();
+        cfg.library_folders = vec![music.to_string_lossy().into_owned()];
+        realhires::settings::save(&cfg, None).unwrap();
+        let ctx = egui::Context::default();
+        let mut p = Player::new(&ctx, cfg, vec![]);
+        run_until(&ctx, &mut p, "the library index", |p| p.lib.tracks.len() == 3 && p.lib_rx.is_none());
+        let album = vec![first.clone(), glacier.clone(), midnight.clone()];
+        let play = |p: &mut Player, path: &str| {
+            p.play_list(album.clone(), Some(path), "Northern Lights");
+            run_until(&ctx, p, "playback", |p| p.now.as_ref().is_some_and(|n| n.path == path) && p.engine.position().is_some());
+            if p.is_playing() {
+                p.toggle_play();
+            }
+        };
+        const NONE: egui::CursorIcon = egui::CursorIcon::None;
+        let screen = Rect::from_min_size(pos2(0.0, 0.0), vec2(1280.0, 840.0));
+        let mut t = 0.0f64;
+        // one frame `dt` seconds after the last, with these events: the cursor it shows and
+        // the repaint it asks for
+        let mut step = |p: &mut Player, dt: f64, events: Vec<egui::Event>| {
+            t = t.max(ctx.input(|i| i.time)) + dt;
+            let raw = egui::RawInput { screen_rect: Some(screen), time: Some(t), events, ..Default::default() };
+            let out = ctx.run_ui(raw, |ui| p.ui(ui));
+            let cursor = out.platform_output.cursor_icon;
+            let repaint = out.viewport_output.get(&egui::ViewportId::ROOT).map_or(Duration::MAX, |v| v.repaint_delay);
+            out.drop_without_applying_deltas();
+            (cursor, repaint)
+        };
+        let moved = |at: egui::Pos2| vec![egui::Event::PointerMoved(at)];
+        // not before the 3-second mark, at it
+        macro_rules! hides {
+            ($what:expr) => {{
+                let (c, repaint) = step(&mut p, 2.9, vec![]);
+                assert!(c != NONE && !p.pointer.hidden, "{}: not before 3 s", $what);
+                assert!(repaint <= Duration::from_millis(101), "{}: a repaint at the 3-second mark, not {repaint:?}", $what);
+                let (c, _) = step(&mut p, 0.15, vec![]);
+                assert!(c == NONE && p.pointer.hidden, "{}: hidden at 3 s", $what);
+            }};
+        }
+
+        p.lyrics_button(); // Now Playing with the lyrics
+        play(&mut p, &glacier);
+        assert_eq!((p.page.clone(), p.np_mode()), (Page::NowPlaying, NpMode::Halves));
+        step(&mut p, 0.1, vec![]);
+        let cover = p.np_hits.cover.expect("the cover").center();
+        let (c, _) = step(&mut p, 0.1, moved(cover));
+        assert_eq!(c, egui::CursorIcon::PointingHand, "the cover is a link");
+        step(&mut p, 0.1, vec![]); // (the frame after a movement is asked for at once)
+        let (c, repaint) = step(&mut p, 0.9, vec![]);
+        assert!(c != NONE && repaint > Duration::from_millis(1900) && repaint <= Duration::from_millis(2001), "a repaint asked for at the 3-second mark: {repaint:?}");
+        step(&mut p, 0.1, moved(cover + vec2(1.0, 0.0)));
+        hides!("the two halves, on the cover");
+        assert_eq!(step(&mut p, 5.0, vec![]).0, NONE, "every frame while the mouse rests");
+        let (c, _) = step(&mut p, 0.1, moved(cover + vec2(2.0, 0.0)));
+        assert!(c == egui::CursorIcon::PointingHand && !p.pointer.hidden, "a movement shows it at once, with the link's hand");
+
+        // a key, a scroll and a click show it at once; never while a button is held
+        hides!("before a key");
+        let key = egui::Event::Key { key: egui::Key::A, physical_key: None, pressed: true, repeat: false, modifiers: Default::default() };
+        assert!(step(&mut p, 0.1, vec![key]).0 != NONE && !p.pointer.hidden, "a key");
+        hides!("before a scroll");
+        let wheel = egui::Event::MouseWheel { unit: egui::MouseWheelUnit::Line, delta: vec2(0.0, -1.0), phase: egui::TouchPhase::Move, source: egui::MouseWheelSource::Wheel, modifiers: Default::default() };
+        assert!(step(&mut p, 0.1, vec![wheel]).0 != NONE && !p.pointer.hidden, "a scroll");
+        let spot = pos2(5.0, 835.0); // the sidebar's empty corner
+        let press = |down| egui::Event::PointerButton { pos: spot, button: egui::PointerButton::Primary, pressed: down, modifiers: Default::default() };
+        step(&mut p, 0.1, moved(spot));
+        hides!("before a click");
+        assert!(step(&mut p, 0.1, vec![press(true)]).0 != NONE && !p.pointer.hidden, "a press");
+        assert!(step(&mut p, 10.0, vec![]).0 != NONE && !p.pointer.hidden, "never while a button is held");
+        assert!(step(&mut p, 0.1, vec![press(false)]).0 != NONE);
+        hides!("after the release");
+
+        // every layout of Now Playing
+        let mut x = 0.0;
+        macro_rules! in_layout {
+            ($what:expr, $mode:expr) => {{
+                assert_eq!(p.np_mode(), $mode, "{}", $what);
+                x += 3.0;
+                assert!(step(&mut p, 0.1, moved(cover + vec2(x, 0.0))).0 != NONE, "{}: shown after a move", $what);
+                hides!($what);
+                assert!(step(&mut p, 0.1, moved(cover + vec2(x, 1.0))).0 != NONE, "{}: a movement shows it", $what);
+            }};
+        }
+        in_layout!("the two halves", NpMode::Halves);
+        p.toggle_lyrics_wide();
+        in_layout!("Lyrics only", NpMode::Wide);
+        p.toggle_lyrics_wide();
+        p.lyrics_button(); // Lyrics again: the lyrics hidden, the cover centred
+        in_layout!("the lyrics hidden", NpMode::Centred);
+        p.lyrics_button();
+        p.set_np_tab(NpTab::UpNext);
+        in_layout!("Up Next", NpMode::Halves);
+        p.set_np_tab(NpTab::Details);
+        in_layout!("Details", NpMode::Halves);
+        p.set_np_tab(NpTab::Lyrics);
+        play(&mut p, &midnight);
+        in_layout!("an instrumental song", NpMode::Instrumental);
+        play(&mut p, &first);
+        in_layout!("a song without lyrics", NpMode::NoLyrics);
+        play(&mut p, &glacier);
+        step(&mut p, 0.1, moved(cover));
+
+        // never on another page: leaving Now Playing shows it at once
+        hides!("before leaving");
+        p.go(Page::AllSongs);
+        assert!(step(&mut p, 0.1, vec![]).0 != NONE && !p.pointer.hidden, "another page shows it");
+        assert!(step(&mut p, 10.0, vec![]).0 != NONE && !p.pointer.hidden, "never on another page");
+        p.go(Page::NowPlaying);
+        step(&mut p, 0.1, moved(cover));
+
+        // never with the pointer outside the window
+        assert!(step(&mut p, 0.1, vec![egui::Event::PointerGone]).0 != NONE);
+        assert!(step(&mut p, 10.0, vec![]).0 != NONE && !p.pointer.hidden, "not over the window");
+        step(&mut p, 0.1, moved(cover));
+        hides!("back over the window");
+
+        // never while a menu is open (the cover's)
+        right_click(&ctx, &mut p, cover);
+        assert!(egui::Popup::is_any_open(&ctx), "the cover's menu");
+        assert!(step(&mut p, 10.0, vec![]).0 != NONE && !p.pointer.hidden, "never while a menu is open");
+        let esc = egui::Event::Key { key: egui::Key::Escape, physical_key: None, pressed: true, repeat: false, modifiers: Default::default() };
+        step(&mut p, 0.1, vec![esc]);
+        step(&mut p, 0.1, moved(cover + vec2(1.0, 1.0)));
+        assert!(!egui::Popup::is_any_open(&ctx), "the menu closed");
+        hides!("after the menu");
+
+        // never while a window is open; one opening shows it
+        step(&mut p, 0.1, moved(cover));
+        p.open_info();
+        assert!(step(&mut p, 10.0, vec![]).0 != NONE && !p.pointer.hidden, "never while Playback info is open");
+        p.info = None;
+        hides!("after Playback info");
+        p.eq_open = true;
+        assert!(step(&mut p, 0.1, vec![]).0 != NONE && !p.pointer.hidden, "the Equalizer opening shows it");
+        p.eq_open = false;
+        step(&mut p, 0.1, vec![]);
+
+        // never while a tooltip is open (A+'s)
+        assert_eq!(p.np_mode(), NpMode::Halves);
+        let bigger = p.np_hits.size_buttons[1].center();
+        step(&mut p, 0.1, moved(bigger));
+        for _ in 0..12 {
+            step(&mut p, 0.1, vec![]);
+        }
+        let tooltip = || ctx.memory(|m| m.areas().visible_layer_ids().iter().any(|l| l.order == egui::Order::Tooltip));
+        assert!(tooltip(), "A+'s tooltip");
+        assert!(step(&mut p, 10.0, vec![]).0 != NONE && !p.pointer.hidden, "never while a tooltip is open");
+        step(&mut p, 0.1, moved(cover));
+        step(&mut p, 0.1, moved(cover + vec2(1.0, 1.0)));
+        assert!(!tooltip(), "the tooltip closed");
+        hides!("the tooltip closed");
+
+        p.on_exit();
+        drop(p);
         let _ = std::fs::remove_dir_all(&tmp);
     }
 

@@ -59,6 +59,7 @@ from .player_audio import AudioMixin  # noqa: E402  (2.5)
 from .player_dsp import DspMixin  # noqa: E402  (2.5: the DSP chain and the DSP Manager)
 from . import vsthost  # noqa: E402  (2.5: VST is a trademark…, in About)
 from .player_layout import GRIP, LayoutMixin  # noqa: E402  (2.5: a layout of your own)
+from .player_pointer import PointerHider  # noqa: E402  (2.6: the pointer hides on Now Playing)
 from . import layout as layout_mod  # noqa: E402
 from . import musicbrainz
 from .playqueue import REPEAT_LABELS, REPEAT_MODES, SHUFFLE_LABELS, SHUFFLE_MODES, PlayQueue, SplitMix64
@@ -801,6 +802,7 @@ class PlayerApp(TabsMixin, PlacesMixin, MoodsMixin, ForYouMixin, JacketMixin, Au
         self._build_popups()
         root.protocol("WM_DELETE_WINDOW", self.quit)
         self._bind_keys()
+        self.pointer = PointerHider(self)  # 2.6 (1w): the pointer hides on Now Playing when the mouse rests
         self._mac_app_menu()
         try:
             self.set_tracks(self.lib.tracks())
@@ -999,6 +1001,8 @@ class PlayerApp(TabsMixin, PlacesMixin, MoodsMixin, ForYouMixin, JacketMixin, Au
             self.sidebar.select(side if side in Sidebar.PAGES else None)
         self.remember_page(name)  # 2.5: the page open last (a start page of the layout)
         self.bar.update_controls()
+        if getattr(self, "pointer", None) is not None:
+            self.pointer.tick()  # 2.6 (1w): never hidden on another page
 
     def _page_args(self) -> dict:
         p = self.pages.get(self.page_name)
@@ -2488,6 +2492,7 @@ class PlayerApp(TabsMixin, PlacesMixin, MoodsMixin, ForYouMixin, JacketMixin, Au
                 self._listen_tick(pos)
             if self.page_name == "nowplaying":
                 self.pages["nowplaying"].update_position(pos)
+            self.pointer.tick()  # 2.6 (1w): hidden after 3 s of rest on Now Playing
             if self.info_window is not None and time.monotonic() - self._info_time > 1.0:
                 self._info_time = time.monotonic()
                 if self.info_window.win.winfo_exists():

@@ -5,7 +5,7 @@ This file is for whoever builds the 2.6 items, above all Claude Code started by 
 Everything the user said is in `docs/player-spec.md`, section "2.6" (each item quotes the user and records the
 answers they gave); this file says how to work on the items, where the code is, what each one depends on and how
 to know it is done. The checklist the user follows is issue #13; the spec lives on the branch
-`claude/tender-volta-n6x67y-2.6` (pull request #14). 1j, 1v and 1x were built and released in 2.5.1 (2026-12-02), and 1c is built for 2.6 (not released yet); nothing else has been built yet.
+`claude/tender-volta-n6x67y-2.6` (pull request #14). 1j, 1v and 1x were built and released in 2.5.1 (2026-12-02), and 1c and 1w are built for 2.6 (not released yet); nothing else has been built yet.
 
 ## How to work on an item
 
@@ -41,7 +41,7 @@ day), L (several days), XL (a project of its own).
 | 1 | 1j Lyrics tab hides the lyrics; current line level with the cover's centre (done in 2.5.1) | S | |
 | 2 | 1v A song without lyrics gets the centred cover (done in 2.5.1) | S | 1j |
 | 3 | 1c Play and Shuffle text centred (done for 2.6) | S | |
-| 3b | 1w Hiding the pointer on Now Playing when the mouse rests | S | |
+| 3b | 1w Hiding the pointer on Now Playing when the mouse rests (done for 2.6) | S | |
 | 3c | 1x The newest shuffle choice wins (done in 2.5.1) | S | |
 | 3d | 12 An error log (Show Log…, Copy Diagnostic Information) | M | |
 | 3e | 1z A playback error says what went wrong in a sentence | S–M | 12 |
@@ -122,7 +122,7 @@ Paths are relative to the repository. "Tk" is the Python app, "egui" the Rust ap
   `NowPlayingPage.mode()` and `LyricsView._line_target()` (`player_pages.py`); egui `Player::set_np_tab()`,
   `lyrics_button()`, `np_mode()` (`player.rs`) and the lyrics view in `pages.rs`. The cause of 1j is known:
   `set_np_tab()` always sets `lyrics_hidden` to false.
-- **1w Hiding the pointer**: Tk `NowPlayingPage` (`player_pages.py`, its `<Motion>` bindings and an `after()` timer; restore each widget's own `cursor`), egui the Now Playing page in `pages.rs` / `player.rs` (`ui.ctx().set_cursor_icon(egui::CursorIcon::None)`, `request_repaint_after`).
+- **1w Hiding the pointer** (done for 2.6): Tk `realhires/player_pointer.py` (`PointerHider`, ticked by `PlayerApp._tick()` and `show_page()`; it restores each widget's own `cursor`), egui `rust/crates/gui/src/pointer.rs` (`Player::pointer_tick()` at the end of `Player::ui()`: `set_cursor_icon(egui::CursorIcon::None)`, `request_repaint_after`); tests `tests/test_pointer_26.py` and `player::tests::pointer_26_hidden_on_now_playing_when_the_mouse_rests`.
 - **1x Shuffle**: Tk `PlayerApp.play_list(shuffle=True)` and `set_shuffle()` (`player_gui.py`), the shuffle menu (`shuffle_menu()`, `shuffle_popup`); egui `Player::shuffle_list()` and `set_shuffle()` (`player.rs`) and the shuffle menu; core `PlayQueue.set_shuffle()` / `_rebuild()` (`playqueue.py`, `playqueue.rs`).
 - **1y Lyrics while scanning**: egui `App::download_lyrics_now()`, `scan_lyrics_busy()`, `scan_lyrics_counts` (`rust/crates/gui/src/app.rs`), the worker in `work.rs`; Tk `gui.py` (`_lyrics_while_scanning`, `download_lyrics()`).
 - **1z Playback errors**: egui `audio.rs` (the decoder's stderr, about line 956–1057), the LCD in `player.rs`; Tk `realhires/player.py` (the decoder's errors) and the LCD in `player_gui.py`.

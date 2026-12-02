@@ -2018,6 +2018,27 @@ nor on any other page. Tk: the cursor `none` on the window and its widgets, rest
 scheduled for the 3-second mark. In both apps, with a test that the pointer hides after the wait and comes back on a
 move.
 
+Settled while building (for 2.6, 2026-12-02): the wait is measured from the last movement, click, scroll or key
+anywhere in the main window, and the pointer is hidden over the whole window (the sidebar and the playback bar too)
+while Now Playing is shown. Tk: a module of its own, `realhires/player_pointer.py` (`PointerHider`,
+`PlayerApp.pointer`), rather than `NowPlayingPage`'s `<Motion>` bindings, since a key or a click anywhere in the
+window must show the pointer. Input is seen through the "all" bind tag; while the pointer is hidden every widget of
+the window also gets a bind tag of its own first, because the window's Space and arrow bindings end the event with
+"break" before "all" sees it. Hiding gives the window and every widget with a cursor of its own the cursor `none` (the
+others take their parent's); showing gives each its own back unless it changed meanwhile, so the cover and the buttons
+keep their hand. The 3-second mark is checked by the player's 100 ms tick and by `show_page()`. Open windows and
+tooltips are Tk's mapped toplevels (`wm stackorder`), a menu posted on X11 holds a grab, and on Windows and macOS,
+where `tk_popup()` returns only when its menu closes, the calls under way are counted (`count_popups()` wraps
+`tk.Menu.tk_popup`, as `guard_timers()` wraps `destroy`). egui: `rust/crates/gui/src/pointer.rs` (`PointerIdle`,
+`Player::pointer_tick()` at the end of every frame, after everything that sets a cursor); a movement is a change of
+the pointer's position, an open window, menu or tooltip is a visible layer of egui's Middle, Foreground or Tooltip
+order (or `Popup::is_any_open()`), and the time is egui's. Tests: `tests/test_pointer_26.py` (every layout, Space, a
+click, a scroll, another page, a held button, Playback info and the Equalizer, a tooltip, the cover's menu on X11, and
+the real 3-second wait) and Rust `player::tests::pointer_26_hidden_on_now_playing_when_the_mouse_rests` (the same with
+frames carrying their own time, the pointer leaving the window, and the repaint asked for at the mark). Not verified
+here: how Windows and macOS show the cursor `none` and egui's `CursorIcon::None` (CI runs the tests there, but no one
+looks at the screen).
+
 ### 1x. The newest shuffle choice wins
 
 "With current set up if user has selected shuffle artist and selects shuffle album, newest selection does not

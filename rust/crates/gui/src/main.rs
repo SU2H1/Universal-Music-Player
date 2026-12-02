@@ -32,6 +32,7 @@ mod moodpages;
 mod pages;
 mod places;
 mod player;
+mod pointer;
 mod plots;
 mod style;
 mod tabs;
