@@ -4284,6 +4284,104 @@ mod tests {
         let _ = std::fs::remove_dir_all(&tmp);
     }
 
+    /// 2.6, 1c: the pill buttons (Play and Shuffle on All Songs and an album page, Select on
+    /// Genres, New Playlist… on Playlists) show their icon and text together in the middle
+    /// of the button, in English and in Japanese, at the CI runners' 1024 x 768.  Measured
+    /// on what the frame draws: the button's background and every shape inside it (the
+    /// icon's strokes and the text's glyphs).  `tests/test_buttons_26.py` checks the Tk app.
+    #[test]
+    fn buttons_26_icon_and_text_centred_in_pill_buttons() {
+        let _env = crate::TEST_ENV.lock().unwrap_or_else(|e| e.into_inner());
+        let tmp = std::env::temp_dir().join(format!("rhr-player-buttons26-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&tmp);
+        let music = tmp.join("Music");
+        std::env::set_var("REALHIRES_RESULTS", tmp.join("results.sqlite"));
+        std::env::set_var("REALHIRES_SETTINGS", tmp.join("settings.json"));
+        std::env::set_var(musiclib::LIBRARY_ENV, tmp.join("library.sqlite"));
+        std::env::set_var(playerstate::PLAYER_ENV, tmp.join("player.json"));
+        std::env::set_var(crate::audio::BACKEND_ENV, "null");
+        std::env::set_var(realhires::themes::THEMES_ENV, tmp.join("themes.json"));
+        std::env::set_var(realhires::smarttabs::TABS_ENV, tmp.join("tabs"));
+        std::env::set_var(realhires::covers::COVERS_ENV, tmp.join("covers"));
+        let first = song(&music, "Paper Lanterns", "Lanterns Over Water", "Mira Calloway", "Pop", 1, 44_100, 1.0);
+        song(&music, "Paper Lanterns", "Paper in the Rain", "Mira Calloway", "Pop", 2, 44_100, 1.0);
+        let mut cfg = Settings::default();
+        cfg.library_folders = vec![music.to_string_lossy().into_owned()];
+        realhires::settings::save(&cfg, None).unwrap();
+        let ctx = egui::Context::default();
+        let mut p = Player::new(&ctx, cfg, vec![]);
+        run_until(&ctx, &mut p, "the library index", |p| p.lib.tracks.len() == 2 && p.lib_rx.is_none());
+        let album = p.lib.track(&first).unwrap().song().album_key();
+
+        /// Every shape a frame drew, flattened: (the shape's visual rectangle, its text if
+        /// it is one, whether it is a rectangle).
+        fn walk(shape: &egui::Shape, out: &mut Vec<(Rect, Option<String>, bool)>) {
+            match shape {
+                egui::Shape::Vec(v) => v.iter().for_each(|s| walk(s, out)),
+                egui::Shape::Text(t) => out.push((t.visual_bounding_rect(), Some(t.galley.text().to_string()), false)),
+                egui::Shape::Noop => {}
+                s => out.push((s.visual_bounding_rect(), None, matches!(s, egui::Shape::Rect(_)))),
+            }
+        }
+        let shapes_at = |p: &mut Player| {
+            let mut out = vec![];
+            for i in 0..4 {
+                let raw = egui::RawInput { screen_rect: Some(Rect::from_min_size(pos2(0.0, 0.0), vec2(1024.0, 768.0))), ..Default::default() };
+                let output = ctx.run_ui(raw, |ui| p.ui(ui));
+                if i == 3 {
+                    output.shapes.iter().for_each(|s| walk(&s.shape, &mut out));
+                }
+                output.drop_without_applying_deltas();
+            }
+            out
+        };
+
+        for lang in ["English", "日本語"] {
+            realhires::i18n::set_thread_language(lang);
+            let pages: [(Page, &[&str]); 4] = [
+                (Page::AllSongs, &["Play", "Shuffle"]),
+                (Page::Album(album.clone()), &["Play", "Shuffle"]),
+                (Page::Genres, &["Select"]),
+                (Page::Playlists, &["New Playlist…"]),
+            ];
+            for (page, labels) in pages {
+                p.go(page.clone());
+                let shapes = shapes_at(&mut p);
+                for english in labels {
+                    let label = realhires::i18n::tr(english);
+                    // the button: the smallest 32-pixel-high rectangle around the text (the
+                    // sidebar's New Playlist… has none)
+                    let button_of = |text: Rect| {
+                        shapes
+                            .iter()
+                            .filter(|s| s.2 && (s.0.height() - 32.0).abs() < 0.5 && s.0.contains_rect(text))
+                            .map(|s| s.0)
+                            .min_by(|a, b| a.area().total_cmp(&b.area()))
+                    };
+                    let (text, button) = shapes
+                        .iter()
+                        .filter(|s| s.1.as_deref() == Some(label))
+                        .find_map(|s| button_of(s.0).map(|b| (s.0, b)))
+                        .unwrap_or_else(|| panic!("{lang} {page:?}: no button {label:?}"));
+                    // what is seen in it: every shape inside but its background
+                    let seen = shapes
+                        .iter()
+                        .filter(|s| s.0 != button && button.expand(0.5).contains_rect(s.0))
+                        .fold(Rect::NOTHING, |r, s| r.union(s.0));
+                    assert!(seen.width() >= text.width() + 10.0, "{lang} {page:?} {label:?}: the icon is drawn: {seen:?} {text:?}");
+                    let off = seen.center().x - button.center().x;
+                    assert!(off.abs() <= 1.0, "{lang} {page:?} {label:?}: icon and text {seen:?} are {off:+.1} px off the centre of {button:?}");
+                    assert!((seen.center().y - button.center().y).abs() <= 2.0, "{lang} {page:?} {label:?}: {seen:?} in {button:?}");
+                    assert!(seen.left() - button.left() >= 8.0 && button.right() <= 1024.0, "{lang} {page:?} {label:?}: {seen:?} in {button:?}");
+                }
+            }
+        }
+        p.on_exit();
+        drop(p);
+        realhires::i18n::set_thread_language("en");
+        let _ = std::fs::remove_dir_all(&tmp);
+    }
+
     fn click(ctx: &egui::Context, p: &mut Player, at: egui::Pos2) {
         frame_with(ctx, p, vec![egui::Event::PointerMoved(at)]);
         let button = |pressed| egui::Event::PointerButton {

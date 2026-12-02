@@ -491,17 +491,10 @@ impl Player {
     }
 }
 
-/// A rounded button with an icon: filled with the accent colour (Play, Shuffle) or grey.
+/// A rounded button with an icon: filled with the accent colour (Play, Shuffle) or grey
+/// (`pages::pill_widget()`, which centres the icon and the text).
 pub(crate) fn pill(ui: &mut Ui, pal: &Palette, icon: Icon, label: &str, accent: bool) -> egui::Response {
-    let font = look::title(13.0);
-    let w = ui.ctx().fonts_mut(|f| f.layout_no_wrap(label.to_string(), font.clone(), Color32::WHITE).size().x) + 46.0;
-    let (rect, resp) = ui.allocate_exact_size(vec2(w.max(110.0), 32.0), Sense::click());
-    let (fill, fg) = if accent { (pal.accent, pal.on_accent) } else { (pal.lcd, pal.text) };
-    let fill = if resp.hovered() { fill.gamma_multiply(0.85) } else { fill };
-    ui.painter().rect_filled(rect, CornerRadius::same(8), fill);
-    icons::paint(ui.painter(), Rect::from_center_size(pos2(rect.left() + 22.0, rect.center().y), vec2(18.0, 18.0)), icon, fg);
-    ui.painter().text(pos2(rect.left() + 36.0, rect.center().y), Align2::LEFT_CENTER, label, font, fg);
-    resp
+    crate::pages::pill_widget(ui, pal, Some(icon), label, accent, true, true)
 }
 
 #[cfg(test)]

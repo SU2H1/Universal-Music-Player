@@ -5,7 +5,7 @@ This file is for whoever builds the 2.6 items, above all Claude Code started by 
 Everything the user said is in `docs/player-spec.md`, section "2.6" (each item quotes the user and records the
 answers they gave); this file says how to work on the items, where the code is, what each one depends on and how
 to know it is done. The checklist the user follows is issue #13; the spec lives on the branch
-`claude/tender-volta-n6x67y-2.6` (pull request #14). 1j, 1v and 1x were built and released in 2.5.1 (2026-12-02); nothing else has been built yet.
+`claude/tender-volta-n6x67y-2.6` (pull request #14). 1j, 1v and 1x were built and released in 2.5.1 (2026-12-02), and 1c is built for 2.6 (not released yet); nothing else has been built yet.
 
 ## How to work on an item
 
@@ -40,7 +40,7 @@ day), L (several days), XL (a project of its own).
 | --- | --- | --- | --- |
 | 1 | 1j Lyrics tab hides the lyrics; current line level with the cover's centre (done in 2.5.1) | S | |
 | 2 | 1v A song without lyrics gets the centred cover (done in 2.5.1) | S | 1j |
-| 3 | 1c Play and Shuffle text centred | S | |
+| 3 | 1c Play and Shuffle text centred (done for 2.6) | S | |
 | 3b | 1w Hiding the pointer on Now Playing when the mouse rests | S | |
 | 3c | 1x The newest shuffle choice wins (done in 2.5.1) | S | |
 | 3d | 12 An error log (Show Log…, Copy Diagnostic Information) | M | |
@@ -89,8 +89,9 @@ Paths are relative to the repository. "Tk" is the Python app, "egui" the Rust ap
 - **1b Names as links**: the same files, with the link helpers of `realhires/player_stats.py` (`add_link()`,
   `artist_link()`, `album_link()`) and egui `leaderboard.rs` (`Link`, `follow()`); artists split by
   `musiclib.split_artists()`.
-- **1c Play/Shuffle**: Tk `PillButton` in `realhires/player_theme.py`, egui `pages::pill_button` in
-  `rust/crates/gui/src/pages.rs`; check English and Japanese.
+- **1c Play/Shuffle** (done for 2.6): Tk `PillButton` in `realhires/player_theme.py`, egui `pages::pill_button` in
+  `rust/crates/gui/src/pages.rs`; check English and Japanese. Every egui pill button is now `pages::pill_widget()`;
+  tests `tests/test_buttons_26.py` and `player::tests::buttons_26_icon_and_text_centred_in_pill_buttons`.
 - **1d Genre links and split genres**: core `realhires/musiclib.py` (`genres()`, `_group_by()`, like
   `split_artists()`/`known_artists()`/`_group_by_many()`) and `rust/crates/core/src/musiclib.rs`, new
   `split_genres()`/`known_genres()`/`COMMON_GENRES` with vectors (cases: R&B, R&B/Soul, R&B/Trap, R&B & Trap, Pop Rap;Trap, Foo/Bar); Tk `AlbumPage._fill()` (`meta_l`) and `DetailsView` in

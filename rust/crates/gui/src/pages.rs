@@ -29,25 +29,37 @@ fn page_title(ui: &mut Ui, pal: &Palette, text: &str) {
     ui.add_space(12.0);
 }
 
-/// A filled accent button with an icon (Play, Shuffle).
-fn pill(ui: &mut Ui, pal: &Palette, icon: Icon, label: &str) -> egui::Response {
-    let font = look::title(13.0);
-    let w = ui.ctx().fonts_mut(|f| f.layout_no_wrap(label.to_string(), font.clone(), Color32::WHITE).size().x) + 46.0;
-    let (rect, resp) = ui.allocate_exact_size(vec2(w.max(110.0), 32.0), Sense::click());
-    let fill = if resp.hovered() { pal.accent.gamma_multiply(0.85) } else { pal.accent };
-    ui.painter().rect_filled(rect, CornerRadius::same(8), fill);
-    icons::paint(ui.painter(), Rect::from_center_size(pos2(rect.left() + 22.0, rect.center().y), vec2(18.0, 18.0)), icon, pal.on_accent);
-    ui.painter().text(pos2(rect.left() + 36.0, rect.center().y), Align2::LEFT_CENTER, label, font, pal.on_accent);
-    resp
+/// The smallest width of the wide pill buttons (Play, Shuffle, New Playlist…).
+pub(crate) const PILL_MIN_W: f32 = 110.0;
+
+/// A filled accent button with an icon (Play, Shuffle), at least `PILL_MIN_W` wide.
+pub(crate) fn pill(ui: &mut Ui, pal: &Palette, icon: Icon, label: &str) -> egui::Response {
+    pill_widget(ui, pal, Some(icon), label, true, true, true)
 }
 
 /// A rounded button without the minimum width of `pill()` (2.3: the Genres page's
 /// Select, Merge…, Rename… and Done): filled with the accent colour, or the LCD grey
 /// when `accent` is false; greyed out and not clickable when `enabled` is false.
 pub(crate) fn pill_button(ui: &mut Ui, pal: &Palette, icon: Option<Icon>, label: &str, accent: bool, enabled: bool) -> egui::Response {
+    pill_widget(ui, pal, icon, label, accent, enabled, false)
+}
+
+/// The gap between a pill button's icon (what it draws) and its text.
+const PILL_GAP: f32 = 7.0;
+
+/// The one rounded button every page draws (Play, Shuffle, New Playlist…, Select, Done…):
+/// `wide` is the Play/Shuffle size (an 18-pixel icon, at least `PILL_MIN_W` wide), else
+/// a 14-pixel icon and the width of its content.  What is seen, the icon's ink, the gap
+/// and the text's ink, is centred in the button (2.6, 1c: they were drawn from its left
+/// edge, so a button wider than its content, as Play and Shuffle are with their short
+/// texts, showed them at its left; and the icons' own margins differ).
+pub(crate) fn pill_widget(ui: &mut Ui, pal: &Palette, icon: Option<Icon>, label: &str, accent: bool, enabled: bool, wide: bool) -> egui::Response {
     let font = look::title(13.0);
-    let iw = if icon.is_some() { 20.0 } else { 0.0 };
-    let w = ui.ctx().fonts_mut(|f| f.layout_no_wrap(label.to_string(), font.clone(), Color32::WHITE).size().x) + iw + 34.0;
+    // the icon's square and the padding on each side: the widths these buttons always had
+    let (icon_px, pad) = if wide { (18.0, 11.5) } else { (14.0, 17.0) };
+    let iw = if icon.is_some() { icon_px + if wide { 5.0 } else { 6.0 } } else { 0.0 };
+    let w = iw + text_width(ui, label, &font) + 2.0 * pad;
+    let w = if wide { w.max(PILL_MIN_W) } else { w };
     let (rect, resp) = ui.allocate_exact_size(vec2(w, 32.0), if enabled { Sense::click() } else { Sense::hover() });
     let hovered = enabled && resp.hovered();
     let disabled = pal.disabled;
@@ -57,12 +69,16 @@ pub(crate) fn pill_button(ui: &mut Ui, pal: &Palette, icon: Option<Icon>, label:
         (if hovered { pal.hover } else { pal.lcd }, if enabled { pal.text } else { disabled })
     };
     ui.painter().rect_filled(rect, CornerRadius::same(8), fill);
-    let mut x = rect.left() + 17.0;
+    let galley = ui.ctx().fonts_mut(|f| f.layout_no_wrap(label.to_string(), font, fg));
+    let text_ink = if galley.mesh_bounds.is_positive() { galley.mesh_bounds } else { galley.rect };
+    let (ink_l, ink_r) = icon.map_or((0.0, 0.0), |i| icons::ink_x(ui.ctx(), i, icon_px));
+    let icon_w = if icon.is_some() { ink_r - ink_l + PILL_GAP } else { 0.0 };
+    let left = rect.center().x - (icon_w + text_ink.width()) / 2.0;
     if let Some(icon) = icon {
-        icons::paint(ui.painter(), Rect::from_center_size(pos2(x + 7.0, rect.center().y), vec2(14.0, 14.0)), icon, fg);
-        x += iw;
+        icons::paint(ui.painter(), Rect::from_center_size(pos2(left - ink_l, rect.center().y), vec2(icon_px, icon_px)), icon, fg);
     }
-    ui.painter().text(pos2(x, rect.center().y), Align2::LEFT_CENTER, label, font, fg);
+    let text_at = pos2(left + icon_w - text_ink.left(), rect.center().y - galley.size().y / 2.0);
+    ui.painter().galley(text_at, galley, fg);
     if enabled {
         resp.on_hover_cursor(egui::CursorIcon::PointingHand)
     } else {

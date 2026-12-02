@@ -15,7 +15,7 @@ use realhires::{n_, tr};
 use crate::icons::{self, Icon};
 use crate::leaderboard::Link;
 use crate::look::{self, Palette};
-use crate::pages::elided;
+use crate::pages::{elided, pill};
 use crate::player::{count, cover, NameAction, Page, Player};
 
 /// An entry of the Library page (2.3: tiles or a list): its icon, name and count
@@ -43,17 +43,6 @@ const CARD_COLORS: [u32; 10] =
 fn page_title(ui: &mut Ui, pal: &Palette, text: &str) {
     ui.label(RichText::new(text).font(look::title(28.0)).color(pal.text));
     ui.add_space(12.0);
-}
-
-fn pill(ui: &mut Ui, pal: &Palette, icon: Icon, label: &str) -> egui::Response {
-    let font = look::title(13.0);
-    let w = ui.ctx().fonts_mut(|f| f.layout_no_wrap(label.to_string(), font.clone(), Color32::WHITE).size().x) + 46.0;
-    let (rect, resp) = ui.allocate_exact_size(vec2(w.max(110.0), 32.0), Sense::click());
-    let fill = if resp.hovered() { pal.accent.gamma_multiply(0.85) } else { pal.accent };
-    ui.painter().rect_filled(rect, CornerRadius::same(8), fill);
-    icons::paint(ui.painter(), Rect::from_center_size(pos2(rect.left() + 22.0, rect.center().y), vec2(18.0, 18.0)), icon, pal.on_accent);
-    ui.painter().text(pos2(rect.left() + 36.0, rect.center().y), Align2::LEFT_CENTER, label, font, pal.on_accent);
-    resp
 }
 
 pub(crate) fn back_link(ui: &mut Ui, pal: &Palette, label: &str) -> egui::Response {

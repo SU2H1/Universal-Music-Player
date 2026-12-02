@@ -1641,6 +1641,25 @@ link), with the same hover look and hand pointer.
 and Shuffle buttons (album pages, the headers of song lists, and wherever else they appear) show their icon and text
 at the left of the button; the icon and text together are centred in it, in both languages.
 
+Settled while building (for 2.6, 2026-12-02): the cause was in the Rust app. Its Play and Shuffle buttons are at least
+110 px wide (`pill()`, copied into five files), but their icon and text were drawn from the left edge, so a short text
+("Play", "Shuffle", 「再生」) sat about 15 px left of the middle. Every pill button of the Rust app is now one widget,
+`pages::pill_widget()` (`pill()` for the wide ones, `pill_button()` for the others), which centres what is seen: the
+icon's ink (`icons::ink_x()`, the icon painted on a scratch layer and measured, since each icon keeps its own margin
+in its square and the Play triangle sits right of its centre), a 7 px gap and the text's glyphs. The widths stay as
+they were. The Tk app's `PillButton` was already as wide as its content and centred to within about a pixel (its Play
+was 1 px right, through the triangle's margin); it now centres the same way (the icon's ink measured from its items by
+`player_theme.ink_x()`, the gap, the text) and, when a geometry manager makes it wider than it asks, in the width it
+has (`<Configure>`), which `Button` on the Quality check page shares. A button with the menu arrow keeps it at its
+right edge and centres its content in the part left of it. No caller relied on the left alignment. Two small
+differences came with the one widget: the grey Create Playlist and Save as Playlist (Moods, For You) take the hover
+colour like the other grey buttons, and the Tabs and Places pages' Play and Shuffle use the theme's on-accent colour
+instead of a fixed white. Tests: `tests/test_buttons_26.py` (every pill button on an album page, All Songs, Genres
+while choosing and Playlists, and a stretched button, in English and Japanese in a 1024 × 768 window, measured on the
+canvas items and, on X11, on the screen's pixels) and Rust
+`player::tests::buttons_26_icon_and_text_centred_in_pill_buttons` (the same pages at 1024 × 768, measured on the
+shapes the frame draws).
+
 ### 1d. Genres are links
 
 "Genre should be clickable." Wherever a song's or an album's genre is shown as text, it becomes a link like the
