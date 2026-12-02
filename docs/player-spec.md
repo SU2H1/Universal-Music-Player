@@ -2260,8 +2260,9 @@ that moves from one path to another and from one data folder to another. To sett
 
 ### 14. A fidelity score and a DSP score
 
-"Add to Todo list fidelity and DSP score" (2026-12-02). Recorded with our reading of the user's few words, to be
-confirmed before it is built: two numbers that say how faithfully the sound that leaves the player follows the file,
+"Add to Todo list fidelity and DSP score" (2026-12-02). Asked whether it means a score for the playback path and the
+sound processing or a score for the files themselves, the user chose the playback path and the processing (the
+files already have the Quality Check verdicts): two numbers that say how faithfully the sound that leaves the player follows the file,
 and how much of that is the user's own sound processing.
 
 - **Fidelity score** (0–100, with a word such as Bit-perfect, Lossless, High quality or Changed, in the manner of a
@@ -2282,6 +2283,4 @@ and how much of that is the user's own sound processing.
   score of the chain or preset being edited).
 
 Both apps compute the same scores from the same rules, in the cores with vectors. To settle with the user before
-building: whether this reading is right (a score for the playback path and for the processing, rather than, say, a
-score for the files themselves, which the Quality Check verdicts already give), the weights of each stage, and
-whether the DSP score is measured or only estimated from the settings.
+building: the weights of each stage, and whether the DSP score is measured or only estimated from the settings.

@@ -71,7 +71,7 @@ day), L (several days), XL (a project of its own).
 | 23 | 7 Equalizer chosen by the output device | M | 1e (per-song EQ wins) |
 | 24 | 11 Every Noise at Once genre map in For You | L | 1d |
 | 24b | 13 Likes, playlists and history travel with a library on a USB drive (and Export/Import My Data) | L | 1aa |
-| 24c | 14 A fidelity score and a DSP score (Playback info, LCD, DSP Manager, Equalizer) | M–L | 12 (wording of reasons); ask first |
+| 24c | 14 A fidelity score and a DSP score (Playback info, LCD, DSP Manager, Equalizer) | M–L | 12 (wording of reasons) |
 | 25 | 3 Ripping CDs and converting; 4 every encoder | XL | |
 | 26 | 8 Profiles sharing one library | L | |
 | 27 | 6 Open component architecture with an add-on browser | XL | |
@@ -188,8 +188,8 @@ Paths are relative to the repository. "Tk" is the Python app, "egui" the Rust ap
   tags the Proprietor and Distributor rows read.
 - 3: how CDs are read on each system.
 - 6 and 8: the plan, before any code.
-- 14: whether our reading is right (a score for the playback path and one for the sound processing), the weight
-  of each stage, and whether the DSP score is measured with a test signal or estimated from the settings.
+- 14: the weight of each stage, and whether the DSP score is measured with a test signal or estimated from the
+  settings (the reading itself, a score for the playback path and one for the processing, was confirmed on 2026-12-02).
 
 Settled on 2026-12-02: 1u is called "Mainstream" ("メインストリーム"); 10 uses UPnP/DLNA and an interface of our own
 with pairing, without Chromecast or AirPlay (the user left it to us; see the spec); 13 does both, the library's own
