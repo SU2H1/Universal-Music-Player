@@ -135,7 +135,7 @@ Paths are relative to the repository. "Tk" is the Python app, "egui" the Rust ap
   egui `rust/crates/gui/src/app.rs` and `work.rs`.
 - **1q YouTube**: `tagedit.web_search_url()` style URL building, `PlayerApp.open_url()` (Tk) and `web.rs`
   (egui; fakes under `cfg(test)`, so tests never open a browser).
-- **1r / 1s Lyrics downloads**: Tk `PlayerApp.get_lyrics()`, `lyrics_for_library()`, the lyrics worker of
+- **1r / 1s Lyrics downloads** (1s: at the bottom left in the sidebar's status area, with a progress bar, × to cancel, and a panel for several jobs at once): Tk `PlayerApp.get_lyrics()`, `lyrics_for_library()`, the lyrics worker of
   `gui.py` (`_lyrics_while_scanning`), the sidebar status (`Sidebar.set_status()`, see
   `player_moods._set_mood_status()`); egui `player.rs` (`lyrics_for_library`), `app.rs` (`lyrics_status`),
   `work.rs`, `moodpages.rs` (`mood_status_line`). LRCLIB's rules in CLAUDE.md hold (one request at a time).

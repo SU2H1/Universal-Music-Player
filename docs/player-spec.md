@@ -1908,6 +1908,16 @@ seconds; a click on it opens the lyrics window (or the Quality Check page for do
 Playing shows "Looking for lyrics…" in the lyrics column while the playing song's lyrics are being looked up, and
 "No lyrics found" afterwards. The lyrics status comes before the moods status, which is the least important.
 
+Where and how it is shown (the user, 2026-12-02: "currently there's no knowing whether lyrics are getting scanned so
+add it to the bottom left like when scanning library or add another layer to the bottom right with progress and a
+option to cancel"): at the bottom left, in the sidebar's status area where the library scan shows its progress, as
+"Downloading lyrics: 12 of 340" with a thin progress bar and a small × that cancels it (the songs already done keep
+their lyrics; the scan itself goes on). When several background jobs run at once (library scan, lyrics, moods,
+loudness, MusicBrainz lookup), the area shows the most important one with "+2 more", and a click opens a small panel
+above it listing each job with its own progress bar and Cancel button. (The user offered either the bottom left or a
+new layer at the bottom right; the bottom left is used because the library scan's progress already lives there. If
+the user prefers the bottom right, the same panel moves there.)
+
 ### 1t. Songs without a composer at the end of the Composers page
 
 "When you click composer theres a list of composer and their songs right now, when user scrolls down, there should
