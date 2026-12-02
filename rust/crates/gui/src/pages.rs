@@ -77,7 +77,9 @@ pub(crate) fn pill_widget(ui: &mut Ui, pal: &Palette, icon: Option<Icon>, label:
     if let Some(icon) = icon {
         icons::paint(ui.painter(), Rect::from_center_size(pos2(left - ink_l, rect.center().y), vec2(icon_px, icon_px)), icon, fg);
     }
-    let text_at = pos2(left + icon_w - text_ink.left(), rect.center().y - galley.size().y / 2.0);
+    // vertically too by the text's ink, not its line box: the Japanese fallback font's line
+    // box sits its glyphs 2.5 px high on macOS (found by CI on the Intel runner)
+    let text_at = pos2(left + icon_w - text_ink.left(), rect.center().y - text_ink.center().y);
     ui.painter().galley(text_at, galley, fg);
     if enabled {
         resp.on_hover_cursor(egui::CursorIcon::PointingHand)
