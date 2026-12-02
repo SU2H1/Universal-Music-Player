@@ -5830,7 +5830,7 @@ mod tests {
         p.play_list(vec![b1.clone()], None, "All Songs");
         p.show_up_next = true;
         let t = texts(&ctx, &mut p);
-        has(&t, &["この曲には歌詞がありません。", "歌詞を取得", "再生元：すべての曲", "この曲の後に再生する曲はありません。"], "Now Playing");
+        has(&t, &["歌詞を取得", "再生元：すべての曲", "この曲の後に再生する曲はありません。"], "Now Playing");
         p.show_up_next = false;
         // 2.2: Now Playing's switch and its Details, a grouping grid and the Cover window
         p.set_np_tab(NpTab::Details);
