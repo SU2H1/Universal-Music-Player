@@ -71,6 +71,7 @@ day), L (several days), XL (a project of its own).
 | 23 | 7 Equalizer chosen by the output device | M | 1e (per-song EQ wins) |
 | 24 | 11 Every Noise at Once genre map in For You | L | 1d |
 | 24b | 13 Likes, playlists and history travel with a library on a USB drive (and Export/Import My Data) | L | 1aa |
+| 24c | 14 A fidelity score and a DSP score (Playback info, LCD, DSP Manager, Equalizer) | M–L | 12 (wording of reasons); ask first |
 | 25 | 3 Ripping CDs and converting; 4 every encoder | XL | |
 | 26 | 8 Profiles sharing one library | L | |
 | 27 | 6 Open component architecture with an add-on browser | XL | |
@@ -167,6 +168,16 @@ Paths are relative to the repository. "Tk" is the Python app, "egui" the Rust ap
   own with a six-digit pairing code for the remote; no Chromecast or AirPlay in 2.6. Off by default, local network
   only, no new library (Python `http.server`, Rust `std::net`).
 - **13 Portable library data**: `realhires/playerstate.py` (player.json), `realhires/musiclib.py` (`library.sqlite`, the `plays`, `moods`, `loudness`, `musicbrainz` tables, `rename_path()`), `realhires/store.py` (`fingerprint()`, `results.sqlite`), `settings.library_folders`, and their Rust twins; a new core module for the library's own data file and the merge rules, with vectors.
+- **14 Fidelity and DSP score**: a new core module (Python `realhires/fidelity.py`, Rust `fidelity.rs`) with the
+  scoring rules and vectors, fed by what the engines already report: `realhires/bitperfect.py` (`status()`,
+  `Plan`, `EQ_ON`, `LOSSY_NOTE`), `realhires/audioout.py` (`status()`, `resampling_text()`, `dither_control()`),
+  `realhires/replaygain.py`, the song's Quality Check verdict (`store.py` saved results), `eq.response()` for the
+  equalizer's curve, `dspchain.active()`/`ffmpeg_filter()` and `vsthost.py` for the chain and plugins (a
+  measured DSP score needs a test signal run through them, like the DSP chain's FFmpeg check), and the Rust twins
+  (`bitperfect.rs`, `audioout.rs`, `eq.rs`, `dspchain.rs`, `vsthost.rs`). Shown in Playback info (Tk
+  `realhires/player_audio.py` `AudioMixin`/`ControlRow`, egui `audioinfo.rs` and `eqwin.rs` `info_window`), the LCD
+  (`player_gui.py`, `player.rs`, the quality tooltip of `player_quality.py`), the DSP Manager (`player_dsp.py`,
+  `dspwin.rs`) and the Equalizer window (`player_windows.py`, `eqwin.rs`).
 - **11 Every Noise at Once**: the data (6,291 genres, positions and colours) is bundled; the owner decided so
   (no licence stated on the site); credit it. Core `realhires/recommend.py` / `recommend.rs`, vectors
   `python_recommend.json` (`gen_recommend_vectors.py`); results deterministic and equal in both versions.
@@ -177,6 +188,8 @@ Paths are relative to the repository. "Tk" is the Python app, "egui" the Rust ap
   tags the Proprietor and Distributor rows read.
 - 3: how CDs are read on each system.
 - 6 and 8: the plan, before any code.
+- 14: whether our reading is right (a score for the playback path and one for the sound processing), the weight
+  of each stage, and whether the DSP score is measured with a test signal or estimated from the settings.
 
 Settled on 2026-12-02: 1u is called "Mainstream" ("メインストリーム"); 10 uses UPnP/DLNA and an interface of our own
 with pairing, without Chromecast or AirPlay (the user left it to us; see the spec); 13 does both, the library's own
