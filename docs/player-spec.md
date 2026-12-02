@@ -1957,6 +1957,22 @@ nor on any other page. Tk: the cursor `none` on the window and its widgets, rest
 scheduled for the 3-second mark. In both apps, with a test that the pointer hides after the wait and comes back on a
 move.
 
+### 1x. The newest shuffle choice wins
+
+"With current set up if user has selected shuffle artist and selects shuffle album, newest selection does not
+override, make it so it overrides older input" (2026-12-02). The shuffle modes are Off, Songs in this list, All
+songs in the library, Same genre, Same artist and Same album (`playqueue.SHUFFLE_MODES`). The likely cause: a page's
+Shuffle button (album, artist, genre, playlist, tab, Folders) only turns shuffle on when it is off
+(`PlayerApp.play_list(shuffle=True)`: `if self.state.shuffle == "off": set_shuffle("songs")`; Rust
+`Player::shuffle_list()` the same), so with Same artist chosen earlier, the album page's Shuffle keeps shuffling the
+artist's songs instead of the album's. From now on the latest choice always replaces the earlier one: a page's
+Shuffle button sets the mode to Songs in this list (the album, artist, playlist… shown), whatever was on before, and
+the shuffle menu, the playback bar's shuffle icon and Up Next show the new mode at once; choosing a mode in the
+shuffle menu replaces the earlier mode and rebuilds Up Next from the playing song (`PlayQueue.set_shuffle()`
+already does; check that the menu in the Rust app of 2.5.0, the user's, reaches it). Tests in both apps: Same artist
+chosen, then an album's Shuffle pressed, gives an Up Next of only that album's songs, and the reverse; choosing
+Same album after Same artist in the menu does the same.
+
 ### 2. Search finds artists, their albums, the songs they are featured on, and parts of titles
 
 "When you use the search bar (as an example the weekend), it only shows the song that has the word the weekend
