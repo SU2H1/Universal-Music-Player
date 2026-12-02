@@ -52,7 +52,7 @@ day), L (several days), XL (a project of its own).
 | 4 | 1 Outline on the turned jacket's back while scrolling | S–M | |
 | 5 | 1b Names on the jacket's back are links | S | |
 | 6 | 1t Songs without a composer (or genre) at the end | S | |
-| 7 | 1u Built-in theme in the style of Spotify's dark look | S | |
+| 7 | 1u Built-in theme "Mainstream" in the style of Spotify's dark look | S | |
 | 8 | 1q Watch Music Video (YouTube search in the browser) | S | |
 | 9 | 1p Refresh on the Quality Check page | M | |
 | 10 | 1r Lyrics for a whole album; 1s showing that lyrics are being downloaded | M | |
@@ -93,7 +93,7 @@ Paths are relative to the repository. "Tk" is the Python app, "egui" the Rust ap
   `rust/crates/gui/src/pages.rs`; check English and Japanese.
 - **1d Genre links and split genres**: core `realhires/musiclib.py` (`genres()`, `_group_by()`, like
   `split_artists()`/`known_artists()`/`_group_by_many()`) and `rust/crates/core/src/musiclib.rs`, new
-  `split_genres()`/`known_genres()` with vectors; Tk `AlbumPage._fill()` (`meta_l`) and `DetailsView` in
+  `split_genres()`/`known_genres()`/`COMMON_GENRES` with vectors (cases: R&B, R&B/Soul, R&B/Trap, R&B & Trap, Pop Rap;Trap, Foo/Bar); Tk `AlbumPage._fill()` (`meta_l`) and `DetailsView` in
   `realhires/player_pages.py`, `PlaybackInfoWindow` in `realhires/player_windows.py`, the Genre column in
   `realhires/player_widgets.py` (`SongList`); egui `pages.rs`, `eqwin.rs` (`info_window`); renaming and merging
   in `realhires/tagedit.py` (`rename_group()`) and `tagedit.rs`; stats `realhires/stats.py`, tabs
@@ -148,7 +148,7 @@ Paths are relative to the repository. "Tk" is the Python app, "egui" the Rust ap
   Year" last), Rust `musiclib.rs`; vectors `python_library.json` (`gen_player_vectors.py`); the card in
   `GroupPage` / egui `pages.rs`.
 - **1u Theme**: `realhires/themes.py` `BUILTIN`, `rust/crates/core/src/themes.rs`, vectors
-  `python_themes.json`, the theme name's Japanese in `i18n/ja/00-core.json`. Do not use Spotify's name.
+  `python_themes.json`, the theme name's Japanese ("Mainstream" → "メインストリーム") in `i18n/ja/00-core.json`, and the Appearance help text listing the built-in themes. Do not use Spotify's name.
 - **2 Search**: Tk `PlayerApp._search()` (`player_gui.py`) and `SearchPage` (`player_pages.py`); egui
   `Player::search_page()` in `pages.rs`. Put the matching in the cores with vectors.
 - **3 / 4 Ripping and converting**: new core modules; FFmpeg's encoders (`ffmpeg -encoders`) and command-line
@@ -163,8 +163,9 @@ Paths are relative to the repository. "Tk" is the Python app, "egui" the Rust ap
   `library.sqlite`'s `plays` would gain a profile. Plan it as a spec section first.
 - **9 Android**: Rust only; egui on Android, FFmpeg for Android, a touch-first design (the user asked for "Full
   touch friendly design"), signed APKs from CI.
-- **10 Network**: UPnP/DLNA is the default choice; AirPlay or Chromecast only if the user asks. Off by default,
-  local network only, pairing before remote control.
+- **10 Network**: settled: UPnP/DLNA (MediaServer, control point, MediaRenderer) and an HTTP/JSON interface of our
+  own with a six-digit pairing code for the remote; no Chromecast or AirPlay in 2.6. Off by default, local network
+  only, no new library (Python `http.server`, Rust `std::net`).
 - **13 Portable library data**: `realhires/playerstate.py` (player.json), `realhires/musiclib.py` (`library.sqlite`, the `plays`, `moods`, `loudness`, `musicbrainz` tables, `rename_path()`), `realhires/store.py` (`fingerprint()`, `results.sqlite`), `settings.library_folders`, and their Rust twins; a new core module for the library's own data file and the merge rules, with vectors.
 - **11 Every Noise at Once**: the data (6,291 genres, positions and colours) is bundled; the owner decided so
   (no licence stated on the site); credit it. Core `realhires/recommend.py` / `recommend.rs`, vectors
@@ -172,9 +173,12 @@ Paths are relative to the repository. "Tk" is the Python app, "egui" the Rust ap
 
 ## Open questions (ask the user before building these parts)
 
-- 1u: the theme's name ("Green Dark" is only a placeholder).
 - 1e: what Convert cover art should convert (re-save as JPEG or PNG at a chosen size is our reading), and which
   tags the Proprietor and Distributor rows read.
 - 3: how CDs are read on each system.
-- 10: which network players besides UPnP/DLNA (AirPlay, Chromecast, others).
 - 6 and 8: the plan, before any code.
+
+Settled on 2026-12-02: 1u is called "Mainstream" ("メインストリーム"); 10 uses UPnP/DLNA and an interface of our own
+with pairing, without Chromecast or AirPlay (the user left it to us; see the spec); 13 does both, the library's own
+folder on the drive by default plus Export/Import My Data; 1z's song is a FLAC file; 1d never splits a known genre
+such as R&B (the rule is in the spec).

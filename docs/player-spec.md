@@ -1652,10 +1652,24 @@ shows no link, and the genre is matched as the Genres page groups it.
 
 Several genres in one field: "so for genre's song songs have two and displayed like the following: Pop Rap;Trap or
 Pop Rap/Trap or Pop Rap&Trap. Make the genre clickable as pop rap and trap." A genre field is split into its genres
-the way 2.2 splits artists (`musiclib.split_artists()`): at ";" always (FFmpeg also gives several genre tags
-joined with ";"), and at "/" and "&" only when the field is not a known genre on its own and at least one of its
-parts is (a genre that stands alone in some song's field, or a common name such as R&B, Drum & Bass, Rock & Roll or
-Hip-Hop/Rap, which stay whole). Each genre is its own link ("Pop Rap" and "Trap", with the field's own separator
+the way 2.2 splits artists (`musiclib.split_artists()`), by this rule (the user asked on 2026-12-02 whether R&B
+becomes "R" and "B": it never does):
+
+1. The field is split at ";" always (FFmpeg also gives several genre tags joined with ";"), and each piece is
+   trimmed.
+2. A piece that is a known genre stays whole. Known genres are the genres that stand alone in some song's field of
+   the library, a built-in list of common names with "/" or "&" in them (`COMMON_GENRES`: R&B, R&B/Soul, Rhythm &
+   Blues, Drum & Bass, Rock & Roll, Hip-Hop/Rap, Singer/Songwriter, Christian & Gospel, more as they come up), and,
+   once 11 bundles it, every genre name of the Every Noise at Once list. They are compared without case and without
+   the spaces around "/" and "&".
+3. Any other piece is cut at "/" and "&", and neighbouring parts are joined again, longest run first, wherever
+   together they make a known genre. The piece is split only when at least one of the parts left is a known genre;
+   otherwise it stays whole, as it was.
+
+So "R&B" stays "R&B" (step 2; and since "R" and "B" are no genres, step 3 would keep it whole as well); "Pop
+Rap;Trap" always becomes Pop Rap and Trap, and "Pop Rap/Trap" and "Pop Rap&Trap" do too once Pop Rap or Trap is
+known; "R&B/Soul" stays whole (it is in the list); "R&B/Trap" and "R&B & Trap" become R&B and Trap ("R" and "B" are
+joined back); and "Foo/Bar", with neither part known, stays "Foo/Bar". Each genre is its own link ("Pop Rap" and "Trap", with the field's own separator
 between them), and the song is in both genres' groups: the Genres page lists Pop Rap and Trap (not "Pop Rap;Trap"),
 each genre's page holds the song, and the genre search (2), custom tabs' genre rules, Your Stats' genres and the
 leaderboard count it under each. Renaming or merging a genre (2.2, 2.5) changes only that genre inside a field of
@@ -1936,9 +1950,10 @@ and the label change, in the tile and list layouts of 2.3, in both apps, with th
 name) with Spotify's well-known dark look: a near-black page (background about `#121212`), a black sidebar
 (`#000000`), dark grey panels (playback panel about `#181818`, highlight and row hover about `#282828`), white text
 and light grey secondary text (about `#b3b3b3`), thin dark lines (about `#2a2a2a`), and a bright green accent (about
-`#1ed760`, with black text on it: `on_accent`), the quality and verdict colours left to `derived()`. It is named
-without Spotify's name or logo (a trademark; for example "Green Dark", to be settled), and the README may say it is
-inspired by Spotify's dark look. The theme changes colours only; the layout, which can already be arranged with
+`#1ed760`, with black text on it: `on_accent`), the quality and verdict colours left to `derived()`. It is called
+"Mainstream" (the user's choice, 2026-12-02; Japanese "メインストリーム"), never by Spotify's name or with its logo
+(a trademark), and the README may say it is inspired by Spotify's dark look. The Appearance help text that lists the
+built-in themes names it too, in both languages. The theme changes colours only; the layout, which can already be arranged with
 Customize Layout (2.5), stays as it is. The vectors of `python_themes.json` gain it.
 
 ### 1v. A song without lyrics gets the centred cover, like an instrumental one
@@ -2005,6 +2020,8 @@ Quality Check page shows it, so the message looks stuck. From now on:
 
 The user's screenshot (Rust app of 2.5.0 on Windows, 2026-12-02) shows the LCD for "1. That Old Feeling" (Lossless)
 with FFmpeg's raw last line, cut off: "[…:0/pcm_f32le @ 000002d18ef69d40] Task finished with error: In…". The
+song is a FLAC file (the user, 2026-12-02), so FLAC files of several kinds are tested first: 16- and 24-bit, high
+sample rates, with an embedded cover, with an ID3 tag or large padding in front, and cut short. The
 engine shows FFmpeg's stderr as it is (`audio.rs` collects it, the Python engine likewise), which tells the user
 nothing and hides the cause. From now on a song that cannot be played shows a short sentence in the LCD ("This song
 could not be played: FFmpeg could not read it.", or the specific case: file missing, file locked by another program,
@@ -2149,9 +2166,27 @@ from the Internet), in both desktop apps and later the Android version (9):
   play, pause, skip, seek, change the volume and choose songs there. A copy accepts a remote only after the user
   allows it on that device once (pairing), and can forget remotes again.
 
-To settle before building: the protocols (UPnP/DLNA, the common standard for local-network media servers and
-players, is the default choice; whether AirPlay, Chromecast or others are wanted too is the user's choice), the
-remote-control protocol between copies, and the firewall prompts on Windows and macOS.
+Settled on 2026-12-02 (the user left the choice to us):
+
+- **Sharing** uses UPnP AV / DLNA, the open standard of local-network media servers and players: the app is a UPnP
+  MediaServer (found through SSDP; its ContentDirectory browses by album, artist, genre, folder and playlist; songs
+  are served over HTTP with range requests, so seeking works).
+- **Playing on a network player** uses UPnP AV too: the app is a control point that finds the MediaRenderers on the
+  network and drives their AVTransport (the song's URL on the app's own server, play, pause, seek, next song) and
+  RenderingControl (volume). The player decodes the file itself, so the app's equalizer, DSP chain, VST plugins and
+  ReplayGain do not reach it, and gapless joins only where the player supports the next-URI action; Playback info
+  says so.
+- **Controlling another copy** uses a small HTTP/JSON interface of our own on the local network (each copy is found
+  through SSDP like the rest) with pairing: the copy to be controlled shows a six-digit code, the remote types it in
+  once, and both keep a token; Settings lists the paired remotes, each with Forget. Each copy is also a UPnP
+  MediaRenderer, so other UPnP control points can play to it.
+- **Chromecast and AirPlay** are not part of 2.6: each is one company's protocol (Google's, Apple's) rather than an
+  open standard, and UPnP/DLNA reaches most network players and TVs. They can be added later if wanted.
+- **No new library**: Python's `http.server`, `socket` and `xml.etree`, Rust's `std::net` with the XML written out,
+  as the tests' fake servers already do, with parity vectors for the XML and JSON both versions send.
+- **Safety**: the app listens only while one of the parts is turned on, answers only addresses of the local network
+  (private and link-local ranges), and serves only the songs of the library folders. Windows and macOS ask once
+  whether the app may accept connections; Settings says so before a part is turned on.
 
 ### 11. For You through the Every Noise at Once genre map
 
@@ -2192,7 +2227,8 @@ the Quality Check page) link to their entry. The command-line tool keeps printin
 ### 13. Likes, playlists and history travel with a library on a USB drive
 
 "Currently if songs are on usb and you change laptops/pc, there's no data on liked songs/playlist etc, make it so
-they are transferred" (2026-12-02). Today everything the player learns about the songs lives on the computer, in the
+they are transferred" (2026-12-02). Asked whether the data should be kept with the library on the drive or only
+moved by Export/Import, the user chose both, with the library's own folder on the drive as the default. Today everything the player learns about the songs lives on the computer, in the
 data folder (`store.data_dir()`: `player.json` with likes, dislikes, playlists, colour labels and the last song;
 `library.sqlite` with the play history, moods, loudness and the MusicBrainz log; `results.sqlite`), and songs are
 known by their full path (`E:\Music\…`). On another computer the drive gets another letter or mount point
