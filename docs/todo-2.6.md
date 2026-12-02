@@ -5,7 +5,7 @@ This file is for whoever builds the 2.6 items, above all Claude Code started by 
 Everything the user said is in `docs/player-spec.md`, section "2.6" (each item quotes the user and records the
 answers they gave); this file says how to work on the items, where the code is, what each one depends on and how
 to know it is done. The checklist the user follows is issue #13; the spec lives on the branch
-`claude/tender-volta-n6x67y-2.6` (pull request #14). Nothing here has been built yet (2026-12-01).
+`claude/tender-volta-n6x67y-2.6` (pull request #14). 1j, 1v and 1x were built and released in 2.5.1 (2026-12-02); nothing else has been built yet.
 
 ## How to work on an item
 
@@ -38,11 +38,11 @@ day), L (several days), XL (a project of its own).
 
 | Order | Item (spec section) | Size | Depends on |
 | --- | --- | --- | --- |
-| 1 | 1j Lyrics tab hides the lyrics; current line level with the cover's centre | S | |
-| 2 | 1v A song without lyrics gets the centred cover | S | 1j |
+| 1 | 1j Lyrics tab hides the lyrics; current line level with the cover's centre (done in 2.5.1) | S | |
+| 2 | 1v A song without lyrics gets the centred cover (done in 2.5.1) | S | 1j |
 | 3 | 1c Play and Shuffle text centred | S | |
 | 3b | 1w Hiding the pointer on Now Playing when the mouse rests | S | |
-| 3c | 1x The newest shuffle choice wins | S | |
+| 3c | 1x The newest shuffle choice wins (done in 2.5.1) | S | |
 | 3d | 12 An error log (Show Log…, Copy Diagnostic Information) | M | |
 | 3e | 1z A playback error says what went wrong in a sentence | S–M | 12 |
 | 3f | 1y Get lyrics is no longer blocked by the scan's lyrics download | M | 1s |

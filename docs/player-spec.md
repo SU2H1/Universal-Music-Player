@@ -1798,6 +1798,18 @@ as a reference."
   the middle of the page. Scrolling away and Back to the current line (2.2) work as before. Plain lyrics start level
   with the cover's top, as now.
 
+Settled while building (2.5.1, 2026-12-02): a click on the Lyrics segment reaches `set_np_tab()` also when Lyrics is
+chosen already (Tk `Segmented.choose()` no longer returns early for the chosen key; egui's `segmented()` returns
+every click), and `set_np_tab()` toggles `lyrics_hidden` only when Lyrics is chosen again on Now Playing. With the
+lyrics hidden the page is laid out like an instrumental song's (the switch above the centred block, the block 56 px
+lower in Tk and 44 px in egui), and the switch draws no segment chosen (Tk `NowPlayingPage.switch_value()`, egui
+`Player::np_switch_value()`). The current line's middle is kept at the cover's centre measured in the lyrics
+column (Tk `LyricsView.mid_of`/`line_mid()`, egui `NpHits::lyrics_mid`, a scroll target shifted by half the view's
+height minus that height), never closer than one line to the column's top or bottom; with Lyrics only it is the
+middle of the column, and without a cover beside it (never the case today) a third from the top. The first synced
+line starts at that height and the space after the last line is the column's height below it, so the first and last
+lines can reach it. When the cover moves (the window resized) the current line follows it.
+
 ### 1k. Choosing several songs in a list
 
 "Be able to select multiple files in genre or albums etc." Every song list (All Songs, an album, a genre, artist,
@@ -1970,6 +1982,11 @@ song with lyrics shows them again in the two halves, without a click. While the 
 looked up (1s) the page stays centred with "Looking for lyrics…" under the artist, and moves to the two halves when
 lyrics arrive. The lyrics only mode (2.3) also falls back to the centred layout for such a song. In both apps.
 
+Settled while building (2.5.1, 2026-12-02): the new mode is Tk "nolyrics" and egui `NpMode::NoLyrics`, chosen when Lyrics
+is chosen, the lyrics are shown and the song has no lyrics; Get lyrics sits under the artist (the block is 40 px
+taller for it). Paste lyrics… (1g) and "Looking for lyrics…" (1s) are not built yet; they join this layout when
+those items are built.
+
 ### 1w. Hiding the pointer on Now Playing when the mouse rests
 
 "When player is in full screen ie jacket in middle or lyrics diplayed or non displayed, if mouse is idle, hide mouse
@@ -1997,6 +2014,10 @@ shuffle menu replaces the earlier mode and rebuilds Up Next from the playing son
 already does; check that the menu in the Rust app of 2.5.0, the user's, reaches it). Tests in both apps: Same artist
 chosen, then an album's Shuffle pressed, gives an Up Next of only that album's songs, and the reverse; choosing
 Same album after Same artist in the menu does the same.
+
+Settled while building (2.5.1, 2026-12-02): the cause was as described; `play_list(shuffle=True)` (Tk) and
+`shuffle_list()` (egui) now always set Songs in this list. The shuffle menu already reached `set_shuffle()` in both
+apps, which rebuilds Up Next from the playing song.
 
 ### 1y. "Lyrics are being downloaded for the songs of the scan" no longer blocks Get lyrics
 
