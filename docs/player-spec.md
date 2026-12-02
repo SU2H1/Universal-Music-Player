@@ -2257,3 +2257,31 @@ known by their full path (`E:\Music\…`). On another computer the drive gets an
 Both apps read and write the same files, with vectors for the format and the merge rules, and tests with a library
 that moves from one path to another and from one data folder to another. To settle while building: the file format
 (one SQLite file or JSON), and what to do when two computers changed the same playlist while apart.
+
+### 14. A fidelity score and a DSP score
+
+"Add to Todo list fidelity and DSP score" (2026-12-02). Recorded with our reading of the user's few words, to be
+confirmed before it is built: two numbers that say how faithfully the sound that leaves the player follows the file,
+and how much of that is the user's own sound processing.
+
+- **Fidelity score** (0–100, with a word such as Bit-perfect, Lossless, High quality or Changed, in the manner of a
+  signal-path display): worked out from the path a song takes today, stage by stage, from what the engines already
+  know (`bitperfect.status()`, `audioout.status()`, Playback info's Output rows): the source (a lossy format, or a
+  Quality Check verdict of fake lossless or fake hi-res, lowers it), resampling and its quality, a lower output bit
+  depth and the dither used, the volume below 100 % in software, ReplayGain, the system mixer (shared mode instead of
+  exclusive or `hw:`), and the equalizer, the DSP chain and the VST plugins. Bit-perfect playback with nothing on
+  scores 100. Every point taken off is named in a sentence ("Resampled from 96 kHz to 48 kHz (−10)"), so the score
+  explains itself.
+- **DSP score**: how far the equalizer, the DSP chain and the VST plugins move the sound away from the file, as a
+  measured number rather than a list of what is on: for example the largest change of the frequency response in dB
+  (the equalizer's curve is known from `eq.response()`; the chain and the plugins can be measured by running a test
+  signal through them) and the level of the difference signal (what is left when the processed sound is subtracted
+  from the original), so a preset that changes little scores close to the original and a heavy chain scores lower.
+- **Where it is shown**: Playback info (a row at the top of Output, with the reasons under it), a small badge or dot
+  beside the LCD's quality line with the score in its tooltip, and the DSP Manager and the Equalizer window (the DSP
+  score of the chain or preset being edited).
+
+Both apps compute the same scores from the same rules, in the cores with vectors. To settle with the user before
+building: whether this reading is right (a score for the playback path and for the processing, rather than, say, a
+score for the files themselves, which the Quality Check verdicts already give), the weights of each stage, and
+whether the DSP score is measured or only estimated from the settings.
