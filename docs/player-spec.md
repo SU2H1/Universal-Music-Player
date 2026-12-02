@@ -2033,6 +2033,28 @@ edited in Properties keeps its place in Recently Added.
 (This reads "why it's added to newest" as an edited album showing up in Recently Added; if the user meant something
 else, this item changes.)
 
+### 1ab. Deleting songs
+
+"Add option to delete song" (2026-12-02). The song menu (and the menu of several chosen songs, 1k, and an album's
+menu for all its songs) gets Delete Song… (Delete N Songs…, Delete Album…), and the Delete key does the same in a
+song list. It asks first, naming the songs, and moves the files to the system's Recycle Bin / Trash, so they can be
+restored from there; nothing is deleted for good. Files that belong only to that song go with it: its `.lrc`/`.txt`
+lyrics next to it (the one exception to "lyrics files are never deleted", because the song is going too), never a
+folder's `cover.jpg` or other songs' files; an album folder left empty is removed too (also to the Trash). A song
+that is playing or paused is let go of first (the engines' release hooks of 2.5, `embed.retrying()`), and playback
+moves on to the next song. Afterwards the library forgets the song: it leaves the lists, playlists (or shows there as
+missing, like a song whose file is gone, 2.0), Up Next and the queue; its likes, dislikes and colour label go; its play
+history stays, so Your Stats does not change. Songs the system refuses to move (a read-only drive, a file another
+program holds) are named in a short message, and the others still go.
+
+The same menus also get Remove from Library, which keeps the file but hides the song from the player (a list of
+hidden songs in Settings → Library, where each can be brought back), for files the user wants to keep on the disk.
+
+Moving to the Trash needs each system's own way: Windows (IFileOperation or `SHFileOperationW` with
+`FOF_ALLOWUNDO`, through `ctypes`), macOS (`NSFileManager trashItemAtURL`, through the system's tools), Linux (the
+freedesktop.org Trash specification, written by hand); the Rust app may use the `trash` crate. No new Python runtime
+dependency (`send2trash` would be one). Both apps, Japanese texts, and tests with a fake trash folder.
+
 ### 2. Search finds artists, their albums, the songs they are featured on, and parts of titles
 
 "When you use the search bar (as an example the weekend), it only shows the song that has the word the weekend
