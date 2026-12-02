@@ -71,7 +71,7 @@ day), L (several days), XL (a project of its own).
 | 23 | 7 Equalizer chosen by the output device | M | 1e (per-song EQ wins) |
 | 24 | 11 Every Noise at Once genre map in For You | L | 1d |
 | 24b | 13 Likes, playlists and history travel with a library on a USB drive (and Export/Import My Data) | L | 1aa |
-| 24c | 14 A fidelity score and a DSP score (Playback info, LCD, DSP Manager, Equalizer) | M–L | 12 (wording of reasons) |
+| 24c | 14 A fidelity score and a DSP score in Playback info | M–L | 12 (wording of reasons) |
 | 25 | 3 Ripping CDs and converting; 4 every encoder | XL | |
 | 26 | 8 Profiles sharing one library | L | |
 | 27 | 6 Open component architecture with an add-on browser | XL | |
@@ -174,10 +174,9 @@ Paths are relative to the repository. "Tk" is the Python app, "egui" the Rust ap
   `realhires/replaygain.py`, the song's Quality Check verdict (`store.py` saved results), `eq.response()` for the
   equalizer's curve, `dspchain.active()`/`ffmpeg_filter()` and `vsthost.py` for the chain and plugins (a
   measured DSP score needs a test signal run through them, like the DSP chain's FFmpeg check), and the Rust twins
-  (`bitperfect.rs`, `audioout.rs`, `eq.rs`, `dspchain.rs`, `vsthost.rs`). Shown in Playback info (Tk
-  `realhires/player_audio.py` `AudioMixin`/`ControlRow`, egui `audioinfo.rs` and `eqwin.rs` `info_window`), the LCD
-  (`player_gui.py`, `player.rs`, the quality tooltip of `player_quality.py`), the DSP Manager (`player_dsp.py`,
-  `dspwin.rs`) and the Equalizer window (`player_windows.py`, `eqwin.rs`).
+  (`bitperfect.rs`, `audioout.rs`, `eq.rs`, `dspchain.rs`, `vsthost.rs`). Shown in Playback info, as the
+  user asked (Tk `realhires/player_audio.py` `AudioMixin`/`ControlRow`, egui `audioinfo.rs` and `eqwin.rs`
+  `info_window`); nowhere else unless the user asks.
 - **11 Every Noise at Once**: the data (6,291 genres, positions and colours) is bundled; the owner decided so
   (no licence stated on the site); credit it. Core `realhires/recommend.py` / `recommend.rs`, vectors
   `python_recommend.json` (`gen_recommend_vectors.py`); results deterministic and equal in both versions.
