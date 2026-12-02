@@ -43,6 +43,9 @@ day), L (several days), XL (a project of its own).
 | 3 | 1c Play and Shuffle text centred | S | |
 | 3b | 1w Hiding the pointer on Now Playing when the mouse rests | S | |
 | 3c | 1x The newest shuffle choice wins | S | |
+| 3d | 12 An error log (Show Log…, Copy Diagnostic Information) | M | |
+| 3e | 1z A playback error says what went wrong in a sentence | S–M | 12 |
+| 3f | 1y Get lyrics is no longer blocked by the scan's lyrics download | M | 1s |
 | 4 | 1 Outline on the turned jacket's back while scrolling | S–M | |
 | 5 | 1b Names on the jacket's back are links | S | |
 | 6 | 1t Songs without a composer (or genre) at the end | S | |
@@ -116,6 +119,9 @@ Paths are relative to the repository. "Tk" is the Python app, "egui" the Rust ap
   `set_np_tab()` always sets `lyrics_hidden` to false.
 - **1w Hiding the pointer**: Tk `NowPlayingPage` (`player_pages.py`, its `<Motion>` bindings and an `after()` timer; restore each widget's own `cursor`), egui the Now Playing page in `pages.rs` / `player.rs` (`ui.ctx().set_cursor_icon(egui::CursorIcon::None)`, `request_repaint_after`).
 - **1x Shuffle**: Tk `PlayerApp.play_list(shuffle=True)` and `set_shuffle()` (`player_gui.py`), the shuffle menu (`shuffle_menu()`, `shuffle_popup`); egui `Player::shuffle_list()` and `set_shuffle()` (`player.rs`) and the shuffle menu; core `PlayQueue.set_shuffle()` / `_rebuild()` (`playqueue.py`, `playqueue.rs`).
+- **1y Lyrics while scanning**: egui `App::download_lyrics_now()`, `scan_lyrics_busy()`, `scan_lyrics_counts` (`rust/crates/gui/src/app.rs`), the worker in `work.rs`; Tk `gui.py` (`_lyrics_while_scanning`, `download_lyrics()`).
+- **1z Playback errors**: egui `audio.rs` (the decoder's stderr, about line 956–1057), the LCD in `player.rs`; Tk `realhires/player.py` (the decoder's errors) and the LCD in `player_gui.py`.
+- **12 Log**: new core module (Python `realhires/applog.py`, Rust `applog.rs`) used by both apps and the CLI; `store.data_dir()` for the folder; Settings → About in both apps.
 - **1k / 1l Choosing several songs**: Tk `SongList.selected` (one index today) in `player_widgets.py`, egui
   `pages.rs` table; Properties for several songs already exists for albums (`common_values()`, "Several values").
 - **1n / 1o Merge lists, renaming artists, albums and composers**: Tk `NameDialog(choices=)` in

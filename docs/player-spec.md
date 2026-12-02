@@ -1973,6 +1973,38 @@ already does; check that the menu in the Rust app of 2.5.0, the user's, reaches 
 chosen, then an album's Shuffle pressed, gives an Up Next of only that album's songs, and the reverse; choosing
 Same album after Same artist in the menu does the same.
 
+### 1y. "Lyrics are being downloaded for the songs of the scan" no longer blocks Get lyrics
+
+The user, in the Rust app of 2.5.0 (2026-12-02): "Lyrics are being downloaded for the songs of the scan; wait for
+them or stop the scan first stuck". The player's Get lyrics refuses with that message while the scan's lyrics worker
+("Download lyrics while scanning", 2.0) still has songs left (`App::download_lyrics_now()` and `scan_lyrics_busy()`
+in `rust/crates/gui/src/app.rs`, the same rule in `gui.py`), because LRCLIB wants one request at a time. With a
+whole library scanned at start-up that worker can take hours (0.7 s or more per song), and nothing outside the
+Quality Check page shows it, so the message looks stuck. From now on:
+
+- Get lyrics (and the album and library downloads, 1r) go first: the background worker pauses after its current
+  song, the user's songs are fetched through the same single client (still one request at a time), and the worker
+  then carries on. No message blocks the user any more.
+- The worker's progress is shown on every page (1s: "Downloading lyrics: 12 of 340", with a Stop button), and it
+  can be stopped without stopping the scan.
+- Check that the worker's "songs left" count cannot stay above zero after its queue is empty (a skipped, failed or
+  removed song must also count down; `scan_lyrics_counts` in `app.rs`, `_lyrics_while_scanning` in `gui.py`), with a
+  test that ends a scan with songs skipped and failed and then starts Get lyrics at once.
+
+### 1z. A playback error says what went wrong in a sentence
+
+The user's screenshot (Rust app of 2.5.0 on Windows, 2026-12-02) shows the LCD for "1. That Old Feeling" (Lossless)
+with FFmpeg's raw last line, cut off: "[…:0/pcm_f32le @ 000002d18ef69d40] Task finished with error: In…". The
+engine shows FFmpeg's stderr as it is (`audio.rs` collects it, the Python engine likewise), which tells the user
+nothing and hides the cause. From now on a song that cannot be played shows a short sentence in the LCD ("This song
+could not be played: FFmpeg could not read it.", or the specific case: file missing, file locked by another program,
+format not supported, damaged file, sound device refused the format), the playback continues with the next song as
+before, and the whole FFmpeg output goes to the log (12), where a click on the message opens it. Find out why this
+song fails: FFmpeg's "Task finished with error" line comes from its output side (the `pcm_f32le` stream the engine
+reads), which also happens when the engine stops reading early (a seek, a skip, a song change), so check first that
+a normal stop is not reported as an error; then reproduce with the user's file if needed (its format and the full
+log line, once 12 exists).
+
 ### 2. Search finds artists, their albums, the songs they are featured on, and parts of titles
 
 "When you use the search bar (as an example the weekend), it only shows the song that has the word the weekend
@@ -2077,3 +2109,17 @@ README, the packaged READMEs and the release notes).
   neighbouring genres is considered.
 - **Determinism**: results stay deterministic and equal in both versions (distances on whole pixels, ties broken
   by path, as `recommend.key()` does), with new vectors for the matching and the scores.
+
+### 12. An error log for finding and fixing problems
+
+"Add terminal or error log for debugging and fixing purpose" (2026-12-02). Both apps keep a log of what goes wrong
+and of the background work: FFmpeg's output when a song, a scan, a fix or a mood or loudness measurement fails;
+network errors and answers of LRCLIB, MusicBrainz, the Cover Art Archive and the location service (never the
+user's key or tokens); worker threads that stop; VST plugin checks; and the app's version, the system, the FFmpeg
+version and the sound device at start. It is written to `logs/` in the data folder (`store.data_dir()`), one file per
+day, the oldest removed after 14 days or above 20 MB in all, and it stays on the computer (nothing is sent anywhere).
+Settings → About gets Show Log… (a window that shows the log as it grows, like a terminal, with a level filter
+(errors, warnings, everything), Copy and Open Log Folder) and Copy Diagnostic Information (version, system, FFmpeg,
+the last errors), so the user can paste it into an issue. Error messages in the app (1z, the lyrics and fix windows,
+the Quality Check page) link to their entry. The command-line tool keeps printing to the terminal and gains
+`--log FILE`. In both apps, with the same file format, and tests that a failure is logged with its whole text.
