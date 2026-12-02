@@ -1610,3 +1610,671 @@ Albums, a genre as Genres, Your Stats' Details, Most Played and a place as Your 
 Playing and Search are never remembered, so a start after closing on Settings opens the page before it. A start page
 that is gone (a deleted playlist or tab) gives Library. Export and import errors are shown in the window's and the
 Settings section's note line, never in a message box.
+
+## 2.6 (asked for on 2026-12-01, after 2.5.0 was released)
+
+The user's list, each point quoted under its heading, with the answers they gave on 2026-12-01 to the questions
+asked before the work began. As before, everything is built in both apps (except the Android version, below), with
+Japanese texts in the part's own file (`i18n/ja/8x-<part>-2.6.json`), parity vectors for every new piece of shared
+maths or data, and tests that also hold at 1024 × 768. Each part is specified in full under its heading before it is
+built, and its decisions are added as "Settled while building" paragraphs.
+
+### 1. The back of the turned jacket while its songs scroll
+
+"When you flip the jacket and scroll, there's a weird texture that appears on the back of the jacket, like an outline
+for a square or a rectangle." A bug of 2.5's turning jacket (item 2 of 2.5): find what draws the outline in each app
+and remove it; the back must look the same scrolled as unscrolled. The user's screenshots (album "My Everything", the
+Rust app, whose list scrolls by pixels and cuts rows in half at its edges) show a hard grey line across the back
+where the scrolled list meets the album title, with a lighter band below it and a matching cut edge at the bottom,
+and the row under the pointer as a lighter rounded box whose edges stand out against the blurred cover.
+
+### 1b. The names on the jacket's back are links
+
+"When you flip the jacket, you can see artist name and album name, make those clickable like other artist name and
+album name." The album title and the artist name at the top of the turned jacket's back become links like every other
+album and artist name in the player: the album opens its page, the artist theirs (several artists: each name its own
+link), with the same hover look and hand pointer.
+
+### 1c. Play and Shuffle buttons with their text in the centre
+
+"Also the play button and shuffle button text is not centered for the button, it's on the left not center." The Play
+and Shuffle buttons (album pages, the headers of song lists, and wherever else they appear) show their icon and text
+at the left of the button; the icon and text together are centred in it, in both languages.
+
+### 1d. Genres are links
+
+"Genre should be clickable." Wherever a song's or an album's genre is shown as text, it becomes a link like the
+artist and album names: a click opens that genre's page (the page a card of the Genres page opens), with the same
+hover look and hand pointer. That is the album page's line under the title ("Pop · 2020": the genre part only),
+Now Playing's Details (the Genre row), the Track section of Playback info, the Genre column of the song lists, and
+the turned jacket's back if it shows the genre. Your Stats already links its genres (2.4). A song without a genre
+shows no link, and the genre is matched as the Genres page groups it.
+
+Several genres in one field: "so for genre's song songs have two and displayed like the following: Pop Rap;Trap or
+Pop Rap/Trap or Pop Rap&Trap. Make the genre clickable as pop rap and trap." A genre field is split into its genres
+the way 2.2 splits artists (`musiclib.split_artists()`), by this rule (the user asked on 2026-12-02 whether R&B
+becomes "R" and "B": it never does):
+
+1. The field is split at ";" always (FFmpeg also gives several genre tags joined with ";"), and each piece is
+   trimmed.
+2. A piece that is a known genre stays whole. Known genres are the genres that stand alone in some song's field of
+   the library, a built-in list of common names with "/" or "&" in them (`COMMON_GENRES`: R&B, R&B/Soul, Rhythm &
+   Blues, Drum & Bass, Rock & Roll, Hip-Hop/Rap, Singer/Songwriter, Christian & Gospel, more as they come up), and,
+   once 11 bundles it, every genre name of the Every Noise at Once list. They are compared without case and without
+   the spaces around "/" and "&".
+3. Any other piece is cut at "/" and "&", and neighbouring parts are joined again, longest run first, wherever
+   together they make a known genre. The piece is split only when at least one of the parts left is a known genre;
+   otherwise it stays whole, as it was.
+
+So "R&B" stays "R&B" (step 2; and since "R" and "B" are no genres, step 3 would keep it whole as well); "Pop
+Rap;Trap" always becomes Pop Rap and Trap, and "Pop Rap/Trap" and "Pop Rap&Trap" do too once Pop Rap or Trap is
+known; "R&B/Soul" stays whole (it is in the list); "R&B/Trap" and "R&B & Trap" become R&B and Trap ("R" and "B" are
+joined back); and "Foo/Bar", with neither part known, stays "Foo/Bar". Each genre is its own link ("Pop Rap" and "Trap", with the field's own separator
+between them), and the song is in both genres' groups: the Genres page lists Pop Rap and Trap (not "Pop Rap;Trap"),
+each genre's page holds the song, and the genre search (2), custom tabs' genre rules, Your Stats' genres and the
+leaderboard count it under each. Renaming or merging a genre (2.2, 2.5) changes only that genre inside a field of
+several and keeps the field's separator. Shared code with parity vectors: `split_genres()` and `known_genres()`.
+
+### 1e. Properties with tabs: Song info, Cover, File and Lyrics
+
+"When you right click on a songs, there's a lot of options so let's put the options that can be compiled to
+properties like this. Song info, jacket, file info (song quality as well) let's add lyric info. Keep our current
+asthetic but implment this kind of UI." The user showed three screenshots of another player's properties window: a
+title bar with the song's title and an X, tabs (General, Cover art, File) under it with the chosen one underlined,
+the tab's content, and at the bottom Previous and Next at the left and OK (accent filled) and Cancel at the right.
+General holds the tag fields as labelled rows; Cover art the picture at the left and its buttons at the right
+(Select cover art…, Delete, Acquire cover art, Convert cover art); File the path (a link) with Move to other
+folder…, then format, bit rate, sampling frequency, bit depth, file size, channels and the analysis state in two
+columns, then the dates and the play count.
+
+The Properties window (2.2) takes this layout in the player's own look (its colours, fonts, pill buttons and the
+segmented or underlined tabs it already uses), in both apps, with four tabs:
+
+- **Song info**: today's fields (title, artist, album, album artist, genre, year, track, disc, composer) with their
+  Search buttons, and Acquire Metadata…, Tag Tools… and All Tags….
+- **Cover**: the album's cover large, with what the Cover window (2.2) and the menus offer: Change Cover…,
+  Remove, Search Cover Online ▸ (MusicBrainz…, Google Images) and the picture's size and format.
+- **File**: the path as a link with Show in folder, the format, bit rate, sample rate, bit depth, channels, file
+  size, the date added, last played and play count, the ReplayGain values and the mood analysis (2.4); and the song
+  quality: the Quality check's verdict, its one-line reason and the After fix outlook, with Check quality (or
+  Re-scan).
+- **Lyrics**: the song's lyrics as Now Playing shows them, where they come from (.lrc, .txt, inside the file) and
+  whether they are synced, with Get lyrics….
+
+Previous and Next step through the list the song was opened from (asking first when changes are unsaved), and OK
+saves and closes while Cancel closes without saving, as in the screenshots. Several songs (Album Properties…) keep
+today's "Several values" fields; the File and Lyrics tabs then summarise or name the first song.
+
+The song menu then keeps what acts on the song (Play, Play Next, Add to Queue, Like, Dislike, Add to playlist ▸,
+Colour Label ▸, Show album, Properties…, and Playback Info… for the song that is playing); Get lyrics…, Acquire
+Metadata…, Change Cover…, Search Cover Online ▸, Tag Tools… and Show in folder move into Properties' tabs.
+
+The user's answers about the screenshots' other parts (2026-12-01): "no star rating Sort as" fields" (read as no
+Rating and no "Sort as" fields); "Move to other folder just means open in folder" (that is the File tab's Show in
+folder); and three additions:
+
+- **Equalizer per song** ("allow user to choose custom eqs for song but also for the option to have them off"): a
+  choice on Song info with *The player's equalizer* (the default: whatever the Equalizer window has on), *Off* (no
+  equalizer for this song, so it stays bit-exact where bit-perfect allows), and every preset, built-in and the
+  user's own. It is kept in player.json by path (and follows renames, `paths_renamed()`), applied when the song
+  starts (also at a gapless join, from the next song's first sample), and wins over the equalizer chosen by the
+  output device (item 7). Playback info's Equalizer row and the Equalizer window say when the playing song has its
+  own choice. Several songs (Album Properties…) set it for all of them.
+- **Convert cover art**: a button on the Cover tab that re-saves the embedded cover in a chosen format (JPEG or PNG)
+  and largest size (for example 500, 600, 1000 pixels or as it is), for players and devices that cannot show large
+  or PNG covers; it writes through the cover code of 2.2 (`set_cover()`), so the audio never changes. (The user
+  named the button; what it converts is our reading of it, to be confirmed before it is built.)
+- **Proprietor, Distributor and Copyright rows** on the File tab, read from the file's tags (copyright: Vorbis
+  `COPYRIGHT`, ID3 `TCOP`, MP4 `cprt`; the exact tags of the other two are settled while building, among ID3 `TOWN`
+  and `TPUB` and Vorbis `ORGANIZATION`/`LABEL`/`PUBLISHER`); empty rows stay empty, as in the screenshot.
+
+Not included: Kind and Accumulated transfers (not asked for).
+
+### 1f. Your Stats' Details scrolls smoothly
+
+"Your stats's detail is laggy when scrolling." The Details page of Your Stats (its top lists, cards and links)
+stutters while it scrolls. Find out what each scroll step costs in both apps (a redraw of the whole page, covers
+made again, the stats or leaderboards worked out again, links measured again) with a long play history (for
+example the 5,000 invented songs of `profile_big_library` and a year of plays), and make scrolling as smooth as the
+song lists: work out and draw only what changes, keep covers and texts that are already made, and draw only the
+rows on the screen. A test measures the time per scroll step on that history in both apps. The user saw it in the Rust app
+of 2.5.0 (2026-12-01), so start there.
+
+### 1g. Pasting lyrics
+
+"Allow user to just paste text for lyrics." The Lyrics tab of Properties (1e), and Now Playing's lyrics view when a
+song has none, get Paste lyrics… (and Edit lyrics… when it has some): a text box the user pastes or types into,
+with Save and Cancel. Text with LRC time stamps (`[mm:ss.xx]`) is saved as synced lyrics, other text as plain
+lyrics, in the place `lyrics_save_as` chooses (an .lrc or .txt next to the song, inside the file, or both), through
+the same code as downloaded lyrics (`lyrics.save_lyrics()`, `write_text()`, `embed`), so LRCGET's conventions hold
+and the audio never changes. Line endings and a byte-order mark are cleaned; empty text saves nothing (removing
+lyrics is not part of this). Now Playing shows the new lyrics at once.
+
+### 1h. Removing songs from Up Next without hunting for it
+
+"Allow user to remove songs from up next." Since 2.3 a song leaves Up Next only through its right-click menu
+(Remove from Up Next), one song at a time, which the user did not find. Up Next (the panel and Now Playing's Up
+Next view) gets an × on the row under the pointer that removes that song; several songs can be chosen (Ctrl- or, on
+macOS, Cmd-click, and Shift-click for a range) and removed together with the Delete key or the menu (Remove N
+songs from Up Next); and a Clear button at the top empties Up Next (the songs added with Play Next and Add to
+Queue, then the rest of the list, asking first). Removing works as 2.3's `remove_upcoming()` does (removed list
+songs stay out until something new is played), the song that is playing is never removed, and dragging to reorder
+keeps working.
+
+### 1i. Column widths of the song lists
+
+"So there's like tabs on top title, artist, album, allow user to adjust the width of them." The headings of the song
+lists (Title, Artist, Album and the other columns of 2.2) get a draggable edge: the pointer turns into a
+left-right arrow on the line between two headings, and dragging it makes the column to its left wider or narrower
+(each column has a smallest width, so its heading stays readable). A double-click on the edge fits the column to
+the widest text it shows. Today the text columns share the free width by fixed proportions (Title 300, Artist 200,
+Album 200, …); a width the user set is kept, the columns they did not touch still share what is left, and when the
+list is too narrow for the widths set, the columns that stretch shrink first, down to their smallest widths. The
+widths are kept per kind of list, like the chosen columns, in player.json (`column_widths`, logical pixels at 100 %
+scale, so both apps and every screen scale agree), and the headings' menu's Reset columns resets them too. Up Next's
+single column is not part of this.
+
+### 1j. The Lyrics button hides the lyrics, and the current line sits level with the cover's centre
+
+"When lyrics are displayed and user clicks lyrics button again, lyrics should dissapear and jacket should be
+centered. Also I don't think lyrics are currently centered. The current lyric should be in the center of the jacket
+as a reference."
+
+- The Lyrics button (and Ctrl/Cmd+L) on Now Playing with the lyrics shown hides them and centres the cover with the
+  title and artist under it; pressed again it shows them. This has been the rule since 2.2 (`toggle_now_playing()`,
+  `lyrics_button()`, `lyrics_hidden`, `NpMode::Centred`), and the user found which button fails (2026-12-01, Rust
+  app of 2.5.0): "the top right lyric button works but not the button that has the letter lyrics next to up next
+  button". The playback bar's Lyrics icon button toggles as it should; the **Lyrics segment of Now Playing's switch**
+  (Lyrics / Up Next / Details, 2.2) does not, because choosing a segment always shows its view
+  (`set_np_tab()` sets `lyrics_hidden` to false in both apps). So a click on the Lyrics segment while it is already
+  chosen and the lyrics are shown hides them and centres the cover, and another click shows them again, exactly as
+  the icon button does; choosing Up Next or Details still shows that view. The segment is drawn chosen only while
+  the lyrics are shown, like the icon button. Test it in both apps, also with the lyrics only mode of 2.3, the
+  instrumental layout, the cover on the right (2.5 layout) and the jacket turned over (2.5).
+- The current line of synced lyrics is kept at the height of the cover's centre (its middle level with the middle of
+  the jacket beside it), instead of a third from the top as now (`LyricsView._line_target()` and the Rust
+  equivalent); the lyrics column scrolls to keep it there, the first lines can sit lower before the song reaches them
+  and the last ones higher at the end. In the lyrics only mode (2.3), with no cover beside it, the current line is in
+  the middle of the page. Scrolling away and Back to the current line (2.2) work as before. Plain lyrics start level
+  with the cover's top, as now.
+
+Settled while building (2.5.1, 2026-12-02): a click on the Lyrics segment reaches `set_np_tab()` also when Lyrics is
+chosen already (Tk `Segmented.choose()` no longer returns early for the chosen key; egui's `segmented()` returns
+every click), and `set_np_tab()` toggles `lyrics_hidden` only when Lyrics is chosen again on Now Playing. With the
+lyrics hidden the page is laid out like an instrumental song's (the switch above the centred block, the block 56 px
+lower in Tk and 44 px in egui), and the switch draws no segment chosen (Tk `NowPlayingPage.switch_value()`, egui
+`Player::np_switch_value()`). The current line's middle is kept at the cover's centre measured in the lyrics
+column (Tk `LyricsView.mid_of`/`line_mid()`, egui `NpHits::lyrics_mid`, a scroll target shifted by half the view's
+height minus that height), never closer than one line to the column's top or bottom; with Lyrics only it is the
+middle of the column, and without a cover beside it (never the case today) a third from the top. The first synced
+line starts at that height and the space after the last line is the column's height below it, so the first and last
+lines can reach it. When the cover moves (the window resized) the current line follows it.
+
+### 1k. Choosing several songs in a list
+
+"Be able to select multiple files in genre or albums etc." Every song list (All Songs, an album, a genre, artist,
+year or composer page, a playlist, a tab, Folders, search results, Most Played, Recently Played, Moods) lets the
+user choose several songs, as file managers do: Ctrl-click (Cmd-click on macOS) adds or removes one, Shift-click
+chooses the range from the last one clicked, Ctrl/Cmd+A chooses every song shown, and Esc or a click on one song
+alone goes back to one. The chosen rows are drawn in the selection colour. A right-click on a chosen song acts on
+all of them (Play, Play Next, Add to Queue, Add to playlist ▸, Like, Dislike, Colour Label ▸, Properties…, Get
+lyrics…, Mark as instrumental, Acquire Metadata…, Tag Tools…), with the count in the menu ("Play Next (5 songs)");
+a right-click on a song that is not chosen chooses it alone first. Enter or a double-click still plays from the
+song clicked. Dragging chosen songs onto a playlist in the sidebar adds them all. Folder rows (2.4) are never
+chosen.
+
+### 1l. Properties of several songs at once
+
+"If selected songs have same property be able to change them as a batch (ie select multiple songs and be able to
+right click select properties and change songs)." Properties… on several chosen songs (1k) opens the Properties
+window (1e) for all of them, as Album Properties… does since 2.0: a field the songs share shows its value, a field
+that differs shows "Several values" (empty, with the note), and only the fields the user changes are written, to
+every chosen song (`tagedit.save_tags()`, so the audio never changes and each file keeps its other tags). The
+title bar says how many songs ("5 songs"). The Cover tab sets one cover for all of them; the per-song equalizer
+(1e) is set for all of them; the File and Lyrics tabs show the songs as a list (name, format, quality) instead of
+one file. Previous and Next are hidden while several songs are open.
+
+### 1m. Marking a song as instrumental
+
+"Add tag for insturmental like lrcget." A song can be marked as instrumental by hand, as LRCGET marks one: Mark as
+instrumental (song menu, several chosen songs at once (1k), and the Lyrics tab of Properties (1e)) writes the
+LRCGET mark `[au: instrumental]` (`lyrics.INSTRUMENTAL_LRC`, written since 1.12.0 when LRCLIB says a song is
+instrumental) as the song's `.lrc`, or inside the file, where `lyrics_save_as` says. Now Playing then shows the
+instrumental layout of 2.3, the lyrics download skips the song, and a custom tab can pick such songs (a yes/no field
+"Instrumental"). A song that already has lyrics asks before they are replaced by the mark. There is no "Not instrumental": a
+mark set by mistake is replaced by real lyrics, pasted (1g) or downloaded with "Download again and replace
+them", so no lyrics file is ever deleted (asked on 2026-12-01; the user did not want an undo).
+
+### 1n. Merge into… narrows its list while typing
+
+"Make search bar for merge into narrow down when typing in." The Merge into… and Merge N genres… windows (2.2, and
+the one a genre dropped onto another opens, 2.5) ask for the genre's name in a field with every genre to choose
+from (a drop-down in the Tk app, a list under the field in the Rust app), and the list does not change as the user
+types. It becomes a list under the field in both apps that shows only the genres whose names contain what is typed
+(case, accents and punctuation ignored, as search does (2)), names that start with it first, then the others by
+number of songs, each with its number of songs. Up and Down move through the list, Enter or a click takes the
+highlighted genre, and when nothing in the list matches the text exactly, its first row is "New genre “…”" for
+the typed name. Composers and years merged or renamed the same way (2.2) get the same list.
+
+### 1o. Renaming and merging artists and albums, several at once
+
+"Add function to merge artists and rename artist (in a batch). Same for albums please." Since 2.2 only genres,
+composers and years can be renamed and merged (Rename…, Merge into…, Select, Ctrl/Cmd-click, and since 2.5
+dragging one card onto another). Artists, album artists and albums get the same:
+
+- **Artists and album artists** (their pages' cards, an artist's page, the right-click menus): Rename…, Merge
+  into… (with the list of 1n), choosing several cards and Merge N artists… or Rename…, and dragging one artist card
+  onto another. An artist inside a field of several (2.2, `split_artists()`) is changed alone, keeping the others
+  and the field's separators; the change is made in the artist and the album artist fields alike (a choice in the
+  window: "Artist and album artist" (default), "Artist only", "Album artist only").
+- **Albums** (Albums page cards, the album page's "…", the right-click menu): Rename… sets the album title of all
+  its songs; Merge into… / Merge N albums… give the chosen albums' songs one album title and one album artist (the
+  target's, or one typed), for albums split by a "(Disc 2)" or a different album artist; when their disc and track
+  numbers would clash, the window offers to number the discs in the albums' order (1, 2, …). Dragging one album
+  card onto another merges them too.
+
+Everything is written through `tagedit.rename_group()` / `save_tags_each()` (the audio never changes, each file
+keeps its other tags, and `cannot_edit()` formats are named and left alone), with the confirmation sentence of 2.2
+("The artist of 24 songs changes"), a progress window for big libraries, and afterwards the library, colour labels
+(2.3), the play history's names and the MusicBrainz lookup log follow the new names. Several cards renamed at
+once with one name is a merge, and the window says so.
+
+"So like the same function for genres. Do that for composers as well." Each of these works exactly as genres do
+(the same Rename…, Merge into…, Select, Ctrl/Cmd-click, Merge N…, the list of 1n and dragging one card onto
+another). Composers already have Rename… (2.2) but none of the rest, which only genres have (`multi=kind ==
+"genres"` in `player_pages.py`, `kind == "genres"` in `pages.rs`): composers get Merge into…, choosing several,
+Merge N composers… and dragging too. A composer field is changed as a whole, as genres are.
+
+### 1p. A Refresh button on the Quality Check page
+
+"Add refresh button for quality check." Today the Quality Check page lists its sources once (and again only when
+the file extensions or "Include subfolders" change), so files added, removed, renamed or changed since then are not
+seen until the app is restarted. A Refresh button (the circular-arrow icon, with the tooltip "Refresh: look for new,
+changed and removed files") next to Scan, also F5 and Ctrl/Cmd+R, lists every source again: rows of files that are
+gone are dropped, new files appear (with their saved results at once where the store has them, else "Not
+scanned"), renamed files keep their results (the store's fingerprint, 1.9.0), and then only the new and changed
+files are scanned. Results already shown are kept, as are the filters, the sort, the selection where the file is
+still there, and the scroll position. It is greyed out while a scan or a fix runs. The status line says what was
+found ("3 new files, 1 removed, 2 changed").
+
+### 1q. Watch music video
+
+"Watch music video" (asked on 2026-12-01): a button (Now Playing, beside the song's title) and a song-menu entry,
+Watch Music Video, that open a YouTube search for the song's artist and title in the web browser:
+`https://www.youtube.com/results?search_query=<artist> <title>`, the query URL-encoded (as Properties' Search
+buttons do, `tagedit.web_search_url()`, through `PlayerApp.open_url()` / Rust `web.rs`, so tests never open a
+browser). A song without an artist searches for the title alone; without a title the entry is greyed out.
+
+Ruled out, with the user's reasons: the YouTube Data API (a search costs 100 of the 10,000 daily quota units, and a
+key built into the app would be shared by every user); yt-dlp or any other scraping (YouTube's Terms of Service
+forbid automated access and downloading, and, as the user notes, VLC removed its youtube.lua script in May 2026
+because scraping no longer works). Playing the video inside the app would only be allowed through YouTube's official
+embedded player (at least 200 × 200 pixels) in a web view, which can be a later option.
+
+### 1r. Download lyrics for a whole album
+
+The player downloads lyrics for one song (Now Playing, a song's menu: `App.get_lyrics(paths)` in
+`realhires/player_gui.py`) or for the whole library (`lyrics_for_library()`, and Rust `Player::lyrics_for_library()`),
+but not for an album. The album page (its "…" menu and its button row) and the album card's right-click menu get
+Download Lyrics for This Album, which opens the lyrics window for all songs of the album in track order (disc, then
+track, as `album_sorted()` orders them), starting at once as Get lyrics does, in both apps, with English and
+Japanese texts (`i18n/ja/`). The window's usual rules hold (songs with lyrics skipped per `lyrics_existing`, one
+download window at a time, LRCLIB's request rules), and Now Playing shows the lyrics of the playing song as soon as
+they are saved.
+
+### 1s. Showing whether lyrics are being downloaded
+
+"Also let user know whether lyrics are getting scanned" (2026-12-01). Today lyrics downloads show their progress
+only in the lyrics window, and the ones made by "Download lyrics while scanning" only on the Quality Check page's
+status line ("Lyrics: 12 saved, 3 not found, 40 to go"). The player itself shows nothing, so on any other page the
+user cannot tell whether lyrics are being fetched. While any lyrics download runs (the lyrics window, an album
+(1r), the whole library, or while scanning), the sidebar's status line (where moods show "Analysing moods: …",
+2.4) says so: "Downloading lyrics: 12 of 340" and, when it ends, "Lyrics: 300 saved, 40 not found" for a few
+seconds; a click on it opens the lyrics window (or the Quality Check page for downloads made while scanning). Now
+Playing shows "Looking for lyrics…" in the lyrics column while the playing song's lyrics are being looked up, and
+"No lyrics found" afterwards. The lyrics status comes before the moods status, which is the least important.
+
+Where and how it is shown (the user, 2026-12-02: "currently there's no knowing whether lyrics are getting scanned so
+add it to the bottom left like when scanning library or add another layer to the bottom right with progress and a
+option to cancel"): at the bottom left, in the sidebar's status area where the library scan shows its progress, as
+"Downloading lyrics: 12 of 340" with a thin progress bar and a small × that cancels it (the songs already done keep
+their lyrics; the scan itself goes on). When several background jobs run at once (library scan, lyrics, moods,
+loudness, MusicBrainz lookup), the area shows the most important one with "+2 more", and a click opens a small panel
+above it listing each job with its own progress bar and Cancel button. (The user offered either the bottom left or a
+new layer at the bottom right; the bottom left is used because the library scan's progress already lives there. If
+the user prefers the bottom right, the same panel moves there.)
+
+### 1t. Songs without a composer at the end of the Composers page
+
+"When you click composer theres a list of composer and their songs right now, when user scrolls down, there should
+be a folder? of songs that don't have composers." Songs without a composer are already grouped as "Unknown
+Composer" (`musiclib.composers()`, Rust `musiclib.rs`), but `_group_by()` sorts that group by its name among the
+others, so it sits somewhere under "U" and is easy to miss. It moves to the very end of the Composers page (as
+"Unknown Year" already ends the Years page), drawn as a folder card (a folder icon instead of the composer card) named
+"Songs without a composer", with its number of songs; a click opens its songs like any composer's page. The same for
+"Unknown Genre" on the Genres page ("Songs without a genre"). The stored name stays "Unknown Composer" (and its
+Japanese translation through `tr_name()`), so renaming (2.2), colour labels and tabs keep working; only the place
+and the label change, in the tile and list layouts of 2.3, in both apps, with the vectors regenerated.
+
+### 1u. A built-in theme in the style of Spotify
+
+"Add theme similar to spotify" (2026-12-01). A ninth built-in theme (`themes.BUILTIN`, both apps, with a Japanese
+name) with Spotify's well-known dark look: a near-black page (background about `#121212`), a black sidebar
+(`#000000`), dark grey panels (playback panel about `#181818`, highlight and row hover about `#282828`), white text
+and light grey secondary text (about `#b3b3b3`), thin dark lines (about `#2a2a2a`), and a bright green accent (about
+`#1ed760`, with black text on it: `on_accent`), the quality and verdict colours left to `derived()`. It is called
+"Mainstream" (the user's choice, 2026-12-02; Japanese "メインストリーム"), never by Spotify's name or with its logo
+(a trademark), and the README may say it is inspired by Spotify's dark look. The Appearance help text that lists the
+built-in themes names it too, in both languages. The theme changes colours only; the layout, which can already be arranged with
+Customize Layout (2.5), stays as it is. The vectors of `python_themes.json` gain it.
+
+### 1v. A song without lyrics gets the centred cover, like an instrumental one
+
+"Even if previous songs had lyrics and display lyrics was turned on, when the song has no lyrics or is
+instrumental, jacket should automatically be centered like instrumental songs" (2026-12-01). Today an instrumental
+song gets the centred layout of 2.3 (`NowPlayingPage.mode()` "instrumental", Rust `NpMode::Instrumental`), but a
+song with no lyrics at all keeps the two halves with an empty lyrics column. From now on, with Lyrics chosen and
+the lyrics shown, a song that has no lyrics (no `.lrc`, `.txt` or lyrics inside the file) gets the same centred
+layout as an instrumental one: the cover in the middle, the title and artist under it, the switch (Lyrics / Up Next
+/ Details) above, and under the artist a small Get lyrics button (and Paste lyrics…, 1g) instead of the empty column.
+This follows each song by itself: the user's choice to show lyrics (`lyrics_hidden`, 1j) is not changed, so the next
+song with lyrics shows them again in the two halves, without a click. While the playing song's lyrics are being
+looked up (1s) the page stays centred with "Looking for lyrics…" under the artist, and moves to the two halves when
+lyrics arrive. The lyrics only mode (2.3) also falls back to the centred layout for such a song. In both apps.
+
+Settled while building (2.5.1, 2026-12-02): the new mode is Tk "nolyrics" and egui `NpMode::NoLyrics`, chosen when Lyrics
+is chosen, the lyrics are shown and the song has no lyrics; Get lyrics sits under the artist (the block is 40 px
+taller for it). Paste lyrics… (1g) and "Looking for lyrics…" (1s) are not built yet; they join this layout when
+those items are built.
+
+### 1w. Hiding the pointer on Now Playing when the mouse rests
+
+"When player is in full screen ie jacket in middle or lyrics diplayed or non displayed, if mouse is idle, hide mouse
+curors" (2026-12-01). On Now Playing, in every layout (the two halves, the cover centred with the lyrics hidden, an
+instrumental song or one without lyrics, Lyrics only, Up Next or Details chosen), the mouse pointer is hidden when it
+has not moved for 3 seconds over the window, as video players do. Any movement, click, scroll or key shows it again
+at once. It is never hidden while a menu, a window of the app, a tooltip or a drag is open or a mouse button is held,
+nor on any other page. Tk: the cursor `none` on the window and its widgets, restored to each widget's own cursor
+(links keep their hand); egui: `ctx.set_cursor_icon(CursorIcon::None)` each frame while hidden, with a repaint
+scheduled for the 3-second mark. In both apps, with a test that the pointer hides after the wait and comes back on a
+move.
+
+### 1x. The newest shuffle choice wins
+
+"With current set up if user has selected shuffle artist and selects shuffle album, newest selection does not
+override, make it so it overrides older input" (2026-12-02). The shuffle modes are Off, Songs in this list, All
+songs in the library, Same genre, Same artist and Same album (`playqueue.SHUFFLE_MODES`). The likely cause: a page's
+Shuffle button (album, artist, genre, playlist, tab, Folders) only turns shuffle on when it is off
+(`PlayerApp.play_list(shuffle=True)`: `if self.state.shuffle == "off": set_shuffle("songs")`; Rust
+`Player::shuffle_list()` the same), so with Same artist chosen earlier, the album page's Shuffle keeps shuffling the
+artist's songs instead of the album's. From now on the latest choice always replaces the earlier one: a page's
+Shuffle button sets the mode to Songs in this list (the album, artist, playlist… shown), whatever was on before, and
+the shuffle menu, the playback bar's shuffle icon and Up Next show the new mode at once; choosing a mode in the
+shuffle menu replaces the earlier mode and rebuilds Up Next from the playing song (`PlayQueue.set_shuffle()`
+already does; check that the menu in the Rust app of 2.5.0, the user's, reaches it). Tests in both apps: Same artist
+chosen, then an album's Shuffle pressed, gives an Up Next of only that album's songs, and the reverse; choosing
+Same album after Same artist in the menu does the same.
+
+Settled while building (2.5.1, 2026-12-02): the cause was as described; `play_list(shuffle=True)` (Tk) and
+`shuffle_list()` (egui) now always set Songs in this list. The shuffle menu already reached `set_shuffle()` in both
+apps, which rebuilds Up Next from the playing song.
+
+### 1y. "Lyrics are being downloaded for the songs of the scan" no longer blocks Get lyrics
+
+The user, in the Rust app of 2.5.0 (2026-12-02): "Lyrics are being downloaded for the songs of the scan; wait for
+them or stop the scan first stuck". The player's Get lyrics refuses with that message while the scan's lyrics worker
+("Download lyrics while scanning", 2.0) still has songs left (`App::download_lyrics_now()` and `scan_lyrics_busy()`
+in `rust/crates/gui/src/app.rs`, the same rule in `gui.py`), because LRCLIB wants one request at a time. With a
+whole library scanned at start-up that worker can take hours (0.7 s or more per song), and nothing outside the
+Quality Check page shows it, so the message looks stuck. From now on:
+
+- Get lyrics (and the album and library downloads, 1r) go first: the background worker pauses after its current
+  song, the user's songs are fetched through the same single client (still one request at a time), and the worker
+  then carries on. No message blocks the user any more.
+- The worker's progress is shown on every page (1s: "Downloading lyrics: 12 of 340", with a Stop button), and it
+  can be stopped without stopping the scan.
+- Check that the worker's "songs left" count cannot stay above zero after its queue is empty (a skipped, failed or
+  removed song must also count down; `scan_lyrics_counts` in `app.rs`, `_lyrics_while_scanning` in `gui.py`), with a
+  test that ends a scan with songs skipped and failed and then starts Get lyrics at once.
+
+### 1z. A playback error says what went wrong in a sentence
+
+The user's screenshot (Rust app of 2.5.0 on Windows, 2026-12-02) shows the LCD for "1. That Old Feeling" (Lossless)
+with FFmpeg's raw last line, cut off: "[…:0/pcm_f32le @ 000002d18ef69d40] Task finished with error: In…". The
+song is a FLAC file (the user, 2026-12-02), so FLAC files of several kinds are tested first: 16- and 24-bit, high
+sample rates, with an embedded cover, with an ID3 tag or large padding in front, and cut short. The
+engine shows FFmpeg's stderr as it is (`audio.rs` collects it, the Python engine likewise), which tells the user
+nothing and hides the cause. From now on a song that cannot be played shows a short sentence in the LCD ("This song
+could not be played: FFmpeg could not read it.", or the specific case: file missing, file locked by another program,
+format not supported, damaged file, sound device refused the format), the playback continues with the next song as
+before, and the whole FFmpeg output goes to the log (12), where a click on the message opens it. Find out why this
+song fails: FFmpeg's "Task finished with error" line comes from its output side (the `pcm_f32le` stream the engine
+reads), which also happens when the engine stops reading early (a seek, a skip, a song change), so check first that
+a normal stop is not reported as an error; then reproduce with the user's file if needed (its format and the full
+log line, once 12 exists).
+
+### 1aa. Recently Added keeps the date a song was added
+
+"Why it's added to newest" (2026-12-02). Recently Added (the Library page's newest albums and its page) and a tab's
+"Days since added" rule use the file's modification time (`Track.mtime_ns`: `LibraryPage` sorts `app.albums` by the
+newest `mtime_ns`, `smarttabs.field_value("added_days")` counts from it, and the Rust app does the same). Every
+write to a song changes that time: Properties, Acquire Metadata and the automatic MusicBrainz lookup, Change Cover,
+lyrics saved inside the file, Fix, Tag Tools and renames. So an album that was only edited jumps to the top of
+Recently Added as if it were new, which is what the user saw. From now on the library index keeps a separate date
+added: the first time a file is seen in the library (`library.sqlite`, a new column `added`, kept when the file
+changes and moved along with renames by `Library.rename_path()`). For songs already in the index the migration
+(`LIBRARY_VERSION` bump) takes the file's creation time where the system records one (Windows, macOS), else its
+current modification time once. Recently Added, "Days since added" and any "Date added" column sort by it, and
+writing tags never moves an album up again. Both apps, with vectors for the migration rule and a test that an album
+edited in Properties keeps its place in Recently Added.
+
+(This reads "why it's added to newest" as an edited album showing up in Recently Added; if the user meant something
+else, this item changes.)
+
+### 1ab. Deleting songs
+
+"Add option to delete song" (2026-12-02). The song menu (and the menu of several chosen songs, 1k, and an album's
+menu for all its songs) gets Delete Song… (Delete N Songs…, Delete Album…), and the Delete key does the same in a
+song list. It asks first, naming the songs, and moves the files to the system's Recycle Bin / Trash, so they can be
+restored from there; nothing is deleted for good. Files that belong only to that song go with it: its `.lrc`/`.txt`
+lyrics next to it (the one exception to "lyrics files are never deleted", because the song is going too), never a
+folder's `cover.jpg` or other songs' files; an album folder left empty is removed too (also to the Trash). A song
+that is playing or paused is let go of first (the engines' release hooks of 2.5, `embed.retrying()`), and playback
+moves on to the next song. Afterwards the library forgets the song: it leaves the lists, playlists (or shows there as
+missing, like a song whose file is gone, 2.0), Up Next and the queue; its likes, dislikes and colour label go; its play
+history stays, so Your Stats does not change. Songs the system refuses to move (a read-only drive, a file another
+program holds) are named in a short message, and the others still go.
+
+The same menus also get Remove from Library, which keeps the file but hides the song from the player (a list of
+hidden songs in Settings → Library, where each can be brought back), for files the user wants to keep on the disk.
+
+Moving to the Trash needs each system's own way: Windows (IFileOperation or `SHFileOperationW` with
+`FOF_ALLOWUNDO`, through `ctypes`), macOS (`NSFileManager trashItemAtURL`, through the system's tools), Linux (the
+freedesktop.org Trash specification, written by hand); the Rust app may use the `trash` crate. No new Python runtime
+dependency (`send2trash` would be one). Both apps, Japanese texts, and tests with a fake trash folder.
+
+### 1ac. A search box on every page
+
+"Each tab should have their own search bar" (2026-12-02). Today there is one search, the sidebar's, which searches
+the whole library and opens its own page. From now on every page that lists things gets its own search box at the top
+right of its header, which narrows only what that page shows, as the user types: All Songs, Albums, Artists, Album
+Artists, Genres, Years, Composers, Moods, Folders, Recently Added, Recently Played, Liked Songs, a playlist, a
+custom tab (2.3), an album's, artist's, genre's, year's or composer's page, For You's mixes and Most Played. In song
+lists it keeps the rows whose title, artist, album, album artist, genre or composer contain the words typed; on card
+pages (Albums, Artists, Genres, …) the cards whose name (and artist) do. Matching is the same as the main search (2):
+case, accents and punctuation are ignored and parts of words count, so "weeknd" finds "The Weeknd". The header says
+"12 of 340 songs" while a filter is on, Esc or the box's × clears it, Ctrl/Cmd+F puts the cursor in it (the Quality
+Check page keeps its own Find bar), and each page remembers its text until the app is closed. Play and Shuffle then
+play the songs shown. In both apps, with English and Japanese texts and tests that the filter narrows a song list and
+a card page and that the counts follow.
+
+### 2. Search finds artists, their albums, the songs they are featured on, and parts of titles
+
+"When you use the search bar (as an example the weekend), it only shows the song that has the word the weekend
+instead of the artist itself, the artist's album, the song the artist is featured in and the words/letters in a
+song's name." Search results are grouped: Artists (the artist, also when the words match only part of the name),
+Albums (by the artist, and albums whose title matches), Songs (titles that contain the letters typed anywhere, and
+songs on which the artist appears, as main artist or featured: "feat."/"ft."/"with" in the title or the artist tag,
+and the several-artists field of 2.2), each opening its page. Matching ignores case, accents and punctuation, so
+"the weeknd" and "The Weeknd" agree.
+
+"Genre should be also searchable and show up in search results." The results also have a Genres group: the genres
+whose name contains the words typed (as the Genres page groups them), each opening the genre's page (1d), with the
+number of its songs.
+
+### 3. Ripping audio CDs and converting between every supported format
+
+"Support for ripping Audio CDs as well as transcoding all supported audio formats." A converter for songs, albums
+and lists into any format FFmpeg can write, keeping tags and covers, and a CD ripper (the disc read on each system,
+looked up on MusicBrainz by its disc id, checked with AccurateRip where possible), writing through the converter.
+Neither this machine nor CI has an optical drive, so the ripper is tested against a simulated disc.
+
+### 4. Every encoder
+
+"Compatible with every encoder." Besides FFmpeg's own encoders, any command-line encoder (LAME, qaac, opusenc, flac,
+…) through a command template with the input and output placeholders, as foobar2000's converter does.
+
+### 5. Full ReplayGain
+
+"Full ReplayGain support." 2.5 plays ReplayGain from tags or its own measurement. Added: a ReplayGain scanner that
+writes track and album gain and peak into the files (`REPLAYGAIN_*`, and R128 gains for Opus), removes them, and
+shows what it found, through the tag writers of 2.0 (the audio never changes).
+
+### 6. An open component architecture with an add-on browser
+
+"Open component architecture allowing third-party developers to extend functionality of the player - browse add-on
+components." Answer to "only file-based components, or add-ons that run their own code?": "Same as foobar2000",
+that is, components are programs that run inside the player and extend it, and an online list lets the user browse,
+install, update and remove them. To be designed as one component interface that both apps load (a C ABI, as the VST
+host of 2.5 loads plugins in both), with a published SDK and documentation for developers, the services a component
+can offer, a check in a separate process before a component is loaded, the question "A component is a program.
+Only add components you trust.", and a catalog the player reads and the user browses.
+
+### 7. An equalizer chosen by the output device
+
+"Automatically apply EQ base on output device/type." An equalizer preset can be tied to an output device or a kind of
+device (headphones, speakers, USB DAC, …, recognised through each system's own interface), and is applied when that
+device is used; correction curves for known headphones can be suggested from the AutoEQ data.
+
+### 8. Profiles
+
+"Profiles like netflix accounts." Answer to "should profiles share one music library?": "Same library". Every
+profile has its own likes and dislikes, play history and Your Stats, playlists, For You, layout, theme, equalizer and
+other personal settings, over one shared library and its shared scan results, moods and loudness; a profile picker
+at the start; the data the user has now becomes the first profile.
+
+### 9. An Android version
+
+"Making a apk version of this latest program/function." Answer to "a first working version first, or a full
+touch-friendly design?": "Full touch friendly design". The Rust app on Android (the Python/Tk app cannot run there),
+with a design made for touch rather than the desktop's mouse layout, FFmpeg built for Android, Android's audio output
+and storage access, signed APKs built by CI; tested in an emulator.
+
+### 10. Music on the local network
+
+"Stream music on your local network; foobar2000 can be used to control network audio players or foobar2000 running
+on another device." Three parts, all off until turned on in Settings, all on the local network only (never reached
+from the Internet), in both desktop apps and later the Android version (9):
+
+- **Sharing the library**: the player can offer its library to other devices on the network, so network players,
+  TVs, phones and other copies of Universal Music Player can browse it (by album, artist, genre, folder, playlist)
+  and stream its songs unchanged (no transcoding unless the other device cannot play the format).
+- **Playing on a network player**: the output device menu (Playback info, 2.5) also lists the network audio players
+  found on the network, and the song that is playing, the queue, pause, seek and volume then go to that player
+  instead of the computer's own output.
+- **Controlling another copy of the player**: the player can find another Universal Music Player on the network
+  (a desktop or the Android version) and act as its remote: see what it plays, its Up Next and its library, and
+  play, pause, skip, seek, change the volume and choose songs there. A copy accepts a remote only after the user
+  allows it on that device once (pairing), and can forget remotes again.
+
+Settled on 2026-12-02 (the user left the choice to us):
+
+- **Sharing** uses UPnP AV / DLNA, the open standard of local-network media servers and players: the app is a UPnP
+  MediaServer (found through SSDP; its ContentDirectory browses by album, artist, genre, folder and playlist; songs
+  are served over HTTP with range requests, so seeking works).
+- **Playing on a network player** uses UPnP AV too: the app is a control point that finds the MediaRenderers on the
+  network and drives their AVTransport (the song's URL on the app's own server, play, pause, seek, next song) and
+  RenderingControl (volume). The player decodes the file itself, so the app's equalizer, DSP chain, VST plugins and
+  ReplayGain do not reach it, and gapless joins only where the player supports the next-URI action; Playback info
+  says so.
+- **Controlling another copy** uses a small HTTP/JSON interface of our own on the local network (each copy is found
+  through SSDP like the rest) with pairing: the copy to be controlled shows a six-digit code, the remote types it in
+  once, and both keep a token; Settings lists the paired remotes, each with Forget. Each copy is also a UPnP
+  MediaRenderer, so other UPnP control points can play to it.
+- **Chromecast and AirPlay** are not part of 2.6: each is one company's protocol (Google's, Apple's) rather than an
+  open standard, and UPnP/DLNA reaches most network players and TVs. They can be added later if wanted.
+- **No new library**: Python's `http.server`, `socket` and `xml.etree`, Rust's `std::net` with the XML written out,
+  as the tests' fake servers already do, with parity vectors for the XML and JSON both versions send.
+- **Safety**: the app listens only while one of the parts is turned on, answers only addresses of the local network
+  (private and link-local ranges), and serves only the songs of the library folders. Windows and macOS ask once
+  whether the app may accept connections; Settings says so before a part is turned on.
+
+### 11. For You through the Every Noise at Once genre map
+
+Asked on 2026-12-01. Bundle the genre map of Every Noise at Once (https://everynoise.com/) in the app: 6,291 genres,
+each with a position (the "top" and "left" pixel values of its element on the site: up is more mechanical and
+electric, down more organic; left is dense and atmospheric, right spiky and bouncy) and a colour. The site states no
+licence; the owner of this project has decided to bundle it (credited, like LRCLIB and MusicBrainz, in About, the
+README, the packaged READMEs and the release notes).
+
+- **Matching tags to the map**: a song's genre tag is matched to the map by a percentage similarity of the words,
+  not by exact names (for example the overlap of words after lower-casing and splitting on spaces, hyphens and
+  slashes), so tags such as "Electronic", "J-Pop" or "Alternative/Indie" still find their nearest map genres. A
+  field of several genres (1d) is matched genre by genre. A tag that matches nothing well enough has no place on the
+  map and is left to today's rules.
+- **Scoring**: the For You algorithm (`realhires/recommend.py`, `rust/crates/core/src/recommend.rs`, kept identical
+  through `rust/crates/core/tests/python_recommend.json` and `rust/tools/gen_recommend_vectors.py`) already scores
+  songs by likes and dislikes and by retention (the share of each song heard). It also scores a song by how close
+  its genre lies on the map to the genres of songs the user likes and listens to the end, and how far from those of
+  disliked ones. New For You and the Daily Mix use this instead of the exact genre match, and a new mix of
+  neighbouring genres is considered.
+- **Determinism**: results stay deterministic and equal in both versions (distances on whole pixels, ties broken
+  by path, as `recommend.key()` does), with new vectors for the matching and the scores.
+
+### 12. An error log for finding and fixing problems
+
+"Add terminal or error log for debugging and fixing purpose" (2026-12-02). Both apps keep a log of what goes wrong
+and of the background work: FFmpeg's output when a song, a scan, a fix or a mood or loudness measurement fails;
+network errors and answers of LRCLIB, MusicBrainz, the Cover Art Archive and the location service (never the
+user's key or tokens); worker threads that stop; VST plugin checks; and the app's version, the system, the FFmpeg
+version and the sound device at start. It is written to `logs/` in the data folder (`store.data_dir()`), one file per
+day, the oldest removed after 14 days or above 20 MB in all, and it stays on the computer (nothing is sent anywhere).
+Settings → About gets Show Log… (a window that shows the log as it grows, like a terminal, with a level filter
+(errors, warnings, everything), Copy and Open Log Folder) and Copy Diagnostic Information (version, system, FFmpeg,
+the last errors), so the user can paste it into an issue. Error messages in the app (1z, the lyrics and fix windows,
+the Quality Check page) link to their entry. The command-line tool keeps printing to the terminal and gains
+`--log FILE`. In both apps, with the same file format, and tests that a failure is logged with its whole text.
+
+### 13. Likes, playlists and history travel with a library on a USB drive
+
+"Currently if songs are on usb and you change laptops/pc, there's no data on liked songs/playlist etc, make it so
+they are transferred" (2026-12-02). Asked whether the data should be kept with the library on the drive or only
+moved by Export/Import, the user chose both, with the library's own folder on the drive as the default. Today everything the player learns about the songs lives on the computer, in the
+data folder (`store.data_dir()`: `player.json` with likes, dislikes, playlists, colour labels and the last song;
+`library.sqlite` with the play history, moods, loudness and the MusicBrainz log; `results.sqlite`), and songs are
+known by their full path (`E:\Music\…`). On another computer the drive gets another letter or mount point
+(`F:\`, `/media/usb/…`) and the data folder is empty, so nothing comes along. From now on:
+
+- **The library's data lives with the library.** Each library folder gets a small hidden folder of its own
+  (`.universal-music-player/` at the folder's top, with a file in the format both apps share) holding the likes,
+  dislikes, playlists, colour labels, play history, moods, loudness measurements and the Quality Check results of its
+  songs, with every path relative to that folder. The app writes it as it changes (through a temporary file, as
+  elsewhere) and also keeps its own copy in the data folder, so nothing is lost when the drive is unplugged. A
+  setting (Library, on by default) turns it off, and a drive that cannot be written to is used read-only.
+- **The same songs on another drive letter or computer are recognised.** A song is matched by its path inside the
+  library folder, and when that fails by the fingerprint the saved results already use (size, and the first and last
+  64 KB: `store.fingerprint()`), so `E:\Music` today and `F:\Music` or `/media/usb/Music` tomorrow are the same
+  library, also on the same computer when Windows hands out another letter.
+- **Adding the folder on another computer brings the data in.** When a library folder with that data is added (or
+  plugged in again), the app says what it found ("This library has 230 liked songs, 12 playlists and 1,840 plays from
+  another computer") and merges it: likes and dislikes as a union (a song liked on one and disliked on the other asks),
+  playlists by name (the same name with other songs asks: merge, keep both, or keep this computer's), the play history
+  by time without doubles, colour labels where this computer has none. Settings that belong to the computer (sound
+  device, layout, theme, EQ) are not carried by the library.
+- **Export and import without a drive.** Settings → Library gets Export My Data… and Import My Data… (one file with
+  likes, playlists, history, labels, EQ presets, themes, tabs, components, the layout and the settings), for moving to
+  a new computer or keeping a backup.
+
+Both apps read and write the same files, with vectors for the format and the merge rules, and tests with a library
+that moves from one path to another and from one data folder to another. To settle while building: the file format
+(one SQLite file or JSON), and what to do when two computers changed the same playlist while apart.

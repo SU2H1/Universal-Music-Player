@@ -1705,8 +1705,10 @@ def loaded():
     app.play_list(album["tracks"], [t.path for t in album["tracks"]].index(sun), "Northern Lights")
     app.toggle_now_playing(); root.update()
     np = app.page("nowplaying")
-    assert app.page_name == "nowplaying" and np.kind == "" and np.get_btn.winfo_ismapped()
-    np.get_btn.event_generate("<ButtonRelease-1>", x=5, y=5)  # press Get lyrics
+    # 2.6 (1v): a song without lyrics has the centred cover, with Get lyrics under the artist
+    assert app.page_name == "nowplaying" and np.kind == "" and np.mode() == "nolyrics"
+    assert np.np_get_btn.winfo_ismapped() and not np.get_btn.winfo_ismapped()
+    np.np_get_btn.event_generate("<ButtonRelease-1>", x=5, y=5)  # press Get lyrics
     d = app.qc.lyrics_dialog
     assert d is not None and d.todo == [sun]
     wait(lambda: len(d.outcomes) == 1 and not d.running, saved, what="the download")
