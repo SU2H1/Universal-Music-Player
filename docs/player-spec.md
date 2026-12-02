@@ -2278,9 +2278,11 @@ and how much of that is the user's own sound processing.
   (the equalizer's curve is known from `eq.response()`; the chain and the plugins can be measured by running a test
   signal through them) and the level of the difference signal (what is left when the processed sound is subtracted
   from the original), so a preset that changes little scores close to the original and a heavy chain scores lower.
-- **Where it is shown**: Playback info (a row at the top of Output, with the reasons under it), a small badge or dot
-  beside the LCD's quality line with the score in its tooltip, and the DSP Manager and the Equalizer window (the DSP
-  score of the chain or preset being edited).
+- **Where it is shown**: in Playback info, as the user asked ("add it to the playback info", 2026-12-02): both scores
+  as rows at the top of its Output column, each with its word and the sentences that explain every point taken off
+  under it, updated as the song, the output or the processing changes. Other places (a badge beside the LCD's quality
+  line, the DSP score of the chain or preset being edited in the DSP Manager and the Equalizer window) were not asked
+  for; add them only if the user wants them.
 
 Both apps compute the same scores from the same rules, in the cores with vectors. To settle with the user before
 building: the weights of each stage, and whether the DSP score is measured or only estimated from the settings.
