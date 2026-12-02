@@ -2055,6 +2055,21 @@ Moving to the Trash needs each system's own way: Windows (IFileOperation or `SHF
 freedesktop.org Trash specification, written by hand); the Rust app may use the `trash` crate. No new Python runtime
 dependency (`send2trash` would be one). Both apps, Japanese texts, and tests with a fake trash folder.
 
+### 1ac. A search box on every page
+
+"Each tab should have their own search bar" (2026-12-02). Today there is one search, the sidebar's, which searches
+the whole library and opens its own page. From now on every page that lists things gets its own search box at the top
+right of its header, which narrows only what that page shows, as the user types: All Songs, Albums, Artists, Album
+Artists, Genres, Years, Composers, Moods, Folders, Recently Added, Recently Played, Liked Songs, a playlist, a
+custom tab (2.3), an album's, artist's, genre's, year's or composer's page, For You's mixes and Most Played. In song
+lists it keeps the rows whose title, artist, album, album artist, genre or composer contain the words typed; on card
+pages (Albums, Artists, Genres, …) the cards whose name (and artist) do. Matching is the same as the main search (2):
+case, accents and punctuation are ignored and parts of words count, so "weeknd" finds "The Weeknd". The header says
+"12 of 340 songs" while a filter is on, Esc or the box's × clears it, Ctrl/Cmd+F puts the cursor in it (the Quality
+Check page keeps its own Find bar), and each page remembers its text until the app is closed. Play and Shuffle then
+play the songs shown. In both apps, with English and Japanese texts and tests that the filter narrows a song list and
+a card page and that the counts follow.
+
 ### 2. Search finds artists, their albums, the songs they are featured on, and parts of titles
 
 "When you use the search bar (as an example the weekend), it only shows the song that has the word the weekend

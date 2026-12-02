@@ -48,6 +48,7 @@ day), L (several days), XL (a project of its own).
 | 3f | 1y Get lyrics is no longer blocked by the scan's lyrics download | M | 1s |
 | 3g | 1aa Recently Added keeps the date a song was added | M | |
 | 3h | 1ab Deleting songs (to the Recycle Bin) and Remove from Library | M | 1k |
+| 3i | 1ac A search box on every page | M | 2 (matching) |
 | 4 | 1 Outline on the turned jacket's back while scrolling | S–M | |
 | 5 | 1b Names on the jacket's back are links | S | |
 | 6 | 1t Songs without a composer (or genre) at the end | S | |
@@ -127,6 +128,7 @@ Paths are relative to the repository. "Tk" is the Python app, "egui" the Rust ap
 - **12 Log**: new core module (Python `realhires/applog.py`, Rust `applog.rs`) used by both apps and the CLI; `store.data_dir()` for the folder; Settings → About in both apps.
 - **1aa Date added**: core `realhires/musiclib.py` (`Track`, `Library.refresh()`, `update_file()`, `rename_path()`, `LIBRARY_VERSION`) and `musiclib.rs`; `LibraryPage` (`self.newest`) in `player_collections.py`; `smarttabs.field_value()` `added_days` and its Rust twin; the Recently Added page in both apps.
 - **1ab Deleting songs**: the song and album menus (`PlayerApp.song_menu()`, `player_pages.album_menu()`; egui `pages.rs song_menu()`, `Player::album_menu()`), `embed.retrying()` and the release hooks (2.5), `musiclib` (forgetting a song), `playerstate` (likes, labels, playlists), `PlayQueue` (Up Next); a new core helper for moving files to the Trash on each system.
+- **1ac Page search**: the page headers in `player_pages.py`/`player_collections.py`/`player_tabs.py` (Tk) and `pages.rs`/`library_pages.rs`/`tabs.rs` (egui); filtering in `SongList` / the song tables and the card grids (`AlbumGrid`, `cached_list()`); the matching shared with item 2 in the cores.
 - **1k / 1l Choosing several songs**: Tk `SongList.selected` (one index today) in `player_widgets.py`, egui
   `pages.rs` table; Properties for several songs already exists for albums (`common_values()`, "Several values").
 - **1n / 1o Merge lists, renaming artists, albums and composers**: Tk `NameDialog(choices=)` in
