@@ -160,7 +160,10 @@ analysed file to one lyrics worker (one `LrclibClient`, sequential requests, as 
 Lyrics settings (`skip_reason()`, `lyrics_save_as`) and reports in the status line ("Lyrics: 12 saved, 3 not
 found": " · Lyrics: N saved, M not found" at the end of the scanner's status line; saved = the outcome saved
 anything, not found = NOT_FOUND). The scanner owns the worker (started on first use); Stop or a new scan stops it
-after the current song. Lyrics written into a file keep its saved scan result (`ResultStore.retag()`).
+after the current song. Lyrics written into a file keep its saved scan result (`ResultStore.retag()`). Since 2.6
+(1y) the worker is the app's one LRCLIB worker, which the lyrics window (Get lyrics) shares: the user's songs go
+first, the status line adds ", N to go", and the player's sidebar shows the download on every page with × to stop
+only the lyrics.
 
 ## Fonts and theme
 
@@ -1963,6 +1966,13 @@ above it listing each job with its own progress bar and Cancel button. (The user
 new layer at the bottom right; the bottom left is used because the library scan's progress already lives there. If
 the user prefers the bottom right, the same panel moves there.)
 
+Settled while building (for 2.6, 2026-12-03, with 1y): only the row of the scan's lyrics download ("Download lyrics
+while scanning") is built, as 1y describes it: "Downloading lyrics: 12 of 340" with a thin bar and × at the bottom
+of the sidebar on every page, "(paused for your songs)" while the user's songs go first, a click opening the Quality
+Check page, and "Lyrics: 300 saved, 40 not found" for 4 seconds at its end. Still to build for 1s: the row for the
+lyrics window's, the album's and the library's downloads (the window shows their progress meanwhile), "Looking for
+lyrics…" and "No lyrics found" on Now Playing, and the "+2 more" panel for several background jobs.
+
 ### 1t. Songs without a composer at the end of the Composers page
 
 "When you click composer theres a list of composer and their songs right now, when user scrolls down, there should
@@ -2076,6 +2086,34 @@ Quality Check page shows it, so the message looks stuck. From now on:
 - Check that the worker's "songs left" count cannot stay above zero after its queue is empty (a skipped, failed or
   removed song must also count down; `scan_lyrics_counts` in `app.rs`, `_lyrics_while_scanning` in `gui.py`), with a
   test that ends a scan with songs skipped and failed and then starts Get lyrics at once.
+
+Settled while building (for 2.6, 2026-12-03): an app has one LRCLIB worker, a core module in both versions
+(`realhires/lyricsqueue.py` / `rust/crates/core/src/lyricsqueue.rs`): one thread with one `LrclibClient`, owned by the
+Quality Check page's app (`App.lyrics_queue`), taking the user's jobs (`submit()`: the lyrics window, so Get lyrics,
+the library's and later the album's downloads) first, one after the other, and the scan's batch (`new_batch()`,
+`add()`) whenever no job waits. A job that comes while a song of the scan is being looked up waits for that song
+(its pauses and a Retry-After hold across both, since the client is the same); the scan's songs then carry on. The
+client takes the stop flag of the job a song belongs to, so the lyrics window's Stop ends only its job and the
+sidebar's × only the batch. The Python app had no refusal at all: its lyrics window ran a second client next to the
+scan's worker, two requests at once, which this ends too. The Rust app's scan also stopped feeding songs to its
+worker while the lyrics window ran (those songs never got lyrics); now they wait in the batch. The songs left are
+counted from the batch's own queue (the songs waiting plus the one being looked up), not by counting outcomes down,
+so the count is zero once the queue is empty, whatever became of the songs: saved, not found, skipped (an .lrc
+already there), failed, without tags, stopped, or removed (Remove and Clear on the Quality Check page take the songs
+no longer listed out of the batch). An error nobody expected in one song is logged and counted as failed ("The
+lyrics could not be looked up: …") instead of ending the worker. The Quality Check page's status line names the songs
+left in both apps (", 12 to go", which only the Rust app had). From 1s, only the part for this worker is built: the
+sidebar's lowest line, on every page, says "Downloading lyrics: 12 of 340" (songs looked up of songs added) over a
+thin progress bar, with × at its right (tooltip "Stop downloading lyrics (the scan goes on)"), and "(paused for your
+songs)" while the user's songs go first; a click on the text opens the Quality Check page; when the batch ran out or
+× was pressed it says "Lyrics: 300 saved, 40 not found" for 4 seconds (`LYRICS_SUMMARY_S`, `LYRICS_SUMMARY`) and goes.
+The lyrics window still shows its own progress, and only one lyrics window runs at a time. Tk: `gui.App.lyrics_progress()`,
+`stop_scan_lyrics()`, `_drop_scan_lyrics()`, `Sidebar.set_lyrics()` (`lyrics_row`, `lyrics_l`, `lyrics_x`,
+`lyrics_bar`), refreshed by `PlayerApp._tick()`; egui: `App::lyrics_progress()` (`LyricsProgress`),
+`scan_lyrics_counts()` (`BatchCounts`), `stop_scan_lyrics()`, `Player::lyrics_row()` (`lyrics_row_hits`),
+`work::job_poster()`/`batch_poster()`. Tests `tests/test_lyrics_queue_26.py` and
+`player::tests::lyrics_queue_26_get_lyrics_goes_first_and_the_sidebar_shows_and_stops_the_scans_lyrics`, with
+`lyricsqueue::tests` in the Rust core.
 
 ### 1z. A playback error says what went wrong in a sentence
 

@@ -45,7 +45,7 @@ from .player_collections import (FoldersPage, LibraryPage, PlaylistPage, Playlis
                                  StatsDetailsPage, StatsPage, missing_track)
 from .player_pages import (AlbumPage, AlbumsPage, GroupItemPage, GroupPage, NowPlayingPage, Page, SearchPage,
                            SettingsPage, SongsPage, album_order, artist_line, frame, label, plural)
-from .player_theme import (IconButton, Slider, Theme, draw_icon, fit_text, load_bundled_font, round_rect,
+from .player_theme import (IconButton, Slider, Theme, Tooltip, draw_icon, fit_text, load_bundled_font, round_rect,
                            system_is_dark, theme_menu)
 from .player_widgets import LABEL_DOT, Column, CoverCache, SongList, bind_wheel, draw_cover, draw_label_dot, fmt_time
 from .player_windows import CoverWindow, EditInfoWindow, EqualizerWindow, PlaybackInfoWindow, ask_name
@@ -198,6 +198,30 @@ class Sidebar(tk.Frame):
                                wraplength=app.state.layout["sidebar_width"] - GRIP - 32, bd=0)
         t.reg(self.status, bg="sidebar", fg="text2")
         self.status.pack(side="bottom", fill="x", padx=10, pady=(6, 0))
+        # 2.6 (1y, from 1s): the scan's lyrics download, on every page: "Downloading lyrics: 12
+        # of 340", a thin progress bar and × to stop it (the scan goes on); a click on the text
+        # opens the Quality Check page.  Shown at the very bottom, only while there is something.
+        self.lyrics_row = tk.Frame(bottom, bd=0, highlightthickness=0)
+        t.reg(self.lyrics_row, bg="sidebar")
+        self.lyrics_row.columnconfigure(0, weight=1)
+        self.lyrics_l = tk.Label(self.lyrics_row, text="", font=t.f("small"), anchor="w", justify="left", bd=0,
+                                 cursor="hand2", wraplength=app.state.layout["sidebar_width"] - GRIP - 56)
+        t.reg(self.lyrics_l, bg="sidebar", fg="text2")
+        self.lyrics_l.grid(row=0, column=0, sticky="w")
+        self.lyrics_x = tk.Label(self.lyrics_row, text="\u00d7", font=t.f("body"), bd=0, padx=4, cursor="hand2")
+        t.reg(self.lyrics_x, bg="sidebar", fg="text2")
+        self.lyrics_x.grid(row=0, column=1, sticky="ne")
+        self.lyrics_bar = tk.Canvas(self.lyrics_row, height=3, highlightthickness=0, bd=0)
+        t.reg(self.lyrics_bar, bg="sidebar")
+        self.lyrics_bar.grid(row=1, column=0, columnspan=2, sticky="ew", pady=(3, 0))
+        self.lyrics_l.bind("<Button-1>", lambda e: self.app.show_page("quality"))
+        self.lyrics_x.bind("<Button-1>", lambda e: self.app.stop_scan_lyrics())
+        self.lyrics_x.bind("<Enter>", lambda e: self.lyrics_x.configure(fg=self.app.theme.c("text")))
+        self.lyrics_x.bind("<Leave>", lambda e: self.lyrics_x.configure(fg=self.app.theme.c("text2")))
+        Tooltip(self.lyrics_x, t, lambda: tr("Stop downloading lyrics (the scan goes on)"))
+        self.lyrics_bar.bind("<Configure>", lambda e: self._draw_lyrics_bar())
+        t.on_change(self._draw_lyrics_bar)
+        self.lyrics_shown: Optional[tuple] = None  # (text, fraction, can stop) as drawn
         self.foot = tk.Canvas(bottom, height=self.ROW * len(self.foot_items()) + 4, highlightthickness=0, bd=0)
         t.reg(self.foot, bg="sidebar")
         self.foot.pack(side="bottom", fill="x")
@@ -281,6 +305,7 @@ class Sidebar(tk.Frame):
         if int(self.cget("width")) != width:
             self.configure(width=width)
             self.status.configure(wraplength=width - 32)
+            self.lyrics_l.configure(wraplength=width - 56)
 
     def layout_changed(self) -> None:
         """The layout's entries changed: the foot's height and the rows again."""
@@ -389,6 +414,36 @@ class Sidebar(tk.Frame):
 
     def set_status(self, text: str) -> None:
         self.status.configure(text=text)
+
+    def set_lyrics(self, shown: Optional[tuple]) -> None:
+        """The lyrics row (2.6, 1y): `shown` is gui.App.lyrics_progress()'s (text, fraction
+        or None, whether × stops it), None hides the row."""
+        if shown == self.lyrics_shown:
+            return
+        self.lyrics_shown = shown
+        if shown is None:
+            self.lyrics_row.pack_forget()
+            return
+        text, _, can_stop = shown
+        self.lyrics_l.configure(text=text)
+        if can_stop:
+            self.lyrics_x.grid()
+        else:
+            self.lyrics_x.grid_remove()
+        if not self.lyrics_row.winfo_manager():
+            self.lyrics_row.pack(side="bottom", fill="x", padx=10, pady=(6, 0), before=self.status)
+        self._draw_lyrics_bar()
+
+    def _draw_lyrics_bar(self) -> None:
+        c, t = self.lyrics_bar, self.app.theme
+        c.delete("all")
+        fraction = self.lyrics_shown[1] if self.lyrics_shown else None
+        W = c.winfo_width()
+        if fraction is None or W <= 1:
+            return
+        c.create_rectangle(0, 0, W, 3, fill=t.c("sep"), outline="")
+        c.create_rectangle(0, 0, max(2, round(W * min(max(fraction, 0.0), 1.0))), 3, fill=t.c("accent"),
+                           outline="", tags=("done",))
 
 
 # ------------------------------------------------------------------ LCD ---
@@ -1364,8 +1419,14 @@ class PlayerApp(TabsMixin, PlacesMixin, MoodsMixin, ForYouMixin, JacketMixin, Au
 
     def get_lyrics(self, paths: List[str]):
         """Get lyrics (Now Playing, a song's menu): the lyrics window for these songs, which
-        starts downloading at once; Now Playing shows the lyrics when they are saved."""
+        starts downloading at once; Now Playing shows the lyrics when they are saved.  2.6
+        (1y): the songs of a scan's lyrics download wait for these (one LRCLIB worker)."""
         return self.qc.download_lyrics(paths, autostart=True)
+
+    def stop_scan_lyrics(self) -> None:
+        """The sidebar's × (2.6, 1y): stop downloading the lyrics of the scan; the scan goes on."""
+        self.qc.stop_scan_lyrics()
+        self.sidebar.set_lyrics(self.qc.lyrics_progress())
 
     def lyrics_changed(self, path: str) -> None:
         p = self.pages.get("nowplaying")
@@ -2507,6 +2568,7 @@ class PlayerApp(TabsMixin, PlacesMixin, MoodsMixin, ForYouMixin, JacketMixin, Au
             if self.page_name == "nowplaying":
                 self.pages["nowplaying"].update_position(pos)
             self.pointer.tick()  # 2.6 (1w): hidden after 3 s of rest on Now Playing
+            self.sidebar.set_lyrics(self.qc.lyrics_progress())  # 2.6 (1y): the scan's lyrics, on every page
             if self.info_window is not None and time.monotonic() - self._info_time > 1.0:
                 self._info_time = time.monotonic()
                 if self.info_window.win.winfo_exists():

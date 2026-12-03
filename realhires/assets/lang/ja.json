@@ -1892,7 +1892,10 @@
   "The file is damaged.": "ファイルが破損しています。",
   "The sound device refused its format.": "サウンドデバイスがこの形式を受け付けませんでした。",
   "There is no sound output.": "サウンド出力がありません。",
-  "FFmpeg could not read it.": "FFmpegで読み込めませんでした。"
+  "FFmpeg could not read it.": "FFmpegで読み込めませんでした。",
+  "Downloading lyrics: {done} of {total}": "歌詞をダウンロード中：{total}曲中{done}曲",
+  "Downloading lyrics: {done} of {total} (paused for your songs)": "歌詞をダウンロード中：{total}曲中{done}曲（指定した曲を優先中）",
+  "Stop downloading lyrics (the scan goes on)": "歌詞のダウンロードを停止（スキャンは続行）"
  },
  "patterns": {
   "How many files are analysed at the same time. 0 uses one job per CPU core ({n} on this computer), which is the fastest setting: more jobs than cores do not scan faster, they only use more memory. Up to 512 are allowed. (Python on Windows limits one process pool to 61 workers; Real-Hi-Res uses several pools to go beyond that.)": "同時に解析するファイルの数です。0はCPUコア1つにつき1ジョブ（このコンピュータでは{n}）で、最も速い設定です。コアより多いジョブにしても速くはならず、メモリを多く使うだけです。最大512まで設定できます。（WindowsのPythonは1つのプロセスプールを61ワーカーに制限しますが、Real-Hi-Resは複数のプールを使ってそれを超えます。）",
@@ -2223,6 +2226,7 @@
   "The tags of this file could not be read: {error}": "このファイルのタグを読み込めませんでした：{error}",
   "The tags of {file} could not be saved: {error}": "{file}のタグを保存できませんでした：{error}",
   "The information in {ext} files cannot be changed here, because FFmpeg can read them but not write them.": "{ext}ファイルの情報はここでは変更できません。FFmpegは読み込めますが書き込めないためです。",
-  "The layout could not be exported: {error}": "レイアウトを書き出せませんでした：{error}"
+  "The layout could not be exported: {error}": "レイアウトを書き出せませんでした：{error}",
+  "The lyrics could not be looked up: {error}": "歌詞を検索できませんでした：{error}"
  }
 }

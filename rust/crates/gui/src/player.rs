@@ -712,6 +712,8 @@ pub struct Player {
     /// the user scrolled the lyrics: whether the current line is in view is checked again
     pub lyrics_check: bool,
     pub np_hits: NpHits,
+    /// 2.6 (1y): the sidebar's lyrics row as drawn last: its text and its × (tests click them)
+    pub lyrics_row_hits: Option<(Rect, Option<Rect>)>,
     /// the LCD's links: the title and the album name (the album), each artist
     pub lcd_links: Vec<(Rect, crate::pages::Link)>,
     /// the line followed last
@@ -926,6 +928,7 @@ impl Player {
             lyrics_back: false,
             lyrics_check: false,
             np_hits: NpHits::default(),
+            lyrics_row_hits: None,
             lcd_links: vec![],
             lyrics_line: None,
             song_sort: (SongCol::Artist, false),
@@ -2694,6 +2697,7 @@ impl Player {
             self.sidebar_entries_ui(ui, pal);
         });
         ui.with_layout(Layout::bottom_up(Align::Min), |ui| {
+            self.lyrics_row(ui, pal); // 2.6 (1y): the scan's lyrics download, at the very bottom
             if let Some(s) = self.status_line() {
                 ui.label(RichText::new(s).small().color(pal.secondary));
                 ui.add_space(4.0);
@@ -2701,6 +2705,54 @@ impl Player {
             // Settings, and Quality Check above it (always there unless the layout hides it, 2.1)
             self.sidebar_foot_ui(ui, pal);
         });
+    }
+
+    /// 2.6 (1y, from 1s): the scan's lyrics download on every page, at the bottom of the
+    /// sidebar: "Downloading lyrics: 12 of 340" over a thin progress bar, with × to stop it
+    /// (the scan goes on); a click on the text opens the Quality Check page.  For a few
+    /// seconds after it ends the row says what it saved.  Drawn bottom-up: the bar first.
+    fn lyrics_row(&mut self, ui: &mut Ui, pal: &Palette) {
+        self.lyrics_row_hits = None;
+        let Some(row) = self.scanner.lyrics_progress() else { return };
+        if row.fraction.is_none() {
+            ui.ctx().request_repaint_after(Duration::from_millis(500)); // the summary goes by itself
+        }
+        let w = ui.available_width() - 8.0;
+        if let Some(f) = row.fraction {
+            let (rect, _) = ui.allocate_exact_size(vec2(w, 3.0), egui::Sense::hover());
+            let rect = rect.translate(vec2(4.0, 0.0));
+            ui.painter().rect_filled(rect, 1.5, pal.separator);
+            let mut done = rect;
+            done.set_width((rect.width() * f.clamp(0.0, 1.0)).max(2.0));
+            ui.painter().rect_filled(done, 1.5, pal.accent);
+            ui.add_space(2.0);
+        }
+        let mut hits = (Rect::NOTHING, None);
+        ui.horizontal(|ui| {
+            ui.add_space(4.0);
+            let text_w = if row.stop { w - 22.0 } else { w };
+            let label = ui
+                .scope(|ui| {
+                    ui.set_max_width(text_w);
+                    ui.add(egui::Label::new(RichText::new(&row.text).small().color(pal.secondary)).wrap().sense(egui::Sense::click()))
+                })
+                .inner
+                .on_hover_cursor(egui::CursorIcon::PointingHand);
+            hits.0 = label.rect;
+            if label.clicked() {
+                self.go(Page::Quality);
+            }
+            if row.stop {
+                ui.add_space((text_w - label.rect.width()).max(0.0));
+                let x = icons::button(ui, Icon::Close, 18.0, false, true, &tr!("Stop downloading lyrics (the scan goes on)"));
+                hits.1 = Some(x.rect);
+                if x.clicked() {
+                    self.scanner.stop_scan_lyrics();
+                }
+            }
+        });
+        self.lyrics_row_hits = Some(hits);
+        ui.add_space(4.0);
     }
 
     fn playback_bar(&mut self, ui: &mut Ui, pal: &Palette) {
@@ -6989,6 +7041,213 @@ mod tests {
         let shown = texts(&ctx, &mut p);
         assert!(shown.contains("ハイレゾ") && shown.contains("音質") && shown.contains("が次と一致") && shown.contains("1曲が一致"), "{shown}");
         realhires::i18n::set_thread_language("en");
+        p.on_exit();
+        drop(p);
+        let _ = std::fs::remove_dir_all(&tmp);
+    }
+
+    /// A fake LRCLIB for 1y: a thread per request, so two requests at once would be seen
+    /// (`most`); "Alpha" has synced lyrics, "Broken" is refused (HTTP 400), the rest are not
+    /// found; a request for the song named in `hold` waits until it is cleared.  Records the
+    /// track names asked for, in order.
+    struct FakeQueueServer {
+        url: String,
+        asked: Arc<std::sync::Mutex<Vec<String>>>,
+        hold: Arc<std::sync::Mutex<String>>,
+        most: Arc<std::sync::atomic::AtomicUsize>,
+    }
+
+    fn fake_queue_server() -> FakeQueueServer {
+        use std::io::{Read, Write};
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://{}", listener.local_addr().unwrap());
+        let asked = Arc::new(std::sync::Mutex::new(Vec::<String>::new()));
+        let hold = Arc::new(std::sync::Mutex::new(String::new()));
+        let busy = Arc::new(AtomicUsize::new(0));
+        let most = Arc::new(AtomicUsize::new(0));
+        let (a, h, m) = (asked.clone(), hold.clone(), most.clone());
+        std::thread::spawn(move || {
+            for stream in listener.incoming() {
+                let Ok(mut s) = stream else { continue };
+                let (asked, hold, busy, most) = (a.clone(), h.clone(), busy.clone(), m.clone());
+                std::thread::spawn(move || {
+                    let mut req = vec![];
+                    let mut buf = [0u8; 1024];
+                    while !req.windows(4).any(|w| w == b"\r\n\r\n") {
+                        match s.read(&mut buf) {
+                            Ok(0) | Err(_) => break,
+                            Ok(n) => req.extend_from_slice(&buf[..n]),
+                        }
+                    }
+                    let n = busy.fetch_add(1, Ordering::SeqCst) + 1;
+                    most.fetch_max(n, Ordering::SeqCst);
+                    let line = String::from_utf8_lossy(&req).lines().next().unwrap_or("").to_string();
+                    let name = line
+                        .split("track_name=")
+                        .nth(1)
+                        .unwrap_or("")
+                        .split(['&', ' '])
+                        .next()
+                        .unwrap_or("")
+                        .replace(['+'], " ")
+                        .replace("%20", " ");
+                    asked.lock().unwrap().push(name.clone());
+                    while !name.is_empty() && *hold.lock().unwrap() == name {
+                        std::thread::sleep(Duration::from_millis(5));
+                    }
+                    std::thread::sleep(Duration::from_millis(3));
+                    let (status, body) = match name.as_str() {
+                        "Alpha" => ("200 OK", r#"{"id": 1, "trackName": "Alpha", "artistName": "Band", "albumName": "Scan", "duration": 2.0, "instrumental": false, "plainLyrics": "la", "syncedLyrics": "[00:01.00] la"}"#),
+                        "Broken" => ("400 Bad Request", r#"{"message": "refused on purpose"}"#),
+                        _ => ("404 Not Found", r#"{"message": "Failed to find specified track"}"#),
+                    };
+                    busy.fetch_sub(1, Ordering::SeqCst); // before the answer: the client may ask again at once
+                    let _ = write!(
+                        s,
+                        "HTTP/1.1 {status}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                        body.len()
+                    );
+                });
+            }
+        });
+        FakeQueueServer { url, asked, hold, most }
+    }
+
+    /// 2.6 (1y): Get lyrics is never refused for the scan's lyrics download: the scan's batch
+    /// pauses after its song, the user's songs go first through the same client (one request
+    /// at a time), then the batch carries on; the sidebar shows its progress on every page
+    /// with × that stops only the lyrics; the count reaches zero with songs skipped, failed
+    /// and without tags, and Get lyrics right after the scan starts at once.
+    #[test]
+    fn lyrics_queue_26_get_lyrics_goes_first_and_the_sidebar_shows_and_stops_the_scans_lyrics() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        let _env = crate::TEST_ENV.lock().unwrap_or_else(|e| e.into_inner());
+        realhires::i18n::set_thread_language("en");
+        let tmp = std::env::temp_dir().join(format!("rhr-player-1y-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&tmp);
+        std::env::set_var("REALHIRES_RESULTS", tmp.join("results.sqlite"));
+        std::env::set_var("REALHIRES_SETTINGS", tmp.join("settings.json"));
+        std::env::set_var(musiclib::LIBRARY_ENV, tmp.join("library.sqlite"));
+        std::env::set_var(playerstate::PLAYER_ENV, tmp.join("player.json"));
+        std::env::set_var(crate::audio::BACKEND_ENV, "null");
+        std::env::set_var(realhires::themes::THEMES_ENV, tmp.join("themes.json"));
+        std::env::set_var(realhires::smarttabs::TABS_ENV, tmp.join("tabs"));
+        std::env::set_var(realhires::covers::COVERS_ENV, tmp.join("covers"));
+        std::env::set_var(realhires::lyrics::INTERVAL_ENV, "0");
+        let server = fake_queue_server();
+        // the scan's songs: found, not found, one with an .lrc (skipped), one refused (failed), one untagged
+        let scan_dir = tmp.join("Scan");
+        let alpha = song(&tmp, "Scan", "Alpha", "Band", "Pop", 1, 44_100, 2.0);
+        let _beta = song(&tmp, "Scan", "Beta", "Band", "Pop", 2, 44_100, 2.0);
+        let gamma = song(&tmp, "Scan", "Gamma", "Band", "Pop", 3, 44_100, 2.0);
+        let broken = song(&tmp, "Scan", "Broken", "Band", "Pop", 4, 44_100, 2.0);
+        std::fs::write(realhires::lyrics::sidecar(&gamma, ".lrc"), "[00:01.00] old\n").unwrap();
+        let untagged = scan_dir.join("05 untagged.flac").to_string_lossy().into_owned();
+        ffmpeg(&["-f", "lavfi", "-i", "sine=frequency=500:sample_rate=44100:duration=2", &untagged]);
+        // the user's songs, elsewhere
+        let mine = |title: &str, n: u32| song(&tmp, "Mine", title, "Me", "Pop", n, 44_100, 2.0);
+        let (u1, u2, u3) = (mine("Mine One", 1), mine("Mine Two", 2), mine("Mine Three", 3));
+        let mut cfg = Settings::default();
+        cfg.lyrics_while_scanning = true;
+        cfg.lyrics_server = server.url.clone();
+        cfg.lyrics_search = false;
+        cfg.analyse_moods = false;
+        cfg.jobs = 1; // the scan answers the songs in the list's order
+        realhires::settings::save(&cfg, None).unwrap();
+        let ctx = egui::Context::default();
+        let mut p = Player::new(&ctx, cfg, vec![]);
+        // the app's one worker, with its clients counted
+        let clients = Arc::new(AtomicUsize::new(0));
+        let made = clients.clone();
+        p.scanner.lyrics_queue = realhires::lyricsqueue::LyricsQueue::with_client(Box::new(move |s| {
+            made.fetch_add(1, Ordering::SeqCst);
+            realhires::lyrics::LrclibClient::new(s)
+        }));
+        let asked = |name: &str| server.asked.lock().unwrap().iter().filter(|n| *n == name).count();
+
+        // a scan whose lyrics download is held at its first song (Alpha, the first song in the list)
+        *server.hold.lock().unwrap() = "Alpha".into();
+        p.scanner.add_source(&scan_dir.to_string_lossy());
+        p.scanner.start_scan(None, false);
+        run_until(&ctx, &mut p, "the scan and Alpha's lookup", |p| {
+            !p.scanner.scanning && p.scanner.scan_lyrics_counts().is_some_and(|c| c.total == 5) && asked("Alpha") == 1
+        });
+        assert!(p.scanner.status.ends_with("Lyrics: 0 saved, 0 not found, 5 to go"), "{}", p.scanner.status);
+        // on any page: the row with its × at the bottom of the sidebar
+        p.go(Page::Library);
+        frame(&ctx, &mut p);
+        let progress = p.scanner.lyrics_progress().unwrap();
+        assert_eq!((progress.text.as_str(), progress.stop), ("Downloading lyrics: 0 of 5", true));
+        let (text_rect, x_rect) = p.lyrics_row_hits.expect("the lyrics row");
+        let x_rect = x_rect.expect("its ×");
+        assert!(text_rect.right() <= x_rect.left() + 1.0 && x_rect.right() <= p.layout_ui.sidebar_rect.expect("the sidebar").right() + 1.0, "{text_rect:?} {x_rect:?}");
+
+        // Get lyrics right away: not refused, and the scan's songs wait for it
+        p.get_lyrics(vec![u1.clone(), u2.clone()]);
+        assert!(p.scanner.info.is_none(), "{:?}", p.scanner.info);
+        assert!(p.scanner.lyrics_win.as_ref().is_some_and(|w| w.running), "the download started at once");
+        frame(&ctx, &mut p);
+        assert_eq!(p.scanner.lyrics_progress().unwrap().text, "Downloading lyrics: 0 of 5 (paused for your songs)");
+        server.hold.lock().unwrap().clear();
+        run_until(&ctx, &mut p, "the user's songs and the scan's", |p| {
+            p.scanner.lyrics_win.as_ref().is_some_and(|w| !w.running)
+                && p.scanner.scan_lyrics_counts().is_some_and(|c| c.left == 0)
+        });
+        let names = server.asked.lock().unwrap().clone();
+        assert_eq!(names[..3], ["Alpha", "Mine One", "Mine Two"], "the song in flight, then the user's: {names:?}");
+        let mut rest = names[3..].to_vec();
+        rest.sort();
+        assert_eq!(rest, ["Beta", "Broken"], "then the scan's (Gamma skipped, the untagged song never asked): {names:?}");
+        assert_eq!(server.most.load(Ordering::SeqCst), 1, "never two requests at once");
+        assert_eq!(clients.load(Ordering::SeqCst), 1, "one LRCLIB client for both");
+        let c = p.scanner.scan_lyrics_counts().unwrap();
+        assert_eq!((c.total, c.done, c.left, c.saved, c.not_found), (5, 5, 0, 1, 1), "{c:?}");
+        assert!(std::path::Path::new(&realhires::lyrics::sidecar(&alpha, ".lrc")).is_file());
+        assert_eq!(p.scanner.lyrics_win.as_ref().unwrap().outcomes.len(), 2);
+        frame(&ctx, &mut p);
+        assert!(p.scanner.status.ends_with("Lyrics: 1 saved, 1 not found"), "no songs left: {}", p.scanner.status);
+        let progress = p.scanner.lyrics_progress().unwrap();
+        assert_eq!((progress.text.as_str(), progress.stop), ("Lyrics: 1 saved, 1 not found", false));
+        assert!(p.lyrics_row_hits.is_some_and(|(_, x)| x.is_none()), "the summary has no ×");
+        // and Get lyrics at once after the scan with songs skipped and failed
+        p.get_lyrics(vec![u3.clone()]);
+        assert!(p.scanner.lyrics_win.as_ref().is_some_and(|w| w.running));
+        run_until(&ctx, &mut p, "Mine Three", |p| p.scanner.lyrics_win.as_ref().is_some_and(|w| !w.running));
+        assert_eq!(asked("Mine Three"), 1);
+        p.scanner.lyrics_win = None;
+
+        // × stops only the lyrics: a new scan (its batch held at Beta), then the ×
+        *server.hold.lock().unwrap() = "Beta".into();
+        p.scanner.start_scan(None, true);
+        run_until(&ctx, &mut p, "Beta's lookup", |p| asked("Beta") == 2);
+        p.go(Page::Settings);
+        frame(&ctx, &mut p);
+        let x = p.lyrics_row_hits.and_then(|(_, x)| x).expect("the × on another page");
+        let pressed = Instant::now();
+        click(&ctx, &mut p, x.center());
+        let c = p.scanner.scan_lyrics_counts().unwrap();
+        assert!(c.stopped, "{c:?}");
+        let progress = p.scanner.lyrics_progress().unwrap();
+        assert!(!progress.stop && progress.text.starts_with("Lyrics: "), "{progress:?}");
+        server.hold.lock().unwrap().clear();
+        run_until(&ctx, &mut p, "the scan's end", |p| !p.scanner.scanning && p.scanner.scan_lyrics_counts().is_some_and(|c| c.left == 0));
+        assert!(p.scanner.status.starts_with("Finished"), "the scan was not stopped: {}", p.scanner.status);
+        assert_eq!(asked("Broken"), 1, "nothing of the stopped download after its song in flight");
+        assert_eq!(server.most.load(Ordering::SeqCst), 1);
+        // the summary goes a few seconds after the ×
+        while p.lyrics_row_hits.is_some() {
+            assert!(pressed.elapsed() < Duration::from_secs(30), "the row stays");
+            frame(&ctx, &mut p);
+            std::thread::sleep(Duration::from_millis(50));
+        }
+        assert!(pressed.elapsed() >= crate::app::LYRICS_SUMMARY, "{:?}", pressed.elapsed());
+
+        // Japanese
+        realhires::i18n::set_thread_language("ja");
+        assert_eq!(tr!("Downloading lyrics: {done} of {total}", done = "1", total = "2"), "歌詞をダウンロード中：2曲中1曲");
+        realhires::i18n::set_thread_language("en");
+        let _ = broken;
         p.on_exit();
         drop(p);
         let _ = std::fs::remove_dir_all(&tmp);

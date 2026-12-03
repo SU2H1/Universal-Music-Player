@@ -5,7 +5,7 @@ This file is for whoever builds the 2.6 items, above all Claude Code started by 
 Everything the user said is in `docs/player-spec.md`, section "2.6" (each item quotes the user and records the
 answers they gave); this file says how to work on the items, where the code is, what each one depends on and how
 to know it is done. The checklist the user follows is issue #13; the spec lives on the branch
-`claude/tender-volta-n6x67y-2.6` (pull request #14). 1j, 1v and 1x were built and released in 2.5.1 (2026-12-02), and 1c, 1w, 12 and 1z are built for 2.6 (not released yet); nothing else has been built yet.
+`claude/tender-volta-n6x67y-2.6` (pull request #14). 1j, 1v and 1x were built and released in 2.5.1 (2026-12-02), and 1c, 1w, 12, 1z and 1y are built for 2.6 (not released yet; of 1s only the sidebar row of the scan's lyrics download, built with 1y); nothing else has been built yet.
 
 ## How to work on an item
 
@@ -45,7 +45,7 @@ day), L (several days), XL (a project of its own).
 | 3c | 1x The newest shuffle choice wins (done in 2.5.1) | S | |
 | 3d | 12 An error log (Show Log…, Copy Diagnostic Information) (done for 2.6) | M | |
 | 3e | 1z A playback error says what went wrong in a sentence (done for 2.6) | S–M | 12 |
-| 3f | 1y Get lyrics is no longer blocked by the scan's lyrics download | M | 1s |
+| 3f | 1y Get lyrics is no longer blocked by the scan's lyrics download (done for 2.6) | M | 1s |
 | 3g | 1aa Recently Added keeps the date a song was added | M | |
 | 3h | 1ab Deleting songs (to the Recycle Bin) and Remove from Library | M | 1k |
 | 3i | 1ac A search box on every page | M | 2 (matching) |
@@ -55,7 +55,7 @@ day), L (several days), XL (a project of its own).
 | 7 | 1u Built-in theme "Mainstream" in the style of Spotify's dark look | S | |
 | 8 | 1q Watch Music Video (YouTube search in the browser) | S | |
 | 9 | 1p Refresh on the Quality Check page | M | |
-| 10 | 1r Lyrics for a whole album; 1s showing that lyrics are being downloaded | M | |
+| 10 | 1r Lyrics for a whole album; 1s showing that lyrics are being downloaded (the scan's row done with 1y) | M | |
 | 11 | 1f Your Stats' Details scrolls smoothly | M | |
 | 12 | 1d Genres are links, a field of several genres split | M | |
 | 13 | 2 Search finds artists, albums, features, parts of titles and genres | M | 1d |
@@ -124,7 +124,7 @@ Paths are relative to the repository. "Tk" is the Python app, "egui" the Rust ap
   `set_np_tab()` always sets `lyrics_hidden` to false.
 - **1w Hiding the pointer** (done for 2.6): Tk `realhires/player_pointer.py` (`PointerHider`, ticked by `PlayerApp._tick()` and `show_page()`; it restores each widget's own `cursor`), egui `rust/crates/gui/src/pointer.rs` (`Player::pointer_tick()` at the end of `Player::ui()`: `set_cursor_icon(egui::CursorIcon::None)`, `request_repaint_after`); tests `tests/test_pointer_26.py` and `player::tests::pointer_26_hidden_on_now_playing_when_the_mouse_rests`.
 - **1x Shuffle**: Tk `PlayerApp.play_list(shuffle=True)` and `set_shuffle()` (`player_gui.py`), the shuffle menu (`shuffle_menu()`, `shuffle_popup`); egui `Player::shuffle_list()` and `set_shuffle()` (`player.rs`) and the shuffle menu; core `PlayQueue.set_shuffle()` / `_rebuild()` (`playqueue.py`, `playqueue.rs`).
-- **1y Lyrics while scanning**: egui `App::download_lyrics_now()`, `scan_lyrics_busy()`, `scan_lyrics_counts` (`rust/crates/gui/src/app.rs`), the worker in `work.rs`; Tk `gui.py` (`_lyrics_while_scanning`, `download_lyrics()`).
+- **1y Lyrics while scanning** (done for 2.6): the app's one LRCLIB worker, core `realhires/lyricsqueue.py` / `rust/crates/core/src/lyricsqueue.rs` (`LyricsQueue`: `submit()` for the user's songs, first; `new_batch()`/`add()` for the scan's), owned by `gui.App.lyrics_queue` / `App::lyrics_queue` (`rust/crates/gui/src/app.rs`, posters in `work.rs`); the scan's row in the sidebar: Tk `Sidebar.set_lyrics()` from `gui.App.lyrics_progress()`, egui `Player::lyrics_row()` from `App::lyrics_progress()`. Tests `tests/test_lyrics_queue_26.py`, `lyricsqueue::tests`, `player::tests::lyrics_queue_26_get_lyrics_goes_first_and_the_sidebar_shows_and_stops_the_scans_lyrics`. A new lyrics download (1r's album) goes through `lyrics_queue.submit()` (the lyrics window does).
 - **1z Playback errors** (done for 2.6): core `realhires/playerror.py` / `rust/crates/core/src/playerror.rs` (`classify()`, the sentences and causes, `log_text()`; vectors `python_playerror.json` from `rust/tools/gen_playerror_vectors.py`) and `applog.log_entry()`/`find_entry()`; the engines' `_post_error()` (`realhires/player.py`) and `failure()` (`audio.rs`); the LCD in `player_gui.py` (`Lcd`, `player_quality.error_tip()`) and `player.rs` (`lcd()`, `message_entry`); Show Log at an entry: `LogMixin.show_log(at=)`/`show_playback_error()`, `LogWindow.show_entry()` and `Player::show_log_at()`/`show_playback_error()`, `LogWindow::show_entry()`. Tests `tests/test_playback_errors_26.py`, `audio::tests::playback_errors_26_flac_kinds_normal_stops_and_failures_in_a_sentence`, `player::tests::playback_errors_26_a_sentence_in_the_lcd_opens_its_log_entry`. Still open from 12: the links from the lyrics and Fix windows and the Quality Check page to their log entries (`show_log(at=…)` / `show_log_at()` take any entry).
 - **12 Log** (done for 2.6): core `realhires/applog.py` / `rust/crates/core/src/applog.rs` (vectors `python_applog.json`, `rust/tools/gen_applog_vectors.py`), used by both apps and both CLIs (`--log FILE`); Tk `realhires/player_log.py` (`LogMixin`, `LogWindow`), egui `rust/crates/gui/src/logwin.rs`; the buttons under About in Settings; tests `tests/test_applog_26.py` and `player::tests::log_26_show_log_and_copy_diagnostic_information`. Linking error messages to their entries: the playback error's is built by 1z; the lyrics and Fix windows' and the Quality Check page's are still open.
 - **1aa Date added**: core `realhires/musiclib.py` (`Track`, `Library.refresh()`, `update_file()`, `rename_path()`, `LIBRARY_VERSION`) and `musiclib.rs`; `LibraryPage` (`self.newest`) in `player_collections.py`; `smarttabs.field_value()` `added_days` and its Rust twin; the Recently Added page in both apps.
@@ -145,6 +145,8 @@ Paths are relative to the repository. "Tk" is the Python app, "egui" the Rust ap
   `gui.py` (`_lyrics_while_scanning`), the sidebar status (`Sidebar.set_status()`, see
   `player_moods._set_mood_status()`); egui `player.rs` (`lyrics_for_library`), `app.rs` (`lyrics_status`),
   `work.rs`, `moodpages.rs` (`mood_status_line`). LRCLIB's rules in CLAUDE.md hold (one request at a time).
+  Built with 1y: the row of the scan's lyrics download (`Sidebar.set_lyrics()`/`lyrics_row`, egui
+  `Player::lyrics_row()`, both from `lyrics_progress()`); extend it for the lyrics window's jobs (`LyricsQueue.submit()`).
 - **1t Composers**: core `musiclib.composers()` / `genres()` and `_group_by()` (Years already put "Unknown
   Year" last), Rust `musiclib.rs`; vectors `python_library.json` (`gen_player_vectors.py`); the card in
   `GroupPage` / egui `pages.rs`.

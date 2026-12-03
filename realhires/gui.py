@@ -65,6 +65,7 @@ from . import settings as settings_mod
 from .eta import ScanEta, file_sizes, fmt_about
 from .fix import FIXABLE_VERDICTS, fix_advice, fix_outlook
 from . import lyrics as lyrics_mod
+from . import lyricsqueue
 from .listing import list_source
 from .player_theme import Button, Chip, IconButton, RoundFrame, SearchBox, Segmented, Theme, mix, round_rect, theme_menu
 from .player_widgets import draw_cover, rounded_photo
@@ -91,6 +92,7 @@ PENDING_STYLE = (N_("Not scanned"), "#808080")
 RUNNING = "RUNNING"  # GUI-only: being analysed right now
 RUNNING_STYLE = (N_("Analysing…"), "#0b62c4")
 SEARCH_DELAY_MS = 200  # the list is filtered once typing pauses, not on every key
+LYRICS_SUMMARY_S = 4.0  # 2.6 (1y): how long the sidebar shows the scan's lyrics summary after it ends
 PLOT_BG = "#1c1c1e"    # the plots' dark area, in light and dark themes
 MOD = "Command" if sys.platform == "darwin" else "Control"
 ACC = "Cmd" if sys.platform == "darwin" else "Ctrl"
@@ -1376,25 +1378,10 @@ class LyricsDialog(tk.Toplevel):
             self.tv.set(p, "status", tr("Waiting…"))
         self.eta = ScanEta({p: 1 for p in todo})
         self._update_status()
-        results = dict(self.app.results)  # read by the worker thread, never changed by it
-        stop = self.stop_event
-
-        def worker():
-            client = lyrics_mod.LrclibClient(cfg.lyrics_server, stop=stop)
-            try:
-                for p in todo:
-                    if stop.is_set():
-                        break
-                    self.q.put(("start", p))
-                    try:
-                        out = lyrics_mod.fetch_for_file(p, client, cfg, results.get(p))
-                    except lyrics_mod.LyricsStopped:
-                        break
-                    self.q.put(("done", out))
-            finally:
-                self.q.put(("finished", stop.is_set()))
-
-        threading.Thread(target=worker, daemon=True).start()
+        results = {p: self.app.results[p] for p in todo if p in self.app.results}  # read by the worker
+        # 2.6 (1y): through the app's one LRCLIB worker, before the songs of the scan, which
+        # pause after the song they are looking up and carry on afterwards
+        self.app.lyrics_queue.submit(todo, cfg, results, self.stop_event, post=self.q.put)
 
     def _update_status(self) -> None:
         done, n = len(self.outcomes), len(self.todo)
@@ -1473,49 +1460,6 @@ class LyricsDialog(tk.Toplevel):
                 return
             self.stop_event.set()
         self.destroy()
-
-
-class ScanLyrics(threading.Thread):
-    """Lyrics while scanning (2.0): one worker thread with one LrclibClient looks up the
-    songs a scan has answered, one at a time, as LRCLIB asks, following Settings → Lyrics
-    (lyrics_existing, lyrics_save_as, ...).  Posts ("scan_lyrics", self, LyricsOutcome)."""
-
-    def __init__(self, cfg, out: queue.Queue):
-        super().__init__(daemon=True, name="realhires-scan-lyrics")
-        self.cfg, self.out = cfg, out
-        self.todo: queue.Queue = queue.Queue()
-        self.stop_event = threading.Event()
-        self.seen: set = set()
-        self.saved = self.not_found = 0
-
-    def add(self, path: str, result=None) -> None:
-        if path not in self.seen and not self.stop_event.is_set():
-            self.seen.add(path)
-            self.todo.put((path, result))
-
-    def stop(self) -> None:
-        self.stop_event.set()
-        self.todo.put((None, None))
-
-    def count(self, outcome) -> None:
-        """Called in the GUI thread for this worker's outcomes."""
-        if outcome.saved:
-            self.saved += 1
-        elif outcome.status == lyrics_mod.NOT_FOUND:
-            self.not_found += 1
-
-    def run(self) -> None:
-        client = lyrics_mod.LrclibClient(self.cfg.lyrics_server, stop=self.stop_event)
-        while not self.stop_event.is_set():
-            path, result = self.todo.get()
-            if path is None or self.stop_event.is_set():
-                break
-            try:
-                outcome = lyrics_mod.fetch_for_file(path, client, self.cfg, result)
-            except lyrics_mod.LyricsStopped:
-                break
-            if outcome.status != lyrics_mod.SKIPPED:
-                self.out.put(("scan_lyrics", self, outcome))
 
 
 class CardGrid(ttk.Frame):
@@ -1850,7 +1794,11 @@ class App(ttk.Frame):
         self._values_cache: Dict[str, tuple] = {}  # path -> (result, row values)
         self.quick_var = tk.BooleanVar(value=False)
         self.status_var = tk.StringVar(value=tr("Add a folder or files, then press Scan."))
-        self.scan_lyrics: Optional[ScanLyrics] = None  # lyrics while scanning (Settings → Library)
+        # 2.6 (1y): the one LRCLIB worker of the app: the lyrics window's songs (Get lyrics) first,
+        # then the scan's batch ("Download lyrics while scanning", Settings → Library)
+        self.lyrics_queue = lyricsqueue.LyricsQueue()
+        self.scan_lyrics: Optional[lyricsqueue.Batch] = None
+        self.scan_lyrics_ended = 0.0  # when the batch ran out or was stopped (its summary shows a moment)
         self._last_stopped = False
         self._hover_row: Optional[str] = None
         self._chips_width = 0
@@ -2627,6 +2575,7 @@ class App(ttk.Frame):
         keep = set(self.all_files())
         for path in [p for p in self.results if p not in keep]:
             del self.results[path]
+        self._drop_scan_lyrics(keep)  # 2.6: their lyrics are no longer waited for
         if not self.sources:
             self.src_hint.grid()
         self._fit_sources()
@@ -2667,6 +2616,7 @@ class App(ttk.Frame):
         self.listing.clear()
         self.results.clear()
         self.cache.clear()
+        self._drop_scan_lyrics(set())  # 2.6: their lyrics are no longer waited for
         self.lookup_gen += 1
         self._update_outdated_notice()
         self.src_tree.delete(*self.src_tree.get_children())
@@ -2712,8 +2662,8 @@ class App(ttk.Frame):
         else:
             self.results.clear()
             self.cache.clear()
-        if self.scan_lyrics is not None:  # lyrics while scanning: a new scan starts a new worker
-            self.scan_lyrics.stop()
+        if self.scan_lyrics is not None:  # lyrics while scanning: a new scan starts a new batch
+            self.lyrics_queue.stop_batch(self.scan_lyrics)
             self.scan_lyrics = None
         self.lookup_gen += 1  # answers of lookups still running are no longer wanted
         self.total, self.done = len(files), 0
@@ -2758,32 +2708,77 @@ class App(ttk.Frame):
             self.status_var.set(tr("Stopping after the files already in progress…"))
             self.stop_btn.configure(state="disabled")
         if self.scan_lyrics is not None:
-            self.scan_lyrics.stop()  # after the song it is looking up now
+            self.stop_scan_lyrics()  # after the song it is looking up now
+
+    def stop_scan_lyrics(self) -> None:
+        """2.6 (1y): stop downloading the lyrics of the scan (the sidebar's ×); the scan goes
+        on, and lyrics already saved are kept."""
+        b = self.scan_lyrics
+        if b is None or b.stopped:
+            return
+        busy = b.left > 0
+        self.lyrics_queue.stop_batch(b)
+        if busy:
+            self.scan_lyrics_ended = time.monotonic()
+        self._update_status(final=not self.scanning, stopped=self._last_stopped)
 
     def _lyrics_while_scanning(self, r: FileResult) -> None:
         """Settings → Library → Download lyrics while scanning: every song the scan
-        answers goes to one lyrics worker (one LRCLIB request at a time)."""
+        answers goes to the app's one lyrics worker (one LRCLIB request at a time), after
+        any songs the user asked for (2.6)."""
         if not getattr(self.cfg, "lyrics_while_scanning", False):
             return
         if self.scan_lyrics is None:
-            self.scan_lyrics = ScanLyrics(settings_mod.Settings.from_dict(self.cfg.to_dict()), self.queue)
-            self.scan_lyrics.start()
-        self.scan_lyrics.add(r.path, r)
+            self.scan_lyrics = self.lyrics_queue.new_batch(settings_mod.Settings.from_dict(self.cfg.to_dict()),
+                                                           post=self.queue.put)
+        self.lyrics_queue.add(self.scan_lyrics, r.path, r)
 
-    def _on_scan_lyrics(self, worker, outcome) -> None:
-        if outcome.saved:
+    def _on_scan_lyrics(self, batch, outcome) -> bool:
+        """One song of a scan's batch done; True when the status line should say so (once
+        per poll: a library whose songs all have lyrics skips thousands in a second)."""
+        if outcome is not None and outcome.saved:
             self.lyrics_saved(outcome.path)
-        if worker is self.scan_lyrics:  # not a worker of an earlier scan
-            worker.count(outcome)
-            self._update_status(final=not self.scanning, stopped=self._last_stopped)
+        if batch is not self.scan_lyrics:  # a batch of an earlier scan
+            return False
+        if batch.left == 0 and not batch.stopped:
+            self.scan_lyrics_ended = time.monotonic()
+        return True
+
+    def _drop_scan_lyrics(self, keep: set) -> None:
+        """Songs removed from the list leave the lyrics queue too (2.6)."""
+        b = self.scan_lyrics
+        if b is not None and self.lyrics_queue.remove(b, lambda p: p not in keep) and b.left == 0:
+            self.scan_lyrics_ended = time.monotonic()
 
     def _lyrics_tail(self) -> str:
         w = self.scan_lyrics
-        return ("  ·  " + tr("Lyrics: {saved} saved, {not_found} not found", saved=w.saved, not_found=w.not_found)
-                if w is not None else "")
+        if w is None:
+            return ""
+        tail = "  ·  " + tr("Lyrics: {saved} saved, {not_found} not found", saved=w.saved, not_found=w.not_found)
+        left = w.left
+        if left and not w.stopped:
+            tail += tr(", {left} to go", left=left)
+        return tail
+
+    def lyrics_progress(self) -> Optional[tuple]:
+        """2.6 (1y, from 1s): the scan's lyrics download for the player's sidebar, on every
+        page: (text, fraction done or None, whether it can be stopped), None when nothing
+        is shown.  While it runs: "Downloading lyrics: 12 of 340"; for a few seconds after
+        it ran out or was stopped: "Lyrics: 300 saved, 40 not found"."""
+        b = self.scan_lyrics
+        if b is None or not b.total:
+            return None
+        if b.left and not b.stopped:
+            done, total = f"{b.done:,}", f"{b.total:,}"
+            text = (tr("Downloading lyrics: {done} of {total} (paused for your songs)", done=done, total=total)
+                    if b.paused else tr("Downloading lyrics: {done} of {total}", done=done, total=total))
+            return text, b.done / max(b.total, 1), True
+        if self.scan_lyrics_ended and time.monotonic() - self.scan_lyrics_ended < LYRICS_SUMMARY_S:
+            return tr("Lyrics: {saved} saved, {not_found} not found", saved=b.saved, not_found=b.not_found), None, False
+        return None
 
     def _poll(self) -> None:
-        dirty = False
+        dirty = lyrics_news = False
         try:
             for _ in range(500):
                 kind, payload, *rest = self.queue.get_nowait()
@@ -2823,7 +2818,7 @@ class App(ttk.Frame):
                     self._lyrics_while_scanning(payload)
                     dirty = True
                 elif kind == "scan_lyrics":
-                    self._on_scan_lyrics(payload, rest[0])
+                    lyrics_news = self._on_scan_lyrics(payload, rest[0]) or lyrics_news
                 elif kind == "done":
                     self._finish(stopped=payload == "stopped")
                 elif kind == "error":
@@ -2831,6 +2826,8 @@ class App(ttk.Frame):
                     messagebox.showerror(tr("Scan failed"), tr_text(payload))
         except queue.Empty:
             pass
+        if lyrics_news and not (dirty and self.scanning):  # else the scan's update below says it
+            self._update_status(final=not self.scanning, stopped=self._last_stopped)
         if dirty:
             self._schedule_regroup()
         if dirty and self.scanning:
@@ -3569,8 +3566,7 @@ class App(ttk.Frame):
             self.scanner.stop_event.set()
         if self.lyrics_dialog is not None:
             self.lyrics_dialog.stop_event.set()
-        if self.scan_lyrics is not None:
-            self.scan_lyrics.stop()
+        self.lyrics_queue.close()  # the window's songs and the scan's stop (2.6: one worker)
         self.cache.close()
         self.lookup_requests.put((0, None, None, None))
         if self.graph_pool is not None:

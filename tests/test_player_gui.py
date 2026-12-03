@@ -1516,7 +1516,8 @@ app._add_source({str(folder)!r})
 root.after(300, app.start_scan)
 def done():
     w = app.scan_lyrics
-    if app.scanning or w is None or w.saved + w.not_found < 6:
+    # 2.6: until the untagged song is done too and its event reached the window ("…, 1 to go" before)
+    if app.scanning or w is None or w.saved + w.not_found < 6 or w.left or not app.queue.empty():
         return root.after(200, done)
     assert (w.saved, w.not_found) == (4, 2), (w.saved, w.not_found)
     assert app.status_var.get().endswith("  ·  Lyrics: 4 saved, 2 not found"), app.status_var.get()

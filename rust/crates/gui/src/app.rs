@@ -70,6 +70,18 @@ pub enum Col {
     Track,
 }
 
+/// 2.6 (1y): how long the sidebar shows the scan's lyrics summary after it ends.
+pub const LYRICS_SUMMARY: std::time::Duration = std::time::Duration::from_secs(4);
+
+/// The scan's lyrics download as the player's sidebar shows it (2.6, 1y): the text, the
+/// share done for the thin bar (None: no bar) and whether × can stop it.
+#[derive(Clone, Debug, PartialEq)]
+pub struct LyricsProgress {
+    pub text: String,
+    pub fraction: Option<f32>,
+    pub stop: bool,
+}
+
 /// The dashboard's tabs.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum PlotTab {
@@ -225,11 +237,13 @@ pub struct App {
     pub info: Option<(String, String)>,
     about: bool,
     pub quit: bool,
-    // lyrics while scanning (2.0)
-    scan_lyrics: Option<work::ScanLyrics>,
-    scan_lyrics_seq: u64,
-    /// songs the worker saved lyrics for, found none for, and still has to do
-    pub scan_lyrics_counts: (usize, usize, usize),
+    /// 2.6 (1y): the app's one LRCLIB worker: the lyrics window's songs (Get lyrics) first,
+    /// then the scan's batch ("Download lyrics while scanning", 2.0)
+    pub lyrics_queue: realhires::lyricsqueue::LyricsQueue,
+    /// the scan's batch in `lyrics_queue` (its counts: `scan_lyrics_counts()`)
+    scan_lyrics: Option<u64>,
+    /// when the batch ran out or was stopped: its summary shows a moment in the sidebar
+    scan_lyrics_ended: Option<Instant>,
     last_stopped: bool,
     /// menus of the Settings window that depend on the computer (fonts, devices)
     pub choices: HashMap<&'static str, Vec<String>>,
@@ -321,9 +335,9 @@ impl App {
             info: None,
             about: false,
             quit: false,
+            lyrics_queue: realhires::lyricsqueue::LyricsQueue::new(),
             scan_lyrics: None,
-            scan_lyrics_seq: 0,
-            scan_lyrics_counts: (0, 0, 0),
+            scan_lyrics_ended: None,
             last_stopped: false,
             choices: HashMap::new(),
             lyrics_gen: 0,
@@ -480,6 +494,7 @@ impl App {
         let keep: HashSet<String> = self.all_files().into_iter().collect();
         self.results.retain(|p, _| keep.contains(p));
         self.selection.retain(|p| keep.contains(p));
+        self.drop_scan_lyrics(&keep); // 2.6: their lyrics are no longer waited for
         self.rows_dirty = true;
         self.status = if keep.len() == 1 {
             tr!("Removed {n} source(s). 1 audio file left to scan.", n = sel.len())
@@ -500,6 +515,7 @@ impl App {
         self.listing.clear();
         self.results.clear();
         self.cache.clear();
+        self.drop_scan_lyrics(&HashSet::new()); // 2.6: their lyrics are no longer waited for
         self.selection.clear();
         self.current = None;
         self.lookup_gen += 1;
@@ -567,8 +583,11 @@ impl App {
             self.cache.clear();
         }
         self.lookup_gen += 1;
-        self.stop_scan_lyrics();
-        self.scan_lyrics_counts = (0, 0, 0);
+        // lyrics while scanning: a new scan starts a new batch
+        if let Some(b) = self.scan_lyrics.take() {
+            self.lyrics_queue.stop_batch(b);
+        }
+        self.scan_lyrics_ended = None;
         self.total = files.len();
         self.done = 0;
         self.scan_order.clear();
@@ -597,53 +616,94 @@ impl App {
         self.stop_scan_lyrics();
     }
 
-    /// The scan's lyrics worker stops after the song it is doing.
-    fn stop_scan_lyrics(&mut self) {
-        if let Some(w) = self.scan_lyrics.take() {
-            w.stop.store(true, Ordering::SeqCst);
+    /// 2.6 (1y): stop downloading the lyrics of the scan (the sidebar's ×); the scan goes on,
+    /// and lyrics already saved are kept.  The song being looked up is broken off.
+    pub fn stop_scan_lyrics(&mut self) {
+        let Some(b) = self.scan_lyrics else { return };
+        let Some(c) = self.lyrics_queue.counts(b) else { return };
+        if c.stopped {
+            return;
         }
-        self.scan_lyrics_counts.2 = 0;
+        self.lyrics_queue.stop_batch(b);
+        if c.left > 0 {
+            self.scan_lyrics_ended = Some(Instant::now());
+        }
+        let stopped = self.last_stopped;
+        self.update_status(!self.scanning, stopped);
     }
 
-    /// Lyrics while scanning: hand a scanned song to the lyrics worker.
+    /// Lyrics while scanning: hand a scanned song to the app's one lyrics worker, which
+    /// takes it after any songs the user asked for (2.6).
     fn feed_scan_lyrics(&mut self, r: &FileResult) {
         if !self.cfg.lyrics_while_scanning || r.verdict == Verdict::Error {
             return;
         }
-        // LRCLIB wants one request at a time: never next to the lyrics window
-        if self.lyrics_win.as_ref().is_some_and(|w| w.running) {
-            return;
-        }
-        if self.scan_lyrics.is_none() {
-            self.scan_lyrics_seq += 1;
-            self.scan_lyrics = Some(work::start_scan_lyrics(self.cfg.clone(), self.scan_lyrics_seq, self.post.clone()));
-        }
+        let batch = match self.scan_lyrics {
+            Some(b) => b,
+            None => {
+                let b = self.lyrics_queue.new_batch(self.cfg.clone(), work::batch_poster(self.post.clone()));
+                self.scan_lyrics = Some(b);
+                b
+            }
+        };
         let mut light = r.clone();
         light.plot = None;
         light.spectrum = None;
-        if let Some(w) = &self.scan_lyrics {
-            if w.tx.send((r.path.clone(), Some(light))).is_ok() {
-                self.scan_lyrics_counts.2 += 1;
-            }
-        }
+        self.lyrics_queue.add(batch, &r.path, Some(light));
     }
 
-    /// Whether the scan's lyrics worker still has songs to do.
-    pub fn scan_lyrics_busy(&self) -> bool {
-        self.scan_lyrics.is_some() && self.scan_lyrics_counts.2 > 0
+    /// Where the scan's lyrics download stands (None before it got any song).
+    pub fn scan_lyrics_counts(&self) -> Option<realhires::lyricsqueue::BatchCounts> {
+        self.lyrics_queue.counts(self.scan_lyrics?)
+    }
+
+    /// Songs removed from the list leave the lyrics queue too (2.6).
+    fn drop_scan_lyrics(&mut self, keep: &HashSet<String>) {
+        let Some(b) = self.scan_lyrics else { return };
+        if self.lyrics_queue.remove(b, |p| !keep.contains(p)) > 0
+            && self.lyrics_queue.counts(b).is_some_and(|c| c.left == 0)
+        {
+            self.scan_lyrics_ended = Some(Instant::now());
+        }
     }
 
     fn lyrics_status(&self) -> String {
-        let (saved, missing, left) = self.scan_lyrics_counts;
-        if saved + missing + left == 0 {
+        let Some(c) = self.scan_lyrics_counts() else { return String::new() };
+        if c.total == 0 {
             return String::new();
         }
         let mut s = String::from("  ·  ");
-        s += &tr!("Lyrics: {saved} saved, {not_found} not found", saved = saved, not_found = missing);
-        if left > 0 && self.scan_lyrics.is_some() {
-            s += &tr!(", {left} to go", left = left);
+        s += &tr!("Lyrics: {saved} saved, {not_found} not found", saved = c.saved, not_found = c.not_found);
+        if c.left > 0 && !c.stopped {
+            s += &tr!(", {left} to go", left = c.left);
         }
         s
+    }
+
+    /// 2.6 (1y, from 1s): the scan's lyrics download for the player's sidebar, on every page:
+    /// while it runs "Downloading lyrics: 12 of 340" with its share done and × to stop it,
+    /// for a few seconds after it ran out or was stopped "Lyrics: 300 saved, 40 not found".
+    pub fn lyrics_progress(&self) -> Option<LyricsProgress> {
+        let c = self.scan_lyrics_counts()?;
+        if c.total == 0 {
+            return None;
+        }
+        if c.left > 0 && !c.stopped {
+            let (done, total) =
+                (realhires::stats::thousands(c.done as i64), realhires::stats::thousands(c.total as i64));
+            let text = if c.paused {
+                tr!("Downloading lyrics: {done} of {total} (paused for your songs)", done = done, total = total)
+            } else {
+                tr!("Downloading lyrics: {done} of {total}", done = done, total = total)
+            };
+            return Some(LyricsProgress { text, fraction: Some(c.done as f32 / c.total.max(1) as f32), stop: true });
+        }
+        let ended = self.scan_lyrics_ended?;
+        (ended.elapsed() < LYRICS_SUMMARY).then(|| LyricsProgress {
+            text: tr!("Lyrics: {saved} saved, {not_found} not found", saved = c.saved, not_found = c.not_found),
+            fraction: None,
+            stop: false,
+        })
     }
 
     fn finish(&mut self, stopped: bool) {
@@ -792,6 +852,9 @@ impl App {
     // ------------------------------------------------------------ messages ---
     fn poll(&mut self) {
         let mut dirty = false;
+        // the scan's lyrics changed the status line: said once per frame (a library whose songs
+        // all have lyrics skips thousands of them in a second)
+        let mut lyrics_news = false;
         for _ in 0..2000 {
             let Ok(m) = self.rx.try_recv() else { break };
             match m {
@@ -923,23 +986,23 @@ impl App {
                         w.finished(stopped);
                     }
                 }
-                Msg::ScanLyrics { worker, outcome } => {
-                    if self.scan_lyrics.as_ref().is_some_and(|w| w.id == worker) {
-                        self.scan_lyrics_counts.2 = self.scan_lyrics_counts.2.saturating_sub(1);
-                        if outcome.saved() {
-                            self.scan_lyrics_counts.0 += 1;
-                        } else if outcome.status == realhires::lyrics::Status::NotFound {
-                            self.scan_lyrics_counts.1 += 1;
+                Msg::ScanLyrics { batch, outcome } => {
+                    if let Some(o) = outcome.as_ref().filter(|o| o.saved()) {
+                        self.lyrics_saved(&o.path);
+                    }
+                    if self.scan_lyrics == Some(batch) {
+                        if self.lyrics_queue.counts(batch).is_some_and(|c| c.left == 0 && !c.stopped) {
+                            self.scan_lyrics_ended = Some(Instant::now());
                         }
-                        if outcome.saved() {
-                            self.lyrics_saved(&outcome.path);
-                        }
-                        let stopped = self.last_stopped;
-                        self.update_status(!self.scanning, stopped);
+                        lyrics_news = true;
                     }
                 }
                 _ => {}
             }
+        }
+        if lyrics_news && !(dirty && self.scanning) {
+            let stopped = self.last_stopped;
+            self.update_status(!self.scanning, stopped);
         }
         if dirty {
             self.groups_dirty = true;
@@ -1096,27 +1159,16 @@ impl App {
             self.status = tr!("Lyrics are being downloaded already; wait for them or press Stop first.").into();
             return;
         }
-        if self.scan_lyrics_busy() {
-            self.status =
-                tr!("Lyrics are being downloaded for the scanned songs; wait for them or stop the scan first.").into();
-            return;
-        }
+        // 2.6 (1y): the scan's lyrics wait for these songs (one LRCLIB worker), so nothing blocks
         self.lyrics_win = Some(LyricsWindow::new(self, paths));
     }
 
-    /// The player's Get lyrics: the lyrics window for these songs, downloading at once.  When
-    /// it cannot start (LRCLIB wants one request at a time) a message box says why, since the
-    /// status line is only shown on the Quality check page.
+    /// The player's Get lyrics: the lyrics window for these songs, downloading at once.  2.6
+    /// (1y): the songs of the scan's lyrics download wait for these, after the song they are
+    /// looking up (one LRCLIB worker), so Get lyrics is never refused for them any more.
     pub fn download_lyrics_now(&mut self, paths: Vec<String>) {
         if self.lyrics_win.as_ref().is_some_and(|w| w.running) {
             return; // its window is open on every page, showing the download in progress
-        }
-        if self.scan_lyrics_busy() {
-            self.info = Some((
-                tr!("Download synced lyrics").into(),
-                tr!("Lyrics are being downloaded for the songs of the scan; wait for them or stop the scan first.").into(),
-            ));
-            return;
         }
         let mut w = LyricsWindow::new(self, paths);
         if !w.todo.is_empty() {

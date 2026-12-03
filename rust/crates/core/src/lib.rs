@@ -36,6 +36,7 @@ pub mod json;
 pub mod layout;
 pub mod library;
 pub mod lyrics;
+pub mod lyricsqueue;
 pub mod moods;
 pub mod musicbrainz;
 pub mod musiclib;

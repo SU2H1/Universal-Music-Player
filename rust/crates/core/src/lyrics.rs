@@ -459,6 +459,12 @@ impl LrclibClient {
         self
     }
 
+    /// 2.6 (1y): the app's one client serves the user's songs and the scan's, each song
+    /// with the stop flag of the job it belongs to (`lyricsqueue`).
+    pub fn set_stop(&mut self, stop: Option<Arc<AtomicBool>>) {
+        self.stop = stop;
+    }
+
     pub fn with_transport(mut self, t: Transport) -> Self {
         self.transport = t;
         self
