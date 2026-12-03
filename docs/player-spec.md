@@ -2681,6 +2681,35 @@ Both apps read and write the same files, with vectors for the format and the mer
 that moves from one path to another and from one data folder to another. To settle while building: the file format
 (one SQLite file or JSON), and what to do when two computers changed the same playlist while apart.
 
+### 14. A fidelity score and a DSP score
+
+"Add to Todo list fidelity and DSP score" (2026-12-02). Asked whether it means a score for the playback path and the
+sound processing or a score for the files themselves, the user chose the playback path and the processing (the
+files already have the Quality Check verdicts): two numbers that say how faithfully the sound that leaves the player follows the file,
+and how much of that is the user's own sound processing.
+
+- **Fidelity score** (0–100, with a word such as Bit-perfect, Lossless, High quality or Changed, in the manner of a
+  signal-path display): worked out from the path a song takes today, stage by stage, from what the engines already
+  know (`bitperfect.status()`, `audioout.status()`, Playback info's Output rows): the source (a lossy format, or a
+  Quality Check verdict of fake lossless or fake hi-res, lowers it), resampling and its quality, a lower output bit
+  depth and the dither used, the volume below 100 % in software, ReplayGain, the system mixer (shared mode instead of
+  exclusive or `hw:`), and the equalizer, the DSP chain and the VST plugins. Bit-perfect playback with nothing on
+  scores 100. Every point taken off is named in a sentence ("Resampled from 96 kHz to 48 kHz (−10)"), so the score
+  explains itself.
+- **DSP score**: how far the equalizer, the DSP chain and the VST plugins move the sound away from the file, as a
+  measured number rather than a list of what is on: for example the largest change of the frequency response in dB
+  (the equalizer's curve is known from `eq.response()`; the chain and the plugins can be measured by running a test
+  signal through them) and the level of the difference signal (what is left when the processed sound is subtracted
+  from the original), so a preset that changes little scores close to the original and a heavy chain scores lower.
+- **Where it is shown**: in Playback info, as the user asked ("add it to the playback info", 2026-12-02): both scores
+  as rows at the top of its Output column, each with its word and the sentences that explain every point taken off
+  under it, updated as the song, the output or the processing changes. Other places (a badge beside the LCD's quality
+  line, the DSP score of the chain or preset being edited in the DSP Manager and the Equalizer window) were not asked
+  for; add them only if the user wants them.
+
+Both apps compute the same scores from the same rules, in the cores with vectors. To settle with the user before
+building: the weights of each stage, and whether the DSP score is measured or only estimated from the settings.
+
 ### 15. Updating in place, and telling the user that an update is out
 
 "When installing updated version, it's actually updates the already existing app. In fact can't we automate or give
