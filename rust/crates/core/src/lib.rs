@@ -58,6 +58,7 @@ pub mod store;
 pub mod tagedit;
 pub mod tagformat;
 pub mod taskbar;
+pub mod textmatch;
 pub mod themes;
 pub mod trash;
 pub mod verdict;

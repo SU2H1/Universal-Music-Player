@@ -680,6 +680,19 @@ impl App {
         s
     }
 
+    /// Whether one of the Quality check's windows is shown (2.6, 1ac: Esc then belongs to it,
+    /// not to a player page's search box).
+    pub fn has_window(&self) -> bool {
+        self.settings_win.is_some()
+            || self.fix_win.as_ref().is_some_and(|w| !w.hidden)
+            || self.fix_done.is_some()
+            || self.summary.is_some()
+            || self.lyrics_win.is_some()
+            || self.confirm.is_some()
+            || self.info.is_some()
+            || self.about
+    }
+
     /// 2.6 (1y, from 1s): the scan's lyrics download for the player's sidebar, on every page:
     /// while it runs "Downloading lyrics: 12 of 340" with its share done and × to stop it,
     /// for a few seconds after it ran out or was stopped "Lyrics: 300 saved, 40 not found".

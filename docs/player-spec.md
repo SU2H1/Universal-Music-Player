@@ -2289,6 +2289,52 @@ Check page keeps its own Find bar), and each page remembers its text until the a
 play the songs shown. In both apps, with English and Japanese texts and tests that the filter narrows a song list and
 a card page and that the counts follow.
 
+Settled while building (for 2.6, 2026-12-03): built in the Rust app only. On 2026-12-03 the user decided that the
+project goes Rust-only, so from 1ac on new features are built only in `rust/`; the Python app is being retired and
+has no page search box. The matching is a pure core module, `rust/crates/core/src/textmatch.rs`, which item 2's main
+search is to use too: a text is folded by NFKD, Python's `casefold()` (`pyunicode`), dropping every combining mark
+but the kana voicing marks U+3099/U+309A (put back on their kana with NFC, so "か" does not find "が"), keeping
+letters and numbers of every script, turning whitespace into one space and removing punctuation and symbols (so
+"AC/DC" is "acdc" and "Don't" is "dont"); what is typed is folded the same way and split into words, and an item
+matches when every word occurs, whole or as a part of a word, in its folded fields joined by spaces (a word never
+runs across two fields). So "weeknd" finds "The Weeknd", "beyonce" "Beyoncé", "AC DC" and "acdc" "AC/DC", "strasse"
+"Straße", "ｶﾞｰﾙ" "ガール"; text that folds to nothing (only spaces or punctuation) narrows nothing. The box (200 px,
+a magnifier, the hint "Filter", × while it has text, tooltip "Clear the filter") sits at the right of the page's
+first row: beside the title (All Songs, Albums, Recently Added, Liked and Disliked Songs, Recently Played, Playlists,
+a tab, Moods and a mood's page, For You, the grouping pages, where Genres' Select, Merge… and Rename… stand before
+it), or beside the back link or the folder's path (an album's page, an artist's, genre's, year's or composer's
+page, a playlist, a mix, Most Played, Folders). The Playlists page has one too (its cards by name), and so does
+Disliked Songs; Your Stats' place pages, Stats Details, the Library start page, Search, Now Playing, Settings and the
+Quality Check page have none. What each kind of page keeps: a song list its songs by title, artist, album, album
+artist, genre and composer; Albums and Recently Added their cards by title and artist; an artist's (album
+artist's) page its album cards by title and artist; the grouping pages their cards by name (as stored and as shown,
+so "Unknown Genre" is found in Japanese too); Playlists by name; Moods its cards and For You its mixes by name (in
+English and as shown); Folders its subfolders by name and its songs as a song list; Most Played its rows by name
+and artist (a song's row also by album, album artist, genre and composer). While a filter is on the header's count
+says "12 of 340 songs" ("3 of 40 albums", "1 of 4 genres", "2 of 5 folders, 3 of 12 songs"…; "{n} of 1 song" when
+there is one), in place of the page's "N songs, M minutes" where it has one (an album's page adds it under its
+line), and a box that keeps nothing says "Nothing on this page matches “…”." instead of the list. Play and Shuffle
+play the songs shown (an artist's page: the songs of the album cards shown; an album's page: its songs shown, in
+track order), and so does Play of the playback bar with nothing playing (`page_songs()`: on Albums, Recently Added
+and an artist's page the songs of the albums shown, on the grouping pages those of the cards shown, on Playlists
+those of the playlists shown, on For You the first mix shown; Moods plays the library); Save as Playlist and Create
+Playlist still save the whole mix or card. Esc with the box focused empties it and is used up (it closes no window as
+well); Esc with the keyboard elsewhere empties it when no window, dialog or pop-up menu is open (the player's own
+windows, Genres' choosing and Lyrics only take it first, and the Quality check's windows, `App::has_window()`);
+Enter in the box ends the typing without playing the song chosen in the list. Ctrl/Cmd+F gives the page's box the
+keyboard with its text chosen, and on a page without a box the sidebar's search as before. Each page's text is kept
+in a map keyed by the page (`PageSearch::texts`, `Page` is `Hash`) until the app closes, so an album's, a genre's
+or a folder's page each has its own. What a box keeps is worked out only when the list, the library, the language or
+the words change (`filter_songs()`, `filter_items()`, with the songs' folded fields kept per library), never in
+every frame: with 5,000 invented songs (`profile_big_library`) the frame after a key on All Songs takes about 16 ms
+the first time (every song folded once) and under 1 ms after that, and scrolling a narrowed page costs what it cost
+before. Rust: `rust/crates/gui/src/pagesearch.rs` (`PageSearch`, `has_box()`, `of_count()`, `page_search_box()`,
+`search_row()`, `search_title()`, `filter_songs()`, `filter_items()`, `filter_albums()`, `filter_groups()`,
+`page_songs_shown()`, `esc_clears_page_search()`, `nothing_matches()`), used by `pages.rs`, `library_pages.rs`,
+`tabs.rs`, `moodpages.rs`, `foryou.rs` and `leaderboard.rs`. Japanese `i18n/ja/84-page-search-2.6.json`. Tests:
+`textmatch::tests` and `pagesearch::tests::page_search_26_narrows_each_page_counts_clears_and_plays_what_is_shown`
+(1024 × 768, English and Japanese).
+
 ### 2. Search finds artists, their albums, the songs they are featured on, and parts of titles
 
 "When you use the search bar (as an example the weekend), it only shows the song that has the word the weekend

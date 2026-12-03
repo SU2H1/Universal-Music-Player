@@ -552,11 +552,16 @@ impl Player {
     /// ranked songs in rank order), the switch, Sort by, the period control (2.5) and up
     /// to 100 rows of that period.
     pub fn most_played_page(&mut self, ui: &mut Ui, pal: &Palette) {
-        if crate::library_pages::back_link(ui, pal, tr!("Your Stats")).clicked() {
+        // the back link and, at the right, the page's search box (2.6, 1ac)
+        let mut back = false;
+        self.search_row(ui, pal, |_, ui| back = crate::library_pages::back_link(ui, pal, tr!("Your Stats")).clicked());
+        if back {
             self.go(Page::Stats);
             return;
         }
         let (rows, older) = self.most_rows();
+        let total = rows.len();
+        let rows = self.shown_board_rows(rows);
         let ranked = stats::ranked_songs(&rows);
         ui.horizontal_wrapped(|ui| {
             ui.label(egui::RichText::new(tr!("Most Played")).font(look::title(28.0)).color(pal.text));
@@ -570,6 +575,15 @@ impl Player {
                 }
             }
         });
+        if self.page_filtering() {
+            let noun = match self.leaderboard_kind {
+                "artists" => "artist",
+                "albums" => "album",
+                "genres" => "genre",
+                _ => "song",
+            };
+            ui.label(egui::RichText::new(crate::pagesearch::of_count(rows.len(), total, noun)).color(pal.secondary));
+        }
         ui.add_space(10.0);
         self.board_controls(ui, pal, true, older);
         ui.add_space(8.0);
@@ -577,6 +591,11 @@ impl Player {
         let (rows, _) = self.most_rows();
         if rows.is_empty() {
             ui.label(egui::RichText::new(tr!("Nothing was played in this period.")).color(pal.secondary));
+            return;
+        }
+        let rows = self.shown_board_rows(rows);
+        if rows.is_empty() {
+            self.nothing_matches(ui, pal);
             return;
         }
         let kind = self.leaderboard_kind;
@@ -591,6 +610,25 @@ impl Player {
         });
         if let Some(l) = out {
             self.follow(l);
+        }
+    }
+
+    /// The rows of Most Played that its search box keeps (2.6, 1ac): by name and artist, a
+    /// song's row also by its album, album artist, genre and composer.
+    fn shown_board_rows(&mut self, rows: Vec<LeaderRow>) -> Vec<LeaderRow> {
+        let keys: Vec<String> = rows.iter().map(|r| r.key.clone()).collect();
+        let kind = self.leaderboard_kind;
+        let kept = self.filter_items(&format!("most:{kind}"), &keys, |p, k| {
+            let Some(r) = rows.iter().find(|r| r.key == *k) else { return vec![] };
+            let mut v = vec![r.name.clone(), r.artist.clone()];
+            if let Some(t) = (kind == "songs").then(|| p.lib.track(k)).flatten() {
+                v.extend([t.display_album(), t.album_artist.clone(), t.genre.clone(), t.composer.clone()]);
+            }
+            v
+        });
+        match kept {
+            Some(k) => k.iter().map(|i| rows[*i].clone()).collect(),
+            None => rows,
         }
     }
 }

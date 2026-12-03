@@ -354,15 +354,23 @@ impl Player {
 
     /// A tab's page: its name, "N songs, M minutes", Play, Shuffle, "…" and its songs.
     pub fn tab_page(&mut self, ui: &mut Ui, pal: &Palette, name: &str) {
-        ui.label(RichText::new(name).font(look::title(28.0)).color(pal.text));
+        // the tab's name with the page's search box at the right (2.6, 1ac)
+        self.search_row(ui, pal, |_, ui| {
+            ui.label(RichText::new(name).font(look::title(28.0)).color(pal.text));
+        });
         if self.tab(name).is_none() {
             ui.label(RichText::new(tr!("This tab is not in the tabs folder any more.")).color(pal.secondary));
             return;
         }
-        let list = self.tab_list(name);
-        let secs: f64 = list.iter().filter_map(|p| self.lib.track(p)).map(|t| t.duration.max(0.0)).sum();
-        let minutes = realhires::pyfmt::round_int(secs / 60.0).max(0) as usize;
-        ui.label(RichText::new(tr!("{a}, {b}", a = plural(list.len(), "song"), b = plural(minutes, "minute"))).color(pal.secondary));
+        let all = self.tab_list(name);
+        let list = self.filter_songs(&format!("tab:{name}"), all.clone());
+        if self.page_filtering() {
+            ui.label(RichText::new(crate::pagesearch::of_count(list.len(), all.len(), "song")).color(pal.secondary));
+        } else {
+            let secs: f64 = list.iter().filter_map(|p| self.lib.track(p)).map(|t| t.duration.max(0.0)).sum();
+            let minutes = realhires::pyfmt::round_int(secs / 60.0).max(0) as usize;
+            ui.label(RichText::new(tr!("{a}, {b}", a = plural(list.len(), "song"), b = plural(minutes, "minute"))).color(pal.secondary));
+        }
         ui.add_space(10.0);
         ui.horizontal_wrapped(|ui| {
             if !list.is_empty() {
@@ -378,8 +386,12 @@ impl Player {
             egui::Popup::menu(&r).show(|ui| self.tab_menu(ui, name));
         });
         ui.add_space(10.0);
-        if list.is_empty() {
+        if all.is_empty() {
             ui.label(RichText::new(tr!("No song matches the rules of this tab. Edit Tab… changes them.")).color(pal.secondary));
+            return;
+        }
+        if list.is_empty() {
+            self.nothing_matches(ui, pal);
             return;
         }
         self.song_table(ui, pal, &list, name, false);

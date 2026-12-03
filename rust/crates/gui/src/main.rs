@@ -32,6 +32,7 @@ mod lyrics;
 mod mbwin;
 mod moodpages;
 mod pages;
+mod pagesearch;
 mod places;
 mod player;
 mod pointer;

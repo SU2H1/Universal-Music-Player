@@ -24,7 +24,7 @@ use crate::cover_cache::Covers;
 use crate::icons::{self, Icon};
 use crate::look::{self, Palette};
 
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub enum Page {
     /// the start page with the fifteen entries
     Library,
@@ -745,6 +745,8 @@ pub struct Player {
     pub taskbar: crate::taskbar::Taskbar,
     /// 2.6 (1w): the pointer hidden on Now Playing when the mouse rests (pointer.rs)
     pub pointer: crate::pointer::PointerIdle,
+    /// 2.6 (1ac): the search box of every page that lists things (pagesearch.rs)
+    pub page_search: crate::pagesearch::PageSearch,
     /// the sort of album pages (None: track order) and the album it is for
     pub album_sort: Option<(SongCol, bool)>,
     album_sort_for: String,
@@ -956,6 +958,7 @@ impl Player {
             genre_drag: Default::default(),
             taskbar: Default::default(),
             pointer: Default::default(),
+            page_search: Default::default(),
             album_sort: None,
             album_sort_for: String::new(),
             list_cache: HashMap::new(),
@@ -1571,8 +1574,15 @@ impl Player {
         }
     }
 
-    /// The songs of the page shown (for Play with nothing playing).
+    /// The songs of the page shown (for Play with nothing playing): those its search box
+    /// keeps (2.6, 1ac).
     pub fn page_songs(&self) -> Vec<String> {
+        let list = self.page_songs_all();
+        self.page_songs_shown(list)
+    }
+
+    /// Every song of the page shown, whatever its search box holds.
+    fn page_songs_all(&self) -> Vec<String> {
         let all = || self.lib.tracks.iter().map(|t| t.path.clone()).collect::<Vec<_>>();
         match &self.page {
             Page::Album(key) => self
@@ -2581,6 +2591,9 @@ impl Player {
         if self.state_dirty && self.state_saved.elapsed() > Duration::from_secs(10) {
             self.save_state();
         }
+        // 2.6 (1ac): Esc closes a menu open when the frame began, and only then clears a page's search box
+        self.page_search.popup_open = egui::Popup::is_any_open(&ctx);
+        self.page_search.box_rect = None;
         self.keys(&ctx);
         let pal = look::current(&ctx);
 
@@ -2630,6 +2643,7 @@ impl Player {
                 Frame::new().inner_margin(Margin::symmetric(28, 18)).show(ui, |ui| self.content(ui, &pal));
             }
         });
+        self.page_search.frame_end(); // 2.6 (1ac): Ctrl/Cmd+F for a page that drew no box is dropped
         self.windows(&ctx, &pal);
         self.pointer_tick(&ctx); // 2.6 (1w): last, after everything that sets a cursor
         if self.is_playing() {
@@ -2691,7 +2705,8 @@ impl Player {
         if left && self.now.is_some() {
             self.previous();
         }
-        if cmd_f {
+        if cmd_f && !self.focus_page_search() {
+            // 2.6 (1ac): the page's own search box, else (a page without one) the sidebar's
             ctx.memory_mut(|m| m.request_focus(egui::Id::new("player-search")));
         }
     }
@@ -3324,6 +3339,8 @@ impl Player {
                 self.done_selecting(); // as Done (2.3)
             } else if !had_dialog && self.page == Page::NowPlaying && self.lyrics_wide && self.np_mode() == NpMode::Wide {
                 self.lyrics_wide = false; // Lyrics only: Esc brings the cover back (2.3)
+            } else if !had_dialog {
+                self.esc_clears_page_search(); // 2.6 (1ac): the page's search box (pagesearch.rs)
             }
         }
         if self.info.is_some() {
@@ -6367,6 +6384,31 @@ mod tests {
             let mean = ms.iter().sum::<f64>() / ms.len() as f64;
             let max = ms.iter().cloned().fold(0.0, f64::max);
             println!("{name:>10}: frame while scrolling: mean {mean:6.2} ms, max {max:6.2} ms");
+        }
+        // 2.6 (1ac): the page's search box: the frame after each key typed (its list is worked
+        // out again then), and frames while scrolling the narrowed page
+        for (name, page) in [("All Songs", Page::AllSongs), ("Albums", Page::Albums), ("Artists", Page::Artists)] {
+            p.go(page);
+            scroll_frame(&ctx, &mut p, 0.0);
+            let mut keys = vec![];
+            let mut typed = String::new();
+            for c in "artist 1".chars() {
+                typed.push(c);
+                p.set_page_text(&typed);
+                let t = Instant::now();
+                scroll_frame(&ctx, &mut p, 0.0);
+                keys.push(t.elapsed().as_secs_f64() * 1000.0);
+            }
+            let mut ms = vec![];
+            for i in 0..60 {
+                let t = Instant::now();
+                scroll_frame(&ctx, &mut p, if i % 20 < 10 { -60.0 } else { 60.0 });
+                ms.push(t.elapsed().as_secs_f64() * 1000.0);
+            }
+            let key_max = keys.iter().cloned().fold(0.0, f64::max);
+            let mean = ms.iter().sum::<f64>() / ms.len() as f64;
+            let max = ms.iter().cloned().fold(0.0, f64::max);
+            println!("{name:>10} filtered: frame after a key: max {key_max:6.2} ms; scrolling: mean {mean:6.2} ms, max {max:6.2} ms");
         }
         drop(p);
         let _ = std::fs::remove_dir_all(&tmp);

@@ -14,6 +14,7 @@ use realhires::settings::{Settings, GROUPS};
 use realhires::{n_, tr};
 
 use crate::icons::{self, Icon};
+use crate::pagesearch::of_count;
 use crate::look::{self, Palette};
 use crate::player::{cell_text, cover, fmt_time, NpHits, NpTab, Page, Player, ShownLyrics, SongCol};
 
@@ -353,14 +354,12 @@ impl Player {
         match page {
             Page::Library => self.library_home(ui, pal),
             Page::Recent => {
-                page_title(ui, pal, tr!("Recently Added"));
-                let list = self.lib.recent.clone();
-                self.album_grid(ui, pal, &list);
+                let all = self.lib.recent.clone();
+                self.album_cards_page(ui, pal, tr!("Recently Added"), "recent", &all);
             }
             Page::Albums => {
-                page_title(ui, pal, tr!("Albums"));
-                let list: Vec<usize> = (0..self.lib.albums.len()).collect();
-                self.album_grid(ui, pal, &list);
+                let all: Vec<usize> = (0..self.lib.albums.len()).collect();
+                self.album_cards_page(ui, pal, tr!("Albums"), "albums", &all);
             }
             Page::Album(key) => self.album_page(ui, pal, &key),
             Page::Artists => self.group_grid(ui, pal, "artists"),
@@ -370,10 +369,17 @@ impl Player {
             Page::Composers => self.group_grid(ui, pal, "composers"),
             Page::Group(kind, name) => self.group_item_page(ui, pal, kind, &name),
             Page::AllSongs => {
-                page_title(ui, pal, tr!("All Songs"));
                 // sorted once, not every frame: that made scrolling a big library lag
                 let sort = Some(self.song_sort);
-                let list = self.cached_list("all", sort, |p| p.sorted_songs(p.lib.tracks.iter().collect()).iter().map(|t| t.path.clone()).collect());
+                let all = self.cached_list("all", sort, |p| p.sorted_songs(p.lib.tracks.iter().collect()).iter().map(|t| t.path.clone()).collect());
+                // 2.6 (1ac): the songs the page's search box keeps (worked out once per text)
+                let list = self.filter_songs("all", all.clone());
+                let count = self.page_filtering().then(|| of_count(list.len(), all.len(), "song"));
+                self.search_title(ui, pal, tr!("All Songs"), count);
+                if list.is_empty() {
+                    self.nothing_matches(ui, pal);
+                    return;
+                }
                 ui.horizontal(|ui| {
                     if pill(ui, pal, Icon::Play, tr!("Play")).clicked() {
                         self.play_list(list.to_vec(), Some(&list[0]), "All Songs");
@@ -392,9 +398,9 @@ impl Player {
                 let liked = page == Page::Liked;
                 // the English name is the queue's (and the table's id); shown translated
                 let title = if liked { "Liked Songs" } else { "Disliked Songs" };
-                page_title(ui, pal, i18n::tr(title));
                 let sort = Some(self.song_sort);
-                let list = self.cached_list(if liked { "liked" } else { "disliked" }, sort, |p| {
+                let id = if liked { "liked" } else { "disliked" };
+                let all = self.cached_list(id, sort, |p| {
                     let songs: Vec<&Track> = if liked {
                         p.liked_songs()
                     } else {
@@ -402,7 +408,12 @@ impl Player {
                     };
                     p.sorted_songs(songs).iter().map(|t| t.path.clone()).collect()
                 });
-                if list.is_empty() {
+                let list = self.filter_songs(id, all.clone()); // 2.6 (1ac)
+                let count = self.page_filtering().then(|| of_count(list.len(), all.len(), "song"));
+                self.search_title(ui, pal, i18n::tr(title), count);
+                if list.is_empty() && !all.is_empty() {
+                    self.nothing_matches(ui, pal);
+                } else if list.is_empty() {
                     let hint = if liked {
                         tr!("Songs you like appear here. Click the heart next to a song, or in the playback bar while it plays.")
                     } else {
@@ -570,6 +581,19 @@ impl Player {
         }
     }
 
+    /// Albums and Recently Added: the title with the search box (2.6, 1ac), "3 of 40
+    /// albums" while it narrows the page, and the album cards it keeps.
+    fn album_cards_page(&mut self, ui: &mut Ui, pal: &Palette, title: &str, id: &str, all: &[usize]) {
+        let list = self.filter_albums(id, all);
+        let count = self.page_filtering().then(|| of_count(list.len(), all.len(), "album"));
+        self.search_title(ui, pal, title, count);
+        if list.is_empty() && !all.is_empty() {
+            self.nothing_matches(ui, pal);
+            return;
+        }
+        self.album_grid(ui, pal, &list);
+    }
+
     fn album_grid(&mut self, ui: &mut Ui, pal: &Palette, albums: &[usize]) {
         let gap = 22.0;
         let width = ui.available_width();
@@ -599,16 +623,30 @@ impl Player {
             self.go(Page::Albums);
             return;
         };
-        if !self.back.is_empty() && back_link(ui, pal, tr!("Back")).clicked() {
+        // the back link and, at the right, the page's search box (2.6, 1ac)
+        let mut back = false;
+        self.search_row(ui, pal, |p, ui| {
+            back = !p.back.is_empty() && back_link(ui, pal, tr!("Back")).clicked();
+        });
+        if back {
             self.go_back();
             return;
         }
         let a: Album = self.lib.albums[idx].clone();
-        let paths: Vec<String> = a.tracks.iter().map(|t| t.path.clone()).collect();
         if self.album_sort_for() != key {
             // another album: in track order again
             self.set_album_sort_for(key);
         }
+        // the columns the user chose for album pages (# first by default), in track order
+        // until a heading is clicked
+        let sort = self.album_sort;
+        let all = self.cached_list(&format!("album:{key}"), sort, |_| {
+            crate::player::sort_tracks(a.tracks.iter().collect(), sort).iter().map(|t| t.path.clone()).collect()
+        });
+        let list = self.filter_songs(&format!("album:{key}"), all.clone());
+        let filtering = self.page_filtering();
+        // Play and Shuffle: the album's songs in track order, those the search box keeps
+        let paths: Vec<String> = a.tracks.iter().map(|t| t.path.clone()).filter(|p| !filtering || list.contains(p)).collect();
         ui.horizontal(|ui| {
             // 2.5: a click opens the Cover window (the page is the album already), a right click
             // the cover's menu (Cover…, Change Cover…, Search Cover Online ▸)
@@ -654,13 +692,16 @@ impl Player {
                 let refs: Vec<&Track> = a.tracks.iter().collect();
                 let meta: Vec<String> = [a.genre.clone(), a.year.clone(), minutes(&refs)].into_iter().filter(|s| !s.is_empty()).collect();
                 ui.label(RichText::new(meta.join(" · ")).color(pal.secondary));
+                if filtering {
+                    ui.label(RichText::new(of_count(list.len(), all.len(), "song")).color(pal.secondary));
+                }
                 ui.add_space(14.0);
                 // wraps on a narrow page instead of running past its edge (2.3)
                 ui.horizontal_wrapped(|ui| {
-                    if pill(ui, pal, Icon::Play, tr!("Play")).clicked() {
+                    if pill(ui, pal, Icon::Play, tr!("Play")).clicked() && !paths.is_empty() {
                         self.play_list(paths.clone(), Some(&paths[0]), &a.title);
                     }
-                    if pill(ui, pal, Icon::Shuffle, tr!("Shuffle")).clicked() {
+                    if pill(ui, pal, Icon::Shuffle, tr!("Shuffle")).clicked() && !paths.is_empty() {
                         self.shuffle_list(paths.clone(), &a.title);
                     }
                     ui.add_space(6.0);
@@ -684,12 +725,10 @@ impl Player {
             });
         });
         ui.add_space(18.0);
-        // the columns the user chose for album pages (# first by default), in track order
-        // until a heading is clicked
-        let sort = self.album_sort;
-        let list = self.cached_list(&format!("album:{key}"), sort, |_| {
-            crate::player::sort_tracks(a.tracks.iter().collect(), sort).iter().map(|t| t.path.clone()).collect()
-        });
+        if list.is_empty() {
+            self.nothing_matches(ui, pal);
+            return;
+        }
         self.song_table_kind(ui, pal, &list, &a.title, "album", true);
     }
 
@@ -1107,7 +1146,11 @@ impl Player {
     /// Rename… (one) and Done; Ctrl-click (Cmd-click on macOS) selects without it.
     fn group_grid(&mut self, ui: &mut Ui, pal: &Palette, kind: &'static str) {
         let (_, title, noun) = crate::player::GROUPINGS.iter().copied().find(|g| g.0 == kind).unwrap_or(crate::player::GROUPINGS[0]);
-        let n = self.lib.groups(kind).len();
+        let total = self.lib.groups(kind).len();
+        // 2.6 (1ac): the cards the page's search box keeps (all while it is empty)
+        let shown = self.filter_groups(kind);
+        let filtering = self.page_filtering();
+        let n = shown.len();
         let multi = kind == "genres";
         let selected = if multi { self.group_selected.len() } else { 0 };
         let selecting = multi && (self.group_select_mode || selected > 0);
@@ -1120,7 +1163,7 @@ impl Player {
             ui.vertical(|ui| {
                 ui.set_max_width(left_w);
                 ui.label(RichText::new(i18n::tr(title)).font(look::title(28.0)).color(pal.text));
-                let mut sub = crate::player::plural(n, noun);
+                let mut sub = if filtering { of_count(n, total, noun) } else { crate::player::plural(n, noun) };
                 if multi && n > 0 {
                     sub += " · ";
                     sub += &if self.group_select_mode {
@@ -1135,8 +1178,11 @@ impl Player {
                     ui.label(RichText::new(tr!("Drag a genre onto another to merge them.")).color(pal.secondary));
                 }
             });
-            if selecting || (multi && n > 0) {
+            {
                 let right = ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    // 2.6 (1ac): the page's search box at the right, its buttons before it
+                    self.page_search_box(ui, pal);
+                    ui.add_space(8.0);
                     if selecting {
                         if pill_button(ui, pal, None, tr!("Done"), true, true).clicked() {
                             self.done_selecting();
@@ -1149,7 +1195,7 @@ impl Player {
                         }
                         ui.add_space(4.0);
                         ui.label(RichText::new(tr!("{n} selected", n = selected)).color(pal.secondary));
-                    } else if pill_button(ui, pal, Some(Icon::Check), tr!("Select"), false, true).clicked() {
+                    } else if multi && n > 0 && pill_button(ui, pal, Some(Icon::Check), tr!("Select"), false, true).clicked() {
                         self.group_select_mode = true;
                     }
                     ui.min_rect().width()
@@ -1158,6 +1204,10 @@ impl Player {
             }
         });
         ui.add_space(12.0);
+        if n == 0 && total > 0 {
+            self.nothing_matches(ui, pal);
+            return;
+        }
         let gap = 22.0;
         let width = ui.available_width();
         let cols = ((width + gap) / (180.0 + gap)).floor().max(1.0) as usize;
@@ -1170,7 +1220,7 @@ impl Player {
             for r in range {
                 ui.horizontal(|ui| {
                     ui.spacing_mut().item_spacing.x = gap;
-                    for i in (r * cols)..((r + 1) * cols).min(n) {
+                    for &i in shown.iter().skip(r * cols).take(cols) {
                         self.group_card(ui, pal, kind, i, size);
                     }
                 });
@@ -1344,7 +1394,10 @@ impl Player {
     /// One artist, album artist, genre, year or composer: its albums (artists) or songs,
     /// Play, Shuffle and "…" (its menu).
     fn group_item_page(&mut self, ui: &mut Ui, pal: &Palette, kind: &'static str, name: &str) {
-        if back_link(ui, pal, tr!("Back")).clicked() {
+        // the back link and, at the right, the page's search box (2.6, 1ac)
+        let mut back = false;
+        self.search_row(ui, pal, |_, ui| back = back_link(ui, pal, tr!("Back")).clicked());
+        if back {
             self.go_back();
             return;
         }
@@ -1368,7 +1421,7 @@ impl Player {
         let cards = matches!(kind, "artists" | "album_artists");
         let id = format!("group:{kind}:{gname}");
         let sort = Some(self.song_sort);
-        let list = self.cached_list(&id, if cards { None } else { sort }, |p| {
+        let all = self.cached_list(&id, if cards { None } else { sort }, |p| {
             let g = &p.lib.groups(kind)[gi];
             if cards {
                 // album order, as the albums are shown
@@ -1379,17 +1432,37 @@ impl Player {
                 crate::player::sort_tracks(g.tracks.iter().collect(), sort).iter().map(|t| t.path.clone()).collect()
             }
         });
+        // 2.6 (1ac): an artist's album cards by title, a genre's (year's, composer's) songs
+        // as a song list; Play and Shuffle play what is shown
+        let filtering = self.page_filtering();
+        let shown_albums = if cards { self.filter_albums(&id, &albums) } else { albums.clone() };
+        let list = if cards { all.clone() } else { self.filter_songs(&id, all.clone()) };
+        // what Play and Shuffle play (worked out on the click): an artist's songs on the albums shown
+        let play = |p: &Player| -> Vec<String> {
+            if !(cards && filtering) {
+                return list.to_vec();
+            }
+            let keep: std::collections::HashSet<usize> = shown_albums.iter().copied().collect();
+            list.iter()
+                .filter(|x| p.lib.track(x).and_then(|t| p.lib.album_index.get(&t.song().album_key())).is_some_and(|a| keep.contains(a)))
+                .cloned()
+                .collect()
+        };
         ui.horizontal(|ui| {
             ui.vertical(|ui| {
                 ui.label(RichText::new(tr_name(&gname)).font(look::title(28.0)).color(pal.text));
                 let word = i18n::tr(word);
-                let sub = if cards {
+                let sub = if cards && filtering {
+                    format!("{word} · {}", of_count(shown_albums.len(), albums.len(), "album"))
+                } else if cards {
                     let counts = tr!(
                         "{a}, {b}",
                         a = crate::player::plural(albums.len(), "album"),
                         b = crate::player::plural(songs, "song")
                     );
                     format!("{word} · {counts}")
+                } else if filtering {
+                    format!("{word} · {}", of_count(list.len(), songs, "song"))
                 } else {
                     format!("{word} · {}", crate::player::plural(songs, "song"))
                 };
@@ -1400,16 +1473,24 @@ impl Player {
                     ui.menu_button("…", |ui| self.group_menu(ui, kind, &gname, true));
                 }
                 if pill(ui, pal, Icon::Shuffle, tr!("Shuffle")).clicked() {
-                    self.shuffle_list(list.to_vec(), &gname);
+                    let songs = play(self);
+                    if !songs.is_empty() {
+                        self.shuffle_list(songs, &gname);
+                    }
                 }
-                if pill(ui, pal, Icon::Play, tr!("Play")).clicked() && !list.is_empty() {
-                    self.play_list(list.to_vec(), Some(&list[0]), &gname);
+                if pill(ui, pal, Icon::Play, tr!("Play")).clicked() {
+                    let songs = play(self);
+                    if let Some(first) = songs.first().cloned() {
+                        self.play_list(songs, Some(&first), &gname);
+                    }
                 }
             });
         });
         ui.add_space(12.0);
-        if cards {
-            self.album_grid(ui, pal, &albums);
+        if list.is_empty() || (cards && shown_albums.is_empty()) {
+            self.nothing_matches(ui, pal);
+        } else if cards {
+            self.album_grid(ui, pal, &shown_albums);
         } else {
             self.song_table(ui, pal, &list, &gname, true);
         }
