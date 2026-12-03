@@ -57,6 +57,8 @@ pub enum Icon {
     Tempo,
     /// For You: a four-pointed star and a small one (2.5)
     Sparkle,
+    /// Watch Music Video: a screen with a play triangle in it (2.6, 1q)
+    Video,
 }
 
 fn heart_points(c: Pos2, s: f32) -> Vec<Pos2> {
@@ -492,6 +494,17 @@ pub fn paint(p: &Painter, rect: Rect, icon: Icon, color: Color32) {
             poly(p, &pts, stroke, true);
             p.line_segment([pos2(c.x - 0.24 * s, c.y + 0.16 * s), pos2(c.x + 0.24 * s, c.y + 0.16 * s)], stroke);
             p.line_segment([pos2(c.x, c.y + 0.16 * s), pos2(c.x + 0.3 * s, c.y - 0.36 * s)], stroke);
+        }
+        Icon::Video => {
+            // a screen (rounded, wider than high) with a play triangle in its middle
+            let r = Rect::from_center_size(c, vec2(0.8 * s, 0.6 * s));
+            p.rect_stroke(r, egui::CornerRadius::same((0.1 * s).round() as u8), stroke, egui::StrokeKind::Middle);
+            let h = 0.26 * s;
+            p.add(Shape::convex_polygon(
+                vec![pos2(c.x - h * 0.4, c.y - h * 0.5), pos2(c.x + h * 0.55, c.y), pos2(c.x - h * 0.4, c.y + h * 0.5)],
+                color,
+                Stroke::NONE,
+            ));
         }
     }
 }

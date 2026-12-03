@@ -53,7 +53,7 @@ day), L (several days), XL (a project of its own).
 | 5 | 1b Names on the jacket's back are links (done for 2.6, Rust app only) | S | |
 | 6 | 1t Songs without a composer (or genre) at the end (done for 2.6, Rust app only) | S | |
 | 7 | 1u Built-in theme "Mainstream" in the style of Spotify's dark look (done for 2.6, Rust app only) | S | |
-| 8 | 1q Watch Music Video (YouTube search in the browser) | S | |
+| 8 | 1q Watch Music Video (YouTube search in the browser) (done for 2.6, Rust app only) | S | |
 | 9 | 1p Refresh on the Quality Check page | M | |
 | 10 | 1r Lyrics for a whole album; 1s showing that lyrics are being downloaded (the scan's row done with 1y) | M | |
 | 11 | 1f Your Stats' Details scrolls smoothly | M | |
@@ -145,8 +145,14 @@ Paths are relative to the repository. "Tk" is the Python app, "egui" the Rust ap
   `save_tags_each()`.
 - **1p Refresh**: Tk `realhires/gui.py` (`App`, sources, `list_source()`, `lookup_saved()`, `start_scan()`),
   egui `rust/crates/gui/src/app.rs` and `work.rs`.
-- **1q YouTube**: `tagedit.web_search_url()` style URL building, `PlayerApp.open_url()` (Tk) and `web.rs`
-  (egui; fakes under `cfg(test)`, so tests never open a browser).
+- **1q YouTube** (done for 2.6, Rust app only): the address is core `tagedit::music_video_url()` /
+  `music_video_query()` (`rust/crates/core/src/tagedit.rs`, next to `web_search_url()`; unit tests
+  `tagedit::music_video_tests`); egui `rust/crates/gui/src/musicvideo.rs` (`Player::music_video_url()`,
+  `can_watch_video()`, `watch_music_video()` through `web.rs`, `music_video_item()` for the song menus), the entry in
+  `pages.rs song_menu_in()` after Get lyrics…, the button beside the title in `pages.rs np_block()` (`Icon::Video`,
+  `NpHits::video`), Up Next's menu in `upnext.rs` (`UpNextAction::WatchVideo`, `Player::up_next_action()`). Test
+  `musicvideo::tests::music_video_26_menu_entry_and_now_playing_button_open_a_youtube_search`. Playing the video
+  inside the app (YouTube's embedded player in a web view) is left for later.
 - **1r / 1s Lyrics downloads** (1s: at the bottom left in the sidebar's status area, with a progress bar, × to cancel, and a panel for several jobs at once): Tk `PlayerApp.get_lyrics()`, `lyrics_for_library()`, the lyrics worker of
   `gui.py` (`_lyrics_while_scanning`), the sidebar status (`Sidebar.set_status()`, see
   `player_moods._set_mood_status()`); egui `player.rs` (`lyrics_for_library`), `app.rs` (`lyrics_status`),

@@ -439,6 +439,8 @@ pub struct NpHits {
     pub details_view: Option<Rect>,
     /// the artist and album name links under the cover
     pub links: Vec<(Rect, crate::pages::Link)>,
+    /// Watch Music Video beside the title (2.6, 1q), and whether it can be clicked
+    pub video: Option<(Rect, bool)>,
     pub get_lyrics: Option<Rect>,
     /// A− and A+
     pub size_buttons: Vec<Rect>,
@@ -3204,10 +3206,11 @@ impl Player {
                 (title, t.map(|t| tr_name(&t.display_artist()).to_string()).unwrap_or_default(), self.label_of("song", path))
             })
             .collect();
+        let titled: Vec<bool> = upcoming.iter().map(|p| self.can_watch_video(p)).collect();
         let action = egui::ScrollArea::vertical()
             .auto_shrink([false, false])
             .show(ui, |ui| {
-                crate::upnext::rows(ui, pal, "panel", rows.len(), 38.0, 0.0, |p, rect, i| {
+                crate::upnext::rows(ui, pal, "panel", rows.len(), 38.0, 0.0, &titled, |p, rect, i| {
                     let (title, artist, label) = &rows[i];
                     let dx = if let Some(c) = label {
                         crate::labels::paint_dot(p, rect.left_top() + vec2(8.0 + crate::labels::DOT / 2.0, 12.0), *c, None);
@@ -3230,6 +3233,12 @@ impl Player {
             Some(UpNextAction::Jump(i)) => self.jump_up_next(i),
             Some(UpNextAction::Move(src, dst)) => self.move_in_up_next(src, dst),
             Some(UpNextAction::Remove(i)) => self.remove_from_up_next(i),
+            // 2.6 (1q): the song's YouTube search
+            Some(UpNextAction::WatchVideo(i)) => {
+                if let Some(path) = self.queue.as_ref().and_then(|q| q.up_next(50).get(i).cloned()) {
+                    self.watch_music_video(&path);
+                }
+            }
             None => {}
         }
     }

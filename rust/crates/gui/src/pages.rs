@@ -25,6 +25,11 @@ pub fn elided(ui: &Ui, text: &str, font: FontId, color: Color32, width: f32) -> 
     ui.ctx().fonts_mut(|f| f.layout_job(job))
 }
 
+/// Now Playing's Watch Music Video beside the title (2.6, 1q): the button's size, and the
+/// gap between the title and it.
+pub const VIDEO_BUTTON: f32 = 26.0;
+pub const VIDEO_GAP: f32 = 8.0;
+
 fn page_title(ui: &mut Ui, pal: &Palette, text: &str) {
     ui.label(RichText::new(text).font(look::title(28.0)).color(pal.text));
     ui.add_space(12.0);
@@ -829,6 +834,7 @@ impl Player {
             self.get_lyrics(vec![path.to_string()]);
             ui.close();
         }
+        self.music_video_item(ui, path); // 2.6 (1q): a YouTube search in the browser
         if ui.add_enabled(self.edit_info.is_none(), egui::Button::new(tr!("Properties…"))).clicked() {
             self.edit_song_info(path);
             ui.close();
@@ -1744,8 +1750,24 @@ impl Player {
             }
             crate::jacket::Action::Nothing => {}
         }
-        let title = elided(ui, &track.display_title(), look::title(20.0), pal.text, left.width() - 60.0);
-        ui.painter().galley(pos2(left.center().x - title.size().x / 2.0, crect.bottom() + 30.0 - title.size().y / 2.0), title, pal.text);
+        // the title, centred under the cover, and Watch Music Video right beside it (2.6, 1q); a
+        // long title moves left so that the two stay within the block's width
+        let room = left.width() - 60.0;
+        let title = elided(ui, &track.display_title(), look::title(20.0), pal.text, room - VIDEO_BUTTON - VIDEO_GAP);
+        let title_y = crect.bottom() + 30.0;
+        let title_w = title.size().x;
+        let right = left.center().x + room / 2.0;
+        let title_x = (left.center().x - title_w / 2.0).min(right - VIDEO_GAP - VIDEO_BUTTON - title_w);
+        ui.painter().galley(pos2(title_x, title_y - title.size().y / 2.0), title, pal.text);
+        let video = Rect::from_center_size(pos2(title_x + title_w + VIDEO_GAP + VIDEO_BUTTON / 2.0, title_y), vec2(VIDEO_BUTTON, VIDEO_BUTTON));
+        let can = self.can_watch_video(path);
+        // greyed out without a title, its tooltip then saying why
+        let tip = if can { tr!("Watch Music Video").to_string() } else { format!("{}\n{}", tr!("Watch Music Video"), crate::musicvideo::no_title()) };
+        let watch = ui.scope_builder(egui::UiBuilder::new().max_rect(video), |ui| icons::button(ui, Icon::Video, VIDEO_BUTTON, false, can, &tip)).inner;
+        self.np_hits.video = Some((watch.rect, can));
+        if watch.clicked() {
+            self.watch_music_video(path);
+        }
         let artists = self.lib.artists_of(track);
         let pieces = artist_line(ui, look::text(14.0), pal.secondary, &artists, &track.display_album(), has_album, left.width() - 60.0);
         let (rects, clicked) = paint_links(ui, ui.painter(), pieces, pos2(left.center().x, crect.bottom() + 58.0), pal.secondary, ui.scope_id().with("np-links"));
@@ -1971,11 +1993,12 @@ impl Player {
                 (title, t.map(|t| tr_name(&t.display_artist()).to_string()).unwrap_or_default(), self.label_of("song", path))
             })
             .collect();
+        let titled: Vec<bool> = upcoming.iter().map(|p| self.can_watch_video(p)).collect();
         let action = egui::ScrollArea::vertical()
             .id_salt("np-up-next")
             .auto_shrink([false, false])
             .show(ui, |ui| {
-                crate::upnext::rows(ui, pal, "now-playing", rows.len(), 44.0, 12.0, |p, rect, i| {
+                crate::upnext::rows(ui, pal, "now-playing", rows.len(), 44.0, 12.0, &titled, |p, rect, i| {
                     let (title, artist, label) = &rows[i];
                     let dx = if let Some(c) = label {
                         crate::labels::paint_dot(p, rect.left_top() + vec2(20.0 + crate::labels::DOT / 2.0, 13.0), *c, None);

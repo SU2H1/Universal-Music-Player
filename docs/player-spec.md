@@ -1964,6 +1964,30 @@ forbid automated access and downloading, and, as the user notes, VLC removed its
 because scraping no longer works). Playing the video inside the app would only be allowed through YouTube's official
 embedded player (at least 200 × 200 pixels) in a web view, which can be a later option.
 
+Settled while building (for 2.6, 2026-12-03): built in the Rust app only (the user's rule of 2026-12-03). The address
+is made in the core, `tagedit::music_video_url(artist, album_artist, title)` next to `web_search_url()` in
+`rust/crates/core/src/tagedit.rs`: `https://www.youtube.com/results?search_query=` and the words encoded by
+`lyrics::urlencode()` as the Search buttons' (UTF-8 bytes as `%XX`, a space as `+`, so "&", "#", "%", "+" and "/" stay
+part of the words). The words (`music_video_query()`) are "<artist> <title>", each as one line with single spaces;
+the artist is the one the app shows for the song, its artist, else its album artist, and an artist field of several
+names stored as "A; B" is sent as "A, B" (as the lyrics search sends it); a song with neither searches for the title
+alone. "Without a title" means without a title tag: a song whose list row shows its file name has nothing to look
+for, so the entry and the button are greyed out, with the tooltip "This song has no title to search for." The menu
+entry Watch Music Video comes right after Get lyrics… in the song menu (`pages.rs song_menu_in()`, so also in the
+playback bar's "…", Your Stats' song links and day list, the leaderboard and Most Played, and every song list) and after Remove from Up Next in Up
+Next's menu (the panel and Now Playing's view, `upnext.rs`, `UpNextAction::WatchVideo`). On Now Playing the button
+(a screen with a play triangle, `Icon::Video`, 26 px, `pages::VIDEO_BUTTON`) sits 8 px right of the title on its
+line; the title stays centred under the cover, and a long one is cut shorter and moves left so that the two stay
+within the cover's half (with Lyrics only there is no title, so no button). A browser that cannot be opened is said
+in a message ("The browser could not be opened: …") and written to the log (source "browser"). The jacket's back
+keeps the cover's menu on its rows (1b), so it has no entry. Code: `rust/crates/gui/src/musicvideo.rs`
+(`Player::music_video_url()`, `can_watch_video()`, `watch_music_video()`, `music_video_item()`), `pages.rs
+np_block()`, `icons.rs`; Japanese in `i18n/ja/87-music-video-2.6.json` ("ミュージックビデオを見る"). Tests
+`tagedit::music_video_tests` (Japanese, "&", "#", "%", "+", no artist, no title) and
+`musicvideo::tests::music_video_26_menu_entry_and_now_playing_button_open_a_youtube_search` (1024 × 768, English and
+Japanese: the menu entry, the Now Playing button and its tooltip, a long title, Up Next's menu, greyed out without a
+title; the addresses recorded by `web.rs`'s fake, so no browser opens).
+
 ### 1r. Download lyrics for a whole album
 
 The player downloads lyrics for one song (Now Playing, a song's menu: `App.get_lyrics(paths)` in

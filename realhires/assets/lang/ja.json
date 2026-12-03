@@ -1959,7 +1959,9 @@
   "Songs without a composer": "作曲者のない曲",
   "Songs without a genre": "ジャンルのない曲",
   "Mainstream": "メインストリーム",
-  "The colours of the app: \"Match the system\" (light or dark as the system is), a built-in theme (Light, Dark, Midnight, Graphite, Forest, Ocean, Sepia, Rose, Mainstream), one of your own themes, or a theme file put into the themes folder.": "アプリの配色です：「システムに合わせる」（システムに合わせてライトまたはダーク）、内蔵テーマ（ライト、ダーク、ミッドナイト、グラファイト、フォレスト、オーシャン、セピア、ローズ、メインストリーム）、自分で作ったテーマ、またはテーマフォルダに入れたテーマファイルから選べます。"
+  "The colours of the app: \"Match the system\" (light or dark as the system is), a built-in theme (Light, Dark, Midnight, Graphite, Forest, Ocean, Sepia, Rose, Mainstream), one of your own themes, or a theme file put into the themes folder.": "アプリの配色です：「システムに合わせる」（システムに合わせてライトまたはダーク）、内蔵テーマ（ライト、ダーク、ミッドナイト、グラファイト、フォレスト、オーシャン、セピア、ローズ、メインストリーム）、自分で作ったテーマ、またはテーマフォルダに入れたテーマファイルから選べます。",
+  "Watch Music Video": "ミュージックビデオを見る",
+  "This song has no title to search for.": "この曲にはタイトルがないため、検索できません。"
  },
  "patterns": {
   "How many files are analysed at the same time. 0 uses one job per CPU core ({n} on this computer), which is the fastest setting: more jobs than cores do not scan faster, they only use more memory. Up to 512 are allowed. (Python on Windows limits one process pool to 61 workers; Real-Hi-Res uses several pools to go beyond that.)": "同時に解析するファイルの数です。0はCPUコア1つにつき1ジョブ（このコンピュータでは{n}）で、最も速い設定です。コアより多いジョブにしても速くはならず、メモリを多く使うだけです。最大512まで設定できます。（WindowsのPythonは1つのプロセスプールを61ワーカーに制限しますが、Real-Hi-Resは複数のプールを使ってそれを超えます。）",

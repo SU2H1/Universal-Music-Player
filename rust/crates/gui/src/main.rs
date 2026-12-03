@@ -33,6 +33,7 @@ mod library_pages;
 mod lyrics;
 mod mbwin;
 mod moodpages;
+mod musicvideo;
 mod pages;
 mod pagesearch;
 mod places;
