@@ -262,7 +262,10 @@ impl LyricsWindow {
         // read by the worker thread, never changed by it
         let results: HashMap<String, FileResult> =
             todo.iter().filter_map(|p| app.results.get(p).map(|r| (p.clone(), r.clone()))).collect();
-        crate::work::start_lyrics(todo, cfg, results, self.stop.clone(), self.run, app.post.clone());
+        // 2.6 (1y): through the app's one LRCLIB worker, before the songs of the scan, which
+        // pause after the song they are looking up and carry on afterwards
+        let post = crate::work::job_poster(self.run, app.post.clone());
+        app.lyrics_queue.submit(todo, cfg, results, self.stop.clone(), post);
     }
 
     fn update_status(&mut self) {

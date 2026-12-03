@@ -1,0 +1,29 @@
+{
+ "strings": {
+  "Filter": "絞り込み",
+  "Clear the filter": "絞り込みを解除",
+  "Nothing on this page matches “{text}”.": "このページには「{text}」に一致するものはありません。",
+  "{n} of 1 song": "1曲中{n}曲",
+  "{n} of {total} songs": "{total}曲中{n}曲",
+  "{n} of 1 album": "アルバム1枚中{n}枚",
+  "{n} of {total} albums": "アルバム{total}枚中{n}枚",
+  "{n} of 1 artist": "アーティスト1組中{n}組",
+  "{n} of {total} artists": "アーティスト{total}組中{n}組",
+  "{n} of 1 album artist": "アルバムアーティスト1組中{n}組",
+  "{n} of {total} album artists": "アルバムアーティスト{total}組中{n}組",
+  "{n} of 1 genre": "1ジャンル中{n}ジャンル",
+  "{n} of {total} genres": "{total}ジャンル中{n}ジャンル",
+  "{n} of 1 year": "1年分中{n}年分",
+  "{n} of {total} years": "{total}年分中{n}年分",
+  "{n} of 1 composer": "作曲者1人中{n}人",
+  "{n} of {total} composers": "作曲者{total}人中{n}人",
+  "{n} of 1 folder": "フォルダ1個中{n}個",
+  "{n} of {total} folders": "フォルダ{total}個中{n}個",
+  "{n} of 1 playlist": "プレイリスト1個中{n}個",
+  "{n} of {total} playlists": "プレイリスト{total}個中{n}個",
+  "{n} of 1 mix": "ミックス1個中{n}個",
+  "{n} of {total} mixes": "ミックス{total}個中{n}個",
+  "{n} of 1 card": "カード1枚中{n}枚",
+  "{n} of {total} cards": "カード{total}枚中{n}枚"
+ }
+}

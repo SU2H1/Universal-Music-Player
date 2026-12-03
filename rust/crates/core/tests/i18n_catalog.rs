@@ -144,7 +144,7 @@ fn core_texts() -> Vec<String> {
             out.extend(f.choices.iter().map(|s| s.to_string()));
         }
     }
-    use realhires::{eq, layout, moods, recommend, stats, themes};
+    use realhires::{eq, layout, moods, playerror, recommend, stats, themes, trash};
     out.extend(eq::PRESETS.iter().map(|(n, _)| n.to_string()));
     out.push(eq::CUSTOM.into());
     out.extend(themes::BUILTIN.iter().map(|(n, _, _)| n.to_string()));
@@ -162,6 +162,12 @@ fn core_texts() -> Vec<String> {
     }
     out.push(recommend::HOW_NOTE.into());
     out.push(recommend::EMPTY_NOTE.into());
+    // 2.6 (1ab): Delete Song… (where files go, and the sentences of a refusal)
+    out.push(trash::RECYCLE_BIN.into());
+    out.push(trash::TRASH.into());
+    out.extend(trash::MESSAGES.iter().map(|s| s.to_string()));
+    // 2.6 (1z): the sentence of a song that cannot be played, shown in the LCD
+    out.extend(playerror::SENTENCES.iter().chain(playerror::CAUSES.iter()).map(|s| s.to_string()));
     for (_, name) in layout::SIDEBAR.iter().chain(layout::FOOT.iter()).chain(layout::LIBRARY.iter()) {
         out.push(name.to_string());
     }

@@ -75,9 +75,11 @@ impl Player {
     /// the first one (from the mixes worked out last, which the page shown has asked for).
     pub fn foryou_page_songs(&self, id: Option<&str>) -> Vec<String> {
         let Some((_, mixes)) = &self.foryou.cache else { return vec![] };
+        // 2.6 (1ac): the first mix the For You page's search box keeps
+        let q = self.page_query();
         match id {
             Some(id) => mixes.iter().find(|m| m.id == id),
-            None => mixes.first(),
+            None => mixes.iter().find(|m| q.matches(&[m.name, i18n::tr(m.name)])),
         }
         .map(|m| m.paths.clone())
         .unwrap_or_default()
@@ -118,16 +120,34 @@ impl Player {
     /// The For You page: one line on how the mixes are made, then a card per mix; a
     /// click opens it.  Without mixes: how to get them.
     pub fn foryou_page(&mut self, ui: &mut Ui, pal: &Palette) {
-        let mixes = self.foryou_mixes();
+        let all = self.foryou_mixes();
         self.foryou.card_rects.clear();
         let mut open = None;
-        egui::ScrollArea::vertical().id_salt("foryou-page").auto_shrink([false, false]).show(ui, |ui| {
+        // 2.6 (1ac): the mixes the page's search box keeps, by name (as shown and in English);
+        // the title and the box stay above the cards, which scroll
+        let ids: Vec<&'static str> = all.iter().map(|m| m.id).collect();
+        let kept = self.filter_items("foryou", &ids, |_, id| {
+            let name = mix_name(id);
+            vec![name.to_string(), i18n::tr(name).to_string()]
+        });
+        let mixes: Vec<&Mix> = all.iter().enumerate().filter(|(i, _)| kept.as_ref().is_none_or(|k| k.contains(i))).map(|(_, m)| m).collect();
+        let count = kept.as_ref().map(|k| crate::pagesearch::of_count(k.len(), all.len(), "mix"));
+        self.search_row(ui, pal, |_, ui| {
             ui.label(RichText::new(tr!("For You")).font(look::title(28.0)).color(pal.text));
+        });
+        if let Some(c) = count {
+            ui.label(RichText::new(c).color(pal.secondary));
+        }
+        egui::ScrollArea::vertical().id_salt("foryou-page").auto_shrink([false, false]).show(ui, |ui| {
             ui.add_space(4.0);
             ui.label(RichText::new(i18n::tr(recommend::HOW_NOTE)).color(pal.secondary));
             ui.add_space(18.0);
-            if mixes.is_empty() {
+            if all.is_empty() {
                 ui.label(RichText::new(i18n::tr(recommend::EMPTY_NOTE)).font(look::title(17.0)).color(pal.text));
+                return;
+            }
+            if mixes.is_empty() {
+                self.nothing_matches(ui, pal);
                 return;
             }
             let width = ui.available_width();
@@ -170,25 +190,34 @@ impl Player {
     /// Shuffle and Save as Playlist (the page says what it made), then the songs in the
     /// mix's order with the usual song menu.
     pub fn mix_page(&mut self, ui: &mut Ui, pal: &Palette, id: &str) {
-        if back_link(ui, pal, tr!("For You")).clicked() {
+        // the back link and, at the right, the page's search box (2.6, 1ac)
+        let mut back = false;
+        self.search_row(ui, pal, |_, ui| back = back_link(ui, pal, tr!("For You")).clicked());
+        if back {
             self.go(Page::ForYou);
             return;
         }
-        let list = self.mix_songs(id);
+        let all = self.mix_songs(id);
+        // the songs the search box keeps; Play and Shuffle play them (Save as Playlist saves the mix)
+        let list = self.filter_songs(&format!("mix:{id}"), Arc::new(all.clone())).to_vec();
         let shown = i18n::tr(mix_name(id)).to_string();
         let mut save = false;
         ui.horizontal(|ui| {
             let (crect, _) = ui.allocate_exact_size(vec2(180.0, 180.0), Sense::hover());
             let p = ui.painter().clone();
-            self.mosaic(&p, crect, &list, &shown);
+            self.mosaic(&p, crect, &all, &shown);
             ui.add_space(22.0);
             ui.vertical(|ui| {
                 ui.add_space(26.0);
                 ui.label(RichText::new(&shown).font(look::title(26.0)).color(pal.text));
                 ui.label(RichText::new(i18n::tr(mix_note(id))).color(pal.secondary));
-                let secs: f64 = list.iter().filter_map(|p| self.lib.track(p)).map(|t| t.duration.max(0.0)).sum();
-                let minutes = realhires::pyfmt::round_int(secs / 60.0).max(0) as usize;
-                ui.label(RichText::new(tr!("{a}, {b}", a = plural(list.len(), "song"), b = plural(minutes, "minute"))).color(pal.secondary));
+                if self.page_filtering() {
+                    ui.label(RichText::new(crate::pagesearch::of_count(list.len(), all.len(), "song")).color(pal.secondary));
+                } else {
+                    let secs: f64 = list.iter().filter_map(|p| self.lib.track(p)).map(|t| t.duration.max(0.0)).sum();
+                    let minutes = realhires::pyfmt::round_int(secs / 60.0).max(0) as usize;
+                    ui.label(RichText::new(tr!("{a}, {b}", a = plural(list.len(), "song"), b = plural(minutes, "minute"))).color(pal.secondary));
+                }
                 ui.add_space(12.0);
                 self.foryou.save_rect = None;
                 if !list.is_empty() {
@@ -214,8 +243,12 @@ impl Player {
             self.save_mix_playlist(id);
         }
         ui.add_space(16.0);
-        if list.is_empty() {
+        if all.is_empty() {
             ui.label(RichText::new(tr!("This mix has no songs at the moment. It comes back as you play and like songs.")).color(pal.secondary));
+            return;
+        }
+        if list.is_empty() {
+            self.nothing_matches(ui, pal);
             return;
         }
         self.song_table(ui, pal, &list, &shown, false);

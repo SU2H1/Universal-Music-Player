@@ -1,6 +1,7 @@
 """Fixtures that synthesise real and fake hi-res files with ffmpeg."""
 
 import functools
+import os
 import subprocess
 
 import numpy as np
@@ -8,9 +9,18 @@ import pytest
 
 
 @pytest.fixture(autouse=True)
+def _recent_tests(request):
+    """The last tests that ran, for the diagnostics of a GUI script that hangs
+    (test_player_gui._processes())."""
+    recent = os.environ.get("REALHIRES_TEST_RECENT", "").split("|")[-11:]
+    os.environ["REALHIRES_TEST_RECENT"] = "|".join([r for r in recent if r] + [request.node.nodeid])
+    yield
+
+
+@pytest.fixture(autouse=True)
 def _saved_results_in_tmp(tmp_path, monkeypatch):
     """Never touch the user's saved results (store.py), library index, player state,
-    themes, saved album covers (2.0) or custom tabs (2.3); subprocesses inherit the
+    themes, saved album covers (2.0), custom tabs (2.3) or Trash (2.6); subprocesses inherit the
     variables.  Tests that need their own files set them again."""
     monkeypatch.setenv("REALHIRES_RESULTS", str(tmp_path / "results.sqlite"))
     monkeypatch.setenv("REALHIRES_LIBRARY", str(tmp_path / "library.sqlite"))
@@ -19,6 +29,8 @@ def _saved_results_in_tmp(tmp_path, monkeypatch):
     monkeypatch.setenv("REALHIRES_COVERS", str(tmp_path / "covers"))
     monkeypatch.setenv("REALHIRES_TABS", str(tmp_path / "tabs"))
     monkeypatch.setenv("REALHIRES_COMPONENTS", str(tmp_path / "components"))  # 2.5: DSP components
+    monkeypatch.setenv("REALHIRES_LOGS", str(tmp_path / "logs"))  # 2.6: the error log (applog.py)
+    monkeypatch.setenv("REALHIRES_TRASH", str(tmp_path / "trash"))  # 2.6: Delete Song… (trash.py), never the real Trash
 
 
 def music_like(fs: int, seconds: float = 6.0, top_hz: float = None, seed: int = 0,

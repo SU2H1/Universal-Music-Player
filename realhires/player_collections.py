@@ -161,8 +161,7 @@ class LibraryPage(Page):
             "stats": (tr("{n} minutes this year", n=f"{self.year_minutes:,}") if self.year_minutes
                       else tr("No plays yet")),
         }
-        self.newest = sorted(app.albums, key=lambda a: max((x.mtime_ns for x in a["tracks"]), default=0),
-                             reverse=True)[:12]
+        self.newest = musiclib.recently_added(app.albums)[:12]  # 2.6: by the date added
         self.area.redraw()
 
     def entries(self) -> List[Tuple[str, str, str, str, Callable[[], None]]]:

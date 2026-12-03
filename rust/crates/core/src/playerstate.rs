@@ -222,6 +222,34 @@ impl PlayerState {
         self.disliked.dedup();
     }
 
+    /// A song was deleted (2.6, Delete Song…; Python `PlayerState.forget_song`): its like or
+    /// dislike, its colour label and "the last song" go.  Its place in the playlists stays
+    /// (they show it as missing, like a song whose file is gone).  True when anything was
+    /// kept for it.
+    pub fn forget_song(&mut self, path: &str) -> bool {
+        if path.is_empty() {
+            return false;
+        }
+        let mut changed = false;
+        if self.is_liked(path) {
+            self.liked.retain(|p| p != path);
+            changed = true;
+        }
+        if self.is_disliked(path) {
+            self.disliked.retain(|p| p != path);
+            changed = true;
+        }
+        if self.labels.remove(&("song".to_string(), path.to_string())).is_some() {
+            changed = true;
+        }
+        if self.last_path == path {
+            self.last_path.clear();
+            self.last_position = 0.0;
+            changed = true;
+        }
+        changed
+    }
+
     /// A song's file was renamed (2.5, Tag Tools; Python `rename_path`): its like or
     /// dislike, its place in every playlist, its colour label and the song that was
     /// playing last follow it to the new path.  True when anything was kept under the

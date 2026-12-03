@@ -1,0 +1,6792 @@
+{
+"encode": [
+[
+"/home/mira/Music/Aurora Fields/Northern Lights/01 First Light.flac",
+"/home/mira/Music/Aurora%20Fields/Northern%20Lights/01%20First%20Light.flac"
+],
+[
+"/m/a b/c.flac",
+"/m/a%20b/c.flac"
+],
+[
+"/m/日本語/歌.flac",
+"/m/%E6%97%A5%E6%9C%AC%E8%AA%9E/%E6%AD%8C.flac"
+],
+[
+"/m/Ünïcode – dash.mp3",
+"/m/%C3%9Cn%C3%AFcode%20%E2%80%93%20dash.mp3"
+],
+[
+"/m/100% #1?;+&=@$,[]{}|\\^`\"<>.flac",
+"/m/100%25%20%231%3F%3B%2B%26%3D%40%24%2C%5B%5D%7B%7D%7C%5C%5E%60%22%3C%3E.flac"
+],
+[
+"/m/safe-._~/A-Z_a-z0-9.ogg",
+"/m/safe-._~/A-Z_a-z0-9.ogg"
+],
+[
+"/m/!*'().wav",
+"/m/%21%2A%27%28%29.wav"
+],
+[
+"/m/tab\there",
+"/m/tab%09here"
+],
+[
+"relative/path.flac",
+"relative/path.flac"
+],
+[
+"/",
+"/"
+],
+[
+"",
+""
+]
+],
+"dates": [
+[
+[
+2026,
+12,
+3,
+4,
+5,
+6
+],
+"2026-12-03T04:05:06"
+],
+[
+[
+1999,
+1,
+31,
+23,
+59,
+59
+],
+"1999-01-31T23:59:59"
+],
+[
+[
+2026,
+2,
+28,
+0,
+0,
+0
+],
+"2026-02-28T00:00:00"
+],
+[
+[
+12,
+1,
+1,
+9,
+8,
+7
+],
+"0012-01-01T09:08:07"
+]
+],
+"info_texts": [
+[
+"/m/a%20b.flac",
+"2026-12-03T04:05:06",
+"[Trash Info]\nPath=/m/a%20b.flac\nDeletionDate=2026-12-03T04:05:06\n"
+],
+[
+"Music/x.flac",
+"1999-01-31T23:59:59",
+"[Trash Info]\nPath=Music/x.flac\nDeletionDate=1999-01-31T23:59:59\n"
+],
+[
+"",
+"",
+"[Trash Info]\nPath=\nDeletionDate=\n"
+]
+],
+"names": [
+[
+"a.flac",
+0,
+"a.flac"
+],
+[
+"a.flac",
+1,
+"a.flac"
+],
+[
+"a.flac",
+2,
+"a.flac.2"
+],
+[
+"a.flac",
+10,
+"a.flac.10"
+],
+[
+"Album",
+3,
+"Album.3"
+],
+[
+".hidden",
+2,
+".hidden.2"
+],
+[
+"歌.flac",
+4,
+"歌.flac.4"
+]
+],
+"values": [
+[
+"/media/usb/Music/a b.flac",
+"/media/usb",
+"Music/a%20b.flac"
+],
+[
+"/media/usb/Music/a b.flac",
+"/media/usb/",
+"Music/a%20b.flac"
+],
+[
+"/media/usb/Music/a.flac",
+"/media/other",
+"/media/usb/Music/a.flac"
+],
+[
+"/media/usbstick/a.flac",
+"/media/usb",
+"/media/usbstick/a.flac"
+],
+[
+"/srv/m/歌.flac",
+"/",
+"srv/m/%E6%AD%8C.flac"
+],
+[
+"/home/x/a.flac",
+null,
+"/home/x/a.flac"
+],
+[
+"/home/x/a.flac",
+"",
+"/home/x/a.flac"
+],
+[
+"/media/usb",
+"/media/usb",
+"/media/usb"
+]
+],
+"sidecars": [
+[
+"01 A.flac",
+[
+"01 A.flac",
+"01 A.lrc",
+"01 A.txt",
+"02 B.flac",
+"02 B.mp3",
+"02 B.lrc",
+"03 C.flac",
+"03 C.LRC",
+"03 C.lrc",
+"04 D.flac",
+"04 D.txt",
+"04 D.cue",
+"05 E.flac",
+"05 E.flac.lrc",
+".hidden.flac",
+".hidden.lrc",
+"06 F.flac",
+"06 F.TXT",
+"06 F.txt",
+"noext",
+"noext.lrc",
+"07 G.lrc",
+"08 H.txt.flac",
+"08 H.txt",
+"cover.jpg"
+],
+[
+"01 A.flac"
+],
+[
+"01 A.lrc",
+"01 A.txt"
+]
+],
+[
+"02 B.flac",
+[
+"01 A.flac",
+"01 A.lrc",
+"01 A.txt",
+"02 B.flac",
+"02 B.mp3",
+"02 B.lrc",
+"03 C.flac",
+"03 C.LRC",
+"03 C.lrc",
+"04 D.flac",
+"04 D.txt",
+"04 D.cue",
+"05 E.flac",
+"05 E.flac.lrc",
+".hidden.flac",
+".hidden.lrc",
+"06 F.flac",
+"06 F.TXT",
+"06 F.txt",
+"noext",
+"noext.lrc",
+"07 G.lrc",
+"08 H.txt.flac",
+"08 H.txt",
+"cover.jpg"
+],
+[
+"02 B.flac"
+],
+[]
+],
+[
+"02 B.flac",
+[
+"01 A.flac",
+"01 A.lrc",
+"01 A.txt",
+"02 B.flac",
+"02 B.mp3",
+"02 B.lrc",
+"03 C.flac",
+"03 C.LRC",
+"03 C.lrc",
+"04 D.flac",
+"04 D.txt",
+"04 D.cue",
+"05 E.flac",
+"05 E.flac.lrc",
+".hidden.flac",
+".hidden.lrc",
+"06 F.flac",
+"06 F.TXT",
+"06 F.txt",
+"noext",
+"noext.lrc",
+"07 G.lrc",
+"08 H.txt.flac",
+"08 H.txt",
+"cover.jpg"
+],
+[
+"02 B.flac",
+"02 B.mp3"
+],
+[
+"02 B.lrc"
+]
+],
+[
+"02 B.mp3",
+[
+"01 A.flac",
+"01 A.lrc",
+"01 A.txt",
+"02 B.flac",
+"02 B.mp3",
+"02 B.lrc",
+"03 C.flac",
+"03 C.LRC",
+"03 C.lrc",
+"04 D.flac",
+"04 D.txt",
+"04 D.cue",
+"05 E.flac",
+"05 E.flac.lrc",
+".hidden.flac",
+".hidden.lrc",
+"06 F.flac",
+"06 F.TXT",
+"06 F.txt",
+"noext",
+"noext.lrc",
+"07 G.lrc",
+"08 H.txt.flac",
+"08 H.txt",
+"cover.jpg"
+],
+[
+"02 B.mp3"
+],
+[]
+],
+[
+"03 C.flac",
+[
+"01 A.flac",
+"01 A.lrc",
+"01 A.txt",
+"02 B.flac",
+"02 B.mp3",
+"02 B.lrc",
+"03 C.flac",
+"03 C.LRC",
+"03 C.lrc",
+"04 D.flac",
+"04 D.txt",
+"04 D.cue",
+"05 E.flac",
+"05 E.flac.lrc",
+".hidden.flac",
+".hidden.lrc",
+"06 F.flac",
+"06 F.TXT",
+"06 F.txt",
+"noext",
+"noext.lrc",
+"07 G.lrc",
+"08 H.txt.flac",
+"08 H.txt",
+"cover.jpg"
+],
+[
+"03 C.flac"
+],
+[
+"03 C.lrc"
+]
+],
+[
+"04 D.flac",
+[
+"01 A.flac",
+"01 A.lrc",
+"01 A.txt",
+"02 B.flac",
+"02 B.mp3",
+"02 B.lrc",
+"03 C.flac",
+"03 C.LRC",
+"03 C.lrc",
+"04 D.flac",
+"04 D.txt",
+"04 D.cue",
+"05 E.flac",
+"05 E.flac.lrc",
+".hidden.flac",
+".hidden.lrc",
+"06 F.flac",
+"06 F.TXT",
+"06 F.txt",
+"noext",
+"noext.lrc",
+"07 G.lrc",
+"08 H.txt.flac",
+"08 H.txt",
+"cover.jpg"
+],
+[
+"04 D.flac"
+],
+[]
+],
+[
+"04 D.flac",
+[
+"01 A.flac",
+"01 A.lrc",
+"01 A.txt",
+"02 B.flac",
+"02 B.mp3",
+"02 B.lrc",
+"03 C.flac",
+"03 C.LRC",
+"03 C.lrc",
+"04 D.flac",
+"04 D.txt",
+"04 D.cue",
+"05 E.flac",
+"05 E.flac.lrc",
+".hidden.flac",
+".hidden.lrc",
+"06 F.flac",
+"06 F.TXT",
+"06 F.txt",
+"noext",
+"noext.lrc",
+"07 G.lrc",
+"08 H.txt.flac",
+"08 H.txt",
+"cover.jpg"
+],
+[
+"04 D.flac",
+"04 D.cue"
+],
+[
+"04 D.txt"
+]
+],
+[
+"05 E.flac",
+[
+"01 A.flac",
+"01 A.lrc",
+"01 A.txt",
+"02 B.flac",
+"02 B.mp3",
+"02 B.lrc",
+"03 C.flac",
+"03 C.LRC",
+"03 C.lrc",
+"04 D.flac",
+"04 D.txt",
+"04 D.cue",
+"05 E.flac",
+"05 E.flac.lrc",
+".hidden.flac",
+".hidden.lrc",
+"06 F.flac",
+"06 F.TXT",
+"06 F.txt",
+"noext",
+"noext.lrc",
+"07 G.lrc",
+"08 H.txt.flac",
+"08 H.txt",
+"cover.jpg"
+],
+[
+"05 E.flac"
+],
+[]
+],
+[
+".hidden.flac",
+[
+"01 A.flac",
+"01 A.lrc",
+"01 A.txt",
+"02 B.flac",
+"02 B.mp3",
+"02 B.lrc",
+"03 C.flac",
+"03 C.LRC",
+"03 C.lrc",
+"04 D.flac",
+"04 D.txt",
+"04 D.cue",
+"05 E.flac",
+"05 E.flac.lrc",
+".hidden.flac",
+".hidden.lrc",
+"06 F.flac",
+"06 F.TXT",
+"06 F.txt",
+"noext",
+"noext.lrc",
+"07 G.lrc",
+"08 H.txt.flac",
+"08 H.txt",
+"cover.jpg"
+],
+[
+".hidden.flac"
+],
+[
+".hidden.lrc"
+]
+],
+[
+"06 F.flac",
+[
+"01 A.flac",
+"01 A.lrc",
+"01 A.txt",
+"02 B.flac",
+"02 B.mp3",
+"02 B.lrc",
+"03 C.flac",
+"03 C.LRC",
+"03 C.lrc",
+"04 D.flac",
+"04 D.txt",
+"04 D.cue",
+"05 E.flac",
+"05 E.flac.lrc",
+".hidden.flac",
+".hidden.lrc",
+"06 F.flac",
+"06 F.TXT",
+"06 F.txt",
+"noext",
+"noext.lrc",
+"07 G.lrc",
+"08 H.txt.flac",
+"08 H.txt",
+"cover.jpg"
+],
+[
+"06 F.flac"
+],
+[
+"06 F.txt"
+]
+],
+[
+"noext",
+[
+"01 A.flac",
+"01 A.lrc",
+"01 A.txt",
+"02 B.flac",
+"02 B.mp3",
+"02 B.lrc",
+"03 C.flac",
+"03 C.LRC",
+"03 C.lrc",
+"04 D.flac",
+"04 D.txt",
+"04 D.cue",
+"05 E.flac",
+"05 E.flac.lrc",
+".hidden.flac",
+".hidden.lrc",
+"06 F.flac",
+"06 F.TXT",
+"06 F.txt",
+"noext",
+"noext.lrc",
+"07 G.lrc",
+"08 H.txt.flac",
+"08 H.txt",
+"cover.jpg"
+],
+[
+"noext"
+],
+[
+"noext.lrc"
+]
+],
+[
+"07 G.flac",
+[
+"01 A.flac",
+"01 A.lrc",
+"01 A.txt",
+"02 B.flac",
+"02 B.mp3",
+"02 B.lrc",
+"03 C.flac",
+"03 C.LRC",
+"03 C.lrc",
+"04 D.flac",
+"04 D.txt",
+"04 D.cue",
+"05 E.flac",
+"05 E.flac.lrc",
+".hidden.flac",
+".hidden.lrc",
+"06 F.flac",
+"06 F.TXT",
+"06 F.txt",
+"noext",
+"noext.lrc",
+"07 G.lrc",
+"08 H.txt.flac",
+"08 H.txt",
+"cover.jpg"
+],
+[
+"07 G.flac"
+],
+[
+"07 G.lrc"
+]
+],
+[
+"08 H.txt.flac",
+[
+"01 A.flac",
+"01 A.lrc",
+"01 A.txt",
+"02 B.flac",
+"02 B.mp3",
+"02 B.lrc",
+"03 C.flac",
+"03 C.LRC",
+"03 C.lrc",
+"04 D.flac",
+"04 D.txt",
+"04 D.cue",
+"05 E.flac",
+"05 E.flac.lrc",
+".hidden.flac",
+".hidden.lrc",
+"06 F.flac",
+"06 F.TXT",
+"06 F.txt",
+"noext",
+"noext.lrc",
+"07 G.lrc",
+"08 H.txt.flac",
+"08 H.txt",
+"cover.jpg"
+],
+[
+"08 H.txt.flac"
+],
+[]
+],
+[
+"missing.flac",
+[
+"01 A.flac",
+"01 A.lrc",
+"01 A.txt",
+"02 B.flac",
+"02 B.mp3",
+"02 B.lrc",
+"03 C.flac",
+"03 C.LRC",
+"03 C.lrc",
+"04 D.flac",
+"04 D.txt",
+"04 D.cue",
+"05 E.flac",
+"05 E.flac.lrc",
+".hidden.flac",
+".hidden.lrc",
+"06 F.flac",
+"06 F.TXT",
+"06 F.txt",
+"noext",
+"noext.lrc",
+"07 G.lrc",
+"08 H.txt.flac",
+"08 H.txt",
+"cover.jpg"
+],
+[],
+[]
+]
+],
+"empties": [
+[
+[],
+true
+],
+[
+[
+".DS_Store"
+],
+true
+],
+[
+[
+"Thumbs.db",
+"desktop.ini",
+".directory"
+],
+true
+],
+[
+[
+"THUMBS.DB"
+],
+true
+],
+[
+[
+"cover.jpg"
+],
+false
+],
+[
+[
+".DS_Store",
+"01 A.lrc"
+],
+false
+],
+[
+[
+"._.DS_Store"
+],
+false
+],
+[
+[
+"ｔhumbs.db"
+],
+false
+]
+],
+"sidecar_exts": [
+".lrc",
+".txt"
+],
+"junk_names": [
+".ds_store",
+"thumbs.db",
+"desktop.ini",
+".directory"
+],
+"messages": [
+"Its drive has no Trash folder that it could be moved to, so it was left where it is.",
+"Moving it was cancelled, so it was left where it is.",
+"The Trash has no free name for it.",
+"The system did not move it."
+],
+"bins": [
+"Recycle Bin",
+"Trash"
+],
+"info_suffix": ".trashinfo",
+"songs": [
+{
+"path": "/q/A/01.flac",
+"title": "TA1",
+"artist": "ArA",
+"album": "AlA",
+"album_artist": "",
+"genre": "G",
+"disc": 1,
+"track": 1
+},
+{
+"path": "/q/A/02.flac",
+"title": "TA2",
+"artist": "ArA",
+"album": "AlA",
+"album_artist": "",
+"genre": "G",
+"disc": 1,
+"track": 2
+},
+{
+"path": "/q/A/03.flac",
+"title": "TA3",
+"artist": "ArA",
+"album": "AlA",
+"album_artist": "",
+"genre": "G",
+"disc": 1,
+"track": 3
+},
+{
+"path": "/q/A/04.flac",
+"title": "TA4",
+"artist": "ArA",
+"album": "AlA",
+"album_artist": "",
+"genre": "G",
+"disc": 1,
+"track": 4
+},
+{
+"path": "/q/A/05.flac",
+"title": "TA5",
+"artist": "ArA",
+"album": "AlA",
+"album_artist": "",
+"genre": "G",
+"disc": 1,
+"track": 5
+},
+{
+"path": "/q/A/06.flac",
+"title": "TA6",
+"artist": "ArA",
+"album": "AlA",
+"album_artist": "",
+"genre": "G",
+"disc": 1,
+"track": 6
+},
+{
+"path": "/q/B/01.flac",
+"title": "TB1",
+"artist": "ArB",
+"album": "AlB",
+"album_artist": "",
+"genre": "G",
+"disc": 1,
+"track": 1
+},
+{
+"path": "/q/B/02.flac",
+"title": "TB2",
+"artist": "ArB",
+"album": "AlB",
+"album_artist": "",
+"genre": "G",
+"disc": 1,
+"track": 2
+},
+{
+"path": "/q/B/03.flac",
+"title": "TB3",
+"artist": "ArB",
+"album": "AlB",
+"album_artist": "",
+"genre": "G",
+"disc": 1,
+"track": 3
+},
+{
+"path": "/q/B/04.flac",
+"title": "TB4",
+"artist": "ArB",
+"album": "AlB",
+"album_artist": "",
+"genre": "G",
+"disc": 1,
+"track": 4
+},
+{
+"path": "/q/B/05.flac",
+"title": "TB5",
+"artist": "ArB",
+"album": "AlB",
+"album_artist": "",
+"genre": "G",
+"disc": 1,
+"track": 5
+},
+{
+"path": "/q/B/06.flac",
+"title": "TB6",
+"artist": "ArB",
+"album": "AlB",
+"album_artist": "",
+"genre": "G",
+"disc": 1,
+"track": 6
+}
+],
+"forget_ops": [
+"next",
+"next",
+"play_next:9",
+"add:3",
+"forget:3,11",
+"next",
+"prev",
+"prev",
+"forget:1",
+"forget:0,2",
+"next",
+"move_on:4",
+"next",
+"forget:4,5,6",
+"set_shuffle:songs",
+"next",
+"auto",
+"forget:99",
+"set_repeat:album",
+"auto",
+"auto",
+"next"
+],
+"forget_runs": [
+{
+"shuffle": "off",
+"repeat": "off",
+"seed": 5,
+"disliked": [
+"/q/B/01.flac"
+],
+"start": "/q/A/03.flac",
+"context": [
+"/q/A/01.flac",
+"/q/A/02.flac",
+"/q/A/03.flac",
+"/q/A/04.flac",
+"/q/A/05.flac",
+"/q/A/06.flac",
+"/q/B/01.flac",
+"/q/B/02.flac"
+],
+"steps": [
+{
+"result": "/q/A/04.flac",
+"current": "/q/A/04.flac",
+"up_next": [
+"/q/A/05.flac",
+"/q/A/06.flac",
+"/q/B/01.flac",
+"/q/B/02.flac"
+],
+"queued": [],
+"pos": 1,
+"top": 1,
+"inserted": [],
+"context": [
+"/q/A/01.flac",
+"/q/A/02.flac",
+"/q/A/03.flac",
+"/q/A/04.flac",
+"/q/A/05.flac",
+"/q/A/06.flac",
+"/q/B/01.flac",
+"/q/B/02.flac"
+],
+"library": [
+"/q/A/01.flac",
+"/q/A/02.flac",
+"/q/A/03.flac",
+"/q/A/04.flac",
+"/q/A/05.flac",
+"/q/A/06.flac",
+"/q/B/01.flac",
+"/q/B/02.flac",
+"/q/B/03.flac",
+"/q/B/04.flac",
+"/q/B/05.flac",
+"/q/B/06.flac"
+],
+"disliked": [
+"/q/B/01.flac"
+],
+"order": [
+"/q/A/03.flac",
+"/q/A/04.flac",
+"/q/A/05.flac",
+"/q/A/06.flac",
+"/q/B/01.flac",
+"/q/B/02.flac"
+]
+},
+{
+"result": "/q/A/05.flac",
+"current": "/q/A/05.flac",
+"up_next": [
+"/q/A/06.flac",
+"/q/B/01.flac",
+"/q/B/02.flac"
+],
+"queued": [],
+"pos": 2,
+"top": 2,
+"inserted": [],
+"context": [
+"/q/A/01.flac",
+"/q/A/02.flac",
+"/q/A/03.flac",
+"/q/A/04.flac",
+"/q/A/05.flac",
+"/q/A/06.flac",
+"/q/B/01.flac",
+"/q/B/02.flac"
+],
+"library": [
+"/q/A/01.flac",
+"/q/A/02.flac",
+"/q/A/03.flac",
+"/q/A/04.flac",
+"/q/A/05.flac",
+"/q/A/06.flac",
+"/q/B/01.flac",
+"/q/B/02.flac",
+"/q/B/03.flac",
+"/q/B/04.flac",
+"/q/B/05.flac",
+"/q/B/06.flac"
+],
+"disliked": [
+"/q/B/01.flac"
+],
+"order": [
+"/q/A/03.flac",
+"/q/A/04.flac",
+"/q/A/05.flac",
+"/q/A/06.flac",
+"/q/B/01.flac",
+"/q/B/02.flac"
+]
+},
+{
+"result": "/q/A/05.flac",
+"current": "/q/A/05.flac",
+"up_next": [
+"/q/B/04.flac",
+"/q/A/06.flac",
+"/q/B/01.flac",
+"/q/B/02.flac"
+],
+"queued": [
+"/q/B/04.flac"
+],
+"pos": 2,
+"top": 2,
+"inserted": [],
+"context": [
+"/q/A/01.flac",
+"/q/A/02.flac",
+"/q/A/03.flac",
+"/q/A/04.flac",
+"/q/A/05.flac",
+"/q/A/06.flac",
+"/q/B/01.flac",
+"/q/B/02.flac"
+],
+"library": [
+"/q/A/01.flac",
+"/q/A/02.flac",
+"/q/A/03.flac",
+"/q/A/04.flac",
+"/q/A/05.flac",
+"/q/A/06.flac",
+"/q/B/01.flac",
+"/q/B/02.flac",
+"/q/B/03.flac",
+"/q/B/04.flac",
+"/q/B/05.flac",
+"/q/B/06.flac"
+],
+"disliked": [
+"/q/B/01.flac"
+],
+"order": [
+"/q/A/03.flac",
+"/q/A/04.flac",
+"/q/A/05.flac",
+"/q/A/06.flac",
+"/q/B/01.flac",
+"/q/B/02.flac"
+]
+},
+{
+"result": "/q/A/05.flac",
+"current": "/q/A/05.flac",
+"up_next": [
+"/q/B/04.flac",
+"/q/A/04.flac",
+"/q/A/06.flac",
+"/q/B/01.flac",
+"/q/B/02.flac"
+],
+"queued": [
+"/q/B/04.flac",
+"/q/A/04.flac"
+],
+"pos": 2,
+"top": 2,
+"inserted": [],
+"context": [
+"/q/A/01.flac",
+"/q/A/02.flac",
+"/q/A/03.flac",
+"/q/A/04.flac",
+"/q/A/05.flac",
+"/q/A/06.flac",
+"/q/B/01.flac",
+"/q/B/02.flac"
+],
+"library": [
+"/q/A/01.flac",
+"/q/A/02.flac",
+"/q/A/03.flac",
+"/q/A/04.flac",
+"/q/A/05.flac",
+"/q/A/06.flac",
+"/q/B/01.flac",
+"/q/B/02.flac",
+"/q/B/03.flac",
+"/q/B/04.flac",
+"/q/B/05.flac",
+"/q/B/06.flac"
+],
+"disliked": [
+"/q/B/01.flac"
+],
+"order": [
+"/q/A/03.flac",
+"/q/A/04.flac",
+"/q/A/05.flac",
+"/q/A/06.flac",
+"/q/B/01.flac",
+"/q/B/02.flac"
+]
+},
+{
+"result": 5,
+"current": "/q/A/05.flac",
+"up_next": [
+"/q/B/04.flac",
+"/q/A/06.flac",
+"/q/B/01.flac",
+"/q/B/02.flac"
+],
+"queued": [
+"/q/B/04.flac"
+],
+"pos": 1,
+"top": 1,
+"inserted": [],
+"context": [
+"/q/A/01.flac",
+"/q/A/02.flac",
+"/q/A/03.flac",
+"/q/A/05.flac",
+"/q/A/06.flac",
+"/q/B/01.flac",
+"/q/B/02.flac"
+],
+"library": [
+"/q/A/01.flac",
+"/q/A/02.flac",
+"/q/A/03.flac",
+"/q/A/05.flac",
+"/q/A/06.flac",
+"/q/B/01.flac",
+"/q/B/02.flac",
+"/q/B/03.flac",
+"/q/B/04.flac",
+"/q/B/05.flac"
+],
+"disliked": [
+"/q/B/01.flac"
+],
+"order": [
+"/q/A/03.flac",
+"/q/A/05.flac",
+"/q/A/06.flac",
+"/q/B/01.flac",
+"/q/B/02.flac"
+]
+},
+{
+"result": "/q/B/04.flac",
+"current": "/q/B/04.flac",
+"up_next": [
+"/q/A/06.flac",
+"/q/B/01.flac",
+"/q/B/02.flac"
+],
+"queued": [],
+"pos": 2,
+"top": 2,
+"inserted": [
+2
+],
+"context": [
+"/q/A/01.flac",
+"/q/A/02.flac",
+"/q/A/03.flac",
+"/q/A/05.flac",
+"/q/A/06.flac",
+"/q/B/01.flac",
+"/q/B/02.flac"
+],
+"library": [
+"/q/A/01.flac",
+"/q/A/02.flac",
+"/q/A/03.flac",
+"/q/A/05.flac",
+"/q/A/06.flac",
+"/q/B/01.flac",
+"/q/B/02.flac",
+"/q/B/03.flac",
+"/q/B/04.flac",
+"/q/B/05.flac"
+],
+"disliked": [
+"/q/B/01.flac"
+],
+"order": [
+"/q/A/03.flac",
+"/q/A/05.flac",
+"/q/B/04.flac",
+"/q/A/06.flac",
+"/q/B/01.flac",
+"/q/B/02.flac"
+]
+},
+{
+"result": "/q/A/05.flac",
+"current": "/q/A/05.flac",
+"up_next": [
+"/q/B/04.flac",
+"/q/A/06.flac",
+"/q/B/01.flac",
+"/q/B/02.flac"
+],
+"queued": [],
+"pos": 1,
+"top": 2,
+"inserted": [
+2
+],
+"context": [
+"/q/A/01.flac",
+"/q/A/02.flac",
+"/q/A/03.flac",
+"/q/A/05.flac",
+"/q/A/06.flac",
+"/q/B/01.flac",
+"/q/B/02.flac"
+],
+"library": [
+"/q/A/01.flac",
+"/q/A/02.flac",
+"/q/A/03.flac",
+"/q/A/05.flac",
+"/q/A/06.flac",
+"/q/B/01.flac",
+"/q/B/02.flac",
+"/q/B/03.flac",
+"/q/B/04.flac",
+"/q/B/05.flac"
+],
+"disliked": [
+"/q/B/01.flac"
+],
+"order": [
+"/q/A/03.flac",
+"/q/A/05.flac",
+"/q/B/04.flac",
+"/q/A/06.flac",
+"/q/B/01.flac",
+"/q/B/02.flac"
+]
+},
+{
+"result": "/q/A/03.flac",
+"current": "/q/A/03.flac",
+"up_next": [
+"/q/A/05.flac",
+"/q/B/04.flac",
+"/q/A/06.flac",
+"/q/B/01.flac",
+"/q/B/02.flac"
+],
+"queued": [],
+"pos": 0,
+"top": 2,
+"inserted": [
+2
+],
+"context": [
+"/q/A/01.flac",
+"/q/A/02.flac",
+"/q/A/03.flac",
+"/q/A/05.flac",
+"/q/A/06.flac",
+"/q/B/01.flac",
+"/q/B/02.flac"
+],
+"library": [
+"/q/A/01.flac",
+"/q/A/02.flac",
+"/q/A/03.flac",
+"/q/A/05.flac",
+"/q/A/06.flac",
+"/q/B/01.flac",
+"/q/B/02.flac",
+"/q/B/03.flac",
+"/q/B/04.flac",
+"/q/B/05.flac"
+],
+"disliked": [
+"/q/B/01.flac"
+],
+"order": [
+"/q/A/03.flac",
+"/q/A/05.flac",
+"/q/B/04.flac",
+"/q/A/06.flac",
+"/q/B/01.flac",
+"/q/B/02.flac"
+]
+},
+{
+"result": 2,
+"current": "/q/A/03.flac",
+"up_next": [
+"/q/A/05.flac",
+"/q/B/04.flac",
+"/q/A/06.flac",
+"/q/B/01.flac",
+"/q/B/02.flac"
+],
+"queued": [],
+"pos": 0,
+"top": 2,
+"inserted": [
+2
+],
+"context": [
+"/q/A/01.flac",
+"/q/A/03.flac",
+"/q/A/05.flac",
+"/q/A/06.flac",
+"/q/B/01.flac",
+"/q/B/02.flac"
+],
+"library": [
+"/q/A/01.flac",
+"/q/A/03.flac",
+"/q/A/05.flac",
+"/q/A/06.flac",
+"/q/B/01.flac",
+"/q/B/02.flac",
+"/q/B/03.flac",
+"/q/B/04.flac",
+"/q/B/05.flac"
+],
+"disliked": [
+"/q/B/01.flac"
+],
+"order": [
+"/q/A/03.flac",
+"/q/A/05.flac",
+"/q/B/04.flac",
+"/q/A/06.flac",
+"/q/B/01.flac",
+"/q/B/02.flac"
+]
+},
+{
+"result": 3,
+"current": "/q/A/03.flac",
+"up_next": [
+"/q/A/05.flac",
+"/q/B/04.flac",
+"/q/A/06.flac",
+"/q/B/01.flac",
+"/q/B/02.flac"
+],
+"queued": [],
+"pos": 0,
+"top": 2,
+"inserted": [
+2
+],
+"context": [
+"/q/A/05.flac",
+"/q/A/06.flac",
+"/q/B/01.flac",
+"/q/B/02.flac"
+],
+"library": [
+"/q/A/03.flac",
+"/q/A/05.flac",
+"/q/A/06.flac",
+"/q/B/01.flac",
+"/q/B/02.flac",
+"/q/B/03.flac",
+"/q/B/04.flac",
+"/q/B/05.flac"
+],
+"disliked": [
+"/q/B/01.flac"
+],
+"order": [
+"/q/A/03.flac",
+"/q/A/05.flac",
+"/q/B/04.flac",
+"/q/A/06.flac",
+"/q/B/01.flac",
+"/q/B/02.flac"
+]
+},
+{
+"result": "/q/A/05.flac",
+"current": "/q/A/05.flac",
+"up_next": [
+"/q/B/04.flac",
+"/q/A/06.flac",
+"/q/B/01.flac",
+"/q/B/02.flac"
+],
+"queued": [],
+"pos": 1,
+"top": 2,
+"inserted": [
+2
+],
+"context": [
+"/q/A/05.flac",
+"/q/A/06.flac",
+"/q/B/01.flac",
+"/q/B/02.flac"
+],
+"library": [
+"/q/A/03.flac",
+"/q/A/05.flac",
+"/q/A/06.flac",
+"/q/B/01.flac",
+"/q/B/02.flac",
+"/q/B/03.flac",
+"/q/B/04.flac",
+"/q/B/05.flac"
+],
+"disliked": [
+"/q/B/01.flac"
+],
+"order": [
+"/q/A/03.flac",
+"/q/A/05.flac",
+"/q/B/04.flac",
+"/q/A/06.flac",
+"/q/B/01.flac",
+"/q/B/02.flac"
+]
+},
+{
+"result": "/q/B/04.flac",
+"current": "/q/B/04.flac",
+"up_next": [
+"/q/A/06.flac",
+"/q/B/01.flac",
+"/q/B/02.flac"
+],
+"queued": [],
+"pos": 1,
+"top": 1,
+"inserted": [
+1
+],
+"context": [
+"/q/A/06.flac",
+"/q/B/01.flac",
+"/q/B/02.flac"
+],
+"library": [
+"/q/A/03.flac",
+"/q/A/06.flac",
+"/q/B/01.flac",
+"/q/B/02.flac",
+"/q/B/03.flac",
+"/q/B/04.flac",
+"/q/B/05.flac"
+],
+"disliked": [
+"/q/B/01.flac"
+],
+"order": [
+"/q/A/03.flac",
+"/q/B/04.flac",
+"/q/A/06.flac",
+"/q/B/01.flac",
+"/q/B/02.flac"
+]
+},
+{
+"result": "/q/A/06.flac",
+"current": "/q/A/06.flac",
+"up_next": [
+"/q/B/01.flac",
+"/q/B/02.flac"
+],
+"queued": [],
+"pos": 2,
+"top": 2,
+"inserted": [
+1
+],
+"context": [
+"/q/A/06.flac",
+"/q/B/01.flac",
+"/q/B/02.flac"
+],
+"library": [
+"/q/A/03.flac",
+"/q/A/06.flac",
+"/q/B/01.flac",
+"/q/B/02.flac",
+"/q/B/03.flac",
+"/q/B/04.flac",
+"/q/B/05.flac"
+],
+"disliked": [
+"/q/B/01.flac"
+],
+"order": [
+"/q/A/03.flac",
+"/q/B/04.flac",
+"/q/A/06.flac",
+"/q/B/01.flac",
+"/q/B/02.flac"
+]
+},
+{
+"result": 4,
+"current": "/q/A/06.flac",
+"up_next": [
+"/q/B/02.flac"
+],
+"queued": [],
+"pos": 2,
+"top": 2,
+"inserted": [
+1
+],
+"context": [
+"/q/B/02.flac"
+],
+"library": [
+"/q/A/03.flac",
+"/q/A/06.flac",
+"/q/B/02.flac",
+"/q/B/03.flac",
+"/q/B/04.flac",
+"/q/B/05.flac"
+],
+"disliked": [],
+"order": [
+"/q/A/03.flac",
+"/q/B/04.flac",
+"/q/A/06.flac",
+"/q/B/02.flac"
+]
+},
+{
+"result": "/q/A/06.flac",
+"current": "/q/A/06.flac",
+"up_next": [
+"/q/B/02.flac"
+],
+"queued": [],
+"pos": 2,
+"top": 2,
+"inserted": [
+1
+],
+"context": [
+"/q/B/02.flac"
+],
+"library": [
+"/q/A/03.flac",
+"/q/A/06.flac",
+"/q/B/02.flac",
+"/q/B/03.flac",
+"/q/B/04.flac",
+"/q/B/05.flac"
+],
+"disliked": [],
+"order": [
+"/q/A/03.flac",
+"/q/B/04.flac",
+"/q/A/06.flac",
+"/q/B/02.flac"
+]
+},
+{
+"result": "/q/B/02.flac",
+"current": "/q/B/02.flac",
+"up_next": [],
+"queued": [],
+"pos": 3,
+"top": 3,
+"inserted": [
+1
+],
+"context": [
+"/q/B/02.flac"
+],
+"library": [
+"/q/A/03.flac",
+"/q/A/06.flac",
+"/q/B/02.flac",
+"/q/B/03.flac",
+"/q/B/04.flac",
+"/q/B/05.flac"
+],
+"disliked": [],
+"order": [
+"/q/A/03.flac",
+"/q/B/04.flac",
+"/q/A/06.flac",
+"/q/B/02.flac"
+]
+},
+{
+"result": null,
+"current": "/q/B/02.flac",
+"up_next": [],
+"queued": [],
+"pos": 3,
+"top": 3,
+"inserted": [
+1
+],
+"context": [
+"/q/B/02.flac"
+],
+"library": [
+"/q/A/03.flac",
+"/q/A/06.flac",
+"/q/B/02.flac",
+"/q/B/03.flac",
+"/q/B/04.flac",
+"/q/B/05.flac"
+],
+"disliked": [],
+"order": [
+"/q/A/03.flac",
+"/q/B/04.flac",
+"/q/A/06.flac",
+"/q/B/02.flac"
+]
+},
+{
+"result": 0,
+"current": "/q/B/02.flac",
+"up_next": [],
+"queued": [],
+"pos": 3,
+"top": 3,
+"inserted": [
+1
+],
+"context": [
+"/q/B/02.flac"
+],
+"library": [
+"/q/A/03.flac",
+"/q/A/06.flac",
+"/q/B/02.flac",
+"/q/B/03.flac",
+"/q/B/04.flac",
+"/q/B/05.flac"
+],
+"disliked": [],
+"order": [
+"/q/A/03.flac",
+"/q/B/04.flac",
+"/q/A/06.flac",
+"/q/B/02.flac"
+]
+},
+{
+"result": "/q/B/02.flac",
+"current": "/q/B/02.flac",
+"up_next": [
+"/q/B/04.flac",
+"/q/B/03.flac",
+"/q/B/05.flac"
+],
+"queued": [],
+"pos": 3,
+"top": 3,
+"inserted": [
+1
+],
+"context": [
+"/q/B/02.flac"
+],
+"library": [
+"/q/A/03.flac",
+"/q/A/06.flac",
+"/q/B/02.flac",
+"/q/B/03.flac",
+"/q/B/04.flac",
+"/q/B/05.flac"
+],
+"disliked": [],
+"order": [
+"/q/A/03.flac",
+"/q/B/04.flac",
+"/q/A/06.flac",
+"/q/B/02.flac",
+"/q/B/04.flac",
+"/q/B/03.flac",
+"/q/B/05.flac"
+]
+},
+{
+"result": "/q/B/04.flac",
+"current": "/q/B/04.flac",
+"up_next": [
+"/q/B/03.flac",
+"/q/B/05.flac"
+],
+"queued": [],
+"pos": 4,
+"top": 4,
+"inserted": [
+1
+],
+"context": [
+"/q/B/02.flac"
+],
+"library": [
+"/q/A/03.flac",
+"/q/A/06.flac",
+"/q/B/02.flac",
+"/q/B/03.flac",
+"/q/B/04.flac",
+"/q/B/05.flac"
+],
+"disliked": [],
+"order": [
+"/q/A/03.flac",
+"/q/B/04.flac",
+"/q/A/06.flac",
+"/q/B/02.flac",
+"/q/B/04.flac",
+"/q/B/03.flac",
+"/q/B/05.flac"
+]
+},
+{
+"result": "/q/B/03.flac",
+"current": "/q/B/03.flac",
+"up_next": [
+"/q/B/05.flac"
+],
+"queued": [],
+"pos": 5,
+"top": 5,
+"inserted": [
+1
+],
+"context": [
+"/q/B/02.flac"
+],
+"library": [
+"/q/A/03.flac",
+"/q/A/06.flac",
+"/q/B/02.flac",
+"/q/B/03.flac",
+"/q/B/04.flac",
+"/q/B/05.flac"
+],
+"disliked": [],
+"order": [
+"/q/A/03.flac",
+"/q/B/04.flac",
+"/q/A/06.flac",
+"/q/B/02.flac",
+"/q/B/04.flac",
+"/q/B/03.flac",
+"/q/B/05.flac"
+]
+},
+{
+"result": "/q/B/05.flac",
+"current": "/q/B/05.flac",
+"up_next": [],
+"queued": [],
+"pos": 6,
+"top": 6,
+"inserted": [
+1
+],
+"context": [
+"/q/B/02.flac"
+],
+"library": [
+"/q/A/03.flac",
+"/q/A/06.flac",
+"/q/B/02.flac",
+"/q/B/03.flac",
+"/q/B/04.flac",
+"/q/B/05.flac"
+],
+"disliked": [],
+"order": [
+"/q/A/03.flac",
+"/q/B/04.flac",
+"/q/A/06.flac",
+"/q/B/02.flac",
+"/q/B/04.flac",
+"/q/B/03.flac",
+"/q/B/05.flac"
+]
+}
+]
+},
+{
+"shuffle": "off",
+"repeat": "album",
+"seed": 5,
+"disliked": [
+"/q/B/01.flac"
+],
+"start": "/q/A/03.flac",
+"context": [
+"/q/A/01.flac",
+"/q/A/02.flac",
+"/q/A/03.flac",
+"/q/A/04.flac",
+"/q/A/05.flac",
+"/q/A/06.flac",
+"/q/B/01.flac",
+"/q/B/02.flac"
+],
+"steps": [
+{
+"result": "/q/A/04.flac",
+"current": "/q/A/04.flac",
+"up_next": [
+"/q/A/05.flac",
+"/q/A/06.flac"
+],
+"queued": [],
+"pos": 1,
+"top": 1,
+"inserted": [],
+"context": [
+"/q/A/01.flac",
+"/q/A/02.flac",
+"/q/A/03.flac",
+"/q/A/04.flac",
+"/q/A/05.flac",
+"/q/A/06.flac",
+"/q/B/01.flac",
+"/q/B/02.flac"
+],
+"library": [
+"/q/A/01.flac",
+"/q/A/02.flac",
+"/q/A/03.flac",
+"/q/A/04.flac",
+"/q/A/05.flac",
+"/q/A/06.flac",
+"/q/B/01.flac",
+"/q/B/02.flac",
+"/q/B/03.flac",
+"/q/B/04.flac",
+"/q/B/05.flac",
+"/q/B/06.flac"
+],
+"disliked": [
+"/q/B/01.flac"
+],
+"order": [
+"/q/A/03.flac",
+"/q/A/04.flac",
+"/q/A/05.flac",
+"/q/A/06.flac"
+]
+},
+{
+"result": "/q/A/05.flac",
+"current": "/q/A/05.flac",
+"up_next": [
+"/q/A/06.flac"
+],
+"queued": [],
+"pos": 2,
+"top": 2,
+"inserted": [],
+"context": [
+"/q/A/01.flac",
+"/q/A/02.flac",
+"/q/A/03.flac",
+"/q/A/04.flac",
+"/q/A/05.flac",
+"/q/A/06.flac",
+"/q/B/01.flac",
+"/q/B/02.flac"
+],
+"library": [
+"/q/A/01.flac",
+"/q/A/02.flac",
+"/q/A/03.flac",
+"/q/A/04.flac",
+"/q/A/05.flac",
+"/q/A/06.flac",
+"/q/B/01.flac",
+"/q/B/02.flac",
+"/q/B/03.flac",
+"/q/B/04.flac",
+"/q/B/05.flac",
+"/q/B/06.flac"
+],
+"disliked": [
+"/q/B/01.flac"
+],
+"order": [
+"/q/A/03.flac",
+"/q/A/04.flac",
+"/q/A/05.flac",
+"/q/A/06.flac"
+]
+},
+{
+"result": "/q/A/05.flac",
+"current": "/q/A/05.flac",
+"up_next": [
+"/q/B/04.flac",
+"/q/A/06.flac"
+],
+"queued": [
+"/q/B/04.flac"
+],
+"pos": 2,
+"top": 2,
+"inserted": [],
+"context": [
+"/q/A/01.flac",
+"/q/A/02.flac",
+"/q/A/03.flac",
+"/q/A/04.flac",
+"/q/A/05.flac",
+"/q/A/06.flac",
+"/q/B/01.flac",
+"/q/B/02.flac"
+],
+"library": [
+"/q/A/01.flac",
+"/q/A/02.flac",
+"/q/A/03.flac",
+"/q/A/04.flac",
+"/q/A/05.flac",
+"/q/A/06.flac",
+"/q/B/01.flac",
+"/q/B/02.flac",
+"/q/B/03.flac",
+"/q/B/04.flac",
+"/q/B/05.flac",
+"/q/B/06.flac"
+],
+"disliked": [
+"/q/B/01.flac"
+],
+"order": [
+"/q/A/03.flac",
+"/q/A/04.flac",
+"/q/A/05.flac",
+"/q/A/06.flac"
+]
+},
+{
+"result": "/q/A/05.flac",
+"current": "/q/A/05.flac",
+"up_next": [
+"/q/B/04.flac",
+"/q/A/04.flac",
+"/q/A/06.flac"
+],
+"queued": [
+"/q/B/04.flac",
+"/q/A/04.flac"
+],
+"pos": 2,
+"top": 2,
+"inserted": [],
+"context": [
+"/q/A/01.flac",
+"/q/A/02.flac",
+"/q/A/03.flac",
+"/q/A/04.flac",
+"/q/A/05.flac",
+"/q/A/06.flac",
+"/q/B/01.flac",
+"/q/B/02.flac"
+],
+"library": [
+"/q/A/01.flac",
+"/q/A/02.flac",
+"/q/A/03.flac",
+"/q/A/04.flac",
+"/q/A/05.flac",
+"/q/A/06.flac",
+"/q/B/01.flac",
+"/q/B/02.flac",
+"/q/B/03.flac",
+"/q/B/04.flac",
+"/q/B/05.flac",
+"/q/B/06.flac"
+],
+"disliked": [
+"/q/B/01.flac"
+],
+"order": [
+"/q/A/03.flac",
+"/q/A/04.flac",
+"/q/A/05.flac",
+"/q/A/06.flac"
+]
+},
+{
+"result": 5,
+"current": "/q/A/05.flac",
+"up_next": [
+"/q/B/04.flac",
+"/q/A/06.flac"
+],
+"queued": [
+"/q/B/04.flac"
+],
+"pos": 1,
+"top": 1,
+"inserted": [],
+"context": [
+"/q/A/01.flac",
+"/q/A/02.flac",
+"/q/A/03.flac",
+"/q/A/05.flac",
+"/q/A/06.flac",
+"/q/B/01.flac",
+"/q/B/02.flac"
+],
+"library": [
+"/q/A/01.flac",
+"/q/A/02.flac",
+"/q/A/03.flac",
+"/q/A/05.flac",
+"/q/A/06.flac",
+"/q/B/01.flac",
+"/q/B/02.flac",
+"/q/B/03.flac",
+"/q/B/04.flac",
+"/q/B/05.flac"
+],
+"disliked": [
+"/q/B/01.flac"
+],
+"order": [
+"/q/A/03.flac",
+"/q/A/05.flac",
+"/q/A/06.flac"
+]
+},
+{
+"result": "/q/B/04.flac",
+"current": "/q/B/04.flac",
+"up_next": [
+"/q/A/06.flac"
+],
+"queued": [],
+"pos": 2,
+"top": 2,
+"inserted": [
+2
+],
+"context": [
+"/q/A/01.flac",
+"/q/A/02.flac",
+"/q/A/03.flac",
+"/q/A/05.flac",
+"/q/A/06.flac",
+"/q/B/01.flac",
+"/q/B/02.flac"
+],
+"library": [
+"/q/A/01.flac",
+"/q/A/02.flac",
+"/q/A/03.flac",
+"/q/A/05.flac",
+"/q/A/06.flac",
+"/q/B/01.flac",
+"/q/B/02.flac",
+"/q/B/03.flac",
+"/q/B/04.flac",
+"/q/B/05.flac"
+],
+"disliked": [
+"/q/B/01.flac"
+],
+"order": [
+"/q/A/03.flac",
+"/q/A/05.flac",
+"/q/B/04.flac",
+"/q/A/06.flac"
+]
+},
+{
+"result": "/q/A/05.flac",
+"current": "/q/A/05.flac",
+"up_next": [
+"/q/B/04.flac",
+"/q/A/06.flac"
+],
+"queued": [],
+"pos": 1,
+"top": 2,
+"inserted": [
+2
+],
+"context": [
+"/q/A/01.flac",
+"/q/A/02.flac",
+"/q/A/03.flac",
+"/q/A/05.flac",
+"/q/A/06.flac",
+"/q/B/01.flac",
+"/q/B/02.flac"
+],
+"library": [
+"/q/A/01.flac",
+"/q/A/02.flac",
+"/q/A/03.flac",
+"/q/A/05.flac",
+"/q/A/06.flac",
+"/q/B/01.flac",
+"/q/B/02.flac",
+"/q/B/03.flac",
+"/q/B/04.flac",
+"/q/B/05.flac"
+],
+"disliked": [
+"/q/B/01.flac"
+],
+"order": [
+"/q/A/03.flac",
+"/q/A/05.flac",
+"/q/B/04.flac",
+"/q/A/06.flac"
+]
+},
+{
+"result": "/q/A/03.flac",
+"current": "/q/A/03.flac",
+"up_next": [
+"/q/A/05.flac",
+"/q/B/04.flac",
+"/q/A/06.flac"
+],
+"queued": [],
+"pos": 0,
+"top": 2,
+"inserted": [
+2
+],
+"context": [
+"/q/A/01.flac",
+"/q/A/02.flac",
+"/q/A/03.flac",
+"/q/A/05.flac",
+"/q/A/06.flac",
+"/q/B/01.flac",
+"/q/B/02.flac"
+],
+"library": [
+"/q/A/01.flac",
+"/q/A/02.flac",
+"/q/A/03.flac",
+"/q/A/05.flac",
+"/q/A/06.flac",
+"/q/B/01.flac",
+"/q/B/02.flac",
+"/q/B/03.flac",
+"/q/B/04.flac",
+"/q/B/05.flac"
+],
+"disliked": [
+"/q/B/01.flac"
+],
+"order": [
+"/q/A/03.flac",
+"/q/A/05.flac",
+"/q/B/04.flac",
+"/q/A/06.flac"
+]
+},
+{
+"result": 2,
+"current": "/q/A/03.flac",
+"up_next": [
+"/q/A/05.flac",
+"/q/B/04.flac",
+"/q/A/06.flac"
+],
+"queued": [],
+"pos": 0,
+"top": 2,
+"inserted": [
+2
+],
+"context": [
+"/q/A/01.flac",
+"/q/A/03.flac",
+"/q/A/05.flac",
+"/q/A/06.flac",
+"/q/B/01.flac",
+"/q/B/02.flac"
+],
+"library": [
+"/q/A/01.flac",
+"/q/A/03.flac",
+"/q/A/05.flac",
+"/q/A/06.flac",
+"/q/B/01.flac",
+"/q/B/02.flac",
+"/q/B/03.flac",
+"/q/B/04.flac",
+"/q/B/05.flac"
+],
+"disliked": [
+"/q/B/01.flac"
+],
+"order": [
+"/q/A/03.flac",
+"/q/A/05.flac",
+"/q/B/04.flac",
+"/q/A/06.flac"
+]
+},
+{
+"result": 3,
+"current": "/q/A/03.flac",
+"up_next": [
+"/q/A/05.flac",
+"/q/B/04.flac",
+"/q/A/06.flac"
+],
+"queued": [],
+"pos": 0,
+"top": 2,
+"inserted": [
+2
+],
+"context": [
+"/q/A/05.flac",
+"/q/A/06.flac",
+"/q/B/01.flac",
+"/q/B/02.flac"
+],
+"library": [
+"/q/A/03.flac",
+"/q/A/05.flac",
+"/q/A/06.flac",
+"/q/B/01.flac",
+"/q/B/02.flac",
+"/q/B/03.flac",
+"/q/B/04.flac",
+"/q/B/05.flac"
+],
+"disliked": [
+"/q/B/01.flac"
+],
+"order": [
+"/q/A/03.flac",
+"/q/A/05.flac",
+"/q/B/04.flac",
+"/q/A/06.flac"
+]
+},
+{
+"result": "/q/A/05.flac",
+"current": "/q/A/05.flac",
+"up_next": [
+"/q/B/04.flac",
+"/q/A/06.flac"
+],
+"queued": [],
+"pos": 1,
+"top": 2,
+"inserted": [
+2
+],
+"context": [
+"/q/A/05.flac",
+"/q/A/06.flac",
+"/q/B/01.flac",
+"/q/B/02.flac"
+],
+"library": [
+"/q/A/03.flac",
+"/q/A/05.flac",
+"/q/A/06.flac",
+"/q/B/01.flac",
+"/q/B/02.flac",
+"/q/B/03.flac",
+"/q/B/04.flac",
+"/q/B/05.flac"
+],
+"disliked": [
+"/q/B/01.flac"
+],
+"order": [
+"/q/A/03.flac",
+"/q/A/05.flac",
+"/q/B/04.flac",
+"/q/A/06.flac"
+]
+},
+{
+"result": "/q/B/04.flac",
+"current": "/q/B/04.flac",
+"up_next": [
+"/q/A/06.flac"
+],
+"queued": [],
+"pos": 1,
+"top": 1,
+"inserted": [
+1
+],
+"context": [
+"/q/A/06.flac",
+"/q/B/01.flac",
+"/q/B/02.flac"
+],
+"library": [
+"/q/A/03.flac",
+"/q/A/06.flac",
+"/q/B/01.flac",
+"/q/B/02.flac",
+"/q/B/03.flac",
+"/q/B/04.flac",
+"/q/B/05.flac"
+],
+"disliked": [
+"/q/B/01.flac"
+],
+"order": [
+"/q/A/03.flac",
+"/q/B/04.flac",
+"/q/A/06.flac"
+]
+},
+{
+"result": "/q/A/06.flac",
+"current": "/q/A/06.flac",
+"up_next": [],
+"queued": [],
+"pos": 2,
+"top": 2,
+"inserted": [
+1
+],
+"context": [
+"/q/A/06.flac",
+"/q/B/01.flac",
+"/q/B/02.flac"
+],
+"library": [
+"/q/A/03.flac",
+"/q/A/06.flac",
+"/q/B/01.flac",
+"/q/B/02.flac",
+"/q/B/03.flac",
+"/q/B/04.flac",
+"/q/B/05.flac"
+],
+"disliked": [
+"/q/B/01.flac"
+],
+"order": [
+"/q/A/03.flac",
+"/q/B/04.flac",
+"/q/A/06.flac"
+]
+},
+{
+"result": 3,
+"current": "/q/A/06.flac",
+"up_next": [],
+"queued": [],
+"pos": 2,
+"top": 2,
+"inserted": [
+1
+],
+"context": [
+"/q/B/02.flac"
+],
+"library": [
+"/q/A/03.flac",
+"/q/A/06.flac",
+"/q/B/02.flac",
+"/q/B/03.flac",
+"/q/B/04.flac",
+"/q/B/05.flac"
+],
+"disliked": [],
+"order": [
+"/q/A/03.flac",
+"/q/B/04.flac",
+"/q/A/06.flac"
+]
+},
+{
+"result": "/q/A/06.flac",
+"current": "/q/A/06.flac",
+"up_next": [
+"/q/A/03.flac"
+],
+"queued": [],
+"pos": 2,
+"top": 2,
+"inserted": [
+1
+],
+"context": [
+"/q/B/02.flac"
+],
+"library": [
+"/q/A/03.flac",
+"/q/A/06.flac",
+"/q/B/02.flac",
+"/q/B/03.flac",
+"/q/B/04.flac",
+"/q/B/05.flac"
+],
+"disliked": [],
+"order": [
+"/q/A/03.flac",
+"/q/B/04.flac",
+"/q/A/06.flac",
+"/q/A/03.flac"
+]
+},
+{
+"result": "/q/A/03.flac",
+"current": "/q/A/03.flac",
+"up_next": [],
+"queued": [],
+"pos": 3,
+"top": 3,
+"inserted": [
+1
+],
+"context": [
+"/q/B/02.flac"
+],
+"library": [
+"/q/A/03.flac",
+"/q/A/06.flac",
+"/q/B/02.flac",
+"/q/B/03.flac",
+"/q/B/04.flac",
+"/q/B/05.flac"
+],
+"disliked": [],
+"order": [
+"/q/A/03.flac",
+"/q/B/04.flac",
+"/q/A/06.flac",
+"/q/A/03.flac"
+]
+},
+{
+"result": "/q/A/06.flac",
+"current": "/q/A/06.flac",
+"up_next": [
+"/q/A/03.flac"
+],
+"queued": [],
+"pos": 4,
+"top": 4,
+"inserted": [
+1
+],
+"context": [
+"/q/B/02.flac"
+],
+"library": [
+"/q/A/03.flac",
+"/q/A/06.flac",
+"/q/B/02.flac",
+"/q/B/03.flac",
+"/q/B/04.flac",
+"/q/B/05.flac"
+],
+"disliked": [],
+"order": [
+"/q/A/03.flac",
+"/q/B/04.flac",
+"/q/A/06.flac",
+"/q/A/03.flac",
+"/q/A/06.flac",
+"/q/A/03.flac"
+]
+},
+{
+"result": 0,
+"current": "/q/A/06.flac",
+"up_next": [
+"/q/A/03.flac"
+],
+"queued": [],
+"pos": 4,
+"top": 4,
+"inserted": [
+1
+],
+"context": [
+"/q/B/02.flac"
+],
+"library": [
+"/q/A/03.flac",
+"/q/A/06.flac",
+"/q/B/02.flac",
+"/q/B/03.flac",
+"/q/B/04.flac",
+"/q/B/05.flac"
+],
+"disliked": [],
+"order": [
+"/q/A/03.flac",
+"/q/B/04.flac",
+"/q/A/06.flac",
+"/q/A/03.flac",
+"/q/A/06.flac",
+"/q/A/03.flac"
+]
+},
+{
+"result": "/q/A/06.flac",
+"current": "/q/A/06.flac",
+"up_next": [
+"/q/A/03.flac"
+],
+"queued": [],
+"pos": 4,
+"top": 4,
+"inserted": [
+1
+],
+"context": [
+"/q/B/02.flac"
+],
+"library": [
+"/q/A/03.flac",
+"/q/A/06.flac",
+"/q/B/02.flac",
+"/q/B/03.flac",
+"/q/B/04.flac",
+"/q/B/05.flac"
+],
+"disliked": [],
+"order": [
+"/q/A/03.flac",
+"/q/B/04.flac",
+"/q/A/06.flac",
+"/q/A/03.flac",
+"/q/A/06.flac",
+"/q/A/03.flac"
+]
+},
+{
+"result": "/q/A/03.flac",
+"current": "/q/A/03.flac",
+"up_next": [],
+"queued": [],
+"pos": 5,
+"top": 5,
+"inserted": [
+1
+],
+"context": [
+"/q/B/02.flac"
+],
+"library": [
+"/q/A/03.flac",
+"/q/A/06.flac",
+"/q/B/02.flac",
+"/q/B/03.flac",
+"/q/B/04.flac",
+"/q/B/05.flac"
+],
+"disliked": [],
+"order": [
+"/q/A/03.flac",
+"/q/B/04.flac",
+"/q/A/06.flac",
+"/q/A/03.flac",
+"/q/A/06.flac",
+"/q/A/03.flac"
+]
+},
+{
+"result": "/q/A/06.flac",
+"current": "/q/A/06.flac",
+"up_next": [
+"/q/A/03.flac"
+],
+"queued": [],
+"pos": 6,
+"top": 6,
+"inserted": [
+1
+],
+"context": [
+"/q/B/02.flac"
+],
+"library": [
+"/q/A/03.flac",
+"/q/A/06.flac",
+"/q/B/02.flac",
+"/q/B/03.flac",
+"/q/B/04.flac",
+"/q/B/05.flac"
+],
+"disliked": [],
+"order": [
+"/q/A/03.flac",
+"/q/B/04.flac",
+"/q/A/06.flac",
+"/q/A/03.flac",
+"/q/A/06.flac",
+"/q/A/03.flac",
+"/q/A/06.flac",
+"/q/A/03.flac"
+]
+},
+{
+"result": "/q/A/03.flac",
+"current": "/q/A/03.flac",
+"up_next": [],
+"queued": [],
+"pos": 7,
+"top": 7,
+"inserted": [
+1
+],
+"context": [
+"/q/B/02.flac"
+],
+"library": [
+"/q/A/03.flac",
+"/q/A/06.flac",
+"/q/B/02.flac",
+"/q/B/03.flac",
+"/q/B/04.flac",
+"/q/B/05.flac"
+],
+"disliked": [],
+"order": [
+"/q/A/03.flac",
+"/q/B/04.flac",
+"/q/A/06.flac",
+"/q/A/03.flac",
+"/q/A/06.flac",
+"/q/A/03.flac",
+"/q/A/06.flac",
+"/q/A/03.flac"
+]
+}
+]
+},
+{
+"shuffle": "songs",
+"repeat": "off",
+"seed": 5,
+"disliked": [
+"/q/B/01.flac"
+],
+"start": "/q/A/03.flac",
+"context": [
+"/q/A/01.flac",
+"/q/A/02.flac",
+"/q/A/03.flac",
+"/q/A/04.flac",
+"/q/A/05.flac",
+"/q/A/06.flac",
+"/q/B/01.flac",
+"/q/B/02.flac"
+],
+"steps": [
+{
+"result": "/q/A/01.flac",
+"current": "/q/A/01.flac",
+"up_next": [
+"/q/A/02.flac",
+"/q/B/02.flac",
+"/q/A/05.flac",
+"/q/A/06.flac",
+"/q/A/04.flac"
+],
+"queued": [],
+"pos": 1,
+"top": 1,
+"inserted": [],
+"context": [
+"/q/A/01.flac",
+"/q/A/02.flac",
+"/q/A/03.flac",
+"/q/A/04.flac",
+"/q/A/05.flac",
+"/q/A/06.flac",
+"/q/B/01.flac",
+"/q/B/02.flac"
+],
+"library": [
+"/q/A/01.flac",
+"/q/A/02.flac",
+"/q/A/03.flac",
+"/q/A/04.flac",
+"/q/A/05.flac",
+"/q/A/06.flac",
+"/q/B/01.flac",
+"/q/B/02.flac",
+"/q/B/03.flac",
+"/q/B/04.flac",
+"/q/B/05.flac",
+"/q/B/06.flac"
+],
+"disliked": [
+"/q/B/01.flac"
+],
+"order": [
+"/q/A/03.flac",
+"/q/A/01.flac",
+"/q/A/02.flac",
+"/q/B/02.flac",
+"/q/A/05.flac",
+"/q/A/06.flac",
+"/q/A/04.flac"
+]
+},
+{
+"result": "/q/A/02.flac",
+"current": "/q/A/02.flac",
+"up_next": [
+"/q/B/02.flac",
+"/q/A/05.flac",
+"/q/A/06.flac",
+"/q/A/04.flac"
+],
+"queued": [],
+"pos": 2,
+"top": 2,
+"inserted": [],
+"context": [
+"/q/A/01.flac",
+"/q/A/02.flac",
+"/q/A/03.flac",
+"/q/A/04.flac",
+"/q/A/05.flac",
+"/q/A/06.flac",
+"/q/B/01.flac",
+"/q/B/02.flac"
+],
+"library": [
+"/q/A/01.flac",
+"/q/A/02.flac",
+"/q/A/03.flac",
+"/q/A/04.flac",
+"/q/A/05.flac",
+"/q/A/06.flac",
+"/q/B/01.flac",
+"/q/B/02.flac",
+"/q/B/03.flac",
+"/q/B/04.flac",
+"/q/B/05.flac",
+"/q/B/06.flac"
+],
+"disliked": [
+"/q/B/01.flac"
+],
+"order": [
+"/q/A/03.flac",
+"/q/A/01.flac",
+"/q/A/02.flac",
+"/q/B/02.flac",
+"/q/A/05.flac",
+"/q/A/06.flac",
+"/q/A/04.flac"
+]
+},
+{
+"result": "/q/A/02.flac",
+"current": "/q/A/02.flac",
+"up_next": [
+"/q/B/04.flac",
+"/q/B/02.flac",
+"/q/A/05.flac",
+"/q/A/06.flac",
+"/q/A/04.flac"
+],
+"queued": [
+"/q/B/04.flac"
+],
+"pos": 2,
+"top": 2,
+"inserted": [],
+"context": [
+"/q/A/01.flac",
+"/q/A/02.flac",
+"/q/A/03.flac",
+"/q/A/04.flac",
+"/q/A/05.flac",
+"/q/A/06.flac",
+"/q/B/01.flac",
+"/q/B/02.flac"
+],
+"library": [
+"/q/A/01.flac",
+"/q/A/02.flac",
+"/q/A/03.flac",
+"/q/A/04.flac",
+"/q/A/05.flac",
+"/q/A/06.flac",
+"/q/B/01.flac",
+"/q/B/02.flac",
+"/q/B/03.flac",
+"/q/B/04.flac",
+"/q/B/05.flac",
+"/q/B/06.flac"
+],
+"disliked": [
+"/q/B/01.flac"
+],
+"order": [
+"/q/A/03.flac",
+"/q/A/01.flac",
+"/q/A/02.flac",
+"/q/B/02.flac",
+"/q/A/05.flac",
+"/q/A/06.flac",
+"/q/A/04.flac"
+]
+},
+{
+"result": "/q/A/02.flac",
+"current": "/q/A/02.flac",
+"up_next": [
+"/q/B/04.flac",
+"/q/A/04.flac",
+"/q/B/02.flac",
+"/q/A/05.flac",
+"/q/A/06.flac",
+"/q/A/04.flac"
+],
+"queued": [
+"/q/B/04.flac",
+"/q/A/04.flac"
+],
+"pos": 2,
+"top": 2,
+"inserted": [],
+"context": [
+"/q/A/01.flac",
+"/q/A/02.flac",
+"/q/A/03.flac",
+"/q/A/04.flac",
+"/q/A/05.flac",
+"/q/A/06.flac",
+"/q/B/01.flac",
+"/q/B/02.flac"
+],
+"library": [
+"/q/A/01.flac",
+"/q/A/02.flac",
+"/q/A/03.flac",
+"/q/A/04.flac",
+"/q/A/05.flac",
+"/q/A/06.flac",
+"/q/B/01.flac",
+"/q/B/02.flac",
+"/q/B/03.flac",
+"/q/B/04.flac",
+"/q/B/05.flac",
+"/q/B/06.flac"
+],
+"disliked": [
+"/q/B/01.flac"
+],
+"order": [
+"/q/A/03.flac",
+"/q/A/01.flac",
+"/q/A/02.flac",
+"/q/B/02.flac",
+"/q/A/05.flac",
+"/q/A/06.flac",
+"/q/A/04.flac"
+]
+},
+{
+"result": 5,
+"current": "/q/A/02.flac",
+"up_next": [
+"/q/B/04.flac",
+"/q/B/02.flac",
+"/q/A/05.flac",
+"/q/A/06.flac"
+],
+"queued": [
+"/q/B/04.flac"
+],
+"pos": 2,
+"top": 2,
+"inserted": [],
+"context": [
+"/q/A/01.flac",
+"/q/A/02.flac",
+"/q/A/03.flac",
+"/q/A/05.flac",
+"/q/A/06.flac",
+"/q/B/01.flac",
+"/q/B/02.flac"
+],
+"library": [
+"/q/A/01.flac",
+"/q/A/02.flac",
+"/q/A/03.flac",
+"/q/A/05.flac",
+"/q/A/06.flac",
+"/q/B/01.flac",
+"/q/B/02.flac",
+"/q/B/03.flac",
+"/q/B/04.flac",
+"/q/B/05.flac"
+],
+"disliked": [
+"/q/B/01.flac"
+],
+"order": [
+"/q/A/03.flac",
+"/q/A/01.flac",
+"/q/A/02.flac",
+"/q/B/02.flac",
+"/q/A/05.flac",
+"/q/A/06.flac"
+]
+},
+{
+"result": "/q/B/04.flac",
+"current": "/q/B/04.flac",
+"up_next": [
+"/q/B/02.flac",
+"/q/A/05.flac",
+"/q/A/06.flac"
+],
+"queued": [],
+"pos": 3,
+"top": 3,
+"inserted": [
+3
+],
+"context": [
+"/q/A/01.flac",
+"/q/A/02.flac",
+"/q/A/03.flac",
+"/q/A/05.flac",
+"/q/A/06.flac",
+"/q/B/01.flac",
+"/q/B/02.flac"
+],
+"library": [
+"/q/A/01.flac",
+"/q/A/02.flac",
+"/q/A/03.flac",
+"/q/A/05.flac",
+"/q/A/06.flac",
+"/q/B/01.flac",
+"/q/B/02.flac",
+"/q/B/03.flac",
+"/q/B/04.flac",
+"/q/B/05.flac"
+],
+"disliked": [
+"/q/B/01.flac"
+],
+"order": [
+"/q/A/03.flac",
+"/q/A/01.flac",
+"/q/A/02.flac",
+"/q/B/04.flac",
+"/q/B/02.flac",
+"/q/A/05.flac",
+"/q/A/06.flac"
+]
+},
+{
+"result": "/q/A/02.flac",
+"current": "/q/A/02.flac",
+"up_next": [
+"/q/B/04.flac",
+"/q/B/02.flac",
+"/q/A/05.flac",
+"/q/A/06.flac"
+],
+"queued": [],
+"pos": 2,
+"top": 3,
+"inserted": [
+3
+],
+"context": [
+"/q/A/01.flac",
+"/q/A/02.flac",
+"/q/A/03.flac",
+"/q/A/05.flac",
+"/q/A/06.flac",
+"/q/B/01.flac",
+"/q/B/02.flac"
+],
+"library": [
+"/q/A/01.flac",
+"/q/A/02.flac",
+"/q/A/03.flac",
+"/q/A/05.flac",
+"/q/A/06.flac",
+"/q/B/01.flac",
+"/q/B/02.flac",
+"/q/B/03.flac",
+"/q/B/04.flac",
+"/q/B/05.flac"
+],
+"disliked": [
+"/q/B/01.flac"
+],
+"order": [
+"/q/A/03.flac",
+"/q/A/01.flac",
+"/q/A/02.flac",
+"/q/B/04.flac",
+"/q/B/02.flac",
+"/q/A/05.flac",
+"/q/A/06.flac"
+]
+},
+{
+"result": "/q/A/01.flac",
+"current": "/q/A/01.flac",
+"up_next": [
+"/q/A/02.flac",
+"/q/B/04.flac",
+"/q/B/02.flac",
+"/q/A/05.flac",
+"/q/A/06.flac"
+],
+"queued": [],
+"pos": 1,
+"top": 3,
+"inserted": [
+3
+],
+"context": [
+"/q/A/01.flac",
+"/q/A/02.flac",
+"/q/A/03.flac",
+"/q/A/05.flac",
+"/q/A/06.flac",
+"/q/B/01.flac",
+"/q/B/02.flac"
+],
+"library": [
+"/q/A/01.flac",
+"/q/A/02.flac",
+"/q/A/03.flac",
+"/q/A/05.flac",
+"/q/A/06.flac",
+"/q/B/01.flac",
+"/q/B/02.flac",
+"/q/B/03.flac",
+"/q/B/04.flac",
+"/q/B/05.flac"
+],
+"disliked": [
+"/q/B/01.flac"
+],
+"order": [
+"/q/A/03.flac",
+"/q/A/01.flac",
+"/q/A/02.flac",
+"/q/B/04.flac",
+"/q/B/02.flac",
+"/q/A/05.flac",
+"/q/A/06.flac"
+]
+},
+{
+"result": 3,
+"current": "/q/A/01.flac",
+"up_next": [
+"/q/B/04.flac",
+"/q/B/02.flac",
+"/q/A/05.flac",
+"/q/A/06.flac"
+],
+"queued": [],
+"pos": 1,
+"top": 2,
+"inserted": [
+2
+],
+"context": [
+"/q/A/01.flac",
+"/q/A/03.flac",
+"/q/A/05.flac",
+"/q/A/06.flac",
+"/q/B/01.flac",
+"/q/B/02.flac"
+],
+"library": [
+"/q/A/01.flac",
+"/q/A/03.flac",
+"/q/A/05.flac",
+"/q/A/06.flac",
+"/q/B/01.flac",
+"/q/B/02.flac",
+"/q/B/03.flac",
+"/q/B/04.flac",
+"/q/B/05.flac"
+],
+"disliked": [
+"/q/B/01.flac"
+],
+"order": [
+"/q/A/03.flac",
+"/q/A/01.flac",
+"/q/B/04.flac",
+"/q/B/02.flac",
+"/q/A/05.flac",
+"/q/A/06.flac"
+]
+},
+{
+"result": 4,
+"current": "/q/A/01.flac",
+"up_next": [
+"/q/B/04.flac",
+"/q/B/02.flac",
+"/q/A/05.flac",
+"/q/A/06.flac"
+],
+"queued": [],
+"pos": 0,
+"top": 1,
+"inserted": [
+1
+],
+"context": [
+"/q/A/05.flac",
+"/q/A/06.flac",
+"/q/B/01.flac",
+"/q/B/02.flac"
+],
+"library": [
+"/q/A/01.flac",
+"/q/A/05.flac",
+"/q/A/06.flac",
+"/q/B/01.flac",
+"/q/B/02.flac",
+"/q/B/03.flac",
+"/q/B/04.flac",
+"/q/B/05.flac"
+],
+"disliked": [
+"/q/B/01.flac"
+],
+"order": [
+"/q/A/01.flac",
+"/q/B/04.flac",
+"/q/B/02.flac",
+"/q/A/05.flac",
+"/q/A/06.flac"
+]
+},
+{
+"result": "/q/B/04.flac",
+"current": "/q/B/04.flac",
+"up_next": [
+"/q/B/02.flac",
+"/q/A/05.flac",
+"/q/A/06.flac"
+],
+"queued": [],
+"pos": 1,
+"top": 1,
+"inserted": [
+1
+],
+"context": [
+"/q/A/05.flac",
+"/q/A/06.flac",
+"/q/B/01.flac",
+"/q/B/02.flac"
+],
+"library": [
+"/q/A/01.flac",
+"/q/A/05.flac",
+"/q/A/06.flac",
+"/q/B/01.flac",
+"/q/B/02.flac",
+"/q/B/03.flac",
+"/q/B/04.flac",
+"/q/B/05.flac"
+],
+"disliked": [
+"/q/B/01.flac"
+],
+"order": [
+"/q/A/01.flac",
+"/q/B/04.flac",
+"/q/B/02.flac",
+"/q/A/05.flac",
+"/q/A/06.flac"
+]
+},
+{
+"result": "/q/B/02.flac",
+"current": "/q/B/02.flac",
+"up_next": [
+"/q/A/05.flac",
+"/q/A/06.flac"
+],
+"queued": [],
+"pos": 1,
+"top": 1,
+"inserted": [],
+"context": [
+"/q/A/05.flac",
+"/q/A/06.flac",
+"/q/B/01.flac",
+"/q/B/02.flac"
+],
+"library": [
+"/q/A/01.flac",
+"/q/A/05.flac",
+"/q/A/06.flac",
+"/q/B/01.flac",
+"/q/B/02.flac",
+"/q/B/03.flac",
+"/q/B/05.flac"
+],
+"disliked": [
+"/q/B/01.flac"
+],
+"order": [
+"/q/A/01.flac",
+"/q/B/02.flac",
+"/q/A/05.flac",
+"/q/A/06.flac"
+]
+},
+{
+"result": "/q/A/05.flac",
+"current": "/q/A/05.flac",
+"up_next": [
+"/q/A/06.flac"
+],
+"queued": [],
+"pos": 2,
+"top": 2,
+"inserted": [],
+"context": [
+"/q/A/05.flac",
+"/q/A/06.flac",
+"/q/B/01.flac",
+"/q/B/02.flac"
+],
+"library": [
+"/q/A/01.flac",
+"/q/A/05.flac",
+"/q/A/06.flac",
+"/q/B/01.flac",
+"/q/B/02.flac",
+"/q/B/03.flac",
+"/q/B/05.flac"
+],
+"disliked": [
+"/q/B/01.flac"
+],
+"order": [
+"/q/A/01.flac",
+"/q/B/02.flac",
+"/q/A/05.flac",
+"/q/A/06.flac"
+]
+},
+{
+"result": 6,
+"current": "/q/A/05.flac",
+"up_next": [],
+"queued": [],
+"pos": 2,
+"top": 2,
+"inserted": [],
+"context": [
+"/q/B/02.flac"
+],
+"library": [
+"/q/A/01.flac",
+"/q/A/05.flac",
+"/q/B/02.flac",
+"/q/B/03.flac",
+"/q/B/05.flac"
+],
+"disliked": [],
+"order": [
+"/q/A/01.flac",
+"/q/B/02.flac",
+"/q/A/05.flac"
+]
+},
+{
+"result": "/q/A/05.flac",
+"current": "/q/A/05.flac",
+"up_next": [
+"/q/B/02.flac"
+],
+"queued": [],
+"pos": 2,
+"top": 2,
+"inserted": [],
+"context": [
+"/q/B/02.flac"
+],
+"library": [
+"/q/A/01.flac",
+"/q/A/05.flac",
+"/q/B/02.flac",
+"/q/B/03.flac",
+"/q/B/05.flac"
+],
+"disliked": [],
+"order": [
+"/q/A/01.flac",
+"/q/B/02.flac",
+"/q/A/05.flac",
+"/q/B/02.flac"
+]
+},
+{
+"result": "/q/B/02.flac",
+"current": "/q/B/02.flac",
+"up_next": [],
+"queued": [],
+"pos": 3,
+"top": 3,
+"inserted": [],
+"context": [
+"/q/B/02.flac"
+],
+"library": [
+"/q/A/01.flac",
+"/q/A/05.flac",
+"/q/B/02.flac",
+"/q/B/03.flac",
+"/q/B/05.flac"
+],
+"disliked": [],
+"order": [
+"/q/A/01.flac",
+"/q/B/02.flac",
+"/q/A/05.flac",
+"/q/B/02.flac"
+]
+},
+{
+"result": null,
+"current": "/q/B/02.flac",
+"up_next": [],
+"queued": [],
+"pos": 3,
+"top": 3,
+"inserted": [],
+"context": [
+"/q/B/02.flac"
+],
+"library": [
+"/q/A/01.flac",
+"/q/A/05.flac",
+"/q/B/02.flac",
+"/q/B/03.flac",
+"/q/B/05.flac"
+],
+"disliked": [],
+"order": [
+"/q/A/01.flac",
+"/q/B/02.flac",
+"/q/A/05.flac",
+"/q/B/02.flac"
+]
+},
+{
+"result": 0,
+"current": "/q/B/02.flac",
+"up_next": [],
+"queued": [],
+"pos": 3,
+"top": 3,
+"inserted": [],
+"context": [
+"/q/B/02.flac"
+],
+"library": [
+"/q/A/01.flac",
+"/q/A/05.flac",
+"/q/B/02.flac",
+"/q/B/03.flac",
+"/q/B/05.flac"
+],
+"disliked": [],
+"order": [
+"/q/A/01.flac",
+"/q/B/02.flac",
+"/q/A/05.flac",
+"/q/B/02.flac"
+]
+},
+{
+"result": "/q/B/02.flac",
+"current": "/q/B/02.flac",
+"up_next": [
+"/q/B/05.flac",
+"/q/B/03.flac"
+],
+"queued": [],
+"pos": 3,
+"top": 3,
+"inserted": [],
+"context": [
+"/q/B/02.flac"
+],
+"library": [
+"/q/A/01.flac",
+"/q/A/05.flac",
+"/q/B/02.flac",
+"/q/B/03.flac",
+"/q/B/05.flac"
+],
+"disliked": [],
+"order": [
+"/q/A/01.flac",
+"/q/B/02.flac",
+"/q/A/05.flac",
+"/q/B/02.flac",
+"/q/B/05.flac",
+"/q/B/03.flac"
+]
+},
+{
+"result": "/q/B/05.flac",
+"current": "/q/B/05.flac",
+"up_next": [
+"/q/B/03.flac"
+],
+"queued": [],
+"pos": 4,
+"top": 4,
+"inserted": [],
+"context": [
+"/q/B/02.flac"
+],
+"library": [
+"/q/A/01.flac",
+"/q/A/05.flac",
+"/q/B/02.flac",
+"/q/B/03.flac",
+"/q/B/05.flac"
+],
+"disliked": [],
+"order": [
+"/q/A/01.flac",
+"/q/B/02.flac",
+"/q/A/05.flac",
+"/q/B/02.flac",
+"/q/B/05.flac",
+"/q/B/03.flac"
+]
+},
+{
+"result": "/q/B/03.flac",
+"current": "/q/B/03.flac",
+"up_next": [],
+"queued": [],
+"pos": 5,
+"top": 5,
+"inserted": [],
+"context": [
+"/q/B/02.flac"
+],
+"library": [
+"/q/A/01.flac",
+"/q/A/05.flac",
+"/q/B/02.flac",
+"/q/B/03.flac",
+"/q/B/05.flac"
+],
+"disliked": [],
+"order": [
+"/q/A/01.flac",
+"/q/B/02.flac",
+"/q/A/05.flac",
+"/q/B/02.flac",
+"/q/B/05.flac",
+"/q/B/03.flac"
+]
+},
+{
+"result": "/q/B/05.flac",
+"current": "/q/B/05.flac",
+"up_next": [
+"/q/B/03.flac",
+"/q/B/02.flac"
+],
+"queued": [],
+"pos": 6,
+"top": 6,
+"inserted": [],
+"context": [
+"/q/B/02.flac"
+],
+"library": [
+"/q/A/01.flac",
+"/q/A/05.flac",
+"/q/B/02.flac",
+"/q/B/03.flac",
+"/q/B/05.flac"
+],
+"disliked": [],
+"order": [
+"/q/A/01.flac",
+"/q/B/02.flac",
+"/q/A/05.flac",
+"/q/B/02.flac",
+"/q/B/05.flac",
+"/q/B/03.flac",
+"/q/B/05.flac",
+"/q/B/03.flac",
+"/q/B/02.flac"
+]
+}
+]
+},
+{
+"shuffle": "songs",
+"repeat": "album",
+"seed": 5,
+"disliked": [
+"/q/B/01.flac"
+],
+"start": "/q/A/03.flac",
+"context": [
+"/q/A/01.flac",
+"/q/A/02.flac",
+"/q/A/03.flac",
+"/q/A/04.flac",
+"/q/A/05.flac",
+"/q/A/06.flac",
+"/q/B/01.flac",
+"/q/B/02.flac"
+],
+"steps": [
+{
+"result": "/q/A/06.flac",
+"current": "/q/A/06.flac",
+"up_next": [
+"/q/A/02.flac",
+"/q/A/04.flac",
+"/q/A/01.flac",
+"/q/A/05.flac"
+],
+"queued": [],
+"pos": 1,
+"top": 1,
+"inserted": [],
+"context": [
+"/q/A/01.flac",
+"/q/A/02.flac",
+"/q/A/03.flac",
+"/q/A/04.flac",
+"/q/A/05.flac",
+"/q/A/06.flac",
+"/q/B/01.flac",
+"/q/B/02.flac"
+],
+"library": [
+"/q/A/01.flac",
+"/q/A/02.flac",
+"/q/A/03.flac",
+"/q/A/04.flac",
+"/q/A/05.flac",
+"/q/A/06.flac",
+"/q/B/01.flac",
+"/q/B/02.flac",
+"/q/B/03.flac",
+"/q/B/04.flac",
+"/q/B/05.flac",
+"/q/B/06.flac"
+],
+"disliked": [
+"/q/B/01.flac"
+],
+"order": [
+"/q/A/03.flac",
+"/q/A/06.flac",
+"/q/A/02.flac",
+"/q/A/04.flac",
+"/q/A/01.flac",
+"/q/A/05.flac"
+]
+},
+{
+"result": "/q/A/02.flac",
+"current": "/q/A/02.flac",
+"up_next": [
+"/q/A/04.flac",
+"/q/A/01.flac",
+"/q/A/05.flac"
+],
+"queued": [],
+"pos": 2,
+"top": 2,
+"inserted": [],
+"context": [
+"/q/A/01.flac",
+"/q/A/02.flac",
+"/q/A/03.flac",
+"/q/A/04.flac",
+"/q/A/05.flac",
+"/q/A/06.flac",
+"/q/B/01.flac",
+"/q/B/02.flac"
+],
+"library": [
+"/q/A/01.flac",
+"/q/A/02.flac",
+"/q/A/03.flac",
+"/q/A/04.flac",
+"/q/A/05.flac",
+"/q/A/06.flac",
+"/q/B/01.flac",
+"/q/B/02.flac",
+"/q/B/03.flac",
+"/q/B/04.flac",
+"/q/B/05.flac",
+"/q/B/06.flac"
+],
+"disliked": [
+"/q/B/01.flac"
+],
+"order": [
+"/q/A/03.flac",
+"/q/A/06.flac",
+"/q/A/02.flac",
+"/q/A/04.flac",
+"/q/A/01.flac",
+"/q/A/05.flac"
+]
+},
+{
+"result": "/q/A/02.flac",
+"current": "/q/A/02.flac",
+"up_next": [
+"/q/B/04.flac",
+"/q/A/04.flac",
+"/q/A/01.flac",
+"/q/A/05.flac"
+],
+"queued": [
+"/q/B/04.flac"
+],
+"pos": 2,
+"top": 2,
+"inserted": [],
+"context": [
+"/q/A/01.flac",
+"/q/A/02.flac",
+"/q/A/03.flac",
+"/q/A/04.flac",
+"/q/A/05.flac",
+"/q/A/06.flac",
+"/q/B/01.flac",
+"/q/B/02.flac"
+],
+"library": [
+"/q/A/01.flac",
+"/q/A/02.flac",
+"/q/A/03.flac",
+"/q/A/04.flac",
+"/q/A/05.flac",
+"/q/A/06.flac",
+"/q/B/01.flac",
+"/q/B/02.flac",
+"/q/B/03.flac",
+"/q/B/04.flac",
+"/q/B/05.flac",
+"/q/B/06.flac"
+],
+"disliked": [
+"/q/B/01.flac"
+],
+"order": [
+"/q/A/03.flac",
+"/q/A/06.flac",
+"/q/A/02.flac",
+"/q/A/04.flac",
+"/q/A/01.flac",
+"/q/A/05.flac"
+]
+},
+{
+"result": "/q/A/02.flac",
+"current": "/q/A/02.flac",
+"up_next": [
+"/q/B/04.flac",
+"/q/A/04.flac",
+"/q/A/04.flac",
+"/q/A/01.flac",
+"/q/A/05.flac"
+],
+"queued": [
+"/q/B/04.flac",
+"/q/A/04.flac"
+],
+"pos": 2,
+"top": 2,
+"inserted": [],
+"context": [
+"/q/A/01.flac",
+"/q/A/02.flac",
+"/q/A/03.flac",
+"/q/A/04.flac",
+"/q/A/05.flac",
+"/q/A/06.flac",
+"/q/B/01.flac",
+"/q/B/02.flac"
+],
+"library": [
+"/q/A/01.flac",
+"/q/A/02.flac",
+"/q/A/03.flac",
+"/q/A/04.flac",
+"/q/A/05.flac",
+"/q/A/06.flac",
+"/q/B/01.flac",
+"/q/B/02.flac",
+"/q/B/03.flac",
+"/q/B/04.flac",
+"/q/B/05.flac",
+"/q/B/06.flac"
+],
+"disliked": [
+"/q/B/01.flac"
+],
+"order": [
+"/q/A/03.flac",
+"/q/A/06.flac",
+"/q/A/02.flac",
+"/q/A/04.flac",
+"/q/A/01.flac",
+"/q/A/05.flac"
+]
+},
+{
+"result": 5,
+"current": "/q/A/02.flac",
+"up_next": [
+"/q/B/04.flac",
+"/q/A/01.flac",
+"/q/A/05.flac"
+],
+"queued": [
+"/q/B/04.flac"
+],
+"pos": 2,
+"top": 2,
+"inserted": [],
+"context": [
+"/q/A/01.flac",
+"/q/A/02.flac",
+"/q/A/03.flac",
+"/q/A/05.flac",
+"/q/A/06.flac",
+"/q/B/01.flac",
+"/q/B/02.flac"
+],
+"library": [
+"/q/A/01.flac",
+"/q/A/02.flac",
+"/q/A/03.flac",
+"/q/A/05.flac",
+"/q/A/06.flac",
+"/q/B/01.flac",
+"/q/B/02.flac",
+"/q/B/03.flac",
+"/q/B/04.flac",
+"/q/B/05.flac"
+],
+"disliked": [
+"/q/B/01.flac"
+],
+"order": [
+"/q/A/03.flac",
+"/q/A/06.flac",
+"/q/A/02.flac",
+"/q/A/01.flac",
+"/q/A/05.flac"
+]
+},
+{
+"result": "/q/B/04.flac",
+"current": "/q/B/04.flac",
+"up_next": [
+"/q/A/01.flac",
+"/q/A/05.flac"
+],
+"queued": [],
+"pos": 3,
+"top": 3,
+"inserted": [
+3
+],
+"context": [
+"/q/A/01.flac",
+"/q/A/02.flac",
+"/q/A/03.flac",
+"/q/A/05.flac",
+"/q/A/06.flac",
+"/q/B/01.flac",
+"/q/B/02.flac"
+],
+"library": [
+"/q/A/01.flac",
+"/q/A/02.flac",
+"/q/A/03.flac",
+"/q/A/05.flac",
+"/q/A/06.flac",
+"/q/B/01.flac",
+"/q/B/02.flac",
+"/q/B/03.flac",
+"/q/B/04.flac",
+"/q/B/05.flac"
+],
+"disliked": [
+"/q/B/01.flac"
+],
+"order": [
+"/q/A/03.flac",
+"/q/A/06.flac",
+"/q/A/02.flac",
+"/q/B/04.flac",
+"/q/A/01.flac",
+"/q/A/05.flac"
+]
+},
+{
+"result": "/q/A/02.flac",
+"current": "/q/A/02.flac",
+"up_next": [
+"/q/B/04.flac",
+"/q/A/01.flac",
+"/q/A/05.flac"
+],
+"queued": [],
+"pos": 2,
+"top": 3,
+"inserted": [
+3
+],
+"context": [
+"/q/A/01.flac",
+"/q/A/02.flac",
+"/q/A/03.flac",
+"/q/A/05.flac",
+"/q/A/06.flac",
+"/q/B/01.flac",
+"/q/B/02.flac"
+],
+"library": [
+"/q/A/01.flac",
+"/q/A/02.flac",
+"/q/A/03.flac",
+"/q/A/05.flac",
+"/q/A/06.flac",
+"/q/B/01.flac",
+"/q/B/02.flac",
+"/q/B/03.flac",
+"/q/B/04.flac",
+"/q/B/05.flac"
+],
+"disliked": [
+"/q/B/01.flac"
+],
+"order": [
+"/q/A/03.flac",
+"/q/A/06.flac",
+"/q/A/02.flac",
+"/q/B/04.flac",
+"/q/A/01.flac",
+"/q/A/05.flac"
+]
+},
+{
+"result": "/q/A/06.flac",
+"current": "/q/A/06.flac",
+"up_next": [
+"/q/A/02.flac",
+"/q/B/04.flac",
+"/q/A/01.flac",
+"/q/A/05.flac"
+],
+"queued": [],
+"pos": 1,
+"top": 3,
+"inserted": [
+3
+],
+"context": [
+"/q/A/01.flac",
+"/q/A/02.flac",
+"/q/A/03.flac",
+"/q/A/05.flac",
+"/q/A/06.flac",
+"/q/B/01.flac",
+"/q/B/02.flac"
+],
+"library": [
+"/q/A/01.flac",
+"/q/A/02.flac",
+"/q/A/03.flac",
+"/q/A/05.flac",
+"/q/A/06.flac",
+"/q/B/01.flac",
+"/q/B/02.flac",
+"/q/B/03.flac",
+"/q/B/04.flac",
+"/q/B/05.flac"
+],
+"disliked": [
+"/q/B/01.flac"
+],
+"order": [
+"/q/A/03.flac",
+"/q/A/06.flac",
+"/q/A/02.flac",
+"/q/B/04.flac",
+"/q/A/01.flac",
+"/q/A/05.flac"
+]
+},
+{
+"result": 3,
+"current": "/q/A/06.flac",
+"up_next": [
+"/q/B/04.flac",
+"/q/A/01.flac",
+"/q/A/05.flac"
+],
+"queued": [],
+"pos": 1,
+"top": 2,
+"inserted": [
+2
+],
+"context": [
+"/q/A/01.flac",
+"/q/A/03.flac",
+"/q/A/05.flac",
+"/q/A/06.flac",
+"/q/B/01.flac",
+"/q/B/02.flac"
+],
+"library": [
+"/q/A/01.flac",
+"/q/A/03.flac",
+"/q/A/05.flac",
+"/q/A/06.flac",
+"/q/B/01.flac",
+"/q/B/02.flac",
+"/q/B/03.flac",
+"/q/B/04.flac",
+"/q/B/05.flac"
+],
+"disliked": [
+"/q/B/01.flac"
+],
+"order": [
+"/q/A/03.flac",
+"/q/A/06.flac",
+"/q/B/04.flac",
+"/q/A/01.flac",
+"/q/A/05.flac"
+]
+},
+{
+"result": 6,
+"current": "/q/A/06.flac",
+"up_next": [
+"/q/B/04.flac",
+"/q/A/05.flac"
+],
+"queued": [],
+"pos": 0,
+"top": 1,
+"inserted": [
+1
+],
+"context": [
+"/q/A/05.flac",
+"/q/A/06.flac",
+"/q/B/01.flac",
+"/q/B/02.flac"
+],
+"library": [
+"/q/A/05.flac",
+"/q/A/06.flac",
+"/q/B/01.flac",
+"/q/B/02.flac",
+"/q/B/03.flac",
+"/q/B/04.flac",
+"/q/B/05.flac"
+],
+"disliked": [
+"/q/B/01.flac"
+],
+"order": [
+"/q/A/06.flac",
+"/q/B/04.flac",
+"/q/A/05.flac"
+]
+},
+{
+"result": "/q/B/04.flac",
+"current": "/q/B/04.flac",
+"up_next": [
+"/q/A/05.flac"
+],
+"queued": [],
+"pos": 1,
+"top": 1,
+"inserted": [
+1
+],
+"context": [
+"/q/A/05.flac",
+"/q/A/06.flac",
+"/q/B/01.flac",
+"/q/B/02.flac"
+],
+"library": [
+"/q/A/05.flac",
+"/q/A/06.flac",
+"/q/B/01.flac",
+"/q/B/02.flac",
+"/q/B/03.flac",
+"/q/B/04.flac",
+"/q/B/05.flac"
+],
+"disliked": [
+"/q/B/01.flac"
+],
+"order": [
+"/q/A/06.flac",
+"/q/B/04.flac",
+"/q/A/05.flac"
+]
+},
+{
+"result": "/q/A/05.flac",
+"current": "/q/A/05.flac",
+"up_next": [],
+"queued": [],
+"pos": 1,
+"top": 1,
+"inserted": [],
+"context": [
+"/q/A/05.flac",
+"/q/A/06.flac",
+"/q/B/01.flac",
+"/q/B/02.flac"
+],
+"library": [
+"/q/A/05.flac",
+"/q/A/06.flac",
+"/q/B/01.flac",
+"/q/B/02.flac",
+"/q/B/03.flac",
+"/q/B/05.flac"
+],
+"disliked": [
+"/q/B/01.flac"
+],
+"order": [
+"/q/A/06.flac",
+"/q/A/05.flac"
+]
+},
+{
+"result": "/q/A/05.flac",
+"current": "/q/A/05.flac",
+"up_next": [
+"/q/A/06.flac"
+],
+"queued": [],
+"pos": 2,
+"top": 2,
+"inserted": [],
+"context": [
+"/q/A/05.flac",
+"/q/A/06.flac",
+"/q/B/01.flac",
+"/q/B/02.flac"
+],
+"library": [
+"/q/A/05.flac",
+"/q/A/06.flac",
+"/q/B/01.flac",
+"/q/B/02.flac",
+"/q/B/03.flac",
+"/q/B/05.flac"
+],
+"disliked": [
+"/q/B/01.flac"
+],
+"order": [
+"/q/A/06.flac",
+"/q/A/05.flac",
+"/q/A/05.flac",
+"/q/A/06.flac"
+]
+},
+{
+"result": 8,
+"current": "/q/A/05.flac",
+"up_next": [],
+"queued": [],
+"pos": 0,
+"top": 0,
+"inserted": [],
+"context": [
+"/q/B/02.flac"
+],
+"library": [
+"/q/A/05.flac",
+"/q/B/02.flac",
+"/q/B/03.flac",
+"/q/B/05.flac"
+],
+"disliked": [],
+"order": [
+"/q/A/05.flac"
+]
+},
+{
+"result": "/q/A/05.flac",
+"current": "/q/A/05.flac",
+"up_next": [],
+"queued": [],
+"pos": 0,
+"top": 0,
+"inserted": [],
+"context": [
+"/q/B/02.flac"
+],
+"library": [
+"/q/A/05.flac",
+"/q/B/02.flac",
+"/q/B/03.flac",
+"/q/B/05.flac"
+],
+"disliked": [],
+"order": [
+"/q/A/05.flac"
+]
+},
+{
+"result": "/q/A/05.flac",
+"current": "/q/A/05.flac",
+"up_next": [],
+"queued": [],
+"pos": 1,
+"top": 1,
+"inserted": [],
+"context": [
+"/q/B/02.flac"
+],
+"library": [
+"/q/A/05.flac",
+"/q/B/02.flac",
+"/q/B/03.flac",
+"/q/B/05.flac"
+],
+"disliked": [],
+"order": [
+"/q/A/05.flac",
+"/q/A/05.flac"
+]
+},
+{
+"result": "/q/A/05.flac",
+"current": "/q/A/05.flac",
+"up_next": [],
+"queued": [],
+"pos": 2,
+"top": 2,
+"inserted": [],
+"context": [
+"/q/B/02.flac"
+],
+"library": [
+"/q/A/05.flac",
+"/q/B/02.flac",
+"/q/B/03.flac",
+"/q/B/05.flac"
+],
+"disliked": [],
+"order": [
+"/q/A/05.flac",
+"/q/A/05.flac",
+"/q/A/05.flac"
+]
+},
+{
+"result": 0,
+"current": "/q/A/05.flac",
+"up_next": [],
+"queued": [],
+"pos": 2,
+"top": 2,
+"inserted": [],
+"context": [
+"/q/B/02.flac"
+],
+"library": [
+"/q/A/05.flac",
+"/q/B/02.flac",
+"/q/B/03.flac",
+"/q/B/05.flac"
+],
+"disliked": [],
+"order": [
+"/q/A/05.flac",
+"/q/A/05.flac",
+"/q/A/05.flac"
+]
+},
+{
+"result": "/q/A/05.flac",
+"current": "/q/A/05.flac",
+"up_next": [],
+"queued": [],
+"pos": 2,
+"top": 2,
+"inserted": [],
+"context": [
+"/q/B/02.flac"
+],
+"library": [
+"/q/A/05.flac",
+"/q/B/02.flac",
+"/q/B/03.flac",
+"/q/B/05.flac"
+],
+"disliked": [],
+"order": [
+"/q/A/05.flac",
+"/q/A/05.flac",
+"/q/A/05.flac"
+]
+},
+{
+"result": "/q/A/05.flac",
+"current": "/q/A/05.flac",
+"up_next": [],
+"queued": [],
+"pos": 3,
+"top": 3,
+"inserted": [],
+"context": [
+"/q/B/02.flac"
+],
+"library": [
+"/q/A/05.flac",
+"/q/B/02.flac",
+"/q/B/03.flac",
+"/q/B/05.flac"
+],
+"disliked": [],
+"order": [
+"/q/A/05.flac",
+"/q/A/05.flac",
+"/q/A/05.flac",
+"/q/A/05.flac"
+]
+},
+{
+"result": "/q/A/05.flac",
+"current": "/q/A/05.flac",
+"up_next": [],
+"queued": [],
+"pos": 4,
+"top": 4,
+"inserted": [],
+"context": [
+"/q/B/02.flac"
+],
+"library": [
+"/q/A/05.flac",
+"/q/B/02.flac",
+"/q/B/03.flac",
+"/q/B/05.flac"
+],
+"disliked": [],
+"order": [
+"/q/A/05.flac",
+"/q/A/05.flac",
+"/q/A/05.flac",
+"/q/A/05.flac",
+"/q/A/05.flac"
+]
+},
+{
+"result": "/q/A/05.flac",
+"current": "/q/A/05.flac",
+"up_next": [],
+"queued": [],
+"pos": 5,
+"top": 5,
+"inserted": [],
+"context": [
+"/q/B/02.flac"
+],
+"library": [
+"/q/A/05.flac",
+"/q/B/02.flac",
+"/q/B/03.flac",
+"/q/B/05.flac"
+],
+"disliked": [],
+"order": [
+"/q/A/05.flac",
+"/q/A/05.flac",
+"/q/A/05.flac",
+"/q/A/05.flac",
+"/q/A/05.flac",
+"/q/A/05.flac"
+]
+}
+]
+},
+{
+"shuffle": "library",
+"repeat": "off",
+"seed": 5,
+"disliked": [
+"/q/B/01.flac"
+],
+"start": "/q/A/03.flac",
+"context": [
+"/q/A/01.flac",
+"/q/A/02.flac",
+"/q/A/03.flac",
+"/q/A/04.flac",
+"/q/A/05.flac",
+"/q/A/06.flac",
+"/q/B/01.flac",
+"/q/B/02.flac"
+],
+"steps": [
+{
+"result": "/q/A/05.flac",
+"current": "/q/A/05.flac",
+"up_next": [
+"/q/B/03.flac",
+"/q/A/01.flac",
+"/q/A/06.flac",
+"/q/B/02.flac",
+"/q/A/02.flac",
+"/q/A/04.flac",
+"/q/B/06.flac",
+"/q/B/04.flac",
+"/q/B/05.flac"
+],
+"queued": [],
+"pos": 1,
+"top": 1,
+"inserted": [],
+"context": [
+"/q/A/01.flac",
+"/q/A/02.flac",
+"/q/A/03.flac",
+"/q/A/04.flac",
+"/q/A/05.flac",
+"/q/A/06.flac",
+"/q/B/01.flac",
+"/q/B/02.flac"
+],
+"library": [
+"/q/A/01.flac",
+"/q/A/02.flac",
+"/q/A/03.flac",
+"/q/A/04.flac",
+"/q/A/05.flac",
+"/q/A/06.flac",
+"/q/B/01.flac",
+"/q/B/02.flac",
+"/q/B/03.flac",
+"/q/B/04.flac",
+"/q/B/05.flac",
+"/q/B/06.flac"
+],
+"disliked": [
+"/q/B/01.flac"
+],
+"order": [
+"/q/A/03.flac",
+"/q/A/05.flac",
+"/q/B/03.flac",
+"/q/A/01.flac",
+"/q/A/06.flac",
+"/q/B/02.flac",
+"/q/A/02.flac",
+"/q/A/04.flac",
+"/q/B/06.flac",
+"/q/B/04.flac",
+"/q/B/05.flac"
+]
+},
+{
+"result": "/q/B/03.flac",
+"current": "/q/B/03.flac",
+"up_next": [
+"/q/A/01.flac",
+"/q/A/06.flac",
+"/q/B/02.flac",
+"/q/A/02.flac",
+"/q/A/04.flac",
+"/q/B/06.flac",
+"/q/B/04.flac",
+"/q/B/05.flac"
+],
+"queued": [],
+"pos": 2,
+"top": 2,
+"inserted": [],
+"context": [
+"/q/A/01.flac",
+"/q/A/02.flac",
+"/q/A/03.flac",
+"/q/A/04.flac",
+"/q/A/05.flac",
+"/q/A/06.flac",
+"/q/B/01.flac",
+"/q/B/02.flac"
+],
+"library": [
+"/q/A/01.flac",
+"/q/A/02.flac",
+"/q/A/03.flac",
+"/q/A/04.flac",
+"/q/A/05.flac",
+"/q/A/06.flac",
+"/q/B/01.flac",
+"/q/B/02.flac",
+"/q/B/03.flac",
+"/q/B/04.flac",
+"/q/B/05.flac",
+"/q/B/06.flac"
+],
+"disliked": [
+"/q/B/01.flac"
+],
+"order": [
+"/q/A/03.flac",
+"/q/A/05.flac",
+"/q/B/03.flac",
+"/q/A/01.flac",
+"/q/A/06.flac",
+"/q/B/02.flac",
+"/q/A/02.flac",
+"/q/A/04.flac",
+"/q/B/06.flac",
+"/q/B/04.flac",
+"/q/B/05.flac"
+]
+},
+{
+"result": "/q/B/03.flac",
+"current": "/q/B/03.flac",
+"up_next": [
+"/q/B/04.flac",
+"/q/A/01.flac",
+"/q/A/06.flac",
+"/q/B/02.flac",
+"/q/A/02.flac",
+"/q/A/04.flac",
+"/q/B/06.flac",
+"/q/B/04.flac",
+"/q/B/05.flac"
+],
+"queued": [
+"/q/B/04.flac"
+],
+"pos": 2,
+"top": 2,
+"inserted": [],
+"context": [
+"/q/A/01.flac",
+"/q/A/02.flac",
+"/q/A/03.flac",
+"/q/A/04.flac",
+"/q/A/05.flac",
+"/q/A/06.flac",
+"/q/B/01.flac",
+"/q/B/02.flac"
+],
+"library": [
+"/q/A/01.flac",
+"/q/A/02.flac",
+"/q/A/03.flac",
+"/q/A/04.flac",
+"/q/A/05.flac",
+"/q/A/06.flac",
+"/q/B/01.flac",
+"/q/B/02.flac",
+"/q/B/03.flac",
+"/q/B/04.flac",
+"/q/B/05.flac",
+"/q/B/06.flac"
+],
+"disliked": [
+"/q/B/01.flac"
+],
+"order": [
+"/q/A/03.flac",
+"/q/A/05.flac",
+"/q/B/03.flac",
+"/q/A/01.flac",
+"/q/A/06.flac",
+"/q/B/02.flac",
+"/q/A/02.flac",
+"/q/A/04.flac",
+"/q/B/06.flac",
+"/q/B/04.flac",
+"/q/B/05.flac"
+]
+},
+{
+"result": "/q/B/03.flac",
+"current": "/q/B/03.flac",
+"up_next": [
+"/q/B/04.flac",
+"/q/A/04.flac",
+"/q/A/01.flac",
+"/q/A/06.flac",
+"/q/B/02.flac",
+"/q/A/02.flac",
+"/q/A/04.flac",
+"/q/B/06.flac",
+"/q/B/04.flac",
+"/q/B/05.flac"
+],
+"queued": [
+"/q/B/04.flac",
+"/q/A/04.flac"
+],
+"pos": 2,
+"top": 2,
+"inserted": [],
+"context": [
+"/q/A/01.flac",
+"/q/A/02.flac",
+"/q/A/03.flac",
+"/q/A/04.flac",
+"/q/A/05.flac",
+"/q/A/06.flac",
+"/q/B/01.flac",
+"/q/B/02.flac"
+],
+"library": [
+"/q/A/01.flac",
+"/q/A/02.flac",
+"/q/A/03.flac",
+"/q/A/04.flac",
+"/q/A/05.flac",
+"/q/A/06.flac",
+"/q/B/01.flac",
+"/q/B/02.flac",
+"/q/B/03.flac",
+"/q/B/04.flac",
+"/q/B/05.flac",
+"/q/B/06.flac"
+],
+"disliked": [
+"/q/B/01.flac"
+],
+"order": [
+"/q/A/03.flac",
+"/q/A/05.flac",
+"/q/B/03.flac",
+"/q/A/01.flac",
+"/q/A/06.flac",
+"/q/B/02.flac",
+"/q/A/02.flac",
+"/q/A/04.flac",
+"/q/B/06.flac",
+"/q/B/04.flac",
+"/q/B/05.flac"
+]
+},
+{
+"result": 6,
+"current": "/q/B/03.flac",
+"up_next": [
+"/q/B/04.flac",
+"/q/A/01.flac",
+"/q/A/06.flac",
+"/q/B/02.flac",
+"/q/A/02.flac",
+"/q/B/04.flac",
+"/q/B/05.flac"
+],
+"queued": [
+"/q/B/04.flac"
+],
+"pos": 2,
+"top": 2,
+"inserted": [],
+"context": [
+"/q/A/01.flac",
+"/q/A/02.flac",
+"/q/A/03.flac",
+"/q/A/05.flac",
+"/q/A/06.flac",
+"/q/B/01.flac",
+"/q/B/02.flac"
+],
+"library": [
+"/q/A/01.flac",
+"/q/A/02.flac",
+"/q/A/03.flac",
+"/q/A/05.flac",
+"/q/A/06.flac",
+"/q/B/01.flac",
+"/q/B/02.flac",
+"/q/B/03.flac",
+"/q/B/04.flac",
+"/q/B/05.flac"
+],
+"disliked": [
+"/q/B/01.flac"
+],
+"order": [
+"/q/A/03.flac",
+"/q/A/05.flac",
+"/q/B/03.flac",
+"/q/A/01.flac",
+"/q/A/06.flac",
+"/q/B/02.flac",
+"/q/A/02.flac",
+"/q/B/04.flac",
+"/q/B/05.flac"
+]
+},
+{
+"result": "/q/B/04.flac",
+"current": "/q/B/04.flac",
+"up_next": [
+"/q/A/01.flac",
+"/q/A/06.flac",
+"/q/B/02.flac",
+"/q/A/02.flac",
+"/q/B/04.flac",
+"/q/B/05.flac"
+],
+"queued": [],
+"pos": 3,
+"top": 3,
+"inserted": [
+3
+],
+"context": [
+"/q/A/01.flac",
+"/q/A/02.flac",
+"/q/A/03.flac",
+"/q/A/05.flac",
+"/q/A/06.flac",
+"/q/B/01.flac",
+"/q/B/02.flac"
+],
+"library": [
+"/q/A/01.flac",
+"/q/A/02.flac",
+"/q/A/03.flac",
+"/q/A/05.flac",
+"/q/A/06.flac",
+"/q/B/01.flac",
+"/q/B/02.flac",
+"/q/B/03.flac",
+"/q/B/04.flac",
+"/q/B/05.flac"
+],
+"disliked": [
+"/q/B/01.flac"
+],
+"order": [
+"/q/A/03.flac",
+"/q/A/05.flac",
+"/q/B/03.flac",
+"/q/B/04.flac",
+"/q/A/01.flac",
+"/q/A/06.flac",
+"/q/B/02.flac",
+"/q/A/02.flac",
+"/q/B/04.flac",
+"/q/B/05.flac"
+]
+},
+{
+"result": "/q/B/03.flac",
+"current": "/q/B/03.flac",
+"up_next": [
+"/q/B/04.flac",
+"/q/A/01.flac",
+"/q/A/06.flac",
+"/q/B/02.flac",
+"/q/A/02.flac",
+"/q/B/04.flac",
+"/q/B/05.flac"
+],
+"queued": [],
+"pos": 2,
+"top": 3,
+"inserted": [
+3
+],
+"context": [
+"/q/A/01.flac",
+"/q/A/02.flac",
+"/q/A/03.flac",
+"/q/A/05.flac",
+"/q/A/06.flac",
+"/q/B/01.flac",
+"/q/B/02.flac"
+],
+"library": [
+"/q/A/01.flac",
+"/q/A/02.flac",
+"/q/A/03.flac",
+"/q/A/05.flac",
+"/q/A/06.flac",
+"/q/B/01.flac",
+"/q/B/02.flac",
+"/q/B/03.flac",
+"/q/B/04.flac",
+"/q/B/05.flac"
+],
+"disliked": [
+"/q/B/01.flac"
+],
+"order": [
+"/q/A/03.flac",
+"/q/A/05.flac",
+"/q/B/03.flac",
+"/q/B/04.flac",
+"/q/A/01.flac",
+"/q/A/06.flac",
+"/q/B/02.flac",
+"/q/A/02.flac",
+"/q/B/04.flac",
+"/q/B/05.flac"
+]
+},
+{
+"result": "/q/A/05.flac",
+"current": "/q/A/05.flac",
+"up_next": [
+"/q/B/03.flac",
+"/q/B/04.flac",
+"/q/A/01.flac",
+"/q/A/06.flac",
+"/q/B/02.flac",
+"/q/A/02.flac",
+"/q/B/04.flac",
+"/q/B/05.flac"
+],
+"queued": [],
+"pos": 1,
+"top": 3,
+"inserted": [
+3
+],
+"context": [
+"/q/A/01.flac",
+"/q/A/02.flac",
+"/q/A/03.flac",
+"/q/A/05.flac",
+"/q/A/06.flac",
+"/q/B/01.flac",
+"/q/B/02.flac"
+],
+"library": [
+"/q/A/01.flac",
+"/q/A/02.flac",
+"/q/A/03.flac",
+"/q/A/05.flac",
+"/q/A/06.flac",
+"/q/B/01.flac",
+"/q/B/02.flac",
+"/q/B/03.flac",
+"/q/B/04.flac",
+"/q/B/05.flac"
+],
+"disliked": [
+"/q/B/01.flac"
+],
+"order": [
+"/q/A/03.flac",
+"/q/A/05.flac",
+"/q/B/03.flac",
+"/q/B/04.flac",
+"/q/A/01.flac",
+"/q/A/06.flac",
+"/q/B/02.flac",
+"/q/A/02.flac",
+"/q/B/04.flac",
+"/q/B/05.flac"
+]
+},
+{
+"result": 3,
+"current": "/q/A/05.flac",
+"up_next": [
+"/q/B/03.flac",
+"/q/B/04.flac",
+"/q/A/01.flac",
+"/q/A/06.flac",
+"/q/B/02.flac",
+"/q/B/04.flac",
+"/q/B/05.flac"
+],
+"queued": [],
+"pos": 1,
+"top": 3,
+"inserted": [
+3
+],
+"context": [
+"/q/A/01.flac",
+"/q/A/03.flac",
+"/q/A/05.flac",
+"/q/A/06.flac",
+"/q/B/01.flac",
+"/q/B/02.flac"
+],
+"library": [
+"/q/A/01.flac",
+"/q/A/03.flac",
+"/q/A/05.flac",
+"/q/A/06.flac",
+"/q/B/01.flac",
+"/q/B/02.flac",
+"/q/B/03.flac",
+"/q/B/04.flac",
+"/q/B/05.flac"
+],
+"disliked": [
+"/q/B/01.flac"
+],
+"order": [
+"/q/A/03.flac",
+"/q/A/05.flac",
+"/q/B/03.flac",
+"/q/B/04.flac",
+"/q/A/01.flac",
+"/q/A/06.flac",
+"/q/B/02.flac",
+"/q/B/04.flac",
+"/q/B/05.flac"
+]
+},
+{
+"result": 6,
+"current": "/q/A/05.flac",
+"up_next": [
+"/q/B/03.flac",
+"/q/B/04.flac",
+"/q/A/06.flac",
+"/q/B/02.flac",
+"/q/B/04.flac",
+"/q/B/05.flac"
+],
+"queued": [],
+"pos": 0,
+"top": 2,
+"inserted": [
+2
+],
+"context": [
+"/q/A/05.flac",
+"/q/A/06.flac",
+"/q/B/01.flac",
+"/q/B/02.flac"
+],
+"library": [
+"/q/A/05.flac",
+"/q/A/06.flac",
+"/q/B/01.flac",
+"/q/B/02.flac",
+"/q/B/03.flac",
+"/q/B/04.flac",
+"/q/B/05.flac"
+],
+"disliked": [
+"/q/B/01.flac"
+],
+"order": [
+"/q/A/05.flac",
+"/q/B/03.flac",
+"/q/B/04.flac",
+"/q/A/06.flac",
+"/q/B/02.flac",
+"/q/B/04.flac",
+"/q/B/05.flac"
+]
+},
+{
+"result": "/q/B/03.flac",
+"current": "/q/B/03.flac",
+"up_next": [
+"/q/B/04.flac",
+"/q/A/06.flac",
+"/q/B/02.flac",
+"/q/B/04.flac",
+"/q/B/05.flac"
+],
+"queued": [],
+"pos": 1,
+"top": 2,
+"inserted": [
+2
+],
+"context": [
+"/q/A/05.flac",
+"/q/A/06.flac",
+"/q/B/01.flac",
+"/q/B/02.flac"
+],
+"library": [
+"/q/A/05.flac",
+"/q/A/06.flac",
+"/q/B/01.flac",
+"/q/B/02.flac",
+"/q/B/03.flac",
+"/q/B/04.flac",
+"/q/B/05.flac"
+],
+"disliked": [
+"/q/B/01.flac"
+],
+"order": [
+"/q/A/05.flac",
+"/q/B/03.flac",
+"/q/B/04.flac",
+"/q/A/06.flac",
+"/q/B/02.flac",
+"/q/B/04.flac",
+"/q/B/05.flac"
+]
+},
+{
+"result": "/q/B/04.flac",
+"current": "/q/B/04.flac",
+"up_next": [
+"/q/A/06.flac",
+"/q/B/02.flac",
+"/q/B/04.flac",
+"/q/B/05.flac"
+],
+"queued": [],
+"pos": 1,
+"top": 1,
+"inserted": [
+1
+],
+"context": [
+"/q/A/05.flac",
+"/q/A/06.flac",
+"/q/B/01.flac",
+"/q/B/02.flac"
+],
+"library": [
+"/q/A/05.flac",
+"/q/A/06.flac",
+"/q/B/01.flac",
+"/q/B/02.flac",
+"/q/B/04.flac",
+"/q/B/05.flac"
+],
+"disliked": [
+"/q/B/01.flac"
+],
+"order": [
+"/q/A/05.flac",
+"/q/B/04.flac",
+"/q/A/06.flac",
+"/q/B/02.flac",
+"/q/B/04.flac",
+"/q/B/05.flac"
+]
+},
+{
+"result": "/q/A/06.flac",
+"current": "/q/A/06.flac",
+"up_next": [
+"/q/B/02.flac",
+"/q/B/04.flac",
+"/q/B/05.flac"
+],
+"queued": [],
+"pos": 2,
+"top": 2,
+"inserted": [
+1
+],
+"context": [
+"/q/A/05.flac",
+"/q/A/06.flac",
+"/q/B/01.flac",
+"/q/B/02.flac"
+],
+"library": [
+"/q/A/05.flac",
+"/q/A/06.flac",
+"/q/B/01.flac",
+"/q/B/02.flac",
+"/q/B/04.flac",
+"/q/B/05.flac"
+],
+"disliked": [
+"/q/B/01.flac"
+],
+"order": [
+"/q/A/05.flac",
+"/q/B/04.flac",
+"/q/A/06.flac",
+"/q/B/02.flac",
+"/q/B/04.flac",
+"/q/B/05.flac"
+]
+},
+{
+"result": 6,
+"current": "/q/A/06.flac",
+"up_next": [
+"/q/B/02.flac",
+"/q/B/04.flac",
+"/q/B/05.flac"
+],
+"queued": [],
+"pos": 1,
+"top": 1,
+"inserted": [
+0
+],
+"context": [
+"/q/B/02.flac"
+],
+"library": [
+"/q/A/06.flac",
+"/q/B/02.flac",
+"/q/B/04.flac",
+"/q/B/05.flac"
+],
+"disliked": [],
+"order": [
+"/q/B/04.flac",
+"/q/A/06.flac",
+"/q/B/02.flac",
+"/q/B/04.flac",
+"/q/B/05.flac"
+]
+},
+{
+"result": "/q/A/06.flac",
+"current": "/q/A/06.flac",
+"up_next": [
+"/q/B/02.flac"
+],
+"queued": [],
+"pos": 1,
+"top": 1,
+"inserted": [
+0
+],
+"context": [
+"/q/B/02.flac"
+],
+"library": [
+"/q/A/06.flac",
+"/q/B/02.flac",
+"/q/B/04.flac",
+"/q/B/05.flac"
+],
+"disliked": [],
+"order": [
+"/q/B/04.flac",
+"/q/A/06.flac",
+"/q/B/02.flac"
+]
+},
+{
+"result": "/q/B/02.flac",
+"current": "/q/B/02.flac",
+"up_next": [],
+"queued": [],
+"pos": 2,
+"top": 2,
+"inserted": [
+0
+],
+"context": [
+"/q/B/02.flac"
+],
+"library": [
+"/q/A/06.flac",
+"/q/B/02.flac",
+"/q/B/04.flac",
+"/q/B/05.flac"
+],
+"disliked": [],
+"order": [
+"/q/B/04.flac",
+"/q/A/06.flac",
+"/q/B/02.flac"
+]
+},
+{
+"result": null,
+"current": "/q/B/02.flac",
+"up_next": [],
+"queued": [],
+"pos": 2,
+"top": 2,
+"inserted": [
+0
+],
+"context": [
+"/q/B/02.flac"
+],
+"library": [
+"/q/A/06.flac",
+"/q/B/02.flac",
+"/q/B/04.flac",
+"/q/B/05.flac"
+],
+"disliked": [],
+"order": [
+"/q/B/04.flac",
+"/q/A/06.flac",
+"/q/B/02.flac"
+]
+},
+{
+"result": 0,
+"current": "/q/B/02.flac",
+"up_next": [],
+"queued": [],
+"pos": 2,
+"top": 2,
+"inserted": [
+0
+],
+"context": [
+"/q/B/02.flac"
+],
+"library": [
+"/q/A/06.flac",
+"/q/B/02.flac",
+"/q/B/04.flac",
+"/q/B/05.flac"
+],
+"disliked": [],
+"order": [
+"/q/B/04.flac",
+"/q/A/06.flac",
+"/q/B/02.flac"
+]
+},
+{
+"result": "/q/B/02.flac",
+"current": "/q/B/02.flac",
+"up_next": [
+"/q/B/04.flac",
+"/q/B/05.flac"
+],
+"queued": [],
+"pos": 2,
+"top": 2,
+"inserted": [
+0
+],
+"context": [
+"/q/B/02.flac"
+],
+"library": [
+"/q/A/06.flac",
+"/q/B/02.flac",
+"/q/B/04.flac",
+"/q/B/05.flac"
+],
+"disliked": [],
+"order": [
+"/q/B/04.flac",
+"/q/A/06.flac",
+"/q/B/02.flac",
+"/q/B/04.flac",
+"/q/B/05.flac"
+]
+},
+{
+"result": "/q/B/04.flac",
+"current": "/q/B/04.flac",
+"up_next": [
+"/q/B/05.flac"
+],
+"queued": [],
+"pos": 3,
+"top": 3,
+"inserted": [
+0
+],
+"context": [
+"/q/B/02.flac"
+],
+"library": [
+"/q/A/06.flac",
+"/q/B/02.flac",
+"/q/B/04.flac",
+"/q/B/05.flac"
+],
+"disliked": [],
+"order": [
+"/q/B/04.flac",
+"/q/A/06.flac",
+"/q/B/02.flac",
+"/q/B/04.flac",
+"/q/B/05.flac"
+]
+},
+{
+"result": "/q/B/05.flac",
+"current": "/q/B/05.flac",
+"up_next": [],
+"queued": [],
+"pos": 4,
+"top": 4,
+"inserted": [
+0
+],
+"context": [
+"/q/B/02.flac"
+],
+"library": [
+"/q/A/06.flac",
+"/q/B/02.flac",
+"/q/B/04.flac",
+"/q/B/05.flac"
+],
+"disliked": [],
+"order": [
+"/q/B/04.flac",
+"/q/A/06.flac",
+"/q/B/02.flac",
+"/q/B/04.flac",
+"/q/B/05.flac"
+]
+},
+{
+"result": "/q/B/04.flac",
+"current": "/q/B/04.flac",
+"up_next": [
+"/q/B/05.flac",
+"/q/B/02.flac"
+],
+"queued": [],
+"pos": 5,
+"top": 5,
+"inserted": [
+0
+],
+"context": [
+"/q/B/02.flac"
+],
+"library": [
+"/q/A/06.flac",
+"/q/B/02.flac",
+"/q/B/04.flac",
+"/q/B/05.flac"
+],
+"disliked": [],
+"order": [
+"/q/B/04.flac",
+"/q/A/06.flac",
+"/q/B/02.flac",
+"/q/B/04.flac",
+"/q/B/05.flac",
+"/q/B/04.flac",
+"/q/B/05.flac",
+"/q/B/02.flac"
+]
+}
+]
+},
+{
+"shuffle": "library",
+"repeat": "album",
+"seed": 5,
+"disliked": [
+"/q/B/01.flac"
+],
+"start": "/q/A/03.flac",
+"context": [
+"/q/A/01.flac",
+"/q/A/02.flac",
+"/q/A/03.flac",
+"/q/A/04.flac",
+"/q/A/05.flac",
+"/q/A/06.flac",
+"/q/B/01.flac",
+"/q/B/02.flac"
+],
+"steps": [
+{
+"result": "/q/A/06.flac",
+"current": "/q/A/06.flac",
+"up_next": [
+"/q/A/02.flac",
+"/q/A/04.flac",
+"/q/A/01.flac",
+"/q/A/05.flac"
+],
+"queued": [],
+"pos": 1,
+"top": 1,
+"inserted": [],
+"context": [
+"/q/A/01.flac",
+"/q/A/02.flac",
+"/q/A/03.flac",
+"/q/A/04.flac",
+"/q/A/05.flac",
+"/q/A/06.flac",
+"/q/B/01.flac",
+"/q/B/02.flac"
+],
+"library": [
+"/q/A/01.flac",
+"/q/A/02.flac",
+"/q/A/03.flac",
+"/q/A/04.flac",
+"/q/A/05.flac",
+"/q/A/06.flac",
+"/q/B/01.flac",
+"/q/B/02.flac",
+"/q/B/03.flac",
+"/q/B/04.flac",
+"/q/B/05.flac",
+"/q/B/06.flac"
+],
+"disliked": [
+"/q/B/01.flac"
+],
+"order": [
+"/q/A/03.flac",
+"/q/A/06.flac",
+"/q/A/02.flac",
+"/q/A/04.flac",
+"/q/A/01.flac",
+"/q/A/05.flac"
+]
+},
+{
+"result": "/q/A/02.flac",
+"current": "/q/A/02.flac",
+"up_next": [
+"/q/A/04.flac",
+"/q/A/01.flac",
+"/q/A/05.flac"
+],
+"queued": [],
+"pos": 2,
+"top": 2,
+"inserted": [],
+"context": [
+"/q/A/01.flac",
+"/q/A/02.flac",
+"/q/A/03.flac",
+"/q/A/04.flac",
+"/q/A/05.flac",
+"/q/A/06.flac",
+"/q/B/01.flac",
+"/q/B/02.flac"
+],
+"library": [
+"/q/A/01.flac",
+"/q/A/02.flac",
+"/q/A/03.flac",
+"/q/A/04.flac",
+"/q/A/05.flac",
+"/q/A/06.flac",
+"/q/B/01.flac",
+"/q/B/02.flac",
+"/q/B/03.flac",
+"/q/B/04.flac",
+"/q/B/05.flac",
+"/q/B/06.flac"
+],
+"disliked": [
+"/q/B/01.flac"
+],
+"order": [
+"/q/A/03.flac",
+"/q/A/06.flac",
+"/q/A/02.flac",
+"/q/A/04.flac",
+"/q/A/01.flac",
+"/q/A/05.flac"
+]
+},
+{
+"result": "/q/A/02.flac",
+"current": "/q/A/02.flac",
+"up_next": [
+"/q/B/04.flac",
+"/q/A/04.flac",
+"/q/A/01.flac",
+"/q/A/05.flac"
+],
+"queued": [
+"/q/B/04.flac"
+],
+"pos": 2,
+"top": 2,
+"inserted": [],
+"context": [
+"/q/A/01.flac",
+"/q/A/02.flac",
+"/q/A/03.flac",
+"/q/A/04.flac",
+"/q/A/05.flac",
+"/q/A/06.flac",
+"/q/B/01.flac",
+"/q/B/02.flac"
+],
+"library": [
+"/q/A/01.flac",
+"/q/A/02.flac",
+"/q/A/03.flac",
+"/q/A/04.flac",
+"/q/A/05.flac",
+"/q/A/06.flac",
+"/q/B/01.flac",
+"/q/B/02.flac",
+"/q/B/03.flac",
+"/q/B/04.flac",
+"/q/B/05.flac",
+"/q/B/06.flac"
+],
+"disliked": [
+"/q/B/01.flac"
+],
+"order": [
+"/q/A/03.flac",
+"/q/A/06.flac",
+"/q/A/02.flac",
+"/q/A/04.flac",
+"/q/A/01.flac",
+"/q/A/05.flac"
+]
+},
+{
+"result": "/q/A/02.flac",
+"current": "/q/A/02.flac",
+"up_next": [
+"/q/B/04.flac",
+"/q/A/04.flac",
+"/q/A/04.flac",
+"/q/A/01.flac",
+"/q/A/05.flac"
+],
+"queued": [
+"/q/B/04.flac",
+"/q/A/04.flac"
+],
+"pos": 2,
+"top": 2,
+"inserted": [],
+"context": [
+"/q/A/01.flac",
+"/q/A/02.flac",
+"/q/A/03.flac",
+"/q/A/04.flac",
+"/q/A/05.flac",
+"/q/A/06.flac",
+"/q/B/01.flac",
+"/q/B/02.flac"
+],
+"library": [
+"/q/A/01.flac",
+"/q/A/02.flac",
+"/q/A/03.flac",
+"/q/A/04.flac",
+"/q/A/05.flac",
+"/q/A/06.flac",
+"/q/B/01.flac",
+"/q/B/02.flac",
+"/q/B/03.flac",
+"/q/B/04.flac",
+"/q/B/05.flac",
+"/q/B/06.flac"
+],
+"disliked": [
+"/q/B/01.flac"
+],
+"order": [
+"/q/A/03.flac",
+"/q/A/06.flac",
+"/q/A/02.flac",
+"/q/A/04.flac",
+"/q/A/01.flac",
+"/q/A/05.flac"
+]
+},
+{
+"result": 5,
+"current": "/q/A/02.flac",
+"up_next": [
+"/q/B/04.flac",
+"/q/A/01.flac",
+"/q/A/05.flac"
+],
+"queued": [
+"/q/B/04.flac"
+],
+"pos": 2,
+"top": 2,
+"inserted": [],
+"context": [
+"/q/A/01.flac",
+"/q/A/02.flac",
+"/q/A/03.flac",
+"/q/A/05.flac",
+"/q/A/06.flac",
+"/q/B/01.flac",
+"/q/B/02.flac"
+],
+"library": [
+"/q/A/01.flac",
+"/q/A/02.flac",
+"/q/A/03.flac",
+"/q/A/05.flac",
+"/q/A/06.flac",
+"/q/B/01.flac",
+"/q/B/02.flac",
+"/q/B/03.flac",
+"/q/B/04.flac",
+"/q/B/05.flac"
+],
+"disliked": [
+"/q/B/01.flac"
+],
+"order": [
+"/q/A/03.flac",
+"/q/A/06.flac",
+"/q/A/02.flac",
+"/q/A/01.flac",
+"/q/A/05.flac"
+]
+},
+{
+"result": "/q/B/04.flac",
+"current": "/q/B/04.flac",
+"up_next": [
+"/q/A/01.flac",
+"/q/A/05.flac"
+],
+"queued": [],
+"pos": 3,
+"top": 3,
+"inserted": [
+3
+],
+"context": [
+"/q/A/01.flac",
+"/q/A/02.flac",
+"/q/A/03.flac",
+"/q/A/05.flac",
+"/q/A/06.flac",
+"/q/B/01.flac",
+"/q/B/02.flac"
+],
+"library": [
+"/q/A/01.flac",
+"/q/A/02.flac",
+"/q/A/03.flac",
+"/q/A/05.flac",
+"/q/A/06.flac",
+"/q/B/01.flac",
+"/q/B/02.flac",
+"/q/B/03.flac",
+"/q/B/04.flac",
+"/q/B/05.flac"
+],
+"disliked": [
+"/q/B/01.flac"
+],
+"order": [
+"/q/A/03.flac",
+"/q/A/06.flac",
+"/q/A/02.flac",
+"/q/B/04.flac",
+"/q/A/01.flac",
+"/q/A/05.flac"
+]
+},
+{
+"result": "/q/A/02.flac",
+"current": "/q/A/02.flac",
+"up_next": [
+"/q/B/04.flac",
+"/q/A/01.flac",
+"/q/A/05.flac"
+],
+"queued": [],
+"pos": 2,
+"top": 3,
+"inserted": [
+3
+],
+"context": [
+"/q/A/01.flac",
+"/q/A/02.flac",
+"/q/A/03.flac",
+"/q/A/05.flac",
+"/q/A/06.flac",
+"/q/B/01.flac",
+"/q/B/02.flac"
+],
+"library": [
+"/q/A/01.flac",
+"/q/A/02.flac",
+"/q/A/03.flac",
+"/q/A/05.flac",
+"/q/A/06.flac",
+"/q/B/01.flac",
+"/q/B/02.flac",
+"/q/B/03.flac",
+"/q/B/04.flac",
+"/q/B/05.flac"
+],
+"disliked": [
+"/q/B/01.flac"
+],
+"order": [
+"/q/A/03.flac",
+"/q/A/06.flac",
+"/q/A/02.flac",
+"/q/B/04.flac",
+"/q/A/01.flac",
+"/q/A/05.flac"
+]
+},
+{
+"result": "/q/A/06.flac",
+"current": "/q/A/06.flac",
+"up_next": [
+"/q/A/02.flac",
+"/q/B/04.flac",
+"/q/A/01.flac",
+"/q/A/05.flac"
+],
+"queued": [],
+"pos": 1,
+"top": 3,
+"inserted": [
+3
+],
+"context": [
+"/q/A/01.flac",
+"/q/A/02.flac",
+"/q/A/03.flac",
+"/q/A/05.flac",
+"/q/A/06.flac",
+"/q/B/01.flac",
+"/q/B/02.flac"
+],
+"library": [
+"/q/A/01.flac",
+"/q/A/02.flac",
+"/q/A/03.flac",
+"/q/A/05.flac",
+"/q/A/06.flac",
+"/q/B/01.flac",
+"/q/B/02.flac",
+"/q/B/03.flac",
+"/q/B/04.flac",
+"/q/B/05.flac"
+],
+"disliked": [
+"/q/B/01.flac"
+],
+"order": [
+"/q/A/03.flac",
+"/q/A/06.flac",
+"/q/A/02.flac",
+"/q/B/04.flac",
+"/q/A/01.flac",
+"/q/A/05.flac"
+]
+},
+{
+"result": 3,
+"current": "/q/A/06.flac",
+"up_next": [
+"/q/B/04.flac",
+"/q/A/01.flac",
+"/q/A/05.flac"
+],
+"queued": [],
+"pos": 1,
+"top": 2,
+"inserted": [
+2
+],
+"context": [
+"/q/A/01.flac",
+"/q/A/03.flac",
+"/q/A/05.flac",
+"/q/A/06.flac",
+"/q/B/01.flac",
+"/q/B/02.flac"
+],
+"library": [
+"/q/A/01.flac",
+"/q/A/03.flac",
+"/q/A/05.flac",
+"/q/A/06.flac",
+"/q/B/01.flac",
+"/q/B/02.flac",
+"/q/B/03.flac",
+"/q/B/04.flac",
+"/q/B/05.flac"
+],
+"disliked": [
+"/q/B/01.flac"
+],
+"order": [
+"/q/A/03.flac",
+"/q/A/06.flac",
+"/q/B/04.flac",
+"/q/A/01.flac",
+"/q/A/05.flac"
+]
+},
+{
+"result": 6,
+"current": "/q/A/06.flac",
+"up_next": [
+"/q/B/04.flac",
+"/q/A/05.flac"
+],
+"queued": [],
+"pos": 0,
+"top": 1,
+"inserted": [
+1
+],
+"context": [
+"/q/A/05.flac",
+"/q/A/06.flac",
+"/q/B/01.flac",
+"/q/B/02.flac"
+],
+"library": [
+"/q/A/05.flac",
+"/q/A/06.flac",
+"/q/B/01.flac",
+"/q/B/02.flac",
+"/q/B/03.flac",
+"/q/B/04.flac",
+"/q/B/05.flac"
+],
+"disliked": [
+"/q/B/01.flac"
+],
+"order": [
+"/q/A/06.flac",
+"/q/B/04.flac",
+"/q/A/05.flac"
+]
+},
+{
+"result": "/q/B/04.flac",
+"current": "/q/B/04.flac",
+"up_next": [
+"/q/A/05.flac"
+],
+"queued": [],
+"pos": 1,
+"top": 1,
+"inserted": [
+1
+],
+"context": [
+"/q/A/05.flac",
+"/q/A/06.flac",
+"/q/B/01.flac",
+"/q/B/02.flac"
+],
+"library": [
+"/q/A/05.flac",
+"/q/A/06.flac",
+"/q/B/01.flac",
+"/q/B/02.flac",
+"/q/B/03.flac",
+"/q/B/04.flac",
+"/q/B/05.flac"
+],
+"disliked": [
+"/q/B/01.flac"
+],
+"order": [
+"/q/A/06.flac",
+"/q/B/04.flac",
+"/q/A/05.flac"
+]
+},
+{
+"result": "/q/A/05.flac",
+"current": "/q/A/05.flac",
+"up_next": [],
+"queued": [],
+"pos": 1,
+"top": 1,
+"inserted": [],
+"context": [
+"/q/A/05.flac",
+"/q/A/06.flac",
+"/q/B/01.flac",
+"/q/B/02.flac"
+],
+"library": [
+"/q/A/05.flac",
+"/q/A/06.flac",
+"/q/B/01.flac",
+"/q/B/02.flac",
+"/q/B/03.flac",
+"/q/B/05.flac"
+],
+"disliked": [
+"/q/B/01.flac"
+],
+"order": [
+"/q/A/06.flac",
+"/q/A/05.flac"
+]
+},
+{
+"result": "/q/A/05.flac",
+"current": "/q/A/05.flac",
+"up_next": [
+"/q/A/06.flac"
+],
+"queued": [],
+"pos": 2,
+"top": 2,
+"inserted": [],
+"context": [
+"/q/A/05.flac",
+"/q/A/06.flac",
+"/q/B/01.flac",
+"/q/B/02.flac"
+],
+"library": [
+"/q/A/05.flac",
+"/q/A/06.flac",
+"/q/B/01.flac",
+"/q/B/02.flac",
+"/q/B/03.flac",
+"/q/B/05.flac"
+],
+"disliked": [
+"/q/B/01.flac"
+],
+"order": [
+"/q/A/06.flac",
+"/q/A/05.flac",
+"/q/A/05.flac",
+"/q/A/06.flac"
+]
+},
+{
+"result": 8,
+"current": "/q/A/05.flac",
+"up_next": [],
+"queued": [],
+"pos": 0,
+"top": 0,
+"inserted": [],
+"context": [
+"/q/B/02.flac"
+],
+"library": [
+"/q/A/05.flac",
+"/q/B/02.flac",
+"/q/B/03.flac",
+"/q/B/05.flac"
+],
+"disliked": [],
+"order": [
+"/q/A/05.flac"
+]
+},
+{
+"result": "/q/A/05.flac",
+"current": "/q/A/05.flac",
+"up_next": [],
+"queued": [],
+"pos": 0,
+"top": 0,
+"inserted": [],
+"context": [
+"/q/B/02.flac"
+],
+"library": [
+"/q/A/05.flac",
+"/q/B/02.flac",
+"/q/B/03.flac",
+"/q/B/05.flac"
+],
+"disliked": [],
+"order": [
+"/q/A/05.flac"
+]
+},
+{
+"result": "/q/A/05.flac",
+"current": "/q/A/05.flac",
+"up_next": [],
+"queued": [],
+"pos": 1,
+"top": 1,
+"inserted": [],
+"context": [
+"/q/B/02.flac"
+],
+"library": [
+"/q/A/05.flac",
+"/q/B/02.flac",
+"/q/B/03.flac",
+"/q/B/05.flac"
+],
+"disliked": [],
+"order": [
+"/q/A/05.flac",
+"/q/A/05.flac"
+]
+},
+{
+"result": "/q/A/05.flac",
+"current": "/q/A/05.flac",
+"up_next": [],
+"queued": [],
+"pos": 2,
+"top": 2,
+"inserted": [],
+"context": [
+"/q/B/02.flac"
+],
+"library": [
+"/q/A/05.flac",
+"/q/B/02.flac",
+"/q/B/03.flac",
+"/q/B/05.flac"
+],
+"disliked": [],
+"order": [
+"/q/A/05.flac",
+"/q/A/05.flac",
+"/q/A/05.flac"
+]
+},
+{
+"result": 0,
+"current": "/q/A/05.flac",
+"up_next": [],
+"queued": [],
+"pos": 2,
+"top": 2,
+"inserted": [],
+"context": [
+"/q/B/02.flac"
+],
+"library": [
+"/q/A/05.flac",
+"/q/B/02.flac",
+"/q/B/03.flac",
+"/q/B/05.flac"
+],
+"disliked": [],
+"order": [
+"/q/A/05.flac",
+"/q/A/05.flac",
+"/q/A/05.flac"
+]
+},
+{
+"result": "/q/A/05.flac",
+"current": "/q/A/05.flac",
+"up_next": [],
+"queued": [],
+"pos": 2,
+"top": 2,
+"inserted": [],
+"context": [
+"/q/B/02.flac"
+],
+"library": [
+"/q/A/05.flac",
+"/q/B/02.flac",
+"/q/B/03.flac",
+"/q/B/05.flac"
+],
+"disliked": [],
+"order": [
+"/q/A/05.flac",
+"/q/A/05.flac",
+"/q/A/05.flac"
+]
+},
+{
+"result": "/q/A/05.flac",
+"current": "/q/A/05.flac",
+"up_next": [],
+"queued": [],
+"pos": 3,
+"top": 3,
+"inserted": [],
+"context": [
+"/q/B/02.flac"
+],
+"library": [
+"/q/A/05.flac",
+"/q/B/02.flac",
+"/q/B/03.flac",
+"/q/B/05.flac"
+],
+"disliked": [],
+"order": [
+"/q/A/05.flac",
+"/q/A/05.flac",
+"/q/A/05.flac",
+"/q/A/05.flac"
+]
+},
+{
+"result": "/q/A/05.flac",
+"current": "/q/A/05.flac",
+"up_next": [],
+"queued": [],
+"pos": 4,
+"top": 4,
+"inserted": [],
+"context": [
+"/q/B/02.flac"
+],
+"library": [
+"/q/A/05.flac",
+"/q/B/02.flac",
+"/q/B/03.flac",
+"/q/B/05.flac"
+],
+"disliked": [],
+"order": [
+"/q/A/05.flac",
+"/q/A/05.flac",
+"/q/A/05.flac",
+"/q/A/05.flac",
+"/q/A/05.flac"
+]
+},
+{
+"result": "/q/A/05.flac",
+"current": "/q/A/05.flac",
+"up_next": [],
+"queued": [],
+"pos": 5,
+"top": 5,
+"inserted": [],
+"context": [
+"/q/B/02.flac"
+],
+"library": [
+"/q/A/05.flac",
+"/q/B/02.flac",
+"/q/B/03.flac",
+"/q/B/05.flac"
+],
+"disliked": [],
+"order": [
+"/q/A/05.flac",
+"/q/A/05.flac",
+"/q/A/05.flac",
+"/q/A/05.flac",
+"/q/A/05.flac",
+"/q/A/05.flac"
+]
+}
+]
+}
+],
+"state": {
+"liked": [
+"/m/a.flac",
+"/m/b.flac"
+],
+"disliked": [
+"/m/c.flac"
+],
+"playlists": [
+{
+"id": "p1",
+"name": "One",
+"created": 1.0,
+"songs": [
+"/m/b.flac",
+"/m/a.flac",
+"/m/c.flac"
+]
+}
+],
+"labels": {
+"song": {
+"/m/a.flac": "#ff3b30"
+},
+"genre": {
+"/m/a.flac": "#007aff"
+}
+},
+"last": {
+"path": "/m/a.flac",
+"position": 12.5
+}
+},
+"forgets": [
+{
+"path": "/m/a.flac",
+"changed": true,
+"out": {
+"_version": 1,
+"columns": {
+"songs": [
+"title",
+"artist",
+"album",
+"genre",
+"time",
+"quality",
+"like"
+],
+"folders": [
+"title",
+"artist",
+"album",
+"genre",
+"time",
+"quality",
+"like"
+],
+"album": [
+"num",
+"title",
+"artist",
+"album",
+"genre",
+"time",
+"quality",
+"like"
+]
+},
+"liked": [
+"/m/b.flac"
+],
+"volume": 0.8,
+"muted": false,
+"shuffle": "off",
+"repeat": "off",
+"eq": {
+"enabled": false,
+"prevent_clipping": true,
+"graphic": {
+"enabled": true,
+"preset": "Flat",
+"preamp": 0.0,
+"gains": [
+0.0,
+0.0,
+0.0,
+0.0,
+0.0,
+0.0,
+0.0,
+0.0,
+0.0,
+0.0
+]
+},
+"parametric": {
+"enabled": false,
+"preamp": 0.0,
+"bands": [
+{
+"type": "peak",
+"freq": 1000.0,
+"gain": 0.0,
+"q": 1.0,
+"on": true
+}
+]
+}
+},
+"last": {
+"path": "",
+"position": 0.0
+},
+"disliked": [
+"/m/c.flac"
+],
+"eq_presets": [],
+"playlists": [
+{
+"id": "p1",
+"name": "One",
+"created": 1.0,
+"songs": [
+"/m/b.flac",
+"/m/a.flac",
+"/m/c.flac"
+]
+}
+],
+"lyrics_size": 26,
+"labels": {
+"genre": {
+"/m/a.flac": "#007aff"
+}
+},
+"dsp": {
+"on": false,
+"chain": [],
+"presets": [],
+"vst": []
+},
+"layout": {
+"sidebar_order": [],
+"sidebar_hidden": [],
+"sidebar_side": "left",
+"sidebar_width": 220,
+"bar": "top",
+"library_order": [],
+"library_hidden": [],
+"cover": "left",
+"rows": "comfortable",
+"start": "library"
+},
+"last_page": ""
+}
+},
+{
+"path": "/m/b.flac",
+"changed": true,
+"out": {
+"_version": 1,
+"columns": {
+"songs": [
+"title",
+"artist",
+"album",
+"genre",
+"time",
+"quality",
+"like"
+],
+"folders": [
+"title",
+"artist",
+"album",
+"genre",
+"time",
+"quality",
+"like"
+],
+"album": [
+"num",
+"title",
+"artist",
+"album",
+"genre",
+"time",
+"quality",
+"like"
+]
+},
+"liked": [
+"/m/a.flac"
+],
+"volume": 0.8,
+"muted": false,
+"shuffle": "off",
+"repeat": "off",
+"eq": {
+"enabled": false,
+"prevent_clipping": true,
+"graphic": {
+"enabled": true,
+"preset": "Flat",
+"preamp": 0.0,
+"gains": [
+0.0,
+0.0,
+0.0,
+0.0,
+0.0,
+0.0,
+0.0,
+0.0,
+0.0,
+0.0
+]
+},
+"parametric": {
+"enabled": false,
+"preamp": 0.0,
+"bands": [
+{
+"type": "peak",
+"freq": 1000.0,
+"gain": 0.0,
+"q": 1.0,
+"on": true
+}
+]
+}
+},
+"last": {
+"path": "/m/a.flac",
+"position": 12.5
+},
+"disliked": [
+"/m/c.flac"
+],
+"eq_presets": [],
+"playlists": [
+{
+"id": "p1",
+"name": "One",
+"created": 1.0,
+"songs": [
+"/m/b.flac",
+"/m/a.flac",
+"/m/c.flac"
+]
+}
+],
+"lyrics_size": 26,
+"labels": {
+"song": {
+"/m/a.flac": "#ff3b30"
+},
+"genre": {
+"/m/a.flac": "#007aff"
+}
+},
+"dsp": {
+"on": false,
+"chain": [],
+"presets": [],
+"vst": []
+},
+"layout": {
+"sidebar_order": [],
+"sidebar_hidden": [],
+"sidebar_side": "left",
+"sidebar_width": 220,
+"bar": "top",
+"library_order": [],
+"library_hidden": [],
+"cover": "left",
+"rows": "comfortable",
+"start": "library"
+},
+"last_page": ""
+}
+},
+{
+"path": "/m/c.flac",
+"changed": true,
+"out": {
+"_version": 1,
+"columns": {
+"songs": [
+"title",
+"artist",
+"album",
+"genre",
+"time",
+"quality",
+"like"
+],
+"folders": [
+"title",
+"artist",
+"album",
+"genre",
+"time",
+"quality",
+"like"
+],
+"album": [
+"num",
+"title",
+"artist",
+"album",
+"genre",
+"time",
+"quality",
+"like"
+]
+},
+"liked": [
+"/m/a.flac",
+"/m/b.flac"
+],
+"volume": 0.8,
+"muted": false,
+"shuffle": "off",
+"repeat": "off",
+"eq": {
+"enabled": false,
+"prevent_clipping": true,
+"graphic": {
+"enabled": true,
+"preset": "Flat",
+"preamp": 0.0,
+"gains": [
+0.0,
+0.0,
+0.0,
+0.0,
+0.0,
+0.0,
+0.0,
+0.0,
+0.0,
+0.0
+]
+},
+"parametric": {
+"enabled": false,
+"preamp": 0.0,
+"bands": [
+{
+"type": "peak",
+"freq": 1000.0,
+"gain": 0.0,
+"q": 1.0,
+"on": true
+}
+]
+}
+},
+"last": {
+"path": "/m/a.flac",
+"position": 12.5
+},
+"disliked": [],
+"eq_presets": [],
+"playlists": [
+{
+"id": "p1",
+"name": "One",
+"created": 1.0,
+"songs": [
+"/m/b.flac",
+"/m/a.flac",
+"/m/c.flac"
+]
+}
+],
+"lyrics_size": 26,
+"labels": {
+"song": {
+"/m/a.flac": "#ff3b30"
+},
+"genre": {
+"/m/a.flac": "#007aff"
+}
+},
+"dsp": {
+"on": false,
+"chain": [],
+"presets": [],
+"vst": []
+},
+"layout": {
+"sidebar_order": [],
+"sidebar_hidden": [],
+"sidebar_side": "left",
+"sidebar_width": 220,
+"bar": "top",
+"library_order": [],
+"library_hidden": [],
+"cover": "left",
+"rows": "comfortable",
+"start": "library"
+},
+"last_page": ""
+}
+},
+{
+"path": "/m/x.flac",
+"changed": false,
+"out": {
+"_version": 1,
+"columns": {
+"songs": [
+"title",
+"artist",
+"album",
+"genre",
+"time",
+"quality",
+"like"
+],
+"folders": [
+"title",
+"artist",
+"album",
+"genre",
+"time",
+"quality",
+"like"
+],
+"album": [
+"num",
+"title",
+"artist",
+"album",
+"genre",
+"time",
+"quality",
+"like"
+]
+},
+"liked": [
+"/m/a.flac",
+"/m/b.flac"
+],
+"volume": 0.8,
+"muted": false,
+"shuffle": "off",
+"repeat": "off",
+"eq": {
+"enabled": false,
+"prevent_clipping": true,
+"graphic": {
+"enabled": true,
+"preset": "Flat",
+"preamp": 0.0,
+"gains": [
+0.0,
+0.0,
+0.0,
+0.0,
+0.0,
+0.0,
+0.0,
+0.0,
+0.0,
+0.0
+]
+},
+"parametric": {
+"enabled": false,
+"preamp": 0.0,
+"bands": [
+{
+"type": "peak",
+"freq": 1000.0,
+"gain": 0.0,
+"q": 1.0,
+"on": true
+}
+]
+}
+},
+"last": {
+"path": "/m/a.flac",
+"position": 12.5
+},
+"disliked": [
+"/m/c.flac"
+],
+"eq_presets": [],
+"playlists": [
+{
+"id": "p1",
+"name": "One",
+"created": 1.0,
+"songs": [
+"/m/b.flac",
+"/m/a.flac",
+"/m/c.flac"
+]
+}
+],
+"lyrics_size": 26,
+"labels": {
+"song": {
+"/m/a.flac": "#ff3b30"
+},
+"genre": {
+"/m/a.flac": "#007aff"
+}
+},
+"dsp": {
+"on": false,
+"chain": [],
+"presets": [],
+"vst": []
+},
+"layout": {
+"sidebar_order": [],
+"sidebar_hidden": [],
+"sidebar_side": "left",
+"sidebar_width": 220,
+"bar": "top",
+"library_order": [],
+"library_hidden": [],
+"cover": "left",
+"rows": "comfortable",
+"start": "library"
+},
+"last_page": ""
+}
+},
+{
+"path": "",
+"changed": false,
+"out": {
+"_version": 1,
+"columns": {
+"songs": [
+"title",
+"artist",
+"album",
+"genre",
+"time",
+"quality",
+"like"
+],
+"folders": [
+"title",
+"artist",
+"album",
+"genre",
+"time",
+"quality",
+"like"
+],
+"album": [
+"num",
+"title",
+"artist",
+"album",
+"genre",
+"time",
+"quality",
+"like"
+]
+},
+"liked": [
+"/m/a.flac",
+"/m/b.flac"
+],
+"volume": 0.8,
+"muted": false,
+"shuffle": "off",
+"repeat": "off",
+"eq": {
+"enabled": false,
+"prevent_clipping": true,
+"graphic": {
+"enabled": true,
+"preset": "Flat",
+"preamp": 0.0,
+"gains": [
+0.0,
+0.0,
+0.0,
+0.0,
+0.0,
+0.0,
+0.0,
+0.0,
+0.0,
+0.0
+]
+},
+"parametric": {
+"enabled": false,
+"preamp": 0.0,
+"bands": [
+{
+"type": "peak",
+"freq": 1000.0,
+"gain": 0.0,
+"q": 1.0,
+"on": true
+}
+]
+}
+},
+"last": {
+"path": "/m/a.flac",
+"position": 12.5
+},
+"disliked": [
+"/m/c.flac"
+],
+"eq_presets": [],
+"playlists": [
+{
+"id": "p1",
+"name": "One",
+"created": 1.0,
+"songs": [
+"/m/b.flac",
+"/m/a.flac",
+"/m/c.flac"
+]
+}
+],
+"lyrics_size": 26,
+"labels": {
+"song": {
+"/m/a.flac": "#ff3b30"
+},
+"genre": {
+"/m/a.flac": "#007aff"
+}
+},
+"dsp": {
+"on": false,
+"chain": [],
+"presets": [],
+"vst": []
+},
+"layout": {
+"sidebar_order": [],
+"sidebar_hidden": [],
+"sidebar_side": "left",
+"sidebar_width": 220,
+"bar": "top",
+"library_order": [],
+"library_hidden": [],
+"cover": "left",
+"rows": "comfortable",
+"start": "library"
+},
+"last_page": ""
+}
+}
+]
+}

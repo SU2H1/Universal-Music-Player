@@ -98,6 +98,24 @@ tkinter.Misc.update = _update
 """
 
 
+def _processes() -> str:
+    """What else is running when a script failed or hung (the macOS arm64 runner's Tk() once
+    never returned for every script after a point), so the next CI log shows what holds it."""
+    if sys.platform == "win32":
+        return ""
+    try:
+        ps = subprocess.run(["ps", "-axo", "pid,ppid,etime,stat,command"], capture_output=True,
+                            text=True, timeout=20).stdout
+    except Exception as e:  # noqa: BLE001 (diagnostics only)
+        return f"\n(ps failed: {e})"
+    keep = [line[:240] for line in ps.splitlines()[1:]
+            if not any(w in line for w in ("/System/Library/", "/usr/libexec/", "/usr/sbin/", "/sbin/launchd"))
+            or any(w in line for w in ("ReportCrash", "WindowServer", "Problem Reporter", "CoreServicesUIAgent"))]
+    recent = os.environ.get("REALHIRES_TEST_RECENT", "").replace("|", "\n  ")
+    return ("\nProcesses running now:\n" + "\n".join(keep[:150])
+            + "\nThe tests before this one:\n  " + recent)
+
+
 def run_script(tmp_path, body: str, env: dict, timeout: int = 240) -> str:
     """Run `body` in a subprocess, under `if __name__ == "__main__":`, because the
     scanner's spawned worker processes import the script again."""
@@ -114,6 +132,8 @@ def run_script(tmp_path, body: str, env: dict, timeout: int = 240) -> str:
             proc.kill()
             rc = f"killed after {timeout} s"
     log = out.read_text(encoding="utf-8", errors="replace") + err.read_text(encoding="utf-8", errors="replace")
+    if rc != 0:
+        log += _processes()
     assert rc == 0, log
     assert out.read_text(encoding="utf-8", errors="replace").splitlines()[-1] == "OK", log
     return log
@@ -475,7 +495,8 @@ def lyrics_ok():
     def entries(m):
         return [m.entrycget(i, "label") if m.type(i) != "separator" else "-" for i in range(m.index("end") + 1)]
     ALBUM_MENU = ["Play", "Shuffle", "Play Next", "Add to Queue", "-", "Album Properties…", "Acquire Metadata…",
-                  "Change Cover…", "Search Cover Online", "Tag Tools…", "-", "Colour Label"]  # 2.3: Colour Label
+                  "Change Cover…", "Search Cover Online", "Tag Tools…", "-", "Colour Label",  # 2.3: Colour Label
+                  "-", "Remove from Library", "Delete Album…"]  # 2.6 (1ab)
     assert entries(am) == ALBUM_MENU, entries(am)
     assert app.last_menu is am
     am.invoke(ALBUM_MENU.index("Add to Queue")); root.update()
@@ -648,8 +669,10 @@ def scanned():
     wait(lambda: app.error, errored, what="error")
 
 def errored():
-    assert app.error == "The file gone.flac does not exist any more.", app.error
-    assert shows(app.bar.lcd, "The file gone.flac does not exist any more."), texts(app.bar.lcd)
+    assert app.error == "This song could not be played: the file is missing.", app.error  # 2.6 (1z)
+    # the whole sentence, or only its cause where the LCD is narrow (the Windows runner's 1024 px and wider font)
+    assert (shows(app.bar.lcd, "This song could not be played: the file is missing.")
+            or shows(app.bar.lcd, "The file is missing.")), texts(app.bar.lcd)
     state["t"] = time.monotonic()
     wait(lambda: app.current == LIB["songs"]["Last Train Home"] and app.engine.playing, after_error, what="skip")
 
@@ -1278,7 +1301,8 @@ def loaded():
     # an album card's menu (2.2) and the album page's buttons
     am = player_pages.album_menu(app, album)
     assert menu_labels(am) == [tr("Play"), tr("Shuffle"), "次に再生", "キューに追加", "アルバムのプロパティ…",
-                               "メタデータを取得…", "アートワークを変更…", "オンラインでアートワークを検索", "タグツール…", "カラーラベル"], menu_labels(am)
+                               "メタデータを取得…", "アートワークを変更…", "オンラインでアートワークを検索", "タグツール…", "カラーラベル",
+                               "ライブラリから取り除く", "アルバムを削除…"], menu_labels(am)  # 2.6 (1ab)
     assert app.page("album").mb_b.text == "メタデータを取得…" and app.page("album").edit_b.text == "アルバムのプロパティ…"
     # a name dialog: a new playlist
     def answer(tries=0):
@@ -1514,7 +1538,8 @@ app._add_source({str(folder)!r})
 root.after(300, app.start_scan)
 def done():
     w = app.scan_lyrics
-    if app.scanning or w is None or w.saved + w.not_found < 6:
+    # 2.6: until the untagged song is done too and its event reached the window ("…, 1 to go" before)
+    if app.scanning or w is None or w.saved + w.not_found < 6 or w.left or not app.queue.empty():
         return root.after(200, done)
     assert (w.saved, w.not_found) == (4, 2), (w.saved, w.not_found)
     assert app.status_var.get().endswith("  ·  Lyrics: 4 saved, 2 not found"), app.status_var.get()

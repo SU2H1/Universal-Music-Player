@@ -21,7 +21,8 @@
 "channels": 0,
 "bit_rate": 0,
 "size": 0,
-"mtime_ns": 0
+"mtime_ns": 0,
+"added": 0
 },
 "quality": "Lossless",
 "detail": "16-bit/44.1 kHz",
@@ -53,7 +54,8 @@ false,
 "channels": 0,
 "bit_rate": 0,
 "size": 1000,
-"mtime_ns": 1
+"mtime_ns": 1,
+"added": 0
 },
 "quality": "MP3",
 "detail": "MP3 · 48 kHz",
@@ -85,7 +87,8 @@ false,
 "channels": 0,
 "bit_rate": 0,
 "size": 2000,
-"mtime_ns": 2
+"mtime_ns": 2,
+"added": 0
 },
 "quality": "Hi-Res Lossless",
 "detail": "24-bit/96 kHz",
@@ -117,7 +120,8 @@ false,
 "channels": 0,
 "bit_rate": 0,
 "size": 3000,
-"mtime_ns": 3
+"mtime_ns": 3,
+"added": 0
 },
 "quality": "AAC",
 "detail": "AAC · 192 kHz",
@@ -149,7 +153,8 @@ false,
 "channels": 0,
 "bit_rate": 0,
 "size": 4000,
-"mtime_ns": 4
+"mtime_ns": 4,
+"added": 0
 },
 "quality": "Lossless",
 "detail": "16-bit/44.1 kHz",
@@ -181,7 +186,8 @@ false,
 "channels": 0,
 "bit_rate": 0,
 "size": 5000,
-"mtime_ns": 5
+"mtime_ns": 5,
+"added": 0
 },
 "quality": "MP3",
 "detail": "MP3 · 48 kHz",
@@ -213,7 +219,8 @@ false,
 "channels": 0,
 "bit_rate": 0,
 "size": 6000,
-"mtime_ns": 6
+"mtime_ns": 6,
+"added": 0
 },
 "quality": "Hi-Res Lossless",
 "detail": "24-bit float/96 kHz",
@@ -245,7 +252,8 @@ true,
 "channels": 0,
 "bit_rate": 0,
 "size": 7000,
-"mtime_ns": 7
+"mtime_ns": 7,
+"added": 0
 },
 "quality": "AAC",
 "detail": "AAC · 192 kHz",
@@ -277,7 +285,8 @@ false,
 "channels": 0,
 "bit_rate": 0,
 "size": 8000,
-"mtime_ns": 8
+"mtime_ns": 8,
+"added": 0
 },
 "quality": "Lossless",
 "detail": "16-bit/44.1 kHz",
@@ -309,7 +318,8 @@ false,
 "channels": 0,
 "bit_rate": 0,
 "size": 9000,
-"mtime_ns": 9
+"mtime_ns": 9,
+"added": 0
 },
 "quality": "MP3",
 "detail": "MP3 · 48 kHz",
@@ -341,7 +351,8 @@ false,
 "channels": 0,
 "bit_rate": 0,
 "size": 10000,
-"mtime_ns": 10
+"mtime_ns": 10,
+"added": 0
 },
 "quality": "Hi-Res Lossless",
 "detail": "24-bit/96 kHz",
@@ -373,7 +384,8 @@ false,
 "channels": 0,
 "bit_rate": 0,
 "size": 11000,
-"mtime_ns": 11
+"mtime_ns": 11,
+"added": 0
 },
 "quality": "AAC",
 "detail": "AAC · 192 kHz",
@@ -405,7 +417,8 @@ false,
 "channels": 0,
 "bit_rate": 0,
 "size": 12000,
-"mtime_ns": 12
+"mtime_ns": 12,
+"added": 0
 },
 "quality": "Lossless",
 "detail": "16-bit/44.1 kHz",
@@ -437,7 +450,8 @@ false,
 "channels": 0,
 "bit_rate": 0,
 "size": 13000,
-"mtime_ns": 13
+"mtime_ns": 13,
+"added": 0
 },
 "quality": "MP3",
 "detail": "MP3 · 48 kHz",
@@ -469,7 +483,8 @@ false,
 "channels": 0,
 "bit_rate": 0,
 "size": 0,
-"mtime_ns": 0
+"mtime_ns": 0,
+"added": 0
 },
 "quality": "VORBIS",
 "detail": "VORBIS · 48 kHz",
@@ -501,7 +516,8 @@ false,
 "channels": 0,
 "bit_rate": 128499,
 "size": 0,
-"mtime_ns": 0
+"mtime_ns": 0,
+"added": 0
 },
 "quality": "OPUS 128 kbps",
 "detail": "OPUS · 128 kbps",
@@ -533,7 +549,8 @@ false,
 "channels": 0,
 "bit_rate": 0,
 "size": 0,
-"mtime_ns": 0
+"mtime_ns": 0,
+"added": 0
 },
 "quality": "Hi-Res Lossless",
 "detail": "Hi-Res Lossless",
@@ -565,7 +582,8 @@ false,
 "channels": 0,
 "bit_rate": 0,
 "size": 0,
-"mtime_ns": 0
+"mtime_ns": 0,
+"added": 0
 },
 "quality": "Hi-Res Lossless",
 "detail": "88.2 kHz",
@@ -597,7 +615,8 @@ false,
 "channels": 0,
 "bit_rate": 0,
 "size": 0,
-"mtime_ns": 0
+"mtime_ns": 0,
+"added": 0
 },
 "quality": "Hi-Res Lossless",
 "detail": "32-bit float/192 kHz",
@@ -629,7 +648,8 @@ true,
 "channels": 0,
 "bit_rate": 320000,
 "size": 0,
-"mtime_ns": 0
+"mtime_ns": 0,
+"added": 0
 },
 "quality": "MP3 320 kbps",
 "detail": "MP3 · 320 kbps · 44.1 kHz",
@@ -661,7 +681,8 @@ false,
 "channels": 0,
 "bit_rate": 2304000,
 "size": 0,
-"mtime_ns": 0
+"mtime_ns": 0,
+"added": 0
 },
 "quality": "Hi-Res Lossless",
 "detail": "24-bit/96 kHz · 2,304 kbps",
@@ -693,7 +714,8 @@ false,
 "channels": 0,
 "bit_rate": 1411200,
 "size": 0,
-"mtime_ns": 0
+"mtime_ns": 0,
+"added": 0
 },
 "quality": "Lossless",
 "detail": "16-bit/44.1 kHz · 1,411 kbps",
@@ -725,7 +747,8 @@ false,
 "channels": 0,
 "bit_rate": 12288000,
 "size": 0,
-"mtime_ns": 0
+"mtime_ns": 0,
+"added": 0
 },
 "quality": "Hi-Res Lossless",
 "detail": "32-bit float/192 kHz · 12,288 kbps",
@@ -757,7 +780,8 @@ true,
 "channels": 0,
 "bit_rate": 4608000,
 "size": 0,
-"mtime_ns": 0
+"mtime_ns": 0,
+"added": 0
 },
 "quality": "Hi-Res Lossless",
 "detail": "Hi-Res Lossless · 4,608 kbps",
@@ -789,7 +813,8 @@ false,
 "channels": 0,
 "bit_rate": 999499,
 "size": 0,
-"mtime_ns": 0
+"mtime_ns": 0,
+"added": 0
 },
 "quality": "Hi-Res Lossless",
 "detail": "88.2 kHz · 999 kbps",
@@ -821,7 +846,8 @@ false,
 "channels": 0,
 "bit_rate": 499,
 "size": 0,
-"mtime_ns": 0
+"mtime_ns": 0,
+"added": 0
 },
 "quality": "Lossless",
 "detail": "16-bit/44.1 kHz",
@@ -853,7 +879,8 @@ false,
 "channels": 0,
 "bit_rate": 2500,
 "size": 0,
-"mtime_ns": 0
+"mtime_ns": 0,
+"added": 0
 },
 "quality": "Lossless",
 "detail": "16-bit/44.1 kHz · 2 kbps",
@@ -885,7 +912,8 @@ false,
 "channels": 0,
 "bit_rate": 3500,
 "size": 0,
-"mtime_ns": 0
+"mtime_ns": 0,
+"added": 0
 },
 "quality": "Lossless",
 "detail": "16-bit/44.1 kHz · 4 kbps",
@@ -917,7 +945,8 @@ false,
 "channels": 0,
 "bit_rate": 5644800,
 "size": 0,
-"mtime_ns": 0
+"mtime_ns": 0,
+"added": 0
 },
 "quality": "Hi-Res Lossless",
 "detail": "352.8 kHz · 5,645 kbps",
@@ -1228,5 +1257,362 @@ false,
 },
 "match": ""
 }
+],
+"library_version": 3,
+"reread_below": 2,
+"date_added": [
+{
+"created": 1763999999999999995,
+"mtime": 1763999999999999991,
+"now": 1764000000000000000,
+"from_file": true,
+"added": 1763999999999999995
+},
+{
+"created": 1763999999999999995,
+"mtime": 1763999999999999991,
+"now": 1764000000000000000,
+"from_file": false,
+"added": 1764000000000000000
+},
+{
+"created": 0,
+"mtime": 1763999999999999991,
+"now": 1764000000000000000,
+"from_file": true,
+"added": 1763999999999999991
+},
+{
+"created": 0,
+"mtime": 1763999999999999991,
+"now": 1764000000000000000,
+"from_file": false,
+"added": 1764000000000000000
+},
+{
+"created": 0,
+"mtime": 0,
+"now": 1764000000000000000,
+"from_file": true,
+"added": 1764000000000000000
+},
+{
+"created": 0,
+"mtime": 0,
+"now": 1764000000000000000,
+"from_file": false,
+"added": 1764000000000000000
+},
+{
+"created": 1764000000000000007,
+"mtime": 1763999999999999991,
+"now": 1764000000000000000,
+"from_file": true,
+"added": 1764000000000000000
+},
+{
+"created": 1764000000000000007,
+"mtime": 1763999999999999991,
+"now": 1764000000000000000,
+"from_file": false,
+"added": 1764000000000000000
+},
+{
+"created": 0,
+"mtime": 1764000000000000007,
+"now": 1764000000000000000,
+"from_file": true,
+"added": 1764000000000000000
+},
+{
+"created": 0,
+"mtime": 1764000000000000007,
+"now": 1764000000000000000,
+"from_file": false,
+"added": 1764000000000000000
+},
+{
+"created": -3,
+"mtime": 1763999999999999991,
+"now": 1764000000000000000,
+"from_file": true,
+"added": 1763999999999999991
+},
+{
+"created": -3,
+"mtime": 1763999999999999991,
+"now": 1764000000000000000,
+"from_file": false,
+"added": 1764000000000000000
+},
+{
+"created": -3,
+"mtime": -4,
+"now": 1764000000000000000,
+"from_file": true,
+"added": 1764000000000000000
+},
+{
+"created": -3,
+"mtime": -4,
+"now": 1764000000000000000,
+"from_file": false,
+"added": 1764000000000000000
+},
+{
+"created": 1764000000000000000,
+"mtime": 1764000000000000000,
+"now": 1764000000000000000,
+"from_file": true,
+"added": 1764000000000000000
+},
+{
+"created": 1764000000000000000,
+"mtime": 1764000000000000000,
+"now": 1764000000000000000,
+"from_file": false,
+"added": 1764000000000000000
+},
+{
+"created": 1,
+"mtime": 2,
+"now": 1764000000000000000,
+"from_file": true,
+"added": 1
+},
+{
+"created": 1,
+"mtime": 2,
+"now": 1764000000000000000,
+"from_file": false,
+"added": 1764000000000000000
+}
+],
+"recently_added": {
+"tracks": [
+{
+"path": "/r/Old/01.flac",
+"title": "Old 1",
+"artist": "",
+"album": "Old",
+"album_artist": "A",
+"genre": "",
+"composer": "",
+"disc": 0,
+"track": 1,
+"year": "",
+"duration": 0.0,
+"codec": "",
+"sample_rate": 0,
+"bits": 0,
+"is_float": false,
+"is_lossy": false,
+"channels": 0,
+"bit_rate": 0,
+"size": 0,
+"mtime_ns": 1764000000000000000,
+"added": 1756224000000000000
+},
+{
+"path": "/r/Old/02.flac",
+"title": "Old 2",
+"artist": "",
+"album": "Old",
+"album_artist": "A",
+"genre": "",
+"composer": "",
+"disc": 0,
+"track": 2,
+"year": "",
+"duration": 0.0,
+"codec": "",
+"sample_rate": 0,
+"bits": 0,
+"is_float": false,
+"is_lossy": false,
+"channels": 0,
+"bit_rate": 0,
+"size": 0,
+"mtime_ns": 1764000000000000000,
+"added": 1756224000000000000
+},
+{
+"path": "/r/New/01.flac",
+"title": "New 1",
+"artist": "",
+"album": "New",
+"album_artist": "B",
+"genre": "",
+"composer": "",
+"disc": 0,
+"track": 1,
+"year": "",
+"duration": 0.0,
+"codec": "",
+"sample_rate": 0,
+"bits": 0,
+"is_float": false,
+"is_lossy": false,
+"channels": 0,
+"bit_rate": 0,
+"size": 0,
+"mtime_ns": 1763999000000000000,
+"added": 1763999999000000000
+},
+{
+"path": "/r/Mixed/01.flac",
+"title": "Mixed 1",
+"artist": "",
+"album": "Mixed",
+"album_artist": "C",
+"genre": "",
+"composer": "",
+"disc": 0,
+"track": 1,
+"year": "",
+"duration": 0.0,
+"codec": "",
+"sample_rate": 0,
+"bits": 0,
+"is_float": false,
+"is_lossy": false,
+"channels": 0,
+"bit_rate": 0,
+"size": 0,
+"mtime_ns": 1763999999999999995,
+"added": 1763999950000000000
+},
+{
+"path": "/r/Mixed/02.flac",
+"title": "Mixed 2",
+"artist": "",
+"album": "Mixed",
+"album_artist": "C",
+"genre": "",
+"composer": "",
+"disc": 0,
+"track": 2,
+"year": "",
+"duration": 0.0,
+"codec": "",
+"sample_rate": 0,
+"bits": 0,
+"is_float": false,
+"is_lossy": false,
+"channels": 0,
+"bit_rate": 0,
+"size": 0,
+"mtime_ns": 1763999999999999995,
+"added": 1763999998000000000
+},
+{
+"path": "/r/Loose/01.flac",
+"title": "Loose 1",
+"artist": "",
+"album": "Loose",
+"album_artist": "D",
+"genre": "",
+"composer": "",
+"disc": 0,
+"track": 1,
+"year": "",
+"duration": 0.0,
+"codec": "",
+"sample_rate": 0,
+"bits": 0,
+"is_float": false,
+"is_lossy": false,
+"channels": 0,
+"bit_rate": 0,
+"size": 0,
+"mtime_ns": 1763999997000000000,
+"added": 0
+},
+{
+"path": "/r/Same 1/01.flac",
+"title": "Same 1 1",
+"artist": "",
+"album": "Same 1",
+"album_artist": "E",
+"genre": "",
+"composer": "",
+"disc": 0,
+"track": 1,
+"year": "",
+"duration": 0.0,
+"codec": "",
+"sample_rate": 0,
+"bits": 0,
+"is_float": false,
+"is_lossy": false,
+"channels": 0,
+"bit_rate": 0,
+"size": 0,
+"mtime_ns": 1764000000000000000,
+"added": 1763999940000000000
+},
+{
+"path": "/r/Same 2/01.flac",
+"title": "Same 2 1",
+"artist": "",
+"album": "Same 2",
+"album_artist": "E",
+"genre": "",
+"composer": "",
+"disc": 0,
+"track": 1,
+"year": "",
+"duration": 0.0,
+"codec": "",
+"sample_rate": 0,
+"bits": 0,
+"is_float": false,
+"is_lossy": false,
+"channels": 0,
+"bit_rate": 0,
+"size": 0,
+"mtime_ns": 1763999999999999999,
+"added": 1763999940000000000
+}
+],
+"albums": [
+"loose\u0000d",
+"mixed\u0000c",
+"new\u0000b",
+"old\u0000a",
+"same 1\u0000e",
+"same 2\u0000e"
+],
+"added_of": [
+1756224000000000000,
+1756224000000000000,
+1763999999000000000,
+1763999950000000000,
+1763999998000000000,
+1763999997000000000,
+1763999940000000000,
+1763999940000000000
+],
+"album_added": [
+1763999997000000000,
+1763999998000000000,
+1763999999000000000,
+1756224000000000000,
+1763999940000000000,
+1763999940000000000
+],
+"recent": [
+"new\u0000b",
+"mixed\u0000c",
+"loose\u0000d",
+"same 1\u0000e",
+"same 2\u0000e",
+"old\u0000a"
+],
+"data": [
+"{\"added\": 1756224000000000000, \"album\": \"Old\", \"album_artist\": \"A\", \"artist\": \"\", \"bit_rate\": 0, \"bits\": 0, \"channels\": 0, \"codec\": \"\", \"composer\": \"\", \"disc\": 0, \"duration\": 0.0, \"genre\": \"\", \"is_float\": false, \"is_lossy\": false, \"mtime_ns\": 1764000000000000000, \"path\": \"/r/Old/01.flac\", \"sample_rate\": 0, \"size\": 0, \"title\": \"Old 1\", \"track\": 1, \"year\": \"\"}",
+"{\"added\": 1756224000000000000, \"album\": \"Old\", \"album_artist\": \"A\", \"artist\": \"\", \"bit_rate\": 0, \"bits\": 0, \"channels\": 0, \"codec\": \"\", \"composer\": \"\", \"disc\": 0, \"duration\": 0.0, \"genre\": \"\", \"is_float\": false, \"is_lossy\": false, \"mtime_ns\": 1764000000000000000, \"path\": \"/r/Old/02.flac\", \"sample_rate\": 0, \"size\": 0, \"title\": \"Old 2\", \"track\": 2, \"year\": \"\"}",
+"{\"added\": 1763999999000000000, \"album\": \"New\", \"album_artist\": \"B\", \"artist\": \"\", \"bit_rate\": 0, \"bits\": 0, \"channels\": 0, \"codec\": \"\", \"composer\": \"\", \"disc\": 0, \"duration\": 0.0, \"genre\": \"\", \"is_float\": false, \"is_lossy\": false, \"mtime_ns\": 1763999000000000000, \"path\": \"/r/New/01.flac\", \"sample_rate\": 0, \"size\": 0, \"title\": \"New 1\", \"track\": 1, \"year\": \"\"}"
 ]
+}
 }

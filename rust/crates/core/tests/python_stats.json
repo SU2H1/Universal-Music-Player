@@ -20,7 +20,8 @@
 "channels": 0,
 "bit_rate": 0,
 "size": 0,
-"mtime_ns": 0
+"mtime_ns": 0,
+"added": 0
 },
 {
 "path": "/lib/B/01.flac",
@@ -42,7 +43,8 @@
 "channels": 0,
 "bit_rate": 0,
 "size": 1000,
-"mtime_ns": 1
+"mtime_ns": 1,
+"added": 0
 },
 {
 "path": "/lib/A/02.flac",
@@ -64,7 +66,8 @@
 "channels": 0,
 "bit_rate": 0,
 "size": 2000,
-"mtime_ns": 2
+"mtime_ns": 2,
+"added": 0
 },
 {
 "path": "/lib/B/sub/03.flac",
@@ -86,7 +89,8 @@
 "channels": 0,
 "bit_rate": 0,
 "size": 3000,
-"mtime_ns": 3
+"mtime_ns": 3,
+"added": 0
 },
 {
 "path": "/lib/A/04.flac",
@@ -108,7 +112,8 @@
 "channels": 0,
 "bit_rate": 0,
 "size": 4000,
-"mtime_ns": 4
+"mtime_ns": 4,
+"added": 0
 },
 {
 "path": "/lib/B/05.flac",
@@ -130,7 +135,8 @@
 "channels": 0,
 "bit_rate": 0,
 "size": 5000,
-"mtime_ns": 5
+"mtime_ns": 5,
+"added": 0
 },
 {
 "path": "/lib/A/sub/06.flac",
@@ -152,7 +158,8 @@
 "channels": 0,
 "bit_rate": 0,
 "size": 6000,
-"mtime_ns": 6
+"mtime_ns": 6,
+"added": 0
 },
 {
 "path": "/lib/B/07.flac",
@@ -174,7 +181,8 @@
 "channels": 0,
 "bit_rate": 0,
 "size": 7000,
-"mtime_ns": 7
+"mtime_ns": 7,
+"added": 0
 },
 {
 "path": "/lib/A/08.flac",
@@ -196,7 +204,8 @@
 "channels": 0,
 "bit_rate": 0,
 "size": 8000,
-"mtime_ns": 8
+"mtime_ns": 8,
+"added": 0
 },
 {
 "path": "/lib/B/sub/09.flac",
@@ -218,7 +227,8 @@
 "channels": 0,
 "bit_rate": 0,
 "size": 9000,
-"mtime_ns": 9
+"mtime_ns": 9,
+"added": 0
 },
 {
 "path": "/lib/A/10.flac",
@@ -240,7 +250,8 @@
 "channels": 0,
 "bit_rate": 0,
 "size": 10000,
-"mtime_ns": 10
+"mtime_ns": 10,
+"added": 0
 },
 {
 "path": "/lib/B/11.flac",
@@ -262,7 +273,8 @@
 "channels": 0,
 "bit_rate": 0,
 "size": 11000,
-"mtime_ns": 11
+"mtime_ns": 11,
+"added": 0
 },
 {
 "path": "/lib/A/sub/12.flac",
@@ -284,7 +296,8 @@
 "channels": 0,
 "bit_rate": 0,
 "size": 12000,
-"mtime_ns": 12
+"mtime_ns": 12,
+"added": 0
 },
 {
 "path": "/lib/B/13.flac",
@@ -306,7 +319,8 @@
 "channels": 0,
 "bit_rate": 0,
 "size": 13000,
-"mtime_ns": 13
+"mtime_ns": 13,
+"added": 0
 }
 ],
 "plays": [

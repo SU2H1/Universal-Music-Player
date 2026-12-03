@@ -688,7 +688,21 @@ def probe_env() -> dict:
 
 def probe(path: str, timeout: float = PROBE_TIMEOUT_S, command: Optional[Callable[[str, str], List[str]]] = None) -> dict:
     """Check `path` in a process of its own: its information (`Plugin.info()`), or VstError
-    with the reason when it fails, crashes or does not finish within `timeout` seconds."""
+    with the reason when it fails, crashes or does not finish within `timeout` seconds.
+    Every check is written to the log (2.6, item 12)."""
+    from . import applog
+
+    try:
+        data = _probe(path, timeout, command)
+    except VstError as exc:
+        applog.warning("vst", f"The VST plugin {path} did not pass the check: {exc}")
+        raise
+    applog.info("vst", f"The VST plugin {path} passed the check: {data.get('name') or '?'} by "
+                       f"{data.get('vendor') or '?'}")
+    return data
+
+
+def _probe(path: str, timeout: float, command: Optional[Callable[[str, str], List[str]]]) -> dict:
     why = check_file(path)
     if why:
         raise VstError(why)

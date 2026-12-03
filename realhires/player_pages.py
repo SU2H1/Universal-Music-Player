@@ -127,10 +127,11 @@ def track_value(t: Track, key: str) -> str:
         return format_label(t)
     if key == "bit_rate":
         return f"{round(t.bit_rate / 1000):,} kbps" if t.bit_rate else ""
-    if key == "added":
-        if not t.mtime_ns:
+    if key == "added":  # 2.6: the date the song came into the library (musiclib.added_of)
+        added = musiclib.added_of(t)
+        if not added:
             return ""
-        lt = time.localtime(t.mtime_ns / 1e9)
+        lt = time.localtime(added / 1e9)
         return tr_text(stats.day_label(f"{lt.tm_year:04d}-{lt.tm_mon:02d}-{lt.tm_mday:02d}"))
     if key == "file":
         return os.path.basename(t.path)
@@ -154,7 +155,7 @@ def track_sort(t: Track, key: str):
     if key == "bit_rate":
         return (t.bit_rate, title, t.path)
     if key == "added":
-        return (t.mtime_ns, title, t.path)
+        return (musiclib.added_of(t), title, t.path)
     if key == "bpm":  # 2.4: songs not analysed yet first
         return (moods.sort_bpm(getattr(t, "mood", None)), title, t.path)
     return (track_value(t, key).casefold(), title, t.path)
@@ -297,6 +298,9 @@ def song_table(page: Page, parent, columns=None, value=None, extra_menu=None, so
     kw.setdefault("label_of", lambda r: app.label_of("song", r.path))  # 2.3: the colour label's dot
     kw.setdefault("cell_color", lambda r, key: track_color(page.theme, r, key))
     kw.setdefault("row_height", app.row_height())  # 2.5: comfortable or compact rows (the layout)
+    # 2.6 (1ab): the Delete key asks to delete the song chosen (folder rows and missing songs never)
+    kw.setdefault("on_delete", lambda i: app.delete_songs([table.rows[i]]) if 0 <= i < len(table.rows)
+                  and isinstance(table.rows[i], Track) else None)
     table = SongList(parent, page.theme, columns or SONG_COLUMNS, value or track_value, sort_value or track_sort,
                      on_heart=lambda r: app.toggle_like(r.path), is_liked=lambda r: app.is_liked(r.path),
                      is_current=lambda r: r.path == app.current, on_context=context,
@@ -395,6 +399,11 @@ def album_menu(app, album: dict) -> tk.Menu:
     m.add_command(label=tr("Tag Tools…"), command=lambda: app.tag_tools(album["tracks"], name))  # 2.5
     m.add_separator()
     app.add_label_menu(m, "album", album["key"])  # 2.3
+    # 2.6 (1ab): hide the album's songs, or move them to the Recycle Bin / Trash
+    m.add_separator()
+    m.add_command(label=tr("Remove from Library"), command=lambda: app.remove_album_from_library(album))
+    m.add_command(label=tr("Delete Album…"), command=lambda: app.delete_album(album),
+                  state="normal" if first else "disabled")
     app.theme_menu(m)
     app.last_menu = m
     return m
@@ -434,8 +443,8 @@ class AlbumsPage(Page):
 
     def refresh(self) -> None:
         albums = list(self.app.albums)
-        if self.recent:
-            albums.sort(key=lambda a: max((tr.mtime_ns for tr in a["tracks"]), default=0), reverse=True)
+        if self.recent:  # 2.6: by the date added
+            albums = musiclib.recently_added(albums)
         self.albums = albums
         n = len(albums)
         self.sub.configure(text=plural(n, "album") if n else "")
@@ -2448,10 +2457,17 @@ class SettingsPage(Page):
         side = frame(body, t, width=210)
         side.pack(side="left", fill="y", padx=(12, 0))
         side.pack_propagate(False)
-        # under the group list: About (there is no Help menu, docs/player-spec.md 2.1)
+        # under the group list: About (there is no Help menu, docs/player-spec.md 2.1), Show Log… and
+        # Copy Diagnostic Information (2.6, 12: player_log.py), packed from the bottom up
+        self.diag_btn = PillButton(side, t, tr("Copy Diagnostic Information"), kind="plain",
+                                   command=self._copy_diagnostics)
+        self.diag_btn.pack(side="bottom", anchor="w", padx=(6, 0), pady=(4, 18))
+        self.log_btn = PillButton(side, t, tr("Show Log…"), kind="plain", command=app.show_log)
+        self.log_btn.pack(side="bottom", anchor="w", padx=(6, 0), pady=(4, 0))
         self.about_btn = PillButton(side, t, tr("About {app}", app=APP_NAME), kind="plain", command=app.about)
-        self.about_btn.pack(side="bottom", anchor="w", padx=(6, 0), pady=(8, 18))
-        side.configure(width=max(210, int(self.about_btn.cget("width")) + 10))
+        self.about_btn.pack(side="bottom", anchor="w", padx=(6, 0), pady=(8, 0))
+        side.configure(width=max([210] + [int(b.cget("width")) + 10
+                                          for b in (self.about_btn, self.log_btn, self.diag_btn)]))
         self.sections = SongList(side, t, [Column("name", "", 160, True)], lambda r, k: tr(r["name"]), header=False,
                                  zebra=False, on_select=self._section, row_height=34)
         self.sections.pack(side="top", fill="both", expand=True)
@@ -2477,6 +2493,12 @@ class SettingsPage(Page):
         self.restart_note: Optional[tk.Frame] = None
         self.sections.selected = 0
         self.build()
+
+    def _copy_diagnostics(self) -> None:
+        from .player_log import copied_feedback
+
+        self.app.copy_diagnostics()
+        copied_feedback(self.diag_btn, tr("Copy Diagnostic Information"))
 
     def _canvas_resized(self, e) -> None:
         self.canvas.itemconfigure(self.win, width=e.width)
@@ -2756,6 +2778,9 @@ class SettingsPage(Page):
                                   wraplength=self.HELP_WIDTH, justify="left")
             if app.tab_problems:
                 self.tab_note.pack(anchor="w", pady=(4, 0))
+            from .player_delete import hidden_rows
+
+            hidden_rows(self, parent)  # 2.6 (1ab): the songs taken out with Remove from Library
 
     # ---- saving ---------------------------------------------------------
     def _set_number(self, name: str, var: tk.StringVar, kind: Optional[str]) -> None:

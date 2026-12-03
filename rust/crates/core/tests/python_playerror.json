@@ -1,0 +1,802 @@
+{
+ "kinds": [
+  "missing",
+  "locked",
+  "unsupported",
+  "damaged",
+  "device",
+  "no-output",
+  "ffmpeg"
+ ],
+ "sentences": [
+  "This song could not be played: the file is missing.",
+  "This song could not be played: another program has locked the file.",
+  "This song could not be played: its format is not supported.",
+  "This song could not be played: the file is damaged.",
+  "This song could not be played: the sound device refused its format.",
+  "This song could not be played: there is no sound output.",
+  "This song could not be played: FFmpeg could not read it."
+ ],
+ "stages": [
+  "decode",
+  "start",
+  "device"
+ ],
+ "markers": {
+  "missing": [
+   "no such file or directory",
+   "cannot find the file",
+   "cannot find the path",
+   "does not exist"
+  ],
+  "locked": [
+   "permission denied",
+   "access is denied",
+   "being used by another process",
+   "sharing violation",
+   "resource busy",
+   "operation not permitted"
+  ],
+  "damaged_first": [
+   "frame threads need one flac frame per packet"
+  ],
+  "unsupported": [
+   "matches no streams",
+   "does not contain any stream",
+   "has no audio",
+   "decoder (codec",
+   "unknown decoder",
+   "decoder not found",
+   "no decoder",
+   "unsupported",
+   "not supported",
+   "patches welcome",
+   "not implemented",
+   "unknown codec",
+   "unknown format"
+  ],
+  "damaged": [
+   "invalid data found when processing input",
+   "decode_frame() failed",
+   "decode error rate",
+   "decoding error",
+   "error while decoding",
+   "invalid residual",
+   "invalid sync code",
+   "invalid frame",
+   "header missing",
+   "corrupt",
+   "overread",
+   "crc mismatch",
+   "cannot determine format of input",
+   "error during demuxing",
+   "failed to find two consecutive",
+   "failed to read frame size",
+   "moov atom not found",
+   "truncated",
+   "could not find codec parameters",
+   "end of file"
+  ],
+  "no_output": [
+   "no audio output device",
+   "miniaudio package",
+   "has no output device",
+   "no output device"
+  ]
+ },
+ "causes": [
+  "The file is missing.",
+  "Another program has locked the file.",
+  "Its format is not supported.",
+  "The file is damaged.",
+  "The sound device refused its format.",
+  "There is no sound output.",
+  "FFmpeg could not read it."
+ ],
+ "sentence": [
+  {
+   "kind": "missing",
+   "out": "This song could not be played: the file is missing.",
+   "cause": "The file is missing."
+  },
+  {
+   "kind": "locked",
+   "out": "This song could not be played: another program has locked the file.",
+   "cause": "Another program has locked the file."
+  },
+  {
+   "kind": "unsupported",
+   "out": "This song could not be played: its format is not supported.",
+   "cause": "Its format is not supported."
+  },
+  {
+   "kind": "damaged",
+   "out": "This song could not be played: the file is damaged.",
+   "cause": "The file is damaged."
+  },
+  {
+   "kind": "device",
+   "out": "This song could not be played: the sound device refused its format.",
+   "cause": "The sound device refused its format."
+  },
+  {
+   "kind": "no-output",
+   "out": "This song could not be played: there is no sound output.",
+   "cause": "There is no sound output."
+  },
+  {
+   "kind": "ffmpeg",
+   "out": "This song could not be played: FFmpeg could not read it.",
+   "cause": "FFmpeg could not read it."
+  },
+  {
+   "kind": "",
+   "out": "This song could not be played: FFmpeg could not read it.",
+   "cause": "FFmpeg could not read it."
+  },
+  {
+   "kind": "nonsense",
+   "out": "This song could not be played: FFmpeg could not read it.",
+   "cause": "FFmpeg could not read it."
+  }
+ ],
+ "cause_of": [
+  {
+   "message": "This song could not be played: the file is missing.",
+   "out": "The file is missing."
+  },
+  {
+   "message": "This song could not be played: another program has locked the file.",
+   "out": "Another program has locked the file."
+  },
+  {
+   "message": "This song could not be played: its format is not supported.",
+   "out": "Its format is not supported."
+  },
+  {
+   "message": "This song could not be played: the file is damaged.",
+   "out": "The file is damaged."
+  },
+  {
+   "message": "This song could not be played: the sound device refused its format.",
+   "out": "The sound device refused its format."
+  },
+  {
+   "message": "This song could not be played: there is no sound output.",
+   "out": "There is no sound output."
+  },
+  {
+   "message": "This song could not be played: FFmpeg could not read it.",
+   "out": "FFmpeg could not read it."
+  },
+  {
+   "message": "The audio output failed: x.",
+   "out": "The audio output failed: x."
+  },
+  {
+   "message": "",
+   "out": ""
+  },
+  {
+   "message": "This song could not be played: the file is damaged",
+   "out": "This song could not be played: the file is damaged"
+  }
+ ],
+ "classify": [
+  {
+   "text": "[af#0:0 @ 0x559ae23fad40] Cannot determine format of input 0:0 after EOF\n[af#0:0 @ 0x559ae23fad40] Task finished with error: Invalid data found when processing input\n[af#0:0 @ 0x559ae23fad40] Terminating thread with error: Invalid data found when processing input\n[aost#0:0/pcm_f32le @ 0x559ae23fa580] [enc:pcm_f32le @ 0x559ae23fab00] Could not open encoder before EOF\n[aost#0:0/pcm_f32le @ 0x559ae23fa580] Task finished with error: Invalid argument\n[aost#0:0/pcm_f32le @ 0x559ae23fa580] Terminating thread with error: Invalid argument\n[out#0/f32le @ 0x559ae23f9980] Nothing was written into output file, because at least one of its streams received no packets.",
+   "exists": true,
+   "stage": "decode",
+   "kind": "damaged"
+  },
+  {
+   "text": "[af#0:0 @ 0x559ae23fad40] Cannot determine format of input 0:0 after EOF\n[af#0:0 @ 0x559ae23fad40] Task finished with error: Invalid data found when processing input\n[af#0:0 @ 0x559ae23fad40] Terminating thread with error: Invalid data found when processing input\n[aost#0:0/pcm_f32le @ 0x559ae23fa580] [enc:pcm_f32le @ 0x559ae23fab00] Could not open encoder before EOF\n[aost#0:0/pcm_f32le @ 0x559ae23fa580] Task finished with error: Invalid argument\n[aost#0:0/pcm_f32le @ 0x559ae23fa580] Terminating thread with error: Invalid argument\n[out#0/f32le @ 0x559ae23f9980] Nothing was written into output file, because at least one of its streams received no packets.",
+   "exists": false,
+   "stage": "decode",
+   "kind": "missing"
+  },
+  {
+   "text": "Cannot determine format of input stream 0:0 after EOF\nError marking filters as finished\nError while filtering: Invalid data found when processing input\n[out#0/f32le @ 0x55c29c1edb80] Nothing was written into output file, because at least one of its streams received no packets.",
+   "exists": true,
+   "stage": "decode",
+   "kind": "damaged"
+  },
+  {
+   "text": "Cannot determine format of input stream 0:0 after EOF\nError marking filters as finished\nError while filtering: Invalid data found when processing input\n[out#0/f32le @ 0x55c29c1edb80] Nothing was written into output file, because at least one of its streams received no packets.",
+   "exists": false,
+   "stage": "decode",
+   "kind": "missing"
+  },
+  {
+   "text": "[flac @ 0x563bf97bc3c0] invalid residual\n[flac @ 0x563bf97bc3c0] decode_frame() failed\n[aist#0:0/flac @ 0x563bf97bbac0] [dec:flac @ 0x563bf97bf080] Decoding error: Invalid data found when processing input\n[aist#0:0/flac @ 0x563bf97bbac0] [dec:flac @ 0x563bf97bf080] Decode error rate 1 exceeds maximum 0.666667\n[aist#0:0/flac @ 0x563bf97bbac0] [dec:flac @ 0x563bf97bf080] Task finished with error: Error number -1145393733 occurred",
+   "exists": true,
+   "stage": "decode",
+   "kind": "damaged"
+  },
+  {
+   "text": "[flac @ 0x563bf97bc3c0] invalid residual\n[flac @ 0x563bf97bc3c0] decode_frame() failed\n[aist#0:0/flac @ 0x563bf97bbac0] [dec:flac @ 0x563bf97bf080] Decoding error: Invalid data found when processing input\n[aist#0:0/flac @ 0x563bf97bbac0] [dec:flac @ 0x563bf97bf080] Decode error rate 1 exceeds maximum 0.666667\n[aist#0:0/flac @ 0x563bf97bbac0] [dec:flac @ 0x563bf97bf080] Task finished with error: Error number -1145393733 occurred",
+   "exists": false,
+   "stage": "decode",
+   "kind": "missing"
+  },
+  {
+   "text": "[flac @ 0x55b291137740] frame threads need one FLAC frame per packet\n[aist#0:0/flac @ 0x55b29110aac0] [dec:flac @ 0x55b291112c40] Decoding error: Not yet implemented in FFmpeg, patches welcome",
+   "exists": true,
+   "stage": "decode",
+   "kind": "damaged"
+  },
+  {
+   "text": "[flac @ 0x55b291137740] frame threads need one FLAC frame per packet\n[aist#0:0/flac @ 0x55b29110aac0] [dec:flac @ 0x55b291112c40] Decoding error: Not yet implemented in FFmpeg, patches welcome",
+   "exists": false,
+   "stage": "decode",
+   "kind": "missing"
+  },
+  {
+   "text": "Stream map '0:a:0' matches no streams.\nTo ignore this, add a trailing '?' to the map.\nFailed to set value '0:a:0' for option 'map': Invalid argument\nError parsing options for output file pipe:1.\nError opening output files: Invalid argument",
+   "exists": true,
+   "stage": "decode",
+   "kind": "unsupported"
+  },
+  {
+   "text": "Stream map '0:a:0' matches no streams.\nTo ignore this, add a trailing '?' to the map.\nFailed to set value '0:a:0' for option 'map': Invalid argument\nError parsing options for output file pipe:1.\nError opening output files: Invalid argument",
+   "exists": false,
+   "stage": "decode",
+   "kind": "missing"
+  },
+  {
+   "text": "[in#0 @ 0x55d861e8a580] Failed to find two consecutive MPEG audio frames.\n[in#0 @ 0x55d861e8a280] Error opening input: Invalid data found when processing input\nError opening input file text.mp3.\nError opening input files: Invalid data found when processing input",
+   "exists": true,
+   "stage": "decode",
+   "kind": "damaged"
+  },
+  {
+   "text": "[in#0 @ 0x55d861e8a580] Failed to find two consecutive MPEG audio frames.\n[in#0 @ 0x55d861e8a280] Error opening input: Invalid data found when processing input\nError opening input file text.mp3.\nError opening input files: Invalid data found when processing input",
+   "exists": false,
+   "stage": "decode",
+   "kind": "missing"
+  },
+  {
+   "text": "[mp3 @ 0x55ea0d4cafc0] Failed to read frame size: Could not seek to 1041.\n[in#0 @ 0x55ea0d4caec0] Error opening input: Invalid argument\nError opening input file text.mp3.\nError opening input files: Invalid argument",
+   "exists": true,
+   "stage": "decode",
+   "kind": "damaged"
+  },
+  {
+   "text": "[mp3 @ 0x55ea0d4cafc0] Failed to read frame size: Could not seek to 1041.\n[in#0 @ 0x55ea0d4caec0] Error opening input: Invalid argument\nError opening input file text.mp3.\nError opening input files: Invalid argument",
+   "exists": false,
+   "stage": "decode",
+   "kind": "missing"
+  },
+  {
+   "text": "[in#0 @ 0x55efcd3b4280] Error opening input: No such file or directory\nError opening input file nope.flac.\nError opening input files: No such file or directory",
+   "exists": true,
+   "stage": "decode",
+   "kind": "missing"
+  },
+  {
+   "text": "[in#0 @ 0x55efcd3b4280] Error opening input: No such file or directory\nError opening input file nope.flac.\nError opening input files: No such file or directory",
+   "exists": false,
+   "stage": "decode",
+   "kind": "missing"
+  },
+  {
+   "text": "[in#0 @ 000001e7c1a2b3c0] Error opening input: Permission denied\nError opening input file C:\\Music\\a.flac.\nError opening input files: Permission denied",
+   "exists": true,
+   "stage": "decode",
+   "kind": "locked"
+  },
+  {
+   "text": "[in#0 @ 000001e7c1a2b3c0] Error opening input: Permission denied\nError opening input file C:\\Music\\a.flac.\nError opening input files: Permission denied",
+   "exists": false,
+   "stage": "decode",
+   "kind": "missing"
+  },
+  {
+   "text": "[aist#0:0/dsd_lsbf @ 0x1] Decoder (codec dsd_lsbf) not found for input stream #0:0\nError while opening decoder for input stream #0:0 : Invalid argument",
+   "exists": true,
+   "stage": "decode",
+   "kind": "unsupported"
+  },
+  {
+   "text": "[aist#0:0/dsd_lsbf @ 0x1] Decoder (codec dsd_lsbf) not found for input stream #0:0\nError while opening decoder for input stream #0:0 : Invalid argument",
+   "exists": false,
+   "stage": "decode",
+   "kind": "missing"
+  },
+  {
+   "text": "[aost#0:0/pcm_f32le @ 000002d18ef69d40] Task finished with error: Invalid argument",
+   "exists": true,
+   "stage": "decode",
+   "kind": "ffmpeg"
+  },
+  {
+   "text": "[aost#0:0/pcm_f32le @ 000002d18ef69d40] Task finished with error: Invalid argument",
+   "exists": false,
+   "stage": "decode",
+   "kind": "missing"
+  },
+  {
+   "text": "",
+   "exists": true,
+   "stage": "decode",
+   "kind": "ffmpeg"
+  },
+  {
+   "text": "",
+   "exists": false,
+   "stage": "decode",
+   "kind": "missing"
+  },
+  {
+   "text": "The file a.flac does not exist any more.",
+   "exists": true,
+   "stage": "decode",
+   "kind": "missing"
+  },
+  {
+   "text": "The file a.flac does not exist any more.",
+   "exists": false,
+   "stage": "decode",
+   "kind": "missing"
+  },
+  {
+   "text": "The file a.flac has no audio that can be played.",
+   "exists": true,
+   "stage": "decode",
+   "kind": "unsupported"
+  },
+  {
+   "text": "The file a.flac has no audio that can be played.",
+   "exists": false,
+   "stage": "decode",
+   "kind": "missing"
+  },
+  {
+   "text": "The file a.flac could not be read: Invalid data found when processing input.",
+   "exists": true,
+   "stage": "decode",
+   "kind": "damaged"
+  },
+  {
+   "text": "The file a.flac could not be read: Invalid data found when processing input.",
+   "exists": false,
+   "stage": "decode",
+   "kind": "missing"
+  },
+  {
+   "text": "The process cannot access the file because it is being used by another process.",
+   "exists": true,
+   "stage": "decode",
+   "kind": "locked"
+  },
+  {
+   "text": "The process cannot access the file because it is being used by another process.",
+   "exists": false,
+   "stage": "decode",
+   "kind": "missing"
+  },
+  {
+   "text": "Error opening input: Sharing violation",
+   "exists": true,
+   "stage": "decode",
+   "kind": "locked"
+  },
+  {
+   "text": "Error opening input: Sharing violation",
+   "exists": false,
+   "stage": "decode",
+   "kind": "missing"
+  },
+  {
+   "text": "Error opening input: The system cannot find the path specified.",
+   "exists": true,
+   "stage": "decode",
+   "kind": "missing"
+  },
+  {
+   "text": "Error opening input: The system cannot find the path specified.",
+   "exists": false,
+   "stage": "decode",
+   "kind": "missing"
+  },
+  {
+   "text": "Error opening input: Device or resource busy",
+   "exists": true,
+   "stage": "decode",
+   "kind": "locked"
+  },
+  {
+   "text": "Error opening input: Device or resource busy",
+   "exists": false,
+   "stage": "decode",
+   "kind": "missing"
+  },
+  {
+   "text": "Error opening input: Input/output error",
+   "exists": true,
+   "stage": "decode",
+   "kind": "ffmpeg"
+  },
+  {
+   "text": "Error opening input: Input/output error",
+   "exists": false,
+   "stage": "decode",
+   "kind": "missing"
+  },
+  {
+   "text": "[mov,mp4,m4a,3gp,3g2,mj2 @ 0x1] moov atom not found",
+   "exists": true,
+   "stage": "decode",
+   "kind": "damaged"
+  },
+  {
+   "text": "[mov,mp4,m4a,3gp,3g2,mj2 @ 0x1] moov atom not found",
+   "exists": false,
+   "stage": "decode",
+   "kind": "missing"
+  },
+  {
+   "text": "[mp3float @ 0x1] Header missing",
+   "exists": true,
+   "stage": "decode",
+   "kind": "damaged"
+  },
+  {
+   "text": "[mp3float @ 0x1] Header missing",
+   "exists": false,
+   "stage": "decode",
+   "kind": "missing"
+  },
+  {
+   "text": "Unknown decoder 'x'",
+   "exists": true,
+   "stage": "decode",
+   "kind": "unsupported"
+  },
+  {
+   "text": "Unknown decoder 'x'",
+   "exists": false,
+   "stage": "decode",
+   "kind": "missing"
+  },
+  {
+   "text": "Unsupported codec with id 0 for input stream 0",
+   "exists": true,
+   "stage": "decode",
+   "kind": "unsupported"
+  },
+  {
+   "text": "Unsupported codec with id 0 for input stream 0",
+   "exists": false,
+   "stage": "decode",
+   "kind": "missing"
+  },
+  {
+   "text": "[flac] invalid sync code",
+   "exists": true,
+   "stage": "decode",
+   "kind": "damaged"
+  },
+  {
+   "text": "[flac] invalid sync code",
+   "exists": false,
+   "stage": "decode",
+   "kind": "missing"
+  },
+  {
+   "text": "DAMAGED FILE: CORRUPT",
+   "exists": true,
+   "stage": "decode",
+   "kind": "damaged"
+  },
+  {
+   "text": "DAMAGED FILE: CORRUPT",
+   "exists": false,
+   "stage": "decode",
+   "kind": "missing"
+  },
+  {
+   "text": "PERMISSION DENIED",
+   "exists": true,
+   "stage": "decode",
+   "kind": "locked"
+  },
+  {
+   "text": "PERMISSION DENIED",
+   "exists": false,
+   "stage": "decode",
+   "kind": "missing"
+  },
+  {
+   "text": "permiſsion denied",
+   "exists": true,
+   "stage": "decode",
+   "kind": "ffmpeg"
+  },
+  {
+   "text": "permiſsion denied",
+   "exists": false,
+   "stage": "decode",
+   "kind": "missing"
+  },
+  {
+   "text": "KK unknown format",
+   "exists": true,
+   "stage": "decode",
+   "kind": "unsupported"
+  },
+  {
+   "text": "KK unknown format",
+   "exists": false,
+   "stage": "decode",
+   "kind": "missing"
+  },
+  {
+   "text": "Error opening input: End of file",
+   "exists": true,
+   "stage": "decode",
+   "kind": "damaged"
+  },
+  {
+   "text": "Error opening input: End of file",
+   "exists": false,
+   "stage": "decode",
+   "kind": "missing"
+  },
+  {
+   "text": "Could not find codec parameters for stream 0",
+   "exists": true,
+   "stage": "decode",
+   "kind": "damaged"
+  },
+  {
+   "text": "Could not find codec parameters for stream 0",
+   "exists": false,
+   "stage": "decode",
+   "kind": "missing"
+  },
+  {
+   "text": "ファイルが壊れています",
+   "exists": true,
+   "stage": "decode",
+   "kind": "ffmpeg"
+  },
+  {
+   "text": "ファイルが壊れています",
+   "exists": false,
+   "stage": "decode",
+   "kind": "missing"
+  },
+  {
+   "text": "No audio output device was found.",
+   "exists": true,
+   "stage": "device",
+   "kind": "no-output"
+  },
+  {
+   "text": "No audio output device was found.",
+   "exists": false,
+   "stage": "device",
+   "kind": "missing"
+  },
+  {
+   "text": "Sound output needs the miniaudio package, which is not installed (pip install miniaudio).",
+   "exists": true,
+   "stage": "device",
+   "kind": "no-output"
+  },
+  {
+   "text": "Sound output needs the miniaudio package, which is not installed (pip install miniaudio).",
+   "exists": false,
+   "stage": "device",
+   "kind": "missing"
+  },
+  {
+   "text": "CoreAudio has no output device 'USB DAC'",
+   "exists": true,
+   "stage": "device",
+   "kind": "no-output"
+  },
+  {
+   "text": "CoreAudio has no output device 'USB DAC'",
+   "exists": false,
+   "stage": "device",
+   "kind": "missing"
+  },
+  {
+   "text": "No sound output device could be opened (Device busy).",
+   "exists": true,
+   "stage": "device",
+   "kind": "device"
+  },
+  {
+   "text": "No sound output device could be opened (Device busy).",
+   "exists": false,
+   "stage": "device",
+   "kind": "missing"
+  },
+  {
+   "text": "The audio output could not be opened: The requested stream configuration is not supported by the device.",
+   "exists": true,
+   "stage": "device",
+   "kind": "device"
+  },
+  {
+   "text": "The audio output could not be opened: The requested stream configuration is not supported by the device.",
+   "exists": false,
+   "stage": "device",
+   "kind": "missing"
+  },
+  {
+   "text": "The audio output could not start: x.",
+   "exists": true,
+   "stage": "device",
+   "kind": "device"
+  },
+  {
+   "text": "The audio output could not start: x.",
+   "exists": false,
+   "stage": "device",
+   "kind": "missing"
+  },
+  {
+   "text": "",
+   "exists": true,
+   "stage": "device",
+   "kind": "device"
+  },
+  {
+   "text": "",
+   "exists": false,
+   "stage": "device",
+   "kind": "missing"
+  },
+  {
+   "text": "No such file or directory",
+   "exists": true,
+   "stage": "device",
+   "kind": "device"
+  },
+  {
+   "text": "No such file or directory",
+   "exists": false,
+   "stage": "device",
+   "kind": "missing"
+  },
+  {
+   "text": "FFmpeg could not be started: No such file or directory (os error 2).",
+   "exists": true,
+   "stage": "start",
+   "kind": "ffmpeg"
+  },
+  {
+   "text": "FFmpeg could not be started: No such file or directory (os error 2).",
+   "exists": false,
+   "stage": "start",
+   "kind": "missing"
+  },
+  {
+   "text": "FFmpeg could not be started: [Errno 13] Permission denied: '/x/ffmpeg'.",
+   "exists": true,
+   "stage": "start",
+   "kind": "ffmpeg"
+  },
+  {
+   "text": "FFmpeg could not be started: [Errno 13] Permission denied: '/x/ffmpeg'.",
+   "exists": false,
+   "stage": "start",
+   "kind": "missing"
+  },
+  {
+   "text": "",
+   "exists": true,
+   "stage": "start",
+   "kind": "ffmpeg"
+  },
+  {
+   "text": "",
+   "exists": false,
+   "stage": "start",
+   "kind": "missing"
+  },
+  {
+   "text": "[af#0:0 @ 0x559ae23fad40] Cannot determine format of input 0:0 after EOF\n[af#0:0 @ 0x559ae23fad40] Task finished with error: Invalid data found when processing input\n[af#0:0 @ 0x559ae23fad40] Terminating thread with error: Invalid data found when processing input\n[aost#0:0/pcm_f32le @ 0x559ae23fa580] [enc:pcm_f32le @ 0x559ae23fab00] Could not open encoder before EOF\n[aost#0:0/pcm_f32le @ 0x559ae23fa580] Task finished with error: Invalid argument\n[aost#0:0/pcm_f32le @ 0x559ae23fa580] Terminating thread with error: Invalid argument\n[out#0/f32le @ 0x559ae23f9980] Nothing was written into output file, because at least one of its streams received no packets.",
+   "exists": true,
+   "stage": "other",
+   "kind": "damaged"
+  },
+  {
+   "text": "[af#0:0 @ 0x559ae23fad40] Cannot determine format of input 0:0 after EOF\n[af#0:0 @ 0x559ae23fad40] Task finished with error: Invalid data found when processing input\n[af#0:0 @ 0x559ae23fad40] Terminating thread with error: Invalid data found when processing input\n[aost#0:0/pcm_f32le @ 0x559ae23fa580] [enc:pcm_f32le @ 0x559ae23fab00] Could not open encoder before EOF\n[aost#0:0/pcm_f32le @ 0x559ae23fa580] Task finished with error: Invalid argument\n[aost#0:0/pcm_f32le @ 0x559ae23fa580] Terminating thread with error: Invalid argument\n[out#0/f32le @ 0x559ae23f9980] Nothing was written into output file, because at least one of its streams received no packets.",
+   "exists": false,
+   "stage": "other",
+   "kind": "missing"
+  },
+  {
+   "text": "Cannot determine format of input stream 0:0 after EOF\nError marking filters as finished\nError while filtering: Invalid data found when processing input\n[out#0/f32le @ 0x55c29c1edb80] Nothing was written into output file, because at least one of its streams received no packets.",
+   "exists": true,
+   "stage": "other",
+   "kind": "damaged"
+  },
+  {
+   "text": "Cannot determine format of input stream 0:0 after EOF\nError marking filters as finished\nError while filtering: Invalid data found when processing input\n[out#0/f32le @ 0x55c29c1edb80] Nothing was written into output file, because at least one of its streams received no packets.",
+   "exists": false,
+   "stage": "other",
+   "kind": "missing"
+  },
+  {
+   "text": "[flac @ 0x563bf97bc3c0] invalid residual\n[flac @ 0x563bf97bc3c0] decode_frame() failed\n[aist#0:0/flac @ 0x563bf97bbac0] [dec:flac @ 0x563bf97bf080] Decoding error: Invalid data found when processing input\n[aist#0:0/flac @ 0x563bf97bbac0] [dec:flac @ 0x563bf97bf080] Decode error rate 1 exceeds maximum 0.666667\n[aist#0:0/flac @ 0x563bf97bbac0] [dec:flac @ 0x563bf97bf080] Task finished with error: Error number -1145393733 occurred",
+   "exists": true,
+   "stage": "other",
+   "kind": "damaged"
+  },
+  {
+   "text": "[flac @ 0x563bf97bc3c0] invalid residual\n[flac @ 0x563bf97bc3c0] decode_frame() failed\n[aist#0:0/flac @ 0x563bf97bbac0] [dec:flac @ 0x563bf97bf080] Decoding error: Invalid data found when processing input\n[aist#0:0/flac @ 0x563bf97bbac0] [dec:flac @ 0x563bf97bf080] Decode error rate 1 exceeds maximum 0.666667\n[aist#0:0/flac @ 0x563bf97bbac0] [dec:flac @ 0x563bf97bf080] Task finished with error: Error number -1145393733 occurred",
+   "exists": false,
+   "stage": "other",
+   "kind": "missing"
+  },
+  {
+   "text": "[flac @ 0x55b291137740] frame threads need one FLAC frame per packet\n[aist#0:0/flac @ 0x55b29110aac0] [dec:flac @ 0x55b291112c40] Decoding error: Not yet implemented in FFmpeg, patches welcome",
+   "exists": true,
+   "stage": "other",
+   "kind": "damaged"
+  },
+  {
+   "text": "[flac @ 0x55b291137740] frame threads need one FLAC frame per packet\n[aist#0:0/flac @ 0x55b29110aac0] [dec:flac @ 0x55b291112c40] Decoding error: Not yet implemented in FFmpeg, patches welcome",
+   "exists": false,
+   "stage": "other",
+   "kind": "missing"
+  }
+ ],
+ "log_text": [
+  {
+   "path": "/music/a.flac",
+   "kind": "damaged",
+   "output": "[af#0:0 @ 0x559ae23fad40] Cannot determine format of input 0:0 after EOF\n[af#0:0 @ 0x559ae23fad40] Task finished with error: Invalid data found when processing input\n[af#0:0 @ 0x559ae23fad40] Terminating thread with error: Invalid data found when processing input\n[aost#0:0/pcm_f32le @ 0x559ae23fa580] [enc:pcm_f32le @ 0x559ae23fab00] Could not open encoder before EOF\n[aost#0:0/pcm_f32le @ 0x559ae23fa580] Task finished with error: Invalid argument\n[aost#0:0/pcm_f32le @ 0x559ae23fa580] Terminating thread with error: Invalid argument\n[out#0/f32le @ 0x559ae23f9980] Nothing was written into output file, because at least one of its streams received no packets.",
+   "stage": "decode",
+   "out": "/music/a.flac: This song could not be played: the file is damaged.\nFFmpeg said:\n[af#0:0 @ 0x559ae23fad40] Cannot determine format of input 0:0 after EOF\n[af#0:0 @ 0x559ae23fad40] Task finished with error: Invalid data found when processing input\n[af#0:0 @ 0x559ae23fad40] Terminating thread with error: Invalid data found when processing input\n[aost#0:0/pcm_f32le @ 0x559ae23fa580] [enc:pcm_f32le @ 0x559ae23fab00] Could not open encoder before EOF\n[aost#0:0/pcm_f32le @ 0x559ae23fa580] Task finished with error: Invalid argument\n[aost#0:0/pcm_f32le @ 0x559ae23fa580] Terminating thread with error: Invalid argument\n[out#0/f32le @ 0x559ae23f9980] Nothing was written into output file, because at least one of its streams received no packets."
+  },
+  {
+   "path": "C:\\Music\\1. That Old Feeling.flac",
+   "kind": "ffmpeg",
+   "output": "[aost#0:0/pcm_f32le @ 000002d18ef69d40] Task finished with error: Invalid argument\n\n",
+   "stage": "decode",
+   "out": "C:\\Music\\1. That Old Feeling.flac: This song could not be played: FFmpeg could not read it.\nFFmpeg said:\n[aost#0:0/pcm_f32le @ 000002d18ef69d40] Task finished with error: Invalid argument"
+  },
+  {
+   "path": "/music/b.flac",
+   "kind": "missing",
+   "output": "",
+   "stage": "decode",
+   "out": "/music/b.flac: This song could not be played: the file is missing."
+  },
+  {
+   "path": "/music/c.flac",
+   "kind": "device",
+   "output": "The audio output could not be opened: x.",
+   "stage": "device",
+   "out": "/music/c.flac: This song could not be played: the sound device refused its format.\nThe sound output said:\nThe audio output could not be opened: x."
+  },
+  {
+   "path": "/music/d.flac",
+   "kind": "ffmpeg",
+   "output": "No such file or directory (os error 2)",
+   "stage": "start",
+   "out": "/music/d.flac: This song could not be played: FFmpeg could not read it.\nFFmpeg could not be started:\nNo such file or directory (os error 2)"
+  },
+  {
+   "path": "/music/e.flac",
+   "kind": "nonsense",
+   "output": " \t\r\n",
+   "stage": "nonsense",
+   "out": "/music/e.flac: This song could not be played: FFmpeg could not read it."
+  },
+  {
+   "path": "/music/f.flac",
+   "kind": "locked",
+   "output": "\n  two\nlines  \n",
+   "stage": "nonsense",
+   "out": "/music/f.flac: This song could not be played: another program has locked the file.\nFFmpeg said:\ntwo\nlines"
+  }
+ ]
+}

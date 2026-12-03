@@ -399,17 +399,38 @@ impl Player {
         let status = self.moods_status_text();
         self.moods.card_rects.clear();
         let mut open = None;
-        egui::ScrollArea::vertical().id_salt("moods-page").auto_shrink([false, false]).show(ui, |ui| {
+        // 2.6 (1ac): the cards the page's search box keeps, by name (as shown and in English)
+        let labels: Vec<&'static str> = moods::CARDS.iter().map(|(_, l)| *l).collect();
+        let kept = self.filter_items("moods", &labels, |_, l| vec![l.to_string(), i18n::tr(l).to_string()]);
+        let shown: Vec<&'static str> = match &kept {
+            Some(k) => k.iter().map(|i| labels[*i]).collect(),
+            None => labels.clone(),
+        };
+        // the title and the box stay above the cards, which scroll
+        let count = kept.as_ref().map(|k| crate::pagesearch::of_count(k.len(), labels.len(), "card"));
+        self.search_row(ui, pal, |_, ui| {
             ui.label(RichText::new(tr!("Moods")).font(look::title(28.0)).color(pal.text));
+        });
+        if let Some(c) = count {
+            ui.label(RichText::new(c).color(pal.secondary));
+        }
+        egui::ScrollArea::vertical().id_salt("moods-page").auto_shrink([false, false]).show(ui, |ui| {
             ui.add_space(4.0);
             ui.label(RichText::new(status).color(pal.secondary));
             ui.add_space(2.0);
             ui.label(RichText::new(i18n::tr(moods::ESTIMATE_NOTE)).small().color(pal.secondary));
+            if shown.is_empty() {
+                self.nothing_matches(ui, pal);
+            }
             for (title, kind) in SECTIONS {
+                let cards: Vec<&str> =
+                    moods::CARDS.iter().filter(|(k, l)| *k == kind && shown.contains(l)).map(|(_, l)| *l).collect();
+                if cards.is_empty() {
+                    continue;
+                }
                 ui.add_space(14.0);
                 ui.label(RichText::new(i18n::tr(title)).font(look::title(18.0)).color(pal.text));
                 ui.add_space(8.0);
-                let cards: Vec<&str> = moods::CARDS.iter().filter(|(k, _)| *k == kind).map(|(_, l)| *l).collect();
                 let w = ui.available_width();
                 let cols = (((w + GAP) / (CARD_W + GAP)).floor() as usize).max(1);
                 let cw = (w - (cols - 1) as f32 * GAP) / cols as f32;
@@ -449,12 +470,20 @@ impl Player {
     /// A card's page: its name, "N songs, M minutes", Play, Shuffle, Create Playlist, a
     /// line saying the labels are estimates, and the songs.
     pub fn mood_page(&mut self, ui: &mut Ui, pal: &Palette, kind: &'static str, label: &str) {
-        let list = self.mood_list(kind, label);
+        let all = self.mood_list(kind, label);
+        // 2.6 (1ac): the songs the page's search box keeps; Play and Shuffle play them
+        let list = self.filter_songs(&format!("mood:{kind}:{label}"), all.clone());
         let shown = i18n::tr(label).to_string();
-        ui.label(RichText::new(&shown).font(look::title(28.0)).color(pal.text));
-        let secs: f64 = list.iter().filter_map(|p| self.lib.track(p)).map(|t| t.duration.max(0.0)).sum();
-        let minutes = realhires::pyfmt::round_int(secs / 60.0).max(0) as usize;
-        ui.label(RichText::new(tr!("{a}, {b}", a = plural(list.len(), "song"), b = plural(minutes, "minute"))).color(pal.secondary));
+        self.search_row(ui, pal, |_, ui| {
+            ui.label(RichText::new(&shown).font(look::title(28.0)).color(pal.text));
+        });
+        if self.page_filtering() {
+            ui.label(RichText::new(crate::pagesearch::of_count(list.len(), all.len(), "song")).color(pal.secondary));
+        } else {
+            let secs: f64 = list.iter().filter_map(|p| self.lib.track(p)).map(|t| t.duration.max(0.0)).sum();
+            let minutes = realhires::pyfmt::round_int(secs / 60.0).max(0) as usize;
+            ui.label(RichText::new(tr!("{a}, {b}", a = plural(list.len(), "song"), b = plural(minutes, "minute"))).color(pal.secondary));
+        }
         ui.add_space(10.0);
         let mut create = false;
         ui.horizontal_wrapped(|ui| {
@@ -483,25 +512,22 @@ impl Player {
             ui.label(RichText::new(&self.moods.message).small().color(pal.accent));
         }
         ui.add_space(8.0);
-        if list.is_empty() {
+        if all.is_empty() {
             ui.label(RichText::new(tr!("No song has this label yet. Songs get their labels while they are analysed.")).color(pal.secondary));
+            return;
+        }
+        if list.is_empty() {
+            self.nothing_matches(ui, pal);
             return;
         }
         self.song_table(ui, pal, &list, &shown, true);
     }
 }
 
-/// A rounded button with an icon: filled with the accent colour (Play, Shuffle) or grey.
+/// A rounded button with an icon: filled with the accent colour (Play, Shuffle) or grey
+/// (`pages::pill_widget()`, which centres the icon and the text).
 pub(crate) fn pill(ui: &mut Ui, pal: &Palette, icon: Icon, label: &str, accent: bool) -> egui::Response {
-    let font = look::title(13.0);
-    let w = ui.ctx().fonts_mut(|f| f.layout_no_wrap(label.to_string(), font.clone(), Color32::WHITE).size().x) + 46.0;
-    let (rect, resp) = ui.allocate_exact_size(vec2(w.max(110.0), 32.0), Sense::click());
-    let (fill, fg) = if accent { (pal.accent, pal.on_accent) } else { (pal.lcd, pal.text) };
-    let fill = if resp.hovered() { fill.gamma_multiply(0.85) } else { fill };
-    ui.painter().rect_filled(rect, CornerRadius::same(8), fill);
-    icons::paint(ui.painter(), Rect::from_center_size(pos2(rect.left() + 22.0, rect.center().y), vec2(18.0, 18.0)), icon, fg);
-    ui.painter().text(pos2(rect.left() + 36.0, rect.center().y), Align2::LEFT_CENTER, label, font, fg);
-    resp
+    crate::pages::pill_widget(ui, pal, Some(icon), label, accent, true, true)
 }
 
 #[cfg(test)]

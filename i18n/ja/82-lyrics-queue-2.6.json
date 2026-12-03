@@ -1,0 +1,10 @@
+{
+ "strings": {
+  "Downloading lyrics: {done} of {total}": "歌詞をダウンロード中：{total}曲中{done}曲",
+  "Downloading lyrics: {done} of {total} (paused for your songs)": "歌詞をダウンロード中：{total}曲中{done}曲（指定した曲を優先中）",
+  "Stop downloading lyrics (the scan goes on)": "歌詞のダウンロードを停止（スキャンは続行）"
+ },
+ "patterns": {
+  "The lyrics could not be looked up: {error}": "歌詞を検索できませんでした：{error}"
+ }
+}

@@ -323,6 +323,11 @@ fn every_window_has_a_close_button_that_closes_it() {
     close_with_x(&ctx, &mut p, "All Tags");
     assert!(p.alltags.is_none());
 
+    // ---- 2.6 (12): Show Log…
+    p.show_log();
+    close_with_x(&ctx, &mut p, "Log");
+    assert!(p.log_win.is_none());
+
     // ---- the Quality check page's questions and messages: the X is No, and OK
     p.scanner.confirm = Some(crate::dialogs::Confirm {
         title: "Delete all saved results?".into(),

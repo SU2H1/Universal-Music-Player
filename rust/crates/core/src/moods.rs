@@ -634,7 +634,13 @@ pub fn run_analysis(
         if stopped() {
             break;
         }
-        let m = analyse(&t.path, t.duration.max(0.0)).ok();
+        let m = match analyse(&t.path, t.duration.max(0.0)) {
+            Ok(m) => Some(m),
+            Err(e) => {
+                crate::applog::error("moods", &format!("{} could not be analysed: {e}", t.path)); // 2.6 (12)
+                None
+            }
+        };
         match &m {
             Some(m) if store.put(&t.path, t.size, t.mtime_ns, m).is_ok() => done += 1,
             _ => failed += 1,

@@ -13,6 +13,7 @@ mod closebuttons;
 mod cover_cache;
 mod coversearch;
 mod coverwin;
+mod delete;
 mod dialogs;
 mod dspwin;
 mod editinfo;
@@ -24,14 +25,17 @@ mod jacket;
 mod labels;
 mod layoutwin;
 mod leaderboard;
+mod logwin;
 mod look;
 mod library_pages;
 mod lyrics;
 mod mbwin;
 mod moodpages;
 mod pages;
+mod pagesearch;
 mod places;
 mod player;
+mod pointer;
 mod plots;
 mod style;
 mod tabs;
@@ -83,6 +87,8 @@ fn main() {
     let cfg = realhires::settings::load(None);
     // already here for the message below, in case the window cannot open
     realhires::i18n::set_language(&cfg.language);
+    // 2.6 (12): the log, from the facts of this start on (and the threads that panic)
+    realhires::applog::start_app(Some(cfg.output_device.clone()));
     let mut viewport = egui::ViewportBuilder::default()
         .with_title(realhires::APP_NAME)
         .with_inner_size([1280.0, 840.0])
@@ -102,6 +108,7 @@ fn main() {
         }),
     );
     if let Err(e) = res {
+        realhires::applog::error("app", &format!("The window could not be opened: {e}"));
         let text = realhires::tr!(
             "{app} cannot open its window: {e}\n\nThe desktop app needs a graphical desktop with OpenGL 2.0 or \
              newer (on Linux X11 or Wayland); updating the graphics driver usually helps. The command-line tool \
