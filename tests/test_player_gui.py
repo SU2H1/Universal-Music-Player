@@ -649,7 +649,9 @@ def scanned():
 
 def errored():
     assert app.error == "This song could not be played: the file is missing.", app.error  # 2.6 (1z)
-    assert shows(app.bar.lcd, "This song could not be played: the file is missing."), texts(app.bar.lcd)
+    # the whole sentence, or only its cause where the LCD is narrow (the Windows runner's 1024 px and wider font)
+    assert (shows(app.bar.lcd, "This song could not be played: the file is missing.")
+            or shows(app.bar.lcd, "The file is missing.")), texts(app.bar.lcd)
     state["t"] = time.monotonic()
     wait(lambda: app.current == LIB["songs"]["Last Train Home"] and app.engine.playing, after_error, what="skip")
 
