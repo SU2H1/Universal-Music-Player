@@ -191,6 +191,7 @@ pub fn start_scan(
                 let i = next.fetch_add(1, Ordering::SeqCst);
                 let Some(f) = todo.get(i) else { break };
                 let r = analyze_file(f, max_seconds, false, true, Some(&cfg));
+                realhires::applog::scan_failure(&r); // 2.6 (12): an analysis that failed, with FFmpeg's words
                 if rtx.send(r).is_err() {
                     break;
                 }

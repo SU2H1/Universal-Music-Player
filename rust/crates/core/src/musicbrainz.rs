@@ -253,8 +253,16 @@ impl MusicBrainzClient {
         format!("{}/ws/2/{path}?{}", self.server, lyrics::urlencode(&all))
     }
 
-    /// The parsed JSON answer (an object), or None for 404.
+    /// The parsed JSON answer (an object), or None for 404 (2.6, 12: every failure goes into the log).
     pub fn request(&mut self, path: &str, params: &[(String, String)]) -> Result<Option<Value>, MbError> {
+        let got = self.ask(path, params);
+        if let Err(MbError::Failed(m)) = &got {
+            crate::applog::error("musicbrainz", m);
+        }
+        got
+    }
+
+    fn ask(&mut self, path: &str, params: &[(String, String)]) -> Result<Option<Value>, MbError> {
         let url = self.url(path, params);
         let ua = user_agent();
         let headers = [("User-Agent", ua.as_str()), ("Accept", "application/json")];
@@ -318,6 +326,7 @@ impl MusicBrainzClient {
                 }
             }
             if attempt < MAX_ATTEMPTS {
+                crate::applog::warning("musicbrainz", &format!("/ws/2/{path}: {problem}; trying again in {wait:.1} s"));
                 self.wait(wait)?;
                 backoff = (backoff * 2.0).min(MAX_BACKOFF_S);
             }

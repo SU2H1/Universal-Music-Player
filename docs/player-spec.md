@@ -2285,6 +2285,28 @@ the last errors), so the user can paste it into an issue. Error messages in the 
 the Quality Check page) link to their entry. The command-line tool keeps printing to the terminal and gains
 `--log FILE`. In both apps, with the same file format, and tests that a failure is logged with its whole text.
 
+Settled while building (for 2.6, 2026-12-03): the log is a core module in both versions (`realhires/applog.py`,
+`rust/crates/core/src/applog.rs`), checked by `python_applog.json` (`rust/tools/gen_applog_vectors.py`), so both write
+and read the same lines. An entry is `2026-12-02 23:46:43.123 ERROR   playback: <text>`: local time with milliseconds,
+the level (ERROR, WARNING or INFO) padded to seven characters, a short lower-case source (`playback`, `scan`, `fix`,
+`moods`, `loudness`, `lyrics`, `musicbrainz`, `coverart`, `location`, `vst`, `thread`, `app`), and the text's further
+lines indented by four spaces, so FFmpeg's whole output stays with its entry; the files are `logs/YYYY-MM-DD.log`
+(`$REALHIRES_LOGS` for tests), and only files named so are ever removed. Before anything is written, values after the
+names of keys, tokens, passwords, sessions, signatures and cookies, the Authorization header line, the word after
+"Bearer" and the user part of an address are replaced by `[hidden]`; texts above 65,536 characters keep their start
+and end. The apps start the log in their `main()` (so tests that make the app themselves write nothing unless they ask
+for it), with an INFO entry of the version, the system, FFmpeg (its first `-version` line and its path) and the
+sound output setting; each failure point got one call where the error was already caught: the engines' decode and
+start failures and a DSP chain FFmpeg refused, a scan result that is ERROR (logged where the results arrive, since the
+Python workers are other processes), Fix's FFmpeg and file errors, a mood analysis and a loudness measurement that
+failed, each request of the four network clients that fails (and each retry, as a warning), every VST check
+(passed: INFO, refused: WARNING), threads that stop (Python `threading.excepthook` and Tk's callback errors, Rust's
+panic hook). The Show Log window reads the files themselves every half second (`Follower`), so it shows what both
+apps write, keeps the last 2,000 entries and the level filter starts at Everything; Copy copies the entries shown;
+Copy Diagnostic Information adds the log folder and the last ten errors and the button says "Copied" for a moment.
+The three buttons are under About in Settings' section list. Linking error messages to their entries (the lyrics
+and fix windows, the Quality Check page and 1z's playback errors) is left for item 1z, which builds those messages.
+
 ### 13. Likes, playlists and history travel with a library on a USB drive
 
 "Currently if songs are on usb and you change laptops/pc, there's no data on liked songs/playlist etc, make it so

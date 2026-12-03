@@ -19,6 +19,7 @@ def _saved_results_in_tmp(tmp_path, monkeypatch):
     monkeypatch.setenv("REALHIRES_COVERS", str(tmp_path / "covers"))
     monkeypatch.setenv("REALHIRES_TABS", str(tmp_path / "tabs"))
     monkeypatch.setenv("REALHIRES_COMPONENTS", str(tmp_path / "components"))  # 2.5: DSP components
+    monkeypatch.setenv("REALHIRES_LOGS", str(tmp_path / "logs"))  # 2.6: the error log (applog.py)
 
 
 def music_like(fs: int, seconds: float = 6.0, top_hz: float = None, seed: int = 0,

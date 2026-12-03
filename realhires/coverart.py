@@ -34,7 +34,7 @@ import urllib.parse
 import urllib.request
 from typing import Callable, Dict, List, Optional, Tuple
 
-from . import covers
+from . import applog, covers
 from .lyrics import _network_reason, ssl_context
 from .musicbrainz import MusicBrainzClient, Release, user_agent
 
@@ -143,6 +143,7 @@ class CoverArtClient:
     def host(self) -> str:
         return urllib.parse.urlsplit(self.server).netloc or self.server
 
+    @applog.failures("coverart", CoverArtError)  # 2.6 (12): every failure goes into the log
     def front(self, mbid: str, thumb: bool = True) -> Optional[bytes]:
         """The front cover of a release (JPEG, PNG...), or None when the archive has none.
         Raises CoverArtError (CoverArtBusy when the archive asked to slow down) / CoverArtStopped."""

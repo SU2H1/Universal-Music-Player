@@ -46,7 +46,7 @@ except ImportError as exc:  # e.g. Debian/Ubuntu Python without python3-tk
         f"(Details: {exc})"
     ) from exc
 
-from . import APP_NAME, PROJECT_URL, __version__, i18n, themes
+from . import APP_NAME, PROJECT_URL, __version__, applog, i18n, themes
 from .i18n import N_, tr, tr_name, tr_text
 
 
@@ -320,11 +320,13 @@ class Scanner(threading.Thread):
                     except Exception as exc:  # noqa: BLE001 - e.g. a crashed worker
                         r = FileResult(path=os.path.abspath(futures[fut]), verdict=ERROR, reasons=[str(exc)],
                                        summary=f"Could not analyse: {exc}")
+                    applog.scan_failure(r)  # 2.6 (12): an analysis that failed, with FFmpeg's words
                     if store is not None:
                         store.put(r, skey, self.max_seconds, plot=r.plot)
                     self.out.put(("result", r))
             self.out.put(("done", "stopped" if self.stop_event.is_set() else None))
         except Exception as exc:  # noqa: BLE001
+            applog.error("scan", "The scan stopped: " + applog.traceback_text(type(exc), exc, exc.__traceback__))
             self.out.put(("error", str(exc)))
         finally:
             if store is not None:
@@ -3611,6 +3613,8 @@ def scanner_main(argv=None) -> int:
         return 1
     cfg = settings_mod.load()
     i18n.set_language(cfg.language)
+    applog.start_app(None)  # 2.6 (12): the log, from the facts of this start on
+    applog.install_tk_hook(root)
     root.title(tr("Real-Hi-Res {version} — fake hi-res & fake lossless detector", version=__version__))
     root.geometry("1280x820")
     root.minsize(900, 600)

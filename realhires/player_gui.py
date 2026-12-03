@@ -31,7 +31,7 @@ import tkinter as tk
 from tkinter import filedialog, messagebox
 from typing import Callable, Dict, List, Optional, Tuple
 
-from . import APP_NAME, PROJECT_URL, __version__, gui, i18n, musiclib, playerstate, probe, stats, themes
+from . import APP_NAME, PROJECT_URL, __version__, applog, gui, i18n, musiclib, playerstate, probe, stats, themes
 from . import bitperfect
 from . import taskbar  # 2.5: Previous, Play/Pause and Next on the Windows taskbar
 from .i18n import N_, tr, tr_name, tr_text
@@ -60,6 +60,7 @@ from .player_dsp import DspMixin  # noqa: E402  (2.5: the DSP chain and the DSP 
 from . import vsthost  # noqa: E402  (2.5: VST is a trademark…, in About)
 from .player_layout import GRIP, LayoutMixin  # noqa: E402  (2.5: a layout of your own)
 from .player_pointer import PointerHider  # noqa: E402  (2.6: the pointer hides on Now Playing)
+from .player_log import LogMixin  # noqa: E402  (2.6: Show Log… and Copy Diagnostic Information)
 from . import layout as layout_mod  # noqa: E402
 from . import musicbrainz
 from .playqueue import REPEAT_LABELS, REPEAT_MODES, SHUFFLE_LABELS, SHUFFLE_MODES, PlayQueue, SplitMix64
@@ -703,7 +704,8 @@ class UpNextPanel(tk.Frame):
 
 
 # ------------------------------------------------------------ the app ---
-class PlayerApp(TabsMixin, PlacesMixin, MoodsMixin, ForYouMixin, JacketMixin, AudioMixin, DspMixin, LayoutMixin):
+class PlayerApp(TabsMixin, PlacesMixin, MoodsMixin, ForYouMixin, JacketMixin, AudioMixin, DspMixin, LayoutMixin,
+                LogMixin):
     """The main window (custom tabs, 2.3: TabsMixin in player_tabs.py; where songs were
     played, 2.4: PlacesMixin in player_places.py; moods, 2.4: MoodsMixin in player_moods.py;
     ReplayGain and Playback info's controls, 2.5: AudioMixin in player_audio.py)."""
@@ -794,6 +796,7 @@ class PlayerApp(TabsMixin, PlacesMixin, MoodsMixin, ForYouMixin, JacketMixin, Au
         self.clipboard_reader: Optional[Callable[[], str]] = None  # the clipboard's text (tests set a fake)
         self._init_tabs()  # 2.3: the tabs folder, read before the sidebar is drawn
         self._init_layout()  # 2.5: a layout of your own (player_layout.py)
+        self._init_log()  # 2.6: Show Log… and Copy Diagnostic Information (player_log.py)
         self.last_sidebar_menu: Optional[tk.Menu] = None  # the sidebar's right-click menu shown last
         self._init_moods()  # 2.4: the moods analysed before, from library.sqlite
         self._build()
@@ -2611,6 +2614,8 @@ def main(argv=None) -> int:
               "On a server or over SSH use the command-line tool instead "
               "(realhires / realhires-cli).", file=sys.stderr)
         return 1
+    applog.start_app(settings_mod.load().output_device)  # 2.6 (12): the log, from the facts of this start on
+    applog.install_tk_hook(root)
     root.title(APP_NAME)
     root.geometry("1280x800")
     root.minsize(980, 620)

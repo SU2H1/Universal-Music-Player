@@ -1867,7 +1867,18 @@
   "This file is not a layout of Universal Music Player.": "このファイルはUniversal Music Playerのレイアウトではありません。",
   "This layout has a format version that Universal Music Player does not know.": "このレイアウトのフォーマットのバージョンはUniversal Music Playerでは使用できません。",
   "This layout was made by a newer version of Universal Music Player. Update the app to use it.": "このレイアウトは新しいバージョンのUniversal Music Playerで作成されました。使用するにはアプリをアップデートしてください。",
-  "The file is larger than 64 KB, which no layout is.": "このファイルは64 KBより大きいため、レイアウトではありません。"
+  "The file is larger than 64 KB, which no layout is.": "このファイルは64 KBより大きいため、レイアウトではありません。",
+  "Show Log…": "ログを表示…",
+  "Copy Diagnostic Information": "診断情報をコピー",
+  "Log": "ログ",
+  "Errors": "エラー",
+  "Warnings": "警告",
+  "Everything": "すべて",
+  "Copied": "コピーしました",
+  "Open Log Folder": "ログフォルダを開く",
+  "The log folder {folder} could not be opened: {error}": "ログフォルダ {folder} を開けませんでした：{error}",
+  "Nothing has been written to the log yet. It is kept in {folder}.": "ログにはまだ何も書き込まれていません。ログは {folder} に保存されます。",
+  "{shown} of the last {total} entries are shown. The log is kept in {folder} for {days} days.": "最近の {total} 件のうち {shown} 件を表示しています。ログは {folder} に {days} 日間保存されます。"
  },
  "patterns": {
   "How many files are analysed at the same time. 0 uses one job per CPU core ({n} on this computer), which is the fastest setting: more jobs than cores do not scan faster, they only use more memory. Up to 512 are allowed. (Python on Windows limits one process pool to 61 workers; Real-Hi-Res uses several pools to go beyond that.)": "同時に解析するファイルの数です。0はCPUコア1つにつき1ジョブ（このコンピュータでは{n}）で、最も速い設定です。コアより多いジョブにしても速くはならず、メモリを多く使うだけです。最大512まで設定できます。（WindowsのPythonは1つのプロセスプールを61ワーカーに制限しますが、Real-Hi-Resは複数のプールを使ってそれを超えます。）",

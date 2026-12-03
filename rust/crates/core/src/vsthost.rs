@@ -1050,6 +1050,23 @@ static ANSWERS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new
 /// runs `probe_main()` (the app's own executable with `PROBE_ARG`).  Its information, or the
 /// reason when it fails, crashes or does not finish within `timeout`.
 pub fn probe(path: &str, command: impl FnOnce(&str, &str) -> Command, timeout: Duration) -> Result<Info, String> {
+    // 2.6 (12): every check is written to the log
+    let got = probe_unlogged(path, command, timeout);
+    match &got {
+        Ok(info) => crate::applog::info(
+            "vst",
+            &format!(
+                "The VST plugin {path} passed the check: {} by {}",
+                if info.name.is_empty() { "?" } else { &info.name },
+                if info.vendor.is_empty() { "?" } else { &info.vendor }
+            ),
+        ),
+        Err(why) => crate::applog::warning("vst", &format!("The VST plugin {path} did not pass the check: {why}")),
+    };
+    got
+}
+
+fn probe_unlogged(path: &str, command: impl FnOnce(&str, &str) -> Command, timeout: Duration) -> Result<Info, String> {
     let why = check_file(path);
     if !why.is_empty() {
         return Err(why);

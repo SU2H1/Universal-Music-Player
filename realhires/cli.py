@@ -12,7 +12,7 @@ from concurrent.futures import ThreadPoolExecutor
 from functools import partial
 from typing import Iterable, List, Optional
 
-from . import __version__
+from . import __version__, applog
 from . import settings as settings_mod
 from .pool import MultiProcessPool, effective_jobs
 from .probe import ToolMissingError, external_env, require_tools
@@ -152,6 +152,9 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--list-settings", action="store_true",
                    help="print every setting with its current value and exit")
     p.add_argument("--no-color", action="store_true", help="disable coloured output")
+    p.add_argument("--log", metavar="FILE",
+                   help="also write what goes wrong (FFmpeg's whole output, network errors) to FILE, in the "
+                        "format of the app's log; the terminal output stays the same")
     p.add_argument("--version", action="version", version=f"%(prog)s {__version__}")
     return p
 
@@ -234,6 +237,15 @@ def open_app_instead(argv, gui_name: str = "UniversalMusicPlayer.exe", cli_name:
     return 2
 
 
+def start_log(path: str, argv: List[str]) -> None:
+    """--log FILE: every entry of this run goes to FILE (appended), starting with the facts."""
+    applog.use_file(path)
+    applog.install_hooks()
+    applog.info("app", applog.startup_text(applog.app_line(__version__, "command line, Python version"),
+                                           applog.system_text(), applog.ffmpeg_text(), None)
+                + "\nArguments: " + " ".join(argv))
+
+
 def main(argv=None) -> int:
     setup_console()
     if argv is None:
@@ -241,6 +253,8 @@ def main(argv=None) -> int:
         if opened is not None:
             return opened
     args = build_parser().parse_args(argv)
+    if args.log:  # 2.6 (12): the log of this run, in the app's format
+        start_log(args.log, list(sys.argv[1:] if argv is None else argv))
     try:
         cfg = _load_settings(args)
     except ValueError as exc:
@@ -273,6 +287,7 @@ def main(argv=None) -> int:
     try:
         require_tools()
     except ToolMissingError as exc:
+        applog.error("app", str(exc))
         eprint(f"error: {exc}")
         return 2
 
@@ -344,6 +359,7 @@ def main(argv=None) -> int:
         r.plot = None
         if eta is not None and r.saved is None:
             eta.add(r.path)
+        applog.scan_failure(r)  # with --log: an analysis that failed, with FFmpeg's words
         results.append(r)
         if wanted is None or r.verdict in wanted:
             print(row(r, color, base=base, verbose=args.verbose, cfg=cfg), flush=True)

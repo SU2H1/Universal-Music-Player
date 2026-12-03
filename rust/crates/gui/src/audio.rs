@@ -957,7 +957,10 @@ fn run_decoder(shared: &Shared, job: &Job, stages: &Stages, gen: u64, start: f64
             .spawn();
         let mut child: Child = match spawned {
             Ok(c) => c,
-            Err(e) => return Decoded::Failed(tr!("FFmpeg could not be started: {e}.", e = e)),
+            Err(e) => {
+                realhires::applog::error("playback", &format!("{}: FFmpeg could not be started: {e}.", job.seg.path));
+                return Decoded::Failed(tr!("FFmpeg could not be started: {e}.", e = e));
+            }
         };
         let err = child.stderr.take();
         let out = child.stdout.take().unwrap();
@@ -983,7 +986,7 @@ fn decode_from(
 ) -> Decoded {
     let stderr = err.map(|err| {
         std::thread::spawn(move || {
-            std::io::BufReader::new(err).lines().map_while(Result::ok).collect::<Vec<String>>().join(" ")
+            std::io::BufReader::new(err).lines().map_while(Result::ok).collect::<Vec<String>>().join("\n")
         })
     });
     let ahead = (AHEAD_SECONDS * job.seg.rate as f64) as usize;
@@ -1127,8 +1130,13 @@ fn decode_loop(shared: Arc<Shared>, mut job: Job) {
             let why = if errors.trim().is_empty() {
                 tr!("FFmpeg could not decode this file.").to_string()
             } else {
-                tr!("FFmpeg could not decode this file: {errors}", errors = errors.trim())
+                tr!("FFmpeg could not decode this file: {errors}", errors = one_line(&errors).trim())
             };
+            // 2.6 (12): with FFmpeg's whole output
+            realhires::applog::error(
+                "playback",
+                &format!("{}: FFmpeg could not decode this file.\nFFmpeg said:\n{}", job.seg.path, errors.trim()),
+            );
             buf.items.push_back(Item::Fail(job.seg.id, why));
             return;
         }
@@ -1167,9 +1175,22 @@ fn refuse_dsp(shared: &Shared, errors: &str) -> bool {
     if slot.active.is_none() || !slot.refused.is_empty() {
         return false;
     }
-    let first = errors.trim();
+    let one = one_line(errors);
+    let first = one.trim();
     slot.refused = if first.is_empty() { "FFmpeg stopped.".to_string() } else { first.chars().take(300).collect() };
+    let chain = slot.active.as_ref().map(|a| a.entries.iter().map(|(c, _)| c.id.clone()).collect::<Vec<_>>().join(", "));
+    let chain = chain.unwrap_or_default();
+    drop(slot);
+    realhires::applog::warning(
+        "playback",
+        &format!("FFmpeg refused the DSP chain, so songs play without it: {}\nThe chain: {chain}", errors.trim()),
+    );
     true
+}
+
+/// FFmpeg's lines of complaint on one line (as the messages show them).
+fn one_line(errors: &str) -> String {
+    errors.lines().collect::<Vec<_>>().join(" ")
 }
 
 fn song_channels(path: &str) -> i64 {
@@ -1945,6 +1966,7 @@ impl Engine {
                 };
                 self.shared.segments.lock().unwrap().push(seg.clone());
                 self.shared.started_seg.store(seg.id, Ordering::Relaxed);
+                realhires::applog::error("playback", &format!("{path}: {e}"));
                 self.shared.events.lock().unwrap().push(Event::Failed { token, path: path.into(), message: e });
                 self.current = Some(seg);
                 return token;

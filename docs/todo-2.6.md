@@ -5,7 +5,7 @@ This file is for whoever builds the 2.6 items, above all Claude Code started by 
 Everything the user said is in `docs/player-spec.md`, section "2.6" (each item quotes the user and records the
 answers they gave); this file says how to work on the items, where the code is, what each one depends on and how
 to know it is done. The checklist the user follows is issue #13; the spec lives on the branch
-`claude/tender-volta-n6x67y-2.6` (pull request #14). 1j, 1v and 1x were built and released in 2.5.1 (2026-12-02), and 1c and 1w are built for 2.6 (not released yet); nothing else has been built yet.
+`claude/tender-volta-n6x67y-2.6` (pull request #14). 1j, 1v and 1x were built and released in 2.5.1 (2026-12-02), and 1c, 1w and 12 are built for 2.6 (not released yet); nothing else has been built yet.
 
 ## How to work on an item
 
@@ -43,7 +43,7 @@ day), L (several days), XL (a project of its own).
 | 3 | 1c Play and Shuffle text centred (done for 2.6) | S | |
 | 3b | 1w Hiding the pointer on Now Playing when the mouse rests (done for 2.6) | S | |
 | 3c | 1x The newest shuffle choice wins (done in 2.5.1) | S | |
-| 3d | 12 An error log (Show Log…, Copy Diagnostic Information) | M | |
+| 3d | 12 An error log (Show Log…, Copy Diagnostic Information) (done for 2.6) | M | |
 | 3e | 1z A playback error says what went wrong in a sentence | S–M | 12 |
 | 3f | 1y Get lyrics is no longer blocked by the scan's lyrics download | M | 1s |
 | 3g | 1aa Recently Added keeps the date a song was added | M | |
@@ -125,8 +125,8 @@ Paths are relative to the repository. "Tk" is the Python app, "egui" the Rust ap
 - **1w Hiding the pointer** (done for 2.6): Tk `realhires/player_pointer.py` (`PointerHider`, ticked by `PlayerApp._tick()` and `show_page()`; it restores each widget's own `cursor`), egui `rust/crates/gui/src/pointer.rs` (`Player::pointer_tick()` at the end of `Player::ui()`: `set_cursor_icon(egui::CursorIcon::None)`, `request_repaint_after`); tests `tests/test_pointer_26.py` and `player::tests::pointer_26_hidden_on_now_playing_when_the_mouse_rests`.
 - **1x Shuffle**: Tk `PlayerApp.play_list(shuffle=True)` and `set_shuffle()` (`player_gui.py`), the shuffle menu (`shuffle_menu()`, `shuffle_popup`); egui `Player::shuffle_list()` and `set_shuffle()` (`player.rs`) and the shuffle menu; core `PlayQueue.set_shuffle()` / `_rebuild()` (`playqueue.py`, `playqueue.rs`).
 - **1y Lyrics while scanning**: egui `App::download_lyrics_now()`, `scan_lyrics_busy()`, `scan_lyrics_counts` (`rust/crates/gui/src/app.rs`), the worker in `work.rs`; Tk `gui.py` (`_lyrics_while_scanning`, `download_lyrics()`).
-- **1z Playback errors**: egui `audio.rs` (the decoder's stderr, about line 956–1057), the LCD in `player.rs`; Tk `realhires/player.py` (the decoder's errors) and the LCD in `player_gui.py`.
-- **12 Log**: new core module (Python `realhires/applog.py`, Rust `applog.rs`) used by both apps and the CLI; `store.data_dir()` for the folder; Settings → About in both apps.
+- **1z Playback errors**: egui `audio.rs` (the decoder's stderr, about line 956–1057), the LCD in `player.rs`; Tk `realhires/player.py` (the decoder's errors) and the LCD in `player_gui.py`. 12 left to 1z the links from error messages (the lyrics and fix windows, the Quality Check page and the playback error) to their log entries: the engines already log FFmpeg's whole output (`_post_error()`, `decode_loop()`), and the log window is `player_log.py` / `logwin.rs`.
+- **12 Log** (done for 2.6): core `realhires/applog.py` / `rust/crates/core/src/applog.rs` (vectors `python_applog.json`, `rust/tools/gen_applog_vectors.py`), used by both apps and both CLIs (`--log FILE`); Tk `realhires/player_log.py` (`LogMixin`, `LogWindow`), egui `rust/crates/gui/src/logwin.rs`; the buttons under About in Settings; tests `tests/test_applog_26.py` and `player::tests::log_26_show_log_and_copy_diagnostic_information`. Linking error messages to their entries is left for 1z.
 - **1aa Date added**: core `realhires/musiclib.py` (`Track`, `Library.refresh()`, `update_file()`, `rename_path()`, `LIBRARY_VERSION`) and `musiclib.rs`; `LibraryPage` (`self.newest`) in `player_collections.py`; `smarttabs.field_value()` `added_days` and its Rust twin; the Recently Added page in both apps.
 - **1ab Deleting songs**: the song and album menus (`PlayerApp.song_menu()`, `player_pages.album_menu()`; egui `pages.rs song_menu()`, `Player::album_menu()`), `embed.retrying()` and the release hooks (2.5), `musiclib` (forgetting a song), `playerstate` (likes, labels, playlists), `PlayQueue` (Up Next); a new core helper for moving files to the Trash on each system.
 - **1ac Page search**: the page headers in `player_pages.py`/`player_collections.py`/`player_tabs.py` (Tk) and `pages.rs`/`library_pages.rs`/`tabs.rs` (egui); filtering in `SongList` / the song tables and the card grids (`AlbumGrid`, `cached_list()`); the matching shared with item 2 in the cores.

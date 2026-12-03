@@ -84,7 +84,7 @@ from typing import Callable, Dict, List, Optional, Tuple
 
 import numpy as np
 
-from . import audioout
+from . import applog, audioout
 from . import bitperfect as bp
 from . import embed
 from . import dither as dither_mod
@@ -98,6 +98,7 @@ BACKEND_ENV = "REALHIRES_AUDIO_BACKEND"   # "null": miniaudio's NULL backend (te
 BUFFER_SECONDS = 0.35                     # decoded audio kept ahead of the device
 PREFETCH_SECONDS = 10.0                   # the next song's FFmpeg starts this long before the end
 CHUNK_FRAMES = 2048                       # frames read from FFmpeg at a time
+ERR_LINES = 200                           # lines of FFmpeg's complaints kept per decoder (for the log, 2.6)
 PERIOD_MS = 40                            # the device asks for this much audio per callback
 EQ_RESTART_DELAY_S = 0.08                 # EQ changes within this time restart FFmpeg once
 HOLD_MAX_S = 30.0                         # the longest a decoder waits for a write that asked the engine to let go
@@ -312,12 +313,13 @@ class _Decoder:
                                      stdin=subprocess.DEVNULL,
                                      stdout=subprocess.PIPE, stderr=subprocess.PIPE, **_no_window())
         self._err: List[bytes] = []
+        self.output = ""  # FFmpeg's whole complaint once it ended badly (error())
         threading.Thread(target=self._drain_stderr, daemon=True).start()
 
     def _drain_stderr(self) -> None:
         try:
             for line in self.proc.stderr:  # type: ignore[union-attr]
-                if len(self._err) < 20:
+                if len(self._err) < ERR_LINES:
                     self._err.append(line)
         except (OSError, ValueError):
             pass
@@ -352,6 +354,7 @@ class _Decoder:
         if rc == 0:
             return ""
         text = b"".join(self._err).decode("utf-8", "replace").strip()
+        self.output = text  # all of it, for the log (2.6, 12)
         return text.splitlines()[-1].strip() if text else f"FFmpeg stopped with exit code {rc}"
 
     def close(self) -> None:
@@ -1419,7 +1422,8 @@ class Player:
             if not chain or dspchain.PREFIX not in chain or self._dsp is None or self._dsp_error:
                 return False
             self._dsp_error = _first_line(err or "FFmpeg stopped.")
-            return True
+        applog.warning("playback", f"FFmpeg refused the DSP chain, so songs play without it: {err}\nThe chain: {chain}")
+        return True
 
     def _apply_eq(self, timer: threading.Timer) -> None:
         with self._lock:
@@ -1897,9 +1901,11 @@ class Player:
                     seg.start = None
             return used
 
-    def _post_error(self, gen: int, path: str, message: str) -> None:
+    def _post_error(self, gen: int, path: str, message: str, output: str = "") -> None:
         with self._lock:
             if self._alive(gen):
+                # 2.6 (12): in the log first (with FFmpeg's whole output), then for the app
+                applog.error("playback", f"{path}: {message}" + (f"\nFFmpeg said:\n{output}" if output else ""))
                 self._error = message
                 self._events.append(("error", path, message))
                 self._active = False
@@ -2192,6 +2198,7 @@ class Player:
                                 self._start_prefetch(gen, nxt)
                             prefetched = True
                 err = decoder.error()
+                output = decoder.output
                 got = decoder.frames
                 retry = (decoder.info, decoder.start, decoder.rate, decoder.chain)
                 retry = retry if not got and decoder.start > 0 and not decoder.slow_seek else None
@@ -2233,7 +2240,7 @@ class Player:
                     with self._lock:  # a queued song failed: the queue has moved on to it
                         if self._alive(gen) and self._segs and self._segs[0] is not seg:
                             self._events.append(("advanced", seg.path))
-                    self._post_error(gen, seg.path, msg)
+                    self._post_error(gen, seg.path, msg, output)
                     return
                 pf = self._take_next(gen, seg.path) if self.gapless else None
                 if pf is None:

@@ -813,6 +813,11 @@ pub struct Player {
     pub eq_button: Option<egui::Rect>,
     /// 2.5: a layout of your own: the Customize Layout window and what the layout needs (`layoutwin.rs`)
     pub layout_ui: crate::layoutwin::LayoutUi,
+    /// 2.6 (12): the Show Log window (`logwin.rs`), and when Copy Diagnostic Information was clicked
+    pub log_win: Option<crate::logwin::LogWindow>,
+    pub diag_copied: Option<Instant>,
+    /// where Settings' About, Show Log… and Copy Diagnostic Information were drawn (tests)
+    pub about_buttons: Vec<(&'static str, egui::Rect)>,
 }
 
 fn seed_now() -> u64 {
@@ -976,6 +981,9 @@ impl Player {
             dsp: crate::dspwin::Dsp::new(),
             eq_button: None,
             layout_ui: Default::default(),
+            log_win: None,
+            diag_copied: None,
+            about_buttons: Vec::new(),
             seed: seed_now(),
             state,
             state_dirty: false,
@@ -3195,7 +3203,9 @@ impl Player {
         // (2.5: Esc belongs to the DSP Manager while it is open, `dspwin.rs`, and to Customize Layout)
         let dsp_open = self.dsp.win.is_some() || self.layout_ui.win.is_some();
         if ctx.input(|i| i.key_pressed(egui::Key::Escape)) && !ctx.egui_wants_keyboard_input() && !cover_open && !tools_open && !dsp_open {
-            if self.eq_open {
+            if self.log_win.is_some() {
+                self.log_win = None; // 2.6 (12): the log window is the newest of them
+            } else if self.eq_open {
                 self.eq_open = false;
                 self.save_state();
             } else if self.info.is_some() {
@@ -3220,6 +3230,7 @@ impl Player {
         if self.dsp.win.is_none() {
             crate::layoutwin::layout_window(self, ctx, pal); // 2.5: Customize Layout
         }
+        crate::logwin::log_window(self, ctx, pal); // 2.6 (12): Show Log…
     }
 
     /// The name and confirmation dialogs.
@@ -4383,6 +4394,145 @@ mod tests {
         p.on_exit();
         drop(p);
         realhires::i18n::set_thread_language("en");
+        let _ = std::fs::remove_dir_all(&tmp);
+    }
+
+    /// 2.6, 12: Settings has About, Show Log… and Copy Diagnostic Information under its
+    /// group list, on the CI runners' 1024 x 768 screen.  Copy Diagnostic Information puts
+    /// the version, the system, FFmpeg, the sound output, the log folder and the last errors
+    /// on the clipboard and says "Copied"; Show Log… shows the log's entries, follows what
+    /// is written since, filters by level, copies the entries shown, opens the log folder
+    /// and closes with Esc; and in Japanese.  `tests/test_applog_26.py` checks the Tk app.
+    #[test]
+    fn log_26_show_log_and_copy_diagnostic_information() {
+        use realhires::applog;
+        let _env = crate::TEST_ENV.lock().unwrap_or_else(|e| e.into_inner());
+        realhires::i18n::set_thread_language("en");
+        let tmp = std::env::temp_dir().join(format!("rhr-player-log26-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&tmp);
+        let logs = tmp.join("logs");
+        std::env::set_var("REALHIRES_RESULTS", tmp.join("results.sqlite"));
+        std::env::set_var("REALHIRES_SETTINGS", tmp.join("settings.json"));
+        std::env::set_var(musiclib::LIBRARY_ENV, tmp.join("library.sqlite"));
+        std::env::set_var(playerstate::PLAYER_ENV, tmp.join("player.json"));
+        std::env::set_var(crate::audio::BACKEND_ENV, "null");
+        std::env::set_var(realhires::themes::THEMES_ENV, tmp.join("themes.json"));
+        std::env::set_var(realhires::smarttabs::TABS_ENV, tmp.join("tabs"));
+        std::env::set_var(realhires::covers::COVERS_ENV, tmp.join("covers"));
+        std::env::set_var(applog::LOGS_ENV, &logs);
+        applog::use_folder(None);
+        applog::error("playback", "/music/a.flac: FFmpeg could not decode this file.\nFFmpeg said:\n[flac] invalid sync code");
+        applog::warning("lyrics", "/api/get: the server is busy; trying again in 1.0 s");
+        applog::info("vst", "The VST plugin /x.so passed the check: Gain by SU2H1");
+        let mut cfg = Settings::default();
+        cfg.output_device = "Test Device".into();
+        cfg.analyse_moods = false;
+        realhires::settings::save(&cfg, None).unwrap();
+        let ctx = egui::Context::default();
+        let mut p = Player::new(&ctx, cfg, vec![]);
+
+        /// A frame at 1024 x 768 with these events: every text drawn with its place, and what
+        /// it put on the clipboard.
+        fn run(ctx: &egui::Context, p: &mut Player, events: Vec<egui::Event>) -> (Vec<(String, Rect)>, Vec<String>) {
+            fn walk(shape: &egui::Shape, out: &mut Vec<(String, Rect)>) {
+                match shape {
+                    egui::Shape::Vec(v) => v.iter().for_each(|s| walk(s, out)),
+                    egui::Shape::Text(t) => out.push((t.galley.text().to_string(), t.visual_bounding_rect())),
+                    _ => {}
+                }
+            }
+            let raw = egui::RawInput { screen_rect: Some(Rect::from_min_size(pos2(0.0, 0.0), vec2(1024.0, 768.0))), events, ..Default::default() };
+            let out = ctx.run_ui(raw, |ui| p.ui(ui));
+            let mut texts = vec![];
+            out.shapes.iter().for_each(|s| walk(&s.shape, &mut texts));
+            let copied = out
+                .platform_output
+                .commands
+                .iter()
+                .filter_map(|c| if let egui::OutputCommand::CopyText(t) = c { Some(t.clone()) } else { None })
+                .collect();
+            out.drop_without_applying_deltas();
+            (texts, copied)
+        }
+        let settle = |p: &mut Player| (0..4).map(|_| run(&ctx, p, vec![])).last().unwrap().0;
+        // a click on the drawn text `label`: what it copied
+        let click = |p: &mut Player, label: &str| -> Vec<String> {
+            let texts = settle(p);
+            let at = texts.iter().rev().find(|(t, _)| t == label).map(|(_, r)| r.center()).unwrap_or_else(|| panic!("no {label:?}"));
+            let press = |pressed| egui::Event::PointerButton { pos: at, button: egui::PointerButton::Primary, pressed, modifiers: Default::default() };
+            let mut copied = run(&ctx, p, vec![egui::Event::PointerMoved(at)]).1;
+            copied.extend(run(&ctx, p, vec![press(true)]).1);
+            copied.extend(run(&ctx, p, vec![press(false)]).1);
+            copied.extend(run(&ctx, p, vec![egui::Event::PointerMoved(pos2(1000.0, 760.0))]).1);
+            copied
+        };
+
+        // Settings: About, Show Log… and Copy Diagnostic Information under the group list
+        p.go(Page::Settings);
+        settle(&mut p);
+        let names: Vec<&str> = p.about_buttons.iter().map(|(n, _)| *n).collect();
+        assert_eq!(names, ["About", "Show Log…", "Copy Diagnostic Information"]);
+        let rects: Vec<Rect> = p.about_buttons.iter().map(|(_, r)| *r).collect();
+        assert!(rects.windows(2).all(|w| w[0].bottom() <= w[1].top()), "one under the other: {rects:?}");
+        assert!(rects.iter().all(|r| r.bottom() <= 768.0 && r.right() <= 1024.0), "on the screen: {rects:?}");
+        // Copy Diagnostic Information
+        let copied = click(&mut p, "Copy Diagnostic Information");
+        assert_eq!(copied.len(), 1, "{copied:?}");
+        let text = &copied[0];
+        assert!(text.starts_with(&format!("{} {} (Rust version)\nSystem: ", realhires::APP_NAME, realhires::VERSION)), "{text}");
+        assert!(text.contains("\nFFmpeg: ") && text.contains("\nSound output: Test Device\n"), "{text}");
+        assert!(text.contains(&format!("Log folder: {}", logs.display())), "{text}");
+        // (tests running beside this one may write errors of their own into the log meanwhile)
+        assert!(text.contains("Last errors (") && text.contains("ERROR   playback: /music/a.flac: FFmpeg could not decode this file.\n    FFmpeg said:\n    [flac] invalid sync code\n"), "{text}");
+        assert!(settle(&mut p).iter().any(|(t, _)| t == "Copied"), "it says so for a moment");
+
+        // Show Log…: the entries as the files hold them
+        click(&mut p, "Show Log…");
+        let w = p.log_win.as_ref().expect("the log window");
+        assert_eq!(w.filter(), "Everything");
+        let all = applog::read_entries(&logs, 100, |_| true);
+        assert!(all.len() >= 3);
+        let texts = settle(&mut p);
+        let shown = texts.iter().find(|(t, _)| t.contains("ERROR   playback:")).map(|(t, _)| t.clone()).expect("the entries");
+        assert!(shown.contains("    FFmpeg said:\n    [flac] invalid sync code\n"), "{shown}");
+        assert!(shown.contains("WARNING lyrics: ") && shown.contains("INFO    vst: "), "{shown}");
+        assert!(texts.iter().any(|(t, _)| t == "Log"), "the window's title");
+        // it follows the log as it grows (either app writes to the same files)
+        applog::error("scan", "/music/b.flac could not be analysed: ffmpeg decode failed: one\ntwo");
+        std::thread::sleep(crate::logwin::POLL + Duration::from_millis(50));
+        let texts = settle(&mut p);
+        let shown = texts.iter().find(|(t, _)| t.contains("ERROR   playback:")).map(|(t, _)| t.clone()).unwrap();
+        assert!(shown.contains("ERROR   scan: /music/b.flac could not be analysed: ffmpeg decode failed: one\n    two\n"), "{shown}");
+        // the level filter
+        click(&mut p, "Errors");
+        assert_eq!(p.log_win.as_ref().unwrap().filter(), "Errors");
+        let texts = settle(&mut p);
+        let shown = texts.iter().find(|(t, _)| t.contains("ERROR   playback:")).map(|(t, _)| t.clone()).unwrap();
+        assert!(!shown.contains("WARNING") && !shown.contains("INFO") && shown.contains("ERROR   scan:"), "{shown}");
+        // Copy: the entries shown, as the log holds them
+        let copied = click(&mut p, "Copy");
+        let want = applog::entries_text(&applog::shown(&p.log_win.as_ref().unwrap().entries, "Errors"));
+        assert_eq!(copied, [want]);
+        assert!(settle(&mut p).iter().any(|(t, _)| t == "Copied"));
+        // Open Log Folder
+        click(&mut p, "Open Log Folder");
+        assert_eq!(crate::logwin::OPENED.with(|o| o.borrow().clone()), [logs.to_string_lossy().into_owned()]);
+        // Esc closes it
+        let esc = egui::Event::Key { key: egui::Key::Escape, physical_key: None, pressed: true, repeat: false, modifiers: Default::default() };
+        run(&ctx, &mut p, vec![esc]);
+        assert!(p.log_win.is_none());
+        // in Japanese
+        realhires::i18n::set_thread_language("日本語");
+        p.diag_copied = None; // (the button would still say "Copied")
+        p.show_log();
+        let texts = settle(&mut p);
+        for want in ["ログ", "エラー", "警告", "すべて", "コピー", "ログフォルダを開く", "ログを表示…", "診断情報をコピー"] {
+            assert!(texts.iter().any(|(t, _)| t == want), "{want}");
+        }
+        realhires::i18n::set_thread_language("en");
+        applog::stop();
+        p.on_exit();
+        drop(p);
         let _ = std::fs::remove_dir_all(&tmp);
     }
 

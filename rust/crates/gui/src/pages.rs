@@ -1924,9 +1924,28 @@ impl Player {
                     }
                 }
                 ui.add_space(12.0);
-                // under the group list: the About box (2.1: there is no Help menu)
-                if crate::style::flat_button(ui, &tr!("About {app}", app = realhires::APP_NAME), true).clicked() {
+                // under the group list: the About box (2.1: there is no Help menu), Show Log… and
+                // Copy Diagnostic Information (2.6, 12: `logwin.rs`)
+                self.about_buttons.clear();
+                let r = crate::style::flat_button(ui, &tr!("About {app}", app = realhires::APP_NAME), true);
+                self.about_buttons.push(("About", r.rect));
+                if r.clicked() {
                     self.scanner.show_about();
+                }
+                let r = crate::style::flat_button(ui, tr!("Show Log…"), true);
+                self.about_buttons.push(("Show Log…", r.rect));
+                if r.clicked() {
+                    self.show_log();
+                }
+                let copied = self.diag_copied.is_some_and(|t| t.elapsed() < crate::logwin::COPIED);
+                let label = if copied { tr!("Copied") } else { tr!("Copy Diagnostic Information") };
+                let r = crate::style::flat_button(ui, label, true);
+                self.about_buttons.push(("Copy Diagnostic Information", r.rect));
+                if r.clicked() {
+                    self.copy_diagnostics(ui.ctx());
+                }
+                if copied {
+                    ui.ctx().request_repaint_after(crate::logwin::COPIED);
                 }
             });
             ui.add_space(18.0);

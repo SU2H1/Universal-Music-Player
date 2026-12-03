@@ -2448,10 +2448,17 @@ class SettingsPage(Page):
         side = frame(body, t, width=210)
         side.pack(side="left", fill="y", padx=(12, 0))
         side.pack_propagate(False)
-        # under the group list: About (there is no Help menu, docs/player-spec.md 2.1)
+        # under the group list: About (there is no Help menu, docs/player-spec.md 2.1), Show Log… and
+        # Copy Diagnostic Information (2.6, 12: player_log.py), packed from the bottom up
+        self.diag_btn = PillButton(side, t, tr("Copy Diagnostic Information"), kind="plain",
+                                   command=self._copy_diagnostics)
+        self.diag_btn.pack(side="bottom", anchor="w", padx=(6, 0), pady=(4, 18))
+        self.log_btn = PillButton(side, t, tr("Show Log…"), kind="plain", command=app.show_log)
+        self.log_btn.pack(side="bottom", anchor="w", padx=(6, 0), pady=(4, 0))
         self.about_btn = PillButton(side, t, tr("About {app}", app=APP_NAME), kind="plain", command=app.about)
-        self.about_btn.pack(side="bottom", anchor="w", padx=(6, 0), pady=(8, 18))
-        side.configure(width=max(210, int(self.about_btn.cget("width")) + 10))
+        self.about_btn.pack(side="bottom", anchor="w", padx=(6, 0), pady=(8, 0))
+        side.configure(width=max([210] + [int(b.cget("width")) + 10
+                                          for b in (self.about_btn, self.log_btn, self.diag_btn)]))
         self.sections = SongList(side, t, [Column("name", "", 160, True)], lambda r, k: tr(r["name"]), header=False,
                                  zebra=False, on_select=self._section, row_height=34)
         self.sections.pack(side="top", fill="both", expand=True)
@@ -2477,6 +2484,12 @@ class SettingsPage(Page):
         self.restart_note: Optional[tk.Frame] = None
         self.sections.selected = 0
         self.build()
+
+    def _copy_diagnostics(self) -> None:
+        from .player_log import copied_feedback
+
+        self.app.copy_diagnostics()
+        copied_feedback(self.diag_btn, tr("Copy Diagnostic Information"))
 
     def _canvas_resized(self, e) -> None:
         self.canvas.itemconfigure(self.win, width=e.width)
