@@ -462,16 +462,18 @@ fn album_names(p: &Player, a: usize) -> Vec<String> {
     v
 }
 
-/// The names a grouping's card is found by: its name (also as shown, "Unknown Genre"
-/// translated).
+/// The names a grouping's card is found by: its name (also as shown, "Unknown Year"
+/// translated), and for the folder of the songs without a composer (genre) its label too,
+/// "Songs without a composer" in the language in use (2.6, 1t).
 fn group_names(p: &Player, kind: &str, i: usize) -> Vec<String> {
     let name = p.lib.groups(kind)[i].name.clone();
-    let shown = i18n::tr_name(&name).to_string();
-    if shown == name {
-        vec![name]
-    } else {
-        vec![name, shown]
+    let mut names = vec![name.clone()];
+    for shown in [i18n::tr_name(&name).to_string(), crate::player::group_label(kind, &name)] {
+        if !names.contains(&shown) {
+            names.push(shown);
+        }
     }
+    names
 }
 
 fn matches_names(q: &Query, names: &[String]) -> bool {

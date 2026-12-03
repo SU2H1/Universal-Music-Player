@@ -5,7 +5,7 @@ This file is for whoever builds the 2.6 items, above all Claude Code started by 
 Everything the user said is in `docs/player-spec.md`, section "2.6" (each item quotes the user and records the
 answers they gave); this file says how to work on the items, where the code is, what each one depends on and how
 to know it is done. The checklist the user follows is issue #13; the spec lives on the branch
-`claude/tender-volta-n6x67y-2.6` (pull request #14). 1j, 1v and 1x were built and released in 2.5.1 (2026-12-02), and 1c, 1w, 12, 1z, 1y, 1aa, 1ab, 1ac, 1 and 1b are built for 2.6 (not released yet; 1ab without "Delete N Songs…", which waits for 1k; of 1s only the sidebar row of the scan's lyrics download, built with 1y; 1ac, 1 and 1b in the Rust app only, since the user decided on 2026-12-03 that new features are built only in `rust/`); nothing else has been built yet.
+`claude/tender-volta-n6x67y-2.6` (pull request #14). 1j, 1v and 1x were built and released in 2.5.1 (2026-12-02), and 1c, 1w, 12, 1z, 1y, 1aa, 1ab, 1ac, 1, 1b, 1t and 1u are built for 2.6 (not released yet; 1ab without "Delete N Songs…", which waits for 1k; of 1s only the sidebar row of the scan's lyrics download, built with 1y; 1ac, 1, 1b, 1t and 1u in the Rust app only, since the user decided on 2026-12-03 that new features are built only in `rust/`); nothing else has been built yet.
 
 ## How to work on an item
 
@@ -51,8 +51,8 @@ day), L (several days), XL (a project of its own).
 | 3i | 1ac A search box on every page (done for 2.6, Rust app only) | M | 2 (matching) |
 | 4 | 1 Outline on the turned jacket's back while scrolling (done for 2.6, Rust app only) | S–M | |
 | 5 | 1b Names on the jacket's back are links (done for 2.6, Rust app only) | S | |
-| 6 | 1t Songs without a composer (or genre) at the end | S | |
-| 7 | 1u Built-in theme "Mainstream" in the style of Spotify's dark look | S | |
+| 6 | 1t Songs without a composer (or genre) at the end (done for 2.6, Rust app only) | S | |
+| 7 | 1u Built-in theme "Mainstream" in the style of Spotify's dark look (done for 2.6, Rust app only) | S | |
 | 8 | 1q Watch Music Video (YouTube search in the browser) | S | |
 | 9 | 1p Refresh on the Quality Check page | M | |
 | 10 | 1r Lyrics for a whole album; 1s showing that lyrics are being downloaded (the scan's row done with 1y) | M | |
@@ -76,7 +76,7 @@ day), L (several days), XL (a project of its own).
 | 27 | 6 Open component architecture with an add-on browser | XL | |
 | 28 | 10 Music on the local network | XL | |
 | 29 | 9 Android version | XL | most of the above |
-| 30 | 15 Updating in place, and a notice (or automatic install) when an update is out (Rust app) | L | |
+| 30 | 15 Updating in place, and a notice at launch when an update is out (Rust app) | M–L | |
 
 ## Where the code is, item by item
 
@@ -153,11 +153,19 @@ Paths are relative to the repository. "Tk" is the Python app, "egui" the Rust ap
   `work.rs`, `moodpages.rs` (`mood_status_line`). LRCLIB's rules in CLAUDE.md hold (one request at a time).
   Built with 1y: the row of the scan's lyrics download (`Sidebar.set_lyrics()`/`lyrics_row`, egui
   `Player::lyrics_row()`, both from `lyrics_progress()`); extend it for the lyrics window's jobs (`LyricsQueue.submit()`).
-- **1t Composers**: core `musiclib.composers()` / `genres()` and `_group_by()` (Years already put "Unknown
+- **1t Composers** (done for 2.6, Rust app only): core `musiclib.composers()` / `genres()` and `_group_by()` (Years already put "Unknown
   Year" last), Rust `musiclib.rs`; vectors `python_library.json` (`gen_player_vectors.py`); the card in
-  `GroupPage` / egui `pages.rs`.
-- **1u Theme**: `realhires/themes.py` `BUILTIN`, `rust/crates/core/src/themes.rs`, vectors
+  `GroupPage` / egui `pages.rs`. Built in the egui app's grouping, not in the vector-checked core:
+  `LibView::new()` moves the group to the end (`player::folder_last()`), `player::folder_label()`,
+  `is_folder_group()` and `group_label()` name it, `pages.rs` `group_card()` draws it with `folder_cover()` and
+  `group_item_page()` titles its page, `pagesearch.rs` `group_names()` finds it by its label, and `genredrag.rs`
+  lets it be dragged but never be a drop target; tests `composers26::composers_26_*`.
+- **1u Theme** (done for 2.6, Rust app only): `realhires/themes.py` `BUILTIN`, `rust/crates/core/src/themes.rs`, vectors
   `python_themes.json`, the theme name's Japanese ("Mainstream" → "メインストリーム") in `i18n/ja/00-core.json`, and the Appearance help text listing the built-in themes. Do not use Spotify's name.
+  Built as the ninth `themes::BUILTIN` of the Rust core (its extra colours derived), `settings::THEMES` and the
+  Theme setting's help text; the Japanese is in `i18n/ja/86-composers-theme-2.6.json`; `tests/player_additions.rs`
+  compares only the first eight with Python's vectors; tests `themes::tests::theme_26_mainstream` and
+  `composers26::theme_26_mainstream_chosen_in_settings_appearance`.
 - **2 Search**: Tk `PlayerApp._search()` (`player_gui.py`) and `SearchPage` (`player_pages.py`); egui
   `Player::search_page()` in `pages.rs`. Put the matching in the cores with vectors. (1ac built the matching
   in the Rust core, `textmatch.rs`: use it.)
@@ -181,7 +189,7 @@ Paths are relative to the repository. "Tk" is the Python app, "egui" the Rust ap
   (no licence stated on the site); credit it. Core `realhires/recommend.py` / `recommend.rs`, vectors
   `python_recommend.json` (`gen_recommend_vectors.py`); results deterministic and equal in both versions.
 
-- **15 Updates**: `packaging/rust_build.sh` and `.github/workflows/build.yml` (the packages, a checksum file and, for Windows, an installer), a new core module for the release check (version comparison, the asset for this system, the checksum; pure parts with unit tests, the request through `ureq` as in `lyrics.rs`), and in `rust/crates/gui` the notice in the sidebar's lowest line, the setting and Check for Updates Now beside About, and the helper that replaces the files after the app quits.
+- **15 Updates**: `packaging/rust_build.sh` and `.github/workflows/build.yml` (a checksum file published with each release; no installer, settled), a new core module for the release check (version comparison, the asset for this system, the checksum; pure parts with unit tests, the request through `ureq` as in `lyrics.rs`), and in `rust/crates/gui` the notice in the sidebar's lowest line, the setting and Check for Updates Now beside About, and the helper that replaces the files after the app quits.
 
 ## Open questions (ask the user before building these parts)
 
@@ -189,11 +197,10 @@ Paths are relative to the repository. "Tk" is the Python app, "egui" the Rust ap
   tags the Proprietor and Distributor rows read.
 - 3: how CDs are read on each system.
 - 6 and 8: the plan, before any code.
-- 15: whether the update check is on by default (one request to GitHub at start and once a day), whether to offer
-  automatic installing or only the notice, and whether Windows should get an installer (it may change the antivirus
-  results).
 
 Settled on 2026-12-02: 1u is called "Mainstream" ("メインストリーム"); 10 uses UPnP/DLNA and an interface of our own
 with pairing, without Chromecast or AirPlay (the user left it to us; see the spec); 13 does both, the library's own
 folder on the drive by default plus Export/Import My Data; 1z's song is a FLAC file; 1d never splits a known genre
 such as R&B (the rule is in the spec).
+Settled on 2026-12-03: 15 checks for updates at launch, on by default; it offers the update and the user chooses (no
+automatic install); no separate Windows installer, the app updates the copy it runs from (the reasons are in the spec).

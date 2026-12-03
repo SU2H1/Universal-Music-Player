@@ -30,6 +30,14 @@ fn page_title(ui: &mut Ui, pal: &Palette, text: &str) {
     ui.add_space(12.0);
 }
 
+/// The picture of the folder card of the songs without a composer (genre) at the end of
+/// their page (2.6, 1t): a folder in the accent colour, as the Folders page draws its
+/// folders, on the theme's "Missing cover" colour.
+pub(crate) fn folder_cover(p: &egui::Painter, rect: Rect, pal: &Palette) {
+    p.rect_filled(rect, CornerRadius::same(8), pal.placeholder);
+    icons::paint(p, Rect::from_center_size(rect.center(), rect.size() * 0.4), Icon::Folder, pal.accent);
+}
+
 /// The smallest width of the wide pill buttons (Play, Shuffle, New Playlist…).
 pub(crate) const PILL_MIN_W: f32 = 110.0;
 
@@ -1219,6 +1227,7 @@ impl Player {
             }
         });
         ui.add_space(12.0);
+        self.group_cards.clear();
         if n == 0 && total > 0 {
             self.nothing_matches(ui, pal);
             return;
@@ -1287,6 +1296,9 @@ impl Player {
         let name = self.lib.groups(kind)[i].name.clone();
         let songs = self.lib.groups(kind)[i].tracks.len();
         let albums = self.lib.group_albums.get(kind).and_then(|v| v.get(i)).cloned().unwrap_or_default();
+        // 2.6 (1t): the songs without a composer (genre), last on the page, are a folder
+        let folder = crate::player::is_folder_group(kind, &name);
+        self.group_cards.push((name.clone(), rect.intersect(ui.clip_rect()), folder));
         let crect = Rect::from_min_size(rect.min, vec2(size, size));
         let drag = if kind == "genres" { self.genre_card(ui, &resp, crect, &name, &albums) } else { Default::default() };
         if drag.target {
@@ -1296,6 +1308,8 @@ impl Player {
             let painter = crate::genredrag::target_painter(ui, crect);
             self.group_mosaic(&painter, big, &albums, &name);
             painter.rect_stroke(big, CornerRadius::same(8), Stroke::new(3.0, pal.accent), egui::StrokeKind::Inside);
+        } else if folder {
+            folder_cover(ui.painter(), crect, pal);
         } else {
             self.group_mosaic(ui.painter(), crect, &albums, &name);
         }
@@ -1313,10 +1327,15 @@ impl Player {
         } else if resp.hovered() && !drag.busy {
             ui.painter().rect_filled(crect, CornerRadius::same(8), Color32::from_black_alpha(30));
         }
-        // "Unknown Genre" and the like in the language in use
-        let g = elided(ui, tr_name(&name), look::title(13.0), pal.text, size);
+        // "Unknown Year" and the like in the language in use; the folder "Songs without a
+        // composer" (genre) with only its number of songs (2.6, 1t)
+        let g = elided(ui, &crate::player::group_label(kind, &name), look::title(13.0), pal.text, size);
         ui.painter().galley(pos2(rect.left(), crect.bottom() + 6.0), g, pal.text);
-        let sub = format!("{} · {}", crate::player::plural(albums.len(), "album"), crate::player::plural(songs, "song"));
+        let sub = if folder {
+            crate::player::plural(songs, "song")
+        } else {
+            format!("{} · {}", crate::player::plural(albums.len(), "album"), crate::player::plural(songs, "song"))
+        };
         let g = elided(ui, &sub, look::text(12.0), pal.secondary, size);
         ui.painter().galley(pos2(rect.left(), crect.bottom() + 24.0), g, pal.secondary);
         let resp = resp.on_hover_cursor(egui::CursorIcon::PointingHand);
@@ -1426,7 +1445,7 @@ impl Player {
             _ => (n_!("Composer"), n_!("No songs have this composer any more.")),
         };
         let Some(gi) = self.lib.find_group(kind, name) else {
-            page_title(ui, pal, tr_name(name));
+            page_title(ui, pal, &crate::player::group_label(kind, name));
             ui.label(RichText::new(i18n::tr(gone)).color(pal.secondary));
             return;
         };
@@ -1463,11 +1482,20 @@ impl Player {
                 .cloned()
                 .collect()
         };
+        // 2.6 (1t): the songs without a composer (genre) are titled as their folder card, and
+        // their counts need no "Composer ·" before them
+        let folder = crate::player::is_folder_group(kind, &gname);
+        // "Playing from Songs without a composer" (the English label, shown translated)
+        let qname: &str = if folder { crate::player::folder_label(kind).unwrap_or(&gname) } else { &gname };
         ui.horizontal(|ui| {
             ui.vertical(|ui| {
-                ui.label(RichText::new(tr_name(&gname)).font(look::title(28.0)).color(pal.text));
+                ui.label(RichText::new(crate::player::group_label(kind, &gname)).font(look::title(28.0)).color(pal.text));
                 let word = i18n::tr(word);
-                let sub = if cards && filtering {
+                let sub = if folder && filtering {
+                    of_count(list.len(), songs, "song")
+                } else if folder {
+                    crate::player::plural(songs, "song")
+                } else if cards && filtering {
                     format!("{word} · {}", of_count(shown_albums.len(), albums.len(), "album"))
                 } else if cards {
                     let counts = tr!(
@@ -1490,13 +1518,13 @@ impl Player {
                 if pill(ui, pal, Icon::Shuffle, tr!("Shuffle")).clicked() {
                     let songs = play(self);
                     if !songs.is_empty() {
-                        self.shuffle_list(songs, &gname);
+                        self.shuffle_list(songs, qname);
                     }
                 }
                 if pill(ui, pal, Icon::Play, tr!("Play")).clicked() {
                     let songs = play(self);
                     if let Some(first) = songs.first().cloned() {
-                        self.play_list(songs, Some(&first), &gname);
+                        self.play_list(songs, Some(&first), qname);
                     }
                 }
             });
@@ -1507,7 +1535,7 @@ impl Player {
         } else if cards {
             self.album_grid(ui, pal, &shown_albums);
         } else {
-            self.song_table(ui, pal, &list, &gname, true);
+            self.song_table(ui, pal, &list, qname, true);
         }
     }
     fn search_page(&mut self, ui: &mut Ui, pal: &Palette) {

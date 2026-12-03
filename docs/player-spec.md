@@ -2016,6 +2016,23 @@ others, so it sits somewhere under "U" and is easy to miss. It moves to the very
 Japanese translation through `tr_name()`), so renaming (2.2), colour labels and tabs keep working; only the place
 and the label change, in the tile and list layouts of 2.3, in both apps, with the vectors regenerated.
 
+Settled while building (for 2.6, 2026-12-03): built in the Rust app only (the user decided on 2026-12-03 that new
+features are built only in `rust/`), so the core's `musiclib::composers()` and `genres()` keep sorting the group by
+its name, as Python's, whose vectors check them; the Rust app moves it to the end of its pages when it groups the
+library (`LibView::new()`, `player::folder_last()`), and Python's vectors are not made again. The folder card
+(`pages::folder_cover()`: the folder icon in the accent colour on the theme's "Missing cover" colour, as the Folders
+page draws its folders) is named "Songs without a composer" ("作曲者のない曲") or "Songs without a genre"
+("ジャンルのない曲") with "N songs" under it (no album count); a click opens the group's page, titled the same with
+"N songs" under the title (no "Composer ·"), and Now Playing's back link and "Playing from …" name it so too (`player::group_label()`, `shown_queue_name()`).
+The grouping pages have only the card grid; the tile and list layouts of 2.3 are those of the Library page, and the
+Composers and Genres pages are the same whichever of them opened them. The page's search box (1ac) finds the card by
+its label as well as by its stored name. On the Genres page the folder card can be dragged onto a genre (2.5): the
+Merge dialog opens with that genre, so its songs get it, as with its Merge into…; but it takes no genres itself (a
+genre dropped onto it does nothing), since a genre cannot be merged into "no genre", and while dragged it is drawn as
+the folder. "Unknown Year" stays a card at the end of the Years page, as before. Tests
+`composers26::composers_26_songs_without_a_composer_or_genre_are_a_folder_at_the_end` and
+`composers26::composers_26_folder_cards_in_japanese` (1024 × 768).
+
 ### 1u. A built-in theme in the style of Spotify
 
 "Add theme similar to spotify" (2026-12-01). A ninth built-in theme (`themes.BUILTIN`, both apps, with a Japanese
@@ -2027,6 +2044,20 @@ and light grey secondary text (about `#b3b3b3`), thin dark lines (about `#2a2a2a
 (a trademark), and the README may say it is inspired by Spotify's dark look. The Appearance help text that lists the
 built-in themes names it too, in both languages. The theme changes colours only; the layout, which can already be arranged with
 Customize Layout (2.5), stays as it is. The vectors of `python_themes.json` gain it.
+
+Settled while building (for 2.6, 2026-12-03): built in the Rust app only (the user's rule of 2026-12-03), as the
+ninth entry of `themes::BUILTIN` in `rust/crates/core/src/themes.rs`, after Rose: dark, background `#121212`,
+sidebar `#000000`, text `#ffffff`, secondary `#b3b3b3`, separator `#2a2a2a`, accent `#1ed760`, panel `#181818`,
+hover `#282828`. Every other colour is derived (`derived()`): `on_accent` is `#1d1d1f`, the near-black the app puts on
+every light accent (luminance above 0.62), so the green buttons have black text; Hi-Res is the dark themes' gold, and
+the verdict colours are the usual ones. `settings::THEMES` and the Theme setting's help text name it (in Japanese
+"メインストリーム"). Python's `python_themes.json` is not made again: `tests/player_additions.rs` compares the first
+eight built-in themes and the theme menu without "Mainstream" with Python's answers, and
+`themes::tests::theme_26_mainstream` checks Mainstream itself. Like every built-in name, "Mainstream" can no longer
+be the name of one of the user's own themes in the Rust app (an imported theme file of that name becomes
+"Mainstream 2"). Tests `themes::tests::theme_26_mainstream` and
+`composers26::theme_26_mainstream_chosen_in_settings_appearance` (chosen in Settings → Appearance, English and
+Japanese).
 
 ### 1v. A song without lyrics gets the centred cover, like an instrumental one
 
@@ -2576,28 +2607,33 @@ that moves from one path to another and from one data folder to another. To sett
 "When installing updated version, it's actually updates the already existing app. In fact can't we automate or give
 notification that there's an update?" (2026-12-03). Today a new version is a new archive (a Windows `.zip`, a macOS
 `.dmg` or `.zip`, a Linux `.tar.gz`) that the user unpacks by hand, so an update easily ends up as a second copy next
-to the old one, and nothing in the app says that a newer version exists. Our reading, to confirm with the user before
-building (see the open questions in `docs/todo-2.6.md`): built in the Rust app only (the user's rule since 2026-12-03).
+to the old one, and nothing in the app says that a newer version exists. Built in the Rust app only (the user's rule
+since 2026-12-03). Asked the same day, the user answered: check for updates on launch, on by default ("Yes on
+launch"); offer the update and let the user choose, never install by itself ("Offer update, user can choose"); and
+left the Windows installer to us ("Whatever is the better option"), see the last point.
 
-- **Installing a newer version replaces the one installed.** Each system gets one place for the app and an install
-  step that replaces the old version there instead of adding a second copy: on Windows a per-user installer (no
-  administrator rights, `%LOCALAPPDATA%\Programs\Universal Music Player`, with Start menu entry and uninstaller) that
-  recognises an installed version and upgrades it; on macOS the `.dmg` dragged onto Applications replaces the app of
-  the same name, as today, and the in-app update below does the same; on Linux `install.sh` replaces the copy in its
-  folder. The user's data (settings, library index, saved results, likes, playlists, logs) lives in the data folder
-  and is never touched by an update.
-- **The app says when an update is out.** At start, and then once a day while it runs, the app asks GitHub for the
-  latest release (`releases/latest` of SU2H1/Universal-Music-Player: one GET, no song, path or tag sent, a User-Agent
-  that names the app, Retry-After honoured, never more than one request at a time). When the release is newer than
-  the running version, a quiet notice appears (the sidebar's lowest line, like the lyrics row) with "Version X is
-  out", What's new (the release's "What's new" section) and Update now / Later / Skip this version. A setting
-  (Settings → General: Check for updates, on or off) and Check for Updates Now next to About.
-- **Updating from the app.** Update now downloads the package for this system and processor from the release, checks
-  it (size and SHA-256 against a checksum file the release publishes), and installs it in place after the app quits
-  (a small helper replaces the files and starts the new version); a failed or interrupted update leaves the old
-  version as it was and says why, with the details in the error log. An option (off by default) installs updates by
-  itself at the next start.
+- **The app says when an update is out.** At each launch (not on a timer while it runs) the app asks GitHub for the
+  latest release (`releases/latest` of SU2H1/Universal-Music-Player: one GET in a background thread, no song, path
+  or tag sent, a User-Agent that names the app, Retry-After honoured; a failure is only logged, never shown). When
+  the release is newer than the running version, a quiet notice appears (the sidebar's lowest line, like the lyrics
+  row) with "Version X is out", What's new (the release's "What's new" section) and Update now / Later / Skip this
+  version. A setting (Settings → General: Check for updates at launch, on by default) turns it off, and Check for
+  Updates Now sits next to About.
+- **The user chooses; nothing installs by itself.** Update now downloads the package for this system and processor
+  from the release, checks it (size and SHA-256 against a checksum file the release publishes), and installs it after
+  the app quits: a small helper (the app's own program started with an argument) replaces the files of the folder
+  the app runs from, so the update lands on the copy already there instead of beside it, and starts the new version.
+  A failed or interrupted update leaves the old version as it was and says why, with the details in the error log.
+  Later hides the notice until the next launch; Skip this version hides it until a newer one comes out.
+- **No separate Windows installer (our choice, as the user left it to us).** The in-app update replaces the
+  installed copy on every system the same way, which is what the user asked for, without a new installer program:
+  an installer (Inno Setup or WiX) would be one more executable for antivirus engines to judge (a self-extracting
+  installer is flagged far more often than the plain programs, the same reason the Python build avoids one-file
+  mode), one more thing to build and sign on CI, and would still not update a copy unpacked somewhere else. The
+  archives stay as they are; on macOS the `.dmg` dragged onto Applications keeps replacing the app of the same name,
+  and on Linux `install.sh` keeps replacing its copy. The user's data (settings, library index, saved results, likes,
+  playlists, logs) lives in the data folder and is never touched by an update.
 
-To settle while building: whether checking is on by default (it sends one request to GitHub), whether automatic
-installing is offered at all, the Windows installer's tool (Inno Setup, WiX or our own) and its effect on the
-antivirus results, and how the release publishes the checksum file.
+To settle while building: how the release publishes the checksum file (a `SHA256SUMS.txt` asset written by the
+`release` job), and what the helper does when the app's folder cannot be written (it offers to open the download in
+the file manager instead).

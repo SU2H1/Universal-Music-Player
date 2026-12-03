@@ -119,7 +119,8 @@ const PAGE_QUEUE_NAMES: [&str; 21] = [
 /// name of a page (or "Search: …"), shown in the language in use; an album,
 /// artist or playlist name stays as it is.
 pub fn shown_queue_name(name: &str) -> String {
-    if PAGE_QUEUE_NAMES.contains(&name) {
+    if PAGE_QUEUE_NAMES.contains(&name) || ["composers", "genres"].iter().any(|k| folder_label(k) == Some(name)) {
+        // (2.6, 1t: also "Songs without a composer" and "Songs without a genre")
         return i18n::tr(name).to_string();
     }
     if let Some(q) = name.strip_prefix("Search: ") {
@@ -343,9 +344,10 @@ impl LibView {
         let mut lib = LibView {
             artists: musiclib::artists(&tracks),
             album_artists: musiclib::album_artists(&tracks),
-            genres: musiclib::genres(&tracks),
+            // 2.6 (1t): the songs without a genre (composer) at the end of their page
+            genres: folder_last("genres", musiclib::genres(&tracks)),
             years: musiclib::years(&tracks),
-            composers: musiclib::composers(&tracks),
+            composers: folder_last("composers", musiclib::composers(&tracks)),
             songs: tracks.iter().map(Track::song).collect(),
             known: musiclib::known_artists(&tracks),
             tracks,
@@ -743,6 +745,10 @@ pub struct Player {
     pub group_select_mode: bool,
     /// a genre card being dragged onto another to merge them (2.5)
     pub genre_drag: crate::genredrag::GenreDrag,
+    /// where the grouping page's cards were drawn in the last frame: the group's stored
+    /// name, the part of the card the page shows (cover and names), and whether it was drawn
+    /// as the folder of the songs without a composer or genre (2.6, 1t; for the tests)
+    pub group_cards: Vec<(String, Rect, bool)>,
     /// Previous, Play/Pause and Next on the Windows taskbar (2.5; main.rs attaches it)
     pub taskbar: crate::taskbar::Taskbar,
     /// 2.6 (1w): the pointer hidden on Now Playing when the mouse rests (pointer.rs)
@@ -958,6 +964,7 @@ impl Player {
             group_selected: vec![],
             group_select_mode: false,
             genre_drag: Default::default(),
+            group_cards: vec![],
             taskbar: Default::default(),
             pointer: Default::default(),
             page_search: Default::default(),
@@ -3000,7 +3007,7 @@ impl Player {
                     return p.name.clone();
                 }
             }
-            Page::Group(_, name) => return tr_name(name).to_string(),
+            Page::Group(kind, name) => return group_label(kind, name), // 2.6 (1t): the folder's label
             Page::Tab(name) => return name.clone(),
             Page::Place(key) => {
                 let name = self.place_name(key);
@@ -3547,6 +3554,45 @@ pub fn unknown_name(kind: &str) -> &'static str {
         "years" => "Unknown Year",
         _ => "",
     }
+}
+
+/// 2.6 (1t, Rust app only): the songs without a composer (genre) are a folder card at the
+/// end of the Composers (Genres) page, named by what they lack.  Their group keeps its
+/// stored name ("Unknown Composer"), so renaming, colour labels and tabs work as before.
+pub fn folder_label(kind: &str) -> Option<&'static str> {
+    match kind {
+        "composers" => Some(n_!("Songs without a composer")),
+        "genres" => Some(n_!("Songs without a genre")),
+        _ => None,
+    }
+}
+
+/// Whether `name` is the group of the songs without a composer (genre) of its page (1t).
+pub fn is_folder_group(kind: &str, name: &str) -> bool {
+    folder_label(kind).is_some() && casefold(name.trim()) == casefold(unknown_name(kind))
+}
+
+/// A group's name as its card, its page and the back link show it: the folder's label for
+/// the songs without a composer or genre (1t), else the name ("Unknown Year" and the like
+/// in the language in use).
+pub fn group_label(kind: &str, name: &str) -> String {
+    match folder_label(kind) {
+        Some(label) if is_folder_group(kind, name) => i18n::tr(label).to_string(),
+        _ => tr_name(name).to_string(),
+    }
+}
+
+/// The groups of a page with the songs without a composer (genre) moved to the end (1t),
+/// as "Unknown Year" ends the Years page.  The core's `musiclib::composers()` and
+/// `genres()` keep sorting the group by its name, as Python's, whose vectors check them;
+/// the place is the Rust app's alone (new features are built only in `rust/` since
+/// 2026-12-03).
+fn folder_last(kind: &str, mut groups: Vec<Group>) -> Vec<Group> {
+    if let Some(i) = groups.iter().position(|g| is_folder_group(kind, &g.name)) {
+        let g = groups.remove(i);
+        groups.push(g);
+    }
+    groups
 }
 
 /// A song's genre, composer or year, as a rename compares it with the new name.
@@ -6820,7 +6866,7 @@ mod tests {
             (Page::AlbumArtists, vec!["アルバムアーティスト"]),
             (Page::Genres, vec!["ジャンル", "Jazz"]),
             (Page::Years, vec!["年", "不明な年"]),
-            (Page::Composers, vec!["作曲者", "不明な作曲者"]),
+            (Page::Composers, vec!["作曲者", "作曲者のない曲"]), // 2.6 (1t): the folder card of the songs without a composer
             (Page::Playlists, vec!["プレイリスト", "まだプレイリストがありません"]),
             (Page::Liked, vec!["お気に入りの曲", "お気に入りにした曲がここに表示されます"]),
             (Page::Disliked, vec!["好きじゃない曲", "シャッフルでは再生されなくなります"]),

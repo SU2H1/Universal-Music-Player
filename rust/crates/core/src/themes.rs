@@ -189,8 +189,14 @@ pub fn colors(t: &Theme) -> Vec<(&'static str, String)> {
     out
 }
 
-/// (name, dark, colours in COLOR_KEYS order)
-pub const BUILTIN: [(&str, bool, [&str; 8]); 8] = [
+/// (name, dark, colours in COLOR_KEYS order).  The first eight are Python's
+/// (`realhires/themes.py`, checked by `tests/player_additions.rs`); "Mainstream" (2.6, 1u)
+/// is the Rust app's alone, since new features are built only in `rust/` (2026-12-03): a
+/// near-black page, a black sidebar, dark grey panels, white and light grey text and a
+/// bright green accent, inspired by Spotify's dark look (never named so in the app).  Its
+/// extra colours are derived (`derived()`): black text on the green accent
+/// (`on_accent`), the gold Hi-Res colour of the dark themes, the verdict colours.
+pub const BUILTIN: [(&str, bool, [&str; 8]); 9] = [
     ("Light", false, ["#ffffff", "#f5f5f7", "#1d1d1f", "#6e6e73", "#d2d2d7", "#fa2d48", "#f2f2f4", "#e8e8ed"]),
     ("Dark", true, ["#1e1e1e", "#262628", "#f5f5f7", "#a1a1a6", "#3a3a3c", "#fa2d48", "#2c2c2e", "#333336"]),
     ("Midnight", true, ["#0f1221", "#161a2e", "#e8eaf6", "#9aa0c3", "#2a2f4a", "#7c8cff", "#1c2138", "#23294a"]),
@@ -199,6 +205,7 @@ pub const BUILTIN: [(&str, bool, [&str; 8]); 8] = [
     ("Ocean", false, ["#f4f8fb", "#e8f0f6", "#102a43", "#52677c", "#c8d6e2", "#0a84ff", "#e9f1f7", "#dbe7f1"]),
     ("Sepia", false, ["#f6efe2", "#ece2cf", "#3b2f22", "#7a6a55", "#d9cbb1", "#c0673a", "#efe5d2", "#e3d6bd"]),
     ("Rose", false, ["#fff7f9", "#fbeaf0", "#3a1d2a", "#8a6574", "#efd3de", "#e0457b", "#f9e6ee", "#f3dbe5"]),
+    ("Mainstream", true, ["#121212", "#000000", "#ffffff", "#b3b3b3", "#2a2a2a", "#1ed760", "#181818", "#282828"]),
 ];
 
 #[derive(Clone, Debug, PartialEq)]
@@ -485,4 +492,57 @@ pub fn load_folder(custom: &[Theme], folder_path: Option<&Path>) -> Vec<FileThem
         out.push(FileTheme { theme: t, file: p });
     }
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// 2.6 (1u, Rust app only): the ninth built-in theme, "Mainstream", in the style of
+    /// Spotify's dark look: listed after the other eight, its eight colours as the spec gives
+    /// them, black text on its green accent, the rest derived, and its name taken like the
+    /// other built-in names.
+    #[test]
+    fn theme_26_mainstream() {
+        let names = names(&[]);
+        assert_eq!(names.len(), 10, "{names:?}");
+        assert_eq!(names[9], "Mainstream", "after Rose: {names:?}");
+        assert!(!names.iter().any(|n| n.to_lowercase().contains("spotify")), "never named after Spotify");
+        let t = builtin("Mainstream").expect("a built-in theme");
+        assert!(t.dark && t.extra.is_empty());
+        let want = [
+            ("background", "#121212"),
+            ("sidebar", "#000000"),
+            ("text", "#ffffff"),
+            ("secondary", "#b3b3b3"),
+            ("separator", "#2a2a2a"),
+            ("accent", "#1ed760"),
+            ("panel", "#181818"),
+            ("hover", "#282828"),
+        ];
+        for (k, v) in want {
+            assert_eq!(t.color(k), v, "{k}");
+        }
+        // black text on the bright green accent (the light themes' near-black), the dark
+        // themes' gold for Hi-Res, the accent for lossless, the verdicts' own colours
+        assert_eq!(t.any_color("on_accent"), "#1d1d1f");
+        assert!(luminance(&t.any_color("on_accent")) < 0.15 && luminance(t.color("accent")) > 0.62);
+        assert_eq!(t.any_color("quality_hires"), QUALITY_GOLD_DARK);
+        assert_eq!(t.any_color("quality_lossless"), "#1ed760");
+        assert_eq!(t.any_color("quality_lossy"), "#b3b3b3");
+        assert_eq!(t.any_color("selection"), "#282828");
+        assert_eq!(t.any_color("row_hover"), mix("#121212", "#282828", 0.7));
+        for k in EXTRA_COLOR_KEYS.iter().filter(|k| k.starts_with("verdict_")) {
+            assert_eq!(t.any_color(k), verdict_base(k).unwrap(), "{k}");
+        }
+        assert_eq!(colors(&t).len(), COLOR_KEYS.len() + EXTRA_COLOR_KEYS.len());
+        // chosen by name; its name is taken like the other built-in themes'
+        assert_eq!(resolve("Mainstream", false, &[]), t);
+        assert!(check_name("mainstream", &[], "").unwrap_err().0.contains("built-in theme"));
+        let file = export_theme(&Theme { name: "Mainstream".into(), ..builtin("Dark").unwrap() });
+        assert_eq!(import_theme(&file, &[]).unwrap().name, "Mainstream 2");
+        assert!(crate::settings::THEMES.contains(&"Mainstream"));
+        let help = crate::settings::Settings::field_info().into_iter().find(|f| f.name == "theme").unwrap().help;
+        assert!(help.contains("Sepia, Rose, Mainstream)"), "{help}");
+    }
 }
