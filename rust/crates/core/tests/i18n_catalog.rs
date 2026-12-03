@@ -98,7 +98,7 @@ fn gui_literals() -> BTreeMap<String, String> {
     names.sort();
     let mut out = BTreeMap::new();
     for path in names.into_iter().filter(|p| p.extension().map_or(false, |x| x == "rs")) {
-        let src = std::fs::read_to_string(&path).unwrap();
+        let src = std::fs::read_to_string(&path).unwrap().replace("\r\n", "\n"); // a Windows checkout has CRLF
         for mac in ["tr!(", "n_!("] {
             let mut from = 0;
             while let Some(i) = src[from..].find(mac) {
