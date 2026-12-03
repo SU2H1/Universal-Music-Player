@@ -1,0 +1,14 @@
+{
+ "strings": {
+  "Refresh: look for new, changed and removed files": "再読み込み：新しいファイル、変更されたファイル、削除されたファイルを探す",
+  "Not while a scan, a listing or a fix runs.": "スキャン、ファイルの一覧作成、修正の実行中は使えません。",
+  "Looking for new, changed and removed files…": "新しいファイル、変更されたファイル、削除されたファイルを探しています…",
+  "1 new file": "新しいファイル 1個",
+  "{n} new files": "新しいファイル {n}個",
+  "{n} removed": "削除 {n}個",
+  "{n} renamed": "名前変更 {n}個",
+  "{n} changed": "変更 {n}個",
+  "Nothing changed": "変更はありません"
+ },
+ "patterns": {}
+}

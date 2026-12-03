@@ -51,7 +51,7 @@ day), L (several days), XL (a project of its own).
 | 6 | 1t Songs without a composer (or genre) at the end (done for 2.6, Rust app only) | S | |
 | 7 | 1u Built-in theme "Mainstream" in the style of Spotify's dark look (done for 2.6, Rust app only) | S | |
 | 8 | 1q Watch Music Video (YouTube search in the browser) (done for 2.6, Rust app only) | S | |
-| 9 | 1p Refresh on the Quality Check page | M | |
+| 9 | 1p Refresh on the Quality Check page (done for 2.6, Rust app only) | M | |
 | 10 | 1r Lyrics for a whole album; 1s showing that lyrics are being downloaded (the scan's row done with 1y) | M | |
 | 11 | 1f Your Stats' Details scrolls smoothly | M | |
 | 12 | 1d Genres are links, a field of several genres split | M | |
@@ -141,8 +141,12 @@ Python app, which is only read to see how a feature was built there.
   `player_pages.py`, `realhires/player_genredrag.py`; egui `player.rs` (`ask_name_with`, the name dialog's
   choices), `pages.rs` (`kind == "genres"` in several places), `genredrag.rs`; core `tagedit.rename_group()` /
   `save_tags_each()`.
-- **1p Refresh**: Tk `realhires/gui.py` (`App`, sources, `list_source()`, `lookup_saved()`, `start_scan()`),
-  egui `rust/crates/gui/src/app.rs` and `work.rs`.
+- **1p Refresh** (done for 2.6, Rust app only): egui `rust/crates/gui/src/app.rs` (`App::refresh_files()`,
+  `can_refresh()`, `on_refreshed()`, `RefreshCounts`, `App::stamps`, `refresh_note`, the button in `toolbar_right()`,
+  F5 and Ctrl/Cmd+R in `shortcuts()`) and `work.rs` (`Stamp`, `stamp_of()`, the stamps in `Msg::Listing`,
+  `start_refresh()` and `Msg::Refreshed`, `PlotCache::forget()`); `Icon::Refresh` in `icons.rs`,
+  `style::flat_icon_button_on()`. The core is unchanged (`store::stat()`, `ResultStore::lookup()` with the moved-file
+  fingerprint). Test `app::tests::refresh_26_lists_again_keeps_results_and_scans_only_new_and_changed_files`.
 - **1q YouTube** (done for 2.6, Rust app only): the address is core `tagedit::music_video_url()` /
   `music_video_query()` (`rust/crates/core/src/tagedit.rs`, next to `web_search_url()`; unit tests
   `tagedit::music_video_tests`); egui `rust/crates/gui/src/musicvideo.rs` (`Player::music_video_url()`,

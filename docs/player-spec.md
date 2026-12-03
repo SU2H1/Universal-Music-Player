@@ -1950,6 +1950,44 @@ files are scanned. Results already shown are kept, as are the filters, the sort,
 still there, and the scroll position. It is greyed out while a scan or a fix runs. The status line says what was
 found ("3 new files, 1 removed, 2 changed").
 
+Settled while building (for 2.6, 2026-12-03): built in the Rust app only (the user's rule of 2026-12-03), in
+`rust/crates/gui/src/app.rs` and `work.rs`; the core is unchanged. "Changed" needs to know a file as it was when it was
+listed, so the listing now records each file's stamp, its size and modification time in ns as the saved results key
+them (`store::stat()`; `work::Stamp`, `stamp_of()`, sent with `Msg::Listing`), kept in `App::stamps`; a fixed file
+(`add_fixed_result()`) and a song the app wrote lyrics into (`lyrics_saved()`, unless lyrics are saved only as
+`.lrc` files) are stamped again, since the store keeps their results valid. Refresh (`App::refresh_files()`) sends the
+sources and the stamps to a thread (`work::start_refresh()`), which walks every source as the listing does
+(`walk_audio_files()`, the extensions and "Include subfolders" of the settings), stamps every file, and looks up in the
+saved results, with a connection of its own, the files that are new or whose stamp differs (`ResultStore::lookup()`,
+which finds a renamed or moved file by its size, time and fingerprint and records it under its new path); one
+`Msg::Refreshed` brings everything back. `App::on_refreshed()` then replaces the files of each source (not of a source
+removed or being listed again meanwhile), drops the results, stamps and graphs of the files that are gone, shows the
+saved results found, forgets the graphs of changed files (`PlotCache::forget()`; the cache's file names come from a
+counter now, since names taken from the index's length could overwrite another file's graphs), and counts: a new file
+whose saved result moved from a path that is gone is "renamed" and counts neither as new nor as removed. The rows are
+rebuilt at once with the filters, the search and the sort as they are, the selection keeps the files still there and
+follows a renamed one (as do the dashboard's file and an open album's or artist's list), and egui keeps the table's
+scroll position (the table's id is unchanged). Then only the new and changed files without a saved result are
+scanned (`start_scan(Some(files), false)`), so a renamed file is not analysed again (without saved results, Settings →
+Saved results off, it is a new file and a removed one). The status line says "Looking for new, changed and removed
+files…" while the thread looks, then what was found: "1 new file" / "3 new files", "1 removed", "1 renamed", "2
+changed", joined with ", " ("、" in Japanese, `RefreshCounts::text()`), or "Nothing changed"; while the scan it
+started runs and after it, those words stay in front of the scan's status ("3 new files, 1 removed  ·  Scanning: …",
+`refresh_note`, until another scan, Clear or a new source). The button (`Icon::Refresh`, an arc open at the top right
+with its arrowhead going clockwise; `style::flat_icon_button_on()`) is greyed out while a scan, the listing of a
+source with its look-up of saved results, a fix or another Refresh runs, and when there are no sources; its tooltip
+then adds "Not while a scan, a listing or a fix runs." F5 and Ctrl/Cmd+R work while the page is shown and no text
+field has the keyboard and no window of the page is open (`App::shortcuts()`); greyed out, they do nothing. Scan
+pressed while a Refresh looks waits for it and then scans everything (as while a folder is listed); Clear, a change
+of the file extensions or subfolders (which lists again) and a change of the Detection or Saved results settings stop a
+Refresh under way. The right-hand buttons did not fit beside the others any more on the page next to the sidebar on a
+1024-pixel screen: there Settings… shows only its gear (with "Settings…" as its tooltip), and on a narrower page the
+right-hand buttons move onto a row of their own, on the right (`App::toolbar_right()`, widths measured in the last
+full frame, per language). Japanese in `i18n/ja/88-refresh-2.6.json`. Test
+`app::tests::refresh_26_lists_again_keeps_results_and_scans_only_new_and_changed_files` (the page 804 pixels wide, as
+beside the sidebar at 1024 × 768; a file removed, one renamed, one changed and one added; the button, F5 and Ctrl/Cmd+R,
+not while the find bar has the keyboard; English and Japanese).
+
 ### 1q. Watch music video
 
 "Watch music video" (asked on 2026-12-01): a button (Now Playing, beside the song's title) and a song-menu entry,
