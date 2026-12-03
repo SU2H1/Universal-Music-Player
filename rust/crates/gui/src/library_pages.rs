@@ -3,6 +3,7 @@
 //! Playlists, Recently Played and Your Stats with its details.
 
 use std::collections::HashMap;
+use std::sync::Arc;
 
 use egui::{pos2, vec2, Align, Align2, Color32, CornerRadius, Layout, Rect, RichText, Sense, Stroke, Ui};
 use realhires::i18n::{self, tr_name, tr_text};
@@ -1010,8 +1011,9 @@ impl Player {
             self.period_menu(ui);
         });
         ui.add_space(10.0);
-        let st = self.stats();
-        let lib = stats::library_stats(&self.lib.tracks);
+        // 2.6 (1f): the page is worked out once per period, history, library and language;
+        // only the rows of the top lists on the screen are drawn
+        let view = self.details_view();
         // 2.5: a card of Your Stats opens the page at a section ("top", "hour", "weekday")
         let goto = self.most.details_goto.take();
         let at = |ui: &mut Ui, section: &str| {
@@ -1021,24 +1023,17 @@ impl Player {
         };
         egui::ScrollArea::vertical().id_salt("stats-details").auto_shrink([false, false]).show(ui, |ui| {
             at(ui, "top");
-            if st.logged == 0 {
+            if !view.logged {
                 ui.label(RichText::new(tr!("No listening yet in this period. Play some music and come back.")).color(pal.secondary));
             } else {
                 section(ui, pal, tr!("Totals"));
-                let totals = [
-                    (tr!("Minutes"), stats::thousands((st.seconds / 60.0).round() as i64)),
-                    (tr!("Plays"), stats::thousands(st.plays)),
-                    (tr!("Songs"), stats::thousands(st.songs as i64)),
-                    (tr!("Artists"), stats::thousands(st.artists as i64)),
-                    (tr!("Albums"), stats::thousands(st.albums as i64)),
-                    (tr!("Genres"), stats::thousands(st.genres as i64)),
-                    (tr!("Days with music"), stats::thousands(st.days as i64)),
-                    (tr!("Longest streak"), count(st.streak, n_!("1 day"), n_!("{n} days"))),
-                ];
                 ui.horizontal_wrapped(|ui| {
                     ui.spacing_mut().item_spacing = vec2(10.0, 10.0);
-                    for (k, v) in totals {
+                    for (k, v) in &view.totals {
                         let (rect, _) = ui.allocate_exact_size(vec2(160.0, 62.0), Sense::hover());
+                        if !ui.is_rect_visible(rect) {
+                            continue;
+                        }
                         ui.painter().rect_filled(rect, CornerRadius::same(10), pal.lcd);
                         let g = elided(ui, k, look::text(12.0), pal.secondary, 136.0);
                         ui.painter().galley(rect.left_top() + vec2(14.0, 10.0), g, pal.secondary);
@@ -1047,131 +1042,239 @@ impl Player {
                 });
                 at(ui, "hour");
                 section(ui, pal, tr!("By hour of the day (minutes)"));
-                let hours: Vec<String> =
-                    (0..24).map(|h| if h % 3 == 0 { tr_text(&stats::hour_label(h)) } else { String::new() }).collect();
-                bars(ui, pal, &st.by_hour.map(|x| x / 60.0), &hours);
+                bars(ui, pal, &view.hours.0, &view.hours.1);
                 at(ui, "weekday");
                 section(ui, pal, tr!("By day of the week (minutes)"));
-                let days: Vec<String> = WEEKDAYS_SHORT.iter().map(|d| i18n::tr(d).to_string()).collect();
-                bars(ui, pal, &st.by_weekday.map(|x| x / 60.0), &days);
-                if st.by_month.len() > 1 {
+                bars(ui, pal, &view.weekdays.0, &view.weekdays.1);
+                if let Some((vals, labels)) = &view.months {
                     section(ui, pal, tr!("By month (minutes)"));
-                    let vals: Vec<f64> = st.by_month.iter().map(|(_, s)| s / 60.0).collect();
-                    let labels: Vec<String> = st
-                        .by_month
-                        .iter()
-                        .map(|(m, _)| {
-                            let (y, mo) = m.split_at(4);
-                            let mo: usize = mo.trim_start_matches('-').parse().unwrap_or(1);
-                            tr!("{month} {year}", month = i18n::tr(stats::MONTHS[mo.clamp(1, 12) - 1]), year = y)
-                        })
-                        .collect();
-                    bars(ui, pal, &vals, &labels);
+                    bars(ui, pal, vals, labels);
                 }
                 ui.add_space(8.0);
                 // 2.4: the names are links
                 let mut follow = None;
+                let [songs, artists, albums, genres] = &view.tops;
                 ui.columns(2, |cols| {
-                    follow = follow.take().or(self.top_list(&mut cols[0], pal, tr!("Top songs"), &st.top_songs, true, "songs"));
-                    follow = follow.take().or(self.top_list(&mut cols[1], pal, tr!("Top artists"), &st.top_artists, false, "artists"));
+                    follow = follow.take().or(self.top_list(&mut cols[0], pal, tr!("Top songs"), songs));
+                    follow = follow.take().or(self.top_list(&mut cols[1], pal, tr!("Top artists"), artists));
                 });
                 ui.columns(2, |cols| {
-                    follow = follow.take().or(self.top_list(&mut cols[0], pal, tr!("Top albums"), &st.top_albums, true, "albums"));
-                    follow = follow.take().or(self.top_list(&mut cols[1], pal, tr!("Top genres"), &st.top_genres, false, "genres"));
+                    follow = follow.take().or(self.top_list(&mut cols[0], pal, tr!("Top albums"), albums));
+                    follow = follow.take().or(self.top_list(&mut cols[1], pal, tr!("Top genres"), genres));
                 });
                 if let Some(l) = follow {
                     self.follow(l);
                 }
             }
             section(ui, pal, tr!("Your library"));
-            let gb = lib.bytes as f64 / 1e9;
-            ui.label(
-                RichText::new(tr!(
-                    "{songs}, {albums} by {artists}; {time} of music, {size}.",
-                    songs = songs(lib.songs),
-                    albums = albums(lib.albums),
-                    artists = artists(lib.artists),
-                    time = {
-                        let m = (lib.seconds / 60.0).round() as i64;
-                        if m >= 60 {
-                            tr!("{h} hr {m} min", h = stats::thousands(m / 60), m = m % 60)
-                        } else {
-                            tr!("{m} min", m = m)
-                        }
-                    },
-                    size = if gb >= 1.0 {
-                        format!("{} GB", realhires::pyfmt::f(gb, 1))
-                    } else {
-                        format!("{} MB", realhires::pyfmt::f(gb * 1000.0, 0))
-                    }
-                ))
-                .color(pal.text),
-            );
+            ui.label(RichText::new(&view.library).color(pal.text));
             ui.add_space(6.0);
-            // the core's names ("Hi-Res Lossless", "24-bit", "lossy"), translated as the Python app does
-            let words = |rows: &[(String, usize)]| -> Vec<(String, usize)> {
-                rows.iter().map(|(k, n)| (tr_text(k), *n)).collect()
-            };
+            let [qualities, formats, rates, bits] = &view.kinds;
             ui.columns(4, |cols| {
-                kv_list(&mut cols[0], pal, tr!("Quality"), &words(&lib.qualities));
-                kv_list(&mut cols[1], pal, tr!("Formats"), &lib.formats);
-                kv_list(
-                    &mut cols[2],
-                    pal,
-                    tr!("Sample rates"),
-                    &lib.rates.iter().map(|(r, n)| (if *r > 0 { crate::eqwin::khz(*r) } else { "?".into() }, *n)).collect::<Vec<_>>(),
-                );
-                kv_list(&mut cols[3], pal, tr!("Bit depths"), &words(&lib.bits));
+                kv_list(&mut cols[0], pal, tr!("Quality"), qualities);
+                kv_list(&mut cols[1], pal, tr!("Formats"), formats);
+                kv_list(&mut cols[2], pal, tr!("Sample rates"), rates);
+                kv_list(&mut cols[3], pal, tr!("Bit depths"), bits);
             });
         });
     }
 }
 
+/// One row of a top list of Details, worked out once (2.6, 1f): rank, name and artist (as
+/// shown), where they lead, the song (for its menu) and the plays and minutes.
+pub struct TopRow {
+    rank: String,
+    name: String,
+    artist: String,
+    link: Option<Link>,
+    artist_link: Option<Link>,
+    song: Option<String>,
+    plays: String,
+}
+
+/// Your Stats' Details ready to draw (2.6, 1f): every text, number and link of the page,
+/// worked out again only when the period, the plays, the library or the language change
+/// (`Player::details_view()`). Working out the library's numbers (35 ms on 5,000 songs),
+/// the stats and the 200 links of the top lists in every frame made the page stutter while
+/// it scrolled.
+pub struct DetailsView {
+    /// (period, history generation, library generation, language)
+    key: (String, u64, u64, &'static str),
+    /// the period has plays
+    logged: bool,
+    /// the cards of Totals: (name, number)
+    totals: Vec<(String, String)>,
+    /// the charts: (minutes, labels)
+    hours: (Vec<f64>, Vec<String>),
+    weekdays: (Vec<f64>, Vec<String>),
+    months: Option<(Vec<f64>, Vec<String>)>,
+    /// top songs, artists, albums and genres (50 each at most)
+    tops: [Vec<TopRow>; 4],
+    /// "Your library" in a sentence
+    library: String,
+    /// qualities, formats, sample rates and bit depths: (name, number of songs)
+    kinds: [Vec<(String, String)>; 4],
+}
+
+/// The rows a top list of Details shows.
+const DETAILS_TOP: usize = 50;
+
 impl Player {
-    /// A top list of Details ("Top songs"…): rank, name and artist (2.4: links; a right
-    /// click on a song opens its menu), plays and minutes.
-    #[allow(clippy::too_many_arguments)]
-    fn top_list(&mut self, ui: &mut Ui, pal: &Palette, title: &str, rows: &[stats::Row], with_artist: bool, kind: &str) -> Option<Link> {
-        section(ui, pal, title);
-        let queue: Vec<String> = if kind == "songs" { rows.iter().take(50).map(|r| r.key.clone()).collect() } else { vec![] };
-        let album_paths: HashMap<String, Vec<String>> =
-            if kind == "albums" { self.board("albums").into_iter().map(|r| (r.key, r.paths)).collect() } else { HashMap::new() };
-        let mut out = None;
-        for (i, r) in rows.iter().take(50).enumerate() {
-            ui.horizontal(|ui| {
-                ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
-                    ui.label(RichText::new(format!("{:>2}", i + 1)).color(pal.secondary).monospace());
+    /// Details of Your Stats for its period (see `DetailsView`), made again only when the
+    /// period, the plays, the library or the language changed.
+    pub fn details_view(&mut self) -> Arc<DetailsView> {
+        let key = (self.stats_period.clone(), self.history_gen, self.lib.gen, i18n::language());
+        if let Some(v) = self.most.details.as_ref().filter(|v| v.key == key) {
+            return v.clone();
+        }
+        let st = self.stats();
+        let lib = stats::library_stats(&self.lib.tracks);
+        let totals = vec![
+            (tr!("Minutes").to_string(), stats::thousands((st.seconds / 60.0).round() as i64)),
+            (tr!("Plays").to_string(), stats::thousands(st.plays)),
+            (tr!("Songs").to_string(), stats::thousands(st.songs as i64)),
+            (tr!("Artists").to_string(), stats::thousands(st.artists as i64)),
+            (tr!("Albums").to_string(), stats::thousands(st.albums as i64)),
+            (tr!("Genres").to_string(), stats::thousands(st.genres as i64)),
+            (tr!("Days with music").to_string(), stats::thousands(st.days as i64)),
+            (tr!("Longest streak").to_string(), count(st.streak, n_!("1 day"), n_!("{n} days"))),
+        ];
+        let hours: Vec<String> = (0..24).map(|h| if h % 3 == 0 { tr_text(&stats::hour_label(h)) } else { String::new() }).collect();
+        let days: Vec<String> = WEEKDAYS_SHORT.iter().map(|d| i18n::tr(d).to_string()).collect();
+        let months = (st.by_month.len() > 1).then(|| {
+            let vals: Vec<f64> = st.by_month.iter().map(|(_, s)| s / 60.0).collect();
+            let labels: Vec<String> = st
+                .by_month
+                .iter()
+                .map(|(m, _)| {
+                    let (y, mo) = m.split_at(4);
+                    let mo: usize = mo.trim_start_matches('-').parse().unwrap_or(1);
+                    tr!("{month} {year}", month = i18n::tr(stats::MONTHS[mo.clamp(1, 12) - 1]), year = y)
+                })
+                .collect();
+            (vals, labels)
+        });
+        // the links: a song plays with the top songs as the queue; an album opens the album
+        // of one of its songs
+        let queue: Vec<String> = st.top_songs.iter().take(DETAILS_TOP).map(|r| r.key.clone()).collect();
+        let album_paths: HashMap<String, Vec<String>> = self.board("albums").into_iter().map(|r| (r.key, r.paths)).collect();
+        let rows = |me: &Player, rows: &[stats::Row], kind: &str| -> Vec<TopRow> {
+            let with_artist = matches!(kind, "songs" | "albums");
+            rows.iter()
+                .take(DETAILS_TOP)
+                .enumerate()
+                .map(|(i, r)| {
                     let artist = if with_artist && !r.artist.is_empty() { tr_name(&r.artist).to_string() } else { String::new() };
-                    let room = (ui.available_width() - 140.0).max(60.0);
-                    let name_room = if artist.is_empty() { room } else { room * 2.0 / 3.0 };
                     let (link, song) = match kind {
-                        "songs" => (self.song_link(&queue, &r.key, "Your Stats"), Some(r.key.as_str())),
-                        "artists" => (self.artist_link(&r.name), None),
-                        "albums" => (self.album_link(&r.name, &r.artist, album_paths.get(&r.key).map(|v| v.as_slice()).unwrap_or(&[])), None),
-                        _ => (self.genre_link(&r.name), None),
+                        "songs" => (me.song_link(&queue, &r.key, "Your Stats"), Some(r.key.clone())),
+                        "artists" => (me.artist_link(&r.name), None),
+                        "albums" => (me.album_link(&r.name, &r.artist, album_paths.get(&r.key).map(|v| v.as_slice()).unwrap_or(&[])), None),
+                        _ => (me.genre_link(&r.name), None),
                     };
-                    if let Some(l) = self.link_label(ui, tr_name(&r.name), look::text(13.0), pal.text, name_room, link, song) {
+                    TopRow {
+                        rank: format!("{:>2}", i + 1),
+                        name: tr_name(&r.name).to_string(),
+                        artist_link: if artist.is_empty() { None } else { me.artist_link(&r.artist) },
+                        artist,
+                        link,
+                        song,
+                        plays: tr!(
+                            "{plays} · {minutes} min",
+                            plays = count(r.plays.max(0) as usize, n_!("1 play"), n_!("{n} plays")),
+                            minutes = stats::thousands((r.seconds / 60.0).round() as i64)
+                        ),
+                    }
+                })
+                .collect()
+        };
+        let tops = [rows(self, &st.top_songs, "songs"), rows(self, &st.top_artists, "artists"), rows(self, &st.top_albums, "albums"), rows(self, &st.top_genres, "genres")];
+        let gb = lib.bytes as f64 / 1e9;
+        let library = tr!(
+            "{songs}, {albums} by {artists}; {time} of music, {size}.",
+            songs = songs(lib.songs),
+            albums = albums(lib.albums),
+            artists = artists(lib.artists),
+            time = {
+                let m = (lib.seconds / 60.0).round() as i64;
+                if m >= 60 {
+                    tr!("{h} hr {m} min", h = stats::thousands(m / 60), m = m % 60)
+                } else {
+                    tr!("{m} min", m = m)
+                }
+            },
+            size = if gb >= 1.0 { format!("{} GB", realhires::pyfmt::f(gb, 1)) } else { format!("{} MB", realhires::pyfmt::f(gb * 1000.0, 0)) }
+        );
+        // the core's names ("Hi-Res Lossless", "24-bit", "lossy"), translated as the Python app does
+        let numbers = |rows: Vec<(String, usize)>| -> Vec<(String, String)> { rows.into_iter().map(|(k, n)| (k, stats::thousands(n as i64))).collect() };
+        let words = |rows: &[(String, usize)]| numbers(rows.iter().map(|(k, n)| (tr_text(k), *n)).collect());
+        let kinds = [
+            words(&lib.qualities),
+            numbers(lib.formats.clone()),
+            numbers(lib.rates.iter().map(|(r, n)| (if *r > 0 { crate::eqwin::khz(*r) } else { "?".into() }, *n)).collect()),
+            words(&lib.bits),
+        ];
+        let by_hour = st.by_hour.map(|x| x / 60.0).to_vec();
+        let by_weekday = st.by_weekday.map(|x| x / 60.0).to_vec();
+        let v = Arc::new(DetailsView {
+            key,
+            logged: st.logged > 0,
+            totals,
+            hours: (by_hour, hours),
+            weekdays: (by_weekday, days),
+            months,
+            tops,
+            library,
+            kinds,
+        });
+        self.most.details = Some(v.clone());
+        v
+    }
+
+    /// A top list of Details ("Top songs"…): rank, name and artist (2.4: links; a right
+    /// click on a song opens its menu), plays and minutes. 2.6 (1f): only the rows on the
+    /// screen are drawn; the others are room of the same height (the height of a row drawn).
+    fn top_list(&mut self, ui: &mut Ui, pal: &Palette, title: &str, rows: &[TopRow]) -> Option<Link> {
+        section(ui, pal, title);
+        let n = rows.len();
+        let gap = ui.spacing().item_spacing.y;
+        let (first, last, step) = match self.most.details_row_h {
+            Some(h) if h > 0.0 => {
+                let (step, top, clip) = (h + gap, ui.cursor().top(), ui.clip_rect());
+                let first = (((clip.top() - top) / step).floor().max(0.0) as usize).min(n);
+                let last = ((((clip.bottom() - top) / step).ceil().max(0.0) as usize) + 1).clamp(first, n);
+                (first, last, step)
+            }
+            _ => (0, n, 0.0),
+        };
+        if first > 0 {
+            // the list ends where its last row would (without the gap after it)
+            ui.add_space(first as f32 * step - if first == n { gap } else { 0.0 });
+        }
+        let mut out = None;
+        for r in &rows[first..last] {
+            let row = ui.horizontal(|ui| {
+                ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
+                    ui.label(RichText::new(&r.rank).color(pal.secondary).monospace());
+                    let room = (ui.available_width() - 140.0).max(60.0);
+                    let name_room = if r.artist.is_empty() { room } else { room * 2.0 / 3.0 };
+                    if let Some(l) = self.link_label(ui, &r.name, look::text(13.0), pal.text, name_room, r.link.clone(), r.song.as_deref()) {
                         out = Some(l);
                     }
-                    if !artist.is_empty() {
+                    if !r.artist.is_empty() {
                         ui.label(RichText::new("—").color(pal.secondary));
-                        let link = self.artist_link(&r.artist);
-                        if let Some(l) = self.link_label(ui, &artist, look::text(13.0), pal.text, room - name_room, link, None) {
+                        if let Some(l) = self.link_label(ui, &r.artist, look::text(13.0), pal.text, room - name_room, r.artist_link.clone(), None) {
                             out = Some(l);
                         }
                     }
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                        ui.label(
-                            RichText::new(tr!(
-                                "{plays} · {minutes} min",
-                                plays = count(r.plays.max(0) as usize, n_!("1 play"), n_!("{n} plays")),
-                                minutes = stats::thousands((r.seconds / 60.0).round() as i64)
-                            ))
-                            .color(pal.secondary),
-                        );
+                        ui.label(RichText::new(&r.plays).color(pal.secondary));
                     });
                 });
             });
+            self.most.details_row_h = Some(row.response.rect.height());
+        }
+        if last < n {
+            ui.add_space((n - last) as f32 * step - gap);
         }
         out
     }
@@ -1186,6 +1289,9 @@ fn section(ui: &mut Ui, pal: &Palette, text: &str) {
 /// A bar chart with a label under every bar that has one.
 fn bars(ui: &mut Ui, pal: &Palette, values: &[f64], labels: &[String]) {
     let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width().min(900.0), 130.0), Sense::hover());
+    if !ui.is_rect_visible(rect) {
+        return; // 2.6 (1f): scrolled away
+    }
     let p = ui.painter_at(rect);
     let max = values.iter().copied().fold(0.0f64, f64::max).max(1e-9);
     let n = values.len().max(1) as f32;
@@ -1206,12 +1312,12 @@ fn bars(ui: &mut Ui, pal: &Palette, values: &[f64], labels: &[String]) {
     }
 }
 
-fn kv_list(ui: &mut Ui, pal: &Palette, title: &str, rows: &[(String, usize)]) {
+fn kv_list(ui: &mut Ui, pal: &Palette, title: &str, rows: &[(String, String)]) {
     ui.label(RichText::new(title).font(look::title(13.5)).color(pal.text));
     for (k, n) in rows {
         ui.horizontal(|ui| {
             ui.label(RichText::new(k).color(pal.text));
-            ui.label(RichText::new(stats::thousands(*n as i64)).color(pal.secondary));
+            ui.label(RichText::new(n).color(pal.secondary));
         });
     }
 }

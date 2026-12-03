@@ -75,13 +75,17 @@ pub struct MostState {
     pub stats_top: bool,
     /// where ‹ and › of the period control were drawn last (None when it has none)
     pub nav: Option<(Rect, Rect)>,
+    /// 2.6 (1f): Details of Your Stats ready to draw, and the height of a row of its top
+    /// lists as drawn last (the rows off the screen are room of that height)
+    pub details: Option<std::sync::Arc<crate::library_pages::DetailsView>>,
+    pub details_row_h: Option<f32>,
 }
 
 type MostKey = (&'static str, &'static str, u64, u64, u64);
 
 impl Default for MostState {
     fn default() -> Self {
-        MostState { by: "plays", span: ("all", 0), cache: None, details_goto: None, stats_top: false, nav: None }
+        MostState { by: "plays", span: ("all", 0), cache: None, details_goto: None, stats_top: false, nav: None, details: None, details_row_h: None }
     }
 }
 
@@ -1378,5 +1382,158 @@ mod tests {
     /// Where a text was drawn, anywhere in the window (`at()` leaves the top bar out).
     fn at2(d: &Drawn, text: &str, pick: impl Fn(&Rect) -> bool) -> Pos2 {
         d.texts.iter().find(|(t, r)| t == text && pick(r)).unwrap_or_else(|| panic!("no {text:?}")).1.center()
+    }
+
+    /// `text` as drawn whole, or cut with "…" to fit.
+    fn drawn_as(drawn: &str, text: &str) -> bool {
+        drawn == text || drawn.strip_suffix('…').is_some_and(|s| !s.is_empty() && text.starts_with(s))
+    }
+
+    /// Scroll the page until a text that `want` accepts stands well inside the window (down
+    /// first, then up), and say where it is.
+    fn bring(ctx: &egui::Context, p: &mut Player, want: impl Fn(&str, &Rect) -> bool) -> Pos2 {
+        let mid = pos2(620.0, 420.0);
+        let settled = |ctx: &egui::Context, p: &mut Player| {
+            let mut last = run(ctx, p, vec![]);
+            for _ in 0..120 {
+                let d = run(ctx, p, vec![]);
+                let same = d.texts.len() == last.texts.len() && d.texts.iter().zip(&last.texts).all(|(a, b)| a.1 == b.1);
+                last = d;
+                if same {
+                    break;
+                }
+            }
+            last
+        };
+        for (dy, steps) in [(-300.0, 30), (300.0, 40)] {
+            for _ in 0..steps {
+                let d = settled(ctx, p);
+                if let Some((_, r)) = d.texts.iter().find(|(t, r)| r.top() > 200.0 && r.bottom() < H - 60.0 && want(t, r)) {
+                    return r.center();
+                }
+                run(ctx, p, vec![Event::PointerMoved(mid), wheel(mid, dy, MouseWheelSource::Wheel, TouchPhase::Move)]);
+            }
+        }
+        panic!("never came into view");
+    }
+
+    /// 2.6 (1f): Your Stats' Details on 5,000 songs and a year of plays scrolls as smoothly
+    /// as the song lists (the page is worked out once per history, period and language, and
+    /// only the rows on the screen are drawn), shows every row of its top lists as before,
+    /// whose names still lead on, and follows new plays.
+    #[test]
+    fn details_scroll_smoothly_on_a_big_history() {
+        let _env = crate::TEST_ENV.lock().unwrap_or_else(|e| e.into_inner());
+        let tmp = std::env::temp_dir().join(format!("rhr-details-1f-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&tmp);
+        std::fs::create_dir_all(&tmp).unwrap();
+        std::env::set_var("REALHIRES_RESULTS", tmp.join("results.sqlite"));
+        std::env::set_var("REALHIRES_SETTINGS", tmp.join("settings.json"));
+        std::env::set_var(musiclib::LIBRARY_ENV, tmp.join("library.sqlite"));
+        std::env::set_var(playerstate::PLAYER_ENV, tmp.join("player.json"));
+        std::env::set_var(crate::audio::BACKEND_ENV, "null");
+        std::env::set_var(realhires::themes::THEMES_ENV, tmp.join("themes.json"));
+        std::env::set_var(realhires::smarttabs::TABS_ENV, tmp.join("tabs"));
+        std::env::set_var(realhires::covers::COVERS_ENV, tmp.join("covers"));
+        let ctx = egui::Context::default();
+        let mut p = Player::new(&ctx, Settings::default(), vec![]);
+        p.lib = crate::player::LibView::new(crate::player::tests::invented_tracks());
+        // a year of plays up to this midnight (the same page all day), twelve a day, some
+        // songs far more often than others
+        let now = super::now();
+        let today = stats::local_parts(now);
+        let midnight = stats::local_midnight(today.year, today.month, today.day);
+        let t0 = Instant::now();
+        let h = p.history.as_ref().unwrap();
+        for n in 0..365 * 12usize {
+            let track = &p.lib.tracks[(n * 7919 % 5000) % (60 + n % 4940)];
+            assert!(h.add_play(track, midnight - 600.0 - n as f64 * 7200.0, track.duration));
+        }
+        println!("a year of plays (4,380) written in {:.0} ms", t0.elapsed().as_secs_f64() * 1000.0);
+        p.history_gen += 1;
+        p.stats_period = "All time".into();
+        p.go(Page::StatsDetails);
+        let t0 = Instant::now();
+        run(&ctx, &mut p, vec![]);
+        println!("Details, the first frame: {:.1} ms", t0.elapsed().as_secs_f64() * 1000.0);
+        let in_window = |d: &Drawn| d.texts.iter().filter(|(_, r)| r.top() >= 70.0 && r.bottom() <= H).map(|(t, _)| t.clone()).collect::<Vec<_>>();
+        let mut seen = in_window(&frames(&ctx, &mut p));
+
+        // down the whole page and back up a little, a wheel step a frame
+        let mid = pos2(620.0, 420.0);
+        let mut ms = vec![];
+        let mut digest = std::collections::hash_map::DefaultHasher::new();
+        for i in 0..110 {
+            let dy = if i < 90 { -60.0 } else { 60.0 };
+            let t0 = Instant::now();
+            let d = run(&ctx, &mut p, vec![Event::PointerMoved(mid), wheel(mid, dy, MouseWheelSource::Wheel, TouchPhase::Move)]);
+            ms.push(t0.elapsed().as_secs_f64() * 1000.0);
+            for (text, r) in d.texts.iter().filter(|(_, r)| r.top() >= 200.0 && r.bottom() <= H - 80.0) {
+                std::hash::Hash::hash(&(text, r.min.x.round() as i32, r.min.y.round() as i32), &mut digest);
+            }
+            seen.extend(in_window(&d));
+        }
+        let mut sorted = ms.clone();
+        sorted.sort_by(f64::total_cmp);
+        let mean = ms.iter().sum::<f64>() / ms.len() as f64;
+        let (median, max) = (sorted[sorted.len() / 2], sorted[sorted.len() - 1]);
+        println!(
+            "Details, a scroll step: mean {mean:.2} ms, median {median:.2} ms, max {max:.2} ms (texts in view: {:016x})",
+            std::hash::Hasher::finish(&digest)
+        );
+        let bound = if cfg!(debug_assertions) { 250.0 } else { 25.0 };
+        assert!(mean < bound && median < bound, "a scroll step of Details: mean {mean:.1} ms, median {median:.1} ms");
+
+        // every text of the page was there: the sections, every row of the top lists
+        let st = p.stats();
+        let tops = [("Top songs", &st.top_songs), ("Top artists", &st.top_artists), ("Top albums", &st.top_albums), ("Top genres", &st.top_genres)];
+        for t in ["Totals", "Minutes", "By hour of the day (minutes)", "By month (minutes)", "Your library", "Bit depths", "50"] {
+            assert!(seen.iter().any(|s| s == t), "{t:?} shown");
+        }
+        for (title, rows) in tops {
+            assert!(seen.iter().any(|s| s == title), "{title} shown");
+            assert!(rows.len() >= 10, "{title}: {} rows", rows.len());
+            for r in rows.iter().take(50) {
+                assert!(seen.iter().any(|s| drawn_as(s, &r.name)), "{title}: {:?} shown", r.name);
+            }
+        }
+
+        // the names still lead on
+        let left = |r: &Rect| r.left() < 560.0;
+        let song = st.top_songs[0].clone();
+        let at_song = bring(&ctx, &mut p, |t, r| left(r) && drawn_as(t, &song.name));
+        click(&ctx, &mut p, at_song, PointerButton::Primary);
+        assert_eq!(p.now.as_ref().map(|n| n.path.clone()), Some(song.key.clone()), "the top song plays");
+        assert_eq!(p.queue_name, "Your Stats");
+        p.engine.pause();
+        let links = [(&st.top_artists[0].name, "artists", false), (&st.top_genres[0].name, "genres", false)];
+        for (name, kind, in_left) in links {
+            p.go(Page::StatsDetails);
+            let at_name = bring(&ctx, &mut p, |t, r| left(r) == in_left && t == name.as_str());
+            click(&ctx, &mut p, at_name, PointerButton::Primary);
+            assert_eq!(p.page, Page::Group(kind, name.clone()), "{name}");
+        }
+        p.go(Page::StatsDetails);
+        let album = st.top_albums[0].name.clone();
+        let at_album = bring(&ctx, &mut p, |t, r| left(r) && t == album);
+        click(&ctx, &mut p, at_album, PointerButton::Primary);
+        match &p.page {
+            Page::Album(key) => assert_eq!(p.lib.albums[p.lib.album_index[key]].title, album),
+            other => panic!("{album} opened {other:?}"),
+        }
+
+        // new plays: the page is worked out again (a new top song, first)
+        let last = p.lib.tracks[4999].clone();
+        assert!(!st.top_songs.iter().take(50).any(|r| r.key == last.path));
+        for k in 0..200 {
+            assert!(p.history.as_ref().unwrap().add_play(&last, now - 60.0 - k as f64, last.duration));
+        }
+        p.history_gen += 1;
+        p.go(Page::StatsDetails);
+        let at_last = bring(&ctx, &mut p, |t, r| left(r) && drawn_as(t, &last.title));
+        let d = run(&ctx, &mut p, vec![]);
+        assert!(d.texts.iter().any(|(t, r)| t == " 1" && (r.center().y - at_last.y).abs() < 8.0), "the new top song ranks first");
+        drop(p);
+        let _ = std::fs::remove_dir_all(&tmp);
     }
 }

@@ -1793,6 +1793,21 @@ song lists: work out and draw only what changes, keep covers and texts that are 
 rows on the screen. A test measures the time per scroll step on that history in both apps. The user saw it in the Rust app
 of 2.5.0 (2026-12-01), so start there.
 
+Settled while building (2026-12-03, Rust app only, since the Python version is frozen at 2.5.1): measured with the 5,000
+invented songs of `profile_big_library` and a year of plays (4,380, twelve a day) at 1024 × 768, a scroll step of
+Details cost about 38 ms, of which about 35 ms went to working out the library's numbers ("Your library", qualities,
+formats, sample rates, bit depths) again in every frame, about 3 ms to the top lists (the albums' leaderboard copied,
+200 links looked up, every text made, all 200 rows laid out though about 20 are on the screen) and the rest to copying
+the stats. Covers are not shown on this page. Now the whole page is worked out once into a `DetailsView` (every text,
+number and link), made again only when the period, the play history (`history_gen`), the library (`lib.gen`) or the
+language changes; only the rows of the top lists on the screen are drawn, the others are room of the height of a
+row drawn, so the page is as tall as before and keeps its scroll position; the charts and the Totals cards are not
+painted while scrolled away. A scroll step now costs about 0.5 ms (first frame of the page about 0.2 s, once). The
+page looks the same: the test `details_scroll_smoothly_on_a_big_history` (`leaderboard.rs`) checks the time per scroll
+step (under 25 ms in release builds), every row of the four top lists, that a song, an artist, an album and a genre
+still lead on, and that new plays are shown; the texts drawn at each step, with their positions, were the same before
+and after the change.
+
 ### 1g. Pasting lyrics
 
 "Allow user to just paste text for lyrics." The Lyrics tab of Properties (1e), and Now Playing's lyrics view when a

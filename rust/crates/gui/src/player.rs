@@ -3753,7 +3753,7 @@ pub fn cover(p: &egui::Painter, rect: Rect, tex: Option<&egui::TextureHandle>, t
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     //! Drives the whole player headlessly with the null audio output: the
     //! library index, playback, a gapless song change with the queue, lyrics,
     //! likes, shuffle and repeat, the EQ and info windows, search, Settings,
