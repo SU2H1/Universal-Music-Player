@@ -3,7 +3,9 @@
 //! becomes a drag after `DRAG_START` pixels (a line in the accent colour with a
 //! small circle at its left end shows the gap the song drops into, and the list
 //! scrolls while the pointer is near its top or bottom edge), and a right click
-//! opens a menu with "Remove from Up Next" (and, 2.6 1q, "Watch Music Video").  The
+//! opens a menu with "Remove from Up Next" (and, 2.6 1q, "Watch Music Video").  The row
+//! under the pointer shows an × at its right that removes the song (2.6, 1h), and
+//! `clear_button()` is the Clear at the top of both lists.  The
 //! caller applies the returned action with `Player::jump_up_next()`,
 //! `move_in_up_next()` or `remove_from_up_next()`, which set the gapless follower
 //! again, or `watch_music_video()`.
@@ -11,7 +13,8 @@
 use egui::{pos2, vec2, CornerRadius, Painter, Rect, Sense, Stroke, Ui};
 use realhires::tr;
 
-use crate::look::Palette;
+use crate::icons::{self, Icon};
+use crate::look::{self, Palette};
 
 /// Pixels the pointer must move before a press becomes a drag.
 pub const DRAG_START: f32 = 5.0;
@@ -25,7 +28,7 @@ pub enum UpNextAction {
     Jump(usize),
     /// dragged from the first place to the second (counted after the move)
     Move(usize, usize),
-    /// right click → Remove from Up Next
+    /// right click → Remove from Up Next, or the × of the row under the pointer (2.6, 1h)
     Remove(usize),
     /// right click → Watch Music Video (2.6, 1q)
     WatchVideo(usize),
@@ -34,6 +37,31 @@ pub enum UpNextAction {
 /// The id of row `i` of the list `list` ("panel" or "now-playing"; the tests find the rows by it).
 pub fn row_id(list: &str, i: usize) -> egui::Id {
     egui::Id::unique(("up-next-row", list, i))
+}
+
+/// The id of the × that removes row `i` of the list `list` (2.6, 1h; the tests click it).
+pub fn remove_id(list: &str, i: usize) -> egui::Id {
+    egui::Id::unique(("up-next-remove", list, i))
+}
+
+/// The side of the × square at a row's right edge, and its gap to the edge.
+const X_SIZE: f32 = 22.0;
+const X_GAP: f32 = 8.0;
+
+/// Up Next's Clear (2.6, 1h), at the right of its heading: true when it was clicked
+/// (the caller asks first).  Greyed out when nothing is to come.  Its rectangle is kept
+/// in the context's data under `clear_id(list)` for the tests.
+pub fn clear_button(ui: &mut Ui, list: &'static str, enabled: bool) -> bool {
+    let resp = ui
+        .add_enabled(enabled, egui::Button::new(tr!("Clear")))
+        .on_hover_text(tr!("Take every song out of Up Next"));
+    ui.data_mut(|d| d.insert_temp(clear_id(list), resp.rect));
+    resp.clicked()
+}
+
+/// Where `clear_button()` keeps its rectangle (2.6, 1h).
+pub fn clear_id(list: &str) -> egui::Id {
+    egui::Id::unique(("up-next-clear", list))
 }
 
 /// Draw `count` rows of `row_h` pixels (the width of the list less `trim`), each
@@ -71,10 +99,29 @@ pub fn rows(
                 }
             }
         }
-        if dragging == Some(i) || (dragging.is_none() && resp.hovered()) {
+        // the pointer anywhere on the row, its × too (which then takes the hover from the row)
+        let under = dragging.is_none() && ui.rect_contains_pointer(rect);
+        if dragging == Some(i) || under {
             ui.painter().rect_filled(rect, CornerRadius::same(6), pal.row_hover);
         }
         paint(&ui.painter_at(rect), rect, i);
+        // 2.6 (1h): the row under the pointer has an × at its right that removes the song
+        if under {
+            let xr = Rect::from_center_size(pos2(rect.right() - X_GAP - X_SIZE / 2.0, rect.center().y), vec2(X_SIZE, X_SIZE));
+            // over a long title: the row's own background behind the ×
+            ui.painter().rect_filled(xr.expand(4.0), CornerRadius::same(6), pal.row_hover);
+            let x = ui.interact(xr, remove_id(list, i), Sense::click()).on_hover_text(tr!("Remove from Up Next"));
+            let col = if x.hovered() {
+                ui.painter().circle_filled(xr.center(), X_SIZE / 2.0, look::mix(pal.row_hover, pal.text, 0.12));
+                pal.text
+            } else {
+                pal.secondary
+            };
+            icons::paint(ui.painter(), xr.shrink(6.0), Icon::Close, col);
+            if x.clicked() {
+                action = Some(UpNextAction::Remove(i));
+            }
+        }
         if resp.double_clicked() && dragging.is_none() {
             action = Some(UpNextAction::Jump(i));
         }

@@ -1814,6 +1814,16 @@ Queue, then the rest of the list, asking first). Removing works as 2.3's `remove
 songs stay out until something new is played), the song that is playing is never removed, and dragging to reorder
 keeps working.
 
+Settled while building (for 2.6, 2026-12-03): built in the Rust app only (the user's rule of 2026-12-03), without
+choosing several songs, which waits for 1k (Remove N songs from Up Next and the Delete key come with it). The row under
+the pointer has a 22-pixel × 8 pixels from its right edge, over the row's hover colour so a long title never runs under
+it, a circle behind it while the pointer is on it, and the tooltip "Remove from Up Next"; a click removes the song as the
+menu does, asking nothing, and starts no drag. Clear is a button at the right of the panel's "Up Next" heading and of the
+"Playing from …" line of Now Playing's Up Next view, greyed out while nothing is to come; it asks "Take the N songs out
+of Up Next? The song playing goes on, and no file is deleted." (Clear, Cancel) and then takes every song out with the
+core's `PlayQueue::clear_upcoming()`, which removes them one at a time as `remove_upcoming()` does, so the list's songs
+stay out until something new is played; nothing follows the song playing gaplessly afterwards.
+
 ### 1i. Column widths of the song lists
 
 "So there's like tabs on top title, artist, album, allow user to adjust the width of them." The headings of the song

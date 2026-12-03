@@ -1973,7 +1973,11 @@
   "Nothing changed": "変更はありません",
   "New genre “{name}”": "新規ジャンル「{name}」",
   "New composer “{name}”": "新規作曲者「{name}」",
-  "New year “{name}”": "新規の年「{name}」"
+  "New year “{name}”": "新規の年「{name}」",
+  "Take every song out of Up Next": "「次に再生」の曲をすべて取り除きます",
+  "Clear Up Next": "「次に再生」をクリア",
+  "Take the song out of Up Next? The song playing goes on, and no file is deleted.": "「次に再生」から曲を取り除きますか？再生中の曲はそのまま続き、ファイルは削除されません。",
+  "Take the {n} songs out of Up Next? The song playing goes on, and no file is deleted.": "「次に再生」から{n}曲を取り除きますか？再生中の曲はそのまま続き、ファイルは削除されません。"
  },
  "patterns": {
   "How many files are analysed at the same time. 0 uses one job per CPU core ({n} on this computer), which is the fastest setting: more jobs than cores do not scan faster, they only use more memory. Up to 512 are allowed. (Python on Windows limits one process pool to 61 workers; Real-Hi-Res uses several pools to go beyond that.)": "同時に解析するファイルの数です。0はCPUコア1つにつき1ジョブ（このコンピュータでは{n}）で、最も速い設定です。コアより多いジョブにしても速くはならず、メモリを多く使うだけです。最大512まで設定できます。（WindowsのPythonは1つのプロセスプールを61ワーカーに制限しますが、Real-Hi-Resは複数のプールを使ってそれを超えます。）",

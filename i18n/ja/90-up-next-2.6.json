@@ -1,0 +1,9 @@
+{
+ "strings": {
+  "Take every song out of Up Next": "「次に再生」の曲をすべて取り除きます",
+  "Clear Up Next": "「次に再生」をクリア",
+  "Take the song out of Up Next? The song playing goes on, and no file is deleted.": "「次に再生」から曲を取り除きますか？再生中の曲はそのまま続き、ファイルは削除されません。",
+  "Take the {n} songs out of Up Next? The song playing goes on, and no file is deleted.": "「次に再生」から{n}曲を取り除きますか？再生中の曲はそのまま続き、ファイルは削除されません。"
+ },
+ "patterns": {}
+}
