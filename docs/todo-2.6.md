@@ -74,7 +74,8 @@ day), L (several days), XL (a project of its own).
 | 28 | 10 Music on the local network | XL | |
 | 29 | 9 Android version | XL | most of the above |
 | 30 | 15 Updating in place, and a notice at launch when an update is out (Rust app) | M–L | |
-| 31 | 16 A streaming-style layout: home chips, an icon rail with pins, a full-screen player (Rust app) | L | 1ac |
+| 31 | 16 The Mainstream layout: home chips, an icon rail with pins, a full-screen player (Rust app) | L | 1ac, 1u |
+| 32 | 17 Easy customisation in Settings: font, RGB colours of the panels, panel positions (Rust app) | M | 16 |
 
 ## Where the code is, item by item
 
@@ -205,12 +206,14 @@ Python app, which is only read to see how a feature was built there.
 
 - **15 Updates**: `packaging/rust_build.sh` and `.github/workflows/build.yml` (a checksum file published with each release; no installer, settled), a new core module for the release check (version comparison, the asset for this system, the checksum; pure parts with unit tests, the request through `ureq` as in `lyrics.rs`), and in `rust/crates/gui` the notice in the sidebar's lowest line, the setting and Check for Updates Now beside About, and the helper that replaces the files after the app quits.
 
-- **16 Streaming layout**: `rust/crates/core/src/layout.rs` (a built-in layout and its new parts: the chips, the rail, pins; vectors kept), `rust/crates/gui/src/layoutwin.rs` (the rail as a sidebar body, Customize Layout), `library_pages.rs` (the Library start page's chips), `pages.rs` (Now Playing's full-screen view, `np_block()`), `leaderboard.rs`/`rust/crates/core/src/stats.rs` (`leaderboard()` for the most played covers), `playerstate.rs` (pins in `player.json`, `paths_renamed()`), `audioinfo.rs` (Playback info over full screen); the layout file `docs/layouts/streaming.json`; Japanese in a new `i18n/ja/*.json`.
+- **16 Mainstream layout**: `rust/crates/core/src/layout.rs` (a built-in layout and its new parts: the chips, the rail, pins; vectors kept), `rust/crates/gui/src/layoutwin.rs` (the rail as a sidebar body, Customize Layout), `library_pages.rs` (the Library start page's chips), `pages.rs` (Now Playing's full-screen view, `np_block()`), `leaderboard.rs`/`rust/crates/core/src/stats.rs` (`leaderboard()` for the most played covers), `playerstate.rs` (pins in `player.json`, `paths_renamed()`), `audioinfo.rs` (Playback info over full screen); the layout file `docs/layouts/mainstream.json`; Japanese in a new `i18n/ja/*.json`.
+- **17 Easy customisation**: `rust/crates/gui/src/pages.rs` (Settings → Appearance and the theme editor), a colour picker with RGB sliders and fields (egui's own `color_edit` widgets or a small one of ours), `rust/crates/core/src/themes.rs` (the user's "My colours" theme), `layout.rs`/`layoutwin.rs` (positions), `look.rs` (the chosen font loaded from the system, with the CJK fallback); Japanese in a new `i18n/ja/*.json`.
 
 ## Open questions (ask the user before building these parts)
 
-- 16: what "create jacket" means (a playlist with a cover of its own is our reading), what counts as an audiobook,
-  how many most-played covers the rail lists, and whether full screen hides the window's title bar.
+- 17: which panel colours the easy Colours list names, and whether the font list is every installed font.
+- 16: how many most-played covers the rail lists, and whether full screen hides the window's title bar (create
+  jacket = a playlist with its own cover, and what counts as an audiobook, were answered on 2026-12-03).
 - 1e: what Convert cover art should convert (re-save as JPEG or PNG at a chosen size is our reading), and which
   tags the Proprietor and Distributor rows read.
 - 3: how CDs are read on each system.
