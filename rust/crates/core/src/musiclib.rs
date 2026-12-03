@@ -1,6 +1,6 @@
 //! The music library of the player (2.0), the counterpart of
 //! `realhires/musiclib.py`: the same `library.sqlite` (path, size, mtime_ns,
-//! the track as JSON), so both versions share the index.
+//! the track as JSON, and since 2.6 the date added), so both versions share the index.
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -17,8 +17,11 @@ use crate::settings::Settings;
 
 pub const LIBRARY_ENV: &str = "REALHIRES_LIBRARY";
 pub const DB_NAME: &str = "library.sqlite";
-/// 2: composer tags (older indexes are read again once)
-pub const LIBRARY_VERSION: i64 = 2;
+/// 2: composer tags (older indexes are read again once); 3 (2.6): the date each song was
+/// added (the column `added`, filled once for the songs already in the index)
+pub const LIBRARY_VERSION: i64 = 3;
+/// Indexes older than this are read again; version 3 only adds a column.
+pub const REREAD_BELOW: i64 = 2;
 /// Shorter listening is not written to the play history.
 pub const MIN_LOGGED_SECONDS: f64 = 1.0;
 
@@ -51,6 +54,8 @@ pub struct Track {
     pub bit_rate: i64,
     pub size: i64,
     pub mtime_ns: i64,
+    /// 2.6: when the song came into the library (Unix ns; 0 = not known).
+    pub added: i64,
 }
 
 impl Track {
@@ -99,6 +104,7 @@ impl Track {
 
     pub fn to_json(&self) -> Value {
         ObjectBuilder::new()
+            .put("added", self.added)
             .put("album", self.album.as_str())
             .put("album_artist", self.album_artist.as_str())
             .put("artist", self.artist.as_str())
@@ -147,6 +153,7 @@ impl Track {
             bit_rate: i("bit_rate"),
             size: i("size"),
             mtime_ns: i("mtime_ns"),
+            added: i("added"),
         })
     }
 }
@@ -213,6 +220,78 @@ pub fn quality_sort(t: &Track) -> (i64, i64, bool, i64) {
     (t.bits, t.sample_rate, t.is_float, t.bit_rate)
 }
 
+/// When a song came into the library (2.6, 1aa; Python `date_added`), in Unix nanoseconds:
+/// the index's column `added`, decided once, when the index first records the file, and then
+/// kept (writing its tags, cover or lyrics, Fix and renames by the app never change it).
+/// `from_file` is for songs that were in the library before the index knew their date: the
+/// songs of an index made by 2.5 or older (the migration) and every song of a library's first
+/// reading.  Those take the file's creation time where the system records one (`created_ns`
+/// > 0: Windows, macOS), else its modification time, never later than now.  Any other song is
+/// new to a library already read: the moment it is first seen, `now_ns`.
+pub fn date_added(created_ns: i64, mtime_ns: i64, now_ns: i64, from_file: bool) -> i64 {
+    if from_file {
+        for t in [created_ns, mtime_ns] {
+            if t > 0 {
+                return t.min(now_ns);
+            }
+        }
+    }
+    now_ns
+}
+
+/// A file's creation time in Unix nanoseconds where the system records one, Windows and
+/// macOS; 0 elsewhere (Python `created_ns`: Linux's statx has one on some file systems, but
+/// Python's `os.stat` does not read it, so neither does this).
+pub fn created_ns(meta: &std::fs::Metadata) -> i64 {
+    #[cfg(any(windows, target_os = "macos"))]
+    {
+        meta.created()
+            .ok()
+            .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+            .map(|d| d.as_nanos() as i64)
+            .unwrap_or(0)
+    }
+    #[cfg(not(any(windows, target_os = "macos")))]
+    {
+        let _ = meta;
+        0
+    }
+}
+
+/// The time now in Unix nanoseconds.
+pub fn now_ns() -> i64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_nanos() as i64)
+        .unwrap_or(0)
+}
+
+/// When `t` came into the library (Unix ns) for Recently Added, the Date added column and a
+/// tab's "Days since added" (2.6; Python `added_of`): its `added`, or for a track the index
+/// has not dated (made outside it) its modification time.
+pub fn added_of(t: &Track) -> i64 {
+    if t.added > 0 {
+        t.added
+    } else {
+        t.mtime_ns
+    }
+}
+
+/// When the newest song of an album came into the library (Python `album_added`).
+pub fn album_added(a: &Album) -> i64 {
+    a.tracks.iter().map(added_of).max().unwrap_or(0)
+}
+
+/// Recently Added (Python `recently_added`): the indexes of `albums` whose newest song came
+/// into the library last first; albums added at the same moment keep their order (2.6: by
+/// the date added, no longer by the files' modification time).
+pub fn recently_added(albums: &[Album]) -> Vec<usize> {
+    let mut order: Vec<usize> = (0..albums.len()).collect();
+    let newest: Vec<i64> = albums.iter().map(album_added).collect();
+    order.sort_by(|a, b| newest[*b].cmp(&newest[*a]));
+    order
+}
+
 pub fn track_from_info(info: &AudioInfo, size: i64, mtime_ns: i64) -> Track {
     let t = |k: &str| tag(&info.tags, k).unwrap_or("").to_string();
     let bits =
@@ -238,8 +317,13 @@ pub fn track_from_info(info: &AudioInfo, size: i64, mtime_ns: i64) -> Track {
         bit_rate: info.bit_rate.unwrap_or(0),
         size,
         mtime_ns,
+        added: 0,
     }
 }
+
+/// 2.6 (1ab): the songs removed from the library (Remove from Library), shown again by
+/// Settings → Library (Python `_HIDDEN_TABLE`, the same text).
+const HIDDEN_TABLE: &str = "CREATE TABLE IF NOT EXISTS hidden (path TEXT PRIMARY KEY, since INTEGER);";
 
 const PLAYS_TABLE: &str = "CREATE TABLE IF NOT EXISTS plays (id INTEGER PRIMARY KEY AUTOINCREMENT, path TEXT, \
      started REAL, seconds REAL, duration REAL, title TEXT, artist TEXT, album TEXT, album_artist TEXT, genre TEXT, \
@@ -268,6 +352,36 @@ fn stat(path: &str) -> Option<(i64, i64)> {
     crate::store::stat(path).ok()
 }
 
+/// (size, mtime_ns, creation time in ns or 0) of a file (Python's `os.stat` with `created_ns`).
+fn file_times(path: &str) -> Option<(i64, i64, i64)> {
+    let (size, mtime) = stat(path)?;
+    let created = std::fs::metadata(path).map(|m| created_ns(&m)).unwrap_or(0);
+    Some((size, mtime, created))
+}
+
+/// The index's `data` of a track (the same text in both versions).
+fn track_json(t: &Track) -> String {
+    let style = json::Style { indent: None, compact: false, ensure_ascii: false, sort_keys: true };
+    json::dumps(&t.to_json(), style)
+}
+
+/// Add a column an older index lacks (another connection may just have added it).
+fn add_column(db: &Connection, table: &str, name: &str, kind: &str) -> rusqlite::Result<()> {
+    let have: Vec<String> = {
+        let mut st = db.prepare(&format!("PRAGMA table_info({table})"))?;
+        let rows = st.query_map([], |r| r.get::<_, String>(1))?;
+        rows.filter_map(Result::ok).collect()
+    };
+    if !have.iter().any(|h| h == name) {
+        if let Err(e) = db.execute(&format!("ALTER TABLE {table} ADD COLUMN {name} {kind}"), []) {
+            if !e.to_string().contains("duplicate column") {
+                return Err(e);
+            }
+        }
+    }
+    Ok(())
+}
+
 pub struct Library {
     pub path: PathBuf,
     db: Connection,
@@ -282,18 +396,58 @@ impl Library {
         let db = Connection::open(&path)?;
         db.busy_timeout(std::time::Duration::from_secs(30))?;
         db.execute_batch(
-            "CREATE TABLE IF NOT EXISTS tracks (path TEXT PRIMARY KEY, size INTEGER, mtime_ns INTEGER, data TEXT);
+            "CREATE TABLE IF NOT EXISTS tracks (path TEXT PRIMARY KEY, size INTEGER, mtime_ns INTEGER, data TEXT, \
+             added INTEGER);
              CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT);",
         )?;
         db.execute_batch(PLAYS_TABLE)?;
+        db.execute_batch(HIDDEN_TABLE)?; // 2.6 (1ab): Remove from Library
         add_place_columns(&db)?; // 2.4
+        add_column(&db, "tracks", "added", "INTEGER")?; // 2.6
         let version: Option<String> =
             db.query_row("SELECT value FROM meta WHERE key = 'version'", [], |r| r.get(0)).ok();
-        if version.is_some_and(|v| v.trim().parse::<i64>().unwrap_or(0) < LIBRARY_VERSION) {
+        let version = version.map(|v| v.trim().parse::<i64>().unwrap_or(0));
+        if version.is_some_and(|v| v < REREAD_BELOW) {
             db.execute("DELETE FROM tracks", [])?; // read every file again for the new tags
         }
-        db.execute("INSERT OR REPLACE INTO meta VALUES ('version', ?1)", params![LIBRARY_VERSION.to_string()])?;
-        Ok(Library { path, db })
+        let lib = Library { path, db };
+        if version.is_none_or(|v| v < LIBRARY_VERSION) {
+            lib.date_old_songs()?; // 2.6: once, not at every opening
+        }
+        lib.db.execute("INSERT OR REPLACE INTO meta VALUES ('version', ?1)", params![LIBRARY_VERSION.to_string()])?;
+        Ok(lib)
+    }
+
+    /// The migration of 2.6 (1aa; Python `_date_old_songs`): songs the index holds without a
+    /// date added (an index of 2.5 or older) take the file's creation time where the system
+    /// records one, else its current modification time (`date_added(.., true)`), once.
+    fn date_old_songs(&self) -> rusqlite::Result<()> {
+        let rows: Vec<(String, Option<i64>, String)> = {
+            let mut st = self.db.prepare("SELECT path, mtime_ns, data FROM tracks WHERE added IS NULL OR added <= 0")?;
+            let rows = st.query_map([], |r| Ok((r.get(0)?, r.get(1).ok().flatten(), r.get(2).unwrap_or_default())))?;
+            rows.filter_map(Result::ok).collect()
+        };
+        if rows.is_empty() {
+            return Ok(());
+        }
+        let now = now_ns();
+        let tx = self.db.unchecked_transaction()?;
+        for (path, mtime, data) in rows {
+            let added = match file_times(&path) {
+                Some((_, m, created)) => date_added(created, m, now, true),
+                // gone: the time the index has (the next reading drops it)
+                None => date_added(0, mtime.unwrap_or(0), now, true),
+            };
+            let data = match json::parse(&data).ok().and_then(|v| Track::from_json(&v)) {
+                Some(mut t) => {
+                    t.added = added;
+                    track_json(&t)
+                }
+                None => data,
+            };
+            self.db.execute("UPDATE tracks SET added = ?1, data = ?2 WHERE path = ?3", params![added, data, path])?;
+        }
+        tx.commit()
     }
 
     /// Log that `t` was listened to for `seconds` from `started` (Unix time),
@@ -420,19 +574,47 @@ impl Library {
         self.db.execute("DELETE FROM plays", []).unwrap_or(0)
     }
 
+    /// Every song of the index but the hidden ones (2.6, Remove from Library).
     pub fn tracks(&self) -> Vec<Track> {
-        let Ok(mut st) = self.db.prepare("SELECT data FROM tracks ORDER BY path") else { return vec![] };
-        let rows = st.query_map([], |r| r.get::<_, String>(0));
+        let Ok(mut st) = self
+            .db
+            .prepare("SELECT data, added FROM tracks WHERE path NOT IN (SELECT path FROM hidden) ORDER BY path")
+        else {
+            return vec![];
+        };
+        let rows = st.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, Option<i64>>(1).ok().flatten())));
         let Ok(rows) = rows else { return vec![] };
-        rows.filter_map(|r| r.ok()).filter_map(|d| json::parse(&d).ok()).filter_map(|v| Track::from_json(&v)).collect()
+        rows.filter_map(|r| r.ok())
+            .filter_map(|(d, added)| {
+                let mut t = Track::from_json(&json::parse(&d).ok()?)?;
+                if let Some(a) = added.filter(|a| *a > 0) {
+                    t.added = a; // the column is what counts
+                }
+                Some(t)
+            })
+            .collect()
     }
 
-    pub fn put(&self, t: &Track) {
-        let style = json::Style { indent: None, compact: false, ensure_ascii: false, sort_keys: true };
+    /// Write `t` into the index (Python `Library.put`).  A song the index already has keeps
+    /// its date added (2.6): its tags, cover or lyrics written, Fix and a re-read never move
+    /// it in Recently Added; a new one takes `t.added`, or now.  Returns the track as written.
+    pub fn put(&self, t: &Track) -> Track {
+        let mut t = t.clone();
+        let kept: Option<i64> = self
+            .db
+            .query_row("SELECT added FROM tracks WHERE path = ?1", params![t.path], |r| r.get::<_, Option<i64>>(0))
+            .ok()
+            .flatten();
+        if let Some(a) = kept.filter(|a| *a > 0) {
+            t.added = a;
+        } else if t.added <= 0 {
+            t.added = now_ns();
+        }
         let _ = self.db.execute(
-            "INSERT OR REPLACE INTO tracks VALUES (?1, ?2, ?3, ?4)",
-            params![t.path, t.size, t.mtime_ns, json::dumps(&t.to_json(), style)],
+            "INSERT OR REPLACE INTO tracks (path, size, mtime_ns, data, added) VALUES (?1, ?2, ?3, ?4, ?5)",
+            params![t.path, t.size, t.mtime_ns, track_json(&t), t.added],
         );
+        t
     }
 
     /// Bring the library up to date with `files` (Python `Library.refresh`).
@@ -455,20 +637,27 @@ impl Library {
                 }
             }
         }
+        let first = known.is_empty(); // 2.6: a library's first reading dates its songs by their files
+        let now = now_ns();
         let tx = self.db.unchecked_transaction().ok();
         for p in known.keys().filter(|p| !wanted.contains(p)) {
             let _ = self.db.execute("DELETE FROM tracks WHERE path = ?1", params![p]);
         }
-        let todo: Vec<(String, i64, i64)> = files
+        // a song the index has keeps its date added (put()); a new one is dated now
+        let todo: Vec<(String, i64, i64, i64)> = files
             .iter()
-            .filter_map(|f| stat(f).map(|(s, m)| (f.clone(), s, m)))
-            .filter(|(f, s, m)| known.get(f) != Some(&(*s, *m)))
+            .filter_map(|f| file_times(f).map(|(s, m, c)| (f.clone(), s, m, c)))
+            .filter(|(f, s, m, _)| known.get(f) != Some(&(*s, *m)))
+            .map(|(f, s, m, c)| {
+                let added = if known.contains_key(&f) { 0 } else { date_added(c, m, now, first) };
+                (f, s, m, added)
+            })
             .collect();
-        let results = crate::fix::run_parallel(&todo, jobs.max(1), |(path, size, mtime)| {
+        let results = crate::fix::run_parallel(&todo, jobs.max(1), |(path, size, mtime, added)| {
             if stop.is_some_and(|s| s.load(Ordering::Relaxed)) {
                 return None;
             }
-            probe(path).ok().map(|info| track_from_info(&info, *size, *mtime))
+            probe(path).ok().map(|info| Track { added: *added, ..track_from_info(&info, *size, *mtime) })
         });
         for (i, t) in results.into_iter().enumerate() {
             if let Some(t) = t {
@@ -484,8 +673,8 @@ impl Library {
 
     /// A file was renamed by the app (2.5, Tag Tools; Python `Library.rename_path`):
     /// everything kept under its path follows it to the new one, in every table of the
-    /// database that has a `path` column (the index, the play history, the moods, the
-    /// MusicBrainz log, and tables added later).  A row another file left behind under
+    /// database that has a `path` column (the index with the song's date added, the play
+    /// history, the moods, the MusicBrainz log, and tables added later).  A row another file left behind under
     /// the new path gives way.  Returns the number of rows moved.
     pub fn rename_path(&self, old: &str, new: &str) -> usize {
         if old.is_empty() || new.is_empty() || old == new {
@@ -514,7 +703,100 @@ impl Library {
         moved
     }
 
-    /// A file was changed by Real-Hi-Res (lyrics embedded, fixed): read it again.
+    /// Remove from Library (2.6, 1ab; Python `Library.hide`): the songs stay on the disk but
+    /// the player no longer shows them (`tracks()` leaves them out) until `unhide()`.
+    /// Returns how many were new.
+    pub fn hide(&self, paths: &[String], now_ns: Option<i64>) -> usize {
+        let now = now_ns.unwrap_or_else(self::now_ns);
+        let mut seen = std::collections::HashSet::new();
+        paths
+            .iter()
+            .filter(|p| !p.is_empty() && seen.insert(p.as_str()))
+            .map(|p| self.db.execute("INSERT OR IGNORE INTO hidden (path, since) VALUES (?1, ?2)", params![p, now]).unwrap_or(0))
+            .sum()
+    }
+
+    /// Bring hidden songs back (Settings → Library); returns how many were hidden.
+    pub fn unhide(&self, paths: &[String]) -> usize {
+        let mut seen = std::collections::HashSet::new();
+        paths
+            .iter()
+            .filter(|p| seen.insert(p.as_str()))
+            .map(|p| self.db.execute("DELETE FROM hidden WHERE path = ?1", params![p]).unwrap_or(0))
+            .sum()
+    }
+
+    pub fn hidden_paths(&self) -> Vec<String> {
+        let Ok(mut st) = self.db.prepare("SELECT path FROM hidden ORDER BY path") else { return vec![] };
+        st.query_map([], |r| r.get::<_, String>(0)).map(|it| it.filter_map(Result::ok).collect()).unwrap_or_default()
+    }
+
+    /// The hidden songs, by title, artist and path: as the index knows them, or only by
+    /// their path when it no longer has them (the file is gone or not read yet).
+    pub fn hidden(&self) -> Vec<Track> {
+        let Ok(mut st) = self
+            .db
+            .prepare("SELECT h.path, t.data, t.added FROM hidden h LEFT JOIN tracks t ON t.path = h.path ORDER BY h.path")
+        else {
+            return vec![];
+        };
+        let rows = st.query_map([], |r| {
+            Ok((r.get::<_, String>(0)?, r.get::<_, Option<String>>(1)?, r.get::<_, Option<i64>>(2).ok().flatten()))
+        });
+        let Ok(rows) = rows else { return vec![] };
+        let mut out: Vec<Track> = rows
+            .filter_map(|r| r.ok())
+            .map(|(path, data, added)| {
+                match data.as_deref().filter(|d| !d.is_empty()).and_then(|d| json::parse(d).ok()).and_then(|v| Track::from_json(&v)) {
+                    Some(mut t) => {
+                        t.path = path;
+                        if let Some(a) = added.filter(|a| *a > 0) {
+                            t.added = a;
+                        }
+                        t
+                    }
+                    None => Track { path, ..Track::default() },
+                }
+            })
+            .collect();
+        sort_songs(&mut out);
+        out
+    }
+
+    /// Delete Song… (2.6, 1ab; Python `Library.forget`): the index forgets these songs, in
+    /// every table of the database with a `path` column (the index with the date added,
+    /// the moods, the loudness, the MusicBrainz log, the hidden list, tables added later)
+    /// except the play history, so Your Stats does not change.  Returns the rows removed.
+    pub fn forget(&self, paths: &[String]) -> usize {
+        let mut seen = std::collections::HashSet::new();
+        let gone: Vec<&String> = paths.iter().filter(|p| !p.is_empty() && seen.insert(p.as_str())).collect();
+        if gone.is_empty() {
+            return 0;
+        }
+        let names = |sql: &str, column: usize| -> Vec<String> {
+            let Ok(mut st) = self.db.prepare(sql) else { return vec![] };
+            let rows = st.query_map([], |r| r.get::<_, String>(column));
+            rows.map(|rows| rows.flatten().collect()).unwrap_or_default()
+        };
+        let mut n = 0;
+        for table in names("SELECT name FROM sqlite_master WHERE type = 'table'", 0) {
+            let quoted = format!("\"{}\"", table.replace('"', "\"\""));
+            if table.starts_with("sqlite_")
+                || table == "plays"
+                || !names(&format!("PRAGMA table_info({quoted})"), 1).iter().any(|c| c == "path")
+            {
+                continue;
+            }
+            let sql = format!("DELETE FROM {quoted} WHERE path = ?1");
+            for p in &gone {
+                n += self.db.execute(&sql, params![p]).unwrap_or(0);
+            }
+        }
+        n
+    }
+
+    /// A file was changed by Real-Hi-Res (lyrics embedded, fixed, tags written): read it
+    /// again.  Its date added stays (`put()`).
     pub fn update_file(&self, path: &str) {
         if let (Some((size, mtime)), Ok(info)) = (stat(path), probe(path)) {
             self.put(&track_from_info(&info, size, mtime));
@@ -843,4 +1125,140 @@ pub fn genres(tracks: &[Track]) -> Vec<Group> {
             g.to_string()
         }
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A library.sqlite as 2.5 (or older) left it: no `added` column.
+    fn old_index(path: &Path, rows: &[Track], version: &str) {
+        let db = Connection::open(path).unwrap();
+        db.execute_batch(
+            "CREATE TABLE tracks (path TEXT PRIMARY KEY, size INTEGER, mtime_ns INTEGER, data TEXT);
+             CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT);",
+        )
+        .unwrap();
+        db.execute("INSERT INTO meta VALUES ('version', ?1)", params![version]).unwrap();
+        for t in rows {
+            let Value::Object(mut items) = t.to_json() else { unreachable!() };
+            items.retain(|(k, _)| k != "added");
+            let style = json::Style { indent: None, compact: false, ensure_ascii: false, sort_keys: true };
+            let data = json::dumps(&Value::Object(items), style);
+            db.execute("INSERT INTO tracks VALUES (?1, ?2, ?3, ?4)", params![t.path, t.size, t.mtime_ns, data])
+                .unwrap();
+        }
+    }
+
+    fn columns(lib: &Library) -> Vec<String> {
+        let mut st = lib.db.prepare("PRAGMA table_info(tracks)").unwrap();
+        let rows = st.query_map([], |r| r.get::<_, String>(1)).unwrap();
+        rows.flatten().collect()
+    }
+
+    /// 2.6 (1aa; Python `test_an_old_index_is_migrated_once`): an index of 2.5 keeps its songs
+    /// and dates them once by their files; one older than version 2 is still read again; a
+    /// song written again keeps its date; a rename takes it along.
+    /// 2.6 (1ab): Remove from Library hides songs from `tracks()` (and from a refresh) until
+    /// they are brought back, the hidden list follows a rename, and Delete Song… forgets a
+    /// song in every table but the play history.
+    #[test]
+    fn hidden_songs_and_forgotten_songs() {
+        let tmp = std::env::temp_dir().join(format!("rhr-musiclib-hidden-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&tmp);
+        std::fs::create_dir_all(&tmp).unwrap();
+        let lib = Library::open(Some(&tmp.join("library.sqlite"))).unwrap();
+        let track = |name: &str, title: &str| Track { path: format!("/m/{name}"), title: title.into(), added: 5, ..Default::default() };
+        for t in [track("a.flac", "Zed"), track("b.flac", "Alpha"), track("c.flac", "Mid")] {
+            lib.put(&t);
+        }
+        let paths = |ts: Vec<Track>| ts.into_iter().map(|t| t.path).collect::<Vec<_>>();
+        let hide = vec!["/m/a.flac".to_string(), "/m/b.flac".to_string(), "/m/gone.flac".to_string(), "/m/a.flac".to_string()];
+        assert_eq!(lib.hide(&hide, Some(7)), 3);
+        assert_eq!(lib.hide(&hide[..1], Some(8)), 0, "hidden already");
+        assert_eq!(paths(lib.tracks()), ["/m/c.flac"]);
+        // by title (the path when the index does not know the song), then artist and path
+        assert_eq!(paths(lib.hidden()), ["/m/b.flac", "/m/gone.flac", "/m/a.flac"]);
+        assert_eq!(lib.hidden()[0].title, "Alpha");
+        assert_eq!(lib.hidden_paths(), ["/m/a.flac", "/m/b.flac", "/m/gone.flac"]);
+        lib.rename_path("/m/a.flac", "/m/a2.flac");
+        assert_eq!(lib.hidden_paths(), ["/m/a2.flac", "/m/b.flac", "/m/gone.flac"]);
+        assert_eq!(lib.unhide(&["/m/b.flac".to_string(), "/m/none.flac".to_string()]), 1);
+        assert_eq!(paths(lib.tracks()), ["/m/b.flac", "/m/c.flac"]);
+        let t = lib.tracks().into_iter().find(|t| t.path == "/m/c.flac").unwrap();
+        assert!(lib.add_play(&t, 1_700_000_000.0, 60.0));
+        assert_eq!(lib.forget(&["/m/c.flac".to_string(), "/m/a2.flac".to_string()]), 3, "two tracks, one hidden row");
+        assert_eq!(paths(lib.tracks()), ["/m/b.flac"]);
+        assert_eq!(lib.hidden_paths(), ["/m/gone.flac"]);
+        assert_eq!(lib.plays(0.0, None).len(), 1, "the play history stays");
+        drop(lib);
+        let _ = std::fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn an_old_index_is_migrated_once_and_dates_are_kept() {
+        let tmp = std::env::temp_dir().join(format!("rhr-musiclib-added-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&tmp);
+        std::fs::create_dir_all(&tmp).unwrap();
+        let file = |name: &str| {
+            let p = tmp.join(name);
+            std::fs::write(&p, name).unwrap();
+            abspath(&p.to_string_lossy())
+        };
+        let (one, two) = (file("one.flac"), file("two.flac"));
+        let two_mtime = stat(&two).unwrap().1;
+        let past = 1_600_000_000 * 1_000_000_000_i64;
+        let t = std::time::UNIX_EPOCH + std::time::Duration::from_nanos(past as u64);
+        std::fs::File::options().write(true).open(&one).unwrap().set_modified(t).unwrap();
+        let gone = abspath(&tmp.join("gone.flac").to_string_lossy());
+        let rows = [
+            Track { path: one.clone(), title: "Kept title".into(), size: 8, mtime_ns: past, ..Default::default() },
+            Track { path: two.clone(), title: "Two".into(), size: 8, mtime_ns: two_mtime, ..Default::default() },
+            Track { path: gone.clone(), title: "Gone".into(), size: 9, mtime_ns: past - 5, ..Default::default() },
+        ];
+        let db = tmp.join("old.sqlite");
+        old_index(&db, &rows, "2");
+        let date = |p: &str| {
+            let (_, m, c) = file_times(p).unwrap();
+            date_added(c, m, now_ns(), true)
+        };
+        let want: HashMap<String, i64> =
+            [(one.clone(), date(&one)), (two.clone(), date(&two)), (gone.clone(), past - 5)].into_iter().collect();
+        let lib = Library::open(Some(&db)).unwrap();
+        assert_eq!(columns(&lib), ["path", "size", "mtime_ns", "data", "added"]);
+        let version: String =
+            lib.db.query_row("SELECT value FROM meta WHERE key = 'version'", [], |r| r.get(0)).unwrap();
+        assert_eq!(version, "3");
+        let got: HashMap<String, Track> = lib.tracks().into_iter().map(|t| (t.path.clone(), t)).collect();
+        assert_eq!(got[&one].title, "Kept title", "not read again");
+        assert_eq!(got.iter().map(|(p, t)| (p.clone(), t.added)).collect::<HashMap<_, _>>(), want);
+        if created_ns(&std::fs::metadata(&one).unwrap()) == 0 {
+            assert_eq!(got[&one].added, past, "the modification time where no creation time is recorded");
+        }
+        // put() keeps a song's date, whatever it is given; rename_path() takes it along
+        let mut again = got[&two].clone();
+        again.added = 1;
+        again.mtime_ns += 7;
+        assert_eq!(lib.put(&again).added, want[&two]);
+        let moved = abspath(&tmp.join("moved.flac").to_string_lossy());
+        assert!(lib.rename_path(&two, &moved) >= 1);
+        let after: HashMap<String, i64> = lib.tracks().into_iter().map(|t| (t.path.clone(), t.added)).collect();
+        assert_eq!(after[&moved], want[&two]);
+        // a song new to the index is dated now
+        let start = now_ns();
+        let new = lib.put(&Track { path: abspath(&tmp.join("new.flac").to_string_lossy()), ..Default::default() });
+        assert!(new.added >= start && new.added <= now_ns());
+        drop(lib);
+        // once: opening it again changes nothing
+        let lib = Library::open(Some(&db)).unwrap();
+        assert_eq!(lib.tracks().into_iter().find(|t| t.path == one).unwrap().added, want[&one]);
+        drop(lib);
+        // a fresh index has the same columns; one older than version 2 is read again
+        let fresh = Library::open(Some(&tmp.join("fresh.sqlite"))).unwrap();
+        assert_eq!(columns(&fresh), ["path", "size", "mtime_ns", "data", "added"]);
+        drop(fresh);
+        old_index(&tmp.join("v1.sqlite"), &rows, "1");
+        assert!(Library::open(Some(&tmp.join("v1.sqlite"))).unwrap().tracks().is_empty());
+        let _ = std::fs::remove_dir_all(&tmp);
+    }
 }

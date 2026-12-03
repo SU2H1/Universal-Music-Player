@@ -20,7 +20,8 @@
 "channels": 0,
 "bit_rate": 0,
 "size": 0,
-"mtime_ns": 0
+"mtime_ns": 0,
+"added": 0
 },
 {
 "path": "/art/01.flac",
@@ -42,7 +43,8 @@
 "channels": 0,
 "bit_rate": 0,
 "size": 0,
-"mtime_ns": 0
+"mtime_ns": 0,
+"added": 0
 },
 {
 "path": "/art/02.flac",
@@ -64,7 +66,8 @@
 "channels": 0,
 "bit_rate": 0,
 "size": 0,
-"mtime_ns": 0
+"mtime_ns": 0,
+"added": 0
 },
 {
 "path": "/art/03.flac",
@@ -86,7 +89,8 @@
 "channels": 0,
 "bit_rate": 0,
 "size": 0,
-"mtime_ns": 0
+"mtime_ns": 0,
+"added": 0
 },
 {
 "path": "/art/04.flac",
@@ -108,7 +112,8 @@
 "channels": 0,
 "bit_rate": 0,
 "size": 0,
-"mtime_ns": 0
+"mtime_ns": 0,
+"added": 0
 },
 {
 "path": "/art/05.flac",
@@ -130,7 +135,8 @@
 "channels": 0,
 "bit_rate": 0,
 "size": 0,
-"mtime_ns": 0
+"mtime_ns": 0,
+"added": 0
 },
 {
 "path": "/art/06.flac",
@@ -152,7 +158,8 @@
 "channels": 0,
 "bit_rate": 0,
 "size": 0,
-"mtime_ns": 0
+"mtime_ns": 0,
+"added": 0
 },
 {
 "path": "/art/07.flac",
@@ -174,7 +181,8 @@
 "channels": 0,
 "bit_rate": 0,
 "size": 0,
-"mtime_ns": 0
+"mtime_ns": 0,
+"added": 0
 },
 {
 "path": "/art/08.flac",
@@ -196,7 +204,8 @@
 "channels": 0,
 "bit_rate": 0,
 "size": 0,
-"mtime_ns": 0
+"mtime_ns": 0,
+"added": 0
 },
 {
 "path": "/art/09.flac",
@@ -218,7 +227,8 @@
 "channels": 0,
 "bit_rate": 0,
 "size": 0,
-"mtime_ns": 0
+"mtime_ns": 0,
+"added": 0
 },
 {
 "path": "/art/10.flac",
@@ -240,7 +250,8 @@
 "channels": 0,
 "bit_rate": 0,
 "size": 0,
-"mtime_ns": 0
+"mtime_ns": 0,
+"added": 0
 },
 {
 "path": "/art/11.flac",
@@ -262,7 +273,8 @@
 "channels": 0,
 "bit_rate": 0,
 "size": 0,
-"mtime_ns": 0
+"mtime_ns": 0,
+"added": 0
 },
 {
 "path": "/art/12.flac",
@@ -284,7 +296,8 @@
 "channels": 0,
 "bit_rate": 0,
 "size": 0,
-"mtime_ns": 0
+"mtime_ns": 0,
+"added": 0
 }
 ],
 "known": [

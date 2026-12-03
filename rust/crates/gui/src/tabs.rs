@@ -9,7 +9,7 @@
 
 use std::sync::Arc;
 
-use egui::{pos2, vec2, Align2, Color32, CornerRadius, Rect, RichText, Sense, Ui};
+use egui::{Align2, Color32, RichText, Ui};
 use realhires::json::{self, Value};
 use realhires::smarttabs::{self, Rule, Tab, TabContext};
 use realhires::{i18n, tr};
@@ -17,6 +17,7 @@ use realhires::{i18n, tr};
 use crate::icons::{self, Icon};
 use crate::library_pages::LibraryEntry;
 use crate::look::{self, Palette};
+use crate::pages::pill;
 use crate::player::{plural, ConfirmAction, Page, Player};
 
 /// Rules shown before the list of rules scrolls (the window fits a 768-pixel screen).
@@ -353,15 +354,23 @@ impl Player {
 
     /// A tab's page: its name, "N songs, M minutes", Play, Shuffle, "…" and its songs.
     pub fn tab_page(&mut self, ui: &mut Ui, pal: &Palette, name: &str) {
-        ui.label(RichText::new(name).font(look::title(28.0)).color(pal.text));
+        // the tab's name with the page's search box at the right (2.6, 1ac)
+        self.search_row(ui, pal, |_, ui| {
+            ui.label(RichText::new(name).font(look::title(28.0)).color(pal.text));
+        });
         if self.tab(name).is_none() {
             ui.label(RichText::new(tr!("This tab is not in the tabs folder any more.")).color(pal.secondary));
             return;
         }
-        let list = self.tab_list(name);
-        let secs: f64 = list.iter().filter_map(|p| self.lib.track(p)).map(|t| t.duration.max(0.0)).sum();
-        let minutes = realhires::pyfmt::round_int(secs / 60.0).max(0) as usize;
-        ui.label(RichText::new(tr!("{a}, {b}", a = plural(list.len(), "song"), b = plural(minutes, "minute"))).color(pal.secondary));
+        let all = self.tab_list(name);
+        let list = self.filter_songs(&format!("tab:{name}"), all.clone());
+        if self.page_filtering() {
+            ui.label(RichText::new(crate::pagesearch::of_count(list.len(), all.len(), "song")).color(pal.secondary));
+        } else {
+            let secs: f64 = list.iter().filter_map(|p| self.lib.track(p)).map(|t| t.duration.max(0.0)).sum();
+            let minutes = realhires::pyfmt::round_int(secs / 60.0).max(0) as usize;
+            ui.label(RichText::new(tr!("{a}, {b}", a = plural(list.len(), "song"), b = plural(minutes, "minute"))).color(pal.secondary));
+        }
         ui.add_space(10.0);
         ui.horizontal_wrapped(|ui| {
             if !list.is_empty() {
@@ -377,24 +386,16 @@ impl Player {
             egui::Popup::menu(&r).show(|ui| self.tab_menu(ui, name));
         });
         ui.add_space(10.0);
-        if list.is_empty() {
+        if all.is_empty() {
             ui.label(RichText::new(tr!("No song matches the rules of this tab. Edit Tab… changes them.")).color(pal.secondary));
+            return;
+        }
+        if list.is_empty() {
+            self.nothing_matches(ui, pal);
             return;
         }
         self.song_table(ui, pal, &list, name, false);
     }
-}
-
-/// A filled accent button with an icon (Play, Shuffle), as the other pages draw them.
-fn pill(ui: &mut Ui, pal: &Palette, icon: Icon, label: &str) -> egui::Response {
-    let font = look::title(13.0);
-    let w = ui.ctx().fonts_mut(|f| f.layout_no_wrap(label.to_string(), font.clone(), Color32::WHITE).size().x) + 46.0;
-    let (rect, resp) = ui.allocate_exact_size(vec2(w.max(110.0), 32.0), Sense::click());
-    let fill = if resp.hovered() { pal.accent.gamma_multiply(0.85) } else { pal.accent };
-    ui.painter().rect_filled(rect, CornerRadius::same(8), fill);
-    icons::paint(ui.painter(), Rect::from_center_size(pos2(rect.left() + 22.0, rect.center().y), vec2(18.0, 18.0)), icon, Color32::WHITE);
-    ui.painter().text(pos2(rect.left() + 36.0, rect.center().y), Align2::LEFT_CENTER, label, font, Color32::WHITE);
-    resp
 }
 
 // ------------------------------------------------------------------ the window ---

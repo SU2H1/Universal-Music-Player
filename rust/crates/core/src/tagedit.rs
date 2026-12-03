@@ -1447,6 +1447,40 @@ pub fn web_search_url(field: &str, values: &[(&str, &str)], language: &str) -> S
     format!("{WEB_SEARCH_URL}?{}", crate::lyrics::urlencode(&[("q".into(), q)]))
 }
 
+// ------------------------------------------ Watch Music Video (2.6, 1q) ---
+// Now Playing's button beside the title and the song menus' Watch Music Video open
+// a YouTube search for the song in the browser (`music_video_url()`), as the
+// Search buttons above open Google.  Built in the Rust app only (2026-12-03).
+
+/// YouTube's search page.
+pub const VIDEO_SEARCH_URL: &str = "https://www.youtube.com/results";
+
+/// What Watch Music Video looks for: "<artist> <title>", where the artist is the one
+/// the app shows for the song (its artist, else its album artist; several artists
+/// stored as "A; B" are joined as "A, B", as the lyrics search sends them); the title
+/// alone for a song without either; "" for a song without a title (the button and
+/// the menu entry are greyed out then).
+pub fn music_video_query(artist: &str, album_artist: &str, title: &str) -> String {
+    let title = clean_value(title);
+    if title.is_empty() {
+        return String::new();
+    }
+    let names = |field: &str| {
+        field.split(';').map(clean_value).filter(|a| !a.is_empty()).collect::<Vec<_>>().join(", ")
+    };
+    let who = names(artist);
+    let who = if who.is_empty() { names(album_artist) } else { who };
+    if who.is_empty() { title } else { format!("{who} {title}") }
+}
+
+/// The YouTube search Watch Music Video opens,
+/// `https://www.youtube.com/results?search_query=<artist> <title>` with the words
+/// URL-encoded as the Search buttons' (`web_search_url()`); None without a title.
+pub fn music_video_url(artist: &str, album_artist: &str, title: &str) -> Option<String> {
+    let q = music_video_query(artist, album_artist, title);
+    (!q.is_empty()).then(|| format!("{VIDEO_SEARCH_URL}?{}", crate::lyrics::urlencode(&[("search_query".into(), q)])))
+}
+
 /// The line breaks of Python's `str.splitlines()`.
 fn is_line_break(c: char) -> bool {
     matches!(c, '\n' | '\r' | '\x0b' | '\x0c' | '\x1c' | '\x1d' | '\x1e' | '\u{85}' | '\u{2028}' | '\u{2029}')
@@ -1464,4 +1498,46 @@ pub fn clipboard_value(text: &str) -> String {
         }
     }
     String::new()
+}
+
+#[cfg(test)]
+mod music_video_tests {
+    //! Watch Music Video (2.6, 1q): the YouTube search for a song.
+    use super::*;
+
+    const YT: &str = "https://www.youtube.com/results?search_query=";
+
+    #[test]
+    fn music_video_26_artist_and_title_url_encoded() {
+        assert_eq!(music_video_query("Simon & Garfunkel", "", "The Boxer"), "Simon & Garfunkel The Boxer");
+        assert_eq!(music_video_url("Simon & Garfunkel", "", "The Boxer").unwrap(), format!("{YT}Simon+%26+Garfunkel+The+Boxer"));
+        // "#", "%" and "+" are encoded, so they stay part of the words
+        assert_eq!(music_video_url("Prince", "", "#1 Hit 100%").unwrap(), format!("{YT}Prince+%231+Hit+100%25"));
+        assert_eq!(music_video_url("A+B", "", "C/D?").unwrap(), format!("{YT}A%2BB+C%2FD%3F"));
+        // Japanese: UTF-8, every byte encoded; a space is "+"
+        assert_eq!(music_video_url("米津玄師", "", "Lemon").unwrap(), format!("{YT}%E7%B1%B3%E6%B4%A5%E7%8E%84%E5%B8%AB+Lemon"));
+        assert_eq!(
+            music_video_url("ヨルシカ", "", "夜行").unwrap(),
+            format!("{YT}%E3%83%A8%E3%83%AB%E3%82%B7%E3%82%AB+%E5%A4%9C%E8%A1%8C")
+        );
+        // the address the spec names, and Properties' encoding (`lyrics::urlencode()`)
+        assert!(music_video_url("a", "", "b").unwrap().starts_with("https://www.youtube.com/results?search_query="));
+    }
+
+    #[test]
+    fn music_video_26_without_an_artist_or_a_title() {
+        // the artist the app shows: the album artist stands in for a missing artist
+        assert_eq!(music_video_query("", "Various Artists", "Theme"), "Various Artists Theme");
+        assert_eq!(music_video_query("Solo", "Band", "Song"), "Solo Song");
+        // without either, the title alone
+        assert_eq!(music_video_query("", "", "Theme"), "Theme");
+        assert_eq!(music_video_url("  ", "", "Theme").unwrap(), format!("{YT}Theme"));
+        // without a title: nothing to look for
+        assert_eq!(music_video_query("Artist", "Band", ""), "");
+        assert_eq!(music_video_url("Artist", "Band", " \t "), None);
+        // one line, single spaces; several artists joined as the lyrics search joins them
+        assert_eq!(music_video_query(" The  Band\n", "", "  Long\tSong "), "The Band Long Song");
+        assert_eq!(music_video_query("A; B ;;C", "", "Duet"), "A, B, C Duet");
+        assert_eq!(music_video_url("Earth, Wind & Fire", "", "September").unwrap(), format!("{YT}Earth%2C+Wind+%26+Fire+September"));
+    }
 }

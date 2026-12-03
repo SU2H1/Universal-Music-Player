@@ -15,7 +15,8 @@ use realhires::{n_, tr};
 use crate::icons::{self, Icon};
 use crate::leaderboard::Link;
 use crate::look::{self, Palette};
-use crate::pages::elided;
+use crate::pages::{elided, pill};
+use crate::pagesearch::of_count;
 use crate::player::{count, cover, NameAction, Page, Player};
 
 /// An entry of the Library page (2.3: tiles or a list): its icon, name and count
@@ -43,17 +44,6 @@ const CARD_COLORS: [u32; 10] =
 fn page_title(ui: &mut Ui, pal: &Palette, text: &str) {
     ui.label(RichText::new(text).font(look::title(28.0)).color(pal.text));
     ui.add_space(12.0);
-}
-
-fn pill(ui: &mut Ui, pal: &Palette, icon: Icon, label: &str) -> egui::Response {
-    let font = look::title(13.0);
-    let w = ui.ctx().fonts_mut(|f| f.layout_no_wrap(label.to_string(), font.clone(), Color32::WHITE).size().x) + 46.0;
-    let (rect, resp) = ui.allocate_exact_size(vec2(w.max(110.0), 32.0), Sense::click());
-    let fill = if resp.hovered() { pal.accent.gamma_multiply(0.85) } else { pal.accent };
-    ui.painter().rect_filled(rect, CornerRadius::same(8), fill);
-    icons::paint(ui.painter(), Rect::from_center_size(pos2(rect.left() + 22.0, rect.center().y), vec2(18.0, 18.0)), icon, pal.on_accent);
-    ui.painter().text(pos2(rect.left() + 36.0, rect.center().y), Align2::LEFT_CENTER, label, font, pal.on_accent);
-    resp
 }
 
 pub(crate) fn back_link(ui: &mut Ui, pal: &Palette, label: &str) -> egui::Response {
@@ -634,8 +624,8 @@ impl Player {
         // with one library folder, Folders opens it at once
         let folder = folder.or_else(|| (roots.len() == 1).then(|| roots[0].clone()));
         let Some(folder) = folder else {
-            page_title(ui, pal, tr!("Folders"));
             if roots.is_empty() {
+                page_title(ui, pal, tr!("Folders"));
                 ui.label(RichText::new(tr!("No music folder yet: add one in Settings → Library.")).color(pal.secondary));
                 return;
             }
@@ -643,38 +633,61 @@ impl Player {
                 .iter()
                 .map(|r| (r.clone(), r.clone(), self.lib.tracks.iter().filter(|t| under(r, t)).count()))
                 .collect();
-            self.table_folders = rows;
+            // 2.6 (1ac): the library folders the page's search box keeps, by name
+            let rows = self.filter_folder_rows("folders", rows, None);
+            self.search_title(ui, pal, tr!("Folders"), rows.1);
+            if rows.0.is_empty() {
+                self.nothing_matches(ui, pal);
+                return;
+            }
+            self.table_folders = rows.0;
             self.song_table_kind(ui, pal, &[], tr!("Folders"), "folders", false);
             return;
         };
-        // breadcrumb from the library folder that holds it
+        // breadcrumb from the library folder that holds it, and the page's search box at the
+        // right (2.6, 1ac)
         let root = roots.iter().filter(|r| folder == **r || folder.starts_with(&format!("{}{sep}", r.trim_end_matches(sep)))).max_by_key(|r| r.len()).cloned();
-        ui.horizontal_wrapped(|ui| {
-            if roots.len() > 1 && back_link(ui, pal, tr!("Folders")).clicked() {
-                self.go(Page::Folders(None));
-            }
-            if let Some(root) = &root {
-                let mut path = root.clone();
-                let mut parts = vec![(file_name(root), root.clone())];
-                for piece in folder[root.len()..].split(sep).filter(|p| !p.is_empty()) {
-                    path = format!("{}{sep}{piece}", path.trim_end_matches(sep));
-                    parts.push((piece.to_string(), path.clone()));
+        let mut goto = None;
+        self.search_row(ui, pal, |_, ui| {
+            ui.horizontal_wrapped(|ui| {
+                if roots.len() > 1 && back_link(ui, pal, tr!("Folders")).clicked() {
+                    goto = Some(Page::Folders(None));
                 }
-                for (i, (name, p)) in parts.iter().enumerate() {
-                    if i > 0 {
-                        ui.label(RichText::new("›").color(pal.secondary));
+                if let Some(root) = &root {
+                    let mut path = root.clone();
+                    let mut parts = vec![(file_name(root), root.clone())];
+                    for piece in folder[root.len()..].split(sep).filter(|p| !p.is_empty()) {
+                        path = format!("{}{sep}{piece}", path.trim_end_matches(sep));
+                        parts.push((piece.to_string(), path.clone()));
                     }
-                    let last = i + 1 == parts.len();
-                    let text = RichText::new(name).color(if last { pal.text } else { pal.accent });
-                    if ui.add(egui::Label::new(text).sense(Sense::click())).clicked() && !last {
-                        self.go(Page::Folders(Some(p.clone())));
+                    for (i, (name, p)) in parts.iter().enumerate() {
+                        if i > 0 {
+                            ui.label(RichText::new("›").color(pal.secondary));
+                        }
+                        let last = i + 1 == parts.len();
+                        let text = RichText::new(name).color(if last { pal.text } else { pal.accent });
+                        if ui.add(egui::Label::new(text).sense(Sense::click())).clicked() && !last {
+                            goto = Some(Page::Folders(Some(p.clone())));
+                        }
                     }
                 }
-            }
+            });
         });
+        if let Some(page) = goto {
+            self.go(page);
+            return;
+        }
         ui.add_space(6.0);
         let (subs, songs) = musiclib::folder_view(&self.lib.tracks, &folder);
+        // 2.6 (1ac): the subfolders by name, the songs as a song list
+        let list: Vec<String> = songs.iter().map(|t| t.path.clone()).collect();
+        let list = self.filter_songs(&format!("folder:{folder}"), std::sync::Arc::new(list));
+        let (subs, count) = self.filter_folder_rows(&format!("folder:{folder}"), subs, Some((list.len(), songs.len())));
         page_title(ui, pal, &file_name(&folder));
+        if let Some(c) = count {
+            ui.label(RichText::new(c).color(pal.secondary));
+            ui.add_space(8.0);
+        }
         let mut all: Vec<Track> =
             self.lib.tracks.iter().filter(|t| t.path.starts_with(&format!("{}{sep}", folder.trim_end_matches(sep)))).cloned().collect();
         all.sort_by(|a, b| a.path.cmp(&b.path));
@@ -682,11 +695,18 @@ impl Player {
         if !paths.is_empty() {
             ui.horizontal(|ui| {
                 let name = file_name(&folder);
+                // the songs under the folder that the search box keeps (worked out on the click)
                 if pill(ui, pal, Icon::Play, tr!("Play")).clicked() {
-                    self.play_list(paths.clone(), Some(&paths[0]), &name);
+                    let songs = self.page_songs_shown(paths.clone());
+                    if let Some(first) = songs.first().cloned() {
+                        self.play_list(songs, Some(&first), &name);
+                    }
                 }
                 if pill(ui, pal, Icon::Shuffle, tr!("Shuffle")).clicked() {
-                    self.shuffle_list(paths.clone(), &name);
+                    let songs = self.page_songs_shown(paths.clone());
+                    if !songs.is_empty() {
+                        self.shuffle_list(songs, &name);
+                    }
                 }
             });
             ui.add_space(10.0);
@@ -696,18 +716,50 @@ impl Player {
         // drawn straight into the page, which does not scroll, so a folder with more
         // subfolders than the window holds could not be scrolled, and the songs' table
         // below them got only the room that was left (none when the subfolders filled it).
-        if !subs.is_empty() || !songs.is_empty() {
-            let list: Vec<String> = songs.iter().map(|t| t.path.clone()).collect();
+        if !subs.is_empty() || !list.is_empty() {
             let name = file_name(&folder);
             self.table_folders = subs;
             self.song_table_kind(ui, pal, &list, &name, "folders", false);
+        } else if !songs.is_empty() || self.page_filtering() {
+            self.nothing_matches(ui, pal);
         }
+    }
+
+    /// The folder rows (path, name, songs) the page's search box keeps, by name, and while
+    /// it narrows the page the header's count: "2 of 5 folders" and, with `songs` (kept,
+    /// all), the songs' count after it.
+    fn filter_folder_rows(
+        &mut self,
+        id: &str,
+        rows: Vec<(String, String, usize)>,
+        songs: Option<(usize, usize)>,
+    ) -> (Vec<(String, String, usize)>, Option<String>) {
+        let Some(kept) = self.filter_items(id, &rows, |_, r| vec![r.1.clone()]) else { return (rows, None) };
+        let total = rows.len();
+        let shown: Vec<(String, String, usize)> = kept.iter().map(|i| rows[*i].clone()).collect();
+        let mut parts = vec![];
+        if total > 0 {
+            parts.push(of_count(shown.len(), total, "folder"));
+        }
+        if let Some((n, all)) = songs.filter(|s| s.1 > 0) {
+            parts.push(of_count(n, all, "song"));
+        }
+        let count = match parts.len() {
+            0 => None,
+            1 => parts.pop(),
+            _ => Some(tr!("{a}, {b}", a = parts[0], b = parts[1])),
+        };
+        (shown, count)
     }
 
     // ------------------------------------------------------------ playlists ---
 
     pub fn playlists_page(&mut self, ui: &mut Ui, pal: &Palette) {
-        page_title(ui, pal, tr!("Playlists"));
+        // 2.6 (1ac): the playlists the page's search box keeps, by name
+        let all: Vec<(String, String)> = self.state.playlists.iter().map(|p| (p.id.clone(), p.name.clone())).collect();
+        let kept = self.filter_items("playlists", &all, |_, p| vec![p.1.clone()]);
+        let count = kept.as_ref().map(|k| of_count(k.len(), all.len(), "playlist"));
+        self.search_title(ui, pal, tr!("Playlists"), count);
         if pill(ui, pal, Icon::Playlist, tr!("New Playlist…")).clicked() {
             self.ask_name(tr!("New Playlist"), tr!("New Playlist"), NameAction::NewPlaylist(vec![]));
         }
@@ -719,8 +771,18 @@ impl Player {
             );
             return;
         }
-        let lists: Vec<(String, String, Vec<String>)> =
-            self.state.playlists.iter().map(|p| (p.id.clone(), p.name.clone(), p.songs.clone())).collect();
+        let lists: Vec<(String, String, Vec<String>)> = self
+            .state
+            .playlists
+            .iter()
+            .enumerate()
+            .filter(|(i, _)| kept.as_ref().is_none_or(|k| k.contains(i)))
+            .map(|(_, p)| (p.id.clone(), p.name.clone(), p.songs.clone()))
+            .collect();
+        if lists.is_empty() {
+            self.nothing_matches(ui, pal);
+            return;
+        }
         let gap = 22.0;
         let width = ui.available_width();
         let cols = ((width + gap) / (180.0 + gap)).floor().max(1.0) as usize;
@@ -759,21 +821,31 @@ impl Player {
             self.go(Page::Playlists);
             return;
         };
-        if back_link(ui, pal, tr!("Playlists")).clicked() {
+        // the back link and, at the right, the page's search box (2.6, 1ac)
+        let mut back = false;
+        self.search_row(ui, pal, |_, ui| back = back_link(ui, pal, tr!("Playlists")).clicked());
+        if back {
             self.go(Page::Playlists);
             return;
         }
-        let songs = pl.songs.clone();
+        // 2.6 (1ab): songs taken out with Remove from Library are left out (they keep their place)
+        let all: Vec<String> = pl.songs.iter().filter(|s| !self.hidden.contains(*s)).cloned().collect();
+        // 2.6 (1ac): the songs the search box keeps; Play and Shuffle play them
+        let songs: Vec<String> = self.filter_songs(&format!("playlist:{id}"), std::sync::Arc::new(all.clone())).to_vec();
         ui.horizontal(|ui| {
             let (crect, _) = ui.allocate_exact_size(vec2(180.0, 180.0), Sense::hover());
             let p = ui.painter().clone();
-            self.mosaic(&p, crect, &songs, &pl.name);
+            self.mosaic(&p, crect, &all, &pl.name);
             ui.add_space(22.0);
             ui.vertical(|ui| {
                 ui.add_space(60.0);
                 ui.label(RichText::new(&pl.name).font(look::title(26.0)).color(pal.text));
-                let tracks: Vec<&Track> = songs.iter().filter_map(|p| self.lib.track(p)).collect();
-                let meta = tr!("{a}, {b}", a = self::songs(songs.len()), b = minutes_text(&tracks));
+                let tracks: Vec<&Track> = all.iter().filter_map(|p| self.lib.track(p)).collect();
+                let meta = if self.page_filtering() {
+                    of_count(songs.len(), all.len(), "song")
+                } else {
+                    tr!("{a}, {b}", a = self::songs(all.len()), b = minutes_text(&tracks))
+                };
                 ui.label(RichText::new(meta).color(pal.secondary));
                 ui.add_space(12.0);
                 ui.horizontal(|ui| {
@@ -795,8 +867,12 @@ impl Player {
             });
         });
         ui.add_space(16.0);
-        if songs.is_empty() {
+        if all.is_empty() {
             ui.label(RichText::new(tr!("This playlist is empty. Add songs with “Add to playlist” in any song's menu.")).color(pal.secondary));
+            return;
+        }
+        if songs.is_empty() {
+            self.nothing_matches(ui, pal);
             return;
         }
         self.table_playlist = Some(pl.id.clone());
@@ -806,23 +882,30 @@ impl Player {
     // ------------------------------------------------------ recently played ---
 
     pub fn recently_played_page(&mut self, ui: &mut Ui, pal: &Palette) {
-        page_title(ui, pal, tr!("Recently Played"));
         let rows = self.recently_played();
+        // 2.6 (1ac): the songs the page's search box keeps
+        let all: Vec<String> = rows.iter().map(|(p, _)| p.clone()).collect();
+        let total = all.len();
+        let list = self.filter_songs("recently-played", std::sync::Arc::new(all));
+        let count = self.page_filtering().then(|| of_count(list.len(), total, "song"));
+        self.search_title(ui, pal, tr!("Recently Played"), count);
         if rows.is_empty() {
             ui.label(RichText::new(tr!("Songs you play appear here.")).color(pal.secondary));
             return;
         }
         ui.horizontal(|ui| {
-            let list: Vec<String> = rows.iter().map(|(p, _)| p.clone()).collect();
-            if pill(ui, pal, Icon::Play, tr!("Play")).clicked() {
-                self.play_list(list, None, "Recently Played");
+            if pill(ui, pal, Icon::Play, tr!("Play")).clicked() && !list.is_empty() {
+                self.play_list(list.to_vec(), None, "Recently Played");
             }
             if ui.button(tr!("Clear history…")).clicked() {
                 self.confirm = Some(crate::player::ConfirmAction::ClearHistory);
             }
         });
         ui.add_space(10.0);
-        let list: Vec<String> = rows.iter().map(|(p, _)| p.clone()).collect();
+        if list.is_empty() {
+            self.nothing_matches(ui, pal);
+            return;
+        }
         let played: HashMap<String, f64> = rows.into_iter().collect();
         self.song_table_ex(ui, pal, &list, "Recently Played", false, Some(&played));
     }

@@ -31,8 +31,9 @@ import tkinter as tk
 from tkinter import filedialog, messagebox
 from typing import Callable, Dict, List, Optional, Tuple
 
-from . import APP_NAME, PROJECT_URL, __version__, gui, i18n, musiclib, playerstate, probe, stats, themes
+from . import APP_NAME, PROJECT_URL, __version__, applog, gui, i18n, musiclib, playerstate, probe, stats, themes
 from . import bitperfect
+from . import playerror  # 2.6 (1z): a playback error in a sentence
 from . import taskbar  # 2.5: Previous, Play/Pause and Next on the Windows taskbar
 from .i18n import N_, tr, tr_name, tr_text
 from . import lyrics as lyrics_mod
@@ -44,7 +45,7 @@ from .player_collections import (FoldersPage, LibraryPage, PlaylistPage, Playlis
                                  StatsDetailsPage, StatsPage, missing_track)
 from .player_pages import (AlbumPage, AlbumsPage, GroupItemPage, GroupPage, NowPlayingPage, Page, SearchPage,
                            SettingsPage, SongsPage, album_order, artist_line, frame, label, plural)
-from .player_theme import (IconButton, Slider, Theme, draw_icon, fit_text, load_bundled_font, round_rect,
+from .player_theme import (IconButton, Slider, Theme, Tooltip, draw_icon, fit_text, load_bundled_font, round_rect,
                            system_is_dark, theme_menu)
 from .player_widgets import LABEL_DOT, Column, CoverCache, SongList, bind_wheel, draw_cover, draw_label_dot, fmt_time
 from .player_windows import CoverWindow, EditInfoWindow, EqualizerWindow, PlaybackInfoWindow, ask_name
@@ -59,6 +60,9 @@ from .player_audio import AudioMixin  # noqa: E402  (2.5)
 from .player_dsp import DspMixin  # noqa: E402  (2.5: the DSP chain and the DSP Manager)
 from . import vsthost  # noqa: E402  (2.5: VST is a trademark…, in About)
 from .player_layout import GRIP, LayoutMixin  # noqa: E402  (2.5: a layout of your own)
+from .player_pointer import PointerHider  # noqa: E402  (2.6: the pointer hides on Now Playing)
+from .player_delete import DeleteMixin  # noqa: E402  (2.6: Delete Song…, Remove from Library)
+from .player_log import LogMixin  # noqa: E402  (2.6: Show Log… and Copy Diagnostic Information)
 from . import layout as layout_mod  # noqa: E402
 from . import musicbrainz
 from .playqueue import REPEAT_LABELS, REPEAT_MODES, SHUFFLE_LABELS, SHUFFLE_MODES, PlayQueue, SplitMix64
@@ -195,6 +199,30 @@ class Sidebar(tk.Frame):
                                wraplength=app.state.layout["sidebar_width"] - GRIP - 32, bd=0)
         t.reg(self.status, bg="sidebar", fg="text2")
         self.status.pack(side="bottom", fill="x", padx=10, pady=(6, 0))
+        # 2.6 (1y, from 1s): the scan's lyrics download, on every page: "Downloading lyrics: 12
+        # of 340", a thin progress bar and × to stop it (the scan goes on); a click on the text
+        # opens the Quality Check page.  Shown at the very bottom, only while there is something.
+        self.lyrics_row = tk.Frame(bottom, bd=0, highlightthickness=0)
+        t.reg(self.lyrics_row, bg="sidebar")
+        self.lyrics_row.columnconfigure(0, weight=1)
+        self.lyrics_l = tk.Label(self.lyrics_row, text="", font=t.f("small"), anchor="w", justify="left", bd=0,
+                                 cursor="hand2", wraplength=app.state.layout["sidebar_width"] - GRIP - 56)
+        t.reg(self.lyrics_l, bg="sidebar", fg="text2")
+        self.lyrics_l.grid(row=0, column=0, sticky="w")
+        self.lyrics_x = tk.Label(self.lyrics_row, text="\u00d7", font=t.f("body"), bd=0, padx=4, cursor="hand2")
+        t.reg(self.lyrics_x, bg="sidebar", fg="text2")
+        self.lyrics_x.grid(row=0, column=1, sticky="ne")
+        self.lyrics_bar = tk.Canvas(self.lyrics_row, height=3, highlightthickness=0, bd=0)
+        t.reg(self.lyrics_bar, bg="sidebar")
+        self.lyrics_bar.grid(row=1, column=0, columnspan=2, sticky="ew", pady=(3, 0))
+        self.lyrics_l.bind("<Button-1>", lambda e: self.app.show_page("quality"))
+        self.lyrics_x.bind("<Button-1>", lambda e: self.app.stop_scan_lyrics())
+        self.lyrics_x.bind("<Enter>", lambda e: self.lyrics_x.configure(fg=self.app.theme.c("text")))
+        self.lyrics_x.bind("<Leave>", lambda e: self.lyrics_x.configure(fg=self.app.theme.c("text2")))
+        Tooltip(self.lyrics_x, t, lambda: tr("Stop downloading lyrics (the scan goes on)"))
+        self.lyrics_bar.bind("<Configure>", lambda e: self._draw_lyrics_bar())
+        t.on_change(self._draw_lyrics_bar)
+        self.lyrics_shown: Optional[tuple] = None  # (text, fraction, can stop) as drawn
         self.foot = tk.Canvas(bottom, height=self.ROW * len(self.foot_items()) + 4, highlightthickness=0, bd=0)
         t.reg(self.foot, bg="sidebar")
         self.foot.pack(side="bottom", fill="x")
@@ -278,6 +306,7 @@ class Sidebar(tk.Frame):
         if int(self.cget("width")) != width:
             self.configure(width=width)
             self.status.configure(wraplength=width - 32)
+            self.lyrics_l.configure(wraplength=width - 56)
 
     def layout_changed(self) -> None:
         """The layout's entries changed: the foot's height and the rows again."""
@@ -387,6 +416,36 @@ class Sidebar(tk.Frame):
     def set_status(self, text: str) -> None:
         self.status.configure(text=text)
 
+    def set_lyrics(self, shown: Optional[tuple]) -> None:
+        """The lyrics row (2.6, 1y): `shown` is gui.App.lyrics_progress()'s (text, fraction
+        or None, whether × stops it), None hides the row."""
+        if shown == self.lyrics_shown:
+            return
+        self.lyrics_shown = shown
+        if shown is None:
+            self.lyrics_row.pack_forget()
+            return
+        text, _, can_stop = shown
+        self.lyrics_l.configure(text=text)
+        if can_stop:
+            self.lyrics_x.grid()
+        else:
+            self.lyrics_x.grid_remove()
+        if not self.lyrics_row.winfo_manager():
+            self.lyrics_row.pack(side="bottom", fill="x", padx=10, pady=(6, 0), before=self.status)
+        self._draw_lyrics_bar()
+
+    def _draw_lyrics_bar(self) -> None:
+        c, t = self.lyrics_bar, self.app.theme
+        c.delete("all")
+        fraction = self.lyrics_shown[1] if self.lyrics_shown else None
+        W = c.winfo_width()
+        if fraction is None or W <= 1:
+            return
+        c.create_rectangle(0, 0, W, 3, fill=t.c("sep"), outline="")
+        c.create_rectangle(0, 0, max(2, round(W * min(max(fraction, 0.0), 1.0))), 3, fill=t.c("accent"),
+                           outline="", tags=("done",))
+
 
 # ------------------------------------------------------------------ LCD ---
 class Lcd(tk.Canvas):
@@ -418,9 +477,10 @@ class Lcd(tk.Canvas):
         self.artists: Dict[str, str] = {}  # "artist:0"... -> the name of that link
         t.on_change(lambda: (self._fit.clear(), self.redraw()))
         app.covers.listeners.append(lambda key, size: size == self.COVER and self.redraw())
-        from .player_quality import badge_tip  # 2.5: hovering the quality badge shows the bit rate and sample rate
+        from .player_quality import badge_tip, error_tip  # 2.5: the quality badge's tooltip (2.6: the error's)
 
         self.badge_tip = badge_tip(self)
+        self.error_tip = error_tip(self)  # 2.6 (1z): the whole sentence, and what a click opens
 
     def set_song(self, track: Optional[Track], error: str = "") -> None:
         self.track, self.error = track, error
@@ -475,9 +535,14 @@ class Lcd(tk.Canvas):
                                  fill=t.c("text"), font=t.f("lcd_title"))
         if has_album:
             self.geo["title"] = self.bbox(title)
-        if self.error:
-            self.create_text(mid, y0 + 30, text=fit_text(t.f("lcd_sub"), tr_text(self.error), width, self._fit),
-                             fill=t.c("error"), font=t.f("lcd_sub"))
+        if self.error:  # 2.6 (1z): one sentence (its cause alone when it does not fit); a click opens its log entry
+            font = t.f("lcd_sub")
+            shown = tr_text(self.error)
+            if font.measure(shown) > width:
+                shown = tr_text(playerror.cause_of(self.error))
+            err = self.create_text(mid, y0 + 30, text=fit_text(font, shown, width, self._fit),
+                                   fill=t.c("error"), font=font)
+            self.geo["error"] = self.bbox(err)
         else:  # "Artist, Artist — Album", the names apart, so each one can be clicked
             font = t.f("lcd_sub")
             pieces = artist_line(font, self.app.artists_of(trk), trk.display_album if has_album else None,
@@ -540,7 +605,7 @@ class Lcd(tk.Canvas):
         return min(max((x - a) / max(b - a, 1), 0.0), 1.0)
 
     def _link_at(self, x: float, y: float) -> Optional[str]:
-        return next((n for n in self.geo if (n in ("title", "album") or n.startswith("artist:"))
+        return next((n for n in self.geo if (n in ("title", "album", "error") or n.startswith("artist:"))
                      and self._hit(n, x, y)), None)
 
     def _hover_link(self, name: Optional[str]) -> None:
@@ -553,7 +618,7 @@ class Lcd(tk.Canvas):
         self.delete("underline")
         g = self.geo.get(self.hover or "")
         if g:
-            color = self.app.theme.c("text" if self.hover == "title" else "text2")
+            color = self.app.theme.c({"title": "text", "error": "error"}.get(self.hover or "", "text2"))
             self.create_line(g[0] + 1, g[3] - 1, g[2] - 1, g[3] - 1, fill=color, tags="underline")
 
     def _motion(self, e) -> None:
@@ -589,6 +654,8 @@ class Lcd(tk.Canvas):
             self._hover_link(None)
             if link.startswith("artist:"):
                 self.app.open_artist(self.artists[link])
+            elif link == "error":
+                self.app.show_playback_error()
             else:
                 self.app.open_album_of(self.track.path)
 
@@ -702,7 +769,8 @@ class UpNextPanel(tk.Frame):
 
 
 # ------------------------------------------------------------ the app ---
-class PlayerApp(TabsMixin, PlacesMixin, MoodsMixin, ForYouMixin, JacketMixin, AudioMixin, DspMixin, LayoutMixin):
+class PlayerApp(TabsMixin, PlacesMixin, MoodsMixin, ForYouMixin, JacketMixin, AudioMixin, DspMixin, LayoutMixin,
+                LogMixin, DeleteMixin):
     """The main window (custom tabs, 2.3: TabsMixin in player_tabs.py; where songs were
     played, 2.4: PlacesMixin in player_places.py; moods, 2.4: MoodsMixin in player_moods.py;
     ReplayGain and Playback info's controls, 2.5: AudioMixin in player_audio.py)."""
@@ -739,6 +807,7 @@ class PlayerApp(TabsMixin, PlacesMixin, MoodsMixin, ForYouMixin, JacketMixin, Au
         self.context_name = ""
         self.current: Optional[str] = None
         self.error = ""
+        self.error_entry = ""  # 2.6 (1z): the time of the error's log entry, which a click on it opens
         self.resume_pos = 0.0
         self.fail_streak = 0
         self._skip_job: Optional[str] = None
@@ -793,6 +862,8 @@ class PlayerApp(TabsMixin, PlacesMixin, MoodsMixin, ForYouMixin, JacketMixin, Au
         self.clipboard_reader: Optional[Callable[[], str]] = None  # the clipboard's text (tests set a fake)
         self._init_tabs()  # 2.3: the tabs folder, read before the sidebar is drawn
         self._init_layout()  # 2.5: a layout of your own (player_layout.py)
+        self._init_log()  # 2.6: Show Log… and Copy Diagnostic Information (player_log.py)
+        self._init_delete()  # 2.6: Delete Song… and Remove from Library (player_delete.py)
         self.last_sidebar_menu: Optional[tk.Menu] = None  # the sidebar's right-click menu shown last
         self._init_moods()  # 2.4: the moods analysed before, from library.sqlite
         self._build()
@@ -801,6 +872,7 @@ class PlayerApp(TabsMixin, PlacesMixin, MoodsMixin, ForYouMixin, JacketMixin, Au
         self._build_popups()
         root.protocol("WM_DELETE_WINDOW", self.quit)
         self._bind_keys()
+        self.pointer = PointerHider(self)  # 2.6 (1w): the pointer hides on Now Playing when the mouse rests
         self._mac_app_menu()
         try:
             self.set_tracks(self.lib.tracks())
@@ -999,6 +1071,8 @@ class PlayerApp(TabsMixin, PlacesMixin, MoodsMixin, ForYouMixin, JacketMixin, Au
             self.sidebar.select(side if side in Sidebar.PAGES else None)
         self.remember_page(name)  # 2.5: the page open last (a start page of the layout)
         self.bar.update_controls()
+        if getattr(self, "pointer", None) is not None:
+            self.pointer.tick()  # 2.6 (1w): never hidden on another page
 
     def _page_args(self) -> dict:
         p = self.pages.get(self.page_name)
@@ -1089,8 +1163,13 @@ class PlayerApp(TabsMixin, PlacesMixin, MoodsMixin, ForYouMixin, JacketMixin, Au
             self.show_page("nowplaying")
 
     def set_np_tab(self, tab: str) -> None:
-        """Now Playing's switch: Lyrics, Up Next or Details (kept for the session)."""
-        self.np_tab, self.lyrics_hidden = tab, False
+        """Now Playing's switch: Lyrics, Up Next or Details (kept for the session).  2.6 (1j):
+        Lyrics chosen again while it is chosen hides or shows the lyrics, as the Lyrics button
+        does; Up Next and Details always show their view."""
+        if tab == "lyrics" and self.np_tab == "lyrics" and self.page_name == "nowplaying":
+            self.lyrics_hidden = not self.lyrics_hidden
+        else:
+            self.np_tab, self.lyrics_hidden = tab, False
         p = self.pages.get("nowplaying")
         if isinstance(p, NowPlayingPage):
             p.tab_changed()
@@ -1342,8 +1421,14 @@ class PlayerApp(TabsMixin, PlacesMixin, MoodsMixin, ForYouMixin, JacketMixin, Au
 
     def get_lyrics(self, paths: List[str]):
         """Get lyrics (Now Playing, a song's menu): the lyrics window for these songs, which
-        starts downloading at once; Now Playing shows the lyrics when they are saved."""
+        starts downloading at once; Now Playing shows the lyrics when they are saved.  2.6
+        (1y): the songs of a scan's lyrics download wait for these (one LRCLIB worker)."""
         return self.qc.download_lyrics(paths, autostart=True)
+
+    def stop_scan_lyrics(self) -> None:
+        """The sidebar's × (2.6, 1y): stop downloading the lyrics of the scan; the scan goes on."""
+        self.qc.stop_scan_lyrics()
+        self.sidebar.set_lyrics(self.qc.lyrics_progress())
 
     def lyrics_changed(self, path: str) -> None:
         p = self.pages.get("nowplaying")
@@ -1468,6 +1553,12 @@ class PlayerApp(TabsMixin, PlacesMixin, MoodsMixin, ForYouMixin, JacketMixin, Au
             m.add_command(label=tr("Show in folder"), command=lambda: gui.reveal_in_file_manager(path))
         if path == self.current:
             m.add_command(label=tr("Playback Info…"), command=self.open_info)
+        # 2.6 (1ab): hide the song, or move it to the Recycle Bin / Trash
+        if not missing and path in self.by_path:
+            m.add_separator()
+            m.add_command(label=tr("Remove from Library"), command=lambda: self.remove_from_library([track]))
+        if not missing and os.path.lexists(path):
+            m.add_command(label=tr("Delete Song…"), command=lambda: self.delete_songs([track]))
         self._theme_menu(m)
         self.last_menu = m
         return m
@@ -1706,7 +1797,8 @@ class PlayerApp(TabsMixin, PlacesMixin, MoodsMixin, ForYouMixin, JacketMixin, Au
 
     def playlist_tracks(self, pid: str) -> List[Track]:
         p = self.state.playlist(pid)
-        return [self.by_path.get(x) or missing_track(x) for x in p["songs"]] if p else []
+        hidden = self.hidden_set  # 2.6: songs taken out with Remove from Library are left out
+        return [self.by_path.get(x) or missing_track(x) for x in p["songs"] if x not in hidden] if p else []
 
     def playlist_mosaic(self, p: dict) -> List[tuple]:
         """(album key, paths) of the covers of a playlist's picture: the albums of its
@@ -1942,7 +2034,7 @@ class PlayerApp(TabsMixin, PlacesMixin, MoodsMixin, ForYouMixin, JacketMixin, Au
     # ---- playback -------------------------------------------------------
     def play_list(self, tracks: List[Track], index: int = 0, name: str = "", shuffle: bool = False) -> None:
         """Play `tracks` (the list shown) from `index`; Shuffle starts a random song with
-        shuffle "Songs in this list" on."""
+        shuffle "Songs in this list" on, replacing any other shuffle mode chosen before."""
         chosen = tracks[min(max(index, 0), len(tracks) - 1)] if tracks else None
         tracks = [t for t in tracks if not getattr(t, "missing", False)]  # files that are gone are skipped
         if not tracks:
@@ -1950,8 +2042,8 @@ class PlayerApp(TabsMixin, PlacesMixin, MoodsMixin, ForYouMixin, JacketMixin, Au
         index = tracks.index(chosen) if chosen in tracks else 0
         paths = [t.path for t in tracks]
         if shuffle:
-            if self.state.shuffle == "off":
-                self.set_shuffle("songs", rebuild=False)
+            # 2.6 (1x): a page's Shuffle always means "Songs in this list", whatever mode was on
+            self.set_shuffle("songs", rebuild=False)
             index = random.randrange(len(paths))
         self.queue = PlayQueue(library=[t.song() for t in self.tracks] or [t.song() for t in tracks],
                                context=paths, shuffle=self.state.shuffle, repeat=self.state.repeat,
@@ -2173,8 +2265,9 @@ class PlayerApp(TabsMixin, PlacesMixin, MoodsMixin, ForYouMixin, JacketMixin, Au
                 self._play_path(nxt)
             else:
                 self._stopped()
-        elif kind == "error":
+        elif kind == "error":  # 2.6 (1z): a sentence, and the log entry with FFmpeg's whole output
             self.current, self.error = path, ev[2]
+            self.error_entry = ev[3] if len(ev) > 3 else ""
             self.fail_streak += 1
             self._song_changed()
             total = len(set(self.queue.order)) if self.queue else 1
@@ -2187,10 +2280,10 @@ class PlayerApp(TabsMixin, PlacesMixin, MoodsMixin, ForYouMixin, JacketMixin, Au
             return
         nxt = self.queue.next()
         if nxt:
-            err = self.error
+            err, entry = self.error, self.error_entry
             self._play_path(nxt)
             if not self.engine.active:
-                self.error = err
+                self.error, self.error_entry = err, entry
         else:
             self.resume_pos = 0.0
             self.bar.update_controls()
@@ -2483,6 +2576,8 @@ class PlayerApp(TabsMixin, PlacesMixin, MoodsMixin, ForYouMixin, JacketMixin, Au
                 self._listen_tick(pos)
             if self.page_name == "nowplaying":
                 self.pages["nowplaying"].update_position(pos)
+            self.pointer.tick()  # 2.6 (1w): hidden after 3 s of rest on Now Playing
+            self.sidebar.set_lyrics(self.qc.lyrics_progress())  # 2.6 (1y): the scan's lyrics, on every page
             if self.info_window is not None and time.monotonic() - self._info_time > 1.0:
                 self._info_time = time.monotonic()
                 if self.info_window.win.winfo_exists():
@@ -2514,6 +2609,8 @@ class PlayerApp(TabsMixin, PlacesMixin, MoodsMixin, ForYouMixin, JacketMixin, Au
                                                    i=f"{i + 1:,}", n=f"{n:,}"))
                 elif kind == "mb_done":
                     self._musicbrainz_done(rest[0])
+                elif kind == "deleted":  # 2.6: Delete Song… has moved the files
+                    self._deleted(*rest)
         except queue.Empty:
             pass
 
@@ -2601,10 +2698,12 @@ def main(argv=None) -> int:
               "On a server or over SSH use the command-line tool instead "
               "(realhires / realhires-cli).", file=sys.stderr)
         return 1
+    applog.start_app(settings_mod.load().output_device)  # 2.6 (12): the log, from the facts of this start on
+    applog.install_tk_hook(root)
     root.title(APP_NAME)
     root.geometry("1280x800")
     root.minsize(980, 620)
-    icon = os.path.join(os.path.dirname(os.path.abspath(__file__)), "assets", "icon.png")
+    icon = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "assets", "icon.png")
     try:
         root.iconphoto(True, tk.PhotoImage(file=icon))
     except (tk.TclError, OSError):

@@ -189,8 +189,17 @@ impl CoverArtClient {
         }
     }
 
-    /// The front cover of a release (JPEG, PNG...), or None when the archive has none.
+    /// The front cover of a release (JPEG, PNG...), or None when the archive has none
+    /// (2.6, 12: every failure goes into the log).
     pub fn front(&mut self, mbid: &str, thumb: bool) -> Result<Option<Vec<u8>>, CoverArtError> {
+        let got = self.ask(mbid, thumb);
+        if let Err(e @ (CoverArtError::Failed(_) | CoverArtError::Busy(_))) = &got {
+            crate::applog::error("coverart", &e.to_string());
+        }
+        got
+    }
+
+    fn ask(&mut self, mbid: &str, thumb: bool) -> Result<Option<Vec<u8>>, CoverArtError> {
         let url = front_url(mbid, thumb, Some(&self.server));
         let ua = musicbrainz::user_agent();
         let headers = [("User-Agent", ua.as_str()), ("Accept", "image/*")];

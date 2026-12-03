@@ -551,7 +551,8 @@ pub fn field_value(field: &str, t: &Track, ctx: &TabContext) -> FieldValue {
         "sample_rate" => Number(t.sample_rate as f64),
         "bit_rate" => Number(if t.bit_rate != 0 { crate::pyfmt::round_int(t.bit_rate as f64 / 1000.0) as f64 } else { 0.0 }),
         "duration" => Number(t.duration),
-        "added_days" => Number((ctx.now - t.mtime_ns as f64 / 1e9) / 86400.0),
+        // 2.6: from the date added, no longer the file's modification time
+        "added_days" => Number((ctx.now - crate::musiclib::added_of(t) as f64 / 1e9) / 86400.0),
         "lossless" => YesNo(!t.is_lossy),
         "liked" => YesNo(ctx.liked.contains(&t.path)),
         "disliked" => YesNo(ctx.disliked.contains(&t.path)),

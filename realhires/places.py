@@ -42,7 +42,7 @@ import urllib.parse
 from dataclasses import dataclass
 from typing import Callable, Dict, Iterable, List, Optional
 
-from . import PROJECT_URL, __version__
+from . import PROJECT_URL, __version__, applog
 
 DEFAULT_SERVER = "https://free.freeipapi.com/api/v1/json/"
 SERVICE_NAME = "FreeIPAPI"
@@ -250,6 +250,7 @@ class GeoClient:
             due = max(due, self._last_start + self.min_interval)
         self._wait(due - self.clock())
 
+    @applog.failures("location", PlaceError)  # 2.6 (12): every failure goes into the log
     def lookup(self) -> Place:
         """This computer's approximate place.  Raises PlaceError / PlaceStopped."""
         from .lyrics import _network_reason
@@ -286,6 +287,7 @@ class GeoClient:
                     raise PlaceError(f"{self.host} refused the request (HTTP {status}).")
                 problem = f"server error (HTTP {status})"
             if attempt < MAX_ATTEMPTS:
+                applog.warning("location", f"{problem}; trying again in {backoff:.1f} s")
                 self._wait(backoff)
                 backoff *= 2
         raise PlaceError(f"No answer from {self.host} after {MAX_ATTEMPTS} attempts ({problem}).")

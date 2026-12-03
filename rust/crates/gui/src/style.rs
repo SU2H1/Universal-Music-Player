@@ -248,19 +248,27 @@ pub fn small_button(ui: &mut Ui, label: &str, enabled: bool, on_surface: bool) -
 
 /// A flat button holding only an icon (the More button's "…"), in the text colour.
 pub fn flat_icon_button(ui: &mut Ui, icon: Icon, tip: &str) -> Response {
+    flat_icon_button_on(ui, icon, tip, true)
+}
+
+/// The same, greyed out and not clickable when `enabled` is false (2.6, 1p: Refresh); the
+/// tooltip shows either way.
+pub fn flat_icon_button_on(ui: &mut Ui, icon: Icon, tip: &str, enabled: bool) -> Response {
     let pal = pal(ui);
-    let (rect, resp) = ui.allocate_exact_size(vec2(34.0, 28.0), Sense::click());
-    resp.widget_info(|| WidgetInfo::labeled(Role::Button, true, tip));
+    let sense = if enabled { Sense::click() } else { Sense::hover() };
+    let (rect, resp) = ui.allocate_exact_size(vec2(34.0, 28.0), sense);
+    resp.widget_info(|| WidgetInfo::labeled(Role::Button, enabled, tip));
     if ui.is_rect_visible(rect) {
-        let fill = if resp.is_pointer_button_down_on() {
+        let fill = if enabled && resp.is_pointer_button_down_on() {
             mix(pal.lcd, pal.text, 0.14)
-        } else if resp.hovered() {
+        } else if enabled && resp.hovered() {
             mix(pal.lcd, pal.text, 0.07)
         } else {
             pal.lcd
         };
         ui.painter().rect_filled(rect, CornerRadius::same(7), fill);
-        icons::paint(ui.painter(), Rect::from_center_size(rect.center(), vec2(22.0, 22.0)), icon, pal.text);
+        let color = if enabled { pal.text } else { pal.disabled };
+        icons::paint(ui.painter(), Rect::from_center_size(rect.center(), vec2(22.0, 22.0)), icon, color);
     }
     resp.on_hover_text(tip)
 }

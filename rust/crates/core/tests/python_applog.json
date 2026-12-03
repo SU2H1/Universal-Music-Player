@@ -1,0 +1,1501 @@
+{
+ "constants": {
+  "keep_days": 14,
+  "max_total_bytes": 20971520,
+  "hidden": "[hidden]",
+  "levels": [
+   "ERROR",
+   "WARNING",
+   "INFO"
+  ],
+  "filters": [
+   "Errors",
+   "Warnings",
+   "Everything"
+  ],
+  "cont": "    ",
+  "max_entry_chars": 65536,
+  "head_chars": 16384,
+  "max_source": 32,
+  "max_shown": 2000,
+  "diagnostic_errors": 10,
+  "logs_env": "REALHIRES_LOGS",
+  "header_names": [
+   "api-key",
+   "apikey",
+   "authorization",
+   "cookie",
+   "proxy-authorization",
+   "set-cookie",
+   "x-api-key",
+   "x-auth-token"
+  ],
+  "secret_names": [
+   "access_token",
+   "api-key",
+   "api_key",
+   "apikey",
+   "auth",
+   "auth_token",
+   "authorization",
+   "client_secret",
+   "cookie",
+   "id_token",
+   "key",
+   "passwd",
+   "password",
+   "private_key",
+   "proxy-authorization",
+   "pwd",
+   "refresh_token",
+   "secret",
+   "session",
+   "sessionid",
+   "set-cookie",
+   "sig",
+   "signature",
+   "token",
+   "x-api-key",
+   "x-auth-token"
+  ]
+ },
+ "redact": [
+  {
+   "text": "",
+   "out": ""
+  },
+  {
+   "text": "nothing secret here",
+   "out": "nothing secret here"
+  },
+  {
+   "text": "GET https://lrclib.net/api/get?track_name=Song&artist_name=A failed",
+   "out": "GET https://lrclib.net/api/get?track_name=Song&artist_name=A failed"
+  },
+  {
+   "text": "GET https://x.example/api?api_key=abc123&q=1 failed",
+   "out": "GET https://x.example/api?api_key=[hidden]&q=1 failed"
+  },
+  {
+   "text": "?key=K1;token=T2,sig=S3 end",
+   "out": "?key=[hidden];token=[hidden],sig=[hidden] end"
+  },
+  {
+   "text": "KEY=Upper&Token=x",
+   "out": "KEY=[hidden]&Token=[hidden]"
+  },
+  {
+   "text": "Authorization: Bearer abc.def-ghi",
+   "out": "Authorization: [hidden]"
+  },
+  {
+   "text": "  authorization:   Basic dXNlcjpwYXNz\nnext line",
+   "out": "  authorization:   [hidden]\nnext line"
+  },
+  {
+   "text": "Proxy-Authorization: Negotiate xyz",
+   "out": "Proxy-Authorization: [hidden]"
+  },
+  {
+   "text": "X-Api-Key: 0123",
+   "out": "X-Api-Key: [hidden]"
+  },
+  {
+   "text": "Cookie: a=1; b=2\nSet-Cookie: c=3",
+   "out": "Cookie: [hidden]\nSet-Cookie: [hidden]"
+  },
+  {
+   "text": "{\"token\": \"abc\", \"x\": 1}",
+   "out": "{\"token\": \"[hidden]\", \"x\": 1}"
+  },
+  {
+   "text": "{'password': 'p w', 'user': 'me'}",
+   "out": "{'password': '[hidden]', 'user': 'me'}"
+  },
+  {
+   "text": "{\"api_key\":\"k\", \"token\": 12345, \"n\": 2}",
+   "out": "{\"api_key\":\"[hidden]\", \"token\": [hidden], \"n\": 2}"
+  },
+  {
+   "text": "\"secret\" : \"unterminated\nline two\"",
+   "out": "\"secret\" : \"[hidden]\nline two\""
+  },
+  {
+   "text": "password=hunter2 rest",
+   "out": "password=[hidden] rest"
+  },
+  {
+   "text": "passwd = spaced",
+   "out": "passwd = [hidden]"
+  },
+  {
+   "text": "pwd=",
+   "out": "pwd="
+  },
+  {
+   "text": "token=\"quoted value\"",
+   "out": "token=\"[hidden]\""
+  },
+  {
+   "text": "use Bearer abc.def now",
+   "out": "use Bearer [hidden] now"
+  },
+  {
+   "text": "Bearer",
+   "out": "Bearer"
+  },
+  {
+   "text": "bearer  two-spaces",
+   "out": "bearer  [hidden]"
+  },
+  {
+   "text": "Bearer\tno",
+   "out": "Bearer\tno"
+  },
+  {
+   "text": "https://user:pw@host/path",
+   "out": "https://[hidden]@host/path"
+  },
+  {
+   "text": "ftp://token@example.com",
+   "out": "ftp://[hidden]@example.com"
+  },
+  {
+   "text": "https://host/a@b",
+   "out": "https://host/a@b"
+  },
+  {
+   "text": "see https://@host",
+   "out": "see https://@host"
+  },
+  {
+   "text": "mailto:me@example.com",
+   "out": "mailto:me@example.com"
+  },
+  {
+   "text": "Unknown key: foo",
+   "out": "Unknown key: foo"
+  },
+  {
+   "text": "monkey=banana",
+   "out": "monkey=banana"
+  },
+  {
+   "text": "keys=1 key-id=2",
+   "out": "keys=1 key-id=2"
+  },
+  {
+   "text": "--api-key=abc --key abc",
+   "out": "--api-key=[hidden] --key abc"
+  },
+  {
+   "text": "x-api-key=v",
+   "out": "x-api-key=[hidden]"
+  },
+  {
+   "text": "session=s1 sessionid=s2 client_secret=c3 private_key=p4 id_token=i5 refresh_token=r6 access_token=a7",
+   "out": "session=[hidden] sessionid=[hidden] client_secret=[hidden] private_key=[hidden] id_token=[hidden] refresh_token=[hidden] access_token=[hidden]"
+  },
+  {
+   "text": "auth=a auth_token=b signature=c",
+   "out": "auth=[hidden] auth_token=[hidden] signature=[hidden]"
+  },
+  {
+   "text": "key==",
+   "out": "key=[hidden]"
+  },
+  {
+   "text": "key=[hidden]",
+   "out": "key=[hidden]"
+  },
+  {
+   "text": "Authorization: [hidden]",
+   "out": "Authorization: [hidden]"
+  },
+  {
+   "text": "日本語 token=値 キー",
+   "out": "日本語 token=[hidden] キー"
+  },
+  {
+   "text": "token=日本語の値 次",
+   "out": "token=[hidden] 次"
+  },
+  {
+   "text": "tab\ttoken=\tx",
+   "out": "tab\ttoken=\t[hidden]"
+  },
+  {
+   "text": "a=b&c=d",
+   "out": "a=b&c=d"
+  },
+  {
+   "text": "café key=été",
+   "out": "café key=[hidden]"
+  },
+  {
+   "text": "error: key: value (not a header)",
+   "out": "error: key: value (not a header)"
+  },
+  {
+   "text": "Api-Key: 42 and more",
+   "out": "Api-Key: [hidden]"
+  },
+  {
+   "text": "path?key=a)b",
+   "out": "path?key=[hidden])b"
+  },
+  {
+   "text": "x='key'=v",
+   "out": "x='key'=[hidden]"
+  }
+ ],
+ "clean": [
+  {
+   "text": "",
+   "out": ""
+  },
+  {
+   "text": "   ",
+   "out": ""
+  },
+  {
+   "text": "one line",
+   "out": "one line"
+  },
+  {
+   "text": "first\r\nsecond\rthird\n",
+   "out": "first\nsecond\nthird"
+  },
+  {
+   "text": "\n\n  leading and trailing  \n\t\n",
+   "out": "leading and trailing"
+  },
+  {
+   "text": "a\u0000b\u0007c\u001bde",
+   "out": "a�b�c�d�e"
+  },
+  {
+   "text": "tab\tkept",
+   "out": "tab\tkept"
+  },
+  {
+   "text": "lines\n\n\nwith blanks",
+   "out": "lines\n\n\nwith blanks"
+  },
+  {
+   "text": "token=abc\r\nnext",
+   "out": "token=[hidden]\nnext"
+  },
+  {
+   "text": "\u000bvertical\ffeed",
+   "out": "�vertical�feed"
+  },
+  {
+   "text": "日本語\nテキスト",
+   "out": "日本語\nテキスト"
+  },
+  {
+   "text": "trailing spaces on lines   \nsecond   ",
+   "out": "trailing spaces on lines   \nsecond"
+  },
+  {
+   "text": "next-line sep",
+   "out": "next-line sep"
+  },
+  {
+   "text": "",
+   "out": ""
+  },
+  {
+   "text": "nothing secret here",
+   "out": "nothing secret here"
+  },
+  {
+   "text": "GET https://lrclib.net/api/get?track_name=Song&artist_name=A failed",
+   "out": "GET https://lrclib.net/api/get?track_name=Song&artist_name=A failed"
+  },
+  {
+   "text": "GET https://x.example/api?api_key=abc123&q=1 failed",
+   "out": "GET https://x.example/api?api_key=[hidden]&q=1 failed"
+  },
+  {
+   "text": "?key=K1;token=T2,sig=S3 end",
+   "out": "?key=[hidden];token=[hidden],sig=[hidden] end"
+  },
+  {
+   "text": "KEY=Upper&Token=x",
+   "out": "KEY=[hidden]&Token=[hidden]"
+  },
+  {
+   "text": "Authorization: Bearer abc.def-ghi",
+   "out": "Authorization: [hidden]"
+  },
+  {
+   "text": "  authorization:   Basic dXNlcjpwYXNz\nnext line",
+   "out": "authorization:   [hidden]\nnext line"
+  },
+  {
+   "text": "Proxy-Authorization: Negotiate xyz",
+   "out": "Proxy-Authorization: [hidden]"
+  },
+  {
+   "text": "X-Api-Key: 0123",
+   "out": "X-Api-Key: [hidden]"
+  },
+  {
+   "text": "Cookie: a=1; b=2\nSet-Cookie: c=3",
+   "out": "Cookie: [hidden]\nSet-Cookie: [hidden]"
+  },
+  {
+   "text": "{\"token\": \"abc\", \"x\": 1}",
+   "out": "{\"token\": \"[hidden]\", \"x\": 1}"
+  },
+  {
+   "text": "{'password': 'p w', 'user': 'me'}",
+   "out": "{'password': '[hidden]', 'user': 'me'}"
+  },
+  {
+   "text": "{\"api_key\":\"k\", \"token\": 12345, \"n\": 2}",
+   "out": "{\"api_key\":\"[hidden]\", \"token\": [hidden], \"n\": 2}"
+  },
+  {
+   "text": "\"secret\" : \"unterminated\nline two\"",
+   "out": "\"secret\" : \"[hidden]\nline two\""
+  },
+  {
+   "text": "password=hunter2 rest",
+   "out": "password=[hidden] rest"
+  },
+  {
+   "text": "passwd = spaced",
+   "out": "passwd = [hidden]"
+  },
+  {
+   "text": "pwd=",
+   "out": "pwd="
+  },
+  {
+   "text": "token=\"quoted value\"",
+   "out": "token=\"[hidden]\""
+  },
+  {
+   "text": "use Bearer abc.def now",
+   "out": "use Bearer [hidden] now"
+  },
+  {
+   "text": "Bearer",
+   "out": "Bearer"
+  },
+  {
+   "text": "bearer  two-spaces",
+   "out": "bearer  [hidden]"
+  },
+  {
+   "text": "Bearer\tno",
+   "out": "Bearer\tno"
+  },
+  {
+   "text": "https://user:pw@host/path",
+   "out": "https://[hidden]@host/path"
+  },
+  {
+   "text": "ftp://token@example.com",
+   "out": "ftp://[hidden]@example.com"
+  },
+  {
+   "text": "https://host/a@b",
+   "out": "https://host/a@b"
+  },
+  {
+   "text": "see https://@host",
+   "out": "see https://@host"
+  },
+  {
+   "text": "mailto:me@example.com",
+   "out": "mailto:me@example.com"
+  },
+  {
+   "text": "Unknown key: foo",
+   "out": "Unknown key: foo"
+  },
+  {
+   "text": "monkey=banana",
+   "out": "monkey=banana"
+  },
+  {
+   "text": "keys=1 key-id=2",
+   "out": "keys=1 key-id=2"
+  },
+  {
+   "text": "--api-key=abc --key abc",
+   "out": "--api-key=[hidden] --key abc"
+  },
+  {
+   "text": "x-api-key=v",
+   "out": "x-api-key=[hidden]"
+  },
+  {
+   "text": "session=s1 sessionid=s2 client_secret=c3 private_key=p4 id_token=i5 refresh_token=r6 access_token=a7",
+   "out": "session=[hidden] sessionid=[hidden] client_secret=[hidden] private_key=[hidden] id_token=[hidden] refresh_token=[hidden] access_token=[hidden]"
+  },
+  {
+   "text": "auth=a auth_token=b signature=c",
+   "out": "auth=[hidden] auth_token=[hidden] signature=[hidden]"
+  },
+  {
+   "text": "key==",
+   "out": "key=[hidden]"
+  },
+  {
+   "text": "key=[hidden]",
+   "out": "key=[hidden]"
+  },
+  {
+   "text": "Authorization: [hidden]",
+   "out": "Authorization: [hidden]"
+  },
+  {
+   "text": "日本語 token=値 キー",
+   "out": "日本語 token=[hidden] キー"
+  },
+  {
+   "text": "token=日本語の値 次",
+   "out": "token=[hidden] 次"
+  },
+  {
+   "text": "tab\ttoken=\tx",
+   "out": "tab\ttoken=\t[hidden]"
+  },
+  {
+   "text": "a=b&c=d",
+   "out": "a=b&c=d"
+  },
+  {
+   "text": "café key=été",
+   "out": "café key=[hidden]"
+  },
+  {
+   "text": "error: key: value (not a header)",
+   "out": "error: key: value (not a header)"
+  },
+  {
+   "text": "Api-Key: 42 and more",
+   "out": "Api-Key: [hidden]"
+  },
+  {
+   "text": "path?key=a)b",
+   "out": "path?key=[hidden])b"
+  },
+  {
+   "text": "x='key'=v",
+   "out": "x='key'=[hidden]"
+  }
+ ],
+ "long": [
+  {
+   "text_sha1": "c470329cc624dc097102eb4fc87a0ecfdf013186",
+   "text_len": 70000,
+   "kind": 0,
+   "out_sha1": "c73beb7a5954d8c14bdb1cb61b74dc2a004da0fe",
+   "out_len": 65566,
+   "out_head": "xxxxxxxxxxxxxxxxxxxx",
+   "out_tail": "xxxxxxxxxxxxxxxxxxxx"
+  },
+  {
+   "text_sha1": "6bff3097c7c122f54f8e4dae97ae6a48c876231e",
+   "text_len": 80009,
+   "kind": 1,
+   "out_sha1": "2efdd3316e72a4d2c8aef627074773a1058c6123",
+   "out_len": 65567,
+   "out_head": "abc\nabc\nabc\nabc\nabc\n",
+   "out_tail": "c\nabc\ntoken=[hidden]"
+  },
+  {
+   "text_sha1": "3d3ecd6f43bd135632f777f624d10d38ff126c87",
+   "text_len": 65537,
+   "kind": 2,
+   "out_sha1": "93072a721dd3f0e3cc5c4dfe54df8f345b446bda",
+   "out_len": 65563,
+   "out_head": "éééééééééééééééééééé",
+   "out_tail": "éééééééééééééééééééé"
+  },
+  {
+   "text_sha1": "6d73b8c081f8e5239f1521a84c73dee30340aaec",
+   "text_len": 65536,
+   "kind": 3,
+   "out_sha1": "6d73b8c081f8e5239f1521a84c73dee30340aaec",
+   "out_len": 65536,
+   "out_head": "yyyyyyyyyyyyyyyyyyyy",
+   "out_tail": "yyyyyyyyyyyyyyyyyyyy"
+  }
+ ],
+ "sources": [
+  {
+   "source": "playback",
+   "out": "playback"
+  },
+  {
+   "source": "Scan",
+   "out": "scan"
+  },
+  {
+   "source": "Play Back!",
+   "out": "play-back"
+  },
+  {
+   "source": "",
+   "out": "app"
+  },
+  {
+   "source": "---",
+   "out": "app"
+  },
+  {
+   "source": "LRCLIB/api",
+   "out": "lrclib-api"
+  },
+  {
+   "source": "mood_analysis",
+   "out": "mood-analysis"
+  },
+  {
+   "source": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+   "out": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+  },
+  {
+   "source": "-x-",
+   "out": "x"
+  },
+  {
+   "source": "Ä",
+   "out": "app"
+  },
+  {
+   "source": "  space  ",
+   "out": "space"
+  },
+  {
+   "source": "ab-cccccccccccccccccccccccccccccccccccccccc",
+   "out": "ab-ccccccccccccccccccccccccccccc"
+  },
+  {
+   "source": "x9-Y8",
+   "out": "x9-y8"
+  }
+ ],
+ "format": [
+  {
+   "time": "2026-12-02 23:46:43.123",
+   "level": "ERROR",
+   "source": "playback",
+   "message": "FFmpeg could not decode this file:\n[flac @ 0x1] invalid sync code\nError while decoding stream #0:0",
+   "out": "2026-12-02 23:46:43.123 ERROR   playback: FFmpeg could not decode this file:\n    [flac @ 0x1] invalid sync code\n    Error while decoding stream #0:0\n"
+  },
+  {
+   "time": "2026-12-02 00:00:00.000",
+   "level": "WARNING",
+   "source": "lyrics",
+   "message": "lrclib.net is busy; trying again in 1.2 s",
+   "out": "2026-12-02 00:00:00.000 WARNING lyrics: lrclib.net is busy; trying again in 1.2 s\n"
+  },
+  {
+   "time": "2026-01-09 08:07:06.005",
+   "level": "INFO",
+   "source": "app",
+   "message": "Started X\nSystem: Linux\n\nFFmpeg: y",
+   "out": "2026-01-09 08:07:06.005 INFO    app: Started X\n    System: Linux\n    \n    FFmpeg: y\n"
+  },
+  {
+   "time": "2026-01-09 08:07:06.005",
+   "level": "DEBUG",
+   "source": "Weird Source",
+   "message": "unknown level",
+   "out": "2026-01-09 08:07:06.005 INFO    weird-source: unknown level\n"
+  },
+  {
+   "time": "2026-01-09 08:07:06.005",
+   "level": "ERROR",
+   "source": "scan",
+   "message": "",
+   "out": "2026-01-09 08:07:06.005 ERROR   scan:\n"
+  },
+  {
+   "time": "2026-01-09 08:07:06.005",
+   "level": "ERROR",
+   "source": "scan",
+   "message": "\nstarts on the second line",
+   "out": "2026-01-09 08:07:06.005 ERROR   scan: starts on the second line\n"
+  },
+  {
+   "time": "2026-01-09 08:07:06.005",
+   "level": "ERROR",
+   "source": "musicbrainz",
+   "message": "GET https://u:p@musicbrainz.org/ws/2/release?token=t",
+   "out": "2026-01-09 08:07:06.005 ERROR   musicbrainz: GET https://[hidden]@musicbrainz.org/ws/2/release?token=[hidden]\n"
+  },
+  {
+   "time": "2026-01-09 08:07:06.005",
+   "level": "INFO",
+   "source": "vst",
+   "message": "    indented first line\n    indented second",
+   "out": "2026-01-09 08:07:06.005 INFO    vst: indented first line\n        indented second\n"
+  }
+ ],
+ "parse": [
+  {
+   "text": "",
+   "entries": []
+  },
+  {
+   "text": "2026-12-02 23:46:43.123 ERROR   playback: one\n",
+   "entries": [
+    {
+     "time": "2026-12-02 23:46:43.123",
+     "level": "ERROR",
+     "source": "playback",
+     "message": "one",
+     "text": "2026-12-02 23:46:43.123 ERROR   playback: one"
+    }
+   ]
+  },
+  {
+   "text": "2026-12-02 23:46:43.123 ERROR   playback: one\n    two\n    \n    four\n2026-12-02 23:46:44.000 INFO    app: x\n",
+   "entries": [
+    {
+     "time": "2026-12-02 23:46:43.123",
+     "level": "ERROR",
+     "source": "playback",
+     "message": "one\ntwo\n\nfour",
+     "text": "2026-12-02 23:46:43.123 ERROR   playback: one\n    two\n    \n    four"
+    },
+    {
+     "time": "2026-12-02 23:46:44.000",
+     "level": "INFO",
+     "source": "app",
+     "message": "x",
+     "text": "2026-12-02 23:46:44.000 INFO    app: x"
+    }
+   ]
+  },
+  {
+   "text": "stray line before\n    stray continuation\n2026-12-02 23:46:43.123 WARNING lyrics: w\nnot indented\n",
+   "entries": [
+    {
+     "time": "2026-12-02 23:46:43.123",
+     "level": "WARNING",
+     "source": "lyrics",
+     "message": "w\nnot indented",
+     "text": "2026-12-02 23:46:43.123 WARNING lyrics: w\n    not indented"
+    }
+   ]
+  },
+  {
+   "text": "2026-12-02 23:46:43.123 ERROR   scan:\n    second only\n",
+   "entries": [
+    {
+     "time": "2026-12-02 23:46:43.123",
+     "level": "ERROR",
+     "source": "scan",
+     "message": "\nsecond only",
+     "text": "2026-12-02 23:46:43.123 ERROR   scan:\n    second only"
+    }
+   ]
+  },
+  {
+   "text": "2026-12-02 23:46:43.123 ERROR   scan:no space\r\n    crlf\r\n",
+   "entries": [
+    {
+     "time": "2026-12-02 23:46:43.123",
+     "level": "ERROR",
+     "source": "scan",
+     "message": "no space\ncrlf",
+     "text": "2026-12-02 23:46:43.123 ERROR   scan: no space\n    crlf"
+    }
+   ]
+  },
+  {
+   "text": "2026-12-02 23:46:43.123 INFO app: one space\n2026-12-02 23:46:43.123 ERROR  scan: two\n",
+   "entries": [
+    {
+     "time": "2026-12-02 23:46:43.123",
+     "level": "INFO",
+     "source": "app",
+     "message": "one space",
+     "text": "2026-12-02 23:46:43.123 INFO    app: one space"
+    },
+    {
+     "time": "2026-12-02 23:46:43.123",
+     "level": "ERROR",
+     "source": "scan",
+     "message": "two",
+     "text": "2026-12-02 23:46:43.123 ERROR   scan: two"
+    }
+   ]
+  },
+  {
+   "text": "2026-12-02 23:46:43.123 FATAL   app: unknown level\n2026-12-02 23:46:43.123 ERROR   Bad Source: x\n",
+   "entries": []
+  },
+  {
+   "text": "2026-12-02 23:46:43.12 ERROR   app: short stamp\n2026-12-02T23:46:43.123 ERROR   app: T\n",
+   "entries": []
+  },
+  {
+   "text": "2026-12-02 23:46:43.123 ERROR   app: no end of line",
+   "entries": [
+    {
+     "time": "2026-12-02 23:46:43.123",
+     "level": "ERROR",
+     "source": "app",
+     "message": "no end of line",
+     "text": "2026-12-02 23:46:43.123 ERROR   app: no end of line"
+    }
+   ]
+  },
+  {
+   "text": "2026-12-02 23:46:43.123 ERROR   app: a\n\n\n2026-12-02 23:46:43.124 ERROR   app: b",
+   "entries": [
+    {
+     "time": "2026-12-02 23:46:43.123",
+     "level": "ERROR",
+     "source": "app",
+     "message": "a\n\n",
+     "text": "2026-12-02 23:46:43.123 ERROR   app: a\n    \n    "
+    },
+    {
+     "time": "2026-12-02 23:46:43.124",
+     "level": "ERROR",
+     "source": "app",
+     "message": "b",
+     "text": "2026-12-02 23:46:43.124 ERROR   app: b"
+    }
+   ]
+  },
+  {
+   "text": "2026-12-02 23:46:43.123 ERROR   app: 日本語\n    テキスト\n",
+   "entries": [
+    {
+     "time": "2026-12-02 23:46:43.123",
+     "level": "ERROR",
+     "source": "app",
+     "message": "日本語\nテキスト",
+     "text": "2026-12-02 23:46:43.123 ERROR   app: 日本語\n    テキスト"
+    }
+   ]
+  },
+  {
+   "text": "2026-12-02 23:46:43.123 ERROR   : empty source\n2026-12-02 23:46:43.123 ERROR   app\n",
+   "entries": []
+  },
+  {
+   "text": "２０２６-12-02 23:46:43.123 ERROR   app: wide digits\n",
+   "entries": []
+  }
+ ],
+ "days": [
+  {
+   "name": "2026-12-02.log",
+   "day": "2026-12-02"
+  },
+  {
+   "name": "2026-02-30.log",
+   "day": null
+  },
+  {
+   "name": "2026-12-2.log",
+   "day": null
+  },
+  {
+   "name": "2026-12-02.txt",
+   "day": null
+  },
+  {
+   "name": "2026-12-02.log.bak",
+   "day": null
+  },
+  {
+   "name": "x.log",
+   "day": null
+  },
+  {
+   "name": "0000-01-01.log",
+   "day": null
+  },
+  {
+   "name": "9999-12-31.log",
+   "day": "9999-12-31"
+  },
+  {
+   "name": "2026-13-01.log",
+   "day": null
+  },
+  {
+   "name": "2024-02-29.log",
+   "day": "2024-02-29"
+  },
+  {
+   "name": "2023-02-29.log",
+   "day": null
+  },
+  {
+   "name": "２０２６-12-02.log",
+   "day": null
+  },
+  {
+   "name": "2026_12_02.log",
+   "day": null
+  },
+  {
+   "name": "",
+   "day": null
+  }
+ ],
+ "file_names": [
+  {
+   "day": "2026-12-02",
+   "name": "2026-12-02.log"
+  },
+  {
+   "day": "0001-01-01",
+   "name": "0001-01-01.log"
+  },
+  {
+   "day": "2026-01-09",
+   "name": "2026-01-09.log"
+  }
+ ],
+ "remove": [
+  {
+   "files": [
+    [
+     "2026-11-18.log",
+     1
+    ],
+    [
+     "2026-11-19.log",
+     1
+    ],
+    [
+     "x.txt",
+     5
+    ],
+    [
+     "2026-12-02.log",
+     3
+    ]
+   ],
+   "today": "2026-12-02",
+   "out": [
+    "2026-11-18.log"
+   ]
+  },
+  {
+   "files": [
+    [
+     "2026-12-01.log",
+     8388608
+    ],
+    [
+     "2026-11-30.log",
+     8388608
+    ],
+    [
+     "2026-11-29.log",
+     8388608
+    ],
+    [
+     "2026-12-02.log",
+     10
+    ]
+   ],
+   "today": "2026-12-02",
+   "out": [
+    "2026-11-29.log"
+   ]
+  },
+  {
+   "files": [
+    [
+     "2026-12-02.log",
+     26214400
+    ],
+    [
+     "2026-12-01.log",
+     1
+    ]
+   ],
+   "today": "2026-12-02",
+   "out": [
+    "2026-12-01.log"
+   ]
+  },
+  {
+   "files": [
+    [
+     "2026-12-03.log",
+     31457280
+    ],
+    [
+     "2026-12-01.log",
+     1
+    ]
+   ],
+   "today": "2026-12-02",
+   "out": [
+    "2026-12-01.log"
+   ]
+  },
+  {
+   "files": [],
+   "today": "2026-12-02",
+   "out": []
+  },
+  {
+   "files": [
+    [
+     "notes.txt",
+     103809024
+    ]
+   ],
+   "today": "2026-12-02",
+   "out": []
+  },
+  {
+   "files": [
+    [
+     "2025-01-01.log",
+     1
+    ],
+    [
+     "2027-01-01.log",
+     1
+    ]
+   ],
+   "today": "2026-12-02",
+   "out": [
+    "2025-01-01.log"
+   ]
+  },
+  {
+   "files": [
+    [
+     "2026-12-01.log",
+     8388608
+    ],
+    [
+     "2026-11-30.log",
+     8388608
+    ],
+    [
+     "2026-12-02.log",
+     8388608
+    ]
+   ],
+   "today": "2026-12-02",
+   "out": [
+    "2026-11-30.log"
+   ]
+  },
+  {
+   "files": [
+    [
+     "2026-12-01.log",
+     10485760
+    ],
+    [
+     "2026-11-30.log",
+     10485760
+    ]
+   ],
+   "today": "2026-12-02",
+   "out": []
+  },
+  {
+   "files": [
+    [
+     "2026-12-01.log",
+     10485760
+    ],
+    [
+     "2026-11-30.log",
+     10485761
+    ]
+   ],
+   "today": "2026-12-02",
+   "out": [
+    "2026-11-30.log"
+   ]
+  }
+ ],
+ "stamps": [
+  {
+   "parts": [
+    2026,
+    12,
+    2,
+    23,
+    46,
+    43,
+    123456
+   ],
+   "out": "2026-12-02 23:46:43.123"
+  },
+  {
+   "parts": [
+    2026,
+    1,
+    9,
+    8,
+    7,
+    6,
+    5999
+   ],
+   "out": "2026-01-09 08:07:06.005"
+  },
+  {
+   "parts": [
+    1999,
+    12,
+    31,
+    23,
+    59,
+    59,
+    999999
+   ],
+   "out": "1999-12-31 23:59:59.999"
+  },
+  {
+   "parts": [
+    2026,
+    6,
+    1,
+    0,
+    0,
+    0,
+    0
+   ],
+   "out": "2026-06-01 00:00:00.000"
+  }
+ ],
+ "shown": [
+  {
+   "choice": "Errors",
+   "levels": [
+    "ERROR"
+   ],
+   "text": "2026-12-02 10:00:02.000 ERROR   playback: failed\n    FFmpeg said so\n"
+  },
+  {
+   "choice": "Warnings",
+   "levels": [
+    "WARNING",
+    "ERROR"
+   ],
+   "text": "2026-12-02 10:00:01.000 WARNING lyrics: busy\n2026-12-02 10:00:02.000 ERROR   playback: failed\n    FFmpeg said so\n"
+  },
+  {
+   "choice": "Everything",
+   "levels": [
+    "INFO",
+    "WARNING",
+    "ERROR"
+   ],
+   "text": "2026-12-02 10:00:00.000 INFO    app: started\n2026-12-02 10:00:01.000 WARNING lyrics: busy\n2026-12-02 10:00:02.000 ERROR   playback: failed\n    FFmpeg said so\n"
+  },
+  {
+   "choice": "Other",
+   "levels": [
+    "INFO",
+    "WARNING",
+    "ERROR"
+   ],
+   "text": "2026-12-02 10:00:00.000 INFO    app: started\n2026-12-02 10:00:01.000 WARNING lyrics: busy\n2026-12-02 10:00:02.000 ERROR   playback: failed\n    FFmpeg said so\n"
+  }
+ ],
+ "startup": [
+  {
+   "app": "Universal Music Player 2.6.0 (Rust version)",
+   "system": "Linux 6.8 (x86_64)",
+   "ffmpeg": "ffmpeg version 7.1 (/usr/bin/ffmpeg)",
+   "device": "",
+   "out": "Started Universal Music Player 2.6.0 (Rust version)\nSystem: Linux 6.8 (x86_64)\nFFmpeg: ffmpeg version 7.1 (/usr/bin/ffmpeg)\nSound output: System default"
+  },
+  {
+   "app": "X 1 (Python version)",
+   "system": "macOS 14.5 (arm64)",
+   "ffmpeg": "not working",
+   "device": "USB DAC",
+   "out": "Started X 1 (Python version)\nSystem: macOS 14.5 (arm64)\nFFmpeg: not working\nSound output: USB DAC"
+  },
+  {
+   "app": "Real-Hi-Res command line 2.6.0 (Rust version)",
+   "system": "Windows 10.0.22631 (AMD64)",
+   "ffmpeg": "ffmpeg version n7.1",
+   "device": null,
+   "out": "Started Real-Hi-Res command line 2.6.0 (Rust version)\nSystem: Windows 10.0.22631 (AMD64)\nFFmpeg: ffmpeg version n7.1"
+  }
+ ],
+ "diagnostics": [
+  {
+   "app": "A 1 (Rust version)",
+   "system": "Linux",
+   "ffmpeg": "ffmpeg 7",
+   "device": "",
+   "folder": "/tmp/logs",
+   "errors": [
+    {
+     "time": "2026-12-02 10:00:02.000",
+     "level": "ERROR",
+     "source": "playback",
+     "message": "failed\nFFmpeg said so",
+     "text": "2026-12-02 10:00:02.000 ERROR   playback: failed\n    FFmpeg said so"
+    }
+   ],
+   "out": "A 1 (Rust version)\nSystem: Linux\nFFmpeg: ffmpeg 7\nSound output: System default\nLog folder: /tmp/logs\n\nLast errors (1, the newest last):\n2026-12-02 10:00:02.000 ERROR   playback: failed\n    FFmpeg said so\n"
+  },
+  {
+   "app": "A 1 (Python version)",
+   "system": "Windows",
+   "ffmpeg": "n7",
+   "device": "Speakers",
+   "folder": "C:\\Users\\me\\AppData\\Local\\RealHiRes\\logs",
+   "errors": [],
+   "out": "A 1 (Python version)\nSystem: Windows\nFFmpeg: n7\nSound output: Speakers\nLog folder: C:\\Users\\me\\AppData\\Local\\RealHiRes\\logs\n\nLast errors: none in the last 14 days.\n"
+  }
+ ],
+ "app_line": {
+  "version": "2.6.0",
+  "flavour": "Rust version",
+  "out": "Universal Music Player 2.6.0 (Rust version)"
+ },
+ "os_release": [
+  {
+   "text": "NAME=\"Ubuntu\"\nPRETTY_NAME=\"Ubuntu 24.04 LTS\"\n",
+   "out": "Ubuntu 24.04 LTS"
+  },
+  {
+   "text": "PRETTY_NAME='AlmaLinux 8.10 (Cerulean Leopard)'",
+   "out": "AlmaLinux 8.10 (Cerulean Leopard)"
+  },
+  {
+   "text": "PRETTY_NAME=Debian\n",
+   "out": "Debian"
+  },
+  {
+   "text": "NAME=x\n",
+   "out": ""
+  },
+  {
+   "text": "",
+   "out": ""
+  },
+  {
+   "text": "PRETTY_NAME=\"unbalanced\n",
+   "out": "\"unbalanced"
+  },
+  {
+   "text": "PRETTY_NAME=\"\"\nPRETTY_NAME=\"second\"",
+   "out": ""
+  },
+  {
+   "text": " PRETTY_NAME=\"indented\"",
+   "out": ""
+  }
+ ],
+ "find": [
+  {
+   "entries": [
+    {
+     "time": "2026-12-02 10:00:00.000",
+     "level": "INFO",
+     "source": "app",
+     "message": "started",
+     "text": "2026-12-02 10:00:00.000 INFO    app: started"
+    },
+    {
+     "time": "2026-12-02 10:00:02.000",
+     "level": "ERROR",
+     "source": "playback",
+     "message": "/a.flac: failed",
+     "text": "2026-12-02 10:00:02.000 ERROR   playback: /a.flac: failed"
+    },
+    {
+     "time": "2026-12-02 10:00:02.000",
+     "level": "ERROR",
+     "source": "scan",
+     "message": "/a.flac: failed",
+     "text": "2026-12-02 10:00:02.000 ERROR   scan: /a.flac: failed"
+    },
+    {
+     "time": "2026-12-02 10:00:02.000",
+     "level": "ERROR",
+     "source": "playback",
+     "message": "/b.flac: x\nFFmpeg said:\n[flac] invalid sync code",
+     "text": "2026-12-02 10:00:02.000 ERROR   playback: /b.flac: x\n    FFmpeg said:\n    [flac] invalid sync code"
+    },
+    {
+     "time": "2026-12-02 10:00:03.500",
+     "level": "WARNING",
+     "source": "playback",
+     "message": "chain",
+     "text": "2026-12-02 10:00:03.500 WARNING playback: chain"
+    }
+   ],
+   "time": "2026-12-02 10:00:02.000",
+   "source": "playback",
+   "out": 3
+  },
+  {
+   "entries": [
+    {
+     "time": "2026-12-02 10:00:00.000",
+     "level": "INFO",
+     "source": "app",
+     "message": "started",
+     "text": "2026-12-02 10:00:00.000 INFO    app: started"
+    },
+    {
+     "time": "2026-12-02 10:00:02.000",
+     "level": "ERROR",
+     "source": "playback",
+     "message": "/a.flac: failed",
+     "text": "2026-12-02 10:00:02.000 ERROR   playback: /a.flac: failed"
+    },
+    {
+     "time": "2026-12-02 10:00:02.000",
+     "level": "ERROR",
+     "source": "scan",
+     "message": "/a.flac: failed",
+     "text": "2026-12-02 10:00:02.000 ERROR   scan: /a.flac: failed"
+    },
+    {
+     "time": "2026-12-02 10:00:02.000",
+     "level": "ERROR",
+     "source": "playback",
+     "message": "/b.flac: x\nFFmpeg said:\n[flac] invalid sync code",
+     "text": "2026-12-02 10:00:02.000 ERROR   playback: /b.flac: x\n    FFmpeg said:\n    [flac] invalid sync code"
+    },
+    {
+     "time": "2026-12-02 10:00:03.500",
+     "level": "WARNING",
+     "source": "playback",
+     "message": "chain",
+     "text": "2026-12-02 10:00:03.500 WARNING playback: chain"
+    }
+   ],
+   "time": "2026-12-02 10:00:02.000",
+   "source": "scan",
+   "out": 2
+  },
+  {
+   "entries": [
+    {
+     "time": "2026-12-02 10:00:00.000",
+     "level": "INFO",
+     "source": "app",
+     "message": "started",
+     "text": "2026-12-02 10:00:00.000 INFO    app: started"
+    },
+    {
+     "time": "2026-12-02 10:00:02.000",
+     "level": "ERROR",
+     "source": "playback",
+     "message": "/a.flac: failed",
+     "text": "2026-12-02 10:00:02.000 ERROR   playback: /a.flac: failed"
+    },
+    {
+     "time": "2026-12-02 10:00:02.000",
+     "level": "ERROR",
+     "source": "scan",
+     "message": "/a.flac: failed",
+     "text": "2026-12-02 10:00:02.000 ERROR   scan: /a.flac: failed"
+    },
+    {
+     "time": "2026-12-02 10:00:02.000",
+     "level": "ERROR",
+     "source": "playback",
+     "message": "/b.flac: x\nFFmpeg said:\n[flac] invalid sync code",
+     "text": "2026-12-02 10:00:02.000 ERROR   playback: /b.flac: x\n    FFmpeg said:\n    [flac] invalid sync code"
+    },
+    {
+     "time": "2026-12-02 10:00:03.500",
+     "level": "WARNING",
+     "source": "playback",
+     "message": "chain",
+     "text": "2026-12-02 10:00:03.500 WARNING playback: chain"
+    }
+   ],
+   "time": "2026-12-02 10:00:00.000",
+   "source": "app",
+   "out": 0
+  },
+  {
+   "entries": [
+    {
+     "time": "2026-12-02 10:00:00.000",
+     "level": "INFO",
+     "source": "app",
+     "message": "started",
+     "text": "2026-12-02 10:00:00.000 INFO    app: started"
+    },
+    {
+     "time": "2026-12-02 10:00:02.000",
+     "level": "ERROR",
+     "source": "playback",
+     "message": "/a.flac: failed",
+     "text": "2026-12-02 10:00:02.000 ERROR   playback: /a.flac: failed"
+    },
+    {
+     "time": "2026-12-02 10:00:02.000",
+     "level": "ERROR",
+     "source": "scan",
+     "message": "/a.flac: failed",
+     "text": "2026-12-02 10:00:02.000 ERROR   scan: /a.flac: failed"
+    },
+    {
+     "time": "2026-12-02 10:00:02.000",
+     "level": "ERROR",
+     "source": "playback",
+     "message": "/b.flac: x\nFFmpeg said:\n[flac] invalid sync code",
+     "text": "2026-12-02 10:00:02.000 ERROR   playback: /b.flac: x\n    FFmpeg said:\n    [flac] invalid sync code"
+    },
+    {
+     "time": "2026-12-02 10:00:03.500",
+     "level": "WARNING",
+     "source": "playback",
+     "message": "chain",
+     "text": "2026-12-02 10:00:03.500 WARNING playback: chain"
+    }
+   ],
+   "time": "2026-12-02 10:00:03.500",
+   "source": "playback",
+   "out": 4
+  },
+  {
+   "entries": [
+    {
+     "time": "2026-12-02 10:00:00.000",
+     "level": "INFO",
+     "source": "app",
+     "message": "started",
+     "text": "2026-12-02 10:00:00.000 INFO    app: started"
+    },
+    {
+     "time": "2026-12-02 10:00:02.000",
+     "level": "ERROR",
+     "source": "playback",
+     "message": "/a.flac: failed",
+     "text": "2026-12-02 10:00:02.000 ERROR   playback: /a.flac: failed"
+    },
+    {
+     "time": "2026-12-02 10:00:02.000",
+     "level": "ERROR",
+     "source": "scan",
+     "message": "/a.flac: failed",
+     "text": "2026-12-02 10:00:02.000 ERROR   scan: /a.flac: failed"
+    },
+    {
+     "time": "2026-12-02 10:00:02.000",
+     "level": "ERROR",
+     "source": "playback",
+     "message": "/b.flac: x\nFFmpeg said:\n[flac] invalid sync code",
+     "text": "2026-12-02 10:00:02.000 ERROR   playback: /b.flac: x\n    FFmpeg said:\n    [flac] invalid sync code"
+    },
+    {
+     "time": "2026-12-02 10:00:03.500",
+     "level": "WARNING",
+     "source": "playback",
+     "message": "chain",
+     "text": "2026-12-02 10:00:03.500 WARNING playback: chain"
+    }
+   ],
+   "time": "2026-12-02 10:00:01.000",
+   "source": "playback",
+   "out": null
+  },
+  {
+   "entries": [
+    {
+     "time": "2026-12-02 10:00:00.000",
+     "level": "INFO",
+     "source": "app",
+     "message": "started",
+     "text": "2026-12-02 10:00:00.000 INFO    app: started"
+    },
+    {
+     "time": "2026-12-02 10:00:02.000",
+     "level": "ERROR",
+     "source": "playback",
+     "message": "/a.flac: failed",
+     "text": "2026-12-02 10:00:02.000 ERROR   playback: /a.flac: failed"
+    },
+    {
+     "time": "2026-12-02 10:00:02.000",
+     "level": "ERROR",
+     "source": "scan",
+     "message": "/a.flac: failed",
+     "text": "2026-12-02 10:00:02.000 ERROR   scan: /a.flac: failed"
+    },
+    {
+     "time": "2026-12-02 10:00:02.000",
+     "level": "ERROR",
+     "source": "playback",
+     "message": "/b.flac: x\nFFmpeg said:\n[flac] invalid sync code",
+     "text": "2026-12-02 10:00:02.000 ERROR   playback: /b.flac: x\n    FFmpeg said:\n    [flac] invalid sync code"
+    },
+    {
+     "time": "2026-12-02 10:00:03.500",
+     "level": "WARNING",
+     "source": "playback",
+     "message": "chain",
+     "text": "2026-12-02 10:00:03.500 WARNING playback: chain"
+    }
+   ],
+   "time": "",
+   "source": "playback",
+   "out": null
+  },
+  {
+   "entries": [
+    {
+     "time": "2026-12-02 10:00:00.000",
+     "level": "INFO",
+     "source": "app",
+     "message": "started",
+     "text": "2026-12-02 10:00:00.000 INFO    app: started"
+    },
+    {
+     "time": "2026-12-02 10:00:02.000",
+     "level": "ERROR",
+     "source": "playback",
+     "message": "/a.flac: failed",
+     "text": "2026-12-02 10:00:02.000 ERROR   playback: /a.flac: failed"
+    },
+    {
+     "time": "2026-12-02 10:00:02.000",
+     "level": "ERROR",
+     "source": "scan",
+     "message": "/a.flac: failed",
+     "text": "2026-12-02 10:00:02.000 ERROR   scan: /a.flac: failed"
+    },
+    {
+     "time": "2026-12-02 10:00:02.000",
+     "level": "ERROR",
+     "source": "playback",
+     "message": "/b.flac: x\nFFmpeg said:\n[flac] invalid sync code",
+     "text": "2026-12-02 10:00:02.000 ERROR   playback: /b.flac: x\n    FFmpeg said:\n    [flac] invalid sync code"
+    },
+    {
+     "time": "2026-12-02 10:00:03.500",
+     "level": "WARNING",
+     "source": "playback",
+     "message": "chain",
+     "text": "2026-12-02 10:00:03.500 WARNING playback: chain"
+    }
+   ],
+   "time": "2026-12-02 10:00:02.000",
+   "source": "",
+   "out": null
+  }
+ ]
+}

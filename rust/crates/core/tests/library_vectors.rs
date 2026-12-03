@@ -75,3 +75,37 @@ fn preset_match_ignores_the_on_switch_as_in_python() {
         assert_eq!(st.matching_eq_preset(), text(m.get("match").unwrap()));
     }
 }
+
+/// 2.6 (1aa): the date a song came into the library (the migration rule and a new song's
+/// date) and Recently Added's order, against Python's answers.
+#[test]
+fn date_added_and_recently_added_match_python() {
+    let data = load("python_library.json");
+    assert_eq!(data.get("library_version").unwrap().as_i64(), Some(musiclib::LIBRARY_VERSION));
+    assert_eq!(data.get("reread_below").unwrap().as_i64(), Some(musiclib::REREAD_BELOW));
+    let cases = data.get("date_added").unwrap().as_array().unwrap();
+    assert!(cases.len() >= 18);
+    for c in cases {
+        let n = |k: &str| c.get(k).unwrap().as_i64().unwrap();
+        let from_file = c.get("from_file").unwrap().as_bool().unwrap();
+        assert_eq!(musiclib::date_added(n("created"), n("mtime"), n("now"), from_file), n("added"), "{c:?}");
+    }
+    let r = data.get("recently_added").unwrap();
+    let tracks: Vec<Track> =
+        r.get("tracks").unwrap().as_array().unwrap().iter().map(|t| Track::from_json(t).unwrap()).collect();
+    let ints = |k: &str| -> Vec<i64> {
+        r.get(k).unwrap().as_array().unwrap().iter().map(|v| v.as_i64().unwrap()).collect()
+    };
+    let texts = |k: &str| -> Vec<String> { r.get(k).unwrap().as_array().unwrap().iter().map(text).collect() };
+    assert_eq!(tracks.iter().map(musiclib::added_of).collect::<Vec<_>>(), ints("added_of"));
+    let albums = musiclib::albums(&tracks);
+    assert_eq!(albums.iter().map(|a| a.key.clone()).collect::<Vec<_>>(), texts("albums"));
+    assert_eq!(albums.iter().map(musiclib::album_added).collect::<Vec<_>>(), ints("album_added"));
+    let order: Vec<String> = musiclib::recently_added(&albums).into_iter().map(|i| albums[i].key.clone()).collect();
+    assert_eq!(order, texts("recent"));
+    // the index's `data` of a track carries the date added, the same text as Python's
+    let style = json::Style { indent: None, compact: false, ensure_ascii: false, sort_keys: true };
+    for (t, want) in tracks.iter().zip(texts("data")) {
+        assert_eq!(json::dumps(&t.to_json(), style), want);
+    }
+}

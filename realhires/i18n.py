@@ -2,7 +2,7 @@
 
 Every text the apps show is written in English in the code and passed through
 ``tr()``, which looks it up in the catalog of the chosen language
-(``realhires/assets/lang/<code>.json``).  The Rust app reads the same catalog
+(``assets/lang/<code>.json``).  The Rust app reads the same catalog
 file (``rust/crates/core/src/i18n.rs`` includes it), so both apps say the same
 thing in both languages.  A text missing from the catalog is shown in English.
 
@@ -54,7 +54,7 @@ _catalogs: Dict[str, "Catalog"] = {}
 
 def lang_dir() -> str:
     """The folder of the catalog files (inside the package, also when frozen)."""
-    return os.path.join(os.path.dirname(os.path.abspath(__file__)), "assets", "lang")
+    return os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "assets", "lang")
 
 
 def catalog_path(code: str) -> str:

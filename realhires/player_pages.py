@@ -127,10 +127,11 @@ def track_value(t: Track, key: str) -> str:
         return format_label(t)
     if key == "bit_rate":
         return f"{round(t.bit_rate / 1000):,} kbps" if t.bit_rate else ""
-    if key == "added":
-        if not t.mtime_ns:
+    if key == "added":  # 2.6: the date the song came into the library (musiclib.added_of)
+        added = musiclib.added_of(t)
+        if not added:
             return ""
-        lt = time.localtime(t.mtime_ns / 1e9)
+        lt = time.localtime(added / 1e9)
         return tr_text(stats.day_label(f"{lt.tm_year:04d}-{lt.tm_mon:02d}-{lt.tm_mday:02d}"))
     if key == "file":
         return os.path.basename(t.path)
@@ -154,7 +155,7 @@ def track_sort(t: Track, key: str):
     if key == "bit_rate":
         return (t.bit_rate, title, t.path)
     if key == "added":
-        return (t.mtime_ns, title, t.path)
+        return (musiclib.added_of(t), title, t.path)
     if key == "bpm":  # 2.4: songs not analysed yet first
         return (moods.sort_bpm(getattr(t, "mood", None)), title, t.path)
     return (track_value(t, key).casefold(), title, t.path)
@@ -297,6 +298,9 @@ def song_table(page: Page, parent, columns=None, value=None, extra_menu=None, so
     kw.setdefault("label_of", lambda r: app.label_of("song", r.path))  # 2.3: the colour label's dot
     kw.setdefault("cell_color", lambda r, key: track_color(page.theme, r, key))
     kw.setdefault("row_height", app.row_height())  # 2.5: comfortable or compact rows (the layout)
+    # 2.6 (1ab): the Delete key asks to delete the song chosen (folder rows and missing songs never)
+    kw.setdefault("on_delete", lambda i: app.delete_songs([table.rows[i]]) if 0 <= i < len(table.rows)
+                  and isinstance(table.rows[i], Track) else None)
     table = SongList(parent, page.theme, columns or SONG_COLUMNS, value or track_value, sort_value or track_sort,
                      on_heart=lambda r: app.toggle_like(r.path), is_liked=lambda r: app.is_liked(r.path),
                      is_current=lambda r: r.path == app.current, on_context=context,
@@ -395,6 +399,11 @@ def album_menu(app, album: dict) -> tk.Menu:
     m.add_command(label=tr("Tag Tools…"), command=lambda: app.tag_tools(album["tracks"], name))  # 2.5
     m.add_separator()
     app.add_label_menu(m, "album", album["key"])  # 2.3
+    # 2.6 (1ab): hide the album's songs, or move them to the Recycle Bin / Trash
+    m.add_separator()
+    m.add_command(label=tr("Remove from Library"), command=lambda: app.remove_album_from_library(album))
+    m.add_command(label=tr("Delete Album…"), command=lambda: app.delete_album(album),
+                  state="normal" if first else "disabled")
     app.theme_menu(m)
     app.last_menu = m
     return m
@@ -434,8 +443,8 @@ class AlbumsPage(Page):
 
     def refresh(self) -> None:
         albums = list(self.app.albums)
-        if self.recent:
-            albums.sort(key=lambda a: max((tr.mtime_ns for tr in a["tracks"]), default=0), reverse=True)
+        if self.recent:  # 2.6: by the date added
+            albums = musiclib.recently_added(albums)
         self.albums = albums
         n = len(albums)
         self.sub.configure(text=plural(n, "album") if n else "")
@@ -1357,7 +1366,7 @@ class Segmented(tk.Canvas):
     def _hov(self, key: Optional[str]) -> None:
         if key != self.hover:
             self.hover = key
-            self.configure(cursor="hand2" if key and key != self.value else "")
+            self.configure(cursor="hand2" if key else "")
             self.redraw()
 
     def _click(self, e) -> None:
@@ -1366,7 +1375,8 @@ class Segmented(tk.Canvas):
             self.choose(key)
 
     def choose(self, key: str) -> None:
-        self.set(key)
+        """A click: the command hears it even when `key` is chosen already (2.6, 1j: Lyrics
+        again hides or shows the lyrics), and the page sets what is drawn chosen."""
         self.command(key)
 
     def set(self, key: str) -> None:
@@ -1423,6 +1433,10 @@ class LyricsView(tk.Canvas):
         self.away = False      # the user scrolled the current line out of view
         self.followed = -2     # the line scrolled to last (-2: none yet)
         self.wide = False      # Lyrics only (2.3): the lines centred across the whole page
+        # 2.6 (1j): where the current line's middle is kept, in this canvas's pixels (None: a
+        # third from the top); Now Playing sets it to the height of the cover's centre
+        self.mid_of: Optional[Callable[[], Optional[float]]] = None
+        self.mid = 0.0         # the height used by the last layout()
         self._anim: Optional[str] = None
         self.bind("<Configure>", lambda e: self.layout())
         self.bind("<Button-1>", self._click)
@@ -1456,6 +1470,12 @@ class LyricsView(tk.Canvas):
             return
         width = max(100, W - 2 * self.PAD)
         y = self.PAD / 2
+        self.mid = self.line_mid()
+        if self.kind == lyrics_mod.SYNCED and self.entries:
+            # the first line starts level with the cover's centre: before the song reaches it the
+            # lines sit lower, and the scroll keeps each current line there (2.6, 1j)
+            first = t.f("lyrics_b").metrics("linespace")
+            y = max(y, self.mid - first / 2)
         # Lyrics only (2.3): each line centred on the page
         x, anchor, justify = (W / 2, "n", "center") if self.wide else (self.PAD, "nw", "left")
         if self.kind == lyrics_mod.SYNCED:
@@ -1480,7 +1500,7 @@ class LyricsView(tk.Canvas):
                                     justify=justify)
             box = self.bbox(item)
             y += (box[3] - box[1]) if box else 0
-        self.total = y + self.PAD + (H * 2 / 3 if self.kind == lyrics_mod.SYNCED else 0)
+        self.total = y + self.PAD + (max(H - self.mid, 0.0) if self.kind == lyrics_mod.SYNCED else 0)
         self.configure(scrollregion=(0, 0, W, max(self.total, H)))
         if self.kind == lyrics_mod.SYNCED and not self.away:
             self._scroll_to(self._line_target())  # the current line stays where it was
@@ -1493,10 +1513,21 @@ class LyricsView(tk.Canvas):
         self.offset = min(max(offset, 0.0), max(0.0, self.total - H))
         self.yview_moveto(self.offset / max(self.total, H, 1))
 
+    def line_mid(self) -> float:
+        """The height (in this canvas) where the current line's middle is kept: the cover's
+        centre beside it (`mid_of`, 2.6 1j), the middle of the page with Lyrics only, else a
+        third from the top; never closer than a line to the top or bottom."""
+        H = self.winfo_height()
+        mid = self.mid_of() if self.mid_of is not None else None
+        if mid is None:
+            mid = H / 2 if self.wide else H / 3
+        edge = self.theme.f("lyrics_b").metrics("linespace")
+        return min(max(mid, edge), max(edge, H - edge))
+
     def _line_target(self) -> float:
-        """The offset that shows the current line a third from the top."""
+        """The offset that shows the current line level with `line_mid()` (2.6, 1j)."""
         if 0 <= self.current < len(self.tops):
-            return self.tops[self.current] + self.heights[self.current] / 2 - self.winfo_height() / 3
+            return self.tops[self.current] + self.heights[self.current] / 2 - self.mid
         return 0.0
 
     def line_in_view(self) -> bool:
@@ -1529,7 +1560,7 @@ class LyricsView(tk.Canvas):
                 self.followed = self.current
                 self._set_away(False)
             return
-        if self.current != self.followed:  # a new line: scroll it smoothly to a third from the top
+        if self.current != self.followed:  # a new line: scroll it smoothly level with the cover's centre
             self.followed = self.current
             self.target = self._line_target()
             if self._anim is None and abs(self.target - self.offset) > 0.5:
@@ -1829,6 +1860,11 @@ class NowPlayingPage(Page):
         self.empty_l.pack(pady=(0, 10))
         self.get_btn = PillButton(self.empty, t, tr("Get lyrics"), icon="lyrics", command=app.get_lyrics_current)
         self.get_btn.pack()
+        # 2.6 (1v): a song without lyrics gets the centred cover, with this under the artist
+        self.np_get_btn = PillButton(self, t, tr("Get lyrics"), icon="lyrics", kind="plain", height=28,
+                                     command=app.get_lyrics_current)
+        self.lyrics.mid_of = self._lyrics_mid
+        self.cover_mid: Optional[float] = None  # the cover's centre on the art canvas (1j)
         # Up Next
         self.upnext_pane = frame(self.body, t)
         self.source = label(self.upnext_pane, t, "", "small", fg="text2")
@@ -1905,10 +1941,11 @@ class NowPlayingPage(Page):
         self.update_position(self.app.position())
 
     def mode(self) -> str:
-        """How the page is laid out: "none" (nothing plays), "centred" (only the block in the
-        middle: the lyrics hidden), "instrumental" (an instrumental song's Lyrics: the
-        block in the middle, the switch above it), "wide" (Lyrics only: the lyrics fill
-        the page) or "halves" (2.3)."""
+        """How the page is laid out: "none" (nothing plays), "centred" (the lyrics hidden:
+        the block in the middle, the switch above it with no segment chosen; 2.6 1j),
+        "instrumental" (an instrumental song's Lyrics: the block in the middle, the switch
+        above it), "nolyrics" (2.6 1v: the same for a song without lyrics, with Get lyrics
+        under the artist), "wide" (Lyrics only: the lyrics fill the page) or "halves" (2.3)."""
         if self.path is None:
             return "none"
         if self.app.lyrics_hidden:
@@ -1916,9 +1953,22 @@ class NowPlayingPage(Page):
         if self.app.np_tab == "lyrics":
             if self.kind == lyrics_mod.INSTRUMENTAL:
                 return "instrumental"
-            if self.kind and self.app.lyrics_wide:
+            if not self.kind:
+                return "nolyrics"
+            if self.app.lyrics_wide:
                 return "wide"
         return "halves"
+
+    def switch_value(self) -> str:
+        """The segment drawn chosen: Lyrics only while the lyrics are shown (2.6, 1j)."""
+        return "" if self.app.lyrics_hidden else self.app.np_tab
+
+    def _lyrics_mid(self) -> Optional[float]:
+        """The cover's centre in the lyrics canvas's pixels, when the cover is beside it."""
+        if self.cover_mid is None or self.mode() != "halves" or not self.art.winfo_ismapped() \
+                or not self.lyrics.winfo_ismapped():
+            return None
+        return self.art.winfo_rooty() + self.cover_mid - self.lyrics.winfo_rooty()
 
     def showing_right(self) -> bool:
         """The right half (the switch and Lyrics, Up Next or Details) is shown."""
@@ -1928,7 +1978,7 @@ class NowPlayingPage(Page):
         return self.showing_right() and self.app.np_tab == "lyrics" and bool(self.kind)
 
     def tab_changed(self) -> None:
-        self.switch.set(self.app.np_tab)
+        self.switch.set(self.switch_value())
         self._place()
         self.draw_art()
         self.update_position(self.app.position())
@@ -1959,9 +2009,9 @@ class NowPlayingPage(Page):
         if self.lyrics.wide != wide:
             self.lyrics.wide = wide
             self.lyrics.layout()
-        if mode in ("none", "centred", "instrumental"):
+        if mode in ("none", "centred", "instrumental", "nolyrics"):
             self.art.place(relx=0, rely=0, relwidth=1, relheight=1)
-            if mode == "instrumental":  # only the switch, above the block (Up Next and Details stay at hand)
+            if mode != "none":  # only the switch, above the block (Up Next and Details stay at hand)
                 self.body.pack_forget()
                 self.right.place_forget()  # (forgets relwidth and relheight: the switch's own size)
                 self.right.place(relx=0.5, rely=0, anchor="n")
@@ -2082,11 +2132,13 @@ class NowPlayingPage(Page):
         c.delete("all")
         self.links, self.song_rows, self.dots = [], [], []
         self.jacket.box = None
+        self.cover_mid = None
         W, H = c.winfo_width(), c.winfo_height()
         if W <= 1:
             return
         trk = self.app.track(self.path) if self.path else None
         if trk is None:
+            self.np_get_btn.place_forget()
             c.create_text(W / 2, H / 2, text=tr("Nothing is playing"), fill=t.c("text2"), font=t.f("h2"))
             return
         album = self.app.album_of(trk)
@@ -2094,14 +2146,19 @@ class NowPlayingPage(Page):
         if album is not None:
             self._draw_dots(W, H)
         self._underline()
+        lv = self.lyrics
+        if self.showing_lyrics() and lv.kind == lyrics_mod.SYNCED and abs(lv.line_mid() - lv.mid) > 1:
+            lv.layout()  # the cover moved: the current line follows its centre (2.6, 1j)
 
     def _draw_block(self, trk: Track, album: Optional[dict], W: int, H: int) -> None:
         """The cover with the title and "Artist — Album" under it (and "Instrumental" for an
         instrumental song's Lyrics), one block in the middle."""
         t, c = self.theme, self.art
-        instrumental = self.mode() == "instrumental"
-        text_h = 80 + (26 if instrumental else 0)  # the lines under the cover
-        top = 56 if instrumental else 0  # below the switch
+        mode = self.mode()
+        instrumental = mode == "instrumental"
+        nolyrics = mode == "nolyrics"
+        text_h = 80 + (26 if instrumental else 0) + (40 if nolyrics else 0)  # the lines under the cover
+        top = 56 if mode in ("instrumental", "nolyrics", "centred") else 0  # below the switch
         room = min(W - 80, H - top - 80 - text_h)
         size = max([s for s in self.SIZES if s <= room] or [self.SIZES[0]])
         key = album["key"] if album else trk.path
@@ -2110,6 +2167,7 @@ class NowPlayingPage(Page):
         x = (W - size) / 2
         y = top + (H - top - size - text_h) / 2
         self.jacket.draw(x, y, size, img, key, paths, album)  # the cover, its back or the turn (2.5)
+        self.cover_mid = y + size / 2
         self.links.append(("cover", x, y, x + size, y + size, None))  # the album; a right click: its menu
         fit: dict = {}
         c.create_text(W / 2, y + size + 30, text=fit_text(t.f("h1"), trk.display_title, W - 60, fit),
@@ -2126,6 +2184,11 @@ class NowPlayingPage(Page):
         if instrumental:
             c.create_text(W / 2, ty + 28, text=tr("Instrumental"), fill=t.c("text2"), font=t.f("body"),
                           tags=("instrumental",))
+        if nolyrics:  # 2.6 (1v): Get lyrics under the artist, instead of an empty lyrics column
+            self.np_get_btn.place(x=W / 2, y=ty + 18, anchor="n")
+            tk.Misc.tkraise(self.np_get_btn)
+        else:
+            self.np_get_btn.place_forget()
 
     def _draw_dots(self, W: int, H: int) -> None:
         """Two dots at the bottom: the cover, the album's songs; the one shown is filled."""
@@ -2394,10 +2457,17 @@ class SettingsPage(Page):
         side = frame(body, t, width=210)
         side.pack(side="left", fill="y", padx=(12, 0))
         side.pack_propagate(False)
-        # under the group list: About (there is no Help menu, docs/player-spec.md 2.1)
+        # under the group list: About (there is no Help menu, docs/player-spec.md 2.1), Show Log… and
+        # Copy Diagnostic Information (2.6, 12: player_log.py), packed from the bottom up
+        self.diag_btn = PillButton(side, t, tr("Copy Diagnostic Information"), kind="plain",
+                                   command=self._copy_diagnostics)
+        self.diag_btn.pack(side="bottom", anchor="w", padx=(6, 0), pady=(4, 18))
+        self.log_btn = PillButton(side, t, tr("Show Log…"), kind="plain", command=app.show_log)
+        self.log_btn.pack(side="bottom", anchor="w", padx=(6, 0), pady=(4, 0))
         self.about_btn = PillButton(side, t, tr("About {app}", app=APP_NAME), kind="plain", command=app.about)
-        self.about_btn.pack(side="bottom", anchor="w", padx=(6, 0), pady=(8, 18))
-        side.configure(width=max(210, int(self.about_btn.cget("width")) + 10))
+        self.about_btn.pack(side="bottom", anchor="w", padx=(6, 0), pady=(8, 0))
+        side.configure(width=max([210] + [int(b.cget("width")) + 10
+                                          for b in (self.about_btn, self.log_btn, self.diag_btn)]))
         self.sections = SongList(side, t, [Column("name", "", 160, True)], lambda r, k: tr(r["name"]), header=False,
                                  zebra=False, on_select=self._section, row_height=34)
         self.sections.pack(side="top", fill="both", expand=True)
@@ -2423,6 +2493,12 @@ class SettingsPage(Page):
         self.restart_note: Optional[tk.Frame] = None
         self.sections.selected = 0
         self.build()
+
+    def _copy_diagnostics(self) -> None:
+        from .player_log import copied_feedback
+
+        self.app.copy_diagnostics()
+        copied_feedback(self.diag_btn, tr("Copy Diagnostic Information"))
 
     def _canvas_resized(self, e) -> None:
         self.canvas.itemconfigure(self.win, width=e.width)
@@ -2702,6 +2778,9 @@ class SettingsPage(Page):
                                   wraplength=self.HELP_WIDTH, justify="left")
             if app.tab_problems:
                 self.tab_note.pack(anchor="w", pady=(4, 0))
+            from .player_delete import hidden_rows
+
+            hidden_rows(self, parent)  # 2.6 (1ab): the songs taken out with Remove from Library
 
     # ---- saving ---------------------------------------------------------
     def _set_number(self, name: str, var: tk.StringVar, kind: Optional[str]) -> None:

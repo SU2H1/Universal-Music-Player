@@ -518,7 +518,10 @@ def run_analysis(tracks: Sequence, store: MoodStore, stop: Optional[threading.Ev
             break
         try:
             m: Optional[Mood] = analyse(t.path, float(t.duration or 0.0))
-        except Exception:  # noqa: BLE001 - MoodError, or anything else: one bad file never stops the job
+        except Exception as exc:  # noqa: BLE001 - MoodError, or anything else: one bad file never stops the job
+            from . import applog
+
+            applog.failure("moods", f"{t.path} could not be analysed", exc)
             m = None
         if m is not None:
             try:

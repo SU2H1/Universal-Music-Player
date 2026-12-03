@@ -364,8 +364,16 @@ impl GeoClient {
         self.wait(due - now)
     }
 
-    /// This computer's approximate place.
+    /// This computer's approximate place (2.6, 12: every failure goes into the log).
     pub fn lookup(&mut self) -> Result<Place, PlaceError> {
+        let got = self.ask();
+        if let Err(PlaceError::Failed(m)) = &got {
+            crate::applog::error("location", m);
+        }
+        got
+    }
+
+    fn ask(&mut self) -> Result<Place, PlaceError> {
         let ua = user_agent();
         let headers = [("User-Agent", ua.as_str()), ("Accept", "application/json")];
         let host = self.host();
@@ -415,6 +423,7 @@ impl GeoClient {
                 }
             }
             if attempt < MAX_ATTEMPTS {
+                crate::applog::warning("location", &format!("{problem}; trying again in {backoff:.1} s"));
                 self.wait(backoff)?;
                 backoff *= 2.0;
             }

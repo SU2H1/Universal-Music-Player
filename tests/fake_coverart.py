@@ -90,7 +90,10 @@ class FakeCoverArt:
                         return self._send(fake.fail_next.pop(0), b"busy")
                     if parts[1] not in COVERS:
                         return self._send(404, b"No cover art found for release " + parts[1].encode())
-                    name = parts[1] + ("-250" if parts[2] == "front-250" else "")
+                    # The redirect is built from our own catalogue's key, never from the request's text,
+                    # so a header can never carry what a client sent (code scanning: HTTP response splitting).
+                    mbid = next(k for k in COVERS if k == parts[1])
+                    name = mbid + ("-250" if parts[2] == "front-250" else "")
                     return self._send(307, b"See: /img/" + name.encode(), location=f"/img/{name}.png")
                 if len(parts) == 2 and parts[0] == "img" and parts[1].endswith(".png"):
                     name = parts[1][:-4]

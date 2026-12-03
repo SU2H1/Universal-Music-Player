@@ -1,5 +1,9 @@
 # Brief for translating one part of the apps (Universal Music Player 2.1)
 
+> Historical brief from 2.1. Since 2026-12-03 only the Rust app (`rust/crates/gui/src/*.rs`) is developed; the Python
+> app is frozen at 2.5.1. `python3 tools/i18n_keys.py` lists the Rust app's missing texts, and
+> `rust/crates/core/tests/i18n_catalog.rs` checks the catalog.
+
 The user asked for a language setting with English and Japanese. The repository is
 `/home/user/universal-music-player` (branch `claude/tender-volta-n6x67y`, already checked out). It holds two desktop
 apps that must behave the same: Python/Tk (`realhires/gui.py`, `realhires/player_*.py`) and Rust/egui
@@ -8,13 +12,13 @@ apps that must behave the same: Python/Tk (`realhires/gui.py`, `realhires/player
 ## What already exists (do not change these files)
 
 - `realhires/i18n.py` and `rust/crates/core/src/i18n.rs`: the translation core. The catalog is
-  `realhires/assets/lang/ja.json` (generated; Rust includes it at build time, so rebuild after a merge).
+  `assets/lang/ja.json` (generated; Rust includes it at build time, so rebuild after a merge).
 - The setting `language` (Settings → Appearance; values "English" and "日本語"). The Python app calls
   `i18n.set_language(cfg.language)` in `PlayerApp.__init__` and `gui.scanner_main()`; the Rust app in `Player::new`.
 - `i18n/GLOSSARY.md`: the Japanese terms and style. Follow it.
-- `tests/i18n_keys.py`: `python tests/i18n_keys.py realhires/gui.py` (or a Rust path such as
+- `tools/i18n_keys.py`: `python3 tools/i18n_keys.py realhires/gui.py` (or a Rust path such as
   `rust/crates/gui/src/app.rs`) prints, as JSON, every text of those files that has no translation yet;
-  `python tests/i18n_keys.py --merge` rebuilds `ja.json` from `i18n/ja/*.json` (safe to run at any time, by anyone).
+  `python3 tools/i18n_keys.py --merge` rebuilds `ja.json` from `i18n/ja/*.json` (safe to run at any time, by anyone).
 
 ## The API
 
@@ -53,13 +57,13 @@ Rust (`use realhires::{tr, n_};` and `realhires::i18n::{self, tr_name, tr_text}`
    for each choice, but store the English value. The `language` choices are shown as they are (their own names).
 3. Every new `tr()`/`tr!()` text gets a Japanese translation in your file `i18n/ja/<your part>.json`
    (`{"strings": {"English": "日本語", …}, "patterns": {}}`), in natural Japanese following the glossary, with the
-   same placeholders. When you are done, `python tests/i18n_keys.py <your files>` must print `{}` (it also counts the
+   same placeholders. When you are done, `python3 tools/i18n_keys.py <your files>` must print `{}` (it also counts the
    other parts' files, so a text another part already translated counts). Run `--merge` and rebuild before testing in
    Japanese.
 4. Behaviour must not change in English: every existing test must still pass. Texts become longer or shorter in
    Japanese; make sure nothing important is cut off or overlaps in Japanese where a width is fixed (look at it).
 5. Edit only the files of your part and your own `i18n/ja/<part>.json` (plus the test file named in your task). Do not
-   edit `realhires/i18n.py`, `rust/crates/core/src/i18n.rs`, `tests/i18n_keys.py`, `ja.json` by hand, docs, or other
+   edit `realhires/i18n.py`, `rust/crates/core/src/i18n.rs`, `tools/i18n_keys.py`, `ja.json` by hand, docs, or other
    parts' files; if you need a change there, say so in your report. Do not commit, push or create branches: the lead
    commits.
 6. Python: use `/home/user/venv312/bin/python` (Python 3.12 with Tk, NumPy, miniaudio, pytest); GUI tests need

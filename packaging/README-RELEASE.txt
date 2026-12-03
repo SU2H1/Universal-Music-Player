@@ -1,18 +1,25 @@
 Universal Music Player - music player and fake hi-res audio detector
 ====================================================================
 
-Universal Music Player (formerly Real-Hi-Res) is a music player with the
-Real-Hi-Res quality checker built in.  This package is self-contained: Python, NumPy and FFmpeg are bundled, so
-nothing else needs to be installed.
+Universal Music Player (formerly Real-Hi-Res) plays your music and finds
+files that are not really high resolution.  FFmpeg is bundled, so nothing
+else needs to be installed.
+
+Since 2.6 the app is written in Rust only.  Until 2.5 every release also had
+a Python version; if you used it, this version keeps your settings, library,
+playlists, history and saved results, because they are the same files.  On
+Linux, install.sh replaces the Python version's menu entry and links this
+command-line tool as both realhires and realhires-cli.
 
 Start the app
 -------------
-  Windows : double-click UniversalMusicPlayer.exe
+  Windows : double-click universal-music-player.exe
   macOS   : drag UniversalMusicPlayer.app into Applications, then open it
             (see "First launch on macOS" below)
-  Linux   : run ./UniversalMusicPlayer
-            Optional: ./install.sh adds Universal Music Player to your application menu
-            and links realhires-cli into ~/.local/bin (no root needed).
+  Linux   : run ./universal-music-player
+            Optional: ./install.sh adds "Universal Music Player" to your
+            application menu and links the command-line tool into
+            ~/.local/bin as realhires (no root needed).
             ./uninstall.sh removes that again.  The app runs from this
             folder, so re-run install.sh if you move the folder.
 
@@ -39,7 +46,8 @@ Export... read and write the app's own .json files and Equalizer APO / AutoEQ
 Details shows the full numbers.  Settings > Appearance has the font, the
 theme (8 built-in themes, or your own: New theme... and the colour editor),
 Import theme..., Export... and "Open themes folder": theme .json files put
-into that folder appear in the theme menu as they are.  "Properties..." in a
+into that folder appear in the theme menu as they are, and a theme file
+dropped onto the window is imported.  "Properties..." in a
 song's menu and "Album Properties..." on an album page change the title,
 artist, album, album artist, genre, release date, track, disc and composer
 (only the tags change, never the audio).
@@ -48,7 +56,8 @@ Custom tabs (2.3): "New Tab..." in the sidebar makes a tab, a set of rules
 (field, operator, value, e.g. Quality is Hi-Res Lossless) that picks songs
 from your library.  Each tab is a small .json file in the tabs folder
 (Settings > Library > "Open tabs folder"); "Export Tab..." writes one to
-share, and Settings > Library > "Import tab..." adds one.  A tab
+share, and Settings > Library > "Import tab..." adds one (or drop it onto
+the window).  A tab
 file holds only fields, operators and values, never code.  The theme editor
 also lists "More colours" (every colour the app draws, including the
 quality colours: Hi-Res Lossless in gold), and every song, album, artist,
@@ -97,80 +106,60 @@ the quality checker described below.
 The quality checker
 -------------------
 Open it with Settings > Library > "Scan library" or "Open the quality
-checker".  Click "Add Folder..." (or "Add Files...").  Every folder/file you add appears
-in the "Sources to scan" panel with the number of audio files found (red if
-none), and the files are listed right away as "Not scanned".  Then press
-"Scan".  While it runs, the status line counts the files and, after the
-first few, estimates the time left ("about 6 min left").  After the scan the list shows the problem files: FAKE LOSSLESS ("fake FLAC" made from an MP3/AAC), FAKE HI-RES
-(upsampled or 16-bit padded) and SUSPICIOUS, each with a one-line reason; tick
-the other boxes to see everything.  After the scan a summary window shows the
-percentage of files per verdict as a pie chart (click a slice to list
-only those files).
+checker".  Click "Add Folder..." or "Add Files..." (or drop folders onto the window).
+Every folder or file you add appears under "Sources to scan" with the number
+of audio files found, and the files are listed at once as "Not scanned";
+files checked before show their saved verdict straight away.  Then press
+"Scan".  The status line counts the files and estimates the time left.
+Afterwards the list shows the problem files: FAKE LOSSLESS ("fake FLAC" made
+from an MP3/AAC), FAKE HI-RES (upsampled or 16-bit padded) and SUSPICIOUS,
+each with a one-line reason; tick the other boxes to see everything.  A
+summary window shows the share of each verdict (click a slice to list only
+those files).
 
 Click a row for the dashboard: verdict, reason, key facts, spectrogram and
 average spectrum.  "Open Folder" (or double-click / Enter) shows the file in
 your file manager, "Open File" (Ctrl/Cmd+Enter) plays it.  "View: By album /
-By artist" shows your library as cover-art cards with a ring showing how many
-songs are fake; click a card to list its songs.  Ctrl/Cmd+F finds text like a
-web browser (Enter = next).  "Fix to real
-resolution..." (Ctrl/Cmd+Shift+F) corrects selected fake files in place so their
-properties show the real resolution (e.g. a fake 24/96 becomes 16/44.1), keeping
-name, tags and cover art; originals go to a "Real-Hi-Res backups" folder.
-Ctrl/Cmd+A selects every listed file: tick only "Fake lossless" and "Fake
-hi-res", press Ctrl/Cmd+A, then "Fix to real resolution..." to fix them all.
-Settings > Fixing > "After a scan" can ask, or fix the fake files on its own,
-when a scan finishes.  Fake FLACs made from an MP3 that are already 16/44.1
-cannot be improved; the Fix window lists them last and says why.  When
-fixing has finished, a pop-up says how many files were fixed, how much smaller
-they are and where the originals went.  The "After fix" column (next to
-Bandwidth) and the details of each fake file say what Fix does with it and
-whether it stays marked fake afterwards (a file made from an MP3/AAC stays
-"Fake lossless" at any resolution).
-"Get lyrics..." (Ctrl/Cmd+L, or Edit > Download synced lyrics for all songs)
-downloads synced lyrics from LRCLIB (lrclib.net) and saves them as <name>.lrc
-next to each song, as LRCGET does (plain lyrics as <name>.txt); no scan is
-needed.  Songs are looked up by their title/artist/album tags and length, one
-at a time as LRCLIB asks, and songs that already have an .lrc are skipped.
-The Lyrics tab of the dashboard shows them.
-"Settings..." lets you change detection thresholds, scanning options, display
-and fixing preferences; they are saved and also used by the command-line tool.
-
+By artist" shows your library as cover-art cards with a ring showing how
+many songs are fake; click a card to list its songs.  Ctrl/Cmd+F finds text
+(Enter = next, Esc = close).  "Fix to real resolution..." (Ctrl/Cmd+Shift+F)
+corrects the selected fake files in place so their properties show the real
+resolution, keeping name, tags and cover art; originals go to a
+"Real-Hi-Res backups" folder.  Ctrl/Cmd+A selects every listed file.
+The "After fix" column says what Fix would do with each fake file, and the
+details say whether it stays marked fake afterwards; a pop-up sums up each
+fix.  "Get lyrics..." (Ctrl/Cmd+L) downloads synced lyrics for the selected
+songs from LRCLIB (lrclib.net), as LRCGET does, and saves them as .lrc files
+next to the songs; the dashboard's Lyrics tab shows them.
+"Settings..." holds the detection thresholds, scanning, saved results,
+display, fixing and lyrics options.
 Language (2.1): Settings > Appearance > Language switches the app between
-English and Japanese (日本語); the app asks to restart.  The command-line tool
-always writes English.
-Song information (2.1): "Acquire Metadata..." (in the right-click menu of
-songs and albums, and on an album page) looks songs up on
-MusicBrainz (musicbrainz.org) and show what would change before saving.
+English and Japanese (日本語) at once; the command-line tool always writes
+English.  Song information (2.1): "Acquire Metadata..." (in the right-click
+menu of songs and albums, and on an album page) looks songs up
+on MusicBrainz (musicbrainz.org) and show what would change before saving;
 Settings > Library > "Add song information from MusicBrainz automatically"
-(off by default) fills in missing information of new songs by itself, only
-from certain matches and never replacing a filled tag.
-
-Results are saved: a file that has not changed is never analysed again, not
-on the next scan, after restarting, or after updating Real-Hi-Res.  A folder
-you checked before shows its verdicts as soon as you add it, and "Scan" only
-analyses new or changed files.  Right-click > "Re-scan" analyses a file again.
-The results are kept in your user folder (Settings > Saved results shows where
-and can delete them); the command-line tool uses them too (--rescan,
---no-cache, --forget-results).
+(off by default) fills in missing information of new songs by itself.
 
 Command line
 ------------
-realhires-cli is the command-line tool, for a terminal.  On Windows, double-
-clicking realhires-cli.exe opens the app instead.
-  Windows : realhires-cli.exe "D:\Music"
-  macOS   : /Applications/UniversalMusicPlayer.app/Contents/MacOS/realhires-cli ~/Music
-  Linux   : ./realhires-cli ~/Music     (or just realhires-cli after install.sh)
+  realhires.exe (realhires on macOS/Linux) is the command-line tool, for a
+  terminal.  Double-clicked in Explorer it opens the app instead.
+  Windows : realhires.exe "D:\Music"
+  macOS   : /Applications/UniversalMusicPlayer.app/Contents/MacOS/realhires ~/Music
+  Linux   : ./realhires ~/Music     (or realhires after install.sh)
 
-  Run with --help for all options (--only problems, --csv, --json,
+  Run it with --help for the options (--only problems, --csv, --json,
   --spectrogram DIR, --fix, --fix-dir DIR, --lyrics, --lyrics-only,
-  --set NAME=VALUE, -v ...).
+  --set NAME=VALUE, -v ...).  They are the same as those of the Python
+  version's realhires-cli until 2.5.
 
 First launch on macOS
 ---------------------
 The app is not signed with an Apple Developer ID, so macOS blocks the first
 launch ("damaged" / "cannot be opened").
   * macOS 15 Sequoia and later: System Settings > Privacy & Security, scroll
-    down and click "Open Anyway" next to the UniversalMusicPlayer message.
+    down and click "Open Anyway" next to the message about the app.
   * Older macOS: right-click UniversalMusicPlayer.app > Open.
   * Any version, in Terminal:
       xattr -dr com.apple.quarantine /Applications/UniversalMusicPlayer.app
@@ -178,17 +167,12 @@ launch ("damaged" / "cannot be opened").
 First launch on Windows
 -----------------------
 SmartScreen may warn about an unrecognised app.  Click "More info" > "Run
-anyway".  Keep the whole folder together: UniversalMusicPlayer.exe and realhires-cli.exe
-are small launchers, and the program itself is in UniversalMusicPlayer.pkg,
-realhires-cli.pkg and the _internal folder next to them.  If an antivirus
-program reports a trojan, it is a false positive caused by the PyInstaller
-packaging (see the README on GitHub); restore the file and report it to the
-vendor.
+anyway".  Keep the "ffmpeg" folder next to the two programs.
 
 Linux requirements
 ------------------
 glibc 2.28 or newer (any distribution from 2018 onwards) and, for the app, a
-graphical desktop (X11, or Wayland with XWayland).  The command-line tool also
+graphical desktop with OpenGL (X11 or Wayland).  The command-line tool also
 works on servers without a desktop.
 
 Credits
@@ -221,10 +205,10 @@ Steinberg's SDK; no plugin is bundled.
 On Windows and Linux the app uses the Inter typeface
 (https://rsms.me/inter/, Copyright (c) 2016 The Inter Project Authors),
 released under the SIL Open Font License 1.1; see LICENSE-Inter.txt.
-The player plays sound through miniaudio (Python bindings Copyright (c)
-2019 Irmen de Jong, miniaudio Copyright 2019 David Reid; MIT License).
+The player plays sound through cpal (https://github.com/RustAudio/cpal,
+Apache License 2.0).
 
 Full documentation: https://github.com/SU2H1/Universal-Music-Player
-FFmpeg licence information: see FFMPEG-NOTICE.txt in the "ffmpeg" folder
-inside the package (Windows/Linux: _internal/ffmpeg; macOS: inside the app,
-right-click UniversalMusicPlayer.app > Show Package Contents > Contents).
+FFmpeg licence information: see FFMPEG-NOTICE.txt (Windows/Linux: in the
+"ffmpeg" folder; macOS: inside the app, right-click > Show Package Contents >
+Contents > Resources).

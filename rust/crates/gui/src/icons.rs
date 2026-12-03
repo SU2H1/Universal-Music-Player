@@ -57,6 +57,10 @@ pub enum Icon {
     Tempo,
     /// For You: a four-pointed star and a small one (2.5)
     Sparkle,
+    /// Watch Music Video: a screen with a play triangle in it (2.6, 1q)
+    Video,
+    /// Refresh on the Quality Check page: a circular arrow, clockwise (2.6, 1p)
+    Refresh,
 }
 
 fn heart_points(c: Pos2, s: f32) -> Vec<Pos2> {
@@ -493,6 +497,50 @@ pub fn paint(p: &Painter, rect: Rect, icon: Icon, color: Color32) {
             p.line_segment([pos2(c.x - 0.24 * s, c.y + 0.16 * s), pos2(c.x + 0.24 * s, c.y + 0.16 * s)], stroke);
             p.line_segment([pos2(c.x, c.y + 0.16 * s), pos2(c.x + 0.3 * s, c.y - 0.36 * s)], stroke);
         }
+        Icon::Video => {
+            // a screen (rounded, wider than high) with a play triangle in its middle
+            let r = Rect::from_center_size(c, vec2(0.8 * s, 0.6 * s));
+            p.rect_stroke(r, egui::CornerRadius::same((0.1 * s).round() as u8), stroke, egui::StrokeKind::Middle);
+            let h = 0.26 * s;
+            p.add(Shape::convex_polygon(
+                vec![pos2(c.x - h * 0.4, c.y - h * 0.5), pos2(c.x + h * 0.55, c.y), pos2(c.x - h * 0.4, c.y + h * 0.5)],
+                color,
+                Stroke::NONE,
+            ));
+        }
+        Icon::Refresh => {
+            // an arc open at the top right, its arrowhead at the top pointing on clockwise
+            let r = s * 0.3;
+            let (a0, a1) = (-0.12 * std::f32::consts::PI, 1.35 * std::f32::consts::PI);
+            let at = |a: f32| pos2(c.x + r * a.cos(), c.y + r * a.sin());
+            let pts: Vec<Pos2> = (0..=28).map(|i| at(a0 + (a1 - a0) * i as f32 / 28.0)).collect();
+            poly(p, &pts, stroke, false);
+            let dir = vec2(-a1.sin(), a1.cos()); // the clockwise tangent at the arc's end
+            let head = s * 0.26;
+            arrow_head(p, at(a1) + dir * head * 0.8, dir, head, color);
+        }
+    }
+}
+
+/// How far left and right of its square's centre `icon` draws at `size` pixels (its ink,
+/// strokes included), as (left, right) offsets.  Each icon keeps its own margin inside
+/// its square (the Play triangle is narrow and sits right of the centre), so a button
+/// that centres an icon and a text together measures the icon's ink (2.6, 1c).  The icon
+/// is painted on a scratch layer that is emptied again, so nothing of it is shown.
+pub fn ink_x(ctx: &egui::Context, icon: Icon, size: f32) -> (f32, f32) {
+    let layer = egui::LayerId::new(egui::Order::Background, egui::Id::new("icon-ink-measure"));
+    let painter = Painter::new(ctx.clone(), layer, Rect::EVERYTHING);
+    paint(&painter, Rect::from_center_size(Pos2::ZERO, vec2(size, size)), icon, Color32::WHITE);
+    let ink = ctx.graphics_mut(|g| {
+        let list = g.entry(layer);
+        let ink = list.all_entries().fold(Rect::NOTHING, |r, s| r.union(s.shape.visual_bounding_rect()));
+        *list = Default::default();
+        ink
+    });
+    if ink.is_finite() && ink.width() > 0.0 {
+        (ink.left(), ink.right())
+    } else {
+        (-size / 2.0, size / 2.0)
     }
 }
 

@@ -251,11 +251,19 @@ fn eq_files_match_python() {
     }
 }
 
+/// The built-in themes Python has too.  2.6 (1u): the ninth, "Mainstream", is the Rust app's
+/// alone (new features are built only in `rust/` since 2026-12-03, and Python's vectors are
+/// not made again), so these checks compare the first eight with Python's answers and leave
+/// "Mainstream" out of them; `themes::tests::theme_26_mainstream` checks it.
+const PYTHON_BUILTIN: usize = 8;
+
 #[test]
 fn themes_match_python() {
     let data = load("python_themes.json");
     let builtin = data.get("builtin").unwrap();
-    assert_eq!(builtin.as_object().unwrap().len(), themes::BUILTIN.len());
+    assert_eq!(builtin.as_object().unwrap().len(), PYTHON_BUILTIN);
+    assert_eq!(themes::BUILTIN.len(), PYTHON_BUILTIN + 1);
+    assert_eq!(themes::BUILTIN[PYTHON_BUILTIN].0, "Mainstream", "the Rust-only theme comes after Python's");
     for (name, t) in builtin.as_object().unwrap() {
         let ours = themes::builtin(name).unwrap();
         assert_eq!(ours.dark, t.get("dark").unwrap().as_bool().unwrap(), "{name}");
@@ -265,7 +273,11 @@ fn themes_match_python() {
     }
     let custom: Vec<themes::Theme> =
         data.get("custom").unwrap().as_array().unwrap().iter().filter_map(themes::normalize).collect();
-    same(&Value::Array(themes::names(&custom).into_iter().map(Value::Str).collect()), data.get("names").unwrap(), "names");
+    // (Python's menu without the Rust-only "Mainstream", 1u; it is listed right after Python's eight)
+    let names = themes::names(&custom);
+    assert_eq!(names[PYTHON_BUILTIN + 1], "Mainstream");
+    let python_names = names.into_iter().filter(|n| n != "Mainstream").map(Value::Str).collect();
+    same(&Value::Array(python_names), data.get("names").unwrap(), "names");
     for c in data.get("cases").unwrap().as_array().unwrap() {
         let got = themes::normalize(c.get("input").unwrap()).map(|t| t.to_json()).unwrap_or(Value::Null);
         same(&got, c.get("output").unwrap(), "normalize");
@@ -313,7 +325,7 @@ fn themes_match_python() {
         }
         checked += 1;
     }
-    assert_eq!(checked, themes::BUILTIN.len() + 4);
+    assert_eq!(checked, PYTHON_BUILTIN + 4);
     for c in data.get("extra_imports").unwrap().as_array().unwrap() {
         let t = themes::import_theme(&s(c, "text"), &custom).unwrap();
         same(&t.to_json(), c.get("theme").unwrap(), "extra import");

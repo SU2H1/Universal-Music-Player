@@ -1,0 +1,9 @@
+{
+ "strings": {
+  "Songs without a composer": "作曲者のない曲",
+  "Songs without a genre": "ジャンルのない曲",
+  "Mainstream": "メインストリーム",
+  "The colours of the app: \"Match the system\" (light or dark as the system is), a built-in theme (Light, Dark, Midnight, Graphite, Forest, Ocean, Sepia, Rose, Mainstream), one of your own themes, or a theme file put into the themes folder.": "アプリの配色です：「システムに合わせる」（システムに合わせてライトまたはダーク）、内蔵テーマ（ライト、ダーク、ミッドナイト、グラファイト、フォレスト、オーシャン、セピア、ローズ、メインストリーム）、自分で作ったテーマ、またはテーマフォルダに入れたテーマファイルから選べます。"
+ },
+ "patterns": {}
+}

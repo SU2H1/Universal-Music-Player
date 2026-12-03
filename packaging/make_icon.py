@@ -3,7 +3,7 @@
 Reads packaging/icon-source.png (the user's picture: the roll on a checkerboard and
 white background that is painted into the picture, not transparent), cuts the roll
 out along its dark seaweed edge, centres it with a small margin and writes
-realhires/assets/icon.png (512x512 RGBA, transparent around the roll).  PyInstaller
+assets/icon.png (512x512 RGBA, transparent around the roll).  PyInstaller
 turns that into .ico/.icns at build time (with Pillow installed), the Rust build
 embeds it (rust/windows_resources.rs, the window icon in crates/gui/src/main.rs, an
 .icns on macOS), the apps use it as the window icon and the Linux installers as the
@@ -28,7 +28,7 @@ sys.path.insert(0, os.path.join(HERE, ".."))
 from realhires.probe import tool  # noqa: E402
 
 SOURCE = os.path.join(HERE, "icon-source.png")
-DEST = os.path.join(HERE, "..", "realhires", "assets", "icon.png")
+DEST = os.path.join(HERE, "..", "assets", "icon.png")
 SIZE = 512
 DARK = 120     # luminance below this is the seaweed rim (the background is 220-255)
 MARGIN = 0.05  # free space on each side, as a share of the icon

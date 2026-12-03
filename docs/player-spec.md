@@ -160,12 +160,15 @@ analysed file to one lyrics worker (one `LrclibClient`, sequential requests, as 
 Lyrics settings (`skip_reason()`, `lyrics_save_as`) and reports in the status line ("Lyrics: 12 saved, 3 not
 found": " · Lyrics: N saved, M not found" at the end of the scanner's status line; saved = the outcome saved
 anything, not found = NOT_FOUND). The scanner owns the worker (started on first use); Stop or a new scan stops it
-after the current song. Lyrics written into a file keep its saved scan result (`ResultStore.retag()`).
+after the current song. Lyrics written into a file keep its saved scan result (`ResultStore.retag()`). Since 2.6
+(1y) the worker is the app's one LRCLIB worker, which the lyrics window (Get lyrics) shares: the user's songs go
+first, the status line adds ", N to go", and the player's sidebar shows the download on every page with × to stop
+only the lyrics.
 
 ## Fonts and theme
 
 - macOS: the system font (`/System/Library/Fonts/SFNS.ttf`, the variable SF Pro) at weight 700 for headings ("SF Pro
-  Display Bold") and 400 for text; Windows and Linux: the bundled Inter (`realhires/assets/fonts/InterVariable.ttf`,
+  Display Bold") and 400 for text; Windows and Linux: the bundled Inter (`assets/fonts/InterVariable.ttf`,
   with `LICENSE-Inter.txt`), 700 and 400. Tk uses the family names ("SF Pro Display"/".AppleSystemUIFont" on macOS,
   "Inter" after loading the bundled file where Tk can, else the platform's UI font) with the bold weight.
 - `font_family` set: that family for everything, bold for headings.
@@ -332,7 +335,7 @@ left, the Playback info labels), which are matched against the catalog's pattern
 number; a text of "; "-joined parts or of several sentences is translated part by part, and the values a pattern
 takes are translated in turn). Settings show `tr(group)`, `tr(label)`, `tr_text(help)` and `tr(choice)` but store
 the English values, so `settings.json`, the saved results and `player.json` never depend on the language. The
-catalog is `realhires/assets/lang/ja.json`, joined from `i18n/ja/*.json` by `tests/i18n_keys.py --merge`; the Rust
+catalog is `assets/lang/ja.json`, joined from `i18n/ja/*.json` by `tools/i18n_keys.py --merge`; the Rust
 app includes the same file at build time. A text missing from the catalog is shown in English.
 
 - The Rust app changes language at once (egui draws every frame; the scanner's `apply_settings()` calls
@@ -618,7 +621,7 @@ song follows without a gap.
 7. "Instead of edit info, should be labeled as properties": the menu items read **Properties…** (a song) and
    **Album Properties…** (an album page), and the window's title is "Properties". (Names in the code may stay.)
 8. A new app icon from the user's picture of a maki roll: the roll cut out of its (painted) checkerboard background
-   onto transparency, centred with a small margin, as `realhires/assets/icon.png` (which every package, window and
+   onto transparency, centred with a small margin, as `assets/icon.png` (which every package, window and
    menu entry uses); `packaging/make_icon.py` makes it from `packaging/icon-source.png`.
 
 ### Several artists in one field (asked for later on 2026-11-24)
@@ -1628,6 +1631,24 @@ Rust app, whose list scrolls by pixels and cuts rows in half at its edges) show 
 where the scrolled list meets the album title, with a lighter band below it and a matching cut edge at the bottom,
 and the row under the pointer as a lighter rounded box whose edges stand out against the blurred cover.
 
+Settled while building (for 2.6, 2026-12-03, built in the Rust app only, since the user decided on 2026-12-03 that
+new features are built only in `rust/`; the Tk app keeps 2.5's back): the line and the band were egui's own edge
+fades of a scroll area (egui 0.37's `ScrollArea` paints a gradient 20 px tall at an edge with content past it, from
+half of the page's background colour to clear, `Spacing::scroll.fade`). On a page they blend in; on the back they were bands of the
+page's colour over the blurred cover, with a hard edge where they start: under the album's artist when scrolled,
+and at the bottom whenever more songs follow (so the cut edge at the bottom was there unscrolled too). They are off
+for the back's list, and the songs fade into the cover itself instead: the back's own picture is painted again over
+the list's top and bottom 0.6 of a row (`jacket::edge_fade()`), opaque at the list's edge and clear inside it, with
+the same texture and mapping as the back, so the fade has no edge of its own; it is as strong as the songs scrolled
+past that edge, up to 0.6 of a row (none at the top while nothing is scrolled under the title, none at the bottom at
+the end of the list), as egui's was, and in the plain colour on a sleeve without a cover. The row under the pointer
+no longer gets the lighter rounded box (the hover tint of 2.5): its number and time turn white like its title,
+nothing is drawn behind it. Test: `jacket::tests::jacket_26_the_back_has_no_outline_and_its_names_are_links` (1024 ×
+768, the turn instant through `REALHIRES_NO_ANIMATION`): over the back's list, after its picture, nothing but texts,
+the picture's own texture and narrow shapes (the speaker, the thin bar) is drawn, unscrolled, scrolled to the middle
+and with the pointer on a row; no rectangle with an outline; the fade's vertices map the picture as the back does;
+the time of the row under the pointer is white and the others' grey. It fails on egui's fades and on 2.5's hover box.
+
 ### 1b. The names on the jacket's back are links
 
 "When you flip the jacket, you can see artist name and album name, make those clickable like other artist name and
@@ -1635,11 +1656,43 @@ album name." The album title and the artist name at the top of the turned jacket
 album and artist name in the player: the album opens its page, the artist theirs (several artists: each name its own
 link), with the same hover look and hand pointer.
 
+Settled while building (for 2.6, 2026-12-03, built in the Rust app only, as item 1): the back's album name is a link
+to the album's page and its artist line is the album's artist field split by `musiclib::split_artists()` (the field
+itself when it gives no names), each artist its own link to their page (`Player::open_artist()`, as on the album
+page and Now Playing), separated by plain ", " and cut with "…" to fit the square as the line under the cover is
+(`pages::artist_pieces()`, the artist part of `artist_line()`). The look is the one of the names under the cover
+and in the LCD (`pages::link_hover()`, shared with `paint_links()`): underlined in the name's own colour (white for
+the album, the back's grey for the artists) and the hand pointer, only once the back's text has faded in. A click
+returns `jacket::Action::OpenAlbum` or `OpenArtist(name)` to Now Playing, which opens the page; a right click on a
+name opens the cover's menu, as anywhere else on the back. The links are in `Jacket::links` for the tests. The same
+test as item 1 checks the three links of an album by "June Harbor, Aurora Fields", that each name is drawn where its
+link is, the underline and the hand pointer on the album's and an artist's name, that a click on the album opens the
+album and on each artist that artist's page, and that a right click still opens the cover's menu.
+
 ### 1c. Play and Shuffle buttons with their text in the centre
 
 "Also the play button and shuffle button text is not centered for the button, it's on the left not center." The Play
 and Shuffle buttons (album pages, the headers of song lists, and wherever else they appear) show their icon and text
 at the left of the button; the icon and text together are centred in it, in both languages.
+
+Settled while building (for 2.6, 2026-12-02): the cause was in the Rust app. Its Play and Shuffle buttons are at least
+110 px wide (`pill()`, copied into five files), but their icon and text were drawn from the left edge, so a short text
+("Play", "Shuffle", 「再生」) sat about 15 px left of the middle. Every pill button of the Rust app is now one widget,
+`pages::pill_widget()` (`pill()` for the wide ones, `pill_button()` for the others), which centres what is seen: the
+icon's ink (`icons::ink_x()`, the icon painted on a scratch layer and measured, since each icon keeps its own margin
+in its square and the Play triangle sits right of its centre), a 7 px gap and the text's glyphs. The widths stay as
+they were. The Tk app's `PillButton` was already as wide as its content and centred to within about a pixel (its Play
+was 1 px right, through the triangle's margin); it now centres the same way (the icon's ink measured from its items by
+`player_theme.ink_x()`, the gap, the text) and, when a geometry manager makes it wider than it asks, in the width it
+has (`<Configure>`), which `Button` on the Quality check page shares. A button with the menu arrow keeps it at its
+right edge and centres its content in the part left of it. No caller relied on the left alignment. Two small
+differences came with the one widget: the grey Create Playlist and Save as Playlist (Moods, For You) take the hover
+colour like the other grey buttons, and the Tabs and Places pages' Play and Shuffle use the theme's on-accent colour
+instead of a fixed white. Tests: `tests/test_buttons_26.py` (every pill button on an album page, All Songs, Genres
+while choosing and Playlists, and a stretched button, in English and Japanese in a 1024 × 768 window, measured on the
+canvas items and, on X11, on the screen's pixels) and Rust
+`player::tests::buttons_26_icon_and_text_centred_in_pill_buttons` (the same pages at 1024 × 768, measured on the
+shapes the frame draws).
 
 ### 1d. Genres are links
 
@@ -1798,6 +1851,18 @@ as a reference."
   the middle of the page. Scrolling away and Back to the current line (2.2) work as before. Plain lyrics start level
   with the cover's top, as now.
 
+Settled while building (2.5.1, 2026-12-02): a click on the Lyrics segment reaches `set_np_tab()` also when Lyrics is
+chosen already (Tk `Segmented.choose()` no longer returns early for the chosen key; egui's `segmented()` returns
+every click), and `set_np_tab()` toggles `lyrics_hidden` only when Lyrics is chosen again on Now Playing. With the
+lyrics hidden the page is laid out like an instrumental song's (the switch above the centred block, the block 56 px
+lower in Tk and 44 px in egui), and the switch draws no segment chosen (Tk `NowPlayingPage.switch_value()`, egui
+`Player::np_switch_value()`). The current line's middle is kept at the cover's centre measured in the lyrics
+column (Tk `LyricsView.mid_of`/`line_mid()`, egui `NpHits::lyrics_mid`, a scroll target shifted by half the view's
+height minus that height), never closer than one line to the column's top or bottom; with Lyrics only it is the
+middle of the column, and without a cover beside it (never the case today) a third from the top. The first synced
+line starts at that height and the space after the last line is the column's height below it, so the first and last
+lines can reach it. When the cover moves (the window resized) the current line follows it.
+
 ### 1k. Choosing several songs in a list
 
 "Be able to select multiple files in genre or albums etc." Every song list (All Songs, an album, a genre, artist,
@@ -1844,6 +1909,23 @@ number of songs, each with its number of songs. Up and Down move through the lis
 highlighted genre, and when nothing in the list matches the text exactly, its first row is "New genre “…”" for
 the typed name. Composers and years merged or renamed the same way (2.2) get the same list.
 
+Settled while building (for 2.6, 2026-12-03): built in the Rust app only (the user's rule of 2026-12-03), in
+`rust/crates/gui/src/mergelist.rs` with the core's `textmatch` (1ac). A name is listed when every word typed occurs
+in it, whole or as a part ("rb" finds "R&B", "cafe" "Café Jazz"). The order: the name that equals the text (case and
+the spaces at its ends ignored) first, then the names that start with it (folded as search folds them), then the
+others, each part by number of songs, most first (equal numbers keep the library's order); each row shows "N
+songs" at its right. "Matches exactly" is that same comparison, so typing "rock" lists Rock first with no "New genre"
+row, while "roc" gets "New genre “roc”" above Rock. Until the field is typed into, the list shows every name by
+number of songs and highlights the name the dialog starts with (Merge N genres… and a genre dropped onto another
+fill one in), so the other names stay in sight; once typed into, the first row is highlighted, so Enter on a new
+name works as before. Enter, OK and a click on a row all take the highlighted row (a click goes on to the question
+at once, which still asks before any file is changed); with no row highlighted (an empty field) they take the
+field's text. Composers and years have no Merge into… in the Rust app, so they get the list in their Rename… dialog
+(the other composers or years, "New composer “…”", "New year “…”"); a genre's Rename… keeps a plain field, Merge
+into… being there for that. The rows are worked out only when the text changes, never in every frame. Fixed on the
+way: the field kept the cursor of the name dialog before it, so typing into a name filled in (Rename…) could land
+in its middle; the cursor now starts at the end of the name.
+
 ### 1o. Renaming and merging artists and albums, several at once
 
 "Add function to merge artists and rename artist (in a batch). Same for albums please." Since 2.2 only genres,
@@ -1885,6 +1967,44 @@ files are scanned. Results already shown are kept, as are the filters, the sort,
 still there, and the scroll position. It is greyed out while a scan or a fix runs. The status line says what was
 found ("3 new files, 1 removed, 2 changed").
 
+Settled while building (for 2.6, 2026-12-03): built in the Rust app only (the user's rule of 2026-12-03), in
+`rust/crates/gui/src/app.rs` and `work.rs`; the core is unchanged. "Changed" needs to know a file as it was when it was
+listed, so the listing now records each file's stamp, its size and modification time in ns as the saved results key
+them (`store::stat()`; `work::Stamp`, `stamp_of()`, sent with `Msg::Listing`), kept in `App::stamps`; a fixed file
+(`add_fixed_result()`) and a song the app wrote lyrics into (`lyrics_saved()`, unless lyrics are saved only as
+`.lrc` files) are stamped again, since the store keeps their results valid. Refresh (`App::refresh_files()`) sends the
+sources and the stamps to a thread (`work::start_refresh()`), which walks every source as the listing does
+(`walk_audio_files()`, the extensions and "Include subfolders" of the settings), stamps every file, and looks up in the
+saved results, with a connection of its own, the files that are new or whose stamp differs (`ResultStore::lookup()`,
+which finds a renamed or moved file by its size, time and fingerprint and records it under its new path); one
+`Msg::Refreshed` brings everything back. `App::on_refreshed()` then replaces the files of each source (not of a source
+removed or being listed again meanwhile), drops the results, stamps and graphs of the files that are gone, shows the
+saved results found, forgets the graphs of changed files (`PlotCache::forget()`; the cache's file names come from a
+counter now, since names taken from the index's length could overwrite another file's graphs), and counts: a new file
+whose saved result moved from a path that is gone is "renamed" and counts neither as new nor as removed. The rows are
+rebuilt at once with the filters, the search and the sort as they are, the selection keeps the files still there and
+follows a renamed one (as do the dashboard's file and an open album's or artist's list), and egui keeps the table's
+scroll position (the table's id is unchanged). Then only the new and changed files without a saved result are
+scanned (`start_scan(Some(files), false)`), so a renamed file is not analysed again (without saved results, Settings →
+Saved results off, it is a new file and a removed one). The status line says "Looking for new, changed and removed
+files…" while the thread looks, then what was found: "1 new file" / "3 new files", "1 removed", "1 renamed", "2
+changed", joined with ", " ("、" in Japanese, `RefreshCounts::text()`), or "Nothing changed"; while the scan it
+started runs and after it, those words stay in front of the scan's status ("3 new files, 1 removed  ·  Scanning: …",
+`refresh_note`, until another scan, Clear or a new source). The button (`Icon::Refresh`, an arc open at the top right
+with its arrowhead going clockwise; `style::flat_icon_button_on()`) is greyed out while a scan, the listing of a
+source with its look-up of saved results, a fix or another Refresh runs, and when there are no sources; its tooltip
+then adds "Not while a scan, a listing or a fix runs." F5 and Ctrl/Cmd+R work while the page is shown and no text
+field has the keyboard and no window of the page is open (`App::shortcuts()`); greyed out, they do nothing. Scan
+pressed while a Refresh looks waits for it and then scans everything (as while a folder is listed); Clear, a change
+of the file extensions or subfolders (which lists again) and a change of the Detection or Saved results settings stop a
+Refresh under way. The right-hand buttons did not fit beside the others any more on the page next to the sidebar on a
+1024-pixel screen: there Settings… shows only its gear (with "Settings…" as its tooltip), and on a narrower page the
+right-hand buttons move onto a row of their own, on the right (`App::toolbar_right()`, widths measured in the last
+full frame, per language). Japanese in `i18n/ja/88-refresh-2.6.json`. Test
+`app::tests::refresh_26_lists_again_keeps_results_and_scans_only_new_and_changed_files` (the page 804 pixels wide, as
+beside the sidebar at 1024 × 768; a file removed, one renamed, one changed and one added; the button, F5 and Ctrl/Cmd+R,
+not while the find bar has the keyboard; English and Japanese).
+
 ### 1q. Watch music video
 
 "Watch music video" (asked on 2026-12-01): a button (Now Playing, beside the song's title) and a song-menu entry,
@@ -1898,6 +2018,30 @@ key built into the app would be shared by every user); yt-dlp or any other scrap
 forbid automated access and downloading, and, as the user notes, VLC removed its youtube.lua script in May 2026
 because scraping no longer works). Playing the video inside the app would only be allowed through YouTube's official
 embedded player (at least 200 × 200 pixels) in a web view, which can be a later option.
+
+Settled while building (for 2.6, 2026-12-03): built in the Rust app only (the user's rule of 2026-12-03). The address
+is made in the core, `tagedit::music_video_url(artist, album_artist, title)` next to `web_search_url()` in
+`rust/crates/core/src/tagedit.rs`: `https://www.youtube.com/results?search_query=` and the words encoded by
+`lyrics::urlencode()` as the Search buttons' (UTF-8 bytes as `%XX`, a space as `+`, so "&", "#", "%", "+" and "/" stay
+part of the words). The words (`music_video_query()`) are "<artist> <title>", each as one line with single spaces;
+the artist is the one the app shows for the song, its artist, else its album artist, and an artist field of several
+names stored as "A; B" is sent as "A, B" (as the lyrics search sends it); a song with neither searches for the title
+alone. "Without a title" means without a title tag: a song whose list row shows its file name has nothing to look
+for, so the entry and the button are greyed out, with the tooltip "This song has no title to search for." The menu
+entry Watch Music Video comes right after Get lyrics… in the song menu (`pages.rs song_menu_in()`, so also in the
+playback bar's "…", Your Stats' song links and day list, the leaderboard and Most Played, and every song list) and after Remove from Up Next in Up
+Next's menu (the panel and Now Playing's view, `upnext.rs`, `UpNextAction::WatchVideo`). On Now Playing the button
+(a screen with a play triangle, `Icon::Video`, 26 px, `pages::VIDEO_BUTTON`) sits 8 px right of the title on its
+line; the title stays centred under the cover, and a long one is cut shorter and moves left so that the two stay
+within the cover's half (with Lyrics only there is no title, so no button). A browser that cannot be opened is said
+in a message ("The browser could not be opened: …") and written to the log (source "browser"). The jacket's back
+keeps the cover's menu on its rows (1b), so it has no entry. Code: `rust/crates/gui/src/musicvideo.rs`
+(`Player::music_video_url()`, `can_watch_video()`, `watch_music_video()`, `music_video_item()`), `pages.rs
+np_block()`, `icons.rs`; Japanese in `i18n/ja/87-music-video-2.6.json` ("ミュージックビデオを見る"). Tests
+`tagedit::music_video_tests` (Japanese, "&", "#", "%", "+", no artist, no title) and
+`musicvideo::tests::music_video_26_menu_entry_and_now_playing_button_open_a_youtube_search` (1024 × 768, English and
+Japanese: the menu entry, the Now Playing button and its tooltip, a long title, Up Next's menu, greyed out without a
+title; the addresses recorded by `web.rs`'s fake, so no browser opens).
 
 ### 1r. Download lyrics for a whole album
 
@@ -1932,6 +2076,13 @@ above it listing each job with its own progress bar and Cancel button. (The user
 new layer at the bottom right; the bottom left is used because the library scan's progress already lives there. If
 the user prefers the bottom right, the same panel moves there.)
 
+Settled while building (for 2.6, 2026-12-03, with 1y): only the row of the scan's lyrics download ("Download lyrics
+while scanning") is built, as 1y describes it: "Downloading lyrics: 12 of 340" with a thin bar and × at the bottom
+of the sidebar on every page, "(paused for your songs)" while the user's songs go first, a click opening the Quality
+Check page, and "Lyrics: 300 saved, 40 not found" for 4 seconds at its end. Still to build for 1s: the row for the
+lyrics window's, the album's and the library's downloads (the window shows their progress meanwhile), "Looking for
+lyrics…" and "No lyrics found" on Now Playing, and the "+2 more" panel for several background jobs.
+
 ### 1t. Songs without a composer at the end of the Composers page
 
 "When you click composer theres a list of composer and their songs right now, when user scrolls down, there should
@@ -1944,6 +2095,23 @@ others, so it sits somewhere under "U" and is easy to miss. It moves to the very
 Japanese translation through `tr_name()`), so renaming (2.2), colour labels and tabs keep working; only the place
 and the label change, in the tile and list layouts of 2.3, in both apps, with the vectors regenerated.
 
+Settled while building (for 2.6, 2026-12-03): built in the Rust app only (the user decided on 2026-12-03 that new
+features are built only in `rust/`), so the core's `musiclib::composers()` and `genres()` keep sorting the group by
+its name, as Python's, whose vectors check them; the Rust app moves it to the end of its pages when it groups the
+library (`LibView::new()`, `player::folder_last()`), and Python's vectors are not made again. The folder card
+(`pages::folder_cover()`: the folder icon in the accent colour on the theme's "Missing cover" colour, as the Folders
+page draws its folders) is named "Songs without a composer" ("作曲者のない曲") or "Songs without a genre"
+("ジャンルのない曲") with "N songs" under it (no album count); a click opens the group's page, titled the same with
+"N songs" under the title (no "Composer ·"), and Now Playing's back link and "Playing from …" name it so too (`player::group_label()`, `shown_queue_name()`).
+The grouping pages have only the card grid; the tile and list layouts of 2.3 are those of the Library page, and the
+Composers and Genres pages are the same whichever of them opened them. The page's search box (1ac) finds the card by
+its label as well as by its stored name. On the Genres page the folder card can be dragged onto a genre (2.5): the
+Merge dialog opens with that genre, so its songs get it, as with its Merge into…; but it takes no genres itself (a
+genre dropped onto it does nothing), since a genre cannot be merged into "no genre", and while dragged it is drawn as
+the folder. "Unknown Year" stays a card at the end of the Years page, as before. Tests
+`composers26::composers_26_songs_without_a_composer_or_genre_are_a_folder_at_the_end` and
+`composers26::composers_26_folder_cards_in_japanese` (1024 × 768).
+
 ### 1u. A built-in theme in the style of Spotify
 
 "Add theme similar to spotify" (2026-12-01). A ninth built-in theme (`themes.BUILTIN`, both apps, with a Japanese
@@ -1955,6 +2123,20 @@ and light grey secondary text (about `#b3b3b3`), thin dark lines (about `#2a2a2a
 (a trademark), and the README may say it is inspired by Spotify's dark look. The Appearance help text that lists the
 built-in themes names it too, in both languages. The theme changes colours only; the layout, which can already be arranged with
 Customize Layout (2.5), stays as it is. The vectors of `python_themes.json` gain it.
+
+Settled while building (for 2.6, 2026-12-03): built in the Rust app only (the user's rule of 2026-12-03), as the
+ninth entry of `themes::BUILTIN` in `rust/crates/core/src/themes.rs`, after Rose: dark, background `#121212`,
+sidebar `#000000`, text `#ffffff`, secondary `#b3b3b3`, separator `#2a2a2a`, accent `#1ed760`, panel `#181818`,
+hover `#282828`. Every other colour is derived (`derived()`): `on_accent` is `#1d1d1f`, the near-black the app puts on
+every light accent (luminance above 0.62), so the green buttons have black text; Hi-Res is the dark themes' gold, and
+the verdict colours are the usual ones. `settings::THEMES` and the Theme setting's help text name it (in Japanese
+"メインストリーム"). Python's `python_themes.json` is not made again: `tests/player_additions.rs` compares the first
+eight built-in themes and the theme menu without "Mainstream" with Python's answers, and
+`themes::tests::theme_26_mainstream` checks Mainstream itself. Like every built-in name, "Mainstream" can no longer
+be the name of one of the user's own themes in the Rust app (an imported theme file of that name becomes
+"Mainstream 2"). Tests `themes::tests::theme_26_mainstream` and
+`composers26::theme_26_mainstream_chosen_in_settings_appearance` (chosen in Settings → Appearance, English and
+Japanese).
 
 ### 1v. A song without lyrics gets the centred cover, like an instrumental one
 
@@ -1970,6 +2152,11 @@ song with lyrics shows them again in the two halves, without a click. While the 
 looked up (1s) the page stays centred with "Looking for lyrics…" under the artist, and moves to the two halves when
 lyrics arrive. The lyrics only mode (2.3) also falls back to the centred layout for such a song. In both apps.
 
+Settled while building (2.5.1, 2026-12-02): the new mode is Tk "nolyrics" and egui `NpMode::NoLyrics`, chosen when Lyrics
+is chosen, the lyrics are shown and the song has no lyrics; Get lyrics sits under the artist (the block is 40 px
+taller for it). Paste lyrics… (1g) and "Looking for lyrics…" (1s) are not built yet; they join this layout when
+those items are built.
+
 ### 1w. Hiding the pointer on Now Playing when the mouse rests
 
 "When player is in full screen ie jacket in middle or lyrics diplayed or non displayed, if mouse is idle, hide mouse
@@ -1981,6 +2168,27 @@ nor on any other page. Tk: the cursor `none` on the window and its widgets, rest
 (links keep their hand); egui: `ctx.set_cursor_icon(CursorIcon::None)` each frame while hidden, with a repaint
 scheduled for the 3-second mark. In both apps, with a test that the pointer hides after the wait and comes back on a
 move.
+
+Settled while building (for 2.6, 2026-12-02): the wait is measured from the last movement, click, scroll or key
+anywhere in the main window, and the pointer is hidden over the whole window (the sidebar and the playback bar too)
+while Now Playing is shown. Tk: a module of its own, `realhires/player_pointer.py` (`PointerHider`,
+`PlayerApp.pointer`), rather than `NowPlayingPage`'s `<Motion>` bindings, since a key or a click anywhere in the
+window must show the pointer. Input is seen through the "all" bind tag; while the pointer is hidden every widget of
+the window also gets a bind tag of its own first, because the window's Space and arrow bindings end the event with
+"break" before "all" sees it. Hiding gives the window and every widget with a cursor of its own the cursor `none` (the
+others take their parent's); showing gives each its own back unless it changed meanwhile, so the cover and the buttons
+keep their hand. The 3-second mark is checked by the player's 100 ms tick and by `show_page()`. Open windows and
+tooltips are Tk's mapped toplevels (`wm stackorder`), a menu posted on X11 holds a grab, and on Windows and macOS,
+where `tk_popup()` returns only when its menu closes, the calls under way are counted (`count_popups()` wraps
+`tk.Menu.tk_popup`, as `guard_timers()` wraps `destroy`). egui: `rust/crates/gui/src/pointer.rs` (`PointerIdle`,
+`Player::pointer_tick()` at the end of every frame, after everything that sets a cursor); a movement is a change of
+the pointer's position, an open window, menu or tooltip is a visible layer of egui's Middle, Foreground or Tooltip
+order (or `Popup::is_any_open()`), and the time is egui's. Tests: `tests/test_pointer_26.py` (every layout, Space, a
+click, a scroll, another page, a held button, Playback info and the Equalizer, a tooltip, the cover's menu on X11, and
+the real 3-second wait) and Rust `player::tests::pointer_26_hidden_on_now_playing_when_the_mouse_rests` (the same with
+frames carrying their own time, the pointer leaving the window, and the repaint asked for at the mark). Not verified
+here: how Windows and macOS show the cursor `none` and egui's `CursorIcon::None` (CI runs the tests there, but no one
+looks at the screen).
 
 ### 1x. The newest shuffle choice wins
 
@@ -1997,6 +2205,10 @@ shuffle menu replaces the earlier mode and rebuilds Up Next from the playing son
 already does; check that the menu in the Rust app of 2.5.0, the user's, reaches it). Tests in both apps: Same artist
 chosen, then an album's Shuffle pressed, gives an Up Next of only that album's songs, and the reverse; choosing
 Same album after Same artist in the menu does the same.
+
+Settled while building (2.5.1, 2026-12-02): the cause was as described; `play_list(shuffle=True)` (Tk) and
+`shuffle_list()` (egui) now always set Songs in this list. The shuffle menu already reached `set_shuffle()` in both
+apps, which rebuilds Up Next from the playing song.
 
 ### 1y. "Lyrics are being downloaded for the songs of the scan" no longer blocks Get lyrics
 
@@ -2016,6 +2228,34 @@ Quality Check page shows it, so the message looks stuck. From now on:
   removed song must also count down; `scan_lyrics_counts` in `app.rs`, `_lyrics_while_scanning` in `gui.py`), with a
   test that ends a scan with songs skipped and failed and then starts Get lyrics at once.
 
+Settled while building (for 2.6, 2026-12-03): an app has one LRCLIB worker, a core module in both versions
+(`realhires/lyricsqueue.py` / `rust/crates/core/src/lyricsqueue.rs`): one thread with one `LrclibClient`, owned by the
+Quality Check page's app (`App.lyrics_queue`), taking the user's jobs (`submit()`: the lyrics window, so Get lyrics,
+the library's and later the album's downloads) first, one after the other, and the scan's batch (`new_batch()`,
+`add()`) whenever no job waits. A job that comes while a song of the scan is being looked up waits for that song
+(its pauses and a Retry-After hold across both, since the client is the same); the scan's songs then carry on. The
+client takes the stop flag of the job a song belongs to, so the lyrics window's Stop ends only its job and the
+sidebar's × only the batch. The Python app had no refusal at all: its lyrics window ran a second client next to the
+scan's worker, two requests at once, which this ends too. The Rust app's scan also stopped feeding songs to its
+worker while the lyrics window ran (those songs never got lyrics); now they wait in the batch. The songs left are
+counted from the batch's own queue (the songs waiting plus the one being looked up), not by counting outcomes down,
+so the count is zero once the queue is empty, whatever became of the songs: saved, not found, skipped (an .lrc
+already there), failed, without tags, stopped, or removed (Remove and Clear on the Quality Check page take the songs
+no longer listed out of the batch). An error nobody expected in one song is logged and counted as failed ("The
+lyrics could not be looked up: …") instead of ending the worker. The Quality Check page's status line names the songs
+left in both apps (", 12 to go", which only the Rust app had). From 1s, only the part for this worker is built: the
+sidebar's lowest line, on every page, says "Downloading lyrics: 12 of 340" (songs looked up of songs added) over a
+thin progress bar, with × at its right (tooltip "Stop downloading lyrics (the scan goes on)"), and "(paused for your
+songs)" while the user's songs go first; a click on the text opens the Quality Check page; when the batch ran out or
+× was pressed it says "Lyrics: 300 saved, 40 not found" for 4 seconds (`LYRICS_SUMMARY_S`, `LYRICS_SUMMARY`) and goes.
+The lyrics window still shows its own progress, and only one lyrics window runs at a time. Tk: `gui.App.lyrics_progress()`,
+`stop_scan_lyrics()`, `_drop_scan_lyrics()`, `Sidebar.set_lyrics()` (`lyrics_row`, `lyrics_l`, `lyrics_x`,
+`lyrics_bar`), refreshed by `PlayerApp._tick()`; egui: `App::lyrics_progress()` (`LyricsProgress`),
+`scan_lyrics_counts()` (`BatchCounts`), `stop_scan_lyrics()`, `Player::lyrics_row()` (`lyrics_row_hits`),
+`work::job_poster()`/`batch_poster()`. Tests `tests/test_lyrics_queue_26.py` and
+`player::tests::lyrics_queue_26_get_lyrics_goes_first_and_the_sidebar_shows_and_stops_the_scans_lyrics`, with
+`lyricsqueue::tests` in the Rust core.
+
 ### 1z. A playback error says what went wrong in a sentence
 
 The user's screenshot (Rust app of 2.5.0 on Windows, 2026-12-02) shows the LCD for "1. That Old Feeling" (Lossless)
@@ -2031,6 +2271,42 @@ song fails: FFmpeg's "Task finished with error" line comes from its output side 
 reads), which also happens when the engine stops reading early (a seek, a skip, a song change), so check first that
 a normal stop is not reported as an error; then reproduce with the user's file if needed (its format and the full
 log line, once 12 exists).
+
+Settled while building (for 2.6, 2026-12-03): FFmpeg 8 prints `[aost#0:0/pcm_f32le @ …] Task finished with error:
+Invalid argument` (after "Could not open encoder before EOF") when its encoder gets no frame at all: it opened the
+file but decoded no audio from it, and the earlier lines say why ("Cannot determine format of input 0:0 after EOF",
+the decoder's own errors). 2.5.0's Rust engine joined FFmpeg's whole output into one line, which the LCD drew centred
+and clipped, so its middle showed. FLAC files of every kind asked for play to their end in both engines, with
+FFmpeg 6.1 and with FFmpeg 8 (BtbN master of 2026-12-02): 16- and 24-bit, 44.1 to 384 kHz, mono, 5.1, 32-bit, an
+embedded cover, an ID3v2 tag or 16 MB of padding in front of the audio, frames of up to 65,535 samples, and cut
+short (it plays what is there); a seek past the end ends cleanly. So the user's file gives FFmpeg 8 no audio at all,
+and finding out why needs the file or its log entry, which this item now keeps. A normal stop (a seek, a skip,
+another song, Stop, quitting, also before the first sample) is never reported in either engine, but two faults on
+that path were fixed: a decoder stopped for a write or another song before its first sample could be taken for a
+DSP chain FFmpeg refused (both engines now check the generation first), and the Rust engine kept the events of the
+songs before a new one, so a Started of the song just replaced, not yet taken by the app, was read as a gapless
+follow and the new song's failure was ignored (it now drops them when a song is started, as the Python engine's new
+generation always did). Not changed: with FFmpeg 8 an ID3v1 tag after the last FLAC frame, or damage, glues two
+frames into one packet for the FLAC decoder's frame threads ("Not yet implemented in FFmpeg, patches welcome"); the
+song still plays (a damaged one loses a little more than with one thread). The classification is a core module in
+both versions, `realhires/playerror.py` / `rust/crates/core/src/playerror.rs` (vectors `python_playerror.json` from
+`rust/tools/gen_playerror_vectors.py`): `classify(text, exists, stage)` with the stages decode (FFmpeg or ffprobe read
+the file), start (FFmpeg could not be run: always "FFmpeg could not read it") and device (the sound output), and the
+kinds missing (the file is gone, whatever FFmpeg said, or "No such file or directory"), locked ("Permission denied",
+"being used by another process"…), unsupported (no audio stream, no decoder), damaged (invalid data, decoding errors,
+nothing decodable), device, no sound output (a seventh case, for no device at all or the missing miniaudio package)
+and else FFmpeg; markers are matched in that order, folding only ASCII letters, and FFmpeg 8's "Task finished…" lines
+are no marker, since they name no cause. When ffprobe cannot describe a file, the Python engine has FFmpeg decode its
+first second (`player.ffmpeg_says()`), so both engines judge the same FFmpeg output (the Rust engine decodes such a
+file). The sentences are "This song could not be played: <cause>." in the LCD's second line in red; where the whole
+sentence does not fit, its cause alone ("The file is damaged.", `playerror.cause_of()`), cut with "…" if need be (the
+Tk LCD has about 90 pixels for its texts at 1024 × 768), and the tooltip holds the whole sentence and "Show Log…".
+The log entry is `<path>: <sentence>` followed by "FFmpeg said:" (or "FFmpeg could not be started:", "The sound
+output said:") and the whole output, written outside the engine's locks; the error event carries the entry's time
+(`applog.log_entry()`), and a click on the sentence opens Show Log at the entry of that time and source
+(`applog.find_entry()`), marked with the selection colour and scrolled into view (the window no longer follows the
+end while an entry is marked). The links from the lyrics and Fix windows and the Quality Check page to their entries,
+which 12 also left here, are not built yet: `show_log(at=…)` / `show_log_at()` take any entry for them.
 
 ### 1aa. Recently Added keeps the date a song was added
 
@@ -2049,6 +2325,30 @@ edited in Properties keeps its place in Recently Added.
 
 (This reads "why it's added to newest" as an edited album showing up in Recently Added; if the user meant something
 else, this item changes.)
+
+Settled while building (for 2.6, 2026-12-03): `library.sqlite`'s table `tracks` gained the column `added INTEGER`
+(Unix nanoseconds, like `mtime_ns`; the columns are now path, size, mtime_ns, data, added in both versions, for a new
+index and a migrated one alike), and `Track` the field `added`, which the track's JSON in `data` carries too (the same
+text in both versions). The rule is one pure function in both cores, `musiclib.date_added(created_ns, mtime_ns,
+now_ns, from_file)` (vectors in `python_library.json`): a song that was in the library before the index knew its date
+takes the file's creation time where the system records one (`created_ns()`: `st_birthtime(_ns)` on macOS and
+Windows, `st_ctime_ns` on Windows before Python 3.12, Rust `metadata.created()` only on those two systems, so Linux,
+where Rust's statx would find one, gives 0 in both versions), else its modification time, never later than now; any
+other song the moment it is first seen. "Before the index knew its date" means the songs of an index made by 2.5 or
+older (`LIBRARY_VERSION` 3 adds the column and dates them once, when an app opens the index; version 3 no longer
+empties the index, `REREAD_BELOW` 2 still does for indexes without composers) and also every song of a library's
+first reading (an empty index), because dating a whole library by the moment it was first read would leave Recently
+Added without an order. `Library.put()` keeps the date of a song the index has, whatever it is given, so writing tags
+(Properties, Acquire Metadata, the automatic MusicBrainz lookup, Tag Tools), a cover, lyrics inside the file, Fix
+and a re-read never change it; `rename_path()` moves it with the row; a song the index has not dated takes the
+time it is written. Recently Added (the Library page's newest twelve and its page) is `musiclib.recently_added()`
+(albums by their newest song's date added, albums added at the same moment in their order), and the Date added
+column, its sort and a tab's "Days since added" use `musiclib.added_of()` (the date added, or the modification time
+of a track the index has not dated). Not covered: a file that leaves the library and comes back (a drive that was
+not plugged in while the library was read, or a file moved or renamed outside the app) is new to the index then and
+dated when it is seen again (24b, a library on a USB drive, takes this up); 2.5 and older cannot add songs to an index
+2.6 has opened, since their writes give four values for its five columns (both apps are updated together). No new
+texts.
 
 ### 1ab. Deleting songs
 
@@ -2072,6 +2372,61 @@ Moving to the Trash needs each system's own way: Windows (IFileOperation or `SHF
 freedesktop.org Trash specification, written by hand); the Rust app may use the `trash` crate. No new Python runtime
 dependency (`send2trash` would be one). Both apps, Japanese texts, and tests with a fake trash folder.
 
+Settled while building (for 2.6, 2026-12-03): 1k (choosing several songs) is not built yet, so Delete works on one
+song (the song menus, incl. Now Playing's "…", and the Delete key on the song chosen in a song list; on macOS also the
+key labelled delete, Backspace) and on an album (Delete Album… in the album card's menu and the album page's "…");
+"Delete N Songs…" comes with 1k, whose menu of several songs calls the same code (both apps' `delete_songs()` already
+take several songs, with the title "Delete Songs"). The entries come last in the menus, after a separator: Remove from
+Library, then Delete Song… (Delete Album…); Delete is offered only when the file is there, Remove from Library only for
+a song of the library (not for a playlist's missing song). The question names the song ("Move “Title” — Artist to the
+Trash?", or the album and up to ten of its songs, then "and N more") and says that its own lyrics files go too; its
+button is Delete. Moving to the Trash is one core module in each version, `realhires/trash.py` and
+`rust/crates/core/src/trash.rs`, without a new dependency (Rust declares `SHFileOperationW` against shell32 and calls
+NSFileManager through the Objective-C runtime itself). Windows uses `SHFileOperationW` with `FOF_ALLOWUNDO`,
+`FOF_NOCONFIRMATION`, `FOF_SILENT`, `FOF_NOERRORUI` and also `FOF_WANTNUKEWARNING`, so that Windows asks before it
+would delete a file for good (a drive without a Recycle Bin) instead of doing it silently; "No" there leaves the file.
+macOS uses `-[NSFileManager trashItemAtURL:resultingItemURL:error:]` (no permission prompt, unlike Finder through
+`osascript`). Linux follows the freedesktop.org Trash specification 1.0: the home trash `$XDG_DATA_HOME/Trash` for a
+file on the home's file system (`Path=` absolute), else the file system's top directory: `.Trash/$uid` when `.Trash`
+exists with the sticky bit and is no link, else `.Trash-$uid` (made with mode 700), with `Path=` relative to the top
+directory; a file whose file system has neither is refused ("Its drive has no Trash folder that it could be moved to, so
+it was left where it is."), never copied or deleted. The `.trashinfo` file is written first with an exclusive create,
+`Path=` escapes every byte of the UTF-8 path but ASCII letters, digits, `-._~` and `/` as `%XX` (as GLib and KDE write
+it), `DeletionDate=` is local time `YYYY-MM-DDThh:mm:ss`, and a name taken in `files/` gets GLib's `name.2`, `name.3`…
+(vectors in `python_delete.json`). `$REALHIRES_TRASH` points the tests at a folder used as the home trash for every
+file on every system, so no test touches the real Trash. A song's own lyrics files are `<stem>.lrc` and `<stem>.txt`
+beside it, unless another file with the same stem stays (`Song.mp3` beside `Song.flac` shares them); a song folder
+inside a library folder (never a library folder itself) goes to the Trash too when it is left with nothing, or only
+`.DS_Store`, `Thumbs.db`, `desktop.ini` or `.directory`; an album folder that keeps its `cover.jpg` stays, and so does
+an artist folder above it. The files are moved in a thread (`trash.delete_songs()`), each song through
+`embed.retrying()`, so a song the engine still holds is let go of. Before that the songs leave the queue
+(`PlayQueue.forget()`: the library it draws from, the list, the order before and after the current song, the queued
+songs; the song playing stays current until the player moves on, then goes too, so Previous never returns to it); when
+the song playing was one of them, the next song plays, or, when it was paused, the next song is ready at its start, and
+with none left playback stops. Afterwards the library forgets the songs (`Library.forget()`: every table of
+`library.sqlite` with a `path` column but `plays`, so Your Stats does not change; saved quality results stay),
+`PlayerState.forget_song()` takes their like, dislike, colour label and "last song", and playlists keep them, shown as
+missing. A refusal names each song with the system's reason ("These songs could not be moved to the Trash, so they stay
+where they are:"); the others still go and the refused ones stay in the library. Remove from Library hides the songs in
+the new table `hidden (path TEXT PRIMARY KEY, since INTEGER)` of `library.sqlite` (the same text in both versions, so
+both apps share the list); `Library.tracks()` leaves them out, `rename_path()` moves them, playlists leave them out (they
+keep their place in the playlist and come back with them), and they leave the queue as a deleted song does (the song
+playing moves on). Settings → Library lists them under "Hidden songs" (by title, at most 50, then "and N more"), each
+with Bring Back, and Bring All Back for two or more; bringing one back reads the library again. No dialog asks before
+Remove from Library, since nothing changes on the disk.
+Deleting for good (2026-12-03, "Make it option to actually delete file", "Like delete song with checkbox that says
+delete file or smth"; Rust app only, since new features are built only in `rust/`): the question of Delete Song… /
+Delete Album… (and of the Delete key) has a checkbox under its text, "Delete the files permanently (skip the Trash)"
+("Recycle Bin" on Windows), unticked each time the question opens and never remembered; while it is ticked the text
+asks "Delete “Title” — Artist permanently?", says that its own lyrics files are deleted with it and ends with the
+warning "The files do not go to the Trash: once deleted, they cannot be recovered.", and the button reads Delete
+Permanently (unticked it stays Delete). The same songs, own lyrics files and emptied song folders then go for good
+(`trash::delete_songs(.., How::Permanent)` with `remove_for_good()`: `remove_file`, and a folder only when it holds
+nothing but the files a system leaves, which go first, then `remove_dir`), still in the thread and through
+`embed::retrying()`, never to any Trash or `$REALHIRES_TRASH`; refused songs are named under "These songs could not be
+deleted, so they stay where they are:", the log (source "delete") says "Deleted permanently, not moved to the Trash",
+and everything afterwards is as for the Trash.
+
 ### 1ac. A search box on every page
 
 "Each tab should have their own search bar" (2026-12-02). Today there is one search, the sidebar's, which searches
@@ -2086,6 +2441,52 @@ case, accents and punctuation are ignored and parts of words count, so "weeknd" 
 Check page keeps its own Find bar), and each page remembers its text until the app is closed. Play and Shuffle then
 play the songs shown. In both apps, with English and Japanese texts and tests that the filter narrows a song list and
 a card page and that the counts follow.
+
+Settled while building (for 2.6, 2026-12-03): built in the Rust app only. On 2026-12-03 the user decided that the
+project goes Rust-only, so from 1ac on new features are built only in `rust/`; the Python app is being retired and
+has no page search box. The matching is a pure core module, `rust/crates/core/src/textmatch.rs`, which item 2's main
+search is to use too: a text is folded by NFKD, Python's `casefold()` (`pyunicode`), dropping every combining mark
+but the kana voicing marks U+3099/U+309A (put back on their kana with NFC, so "か" does not find "が"), keeping
+letters and numbers of every script, turning whitespace into one space and removing punctuation and symbols (so
+"AC/DC" is "acdc" and "Don't" is "dont"); what is typed is folded the same way and split into words, and an item
+matches when every word occurs, whole or as a part of a word, in its folded fields joined by spaces (a word never
+runs across two fields). So "weeknd" finds "The Weeknd", "beyonce" "Beyoncé", "AC DC" and "acdc" "AC/DC", "strasse"
+"Straße", "ｶﾞｰﾙ" "ガール"; text that folds to nothing (only spaces or punctuation) narrows nothing. The box (200 px,
+a magnifier, the hint "Filter", × while it has text, tooltip "Clear the filter") sits at the right of the page's
+first row: beside the title (All Songs, Albums, Recently Added, Liked and Disliked Songs, Recently Played, Playlists,
+a tab, Moods and a mood's page, For You, the grouping pages, where Genres' Select, Merge… and Rename… stand before
+it), or beside the back link or the folder's path (an album's page, an artist's, genre's, year's or composer's
+page, a playlist, a mix, Most Played, Folders). The Playlists page has one too (its cards by name), and so does
+Disliked Songs; Your Stats' place pages, Stats Details, the Library start page, Search, Now Playing, Settings and the
+Quality Check page have none. What each kind of page keeps: a song list its songs by title, artist, album, album
+artist, genre and composer; Albums and Recently Added their cards by title and artist; an artist's (album
+artist's) page its album cards by title and artist; the grouping pages their cards by name (as stored and as shown,
+so "Unknown Genre" is found in Japanese too); Playlists by name; Moods its cards and For You its mixes by name (in
+English and as shown); Folders its subfolders by name and its songs as a song list; Most Played its rows by name
+and artist (a song's row also by album, album artist, genre and composer). While a filter is on the header's count
+says "12 of 340 songs" ("3 of 40 albums", "1 of 4 genres", "2 of 5 folders, 3 of 12 songs"…; "{n} of 1 song" when
+there is one), in place of the page's "N songs, M minutes" where it has one (an album's page adds it under its
+line), and a box that keeps nothing says "Nothing on this page matches “…”." instead of the list. Play and Shuffle
+play the songs shown (an artist's page: the songs of the album cards shown; an album's page: its songs shown, in
+track order), and so does Play of the playback bar with nothing playing (`page_songs()`: on Albums, Recently Added
+and an artist's page the songs of the albums shown, on the grouping pages those of the cards shown, on Playlists
+those of the playlists shown, on For You the first mix shown; Moods plays the library); Save as Playlist and Create
+Playlist still save the whole mix or card. Esc with the box focused empties it and is used up (it closes no window as
+well); Esc with the keyboard elsewhere empties it when no window, dialog or pop-up menu is open (the player's own
+windows, Genres' choosing and Lyrics only take it first, and the Quality check's windows, `App::has_window()`);
+Enter in the box ends the typing without playing the song chosen in the list. Ctrl/Cmd+F gives the page's box the
+keyboard with its text chosen, and on a page without a box the sidebar's search as before. Each page's text is kept
+in a map keyed by the page (`PageSearch::texts`, `Page` is `Hash`) until the app closes, so an album's, a genre's
+or a folder's page each has its own. What a box keeps is worked out only when the list, the library, the language or
+the words change (`filter_songs()`, `filter_items()`, with the songs' folded fields kept per library), never in
+every frame: with 5,000 invented songs (`profile_big_library`) the frame after a key on All Songs takes about 16 ms
+the first time (every song folded once) and under 1 ms after that, and scrolling a narrowed page costs what it cost
+before. Rust: `rust/crates/gui/src/pagesearch.rs` (`PageSearch`, `has_box()`, `of_count()`, `page_search_box()`,
+`search_row()`, `search_title()`, `filter_songs()`, `filter_items()`, `filter_albums()`, `filter_groups()`,
+`page_songs_shown()`, `esc_clears_page_search()`, `nothing_matches()`), used by `pages.rs`, `library_pages.rs`,
+`tabs.rs`, `moodpages.rs`, `foryou.rs` and `leaderboard.rs`. Japanese `i18n/ja/84-page-search-2.6.json`. Tests:
+`textmatch::tests` and `pagesearch::tests::page_search_26_narrows_each_page_counts_clears_and_plays_what_is_shown`
+(1024 × 768, English and Japanese).
 
 ### 2. Search finds artists, their albums, the songs they are featured on, and parts of titles
 
@@ -2224,6 +2625,28 @@ the last errors), so the user can paste it into an issue. Error messages in the 
 the Quality Check page) link to their entry. The command-line tool keeps printing to the terminal and gains
 `--log FILE`. In both apps, with the same file format, and tests that a failure is logged with its whole text.
 
+Settled while building (for 2.6, 2026-12-03): the log is a core module in both versions (`realhires/applog.py`,
+`rust/crates/core/src/applog.rs`), checked by `python_applog.json` (`rust/tools/gen_applog_vectors.py`), so both write
+and read the same lines. An entry is `2026-12-02 23:46:43.123 ERROR   playback: <text>`: local time with milliseconds,
+the level (ERROR, WARNING or INFO) padded to seven characters, a short lower-case source (`playback`, `scan`, `fix`,
+`moods`, `loudness`, `lyrics`, `musicbrainz`, `coverart`, `location`, `vst`, `thread`, `app`), and the text's further
+lines indented by four spaces, so FFmpeg's whole output stays with its entry; the files are `logs/YYYY-MM-DD.log`
+(`$REALHIRES_LOGS` for tests), and only files named so are ever removed. Before anything is written, values after the
+names of keys, tokens, passwords, sessions, signatures and cookies, the Authorization header line, the word after
+"Bearer" and the user part of an address are replaced by `[hidden]`; texts above 65,536 characters keep their start
+and end. The apps start the log in their `main()` (so tests that make the app themselves write nothing unless they ask
+for it), with an INFO entry of the version, the system, FFmpeg (its first `-version` line and its path) and the
+sound output setting; each failure point got one call where the error was already caught: the engines' decode and
+start failures and a DSP chain FFmpeg refused, a scan result that is ERROR (logged where the results arrive, since the
+Python workers are other processes), Fix's FFmpeg and file errors, a mood analysis and a loudness measurement that
+failed, each request of the four network clients that fails (and each retry, as a warning), every VST check
+(passed: INFO, refused: WARNING), threads that stop (Python `threading.excepthook` and Tk's callback errors, Rust's
+panic hook). The Show Log window reads the files themselves every half second (`Follower`), so it shows what both
+apps write, keeps the last 2,000 entries and the level filter starts at Everything; Copy copies the entries shown;
+Copy Diagnostic Information adds the log folder and the last ten errors and the button says "Copied" for a moment.
+The three buttons are under About in Settings' section list. Linking error messages to their entries (the lyrics
+and fix windows, the Quality Check page and 1z's playback errors) is left for item 1z, which builds those messages.
+
 ### 13. Likes, playlists and history travel with a library on a USB drive
 
 "Currently if songs are on usb and you change laptops/pc, there's no data on liked songs/playlist etc, make it so
@@ -2286,3 +2709,39 @@ and how much of that is the user's own sound processing.
 
 Both apps compute the same scores from the same rules, in the cores with vectors. To settle with the user before
 building: the weights of each stage, and whether the DSP score is measured or only estimated from the settings.
+
+### 15. Updating in place, and telling the user that an update is out
+
+"When installing updated version, it's actually updates the already existing app. In fact can't we automate or give
+notification that there's an update?" (2026-12-03). Today a new version is a new archive (a Windows `.zip`, a macOS
+`.dmg` or `.zip`, a Linux `.tar.gz`) that the user unpacks by hand, so an update easily ends up as a second copy next
+to the old one, and nothing in the app says that a newer version exists. Built in the Rust app only (the user's rule
+since 2026-12-03). Asked the same day, the user answered: check for updates on launch, on by default ("Yes on
+launch"); offer the update and let the user choose, never install by itself ("Offer update, user can choose"); and
+left the Windows installer to us ("Whatever is the better option"), see the last point.
+
+- **The app says when an update is out.** At each launch (not on a timer while it runs) the app asks GitHub for the
+  latest release (`releases/latest` of SU2H1/Universal-Music-Player: one GET in a background thread, no song, path
+  or tag sent, a User-Agent that names the app, Retry-After honoured; a failure is only logged, never shown). When
+  the release is newer than the running version, a quiet notice appears (the sidebar's lowest line, like the lyrics
+  row) with "Version X is out", What's new (the release's "What's new" section) and Update now / Later / Skip this
+  version. A setting (Settings → General: Check for updates at launch, on by default) turns it off, and Check for
+  Updates Now sits next to About.
+- **The user chooses; nothing installs by itself.** Update now downloads the package for this system and processor
+  from the release, checks it (size and SHA-256 against a checksum file the release publishes), and installs it after
+  the app quits: a small helper (the app's own program started with an argument) replaces the files of the folder
+  the app runs from, so the update lands on the copy already there instead of beside it, and starts the new version.
+  A failed or interrupted update leaves the old version as it was and says why, with the details in the error log.
+  Later hides the notice until the next launch; Skip this version hides it until a newer one comes out.
+- **No separate Windows installer (our choice, as the user left it to us).** The in-app update replaces the
+  installed copy on every system the same way, which is what the user asked for, without a new installer program:
+  an installer (Inno Setup or WiX) would be one more executable for antivirus engines to judge (a self-extracting
+  installer is flagged far more often than the plain programs, the same reason the Python build avoids one-file
+  mode), one more thing to build and sign on CI, and would still not update a copy unpacked somewhere else. The
+  archives stay as they are; on macOS the `.dmg` dragged onto Applications keeps replacing the app of the same name,
+  and on Linux `install.sh` keeps replacing its copy. The user's data (settings, library index, saved results, likes,
+  playlists, logs) lives in the data folder and is never touched by an update.
+
+To settle while building: how the release publishes the checksum file (a `SHA256SUMS.txt` asset written by the
+`release` job), and what the helper does when the app's folder cannot be written (it offers to open the download in
+the file manager instead).

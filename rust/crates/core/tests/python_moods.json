@@ -7452,7 +7452,8 @@
 "channels": 0,
 "bit_rate": 0,
 "size": 10,
-"mtime_ns": 1000
+"mtime_ns": 1000,
+"added": 0
 },
 {
 "path": "/m/01 apple.flac",
@@ -7474,7 +7475,8 @@
 "channels": 0,
 "bit_rate": 0,
 "size": 11,
-"mtime_ns": 1001
+"mtime_ns": 1001,
+"added": 0
 },
 {
 "path": "/m/02 Mango.flac",
@@ -7496,7 +7498,8 @@
 "channels": 0,
 "bit_rate": 0,
 "size": 12,
-"mtime_ns": 1002
+"mtime_ns": 1002,
+"added": 0
 },
 {
 "path": "/m/03 Kiwi.flac",
@@ -7518,7 +7521,8 @@
 "channels": 0,
 "bit_rate": 0,
 "size": 13,
-"mtime_ns": 1003
+"mtime_ns": 1003,
+"added": 0
 },
 {
 "path": "/m/04 Fig.flac",
@@ -7540,7 +7544,8 @@
 "channels": 0,
 "bit_rate": 0,
 "size": 14,
-"mtime_ns": 1004
+"mtime_ns": 1004,
+"added": 0
 },
 {
 "path": "/m/05 Date.flac",
@@ -7562,7 +7567,8 @@
 "channels": 0,
 "bit_rate": 0,
 "size": 15,
-"mtime_ns": 1005
+"mtime_ns": 1005,
+"added": 0
 }
 ],
 "table": {

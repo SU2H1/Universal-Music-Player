@@ -10,8 +10,8 @@ use std::sync::{Arc, OnceLock, RwLock};
 
 use egui::{Color32, FontData, FontDefinitions, FontFamily, FontId, Stroke, TextStyle};
 
-/// The variable Inter, with its licence in `realhires/assets/fonts/`.
-const INTER: &[u8] = include_bytes!("../../../../realhires/assets/fonts/InterVariable.ttf");
+/// The variable Inter, with its licence in `assets/fonts/`.
+const INTER: &[u8] = include_bytes!("../../../../assets/fonts/InterVariable.ttf");
 const SF_PRO: &str = "/System/Library/Fonts/SFNS.ttf";
 
 /// The family name of the bold heading font.

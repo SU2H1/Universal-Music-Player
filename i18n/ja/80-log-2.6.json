@@ -1,0 +1,15 @@
+{
+ "strings": {
+  "Show Log…": "ログを表示…",
+  "Copy Diagnostic Information": "診断情報をコピー",
+  "Log": "ログ",
+  "Errors": "エラー",
+  "Warnings": "警告",
+  "Everything": "すべて",
+  "Copied": "コピーしました",
+  "Open Log Folder": "ログフォルダを開く",
+  "The log folder {folder} could not be opened: {error}": "ログフォルダ {folder} を開けませんでした：{error}",
+  "Nothing has been written to the log yet. It is kept in {folder}.": "ログにはまだ何も書き込まれていません。ログは {folder} に保存されます。",
+  "{shown} of the last {total} entries are shown. The log is kept in {folder} for {days} days.": "最近の {total} 件のうち {shown} 件を表示しています。ログは {folder} に {days} 日間保存されます。"
+ }
+}

@@ -2,7 +2,7 @@
 //! results, scanning, drawing graphs, loading covers and fixing.  Every thread
 //! posts `Msg`s to the UI thread and asks egui to repaint.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::io::{Read, Write};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
@@ -13,15 +13,19 @@ use std::time::{Duration, Instant};
 use realhires::analysis::Plot;
 use realhires::eta::file_sizes;
 use realhires::fix::{prepare_gapless, run_fix, FixOutcome, FixPlan};
-use realhires::lyrics::{fetch_for_file, LrclibClient, LyricsOutcome};
+use realhires::lyrics::LyricsOutcome;
+use realhires::lyricsqueue::{BatchPost, JobEvent, JobPost};
 use realhires::paths::{abspath, walk_audio_files};
 use realhires::settings::Settings;
 use realhires::store::{open_store, plot_from_blobs, plot_to_blobs, settings_key};
 use realhires::verdict::{analyze_file, FileResult};
 
 pub enum Msg {
-    Listing { source: String, batch: Vec<String> },
+    /// files found in a source, each with its stamp (2.6, 1p: Refresh tells changed files by it)
+    Listing { source: String, batch: Vec<(String, Option<Stamp>)> },
     Listed { source: String },
+    /// 2.6 (1p): what a Refresh found (`start_refresh()`)
+    Refreshed { id: u64, found: Box<RefreshFound> },
     Saved { gen: u64, results: Vec<FileResult> },
     SavedDone { gen: u64 },
     ScanTotal { scan: u64, total: usize },
@@ -37,8 +41,8 @@ pub enum Msg {
     LyricsStart { run: u64, path: String },
     LyricsDone { run: u64, outcome: Box<LyricsOutcome> },
     LyricsFinished { run: u64, stopped: bool },
-    /// "Lyrics while scanning" (2.0): one song done by the scan's lyrics worker.
-    ScanLyrics { worker: u64, outcome: Box<LyricsOutcome> },
+    /// "Lyrics while scanning" (2.0): one song of the scan's batch done (None: stopped).
+    ScanLyrics { batch: u64, outcome: Option<Box<LyricsOutcome>> },
 }
 
 /// Sends messages to the UI thread and wakes it up.
@@ -61,6 +65,15 @@ impl Post {
 
 // ----------------------------------------------------------------- listing ---
 
+/// A listed file's (size, modification time in ns) as the saved results key them
+/// (`store::stat()`); a Refresh calls a file whose stamp differs changed (2.6, 1p).
+pub type Stamp = (i64, i64);
+
+/// The stamp of a file now (None: it cannot be read).
+pub fn stamp_of(path: &str) -> Option<Stamp> {
+    realhires::store::stat(path).ok()
+}
+
 /// Find the audio files of one added folder or file, posting them in batches
 /// (every 500 files or 0.25 s), so big libraries appear progressively.
 pub fn list_source(source: String, cfg: &Settings, post: Post, cancel: Arc<AtomicBool>) {
@@ -73,7 +86,9 @@ pub fn list_source(source: String, cfg: &Settings, post: Post, cancel: Arc<Atomi
             if cancel.load(Ordering::Relaxed) {
                 return false;
             }
-            batch.push(abspath(&f));
+            let f = abspath(&f);
+            let stamp = stamp_of(&f);
+            batch.push((f, stamp));
             if batch.len() >= 500 || last.elapsed() > Duration::from_millis(250) {
                 post.send(Msg::Listing { source: source.clone(), batch: std::mem::take(&mut batch) });
                 last = Instant::now();
@@ -87,6 +102,68 @@ pub fn list_source(source: String, cfg: &Settings, post: Post, cancel: Arc<Atomi
             post.send(Msg::Listing { source: source.clone(), batch });
         }
         post.send(Msg::Listed { source });
+    });
+}
+
+/// What a Refresh found (2.6, 1p): every source's files as they are now, each with its
+/// stamp, and the saved results of the files that are new or changed since they were
+/// listed (a renamed or moved file's through the store's fingerprint), so they show at once.
+pub struct RefreshFound {
+    pub files: Vec<(String, Vec<(String, Option<Stamp>)>)>,
+    pub saved: HashMap<String, FileResult>,
+}
+
+/// Refresh (2.6, 1p): list every source again in a thread, as `list_source()` does, and look
+/// up the saved results of the files that are not in `known` (the files listed so far with
+/// their stamps) or whose stamp differs; posts one `Msg::Refreshed` with everything.
+pub fn start_refresh(
+    id: u64,
+    sources: Vec<String>,
+    known: HashMap<String, Option<Stamp>>,
+    cfg: Settings,
+    wanted: Option<f64>,
+    post: Post,
+    cancel: Arc<AtomicBool>,
+) {
+    let exts = cfg.extension_set();
+    std::thread::spawn(move || {
+        let mut files = vec![];
+        let mut fresh = vec![];
+        let mut seen = HashSet::new();
+        for source in sources {
+            let mut list = vec![];
+            walk_audio_files(&source, cfg.recursive, &exts, &mut |f| {
+                if cancel.load(Ordering::Relaxed) {
+                    return false;
+                }
+                let f = abspath(&f);
+                let stamp = stamp_of(&f);
+                if seen.insert(f.clone()) && known.get(&f).is_none_or(|k| *k != stamp) {
+                    fresh.push(f.clone());
+                }
+                list.push((f, stamp));
+                true
+            });
+            files.push((source, list));
+        }
+        let mut saved = HashMap::new();
+        if !fresh.is_empty() && !cancel.load(Ordering::Relaxed) {
+            // the worker's own connection: a SQLite connection belongs to its thread
+            if let Some(st) = open_store(&cfg) {
+                let skey = settings_key(&cfg);
+                for p in fresh {
+                    if cancel.load(Ordering::Relaxed) {
+                        break;
+                    }
+                    if let Some(r) = st.lookup(&p, &skey, wanted) {
+                        saved.insert(p, r);
+                    }
+                }
+            }
+        }
+        if !cancel.load(Ordering::Relaxed) {
+            post.send(Msg::Refreshed { id, found: Box::new(RefreshFound { files, saved }) });
+        }
     });
 }
 
@@ -191,6 +268,7 @@ pub fn start_scan(
                 let i = next.fetch_add(1, Ordering::SeqCst);
                 let Some(f) = todo.get(i) else { break };
                 let r = analyze_file(f, max_seconds, false, true, Some(&cfg));
+                realhires::applog::scan_failure(&r); // 2.6 (12): an analysis that failed, with FFmpeg's words
                 if rtx.send(r).is_err() {
                     break;
                 }
@@ -287,57 +365,21 @@ pub fn start_fix(mut plans: Vec<FixPlan>, everything: Vec<FileResult>, cfg: Sett
 
 // ------------------------------------------------------------------ lyrics ---
 
-/// Look the songs up on LRCLIB one at a time (LRCLIB wants sequential
-/// requests), with one client, until done or stopped.
-pub fn start_lyrics(
-    todo: Vec<String>,
-    cfg: Settings,
-    results: HashMap<String, FileResult>,
-    stop: Arc<AtomicBool>,
-    run: u64,
-    post: Post,
-) {
-    std::thread::spawn(move || {
-        let mut client = LrclibClient::new(&cfg.lyrics_server).with_stop(stop.clone());
-        for p in &todo {
-            if stop.load(Ordering::SeqCst) {
-                break;
-            }
-            post.send(Msg::LyricsStart { run, path: p.clone() });
-            match fetch_for_file(p, &mut client, &cfg, results.get(p), false) {
-                Ok(o) => post.send(Msg::LyricsDone { run, outcome: Box::new(o) }),
-                Err(_) => break, // stopped
-            }
-        }
-        post.send(Msg::LyricsFinished { run, stopped: stop.load(Ordering::SeqCst) });
-    });
+/// What a lyrics window's job in the app's one LRCLIB worker (2.6, 1y:
+/// `realhires::lyricsqueue`) posts: the window's `run` id with each event.
+pub fn job_poster(run: u64, post: Post) -> JobPost {
+    Box::new(move |e| {
+        post.send(match e {
+            JobEvent::Start(path) => Msg::LyricsStart { run, path },
+            JobEvent::Done(outcome) => Msg::LyricsDone { run, outcome },
+            JobEvent::Finished { stopped } => Msg::LyricsFinished { run, stopped },
+        })
+    })
 }
 
-/// The scan's lyrics worker (2.0, `lyrics_while_scanning`): one thread with one
-/// LRCLIB client that takes the scanned songs in turn, as LRCLIB asks.
-pub struct ScanLyrics {
-    pub tx: Sender<(String, Option<FileResult>)>,
-    pub stop: Arc<AtomicBool>,
-    pub id: u64,
-}
-
-pub fn start_scan_lyrics(cfg: Settings, id: u64, post: Post) -> ScanLyrics {
-    let (tx, rx) = mpsc::channel::<(String, Option<FileResult>)>();
-    let stop = Arc::new(AtomicBool::new(false));
-    let flag = stop.clone();
-    std::thread::spawn(move || {
-        let mut client = LrclibClient::new(&cfg.lyrics_server).with_stop(flag.clone());
-        while let Ok((path, result)) = rx.recv() {
-            if flag.load(Ordering::SeqCst) {
-                break;
-            }
-            match fetch_for_file(&path, &mut client, &cfg, result.as_ref(), false) {
-                Ok(o) => post.send(Msg::ScanLyrics { worker: id, outcome: Box::new(o) }),
-                Err(_) => break, // stopped
-            }
-        }
-    });
-    ScanLyrics { tx, stop, id }
+/// What the scan's batch posts after each song ("Download lyrics while scanning", 2.0).
+pub fn batch_poster(post: Post) -> BatchPost {
+    Arc::new(move |batch, outcome| post.send(Msg::ScanLyrics { batch, outcome }))
 }
 
 // --------------------------------------------------------------- plot cache ---
@@ -347,6 +389,9 @@ pub fn start_scan_lyrics(cfg: Settings, id: u64, post: Post) -> ScanLyrics {
 pub struct PlotCache {
     dir: PathBuf,
     index: HashMap<String, PathBuf>,
+    /// the number of the next file: never one in use (2.6, 1p: the index's length was, once
+    /// a file's graphs were put twice or forgotten, and another file's graphs were overwritten)
+    next: usize,
 }
 
 impl PlotCache {
@@ -355,19 +400,22 @@ impl PlotCache {
             std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(0);
         let dir = std::env::temp_dir().join(format!("realhires-{}-{nanos:x}", std::process::id()));
         let _ = std::fs::create_dir_all(&dir);
-        PlotCache { dir, index: HashMap::new() }
+        PlotCache { dir, index: HashMap::new(), next: 0 }
     }
 
     pub fn put(&mut self, path: &str, plot: &Plot) {
         let (g, s) = plot_to_blobs(plot);
-        let file = self.dir.join(format!("{}.plot", self.index.len()));
+        let file = self.dir.join(format!("{}.plot", self.next));
+        self.next += 1;
         let mut data = (g.len() as u64).to_le_bytes().to_vec();
         data.extend_from_slice(&g);
         if let Some(s) = s {
             data.extend_from_slice(&s);
         }
         if std::fs::File::create(&file).and_then(|mut f| f.write_all(&data)).is_ok() {
-            self.index.insert(path.to_string(), file);
+            if let Some(old) = self.index.insert(path.to_string(), file) {
+                let _ = std::fs::remove_file(old);
+            }
         }
     }
 
@@ -379,6 +427,13 @@ impl PlotCache {
         let g = data.get(8..8 + n)?;
         let s = &data[8 + n..];
         plot_from_blobs(g, if s.is_empty() { None } else { Some(s) })
+    }
+
+    /// Drop a file's graphs (2.6, 1p: the file changed, so they no longer describe it).
+    pub fn forget(&mut self, path: &str) {
+        if let Some(file) = self.index.remove(path) {
+            let _ = std::fs::remove_file(file);
+        }
     }
 
     pub fn clear(&mut self) {

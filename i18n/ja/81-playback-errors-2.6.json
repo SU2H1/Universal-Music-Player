@@ -1,0 +1,18 @@
+{
+ "strings": {
+  "This song could not be played: the file is missing.": "この曲を再生できませんでした：ファイルが見つかりません。",
+  "This song could not be played: another program has locked the file.": "この曲を再生できませんでした：ほかのプログラムがファイルをロックしています。",
+  "This song could not be played: its format is not supported.": "この曲を再生できませんでした：この形式には対応していません。",
+  "This song could not be played: the file is damaged.": "この曲を再生できませんでした：ファイルが破損しています。",
+  "This song could not be played: the sound device refused its format.": "この曲を再生できませんでした：サウンドデバイスがこの形式を受け付けませんでした。",
+  "This song could not be played: there is no sound output.": "この曲を再生できませんでした：サウンド出力がありません。",
+  "This song could not be played: FFmpeg could not read it.": "この曲を再生できませんでした：FFmpegで読み込めませんでした。",
+  "The file is missing.": "ファイルが見つかりません。",
+  "Another program has locked the file.": "ほかのプログラムがファイルをロックしています。",
+  "Its format is not supported.": "この形式には対応していません。",
+  "The file is damaged.": "ファイルが破損しています。",
+  "The sound device refused its format.": "サウンドデバイスがこの形式を受け付けませんでした。",
+  "There is no sound output.": "サウンド出力がありません。",
+  "FFmpeg could not read it.": "FFmpegで読み込めませんでした。"
+ }
+}

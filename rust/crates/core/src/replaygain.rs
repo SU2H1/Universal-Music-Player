@@ -490,13 +490,21 @@ pub fn measure(path: &str, duration: f64, channels: u32) -> Result<Measured, Mea
         .stdout(std::process::Stdio::null())
         .stderr(std::process::Stdio::piped())
         .output()
-        .map_err(|e| MeasureError(format!("FFmpeg could not be started: {e}")))?;
+        .map_err(|e| {
+            crate::applog::error("loudness", &format!("{path} could not be measured: FFmpeg could not be started: {e}"));
+            MeasureError(format!("FFmpeg could not be started: {e}"))
+        })?;
     let log = String::from_utf8_lossy(&out.stderr);
     let got = if out.status.success() { parse_measurement(&log) } else { None };
     match got {
         Some((lufs, peak_db)) => Ok(Measured { lufs, peak_db, duration: round2(duration.max(0.0)) }),
         None => {
             let last = log.trim().lines().filter(|l| !l.trim().is_empty()).last().map(str::trim).unwrap_or("no result");
+            // 2.6 (12): with FFmpeg's whole output
+            crate::applog::error(
+                "loudness",
+                &format!("{path} could not be measured: The song could not be measured: {last}\n{}", log.trim()),
+            );
             Err(MeasureError(format!("The song could not be measured: {last}")))
         }
     }

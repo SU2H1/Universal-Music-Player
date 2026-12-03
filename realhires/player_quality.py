@@ -105,6 +105,16 @@ def badge_tip(lcd) -> AreaTip:
     return AreaTip(lcd, lcd.app.theme, lambda: lcd.geo.get("badge") if lcd.track is not None else None, text)
 
 
+def error_tip(lcd) -> AreaTip:
+    """A playback error in the LCD (`Lcd.geo["error"]`, 2.6, 1z): the whole sentence (the
+    LCD may have shortened it), and under it what a click opens ("Show Log…")."""
+    def text() -> str:
+        return tr_text(lcd.error) + "\n" + tr("Show Log…") if lcd.error else ""
+
+    return AreaTip(lcd, lcd.app.theme, lambda: lcd.geo.get("error") if lcd.track is not None and lcd.error else None,
+                   text)
+
+
 def details_row(view, label: str) -> Optional[Box]:
     """The box of the row of a DetailsView whose label is `label` (English)."""
     shown = tr(label)
