@@ -517,6 +517,21 @@ impl PlayQueue {
         }
         Some(path)
     }
+
+    /// Up Next's Clear (2.6, 1h): take every song out of Up Next, as `remove_upcoming()` does
+    /// one at a time (the songs added with Play Next and Add to Queue, the songs stepped back
+    /// over and the rest of the list); the song playing stays.  Returns how many were taken out.
+    pub fn clear_upcoming(&mut self) -> usize {
+        let mut gone = 0;
+        // every step takes a song out, so this ends; the bound is only a guard
+        for _ in 0..=self.order.len() + self.queued.len() {
+            if self.upcoming_count() == 0 || self.remove_upcoming(0).is_none() {
+                break;
+            }
+            gone += 1;
+        }
+        gone
+    }
 }
 
 #[cfg(test)]
@@ -696,5 +711,39 @@ mod tests {
         let want: Vec<String> = strs(data.get("shuffled_9").unwrap()).into_iter().flatten().collect();
         assert_eq!(shuffled(&items, &mut SplitMix64::new(9)), want);
         assert_eq!((number("3/12"), number(" 07 "), number("x"), number("")), (3, 7, 0, 0));
+    }
+
+    #[test]
+    fn clear_26_empties_up_next_and_keeps_the_song_playing() {
+        let songs: Vec<Song> = (1..=6)
+            .map(|n| Song {
+                path: format!("/m/{n}.flac"),
+                title: format!("Song {n}"),
+                artist: "A".into(),
+                album: "X".into(),
+                album_artist: String::new(),
+                genre: String::new(),
+                disc: 1,
+                track: n,
+            })
+            .collect();
+        let paths: Vec<String> = songs.iter().map(|s| s.path.clone()).collect();
+        let mut q = PlayQueue::new(songs, paths.clone(), "off", "off", 1);
+        q.start(&paths[1]);
+        q.next(false);
+        q.previous(); // song 3 stepped back over
+        q.play_next(&[paths[5].clone()]);
+        q.add_to_queue(&[paths[0].clone()]);
+        assert_eq!(q.upcoming_count(), 6);
+        assert_eq!(q.clear_upcoming(), 6);
+        assert_eq!(q.upcoming_count(), 0);
+        assert!(q.up_next(50).is_empty());
+        assert_eq!(q.current(), Some(paths[1].as_str()));
+        // nothing comes after it, and nothing to clear any more
+        assert_eq!(q.next(true), None);
+        assert_eq!(q.clear_upcoming(), 0);
+        // something new played: the list is whole again
+        q.start(&paths[0]);
+        assert_eq!(q.upcoming_count(), 5);
     }
 }

@@ -269,6 +269,8 @@ pub enum ConfirmAction {
     ClearHistory,
     /// Forget play locations… (2.4)
     ForgetPlaces,
+    /// Up Next's Clear (2.6, 1h), with the number of songs it takes out
+    ClearUpNext(usize),
     /// write a new genre, composer or year into these files (the question, the kind, the
     /// paths, the new name, the groups it came from)
     RetagGroup { title: String, text: String, kind: &'static str, paths: Vec<String>, name: String, from: Vec<String> },
@@ -2304,6 +2306,7 @@ impl Player {
             }
             ConfirmAction::ClearHistory => self.clear_history(),
             ConfirmAction::ForgetPlaces => self.forget_places(),
+            ConfirmAction::ClearUpNext(_) => self.clear_up_next(),
             ConfirmAction::DeleteSongs { paths, permanent, .. } => {
                 let how = if permanent { realhires::trash::How::Permanent } else { realhires::trash::How::Trash };
                 self.delete_songs(paths, how);
@@ -3221,7 +3224,16 @@ impl Player {
     }
 
     fn up_next(&mut self, ui: &mut Ui, pal: &Palette) {
-        ui.label(RichText::new(tr!("Up Next")).font(look::title(18.0)).color(pal.text));
+        let any = self.queue.as_ref().is_some_and(|q| q.upcoming_count() > 0);
+        ui.horizontal(|ui| {
+            ui.label(RichText::new(tr!("Up Next")).font(look::title(18.0)).color(pal.text));
+            // 2.6 (1h): Clear, asking first
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                if crate::upnext::clear_button(ui, "panel", any) {
+                    self.ask_clear_up_next();
+                }
+            });
+        });
         if !self.queue_name.is_empty() {
             let from = tr!("Playing from {name}", name = shown_queue_name(&self.queue_name));
             ui.label(RichText::new(from).color(pal.secondary));
@@ -3278,6 +3290,23 @@ impl Player {
                 }
             }
             None => {}
+        }
+    }
+
+    /// Up Next's Clear (2.6, 1h): ask before every song is taken out of Up Next.
+    pub(crate) fn ask_clear_up_next(&mut self) {
+        let n = self.queue.as_ref().map_or(0, |q| q.upcoming_count());
+        if n > 0 {
+            self.confirm = Some(ConfirmAction::ClearUpNext(n));
+        }
+    }
+
+    /// Up Next's Clear (2.6, 1h), once asked: every song comes out of Up Next as Remove from
+    /// Up Next takes one (the list's songs stay out until something new is played); the song
+    /// playing goes on, and nothing follows it gaplessly any more.
+    pub fn clear_up_next(&mut self) {
+        if self.queue.as_mut().is_some_and(|q| q.clear_upcoming() > 0) {
+            self.update_next();
         }
     }
 
@@ -3514,6 +3543,15 @@ impl Player {
                          their places are removed.")
                     .to_string(),
                     tr!("Forget"),
+                ),
+                ConfirmAction::ClearUpNext(n) => (
+                    tr!("Clear Up Next"),
+                    if *n == 1 {
+                        tr!("Take the song out of Up Next? The song playing goes on, and no file is deleted.").to_string()
+                    } else {
+                        tr!("Take the {n} songs out of Up Next? The song playing goes on, and no file is deleted.", n = n)
+                    },
+                    tr!("Clear"),
                 ),
                 ConfirmAction::ClearHistory => (
                     tr!("Clear the play history"),
@@ -7197,6 +7235,108 @@ mod tests {
         // starting the list again brings it back
         p.play_list(songs.clone(), Some(&songs[0]), "Four Hours");
         assert_eq!(up(&p), songs[1..].to_vec());
+        p.on_exit();
+        drop(p);
+        let _ = std::fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn up_next_26_remove_with_the_x_and_clear() {
+        // 2.6 (1h): at 1024 x 768, in English and Japanese, the row of Up Next under the pointer
+        // (the panel's and Now Playing's) has an × at its right that removes that song, and Clear
+        // at the top takes every song out after asking (Cancel keeps them); the song playing goes
+        // on, nothing follows it gaplessly afterwards, and Clear is greyed out with nothing to come
+        let _env = crate::TEST_ENV.lock().unwrap_or_else(|e| e.into_inner());
+        realhires::i18n::set_thread_language("en");
+        let tmp = std::env::temp_dir().join(format!("rhr-up-next-26-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&tmp);
+        let music = tmp.join("Music");
+        std::env::set_var("REALHIRES_RESULTS", tmp.join("results.sqlite"));
+        std::env::set_var("REALHIRES_SETTINGS", tmp.join("settings.json"));
+        std::env::set_var(musiclib::LIBRARY_ENV, tmp.join("library.sqlite"));
+        std::env::set_var(playerstate::PLAYER_ENV, tmp.join("player.json"));
+        std::env::set_var(crate::audio::BACKEND_ENV, "null");
+        std::env::set_var(realhires::themes::THEMES_ENV, tmp.join("themes.json"));
+        std::env::set_var(realhires::smarttabs::TABS_ENV, tmp.join("tabs"));
+        std::env::set_var(realhires::covers::COVERS_ENV, tmp.join("covers"));
+        let songs: Vec<String> = ["Dawn", "Noon", "Dusk", "Night"]
+            .iter()
+            .enumerate()
+            .map(|(n, t)| song(&music, "Four Hours", t, "Ada Quill", "Folk", n as u32 + 1, 44_100, 20.0))
+            .collect();
+        let extra = song(&music, "Elsewhere", "Detour", "Ben Oak", "Folk", 1, 44_100, 20.0);
+        let mut cfg = Settings::default();
+        cfg.library_folders = vec![music.to_string_lossy().into_owned()];
+        realhires::settings::save(&cfg, None).unwrap();
+        let ctx = egui::Context::default();
+        ctx.enable_accesskit();
+        let mut p = Player::new(&ctx, cfg, vec![]);
+        run_until(&ctx, &mut p, "the library index", |p| p.lib.tracks.len() == 5 && p.lib_rx.is_none());
+        let up = |p: &Player| p.queue.as_ref().unwrap().up_next(10);
+        let away = pos2(1000.0, 760.0);
+        for lang in ["en", "日本語"] {
+            realhires::i18n::set_thread_language(lang);
+            for list in ["panel", "now-playing"] {
+                p.play_list(songs.clone(), Some(&songs[0]), "Four Hours");
+                p.engine.pause();
+                p.queue_songs(std::slice::from_ref(&extra), true);
+                if list == "panel" {
+                    p.go(Page::Library);
+                    p.show_up_next = true;
+                } else {
+                    p.show_up_next = false;
+                    p.go(Page::NowPlaying);
+                    p.set_np_tab(NpTab::UpNext);
+                }
+                small_frame(&ctx, &mut p, vec![egui::Event::PointerMoved(away)]);
+                small_frame(&ctx, &mut p, vec![]);
+                assert_eq!(up(&p), vec![extra.clone(), songs[1].clone(), songs[2].clone(), songs[3].clone()], "{lang} {list}");
+                let row = |i: usize| ctx.read_response(crate::upnext::row_id(list, i)).expect("an Up Next row").rect;
+                // no × without the pointer on a row; the pointer on row 2 shows its ×, inside the row and the screen
+                assert!(ctx.read_response(crate::upnext::remove_id(list, 2)).is_none(), "{lang} {list}: an × without the pointer");
+                let r2 = row(2);
+                small_frame(&ctx, &mut p, vec![egui::Event::PointerMoved(r2.center())]);
+                small_frame(&ctx, &mut p, vec![]);
+                let x = ctx.read_response(crate::upnext::remove_id(list, 2)).expect("the × of the row under the pointer").rect;
+                assert!(r2.contains_rect(x) && x.right() <= 1024.0, "{lang} {list}: the × {x:?} outside its row {r2:?}");
+                assert!(ctx.read_response(crate::upnext::remove_id(list, 1)).is_none(), "{lang} {list}: an × on another row");
+                // a click on it removes "Dusk" only, and the song playing stays
+                click_at(&ctx, &mut p, x.center(), egui::PointerButton::Primary);
+                assert_eq!(up(&p), vec![extra.clone(), songs[1].clone(), songs[3].clone()], "{lang} {list}");
+                assert_eq!(p.queue.as_ref().unwrap().current(), Some(songs[0].as_str()));
+                assert!(p.confirm.is_none(), "{lang} {list}: the × asks nothing");
+                // Clear asks first; Cancel keeps Up Next
+                let clear = |p: &mut Player| {
+                    small_frame(&ctx, p, vec![]);
+                    let r: Rect = ctx.data(|d| d.get_temp(crate::upnext::clear_id(list))).expect("Up Next's Clear");
+                    assert!(r.right() <= 1024.0 && r.bottom() <= 768.0, "{list}: Clear off the screen at {r:?}");
+                    click_at(&ctx, p, r.center(), egui::PointerButton::Primary);
+                    r
+                };
+                let at = clear(&mut p);
+                assert_eq!(p.confirm, Some(ConfirmAction::ClearUpNext(3)), "{lang} {list}");
+                let nodes = small_frame(&ctx, &mut p, vec![]);
+                assert!(nodes.iter().any(|(l, _)| l == realhires::i18n::tr("Clear Up Next")), "{lang} {list}: the question's title");
+                click_label(&ctx, &mut p, realhires::i18n::tr("Cancel"));
+                assert!(p.confirm.is_none());
+                assert_eq!(up(&p).len(), 3, "{lang} {list}: Cancel cleared Up Next");
+                clear(&mut p);
+                let button = small_frame(&ctx, &mut p, vec![])
+                    .into_iter()
+                    .find(|(l, r)| l == realhires::i18n::tr("Clear") && r.center() != at.center())
+                    .map(|(_, r)| r)
+                    .expect("the question's Clear");
+                click_at(&ctx, &mut p, button.center(), egui::PointerButton::Primary);
+                assert!(p.confirm.is_none(), "{lang} {list}");
+                assert!(up(&p).is_empty(), "{lang} {list}: Up Next after Clear");
+                assert_eq!(p.queue.as_ref().unwrap().current(), Some(songs[0].as_str()), "{lang} {list}: the song playing");
+                assert_eq!(p.engine.next_path(), None, "{lang} {list}: a song still follows gaplessly");
+                // with nothing to come, Clear asks nothing
+                clear(&mut p);
+                assert!(p.confirm.is_none(), "{lang} {list}: Clear with an empty Up Next");
+            }
+        }
+        realhires::i18n::set_thread_language("en");
         p.on_exit();
         drop(p);
         let _ = std::fs::remove_dir_all(&tmp);

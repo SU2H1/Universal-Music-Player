@@ -118,8 +118,11 @@ Python app, which is only read to see how a feature was built there.
   `INSTRUMENTAL_LRC`, `read_lyrics_file()`), `realhires/embed.py`, and their Rust twins; `smarttabs` field
   "Instrumental"; Now Playing `LyricsView` / `NowPlayingPage` in `player_pages.py`, egui `pages.rs`.
   1m has no "Not instrumental" and never deletes a lyrics file (the user's choice).
-- **1h Up Next**: core `realhires/playqueue.py` (`remove_upcoming()`), Tk `PlayerApp.up_next_menu()` and
-  `SongList(on_move=)`, egui `upnext.rs` and `Player::up_next_action()`.
+- **1h Up Next** (done for 2.6, Rust app only, except choosing several songs, which comes with 1k): core
+  `rust/crates/core/src/playqueue.rs` (`remove_upcoming()`, `clear_upcoming()`), egui `upnext.rs` (the row's ×,
+  `remove_id()`, `clear_button()`, `clear_id()`), `Player::up_next_action()`, `ask_clear_up_next()`,
+  `clear_up_next()` and `ConfirmAction::ClearUpNext`; tests `playqueue::tests::clear_26_empties_up_next_and_keeps_the_song_playing`
+  and `player::tests::up_next_26_remove_with_the_x_and_clear`.
 - **1i Column widths**: Tk `Column`/`SongList` in `player_widgets.py`, `COLUMN_DEFS` in `player_pages.py`,
   `playerstate.py` (`columns`, new `column_widths`, vectors in `python_playerstate.json`); egui `pages.rs`
   (`SongCol`, the table).

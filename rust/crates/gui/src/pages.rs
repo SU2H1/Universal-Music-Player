@@ -1967,12 +1967,20 @@ impl Player {
 
     /// Now Playing's Up Next: the queue, as in the Up Next panel (double-click plays a song).
     fn np_up_next(&mut self, ui: &mut Ui, pal: &Palette) {
+        let any = self.queue.as_ref().is_some_and(|q| q.upcoming_count() > 0);
         ui.horizontal(|ui| {
             ui.add_space(20.0);
             if !self.queue_name.is_empty() {
                 let from = tr!("Playing from {name}", name = crate::player::shown_queue_name(&self.queue_name));
                 ui.label(RichText::new(from).color(pal.secondary));
             }
+            // 2.6 (1h): Clear, asking first, over the rows' right edge
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                ui.add_space(12.0);
+                if crate::upnext::clear_button(ui, "now-playing", any) {
+                    self.ask_clear_up_next();
+                }
+            });
         });
         ui.add_space(6.0);
         let upcoming = self.queue.as_ref().map(|q| q.up_next(50)).unwrap_or_default();
