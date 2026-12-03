@@ -20,7 +20,7 @@ def _recent_tests(request):
 @pytest.fixture(autouse=True)
 def _saved_results_in_tmp(tmp_path, monkeypatch):
     """Never touch the user's saved results (store.py), library index, player state,
-    themes, saved album covers (2.0) or custom tabs (2.3); subprocesses inherit the
+    themes, saved album covers (2.0), custom tabs (2.3) or Trash (2.6); subprocesses inherit the
     variables.  Tests that need their own files set them again."""
     monkeypatch.setenv("REALHIRES_RESULTS", str(tmp_path / "results.sqlite"))
     monkeypatch.setenv("REALHIRES_LIBRARY", str(tmp_path / "library.sqlite"))
@@ -30,6 +30,7 @@ def _saved_results_in_tmp(tmp_path, monkeypatch):
     monkeypatch.setenv("REALHIRES_TABS", str(tmp_path / "tabs"))
     monkeypatch.setenv("REALHIRES_COMPONENTS", str(tmp_path / "components"))  # 2.5: DSP components
     monkeypatch.setenv("REALHIRES_LOGS", str(tmp_path / "logs"))  # 2.6: the error log (applog.py)
+    monkeypatch.setenv("REALHIRES_TRASH", str(tmp_path / "trash"))  # 2.6: Delete Song… (trash.py), never the real Trash
 
 
 def music_like(fs: int, seconds: float = 6.0, top_hz: float = None, seed: int = 0,

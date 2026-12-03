@@ -558,6 +558,16 @@ impl Player {
         ui.separator();
         let key = self.lib.albums[album].key.clone();
         self.label_menu(ui, "album", &key); // 2.3
+        // 2.6 (1ab): hide the album's songs, or move them to the Recycle Bin / Trash
+        ui.separator();
+        if ui.button(tr!("Remove from Library")).clicked() {
+            self.remove_from_library(&paths);
+            ui.close();
+        }
+        if ui.add_enabled(!self.delete_busy(), egui::Button::new(tr!("Delete Album…"))).clicked() {
+            self.ask_delete(&paths, Some(&title));
+            ui.close();
+        }
     }
 
     fn album_grid(&mut self, ui: &mut Ui, pal: &Palette, albums: &[usize]) {
@@ -786,6 +796,20 @@ impl Player {
         }
         if ui.button(tr!("Show in folder")).clicked() {
             crate::style::reveal_in_file_manager(path);
+            ui.close();
+        }
+        // 2.6 (1ab): hide the song, or move it to the Recycle Bin / Trash
+        let known = self.lib.track(path).is_some();
+        let there = std::fs::symlink_metadata(path).is_ok();
+        if known || there {
+            ui.separator();
+        }
+        if known && ui.button(tr!("Remove from Library")).clicked() {
+            self.remove_from_library(&[path.to_string()]);
+            ui.close();
+        }
+        if there && ui.add_enabled(!self.delete_busy(), egui::Button::new(tr!("Delete Song…"))).clicked() {
+            self.ask_delete(&[path.to_string()], None);
             ui.close();
         }
     }
@@ -1060,6 +1084,16 @@ impl Player {
         if ui.input(|i| i.key_pressed(egui::Key::Enter)) && !ui.ctx().egui_wants_keyboard_input() {
             if let Some(p) = self.selected_song.clone().filter(|p| list.contains(p)) {
                 self.play_list(list.to_vec(), Some(&p), name);
+            }
+        }
+        // 2.6 (1ab): the Delete key (on macOS also the key labelled delete, Backspace) asks to
+        // delete the song chosen
+        let delete = ui.input(|i| {
+            i.key_pressed(egui::Key::Delete) || (cfg!(target_os = "macos") && i.key_pressed(egui::Key::Backspace))
+        });
+        if delete && !ui.ctx().egui_wants_keyboard_input() && self.confirm.is_none() {
+            if let Some(p) = self.selected_song.clone().filter(|p| list.contains(p)) {
+                self.ask_delete(&[p], None);
             }
         }
     }
@@ -2054,6 +2088,7 @@ impl Player {
                 if !problems.is_empty() {
                     ui.label(RichText::new(problems).color(crate::style::error_color(pal)));
                 }
+                self.hidden_settings_ui(ui, pal); // 2.6 (1ab): the songs taken out with Remove from Library
                 let n = self.lib.tracks.len();
                 let text = match self.status_line() {
                     Some(s) => s,

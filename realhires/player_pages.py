@@ -298,6 +298,9 @@ def song_table(page: Page, parent, columns=None, value=None, extra_menu=None, so
     kw.setdefault("label_of", lambda r: app.label_of("song", r.path))  # 2.3: the colour label's dot
     kw.setdefault("cell_color", lambda r, key: track_color(page.theme, r, key))
     kw.setdefault("row_height", app.row_height())  # 2.5: comfortable or compact rows (the layout)
+    # 2.6 (1ab): the Delete key asks to delete the song chosen (folder rows and missing songs never)
+    kw.setdefault("on_delete", lambda i: app.delete_songs([table.rows[i]]) if 0 <= i < len(table.rows)
+                  and isinstance(table.rows[i], Track) else None)
     table = SongList(parent, page.theme, columns or SONG_COLUMNS, value or track_value, sort_value or track_sort,
                      on_heart=lambda r: app.toggle_like(r.path), is_liked=lambda r: app.is_liked(r.path),
                      is_current=lambda r: r.path == app.current, on_context=context,
@@ -396,6 +399,11 @@ def album_menu(app, album: dict) -> tk.Menu:
     m.add_command(label=tr("Tag Tools…"), command=lambda: app.tag_tools(album["tracks"], name))  # 2.5
     m.add_separator()
     app.add_label_menu(m, "album", album["key"])  # 2.3
+    # 2.6 (1ab): hide the album's songs, or move them to the Recycle Bin / Trash
+    m.add_separator()
+    m.add_command(label=tr("Remove from Library"), command=lambda: app.remove_album_from_library(album))
+    m.add_command(label=tr("Delete Album…"), command=lambda: app.delete_album(album),
+                  state="normal" if first else "disabled")
     app.theme_menu(m)
     app.last_menu = m
     return m
@@ -2770,6 +2778,9 @@ class SettingsPage(Page):
                                   wraplength=self.HELP_WIDTH, justify="left")
             if app.tab_problems:
                 self.tab_note.pack(anchor="w", pady=(4, 0))
+            from .player_delete import hidden_rows
+
+            hidden_rows(self, parent)  # 2.6 (1ab): the songs taken out with Remove from Library
 
     # ---- saving ---------------------------------------------------------
     def _set_number(self, name: str, var: tk.StringVar, kind: Optional[str]) -> None:

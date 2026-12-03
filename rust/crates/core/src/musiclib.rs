@@ -321,6 +321,10 @@ pub fn track_from_info(info: &AudioInfo, size: i64, mtime_ns: i64) -> Track {
     }
 }
 
+/// 2.6 (1ab): the songs removed from the library (Remove from Library), shown again by
+/// Settings → Library (Python `_HIDDEN_TABLE`, the same text).
+const HIDDEN_TABLE: &str = "CREATE TABLE IF NOT EXISTS hidden (path TEXT PRIMARY KEY, since INTEGER);";
+
 const PLAYS_TABLE: &str = "CREATE TABLE IF NOT EXISTS plays (id INTEGER PRIMARY KEY AUTOINCREMENT, path TEXT, \
      started REAL, seconds REAL, duration REAL, title TEXT, artist TEXT, album TEXT, album_artist TEXT, genre TEXT, \
      year TEXT, composer TEXT);";
@@ -397,6 +401,7 @@ impl Library {
              CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT);",
         )?;
         db.execute_batch(PLAYS_TABLE)?;
+        db.execute_batch(HIDDEN_TABLE)?; // 2.6 (1ab): Remove from Library
         add_place_columns(&db)?; // 2.4
         add_column(&db, "tracks", "added", "INTEGER")?; // 2.6
         let version: Option<String> =
@@ -569,8 +574,14 @@ impl Library {
         self.db.execute("DELETE FROM plays", []).unwrap_or(0)
     }
 
+    /// Every song of the index but the hidden ones (2.6, Remove from Library).
     pub fn tracks(&self) -> Vec<Track> {
-        let Ok(mut st) = self.db.prepare("SELECT data, added FROM tracks ORDER BY path") else { return vec![] };
+        let Ok(mut st) = self
+            .db
+            .prepare("SELECT data, added FROM tracks WHERE path NOT IN (SELECT path FROM hidden) ORDER BY path")
+        else {
+            return vec![];
+        };
         let rows = st.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, Option<i64>>(1).ok().flatten())));
         let Ok(rows) = rows else { return vec![] };
         rows.filter_map(|r| r.ok())
@@ -690,6 +701,98 @@ impl Library {
             self.put(&t);
         }
         moved
+    }
+
+    /// Remove from Library (2.6, 1ab; Python `Library.hide`): the songs stay on the disk but
+    /// the player no longer shows them (`tracks()` leaves them out) until `unhide()`.
+    /// Returns how many were new.
+    pub fn hide(&self, paths: &[String], now_ns: Option<i64>) -> usize {
+        let now = now_ns.unwrap_or_else(self::now_ns);
+        let mut seen = std::collections::HashSet::new();
+        paths
+            .iter()
+            .filter(|p| !p.is_empty() && seen.insert(p.as_str()))
+            .map(|p| self.db.execute("INSERT OR IGNORE INTO hidden (path, since) VALUES (?1, ?2)", params![p, now]).unwrap_or(0))
+            .sum()
+    }
+
+    /// Bring hidden songs back (Settings → Library); returns how many were hidden.
+    pub fn unhide(&self, paths: &[String]) -> usize {
+        let mut seen = std::collections::HashSet::new();
+        paths
+            .iter()
+            .filter(|p| seen.insert(p.as_str()))
+            .map(|p| self.db.execute("DELETE FROM hidden WHERE path = ?1", params![p]).unwrap_or(0))
+            .sum()
+    }
+
+    pub fn hidden_paths(&self) -> Vec<String> {
+        let Ok(mut st) = self.db.prepare("SELECT path FROM hidden ORDER BY path") else { return vec![] };
+        st.query_map([], |r| r.get::<_, String>(0)).map(|it| it.filter_map(Result::ok).collect()).unwrap_or_default()
+    }
+
+    /// The hidden songs, by title, artist and path: as the index knows them, or only by
+    /// their path when it no longer has them (the file is gone or not read yet).
+    pub fn hidden(&self) -> Vec<Track> {
+        let Ok(mut st) = self
+            .db
+            .prepare("SELECT h.path, t.data, t.added FROM hidden h LEFT JOIN tracks t ON t.path = h.path ORDER BY h.path")
+        else {
+            return vec![];
+        };
+        let rows = st.query_map([], |r| {
+            Ok((r.get::<_, String>(0)?, r.get::<_, Option<String>>(1)?, r.get::<_, Option<i64>>(2).ok().flatten()))
+        });
+        let Ok(rows) = rows else { return vec![] };
+        let mut out: Vec<Track> = rows
+            .filter_map(|r| r.ok())
+            .map(|(path, data, added)| {
+                match data.as_deref().filter(|d| !d.is_empty()).and_then(|d| json::parse(d).ok()).and_then(|v| Track::from_json(&v)) {
+                    Some(mut t) => {
+                        t.path = path;
+                        if let Some(a) = added.filter(|a| *a > 0) {
+                            t.added = a;
+                        }
+                        t
+                    }
+                    None => Track { path, ..Track::default() },
+                }
+            })
+            .collect();
+        sort_songs(&mut out);
+        out
+    }
+
+    /// Delete Song… (2.6, 1ab; Python `Library.forget`): the index forgets these songs, in
+    /// every table of the database with a `path` column (the index with the date added,
+    /// the moods, the loudness, the MusicBrainz log, the hidden list, tables added later)
+    /// except the play history, so Your Stats does not change.  Returns the rows removed.
+    pub fn forget(&self, paths: &[String]) -> usize {
+        let mut seen = std::collections::HashSet::new();
+        let gone: Vec<&String> = paths.iter().filter(|p| !p.is_empty() && seen.insert(p.as_str())).collect();
+        if gone.is_empty() {
+            return 0;
+        }
+        let names = |sql: &str, column: usize| -> Vec<String> {
+            let Ok(mut st) = self.db.prepare(sql) else { return vec![] };
+            let rows = st.query_map([], |r| r.get::<_, String>(column));
+            rows.map(|rows| rows.flatten().collect()).unwrap_or_default()
+        };
+        let mut n = 0;
+        for table in names("SELECT name FROM sqlite_master WHERE type = 'table'", 0) {
+            let quoted = format!("\"{}\"", table.replace('"', "\"\""));
+            if table.starts_with("sqlite_")
+                || table == "plays"
+                || !names(&format!("PRAGMA table_info({quoted})"), 1).iter().any(|c| c == "path")
+            {
+                continue;
+            }
+            let sql = format!("DELETE FROM {quoted} WHERE path = ?1");
+            for p in &gone {
+                n += self.db.execute(&sql, params![p]).unwrap_or(0);
+            }
+        }
+        n
     }
 
     /// A file was changed by Real-Hi-Res (lyrics embedded, fixed, tags written): read it
@@ -1056,6 +1159,42 @@ mod tests {
     /// 2.6 (1aa; Python `test_an_old_index_is_migrated_once`): an index of 2.5 keeps its songs
     /// and dates them once by their files; one older than version 2 is still read again; a
     /// song written again keeps its date; a rename takes it along.
+    /// 2.6 (1ab): Remove from Library hides songs from `tracks()` (and from a refresh) until
+    /// they are brought back, the hidden list follows a rename, and Delete Song… forgets a
+    /// song in every table but the play history.
+    #[test]
+    fn hidden_songs_and_forgotten_songs() {
+        let tmp = std::env::temp_dir().join(format!("rhr-musiclib-hidden-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&tmp);
+        std::fs::create_dir_all(&tmp).unwrap();
+        let lib = Library::open(Some(&tmp.join("library.sqlite"))).unwrap();
+        let track = |name: &str, title: &str| Track { path: format!("/m/{name}"), title: title.into(), added: 5, ..Default::default() };
+        for t in [track("a.flac", "Zed"), track("b.flac", "Alpha"), track("c.flac", "Mid")] {
+            lib.put(&t);
+        }
+        let paths = |ts: Vec<Track>| ts.into_iter().map(|t| t.path).collect::<Vec<_>>();
+        let hide = vec!["/m/a.flac".to_string(), "/m/b.flac".to_string(), "/m/gone.flac".to_string(), "/m/a.flac".to_string()];
+        assert_eq!(lib.hide(&hide, Some(7)), 3);
+        assert_eq!(lib.hide(&hide[..1], Some(8)), 0, "hidden already");
+        assert_eq!(paths(lib.tracks()), ["/m/c.flac"]);
+        // by title (the path when the index does not know the song), then artist and path
+        assert_eq!(paths(lib.hidden()), ["/m/b.flac", "/m/gone.flac", "/m/a.flac"]);
+        assert_eq!(lib.hidden()[0].title, "Alpha");
+        assert_eq!(lib.hidden_paths(), ["/m/a.flac", "/m/b.flac", "/m/gone.flac"]);
+        lib.rename_path("/m/a.flac", "/m/a2.flac");
+        assert_eq!(lib.hidden_paths(), ["/m/a2.flac", "/m/b.flac", "/m/gone.flac"]);
+        assert_eq!(lib.unhide(&["/m/b.flac".to_string(), "/m/none.flac".to_string()]), 1);
+        assert_eq!(paths(lib.tracks()), ["/m/b.flac", "/m/c.flac"]);
+        let t = lib.tracks().into_iter().find(|t| t.path == "/m/c.flac").unwrap();
+        assert!(lib.add_play(&t, 1_700_000_000.0, 60.0));
+        assert_eq!(lib.forget(&["/m/c.flac".to_string(), "/m/a2.flac".to_string()]), 3, "two tracks, one hidden row");
+        assert_eq!(paths(lib.tracks()), ["/m/b.flac"]);
+        assert_eq!(lib.hidden_paths(), ["/m/gone.flac"]);
+        assert_eq!(lib.plays(0.0, None).len(), 1, "the play history stays");
+        drop(lib);
+        let _ = std::fs::remove_dir_all(&tmp);
+    }
+
     #[test]
     fn an_old_index_is_migrated_once_and_dates_are_kept() {
         let tmp = std::env::temp_dir().join(format!("rhr-musiclib-added-{}", std::process::id()));

@@ -258,6 +258,11 @@ pub enum ConfirmAction {
     /// write a new genre, composer or year into these files (the question, the kind, the
     /// paths, the new name, the groups it came from)
     RetagGroup { title: String, text: String, kind: &'static str, paths: Vec<String>, name: String, from: Vec<String> },
+    /// 2.6 (1ab): Delete Song… / Delete Album…: move these songs to the Recycle Bin or Trash
+    /// (the question's title and text, made by `delete::question()`)
+    DeleteSongs { title: String, text: String, paths: Vec<String> },
+    /// a message with only OK (2.6: the songs the system did not move)
+    Notice { title: String, text: String },
 }
 
 /// The song being listened to, for the play history.
@@ -825,6 +830,14 @@ pub struct Player {
     pub diag_copied: Option<Instant>,
     /// where Settings' About, Show Log… and Copy Diagnostic Information were drawn (tests)
     pub about_buttons: Vec<(&'static str, egui::Rect)>,
+    /// 2.6 (1ab): a deletion running (`delete.rs`), the outcome of the last one (tests), the
+    /// songs taken out with Remove from Library (paths, and the songs as the index knows
+    /// them, for Settings → Library), and where Settings drew their Bring Back buttons (tests)
+    pub delete_job: Option<crate::delete::DeleteJob>,
+    pub delete_last: Option<realhires::trash::DeleteOutcome>,
+    pub hidden: std::collections::HashSet<String>,
+    pub hidden_songs: Vec<Track>,
+    pub hidden_rects: Vec<(String, egui::Rect)>,
 }
 
 fn seed_now() -> u64 {
@@ -994,6 +1007,11 @@ impl Player {
             log_win: None,
             diag_copied: None,
             about_buttons: Vec::new(),
+            delete_job: None,
+            delete_last: None,
+            hidden: Default::default(),
+            hidden_songs: vec![],
+            hidden_rects: vec![],
             seed: seed_now(),
             state,
             state_dirty: false,
@@ -1010,6 +1028,7 @@ impl Player {
         p.apply_dsp(); // 2.5: the DSP chain (dspwin.rs)
         p.covers.library_changed(&p.lib.albums);
         p.fill_choices();
+        p.reload_hidden(); // 2.6 (1ab): the songs taken out with Remove from Library
         p.engine.set_device(&p.scanner.cfg.output_device.clone());
         p.update_library();
         p.check_after_update = p.scanner.cfg.scan_library_on_start && p.lib_rx.is_some();
@@ -1297,7 +1316,7 @@ impl Player {
         self.play_list(list, None, name);
     }
 
-    fn play_path(&mut self, path: &str) {
+    pub(crate) fn play_path(&mut self, path: &str) {
         let song = song_of(self.lib.track(path));
         let token = self.engine.play(path, 0.0, song);
         self.now = Some(NowPlaying { token, path: path.to_string(), active: true });
@@ -2083,7 +2102,7 @@ impl Player {
         }
     }
 
-    fn flush_listening(&mut self) {
+    pub(crate) fn flush_listening(&mut self) {
         let Some(l) = self.listening.take() else { return };
         let track = self.lib.track(&l.path).cloned().unwrap_or_else(|| Track { path: l.path.clone(), ..Default::default() });
         if let Some(h) = &self.history {
@@ -2254,6 +2273,10 @@ impl Player {
             }
             ConfirmAction::ClearHistory => self.clear_history(),
             ConfirmAction::ForgetPlaces => self.forget_places(),
+            ConfirmAction::DeleteSongs { paths, .. } => {
+                self.delete_songs(paths);
+            }
+            ConfirmAction::Notice { .. } => {}
             ConfirmAction::RetagGroup { title, kind, paths, name, from, .. } => {
                 if self.tag_job.as_ref().is_none_or(|j| j.done()) {
                     // the page of the group follows it to its new name
@@ -2525,6 +2548,7 @@ impl Player {
         self.scanner.background(&ctx);
         self.covers.poll(&ctx);
         self.poll_library();
+        self.poll_delete(); // 2.6 (1ab): Delete Song… has moved the files
         self.poll_musicbrainz();
         self.poll_moods(); // 2.4
         self.poll_loudness(); // 2.5
@@ -3391,6 +3415,9 @@ impl Player {
                 }
                 // the title and text are made (translated) by `retag_group()`
                 ConfirmAction::RetagGroup { title, text, .. } => (title.as_str(), text.clone(), tr!("Change")),
+                // 2.6 (1ab): made by `delete::question()` and `delete::refused_text()`
+                ConfirmAction::DeleteSongs { title, text, .. } => (title.as_str(), text.clone(), tr!("Delete")),
+                ConfirmAction::Notice { title, text } => (title.as_str(), text.clone(), tr!("OK")),
                 ConfirmAction::ForgetPlaces => (
                     tr!("Forget play locations"),
                     tr!("Forget where your songs were played? The plays stay in the play history and in Your Stats, only \
@@ -3421,7 +3448,8 @@ impl Player {
                         if ui.button(RichText::new(button).strong().color(pal.accent)).clicked() {
                             done = Some(true);
                         }
-                        if ui.button(tr!("Cancel")).clicked() || ui.input(|i| i.key_pressed(egui::Key::Escape)) {
+                        let notice = matches!(action, ConfirmAction::Notice { .. });
+                        if (!notice && ui.button(tr!("Cancel")).clicked()) || ui.input(|i| i.key_pressed(egui::Key::Escape)) {
                             done = Some(false);
                         }
                     });
@@ -4380,6 +4408,177 @@ mod tests {
         assert!(p.lib.track(&n1).is_none());
         assert_eq!(p.lib.track(&moved).unwrap().added, added[&n1]);
         assert_eq!(recent(&p), ["Newer Album", "Older Album"]);
+        drop(p);
+        let _ = std::fs::remove_dir_all(&tmp);
+    }
+
+    /// 2.6 (1ab): Delete Song… on the song playing (from its menu): the question names it,
+    /// playback moves on to the next song, the file and its own lyrics go to the test trash
+    /// (the cover stays), the library forgets it, its like and colour label go, its playlist
+    /// keeps it as missing and the play history keeps its play; the Delete key on a chosen
+    /// song asks too; Delete Album… from an album card empties the album's folder, which
+    /// goes too; a song the system refuses is named in a message; Remove from Library hides
+    /// a song until Settings → Library brings it back.
+    #[test]
+    fn delete_26_delete_song_album_and_remove_from_library() {
+        let _env = crate::TEST_ENV.lock().unwrap_or_else(|e| e.into_inner());
+        let tmp = std::env::temp_dir().join(format!("rhr-player-delete26-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&tmp);
+        let music = tmp.join("Music");
+        let bin = tmp.join("trash");
+        std::env::set_var("REALHIRES_RESULTS", tmp.join("results.sqlite"));
+        std::env::set_var("REALHIRES_SETTINGS", tmp.join("settings.json"));
+        std::env::set_var(musiclib::LIBRARY_ENV, tmp.join("library.sqlite"));
+        std::env::set_var(playerstate::PLAYER_ENV, tmp.join("player.json"));
+        std::env::set_var(crate::audio::BACKEND_ENV, "null");
+        std::env::set_var(realhires::themes::THEMES_ENV, tmp.join("themes.json"));
+        std::env::set_var(realhires::smarttabs::TABS_ENV, tmp.join("tabs"));
+        std::env::set_var(realhires::covers::COVERS_ENV, tmp.join("covers"));
+        std::env::set_var(realhires::trash::TRASH_ENV, &bin);
+        let neon = song(&music, "Night Drive", "Neon Streets", "The Example Band", "Pop", 1, 8_000, 3.0);
+        let midnight = song(&music, "Night Drive", "Midnight Signal", "The Example Band", "Pop", 2, 8_000, 3.0);
+        let exit = song(&music, "Night Drive", "Last Exit", "The Example Band", "Pop", 3, 8_000, 3.0);
+        let one = song(&music, "Quiet Room", "One", "Ann Quiet", "Jazz", 1, 8_000, 1.0);
+        let two = song(&music, "Quiet Room", "Two", "Ann Quiet", "Jazz", 2, 8_000, 1.0);
+        let stay = song(&music, "Keep", "Stay", "Bo Keep", "Rock", 1, 8_000, 1.0);
+        let refused = song(&music, "Keep", "Locked", "Bo Keep", "Rock", 2, 8_000, 1.0);
+        let lrc = midnight.replace(".flac", ".lrc");
+        std::fs::write(&lrc, "[00:00.50] A line\n").unwrap();
+        let cover = music.join("Night Drive").join("cover.jpg");
+        std::fs::write(&cover, b"not a picture").unwrap();
+        let mut cfg = Settings::default();
+        cfg.library_folders = vec![music.to_string_lossy().into_owned()];
+        cfg.analyse_moods = false;
+        realhires::settings::save(&cfg, None).unwrap();
+        let ctx = egui::Context::default();
+        let mut p = Player::new(&ctx, cfg, vec![]);
+        run_until(&ctx, &mut p, "the library index", |p| p.lib.tracks.len() == 7 && p.lib_rx.is_none());
+        p.toggle_like(&midnight);
+        p.toggle_like(&neon);
+        p.set_label("song", &midnight, Some("#ff3b30"));
+        let pid = p.state.create_playlist("Keep these", &[midnight.clone(), neon.clone()], 1.0);
+        let night = p.lib.albums.iter().find(|a| a.title == "Night Drive").cloned().unwrap();
+        let list: Vec<String> = night.tracks.iter().map(|t| t.path.clone()).collect();
+        p.play_list(list, Some(&midnight), "Night Drive");
+        run_until(&ctx, &mut p, "a second of the song", |p| p.engine.position().unwrap_or(0.0) > 1.2);
+
+        // 1. the song menu of the song playing: Remove from Library and Delete Song… last
+        p.go(Page::Album(night.key.clone()));
+        let before = placed_texts(&ctx, &mut p);
+        // the lowest of the texts: the playback bar above shows the song playing too
+        let row_of = |texts: &[(String, Rect)], name: &str| {
+            texts.iter().filter(|(t, _)| t == name).map(|(_, r)| *r).max_by(|a, b| a.top().total_cmp(&b.top())).expect("the row").center()
+        };
+        let row = row_of(&before, "Midnight Signal");
+        right_click(&ctx, &mut p, row);
+        let after = placed_texts(&ctx, &mut p);
+        let items = new_texts(&before, &after);
+        assert_eq!(items[items.len() - 2..], ["Remove from Library", "Delete Song…"], "{items:?}");
+        click(&ctx, &mut p, last_text(&after, "Delete Song…"));
+        match &p.confirm {
+            Some(ConfirmAction::DeleteSongs { title, text, paths }) => {
+                assert_eq!(title, "Delete Song");
+                assert!(text.contains("Midnight Signal") && text.contains(realhires::trash::bin_name()), "{text}");
+                assert_eq!(paths, &[midnight.clone()]);
+            }
+            other => panic!("{other:?}"),
+        }
+        let shown = placed_texts(&ctx, &mut p);
+        click(&ctx, &mut p, last_text(&shown, "Delete"));
+        assert!(p.confirm.is_none());
+        // the player let go of it and moved on to the next song, still playing
+        assert_eq!(p.now.as_ref().map(|n| n.path.clone()), Some(exit.clone()));
+        assert!(p.is_playing() && !p.queue.as_ref().unwrap().order.contains(&midnight));
+        run_until(&ctx, &mut p, "the deletion", |p| p.delete_last.is_some());
+        let out = p.delete_last.take().unwrap();
+        assert_eq!((out.moved, out.sidecars, out.refused), (vec![midnight.clone()], vec![lrc.clone()], vec![]));
+        assert!(!std::path::Path::new(&midnight).exists() && !std::path::Path::new(&lrc).exists());
+        assert!(cover.exists(), "the folder's cover stays");
+        let mut files: Vec<String> =
+            std::fs::read_dir(bin.join("files")).unwrap().map(|e| e.unwrap().file_name().to_string_lossy().into_owned()).collect();
+        files.sort();
+        assert_eq!(files, ["02 Midnight Signal.flac", "02 Midnight Signal.lrc"]);
+        assert!(p.lib.track(&midnight).is_none() && !p.state.is_liked(&midnight) && p.state.is_liked(&neon));
+        assert!(p.label_of("song", &midnight).is_none());
+        assert_eq!(p.state.playlist(&pid).unwrap().songs, [midnight.clone(), neon.clone()], "a playlist shows it as missing");
+        let plays = p.history.as_ref().unwrap().plays(0.0, None);
+        assert!(plays.iter().any(|pl| pl.path == midnight), "the play history stays");
+        assert!(Library::open(None).unwrap().tracks().iter().all(|t| t.path != midnight));
+
+        // 2. the Delete key on a song chosen in a list asks too (Esc: nothing happens)
+        let shown = placed_texts(&ctx, &mut p);
+        let row = row_of(&shown, "Neon Streets");
+        click(&ctx, &mut p, row);
+        assert_eq!(p.selected_song.as_deref(), Some(neon.as_str()));
+        let key = |k| egui::Event::Key { key: k, physical_key: None, pressed: true, repeat: false, modifiers: Default::default() };
+        frame_with(&ctx, &mut p, vec![key(egui::Key::Delete)]);
+        match &p.confirm {
+            Some(ConfirmAction::DeleteSongs { text, paths, .. }) => assert!(text.contains("Neon Streets") && paths == &[neon.clone()]),
+            other => panic!("{other:?}"),
+        }
+        frame_with(&ctx, &mut p, vec![key(egui::Key::Escape)]);
+        frame(&ctx, &mut p);
+        assert!(p.confirm.is_none() && std::path::Path::new(&neon).exists());
+
+        // 3. Delete Album… from an album card: the folder left empty goes too
+        let (items, after) = album_card_menu(&ctx, &mut p, "Quiet Room");
+        assert!(items.ends_with(&["Remove from Library".to_string(), "Delete Album…".to_string()]), "{items:?}");
+        click(&ctx, &mut p, last_text(&after, "Delete Album…"));
+        match &p.confirm {
+            Some(ConfirmAction::DeleteSongs { title, text, .. }) => {
+                assert_eq!(title, "Delete Album");
+                assert!(text.contains("Quiet Room") && text.contains("“One”") && text.contains("“Two”"), "{text}");
+            }
+            other => panic!("{other:?}"),
+        }
+        let shown = placed_texts(&ctx, &mut p);
+        click(&ctx, &mut p, last_text(&shown, "Delete"));
+        run_until(&ctx, &mut p, "the album", |p| p.delete_last.is_some());
+        let out = p.delete_last.take().unwrap();
+        let quiet = realhires::paths::parent(&one);
+        assert_eq!((out.moved, out.folders), (vec![one.clone(), two.clone()], vec![quiet.clone()]));
+        assert!(!std::path::Path::new(&quiet).exists() && bin.join("files").join("Quiet Room").is_dir());
+        assert!(!p.lib.albums.iter().any(|a| a.title == "Quiet Room"));
+
+        // 4. a song the system refuses (here: held by another program for the whole wait) is
+        // named in a message, and the other song still goes
+        let held = refused.clone();
+        let check = realhires::embed::add_in_use_check(std::sync::Arc::new(move |path: &str| path == held));
+        p.confirmed(ConfirmAction::DeleteSongs { title: String::new(), text: String::new(), paths: vec![refused.clone(), exit.clone()] });
+        run_until(&ctx, &mut p, "the refusal", |p| p.delete_last.is_some());
+        realhires::embed::remove_in_use_check(check);
+        let out = p.delete_last.take().unwrap();
+        assert_eq!(out.moved, [exit.clone()]);
+        assert_eq!(out.refused.iter().map(|r| r.0.clone()).collect::<Vec<_>>(), [refused.clone()]);
+        match &p.confirm {
+            Some(ConfirmAction::Notice { text, .. }) => assert!(text.contains("Locked") && !text.contains("Last Exit"), "{text}"),
+            other => panic!("{other:?}"),
+        }
+        let shown = placed_texts(&ctx, &mut p);
+        click(&ctx, &mut p, last_text(&shown, "OK"));
+        assert!(p.confirm.is_none() && std::path::Path::new(&refused).exists() && p.lib.track(&refused).is_some());
+
+        // 5. Remove from Library: the file stays, the song is hidden until Settings brings it back
+        let keep = p.lib.albums.iter().find(|a| a.title == "Keep").cloned().unwrap();
+        p.go(Page::Album(keep.key.clone()));
+        let before = placed_texts(&ctx, &mut p);
+        let row = row_of(&before, "Stay");
+        right_click(&ctx, &mut p, row);
+        let after = placed_texts(&ctx, &mut p);
+        click(&ctx, &mut p, last_text(&after, "Remove from Library"));
+        assert!(p.lib.track(&stay).is_none() && std::path::Path::new(&stay).exists());
+        assert_eq!(p.history.as_ref().unwrap().hidden_paths(), [stay.clone()]);
+        assert!(Library::open(None).unwrap().tracks().iter().all(|t| t.path != stay));
+        p.settings_group = realhires::settings::GROUPS.iter().position(|g| *g == "Library").unwrap();
+        p.go(Page::Settings);
+        let shown = texts(&ctx, &mut p);
+        assert!(shown.contains("Hidden songs") && shown.contains("“Stay” — Bo Keep"), "{shown}");
+        assert_eq!(p.hidden_rects.iter().map(|r| r.0.clone()).collect::<Vec<_>>(), [stay.clone()]);
+        p.bring_back(&[stay.clone()]);
+        run_until(&ctx, &mut p, "Bring Back", |p| p.lib.track(&stay).is_some() && p.lib_rx.is_none());
+        let shown = texts(&ctx, &mut p);
+        assert!(shown.contains("No songs are hidden."), "{shown}");
+        std::env::remove_var(realhires::trash::TRASH_ENV);
         drop(p);
         let _ = std::fs::remove_dir_all(&tmp);
     }
@@ -6211,7 +6410,7 @@ mod tests {
         // 2.2: an album card's right-click menu, as the user asked ("right click songs/album
         // and press acquire metadata")
         let (items, after) = album_card_menu(&ctx, &mut p, "Night Drive");
-        assert_eq!(items, ["Play", "Shuffle", "Play Next", "Add to Queue", "Album Properties…", "Acquire Metadata…", "Change Cover…", "Search Cover Online", "Tag Tools…", "Colour Label"]);
+        assert_eq!(items, ["Play", "Shuffle", "Play Next", "Add to Queue", "Album Properties…", "Acquire Metadata…", "Change Cover…", "Search Cover Online", "Tag Tools…", "Colour Label", "Remove from Library", "Delete Album…"]);
         click_only(&ctx, &mut p, last_text(&after, "Acquire Metadata…"));
         p.mb_win.as_mut().expect("Acquire Metadata… opens the MusicBrainz window").set_client(crate::mbwin::test_client());
         {
@@ -6366,7 +6565,7 @@ mod tests {
         frame(&ctx, &mut p);
         // an album card's menu and the album page's "…" menu
         let (items, after) = album_card_menu(&ctx, &mut p, "Night Drive");
-        assert_eq!(items, ["Play", "Shuffle", "Play Next", "Add to Queue", "Album Properties…", "Acquire Metadata…", "Change Cover…", "Search Cover Online", "Tag Tools…", "Colour Label"]);
+        assert_eq!(items, ["Play", "Shuffle", "Play Next", "Add to Queue", "Album Properties…", "Acquire Metadata…", "Change Cover…", "Search Cover Online", "Tag Tools…", "Colour Label", "Remove from Library", "Delete Album…"]);
         click_only(&ctx, &mut p, last_text(&after, "Change Cover…"));
         assert_eq!(p.cover_win.as_ref().map(|w| w.target_paths()), Some(paths.clone()));
         p.cover_win = None;
@@ -6385,7 +6584,7 @@ mod tests {
             p.mb_win = None;
             frame_with(&ctx, &mut p, vec![egui::Event::PointerMoved(pos2(5.0, 835.0))]);
         }
-        assert_eq!(new_texts(&before, &after), ["Play", "Shuffle", "Play Next", "Add to Queue", "Album Properties…", "Acquire Metadata…", "Change Cover…", "Search Cover Online", "Tag Tools…", "Colour Label"]);
+        assert_eq!(new_texts(&before, &after), ["Play", "Shuffle", "Play Next", "Add to Queue", "Album Properties…", "Acquire Metadata…", "Change Cover…", "Search Cover Online", "Tag Tools…", "Colour Label", "Remove from Library", "Delete Album…"]);
         click_only(&ctx, &mut p, last_text(&after, "Change Cover…"));
         assert!(p.cover_win.is_some(), "the page's menu opens the Cover window");
         p.cover_win = None;

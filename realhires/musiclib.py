@@ -206,6 +206,7 @@ class Library:
                         "mtime_ns INTEGER, data TEXT, added INTEGER)")
         self.db.execute("CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT)")
         self.db.execute(_PLAYS_TABLE)
+        self.db.execute(_HIDDEN_TABLE)  # 2.6 (1ab): Remove from Library
         _add_place_columns(self.db)  # 2.4
         _add_column(self.db, "tracks", "added", "INTEGER")  # 2.6
         row = self.db.execute("SELECT value FROM meta WHERE key = 'version'").fetchone()
@@ -242,8 +243,10 @@ class Library:
         self.db.close()
 
     def tracks(self) -> List[Track]:
+        """Every song of the index but the hidden ones (2.6, Remove from Library)."""
         out = []
-        for data, added in self.db.execute("SELECT data, added FROM tracks ORDER BY path"):
+        for data, added in self.db.execute("SELECT data, added FROM tracks WHERE path NOT IN "
+                                           "(SELECT path FROM hidden) ORDER BY path"):
             try:
                 t = Track.from_json(json.loads(data))
             except (ValueError, TypeError):
@@ -402,6 +405,64 @@ class Library:
         self.db.commit()
         return moved
 
+    # ---------------------------------------------- Remove from Library, Delete (2.6) ---
+    def hide(self, paths: Iterable[str], now_ns: Optional[int] = None) -> int:
+        """Remove from Library (2.6, 1ab): the songs stay on the disk but the player no longer
+        shows them (`tracks()` leaves them out) until `unhide()`.  Returns how many were new."""
+        now = time.time_ns() if now_ns is None else now_ns
+        n = 0
+        for p in dict.fromkeys(paths):
+            if p:
+                n += self.db.execute("INSERT OR IGNORE INTO hidden (path, since) VALUES (?, ?)", (p, now)).rowcount
+        self.db.commit()
+        return n
+
+    def unhide(self, paths: Iterable[str]) -> int:
+        """Bring hidden songs back (Settings → Library); returns how many were hidden."""
+        n = sum(self.db.execute("DELETE FROM hidden WHERE path = ?", (p,)).rowcount for p in dict.fromkeys(paths))
+        self.db.commit()
+        return n
+
+    def hidden_paths(self) -> List[str]:
+        return [r[0] for r in self.db.execute("SELECT path FROM hidden ORDER BY path")]
+
+    def hidden(self) -> List[Track]:
+        """The hidden songs, by title, artist and path: as the index knows them, or only by
+        their path when it no longer has them (the file is gone or not read yet)."""
+        out = []
+        for path, data, added in self.db.execute(
+                "SELECT h.path, t.data, t.added FROM hidden h LEFT JOIN tracks t ON t.path = h.path ORDER BY h.path"):
+            t = None
+            if data:
+                try:
+                    t = Track.from_json(json.loads(data))
+                    t.path = path
+                    t.added = _int(added) or t.added
+                except (ValueError, TypeError):
+                    t = None
+            out.append(t or Track(path=path))
+        return sort_songs(out)
+
+    def forget(self, paths: Iterable[str]) -> int:
+        """Delete Song… (2.6, 1ab): the index forgets these songs, in every table of the
+        database with a `path` column (the index with the date added, the moods, the
+        loudness, the MusicBrainz log, the hidden list, tables added later) except the play
+        history, so Your Stats does not change.  Returns the number of rows removed."""
+        gone = [p for p in dict.fromkeys(paths) if p]
+        if not gone:
+            return 0
+        n = 0
+        tables = [r[0] for r in self.db.execute("SELECT name FROM sqlite_master WHERE type = 'table'")]
+        for table in tables:
+            quoted = '"' + table.replace('"', '""') + '"'
+            if table.startswith("sqlite_") or table == "plays" or "path" not in [r[1] for r in self.db.execute(
+                    f"PRAGMA table_info({quoted})")]:
+                continue
+            for p in gone:
+                n += self.db.execute(f"DELETE FROM {quoted} WHERE path = ?", (p,)).rowcount
+        self.db.commit()
+        return n
+
     def update_file(self, path: str) -> None:
         """A file was changed by Real-Hi-Res (lyrics embedded, fixed, tags written): read it
         again.  Its date added stays (put())."""
@@ -415,6 +476,7 @@ class Library:
             pass
 
 
+_HIDDEN_TABLE = "CREATE TABLE IF NOT EXISTS hidden (path TEXT PRIMARY KEY, since INTEGER)"
 _PLAYS_TABLE = ("CREATE TABLE IF NOT EXISTS plays (id INTEGER PRIMARY KEY AUTOINCREMENT, path TEXT, "
                 "started REAL, seconds REAL, duration REAL, title TEXT, artist TEXT, album TEXT, "
                 "album_artist TEXT, genre TEXT, year TEXT, composer TEXT)")

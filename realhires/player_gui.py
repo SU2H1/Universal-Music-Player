@@ -61,6 +61,7 @@ from .player_dsp import DspMixin  # noqa: E402  (2.5: the DSP chain and the DSP 
 from . import vsthost  # noqa: E402  (2.5: VST is a trademark…, in About)
 from .player_layout import GRIP, LayoutMixin  # noqa: E402  (2.5: a layout of your own)
 from .player_pointer import PointerHider  # noqa: E402  (2.6: the pointer hides on Now Playing)
+from .player_delete import DeleteMixin  # noqa: E402  (2.6: Delete Song…, Remove from Library)
 from .player_log import LogMixin  # noqa: E402  (2.6: Show Log… and Copy Diagnostic Information)
 from . import layout as layout_mod  # noqa: E402
 from . import musicbrainz
@@ -769,7 +770,7 @@ class UpNextPanel(tk.Frame):
 
 # ------------------------------------------------------------ the app ---
 class PlayerApp(TabsMixin, PlacesMixin, MoodsMixin, ForYouMixin, JacketMixin, AudioMixin, DspMixin, LayoutMixin,
-                LogMixin):
+                LogMixin, DeleteMixin):
     """The main window (custom tabs, 2.3: TabsMixin in player_tabs.py; where songs were
     played, 2.4: PlacesMixin in player_places.py; moods, 2.4: MoodsMixin in player_moods.py;
     ReplayGain and Playback info's controls, 2.5: AudioMixin in player_audio.py)."""
@@ -862,6 +863,7 @@ class PlayerApp(TabsMixin, PlacesMixin, MoodsMixin, ForYouMixin, JacketMixin, Au
         self._init_tabs()  # 2.3: the tabs folder, read before the sidebar is drawn
         self._init_layout()  # 2.5: a layout of your own (player_layout.py)
         self._init_log()  # 2.6: Show Log… and Copy Diagnostic Information (player_log.py)
+        self._init_delete()  # 2.6: Delete Song… and Remove from Library (player_delete.py)
         self.last_sidebar_menu: Optional[tk.Menu] = None  # the sidebar's right-click menu shown last
         self._init_moods()  # 2.4: the moods analysed before, from library.sqlite
         self._build()
@@ -1551,6 +1553,12 @@ class PlayerApp(TabsMixin, PlacesMixin, MoodsMixin, ForYouMixin, JacketMixin, Au
             m.add_command(label=tr("Show in folder"), command=lambda: gui.reveal_in_file_manager(path))
         if path == self.current:
             m.add_command(label=tr("Playback Info…"), command=self.open_info)
+        # 2.6 (1ab): hide the song, or move it to the Recycle Bin / Trash
+        if not missing and path in self.by_path:
+            m.add_separator()
+            m.add_command(label=tr("Remove from Library"), command=lambda: self.remove_from_library([track]))
+        if not missing and os.path.lexists(path):
+            m.add_command(label=tr("Delete Song…"), command=lambda: self.delete_songs([track]))
         self._theme_menu(m)
         self.last_menu = m
         return m
@@ -1789,7 +1797,8 @@ class PlayerApp(TabsMixin, PlacesMixin, MoodsMixin, ForYouMixin, JacketMixin, Au
 
     def playlist_tracks(self, pid: str) -> List[Track]:
         p = self.state.playlist(pid)
-        return [self.by_path.get(x) or missing_track(x) for x in p["songs"]] if p else []
+        hidden = self.hidden_set  # 2.6: songs taken out with Remove from Library are left out
+        return [self.by_path.get(x) or missing_track(x) for x in p["songs"] if x not in hidden] if p else []
 
     def playlist_mosaic(self, p: dict) -> List[tuple]:
         """(album key, paths) of the covers of a playlist's picture: the albums of its
@@ -2600,6 +2609,8 @@ class PlayerApp(TabsMixin, PlacesMixin, MoodsMixin, ForYouMixin, JacketMixin, Au
                                                    i=f"{i + 1:,}", n=f"{n:,}"))
                 elif kind == "mb_done":
                     self._musicbrainz_done(rest[0])
+                elif kind == "deleted":  # 2.6: Delete Song… has moved the files
+                    self._deleted(*rest)
         except queue.Empty:
             pass
 

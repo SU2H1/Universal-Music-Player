@@ -2231,6 +2231,49 @@ Moving to the Trash needs each system's own way: Windows (IFileOperation or `SHF
 freedesktop.org Trash specification, written by hand); the Rust app may use the `trash` crate. No new Python runtime
 dependency (`send2trash` would be one). Both apps, Japanese texts, and tests with a fake trash folder.
 
+Settled while building (for 2.6, 2026-12-03): 1k (choosing several songs) is not built yet, so Delete works on one
+song (the song menus, incl. Now Playing's "…", and the Delete key on the song chosen in a song list; on macOS also the
+key labelled delete, Backspace) and on an album (Delete Album… in the album card's menu and the album page's "…");
+"Delete N Songs…" comes with 1k, whose menu of several songs calls the same code (both apps' `delete_songs()` already
+take several songs, with the title "Delete Songs"). The entries come last in the menus, after a separator: Remove from
+Library, then Delete Song… (Delete Album…); Delete is offered only when the file is there, Remove from Library only for
+a song of the library (not for a playlist's missing song). The question names the song ("Move “Title” — Artist to the
+Trash?", or the album and up to ten of its songs, then "and N more") and says that its own lyrics files go too; its
+button is Delete. Moving to the Trash is one core module in each version, `realhires/trash.py` and
+`rust/crates/core/src/trash.rs`, without a new dependency (Rust declares `SHFileOperationW` against shell32 and calls
+NSFileManager through the Objective-C runtime itself). Windows uses `SHFileOperationW` with `FOF_ALLOWUNDO`,
+`FOF_NOCONFIRMATION`, `FOF_SILENT`, `FOF_NOERRORUI` and also `FOF_WANTNUKEWARNING`, so that Windows asks before it
+would delete a file for good (a drive without a Recycle Bin) instead of doing it silently; "No" there leaves the file.
+macOS uses `-[NSFileManager trashItemAtURL:resultingItemURL:error:]` (no permission prompt, unlike Finder through
+`osascript`). Linux follows the freedesktop.org Trash specification 1.0: the home trash `$XDG_DATA_HOME/Trash` for a
+file on the home's file system (`Path=` absolute), else the file system's top directory: `.Trash/$uid` when `.Trash`
+exists with the sticky bit and is no link, else `.Trash-$uid` (made with mode 700), with `Path=` relative to the top
+directory; a file whose file system has neither is refused ("Its drive has no Trash folder that it could be moved to, so
+it was left where it is."), never copied or deleted. The `.trashinfo` file is written first with an exclusive create,
+`Path=` escapes every byte of the UTF-8 path but ASCII letters, digits, `-._~` and `/` as `%XX` (as GLib and KDE write
+it), `DeletionDate=` is local time `YYYY-MM-DDThh:mm:ss`, and a name taken in `files/` gets GLib's `name.2`, `name.3`…
+(vectors in `python_delete.json`). `$REALHIRES_TRASH` points the tests at a folder used as the home trash for every
+file on every system, so no test touches the real Trash. A song's own lyrics files are `<stem>.lrc` and `<stem>.txt`
+beside it, unless another file with the same stem stays (`Song.mp3` beside `Song.flac` shares them); a song folder
+inside a library folder (never a library folder itself) goes to the Trash too when it is left with nothing, or only
+`.DS_Store`, `Thumbs.db`, `desktop.ini` or `.directory`; an album folder that keeps its `cover.jpg` stays, and so does
+an artist folder above it. The files are moved in a thread (`trash.delete_songs()`), each song through
+`embed.retrying()`, so a song the engine still holds is let go of. Before that the songs leave the queue
+(`PlayQueue.forget()`: the library it draws from, the list, the order before and after the current song, the queued
+songs; the song playing stays current until the player moves on, then goes too, so Previous never returns to it); when
+the song playing was one of them, the next song plays, or, when it was paused, the next song is ready at its start, and
+with none left playback stops. Afterwards the library forgets the songs (`Library.forget()`: every table of
+`library.sqlite` with a `path` column but `plays`, so Your Stats does not change; saved quality results stay),
+`PlayerState.forget_song()` takes their like, dislike, colour label and "last song", and playlists keep them, shown as
+missing. A refusal names each song with the system's reason ("These songs could not be moved to the Trash, so they stay
+where they are:"); the others still go and the refused ones stay in the library. Remove from Library hides the songs in
+the new table `hidden (path TEXT PRIMARY KEY, since INTEGER)` of `library.sqlite` (the same text in both versions, so
+both apps share the list); `Library.tracks()` leaves them out, `rename_path()` moves them, playlists leave them out (they
+keep their place in the playlist and come back with them), and they leave the queue as a deleted song does (the song
+playing moves on). Settings → Library lists them under "Hidden songs" (by title, at most 50, then "and N more"), each
+with Bring Back, and Bring All Back for two or more; bringing one back reads the library again. No dialog asks before
+Remove from Library, since nothing changes on the disk.
+
 ### 1ac. A search box on every page
 
 "Each tab should have their own search bar" (2026-12-02). Today there is one search, the sidebar's, which searches

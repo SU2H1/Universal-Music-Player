@@ -752,7 +752,8 @@ impl Player {
             self.go(Page::Playlists);
             return;
         }
-        let songs = pl.songs.clone();
+        // 2.6 (1ab): songs taken out with Remove from Library are left out (they keep their place)
+        let songs: Vec<String> = pl.songs.iter().filter(|s| !self.hidden.contains(*s)).cloned().collect();
         ui.horizontal(|ui| {
             let (crect, _) = ui.allocate_exact_size(vec2(180.0, 180.0), Sense::hover());
             let p = ui.painter().clone();

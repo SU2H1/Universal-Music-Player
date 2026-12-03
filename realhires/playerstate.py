@@ -216,6 +216,30 @@ class PlayerState:
             changed = True
         return changed
 
+    def forget_song(self, path: str) -> bool:
+        """A song was deleted (2.6, Delete Song…): its like or dislike, its colour label and
+        "the last song" go.  Its place in the playlists stays (they show it as missing, like
+        a song whose file is gone).  True when anything was kept for it."""
+        if not path:
+            return False
+        changed = False
+        if path in self.liked:
+            self.liked = sorted(set(self.liked) - {path})
+            changed = True
+        if path in self.disliked:
+            self.disliked = sorted(set(self.disliked) - {path})
+            changed = True
+        songs = self.labels.get("song")
+        if songs and path in songs:
+            del songs[path]
+            if not songs:
+                self.labels.pop("song", None)
+            changed = True
+        if self.last_path == path:
+            self.last_path, self.last_position = "", 0.0
+            changed = True
+        return changed
+
     # ------------------------------------------------------- EQ presets ---
     def eq_preset(self, name: str) -> Optional[dict]:
         return next((p for p in self.eq_presets if p["name"] == name), None)

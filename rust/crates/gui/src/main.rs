@@ -13,6 +13,7 @@ mod closebuttons;
 mod cover_cache;
 mod coversearch;
 mod coverwin;
+mod delete;
 mod dialogs;
 mod dspwin;
 mod editinfo;

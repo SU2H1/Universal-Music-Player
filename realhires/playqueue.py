@@ -157,6 +157,41 @@ class PlayQueue:
                 group.add(new)
         return True
 
+    def forget(self, paths: Iterable[str]) -> int:
+        """Songs were deleted or removed from the library (2.6, 1ab): they leave the queue
+        everywhere (the library it draws from, the list, the order before and after the
+        current song, the queued songs), except the song playing, which stays the current
+        one until the player moves on (`next()`).  Returns how many places held them."""
+        gone = set(paths)
+        if not gone:
+            return 0
+        cur = self.current
+        n = 0
+        keep_lib = [s for s in self.library if s.path not in gone or s.path == cur]
+        n += len(self.library) - len(keep_lib)
+        self.library = keep_lib
+        self.by_path = {s.path: s for s in self.library}
+        before = len(self.context)
+        self.context = [p for p in self.context if p not in gone]
+        n += before - len(self.context)
+        before = len(self.queued)
+        self.queued = [p for p in self.queued if p not in gone]
+        n += before - len(self.queued)
+        i = len(self.order) - 1
+        while i >= 0:
+            if self.order[i] in gone and i != self.pos:
+                self._pop_order(i)
+                if i < self.pos:
+                    self.pos -= 1
+                if i <= self.top:
+                    self.top -= 1
+                n += 1
+            i -= 1
+        self.top = max(self.top, self.pos)
+        self.disliked -= gone
+        self.removed -= gone
+        return n
+
     def _pool(self, path: str) -> List[str]:
         """The songs the current shuffle (or repeat album) mode draws from, in list order."""
         cur = self.by_path.get(path)

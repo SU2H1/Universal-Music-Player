@@ -59,6 +59,7 @@ pub mod tagedit;
 pub mod tagformat;
 pub mod taskbar;
 pub mod themes;
+pub mod trash;
 pub mod verdict;
 pub mod vsthost;
 

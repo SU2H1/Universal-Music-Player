@@ -197,6 +197,11 @@ def core_keys() -> Dict[str, List[str]]:
         add(text, "recommend.MIXES")
     add(recommend.HOW_NOTE, "recommend.HOW_NOTE")
     add(recommend.EMPTY_NOTE, "recommend.EMPTY_NOTE")
+    # 2.6 (1ab): Delete Song… (the place files go, and the sentences of a refusal)
+    from realhires import trash
+
+    for v in (trash.RECYCLE_BIN, trash.TRASH) + trash.MESSAGES:
+        add(v, "trash")
 
     # 2.5: ReplayGain, resampling, the output format and dither (the fixed texts of Playback info)
     from realhires import audioout
