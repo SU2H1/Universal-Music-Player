@@ -1,8 +1,8 @@
 # Japanese translation: glossary and style
 
 The apps' texts are written in English in the code (`tr("…")` in Python, `tr!("…")` in Rust) and translated in
-`i18n/ja/*.json` (one file per part of the apps); `python tests/i18n_keys.py --merge` joins them into
-`realhires/assets/lang/ja.json`, which both apps read. `python tests/i18n_keys.py` lists the texts that have no
+`i18n/ja/*.json` (one file per part of the apps); `python3 tools/i18n_keys.py --merge` joins them into
+`assets/lang/ja.json`, which both apps read. `python3 tools/i18n_keys.py` lists the texts that have no
 translation yet.
 
 ## Style

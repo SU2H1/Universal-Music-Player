@@ -47,7 +47,7 @@ mod work;
 #[cfg(test)]
 pub static TEST_ENV: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
-const ICON: &[u8] = include_bytes!("../../../../realhires/assets/icon.png");
+const ICON: &[u8] = include_bytes!("../../../../assets/icon.png");
 
 struct GuiApp(player::Player);
 

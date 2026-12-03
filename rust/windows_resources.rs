@@ -52,7 +52,7 @@ fn write_ico(png: &Path, out: &Path) {
 }
 
 pub fn windows_resources(name: &str, description: &str) {
-    let png = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../realhires/assets/icon.png");
+    let png = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../assets/icon.png");
     println!("cargo:rerun-if-changed={}", png.display());
     println!("cargo:rerun-if-changed=../../windows_resources.rs");
     if std::env::var("CARGO_CFG_TARGET_OS").as_deref() != Ok("windows") {

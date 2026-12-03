@@ -3,7 +3,7 @@ sample texts into Japanese (exact texts, patterns with numbers, "; " parts,
 sentences, translated values inside patterns), so the Rust port is checked to
 match (2.1; the core texts of 2.2 too).  Run it after changing realhires/i18n.py or the catalog:
 
-    python3 tests/i18n_keys.py --merge && python3 rust/tools/gen_i18n_vectors.py
+    python3 tools/i18n_keys.py --merge && python3 rust/tools/gen_i18n_vectors.py
 """
 
 import json

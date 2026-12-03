@@ -165,7 +165,7 @@ after the current song. Lyrics written into a file keep its saved scan result (`
 ## Fonts and theme
 
 - macOS: the system font (`/System/Library/Fonts/SFNS.ttf`, the variable SF Pro) at weight 700 for headings ("SF Pro
-  Display Bold") and 400 for text; Windows and Linux: the bundled Inter (`realhires/assets/fonts/InterVariable.ttf`,
+  Display Bold") and 400 for text; Windows and Linux: the bundled Inter (`assets/fonts/InterVariable.ttf`,
   with `LICENSE-Inter.txt`), 700 and 400. Tk uses the family names ("SF Pro Display"/".AppleSystemUIFont" on macOS,
   "Inter" after loading the bundled file where Tk can, else the platform's UI font) with the bold weight.
 - `font_family` set: that family for everything, bold for headings.
@@ -332,7 +332,7 @@ left, the Playback info labels), which are matched against the catalog's pattern
 number; a text of "; "-joined parts or of several sentences is translated part by part, and the values a pattern
 takes are translated in turn). Settings show `tr(group)`, `tr(label)`, `tr_text(help)` and `tr(choice)` but store
 the English values, so `settings.json`, the saved results and `player.json` never depend on the language. The
-catalog is `realhires/assets/lang/ja.json`, joined from `i18n/ja/*.json` by `tests/i18n_keys.py --merge`; the Rust
+catalog is `assets/lang/ja.json`, joined from `i18n/ja/*.json` by `tools/i18n_keys.py --merge`; the Rust
 app includes the same file at build time. A text missing from the catalog is shown in English.
 
 - The Rust app changes language at once (egui draws every frame; the scanner's `apply_settings()` calls
@@ -618,7 +618,7 @@ song follows without a gap.
 7. "Instead of edit info, should be labeled as properties": the menu items read **Properties…** (a song) and
    **Album Properties…** (an album page), and the window's title is "Properties". (Names in the code may stay.)
 8. A new app icon from the user's picture of a maki roll: the roll cut out of its (painted) checkerboard background
-   onto transparency, centred with a small margin, as `realhires/assets/icon.png` (which every package, window and
+   onto transparency, centred with a small margin, as `assets/icon.png` (which every package, window and
    menu entry uses); `packaging/make_icon.py` makes it from `packaging/icon-source.png`.
 
 ### Several artists in one field (asked for later on 2026-11-24)

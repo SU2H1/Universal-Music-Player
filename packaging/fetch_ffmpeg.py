@@ -30,10 +30,13 @@ RIEDL = "https://ffmpeg.martin-riedl.de/redirect/latest/macos/{arch}/release/{to
 EVERMEET_INFO = "https://evermeet.cx/ffmpeg/info/{tool}/release"
 # When evermeet.cx refuses (it answered HTTP 429 for half an hour to GitHub's macOS
 # runners on 2026-11-25), the same evermeet.cx binaries are taken from this
-# repository's latest release, whose Rust macOS Intel package carries them unchanged.
+# repository's latest release, whose macOS Intel package carries them unchanged.
+# Its name lost "-Rust" in 2.6, when the app became Rust only; until 2.5 the
+# package without it was the Python version's, which keeps FFmpeg elsewhere.
 REPO = "SU2H1/Universal-Music-Player"
 LATEST_RELEASE = "https://github.com/{repo}/releases/latest"
-RELEASE_ASSET = "https://github.com/{repo}/releases/download/{tag}/UniversalMusicPlayer-Rust-{version}-macos-x86_64.zip"
+RELEASE_ASSET = "https://github.com/{repo}/releases/download/{tag}/UniversalMusicPlayer-{version}-macos-x86_64.zip"
+OLD_RELEASE_ASSET = "https://github.com/{repo}/releases/download/{tag}/UniversalMusicPlayer-Rust-{version}-macos-x86_64.zip"
 EVERMEET_ATTEMPTS = 3   # then the release's copy
 EVERMEET_MAX_WAIT_S = 60
 
@@ -166,31 +169,49 @@ def fetch_evermeet_macos(dest: str) -> None:
         fetch_released_macos(dest)
 
 
-def released_asset(final_url: str, repo: str = REPO) -> str:
-    """The Rust macOS Intel package of the release that `releases/latest` led to
-    (".../releases/tag/v2.3.0" -> ".../download/v2.3.0/UniversalMusicPlayer-Rust-2.3.0-macos-x86_64.zip")."""
+def released_asset(final_url: str, repo: str = REPO, template: str = None) -> str:
+    """The macOS Intel package of the release that `releases/latest` led to
+    (".../releases/tag/v2.6.0" -> ".../download/v2.6.0/UniversalMusicPlayer-2.6.0-macos-x86_64.zip");
+    `template` = OLD_RELEASE_ASSET names the Rust package of 2.5 and older."""
     tag = final_url.rstrip("/").rsplit("/", 1)[-1]
     if not tag.startswith("v") or "/releases/tag/" not in final_url:
         raise ValueError(f"no release tag in {final_url}")
-    return RELEASE_ASSET.format(repo=repo, tag=tag, version=tag[1:])
+    return (template or RELEASE_ASSET).format(repo=repo, tag=tag, version=tag[1:])
+
+
+def _tools_from(data: bytes) -> dict:
+    """The ffmpeg and ffprobe inside an app bundle in a zip, by name (missing ones left out)."""
+    out = {}
+    with zipfile.ZipFile(io.BytesIO(data)) as z:
+        for tool in ("ffmpeg", "ffprobe"):
+            member = next((m for m in z.namelist() if m.endswith("/Contents/MacOS/" + tool)), None)
+            if member is not None:
+                out[tool] = z.read(member)
+    return out
 
 
 def fetch_released_macos(dest: str, repo: str = REPO) -> None:
-    """ffmpeg and ffprobe from the latest release's Rust macOS Intel package, which
+    """ffmpeg and ffprobe from the latest release's macOS Intel package, which
     carries evermeet.cx's builds as they are (ad-hoc signed; the packaging signs
     them again).  check_compat.py then checks their architecture and minimum macOS."""
     where: list = []
     download(LATEST_RELEASE.format(repo=repo), final_url=where)
-    url = released_asset(where[-1], repo)
-    data = download(url)
-    with zipfile.ZipFile(io.BytesIO(data)) as z:
-        for tool in ("ffmpeg", "ffprobe"):
-            member = next((m for m in z.namelist() if m.endswith("/Contents/MacOS/" + tool)), None)
-            if member is None:
-                raise SystemExit(f"{url} holds no {tool}")
-            with z.open(member) as src:
-                _save(src, dest, tool, executable=True)
-    print(f"FFmpeg taken from {url}", flush=True)
+    problems = []
+    for template in (RELEASE_ASSET, OLD_RELEASE_ASSET):
+        url = released_asset(where[-1], repo, template)
+        try:
+            tools = _tools_from(download(url))
+        except (urllib.error.URLError, OSError, ValueError, zipfile.BadZipFile) as e:
+            problems.append(f"{url}: {e}")
+            continue
+        if len(tools) < 2:
+            problems.append(f"{url} holds no ffmpeg and ffprobe in Contents/MacOS")
+            continue
+        for tool, data in tools.items():
+            _save(io.BytesIO(data), dest, tool, executable=True)
+        print(f"FFmpeg taken from {url}", flush=True)
+        return
+    raise SystemExit("No FFmpeg in the latest release: " + "; ".join(problems))
 
 
 def main() -> int:
