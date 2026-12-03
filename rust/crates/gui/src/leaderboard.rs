@@ -821,6 +821,10 @@ mod tests {
 
         // ---- 2. Your Stats: plays of three songs, all time
         let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_secs_f64();
+        // the plays span 70 minutes and the day list below expects all of them on one day, so
+        // in the first hours after local midnight they are put on the evening before (the
+        // macOS arm64 runner ran this at 00:17 and found only the four plays after midnight)
+        let now = if realhires::stats::local_parts(now).hour < 2 { now - 3.0 * 3600.0 } else { now };
         for (i, (path, secs)) in [(&a1, 60.0), (&a1, 60.0), (&a1, 60.0), (&a1, 60.0), (&b1, 60.0), (&b1, 60.0), (&a2, 40.0)].iter().enumerate() {
             let track = p.lib.track(path).unwrap().clone();
             assert!(p.history.as_ref().unwrap().add_play(&track, now - 600.0 * (i as f64 + 1.0), *secs));
