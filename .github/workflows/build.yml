@@ -191,9 +191,9 @@ jobs:
       - uses: actions/download-artifact@v6
         with:
           pattern: UniversalMusicPlayer-*
-          path: assets
+          path: release-files
           merge-multiple: true
-      - run: ls -la assets
+      - run: ls -la release-files
       - name: Publish GitHub Release
         uses: softprops/action-gh-release@v2
         with:
@@ -203,7 +203,7 @@ jobs:
           body_path: notes.md
           generate_release_notes: true
           make_latest: "true"
-          files: assets/*
+          files: release-files/*
 
   # Then the scan: the same as the daily refresh, it downloads the published
   # files and writes the "Antivirus scan results" section into the notes.
