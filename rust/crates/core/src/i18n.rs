@@ -2,10 +2,10 @@
 //! `realhires/i18n.py`.
 //!
 //! Every text the apps show is written in English and passed through `tr!()`,
-//! which looks it up in the catalog of the chosen language.  The catalog is the
-//! Python package's `realhires/assets/lang/ja.json`, included at build time, so
-//! both apps say the same thing in both languages.  A text missing from the
-//! catalog is shown in English.
+//! which looks it up in the catalog of the chosen language.  The catalog is
+//! `assets/lang/ja.json` (built from `i18n/ja/*.json` by `tools/i18n_keys.py
+//! --merge`), included at build time.  A text missing from the catalog is shown
+//! in English.
 //!
 //! `strings` holds exact texts (with `{name}` placeholders that `tr!(text,
 //! name = value)` fills in after translating); `patterns` holds templates for
@@ -39,7 +39,7 @@ const CODES: [&str; 2] = ["en", "ja"];
 /// How deep the values taken by patterns are translated in turn.
 pub const MAX_DEPTH: usize = 3;
 
-const JA_JSON: &str = include_str!("../../../../realhires/assets/lang/ja.json");
+const JA_JSON: &str = include_str!("../../../../assets/lang/ja.json");
 
 static CURRENT: AtomicU8 = AtomicU8::new(0);
 

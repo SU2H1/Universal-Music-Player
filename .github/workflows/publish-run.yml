@@ -42,11 +42,13 @@ jobs:
           WORKFLOW=$(jq -r .path <<< "$INFO"); URL=$(jq -r .html_url <<< "$INFO")
           [ "$WORKFLOW" = .github/workflows/build.yml ] || { echo "::error::run $RUN_ID is not a build.yml run"; exit 1; }
           [ "$BRANCH" = main ] || { echo "::error::run $RUN_ID built $BRANCH, not main"; exit 1; }
-          # all ten package jobs (Python and Rust, five platforms each) must have passed
+          # every package job must have passed: five since 2.6 (ten while the Python
+          # version was built too)
           JOBS=$(gh api --paginate "repos/$GITHUB_REPOSITORY/actions/runs/$RUN_ID/jobs?per_page=100" \
             -q '.jobs[] | select(.name | startswith("UniversalMusicPlayer-")) | "\(.name) \(.conclusion)"')
           echo "$JOBS"
-          [ "$(grep -c ' success$' <<< "$JOBS" || true)" = 10 ] || { echo "::error::not all 10 package jobs passed"; exit 1; }
+          TOTAL=$(grep -c . <<< "$JOBS" || true); PASSED=$(grep -c ' success$' <<< "$JOBS" || true)
+          [ "$TOTAL" -ge 5 ] && [ "$PASSED" = "$TOTAL" ] || { echo "::error::$PASSED of $TOTAL package jobs passed"; exit 1; }
           echo "sha=$SHA" >> "$GITHUB_OUTPUT"
           echo "build_url=$URL" >> "$GITHUB_OUTPUT"
       - uses: actions/checkout@v5
@@ -56,7 +58,7 @@ jobs:
         id: tag
         shell: bash
         run: |
-          VERSION=$(python3 -c "import re; print(re.search(r'__version__ = \"([^\"]+)\"', open('realhires/__init__.py').read()).group(1))")
+          VERSION=$(sed -n '/^\[workspace.package\]/,/^\[/s/^version = "\(.*\)"/\1/p' rust/Cargo.toml)
           TAG="v$VERSION"
           if git ls-remote --exit-code --tags origin "refs/tags/$TAG" > /dev/null; then
             echo "::error::$TAG already exists"; exit 1

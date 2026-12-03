@@ -319,6 +319,11 @@ def test_release_page_describes_only_its_own_version(tmp_path):
 def test_shipped_release_notes_describe_only_the_current_version():
     # RELEASE_NOTES.md holds one "What's new" section, for the version being released:
     # replace it (do not add another above it) when the version is bumped.
-    from realhires import __version__
-    text = (Path(__file__).resolve().parents[1] / "packaging" / "RELEASE_NOTES.md").read_text(encoding="utf-8")
-    assert av_scan.WHATS_NEW.findall(text) == [__version__]
+    # The version is rust/Cargo.toml's since development moved to Rust only (2026-12-03).
+    import re
+
+    root = Path(__file__).resolve().parents[1]
+    cargo = (root / "rust" / "Cargo.toml").read_text(encoding="utf-8")
+    version = re.search(r'\[workspace\.package\][^\[]*?\nversion = "([^"]+)"', cargo).group(1)
+    text = (root / "packaging" / "RELEASE_NOTES.md").read_text(encoding="utf-8")
+    assert av_scan.WHATS_NEW.findall(text) == [version]

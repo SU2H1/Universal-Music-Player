@@ -71,19 +71,24 @@ def test_retry_after_is_honoured_up_to_the_limit():
 
 
 def test_the_release_asset_is_named_after_the_latest_tag():
-    url = ff.released_asset("https://github.com/SU2H1/Universal-Music-Player/releases/tag/v2.3.0")
-    assert url == ("https://github.com/SU2H1/Universal-Music-Player/releases/download/v2.3.0/"
-                   "UniversalMusicPlayer-Rust-2.3.0-macos-x86_64.zip")
+    url = ff.released_asset("https://github.com/SU2H1/Universal-Music-Player/releases/tag/v2.6.0")
+    assert url == ("https://github.com/SU2H1/Universal-Music-Player/releases/download/v2.6.0/"
+                   "UniversalMusicPlayer-2.6.0-macos-x86_64.zip")
+    old = ff.released_asset("https://github.com/SU2H1/Universal-Music-Player/releases/tag/v2.3.0",
+                            template=ff.OLD_RELEASE_ASSET)
+    assert old.endswith("/download/v2.3.0/UniversalMusicPlayer-Rust-2.3.0-macos-x86_64.zip")
     with pytest.raises(ValueError):
         ff.released_asset("https://github.com/SU2H1/Universal-Music-Player/releases")
 
 
-def test_evermeet_refusing_falls_back_to_the_release(server, monkeypatch, tmp_path):
+@pytest.mark.parametrize("name", ["pkg", "old"])  # 2.6 and later, 2.5 and older (UniversalMusicPlayer-Rust-*)
+def test_evermeet_refusing_falls_back_to_the_release(server, monkeypatch, tmp_path, name):
     base, answers, hits = server
     monkeypatch.setattr(ff, "_wait_before_retry", lambda *a: 0.0)
     monkeypatch.setattr(ff, "EVERMEET_INFO", base + "/info/{tool}/release")
     monkeypatch.setattr(ff, "LATEST_RELEASE", base + "/{repo}/releases/latest")
     monkeypatch.setattr(ff, "RELEASE_ASSET", base + "/{repo}/download/{tag}/pkg-{version}.zip")
+    monkeypatch.setattr(ff, "OLD_RELEASE_ASSET", base + "/{repo}/download/{tag}/old-{version}.zip")
     # evermeet.cx: the info answers, the zip is refused
     answers["/info/ffmpeg/release"] = [(200, ('{"download": {"zip": {"url": "%s/ffmpeg.zip"}}}' % base).encode())]
     answers["/ffmpeg.zip"] = [(429, b"")]
@@ -94,7 +99,7 @@ def test_evermeet_refusing_falls_back_to_the_release(server, monkeypatch, tmp_pa
         z.writestr("UniversalMusicPlayer-Rust/UniversalMusicPlayer-Rust.app/Contents/MacOS/ffprobe", b"FP")
     repo = ff.REPO
     answers[f"/{repo}/releases/tag/v9.9.9"] = [(200, b"release page")]
-    answers[f"/{repo}/download/v9.9.9/pkg-9.9.9.zip"] = [(200, pkg.getvalue())]
+    answers[f"/{repo}/download/v9.9.9/{name}-9.9.9.zip"] = [(200, pkg.getvalue())]
 
     real = ff.download
 

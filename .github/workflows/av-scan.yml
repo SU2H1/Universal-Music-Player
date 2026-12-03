@@ -94,16 +94,19 @@ jobs:
           echo "tag=$TAG" >> "$GITHUB_OUTPUT"
           echo "build_url=$BUILD_URL" >> "$GITHUB_OUTPUT"
           # The Windows programs inside the zips are what antivirus programs judge:
-          # the launchers of the Python version and the two Rust programs.
+          # universal-music-player.exe and realhires.exe since 2.6 (Rust only); until
+          # 2.5 also the Python version's launchers, and the Rust zip was named
+          # UniversalMusicPlayer-Rust-* (refreshes of older releases still see them).
           INNER=()
           for z in assets/*windows-x64.zip; do
             [ -f "$z" ] || continue
-            case "$(basename "$z")" in
-              UniversalMusicPlayer-Rust-*) DIR=UniversalMusicPlayer-Rust; EXES=(universal-music-player.exe realhires.exe) ;;
-              *) DIR=UniversalMusicPlayer; EXES=(UniversalMusicPlayer.exe realhires-cli.exe) ;;
-            esac
-            for e in "${EXES[@]}"; do
-              unzip -j -o "$z" "$DIR/$e" -d inner
+            LIST=$(unzip -Z1 "$z")
+            for m in UniversalMusicPlayer/universal-music-player.exe UniversalMusicPlayer/realhires.exe \
+                     UniversalMusicPlayer-Rust/universal-music-player.exe UniversalMusicPlayer-Rust/realhires.exe \
+                     UniversalMusicPlayer/UniversalMusicPlayer.exe UniversalMusicPlayer/realhires-cli.exe; do
+              grep -qx "$m" <<< "$LIST" || continue
+              e=$(basename "$m")
+              unzip -j -o "$z" "$m" -d inner
               INNER+=(--inner "$e=$(basename "$z")")
             done
           done
@@ -129,8 +132,8 @@ jobs:
           fi
           EXTRA=()
           if [ "${{ inputs.prerelease }}" = true ]; then
-            # a release waits for VirusTotal on every file; with the Python and the Rust
-            # packages there are about 20 files at 4 requests a minute
+            # a release waits for VirusTotal on every file: about 10 files since 2.6
+            # (20 while the Python version was released too) at 4 requests a minute
             EXTRA=(--require-results --minutes 75)
           else
             EXTRA=(--opentip-upload-all)     # refreshes have time to send the archives to Kaspersky too

@@ -1,3 +1,7 @@
+# The Python version is frozen at 2.5.1 (2026-12-03): development continues in
+# Rust only (rust/), and the Python app is no longer built, tested or released.
+# It still runs from the source tree (python3 -m realhires.gui), reading the
+# shared assets/ folder; a pip install no longer carries those files.
 [build-system]
 requires = ["setuptools>=61"]
 build-backend = "setuptools.build_meta"
@@ -25,9 +29,6 @@ universal-music-player = "realhires.gui:main"
 
 [tool.setuptools]
 packages = ["realhires"]
-
-[tool.setuptools.package-data]
-realhires = ["assets/*.png", "assets/fonts/*", "assets/lang/*.json"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

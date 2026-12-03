@@ -346,7 +346,7 @@ def test_lrclib_and_lrcget_are_credited():
     are named in both apps (lyrics window, About box), the packaged READMEs, the README and the
     release notes, and the Rust version shows the same texts."""
     root = Path(__file__).resolve().parent.parent
-    for name in ("README.md", "packaging/README-RELEASE.txt", "packaging/README-RUST.txt"):
+    for name in ("README.md", "packaging/README-RELEASE.txt"):
         text = (root / name).read_text(encoding="utf-8")
         for needed in ("lrclib.net", "github.com/tranxuanthang/lrcget", "Copyright (c) 2023 tranxuanthang",
                        "Copyright (c) 2024 tranxuanthang", "MIT License"):
