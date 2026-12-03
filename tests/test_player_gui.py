@@ -98,6 +98,21 @@ tkinter.Misc.update = _update
 """
 
 
+def _processes() -> str:
+    """What else is running when a script failed or hung (the macOS arm64 runner's Tk() once
+    never returned for every script after a point), so the next CI log shows what holds it."""
+    if sys.platform == "win32":
+        return ""
+    try:
+        ps = subprocess.run(["ps", "-axo", "pid,ppid,etime,stat,command"], capture_output=True,
+                            text=True, timeout=20).stdout
+    except Exception as e:  # noqa: BLE001 (diagnostics only)
+        return f"\n(ps failed: {e})"
+    keep = [line[:300] for line in ps.splitlines()[1:]
+            if any(w in line for w in ("python", "Python", "ffmpeg", "ffprobe", "realhires", "drive.py", "Wish", "osascript"))]
+    return "\nProcesses running now:\n" + "\n".join(keep[:80])
+
+
 def run_script(tmp_path, body: str, env: dict, timeout: int = 240) -> str:
     """Run `body` in a subprocess, under `if __name__ == "__main__":`, because the
     scanner's spawned worker processes import the script again."""
@@ -114,6 +129,8 @@ def run_script(tmp_path, body: str, env: dict, timeout: int = 240) -> str:
             proc.kill()
             rc = f"killed after {timeout} s"
     log = out.read_text(encoding="utf-8", errors="replace") + err.read_text(encoding="utf-8", errors="replace")
+    if rc != 0:
+        log += _processes()
     assert rc == 0, log
     assert out.read_text(encoding="utf-8", errors="replace").splitlines()[-1] == "OK", log
     return log
