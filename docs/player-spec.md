@@ -1909,6 +1909,23 @@ number of songs, each with its number of songs. Up and Down move through the lis
 highlighted genre, and when nothing in the list matches the text exactly, its first row is "New genre “…”" for
 the typed name. Composers and years merged or renamed the same way (2.2) get the same list.
 
+Settled while building (for 2.6, 2026-12-03): built in the Rust app only (the user's rule of 2026-12-03), in
+`rust/crates/gui/src/mergelist.rs` with the core's `textmatch` (1ac). A name is listed when every word typed occurs
+in it, whole or as a part ("rb" finds "R&B", "cafe" "Café Jazz"). The order: the name that equals the text (case and
+the spaces at its ends ignored) first, then the names that start with it (folded as search folds them), then the
+others, each part by number of songs, most first (equal numbers keep the library's order); each row shows "N
+songs" at its right. "Matches exactly" is that same comparison, so typing "rock" lists Rock first with no "New genre"
+row, while "roc" gets "New genre “roc”" above Rock. Until the field is typed into, the list shows every name by
+number of songs and highlights the name the dialog starts with (Merge N genres… and a genre dropped onto another
+fill one in), so the other names stay in sight; once typed into, the first row is highlighted, so Enter on a new
+name works as before. Enter, OK and a click on a row all take the highlighted row (a click goes on to the question
+at once, which still asks before any file is changed); with no row highlighted (an empty field) they take the
+field's text. Composers and years have no Merge into… in the Rust app, so they get the list in their Rename… dialog
+(the other composers or years, "New composer “…”", "New year “…”"); a genre's Rename… keeps a plain field, Merge
+into… being there for that. The rows are worked out only when the text changes, never in every frame. Fixed on the
+way: the field kept the cursor of the name dialog before it, so typing into a name filled in (Rename…) could land
+in its middle; the cursor now starts at the end of the name.
+
 ### 1o. Renaming and merging artists and albums, several at once
 
 "Add function to merge artists and rename artist (in a batch). Same for albums please." Since 2.2 only genres,

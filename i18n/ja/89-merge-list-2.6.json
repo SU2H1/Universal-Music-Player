@@ -1,0 +1,8 @@
+{
+ "strings": {
+  "New genre “{name}”": "新規ジャンル「{name}」",
+  "New composer “{name}”": "新規作曲者「{name}」",
+  "New year “{name}”": "新規の年「{name}」"
+ },
+ "patterns": {}
+}

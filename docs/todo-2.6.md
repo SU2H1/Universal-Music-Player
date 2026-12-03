@@ -5,7 +5,7 @@ This file is for whoever builds the 2.6 items, above all Claude Code started by 
 Everything the user said is in `docs/player-spec.md`, section "2.6" (each item quotes the user and records the
 answers they gave); this file says how to work on the items, where the code is, what each one depends on and how
 to know it is done. The checklist the user follows is issue #13; the spec lives on the branch
-`claude/tender-volta-n6x67y-2.6` (pull request #14). 1j, 1v and 1x were built and released in 2.5.1 (2026-12-02), and 1c, 1w, 12, 1z, 1y, 1aa, 1ab, 1ac, 1, 1b, 1t and 1u are built for 2.6 (not released yet; 1ab without "Delete N Songs…", which waits for 1k; of 1s only the sidebar row of the scan's lyrics download, built with 1y; 1ac, 1, 1b, 1t and 1u in the Rust app only, since the user decided on 2026-12-03 that new features are built only in `rust/`); nothing else has been built yet.
+`claude/tender-volta-n6x67y-2.6` (pull request #14). 1j, 1v and 1x were built and released in 2.5.1 (2026-12-02), and 1c, 1w, 12, 1z, 1y, 1aa, 1ab, 1ac, 1, 1b, 1t, 1u and 1n are built for 2.6 (not released yet; 1ab without "Delete N Songs…", which waits for 1k; of 1s only the sidebar row of the scan's lyrics download, built with 1y; 1ac, 1, 1b, 1t, 1u and 1n in the Rust app only, since the user decided on 2026-12-03 that new features are built only in `rust/`); nothing else has been built yet.
 
 ## How to work on an item
 
@@ -56,7 +56,7 @@ day), L (several days), XL (a project of its own).
 | 11 | 1f Your Stats' Details scrolls smoothly | M | |
 | 12 | 1d Genres are links, a field of several genres split | M | |
 | 13 | 2 Search finds artists, albums, features, parts of titles and genres | M | 1d |
-| 14 | 1n Merge into… narrows its list while typing | S | |
+| 14 | 1n Merge into… narrows its list while typing (done for 2.6, Rust app only) | S | |
 | 15 | 1o Rename and merge artists, albums and composers like genres | L | 1n, 1d |
 | 16 | 1h Removing songs from Up Next (×, several, Clear) | M | |
 | 17 | 1i Column widths of the song lists | M | |
@@ -140,7 +140,12 @@ Python app, which is only read to see how a feature was built there.
   `player_windows.py`, `GroupPage` (`multi=kind == "genres"`), `rename_group`/`merge_groups` in
   `player_pages.py`, `realhires/player_genredrag.py`; egui `player.rs` (`ask_name_with`, the name dialog's
   choices), `pages.rs` (`kind == "genres"` in several places), `genredrag.rs`; core `tagedit.rename_group()` /
-  `save_tags_each()`.
+  `save_tags_each()`. 1n is done for 2.6 (Rust app only): `rust/crates/gui/src/mergelist.rs` (`NameRow`,
+  `name_rows()` with `textmatch`, `new_row_text()`, `NameDialog::refresh()`/`rows()`/`taken()`, `take_keys()`,
+  `choice_list()`), the dialog in `player.rs` (`NameDialog` gained `counts`, `row`, `typed`, `list`, `drawn`;
+  `ask_name_choosing()`, `other_groups()`, used by `ask_merge_groups()` and by `ask_rename_group()` for composers and
+  years); tests `mergelist::tests::merge_list_26_*`. 1o's artists and albums get the list through
+  `ask_name_choosing()` (its "New …" row text in `new_row_text()`).
 - **1p Refresh** (done for 2.6, Rust app only): egui `rust/crates/gui/src/app.rs` (`App::refresh_files()`,
   `can_refresh()`, `on_refreshed()`, `RefreshCounts`, `App::stamps`, `refresh_note`, the button in `toolbar_right()`,
   F5 and Ctrl/Cmd+R in `shortcuts()`) and `work.rs` (`Stamp`, `stamp_of()`, the stamps in `Msg::Listing`,

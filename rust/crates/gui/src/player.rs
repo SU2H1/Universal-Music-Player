@@ -229,6 +229,19 @@ pub struct NameDialog {
     pub prompt: String,
     /// names to choose from (Merge into…); the field can still be typed into
     pub choices: Vec<String>,
+    /// 2.6 (1n, `mergelist.rs`): the songs of each choice, shown beside it in the list
+    pub counts: Vec<usize>,
+    /// 2.6 (1n): the highlighted row of the list, which Enter, OK or a click takes
+    pub row: Option<usize>,
+    /// 2.6 (1n): whether the field was typed into; until then the list shows every choice
+    pub typed: bool,
+    /// 2.6 (1n): the rows for (text, typed), worked out only when either changes
+    pub(crate) list: Option<(String, bool, Vec<crate::mergelist::NameRow>)>,
+    /// 2.6 (1n): each row of the list as drawn last, its text and where (tests)
+    pub drawn: Vec<(String, Rect)>,
+    /// not drawn yet: the field's cursor goes to the end of its text (egui keeps the
+    /// cursor of the dialog before, which left typing in the middle of the name)
+    pub(crate) fresh: bool,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -1720,7 +1733,10 @@ impl Player {
             i18n::fill(i18n::tr(texts.prompt), &[("name", name.to_string())])
         };
         let initial = if unknown { "" } else { name };
-        self.ask_name_with(i18n::tr(texts.title), &prompt, initial, NameAction::RenameGroup(kind, name.to_string()), vec![]);
+        // 2.6 (1n): composers and years are merged by renaming them, so their dialog lists the
+        // others (genres have Merge into… for that)
+        let others = if kind == "genres" { vec![] } else { self.other_groups(kind, name) };
+        self.ask_name_choosing(i18n::tr(texts.title), &prompt, initial, NameAction::RenameGroup(kind, name.to_string()), others);
     }
 
     /// Done (or Esc) on the Genres page: out of select mode, nothing selected (2.3).
@@ -1752,26 +1768,20 @@ impl Player {
             return;
         }
         if groups.len() == 1 {
-            let mine = casefold(groups[0].name.trim());
-            let others: Vec<String> = self
-                .lib
-                .groups(kind)
-                .iter()
-                .filter(|g| casefold(g.name.trim()) != mine && g.name != unknown_name(kind))
-                .map(|g| g.name.clone())
-                .collect();
+            let others = self.other_groups(kind, &groups[0].name);
             let prompt = tr!(
                 "Merge the genre “{name}” into which genre? Choose one, or type a new name.",
                 name = tr_name(&groups[0].name)
             );
-            self.ask_name_with(tr!("Merge into"), &prompt, "", NameAction::MergeGroups(kind, names), others);
+            self.ask_name_choosing(tr!("Merge into"), &prompt, "", NameAction::MergeGroups(kind, names), others);
         } else {
             let mut biggest = groups.clone();
             biggest.sort_by_key(|g| std::cmp::Reverse(g.tracks.len()));
-            let choices: Vec<String> = biggest.iter().filter(|g| g.name != unknown_name(kind)).map(|g| g.name.clone()).collect();
-            let first = choices.first().cloned().unwrap_or_default();
+            let choices: Vec<(String, usize)> =
+                biggest.iter().filter(|g| g.name != unknown_name(kind)).map(|g| (g.name.clone(), g.tracks.len())).collect();
+            let first = choices.first().map(|c| c.0.clone()).unwrap_or_default();
             let k = groups.len();
-            self.ask_name_with(
+            self.ask_name_choosing(
                 &tr!("Merge {count} genres", count = k),
                 &tr!("Merge {count} genres into one. Its name:", count = k),
                 &first,
@@ -2327,7 +2337,35 @@ impl Player {
             error: String::new(),
             prompt: prompt.into(),
             choices,
+            counts: vec![],
+            row: None,
+            typed: false,
+            list: None,
+            drawn: vec![],
+            fresh: true,
         });
+    }
+
+    /// The name dialog with a list of names to choose from, each with its number of songs
+    /// (2.6, 1n: Merge into…, Merge N genres…, renaming a composer or a year).
+    pub fn ask_name_choosing(&mut self, title: &str, prompt: &str, text: &str, action: NameAction, choices: Vec<(String, usize)>) {
+        let (names, counts): (Vec<String>, Vec<usize>) = choices.into_iter().unzip();
+        self.ask_name_with(title, prompt, text, action, names);
+        if let Some(d) = self.name_dialog.as_mut() {
+            d.counts = counts;
+        }
+    }
+
+    /// The genres, composers or years other than `mine` (case ignored) and the songs without
+    /// one, with their numbers of songs, in the library's order (2.6, 1n).
+    pub fn other_groups(&self, kind: &str, mine: &str) -> Vec<(String, usize)> {
+        let mine = casefold(mine.trim());
+        self.lib
+            .groups(kind)
+            .iter()
+            .filter(|g| casefold(g.name.trim()) != mine && g.name != unknown_name(kind))
+            .map(|g| (g.name.clone(), g.tracks.len()))
+            .collect()
     }
 
     /// Import an equalizer preset file's text: applied and kept under its name.
@@ -3390,16 +3428,22 @@ impl Player {
                 .show(ctx, |ui| {
                     ui.set_max_width(420.0);
                     ui.label(if d.prompt.is_empty() { tr!("Name") } else { d.prompt.as_str() });
+                    // 2.6 (1n): Up and Down move through the list, not the field's cursor
+                    let keys = crate::mergelist::take_keys(ui, &d);
                     let r = ui.add(egui::TextEdit::singleline(&mut d.text).desired_width(320.0));
                     r.request_focus();
-                    if !d.choices.is_empty() {
-                        egui::ScrollArea::vertical().max_height(160.0).id_salt("name-choices").show(ui, |ui| {
-                            for c in d.choices.clone() {
-                                if ui.selectable_label(d.text == c, &c).clicked() {
-                                    d.text = c;
-                                }
-                            }
-                        });
+                    if std::mem::take(&mut d.fresh) {
+                        if let Some(mut st) = egui::TextEdit::load_state(ui.ctx(), r.id) {
+                            let end = egui::text::CCursor::new(d.text.chars().count());
+                            st.cursor.set_char_range(Some(egui::text::CCursorRange::one(end)));
+                            st.store(ui.ctx(), r.id);
+                        }
+                    }
+                    if r.changed() {
+                        d.typed = true;
+                    }
+                    if !d.choices.is_empty() && crate::mergelist::choice_list(ui, &mut d, keys) {
+                        done = Some(true); // a click takes the row
                     }
                     if !d.error.is_empty() {
                         // the core's messages (a taken name...) are English: translated here
@@ -3418,6 +3462,8 @@ impl Player {
             match (open, done) {
                 (false, _) | (_, Some(false)) => {}
                 (_, Some(true)) => {
+                    // 2.6 (1n): the highlighted row of the list, else the field
+                    d.text = d.taken();
                     if let Err(e) = self.apply_name(d.action.clone(), &d.text) {
                         d.error = e;
                         self.name_dialog = Some(d);

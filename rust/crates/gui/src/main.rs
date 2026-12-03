@@ -32,6 +32,7 @@ mod look;
 mod library_pages;
 mod lyrics;
 mod mbwin;
+mod mergelist;
 mod moodpages;
 mod musicvideo;
 mod pages;

@@ -1970,7 +1970,10 @@
   "{n} removed": "削除 {n}個",
   "{n} renamed": "名前変更 {n}個",
   "{n} changed": "変更 {n}個",
-  "Nothing changed": "変更はありません"
+  "Nothing changed": "変更はありません",
+  "New genre “{name}”": "新規ジャンル「{name}」",
+  "New composer “{name}”": "新規作曲者「{name}」",
+  "New year “{name}”": "新規の年「{name}」"
  },
  "patterns": {
   "How many files are analysed at the same time. 0 uses one job per CPU core ({n} on this computer), which is the fastest setting: more jobs than cores do not scan faster, they only use more memory. Up to 512 are allowed. (Python on Windows limits one process pool to 61 workers; Real-Hi-Res uses several pools to go beyond that.)": "同時に解析するファイルの数です。0はCPUコア1つにつき1ジョブ（このコンピュータでは{n}）で、最も速い設定です。コアより多いジョブにしても速くはならず、メモリを多く使うだけです。最大512まで設定できます。（WindowsのPythonは1つのプロセスプールを61ワーカーに制限しますが、Real-Hi-Resは複数のプールを使ってそれを超えます。）",
