@@ -55,9 +55,15 @@ type Made = (String, egui::TextureId, Option<egui::ColorImage>);
 #[derive(Debug, PartialEq)]
 pub enum Action {
     Nothing,
-    /// a click on the cover: the album's page
+    /// a click on the cover, or on the album's name on the back (2.6, 1b): the album's page
     OpenAlbum,
+    /// a click on an artist's name on the back (2.6, 1b): that artist's page
+    OpenArtist(String),
 }
+
+/// How far (in rows) the songs fade into the cover at the list's top and bottom edges while
+/// there are songs scrolled past them (2.6, 1).
+const EDGE_FADE_ROWS: f32 = 0.6;
 
 pub struct Jacket {
     turn: Option<Turn>,
@@ -81,6 +87,10 @@ pub struct Jacket {
     pub bar: Option<Rect>,
     /// how far the back's songs are scrolled, and how tall they are
     pub scroll: (f32, f32),
+    /// the names on the back that are links (2.6, 1b): the album's, then each artist's
+    pub links: Vec<(Rect, crate::pages::Link)>,
+    /// the back's list of songs (2.6, 1: the tests look at what is painted over it)
+    pub list: Option<Rect>,
 }
 
 impl Default for Jacket {
@@ -101,6 +111,8 @@ impl Default for Jacket {
             painted: None,
             bar: None,
             scroll: (0.0, 0.0),
+            links: vec![],
+            list: None,
         }
     }
 }
@@ -158,6 +170,47 @@ fn outline(radius: f32) -> Vec<Pos2> {
 pub fn darker(c: Color32, keep: f32) -> Color32 {
     let k = |v: u8| (v as f32 * keep.clamp(0.0, 1.0)).round() as u8;
     Color32::from_rgb(k(c.r()), k(c.g()), k(c.b()))
+}
+
+/// The back's own picture painted again over the top and bottom `fade` pixels of its list
+/// (2.6, 1), opaque at the list's edge and clear `fade` pixels inside it, `top` and `bottom`
+/// strong (0..1): the songs scrolled past an edge fade into the cover instead of being cut
+/// there.  The picture is the same texture with the same mapping as the back's (`square`
+/// is the back), so the fade has no edge of its own; without a picture it is the plain
+/// colour `flat`.
+#[allow(clippy::too_many_arguments)]
+pub fn edge_fade(painter: &egui::Painter, square: Rect, list: Rect, tex: Option<egui::TextureId>, flat: Color32, fade: f32, top: f32, bottom: f32) {
+    let fade = fade.min(list.height() / 2.0);
+    if fade <= 0.0 {
+        return;
+    }
+    let mut mesh = match tex {
+        Some(id) => egui::Mesh::with_texture(id),
+        None => egui::Mesh::default(),
+    };
+    let uv = |p: Pos2| match tex {
+        Some(_) => pos2((p.x - square.left()) / square.width().max(1.0), (p.y - square.top()) / square.height().max(1.0)),
+        None => egui::epaint::WHITE_UV,
+    };
+    let base = if tex.is_some() { Color32::WHITE } else { flat };
+    // (edge y, inner y, strength)
+    for (edge, inner, strength) in [(list.top(), list.top() + fade, top), (list.bottom(), list.bottom() - fade, bottom)] {
+        if strength <= 0.0 {
+            continue;
+        }
+        let i = mesh.vertices.len() as u32;
+        let solid = base.gamma_multiply(strength);
+        for (y, color) in [(edge, solid), (inner, Color32::TRANSPARENT)] {
+            for x in [list.left(), list.right()] {
+                let pos = pos2(x, y);
+                mesh.vertices.push(egui::epaint::Vertex { pos, uv: uv(pos), color });
+            }
+        }
+        mesh.indices.extend([i, i + 1, i + 2, i + 1, i + 3, i + 2]);
+    }
+    if !mesh.vertices.is_empty() {
+        painter.add(egui::Shape::mesh(mesh));
+    }
 }
 
 /// One face of the jacket in the middle of a turn: `frame.width` wide about the middle of
@@ -262,6 +315,8 @@ impl Player {
     pub(crate) fn np_jacket(&mut self, ui: &mut Ui, pal: &Palette, rect: Rect, left: Rect, tex: Option<&egui::TextureHandle>, path: &str, album: Option<&Album>, title: &str) -> Action {
         self.jacket.painted = None;
         self.jacket.bar = None;
+        self.jacket.links.clear();
+        self.jacket.list = None;
         let Some(album) = album else {
             // a song without an album: the cover only
             self.jacket.turn = None;
@@ -395,7 +450,11 @@ impl Player {
             let resp = ui.interact(rect, ui.scope_id().with("np-cover"), Sense::click());
             let path2 = path.to_string();
             resp.context_menu(|ui| self.cover_menu(ui, &path2, true));
-            self.jacket_back(ui, rect, path, album);
+            match self.jacket_back(ui, rect, path, album, back_tex.as_ref().map(|b| b.id()), flat_back) {
+                Some(crate::pages::Link::Album) => action = Action::OpenAlbum,
+                Some(crate::pages::Link::Artist(name)) => action = Action::OpenArtist(name),
+                None => {}
+            }
         } else {
             self.jacket.shows = "cover";
             self.jacket.painted = Some(rect);
@@ -414,8 +473,17 @@ impl Player {
     }
 
     /// The back of the jacket: the album's title and artist, then its songs (number,
-    /// title, time), inside the square `rect`, in white over the blurred cover.
-    fn jacket_back(&mut self, ui: &mut Ui, rect: Rect, path: &str, album: &Album) {
+    /// title, time), inside the square `rect`, in white over the blurred cover (`back`, the
+    /// picture's texture, else the plain colour `flat`).  The album's name and each artist's
+    /// name are links (2.6, 1b); the link clicked is returned.
+    ///
+    /// 2.6 (1): nothing but the picture and the texts is drawn over the back.  egui's
+    /// scroll area painted its own edge fades in the page's background colour (a hard grey
+    /// line under the album's title with a lighter band below it, and the same at the
+    /// bottom), so they are off here, and the songs fade into the picture itself instead
+    /// (`edge_fade()`); the row under the pointer shows its number and time in white like
+    /// its title instead of a lighter rounded box.
+    fn jacket_back(&mut self, ui: &mut Ui, rect: Rect, path: &str, album: &Album, back: Option<egui::TextureId>, flat: Color32) -> Option<crate::pages::Link> {
         let l = core::back_layout(rect.width().round() as i64);
         let (pad, o) = (l.pad as f32, rect.min);
         let a = self.jacket.fade_alpha();
@@ -423,12 +491,41 @@ impl Player {
         let grey = Color32::WHITE.gamma_multiply(a * core::SECONDARY as f32);
         let painter = ui.painter_at(rect);
         let room = rect.width() - 2.0 * pad;
+        // the album's name and its artists, each a link (several artists: each its own)
         let title = elided(ui, tr_name(&album.title), look::title(l.title_px as f32), white, room);
-        painter.galley(pos2(o.x + pad, o.y + l.title_y as f32 - title.size().y / 2.0), title, white);
-        let artist = elided(ui, tr_name(&album.artist), look::text(l.small_px as f32), grey, room);
-        painter.galley(pos2(o.x + pad, o.y + l.artist_y as f32 - artist.size().y / 2.0), artist, grey);
+        let names = {
+            let v = realhires::musiclib::split_artists(&album.artist, &self.lib.known);
+            if v.is_empty() {
+                vec![album.artist.clone()]
+            } else {
+                v
+            }
+        };
+        let artists = crate::pages::artist_pieces(ui, look::text(l.small_px as f32), grey, &names, room);
+        let mut clicked = None;
+        for (line, pieces, color) in [(l.title_y, vec![(title, Some(crate::pages::Link::Album))], white), (l.artist_y, artists, grey)] {
+            let mut x = o.x + pad;
+            for (k, (g, link)) in pieces.into_iter().enumerate() {
+                let r = Rect::from_min_size(pos2(x, o.y + line as f32 - g.size().y / 2.0), g.size());
+                x += g.size().x;
+                painter.galley(r.min, g, color);
+                let Some(link) = link else { continue };
+                let resp = ui.interact(r, ui.scope_id().with(("np-back-link", line, k)), Sense::click());
+                if resp.hovered() && a >= 1.0 {
+                    crate::pages::link_hover(ui, &painter, r, color);
+                }
+                if resp.clicked() {
+                    clicked = Some(link.clone());
+                }
+                // (a right click on a name opens the cover's menu, as anywhere else on the back)
+                let path2 = path.to_string();
+                resp.context_menu(|ui| self.cover_menu(ui, &path2, true));
+                self.jacket.links.push((r, link));
+            }
+        }
         let inset = (pad / 2.0).max(3.0);
         let list = Rect::from_min_size(pos2(o.x + inset, o.y + l.list_top as f32), vec2(rect.width() - 2.0 * inset, (l.rows * l.row_h) as f32));
+        self.jacket.list = Some(list);
         let new_album = self.np_songs_album != album.key;
         self.np_songs_album = album.key.clone();
         let (text_font, bold_font) = (look::text(l.text_px as f32), look::title(l.text_px as f32));
@@ -436,6 +533,8 @@ impl Player {
         let out = ui
             .scope_builder(egui::UiBuilder::new().max_rect(list), |ui| {
                 ui.set_clip_rect(list.intersect(ui.clip_rect()));
+                // (egui's own fades are in the page's colour, not the picture's: off)
+                ui.spacing_mut().scroll.fade.strength = 0.0;
                 egui::ScrollArea::vertical()
                     .id_salt(("np-jacket-songs", &album.key))
                     .auto_shrink([false, false])
@@ -452,20 +551,19 @@ impl Player {
                                 continue;
                             }
                             let p = ui.painter();
-                            if resp.hovered() && a >= 1.0 {
-                                let tint = Color32::from_white_alpha((core::HOVER_TINT * 255.0).round() as u8);
-                                p.rect_filled(r.shrink2(vec2(0.0, 1.0)), CornerRadius::same(6), tint);
-                            }
+                            // 2.6 (1): the row under the pointer has its number and time in white,
+                            // like its title (no box, whose edges stood out against the cover)
+                            let second = if resp.hovered() && a >= 1.0 { white } else { grey };
                             let mid = r.center().y;
                             let num_right = o.x + l.num_right as f32;
                             if playing {
                                 let s = l.text_px as f32 + 2.0;
                                 icons::paint(p, Rect::from_center_size(pos2(num_right - s * 0.5, mid), vec2(s, s)), Icon::Speaker, white);
                             } else if t.track > 0 {
-                                p.text(pos2(num_right, mid), egui::Align2::RIGHT_CENTER, t.track.to_string(), text_font.clone(), grey);
+                                p.text(pos2(num_right, mid), egui::Align2::RIGHT_CENTER, t.track.to_string(), text_font.clone(), second);
                             }
                             let when = if t.duration > 0.0 { fmt_time(t.duration) } else { String::new() };
-                            let time = p.text(pos2(o.x + l.time_right as f32, mid), egui::Align2::RIGHT_CENTER, &when, text_font.clone(), grey);
+                            let time = p.text(pos2(o.x + l.time_right as f32, mid), egui::Align2::RIGHT_CENTER, &when, text_font.clone(), second);
                             let x = o.x + l.title_x as f32;
                             let font = if playing { bold_font.clone() } else { text_font.clone() };
                             let name = elided(ui, &t.display_title(), font, white, time.left() - 10.0 - x);
@@ -483,6 +581,10 @@ impl Player {
         // more songs than fit: a thin bar
         let (view, content, offset) = (list.height(), out.content_size.y, out.state.offset().y);
         self.jacket.scroll = (offset, content);
+        // the songs scrolled under the album's title (or past the bottom) fade into the cover
+        let fade = l.row_h as f32 * EDGE_FADE_ROWS;
+        let below = (content - view - offset).max(0.0);
+        edge_fade(&painter, rect, list, back, flat, fade, (offset / fade).clamp(0.0, 1.0), (below / fade).clamp(0.0, 1.0));
         if content > view + 0.5 {
             let length = (view * view / content).max(12.0).min(view);
             let off = (view - length) * (offset / (content - view)).clamp(0.0, 1.0);
@@ -494,6 +596,7 @@ impl Player {
             let paths: Vec<String> = album.tracks.iter().map(|t| t.path.clone()).collect();
             self.play_list(paths, Some(&p), &album.title);
         }
+        clicked
     }
 
     /// Search Cover Online ▸ (2.5): MusicBrainz… (the cover search window) and Google
@@ -1183,5 +1286,227 @@ mod tests {
         std::env::remove_var(realhires::coverart::SERVER_ENV);
         std::env::remove_var(realhires::musicbrainz::INTERVAL_ENV);
         let _ = std::fs::remove_dir_all(&tmp);
+    }
+
+    /// One frame with `events`: every shape it painted (with its clip), in the order painted,
+    /// and the pointer it asked for.
+    fn painted(ctx: &egui::Context, p: &mut Player, events: Vec<egui::Event>) -> (Vec<(egui::Shape, Rect)>, egui::CursorIcon) {
+        fn flat(s: &egui::Shape, clip: Rect, out: &mut Vec<(egui::Shape, Rect)>) {
+            match s {
+                egui::Shape::Vec(v) => v.iter().for_each(|x| flat(x, clip, out)),
+                _ => out.push((s.clone(), clip)),
+            }
+        }
+        let input = egui::RawInput { screen_rect: Some(Rect::from_min_size(pos2(0.0, 0.0), SCREEN)), events, ..Default::default() };
+        let out = ctx.run_ui(input, |ui| p.ui(ui));
+        let mut shapes = vec![];
+        out.shapes.iter().for_each(|c| flat(&c.shape, c.clip_rect, &mut shapes));
+        let cursor = out.platform_output.cursor_icon;
+        out.drop_without_applying_deltas();
+        (shapes, cursor)
+    }
+
+    /// A text shape's text, where it is and its colour.
+    fn text_of(s: &egui::Shape) -> Option<(String, Rect, Color32)> {
+        let egui::Shape::Text(t) = s else { return None };
+        let color = t.override_text_color.or(t.galley.job.sections.first().map(|s| s.format.color)).unwrap_or(t.fallback_color);
+        let color = if color == Color32::PLACEHOLDER { t.fallback_color } else { color };
+        Some((t.galley.text().to_string(), t.visual_bounding_rect(), color))
+    }
+
+    /// What is drawn over the back (after its picture) that is neither a text nor the
+    /// picture itself (its texture `back`): every rectangle with an outline, and every shape
+    /// over the list of songs wider than a third of the back (a band, a line, a box).
+    fn outlines(shapes: &[(egui::Shape, Rect)], cover: Rect, list: Rect, back: egui::TextureId) -> Vec<String> {
+        let start = shapes
+            .iter()
+            .position(|(s, _)| matches!(s, egui::Shape::Rect(r) if r.fill_texture_id() == back && (r.rect.min - cover.min).length() < 0.5 && (r.rect.max - cover.max).length() < 0.5))
+            .expect("the back's picture");
+        let mut out = vec![];
+        for (s, clip) in &shapes[start + 1..] {
+            let b = s.visual_bounding_rect().intersect(*clip);
+            if !b.is_positive() || !b.intersects(cover) || matches!(s, egui::Shape::Text(_)) || s.texture_id() == back {
+                continue;
+            }
+            let stroked = matches!(s, egui::Shape::Rect(r) if r.stroke.width > 0.0 && r.stroke.color.a() > 0);
+            if stroked || (b.intersects(list) && b.width() > cover.width() / 3.0) {
+                let what = format!("{s:?}");
+                out.push(format!("{b:?}: {}", &what[..what.len().min(160)]));
+            }
+        }
+        out
+    }
+
+    /// 2.6, items 1 and 1b: the back of the turned jacket looks the same scrolled as not,
+    /// with nothing but its picture and its texts over the songs (egui's scroll area drew its
+    /// edge fades in the page's colour: a hard line under the album's title with a band
+    /// below it, and the same at the bottom; the row under the pointer had a lighter
+    /// rounded box), and the album's name and each artist's name on it are links, at
+    /// 1024 x 768.
+    #[test]
+    fn jacket_26_the_back_has_no_outline_and_its_names_are_links() {
+        let _env = crate::TEST_ENV.lock().unwrap_or_else(|e| e.into_inner());
+        struct Animation;
+        impl Drop for Animation {
+            fn drop(&mut self) {
+                std::env::remove_var(core::NO_ANIMATION_ENV);
+            }
+        }
+        let _animation = Animation;
+        realhires::i18n::set_thread_language("English");
+        let tmp = std::env::temp_dir().join(format!("rhr-player-jacket26-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&tmp);
+        let music = tmp.join("Music");
+        std::env::set_var("REALHIRES_RESULTS", tmp.join("results.sqlite"));
+        std::env::set_var("REALHIRES_SETTINGS", tmp.join("settings.json"));
+        std::env::set_var(musiclib::LIBRARY_ENV, tmp.join("library.sqlite"));
+        std::env::set_var(playerstate::PLAYER_ENV, tmp.join("player.json"));
+        std::env::set_var(crate::audio::BACKEND_ENV, "null");
+        std::env::set_var(realhires::themes::THEMES_ENV, tmp.join("themes.json"));
+        std::env::set_var(realhires::smarttabs::TABS_ENV, tmp.join("tabs"));
+        std::env::set_var(realhires::covers::COVERS_ENV, tmp.join("covers"));
+        std::env::set_var(core::NO_ANIMATION_ENV, "1"); // the turn takes no time: nothing is caught in flight
+        // an album of two artists in one field; "Aurora Fields" has a song of her own, so the field is split
+        let songs: Vec<String> = (1..=14).map(|n| song(&music, "Night Drive", &format!("Song Number {n}"), "June Harbor, Aurora Fields", n)).collect();
+        song(&music, "Solo", "On My Own", "Aurora Fields", 1);
+        for s in &songs {
+            std::fs::write(realhires::lyrics::sidecar(s, ".txt"), "Words of the song\n").unwrap();
+        }
+        let cover_file = music.join("Night Drive").join("cover.png");
+        ffmpeg(&["-f", "lavfi", "-i", "color=c=0x101060:s=300x300:d=1,drawbox=x=0:y=0:w=150:h=300:color=0xf0d020:t=fill", "-frames:v", "1", &cover_file.to_string_lossy()]);
+        let mut cfg = Settings::default();
+        cfg.library_folders = vec![music.to_string_lossy().into_owned()];
+        cfg.analyse_moods = false;
+        realhires::settings::save(&cfg, None).unwrap();
+        let ctx = egui::Context::default();
+        let mut p = Player::new(&ctx, cfg, vec![]);
+        run_until(&ctx, &mut p, "the library index", |p| p.lib.tracks.len() == 15);
+        let album = p.lib.albums.iter().find(|a| a.title == "Night Drive").cloned().unwrap();
+        p.play_list(songs.clone(), Some(&songs[1]), "Night Drive");
+        run_until(&ctx, &mut p, "playback", |p| p.engine.position().is_some());
+        if p.is_playing() {
+            p.toggle_play();
+        }
+        p.go(Page::NowPlaying);
+        run_until(&ctx, &mut p, "the cover and its back", |p| p.jacket.ready(&album.key) && p.np_hits.cover.is_some());
+        p.set_np_side(true);
+        frame(&ctx, &mut p, vec![]);
+        frame(&ctx, &mut p, vec![]);
+        let cover = p.np_hits.cover.unwrap();
+        assert_eq!((p.jacket.shows, p.jacket.painted, p.jacket.turning()), ("songs", Some(cover), false), "turned at once");
+        let back = p.jacket.backs.get(&album.key).map(|b| b.tex.id()).expect("the back's picture");
+        let list = p.jacket.list.expect("the back's list");
+        assert!(cover.contains_rect(list), "{list:?} in {cover:?}");
+        let layout = core::back_layout(cover.width().round() as i64);
+        assert!(layout.rows < 14, "more songs than fit ({} rows)", layout.rows);
+
+        // ---- 1: nothing but the picture and the texts over the songs, not scrolled ...
+        let away = pos2(5.0, 763.0);
+        let (shapes, _) = painted(&ctx, &mut p, vec![egui::Event::PointerMoved(away)]);
+        assert_eq!(outlines(&shapes, cover, list, back), Vec::<String>::new(), "not scrolled");
+        // (at the top nothing is scrolled under the title: only the bottom fades into the picture)
+        let fades: Vec<Rect> = shapes.iter().filter(|(s, _)| matches!(s, egui::Shape::Mesh(m) if m.texture_id == back)).map(|(s, _)| s.visual_bounding_rect()).collect();
+        assert!(fades.iter().all(|f| (f.bottom() - list.bottom()).abs() < 0.5), "{fades:?} {list:?}");
+        assert_eq!(fades.len(), 1, "the songs below fade into the cover: {fades:?}");
+        // ... and scrolled
+        let over = pos2(cover.center().x, list.top() + layout.row_h as f32 * 1.5);
+        frame(&ctx, &mut p, vec![egui::Event::PointerMoved(over)]);
+        let middle = (p.jacket.scroll.1 - list.height()) / 2.0; // (about half of what can be scrolled)
+        assert!(middle > layout.row_h as f32, "{:?} {list:?}", p.jacket.scroll);
+        let wheel = egui::Event::MouseWheel {
+            unit: egui::MouseWheelUnit::Point,
+            delta: vec2(0.0, -middle),
+            phase: egui::TouchPhase::Move,
+            source: egui::MouseWheelSource::Unknown,
+            modifiers: Default::default(),
+        };
+        frame(&ctx, &mut p, vec![wheel]);
+        run_until(&ctx, &mut p, "the songs to scroll", |p| p.jacket.scroll.0 > layout.row_h as f32 * EDGE_FADE_ROWS);
+        for _ in 0..40 {
+            frame(&ctx, &mut p, vec![]); // (egui keeps scrolling for a few frames)
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        let (offset, content) = p.jacket.scroll;
+        let fade = layout.row_h as f32 * EDGE_FADE_ROWS;
+        assert!(offset >= fade && content - list.height() - offset >= fade, "scrolled, with songs above and below: {:?}", p.jacket.scroll);
+        let (shapes, _) = painted(&ctx, &mut p, vec![egui::Event::PointerMoved(away)]);
+        assert_eq!(outlines(&shapes, cover, list, back), Vec::<String>::new(), "scrolled");
+        // the songs fade into the picture at both edges: the picture itself, from the list's edges
+        let fades: Vec<Rect> = shapes.iter().filter(|(s, _)| matches!(s, egui::Shape::Mesh(m) if m.texture_id == back)).map(|(s, _)| s.visual_bounding_rect()).collect();
+        assert_eq!(fades.len(), 1, "{fades:?}");
+        let f = fades[0];
+        assert!((f.top() - list.top()).abs() < 0.5 && (f.bottom() - list.bottom()).abs() < 0.5 && (f.width() - list.width()).abs() < 0.5, "{f:?} {list:?}");
+        if let Some((egui::Shape::Mesh(m), _)) = shapes.iter().find(|(s, _)| matches!(s, egui::Shape::Mesh(m) if m.texture_id == back)) {
+            for v in &m.vertices {
+                // the same mapping as the back's picture, opaque at the list's edges and clear inside
+                let uv = pos2((v.pos.x - cover.left()) / cover.width(), (v.pos.y - cover.top()) / cover.height());
+                assert!((v.uv - uv).length() < 1e-4, "{v:?}");
+                let edge = (v.pos.y - list.top()).abs() < 0.5 || (v.pos.y - list.bottom()).abs() < 0.5;
+                assert_eq!(v.color, if edge { Color32::WHITE } else { Color32::TRANSPARENT }, "{v:?}");
+            }
+        }
+        // the row under the pointer: no box, its number and time in white like its title
+        let rows = p.np_hits.album_songs.clone();
+        let row = rows.iter().find(|r| r.0.height() > layout.row_h as f32 - 1.0 && !r.2 && r.0.top() > list.top() + 2.0).cloned().expect("a whole row");
+        frame(&ctx, &mut p, vec![egui::Event::PointerMoved(row.0.center())]);
+        let (shapes, cursor) = painted(&ctx, &mut p, vec![]);
+        assert_eq!(outlines(&shapes, cover, list, back), Vec::<String>::new(), "a row under the pointer");
+        assert_ne!(cursor, egui::CursorIcon::PointingHand, "a row is not a link");
+        let times: Vec<(String, Rect, Color32)> = shapes.iter().filter_map(|(s, _)| text_of(s)).filter(|t| t.0 == "0:06" && list.contains(t.1.center())).collect();
+        let lit: Vec<&(String, Rect, Color32)> = times.iter().filter(|t| row.0.contains(t.1.center())).collect();
+        assert_eq!(lit.len(), 1, "{times:?}");
+        assert_eq!(lit[0].2, Color32::WHITE, "the time of the row under the pointer");
+        assert!(times.iter().filter(|t| !row.0.contains(t.1.center())).all(|t| t.2.a() < 255), "the other rows' times stay grey: {times:?}");
+
+        // ---- 1b: the album's name and each artist's name are links
+        frame(&ctx, &mut p, vec![egui::Event::PointerMoved(away)]);
+        let links = p.jacket.links.clone();
+        use crate::pages::Link;
+        assert_eq!(links.iter().map(|l| l.1.clone()).collect::<Vec<_>>(), vec![Link::Album, Link::Artist("June Harbor".into()), Link::Artist("Aurora Fields".into())]);
+        assert!(links.iter().all(|l| cover.contains_rect(l.0) && l.0.bottom() <= list.top() + 0.5), "{links:?}");
+        let link = |l: &Link| links.iter().find(|x| x.1 == *l).unwrap().0;
+        let texts: Vec<(String, Rect, Color32)> = shapes.iter().filter_map(|(s, _)| text_of(s)).filter(|t| cover.contains(t.1.center())).collect();
+        for (want, l) in [("Night Drive", Link::Album), ("June Harbor", Link::Artist("June Harbor".into())), ("Aurora Fields", Link::Artist("Aurora Fields".into()))] {
+            assert!(texts.iter().any(|t| t.0 == want && link(&l).contains(t.1.center())), "{want} is drawn where its link is: {texts:?}");
+        }
+        // the hover look of every other name: underlined in its colour, the hand pointer
+        for l in [Link::Album, Link::Artist("Aurora Fields".into())] {
+            let r = link(&l);
+            frame(&ctx, &mut p, vec![egui::Event::PointerMoved(r.center())]);
+            let (shapes, cursor) = painted(&ctx, &mut p, vec![]);
+            assert_eq!(cursor, egui::CursorIcon::PointingHand, "{l:?}");
+            let under = shapes.iter().any(|(s, _)| matches!(s, egui::Shape::LineSegment { points, .. } if (points[0].x - r.left()).abs() < 0.5 && (points[1].x - r.right()).abs() < 0.5 && (points[0].y - (r.bottom() - 1.0)).abs() < 0.5));
+            assert!(under, "{l:?} underlined under the pointer");
+            assert_eq!(outlines(&shapes, cover, list, back), Vec::<String>::new());
+        }
+        // a click on the album's name opens the album, on an artist's name that artist
+        click(&ctx, &mut p, link(&Link::Album).center());
+        assert_eq!(p.page, Page::Album(album.key.clone()), "the album's name opens the album");
+        for name in ["Aurora Fields", "June Harbor"] {
+            p.go(Page::NowPlaying);
+            for _ in 0..5 {
+                frame(&ctx, &mut p, vec![]);
+            }
+            assert_eq!(p.jacket.shows, "songs", "the back stays chosen");
+            let r = p.jacket.links.iter().find(|x| x.1 == Link::Artist(name.into())).map(|x| x.0).expect("the artist's link");
+            click(&ctx, &mut p, r.center());
+            assert_eq!(p.page, Page::Group("artists", name.into()), "{name}'s name opens their page");
+        }
+        // a right click on a name still opens the cover's menu
+        p.go(Page::NowPlaying);
+        for _ in 0..5 {
+            frame(&ctx, &mut p, vec![]);
+        }
+        let before: Vec<String> = texts_now(&ctx, &mut p);
+        click_stay(&ctx, &mut p, link(&Link::Album).center(), egui::PointerButton::Secondary);
+        let after = texts_now(&ctx, &mut p);
+        assert_eq!(new_texts(&before, &after), ["Cover…", "Change Cover…", "Search Cover Online", "Go to Album"]);
+        assert_eq!(p.page, Page::NowPlaying, "a right click is not a click");
+        frame(&ctx, &mut p, vec![egui::Event::Key { key: egui::Key::Escape, physical_key: None, pressed: true, repeat: false, modifiers: Default::default() }]);
+        let _ = std::fs::remove_dir_all(&tmp);
+    }
+
+    fn texts_now(ctx: &egui::Context, p: &mut Player) -> Vec<String> {
+        names(&texts(ctx, p))
     }
 }

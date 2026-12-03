@@ -141,6 +141,17 @@ pub fn artist_line(ui: &Ui, font: FontId, color: Color32, artists: &[String], al
             (room / 2.0, room / 2.0)
         }
     };
+    let mut out = artist_pieces(ui, font.clone(), color, artists, a_room);
+    out.push((galley(sep), None));
+    out.push((elided(ui, album, font, color, b_room + 0.5), album_link.then_some(Link::Album)));
+    out
+}
+
+/// "Artist, Artist" in pieces, each artist its own link and the commas plain, cut with "…"
+/// to fit `a_room` (the artist part of `artist_line()`; 2.6, 1b: also the jacket's back).
+pub fn artist_pieces(ui: &Ui, font: FontId, color: Color32, artists: &[String], a_room: f32) -> Vec<(Arc<Galley>, Option<Link>)> {
+    let shown_names: Vec<String> = artists.iter().map(|a| tr_name(a).to_string()).collect();
+    let galley = |t: &str| ui.ctx().fonts_mut(|f| f.layout_no_wrap(t.to_string(), font.clone(), color));
     // a name with no room left is dropped with its ", ", and the name before it ends with "…"
     // ("June Harbor… — Album", never "June Harbor,  — Album"), as in the Python app
     let mut out: Vec<(Arc<Galley>, Option<Link>)> = vec![];
@@ -176,8 +187,6 @@ pub fn artist_line(ui: &Ui, font: FontId, color: Color32, artists: &[String], al
         }
         break;
     }
-    out.push((galley(sep), None));
-    out.push((elided(ui, album, font, color, b_room + 0.5), album_link.then_some(Link::Album)));
     out
 }
 
@@ -201,8 +210,7 @@ pub fn paint_links(ui: &Ui, painter: &egui::Painter, pieces: Vec<(Arc<Galley>, O
         let Some(link) = link else { continue };
         let resp = ui.interact(r, id.with(i), Sense::click());
         if resp.hovered() {
-            painter.line_segment([pos2(r.left(), r.bottom() - 1.0), pos2(r.right(), r.bottom() - 1.0)], Stroke::new(1.0, color));
-            ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+            link_hover(ui, painter, r, color);
         }
         if resp.clicked() {
             clicked = Some(link.clone());
@@ -210,6 +218,13 @@ pub fn paint_links(ui: &Ui, painter: &egui::Painter, pieces: Vec<(Arc<Galley>, O
         rects.push((r, link));
     }
     (rects, clicked)
+}
+
+/// A name under the pointer that is a link: underlined in its own colour, with the hand
+/// pointer (the look of `paint_links()`; 2.6, 1b: shared with the jacket's back).
+pub fn link_hover(ui: &Ui, painter: &egui::Painter, r: Rect, color: Color32) {
+    painter.line_segment([pos2(r.left(), r.bottom() - 1.0), pos2(r.right(), r.bottom() - 1.0)], Stroke::new(1.0, color));
+    ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
 }
 
 /// Details' format line: "FLAC · 24-bit/96 kHz · 2,304 kbps" (lossy: "MP3 · 44.1 kHz · 320
@@ -1689,9 +1704,17 @@ impl Player {
         // 2.5: the cover, its back or the turn; a click on the cover opens the album (the Cover
         // window is on its right-click menu)
         self.np_hits.cover = Some(crect);
-        if self.np_jacket(ui, pal, crect, left, tex.as_ref(), path, album, &track.display_album()) == crate::jacket::Action::OpenAlbum {
-            self.open_album_of(path);
-            return true;
+        match self.np_jacket(ui, pal, crect, left, tex.as_ref(), path, album, &track.display_album()) {
+            crate::jacket::Action::OpenAlbum => {
+                self.open_album_of(path);
+                return true;
+            }
+            // 2.6 (1b): an artist's name on the jacket's back
+            crate::jacket::Action::OpenArtist(name) => {
+                self.open_artist(&name);
+                return true;
+            }
+            crate::jacket::Action::Nothing => {}
         }
         let title = elided(ui, &track.display_title(), look::title(20.0), pal.text, left.width() - 60.0);
         ui.painter().galley(pos2(left.center().x - title.size().x / 2.0, crect.bottom() + 30.0 - title.size().y / 2.0), title, pal.text);

@@ -5,7 +5,7 @@ This file is for whoever builds the 2.6 items, above all Claude Code started by 
 Everything the user said is in `docs/player-spec.md`, section "2.6" (each item quotes the user and records the
 answers they gave); this file says how to work on the items, where the code is, what each one depends on and how
 to know it is done. The checklist the user follows is issue #13; the spec lives on the branch
-`claude/tender-volta-n6x67y-2.6` (pull request #14). 1j, 1v and 1x were built and released in 2.5.1 (2026-12-02), and 1c, 1w, 12, 1z, 1y, 1aa, 1ab and 1ac are built for 2.6 (not released yet; 1ab without "Delete N Songs…", which waits for 1k; of 1s only the sidebar row of the scan's lyrics download, built with 1y; 1ac in the Rust app only, since the user decided on 2026-12-03 that new features are built only in `rust/`); nothing else has been built yet.
+`claude/tender-volta-n6x67y-2.6` (pull request #14). 1j, 1v and 1x were built and released in 2.5.1 (2026-12-02), and 1c, 1w, 12, 1z, 1y, 1aa, 1ab, 1ac, 1 and 1b are built for 2.6 (not released yet; 1ab without "Delete N Songs…", which waits for 1k; of 1s only the sidebar row of the scan's lyrics download, built with 1y; 1ac, 1 and 1b in the Rust app only, since the user decided on 2026-12-03 that new features are built only in `rust/`); nothing else has been built yet.
 
 ## How to work on an item
 
@@ -49,8 +49,8 @@ day), L (several days), XL (a project of its own).
 | 3g | 1aa Recently Added keeps the date a song was added (done for 2.6) | M | |
 | 3h | 1ab Deleting songs (to the Recycle Bin) and Remove from Library (done for 2.6; Delete N Songs… waits for 1k) | M | 1k |
 | 3i | 1ac A search box on every page (done for 2.6, Rust app only) | M | 2 (matching) |
-| 4 | 1 Outline on the turned jacket's back while scrolling | S–M | |
-| 5 | 1b Names on the jacket's back are links | S | |
+| 4 | 1 Outline on the turned jacket's back while scrolling (done for 2.6, Rust app only) | S–M | |
+| 5 | 1b Names on the jacket's back are links (done for 2.6, Rust app only) | S | |
 | 6 | 1t Songs without a composer (or genre) at the end | S | |
 | 7 | 1u Built-in theme "Mainstream" in the style of Spotify's dark look | S | |
 | 8 | 1q Watch Music Video (YouTube search in the browser) | S | |
@@ -81,14 +81,17 @@ day), L (several days), XL (a project of its own).
 
 Paths are relative to the repository. "Tk" is the Python app, "egui" the Rust app.
 
-- **1 Jacket outline**: Tk `realhires/player_jacket.py` (`Jacket`, `_draw_songs`), egui
+- **1 Jacket outline** (done for 2.6, Rust app only): Tk `realhires/player_jacket.py` (`Jacket`, `_draw_songs`), egui
   `rust/crates/gui/src/jacket.rs`; core `realhires/jacket.py` / `rust/crates/core/src/jacket.rs`
   (`back_layout()`), `covers.back_picture()`. The user's screenshots showed a hard line where the scrolled list
   meets the album title, a cut edge at the bottom and a lighter rounded box behind the row under the pointer.
-  Tests: `tests/test_jacket_25.py`, `jacket::tests`.
-- **1b Names as links**: the same files, with the link helpers of `realhires/player_stats.py` (`add_link()`,
-  `artist_link()`, `album_link()`) and egui `leaderboard.rs` (`Link`, `follow()`); artists split by
-  `musiclib.split_artists()`.
+  Tests: `tests/test_jacket_25.py`, `jacket::tests`. The line and bands were egui's own scroll-area edge fades in
+  the page's colour (now off, the songs fade into the picture through `jacket::edge_fade()`), the box 2.5's hover
+  tint (now the row's number and time turn white); test `jacket::tests::jacket_26_the_back_has_no_outline_and_its_names_are_links`.
+- **1b Names as links** (done for 2.6, Rust app only): the same files, with the link helpers of
+  `realhires/player_stats.py` (`add_link()`, `artist_link()`, `album_link()`) and egui `leaderboard.rs` (`Link`,
+  `follow()`); artists split by `musiclib.split_artists()`. Built with the helpers of the names under Now Playing's
+  cover instead (`pages::Link`, `pages::artist_pieces()`, `pages::link_hover()`), so the look is theirs.
 - **1c Play/Shuffle** (done for 2.6): Tk `PillButton` in `realhires/player_theme.py`, egui `pages::pill_button` in
   `rust/crates/gui/src/pages.rs`; check English and Japanese. Every egui pill button is now `pages::pill_widget()`;
   tests `tests/test_buttons_26.py` and `player::tests::buttons_26_icon_and_text_centred_in_pill_buttons`.

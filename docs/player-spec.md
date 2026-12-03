@@ -1631,12 +1631,43 @@ Rust app, whose list scrolls by pixels and cuts rows in half at its edges) show 
 where the scrolled list meets the album title, with a lighter band below it and a matching cut edge at the bottom,
 and the row under the pointer as a lighter rounded box whose edges stand out against the blurred cover.
 
+Settled while building (for 2.6, 2026-12-03, built in the Rust app only, since the user decided on 2026-12-03 that
+new features are built only in `rust/`; the Tk app keeps 2.5's back): the line and the band were egui's own edge
+fades of a scroll area (egui 0.37's `ScrollArea` paints a gradient 20 px tall at an edge with content past it, from
+half of the page's background colour to clear, `Spacing::scroll.fade`). On a page they blend in; on the back they were bands of the
+page's colour over the blurred cover, with a hard edge where they start: under the album's artist when scrolled,
+and at the bottom whenever more songs follow (so the cut edge at the bottom was there unscrolled too). They are off
+for the back's list, and the songs fade into the cover itself instead: the back's own picture is painted again over
+the list's top and bottom 0.6 of a row (`jacket::edge_fade()`), opaque at the list's edge and clear inside it, with
+the same texture and mapping as the back, so the fade has no edge of its own; it is as strong as the songs scrolled
+past that edge, up to 0.6 of a row (none at the top while nothing is scrolled under the title, none at the bottom at
+the end of the list), as egui's was, and in the plain colour on a sleeve without a cover. The row under the pointer
+no longer gets the lighter rounded box (the hover tint of 2.5): its number and time turn white like its title,
+nothing is drawn behind it. Test: `jacket::tests::jacket_26_the_back_has_no_outline_and_its_names_are_links` (1024 ×
+768, the turn instant through `REALHIRES_NO_ANIMATION`): over the back's list, after its picture, nothing but texts,
+the picture's own texture and narrow shapes (the speaker, the thin bar) is drawn, unscrolled, scrolled to the middle
+and with the pointer on a row; no rectangle with an outline; the fade's vertices map the picture as the back does;
+the time of the row under the pointer is white and the others' grey. It fails on egui's fades and on 2.5's hover box.
+
 ### 1b. The names on the jacket's back are links
 
 "When you flip the jacket, you can see artist name and album name, make those clickable like other artist name and
 album name." The album title and the artist name at the top of the turned jacket's back become links like every other
 album and artist name in the player: the album opens its page, the artist theirs (several artists: each name its own
 link), with the same hover look and hand pointer.
+
+Settled while building (for 2.6, 2026-12-03, built in the Rust app only, as item 1): the back's album name is a link
+to the album's page and its artist line is the album's artist field split by `musiclib::split_artists()` (the field
+itself when it gives no names), each artist its own link to their page (`Player::open_artist()`, as on the album
+page and Now Playing), separated by plain ", " and cut with "…" to fit the square as the line under the cover is
+(`pages::artist_pieces()`, the artist part of `artist_line()`). The look is the one of the names under the cover
+and in the LCD (`pages::link_hover()`, shared with `paint_links()`): underlined in the name's own colour (white for
+the album, the back's grey for the artists) and the hand pointer, only once the back's text has faded in. A click
+returns `jacket::Action::OpenAlbum` or `OpenArtist(name)` to Now Playing, which opens the page; a right click on a
+name opens the cover's menu, as anywhere else on the back. The links are in `Jacket::links` for the tests. The same
+test as item 1 checks the three links of an album by "June Harbor, Aurora Fields", that each name is drawn where its
+link is, the underline and the hand pointer on the album's and an artist's name, that a click on the album opens the
+album and on each artist that artist's page, and that a right click still opens the cover's menu.
 
 ### 1c. Play and Shuffle buttons with their text in the centre
 
