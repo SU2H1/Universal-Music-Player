@@ -84,12 +84,13 @@ from typing import Callable, Dict, List, Optional, Tuple
 
 import numpy as np
 
-from . import audioout
+from . import applog, audioout
 from . import bitperfect as bp
 from . import embed
 from . import dither as dither_mod
 from . import dspchain
 from . import eq as eq_mod
+from . import playerror as pe
 from . import replaygain as rg_mod
 from . import vsthost
 from .probe import _no_window, tool
@@ -98,6 +99,7 @@ BACKEND_ENV = "REALHIRES_AUDIO_BACKEND"   # "null": miniaudio's NULL backend (te
 BUFFER_SECONDS = 0.35                     # decoded audio kept ahead of the device
 PREFETCH_SECONDS = 10.0                   # the next song's FFmpeg starts this long before the end
 CHUNK_FRAMES = 2048                       # frames read from FFmpeg at a time
+ERR_LINES = 200                           # lines of FFmpeg's complaints kept per decoder (for the log, 2.6)
 PERIOD_MS = 40                            # the device asks for this much audio per callback
 EQ_RESTART_DELAY_S = 0.08                 # EQ changes within this time restart FFmpeg once
 HOLD_MAX_S = 30.0                         # the longest a decoder waits for a write that asked the engine to let go
@@ -108,6 +110,15 @@ SAMPLE_FORMAT_LABEL = "32-bit float"
 
 class PlayerError(Exception):
     """Something the player cannot do (the message is a full sentence for the user)."""
+
+
+class SongError(PlayerError):
+    """`song_info()` could not read the song (2.6, 1z): `kind` when it is known already
+    (`playerror.MISSING`, `UNSUPPORTED`), else `output` is what ffprobe said."""
+
+    def __init__(self, message: str, kind: Optional[str] = None, output: str = ""):
+        super().__init__(message)
+        self.kind, self.output = kind, output
 
 
 # ------------------------------------------------------------- FFmpeg facts ---
@@ -172,15 +183,33 @@ def song_info(path: str) -> SongInfo:
     from .probe import probe
 
     if not os.path.isfile(path):
-        raise PlayerError(f"The file {os.path.basename(path)} does not exist any more.")
+        raise SongError(f"The file {os.path.basename(path)} does not exist any more.", kind=pe.MISSING)
     try:
         info = probe(path)
     except Exception as exc:  # noqa: BLE001 - ffprobe failed: not an audio file we can read
-        raise PlayerError(f"The file {os.path.basename(path)} could not be read: {_first_line(str(exc))}") from exc
+        said = str(exc).replace("ffprobe failed: ", "", 1).strip()
+        raise SongError(f"The file {os.path.basename(path)} could not be read: {_first_line(str(exc))}",
+                        output=said) from exc
     if not info.sample_rate:
-        raise PlayerError(f"The file {os.path.basename(path)} has no audio that can be played.")
+        raise SongError(f"The file {os.path.basename(path)} has no audio that can be played.", kind=pe.UNSUPPORTED)
     return SongInfo(path, int(info.sample_rate), int(info.channels or 2), float(info.duration or 0.0),
                     int(info.claimed_bits or 0), bool(info.is_float), bool(info.is_lossy))
+
+
+def ffmpeg_says(path: str, timeout: float = 20.0) -> str:
+    """What FFmpeg says when it decodes the first second of a song ffprobe could not
+    describe ('' when it decodes it, or cannot be run): the text `playerror.classify()`
+    reads (2.6, 1z), the same the Rust engine gets, since it decodes such a file."""
+    cmd = decode_command(path, 0.0, 48000, None)
+    cmd[-1:-1] = ["-t", "1"]
+    try:
+        proc = subprocess.run(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE,
+                              timeout=timeout, **_no_window())
+    except (OSError, subprocess.SubprocessError):
+        return ""
+    if proc.returncode == 0:
+        return ""
+    return proc.stderr.decode("utf-8", "replace").strip() or f"FFmpeg stopped with exit code {proc.returncode}"
 
 
 def _first_line(text: str) -> str:
@@ -312,12 +341,13 @@ class _Decoder:
                                      stdin=subprocess.DEVNULL,
                                      stdout=subprocess.PIPE, stderr=subprocess.PIPE, **_no_window())
         self._err: List[bytes] = []
+        self.output = ""  # FFmpeg's whole complaint once it ended badly (error())
         threading.Thread(target=self._drain_stderr, daemon=True).start()
 
     def _drain_stderr(self) -> None:
         try:
             for line in self.proc.stderr:  # type: ignore[union-attr]
-                if len(self._err) < 20:
+                if len(self._err) < ERR_LINES:
                     self._err.append(line)
         except (OSError, ValueError):
             pass
@@ -352,6 +382,7 @@ class _Decoder:
         if rc == 0:
             return ""
         text = b"".join(self._err).decode("utf-8", "replace").strip()
+        self.output = text  # all of it, for the log (2.6, 12)
         return text.splitlines()[-1].strip() if text else f"FFmpeg stopped with exit code {rc}"
 
     def close(self) -> None:
@@ -1419,7 +1450,8 @@ class Player:
             if not chain or dspchain.PREFIX not in chain or self._dsp is None or self._dsp_error:
                 return False
             self._dsp_error = _first_line(err or "FFmpeg stopped.")
-            return True
+        applog.warning("playback", f"FFmpeg refused the DSP chain, so songs play without it: {err}\nThe chain: {chain}")
+        return True
 
     def _apply_eq(self, timer: threading.Timer) -> None:
         with self._lock:
@@ -1650,7 +1682,9 @@ class Player:
     def poll(self) -> List[tuple]:
         """Events since the last call: ("advanced", path) when the next song's first
         sample is heard, ("finished", path) when the last song has been heard to the
-        end, ("error", path, message) when a song cannot be played."""
+        end, ("error", path, message, entry) when a song cannot be played (2.6, 1z: the
+        message is one of `playerror.SENTENCES`, the entry the time of its log entry, ""
+        when nothing was logged)."""
         with self._lock:
             self._advance()
             out = list(self._events)
@@ -1897,11 +1931,24 @@ class Player:
                     seg.start = None
             return used
 
-    def _post_error(self, gen: int, path: str, message: str) -> None:
+    def _post_error(self, gen: int, path: str, output: str, stage: str = pe.DECODE,
+                    kind: Optional[str] = None) -> None:
+        """A song cannot be played (2.6, 1z): the event carries one sentence
+        (`playerror.sentence()`) and the time of its log entry, which holds what FFmpeg or
+        the sound output said, all of it (`playerror.log_text()`)."""
+        exists = os.path.isfile(path)
+        kind = kind if kind is not None and exists else pe.classify(output, exists, stage)
+        message = pe.sentence(kind)
+        with self._lock:
+            if not self._alive(gen):   # stopped meanwhile (a seek, a skip, another song, quit): no error
+                return
+        # 2.6 (12): in the log first (outside the lock: a file is written), then for the app;
+        # 1z: with the entry's time, which a click on the sentence opens
+        entry = applog.log_entry(applog.ERROR, "playback", pe.log_text(path, kind, output, stage))
         with self._lock:
             if self._alive(gen):
                 self._error = message
-                self._events.append(("error", path, message))
+                self._events.append(("error", path, message, entry))
                 self._active = False
                 self._paused = True
                 self._segs.clear()
@@ -2147,14 +2194,28 @@ class Player:
         try:
             try:
                 info = info if info is not None and info.rate else song_info(path)
+            except SongError as exc:  # 2.6 (1z): missing, no audio, or what ffprobe said
+                with self._lock:
+                    if not self._alive(gen):
+                        return
+                said = ffmpeg_says(path) if exc.kind != pe.MISSING else ""
+                if said:   # FFmpeg's own words, as the Rust engine (which decodes such a file) reads them
+                    self._post_error(gen, path, said)
+                else:
+                    self._post_error(gen, path, exc.output, kind=exc.kind)
+                return
+            except PlayerError as exc:
+                self._post_error(gen, path, str(exc))
+                return
+            try:
                 with self._lock:
                     device = self.device
                 out = self._ensure_output(gen, self._plan_output(device, info))
                 if out is None:
                     return
                 rate = out.rate
-            except PlayerError as exc:
-                self._post_error(gen, path, str(exc))
+            except PlayerError as exc:  # the sound output could not be opened for it
+                self._post_error(gen, path, str(exc), pe.STAGE_DEVICE)
                 return
             stages = self._stages(info, out)
             with self._lock:
@@ -2169,7 +2230,7 @@ class Player:
                 decoder = self._start_decoder(gen, info, start, rate, stages.chain, native=out.native,
                                               changed=stages.changed)
             except OSError as exc:
-                self._post_error(gen, path, f"FFmpeg could not be started: {exc}.")
+                self._post_error(gen, path, str(exc), pe.START)
                 return
             if decoder is None:
                 return
@@ -2192,12 +2253,14 @@ class Player:
                                 self._start_prefetch(gen, nxt)
                             prefetched = True
                 err = decoder.error()
+                output = decoder.output
                 got = decoder.frames
                 retry = (decoder.info, decoder.start, decoder.rate, decoder.chain)
                 retry = retry if not got and decoder.start > 0 and not decoder.slow_seek else None
                 native, changed = decoder.native, decoder.changed
                 again = (decoder.start, decoder.slow_seek)
-                refused = bool(err) and not got and self._dsp_refused(decoder.chain, err)
+                # (a decoder stopped by a write or a song change is no refused chain: 2.6, 1z)
+                refused = bool(err) and not got and self._alive(gen) and self._dsp_refused(decoder.chain, err)
                 decoder.close()
                 decoder = None
                 if refused and self._alive(gen):  # 2.5: FFmpeg refused the DSP chain: the song plays without it
@@ -2208,7 +2271,7 @@ class Player:
                             decoder = self._start_decoder(gen, seg.info, again[0], seg.rate, st.chain,
                                                           slow_seek=again[1], native=native, changed=st.changed)
                     except OSError as exc:
-                        self._post_error(gen, seg.path, f"FFmpeg could not be started: {exc}.")
+                        self._post_error(gen, seg.path, str(exc), pe.START)
                         return
                     if decoder is None:
                         return
@@ -2221,19 +2284,18 @@ class Player:
                     try:
                         decoder = self._start_decoder(gen, *retry, slow_seek=True, native=native, changed=changed)
                     except OSError as exc:
-                        self._post_error(gen, seg.path, f"FFmpeg could not be started: {exc}.")
+                        self._post_error(gen, seg.path, str(exc), pe.START)
                         return
                     if decoder is None:
                         return
                     continue
                 if err and not got:
-                    msg = f"{os.path.basename(seg.path)} could not be played: {err.rstrip('.')}."
                     if not self._wait_heard(gen):
                         return
                     with self._lock:  # a queued song failed: the queue has moved on to it
                         if self._alive(gen) and self._segs and self._segs[0] is not seg:
                             self._events.append(("advanced", seg.path))
-                    self._post_error(gen, seg.path, msg)
+                    self._post_error(gen, seg.path, output or err)  # 2.6 (1z): a sentence, FFmpeg's words logged
                     return
                 pf = self._take_next(gen, seg.path) if self.gapless else None
                 if pf is None:
@@ -2277,7 +2339,7 @@ class Player:
                         with self._lock:
                             if self._alive(gen):
                                 self._segs.popleft()
-                        self._post_error(gen, pf.path, str(exc))
+                        self._post_error(gen, pf.path, str(exc), pe.STAGE_DEVICE)
                         return
                     if used.rate != nout.rate or used.native != nout.native:  # fell back to the normal path
                         pf.decoder.close()  # type: ignore[union-attr]
@@ -2287,7 +2349,7 @@ class Player:
                             pf.decoder = self._start_decoder(gen, pf.info, 0.0, used.rate,  # type: ignore[arg-type]
                                                              st.chain, native=used.native, changed=st.changed)
                         except OSError as exc:
-                            self._post_error(gen, pf.path, f"FFmpeg could not be started: {exc}.")
+                            self._post_error(gen, pf.path, str(exc), pe.START)
                             return
                         if pf.decoder is None:
                             return

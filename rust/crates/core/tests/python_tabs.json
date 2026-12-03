@@ -50,7 +50,8 @@
 "channels": 2,
 "bit_rate": 0,
 "size": 10,
-"mtime_ns": 1763740800000000000
+"mtime_ns": 1764000000000000000,
+"added": 1763740800000000000
 },
 {
 "path": "/music/Jazz/Night/02 Échos.flac",
@@ -72,7 +73,8 @@
 "channels": 2,
 "bit_rate": 0,
 "size": 10,
-"mtime_ns": 1760544000000000000
+"mtime_ns": 1764000000000000000,
+"added": 1760544000000000000
 },
 {
 "path": "/music/Pop/Rain/03 rain.mp3",
@@ -94,7 +96,8 @@
 "channels": 2,
 "bit_rate": 320500,
 "size": 10,
-"mtime_ns": 1761408000000000000
+"mtime_ns": 1764000000000000000,
+"added": 1761408000000000000
 },
 {
 "path": "/music/Pop/Rain/04 Taxi Lights.m4a",
@@ -116,7 +119,8 @@
 "channels": 2,
 "bit_rate": 255500,
 "size": 10,
-"mtime_ns": 1729440000000000000
+"mtime_ns": 1764000000000000000,
+"added": 1729440000000000000
 },
 {
 "path": "/music/Classical/大地/05 交響曲.wav",
@@ -138,7 +142,8 @@
 "channels": 2,
 "bit_rate": 0,
 "size": 10,
-"mtime_ns": 1764086400000000000
+"mtime_ns": 1764000000000000000,
+"added": 1764086400000000000
 },
 {
 "path": "/music/Classical/大地/06 Coda.aiff",
@@ -160,7 +165,8 @@
 "channels": 1,
 "bit_rate": 0,
 "size": 10,
-"mtime_ns": 1763740800000000000
+"mtime_ns": 1764000000000000000,
+"added": 1763740800000000000
 }
 ],
 "values": [

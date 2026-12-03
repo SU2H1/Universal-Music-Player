@@ -206,6 +206,51 @@ impl PlayQueue {
         true
     }
 
+    /// Songs were deleted or removed from the library (2.6, 1ab; Python `PlayQueue.forget`):
+    /// they leave the queue everywhere (the library it draws from, the list, the order
+    /// before and after the current song, the queued songs), except the song playing, which
+    /// stays the current one until the player moves on (`next()`; call it again then).
+    /// Returns how many places held them.
+    pub fn forget(&mut self, paths: &[String]) -> usize {
+        let gone: HashSet<&str> = paths.iter().map(String::as_str).collect();
+        if gone.is_empty() {
+            return 0;
+        }
+        let cur = self.current().map(str::to_string);
+        let mut n = 0;
+        let before = self.library.len();
+        let library: Vec<Song> = std::mem::take(&mut self.library)
+            .into_iter()
+            .filter(|s| !gone.contains(s.path.as_str()) || cur.as_deref() == Some(s.path.as_str()))
+            .collect();
+        n += before - library.len();
+        self.set_library(library);
+        let before = self.context.len();
+        self.context.retain(|p| !gone.contains(p.as_str()));
+        n += before - self.context.len();
+        let before = self.queued.len();
+        self.queued.retain(|p| !gone.contains(p.as_str()));
+        n += before - self.queued.len();
+        let mut i = self.order.len();
+        while i > 0 {
+            i -= 1;
+            if gone.contains(self.order[i].as_str()) && i != self.pos {
+                self.pop_order(i);
+                if i < self.pos {
+                    self.pos -= 1;
+                }
+                if i <= self.top {
+                    self.top = self.top.saturating_sub(1);
+                }
+                n += 1;
+            }
+        }
+        self.top = self.top.max(self.pos);
+        self.disliked.retain(|p| !gone.contains(p.as_str()));
+        self.removed.retain(|p| !gone.contains(p.as_str()));
+        n
+    }
+
     fn album_paths(&self, key: &str) -> Vec<String> {
         album_order(self.library.iter().filter(|s| s.album_key() == key)).into_iter().map(|s| s.path.clone()).collect()
     }

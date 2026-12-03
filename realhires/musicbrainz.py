@@ -49,7 +49,7 @@ import urllib.parse
 from dataclasses import dataclass, field
 from typing import Callable, Dict, Iterable, List, Optional, Sequence, Tuple
 
-from . import PROJECT_URL, __version__
+from . import PROJECT_URL, __version__, applog
 from .lyrics import Transport, _network_reason, _urlopen, normalize_name, _same_artist as same_artist
 from .tagedit import FIELDS, clean_value, split_number
 
@@ -189,6 +189,7 @@ class MusicBrainzClient:
     def url(self, path: str, params: Sequence[Tuple[str, str]]) -> str:
         return f"{self.server}/ws/2/{path}?{urllib.parse.urlencode(list(params) + [('fmt', 'json')])}"
 
+    @applog.failures("musicbrainz", MusicBrainzError)  # 2.6 (12): every failure goes into the log
     def request(self, path: str, params: Sequence[Tuple[str, str]]) -> Optional[dict]:
         """The parsed JSON answer, or None for 404.  Raises MusicBrainzError / MusicBrainzStopped."""
         url = self.url(path, params)
@@ -227,6 +228,7 @@ class MusicBrainzClient:
                 else:
                     raise MusicBrainzError(f"{self.host} refused the request (HTTP {status}{_api_message(body)}).")
             if attempt < MAX_ATTEMPTS:
+                applog.warning("musicbrainz", f"/ws/2/{path}: {problem}; trying again in {wait:.1f} s")
                 self._wait(wait)
                 backoff = min(backoff * 2, MAX_BACKOFF_S)
         raise MusicBrainzError(f"No answer from {self.host} after {MAX_ATTEMPTS} attempts ({problem}).")

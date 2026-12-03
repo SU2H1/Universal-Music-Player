@@ -991,6 +991,42 @@ class Slider(tk.Canvas):
                          outline=t.c("sep") if not t.dark else t.c("knob"))
 
 
+def ink_x(c: tk.Canvas, tag: str) -> Optional[Tuple[float, float]]:
+    """How far left and right the canvas items of `tag` draw (their ink, strokes
+    included), from their coordinates (Tk's bbox() adds a pixel or two of its own):
+    a line's ends reach across its width as far as the line is steep (butt caps), and
+    half its width further at round caps and round joins; polygons, ovals and rectangles
+    reach half their outline's width beyond their points.  None when nothing is drawn."""
+    left, right = math.inf, -math.inf
+    for item in c.find_withtag(tag):
+        kind = c.type(item)
+        if kind == "text":
+            box = c.bbox(item)
+            if box:
+                left, right = min(left, box[0]), max(right, box[2])
+            continue
+        pts = c.coords(item)
+        xs, ys = pts[0::2], pts[1::2]
+        if not xs:
+            continue
+        if kind == "line":
+            half = float(c.itemcget(item, "width") or 1) / 2
+            cap, join = c.itemcget(item, "capstyle"), c.itemcget(item, "joinstyle")
+            for i in range(len(xs) - 1):
+                dx, dy = xs[i + 1] - xs[i], ys[i + 1] - ys[i]
+                across = abs(dy) / (math.hypot(dx, dy) or 1.0) * half
+                for x in (xs[i], xs[i + 1]):
+                    left, right = min(left, x - across), max(right, x + across)
+            for i, x in enumerate(xs):
+                end = i in (0, len(xs) - 1)
+                if (end and cap in ("round", "projecting")) or (not end and join == "round"):
+                    left, right = min(left, x - half), max(right, x + half)
+        else:
+            half = float(c.itemcget(item, "width") or 0) / 2 if c.itemcget(item, "outline") else 0.0
+            left, right = min(left, min(xs) - half), max(right, max(xs) + half)
+    return (left, right) if left <= right else None
+
+
 class PillButton(tk.Canvas):
     """A rounded button with an optional icon: filled with the accent colour
     ("accent", Apple Music's Play and Shuffle) or the LCD grey ("plain")."""
@@ -1005,7 +1041,13 @@ class PillButton(tk.Canvas):
         self.bind("<Enter>", lambda e: self._hov(True))
         self.bind("<Leave>", lambda e: self._hov(False))
         self.bind("<ButtonRelease-1>", self._click)
+        # a geometry manager that stretches the button gets its content centred in the
+        # width it has (2.6, 1c)
+        self.bind("<Configure>", self._resized, add="+")
         self.redraw()
+
+    # the gap between the icon (what it draws) and the text
+    GAP = 7
 
     def _hov(self, h: bool) -> None:
         self.hover = h
@@ -1025,26 +1067,47 @@ class PillButton(tk.Canvas):
 
     def redraw(self) -> None:
         t = self.theme
-        font = t.f("body_b")
-        iw = 20 if self.icon else 0
-        w = font.measure(self.text) + iw + 34 + (16 if self.arrow else 0)
-        self.configure(width=w)
-        self.delete("all")
         if self.kind == "accent":
             fill = t.c("disabled") if not self.enabled else (t.c("accent_dark") if self.hover else t.c("accent"))
             fg = t.c("on_accent")
         else:
             fill = t.c("hover") if self.hover and self.enabled else t.c("lcd")
             fg = t.c("text") if self.enabled else t.c("disabled")
-        round_rect(self, 1, 1, w - 1, self.h - 1, 8, fill=fill, outline="")
-        x = 17
+        self._paint(t.f("body_b"), 17, fill, fg, 20)
+
+    def _paint(self, font, pad: float, fill: str, fg: str, arrow_inset: float) -> None:
+        """Draw the button: as wide as its content and `pad` on each side (16 more for the
+        menu arrow, `arrow_inset` from the right edge), or as wide as a geometry manager
+        made it.  The icon's ink, the gap and the text are centred together (2.6, 1c), in
+        the part left of the arrow, so a wider button, a narrow icon or a long text never
+        leaves them off the middle."""
+        iw = 20 if self.icon else 0
+        arrow_w = 16 if self.arrow else 0
+        w = font.measure(self.text) + iw + 2 * pad + arrow_w
+        self._req_w = w
+        tk.Canvas.configure(self, width=w)
+        shown = max(w, self.winfo_width())  # 1 until it is laid out
+        self._drawn_w = shown
+        self.delete("all")
+        round_rect(self, 1, 1, shown - 1, self.h - 1, 8, fill=fill, outline="")
+        ink = None
         if self.icon:
-            draw_icon(self, self.icon, x + 7, self.h / 2, 13, fg)
-            x += iw
-        self.create_text(x, self.h / 2, text=self.text, anchor="w", fill=fg, font=font)
+            draw_icon(self, self.icon, 0, self.h / 2, 13, fg, tag="pill_icon")
+            ink = ink_x(self, "pill_icon")
+        icon_w = (ink[1] - ink[0] + self.GAP) if ink else 0.0
+        left = (shown - arrow_w) / 2 - (icon_w + font.measure(self.text)) / 2
+        if ink:
+            self.move("pill_icon", left - ink[0], 0)
+        self.create_text(left + icon_w, self.h / 2, text=self.text, anchor="w", fill=fg, font=font,
+                         tags="pill_text")
         if self.arrow:  # a menu opens below
-            ax, ay = w - 20, self.h / 2
+            ax, ay = shown - arrow_inset, self.h / 2
             self.create_polygon(ax - 4, ay - 2, ax + 4, ay - 2, ax, ay + 3, fill=fg, outline=fg)
+
+    def _resized(self, e) -> None:
+        req, drawn = getattr(self, "_req_w", 0), getattr(self, "_drawn_w", 0)
+        if e.width != drawn and (e.width > req or drawn > req):
+            self.redraw()
 
 
 class Button(PillButton):
@@ -1101,26 +1164,13 @@ class Button(PillButton):
         if not hasattr(self, "fill_role"):
             return
         t = self.theme
-        font = t.f(self.font_role)
-        iw = 20 if self.icon else 0
-        w = font.measure(self.text) + iw + 28 + (16 if self.arrow else 0)
-        super().configure(width=w)
-        self.delete("all")
         if self.kind == "accent":
             fill = t.c("disabled") if not self.enabled else (t.c("accent_dark") if self.hover else t.c("accent"))
             fg = t.c("on_accent")
         else:
             fill = t.c(self.hover_role) if self.hover and self.enabled else t.c(self.fill_role)
             fg = t.c("text") if self.enabled else t.c("disabled")
-        round_rect(self, 1, 1, w - 1, self.h - 1, 8, fill=fill, outline="")
-        x = 14
-        if self.icon:
-            draw_icon(self, self.icon, x + 7, self.h / 2, 13, fg)
-            x += iw
-        self.create_text(x, self.h / 2, text=self.text, anchor="w", fill=fg, font=font)
-        if self.arrow:
-            ax, ay = w - 18, self.h / 2
-            self.create_polygon(ax - 4, ay - 2, ax + 4, ay - 2, ax, ay + 3, fill=fg, outline=fg)
+        self._paint(t.f(self.font_role), 14, fill, fg, 18)
 
 
 class Segmented(tk.Canvas):

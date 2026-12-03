@@ -197,6 +197,11 @@ def core_keys() -> Dict[str, List[str]]:
         add(text, "recommend.MIXES")
     add(recommend.HOW_NOTE, "recommend.HOW_NOTE")
     add(recommend.EMPTY_NOTE, "recommend.EMPTY_NOTE")
+    # 2.6 (1ab): Delete Song… (the place files go, and the sentences of a refusal)
+    from realhires import trash
+
+    for v in (trash.RECYCLE_BIN, trash.TRASH) + trash.MESSAGES:
+        add(v, "trash")
 
     # 2.5: ReplayGain, resampling, the output format and dither (the fixed texts of Playback info)
     from realhires import audioout
@@ -242,6 +247,11 @@ def core_keys() -> Dict[str, List[str]]:
 
     for v in vsthost.FIXED_MESSAGES:
         add(v, "vsthost.FIXED_MESSAGES")
+    # 2.6 (1z): the sentence of a song that cannot be played, shown in the LCD
+    from realhires import playerror
+
+    for v in list(playerror.SENTENCES.values()) + list(playerror.CAUSES.values()):
+        add(v, "playerror.SENTENCES/CAUSES")
     for name in i18n.PLACEHOLDER_NAMES:
         add(name, "i18n.PLACEHOLDER_NAMES")
     for v in i18n.VERDICT_NAMES:

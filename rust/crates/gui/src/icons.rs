@@ -496,6 +496,28 @@ pub fn paint(p: &Painter, rect: Rect, icon: Icon, color: Color32) {
     }
 }
 
+/// How far left and right of its square's centre `icon` draws at `size` pixels (its ink,
+/// strokes included), as (left, right) offsets.  Each icon keeps its own margin inside
+/// its square (the Play triangle is narrow and sits right of the centre), so a button
+/// that centres an icon and a text together measures the icon's ink (2.6, 1c).  The icon
+/// is painted on a scratch layer that is emptied again, so nothing of it is shown.
+pub fn ink_x(ctx: &egui::Context, icon: Icon, size: f32) -> (f32, f32) {
+    let layer = egui::LayerId::new(egui::Order::Background, egui::Id::new("icon-ink-measure"));
+    let painter = Painter::new(ctx.clone(), layer, Rect::EVERYTHING);
+    paint(&painter, Rect::from_center_size(Pos2::ZERO, vec2(size, size)), icon, Color32::WHITE);
+    let ink = ctx.graphics_mut(|g| {
+        let list = g.entry(layer);
+        let ink = list.all_entries().fold(Rect::NOTHING, |r, s| r.union(s.shape.visual_bounding_rect()));
+        *list = Default::default();
+        ink
+    });
+    if ink.is_finite() && ink.width() > 0.0 {
+        (ink.left(), ink.right())
+    } else {
+        (-size / 2.0, size / 2.0)
+    }
+}
+
 /// A round icon button; `active` draws it in the accent colour.
 pub fn button(ui: &mut Ui, icon: Icon, size: f32, active: bool, enabled: bool, tip: &str) -> Response {
     let (rect, resp) = ui.allocate_exact_size(Vec2::splat(size), if enabled { Sense::click() } else { Sense::hover() });

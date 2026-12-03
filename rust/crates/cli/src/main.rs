@@ -167,6 +167,10 @@ struct Args {
     /// disable coloured output
     #[arg(long)]
     no_color: bool,
+    /// also write what goes wrong (FFmpeg's whole output, network errors) to FILE, in the format of the app's log;
+    /// the terminal output stays the same
+    #[arg(long, value_name = "FILE")]
+    log: Option<PathBuf>,
 }
 
 #[derive(Clone, Copy, Debug, ValueEnum)]
@@ -274,8 +278,29 @@ fn open_app_instead(has_args: bool, started: bool) -> Option<i32> {
     Some(2)
 }
 
+/// --log FILE (2.6, 12): every entry of this run goes to FILE (appended), starting with the facts.
+fn start_log(path: &Path) {
+    use realhires::applog;
+    applog::use_file(path);
+    applog::install_panic_hook();
+    let argv: Vec<String> = std::env::args().skip(1).collect();
+    applog::info(
+        "app",
+        &(applog::startup_text(
+            &applog::app_line(realhires::VERSION, "command line, Rust version"),
+            &applog::system_text(),
+            &applog::ffmpeg_text(),
+            None,
+        ) + "\nArguments: "
+            + &argv.join(" ")),
+    );
+}
+
 fn run() -> i32 {
     let args = Args::parse();
+    if let Some(path) = &args.log {
+        start_log(path);
+    }
     let mut cfg = match load_settings(&args) {
         Ok(c) => c,
         Err(e) => {
@@ -326,6 +351,7 @@ fn run() -> i32 {
         return 2;
     }
     if let Err(e) = require_tools() {
+        realhires::applog::error("app", &e.to_string());
         eprintln!("error: {e}");
         return 2;
     }
@@ -434,6 +460,7 @@ fn run() -> i32 {
                 e.add(&r.path);
             }
         }
+        realhires::applog::scan_failure(&r); // with --log: an analysis that failed, with FFmpeg's words
         if wanted.as_ref().is_none_or(|w| w.contains(&r.verdict)) {
             println!("{}", row(&r, color, base.as_deref(), args.verbose, &cfg));
             let _ = std::io::stdout().flush();

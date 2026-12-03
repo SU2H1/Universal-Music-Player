@@ -350,8 +350,9 @@ fn files_are_renamed_safely_and_free_tags_are_written() {
 
     // the library keeps things under the path in several tables
     let lib = realhires::musiclib::Library::open(None).unwrap();
-    let mut track = realhires::musiclib::Track { path: p("01 one.flac"), title: "One".into(), duration: 100.0, ..Default::default() };
-    lib.put(&track);
+    let track = realhires::musiclib::Track { path: p("01 one.flac"), title: "One".into(), duration: 100.0, ..Default::default() };
+    let mut track = lib.put(&track); // dated now (2.6), and the date goes along with the rename
+    assert!(track.added > 0);
     assert!(lib.add_play(&track, 1000.0, 60.0));
     drop(lib);
     {

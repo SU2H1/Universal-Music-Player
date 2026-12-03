@@ -160,7 +160,10 @@ analysed file to one lyrics worker (one `LrclibClient`, sequential requests, as 
 Lyrics settings (`skip_reason()`, `lyrics_save_as`) and reports in the status line ("Lyrics: 12 saved, 3 not
 found": " · Lyrics: N saved, M not found" at the end of the scanner's status line; saved = the outcome saved
 anything, not found = NOT_FOUND). The scanner owns the worker (started on first use); Stop or a new scan stops it
-after the current song. Lyrics written into a file keep its saved scan result (`ResultStore.retag()`).
+after the current song. Lyrics written into a file keep its saved scan result (`ResultStore.retag()`). Since 2.6
+(1y) the worker is the app's one LRCLIB worker, which the lyrics window (Get lyrics) shares: the user's songs go
+first, the status line adds ", N to go", and the player's sidebar shows the download on every page with × to stop
+only the lyrics.
 
 ## Fonts and theme
 
@@ -1641,6 +1644,25 @@ link), with the same hover look and hand pointer.
 and Shuffle buttons (album pages, the headers of song lists, and wherever else they appear) show their icon and text
 at the left of the button; the icon and text together are centred in it, in both languages.
 
+Settled while building (for 2.6, 2026-12-02): the cause was in the Rust app. Its Play and Shuffle buttons are at least
+110 px wide (`pill()`, copied into five files), but their icon and text were drawn from the left edge, so a short text
+("Play", "Shuffle", 「再生」) sat about 15 px left of the middle. Every pill button of the Rust app is now one widget,
+`pages::pill_widget()` (`pill()` for the wide ones, `pill_button()` for the others), which centres what is seen: the
+icon's ink (`icons::ink_x()`, the icon painted on a scratch layer and measured, since each icon keeps its own margin
+in its square and the Play triangle sits right of its centre), a 7 px gap and the text's glyphs. The widths stay as
+they were. The Tk app's `PillButton` was already as wide as its content and centred to within about a pixel (its Play
+was 1 px right, through the triangle's margin); it now centres the same way (the icon's ink measured from its items by
+`player_theme.ink_x()`, the gap, the text) and, when a geometry manager makes it wider than it asks, in the width it
+has (`<Configure>`), which `Button` on the Quality check page shares. A button with the menu arrow keeps it at its
+right edge and centres its content in the part left of it. No caller relied on the left alignment. Two small
+differences came with the one widget: the grey Create Playlist and Save as Playlist (Moods, For You) take the hover
+colour like the other grey buttons, and the Tabs and Places pages' Play and Shuffle use the theme's on-accent colour
+instead of a fixed white. Tests: `tests/test_buttons_26.py` (every pill button on an album page, All Songs, Genres
+while choosing and Playlists, and a stretched button, in English and Japanese in a 1024 × 768 window, measured on the
+canvas items and, on X11, on the screen's pixels) and Rust
+`player::tests::buttons_26_icon_and_text_centred_in_pill_buttons` (the same pages at 1024 × 768, measured on the
+shapes the frame draws).
+
 ### 1d. Genres are links
 
 "Genre should be clickable." Wherever a song's or an album's genre is shown as text, it becomes a link like the
@@ -1944,6 +1966,13 @@ above it listing each job with its own progress bar and Cancel button. (The user
 new layer at the bottom right; the bottom left is used because the library scan's progress already lives there. If
 the user prefers the bottom right, the same panel moves there.)
 
+Settled while building (for 2.6, 2026-12-03, with 1y): only the row of the scan's lyrics download ("Download lyrics
+while scanning") is built, as 1y describes it: "Downloading lyrics: 12 of 340" with a thin bar and × at the bottom
+of the sidebar on every page, "(paused for your songs)" while the user's songs go first, a click opening the Quality
+Check page, and "Lyrics: 300 saved, 40 not found" for 4 seconds at its end. Still to build for 1s: the row for the
+lyrics window's, the album's and the library's downloads (the window shows their progress meanwhile), "Looking for
+lyrics…" and "No lyrics found" on Now Playing, and the "+2 more" panel for several background jobs.
+
 ### 1t. Songs without a composer at the end of the Composers page
 
 "When you click composer theres a list of composer and their songs right now, when user scrolls down, there should
@@ -1999,6 +2028,27 @@ nor on any other page. Tk: the cursor `none` on the window and its widgets, rest
 scheduled for the 3-second mark. In both apps, with a test that the pointer hides after the wait and comes back on a
 move.
 
+Settled while building (for 2.6, 2026-12-02): the wait is measured from the last movement, click, scroll or key
+anywhere in the main window, and the pointer is hidden over the whole window (the sidebar and the playback bar too)
+while Now Playing is shown. Tk: a module of its own, `realhires/player_pointer.py` (`PointerHider`,
+`PlayerApp.pointer`), rather than `NowPlayingPage`'s `<Motion>` bindings, since a key or a click anywhere in the
+window must show the pointer. Input is seen through the "all" bind tag; while the pointer is hidden every widget of
+the window also gets a bind tag of its own first, because the window's Space and arrow bindings end the event with
+"break" before "all" sees it. Hiding gives the window and every widget with a cursor of its own the cursor `none` (the
+others take their parent's); showing gives each its own back unless it changed meanwhile, so the cover and the buttons
+keep their hand. The 3-second mark is checked by the player's 100 ms tick and by `show_page()`. Open windows and
+tooltips are Tk's mapped toplevels (`wm stackorder`), a menu posted on X11 holds a grab, and on Windows and macOS,
+where `tk_popup()` returns only when its menu closes, the calls under way are counted (`count_popups()` wraps
+`tk.Menu.tk_popup`, as `guard_timers()` wraps `destroy`). egui: `rust/crates/gui/src/pointer.rs` (`PointerIdle`,
+`Player::pointer_tick()` at the end of every frame, after everything that sets a cursor); a movement is a change of
+the pointer's position, an open window, menu or tooltip is a visible layer of egui's Middle, Foreground or Tooltip
+order (or `Popup::is_any_open()`), and the time is egui's. Tests: `tests/test_pointer_26.py` (every layout, Space, a
+click, a scroll, another page, a held button, Playback info and the Equalizer, a tooltip, the cover's menu on X11, and
+the real 3-second wait) and Rust `player::tests::pointer_26_hidden_on_now_playing_when_the_mouse_rests` (the same with
+frames carrying their own time, the pointer leaving the window, and the repaint asked for at the mark). Not verified
+here: how Windows and macOS show the cursor `none` and egui's `CursorIcon::None` (CI runs the tests there, but no one
+looks at the screen).
+
 ### 1x. The newest shuffle choice wins
 
 "With current set up if user has selected shuffle artist and selects shuffle album, newest selection does not
@@ -2037,6 +2087,34 @@ Quality Check page shows it, so the message looks stuck. From now on:
   removed song must also count down; `scan_lyrics_counts` in `app.rs`, `_lyrics_while_scanning` in `gui.py`), with a
   test that ends a scan with songs skipped and failed and then starts Get lyrics at once.
 
+Settled while building (for 2.6, 2026-12-03): an app has one LRCLIB worker, a core module in both versions
+(`realhires/lyricsqueue.py` / `rust/crates/core/src/lyricsqueue.rs`): one thread with one `LrclibClient`, owned by the
+Quality Check page's app (`App.lyrics_queue`), taking the user's jobs (`submit()`: the lyrics window, so Get lyrics,
+the library's and later the album's downloads) first, one after the other, and the scan's batch (`new_batch()`,
+`add()`) whenever no job waits. A job that comes while a song of the scan is being looked up waits for that song
+(its pauses and a Retry-After hold across both, since the client is the same); the scan's songs then carry on. The
+client takes the stop flag of the job a song belongs to, so the lyrics window's Stop ends only its job and the
+sidebar's × only the batch. The Python app had no refusal at all: its lyrics window ran a second client next to the
+scan's worker, two requests at once, which this ends too. The Rust app's scan also stopped feeding songs to its
+worker while the lyrics window ran (those songs never got lyrics); now they wait in the batch. The songs left are
+counted from the batch's own queue (the songs waiting plus the one being looked up), not by counting outcomes down,
+so the count is zero once the queue is empty, whatever became of the songs: saved, not found, skipped (an .lrc
+already there), failed, without tags, stopped, or removed (Remove and Clear on the Quality Check page take the songs
+no longer listed out of the batch). An error nobody expected in one song is logged and counted as failed ("The
+lyrics could not be looked up: …") instead of ending the worker. The Quality Check page's status line names the songs
+left in both apps (", 12 to go", which only the Rust app had). From 1s, only the part for this worker is built: the
+sidebar's lowest line, on every page, says "Downloading lyrics: 12 of 340" (songs looked up of songs added) over a
+thin progress bar, with × at its right (tooltip "Stop downloading lyrics (the scan goes on)"), and "(paused for your
+songs)" while the user's songs go first; a click on the text opens the Quality Check page; when the batch ran out or
+× was pressed it says "Lyrics: 300 saved, 40 not found" for 4 seconds (`LYRICS_SUMMARY_S`, `LYRICS_SUMMARY`) and goes.
+The lyrics window still shows its own progress, and only one lyrics window runs at a time. Tk: `gui.App.lyrics_progress()`,
+`stop_scan_lyrics()`, `_drop_scan_lyrics()`, `Sidebar.set_lyrics()` (`lyrics_row`, `lyrics_l`, `lyrics_x`,
+`lyrics_bar`), refreshed by `PlayerApp._tick()`; egui: `App::lyrics_progress()` (`LyricsProgress`),
+`scan_lyrics_counts()` (`BatchCounts`), `stop_scan_lyrics()`, `Player::lyrics_row()` (`lyrics_row_hits`),
+`work::job_poster()`/`batch_poster()`. Tests `tests/test_lyrics_queue_26.py` and
+`player::tests::lyrics_queue_26_get_lyrics_goes_first_and_the_sidebar_shows_and_stops_the_scans_lyrics`, with
+`lyricsqueue::tests` in the Rust core.
+
 ### 1z. A playback error says what went wrong in a sentence
 
 The user's screenshot (Rust app of 2.5.0 on Windows, 2026-12-02) shows the LCD for "1. That Old Feeling" (Lossless)
@@ -2052,6 +2130,42 @@ song fails: FFmpeg's "Task finished with error" line comes from its output side 
 reads), which also happens when the engine stops reading early (a seek, a skip, a song change), so check first that
 a normal stop is not reported as an error; then reproduce with the user's file if needed (its format and the full
 log line, once 12 exists).
+
+Settled while building (for 2.6, 2026-12-03): FFmpeg 8 prints `[aost#0:0/pcm_f32le @ …] Task finished with error:
+Invalid argument` (after "Could not open encoder before EOF") when its encoder gets no frame at all: it opened the
+file but decoded no audio from it, and the earlier lines say why ("Cannot determine format of input 0:0 after EOF",
+the decoder's own errors). 2.5.0's Rust engine joined FFmpeg's whole output into one line, which the LCD drew centred
+and clipped, so its middle showed. FLAC files of every kind asked for play to their end in both engines, with
+FFmpeg 6.1 and with FFmpeg 8 (BtbN master of 2026-12-02): 16- and 24-bit, 44.1 to 384 kHz, mono, 5.1, 32-bit, an
+embedded cover, an ID3v2 tag or 16 MB of padding in front of the audio, frames of up to 65,535 samples, and cut
+short (it plays what is there); a seek past the end ends cleanly. So the user's file gives FFmpeg 8 no audio at all,
+and finding out why needs the file or its log entry, which this item now keeps. A normal stop (a seek, a skip,
+another song, Stop, quitting, also before the first sample) is never reported in either engine, but two faults on
+that path were fixed: a decoder stopped for a write or another song before its first sample could be taken for a
+DSP chain FFmpeg refused (both engines now check the generation first), and the Rust engine kept the events of the
+songs before a new one, so a Started of the song just replaced, not yet taken by the app, was read as a gapless
+follow and the new song's failure was ignored (it now drops them when a song is started, as the Python engine's new
+generation always did). Not changed: with FFmpeg 8 an ID3v1 tag after the last FLAC frame, or damage, glues two
+frames into one packet for the FLAC decoder's frame threads ("Not yet implemented in FFmpeg, patches welcome"); the
+song still plays (a damaged one loses a little more than with one thread). The classification is a core module in
+both versions, `realhires/playerror.py` / `rust/crates/core/src/playerror.rs` (vectors `python_playerror.json` from
+`rust/tools/gen_playerror_vectors.py`): `classify(text, exists, stage)` with the stages decode (FFmpeg or ffprobe read
+the file), start (FFmpeg could not be run: always "FFmpeg could not read it") and device (the sound output), and the
+kinds missing (the file is gone, whatever FFmpeg said, or "No such file or directory"), locked ("Permission denied",
+"being used by another process"…), unsupported (no audio stream, no decoder), damaged (invalid data, decoding errors,
+nothing decodable), device, no sound output (a seventh case, for no device at all or the missing miniaudio package)
+and else FFmpeg; markers are matched in that order, folding only ASCII letters, and FFmpeg 8's "Task finished…" lines
+are no marker, since they name no cause. When ffprobe cannot describe a file, the Python engine has FFmpeg decode its
+first second (`player.ffmpeg_says()`), so both engines judge the same FFmpeg output (the Rust engine decodes such a
+file). The sentences are "This song could not be played: <cause>." in the LCD's second line in red; where the whole
+sentence does not fit, its cause alone ("The file is damaged.", `playerror.cause_of()`), cut with "…" if need be (the
+Tk LCD has about 90 pixels for its texts at 1024 × 768), and the tooltip holds the whole sentence and "Show Log…".
+The log entry is `<path>: <sentence>` followed by "FFmpeg said:" (or "FFmpeg could not be started:", "The sound
+output said:") and the whole output, written outside the engine's locks; the error event carries the entry's time
+(`applog.log_entry()`), and a click on the sentence opens Show Log at the entry of that time and source
+(`applog.find_entry()`), marked with the selection colour and scrolled into view (the window no longer follows the
+end while an entry is marked). The links from the lyrics and Fix windows and the Quality Check page to their entries,
+which 12 also left here, are not built yet: `show_log(at=…)` / `show_log_at()` take any entry for them.
 
 ### 1aa. Recently Added keeps the date a song was added
 
@@ -2070,6 +2184,30 @@ edited in Properties keeps its place in Recently Added.
 
 (This reads "why it's added to newest" as an edited album showing up in Recently Added; if the user meant something
 else, this item changes.)
+
+Settled while building (for 2.6, 2026-12-03): `library.sqlite`'s table `tracks` gained the column `added INTEGER`
+(Unix nanoseconds, like `mtime_ns`; the columns are now path, size, mtime_ns, data, added in both versions, for a new
+index and a migrated one alike), and `Track` the field `added`, which the track's JSON in `data` carries too (the same
+text in both versions). The rule is one pure function in both cores, `musiclib.date_added(created_ns, mtime_ns,
+now_ns, from_file)` (vectors in `python_library.json`): a song that was in the library before the index knew its date
+takes the file's creation time where the system records one (`created_ns()`: `st_birthtime(_ns)` on macOS and
+Windows, `st_ctime_ns` on Windows before Python 3.12, Rust `metadata.created()` only on those two systems, so Linux,
+where Rust's statx would find one, gives 0 in both versions), else its modification time, never later than now; any
+other song the moment it is first seen. "Before the index knew its date" means the songs of an index made by 2.5 or
+older (`LIBRARY_VERSION` 3 adds the column and dates them once, when an app opens the index; version 3 no longer
+empties the index, `REREAD_BELOW` 2 still does for indexes without composers) and also every song of a library's
+first reading (an empty index), because dating a whole library by the moment it was first read would leave Recently
+Added without an order. `Library.put()` keeps the date of a song the index has, whatever it is given, so writing tags
+(Properties, Acquire Metadata, the automatic MusicBrainz lookup, Tag Tools), a cover, lyrics inside the file, Fix
+and a re-read never change it; `rename_path()` moves it with the row; a song the index has not dated takes the
+time it is written. Recently Added (the Library page's newest twelve and its page) is `musiclib.recently_added()`
+(albums by their newest song's date added, albums added at the same moment in their order), and the Date added
+column, its sort and a tab's "Days since added" use `musiclib.added_of()` (the date added, or the modification time
+of a track the index has not dated). Not covered: a file that leaves the library and comes back (a drive that was
+not plugged in while the library was read, or a file moved or renamed outside the app) is new to the index then and
+dated when it is seen again (24b, a library on a USB drive, takes this up); 2.5 and older cannot add songs to an index
+2.6 has opened, since their writes give four values for its five columns (both apps are updated together). No new
+texts.
 
 ### 1ab. Deleting songs
 
@@ -2093,6 +2231,61 @@ Moving to the Trash needs each system's own way: Windows (IFileOperation or `SHF
 freedesktop.org Trash specification, written by hand); the Rust app may use the `trash` crate. No new Python runtime
 dependency (`send2trash` would be one). Both apps, Japanese texts, and tests with a fake trash folder.
 
+Settled while building (for 2.6, 2026-12-03): 1k (choosing several songs) is not built yet, so Delete works on one
+song (the song menus, incl. Now Playing's "…", and the Delete key on the song chosen in a song list; on macOS also the
+key labelled delete, Backspace) and on an album (Delete Album… in the album card's menu and the album page's "…");
+"Delete N Songs…" comes with 1k, whose menu of several songs calls the same code (both apps' `delete_songs()` already
+take several songs, with the title "Delete Songs"). The entries come last in the menus, after a separator: Remove from
+Library, then Delete Song… (Delete Album…); Delete is offered only when the file is there, Remove from Library only for
+a song of the library (not for a playlist's missing song). The question names the song ("Move “Title” — Artist to the
+Trash?", or the album and up to ten of its songs, then "and N more") and says that its own lyrics files go too; its
+button is Delete. Moving to the Trash is one core module in each version, `realhires/trash.py` and
+`rust/crates/core/src/trash.rs`, without a new dependency (Rust declares `SHFileOperationW` against shell32 and calls
+NSFileManager through the Objective-C runtime itself). Windows uses `SHFileOperationW` with `FOF_ALLOWUNDO`,
+`FOF_NOCONFIRMATION`, `FOF_SILENT`, `FOF_NOERRORUI` and also `FOF_WANTNUKEWARNING`, so that Windows asks before it
+would delete a file for good (a drive without a Recycle Bin) instead of doing it silently; "No" there leaves the file.
+macOS uses `-[NSFileManager trashItemAtURL:resultingItemURL:error:]` (no permission prompt, unlike Finder through
+`osascript`). Linux follows the freedesktop.org Trash specification 1.0: the home trash `$XDG_DATA_HOME/Trash` for a
+file on the home's file system (`Path=` absolute), else the file system's top directory: `.Trash/$uid` when `.Trash`
+exists with the sticky bit and is no link, else `.Trash-$uid` (made with mode 700), with `Path=` relative to the top
+directory; a file whose file system has neither is refused ("Its drive has no Trash folder that it could be moved to, so
+it was left where it is."), never copied or deleted. The `.trashinfo` file is written first with an exclusive create,
+`Path=` escapes every byte of the UTF-8 path but ASCII letters, digits, `-._~` and `/` as `%XX` (as GLib and KDE write
+it), `DeletionDate=` is local time `YYYY-MM-DDThh:mm:ss`, and a name taken in `files/` gets GLib's `name.2`, `name.3`…
+(vectors in `python_delete.json`). `$REALHIRES_TRASH` points the tests at a folder used as the home trash for every
+file on every system, so no test touches the real Trash. A song's own lyrics files are `<stem>.lrc` and `<stem>.txt`
+beside it, unless another file with the same stem stays (`Song.mp3` beside `Song.flac` shares them); a song folder
+inside a library folder (never a library folder itself) goes to the Trash too when it is left with nothing, or only
+`.DS_Store`, `Thumbs.db`, `desktop.ini` or `.directory`; an album folder that keeps its `cover.jpg` stays, and so does
+an artist folder above it. The files are moved in a thread (`trash.delete_songs()`), each song through
+`embed.retrying()`, so a song the engine still holds is let go of. Before that the songs leave the queue
+(`PlayQueue.forget()`: the library it draws from, the list, the order before and after the current song, the queued
+songs; the song playing stays current until the player moves on, then goes too, so Previous never returns to it); when
+the song playing was one of them, the next song plays, or, when it was paused, the next song is ready at its start, and
+with none left playback stops. Afterwards the library forgets the songs (`Library.forget()`: every table of
+`library.sqlite` with a `path` column but `plays`, so Your Stats does not change; saved quality results stay),
+`PlayerState.forget_song()` takes their like, dislike, colour label and "last song", and playlists keep them, shown as
+missing. A refusal names each song with the system's reason ("These songs could not be moved to the Trash, so they stay
+where they are:"); the others still go and the refused ones stay in the library. Remove from Library hides the songs in
+the new table `hidden (path TEXT PRIMARY KEY, since INTEGER)` of `library.sqlite` (the same text in both versions, so
+both apps share the list); `Library.tracks()` leaves them out, `rename_path()` moves them, playlists leave them out (they
+keep their place in the playlist and come back with them), and they leave the queue as a deleted song does (the song
+playing moves on). Settings → Library lists them under "Hidden songs" (by title, at most 50, then "and N more"), each
+with Bring Back, and Bring All Back for two or more; bringing one back reads the library again. No dialog asks before
+Remove from Library, since nothing changes on the disk.
+Deleting for good (2026-12-03, "Make it option to actually delete file", "Like delete song with checkbox that says
+delete file or smth"; Rust app only, since new features are built only in `rust/`): the question of Delete Song… /
+Delete Album… (and of the Delete key) has a checkbox under its text, "Delete the files permanently (skip the Trash)"
+("Recycle Bin" on Windows), unticked each time the question opens and never remembered; while it is ticked the text
+asks "Delete “Title” — Artist permanently?", says that its own lyrics files are deleted with it and ends with the
+warning "The files do not go to the Trash: once deleted, they cannot be recovered.", and the button reads Delete
+Permanently (unticked it stays Delete). The same songs, own lyrics files and emptied song folders then go for good
+(`trash::delete_songs(.., How::Permanent)` with `remove_for_good()`: `remove_file`, and a folder only when it holds
+nothing but the files a system leaves, which go first, then `remove_dir`), still in the thread and through
+`embed::retrying()`, never to any Trash or `$REALHIRES_TRASH`; refused songs are named under "These songs could not be
+deleted, so they stay where they are:", the log (source "delete") says "Deleted permanently, not moved to the Trash",
+and everything afterwards is as for the Trash.
+
 ### 1ac. A search box on every page
 
 "Each tab should have their own search bar" (2026-12-02). Today there is one search, the sidebar's, which searches
@@ -2107,6 +2300,52 @@ case, accents and punctuation are ignored and parts of words count, so "weeknd" 
 Check page keeps its own Find bar), and each page remembers its text until the app is closed. Play and Shuffle then
 play the songs shown. In both apps, with English and Japanese texts and tests that the filter narrows a song list and
 a card page and that the counts follow.
+
+Settled while building (for 2.6, 2026-12-03): built in the Rust app only. On 2026-12-03 the user decided that the
+project goes Rust-only, so from 1ac on new features are built only in `rust/`; the Python app is being retired and
+has no page search box. The matching is a pure core module, `rust/crates/core/src/textmatch.rs`, which item 2's main
+search is to use too: a text is folded by NFKD, Python's `casefold()` (`pyunicode`), dropping every combining mark
+but the kana voicing marks U+3099/U+309A (put back on their kana with NFC, so "か" does not find "が"), keeping
+letters and numbers of every script, turning whitespace into one space and removing punctuation and symbols (so
+"AC/DC" is "acdc" and "Don't" is "dont"); what is typed is folded the same way and split into words, and an item
+matches when every word occurs, whole or as a part of a word, in its folded fields joined by spaces (a word never
+runs across two fields). So "weeknd" finds "The Weeknd", "beyonce" "Beyoncé", "AC DC" and "acdc" "AC/DC", "strasse"
+"Straße", "ｶﾞｰﾙ" "ガール"; text that folds to nothing (only spaces or punctuation) narrows nothing. The box (200 px,
+a magnifier, the hint "Filter", × while it has text, tooltip "Clear the filter") sits at the right of the page's
+first row: beside the title (All Songs, Albums, Recently Added, Liked and Disliked Songs, Recently Played, Playlists,
+a tab, Moods and a mood's page, For You, the grouping pages, where Genres' Select, Merge… and Rename… stand before
+it), or beside the back link or the folder's path (an album's page, an artist's, genre's, year's or composer's
+page, a playlist, a mix, Most Played, Folders). The Playlists page has one too (its cards by name), and so does
+Disliked Songs; Your Stats' place pages, Stats Details, the Library start page, Search, Now Playing, Settings and the
+Quality Check page have none. What each kind of page keeps: a song list its songs by title, artist, album, album
+artist, genre and composer; Albums and Recently Added their cards by title and artist; an artist's (album
+artist's) page its album cards by title and artist; the grouping pages their cards by name (as stored and as shown,
+so "Unknown Genre" is found in Japanese too); Playlists by name; Moods its cards and For You its mixes by name (in
+English and as shown); Folders its subfolders by name and its songs as a song list; Most Played its rows by name
+and artist (a song's row also by album, album artist, genre and composer). While a filter is on the header's count
+says "12 of 340 songs" ("3 of 40 albums", "1 of 4 genres", "2 of 5 folders, 3 of 12 songs"…; "{n} of 1 song" when
+there is one), in place of the page's "N songs, M minutes" where it has one (an album's page adds it under its
+line), and a box that keeps nothing says "Nothing on this page matches “…”." instead of the list. Play and Shuffle
+play the songs shown (an artist's page: the songs of the album cards shown; an album's page: its songs shown, in
+track order), and so does Play of the playback bar with nothing playing (`page_songs()`: on Albums, Recently Added
+and an artist's page the songs of the albums shown, on the grouping pages those of the cards shown, on Playlists
+those of the playlists shown, on For You the first mix shown; Moods plays the library); Save as Playlist and Create
+Playlist still save the whole mix or card. Esc with the box focused empties it and is used up (it closes no window as
+well); Esc with the keyboard elsewhere empties it when no window, dialog or pop-up menu is open (the player's own
+windows, Genres' choosing and Lyrics only take it first, and the Quality check's windows, `App::has_window()`);
+Enter in the box ends the typing without playing the song chosen in the list. Ctrl/Cmd+F gives the page's box the
+keyboard with its text chosen, and on a page without a box the sidebar's search as before. Each page's text is kept
+in a map keyed by the page (`PageSearch::texts`, `Page` is `Hash`) until the app closes, so an album's, a genre's
+or a folder's page each has its own. What a box keeps is worked out only when the list, the library, the language or
+the words change (`filter_songs()`, `filter_items()`, with the songs' folded fields kept per library), never in
+every frame: with 5,000 invented songs (`profile_big_library`) the frame after a key on All Songs takes about 16 ms
+the first time (every song folded once) and under 1 ms after that, and scrolling a narrowed page costs what it cost
+before. Rust: `rust/crates/gui/src/pagesearch.rs` (`PageSearch`, `has_box()`, `of_count()`, `page_search_box()`,
+`search_row()`, `search_title()`, `filter_songs()`, `filter_items()`, `filter_albums()`, `filter_groups()`,
+`page_songs_shown()`, `esc_clears_page_search()`, `nothing_matches()`), used by `pages.rs`, `library_pages.rs`,
+`tabs.rs`, `moodpages.rs`, `foryou.rs` and `leaderboard.rs`. Japanese `i18n/ja/84-page-search-2.6.json`. Tests:
+`textmatch::tests` and `pagesearch::tests::page_search_26_narrows_each_page_counts_clears_and_plays_what_is_shown`
+(1024 × 768, English and Japanese).
 
 ### 2. Search finds artists, their albums, the songs they are featured on, and parts of titles
 
@@ -2244,6 +2483,28 @@ Settings → About gets Show Log… (a window that shows the log as it grows, li
 the last errors), so the user can paste it into an issue. Error messages in the app (1z, the lyrics and fix windows,
 the Quality Check page) link to their entry. The command-line tool keeps printing to the terminal and gains
 `--log FILE`. In both apps, with the same file format, and tests that a failure is logged with its whole text.
+
+Settled while building (for 2.6, 2026-12-03): the log is a core module in both versions (`realhires/applog.py`,
+`rust/crates/core/src/applog.rs`), checked by `python_applog.json` (`rust/tools/gen_applog_vectors.py`), so both write
+and read the same lines. An entry is `2026-12-02 23:46:43.123 ERROR   playback: <text>`: local time with milliseconds,
+the level (ERROR, WARNING or INFO) padded to seven characters, a short lower-case source (`playback`, `scan`, `fix`,
+`moods`, `loudness`, `lyrics`, `musicbrainz`, `coverart`, `location`, `vst`, `thread`, `app`), and the text's further
+lines indented by four spaces, so FFmpeg's whole output stays with its entry; the files are `logs/YYYY-MM-DD.log`
+(`$REALHIRES_LOGS` for tests), and only files named so are ever removed. Before anything is written, values after the
+names of keys, tokens, passwords, sessions, signatures and cookies, the Authorization header line, the word after
+"Bearer" and the user part of an address are replaced by `[hidden]`; texts above 65,536 characters keep their start
+and end. The apps start the log in their `main()` (so tests that make the app themselves write nothing unless they ask
+for it), with an INFO entry of the version, the system, FFmpeg (its first `-version` line and its path) and the
+sound output setting; each failure point got one call where the error was already caught: the engines' decode and
+start failures and a DSP chain FFmpeg refused, a scan result that is ERROR (logged where the results arrive, since the
+Python workers are other processes), Fix's FFmpeg and file errors, a mood analysis and a loudness measurement that
+failed, each request of the four network clients that fails (and each retry, as a warning), every VST check
+(passed: INFO, refused: WARNING), threads that stop (Python `threading.excepthook` and Tk's callback errors, Rust's
+panic hook). The Show Log window reads the files themselves every half second (`Follower`), so it shows what both
+apps write, keeps the last 2,000 entries and the level filter starts at Everything; Copy copies the entries shown;
+Copy Diagnostic Information adds the log folder and the last ten errors and the button says "Copied" for a moment.
+The three buttons are under About in Settings' section list. Linking error messages to their entries (the lyrics
+and fix windows, the Quality Check page and 1z's playback errors) is left for item 1z, which builds those messages.
 
 ### 13. Likes, playlists and history travel with a library on a USB drive
 

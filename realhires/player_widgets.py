@@ -9,6 +9,7 @@ from __future__ import annotations
 import base64
 import collections
 import queue
+import sys
 import threading
 import time
 import tkinter as tk
@@ -122,8 +123,10 @@ class SongList(tk.Frame):
                  label_of: Optional[Callable[[Any], Optional[str]]] = None,
                  cell_color: Optional[Callable[[Any, str], Optional[str]]] = None,
                  special: Optional[Callable[[Any], bool]] = None,
-                 draw_special: Optional[Callable[..., None]] = None):
+                 draw_special: Optional[Callable[..., None]] = None,
+                 on_delete: Optional[Callable[[int], None]] = None):
         super().__init__(master, bd=0, highlightthickness=0)
+        self.on_delete = on_delete  # 2.6 (1ab): the Delete key on the row chosen (Delete Song…)
         self.special, self.draw_special = special, draw_special  # 2.4: rows drawn as links
         self._special_click: Optional[int] = None  # the event time of the last click on one
         self.on_context, self.is_dim, self.tip_value = on_context, is_dim, tip_value
@@ -177,6 +180,9 @@ class SongList(tk.Frame):
         c.bind("<ButtonRelease-1>", self._drag_end)
         c.bind("<Return>", lambda e: self._activate(self.selected))
         c.bind("<KP_Enter>", lambda e: self._activate(self.selected))
+        c.bind("<Delete>", self._delete_key)
+        if sys.platform == "darwin":  # the key labelled "delete" there
+            c.bind("<BackSpace>", self._delete_key)
         c.bind("<Up>", lambda e: self._move(-1))
         c.bind("<Down>", lambda e: self._move(1))
         c.bind("<Prior>", lambda e: self._move(-self._page_rows()))
@@ -446,6 +452,16 @@ class SongList(tk.Frame):
         col = self._column_at(e.x)
         if i is not None and not (col is not None and col.kind == "heart"):
             self._activate(i)
+
+    def _delete_key(self, e=None) -> Optional[str]:
+        """The Delete key: `on_delete` for the row chosen (never a special row)."""
+        i = self.selected
+        if self.on_delete is None or i is None or not 0 <= i < len(self.rows):
+            return None
+        if self.special is not None and self.special(self.rows[i]):
+            return "break"
+        self.on_delete(i)
+        return "break"
 
     def _activate(self, i: Optional[int]) -> None:
         if i is not None and self.on_activate is not None and 0 <= i < len(self.rows):

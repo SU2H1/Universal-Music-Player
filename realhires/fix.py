@@ -43,7 +43,7 @@ from typing import Callable, Dict, List, Optional, Tuple
 
 import numpy as np
 
-from . import embed
+from . import applog, embed
 from .analysis import detection_params
 from .probe import _no_window, iter_pcm, tool
 from .verdict import ERROR, FAKE, FAKE_LOSSLESS, LOSSY, FileResult, analyze_file, fmt_rate
@@ -698,6 +698,8 @@ def _convert(plan: FixPlan, output: str) -> Tuple[bool, str, str]:
                           encoding="utf-8", errors="replace", **_no_window())
     if proc.returncode != 0 or os.path.getsize(output) == 0:
         msg = (proc.stderr or "").strip().splitlines()
+        applog.error("fix", f"{plan.source} could not be converted: FFmpeg failed (exit code {proc.returncode}):\n"
+                            f"{proc.stderr or ''}")
         return False, (msg[-1] if msg else f"exit {proc.returncode}"), ""
     return True, "", ""
 
@@ -844,6 +846,7 @@ def run_fix(plan: FixPlan, cfg=None) -> FixOutcome:
                                    dir=out_dir)
         os.close(fd)
     except OSError as exc:
+        applog.error("fix", f"{plan.source}: cannot write to {out_dir}: {exc}")
         return FixOutcome(plan, False, f"Cannot write to {out_dir}: {exc}")
     try:
         ok, err, how = _convert(plan, tmp)
@@ -897,6 +900,7 @@ def run_fix(plan: FixPlan, cfg=None) -> FixOutcome:
             msg += f" Re-check: {new.verdict} – {new.summary}"
         return FixOutcome(plan, True, msg, output, new, before, after, how)
     except OSError as exc:
+        applog.error("fix", f"{plan.source}: could not save the fixed file: {exc}")
         return FixOutcome(plan, False, f"Could not save the fixed file: {exc}")
     finally:
         if tmp and os.path.exists(tmp):

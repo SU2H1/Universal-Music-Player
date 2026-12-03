@@ -889,8 +889,10 @@ mod tests {
         assert!(p.jacket.frames > frames, "no frame of the turn was drawn");
         assert!(seen.windows(2).all(|w| w[0] <= w[1]), "first the cover, then its back: {seen:?}");
         if seen.len() >= 6 {
-            // (a machine that drew this many frames saw the jacket get narrow on the way)
-            assert!(narrow < 0.9 && seen.contains(&true) && seen.contains(&false), "{narrow} {seen:?}");
+            // (a machine that drew this many frames saw the jacket get narrow on the way; whether one of them
+            // caught the back mid-turn depends on the runner's timing (macOS arm64 drew nine, all on the
+            // front), so the side it ends on is checked by the state below instead)
+            assert!(narrow < 0.9 && seen.contains(&false), "{narrow} {seen:?}");
         }
         frame(&ctx, &mut p, vec![]);
         assert_eq!((p.jacket.shows, p.jacket.painted), ("songs", Some(cover)));

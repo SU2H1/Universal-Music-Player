@@ -278,6 +278,11 @@ def loaded():
 def stats_page():
     # ---- 2. Your Stats: plays of three songs, all time
     now = time.time()
+    # the plays span 70 minutes and the day list expects them on one day, so in the first
+    # hours after local midnight they go on the evening before (2.6: the Rust twin of this
+    # test failed on the macOS arm64 runner at 00:17)
+    if time.localtime(now).tm_hour < 2:
+        now -= 3 * 3600
     for i, (title, secs) in enumerate([("First Light", 60), ("First Light", 60), ("First Light", 60),
                                        ("First Light", 60), ("Porch Lamp", 60), ("Porch Lamp", 60),
                                        ("Taxi Lights", 40)]):

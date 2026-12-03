@@ -20,9 +20,9 @@ use realhires::places::{self, GeoClient, Place, PlaceCache, PlaceRow};
 use realhires::settings::Settings;
 use realhires::{n_, tr};
 
-use crate::icons::{self, Icon};
+use crate::icons::Icon;
 use crate::look::{self, Palette};
-use crate::pages::elided;
+use crate::pages::{elided, pill};
 use crate::player::{plural, ConfirmAction, Page, Player};
 
 /// A place's row on Your Stats, and a place's line in the day list.
@@ -405,18 +405,6 @@ impl Player {
         let played: HashMap<String, f64> = songs.iter().map(|s| (s.path.clone(), s.last)).collect();
         self.song_table_ex(ui, pal, &list, &name, false, Some(&played));
     }
-}
-
-/// A filled accent button with an icon (Play, Shuffle), as the other pages draw them.
-fn pill(ui: &mut Ui, pal: &Palette, icon: Icon, label: &str) -> egui::Response {
-    let font = look::title(13.0);
-    let w = ui.ctx().fonts_mut(|f| f.layout_no_wrap(label.to_string(), font.clone(), Color32::WHITE).size().x) + 46.0;
-    let (rect, resp) = ui.allocate_exact_size(vec2(w.max(110.0), 32.0), Sense::click());
-    let fill = if resp.hovered() { pal.accent.gamma_multiply(0.85) } else { pal.accent };
-    ui.painter().rect_filled(rect, CornerRadius::same(8), fill);
-    icons::paint(ui.painter(), Rect::from_center_size(pos2(rect.left() + 22.0, rect.center().y), vec2(18.0, 18.0)), icon, Color32::WHITE);
-    ui.painter().text(pos2(rect.left() + 36.0, rect.center().y), Align2::LEFT_CENTER, label, font, Color32::WHITE);
-    resp
 }
 
 /// The page title of a place's page (a name for `Page::title()`).

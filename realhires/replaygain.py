@@ -462,7 +462,9 @@ def measure(path: str, duration: float = 0.0, channels: int = 2) -> Measured:
     got = parse_measurement(log) if proc.returncode == 0 else None
     if got is None:
         last = [ln for ln in log.strip().splitlines() if ln.strip()]
-        raise MeasureError(f"The song could not be measured: {last[-1].strip() if last else 'no result'}")
+        exc = MeasureError(f"The song could not be measured: {last[-1].strip() if last else 'no result'}")
+        exc.output = log  # (the whole of FFmpeg's output, for the log: run_measurement())
+        raise exc
     return Measured(got[0], got[1], round2(max(0.0, float(duration or 0.0))))
 
 
@@ -562,7 +564,10 @@ def run_measurement(tracks: Sequence, store: LoudnessStore, stop: Optional[threa
                 m = measure_song(t.path, float(t.duration or 0.0), int(getattr(t, "channels", 2) or 2))
                 store.put(t.path, t.size, t.mtime_ns, m)
                 done += 1
-        except Exception:  # noqa: BLE001 - MeasureError, sqlite3.Error…: one bad file never stops the job
+        except Exception as exc:  # noqa: BLE001 - MeasureError, sqlite3.Error…: one bad file never stops the job
+            from . import applog
+
+            applog.failure("loudness", f"{t.path} could not be measured", exc)
             m = None
             failed += 1
         if progress is not None:
