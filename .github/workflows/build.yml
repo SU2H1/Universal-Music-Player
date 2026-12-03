@@ -1,22 +1,23 @@
 name: Test, build and release
 
-# * Every push / pull request: run the test suite and build all packages
+# * Every push / pull request: run the tests and build all packages
 #   (downloadable from the run's "Artifacts" section).
-# * Pushing a tag such as v1.2.0, or pushing to main with a __version__ that
-#   has not been released yet: additionally publish a GitHub Release with the
-#   packages as soon as all ten package jobs have passed (release job), and
-#   then scan the published files with VirusTotal, Kaspersky and Hybrid
-#   Analysis, which writes the "Antivirus scan results" section into the
-#   release notes (av-scan job).  Release first, scan after: the user's rule
-#   since 2026-11-25 ("From now on release then av").
+# * Pushing a tag such as v1.2.0, or pushing to main with a version
+#   (rust/Cargo.toml, [workspace.package]) that has not been released yet:
+#   additionally publish a GitHub Release with the packages as soon as all five
+#   package jobs have passed (release job), and then scan the published files
+#   with VirusTotal, Kaspersky and Hybrid Analysis, which writes the "Antivirus
+#   scan results" section into the release notes (av-scan job).  Release first,
+#   scan after: the user's rule since 2026-11-25 ("From now on release then av").
 # * Run workflow (workflow_dispatch) with "av_scan": build and scan without
 #   publishing, to try the scan on a branch (av-scan-try job).
 #
-# The Python jobs run packaging/ci_build.sh, which fetches FFmpeg, runs pytest
-# with it, builds with PyInstaller, checks OS/CPU compatibility of every bundled
-# binary (packaging/check_compat.py), smoke-tests the frozen CLI and packages.
-# The rust-* jobs do the same for the Rust version with packaging/rust_build.sh
-# (which also compares it with the Python version).  A release carries both.
+# The package jobs run packaging/build.sh, which fetches FFmpeg, builds the
+# app and the command-line tool from rust/, runs cargo test (the detection
+# tests and the desktop app's headless tests included), checks OS/CPU
+# compatibility of every binary (packaging/check_compat.py), smoke-tests the CLI
+# and packages.  Since 2026-12-03 the app is built from Rust only; the Python
+# version (realhires/) is frozen at 2.5.1 and no longer built or released.
 on:
   push:
     branches: ["**"]
@@ -33,6 +34,22 @@ permissions:
   contents: write   # needed by the release job to create the release
 
 jobs:
+  # The build and release scripts' own tests (Python, standard library and NumPy).
+  tools:
+    name: Build tools
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - run: python -m pip install --upgrade pip numpy pytest
+      - run: python -m pytest -q -p no:cacheprovider tests/test_av_scan.py tests/test_fetch_ffmpeg.py
+      - name: The translation catalog is built from i18n/ja
+        run: |
+          python tools/i18n_keys.py --merge
+          git diff --exit-code assets/lang/ja.json
+
   windows:
     name: UniversalMusicPlayer-windows-x64
     runs-on: windows-latest
@@ -41,19 +58,15 @@ jobs:
       - uses: actions/setup-python@v6
         with:
           python-version: "3.12"
-      - run: python -m pip install --upgrade pip numpy pillow pytest miniaudio
-      # Compile PyInstaller's launcher here instead of using the prebuilt one from the
-      # wheel: that one is shared by every PyInstaller program, malware included, so
-      # antivirus engines flag it.  packaging/check_windows.py logs the launcher hash.
-      - name: Install PyInstaller with a locally compiled launcher
-        env:
-          PYINSTALLER_COMPILE_BOOTLOADER: "1"
-        run: python -m pip install --no-binary pyinstaller pyinstaller
+      - run: python -m pip install --upgrade pip numpy
+      - name: Install Rust
+        shell: bash
+        run: bash packaging/install_rust.sh
       - name: Build, test and package
         shell: bash
         env:
           ASSET: UniversalMusicPlayer-windows-x64
-        run: bash packaging/ci_build.sh
+        run: bash packaging/build.sh
       - uses: actions/upload-artifact@v5
         with:
           name: UniversalMusicPlayer-windows-x64
@@ -69,44 +82,23 @@ jobs:
           - arch: arm64          # Apple Silicon (M1 and later)
             runner: macos-latest
             macos_min: "12.0"    # bundled FFmpeg (martin-riedl.de) needs 12
-            numpy_platform: macosx_11_0_arm64
           - arch: x86_64         # Intel Macs
             runner: macos-15-intel
             macos_min: "10.15"
-            numpy_platform: macosx_10_15_x86_64
     runs-on: ${{ matrix.runner }}
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-python@v6
         with:
           python-version: "3.12"
-      - name: Install build dependencies
-        run: |
-          python -m pip install --upgrade pip pyinstaller pillow pytest miniaudio
-          # pip would pick the NumPy wheel built for the runner's own (new) macOS;
-          # take the one built for the oldest macOS we support instead.
-          python -m pip download numpy --only-binary=:all: --no-deps -d wheels \
-            --platform "${{ matrix.numpy_platform }}" --python-version 3.12 \
-            --implementation cp --abi cp312
-          python -m pip install wheels/numpy-*.whl
+      - run: python -m pip install --upgrade pip numpy
+      - name: Install Rust
+        run: bash packaging/install_rust.sh >> "$GITHUB_PATH"
       - name: Build, test and package
         env:
           ASSET: UniversalMusicPlayer-macos-${{ matrix.arch }}
           MACOS_MIN: ${{ matrix.macos_min }}
-        run: bash packaging/ci_build.sh
-      - name: Crash reports
-        # A test that ends with a crash (SIGSEGV in Tk) leaves only a Python stack in the log;
-        # macOS writes the native one here, which names the failing C function.
-        if: failure()
-        run: |
-          shopt -s nullglob
-          sleep 20  # ReportCrash writes the report a little after the crash
-          for f in ~/Library/Logs/DiagnosticReports/*.ips ~/Library/Logs/DiagnosticReports/*.crash \
-                   /Library/Logs/DiagnosticReports/*.ips /Library/Logs/DiagnosticReports/*.crash; do
-            echo "===== $f"
-            head -c 200000 "$f"
-            echo
-          done
+        run: bash packaging/build.sh
       - uses: actions/upload-artifact@v5
         with:
           name: UniversalMusicPlayer-macos-${{ matrix.arch }}
@@ -130,113 +122,24 @@ jobs:
     steps:
       - uses: actions/checkout@v5
       - name: Install build dependencies
-        run: bash packaging/linux/setup_almalinux8.sh
+        run: |
+          bash packaging/linux/setup_almalinux8.sh
+          bash packaging/install_rust.sh >> "$GITHUB_PATH"
       - name: Build, test and package
         env:
           ASSET: UniversalMusicPlayer-linux-${{ matrix.arch }}
           PYTHON: /opt/venv/bin/python
           MAX_GLIBC: "2.28"
-        run: bash packaging/ci_build.sh
+        run: bash packaging/build.sh
       - uses: actions/upload-artifact@v5
         with:
           name: UniversalMusicPlayer-linux-${{ matrix.arch }}
           path: out/*
           if-no-files-found: error
 
-  # The Rust version (rust/): packaging/rust_build.sh builds it, runs its tests
-  # and the comparison with the Python version (tests/test_rust_parity.py),
-  # checks OS/CPU compatibility, smoke-tests the CLI with the bundled FFmpeg and
-  # packages it as UniversalMusicPlayer-Rust-<version>-<platform>.
-  rust-windows:
-    name: UniversalMusicPlayer-Rust-windows-x64
-    runs-on: windows-latest
-    steps:
-      - uses: actions/checkout@v5
-      - uses: actions/setup-python@v6
-        with:
-          python-version: "3.12"
-      - run: python -m pip install --upgrade pip numpy pytest
-      - name: Install Rust
-        shell: bash
-        run: bash packaging/install_rust.sh
-      - name: Build, test and package
-        shell: bash
-        env:
-          ASSET: UniversalMusicPlayer-Rust-windows-x64
-        run: bash packaging/rust_build.sh
-      - uses: actions/upload-artifact@v5
-        with:
-          name: UniversalMusicPlayer-Rust-windows-x64
-          path: out/*
-          if-no-files-found: error
-
-  rust-macos:
-    name: UniversalMusicPlayer-Rust-macos-${{ matrix.arch }}
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - arch: arm64
-            runner: macos-latest
-            macos_min: "12.0"    # bundled FFmpeg (martin-riedl.de) needs 12
-          - arch: x86_64
-            runner: macos-15-intel
-            macos_min: "10.15"
-    runs-on: ${{ matrix.runner }}
-    steps:
-      - uses: actions/checkout@v5
-      - uses: actions/setup-python@v6
-        with:
-          python-version: "3.12"
-      - run: python -m pip install --upgrade pip numpy pytest
-      - name: Install Rust
-        run: bash packaging/install_rust.sh >> "$GITHUB_PATH"
-      - name: Build, test and package
-        env:
-          ASSET: UniversalMusicPlayer-Rust-macos-${{ matrix.arch }}
-          MACOS_MIN: ${{ matrix.macos_min }}
-        run: bash packaging/rust_build.sh
-      - uses: actions/upload-artifact@v5
-        with:
-          name: UniversalMusicPlayer-Rust-macos-${{ matrix.arch }}
-          path: out/*
-          if-no-files-found: error
-
-  rust-linux:
-    name: UniversalMusicPlayer-Rust-linux-${{ matrix.arch }}
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - arch: x64
-            runner: ubuntu-24.04
-          - arch: arm64
-            runner: ubuntu-24.04-arm
-    runs-on: ${{ matrix.runner }}
-    # glibc 2.28, like the Python packages; check_compat.py enforces it.
-    container: almalinux:8
-    steps:
-      - uses: actions/checkout@v5
-      - name: Install build dependencies
-        run: |
-          bash packaging/linux/setup_almalinux8.sh
-          dnf -y -q install gcc curl alsa-lib-devel pkgconf-pkg-config
-          bash packaging/install_rust.sh >> "$GITHUB_PATH"
-      - name: Build, test and package
-        env:
-          ASSET: UniversalMusicPlayer-Rust-linux-${{ matrix.arch }}
-          PYTHON: /opt/venv/bin/python
-          MAX_GLIBC: "2.28"
-        run: bash packaging/rust_build.sh
-      - uses: actions/upload-artifact@v5
-        with:
-          name: UniversalMusicPlayer-Rust-linux-${{ matrix.arch }}
-          path: out/*
-          if-no-files-found: error
-
   # Decides whether this run publishes a release: when either
-  #  * a tag vX.Y.Z is pushed (it must match realhires/__init__.py), or
-  #  * main receives a commit whose __version__ has no release yet
+  #  * a tag vX.Y.Z is pushed (it must match rust/Cargo.toml's version), or
+  #  * main receives a commit whose version has no release yet
   #    (so merging a version bump into main releases it automatically).
   prepare:
     runs-on: ubuntu-latest
@@ -250,12 +153,12 @@ jobs:
         id: tag
         shell: bash
         run: |
-          VERSION=$(python3 -c "import re; print(re.search(r'__version__ = \"([^\"]+)\"', open('realhires/__init__.py').read()).group(1))")
+          VERSION=$(sed -n '/^\[workspace.package\]/,/^\[/s/^version = "\(.*\)"/\1/p' rust/Cargo.toml)
           TAG="v$VERSION"
           PUBLISH=false
           if [ "$GITHUB_EVENT_NAME" = push ] && [[ "$GITHUB_REF" == refs/tags/v* ]]; then
             if [ "$GITHUB_REF_NAME" != "$TAG" ]; then
-              echo "::error::Tag $GITHUB_REF_NAME does not match __version__ $VERSION"; exit 1
+              echo "::error::Tag $GITHUB_REF_NAME does not match the version $VERSION of rust/Cargo.toml"; exit 1
             fi
             PUBLISH=true
           elif [ "$GITHUB_EVENT_NAME" = push ] && [ "$GITHUB_REF" = refs/heads/main ]; then
@@ -273,9 +176,9 @@ jobs:
           echo "Release tag: $TAG, publish: $PUBLISH, antivirus scan: $SCAN"
 
   # Release first (the user's rule since 2026-11-25): publish as soon as the
-  # ten package jobs have passed, with RELEASE_NOTES.md as the notes.
+  # five package jobs (and the build tools' tests) have passed, with RELEASE_NOTES.md as the notes.
   release:
-    needs: [prepare, windows, macos, linux, rust-windows, rust-macos, rust-linux]
+    needs: [prepare, tools, windows, macos, linux]
     if: needs.prepare.outputs.publish == 'true'
     runs-on: ubuntu-latest
     steps:
@@ -319,7 +222,7 @@ jobs:
   # Run workflow with "av_scan" (nothing published): the scan of this run's
   # packages, which writes the notes as an artifact.
   av-scan-try:
-    needs: [prepare, windows, macos, linux, rust-windows, rust-macos, rust-linux]
+    needs: [prepare, tools, windows, macos, linux]
     if: needs.prepare.outputs.scan == 'true' && needs.prepare.outputs.publish != 'true'
     uses: ./.github/workflows/av-scan.yml
     with:

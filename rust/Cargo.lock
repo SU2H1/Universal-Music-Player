@@ -3124,6 +3124,7 @@ dependencies = [
  "clap",
  "ctrlc",
  "image",
+ "realfft",
  "realhires-core",
  "winresource",
 ]

@@ -11,19 +11,16 @@ to know it is done. The checklist the user follows is issue #13; the spec lives 
 
 - **One item per run.** Read its section of `docs/player-spec.md` in full, and the "Settled while building"
   paragraphs of earlier versions it builds on. Read `CLAUDE.md` first: its standing instructions hold for every
-  run (keep README.md and CLAUDE.md current, keep the Rust port equal to the Python version, Japanese for every
-  new text, parity vectors for shared maths and data, tests that also hold at 1024 × 768).
-- **Both apps.** Every item is built in the Python/Tk app (`realhires/player_*.py`) and the Rust/egui app
-  (`rust/crates/gui/src/`), with shared logic in the cores (`realhires/*.py`, `rust/crates/core/src/*.rs`) and
-  vectors from `rust/tools/gen_*_vectors.py` when the cores change. The only exception is the Android version (9),
-  which is Rust only.
+  run (keep README.md and CLAUDE.md current, Rust only, Japanese for every
+  new text, tests that also hold at 1024 × 768).
+- **Rust only (since 2026-12-03).** Every item is built in the Rust/egui app (`rust/crates/gui/src/`), with shared
+  logic in the core (`rust/crates/core/src/*.rs`). The Python/Tk app in `realhires/` is frozen at 2.5.1 and gets no
+  new features; the `python_*.json` vectors are fixed reference files.
 - **Texts.** Write every new text in English through `tr()` / `tr!()`, add its Japanese to a new
-  `i18n/ja/8x-<part>-2.6.json`, then `python3 tests/i18n_keys.py --merge` and
-  `python3 rust/tools/gen_i18n_vectors.py`. `i18n/GLOSSARY.md` holds the wording.
+  `i18n/ja/8x-<part>-2.6.json`, then `python3 tools/i18n_keys.py --merge`. `i18n/GLOSSARY.md` holds the wording.
 - **Tests to run before pushing** (on the Actions runner everything below is installed by the workflow):
-  `xvfb-run -a -s "-screen 0 1600x1000x24" python -m pytest -q -p no:cacheprovider tests` (about 6 minutes),
-  `cd rust && cargo build --release && cargo test --release` (the first build takes a while), and for layout
-  checks also `-s "-screen 0 1024x768x24"`. Never skip, disable or loosen a test to get green.
+  `cd rust && cargo build --release && cargo test --release` (the first build takes a while); the Python tests in
+  `tests/` belong to the frozen Python version and are no longer run. Never skip, disable or loosen a test to get green.
 - **Docs and changelog.** Update the item in `docs/player-spec.md` with a "Settled while building" paragraph,
   README.md (user-facing) and CLAUDE.md (layout rows, gotchas, changelog line) in the same commit.
 - **Do not** bump the version, publish a release, merge a pull request or delete anything the user has not asked
@@ -79,7 +76,8 @@ day), L (several days), XL (a project of its own).
 
 ## Where the code is, item by item
 
-Paths are relative to the repository. "Tk" is the Python app, "egui" the Rust app.
+Paths are relative to the repository. "egui" is the Rust app, where the work happens; the "Tk" paths name the frozen
+Python app, which is only read to see how a feature was built there.
 
 - **1 Jacket outline**: Tk `realhires/player_jacket.py` (`Jacket`, `_draw_songs`), egui
   `rust/crates/gui/src/jacket.rs`; core `realhires/jacket.py` / `rust/crates/core/src/jacket.rs`

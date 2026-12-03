@@ -3614,7 +3614,7 @@ def scanner_main(argv=None) -> int:
     root.title(tr("Real-Hi-Res {version} — fake hi-res & fake lossless detector", version=__version__))
     root.geometry("1280x820")
     root.minsize(900, 600)
-    icon = os.path.join(os.path.dirname(os.path.abspath(__file__)), "assets", "icon.png")
+    icon = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "assets", "icon.png")
     try:
         root.iconphoto(True, tk.PhotoImage(file=icon))
     except (tk.TclError, OSError):

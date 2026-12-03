@@ -4,7 +4,7 @@ a few small Canvas widgets (icon buttons, sliders, tooltips).
 Icons are drawn as shapes on a Canvas, never as emoji or rare Unicode symbols,
 which several Linux fonts cannot show.  The fonts follow docs/player-spec.md:
 on macOS the system font (SF Pro), on Windows and Linux the bundled Inter
-(realhires/assets/fonts/InterVariable.ttf, SIL Open Font License), loaded for
+(assets/fonts/InterVariable.ttf, SIL Open Font License), loaded for
 this program only; Settings → Appearance → Font overrides both.
 """
 
@@ -23,7 +23,7 @@ from .i18n import N_
 from .themes import luminance, mix  # noqa: F401  (the colour maths is shared with the core, 2.3)
 from .probe import external_env
 
-FONT_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "assets", "fonts", "InterVariable.ttf")
+FONT_FILE = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "assets", "fonts", "InterVariable.ttf")
 DEFAULT_FONT_LABEL = N_("SF Pro (macOS) / Inter")  # shown as tr(DEFAULT_FONT_LABEL)
 
 def palette(theme: dict) -> Dict[str, str]:
