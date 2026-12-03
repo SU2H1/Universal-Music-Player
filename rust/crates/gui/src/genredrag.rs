@@ -13,7 +13,9 @@
 //! all of them chosen and the target's name filled in; letting go anywhere else,
 //! or Esc, does nothing.  Near the grid's top or bottom edge (`EDGE` pixels) the
 //! grid scrolls along, and the wheel scrolls it as always.  A press that never
-//! becomes a drag is the click it always was.
+//! becomes a drag is the click it always was.  2.6 (1t): the folder card of the songs
+//! without a genre, last on the page, can be dragged onto a genre (its songs get that
+//! genre, as with its Merge into…) but takes no genres itself.
 
 use egui::{pos2, vec2, Color32, CornerRadius, Rect, Stroke, Ui};
 
@@ -59,6 +61,8 @@ pub struct GenreDrag {
     cancelled: bool,
     /// the album covers of the source card (indices into the library's albums)
     albums: Vec<usize>,
+    /// the source card is the folder of the songs without a genre (2.6, 1t): so is the ghost
+    folder: bool,
     /// where the cards were drawn in the last frame: the name, the whole card, the cover as drawn
     pub cards: Vec<(String, Rect, Rect)>,
     /// where the ghost was drawn in the last frame, and the number on its badge (0: no badge)
@@ -84,6 +88,7 @@ impl Default for GenreDrag {
             target: None,
             cancelled: false,
             albums: vec![],
+            folder: false,
             cards: vec![],
             ghost: None,
             view: Rect::NOTHING,
@@ -132,13 +137,18 @@ impl Player {
                     };
                     d.source = name.to_string();
                     d.albums = albums.to_vec();
+                    d.folder = crate::player::is_folder_group("genres", name);
                 }
             }
         }
         // (after Esc the press still is no click: nothing happens until the button is let go)
         let busy = d.dragging() || d.cancelled;
         let dragged = busy && d.names.iter().any(|n| n == name);
-        let target = d.dragging() && !dragged && at.is_some_and(|p| resp.rect.contains(p) && ui.clip_rect().contains(p));
+        // 2.6 (1t): the folder of the songs without a genre takes no genres (a genre cannot
+        // become "no genre"); dragged onto a genre it gives its songs that genre, as its
+        // Merge into… does
+        let takes = !crate::player::is_folder_group("genres", name);
+        let target = d.dragging() && !dragged && takes && at.is_some_and(|p| resp.rect.contains(p) && ui.clip_rect().contains(p));
         if target {
             d.target = Some(name.to_string());
         }
@@ -179,7 +189,14 @@ impl Player {
             let layer = egui::LayerId::new(egui::Order::Tooltip, egui::Id::unique("genre-drag-ghost"));
             let painter = ui.ctx().layer_painter(layer);
             let albums = self.genre_drag.albums.clone();
-            self.ghost_mosaic(&painter, rect, &albums, pal);
+            if self.genre_drag.folder {
+                // the folder of the songs without a genre (2.6, 1t), translucent
+                painter.rect_filled(rect, CornerRadius::same(8), pal.placeholder.gamma_multiply(GHOST_ALPHA));
+                let icon = Rect::from_center_size(rect.center(), rect.size() * 0.4);
+                crate::icons::paint(&painter, icon, crate::icons::Icon::Folder, pal.accent.gamma_multiply(GHOST_ALPHA));
+            } else {
+                self.ghost_mosaic(&painter, rect, &albums, pal);
+            }
             painter.rect_stroke(rect, CornerRadius::same(8), Stroke::new(2.0, pal.accent.gamma_multiply(0.9)), egui::StrokeKind::Outside);
             let n = self.genre_drag.names.len();
             if n > 1 {

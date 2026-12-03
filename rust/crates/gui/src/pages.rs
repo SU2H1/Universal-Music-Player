@@ -25,9 +25,22 @@ pub fn elided(ui: &Ui, text: &str, font: FontId, color: Color32, width: f32) -> 
     ui.ctx().fonts_mut(|f| f.layout_job(job))
 }
 
+/// Now Playing's Watch Music Video beside the title (2.6, 1q): the button's size, and the
+/// gap between the title and it.
+pub const VIDEO_BUTTON: f32 = 26.0;
+pub const VIDEO_GAP: f32 = 8.0;
+
 fn page_title(ui: &mut Ui, pal: &Palette, text: &str) {
     ui.label(RichText::new(text).font(look::title(28.0)).color(pal.text));
     ui.add_space(12.0);
+}
+
+/// The picture of the folder card of the songs without a composer (genre) at the end of
+/// their page (2.6, 1t): a folder in the accent colour, as the Folders page draws its
+/// folders, on the theme's "Missing cover" colour.
+pub(crate) fn folder_cover(p: &egui::Painter, rect: Rect, pal: &Palette) {
+    p.rect_filled(rect, CornerRadius::same(8), pal.placeholder);
+    icons::paint(p, Rect::from_center_size(rect.center(), rect.size() * 0.4), Icon::Folder, pal.accent);
 }
 
 /// The smallest width of the wide pill buttons (Play, Shuffle, New Playlist…).
@@ -141,6 +154,17 @@ pub fn artist_line(ui: &Ui, font: FontId, color: Color32, artists: &[String], al
             (room / 2.0, room / 2.0)
         }
     };
+    let mut out = artist_pieces(ui, font.clone(), color, artists, a_room);
+    out.push((galley(sep), None));
+    out.push((elided(ui, album, font, color, b_room + 0.5), album_link.then_some(Link::Album)));
+    out
+}
+
+/// "Artist, Artist" in pieces, each artist its own link and the commas plain, cut with "…"
+/// to fit `a_room` (the artist part of `artist_line()`; 2.6, 1b: also the jacket's back).
+pub fn artist_pieces(ui: &Ui, font: FontId, color: Color32, artists: &[String], a_room: f32) -> Vec<(Arc<Galley>, Option<Link>)> {
+    let shown_names: Vec<String> = artists.iter().map(|a| tr_name(a).to_string()).collect();
+    let galley = |t: &str| ui.ctx().fonts_mut(|f| f.layout_no_wrap(t.to_string(), font.clone(), color));
     // a name with no room left is dropped with its ", ", and the name before it ends with "…"
     // ("June Harbor… — Album", never "June Harbor,  — Album"), as in the Python app
     let mut out: Vec<(Arc<Galley>, Option<Link>)> = vec![];
@@ -176,8 +200,6 @@ pub fn artist_line(ui: &Ui, font: FontId, color: Color32, artists: &[String], al
         }
         break;
     }
-    out.push((galley(sep), None));
-    out.push((elided(ui, album, font, color, b_room + 0.5), album_link.then_some(Link::Album)));
     out
 }
 
@@ -201,8 +223,7 @@ pub fn paint_links(ui: &Ui, painter: &egui::Painter, pieces: Vec<(Arc<Galley>, O
         let Some(link) = link else { continue };
         let resp = ui.interact(r, id.with(i), Sense::click());
         if resp.hovered() {
-            painter.line_segment([pos2(r.left(), r.bottom() - 1.0), pos2(r.right(), r.bottom() - 1.0)], Stroke::new(1.0, color));
-            ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+            link_hover(ui, painter, r, color);
         }
         if resp.clicked() {
             clicked = Some(link.clone());
@@ -210,6 +231,13 @@ pub fn paint_links(ui: &Ui, painter: &egui::Painter, pieces: Vec<(Arc<Galley>, O
         rects.push((r, link));
     }
     (rects, clicked)
+}
+
+/// A name under the pointer that is a link: underlined in its own colour, with the hand
+/// pointer (the look of `paint_links()`; 2.6, 1b: shared with the jacket's back).
+pub fn link_hover(ui: &Ui, painter: &egui::Painter, r: Rect, color: Color32) {
+    painter.line_segment([pos2(r.left(), r.bottom() - 1.0), pos2(r.right(), r.bottom() - 1.0)], Stroke::new(1.0, color));
+    ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
 }
 
 /// Details' format line: "FLAC · 24-bit/96 kHz · 2,304 kbps" (lossy: "MP3 · 44.1 kHz · 320
@@ -806,6 +834,7 @@ impl Player {
             self.get_lyrics(vec![path.to_string()]);
             ui.close();
         }
+        self.music_video_item(ui, path); // 2.6 (1q): a YouTube search in the browser
         if ui.add_enabled(self.edit_info.is_none(), egui::Button::new(tr!("Properties…"))).clicked() {
             self.edit_song_info(path);
             ui.close();
@@ -1204,6 +1233,7 @@ impl Player {
             }
         });
         ui.add_space(12.0);
+        self.group_cards.clear();
         if n == 0 && total > 0 {
             self.nothing_matches(ui, pal);
             return;
@@ -1272,6 +1302,9 @@ impl Player {
         let name = self.lib.groups(kind)[i].name.clone();
         let songs = self.lib.groups(kind)[i].tracks.len();
         let albums = self.lib.group_albums.get(kind).and_then(|v| v.get(i)).cloned().unwrap_or_default();
+        // 2.6 (1t): the songs without a composer (genre), last on the page, are a folder
+        let folder = crate::player::is_folder_group(kind, &name);
+        self.group_cards.push((name.clone(), rect.intersect(ui.clip_rect()), folder));
         let crect = Rect::from_min_size(rect.min, vec2(size, size));
         let drag = if kind == "genres" { self.genre_card(ui, &resp, crect, &name, &albums) } else { Default::default() };
         if drag.target {
@@ -1281,6 +1314,8 @@ impl Player {
             let painter = crate::genredrag::target_painter(ui, crect);
             self.group_mosaic(&painter, big, &albums, &name);
             painter.rect_stroke(big, CornerRadius::same(8), Stroke::new(3.0, pal.accent), egui::StrokeKind::Inside);
+        } else if folder {
+            folder_cover(ui.painter(), crect, pal);
         } else {
             self.group_mosaic(ui.painter(), crect, &albums, &name);
         }
@@ -1298,10 +1333,15 @@ impl Player {
         } else if resp.hovered() && !drag.busy {
             ui.painter().rect_filled(crect, CornerRadius::same(8), Color32::from_black_alpha(30));
         }
-        // "Unknown Genre" and the like in the language in use
-        let g = elided(ui, tr_name(&name), look::title(13.0), pal.text, size);
+        // "Unknown Year" and the like in the language in use; the folder "Songs without a
+        // composer" (genre) with only its number of songs (2.6, 1t)
+        let g = elided(ui, &crate::player::group_label(kind, &name), look::title(13.0), pal.text, size);
         ui.painter().galley(pos2(rect.left(), crect.bottom() + 6.0), g, pal.text);
-        let sub = format!("{} · {}", crate::player::plural(albums.len(), "album"), crate::player::plural(songs, "song"));
+        let sub = if folder {
+            crate::player::plural(songs, "song")
+        } else {
+            format!("{} · {}", crate::player::plural(albums.len(), "album"), crate::player::plural(songs, "song"))
+        };
         let g = elided(ui, &sub, look::text(12.0), pal.secondary, size);
         ui.painter().galley(pos2(rect.left(), crect.bottom() + 24.0), g, pal.secondary);
         let resp = resp.on_hover_cursor(egui::CursorIcon::PointingHand);
@@ -1411,7 +1451,7 @@ impl Player {
             _ => (n_!("Composer"), n_!("No songs have this composer any more.")),
         };
         let Some(gi) = self.lib.find_group(kind, name) else {
-            page_title(ui, pal, tr_name(name));
+            page_title(ui, pal, &crate::player::group_label(kind, name));
             ui.label(RichText::new(i18n::tr(gone)).color(pal.secondary));
             return;
         };
@@ -1448,11 +1488,20 @@ impl Player {
                 .cloned()
                 .collect()
         };
+        // 2.6 (1t): the songs without a composer (genre) are titled as their folder card, and
+        // their counts need no "Composer ·" before them
+        let folder = crate::player::is_folder_group(kind, &gname);
+        // "Playing from Songs without a composer" (the English label, shown translated)
+        let qname: &str = if folder { crate::player::folder_label(kind).unwrap_or(&gname) } else { &gname };
         ui.horizontal(|ui| {
             ui.vertical(|ui| {
-                ui.label(RichText::new(tr_name(&gname)).font(look::title(28.0)).color(pal.text));
+                ui.label(RichText::new(crate::player::group_label(kind, &gname)).font(look::title(28.0)).color(pal.text));
                 let word = i18n::tr(word);
-                let sub = if cards && filtering {
+                let sub = if folder && filtering {
+                    of_count(list.len(), songs, "song")
+                } else if folder {
+                    crate::player::plural(songs, "song")
+                } else if cards && filtering {
                     format!("{word} · {}", of_count(shown_albums.len(), albums.len(), "album"))
                 } else if cards {
                     let counts = tr!(
@@ -1475,13 +1524,13 @@ impl Player {
                 if pill(ui, pal, Icon::Shuffle, tr!("Shuffle")).clicked() {
                     let songs = play(self);
                     if !songs.is_empty() {
-                        self.shuffle_list(songs, &gname);
+                        self.shuffle_list(songs, qname);
                     }
                 }
                 if pill(ui, pal, Icon::Play, tr!("Play")).clicked() {
                     let songs = play(self);
                     if let Some(first) = songs.first().cloned() {
-                        self.play_list(songs, Some(&first), &gname);
+                        self.play_list(songs, Some(&first), qname);
                     }
                 }
             });
@@ -1492,7 +1541,7 @@ impl Player {
         } else if cards {
             self.album_grid(ui, pal, &shown_albums);
         } else {
-            self.song_table(ui, pal, &list, &gname, true);
+            self.song_table(ui, pal, &list, qname, true);
         }
     }
     fn search_page(&mut self, ui: &mut Ui, pal: &Palette) {
@@ -1689,12 +1738,36 @@ impl Player {
         // 2.5: the cover, its back or the turn; a click on the cover opens the album (the Cover
         // window is on its right-click menu)
         self.np_hits.cover = Some(crect);
-        if self.np_jacket(ui, pal, crect, left, tex.as_ref(), path, album, &track.display_album()) == crate::jacket::Action::OpenAlbum {
-            self.open_album_of(path);
-            return true;
+        match self.np_jacket(ui, pal, crect, left, tex.as_ref(), path, album, &track.display_album()) {
+            crate::jacket::Action::OpenAlbum => {
+                self.open_album_of(path);
+                return true;
+            }
+            // 2.6 (1b): an artist's name on the jacket's back
+            crate::jacket::Action::OpenArtist(name) => {
+                self.open_artist(&name);
+                return true;
+            }
+            crate::jacket::Action::Nothing => {}
         }
-        let title = elided(ui, &track.display_title(), look::title(20.0), pal.text, left.width() - 60.0);
-        ui.painter().galley(pos2(left.center().x - title.size().x / 2.0, crect.bottom() + 30.0 - title.size().y / 2.0), title, pal.text);
+        // the title, centred under the cover, and Watch Music Video right beside it (2.6, 1q); a
+        // long title moves left so that the two stay within the block's width
+        let room = left.width() - 60.0;
+        let title = elided(ui, &track.display_title(), look::title(20.0), pal.text, room - VIDEO_BUTTON - VIDEO_GAP);
+        let title_y = crect.bottom() + 30.0;
+        let title_w = title.size().x;
+        let right = left.center().x + room / 2.0;
+        let title_x = (left.center().x - title_w / 2.0).min(right - VIDEO_GAP - VIDEO_BUTTON - title_w);
+        ui.painter().galley(pos2(title_x, title_y - title.size().y / 2.0), title, pal.text);
+        let video = Rect::from_center_size(pos2(title_x + title_w + VIDEO_GAP + VIDEO_BUTTON / 2.0, title_y), vec2(VIDEO_BUTTON, VIDEO_BUTTON));
+        let can = self.can_watch_video(path);
+        // greyed out without a title, its tooltip then saying why
+        let tip = if can { tr!("Watch Music Video").to_string() } else { format!("{}\n{}", tr!("Watch Music Video"), crate::musicvideo::no_title()) };
+        let watch = ui.scope_builder(egui::UiBuilder::new().max_rect(video), |ui| icons::button(ui, Icon::Video, VIDEO_BUTTON, false, can, &tip)).inner;
+        self.np_hits.video = Some((watch.rect, can));
+        if watch.clicked() {
+            self.watch_music_video(path);
+        }
         let artists = self.lib.artists_of(track);
         let pieces = artist_line(ui, look::text(14.0), pal.secondary, &artists, &track.display_album(), has_album, left.width() - 60.0);
         let (rects, clicked) = paint_links(ui, ui.painter(), pieces, pos2(left.center().x, crect.bottom() + 58.0), pal.secondary, ui.scope_id().with("np-links"));
@@ -1920,11 +1993,12 @@ impl Player {
                 (title, t.map(|t| tr_name(&t.display_artist()).to_string()).unwrap_or_default(), self.label_of("song", path))
             })
             .collect();
+        let titled: Vec<bool> = upcoming.iter().map(|p| self.can_watch_video(p)).collect();
         let action = egui::ScrollArea::vertical()
             .id_salt("np-up-next")
             .auto_shrink([false, false])
             .show(ui, |ui| {
-                crate::upnext::rows(ui, pal, "now-playing", rows.len(), 44.0, 12.0, |p, rect, i| {
+                crate::upnext::rows(ui, pal, "now-playing", rows.len(), 44.0, 12.0, &titled, |p, rect, i| {
                     let (title, artist, label) = &rows[i];
                     let dx = if let Some(c) = label {
                         crate::labels::paint_dot(p, rect.left_top() + vec2(20.0 + crate::labels::DOT / 2.0, 13.0), *c, None);

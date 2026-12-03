@@ -1631,12 +1631,43 @@ Rust app, whose list scrolls by pixels and cuts rows in half at its edges) show 
 where the scrolled list meets the album title, with a lighter band below it and a matching cut edge at the bottom,
 and the row under the pointer as a lighter rounded box whose edges stand out against the blurred cover.
 
+Settled while building (for 2.6, 2026-12-03, built in the Rust app only, since the user decided on 2026-12-03 that
+new features are built only in `rust/`; the Tk app keeps 2.5's back): the line and the band were egui's own edge
+fades of a scroll area (egui 0.37's `ScrollArea` paints a gradient 20 px tall at an edge with content past it, from
+half of the page's background colour to clear, `Spacing::scroll.fade`). On a page they blend in; on the back they were bands of the
+page's colour over the blurred cover, with a hard edge where they start: under the album's artist when scrolled,
+and at the bottom whenever more songs follow (so the cut edge at the bottom was there unscrolled too). They are off
+for the back's list, and the songs fade into the cover itself instead: the back's own picture is painted again over
+the list's top and bottom 0.6 of a row (`jacket::edge_fade()`), opaque at the list's edge and clear inside it, with
+the same texture and mapping as the back, so the fade has no edge of its own; it is as strong as the songs scrolled
+past that edge, up to 0.6 of a row (none at the top while nothing is scrolled under the title, none at the bottom at
+the end of the list), as egui's was, and in the plain colour on a sleeve without a cover. The row under the pointer
+no longer gets the lighter rounded box (the hover tint of 2.5): its number and time turn white like its title,
+nothing is drawn behind it. Test: `jacket::tests::jacket_26_the_back_has_no_outline_and_its_names_are_links` (1024 ×
+768, the turn instant through `REALHIRES_NO_ANIMATION`): over the back's list, after its picture, nothing but texts,
+the picture's own texture and narrow shapes (the speaker, the thin bar) is drawn, unscrolled, scrolled to the middle
+and with the pointer on a row; no rectangle with an outline; the fade's vertices map the picture as the back does;
+the time of the row under the pointer is white and the others' grey. It fails on egui's fades and on 2.5's hover box.
+
 ### 1b. The names on the jacket's back are links
 
 "When you flip the jacket, you can see artist name and album name, make those clickable like other artist name and
 album name." The album title and the artist name at the top of the turned jacket's back become links like every other
 album and artist name in the player: the album opens its page, the artist theirs (several artists: each name its own
 link), with the same hover look and hand pointer.
+
+Settled while building (for 2.6, 2026-12-03, built in the Rust app only, as item 1): the back's album name is a link
+to the album's page and its artist line is the album's artist field split by `musiclib::split_artists()` (the field
+itself when it gives no names), each artist its own link to their page (`Player::open_artist()`, as on the album
+page and Now Playing), separated by plain ", " and cut with "…" to fit the square as the line under the cover is
+(`pages::artist_pieces()`, the artist part of `artist_line()`). The look is the one of the names under the cover
+and in the LCD (`pages::link_hover()`, shared with `paint_links()`): underlined in the name's own colour (white for
+the album, the back's grey for the artists) and the hand pointer, only once the back's text has faded in. A click
+returns `jacket::Action::OpenAlbum` or `OpenArtist(name)` to Now Playing, which opens the page; a right click on a
+name opens the cover's menu, as anywhere else on the back. The links are in `Jacket::links` for the tests. The same
+test as item 1 checks the three links of an album by "June Harbor, Aurora Fields", that each name is drawn where its
+link is, the underline and the hand pointer on the album's and an artist's name, that a click on the album opens the
+album and on each artist that artist's page, and that a right click still opens the cover's menu.
 
 ### 1c. Play and Shuffle buttons with their text in the centre
 
@@ -1878,6 +1909,23 @@ number of songs, each with its number of songs. Up and Down move through the lis
 highlighted genre, and when nothing in the list matches the text exactly, its first row is "New genre “…”" for
 the typed name. Composers and years merged or renamed the same way (2.2) get the same list.
 
+Settled while building (for 2.6, 2026-12-03): built in the Rust app only (the user's rule of 2026-12-03), in
+`rust/crates/gui/src/mergelist.rs` with the core's `textmatch` (1ac). A name is listed when every word typed occurs
+in it, whole or as a part ("rb" finds "R&B", "cafe" "Café Jazz"). The order: the name that equals the text (case and
+the spaces at its ends ignored) first, then the names that start with it (folded as search folds them), then the
+others, each part by number of songs, most first (equal numbers keep the library's order); each row shows "N
+songs" at its right. "Matches exactly" is that same comparison, so typing "rock" lists Rock first with no "New genre"
+row, while "roc" gets "New genre “roc”" above Rock. Until the field is typed into, the list shows every name by
+number of songs and highlights the name the dialog starts with (Merge N genres… and a genre dropped onto another
+fill one in), so the other names stay in sight; once typed into, the first row is highlighted, so Enter on a new
+name works as before. Enter, OK and a click on a row all take the highlighted row (a click goes on to the question
+at once, which still asks before any file is changed); with no row highlighted (an empty field) they take the
+field's text. Composers and years have no Merge into… in the Rust app, so they get the list in their Rename… dialog
+(the other composers or years, "New composer “…”", "New year “…”"); a genre's Rename… keeps a plain field, Merge
+into… being there for that. The rows are worked out only when the text changes, never in every frame. Fixed on the
+way: the field kept the cursor of the name dialog before it, so typing into a name filled in (Rename…) could land
+in its middle; the cursor now starts at the end of the name.
+
 ### 1o. Renaming and merging artists and albums, several at once
 
 "Add function to merge artists and rename artist (in a batch). Same for albums please." Since 2.2 only genres,
@@ -1919,6 +1967,44 @@ files are scanned. Results already shown are kept, as are the filters, the sort,
 still there, and the scroll position. It is greyed out while a scan or a fix runs. The status line says what was
 found ("3 new files, 1 removed, 2 changed").
 
+Settled while building (for 2.6, 2026-12-03): built in the Rust app only (the user's rule of 2026-12-03), in
+`rust/crates/gui/src/app.rs` and `work.rs`; the core is unchanged. "Changed" needs to know a file as it was when it was
+listed, so the listing now records each file's stamp, its size and modification time in ns as the saved results key
+them (`store::stat()`; `work::Stamp`, `stamp_of()`, sent with `Msg::Listing`), kept in `App::stamps`; a fixed file
+(`add_fixed_result()`) and a song the app wrote lyrics into (`lyrics_saved()`, unless lyrics are saved only as
+`.lrc` files) are stamped again, since the store keeps their results valid. Refresh (`App::refresh_files()`) sends the
+sources and the stamps to a thread (`work::start_refresh()`), which walks every source as the listing does
+(`walk_audio_files()`, the extensions and "Include subfolders" of the settings), stamps every file, and looks up in the
+saved results, with a connection of its own, the files that are new or whose stamp differs (`ResultStore::lookup()`,
+which finds a renamed or moved file by its size, time and fingerprint and records it under its new path); one
+`Msg::Refreshed` brings everything back. `App::on_refreshed()` then replaces the files of each source (not of a source
+removed or being listed again meanwhile), drops the results, stamps and graphs of the files that are gone, shows the
+saved results found, forgets the graphs of changed files (`PlotCache::forget()`; the cache's file names come from a
+counter now, since names taken from the index's length could overwrite another file's graphs), and counts: a new file
+whose saved result moved from a path that is gone is "renamed" and counts neither as new nor as removed. The rows are
+rebuilt at once with the filters, the search and the sort as they are, the selection keeps the files still there and
+follows a renamed one (as do the dashboard's file and an open album's or artist's list), and egui keeps the table's
+scroll position (the table's id is unchanged). Then only the new and changed files without a saved result are
+scanned (`start_scan(Some(files), false)`), so a renamed file is not analysed again (without saved results, Settings →
+Saved results off, it is a new file and a removed one). The status line says "Looking for new, changed and removed
+files…" while the thread looks, then what was found: "1 new file" / "3 new files", "1 removed", "1 renamed", "2
+changed", joined with ", " ("、" in Japanese, `RefreshCounts::text()`), or "Nothing changed"; while the scan it
+started runs and after it, those words stay in front of the scan's status ("3 new files, 1 removed  ·  Scanning: …",
+`refresh_note`, until another scan, Clear or a new source). The button (`Icon::Refresh`, an arc open at the top right
+with its arrowhead going clockwise; `style::flat_icon_button_on()`) is greyed out while a scan, the listing of a
+source with its look-up of saved results, a fix or another Refresh runs, and when there are no sources; its tooltip
+then adds "Not while a scan, a listing or a fix runs." F5 and Ctrl/Cmd+R work while the page is shown and no text
+field has the keyboard and no window of the page is open (`App::shortcuts()`); greyed out, they do nothing. Scan
+pressed while a Refresh looks waits for it and then scans everything (as while a folder is listed); Clear, a change
+of the file extensions or subfolders (which lists again) and a change of the Detection or Saved results settings stop a
+Refresh under way. The right-hand buttons did not fit beside the others any more on the page next to the sidebar on a
+1024-pixel screen: there Settings… shows only its gear (with "Settings…" as its tooltip), and on a narrower page the
+right-hand buttons move onto a row of their own, on the right (`App::toolbar_right()`, widths measured in the last
+full frame, per language). Japanese in `i18n/ja/88-refresh-2.6.json`. Test
+`app::tests::refresh_26_lists_again_keeps_results_and_scans_only_new_and_changed_files` (the page 804 pixels wide, as
+beside the sidebar at 1024 × 768; a file removed, one renamed, one changed and one added; the button, F5 and Ctrl/Cmd+R,
+not while the find bar has the keyboard; English and Japanese).
+
 ### 1q. Watch music video
 
 "Watch music video" (asked on 2026-12-01): a button (Now Playing, beside the song's title) and a song-menu entry,
@@ -1932,6 +2018,30 @@ key built into the app would be shared by every user); yt-dlp or any other scrap
 forbid automated access and downloading, and, as the user notes, VLC removed its youtube.lua script in May 2026
 because scraping no longer works). Playing the video inside the app would only be allowed through YouTube's official
 embedded player (at least 200 × 200 pixels) in a web view, which can be a later option.
+
+Settled while building (for 2.6, 2026-12-03): built in the Rust app only (the user's rule of 2026-12-03). The address
+is made in the core, `tagedit::music_video_url(artist, album_artist, title)` next to `web_search_url()` in
+`rust/crates/core/src/tagedit.rs`: `https://www.youtube.com/results?search_query=` and the words encoded by
+`lyrics::urlencode()` as the Search buttons' (UTF-8 bytes as `%XX`, a space as `+`, so "&", "#", "%", "+" and "/" stay
+part of the words). The words (`music_video_query()`) are "<artist> <title>", each as one line with single spaces;
+the artist is the one the app shows for the song, its artist, else its album artist, and an artist field of several
+names stored as "A; B" is sent as "A, B" (as the lyrics search sends it); a song with neither searches for the title
+alone. "Without a title" means without a title tag: a song whose list row shows its file name has nothing to look
+for, so the entry and the button are greyed out, with the tooltip "This song has no title to search for." The menu
+entry Watch Music Video comes right after Get lyrics… in the song menu (`pages.rs song_menu_in()`, so also in the
+playback bar's "…", Your Stats' song links and day list, the leaderboard and Most Played, and every song list) and after Remove from Up Next in Up
+Next's menu (the panel and Now Playing's view, `upnext.rs`, `UpNextAction::WatchVideo`). On Now Playing the button
+(a screen with a play triangle, `Icon::Video`, 26 px, `pages::VIDEO_BUTTON`) sits 8 px right of the title on its
+line; the title stays centred under the cover, and a long one is cut shorter and moves left so that the two stay
+within the cover's half (with Lyrics only there is no title, so no button). A browser that cannot be opened is said
+in a message ("The browser could not be opened: …") and written to the log (source "browser"). The jacket's back
+keeps the cover's menu on its rows (1b), so it has no entry. Code: `rust/crates/gui/src/musicvideo.rs`
+(`Player::music_video_url()`, `can_watch_video()`, `watch_music_video()`, `music_video_item()`), `pages.rs
+np_block()`, `icons.rs`; Japanese in `i18n/ja/87-music-video-2.6.json` ("ミュージックビデオを見る"). Tests
+`tagedit::music_video_tests` (Japanese, "&", "#", "%", "+", no artist, no title) and
+`musicvideo::tests::music_video_26_menu_entry_and_now_playing_button_open_a_youtube_search` (1024 × 768, English and
+Japanese: the menu entry, the Now Playing button and its tooltip, a long title, Up Next's menu, greyed out without a
+title; the addresses recorded by `web.rs`'s fake, so no browser opens).
 
 ### 1r. Download lyrics for a whole album
 
@@ -1985,6 +2095,23 @@ others, so it sits somewhere under "U" and is easy to miss. It moves to the very
 Japanese translation through `tr_name()`), so renaming (2.2), colour labels and tabs keep working; only the place
 and the label change, in the tile and list layouts of 2.3, in both apps, with the vectors regenerated.
 
+Settled while building (for 2.6, 2026-12-03): built in the Rust app only (the user decided on 2026-12-03 that new
+features are built only in `rust/`), so the core's `musiclib::composers()` and `genres()` keep sorting the group by
+its name, as Python's, whose vectors check them; the Rust app moves it to the end of its pages when it groups the
+library (`LibView::new()`, `player::folder_last()`), and Python's vectors are not made again. The folder card
+(`pages::folder_cover()`: the folder icon in the accent colour on the theme's "Missing cover" colour, as the Folders
+page draws its folders) is named "Songs without a composer" ("作曲者のない曲") or "Songs without a genre"
+("ジャンルのない曲") with "N songs" under it (no album count); a click opens the group's page, titled the same with
+"N songs" under the title (no "Composer ·"), and Now Playing's back link and "Playing from …" name it so too (`player::group_label()`, `shown_queue_name()`).
+The grouping pages have only the card grid; the tile and list layouts of 2.3 are those of the Library page, and the
+Composers and Genres pages are the same whichever of them opened them. The page's search box (1ac) finds the card by
+its label as well as by its stored name. On the Genres page the folder card can be dragged onto a genre (2.5): the
+Merge dialog opens with that genre, so its songs get it, as with its Merge into…; but it takes no genres itself (a
+genre dropped onto it does nothing), since a genre cannot be merged into "no genre", and while dragged it is drawn as
+the folder. "Unknown Year" stays a card at the end of the Years page, as before. Tests
+`composers26::composers_26_songs_without_a_composer_or_genre_are_a_folder_at_the_end` and
+`composers26::composers_26_folder_cards_in_japanese` (1024 × 768).
+
 ### 1u. A built-in theme in the style of Spotify
 
 "Add theme similar to spotify" (2026-12-01). A ninth built-in theme (`themes.BUILTIN`, both apps, with a Japanese
@@ -1996,6 +2123,20 @@ and light grey secondary text (about `#b3b3b3`), thin dark lines (about `#2a2a2a
 (a trademark), and the README may say it is inspired by Spotify's dark look. The Appearance help text that lists the
 built-in themes names it too, in both languages. The theme changes colours only; the layout, which can already be arranged with
 Customize Layout (2.5), stays as it is. The vectors of `python_themes.json` gain it.
+
+Settled while building (for 2.6, 2026-12-03): built in the Rust app only (the user's rule of 2026-12-03), as the
+ninth entry of `themes::BUILTIN` in `rust/crates/core/src/themes.rs`, after Rose: dark, background `#121212`,
+sidebar `#000000`, text `#ffffff`, secondary `#b3b3b3`, separator `#2a2a2a`, accent `#1ed760`, panel `#181818`,
+hover `#282828`. Every other colour is derived (`derived()`): `on_accent` is `#1d1d1f`, the near-black the app puts on
+every light accent (luminance above 0.62), so the green buttons have black text; Hi-Res is the dark themes' gold, and
+the verdict colours are the usual ones. `settings::THEMES` and the Theme setting's help text name it (in Japanese
+"メインストリーム"). Python's `python_themes.json` is not made again: `tests/player_additions.rs` compares the first
+eight built-in themes and the theme menu without "Mainstream" with Python's answers, and
+`themes::tests::theme_26_mainstream` checks Mainstream itself. Like every built-in name, "Mainstream" can no longer
+be the name of one of the user's own themes in the Rust app (an imported theme file of that name becomes
+"Mainstream 2"). Tests `themes::tests::theme_26_mainstream` and
+`composers26::theme_26_mainstream_chosen_in_settings_appearance` (chosen in Settings → Appearance, English and
+Japanese).
 
 ### 1v. A song without lyrics gets the centred cover, like an instrumental one
 
@@ -2539,3 +2680,39 @@ known by their full path (`E:\Music\…`). On another computer the drive gets an
 Both apps read and write the same files, with vectors for the format and the merge rules, and tests with a library
 that moves from one path to another and from one data folder to another. To settle while building: the file format
 (one SQLite file or JSON), and what to do when two computers changed the same playlist while apart.
+
+### 15. Updating in place, and telling the user that an update is out
+
+"When installing updated version, it's actually updates the already existing app. In fact can't we automate or give
+notification that there's an update?" (2026-12-03). Today a new version is a new archive (a Windows `.zip`, a macOS
+`.dmg` or `.zip`, a Linux `.tar.gz`) that the user unpacks by hand, so an update easily ends up as a second copy next
+to the old one, and nothing in the app says that a newer version exists. Built in the Rust app only (the user's rule
+since 2026-12-03). Asked the same day, the user answered: check for updates on launch, on by default ("Yes on
+launch"); offer the update and let the user choose, never install by itself ("Offer update, user can choose"); and
+left the Windows installer to us ("Whatever is the better option"), see the last point.
+
+- **The app says when an update is out.** At each launch (not on a timer while it runs) the app asks GitHub for the
+  latest release (`releases/latest` of SU2H1/Universal-Music-Player: one GET in a background thread, no song, path
+  or tag sent, a User-Agent that names the app, Retry-After honoured; a failure is only logged, never shown). When
+  the release is newer than the running version, a quiet notice appears (the sidebar's lowest line, like the lyrics
+  row) with "Version X is out", What's new (the release's "What's new" section) and Update now / Later / Skip this
+  version. A setting (Settings → General: Check for updates at launch, on by default) turns it off, and Check for
+  Updates Now sits next to About.
+- **The user chooses; nothing installs by itself.** Update now downloads the package for this system and processor
+  from the release, checks it (size and SHA-256 against a checksum file the release publishes), and installs it after
+  the app quits: a small helper (the app's own program started with an argument) replaces the files of the folder
+  the app runs from, so the update lands on the copy already there instead of beside it, and starts the new version.
+  A failed or interrupted update leaves the old version as it was and says why, with the details in the error log.
+  Later hides the notice until the next launch; Skip this version hides it until a newer one comes out.
+- **No separate Windows installer (our choice, as the user left it to us).** The in-app update replaces the
+  installed copy on every system the same way, which is what the user asked for, without a new installer program:
+  an installer (Inno Setup or WiX) would be one more executable for antivirus engines to judge (a self-extracting
+  installer is flagged far more often than the plain programs, the same reason the Python build avoids one-file
+  mode), one more thing to build and sign on CI, and would still not update a copy unpacked somewhere else. The
+  archives stay as they are; on macOS the `.dmg` dragged onto Applications keeps replacing the app of the same name,
+  and on Linux `install.sh` keeps replacing its copy. The user's data (settings, library index, saved results, likes,
+  playlists, logs) lives in the data folder and is never touched by an update.
+
+To settle while building: how the release publishes the checksum file (a `SHA256SUMS.txt` asset written by the
+`release` job), and what the helper does when the app's folder cannot be written (it offers to open the download in
+the file manager instead).

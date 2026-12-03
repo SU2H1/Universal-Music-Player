@@ -1,6 +1,6 @@
 ## What's new in 2.5.1
 
-A small update with three fixes from the 2.6 to-do list and a security fix in the test code, in both the Python and the Rust version.
+An update with the first items of the 2.6 to-do list. Everything below is in both the Python and the Rust version, except the search box on every page and deleting files permanently, which are in the Rust version only (new features are built in the Rust version from now on).
 
 **The Lyrics switch hides the lyrics.** On Now Playing, clicking **Lyrics** in the Lyrics / Up Next / Details switch while the lyrics are shown now hides them and puts the cover in the middle, as the Lyrics button of the playback bar does; click it again to bring them back. The switch stays above the cover, with no part chosen while the lyrics are hidden.
 
@@ -9,6 +9,20 @@ A small update with three fixes from the 2.6 to-do list and a security fix in th
 **Songs without lyrics.** A song that has no lyrics now gets the same layout as an instrumental one: the cover in the middle, the title and artist under it, and a **Get lyrics** button under the artist, instead of an empty lyrics column. The next song with lyrics shows them again without a click.
 
 **Shuffle follows your newest choice.** The **Shuffle** button of an album, artist, playlist or any other page now always shuffles that page's songs, even when another shuffle mode (such as Same artist) was chosen before.
+
+**A search box on every page (Rust version).** Every page that lists songs or cards (All Songs, Albums, Artists, Genres, a playlist, an album's or artist's page, For You, Most Played and the others) has its own search box at the top right. It narrows only that page as you type, the header says "12 of 340 songs", Esc or × clears it, Ctrl/Cmd+F jumps to it, each page keeps its text until you quit, and Play and Shuffle play the songs shown. Case, accents and punctuation are ignored, so "weeknd" finds "The Weeknd".
+
+**Deleting songs, and Remove from Library.** The song menus have **Remove from Library** and **Delete Song…**, the album menus **Remove from Library** and **Delete Album…**, and the Delete key in a song list asks to delete the chosen song. Delete asks first, then moves the files to the Recycle Bin or Trash with their own lyrics files, and removes song folders left empty; the song playing moves on to the next one. In the Rust version the question has a **Delete the files permanently (skip the Trash)** box, unticked each time, for removing them for good. Remove from Library keeps the file but hides the song until you bring it back in Settings → Library.
+
+**Recently Added keeps its order.** Recently Added, the Date added column and a tab's "Days since added" now use the date a song came into the library, so an album you only edited (Properties, a cover, lyrics, Fix) no longer jumps to the top.
+
+**Get lyrics is never blocked by the scan's lyrics.** Get lyrics now starts at once even while "Download lyrics while scanning" is working: your songs go first and the scan's carry on afterwards. The sidebar shows the scan's lyrics download ("Downloading lyrics: 12 of 340") with a × to stop only the lyrics.
+
+**An error log.** Settings has **Show Log…** (what went wrong, with FFmpeg's whole output, the network services' retries, and the start-up facts, filtered by Errors, Warnings or Everything, with Copy and Open Log Folder) and **Copy Diagnostic Information**. The log is kept for 14 days and at most 20 MB, and keys and passwords are never written. The command-line tools gained `--log FILE`.
+
+**A playback error in one sentence.** A song that cannot be played says why in the playback bar (the file is missing, locked by another program, in a format that is not supported, damaged, or the sound device refused it), the next song follows, and a click on the sentence opens the log at the full message.
+
+**Play and Shuffle centred, and the pointer hidden on Now Playing.** The icon and text of the Play and Shuffle buttons are centred in them, and on Now Playing the mouse pointer hides after it has rested for 3 seconds and comes back as soon as you move it.
 
 **Security.** A test helper that imitates the Cover Art Archive no longer builds a response header from the text of a request (flagged by GitHub's code scanning as HTTP response splitting). The app itself was not affected.
 

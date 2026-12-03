@@ -3,9 +3,10 @@
 //! becomes a drag after `DRAG_START` pixels (a line in the accent colour with a
 //! small circle at its left end shows the gap the song drops into, and the list
 //! scrolls while the pointer is near its top or bottom edge), and a right click
-//! opens a menu with "Remove from Up Next".  The caller applies the returned
-//! action with `Player::jump_up_next()`, `move_in_up_next()` or
-//! `remove_from_up_next()`, which set the gapless follower again.
+//! opens a menu with "Remove from Up Next" (and, 2.6 1q, "Watch Music Video").  The
+//! caller applies the returned action with `Player::jump_up_next()`,
+//! `move_in_up_next()` or `remove_from_up_next()`, which set the gapless follower
+//! again, or `watch_music_video()`.
 
 use egui::{pos2, vec2, CornerRadius, Painter, Rect, Sense, Stroke, Ui};
 use realhires::tr;
@@ -26,6 +27,8 @@ pub enum UpNextAction {
     Move(usize, usize),
     /// right click → Remove from Up Next
     Remove(usize),
+    /// right click → Watch Music Video (2.6, 1q)
+    WatchVideo(usize),
 }
 
 /// The id of row `i` of the list `list` ("panel" or "now-playing"; the tests find the rows by it).
@@ -35,7 +38,10 @@ pub fn row_id(list: &str, i: usize) -> egui::Id {
 
 /// Draw `count` rows of `row_h` pixels (the width of the list less `trim`), each
 /// painted by `paint(painter, rect, index)` over its hover background, inside the
-/// caller's scroll area.  Returns what the user did this frame, if anything.
+/// caller's scroll area; `titled[i]` says whether row `i`'s song has a title (Watch
+/// Music Video is greyed out in its menu otherwise).  Returns what the user did this
+/// frame, if anything.
+#[allow(clippy::too_many_arguments)]
 pub fn rows(
     ui: &mut Ui,
     pal: &Palette,
@@ -43,6 +49,7 @@ pub fn rows(
     count: usize,
     row_h: f32,
     trim: f32,
+    titled: &[bool],
     mut paint: impl FnMut(&Painter, Rect, usize),
 ) -> Option<UpNextAction> {
     let key = egui::Id::unique(("up-next-drag", list));
@@ -74,6 +81,12 @@ pub fn rows(
         resp.context_menu(|ui| {
             if ui.button(tr!("Remove from Up Next")).clicked() {
                 action = Some(UpNextAction::Remove(i));
+                ui.close();
+            }
+            let can = titled.get(i).copied().unwrap_or(false);
+            let watch = ui.add_enabled(can, egui::Button::new(tr!("Watch Music Video")));
+            if watch.on_disabled_hover_text(crate::musicvideo::no_title()).clicked() {
+                action = Some(UpNextAction::WatchVideo(i));
                 ui.close();
             }
         });

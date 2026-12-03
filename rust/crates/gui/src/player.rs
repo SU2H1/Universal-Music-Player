@@ -119,7 +119,8 @@ const PAGE_QUEUE_NAMES: [&str; 21] = [
 /// name of a page (or "Search: …"), shown in the language in use; an album,
 /// artist or playlist name stays as it is.
 pub fn shown_queue_name(name: &str) -> String {
-    if PAGE_QUEUE_NAMES.contains(&name) {
+    if PAGE_QUEUE_NAMES.contains(&name) || ["composers", "genres"].iter().any(|k| folder_label(k) == Some(name)) {
+        // (2.6, 1t: also "Songs without a composer" and "Songs without a genre")
         return i18n::tr(name).to_string();
     }
     if let Some(q) = name.strip_prefix("Search: ") {
@@ -228,6 +229,19 @@ pub struct NameDialog {
     pub prompt: String,
     /// names to choose from (Merge into…); the field can still be typed into
     pub choices: Vec<String>,
+    /// 2.6 (1n, `mergelist.rs`): the songs of each choice, shown beside it in the list
+    pub counts: Vec<usize>,
+    /// 2.6 (1n): the highlighted row of the list, which Enter, OK or a click takes
+    pub row: Option<usize>,
+    /// 2.6 (1n): whether the field was typed into; until then the list shows every choice
+    pub typed: bool,
+    /// 2.6 (1n): the rows for (text, typed), worked out only when either changes
+    pub(crate) list: Option<(String, bool, Vec<crate::mergelist::NameRow>)>,
+    /// 2.6 (1n): each row of the list as drawn last, its text and where (tests)
+    pub drawn: Vec<(String, Rect)>,
+    /// not drawn yet: the field's cursor goes to the end of its text (egui keeps the
+    /// cursor of the dialog before, which left typing in the middle of the name)
+    pub(crate) fresh: bool,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -343,9 +357,10 @@ impl LibView {
         let mut lib = LibView {
             artists: musiclib::artists(&tracks),
             album_artists: musiclib::album_artists(&tracks),
-            genres: musiclib::genres(&tracks),
+            // 2.6 (1t): the songs without a genre (composer) at the end of their page
+            genres: folder_last("genres", musiclib::genres(&tracks)),
             years: musiclib::years(&tracks),
-            composers: musiclib::composers(&tracks),
+            composers: folder_last("composers", musiclib::composers(&tracks)),
             songs: tracks.iter().map(Track::song).collect(),
             known: musiclib::known_artists(&tracks),
             tracks,
@@ -437,6 +452,8 @@ pub struct NpHits {
     pub details_view: Option<Rect>,
     /// the artist and album name links under the cover
     pub links: Vec<(Rect, crate::pages::Link)>,
+    /// Watch Music Video beside the title (2.6, 1q), and whether it can be clicked
+    pub video: Option<(Rect, bool)>,
     pub get_lyrics: Option<Rect>,
     /// A− and A+
     pub size_buttons: Vec<Rect>,
@@ -743,6 +760,10 @@ pub struct Player {
     pub group_select_mode: bool,
     /// a genre card being dragged onto another to merge them (2.5)
     pub genre_drag: crate::genredrag::GenreDrag,
+    /// where the grouping page's cards were drawn in the last frame: the group's stored
+    /// name, the part of the card the page shows (cover and names), and whether it was drawn
+    /// as the folder of the songs without a composer or genre (2.6, 1t; for the tests)
+    pub group_cards: Vec<(String, Rect, bool)>,
     /// Previous, Play/Pause and Next on the Windows taskbar (2.5; main.rs attaches it)
     pub taskbar: crate::taskbar::Taskbar,
     /// 2.6 (1w): the pointer hidden on Now Playing when the mouse rests (pointer.rs)
@@ -958,6 +979,7 @@ impl Player {
             group_selected: vec![],
             group_select_mode: false,
             genre_drag: Default::default(),
+            group_cards: vec![],
             taskbar: Default::default(),
             pointer: Default::default(),
             page_search: Default::default(),
@@ -1711,7 +1733,10 @@ impl Player {
             i18n::fill(i18n::tr(texts.prompt), &[("name", name.to_string())])
         };
         let initial = if unknown { "" } else { name };
-        self.ask_name_with(i18n::tr(texts.title), &prompt, initial, NameAction::RenameGroup(kind, name.to_string()), vec![]);
+        // 2.6 (1n): composers and years are merged by renaming them, so their dialog lists the
+        // others (genres have Merge into… for that)
+        let others = if kind == "genres" { vec![] } else { self.other_groups(kind, name) };
+        self.ask_name_choosing(i18n::tr(texts.title), &prompt, initial, NameAction::RenameGroup(kind, name.to_string()), others);
     }
 
     /// Done (or Esc) on the Genres page: out of select mode, nothing selected (2.3).
@@ -1743,26 +1768,20 @@ impl Player {
             return;
         }
         if groups.len() == 1 {
-            let mine = casefold(groups[0].name.trim());
-            let others: Vec<String> = self
-                .lib
-                .groups(kind)
-                .iter()
-                .filter(|g| casefold(g.name.trim()) != mine && g.name != unknown_name(kind))
-                .map(|g| g.name.clone())
-                .collect();
+            let others = self.other_groups(kind, &groups[0].name);
             let prompt = tr!(
                 "Merge the genre “{name}” into which genre? Choose one, or type a new name.",
                 name = tr_name(&groups[0].name)
             );
-            self.ask_name_with(tr!("Merge into"), &prompt, "", NameAction::MergeGroups(kind, names), others);
+            self.ask_name_choosing(tr!("Merge into"), &prompt, "", NameAction::MergeGroups(kind, names), others);
         } else {
             let mut biggest = groups.clone();
             biggest.sort_by_key(|g| std::cmp::Reverse(g.tracks.len()));
-            let choices: Vec<String> = biggest.iter().filter(|g| g.name != unknown_name(kind)).map(|g| g.name.clone()).collect();
-            let first = choices.first().cloned().unwrap_or_default();
+            let choices: Vec<(String, usize)> =
+                biggest.iter().filter(|g| g.name != unknown_name(kind)).map(|g| (g.name.clone(), g.tracks.len())).collect();
+            let first = choices.first().map(|c| c.0.clone()).unwrap_or_default();
             let k = groups.len();
-            self.ask_name_with(
+            self.ask_name_choosing(
                 &tr!("Merge {count} genres", count = k),
                 &tr!("Merge {count} genres into one. Its name:", count = k),
                 &first,
@@ -2318,7 +2337,35 @@ impl Player {
             error: String::new(),
             prompt: prompt.into(),
             choices,
+            counts: vec![],
+            row: None,
+            typed: false,
+            list: None,
+            drawn: vec![],
+            fresh: true,
         });
+    }
+
+    /// The name dialog with a list of names to choose from, each with its number of songs
+    /// (2.6, 1n: Merge into…, Merge N genres…, renaming a composer or a year).
+    pub fn ask_name_choosing(&mut self, title: &str, prompt: &str, text: &str, action: NameAction, choices: Vec<(String, usize)>) {
+        let (names, counts): (Vec<String>, Vec<usize>) = choices.into_iter().unzip();
+        self.ask_name_with(title, prompt, text, action, names);
+        if let Some(d) = self.name_dialog.as_mut() {
+            d.counts = counts;
+        }
+    }
+
+    /// The genres, composers or years other than `mine` (case ignored) and the songs without
+    /// one, with their numbers of songs, in the library's order (2.6, 1n).
+    pub fn other_groups(&self, kind: &str, mine: &str) -> Vec<(String, usize)> {
+        let mine = casefold(mine.trim());
+        self.lib
+            .groups(kind)
+            .iter()
+            .filter(|g| casefold(g.name.trim()) != mine && g.name != unknown_name(kind))
+            .map(|g| (g.name.clone(), g.tracks.len()))
+            .collect()
     }
 
     /// Import an equalizer preset file's text: applied and kept under its name.
@@ -3000,7 +3047,7 @@ impl Player {
                     return p.name.clone();
                 }
             }
-            Page::Group(_, name) => return tr_name(name).to_string(),
+            Page::Group(kind, name) => return group_label(kind, name), // 2.6 (1t): the folder's label
             Page::Tab(name) => return name.clone(),
             Page::Place(key) => {
                 let name = self.place_name(key);
@@ -3197,10 +3244,11 @@ impl Player {
                 (title, t.map(|t| tr_name(&t.display_artist()).to_string()).unwrap_or_default(), self.label_of("song", path))
             })
             .collect();
+        let titled: Vec<bool> = upcoming.iter().map(|p| self.can_watch_video(p)).collect();
         let action = egui::ScrollArea::vertical()
             .auto_shrink([false, false])
             .show(ui, |ui| {
-                crate::upnext::rows(ui, pal, "panel", rows.len(), 38.0, 0.0, |p, rect, i| {
+                crate::upnext::rows(ui, pal, "panel", rows.len(), 38.0, 0.0, &titled, |p, rect, i| {
                     let (title, artist, label) = &rows[i];
                     let dx = if let Some(c) = label {
                         crate::labels::paint_dot(p, rect.left_top() + vec2(8.0 + crate::labels::DOT / 2.0, 12.0), *c, None);
@@ -3223,6 +3271,12 @@ impl Player {
             Some(UpNextAction::Jump(i)) => self.jump_up_next(i),
             Some(UpNextAction::Move(src, dst)) => self.move_in_up_next(src, dst),
             Some(UpNextAction::Remove(i)) => self.remove_from_up_next(i),
+            // 2.6 (1q): the song's YouTube search
+            Some(UpNextAction::WatchVideo(i)) => {
+                if let Some(path) = self.queue.as_ref().and_then(|q| q.up_next(50).get(i).cloned()) {
+                    self.watch_music_video(&path);
+                }
+            }
             None => {}
         }
     }
@@ -3374,16 +3428,22 @@ impl Player {
                 .show(ctx, |ui| {
                     ui.set_max_width(420.0);
                     ui.label(if d.prompt.is_empty() { tr!("Name") } else { d.prompt.as_str() });
+                    // 2.6 (1n): Up and Down move through the list, not the field's cursor
+                    let keys = crate::mergelist::take_keys(ui, &d);
                     let r = ui.add(egui::TextEdit::singleline(&mut d.text).desired_width(320.0));
                     r.request_focus();
-                    if !d.choices.is_empty() {
-                        egui::ScrollArea::vertical().max_height(160.0).id_salt("name-choices").show(ui, |ui| {
-                            for c in d.choices.clone() {
-                                if ui.selectable_label(d.text == c, &c).clicked() {
-                                    d.text = c;
-                                }
-                            }
-                        });
+                    if std::mem::take(&mut d.fresh) {
+                        if let Some(mut st) = egui::TextEdit::load_state(ui.ctx(), r.id) {
+                            let end = egui::text::CCursor::new(d.text.chars().count());
+                            st.cursor.set_char_range(Some(egui::text::CCursorRange::one(end)));
+                            st.store(ui.ctx(), r.id);
+                        }
+                    }
+                    if r.changed() {
+                        d.typed = true;
+                    }
+                    if !d.choices.is_empty() && crate::mergelist::choice_list(ui, &mut d, keys) {
+                        done = Some(true); // a click takes the row
                     }
                     if !d.error.is_empty() {
                         // the core's messages (a taken name...) are English: translated here
@@ -3402,6 +3462,8 @@ impl Player {
             match (open, done) {
                 (false, _) | (_, Some(false)) => {}
                 (_, Some(true)) => {
+                    // 2.6 (1n): the highlighted row of the list, else the field
+                    d.text = d.taken();
                     if let Err(e) = self.apply_name(d.action.clone(), &d.text) {
                         d.error = e;
                         self.name_dialog = Some(d);
@@ -3547,6 +3609,45 @@ pub fn unknown_name(kind: &str) -> &'static str {
         "years" => "Unknown Year",
         _ => "",
     }
+}
+
+/// 2.6 (1t, Rust app only): the songs without a composer (genre) are a folder card at the
+/// end of the Composers (Genres) page, named by what they lack.  Their group keeps its
+/// stored name ("Unknown Composer"), so renaming, colour labels and tabs work as before.
+pub fn folder_label(kind: &str) -> Option<&'static str> {
+    match kind {
+        "composers" => Some(n_!("Songs without a composer")),
+        "genres" => Some(n_!("Songs without a genre")),
+        _ => None,
+    }
+}
+
+/// Whether `name` is the group of the songs without a composer (genre) of its page (1t).
+pub fn is_folder_group(kind: &str, name: &str) -> bool {
+    folder_label(kind).is_some() && casefold(name.trim()) == casefold(unknown_name(kind))
+}
+
+/// A group's name as its card, its page and the back link show it: the folder's label for
+/// the songs without a composer or genre (1t), else the name ("Unknown Year" and the like
+/// in the language in use).
+pub fn group_label(kind: &str, name: &str) -> String {
+    match folder_label(kind) {
+        Some(label) if is_folder_group(kind, name) => i18n::tr(label).to_string(),
+        _ => tr_name(name).to_string(),
+    }
+}
+
+/// The groups of a page with the songs without a composer (genre) moved to the end (1t),
+/// as "Unknown Year" ends the Years page.  The core's `musiclib::composers()` and
+/// `genres()` keep sorting the group by its name, as Python's, whose vectors check them;
+/// the place is the Rust app's alone (new features are built only in `rust/` since
+/// 2026-12-03).
+fn folder_last(kind: &str, mut groups: Vec<Group>) -> Vec<Group> {
+    if let Some(i) = groups.iter().position(|g| is_folder_group(kind, &g.name)) {
+        let g = groups.remove(i);
+        groups.push(g);
+    }
+    groups
 }
 
 /// A song's genre, composer or year, as a rename compares it with the new name.
@@ -6820,7 +6921,7 @@ mod tests {
             (Page::AlbumArtists, vec!["アルバムアーティスト"]),
             (Page::Genres, vec!["ジャンル", "Jazz"]),
             (Page::Years, vec!["年", "不明な年"]),
-            (Page::Composers, vec!["作曲者", "不明な作曲者"]),
+            (Page::Composers, vec!["作曲者", "作曲者のない曲"]), // 2.6 (1t): the folder card of the songs without a composer
             (Page::Playlists, vec!["プレイリスト", "まだプレイリストがありません"]),
             (Page::Liked, vec!["お気に入りの曲", "お気に入りにした曲がここに表示されます"]),
             (Page::Disliked, vec!["好きじゃない曲", "シャッフルでは再生されなくなります"]),

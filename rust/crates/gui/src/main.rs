@@ -10,6 +10,8 @@ mod audioinfo;
 mod audio_wasapi;
 #[cfg(test)]
 mod closebuttons;
+#[cfg(test)]
+mod composers26;
 mod cover_cache;
 mod coversearch;
 mod coverwin;
@@ -30,7 +32,9 @@ mod look;
 mod library_pages;
 mod lyrics;
 mod mbwin;
+mod mergelist;
 mod moodpages;
+mod musicvideo;
 mod pages;
 mod pagesearch;
 mod places;

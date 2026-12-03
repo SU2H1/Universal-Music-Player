@@ -5,7 +5,7 @@ This file is for whoever builds the 2.6 items, above all Claude Code started by 
 Everything the user said is in `docs/player-spec.md`, section "2.6" (each item quotes the user and records the
 answers they gave); this file says how to work on the items, where the code is, what each one depends on and how
 to know it is done. The checklist the user follows is issue #13; the spec lives on the branch
-`claude/tender-volta-n6x67y-2.6` (pull request #14). 1j, 1v and 1x were built and released in 2.5.1 (2026-12-02), and 1c, 1w, 12, 1z, 1y, 1aa, 1ab and 1ac are built for 2.6 (not released yet; 1ab without "Delete N Songs…", which waits for 1k; of 1s only the sidebar row of the scan's lyrics download, built with 1y; 1ac in the Rust app only, since the user decided on 2026-12-03 that new features are built only in `rust/`); nothing else has been built yet.
+`claude/tender-volta-n6x67y-2.6` (pull request #14). 1j, 1v and 1x were built and released in 2.5.1 (2026-12-02), and 1c, 1w, 12, 1z, 1y, 1aa, 1ab, 1ac, 1, 1b, 1t, 1u and 1n are built for 2.6 (not released yet; 1ab without "Delete N Songs…", which waits for 1k; of 1s only the sidebar row of the scan's lyrics download, built with 1y; 1ac, 1, 1b, 1t, 1u and 1n in the Rust app only, since the user decided on 2026-12-03 that new features are built only in `rust/`); nothing else has been built yet.
 
 ## How to work on an item
 
@@ -46,17 +46,17 @@ day), L (several days), XL (a project of its own).
 | 3g | 1aa Recently Added keeps the date a song was added (done for 2.6) | M | |
 | 3h | 1ab Deleting songs (to the Recycle Bin) and Remove from Library (done for 2.6; Delete N Songs… waits for 1k) | M | 1k |
 | 3i | 1ac A search box on every page (done for 2.6, Rust app only) | M | 2 (matching) |
-| 4 | 1 Outline on the turned jacket's back while scrolling | S–M | |
-| 5 | 1b Names on the jacket's back are links | S | |
-| 6 | 1t Songs without a composer (or genre) at the end | S | |
-| 7 | 1u Built-in theme "Mainstream" in the style of Spotify's dark look | S | |
-| 8 | 1q Watch Music Video (YouTube search in the browser) | S | |
-| 9 | 1p Refresh on the Quality Check page | M | |
+| 4 | 1 Outline on the turned jacket's back while scrolling (done for 2.6, Rust app only) | S–M | |
+| 5 | 1b Names on the jacket's back are links (done for 2.6, Rust app only) | S | |
+| 6 | 1t Songs without a composer (or genre) at the end (done for 2.6, Rust app only) | S | |
+| 7 | 1u Built-in theme "Mainstream" in the style of Spotify's dark look (done for 2.6, Rust app only) | S | |
+| 8 | 1q Watch Music Video (YouTube search in the browser) (done for 2.6, Rust app only) | S | |
+| 9 | 1p Refresh on the Quality Check page (done for 2.6, Rust app only) | M | |
 | 10 | 1r Lyrics for a whole album; 1s showing that lyrics are being downloaded (the scan's row done with 1y) | M | |
 | 11 | 1f Your Stats' Details scrolls smoothly | M | |
 | 12 | 1d Genres are links, a field of several genres split | M | |
 | 13 | 2 Search finds artists, albums, features, parts of titles and genres | M | 1d |
-| 14 | 1n Merge into… narrows its list while typing | S | |
+| 14 | 1n Merge into… narrows its list while typing (done for 2.6, Rust app only) | S | |
 | 15 | 1o Rename and merge artists, albums and composers like genres | L | 1n, 1d |
 | 16 | 1h Removing songs from Up Next (×, several, Clear) | M | |
 | 17 | 1i Column widths of the song lists | M | |
@@ -73,20 +73,24 @@ day), L (several days), XL (a project of its own).
 | 27 | 6 Open component architecture with an add-on browser | XL | |
 | 28 | 10 Music on the local network | XL | |
 | 29 | 9 Android version | XL | most of the above |
+| 30 | 15 Updating in place, and a notice at launch when an update is out (Rust app) | M–L | |
 
 ## Where the code is, item by item
 
 Paths are relative to the repository. "egui" is the Rust app, where the work happens; the "Tk" paths name the frozen
 Python app, which is only read to see how a feature was built there.
 
-- **1 Jacket outline**: Tk `realhires/player_jacket.py` (`Jacket`, `_draw_songs`), egui
+- **1 Jacket outline** (done for 2.6, Rust app only): Tk `realhires/player_jacket.py` (`Jacket`, `_draw_songs`), egui
   `rust/crates/gui/src/jacket.rs`; core `realhires/jacket.py` / `rust/crates/core/src/jacket.rs`
   (`back_layout()`), `covers.back_picture()`. The user's screenshots showed a hard line where the scrolled list
   meets the album title, a cut edge at the bottom and a lighter rounded box behind the row under the pointer.
-  Tests: `tests/test_jacket_25.py`, `jacket::tests`.
-- **1b Names as links**: the same files, with the link helpers of `realhires/player_stats.py` (`add_link()`,
-  `artist_link()`, `album_link()`) and egui `leaderboard.rs` (`Link`, `follow()`); artists split by
-  `musiclib.split_artists()`.
+  Tests: `tests/test_jacket_25.py`, `jacket::tests`. The line and bands were egui's own scroll-area edge fades in
+  the page's colour (now off, the songs fade into the picture through `jacket::edge_fade()`), the box 2.5's hover
+  tint (now the row's number and time turn white); test `jacket::tests::jacket_26_the_back_has_no_outline_and_its_names_are_links`.
+- **1b Names as links** (done for 2.6, Rust app only): the same files, with the link helpers of
+  `realhires/player_stats.py` (`add_link()`, `artist_link()`, `album_link()`) and egui `leaderboard.rs` (`Link`,
+  `follow()`); artists split by `musiclib.split_artists()`. Built with the helpers of the names under Now Playing's
+  cover instead (`pages::Link`, `pages::artist_pieces()`, `pages::link_hover()`), so the look is theirs.
 - **1c Play/Shuffle** (done for 2.6): Tk `PillButton` in `realhires/player_theme.py`, egui `pages::pill_button` in
   `rust/crates/gui/src/pages.rs`; check English and Japanese. Every egui pill button is now `pages::pill_widget()`;
   tests `tests/test_buttons_26.py` and `player::tests::buttons_26_icon_and_text_centred_in_pill_buttons`.
@@ -136,22 +140,45 @@ Python app, which is only read to see how a feature was built there.
   `player_windows.py`, `GroupPage` (`multi=kind == "genres"`), `rename_group`/`merge_groups` in
   `player_pages.py`, `realhires/player_genredrag.py`; egui `player.rs` (`ask_name_with`, the name dialog's
   choices), `pages.rs` (`kind == "genres"` in several places), `genredrag.rs`; core `tagedit.rename_group()` /
-  `save_tags_each()`.
-- **1p Refresh**: Tk `realhires/gui.py` (`App`, sources, `list_source()`, `lookup_saved()`, `start_scan()`),
-  egui `rust/crates/gui/src/app.rs` and `work.rs`.
-- **1q YouTube**: `tagedit.web_search_url()` style URL building, `PlayerApp.open_url()` (Tk) and `web.rs`
-  (egui; fakes under `cfg(test)`, so tests never open a browser).
+  `save_tags_each()`. 1n is done for 2.6 (Rust app only): `rust/crates/gui/src/mergelist.rs` (`NameRow`,
+  `name_rows()` with `textmatch`, `new_row_text()`, `NameDialog::refresh()`/`rows()`/`taken()`, `take_keys()`,
+  `choice_list()`), the dialog in `player.rs` (`NameDialog` gained `counts`, `row`, `typed`, `list`, `drawn`;
+  `ask_name_choosing()`, `other_groups()`, used by `ask_merge_groups()` and by `ask_rename_group()` for composers and
+  years); tests `mergelist::tests::merge_list_26_*`. 1o's artists and albums get the list through
+  `ask_name_choosing()` (its "New …" row text in `new_row_text()`).
+- **1p Refresh** (done for 2.6, Rust app only): egui `rust/crates/gui/src/app.rs` (`App::refresh_files()`,
+  `can_refresh()`, `on_refreshed()`, `RefreshCounts`, `App::stamps`, `refresh_note`, the button in `toolbar_right()`,
+  F5 and Ctrl/Cmd+R in `shortcuts()`) and `work.rs` (`Stamp`, `stamp_of()`, the stamps in `Msg::Listing`,
+  `start_refresh()` and `Msg::Refreshed`, `PlotCache::forget()`); `Icon::Refresh` in `icons.rs`,
+  `style::flat_icon_button_on()`. The core is unchanged (`store::stat()`, `ResultStore::lookup()` with the moved-file
+  fingerprint). Test `app::tests::refresh_26_lists_again_keeps_results_and_scans_only_new_and_changed_files`.
+- **1q YouTube** (done for 2.6, Rust app only): the address is core `tagedit::music_video_url()` /
+  `music_video_query()` (`rust/crates/core/src/tagedit.rs`, next to `web_search_url()`; unit tests
+  `tagedit::music_video_tests`); egui `rust/crates/gui/src/musicvideo.rs` (`Player::music_video_url()`,
+  `can_watch_video()`, `watch_music_video()` through `web.rs`, `music_video_item()` for the song menus), the entry in
+  `pages.rs song_menu_in()` after Get lyrics…, the button beside the title in `pages.rs np_block()` (`Icon::Video`,
+  `NpHits::video`), Up Next's menu in `upnext.rs` (`UpNextAction::WatchVideo`, `Player::up_next_action()`). Test
+  `musicvideo::tests::music_video_26_menu_entry_and_now_playing_button_open_a_youtube_search`. Playing the video
+  inside the app (YouTube's embedded player in a web view) is left for later.
 - **1r / 1s Lyrics downloads** (1s: at the bottom left in the sidebar's status area, with a progress bar, × to cancel, and a panel for several jobs at once): Tk `PlayerApp.get_lyrics()`, `lyrics_for_library()`, the lyrics worker of
   `gui.py` (`_lyrics_while_scanning`), the sidebar status (`Sidebar.set_status()`, see
   `player_moods._set_mood_status()`); egui `player.rs` (`lyrics_for_library`), `app.rs` (`lyrics_status`),
   `work.rs`, `moodpages.rs` (`mood_status_line`). LRCLIB's rules in CLAUDE.md hold (one request at a time).
   Built with 1y: the row of the scan's lyrics download (`Sidebar.set_lyrics()`/`lyrics_row`, egui
   `Player::lyrics_row()`, both from `lyrics_progress()`); extend it for the lyrics window's jobs (`LyricsQueue.submit()`).
-- **1t Composers**: core `musiclib.composers()` / `genres()` and `_group_by()` (Years already put "Unknown
+- **1t Composers** (done for 2.6, Rust app only): core `musiclib.composers()` / `genres()` and `_group_by()` (Years already put "Unknown
   Year" last), Rust `musiclib.rs`; vectors `python_library.json` (`gen_player_vectors.py`); the card in
-  `GroupPage` / egui `pages.rs`.
-- **1u Theme**: `realhires/themes.py` `BUILTIN`, `rust/crates/core/src/themes.rs`, vectors
+  `GroupPage` / egui `pages.rs`. Built in the egui app's grouping, not in the vector-checked core:
+  `LibView::new()` moves the group to the end (`player::folder_last()`), `player::folder_label()`,
+  `is_folder_group()` and `group_label()` name it, `pages.rs` `group_card()` draws it with `folder_cover()` and
+  `group_item_page()` titles its page, `pagesearch.rs` `group_names()` finds it by its label, and `genredrag.rs`
+  lets it be dragged but never be a drop target; tests `composers26::composers_26_*`.
+- **1u Theme** (done for 2.6, Rust app only): `realhires/themes.py` `BUILTIN`, `rust/crates/core/src/themes.rs`, vectors
   `python_themes.json`, the theme name's Japanese ("Mainstream" → "メインストリーム") in `i18n/ja/00-core.json`, and the Appearance help text listing the built-in themes. Do not use Spotify's name.
+  Built as the ninth `themes::BUILTIN` of the Rust core (its extra colours derived), `settings::THEMES` and the
+  Theme setting's help text; the Japanese is in `i18n/ja/86-composers-theme-2.6.json`; `tests/player_additions.rs`
+  compares only the first eight with Python's vectors; tests `themes::tests::theme_26_mainstream` and
+  `composers26::theme_26_mainstream_chosen_in_settings_appearance`.
 - **2 Search**: Tk `PlayerApp._search()` (`player_gui.py`) and `SearchPage` (`player_pages.py`); egui
   `Player::search_page()` in `pages.rs`. Put the matching in the cores with vectors. (1ac built the matching
   in the Rust core, `textmatch.rs`: use it.)
@@ -175,6 +202,8 @@ Python app, which is only read to see how a feature was built there.
   (no licence stated on the site); credit it. Core `realhires/recommend.py` / `recommend.rs`, vectors
   `python_recommend.json` (`gen_recommend_vectors.py`); results deterministic and equal in both versions.
 
+- **15 Updates**: `packaging/rust_build.sh` and `.github/workflows/build.yml` (a checksum file published with each release; no installer, settled), a new core module for the release check (version comparison, the asset for this system, the checksum; pure parts with unit tests, the request through `ureq` as in `lyrics.rs`), and in `rust/crates/gui` the notice in the sidebar's lowest line, the setting and Check for Updates Now beside About, and the helper that replaces the files after the app quits.
+
 ## Open questions (ask the user before building these parts)
 
 - 1e: what Convert cover art should convert (re-save as JPEG or PNG at a chosen size is our reading), and which
@@ -186,3 +215,5 @@ Settled on 2026-12-02: 1u is called "Mainstream" ("メインストリーム"); 1
 with pairing, without Chromecast or AirPlay (the user left it to us; see the spec); 13 does both, the library's own
 folder on the drive by default plus Export/Import My Data; 1z's song is a FLAC file; 1d never splits a known genre
 such as R&B (the rule is in the spec).
+Settled on 2026-12-03: 15 checks for updates at launch, on by default; it offers the update and the user chooses (no
+automatic install); no separate Windows installer, the app updates the copy it runs from (the reasons are in the spec).

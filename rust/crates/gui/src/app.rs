@@ -30,7 +30,7 @@ use crate::look::{self, mix, Palette};
 use crate::lyrics::{lyrics_job, LyricsWindow};
 use crate::plots::{self, SpectroTexture, State};
 use crate::style::*;
-use crate::work::{self, GraphWorker, LookupRequest, Msg, PlotCache, Post, ScanJob};
+use crate::work::{self, GraphWorker, LookupRequest, Msg, PlotCache, Post, ScanJob, Stamp};
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum View {
@@ -157,6 +157,42 @@ pub struct SourceRow {
     pub is_dir: bool,
 }
 
+/// What a Refresh found (2.6, 1p): the files that are new (not counting renamed ones), gone
+/// (likewise), renamed or moved (their saved results followed them), changed, and how many
+/// of them were left to scan.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct RefreshCounts {
+    pub new: usize,
+    pub removed: usize,
+    pub renamed: usize,
+    pub changed: usize,
+    pub scanned: usize,
+}
+
+impl RefreshCounts {
+    /// The status line's words: "3 new files, 1 removed, 2 changed", or "Nothing changed".
+    pub fn text(&self) -> String {
+        let mut parts = vec![];
+        if self.new > 0 {
+            parts.push(count(self.new, n_!("1 new file"), n_!("{n} new files")));
+        }
+        if self.removed > 0 {
+            parts.push(tr!("{n} removed", n = self.removed));
+        }
+        if self.renamed > 0 {
+            parts.push(tr!("{n} renamed", n = self.renamed));
+        }
+        if self.changed > 0 {
+            parts.push(tr!("{n} changed", n = self.changed));
+        }
+        if parts.is_empty() {
+            tr!("Nothing changed").to_string()
+        } else {
+            parts.join(tr!(", "))
+        }
+    }
+}
+
 pub struct App {
     pub cfg: Settings,
     pub post: Post,
@@ -165,6 +201,18 @@ pub struct App {
     pub sources: Vec<SourceRow>,
     pub source_files: HashMap<String, Vec<String>>,
     listing: HashMap<String, Arc<AtomicBool>>,
+    /// 2.6 (1p): each listed file's stamp when it was listed (or fixed); a Refresh calls a
+    /// file whose stamp differs changed
+    stamps: HashMap<String, Option<Stamp>>,
+    /// the Refresh being made: its id and its stop flag
+    refresh_job: Option<(u64, Arc<AtomicBool>)>,
+    refresh_seq: u64,
+    /// what the last Refresh found, said before the status of the scan it started
+    refresh_note: Option<String>,
+    /// what the last Refresh found (tests)
+    pub last_refresh: Option<RefreshCounts>,
+    /// the Refresh button as last drawn: where, and whether it could be pressed (tests)
+    pub refresh_button: Option<(Rect, bool)>,
     source_sel: BTreeSet<String>,
     pub results: HashMap<String, FileResult>,
     cache: PlotCache,
@@ -274,6 +322,12 @@ impl App {
             sources: vec![],
             source_files: HashMap::new(),
             listing: HashMap::new(),
+            stamps: HashMap::new(),
+            refresh_job: None,
+            refresh_seq: 0,
+            refresh_note: None,
+            last_refresh: None,
+            refresh_button: None,
             source_sel: BTreeSet::new(),
             results: HashMap::new(),
             cache: PlotCache::new(),
@@ -378,6 +432,7 @@ impl App {
             return;
         }
         let is_dir = std::path::Path::new(&path).is_dir();
+        self.refresh_note = None;
         self.sources.push(SourceRow { path: path.clone(), is_dir });
         let cancel = Arc::new(AtomicBool::new(false));
         self.listing.insert(path.clone(), cancel.clone());
@@ -386,13 +441,19 @@ impl App {
         work::list_source(path, &self.cfg, self.post.clone(), cancel);
     }
 
-    fn on_listing(&mut self, source: String, batch: Vec<String>) {
+    fn on_listing(&mut self, source: String, batch: Vec<(String, Option<Stamp>)>) {
         if !self.listing.contains_key(&source) {
             return;
         }
         let known: HashSet<String> = self.all_files().into_iter().collect();
-        let new: Vec<String> = batch.iter().filter(|p| !known.contains(*p)).cloned().collect();
-        self.source_files.entry(source).or_default().extend(batch);
+        let mut paths = Vec::with_capacity(batch.len());
+        for (p, stamp) in batch {
+            // a file listed by another source already keeps the stamp its result was made at
+            self.stamps.entry(p.clone()).or_insert(stamp);
+            paths.push(p);
+        }
+        let new: Vec<String> = paths.iter().filter(|p| !known.contains(*p)).cloned().collect();
+        self.source_files.entry(source).or_default().extend(paths);
         self.request_lookup(new);
         self.rows_dirty = true;
         self.status = tr!("Looking for audio files… {n} found so far", n = self.all_files().len());
@@ -493,6 +554,7 @@ impl App {
         }
         let keep: HashSet<String> = self.all_files().into_iter().collect();
         self.results.retain(|p, _| keep.contains(p));
+        self.stamps.retain(|p, _| keep.contains(p));
         self.selection.retain(|p| keep.contains(p));
         self.drop_scan_lyrics(&keep); // 2.6: their lyrics are no longer waited for
         self.rows_dirty = true;
@@ -513,6 +575,11 @@ impl App {
             c.store(true, Ordering::Relaxed);
         }
         self.listing.clear();
+        if let Some((_, stop)) = self.refresh_job.take() {
+            stop.store(true, Ordering::Relaxed);
+        }
+        self.stamps.clear();
+        self.refresh_note = None;
         self.results.clear();
         self.cache.clear();
         self.drop_scan_lyrics(&HashSet::new()); // 2.6: their lyrics are no longer waited for
@@ -522,6 +589,158 @@ impl App {
         self.close_group(false);
         self.rows_dirty = true;
         self.status = tr!("Add a folder or files, then press Scan.").into();
+    }
+
+    /// Whether Refresh can be pressed (2.6, 1p): there are sources, and no scan, listing (with
+    /// its look-up of saved results), fix or other Refresh runs.
+    pub fn can_refresh(&self) -> bool {
+        !self.sources.is_empty() && !self.refresh_blocked()
+    }
+
+    fn refresh_blocked(&self) -> bool {
+        self.scanning
+            || !self.listing.is_empty()
+            || self.lookup_busy > 0
+            || self.refresh_job.is_some()
+            || self.fix_win.as_ref().is_some_and(|w| w.is_running())
+    }
+
+    /// Refresh (2.6, 1p; the button next to Scan, F5, Ctrl/Cmd+R): list every source again in
+    /// the background; `on_refreshed()` then drops the files that are gone, shows the new ones
+    /// (with their saved results where there are some) and scans only the new and changed files.
+    pub fn refresh_files(&mut self) {
+        if !self.can_refresh() {
+            return;
+        }
+        self.refresh_seq += 1;
+        let stop = Arc::new(AtomicBool::new(false));
+        self.refresh_job = Some((self.refresh_seq, stop.clone()));
+        let known: HashMap<String, Option<Stamp>> = self
+            .all_files()
+            .into_iter()
+            .map(|p| {
+                let stamp = self.stamps.get(&p).copied().flatten();
+                (p, stamp)
+            })
+            .collect();
+        let sources = self.sources.iter().map(|s| s.path.clone()).collect();
+        self.refresh_note = None;
+        self.status = tr!("Looking for new, changed and removed files…").into();
+        work::start_refresh(self.refresh_seq, sources, known, self.cfg.clone(), self.wanted(), self.post.clone(), stop);
+    }
+
+    /// What a Refresh found arrives: the list follows the sources as they are now, keeping the
+    /// results shown, the filters, the sort, the selection (a renamed file's moves with it) and
+    /// the scroll position; then the new and changed files without a saved result are scanned.
+    fn on_refreshed(&mut self, id: u64, found: work::RefreshFound) {
+        if self.refresh_job.as_ref().map(|j| j.0) != Some(id) {
+            return;
+        }
+        self.refresh_job = None;
+        let before: HashSet<String> = self.all_files().into_iter().collect();
+        let mut now: HashMap<String, Option<Stamp>> = HashMap::new();
+        for (source, files) in found.files {
+            // a source removed meanwhile, or being listed again, keeps what it has
+            if !self.source_files.contains_key(&source) || self.listing.contains_key(&source) {
+                continue;
+            }
+            let mut list = Vec::with_capacity(files.len());
+            for (p, stamp) in files {
+                list.push(p.clone());
+                now.insert(p, stamp);
+            }
+            self.source_files.insert(source, list);
+        }
+        let after = self.all_files();
+        let keep: HashSet<String> = after.iter().cloned().collect();
+        let removed: HashSet<String> = before.iter().filter(|p| !keep.contains(*p)).cloned().collect();
+        let new: Vec<String> = after.iter().filter(|p| !before.contains(*p)).cloned().collect();
+        let changed: Vec<String> = after
+            .iter()
+            .filter(|p| before.contains(*p) && now.get(*p).is_some_and(|s| self.stamps.get(*p).copied().flatten() != *s))
+            .cloned()
+            .collect();
+        let mut saved = found.saved;
+        // a new file whose saved result was found under a path that is gone was renamed or moved
+        let mut renamed: HashMap<String, String> = HashMap::new(); // old path → new path
+        for p in &new {
+            let old = saved.get(p).and_then(|r| r.saved.as_ref()).and_then(|s| s.moved_from.clone());
+            if let Some(old) = old.filter(|o| removed.contains(o) && !renamed.contains_key(o)) {
+                renamed.insert(old, p.clone());
+            }
+        }
+        for p in &removed {
+            self.stamps.remove(p);
+            self.results.remove(p);
+            self.cache.forget(p);
+            self.graph_failed.remove(p);
+        }
+        for (p, stamp) in now {
+            self.stamps.insert(p, stamp);
+        }
+        let mut todo = vec![];
+        for p in changed.iter().chain(new.iter()) {
+            self.cache.forget(p);
+            self.graph_failed.remove(p);
+            if self.shown_plot.as_ref().is_some_and(|(s, _)| s == p) {
+                self.shown_plot = None;
+            }
+            match saved.remove(p) {
+                Some(r) => {
+                    self.results.insert(p.clone(), r);
+                }
+                None => {
+                    self.results.remove(p);
+                    todo.push(p.clone());
+                }
+            }
+        }
+        // the selection stays where the file is still there, and follows a renamed one
+        let follow = |p: &String| renamed.get(p).cloned().unwrap_or_else(|| p.clone());
+        self.selection = self.selection.iter().map(follow).filter(|p| !removed.contains(p)).collect();
+        if let Some(c) = self.current.take() {
+            let c = follow(&c);
+            self.current = (!removed.contains(&c)).then_some(c);
+        }
+        if self.card_current.as_ref().is_some_and(|c| removed.contains(c)) {
+            self.card_current = None;
+        }
+        if let Some(g) = self.group_filter.as_mut() {
+            for (old, new) in &renamed {
+                if g.paths.remove(old) {
+                    g.paths.insert(new.clone());
+                }
+                for o in g.order.iter_mut().filter(|o| *o == old) {
+                    *o = new.clone();
+                }
+            }
+        }
+        self.drop_scan_lyrics(&keep); // songs that are gone are no longer waited for
+        let counts = RefreshCounts {
+            new: new.len() - renamed.len(),
+            removed: removed.len() - renamed.len(),
+            renamed: renamed.len(),
+            changed: changed.len(),
+            scanned: todo.len(),
+        };
+        self.last_refresh = Some(counts);
+        // the rows follow the filters and the sort before a scan keeps them in place
+        self.rows_dirty = true;
+        self.groups_dirty = true;
+        self.refresh();
+        self.anchor = self.current.as_ref().and_then(|c| self.rows.iter().position(|p| p == c));
+        if std::mem::take(&mut self.scan_when_listed) {
+            self.start_scan(None, false); // Scan was pressed while the Refresh looked
+        } else if !todo.is_empty() {
+            self.start_scan(Some(todo), false);
+        }
+        let note = counts.text();
+        if self.scanning {
+            self.refresh_note = Some(note);
+            self.update_status(false, false);
+        } else if !self.scan_when_listed {
+            self.status = note;
+        }
     }
 
     pub fn add_folder_dialog(&mut self) {
@@ -554,7 +773,7 @@ impl App {
             self.info = Some(("Real-Hi-Res".into(), tr!("Add a folder or some files first.").into()));
             return;
         }
-        if !self.listing.is_empty() {
+        if !self.listing.is_empty() || self.refresh_job.is_some() {
             self.scan_when_listed = true;
             self.status = tr!("Still looking for audio files… the scan starts as soon as the list is complete.").into();
             return;
@@ -595,6 +814,7 @@ impl App {
         self.eta = None;
         let jobs = realhires::effective_jobs(self.cfg.jobs);
         self.scan_workers = jobs.min(files.len());
+        self.refresh_note = None; // a Refresh that starts this scan says what it found afterwards
         self.scanning = true;
         self.summary_due = None;
         self.fix_due = None;
@@ -813,6 +1033,8 @@ impl App {
     }
 
     pub fn update_status(&mut self, fin: bool, stopped: bool) {
+        // 2.6 (1p): what a Refresh found stays in front while the scan it started runs, and after
+        let note = self.refresh_note.as_ref().map(|n| format!("{n}  ·  ")).unwrap_or_default();
         let c = self.counts();
         let fakes = c[0] + c[1];
         let n = self.results.len().max(1);
@@ -838,7 +1060,7 @@ impl App {
             } else {
                 tr!("{head}: {n} files", head = head, n = n)
             };
-            self.status = format!("{head}  ·  {tail}{}", self.lyrics_status());
+            self.status = format!("{note}{head}  ·  {tail}{}", self.lyrics_status());
         } else {
             let mut busy = if !self.scan_order.is_empty() {
                 tr!("analysing {n} ({workers} at a time)", n = self.scan_order.len(), workers = self.scan_workers)
@@ -849,7 +1071,7 @@ impl App {
                 busy = tr!("{busy}, {time_left}", busy = busy, time_left = tr_text(&e.text()));
             }
             self.status = format!(
-                "{}  ·  {tail}{}",
+                "{note}{}  ·  {tail}{}",
                 tr!(
                     "Scanning: {done}/{total} files, {reused} from saved results, {busy}",
                     done = self.done,
@@ -873,6 +1095,7 @@ impl App {
             match m {
                 Msg::Listing { source, batch } => self.on_listing(source, batch),
                 Msg::Listed { source } => self.on_listed(source),
+                Msg::Refreshed { id, found } => self.on_refreshed(id, *found),
                 Msg::Saved { gen, results } => {
                     if gen == self.lookup_gen && !self.scanning {
                         let listed: HashSet<String> = self.all_files().into_iter().collect();
@@ -1058,6 +1281,11 @@ impl App {
                 }
             }
         }
+        // 2.6 (1p): the fixed file as it is now, so a Refresh does not call it changed
+        if o.plan.replace_original && src != out {
+            self.stamps.remove(&src);
+        }
+        self.stamps.insert(out.clone(), work::stamp_of(&out));
         self.results.insert(out, new);
         self.rows_dirty = true;
         self.groups_dirty = true;
@@ -1162,6 +1390,13 @@ impl App {
     /// The lyrics next to `path` were saved: show them if that song is selected.
     pub fn lyrics_saved(&mut self, path: &str) {
         self.lyrics_gen += 1;
+        // 2.6 (1p): lyrics written into the song change the file but not its audio (its saved
+        // results follow it, `ResultStore::retag()`), so a Refresh does not call it changed
+        if self.cfg.lyrics_save_as != settings::LYRICS_SAVE_CHOICES[0] {
+            if let Some(stamp) = self.stamps.get_mut(path) {
+                *stamp = work::stamp_of(path);
+            }
+        }
         if self.lyrics_shown.as_ref().is_some_and(|(p, _)| p.as_deref() == Some(path)) {
             self.lyrics_shown = None;
         }
@@ -1335,6 +1570,12 @@ impl App {
             self.lyrics_shown = None;
         }
         self.cfg = new;
+        if detection || store_changed {
+            // 2.6 (1p): a Refresh under way looked up saved results for the settings before
+            if let Some((_, stop)) = self.refresh_job.take() {
+                stop.store(true, Ordering::Relaxed);
+            }
+        }
         self.graphs = GraphWorker::start(self.cfg.clone(), self.post.clone());
         if store_changed {
             self.store = open_store(&self.cfg);
@@ -1594,6 +1835,10 @@ impl App {
         if pressed(sc(cmd, Key::L)) {
             self.lyrics_selected();
         }
+        // 2.6 (1p): Refresh, also F5 and Ctrl/Cmd+R (greyed out, they do nothing)
+        if pressed(sc(Modifiers::NONE, Key::F5)) || pressed(sc(cmd, Key::R)) {
+            self.refresh_files();
+        }
         if pressed(sc(cmd, Key::A)) {
             self.select_all();
         }
@@ -1851,8 +2096,19 @@ impl App {
     }
 
     /// Add Folder…, Add Files…, Clear and the Quick scan switch; on the right
-    /// Scan (Stop while a scan runs), Settings… and More.
+    /// Refresh (2.6), Scan (Stop while a scan runs), Settings… and More.
     fn toolbar(&mut self, ui: &mut Ui, _pal: &Palette) {
+        // 2.6 (1p): with Refresh the right-hand buttons no longer fit beside the others on the
+        // page next to the player's sidebar on a 1024-pixel screen: there Settings… becomes its
+        // gear alone, and on a page narrower still the right-hand buttons move onto a row of
+        // their own, still on the right.  Their widths are the last full frame's, per language.
+        let lang = i18n::language();
+        let (full_id, gear_id) =
+            (egui::Id::unique(("qc-toolbar-right", lang)), egui::Id::unique(("qc-toolbar-settings", lang)));
+        let (full_w, gear_w): (f32, f32) =
+            ui.ctx().data(|d| (d.get_temp(full_id).unwrap_or(0.0), d.get_temp(gear_id).unwrap_or(0.0)));
+        let compact_w = full_w - gear_w + 34.0;
+        let mut own_row = false;
         ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = 8.0;
             if icon_text_button(ui, Icon::Folder, tr!("Add Folder…"), true).clicked() {
@@ -1870,22 +2126,65 @@ impl App {
             ui.add_space(10.0);
             let quick = tr!("Quick scan (first {seconds} s)", seconds = g(self.cfg.quick_scan_seconds));
             switch(ui, &mut self.quick, &quick);
-            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                ui.spacing_mut().item_spacing.x = 8.0;
-                let more = flat_icon_button(ui, Icon::More, tr!("More"));
-                egui::Popup::menu(&more).show(|ui| self.more_menu(ui));
-                if icon_text_button(ui, Icon::Gear, tr!("Settings…"), true).clicked() {
-                    self.settings_win = Some(SettingsWindow::new(&self.cfg));
-                }
-                if self.scanning {
-                    if primary_button(ui, tr!("Stop"), true).on_hover_text(tr!("Stop after the files in progress")).clicked() {
-                        self.stop_scan();
-                    }
-                } else if primary_button(ui, tr!("Scan"), true).clicked() {
-                    self.start_scan(None, false);
-                }
-            });
+            let room = ui.available_width() - 16.0;
+            if full_w <= room {
+                self.toolbar_right(ui, false, full_id, gear_id);
+            } else if compact_w <= room {
+                self.toolbar_right(ui, true, full_id, gear_id);
+            } else {
+                own_row = true;
+            }
         });
+        if own_row {
+            ui.add_space(6.0);
+            ui.horizontal(|ui| self.toolbar_right(ui, false, full_id, gear_id));
+        }
+    }
+
+    /// The toolbar's right-hand buttons, from the right: More, Settings… (`compact`: its gear
+    /// alone), Scan (Stop while a scan runs) and Refresh (2.6, 1p).  Drawn in full, the group's
+    /// width and the Settings… button's are kept for the next frame's layout.
+    fn toolbar_right(&mut self, ui: &mut Ui, compact: bool, full_id: egui::Id, gear_id: egui::Id) {
+        let mut settings_w = 0.0;
+        let group = ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+            ui.spacing_mut().item_spacing.x = 8.0;
+            let more = flat_icon_button(ui, Icon::More, tr!("More"));
+            egui::Popup::menu(&more).show(|ui| self.more_menu(ui));
+            let settings = if compact {
+                flat_icon_button(ui, Icon::Gear, tr!("Settings…"))
+            } else {
+                icon_text_button(ui, Icon::Gear, tr!("Settings…"), true)
+            };
+            settings_w = settings.rect.width();
+            if settings.clicked() {
+                self.settings_win = Some(SettingsWindow::new(&self.cfg));
+            }
+            if self.scanning {
+                if primary_button(ui, tr!("Stop"), true).on_hover_text(tr!("Stop after the files in progress")).clicked() {
+                    self.stop_scan();
+                }
+            } else if primary_button(ui, tr!("Scan"), true).clicked() {
+                self.start_scan(None, false);
+            }
+            // 2.6 (1p): Refresh, next to Scan
+            let enabled = self.can_refresh();
+            let mut tip = tr!("Refresh: look for new, changed and removed files").to_string();
+            if !enabled && self.refresh_blocked() {
+                tip = format!("{tip}\n{}", tr!("Not while a scan, a listing or a fix runs."));
+            }
+            let refresh = flat_icon_button_on(ui, Icon::Refresh, &tip, enabled);
+            self.refresh_button = Some((refresh.rect, enabled));
+            if refresh.clicked() {
+                self.refresh_files();
+            }
+        });
+        if !compact {
+            let width = group.response.rect.width();
+            ui.ctx().data_mut(|d| {
+                d.insert_temp(full_id, width);
+                d.insert_temp(gear_id, settings_w);
+            });
+        }
     }
 
     /// The More button's menu: what the File, Edit and View menus of 1.x held
@@ -3352,6 +3651,240 @@ mod tests {
         // English again on this thread
         realhires::i18n::set_thread_language("");
         assert_eq!(tr!("Scan summary"), "Scan summary");
+        let _ = std::fs::remove_dir_all(&tmp);
+    }
+
+    /// The Quality Check page as wide as it is beside the player's sidebar on a 1024 x 768
+    /// screen (2.6, 1p): the Refresh button must fit next to Scan there.
+    const NARROW: Vec2 = Vec2::new(804.0, 768.0);
+
+    /// One frame of the narrow page with these events: every text drawn and where.
+    fn run_narrow(ctx: &egui::Context, app: &mut App, events: Vec<egui::Event>) -> Vec<(String, Rect)> {
+        fn walk(shape: &egui::epaint::Shape, out: &mut Vec<(String, Rect)>) {
+            match shape {
+                egui::epaint::Shape::Text(t) => out.push((t.galley.text().to_string(), t.visual_bounding_rect())),
+                egui::epaint::Shape::Vec(v) => v.iter().for_each(|s| walk(s, out)),
+                _ => {}
+            }
+        }
+        let input = egui::RawInput { screen_rect: Some(Rect::from_min_size(Pos2::ZERO, NARROW)), events, ..Default::default() };
+        let out = ctx.run_ui(input, |ui| app.ui(ui));
+        let mut texts = vec![];
+        out.shapes.iter().for_each(|c| walk(&c.shape, &mut texts));
+        out.drop_without_applying_deltas();
+        texts
+    }
+
+    fn narrow_until(ctx: &egui::Context, app: &mut App, what: &str, done: impl Fn(&App) -> bool) {
+        let t0 = Instant::now();
+        while !done(app) {
+            assert!(t0.elapsed() < Duration::from_secs(120), "timed out waiting for {what}: {}", app.status);
+            run_narrow(ctx, app, vec![]);
+            std::thread::sleep(Duration::from_millis(20));
+        }
+    }
+
+    /// A click on the narrow page: the press and the release in separate frames.
+    fn click_narrow(ctx: &egui::Context, app: &mut App, at: Pos2) {
+        run_narrow(ctx, app, vec![egui::Event::PointerMoved(at)]);
+        for pressed in [true, false] {
+            let e = egui::Event::PointerButton { pos: at, button: egui::PointerButton::Primary, pressed, modifiers: Modifiers::NONE };
+            run_narrow(ctx, app, vec![e]);
+        }
+        run_narrow(ctx, app, vec![egui::Event::PointerMoved(pos2(NARROW.x - 5.0, NARROW.y - 5.0))]);
+    }
+
+    fn key_narrow(ctx: &egui::Context, app: &mut App, key: Key, modifiers: Modifiers) {
+        let e = egui::Event::Key { key, physical_key: None, pressed: true, repeat: false, modifiers };
+        run_narrow(ctx, app, vec![e]);
+    }
+
+    /// The texts with the pointer resting on `at` for about three quarters of a second of
+    /// frames (egui shows a tooltip after half a second).
+    fn hover_narrow(ctx: &egui::Context, app: &mut App, at: Pos2) -> Vec<(String, Rect)> {
+        for _ in 0..12 {
+            run_narrow(ctx, app, vec![]);
+        }
+        run_narrow(ctx, app, vec![egui::Event::PointerMoved(at)]);
+        for _ in 0..45 {
+            run_narrow(ctx, app, vec![]);
+        }
+        let t = run_narrow(ctx, app, vec![]);
+        run_narrow(ctx, app, vec![egui::Event::PointerMoved(pos2(NARROW.x - 5.0, NARROW.y - 5.0))]);
+        t
+    }
+
+    /// The Refresh button is drawn next to Scan, inside the page and clear of the Quick
+    /// scan switch on the left; where it is and whether it can be pressed.
+    fn refresh_button_fits(app: &App, texts: &[(String, Rect)]) -> (Rect, bool) {
+        let (rect, enabled) = app.refresh_button.expect("the Refresh button");
+        assert!(Rect::from_min_size(Pos2::ZERO, NARROW).contains_rect(rect), "{rect:?}");
+        let quick = tr!("Quick scan (first {seconds} s)", seconds = g(app.cfg.quick_scan_seconds));
+        let quick = texts.iter().find(|(t, _)| *t == quick).unwrap_or_else(|| panic!("no {quick:?}")).1;
+        // beside the switch, or on a row of its own below it when the page is narrow
+        assert!(
+            rect.left() > quick.right() + 4.0 || rect.top() > quick.bottom(),
+            "Refresh {rect:?} runs into the Quick scan switch {quick:?}"
+        );
+        let scan = [tr!("Scan"), tr!("Stop")].into_iter().find_map(|s| texts.iter().find(|(t, _)| *t == s)).expect("Scan").1;
+        assert!(rect.right() <= scan.left() && scan.left() - rect.right() < 40.0, "next to Scan: {rect:?} {scan:?}");
+        (rect, enabled)
+    }
+
+    /// 2.6 (1p): Refresh lists every source again: a file that is gone leaves, a new one
+    /// comes, a renamed one keeps its result through the saved results' fingerprint, a
+    /// changed one is analysed again, and only the new and changed files are scanned; the
+    /// filters, the sort and the selection stay.  Greyed out while a scan runs; F5 and
+    /// Ctrl/Cmd+R do the same (not while typing); the status line says what was found, also
+    /// in Japanese.
+    #[test]
+    fn refresh_26_lists_again_keeps_results_and_scans_only_new_and_changed_files() {
+        let _env = crate::TEST_ENV.lock().unwrap_or_else(|e| e.into_inner());
+        realhires::i18n::set_thread_language("");
+        // the status line's words, singular and plural
+        let counts = |new, removed, renamed, changed| RefreshCounts { new, removed, renamed, changed, scanned: 0 };
+        assert_eq!(counts(3, 1, 0, 2).text(), "3 new files, 1 removed, 2 changed");
+        assert_eq!(counts(1, 0, 2, 0).text(), "1 new file, 2 renamed");
+        assert_eq!(counts(0, 0, 0, 0).text(), "Nothing changed");
+
+        let tmp = std::env::temp_dir().join(format!("rhr-gui-refresh-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&tmp);
+        let music = tmp.join("Refresh");
+        std::fs::create_dir_all(&music).unwrap();
+        std::env::set_var("REALHIRES_RESULTS", tmp.join("results.sqlite"));
+        std::env::set_var("REALHIRES_SETTINGS", tmp.join("settings.json"));
+        std::env::set_var(realhires::covers::COVERS_ENV, tmp.join("covers"));
+        let p = |n: &str| music.join(n).to_string_lossy().into_owned();
+        let noise = |rate: u32, seed: u32| format!("anoisesrc=r={rate}:a=0.2:c=pink:d=4:seed={seed}");
+        let cd = |name: &str, seed: u32| {
+            ffmpeg(&["-f", "lavfi", "-i", &noise(44100, seed), "-c:a", "pcm_s16le", "-ac", "2", &p(name)])
+        };
+        let fake = |name: &str, seed: u32| {
+            ffmpeg(&["-f", "lavfi", "-i", &noise(44100, seed), "-ar", "96000", "-c:a", "pcm_s24le", "-ac", "2", &p(name)])
+        };
+        cd("01 a.wav", 1);
+        cd("02 b.wav", 2);
+        ffmpeg(&["-f", "lavfi", "-i", &noise(96000, 3), "-c:a", "pcm_s24le", "-ac", "2", &p("03 c.wav")]);
+        fake("04 d.wav", 4);
+
+        let mut cfg = Settings::default();
+        cfg.show_summary_popup = false;
+        let ctx = egui::Context::default();
+        let dir = music.to_string_lossy().into_owned();
+        let mut app = App::new(&ctx, cfg, vec![dir.clone()]);
+        narrow_until(&ctx, &mut app, "the first scan", |a| a.results.len() == 4 && !a.scanning && a.can_refresh());
+        let path = |app: &App, name: &str| {
+            app.all_files().into_iter().find(|f| f.ends_with(name)).unwrap_or_else(|| panic!("{name} is not listed"))
+        };
+        let (a, b, c, d) = (path(&app, "01 a.wav"), path(&app, "02 b.wav"), path(&app, "03 c.wav"), path(&app, "04 d.wav"));
+        assert_eq!(verdict(&app, "02 b.wav"), Verdict::NotHires);
+        assert_eq!(verdict(&app, "03 c.wav"), Verdict::Real);
+        assert_eq!(verdict(&app, "04 d.wav"), Verdict::Fake);
+        // every verdict but fake hi-res, sorted by name the other way round, three files chosen
+        app.set_filters(&[Verdict::FakeLossless, Verdict::Suspect, Verdict::Real, Verdict::NotHires, Verdict::Lossy, Verdict::Error]);
+        app.sort_col = Col::Name;
+        app.sort_rev = true;
+        run_narrow(&ctx, &mut app, vec![]);
+        assert_eq!(app.rows, [c.clone(), b.clone(), a.clone()]);
+        app.selection = [a.clone(), b.clone(), c.clone()].into();
+        app.current = Some(c.clone());
+        let texts = run_narrow(&ctx, &mut app, vec![]);
+        let (button, enabled) = refresh_button_fits(&app, &texts);
+        assert!(enabled);
+        let tip = hover_narrow(&ctx, &mut app, button.center());
+        assert!(tip.iter().any(|(t, _)| t == "Refresh: look for new, changed and removed files"), "the tooltip");
+
+        // a removed, b renamed, c changed (now CD quality), e new (a fake hi-res file)
+        std::fs::remove_file(&a).unwrap();
+        let b2 = p("02 b renamed.wav");
+        std::fs::rename(&b, &b2).unwrap();
+        cd("03 c.wav", 5);
+        fake("05 e.wav", 6);
+        click_narrow(&ctx, &mut app, button.center());
+        assert!(app.refresh_job.is_some() || app.last_refresh.is_some(), "Refresh was pressed: {}", app.status);
+        narrow_until(&ctx, &mut app, "the scan after the Refresh", |a| a.scanning);
+        let b2 = path(&app, "02 b renamed.wav");
+        let e = path(&app, "05 e.wav");
+        assert_eq!(app.last_refresh, Some(RefreshCounts { new: 1, removed: 1, renamed: 1, changed: 1, scanned: 2 }));
+        // greyed out while the scan runs, and the keys do nothing then
+        assert_eq!(app.refresh_button.map(|b| b.1), Some(false));
+        assert!(!app.can_refresh());
+        key_narrow(&ctx, &mut app, Key::F5, Modifiers::NONE);
+        assert!(app.refresh_job.is_none());
+        assert!(app.status.starts_with("1 new file, 1 removed, 1 renamed, 1 changed  ·  Scanning: "), "{}", app.status);
+        // the renamed file kept its result at once; the file that is gone left the list
+        assert!(app.results[&b2].saved.as_ref().is_some_and(|s| s.moved_from.as_deref() == Some(b.as_str())));
+        assert!(!app.all_files().contains(&a) && !app.rows.contains(&a) && !app.results.contains_key(&a));
+        narrow_until(&ctx, &mut app, "the end of that scan", |a| !a.scanning && a.results.len() == 4 && a.can_refresh());
+        // only the new and the changed file were analysed
+        let analysed: HashSet<String> = app.scan_order.iter().cloned().collect();
+        assert_eq!(analysed, [c.clone(), e.clone()].into());
+        assert_eq!(app.results[&c].verdict, Verdict::NotHires);
+        assert!(app.results[&c].saved.is_none() && app.results[&e].saved.is_none());
+        assert_eq!(app.results[&e].verdict, Verdict::Fake);
+        assert!(app.results[&d].saved.is_none(), "the result shown for d stays (it was not looked up again)");
+        // the filters (no fake hi-res), the sort and the selection stay; the renamed file stays chosen
+        assert_eq!(app.rows, [c.clone(), b2.clone()]);
+        assert!(!app.show[index_of(Verdict::Fake)]);
+        assert_eq!((app.sort_col, app.sort_rev), (Col::Name, true));
+        assert_eq!(app.selection, [b2.clone(), c.clone()].into());
+        assert_eq!(app.current.as_deref(), Some(c.as_str()));
+        assert!(app.status.starts_with("1 new file, 1 removed, 1 renamed, 1 changed  ·  Finished: 4 files"), "{}", app.status);
+        let texts = run_narrow(&ctx, &mut app, vec![]);
+        assert!(refresh_button_fits(&app, &texts).1, "enabled again");
+
+        // F5 with nothing changed: nothing is scanned
+        key_narrow(&ctx, &mut app, Key::F5, Modifiers::NONE);
+        assert_eq!(app.status, "Looking for new, changed and removed files…");
+        narrow_until(&ctx, &mut app, "the second Refresh", |a| a.refresh_job.is_none());
+        assert_eq!(app.status, "Nothing changed");
+        assert_eq!(app.last_refresh, Some(RefreshCounts::default()));
+        assert!(!app.scanning && app.results.len() == 4);
+
+        // not while typing in a text field (the find bar)
+        app.open_find();
+        run_narrow(&ctx, &mut app, vec![]);
+        run_narrow(&ctx, &mut app, vec![]);
+        assert!(ctx.egui_wants_keyboard_input(), "the find bar has the keyboard");
+        app.last_refresh = None;
+        key_narrow(&ctx, &mut app, Key::F5, Modifiers::NONE);
+        key_narrow(&ctx, &mut app, Key::R, Modifiers::COMMAND);
+        assert!(app.refresh_job.is_none() && app.last_refresh.is_none(), "{}", app.status);
+        app.find_open = false;
+        for _ in 0..3 {
+            run_narrow(&ctx, &mut app, vec![]);
+        }
+        assert!(!ctx.egui_wants_keyboard_input());
+
+        // Ctrl/Cmd+R: two files gone, nothing to scan
+        std::fs::remove_file(&d).unwrap();
+        std::fs::remove_file(&e).unwrap();
+        key_narrow(&ctx, &mut app, Key::R, Modifiers::COMMAND);
+        assert!(app.refresh_job.is_some(), "Ctrl/Cmd+R: {}", app.status);
+        narrow_until(&ctx, &mut app, "the Refresh of Ctrl/Cmd+R", |a| a.refresh_job.is_none());
+        assert_eq!(app.status, "2 removed");
+        assert!(!app.scanning);
+        assert_eq!(app.rows, [c.clone(), b2.clone()]);
+        assert_eq!(app.results.len(), 2);
+
+        // in Japanese: the tooltip, a new file, then nothing changed
+        realhires::i18n::set_thread_language("日本語");
+        let texts = run_narrow(&ctx, &mut app, vec![]);
+        let (button, _) = refresh_button_fits(&app, &texts);
+        let tip = hover_narrow(&ctx, &mut app, button.center());
+        let want = ja("Refresh: look for new, changed and removed files");
+        assert!(tip.iter().any(|(t, _)| *t == want), "the tooltip in Japanese: {want}");
+        ja("Not while a scan, a listing or a fix runs.");
+        cd("06 f.wav", 7);
+        key_narrow(&ctx, &mut app, Key::F5, Modifiers::NONE);
+        assert_eq!(app.status, ja("Looking for new, changed and removed files…"));
+        narrow_until(&ctx, &mut app, "the Japanese Refresh", |a| a.last_refresh.is_some_and(|c| c.new == 1) && !a.scanning);
+        assert!(app.status.starts_with(&ja("1 new file")), "{}", app.status);
+        key_narrow(&ctx, &mut app, Key::F5, Modifiers::NONE);
+        narrow_until(&ctx, &mut app, "the last Refresh", |a| a.refresh_job.is_none());
+        assert_eq!(app.status, ja("Nothing changed"));
+        assert_eq!(counts(2, 3, 1, 4).text(), "新しいファイル 2個、削除 3個、名前変更 1個、変更 4個");
+        realhires::i18n::set_thread_language("");
         let _ = std::fs::remove_dir_all(&tmp);
     }
 
