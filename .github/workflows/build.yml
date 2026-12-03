@@ -89,11 +89,6 @@ jobs:
             --platform "${{ matrix.numpy_platform }}" --python-version 3.12 \
             --implementation cp --abi cp312
           python -m pip install wheels/numpy-*.whl
-      - name: No crash dialogs
-        # The VST tests crash a plugin check process on purpose. Since the runner image of
-        # 2026-11-30, macOS answers with a "Python quit unexpectedly" dialog, and every Tk window
-        # started after it hung in tkinter.Tk() (four GUI tests timed out on Apple Silicon).
-        run: defaults write com.apple.CrashReporter DialogType none
       - name: Build, test and package
         env:
           ASSET: UniversalMusicPlayer-macos-${{ matrix.arch }}
