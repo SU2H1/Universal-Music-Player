@@ -77,7 +77,11 @@ fn file_checks_state_and_texts_are_pythons() {
         );
     }
     let t = data.get("texts").unwrap();
-    assert_eq!(v::vendor_version() as i64, t.get("vendor_version").unwrap().as_i64().unwrap());
+    // Python's answer was recorded at 2.5.1 (2501); since 2.5.2 the version lives only in
+    // Cargo, so check the recorded answer against that version and ours against Cargo's
+    assert_eq!(t.get("vendor_version").unwrap().as_i64().unwrap(), 2501);
+    let cargo: Vec<i64> = env!("CARGO_PKG_VERSION").split('.').map(|p| p.parse().unwrap()).collect();
+    assert_eq!(v::vendor_version() as i64, cargo[0] * 1000 + cargo[1] * 100 + cargo[2]);
     assert_eq!(v::not_found("Gain.so"), text(t, "not_found"));
     assert_eq!(v::channels(1, 1), text(t, "channels"));
     assert_eq!(v::hung(30), text(t, "hung"));
