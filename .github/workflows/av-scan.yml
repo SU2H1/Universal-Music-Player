@@ -67,13 +67,13 @@ jobs:
         uses: actions/download-artifact@v6
         with:
           pattern: UniversalMusicPlayer-*
-          path: assets
+          path: release-files
           merge-multiple: true
       - name: Prepare the files
         id: rel
         shell: bash
         run: |
-          mkdir -p assets inner
+          mkdir -p release-files inner
           TAG="${{ inputs.tag }}"
           BUILD_URL="${{ inputs.build_url }}"
           if [ "${{ inputs.prerelease }}" = true ]; then
@@ -83,7 +83,7 @@ jobs:
           else
             [ -n "$TAG" ] || TAG=$(gh release view --repo "$REPO" --json tagName -q .tagName)
             echo "Release $TAG"
-            [ "${{ inputs.notes_only }}" = true ] || gh release download "$TAG" --repo "$REPO" -D assets
+            [ "${{ inputs.notes_only }}" = true ] || gh release download "$TAG" --repo "$REPO" -D release-files
             gh release view "$TAG" --repo "$REPO" --json body -q .body > notes.md
             if [ -z "$BUILD_URL" ]; then
               SHA=$(gh api "repos/$REPO/commits/$TAG" -q .sha || true)
@@ -98,7 +98,7 @@ jobs:
           # 2.5 also the Python version's launchers, and the Rust zip was named
           # UniversalMusicPlayer-Rust-* (refreshes of older releases still see them).
           INNER=()
-          for z in assets/*windows-x64.zip; do
+          for z in release-files/*windows-x64.zip; do
             [ -f "$z" ] || continue
             LIST=$(unzip -Z1 "$z")
             for m in UniversalMusicPlayer/universal-music-player.exe UniversalMusicPlayer/realhires.exe \
@@ -112,7 +112,7 @@ jobs:
           done
           : > inner-args.txt
           [ ${#INNER[@]} -eq 0 ] || printf '%s\n' "${INNER[@]}" > inner-args.txt
-          ls -la assets inner
+          ls -la release-files inner
       - name: Scan
         shell: bash
         env:
@@ -139,7 +139,7 @@ jobs:
             EXTRA=(--opentip-upload-all)     # refreshes have time to send the archives to Kaspersky too
           fi
           python3 packaging/av_scan.py "${NOTES[@]}" --json av-results.json \
-            --build-url "${{ steps.rel.outputs.build_url }}" "${EXTRA[@]}" "${INNER[@]}" inner/*.exe assets/*
+            --build-url "${{ steps.rel.outputs.build_url }}" "${EXTRA[@]}" "${INNER[@]}" inner/*.exe release-files/*
           cat release-notes.md >> "$GITHUB_STEP_SUMMARY"
       - name: Update the release notes
         if: ${{ !inputs.prerelease }}

@@ -2745,3 +2745,76 @@ left the Windows installer to us ("Whatever is the better option"), see the last
 To settle while building: how the release publishes the checksum file (a `SHA256SUMS.txt` asset written by the
 `release` job), and what the helper does when the app's folder cannot be written (it offers to open the download in
 the file manager instead).
+
+### 16. The Mainstream layout: icon rail, home chips and a full-screen player
+
+"add todo list / make similar custom layout to this, provide it to github / change "All, Music, Podcasts,
+Audiobooks" to "All, Music, Albums, Artists, Audiobook" / Side bar top icon on the left should redirect to folders,
+underneath shoould allow user to create jacket. Under the plus buttons should display most played
+album/artits/playlist and user should be able to pin them. / Full screen should be like this, bottom right should
+include a button that redirects or displays playback info, volume slider, the mic button should have lyrics in the
+center and remove jacket and que button. top left should display album or playlist name and clicking it should
+redirect to it. bottom left should display song name and artist again clickable." (2026-12-03, with two screenshots
+of a well-known streaming app's desktop player: its home page and its full-screen player. The screenshots are only a
+layout reference and are not committed; the app keeps its own look, icons, colours and names.) Built in the Rust app
+only (the user's rule since 2026-12-03), on top of 2.5's layout of your own (`layout.rs`, `layoutwin.rs`).
+
+- **A layout to choose, and to share: "Mainstream".** The user named it on 2026-12-03 ("call the custom layout to
+  mainstream, theme color should be mainstream but interchanagble"). A built-in layout, "Mainstream", next to the
+  default one in Settings → Appearance → Layout (and Customize Layout…), which switches on the parts below; the
+  default layout stays as it is. Choosing it also switches to the Mainstream theme (1u), but the theme stays
+  interchangeable: any other theme can be chosen afterwards and is kept with the layout. It is also published as a
+  layout file in the repository (`docs/layouts/mainstream.json`, the 2.5 layout format), so it can be imported,
+  changed and shared like any other layout ("provide it to github").
+- **The home page's chips.** The Library start page gets a row of chips at its top: All, Music, Albums, Artists,
+  Audiobook (the user's words, in this order; the streaming app's Podcasts and Audiobooks are not copied). All shows
+  the page as now; Music the songs, Albums and Artists their grids, Audiobook the audiobooks (see below). One chip is
+  chosen at a time, and the choice is kept until the app closes.
+- **A narrow icon rail as the sidebar.** The sidebar becomes a rail of icons and covers (about 72 px): at the top an
+  icon that opens Folders; under it a + button that creates a playlist with a cover of its own ("create jacket": a
+  name, and a picture chosen or made from its songs' covers, as the user confirmed); under the + the most played albums, artists and
+  playlists as covers (artists round), from the play history, each opening its page, with a tooltip naming it.
+  Right-click → Pin keeps one at the top of the list, in the order pinned, whatever is played later; Unpin lets it go.
+  The pins are kept in `player.json` (with a song's renames followed like the other path maps).
+- **A full-screen player.** Now Playing gets a full-screen view (a button on the playback bar and on Now Playing,
+  Esc or the same button leaves it), the cover large in the middle over the page's background:
+  - top left: the name of the album or playlist playing, a link to its page (leaving full screen);
+  - bottom left: the song's title and artist, each a link (title to the album, artist to the artist's page);
+  - bottom centre: the playback controls and the position bar, as on the playback bar;
+  - bottom right: a Playback info button (opens the Playback info window over the full-screen view) and the volume
+    slider;
+  - the lyrics button (a microphone): the lyrics fill the middle, centred, and the cover and the Up Next button are
+    hidden until it is pressed again (a song without lyrics keeps the cover and greys the button out).
+
+Answered by the user on 2026-12-03 ("yes" to both readings): "create jacket" is creating a playlist with a cover of
+its own, and an audiobook is a song whose genre is Audiobook or Spoken Word, or an `.m4b` file. Still to settle while
+building: how many covers the rail lists below the pins (our reading: as many as fit, at most 20), and whether full
+screen also hides the window's title bar (true full screen) or only the app's sidebar and bar.
+
+### 17. Easy customisation in Settings, with Layout files for the rest
+
+"call the custom layout to mainstream, theme color should be mainstream but interchanagble. infact, customising
+should be more friendly like change phont or color on left pannel or change panel location etc. use rgb for color
+selection but still maintain deep customisiblity via Layout. most people wont do deep customisability via layout so
+provide easy option for them" (2026-12-03). Built in the Rust app only. Today a change beyond choosing a theme means
+the theme editor or Customize Layout…, which most users will not open; this adds the common changes as plain choices,
+and keeps the layout and theme files as the way to change everything.
+
+- **One Customize page.** Settings → Appearance gains a Customize section (also reachable from a right-click on the
+  sidebar, beside Customize Layout…) with the changes most people want, each applied at once and undone with Reset:
+  - **Font:** the app's font chosen from the fonts installed on the system (Inter stays the default, the CJK
+    fallback is kept for Japanese), and its size (Smaller, Default, Larger, Largest);
+  - **Colours:** the colour of each main area (left panel / sidebar, page background, playback bar, accent, text),
+    each with a colour picker that takes RGB (sliders and the R, G, B numbers, plus a #rrggbb field);
+  - **Panel positions:** the sidebar on the left or right, the playback bar at the bottom or top, the sidebar's width,
+    and whether the Now Playing cover is on the left or right (the 2.5 layout already has these; here they are one
+    click each).
+- **Kept in the files that already exist.** The colours are saved as a theme of the user's own ("My colours", made
+  from the theme in use the first time a colour is changed, so the built-in themes are never changed), and the
+  positions and font in the layout (`player.json` `layout`). So everything changed here shows up in the theme editor
+  and in Customize Layout… and in exported theme and layout files, which stay the way to change everything else
+  (every colour key, the order and visibility of every entry). Choosing another theme or layout afterwards replaces
+  these choices, and the Customize page shows the values in use.
+
+To settle while building: which areas the Colours list names (the five above are our reading of "color on left
+pannel"), and whether the font list is every installed font or a short list that is known to show Japanese.

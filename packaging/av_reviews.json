@@ -115,5 +115,14 @@
     ],
     "detection": "Trojan:Script/Wacatac.B!ml",
     "note": "this disk image holds exactly the same 10 files as `UniversalMusicPlayer-Rust-2.5.0-macos-x86_64.zip` (every file has the same SHA-256), plus the usual shortcut to the Applications folder, and no engine flags that .zip. Only Microsoft's machine-learning heuristic (the `!ml` in the name) flags the disk image itself, so this is a false positive on the .dmg container, not on the program; the same happened to earlier disk images (Real-Hi-Res 1.10.0 to 1.12.1, Universal Music Player 2.0.0 to 2.3.0). If you prefer, download the .zip, which holds the same app."
+  },
+  "e890b76b4b721295078711ab3280273d23b242b2ac6c3ef187a8664e2e79f04c": {
+    "file": "UniversalMusicPlayer-2.5.1-macos-arm64.dmg",
+    "date": "2026-12-03",
+    "engines": [
+      "Microsoft"
+    ],
+    "detection": "Trojan:Script/Wacatac.C!ml",
+    "note": "this disk image holds exactly the same 441 files as `UniversalMusicPlayer-2.5.1-macos-arm64.zip` (every file has the same SHA-256, and its 28 links match), plus the README, the font licence (both identical to the .zip's) and the usual shortcut to the Applications folder, and no engine flags that .zip. Only Microsoft's machine-learning heuristic (the `!ml` in the name) flags the disk image itself, so this is a false positive on the .dmg container, not on the program; the same happened to earlier disk images (Real-Hi-Res 1.10.0 to 1.12.1, Universal Music Player 2.0.0 to 2.5.0). If you prefer, download the .zip, which holds the same app."
   }
 }
