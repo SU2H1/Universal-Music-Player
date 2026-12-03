@@ -502,6 +502,13 @@ mod tests {
         let c = q.counts(batch).unwrap();
         assert_eq!((c.total, c.done, c.left, c.saved, c.not_found, c.paused), (5, 5, 0, 0, 3, false), "{c:?}");
         assert_eq!(*job_events.lock().unwrap(), ["start U1.flac", "done NotFound", "start U2.flac", "done NotFound", "finished false"]);
+        // the worker clears the song in flight (so busy() turns false) before it posts the
+        // song's outcome outside the lock, so the last event can come a moment later
+        // (the macOS arm64 runner read the events in between)
+        let t0 = Instant::now();
+        while events.lock().unwrap().len() < 5 && t0.elapsed() < Duration::from_secs(20) {
+            std::thread::sleep(Duration::from_millis(5));
+        }
         let ev = events.lock().unwrap().clone();
         assert_eq!(ev, ["NotFound", "Skipped", "Failed", "NotFound", "NotFound"]);
 
