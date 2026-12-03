@@ -259,8 +259,10 @@ pub enum ConfirmAction {
     /// paths, the new name, the groups it came from)
     RetagGroup { title: String, text: String, kind: &'static str, paths: Vec<String>, name: String, from: Vec<String> },
     /// 2.6 (1ab): Delete Song… / Delete Album…: move these songs to the Recycle Bin or Trash
-    /// (the question's title and text, made by `delete::question()`)
-    DeleteSongs { title: String, text: String, paths: Vec<String> },
+    /// (the question's title and text, made by `delete::question()`), or, while the
+    /// question's checkbox `permanent` is ticked, delete them for good (`permanent_text` is
+    /// shown then; Rust app only)
+    DeleteSongs { title: String, text: String, permanent_text: String, paths: Vec<String>, permanent: bool },
     /// a message with only OK (2.6: the songs the system did not move)
     Notice { title: String, text: String },
 }
@@ -2283,8 +2285,9 @@ impl Player {
             }
             ConfirmAction::ClearHistory => self.clear_history(),
             ConfirmAction::ForgetPlaces => self.forget_places(),
-            ConfirmAction::DeleteSongs { paths, .. } => {
-                self.delete_songs(paths);
+            ConfirmAction::DeleteSongs { paths, permanent, .. } => {
+                let how = if permanent { realhires::trash::How::Permanent } else { realhires::trash::How::Trash };
+                self.delete_songs(paths, how);
             }
             ConfirmAction::Notice { .. } => {}
             ConfirmAction::RetagGroup { title, kind, paths, name, from, .. } => {
@@ -3407,7 +3410,12 @@ impl Player {
                 _ => self.name_dialog = Some(d),
             }
         }
-        if let Some(action) = self.confirm.clone() {
+        if let Some(mut action) = self.confirm.clone() {
+            // 2.6 (1ab): Delete Song…'s "Delete the files permanently" checkbox
+            let mut permanent = match &action {
+                ConfirmAction::DeleteSongs { permanent, .. } => Some(*permanent),
+                _ => None,
+            };
             let (title, text, button) = match &action {
                 ConfirmAction::DeletePlaylist(id) => (
                     tr!("Delete playlist"),
@@ -3433,6 +3441,9 @@ impl Player {
                 // the title and text are made (translated) by `retag_group()`
                 ConfirmAction::RetagGroup { title, text, .. } => (title.as_str(), text.clone(), tr!("Change")),
                 // 2.6 (1ab): made by `delete::question()` and `delete::refused_text()`
+                ConfirmAction::DeleteSongs { title, permanent: true, permanent_text, .. } => {
+                    (title.as_str(), permanent_text.clone(), crate::delete::permanent_button())
+                }
                 ConfirmAction::DeleteSongs { title, text, .. } => (title.as_str(), text.clone(), tr!("Delete")),
                 ConfirmAction::Notice { title, text } => (title.as_str(), text.clone(), tr!("OK")),
                 ConfirmAction::ForgetPlaces => (
@@ -3460,6 +3471,10 @@ impl Player {
                 .show(ctx, |ui| {
                     ui.set_max_width(380.0);
                     ui.label(text);
+                    if let Some(on) = permanent.as_mut() {
+                        ui.add_space(8.0);
+                        ui.checkbox(on, crate::delete::permanent_label());
+                    }
                     ui.add_space(8.0);
                     ui.horizontal(|ui| {
                         if ui.button(RichText::new(button).strong().color(pal.accent)).clicked() {
@@ -3471,6 +3486,14 @@ impl Player {
                         }
                     });
                 });
+            if let (Some(now), ConfirmAction::DeleteSongs { permanent: was, .. }) = (permanent, &mut action) {
+                if *was != now {
+                    // the text and the button follow in the next frame
+                    *was = now;
+                    self.confirm = Some(action.clone());
+                    ctx.request_repaint();
+                }
+            }
             if !open || done.is_some() {
                 self.confirm = None;
             }
@@ -4493,8 +4516,9 @@ mod tests {
         assert_eq!(items[items.len() - 2..], ["Remove from Library", "Delete Song…"], "{items:?}");
         click(&ctx, &mut p, last_text(&after, "Delete Song…"));
         match &p.confirm {
-            Some(ConfirmAction::DeleteSongs { title, text, paths }) => {
+            Some(ConfirmAction::DeleteSongs { title, text, paths, permanent, .. }) => {
                 assert_eq!(title, "Delete Song");
+                assert!(!permanent, "the checkbox starts unticked");
                 assert!(text.contains("Midnight Signal") && text.contains(realhires::trash::bin_name()), "{text}");
                 assert_eq!(paths, &[midnight.clone()]);
             }
@@ -4561,7 +4585,13 @@ mod tests {
         // named in a message, and the other song still goes
         let held = refused.clone();
         let check = realhires::embed::add_in_use_check(std::sync::Arc::new(move |path: &str| path == held));
-        p.confirmed(ConfirmAction::DeleteSongs { title: String::new(), text: String::new(), paths: vec![refused.clone(), exit.clone()] });
+        p.confirmed(ConfirmAction::DeleteSongs {
+            title: String::new(),
+            text: String::new(),
+            permanent_text: String::new(),
+            paths: vec![refused.clone(), exit.clone()],
+            permanent: false,
+        });
         run_until(&ctx, &mut p, "the refusal", |p| p.delete_last.is_some());
         realhires::embed::remove_in_use_check(check);
         let out = p.delete_last.take().unwrap();

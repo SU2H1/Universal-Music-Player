@@ -2273,6 +2273,18 @@ keep their place in the playlist and come back with them), and they leave the qu
 playing moves on). Settings → Library lists them under "Hidden songs" (by title, at most 50, then "and N more"), each
 with Bring Back, and Bring All Back for two or more; bringing one back reads the library again. No dialog asks before
 Remove from Library, since nothing changes on the disk.
+Deleting for good (2026-12-03, "Make it option to actually delete file", "Like delete song with checkbox that says
+delete file or smth"; Rust app only, since new features are built only in `rust/`): the question of Delete Song… /
+Delete Album… (and of the Delete key) has a checkbox under its text, "Delete the files permanently (skip the Trash)"
+("Recycle Bin" on Windows), unticked each time the question opens and never remembered; while it is ticked the text
+asks "Delete “Title” — Artist permanently?", says that its own lyrics files are deleted with it and ends with the
+warning "The files do not go to the Trash: once deleted, they cannot be recovered.", and the button reads Delete
+Permanently (unticked it stays Delete). The same songs, own lyrics files and emptied song folders then go for good
+(`trash::delete_songs(.., How::Permanent)` with `remove_for_good()`: `remove_file`, and a folder only when it holds
+nothing but the files a system leaves, which go first, then `remove_dir`), still in the thread and through
+`embed::retrying()`, never to any Trash or `$REALHIRES_TRASH`; refused songs are named under "These songs could not be
+deleted, so they stay where they are:", the log (source "delete") says "Deleted permanently, not moved to the Trash",
+and everything afterwards is as for the Trash.
 
 ### 1ac. A search box on every page
 

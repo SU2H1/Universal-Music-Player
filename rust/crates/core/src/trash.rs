@@ -9,6 +9,10 @@
 //! directory's `.Trash/$uid` or `.Trash-$uid`; a file whose file system has neither is
 //! refused). `$REALHIRES_TRASH` (tests) is used as the home trash for every file on every
 //! system. The pure parts are checked against Python's answers (`python_delete.json`).
+//!
+//! Delete Song…'s "Delete the files permanently" (2.6, Rust app only: `How::Permanent`)
+//! removes the same files and folders for good instead (`remove_for_good()`), never
+//! touching any Trash or `$REALHIRES_TRASH`.
 
 use std::collections::{BTreeMap, HashSet};
 use std::io;
@@ -485,19 +489,53 @@ fn copy_away(from: &Path, to: &Path) -> io::Result<()> {
     }
 }
 
+// ------------------------------------------------------------ deleting for good ---
+
+/// Remove the file, or the folder left empty, `path` for good (Delete Song… with "Delete
+/// the files permanently", 2.6): a file (or a link) with `remove_file`; a folder only when
+/// it holds nothing but what `left_empty()` allows, which goes first, then the folder with
+/// `remove_dir` (never `remove_dir_all`). Nothing goes to any Trash. An error leaves it
+/// where it is (a folder holding anything else: `DirectoryNotEmpty`, before anything in it
+/// is removed).
+pub fn remove_for_good(path: &str) -> io::Result<()> {
+    let path = abspath(path);
+    if !std::fs::symlink_metadata(&path)?.is_dir() {
+        return std::fs::remove_file(&path);
+    }
+    let names = list(&path)?;
+    if !left_empty(&names) {
+        return Err(io::Error::from(io::ErrorKind::DirectoryNotEmpty));
+    }
+    for name in names {
+        std::fs::remove_file(Path::new(&path).join(name))?;
+    }
+    std::fs::remove_dir(&path)
+}
+
 // --------------------------------------------------------------- Delete Song… ---
 
-/// What Delete Song… did (Python `DeleteOutcome`).
+/// Where Delete Song… sends the files: the Recycle Bin or Trash (the default), or nowhere
+/// ("Delete the files permanently", 2.6, Rust app only).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum How {
+    #[default]
+    Trash,
+    Permanent,
+}
+
+/// What Delete Song… did (Python `DeleteOutcome`; `how` is the Rust app's alone).
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct DeleteOutcome {
     /// songs that went (or were gone already)
     pub moved: Vec<String>,
     /// (song, why) left where they are
     pub refused: Vec<(String, String)>,
-    /// their own lyrics files, moved with them
+    /// their own lyrics files, gone with them
     pub sidecars: Vec<String>,
-    /// song folders left empty, moved too
+    /// song folders left empty, gone too
     pub folders: Vec<String>,
+    /// to the Trash, or deleted for good
+    pub how: How,
 }
 
 /// Why a file was not moved, in a few words (our sentence, else the system's).
@@ -538,14 +576,25 @@ fn list(folder: &str) -> io::Result<Vec<String>> {
 
 /// Delete Song… (Python `delete_songs`): each song to the Trash with its own lyrics files,
 /// through `embed::retrying()` (a song the player holds is let go of); then each song
-/// folder inside the library folders `roots` that is left empty. Never fails: a song the
-/// system refuses stays and is named in `refused`.
-pub fn delete_songs(paths: &[String], roots: &[String]) -> DeleteOutcome {
-    delete_songs_with(paths, roots, &mut |p| move_to_trash(p).map(|_| ()))
+/// folder inside the library folders `roots` that is left empty. With `How::Permanent` the
+/// same files and folders are removed for good (`remove_for_good()`) instead. Never fails:
+/// a song the system refuses stays and is named in `refused`.
+pub fn delete_songs(paths: &[String], roots: &[String], how: How) -> DeleteOutcome {
+    match how {
+        How::Trash => delete_songs_with(paths, roots, how, &mut |p| move_to_trash(p).map(|_| ())),
+        How::Permanent => delete_songs_with(paths, roots, how, &mut |p| remove_for_good(p)),
+    }
 }
 
-pub fn delete_songs_with(paths: &[String], roots: &[String], mover: &mut dyn FnMut(&str) -> io::Result<()>) -> DeleteOutcome {
-    let mut out = DeleteOutcome::default();
+/// `delete_songs()` with `mover` doing each file and folder (`how` only names the way in
+/// the outcome and the log).
+pub fn delete_songs_with(
+    paths: &[String],
+    roots: &[String],
+    how: How,
+    mover: &mut dyn FnMut(&str) -> io::Result<()>,
+) -> DeleteOutcome {
+    let mut out = DeleteOutcome { how, ..Default::default() };
     let mut seen = HashSet::new();
     // by folder, in the order of the first song of each
     let mut by_folder: BTreeMap<usize, (String, Vec<String>)> = BTreeMap::new();
@@ -559,6 +608,11 @@ pub fn delete_songs_with(paths: &[String], roots: &[String], mover: &mut dyn FnM
         by_folder.entry(k).or_insert_with(|| (folder, vec![])).1.push(p);
     }
     let bin = bin_name();
+    // the log says which way the files went
+    let not_done = match how {
+        How::Trash => format!("not moved to the {bin}"),
+        How::Permanent => "not deleted permanently".to_string(),
+    };
     for (_, (folder, songs)) in by_folder {
         let names = list(&folder).unwrap_or_default();
         let going: Vec<String> = songs.iter().map(|s| file_name(s)).collect();
@@ -567,7 +621,7 @@ pub fn delete_songs_with(paths: &[String], roots: &[String], mover: &mut dyn FnM
             if std::fs::symlink_metadata(song).is_ok() {
                 if let Err(e) = crate::embed::retrying(&[song.as_str()], None, || mover(song)) {
                     let why = reason(&e);
-                    crate::applog::warning("delete", &format!("{song}: not moved to the {bin}: {why}"));
+                    crate::applog::warning("delete", &format!("{song}: {not_done}: {why}"));
                     out.refused.push((song.clone(), why));
                     continue;
                 }
@@ -579,7 +633,7 @@ pub fn delete_songs_with(paths: &[String], roots: &[String], mover: &mut dyn FnM
                 match crate::embed::retrying(&[side_path.as_str()], None, || mover(&side_path)) {
                     Ok(()) => out.sidecars.push(side_path),
                     Err(e) => {
-                        crate::applog::warning("delete", &format!("{side_path}: not moved to the {bin}: {}", reason(&e)));
+                        crate::applog::warning("delete", &format!("{side_path}: {not_done}: {}", reason(&e)));
                     }
                 }
             }
@@ -593,7 +647,7 @@ pub fn delete_songs_with(paths: &[String], roots: &[String], mover: &mut dyn FnM
                     Err(e) => {
                         crate::applog::warning(
                             "delete",
-                            &format!("{folder}: the empty folder was not moved to the {bin}: {}", reason(&e)),
+                            &format!("{folder}: the empty folder was {not_done}: {}", reason(&e)),
                         );
                     }
                 }
@@ -602,7 +656,11 @@ pub fn delete_songs_with(paths: &[String], roots: &[String], mover: &mut dyn FnM
     }
     if !out.moved.is_empty() {
         let all: Vec<String> = out.moved.iter().chain(&out.sidecars).chain(&out.folders).cloned().collect();
-        crate::applog::info("delete", &format!("Moved to the {bin}: {}", all.join("\n")));
+        let done = match how {
+            How::Trash => format!("Moved to the {bin}"),
+            How::Permanent => format!("Deleted permanently, not moved to the {bin}"),
+        };
+        crate::applog::info("delete", &format!("{done}: {}", all.join("\n")));
     }
     out
 }
@@ -700,7 +758,8 @@ mod tests {
             }
             move_to_trash(path).map(|_| ())
         };
-        let out = delete_songs_with(&songs, &roots, &mut refuse);
+        let out = delete_songs_with(&songs, &roots, How::Trash, &mut refuse);
+        assert_eq!(out.how, How::Trash);
         assert_eq!(out.moved, vec![songs[0].clone(), songs[2].clone(), songs[3].clone()]);
         assert_eq!(out.refused, vec![(songs[1].clone(), "read-only".to_string())]);
         assert_eq!(out.sidecars, vec![p(&album, "01 A.lrc"), p(&album, "01 A.txt")]);
@@ -710,6 +769,80 @@ mod tests {
         assert_eq!(left, s(&["02 B.flac", "02 B.lrc", "02 B.mp3", "cover.jpg"]));
         assert!(root.is_dir() && !single.exists());
         assert!(trash.join("files").join("Single").join(".DS_Store").is_file());
+        std::env::remove_var(TRASH_ENV);
+        let _ = std::fs::remove_dir_all(&tmp);
+    }
+
+    /// Delete Song… with "Delete the files permanently" (2.6, Rust app only): the same
+    /// songs, own lyrics files and emptied folders as the Trash way go, but for good; the
+    /// lyrics another song shares, the cover and the library folder stay; the test trash
+    /// folder is never made; a refused song stays and is named.
+    #[test]
+    fn deleting_songs_permanently_skips_the_trash() {
+        let _env = LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let tmp = std::env::temp_dir().join(format!("rhr-trash-perm-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&tmp);
+        let root = tmp.join("Music");
+        let album = root.join("Artist").join("Album");
+        let single = root.join("Single");
+        std::fs::create_dir_all(&album).unwrap();
+        std::fs::create_dir_all(&single).unwrap();
+        for n in ["01 A.flac", "01 A.lrc", "01 A.txt", "02 B.flac", "02 B.mp3", "02 B.lrc", "03 C.flac", "cover.jpg"] {
+            std::fs::write(album.join(n), n).unwrap();
+        }
+        std::fs::write(single.join("Only.flac"), b"x").unwrap();
+        std::fs::write(single.join("Only.lrc"), b"x").unwrap();
+        std::fs::write(single.join("Thumbs.db"), b"x").unwrap();
+        std::fs::write(root.join("Loose.flac"), b"x").unwrap();
+        let trash = tmp.join("Trash");
+        std::env::set_var(TRASH_ENV, &trash);
+        let p = |d: &Path, n: &str| d.join(n).to_string_lossy().into_owned();
+        let roots = vec![root.to_string_lossy().into_owned()];
+        let songs = vec![p(&album, "01 A.flac"), p(&album, "02 B.flac"), p(&single, "Only.flac"), p(&root, "Loose.flac")];
+        let out = delete_songs(&songs, &roots, How::Permanent);
+        assert_eq!(out.how, How::Permanent);
+        assert_eq!(out.moved, songs, "{out:?}");
+        assert!(out.refused.is_empty(), "{out:?}");
+        assert_eq!(out.sidecars, vec![p(&album, "01 A.lrc"), p(&album, "01 A.txt"), p(&single, "Only.lrc")]);
+        assert_eq!(out.folders, vec![single.to_string_lossy().into_owned()], "the root itself stays");
+        let mut left = list(&album.to_string_lossy()).unwrap();
+        left.sort();
+        assert_eq!(left, s(&["02 B.lrc", "02 B.mp3", "03 C.flac", "cover.jpg"]), "the MP3 keeps its lyrics");
+        assert!(root.is_dir() && !single.exists() && !root.join("Loose.flac").exists());
+        assert!(!trash.exists(), "nothing went to the test trash");
+
+        // a refused song stays and is named; the other one still goes
+        let mut refuse = |path: &str| -> io::Result<()> {
+            if path.ends_with("02 B.mp3") {
+                return Err(io::Error::other("read-only"));
+            }
+            remove_for_good(path)
+        };
+        let two = vec![p(&album, "02 B.mp3"), p(&album, "03 C.flac")];
+        let out = delete_songs_with(&two, &roots, How::Permanent, &mut refuse);
+        assert_eq!(out.moved, vec![two[1].clone()]);
+        assert_eq!(out.refused, vec![(two[0].clone(), "read-only".to_string())]);
+        assert!(album.join("02 B.mp3").is_file() && album.join("02 B.lrc").is_file() && !album.join("03 C.flac").exists());
+
+        // one file or folder: a missing file is refused with the system's sentence, a
+        // folder holding anything but what a system leaves is not touched at all
+        let missing = p(&album, "04 Gone.flac");
+        let e = remove_for_good(&missing).unwrap_err();
+        assert_eq!(e.kind(), io::ErrorKind::NotFound);
+        let why = reason(&e);
+        assert!(!why.is_empty() && !why.contains("os error"), "{why}");
+        #[cfg(unix)]
+        assert_eq!(why, "No such file or directory");
+        std::fs::write(album.join("Desktop.ini"), b"x").unwrap();
+        let e = remove_for_good(&album.to_string_lossy()).unwrap_err();
+        assert_eq!(e.kind(), io::ErrorKind::DirectoryNotEmpty);
+        assert!(album.join("Desktop.ini").is_file() && album.join("cover.jpg").is_file());
+        std::fs::remove_file(album.join("02 B.mp3")).unwrap();
+        std::fs::remove_file(album.join("02 B.lrc")).unwrap();
+        std::fs::remove_file(album.join("cover.jpg")).unwrap();
+        remove_for_good(&album.to_string_lossy()).unwrap();
+        assert!(!album.exists() && album.parent().unwrap().is_dir());
+        assert!(!trash.exists(), "nothing went to the test trash");
         std::env::remove_var(TRASH_ENV);
         let _ = std::fs::remove_dir_all(&tmp);
     }
