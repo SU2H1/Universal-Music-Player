@@ -185,3 +185,15 @@ fn the_filter_the_start_and_the_diagnostics_are_pythons() {
         assert_eq!(applog::os_release(text(case, "text")), text(case, "out"), "{case:?}");
     }
 }
+
+#[test]
+fn the_entry_a_playback_error_opens_is_pythons() {
+    let v = load();
+    let cases = arr(&v, "find");
+    assert!(cases.len() >= 5);
+    for case in cases {
+        let entries: Vec<Entry> = arr(case, "entries").iter().map(entry).collect();
+        let want = case.get("out").unwrap().as_i64().map(|i| i as usize);
+        assert_eq!(applog::find_entry(&entries, text(case, "time"), text(case, "source")), want, "{case:?}");
+    }
+}

@@ -8,7 +8,7 @@ import time
 import numpy as np
 import pytest
 
-from realhires import eq, player
+from realhires import eq, player, playerror
 from realhires.player import ManualOutput, Player
 
 needs_ffmpeg = pytest.mark.skipif(shutil.which("ffmpeg") is None, reason="ffmpeg not installed")
@@ -218,12 +218,13 @@ def test_unreadable_file_is_reported(tmp_path):
     p.set_volume(1.0)
     p.play(str(bad))
     assert wait_for(lambda: p._events)
-    (kind, path, message), = p.poll()
-    assert kind == "error" and path == str(bad) and message.startswith("The file broken.flac ")
-    assert message.endswith(".") and not p.active
+    # 2.6 (1z): one sentence (the log holds what FFmpeg said), and the time of its log entry
+    (kind, path, message, entry), = p.poll()
+    assert kind == "error" and path == str(bad) and message == playerror.sentence(playerror.DAMAGED)
+    assert not p.active and entry == ""  # (nothing is logged here: no program started the log)
     p.play(str(tmp_path / "gone.flac"))
     assert wait_for(lambda: p._events)
-    assert p.poll()[0][2] == "The file gone.flac does not exist any more."
+    assert p.poll()[0][2] == "This song could not be played: the file is missing."
     p.close()
 
 

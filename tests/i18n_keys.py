@@ -242,6 +242,11 @@ def core_keys() -> Dict[str, List[str]]:
 
     for v in vsthost.FIXED_MESSAGES:
         add(v, "vsthost.FIXED_MESSAGES")
+    # 2.6 (1z): the sentence of a song that cannot be played, shown in the LCD
+    from realhires import playerror
+
+    for v in list(playerror.SENTENCES.values()) + list(playerror.CAUSES.values()):
+        add(v, "playerror.SENTENCES/CAUSES")
     for name in i18n.PLACEHOLDER_NAMES:
         add(name, "i18n.PLACEHOLDER_NAMES")
     for v in i18n.VERDICT_NAMES:

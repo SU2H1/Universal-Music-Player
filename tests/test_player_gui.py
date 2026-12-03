@@ -648,8 +648,8 @@ def scanned():
     wait(lambda: app.error, errored, what="error")
 
 def errored():
-    assert app.error == "The file gone.flac does not exist any more.", app.error
-    assert shows(app.bar.lcd, "The file gone.flac does not exist any more."), texts(app.bar.lcd)
+    assert app.error == "This song could not be played: the file is missing.", app.error  # 2.6 (1z)
+    assert shows(app.bar.lcd, "This song could not be played: the file is missing."), texts(app.bar.lcd)
     state["t"] = time.monotonic()
     wait(lambda: app.current == LIB["songs"]["Last Train Home"] and app.engine.playing, after_error, what="skip")
 

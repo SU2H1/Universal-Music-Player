@@ -115,6 +115,13 @@ def entry(e):
 entries = applog.parse(
     "2026-12-02 10:00:00.000 INFO    app: started\n2026-12-02 10:00:01.000 WARNING lyrics: busy\n"
     "2026-12-02 10:00:02.000 ERROR   playback: failed\n    FFmpeg said so\n")
+FIND = applog.parse(
+    "2026-12-02 10:00:00.000 INFO    app: started\n2026-12-02 10:00:02.000 ERROR   playback: /a.flac: failed\n"
+    "2026-12-02 10:00:02.000 ERROR   scan: /a.flac: failed\n2026-12-02 10:00:02.000 ERROR   playback: /b.flac: x\n"
+    "    FFmpeg said:\n    [flac] invalid sync code\n2026-12-02 10:00:03.500 WARNING playback: chain\n")
+FIND_CASES = [("2026-12-02 10:00:02.000", "playback"), ("2026-12-02 10:00:02.000", "scan"),
+              ("2026-12-02 10:00:00.000", "app"), ("2026-12-02 10:00:03.500", "playback"),
+              ("2026-12-02 10:00:01.000", "playback"), ("", "playback"), ("2026-12-02 10:00:02.000", "")]
 data = {
     "constants": {"keep_days": applog.KEEP_DAYS, "max_total_bytes": applog.MAX_TOTAL_BYTES, "hidden": applog.HIDDEN,
                   "levels": list(applog.LEVELS), "filters": list(applog.FILTERS), "cont": applog.CONT,
@@ -157,6 +164,9 @@ data = {
     ],
     "app_line": {"version": "2.6.0", "flavour": "Rust version", "out": applog.app_line("2.6.0", "Rust version")},
     "os_release": [{"text": t, "out": applog.os_release(t)} for t in OS_RELEASE],
+    # 2.6, 1z: the entry a click on a playback error opens
+    "find": [{"entries": [entry(e) for e in FIND], "time": t, "source": s, "out": applog.find_entry(FIND, t, s)}
+             for t, s in FIND_CASES],
 }
 with open(OUT, "w", encoding="utf-8") as f:
     json.dump(data, f, ensure_ascii=False, indent=1)

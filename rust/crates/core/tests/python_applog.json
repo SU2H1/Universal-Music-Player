@@ -1201,5 +1201,301 @@
    "text": " PRETTY_NAME=\"indented\"",
    "out": ""
   }
+ ],
+ "find": [
+  {
+   "entries": [
+    {
+     "time": "2026-12-02 10:00:00.000",
+     "level": "INFO",
+     "source": "app",
+     "message": "started",
+     "text": "2026-12-02 10:00:00.000 INFO    app: started"
+    },
+    {
+     "time": "2026-12-02 10:00:02.000",
+     "level": "ERROR",
+     "source": "playback",
+     "message": "/a.flac: failed",
+     "text": "2026-12-02 10:00:02.000 ERROR   playback: /a.flac: failed"
+    },
+    {
+     "time": "2026-12-02 10:00:02.000",
+     "level": "ERROR",
+     "source": "scan",
+     "message": "/a.flac: failed",
+     "text": "2026-12-02 10:00:02.000 ERROR   scan: /a.flac: failed"
+    },
+    {
+     "time": "2026-12-02 10:00:02.000",
+     "level": "ERROR",
+     "source": "playback",
+     "message": "/b.flac: x\nFFmpeg said:\n[flac] invalid sync code",
+     "text": "2026-12-02 10:00:02.000 ERROR   playback: /b.flac: x\n    FFmpeg said:\n    [flac] invalid sync code"
+    },
+    {
+     "time": "2026-12-02 10:00:03.500",
+     "level": "WARNING",
+     "source": "playback",
+     "message": "chain",
+     "text": "2026-12-02 10:00:03.500 WARNING playback: chain"
+    }
+   ],
+   "time": "2026-12-02 10:00:02.000",
+   "source": "playback",
+   "out": 3
+  },
+  {
+   "entries": [
+    {
+     "time": "2026-12-02 10:00:00.000",
+     "level": "INFO",
+     "source": "app",
+     "message": "started",
+     "text": "2026-12-02 10:00:00.000 INFO    app: started"
+    },
+    {
+     "time": "2026-12-02 10:00:02.000",
+     "level": "ERROR",
+     "source": "playback",
+     "message": "/a.flac: failed",
+     "text": "2026-12-02 10:00:02.000 ERROR   playback: /a.flac: failed"
+    },
+    {
+     "time": "2026-12-02 10:00:02.000",
+     "level": "ERROR",
+     "source": "scan",
+     "message": "/a.flac: failed",
+     "text": "2026-12-02 10:00:02.000 ERROR   scan: /a.flac: failed"
+    },
+    {
+     "time": "2026-12-02 10:00:02.000",
+     "level": "ERROR",
+     "source": "playback",
+     "message": "/b.flac: x\nFFmpeg said:\n[flac] invalid sync code",
+     "text": "2026-12-02 10:00:02.000 ERROR   playback: /b.flac: x\n    FFmpeg said:\n    [flac] invalid sync code"
+    },
+    {
+     "time": "2026-12-02 10:00:03.500",
+     "level": "WARNING",
+     "source": "playback",
+     "message": "chain",
+     "text": "2026-12-02 10:00:03.500 WARNING playback: chain"
+    }
+   ],
+   "time": "2026-12-02 10:00:02.000",
+   "source": "scan",
+   "out": 2
+  },
+  {
+   "entries": [
+    {
+     "time": "2026-12-02 10:00:00.000",
+     "level": "INFO",
+     "source": "app",
+     "message": "started",
+     "text": "2026-12-02 10:00:00.000 INFO    app: started"
+    },
+    {
+     "time": "2026-12-02 10:00:02.000",
+     "level": "ERROR",
+     "source": "playback",
+     "message": "/a.flac: failed",
+     "text": "2026-12-02 10:00:02.000 ERROR   playback: /a.flac: failed"
+    },
+    {
+     "time": "2026-12-02 10:00:02.000",
+     "level": "ERROR",
+     "source": "scan",
+     "message": "/a.flac: failed",
+     "text": "2026-12-02 10:00:02.000 ERROR   scan: /a.flac: failed"
+    },
+    {
+     "time": "2026-12-02 10:00:02.000",
+     "level": "ERROR",
+     "source": "playback",
+     "message": "/b.flac: x\nFFmpeg said:\n[flac] invalid sync code",
+     "text": "2026-12-02 10:00:02.000 ERROR   playback: /b.flac: x\n    FFmpeg said:\n    [flac] invalid sync code"
+    },
+    {
+     "time": "2026-12-02 10:00:03.500",
+     "level": "WARNING",
+     "source": "playback",
+     "message": "chain",
+     "text": "2026-12-02 10:00:03.500 WARNING playback: chain"
+    }
+   ],
+   "time": "2026-12-02 10:00:00.000",
+   "source": "app",
+   "out": 0
+  },
+  {
+   "entries": [
+    {
+     "time": "2026-12-02 10:00:00.000",
+     "level": "INFO",
+     "source": "app",
+     "message": "started",
+     "text": "2026-12-02 10:00:00.000 INFO    app: started"
+    },
+    {
+     "time": "2026-12-02 10:00:02.000",
+     "level": "ERROR",
+     "source": "playback",
+     "message": "/a.flac: failed",
+     "text": "2026-12-02 10:00:02.000 ERROR   playback: /a.flac: failed"
+    },
+    {
+     "time": "2026-12-02 10:00:02.000",
+     "level": "ERROR",
+     "source": "scan",
+     "message": "/a.flac: failed",
+     "text": "2026-12-02 10:00:02.000 ERROR   scan: /a.flac: failed"
+    },
+    {
+     "time": "2026-12-02 10:00:02.000",
+     "level": "ERROR",
+     "source": "playback",
+     "message": "/b.flac: x\nFFmpeg said:\n[flac] invalid sync code",
+     "text": "2026-12-02 10:00:02.000 ERROR   playback: /b.flac: x\n    FFmpeg said:\n    [flac] invalid sync code"
+    },
+    {
+     "time": "2026-12-02 10:00:03.500",
+     "level": "WARNING",
+     "source": "playback",
+     "message": "chain",
+     "text": "2026-12-02 10:00:03.500 WARNING playback: chain"
+    }
+   ],
+   "time": "2026-12-02 10:00:03.500",
+   "source": "playback",
+   "out": 4
+  },
+  {
+   "entries": [
+    {
+     "time": "2026-12-02 10:00:00.000",
+     "level": "INFO",
+     "source": "app",
+     "message": "started",
+     "text": "2026-12-02 10:00:00.000 INFO    app: started"
+    },
+    {
+     "time": "2026-12-02 10:00:02.000",
+     "level": "ERROR",
+     "source": "playback",
+     "message": "/a.flac: failed",
+     "text": "2026-12-02 10:00:02.000 ERROR   playback: /a.flac: failed"
+    },
+    {
+     "time": "2026-12-02 10:00:02.000",
+     "level": "ERROR",
+     "source": "scan",
+     "message": "/a.flac: failed",
+     "text": "2026-12-02 10:00:02.000 ERROR   scan: /a.flac: failed"
+    },
+    {
+     "time": "2026-12-02 10:00:02.000",
+     "level": "ERROR",
+     "source": "playback",
+     "message": "/b.flac: x\nFFmpeg said:\n[flac] invalid sync code",
+     "text": "2026-12-02 10:00:02.000 ERROR   playback: /b.flac: x\n    FFmpeg said:\n    [flac] invalid sync code"
+    },
+    {
+     "time": "2026-12-02 10:00:03.500",
+     "level": "WARNING",
+     "source": "playback",
+     "message": "chain",
+     "text": "2026-12-02 10:00:03.500 WARNING playback: chain"
+    }
+   ],
+   "time": "2026-12-02 10:00:01.000",
+   "source": "playback",
+   "out": null
+  },
+  {
+   "entries": [
+    {
+     "time": "2026-12-02 10:00:00.000",
+     "level": "INFO",
+     "source": "app",
+     "message": "started",
+     "text": "2026-12-02 10:00:00.000 INFO    app: started"
+    },
+    {
+     "time": "2026-12-02 10:00:02.000",
+     "level": "ERROR",
+     "source": "playback",
+     "message": "/a.flac: failed",
+     "text": "2026-12-02 10:00:02.000 ERROR   playback: /a.flac: failed"
+    },
+    {
+     "time": "2026-12-02 10:00:02.000",
+     "level": "ERROR",
+     "source": "scan",
+     "message": "/a.flac: failed",
+     "text": "2026-12-02 10:00:02.000 ERROR   scan: /a.flac: failed"
+    },
+    {
+     "time": "2026-12-02 10:00:02.000",
+     "level": "ERROR",
+     "source": "playback",
+     "message": "/b.flac: x\nFFmpeg said:\n[flac] invalid sync code",
+     "text": "2026-12-02 10:00:02.000 ERROR   playback: /b.flac: x\n    FFmpeg said:\n    [flac] invalid sync code"
+    },
+    {
+     "time": "2026-12-02 10:00:03.500",
+     "level": "WARNING",
+     "source": "playback",
+     "message": "chain",
+     "text": "2026-12-02 10:00:03.500 WARNING playback: chain"
+    }
+   ],
+   "time": "",
+   "source": "playback",
+   "out": null
+  },
+  {
+   "entries": [
+    {
+     "time": "2026-12-02 10:00:00.000",
+     "level": "INFO",
+     "source": "app",
+     "message": "started",
+     "text": "2026-12-02 10:00:00.000 INFO    app: started"
+    },
+    {
+     "time": "2026-12-02 10:00:02.000",
+     "level": "ERROR",
+     "source": "playback",
+     "message": "/a.flac: failed",
+     "text": "2026-12-02 10:00:02.000 ERROR   playback: /a.flac: failed"
+    },
+    {
+     "time": "2026-12-02 10:00:02.000",
+     "level": "ERROR",
+     "source": "scan",
+     "message": "/a.flac: failed",
+     "text": "2026-12-02 10:00:02.000 ERROR   scan: /a.flac: failed"
+    },
+    {
+     "time": "2026-12-02 10:00:02.000",
+     "level": "ERROR",
+     "source": "playback",
+     "message": "/b.flac: x\nFFmpeg said:\n[flac] invalid sync code",
+     "text": "2026-12-02 10:00:02.000 ERROR   playback: /b.flac: x\n    FFmpeg said:\n    [flac] invalid sync code"
+    },
+    {
+     "time": "2026-12-02 10:00:03.500",
+     "level": "WARNING",
+     "source": "playback",
+     "message": "chain",
+     "text": "2026-12-02 10:00:03.500 WARNING playback: chain"
+    }
+   ],
+   "time": "2026-12-02 10:00:02.000",
+   "source": "",
+   "out": null
+  }
  ]
 }

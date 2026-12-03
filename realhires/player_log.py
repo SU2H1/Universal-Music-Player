@@ -9,6 +9,10 @@ entries are shown, Copy puts the shown entries on the clipboard, and Open Log Fo
 the folder in the file manager.  Copy Diagnostic Information puts the app's version, the
 system, FFmpeg, the sound output and the last errors on the clipboard, for an issue.
 One window at a time (`PlayerApp.log_window`).
+
+2.6, 1z: a click on a playback error in the LCD opens the window at that error's entry
+(`show_playback_error()`, `LogWindow.show_entry()`): the entry is marked and scrolled into
+view.
 """
 
 from __future__ import annotations
@@ -17,7 +21,7 @@ import os
 import tkinter as tk
 import tkinter.font as tkfont
 from tkinter import ttk
-from typing import TYPE_CHECKING, Callable, List, Optional
+from typing import TYPE_CHECKING, Callable, List, Optional, Tuple
 
 from . import applog
 from .i18n import N_, tr
@@ -41,14 +45,23 @@ class LogMixin:
         self.log_window: Optional[LogWindow] = None
         self.folder_opener: Optional[Callable[[str], None]] = None  # how folders are opened (tests record them)
 
-    def show_log(self: "PlayerApp") -> "LogWindow":
-        """Settings → Show Log…: the log window (raised when it is open already)."""
+    def show_log(self: "PlayerApp", at: Optional[Tuple[str, str]] = None) -> "LogWindow":
+        """Settings → Show Log…: the log window (raised when it is open already).  `at`:
+        (time, source) of an entry to mark and scroll to (2.6, 1z)."""
         if self.log_window is not None and self.log_window.alive():
             self.log_window.win.deiconify()
             self.log_window.win.lift()
-            return self.log_window
-        self.log_window = LogWindow(self)
+        else:
+            self.log_window = LogWindow(self)
+        if at is not None:
+            self.log_window.show_entry(*at)
         return self.log_window
+
+    def show_playback_error(self: "PlayerApp") -> "LogWindow":
+        """A click on the playback error in the LCD (2.6, 1z): the log at its entry (at
+        the end when it was not logged)."""
+        entry = getattr(self, "error_entry", "")
+        return self.show_log(at=(entry, "playback") if entry else None)
 
     def diagnostic_text(self: "PlayerApp") -> str:
         return applog.diagnostic_text(self.cfg.output_device)
@@ -98,6 +111,8 @@ class LogWindow:
         self.follower = applog.Follower()
         self.entries: List[applog.Entry] = []
         self.choice = "Everything"
+        self.mark: Optional[Tuple[str, str]] = None   # (time, source) of the entry shown marked (1z)
+        self.marked: Optional[int] = None             # its index among the entries shown, None: not there
         self._job: Optional[str] = None
         self.win = _window(app, tr("Log"))
         self.win.protocol("WM_DELETE_WINDOW", self.close)
@@ -148,6 +163,8 @@ class LogWindow:
         self.text.tag_configure("ERROR", foreground=t.c("verdict_error"))
         self.text.tag_configure("WARNING", foreground=t.c("verdict_suspicious"))
         self.text.tag_configure("time", foreground=t.c("text2"))
+        self.text.tag_configure("mark", background=t.c("selection"))
+        self.text.tag_lower("mark")
 
     def _key(self, e) -> Optional[str]:
         if (e.state & 0x4 or e.state & 0x8) and e.keysym.lower() in ("c", "a"):
@@ -169,8 +186,27 @@ class LogWindow:
         self.text.delete("1.0", "end")
         shown = self.shown()
         self._insert(shown)
-        self.text.see("end")
+        self.marked = applog.find_entry(shown, *self.mark) if self.mark is not None else None
+        if self.marked is None:
+            self.text.see("end")
+        else:  # 1z: the entry a playback error links to, marked, its first line in view
+            first = 1 + sum(e.text().count("\n") + 1 for e in shown[:self.marked])
+            last = first + shown[self.marked].text().count("\n") + 1
+            self.text.tag_add("mark", f"{first}.0", f"{last}.0")
+            self.text.see(f"{last}.0")
+            self.text.see(f"{first}.0")
         self._note(len(shown))
+
+    def show_entry(self, time: str, source: str) -> Optional[int]:
+        """Mark the entry written at `time` by `source` and scroll to it (2.6, 1z); returns
+        its index among the entries shown (None when it is not among them)."""
+        self.mark = (time, source)
+        try:
+            self.poll()   # (it may have been written since the last look)
+        except tk.TclError:
+            pass
+        self._fill()
+        return self.marked
 
     def _note(self, count: int) -> None:
         if not self.entries:

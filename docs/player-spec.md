@@ -2093,6 +2093,42 @@ reads), which also happens when the engine stops reading early (a seek, a skip, 
 a normal stop is not reported as an error; then reproduce with the user's file if needed (its format and the full
 log line, once 12 exists).
 
+Settled while building (for 2.6, 2026-12-03): FFmpeg 8 prints `[aost#0:0/pcm_f32le @ …] Task finished with error:
+Invalid argument` (after "Could not open encoder before EOF") when its encoder gets no frame at all: it opened the
+file but decoded no audio from it, and the earlier lines say why ("Cannot determine format of input 0:0 after EOF",
+the decoder's own errors). 2.5.0's Rust engine joined FFmpeg's whole output into one line, which the LCD drew centred
+and clipped, so its middle showed. FLAC files of every kind asked for play to their end in both engines, with
+FFmpeg 6.1 and with FFmpeg 8 (BtbN master of 2026-12-02): 16- and 24-bit, 44.1 to 384 kHz, mono, 5.1, 32-bit, an
+embedded cover, an ID3v2 tag or 16 MB of padding in front of the audio, frames of up to 65,535 samples, and cut
+short (it plays what is there); a seek past the end ends cleanly. So the user's file gives FFmpeg 8 no audio at all,
+and finding out why needs the file or its log entry, which this item now keeps. A normal stop (a seek, a skip,
+another song, Stop, quitting, also before the first sample) is never reported in either engine, but two faults on
+that path were fixed: a decoder stopped for a write or another song before its first sample could be taken for a
+DSP chain FFmpeg refused (both engines now check the generation first), and the Rust engine kept the events of the
+songs before a new one, so a Started of the song just replaced, not yet taken by the app, was read as a gapless
+follow and the new song's failure was ignored (it now drops them when a song is started, as the Python engine's new
+generation always did). Not changed: with FFmpeg 8 an ID3v1 tag after the last FLAC frame, or damage, glues two
+frames into one packet for the FLAC decoder's frame threads ("Not yet implemented in FFmpeg, patches welcome"); the
+song still plays (a damaged one loses a little more than with one thread). The classification is a core module in
+both versions, `realhires/playerror.py` / `rust/crates/core/src/playerror.rs` (vectors `python_playerror.json` from
+`rust/tools/gen_playerror_vectors.py`): `classify(text, exists, stage)` with the stages decode (FFmpeg or ffprobe read
+the file), start (FFmpeg could not be run: always "FFmpeg could not read it") and device (the sound output), and the
+kinds missing (the file is gone, whatever FFmpeg said, or "No such file or directory"), locked ("Permission denied",
+"being used by another process"…), unsupported (no audio stream, no decoder), damaged (invalid data, decoding errors,
+nothing decodable), device, no sound output (a seventh case, for no device at all or the missing miniaudio package)
+and else FFmpeg; markers are matched in that order, folding only ASCII letters, and FFmpeg 8's "Task finished…" lines
+are no marker, since they name no cause. When ffprobe cannot describe a file, the Python engine has FFmpeg decode its
+first second (`player.ffmpeg_says()`), so both engines judge the same FFmpeg output (the Rust engine decodes such a
+file). The sentences are "This song could not be played: <cause>." in the LCD's second line in red; where the whole
+sentence does not fit, its cause alone ("The file is damaged.", `playerror.cause_of()`), cut with "…" if need be (the
+Tk LCD has about 90 pixels for its texts at 1024 × 768), and the tooltip holds the whole sentence and "Show Log…".
+The log entry is `<path>: <sentence>` followed by "FFmpeg said:" (or "FFmpeg could not be started:", "The sound
+output said:") and the whole output, written outside the engine's locks; the error event carries the entry's time
+(`applog.log_entry()`), and a click on the sentence opens Show Log at the entry of that time and source
+(`applog.find_entry()`), marked with the selection colour and scrolled into view (the window no longer follows the
+end while an entry is marked). The links from the lyrics and Fix windows and the Quality Check page to their entries,
+which 12 also left here, are not built yet: `show_log(at=…)` / `show_log_at()` take any entry for them.
+
 ### 1aa. Recently Added keeps the date a song was added
 
 "Why it's added to newest" (2026-12-02). Recently Added (the Library page's newest albums and its page) and a tab's

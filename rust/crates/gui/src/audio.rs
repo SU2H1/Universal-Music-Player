@@ -77,6 +77,7 @@ use realhires::dither::{self, Dither};
 use realhires::dspchain::{self, Active};
 use realhires::eq::{EqProcessor, EqState};
 use realhires::replaygain::{self, Applied, Measured, TagGain};
+use realhires::playerror;
 use realhires::vsthost::{self, Rack};
 use realhires::probe::{command, tool};
 use realhires::{n_, tr};
@@ -99,8 +100,10 @@ pub enum Event {
     Started { token: u64, path: String },
     /// Its last sample was heard; `chained` when the next song follows gaplessly.
     Ended { token: u64, path: String, chained: bool },
-    /// The song could not be decoded.
-    Failed { token: u64, path: String, message: String },
+    /// The song could not be played (2.6, 1z): `message` is one of `playerror::SENTENCES`
+    /// (English; the LCD translates it), `entry` the time of its log entry ("" when nothing
+    /// was logged), which a click on the message opens.
+    Failed { token: u64, path: String, message: String, entry: String },
     /// The output device failed (unplugged, taken away).
     OutputError(String),
 }
@@ -165,7 +168,8 @@ pub(crate) enum Item {
     Begin(u64),
     Audio(Vec<f32>, usize),
     Finish(u64, bool),
-    Fail(u64, String),
+    /// a song that could not be played: its sentence and the time of its log entry (1z)
+    Fail(u64, String, String),
 }
 
 #[derive(Default)]
@@ -715,7 +719,9 @@ fn marker(shared: &Shared, item: Item) {
         Item::Finish(id, chained) => {
             shared.segment(id).map(|s| Event::Ended { token: s.token, path: s.path, chained })
         }
-        Item::Fail(id, message) => shared.segment(id).map(|s| Event::Failed { token: s.token, path: s.path, message }),
+        Item::Fail(id, message, entry) => {
+            shared.segment(id).map(|s| Event::Failed { token: s.token, path: s.path, message, entry })
+        }
         Item::Audio(..) => None,
     };
     if let Some(e) = event {
@@ -926,7 +932,18 @@ enum Decoded {
     /// frames pushed, whether FFmpeg ended well, its error text
     Done(usize, bool, String),
     Cancelled,
+    /// FFmpeg could not be started: why
     Failed(String),
+}
+
+/// A song cannot be played (2.6, 1z): its sentence (`playerror::classify()` of what FFmpeg
+/// or the sound output said), logged with that whole output; returns (sentence, the time
+/// of the log entry or "").  Called outside the buffer's lock (it writes a file).
+fn failure(path: &str, output: &str, stage: &str) -> (String, String) {
+    let exists = std::path::Path::new(path).is_file();
+    let kind = playerror::classify(output, exists, stage);
+    let entry = realhires::applog::log_entry(realhires::applog::ERROR, "playback", &playerror::log_text(path, kind, output, stage));
+    (playerror::sentence(kind).to_string(), entry)
 }
 
 /// Run FFmpeg for `job` from `start` seconds, dropping the first `skip`
@@ -957,10 +974,7 @@ fn run_decoder(shared: &Shared, job: &Job, stages: &Stages, gen: u64, start: f64
             .spawn();
         let mut child: Child = match spawned {
             Ok(c) => c,
-            Err(e) => {
-                realhires::applog::error("playback", &format!("{}: FFmpeg could not be started: {e}.", job.seg.path));
-                return Decoded::Failed(tr!("FFmpeg could not be started: {e}.", e = e));
-            }
+            Err(e) => return Decoded::Failed(e.to_string()),
         };
         let err = child.stderr.take();
         let out = child.stdout.take().unwrap();
@@ -1088,8 +1102,9 @@ fn decode_loop(shared: Arc<Shared>, mut job: Job) {
         };
         let mut result = decode(&job, &stages);
         // 2.5: FFmpeg refused the DSP chain: the song plays without it, and the engine says why
+        // (a decoder stopped by a write or a song change is no refused chain: 2.6, 1z)
         if let Decoded::Done(0, false, errors) = &result {
-            if stages.dsp.is_some() && refuse_dsp(&shared, errors) {
+            if stages.dsp.is_some() && alive(&shared) && refuse_dsp(&shared, errors) {
                 stages = job.stages(&shared);
                 result = decode(&job, &stages);
                 if matches!(result, Decoded::Done(0, false, _)) {
@@ -1101,14 +1116,30 @@ fn decode_loop(shared: Arc<Shared>, mut job: Job) {
             Decoded::Done(d, ok, e) => (d, ok, e),
             Decoded::Cancelled => return,
             Decoded::Failed(why) => {
-                let mut buf = shared.buf.lock().unwrap();
-                if buf.gen == gen {
-                    buf.items.push_back(Item::Fail(job.seg.id, why));
+                if alive(&shared) {
+                    let (message, entry) = failure(&job.seg.path, &why, playerror::START);
+                    let mut buf = shared.buf.lock().unwrap();
+                    if buf.gen == gen {
+                        buf.items.push_back(Item::Fail(job.seg.id, message, entry));
+                    }
                 }
                 return;
             }
         };
         let failed = decoded == 0 && !ok;
+        if failed {
+            // 2.6 (1z): one sentence for the LCD, FFmpeg's whole output in the log (12); nothing
+            // for a song that was stopped meanwhile (a seek, a skip, another song, quit)
+            if !alive(&shared) {
+                return;
+            }
+            let (message, entry) = failure(&job.seg.path, &errors, playerror::DECODE);
+            let mut buf = shared.buf.lock().unwrap();
+            if buf.gen == gen {
+                buf.items.push_back(Item::Fail(job.seg.id, message, entry));
+            }
+            return;
+        }
         let mut buf = shared.buf.lock().unwrap();
         if buf.gen != gen {
             return;
@@ -1117,7 +1148,7 @@ fn decode_loop(shared: Arc<Shared>, mut job: Job) {
         // (the same rate, and with bit-perfect playback the same format); taken and chained
         // with the buffer locked, so a write that lets go of a song (`release_file()`) finds
         // the next song either still set or chained
-        let next = if !failed && shared.gapless.load(Ordering::Relaxed) {
+        let next = if shared.gapless.load(Ordering::Relaxed) {
             let mut slot = shared.next.lock().unwrap();
             match slot.as_ref() {
                 Some(n) if n.key == job.key => slot.take(),
@@ -1126,20 +1157,6 @@ fn decode_loop(shared: Arc<Shared>, mut job: Job) {
         } else {
             None
         };
-        if failed {
-            let why = if errors.trim().is_empty() {
-                tr!("FFmpeg could not decode this file.").to_string()
-            } else {
-                tr!("FFmpeg could not decode this file: {errors}", errors = one_line(&errors).trim())
-            };
-            // 2.6 (12): with FFmpeg's whole output
-            realhires::applog::error(
-                "playback",
-                &format!("{}: FFmpeg could not decode this file.\nFFmpeg said:\n{}", job.seg.path, errors.trim()),
-            );
-            buf.items.push_back(Item::Fail(job.seg.id, why));
-            return;
-        }
         buf.items.push_back(Item::Finish(job.seg.id, next.is_some()));
         let Some(n) = next else { return };
         let seg = Segment {
@@ -1939,6 +1956,12 @@ impl Engine {
         // the new decoder uses the equalizer and the DSP chain as they are now: a restart still
         // waiting for them would replay a moment of the new song
         self.restart_due = None;
+        if token.is_none() {
+            // 2.6 (1z): what the songs before did no longer matters (as the Python engine's new
+            // generation): a Started of the song replaced, not yet taken, was read as a gapless
+            // follow and made the app ignore this song's failure
+            self.shared.events.lock().unwrap().retain(|e| matches!(e, Event::OutputError(_)));
+        }
         self.shared.paused.store(paused, Ordering::Relaxed);
         *self.shared.next.lock().unwrap() = None;
         self.shared.heard_seg.store(0, Ordering::Relaxed);
@@ -1966,8 +1989,9 @@ impl Engine {
                 };
                 self.shared.segments.lock().unwrap().push(seg.clone());
                 self.shared.started_seg.store(seg.id, Ordering::Relaxed);
-                realhires::applog::error("playback", &format!("{path}: {e}"));
-                self.shared.events.lock().unwrap().push(Event::Failed { token, path: path.into(), message: e });
+                // 2.6 (1z): one sentence for the LCD, the sound output's words in the log (12)
+                let (message, entry) = failure(path, &e, playerror::STAGE_DEVICE);
+                self.shared.events.lock().unwrap().push(Event::Failed { token, path: path.into(), message, entry });
                 self.current = Some(seg);
                 return token;
             }
@@ -2108,7 +2132,8 @@ impl Engine {
         let song_rate = song.rate;
         let Some(device) = self.cpal_device() else {
             self.output = Output::None;
-            return Err(tr!("No audio output device was found.").into());
+            // (English: it goes to the log, and `playerror::classify()` reads it, 2.6 1z)
+            return Err(n_!("No audio output device was found.").into());
         };
         let name = device.description().map(|d| d.name().to_string()).unwrap_or_else(|_| n_!("Output").into());
         // 2.5: the rate chosen in Settings when the device runs at it, and the format asked for (or
@@ -2716,8 +2741,9 @@ pub(crate) mod tests {
         let tb = e.play(&bad.to_string_lossy(), 0.0, rate(44_100));
         let (_, ev) = pull_until(&mut e, 1000, |ev| ev.iter().any(|x| matches!(x, Event::Failed { .. })));
         assert!(
-            ev.iter().any(|x| matches!(x, Event::Failed { token, message, .. } if *token == tb && message.contains("FFmpeg"))),
-            "{ev:?}"
+            ev.iter().any(|x| matches!(x, Event::Failed { token, message, .. }
+                if *token == tb && message == realhires::playerror::sentence(realhires::playerror::DAMAGED))),
+            "2.6 (1z): one sentence, not FFmpeg's last line: {ev:?}"
         );
 
         // a different rate is resampled for a fixed output (the null and test outputs follow the song)
@@ -3868,6 +3894,126 @@ pub(crate) mod tests {
         if let Some(id) = check {
             realhires::embed::remove_in_use_check(id);
         }
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// 2.6, 1z: FLAC files of several kinds (16- and 24-bit, high rates, an embedded cover,
+    /// an ID3 tag or large padding in front, cut short) play to their end; stopping a song
+    /// in every normal way (a seek, another song, Stop, quitting), also before its first
+    /// sample, is never a failure and writes nothing to the log; a song that cannot be
+    /// played fails with one sentence and a log entry that holds FFmpeg's whole output.
+    /// `tests/test_playback_errors_26.py` checks the Python engine.
+    #[test]
+    fn playback_errors_26_flac_kinds_normal_stops_and_failures_in_a_sentence() {
+        use realhires::{applog, playerror as pe};
+        let _env = crate::TEST_ENV.lock().unwrap_or_else(|e| e.into_inner());
+        let dir = std::env::temp_dir().join(format!("rhr-audio-1z-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let logs = dir.join("logs");
+        applog::use_folder(Some(logs.clone()));
+        // (tests running beside this one may log failures of their own songs meanwhile)
+        let mine = dir.to_string_lossy().into_owned();
+        let playback = || applog::read_entries(&logs, 1000, |e| e.source == "playback" && e.message.starts_with(&mine));
+        let stereo = ["-ac", "2"];
+        let s16 = tone(&dir, "16-44.flac", 1.0, 44_100, &[&stereo[..], &["-sample_fmt", "s16"]].concat());
+        let s24 = |name: &str, rate| {
+            tone(&dir, name, 1.0, rate, &[&stereo[..], &["-sample_fmt", "s32", "-bits_per_raw_sample", "24"]].concat())
+        };
+        let mut kinds = vec![s16.clone(), s24("24-96.flac", 96_000), s24("24-192.flac", 192_000)];
+        // an embedded cover
+        let png = dir.join("cover.png");
+        let made = |args: &[&str]| assert!(command(tool("ffmpeg")).args(args).status().unwrap().success(), "{args:?}");
+        made(&["-v", "error", "-y", "-f", "lavfi", "-i", "testsrc=size=320x320", "-frames:v", "1", &png.to_string_lossy()]);
+        let cover = dir.join("cover.flac").to_string_lossy().into_owned();
+        made(&["-v", "error", "-y", "-i", &s16, "-i", &png.to_string_lossy(), "-map", "0", "-map", "1", "-c", "copy",
+               "-disposition:v", "attached_pic", &cover]);
+        kinds.push(cover);
+        // an ID3v2 tag in front, and 1 MB of padding after STREAMINFO
+        let data = std::fs::read(&s16).unwrap();
+        let mut id3 = b"ID3\x04\x00\x00".to_vec();
+        id3.extend([0u8, 0, 0x10, 0]); // 2048 bytes of tag (syncsafe)
+        id3.extend(vec![0u8; 2048]);
+        id3.extend(&data);
+        let id3_path = dir.join("id3.flac");
+        std::fs::write(&id3_path, id3).unwrap();
+        kinds.push(id3_path.to_string_lossy().into_owned());
+        assert_eq!(&data[..4], b"fLaC");
+        let last = data[4] & 0x80 != 0; // STREAMINFO was the only block
+        let mut padded = data[..4].to_vec();
+        padded.push(data[4] & 0x7f);
+        padded.extend(&data[5..42]);
+        let pad_len = 1 << 20;
+        padded.push(if last { 0x81 } else { 0x01 });
+        padded.extend([(pad_len >> 16) as u8, (pad_len >> 8) as u8, pad_len as u8]);
+        padded.extend(vec![0u8; pad_len]);
+        padded.extend(&data[42..]);
+        let pad_path = dir.join("padding.flac");
+        std::fs::write(&pad_path, padded).unwrap();
+        kinds.push(pad_path.to_string_lossy().into_owned());
+        // cut short: it plays what is there and ends
+        let cut = dir.join("cut.flac");
+        std::fs::write(&cut, &data[..data.len() / 2]).unwrap();
+        kinds.push(cut.to_string_lossy().into_owned());
+        for path in &kinds {
+            let mut e = Engine::manual();
+            let token = e.play(path, 0.0, Song::default());
+            let (got, events) = pull_until(&mut e, 4096, |ev| ev.iter().any(|x| matches!(x, Event::Ended { .. } | Event::Failed { .. })));
+            assert!(events.iter().any(|x| matches!(x, Event::Ended { token: t, .. } if *t == token)), "{path}: {events:?}");
+            assert!(got.iter().fold(0.0f32, |m, x| m.max(x.abs())) > 1e-3, "{path} was heard");
+        }
+        assert!(playback().is_empty(), "nothing logged: {:?}", playback());
+
+        // normal stops, also before the first sample, are never failures
+        let long = tone(&dir, "long.flac", 3.0, 44_100, &stereo);
+        let mut e = Engine::manual();
+        e.play(&long, 0.0, Song::default());
+        e.play(&s16, 0.0, Song::default()); // another song at once
+        e.seek(0.5); // a seek at once
+        let _ = pull_until(&mut e, 2048, |_| true);
+        e.seek(0.8);
+        e.play(&long, 1.0, Song::default());
+        let _ = pull_until(&mut e, 2048, |_| true);
+        e.stop();
+        e.play(&long, 0.0, Song::default());
+        e.set_next(Some((&s16, Song::default())));
+        let (_, events) = pull_until(&mut e, 2048, |_| true);
+        drop(e); // quitting while it plays (and the next song is being prepared)
+        assert!(events.iter().all(|x| !matches!(x, Event::Failed { .. })), "{events:?}");
+        std::thread::sleep(Duration::from_millis(300)); // (a decoder thread that would still log)
+        assert!(playback().is_empty(), "nothing logged: {:?}", playback());
+
+        // a song FFmpeg reads no audio from: a sentence, and FFmpeg's whole output in the log
+        let junk = dir.join("junk.flac");
+        std::fs::write(&junk, b"this is not audio, only text".repeat(100)).unwrap();
+        let junk = junk.to_string_lossy().into_owned();
+        let mut e = Engine::manual();
+        let token = e.play(&junk, 0.0, Song::default());
+        let (_, events) = pull_until(&mut e, 1000, |ev| ev.iter().any(|x| matches!(x, Event::Failed { .. })));
+        let (message, entry) = events
+            .iter()
+            .find_map(|x| match x {
+                Event::Failed { token: t, message, entry, .. } if *t == token => Some((message.clone(), entry.clone())),
+                _ => None,
+            })
+            .unwrap_or_else(|| panic!("{events:?}"));
+        assert_eq!(message, pe::sentence(pe::DAMAGED));
+        let logged = playback();
+        let i = applog::find_entry(&logged, &entry, "playback").unwrap_or_else(|| panic!("{entry:?} in {logged:?}"));
+        let head = format!("{junk}: {}\nFFmpeg said:\n", pe::sentence(pe::DAMAGED));
+        assert!(logged[i].level == applog::ERROR && logged[i].message.starts_with(&head), "{:?}", logged[i]);
+        assert!(logged[i].message.lines().count() > 3, "all of FFmpeg's lines: {:?}", logged[i]);
+        // a file that is gone
+        let gone = dir.join("gone.flac").to_string_lossy().into_owned();
+        let token = e.play(&gone, 0.0, Song::default());
+        let (_, events) = pull_until(&mut e, 1000, |ev| ev.iter().any(|x| matches!(x, Event::Failed { .. })));
+        assert!(
+            events.iter().any(|x| matches!(x, Event::Failed { token: t, message, entry, .. }
+                if *t == token && message == pe::sentence(pe::MISSING) && !entry.is_empty())),
+            "{events:?}"
+        );
+        drop(e);
+        applog::stop();
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

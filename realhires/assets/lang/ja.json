@@ -1878,7 +1878,21 @@
   "Open Log Folder": "ログフォルダを開く",
   "The log folder {folder} could not be opened: {error}": "ログフォルダ {folder} を開けませんでした：{error}",
   "Nothing has been written to the log yet. It is kept in {folder}.": "ログにはまだ何も書き込まれていません。ログは {folder} に保存されます。",
-  "{shown} of the last {total} entries are shown. The log is kept in {folder} for {days} days.": "最近の {total} 件のうち {shown} 件を表示しています。ログは {folder} に {days} 日間保存されます。"
+  "{shown} of the last {total} entries are shown. The log is kept in {folder} for {days} days.": "最近の {total} 件のうち {shown} 件を表示しています。ログは {folder} に {days} 日間保存されます。",
+  "This song could not be played: the file is missing.": "この曲を再生できませんでした：ファイルが見つかりません。",
+  "This song could not be played: another program has locked the file.": "この曲を再生できませんでした：ほかのプログラムがファイルをロックしています。",
+  "This song could not be played: its format is not supported.": "この曲を再生できませんでした：この形式には対応していません。",
+  "This song could not be played: the file is damaged.": "この曲を再生できませんでした：ファイルが破損しています。",
+  "This song could not be played: the sound device refused its format.": "この曲を再生できませんでした：サウンドデバイスがこの形式を受け付けませんでした。",
+  "This song could not be played: there is no sound output.": "この曲を再生できませんでした：サウンド出力がありません。",
+  "This song could not be played: FFmpeg could not read it.": "この曲を再生できませんでした：FFmpegで読み込めませんでした。",
+  "The file is missing.": "ファイルが見つかりません。",
+  "Another program has locked the file.": "ほかのプログラムがファイルをロックしています。",
+  "Its format is not supported.": "この形式には対応していません。",
+  "The file is damaged.": "ファイルが破損しています。",
+  "The sound device refused its format.": "サウンドデバイスがこの形式を受け付けませんでした。",
+  "There is no sound output.": "サウンド出力がありません。",
+  "FFmpeg could not read it.": "FFmpegで読み込めませんでした。"
  },
  "patterns": {
   "How many files are analysed at the same time. 0 uses one job per CPU core ({n} on this computer), which is the fastest setting: more jobs than cores do not scan faster, they only use more memory. Up to 512 are allowed. (Python on Windows limits one process pool to 61 workers; Real-Hi-Res uses several pools to go beyond that.)": "同時に解析するファイルの数です。0はCPUコア1つにつき1ジョブ（このコンピュータでは{n}）で、最も速い設定です。コアより多いジョブにしても速くはならず、メモリを多く使うだけです。最大512まで設定できます。（WindowsのPythonは1つのプロセスプールを61ワーカーに制限しますが、Real-Hi-Resは複数のプールを使ってそれを超えます。）",

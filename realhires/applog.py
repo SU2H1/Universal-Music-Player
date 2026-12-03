@@ -272,6 +272,15 @@ def shown(entries: Iterable[Entry], choice: str) -> List[Entry]:
     return [e for e in entries if e.level in levels]
 
 
+def find_entry(entries: Sequence[Entry], time: str, source: str) -> Optional[int]:
+    """The index of the last entry written at `time` (as `stamp()` gives it) by `source`,
+    None when there is none (2.6, 1z: a click on a playback error opens its entry)."""
+    for i in range(len(entries) - 1, -1, -1):
+        if entries[i].time == time and entries[i].source == source:
+            return i
+    return None
+
+
 def entries_text(entries: Iterable[Entry]) -> str:
     """The entries as the log holds them (Copy in the Show Log window)."""
     return "".join(e.text() + "\n" for e in entries)
@@ -418,6 +427,13 @@ def log(level: str, source: str, message: object, now: Optional[datetime.datetim
             return path
     except Exception:  # noqa: BLE001 - the log must never stop what it describes
         return None
+
+
+def log_entry(level: str, source: str, message: object) -> str:
+    """`log()` now; returns the time of the entry as written (`stamp()`), which
+    `find_entry()` finds again, or '' when nothing was written (2.6, 1z)."""
+    when = datetime.datetime.now()
+    return stamp(when) if log(level, source, message, now=when) else ""
 
 
 def error(source: str, message: object) -> Optional[str]:

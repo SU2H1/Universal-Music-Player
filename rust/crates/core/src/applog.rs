@@ -359,6 +359,12 @@ pub fn shown(entries: &[Entry], choice: &str) -> Vec<Entry> {
     entries.iter().filter(|e| levels.contains(&e.level.as_str())).cloned().collect()
 }
 
+/// The index of the last entry written at `time` (as `stamp()` gives it) by `source`,
+/// None when there is none (2.6, 1z: a click on a playback error opens its entry).
+pub fn find_entry(entries: &[Entry], time: &str, source: &str) -> Option<usize> {
+    entries.iter().rposition(|e| e.time == time && e.source == source)
+}
+
 /// The entries as the log holds them (Copy in the Show Log window).
 pub fn entries_text(entries: &[Entry]) -> String {
     entries.iter().map(|e| e.text() + "\n").collect()
@@ -536,6 +542,16 @@ pub fn log_at(level: &str, source: &str, message: &str, when: NaiveDateTime) -> 
     })();
     WRITING.with(|w| w.set(false));
     written
+}
+
+/// `log()` now; returns the time of the entry as written (`stamp()`), which
+/// `find_entry()` finds again, or "" when nothing was written (2.6, 1z).
+pub fn log_entry(level: &str, source: &str, message: &str) -> String {
+    let when = Local::now().naive_local();
+    match log_at(level, source, message, when) {
+        Some(_) => stamp(&when),
+        None => String::new(),
+    }
 }
 
 pub fn error(source: &str, message: &str) -> Option<PathBuf> {

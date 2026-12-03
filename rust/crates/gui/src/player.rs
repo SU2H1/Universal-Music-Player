@@ -662,6 +662,11 @@ pub struct Player {
     pub now: Option<NowPlaying>,
     /// a message for the LCD's second line, and when playback moves on after it
     pub message: Option<(String, Option<Instant>)>,
+    /// 2.6 (1z): the time of the message's log entry ("" when it has none), which a click on
+    /// the message opens in Show Log
+    pub message_entry: String,
+    /// where the LCD drew the message (tests)
+    pub lcd_message: Option<Rect>,
     fail_streak: usize,
     /// the lyrics of the song playing: (path, lyrics_gen, lyrics, (label, source))
     lyrics: Option<(String, u64, Option<ShownLyrics>, (String, String))>,
@@ -892,6 +897,8 @@ impl Player {
             queue_name: String::new(),
             now: None,
             message: None,
+            message_entry: String::new(),
+            lcd_message: None,
             fail_streak: 0,
             lyrics: None,
             show_up_next: false,
@@ -1501,20 +1508,24 @@ impl Player {
                         None => self.stop_at_end(),
                     }
                 }
-                Event::Failed { token, message, .. } => {
+                Event::Failed { token, message, entry, .. } => {
                     if !self.now.as_ref().is_some_and(|n| n.token == token) {
                         continue;
                     }
                     self.fail_streak += 1;
                     let total = self.queue.as_ref().map(|q| q.order.len()).unwrap_or(1).max(1);
                     let go_on = self.fail_streak < total.min(50);
+                    // 2.6 (1z): one sentence (`playerror`), translated when it is drawn; a click on it
+                    // opens its log entry, which holds what FFmpeg said
                     self.message = Some((message, go_on.then(|| Instant::now() + Duration::from_secs(2))));
+                    self.message_entry = entry;
                     if !go_on {
                         self.stop_at_end();
                     }
                 }
                 Event::OutputError(m) => {
                     self.message = Some((m, None));
+                    self.message_entry.clear();
                     self.stop_at_end();
                 }
             }
@@ -2996,9 +3007,25 @@ impl Player {
             }
             self.lcd_links.push((trect, crate::pages::Link::Album));
         }
+        self.lcd_message = None;
+        let mut show_error = false;
         match &self.message {
             Some((m, _)) => {
-                tp.text(pos2(mid, rect.top() + 29.0), Align2::CENTER_CENTER, m.clone(), look::text(11.5), pal.accent);
+                // 2.6 (1z): one sentence, shortened to the LCD's width; a click opens its log entry
+                // (its cause alone when the whole sentence does not fit; the tooltip holds it)
+                let full = tr_text(m).to_string();
+                let wide = ui.ctx().fonts_mut(|f| f.layout_no_wrap(full.clone(), look::text(11.5), pal.accent).size().x);
+                let shown = if wide <= clip.width() { full.clone() } else { tr_text(realhires::playerror::cause_of(m)).to_string() };
+                let galley = crate::pages::elided(ui, &shown, look::text(11.5), pal.accent, clip.width());
+                let mrect = Rect::from_center_size(pos2(mid, rect.top() + 29.0), galley.size());
+                tp.galley(mrect.min, galley, pal.accent);
+                let r = ui.interact(mrect, ui.scope_id().with("lcd-message"), Sense::click());
+                if r.hovered() {
+                    tp.line_segment([pos2(mrect.left(), mrect.bottom() - 1.0), pos2(mrect.right(), mrect.bottom() - 1.0)], Stroke::new(1.0, pal.accent));
+                    ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+                }
+                show_error = r.on_hover_text(format!("{full}\n{}", tr!("Show Log…"))).clicked();
+                self.lcd_message = Some(mrect);
             }
             None => {
                 let artists = self.lib.artists_of(&track);
@@ -3046,6 +3073,9 @@ impl Player {
             Some(crate::pages::Link::Artist(name)) => self.open_artist(&name),
             Some(crate::pages::Link::Album) => self.open_album_of(&path),
             None => {}
+        }
+        if show_error {
+            self.show_playback_error();
         }
     }
 
@@ -4529,6 +4559,144 @@ mod tests {
         for want in ["ログ", "エラー", "警告", "すべて", "コピー", "ログフォルダを開く", "ログを表示…", "診断情報をコピー"] {
             assert!(texts.iter().any(|(t, _)| t == want), "{want}");
         }
+        realhires::i18n::set_thread_language("en");
+        applog::stop();
+        p.on_exit();
+        drop(p);
+        let _ = std::fs::remove_dir_all(&tmp);
+    }
+
+    /// 2.6, 1z: a song that cannot be played shows one sentence in the LCD (not FFmpeg's
+    /// last line), in English and in Japanese; a click on it opens Show Log at its entry,
+    /// which holds FFmpeg's whole output, marked and in view; the next song plays after it as
+    /// before; a song whose file is gone says so.  At 1024 x 768.
+    /// `tests/test_playback_errors_26.py` checks the Tk app.
+    #[test]
+    fn playback_errors_26_a_sentence_in_the_lcd_opens_its_log_entry() {
+        use realhires::{applog, playerror as pe};
+        let _env = crate::TEST_ENV.lock().unwrap_or_else(|e| e.into_inner());
+        realhires::i18n::set_thread_language("en");
+        let tmp = std::env::temp_dir().join(format!("rhr-player-1z-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&tmp);
+        let music = tmp.join("Music");
+        let logs = tmp.join("logs");
+        std::env::set_var("REALHIRES_RESULTS", tmp.join("results.sqlite"));
+        std::env::set_var("REALHIRES_SETTINGS", tmp.join("settings.json"));
+        std::env::set_var(musiclib::LIBRARY_ENV, tmp.join("library.sqlite"));
+        std::env::set_var(playerstate::PLAYER_ENV, tmp.join("player.json"));
+        std::env::set_var(crate::audio::BACKEND_ENV, "null");
+        std::env::set_var(realhires::themes::THEMES_ENV, tmp.join("themes.json"));
+        std::env::set_var(realhires::smarttabs::TABS_ENV, tmp.join("tabs"));
+        std::env::set_var(realhires::covers::COVERS_ENV, tmp.join("covers"));
+        std::env::set_var(applog::LOGS_ENV, &logs);
+        applog::use_folder(None);
+        // many log entries before it, so the window has to scroll to it
+        for i in 0..150 {
+            applog::info("app", &format!("an earlier entry {i}"));
+        }
+        let broken = song(&music, "That Old Album", "That Old Feeling", "Old Band", "Jazz", 1, 44_100, 2.0);
+        let next = song(&music, "That Old Album", "Next Song", "Old Band", "Jazz", 2, 44_100, 2.0);
+        let gone = song(&music, "That Old Album", "Gone Song", "Old Band", "Jazz", 3, 44_100, 2.0);
+        let mut cfg = Settings::default();
+        cfg.library_folders = vec![music.to_string_lossy().into_owned()];
+        cfg.analyse_moods = false;
+        realhires::settings::save(&cfg, None).unwrap();
+        let ctx = egui::Context::default();
+        let mut p = Player::new(&ctx, cfg, vec![]);
+        run_until(&ctx, &mut p, "the library index", |p| p.lib.tracks.len() == 3 && p.lib_rx.is_none());
+        // the file is damaged after it was indexed: FFmpeg reads no audio from it
+        std::fs::write(&broken, b"this is not audio, only text".repeat(200)).unwrap();
+
+        fn run(ctx: &egui::Context, p: &mut Player, events: Vec<egui::Event>) -> Vec<(String, Rect)> {
+            fn walk(shape: &egui::Shape, out: &mut Vec<(String, Rect)>) {
+                match shape {
+                    egui::Shape::Vec(v) => v.iter().for_each(|s| walk(s, out)),
+                    egui::Shape::Text(t) => out.push((t.galley.text().to_string(), t.visual_bounding_rect())),
+                    _ => {}
+                }
+            }
+            let raw = egui::RawInput { screen_rect: Some(Rect::from_min_size(pos2(0.0, 0.0), vec2(1024.0, 768.0))), events, ..Default::default() };
+            let out = ctx.run_ui(raw, |ui| p.ui(ui));
+            let mut texts = vec![];
+            out.shapes.iter().for_each(|s| walk(&s.shape, &mut texts));
+            out.drop_without_applying_deltas();
+            texts
+        }
+        let wait = |p: &mut Player, what: &str, done: &dyn Fn(&Player) -> bool| {
+            let t0 = Instant::now();
+            while !done(p) {
+                assert!(
+                    t0.elapsed() < Duration::from_secs(30),
+                    "timed out waiting for {what}: now {:?}, message {:?}",
+                    p.now.as_ref().map(|n| (&n.path, n.active)),
+                    p.message
+                );
+                run(&ctx, p, vec![]);
+                std::thread::sleep(Duration::from_millis(20));
+            }
+        };
+        // the LCD shows the sentence, or its cause alone when the sentence does not fit (cut
+        // to the width when even that is too long)
+        let shows = |texts: &[(String, Rect)], sentence: &str| {
+            let tr = |s: &str| realhires::i18n::tr_text(s).to_string();
+            [tr(sentence), tr(pe::cause_of(sentence))].iter().any(|want| {
+                texts.iter().any(|(t, _)| t == want || t.strip_suffix('…').is_some_and(|head| head.chars().count() > 6 && want.starts_with(head)))
+            })
+        };
+
+        p.play_list(vec![broken.clone(), next.clone(), gone.clone()], Some(&broken), "That Old Album");
+        wait(&mut p, "the error", &|p| p.message.is_some());
+        let sentence = pe::sentence(pe::DAMAGED);
+        assert_eq!(p.message.as_ref().unwrap().0, sentence);
+        let entry = p.message_entry.clone();
+        assert!(!entry.is_empty(), "it was logged");
+        let texts = run(&ctx, &mut p, vec![]);
+        assert!(shows(&texts, sentence), "{:?}", texts.iter().map(|t| &t.0).collect::<Vec<_>>());
+        assert!(texts.iter().any(|(t, _)| t == sentence || t == pe::cause(pe::DAMAGED)), "whole, at 1024 x 768");
+        assert!(!texts.iter().any(|(t, _)| t.contains("Task finished") || t.contains("pcm_f32le") || t.contains("FFmpeg said")));
+        let at = p.lcd_message.expect("the message's place").center();
+        assert!(at.x < 1024.0 && at.y < 768.0);
+        // its log entry: FFmpeg's whole output
+        let logged = applog::read_entries(&logs, 1000, |_| true);
+        let i = applog::find_entry(&logged, &entry, "playback").expect("the entry");
+        assert!(logged[i].message.starts_with(&format!("{broken}: {sentence}\nFFmpeg said:\n")), "{:?}", logged[i]);
+        for i in 0..150 {
+            applog::info("app", &format!("a later entry {i}")); // so it is in the middle
+        }
+        // a click on it: Show Log at that entry, marked and in view
+        let press = |pressed| egui::Event::PointerButton { pos: at, button: egui::PointerButton::Primary, pressed, modifiers: Default::default() };
+        run(&ctx, &mut p, vec![egui::Event::PointerMoved(at)]);
+        run(&ctx, &mut p, vec![press(true)]);
+        run(&ctx, &mut p, vec![press(false)]);
+        let w = p.log_win.as_ref().expect("Show Log is open");
+        assert_eq!(w.mark, Some((entry.clone(), "playback".to_string())));
+        let shown = w.shown();
+        let m = w.marked.expect("the entry is among those shown");
+        assert_eq!(shown[m].message, logged[i].message);
+        for _ in 0..5 {
+            run(&ctx, &mut p, vec![egui::Event::PointerMoved(pos2(1000.0, 10.0))]);
+        }
+        let texts = run(&ctx, &mut p, vec![]);
+        let list = texts.iter().find(|(t, _)| t.contains("an earlier entry 0")).map(|(_, r)| *r).expect("the entries");
+        let marked = p.log_win.as_ref().unwrap().marked_rect.expect("drawn");
+        assert!(list.height() > 768.0, "the entries are taller than the screen: {list:?}");
+        assert!(marked.top() >= 0.0 && marked.bottom() <= 768.0 && marked.height() > 30.0, "in view: {marked:?}");
+        assert!(list.top() < -200.0 && list.bottom() > 968.0, "scrolled to the middle: {list:?}");
+        // the next song plays after the 2 s the message is shown, as before
+        wait(&mut p, "the next song", &|p| p.now.as_ref().is_some_and(|n| n.path == next) && p.message.is_none());
+        p.log_win = None;
+
+        // a file that is gone, in Japanese
+        realhires::i18n::set_thread_language("日本語");
+        std::fs::remove_file(&gone).unwrap();
+        p.play_list(vec![gone.clone(), next.clone()], Some(&gone), "That Old Album");
+        wait(&mut p, "the missing file's error", &|p| p.message.is_some());
+        assert_eq!(p.message.as_ref().unwrap().0, pe::sentence(pe::MISSING));
+        let texts = run(&ctx, &mut p, vec![]);
+        let ja = realhires::i18n::tr_text(pe::sentence(pe::MISSING)).to_string();
+        assert!(ja.starts_with("この曲を再生できませんでした"), "{ja}");
+        assert!(shows(&texts, pe::sentence(pe::MISSING)), "{:?}", texts.iter().map(|t| &t.0).collect::<Vec<_>>());
+        assert!(texts.iter().any(|(t, _)| t == "ファイルが見つかりません。" || t == &ja), "the cause, in Japanese");
         realhires::i18n::set_thread_language("en");
         applog::stop();
         p.on_exit();

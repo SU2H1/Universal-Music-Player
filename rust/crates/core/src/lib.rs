@@ -41,6 +41,7 @@ pub mod musicbrainz;
 pub mod musiclib;
 pub mod paths;
 pub mod places;
+pub mod playerror;
 pub mod playerstate;
 pub mod playqueue;
 pub mod probe;

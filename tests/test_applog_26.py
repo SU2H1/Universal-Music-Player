@@ -137,9 +137,12 @@ def test_a_song_that_cannot_be_played_is_logged_with_ffmpegs_whole_output(tmp_pa
     p.close()
     (err,) = [e for e in events if e[0] == "error"]
     (logged,) = [e for e in entries(logs) if e.source == "playback"]
+    # 2.6 (1z): the app shows one sentence; the entry (whose time the event carries) holds
+    # FFmpeg's own words, all of them
     assert logged.level == "ERROR" and logged.message.startswith(f"{os.path.abspath(bad)}: {err[2]}")
+    assert err[3] == logged.time
     said = logged.message.split("\nFFmpeg said:\n", 1)[1]
-    assert said and err[2].rstrip(".").split(": ", 1)[1].rstrip(".") in said, "FFmpeg's own words, all of them"
+    assert len(said.splitlines()) > 1 and "Error opening input file" in said, said
 
 
 @needs_ffmpeg

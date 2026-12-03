@@ -33,6 +33,7 @@ from typing import Callable, Dict, List, Optional, Tuple
 
 from . import APP_NAME, PROJECT_URL, __version__, applog, gui, i18n, musiclib, playerstate, probe, stats, themes
 from . import bitperfect
+from . import playerror  # 2.6 (1z): a playback error in a sentence
 from . import taskbar  # 2.5: Previous, Play/Pause and Next on the Windows taskbar
 from .i18n import N_, tr, tr_name, tr_text
 from . import lyrics as lyrics_mod
@@ -420,9 +421,10 @@ class Lcd(tk.Canvas):
         self.artists: Dict[str, str] = {}  # "artist:0"... -> the name of that link
         t.on_change(lambda: (self._fit.clear(), self.redraw()))
         app.covers.listeners.append(lambda key, size: size == self.COVER and self.redraw())
-        from .player_quality import badge_tip  # 2.5: hovering the quality badge shows the bit rate and sample rate
+        from .player_quality import badge_tip, error_tip  # 2.5: the quality badge's tooltip (2.6: the error's)
 
         self.badge_tip = badge_tip(self)
+        self.error_tip = error_tip(self)  # 2.6 (1z): the whole sentence, and what a click opens
 
     def set_song(self, track: Optional[Track], error: str = "") -> None:
         self.track, self.error = track, error
@@ -477,9 +479,14 @@ class Lcd(tk.Canvas):
                                  fill=t.c("text"), font=t.f("lcd_title"))
         if has_album:
             self.geo["title"] = self.bbox(title)
-        if self.error:
-            self.create_text(mid, y0 + 30, text=fit_text(t.f("lcd_sub"), tr_text(self.error), width, self._fit),
-                             fill=t.c("error"), font=t.f("lcd_sub"))
+        if self.error:  # 2.6 (1z): one sentence (its cause alone when it does not fit); a click opens its log entry
+            font = t.f("lcd_sub")
+            shown = tr_text(self.error)
+            if font.measure(shown) > width:
+                shown = tr_text(playerror.cause_of(self.error))
+            err = self.create_text(mid, y0 + 30, text=fit_text(font, shown, width, self._fit),
+                                   fill=t.c("error"), font=font)
+            self.geo["error"] = self.bbox(err)
         else:  # "Artist, Artist — Album", the names apart, so each one can be clicked
             font = t.f("lcd_sub")
             pieces = artist_line(font, self.app.artists_of(trk), trk.display_album if has_album else None,
@@ -542,7 +549,7 @@ class Lcd(tk.Canvas):
         return min(max((x - a) / max(b - a, 1), 0.0), 1.0)
 
     def _link_at(self, x: float, y: float) -> Optional[str]:
-        return next((n for n in self.geo if (n in ("title", "album") or n.startswith("artist:"))
+        return next((n for n in self.geo if (n in ("title", "album", "error") or n.startswith("artist:"))
                      and self._hit(n, x, y)), None)
 
     def _hover_link(self, name: Optional[str]) -> None:
@@ -555,7 +562,7 @@ class Lcd(tk.Canvas):
         self.delete("underline")
         g = self.geo.get(self.hover or "")
         if g:
-            color = self.app.theme.c("text" if self.hover == "title" else "text2")
+            color = self.app.theme.c({"title": "text", "error": "error"}.get(self.hover or "", "text2"))
             self.create_line(g[0] + 1, g[3] - 1, g[2] - 1, g[3] - 1, fill=color, tags="underline")
 
     def _motion(self, e) -> None:
@@ -591,6 +598,8 @@ class Lcd(tk.Canvas):
             self._hover_link(None)
             if link.startswith("artist:"):
                 self.app.open_artist(self.artists[link])
+            elif link == "error":
+                self.app.show_playback_error()
             else:
                 self.app.open_album_of(self.track.path)
 
@@ -742,6 +751,7 @@ class PlayerApp(TabsMixin, PlacesMixin, MoodsMixin, ForYouMixin, JacketMixin, Au
         self.context_name = ""
         self.current: Optional[str] = None
         self.error = ""
+        self.error_entry = ""  # 2.6 (1z): the time of the error's log entry, which a click on it opens
         self.resume_pos = 0.0
         self.fail_streak = 0
         self._skip_job: Optional[str] = None
@@ -2185,8 +2195,9 @@ class PlayerApp(TabsMixin, PlacesMixin, MoodsMixin, ForYouMixin, JacketMixin, Au
                 self._play_path(nxt)
             else:
                 self._stopped()
-        elif kind == "error":
+        elif kind == "error":  # 2.6 (1z): a sentence, and the log entry with FFmpeg's whole output
             self.current, self.error = path, ev[2]
+            self.error_entry = ev[3] if len(ev) > 3 else ""
             self.fail_streak += 1
             self._song_changed()
             total = len(set(self.queue.order)) if self.queue else 1
@@ -2199,10 +2210,10 @@ class PlayerApp(TabsMixin, PlacesMixin, MoodsMixin, ForYouMixin, JacketMixin, Au
             return
         nxt = self.queue.next()
         if nxt:
-            err = self.error
+            err, entry = self.error, self.error_entry
             self._play_path(nxt)
             if not self.engine.active:
-                self.error = err
+                self.error, self.error_entry = err, entry
         else:
             self.resume_pos = 0.0
             self.bar.update_controls()

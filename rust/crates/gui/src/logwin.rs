@@ -8,10 +8,14 @@
 //! Everything) chooses the entries shown, Copy puts them on the clipboard, and Open Log
 //! Folder opens the folder.  Copy Diagnostic Information puts the version, the system,
 //! FFmpeg, the sound output and the last errors on the clipboard, for an issue.
+//!
+//! 2.6, 1z: a click on a playback error in the LCD opens the window at that error's entry
+//! (`Player::show_playback_error()`, `LogWindow::show_entry()`): the entry is marked and
+//! scrolled into view.
 
 use std::time::{Duration, Instant};
 
-use eframe::egui::{self, text::LayoutJob, Align2, FontId, RichText, TextFormat};
+use eframe::egui::{self, text::CCursor, text::LayoutJob, Align, Align2, FontId, RichText, TextFormat};
 use realhires::applog::{self, Entry};
 use realhires::{n_, tr};
 
@@ -20,6 +24,8 @@ use crate::player::Player;
 
 /// How often the window looks for new entries.
 pub const POLL: Duration = Duration::from_millis(500);
+/// For how many frames the view scrolls to a marked entry (1z).
+const JUMP_FRAMES: u8 = 3;
 /// How long a Copy button says "Copied".
 pub const COPIED: Duration = Duration::from_millis(1500);
 /// The filter's choices (`applog::FILTERS`), translated when shown.
@@ -38,6 +44,13 @@ pub struct LogWindow {
     job: Option<LayoutJob>,
     /// Where Copy, Open Log Folder and the filter's segments were drawn (tests).
     pub buttons: Vec<(&'static str, egui::Rect)>,
+    /// 1z: (time, source) of the entry shown marked, its index among the entries shown
+    /// (None: not among them), whether the view still has to scroll to it, and where it was
+    /// drawn last (tests)
+    pub mark: Option<(String, String)>,
+    pub marked: Option<usize>,
+    jump: u8,
+    pub marked_rect: Option<egui::Rect>,
 }
 
 impl LogWindow {
@@ -52,7 +65,26 @@ impl LogWindow {
             copied: None,
             job: None,
             buttons: Vec::new(),
+            mark: None,
+            marked: None,
+            jump: 0,
+            marked_rect: None,
         }
+    }
+
+    /// Mark the entry written at `time` by `source` and scroll to it (2.6, 1z); returns its
+    /// index among the entries shown (None when it is not among them).
+    pub fn show_entry(&mut self, time: &str, source: &str) -> Option<usize> {
+        self.poll(); // (it may have been written since the last look)
+        self.mark = Some((time.to_string(), source.to_string()));
+        self.job = None;
+        self.jump = JUMP_FRAMES;
+        self.find_mark()
+    }
+
+    fn find_mark(&mut self) -> Option<usize> {
+        self.marked = self.mark.as_ref().and_then(|(t, s)| applog::find_entry(&self.shown(), t, s));
+        self.marked
     }
 
     pub fn filter(&self) -> &'static str {
@@ -62,6 +94,7 @@ impl LogWindow {
     pub fn set_filter(&mut self, choice: usize) {
         self.choice = choice.min(applog::FILTERS.len() - 1);
         self.job = None;
+        self.jump = if self.mark.is_some() { JUMP_FRAMES } else { 0 };
     }
 
     pub fn shown(&self) -> Vec<Entry> {
@@ -94,16 +127,20 @@ impl LogWindow {
         }
         let font = FontId::monospace(12.0);
         let mut job = LayoutJob::default();
-        for e in self.shown() {
+        let marked = self.find_mark();
+        for (i, e) in self.shown().into_iter().enumerate() {
             let text = e.text() + "\n";
             let color = match e.level.as_str() {
                 applog::ERROR => pal.verdict_error,
                 applog::WARNING => pal.verdict_suspicious,
                 _ => pal.text,
             };
+            // 1z: the entry a playback error links to has the selection's colour behind it
+            let background = if marked == Some(i) { pal.selection } else { egui::Color32::TRANSPARENT };
+            let format = |color| TextFormat { font_id: font.clone(), color, background, ..Default::default() };
             let (time, rest) = text.split_at(23.min(text.len()));
-            job.append(time, 0.0, TextFormat::simple(font.clone(), pal.secondary));
-            job.append(rest, 0.0, TextFormat::simple(font.clone(), color));
+            job.append(time, 0.0, format(pal.secondary));
+            job.append(rest, 0.0, format(color));
         }
         self.job = Some(job.clone());
         job
@@ -157,6 +194,23 @@ impl Player {
     pub fn show_log(&mut self) {
         if self.log_win.is_none() {
             self.log_win = Some(LogWindow::new(None));
+        }
+    }
+
+    /// The log window at the entry written at `time` by `source` (2.6, 1z).
+    pub fn show_log_at(&mut self, time: &str, source: &str) -> Option<usize> {
+        self.show_log();
+        self.log_win.as_mut().and_then(|w| w.show_entry(time, source))
+    }
+
+    /// A click on the playback error in the LCD (2.6, 1z): the log at its entry (at the end
+    /// when it was not logged).
+    pub fn show_playback_error(&mut self) {
+        let entry = self.message_entry.clone();
+        if entry.is_empty() {
+            self.show_log();
+        } else {
+            self.show_log_at(&entry, "playback");
         }
     }
 
@@ -236,16 +290,38 @@ pub fn log_window(p: &mut Player, ctx: &egui::Context, pal: &Palette) {
             ui.add_space(8.0);
             let job = w.job(pal);
             let list_h = (ui.available_height() - 40.0).max(120.0);
+            let marked = w.marked;
+            let start: usize = marked.map(|m| w.shown()[..m].iter().map(|e| e.text().chars().count() + 1).sum()).unwrap_or(0);
+            let mut marked_rect = None;
             egui::Frame::new().fill(pal.field).corner_radius(6).inner_margin(8).show(ui, |ui| {
                 egui::ScrollArea::both()
                     .id_salt("log-entries")
-                    .stick_to_bottom(true)
+                    // (1z: not while an entry is marked, so the view stays at it)
+                    .stick_to_bottom(marked.is_none())
                     .auto_shrink([false, false])
                     .max_height(list_h)
                     .show(ui, |ui| {
-                        ui.add(egui::Label::new(job).selectable(true).extend());
+                        let galley = marked.map(|_| ui.fonts_mut(|f| f.layout_job(job.clone())));
+                        let r = ui.add(egui::Label::new(job).selectable(true).extend());
+                        if let (Some(g), Some(m)) = (galley, marked) {
+                            // the marked entry's first and last lines, in the window's coordinates
+                            let lines = w.shown()[m].text().chars().count();
+                            let a = g.pos_from_cursor(CCursor::new(start));
+                            let b = g.pos_from_cursor(CCursor::new(start + lines));
+                            let rect = egui::Rect::from_min_max(r.rect.min + a.min.to_vec2(), r.rect.min + b.max.to_vec2());
+                            if w.jump > 0 {
+                                // (a few frames: a window that has just opened is laid out first)
+                                ui.scroll_to_rect_animation(rect, Some(Align::Center), egui::style::ScrollAnimation::none());
+                                w.jump -= 1;
+                            }
+                            marked_rect = Some(rect);
+                        }
                     });
             });
+            w.marked_rect = marked_rect;
+            if w.jump > 0 {
+                ui.ctx().request_repaint();
+            }
             ui.add_space(6.0);
             let text = match &w.copied {
                 // an Open Log Folder error stays (its time lies ahead)
