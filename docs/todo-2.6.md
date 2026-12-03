@@ -76,6 +76,7 @@ day), L (several days), XL (a project of its own).
 | 27 | 6 Open component architecture with an add-on browser | XL | |
 | 28 | 10 Music on the local network | XL | |
 | 29 | 9 Android version | XL | most of the above |
+| 30 | 15 Updating in place, and a notice (or automatic install) when an update is out (Rust app) | L | |
 
 ## Where the code is, item by item
 
@@ -180,12 +181,17 @@ Paths are relative to the repository. "Tk" is the Python app, "egui" the Rust ap
   (no licence stated on the site); credit it. Core `realhires/recommend.py` / `recommend.rs`, vectors
   `python_recommend.json` (`gen_recommend_vectors.py`); results deterministic and equal in both versions.
 
+- **15 Updates**: `packaging/rust_build.sh` and `.github/workflows/build.yml` (the packages, a checksum file and, for Windows, an installer), a new core module for the release check (version comparison, the asset for this system, the checksum; pure parts with unit tests, the request through `ureq` as in `lyrics.rs`), and in `rust/crates/gui` the notice in the sidebar's lowest line, the setting and Check for Updates Now beside About, and the helper that replaces the files after the app quits.
+
 ## Open questions (ask the user before building these parts)
 
 - 1e: what Convert cover art should convert (re-save as JPEG or PNG at a chosen size is our reading), and which
   tags the Proprietor and Distributor rows read.
 - 3: how CDs are read on each system.
 - 6 and 8: the plan, before any code.
+- 15: whether the update check is on by default (one request to GitHub at start and once a day), whether to offer
+  automatic installing or only the notice, and whether Windows should get an installer (it may change the antivirus
+  results).
 
 Settled on 2026-12-02: 1u is called "Mainstream" ("メインストリーム"); 10 uses UPnP/DLNA and an interface of our own
 with pairing, without Chromecast or AirPlay (the user left it to us; see the spec); 13 does both, the library's own

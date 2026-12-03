@@ -2570,3 +2570,34 @@ known by their full path (`E:\Music\…`). On another computer the drive gets an
 Both apps read and write the same files, with vectors for the format and the merge rules, and tests with a library
 that moves from one path to another and from one data folder to another. To settle while building: the file format
 (one SQLite file or JSON), and what to do when two computers changed the same playlist while apart.
+
+### 15. Updating in place, and telling the user that an update is out
+
+"When installing updated version, it's actually updates the already existing app. In fact can't we automate or give
+notification that there's an update?" (2026-12-03). Today a new version is a new archive (a Windows `.zip`, a macOS
+`.dmg` or `.zip`, a Linux `.tar.gz`) that the user unpacks by hand, so an update easily ends up as a second copy next
+to the old one, and nothing in the app says that a newer version exists. Our reading, to confirm with the user before
+building (see the open questions in `docs/todo-2.6.md`): built in the Rust app only (the user's rule since 2026-12-03).
+
+- **Installing a newer version replaces the one installed.** Each system gets one place for the app and an install
+  step that replaces the old version there instead of adding a second copy: on Windows a per-user installer (no
+  administrator rights, `%LOCALAPPDATA%\Programs\Universal Music Player`, with Start menu entry and uninstaller) that
+  recognises an installed version and upgrades it; on macOS the `.dmg` dragged onto Applications replaces the app of
+  the same name, as today, and the in-app update below does the same; on Linux `install.sh` replaces the copy in its
+  folder. The user's data (settings, library index, saved results, likes, playlists, logs) lives in the data folder
+  and is never touched by an update.
+- **The app says when an update is out.** At start, and then once a day while it runs, the app asks GitHub for the
+  latest release (`releases/latest` of SU2H1/Universal-Music-Player: one GET, no song, path or tag sent, a User-Agent
+  that names the app, Retry-After honoured, never more than one request at a time). When the release is newer than
+  the running version, a quiet notice appears (the sidebar's lowest line, like the lyrics row) with "Version X is
+  out", What's new (the release's "What's new" section) and Update now / Later / Skip this version. A setting
+  (Settings → General: Check for updates, on or off) and Check for Updates Now next to About.
+- **Updating from the app.** Update now downloads the package for this system and processor from the release, checks
+  it (size and SHA-256 against a checksum file the release publishes), and installs it in place after the app quits
+  (a small helper replaces the files and starts the new version); a failed or interrupted update leaves the old
+  version as it was and says why, with the details in the error log. An option (off by default) installs updates by
+  itself at the next start.
+
+To settle while building: whether checking is on by default (it sends one request to GitHub), whether automatic
+installing is offered at all, the Windows installer's tool (Inno Setup, WiX or our own) and its effect on the
+antivirus results, and how the release publishes the checksum file.
