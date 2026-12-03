@@ -158,7 +158,7 @@ def test_mood_and_loudness_failures_are_logged_with_their_whole_text(tmp_path, l
     # FFmpeg names its objects by their address: "@ 0x55d0..." on Linux, "@ 000001ff..." on Windows
     addresses = re.compile(r"@ (?:0x)?[0-9a-fA-F]+\]")
     assert mood.level == "ERROR"
-    assert addresses.sub("@ ADDR]", mood.message) == addresses.sub("@ ADDR]", f"{bad} could not be analysed: {exc.value}")
+    assert addresses.sub("@ ADDR]", mood.message) == addresses.sub("@ ADDR]", applog.clean_message(f"{bad} could not be analysed: {exc.value}"))
     assert "\n" in str(exc.value) or len(str(exc.value)) > 40, "FFmpeg's output is in it"
     if replaygain.meter().present:
         loud = replaygain.LoudnessStore(str(tmp_path / "library.sqlite"))
