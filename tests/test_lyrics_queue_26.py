@@ -278,7 +278,7 @@ def held():
     # Get lyrics right away: not refused, and the scan's songs wait for it
     d = app.get_lyrics([U1, U2])
     root.update()  # the window starts once Tk is idle
-    assert d is not None and d.running, "the download started at once"
+    assert d is not None and (d.running or d.outcomes), "the download started at once"  # (a fast runner may finish it already)
     assert "being downloaded" not in qc.status_var.get(), qc.status_var.get()
     print("Get lyrics started while the scan's lyrics were busy", flush=True)
     wait(lambda: "paused for your songs" in side.lyrics_l.cget("text"),
@@ -307,7 +307,7 @@ def summary(d):
     # Get lyrics at once after the scan, whose songs were skipped, failed and untagged
     d2 = app.get_lyrics([U3])
     root.update()
-    assert d2 is not None and d2.running
+    assert d2 is not None and (d2.running or d2.outcomes)  # one song: a fast runner may finish it within update()
     wait(lambda: not d2.running, lambda: (d2.destroy(), second_scan()), what="Mine Three")
 
 def second_scan():
