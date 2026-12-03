@@ -4,9 +4,10 @@ python_eqfiles.json, python_themes.json, python_playerstate.json,
 python_tagedit.json (the tag editor and the themes folder),
 python_bitperfect.json (bit-perfect playback's decisions and texts), python_covers.json
 (the names of covers kept on disk), python_library.json (the Quality column's tooltip
-and sort, renaming groups, the EQ preset match) and python_leaderboard.json (2.4: Your
-Stats' leaderboard, "Most Played"; 2.5: sorted by the time listened, genres, and the spans
-of its period control).  Run from the repository root:
+and sort, renaming groups, the EQ preset match; 2.6: the date added and Recently
+Added) and python_leaderboard.json (2.4: Your Stats' leaderboard, "Most Played"; 2.5:
+sorted by the time listened, genres, and the spans of its period control).  Run from the
+repository root:
 
     python3 rust/tools/gen_player_vectors.py
 """
@@ -842,9 +843,44 @@ for enabled, nudge in ((False, 0.0), (True, 0.0), (True, 0.5)):
     pst.eq["enabled"] = enabled
     pst.eq["graphic"]["gains"][0] += nudge
     matches.append({"eq": eq.normalize(pst.eq), "match": pst.matching_eq_preset()})
+# 2.6 (1aa): the date a song came into the library, and Recently Added's order
+T0 = 1_764_000_000 * 10 ** 9
+added_cases = []
+for created, mtime, now in ((T0 - 5, T0 - 9, T0), (0, T0 - 9, T0), (0, 0, T0), (T0 + 7, T0 - 9, T0),
+                            (0, T0 + 7, T0), (-3, T0 - 9, T0), (-3, -4, T0), (T0, T0, T0), (1, 2, T0)):
+    for from_file in (True, False):
+        added_cases.append({"created": created, "mtime": mtime, "now": now, "from_file": from_file,
+                            "added": musiclib.date_added(created, mtime, now, from_file)})
+S_NS = 10 ** 9
+
+
+def rt(album, artist, n, mtime, added=0):
+    return Track(f"/r/{album}/{n:02d}.flac", title=f"{album} {n}", album=album, album_artist=artist, track=n,
+                 mtime_ns=mtime, added=added)
+
+
+recent_tracks = [
+    # an album edited today (new modification times) but added long ago
+    rt("Old", "A", 1, T0, T0 - 90 * 86400 * S_NS), rt("Old", "A", 2, T0, T0 - 90 * 86400 * S_NS),
+    rt("New", "B", 1, T0 - 1000 * S_NS, T0 - S_NS),
+    rt("Mixed", "C", 1, T0 - 5, T0 - 50 * S_NS), rt("Mixed", "C", 2, T0 - 5, T0 - 2 * S_NS),
+    # not dated by the index: its modification time
+    rt("Loose", "D", 1, T0 - 3 * S_NS),
+    # two albums added at the same moment keep their order
+    rt("Same 1", "E", 1, T0, T0 - 60 * S_NS), rt("Same 2", "E", 1, T0 - 1, T0 - 60 * S_NS),
+]
+recent_albums = musiclib.albums(recent_tracks)
+recent = {"tracks": [x.to_json() for x in recent_tracks], "albums": [a["key"] for a in recent_albums],
+          "added_of": [musiclib.added_of(x) for x in recent_tracks],
+          "album_added": [musiclib.album_added(a) for a in recent_albums],
+          "recent": [a["key"] for a in musiclib.recently_added(recent_albums)],
+          # the index's `data` of a track, as library.sqlite holds it (the same text in both versions)
+          "data": [musiclib._track_json(x) for x in recent_tracks[:3]]}
 with open(os.path.join(OUT, "python_library.json"), "w", encoding="utf-8") as fh:
     json.dump({"quality": quality, "dates": dates, "group_names": group_names, "group_changes": group_cases,
-               "presets": pst.to_json()["eq_presets"], "matches": matches}, fh, indent=0, ensure_ascii=False)
+               "presets": pst.to_json()["eq_presets"], "matches": matches,
+               "library_version": musiclib.LIBRARY_VERSION, "reread_below": musiclib.REREAD_BELOW,
+               "date_added": added_cases, "recently_added": recent}, fh, indent=0, ensure_ascii=False)
 
 # ------------------------------------------------------------ covers (2.1) ---
 import random  # noqa: E402
@@ -1088,26 +1124,28 @@ from realhires import smarttabs  # noqa: E402
 
 NOW = 1_764_000_000.0
 DAY_NS = 86_400 * 10 ** 9
+# 2.6: "Days since added" counts from the date added; every file was modified just now
+NOW_NS = int(NOW * 1e9)
 tab_tracks = [
     Track("/music/Jazz/Night/01 Blue Hour.flac", title="Blue Hour", artist="Mira Calloway", album="Night",
           album_artist="Mira Calloway", genre="Jazz", composer="Ann Lee", disc=1, track=1, year="2021",
-          duration=312.5, codec="flac", sample_rate=96000, bits=24, channels=2, size=10, mtime_ns=int(NOW * 1e9) - 3 * DAY_NS),
+          duration=312.5, codec="flac", sample_rate=96000, bits=24, channels=2, size=10, mtime_ns=NOW_NS, added=NOW_NS - 3 * DAY_NS),
     Track("/music/Jazz/Night/02 Échos.flac", title="Échos", artist="Mira Calloway", album="Night",
           album_artist="Mira Calloway", genre="jazz", disc=1, track=2, year="2021", duration=600.0, codec="flac",
-          sample_rate=44100, bits=16, channels=2, size=10, mtime_ns=int(NOW * 1e9) - 40 * DAY_NS),
+          sample_rate=44100, bits=16, channels=2, size=10, mtime_ns=NOW_NS, added=NOW_NS - 40 * DAY_NS),
     Track("/music/Pop/Rain/03 rain.mp3", title="", artist="", album="Rain", album_artist="The Paper Boats",
           genre="Indie Pop", year="1999-05", duration=201.0, codec="mp3", sample_rate=44100, bits=0, is_lossy=True,
-          channels=2, bit_rate=320500, size=10, mtime_ns=int(NOW * 1e9) - 30 * DAY_NS),
+          channels=2, bit_rate=320500, size=10, mtime_ns=NOW_NS, added=NOW_NS - 30 * DAY_NS),
     Track("/music/Pop/Rain/04 Taxi Lights.m4a", title="Taxi Lights", artist="The Paper Boats; Mira Calloway",
           album="Rain", genre="Indie Pop", composer="Bach", year="19xx", duration=59.9, codec="aac",
           sample_rate=48000, bits=0, is_lossy=True, channels=2, bit_rate=255500, size=10,
-          mtime_ns=int(NOW * 1e9) - 400 * DAY_NS),
+          mtime_ns=NOW_NS, added=NOW_NS - 400 * DAY_NS),
     Track("/music/Classical/大地/05 交響曲.wav", title="交響曲", artist="東京フィル", album="大地",
           genre="Classical", composer="Mahler", year="2010", duration=3600.0, codec="pcm_f32le",
-          sample_rate=192000, bits=32, is_float=True, channels=2, size=10, mtime_ns=int(NOW * 1e9) + DAY_NS),
+          sample_rate=192000, bits=32, is_float=True, channels=2, size=10, mtime_ns=NOW_NS, added=NOW_NS + DAY_NS),
     Track("/music/Classical/大地/06 Coda.aiff", title="  Coda  ", artist="TOKYO phil", album="大地",
           genre="", year="", duration=30.25, codec="pcm_s24be", sample_rate=48000, bits=24, channels=1, size=10,
-          mtime_ns=int(NOW * 1e9) - 3 * DAY_NS),
+          mtime_ns=NOW_NS, added=NOW_NS - 3 * DAY_NS),
 ]
 tab_liked = ["/music/Jazz/Night/02 Échos.flac", "/music/Pop/Rain/03 rain.mp3"]
 tab_disliked = ["/music/Pop/Rain/04 Taxi Lights.m4a"]

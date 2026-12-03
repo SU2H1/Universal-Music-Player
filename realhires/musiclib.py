@@ -16,7 +16,9 @@ from __future__ import annotations
 import json
 import os
 import sqlite3
+import sys
 import threading
+import time
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import asdict, dataclass, fields
 from typing import Callable, Dict, Iterable, List, Optional
@@ -25,7 +27,10 @@ from .playqueue import Song, number
 
 LIBRARY_ENV = "REALHIRES_LIBRARY"
 DB_NAME = "library.sqlite"
-LIBRARY_VERSION = 2  # 2: composer tags (older indexes are read again once)
+# 2: composer tags (older indexes are read again once); 3 (2.6): the date each song was
+# added (the column `added`, filled once for the songs already in the index)
+LIBRARY_VERSION = 3
+REREAD_BELOW = 2  # indexes older than this are read again; version 3 only adds a column
 MIN_LOGGED_SECONDS = 1.0  # shorter listening is not written to the play history
 
 
@@ -57,6 +62,7 @@ class Track:
     bit_rate: int = 0
     size: int = 0
     mtime_ns: int = 0
+    added: int = 0          # 2.6: when the song came into the library (Unix ns; 0 = not known)
 
     @property
     def display_title(self) -> str:
@@ -126,6 +132,56 @@ def quality_sort(t: Track) -> tuple:
     return (int(t.bits or 0), int(t.sample_rate or 0), bool(t.is_float), int(t.bit_rate or 0))
 
 
+def date_added(created_ns: int, mtime_ns: int, now_ns: int, from_file: bool) -> int:
+    """When a song came into the library (2.6, 1aa), in Unix nanoseconds: the index's column
+    `added`, decided once, when the index first records the file, and then kept (writing its
+    tags, cover or lyrics, Fix and renames by the app never change it).  `from_file` is for
+    songs that were in the library before the index knew their date: the songs of an index
+    made by 2.5 or older (the migration) and every song of a library's first reading.  Those
+    take the file's creation time where the system records one (`created_ns` > 0: Windows,
+    macOS), else its modification time, never later than now.  Any other song is new to a
+    library already read: the moment it is first seen, `now_ns`."""
+    if from_file:
+        for t in (int(created_ns), int(mtime_ns)):
+            if t > 0:
+                return min(t, int(now_ns))
+    return int(now_ns)
+
+
+def created_ns(st) -> int:
+    """A file's creation time (from os.stat) in Unix nanoseconds where the system records
+    one, Windows and macOS; 0 elsewhere (Linux's statx has one on some file systems, but
+    neither os.stat nor the Rust version reads it there, so both versions agree)."""
+    if sys.platform not in ("win32", "darwin"):
+        return 0
+    ns = getattr(st, "st_birthtime_ns", None)  # Python 3.12+, the same nanoseconds as Rust's created()
+    if ns is not None:
+        return max(int(ns), 0)
+    if sys.platform == "win32":
+        return max(int(st.st_ctime_ns), 0)  # st_ctime is the creation time on Windows
+    bt = getattr(st, "st_birthtime", None)
+    return max(int(round(bt * 1e9)), 0) if bt else 0
+
+
+def added_of(t: Track) -> int:
+    """When `t` came into the library (Unix ns) for Recently Added, the Date Added column and
+    a tab's "Days since added" (2.6): its `added`, or for a track the index has not dated
+    (made outside it) its modification time."""
+    return t.added if t.added > 0 else t.mtime_ns
+
+
+def album_added(album: dict) -> int:
+    """When the newest song of an album (a dict of albums()) came into the library."""
+    return max((added_of(t) for t in album["tracks"]), default=0)
+
+
+def recently_added(albums_: Iterable[dict]) -> List[dict]:
+    """Recently Added (the Library page's newest albums and its page): the albums whose
+    newest song came into the library last first; albums added at the same moment keep
+    their order (2.6: by the date added, no longer by the files' modification time)."""
+    return sorted(albums_, key=album_added, reverse=True)
+
+
 def track_from_info(info, size: int = 0, mtime_ns: int = 0) -> Track:
     tags = info.tags or {}
     bits = 0 if info.is_lossy else (info.claimed_bits or (32 if info.is_float else 0))
@@ -147,31 +203,67 @@ class Library:
         os.makedirs(os.path.dirname(os.path.abspath(self.path)), exist_ok=True)
         self.db = sqlite3.connect(self.path, timeout=30)
         self.db.execute("CREATE TABLE IF NOT EXISTS tracks (path TEXT PRIMARY KEY, size INTEGER, "
-                        "mtime_ns INTEGER, data TEXT)")
+                        "mtime_ns INTEGER, data TEXT, added INTEGER)")
         self.db.execute("CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT)")
         self.db.execute(_PLAYS_TABLE)
         _add_place_columns(self.db)  # 2.4
+        _add_column(self.db, "tracks", "added", "INTEGER")  # 2.6
         row = self.db.execute("SELECT value FROM meta WHERE key = 'version'").fetchone()
-        if row is not None and _int(row[0]) < LIBRARY_VERSION:
+        if row is not None and _int(row[0]) < REREAD_BELOW:
             self.db.execute("DELETE FROM tracks")  # read every file again for the new tags
+        if row is None or _int(row[0]) < LIBRARY_VERSION:
+            self._date_old_songs()  # 2.6: once, not at every opening
         self.db.execute("INSERT OR REPLACE INTO meta VALUES ('version', ?)", (str(LIBRARY_VERSION),))
         self.db.commit()
+
+    def _date_old_songs(self) -> None:
+        """The migration of 2.6 (1aa): songs the index holds without a date added (an index
+        of 2.5 or older) take the file's creation time where the system records one, else
+        its current modification time (`date_added(..., from_file=True)`), once."""
+        rows = self.db.execute("SELECT path, mtime_ns, data FROM tracks WHERE added IS NULL OR added <= 0").fetchall()
+        if not rows:
+            return
+        now = time.time_ns()
+        for path, mtime, data in rows:
+            try:
+                st = os.stat(path)
+                added = date_added(created_ns(st), st.st_mtime_ns, now, True)
+            except OSError:  # gone: the time the index has (the next reading drops it)
+                added = date_added(0, _int(mtime), now, True)
+            try:
+                t = Track.from_json(json.loads(data))
+                t.added = added
+                data = _track_json(t)
+            except (ValueError, TypeError):
+                pass
+            self.db.execute("UPDATE tracks SET added = ?, data = ? WHERE path = ?", (added, data, path))
 
     def close(self) -> None:
         self.db.close()
 
     def tracks(self) -> List[Track]:
         out = []
-        for (data,) in self.db.execute("SELECT data FROM tracks ORDER BY path"):
+        for data, added in self.db.execute("SELECT data, added FROM tracks ORDER BY path"):
             try:
-                out.append(Track.from_json(json.loads(data)))
+                t = Track.from_json(json.loads(data))
             except (ValueError, TypeError):
                 continue
+            if _int(added) > 0:  # the column is what counts
+                t.added = _int(added)
+            out.append(t)
         return out
 
     def put(self, t: Track) -> None:
-        self.db.execute("INSERT OR REPLACE INTO tracks VALUES (?, ?, ?, ?)",
-                        (t.path, t.size, t.mtime_ns, json.dumps(t.to_json(), ensure_ascii=False, sort_keys=True)))
+        """Write `t` into the index.  A song the index already has keeps its date added
+        (2.6): its tags, cover or lyrics written, Fix and a re-read never move it in Recently
+        Added; a new one takes `t.added`, or now.  `t.added` is set to the date kept."""
+        row = self.db.execute("SELECT added FROM tracks WHERE path = ?", (t.path,)).fetchone()
+        if row is not None and _int(row[0]) > 0:
+            t.added = _int(row[0])
+        elif t.added <= 0:
+            t.added = time.time_ns()
+        self.db.execute("INSERT OR REPLACE INTO tracks (path, size, mtime_ns, data, added) VALUES (?, ?, ?, ?, ?)",
+                        (t.path, t.size, t.mtime_ns, _track_json(t), t.added))
 
     def refresh(self, files: Iterable[str], jobs: int = 4,
                 progress: Optional[Callable[[int, int], None]] = None,
@@ -182,6 +274,8 @@ class Library:
         files = [os.path.abspath(f) for f in files]
         wanted = set(files)
         known: Dict[str, tuple] = {p: (s, m) for p, s, m in self.db.execute("SELECT path, size, mtime_ns FROM tracks")}
+        first = not known  # 2.6: a library's first reading dates its songs by their files
+        now = time.time_ns()
         for p in set(known) - wanted:
             self.db.execute("DELETE FROM tracks WHERE path = ?", (p,))
         todo = []
@@ -191,18 +285,22 @@ class Library:
             except OSError:
                 continue
             if known.get(f) != (st.st_size, st.st_mtime_ns):
-                todo.append((f, st.st_size, st.st_mtime_ns))
+                # a song the index has keeps its date added (put()); a new one is dated now
+                added = 0 if f in known else date_added(created_ns(st), st.st_mtime_ns, now, first)
+                todo.append((f, st.st_size, st.st_mtime_ns, added))
         if todo:
             from .probe import probe
 
             def read(item):
-                path, size, mtime = item
+                path, size, mtime, added = item
                 if stop is not None and stop.is_set():
                     return None
                 try:
-                    return track_from_info(probe(path), size, mtime)
+                    t = track_from_info(probe(path), size, mtime)
                 except Exception:  # noqa: BLE001 - unreadable files are left out
                     return None
+                t.added = added
+                return t
 
             done = 0
             with ThreadPoolExecutor(max_workers=max(1, jobs)) as pool:
@@ -280,9 +378,9 @@ class Library:
     def rename_path(self, old: str, new: str) -> int:
         """A file was renamed by the app (2.5, Tag Tools): everything kept under its path
         follows it to the new one, in every table of the database that has a `path`
-        column (the index, the play history, the moods, the MusicBrainz log, and tables
-        added later).  A row another file left behind under the new path gives way.
-        Returns the number of rows moved."""
+        column (the index with the song's date added, the play history, the moods, the
+        MusicBrainz log, and tables added later).  A row another file left behind under the
+        new path gives way.  Returns the number of rows moved."""
         if not old or not new or old == new:
             return 0
         moved = 0
@@ -305,7 +403,8 @@ class Library:
         return moved
 
     def update_file(self, path: str) -> None:
-        """A file was changed by Real-Hi-Res (lyrics embedded, fixed): read it again."""
+        """A file was changed by Real-Hi-Res (lyrics embedded, fixed, tags written): read it
+        again.  Its date added stays (put())."""
         from .probe import probe
 
         try:
@@ -325,6 +424,21 @@ _PLAYS_TABLE = ("CREATE TABLE IF NOT EXISTS plays (id INTEGER PRIMARY KEY AUTOIN
 PLACE_COLUMNS = ("place_city", "place_region", "place_country", "place_country_code", "place_latitude",
                  "place_longitude")
 _PLACE_TYPES = ("TEXT", "TEXT", "TEXT", "TEXT", "REAL", "REAL")
+
+
+def _track_json(t: Track) -> str:
+    """The index's `data` of a track (the same text in both versions)."""
+    return json.dumps(t.to_json(), ensure_ascii=False, sort_keys=True)
+
+
+def _add_column(db, table: str, name: str, kind: str) -> None:
+    """Add a column an older index lacks (another connection may just have added it)."""
+    if name not in [r[1] for r in db.execute(f"PRAGMA table_info({table})")]:
+        try:
+            db.execute(f"ALTER TABLE {table} ADD COLUMN {name} {kind}")
+        except sqlite3.OperationalError as exc:
+            if "duplicate column" not in str(exc):
+                raise
 
 
 def _add_place_columns(db) -> None:

@@ -331,9 +331,7 @@ impl LibView {
         let by_path = tracks.iter().enumerate().map(|(i, t)| (t.path.clone(), i)).collect();
         let albums = musiclib::albums(&tracks);
         let album_index: HashMap<String, usize> = albums.iter().enumerate().map(|(i, a)| (a.key.clone(), i)).collect();
-        let mut recent: Vec<usize> = (0..albums.len()).collect();
-        let newest = |a: &Album| a.tracks.iter().map(|t| t.mtime_ns).max().unwrap_or(0);
-        recent.sort_by(|a, b| newest(&albums[*b]).cmp(&newest(&albums[*a])));
+        let recent = musiclib::recently_added(&albums); // 2.6: by the date added
         let album_paths = albums.iter().map(|a| a.tracks.iter().take(4).map(|t| t.path.clone()).collect()).collect();
         let mut lib = LibView {
             artists: musiclib::artists(&tracks),
@@ -598,10 +596,12 @@ pub fn cell_text(t: &Track, col: SongCol) -> String {
             }
         }
         SongCol::Added => {
-            if t.mtime_ns <= 0 {
+            // 2.6: the date the song came into the library (musiclib::added_of)
+            let added = musiclib::added_of(t);
+            if added <= 0 {
                 return String::new();
             }
-            let p = realhires::stats::local_parts(t.mtime_ns as f64 / 1e9);
+            let p = realhires::stats::local_parts(added as f64 / 1e9);
             tr_text(&realhires::stats::day_label(&format!("{:04}-{:02}-{:02}", p.year, p.month, p.day)))
         }
         SongCol::File => realhires::paths::file_name(&t.path),
@@ -624,7 +624,7 @@ pub fn sort_key(t: &Track, col: SongCol) -> (String, String, String) {
             (format!("{bits:04}{rate:09}{}{kbps:012}", float as u8), title, t.path.clone())
         }
         SongCol::BitRate => (format!("{:012}", t.bit_rate), title, t.path.clone()),
-        SongCol::Added => (format!("{:020}", t.mtime_ns), title, t.path.clone()),
+        SongCol::Added => (format!("{:020}", musiclib::added_of(t)), title, t.path.clone()),
         SongCol::Bpm => (crate::moodpages::bpm_sort(&t.path), title, t.path.clone()),
         SongCol::Title => (title, casefold(&t.display_artist()), t.path.clone()),
         other => (casefold(&cell_text(t, other)), title, t.path.clone()),
@@ -4279,6 +4279,107 @@ mod tests {
         run_until(&ctx, &mut p, "both updates", |p| p.lib_rx.is_none() && !p.lib_again);
         let new = p.lib.track(&a1).unwrap().mtime_ns;
         assert!(new != old, "the change made meanwhile was read ({old} -> {new})");
+        drop(p);
+        let _ = std::fs::remove_dir_all(&tmp);
+    }
+
+    /// 2.6 (1aa): Recently Added keeps the date a song was added.  The library's first
+    /// reading dates its songs by their files, an album copied in later is dated when it is
+    /// first seen, and an album edited in Properties (new tags and a new cover: new
+    /// modification times) keeps its place on the Library page and the Recently Added page; a
+    /// song renamed by the app keeps its date; the Date added column follows it.
+    #[test]
+    fn date_added_26_recently_added_keeps_an_edited_album_in_its_place() {
+        let _env = crate::TEST_ENV.lock().unwrap_or_else(|e| e.into_inner());
+        let tmp = std::env::temp_dir().join(format!("rhr-player-added26-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&tmp);
+        let music = tmp.join("Music");
+        std::env::set_var("REALHIRES_RESULTS", tmp.join("results.sqlite"));
+        std::env::set_var("REALHIRES_SETTINGS", tmp.join("settings.json"));
+        std::env::set_var(musiclib::LIBRARY_ENV, tmp.join("library.sqlite"));
+        std::env::set_var(playerstate::PLAYER_ENV, tmp.join("player.json"));
+        std::env::set_var(crate::audio::BACKEND_ENV, "null");
+        std::env::set_var(realhires::themes::THEMES_ENV, tmp.join("themes.json"));
+        std::env::set_var(realhires::smarttabs::TABS_ENV, tmp.join("tabs"));
+        std::env::set_var(realhires::covers::COVERS_ENV, tmp.join("covers"));
+        let o1 = song(&music, "Older Album", "Old One", "Ann Older", "Pop", 1, 44_100, 0.5);
+        let o2 = song(&music, "Older Album", "Old Two", "Ann Older", "Pop", 2, 44_100, 0.5);
+        let mut cfg = Settings::default();
+        cfg.library_folders = vec![music.to_string_lossy().into_owned()];
+        cfg.analyse_moods = false;
+        realhires::settings::save(&cfg, None).unwrap();
+        let ctx = egui::Context::default();
+        let mut p = Player::new(&ctx, cfg, vec![]);
+        run_until(&ctx, &mut p, "the library index", |p| p.lib.tracks.len() == 2 && p.lib_rx.is_none());
+        // the first reading: the files' creation times where the system records them, else their modification times
+        for path in [&o1, &o2] {
+            let meta = std::fs::metadata(path).unwrap();
+            let mtime = realhires::store::stat(path).unwrap().1;
+            let want = musiclib::date_added(musiclib::created_ns(&meta), mtime, musiclib::now_ns(), true);
+            assert_eq!(p.lib.track(path).unwrap().added, want, "{path}");
+        }
+        // an album copied in later is dated when it is first seen
+        std::thread::sleep(Duration::from_millis(50));
+        let n1 = song(&music, "Newer Album", "New One", "Bo Newer", "Jazz", 1, 44_100, 0.5);
+        let n2 = song(&music, "Newer Album", "New Two", "Bo Newer", "Jazz", 2, 44_100, 0.5);
+        let before = musiclib::now_ns();
+        p.update_library();
+        run_until(&ctx, &mut p, "the new album", |p| p.lib.tracks.len() == 4 && p.lib_rx.is_none());
+        let after = musiclib::now_ns();
+        for path in [&n1, &n2] {
+            let added = p.lib.track(path).unwrap().added;
+            assert!(before <= added && added <= after, "{path}: {before} <= {added} <= {after}");
+        }
+        let recent = |p: &Player| p.lib.recent.iter().map(|i| p.lib.albums[*i].title.clone()).collect::<Vec<_>>();
+        assert_eq!(recent(&p), ["Newer Album", "Older Album"]);
+        let added: HashMap<String, i64> = p.lib.tracks.iter().map(|t| (t.path.clone(), t.added)).collect();
+        let mtimes: HashMap<String, i64> = p.lib.tracks.iter().map(|t| (t.path.clone(), t.mtime_ns)).collect();
+        // the Library page and the Recently Added page show the new album first
+        let order = |text: &str| (text.find("Newer Album"), text.find("Older Album"));
+        p.enter(Page::Library);
+        let (new_at, old_at) = order(&texts(&ctx, &mut p));
+        assert!(new_at.is_some() && old_at.is_some() && new_at < old_at, "{new_at:?} {old_at:?}");
+        // Properties writes the older album's tags and a new cover
+        std::thread::sleep(Duration::from_millis(50));
+        let older = vec![o1.clone(), o2.clone()];
+        let changes: realhires::tagedit::Changes =
+            vec![("genre".into(), "Glacial".into()), ("date".into(), "2002".into())];
+        let out = realhires::tagedit::save_tags(&older, &changes, None, |_, _, _| {});
+        assert!(out.iter().all(|o| o.ok), "{:?}", out.iter().map(|o| o.message.clone()).collect::<Vec<_>>());
+        let png = tmp.join("cover.png");
+        ffmpeg(&["-f", "lavfi", "-i", "color=c=red:s=32x32:d=1", "-frames:v", "1", &png.to_string_lossy()]);
+        let out = realhires::tagedit::set_cover(&older, &std::fs::read(&png).unwrap(), "image/png", None, |_, _, _| {});
+        assert!(out.iter().all(|o| o.ok), "{:?}", out.iter().map(|o| o.message.clone()).collect::<Vec<_>>());
+        p.update_library();
+        run_until(&ctx, &mut p, "the edited album", |p| {
+            p.lib_rx.is_none() && older.iter().all(|s| p.lib.track(s).is_some_and(|t| t.genre == "Glacial"))
+        });
+        for path in &older {
+            let t = p.lib.track(path).unwrap();
+            assert!(t.mtime_ns != mtimes[path] && t.mtime_ns > added[&n1], "{path}: the file changed after the new album");
+            assert_eq!(t.added, added[path], "{path}: its date added stays");
+            assert_eq!(sort_key(t, SongCol::Added).0, format!("{:020}", t.added));
+        }
+        let now: HashMap<String, i64> = p.lib.tracks.iter().map(|t| (t.path.clone(), t.added)).collect();
+        assert_eq!(now, added);
+        assert_eq!(recent(&p), ["Newer Album", "Older Album"], "the edited album keeps its place");
+        let (new_at, old_at) = order(&texts(&ctx, &mut p));
+        assert!(new_at.is_some() && new_at < old_at, "the Library page: {new_at:?} {old_at:?}");
+        p.enter(Page::Recent);
+        let (new_at, old_at) = order(&texts(&ctx, &mut p));
+        assert!(new_at.is_some() && old_at.is_some() && new_at < old_at, "Recently Added: {new_at:?} {old_at:?}");
+        // a song the app renames (Tag Tools) keeps its date added
+        let items = vec![realhires::tagformat::read_item(&n1)];
+        let existing = realhires::tagformat::folder_paths(&[n1.clone()]);
+        let plans = realhires::tagformat::plan_rename(&items, "%title% renamed", &existing, "").unwrap();
+        let out = realhires::tagformat::rename_files(&plans, |_, _, _| {}, &String::new, None);
+        assert!(out[0].ok, "{}", out[0].message);
+        let moved = out[0].new_path.clone();
+        crate::tagtools::paths_renamed(&mut p, &[(n1.clone(), moved.clone())]);
+        run_until(&ctx, &mut p, "the renamed song", |p| p.lib_rx.is_none() && p.lib.track(&moved).is_some());
+        assert!(p.lib.track(&n1).is_none());
+        assert_eq!(p.lib.track(&moved).unwrap().added, added[&n1]);
+        assert_eq!(recent(&p), ["Newer Album", "Older Album"]);
         drop(p);
         let _ = std::fs::remove_dir_all(&tmp);
     }

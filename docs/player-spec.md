@@ -2185,6 +2185,30 @@ edited in Properties keeps its place in Recently Added.
 (This reads "why it's added to newest" as an edited album showing up in Recently Added; if the user meant something
 else, this item changes.)
 
+Settled while building (for 2.6, 2026-12-03): `library.sqlite`'s table `tracks` gained the column `added INTEGER`
+(Unix nanoseconds, like `mtime_ns`; the columns are now path, size, mtime_ns, data, added in both versions, for a new
+index and a migrated one alike), and `Track` the field `added`, which the track's JSON in `data` carries too (the same
+text in both versions). The rule is one pure function in both cores, `musiclib.date_added(created_ns, mtime_ns,
+now_ns, from_file)` (vectors in `python_library.json`): a song that was in the library before the index knew its date
+takes the file's creation time where the system records one (`created_ns()`: `st_birthtime(_ns)` on macOS and
+Windows, `st_ctime_ns` on Windows before Python 3.12, Rust `metadata.created()` only on those two systems, so Linux,
+where Rust's statx would find one, gives 0 in both versions), else its modification time, never later than now; any
+other song the moment it is first seen. "Before the index knew its date" means the songs of an index made by 2.5 or
+older (`LIBRARY_VERSION` 3 adds the column and dates them once, when an app opens the index; version 3 no longer
+empties the index, `REREAD_BELOW` 2 still does for indexes without composers) and also every song of a library's
+first reading (an empty index), because dating a whole library by the moment it was first read would leave Recently
+Added without an order. `Library.put()` keeps the date of a song the index has, whatever it is given, so writing tags
+(Properties, Acquire Metadata, the automatic MusicBrainz lookup, Tag Tools), a cover, lyrics inside the file, Fix
+and a re-read never change it; `rename_path()` moves it with the row; a song the index has not dated takes the
+time it is written. Recently Added (the Library page's newest twelve and its page) is `musiclib.recently_added()`
+(albums by their newest song's date added, albums added at the same moment in their order), and the Date added
+column, its sort and a tab's "Days since added" use `musiclib.added_of()` (the date added, or the modification time
+of a track the index has not dated). Not covered: a file that leaves the library and comes back (a drive that was
+not plugged in while the library was read, or a file moved or renamed outside the app) is new to the index then and
+dated when it is seen again (24b, a library on a USB drive, takes this up); 2.5 and older cannot add songs to an index
+2.6 has opened, since their writes give four values for its five columns (both apps are updated together). No new
+texts.
+
 ### 1ab. Deleting songs
 
 "Add option to delete song" (2026-12-02). The song menu (and the menu of several chosen songs, 1k, and an album's

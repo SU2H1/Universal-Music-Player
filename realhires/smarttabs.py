@@ -27,6 +27,8 @@ import tempfile
 from dataclasses import dataclass, field
 from typing import Iterable, List, Optional, Sequence, Set, Tuple
 
+from .musiclib import added_of
+
 TABS_ENV = "REALHIRES_TABS"
 FOLDER_NAME = "tabs"
 TAB_FORMAT = "universal-music-player-tab"
@@ -367,8 +369,8 @@ def field_value(field_name: str, t, ctx: TabContext):
         return round(t.bit_rate / 1000) if t.bit_rate else 0
     if field_name == "duration":
         return float(t.duration or 0.0)
-    if field_name == "added_days":
-        return (ctx.now - t.mtime_ns / 1e9) / 86400.0
+    if field_name == "added_days":  # 2.6: from the date added, no longer the file's modification time
+        return (ctx.now - added_of(t) / 1e9) / 86400.0
     if field_name == "lossless":
         return not t.is_lossy
     if field_name == "liked":

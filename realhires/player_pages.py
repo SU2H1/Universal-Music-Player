@@ -127,10 +127,11 @@ def track_value(t: Track, key: str) -> str:
         return format_label(t)
     if key == "bit_rate":
         return f"{round(t.bit_rate / 1000):,} kbps" if t.bit_rate else ""
-    if key == "added":
-        if not t.mtime_ns:
+    if key == "added":  # 2.6: the date the song came into the library (musiclib.added_of)
+        added = musiclib.added_of(t)
+        if not added:
             return ""
-        lt = time.localtime(t.mtime_ns / 1e9)
+        lt = time.localtime(added / 1e9)
         return tr_text(stats.day_label(f"{lt.tm_year:04d}-{lt.tm_mon:02d}-{lt.tm_mday:02d}"))
     if key == "file":
         return os.path.basename(t.path)
@@ -154,7 +155,7 @@ def track_sort(t: Track, key: str):
     if key == "bit_rate":
         return (t.bit_rate, title, t.path)
     if key == "added":
-        return (t.mtime_ns, title, t.path)
+        return (musiclib.added_of(t), title, t.path)
     if key == "bpm":  # 2.4: songs not analysed yet first
         return (moods.sort_bpm(getattr(t, "mood", None)), title, t.path)
     return (track_value(t, key).casefold(), title, t.path)
@@ -434,8 +435,8 @@ class AlbumsPage(Page):
 
     def refresh(self) -> None:
         albums = list(self.app.albums)
-        if self.recent:
-            albums.sort(key=lambda a: max((tr.mtime_ns for tr in a["tracks"]), default=0), reverse=True)
+        if self.recent:  # 2.6: by the date added
+            albums = musiclib.recently_added(albums)
         self.albums = albums
         n = len(albums)
         self.sub.configure(text=plural(n, "album") if n else "")
