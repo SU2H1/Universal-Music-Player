@@ -1,10 +1,20 @@
 """Fixtures that synthesise real and fake hi-res files with ffmpeg."""
 
 import functools
+import os
 import subprocess
 
 import numpy as np
 import pytest
+
+
+@pytest.fixture(autouse=True)
+def _recent_tests(request):
+    """The last tests that ran, for the diagnostics of a GUI script that hangs
+    (test_player_gui._processes())."""
+    recent = os.environ.get("REALHIRES_TEST_RECENT", "").split("|")[-11:]
+    os.environ["REALHIRES_TEST_RECENT"] = "|".join([r for r in recent if r] + [request.node.nodeid])
+    yield
 
 
 @pytest.fixture(autouse=True)

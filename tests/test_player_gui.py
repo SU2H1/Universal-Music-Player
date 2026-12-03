@@ -108,9 +108,12 @@ def _processes() -> str:
                             text=True, timeout=20).stdout
     except Exception as e:  # noqa: BLE001 (diagnostics only)
         return f"\n(ps failed: {e})"
-    keep = [line[:300] for line in ps.splitlines()[1:]
-            if any(w in line for w in ("python", "Python", "ffmpeg", "ffprobe", "realhires", "drive.py", "Wish", "osascript"))]
-    return "\nProcesses running now:\n" + "\n".join(keep[:80])
+    keep = [line[:240] for line in ps.splitlines()[1:]
+            if not any(w in line for w in ("/System/Library/", "/usr/libexec/", "/usr/sbin/", "/sbin/launchd"))
+            or any(w in line for w in ("ReportCrash", "WindowServer", "Problem Reporter", "CoreServicesUIAgent"))]
+    recent = os.environ.get("REALHIRES_TEST_RECENT", "").replace("|", "\n  ")
+    return ("\nProcesses running now:\n" + "\n".join(keep[:150])
+            + "\nThe tests before this one:\n  " + recent)
 
 
 def run_script(tmp_path, body: str, env: dict, timeout: int = 240) -> str:
