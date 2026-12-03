@@ -5,7 +5,7 @@ Universal Music Player (formerly Real-Hi-Res) plays your music and finds
 files that are not really high resolution.  FFmpeg is bundled, so nothing
 else needs to be installed.
 
-Since 2.6 the app is written in Rust only.  Until 2.5 every release also had
+Since 2.5.2 the app is written in Rust only.  Until 2.5 every release also had
 a Python version; if you used it, this version keeps your settings, library,
 playlists, history and saved results, because they are the same files.  On
 Linux, install.sh replaces the Python version's menu entry and links this

@@ -229,8 +229,14 @@ fn musicbrainz_matches_python() {
                 assert_eq!(got, *expect);
             }
             "user_agent" => {
-                let want = expect.as_str().unwrap();
-                // the version follows the Cargo version, which equals Python's __version__
+                // Python's answer names the version it was recorded with (frozen at 2.5.1);
+                // since 2.5.2 the version lives only in Cargo, so put that one in its place
+                let recorded = expect.as_str().unwrap();
+                let python_version = recorded
+                    .strip_prefix("UniversalMusicPlayer/")
+                    .and_then(|rest| rest.split(' ').next())
+                    .expect("a User-Agent naming the program and its version");
+                let want = recorded.replacen(python_version, env!("CARGO_PKG_VERSION"), 1);
                 assert_eq!(user_agent(), want);
             }
             other => panic!("unknown case {other}"),
