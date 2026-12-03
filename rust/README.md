@@ -1,6 +1,6 @@
 # Real-Hi-Res in Rust
 
-This folder holds Universal Music Player: the desktop app (since 2.0 a music player with the quality checker inside) and the command-line tool `realhires`. It began as a port of the Python version in `realhires/`, judges every file exactly as that version did and shares its settings file and saved results. Since 2.6 (decided on 2026-12-03) it is the only version that is developed, built and released; the Python code is frozen at 2.5.1. The user-facing description is in the main [README](../README.md); this file is for building and working on the code.
+This folder holds Universal Music Player: the desktop app (since 2.0 a music player with the quality checker inside) and the command-line tool `realhires`. It began as a port of the Python version in `realhires/`, judges every file exactly as that version did and shares its settings file and saved results. Since 2.5.2 (decided on 2026-12-03) it is the only version that is developed, built and released; the Python code is frozen at 2.5.1. The user-facing description is in the main [README](../README.md); this file is for building and working on the code.
 
 ## Building and testing
 
