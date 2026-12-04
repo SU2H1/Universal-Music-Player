@@ -2738,6 +2738,20 @@ removes a song from the library or changes its tags.
 To settle while building: whether the four built-in moods can be removed at all, or only hidden (our reading: hidden
 only).
 
+### 1ar. Shuffle that keeps to a mood, and custom shuffle options
+
+"add same mood option for shuffle. Actually allow user for custom shuffle options in settings or whatever makes sense"
+(2026-12-04). Shuffle can keep to the song that is playing: "Shuffle same mood" plays only songs of the current
+song's mood (1am's moods), and when the current song has no mood the option says so and stays off. Beyond that the
+user chooses which shuffle rules apply, as custom options. Proposals, to be settled with the user: same mood, same
+genre, same artist, same era (the decade of the release year), and not repeating a song or an artist within a set
+number of songs. The options sit in Settings → Playback, or in a menu on the shuffle button (the reading that fits
+the button best; to be decided while building). Shuffle order is computed from the library and the history, never
+from the audio.
+
+To settle with the user: which options are offered first, whether they can be combined (our reading: yes, all of
+them must hold), and whether the menu on the button or Settings is the place.
+
 ### 2. Search finds artists, their albums, the songs they are featured on, and parts of titles
 
 "When you use the search bar (as an example the weekend), it only shows the song that has the word the weekend
