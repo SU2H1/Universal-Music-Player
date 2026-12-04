@@ -2657,6 +2657,31 @@ the Lyrics button off the cover is centred as now. Japanese for the new texts. T
 LRCLIB server: a song without lyrics opens with the centred cover, the Lyrics button shows the halves and the
 button, a click fetches and shows its lyrics.
 
+### 1am. Adding songs to moods, and moods that learn the user's meaning
+
+"Allow user to add songs to moods, make it so the algorithm have better understanding of user's definiton of moods"
+(2026-12-04). Today a song's mood (Happy, Sad, Chill, Intense) comes only from `moods::mood_label()`, fixed rules on
+the measured mode, key strength, brightness, tempo and energy (2.x item 4), and the user cannot change it.
+
+- **Adding a song to a mood.** The song menu (every song list, Now Playing's "…") gains **Add to Mood ▸** with the
+  four moods, and a mood's page accepts songs dragged onto it (as playlists do); the mood page's song menu gains
+  **Remove from This Mood**. A song the user put in a mood is in it whatever the analysis says, and a song the user
+  removed is never put back by it. These choices are kept in `library.sqlite` (a table of path, mood and
+  added/removed, renamed and forgotten with the song like the other maps keyed by path), shown in the song's Details
+  ("Mood: Chill (yours)"), and undone with **Reset to the Analysis**.
+- **Learning the user's meaning.** The user's choices teach the analysis: for each mood, the songs the user added
+  and removed are examples, and every song the user has not chosen for is labelled by how close its measurements
+  (tempo, energy, brightness, mode and key strength, normalised) are to the user's examples of each mood (for example
+  the nearest examples, or a centre per mood), falling back to today's rules while a mood has fewer than a few
+  examples (say 5), and leaning more on the examples the more there are. So if the user files slow songs in major
+  keys as Sad, more such songs become Sad. The learning is local and deterministic (no network, no account), a pure
+  core function in `moods.rs` with unit tests, and is worked out again in the background when the choices change,
+  not in every frame. The Moods page says the moods are "estimated from the audio and the songs you sorted".
+
+To settle while building: whether the user can also add moods of their own beyond the four (our reading: not in
+this item), the exact learning method and how many examples it needs before it overrides the rules, and whether a
+song may be in more than one mood.
+
 ### 2. Search finds artists, their albums, the songs they are featured on, and parts of titles
 
 "When you use the search bar (as an example the weekend), it only shows the song that has the word the weekend

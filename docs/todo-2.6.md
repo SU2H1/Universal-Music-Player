@@ -69,6 +69,7 @@ day), L (several days), XL (a project of its own).
 | 13j | 1aj The turning jacket ignores the pointer while another window is open over it | S | |
 | 13k | 1ak Download synced lyrics with other names than the tags (editable title and artist, search again) | M | |
 | 13l | 1al A song without lyrics opens the lyrics half on the Lyrics button (closed by default, as now), with Get lyrics in its centre | S–M | 1v |
+| 13m | 1am Adding songs to moods, and moods that learn the user's meaning from those choices | M–L | |
 | 14 | 1n Merge into… narrows its list while typing (done for 2.6, Rust app only) | S | |
 | 15 | 1o Rename and merge artists, albums and composers like genres | L | 1n, 1d |
 | 16 | 1h Removing songs from Up Next (×, several, Clear) | M | |
@@ -230,6 +231,10 @@ Python app, which is only read to see how a feature was built there.
 - **1al Get lyrics in the lyrics half**: Now Playing's lyrics half in `rust/crates/gui/src/pages.rs` (`now_playing()`,
   `np_mode()`, 1v's centred cover for songs without lyrics), the Lyrics panel in `app.rs`, and the song menu's Get
   lyrics… (`lyrics.rs`, the core's `lyricsqueue.rs`).
+- **1am Moods the user sorts**: the core's `rust/crates/core/src/moods.rs` (`mood_label()`, the learning from the
+  user's examples, unit tests), the moods table of `library.sqlite` (with `paths_renamed()` and `forget_tracks()`),
+  `rust/crates/gui/src/moodpages.rs` (the mood pages, drag and drop, Remove from This Mood) and the song menu
+  (`pages.rs song_menu_in()`); Japanese in a new `i18n/ja/*.json`.
 - **3 / 4 Ripping and converting**: new core modules; FFmpeg's encoders (`ffmpeg -encoders`) and command-line
   encoders through command templates like foobar2000's converter; reading CDs needs a library or tool per system
   (to be settled; the bundled FFmpeg has no CD input).
@@ -266,6 +271,8 @@ Python app, which is only read to see how a feature was built there.
 
 ## Open questions (ask the user before building these parts)
 
+- 1am: moods of the user's own beyond the four, the learning method and how many examples it needs, and whether a
+  song may be in several moods.
 - 17: which panel colours the easy Colours list names, and whether the font list is every installed font.
 - 16: how many most-played covers the rail lists, and whether full screen hides the window's title bar (create
   jacket = a playlist with its own cover, and what counts as an audiobook, were answered on 2026-12-03).
