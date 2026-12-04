@@ -2764,6 +2764,18 @@ never changed by these buttons.
 To settle with the user: whether Previous is wanted as well as Next (the coordinator's reading is yes, as in the
 request's "etc"), and whether the buttons also show the position ("3 of 12").
 
+### 1at. Play on a page turns shuffle off
+
+"when user presses play in a album or whatever, shuffle should be switched off" (2026-12-04). Pressing Play on an
+album, playlist, genre or other song list plays it in its order and switches shuffle off, so the first song is the
+first track. The Shuffle button on those pages keeps working as before: it plays the list shuffled and turns shuffle
+on, and a later Play on the page plays in order again. The change applies to Play on the page (and its own song
+rows' Play); a song played from another list keeps the shuffle state that is set.
+
+To settle with the user: whether Play switches shuffle off only when shuffle was on (our reading: it always plays in
+order, and the button's state shows which), and whether the Shuffle setting for the whole app, if one exists, changes
+with it.
+
 ### 2. Search finds artists, their albums, the songs they are featured on, and parts of titles
 
 "When you use the search bar (as an example the weekend), it only shows the song that has the word the weekend
