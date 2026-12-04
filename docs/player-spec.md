@@ -2598,6 +2598,19 @@ To settle while building: whether a comma splits always (our reading, since genr
 listed) or only when a part is a known genre, as "/" and "&" do; the user's field would not split with the second
 reading if none of its genres stands alone in the library.
 
+### 1ai. The lyrics start at the top for every new song
+
+"when you scroll the lyrics to the bottom, it remembers the coordinates and when you skip to next song, still
+remains same coordinate and not the top" (2026-12-04). Now Playing's lyrics (and the Lyrics panel beside the list)
+keep their scroll position from one song to the next, because their scroll area has the same id for every song
+(`id_salt("lyrics")` in `pages.rs` and `app.rs`), so egui keeps its offset. When the song changes (next, previous, a
+song chosen anywhere, the end of a song), the lyrics start at the top: plain lyrics show their first line, and
+synced ones follow the current line from the start as they do when the app opens; scrolling away (1j's
+`lyrics_away`) is forgotten too. Scrolling within one song is kept as now, also when the page is left and opened
+again. The fix gives the scroll area the song in its id, or sets its offset to 0 on a change of song. Test: scroll a
+long song's lyrics to the bottom, skip to the next song, and its lyrics are at the top (1024 × 768, plain and
+synced).
+
 ### 2. Search finds artists, their albums, the songs they are featured on, and parts of titles
 
 "When you use the search bar (as an example the weekend), it only shows the song that has the word the weekend

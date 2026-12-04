@@ -65,6 +65,7 @@ day), L (several days), XL (a project of its own).
 | 13f | 1af Watch Music Video adds "music video" to the end of its YouTube search | S | 1q |
 | 13g | 1ag A long page title (a genre of several genres) no longer runs under Play and Shuffle | S | |
 | 13h | 1ah Bug in 1d: a genre field separated by commas ("Country Pop, Dance, …") is split too | S | 1d |
+| 13i | 1ai The lyrics start at the top for every new song (the scroll position is not kept across songs) | S | |
 | 14 | 1n Merge into… narrows its list while typing (done for 2.6, Rust app only) | S | |
 | 15 | 1o Rename and merge artists, albums and composers like genres | L | 1n, 1d |
 | 16 | 1h Removing songs from Up Next (×, several, Clear) | M | |
@@ -216,6 +217,8 @@ Python app, which is only read to see how a feature was built there.
 - **1ah Commas in genre fields**: `split_genres()`, `genre_spans()`, `known_genres_in()`, `COMMON_GENRES` and
   `renamed_genres()` in `rust/crates/core/src/musiclib.rs` (unit tests there, next to
   `split_genres_by_the_rule_of_1d`); the links (`pages::genre_links()`) follow without changes.
+- **1ai Lyrics scroll per song**: the lyrics' `ScrollArea` (`id_salt("lyrics")`) in Now Playing (`pages.rs`) and
+  the Lyrics panel (`app.rs`), with `lyrics_line`/`lyrics_away` reset on a change of song.
 - **3 / 4 Ripping and converting**: new core modules; FFmpeg's encoders (`ffmpeg -encoders`) and command-line
   encoders through command templates like foobar2000's converter; reading CDs needs a library or tool per system
   (to be settled; the bundled FFmpeg has no CD input).
