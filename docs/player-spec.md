@@ -2547,6 +2547,31 @@ number of its songs.
 
 Settled while building (2026-12-04, released in 2.5.4, Rust app only): the user decided while it was built that the songs stay one list, as before, with the groups above it: Artists, Albums and Genres, in that order, each shown only when something matches, each name a button that opens its page (a right-click gives its menu) with the number of its songs beside it. A song is found when every word typed occurs in its title, artist, album, album artist, genre or composer together; an artist, album (title or artist) or genre (the split genres of 1d) when every word occurs in its name. The matching is the core's `textmatch` (1ac), so "feat. The Weeknd" in a title or artist tag finds the song under "weeknd" and featured artists need no list of their own. At most 60 names per group and 2,000 songs. The results are worked out once per words, library and language (`pagesearch::SearchMemo`), not in every frame. Test `search26.rs`.
 
+### 2a. Albums in the search results as covers
+
+"search result for album should be a folder(jacket) and not text" (2026-12-04). The Search page's Albums group
+shows each album as its cover (the jacket), with the title and artist under it, as the Albums page's cards do, and
+not as text: a click opens the album, the play button on the cover plays it, and a right-click gives the album
+menu. Albums without a cover show the same placeholder as on the Albums page.
+
+To settle while building: `search_page()` in `rust/crates/gui/src/pages.rs` already calls `album_card()` (150 px)
+for this group, so first reproduce what the user sees in 2.5.5 (for example the covers never being made for the
+Search page, so every card stays the title placeholder, or a different search than the sidebar's) and fix that
+cause; whether the row stays one horizontal row or becomes a grid like the Albums page.
+
+### 2b. The closest genre first in the search results
+
+"currently when you type R&B, genre that have R&B pop up than the genre R&B. Results with the closest match should
+be top search result for genre." (2026-12-04). Today the Genres group lists every genre whose name holds the words
+in the Genres page's order, so "R&B" can come after "Contemporary R&B" or "Alternative R&B". The group is ordered by
+how closely the name matches what was typed: first the genre whose name equals it (ignoring case, accents and
+punctuation, as `textmatch` does), then names that start with it, then names that contain it as a whole word, then
+the rest; within each step the genre with more songs first, then by name. The ordering is a pure core function
+with unit tests, worked out once per words and library (`pagesearch::SearchMemo`), not in every frame.
+
+To settle while building: whether Artists and Albums are ordered the same way (our reading: yes, so "The Weeknd"
+comes before artists that only contain it; ask the user if unsure).
+
 ### 3. Ripping audio CDs and converting between every supported format
 
 "Support for ripping Audio CDs as well as transcoding all supported audio formats." A converter for songs, albums
