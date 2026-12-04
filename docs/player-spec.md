@@ -2752,6 +2752,18 @@ from the audio.
 To settle with the user: which options are offered first, whether they can be combined (our reading: yes, all of
 them must hold), and whether the menu on the button or Settings is the place.
 
+### 1as. Next and Previous in the Properties window
+
+"add next button in properties. displays next songs in the same albun genre playlist etc" (2026-12-04). The song
+Properties window (Edit Info's window, `rust/crates/gui`) gets Previous and Next buttons that show the properties of
+the neighbouring song in the list the window was opened from: the same album, genre, playlist, mood or search result.
+The window keeps the list's order, so the user can go through songs without closing it. Unsaved edits are asked
+about before the window moves on, and a song that has left the list (removed or re-tagged) is skipped. The audio is
+never changed by these buttons.
+
+To settle with the user: whether Previous is wanted as well as Next (the coordinator's reading is yes, as in the
+request's "etc"), and whether the buttons also show the position ("3 of 12").
+
 ### 2. Search finds artists, their albums, the songs they are featured on, and parts of titles
 
 "When you use the search bar (as an example the weekend), it only shows the song that has the word the weekend

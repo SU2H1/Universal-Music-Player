@@ -75,6 +75,7 @@ day), L (several days), XL (a project of its own).
 | 13p | 1ap Editing a song's lyrics: plain text, and synced lines with their times, saved as .lrc or .txt next to the song | M | 1ak, 1al |
 | 13q | 1aq Removing a mood: delete a mood the user made (with a count of its songs), or hide a built-in one; no song is removed | S–M | 1am |
 | 13r | 1ar Shuffle that keeps to a mood, and custom shuffle options (same mood, genre, artist, era, no repeats) | M | 1am |
+| 13s | 1as Next and Previous in the Properties window: step through the songs of the list it was opened from | S–M | |
 | 14 | 1n Merge into… narrows its list while typing (done for 2.6, Rust app only) | S | |
 | 15 | 1o Rename and merge artists, albums and composers like genres | L | 1n, 1d |
 | 16 | 1h Removing songs from Up Next (×, several, Clear) | M | |
@@ -251,6 +252,8 @@ Python app, which is only read to see how a feature was built there.
 - **1aq Removing a mood**: the moods list and a mood's page (`rust/crates/gui/src/moodpages.rs`), the moods table in `rust/crates/core/src/musiclib.rs` or `moods.rs` (hide or delete a mood, the songs' links), Settings → Moods; Japanese in a new `i18n/ja/*.json`.
 
 - **1ar Shuffle with custom options**: the shuffle logic in `rust/crates/core` (a new module of shuffle rules over `moods.rs`, the library and the history), the shuffle button and its menu in `rust/crates/gui`, Settings → Playback for the options; Japanese in a new `i18n/ja/*.json`.
+
+- **1as Next and Previous in Properties**: the Properties window (Edit Info) in `rust/crates/gui` (the buttons, the unsaved-edits check), the list it was opened from (`rust/crates/core` list order for albums, genres, playlists, moods and search results); Japanese in a new `i18n/ja/*.json`.
 
 - **3 / 4 Ripping and converting**: new core modules; FFmpeg's encoders (`ffmpeg -encoders`) and command-line
   encoders through command templates like foobar2000's converter; reading CDs needs a library or tool per system
