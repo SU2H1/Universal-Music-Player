@@ -702,7 +702,7 @@ pub struct Player {
     /// the pages left with Back (the mouse's back button, Alt+Left), for Forward (2.1)
     pub forward: Vec<Page>,
     pub search: String,
-    search_due: Option<Instant>,
+    pub(crate) search_due: Option<Instant>,
     pub search_query: String,
     search_from: Option<Page>,
     pub engine: Engine,
@@ -795,6 +795,8 @@ pub struct Player {
     pub pointer: crate::pointer::PointerIdle,
     /// 2.6 (1ac): the search box of every page that lists things (pagesearch.rs)
     pub page_search: crate::pagesearch::PageSearch,
+    /// 2.6 (2): the Search page's results, worked out once per words, library and language
+    pub search_memo: crate::pagesearch::SearchMemo,
     /// the sort of album pages (None: track order) and the album it is for
     pub album_sort: Option<(SongCol, bool)>,
     album_sort_for: String,
@@ -1008,6 +1010,7 @@ impl Player {
             taskbar: Default::default(),
             pointer: Default::default(),
             page_search: Default::default(),
+            search_memo: Default::default(),
             album_sort: None,
             album_sort_for: String::new(),
             list_cache: HashMap::new(),

@@ -43,6 +43,8 @@ mod places;
 mod player;
 mod pointer;
 mod plots;
+#[cfg(test)]
+mod search26;
 mod style;
 mod tabs;
 mod tagtools;
