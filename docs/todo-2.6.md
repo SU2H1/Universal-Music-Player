@@ -224,7 +224,7 @@ Python app, which is only read to see how a feature was built there.
 - **1aj Jacket under windows**: the jacket's hover, drag and scroll in `rust/crates/gui/src/jacket.rs` and
   `pages.rs` (`np_left()`), checked against the layer under the pointer and `App::has_window()` (`app.rs`).
 - **1ak Lyrics with other names**: the Download synced lyrics window `rust/crates/gui/src/lyrics.rs`
-  (`LyricsWindow`), the core's `lyrics.rs` (`Track`, `find_lyrics()`, `best_match()`) and the app's
+  (`LyricsWindow`), the core's `lyrics.rs` (`Track`, `find_lyrics()`, `best_match()`) and
   `lyricsqueue.rs`; tests with the fake LRCLIB server.
 - **3 / 4 Ripping and converting**: new core modules; FFmpeg's encoders (`ffmpeg -encoders`) and command-line
   encoders through command templates like foobar2000's converter; reading CDs needs a library or tool per system
