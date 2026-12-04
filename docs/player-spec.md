@@ -2638,6 +2638,21 @@ written into the song's tags (Edit Info does that). LRCLIB's rules hold: one req
 To settle while building: whether the names typed are remembered for the song (so a later download uses them), and
 whether the album window (1r) gets the fields per song too.
 
+### 1al. A song without lyrics still opens the lyrics half, with Get lyrics in its centre
+
+"so when there's a song without lyrics, make it so when you press the lyrics button, it shows the side pannel like
+songs with lyrics but it displays the get lyrics button in the center." (2026-12-04). Today (1v, 2.5.1) a song
+without lyrics shows only the centred cover, as an instrumental one does, whatever the Lyrics button says. This
+changes 1v for songs without lyrics: when the Lyrics button is on, Now Playing shows the same halves as for a song
+with lyrics (the cover on its side, the lyrics half on the other), and the lyrics half holds, in its centre, a
+**Get lyrics** button (the song menu's Get lyrics…, which looks the song up on LRCLIB through the app's one
+`LyricsQueue`) with a short line above it such as "No lyrics for this song yet." While the lookup runs the button
+reads "Looking for lyrics…"; found lyrics replace it at once; if none are found the line says so ("LRCLIB has no
+lyrics for this song.") and the button stays for another try (with 1ak's other names when built). The Lyrics panel
+beside the list does the same. A song marked instrumental (1m) keeps 1v's centred cover with "Instrumental", and with
+the Lyrics button off the cover is centred as now. Japanese for the new texts. Test at 1024 × 768 with the fake
+LRCLIB server: a song without lyrics shows the halves and the button, a click fetches and shows its lyrics.
+
 ### 2. Search finds artists, their albums, the songs they are featured on, and parts of titles
 
 "When you use the search bar (as an example the weekend), it only shows the song that has the word the weekend
