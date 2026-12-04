@@ -22,6 +22,8 @@ mod editinfo;
 mod eqwin;
 mod foryou;
 mod genredrag;
+#[cfg(test)]
+mod genres26;
 mod icons;
 mod jacket;
 mod labels;

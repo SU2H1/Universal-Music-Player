@@ -1116,15 +1116,199 @@ pub fn folder_view(tracks: &[Track], folder: &str) -> (Vec<(String, String, usiz
     (folders, here)
 }
 
+/// Per genre: each genre of the track's genre field (`split_genres()`, 2.6 1d), the songs
+/// without one under "Unknown Genre".
 pub fn genres(tracks: &[Track]) -> Vec<Group> {
-    group_by(tracks, |t| {
-        let g = crate::pyunicode::strip(&t.genre);
-        if g.is_empty() {
-            "Unknown Genre".into()
-        } else {
-            g.to_string()
+    let known = known_genres(tracks);
+    let mut cache: HashMap<String, Vec<String>> = HashMap::new();
+    let lists: Vec<Vec<String>> = tracks
+        .iter()
+        .map(|t| {
+            cache
+                .entry(t.genre.clone())
+                .or_insert_with(|| {
+                    let v = split_genres(&t.genre, &known);
+                    if v.is_empty() { vec!["Unknown Genre".into()] } else { v }
+                })
+                .clone()
+        })
+        .collect();
+    let by_path: HashMap<&str, usize> = tracks.iter().enumerate().map(|(i, t)| (t.path.as_str(), i)).collect();
+    group_by_many(tracks, |t| lists[by_path[t.path.as_str()]].clone())
+}
+
+// -------------------------------------------------- several genres in one ---
+// 2.6 (1d, spec "1d. Genres are links"): ';' always separates genres; a piece that is a
+// known genre stays whole ("R&B", "Drum & Bass"); any other piece is cut at "/" and "&",
+// neighbouring parts joined again (longest run first) where they make a known genre, and
+// split only when a part left is a known genre.  Known genres: `COMMON_GENRES` and the
+// genres that stand alone in some song's field (`known_genres()`), compared by
+// `genre_key()`.
+
+/// Common genre names with "/" or "&" in them, never cut.
+pub const COMMON_GENRES: [&str; 16] = [
+    "R&B",
+    "R&B/Soul",
+    "R&B/Hip-Hop",
+    "Rhythm & Blues",
+    "Drum & Bass",
+    "Rock & Roll",
+    "Hip-Hop/Rap",
+    "Hip Hop/Rap",
+    "Singer/Songwriter",
+    "Christian & Gospel",
+    "Gospel & Religious",
+    "Country & Western",
+    "Dance/Electronic",
+    "Electronic/Dance",
+    "Pop/Rock",
+    "Soundtrack/Score",
+];
+
+/// A genre as genres are compared: without case and without the spaces around "/" and "&"
+/// ("R & B" and "r&b" are the same genre).
+pub fn genre_key(name: &str) -> String {
+    let s = casefold(crate::pyunicode::strip(name));
+    let mut out = String::with_capacity(s.len());
+    let mut after_sep = false;
+    for c in s.chars() {
+        if c == '/' || c == '&' {
+            out.truncate(out.trim_end().len());
+            out.push(c);
+            after_sep = true;
+        } else if !(after_sep && c.is_whitespace()) {
+            after_sep = false;
+            out.push(c);
         }
-    })
+    }
+    out
+}
+
+/// `field[a..b]` stripped, as a range of `field` (None when nothing is left).
+fn stripped_span(field: &str, a: usize, b: usize) -> Option<(usize, usize)> {
+    let s = &field[a..b];
+    let t = crate::pyunicode::strip(s);
+    if t.is_empty() {
+        return None;
+    }
+    let off = t.as_ptr() as usize - s.as_ptr() as usize;
+    Some((a + off, a + off + t.len()))
+}
+
+/// The pieces of a genre field between ';' (step 1), stripped, as ranges of `field`.
+fn semicolon_spans(field: &str) -> Vec<(usize, usize)> {
+    let mut out = vec![];
+    let mut start = 0;
+    for (i, _) in field.match_indices(';').chain(std::iter::once((field.len(), ""))) {
+        out.extend(stripped_span(field, start, i));
+        start = i + 1;
+    }
+    out
+}
+
+/// Parts `lo..hi` grouped into runs: the longest runs that are known genres first, the
+/// parts left one by one; (first part, end, known).
+fn join_runs(lo: usize, hi: usize, known_run: &dyn Fn(usize, usize) -> bool, out: &mut Vec<(usize, usize, bool)>) {
+    for len in (2..=hi - lo).rev() {
+        for i in lo..=hi - len {
+            if known_run(i, i + len) {
+                join_runs(lo, i, known_run, out);
+                out.push((i, i + len, true));
+                join_runs(i + len, hi, known_run, out);
+                return;
+            }
+        }
+    }
+    out.extend((lo..hi).map(|i| (i, i + 1, known_run(i, i + 1))));
+}
+
+/// The genres of the piece `field[a..b]` (steps 2 and 3), as ranges of `field`.
+fn piece_spans(field: &str, a: usize, b: usize, known: &std::collections::HashSet<String>) -> Vec<(usize, usize)> {
+    let piece = &field[a..b];
+    if !piece.contains(['/', '&']) || known.contains(&genre_key(piece)) {
+        return vec![(a, b)];
+    }
+    let mut parts = vec![];
+    let mut start = a;
+    for (i, _) in piece.match_indices(['/', '&']) {
+        parts.push((start, a + i));
+        start = a + i + 1;
+    }
+    parts.push((start, b));
+    let run = |i: usize, j: usize| stripped_span(field, parts[i].0, parts[j - 1].1);
+    let known_run = |i: usize, j: usize| run(i, j).is_some_and(|(x, y)| known.contains(&genre_key(&field[x..y])));
+    let mut runs = vec![];
+    join_runs(0, parts.len(), &known_run, &mut runs);
+    let spans: Vec<((usize, usize), bool)> = runs.iter().filter_map(|&(i, j, k)| run(i, j).map(|s| (s, k))).collect();
+    if spans.len() > 1 && spans.iter().any(|(_, k)| *k) {
+        spans.into_iter().map(|(s, _)| s).collect()
+    } else {
+        vec![(a, b)]
+    }
+}
+
+/// Where the genres of a genre field are, in order (repeats kept), as byte ranges of
+/// `field`: what lies between two of them is the field's own separator.
+pub fn genre_spans(field: &str, known: &std::collections::HashSet<String>) -> Vec<(usize, usize)> {
+    semicolon_spans(field).into_iter().flat_map(|(a, b)| piece_spans(field, a, b, known)).collect()
+}
+
+/// The genres of a genre field, in order and without repeats ("Pop Rap;Trap" → Pop Rap,
+/// Trap; "R&B" stays R&B); none for an empty field.
+pub fn split_genres(field: &str, known: &std::collections::HashSet<String>) -> Vec<String> {
+    let mut seen = std::collections::HashSet::new();
+    genre_spans(field, known).into_iter().map(|(a, b)| field[a..b].to_string()).filter(|g| seen.insert(casefold(g))).collect()
+}
+
+/// The known genres (`genre_key()`s) of these genre fields: `COMMON_GENRES`, every piece
+/// between ';' without "/" or "&", and every piece with them that the rule keeps whole.
+pub fn known_genres_in<'a>(fields: impl IntoIterator<Item = &'a str>) -> std::collections::HashSet<String> {
+    let mut known: std::collections::HashSet<String> = COMMON_GENRES.iter().map(|g| genre_key(g)).collect();
+    let mut joined: std::collections::HashSet<&'a str> = std::collections::HashSet::new();
+    for field in fields {
+        for (a, b) in semicolon_spans(field) {
+            let piece = &field[a..b];
+            if piece.contains(['/', '&']) {
+                joined.insert(piece);
+            } else {
+                known.insert(genre_key(piece));
+            }
+        }
+    }
+    let whole: Vec<String> = joined.into_iter().filter(|p| piece_spans(p, 0, p.len(), &known).len() == 1).map(genre_key).collect();
+    known.extend(whole);
+    known
+}
+
+/// The known genres of the library (`known_genres_in()` of every song's genre field).
+pub fn known_genres(tracks: &[Track]) -> std::collections::HashSet<String> {
+    known_genres_in(tracks.iter().map(|t| t.genre.as_str()))
+}
+
+/// The genre field after its genres named in `from` become `to` (renaming or merging
+/// genres, 2.6 1d): in a field of several only those change, the others and the
+/// separators stay, and a genre the field would then have twice is kept once; a field
+/// without genres (the songs without a genre) becomes `to`.
+pub fn renamed_genres(field: &str, from: &[String], to: &str, known: &std::collections::HashSet<String>) -> String {
+    let spans = genre_spans(field, known);
+    if spans.is_empty() {
+        return to.to_string();
+    }
+    let from: std::collections::HashSet<String> = from.iter().map(|f| casefold(crate::pyunicode::strip(f))).collect();
+    let mut seen = std::collections::HashSet::new();
+    let (mut out, mut last) = (String::new(), None::<usize>);
+    for (a, b) in spans {
+        let g = &field[a..b];
+        let name = if from.contains(&casefold(g)) { to } else { g };
+        if seen.insert(casefold(name)) {
+            if let Some(e) = last.filter(|_| !out.is_empty()) {
+                out.push_str(&field[e..a]);
+            }
+            out.push_str(name);
+        }
+        last = Some(b);
+    }
+    out
 }
 
 #[cfg(test)]
@@ -1260,5 +1444,95 @@ mod tests {
         old_index(&tmp.join("v1.sqlite"), &rows, "1");
         assert!(Library::open(Some(&tmp.join("v1.sqlite"))).unwrap().tracks().is_empty());
         let _ = std::fs::remove_dir_all(&tmp);
+    }
+
+    fn genre_songs(genres: &[&str]) -> Vec<Track> {
+        genres
+            .iter()
+            .enumerate()
+            .map(|(i, g)| Track { path: format!("/m/{i}.flac"), title: format!("Song {i}"), genre: g.to_string(), ..Default::default() })
+            .collect()
+    }
+
+    /// 2.6 (1d): the cases of the spec and the to-do entry, in a library that knows no genre
+    /// of its own and in one where Pop Rap and Trap stand alone.
+    #[test]
+    fn split_genres_by_the_rule_of_1d() {
+        let none = known_genres(&[]);
+        let split = |field: &str, known: &std::collections::HashSet<String>| split_genres(field, known);
+        for (field, want) in [
+            ("R&B", vec!["R&B"]),
+            ("R&B/Soul", vec!["R&B/Soul"]),
+            ("R&B/Trap", vec!["R&B", "Trap"]),
+            ("R&B & Trap", vec!["R&B", "Trap"]),
+            ("Pop Rap;Trap", vec!["Pop Rap", "Trap"]),
+            ("Pop Rap ; Trap ;", vec!["Pop Rap", "Trap"]),
+            ("Foo/Bar", vec!["Foo/Bar"]),
+            // unknown parts stay together until one of them is known
+            ("Pop Rap/Trap", vec!["Pop Rap/Trap"]),
+            ("Pop Rap&Trap", vec!["Pop Rap&Trap"]),
+            // the built-in list, compared without case and the spaces around "/" and "&"
+            ("Rhythm & Blues", vec!["Rhythm & Blues"]),
+            ("Drum & Bass", vec!["Drum & Bass"]),
+            ("Rock & Roll", vec!["Rock & Roll"]),
+            ("hip-hop / rap", vec!["hip-hop / rap"]),
+            ("Singer/Songwriter", vec!["Singer/Songwriter"]),
+            ("Christian & Gospel", vec!["Christian & Gospel"]),
+            ("R & B/Trap", vec!["R & B", "Trap"]),
+            ("Rock & Roll/R&B", vec!["Rock & Roll", "R&B"]),
+            // repeats once, empty fields none
+            ("Jazz;jazz", vec!["Jazz"]),
+            ("", vec![]),
+            (" ; ", vec![]),
+            ("Trap/", vec!["Trap/"]),
+        ] {
+            assert_eq!(split(field, &none), want, "{field:?}");
+        }
+        assert!(none.contains(&genre_key("r & b")) && genre_key(" Hip-Hop / Rap ") == "hip-hop/rap");
+
+        // Pop Rap and Trap stand alone in some song's field: "/" and "&" now cut between them
+        let lib = genre_songs(&["Pop Rap", "Trap", "Pop Rap/Trap", "Foo/Bar", "Pop Rap & Trap"]);
+        let known = known_genres(&lib);
+        for (field, want) in [
+            ("Pop Rap/Trap", vec!["Pop Rap", "Trap"]),
+            ("Pop Rap&Trap", vec!["Pop Rap", "Trap"]),
+            ("Pop Rap & Trap", vec!["Pop Rap", "Trap"]),
+            ("Foo/Bar", vec!["Foo/Bar"]),
+            ("Foo/Bar/Trap", vec!["Foo/Bar", "Trap"]),
+            ("R&B", vec!["R&B"]),
+            ("R&B/Soul", vec!["R&B/Soul"]),
+        ] {
+            assert_eq!(split(field, &known), want, "{field:?}");
+        }
+        assert!(known.contains("foo/bar") && !known.contains("pop rap/trap"), "a field the rule keeps whole stands alone");
+
+        // the spans keep the field's own separators between the genres
+        let f = "R&B & Trap";
+        let spans = genre_spans(f, &none);
+        assert_eq!(spans.iter().map(|&(a, b)| &f[a..b]).collect::<Vec<_>>(), ["R&B", "Trap"]);
+        assert_eq!(&f[spans[0].1..spans[1].0], " & ");
+
+        // the Genres page: the song in both genres' groups, not in "Pop Rap;Trap"
+        let lib = genre_songs(&["Pop Rap;Trap", "Trap", "R&B", "", "R&B/Trap"]);
+        let groups: Vec<(String, usize)> = genres(&lib).into_iter().map(|g| (g.name, g.tracks.len())).collect();
+        let want = [("Pop Rap", 1), ("R&B", 2), ("Trap", 3), ("Unknown Genre", 1)];
+        assert_eq!(groups, want.map(|(n, c)| (n.to_string(), c)));
+    }
+
+    /// 2.6 (1d): renaming or merging a genre changes only that genre in a field of several.
+    #[test]
+    fn renamed_genres_keep_the_others_and_the_separators() {
+        let known = known_genres(&genre_songs(&["Pop Rap", "Trap"]));
+        let from = |names: &[&str]| names.iter().map(|n| n.to_string()).collect::<Vec<_>>();
+        assert_eq!(renamed_genres("Pop Rap;Trap", &from(&["Trap"]), "Drill", &known), "Pop Rap;Drill");
+        assert_eq!(renamed_genres("Pop Rap / Trap", &from(&["pop rap"]), "Hip-Hop", &known), "Hip-Hop / Trap");
+        assert_eq!(renamed_genres("R&B & Trap", &from(&["R&B"]), "Soul", &known), "Soul & Trap");
+        // merged into a genre the field has already: kept once
+        assert_eq!(renamed_genres("Pop Rap;Trap;Jazz", &from(&["Trap"]), "Pop Rap", &known), "Pop Rap;Jazz");
+        assert_eq!(renamed_genres("Pop Rap;Trap", &from(&["Pop Rap", "Trap"]), "Rap", &known), "Rap");
+        // a field of one genre, and the songs without a genre
+        assert_eq!(renamed_genres("Jazz", &from(&["Jazz"]), "Bebop", &known), "Bebop");
+        assert_eq!(renamed_genres("", &from(&["Unknown Genre"]), "Folk", &known), "Folk");
+        assert_eq!(renamed_genres("Jazz", &from(&["Folk"]), "Bebop", &known), "Jazz");
     }
 }

@@ -858,6 +858,23 @@ pub fn rename_group(
     save_tags_each(&items, cfg, progress)
 }
 
+/// Give each song of `items` (path, its new genre field) that genre field: renaming or
+/// merging a genre inside a field of several changes only that genre (2.6, 1d;
+/// `musiclib::renamed_genres()` makes the fields).  Never fails; one outcome per file.
+pub fn rename_genres(items: &[(String, String)], cfg: Option<&Settings>, progress: impl FnMut(usize, usize, &str)) -> Vec<TagOutcome> {
+    let mut bad = vec![];
+    let mut good: Vec<(String, Changes)> = vec![];
+    for (path, value) in items {
+        match check_group_name("genres", value) {
+            Ok(v) => good.push((path.clone(), vec![("genre".into(), v)])),
+            Err(e) => bad.push(TagOutcome { path: path.clone(), ok: false, message: e.0, tags: vec![] }),
+        }
+    }
+    let mut out = save_tags_each(&good, cfg, progress);
+    out.extend(bad);
+    out
+}
+
 /// (headline, sentences) for the editor after saving.
 pub fn save_summary(outcomes: &[TagOutcome]) -> (String, Vec<String>) {
     let ok: Vec<&TagOutcome> = outcomes.iter().filter(|o| o.ok).collect();

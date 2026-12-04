@@ -240,6 +240,36 @@ pub fn link_hover(ui: &Ui, painter: &egui::Painter, r: Rect, color: Color32) {
     ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
 }
 
+/// A genre field as links in a row (2.6, 1d): each genre of `parts` (`LibView::genre_parts()`)
+/// its own link, the field's own separators plain between them, in `font` (None: the body
+/// text) and `color`, underlined under the pointer with the hand pointer.  The caller puts it
+/// in a horizontal layout.  Returns where each genre was drawn and the genre clicked.
+pub fn genre_links(ui: &mut Ui, parts: &[(String, String)], font: Option<FontId>, color: Color32) -> (Vec<(Rect, String)>, Option<String>) {
+    let text = |s: &str| {
+        let t = RichText::new(s).color(color);
+        match &font {
+            Some(f) => t.font(f.clone()),
+            None => t,
+        }
+    };
+    ui.spacing_mut().item_spacing.x = 0.0;
+    let (mut rects, mut clicked) = (vec![], None);
+    for (sep, genre) in parts {
+        if !sep.is_empty() {
+            ui.label(text(sep));
+        }
+        let r = ui.add(egui::Label::new(text(genre)).sense(Sense::click())).on_hover_cursor(egui::CursorIcon::PointingHand);
+        if r.hovered() {
+            ui.painter().line_segment([r.rect.left_bottom(), r.rect.right_bottom()], Stroke::new(1.0, color));
+        }
+        if r.clicked() {
+            clicked = Some(genre.clone());
+        }
+        rects.push((r.rect, genre.clone()));
+    }
+    (rects, clicked)
+}
+
 /// Details' format line: "FLAC · 24-bit/96 kHz · 2,304 kbps" (lossy: "MP3 · 44.1 kHz · 320
 /// kbps"); unknown parts are left out (Python `format_line()`).
 pub fn format_line(t: &Track) -> String {
@@ -718,8 +748,20 @@ impl Player {
                     }
                 });
                 let refs: Vec<&Track> = a.tracks.iter().collect();
-                let meta: Vec<String> = [a.genre.clone(), a.year.clone(), minutes(&refs)].into_iter().filter(|s| !s.is_empty()).collect();
-                ui.label(RichText::new(meta.join(" · ")).color(pal.secondary));
+                // "Pop · 2020 · 10 songs, 40 minutes": 2.6 (1d) each genre a link to its page
+                let rest: Vec<String> = [a.year.clone(), minutes(&refs)].into_iter().filter(|s| !s.is_empty()).collect();
+                let genres = self.lib.genre_parts(&a.genre);
+                ui.horizontal(|ui| {
+                    let (_, clicked) = genre_links(ui, &genres, None, pal.secondary);
+                    let mut text = rest.join(" · ");
+                    if !genres.is_empty() && !text.is_empty() {
+                        text = format!(" · {text}");
+                    }
+                    ui.label(RichText::new(text).color(pal.secondary));
+                    if let Some(g) = clicked {
+                        self.open_genre(&g);
+                    }
+                });
                 if filtering {
                     ui.label(RichText::new(of_count(list.len(), all.len(), "song")).color(pal.secondary));
                 }
@@ -1044,6 +1086,7 @@ impl Player {
         let mcols: Vec<usize> = shown.iter().enumerate().filter(|(_, c)| matches!(c, SongCol::Bpm | SongCol::Mood)).map(|(i, _)| i).collect();
         let nf = folders.len();
         let mut open = None;
+        let mut open_genre: Option<String> = None;
         egui::ScrollArea::vertical().auto_shrink([false, false]).id_salt(("songs", name)).show_rows(ui, rh, nf + list.len(), |ui, range| {
             for i in range {
                 if i < nf {
@@ -1075,6 +1118,7 @@ impl Player {
                     ui.painter().rect_filled(rect, CornerRadius::same(5), pal.zebra);
                 }
                 let p = ui.painter_at(rect);
+                let mut genre_hit: Option<(Rect, String)> = None;
                 let heart_rect = Rect::from_center_size(pos2(rect.left() + 15.0, rect.center().y), vec2(16.0, 16.0));
                 let liked = self.state.is_liked(path);
                 let label = self.label_of("song", path); // 2.3: a dot before the title
@@ -1107,9 +1151,22 @@ impl Player {
                         left += crate::labels::DOT + 6.0;
                         room -= crate::labels::DOT + 6.0;
                     }
-                    let g = elided(ui, &v, font, color, room.max(10.0));
+                    let g = elided(ui, &v, font.clone(), color, room.max(10.0));
                     let x = if col.info().3 { rect.left() + xs[k] + ws[k] - 6.0 - g.size().x } else { left };
-                    p.galley(pos2(x, rect.center().y - g.size().y / 2.0), g, color);
+                    let (gw, gh, gy) = (g.size().x, g.size().y, rect.center().y - g.size().y / 2.0);
+                    p.galley(pos2(x, gy), g, color);
+                    if *col == SongCol::Genre && resp.hovered() {
+                        // 2.6 (1d): each genre of the cell a link (worked out under the pointer only)
+                        for (a, b) in musiclib::genre_spans(&v, &self.lib.known_genres) {
+                            let x0 = x + text_width(ui, &v[..a], &font);
+                            let x1 = (x + text_width(ui, &v[..b], &font)).min(x + gw);
+                            let r = Rect::from_min_max(pos2(x0, gy), pos2(x1, gy + gh));
+                            if x1 > x0 + 1.0 && ui.rect_contains_pointer(r) {
+                                link_hover(ui, &p, r, color);
+                                genre_hit = Some((r, v[a..b].to_string()));
+                            }
+                        }
+                    }
                 }
                 let mut resp = resp;
                 if let Some(q) = qcol {
@@ -1129,6 +1186,8 @@ impl Player {
                 if resp.clicked() {
                     if heart && resp.interact_pointer_pos().is_some_and(|q| heart_rect.expand(5.0).contains(q)) {
                         like = Some(path.clone());
+                    } else if let Some((_, g)) = genre_hit.take().filter(|(r, _)| resp.interact_pointer_pos().is_some_and(|q| r.contains(q))) {
+                        open_genre = Some(g);
                     } else {
                         self.selected_song = Some(path.clone());
                     }
@@ -1142,6 +1201,10 @@ impl Player {
         });
         if let Some(p) = open {
             self.go(Page::Folders(Some(p)));
+        }
+        if let Some(g) = open_genre {
+            self.open_genre(&g);
+            return;
         }
         if let Some(p) = like {
             self.toggle_like(&p);
@@ -2031,6 +2094,8 @@ impl Player {
         let artists = if track.artist.is_empty() { vec![] } else { musiclib::split_artists(&track.artist, &self.lib.known) };
         let mut rows = song_details(track, n_album, &comment, verdict.as_ref(), &artists);
         rows.extend(crate::moodpages::detail_rows(self.moods.map.get(&track.path))); // 2.4: the estimated mood, tempo and key
+        let genres = self.lib.genre_parts(&track.genre); // 2.6 (1d): each genre a link
+        let mut open_genre = None;
         // the labels are English (`song_details()`), shown in the language in use
         self.np_hits.details = rows.iter().map(|(k, v)| format!("{}: {v}", i18n::tr(k))).collect();
         let mut open = None;
@@ -2074,6 +2139,12 @@ impl Player {
                                     }
                                 }
                             });
+                        } else if *k == "Genre" && !genres.is_empty() {
+                            ui.horizontal_wrapped(|ui| {
+                                let (rects, clicked) = genre_links(ui, &genres, Some(look::text(13.0)), pal.text);
+                                self.np_hits.genre_links.extend(rects);
+                                open_genre = clicked.or(open_genre.take());
+                            });
                         } else {
                             ui.add(egui::Label::new(RichText::new(v).font(look::text(13.0)).color(pal.text)).wrap());
                         }
@@ -2095,6 +2166,9 @@ impl Player {
         self.np_hits.details_block = block.is_positive().then_some(block);
         if let Some(name) = open {
             self.open_artist(&name);
+        }
+        if let Some(genre) = open_genre {
+            self.open_genre(&genre);
         }
     }
 

@@ -1728,6 +1728,24 @@ each genre's page holds the song, and the genre search (2), custom tabs' genre r
 leaderboard count it under each. Renaming or merging a genre (2.2, 2.5) changes only that genre inside a field of
 several and keeps the field's separator. Shared code with parity vectors: `split_genres()` and `known_genres()`.
 
+Settled while building (2026-12-04, Rust app only, since the Python version is frozen at 2.5.1): the rule is
+`musiclib::split_genres()`, with `genre_spans()` (where each genre lies in the field, so that the text between two
+is the field's own separator), `genre_key()` (no case, no spaces around "/" and "&"), `known_genres()` and
+`COMMON_GENRES` (the list above plus R&B/Hip-Hop, Hip Hop/Rap, Gospel & Religious, Country & Western,
+Dance/Electronic, Electronic/Dance, Pop/Rock and Soundtrack/Score). "Stand alone in some song's field" means a piece
+between ";" without "/" or "&", or one with them that the rule keeps whole with those known genres ("Foo/Bar"), so a
+field such as "R&B/Trap" never makes itself known and is still split. With the Python code frozen there are no
+parity vectors: unit tests in `musiclib.rs` hold the cases. A field of nothing but ";" and spaces is a song without
+a genre. The album page's line, Details, the Track section of Playback info and the Genre column draw each genre as
+a link (`pages::genre_links()`; in the song lists the cell stays one text and only the genre under the pointer is
+underlined and clickable) and open `Player::open_genre()`, the genre's page as the Genres page groups it (the Genres
+page if the library has no such genre). The turned jacket's back shows no genre, so it has no link. Your Stats and
+the leaderboard split the plays' genre fields with the genres known from those plays; custom tabs' genre rules
+match the whole field or any of its genres ("is", "is not", "starts with"; "contains" looks at the whole field).
+Renaming or merging a genre writes each song's own new field (`musiclib::renamed_genres()`, `tagedit::rename_genres()`):
+only the genres renamed change, a genre the field would then have twice is kept once, and the songs without a genre
+get the new name. The Now Playing "Same genre" shuffle and For You still compare whole fields. No new texts.
+
 ### 1e. Properties with tabs: Song info, Cover, File and Lyrics
 
 "When you right click on a songs, there's a lot of options so let's put the options that can be compiled to
@@ -1792,6 +1810,21 @@ example the 5,000 invented songs of `profile_big_library` and a year of plays), 
 song lists: work out and draw only what changes, keep covers and texts that are already made, and draw only the
 rows on the screen. A test measures the time per scroll step on that history in both apps. The user saw it in the Rust app
 of 2.5.0 (2026-12-01), so start there.
+
+Settled while building (2026-12-03, Rust app only, since the Python version is frozen at 2.5.1): measured with the 5,000
+invented songs of `profile_big_library` and a year of plays (4,380, twelve a day) at 1024 × 768, a scroll step of
+Details cost about 38 ms, of which about 35 ms went to working out the library's numbers ("Your library", qualities,
+formats, sample rates, bit depths) again in every frame, about 3 ms to the top lists (the albums' leaderboard copied,
+200 links looked up, every text made, all 200 rows laid out though about 20 are on the screen) and the rest to copying
+the stats. Covers are not shown on this page. Now the whole page is worked out once into a `DetailsView` (every text,
+number and link), made again only when the period, the play history (`history_gen`), the library (`lib.gen`) or the
+language changes; only the rows of the top lists on the screen are drawn, the others are room of the height of a
+row drawn, so the page is as tall as before and keeps its scroll position; the charts and the Totals cards are not
+painted while scrolled away. A scroll step now costs about 0.5 ms (first frame of the page about 0.2 s, once). The
+page looks the same: the test `details_scroll_smoothly_on_a_big_history` (`leaderboard.rs`) checks the time per scroll
+step (under 25 ms in release builds), every row of the four top lists, that a song, an artist, an album and a genre
+still lead on, and that new plays are shown; the texts drawn at each step, with their positions, were the same before
+and after the change.
 
 ### 1g. Pasting lyrics
 

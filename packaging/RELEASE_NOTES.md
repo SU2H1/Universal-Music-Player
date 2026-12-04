@@ -1,18 +1,12 @@
-## What's new in 2.5.2
+## What's new in 2.5.3
 
-The first release built from the Rust code only, with the next items of the 2.6 to-do list. The packages are now simply called `UniversalMusicPlayer-<version>-<platform>` (no `-Rust`), and there is no separate Python version any more (see Download below). Your library, likes, playlists, play history, themes, settings and saved results are kept.
+Three more items of the 2.6 to-do list. Your library, likes, playlists, play history, themes, settings and saved results are kept.
 
-**The back of the turned cover, cleaned up.** When you turn the cover on Now Playing over to see the album's songs, the hard line under the album's name, the band below it and the cut-off edge at the bottom are gone: the songs now fade into the blurred cover at the top and bottom of the list, and the song under the pointer no longer gets a lighter box. The album's name on the back opens the album, and each artist's name opens that artist, underlined under the pointer like the names under the cover.
+**Taking songs out of Up Next is quicker.** In the Up Next panel and in Now Playing's Up Next view, the song under the pointer has a small **×** at its right that takes it out of Up Next, and **Clear** at the top takes every song out (it asks first). The song that is playing goes on, and no file is deleted.
 
-**Songs without a composer or a genre come last.** On the Composers and Genres pages, the songs without a composer (or without a genre) are now a folder card at the very end, named **Songs without a composer** (**Songs without a genre**) with its number of songs, instead of an "Unknown Composer" card sorted among the names. A click opens those songs, the page's search box finds the card, and the songs without a genre can be dragged onto a genre to give them that genre.
+**Genres are links, and a field of several genres is split.** On an album's page, in Now Playing's Details, in Playback info and in the Genre column of song lists, each genre is a link to its page. A song tagged with several genres (for example "Pop Rap;Trap") now shows up under each of them on the Genres page, in Your Stats and in custom tabs' genre rules, while names that belong together, such as "R&B" or "R&B/Soul", stay one genre. Renaming or merging a genre changes only that genre in such a field.
 
-**A new built-in theme: Mainstream.** A dark theme with a bright green accent, in Settings → Appearance → Theme, next to the eight earlier ones.
-
-**Watch Music Video.** The song menus (also the playback bar's **…**, Your Stats and Most Played) and Up Next's right-click menu have **Watch Music Video**, and Now Playing has a small screen button right beside the title: it opens a YouTube search for the song's artist and title in your web browser. A song without a title has it greyed out.
-
-**Refresh on the Quality Check page.** A circular-arrow button next to **Scan**, or F5 or Ctrl/Cmd+R, lists your folders again: files that are gone leave the list, new ones come in with their saved results, renamed or moved files keep theirs, and only new and changed files are scanned. Your filters, search, sorting, selection and scroll position stay, and the status line says what changed ("1 new file, 1 removed, 1 renamed, 2 changed" or "Nothing changed"). This also fixes a mix-up where the graphs of one file could be shown for another after a file was scanned twice.
-
-**Merge into… narrows its list as you type.** The list under the name field of **Merge into…**, **Merge N genres…** (and dropping a genre onto another), and now also a composer's or year's **Rename…**, keeps only the names that contain what you type (case, accents and punctuation ignored): the exact name and the names starting with it first, then the others by number of songs, each with its number of songs. Up and Down move the highlight, Enter or a click takes it, and when no name matches exactly the first row is **New genre “…”** (**New composer**, **New year**). The name field's cursor now starts at the end of the name filled in.
+**Your Stats' Details scrolls smoothly.** With a large library and a long play history, the Details page of Your Stats stuttered while it scrolled, because it worked out all its numbers again for every step. It now works them out once and draws only what is on the screen.
 
 Everything above also has its Japanese texts.
 

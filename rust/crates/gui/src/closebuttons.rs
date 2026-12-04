@@ -258,7 +258,7 @@ fn every_window_has_a_close_button_that_closes_it() {
     assert!(p.mb_win.is_none());
 
     // ---- the window that renames a genre: once its files are written, the X is Close
-    p.tag_job = Some(crate::editinfo::RenameJob::new(&ctx, "Rename genre".into(), "genres", vec![b.clone()], "Ballads".into(), cfg.clone()));
+    p.tag_job = Some(crate::editinfo::RenameJob::new(&ctx, "Rename genre".into(), "genres", vec![b.clone()], vec![], "Ballads".into(), cfg.clone()));
     run_until(&ctx, &mut p, "the genre to be written", |p| p.tag_job.as_ref().is_some_and(|j| j.done()) && p.library_status().is_none());
     close_with_x(&ctx, &mut p, "Rename genre");
     assert!(p.tag_job.is_none());
@@ -293,7 +293,7 @@ fn every_window_has_a_close_button_that_closes_it() {
     close_with_x(&ctx, &mut p, "Customize Layout");
     assert!(p.layout_ui.win.is_none());
 
-    p.info = Some(InfoWindow { path: a.clone(), verdict: None });
+    p.info = Some(InfoWindow { path: a.clone(), verdict: None, genre_links: vec![] });
     close_with_x(&ctx, &mut p, "Playback info");
     assert!(p.info.is_none());
 

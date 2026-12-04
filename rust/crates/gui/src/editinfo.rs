@@ -539,16 +539,24 @@ pub struct RenameJob {
 }
 
 impl RenameJob {
-    pub fn new(ctx: &egui::Context, title: String, kind: &'static str, paths: Vec<String>, name: String, cfg: Settings) -> Self {
+    /// `values`: for genres, each song's new genre field (2.6, 1d: only the genre renamed
+    /// changes in a field of several); empty for composers and years.
+    pub fn new(ctx: &egui::Context, title: String, kind: &'static str, paths: Vec<String>, values: Vec<String>, name: String, cfg: Settings) -> Self {
         let (tx, rx) = mpsc::channel();
         let (list, new, ctx2) = (paths.clone(), name.clone(), ctx.clone());
         let _ = std::thread::Builder::new().name("rename-group".into()).spawn(move || {
             let progress_tx = tx.clone();
             let ctx3 = ctx2.clone();
-            let out = tagedit::rename_group(kind, &list, &new, Some(&cfg), move |i, n, _| {
+            let progress = move |i, n, _: &str| {
                 let _ = progress_tx.send(JobMsg::Progress(i, n));
                 ctx3.request_repaint();
-            });
+            };
+            let out = if kind == "genres" && values.len() == list.len() {
+                let items: Vec<(String, String)> = list.iter().cloned().zip(values).collect();
+                tagedit::rename_genres(&items, Some(&cfg), progress)
+            } else {
+                tagedit::rename_group(kind, &list, &new, Some(&cfg), progress)
+            };
             let _ = tx.send(JobMsg::Saved(out));
             ctx2.request_repaint();
         });

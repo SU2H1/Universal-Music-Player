@@ -155,6 +155,7 @@ pub fn compute(plays: &[Play], local: &dyn Fn(f64) -> LocalParts) -> Stats {
     let mut by_month: BTreeMap<String, f64> = BTreeMap::new();
     let mut by_day: BTreeMap<String, f64> = BTreeMap::new();
     let mut days: BTreeSet<i64> = BTreeSet::new();
+    let known = known_genres(plays);
     for p in plays {
         let c = i64::from(counted(p));
         st.plays += c;
@@ -173,15 +174,16 @@ pub fn compute(plays: &[Play], local: &dyn Fn(f64) -> LocalParts) -> Stats {
         let album = if strip(&p.album).is_empty() { "Unknown Album".to_string() } else { strip(&p.album).to_string() };
         let album_artist =
             if strip(&p.album_artist).is_empty() { artist.clone() } else { strip(&p.album_artist).to_string() };
-        let genre = if strip(&p.genre).is_empty() { "Unknown Genre".to_string() } else { strip(&p.genre).to_string() };
         let title = if p.title.is_empty() { p.path.clone() } else { p.title.clone() };
-        let entries = [
-            (p.path.clone(), title, artist.clone()),
-            (casefold(&artist), artist.clone(), String::new()),
-            (format!("{}\u{0}{}", casefold(&album), casefold(&album_artist)), album, album_artist),
-            (casefold(&genre), genre, String::new()),
+        let mut entries = vec![
+            (0, p.path.clone(), title, artist.clone()),
+            (1, casefold(&artist), artist.clone(), String::new()),
+            (2, format!("{}\u{0}{}", casefold(&album), casefold(&album_artist)), album, album_artist),
         ];
-        for (table, (key, name, who)) in tables.iter_mut().zip(entries) {
+        // 2.6 (1d): a song of several genres counts under each
+        entries.extend(play_genres(p, &known).into_iter().map(|g| (3, casefold(&g), g, String::new())));
+        for (table, key, name, who) in entries {
+            let table = &mut tables[table];
             let acc = table.entry(key.clone()).or_insert_with(|| Acc {
                 row: Row { key, name, artist: who, plays: 0, seconds: 0.0, songs: 0 },
                 songs: BTreeSet::new(),
@@ -483,8 +485,20 @@ pub const LEADERBOARD_KINDS: [&str; 4] = ["songs", "artists", "albums", "genres"
 /// "Sort by" (2.5): times played, time listened.
 pub const LEADERBOARD_SORTS: [&str; 2] = ["plays", "time"];
 
-/// (artist, album, album artist, genre) of a play, as `compute()` names them.
-fn names(p: &Play) -> (String, String, String, String) {
+/// The known genres of these plays' genre fields (`musiclib::known_genres_in()`).
+fn known_genres(plays: &[Play]) -> std::collections::HashSet<String> {
+    crate::musiclib::known_genres_in(plays.iter().map(|p| p.genre.as_str()))
+}
+
+/// The genres of a play (2.6, 1d: each genre of a field of several, as the Genres page
+/// splits it), "Unknown Genre" when it has none.
+fn play_genres(p: &Play, known: &std::collections::HashSet<String>) -> Vec<String> {
+    let v = crate::musiclib::split_genres(&p.genre, known);
+    if v.is_empty() { vec!["Unknown Genre".to_string()] } else { v }
+}
+
+/// (artist, album, album artist) of a play, as `compute()` names them.
+fn names(p: &Play) -> (String, String, String) {
     let (a, aa) = (strip(&p.artist), strip(&p.album_artist));
     let artist = if !a.is_empty() {
         a.to_string()
@@ -495,8 +509,7 @@ fn names(p: &Play) -> (String, String, String, String) {
     };
     let album = if strip(&p.album).is_empty() { "Unknown Album".to_string() } else { strip(&p.album).to_string() };
     let album_artist = if aa.is_empty() { artist.clone() } else { aa.to_string() };
-    let genre = if strip(&p.genre).is_empty() { "Unknown Genre".to_string() } else { strip(&p.genre).to_string() };
-    (artist, album, album_artist, genre)
+    (artist, album, album_artist)
 }
 
 /// A row of the leaderboard (Python's `leaderboard()` dicts).
@@ -557,35 +570,39 @@ pub fn leaderboard_by(plays: &[Play], kind: &str, top: usize, by: &str) -> Vec<L
     }
     let mut order: Vec<String> = vec![];
     let mut rows: HashMap<String, Acc> = HashMap::new();
+    let known = if kind == "genres" { known_genres(plays) } else { Default::default() };
     for p in plays {
-        let (artist, album, album_artist, genre) = names(p);
-        let (key, name, who) = match kind {
+        let (artist, album, album_artist) = names(p);
+        let entries = match kind {
             "songs" => {
                 let title = strip(&p.title);
                 let name = if title.is_empty() { crate::paths::stem(&p.path) } else { title.to_string() };
-                (p.path.clone(), name, artist)
+                vec![(p.path.clone(), name, artist)]
             }
-            "artists" => (casefold(&artist), artist, String::new()),
-            "genres" => (casefold(&genre), genre, String::new()),
-            _ => (format!("{}\u{0}{}", casefold(&album), casefold(&album_artist)), album, album_artist),
+            "artists" => vec![(casefold(&artist), artist, String::new())],
+            // 2.6 (1d): a song of several genres counts under each
+            "genres" => play_genres(p, &known).into_iter().map(|g| (casefold(&g), g, String::new())).collect(),
+            _ => vec![(format!("{}\u{0}{}", casefold(&album), casefold(&album_artist)), album, album_artist)],
         };
-        let acc = rows.entry(key.clone()).or_insert_with(|| {
-            order.push(key.clone());
-            Acc {
-                row: LeaderRow { rank: 0, key, name, artist: who, plays: 0, seconds: 0.0, minutes: 0, paths: vec![] },
-                order: vec![],
-                songs: HashMap::new(),
-            }
-        });
-        let c = i64::from(counted(p));
-        acc.row.plays += c;
-        acc.row.seconds += p.seconds;
-        let s = acc.songs.entry(p.path.clone()).or_insert_with(|| {
-            acc.order.push(p.path.clone());
-            (0, 0.0)
-        });
-        s.0 += c;
-        s.1 += p.seconds;
+        for (key, name, who) in entries {
+            let acc = rows.entry(key.clone()).or_insert_with(|| {
+                order.push(key.clone());
+                Acc {
+                    row: LeaderRow { rank: 0, key, name, artist: who, plays: 0, seconds: 0.0, minutes: 0, paths: vec![] },
+                    order: vec![],
+                    songs: HashMap::new(),
+                }
+            });
+            let c = i64::from(counted(p));
+            acc.row.plays += c;
+            acc.row.seconds += p.seconds;
+            let s = acc.songs.entry(p.path.clone()).or_insert_with(|| {
+                acc.order.push(p.path.clone());
+                (0, 0.0)
+            });
+            s.0 += c;
+            s.1 += p.seconds;
+        }
     }
     let mut out: Vec<LeaderRow> = vec![];
     for key in order {
@@ -861,5 +878,29 @@ mod tests {
             month_grid(2021, 2),
             vec![[1, 2, 3, 4, 5, 6, 7], [8, 9, 10, 11, 12, 13, 14], [15, 16, 17, 18, 19, 20, 21], [22, 23, 24, 25, 26, 27, 28]]
         );
+    }
+
+    /// 2.6 (1d): Your Stats and the leaderboard count a song of several genres under each.
+    #[test]
+    fn a_song_of_several_genres_counts_under_each() {
+        let play = |path: &str, genre: &str| Play {
+            path: path.into(),
+            started: 1_780_000_000.0,
+            seconds: 200.0,
+            duration: 200.0,
+            title: path.into(),
+            genre: genre.into(),
+            ..Default::default()
+        };
+        let plays = [play("/a", "Pop Rap;Trap"), play("/b", "Trap"), play("/c", "R&B"), play("/d", "")];
+        let st = compute(&plays, &local_parts);
+        let mut top: Vec<(String, i64)> = st.top_genres.iter().map(|r| (r.name.clone(), r.plays)).collect();
+        top.sort();
+        let want = [("Pop Rap", 1), ("R&B", 1), ("Trap", 2), ("Unknown Genre", 1)].map(|(n, c)| (n.to_string(), c));
+        assert_eq!((st.genres, top), (4, want.to_vec()));
+        let board = leaderboard(&plays, "genres", 10);
+        assert_eq!(board[0].name, "Trap");
+        assert_eq!(board[0].paths, ["/a", "/b"]);
+        assert!(board.iter().any(|r| r.name == "Pop Rap") && !board.iter().any(|r| r.name.contains(';')));
     }
 }
