@@ -2576,9 +2576,27 @@ and the whole name is shown as a tooltip on hover (our reading; a title that wra
 way, to settle with the user if they prefer it). The buttons keep their place and size, also at 1024 × 768 and in
 Japanese. Test: a genre page with the name above at 1024 × 768, the title's rect left of the Play button's.
 
-To settle while building: why the page is named after the whole field at all, since 1d splits a field of several
-genres ("Country Pop", "Dance"… each its own genre); the page may come from a path 1d does not cover (a link, the
-search, a saved page in the back history), which would then be fixed too.
+The page is named after the whole field because 1d's rule does not split at commas (1ah fixes that); a long title
+must still fit, since a long genre, artist, album or playlist name can come up anyway.
+
+### 1ah. A genre field separated by commas is split too
+
+"Country Pop, Dance, Dance-Pop, Electro House, Electronic, Electropop, Folk Pop, House, Pop, Progressive House · 2013
+· 15 songs, 1 hr 18 min. Still listed as one genre, not country pop and dance etc" (2026-12-04, an album page's
+line). A bug in 1d (released in 2.5.3): its rule splits a genre field at ";" always and at "/" and "&" when a part is
+a known genre, but never at ",", so a field written with commas (as many taggers and stores write it) stays one
+genre: one link on the album page, one card on the Genres page, one genre page (1ag's screenshot). The rule gains
+commas: a field is split at "," (and ", ") as it is at ";", each piece trimmed, unless the whole piece is a known
+genre (step 2 of 1d), so names that hold a comma stay whole; `COMMON_GENRES` gains the common ones ("Folk, World, &
+Country" from Discogs; more as they come up). Then each piece goes through 1d's steps 2 and 3 as before. So the field
+above becomes ten genres, each its own link on the album page's line, in Details, Playback info and the Genre
+column, and the album is on each genre's page; renaming or merging one keeps the field's ", " separator
+(`renamed_genres()`). Unit tests in `musiclib.rs`: the field above, "Folk, World, & Country", "Pop, R&B/Soul", a
+field with ", " and ";" mixed, and the cases 1d's tests already hold.
+
+To settle while building: whether a comma splits always (our reading, since genre names with a comma are rare and
+listed) or only when a part is a known genre, as "/" and "&" do; the user's field would not split with the second
+reading if none of its genres stands alone in the library.
 
 ### 2. Search finds artists, their albums, the songs they are featured on, and parts of titles
 
