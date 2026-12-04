@@ -191,6 +191,9 @@ pub fn info_window(p: &mut Player, ctx: &egui::Context, pal: &Palette) {
     // the decoder at the left
     let right = [tr!("Output"), tr!("Quality check")];
     let output_title = right[0];
+    // 2.6 (1d): the Track section's genres are links to their pages
+    let (genres, track_title, genre_label) = (p.lib.genre_parts(&t.genre), tr!("Track"), tr!("Genre"));
+    let mut open_genre: Option<String> = None;
     let max_height = (ctx.content_rect().height() - 150.0).clamp(300.0, 640.0);
     let mut open = true;
     // 2.5: what the controls of the Output section were used for, and where they were drawn
@@ -217,6 +220,12 @@ pub fn info_window(p: &mut Player, ctx: &egui::Context, pal: &Palette) {
                             Some((kind, rect, action)) => {
                                 rects.push((kind, rect));
                                 actions.extend(action);
+                            }
+                            None if title == track_title && *k == genre_label && !genres.is_empty() => {
+                                ui.horizontal_wrapped(|ui| {
+                                    let (_, clicked) = crate::pages::genre_links(ui, &genres, None, pal.text);
+                                    open_genre = clicked.or(open_genre.take());
+                                });
                             }
                             None => {
                                 ui.add(egui::Label::new(RichText::new(v).color(pal.text)).wrap());
@@ -249,6 +258,9 @@ pub fn info_window(p: &mut Player, ctx: &egui::Context, pal: &Palette) {
     p.audio.rects = rects;
     for a in actions {
         p.info_action(a);
+    }
+    if let Some(g) = open_genre {
+        p.open_genre(&g);
     }
     if !open {
         p.info = None;

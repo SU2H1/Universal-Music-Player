@@ -123,13 +123,15 @@ impl std::fmt::Display for TabError {
 
 /// What rules need besides the song: the liked and disliked songs, the time now
 /// (Unix seconds, for `added_days`) and the songs' moods (2.4, for `bpm`, `mood` and
-/// `tempo`; a song not analysed yet has BPM 0 and no labels).
+/// `tempo`; a song not analysed yet has BPM 0 and no labels) and the library's known
+/// genres (2.6, 1d: `musiclib::known_genres()`, to split genre fields as the Genres page).
 #[derive(Clone, Debug, Default)]
 pub struct TabContext {
     pub liked: HashSet<String>,
     pub disliked: HashSet<String>,
     pub now: f64,
     pub moods: std::sync::Arc<std::collections::HashMap<String, crate::moods::Mood>>,
+    pub known_genres: std::sync::Arc<HashSet<String>>,
 }
 
 impl TabContext {
@@ -140,6 +142,12 @@ impl TabContext {
     /// The same with the songs' moods (2.4).
     pub fn with_moods(mut self, moods: std::sync::Arc<std::collections::HashMap<String, crate::moods::Mood>>) -> TabContext {
         self.moods = moods;
+        self
+    }
+
+    /// The same with the library's known genres (2.6, 1d).
+    pub fn with_known_genres(mut self, known: std::sync::Arc<HashSet<String>>) -> TabContext {
+        self.known_genres = known;
         self
     }
 }
@@ -576,12 +584,18 @@ pub fn rule_matches(rule: &Rule, t: &Track, ctx: &TabContext) -> bool {
                 other => value_text(other),
             };
             let b = casefold(strip(&want));
+            // 2.6 (1d): a field of several genres is matched genre by genre as well
+            let genres: Vec<String> = if rule.field == "genre" {
+                crate::musiclib::split_genres(&have, &ctx.known_genres).iter().map(|g| casefold(g)).collect()
+            } else {
+                vec![]
+            };
             match rule.op.as_str() {
-                "is" => a == b,
-                "is_not" => a != b,
+                "is" => a == b || genres.contains(&b),
+                "is_not" => a != b && !genres.contains(&b),
                 "contains" => a.contains(&b),
                 "not_contains" => !a.contains(&b),
-                _ => a.starts_with(&b),
+                _ => a.starts_with(&b) || genres.iter().any(|g| g.starts_with(&b)),
             }
         }
         FieldValue::Number(a) => {
@@ -843,4 +857,24 @@ pub fn import_tab(path: &Path, folder: Option<&Path>) -> Result<Tab, TabError> {
     let taken: Vec<String> = tabs.iter().map(|x| x.name.clone()).collect();
     t.name = unique_name(&t.name, &taken);
     save_tab(&t, Some(&d), None)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// 2.6 (1d): a genre rule matches each genre of a field of several, as the Genres page
+    /// splits it.
+    #[test]
+    fn genre_rules_match_each_genre_of_a_field() {
+        let t = Track { path: "/m/a.flac".into(), genre: "Pop Rap;Trap".into(), ..Default::default() };
+        let rnb = Track { path: "/m/b.flac".into(), genre: "R&B".into(), ..Default::default() };
+        let ctx = TabContext::default().with_known_genres(std::sync::Arc::new(crate::musiclib::known_genres(&[t.clone(), rnb.clone()])));
+        let rule = |op: &str, v: &str| Rule { field: "genre".into(), op: op.into(), value: Value::Str(v.into()) };
+        assert!(rule_matches(&rule("is", "trap"), &t, &ctx) && rule_matches(&rule("is", "Pop Rap"), &t, &ctx));
+        assert!(rule_matches(&rule("is", "Pop Rap;Trap"), &t, &ctx), "the whole field still matches");
+        assert!(!rule_matches(&rule("is_not", "Trap"), &t, &ctx) && rule_matches(&rule("is_not", "Jazz"), &t, &ctx));
+        assert!(rule_matches(&rule("starts_with", "Tra"), &t, &ctx) && rule_matches(&rule("contains", "rap;t"), &t, &ctx));
+        assert!(rule_matches(&rule("is", "R&B"), &rnb, &ctx) && !rule_matches(&rule("is", "B"), &rnb, &ctx), "R&B is never cut");
+    }
 }

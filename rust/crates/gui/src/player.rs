@@ -273,7 +273,8 @@ pub enum ConfirmAction {
     ClearUpNext(usize),
     /// write a new genre, composer or year into these files (the question, the kind, the
     /// paths, the new name, the groups it came from)
-    RetagGroup { title: String, text: String, kind: &'static str, paths: Vec<String>, name: String, from: Vec<String> },
+    /// `values`: for genres, each song's new genre field (2.6, 1d)
+    RetagGroup { title: String, text: String, kind: &'static str, paths: Vec<String>, values: Vec<String>, name: String, from: Vec<String> },
     /// 2.6 (1ab): Delete Song… / Delete Album…: move these songs to the Recycle Bin or Trash
     /// (the question's title and text, made by `delete::question()`), or, while the
     /// question's checkbox `permanent` is ticked, delete them for good (`permanent_text` is
@@ -329,6 +330,8 @@ pub struct LibView {
     pub group_albums: HashMap<&'static str, Vec<Vec<usize>>>,
     /// the artists that stand on their own (`musiclib::known_artists`), for split artist fields
     pub known: std::collections::HashSet<String>,
+    /// the known genres (`musiclib::known_genres`), for split genre fields (2.6, 1d)
+    pub known_genres: std::sync::Arc<std::collections::HashSet<String>>,
     /// a new number for each library read, so that the pages' caches know when to start again
     pub gen: u64,
 }
@@ -365,6 +368,7 @@ impl LibView {
             composers: folder_last("composers", musiclib::composers(&tracks)),
             songs: tracks.iter().map(Track::song).collect(),
             known: musiclib::known_artists(&tracks),
+            known_genres: std::sync::Arc::new(musiclib::known_genres(&tracks)),
             tracks,
             by_path,
             albums,
@@ -410,6 +414,20 @@ impl LibView {
         } else {
             names
         }
+    }
+
+    /// The genres of a genre field with the field's own separators (2.6, 1d): (what comes
+    /// before it, genre), each genre a link to its page; none for an empty field.
+    pub fn genre_parts(&self, field: &str) -> Vec<(String, String)> {
+        let mut last = None;
+        musiclib::genre_spans(field, &self.known_genres)
+            .into_iter()
+            .map(|(a, b)| {
+                let sep = last.map(|e| field[e..a].to_string()).unwrap_or_default();
+                last = Some(b);
+                (sep, field[a..b].to_string())
+            })
+            .collect()
     }
 
     /// The groups of a grouping page ("artists", "album_artists", "genres", "years", "composers").
@@ -465,6 +483,8 @@ pub struct NpHits {
     /// Details as "Label: value" lines
     pub details: Vec<String>,
     pub detail_links: Vec<(Rect, String)>,
+    /// the genres of Details' Genre row, each a link (2.6, 1d)
+    pub genre_links: Vec<(Rect, String)>,
 }
 
 /// Now Playing's right half (2.1): the switch Lyrics | Up Next | Details.
@@ -1723,6 +1743,19 @@ impl Player {
         self.go(Page::Artists);
     }
 
+    /// The page of a genre named on the album page, in Now Playing's Details, in Playback
+    /// info or in a song list (2.6, 1d), as the Genres page groups it; the Genres page when
+    /// the library has no such genre.
+    pub fn open_genre(&mut self, name: &str) {
+        match self.lib.find_group("genres", name) {
+            Some(i) => {
+                let name = self.lib.genres[i].name.clone();
+                self.go(Page::Group("genres", name));
+            }
+            None => self.go(Page::Genres),
+        }
+    }
+
     // --------------------------------------------- renaming and merging ---
 
     /// Rename… a genre, composer or year: asks for the new name.
@@ -1803,19 +1836,29 @@ impl Player {
         }
         let texts = rename_texts(kind);
         let groups: Vec<usize> = names.iter().filter_map(|n| self.lib.find_group(kind, n)).collect();
+        let from: Vec<String> = groups.iter().map(|&g| self.lib.groups(kind)[g].name.clone()).collect();
         let mut seen = HashSet::new();
-        let mut paths = vec![];
+        let (mut paths, mut values) = (vec![], vec![]);
         for &g in &groups {
             for t in &self.lib.groups(kind)[g].tracks {
-                if group_value(kind, t) != new && seen.insert(t.path.clone()) {
+                // 2.6 (1d): in a field of several genres only the genres renamed change
+                let value = if kind == "genres" {
+                    realhires::tagedit::clean_value(&musiclib::renamed_genres(&t.genre, &from, &new, &self.lib.known_genres))
+                } else {
+                    new.clone()
+                };
+                if group_value(kind, t) != value && seen.insert(t.path.clone()) {
                     paths.push(t.path.clone());
+                    values.push(value);
                 }
             }
         }
         if paths.is_empty() {
             return Err(i18n::fill(i18n::tr(texts.same), &[("new", new.clone())]));
         }
-        let from: Vec<String> = groups.iter().map(|&g| self.lib.groups(kind)[g].name.clone()).collect();
+        if kind != "genres" {
+            values.clear();
+        }
         let n = plural(paths.len(), "song");
         let old = from.first().cloned().unwrap_or_default();
         let (title, what) = if merge && from.len() > 1 {
@@ -1856,6 +1899,7 @@ impl Player {
             ),
             kind,
             paths,
+            values,
             name: new,
             from,
         });
@@ -2312,7 +2356,7 @@ impl Player {
                 self.delete_songs(paths, how);
             }
             ConfirmAction::Notice { .. } => {}
-            ConfirmAction::RetagGroup { title, kind, paths, name, from, .. } => {
+            ConfirmAction::RetagGroup { title, kind, paths, values, name, from, .. } => {
                 if self.tag_job.as_ref().is_none_or(|j| j.done()) {
                     // the page of the group follows it to its new name
                     if let Page::Group(k, n) = &self.page {
@@ -2322,7 +2366,7 @@ impl Player {
                     }
                     self.done_selecting();
                     let cfg = self.scanner.cfg.clone();
-                    self.tag_job = Some(crate::editinfo::RenameJob::new(&self.ctx, title, kind, paths, name, cfg));
+                    self.tag_job = Some(crate::editinfo::RenameJob::new(&self.ctx, title, kind, paths, values, name, cfg));
                 }
             }
         }

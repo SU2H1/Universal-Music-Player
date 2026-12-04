@@ -176,7 +176,9 @@ impl Player {
 
     pub fn tab_context(&self) -> TabContext {
         let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs_f64()).unwrap_or(0.0);
-        TabContext::new(&self.state.liked, &self.state.disliked, now).with_moods(self.moods.map.clone())
+        TabContext::new(&self.state.liked, &self.state.disliked, now)
+            .with_moods(self.moods.map.clone())
+            .with_known_genres(self.lib.known_genres.clone())
     }
 
     /// The songs of a tab in its order: worked out once per library, likes and tabs (and
