@@ -1,8 +1,8 @@
-## What's new in 2.5.4
+## What's new in 2.5.5
 
 One more item of the 2.6 to-do list. Your library, likes, playlists, play history, themes, settings and saved results are kept.
 
-**Search finds artists, albums and genres.** The sidebar's Search box now shows, above the songs it finds, the **Artists**, **Albums** and **Genres** whose names hold the words you type, each opening its page with a click (a right-click gives its menu). The songs are still one list, as before, and they now also include songs whose composer matches. Case, accents and punctuation do not matter, the words can come in any order and parts of words count, so "weeknd" finds The Weeknd, his albums and the songs he is featured on, and "lights blinding" finds "Blinding Lights". The results are worked out once as you type instead of on every redraw, so a big library stays smooth.
+**Failures link to their log entry.** When a song fails in the Download synced lyrics window, choosing it shows **Show in Log** under its details. When a file cannot be fixed, the Fix window has the same link in its Result column, and so does the "Fixing finished" pop-up. A click opens the log at exactly that failure's entry, marked, with everything LRCLIB or FFmpeg said, just as a click on a playback error in the LCD already does.
 
 Everything above also has its Japanese texts.
 

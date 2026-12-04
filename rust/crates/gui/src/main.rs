@@ -45,6 +45,8 @@ mod pointer;
 mod plots;
 #[cfg(test)]
 mod search26;
+#[cfg(test)]
+mod loglinks26;
 mod style;
 mod tabs;
 mod tagtools;
