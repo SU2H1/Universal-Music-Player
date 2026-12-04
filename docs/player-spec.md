@@ -2714,6 +2714,19 @@ they are, and the Details text is read from its first line to its last at 1024 Ã
 one to change. Quality Check is shared with SU2H1/Real-Hi-Res, so the same fix goes there only if its code is still
 the same (the standing rule); the item itself does not change that.
 
+### 1ap. Editing a song's lyrics
+
+"add option to edit lyric data" (2026-12-04). A song's lyrics can be changed by hand: its plain text, and for synced
+lyrics the text of each line and its timing. The option sits in the lyrics half of Now Playing and in the Download
+synced lyrics window's song menu, and opens an editor with the lines of the song (each line's time beside its text,
+times in the same form the .lrc files use). Saving writes the lyrics file next to the song (`.lrc` for synced, `.txt`
+for plain, the conventions of 1.12's lyrics feature) through a temp file, and the file is never deleted or replaced
+with an empty one. The audio is never changed. Lyrics the user edits are kept on a new download unless the user asks
+to replace them (the rule of the lyrics feature).
+
+To settle while building: whether a line can be added or removed in the synced editor (our reading: yes), and whether
+an edited synced file keeps a copy of the lyrics LRCLIB sent (our reading: no).
+
 ### 2. Search finds artists, their albums, the songs they are featured on, and parts of titles
 
 "When you use the search bar (as an example the weekend), it only shows the song that has the word the weekend
