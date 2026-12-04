@@ -203,6 +203,17 @@ impl Player {
         self.log_win.as_mut().and_then(|w| w.show_entry(time, source))
     }
 
+    /// Show in Log beside a song that failed in Download synced lyrics or Fix (2.6, 12): the
+    /// log window at the newest entry of `source` written at or before `moment` (an
+    /// `applog::stamp()`), at its end when there is none.
+    pub fn show_log_before(&mut self, moment: &str, source: &str) -> Option<usize> {
+        self.show_log();
+        let w = self.log_win.as_mut()?;
+        w.poll();
+        let time = w.entries.iter().rev().find(|e| e.source == source && e.time.as_str() <= moment)?.time.clone();
+        w.show_entry(&time, source)
+    }
+
     /// A click on the playback error in the LCD (2.6, 1z): the log at its entry (at the end
     /// when it was not logged).
     pub fn show_playback_error(&mut self) {

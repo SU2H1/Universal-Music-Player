@@ -3377,6 +3377,10 @@ impl Player {
     }
 
     fn windows(&mut self, ctx: &egui::Context, pal: &Palette) {
+        // 2.6 (12): Show in Log beside a failure in the lyrics or Fix windows
+        if let Some((at, source)) = self.scanner.log_request.take() {
+            self.show_log_before(&at, source);
+        }
         let had_dialog = self.name_dialog.is_some() || self.confirm.is_some() || self.tag_job.is_some();
         self.dialogs(ctx, pal);
         let picker_open = self.label_picker.is_some();

@@ -98,6 +98,10 @@ pub struct LyricsWindow {
     pub head: String,
     pub note: String,
     pub status: String,
+    /// 2.6 (12): when each failed song's failure was received (`applog::stamp()`), for Show in
+    /// Log, and where that link was drawn (tests)
+    pub failed_at: HashMap<String, String>,
+    pub log_link: Option<egui::Rect>,
 }
 
 impl Drop for LyricsWindow {
@@ -142,6 +146,8 @@ impl LyricsWindow {
             head: String::new(),
             note: String::new(),
             status: String::new(),
+            failed_at: HashMap::new(),
+            log_link: None,
         };
         w.replan(app);
         w
@@ -252,6 +258,7 @@ impl LyricsWindow {
         self.running = true;
         self.stop = Arc::new(AtomicBool::new(false));
         self.outcomes.clear();
+        self.failed_at.clear();
         self.run = RUNS.fetch_add(1, Ordering::SeqCst);
         let todo = self.todo.clone();
         for r in self.rows.iter_mut().filter(|r| todo.contains(&r.path)) {
@@ -298,6 +305,10 @@ impl LyricsWindow {
             r.saved = o.written.first().map(|f| file_name(f)).unwrap_or_default();
             r.look = Look::of(o.status);
             self.messages.insert(o.path.clone(), format!("{}\n{}", o.path, tr_text(&o.message)));
+        }
+        if o.status == Status::Failed {
+            // 2.6 (12): its entry in the log is the newest "lyrics" one written before now
+            self.failed_at.insert(o.path.clone(), realhires::applog::stamp(&chrono::Local::now().naive_local()));
         }
         if o.saved() {
             self.saved_paths.push(o.written[0].clone());
@@ -425,6 +436,15 @@ impl LyricsWindow {
                     .unwrap_or_else(|| tr!("Select a song to see the details.").into());
                 ui.add_space(4.0);
                 ui.add(egui::Label::new(RichText::new(detail).color(pal.text)).wrap());
+                // 2.6 (12): a failed song's entry in the log
+                self.log_link = None;
+                if let Some(at) = self.selected.as_ref().and_then(|p| self.failed_at.get(p)) {
+                    let link = ui.link(tr!("Show in Log"));
+                    self.log_link = Some(link.rect);
+                    if link.clicked() {
+                        app.log_request = Some((at.clone(), "lyrics"));
+                    }
+                }
                 ui.add_space(8.0);
                 ui.add_enabled_ui(!self.running, |ui| {
                     egui::Frame::new().fill(pal.lcd).corner_radius(10).inner_margin(egui::Margin::same(12)).show(

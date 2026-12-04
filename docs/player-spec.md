@@ -2692,6 +2692,14 @@ Copy Diagnostic Information adds the log folder and the last ten errors and the 
 The three buttons are under About in Settings' section list. Linking error messages to their entries (the lyrics
 and fix windows, the Quality Check page and 1z's playback errors) is left for item 1z, which builds those messages.
 
+Settled while building (2026-12-04, released in 2.5.5, Rust app only): the lyrics and Fix windows now link their
+failures too. A song that failed in Download synced lyrics has **Show in Log** under its details when it is chosen,
+and a failed file in the Fix window has it in its Result column, as has the "Fixing finished" pop-up when something
+failed. Each opens the log window at the failure's entry, marked, as 1z's playback error does: the newest entry of
+that source ("lyrics", "fix") written before the window heard of the failure, so a later retry or another song's
+entry is not taken; with none, the log opens at its end. The Quality Check page's ERROR rows are still unlinked.
+Test `loglinks26.rs`.
+
 ### 13. Likes, playlists and history travel with a library on a USB drive
 
 "Currently if songs are on usb and you change laptops/pc, there's no data on liked songs/playlist etc, make it so

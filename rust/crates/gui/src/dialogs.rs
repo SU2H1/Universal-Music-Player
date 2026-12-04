@@ -58,7 +58,7 @@ pub fn show_all(app: &mut App, ctx: &egui::Context) {
         }
     }
     if let Some(mut w) = app.fix_done.take() {
-        if w.show(ctx) {
+        if w.show(ctx, &mut app.log_request) {
             app.fix_done = Some(w);
         }
     }
@@ -666,6 +666,10 @@ pub struct FixWindow {
     pub skipped: usize,
     /// closed while fixing: finishes in the background
     pub hidden: bool,
+    /// 2.6 (12): when each failed file's failure was received (`applog::stamp()`), for
+    /// Show in Log; and where the links were drawn (tests)
+    pub failed_at: std::collections::HashMap<String, String>,
+    pub log_links: Vec<(String, egui::Rect)>,
 }
 
 fn choices(name: &str) -> &'static [&'static str] {
@@ -696,6 +700,8 @@ impl FixWindow {
             outcomes: vec![],
             skipped: 0,
             hidden: false,
+            failed_at: Default::default(),
+            log_links: vec![],
         };
         w.replan(cfg);
         if autostart && !w.plans.is_empty() {
@@ -842,6 +848,7 @@ impl FixWindow {
             }
             self.set_status(&src, txt, Some(RowKind::Ok));
         } else {
+            self.failed_at.insert(src.clone(), realhires::applog::stamp(&chrono::Local::now().naive_local()));
             self.set_status(&src, tr_text(&o.message), Some(RowKind::Fail));
         }
     }
@@ -941,6 +948,7 @@ impl FixWindow {
                 &pal,
             )).wrap());
             ui.add_space(8.0);
+            self.log_links.clear();
             egui::ScrollArea::vertical().max_height(220.0).id_salt("fixrows").show(ui, |ui| {
                 egui::Grid::new("fixgrid").num_columns(4).striped(true).spacing([14.0, 4.0]).show(ui, |ui| {
                     for h in [tr!("File"), tr!("Claimed → real"), tr!("Status"), tr!("Result")] {
@@ -960,7 +968,19 @@ impl FixWindow {
                             ui.set_width(300.0);
                             ui.add(egui::Label::new(RichText::new(&r.status).color(color)).truncate()).on_hover_text(&r.status);
                         });
-                        ui.label(RichText::new(&r.output).color(color));
+                        match self.failed_at.get(&r.path).filter(|_| r.kind == RowKind::Fail) {
+                            // 2.6 (12): the failure's entry in the log
+                            Some(at) => {
+                                let link = ui.link(RichText::new(tr!("Show in Log")).font(look::text(11.5)));
+                                self.log_links.push((r.path.clone(), link.rect));
+                                if link.clicked() {
+                                    app.log_request = Some((at.clone(), "fix"));
+                                }
+                            }
+                            None => {
+                                ui.label(RichText::new(&r.output).color(color));
+                            }
+                        }
                         ui.end_row();
                     }
                 });
@@ -1086,6 +1106,10 @@ pub struct FixDoneWindow {
     pub lines: Vec<String>,
     failed: bool,
     outputs: Vec<String>,
+    /// 2.6 (12): when the first failure was received (`applog::stamp()`), for Show in Log,
+    /// and where that link was drawn (tests)
+    pub log_at: Option<String>,
+    pub log_link: Option<egui::Rect>,
 }
 
 impl FixDoneWindow {
@@ -1105,10 +1129,12 @@ impl FixDoneWindow {
             lines,
             failed: outcomes.iter().any(|o| !o.ok),
             outputs: outcomes.iter().filter(|o| o.ok).filter_map(|o| o.output.clone()).collect(),
+            log_at: None,
+            log_link: None,
         }
     }
 
-    pub fn show(&mut self, ctx: &egui::Context) -> bool {
+    pub fn show(&mut self, ctx: &egui::Context, log_request: &mut Option<(String, &'static str)>) -> bool {
         let mut open = true;
         let mut close = false;
         egui::Window::new(tr!("Fixing finished"))
@@ -1127,6 +1153,16 @@ impl FixDoneWindow {
                 for (i, line) in self.lines.iter().enumerate() {
                     ui.add_space(if i == 0 { 8.0 } else { 4.0 });
                     ui.add(egui::Label::new(RichText::new(tr_text(line)).color(pal.text)).wrap());
+                }
+                self.log_link = None;
+                if let Some(at) = self.log_at.as_ref().filter(|_| self.failed) {
+                    // 2.6 (12): the failure's entry in the log
+                    ui.add_space(4.0);
+                    let link = ui.link(tr!("Show in Log"));
+                    self.log_link = Some(link.rect);
+                    if link.clicked() {
+                        *log_request = Some((at.clone(), "fix"));
+                    }
                 }
                 ui.add_space(14.0);
                 crate::style::buttons_right(ui, |ui| {

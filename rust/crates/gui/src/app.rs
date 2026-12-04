@@ -281,6 +281,10 @@ pub struct App {
     pub fix_done: Option<FixDoneWindow>,
     /// one at a time: LRCLIB wants sequential requests
     pub lyrics_win: Option<LyricsWindow>,
+    /// 2.6 (12): Show in Log clicked beside a failure in the lyrics or Fix windows: (when it
+    /// was received, as `applog::stamp()` writes it, the log's source); the player opens its
+    /// log window there (`Player::show_log_before()`)
+    pub log_request: Option<(String, &'static str)>,
     pub confirm: Option<Confirm>,
     pub info: Option<(String, String)>,
     about: bool,
@@ -385,6 +389,7 @@ impl App {
             fix_win: None,
             fix_done: None,
             lyrics_win: None,
+            log_request: None,
             confirm: None,
             info: None,
             about: false,
@@ -1197,7 +1202,10 @@ impl App {
                         w.finished();
                         self.status = tr!("Fix: {status}", status = &w.status);
                         // a pop-up says it is done; it stays when the Fix window is closed
-                        self.fix_done = Some(FixDoneWindow::new(&w.outcomes, w.skipped));
+                        let mut done = FixDoneWindow::new(&w.outcomes, w.skipped);
+                        // 2.6 (12): Show in Log at the first failure
+                        done.log_at = w.outcomes.iter().find(|o| !o.ok).and_then(|o| w.failed_at.get(&o.plan.source).cloned());
+                        self.fix_done = Some(done);
                         if w.hidden {
                             self.fix_win = None;
                         }
