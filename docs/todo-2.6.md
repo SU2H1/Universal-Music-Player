@@ -62,6 +62,7 @@ day), L (several days), XL (a project of its own).
 | 13c | 2b The closest genre, artist and album first in the search results ("R&B" before "Contemporary R&B") | S | 2 |
 | 13d | 1ad "Tyler, the Creator" is one artist, not two (names with a comma, & or / kept whole) | S–M | |
 | 13e | 1ae A list of artist names that are never split, in Settings | S | 1ad |
+| 13f | 1af Watch Music Video adds "music video" to the end of its YouTube search | S | 1q |
 | 14 | 1n Merge into… narrows its list while typing (done for 2.6, Rust app only) | S | |
 | 15 | 1o Rename and merge artists, albums and composers like genres | L | 1n, 1d |
 | 16 | 1h Removing songs from Up Next (×, several, Clear) | M | |
@@ -204,6 +205,8 @@ Python app, which is only read to see how a feature was built there.
   `rust/crates/core/src/musiclib.rs` (a whole piece that is a known artist, a built-in list like `COMMON_GENRES`,
   and the user's list), with unit tests there; the setting in `rust/crates/core/src/settings.rs` and Settings →
   Library in `rust/crates/gui/src/pages.rs`; the library grouped again when the list changes.
+- **1af "music video" in the YouTube search**: `music_video_query()` in `rust/crates/core/src/tagedit.rs` and its
+  `music_video_tests`, and the addresses `musicvideo.rs`'s test expects.
 - **3 / 4 Ripping and converting**: new core modules; FFmpeg's encoders (`ffmpeg -encoders`) and command-line
   encoders through command templates like foobar2000's converter; reading CDs needs a library or tool per system
   (to be settled; the bundled FFmpeg has no CD input).

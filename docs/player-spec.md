@@ -2557,6 +2557,14 @@ built-in list is, and the library is grouped again at once when the list changes
 the settings file (a new field, `artist_whole_names`, empty by default; old settings files keep working). The
 artist's right-click menu could gain "Never split this name" for a field that was split; to settle while building.
 
+### 1af. Watch Music Video searches for "<artist> <title> music video"
+
+"also the button which redirects to youtube should include the term music video in the end" (2026-12-04). The
+YouTube search of 1q gets the words "music video" at its end: "<artist> <title> music video" (a song without an
+artist: "<title> music video"), so YouTube finds the song's video rather than audio uploads and covers. The change
+is in the core's `tagedit::music_video_query()` (its unit tests and the GUI test's recorded addresses follow); the
+words are the same English ones whatever the app's language, as YouTube's own titles use them.
+
 ### 2. Search finds artists, their albums, the songs they are featured on, and parts of titles
 
 "When you use the search bar (as an example the weekend), it only shows the song that has the word the weekend
