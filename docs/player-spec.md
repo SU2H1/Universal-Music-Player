@@ -2704,6 +2704,16 @@ To settle while building: how the library groups the discs today (one album with
 "Disc 1"/"CD2" folder; if the latter, the jacket's discs come from the albums of the same title and album artist),
 and which of the switch's forms fits the back best.
 
+### 1ao. The Quality Check details can be scrolled
+
+"Quality Check details is not scrollable" (2026-12-04, with a screenshot of a suspicious file's dashboard). On the
+Quality Check page the Details text under a result's buttons is cut off at the bottom of the panel and cannot be
+scrolled, so the rest of the reasons and the saved-result note are never reached. The Details part gets its own
+scroll bar when its text is longer than the space it has; the badge, the title, the facts and the buttons stay where
+they are, and the Details text is read from its first line to its last at 1024 × 768. The Rust desktop app is the
+one to change. Quality Check is shared with SU2H1/Real-Hi-Res, so the same fix goes there only if its code is still
+the same (the standing rule); the item itself does not change that.
+
 ### 2. Search finds artists, their albums, the songs they are featured on, and parts of titles
 
 "When you use the search bar (as an example the weekend), it only shows the song that has the word the weekend

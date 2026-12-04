@@ -71,6 +71,7 @@ day), L (several days), XL (a project of its own).
 | 13l | 1al A song without lyrics opens the lyrics half on the Lyrics button (closed by default, as now), with Get lyrics in its centre | S–M | 1v |
 | 13m | 1am Adding songs to moods, and moods that learn the user's meaning from those choices | M–L | |
 | 13n | 1an Discs on the jacket's back: the disc number next to the album name, and the other discs' songs to choose from | M | 1, 1b |
+| 13o | 1ao The Quality Check details text can be scrolled (cut off under the buttons now) | S | |
 | 14 | 1n Merge into… narrows its list while typing (done for 2.6, Rust app only) | S | |
 | 15 | 1o Rename and merge artists, albums and composers like genres | L | 1n, 1d |
 | 16 | 1h Removing songs from Up Next (×, several, Clear) | M | |
@@ -239,6 +240,9 @@ Python app, which is only read to see how a feature was built there.
 - **1an Discs on the jacket's back**: `jacket_back()` in `rust/crates/gui/src/jacket.rs` (the title line, the
   song list and its scroll id), `core::back_layout()`, the album's tracks and disc numbers in
   `rust/crates/core/src/musiclib.rs`; Japanese in a new `i18n/ja/*.json`.
+- **1ao The Quality Check details scroll**: `dashboard()` of the Quality Check page in `rust/crates/gui/src/app.rs`
+  (the Details text under the buttons, its own scroll area); a Real-Hi-Res port only where that code is still shared.
+
 - **3 / 4 Ripping and converting**: new core modules; FFmpeg's encoders (`ffmpeg -encoders`) and command-line
   encoders through command templates like foobar2000's converter; reading CDs needs a library or tool per system
   (to be settled; the bundled FFmpeg has no CD input).
