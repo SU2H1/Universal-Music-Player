@@ -30,7 +30,7 @@ fn song(dir: &std::path::Path, n: usize, (title, album, genre): (&str, &str, &st
     let d = dir.join(album);
     std::fs::create_dir_all(&d).unwrap();
     let out = d.join(format!("{title}.flac")).to_string_lossy().into_owned();
-    let src = format!("sine=frequency={}:sample_rate=8000:duration=5", 300 + 40 * n);
+    let src = format!("sine=frequency={}:sample_rate=8000:duration=120", 300 + 40 * n);
     let meta = [
         format!("title={title}"),
         format!("artist={album} Band"),
@@ -207,7 +207,12 @@ fn genre_links_lead_to_their_pages(ctx: &egui::Context, p: &mut Player, paths: &
     click(ctx, p, pop);
     assert_eq!(p.page, genre_page("Pop Rap"), "Details' Pop Rap");
 
-    // ---- Playback info's Track section (over a page that shows no genre)
+    // ---- Playback info's Track section (over a page that shows no genre); paused, so the
+    // window's Output section cannot change size (and move the link, the window being centred)
+    // while the click is under way, as it did on the slower CI runners
+    if p.is_playing() {
+        p.toggle_play();
+    }
     p.go(Page::Albums);
     p.open_info();
     let t = settle(ctx, p);
@@ -233,8 +238,27 @@ fn genre_links_lead_to_their_pages(ctx: &egui::Context, p: &mut Player, paths: &
         settle(ctx, p);
         steps += 1;
     }
-    click(ctx, p, shown_trap(p).unwrap().center());
-    assert_eq!(p.page, genre_page("Trap"), "Playback info's Trap");
+    // the window has its size once the link stays where it is for a whole settle
+    let mut last = shown_trap(p);
+    for _ in 0..40 {
+        settle(ctx, p);
+        if shown_trap(p) == last {
+            break;
+        }
+        last = shown_trap(p);
+    }
+    let spot = shown_trap(p).unwrap().center();
+    let before = run(ctx, p, vec![]);
+    let near: Vec<(&str, Rect)> = before.iter().filter(|(_, r)| r.expand(40.0).contains(spot)).map(|(t, r)| (t.as_str(), *r)).collect();
+    let layer = ctx.layer_id_at(spot);
+    click(ctx, p, spot);
+    assert_eq!(
+        p.page,
+        genre_page("Trap"),
+        "Playback info's Trap at {spot:?} of {:?}; on top there: {layer:?}; texts near it: {near:?}; every text: {:?}",
+        p.info.as_ref().map(|w| &w.genre_links),
+        names(&before)
+    );
     p.info = None;
     settle(ctx, p);
 
