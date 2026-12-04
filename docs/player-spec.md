@@ -2727,6 +2727,17 @@ to replace them (the rule of the lyrics feature).
 To settle while building: whether a line can be added or removed in the synced editor (our reading: yes), and whether
 an edited synced file keeps a copy of the lyrics LRCLIB sent (our reading: no).
 
+### 1aq. Removing a mood
+
+"add remove option for mood" (2026-12-04). A mood can be taken off the list itself, not only songs out of it (1am's
+"Remove from This Mood" does that for songs). A mood's page or its menu in the moods list has "Remove mood…". A mood
+the user made is deleted with its songs' links to it, after a confirmation that names how many songs are in it; a
+built-in mood is hidden instead (it comes back from Settings → Moods, with its songs unchanged). Removing a mood never
+removes a song from the library or changes its tags.
+
+To settle while building: whether the four built-in moods can be removed at all, or only hidden (our reading: hidden
+only).
+
 ### 2. Search finds artists, their albums, the songs they are featured on, and parts of titles
 
 "When you use the search bar (as an example the weekend), it only shows the song that has the word the weekend
