@@ -2682,6 +2682,28 @@ To settle while building: whether the user can also add moods of their own beyon
 this item), the exact learning method and how many examples it needs before it overrides the rules, and whether a
 song may be in more than one mood.
 
+### 1an. Discs on the jacket's back
+
+"If there are several discs for a album, display disc number behind jacket next to album name and allow user to
+select the other disc behind jacket and select song from there as well" (2026-12-04). The back of Now Playing's
+turned jacket (2.5's item 2, 1 and 1b; `jacket.rs jacket_back()`) shows the album's name, its artists and its songs.
+For an album of several discs (disc numbers in the tags, or an album the library holds as one per disc folder):
+
+- next to the album's name, on its line, the disc of the song playing: "Disc 1" (or "Disc 1 of 2"; in Japanese
+  "ディスク 1"), in the artist line's grey, cut first when the line is too narrow;
+- the disc label is a switch: a click (or a small ‹ › pair beside it, or a menu of "Disc 1", "Disc 2"…) shows that
+  disc's songs in the list below, scrolled to the top, without changing what plays; the playing disc is chosen again
+  when the song changes to another disc or the jacket is turned back;
+- a song of another disc plays from the list exactly as one of the playing disc does (a click plays it, with the
+  album's order as the queue, as the back's list does now; its right-click gives the same menu).
+
+An album of one disc shows no label. Tests at 1024 × 768: a two-disc album shows "Disc 1" next to its name, the
+switch lists disc 2's songs, a click there plays that song.
+
+To settle while building: how the library groups the discs today (one album with disc numbers, or one album per
+"Disc 1"/"CD2" folder; if the latter, the jacket's discs come from the albums of the same title and album artist),
+and which of the switch's forms fits the back best.
+
 ### 2. Search finds artists, their albums, the songs they are featured on, and parts of titles
 
 "When you use the search bar (as an example the weekend), it only shows the song that has the word the weekend
