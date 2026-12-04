@@ -59,7 +59,9 @@ day), L (several days), XL (a project of its own).
 | 12 | 1d Genres are links, a field of several genres split (done for 2.6, Rust app only) | M | |
 | 13 | 2 Search finds artists, albums, features, parts of titles and genres (done in 2.5.4, Rust app only) | M | 1d |
 | 13b | 2a Albums in the search results as covers (jackets), not text | S | 2 |
-| 13c | 2b The closest genre first in the search results ("R&B" before "Contemporary R&B") | S | 2 |
+| 13c | 2b The closest genre, artist and album first in the search results ("R&B" before "Contemporary R&B") | S | 2 |
+| 13d | 1ad "Tyler, the Creator" is one artist, not two (names with a comma, & or / kept whole) | S–M | |
+| 13e | 1ae A list of artist names that are never split, in Settings | S | 1ad |
 | 14 | 1n Merge into… narrows its list while typing (done for 2.6, Rust app only) | S | |
 | 15 | 1o Rename and merge artists, albums and composers like genres | L | 1n, 1d |
 | 16 | 1h Removing songs from Up Next (×, several, Clear) | M | |
@@ -197,7 +199,11 @@ Python app, which is only read to see how a feature was built there.
   another search), test in `rust/crates/gui/src/search26.rs` style.
 - **2b Closest genre first**: the order of `SearchHits::genres` in `rust/crates/gui/src/pagesearch.rs`
   (`search_hits()`); put the ranking (equal, starts with, whole word, contains; then more songs, then name) in the
-  core next to `textmatch.rs` with unit tests, and use it for Artists and Albums too if the user agrees.
+  core next to `textmatch.rs` with unit tests, and use it for Artists and Albums too (the user agreed on 2026-12-04).
+- **1ad / 1ae Artist names kept whole**: `split_artists()`, `known_artists()` and `MAYBE_SEPARATORS` in
+  `rust/crates/core/src/musiclib.rs` (a whole piece that is a known artist, a built-in list like `COMMON_GENRES`,
+  and the user's list), with unit tests there; the setting in `rust/crates/core/src/settings.rs` and Settings →
+  Library in `rust/crates/gui/src/pages.rs`; the library grouped again when the list changes.
 - **3 / 4 Ripping and converting**: new core modules; FFmpeg's encoders (`ffmpeg -encoders`) and command-line
   encoders through command templates like foobar2000's converter; reading CDs needs a library or tool per system
   (to be settled; the bundled FFmpeg has no CD input).
@@ -234,7 +240,6 @@ Python app, which is only read to see how a feature was built there.
 
 ## Open questions (ask the user before building these parts)
 
-- 2b: whether Artists and Albums are ordered by closeness too, as Genres will be (our reading: yes).
 - 17: which panel colours the easy Colours list names, and whether the font list is every installed font.
 - 16: how many most-played covers the rail lists, and whether full screen hides the window's title bar (create
   jacket = a playlist with its own cover, and what counts as an audiobook, were answered on 2026-12-03).

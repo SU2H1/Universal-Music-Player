@@ -2531,6 +2531,32 @@ before. Rust: `rust/crates/gui/src/pagesearch.rs` (`PageSearch`, `has_box()`, `o
 `textmatch::tests` and `pagesearch::tests::page_search_26_narrows_each_page_counts_clears_and_plays_what_is_shown`
 (1024 × 768, English and Japanese).
 
+### 1ad. "Tyler, the Creator" is one artist
+
+"one issue artist like tyler, the creator shows tyler and the creator as two artists" (2026-12-04). 2.2's rule for
+several artists in one field (`musiclib::split_artists()`) splits at ", ", " & ", " x " and " / " when one of the
+names it gives is an artist of the library on its own (`known_artists()`), so "Tyler, the Creator" falls apart as
+soon as any song's artist field reads "Tyler" or "the Creator" on its own (or a part of a field such as
+"Tyler, the Creator; …" does). A name that is itself a known artist must stay whole: when the whole piece, as
+written, is the artist or album artist of some song, or is in a built-in list of well-known artists whose names
+hold a separator (as `COMMON_GENRES` does for genres: Tyler, the Creator; Earth, Wind & Fire; Crosby, Stills, Nash &
+Young; Simon & Garfunkel; Hall & Oates; Florence + the Machine; Mumford & Sons…), it is never split, and a field
+holding it with others ("Tyler, the Creator & Kali Uchis") is split only around it. The Artists page, the artist
+pages, search, Your Stats and every artist link then show one "Tyler, the Creator". The rule is a pure core
+function with unit tests (the field above, the names of the list, and the cases 2.2's tests already hold).
+
+To settle while building: why the user's library split it (which field made "Tyler" or "the Creator" known), so the
+fix covers the real cause.
+
+### 1ae. A list of artist names that are never split, in Settings
+
+"also add like a whitelist in options" (2026-12-04). Settings (Library) gains **Artist names that are never split**:
+a list the user edits (Add, Remove, one name per row, case ignored), shown with a sentence such as "Names with a
+comma, & or / that are one artist, such as Tyler, the Creator." Every name in it is kept whole by 1ad's rule, as the
+built-in list is, and the library is grouped again at once when the list changes (no rescan). The list is saved in
+the settings file (a new field, `artist_whole_names`, empty by default; old settings files keep working). The
+artist's right-click menu could gain "Never split this name" for a field that was split; to settle while building.
+
 ### 2. Search finds artists, their albums, the songs they are featured on, and parts of titles
 
 "When you use the search bar (as an example the weekend), it only shows the song that has the word the weekend
@@ -2569,8 +2595,8 @@ punctuation, as `textmatch` does), then names that start with it, then names tha
 the rest; within each step the genre with more songs first, then by name. The ordering is a pure core function
 with unit tests, worked out once per words and library (`pagesearch::SearchMemo`), not in every frame.
 
-To settle while building: whether Artists and Albums are ordered the same way (our reading: yes, so "The Weeknd"
-comes before artists that only contain it; ask the user if unsure).
+Artists and Albums are ordered the same way (the user's answer of 2026-12-04, "yes"), so "The Weeknd" comes before
+artists whose names only contain it, and an album whose title equals the words before albums that only contain them.
 
 ### 3. Ripping audio CDs and converting between every supported format
 
