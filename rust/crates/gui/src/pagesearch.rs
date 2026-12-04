@@ -450,6 +450,75 @@ impl Player {
     }
 }
 
+/// At most this many artists, albums and genres in a row of the Search page (2.6, 2), and
+/// songs in its list.
+const SEARCH_ROW_MAX: usize = 60;
+const SEARCH_SONGS_MAX: usize = 2000;
+
+/// What the Search page found (2.6, 2): the artists, albums and genres (indices into
+/// `lib.artists`, `lib.albums`, `lib.genres`) whose names hold every word typed, and the
+/// songs whose title, artist, album, album artist, genre or composer do.
+#[derive(Default)]
+pub struct SearchHits {
+    pub artists: Vec<usize>,
+    pub albums: Vec<usize>,
+    pub genres: Vec<usize>,
+    pub songs: Vec<String>,
+}
+
+/// The Search page's results (`Player::search_memo`): worked out once per words, library
+/// and language, never per frame.
+#[derive(Default)]
+pub struct SearchMemo {
+    key: Option<(Vec<String>, u64, usize, &'static str)>,
+    hits: Arc<SearchHits>,
+    /// how many times the results were worked out (tests: never per frame)
+    pub computed: usize,
+    /// where the Artists and Genres links were drawn in the last frame: (grouping, name, rect)
+    pub links: Vec<(&'static str, String, Rect)>,
+}
+
+impl Player {
+    /// The Search page's results for `search_query` (nothing for words of only punctuation).
+    pub fn search_hits(&mut self) -> Arc<SearchHits> {
+        let q = Query::new(&self.search_query);
+        let key = (q.words().to_vec(), self.lib.gen, self.lib.tracks.len(), i18n::language());
+        if self.search_memo.key.as_ref() != Some(&key) {
+            let hits = if q.is_empty() {
+                SearchHits::default()
+            } else {
+                let p = &*self;
+                let groups = |kind: &'static str| -> Vec<usize> {
+                    (0..p.lib.groups(kind).len())
+                        .filter(|i| matches_names(&q, &group_names(p, kind, *i)))
+                        .take(SEARCH_ROW_MAX)
+                        .collect()
+                };
+                SearchHits {
+                    artists: groups("artists"),
+                    albums: (0..p.lib.albums.len())
+                        .filter(|a| matches_names(&q, &album_names(p, *a)))
+                        .take(SEARCH_ROW_MAX)
+                        .collect(),
+                    genres: groups("genres"),
+                    songs: p
+                        .lib
+                        .tracks
+                        .iter()
+                        .filter(|t| q.matches_folded(&song_text(&p.lib, &t.path)))
+                        .take(SEARCH_SONGS_MAX)
+                        .map(|t| t.path.clone())
+                        .collect(),
+                }
+            };
+            self.search_memo.key = Some(key);
+            self.search_memo.hits = Arc::new(hits);
+            self.search_memo.computed += 1;
+        }
+        self.search_memo.hits.clone()
+    }
+}
+
 /// The names an album card is found by: its title and artist (also as shown, translated).
 fn album_names(p: &Player, a: usize) -> Vec<String> {
     let al = &p.lib.albums[a];

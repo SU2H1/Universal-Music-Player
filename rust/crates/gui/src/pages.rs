@@ -9,7 +9,6 @@ use egui::{pos2, vec2, Align, Align2, Color32, CornerRadius, FontId, Galley, Lay
 use realhires::i18n::{self, tr_name, tr_text};
 use realhires::musiclib::{self, Album, Track};
 use realhires::playerstate;
-use realhires::pyunicode::casefold;
 use realhires::settings::{Settings, GROUPS};
 use realhires::{n_, tr};
 
@@ -112,12 +111,6 @@ fn minutes(tracks: &[&Track]) -> String {
         crate::style::count(m as usize, n_!("1 minute"), n_!("{n} minutes"))
     };
     tr!("{a}, {b}", a = songs, b = time)
-}
-
-fn matches(t: &Track, q: &str) -> bool {
-    [t.display_title(), t.display_artist(), t.display_album(), t.genre.clone(), t.album_artist.clone()]
-        .iter()
-        .any(|f| casefold(f).contains(q))
 }
 
 /// What a piece of a link line opens (Now Playing, the LCD).
@@ -1607,43 +1600,74 @@ impl Player {
             self.song_table(ui, pal, &list, qname, true);
         }
     }
+    /// The Search page (2.6, 2): the artists, albums and genres whose names hold every word
+    /// typed (case, accents and punctuation ignored: `textmatch`), each opening its page,
+    /// then the songs whose title, artist, album, album artist, genre or composer do, as one
+    /// list.  Worked out once per words, library and language (`search_hits()`).
     fn search_page(&mut self, ui: &mut Ui, pal: &Palette) {
-        let q = casefold(&self.search_query);
         page_title(ui, pal, &tr!("Results for “{query}”", query = self.search_query));
-        let albums: Vec<usize> = self
-            .lib
-            .albums
-            .iter()
-            .enumerate()
-            .filter(|(_, a)| casefold(&a.title).contains(&q) || casefold(&a.artist).contains(&q) || casefold(&a.genre).contains(&q))
-            .map(|(i, _)| i)
-            .take(60)
-            .collect();
-        let songs: Vec<String> = self.lib.tracks.iter().filter(|t| matches(t, &q)).take(2000).map(|t| t.path.clone()).collect();
-        if albums.is_empty() && songs.is_empty() {
+        let hits = self.search_hits();
+        self.search_memo.links.clear();
+        if hits.artists.is_empty() && hits.albums.is_empty() && hits.genres.is_empty() && hits.songs.is_empty() {
             ui.label(RichText::new(tr!("Nothing in the library matches.")).color(pal.secondary));
             return;
         }
-        if !albums.is_empty() {
+        if !hits.artists.is_empty() {
+            self.search_links(ui, pal, "artists", &hits.artists);
+        }
+        if !hits.albums.is_empty() {
             ui.label(RichText::new(tr!("Albums")).font(look::title(17.0)).color(pal.text));
             ui.add_space(6.0);
             egui::ScrollArea::horizontal().id_salt("search-albums").show(ui, |ui| {
                 ui.horizontal(|ui| {
                     ui.spacing_mut().item_spacing.x = 18.0;
-                    for a in &albums {
+                    for a in &hits.albums {
                         self.album_card(ui, pal, *a, 150.0);
                     }
                 });
             });
             ui.add_space(14.0);
         }
-        if !songs.is_empty() {
+        if !hits.genres.is_empty() {
+            self.search_links(ui, pal, "genres", &hits.genres);
+        }
+        if !hits.songs.is_empty() {
             ui.label(RichText::new(tr!("Songs")).font(look::title(17.0)).color(pal.text));
             ui.add_space(4.0);
             // the queue's (and the table's) name; `shown_queue_name()` shows it translated
             let name = format!("Search: {}", self.search_query);
-            self.song_table(ui, pal, &songs, &name, false);
+            self.song_table(ui, pal, &hits.songs, &name, false);
         }
+    }
+
+    /// The Search page's Artists or Genres (2.6, 2): a heading, then in one row each name as
+    /// a button that opens its page, as the Artists and Genres pages' cards do (a right-click
+    /// gives their menu), with its number of songs.
+    fn search_links(&mut self, ui: &mut Ui, pal: &Palette, kind: &'static str, items: &[usize]) {
+        let heading = if kind == "genres" { tr!("Genres") } else { tr!("Artists") };
+        ui.label(RichText::new(heading).font(look::title(17.0)).color(pal.text));
+        ui.add_space(6.0);
+        egui::ScrollArea::horizontal().id_salt(("search-groups", kind)).show(ui, |ui| {
+            ui.horizontal(|ui| {
+                for &i in items {
+                    let Some(g) = self.lib.groups(kind).get(i) else { continue };
+                    let (name, songs) = (g.name.clone(), g.tracks.len());
+                    let resp = pill_button(ui, pal, None, &crate::player::group_label(kind, &name), false, true);
+                    self.search_memo.links.push((kind, name.clone(), resp.rect.intersect(ui.clip_rect())));
+                    ui.label(RichText::new(crate::player::plural(songs, "song")).color(pal.secondary));
+                    ui.add_space(12.0);
+                    if resp.clicked() {
+                        if kind == "genres" {
+                            self.open_genre(&name);
+                        } else {
+                            self.go(Page::Group(kind, name.clone()));
+                        }
+                    }
+                    egui::Popup::context_menu(&resp).show(|ui| self.group_menu(ui, kind, &name, false));
+                }
+            });
+        });
+        ui.add_space(14.0);
     }
 
     // --------------------------------------------------------- now playing ---

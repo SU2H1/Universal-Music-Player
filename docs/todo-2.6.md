@@ -57,7 +57,7 @@ day), L (several days), XL (a project of its own).
 | 10 | 1r Lyrics for a whole album; 1s showing that lyrics are being downloaded (the scan's row done with 1y) | M | |
 | 11 | 1f Your Stats' Details scrolls smoothly (done for 2.6, Rust app only) | M | |
 | 12 | 1d Genres are links, a field of several genres split (done for 2.6, Rust app only) | M | |
-| 13 | 2 Search finds artists, albums, features, parts of titles and genres | M | 1d |
+| 13 | 2 Search finds artists, albums, features, parts of titles and genres (done in 2.5.4, Rust app only) | M | 1d |
 | 14 | 1n Merge into… narrows its list while typing (done for 2.6, Rust app only) | S | |
 | 15 | 1o Rename and merge artists, albums and composers like genres | L | 1n, 1d |
 | 16 | 1h Removing songs from Up Next (×, several, Clear) | M | |

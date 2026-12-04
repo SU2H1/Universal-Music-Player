@@ -1,12 +1,8 @@
-## What's new in 2.5.3
+## What's new in 2.5.4
 
-Three more items of the 2.6 to-do list. Your library, likes, playlists, play history, themes, settings and saved results are kept.
+One more item of the 2.6 to-do list. Your library, likes, playlists, play history, themes, settings and saved results are kept.
 
-**Taking songs out of Up Next is quicker.** In the Up Next panel and in Now Playing's Up Next view, the song under the pointer has a small **×** at its right that takes it out of Up Next, and **Clear** at the top takes every song out (it asks first). The song that is playing goes on, and no file is deleted.
-
-**Genres are links, and a field of several genres is split.** On an album's page, in Now Playing's Details, in Playback info and in the Genre column of song lists, each genre is a link to its page. A song tagged with several genres (for example "Pop Rap;Trap") now shows up under each of them on the Genres page, in Your Stats and in custom tabs' genre rules, while names that belong together, such as "R&B" or "R&B/Soul", stay one genre. Renaming or merging a genre changes only that genre in such a field.
-
-**Your Stats' Details scrolls smoothly.** With a large library and a long play history, the Details page of Your Stats stuttered while it scrolled, because it worked out all its numbers again for every step. It now works them out once and draws only what is on the screen.
+**Search finds artists, albums and genres.** The sidebar's Search box now shows, above the songs it finds, the **Artists**, **Albums** and **Genres** whose names hold the words you type, each opening its page with a click (a right-click gives its menu). The songs are still one list, as before, and they now also include songs whose composer matches. Case, accents and punctuation do not matter, the words can come in any order and parts of words count, so "weeknd" finds The Weeknd, his albums and the songs he is featured on, and "lights blinding" finds "Blinding Lights". The results are worked out once as you type instead of on every redraw, so a big library stays smooth.
 
 Everything above also has its Japanese texts.
 
