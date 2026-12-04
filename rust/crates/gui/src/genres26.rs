@@ -212,7 +212,28 @@ fn genre_links_lead_to_their_pages(ctx: &egui::Context, p: &mut Player, paths: &
     p.open_info();
     let t = settle(ctx, p);
     assert!(has(&t, if ja { "再生情報" } else { "Playback info" }), "{:?}", names(&t));
-    click(ctx, p, at(&t, "Trap").center());
+    // the Track section may lie below the window's list (the linux-arm64 runner): scroll the
+    // list until the link is shown, and click only its shown part
+    let shown_trap = |p: &Player| {
+        p.info.as_ref().and_then(|w| w.genre_links.iter().find(|(r, g)| g == "Trap" && r.is_positive()).map(|(r, _)| *r))
+    };
+    let title = at(&t, if ja { "再生情報" } else { "Playback info" });
+    let mut steps = 0;
+    while shown_trap(p).is_none() {
+        assert!(steps < 40, "Playback info's Trap is never shown: {:?}", p.info.as_ref().map(|w| &w.genre_links));
+        let over = pos2(title.center().x, title.bottom() + 200.0);
+        let wheel = Event::MouseWheel {
+            unit: egui::MouseWheelUnit::Point,
+            delta: egui::vec2(0.0, -60.0),
+            phase: egui::TouchPhase::Move,
+            source: egui::MouseWheelSource::Wheel,
+            modifiers: Default::default(),
+        };
+        run(ctx, p, vec![Event::PointerMoved(over), wheel]);
+        settle(ctx, p);
+        steps += 1;
+    }
+    click(ctx, p, shown_trap(p).unwrap().center());
     assert_eq!(p.page, genre_page("Trap"), "Playback info's Trap");
     p.info = None;
     settle(ctx, p);

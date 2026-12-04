@@ -527,6 +527,9 @@ pub enum ShownLyrics {
 pub struct InfoWindow {
     pub path: String,
     pub verdict: Option<(realhires::verdict::Verdict, String)>,
+    /// 2.6 (1d): the shown part of each genre link of the Track section (for tests; a link
+    /// scrolled out of the window's list has an empty rectangle)
+    pub genre_links: Vec<(Rect, String)>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -2633,7 +2636,7 @@ impl Player {
             .cloned()
             .or_else(|| self.scanner.store.as_ref().and_then(|s| s.lookup(&path, &skey, None)))
             .map(|r| (r.verdict, r.summary.clone()));
-        self.info = Some(InfoWindow { path, verdict });
+        self.info = Some(InfoWindow { path, verdict, genre_links: vec![] });
     }
 
     // ----------------------------------------------------------------- UI ---

@@ -293,7 +293,7 @@ fn every_window_has_a_close_button_that_closes_it() {
     close_with_x(&ctx, &mut p, "Customize Layout");
     assert!(p.layout_ui.win.is_none());
 
-    p.info = Some(InfoWindow { path: a.clone(), verdict: None });
+    p.info = Some(InfoWindow { path: a.clone(), verdict: None, genre_links: vec![] });
     close_with_x(&ctx, &mut p, "Playback info");
     assert!(p.info.is_none());
 
