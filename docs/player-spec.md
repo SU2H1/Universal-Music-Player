@@ -2611,6 +2611,33 @@ again. The fix gives the scroll area the song in its id, or sets its offset to 0
 long song's lyrics to the bottom, skip to the next song, and its lyrics are at the top (1024 × 768, plain and
 synced).
 
+### 1aj. The turning jacket ignores the pointer while another window is open
+
+"currently if you have another open, the album flipping is still reacting to dragging/cursor movement" (2026-12-04).
+Now Playing's jacket (2.5's turning cover, `jacket.rs`, `pages.rs np_left()`) still turns, tilts and follows a
+sideways drag or scroll when the pointer moves or drags over a window that lies on top of it (Properties, Playback
+info, the equalizer, the lyrics window, Settings windows, a menu or pop-up). While any window, menu or pop-up is
+open and the pointer is over it (or a drag started on it), the jacket takes no hover, drag or scroll; it reacts
+again as soon as the pointer is over the jacket itself, as egui's layers decide (`ctx.layer_id_at()`, or
+`App::has_window()` for the modal ones). Test: open Playback info over Now Playing at 1024 × 768, drag across it
+above the cover, and the jacket does not turn; close it, drag, and it turns.
+
+### 1ak. Download synced lyrics with other names than the tags
+
+"download synced songs currently you can't type a different/alternative name of the songs/artists. make so user can
+type in alternative/different names" (2026-12-04). The Download synced lyrics window looks a song up only by its
+tags, so a song whose tags differ from LRCLIB's names (a translated or romanised title, "feat." in the title, an
+artist spelt another way) is never found. The window gets, for the selected song (and in the song's Get lyrics…),
+editable **Title** and **Artist** fields (and Album), filled from the tags, with **Search again**: the lookup then
+uses the names typed, with the song's length as before (`/api/get`, then `/api/search`), and the result is saved
+next to the song as usual. A list of LRCLIB's search results to pick from (title, artist, album, length, synced or
+plain) is shown when the names do not match exactly. The names typed are used only for the lookup and never
+written into the song's tags (Edit Info does that). LRCLIB's rules hold: one request at a time through the app's
+`lyricsqueue::LyricsQueue`, no paths or file names sent. Tests with the fake LRCLIB server.
+
+To settle while building: whether the names typed are remembered for the song (so a later download uses them), and
+whether the album window (1r) gets the fields per song too.
+
 ### 2. Search finds artists, their albums, the songs they are featured on, and parts of titles
 
 "When you use the search bar (as an example the weekend), it only shows the song that has the word the weekend

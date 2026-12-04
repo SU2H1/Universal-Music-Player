@@ -66,6 +66,8 @@ day), L (several days), XL (a project of its own).
 | 13g | 1ag A long page title (a genre of several genres) no longer runs under Play and Shuffle | S | |
 | 13h | 1ah Bug in 1d: a genre field separated by commas ("Country Pop, Dance, …") is split too | S | 1d |
 | 13i | 1ai The lyrics start at the top for every new song (the scroll position is not kept across songs) | S | |
+| 13j | 1aj The turning jacket ignores the pointer while another window is open over it | S | |
+| 13k | 1ak Download synced lyrics with other names than the tags (editable title and artist, search again) | M | |
 | 14 | 1n Merge into… narrows its list while typing (done for 2.6, Rust app only) | S | |
 | 15 | 1o Rename and merge artists, albums and composers like genres | L | 1n, 1d |
 | 16 | 1h Removing songs from Up Next (×, several, Clear) | M | |
@@ -219,6 +221,11 @@ Python app, which is only read to see how a feature was built there.
   `split_genres_by_the_rule_of_1d`); the links (`pages::genre_links()`) follow without changes.
 - **1ai Lyrics scroll per song**: the lyrics' `ScrollArea` (`id_salt("lyrics")`) in Now Playing (`pages.rs`) and
   the Lyrics panel (`app.rs`), with `lyrics_line`/`lyrics_away` reset on a change of song.
+- **1aj Jacket under windows**: the jacket's hover, drag and scroll in `rust/crates/gui/src/jacket.rs` and
+  `pages.rs` (`np_left()`), checked against the layer under the pointer and `App::has_window()` (`app.rs`).
+- **1ak Lyrics with other names**: the Download synced lyrics window `rust/crates/gui/src/lyrics.rs`
+  (`LyricsWindow`), the core's `lyrics.rs` (`Track`, `find_lyrics()`, `best_match()`) and the app's
+  `lyricsqueue.rs`; tests with the fake LRCLIB server.
 - **3 / 4 Ripping and converting**: new core modules; FFmpeg's encoders (`ffmpeg -encoders`) and command-line
   encoders through command templates like foobar2000's converter; reading CDs needs a library or tool per system
   (to be settled; the bundled FFmpeg has no CD input).
