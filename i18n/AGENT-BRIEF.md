@@ -7,7 +7,7 @@
 The user asked for a language setting with English and Japanese. The repository is
 `/home/user/universal-music-player` (branch `claude/tender-volta-n6x67y`, already checked out). It holds two desktop
 apps that must behave the same: Python/Tk (`realhires/gui.py`, `realhires/player_*.py`) and Rust/egui
-(`rust/crates/gui/src/*.rs`). `CLAUDE.md` describes everything; `docs/player-spec.md` specifies the player.
+(`rust/crates/gui/src/*.rs`). `CLAUDE.md` holds the rules and points to `docs/code-map.md` for the layout; `docs/player-spec.md` specifies the player.
 
 ## What already exists (do not change these files)
 

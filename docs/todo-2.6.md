@@ -11,8 +11,9 @@ to know it is done. The checklist the user follows is issue #13; the spec lives 
 
 - **One item per run.** Read its section of `docs/player-spec.md` in full, and the "Settled while building"
   paragraphs of earlier versions it builds on. Read `CLAUDE.md` first: its standing instructions hold for every
-  run (keep README.md and CLAUDE.md current, Rust only, Japanese for every
-  new text, tests that also hold at 1024 × 768).
+  run (keep README.md and the docs current, Rust only, Japanese for every
+  new text, tests that also hold at 1024 × 768). `docs/code-map.md` says where the code is, and
+  `docs/gotchas.md` has the lessons learned for the area you touch.
 - **Rust only (since 2026-12-03).** Every item is built in the Rust/egui app (`rust/crates/gui/src/`), with shared
   logic in the core (`rust/crates/core/src/*.rs`). The Python/Tk app in `realhires/` is frozen at 2.5.1 and gets no
   new features; the `python_*.json` vectors are fixed reference files.
@@ -22,7 +23,8 @@ to know it is done. The checklist the user follows is issue #13; the spec lives 
   `cd rust && cargo build --release && cargo test --release` (the first build takes a while); the Python tests in
   `tests/` belong to the frozen Python version and are no longer run. Never skip, disable or loosen a test to get green.
 - **Docs and changelog.** Update the item in `docs/player-spec.md` with a "Settled while building" paragraph,
-  README.md (user-facing) and CLAUDE.md (layout rows, gotchas, changelog line) in the same commit.
+  README.md (user-facing), `docs/code-map.md` (the module's row), `docs/gotchas.md` (a lesson that would bite
+  again) and a line at the top of `docs/changelog.md`, in the same commit.
 - **Do not** bump the version, publish a release, merge a pull request or delete anything the user has not asked
   to delete. The version bump and release of 2.6.0 are a separate step the user starts.
 - **Write to the user in full sentences**, plainly, and say what was and was not verified (no sound hardware, no
@@ -169,7 +171,7 @@ Python app, which is only read to see how a feature was built there.
 - **1r / 1s Lyrics downloads** (1s: at the bottom left in the sidebar's status area, with a progress bar, × to cancel, and a panel for several jobs at once): Tk `PlayerApp.get_lyrics()`, `lyrics_for_library()`, the lyrics worker of
   `gui.py` (`_lyrics_while_scanning`), the sidebar status (`Sidebar.set_status()`, see
   `player_moods._set_mood_status()`); egui `player.rs` (`lyrics_for_library`), `app.rs` (`lyrics_status`),
-  `work.rs`, `moodpages.rs` (`mood_status_line`). LRCLIB's rules in CLAUDE.md hold (one request at a time).
+  `work.rs`, `moodpages.rs` (`mood_status_line`). LRCLIB's rules in CLAUDE.md and `docs/gotchas.md` hold (one request at a time).
   Built with 1y: the row of the scan's lyrics download (`Sidebar.set_lyrics()`/`lyrics_row`, egui
   `Player::lyrics_row()`, both from `lyrics_progress()`); extend it for the lyrics window's jobs (`LyricsQueue.submit()`).
 - **1t Composers** (done for 2.6, Rust app only): core `musiclib.composers()` / `genres()` and `_group_by()` (Years already put "Unknown

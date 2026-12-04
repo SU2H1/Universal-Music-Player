@@ -3806,10 +3806,12 @@ mod tests {
         let b2 = path(&app, "02 b renamed.wav");
         let e = path(&app, "05 e.wav");
         assert_eq!(app.last_refresh, Some(RefreshCounts { new: 1, removed: 1, renamed: 1, changed: 1, scanned: 2 }));
-        // greyed out while the scan runs, and the keys do nothing then
+        // greyed out while the scan runs, and the keys do nothing then: F5 and Cmd+R call
+        // refresh_files(), which is called here without a frame in between, since a frame
+        // can see the scan of two small files end first (the macOS arm64 runner did)
         assert_eq!(app.refresh_button.map(|b| b.1), Some(false));
         assert!(!app.can_refresh());
-        key_narrow(&ctx, &mut app, Key::F5, Modifiers::NONE);
+        app.refresh_files();
         assert!(app.refresh_job.is_none());
         assert!(app.status.starts_with("1 new file, 1 removed, 1 renamed, 1 changed  ·  Scanning: "), "{}", app.status);
         // the renamed file kept its result at once; the file that is gone left the list

@@ -591,7 +591,7 @@ ASSET=UniversalMusicPlayer-local bash packaging/build.sh
 
 On Linux, run it inside AlmaLinux 8 for the widest compatibility (`bash packaging/linux/setup_almalinux8.sh` and `bash packaging/install_rust.sh` prepare such a container, after which you set `PYTHON=/opt/venv/bin/python`). A build made directly on a newer distribution only runs on that distribution's glibc or newer, and `check_compat.py` will say so.
 
-The project layout is documented in [CLAUDE.md](CLAUDE.md).
+Contributor notes are in [CLAUDE.md](CLAUDE.md) (the rules for every change); the project layout is in [docs/code-map.md](docs/code-map.md), the lessons learned in [docs/gotchas.md](docs/gotchas.md) and the history in [docs/changelog.md](docs/changelog.md).
 
 ## Acknowledgements
 
