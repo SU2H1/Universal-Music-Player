@@ -2565,6 +2565,21 @@ artist: "<title> music video"), so YouTube finds the song's video rather than au
 is in the core's `tagedit::music_video_query()` (its unit tests and the GUI test's recorded addresses follow); the
 words are the same English ones whatever the app's language, as YouTube's own titles use them.
 
+### 1ag. A long page title is no longer cut off under the buttons
+
+"genre is clipping" (2026-12-04, with a screenshot). A genre page whose name is a long field of several genres
+("Country Pop, Dance, Dance-Pop, Electro House, Electronic, Electropop, Folk Pop, House, Pop, Progressive H…", 15
+songs, opened with the sidebar's search holding "tyler") draws its big title across the whole width, so it runs
+under Play, Shuffle and "…" and is cut off mid-word. The title of every page with buttons beside it (genre, artist,
+composer, year, album, playlist and tab pages) must end before the buttons: it is cut with "…" at the space left,
+and the whole name is shown as a tooltip on hover (our reading; a title that wraps to a second line is the other
+way, to settle with the user if they prefer it). The buttons keep their place and size, also at 1024 × 768 and in
+Japanese. Test: a genre page with the name above at 1024 × 768, the title's rect left of the Play button's.
+
+To settle while building: why the page is named after the whole field at all, since 1d splits a field of several
+genres ("Country Pop", "Dance"… each its own genre); the page may come from a path 1d does not cover (a link, the
+search, a saved page in the back history), which would then be fixed too.
+
 ### 2. Search finds artists, their albums, the songs they are featured on, and parts of titles
 
 "When you use the search bar (as an example the weekend), it only shows the song that has the word the weekend
