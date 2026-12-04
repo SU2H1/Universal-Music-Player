@@ -68,7 +68,7 @@ day), L (several days), XL (a project of its own).
 | 13i | 1ai The lyrics start at the top for every new song (the scroll position is not kept across songs) | S | |
 | 13j | 1aj The turning jacket ignores the pointer while another window is open over it | S | |
 | 13k | 1ak Download synced lyrics with other names than the tags (editable title and artist, search again) | M | |
-| 13l | 1al A song without lyrics still opens the lyrics half, with Get lyrics in its centre (changes 1v) | S–M | 1v |
+| 13l | 1al A song without lyrics opens the lyrics half on the Lyrics button (closed by default, as now), with Get lyrics in its centre | S–M | 1v |
 | 14 | 1n Merge into… narrows its list while typing (done for 2.6, Rust app only) | S | |
 | 15 | 1o Rename and merge artists, albums and composers like genres | L | 1n, 1d |
 | 16 | 1h Removing songs from Up Next (×, several, Clear) | M | |
