@@ -2046,6 +2046,35 @@ impl Player {
         self.scanner.download_lyrics_now(paths);
     }
 
+    /// Mark as Instrumental in a song's menu (2.6, 1m): LRCGET's mark `[au: instrumental]`
+    /// saved as lyrics are (an .lrc next to the song, or inside it, per Settings → Lyrics),
+    /// so Now Playing keeps its centred cover and no lookup asks for its lyrics again.  A song
+    /// that has lyrics is never marked (they are never replaced or deleted); it says so.
+    pub fn mark_instrumental(&mut self, path: &str) {
+        use realhires::lyrics::{read_lyrics_file, save_lyrics, Lyrics, Status};
+        let title = tr!("Mark as Instrumental").to_string();
+        match read_lyrics_file(path).map(|(kind, _, _)| kind) {
+            Some(Status::Instrumental) => {
+                self.scanner.info = Some((title, tr!("This song is already marked instrumental.").to_string()));
+                return;
+            }
+            Some(_) => {
+                self.scanner.info =
+                    Some((title, tr!("This song has lyrics, so it was not marked instrumental; its lyrics stay as they are.").to_string()));
+                return;
+            }
+            None => {}
+        }
+        let mut cfg = self.scanner.cfg.clone();
+        cfg.lyrics_instrumental = true;
+        let o = save_lyrics(path, &Lyrics { instrumental: true, ..Default::default() }, &cfg, None, false);
+        if o.saved() {
+            self.scanner.lyrics_saved(path);
+        } else {
+            self.scanner.info = Some((title, tr_text(&o.message)));
+        }
+    }
+
     /// Where the lookup of a song's lyrics stands, as the Download synced lyrics window
     /// (opened by Get lyrics) knows it (2.6, 1al): LRCLIB is being asked, it had none, it
     /// ended otherwise without lyrics (its sentence, in the language in use), or nothing

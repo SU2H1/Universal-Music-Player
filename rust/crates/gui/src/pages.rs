@@ -877,6 +877,11 @@ impl Player {
             self.get_lyrics(vec![path.to_string()]);
             ui.close();
         }
+        // 2.6 (1m): LRCGET's instrumental mark, by hand
+        if ui.button(tr!("Mark as Instrumental")).clicked() {
+            self.mark_instrumental(path);
+            ui.close();
+        }
         self.music_video_item(ui, path); // 2.6 (1q): a YouTube search in the browser
         if ui.add_enabled(self.edit_info.is_none(), egui::Button::new(tr!("Properties…"))).clicked() {
             self.edit_song_info(path);

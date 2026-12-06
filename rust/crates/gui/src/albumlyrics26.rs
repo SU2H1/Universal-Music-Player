@@ -1,6 +1,7 @@
 //! 2.6 item 1r in the egui player (the test; Rust app only), headlessly in a 1024 x 768
 //! window like the CI runners' screens: Get lyrics… in an album's menu (its card's right
 //! click and the album page's "…") opens Download synced lyrics for every song of the album.
+//! 2.6 item 1m: Mark as Instrumental in a song's menu saves LRCGET's mark, never over lyrics.
 
 use egui::{pos2, vec2, Event, PointerButton, Pos2, Rect};
 use realhires::settings::Settings;
@@ -10,6 +11,7 @@ use std::process::Command;
 use std::time::{Duration, Instant};
 
 use crate::player::{Page, Player};
+use realhires::tr;
 
 const W: f32 = 1024.0;
 const H: f32 = 768.0;
@@ -168,5 +170,71 @@ fn album_lyrics_26_get_lyrics_in_the_album_menu() {
     }
     drop(p);
     std::env::remove_var(realhires::lyrics::INTERVAL_ENV);
+    let _ = std::fs::remove_dir_all(&tmp);
+}
+
+/// Right-clicks the song `title` in the page's list and clicks `item` in its menu.
+fn song_menu_item(ctx: &egui::Context, p: &mut Player, title: &str, item: &str) {
+    let texts = settle(ctx, p);
+    let row = texts.iter().rev().find(|(t, r)| t == title && r.left() > 200.0).map(|(_, r)| r.center()).expect("the song's row");
+    get_item(ctx, p, row, item);
+}
+
+fn get_item(ctx: &egui::Context, p: &mut Player, at: Pos2, item: &str) {
+    run(ctx, p, vec![Event::PointerMoved(at)]);
+    run(ctx, p, vec![Event::PointerButton { pos: at, button: PointerButton::Secondary, pressed: true, modifiers: Default::default() }]);
+    run(ctx, p, vec![Event::PointerButton { pos: at, button: PointerButton::Secondary, pressed: false, modifiers: Default::default() }]);
+    let texts = settle(ctx, p);
+    let at = texts.iter().rev().find(|(t, _)| t == item).map(|(_, r)| r.center());
+    let at = at.unwrap_or_else(|| panic!("no {item} in the menu: {:?}", texts.iter().map(|t| &t.0).collect::<Vec<_>>()));
+    click(ctx, p, at);
+}
+
+#[test]
+fn instrumental_26_mark_a_song_by_hand() {
+    let _env = crate::TEST_ENV.lock().unwrap_or_else(|e| e.into_inner());
+    i18n::set_thread_language("en");
+    let tmp = std::env::temp_dir().join(format!("rhr-instrumental26-{}", std::process::id()));
+    isolate(&tmp);
+    let music = tmp.join("Music");
+    let songs: Vec<String> = TITLES.iter().enumerate().map(|(n, t)| song(&music, n, t)).collect();
+    // "Second" has plain lyrics already
+    let txt = realhires::lyrics::sidecar(&songs[1], ".txt");
+    std::fs::write(&txt, "Words of the second song\n").unwrap();
+    let mut cfg = Settings::default();
+    cfg.library_folders = vec![music.to_string_lossy().into_owned()];
+    cfg.analyse_moods = false;
+    realhires::settings::save(&cfg, None).unwrap();
+    let ctx = egui::Context::default();
+    let mut p = Player::new(&ctx, cfg, vec![]);
+    let t0 = Instant::now();
+    while !(p.lib.tracks.len() == songs.len() && !p.library_updating()) {
+        assert!(t0.elapsed() < Duration::from_secs(90), "timed out waiting for the library");
+        run(&ctx, &mut p, vec![]);
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    let key = p.lib.albums.iter().find(|a| a.title == "In Order").map(|a| a.key.clone()).unwrap();
+    p.go(Page::Album(key));
+    let lrc = realhires::lyrics::sidecar(&songs[0], ".lrc");
+    let gen = p.scanner.lyrics_gen;
+    song_menu_item(&ctx, &mut p, "First", "Mark as Instrumental");
+    assert_eq!(std::fs::read_to_string(&lrc).unwrap(), format!("{}\n", realhires::lyrics::INSTRUMENTAL_LRC), "LRCGET's mark");
+    assert!(p.scanner.lyrics_gen > gen, "the lyrics are read again");
+    assert!(p.scanner.info.is_none(), "{:?}", p.scanner.info);
+    assert_eq!(realhires::lyrics::read_lyrics_file(&songs[0]).map(|x| x.0), Some(realhires::lyrics::Status::Instrumental));
+    // again: it says so and changes nothing
+    song_menu_item(&ctx, &mut p, "First", "Mark as Instrumental");
+    assert_eq!(p.scanner.info.take().map(|i| i.1), Some("This song is already marked instrumental.".to_string()));
+    // a song with lyrics is never marked: its .txt stays, no .lrc appears
+    song_menu_item(&ctx, &mut p, "Second", "Mark as Instrumental");
+    let said = p.scanner.info.take().map(|i| i.1).unwrap_or_default();
+    assert!(said.starts_with("This song has lyrics, so it was not marked instrumental"), "{said}");
+    assert_eq!(std::fs::read_to_string(&txt).unwrap(), "Words of the second song\n");
+    assert!(!std::path::Path::new(&realhires::lyrics::sidecar(&songs[1], ".lrc")).exists());
+    // Japanese
+    i18n::set_thread_language("日本語");
+    assert_eq!(tr!("Mark as Instrumental"), "インストゥルメンタルとして印を付ける");
+    i18n::set_thread_language("en");
+    drop(p);
     let _ = std::fs::remove_dir_all(&tmp);
 }
