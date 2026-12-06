@@ -115,9 +115,100 @@ pub fn matches(typed: &str, fields: &[&str]) -> bool {
     Query::new(typed).matches(fields)
 }
 
+/// How closely a name matches what was typed (2.6, 2b), best first: the name is what was
+/// typed (folded, so case, accents and punctuation do not count: "r&b" is "R&B"), it starts
+/// with it, it holds it as whole words, or it only holds the words somewhere.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum Closeness {
+    Equal,
+    Starts,
+    Words,
+    Contains,
+}
+
+impl Query {
+    /// The closest of these names (a group's name and its translation, an album's title and
+    /// artist…) to what was typed; `Contains` for none or nothing typed.
+    pub fn closeness(&self, names: &[&str]) -> Closeness {
+        if self.words.is_empty() {
+            return Closeness::Contains;
+        }
+        let typed = self.words.join(" ");
+        let padded = format!(" {typed} ");
+        // "R & B" folds to "r b" and "R&B" to "rb": the same name, so spaces do not count here
+        let joined: String = self.words.concat();
+        names
+            .iter()
+            .map(|n| {
+                let f = fold(n);
+                let solid: String = f.split(' ').collect();
+                if solid == joined {
+                    Closeness::Equal
+                } else if solid.starts_with(&joined) {
+                    Closeness::Starts
+                } else if format!(" {f} ").contains(&padded) {
+                    Closeness::Words
+                } else {
+                    Closeness::Contains
+                }
+            })
+            .min()
+            .unwrap_or(Closeness::Contains)
+    }
+}
+
+/// `items` ordered closest match first (2.6, 2b: the Search page's Artists, Albums and
+/// Genres): by `Query::closeness()` of their names, then the one with more songs, then by
+/// the first name (folded), then as they came.  `key` gives an item's names and songs.
+pub fn closest_first<T>(q: &Query, items: &mut [T], key: impl Fn(&T) -> (Vec<String>, usize)) {
+    items.sort_by_cached_key(|item| {
+        let (names, songs) = key(item);
+        let refs: Vec<&str> = names.iter().map(String::as_str).collect();
+        (q.closeness(&refs), std::cmp::Reverse(songs), names.first().map(|n| fold(n)).unwrap_or_default())
+    });
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// 2.6 (2b): "R&B" lists the genre R&B before the genres that only hold it.
+    #[test]
+    fn closest_match_first_by_the_rule_of_2b() {
+        let q = Query::new("R&B");
+        assert_eq!(q.closeness(&["R&B"]), Closeness::Equal);
+        assert_eq!(q.closeness(&["r & b"]), Closeness::Equal);
+        assert_eq!(q.closeness(&["R&B/Soul"]), Closeness::Starts);
+        assert_eq!(q.closeness(&["Contemporary R&B"]), Closeness::Words);
+        assert_eq!(q.closeness(&["Alternative R&B Pop"]), Closeness::Words);
+        assert_eq!(q.closeness(&["Herbs"]), Closeness::Contains);
+        assert_eq!(q.closeness(&["Herbs", "R&B"]), Closeness::Equal, "the closest of the names");
+        assert_eq!(Query::new("").closeness(&["R&B"]), Closeness::Contains);
+        // (name, songs), as the Genres page lists them
+        let mut genres = vec![
+            ("Alternative R&B", 40),
+            ("Contemporary R&B", 3),
+            ("R&B/Soul", 2),
+            ("R&B", 1),
+            ("Herbs", 90),
+            ("Classic R&B", 3),
+        ];
+        closest_first(&q, &mut genres, |(n, c)| (vec![n.to_string()], *c));
+        let order: Vec<&str> = genres.iter().map(|g| g.0).collect();
+        assert_eq!(order, ["R&B", "R&B/Soul", "Alternative R&B", "Classic R&B", "Contemporary R&B", "Herbs"]);
+        // artists: "The Weeknd" before the names that only hold it; words in another order match
+        // but count as holding them
+        let q = Query::new("the weeknd");
+        let mut artists = vec![("Daft Punk & The Weeknd", 5), ("The Weeknd", 1), ("The Weeknd Tribute Band", 9)];
+        closest_first(&q, &mut artists, |(n, c)| (vec![n.to_string()], *c));
+        assert_eq!(artists.iter().map(|a| a.0).collect::<Vec<_>>(), ["The Weeknd", "The Weeknd Tribute Band", "Daft Punk & The Weeknd"]);
+        assert_eq!(Query::new("weeknd the").closeness(&["The Weeknd"]), Closeness::Contains);
+        // albums by their title or artist: the album named as typed first
+        let q = Query::new("starboy");
+        let mut albums = vec![(vec!["Starboy Remixes", "Various"], 12), (vec!["Hits", "Starboy Band"], 30), (vec!["Starboy", "The Weeknd"], 18)];
+        closest_first(&q, &mut albums, |(n, c)| (n.iter().map(|s| s.to_string()).collect(), *c));
+        assert_eq!(albums.iter().map(|a| a.0[0]).collect::<Vec<_>>(), ["Starboy", "Hits", "Starboy Remixes"]);
+    }
 
     #[test]
     fn folding_drops_case_accents_punctuation_and_extra_spaces() {
