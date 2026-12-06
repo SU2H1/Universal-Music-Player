@@ -515,6 +515,15 @@ pub enum NpMode {
     Halves,
 }
 
+/// Where the lookup of a song's lyrics stands (2.6, 1al; `Player::lyrics_lookup()`).
+#[derive(Clone, Debug, PartialEq)]
+pub enum LyricsLookup {
+    None,
+    Looking,
+    NotFound,
+    Other(String),
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub enum ShownLyrics {
     Synced(Vec<(u32, String)>),
@@ -723,6 +732,9 @@ pub struct Player {
     pub show_up_next: bool,
     /// Now Playing without its lyrics column (the Lyrics button on that page, 2.1)
     pub lyrics_hidden: bool,
+    /// The song without lyrics whose empty lyrics half (with Get lyrics) the user opened with
+    /// the Lyrics button (2.6, 1al); every other song without lyrics shows 1v's centred cover
+    pub lyrics_opened: Option<String>,
     /// Now Playing's right half: Lyrics, Up Next or Details (for the session)
     pub np_tab: NpTab,
     /// Now Playing's Lyrics only (2.3): no cover, the lyrics fill the page (for the session)
@@ -976,6 +988,7 @@ impl Player {
             lyrics: None,
             show_up_next: false,
             lyrics_hidden: false,
+            lyrics_opened: None,
             np_tab: NpTab::Lyrics,
             lyrics_wide: false,
             np_songs: false,
@@ -2012,6 +2025,24 @@ impl Player {
         self.scanner.download_lyrics_now(paths);
     }
 
+    /// Where the lookup of a song's lyrics stands, as the Download synced lyrics window
+    /// (opened by Get lyrics) knows it (2.6, 1al): LRCLIB is being asked, it had none, it
+    /// ended otherwise without lyrics (its sentence, in the language in use), or nothing
+    /// was asked (or the window was closed).
+    pub fn lyrics_lookup(&self, path: &str) -> LyricsLookup {
+        use realhires::lyrics::Status;
+        let Some(w) = self.scanner.lyrics_win.as_ref() else { return LyricsLookup::None };
+        match w.outcomes.iter().rev().find(|o| o.path == path) {
+            Some(o) if o.status == Status::NotFound => LyricsLookup::NotFound,
+            Some(o) if matches!(o.status, Status::NoTags | Status::Failed | Status::PlainOnly) => {
+                LyricsLookup::Other(tr_text(&o.message))
+            }
+            Some(_) => LyricsLookup::None,
+            None if w.running && w.todo.iter().any(|p| p == path) => LyricsLookup::Looking,
+            None => LyricsLookup::None,
+        }
+    }
+
     /// Now Playing's Details for the song playing: the comment tag (read by ffprobe in a
     /// thread) and the saved Quality check verdict, read again when the song changes.
     pub fn details_extra(&mut self, path: &str) -> (String, Option<(String, String)>) {
@@ -3008,7 +3039,7 @@ impl Player {
                 if icons::button(ui, Icon::UpNext, 28.0, self.show_up_next, true, tr!("Up Next")).clicked() {
                     self.show_up_next = !self.show_up_next;
                 }
-                let lyrics_on = self.page == Page::NowPlaying && !self.lyrics_hidden && self.np_tab == NpTab::Lyrics;
+                let lyrics_on = self.page == Page::NowPlaying && self.np_switch_value() == Some(NpTab::Lyrics);
                 if icons::button(ui, Icon::Lyrics, 28.0, lyrics_on, true, tr!("Lyrics")).clicked() {
                     self.lyrics_button();
                 }
@@ -3045,14 +3076,12 @@ impl Player {
     pub fn lyrics_button(&mut self) {
         if self.page == Page::NowPlaying {
             if self.np_tab != NpTab::Lyrics {
-                self.np_tab = NpTab::Lyrics;
-                self.lyrics_hidden = false;
+                self.show_np_lyrics();
             } else {
-                self.lyrics_hidden = !self.lyrics_hidden;
+                self.toggle_np_lyrics();
             }
         } else {
-            self.lyrics_hidden = false;
-            self.np_tab = NpTab::Lyrics;
+            self.show_np_lyrics();
             self.go(Page::NowPlaying);
         }
     }
@@ -3062,17 +3091,44 @@ impl Player {
     /// does; Up Next and Details always show their view.
     pub fn set_np_tab(&mut self, tab: NpTab) {
         if tab == NpTab::Lyrics && self.np_tab == NpTab::Lyrics && self.page == Page::NowPlaying {
-            self.lyrics_hidden = !self.lyrics_hidden;
+            self.toggle_np_lyrics();
+        } else if tab == NpTab::Lyrics {
+            self.show_np_lyrics();
         } else {
             self.np_tab = tab;
             self.lyrics_hidden = false;
         }
     }
 
+    /// The Lyrics view, asked for: the lyrics shown, and for a song without lyrics its lyrics
+    /// half with Get lyrics opened (2.6, 1al).
+    fn show_np_lyrics(&mut self) {
+        self.np_tab = NpTab::Lyrics;
+        self.lyrics_hidden = false;
+        self.lyrics_opened = self.now.as_ref().map(|n| n.path.clone());
+    }
+
+    /// The Lyrics view chosen again: the lyrics hidden or shown (2.6, 1j); for a song without
+    /// lyrics its empty lyrics half closed or opened instead (1al), so the cover is in the
+    /// middle with Get lyrics under it, or on its side with Get lyrics in the lyrics half.
+    fn toggle_np_lyrics(&mut self) {
+        let path = self.now.as_ref().map(|n| n.path.clone());
+        if path.is_some() && self.lyrics_of_now().is_none() {
+            if !self.lyrics_hidden && self.lyrics_opened == path {
+                self.lyrics_opened = None;
+            } else {
+                self.lyrics_hidden = false;
+                self.lyrics_opened = path;
+            }
+        } else {
+            self.lyrics_hidden = !self.lyrics_hidden;
+        }
+    }
+
     /// The segment Now Playing's switch draws chosen: Lyrics only while the lyrics are shown
-    /// (2.6, 1j).
-    pub fn np_switch_value(&self) -> Option<NpTab> {
-        if self.lyrics_hidden {
+    /// (2.6, 1j), so not for a song without lyrics whose lyrics half is closed (1al).
+    pub fn np_switch_value(&mut self) -> Option<NpTab> {
+        if self.lyrics_hidden || self.np_mode() == NpMode::NoLyrics {
             None
         } else {
             Some(self.np_tab)
@@ -3090,7 +3146,12 @@ impl Player {
         if self.np_tab == NpTab::Lyrics {
             match self.lyrics_of_now() {
                 Some(ShownLyrics::Instrumental) => return NpMode::Instrumental,
-                None => return NpMode::NoLyrics, // 2.6 (1v): the cover in the middle, Get lyrics under it
+                // 2.6 (1v): the cover in the middle, Get lyrics under it; 1al: the halves, with Get
+                // lyrics in the lyrics half, once the Lyrics button opened them for this song
+                None if self.lyrics_opened.as_ref().is_some_and(|p| self.now.as_ref().is_some_and(|n| n.path == *p)) => {
+                    return NpMode::Halves
+                }
+                None => return NpMode::NoLyrics,
                 Some(_) if self.lyrics_wide => return NpMode::Wide,
                 _ => {}
             }

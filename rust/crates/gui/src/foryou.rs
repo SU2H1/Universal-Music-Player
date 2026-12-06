@@ -489,8 +489,12 @@ mod tests {
         assert_eq!(p.now.as_ref().map(|n| n.path.clone()), Some(fav[0].clone()));
         assert_eq!(p.queue_name, "Favourites Mix");
         run_until(&ctx, &mut p, "a second of the first song", |p| p.engine.position().unwrap_or(0.0) >= 1.3);
+        // (paused: the songs are 3 seconds long, and on a slow runner the first one ended and the
+        // next began by themselves before Next, so Next went on to the third song)
+        p.engine.pause();
         let (before, gen, logged) = (p.foryou_mixes(), p.history_gen, p.history.as_ref().unwrap().plays(0.0, None).len());
         p.next();
+        p.engine.pause();
         run_until(&ctx, &mut p, "the play in the history", |p| p.history_gen > gen);
         assert_eq!(p.history.as_ref().unwrap().plays(0.0, None).len(), logged + 1);
         assert_eq!(p.now.as_ref().map(|n| n.path.clone()), Some(fav[1].clone()));

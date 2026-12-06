@@ -53,6 +53,10 @@ mod search26;
 mod search2ab26;
 #[cfg(test)]
 mod loglinks26;
+#[cfg(test)]
+mod nolyrics26;
+#[cfg(test)]
+mod qcdetails26;
 mod style;
 mod tabs;
 mod tagtools;

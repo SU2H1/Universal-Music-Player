@@ -73,6 +73,33 @@ pub enum Col {
 /// 2.6 (1y): how long the sidebar shows the scan's lyrics summary after it ends.
 pub const LYRICS_SUMMARY: std::time::Duration = std::time::Duration::from_secs(4);
 
+/// 2.6 (1ao): the lines of the Details text the dashboard always has room for; the rest
+/// scrolls under the buttons.
+pub const DETAILS_MIN_LINES: f32 = 3.0;
+
+/// The inner margin of the Quality Check dashboard's rounded panel.
+const DASHBOARD_PAD: i8 = 14;
+
+/// The gap between the columns of the dashboard's facts.
+const FACT_GAP: f32 = 10.0;
+
+/// How many facts (label and value) one row of the dashboard's grid holds: three where every
+/// column's widest fits the room, else two (2.6, 1ao).
+fn facts_per_row(ui: &Ui, facts: &[(&'static str, String)]) -> usize {
+    let font = look::text(12.5);
+    let width = |s: &str| ui.ctx().fonts_mut(|f| f.layout_no_wrap(s.to_string(), font.clone(), Color32::WHITE).size().x);
+    let widths: Vec<f32> = facts.iter().map(|(k, v)| width(&i18n::tr(k)) + FACT_GAP + width(v)).collect();
+    let need = |n: usize| -> f32 {
+        let cols: f32 = (0..n).map(|c| widths.iter().skip(c).step_by(n).fold(0.0f32, |a, b| a.max(*b))).sum();
+        cols + FACT_GAP * (n - 1) as f32
+    };
+    if need(3) + 8.0 <= ui.available_width() {
+        3
+    } else {
+        2
+    }
+}
+
 /// The scan's lyrics download as the player's sidebar shows it (2.6, 1y): the text, the
 /// share done for the thin bar (None: no bar) and whether × can stop it.
 #[derive(Clone, Debug, PartialEq)]
@@ -267,6 +294,11 @@ pub struct App {
     find_focus: bool,
     // dashboard
     pub tab: PlotTab,
+    /// Where the Details text was shown, its scrolled room (for the tests; 2.6, 1ao).
+    pub details_rect: Option<egui::Rect>,
+    /// The dashboard's height without its panel's margins: the badge, facts and buttons plus
+    /// `DETAILS_MIN_LINES` lines of Details, as last drawn (2.6, 1ao).
+    dashboard_need: Option<f32>,
     /// the Lyrics tab's text for a path, read again when lyrics are saved
     lyrics_shown: Option<(Option<String>, egui::text::LayoutJob)>,
     /// the text colour the Lyrics tab was laid out in (the theme can change)
@@ -379,6 +411,8 @@ impl App {
             find_index: None,
             find_focus: false,
             tab: PlotTab::Spectrogram,
+            details_rect: None,
+            dashboard_need: None,
             lyrics_shown: None,
             lyrics_look: None,
             spectro: SpectroTexture::default(),
@@ -2045,11 +2079,14 @@ impl App {
                     self.find_bar(ui, &pal);
                 }
             });
+        // 2.6 (1ao): never lower than the badge, facts and buttons plus a few lines of Details
+        let margin = Margin { left: 28, right: 28, top: 8, bottom: 18 };
+        let need = self.dashboard_need.map_or(0.0, |h| h + margin.sum().y);
         egui::Panel::bottom("qc-dashboard")
             .resizable(true)
-            .default_size(285.0)
-            .min_size(190.0)
-            .frame(Frame::new().fill(pal.bg).inner_margin(Margin { left: 28, right: 28, top: 8, bottom: 18 }))
+            .default_size(285.0f32.max(need))
+            .min_size(190.0f32.max(need))
+            .frame(Frame::new().fill(pal.bg).inner_margin(margin))
             .show_separator_line(false)
             .show(ui, |ui| self.dashboard(ui, &pal));
         egui::CentralPanel::default()
@@ -2876,7 +2913,7 @@ impl App {
     fn dashboard(&mut self, ui: &mut Ui, pal: &Palette) {
         let cur = self.current.clone();
         let r = cur.as_ref().and_then(|p| self.results.get(p)).cloned();
-        Frame::new().fill(pal.lcd).corner_radius(12).inner_margin(Margin::same(14)).show(ui, |ui| {
+        Frame::new().fill(pal.lcd).corner_radius(12).inner_margin(Margin::same(DASHBOARD_PAD)).show(ui, |ui| {
             ui.set_min_size(ui.available_size());
             egui::Panel::left("qc-info")
                 .resizable(true)
@@ -2892,6 +2929,7 @@ impl App {
     }
 
     fn dashboard_info(&mut self, ui: &mut Ui, pal: &Palette, r: Option<&FileResult>, cur: Option<&str>) {
+        let top = ui.max_rect().top();
         ui.horizontal(|ui| {
             let (text, color) = match (r, cur) {
                 (Some(r), _) => (verdict_label(r.verdict).to_string(), pal.verdict(r.verdict)),
@@ -2929,12 +2967,14 @@ impl App {
             ui.add(egui::Label::new(RichText::new(why).font(look::text(14.0)).color(pal.text)).wrap());
             ui.add_space(8.0);
         }
-        egui::Grid::new("facts").num_columns(4).spacing([10.0, 3.0]).show(ui, |ui| {
-            let facts = self.facts(r);
+        // 2.6 (1ao): three facts a row where they fit, so the Details keep more of the room
+        let facts = self.facts(r);
+        let per_row = facts_per_row(ui, &facts);
+        egui::Grid::new(("facts", per_row)).num_columns(per_row * 2).spacing([FACT_GAP, 3.0]).show(ui, |ui| {
             for (i, (k, v)) in facts.iter().enumerate() {
                 ui.label(RichText::new(i18n::tr(k)).font(look::text(12.5)).color(pal.secondary));
                 ui.label(RichText::new(v).font(look::text(12.5)).color(pal.text));
-                if i % 2 == 1 {
+                if i % per_row == per_row - 1 {
                     ui.end_row();
                 }
             }
@@ -2967,9 +3007,25 @@ impl App {
         ui.add_space(10.0);
         ui.label(heading_text(tr!("Details"), pal));
         ui.add_space(2.0);
-        egui::ScrollArea::vertical().id_salt("details").auto_shrink([false, false]).show(ui, |ui| {
-            let text = self.details(r, cur);
-            ui.add(egui::Label::new(RichText::new(text).font(look::text(13.0)).color(pal.text)).wrap());
+        // 2.6 (1ao): the details scroll on their own under the buttons, which stay put. They
+        // always have room for a few lines (the dashboard grows to give it; it was 8 px high at
+        // 1024 x 768), and a solid scroll bar shows whenever the text is longer than its room
+        // (egui's floating one stayed invisible until the pointer was over the text).
+        let font = look::text(13.0);
+        let room = ui.ctx().fonts_mut(|f| f.row_height(&font)) * DETAILS_MIN_LINES;
+        let need = (ui.cursor().top() - top + room + 2.0 * DASHBOARD_PAD as f32).ceil();
+        if self.dashboard_need != Some(need) {
+            self.dashboard_need = Some(need);
+            ui.ctx().request_repaint(); // (the panel takes it in the next frame)
+        }
+        ui.scope(|ui| {
+            ui.spacing_mut().scroll = egui::style::ScrollStyle::solid();
+            let area = egui::ScrollArea::vertical().id_salt("details").auto_shrink([false, false]).min_scrolled_height(room);
+            let out = area.show(ui, |ui| {
+                let text = self.details(r, cur);
+                ui.add(egui::Label::new(RichText::new(text).font(font.clone()).color(pal.text)).wrap());
+            });
+            self.details_rect = Some(out.inner_rect);
         });
     }
 

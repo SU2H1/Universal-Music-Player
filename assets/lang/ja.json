@@ -1982,7 +1982,9 @@
   "Artist names that are never split": "分けないアーティスト名",
   "Names with a comma, & or / that are one artist, such as Tyler, the Creator. Fields of several artists are split at ', ', ' & ', ' x ' and ' / ', but never inside a name of this list; well-known names such as Earth, Wind & Fire are kept whole already. Letter case does not matter. On the command line, separate several names with ';'.": "コンマ、&、/ を含んでいても一人のアーティストである名前です（Tyler, the Creator など）。複数のアーティストが入ったフィールドは「, 」「 & 」「 x 」「 / 」で分けられますが、このリストの名前の中では分けません。Earth, Wind & Fire のようによく知られた名前は、はじめから分けずに扱います。大文字と小文字は区別しません。コマンドラインでは、複数の名前を「;」で区切ります。",
   "No name yet.": "まだ名前がありません。",
-  "Artist name": "アーティスト名"
+  "Artist name": "アーティスト名",
+  "LRCLIB has no lyrics for this song.": "LRCLIBにはこの曲の歌詞がありません。",
+  "Looking for lyrics…": "歌詞を検索中…"
  },
  "patterns": {
   "How many files are analysed at the same time. 0 uses one job per CPU core ({n} on this computer), which is the fastest setting: more jobs than cores do not scan faster, they only use more memory. Up to 512 are allowed. (Python on Windows limits one process pool to 61 workers; Real-Hi-Res uses several pools to go beyond that.)": "同時に解析するファイルの数です。0はCPUコア1つにつき1ジョブ（このコンピュータでは{n}）で、最も速い設定です。コアより多いジョブにしても速くはならず、メモリを多く使うだけです。最大512まで設定できます。（WindowsのPythonは1つのプロセスプールを61ワーカーに制限しますが、Real-Hi-Resは複数のプールを使ってそれを超えます。）",

@@ -15,7 +15,7 @@ use realhires::{n_, tr};
 use crate::icons::{self, Icon};
 use crate::pagesearch::of_count;
 use crate::look::{self, Palette};
-use crate::player::{cell_text, cover, fmt_time, NpHits, NpTab, Page, Player, ShownLyrics, SongCol};
+use crate::player::{cell_text, cover, fmt_time, LyricsLookup, NpHits, NpTab, Page, Player, ShownLyrics, SongCol};
 
 /// One line of text, cut with "…" to `width`.
 pub fn elided(ui: &Ui, text: &str, font: FontId, color: Color32, width: f32) -> Arc<Galley> {
@@ -1911,13 +1911,24 @@ impl Player {
     /// current line").  `wide` (Lyrics only, 2.3): centred across the page, 4 px larger.
     fn np_lyrics(&mut self, ui: &mut Ui, pal: &Palette, path: &str, lyrics: Option<ShownLyrics>, wide: bool) {
         let Some(lyrics) = lyrics else {
-            ui.add_space(ui.available_height() * 0.3);
+            // 2.6 (1al): the lyrics half of a song without lyrics, opened with the Lyrics
+            // button: a line and Get lyrics in its centre; while LRCLIB is asked the button
+            // says so, found lyrics take its place, and when none were found the line says so
+            // and the button stays for another try
+            let (line, looking) = match self.lyrics_lookup(path) {
+                LyricsLookup::Looking => (tr!("No lyrics for this song.").to_string(), true),
+                LyricsLookup::NotFound => (tr!("LRCLIB has no lyrics for this song.").to_string(), false),
+                LyricsLookup::Other(message) => (message, false),
+                LyricsLookup::None => (tr!("No lyrics for this song.").to_string(), false),
+            };
+            ui.add_space(((ui.available_height() - 66.0) / 2.0).max(0.0));
             ui.vertical_centered(|ui| {
-                ui.label(RichText::new(tr!("No lyrics for this song.")).color(pal.secondary));
-                ui.add_space(8.0);
-                let r = pill(ui, pal, Icon::Lyrics, tr!("Get lyrics"));
+                ui.add(egui::Label::new(RichText::new(line).color(pal.secondary)).wrap());
+                ui.add_space(12.0);
+                let label = if looking { tr!("Looking for lyrics…") } else { tr!("Get lyrics") };
+                let r = pill_widget(ui, pal, Some(Icon::Lyrics), label, true, !looking, true);
                 self.np_hits.get_lyrics = Some(r.rect);
-                if r.clicked() {
+                if r.clicked() && !looking {
                     self.get_lyrics(vec![path.to_string()]);
                 }
             });
