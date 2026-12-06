@@ -47,6 +47,8 @@ pub enum Kind {
     Multi,
     /// a list of folders (2.0: the library folders)
     Paths,
+    /// a list of names the user types (2.6, 1ae: the artist names never split)
+    Names,
 }
 
 /// A setting's value, independent of its Rust type.
@@ -234,6 +236,12 @@ settings! {
            when its file changes. The labels are a guess from the sound, not a fact about the song."), Bool, None,
         None, NUMS;
 
+    // 2.6 (1ae): names kept whole by `musiclib::split_artists()`, as `COMMON_ARTISTS` are
+    artist_whole_names: Vec<String> = vec![], "Library", "Artist names that are never split",
+        s("Names with a comma, & or / that are one artist, such as Tyler, the Creator. Fields of several artists \
+           are split at ', ', ' & ', ' x ' and ' / ', but never inside a name of this list; well-known names \
+           such as Earth, Wind & Fire are kept whole already. Letter case does not matter. On the command line, \
+           separate several names with ';'."), Names, None, None, NUMS;
     musicbrainz_auto: bool = false, "Library", "Add song information from MusicBrainz automatically",
         s("When new songs come into the library, look those that miss some information (artist, album, album \
            artist, release date, track number or genre) up on MusicBrainz and fill in what is missing. Only a \
@@ -519,6 +527,19 @@ fn coerce(f: &FieldInfo, v: &Value) -> Option<SValue> {
             }
             return Some(SValue::List(out));
         }
+        Kind::Names => {
+            // one line each, single spaces, repeats (case ignored) once
+            let mut out: Vec<String> = vec![];
+            for item in v.as_array()? {
+                if let Some(name) = item.as_str() {
+                    let name = name.split_whitespace().collect::<Vec<_>>().join(" ");
+                    if !name.is_empty() && !out.iter().any(|o| crate::pyunicode::casefold(o) == crate::pyunicode::casefold(&name)) {
+                        out.push(name);
+                    }
+                }
+            }
+            return Some(SValue::List(out));
+        }
         Kind::Int => match v {
             Value::Int(i) => *i as f64,
             Value::Float(x) if x.is_finite() => x.trunc(),
@@ -620,6 +641,7 @@ impl Settings {
                 raw.split(',').map(str::trim).filter(|v| !v.is_empty()).map(|v| Value::Str(v.to_uppercase())).collect(),
             ),
             Kind::Bool => Value::Bool(["1", "true", "yes", "on"].contains(&raw.trim().to_lowercase().as_str())),
+            Kind::Names => Value::Array(raw.split(';').map(|v| Value::Str(v.to_string())).collect()),
             Kind::Paths => Value::Array(
                 raw.split(if cfg!(windows) { ';' } else { ':' })
                     .map(crate::pyunicode::strip)

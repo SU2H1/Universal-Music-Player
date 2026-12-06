@@ -913,11 +913,11 @@ pub const ALWAYS_SEPARATORS: [&str; 9] =
     [";", " feat. ", " feat ", " ft. ", " ft ", " featuring ", " (feat. ", " (ft. ", " (featuring "];
 pub const MAYBE_SEPARATORS: [&str; 4] = [", ", " & ", " x ", " / "];
 
-/// `text` cut at every separator of `seps` (the longest that matches at a place).
-fn split_on(text: &str, seps: &[&str]) -> Vec<String> {
+/// Where the parts of `text` cut at every separator of `seps` (the longest that matches at
+/// a place) are, as ranges of its characters.
+fn split_spans(chars: &[char], seps: &[&str]) -> Vec<(usize, usize)> {
     let mut seps: Vec<Vec<char>> = seps.iter().map(|s| s.chars().collect()).collect();
     seps.sort_by_key(|s| std::cmp::Reverse(s.len())); // stable, as Python's sorted()
-    let chars: Vec<char> = text.chars().collect();
     let (mut out, mut start, mut i, n) = (vec![], 0usize, 0usize, chars.len());
     'outer: while i < n {
         for sep in &seps {
@@ -925,7 +925,7 @@ fn split_on(text: &str, seps: &[&str]) -> Vec<String> {
             if i + m <= n
                 && chars[i..i + m].iter().zip(sep).all(|(c, x)| c == x || (c.is_ascii() && c.to_ascii_lowercase() == *x))
             {
-                out.push(chars[start..i].iter().collect());
+                out.push((start, i));
                 i += m;
                 start = i;
                 continue 'outer;
@@ -933,8 +933,14 @@ fn split_on(text: &str, seps: &[&str]) -> Vec<String> {
         }
         i += 1;
     }
-    out.push(chars[start..].iter().collect());
+    out.push((start, n));
     out
+}
+
+/// `text` cut at every separator of `seps` (the longest that matches at a place).
+fn split_on(text: &str, seps: &[&str]) -> Vec<String> {
+    let chars: Vec<char> = text.chars().collect();
+    split_spans(&chars, seps).into_iter().map(|(a, b)| chars[a..b].iter().collect()).collect()
 }
 
 fn clean_names(parts: Vec<String>) -> Vec<String> {
@@ -970,20 +976,152 @@ pub fn known_artists(tracks: &[Track]) -> std::collections::HashSet<String> {
     known
 }
 
-/// The artists of an artist field, in order and without repeats.
+// 2.6 (1ad, 1ae): names that are one artist although they hold ", ", " & ", " x " or " / "
+// are never split: the well-known ones below, the user's own list (Settings → Library →
+// Artist names that are never split, `set_whole_artist_names()`), and, inside a field of
+// several artists, a run of its parts that is the whole artist field of another song and
+// none of whose own parts is an artist on its own ("Tyler, the Creator & Kali Uchis" is
+// split only around "Tyler, the Creator").  That last case was the user's: one field
+// naming Tyler, the Creator with another artist of the library split every separator of
+// the field, so "Tyler" and "the Creator" became two artists.
+
+/// Well-known artists whose names hold a separator of `MAYBE_SEPARATORS`, never split.
+pub const COMMON_ARTISTS: [&str; 34] = [
+    "Tyler, the Creator",
+    "Earth, Wind & Fire",
+    "Crosby, Stills, Nash & Young",
+    "Crosby, Stills & Nash",
+    "Emerson, Lake & Palmer",
+    "Blood, Sweat & Tears",
+    "Simon & Garfunkel",
+    "Hall & Oates",
+    "Daryl Hall & John Oates",
+    "Mumford & Sons",
+    "Florence + the Machine",
+    "Marina & the Diamonds",
+    "Belle & Sebastian",
+    "Iron & Wine",
+    "Kool & the Gang",
+    "Sly & the Family Stone",
+    "Echo & the Bunnymen",
+    "Huey Lewis & the News",
+    "Tom Petty & the Heartbreakers",
+    "Bob Marley & the Wailers",
+    "Katrina & the Waves",
+    "Hootie & the Blowfish",
+    "Martha & the Vandellas",
+    "Smokey Robinson & the Miracles",
+    "Prince & the Revolution",
+    "Ike & Tina Turner",
+    "Sam & Dave",
+    "Brooks & Dunn",
+    "Big & Rich",
+    "Above & Beyond",
+    "Chase & Status",
+    "Angus & Julia Stone",
+    "Black Country, New Road",
+    "Now, Now",
+];
+
+/// An artist's name as names are compared: stripped, without case.
+fn artist_key(name: &str) -> String {
+    casefold(crate::pyunicode::strip(name))
+}
+
+/// The names never split (`artist_key()`s): `COMMON_ARTISTS` and the user's own list
+/// (empty until `set_whole_artist_names()` is called).
+static WHOLE_NAMES: std::sync::RwLock<Option<std::sync::Arc<std::collections::HashSet<String>>>> =
+    std::sync::RwLock::new(None);
+
+/// `COMMON_ARTISTS` and `extra` as `artist_key()`s.
+pub fn whole_name_set(extra: &[String]) -> std::collections::HashSet<String> {
+    COMMON_ARTISTS.iter().map(|n| artist_key(n)).chain(extra.iter().map(|n| artist_key(n))).filter(|k| !k.is_empty()).collect()
+}
+
+/// Sets the user's names that are never split (2.6, 1ae: the setting `artist_whole_names`),
+/// for every split of this process from now on; the app groups its library again after.
+pub fn set_whole_artist_names(names: &[String]) {
+    let set = std::sync::Arc::new(whole_name_set(names));
+    *WHOLE_NAMES.write().unwrap_or_else(|e| e.into_inner()) = Some(set);
+}
+
+/// The names never split now: `COMMON_ARTISTS` and the names last set.
+pub fn whole_artist_names() -> std::sync::Arc<std::collections::HashSet<String>> {
+    if let Some(set) = WHOLE_NAMES.read().unwrap_or_else(|e| e.into_inner()).as_ref() {
+        return set.clone();
+    }
+    let set = std::sync::Arc::new(whole_name_set(&[]));
+    *WHOLE_NAMES.write().unwrap_or_else(|e| e.into_inner()) = Some(set.clone());
+    set
+}
+
+/// The artists of an artist field, in order and without repeats, with the names that are
+/// never split now (`whole_artist_names()`).
 pub fn split_artists(name: &str, known: &std::collections::HashSet<String>) -> Vec<String> {
+    split_artists_with(name, known, &whole_artist_names())
+}
+
+/// The artists of an artist field, in order and without repeats: ';' and "feat." always
+/// separate them (`artist_pieces()`); a piece in `whole` stays whole; any other piece is cut
+/// at ", ", " & ", " x " and " / ", its parts joined again (longest run first) where they make
+/// a name of `whole`, or the field of another song none of whose parts is known on its own,
+/// and split only when one of what is left is a known artist (or a name of `whole`).
+pub fn split_artists_with(
+    name: &str,
+    known: &std::collections::HashSet<String>,
+    whole: &std::collections::HashSet<String>,
+) -> Vec<String> {
     let mut out: Vec<String> = vec![];
     let mut seen = std::collections::HashSet::new();
     for piece in artist_pieces(name) {
-        let parts = clean_names(split_on(&piece, &MAYBE_SEPARATORS));
-        let names = if parts.len() > 1 && parts.iter().any(|p| known.contains(&casefold(p))) { parts } else { vec![piece] };
-        for n in names {
+        for n in split_piece(&piece, known, whole) {
             if seen.insert(casefold(&n)) {
                 out.push(n);
             }
         }
     }
     out
+}
+
+/// The artists of one piece of an artist field (between ';' and "feat."), as
+/// `split_artists_with()` describes.
+fn split_piece(piece: &str, known: &std::collections::HashSet<String>, whole: &std::collections::HashSet<String>) -> Vec<String> {
+    if whole.contains(&artist_key(piece)) {
+        return vec![piece.to_string()];
+    }
+    let chars: Vec<char> = piece.chars().collect();
+    let parts = split_spans(&chars, &MAYBE_SEPARATORS);
+    let n = parts.len();
+    if n < 2 {
+        return vec![piece.to_string()];
+    }
+    let text = |i: usize, j: usize| -> String { chars[parts[i].0..parts[j - 1].1].iter().collect() };
+    let cleaned = |t: String| clean_names(vec![t]).pop();
+    let is_known = |t: &str| {
+        let k = casefold(t);
+        known.contains(&k) || whole.contains(&k)
+    };
+    let single_known: Vec<bool> = (0..n).map(|i| cleaned(text(i, i + 1)).is_some_and(|t| is_known(&t))).collect();
+    let joins = |i: usize, j: usize| -> bool {
+        if j - i == 1 {
+            return single_known[i];
+        }
+        if j - i >= n {
+            return false; // the whole piece: only a name of `whole`, checked above
+        }
+        let Some(t) = cleaned(text(i, j)) else { return false };
+        let k = casefold(&t);
+        whole.contains(&k) || (known.contains(&k) && !single_known[i..j].iter().any(|x| *x))
+    };
+    let mut runs = vec![];
+    join_runs(0, n, &joins, &mut runs);
+    let units: Vec<(String, bool)> =
+        runs.iter().filter_map(|&(i, j, k)| cleaned(text(i, j)).map(|t| (t, k))).collect();
+    if units.len() > 1 && units.iter().any(|(_, k)| *k) {
+        units.into_iter().map(|(t, _)| t).collect()
+    } else {
+        vec![piece.to_string()]
+    }
 }
 
 /// As `group_by()`, but a track may belong to several groups (once to each).
@@ -1487,6 +1625,72 @@ mod tests {
             .enumerate()
             .map(|(i, g)| Track { path: format!("/m/{i}.flac"), title: format!("Song {i}"), genre: g.to_string(), ..Default::default() })
             .collect()
+    }
+
+    fn artist_songs(artists: &[&str]) -> Vec<Track> {
+        artists
+            .iter()
+            .enumerate()
+            .map(|(i, a)| Track { path: format!("/m/a{i}.flac"), title: format!("Song {i}"), artist: a.to_string(), ..Default::default() })
+            .collect()
+    }
+
+    /// 2.6 (1ad, 1ae): names with a comma, & or / that are one artist stay whole.
+    #[test]
+    fn split_artists_keeps_whole_names_by_the_rule_of_1ad() {
+        let builtin = whole_name_set(&[]);
+        let split = |field: &str, lib: &[Track], whole: &std::collections::HashSet<String>| {
+            split_artists_with(field, &known_artists(lib), whole)
+        };
+        // the user's case: a field naming Tyler, the Creator with an artist of the library
+        // split at every separator, so "Tyler" and "the Creator" became two artists
+        let lib = artist_songs(&["Tyler, the Creator", "Kali Uchis", "Tyler, the Creator & Kali Uchis"]);
+        let none = std::collections::HashSet::new();
+        assert_eq!(split("Tyler, the Creator & Kali Uchis", &lib, &none), ["Tyler, the Creator", "Kali Uchis"]);
+        assert_eq!(split("Tyler, the Creator & Kali Uchis", &lib, &builtin), ["Tyler, the Creator", "Kali Uchis"]);
+        // without a song of its own, the built-in list keeps it whole
+        let lib = artist_songs(&["Kali Uchis", "Tyler, The Creator x Kali Uchis"]);
+        assert_eq!(split("Tyler, The Creator x Kali Uchis", &lib, &builtin), ["Tyler, The Creator", "Kali Uchis"]);
+        assert_eq!(split("Tyler, The Creator x Kali Uchis", &lib, &none), ["Tyler", "The Creator", "Kali Uchis"]);
+        // "Tyler" and "the Creator" known on their own: still one artist, alone or with others
+        let lib = artist_songs(&["Tyler", "the Creator", "Tyler, the Creator", "Tyler, the Creator feat. Frank Ocean"]);
+        assert_eq!(split("Tyler, the Creator", &lib, &builtin), ["Tyler, the Creator"]);
+        assert_eq!(split("Tyler, the Creator", &lib, &none), ["Tyler", "the Creator"]);
+        assert_eq!(split("Tyler, the Creator feat. Frank Ocean", &lib, &builtin), ["Tyler, the Creator", "Frank Ocean"]);
+        // the built-in names, also beside a known artist
+        let lib = artist_songs(&["Simon", "Earth", "Drake", "Sons"]);
+        for name in COMMON_ARTISTS {
+            assert_eq!(split(name, &lib, &builtin), [name], "{name}");
+        }
+        assert_eq!(split("Earth, Wind & Fire & Drake", &lib, &builtin), ["Earth, Wind & Fire", "Drake"]);
+        assert_eq!(split("Drake / Simon & Garfunkel", &lib, &builtin), ["Drake", "Simon & Garfunkel"]);
+        assert_eq!(split("mumford & sons", &lib, &builtin), ["mumford & sons"]);
+        // a duet field of known artists is not glued to a third one
+        let lib = artist_songs(&["Mariah Carey", "Michael Bublé", "Drake", "Mariah Carey, Michael Bublé"]);
+        assert_eq!(split("Mariah Carey, Michael Bublé & Drake", &lib, &builtin), ["Mariah Carey", "Michael Bublé", "Drake"]);
+        // 1ae: the user's own list, case ignored
+        let lib = artist_songs(&["Peter", "Peter, Bjorn & John"]);
+        assert_eq!(split("Peter, Bjorn & John", &lib, &builtin), ["Peter", "Bjorn", "John"]);
+        let mine = whole_name_set(&["peter, bjorn & JOHN".to_string(), "  ".to_string()]);
+        assert_eq!(split("Peter, Bjorn & John", &lib, &mine), ["Peter, Bjorn & John"]);
+        assert_eq!(split("Peter, Bjorn & John x Peter", &lib, &mine), ["Peter, Bjorn & John", "Peter"]);
+        assert!(mine.contains("tyler, the creator") && !mine.contains(""));
+        // the cases 2.1's rule already held
+        let lib = artist_songs(&["Michael Bublé", "Rihanna", "A"]);
+        for (field, want) in [
+            ("Mariah Carey, Michael Bublé", vec!["Mariah Carey", "Michael Bublé"]),
+            ("Michael Bublé & Someone x Other / More", vec!["Michael Bublé", "Someone", "Other", "More"]),
+            ("Drake (feat. Rihanna)", vec!["Drake", "Rihanna"]),
+            ("Earth, Wind", vec!["Earth, Wind"]),
+            ("A FEAT. b, B", vec!["A", "b, B"]),
+            ("", vec![]),
+        ] {
+            assert_eq!(split(field, &lib, &builtin), want, "{field:?}");
+        }
+        // the groupings follow: one "Tyler, the Creator" on the Artists page
+        let lib = artist_songs(&["Tyler, the Creator", "Kali Uchis", "Tyler, the Creator & Kali Uchis"]);
+        let names: Vec<String> = artists(&lib).into_iter().map(|g| g.name).collect();
+        assert_eq!(names, ["Kali Uchis", "Tyler, the Creator"]);
     }
 
     /// 2.6 (1d): the cases of the spec and the to-do entry, in a library that knows no genre

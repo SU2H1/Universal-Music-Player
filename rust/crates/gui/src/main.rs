@@ -23,6 +23,8 @@ mod eqwin;
 mod foryou;
 mod genredrag;
 #[cfg(test)]
+mod artists26;
+#[cfg(test)]
 mod fixes26;
 #[cfg(test)]
 mod genres26;

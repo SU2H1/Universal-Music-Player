@@ -1553,7 +1553,7 @@ impl Player {
         // 2.6 (1ag): the title ends before Play, Shuffle and "…" (as wide as they were drawn
         // last frame), cut with "…" and shown whole on hover, so a long name (a genre field of
         // several genres) never runs under them
-        let buttons_id = egui::Id::new(("group-item-buttons", kind));
+        let buttons_id = egui::Id::unique(("group-item-buttons", kind));
         let buttons_w: f32 = ui.ctx().data(|d| d.get_temp(buttons_id)).unwrap_or(2.0 * PILL_MIN_W + 60.0);
         ui.horizontal(|ui| {
             let left_w = (ui.available_width() - buttons_w - 16.0).max(80.0);
@@ -1988,7 +1988,7 @@ impl Player {
         let shift = vec2(0.0, h / 2.0 - mid);
         // 2.6 (1ai): a new song's lyrics start at the top (egui would keep the last song's
         // offset, the scroll area's id being the same); scrolling within a song is kept
-        let song_id = egui::Id::new("np-lyrics-song");
+        let song_id = egui::Id::unique("np-lyrics-song");
         let new_song = ui.ctx().data(|d| d.get_temp::<String>(song_id)).as_deref() != Some(path);
         let mut area = egui::ScrollArea::vertical().id_salt("lyrics").auto_shrink([false, false]);
         if new_song {
