@@ -475,7 +475,7 @@ impl Player {
         let list = self.filter_songs(&format!("mood:{kind}:{label}"), all.clone());
         let shown = i18n::tr(label).to_string();
         self.search_row(ui, pal, |_, ui| {
-            ui.label(RichText::new(&shown).font(look::title(28.0)).color(pal.text));
+            ui.add(egui::Label::new(RichText::new(&shown).font(look::title(28.0)).color(pal.text)).truncate());
         });
         if self.page_filtering() {
             ui.label(RichText::new(crate::pagesearch::of_count(list.len(), all.len(), "song")).color(pal.secondary));

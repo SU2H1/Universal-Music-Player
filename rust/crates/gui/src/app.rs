@@ -2984,6 +2984,8 @@ impl App {
             // shown for every selected song, scanned or not
             let cur = cur.map(str::to_string);
             let stale = self.lyrics_shown.as_ref().is_none_or(|(p, _)| *p != cur) || self.lyrics_look != Some(pal.text);
+            // 2.6 (1ai): another song's lyrics start at the top
+            let new_song = self.lyrics_shown.as_ref().is_none_or(|(p, _)| *p != cur);
             if stale {
                 self.lyrics_shown = Some((cur.clone(), lyrics_job(cur.as_deref(), pal)));
                 self.lyrics_look = Some(pal.text);
@@ -2991,7 +2993,11 @@ impl App {
             let job = self.lyrics_shown.as_ref().map(|(_, j)| j.clone()).unwrap_or_default();
             Frame::new().fill(pal.bg).corner_radius(8).inner_margin(Margin::symmetric(14, 10)).show(ui, |ui| {
                 ui.set_min_size(ui.available_size());
-                egui::ScrollArea::vertical().id_salt("lyrics").auto_shrink([false, false]).show(ui, |ui| {
+                let mut area = egui::ScrollArea::vertical().id_salt("lyrics").auto_shrink([false, false]);
+                if new_song {
+                    area = area.vertical_scroll_offset(0.0);
+                }
+                area.show(ui, |ui| {
                     ui.add(egui::Label::new(job).wrap());
                 });
             });

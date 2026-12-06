@@ -744,7 +744,8 @@ impl Player {
                 // "Pop · 2020 · 10 songs, 40 minutes": 2.6 (1d) each genre a link to its page
                 let rest: Vec<String> = [a.year.clone(), minutes(&refs)].into_iter().filter(|s| !s.is_empty()).collect();
                 let genres = self.lib.genre_parts(&a.genre);
-                ui.horizontal(|ui| {
+                // wraps where a field of many genres is longer than the page (2.6, 1ah)
+                ui.horizontal_wrapped(|ui| {
                     let (_, clicked) = genre_links(ui, &genres, None, pal.secondary);
                     let mut text = rest.join(" · ");
                     if !genres.is_empty() && !text.is_empty() {
@@ -1549,9 +1550,17 @@ impl Player {
         let folder = crate::player::is_folder_group(kind, &gname);
         // "Playing from Songs without a composer" (the English label, shown translated)
         let qname: &str = if folder { crate::player::folder_label(kind).unwrap_or(&gname) } else { &gname };
+        // 2.6 (1ag): the title ends before Play, Shuffle and "…" (as wide as they were drawn
+        // last frame), cut with "…" and shown whole on hover, so a long name (a genre field of
+        // several genres) never runs under them
+        let buttons_id = egui::Id::new(("group-item-buttons", kind));
+        let buttons_w: f32 = ui.ctx().data(|d| d.get_temp(buttons_id)).unwrap_or(2.0 * PILL_MIN_W + 60.0);
         ui.horizontal(|ui| {
+            let left_w = (ui.available_width() - buttons_w - 16.0).max(80.0);
             ui.vertical(|ui| {
-                ui.label(RichText::new(crate::player::group_label(kind, &gname)).font(look::title(28.0)).color(pal.text));
+                ui.set_max_width(left_w);
+                let title = ui.add(egui::Label::new(RichText::new(crate::player::group_label(kind, &gname)).font(look::title(28.0)).color(pal.text)).truncate());
+                self.group_title_rect = Some(title.rect);
                 let word = i18n::tr(word);
                 let sub = if folder && filtering {
                     of_count(list.len(), songs, "song")
@@ -1571,9 +1580,9 @@ impl Player {
                 } else {
                     format!("{word} · {}", crate::player::plural(songs, "song"))
                 };
-                ui.label(RichText::new(sub).color(pal.secondary));
+                ui.add(egui::Label::new(RichText::new(sub).color(pal.secondary)).truncate());
             });
-            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+            let right = ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 if matches!(kind, "genres" | "composers" | "years") {
                     ui.menu_button("…", |ui| self.group_menu(ui, kind, &gname, true));
                 }
@@ -1583,13 +1592,17 @@ impl Player {
                         self.shuffle_list(songs, qname);
                     }
                 }
-                if pill(ui, pal, Icon::Play, tr!("Play")).clicked() {
+                let play_btn = pill(ui, pal, Icon::Play, tr!("Play"));
+                self.group_play_rect = Some(play_btn.rect);
+                if play_btn.clicked() {
                     let songs = play(self);
                     if let Some(first) = songs.first().cloned() {
                         self.play_list(songs, Some(&first), qname);
                     }
                 }
+                ui.min_rect().width()
             });
+            ui.ctx().data_mut(|d| d.insert_temp(buttons_id, right.inner));
         });
         ui.add_space(12.0);
         if list.is_empty() || (cards && shown_albums.is_empty()) {
@@ -1973,7 +1986,19 @@ impl Player {
         // Align::Center puts a rect's centre in the middle of the view: shifted by this, the
         // line's centre lands at `mid`
         let shift = vec2(0.0, h / 2.0 - mid);
-        egui::ScrollArea::vertical().id_salt("lyrics").auto_shrink([false, false]).show(ui, |ui| {
+        // 2.6 (1ai): a new song's lyrics start at the top (egui would keep the last song's
+        // offset, the scroll area's id being the same); scrolling within a song is kept
+        let song_id = egui::Id::new("np-lyrics-song");
+        let new_song = ui.ctx().data(|d| d.get_temp::<String>(song_id)).as_deref() != Some(path);
+        let mut area = egui::ScrollArea::vertical().id_salt("lyrics").auto_shrink([false, false]);
+        if new_song {
+            ui.ctx().data_mut(|d| d.insert_temp(song_id, path.to_string()));
+            area = area.vertical_scroll_offset(0.0);
+            self.lyrics_away = false;
+            self.lyrics_check = false;
+            self.lyrics_line = None;
+        }
+        area.show(ui, |ui| {
             // Lyrics only: each line centred on the page
             ui.with_layout(Layout::top_down(halign), |ui| {
                 ui.add_space(if synced { (mid - line_h / 2.0).max(6.0) } else { 6.0 });

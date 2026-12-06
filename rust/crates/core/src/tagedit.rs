@@ -1472,11 +1472,16 @@ pub fn web_search_url(field: &str, values: &[(&str, &str)], language: &str) -> S
 /// YouTube's search page.
 pub const VIDEO_SEARCH_URL: &str = "https://www.youtube.com/results";
 
-/// What Watch Music Video looks for: "<artist> <title>", where the artist is the one
+/// The words Watch Music Video adds at the end of its search (2.6, 1af), so YouTube
+/// finds the song's video rather than audio uploads and covers; English in every
+/// language, as YouTube's own titles use them.
+pub const MUSIC_VIDEO_WORDS: &str = "music video";
+
+/// What Watch Music Video looks for: "<artist> <title> music video" (2.6, 1af), where the artist is the one
 /// the app shows for the song (its artist, else its album artist; several artists
 /// stored as "A; B" are joined as "A, B", as the lyrics search sends them); the title
-/// alone for a song without either; "" for a song without a title (the button and
-/// the menu entry are greyed out then).
+/// alone (with "music video") for a song without either; "" for a song without a
+/// title (the button and the menu entry are greyed out then).
 pub fn music_video_query(artist: &str, album_artist: &str, title: &str) -> String {
     let title = clean_value(title);
     if title.is_empty() {
@@ -1487,11 +1492,11 @@ pub fn music_video_query(artist: &str, album_artist: &str, title: &str) -> Strin
     };
     let who = names(artist);
     let who = if who.is_empty() { names(album_artist) } else { who };
-    if who.is_empty() { title } else { format!("{who} {title}") }
+    if who.is_empty() { format!("{title} {MUSIC_VIDEO_WORDS}") } else { format!("{who} {title} {MUSIC_VIDEO_WORDS}") }
 }
 
 /// The YouTube search Watch Music Video opens,
-/// `https://www.youtube.com/results?search_query=<artist> <title>` with the words
+/// `https://www.youtube.com/results?search_query=<artist> <title> music video` with the words
 /// URL-encoded as the Search buttons' (`web_search_url()`); None without a title.
 pub fn music_video_url(artist: &str, album_artist: &str, title: &str) -> Option<String> {
     let q = music_video_query(artist, album_artist, title);
@@ -1526,17 +1531,20 @@ mod music_video_tests {
 
     #[test]
     fn music_video_26_artist_and_title_url_encoded() {
-        assert_eq!(music_video_query("Simon & Garfunkel", "", "The Boxer"), "Simon & Garfunkel The Boxer");
-        assert_eq!(music_video_url("Simon & Garfunkel", "", "The Boxer").unwrap(), format!("{YT}Simon+%26+Garfunkel+The+Boxer"));
+        assert_eq!(music_video_query("Simon & Garfunkel", "", "The Boxer"), "Simon & Garfunkel The Boxer music video");
+        assert_eq!(music_video_url("Simon & Garfunkel", "", "The Boxer").unwrap(), format!("{YT}Simon+%26+Garfunkel+The+Boxer+music+video"));
         // "#", "%" and "+" are encoded, so they stay part of the words
-        assert_eq!(music_video_url("Prince", "", "#1 Hit 100%").unwrap(), format!("{YT}Prince+%231+Hit+100%25"));
-        assert_eq!(music_video_url("A+B", "", "C/D?").unwrap(), format!("{YT}A%2BB+C%2FD%3F"));
+        assert_eq!(music_video_url("Prince", "", "#1 Hit 100%").unwrap(), format!("{YT}Prince+%231+Hit+100%25+music+video"));
+        assert_eq!(music_video_url("A+B", "", "C/D?").unwrap(), format!("{YT}A%2BB+C%2FD%3F+music+video"));
         // Japanese: UTF-8, every byte encoded; a space is "+"
-        assert_eq!(music_video_url("米津玄師", "", "Lemon").unwrap(), format!("{YT}%E7%B1%B3%E6%B4%A5%E7%8E%84%E5%B8%AB+Lemon"));
+        assert_eq!(music_video_url("米津玄師", "", "Lemon").unwrap(), format!("{YT}%E7%B1%B3%E6%B4%A5%E7%8E%84%E5%B8%AB+Lemon+music+video"));
         assert_eq!(
             music_video_url("ヨルシカ", "", "夜行").unwrap(),
-            format!("{YT}%E3%83%A8%E3%83%AB%E3%82%B7%E3%82%AB+%E5%A4%9C%E8%A1%8C")
+            format!("{YT}%E3%83%A8%E3%83%AB%E3%82%B7%E3%82%AB+%E5%A4%9C%E8%A1%8C+music+video")
         );
+        // "music video" at the end (2.6, 1af), English in every language
+        assert_eq!(MUSIC_VIDEO_WORDS, "music video");
+        assert!(music_video_url("a", "", "b").unwrap().ends_with("a+b+music+video"));
         // the address the spec names, and Properties' encoding (`lyrics::urlencode()`)
         assert!(music_video_url("a", "", "b").unwrap().starts_with("https://www.youtube.com/results?search_query="));
     }
@@ -1544,17 +1552,17 @@ mod music_video_tests {
     #[test]
     fn music_video_26_without_an_artist_or_a_title() {
         // the artist the app shows: the album artist stands in for a missing artist
-        assert_eq!(music_video_query("", "Various Artists", "Theme"), "Various Artists Theme");
-        assert_eq!(music_video_query("Solo", "Band", "Song"), "Solo Song");
+        assert_eq!(music_video_query("", "Various Artists", "Theme"), "Various Artists Theme music video");
+        assert_eq!(music_video_query("Solo", "Band", "Song"), "Solo Song music video");
         // without either, the title alone
-        assert_eq!(music_video_query("", "", "Theme"), "Theme");
-        assert_eq!(music_video_url("  ", "", "Theme").unwrap(), format!("{YT}Theme"));
+        assert_eq!(music_video_query("", "", "Theme"), "Theme music video");
+        assert_eq!(music_video_url("  ", "", "Theme").unwrap(), format!("{YT}Theme+music+video"));
         // without a title: nothing to look for
         assert_eq!(music_video_query("Artist", "Band", ""), "");
         assert_eq!(music_video_url("Artist", "Band", " \t "), None);
         // one line, single spaces; several artists joined as the lyrics search joins them
-        assert_eq!(music_video_query(" The  Band\n", "", "  Long\tSong "), "The Band Long Song");
-        assert_eq!(music_video_query("A; B ;;C", "", "Duet"), "A, B, C Duet");
-        assert_eq!(music_video_url("Earth, Wind & Fire", "", "September").unwrap(), format!("{YT}Earth%2C+Wind+%26+Fire+September"));
+        assert_eq!(music_video_query(" The  Band\n", "", "  Long\tSong "), "The Band Long Song music video");
+        assert_eq!(music_video_query("A; B ;;C", "", "Duet"), "A, B, C Duet music video");
+        assert_eq!(music_video_url("Earth, Wind & Fire", "", "September").unwrap(), format!("{YT}Earth%2C+Wind+%26+Fire+September+music+video"));
     }
 }

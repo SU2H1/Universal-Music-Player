@@ -358,7 +358,7 @@ impl Player {
     pub fn tab_page(&mut self, ui: &mut Ui, pal: &Palette, name: &str) {
         // the tab's name with the page's search box at the right (2.6, 1ac)
         self.search_row(ui, pal, |_, ui| {
-            ui.label(RichText::new(name).font(look::title(28.0)).color(pal.text));
+            ui.add(egui::Label::new(RichText::new(name).font(look::title(28.0)).color(pal.text)).truncate());
         });
         if self.tab(name).is_none() {
             ui.label(RichText::new(tr!("This tab is not in the tabs folder any more.")).color(pal.secondary));

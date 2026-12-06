@@ -422,7 +422,8 @@ impl Player {
     /// `count` ("12 of 340 songs") under the title.
     pub fn search_title(&mut self, ui: &mut Ui, pal: &Palette, title: &str, count: Option<String>) {
         self.search_row(ui, pal, |_, ui| {
-            ui.label(RichText::new(title).font(look::title(28.0)).color(pal.text));
+            // 2.6 (1ag): cut with "…" (whole on hover) before the box, never under it
+            ui.add(egui::Label::new(RichText::new(title).font(look::title(28.0)).color(pal.text)).truncate());
         });
         if let Some(c) = count {
             ui.label(RichText::new(c).color(pal.secondary));

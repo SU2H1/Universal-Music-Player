@@ -739,6 +739,10 @@ pub struct Player {
     pub jacket: crate::jacket::Jacket,
     /// where the album page drew its cover (2.5: a click opens the Cover window; for the tests)
     pub album_cover_rect: Option<Rect>,
+    /// A genre's (artist's, composer's, year's) page: where its title and its Play button
+    /// were drawn last (2.6, 1ag, for tests).
+    pub group_title_rect: Option<Rect>,
+    pub group_play_rect: Option<Rect>,
     /// Details: per song its comment tag (None while ffprobe reads it) and saved verdict
     details_extra: HashMap<String, (Option<String>, Option<(String, String)>)>,
     details_song: String,
@@ -978,6 +982,8 @@ impl Player {
             np_songs_album: String::new(),
             jacket: Default::default(),
             album_cover_rect: None,
+            group_title_rect: None,
+            group_play_rect: None,
             details_extra: HashMap::new(),
             details_song: String::new(),
             details_tx,
