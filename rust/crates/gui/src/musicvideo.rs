@@ -244,8 +244,8 @@ mod tests {
         let mut p = Player::new(&ctx, cfg, vec![]);
         run_until(&ctx, &mut p, "the library index", |p| p.lib.tracks.len() == 5 && !p.library_updating());
         let opened = || fake::opened().len();
-        let boxer_url = format!("{YT}Simon+%26+Garfunkel+The+Boxer+%232");
-        let yoru_url = format!("{YT}%E3%83%A8%E3%83%AB%E3%82%B7%E3%82%AB+%E5%A4%9C%E8%A1%8C");
+        let boxer_url = format!("{YT}Simon+%26+Garfunkel+The+Boxer+%232+music+video");
+        let yoru_url = format!("{YT}%E3%83%A8%E3%83%AB%E3%82%B7%E3%82%AB+%E5%A4%9C%E8%A1%8C+music+video");
         assert_eq!(p.music_video_url(&boxer).as_deref(), Some(boxer_url.as_str()));
         assert_eq!(p.music_video_url(&untitled), None);
 
@@ -259,7 +259,7 @@ mod tests {
         // a song without an artist: the title alone
         let t = song_menu(&ctx, &mut p, "Instrumental Theme");
         click(&ctx, &mut p, last(&t, "Watch Music Video").center());
-        assert_eq!(fake::opened().last().unwrap(), &format!("{YT}Instrumental+Theme"));
+        assert_eq!(fake::opened().last().unwrap(), &format!("{YT}Instrumental+Theme+music+video"));
 
         // a song without a title (its row shows the file's name): greyed out, nothing opens
         let t = song_menu(&ctx, &mut p, "04 untitled");
@@ -301,7 +301,7 @@ mod tests {
         assert!(video.left() >= title.right() + 4.0 && video.right() <= half_right - 29.0, "{title:?} {video:?} {half_right}");
         assert!(title.center().x < cover.center().x - 4.0, "moved left: {title:?} {cover:?}");
         click(&ctx, &mut p, video.center());
-        assert!(fake::opened().last().unwrap().ends_with("+Past+The+Width+Of+The+Whole+Page+Under+The+Cover+Of+This+Album"));
+        assert!(fake::opened().last().unwrap().ends_with("+Past+The+Width+Of+The+Whole+Page+Under+The+Cover+Of+This+Album+music+video"));
 
         // a song without a title: the button is greyed out, says why, and opens nothing
         let t = now_playing(&ctx, &mut p, &all, &untitled, NpTab::Lyrics);
@@ -319,7 +319,7 @@ mod tests {
         assert_eq!(p.np_hits.up_next, all[1..].to_vec());
         let (_, can) = p.np_hits.video.unwrap();
         assert!(can, "the cover's half keeps the button");
-        for (i, want) in [(1usize, Some(format!("{YT}Instrumental+Theme"))), (2, None)] {
+        for (i, want) in [(1usize, Some(format!("{YT}Instrumental+Theme+music+video"))), (2, None)] {
             let at = ctx.read_response(crate::upnext::row_id("now-playing", i)).expect("an Up Next row").rect.center();
             press(&ctx, &mut p, at, PointerButton::Secondary);
             let t = texts(&ctx, &mut p);
