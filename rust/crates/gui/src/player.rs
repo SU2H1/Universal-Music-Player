@@ -758,6 +758,8 @@ pub struct Player {
     /// were drawn last (2.6, 1ag, for tests).
     pub group_title_rect: Option<Rect>,
     pub group_play_rect: Option<Rect>,
+    /// where the album page drew its "…" (the album's menu; 2.6, 1r: for the tests)
+    pub album_more_rect: Option<Rect>,
     /// Details: per song its comment tag (None while ffprobe reads it) and saved verdict
     details_extra: HashMap<String, (Option<String>, Option<(String, String)>)>,
     details_song: String,
@@ -1003,6 +1005,7 @@ impl Player {
             album_cover_rect: None,
             group_title_rect: None,
             group_play_rect: None,
+            album_more_rect: None,
             details_extra: HashMap::new(),
             details_song: String::new(),
             details_tx,
@@ -6778,7 +6781,7 @@ pub(crate) mod tests {
         // 2.2: an album card's right-click menu, as the user asked ("right click songs/album
         // and press acquire metadata")
         let (items, after) = album_card_menu(&ctx, &mut p, "Night Drive");
-        assert_eq!(items, ["Play", "Shuffle", "Play Next", "Add to Queue", "Album Properties…", "Acquire Metadata…", "Change Cover…", "Search Cover Online", "Tag Tools…", "Colour Label", "Remove from Library", "Delete Album…"]);
+        assert_eq!(items, ["Play", "Shuffle", "Play Next", "Add to Queue", "Album Properties…", "Acquire Metadata…", "Get lyrics…", "Change Cover…", "Search Cover Online", "Tag Tools…", "Colour Label", "Remove from Library", "Delete Album…"]);
         click_only(&ctx, &mut p, last_text(&after, "Acquire Metadata…"));
         p.mb_win.as_mut().expect("Acquire Metadata… opens the MusicBrainz window").set_client(crate::mbwin::test_client());
         {
@@ -6933,7 +6936,7 @@ pub(crate) mod tests {
         frame(&ctx, &mut p);
         // an album card's menu and the album page's "…" menu
         let (items, after) = album_card_menu(&ctx, &mut p, "Night Drive");
-        assert_eq!(items, ["Play", "Shuffle", "Play Next", "Add to Queue", "Album Properties…", "Acquire Metadata…", "Change Cover…", "Search Cover Online", "Tag Tools…", "Colour Label", "Remove from Library", "Delete Album…"]);
+        assert_eq!(items, ["Play", "Shuffle", "Play Next", "Add to Queue", "Album Properties…", "Acquire Metadata…", "Get lyrics…", "Change Cover…", "Search Cover Online", "Tag Tools…", "Colour Label", "Remove from Library", "Delete Album…"]);
         click_only(&ctx, &mut p, last_text(&after, "Change Cover…"));
         assert_eq!(p.cover_win.as_ref().map(|w| w.target_paths()), Some(paths.clone()));
         p.cover_win = None;
@@ -6952,7 +6955,7 @@ pub(crate) mod tests {
             p.mb_win = None;
             frame_with(&ctx, &mut p, vec![egui::Event::PointerMoved(pos2(5.0, 835.0))]);
         }
-        assert_eq!(new_texts(&before, &after), ["Play", "Shuffle", "Play Next", "Add to Queue", "Album Properties…", "Acquire Metadata…", "Change Cover…", "Search Cover Online", "Tag Tools…", "Colour Label", "Remove from Library", "Delete Album…"]);
+        assert_eq!(new_texts(&before, &after), ["Play", "Shuffle", "Play Next", "Add to Queue", "Album Properties…", "Acquire Metadata…", "Get lyrics…", "Change Cover…", "Search Cover Online", "Tag Tools…", "Colour Label", "Remove from Library", "Delete Album…"]);
         click_only(&ctx, &mut p, last_text(&after, "Change Cover…"));
         assert!(p.cover_win.is_some(), "the page's menu opens the Cover window");
         p.cover_win = None;

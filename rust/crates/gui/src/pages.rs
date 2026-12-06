@@ -567,7 +567,8 @@ impl Player {
     /// The right-click menu of an album card (every album grid) and the album
     /// page's "…" menu (2.3): Play, Shuffle, Play Next, Add to Queue, Album
     /// Properties…, Acquire Metadata… (the MusicBrainz window for the album), as
-    /// the album page's buttons do, and Change Cover… (the album's Cover window).
+    /// the album page's buttons do, Get lyrics… (2.6, 1r: the Download synced lyrics
+    /// window for its songs) and Change Cover… (the album's Cover window).
     pub fn album_menu(&mut self, ui: &mut Ui, album: usize) {
         let Some(a) = self.lib.albums.get(album) else {
             ui.close();
@@ -602,6 +603,11 @@ impl Player {
         if ui.add_enabled(self.mb_win.is_none(), egui::Button::new(tr!("Acquire Metadata…"))).clicked() {
             let a = self.lib.albums[album].clone();
             self.musicbrainz_album(&a);
+            ui.close();
+        }
+        // 2.6 (1r): the Download synced lyrics window for every song of the album
+        if ui.button(tr!("Get lyrics…")).clicked() {
+            self.get_lyrics(paths.clone());
             ui.close();
         }
         if ui.button(tr!("Change Cover…")).clicked() {
@@ -784,6 +790,7 @@ impl Player {
                     }
                     // 2.3: the album's menu (as an album card's right-click menu, with Change Cover…)
                     let r = icons::button(ui, Icon::More, 28.0, false, true, tr!("More"));
+                    self.album_more_rect = Some(r.rect);
                     egui::Popup::menu(&r).show(|ui| self.album_menu(ui, idx));
                 });
             });
