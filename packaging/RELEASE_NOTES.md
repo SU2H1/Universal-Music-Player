@@ -1,18 +1,12 @@
-## What's new in 2.5.6
+## What's new in 2.5.7
 
-More items of the 2.6 to-do list. Your library, likes, playlists, play history, themes, settings and saved results are kept.
+Three more items of the 2.6 to-do list. Your library, likes, playlists, play history, themes, settings and saved results are kept.
 
-**Artist names with a comma or "&" stay whole.** An artist such as Tyler, the Creator is no longer cut into "Tyler" and "the Creator" when one of their songs names them together with another artist (for example "Tyler, the Creator & Kali Uchis"). Well-known names such as Earth, Wind & Fire or Simon & Garfunkel are kept whole already, and **Settings → Library → Artist names that are never split** lets you add your own: type a name, press **Add** or Enter, and the Artists page groups your library again at once. **Remove** takes a name off the list.
+**Get lyrics right where the lyrics would be.** A song without lyrics still opens Now Playing with its cover in the middle and **Get lyrics** under it. Press the **Lyrics** button (or **Lyrics** in the switch) and the page opens its two halves as for a song with lyrics, with **Get lyrics** in the middle of the lyrics half. While LRCLIB is asked the button reads **Looking for lyrics…**, lyrics that are found appear in its place at once, and when there are none the line above it says "LRCLIB has no lyrics for this song." and the button stays for another try. Press **Lyrics** again to close the half; the next song without lyrics starts with its cover in the middle again.
 
-**Search lists the closest match first.** In the Artists, Albums and Genres rows of the Search page, the name exactly as you typed it comes first, then the names that start with it, then those that hold it as a word, and then the rest, the ones with more songs first.
+**The Quality Check details can be read in a small window.** In a 1024 × 768 window the **Details** under a result's buttons had almost no room and could not be scrolled. They now always have room for a few lines, scroll on their own with a visible scroll bar when they are longer, and the badge, facts and buttons above them stay put. Where the panel is wide enough, the facts sit three to a row, so the file list keeps its rows.
 
-**Genre fields are split at commas too.** A song tagged "Country Pop, Dance" now shows up under Country Pop and under Dance, while genres whose own name holds a comma, such as "Folk, World, & Country", stay one genre. On an album's page a long list of genres wraps onto the next line instead of being cut off.
-
-**Long page titles no longer push the buttons away.** On a genre's, artist's, composer's or year's page, a long title now ends with "…" before **Play**, **Shuffle** and **…**, and shows in full when you point at it. Titles beside a page's search box are cut the same way.
-
-**Lyrics start at the top for a new song.** When the next song begins, its lyrics on Now Playing and on the Quality Check page's Lyrics tab start at their first line instead of where the last song's lyrics had been scrolled to.
-
-**Watch Music Video finds the video.** It now searches YouTube for the artist, the title and the words "music video", so the search asks for the video itself rather than any upload of the song.
+**The cover on Now Playing stays still under other windows.** When a window, menu or pop-up lies over the cover (Playback info, Properties, the equalizer…), dragging, scrolling or pressing ← / → over that window no longer turns the cover underneath.
 
 Everything above also has its Japanese texts.
 
