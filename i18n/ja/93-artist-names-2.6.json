@@ -1,0 +1,8 @@
+{
+ "strings": {
+  "Artist names that are never split": "分けないアーティスト名",
+  "Names with a comma, & or / that are one artist, such as Tyler, the Creator. Fields of several artists are split at ', ', ' & ', ' x ' and ' / ', but never inside a name of this list; well-known names such as Earth, Wind & Fire are kept whole already. Letter case does not matter. On the command line, separate several names with ';'.": "コンマ、&、/ を含んでいても一人のアーティストである名前です（Tyler, the Creator など）。複数のアーティストが入ったフィールドは「, 」「 & 」「 x 」「 / 」で分けられますが、このリストの名前の中では分けません。Earth, Wind & Fire のようによく知られた名前は、はじめから分けずに扱います。大文字と小文字は区別しません。コマンドラインでは、複数の名前を「;」で区切ります。",
+  "No name yet.": "まだ名前がありません。",
+  "Artist name": "アーティスト名"
+ }
+}

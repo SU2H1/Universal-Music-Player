@@ -1978,7 +1978,11 @@
   "Clear Up Next": "「次に再生」をクリア",
   "Take the song out of Up Next? The song playing goes on, and no file is deleted.": "「次に再生」から曲を取り除きますか？再生中の曲はそのまま続き、ファイルは削除されません。",
   "Take the {n} songs out of Up Next? The song playing goes on, and no file is deleted.": "「次に再生」から{n}曲を取り除きますか？再生中の曲はそのまま続き、ファイルは削除されません。",
-  "Show in Log": "ログで表示"
+  "Show in Log": "ログで表示",
+  "Artist names that are never split": "分けないアーティスト名",
+  "Names with a comma, & or / that are one artist, such as Tyler, the Creator. Fields of several artists are split at ', ', ' & ', ' x ' and ' / ', but never inside a name of this list; well-known names such as Earth, Wind & Fire are kept whole already. Letter case does not matter. On the command line, separate several names with ';'.": "コンマ、&、/ を含んでいても一人のアーティストである名前です（Tyler, the Creator など）。複数のアーティストが入ったフィールドは「, 」「 & 」「 x 」「 / 」で分けられますが、このリストの名前の中では分けません。Earth, Wind & Fire のようによく知られた名前は、はじめから分けずに扱います。大文字と小文字は区別しません。コマンドラインでは、複数の名前を「;」で区切ります。",
+  "No name yet.": "まだ名前がありません。",
+  "Artist name": "アーティスト名"
  },
  "patterns": {
   "How many files are analysed at the same time. 0 uses one job per CPU core ({n} on this computer), which is the fastest setting: more jobs than cores do not scan faster, they only use more memory. Up to 512 are allowed. (Python on Windows limits one process pool to 61 workers; Real-Hi-Res uses several pools to go beyond that.)": "同時に解析するファイルの数です。0はCPUコア1つにつき1ジョブ（このコンピュータでは{n}）で、最も速い設定です。コアより多いジョブにしても速くはならず、メモリを多く使うだけです。最大512まで設定できます。（WindowsのPythonは1つのプロセスプールを61ワーカーに制限しますが、Real-Hi-Resは複数のプールを使ってそれを超えます。）",

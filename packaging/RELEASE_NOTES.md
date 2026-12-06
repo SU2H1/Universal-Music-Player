@@ -1,8 +1,18 @@
-## What's new in 2.5.5
+## What's new in 2.5.6
 
-One more item of the 2.6 to-do list. Your library, likes, playlists, play history, themes, settings and saved results are kept.
+More items of the 2.6 to-do list. Your library, likes, playlists, play history, themes, settings and saved results are kept.
 
-**Failures link to their log entry.** When a song fails in the Download synced lyrics window, choosing it shows **Show in Log** under its details. When a file cannot be fixed, the Fix window has the same link in its Result column, and so does the "Fixing finished" pop-up. A click opens the log at exactly that failure's entry, marked, with everything LRCLIB or FFmpeg said, just as a click on a playback error in the LCD already does.
+**Artist names with a comma or "&" stay whole.** An artist such as Tyler, the Creator is no longer cut into "Tyler" and "the Creator" when one of their songs names them together with another artist (for example "Tyler, the Creator & Kali Uchis"). Well-known names such as Earth, Wind & Fire or Simon & Garfunkel are kept whole already, and **Settings → Library → Artist names that are never split** lets you add your own: type a name, press **Add** or Enter, and the Artists page groups your library again at once. **Remove** takes a name off the list.
+
+**Search lists the closest match first.** In the Artists, Albums and Genres rows of the Search page, the name exactly as you typed it comes first, then the names that start with it, then those that hold it as a word, and then the rest, the ones with more songs first.
+
+**Genre fields are split at commas too.** A song tagged "Country Pop, Dance" now shows up under Country Pop and under Dance, while genres whose own name holds a comma, such as "Folk, World, & Country", stay one genre. On an album's page a long list of genres wraps onto the next line instead of being cut off.
+
+**Long page titles no longer push the buttons away.** On a genre's, artist's, composer's or year's page, a long title now ends with "…" before **Play**, **Shuffle** and **…**, and shows in full when you point at it. Titles beside a page's search box are cut the same way.
+
+**Lyrics start at the top for a new song.** When the next song begins, its lyrics on Now Playing and on the Quality Check page's Lyrics tab start at their first line instead of where the last song's lyrics had been scrolled to.
+
+**Watch Music Video finds the video.** It now searches YouTube for the artist, the title and the words "music video", so the search asks for the video itself rather than any upload of the song.
 
 Everything above also has its Japanese texts.
 

@@ -935,6 +935,8 @@ pub fn song_of(t: Option<&Track>) -> realhires::bitperfect::Song {
 impl Player {
     pub fn new(ctx: &egui::Context, cfg: Settings, initial: Vec<String>) -> Player {
         realhires::i18n::set_language(&cfg.language);
+        // 2.6 (1ae): the user's artist names that are never split, before the library is grouped
+        musiclib::set_whole_artist_names(&cfg.artist_whole_names);
         let quality_first = !initial.is_empty();
         let scanner = App::new(ctx, cfg, initial);
         let state = playerstate::load(None);
@@ -1165,6 +1167,17 @@ impl Player {
             .expect("library thread");
         self.lib_rx = Some(rx);
         self.lib_progress = Some((0, 0));
+    }
+
+    /// The library grouped again from the songs it holds (2.6, 1ae: the artist names that are
+    /// never split changed): artists, albums and every page's lists follow.
+    pub fn regroup_library(&mut self) {
+        let tracks = self.lib.tracks.clone();
+        self.lib = LibView::new(tracks);
+        self.covers.library_changed(&self.lib.albums);
+        if let Some(q) = self.queue.as_mut() {
+            q.set_library(self.lib.songs.clone());
+        }
     }
 
     fn poll_library(&mut self) {
@@ -2512,6 +2525,11 @@ impl Player {
             self.moods_setting_changed(new.analyse_moods); // 2.4
         }
         self.audio_settings_changed(&old, &new); // 2.5: ReplayGain, resampling, the output format, dither
+        if new.artist_whole_names != old.artist_whole_names {
+            // 2.6 (1ae): the library is grouped again at once, without reading the files
+            musiclib::set_whole_artist_names(&new.artist_whole_names);
+            self.regroup_library();
+        }
         if new.library_folders != old.library_folders || new.extension_set() != old.extension_set() {
             self.lib_stop.store(true, Ordering::Relaxed);
             self.lib_rx = None;

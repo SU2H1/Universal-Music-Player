@@ -586,6 +586,47 @@ pub fn setting_row(
             })
             .response
         }
+        SValue::List(l) if info.kind == Kind::Names => {
+            // 2.6 (1ae): one name per row with Remove, and a field to type a new one
+            ui.vertical(|ui| {
+                let mut remove = None;
+                for (i, name) in l.iter().enumerate() {
+                    ui.horizontal(|ui| {
+                        if ui.small_button(tr!("Remove")).clicked() {
+                            remove = Some(i);
+                        }
+                        ui.scope(|ui| {
+                            ui.set_max_width(460.0);
+                            ui.add(egui::Label::new(name.as_str()).truncate());
+                        });
+                    });
+                }
+                if l.is_empty() {
+                    ui.weak(tr!("No name yet."));
+                }
+                if let Some(i) = remove {
+                    l.remove(i);
+                }
+                let id = ui.scope_id().with(("new-name", info.name));
+                let mut typed: String = ui.ctx().data(|d| d.get_temp(id)).unwrap_or_default();
+                let mut add = false;
+                ui.horizontal(|ui| {
+                    let field = ui.add(egui::TextEdit::singleline(&mut typed).desired_width(260.0).hint_text(tr!("Artist name")));
+                    add = field.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
+                    add |= ui.add_enabled(!typed.trim().is_empty(), egui::Button::new(tr!("Add"))).clicked();
+                });
+                let name = typed.split_whitespace().collect::<Vec<_>>().join(" ");
+                if add && !name.is_empty() {
+                    let key = realhires::pyunicode::casefold(&name);
+                    if !l.iter().any(|n| realhires::pyunicode::casefold(n) == key) {
+                        l.push(name);
+                    }
+                    typed.clear();
+                }
+                ui.ctx().data_mut(|d| d.insert_temp(id, typed));
+            })
+            .response
+        }
         SValue::List(l) => {
             ui.vertical(|ui| {
                 for c in info.choices {

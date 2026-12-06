@@ -489,18 +489,21 @@ impl Player {
                 SearchHits::default()
             } else {
                 let p = &*self;
+                // 2.6 (2b): the closest match first (the name as typed, then names starting with
+                // it, then holding it as words, then the rest; more songs first within each)
                 let groups = |kind: &'static str| -> Vec<usize> {
-                    (0..p.lib.groups(kind).len())
-                        .filter(|i| matches_names(&q, &group_names(p, kind, *i)))
-                        .take(SEARCH_ROW_MAX)
-                        .collect()
+                    let mut v: Vec<usize> =
+                        (0..p.lib.groups(kind).len()).filter(|i| matches_names(&q, &group_names(p, kind, *i))).collect();
+                    textmatch::closest_first(&q, &mut v, |i| (group_names(p, kind, *i), p.lib.groups(kind)[*i].tracks.len()));
+                    v.truncate(SEARCH_ROW_MAX);
+                    v
                 };
+                let mut albums: Vec<usize> = (0..p.lib.albums.len()).filter(|a| matches_names(&q, &album_names(p, *a))).collect();
+                textmatch::closest_first(&q, &mut albums, |a| (album_names(p, *a), p.lib.albums[*a].tracks.len()));
+                albums.truncate(SEARCH_ROW_MAX);
                 SearchHits {
                     artists: groups("artists"),
-                    albums: (0..p.lib.albums.len())
-                        .filter(|a| matches_names(&q, &album_names(p, *a)))
-                        .take(SEARCH_ROW_MAX)
-                        .collect(),
+                    albums,
                     genres: groups("genres"),
                     songs: p
                         .lib
