@@ -699,9 +699,7 @@ impl Player {
                 // the songs under the folder that the search box keeps (worked out on the click)
                 if pill(ui, pal, Icon::Play, tr!("Play")).clicked() {
                     let songs = self.page_songs_shown(paths.clone());
-                    if let Some(first) = songs.first().cloned() {
-                        self.play_list(songs, Some(&first), &name);
-                    }
+                    self.play_in_order(songs, &name);
                 }
                 if pill(ui, pal, Icon::Shuffle, tr!("Shuffle")).clicked() {
                     let songs = self.page_songs_shown(paths.clone());
@@ -852,7 +850,7 @@ impl Player {
                 ui.horizontal(|ui| {
                     if !songs.is_empty() {
                         if pill(ui, pal, Icon::Play, tr!("Play")).clicked() {
-                            self.play_list(songs.clone(), None, &pl.name);
+                            self.play_in_order(songs.clone(), &pl.name);
                         }
                         if pill(ui, pal, Icon::Shuffle, tr!("Shuffle")).clicked() {
                             self.shuffle_list(songs.clone(), &pl.name);
@@ -896,7 +894,7 @@ impl Player {
         }
         ui.horizontal(|ui| {
             if pill(ui, pal, Icon::Play, tr!("Play")).clicked() && !list.is_empty() {
-                self.play_list(list.to_vec(), None, "Recently Played");
+                self.play_in_order(list.to_vec(), "Recently Played");
             }
             if ui.button(tr!("Clear history…")).clicked() {
                 self.confirm = Some(crate::player::ConfirmAction::ClearHistory);

@@ -1,10 +1,12 @@
 ## What's new in 2.5.8
 
-Two more items of the 2.6 to-do list. Your library, likes, playlists, play history, themes, settings and saved results are kept.
+Three more items of the 2.6 to-do list. Your library, likes, playlists, play history, themes, settings and saved results are kept.
 
 **Find lyrics under other names.** When LRCLIB does not find a song because it knows it under another title or artist name (a translated or romanised title, an artist spelt another way), select the song in the **Download synced lyrics** window: under its details, **Search with other names** has its title, artist and album filled in from the tags. Change them and click **Search again** (or press Enter). If LRCLIB has lyrics under exactly those names and the song's length, they are saved at once; otherwise its search results are listed, synced lyrics first, and **Use these lyrics** saves the one you choose. The names you type are only sent to LRCLIB: the song's tags are not changed.
 
 **Albums of several discs on the back of the cover.** When you turn the cover on Now Playing over, an album of several discs now lists one disc at a time, at first the disc of the song playing, with its number next to the album's name. Click the number to choose another disc and see its songs; double-click a song to play it, with the whole album following.
+
+**Play plays in order.** The **Play** button of an album, genre, playlist or any other page now plays its songs in their order from the first one and turns shuffle off, so the shuffle button in the bar shows it off. The page's **Shuffle** button still shuffles.
 
 Everything above also has its Japanese texts.
 

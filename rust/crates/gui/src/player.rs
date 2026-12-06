@@ -1397,6 +1397,20 @@ impl Player {
         self.play_path(&path);
     }
 
+    /// The Play button of a page (2.6, 1at): the list in its order from its first song, with
+    /// shuffle turned off (the shuffle button of the bar shows it); the page's Shuffle still
+    /// shuffles.
+    pub fn play_in_order(&mut self, list: Vec<String>, name: &str) {
+        if self.state.shuffle != "off" {
+            self.state.shuffle = "off".into();
+            self.state_dirty = true;
+        }
+        let first = list.iter().find(|p| self.lib.by_path.contains_key(*p)).cloned();
+        if let Some(first) = first {
+            self.play_list(list, Some(&first), name);
+        }
+    }
+
     /// The Shuffle button of a page: shuffle on (songs of the list) and play.
     /// A page's Shuffle: always "Songs in this list", replacing any mode chosen before (2.6, 1x).
     pub fn shuffle_list(&mut self, list: Vec<String>, name: &str) {

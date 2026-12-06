@@ -433,7 +433,7 @@ impl Player {
                 }
                 ui.horizontal(|ui| {
                     if pill(ui, pal, Icon::Play, tr!("Play")).clicked() {
-                        self.play_list(list.to_vec(), Some(&list[0]), "All Songs");
+                        self.play_in_order(list.to_vec(), "All Songs");
                     }
                     if pill(ui, pal, Icon::Shuffle, tr!("Shuffle")).clicked() {
                         self.shuffle_list(list.to_vec(), "All Songs");
@@ -474,7 +474,7 @@ impl Player {
                 } else {
                     ui.horizontal(|ui| {
                         if pill(ui, pal, Icon::Play, tr!("Play")).clicked() {
-                            self.play_list(list.to_vec(), Some(&list[0]), title);
+                            self.play_in_order(list.to_vec(), title);
                         }
                         if liked && pill(ui, pal, Icon::Shuffle, tr!("Shuffle")).clicked() {
                             self.shuffle_list(list.to_vec(), title);
@@ -763,7 +763,7 @@ impl Player {
                 // wraps on a narrow page instead of running past its edge (2.3)
                 ui.horizontal_wrapped(|ui| {
                     if pill(ui, pal, Icon::Play, tr!("Play")).clicked() && !paths.is_empty() {
-                        self.play_list(paths.clone(), Some(&paths[0]), &a.title);
+                        self.play_in_order(paths.clone(), &a.title);
                     }
                     if pill(ui, pal, Icon::Shuffle, tr!("Shuffle")).clicked() && !paths.is_empty() {
                         self.shuffle_list(paths.clone(), &a.title);
@@ -1596,9 +1596,7 @@ impl Player {
                 self.group_play_rect = Some(play_btn.rect);
                 if play_btn.clicked() {
                     let songs = play(self);
-                    if let Some(first) = songs.first().cloned() {
-                        self.play_list(songs, Some(&first), qname);
-                    }
+                    self.play_in_order(songs, qname);
                 }
                 ui.min_rect().width()
             });
