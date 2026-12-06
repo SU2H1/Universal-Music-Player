@@ -335,6 +335,13 @@ impl Player {
         // ---- the pointer: a sideways drag that started in the block turns the jacket with it
         let (origin, latest, down, hover, dx_scroll) =
             ui.input(|i| (i.pointer.press_origin(), i.pointer.latest_pos(), i.pointer.primary_down(), i.pointer.hover_pos(), i.smooth_scroll_delta.x));
+        // 2.6 (1aj): the pointer over a window, menu or pop-up that lies above the jacket (or a
+        // press that started on one) is not the jacket's: only where egui's top layer is the
+        // page's own does it hover, drag, scroll or take ← / →
+        let layer = ui.layer_id();
+        let mine = |pos: Pos2| ctx.layer_id_at(pos).is_none_or(|l| l == layer);
+        let hover = hover.filter(|h| mine(*h));
+        let origin = origin.filter(|o| mine(*o));
         let over = hover.is_some_and(|h| rect.contains(h));
         let dragging = self.jacket.turn.as_ref().is_some_and(|t| t.drag);
         match (down, origin, latest) {
@@ -1113,6 +1120,57 @@ mod tests {
         assert!(p.np_songs && p.jacket.turning());
         run_until(&ctx, &mut p, "the turn", |p| !p.jacket.turning());
         frame(&ctx, &mut p, vec![key(egui::Key::ArrowRight)]);
+        run_until(&ctx, &mut p, "the turn", |p| !p.jacket.turning());
+        assert!(!p.np_songs);
+        frame(&ctx, &mut p, vec![egui::Event::PointerMoved(pos2(5.0, 763.0))]);
+        for _ in 0..30 {
+            frame(&ctx, &mut p, vec![]);
+        }
+
+        // ---- 2.6 (1aj): a window over the jacket takes the pointer, so nothing under it turns it
+        p.open_info();
+        for _ in 0..10 {
+            frame(&ctx, &mut p, vec![]);
+        }
+        let win = ctx.memory(|m| m.area_rect(egui::Id::unique("player-playback-info"))).expect("the Playback info window");
+        let under = if win.contains(c) { c } else { win.intersect(cover).center() };
+        assert!(win.contains(under) && cover.contains(under), "the window lies over the jacket: {win:?} {cover:?}");
+        let off = vec2(cover.width() * 0.7, 3.0);
+        let to = if win.contains(under + off) { under + off } else { under - off };
+        frame(&ctx, &mut p, vec![egui::Event::PointerMoved(under)]);
+        frame(&ctx, &mut p, vec![key(egui::Key::ArrowRight)]);
+        frame(&ctx, &mut p, vec![button(under, egui::PointerButton::Primary, true)]);
+        frame(&ctx, &mut p, vec![egui::Event::PointerMoved(under.lerp(to, 0.5))]);
+        frame(&ctx, &mut p, vec![egui::Event::PointerMoved(to)]);
+        frame(&ctx, &mut p, vec![]);
+        assert!(p.jacket.turn.is_none() && p.jacket.shows == "cover", "a drag on the window turned the jacket");
+        frame(&ctx, &mut p, vec![button(to, egui::PointerButton::Primary, false)]);
+        let sideways = egui::Event::MouseWheel {
+            unit: egui::MouseWheelUnit::Point,
+            delta: vec2(-400.0, 0.0),
+            phase: egui::TouchPhase::Move,
+            source: egui::MouseWheelSource::Unknown,
+            modifiers: Default::default(),
+        };
+        frame(&ctx, &mut p, vec![egui::Event::PointerMoved(under)]);
+        for _ in 0..10 {
+            frame(&ctx, &mut p, vec![sideways.clone()]);
+        }
+        for _ in 0..60 {
+            frame(&ctx, &mut p, vec![]); // (egui spreads a scroll over a few frames)
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        assert!(!p.np_songs && !p.jacket.turning() && p.jacket.shows == "cover", "the window's pointer turned the jacket");
+        assert!(p.info.is_some() && p.page == Page::NowPlaying);
+        // closed again, the same key turns it
+        p.info = None;
+        for _ in 0..5 {
+            frame(&ctx, &mut p, vec![egui::Event::PointerMoved(c)]);
+        }
+        frame(&ctx, &mut p, vec![key(egui::Key::ArrowRight)]);
+        assert!(p.np_songs);
+        run_until(&ctx, &mut p, "the turn", |p| !p.jacket.turning());
+        frame(&ctx, &mut p, vec![key(egui::Key::ArrowLeft)]);
         run_until(&ctx, &mut p, "the turn", |p| !p.jacket.turning());
         assert!(!p.np_songs);
         frame(&ctx, &mut p, vec![egui::Event::PointerMoved(pos2(5.0, 763.0))]);
