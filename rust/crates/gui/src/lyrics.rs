@@ -12,8 +12,9 @@ use egui::text::LayoutJob;
 use egui::{Align2, Color32, FontId, RichText, TextFormat, Vec2};
 use realhires::eta::{fmt_about, ScanEta};
 use realhires::lyrics::{
-    default_interval, existing_lyrics, lyrics_summary, read_lyrics_file, short_skip, short_status, sidecar,
-    skip_reason, splitlines, LyricsOutcome, Status, CREDIT, EXISTING_CHOICES,
+    default_interval, existing_lyrics, lyrics_summary, read_lyrics_file, read_track, save_lyrics, short_skip,
+    short_status, sidecar, skip_reason, splitlines, track_from_tags, LookupNames, Lyrics, LyricsOutcome, Status,
+    Track, CREDIT, EXISTING_CHOICES,
 };
 use realhires::i18n::{self, tr_text};
 use realhires::paths::file_name;
@@ -102,6 +103,17 @@ pub struct LyricsWindow {
     /// Log, and where that link was drawn (tests)
     pub failed_at: HashMap<String, String>,
     pub log_link: Option<egui::Rect>,
+    /// 2.6 (1ak): the names typed for each song's lookup (filled from its tags), LRCLIB's
+    /// search results offered for a song those names matched none of exactly, and the track
+    /// they were looked up as (a pick is saved with it)
+    pub names: HashMap<String, LookupNames>,
+    pub candidates: HashMap<String, Vec<Lyrics>>,
+    tracks: HashMap<String, Track>,
+    /// the songs of the run under way (all to do, or the one looked up with other names)
+    run_len: usize,
+    /// where Search again and each "Use these lyrics" were drawn (tests)
+    pub search_again: Option<egui::Rect>,
+    pub picks: Vec<egui::Rect>,
 }
 
 impl Drop for LyricsWindow {
@@ -148,6 +160,12 @@ impl LyricsWindow {
             status: String::new(),
             failed_at: HashMap::new(),
             log_link: None,
+            names: HashMap::new(),
+            candidates: HashMap::new(),
+            tracks: HashMap::new(),
+            run_len: 0,
+            search_again: None,
+            picks: vec![],
         };
         w.replan(app);
         w
@@ -260,6 +278,7 @@ impl LyricsWindow {
         self.outcomes.clear();
         self.failed_at.clear();
         self.run = RUNS.fetch_add(1, Ordering::SeqCst);
+        self.run_len = self.todo.len();
         let todo = self.todo.clone();
         for r in self.rows.iter_mut().filter(|r| todo.contains(&r.path)) {
             r.status = tr!("Waiting…").into();
@@ -275,8 +294,57 @@ impl LyricsWindow {
         app.lyrics_queue.submit(todo, cfg, results, self.stop.clone(), post);
     }
 
+    /// Search again (2.6, 1ak): the song looked up with the names typed instead of its tags,
+    /// through the app's one LRCLIB worker; the names are never written into the song.
+    pub fn start_named(&mut self, app: &mut App, path: &str) {
+        let Some(names) = self.names.get(path).cloned() else { return };
+        if self.running || names.title.trim().is_empty() || names.artist.trim().is_empty() {
+            return;
+        }
+        let cfg = self.cfg(&app.cfg);
+        self.running = true;
+        self.stop = Arc::new(AtomicBool::new(false));
+        self.outcomes.clear();
+        self.failed_at.remove(path);
+        self.candidates.remove(path);
+        self.run = RUNS.fetch_add(1, Ordering::SeqCst);
+        self.run_len = 1;
+        if let Some(r) = self.rows.iter_mut().find(|r| r.path == path) {
+            r.status = tr!("Waiting…").into();
+        }
+        self.eta = Some(ScanEta::new(HashMap::from([(path.to_string(), 1u64)])));
+        self.update_status();
+        let results: HashMap<String, FileResult> = app.results.get(path).map(|r| (path.to_string(), r.clone())).into_iter().collect();
+        let post = crate::work::job_poster(self.run, app.post.clone());
+        app.lyrics_queue.submit_named(path.to_string(), names, cfg, results, self.stop.clone(), post);
+    }
+
+    /// A search result picked for a song (2.6, 1ak): saved as lyrics found are, no request.
+    fn pick(&mut self, app: &mut App, path: &str, lyr: &Lyrics) {
+        let cfg = self.cfg(&app.cfg);
+        let o = save_lyrics(path, lyr, &cfg, self.tracks.get(path).cloned(), false);
+        if o.saved() {
+            app.lyrics_saved(path);
+        }
+        self.done(o);
+    }
+
+    /// The names a song is looked up with, filled once from its tags (2.6, 1ak).
+    fn names_of(&mut self, app: &App, path: &str) -> LookupNames {
+        if let Some(n) = self.names.get(path) {
+            return n.clone();
+        }
+        let track = self.tracks.get(path).cloned().or_else(|| match app.results.get(path) {
+            Some(r) if !r.tags.is_empty() => track_from_tags(path, &r.tags, r.duration).ok(),
+            _ => read_track(path, app.results.get(path)).ok().and_then(Result::ok),
+        });
+        let n = track.map(|t| LookupNames { title: t.title, artist: t.artist, album: t.album }).unwrap_or_default();
+        self.names.insert(path.to_string(), n.clone());
+        n
+    }
+
     fn update_status(&mut self) {
-        let (done, n) = (self.outcomes.len(), self.todo.len());
+        let (done, n) = (self.outcomes.len(), self.run_len);
         self.status_time = Instant::now();
         self.status = format!(
             "{} {}",
@@ -296,6 +364,14 @@ impl LyricsWindow {
     pub fn done(&mut self, o: LyricsOutcome) {
         if let Some(e) = self.eta.as_mut() {
             e.add(&o.path);
+        }
+        if let Some(t) = &o.track {
+            self.tracks.insert(o.path.clone(), t.clone());
+        }
+        if o.candidates.is_empty() {
+            self.candidates.remove(&o.path);
+        } else {
+            self.candidates.insert(o.path.clone(), o.candidates.clone());
         }
         if let Some(r) = self.rows.iter_mut().find(|r| r.path == o.path) {
             if let Some(t) = &o.track {
@@ -325,8 +401,8 @@ impl LyricsWindow {
         let mut c = text.chars();
         let cap = c.next().map(|f| f.to_uppercase().collect::<String>() + c.as_str()).unwrap_or_default();
         self.status = if stopped { tr!("Stopped. {summary}", summary = cap) } else { cap };
-        let n = self.todo.len();
-        let saved = self.saved_paths.len();
+        let n = self.run_len;
+        let saved = self.outcomes.iter().filter(|o| o.saved()).count();
         self.head = if n == 1 {
             tr!("Lyrics saved for {saved} of 1 song", saved = saved)
         } else {
@@ -445,6 +521,13 @@ impl LyricsWindow {
                         app.log_request = Some((at.clone(), "lyrics"));
                     }
                 }
+                // 2.6 (1ak): the selected song looked up with other names than its tags
+                self.search_again = None;
+                self.picks.clear();
+                if let Some(path) = self.selected.clone() {
+                    ui.add_space(6.0);
+                    self.other_names(ui, app, &pal, &path);
+                }
                 ui.add_space(8.0);
                 ui.add_enabled_ui(!self.running, |ui| {
                     egui::Frame::new().fill(pal.lcd).corner_radius(10).inner_margin(egui::Margin::same(12)).show(
@@ -481,7 +564,7 @@ impl LyricsWindow {
                 ui.add(egui::Label::new(secondary(self.note.clone(), &pal)).wrap());
                 ui.add_space(10.0);
                 ui.horizontal(|ui| {
-                    let n = self.todo.len().max(1);
+                    let n = self.run_len.max(1);
                     progress(ui, self.outcomes.len() as f32 / n as f32, 200.0);
                     ui.label(RichText::new(&self.status).color(pal.text));
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
@@ -518,6 +601,80 @@ impl LyricsWindow {
             return false;
         }
         true
+    }
+}
+
+impl LyricsWindow {
+    /// The selected song's Title, Artist and Album to look it up with, Search again, and the
+    /// search results to pick from when those names matched none exactly (2.6, 1ak).
+    fn other_names(&mut self, ui: &mut egui::Ui, app: &mut App, pal: &Palette, path: &str) {
+        let mut names = self.names_of(app, path);
+        let mut go = false;
+        let mut picked: Option<Lyrics> = None;
+        egui::Frame::new().fill(pal.lcd).corner_radius(10).inner_margin(egui::Margin::same(10)).show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            ui.label(RichText::new(tr!("Search with other names")).font(look::title(13.0)).color(pal.text));
+            ui.add_space(2.0);
+            ui.horizontal_wrapped(|ui| {
+                for (label, text, width) in [
+                    (tr!("Title"), &mut names.title, 190.0),
+                    (tr!("Artist"), &mut names.artist, 160.0),
+                    (tr!("Album"), &mut names.album, 150.0),
+                ] {
+                    ui.label(label);
+                    let edit = ui.add(egui::TextEdit::singleline(text).desired_width(width));
+                    go |= edit.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
+                }
+                let can = !self.running && !names.title.trim().is_empty() && !names.artist.trim().is_empty();
+                let b = flat_button(ui, tr!("Search again"), can);
+                self.search_again = Some(b.rect);
+                go = can && (go || b.clicked());
+            });
+            ui.add(
+                egui::Label::new(secondary(
+                    tr!("LRCLIB is asked with these names and the song's length; the song's tags are not changed."),
+                    pal,
+                ))
+                .wrap(),
+            );
+            let found = self.candidates.get(path).cloned().unwrap_or_default();
+            if !found.is_empty() {
+                ui.add_space(4.0);
+                ui.label(RichText::new(tr!("LRCLIB's search results:")).color(pal.text));
+                egui::ScrollArea::vertical().max_height(120.0).id_salt("lyrics-candidates").show(ui, |ui| {
+                    for (i, c) in found.iter().enumerate() {
+                        ui.horizontal(|ui| {
+                            let b = flat_button(ui, tr!("Use these lyrics"), !self.running);
+                            self.picks.push(b.rect);
+                            if b.clicked() {
+                                picked = Some(c.clone());
+                            }
+                            let kind = if !c.synced.is_empty() {
+                                tr!("Synced lyrics")
+                            } else if !c.plain.is_empty() {
+                                tr!("Plain lyrics")
+                            } else {
+                                tr!("Instrumental")
+                            };
+                            let length = c.duration.map(|d| format!("{}:{:02}", (d.round() as i64) / 60, (d.round() as i64) % 60)).unwrap_or_default();
+                            let parts: Vec<String> = [format!("{} — {}", c.title, c.artist), c.album.clone(), length, kind.to_string()]
+                                .into_iter()
+                                .filter(|p| !p.is_empty())
+                                .collect();
+                            ui.add(egui::Label::new(RichText::new(parts.join("  ·  ")).color(pal.text)).truncate())
+                                .on_hover_text(format!("#{}", i + 1));
+                        });
+                    }
+                });
+            }
+        });
+        self.names.insert(path.to_string(), names);
+        if go {
+            self.start_named(app, path);
+        }
+        if let Some(c) = picked {
+            self.pick(app, path, &c);
+        }
     }
 }
 

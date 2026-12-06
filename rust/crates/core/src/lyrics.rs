@@ -1264,11 +1264,14 @@ pub struct LyricsOutcome {
     pub written: Vec<String>,
     /// "exact" or "search" when lyrics were found
     pub how: String,
+    /// 2.6 (1ak): LRCLIB's search results for a song looked up with other names that matched
+    /// none of them exactly, for the user to pick from (`fetch_with_names()`)
+    pub candidates: Vec<Lyrics>,
 }
 
 impl LyricsOutcome {
     pub fn new(path: &str, status: Status, message: String) -> Self {
-        LyricsOutcome { path: path.into(), status, message, track: None, written: vec![], how: String::new() }
+        LyricsOutcome { path: path.into(), status, message, track: None, written: vec![], how: String::new(), candidates: vec![] }
     }
 
     fn with(mut self, track: Option<Track>, how: &str) -> Self {
@@ -1478,6 +1481,115 @@ pub fn fetch_for_file(
     })
 }
 
+/// Names typed for one lookup instead of the song's tags (2.6, 1ak): a translated or
+/// romanised title, an artist spelt another way.  An empty title or artist keeps the tag's;
+/// the album is always the one typed, so an empty album asks without one.  They are sent to
+/// LRCLIB only, never written into the song.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct LookupNames {
+    pub title: String,
+    pub artist: String,
+    pub album: String,
+}
+
+/// The most search results offered to pick from (2.6, 1ak).
+pub const MAX_CANDIDATES: usize = 20;
+
+/// The sentence of a song looked up with other names that LRCLIB's search answered, but with
+/// no record of the same title, artist and length (2.6, 1ak).
+pub const PICK_ONE: &str = "LRCLIB has no lyrics under exactly these names; pick one of its search results below, or try other names.";
+
+/// The track to look up with the names typed (2.6, 1ak): the song's tags and length with the
+/// typed names over them.  A song without tags can be looked up once a title and an artist
+/// are typed.
+pub fn named_track(path: &str, result: Option<&FileResult>, names: &LookupNames) -> Result<Result<Track, String>, LyricsError> {
+    let (title, artist, album) = (strip(&names.title), strip(&names.artist), strip(&names.album));
+    // (a scan result without tags still knows the length)
+    let untagged = result.filter(|r| r.tags.is_empty() && r.duration.is_some_and(|d| d != 0.0));
+    let base = match untagged {
+        Some(r) if !title.is_empty() && !artist.is_empty() => Ok(Track::new(path, "", "", "", r.duration)),
+        Some(r) => track_from_tags(path, &r.tags, r.duration),
+        None => read_track(path, result)?,
+    };
+    let mut track = match base {
+        Ok(t) => t,
+        Err(why) if title.is_empty() || artist.is_empty() => return Ok(Err(why)),
+        Err(_) => {
+            let duration = result.and_then(|r| r.duration).filter(|d| *d != 0.0).or_else(|| probe(path).ok().and_then(|i| i.duration));
+            Track::new(path, "", "", "", duration)
+        }
+    };
+    for (field, typed) in [(&mut track.title, title), (&mut track.artist, artist)] {
+        if !typed.is_empty() {
+            *field = typed.to_string();
+        }
+    }
+    // (the window fills the fields from the tags, so an album left empty was cleared)
+    track.album = album.to_string();
+    Ok(Ok(track))
+}
+
+/// One song looked up with the names typed (2.6, 1ak), as `fetch_for_file()` does with its
+/// tags: /api/get with them and the song's length, then /api/search, whatever the search
+/// setting.  When the search answers but no record has the same title, artist and length,
+/// the outcome is NotFound with LRCLIB's records as `candidates` (synced first, then the
+/// closest length), so the user can pick one (`save_lyrics()`); nothing is saved then.
+pub fn fetch_with_names(
+    path: &str,
+    client: &mut LrclibClient,
+    cfg: &Settings,
+    result: Option<&FileResult>,
+    names: &LookupNames,
+) -> Result<LyricsOutcome, LyricsError> {
+    let why = skip_reason(path, cfg);
+    if !why.is_empty() {
+        return Ok(LyricsOutcome::new(path, Status::Skipped, why));
+    }
+    let track = match named_track(path, result, names) {
+        Ok(Ok(t)) => t,
+        Ok(Err(why)) => return Ok(LyricsOutcome::new(path, Status::NoTags, why)),
+        Err(LyricsError::Stopped) => return Err(LyricsError::Stopped),
+        Err(LyricsError::Failed(m)) => return Ok(LyricsOutcome::new(path, Status::Failed, m)),
+    };
+    let failed = |m: String, track: &Track| Ok(LyricsOutcome::new(path, Status::Failed, m).with(Some(track.clone()), ""));
+    let exact = match client.get(&track) {
+        Ok(r) => r.and_then(|r| parse_record(&r, "exact")),
+        Err(LyricsError::Stopped) => return Err(LyricsError::Stopped),
+        Err(LyricsError::Failed(m)) => return failed(m, &track),
+    };
+    if let Some(l) = exact.as_ref().filter(|l| !l.synced.is_empty() || l.instrumental) {
+        return Ok(save_lyrics(path, l, cfg, Some(track), false));
+    }
+    let records = match client.search(&track) {
+        Ok(r) => r,
+        Err(LyricsError::Stopped) => return Err(LyricsError::Stopped),
+        Err(LyricsError::Failed(m)) => return failed(m, &track),
+    };
+    let found = best_match(&records, &track);
+    if let Some(l) = found.as_ref().filter(|f| !f.synced.is_empty() || exact.is_none()).or(exact.as_ref()) {
+        return Ok(save_lyrics(path, l, cfg, Some(track), false));
+    }
+    let mut candidates: Vec<Lyrics> = vec![];
+    for rec in &records {
+        if let Some(l) = parse_record(rec, "search") {
+            if !candidates.iter().any(|c| c.lrclib_id.is_some() && c.lrclib_id == l.lrclib_id) {
+                candidates.push(l);
+            }
+        }
+    }
+    let length = track.duration.unwrap_or(0.0);
+    let kind = |l: &Lyrics| if !l.synced.is_empty() { 0 } else if !l.plain.is_empty() { 1 } else { 2 };
+    candidates.sort_by(|a, b| {
+        let gap = |l: &Lyrics| l.duration.map_or(f64::MAX, |d| (d - length).abs());
+        kind(a).cmp(&kind(b)).then(gap(a).total_cmp(&gap(b)))
+    });
+    candidates.truncate(MAX_CANDIDATES);
+    let message = if candidates.is_empty() { "LRCLIB has no lyrics for this song (yet).".to_string() } else { PICK_ONE.to_string() };
+    let mut o = LyricsOutcome::new(path, Status::NotFound, message).with(Some(track), "");
+    o.candidates = candidates;
+    Ok(o)
+}
+
 /// The outcomes of `paths`, one song at a time, passed to `each`.  Stops
 /// quietly when the client's stop flag is set.
 pub fn run_lyrics(
@@ -1565,6 +1677,69 @@ mod tests {
         o.push(("plainLyrics".into(), if plain.is_empty() { Value::Null } else { Value::Str(plain.into()) }));
         o.push(("syncedLyrics".into(), if synced.is_empty() { Value::Null } else { Value::Str(synced.into()) }));
         Value::Object(o)
+    }
+
+    /// 2.6 (1ak): names typed instead of the tags are what LRCLIB is asked for, with the
+    /// song's length; a search without an exact match offers its records to pick from (synced
+    /// first), nothing is saved until one is picked, and the song's own tags are not needed.
+    #[test]
+    fn lookups_with_names_typed_by_the_rule_of_1ak() {
+        let tmp = std::env::temp_dir().join(format!("rhr-lyrics-1ak-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&tmp);
+        std::fs::create_dir_all(&tmp).unwrap();
+        let path = tmp.join("01 Ame.flac").to_string_lossy().into_owned();
+        let mut result = crate::verdict::FileResult::new(&path, crate::verdict::Verdict::NotHires);
+        result.tags = vec![("title".into(), "雨".into()), ("artist".into(), "バンド".into())];
+        result.duration = Some(200.4);
+        let urls: Arc<Mutex<Vec<String>>> = Arc::default();
+        let u = urls.clone();
+        let search = json::dumps(
+            &Value::Array(vec![
+                rec("Rain Song", "The Band", "Weather", 260.0, "", "Plain words", false, 2),
+                rec("Rain Song", "The Band", "Weather", 201.0, "[00:01.00] Rain falls", "", false, 1),
+            ]),
+            json::Style::COMPACT,
+        );
+        let transport: Transport = Box::new(move |url, _, _| {
+            u.lock().unwrap().push(url.to_string());
+            if url.contains("/api/search") {
+                Ok((200, vec![], search.clone().into_bytes()))
+            } else {
+                Ok((404, vec![], b"{}".to_vec()))
+            }
+        });
+        let mut c = LrclibClient::new("https://lrclib.net").with_transport(transport).with_clock(|| 0.0, |_| {}).with_seed(1);
+        let cfg = Settings::default();
+        // other names that LRCLIB's search answers with other titles: its records to pick from
+        let names = LookupNames { title: "Rain".into(), artist: "The Band".into(), album: String::new() };
+        let o = fetch_with_names(&path, &mut c, &cfg, Some(&result), &names).unwrap();
+        assert_eq!((o.status, o.message.as_str()), (Status::NotFound, PICK_ONE));
+        assert!(o.written.is_empty() && existing_lyrics(&path) == (None, None), "nothing saved before a pick");
+        assert_eq!(o.candidates.iter().map(|l| l.lrclib_id).collect::<Vec<_>>(), [Some(1), Some(2)], "synced first");
+        let asked = urls.lock().unwrap().clone();
+        assert_eq!(asked.len(), 2);
+        assert!(asked[0].ends_with("/api/get?track_name=Rain&artist_name=The+Band&duration=200"), "{asked:?}");
+        assert!(asked[1].ends_with("/api/search?track_name=Rain&artist_name=The+Band"), "{asked:?}");
+        let t = o.track.clone().unwrap();
+        assert_eq!((t.title.as_str(), t.artist.as_str()), ("Rain", "The Band"));
+        // a pick is saved as any lyrics found
+        let picked = save_lyrics(&path, &o.candidates[0], &cfg, o.track.clone(), false);
+        assert!(picked.saved() && picked.status == Status::Synced, "{picked:?}");
+        assert!(std::fs::read_to_string(sidecar(&path, ".lrc")).unwrap().contains("Rain falls"));
+        std::fs::remove_file(sidecar(&path, ".lrc")).unwrap();
+        // the names LRCLIB knows: found by the search, saved at once
+        let names = LookupNames { title: "Rain Song".into(), artist: "The Band".into(), album: String::new() };
+        let o = fetch_with_names(&path, &mut c, &cfg, Some(&result), &names).unwrap();
+        assert!(o.saved() && o.status == Status::Synced && o.how == "search" && o.candidates.is_empty(), "{o:?}");
+        // a song without tags can be looked up once a title and an artist are typed
+        result.tags.clear();
+        std::fs::remove_file(sidecar(&path, ".lrc")).unwrap();
+        let o = fetch_with_names(&path, &mut c, &cfg, Some(&result), &names).unwrap();
+        assert!(o.saved(), "{o:?}");
+        std::fs::remove_file(sidecar(&path, ".lrc")).unwrap();
+        let o = fetch_with_names(&path, &mut c, &cfg, Some(&result), &LookupNames { title: "Rain Song".into(), ..Default::default() });
+        assert_eq!(o.unwrap().status, Status::NoTags, "an artist is still needed");
+        let _ = std::fs::remove_dir_all(&tmp);
     }
 
     #[test]

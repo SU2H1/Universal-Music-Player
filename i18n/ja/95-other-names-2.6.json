@@ -1,0 +1,12 @@
+{
+  "strings": {
+    "Search with other names": "別の名前で検索",
+    "Search again": "再検索",
+    "LRCLIB is asked with these names and the song's length; the song's tags are not changed.": "LRCLIBにはこれらの名前と曲の長さで問い合わせます。曲のタグは変更されません。",
+    "LRCLIB's search results:": "LRCLIBの検索結果：",
+    "Use these lyrics": "この歌詞を使う",
+    "Plain lyrics": "通常の歌詞",
+    "LRCLIB has no lyrics under exactly these names; pick one of its search results below, or try other names.": "LRCLIBにはこの名前と完全に一致する歌詞がありません。下の検索結果から選ぶか、別の名前で試してください。",
+    "LRCLIB has no lyrics for this song (yet).": "LRCLIBにはこの曲の歌詞が（まだ）ありません。"
+  }
+}

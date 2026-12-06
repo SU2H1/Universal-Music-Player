@@ -5,7 +5,7 @@ This file is for whoever builds the 2.6 items, above all Claude Code started by 
 Everything the user said is in `docs/player-spec.md`, section "2.6" (each item quotes the user and records the
 answers they gave); this file says how to work on the items, where the code is, what each one depends on and how
 to know it is done. The checklist the user follows is issue #13; the spec lives on the branch
-`claude/tender-volta-n6x67y-2.6` (pull request #14). 1j, 1v and 1x were built and released in 2.5.1 (2026-12-02), and 1c, 1w, 12, 1z, 1y, 1aa, 1ab, 1ac, 1, 1b, 1t, 1u and 1n are built for 2.6 (not released yet; 1ab without "Delete N Songs…", which waits for 1k; of 1s only the sidebar row of the scan's lyrics download, built with 1y; 1ac, 1, 1b, 1t, 1u and 1n in the Rust app only, since the user decided on 2026-12-03 that new features are built only in `rust/`); nothing else has been built yet.
+`claude/tender-volta-n6x67y-2.6` (pull request #14). Which items are built, and the version each shipped in, is ticked on issue #13 itself (since 2026-12-06); since 2026-12-03 every item is built in `rust/` only.
 
 ## How to work on an item
 

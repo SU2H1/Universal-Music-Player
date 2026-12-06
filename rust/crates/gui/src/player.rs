@@ -747,6 +747,9 @@ pub struct Player {
     pub(crate) np_hscroll: f32,
     /// the album whose songs the left half showed last (scrolled to the song playing when it changes)
     pub(crate) np_songs_album: String,
+    /// the disc the back of a several-disc album shows (2.6, 1an): the album, the disc of the
+    /// song playing when it was chosen (a new disc playing shows its own again), the disc chosen
+    pub(crate) np_disc: Option<(String, i64, i64)>,
     /// Now Playing's cover as a record sleeve (2.5): the turn and the backs of the covers
     pub jacket: crate::jacket::Jacket,
     /// where the album page drew its cover (2.5: a click opens the Cover window; for the tests)
@@ -995,6 +998,7 @@ impl Player {
             np_swiped: false,
             np_hscroll: 0.0,
             np_songs_album: String::new(),
+            np_disc: None,
             jacket: Default::default(),
             album_cover_rect: None,
             group_title_rect: None,

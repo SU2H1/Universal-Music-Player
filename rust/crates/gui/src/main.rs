@@ -57,6 +57,8 @@ mod loglinks26;
 mod nolyrics26;
 #[cfg(test)]
 mod qcdetails26;
+#[cfg(test)]
+mod othernames26;
 mod style;
 mod tabs;
 mod tagtools;
