@@ -390,46 +390,17 @@ impl Player {
         Some(id)
     }
 
-    /// 2.6 (1aq): hides a card of the Moods page, or shows it again (the setting
-    /// `hidden_moods`, saved at once, in the cards' order).  No song loses its label.
-    pub fn set_mood_hidden(&mut self, label: &str, hidden: bool) {
-        let mut now = self.scanner.cfg.hidden_moods.clone();
-        now.retain(|l| l != label);
-        if hidden {
-            now.push(label.to_string());
-        }
-        let ordered: Vec<String> =
-            realhires::settings::MOOD_CARDS.iter().filter(|c| now.iter().any(|l| l == *c)).map(|c| c.to_string()).collect();
-        self.set_hidden_moods(ordered);
-    }
-
-    /// 2.6 (1aq): Show Them Again: every card of the Moods page shown.
-    pub fn set_hidden_moods(&mut self, hidden: Vec<String>) {
-        if let Some(draft) = self.settings_draft_mut() {
-            draft.hidden_moods = hidden.clone(); // the Settings page, when it is open, follows
-        }
-        if self.scanner.cfg.hidden_moods != hidden {
-            self.scanner.cfg.hidden_moods = hidden;
-            self.scanner.save_settings();
-        }
-    }
-
     // ------------------------------------------------------------- the pages ---
 
     /// The Moods page: a card per mood and per tempo, each with its colour, number of
     /// songs and meaning; a click opens its songs.  It says the labels are estimates.
-    /// 2.6 (1aq): a card's right-click menu hides it (`hidden_moods`); the page then names
-    /// the hidden cards, with Show Them Again.
     pub fn moods_page(&mut self, ui: &mut Ui, pal: &Palette) {
         let counts = self.mood_counts();
         let status = self.moods_status_text();
         self.moods.card_rects.clear();
         let mut open = None;
-        let mut hide: Option<String> = None;
-        let hidden = self.scanner.cfg.hidden_moods.clone();
         // 2.6 (1ac): the cards the page's search box keeps, by name (as shown and in English)
-        let labels: Vec<&'static str> =
-            moods::CARDS.iter().map(|(_, l)| *l).filter(|l| !hidden.iter().any(|h| h == l)).collect();
+        let labels: Vec<&'static str> = moods::CARDS.iter().map(|(_, l)| *l).collect();
         let kept = self.filter_items("moods", &labels, |_, l| vec![l.to_string(), i18n::tr(l).to_string()]);
         let shown: Vec<&'static str> = match &kept {
             Some(k) => k.iter().map(|i| labels[*i]).collect(),
@@ -448,19 +419,7 @@ impl Player {
             ui.label(RichText::new(status).color(pal.secondary));
             ui.add_space(2.0);
             ui.label(RichText::new(i18n::tr(moods::ESTIMATE_NOTE)).small().color(pal.secondary));
-            if !hidden.is_empty() {
-                // 2.6 (1aq): which cards are hidden, and the way to bring them back
-                let names: Vec<&str> = hidden.iter().map(|l| i18n::tr(l)).collect();
-                ui.add_space(2.0);
-                ui.horizontal_wrapped(|ui| {
-                    ui.label(RichText::new(tr!("Hidden: {names}", names = names.join(", "))).small().color(pal.secondary));
-                    let again = ui.add(egui::Label::new(RichText::new(tr!("Show Them Again")).small().color(pal.accent)).sense(Sense::click()));
-                    if again.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
-                        self.set_hidden_moods(vec![]);
-                    }
-                });
-            }
-            if shown.is_empty() && !labels.is_empty() {
+            if shown.is_empty() {
                 self.nothing_matches(ui, pal);
             }
             for (title, kind) in SECTIONS {
@@ -495,16 +454,6 @@ impl Player {
                             if resp.clicked() {
                                 open = Some((kind, label.to_string()));
                             }
-                            resp.context_menu(|ui| {
-                                if ui.button(tr!("Open")).clicked() {
-                                    open = Some((kind, label.to_string()));
-                                    ui.close();
-                                }
-                                if ui.button(tr!("Hide from the Moods Page")).clicked() {
-                                    hide = Some(label.to_string());
-                                    ui.close();
-                                }
-                            });
                             self.moods.card_rects.push((label.to_string(), rect));
                         }
                     });
@@ -513,9 +462,6 @@ impl Player {
             }
             ui.add_space(20.0);
         });
-        if let Some(label) = hide {
-            self.set_mood_hidden(&label, true);
-        }
         if let Some((kind, label)) = open {
             self.go(Page::Mood(kind, label));
         }

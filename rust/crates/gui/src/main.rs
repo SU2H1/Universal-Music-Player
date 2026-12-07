@@ -63,8 +63,6 @@ mod propsteps26;
 #[cfg(test)]
 mod colwidths26;
 #[cfg(test)]
-mod moodhide26;
-#[cfg(test)]
 mod renaming26;
 #[cfg(test)]
 mod songselect26;
