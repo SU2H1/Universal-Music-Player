@@ -328,6 +328,9 @@ pub struct App {
     scan_lyrics: Option<u64>,
     /// when the batch ran out or was stopped: its summary shows a moment in the sidebar
     scan_lyrics_ended: Option<Instant>,
+    /// 2.5.9: the songs whose lyrics were looked up for their files as they are
+    /// (`ResultStore::lyrics_looked_up()`), read once per scan
+    lyrics_known: Option<HashSet<String>>,
     last_stopped: bool,
     /// menus of the Settings window that depend on the computer (fonts, devices)
     pub choices: HashMap<&'static str, Vec<String>>,
@@ -431,6 +434,7 @@ impl App {
             lyrics_queue: realhires::lyricsqueue::LyricsQueue::new(),
             scan_lyrics: None,
             scan_lyrics_ended: None,
+            lyrics_known: None,
             last_stopped: false,
             choices: HashMap::new(),
             lyrics_gen: 0,
@@ -846,6 +850,7 @@ impl App {
             self.lyrics_queue.stop_batch(b);
         }
         self.scan_lyrics_ended = None;
+        self.lyrics_known = None;
         self.total = files.len();
         self.done = 0;
         self.scan_order.clear();
@@ -897,6 +902,19 @@ impl App {
         if !self.cfg.lyrics_while_scanning || r.verdict == Verdict::Error {
             return;
         }
+        // 2.5.9: a song answered from its saved result goes only when its lyrics were never
+        // looked up for its file as it is (a failure, a stopped download or a song checked
+        // before this was on), so the check at every start does not ask LRCLIB for the whole
+        // library again; a song analysed now (new, changed or re-scanned) always goes
+        if r.saved.is_some() {
+            let store = &self.store;
+            let known = self.lyrics_known.get_or_insert_with(|| {
+                store.as_ref().map(|st| st.lyrics_looked_up()).unwrap_or_default()
+            });
+            if known.contains(&r.path) {
+                return;
+            }
+        }
         let batch = match self.scan_lyrics {
             Some(b) => b,
             None => {
@@ -909,6 +927,15 @@ impl App {
         light.plot = None;
         light.spectrum = None;
         self.lyrics_queue.add(batch, &r.path, Some(light));
+    }
+
+    /// 2.5.9: remember that this song's lyrics were looked up (any answer but a failure).
+    fn remember_lyrics_lookup(&self, o: &realhires::lyrics::LyricsOutcome) {
+        if o.status != realhires::lyrics::Status::Failed {
+            if let Some(st) = &self.store {
+                st.mark_lyrics_looked_up(&o.path);
+            }
+        }
     }
 
     /// Where the scan's lyrics download stands (None before it got any song).
@@ -1255,6 +1282,7 @@ impl App {
                     if outcome.saved() {
                         self.lyrics_saved(&outcome.path);
                     }
+                    self.remember_lyrics_lookup(&outcome);
                     if let Some(w) = self.lyrics_win.as_mut().filter(|w| w.run == run) {
                         w.done(*outcome);
                     }
@@ -1267,6 +1295,9 @@ impl App {
                 Msg::ScanLyrics { batch, outcome } => {
                     if let Some(o) = outcome.as_ref().filter(|o| o.saved()) {
                         self.lyrics_saved(&o.path);
+                    }
+                    if let Some(o) = &outcome {
+                        self.remember_lyrics_lookup(o);
                     }
                     if self.scan_lyrics == Some(batch) {
                         if self.lyrics_queue.counts(batch).is_some_and(|c| c.left == 0 && !c.stopped) {
