@@ -63,6 +63,66 @@ const PILL_GAP: f32 = 7.0;
 /// The width of the Search page's album jackets and artist tiles (2.6), in points.
 pub const SEARCH_TILE: f32 = 150.0;
 
+/// 2.6 (1i): how wide the draggable edge between two column headings is, in points.
+pub const COLUMN_EDGE: f32 = 9.0;
+
+/// 2.6 (1i): the widths of a song table's columns in `usable` points.  Each column is
+/// (its share of the free width, the width the user dragged it to, its smallest width).
+/// A width the user set is kept and the other columns share what is left by their shares
+/// (when every column has one, the last shares, so the table still fills the width); none
+/// is narrower than its smallest width, and when the table is too narrow for the widths
+/// set, those shrink (down to their smallest widths) once the sharing ones are at theirs.
+pub fn fit_columns(usable: f32, cols: &[(f32, Option<f32>, f32)]) -> Vec<f32> {
+    let n = cols.len();
+    let mut shares: Vec<bool> = cols.iter().map(|c| c.1.is_none()).collect();
+    if n > 0 && !shares.iter().any(|s| *s) {
+        shares[n - 1] = true;
+    }
+    let set = |c: &(f32, Option<f32>, f32)| c.1.unwrap_or(0.0).max(c.2);
+    let fixed: f32 = cols.iter().zip(&shares).filter(|(_, s)| !**s).map(|(c, _)| set(c)).sum();
+    let left = (usable - fixed).max(0.0);
+    // the sharing columns whose share would be below their smallest width get that width,
+    // and the others share what is left, until every share is wide enough
+    let mut at_min = vec![false; n];
+    let (pool, weights) = loop {
+        let pinned: f32 = (0..n).filter(|&i| at_min[i]).map(|i| cols[i].2).sum();
+        let pool = (left - pinned).max(0.0);
+        let weights: f32 = (0..n).filter(|&i| shares[i] && !at_min[i]).map(|i| cols[i].0).sum::<f32>().max(0.001);
+        let below: Vec<usize> = (0..n).filter(|&i| shares[i] && !at_min[i] && pool * cols[i].0 / weights < cols[i].2).collect();
+        let more = !below.is_empty();
+        for i in below {
+            at_min[i] = true;
+        }
+        if !more {
+            break (pool, weights);
+        }
+    };
+    let mut out: Vec<f32> = (0..n)
+        .map(|i| match (shares[i], at_min[i]) {
+            (false, _) => set(&cols[i]),
+            (true, true) => cols[i].2,
+            (true, false) => pool * cols[i].0 / weights,
+        })
+        .collect();
+    // too narrow even so: the set widths shrink, down to their smallest widths
+    let over = out.iter().sum::<f32>() - usable;
+    if over > 0.0 {
+        let room: f32 = (0..n).filter(|&i| !shares[i]).map(|i| out[i] - cols[i].2).sum();
+        if room > 0.0 {
+            let k = (over / room).min(1.0);
+            for i in (0..n).filter(|&i| !shares[i]) {
+                out[i] -= (out[i] - cols[i].2) * k;
+            }
+        }
+    }
+    out
+}
+
+/// 2.6 (1i): the smallest width of a column, so its heading (with a sort arrow) stays readable.
+fn column_min(ui: &Ui, col: SongCol) -> f32 {
+    (text_width(ui, &i18n::tr(col.info().0), &look::title(11.5)) + 22.0).max(32.0)
+}
+
 /// The one rounded button every page draws (Play, Shuffle, New Playlist…, Select, Done…):
 /// `wide` is the Play/Shuffle size (an 18-pixel icon, at least `PILL_MIN_W` wide), else
 /// a 14-pixel icon and the width of its content.  What is seen, the icon's ink, the gap
@@ -985,6 +1045,81 @@ impl Player {
         resp.clicked().then(|| path.clone())
     }
 
+    /// 2.6 (1i): the edge right of each heading but the last: the pointer turns into a
+    /// left-right arrow on it, dragging it makes the column to its left wider or narrower
+    /// (not below `column_min()`), and a double-click fits the column to the widest text it
+    /// shows in the list.  The width is kept per kind of list in player.json (saved when
+    /// the drag ends); the heading's menu's Reset columns forgets it.
+    #[allow(clippy::too_many_arguments)]
+    fn column_edges(
+        &mut self,
+        ui: &mut Ui,
+        pal: &Palette,
+        kind: &'static str,
+        name: &str,
+        list: &[String],
+        hrect: Rect,
+        shown: &[SongCol],
+        xs: &[f32],
+        ws: &[f32],
+        mins: &[f32],
+    ) {
+        for i in 0..shown.len().saturating_sub(1) {
+            let col = shown[i];
+            let x = hrect.left() + xs[i] + ws[i];
+            let edge = Rect::from_center_size(pos2(x, hrect.center().y), vec2(COLUMN_EDGE, hrect.height()));
+            if let Some(h) = self.col_heads.get_mut(i) {
+                h.2 = Some(edge);
+            }
+            let resp = ui.interact(edge, ui.id().with(("song-edge", name, i)), Sense::click_and_drag());
+            let dragging = self.col_drag.is_some_and(|d| d.0 == kind && d.1 == col);
+            if resp.hovered() || dragging {
+                ui.ctx().set_cursor_icon(egui::CursorIcon::ResizeHorizontal);
+                ui.painter().line_segment([pos2(x, hrect.top() + 4.0), pos2(x, hrect.bottom() - 4.0)], Stroke::new(1.5, pal.secondary));
+            }
+            if resp.drag_started() {
+                self.col_drag = Some((kind, col, ws[i]));
+            }
+            if resp.dragged() {
+                if let Some((_, _, start)) = self.col_drag.filter(|d| d.0 == kind && d.1 == col) {
+                    let dx = ui.input(|inp| inp.pointer.press_origin().zip(inp.pointer.latest_pos()).map(|(a, b)| b.x - a.x));
+                    let width = (start + dx.unwrap_or(0.0)).max(mins[i]);
+                    self.state.set_column_width(kind, col.name(), Some(width as f64));
+                }
+            }
+            if resp.drag_stopped() {
+                self.col_drag = None;
+                self.save_state();
+            }
+            if resp.double_clicked() {
+                let width = self.widest_cell(ui, list, col).max(mins[i]);
+                self.state.set_column_width(kind, col.name(), Some(width as f64));
+                self.save_state();
+            }
+        }
+    }
+
+    /// 2.6 (1i): the width that shows the widest text of a column in `list` whole (the
+    /// rows draw it 4 points in, with 6 at its right), with the colour label's dot before
+    /// a title that has one.
+    fn widest_cell(&mut self, ui: &Ui, list: &[String], col: SongCol) -> f32 {
+        let font = if col == SongCol::Title { look::text(13.0) } else { look::text(12.5) };
+        let mut widest: f32 = 0.0;
+        for path in list {
+            let Some(t) = self.lib.track(path) else { continue };
+            let text = cell_text(t, col);
+            if text.is_empty() {
+                continue;
+            }
+            let mut w = text_width(ui, &text, &font);
+            if col == SongCol::Title && self.label_of("song", path).is_some() {
+                w += crate::labels::DOT + 6.0;
+            }
+            widest = widest.max(w);
+        }
+        (widest + 12.0).ceil()
+    }
+
     /// The heading's menu: a check item per column (Title stays) and Reset columns.
     fn columns_menu(&mut self, ui: &mut Ui, kind: &'static str) {
         let shown = self.state.columns_of(kind);
@@ -1028,15 +1163,19 @@ impl Player {
         let heart = cols.contains(&SongCol::Like);
         let heart_w = if heart { 30.0 } else { 6.0 };
         let shown: Vec<SongCol> = cols.iter().copied().filter(|c| *c != SongCol::Like).collect();
-        let total: f32 = shown.iter().map(|c| c.info().2).sum::<f32>().max(0.1);
         let usable = w - heart_w;
+        // 2.6 (1i): a width the user dragged a column to is kept, the others share the rest
+        let mins: Vec<f32> = shown.iter().map(|c| column_min(ui, *c)).collect();
+        let specs: Vec<(f32, Option<f32>, f32)> = shown
+            .iter()
+            .zip(&mins)
+            .map(|(c, m)| (c.info().2, kind.and_then(|k| self.state.column_width(k, c.name())).map(|w| w as f32), *m))
+            .collect();
+        let ws = fit_columns(usable, &specs);
         let mut xs = vec![];
-        let mut ws = vec![];
         let mut x = heart_w;
-        for c in &shown {
+        for cw in &ws {
             xs.push(x);
-            let cw = usable * c.info().2 / total;
-            ws.push(cw);
             x += cw;
         }
         let sort = kind.map(|k| self.sort_of(k)).unwrap_or(Some(self.song_sort));
@@ -1058,8 +1197,10 @@ impl Player {
         // header
         let (hrect, hresp) = ui.allocate_exact_size(vec2(w, 26.0), Sense::click());
         let mut menu_open = false;
+        self.col_heads.clear();
         for (i, col) in shown.iter().enumerate() {
             let r = Rect::from_min_size(pos2(hrect.left() + xs[i], hrect.top()), vec2(ws[i], 26.0));
+            self.col_heads.push((*col, r, None));
             let can_sort = sortable && *col != SongCol::Played;
             let resp = ui.interact(r, ui.id().with(("song-head", name, i)), if can_sort { Sense::click() } else { Sense::hover() });
             let mut text = i18n::tr(col.info().0).to_string();
@@ -1090,6 +1231,7 @@ impl Player {
                 menu_open = true;
                 self.columns_menu(ui, k);
             });
+            self.column_edges(ui, pal, k, name, list, hrect, &shown, &xs, &ws, &mins);
         }
         let _ = menu_open;
         ui.painter().line_segment([hrect.left_bottom(), hrect.right_bottom()], Stroke::new(0.5, pal.separator));

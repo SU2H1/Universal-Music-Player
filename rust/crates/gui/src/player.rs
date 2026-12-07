@@ -593,6 +593,32 @@ impl SongCol {
         })
     }
 
+    /// The column's name in player.json (`from_name()` the other way; "played" for Recently
+    /// Played's column, which is not one of `playerstate::SONG_COLUMNS`).
+    pub fn name(self) -> &'static str {
+        match self {
+            SongCol::Num => "num",
+            SongCol::Title => "title",
+            SongCol::Artist => "artist",
+            SongCol::Album => "album",
+            SongCol::AlbumArtist => "album_artist",
+            SongCol::Composer => "composer",
+            SongCol::Genre => "genre",
+            SongCol::Year => "year",
+            SongCol::Disc => "disc",
+            SongCol::Time => "time",
+            SongCol::Quality => "quality",
+            SongCol::Format => "format",
+            SongCol::BitRate => "bit_rate",
+            SongCol::Bpm => "bpm",
+            SongCol::Mood => "mood",
+            SongCol::Added => "added",
+            SongCol::File => "file",
+            SongCol::Like => "like",
+            SongCol::Played => "played",
+        }
+    }
+
     /// (heading, menu label, width weight, right-aligned); the texts are English,
     /// shown with `i18n::tr()`
     pub fn info(self) -> (&'static str, &'static str, f32, bool) {
@@ -877,6 +903,12 @@ pub struct Player {
     /// 2.4: the subfolders (path, name, songs) the next song table shows above its songs,
     /// in the same scrolling list (the Folders page); taken by the table
     pub table_folders: Vec<(String, String, usize)>,
+    /// 2.6 (1i): the column whose edge is being dragged: (kind, column, its width when the
+    /// drag began)
+    pub col_drag: Option<(&'static str, SongCol, f32)>,
+    /// where the last song table drew each column's heading and the draggable edge at its
+    /// right (none for the last column): (column, heading, edge); for the tests
+    pub col_heads: Vec<(SongCol, Rect, Option<Rect>)>,
     /// the custom tabs of the tabs folder (2.3), the files there that are not tabs (and
     /// why), the tab window, and a number that changes with the tabs
     pub tabs: Vec<realhires::smarttabs::Tab>,
@@ -1077,6 +1109,8 @@ impl Player {
             eq_notes: vec![],
             table_playlist: None,
             table_folders: vec![],
+            col_drag: None,
+            col_heads: vec![],
             tabs: vec![],
             tab_problems: vec![],
             tab_win: None,

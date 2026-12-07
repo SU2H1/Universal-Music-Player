@@ -59,6 +59,8 @@ mod albumlyrics26;
 #[cfg(test)]
 mod propsteps26;
 #[cfg(test)]
+mod colwidths26;
+#[cfg(test)]
 mod loglinks26;
 #[cfg(test)]
 mod nolyrics26;
