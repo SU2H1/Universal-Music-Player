@@ -182,6 +182,30 @@ fn song_menu_item(ctx: &egui::Context, p: &mut Player, title: &str, item: &str) 
     get_item(ctx, p, row, item);
 }
 
+/// 2.6 (1e): Paste Lyrics… and Edit Lyrics… of a song are on the Lyrics tab of its
+/// Properties: open them from the song's row (a Properties window still open is closed
+/// first), show the tab, and click `item` there.
+fn lyrics_tab_item(ctx: &egui::Context, p: &mut Player, title: &str, item: &str) {
+    p.edit_info = None;
+    p.prop_view = None;
+    song_menu_item(ctx, p, title, "Properties…");
+    p.edit_info.as_mut().expect("Properties").tab = crate::editinfo::PropTab::Lyrics;
+    let t0 = Instant::now();
+    let mut last = None;
+    loop {
+        run(ctx, p, vec![]);
+        let at = p.prop_view.as_ref().filter(|v| v.lyrics.is_some()).and_then(|v| v.buttons.iter().find(|(t, _)| *t == item).map(|(_, r)| r.center()));
+        // (where it stays: the window grows to the lyrics when they arrive)
+        if at.is_some() && at == last {
+            click(ctx, p, at.unwrap());
+            return;
+        }
+        last = at;
+        assert!(t0.elapsed() < Duration::from_secs(20), "no {item} on the Lyrics tab");
+        std::thread::sleep(Duration::from_millis(10));
+    }
+}
+
 fn get_item(ctx: &egui::Context, p: &mut Player, at: Pos2, item: &str) {
     run(ctx, p, vec![Event::PointerMoved(at)]);
     run(ctx, p, vec![Event::PointerButton { pos: at, button: PointerButton::Secondary, pressed: true, modifiers: Default::default() }]);
@@ -273,7 +297,7 @@ fn paste_26_lyrics_pasted_or_typed() {
     let key = p.lib.albums.iter().find(|a| a.title == "In Order").map(|a| a.key.clone()).unwrap();
     p.go(Page::Album(key));
     // a song without lyrics: an empty window; synced text is saved as an .lrc
-    song_menu_item(&ctx, &mut p, "First", "Paste Lyrics…");
+    lyrics_tab_item(&ctx, &mut p, "First", "Paste Lyrics…");
     let w = p.paste_win.as_ref().expect("the Paste Lyrics window");
     assert_eq!((w.path.as_str(), w.text.as_str()), (songs[0].as_str(), ""));
     let texts = settle(&ctx, &mut p);
@@ -288,27 +312,27 @@ fn paste_26_lyrics_pasted_or_typed() {
     let lrc = realhires::lyrics::sidecar(&songs[0], ".lrc");
     assert_eq!(std::fs::read_to_string(&lrc).unwrap(), "[00:01.00] Hello there\n[00:03.50] Goodbye now\n");
     // opened again it starts with those lyrics; plain words go back into the same file
-    song_menu_item(&ctx, &mut p, "First", "Paste Lyrics…");
+    lyrics_tab_item(&ctx, &mut p, "First", "Paste Lyrics…");
     assert!(p.paste_win.as_ref().unwrap().text.contains("[00:01.00] Hello there"));
     p.paste_win.as_mut().unwrap().text = "Just plain words".into();
     button_in_window(&ctx, &mut p, "Save");
     assert_eq!(std::fs::read_to_string(&lrc).unwrap(), "Just plain words\n");
     assert!(!std::path::Path::new(&realhires::lyrics::sidecar(&songs[0], ".txt")).exists(), "no second file");
     // a song with a .txt: it starts with them; synced text is written into it, read as synced
-    song_menu_item(&ctx, &mut p, "Second", "Paste Lyrics…");
+    lyrics_tab_item(&ctx, &mut p, "Second", "Paste Lyrics…");
     assert_eq!(p.paste_win.as_ref().unwrap().text.trim(), "Words of the second song");
     p.paste_win.as_mut().unwrap().text = "[00:02.00] Second, now in time".into();
     button_in_window(&ctx, &mut p, "Save");
     assert_eq!(std::fs::read_to_string(&txt).unwrap(), "[00:02.00] Second, now in time\n");
     assert_eq!(realhires::lyrics::read_lyrics_file(&songs[1]).map(|x| x.0), Some(realhires::lyrics::Status::Synced));
     // Cancel keeps everything as it was
-    song_menu_item(&ctx, &mut p, "Second", "Paste Lyrics…");
+    lyrics_tab_item(&ctx, &mut p, "Second", "Paste Lyrics…");
     p.paste_win.as_mut().unwrap().text = "Something else".into();
     button_in_window(&ctx, &mut p, "Cancel");
     assert!(p.paste_win.is_none());
     assert_eq!(std::fs::read_to_string(&txt).unwrap(), "[00:02.00] Second, now in time\n");
     // a song with plain words typed: a .txt (Settings → Lyrics' default), never an empty save
-    song_menu_item(&ctx, &mut p, "Third", "Paste Lyrics…");
+    lyrics_tab_item(&ctx, &mut p, "Third", "Paste Lyrics…");
     button_in_window(&ctx, &mut p, "Save");
     assert!(p.paste_win.is_some(), "Save does nothing without text");
     p.paste_win.as_mut().unwrap().text = "Third words".into();
@@ -354,7 +378,7 @@ fn edit_lyrics_26_line_by_line() {
     p.go(Page::Album(key));
 
     // ---- synced lyrics as lines in the order of their times, the tag kept aside
-    song_menu_item(&ctx, &mut p, "First", "Edit Lyrics…");
+    lyrics_tab_item(&ctx, &mut p, "First", "Edit Lyrics…");
     let w = p.edit_lyrics_win.as_ref().expect("the Edit Lyrics window");
     assert!(w.synced && w.file.as_deref() == Some(lrc.as_str()));
     assert_eq!(w.tags, ["[ar: Steady]"]);
@@ -403,7 +427,7 @@ fn edit_lyrics_26_line_by_line() {
     );
 
     // ---- plain lyrics in a .txt: turned into synced ones, timed, written back into it
-    song_menu_item(&ctx, &mut p, "Second", "Edit Lyrics…");
+    lyrics_tab_item(&ctx, &mut p, "Second", "Edit Lyrics…");
     let w = p.edit_lyrics_win.as_ref().unwrap();
     assert!(!w.synced && w.plain == "Words of the second song");
     button_in_window(&ctx, &mut p, "Synced (with times)");
@@ -415,7 +439,7 @@ fn edit_lyrics_26_line_by_line() {
     assert_eq!(std::fs::read_to_string(&txt).unwrap(), "[00:02.50] Words of the second song\n");
     assert_eq!(realhires::lyrics::read_lyrics_file(&songs[1]).map(|x| x.0), Some(realhires::lyrics::Status::Synced));
     // and back to plain: the times go
-    song_menu_item(&ctx, &mut p, "Second", "Edit Lyrics…");
+    lyrics_tab_item(&ctx, &mut p, "Second", "Edit Lyrics…");
     button_in_window(&ctx, &mut p, "Plain text");
     assert_eq!(p.edit_lyrics_win.as_ref().unwrap().plain, "Words of the second song");
     button_in_window(&ctx, &mut p, "Cancel");
@@ -423,7 +447,7 @@ fn edit_lyrics_26_line_by_line() {
     assert_eq!(std::fs::read_to_string(&txt).unwrap(), "[00:02.50] Words of the second song\n", "Cancel saves nothing");
 
     // ---- a song without lyrics: one empty line, never an empty save; plain words go into a .txt
-    song_menu_item(&ctx, &mut p, "Third", "Edit Lyrics…");
+    lyrics_tab_item(&ctx, &mut p, "Third", "Edit Lyrics…");
     button_in_window(&ctx, &mut p, "Save");
     assert_eq!(p.edit_lyrics_win.as_ref().expect("still open").error, "There are no lyrics to save.");
     button_in_window(&ctx, &mut p, "Plain text");
@@ -440,7 +464,7 @@ fn edit_lyrics_26_line_by_line() {
         std::thread::sleep(Duration::from_millis(20));
     }
     p.toggle_play();
-    song_menu_item(&ctx, &mut p, "First", "Edit Lyrics…");
+    lyrics_tab_item(&ctx, &mut p, "First", "Edit Lyrics…");
     settle(&ctx, &mut p);
     let clock = p.edit_lyrics_win.as_ref().unwrap().rows[0].clock.expect("a clock for the song playing");
     let pos = p.engine.position().unwrap();

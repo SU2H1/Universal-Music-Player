@@ -337,6 +337,35 @@ mod tests {
     }
 
     #[test]
+    fn convert_picture_to_jpeg_and_png_at_a_size() {
+        // 2.6 (1e): a 900 × 600 PNG made by FFmpeg, converted
+        let d = tmp("convert");
+        let png = d.join("in.png");
+        let ok = crate::probe::command(tool("ffmpeg"))
+            .args(["-v", "error", "-y", "-f", "lavfi", "-i", "testsrc=size=900x600:rate=1", "-frames:v", "1"])
+            .arg(&png)
+            .status()
+            .is_ok_and(|s| s.success());
+        if !ok {
+            return; // no FFmpeg here
+        }
+        let data = std::fs::read(&png).unwrap();
+        let jpeg = convert_picture(&data, "JPEG", 600).unwrap();
+        let info = image_info(&jpeg).unwrap();
+        assert_eq!((image_format(&jpeg), info.width, info.height), ("JPEG", 600, 400));
+        assert_eq!(converted_size(900, 600, 600), (600, 400));
+        let same = convert_picture(&jpeg, "PNG", 0).unwrap();
+        let info = image_info(&same).unwrap();
+        assert_eq!((image_format(&same), info.width, info.height), ("PNG", 600, 400), "0 keeps its size");
+        let small = convert_picture(&same, "PNG", 1000).unwrap();
+        assert_eq!(image_info(&small).unwrap().width, 600, "never enlarged");
+        assert_eq!(converted_size(600, 400, 1000), (600, 400));
+        assert!(convert_picture(b"not a picture", "JPEG", 500).is_err());
+        assert!(convert_picture(&data, "GIF", 500).is_err());
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
     fn key_uses_the_first_four_songs_and_their_folders() {
         let paths: Vec<String> =
             ["/no/such/A/1.flac", "/no/such/A/2.flac", "/no/such/B/3.flac", "/no/such/A/4.flac", "/no/such/C/5.flac"]
@@ -691,6 +720,49 @@ pub fn fit_png(data: &[u8], size: u32, enlarge: bool) -> Option<Vec<u8>> {
     let mut cmd = command(tool("ffmpeg"));
     cmd.args(["-v", "error", "-nostdin", "-i", "pipe:0", "-frames:v", "1", "-vf", &vf, "-f", "image2pipe", "-c:v", "png", "-"]);
     run_output(cmd, Some(data)).filter(|d| d.starts_with(b"\x89PNG"))
+}
+
+/// The formats Convert cover art makes (2.6, 1e).
+pub const CONVERT_FORMATS: [&str; 2] = ["JPEG", "PNG"];
+/// The largest sizes Convert cover art offers (0: the picture's own size).
+pub const CONVERT_SIZES: [u32; 6] = [0, 500, 600, 800, 1000, 1400];
+
+/// The size a picture of `width` × `height` gets when it is made to fit into `largest` ×
+/// `largest` (0: its own size), aspect kept, never enlarged (as FFmpeg rounds it).
+pub fn converted_size(width: u32, height: u32, largest: u32) -> (u32, u32) {
+    if largest == 0 || width == 0 || height == 0 || (width <= largest && height <= largest) {
+        return (width, height);
+    }
+    let scale = (largest as f64 / width as f64).min(largest as f64 / height as f64);
+    (((width as f64 * scale).round() as u32).clamp(1, largest), ((height as f64 * scale).round() as u32).clamp(1, largest))
+}
+
+/// Convert cover art (2.6, 1e): the picture re-saved as `format` ("JPEG", a baseline 4:2:0
+/// JPEG at high quality, which every player and device shows, or "PNG"), made to fit into
+/// `largest` × `largest` (0: its own size; never enlarged), by FFmpeg.  The picture only:
+/// writing it into the songs is `tagedit::set_cover()`'s.
+pub fn convert_picture(data: &[u8], format: &str, largest: u32) -> Result<Vec<u8>, String> {
+    let mut cmd = command(tool("ffmpeg"));
+    cmd.args(["-v", "error", "-nostdin", "-i", "pipe:0", "-frames:v", "1"]);
+    if largest > 0 {
+        cmd.args(["-vf", &format!("scale=w='min({largest},iw)':h='min({largest},ih)':force_original_aspect_ratio=decrease")]);
+    }
+    let magic: &[u8] = match format {
+        "JPEG" => {
+            cmd.args(["-c:v", "mjpeg", "-q:v", "2", "-pix_fmt", "yuvj420p"]);
+            b"\xff\xd8"
+        }
+        "PNG" => {
+            cmd.args(["-c:v", "png"]);
+            b"\x89PNG"
+        }
+        _ => return Err(format!("{format} is not a format the cover can be converted to.")),
+    };
+    cmd.args(["-f", "image2pipe", "-"]);
+    match run_output(cmd, Some(data)) {
+        Some(out) if out.starts_with(magic) => Ok(out),
+        _ => Err("FFmpeg could not convert the picture.".into()),
+    }
 }
 
 /// Where "Also save it as cover.jpg in the album's folder" writes: cover.jpg,

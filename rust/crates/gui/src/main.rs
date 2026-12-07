@@ -52,6 +52,7 @@ mod songselect;
 mod player;
 mod pointer;
 mod plots;
+mod proptabs;
 #[cfg(test)]
 mod search26;
 #[cfg(test)]
@@ -62,6 +63,8 @@ mod playorder26;
 mod albumlyrics26;
 #[cfg(test)]
 mod propsteps26;
+#[cfg(test)]
+mod properties26;
 #[cfg(test)]
 mod colwidths26;
 #[cfg(test)]

@@ -1011,20 +1011,8 @@ impl Player {
                 ui.close();
             }
         }
-        if ui.button(tr!("Get lyrics…")).clicked() {
-            self.get_lyrics(vec![path.to_string()]);
-            ui.close();
-        }
-        // 2.6 (1g): paste or type the song's lyrics
-        if ui.button(tr!("Paste Lyrics…")).clicked() {
-            self.paste_lyrics(path);
-            ui.close();
-        }
-        // 2.6 (1ap): its lyrics line by line, with their times
-        if ui.button(tr!("Edit Lyrics…")).clicked() {
-            self.edit_lyrics(path);
-            ui.close();
-        }
+        // 2.6 (1e): Get lyrics…, Paste Lyrics…, Edit Lyrics…, Acquire Metadata…, Change Cover…,
+        // Search Cover Online, Tag Tools… and Show in folder are in the tabs of Properties…
         // 2.6 (1m): LRCGET's instrumental mark, by hand
         if ui.button(tr!("Mark as Instrumental")).clicked() {
             self.mark_instrumental(path);
@@ -1035,31 +1023,8 @@ impl Player {
             self.edit_song_info_in(path, rows); // 2.6 (1as): Previous and Next through `rows`
             ui.close();
         }
-        // song tables select one song at a time, so this is always the right-clicked song
-        if ui.add_enabled(self.mb_win.is_none(), egui::Button::new(tr!("Acquire Metadata…"))).clicked() {
-            self.musicbrainz_song(path);
-            ui.close();
-        }
-        // 2.3: the Cover window of the song's album (it was "Cover…")
-        if ui.button(tr!("Change Cover…")).clicked() {
-            self.open_cover_window(path);
-            ui.close();
-        }
-        self.search_cover_menu(ui, path); // 2.5: MusicBrainz…, Google Images
-        // 2.5: the Tag Tools window for this song, or for the list it stands in
-        if ui.add_enabled(self.tagtools.is_none(), egui::Button::new(tr!("Tag Tools…"))).clicked() {
-            self.tag_tools_song(path, rows);
-            ui.close();
-        }
         if ui.button(tr!("Check its quality")).clicked() {
-            self.scanner.clear();
-            self.scanner.add_source(path);
-            self.scanner.start_scan(None, false);
-            self.go(Page::Quality);
-            ui.close();
-        }
-        if ui.button(tr!("Show in folder")).clicked() {
-            crate::style::reveal_in_file_manager(path);
+            self.check_quality(&[path.to_string()]);
             ui.close();
         }
         // 2.6 (1ab): hide the song, or move it to the Recycle Bin / Trash

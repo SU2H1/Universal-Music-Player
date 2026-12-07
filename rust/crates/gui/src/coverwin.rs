@@ -24,11 +24,23 @@ use crate::look::Palette;
 
 /// The largest picture made for the window (egui scales it to fit).
 const SHOW_MAX: u32 = 2048;
+/// 2.6 (1e): the picture on the Cover tab of Properties at most this tall.
+const TAB_PICTURE: f32 = 300.0;
+
+/// What a cover job does: remove the covers, set a picture, or convert the picture shown
+/// (2.6, 1e: its bytes, "JPEG" or "PNG", the largest size) and set that.
+enum Job {
+    Remove,
+    Set(Vec<u8>),
+    Convert(Vec<u8>, String, u32),
+}
 
 enum Msg {
     Source(u64, Option<CoverSource>, Option<egui::ColorImage>),
     Progress(usize, usize),
     Done { removing: bool, outcomes: Vec<TagOutcome>, notes: Vec<String> },
+    /// 2.6 (1e): the picture could not be converted (the core's English sentence)
+    Failed(String),
 }
 
 /// What the window asks of the player after a frame.
@@ -76,6 +88,17 @@ pub struct CoverWin {
     tex: Option<egui::TextureHandle>,
     /// where Search Cover Online was drawn (for the tests)
     pub search_button: Option<Rect>,
+    /// 2.6 (1e): Properties of chosen songs (not an album): the cover is theirs, no "This song only"
+    pub chosen: bool,
+    /// 2.6 (1e) Convert…: its panel is shown, the format ("JPEG", "PNG") and largest size (0: as it is)
+    pub converting: bool,
+    pub convert_format: String,
+    pub convert_size: u32,
+    /// where Convert… and the picture were drawn last (for the tests)
+    pub convert_button: Option<Rect>,
+    /// the panel was just opened: scroll it into view once (Properties' Cover tab scrolls)
+    convert_scroll: bool,
+    pub picture_rect: Option<Rect>,
     ctx: egui::Context,
     tx: Sender<Msg>,
     rx: Receiver<Msg>,
@@ -137,12 +160,35 @@ impl CoverWin {
             outcomes: vec![],
             tex: None,
             search_button: None,
+            chosen: false,
+            converting: false,
+            convert_format: "JPEG".into(),
+            convert_size: 600,
+            convert_button: None,
+            convert_scroll: false,
+            picture_rect: None,
             ctx: ctx.clone(),
             tx,
             rx,
             gen: 0,
             cfg: cfg.clone(),
         };
+        w.read();
+        w
+    }
+
+    /// 2.6 (1e): the Cover tab of Properties for several chosen songs (not an album's own
+    /// Properties): their cover, changed for all of them.
+    pub fn for_songs(ctx: &egui::Context, paths: &[String], heading: &str, subheading: &str, track: Option<&Track>, cfg: &Settings) -> CoverWin {
+        let mut w = CoverWin::new(ctx, &paths[0], None, track, cfg);
+        w.album_paths = paths.iter().filter(|p| std::path::Path::new(p).is_file()).cloned().collect();
+        if w.album_paths.is_empty() {
+            w.album_paths = vec![paths[0].clone()];
+        }
+        w.all_songs = true;
+        w.chosen = true;
+        w.heading = heading.to_string();
+        w.subheading = subheading.to_string();
         w.read();
         w
     }
@@ -183,18 +229,27 @@ impl CoverWin {
     }
 
     fn start(&mut self, image: Option<Vec<u8>>) {
+        self.start_job(match image {
+            Some(img) => Job::Set(img),
+            None => Job::Remove,
+        });
+    }
+
+    fn start_job(&mut self, job: Job) {
+        let removing = matches!(job, Job::Remove);
         self.busy = true;
-        self.removing = image.is_none();
+        self.removing = removing;
         self.summary.clear();
         self.progress = None;
         let paths = self.target_paths();
         let n = paths.len();
         let k = thousands(n as i64);
-        self.status = match (image.is_none(), n > 1) {
-            (true, true) => tr!("Removing the cover of {n} songs…", n = k),
-            (true, false) => tr!("Removing the cover…").to_string(),
-            (false, true) => tr!("Changing the cover of {n} songs…", n = k),
-            (false, false) => tr!("Changing the cover…").to_string(),
+        self.status = match (&job, n > 1) {
+            (Job::Remove, true) => tr!("Removing the cover of {n} songs…", n = k),
+            (Job::Remove, false) => tr!("Removing the cover…").to_string(),
+            (Job::Convert(..), _) => tr!("Converting the cover…").to_string(),
+            (_, true) => tr!("Changing the cover of {n} songs…", n = k),
+            (_, false) => tr!("Changing the cover…").to_string(),
         };
         let (tx, ctx, cfg, folder, also) = (self.tx.clone(), self.ctx.clone(), self.cfg.clone(), self.folder(), self.also_folder);
         let _ = std::thread::Builder::new().name("cover-save".into()).spawn(move || {
@@ -206,6 +261,19 @@ impl CoverWin {
                 }
             };
             let mut notes = vec![];
+            // 2.6 (1e): Convert… makes the picture first (FFmpeg), then sets it as Change cover… does
+            let image = match job {
+                Job::Remove => None,
+                Job::Set(img) => Some(img),
+                Job::Convert(data, format, size) => match covers::convert_picture(&data, &format, size) {
+                    Ok(img) => Some(img),
+                    Err(e) => {
+                        let _ = tx.send(Msg::Failed(e));
+                        ctx.request_repaint();
+                        return;
+                    }
+                },
+            };
             let outcomes = match &image {
                 None => {
                     let out = tagedit::remove_cover(&paths, Some(&cfg), progress);
@@ -225,7 +293,7 @@ impl CoverWin {
                     out
                 }
             };
-            let _ = tx.send(Msg::Done { removing: image.is_none(), outcomes, notes });
+            let _ = tx.send(Msg::Done { removing, outcomes, notes });
             ctx.request_repaint();
         });
     }
@@ -308,6 +376,12 @@ impl CoverWin {
         }
     }
 
+    /// 2.6 (1e): take what the threads posted without drawing (the Cover tab of a closed
+    /// Properties window finishing its change); true once covers were changed.
+    pub fn poll_changed(&mut self) -> bool {
+        self.poll()
+    }
+
     /// Take what the threads posted; true once covers were changed or removed.
     fn poll(&mut self) -> bool {
         let mut changed = false;
@@ -336,22 +410,21 @@ impl CoverWin {
                     changed = true;
                     self.read();
                 }
+                Msg::Failed(why) => {
+                    self.busy = false;
+                    self.progress = None;
+                    self.status.clear();
+                    self.summary = tr_text(&why);
+                }
             }
         }
         changed
     }
 
     /// Draw the window; `esc`: whether Esc belongs to it this frame.
+    /// Draw the window; `esc`: whether Esc belongs to it this frame.
     pub fn show(&mut self, ctx: &egui::Context, pal: &Palette, esc: bool) -> Outcome {
-        let mut result = if self.poll() { Outcome::Changed } else { Outcome::Open };
-        let mut close = false;
-        let mut show_album = false;
-        let mut pick = std::mem::take(&mut self.pick_now) && self.idle();
-        let mut open_search = false;
-        let search_esc = esc; // Esc belongs to the cover search while it is open
-        let esc = esc && self.search.is_none();
-        let mut save = false;
-        let n = self.album_paths.len();
+        let mut result = Outcome::Open;
         let mut open = true;
         // never narrower than the row of buttons in the language in use (it is one row, as in Python)
         let row = button_row_width(ctx);
@@ -365,138 +438,194 @@ impl CoverWin {
             .pivot(Align2::CENTER_CENTER)
             .default_pos(ctx.content_rect().center())
             .show(ctx, |ui| {
-                ui.label(RichText::new(&self.heading).font(crate::look::title(18.0)).color(pal.text));
-                if !self.subheading.is_empty() {
-                    ui.label(RichText::new(&self.subheading).color(pal.secondary));
-                }
-                ui.add_space(8.0);
-                let side = (ui.available_height() - 230.0).min(ui.available_width()).max(140.0);
-                let (area, _) = ui.allocate_exact_size(vec2(ui.available_width(), side), Sense::hover());
-                let p = ui.painter_at(area);
-                match (&self.tex, &self.source) {
-                    (Some(tex), Some(_)) => {
-                        let size = tex.size_vec2();
-                        let scale = (area.width() / size.x).min(area.height() / size.y);
-                        let rect = Rect::from_center_size(area.center(), size * scale);
-                        let shape = egui::epaint::RectShape::filled(rect, CornerRadius::same(6), Color32::WHITE)
-                            .with_texture(tex.id(), Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)));
-                        p.add(shape);
-                    }
-                    (_, src) => {
-                        let text = if self.reading {
-                            tr!("Reading the cover…")
-                        } else if src.is_some() {
-                            tr!("The picture cannot be shown.")
-                        } else {
-                            tr!("No cover")
-                        };
-                        p.rect_filled(Rect::from_center_size(area.center(), vec2(side, side)), CornerRadius::same(6), pal.lcd);
-                        p.text(area.center(), Align2::CENTER_CENTER, text, crate::look::title(16.0), pal.secondary);
-                    }
-                }
-                ui.add_space(8.0);
-                match &self.source {
-                    Some(src) => {
-                        // the core's texts, in the language in use
-                        ui.label(RichText::new(tr_text(&src.details())).color(pal.text));
-                        ui.label(RichText::new(tr_text(&src.where_text())).color(pal.secondary));
-                    }
-                    None if !self.reading => {
-                        ui.label(RichText::new(tr!("No cover")).color(pal.text));
-                        ui.label(RichText::new(tr!("Neither the songs nor the album's folder hold a picture.")).color(pal.secondary));
-                    }
-                    None => {}
-                }
-                ui.add_space(6.0);
-                ui.add_enabled_ui(self.idle(), |ui| {
-                    if n > 1 {
-                        ui.radio_value(&mut self.all_songs, true, tr!("All {n} songs of this album", n = thousands(n as i64)));
-                        ui.radio_value(&mut self.all_songs, false, tr!("This song only"));
-                    }
-                    ui.checkbox(&mut self.also_folder, tr!("Also save it as cover.jpg in the album's folder"));
-                });
-                let status = match self.progress {
-                    Some((i, total)) if total > 1 => {
-                        let (i, n) = (thousands(i as i64 + 1), thousands(total as i64));
-                        if self.removing {
-                            tr!("Removing the cover of {i} of {n}…", i = i, n = n)
-                        } else {
-                            tr!("Changing the cover of {i} of {n}…", i = i, n = n)
-                        }
-                    }
-                    _ => self.status.clone(),
+                result = self.ui(ui, pal, esc, false);
+            });
+        if !open && !self.busy {
+            return Outcome::Closed;
+        }
+        result
+    }
+
+    /// 2.6 (1e): the Cover tab of Properties: what the window shows, without Show album and
+    /// Close (the Properties window has its own buttons); Esc stays with Properties.  Open,
+    /// or Changed once covers were changed, removed or converted.
+    pub fn tab(&mut self, ui: &mut egui::Ui, pal: &Palette) -> Outcome {
+        self.ui(ui, pal, false, true)
+    }
+
+    /// The window's content, in `ui` (`tab`: inside Properties), and what it asked for.
+    fn ui(&mut self, ui: &mut egui::Ui, pal: &Palette, esc: bool, tab: bool) -> Outcome {
+        let ctx = ui.ctx().clone();
+        let mut result = if self.poll() { Outcome::Changed } else { Outcome::Open };
+        let mut close = false;
+        let mut show_album = false;
+        let mut pick = std::mem::take(&mut self.pick_now) && self.idle();
+        let mut open_search = false;
+        let search_esc = esc; // Esc belongs to the cover search while it is open
+        let esc = esc && self.search.is_none();
+        let mut save = false;
+        let n = self.album_paths.len();
+        if !tab {
+            ui.label(RichText::new(&self.heading).font(crate::look::title(18.0)).color(pal.text));
+            if !self.subheading.is_empty() {
+                ui.label(RichText::new(&self.subheading).color(pal.secondary));
+            }
+            ui.add_space(8.0);
+        }
+        // the picture: in the window as large as it allows; in the tab at most TAB_PICTURE
+        let side = if tab {
+            ui.available_width().min(TAB_PICTURE).max(140.0)
+        } else {
+            (ui.available_height() - 230.0).min(ui.available_width()).max(140.0)
+        };
+        let (area, _) = ui.allocate_exact_size(vec2(ui.available_width(), side), Sense::hover());
+        self.picture_rect = Some(area);
+        let p = ui.painter_at(area);
+        match (&self.tex, &self.source) {
+            (Some(tex), Some(_)) => {
+                let size = tex.size_vec2();
+                let scale = (area.width() / size.x).min(area.height() / size.y);
+                let rect = Rect::from_center_size(area.center(), size * scale);
+                let shape = egui::epaint::RectShape::filled(rect, CornerRadius::same(6), Color32::WHITE)
+                    .with_texture(tex.id(), Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)));
+                p.add(shape);
+            }
+            (_, src) => {
+                let text = if self.reading {
+                    tr!("Reading the cover…")
+                } else if src.is_some() {
+                    tr!("The picture cannot be shown.")
+                } else {
+                    tr!("No cover")
                 };
-                if !status.is_empty() {
-                    ui.label(RichText::new(status).small().color(pal.secondary));
+                p.rect_filled(Rect::from_center_size(area.center(), vec2(side, side)), CornerRadius::same(6), pal.lcd);
+                p.text(area.center(), Align2::CENTER_CENTER, text, crate::look::title(16.0), pal.secondary);
+            }
+        }
+        ui.add_space(8.0);
+        match &self.source {
+            Some(src) => {
+                // the core's texts, in the language in use
+                ui.label(RichText::new(tr_text(&src.details())).color(pal.text));
+                ui.label(RichText::new(tr_text(&src.where_text())).color(pal.secondary));
+            }
+            None if !self.reading => {
+                ui.label(RichText::new(tr!("No cover")).color(pal.text));
+                ui.label(RichText::new(tr!("Neither the songs nor the album's folder hold a picture.")).color(pal.secondary));
+            }
+            None => {}
+        }
+        ui.add_space(6.0);
+        ui.add_enabled_ui(self.idle(), |ui| {
+            if n > 1 && self.album_key.is_some() && !self.chosen {
+                ui.radio_value(&mut self.all_songs, true, tr!("All {n} songs of this album", n = thousands(n as i64)));
+                ui.radio_value(&mut self.all_songs, false, tr!("This song only"));
+            }
+            ui.checkbox(&mut self.also_folder, tr!("Also save it as cover.jpg in the album's folder"));
+        });
+        let status = match self.progress {
+            Some((i, total)) if total > 1 => {
+                let (i, n) = (thousands(i as i64 + 1), thousands(total as i64));
+                if self.removing {
+                    tr!("Removing the cover of {i} of {n}…", i = i, n = n)
+                } else {
+                    tr!("Changing the cover of {i} of {n}…", i = i, n = n)
                 }
-                if !self.summary.is_empty() {
-                    ui.label(RichText::new(&self.summary).color(pal.text));
+            }
+            _ => self.status.clone(),
+        };
+        if !status.is_empty() {
+            ui.label(RichText::new(status).small().color(pal.secondary));
+        }
+        if !self.summary.is_empty() {
+            ui.label(RichText::new(&self.summary).color(pal.text));
+        }
+        ui.add_space(6.0);
+        if self.confirm_remove {
+            let k = self.target_paths().len();
+            let question = match (k > 1, self.chosen) {
+                (true, false) => tr!(
+                    "Remove the cover inside all {n} songs of this album? A picture in the album's folder is not deleted.",
+                    n = thousands(k as i64)
+                ),
+                (true, true) => tr!(
+                    "Remove the cover inside these {n} songs? A picture in their folder is not deleted.",
+                    n = thousands(k as i64)
+                ),
+                _ => tr!("Remove the cover inside this song? A picture in the album's folder is not deleted.").to_string(),
+            };
+            ui.label(question);
+            ui.horizontal(|ui| {
+                if ui.button(RichText::new(tr!("Remove")).strong().color(pal.accent)).clicked() {
+                    self.remove();
                 }
-                ui.add_space(6.0);
-                if self.confirm_remove {
-                    let k = self.target_paths().len();
-                    let question = if k > 1 {
-                        tr!(
-                            "Remove the cover inside all {n} songs of this album? A picture in the album's folder is not deleted.",
-                            n = thousands(k as i64)
-                        )
-                    } else {
-                        tr!("Remove the cover inside this song? A picture in the album's folder is not deleted.").to_string()
-                    };
-                    ui.label(question);
-                    ui.horizontal(|ui| {
-                        if ui.button(RichText::new(tr!("Remove")).strong().color(pal.accent)).clicked() {
-                            self.remove();
-                        }
-                        if ui.button(tr!("Cancel")).clicked() || (esc && ui.input(|i| i.key_pressed(egui::Key::Escape))) {
-                            self.confirm_remove = false;
-                        }
-                    });
-                    return;
-                }
-                ui.horizontal(|ui| {
-                    let idle = self.idle();
-                    if ui.add_enabled(idle, egui::Button::new(RichText::new(tr!("Change cover…")).strong())).clicked() {
-                        pick = true;
-                    }
-                    // 2.5: a menu button: MusicBrainz… (covers from the Cover Art Archive) or Google Images
-                    let menu = ui.menu_button(tr!("Search Cover Online"), |ui| {
-                        if ui.button(tr!("MusicBrainz…")).clicked() {
-                            open_search = true;
-                            ui.close();
-                        }
-                        if ui.button(tr!("Google Images")).clicked() {
-                            self.search_online();
-                            ui.close();
-                        }
-                    });
-                    self.search_button = Some(menu.response.rect);
-                    if ui.add_enabled(idle && self.source.is_some(), egui::Button::new(tr!("Save image as…"))).clicked() {
-                        save = true;
-                    }
-                    if ui.add_enabled(idle, egui::Button::new(tr!("Remove cover"))).clicked() {
-                        self.confirm_remove = true;
-                    }
-                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        if ui.add_enabled(!self.busy, egui::Button::new(tr!("Close"))).clicked() {
-                            close = true;
-                        }
-                        if ui.add_enabled(!self.busy && self.album_key.is_some(), egui::Button::new(tr!("Show album"))).clicked() {
-                            show_album = true;
-                        }
-                    });
-                });
-                if esc && !self.busy && ui.input(|i| i.key_pressed(egui::Key::Escape)) {
-                    close = true;
+                if ui.button(tr!("Cancel")).clicked() || (esc && ui.input(|i| i.key_pressed(egui::Key::Escape))) {
+                    self.confirm_remove = false;
                 }
             });
+            return result;
+        }
+        // 2.6 (1e): Convert…: the format and the largest size, then Convert
+        if self.converting {
+            self.convert_panel(ui, pal, esc);
+            return result;
+        }
+        let buttons = |ui: &mut egui::Ui, me: &mut CoverWin, pick: &mut bool, open_search: &mut bool, save: &mut bool| {
+            let idle = me.idle();
+            if ui.add_enabled(idle, egui::Button::new(RichText::new(tr!("Change cover…")).strong())).clicked() {
+                *pick = true;
+            }
+            // 2.5: a menu button: MusicBrainz… (covers from the Cover Art Archive) or Google Images
+            let menu = ui.menu_button(tr!("Search Cover Online"), |ui| {
+                if ui.button(tr!("MusicBrainz…")).clicked() {
+                    *open_search = true;
+                    ui.close();
+                }
+                if ui.button(tr!("Google Images")).clicked() {
+                    me.search_online();
+                    ui.close();
+                }
+            });
+            me.search_button = Some(menu.response.rect);
+            if ui.add_enabled(idle && me.source.is_some(), egui::Button::new(tr!("Save image as…"))).clicked() {
+                *save = true;
+            }
+            // 2.6 (1e): re-save the picture as JPEG or PNG at a chosen size
+            let convert = ui.add_enabled(idle && me.source.is_some(), egui::Button::new(tr!("Convert…")));
+            me.convert_button = Some(convert.rect);
+            if convert.clicked() {
+                me.converting = true;
+                me.convert_scroll = true;
+            }
+            if ui.add_enabled(idle, egui::Button::new(tr!("Remove cover"))).clicked() {
+                me.confirm_remove = true;
+            }
+        };
+        if tab {
+            ui.horizontal_wrapped(|ui| buttons(ui, self, &mut pick, &mut open_search, &mut save));
+        } else {
+            ui.horizontal(|ui| {
+                buttons(ui, self, &mut pick, &mut open_search, &mut save);
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    if ui.add_enabled(!self.busy, egui::Button::new(tr!("Close"))).clicked() {
+                        close = true;
+                    }
+                    if ui.add_enabled(!self.busy && self.album_key.is_some(), egui::Button::new(tr!("Show album"))).clicked() {
+                        show_album = true;
+                    }
+                });
+            });
+        }
+        if esc && !self.busy && ui.input(|i| i.key_pressed(egui::Key::Escape)) {
+            close = true;
+        }
         if open_search {
             self.open_search();
         }
         if let Some(mut s) = self.search.take() {
             let idle = self.idle();
             let n = self.album_paths.len();
-            match s.show(ctx, pal, search_esc, &mut self.all_songs, &mut self.also_folder, n, idle) {
+            match s.show(&ctx, pal, search_esc || tab, &mut self.all_songs, &mut self.also_folder, n, idle) {
                 crate::coversearch::Outcome::Open => self.search = Some(s),
                 crate::coversearch::Outcome::Closed => {}
                 crate::coversearch::Outcome::Use(data, name) => {
@@ -529,7 +658,7 @@ impl CoverWin {
                 }
             }
         }
-        if (close || !open) && !self.busy {
+        if close && !self.busy {
             return Outcome::Closed;
         }
         if show_album {
@@ -538,6 +667,73 @@ impl CoverWin {
             }
         }
         result
+    }
+
+    /// 2.6 (1e) Convert cover art: the format and the largest size to re-save the picture
+    /// with, what it becomes, and Convert (for the songs Change cover… works on) or Cancel.
+    fn convert_panel(&mut self, ui: &mut egui::Ui, pal: &Palette, esc: bool) {
+        let Some(src) = &self.source else {
+            self.converting = false;
+            return;
+        };
+        ui.label(RichText::new(tr!("Convert the cover")).strong().color(pal.text));
+        ui.label(
+            RichText::new(tr!("Saves the picture again in another format or a smaller size, for players and devices that cannot show large or PNG covers. The music is not touched.")).color(pal.secondary),
+        );
+        ui.add_space(4.0);
+        egui::Grid::new("cover-convert").num_columns(2).spacing([12.0, 6.0]).show(ui, |ui| {
+            ui.label(tr!("Format"));
+            egui::ComboBox::from_id_salt("cover-convert-format").selected_text(self.convert_format.clone()).show_ui(ui, |ui| {
+                for f in covers::CONVERT_FORMATS {
+                    ui.selectable_value(&mut self.convert_format, f.to_string(), f);
+                }
+            });
+            ui.end_row();
+            ui.label(tr!("Largest size"));
+            let size_text = |s: u32| if s == 0 { tr!("As it is").to_string() } else { tr!("{n} pixels", n = thousands(s as i64)) };
+            egui::ComboBox::from_id_salt("cover-convert-size").selected_text(size_text(self.convert_size)).show_ui(ui, |ui| {
+                for s in covers::CONVERT_SIZES {
+                    ui.selectable_value(&mut self.convert_size, s, size_text(s));
+                }
+            });
+            ui.end_row();
+        });
+        let (w, h) = covers::converted_size(src.width, src.height, self.convert_size);
+        if w > 0 && h > 0 {
+            let to = tr!(
+                "It becomes {w} × {h} pixels, {format}.",
+                w = thousands(w as i64),
+                h = thousands(h as i64),
+                format = self.convert_format.clone()
+            );
+            ui.label(RichText::new(to).color(pal.secondary));
+        }
+        let k = self.target_paths().len();
+        if k > 1 {
+            ui.label(RichText::new(tr!("The cover of {n} songs is converted.", n = thousands(k as i64))).color(pal.secondary));
+        }
+        ui.horizontal(|ui| {
+            if ui.add_enabled(self.idle(), egui::Button::new(RichText::new(tr!("Convert")).strong())).clicked() {
+                self.convert();
+            }
+            if ui.button(tr!("Cancel")).clicked() || (esc && ui.input(|i| i.key_pressed(egui::Key::Escape))) {
+                self.converting = false;
+            }
+        });
+        // the whole panel in view, down to Convert (the Cover tab of Properties scrolls)
+        if std::mem::take(&mut self.convert_scroll) {
+            ui.scroll_to_cursor(Some(egui::Align::Max));
+        }
+    }
+
+    /// Convert the picture shown (2.6, 1e) as `convert_format` and `convert_size` say, in a
+    /// thread, and make it the cover of the chosen songs, as Change cover… does.
+    pub fn convert(&mut self) -> bool {
+        let Some(src) = self.source.as_ref().filter(|_| self.idle()) else { return false };
+        self.converting = false;
+        let (data, format, size) = (src.data.clone(), self.convert_format.clone(), self.convert_size);
+        self.start_job(Job::Convert(data, format, size));
+        true
     }
 }
 
@@ -552,6 +748,7 @@ fn button_row_width(ctx: &egui::Context) -> f32 {
         tr!("Change cover…"),
         tr!("Search Cover Online"),
         tr!("Save image as…"),
+        tr!("Convert…"),
         tr!("Remove cover"),
         tr!("Show album"),
         tr!("Close"),

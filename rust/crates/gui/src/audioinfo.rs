@@ -207,7 +207,14 @@ pub fn output_rows(out: Option<&OutputInfo>, state: &PlayerState, cfg: &Settings
         ),
         (tr!("Volume"), with_note(&volume, if vol_ok { "" } else { vol_why })),
         // 2.3: the equalizer is heard with bit-perfect playback too
-        (tr!("Equalizer"), crate::eqwin::eq_summary(state)),
+        // 2.6 (1e): and says so when the song playing has an equalizer of its own
+        (tr!("Equalizer"), {
+            let own = out.map(|o| state.song_eq_of(&o.path)).unwrap_or("");
+            match crate::eqwin::song_eq_note(own) {
+                note if note.is_empty() => crate::eqwin::eq_summary(state),
+                note => tr!("{value}. {note}", value = crate::eqwin::eq_summary(state), note = note),
+            }
+        }),
         // 2.5: the DSP chain, after the equalizer as it is heard
         (tr!("DSP"), crate::dspwin::row_text(&state.dsp, out.map(|o| o.dsp_error.as_str()).unwrap_or(""))),
         (tr!("Gapless"), if cfg.gapless { tr!("On").into() } else { tr!("Off").into() }),

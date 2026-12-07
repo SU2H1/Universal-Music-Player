@@ -104,6 +104,33 @@ pub fn eq_summary(s: &PlayerState) -> String {
     text
 }
 
+/// 2.6 (1e): a song's own equalizer as shown: Off, a built-in preset (translated) or the
+/// user's preset ("" for the player's equalizer).
+pub fn song_eq_label(choice: &str) -> String {
+    if choice == "off" {
+        tr!("Off").into()
+    } else if let Some(name) = choice.strip_prefix("builtin:") {
+        i18n::tr(name).to_string()
+    } else if let Some(name) = choice.strip_prefix("mine:") {
+        name.to_string()
+    } else {
+        String::new()
+    }
+}
+
+/// 2.6 (1e): what Playback info's Equalizer row and the Equalizer window add while the
+/// song playing has an equalizer of its own (`choice`), or "".
+pub fn song_eq_note(choice: &str) -> String {
+    match choice {
+        "" => String::new(),
+        "off" => tr!("The song playing has the equalizer off in its Properties; these settings are for the other songs.").into(),
+        _ => tr!(
+            "The song playing has an equalizer of its own in its Properties ({preset}); these settings are for the other songs.",
+            preset = song_eq_label(choice)
+        ),
+    }
+}
+
 /// The sections of the Playback info window.
 pub fn info_sections(
     t: &Track,
@@ -317,6 +344,7 @@ pub fn eq_window(p: &mut Player, ctx: &egui::Context, pal: &Palette) {
     let presets: Vec<(String, eq::EqState)> = p.state.eq_presets.iter().map(|x| (x.name.clone(), x.eq.clone())).collect();
     let notes = p.eq_notes.clone();
     let bit_perfect = p.scanner.cfg.bit_perfect;
+    let own_note = song_eq_note(&p.playing_song_eq());
     let mut action: Option<EqAction> = None;
     let shown = egui::Window::new(tr!("Equalizer"))
         .id(egui::Id::unique("player-equalizer"))
@@ -331,6 +359,11 @@ pub fn eq_window(p: &mut Player, ctx: &egui::Context, pal: &Palette) {
         .pivot(Align2::CENTER_CENTER)
         .default_pos(ctx.content_rect().center())
         .show(ctx, |ui| {
+            // 2.6 (1e): the song playing has an equalizer of its own
+            if !own_note.is_empty() {
+                ui.add(egui::Label::new(RichText::new(&own_note).color(pal.accent)).wrap());
+                ui.add_space(4.0);
+            }
             // presets: the built-in ones (graphic gains) and the user's own (the whole EQ); the
             // row wraps to a second line when it is wider than the window
             ui.horizontal_wrapped(|ui| {

@@ -971,6 +971,10 @@ pub struct Player {
     pub paste_win: Option<crate::pastelyrics::PasteLyrics>,
     /// Edit Lyrics… (2.6, 1ap)
     pub edit_lyrics_win: Option<crate::editlyrics::EditLyrics>,
+    /// 2.6 (1e): what the Properties window's Cover, File and Lyrics tabs read (`proptabs.rs`)
+    pub prop_view: Option<crate::proptabs::PropView>,
+    /// 2.6 (1e): the songs' own equalizers (and the presets) the audio engine was given last
+    pub song_eq_sent: (std::collections::BTreeMap<String, String>, Vec<realhires::playerstate::EqPreset>),
     pub tabs_gen: u64,
     pub tab_hits: crate::tabs::TabHits,
     /// where songs were played (2.4): the place the plays are stored with, and its lookup
@@ -1174,6 +1178,8 @@ impl Player {
             tab_win: None,
             paste_win: None,
             edit_lyrics_win: None,
+            prop_view: None,
+            song_eq_sent: Default::default(),
             tabs_gen: 0,
             tab_hits: Default::default(),
             places: Default::default(),
@@ -1338,18 +1344,6 @@ impl Player {
     }
 
     // ------------------------------------------------- MusicBrainz (2.1) ---
-
-    /// Open the MusicBrainz window for one song (one at a time).
-    pub fn musicbrainz_song(&mut self, path: &str) {
-        let (heading, sub) = match self.lib.track(path) {
-            Some(t) => (
-                t.display_title(),
-                [t.artist.as_str(), t.album.as_str()].iter().filter(|x| !x.is_empty()).cloned().collect::<Vec<_>>().join(" · "),
-            ),
-            None => (realhires::paths::file_name(path), String::new()),
-        };
-        self.open_musicbrainz(vec![path.to_string()], false, heading, sub);
-    }
 
     /// Open the MusicBrainz window for every song of an album.
     pub fn musicbrainz_album(&mut self, album: &Album) {
@@ -1701,6 +1695,8 @@ impl Player {
     }
 
     fn poll_engine(&mut self) {
+        // 2.6 (1e): the songs' own equalizers, whenever they (or the presets) changed
+        self.sync_song_eq();
         // 2.5: a ReplayGain change of the song playing, worked out in the engine's thread
         self.engine.poll();
         // bit-perfect playback may also be switched in the Quality check page's Settings window
@@ -3650,17 +3646,27 @@ impl Player {
         }
         // 2.5: the Tag Tools and All Tags windows; Esc and Enter belong to them while they are open
         let tools_open = crate::tagtools::windows(self, ctx, pal);
+        // 2.6 (1e): a cover change the Cover tab of a closed Properties window started
+        if self.edit_info.is_none() && self.prop_view.is_some() {
+            self.poll_prop_view();
+        }
         if let Some(mut w) = self.edit_info.take() {
             let cfg = self.scanner.cfg.clone();
             // Esc and Enter belong to the MusicBrainz window when Acquire Metadata… opened it over this one
-            let keys = self.mb_win.is_none() && !tools_open;
-            let outcome = w.show(ctx, pal, &cfg, keys);
+            // (2.6, 1e: and to the Cover tab's cover search while it is open)
+            let searching = self.prop_view.as_ref().is_some_and(crate::proptabs::PropView::searching);
+            let keys = self.mb_win.is_none() && !tools_open && !searching;
+            // 2.6 (1e): the player draws the Cover, File and Lyrics tabs and Song info's equalizer
+            let (paths, heading, sub, album) = (w.paths.clone(), w.heading.clone(), w.subheading.clone(), w.album);
+            let outcome = w.show(ctx, pal, &cfg, keys, &mut |ui, tab| self.prop_tab(ui, pal, tab, &paths, &heading, &sub, album));
             // 2.3: Acquire Metadata… at the bottom left: the MusicBrainz window for the same songs
             let acquire = std::mem::take(&mut w.acquire).then(|| (w.paths.clone(), w.album, w.heading.clone(), w.subheading.clone()));
             let all_tags = std::mem::take(&mut w.all_tags);
-            let tools = (all_tags || std::mem::take(&mut w.tag_tools)).then(|| (w.paths.clone(), w.heading.clone()));
+            // (2.6, 1e: Tag Tools… of a song opened from a list keeps the list, as the song menu's did)
+            let tools = (all_tags || std::mem::take(&mut w.tag_tools)).then(|| (w.paths.clone(), w.heading.clone(), w.list.clone()));
             // 2.6 (1as): Previous or Next: the song asked for replaces this window
             let step = w.step_to.take().and_then(|(at, dir)| self.step_target(&w.list, at, dir)).map(|p| (p, w.list.clone()));
+            let tab = w.tab;
             match outcome {
                 crate::editinfo::Outcome::Open if step.is_none() => self.edit_info = Some(w),
                 crate::editinfo::Outcome::Open | crate::editinfo::Outcome::Closed => {}
@@ -3674,16 +3680,23 @@ impl Player {
             if let Some((path, list)) = step {
                 self.edit_info = None;
                 self.edit_song_info_in(&path, &list);
+                // 2.6 (1e): the next song opens on the same tab
+                if let Some(e) = self.edit_info.as_mut() {
+                    e.tab = tab;
+                }
+            }
+            if self.edit_info.is_none() {
+                self.prop_closed();
             }
             if let Some((paths, album, heading, sub)) = acquire {
                 self.open_musicbrainz(paths, album, heading, sub);
             }
             // 2.5: All Tags… and Tag Tools… beside it
-            if let Some((paths, heading)) = tools {
+            if let Some((paths, heading, list)) = tools {
                 if all_tags {
                     self.all_tags(&paths[0]);
                 } else {
-                    self.tag_tools(paths, heading, &[]);
+                    self.tag_tools(paths, heading, &list);
                 }
             }
             if self.edit_info.is_some() && self.mb_win.is_none() {
@@ -6978,18 +6991,19 @@ pub(crate) mod tests {
         p.edit_info = None;
         frame(&ctx, &mut p);
 
-        // a song's right-click menu: Acquire Metadata… for that song (song tables select one song)
+        // a song's right-click menu: Properties…, whose Acquire Metadata… looks that song up (song
+        // tables select one song; 2.6, 1e: the menu itself no longer has Acquire Metadata…)
         p.go(Page::Album(album.key.clone()));
         let before = placed_texts(&ctx, &mut p);
         let row = before.iter().find(|(t, _)| t == "Harbour Lights").expect("the song's row").1.center();
         right_click(&ctx, &mut p, row);
         let after = placed_texts(&ctx, &mut p);
         let items = new_texts(&before, &after);
-        assert!(items.contains(&"Acquire Metadata…".to_string()) && items.contains(&"Properties…".to_string()), "{items:?}");
+        assert!(!items.contains(&"Acquire Metadata…".to_string()) && items.contains(&"Properties…".to_string()), "{items:?}");
         assert!(!items.iter().any(|t| t.contains("MusicBrainz")), "the old label is gone: {items:?}");
-        let pos = items.iter().position(|t| t == "Acquire Metadata…").unwrap();
-        assert_eq!(items[pos - 1], "Properties…", "after Properties…");
-        click_only(&ctx, &mut p, last_text(&after, "Acquire Metadata…"));
+        click_only(&ctx, &mut p, last_text(&after, "Properties…"));
+        let shown = placed_texts(&ctx, &mut p);
+        click_only(&ctx, &mut p, last_text(&shown, "Acquire Metadata…"));
         p.mb_win.as_mut().expect("the song's MusicBrainz window").set_client(crate::mbwin::test_client());
         {
             let w = p.mb_win.as_ref().unwrap();
@@ -7000,6 +7014,7 @@ pub(crate) mod tests {
         p.musicbrainz_album(&album);
         assert!(!p.mb_win.as_ref().unwrap().album, "still the song's window");
         p.mb_win = None;
+        p.edit_info = None;
         frame(&ctx, &mut p);
 
         // the album page's button, Acquire Metadata… (as "Get album info from MusicBrainz…" did)
@@ -7045,8 +7060,8 @@ pub(crate) mod tests {
         let _ = std::fs::remove_dir_all(&tmp);
     }
 
-    /// 2.3: Change Cover… in a song's menu, an album card's menu and the album page's
-    /// "…" menu, Search Cover Online in the Cover window, and the Properties window's
+    /// 2.3: Change Cover… in an album card's menu and the album page's "…" menu (a song's
+    /// is its Properties' Cover tab since 2.6), Search Cover Online there, and the Properties window's
     /// Acquire Metadata… and Search buttons with the clipboard watch (the browser and the
     /// clipboard are `crate::web`'s fakes: nothing is opened, nothing real is read).
     #[test]
@@ -7079,20 +7094,21 @@ pub(crate) mod tests {
         let album = p.lib.albums.iter().find(|a| a.title == "Night Drive").cloned().unwrap();
         fake::copy("what was copied before");
 
-        // 1. a song's menu: Properties…, Acquire Metadata…, Change Cover… (the Cover window of
-        // the song's album)
+        // 1. a song's menu: Properties…, whose Cover tab is the Cover window of the song's album
+        // (2.6, 1e: Change Cover… and Acquire Metadata… left the song's menu for Properties)
         p.go(Page::Album(album.key.clone()));
         let before = placed_texts(&ctx, &mut p);
         let row = before.iter().find(|(t, _)| t == "Midnight Signal").expect("the song's row").1.center();
         right_click(&ctx, &mut p, row);
         let after = placed_texts(&ctx, &mut p);
         let items = new_texts(&before, &after);
-        let i = items.iter().position(|t| t == "Properties…").unwrap_or_else(|| panic!("{items:?}"));
-        assert_eq!(items[i..i + 3], ["Properties…", "Acquire Metadata…", "Change Cover…"], "{items:?}");
-        assert!(!items.iter().any(|t| t == "Cover…"), "{items:?}");
-        click_only(&ctx, &mut p, last_text(&after, "Change Cover…"));
+        assert!(items.iter().any(|t| t == "Properties…"), "{items:?}");
+        assert!(!items.iter().any(|t| ["Cover…", "Change Cover…", "Acquire Metadata…"].contains(&t.as_str())), "{items:?}");
+        click_only(&ctx, &mut p, last_text(&after, "Properties…"));
+        p.edit_info.as_mut().expect("Properties").tab = crate::editinfo::PropTab::Cover;
+        run_until(&ctx, &mut p, "the Cover tab", |p| p.prop_view.as_ref().is_some_and(|v| v.cover.as_ref().is_some_and(|c| c.idle())));
         {
-            let w = p.cover_win.as_ref().expect("Change Cover… opens the Cover window");
+            let w = p.prop_view.as_ref().and_then(|v| v.cover.as_ref()).expect("the Cover tab");
             assert_eq!((w.path.as_str(), w.target_paths()), (paths[1].as_str(), paths.clone()));
         }
         // Search Cover Online, right after Change cover…: Google Images for the album
@@ -7106,8 +7122,10 @@ pub(crate) mod tests {
         assert_eq!(new_texts(&shown, &menu), ["MusicBrainz…", "Google Images"]);
         click_only(&ctx, &mut p, last_text(&menu, "Google Images"));
         assert_eq!(fake::opened(), ["https://www.google.com/search?tbm=isch&q=The+Example+Band+Night+Drive"]);
-        p.cover_win = None;
+        p.edit_info = None;
+        p.prop_closed();
         frame(&ctx, &mut p);
+        assert!(p.prop_view.is_none(), "the tab's view goes with Properties");
         // an album card's menu and the album page's "…" menu
         let (items, after) = album_card_menu(&ctx, &mut p, "Night Drive");
         assert_eq!(items, ["Play", "Shuffle", "Play Next", "Add to Queue", "Album Properties…", "Acquire Metadata…", "Rename Album…", "Merge into…", "Get lyrics…", "Change Cover…", "Search Cover Online", "Tag Tools…", "Colour Label", "Remove from Library", "Delete Album…"]);
@@ -7200,8 +7218,8 @@ pub(crate) mod tests {
         p.edit_info.as_mut().unwrap().search(1);
         let shown = placed_texts(&ctx, &mut p);
         let acquire = last_text(&shown, "Acquire Metadata…");
-        let save = last_text(&shown, "Save");
-        assert!(acquire.x < save.x - 200.0 && acquire.y > composer.y, "at the bottom left");
+        let ok = last_text(&shown, "OK");
+        assert!(acquire.x < ok.x - 200.0 && acquire.y > composer.y, "at the bottom left, under the fields");
         click_only(&ctx, &mut p, acquire);
         p.mb_win.as_mut().expect("Acquire Metadata… opens the MusicBrainz window").set_client(crate::mbwin::test_client());
         {
