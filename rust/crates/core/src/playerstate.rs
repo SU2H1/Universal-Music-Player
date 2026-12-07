@@ -185,6 +185,10 @@ pub struct PlayerState {
     /// path -> "off", "builtin:<preset>" or "mine:<preset>" (`clean_song_eq()`); a song
     /// without one plays with the player's equalizer
     pub song_eq: std::collections::BTreeMap<String, String>,
+    /// 2.6 (1am): the songs the user put into a mood or took out of one ("song_moods" in
+    /// player.json): path -> "Happy" (added to it) or "not:Happy" (taken out of it), as
+    /// `moods::clean_choice()` keeps them; the analysis learns from them (`moods::with_choices()`)
+    pub song_moods: std::collections::BTreeMap<String, String>,
 }
 
 /// A song's own equalizer as kept in "song_eq" (2.6, 1e): "off", "builtin:<name>" of a
@@ -231,6 +235,7 @@ impl Default for PlayerState {
             layout: Default::default(),
             last_page: String::new(),
             song_eq: Default::default(),
+            song_moods: Default::default(),
         }
     }
 }
@@ -287,6 +292,9 @@ impl PlayerState {
         if self.song_eq.remove(path).is_some() {
             changed = true;
         }
+        if self.song_moods.remove(path).is_some() {
+            changed = true;
+        }
         if self.last_path == path {
             self.last_path.clear();
             self.last_position = 0.0;
@@ -338,6 +346,10 @@ impl PlayerState {
         }
         if let Some(eq) = self.song_eq.remove(old) {
             self.song_eq.insert(new.to_string(), eq);
+            changed = true;
+        }
+        if let Some(m) = self.song_moods.remove(old) {
+            self.song_moods.insert(new.to_string(), m);
             changed = true;
         }
         if self.last_path == old {
@@ -440,6 +452,30 @@ impl PlayerState {
         // 2.6 (1e): songs that had it go back to the player's equalizer
         let gone = format!("mine:{name}");
         self.song_eq.retain(|_, v| *v != gone);
+    }
+
+    // ---------------------------------- 2.6 (1am): the user's moods for songs ---
+    /// The user's choice for a song: "Happy" (put into that mood), "not:Happy" (taken out
+    /// of it), or "" (none: the analysis decides).
+    pub fn song_mood_of(&self, path: &str) -> &str {
+        self.song_moods.get(path).map(String::as_str).unwrap_or("")
+    }
+
+    /// Put these songs into a mood ("Happy"), take them out of one ("not:Happy"), or leave
+    /// them to the analysis again ("" or anything `moods::clean_choice()` refuses); true
+    /// when anything changed.
+    pub fn set_song_mood(&mut self, paths: &[String], choice: &str) -> bool {
+        let clean = crate::moods::clean_choice(choice);
+        let mut changed = false;
+        for p in paths.iter().filter(|p| !p.is_empty()) {
+            if clean.is_empty() {
+                changed |= self.song_moods.remove(p).is_some();
+            } else if self.song_moods.get(p) != Some(&clean) {
+                self.song_moods.insert(p.clone(), clean.clone());
+                changed = true;
+            }
+        }
+        changed
     }
 
     // ------------------------------------------- 2.6 (1e): a song's own EQ ---
@@ -745,6 +781,14 @@ impl PlayerState {
                 }
                 of.build()
             })
+            // 2.6 (1am): only once the user has put a song into a mood or taken one out
+            .put_if("song_moods", !self.song_moods.is_empty(), || {
+                let mut of = ObjectBuilder::new();
+                for (p, c) in &self.song_moods {
+                    of = of.put(p, c.as_str());
+                }
+                of.build()
+            })
             .build()
     }
 
@@ -861,6 +905,14 @@ impl PlayerState {
                 }
             }
         }
+        if let Some(Value::Object(given)) = data.get("song_moods") {
+            for (p, c) in given {
+                let clean = crate::moods::clean_choice(c.as_str().unwrap_or(""));
+                if !p.is_empty() && !clean.is_empty() {
+                    st.song_moods.insert(p.clone(), clean);
+                }
+            }
+        }
         st.dsp = crate::dspchain::clean_state(data.get("dsp"));
         st.layout = crate::layout::Layout::from_json(data.get("layout").unwrap_or(&Value::Null));
         st.last_page = crate::layout::clean_last(data.get("last_page"));
@@ -967,6 +1019,31 @@ mod tests {
         // the player's equalizer again ("" or anything unknown)
         assert!(st.set_song_eq(&["/m/a2.flac".to_string()], ""));
         assert!(st.song_eq.is_empty());
+    }
+
+    #[test]
+    fn song_moods_kept_cleaned_and_following_renames() {
+        // 2.6 (1am): the user's moods for songs, in player.json only once there is one
+        let mut st = PlayerState::default();
+        assert!(st.to_json().get("song_moods").is_none());
+        let (a, b, c) = ("/m/a.flac".to_string(), "/m/b.flac".to_string(), "/m/c.flac".to_string());
+        assert!(st.set_song_mood(&[a.clone(), b.clone()], "Happy"));
+        assert!(!st.set_song_mood(&[a.clone()], "Happy"), "the same again changes nothing");
+        assert!(st.set_song_mood(&[c.clone()], "not:Sad"));
+        assert!(!st.set_song_mood(&["/m/d.flac".to_string()], "Gloomy"), "an unknown mood is no choice");
+        assert!(!st.set_song_mood(&["/m/d.flac".to_string()], "not:Up-tempo"), "only the four moods");
+        assert_eq!(st.song_mood_of(&c), "not:Sad");
+        assert_eq!((st.song_mood_of(&a), st.song_mood_of("/m/other.flac")), ("Happy", ""));
+        assert_eq!(PlayerState::from_json(&st.to_json()).song_moods, st.song_moods);
+        let raw = json::parse(r#"{"song_moods": {"/x.flac": "Chill", "/y.flac": "not:Intense", "/z.flac": "Up-tempo", "/w.flac": 1, "": "Sad"}}"#).unwrap();
+        assert_eq!(PlayerState::from_json(&raw).song_moods.len(), 2);
+        // renaming or forgetting the song follows it; "" leaves it to the analysis again
+        assert!(st.rename_path(&a, "/m/a2.flac"));
+        assert_eq!((st.song_mood_of("/m/a2.flac"), st.song_mood_of(&a)), ("Happy", ""));
+        assert!(st.forget_song(&b));
+        assert_eq!(st.song_mood_of(&b), "");
+        assert!(st.set_song_mood(&[c.clone(), "/m/a2.flac".to_string()], ""));
+        assert!(st.song_moods.is_empty());
     }
 
     #[test]

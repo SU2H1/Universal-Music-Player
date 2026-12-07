@@ -88,18 +88,36 @@ pub fn bpm_sort(path: &str) -> String {
 pub fn mood_tip(path: &str) -> String {
     shown_mood(path, |m| match m {
         None => tr!("Not analysed yet").to_string(),
-        Some(m) if m.mood.is_empty() => tr!("No mood: the song is silent or too short.").to_string(),
+        Some(m) if m.mood.is_empty() && m.by == moods::BY_ANALYSIS => tr!("No mood: the song is silent or too short.").to_string(),
+        Some(m) if m.mood.is_empty() => no_mood_text(m.by),
         Some(m) => {
-            let mut parts = vec![i18n::tr(&m.mood).to_string(), i18n::tr(&m.energy_label).to_string()];
+            let mut parts = vec![i18n::tr(&m.mood).to_string()];
+            if !m.energy_label.is_empty() {
+                parts.push(i18n::tr(&m.energy_label).to_string());
+            }
             if m.bpm > 0 {
                 parts.push(tr!("{bpm} BPM, {tempo}", bpm = m.bpm, tempo = i18n::tr(&m.tempo)));
             }
             if !m.key.is_empty() {
                 parts.push(i18n::tr(&moods::key_name(&m.key, &m.mode)).to_string());
             }
-            tr!("Estimated from the audio: {what}", what = parts.join(" · "))
+            let what = parts.join(" · ");
+            match m.by {
+                moods::BY_YOU => tr!("Your choice: {what}", what = what),
+                moods::BY_LEARNING => tr!("Learned from your choices: {what}", what = what),
+                _ => tr!("Estimated from the audio: {what}", what = what),
+            }
         }
     })
+}
+
+/// A song in no mood because of the user's choices (2.6, 1am).
+fn no_mood_text(by: &str) -> String {
+    if by == moods::BY_YOU {
+        tr!("In no mood: you took it out of its mood.").to_string()
+    } else {
+        tr!("In no mood: songs like it were taken out of this mood.").to_string()
+    }
 }
 
 /// Now Playing's Details rows for a song's mood, tempo and key (labels English, shown
@@ -108,9 +126,26 @@ pub fn detail_rows(m: Option<&Mood>) -> Vec<(&'static str, String)> {
     let dash = || "—".to_string();
     match m {
         None => vec![(n_!("Mood (estimated)"), tr!("Not analysed yet").into())],
-        Some(m) if m.mood.is_empty() => vec![(n_!("Mood (estimated)"), tr!("No mood: the song is silent or too short.").into())],
+        Some(m) if m.mood.is_empty() && m.by == moods::BY_ANALYSIS => {
+            vec![(n_!("Mood (estimated)"), tr!("No mood: the song is silent or too short.").into())]
+        }
         Some(m) => vec![
-            (n_!("Mood (estimated)"), tr!("{a}, {b}", a = i18n::tr(&m.mood), b = i18n::tr(&m.energy_label))),
+            (n_!("Mood (estimated)"), {
+                // 2.6 (1am): whose mood it is
+                let mood = if m.mood.is_empty() {
+                    String::new()
+                } else if m.energy_label.is_empty() {
+                    i18n::tr(&m.mood).to_string()
+                } else {
+                    tr!("{a}, {b}", a = i18n::tr(&m.mood), b = i18n::tr(&m.energy_label))
+                };
+                match m.by {
+                    _ if mood.is_empty() => no_mood_text(m.by),
+                    moods::BY_YOU => tr!("{mood} (your choice)", mood = mood),
+                    moods::BY_LEARNING => tr!("{mood} (learned from your choices)", mood = mood),
+                    _ => mood,
+                }
+            }),
             (
                 n_!("Tempo (estimated)"),
                 if m.bpm > 0 { tr!("{bpm} BPM, {tempo}", bpm = m.bpm, tempo = i18n::tr(&m.tempo)) } else { dash() },
@@ -127,7 +162,11 @@ pub enum MoodMsg {
 
 /// The player's moods: the results, the background job and what the pages drew last.
 pub struct MoodState {
+    /// 2.6 (1am): the moods as shown: the analysis with the user's choices and what they
+    /// teach (`moods::with_choices()`; the same map as `analysed` while there is no choice)
     pub map: Arc<HashMap<String, Mood>>,
+    /// what the analysis found (library.sqlite and the job)
+    pub analysed: Arc<HashMap<String, Mood>>,
     rx: Option<Receiver<MoodMsg>>,
     pub(crate) stop: Arc<AtomicBool>,
     pub progress: Option<(usize, usize)>,
@@ -150,6 +189,7 @@ impl Default for MoodState {
     fn default() -> Self {
         MoodState {
             map: Arc::default(),
+            analysed: Arc::default(),
             rx: None,
             stop: Arc::new(AtomicBool::new(false)),
             progress: None,
@@ -172,9 +212,59 @@ impl Player {
     /// The moods analysed before (library.sqlite), read when the player starts.
     pub fn load_moods(&mut self) {
         if let Ok(store) = MoodStore::open(None) {
-            self.moods.map = Arc::new(store.all());
+            self.moods.analysed = Arc::new(store.all());
         }
+        self.moods.map = self.shown_moods();
         publish(self.moods.map.clone());
+    }
+
+    /// The moods as shown: the analysis with the user's choices (2.6, 1am).
+    fn shown_moods(&self) -> Arc<HashMap<String, Mood>> {
+        if self.state.song_moods.is_empty() {
+            self.moods.analysed.clone()
+        } else {
+            Arc::new(moods::with_choices(&self.moods.analysed, &self.state.song_moods))
+        }
+    }
+
+    /// 2.6 (1am): put these songs into a mood ("Happy"), take them out of one ("not:Happy"),
+    /// or leave them to the analysis again (""); every page and list follows at once, and
+    /// the songs like them follow the choice (`moods::with_choices()`).
+    pub fn set_song_mood(&mut self, paths: &[String], choice: &str) {
+        if self.state.set_song_mood(paths, choice) {
+            self.save_state();
+            self.moods_changed();
+        }
+    }
+
+    /// The several-songs and song menus' Add to Mood: the four moods (the songs' own one
+    /// ticked when they share it) and, once they have a choice, Back to the Analysis; on a
+    /// mood's page, Remove from this mood.
+    pub fn mood_menu(&mut self, ui: &mut Ui, paths: &[String]) {
+        let shown: Vec<String> = paths.iter().map(|p| self.moods.map.get(p).map(|m| m.mood.clone()).unwrap_or_default()).collect();
+        let same = shown.first().filter(|f| shown.iter().all(|m| m == *f)).cloned().unwrap_or_default();
+        let chosen = paths.iter().any(|p| !self.state.song_mood_of(p).is_empty());
+        ui.menu_button(tr!("Add to Mood"), |ui| {
+            for m in moods::MOODS {
+                if ui.add(egui::Button::selectable(same == m, i18n::tr(m))).clicked() {
+                    self.set_song_mood(paths, m);
+                    ui.close();
+                }
+            }
+            ui.separator();
+            if ui.add_enabled(chosen, egui::Button::new(tr!("Back to the Analysis"))).on_hover_text(tr!("Forget your choice: the analysis decides the mood again.")).clicked() {
+                self.set_song_mood(paths, "");
+                ui.close();
+            }
+        });
+        if let crate::player::Page::Mood("mood", label) = &self.page {
+            let label = label.clone();
+            if ui.button(tr!("Remove from this mood")).clicked() {
+                self.set_song_mood(paths, &format!("{}{label}", moods::NOT));
+                self.forget_chosen_songs();
+                ui.close();
+            }
+        }
     }
 
     pub fn moods_busy(&self) -> bool {
@@ -257,7 +347,7 @@ impl Player {
                 }
             }
             if !fresh.is_empty() {
-                let map = Arc::make_mut(&mut self.moods.map);
+                let map = Arc::make_mut(&mut self.moods.analysed);
                 for (p, m) in fresh {
                     map.insert(p, m);
                 }
@@ -284,21 +374,23 @@ impl Player {
     /// 2.5: files were renamed (Tag Tools): their moods follow them to the new paths
     /// (the table in library.sqlite followed already).
     pub fn moods_renamed(&mut self, pairs: &[(String, String)]) {
-        if !pairs.iter().any(|(old, _)| self.moods.map.contains_key(old)) {
+        if !pairs.iter().any(|(old, _)| self.moods.analysed.contains_key(old) || self.moods.map.contains_key(old)) {
             return;
         }
-        let mut map = (*self.moods.map).clone();
+        let mut map = (*self.moods.analysed).clone();
         for (old, new) in pairs {
             if let Some(m) = map.remove(old) {
                 map.insert(new.clone(), m);
             }
         }
-        self.moods.map = Arc::new(map);
-        self.moods_changed();
+        self.moods.analysed = Arc::new(map);
+        self.moods_changed(); // (the user's choices followed in `PlayerState::rename_path()`)
     }
 
+
     /// New results: the pages, the song lists, the tabs and Details show them.
-    fn moods_changed(&mut self) {
+    pub(crate) fn moods_changed(&mut self) {
+        self.moods.map = self.shown_moods();
         self.moods.gen += 1;
         publish(self.moods.map.clone());
         self.forget_lists();
@@ -346,7 +438,7 @@ impl Player {
 
     /// The Library page's Moods entry.
     pub fn moods_library_entry(&self) -> LibraryEntry {
-        let n = moods::analysed_count(&self.lib.tracks, &self.moods.map);
+        let n = moods::analysed_count(&self.lib.tracks, &self.moods.analysed);
         let count = match n {
             0 => tr!("Not analysed yet").to_string(),
             1 => tr!("1 song analysed").to_string(),
@@ -357,18 +449,24 @@ impl Player {
 
     /// The Moods page's line under its title: how far the analysis is.
     pub fn moods_status_text(&self) -> String {
-        let n = moods::analysed_count(&self.lib.tracks, &self.moods.map);
+        let n = moods::analysed_count(&self.lib.tracks, &self.moods.analysed);
         let text = tr!(
             "{n} of {total} songs analysed",
             n = realhires::stats::thousands(n as i64),
             total = realhires::stats::thousands(self.lib.tracks.len() as i64)
         );
-        if !self.scanner.cfg.analyse_moods {
+        let text = if !self.scanner.cfg.analyse_moods {
             tr!("{text}. Analysing is turned off in Settings → Library.", text = text)
         } else if self.moods_busy() {
             tr!("{text}, analysing…", text = text)
         } else {
             text
+        };
+        // 2.6 (1am): what the analysis learns from
+        match moods::choices_count(&self.lib.tracks, &self.state.song_moods) {
+            0 => text,
+            1 => tr!("{text}. It learns from your choice for 1 song.", text = text),
+            n => tr!("{text}. It learns from your choices for {n} songs.", text = text, n = realhires::stats::thousands(n as i64)),
         }
     }
 
@@ -470,6 +568,9 @@ impl Player {
     /// A card's page: its name, "N songs, M minutes", Play, Shuffle, Create Playlist, a
     /// line saying the labels are estimates, and the songs.
     pub fn mood_page(&mut self, ui: &mut Ui, pal: &Palette, kind: &'static str, label: &str) {
+        let how = (kind == "mood").then(|| {
+            tr!("Put a song into this mood with Add to Mood in its menu, or take one out with Remove from this mood; songs that sound like the ones you choose follow your choices.")
+        });
         let all = self.mood_list(kind, label);
         // 2.6 (1ac): the songs the page's search box keeps; Play and Shuffle play them
         let list = self.filter_songs(&format!("mood:{kind}:{label}"), all.clone());
@@ -508,6 +609,9 @@ impl Player {
         }
         ui.add_space(6.0);
         ui.label(RichText::new(i18n::tr(moods::ESTIMATE_NOTE)).small().color(pal.secondary));
+        if let Some(how) = how {
+            ui.label(RichText::new(how).small().color(pal.secondary));
+        }
         if !self.moods.message.is_empty() {
             ui.label(RichText::new(&self.moods.message).small().color(pal.accent));
         }

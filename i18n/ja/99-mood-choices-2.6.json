@@ -1,0 +1,17 @@
+{
+  "strings": {
+    "Your choice: {what}": "あなたの選択：{what}",
+    "Learned from your choices: {what}": "あなたの選択から学習：{what}",
+    "In no mood: you took it out of its mood.": "ムードなし：あなたがムードから取り除きました。",
+    "In no mood: songs like it were taken out of this mood.": "ムードなし：似た曲がこのムードから取り除かれています。",
+    "{mood} (your choice)": "{mood}（あなたの選択）",
+    "{mood} (learned from your choices)": "{mood}（あなたの選択から学習）",
+    "Add to Mood": "ムードに追加",
+    "Back to the Analysis": "解析の結果に戻す",
+    "Forget your choice: the analysis decides the mood again.": "あなたの選択を取り消し、ムードをもう一度解析で決めます。",
+    "Remove from this mood": "このムードから取り除く",
+    "{text}. It learns from your choice for 1 song.": "{text}。1曲についてのあなたの選択から学習しています。",
+    "{text}. It learns from your choices for {n} songs.": "{text}。{n}曲についてのあなたの選択から学習しています。",
+    "Put a song into this mood with Add to Mood in its menu, or take one out with Remove from this mood; songs that sound like the ones you choose follow your choices.": "曲のメニューの「ムードに追加」で曲をこのムードに入れ、「このムードから取り除く」で外せます。選んだ曲と似た響きの曲も、あなたの選択に従います。"
+  }
+}

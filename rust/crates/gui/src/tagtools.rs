@@ -1640,9 +1640,10 @@ mod tests {
         p.history_gen += 1;
         let mood = realhires::moods::Mood { bpm: 123, mood: "Calm".into(), ..Default::default() };
         realhires::moods::MoodStore::open(None).unwrap().put(&sun, size, mtime, &mood).unwrap();
-        let mut map = (*p.moods.map).clone();
+        let mut map = (*p.moods.analysed).clone();
         map.insert(sun.clone(), mood.clone());
-        p.moods.map = std::sync::Arc::new(map);
+        p.moods.analysed = std::sync::Arc::new(map);
+        p.moods_changed();
         let loud = realhires::replaygain::Measured { lufs: -14.5, peak_db: Some(-1.0), duration: 2.0 };
         realhires::replaygain::LoudnessStore::open(None).unwrap().put(&sun, size, mtime, Some(&loud)).unwrap();
         p.audio.book.lock().unwrap().songs.insert(sun.clone(), loud);

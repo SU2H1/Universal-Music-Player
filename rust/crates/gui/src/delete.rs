@@ -261,11 +261,12 @@ impl Player {
         }
         self.selected_songs.retain(|s| !gone.contains(s.as_str())); // 2.6 (1k)
         self.scanner.lyrics_missing.retain(|s| !gone.contains(s.as_str())); // 2.6 (1s)
-        if deleted && gone.iter().any(|p| self.moods.map.contains_key(*p)) {
+        if deleted && gone.iter().any(|p| self.moods.analysed.contains_key(*p)) {
             // the songs' moods kept in memory (the index has forgotten them already)
-            let mut map = (*self.moods.map).clone();
+            let mut map = (*self.moods.analysed).clone();
             map.retain(|p, _| !gone.contains(p.as_str()));
-            self.moods.map = std::sync::Arc::new(map);
+            self.moods.analysed = std::sync::Arc::new(map);
+            self.moods_changed(); // (2.6, 1am: the moods as shown, with the user's choices)
         }
         if self.now.is_some() {
             self.update_next();
