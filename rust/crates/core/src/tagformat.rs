@@ -1049,6 +1049,27 @@ pub fn raw_tags(path: &str) -> Result<Vec<(String, String)>, String> {
     Ok(tags)
 }
 
+/// 2.6 (1e): the File tab's Proprietor, Distributor and Copyright rows from a file's tags
+/// (`raw_tags()`), each the first of its names found in any case ("" when none is there):
+/// Proprietor the file's owner (ID3 `TOWN`, Mp3tag's `FILEOWNER`, Vorbis `OWNER`);
+/// Distributor who puts the recording out (`DISTRIBUTOR`, ID3 `TPUB` as FFmpeg's `publisher`,
+/// Vorbis `ORGANIZATION` (the record label), `LABEL`, `PUBLISHER`); Copyright Vorbis
+/// `COPYRIGHT`, ID3 `TCOP` and MP4 `cprt` (all `copyright` in FFmpeg).
+pub fn rights(raw: &[(String, String)]) -> (String, String, String) {
+    let find = |names: &[&str]| -> String {
+        names
+            .iter()
+            .find_map(|n| raw.iter().find(|(k, v)| k.eq_ignore_ascii_case(n) && !v.trim().is_empty()))
+            .map(|(_, v)| v.trim().to_string())
+            .unwrap_or_default()
+    };
+    (
+        find(&["town", "fileowner", "file owner", "owner", "licensee"]),
+        find(&["distributor", "publisher", "tpub", "organization", "label", "\u{a9}pub"]),
+        find(&["copyright", "tcop", "cprt", "\u{a9}cpy"]),
+    )
+}
+
 /// The song with its tags, for a plan (an unreadable file has none).
 pub fn read_item(path: &str) -> Item {
     Item { path: path.to_string(), tags: raw_tags(path).map(|raw| song_tags(&raw)).unwrap_or_default() }
@@ -1651,4 +1672,25 @@ pub fn write_all_tags(path: &str, new: &[Free], seen: usize, cfg: Option<&Settin
         lib.update_file(path);
     }
     TagOutcome { path: path.to_string(), ok: true, message: String::new(), tags }
+}
+
+#[cfg(test)]
+mod rights_tests {
+    use super::rights;
+
+    #[test]
+    fn proprietor_distributor_and_copyright_from_any_format() {
+        // 2.6 (1e): the File tab's rows; tag names in any case, empty values skipped
+        let t = |pairs: &[(&str, &str)]| pairs.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect::<Vec<_>>();
+        assert_eq!(
+            rights(&t(&[("TOWN", "Mira"), ("publisher", "Lantern Records"), ("copyright", "℗ 2024 Lantern")])),
+            ("Mira".into(), "Lantern Records".into(), "℗ 2024 Lantern".into())
+        );
+        assert_eq!(
+            rights(&t(&[("ORGANIZATION", "Night Label"), ("LABEL", "Other"), ("COPYRIGHT", " © Someone ")])),
+            ("".into(), "Night Label".into(), "© Someone".into())
+        );
+        assert_eq!(rights(&t(&[("distributor", ""), ("label", "Kept")])).1, "Kept");
+        assert_eq!(rights(&[]), (String::new(), String::new(), String::new()));
+    }
 }

@@ -1487,14 +1487,19 @@ mod tests {
         run_until(&ctx, &mut p, "the library", |p| p.lib.tracks.len() == 5 && p.lib_progress.is_none());
         let screen = Rect::from_min_size(pos2(0.0, 0.0), vec2(WIDTH, HEIGHT));
 
-        // ---- a song's menu on its album's page: Tag Tools… after Change Cover…
+        // ---- a song on its album's page: Tag Tools… of its Properties (2.6, 1e: no longer in the
+        // song's menu), with the page's list
         let key = p.lib.album_of(&light).unwrap().key.clone();
         p.go(Page::Album(key));
         let shown = placed(&ctx, &mut p);
         let (items, after) = menu_at(&ctx, &mut p, lowest(&shown, "First Light").center());
-        let at = items.iter().position(|t| t == "Tag Tools…").unwrap_or_else(|| panic!("{items:?}"));
-        assert_eq!(items[at - 2..at], ["Change Cover…", "Search Cover Online"], "{items:?}");
-        click(&ctx, &mut p, last(&after, "Tag Tools…").center());
+        assert!(!items.iter().any(|t| t == "Tag Tools…") && items.iter().any(|t| t == "Properties…"), "{items:?}");
+        click(&ctx, &mut p, last(&after, "Properties…").center());
+        run_until(&ctx, &mut p, "Properties", |p| p.edit_info.as_ref().is_some_and(|e| e.editing()));
+        let shown = placed(&ctx, &mut p);
+        click(&ctx, &mut p, last(&shown, "Tag Tools…").center());
+        p.edit_info = None;
+        p.prop_closed();
         assert_eq!(tools(&mut p).own, vec![light.clone()]);
         assert_eq!(tools(&mut p).listed.as_ref().map(Vec::len), Some(4), "the album page's list");
         p.tag_tools(vec![drift.clone()], String::new(), &[]);
@@ -1757,7 +1762,7 @@ mod tests {
         run_until(&ctx, &mut p, "Properties", |p| p.edit_info.as_ref().is_some_and(|e| e.editing()));
         let shown = placed(&ctx, &mut p);
         let window = ctx.memory(|m| m.area_rect(egui::Id::new(crate::editinfo::WINDOW_ID))).unwrap();
-        for s in ["Acquire Metadata…", "All Tags…", "Tag Tools…", "Save", "Cancel"] {
+        for s in ["Acquire Metadata…", "All Tags…", "Tag Tools…", "OK", "Cancel"] {
             let r = last(&shown, s);
             assert!(window.contains_rect(r) && screen.contains_rect(r), "{s}: {r:?} in {window:?}");
         }

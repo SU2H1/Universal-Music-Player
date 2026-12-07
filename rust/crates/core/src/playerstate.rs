@@ -181,6 +181,32 @@ pub struct PlayerState {
     /// 2.5: a layout of your own (`layout::Layout`) and the page open last (an entry key)
     pub layout: crate::layout::Layout,
     pub last_page: String,
+    /// 2.6 (1e): the songs with an equalizer of their own ("song_eq" in player.json):
+    /// path -> "off", "builtin:<preset>" or "mine:<preset>" (`clean_song_eq()`); a song
+    /// without one plays with the player's equalizer
+    pub song_eq: std::collections::BTreeMap<String, String>,
+}
+
+/// A song's own equalizer as kept in "song_eq" (2.6, 1e): "off", "builtin:<name>" of a
+/// built-in preset, or "mine:<name>" of a user's preset (any name: a preset deleted later
+/// is dropped by `delete_eq_preset()`); "" for anything else, which means the player's
+/// equalizer.
+pub fn clean_song_eq(choice: &str) -> String {
+    if choice == "off" {
+        return choice.into();
+    }
+    if let Some(name) = choice.strip_prefix("builtin:") {
+        if crate::eq::PRESETS.iter().any(|(n, _)| *n == name) {
+            return choice.into();
+        }
+    }
+    if let Some(name) = choice.strip_prefix("mine:") {
+        let clean = clean_name(name);
+        if !clean.is_empty() {
+            return format!("mine:{clean}");
+        }
+    }
+    String::new()
 }
 
 impl Default for PlayerState {
@@ -204,6 +230,7 @@ impl Default for PlayerState {
             dsp: Default::default(),
             layout: Default::default(),
             last_page: String::new(),
+            song_eq: Default::default(),
         }
     }
 }
@@ -257,6 +284,9 @@ impl PlayerState {
         if self.labels.remove(&("song".to_string(), path.to_string())).is_some() {
             changed = true;
         }
+        if self.song_eq.remove(path).is_some() {
+            changed = true;
+        }
         if self.last_path == path {
             self.last_path.clear();
             self.last_position = 0.0;
@@ -304,6 +334,10 @@ impl PlayerState {
         }
         if let Some(color) = self.labels.remove(&("song".to_string(), old.to_string())) {
             self.labels.insert(("song".to_string(), new.to_string()), color);
+            changed = true;
+        }
+        if let Some(eq) = self.song_eq.remove(old) {
+            self.song_eq.insert(new.to_string(), eq);
             changed = true;
         }
         if self.last_path == old {
@@ -391,11 +425,74 @@ impl PlayerState {
         if let Some(p) = self.eq_presets.iter_mut().find(|p| p.name == old) {
             p.name = name.clone();
         }
+        // 2.6 (1e): songs with this preset of their own keep it under its new name
+        let (from, to) = (format!("mine:{old}"), format!("mine:{name}"));
+        for v in self.song_eq.values_mut() {
+            if *v == from {
+                *v = to.clone();
+            }
+        }
         Ok(name)
     }
 
     pub fn delete_eq_preset(&mut self, name: &str) {
         self.eq_presets.retain(|p| p.name != name);
+        // 2.6 (1e): songs that had it go back to the player's equalizer
+        let gone = format!("mine:{name}");
+        self.song_eq.retain(|_, v| *v != gone);
+    }
+
+    // ------------------------------------------- 2.6 (1e): a song's own EQ ---
+    /// The song's own equalizer ("off", "builtin:<name>", "mine:<name>"), or "" for the
+    /// player's equalizer.
+    pub fn song_eq_of(&self, path: &str) -> &str {
+        self.song_eq.get(path).map(String::as_str).unwrap_or("")
+    }
+
+    /// Give these songs an equalizer of their own (`clean_song_eq()`), or the player's again
+    /// ("" or anything else); true when anything changed.
+    pub fn set_song_eq(&mut self, paths: &[String], choice: &str) -> bool {
+        let clean = clean_song_eq(choice);
+        let mut changed = false;
+        for p in paths.iter().filter(|p| !p.is_empty()) {
+            if clean.is_empty() {
+                changed |= self.song_eq.remove(p).is_some();
+            } else if self.song_eq.get(p) != Some(&clean) {
+                self.song_eq.insert(p.clone(), clean.clone());
+                changed = true;
+            }
+        }
+        changed
+    }
+
+    /// What a song's own choice plays with: None for the player's equalizer (no choice,
+    /// or a preset that no longer exists), Some(None) for Off, Some(Some(state)) for a
+    /// preset, switched on (a built-in preset as the graphic equalizer alone).
+    pub fn song_eq_state(&self, path: &str) -> Option<Option<EqState>> {
+        Self::state_of_choice(self.song_eq.get(path)?, &self.eq_presets)
+    }
+
+    fn state_of_choice(choice: &str, mine: &[EqPreset]) -> Option<Option<EqState>> {
+        if choice == "off" {
+            return Some(None);
+        }
+        if let Some(name) = choice.strip_prefix("builtin:") {
+            let mut st = EqState { enabled: true, ..EqState::default() };
+            st.apply_preset(name);
+            return (st.preset == name).then_some(Some(st));
+        }
+        let name = choice.strip_prefix("mine:")?;
+        let p = mine.iter().find(|p| p.name == name)?;
+        Some(Some(EqState { enabled: true, ..p.eq.clone() }))
+    }
+
+    /// Every song's own equalizer as the audio engine takes it (path -> None for Off, or
+    /// the preset's state); songs whose preset no longer exists are left out.
+    pub fn song_eq_states(&self) -> std::collections::HashMap<String, Option<EqState>> {
+        self.song_eq
+            .iter()
+            .filter_map(|(p, c)| Self::state_of_choice(c, &self.eq_presets).map(|s| (p.clone(), s)))
+            .collect()
     }
 
     /// The name of the user preset the current EQ is, or "".  Whether the
@@ -640,6 +737,14 @@ impl PlayerState {
                 }
                 widths.build()
             })
+            // 2.6 (1e): only once a song has an equalizer of its own
+            .put_if("song_eq", !self.song_eq.is_empty(), || {
+                let mut of = ObjectBuilder::new();
+                for (p, c) in &self.song_eq {
+                    of = of.put(p, c.as_str());
+                }
+                of.build()
+            })
             .build()
     }
 
@@ -748,6 +853,14 @@ impl PlayerState {
                 }
             }
         }
+        if let Some(Value::Object(given)) = data.get("song_eq") {
+            for (p, c) in given {
+                let clean = clean_song_eq(c.as_str().unwrap_or(""));
+                if !p.is_empty() && !clean.is_empty() {
+                    st.song_eq.insert(p.clone(), clean);
+                }
+            }
+        }
         st.dsp = crate::dspchain::clean_state(data.get("dsp"));
         st.layout = crate::layout::Layout::from_json(data.get("layout").unwrap_or(&Value::Null));
         st.last_page = crate::layout::clean_last(data.get("last_page"));
@@ -814,6 +927,46 @@ mod tests {
         assert_eq!((again.shuffle.as_str(), again.repeat.as_str(), again.volume), ("genre", "off", 0.5));
         assert_eq!(again.eq.preset, "Jazz");
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn song_eq_kept_resolved_and_following_renames() {
+        // 2.6 (1e): a song's own equalizer
+        let mut st = PlayerState::default();
+        assert!(st.to_json().get("song_eq").is_none(), "nothing written while no song has one");
+        let (a, b, c) = ("/m/a.flac".to_string(), "/m/b.flac".to_string(), "/m/c.flac".to_string());
+        assert!(st.set_song_eq(&[a.clone()], "builtin:Rock"));
+        assert!(!st.set_song_eq(&[a.clone()], "builtin:Rock"), "the same again changes nothing");
+        assert!(st.set_song_eq(&[b.clone()], "off"));
+        assert!(!st.set_song_eq(&[c.clone()], "builtin:No such preset"), "an unknown built-in is the player's");
+        st.save_eq_preset("Quiet Room", &EqState { gains: [1.0; 10], ..EqState::default() }, false).unwrap();
+        assert!(st.set_song_eq(&[c.clone()], "mine:Quiet Room"));
+        let rock = st.song_eq_state(&a).unwrap().unwrap();
+        assert!(rock.enabled && rock.preset == "Rock" && rock.graphic_enabled && !rock.parametric_enabled);
+        assert_eq!(st.song_eq_state(&b), Some(None));
+        assert_eq!(st.song_eq_state(&c).unwrap().unwrap().gains, [1.0; 10]);
+        assert!(st.song_eq_state(&c).unwrap().unwrap().enabled, "a preset of one's own is switched on");
+        assert_eq!(st.song_eq_state("/m/other.flac"), None);
+        assert_eq!(st.song_eq_states().len(), 3);
+        // saved and read back; nonsense in the file is dropped
+        let again = PlayerState::from_json(&st.to_json());
+        assert_eq!(again.song_eq, st.song_eq);
+        let raw = json::parse(r#"{"song_eq": {"/x.flac": "builtin:Rock", "/y.flac": "loud", "/z.flac": 3, "": "off"}}"#).unwrap();
+        assert_eq!(PlayerState::from_json(&raw).song_eq.len(), 1);
+        // renaming the preset keeps it; renaming or deleting the song follows it
+        st.rename_eq_preset("Quiet Room", "Evening").unwrap();
+        assert_eq!(st.song_eq_of(&c), "mine:Evening");
+        assert!(st.rename_path(&a, "/m/a2.flac"));
+        assert_eq!(st.song_eq_of("/m/a2.flac"), "builtin:Rock");
+        assert_eq!(st.song_eq_of(&a), "");
+        assert!(st.forget_song(&b));
+        assert_eq!(st.song_eq_of(&b), "");
+        // deleting the preset gives the song the player's equalizer again
+        st.delete_eq_preset("Evening");
+        assert_eq!(st.song_eq_of(&c), "");
+        // the player's equalizer again ("" or anything unknown)
+        assert!(st.set_song_eq(&["/m/a2.flac".to_string()], ""));
+        assert!(st.song_eq.is_empty());
     }
 
     #[test]

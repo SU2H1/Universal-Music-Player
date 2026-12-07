@@ -154,7 +154,7 @@ fn choose_26_several_songs_and_act_on_all_of_them() {
     click_mod(&ctx, &mut p, row(side, &t, "Song D"), PointerButton::Secondary, egui::Modifiers::NONE);
     let m = settle(&ctx, &mut p);
     assert!(m.iter().any(|(s, _)| s == "3 songs chosen"), "{:?}", m.iter().map(|x| &x.0).collect::<Vec<_>>());
-    assert!(m.iter().any(|(s, _)| s == "Delete 3 Songs…") && !m.iter().any(|(s, _)| s == "Paste Lyrics…"));
+    assert!(m.iter().any(|(s, _)| s == "Delete 3 Songs…") && !m.iter().any(|(s, _)| s == "Mark as Instrumental"));
     click(&ctx, &mut p, text_at(&m, "Like"));
     assert!([2, 3, 4].iter().all(|&i| p.state.is_liked(&files[i])) && !p.state.is_liked(&files[0]));
     assert_eq!(p.selected_songs.len(), 3, "the choice stays");
@@ -164,7 +164,7 @@ fn choose_26_several_songs_and_act_on_all_of_them() {
     click_mod(&ctx, &mut p, row(side, &t, "Song B"), PointerButton::Secondary, egui::Modifiers::NONE);
     let m = settle(&ctx, &mut p);
     assert_eq!(p.selected_songs, set(&[1]));
-    assert!(m.iter().any(|(s, _)| s == "Paste Lyrics…") && !m.iter().any(|(s, _)| s.ends_with("songs chosen")));
+    assert!(m.iter().any(|(s, _)| s == "Mark as Instrumental") && !m.iter().any(|(s, _)| s.ends_with("songs chosen")));
     run(&ctx, &mut p, vec![key(egui::Key::Escape, egui::Modifiers::NONE)]);
     settle(&ctx, &mut p);
 
@@ -203,7 +203,7 @@ fn choose_26_several_songs_and_act_on_all_of_them() {
     }
     p.edit_info.as_mut().unwrap().set("genre", "Jazz");
     let t = settle(&ctx, &mut p);
-    click(&ctx, &mut p, text_at(&t, "Save"));
+    click(&ctx, &mut p, text_at(&t, "OK"));
     run_until(&ctx, &mut p, "the three songs saved", |_| (1..4).all(|i| tag(&files[i], "genre") == "Jazz"));
     assert_eq!((tag(&files[0], "genre"), tag(&files[4], "genre")), ("Pop".into(), "Pop".into()), "only the chosen songs");
     assert_eq!((1..4).map(|i| tag(&files[i], "title")).collect::<Vec<_>>(), ["Song B", "Song C", "Song D"], "their titles kept");

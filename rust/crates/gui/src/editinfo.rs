@@ -106,7 +106,25 @@ pub struct EditInfo {
     step_after_save: Option<i32>,
     /// where Previous and Next were drawn last (the tests click them)
     pub step_rects: [Option<egui::Rect>; 2],
+    /// 2.6 (1e): the tab shown, and where OK was drawn last (the tests click it)
+    pub tab: PropTab,
+    pub ok_rect: Option<egui::Rect>,
     ctx: egui::Context,
+}
+
+/// 2.6 (1e): the tabs of Properties.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PropTab {
+    Info,
+    Cover,
+    File,
+    Lyrics,
+}
+
+impl PropTab {
+    /// Each tab and its English name (shown with `i18n::tr()`).
+    pub const ALL: [(PropTab, &'static str); 4] =
+        [(PropTab::Info, n_!("Song info")), (PropTab::Cover, n_!("Cover")), (PropTab::File, n_!("File")), (PropTab::Lyrics, n_!("Lyrics"))];
 }
 
 /// The question of Previous and Next while the song has unsaved changes (2.6, 1as).
@@ -168,6 +186,8 @@ impl EditInfo {
             ask_step: None,
             step_after_save: None,
             step_rects: [None, None],
+            tab: PropTab::Info,
+            ok_rect: None,
             ctx: ctx.clone(),
         }
     }
@@ -390,8 +410,17 @@ impl EditInfo {
     }
 
     /// Draw the window; `keys`: whether Esc and Enter belong to it this frame (not
-    /// while the MusicBrainz window of Acquire Metadata… is open over it).
-    pub fn show(&mut self, ctx: &egui::Context, pal: &Palette, cfg: &Settings, keys: bool) -> Outcome {
+    /// while the MusicBrainz window of Acquire Metadata… is open over it).  2.6 (1e): the
+    /// player draws what is not the tags: `extra(ui, tab)` draws the Cover, File and Lyrics
+    /// tabs, and on Song info the rows under the fields (the song's equalizer).
+    pub fn show(
+        &mut self,
+        ctx: &egui::Context,
+        pal: &Palette,
+        cfg: &Settings,
+        keys: bool,
+        extra: &mut dyn FnMut(&mut egui::Ui, PropTab),
+    ) -> Outcome {
         let saved = self.poll();
         self.tick();
         // 2.6 (1as): Save and Go On: the next song once the save has finished cleanly
@@ -410,6 +439,8 @@ impl EditInfo {
         let mut open = true;
         self.watch_x = None;
         let n = self.paths.len();
+        // the tab's content scrolls when it is taller than the screen allows
+        let body_max = (ctx.content_rect().height() - 250.0).max(200.0);
         egui::Window::new(i18n::tr(TITLE))
             .id(egui::Id::new(WINDOW_ID))
             .open(&mut open)
@@ -426,21 +457,6 @@ impl EditInfo {
                     ui.label(RichText::new(&self.subheading).color(pal.secondary));
                 }
                 ui.add_space(8.0);
-                match &self.stage {
-                    Stage::Reading => {
-                        let text = if n == 1 {
-                            tr!("Reading the information of 1 song…").to_string()
-                        } else {
-                            tr!("Reading the information of {n} songs…", n = realhires::stats::thousands(n as i64))
-                        };
-                        ui.label(RichText::new(text).color(pal.secondary));
-                    }
-                    Stage::Saving(i, total) => {
-                        let text = tr!("Saving {i} of {n}…", i = (i + 1).min(*total), n = total);
-                        ui.label(RichText::new(text).color(pal.secondary));
-                    }
-                    _ => {}
-                }
                 if let Stage::Done(head, lines) = &self.stage {
                     // `tagedit::save_summary()`'s English texts, translated when shown
                     ui.label(RichText::new(tr_text(head)).strong());
@@ -453,76 +469,21 @@ impl EditInfo {
                     }
                     return;
                 }
-                let mut search = None;
-                let watching = self.watch.as_ref().map(|w| w.field);
-                let flash = self.filled.filter(|(_, t)| t.elapsed() < FLASH);
-                egui::Grid::new("edit-info-fields").num_columns(2).spacing([14.0, 6.0]).show(ui, |ui| {
-                    for (i, f) in FIELDS.iter().enumerate() {
-                        ui.label(i18n::tr(tagedit::label(f)));
-                        ui.vertical(|ui| {
-                            ui.horizontal(|ui| {
-                                // the fields grow with the window (the grid's last column takes the rest),
-                                // with room for the Search button at their right end
-                                let width = (ui.available_width() - 32.0).max(MIN_FIELD);
-                                let mut edit = egui::TextEdit::singleline(&mut self.text[i]).desired_width(width);
-                                if self.initial[i].is_none() {
-                                    edit = edit.hint_text(i18n::tr(SEVERAL));
-                                }
-                                let r = ui.add_enabled(editing, edit);
-                                // the cursor starts in Title for one song, in Album for an album
-                                let first = if n == 1 { "title" } else { "album" };
-                                if editing && !self.focus_done && *f == first {
-                                    r.request_focus();
-                                    self.focus_done = true;
-                                }
-                                // a field just filled in from the clipboard flashes in the accent colour
-                                if let Some((_, t)) = flash.filter(|(fi, _)| *fi == i) {
-                                    let a = 1.0 - t.elapsed().as_secs_f32() / FLASH.as_secs_f32();
-                                    let p = ui.painter();
-                                    p.rect_filled(r.rect, CornerRadius::same(4), pal.accent.gamma_multiply(0.30 * a));
-                                    p.rect_stroke(r.rect, CornerRadius::same(4), Stroke::new(2.0, pal.accent.gamma_multiply(a)), egui::StrokeKind::Outside);
-                                    ui.ctx().request_repaint();
-                                }
-                                // 2.3: search the web for this field ("Search the web for the composer")
-                                let tip = tr!("Search the web for the {field}", field = tagedit::search_name(f, i18n::language()));
-                                let b = icons::button(ui, Icon::Search, 24.0, watching == Some(i), editing, &tip);
-                                self.search_rects[i] = b.rect;
-                                if b.clicked() {
-                                    search = Some(i);
-                                }
-                            });
-                            let h = tagedit::hint(f);
-                            if !h.is_empty() {
-                                ui.label(RichText::new(i18n::tr(h)).small().color(pal.secondary));
-                            }
-                        });
-                        ui.end_row();
-                    }
-                });
-                if let Some(i) = search {
-                    self.search(i);
+                // 2.6 (1e): the tabs, in the look of the Equalizer window's Graphic / Parametric
+                let labels: Vec<&str> = PropTab::ALL.iter().map(|(_, l)| i18n::tr(l)).collect();
+                let at = PropTab::ALL.iter().position(|(t, _)| *t == self.tab).unwrap_or(0);
+                if let Some(i) = crate::style::segmented(ui, "properties-tabs", &labels, at, false) {
+                    self.tab = PropTab::ALL[i].0;
                 }
-                if !self.note.is_empty() {
-                    ui.add_space(4.0);
-                    let mut stop = false;
-                    ui.horizontal(|ui| {
-                        ui.label(RichText::new(&self.note).small().color(pal.secondary));
-                        // 2.5: while the clipboard is watched, a small X ends the wait at once
-                        if self.watch.is_some() {
-                            let b = icons::button(ui, Icon::Close, 18.0, false, true, i18n::tr(STOP_WATCHING));
-                            self.watch_x = Some(b.rect);
-                            stop = b.clicked();
-                        }
+                ui.add_space(10.0);
+                egui::ScrollArea::vertical()
+                    .id_salt(("properties-tab", at))
+                    .max_height(body_max)
+                    .auto_shrink([false, true])
+                    .show(ui, |ui| match self.tab {
+                        PropTab::Info => self.info_tab(ui, pal, n, editing, extra),
+                        tab => extra(ui, tab),
                     });
-                    if stop {
-                        self.stop_watch();
-                    }
-                }
-                if !self.error.is_empty() {
-                    ui.add_space(4.0);
-                    // `tagedit::check_changes()`'s English message, translated when shown
-                    ui.label(RichText::new(tr_text(&self.error)).color(egui::Color32::from_rgb(0xe0, 0x30, 0x30)));
-                }
                 // 2.6 (1as): Previous or Next with unsaved changes asks first
                 if let Some(dir) = self.ask_step.filter(|_| editing) {
                     ui.add_space(6.0);
@@ -545,16 +506,18 @@ impl EditInfo {
                         }
                     });
                 }
-                ui.add_space(8.0);
-                // 2.6 (1as): Previous and Next through the list the window was opened from
+                ui.add_space(10.0);
+                // 2.6 (1e): Previous, the place and Next at the bottom left (1as), OK (filled with
+                // the accent colour) and Cancel at the bottom right
                 self.step_rects = [None, None];
-                if self.list.len() > 1 {
-                    let mut asked = None;
-                    ui.horizontal(|ui| {
-                        let prev = ui.add_enabled(editing && self.can_step(-1), egui::Button::new(tr!("Previous")));
+                let mut asked = None;
+                ui.horizontal(|ui| {
+                    let saving = self.saving();
+                    if self.list.len() > 1 {
+                        let prev = crate::style::flat_button(ui, tr!("Previous"), editing && self.can_step(-1));
                         let place = tr!("{n} of {total}", n = self.at + 1, total = self.list.len());
                         ui.label(RichText::new(place).color(pal.secondary));
-                        let next = ui.add_enabled(editing && self.can_step(1), egui::Button::new(tr!("Next")));
+                        let next = crate::style::flat_button(ui, tr!("Next"), editing && self.can_step(1));
                         self.step_rects = [Some(prev.rect), Some(next.rect)];
                         if prev.clicked() {
                             asked = Some(-1);
@@ -562,40 +525,25 @@ impl EditInfo {
                         if next.clicked() {
                             asked = Some(1);
                         }
-                    });
-                    if let Some(dir) = asked {
-                        self.step(dir);
-                    }
-                    ui.add_space(4.0);
-                }
-                ui.horizontal(|ui| {
-                    let saving = self.saving();
-                    // 2.3: the MusicBrainz window for the same songs, at the bottom left
-                    if ui.add_enabled(!saving, egui::Button::new(tr!("Acquire Metadata…"))).clicked() {
-                        self.acquire = true;
-                    }
-                    // 2.5: every tag of the file (one song), and the Tag Tools window for the songs
-                    if n == 1 && ui.add_enabled(!saving, egui::Button::new(tr!("All Tags…"))).clicked() {
-                        self.all_tags = true;
-                    }
-                    if ui.add_enabled(!saving, egui::Button::new(tr!("Tag Tools…"))).clicked() {
-                        self.tag_tools = true;
                     }
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        if ui.add_enabled(editing, egui::Button::new(RichText::new(tr!("Save")).strong())).clicked()
-                            || (keys && editing && ui.input(|i| i.key_pressed(egui::Key::Enter)))
-                        {
+                        let ok = crate::style::primary_button(ui, tr!("OK"), editing);
+                        self.ok_rect = Some(ok.rect);
+                        if ok.clicked() || (keys && editing && ui.input(|i| i.key_pressed(egui::Key::Enter))) {
                             if !self.save(ctx, cfg) {
                                 close = true;
                             }
                         }
-                        if ui.add_enabled(!saving, egui::Button::new(tr!("Cancel"))).clicked()
+                        if crate::style::flat_button(ui, tr!("Cancel"), !saving).clicked()
                             || (keys && !saving && ui.input(|i| i.key_pressed(egui::Key::Escape)))
                         {
                             close = true;
                         }
                     });
                 });
+                if let Some(dir) = asked {
+                    self.step(dir);
+                }
             });
         // 2.5: the title bar's X does what Cancel does (and Close after saving); while a save
         // runs it does nothing, as the window's own buttons then
@@ -610,6 +558,115 @@ impl EditInfo {
             };
         }
         result
+    }
+
+    /// The Song info tab: the fields with their Search buttons, the player's rows under them
+    /// (`extra`: the song's equalizer), the notes, and Acquire Metadata…, All Tags… and Tag
+    /// Tools… (2.6, 1e: in the tab, the bottom row holds Previous, Next, OK and Cancel).
+    fn info_tab(&mut self, ui: &mut egui::Ui, pal: &Palette, n: usize, editing: bool, extra: &mut dyn FnMut(&mut egui::Ui, PropTab)) {
+        match &self.stage {
+            Stage::Reading => {
+                let text = if n == 1 {
+                    tr!("Reading the information of 1 song…").to_string()
+                } else {
+                    tr!("Reading the information of {n} songs…", n = realhires::stats::thousands(n as i64))
+                };
+                ui.label(RichText::new(text).color(pal.secondary));
+            }
+            Stage::Saving(i, total) => {
+                let text = tr!("Saving {i} of {n}…", i = (i + 1).min(*total), n = total);
+                ui.label(RichText::new(text).color(pal.secondary));
+            }
+            _ => {}
+        }
+        let mut search = None;
+        let watching = self.watch.as_ref().map(|w| w.field);
+        let flash = self.filled.filter(|(_, t)| t.elapsed() < FLASH);
+        egui::Grid::new("edit-info-fields").num_columns(2).spacing([14.0, 6.0]).show(ui, |ui| {
+            for (i, f) in FIELDS.iter().enumerate() {
+                ui.label(i18n::tr(tagedit::label(f)));
+                ui.vertical(|ui| {
+                    ui.horizontal(|ui| {
+                        // the fields grow with the window (the grid's last column takes the rest),
+                        // with room for the Search button at their right end
+                        let width = (ui.available_width() - 32.0).max(MIN_FIELD);
+                        let mut edit = egui::TextEdit::singleline(&mut self.text[i]).desired_width(width);
+                        if self.initial[i].is_none() {
+                            edit = edit.hint_text(i18n::tr(SEVERAL));
+                        }
+                        let r = ui.add_enabled(editing, edit);
+                        // the cursor starts in Title for one song, in Album for an album
+                        let first = if n == 1 { "title" } else { "album" };
+                        if editing && !self.focus_done && *f == first {
+                            r.request_focus();
+                            self.focus_done = true;
+                        }
+                        // a field just filled in from the clipboard flashes in the accent colour
+                        if let Some((_, t)) = flash.filter(|(fi, _)| *fi == i) {
+                            let a = 1.0 - t.elapsed().as_secs_f32() / FLASH.as_secs_f32();
+                            let p = ui.painter();
+                            p.rect_filled(r.rect, CornerRadius::same(4), pal.accent.gamma_multiply(0.30 * a));
+                            p.rect_stroke(r.rect, CornerRadius::same(4), Stroke::new(2.0, pal.accent.gamma_multiply(a)), egui::StrokeKind::Outside);
+                            ui.ctx().request_repaint();
+                        }
+                        // 2.3: search the web for this field ("Search the web for the composer")
+                        let tip = tr!("Search the web for the {field}", field = tagedit::search_name(f, i18n::language()));
+                        let b = icons::button(ui, Icon::Search, 24.0, watching == Some(i), editing, &tip);
+                        self.search_rects[i] = b.rect;
+                        if b.clicked() {
+                            search = Some(i);
+                        }
+                    });
+                    let h = tagedit::hint(f);
+                    if !h.is_empty() {
+                        ui.label(RichText::new(i18n::tr(h)).small().color(pal.secondary));
+                    }
+                });
+                ui.end_row();
+            }
+        });
+        if let Some(i) = search {
+            self.search(i);
+        }
+        if !self.note.is_empty() {
+            ui.add_space(4.0);
+            let mut stop = false;
+            ui.horizontal(|ui| {
+                ui.label(RichText::new(&self.note).small().color(pal.secondary));
+                // 2.5: while the clipboard is watched, a small X ends the wait at once
+                if self.watch.is_some() {
+                    let b = icons::button(ui, Icon::Close, 18.0, false, true, i18n::tr(STOP_WATCHING));
+                    self.watch_x = Some(b.rect);
+                    stop = b.clicked();
+                }
+            });
+            if stop {
+                self.stop_watch();
+            }
+        }
+        if !self.error.is_empty() {
+            ui.add_space(4.0);
+            // `tagedit::check_changes()`'s English message, translated when shown
+            ui.label(RichText::new(tr_text(&self.error)).color(egui::Color32::from_rgb(0xe0, 0x30, 0x30)));
+        }
+        // 2.6 (1e): the song's own equalizer (drawn by the player)
+        ui.add_space(8.0);
+        extra(ui, PropTab::Info);
+        ui.add_space(8.0);
+        ui.horizontal_wrapped(|ui| {
+            let saving = self.saving();
+            // 2.3: the MusicBrainz window for the same songs
+            if crate::style::flat_button(ui, tr!("Acquire Metadata…"), !saving).clicked() {
+                self.acquire = true;
+            }
+            // 2.5: every tag of the file (one song), and the Tag Tools window for the songs
+            if n == 1 && crate::style::flat_button(ui, tr!("All Tags…"), !saving).clicked() {
+                self.all_tags = true;
+            }
+            if crate::style::flat_button(ui, tr!("Tag Tools…"), !saving).clicked() {
+                self.tag_tools = true;
+            }
+        });
     }
 }
 

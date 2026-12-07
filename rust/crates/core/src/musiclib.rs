@@ -493,6 +493,16 @@ impl Library {
             .is_ok()
     }
 
+    /// 2.6 (1e): how often a song was played and when it started last (Unix seconds), for
+    /// the File tab of Properties: (0, None) for a song never played.
+    pub fn song_plays(&self, path: &str) -> (i64, Option<f64>) {
+        self.db
+            .query_row("SELECT COUNT(*), MAX(started) FROM plays WHERE path = ?1", params![path], |r| {
+                Ok((r.get::<_, i64>(0)?, r.get::<_, Option<f64>>(1)?))
+            })
+            .unwrap_or((0, None))
+    }
+
     /// The plays that started in [since, until), oldest first, each with its
     /// place (None for plays logged without one, as every play before 2.4).
     pub fn plays(&self, since: f64, until: Option<f64>) -> Vec<crate::stats::Play> {
@@ -1739,10 +1749,14 @@ mod tests {
         assert_eq!(paths(lib.tracks()), ["/m/b.flac", "/m/c.flac"]);
         let t = lib.tracks().into_iter().find(|t| t.path == "/m/c.flac").unwrap();
         assert!(lib.add_play(&t, 1_700_000_000.0, 60.0));
+        // 2.6 (1e): the File tab's play count and last play
+        assert!(lib.add_play(&t, 1_700_000_500.0, 60.0));
+        assert_eq!(lib.song_plays("/m/c.flac"), (2, Some(1_700_000_500.0)));
+        assert_eq!(lib.song_plays("/m/b.flac"), (0, None));
         assert_eq!(lib.forget(&["/m/c.flac".to_string(), "/m/a2.flac".to_string()]), 3, "two tracks, one hidden row");
         assert_eq!(paths(lib.tracks()), ["/m/b.flac"]);
         assert_eq!(lib.hidden_paths(), ["/m/gone.flac"]);
-        assert_eq!(lib.plays(0.0, None).len(), 1, "the play history stays");
+        assert_eq!(lib.plays(0.0, None).len(), 2, "the play history stays");
         drop(lib);
         let _ = std::fs::remove_dir_all(&tmp);
     }

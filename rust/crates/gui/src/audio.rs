@@ -134,6 +134,8 @@ pub struct OutputInfo {
     pub dither: String,
     /// 2.5: what FFmpeg said when it refused the DSP chain ("" when it did not)
     pub dsp_error: String,
+    /// 2.6 (1e): the song being heard ("" when none), whose own equalizer the row names
+    pub path: String,
 }
 
 /// The measured loudness of a song and of its album, for songs without ReplayGain
@@ -269,6 +271,8 @@ pub(crate) struct Shared {
     dsp: Mutex<DspSlot>,
     /// 2.5 (11c): the VST plugins (None: off)
     vst: Mutex<Option<Arc<Rack>>>,
+    /// 2.6 (1e): the songs with an equalizer of their own: path -> None (Off) or the preset
+    song_eq: Mutex<HashMap<String, Option<EqState>>>,
     /// bumped by every change of the ReplayGain settings
     rg_version: AtomicU64,
     regains: Mutex<Regains>,
@@ -883,9 +887,14 @@ impl Job {
         // 2.5: the DSP chain, and the equalizer before it in FFmpeg while it (or a VST plugin) is on
         let dsp = shared.dsp.lock().unwrap().used().and_then(|a| a.filter(self.seg.rate as f64));
         let vst = shared.vst_used().is_some();
-        let eq = match dsp.is_some() || vst {
-            true => dspchain::eq_filter(&shared.eq.lock().unwrap().1, self.seg.rate as f64),
-            false => None,
+        // 2.6 (1e): a song with an equalizer of its own (a preset, or Off) has it run in FFmpeg
+        // from its first sample (also after a gapless join), and the callback leaves its frames alone
+        let own = shared.song_eq.lock().unwrap().get(&self.seg.path).cloned();
+        let eq = match (&own, dsp.is_some() || vst) {
+            (Some(Some(state)), _) => dspchain::eq_filter(state, self.seg.rate as f64),
+            (Some(None), _) => None,
+            (None, true) => dspchain::eq_filter(&shared.eq.lock().unwrap().1, self.seg.rate as f64),
+            (None, false) => None,
         };
         let st = Stages {
             mono: self.mono,
@@ -905,7 +914,7 @@ impl Job {
         self.seg.gain = st.gain.clone();
         self.seg.changed = st.changes() || misfit;
         self.seg.rg_version = Some(version);
-        self.seg.eq_ffmpeg = st.dsp.is_some() || st.vst;
+        self.seg.eq_ffmpeg = st.dsp.is_some() || st.vst || own.is_some();
         if let Some(seg) = shared.segments.lock().unwrap().iter_mut().find(|s| s.id == self.seg.id) {
             seg.gain = self.seg.gain.clone();
             seg.changed = self.seg.changed;
@@ -1433,6 +1442,7 @@ impl Engine {
             heard_eq_ffmpeg: AtomicBool::new(false),
             dsp: Mutex::new(DspSlot::default()),
             vst: Mutex::new(None),
+            song_eq: Mutex::new(HashMap::new()),
             rg_version: AtomicU64::new(0),
             regains: Mutex::new(Regains::default()),
             files: Mutex::new(Files::default()),
@@ -1552,6 +1562,31 @@ impl Engine {
         if self.shared.dsp.lock().unwrap().used().is_some() || self.shared.vst_used().is_some() {
             self.restart_soon();
         }
+    }
+
+    /// 2.6 (1e): the songs with an equalizer of their own (`PlayerState::song_eq_states()`:
+    /// path -> None for Off, or the preset).  Such a song gets it in FFmpeg from its first
+    /// sample on; when the song playing gets another choice, it restarts at its position.
+    pub fn set_song_eq(&mut self, map: HashMap<String, Option<EqState>>) {
+        let playing = self.now().map(|(_, p)| p);
+        let heard_change = {
+            let mut own = self.shared.song_eq.lock().unwrap();
+            if *own == map {
+                return;
+            }
+            let before = playing.as_ref().map(|p| own.get(p).cloned());
+            *own = map;
+            before != playing.as_ref().map(|p| own.get(p).cloned())
+        };
+        if heard_change {
+            self.restart_soon();
+        }
+    }
+
+    /// 2.6 (1e): the equalizer of its own the song at `path` is played with (None: the
+    /// player's; Some(None): Off).
+    pub fn song_eq_of(&self, path: &str) -> Option<Option<EqState>> {
+        self.shared.song_eq.lock().unwrap().get(path).cloned()
     }
 
     /// 2.5: the DSP chain (`dspchain::active()`; None: off or empty).  Heard at once: the
@@ -1903,7 +1938,12 @@ impl Engine {
                 Some(s) => {
                     // 2.3: the equalizer is heard with bit-perfect playback too, and then says so;
                     // 2.5: so are ReplayGain and a fixed rate
-                    let eq = self.shared.eq.lock().unwrap().1.clone();
+                    // 2.6 (1e): a song with an equalizer of its own is heard with that one (Off: none)
+                    let own = self.shared.song_eq.lock().unwrap().get(&s.path).cloned();
+                    let eq = match own {
+                        Some(own) => own.unwrap_or_default(),
+                        None => self.shared.eq.lock().unwrap().1.clone(),
+                    };
                     let eq_on = EqProcessor::new(&eq, s.rate as f64, CHANNELS).is_active();
                     let dsp_on = self.shared.dsp.lock().unwrap().used().is_some();
                     let vst = self.shared.vst.lock().unwrap().clone().map(|r| r.active_names()).unwrap_or_default();
@@ -1926,6 +1966,7 @@ impl Engine {
         };
         info.dither = self.shared.dither().name().into();
         info.dsp_error = self.shared.dsp.lock().unwrap().refused.clone();
+        info.path = seg.as_ref().map(|s| s.path.clone()).unwrap_or_default();
         Some(info)
     }
 

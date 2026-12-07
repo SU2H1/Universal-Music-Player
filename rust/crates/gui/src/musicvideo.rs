@@ -202,7 +202,7 @@ mod tests {
     }
 
     /// Right-click song `title` on All Songs: the menu's texts, with Watch Music Video
-    /// after Get lyrics…, Paste Lyrics… and Mark as Instrumental, and before Properties….
+    /// after Go to the album and Mark as Instrumental, and before Properties….
     fn song_menu(ctx: &egui::Context, p: &mut Player, title: &str) -> Vec<(String, Rect)> {
         p.go(Page::AllSongs);
         let t = texts(ctx, p);
@@ -210,11 +210,11 @@ mod tests {
         let t = texts(ctx, p);
         let watch = tr!("Watch Music Video");
         let i = t.iter().rposition(|(s, _)| s == watch).unwrap_or_else(|| panic!("no {watch:?} in {:?}", names(&t)));
-        // (2.6, 1g, 1ap and 1m: Paste Lyrics…, Edit Lyrics… and Mark as Instrumental sit between Get lyrics… and it)
-        let around = (t[i - 4].0.as_str(), t[i - 3].0.as_str(), t[i - 2].0.as_str(), t[i - 1].0.as_str(), t[i + 1].0.as_str());
+        // (2.6, 1e: the lyrics items moved to the Lyrics tab of Properties; Mark as Instrumental stays)
+        let around = (t[i - 2].0.as_str(), t[i - 1].0.as_str(), t[i + 1].0.as_str());
         assert_eq!(
             around,
-            (tr!("Get lyrics…"), tr!("Paste Lyrics…"), tr!("Edit Lyrics…"), tr!("Mark as Instrumental"), tr!("Properties…")),
+            (tr!("Go to the album"), tr!("Mark as Instrumental"), tr!("Properties…")),
             "{:?}",
             names(&t)
         );
