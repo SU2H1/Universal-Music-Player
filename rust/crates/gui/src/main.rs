@@ -19,6 +19,7 @@ mod delete;
 mod dialogs;
 mod dspwin;
 mod editinfo;
+mod editlyrics;
 mod eqwin;
 mod foryou;
 mod genredrag;

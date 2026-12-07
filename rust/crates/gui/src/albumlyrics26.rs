@@ -320,3 +320,140 @@ fn paste_26_lyrics_pasted_or_typed() {
     drop(p);
     let _ = std::fs::remove_dir_all(&tmp);
 }
+
+/// 2.6 item 1ap: Edit Lyrics… edits a song's lyrics line by line (times and words, lines
+/// added and removed, a line timed to the playing position), keeps the file's tags, saves the
+/// lines in the order of their times back into the file they came from, and turns plain
+/// lyrics into synced ones and the other way round.
+#[test]
+fn edit_lyrics_26_line_by_line() {
+    use crate::editlyrics::{parse_time, Line};
+    let _env = crate::TEST_ENV.lock().unwrap_or_else(|e| e.into_inner());
+    i18n::set_thread_language("en");
+    let tmp = std::env::temp_dir().join(format!("rhr-editlyrics26-{}", std::process::id()));
+    isolate(&tmp);
+    let music = tmp.join("Music");
+    let songs: Vec<String> = TITLES.iter().enumerate().map(|(n, t)| song(&music, n, t)).collect();
+    let lrc = realhires::lyrics::sidecar(&songs[0], ".lrc");
+    std::fs::write(&lrc, "[ar: Steady]\n[00:05.00] Second line\n[00:01.00] First line\n").unwrap();
+    let txt = realhires::lyrics::sidecar(&songs[1], ".txt");
+    std::fs::write(&txt, "Words of the second song\n").unwrap();
+    let mut cfg = Settings::default();
+    cfg.library_folders = vec![music.to_string_lossy().into_owned()];
+    cfg.analyse_moods = false;
+    realhires::settings::save(&cfg, None).unwrap();
+    let ctx = egui::Context::default();
+    let mut p = Player::new(&ctx, cfg, vec![]);
+    let t0 = Instant::now();
+    while !(p.lib.tracks.len() == songs.len() && !p.library_updating()) {
+        assert!(t0.elapsed() < Duration::from_secs(90), "timed out waiting for the library");
+        run(&ctx, &mut p, vec![]);
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    let key = p.lib.albums.iter().find(|a| a.title == "In Order").map(|a| a.key.clone()).unwrap();
+    p.go(Page::Album(key));
+
+    // ---- synced lyrics as lines in the order of their times, the tag kept aside
+    song_menu_item(&ctx, &mut p, "First", "Edit Lyrics…");
+    let w = p.edit_lyrics_win.as_ref().expect("the Edit Lyrics window");
+    assert!(w.synced && w.file.as_deref() == Some(lrc.as_str()));
+    assert_eq!(w.tags, ["[ar: Steady]"]);
+    assert_eq!(
+        w.lines,
+        [Line { time: "00:01.00".into(), text: "First line".into() }, Line { time: "00:05.00".into(), text: "Second line".into() }]
+    );
+    let texts = settle(&ctx, &mut p);
+    let screen = Rect::from_min_size(pos2(0.0, 0.0), vec2(W, H));
+    let save = texts.iter().rev().find(|(t, _)| t == "Save").map(|(_, r)| *r).expect("Save");
+    assert!(screen.contains_rect(save), "the window fits the screen");
+    let rows = p.edit_lyrics_win.as_ref().unwrap().rows.clone();
+    assert_eq!(rows.len(), 2);
+    assert!(rows.iter().all(|r| r.clock.is_none()), "no clock for a song that is not playing");
+    assert!(rows[0].time.right() <= rows[0].text.left() && rows[0].text.right() <= rows[0].insert.left() && rows[0].insert.right() <= rows[0].remove.left());
+    // + after the first line: a line at its time; × on the last; Add Line at the end
+    click(&ctx, &mut p, rows[0].insert.center());
+    settle(&ctx, &mut p);
+    assert_eq!(p.edit_lyrics_win.as_ref().unwrap().lines[1], Line { time: "00:01.00".into(), text: String::new() });
+    let rows = p.edit_lyrics_win.as_ref().unwrap().rows.clone();
+    click(&ctx, &mut p, rows[2].remove.center());
+    settle(&ctx, &mut p);
+    let add = p.edit_lyrics_win.as_ref().unwrap().add_line.expect("Add Line");
+    click(&ctx, &mut p, add.center());
+    settle(&ctx, &mut p);
+    {
+        let w = p.edit_lyrics_win.as_mut().unwrap();
+        assert_eq!(w.lines.len(), 3, "{:?}", w.lines);
+        w.lines[0].text = "First line, changed".into();
+        w.lines[1] = Line { time: "0:3.5".into(), text: "Inserted".into() };
+        w.lines[2].time = "later".into();
+    }
+    // a time that cannot be read: it says which line, and nothing is saved
+    button_in_window(&ctx, &mut p, "Save");
+    let err = p.edit_lyrics_win.as_ref().expect("still open").error.clone();
+    assert!(err.starts_with("Line 3 has no time that can be read"), "{err}");
+    assert!(std::fs::read_to_string(&lrc).unwrap().contains("Second line"));
+    p.edit_lyrics_win.as_mut().unwrap().lines[2] = Line { time: "00:00.50".into(), text: "Before everything".into() };
+    let gen = p.scanner.lyrics_gen;
+    button_in_window(&ctx, &mut p, "Save");
+    assert!(p.edit_lyrics_win.is_none(), "closed after saving");
+    assert!(p.scanner.lyrics_gen > gen, "the lyrics are read again");
+    assert_eq!(
+        std::fs::read_to_string(&lrc).unwrap(),
+        "[ar: Steady]\n[00:00.50] Before everything\n[00:01.00] First line, changed\n[00:03.50] Inserted\n"
+    );
+
+    // ---- plain lyrics in a .txt: turned into synced ones, timed, written back into it
+    song_menu_item(&ctx, &mut p, "Second", "Edit Lyrics…");
+    let w = p.edit_lyrics_win.as_ref().unwrap();
+    assert!(!w.synced && w.plain == "Words of the second song");
+    button_in_window(&ctx, &mut p, "Synced (with times)");
+    let w = p.edit_lyrics_win.as_mut().unwrap();
+    assert!(w.synced);
+    assert_eq!(w.lines, [Line { time: "00:00.00".into(), text: "Words of the second song".into() }]);
+    w.lines[0].time = "00:02.50".into();
+    button_in_window(&ctx, &mut p, "Save");
+    assert_eq!(std::fs::read_to_string(&txt).unwrap(), "[00:02.50] Words of the second song\n");
+    assert_eq!(realhires::lyrics::read_lyrics_file(&songs[1]).map(|x| x.0), Some(realhires::lyrics::Status::Synced));
+    // and back to plain: the times go
+    song_menu_item(&ctx, &mut p, "Second", "Edit Lyrics…");
+    button_in_window(&ctx, &mut p, "Plain text");
+    assert_eq!(p.edit_lyrics_win.as_ref().unwrap().plain, "Words of the second song");
+    button_in_window(&ctx, &mut p, "Cancel");
+    assert!(p.edit_lyrics_win.is_none());
+    assert_eq!(std::fs::read_to_string(&txt).unwrap(), "[00:02.50] Words of the second song\n", "Cancel saves nothing");
+
+    // ---- a song without lyrics: one empty line, never an empty save; plain words go into a .txt
+    song_menu_item(&ctx, &mut p, "Third", "Edit Lyrics…");
+    button_in_window(&ctx, &mut p, "Save");
+    assert_eq!(p.edit_lyrics_win.as_ref().expect("still open").error, "There are no lyrics to save.");
+    button_in_window(&ctx, &mut p, "Plain text");
+    p.edit_lyrics_win.as_mut().unwrap().plain = "Third words".into();
+    button_in_window(&ctx, &mut p, "Save");
+    assert_eq!(std::fs::read_to_string(realhires::lyrics::sidecar(&songs[2], ".txt")).unwrap(), "Third words\n");
+
+    // ---- while the song plays, a line's clock sets its time to the playing position
+    p.play_list(songs.clone(), Some(&songs[0]), "In Order");
+    let t0 = Instant::now();
+    while p.engine.position().unwrap_or(0.0) < 0.4 {
+        assert!(t0.elapsed() < Duration::from_secs(30), "timed out waiting for playback");
+        run(&ctx, &mut p, vec![]);
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    p.toggle_play();
+    song_menu_item(&ctx, &mut p, "First", "Edit Lyrics…");
+    settle(&ctx, &mut p);
+    let clock = p.edit_lyrics_win.as_ref().unwrap().rows[0].clock.expect("a clock for the song playing");
+    let pos = p.engine.position().unwrap();
+    click(&ctx, &mut p, clock.center());
+    let ms = parse_time(&p.edit_lyrics_win.as_ref().unwrap().lines[0].time).expect("a time");
+    assert!((ms as f64 / 1000.0 - pos).abs() < 0.1 && ms > 0, "{ms} ms at {pos} s");
+    button_in_window(&ctx, &mut p, "Cancel");
+
+    i18n::set_thread_language("日本語");
+    assert_eq!(tr!("Edit Lyrics…"), "歌詞を編集…");
+    assert_eq!(tr!("Add Line"), "行を追加");
+    i18n::set_thread_language("en");
+    p.on_exit();
+    drop(p);
+    let _ = std::fs::remove_dir_all(&tmp);
+}

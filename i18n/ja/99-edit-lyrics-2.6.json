@@ -1,0 +1,15 @@
+{
+ "strings": {
+  "Edit Lyrics…": "歌詞を編集…",
+  "Edit Lyrics": "歌詞を編集",
+  "Synced (with times)": "同期（時間付き）",
+  "Plain text": "テキストのみ",
+  "Each line has the time it is sung at, as minutes:seconds.hundredths (01:23.45). The lines are saved in the order of their times.": "各行には歌われる時間を「分:秒.1/100秒」（01:23.45）の形で付けます。行は時間の順に保存されます。",
+  "Plain lyrics have no times, so Now Playing shows them without following the song.": "テキストのみの歌詞には時間がないため、「再生中」では曲に合わせずに表示されます。",
+  "Set to the playing position": "再生中の位置に合わせる",
+  "Add a line after this one": "この行の後に行を追加",
+  "Remove this line": "この行を削除",
+  "Add Line": "行を追加",
+  "Line {n} has no time that can be read: write it as minutes:seconds.hundredths, such as 01:23.45.": "{n}行目の時間を読み取れません。01:23.45のように「分:秒.1/100秒」の形で入力してください。"
+ }
+}

@@ -969,6 +969,8 @@ pub struct Player {
     pub tab_win: Option<crate::tabs::TabWindow>,
     /// Paste Lyrics… (2.6, 1g)
     pub paste_win: Option<crate::pastelyrics::PasteLyrics>,
+    /// Edit Lyrics… (2.6, 1ap)
+    pub edit_lyrics_win: Option<crate::editlyrics::EditLyrics>,
     pub tabs_gen: u64,
     pub tab_hits: crate::tabs::TabHits,
     /// where songs were played (2.4): the place the plays are stored with, and its lookup
@@ -1171,6 +1173,7 @@ impl Player {
             tab_problems: vec![],
             tab_win: None,
             paste_win: None,
+            edit_lyrics_win: None,
             tabs_gen: 0,
             tab_hits: Default::default(),
             places: Default::default(),
@@ -3641,6 +3644,9 @@ impl Player {
         }
         if crate::pastelyrics::paste_window(self, ctx, pal) {
             return; // Esc belongs to the Paste Lyrics window while it is open (2.6, 1g)
+        }
+        if crate::editlyrics::edit_lyrics_window(self, ctx, pal) {
+            return; // Esc belongs to the Edit Lyrics window while it is open (2.6, 1ap)
         }
         // 2.5: the Tag Tools and All Tags windows; Esc and Enter belong to them while they are open
         let tools_open = crate::tagtools::windows(self, ctx, pal);

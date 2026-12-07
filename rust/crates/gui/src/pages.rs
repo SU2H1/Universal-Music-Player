@@ -1020,6 +1020,11 @@ impl Player {
             self.paste_lyrics(path);
             ui.close();
         }
+        // 2.6 (1ap): its lyrics line by line, with their times
+        if ui.button(tr!("Edit Lyrics…")).clicked() {
+            self.edit_lyrics(path);
+            ui.close();
+        }
         // 2.6 (1m): LRCGET's instrumental mark, by hand
         if ui.button(tr!("Mark as Instrumental")).clicked() {
             self.mark_instrumental(path);
