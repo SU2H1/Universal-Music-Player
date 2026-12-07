@@ -175,6 +175,7 @@ impl Player {
                 ui.close();
             }
         });
+        self.mood_menu(ui, paths); // 2.6 (1am): Add to Mood, Remove from this mood
         if let Some(id) = self.table_playlist.clone() {
             ui.separator();
             if ui.button(tr!("Remove from this playlist")).clicked() {
