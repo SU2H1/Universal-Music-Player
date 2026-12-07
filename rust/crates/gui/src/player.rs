@@ -1713,9 +1713,9 @@ impl Player {
         self.state_dirty = true;
     }
 
-    /// The moods as shown, for shuffle's Mood option (2.6, 1ar).
-    pub(crate) fn queue_moods(&self) -> HashMap<String, String> {
-        self.moods.map.iter().filter(|(_, m)| !m.mood.is_empty()).map(|(p, m)| (p.clone(), m.mood.clone())).collect()
+    /// The moods as shown, for shuffle's Mood option (2.6, 1ar; 2.6.1, 1bd: every mood of a song).
+    pub(crate) fn queue_moods(&self) -> HashMap<String, Vec<String>> {
+        self.moods.map.iter().filter(|(_, m)| !m.mood.is_empty()).map(|(p, m)| (p.clone(), m.moods().map(str::to_string).collect())).collect()
     }
 
     pub fn set_repeat(&mut self, mode: &str) {

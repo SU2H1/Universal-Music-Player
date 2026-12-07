@@ -2,7 +2,9 @@
 //! window like the CI runners' screens: Add to Mood in a song's menu puts the song into a
 //! mood, Remove from this mood on a mood's page takes it out, Back to the Analysis forgets
 //! the choice, the songs that sound like a chosen one follow it (`moods::with_choices()`),
-//! and Details, the Moods page and player.json show it.
+//! and Details, the Moods page and player.json show it.  2.6.1 item 1bd: a song can be in
+//! several moods: Add to Mood adds one, the menu ticks every mood the song is in, and a
+//! ticked one takes it out.
 
 use egui::{pos2, vec2, Event, PointerButton, Pos2, Rect};
 use realhires::moods::{self, Mood};
@@ -147,29 +149,33 @@ fn moods_26_add_remove_and_learn() {
     p.go(Page::Mood("mood", "Sad".into()));
     assert_eq!(listed(&ctx, &mut p, &titles), ["Dusk", "Ember"]);
 
-    // ---- Add to Mood → Chill for Dusk: Dusk is the user's Chill, Ember (just like it) follows
+    let moods_of = |p: &Player, i: usize| p.moods.map[&paths[i]].moods().map(str::to_string).collect::<Vec<_>>();
+    let sad_chill = vec!["Sad".to_string(), "Chill".to_string()];
+
+    // ---- Add to Mood → Chill for Dusk: Dusk is in Sad (the analysis's) and Chill (2.6.1, 1bd:
+    // Add to Mood adds), and Ember, just like it, follows
     menu_item(&ctx, &mut p, "Dusk", Some("Add to Mood"), "Chill");
-    assert_eq!(p.state.song_mood_of(&paths[0]), "Chill");
-    assert_eq!((p.moods.map[&paths[0]].mood.as_str(), p.moods.map[&paths[0]].by), ("Chill", moods::BY_YOU));
-    assert_eq!((p.moods.map[&paths[1]].mood.as_str(), p.moods.map[&paths[1]].by), ("Chill", moods::BY_LEARNING));
-    assert_eq!(p.moods.map[&paths[2]].mood, "Intense", "nothing like it");
-    assert!(listed(&ctx, &mut p, &titles).is_empty(), "the Sad page follows at once");
-    assert!(settle(&ctx, &mut p).iter().any(|(t, _)| t == "No song has this label yet. Songs get their labels while they are analysed."));
+    assert_eq!(p.state.song_moods_of(&paths[0]), ["Chill"]);
+    assert_eq!((moods_of(&p, 0), p.moods.map[&paths[0]].by), (sad_chill.clone(), moods::BY_YOU));
+    assert_eq!((moods_of(&p, 1), p.moods.map[&paths[1]].by), (sad_chill.clone(), moods::BY_LEARNING));
+    assert_eq!(moods_of(&p, 2), ["Intense"], "nothing like it");
+    assert_eq!(listed(&ctx, &mut p, &titles), ["Dusk", "Ember"], "still on the Sad page");
     p.go(Page::Mood("mood", "Chill".into()));
     assert_eq!(listed(&ctx, &mut p, &titles), ["Dusk", "Ember"]);
     let texts: Vec<String> = settle(&ctx, &mut p).into_iter().map(|t| t.0).collect();
     assert!(texts.iter().any(|t| t.starts_with("Put a song into this mood with Add to Mood")), "{texts:?}");
-    // Details and the tooltip say whose mood it is
+    // Details, the tooltip and the Mood column name every mood and say whose they are
     let rows = crate::moodpages::detail_rows(p.moods.map.get(&paths[0]));
-    assert_eq!(rows[0].1, "Chill, Calm (your choice)");
+    assert_eq!(rows[0].1, "Sad, Chill, Calm (your choice)");
     let rows = crate::moodpages::detail_rows(p.moods.map.get(&paths[1]));
-    assert_eq!(rows[0].1, "Chill, Calm (learned from your choices)");
-    assert!(crate::moodpages::mood_tip(&paths[1]).starts_with("Learned from your choices: Chill"));
+    assert_eq!(rows[0].1, "Sad, Chill, Calm (learned from your choices)");
+    assert!(crate::moodpages::mood_tip(&paths[1]).starts_with("Learned from your choices: Sad, Chill"));
+    assert_eq!(crate::moodpages::cell(&paths[0], true), "Sad, Chill");
 
-    // ---- Remove from this mood for Ember: it leaves Chill and goes back to what the analysis says
+    // ---- Remove from this mood for Ember: it leaves Chill and keeps what the analysis says
     menu_item(&ctx, &mut p, "Ember", None, "Remove from this mood");
-    assert_eq!(p.state.song_mood_of(&paths[1]), "not:Chill");
-    assert_eq!(p.moods.map[&paths[1]].mood, "Sad");
+    assert_eq!(p.state.song_moods_of(&paths[1]), ["not:Chill"]);
+    assert_eq!(moods_of(&p, 1), ["Sad"]);
     assert_eq!(listed(&ctx, &mut p, &titles), ["Dusk"]);
     // the Moods page says what the analysis learns from
     p.go(Page::Moods);
@@ -177,7 +183,24 @@ fn moods_26_add_remove_and_learn() {
     assert!(texts.iter().any(|t| t.ends_with("It learns from your choices for 2 songs.")), "{texts:?}");
     // kept in player.json
     let saved = playerstate::load(None);
-    assert_eq!((saved.song_mood_of(&paths[0]), saved.song_mood_of(&paths[1])), ("Chill", "not:Chill"));
+    assert_eq!((saved.song_moods_of(&paths[0]), saved.song_moods_of(&paths[1])), (&["Chill".to_string()][..], &["not:Chill".to_string()][..]));
+
+    // ---- Happy, not ticked, puts Ember into Happy as well
+    p.go(Page::Mood("mood", "Sad".into()));
+    assert_eq!(listed(&ctx, &mut p, &titles), ["Dusk", "Ember"]);
+    menu_item(&ctx, &mut p, "Ember", Some("Add to Mood"), "Happy");
+    assert_eq!(p.state.song_moods_of(&paths[1]), ["not:Chill", "Happy"]);
+    assert_eq!(moods_of(&p, 1), ["Sad", "Happy"]);
+    assert_eq!(listed(&ctx, &mut p, &titles), ["Dusk", "Ember"]);
+    assert_eq!(playerstate::load(None).song_moods_of(&paths[1]), ["not:Chill", "Happy"], "several kept in player.json");
+    // ---- the menu ticks every mood Dusk is in: Sad, ticked, takes it out of Sad, and
+    // Ember, just like it, follows (Happy, its own choice, stays)
+    menu_item(&ctx, &mut p, "Dusk", Some("Add to Mood"), "Sad");
+    assert_eq!(p.state.song_moods_of(&paths[0]), ["Chill", "not:Sad"]);
+    // (Happy, which Dusk has no choice about, learned from Ember)
+    assert_eq!((moods_of(&p, 0), p.moods.map[&paths[0]].by), (vec!["Happy".to_string(), "Chill".into()], moods::BY_YOU));
+    assert_eq!(moods_of(&p, 1), ["Happy"]);
+    assert!(listed(&ctx, &mut p, &titles).is_empty());
 
     // ---- taken out of the mood the analysis gave: in no mood
     p.go(Page::Mood("mood", "Intense".into()));
@@ -186,16 +209,18 @@ fn moods_26_add_remove_and_learn() {
     assert_eq!(crate::moodpages::detail_rows(p.moods.map.get(&paths[2]))[0].1, "In no mood: you took it out of its mood.");
     assert!(listed(&ctx, &mut p, &titles).is_empty());
 
-    // ---- Back to the Analysis: the choice is forgotten
+    // ---- Back to the Analysis: the choices are forgotten
     p.go(Page::Mood("mood", "Chill".into()));
+    assert_eq!(listed(&ctx, &mut p, &titles), ["Dusk"]);
     menu_item(&ctx, &mut p, "Dusk", Some("Add to Mood"), "Back to the Analysis");
-    assert_eq!(p.state.song_mood_of(&paths[0]), "");
-    assert_eq!((p.moods.map[&paths[0]].mood.as_str(), p.moods.map[&paths[0]].by), ("Sad", moods::BY_ANALYSIS));
+    assert!(p.state.song_moods_of(&paths[0]).is_empty());
+    // (the analysis's Sad again, and Happy learned from Ember's choice)
+    assert_eq!((moods_of(&p, 0), p.moods.map[&paths[0]].by), (vec!["Sad".to_string(), "Happy".into()], moods::BY_LEARNING));
     assert!(listed(&ctx, &mut p, &titles).is_empty());
 
-    // several songs at once: the same choice for all of them
+    // several songs at once: the same choice for all of them, beside their own moods
     p.set_song_mood(&paths, "Happy");
-    assert!(paths.iter().all(|x| p.moods.map[x].mood == "Happy" && p.moods.map[x].by == moods::BY_YOU));
+    assert!(paths.iter().all(|x| p.moods.map[x].in_mood("Happy") && p.moods.map[x].by == moods::BY_YOU));
     p.set_song_mood(&paths, "");
     assert!(p.state.song_moods.is_empty() && *p.moods.map == *p.moods.analysed);
 

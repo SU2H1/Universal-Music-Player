@@ -1,6 +1,6 @@
 ## What's new in 2.6.1
 
-Fixes for 2.6.0, and a small change to its shuffle options. Your library, likes, playlists, play history, themes, settings and saved results are kept.
+Fixes for 2.6.0 and a few small changes. Your library, likes, playlists, play history, themes, settings and saved results are kept.
 
 **Playback on Windows works again.** On some Windows computers no song could be played after a while: each one failed with "the sound device refused its format" and "Cannot change thread mode after it is set". The player now opens the default sound device in a way this cannot happen to, and when you choose another default device in Windows (for example by plugging in headphones), the song playing moves to it where it is.
 
@@ -13,6 +13,16 @@ Fixes for 2.6.0, and a small change to its shuffle options. Your library, likes,
 **Japanese separators between artists.** An artist field such as "X、Y" (or with the full-width "，", "＆" or "／") counts as two artists when one of them is an artist of your library on their own, just as "X, Y" does.
 
 **Shuffle options in Settings.** The shuffle options of 2.6.0 moved from the shuffle button's menu to the last two rows of **Settings → Playback**, and the shuffle button is back to its modes alone. **Shuffle: keep to the same** has **Mood** and **Era (decade)**: the songs that come next share every ticked one with the song the shuffle started from. Genre and Artist are no longer there, because the shuffle modes **Same genre** and **Same artist** do the same. **Shuffle: no repeats within** 10, 25, 50 or 100 songs keeps the songs you just heard for the end. Up Next follows at once, and **Restore the defaults of this group** turns them all off.
+
+**A song can be in several moods.** **Add to Mood** in a song's menu now puts the song into that mood as well, so it stays in the moods it was in, and the menu ticks every mood the song is in; a ticked mood takes it out of that one, as **Remove from this mood** on a mood's page does. Songs that sound like the ones you choose follow every choice, mood by mood.
+
+**Mark a whole album as instrumental.** An album's menu (its card and the "…" on its page) has **Mark as Instrumental**, which marks every song of the album that has no lyrics, as the song menu's entry does; songs with lyrics keep them, and a message says how many were marked.
+
+**Genre names that are never split.** **Settings → Library → Genre names that are never split** keeps a genre with "/", "&" or "," in it whole, such as "Funk & Soul", as **Artist names that are never split** does for artists. The library is grouped again at once.
+
+**Composers in Search.** Search results have a **Composers** row, beside Artists, Albums and Genres.
+
+**Every rename window lists the names.** Renaming an artist, album artist or genre now lists the other names of that kind under the field, as Rename composer did, so you can pick one to merge into.
 
 ## Download
 
