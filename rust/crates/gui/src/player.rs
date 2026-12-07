@@ -747,6 +747,9 @@ pub struct Player {
     pub(crate) np_hscroll: f32,
     /// the album whose songs the left half showed last (scrolled to the song playing when it changes)
     pub(crate) np_songs_album: String,
+    /// the disc the back of a several-disc album shows (2.6, 1an): the album, the disc of the
+    /// song playing when it was chosen (a new disc playing shows its own again), the disc chosen
+    pub(crate) np_disc: Option<(String, i64, i64)>,
     /// Now Playing's cover as a record sleeve (2.5): the turn and the backs of the covers
     pub jacket: crate::jacket::Jacket,
     /// where the album page drew its cover (2.5: a click opens the Cover window; for the tests)
@@ -755,6 +758,8 @@ pub struct Player {
     /// were drawn last (2.6, 1ag, for tests).
     pub group_title_rect: Option<Rect>,
     pub group_play_rect: Option<Rect>,
+    /// where the album page drew its "…" (the album's menu; 2.6, 1r: for the tests)
+    pub album_more_rect: Option<Rect>,
     /// Details: per song its comment tag (None while ffprobe reads it) and saved verdict
     details_extra: HashMap<String, (Option<String>, Option<(String, String)>)>,
     details_song: String,
@@ -995,10 +1000,12 @@ impl Player {
             np_swiped: false,
             np_hscroll: 0.0,
             np_songs_album: String::new(),
+            np_disc: None,
             jacket: Default::default(),
             album_cover_rect: None,
             group_title_rect: None,
             group_play_rect: None,
+            album_more_rect: None,
             details_extra: HashMap::new(),
             details_song: String::new(),
             details_tx,
@@ -1391,6 +1398,20 @@ impl Player {
         let path = self.queue.as_mut().unwrap().start(&first);
         self.fail_streak = 0;
         self.play_path(&path);
+    }
+
+    /// The Play button of a page (2.6, 1at): the list in its order from its first song, with
+    /// shuffle turned off (the shuffle button of the bar shows it); the page's Shuffle still
+    /// shuffles.
+    pub fn play_in_order(&mut self, list: Vec<String>, name: &str) {
+        if self.state.shuffle != "off" {
+            self.state.shuffle = "off".into();
+            self.state_dirty = true;
+        }
+        let first = list.iter().find(|p| self.lib.by_path.contains_key(*p)).cloned();
+        if let Some(first) = first {
+            self.play_list(list, Some(&first), name);
+        }
     }
 
     /// The Shuffle button of a page: shuffle on (songs of the list) and play.
@@ -2023,6 +2044,35 @@ impl Player {
     /// starts downloading at once; Now Playing shows the lyrics when they are saved.
     pub fn get_lyrics(&mut self, paths: Vec<String>) {
         self.scanner.download_lyrics_now(paths);
+    }
+
+    /// Mark as Instrumental in a song's menu (2.6, 1m): LRCGET's mark `[au: instrumental]`
+    /// saved as lyrics are (an .lrc next to the song, or inside it, per Settings → Lyrics),
+    /// so Now Playing keeps its centred cover and no lookup asks for its lyrics again.  A song
+    /// that has lyrics is never marked (they are never replaced or deleted); it says so.
+    pub fn mark_instrumental(&mut self, path: &str) {
+        use realhires::lyrics::{read_lyrics_file, save_lyrics, Lyrics, Status};
+        let title = tr!("Mark as Instrumental").to_string();
+        match read_lyrics_file(path).map(|(kind, _, _)| kind) {
+            Some(Status::Instrumental) => {
+                self.scanner.info = Some((title, tr!("This song is already marked instrumental.").to_string()));
+                return;
+            }
+            Some(_) => {
+                self.scanner.info =
+                    Some((title, tr!("This song has lyrics, so it was not marked instrumental; its lyrics stay as they are.").to_string()));
+                return;
+            }
+            None => {}
+        }
+        let mut cfg = self.scanner.cfg.clone();
+        cfg.lyrics_instrumental = true;
+        let o = save_lyrics(path, &Lyrics { instrumental: true, ..Default::default() }, &cfg, None, false);
+        if o.saved() {
+            self.scanner.lyrics_saved(path);
+        } else {
+            self.scanner.info = Some((title, tr_text(&o.message)));
+        }
     }
 
     /// Where the lookup of a song's lyrics stands, as the Download synced lyrics window
@@ -6760,7 +6810,7 @@ pub(crate) mod tests {
         // 2.2: an album card's right-click menu, as the user asked ("right click songs/album
         // and press acquire metadata")
         let (items, after) = album_card_menu(&ctx, &mut p, "Night Drive");
-        assert_eq!(items, ["Play", "Shuffle", "Play Next", "Add to Queue", "Album Properties…", "Acquire Metadata…", "Change Cover…", "Search Cover Online", "Tag Tools…", "Colour Label", "Remove from Library", "Delete Album…"]);
+        assert_eq!(items, ["Play", "Shuffle", "Play Next", "Add to Queue", "Album Properties…", "Acquire Metadata…", "Get lyrics…", "Change Cover…", "Search Cover Online", "Tag Tools…", "Colour Label", "Remove from Library", "Delete Album…"]);
         click_only(&ctx, &mut p, last_text(&after, "Acquire Metadata…"));
         p.mb_win.as_mut().expect("Acquire Metadata… opens the MusicBrainz window").set_client(crate::mbwin::test_client());
         {
@@ -6915,7 +6965,7 @@ pub(crate) mod tests {
         frame(&ctx, &mut p);
         // an album card's menu and the album page's "…" menu
         let (items, after) = album_card_menu(&ctx, &mut p, "Night Drive");
-        assert_eq!(items, ["Play", "Shuffle", "Play Next", "Add to Queue", "Album Properties…", "Acquire Metadata…", "Change Cover…", "Search Cover Online", "Tag Tools…", "Colour Label", "Remove from Library", "Delete Album…"]);
+        assert_eq!(items, ["Play", "Shuffle", "Play Next", "Add to Queue", "Album Properties…", "Acquire Metadata…", "Get lyrics…", "Change Cover…", "Search Cover Online", "Tag Tools…", "Colour Label", "Remove from Library", "Delete Album…"]);
         click_only(&ctx, &mut p, last_text(&after, "Change Cover…"));
         assert_eq!(p.cover_win.as_ref().map(|w| w.target_paths()), Some(paths.clone()));
         p.cover_win = None;
@@ -6934,7 +6984,7 @@ pub(crate) mod tests {
             p.mb_win = None;
             frame_with(&ctx, &mut p, vec![egui::Event::PointerMoved(pos2(5.0, 835.0))]);
         }
-        assert_eq!(new_texts(&before, &after), ["Play", "Shuffle", "Play Next", "Add to Queue", "Album Properties…", "Acquire Metadata…", "Change Cover…", "Search Cover Online", "Tag Tools…", "Colour Label", "Remove from Library", "Delete Album…"]);
+        assert_eq!(new_texts(&before, &after), ["Play", "Shuffle", "Play Next", "Add to Queue", "Album Properties…", "Acquire Metadata…", "Get lyrics…", "Change Cover…", "Search Cover Online", "Tag Tools…", "Colour Label", "Remove from Library", "Delete Album…"]);
         click_only(&ctx, &mut p, last_text(&after, "Change Cover…"));
         assert!(p.cover_win.is_some(), "the page's menu opens the Cover window");
         p.cover_win = None;

@@ -18,7 +18,7 @@ use std::panic::AssertUnwindSafe;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 
-use crate::lyrics::{fetch_for_file, LrclibClient, LyricsOutcome, Status};
+use crate::lyrics::{fetch_for_file, fetch_with_names, LookupNames, LrclibClient, LyricsOutcome, Status};
 use crate::settings::Settings;
 use crate::verdict::FileResult;
 
@@ -59,6 +59,8 @@ struct Job {
     results: HashMap<String, FileResult>,
     stop: Arc<AtomicBool>,
     post: JobPost,
+    /// 2.6 (1ak): names typed for a song's lookup instead of its tags
+    names: HashMap<String, LookupNames>,
 }
 
 struct Batch {
@@ -153,7 +155,27 @@ impl LyricsQueue {
     ) {
         {
             let mut st = self.shared.lock();
-            st.jobs.push_back(Job { paths, cfg, results, stop, post });
+            st.jobs.push_back(Job { paths, cfg, results, stop, post, names: HashMap::new() });
+        }
+        self.shared.cv.notify_all();
+        self.ensure_thread();
+    }
+
+    /// Look one song up with the names typed instead of its tags (2.6, 1ak), before any song
+    /// of the scan, as `submit()` does.
+    pub fn submit_named(
+        &self,
+        path: String,
+        names: LookupNames,
+        cfg: Settings,
+        results: HashMap<String, FileResult>,
+        stop: Arc<AtomicBool>,
+        post: JobPost,
+    ) {
+        {
+            let mut st = self.shared.lock();
+            let names = HashMap::from([(path.clone(), names)]);
+            st.jobs.push_back(Job { paths: vec![path], cfg, results, stop, post, names });
         }
         self.shared.cv.notify_all();
         self.ensure_thread();
@@ -323,7 +345,7 @@ fn run(shared: Arc<Shared>) {
                 shared.lock().job_running = false;
             }
             Some(Item::Batch { id, cfg, path, result, stop, post }) => {
-                let out = fetch(&shared, &mut client, &path, &cfg, result.as_ref(), &stop);
+                let out = fetch(&shared, &mut client, &path, &cfg, result.as_ref(), None, &stop);
                 {
                     let mut st = shared.lock();
                     if let Some(b) = st.batch.as_mut().filter(|b| b.id == id) {
@@ -352,7 +374,7 @@ fn run_job(shared: &Shared, client: &mut Option<(String, LrclibClient)>, job: &m
             break;
         }
         (job.post)(JobEvent::Start(p.clone()));
-        match fetch(shared, client, p, &job.cfg, job.results.get(p), &job.stop) {
+        match fetch(shared, client, p, &job.cfg, job.results.get(p), job.names.get(p), &job.stop) {
             Some(o) => (job.post)(JobEvent::Done(Box::new(o))),
             None => {
                 stopped = true;
@@ -371,6 +393,7 @@ fn fetch(
     path: &str,
     cfg: &Settings,
     result: Option<&FileResult>,
+    names: Option<&LookupNames>,
     stop: &Arc<AtomicBool>,
 ) -> Option<LyricsOutcome> {
     if client.as_ref().is_none_or(|(server, _)| *server != cfg.lyrics_server) {
@@ -378,7 +401,10 @@ fn fetch(
     }
     let (_, c) = client.as_mut().expect("a client");
     c.set_stop(Some(stop.clone()));
-    let r = std::panic::catch_unwind(AssertUnwindSafe(|| fetch_for_file(path, c, cfg, result, false)));
+    let r = std::panic::catch_unwind(AssertUnwindSafe(|| match names {
+        Some(n) => fetch_with_names(path, c, cfg, result, n),
+        None => fetch_for_file(path, c, cfg, result, false),
+    }));
     c.set_stop(None);
     match r {
         Ok(Ok(o)) => Some(o),

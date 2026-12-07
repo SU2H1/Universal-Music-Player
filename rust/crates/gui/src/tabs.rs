@@ -377,7 +377,7 @@ impl Player {
         ui.horizontal_wrapped(|ui| {
             if !list.is_empty() {
                 if pill(ui, pal, Icon::Play, tr!("Play")).clicked() {
-                    self.play_list(list.to_vec(), Some(&list[0]), name);
+                    self.play_in_order(list.to_vec(), name);
                 }
                 if pill(ui, pal, Icon::Shuffle, tr!("Shuffle")).clicked() {
                     self.shuffle_list(list.to_vec(), name);

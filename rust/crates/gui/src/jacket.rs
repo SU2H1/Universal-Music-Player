@@ -65,6 +65,9 @@ pub enum Action {
 /// there are songs scrolled past them (2.6, 1).
 const EDGE_FADE_ROWS: f32 = 0.6;
 
+/// The space between the album's name and its disc number on the back (2.6, 1an).
+const DISC_GAP: f32 = 8.0;
+
 pub struct Jacket {
     turn: Option<Turn>,
     /// since when the back's text is fading in
@@ -91,6 +94,9 @@ pub struct Jacket {
     pub links: Vec<(Rect, crate::pages::Link)>,
     /// the back's list of songs (2.6, 1: the tests look at what is painted over it)
     pub list: Option<Rect>,
+    /// an album of several discs (2.6, 1an): the disc shown next to the album's name (a click
+    /// opens the menu of its discs), and the discs
+    pub disc: Option<(Rect, i64, Vec<i64>)>,
 }
 
 impl Default for Jacket {
@@ -113,6 +119,7 @@ impl Default for Jacket {
             scroll: (0.0, 0.0),
             links: vec![],
             list: None,
+            disc: None,
         }
     }
 }
@@ -317,6 +324,7 @@ impl Player {
         self.jacket.bar = None;
         self.jacket.links.clear();
         self.jacket.list = None;
+        self.jacket.disc = None;
         let Some(album) = album else {
             // a song without an album: the cover only
             self.jacket.turn = None;
@@ -498,8 +506,33 @@ impl Player {
         let grey = Color32::WHITE.gamma_multiply(a * core::SECONDARY as f32);
         let painter = ui.painter_at(rect);
         let room = rect.width() - 2.0 * pad;
+        // 2.6 (1an): an album of several discs shows one disc at a time, at first the disc of
+        // the song playing; its number sits next to the album's name and opens the menu of the
+        // discs (a song without a disc number counts as disc 1; the songs are in disc order)
+        let mut discs: Vec<i64> = vec![];
+        for t in &album.tracks {
+            let d = t.disc.max(1);
+            if !discs.contains(&d) {
+                discs.push(d);
+            }
+        }
+        let disc = if discs.len() > 1 {
+            let first = album.tracks.iter().find(|t| t.path == path).map_or(discs[0], |t| t.disc.max(1));
+            match &self.np_disc {
+                Some((key, playing, chosen)) if *key == album.key && *playing == first && discs.contains(chosen) => *chosen,
+                _ => {
+                    self.np_disc = Some((album.key.clone(), first, first));
+                    first
+                }
+            }
+        } else {
+            0
+        };
+        let disc_label = (disc > 0).then(|| ui.painter().layout_no_wrap(tr!("Disc {n}", n = disc), look::text(l.small_px as f32), grey));
+        let disc_room = disc_label.as_ref().map_or(0.0, |g| g.size().x + DISC_GAP);
         // the album's name and its artists, each a link (several artists: each its own)
-        let title = elided(ui, tr_name(&album.title), look::title(l.title_px as f32), white, room);
+        let title = elided(ui, tr_name(&album.title), look::title(l.title_px as f32), white, room - disc_room);
+        let title_end = o.x + pad + title.size().x;
         let names = {
             let v = realhires::musiclib::split_artists(&album.artist, &self.lib.known);
             if v.is_empty() {
@@ -530,6 +563,26 @@ impl Player {
                 self.jacket.links.push((r, link));
             }
         }
+        if let Some(g) = disc_label {
+            let r = Rect::from_min_size(pos2(title_end + DISC_GAP, o.y + l.title_y as f32 - g.size().y / 2.0), g.size());
+            painter.galley(r.min, g, grey);
+            let resp = ui.interact(r, ui.scope_id().with("np-back-disc"), Sense::click());
+            if resp.hovered() && a >= 1.0 {
+                crate::pages::link_hover(ui, &painter, r, grey);
+            }
+            let mut chosen = None;
+            egui::Popup::menu(&resp).show(|ui| {
+                for d in &discs {
+                    if ui.selectable_label(*d == disc, tr!("Disc {n}", n = d)).clicked() {
+                        chosen = Some(*d);
+                    }
+                }
+            });
+            if let (Some(d), Some(state)) = (chosen, self.np_disc.as_mut()) {
+                state.2 = d;
+            }
+            self.jacket.disc = Some((r, disc, discs.clone()));
+        }
         let inset = (pad / 2.0).max(3.0);
         let list = Rect::from_min_size(pos2(o.x + inset, o.y + l.list_top as f32), vec2(rect.width() - 2.0 * inset, (l.rows * l.row_h) as f32));
         self.jacket.list = Some(list);
@@ -543,12 +596,12 @@ impl Player {
                 // (egui's own fades are in the page's colour, not the picture's: off)
                 ui.spacing_mut().scroll.fade.strength = 0.0;
                 egui::ScrollArea::vertical()
-                    .id_salt(("np-jacket-songs", &album.key))
+                    .id_salt(("np-jacket-songs", &album.key, disc))
                     .auto_shrink([false, false])
                     .scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysHidden)
                     .show(ui, |ui| {
                         ui.spacing_mut().item_spacing.y = 0.0;
-                        for t in &album.tracks {
+                        for t in album.tracks.iter().filter(|t| disc == 0 || t.disc.max(1) == disc) {
                             let (r, resp) = ui.allocate_exact_size(vec2(ui.available_width(), l.row_h as f32), Sense::click());
                             let playing = t.path == path;
                             if playing && new_album {
@@ -1566,5 +1619,135 @@ mod tests {
 
     fn texts_now(ctx: &egui::Context, p: &mut Player) -> Vec<String> {
         names(&texts(ctx, p))
+    }
+
+    fn song_on_disc(dir: &std::path::Path, album: &str, title: &str, n: u32, disc: u32) -> String {
+        let d = dir.join(album);
+        std::fs::create_dir_all(&d).unwrap();
+        let f = d.join(format!("{disc}-{n:02} {title}.flac"));
+        let src = format!("sine=frequency={}:sample_rate=8000:duration=6", 300 + 20 * n + 100 * disc);
+        let meta = [format!("title={title}"), "artist=Two Rivers".into(), format!("album={album}"), format!("track={n}"), format!("disc={disc}/2")];
+        let mut args: Vec<&str> = vec!["-f", "lavfi", "-i", &src];
+        for m in &meta {
+            args.extend(["-metadata", m.as_str()]);
+        }
+        let out = f.to_string_lossy().into_owned();
+        args.push(&out);
+        ffmpeg(&args);
+        out
+    }
+
+    #[test]
+    fn jacket_26_several_discs_by_the_rule_of_1an() {
+        let _env = crate::TEST_ENV.lock().unwrap_or_else(|e| e.into_inner());
+        struct Animation;
+        impl Drop for Animation {
+            fn drop(&mut self) {
+                std::env::remove_var(core::NO_ANIMATION_ENV);
+            }
+        }
+        let _animation = Animation;
+        realhires::i18n::set_thread_language("English");
+        let tmp = std::env::temp_dir().join(format!("rhr-player-discs26-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&tmp);
+        let music = tmp.join("Music");
+        std::env::set_var("REALHIRES_RESULTS", tmp.join("results.sqlite"));
+        std::env::set_var("REALHIRES_SETTINGS", tmp.join("settings.json"));
+        std::env::set_var(musiclib::LIBRARY_ENV, tmp.join("library.sqlite"));
+        std::env::set_var(playerstate::PLAYER_ENV, tmp.join("player.json"));
+        std::env::set_var(crate::audio::BACKEND_ENV, "null");
+        std::env::set_var(realhires::themes::THEMES_ENV, tmp.join("themes.json"));
+        std::env::set_var(realhires::smarttabs::TABS_ENV, tmp.join("tabs"));
+        std::env::set_var(realhires::covers::COVERS_ENV, tmp.join("covers"));
+        std::env::set_var(core::NO_ANIMATION_ENV, "1");
+        let one: Vec<String> = ["Morning", "Noon", "Evening"].iter().zip(1..).map(|(t, n)| song_on_disc(&music, "Double", t, n, 1)).collect();
+        let two: Vec<String> = ["Night", "Dawn"].iter().zip(1..).map(|(t, n)| song_on_disc(&music, "Double", t, n, 2)).collect();
+        let solo = song(&music, "Single", "Alone", "Two Rivers", 1);
+        for (folder, colour) in [("Double", "0x206040"), ("Single", "0x602040")] {
+            let file = music.join(folder).join("cover.png");
+            ffmpeg(&["-f", "lavfi", "-i", &format!("color=c={colour}:s=300x300:d=1"), "-frames:v", "1", &file.to_string_lossy()]);
+        }
+        let mut cfg = Settings::default();
+        cfg.library_folders = vec![music.to_string_lossy().into_owned()];
+        cfg.analyse_moods = false;
+        realhires::settings::save(&cfg, None).unwrap();
+        let ctx = egui::Context::default();
+        let mut p = Player::new(&ctx, cfg, vec![]);
+        run_until(&ctx, &mut p, "the library index", |p| p.lib.tracks.len() == 6);
+        let album = p.lib.albums.iter().find(|a| a.title == "Double").cloned().unwrap();
+        let all: Vec<String> = one.iter().chain(&two).cloned().collect();
+        p.play_list(all.clone(), Some(&one[1]), "Double");
+        run_until(&ctx, &mut p, "playback", |p| p.engine.position().is_some());
+        if p.is_playing() {
+            p.toggle_play();
+        }
+        p.go(Page::NowPlaying);
+        run_until(&ctx, &mut p, "the cover and its back", |p| p.jacket.ready(&album.key) && p.np_hits.cover.is_some());
+        p.set_np_side(true);
+        let rows = |p: &Player| p.np_hits.album_songs.iter().map(|r| r.1.clone()).collect::<Vec<_>>();
+        // the disc of the song playing, its number next to the album's name
+        let t = texts(&ctx, &mut p);
+        assert_eq!(rows(&p), one, "only disc 1's songs");
+        let (label, disc, discs) = p.jacket.disc.clone().expect("the disc next to the name");
+        assert_eq!((disc, discs.as_slice()), (1, &[1, 2][..]));
+        let cover = p.np_hits.cover.unwrap();
+        let on_back = |text: &str| t.iter().find(|x| x.0 == text && cover.contains(x.1.center())).unwrap_or_else(|| panic!("no {text:?} on the back: {:?}", names(&t))).1;
+        let (title, shown) = (on_back("Double"), on_back("Disc 1"));
+        assert!(shown.left() > title.right() && (shown.center().y - title.center().y).abs() < 4.0, "next to the name: {shown:?} {title:?}");
+        assert!(label.contains(shown.center()), "{label:?} {shown:?}");
+        assert!(cover.contains_rect(label), "inside the cover");
+        assert!(p.jacket.links.iter().all(|(r, _)| !r.intersects(label)), "not over the album's name");
+        // a click opens the menu of the discs; disc 2 shows its songs, the song playing goes on
+        click_stay(&ctx, &mut p, label.center(), egui::PointerButton::Primary);
+        let t = texts(&ctx, &mut p);
+        let item = t.iter().rev().find(|x| x.0 == "Disc 2").expect("the menu lists Disc 2").1;
+        click(&ctx, &mut p, item.center());
+        frame(&ctx, &mut p, vec![]);
+        assert_eq!(rows(&p), two, "disc 2's songs");
+        assert_eq!(p.jacket.disc.as_ref().map(|d| d.1), Some(2));
+        assert_eq!(p.now.as_ref().map(|n| n.path.clone()), Some(one[1].clone()), "the song playing goes on");
+        assert!(p.np_songs, "the back stays turned");
+        assert!(texts_now(&ctx, &mut p).contains(&"Disc 2".to_string()));
+        // a double-click plays a song of disc 2, with the whole album as the list
+        for _ in 0..30 {
+            frame(&ctx, &mut p, vec![]);
+        }
+        let row = p.np_hits.album_songs[1].0.center();
+        frame(&ctx, &mut p, vec![egui::Event::PointerMoved(row)]);
+        for pressed in [true, false, true, false] {
+            frame(&ctx, &mut p, vec![button(row, egui::PointerButton::Primary, pressed)]);
+        }
+        run_until(&ctx, &mut p, "Dawn", |p| p.now.as_ref().is_some_and(|n| n.path == two[1]));
+        if p.is_playing() {
+            p.toggle_play();
+        }
+        assert_eq!(p.queue_name, "Double");
+        frame(&ctx, &mut p, vec![]);
+        assert_eq!(rows(&p), two);
+        assert_eq!(p.np_hits.album_songs.iter().filter(|r| r.2).map(|r| r.1.clone()).collect::<Vec<_>>(), vec![two[1].clone()]);
+        // a song of disc 1 playing again shows disc 1 again
+        p.play_list(all.clone(), Some(&one[0]), "Double");
+        run_until(&ctx, &mut p, "Morning", |p| p.now.as_ref().is_some_and(|n| n.path == one[0]));
+        if p.is_playing() {
+            p.toggle_play();
+        }
+        frame(&ctx, &mut p, vec![]);
+        assert_eq!(rows(&p), one);
+        // Japanese: the disc in its own words
+        realhires::i18n::set_thread_language("日本語");
+        assert!(texts_now(&ctx, &mut p).contains(&"ディスク1".to_string()));
+        realhires::i18n::set_thread_language("English");
+        // an album of one disc shows no number
+        p.play_list(vec![solo.clone()], Some(&solo), "Single");
+        run_until(&ctx, &mut p, "Alone", |p| p.now.as_ref().is_some_and(|n| n.path == solo));
+        if p.is_playing() {
+            p.toggle_play();
+        }
+        let single = p.lib.albums.iter().find(|a| a.title == "Single").map(|a| a.key.clone()).unwrap();
+        run_until(&ctx, &mut p, "the single's back", |p| p.jacket.ready(&single) && !p.np_hits.album_songs.is_empty());
+        assert_eq!(rows(&p), vec![solo.clone()]);
+        assert!(p.jacket.disc.is_none());
+        drop(p);
+        let _ = std::fs::remove_dir_all(&tmp);
     }
 }

@@ -572,7 +572,7 @@ impl Player {
             ui.add_space(16.0);
             if !ranked.is_empty() {
                 if pill_button(ui, pal, Some(Icon::Play), tr!("Play"), true, true).clicked() {
-                    self.play_list(ranked.clone(), Some(&ranked[0]), "Most Played");
+                    self.play_in_order(ranked.clone(), "Most Played");
                 }
                 if pill_button(ui, pal, Some(Icon::Shuffle), tr!("Shuffle"), true, true).clicked() {
                     self.shuffle_list(ranked.clone(), "Most Played");

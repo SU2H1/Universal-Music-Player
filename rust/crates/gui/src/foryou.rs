@@ -223,7 +223,7 @@ impl Player {
                 if !list.is_empty() {
                     ui.horizontal_wrapped(|ui| {
                         if pill(ui, pal, Icon::Play, tr!("Play"), true).clicked() {
-                            self.play_list(list.clone(), Some(&list[0]), &shown);
+                            self.play_in_order(list.clone(), &shown);
                         }
                         if pill(ui, pal, Icon::Shuffle, tr!("Shuffle"), true).clicked() {
                             self.shuffle_list(list.clone(), &shown);

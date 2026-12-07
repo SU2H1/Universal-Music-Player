@@ -1,0 +1,7 @@
+{
+  "strings": {
+    "Mark as Instrumental": "インストゥルメンタルとして印を付ける",
+    "This song is already marked instrumental.": "この曲にはすでにインストゥルメンタルの印が付いています。",
+    "This song has lyrics, so it was not marked instrumental; its lyrics stay as they are.": "この曲には歌詞があるため、インストゥルメンタルの印は付けませんでした。歌詞はそのまま残ります。"
+  }
+}

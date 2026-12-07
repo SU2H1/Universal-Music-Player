@@ -202,7 +202,7 @@ mod tests {
     }
 
     /// Right-click song `title` on All Songs: the menu's texts, with Watch Music Video
-    /// right after Get lyrics… and before Properties….
+    /// after Get lyrics… and Mark as Instrumental, and before Properties….
     fn song_menu(ctx: &egui::Context, p: &mut Player, title: &str) -> Vec<(String, Rect)> {
         p.go(Page::AllSongs);
         let t = texts(ctx, p);
@@ -210,7 +210,8 @@ mod tests {
         let t = texts(ctx, p);
         let watch = tr!("Watch Music Video");
         let i = t.iter().rposition(|(s, _)| s == watch).unwrap_or_else(|| panic!("no {watch:?} in {:?}", names(&t)));
-        assert_eq!((t[i - 1].0.as_str(), t[i + 1].0.as_str()), (tr!("Get lyrics…"), tr!("Properties…")), "{:?}", names(&t));
+        // (2.6, 1m: Mark as Instrumental sits between Get lyrics… and it)
+        assert_eq!((t[i - 2].0.as_str(), t[i - 1].0.as_str(), t[i + 1].0.as_str()), (tr!("Get lyrics…"), tr!("Mark as Instrumental"), tr!("Properties…")), "{:?}", names(&t));
         t
     }
 

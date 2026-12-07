@@ -1,12 +1,16 @@
-## What's new in 2.5.7
+## What's new in 2.5.8
 
-Three more items of the 2.6 to-do list. Your library, likes, playlists, play history, themes, settings and saved results are kept.
+Five more items of the 2.6 to-do list. Your library, likes, playlists, play history, themes, settings and saved results are kept.
 
-**Get lyrics right where the lyrics would be.** A song without lyrics still opens Now Playing with its cover in the middle and **Get lyrics** under it. Press the **Lyrics** button (or **Lyrics** in the switch) and the page opens its two halves as for a song with lyrics, with **Get lyrics** in the middle of the lyrics half. While LRCLIB is asked the button reads **Looking for lyrics…**, lyrics that are found appear in its place at once, and when there are none the line above it says "LRCLIB has no lyrics for this song." and the button stays for another try. Press **Lyrics** again to close the half; the next song without lyrics starts with its cover in the middle again.
+**Find lyrics under other names.** When LRCLIB does not find a song because it knows it under another title or artist name (a translated or romanised title, an artist spelt another way), select the song in the **Download synced lyrics** window: under its details, **Search with other names** has its title, artist and album filled in from the tags. Change them and click **Search again** (or press Enter). If LRCLIB has lyrics under exactly those names and the song's length, they are saved at once; otherwise its search results are listed, synced lyrics first, and **Use these lyrics** saves the one you choose. The names you type are only sent to LRCLIB: the song's tags are not changed.
 
-**The Quality Check details can be read in a small window.** In a 1024 × 768 window the **Details** under a result's buttons had almost no room and could not be scrolled. They now always have room for a few lines, scroll on their own with a visible scroll bar when they are longer, and the badge, facts and buttons above them stay put. Where the panel is wide enough, the facts sit three to a row, so the file list keeps its rows.
+**Albums of several discs on the back of the cover.** When you turn the cover on Now Playing over, an album of several discs now lists one disc at a time, at first the disc of the song playing, with its number next to the album's name. Click the number to choose another disc and see its songs; double-click a song to play it, with the whole album following.
 
-**The cover on Now Playing stays still under other windows.** When a window, menu or pop-up lies over the cover (Playback info, Properties, the equalizer…), dragging, scrolling or pressing ← / → over that window no longer turns the cover underneath.
+**Play plays in order.** The **Play** button of an album, genre, playlist or any other page now plays its songs in their order from the first one and turns shuffle off, so the shuffle button in the bar shows it off. The page's **Shuffle** button still shuffles.
+
+**Lyrics for a whole album.** An album's menu (right-click its cover anywhere, or **…** on its page) has **Get lyrics…**, which downloads synced lyrics for every song of the album; songs that already have lyrics are skipped as usual.
+
+**Mark a song as instrumental.** **Mark as Instrumental** in a song's menu saves LRCGET's instrumental mark for it, so Now Playing keeps its cover in the middle and lyrics downloads leave it alone. A song that already has lyrics is never marked.
 
 Everything above also has its Japanese texts.
 

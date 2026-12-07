@@ -433,7 +433,7 @@ impl Player {
                 }
                 ui.horizontal(|ui| {
                     if pill(ui, pal, Icon::Play, tr!("Play")).clicked() {
-                        self.play_list(list.to_vec(), Some(&list[0]), "All Songs");
+                        self.play_in_order(list.to_vec(), "All Songs");
                     }
                     if pill(ui, pal, Icon::Shuffle, tr!("Shuffle")).clicked() {
                         self.shuffle_list(list.to_vec(), "All Songs");
@@ -474,7 +474,7 @@ impl Player {
                 } else {
                     ui.horizontal(|ui| {
                         if pill(ui, pal, Icon::Play, tr!("Play")).clicked() {
-                            self.play_list(list.to_vec(), Some(&list[0]), title);
+                            self.play_in_order(list.to_vec(), title);
                         }
                         if liked && pill(ui, pal, Icon::Shuffle, tr!("Shuffle")).clicked() {
                             self.shuffle_list(list.to_vec(), title);
@@ -567,7 +567,8 @@ impl Player {
     /// The right-click menu of an album card (every album grid) and the album
     /// page's "…" menu (2.3): Play, Shuffle, Play Next, Add to Queue, Album
     /// Properties…, Acquire Metadata… (the MusicBrainz window for the album), as
-    /// the album page's buttons do, and Change Cover… (the album's Cover window).
+    /// the album page's buttons do, Get lyrics… (2.6, 1r: the Download synced lyrics
+    /// window for its songs) and Change Cover… (the album's Cover window).
     pub fn album_menu(&mut self, ui: &mut Ui, album: usize) {
         let Some(a) = self.lib.albums.get(album) else {
             ui.close();
@@ -602,6 +603,11 @@ impl Player {
         if ui.add_enabled(self.mb_win.is_none(), egui::Button::new(tr!("Acquire Metadata…"))).clicked() {
             let a = self.lib.albums[album].clone();
             self.musicbrainz_album(&a);
+            ui.close();
+        }
+        // 2.6 (1r): the Download synced lyrics window for every song of the album
+        if ui.button(tr!("Get lyrics…")).clicked() {
+            self.get_lyrics(paths.clone());
             ui.close();
         }
         if ui.button(tr!("Change Cover…")).clicked() {
@@ -763,7 +769,7 @@ impl Player {
                 // wraps on a narrow page instead of running past its edge (2.3)
                 ui.horizontal_wrapped(|ui| {
                     if pill(ui, pal, Icon::Play, tr!("Play")).clicked() && !paths.is_empty() {
-                        self.play_list(paths.clone(), Some(&paths[0]), &a.title);
+                        self.play_in_order(paths.clone(), &a.title);
                     }
                     if pill(ui, pal, Icon::Shuffle, tr!("Shuffle")).clicked() && !paths.is_empty() {
                         self.shuffle_list(paths.clone(), &a.title);
@@ -784,6 +790,7 @@ impl Player {
                     }
                     // 2.3: the album's menu (as an album card's right-click menu, with Change Cover…)
                     let r = icons::button(ui, Icon::More, 28.0, false, true, tr!("More"));
+                    self.album_more_rect = Some(r.rect);
                     egui::Popup::menu(&r).show(|ui| self.album_menu(ui, idx));
                 });
             });
@@ -868,6 +875,11 @@ impl Player {
         }
         if ui.button(tr!("Get lyrics…")).clicked() {
             self.get_lyrics(vec![path.to_string()]);
+            ui.close();
+        }
+        // 2.6 (1m): LRCGET's instrumental mark, by hand
+        if ui.button(tr!("Mark as Instrumental")).clicked() {
+            self.mark_instrumental(path);
             ui.close();
         }
         self.music_video_item(ui, path); // 2.6 (1q): a YouTube search in the browser
@@ -1596,9 +1608,7 @@ impl Player {
                 self.group_play_rect = Some(play_btn.rect);
                 if play_btn.clicked() {
                     let songs = play(self);
-                    if let Some(first) = songs.first().cloned() {
-                        self.play_list(songs, Some(&first), qname);
-                    }
+                    self.play_in_order(songs, qname);
                 }
                 ui.min_rect().width()
             });
