@@ -1,0 +1,10 @@
+{
+  "strings": {
+    "Keep to the same": "同じにする項目",
+    "Era (decade)": "年代",
+    "No repeats within": "繰り返さない間隔",
+    "While shuffling, the next songs share every ticked trait with the song the shuffle starts from, and a song played within the last N comes again only when no other is left.": "シャッフル中は、チェックした項目がすべてシャッフルを始めた曲と同じ曲だけが続きます。また、直近N曲以内に再生した曲は、ほかの曲がなくなるまで流れません。",
+    "Keeps to the same: {what}": "同じにする項目：{what}",
+    "No repeats within {n} songs": "{n}曲以内は繰り返さない"
+  }
+}

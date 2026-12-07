@@ -171,6 +171,8 @@ fn core_texts() -> Vec<String> {
     for (_, name) in layout::SIDEBAR.iter().chain(layout::FOOT.iter()).chain(layout::LIBRARY.iter()) {
         out.push(name.to_string());
     }
+    // 2.6 (1ar): the options of the shuffle button's menu
+    out.extend(realhires::playqueue::KEEP_OPTIONS.iter().map(|k| realhires::playqueue::keep_label(k).to_string()));
     out.extend(i18n::PLACEHOLDER_NAMES.iter().map(|s| s.to_string()));
     out.extend(i18n::VERDICT_NAMES.iter().map(|s| s.to_string()));
     out.retain(|t| !t.trim().is_empty());

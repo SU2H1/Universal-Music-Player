@@ -68,6 +68,8 @@ mod properties26;
 #[cfg(test)]
 mod moods26;
 #[cfg(test)]
+mod shuffle26;
+#[cfg(test)]
 mod colwidths26;
 #[cfg(test)]
 mod renaming26;
