@@ -163,7 +163,10 @@ anything, not found = NOT_FOUND). The scanner owns the worker (started on first 
 after the current song. Lyrics written into a file keep its saved scan result (`ResultStore.retag()`). Since 2.6
 (1y) the worker is the app's one LRCLIB worker, which the lyrics window (Get lyrics) shares: the user's songs go
 first, the status line adds ", N to go", and the player's sidebar shows the download on every page with × to stop
-only the lyrics.
+only the lyrics. Since 2.5.9 a song that the scan answers from its saved result goes to the worker only when its
+lyrics were never looked up for its file as it is (`ResultStore::lyrics_looked_up()`: any answer but a failure, from
+the scan or the lyrics window, is remembered with the file's size and time), so the check at start-up asks LRCLIB only
+for new or changed songs and for songs whose lookup failed or was stopped; an analysed song always goes.
 
 ## Fonts and theme
 

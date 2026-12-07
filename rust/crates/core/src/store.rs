@@ -10,7 +10,13 @@
 //! detection settings and covers as much of the file as asked for.  A moved or
 //! renamed file is recognised by size, modification time and a fingerprint of
 //! its first and last 64 KB.  Errors are never saved.
+//!
+//! Since 2.5.9 the database also remembers which songs' lyrics were looked up
+//! on LRCLIB (table `lyrics_lookups`, which older versions ignore, so the
+//! schema stays 1), so that "Download lyrics while scanning" asks for a song
+//! answered from its saved result only once, not at every start.
 
+use std::collections::HashSet;
 use std::io::{Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
@@ -309,7 +315,9 @@ impl ResultStore {
             saved REAL NOT NULL, used REAL NOT NULL,
             result TEXT NOT NULL, graphs BLOB, spectro BLOB, gbytes INTEGER NOT NULL DEFAULT 0,
             PRIMARY KEY (path, skey));
-            CREATE INDEX IF NOT EXISTS results_moved ON results (size, mtime_ns);",
+            CREATE INDEX IF NOT EXISTS results_moved ON results (size, mtime_ns);
+            CREATE TABLE IF NOT EXISTS lyrics_lookups (
+            path TEXT PRIMARY KEY, size INTEGER NOT NULL, mtime_ns INTEGER NOT NULL, time REAL NOT NULL);",
         )?;
         db.execute("INSERT OR REPLACE INTO meta VALUES ('schema', ?1)", params![SCHEMA_VERSION.to_string()])?;
         db.query_row("SELECT count(*) FROM results", [], |r| r.get::<_, i64>(0))?; // fails here on a damaged file
@@ -565,7 +573,37 @@ impl ResultStore {
         if old == new {
             return 0;
         }
+        let _ = self.db.execute("UPDATE OR REPLACE lyrics_lookups SET path=?1 WHERE path=?2", params![new, old]);
         self.db.execute("UPDATE OR REPLACE results SET path=?1 WHERE path=?2", params![new, old]).unwrap_or(0)
+    }
+
+    /// 2.5.9: the song's lyrics were looked up on LRCLIB (with any answer but a failure),
+    /// for its file as it is now (after lyrics written into it), so that "Download lyrics
+    /// while scanning" does not ask again for it while its file stays the same.
+    pub fn mark_lyrics_looked_up(&self, path: &str) -> bool {
+        let path = abspath(path);
+        let Ok((size, mtime)) = stat(&path) else { return false };
+        self.db
+            .execute(
+                "INSERT OR REPLACE INTO lyrics_lookups VALUES (?1, ?2, ?3, ?4)",
+                params![path, size, mtime, now()],
+            )
+            .is_ok()
+    }
+
+    /// 2.5.9: the songs whose lyrics were looked up for the file their saved results are of
+    /// (the same size and modification time), so for the file as it is whenever a scan
+    /// answers it from its saved result.
+    pub fn lyrics_looked_up(&self) -> HashSet<String> {
+        let res = (|| -> rusqlite::Result<HashSet<String>> {
+            let mut stmt = self.db.prepare(
+                "SELECT DISTINCT l.path FROM lyrics_lookups l JOIN results r \
+                 ON r.path = l.path AND r.size = l.size AND r.mtime_ns = l.mtime_ns",
+            )?;
+            let rows = stmt.query_map([], |r| r.get::<_, String>(0))?;
+            rows.collect()
+        })();
+        res.unwrap_or_default()
     }
 
     /// Drop the least recently viewed graphs above the size limit.
@@ -609,7 +647,7 @@ impl ResultStore {
             match paths {
                 None => {
                     let n: i64 = self.db.query_row("SELECT count(*) FROM results", [], |r| r.get(0))?;
-                    self.db.execute_batch("DELETE FROM results; VACUUM;")?;
+                    self.db.execute_batch("DELETE FROM results; DELETE FROM lyrics_lookups; VACUUM;")?;
                     Ok(n as usize)
                 }
                 Some(ps) => {
@@ -617,6 +655,7 @@ impl ResultStore {
                     let mut n = 0;
                     for p in ps {
                         n += self.db.execute("DELETE FROM results WHERE path=?1", params![abspath(p)])?;
+                        self.db.execute("DELETE FROM lyrics_lookups WHERE path=?1", params![abspath(p)])?;
                     }
                     self.db.execute_batch("COMMIT")?;
                     Ok(n)
@@ -713,6 +752,57 @@ mod tests {
         let moved = st.lookup(&b.to_string_lossy(), "k", None).unwrap();
         assert!(moved.saved.unwrap().moved_from.is_some());
         assert!(st.lookup(&b.to_string_lossy(), "other", None).is_none());
+        drop(st);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// 2.5.9: a song whose lyrics were looked up counts as such while its file stays as its
+    /// saved result has it; a changed file, a renamed one and Delete all saved results follow.
+    #[test]
+    fn remembers_lyrics_looked_up_while_the_file_stays_the_same() {
+        let dir = std::env::temp_dir().join(format!("rhr-store-lyrics-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = |name: &str| abspath(&dir.join(name).to_string_lossy());
+        let (a, b, c) = (path("a.flac"), path("b.flac"), path("c.flac"));
+        for f in [&a, &b, &c] {
+            std::fs::write(f, vec![7u8; 1000]).unwrap();
+        }
+        let mut st = ResultStore::open(Some(&dir.join("r.sqlite")), 500.0).unwrap();
+        for f in [&a, &b, &c] {
+            assert!(st.put(&FileResult::new(f, Verdict::NotHires), "k", None, None));
+        }
+        assert!(st.lyrics_looked_up().is_empty());
+        assert!(st.mark_lyrics_looked_up(&a) && st.mark_lyrics_looked_up(&b));
+        assert!(!st.mark_lyrics_looked_up(&path("gone.flac")), "no file, nothing remembered");
+        assert_eq!(st.lyrics_looked_up(), HashSet::from([a.clone(), b.clone()]));
+        // b changes (and is analysed again): looked up for the old file only
+        std::fs::write(&b, vec![8u8; 2000]).unwrap();
+        assert!(st.put(&FileResult::new(&b, Verdict::NotHires), "k", None, None));
+        assert_eq!(st.lyrics_looked_up(), HashSet::from([a.clone()]));
+        // lyrics written into a file: its results follow (retag), and so does the record made after
+        let (size, mtime) = stat(&c).unwrap();
+        std::fs::write(&c, vec![9u8; 1500]).unwrap();
+        assert_eq!(st.retag(&c, size, mtime), 1);
+        assert!(st.mark_lyrics_looked_up(&c));
+        assert_eq!(st.lyrics_looked_up(), HashSet::from([a.clone(), c.clone()]));
+        // renamed by the app
+        let a2 = path("a2.flac");
+        std::fs::rename(&a, &a2).unwrap();
+        assert_eq!(st.rename_path(&a, &a2), 1);
+        assert_eq!(st.lyrics_looked_up(), HashSet::from([a2.clone(), c.clone()]));
+        // forgotten with the results
+        st.forget(Some(&[c.clone()])).unwrap();
+        assert_eq!(st.lyrics_looked_up(), HashSet::from([a2.clone()]));
+        st.forget(None).unwrap();
+        assert!(st.lyrics_looked_up().is_empty());
+        let n: i64 = st.db.query_row("SELECT count(*) FROM lyrics_lookups", [], |r| r.get(0)).unwrap();
+        assert_eq!(n, 0);
+        // the database stays readable as schema 1
+        drop(st);
+        let st = ResultStore::open(Some(&dir.join("r.sqlite")), 500.0).unwrap();
+        let schema: String = st.db.query_row("SELECT value FROM meta WHERE key='schema'", [], |r| r.get(0)).unwrap();
+        assert_eq!(schema, "1");
         drop(st);
         let _ = std::fs::remove_dir_all(&dir);
     }
