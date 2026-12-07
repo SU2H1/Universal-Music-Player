@@ -67,34 +67,54 @@ pub fn fmt_duration(sec: Option<f64>) -> String {
     }
 }
 
-/// Open the file's folder in Explorer, Finder or the Linux file manager.
-pub fn reveal_in_file_manager(path: &str) {
-    let mut cmd;
-    if cfg!(windows) {
-        cmd = realhires::probe::command("explorer");
-        cmd.arg(format!("/select,{}", path.replace('/', "\\")));
-    } else if cfg!(target_os = "macos") {
-        cmd = realhires::probe::command("open");
-        cmd.args(["-R", path]);
-    } else {
-        cmd = realhires::probe::command("xdg-open");
-        let dir = realhires::paths::parent(path);
-        cmd.arg(if dir.is_empty() { ".".to_string() } else { dir });
-    }
+/// What Explorer is given for `path` after `prefix` ("/select," or nothing): the path in
+/// quotes, with backslashes.  Explorer reads its command line itself: Rust quoted the whole
+/// "/select,…" argument when the path held a space, which Explorer does not understand (it
+/// opened another folder, 2.6.1: "D:\My Music"), and a comma outside quotes ends the path
+/// ("Earth, Wind & Fire").  A Windows path cannot hold a quote.
+#[cfg_attr(not(windows), allow(dead_code))]
+fn explorer_arg(prefix: &str, path: &str) -> String {
+    format!("{prefix}\"{}\"", path.replace('/', "\\"))
+}
+
+/// Explorer with `arg` written as it is (`explorer_arg()`).
+#[cfg(windows)]
+fn explorer(arg: String) {
+    use std::os::windows::process::CommandExt;
+    let mut cmd = realhires::probe::command("explorer");
+    cmd.raw_arg(arg);
     let _ = cmd.spawn();
 }
 
-/// Open the file with its default application.
+/// Open the file's folder in Explorer, Finder or the Linux file manager.
+pub fn reveal_in_file_manager(path: &str) {
+    #[cfg(windows)]
+    explorer(explorer_arg("/select,", path));
+    #[cfg(not(windows))]
+    {
+        let mut cmd;
+        if cfg!(target_os = "macos") {
+            cmd = realhires::probe::command("open");
+            cmd.args(["-R", path]);
+        } else {
+            cmd = realhires::probe::command("xdg-open");
+            let dir = realhires::paths::parent(path);
+            cmd.arg(if dir.is_empty() { ".".to_string() } else { dir });
+        }
+        let _ = cmd.spawn();
+    }
+}
+
+/// Open the file (or folder) with its default application.
 pub fn open_with_default_app(path: &str) {
-    let mut cmd = realhires::probe::command(if cfg!(windows) {
-        "explorer"
-    } else if cfg!(target_os = "macos") {
-        "open"
-    } else {
-        "xdg-open"
-    });
-    cmd.arg(path);
-    let _ = cmd.spawn();
+    #[cfg(windows)]
+    explorer(explorer_arg("", path));
+    #[cfg(not(windows))]
+    {
+        let mut cmd = realhires::probe::command(if cfg!(target_os = "macos") { "open" } else { "xdg-open" });
+        cmd.arg(path);
+        let _ = cmd.spawn();
+    }
 }
 
 // ------------------------------------------------------ the player's look ---
@@ -447,4 +467,18 @@ pub fn window_heading(text: &str, pal: &Palette) -> egui::RichText {
 /// Body text in the secondary colour.
 pub fn secondary(text: impl Into<String>, pal: &Palette) -> egui::RichText {
     egui::RichText::new(text).color(pal.secondary)
+}
+
+#[cfg(test)]
+mod tests {
+    /// 2.6.1: Show in folder on Windows: the path in quotes after "/select,", so spaces
+    /// and commas stay in it ("D:\My Music\Earth, Wind & Fire").
+    #[test]
+    fn explorer_gets_the_path_in_quotes() {
+        assert_eq!(
+            super::explorer_arg("/select,", "D:/My Music/Earth, Wind & Fire/Gratitude/02 - Africano  Power.flac"),
+            r#"/select,"D:\My Music\Earth, Wind & Fire\Gratitude\02 - Africano  Power.flac""#
+        );
+        assert_eq!(super::explorer_arg("", r"D:\My Music\LiSA"), r#""D:\My Music\LiSA""#);
+    }
 }

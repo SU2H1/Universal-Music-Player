@@ -1242,6 +1242,11 @@ struct BpDevice {
 /// (seeking and every song that does not follow gaplessly open the output again).
 const REPROBE: Duration = Duration::from_secs(10);
 
+/// Windows (2.6.1): how often the song playing on the system's default output checks
+/// that it is still the default (`Engine::follow_default()`).
+#[cfg(windows)]
+const DEFAULT_CHECK: Duration = Duration::from_secs(1);
+
 impl BpDevice {
     fn access(&self) -> Access {
         self.access.unwrap_or(Access::Direct)
@@ -1347,10 +1352,48 @@ pub struct Engine {
     restart_due: Option<Instant>,
     /// 2.5 (11c): the VST rack the engine was given and its version then (`set_vst()`)
     vst_key: Option<(usize, u64)>,
+    /// Windows (2.6.1): the endpoint id of the system's default output the stream was opened
+    /// on, and when `follow_default()` last checked it (None: not playing on the default)
+    #[cfg(windows)]
+    default_id: Option<(String, Instant)>,
 }
 
 fn null_backend() -> bool {
     std::env::var(BACKEND_ENV).map(|v| v.eq_ignore_ascii_case("null")).unwrap_or(false)
+}
+
+/// The system's default output device.  On Windows (2.6.1) it is the endpoint that is the
+/// default now, as `output_devices()` lists it, and not cpal's own default device: cpal 0.18.2
+/// opens that one with `ActivateAudioInterfaceAsync`, which can fail for the rest of the
+/// session with RPC_E_CHANGED_MODE ("Cannot change thread mode after it is set", os error
+/// -2147417850) once cpal's device-change callbacks have made Windows thread-pool threads
+/// single-threaded apartments while the process has a multithreaded one (cpal issue #1402;
+/// the WASAPI exclusive-mode threads of `audio_wasapi` make one), so no song could be played.
+/// A listed endpoint opens with `IMMDevice::Activate`, which that does not touch.
+fn default_output(host: &cpal::Host) -> Option<cpal::Device> {
+    let default = host.default_output_device()?;
+    #[cfg(windows)]
+    {
+        if let Ok(id) = default.id() {
+            if let Some(d) = host.output_devices().ok().and_then(|mut it| it.find(|d| d.id().ok().as_ref() == Some(&id))) {
+                return Some(d);
+            }
+        }
+    }
+    Some(default)
+}
+
+/// Windows: the endpoint id of the system's default output now (no audio client is made).
+#[cfg(windows)]
+fn default_endpoint_id(host: &cpal::Host) -> Option<String> {
+    host.default_output_device().and_then(|d| d.id().ok()).map(|id| id.id().to_string())
+}
+
+/// Whether the default output is another device than `opened` (none at all: not a change, the
+/// stream then fails or goes on by itself).
+#[cfg_attr(not(windows), allow(dead_code))]
+fn default_changed(opened: &str, now: Option<&str>) -> bool {
+    now.is_some_and(|now| now != opened)
 }
 
 /// The names of the system's output devices.
@@ -1469,6 +1512,8 @@ impl Engine {
             release_hook,
             restart_due: None,
             vst_key: None,
+            #[cfg(windows)]
+            default_id: None,
         }
     }
 
@@ -1710,6 +1755,8 @@ impl Engine {
     /// the song restarts at its position when its level changes, otherwise only the row's
     /// text follows.  The player calls this every frame.
     pub fn poll(&mut self) {
+        #[cfg(windows)]
+        self.follow_default();
         // 2.5: a change of the DSP chain (or of the equalizer while FFmpeg runs it) is heard at once
         if self.restart_due.is_some_and(|t| Instant::now() >= t) {
             self.restart_due = None;
@@ -2153,16 +2200,38 @@ impl Engine {
         Opened { rate, plan, native, key, fixed }
     }
 
-    /// The device as the user chose it (or the system's default).
+    /// The device as the user chose it (or the system's default, `default_output()`).
     fn cpal_device(&self) -> Option<cpal::Device> {
         let host = cpal::default_host();
         if self.device.is_empty() {
-            host.default_output_device()
+            default_output(&host)
         } else {
             host.output_devices()
                 .ok()
                 .and_then(|mut it| it.find(|d| d.description().map(|x| x.name() == self.device).unwrap_or(false)))
-                .or_else(|| host.default_output_device())
+                .or_else(|| default_output(&host))
+        }
+    }
+
+    /// Windows (2.6.1): the system's default output is opened as the endpoint it is now
+    /// (`default_output()`), which cpal does not move to another device; so when the user
+    /// makes another device the default (headphones plugged in), the song playing on the
+    /// default moves there at its position, as cpal's own default device did.
+    #[cfg(windows)]
+    fn follow_default(&mut self) {
+        let Some((id, checked)) = &mut self.default_id else { return };
+        if checked.elapsed() < DEFAULT_CHECK {
+            return;
+        }
+        *checked = Instant::now();
+        let id = id.clone();
+        if !self.device.is_empty() || !matches!(self.output, Output::Cpal { .. }) {
+            self.default_id = None;
+            return;
+        }
+        if default_changed(&id, default_endpoint_id(&cpal::default_host()).as_deref()) {
+            self.default_id = None;
+            self.restart_here();
         }
     }
 
@@ -2223,6 +2292,14 @@ impl Engine {
         };
         let key: OutKey = (rate, ours, channels, false);
         self.output = Output::Cpal { _stream: stream, info, device: name, rates, default_rate, key, bp };
+        #[cfg(windows)]
+        {
+            self.default_id = if self.device.is_empty() {
+                default_endpoint_id(&cpal::default_host()).map(|id| (id, Instant::now()))
+            } else {
+                None
+            };
+        }
         Ok(Opened { rate, plan, native: false, key, fixed })
     }
 
@@ -2684,6 +2761,69 @@ pub(crate) mod tests {
     fn tags_read_here(path: &str) -> bool {
         let me = std::thread::current().id();
         TAG_READS.lock().unwrap().iter().any(|(t, p)| *t == me && p == path)
+    }
+
+    /// 2.6.1: a change of the default output is one only when there is a default.
+    #[test]
+    fn default_output_change() {
+        assert!(!default_changed("{a}", Some("{a}")));
+        assert!(default_changed("{a}", Some("{b}")));
+        assert!(!default_changed("{a}", None));
+    }
+
+    /// 2.6.1, as the user's Windows hit it (cpal issue #1402): while the process has a
+    /// multithreaded apartment, thread-pool threads that cpal made single-threaded ones (its
+    /// device callbacks ask for the default device, which initialises COM so) make its own
+    /// default device fail with RPC_E_CHANGED_MODE; the default output as its endpoint
+    /// (`default_output()`) still gives its formats and opens.  Skipped without a sound device.
+    #[cfg(windows)]
+    #[test]
+    fn default_output_opens_after_pool_threads_became_single_threaded() {
+        use std::sync::atomic::AtomicUsize;
+        use windows::Win32::System::Com::{CoInitializeEx, CoUninitialize, COINIT_MULTITHREADED};
+        use windows::Win32::System::Threading::{TrySubmitThreadpoolCallback, PTP_CALLBACK_INSTANCE};
+        let host = cpal::default_host();
+        if host.default_output_device().is_none() {
+            eprintln!("no output device: skipped");
+            return;
+        }
+        let (ready_tx, ready_rx) = std::sync::mpsc::channel::<()>();
+        let (stop_tx, stop_rx) = std::sync::mpsc::channel::<()>();
+        let mta = std::thread::spawn(move || {
+            let hr = unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) };
+            ready_tx.send(()).unwrap();
+            let _ = stop_rx.recv();
+            if hr.is_ok() {
+                unsafe { CoUninitialize() };
+            }
+        });
+        ready_rx.recv().unwrap();
+        static LEFT: AtomicUsize = AtomicUsize::new(0);
+        unsafe extern "system" fn ask(_: PTP_CALLBACK_INSTANCE, _: *mut core::ffi::c_void) {
+            let _ = cpal::default_host().default_output_device();
+            LEFT.fetch_sub(1, Ordering::SeqCst);
+        }
+        LEFT.store(64, Ordering::SeqCst);
+        for _ in 0..64 {
+            unsafe { TrySubmitThreadpoolCallback(Some(ask), None, None) }.expect("thread-pool callback");
+        }
+        let end = Instant::now() + Duration::from_secs(30);
+        while LEFT.load(Ordering::SeqCst) > 0 && Instant::now() < end {
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        let cpal_default = host.default_output_device().map(|d| d.default_output_config().map(|_| ()));
+        eprintln!("cpal's own default device: {cpal_default:?}");
+        let device = default_output(&host).expect("the default output");
+        let config = device.default_output_config();
+        assert!(config.is_ok(), "the default output gave no format: {:?}", config.err());
+        let mut engine = Engine::new();
+        let song = Song { rate: 44_100, channels: 2, bits: 16, is_float: false, is_lossy: false };
+        let opened = engine.open_shared(&song, None);
+        assert!(opened.is_ok(), "the default output did not open: {:?}", opened.err());
+        assert!(engine.default_id.is_some(), "the stream does not follow the default device");
+        engine.output = Output::None;
+        stop_tx.send(()).unwrap();
+        mta.join().unwrap();
     }
 
     fn tone(dir: &std::path::Path, name: &str, seconds: f64, rate: u32, extra: &[&str]) -> String {

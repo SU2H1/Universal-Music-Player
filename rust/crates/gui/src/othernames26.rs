@@ -192,6 +192,27 @@ fn download_synced_lyrics_with_other_names_by_the_rule_of_1ak() {
     let tags = realhires::probe::probe(&path).unwrap().tags;
     assert_eq!(realhires::probe::tag(&tags, "title"), Some("雨"), "the tags are not changed");
 
+    // ---- 2.6.1: the song's tags edited after its quality check: once the library has read
+    // it again, the check's result and Search with other names have the new names (they kept
+    // the old ones for the rest of the session)
+    let mut checked = realhires::verdict::FileResult::new(&path, realhires::verdict::Verdict::NotHires);
+    checked.tags = tags.clone();
+    checked.duration = Some(201.0);
+    p.scanner.results.insert(path.clone(), checked);
+    let edited = dir.join("edited.flac").to_string_lossy().into_owned();
+    let args = ["-v", "error", "-y", "-i", &path, "-c", "copy", "-metadata", "title=晴れ", "-metadata", "artist=新バンド", &edited];
+    assert!(Command::new(realhires::probe::tool("ffmpeg")).args(args).status().unwrap().success());
+    std::thread::sleep(Duration::from_millis(20)); // another modification time
+    std::fs::rename(&edited, &path).unwrap();
+    p.update_library();
+    run_until(&ctx, &mut p, "the library read again", |p| !p.library_updating() && p.lib.tracks.first().is_some_and(|t| t.title == "晴れ"));
+    let r = &p.scanner.results[&path];
+    assert_eq!((realhires::probe::tag(&r.tags, "title"), realhires::probe::tag(&r.tags, "artist")), (Some("晴れ"), Some("新バンド")));
+    assert_eq!(realhires::probe::tag(&r.tags, "album"), Some("天気"), "the others stay");
+    settle(&ctx, &mut p);
+    let names = p.scanner.lyrics_win.as_ref().unwrap().names.get(&path).cloned().expect("the names of the selected song");
+    assert_eq!((names.title.as_str(), names.artist.as_str(), names.album.as_str()), ("晴れ", "新バンド", "天気"));
+
     drop(p);
     std::env::remove_var("REALHIRES_NO_ANIMATION");
     let _ = std::fs::remove_dir_all(&tmp);

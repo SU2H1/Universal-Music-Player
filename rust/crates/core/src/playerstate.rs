@@ -1071,9 +1071,10 @@ mod tests {
         st.shuffle_gap = 25;
         let back = PlayerState::from_json(&st.to_json());
         assert_eq!((back.shuffle_keep.clone(), back.shuffle_gap), (vec!["mood".to_string(), "era".to_string()], 25));
-        let raw = json::parse(r#"{"shuffle_keep": ["mood", "colour", 3, "mood", "genre"], "shuffle_gap": 33}"#).unwrap();
+        // 2.6.1: genre and artist (2.6.0's options) are dropped
+        let raw = json::parse(r#"{"shuffle_keep": ["era", "colour", 3, "mood", "genre", "artist"], "shuffle_gap": 33}"#).unwrap();
         let st = PlayerState::from_json(&raw);
-        assert_eq!((st.shuffle_keep, st.shuffle_gap), (vec!["mood".to_string(), "genre".to_string()], 0));
+        assert_eq!((st.shuffle_keep, st.shuffle_gap), (vec!["mood".to_string(), "era".to_string()], 0));
     }
 
     #[test]

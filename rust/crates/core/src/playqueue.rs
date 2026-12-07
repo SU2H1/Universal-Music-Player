@@ -26,9 +26,11 @@ pub fn shuffle_label(mode: &str) -> &'static str {
     }
 }
 
-/// 2.6 (1ar): what shuffle can keep to besides its mode: the mood, genre, artist and
-/// era (decade) of the song it starts from; every option ticked must hold.
-pub const KEEP_OPTIONS: [&str; 4] = ["mood", "genre", "artist", "era"];
+/// 2.6 (1ar): what shuffle can keep to besides its mode: the mood and era (decade) of the
+/// song it starts from; every option ticked must hold.  2.6.1 (the user's choice): genre
+/// and artist are no options any more, because the shuffle modes "Same genre" and "Same
+/// artist" do that (a saved one is dropped by `clean_keep()`).
+pub const KEEP_OPTIONS: [&str; 2] = ["mood", "era"];
 /// No repeats within N songs (0: off).
 pub const GAP_CHOICES: [usize; 5] = [0, 10, 25, 50, 100];
 /// How many songs played are remembered for it.
@@ -37,8 +39,6 @@ pub const RECENT_MAX: usize = 500;
 pub fn keep_label(option: &str) -> &'static str {
     match option {
         "mood" => "Mood",
-        "genre" => "Genre",
-        "artist" => "Artist",
         "era" => "Era (decade)",
         _ => "",
     }
@@ -231,20 +231,18 @@ impl PlayQueue {
 
     /// The pool kept to the options ticked (2.6, 1ar): the songs that share every one of
     /// them with the song the order starts from; an option the song itself has nothing for
-    /// (no mood yet, no genre, artist or year) keeps nothing out.
+    /// (no mood yet, no year) keeps nothing out.
     fn kept(&self, path: &str, pool: Vec<String>) -> Vec<String> {
         if self.keep.is_empty() {
             return pool;
         }
         let Some(cur) = self.song(path) else { return pool };
         let mood = self.moods.get(path).map(String::as_str).unwrap_or("");
-        let (genre, artist, era) = (cur.genre_key(), cur.artist_key(), era_of(&cur.year));
+        let era = era_of(&cur.year);
         let holds = |p: &str| -> bool {
             let Some(s) = self.song(p) else { return false };
             self.keep.iter().all(|k| match k.as_str() {
                 "mood" => mood.is_empty() || self.moods.get(p).map(String::as_str) == Some(mood),
-                "genre" => genre.is_empty() || s.genre_key() == genre,
-                "artist" => artist.is_empty() || s.artist_key() == artist,
                 "era" => era == 0 || era_of(&s.year) == era,
                 _ => true,
             })
@@ -853,7 +851,7 @@ mod tests {
     }
 
     #[test]
-    fn shuffle_26_keeps_to_mood_genre_artist_era_and_spaces_repeats() {
+    fn shuffle_26_keeps_to_mood_and_era_and_spaces_repeats() {
         // 2.6 (1ar): ten songs; the first is Sad, Rock, by A, from 1994
         let songs: Vec<Song> = (0..10)
             .map(|n| Song {
@@ -880,13 +878,14 @@ mod tests {
         // Mood: the other Sad songs (3, 6, 9)
         q.set_keep(&["mood".to_string()], 0);
         assert_eq!(sorted(q.up_next(20)), ["/m/3.flac", "/m/6.flac", "/m/9.flac"]);
-        // Mood and Genre: both must hold (3 is Rock and Sad)
-        q.set_keep(&["genre".to_string(), "mood".to_string(), "nonsense".to_string()], 0);
-        assert_eq!(q.keep, ["mood", "genre"]);
+        // Mood and Era: both must hold (3 is Sad and from the 1990s); 2.6.1: genre and
+        // artist are no options any more (the shuffle modes do that), so they are dropped
+        q.set_keep(&["era".to_string(), "genre".to_string(), "mood".to_string(), "artist".to_string(), "nonsense".to_string()], 0);
+        assert_eq!(q.keep, ["mood", "era"]);
         assert_eq!(q.up_next(20), ["/m/3.flac"]);
-        // Artist and Era: by A and from the 1990s (2)
-        q.set_keep(&["artist".to_string(), "era".to_string()], 0);
-        assert_eq!(q.up_next(20), ["/m/2.flac"]);
+        // Era: from the 1990s (1, 2, 3)
+        q.set_keep(&["era".to_string()], 0);
+        assert_eq!(sorted(q.up_next(20)), ["/m/1.flac", "/m/2.flac", "/m/3.flac"]);
         // a song without a year keeps nothing out by era
         q.start(&paths[8]);
         q.set_keep(&["era".to_string()], 0);

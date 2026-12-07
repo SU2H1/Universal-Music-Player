@@ -1,7 +1,8 @@
 //! 2.6 item 1ar in the egui player (the test; Rust app only), headlessly in a 1024 x 768
 //! window like the CI runners' screens: Settings → Playback's last rows (where the user chose
 //! to have them on 2026-12-07; 2.6.0 had them in the shuffle button's menu) are "Shuffle: keep
-//! to the same" Mood, Genre, Artist and Era (decade), and "Shuffle: no repeats within" N songs;
+//! to the same" Mood and Era (decade) (2.6.1: Genre and Artist left them, the user's choice, as
+//! the shuffle modes Same genre and Same artist do that), and "Shuffle: no repeats within" N songs;
 //! ticking them changes the songs to come at once, every option ticked must hold, Restore the
 //! defaults of this group clears them, and player.json keeps them for the next start.
 
@@ -133,7 +134,7 @@ fn sorted(mut v: Vec<String>) -> Vec<String> {
 }
 
 #[test]
-fn shuffle_26_keeps_to_mood_genre_artist_era_and_spaces_repeats() {
+fn shuffle_26_keeps_to_mood_and_era_and_spaces_repeats() {
     let _env = crate::TEST_ENV.lock().unwrap_or_else(|e| e.into_inner());
     let tmp = std::env::temp_dir().join(format!("rhr-shuffle26-{}", std::process::id()));
     isolate(&tmp);
@@ -180,32 +181,29 @@ fn shuffle_26_keeps_to_mood_genre_artist_era_and_spaces_repeats() {
     p.go(crate::player::Page::Settings);
     scroll_to(&ctx, &mut p, "Shuffle: keep to the same");
     let t = settle(&ctx, &mut p);
-    for s in ["Mood", "Genre", "Artist", "Era (decade)", "Shuffle: no repeats within", "10 songs", "100 songs"] {
+    for s in ["Mood", "Era (decade)", "Shuffle: no repeats within", "10 songs", "100 songs"] {
         assert!(t.iter().any(|(x, _)| x == s), "{s:?} in Settings → Playback");
+    }
+    let row = t.iter().find(|(x, _)| x == "Shuffle: keep to the same").unwrap().1;
+    for s in ["Genre", "Artist"] {
+        assert!(!t.iter().any(|(x, r)| x == s && (r.center().y - row.center().y).abs() < 8.0), "{s:?} is no shuffle option");
     }
     // Mood: the other Sad songs
     tick(&ctx, &mut p, "Shuffle: keep to the same", "Mood");
     assert_eq!(p.state.shuffle_keep, ["mood"]);
     assert_eq!(p.queue.as_ref().unwrap().keep, ["mood"]);
     assert_eq!(next(&p), ["Gull", "Mast", "Pier", "Tide"]);
-    // and Genre: both hold
-    tick(&ctx, &mut p, "Shuffle: keep to the same", "Genre");
-    assert_eq!(p.state.shuffle_keep, ["mood", "genre"]);
-    assert_eq!(next(&p), ["Mast", "Pier", "Tide"]);
-    // and Era: the 1990s
+    // and Era: the 1990s, both hold
     tick(&ctx, &mut p, "Shuffle: keep to the same", "Era (decade)");
-    assert_eq!(next(&p), ["Pier", "Tide"]);
-    // and Artist: Lantern
-    tick(&ctx, &mut p, "Shuffle: keep to the same", "Artist");
-    assert_eq!(p.state.shuffle_keep, ["mood", "genre", "artist", "era"]);
-    assert_eq!(next(&p), ["Tide"]);
-    // Genre off again
-    tick(&ctx, &mut p, "Shuffle: keep to the same", "Genre");
-    assert_eq!(p.state.shuffle_keep, ["mood", "artist", "era"]);
-    assert_eq!(next(&p), ["Gull", "Tide"]);
+    assert_eq!(p.state.shuffle_keep, ["mood", "era"]);
+    assert_eq!(next(&p), ["Gull", "Pier", "Tide"]);
+    // Mood off again: every song of the 1990s
+    tick(&ctx, &mut p, "Shuffle: keep to the same", "Mood");
+    assert_eq!(p.state.shuffle_keep, ["era"]);
+    assert_eq!(next(&p), ["Gull", "Pier", "Sail", "Tide"]);
     // the engine was told the song that follows
     let follows = p.queue.as_ref().unwrap().clone().next(true).expect("a song follows");
-    assert!(["Gull", "Tide"].iter().any(|t| path(t) == follows));
+    assert!(["Gull", "Pier", "Sail", "Tide"].iter().any(|t| path(t) == follows));
     // No repeats within 10 songs
     tick(&ctx, &mut p, "Shuffle: no repeats within", "10 songs");
     assert_eq!((p.state.shuffle_gap, p.queue.as_ref().unwrap().gap), (10, 10));
@@ -216,14 +214,12 @@ fn shuffle_26_keeps_to_mood_genre_artist_era_and_spaces_repeats() {
     assert!(p.queue.as_ref().unwrap().keep.is_empty() && p.queue.as_ref().unwrap().gap == 0);
     assert_eq!(next(&p).len(), 6);
     tick(&ctx, &mut p, "Shuffle: keep to the same", "Mood");
-    tick(&ctx, &mut p, "Shuffle: keep to the same", "Artist");
     tick(&ctx, &mut p, "Shuffle: keep to the same", "Era (decade)");
     tick(&ctx, &mut p, "Shuffle: no repeats within", "10 songs");
-    assert_eq!((p.state.shuffle_keep.len(), p.state.shuffle_gap), (3, 10));
+    assert_eq!((p.state.shuffle_keep.len(), p.state.shuffle_gap), (2, 10));
 
     // ---- no repeats: the songs played last come at the end of the order
     p.set_shuffle_keep("mood", false);
-    p.set_shuffle_keep("artist", false);
     p.set_shuffle_keep("era", false);
     assert!(p.state.shuffle_keep.is_empty());
     for t in ["Sail", "Fog"] {

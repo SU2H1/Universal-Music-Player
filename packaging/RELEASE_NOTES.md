@@ -1,8 +1,18 @@
 ## What's new in 2.6.1
 
-A small change to 2.6.0's shuffle options. Your library, likes, playlists, play history, themes, settings and saved results are kept, and so are the shuffle options you chose in 2.6.0.
+Fixes for 2.6.0, and a small change to its shuffle options. Your library, likes, playlists, play history, themes, settings and saved results are kept.
 
-**Shuffle options in Settings.** The shuffle options of 2.6.0 moved from the shuffle button's menu to the last two rows of **Settings → Playback**, and the shuffle button is back to its modes alone. There you choose what shuffle keeps to: **Shuffle: keep to the same** Mood, Genre, Artist or Era (decade), where the songs that come next share every ticked one with the song the shuffle started from, and **Shuffle: no repeats within** 10, 25, 50 or 100 songs, which keeps the songs you just heard for the end. Up Next follows at once, and **Restore the defaults of this group** turns them all off.
+**Playback on Windows works again.** On some Windows computers no song could be played after a while: each one failed with "the sound device refused its format" and "Cannot change thread mode after it is set". The player now opens the default sound device in a way this cannot happen to, and when you choose another default device in Windows (for example by plugging in headphones), the song playing moves to it where it is.
+
+**Typing in the rename window.** Renaming an artist, album, genre, composer or playlist let you delete letters but not type new ones with a Japanese input method. Every letter now arrives.
+
+**Show in folder on Windows** now opens the song's folder with the song selected, also when its path holds a space or a comma (such as "D:\My Music\Earth, Wind & Fire").
+
+**Lyrics after editing a song.** After you changed a song's title, artist or album, Download synced lyrics (and its **Search with other names**) still used the old names until the app was restarted. It now uses the names the song has.
+
+**Japanese separators between artists.** An artist field such as "X、Y" (or with the full-width "，", "＆" or "／") counts as two artists when one of them is an artist of your library on their own, just as "X, Y" does.
+
+**Shuffle options in Settings.** The shuffle options of 2.6.0 moved from the shuffle button's menu to the last two rows of **Settings → Playback**, and the shuffle button is back to its modes alone. **Shuffle: keep to the same** has **Mood** and **Era (decade)**: the songs that come next share every ticked one with the song the shuffle started from. Genre and Artist are no longer there, because the shuffle modes **Same genre** and **Same artist** do the same. **Shuffle: no repeats within** 10, 25, 50 or 100 songs keeps the songs you just heard for the end. Up Next follows at once, and **Restore the defaults of this group** turns them all off.
 
 ## Download
 

@@ -336,6 +336,18 @@ impl LyricsWindow {
         self.done(o);
     }
 
+    /// The songs' tags were edited (2.6.1, `App::library_tags()`): their names and tracks are
+    /// read again from the tags they have now, unless the lyrics are being looked up.
+    pub fn tags_changed(&mut self, paths: &[String]) {
+        if self.running {
+            return;
+        }
+        for p in paths {
+            self.names.remove(p);
+            self.tracks.remove(p);
+        }
+    }
+
     /// The names a song is looked up with, filled once from its tags (2.6, 1ak).
     fn names_of(&mut self, app: &App, path: &str) -> LookupNames {
         if let Some(n) = self.names.get(path) {

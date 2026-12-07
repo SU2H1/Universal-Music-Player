@@ -1350,6 +1350,8 @@ impl Player {
         if let Some(tracks) = done {
             self.lib_rx = None;
             self.lib_progress = None;
+            // 2.6.1: the quality check's results (and the lyrics window) take the names edited here
+            self.scanner.library_tags(&tracks);
             self.lib = LibView::new(tracks);
             // covers stay unless an album's songs changed; then the grid covers not on disk yet
             self.covers.library_changed(&self.lib.albums);
@@ -3862,7 +3864,12 @@ impl Player {
                     // 2.6 (1n): Up and Down move through the list, not the field's cursor
                     let keys = crate::mergelist::take_keys(ui, &d);
                     let r = ui.add(egui::TextEdit::singleline(&mut d.text).desired_width(320.0));
-                    r.request_focus();
+                    // only when it lacks the focus: every request interrupts the input method's
+                    // composition, so asking in every frame let Backspace work but no letter
+                    // typed with a Japanese input method arrive (2.6.1)
+                    if !r.has_focus() {
+                        r.request_focus();
+                    }
                     if std::mem::take(&mut d.fresh) {
                         if let Some(mut st) = egui::TextEdit::load_state(ui.ctx(), r.id) {
                             let end = egui::text::CCursor::new(d.text.chars().count());
