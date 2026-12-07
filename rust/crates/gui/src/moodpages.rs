@@ -129,7 +129,7 @@ pub enum MoodMsg {
 pub struct MoodState {
     pub map: Arc<HashMap<String, Mood>>,
     rx: Option<Receiver<MoodMsg>>,
-    stop: Arc<AtomicBool>,
+    pub(crate) stop: Arc<AtomicBool>,
     pub progress: Option<(usize, usize)>,
     /// (analysed, failed) of the last run
     pub last: Option<(usize, usize)>,

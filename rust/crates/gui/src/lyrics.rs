@@ -24,7 +24,7 @@ use realhires::settings::Settings;
 use realhires::verdict::FileResult;
 
 use crate::app::App;
-use crate::dialogs::{Confirm, ConfirmAction};
+use crate::app::LyricsProgress;
 use crate::look::{self, mix, Palette};
 use crate::style::{
     flat_button, heading_text, hex, on_page, pal, primary_button, progress, reveal_in_file_manager, secondary,
@@ -114,6 +114,11 @@ pub struct LyricsWindow {
     /// where Search again and each "Use these lyrics" were drawn (tests)
     pub search_again: Option<egui::Rect>,
     pub picks: Vec<egui::Rect>,
+    /// 2.6 (1s): closed while it downloads, the window is hidden and goes on; the row at
+    /// the bottom left of the sidebar shows its progress, stops it, and shows it again.
+    pub hidden: bool,
+    /// when its last run ended (the row then says what it saved for a few seconds)
+    pub ended: Option<Instant>,
 }
 
 impl Drop for LyricsWindow {
@@ -166,6 +171,8 @@ impl LyricsWindow {
             run_len: 0,
             search_again: None,
             picks: vec![],
+            hidden: false,
+            ended: None,
         };
         w.replan(app);
         w
@@ -397,6 +404,7 @@ impl LyricsWindow {
 
     pub fn finished(&mut self, stopped: bool) {
         self.running = false;
+        self.ended = Some(Instant::now());
         let text = tr_text(&lyrics_summary(&self.outcomes));
         let mut c = text.chars();
         let cap = c.next().map(|f| f.to_uppercase().collect::<String>() + c.as_str()).unwrap_or_default();
@@ -421,8 +429,52 @@ impl LyricsWindow {
         self.stop.load(Ordering::SeqCst)
     }
 
+    /// 2.6 (1s): the window's download for the sidebar's row: "Getting lyrics: 3 of 12" with
+    /// its share done and × while it runs, "Lyrics: 10 saved, 2 not found" for a few seconds
+    /// after it ended (`LYRICS_SUMMARY`), else None.
+    pub fn progress(&self) -> Option<LyricsProgress> {
+        if self.running {
+            let (done, total) = (self.outcomes.len(), self.run_len.max(1));
+            let text = if self.is_stopping() {
+                tr!("Stopping after the current song…").to_string()
+            } else {
+                tr!(
+                    "Getting lyrics: {done} of {total}",
+                    done = realhires::stats::thousands(done as i64),
+                    total = realhires::stats::thousands(total as i64)
+                )
+            };
+            return Some(LyricsProgress {
+                text,
+                fraction: Some(done as f32 / total as f32),
+                stop: !self.is_stopping(),
+            });
+        }
+        let ended = self.ended?;
+        (ended.elapsed() < crate::app::LYRICS_SUMMARY).then(|| {
+            let saved = self.outcomes.iter().filter(|o| o.saved()).count();
+            let not_found = self.outcomes.iter().filter(|o| o.status == Status::NotFound).count();
+            LyricsProgress {
+                text: tr!("Lyrics: {saved} saved, {not_found} not found", saved = saved, not_found = not_found),
+                fraction: None,
+                stop: false,
+            }
+        })
+    }
+
+    /// Whether this song waits for its lookup in the run under way (2.6, 1s).
+    pub fn waiting(&self, path: &str) -> bool {
+        self.running && !self.is_stopping() && self.todo.iter().any(|p| p == path) && !self.outcomes.iter().any(|o| o.path == path)
+    }
+
     /// Draws the window; false when it is closed.
     pub fn show(&mut self, app: &mut App, ctx: &egui::Context) -> bool {
+        if self.hidden {
+            if self.running || self.ended.is_some_and(|e| e.elapsed() < crate::app::LYRICS_SUMMARY) {
+                ctx.request_repaint_after(std::time::Duration::from_millis(500)); // the sidebar's row
+            }
+            return true; // 2.6 (1s): it goes on, shown again from the sidebar's row
+        }
         if self.running && self.status_time.elapsed().as_secs_f64() > 1.0 {
             self.update_status(); // the time left keeps counting down between songs
         }
@@ -591,11 +643,9 @@ impl LyricsWindow {
         }
         if !open || close {
             if self.running {
-                app.confirm = Some(Confirm {
-                    title: tr!("Downloading lyrics").into(),
-                    text: tr!("Lyrics are still being downloaded. Stop and close? Lyrics saved so far are kept.").into(),
-                    action: ConfirmAction::CloseLyrics,
-                });
+                // 2.6 (1s): the download goes on; the sidebar's row shows it, stops it with its
+                // ×, and a click on it shows this window again
+                self.hidden = true;
                 return true;
             }
             return false;

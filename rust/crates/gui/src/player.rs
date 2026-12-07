@@ -519,6 +519,8 @@ pub struct NpHits {
     /// Watch Music Video beside the title (2.6, 1q), and whether it can be clicked
     pub video: Option<(Rect, bool)>,
     pub get_lyrics: Option<Rect>,
+    /// "No lyrics found" under the artist of a song without lyrics (2.6, 1s)
+    pub no_lyrics_found: Option<Rect>,
     /// A− and A+
     pub size_buttons: Vec<Rect>,
     /// "Back to the current line"
@@ -775,7 +777,7 @@ pub struct Player {
     pub lib: LibView,
     lib_rx: Option<Receiver<LibMsg>>,
     pub lib_progress: Option<(usize, usize)>,
-    lib_stop: Arc<AtomicBool>,
+    pub(crate) lib_stop: Arc<AtomicBool>,
     pub page: Page,
     pub back: Vec<Page>,
     /// the pages left with Back (the mouse's back button, Alt+Left), for Forward (2.1)
@@ -854,6 +856,8 @@ pub struct Player {
     pub np_hits: NpHits,
     /// 2.6 (1y): the sidebar's lyrics row as drawn last: its text and its × (tests click them)
     pub lyrics_row_hits: Option<(Rect, Option<Rect>)>,
+    /// 2.6 (1s): the background jobs' rows and "+N more" as drawn last (`jobs.rs`)
+    pub job_hits: crate::jobs::JobHits,
     /// the LCD's links: the title and the album name (the album), each artist
     pub lcd_links: Vec<(Rect, crate::pages::Link)>,
     /// the line followed last
@@ -920,7 +924,7 @@ pub struct Player {
     pub mb_win: Option<crate::mbwin::MbWindow>,
     /// the automatic MusicBrainz lookup (2.1): its messages, stop flag, progress and last summary
     mb_rx: Option<Receiver<MbMsg>>,
-    mb_stop: Arc<AtomicBool>,
+    pub(crate) mb_stop: Arc<AtomicBool>,
     pub mb_progress: Option<(usize, usize)>,
     /// `musicbrainz::auto_summary()` of the last run (English, translated when drawn)
     pub mb_summary: String,
@@ -1105,6 +1109,7 @@ impl Player {
             lyrics_check: false,
             np_hits: NpHits::default(),
             lyrics_row_hits: None,
+            job_hits: Default::default(),
             lcd_links: vec![],
             lyrics_line: None,
             song_sort: (SongCol::Artist, false),
@@ -2180,17 +2185,26 @@ impl Player {
     /// (opened by Get lyrics) knows it (2.6, 1al): LRCLIB is being asked, it had none, it
     /// ended otherwise without lyrics (its sentence, in the language in use), or nothing
     /// was asked (or the window was closed).
+    /// 2.6 (1s): also while the scan's lyrics download has the song queued or looks it up,
+    /// and "not found" for a song LRCLIB had none for earlier in the session (either download).
     pub fn lyrics_lookup(&self, path: &str) -> LyricsLookup {
         use realhires::lyrics::Status;
-        let Some(w) = self.scanner.lyrics_win.as_ref() else { return LyricsLookup::None };
-        match w.outcomes.iter().rev().find(|o| o.path == path) {
-            Some(o) if o.status == Status::NotFound => LyricsLookup::NotFound,
-            Some(o) if matches!(o.status, Status::NoTags | Status::Failed | Status::PlainOnly) => {
-                LyricsLookup::Other(tr_text(&o.message))
+        if let Some(w) = self.scanner.lyrics_win.as_ref() {
+            match w.outcomes.iter().rev().find(|o| o.path == path) {
+                Some(o) if o.status == Status::NotFound => return LyricsLookup::NotFound,
+                Some(o) if matches!(o.status, Status::NoTags | Status::Failed | Status::PlainOnly) => {
+                    return LyricsLookup::Other(tr_text(&o.message))
+                }
+                Some(_) => return LyricsLookup::None,
+                None => {}
             }
-            Some(_) => LyricsLookup::None,
-            None if w.running && w.todo.iter().any(|p| p == path) => LyricsLookup::Looking,
-            None => LyricsLookup::None,
+        }
+        if self.scanner.lyrics_waiting(path) {
+            LyricsLookup::Looking
+        } else if self.scanner.lyrics_missing.contains(path) {
+            LyricsLookup::NotFound
+        } else {
+            LyricsLookup::None
         }
     }
 
@@ -3075,62 +3089,13 @@ impl Player {
             self.sidebar_entries_ui(ui, pal);
         });
         ui.with_layout(Layout::bottom_up(Align::Min), |ui| {
-            self.lyrics_row(ui, pal); // 2.6 (1y): the scan's lyrics download, at the very bottom
-            if let Some(s) = self.status_line() {
-                ui.label(RichText::new(s).small().color(pal.secondary));
-                ui.add_space(4.0);
-            }
+            // 2.6 (1s, jobs.rs): what runs in the background (the library update, lyrics,
+            // MusicBrainz, moods, loudness), the most important at the very bottom with its bar
+            // and ×, and "+N more" opening a panel with the rest
+            self.jobs_area(ui, pal);
             // Settings, and Quality Check above it (always there unless the layout hides it, 2.1)
             self.sidebar_foot_ui(ui, pal);
         });
-    }
-
-    /// 2.6 (1y, from 1s): the scan's lyrics download on every page, at the bottom of the
-    /// sidebar: "Downloading lyrics: 12 of 340" over a thin progress bar, with × to stop it
-    /// (the scan goes on); a click on the text opens the Quality Check page.  For a few
-    /// seconds after it ends the row says what it saved.  Drawn bottom-up: the bar first.
-    fn lyrics_row(&mut self, ui: &mut Ui, pal: &Palette) {
-        self.lyrics_row_hits = None;
-        let Some(row) = self.scanner.lyrics_progress() else { return };
-        if row.fraction.is_none() {
-            ui.ctx().request_repaint_after(Duration::from_millis(500)); // the summary goes by itself
-        }
-        let w = ui.available_width() - 8.0;
-        if let Some(f) = row.fraction {
-            let (rect, _) = ui.allocate_exact_size(vec2(w, 3.0), egui::Sense::hover());
-            let rect = rect.translate(vec2(4.0, 0.0));
-            ui.painter().rect_filled(rect, 1.5, pal.separator);
-            let mut done = rect;
-            done.set_width((rect.width() * f.clamp(0.0, 1.0)).max(2.0));
-            ui.painter().rect_filled(done, 1.5, pal.accent);
-            ui.add_space(2.0);
-        }
-        let mut hits = (Rect::NOTHING, None);
-        ui.horizontal(|ui| {
-            ui.add_space(4.0);
-            let text_w = if row.stop { w - 22.0 } else { w };
-            let label = ui
-                .scope(|ui| {
-                    ui.set_max_width(text_w);
-                    ui.add(egui::Label::new(RichText::new(&row.text).small().color(pal.secondary)).wrap().sense(egui::Sense::click()))
-                })
-                .inner
-                .on_hover_cursor(egui::CursorIcon::PointingHand);
-            hits.0 = label.rect;
-            if label.clicked() {
-                self.go(Page::Quality);
-            }
-            if row.stop {
-                ui.add_space((text_w - label.rect.width()).max(0.0));
-                let x = icons::button(ui, Icon::Close, 18.0, false, true, &tr!("Stop downloading lyrics (the scan goes on)"));
-                hits.1 = Some(x.rect);
-                if x.clicked() {
-                    self.scanner.stop_scan_lyrics();
-                }
-            }
-        });
-        self.lyrics_row_hits = Some(hits);
-        ui.add_space(4.0);
     }
 
     fn playback_bar(&mut self, ui: &mut Ui, pal: &Palette) {
@@ -8265,7 +8230,10 @@ pub(crate) mod tests {
         assert!(p.scanner.status.ends_with("Lyrics: 1 saved, 1 not found"), "no songs left: {}", p.scanner.status);
         let progress = p.scanner.lyrics_progress().unwrap();
         assert_eq!((progress.text.as_str(), progress.stop), ("Lyrics: 1 saved, 1 not found", false));
-        assert!(p.lyrics_row_hits.is_some_and(|(_, x)| x.is_none()), "the summary has no ×");
+        // 2.6 (1s): the window's summary and the scan's, the window's at the bottom; neither has ×
+        let jobs = p.jobs();
+        assert_eq!(jobs.iter().map(|j| (j.kind, j.is_note())).collect::<Vec<_>>(), [(crate::jobs::JobKind::Lyrics, true), (crate::jobs::JobKind::ScanLyrics, true)]);
+        assert!(p.job_hits.rows.first().is_some_and(|r| r.2.is_none()) && p.job_hits.more.is_some(), "the summaries have no ×");
         // and Get lyrics at once after the scan with songs skipped and failed
         p.get_lyrics(vec![u3.clone()]);
         assert!(p.scanner.lyrics_win.as_ref().is_some_and(|w| w.running));

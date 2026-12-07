@@ -26,7 +26,6 @@ pub enum ConfirmAction {
     FixAfterScan(Vec<FileResult>),
     FixDeleteOriginals,
     CloseFix,
-    CloseLyrics,
 }
 
 pub struct Confirm {
@@ -101,7 +100,6 @@ pub fn show_all(app: &mut App, ctx: &egui::Context) {
                         w.hidden = true;
                     }
                 }
-                ConfirmAction::CloseLyrics => app.lyrics_win = None, // dropping it stops the downloads
             },
         }
     }

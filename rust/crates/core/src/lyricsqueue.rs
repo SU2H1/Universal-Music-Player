@@ -263,6 +263,16 @@ impl LyricsQueue {
         })
     }
 
+    /// Whether the batch is looking up this song or still has it queued (2.6, 1s: Now
+    /// Playing says "Looking for lyrics…"); false once it was stopped.
+    pub fn waiting(&self, batch: u64, path: &str) -> bool {
+        let st = self.shared.lock();
+        st.batch.as_ref().filter(|b| b.id == batch).is_some_and(|b| {
+            !b.stop.load(Ordering::SeqCst)
+                && (b.current.as_deref() == Some(path) || b.todo.iter().any(|(p, _)| p == path))
+        })
+    }
+
     /// Whether anything is being looked up or waits.
     pub fn busy(&self) -> bool {
         let st = self.shared.lock();
@@ -513,6 +523,9 @@ mod tests {
         let results = HashMap::from([(u1.clone(), r1), (u2.clone(), r2)]);
         q.submit(vec![u1, u2], cfg.clone(), results, Arc::new(AtomicBool::new(false)), jp);
         assert_eq!(q.remove(batch, |p| p.ends_with("Gone.flac")), 1, "a song taken off the list");
+        // 2.6 (1s): the song in flight and the queued ones are waiting, a removed one not
+        assert!(q.waiting(batch, &songs[0].0) && q.waiting(batch, &songs[3].0));
+        assert!(!q.waiting(batch, &songs[5].0) && !q.waiting(batch + 1, &songs[3].0));
         let c = q.counts(batch).unwrap();
         assert_eq!((c.total, c.done, c.left, c.paused), (5, 0, 5, true), "{c:?}");
         hold.store(false, Ordering::SeqCst);
@@ -553,6 +566,7 @@ mod tests {
         q.stop_batch(batch2);
         let c = q.counts(batch2).unwrap();
         assert!(c.stopped && c.left == 1, "only the song in flight is left: {c:?}");
+        assert!(!q.waiting(batch2, &songs[0].0), "a stopped batch waits for nothing");
         assert!(!q.add(batch2, &dir.join("late.flac").to_string_lossy(), None), "a stopped batch takes no songs");
         hold.store(false, Ordering::SeqCst);
         let (u3, r3) = track("U3");

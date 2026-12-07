@@ -260,6 +260,7 @@ impl Player {
             self.selected_song = None;
         }
         self.selected_songs.retain(|s| !gone.contains(s.as_str())); // 2.6 (1k)
+        self.scanner.lyrics_missing.retain(|s| !gone.contains(s.as_str())); // 2.6 (1s)
         if deleted && gone.iter().any(|p| self.moods.map.contains_key(*p)) {
             // the songs' moods kept in memory (the index has forgotten them already)
             let mut map = (*self.moods.map).clone();
