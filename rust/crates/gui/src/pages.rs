@@ -1020,6 +1020,11 @@ impl Player {
             self.paste_lyrics(path);
             ui.close();
         }
+        // 2.6 (1ap): its lyrics line by line, with their times
+        if ui.button(tr!("Edit Lyrics…")).clicked() {
+            self.edit_lyrics(path);
+            ui.close();
+        }
         // 2.6 (1m): LRCGET's instrumental mark, by hand
         if ui.button(tr!("Mark as Instrumental")).clicked() {
             self.mark_instrumental(path);
@@ -2061,8 +2066,14 @@ impl Player {
         let key = track.song().album_key();
         let paths: Vec<String> = album.map(|a| a.tracks.iter().map(|t| t.path.clone()).collect()).unwrap_or_else(|| vec![path.to_string()]);
         let tex = self.covers.get_large(&key, &paths);
+        // 2.6 (1s): a song without lyrics says while they are looked up, and when LRCLIB had none
+        let lookup = if nolyrics { self.lyrics_lookup(path) } else { LyricsLookup::None };
+        let not_found = lookup == LyricsLookup::NotFound;
         // the block: the cover, the title and "Artist — Album" (80 px, and "Instrumental"), in the middle of `left`
-        let text_h = 80.0 + if instrumental { 26.0 } else { 0.0 } + if nolyrics { 40.0 } else { 0.0 };
+        let text_h = 80.0
+            + if instrumental { 26.0 } else { 0.0 }
+            + if nolyrics { 40.0 } else { 0.0 }
+            + if not_found { 24.0 } else { 0.0 };
         // below the switch (2.6: also with the lyrics hidden or none)
         let top = if matches!(mode, NpMode::Instrumental | NpMode::NoLyrics | NpMode::Centred) { 44.0 } else { 0.0 };
         let room = Rect::from_min_max(pos2(left.left(), left.top() + top), left.max);
@@ -2110,16 +2121,25 @@ impl Player {
             self.np_hits.instrumental = Some(r);
         }
         if nolyrics {
-            // 2.6 (1v): Get lyrics under the artist, instead of an empty lyrics column
-            let label = tr!("Get lyrics");
+            // 2.6 (1v): Get lyrics under the artist, instead of an empty lyrics column; 1s: it
+            // says "Looking for lyrics…" (greyed out) while the song is looked up or waits for
+            // it, and "No lyrics found" above it once LRCLIB had none
+            let looking = lookup == LyricsLookup::Looking;
+            let mut y = crect.bottom() + 96.0;
+            if not_found {
+                let r = ui.painter().text(pos2(left.center().x, crect.bottom() + 86.0), Align2::CENTER_CENTER, tr!("No lyrics found"), look::text(14.0), pal.secondary);
+                self.np_hits.no_lyrics_found = Some(r);
+                y += 24.0;
+            }
+            let label = if looking { tr!("Looking for lyrics…") } else { tr!("Get lyrics") };
             let w = text_width(ui, label, &look::title(13.0)) + 60.0;
-            let r = Rect::from_center_size(pos2(left.center().x, crect.bottom() + 96.0), vec2(w, 32.0));
+            let r = Rect::from_center_size(pos2(left.center().x, y), vec2(w, 32.0));
             let mut got = false;
             ui.scope_builder(egui::UiBuilder::new().max_rect(r.expand(4.0)), |ui| {
                 ui.vertical_centered(|ui| {
-                    let b = pill(ui, pal, Icon::Lyrics, label);
+                    let b = pill_widget(ui, pal, Some(Icon::Lyrics), label, true, !looking, true);
                     self.np_hits.get_lyrics = Some(b.rect);
-                    got = b.clicked();
+                    got = b.clicked() && !looking;
                 });
             });
             if got {

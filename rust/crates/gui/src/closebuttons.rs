@@ -286,6 +286,11 @@ fn every_window_has_a_close_button_that_closes_it() {
     p.paste_win.as_mut().unwrap().text = "Typed words".into();
     close_with_x(&ctx, &mut p, "Paste Lyrics");
     assert!(p.paste_win.is_none() && realhires::lyrics::read_lyrics_file(&a).is_none(), "the X is Cancel");
+    // 2.6 (1ap): Edit Lyrics; its X is Cancel too
+    p.edit_lyrics(&a);
+    p.edit_lyrics_win.as_mut().unwrap().lines[0].text = "Typed words".into();
+    close_with_x(&ctx, &mut p, "Edit Lyrics");
+    assert!(p.edit_lyrics_win.is_none() && realhires::lyrics::read_lyrics_file(&a).is_none(), "the X is Cancel");
 
     p.eq_open = true;
     close_with_x(&ctx, &mut p, "Equalizer");

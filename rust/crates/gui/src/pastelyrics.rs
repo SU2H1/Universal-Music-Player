@@ -46,11 +46,21 @@ impl PasteLyrics {
 
     /// Save the text; the sentence of what went wrong otherwise.
     pub fn save(&self, cfg: &realhires::settings::Settings) -> Result<(), String> {
-        let text = self.text.trim_matches(|c| c == '\n' || c == '\r');
+        save_text(&self.path, self.file.as_deref(), &self.text, cfg)
+    }
+}
+
+/// Save a song's lyrics typed or edited by the user (1g, and 1ap's Edit Lyrics): back into
+/// `file`, the lyrics file next to the song they came from, else as Settings → Lyrics says;
+/// synced when the text has LRC time stamps, plain otherwise.  The sentence of what went
+/// wrong otherwise.
+pub fn save_text(path: &str, file: Option<&str>, text: &str, cfg: &realhires::settings::Settings) -> Result<(), String> {
+    {
+        let text = text.trim_matches(|c| c == '\n' || c == '\r');
         if text.trim().is_empty() {
             return Err(tr!("There are no lyrics to save.").to_string());
         }
-        if let Some(file) = &self.file {
+        if let Some(file) = file {
             return lyrics::write_text(file, text).map_err(|e| tr!("The lyrics could not be saved: {error}", error = e));
         }
         let synced = realhires::embed::looks_synced(text);
@@ -62,7 +72,7 @@ impl PasteLyrics {
         let mut cfg = cfg.clone();
         cfg.lyrics_plain = true; // (the user's own plain lyrics are always kept)
         cfg.lyrics_existing = lyrics::EXISTING_CHOICES[2].to_string();
-        let o = lyrics::save_lyrics(&self.path, &lyr, &cfg, None, false);
+        let o = lyrics::save_lyrics(path, &lyr, &cfg, None, false);
         if o.saved() {
             Ok(())
         } else {

@@ -19,6 +19,7 @@ mod delete;
 mod dialogs;
 mod dspwin;
 mod editinfo;
+mod editlyrics;
 mod eqwin;
 mod foryou;
 mod genredrag;
@@ -30,6 +31,7 @@ mod fixes26;
 mod genres26;
 mod icons;
 mod jacket;
+mod jobs;
 mod labels;
 mod layoutwin;
 mod leaderboard;
@@ -74,6 +76,8 @@ mod nolyrics26;
 mod qcdetails26;
 #[cfg(test)]
 mod othernames26;
+#[cfg(test)]
+mod jobs26;
 mod style;
 mod tabs;
 mod tagtools;

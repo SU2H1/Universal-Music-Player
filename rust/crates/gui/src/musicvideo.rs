@@ -210,9 +210,14 @@ mod tests {
         let t = texts(ctx, p);
         let watch = tr!("Watch Music Video");
         let i = t.iter().rposition(|(s, _)| s == watch).unwrap_or_else(|| panic!("no {watch:?} in {:?}", names(&t)));
-        // (2.6, 1g and 1m: Paste Lyrics… and Mark as Instrumental sit between Get lyrics… and it)
-        let around = (t[i - 3].0.as_str(), t[i - 2].0.as_str(), t[i - 1].0.as_str(), t[i + 1].0.as_str());
-        assert_eq!(around, (tr!("Get lyrics…"), tr!("Paste Lyrics…"), tr!("Mark as Instrumental"), tr!("Properties…")), "{:?}", names(&t));
+        // (2.6, 1g, 1ap and 1m: Paste Lyrics…, Edit Lyrics… and Mark as Instrumental sit between Get lyrics… and it)
+        let around = (t[i - 4].0.as_str(), t[i - 3].0.as_str(), t[i - 2].0.as_str(), t[i - 1].0.as_str(), t[i + 1].0.as_str());
+        assert_eq!(
+            around,
+            (tr!("Get lyrics…"), tr!("Paste Lyrics…"), tr!("Edit Lyrics…"), tr!("Mark as Instrumental"), tr!("Properties…")),
+            "{:?}",
+            names(&t)
+        );
         t
     }
 

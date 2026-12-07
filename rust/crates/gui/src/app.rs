@@ -331,6 +331,10 @@ pub struct App {
     /// 2.5.9: the songs whose lyrics were looked up for their files as they are
     /// (`ResultStore::lyrics_looked_up()`), read once per scan
     lyrics_known: Option<HashSet<String>>,
+    /// 2.6 (1s): the songs LRCLIB had no lyrics for in this session (the window's lookups and
+    /// the scan's), for Now Playing's "No lyrics found"; follows renames and deletes, and a
+    /// song leaves it when lyrics are saved for it
+    pub lyrics_missing: HashSet<String>,
     last_stopped: bool,
     /// menus of the Settings window that depend on the computer (fonts, devices)
     pub choices: HashMap<&'static str, Vec<String>>,
@@ -434,6 +438,7 @@ impl App {
             lyrics_queue: realhires::lyricsqueue::LyricsQueue::new(),
             scan_lyrics: None,
             scan_lyrics_ended: None,
+            lyrics_missing: HashSet::new(),
             lyrics_known: None,
             last_stopped: false,
             choices: HashMap::new(),
@@ -930,7 +935,11 @@ impl App {
     }
 
     /// 2.5.9: remember that this song's lyrics were looked up (any answer but a failure).
-    fn remember_lyrics_lookup(&self, o: &realhires::lyrics::LyricsOutcome) {
+    /// 2.6 (1s): and, for this session, that LRCLIB had none for it.
+    fn remember_lyrics_lookup(&mut self, o: &realhires::lyrics::LyricsOutcome) {
+        if o.status == realhires::lyrics::Status::NotFound {
+            self.lyrics_missing.insert(o.path.clone());
+        }
         if o.status != realhires::lyrics::Status::Failed {
             if let Some(st) = &self.store {
                 st.mark_lyrics_looked_up(&o.path);
@@ -973,10 +982,43 @@ impl App {
             || self.fix_win.as_ref().is_some_and(|w| !w.hidden)
             || self.fix_done.is_some()
             || self.summary.is_some()
-            || self.lyrics_win.is_some()
+            || self.lyrics_shown()
             || self.confirm.is_some()
             || self.info.is_some()
             || self.about
+    }
+
+    /// Whether the Download synced lyrics window is on the screen (2.6, 1s: a hidden one goes
+    /// on downloading behind the sidebar's row).
+    pub fn lyrics_shown(&self) -> bool {
+        self.lyrics_win.as_ref().is_some_and(|w| !w.hidden)
+    }
+
+    /// 2.6 (1s): the lyrics window's download for the sidebar (`LyricsWindow::progress()`).
+    pub fn window_lyrics_progress(&self) -> Option<LyricsProgress> {
+        self.lyrics_win.as_ref()?.progress()
+    }
+
+    /// The sidebar's × on the window's download: stop after the song being looked up.
+    pub fn stop_window_lyrics(&mut self) {
+        if let Some(w) = self.lyrics_win.as_mut() {
+            w.stop();
+        }
+    }
+
+    /// A click on the window's row: the window, on top of everything again.
+    pub fn show_lyrics_window(&mut self, ctx: &egui::Context) {
+        if let Some(w) = self.lyrics_win.as_mut() {
+            w.hidden = false;
+            ctx.move_to_top(egui::LayerId::new(egui::Order::Middle, egui::Id::unique("lyrics-window")));
+        }
+    }
+
+    /// Whether this song's lyrics are being looked up or wait for it, by the window or the
+    /// scan's download (2.6, 1s: Now Playing says "Looking for lyrics…").
+    pub fn lyrics_waiting(&self, path: &str) -> bool {
+        self.lyrics_win.as_ref().is_some_and(|w| w.waiting(path))
+            || self.scan_lyrics.is_some_and(|b| self.lyrics_queue.waiting(b, path))
     }
 
     /// 2.6 (1y, from 1s): the scan's lyrics download for the player's sidebar, on every page:
@@ -1463,6 +1505,7 @@ impl App {
     /// The lyrics next to `path` were saved: show them if that song is selected.
     pub fn lyrics_saved(&mut self, path: &str) {
         self.lyrics_gen += 1;
+        self.lyrics_missing.remove(path);
         // 2.6 (1p): lyrics written into the song change the file but not its audio (its saved
         // results follow it, `ResultStore::retag()`), so a Refresh does not call it changed
         if self.cfg.lyrics_save_as != settings::LYRICS_SAVE_CHOICES[0] {
@@ -1476,7 +1519,8 @@ impl App {
     }
 
     pub fn download_lyrics(&mut self, paths: Vec<String>) {
-        if self.lyrics_win.as_ref().is_some_and(|w| w.running) {
+        if let Some(w) = self.lyrics_win.as_mut().filter(|w| w.running) {
+            w.hidden = false; // 2.6 (1s): the download under way, shown again
             self.status = tr!("Lyrics are being downloaded already; wait for them or press Stop first.").into();
             return;
         }
@@ -1488,8 +1532,9 @@ impl App {
     /// (1y): the songs of the scan's lyrics download wait for these, after the song they are
     /// looking up (one LRCLIB worker), so Get lyrics is never refused for them any more.
     pub fn download_lyrics_now(&mut self, paths: Vec<String>) {
-        if self.lyrics_win.as_ref().is_some_and(|w| w.running) {
-            return; // its window is open on every page, showing the download in progress
+        if let Some(w) = self.lyrics_win.as_mut().filter(|w| w.running) {
+            w.hidden = false; // its window, shown again on every page, has the download in progress
+            return;
         }
         let mut w = LyricsWindow::new(self, paths);
         if !w.todo.is_empty() {
@@ -1879,7 +1924,7 @@ impl App {
         {
             if self.fix_done.is_some() {
                 self.fix_done = None;
-            } else if self.lyrics_win.as_ref().is_some_and(|w| !w.running) {
+            } else if self.lyrics_win.as_ref().is_some_and(|w| !w.running && !w.hidden) {
                 self.lyrics_win = None;
             } else if self.fix_win.as_ref().is_some_and(|w| !w.is_running() && !w.hidden) {
                 self.fix_win = None;
@@ -1900,7 +1945,7 @@ impl App {
             || self.fix_win.as_ref().is_some_and(|w| !w.hidden)
             || self.summary.is_some()
             || self.confirm.is_some()
-            || self.lyrics_win.is_some()
+            || self.lyrics_shown()
             || self.fix_done.is_some();
         if typing || dialogs {
             return;
