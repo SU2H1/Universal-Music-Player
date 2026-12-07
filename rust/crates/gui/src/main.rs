@@ -45,6 +45,7 @@ mod pages;
 mod pagesearch;
 mod pastelyrics;
 mod places;
+mod renaming;
 mod player;
 mod pointer;
 mod plots;
@@ -62,6 +63,8 @@ mod propsteps26;
 mod colwidths26;
 #[cfg(test)]
 mod moodhide26;
+#[cfg(test)]
+mod renaming26;
 #[cfg(test)]
 mod loglinks26;
 #[cfg(test)]

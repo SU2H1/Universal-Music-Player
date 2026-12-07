@@ -647,8 +647,34 @@ impl RenameJob {
     /// `values`: for genres, each song's new genre field (2.6, 1d: only the genre renamed
     /// changes in a field of several); empty for composers and years.
     pub fn new(ctx: &egui::Context, title: String, kind: &'static str, paths: Vec<String>, values: Vec<String>, name: String, cfg: Settings) -> Self {
+        let (list, new) = (paths.clone(), name.clone());
+        Self::start(ctx, title, kind, paths, name, move |progress| {
+            if kind == "genres" && values.len() == list.len() {
+                let items: Vec<(String, String)> = list.iter().cloned().zip(values).collect();
+                tagedit::rename_genres(&items, Some(&cfg), progress)
+            } else {
+                tagedit::rename_group(kind, &list, &new, Some(&cfg), progress)
+            }
+        })
+    }
+
+    /// 2.6 (1o): renaming or merging artists, album artists or albums: each song of `items`
+    /// gets its own changes (`musiclib::artist_changes()`, `merged_album_changes()`).
+    pub fn with_items(ctx: &egui::Context, title: String, kind: &'static str, items: Vec<(String, Changes)>, name: String, cfg: Settings) -> Self {
+        let paths = items.iter().map(|(p, _)| p.clone()).collect();
+        Self::start(ctx, title, kind, paths, name, move |progress| tagedit::save_tags_each(&items, Some(&cfg), progress))
+    }
+
+    fn start(
+        ctx: &egui::Context,
+        title: String,
+        kind: &'static str,
+        paths: Vec<String>,
+        name: String,
+        work: impl FnOnce(Box<dyn FnMut(usize, usize, &str)>) -> Vec<TagOutcome> + Send + 'static,
+    ) -> Self {
         let (tx, rx) = mpsc::channel();
-        let (list, new, ctx2) = (paths.clone(), name.clone(), ctx.clone());
+        let ctx2 = ctx.clone();
         let _ = std::thread::Builder::new().name("rename-group".into()).spawn(move || {
             let progress_tx = tx.clone();
             let ctx3 = ctx2.clone();
@@ -656,12 +682,7 @@ impl RenameJob {
                 let _ = progress_tx.send(JobMsg::Progress(i, n));
                 ctx3.request_repaint();
             };
-            let out = if kind == "genres" && values.len() == list.len() {
-                let items: Vec<(String, String)> = list.iter().cloned().zip(values).collect();
-                tagedit::rename_genres(&items, Some(&cfg), progress)
-            } else {
-                tagedit::rename_group(kind, &list, &new, Some(&cfg), progress)
-            };
+            let out = work(Box::new(progress));
             let _ = tx.send(JobMsg::Saved(out));
             ctx2.request_repaint();
         });
@@ -692,6 +713,9 @@ impl RenameJob {
         let (one, many) = match self.kind {
             "genres" => (n_!("Giving 1 song the genre “{name}”"), n_!("Giving {n} songs the genre “{name}”")),
             "composers" => (n_!("Giving 1 song the composer “{name}”"), n_!("Giving {n} songs the composer “{name}”")),
+            // 2.6 (1o)
+            "artists" | "album_artists" => (n_!("Giving 1 song the artist “{name}”"), n_!("Giving {n} songs the artist “{name}”")),
+            "albums" => (n_!("Giving 1 song the album “{name}”"), n_!("Giving {n} songs the album “{name}”")),
             _ => (n_!("Giving 1 song the year “{name}”"), n_!("Giving {n} songs the year “{name}”")),
         };
         let heading = i18n::fill(

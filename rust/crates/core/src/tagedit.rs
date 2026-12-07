@@ -781,15 +781,22 @@ pub fn group_field(kind: &str) -> &'static str {
     match kind {
         "genres" => "genre",
         "composers" => "composer",
+        // 2.6 (1o): artists, album artists and albums are renamed and merged too
+        "artists" => "artist",
+        "album_artists" => "album_artist",
+        "albums" => "album",
         _ => "date",
     }
 }
 
-/// "genre", "composer" or "year".
+/// "genre", "composer", "year", "artist", "album artist" or "album".
 pub fn group_noun(kind: &str) -> &'static str {
     match kind {
         "genres" => "genre",
         "composers" => "composer",
+        "artists" => "artist",
+        "album_artists" => "album artist",
+        "albums" => "album",
         _ => "year",
     }
 }

@@ -51,6 +51,9 @@ pub fn target_painter(ui: &Ui, cover: Rect) -> egui::Painter {
 
 /// The drag of genre cards (one per player; `names` is empty when nothing is dragged).
 pub struct GenreDrag {
+    /// what is dragged: "genres", or (2.6, 1o) "composers", "artists", "album_artists" or
+    /// "albums" (whose names are album keys)
+    pub kind: &'static str,
     /// the genres being dragged: the card pressed, or every selected genre when it is one of several
     pub names: Vec<String>,
     /// the card the press began on (its cover is the ghost)
@@ -83,6 +86,7 @@ pub struct CardState {
 impl Default for GenreDrag {
     fn default() -> Self {
         GenreDrag {
+            kind: "genres",
             names: vec![],
             source: String::new(),
             target: None,
@@ -122,7 +126,7 @@ impl Player {
     /// A card of the Genres page (`rect`: the whole card, `cover`: its picture): starts
     /// a drag when its press has moved far enough, and says whether the dragged genres
     /// would drop onto it.
-    pub fn genre_card(&mut self, ui: &Ui, resp: &egui::Response, cover: Rect, name: &str, albums: &[usize]) -> CardState {
+    pub fn genre_card(&mut self, ui: &Ui, resp: &egui::Response, cover: Rect, kind: &'static str, name: &str, albums: &[usize]) -> CardState {
         let (origin, at, down) = ui.input(|i| (i.pointer.press_origin(), i.pointer.interact_pos(), i.pointer.primary_down()));
         let d = &mut self.genre_drag;
         // only the primary button drags, and only after the pointer has moved DRAG_START pixels
@@ -136,8 +140,9 @@ impl Player {
                         vec![name.to_string()]
                     };
                     d.source = name.to_string();
+                    d.kind = kind;
                     d.albums = albums.to_vec();
-                    d.folder = crate::player::is_folder_group("genres", name);
+                    d.folder = crate::player::is_folder_group(kind, name);
                 }
             }
         }
@@ -147,7 +152,7 @@ impl Player {
         // 2.6 (1t): the folder of the songs without a genre takes no genres (a genre cannot
         // become "no genre"); dragged onto a genre it gives its songs that genre, as its
         // Merge into… does
-        let takes = !crate::player::is_folder_group("genres", name);
+        let takes = !crate::player::is_folder_group(kind, name);
         let target = d.dragging() && !dragged && takes && at.is_some_and(|p| resp.rect.contains(p) && ui.clip_rect().contains(p));
         if target {
             d.target = Some(name.to_string());
@@ -227,10 +232,17 @@ impl Player {
             return;
         }
         names.push(onto.to_string());
-        self.ask_merge_groups("genres", names);
+        let kind = self.genre_drag.kind;
+        // albums are named by their keys: the dialog is filled in with the album's title (1o)
+        let onto = if kind == "albums" {
+            self.lib.album_index.get(onto).map(|&i| self.lib.albums[i].title.clone()).unwrap_or_default()
+        } else {
+            onto.to_string()
+        };
+        self.ask_merge_groups(kind, names);
         if let Some(d) = self.name_dialog.as_mut() {
-            if d.choices.iter().any(|c| c == onto) {
-                d.text = onto.to_string();
+            if d.choices.iter().any(|c| *c == onto) {
+                d.text = onto;
             }
         }
     }

@@ -592,7 +592,10 @@ impl Player {
     }
 
     pub fn album_card(&mut self, ui: &mut Ui, pal: &Palette, album: usize, size: f32) {
-        let (rect, resp) = ui.allocate_exact_size(vec2(size, size + 44.0), Sense::click());
+        // 2.6 (1o): on the Albums page the cards are chosen, merged and dragged onto each other
+        // as genres are (`renaming.rs`, `genredrag.rs`)
+        let multi = crate::renaming::select_kind(&self.page) == Some("albums");
+        let (rect, resp) = ui.allocate_exact_size(vec2(size, size + 44.0), if multi { Sense::click_and_drag() } else { Sense::click() });
         if !ui.is_rect_visible(rect) {
             return;
         }
@@ -601,11 +604,27 @@ impl Player {
         let (title, artist) = (a.title.clone(), a.artist.clone());
         let tex = self.covers.get(&key, &self.lib.album_paths[album]);
         let crect = Rect::from_min_size(rect.min, vec2(size, size));
-        cover(ui.painter(), crect, tex.as_ref(), &title, 8);
+        let drag = if multi { self.genre_card(ui, &resp, crect, "albums", &key, &[album]) } else { Default::default() };
+        if drag.target {
+            // the dragged albums would be merged into this one: its cover larger, in a ring
+            let big = crect.expand(size * (crate::genredrag::GROW - 1.0) / 2.0);
+            let painter = crate::genredrag::target_painter(ui, crect);
+            cover(&painter, big, tex.as_ref(), &title, 8);
+            painter.rect_stroke(big, CornerRadius::same(8), Stroke::new(3.0, pal.accent), egui::StrokeKind::Inside);
+        } else {
+            cover(ui.painter(), crect, tex.as_ref(), &title, 8);
+        }
         if let Some(c) = self.label_of("album", &key) {
             crate::labels::paint_cover_dot(ui.painter(), crect, c, pal); // 2.3: its colour label
         }
-        if resp.hovered() {
+        let is_sel = multi && self.group_selected.iter().any(|s| *s == key);
+        if is_sel {
+            let ring = crate::genredrag::target_painter(ui, crect);
+            ring.rect_stroke(crect.expand(3.0), CornerRadius::same(10), Stroke::new(3.0, pal.accent), egui::StrokeKind::Inside);
+            let c = crect.right_top() + vec2(-20.0, 20.0);
+            ui.painter().circle_filled(c, 13.0, pal.accent);
+            icons::paint(ui.painter(), Rect::from_center_size(c, vec2(16.0, 16.0)), Icon::Check, Color32::WHITE);
+        } else if resp.hovered() && !drag.busy {
             ui.painter().rect_filled(crect, CornerRadius::same(8), Color32::from_black_alpha(40));
             let play = Rect::from_center_size(crect.left_bottom() + vec2(24.0, -24.0), vec2(32.0, 32.0));
             ui.painter().circle_filled(play.center(), 16.0, pal.accent);
@@ -615,16 +634,44 @@ impl Player {
         ui.painter().galley(pos2(rect.left(), crect.bottom() + 6.0), g, pal.text);
         let g = elided(ui, tr_name(&artist), look::text(12.0), pal.secondary, size);
         ui.painter().galley(pos2(rect.left(), crect.bottom() + 24.0), g, pal.secondary);
-        if resp.clicked() {
+        let mac_menu = cfg!(target_os = "macos") && resp.clicked() && ui.input(|i| i.modifiers.ctrl && !i.modifiers.mac_cmd);
+        if resp.clicked() && !mac_menu && !drag.busy {
             let quick = resp.interact_pointer_pos().is_some_and(|p| (p - (crect.left_bottom() + vec2(24.0, -24.0))).length() < 17.0);
-            if quick {
+            // select mode, or Ctrl-click (Cmd-click on macOS): select or unselect the card (1o)
+            let toggle = multi && (self.group_select_mode || ui.input(|i| i.modifiers.command));
+            if toggle {
+                if is_sel {
+                    self.group_selected.retain(|s| *s != key);
+                } else {
+                    self.group_selected.push(key.clone());
+                }
+            } else if quick {
                 let paths: Vec<String> = self.lib.albums[album].tracks.iter().map(|t| t.path.clone()).collect();
                 self.play_list(paths, None, &title);
             } else {
-                self.go(Page::Album(key));
+                self.group_selected.clear();
+                self.go(Page::Album(key.clone()));
             }
         }
-        resp.context_menu(|ui| self.album_menu(ui, album));
+        let menu = egui::Popup::context_menu(&resp);
+        let menu = if mac_menu { menu.open_memory(Some(egui::SetOpenCommand::Bool(true))) } else { menu };
+        menu.show(|ui| {
+            if is_sel && self.group_selected.len() > 1 {
+                let k = self.group_selected.len();
+                let many = crate::renaming::merge_texts("albums").menu_many;
+                if ui.button(crate::renaming::fill(many, &[("n", k.to_string())])).clicked() {
+                    let keys = self.group_selected.clone();
+                    self.ask_merge_albums(keys);
+                    ui.close();
+                }
+                if ui.button(tr!("Clear selection")).clicked() {
+                    self.group_selected.clear();
+                    ui.close();
+                }
+            } else {
+                self.album_menu(ui, album);
+            }
+        });
     }
 
     /// The right-click menu of an album card (every album grid) and the album
@@ -668,6 +715,17 @@ impl Player {
             self.musicbrainz_album(&a);
             ui.close();
         }
+        // 2.6 (1o): rename the album, or merge it into another (`renaming.rs`)
+        let key = self.lib.albums[album].key.clone();
+        let free = self.tag_job.as_ref().is_none_or(|j| j.done());
+        if ui.add_enabled(free, egui::Button::new(i18n::tr(crate::player::rename_texts("albums").menu))).clicked() {
+            self.ask_rename_album(&key);
+            ui.close();
+        }
+        if ui.add_enabled(free, egui::Button::new(tr!("Merge into…"))).clicked() {
+            self.ask_merge_albums(vec![key]);
+            ui.close();
+        }
         // 2.6 (1r): the Download synced lyrics window for every song of the album
         if ui.button(tr!("Get lyrics…")).clicked() {
             self.get_lyrics(paths.clone());
@@ -705,8 +763,14 @@ impl Player {
     /// albums" while it narrows the page, and the album cards it keeps.
     fn album_cards_page(&mut self, ui: &mut Ui, pal: &Palette, title: &str, id: &str, all: &[usize]) {
         let list = self.filter_albums(id, all);
-        let count = self.page_filtering().then(|| of_count(list.len(), all.len(), "album"));
-        self.search_title(ui, pal, title, count);
+        if crate::renaming::select_kind(&self.page) == Some("albums") {
+            // 2.6 (1o): the Albums page's title row has Select, Rename… and Merge… as Genres' has
+            let sub = if self.page_filtering() { of_count(list.len(), all.len(), "album") } else { crate::player::plural(all.len(), "album") };
+            self.select_head(ui, pal, "albums", title, sub, list.len());
+        } else {
+            let count = self.page_filtering().then(|| of_count(list.len(), all.len(), "album"));
+            self.search_title(ui, pal, title, count);
+        }
         if list.is_empty() && !all.is_empty() {
             self.nothing_matches(ui, pal);
             return;
@@ -720,6 +784,10 @@ impl Player {
         let cols = ((width + gap) / (180.0 + gap)).floor().max(1.0) as usize;
         let size = ((width + gap) / cols as f32 - gap).min(240.0);
         let rows = albums.len().div_ceil(cols);
+        let multi = crate::renaming::select_kind(&self.page) == Some("albums"); // 2.6 (1o)
+        if multi {
+            self.genre_drag.begin_frame();
+        }
         egui::ScrollArea::vertical().auto_shrink([false, false]).id_salt(("albums", self.page.title())).show_rows(
             ui,
             size + 44.0 + gap,
@@ -734,12 +802,19 @@ impl Player {
                     });
                     ui.add_space(gap - ui.spacing().item_spacing.y);
                 }
+                if multi {
+                    self.genre_drag_frame(ui, pal); // the ghost, the scrolling near the edges, the drop
+                }
             },
         );
     }
 
     fn album_page(&mut self, ui: &mut Ui, pal: &Palette, key: &str) {
         let Some(&idx) = self.lib.album_index.get(key) else {
+            // 2.6 (1o): a renamed or merged album's page waits for its files and the library
+            if self.tag_job.as_ref().is_some_and(|j| !j.done()) || self.reading_library() {
+                return;
+            }
             self.go(Page::Albums);
             return;
         };
@@ -1399,59 +1474,10 @@ impl Player {
         let shown = self.filter_groups(kind);
         let filtering = self.page_filtering();
         let n = shown.len();
-        let multi = kind == "genres";
-        let selected = if multi { self.group_selected.len() } else { 0 };
-        let selecting = multi && (self.group_select_mode || selected > 0);
-        // the title and its lines wrap beside the title row's buttons (as wide as they were
-        // drawn last frame), so "N selected" never runs into them at 1024 px (2.5)
-        let buttons_id = egui::Id::unique(("group-head-buttons", kind));
-        let buttons_w: f32 = ui.ctx().data(|d| d.get_temp(buttons_id)).unwrap_or(0.0);
-        ui.horizontal(|ui| {
-            let left_w = (ui.available_width() - buttons_w - 16.0).max(200.0);
-            ui.vertical(|ui| {
-                ui.set_max_width(left_w);
-                ui.label(RichText::new(i18n::tr(title)).font(look::title(28.0)).color(pal.text));
-                let mut sub = if filtering { of_count(n, total, noun) } else { crate::player::plural(n, noun) };
-                if multi && n > 0 {
-                    sub += " · ";
-                    sub += &if self.group_select_mode {
-                        tr!("Click genres to select them").to_string()
-                    } else {
-                        tr!("Press Select or {mod}-click genres to merge or rename them", mod = crate::player::MOD_NAME)
-                    };
-                }
-                ui.label(RichText::new(sub).color(pal.secondary));
-                if multi && n > 1 {
-                    // 2.5: a genre dragged onto another merges them (`genredrag.rs`)
-                    ui.label(RichText::new(tr!("Drag a genre onto another to merge them.")).color(pal.secondary));
-                }
-            });
-            {
-                let right = ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                    // 2.6 (1ac): the page's search box at the right, its buttons before it
-                    self.page_search_box(ui, pal);
-                    ui.add_space(8.0);
-                    if selecting {
-                        if pill_button(ui, pal, None, tr!("Done"), true, true).clicked() {
-                            self.done_selecting();
-                        }
-                        if pill_button(ui, pal, None, tr!("Rename…"), false, selected == 1).clicked() {
-                            self.rename_selected();
-                        }
-                        if pill_button(ui, pal, None, tr!("Merge…"), false, selected >= 2).clicked() {
-                            self.merge_selected();
-                        }
-                        ui.add_space(4.0);
-                        ui.label(RichText::new(tr!("{n} selected", n = selected)).color(pal.secondary));
-                    } else if multi && n > 0 && pill_button(ui, pal, Some(Icon::Check), tr!("Select"), false, true).clicked() {
-                        self.group_select_mode = true;
-                    }
-                    ui.min_rect().width()
-                });
-                ui.ctx().data_mut(|d| d.insert_temp(buttons_id, right.inner));
-            }
-        });
-        ui.add_space(12.0);
+        // 2.6 (1o): composers, artists and album artists are chosen and merged as genres are
+        let multi = crate::renaming::SELECT_KINDS.contains(&kind);
+        let sub = if filtering { of_count(n, total, noun) } else { crate::player::plural(n, noun) };
+        self.select_head(ui, pal, kind, i18n::tr(title), sub, n);
         self.group_cards.clear();
         if n == 0 && total > 0 {
             self.nothing_matches(ui, pal);
@@ -1512,8 +1538,10 @@ impl Player {
     }
 
     fn group_card(&mut self, ui: &mut Ui, pal: &Palette, kind: &'static str, i: usize, size: f32) {
-        // 2.5: a genre's card can be dragged onto another (`genredrag.rs`)
-        let sense = if kind == "genres" { Sense::click_and_drag() } else { Sense::click() };
+        // 2.5: a genre's card can be dragged onto another (`genredrag.rs`); 2.6 (1o): so can the
+        // cards of the other pages whose cards are chosen (not where they are shown elsewhere)
+        let multi = crate::renaming::select_kind(&self.page) == Some(kind);
+        let sense = if multi { Sense::click_and_drag() } else { Sense::click() };
         let (rect, resp) = ui.allocate_exact_size(vec2(size, size + 44.0), sense);
         if !ui.is_rect_visible(rect) {
             return;
@@ -1525,7 +1553,7 @@ impl Player {
         let folder = crate::player::is_folder_group(kind, &name);
         self.group_cards.push((name.clone(), rect.intersect(ui.clip_rect()), folder));
         let crect = Rect::from_min_size(rect.min, vec2(size, size));
-        let drag = if kind == "genres" { self.genre_card(ui, &resp, crect, &name, &albums) } else { Default::default() };
+        let drag = if multi { self.genre_card(ui, &resp, crect, kind, &name, &albums) } else { Default::default() };
         if drag.target {
             // the dragged genres would be merged into this one: its cover 6 % larger, in a ring
             // (`genredrag::target_painter()`: past the grid's edges, which leave room for it)
@@ -1541,10 +1569,10 @@ impl Player {
         if let Some(c) = label_kind(kind).and_then(|k| self.label_of(k, &name)) {
             crate::labels::paint_cover_dot(ui.painter(), crect, c, pal); // 2.3: its colour label
         }
-        let is_sel = kind == "genres" && self.group_selected.iter().any(|s| *s == name);
+        let is_sel = multi && self.group_selected.iter().any(|s| *s == name);
         if is_sel {
             // (the ring may reach past the grid's edges, as the drag target's, 2.5)
-            let ring = if kind == "genres" { crate::genredrag::target_painter(ui, crect) } else { ui.painter().clone() };
+            let ring = crate::genredrag::target_painter(ui, crect);
             ring.rect_stroke(crect.expand(3.0), CornerRadius::same(10), Stroke::new(3.0, pal.accent), egui::StrokeKind::Inside);
             let c = crect.right_top() + vec2(-20.0, 20.0);
             ui.painter().circle_filled(c, 13.0, pal.accent);
@@ -1568,7 +1596,7 @@ impl Player {
         let mac_menu = cfg!(target_os = "macos") && resp.clicked() && ui.input(|i| i.modifiers.ctrl && !i.modifiers.mac_cmd);
         if resp.clicked() && !mac_menu && !drag.busy {
             // select mode, or Ctrl-click (Cmd-click on macOS): select or unselect the card
-            let toggle = kind == "genres" && (self.group_select_mode || ui.input(|i| i.modifiers.command));
+            let toggle = multi && (self.group_select_mode || ui.input(|i| i.modifiers.command));
             if toggle {
                 if is_sel {
                     self.group_selected.retain(|s| *s != name);
@@ -1585,7 +1613,8 @@ impl Player {
         menu.show(|ui| {
             if is_sel && self.group_selected.len() > 1 {
                 let k = self.group_selected.len();
-                if ui.button(tr!("Merge {n} genres…", n = k)).clicked() {
+                let many = crate::renaming::merge_texts(kind).menu_many;
+                if ui.button(crate::renaming::fill(many, &[("n", k.to_string())])).clicked() {
                     let names = self.group_selected.clone();
                     self.ask_merge_groups(kind, names);
                     ui.close();
@@ -1624,14 +1653,15 @@ impl Player {
             }
             ui.close();
         }
-        if matches!(kind, "genres" | "composers" | "years") {
+        // 2.6 (1o): artists and album artists are renamed too, and all but years merged
+        if matches!(kind, "genres" | "composers" | "years" | "artists" | "album_artists") {
             ui.separator();
             let menu = crate::player::rename_texts(kind).menu;
             if ui.add_enabled(self.tag_job.is_none(), egui::Button::new(i18n::tr(menu))).clicked() {
                 self.ask_rename_group(kind, name);
                 ui.close();
             }
-            if kind == "genres" && ui.add_enabled(self.tag_job.is_none(), egui::Button::new(tr!("Merge into…"))).clicked() {
+            if kind != "years" && ui.add_enabled(self.tag_job.is_none(), egui::Button::new(tr!("Merge into…"))).clicked() {
                 self.ask_merge_groups(kind, vec![name.to_string()]);
                 ui.close();
             }

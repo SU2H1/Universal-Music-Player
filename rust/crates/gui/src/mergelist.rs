@@ -74,6 +74,10 @@ pub fn new_row_text(kind: &str, name: &str) -> String {
     match kind {
         "composers" => tr!("New composer “{name}”", name = name),
         "years" => tr!("New year “{name}”", name = name),
+        // 2.6 (1o)
+        "artists" => tr!("New artist “{name}”", name = name),
+        "album_artists" => tr!("New album artist “{name}”", name = name),
+        "albums" => tr!("New album “{name}”", name = name),
         _ => tr!("New genre “{name}”", name = name),
     }
 }

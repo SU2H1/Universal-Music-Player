@@ -229,8 +229,13 @@ fn composers_26_songs_without_a_composer_or_genre_are_a_folder_at_the_end() {
         assert_eq!(p.scanner.cfg.library_layout, layout);
         open_from_library(&ctx, &mut p, "Composers");
         assert_eq!(p.page, Page::Composers, "{layout}");
+        // at the top (the grid keeps where the last round scrolled it; 2.6's two hint lines
+        // leave it less room)
+        page(&ctx, &mut p);
+        run(&ctx, &mut p, vec![Event::PointerMoved(pos2(W * 0.6, H * 0.55)), wheel(4000.0)]);
         let t = page(&ctx, &mut p);
-        assert!(has(&t, "5 composers"), "{:?}", names(&t));
+        // (2.6, 1o: with the hint on choosing composers after it)
+        assert!(t.iter().any(|(x, _)| x.starts_with("5 composers")), "{:?}", names(&t));
         // the first cards: the composers by name, each a mosaic of covers
         let (bach, folder) = card(&p, "Bach").expect("Bach's card");
         assert!(!folder && whole(bach) && under(&t, "Bach", bach) && under(&t, "1 album · 1 song", bach), "{:?}", names(&t));
@@ -276,7 +281,7 @@ fn composers_26_songs_without_a_composer_or_genre_are_a_folder_at_the_end() {
     let t = page(&ctx, &mut p);
     let shown: Vec<&str> = p.group_cards.iter().map(|c| c.0.as_str()).collect();
     assert_eq!(shown, ["Unknown Composer"]);
-    assert!(has(&t, "1 of 5 composers") && has(&t, "Songs without a composer"), "{:?}", names(&t));
+    assert!(t.iter().any(|(x, _)| x.starts_with("1 of 5 composers")) && has(&t, "Songs without a composer"), "{:?}", names(&t));
     p.set_page_text("unknown");
     page(&ctx, &mut p);
     assert_eq!(p.group_cards.iter().map(|c| c.0.as_str()).collect::<Vec<_>>(), ["Unknown Composer"]);
