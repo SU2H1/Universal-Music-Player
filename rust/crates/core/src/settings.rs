@@ -214,6 +214,9 @@ macro_rules! settings {
 }
 
 const NUMS: &[&str] = &[];
+/// The cards of the Moods page (2.6, 1aq: the ones `hidden_moods` can hide), as
+/// `moods::CARDS` names them.
+pub const MOOD_CARDS: [&str; 7] = ["Happy", "Sad", "Chill", "Intense", "Up-tempo", "Mid-tempo", "Slow"];
 const VERDICTS: &[&str] = &ALL_VERDICTS;
 const MAPS: &[&str] = &COLORMAPS;
 
@@ -235,6 +238,11 @@ settings! {
            or Intense, and Up-tempo, Mid-tempo or Slow. Nothing is sent anywhere, and a song is analysed again only \
            when its file changes. The labels are a guess from the sound, not a fact about the song."), Bool, None,
         None, NUMS;
+    // 2.6 (1aq): the Moods page's cards the user hid (no song loses its label)
+    hidden_moods: Vec<String> = vec![], "Library", "Moods and tempos hidden on the Moods page",
+        s("The cards the Moods page leaves out. Hiding one removes no song and changes no label: the songs keep \
+           it in the Mood and BPM columns and in their details, and the card comes back when you untick it here \
+           or press Show Them Again on the Moods page."), Multi, None, None, &MOOD_CARDS;
 
     // 2.6 (1ae): names kept whole by `musiclib::split_artists()`, as `COMMON_ARTISTS` are
     artist_whole_names: Vec<String> = vec![], "Library", "Artist names that are never split",
@@ -724,6 +732,18 @@ pub fn save(settings: &Settings, path: Option<&Path>) -> std::io::Result<PathBuf
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn hidden_moods_name_the_moods_pages_cards() {
+        // 2.6 (1aq): the choices are the Moods page's cards, in its order; others are dropped
+        let cards: Vec<&str> = crate::moods::CARDS.iter().map(|(_, l)| *l).collect();
+        assert_eq!(cards, MOOD_CARDS);
+        let info = Settings::field_info().into_iter().find(|f| f.name == "hidden_moods").unwrap();
+        assert_eq!((info.kind, info.group), (Kind::Multi, "Library"));
+        let raw = json::parse(r#"{"hidden_moods": ["Sad", "Nonsense", "Slow"]}"#).unwrap();
+        assert_eq!(Settings::from_json(&raw).hidden_moods, ["Sad", "Slow"]);
+        assert!(Settings::default().hidden_moods.is_empty());
+    }
 
     #[test]
     fn round_trip_and_validation() {

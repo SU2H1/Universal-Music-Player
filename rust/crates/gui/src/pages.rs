@@ -1071,7 +1071,7 @@ impl Player {
             if let Some(h) = self.col_heads.get_mut(i) {
                 h.2 = Some(edge);
             }
-            let resp = ui.interact(edge, ui.id().with(("song-edge", name, i)), Sense::click_and_drag());
+            let resp = ui.interact(edge, ui.scope_id().with(("song-edge", name, i)), Sense::click_and_drag());
             let dragging = self.col_drag.is_some_and(|d| d.0 == kind && d.1 == col);
             if resp.hovered() || dragging {
                 ui.ctx().set_cursor_icon(egui::CursorIcon::ResizeHorizontal);

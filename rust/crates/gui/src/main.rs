@@ -61,6 +61,8 @@ mod propsteps26;
 #[cfg(test)]
 mod colwidths26;
 #[cfg(test)]
+mod moodhide26;
+#[cfg(test)]
 mod loglinks26;
 #[cfg(test)]
 mod nolyrics26;

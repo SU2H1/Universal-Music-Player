@@ -2004,7 +2004,12 @@
   "Paste Lyrics": "歌詞を貼り付け",
   "Paste or type the lyrics. Lines with time stamps such as [01:23.45] are saved as synced lyrics, any other text as plain lyrics.": "歌詞を貼り付けるか入力してください。[01:23.45]のようなタイムスタンプ付きの行は同期歌詞として、それ以外のテキストは通常の歌詞として保存されます。",
   "There are no lyrics to save.": "保存する歌詞がありません。",
-  "The lyrics could not be saved: {error}": "歌詞を保存できませんでした：{error}"
+  "The lyrics could not be saved: {error}": "歌詞を保存できませんでした：{error}",
+  "Moods and tempos hidden on the Moods page": "「ムード」ページで非表示にするムードとテンポ",
+  "The cards the Moods page leaves out. Hiding one removes no song and changes no label: the songs keep it in the Mood and BPM columns and in their details, and the card comes back when you untick it here or press Show Them Again on the Moods page.": "「ムード」ページに表示しないカードです。非表示にしても曲は削除されず、ラベルも変わりません。曲はムード列やBPM列、詳細でそのラベルを保ちます。ここでチェックを外すか、「ムード」ページで「再表示する」を押すとカードが戻ります。",
+  "Hidden: {names}": "非表示：{names}",
+  "Show Them Again": "再表示する",
+  "Hide from the Moods Page": "「ムード」ページで非表示にする"
  },
  "patterns": {
   "How many files are analysed at the same time. 0 uses one job per CPU core ({n} on this computer), which is the fastest setting: more jobs than cores do not scan faster, they only use more memory. Up to 512 are allowed. (Python on Windows limits one process pool to 61 workers; Real-Hi-Res uses several pools to go beyond that.)": "同時に解析するファイルの数です。0はCPUコア1つにつき1ジョブ（このコンピュータでは{n}）で、最も速い設定です。コアより多いジョブにしても速くはならず、メモリを多く使うだけです。最大512まで設定できます。（WindowsのPythonは1つのプロセスプールを61ワーカーに制限しますが、Real-Hi-Resは複数のプールを使ってそれを超えます。）",
