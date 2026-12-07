@@ -7916,6 +7916,86 @@ pub(crate) mod tests {
         FakeQueueServer { url, asked, hold, most }
     }
 
+    /// 2.5.9: "Check new songs when the app starts" with "Download lyrics while scanning" asked
+    /// LRCLIB for every song of the library at every start (a new version is started often),
+    /// because the scan passed the songs answered from saved results to the lyrics worker too.
+    /// Now a song answered from its saved result goes only when its lyrics were never looked
+    /// up for its file as it is: the next start asks for no song but the one that failed, and
+    /// a new song added later is asked for.
+    #[test]
+    fn start_up_check_asks_lrclib_only_for_songs_not_looked_up_yet() {
+        let _env = crate::TEST_ENV.lock().unwrap_or_else(|e| e.into_inner());
+        realhires::i18n::set_thread_language("en");
+        let tmp = std::env::temp_dir().join(format!("rhr-player-startlyrics-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&tmp);
+        std::env::set_var("REALHIRES_RESULTS", tmp.join("results.sqlite"));
+        std::env::set_var("REALHIRES_SETTINGS", tmp.join("settings.json"));
+        std::env::set_var(musiclib::LIBRARY_ENV, tmp.join("library.sqlite"));
+        std::env::set_var(playerstate::PLAYER_ENV, tmp.join("player.json"));
+        std::env::set_var(crate::audio::BACKEND_ENV, "null");
+        std::env::set_var(realhires::themes::THEMES_ENV, tmp.join("themes.json"));
+        std::env::set_var(realhires::smarttabs::TABS_ENV, tmp.join("tabs"));
+        std::env::set_var(realhires::covers::COVERS_ENV, tmp.join("covers"));
+        std::env::set_var(realhires::lyrics::INTERVAL_ENV, "0");
+        let server = fake_queue_server();
+        // found, not found, one with an .lrc (skipped), one refused (failed)
+        let music = tmp.join("Music");
+        let alpha = song(&music, "Scan", "Alpha", "Band", "Pop", 1, 44_100, 2.0);
+        song(&music, "Scan", "Beta", "Band", "Pop", 2, 44_100, 2.0);
+        let gamma = song(&music, "Scan", "Gamma", "Band", "Pop", 3, 44_100, 2.0);
+        song(&music, "Scan", "Broken", "Band", "Pop", 4, 44_100, 2.0);
+        std::fs::write(realhires::lyrics::sidecar(&gamma, ".lrc"), "[00:01.00] old\n").unwrap();
+        let mut cfg = Settings::default();
+        cfg.library_folders = vec![music.to_string_lossy().into_owned()];
+        cfg.scan_library_on_start = true;
+        cfg.lyrics_while_scanning = true;
+        cfg.lyrics_server = server.url.clone();
+        cfg.lyrics_search = false;
+        cfg.analyse_moods = false;
+        cfg.jobs = 1;
+        realhires::settings::save(&cfg, None).unwrap();
+        let asked = |name: &str| server.asked.lock().unwrap().iter().filter(|n| *n == name).count();
+        // one start of the app: the library update, its check and the check's lyrics (until
+        // the songs looked up are remembered: the last answer arrives just after the count)
+        let start = |songs: usize, known: usize| {
+            let ctx = egui::Context::default();
+            let mut p = Player::new(&ctx, cfg.clone(), vec![]);
+            assert!(p.check_after_update, "the check follows the library update");
+            run_until(&ctx, &mut p, "the check at start-up", |p| {
+                p.lib_rx.is_none() && !p.check_after_update && !p.scanner.scanning && p.scanner.results.len() == songs
+            });
+            run_until(&ctx, &mut p, "the check's lyrics", |p| {
+                p.scanner.scan_lyrics_counts().is_none_or(|c| c.left == 0)
+                    && p.scanner.store.as_ref().is_some_and(|st| st.lyrics_looked_up().len() == known)
+            });
+            let counts = p.scanner.scan_lyrics_counts();
+            p.on_exit();
+            drop(p);
+            counts.map(|c| (c.total, c.saved, c.not_found))
+        };
+
+        // the first start looks every song up
+        assert_eq!(start(4, 3), Some((4, 1, 1)));
+        assert_eq!([asked("Alpha"), asked("Beta"), asked("Gamma"), asked("Broken")], [1, 1, 0, 1]);
+        assert!(std::path::Path::new(&realhires::lyrics::sidecar(&alpha, ".lrc")).is_file());
+        // the next start: every song is answered from its saved result, and only the song that
+        // failed is looked up again (the one that was not found is not asked for at every start)
+        assert_eq!(start(4, 3), Some((1, 0, 0)));
+        assert_eq!([asked("Alpha"), asked("Beta"), asked("Gamma"), asked("Broken")], [1, 1, 0, 2]);
+        // a new song is analysed and looked up; the rest stay as they are
+        song(&music, "Scan", "Delta", "Band", "Pop", 5, 44_100, 2.0);
+        assert_eq!(start(5, 4), Some((2, 0, 1)));
+        assert_eq!([asked("Alpha"), asked("Beta"), asked("Delta"), asked("Broken")], [1, 1, 1, 3]);
+        // without the failing song, a start asks LRCLIB nothing at all
+        server.asked.lock().unwrap().clear();
+        let broken = realhires::paths::abspath(&music.join("Scan").join("04 Broken.flac").to_string_lossy());
+        std::fs::remove_file(&broken).unwrap();
+        assert_eq!(start(4, 4), None, "no lyrics download at all");
+        assert!(server.asked.lock().unwrap().is_empty(), "{:?}", server.asked.lock().unwrap());
+        assert_eq!(server.most.load(std::sync::atomic::Ordering::SeqCst), 1);
+        let _ = std::fs::remove_dir_all(&tmp);
+    }
+
     /// 2.6 (1y): Get lyrics is never refused for the scan's lyrics download: the scan's batch
     /// pauses after its song, the user's songs go first through the same client (one request
     /// at a time), then the batch carries on; the sidebar shows its progress on every page
