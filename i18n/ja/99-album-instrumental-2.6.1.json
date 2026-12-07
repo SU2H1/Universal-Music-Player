@@ -1,0 +1,14 @@
+{
+  "strings": {
+    "Every song of this album is already marked instrumental.": "このアルバムのすべての曲に、すでにインストゥルメンタルの印が付いています。",
+    "Marked 1 song of this album as instrumental.": "このアルバムの1曲にインストゥルメンタルの印を付けました。",
+    "Marked {n} songs of this album as instrumental.": "このアルバムの{n}曲にインストゥルメンタルの印を付けました。",
+    "No song of this album was marked as instrumental.": "このアルバムの曲にはインストゥルメンタルの印を付けませんでした。",
+    "1 song was marked already.": "1曲にはすでに印が付いていました。",
+    "{n} songs were marked already.": "{n}曲にはすでに印が付いていました。",
+    "1 song has lyrics, so it was not marked; its lyrics stay as they are.": "1曲には歌詞があるため、印を付けませんでした。歌詞はそのまま残ります。",
+    "{n} songs have lyrics, so they were not marked; their lyrics stay as they are.": "{n}曲には歌詞があるため、印を付けませんでした。歌詞はそのまま残ります。",
+    "1 song could not be marked:": "1曲には印を付けられませんでした：",
+    "{n} songs could not be marked; the first:": "{n}曲には印を付けられませんでした。最初の曲："
+  }
+}

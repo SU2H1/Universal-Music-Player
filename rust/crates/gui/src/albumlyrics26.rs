@@ -2,6 +2,7 @@
 //! window like the CI runners' screens: Get lyrics… in an album's menu (its card's right
 //! click and the album page's "…") opens Download synced lyrics for every song of the album.
 //! 2.6 item 1m: Mark as Instrumental in a song's menu saves LRCGET's mark, never over lyrics.
+//! 2.6.1 item 1bb: Mark as Instrumental in an album's menu marks every song without lyrics.
 //! 2.6 item 1g: Paste Lyrics… in a song's menu: the song's lyrics pasted or typed (starting
 //! as the lyrics it has), saved as synced or plain lyrics, back into their own file.
 
@@ -260,6 +261,103 @@ fn instrumental_26_mark_a_song_by_hand() {
     // Japanese
     i18n::set_thread_language("日本語");
     assert_eq!(tr!("Mark as Instrumental"), "インストゥルメンタルとして印を付ける");
+    i18n::set_thread_language("en");
+    drop(p);
+    let _ = std::fs::remove_dir_all(&tmp);
+}
+
+/// Opens a menu with a right click (`right`) or a click at `at`, and clicks `item` in it.
+fn menu_item(ctx: &egui::Context, p: &mut Player, at: Pos2, right: bool, item: &str) {
+    let which = if right { PointerButton::Secondary } else { PointerButton::Primary };
+    run(ctx, p, vec![Event::PointerMoved(at)]);
+    run(ctx, p, vec![Event::PointerButton { pos: at, button: which, pressed: true, modifiers: Default::default() }]);
+    run(ctx, p, vec![Event::PointerButton { pos: at, button: which, pressed: false, modifiers: Default::default() }]);
+    let texts = settle(ctx, p);
+    let at = texts.iter().rev().find(|(t, _)| t == item).map(|(_, r)| r.center());
+    click(ctx, p, at.unwrap_or_else(|| panic!("no {item} in the menu: {:?}", texts.iter().map(|t| &t.0).collect::<Vec<_>>())));
+}
+
+#[test]
+fn instrumental_26_mark_a_whole_album() {
+    use crate::player::{album_marked_summary, Marked};
+    use realhires::lyrics::{read_lyrics_file, sidecar, Status, INSTRUMENTAL_LRC};
+    let _env = crate::TEST_ENV.lock().unwrap_or_else(|e| e.into_inner());
+    i18n::set_thread_language("en");
+    let tmp = std::env::temp_dir().join(format!("rhr-albuminstrumental26-{}", std::process::id()));
+    isolate(&tmp);
+    let music = tmp.join("Music");
+    let songs: Vec<String> = TITLES.iter().enumerate().map(|(n, t)| song(&music, n, t)).collect();
+    // "Second" has plain lyrics, "Third" is marked already
+    let txt = sidecar(&songs[1], ".txt");
+    std::fs::write(&txt, "Words of the second song\n").unwrap();
+    std::fs::write(sidecar(&songs[2], ".lrc"), format!("{INSTRUMENTAL_LRC}\n")).unwrap();
+    let mut cfg = Settings::default();
+    cfg.library_folders = vec![music.to_string_lossy().into_owned()];
+    cfg.analyse_moods = false;
+    realhires::settings::save(&cfg, None).unwrap();
+    let ctx = egui::Context::default();
+    let mut p = Player::new(&ctx, cfg, vec![]);
+    let t0 = Instant::now();
+    while !(p.lib.tracks.len() == songs.len() && !p.library_updating()) {
+        assert!(t0.elapsed() < Duration::from_secs(90), "timed out waiting for the library");
+        run(&ctx, &mut p, vec![]);
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    let wait = |ctx: &egui::Context, p: &mut Player| {
+        let t0 = Instant::now();
+        while p.instrumental_rx.is_some() {
+            assert!(t0.elapsed() < Duration::from_secs(30), "the songs were not marked");
+            run(ctx, p, vec![]);
+            std::thread::sleep(Duration::from_millis(10));
+        }
+    };
+    // the album card's right-click menu
+    p.go(Page::Albums);
+    let texts = settle(&ctx, &mut p);
+    let card = texts.iter().find(|(t, r)| t == "In Order" && r.left() > 200.0).map(|(_, r)| *r).expect("the album's card");
+    let gen = p.scanner.lyrics_gen;
+    menu_item(&ctx, &mut p, pos2(card.center().x, card.top() - 60.0), true, "Mark as Instrumental");
+    wait(&ctx, &mut p);
+    for n in [0, 3, 4] {
+        assert_eq!(std::fs::read_to_string(sidecar(&songs[n], ".lrc")).unwrap(), format!("{INSTRUMENTAL_LRC}\n"), "{}", TITLES[n]);
+        assert_eq!(read_lyrics_file(&songs[n]).map(|x| x.0), Some(Status::Instrumental));
+    }
+    assert!(p.scanner.lyrics_gen > gen, "the lyrics are read again");
+    // the song with lyrics keeps them, and no .lrc appears
+    assert_eq!(std::fs::read_to_string(&txt).unwrap(), "Words of the second song\n");
+    assert!(!std::path::Path::new(&sidecar(&songs[1], ".lrc")).exists());
+    assert_eq!(
+        p.scanner.info.take().map(|i| i.1).as_deref(),
+        Some(
+            "Marked 3 songs of this album as instrumental. 1 song was marked already. 1 song has lyrics, so it was \
+             not marked; its lyrics stay as they are."
+        )
+    );
+    // the album page's "…" menu: nothing left to mark
+    let key = p.lib.albums.iter().find(|a| a.title == "In Order").map(|a| a.key.clone()).unwrap();
+    p.go(Page::Album(key));
+    run(&ctx, &mut p, vec![]);
+    let more = p.album_more_rect.expect("the album page's … button");
+    menu_item(&ctx, &mut p, more.center(), false, "Mark as Instrumental");
+    wait(&ctx, &mut p);
+    assert_eq!(
+        p.scanner.info.take().map(|i| i.1).as_deref(),
+        Some(
+            "No song of this album was marked as instrumental. 4 songs were marked already. 1 song has lyrics, so it \
+             was not marked; its lyrics stay as they are."
+        )
+    );
+    // every song marked; a failure names the first one's reason
+    let s = |m: Marked| (String::new(), m);
+    assert_eq!(album_marked_summary(&[s(Marked::Already), s(Marked::Already)]), "Every song of this album is already marked instrumental.");
+    assert_eq!(
+        album_marked_summary(&[s(Marked::Saved), s(Marked::Failed("Could not save a.lrc: denied".into())), s(Marked::Failed("b".into()))]),
+        "Marked 1 song of this album as instrumental. 2 songs could not be marked; the first: Could not save a.lrc: denied"
+    );
+    // Japanese
+    i18n::set_thread_language("日本語");
+    let ja = album_marked_summary(&[s(Marked::Saved), s(Marked::Saved), s(Marked::HasLyrics), s(Marked::Already)]);
+    assert!(!ja.contains("song") && ja.contains('2'), "{ja}");
     i18n::set_thread_language("en");
     drop(p);
     let _ = std::fs::remove_dir_all(&tmp);

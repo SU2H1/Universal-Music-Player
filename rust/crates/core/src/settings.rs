@@ -242,6 +242,12 @@ settings! {
            are split at ', ', ' & ', ' x ' and ' / ', but never inside a name of this list; well-known names \
            such as Earth, Wind & Fire are kept whole already. Letter case does not matter. On the command line, \
            separate several names with ';'."), Names, None, None, NUMS;
+    // 2.6.1 (1bc): genre names kept whole by `musiclib::split_genres()`, as `COMMON_GENRES` are
+    genre_whole_names: Vec<String> = vec![], "Library", "Genre names that are never split",
+        s("Names with a comma, & or / that are one genre, such as Funk & Soul. Genre fields are split at ';' and \
+           ',', and at '/' and '&' where a part is a genre of its own, but never inside a name of this list; \
+           common names such as R&B and Drum & Bass are kept whole already. Letter case does not matter. On the \
+           command line, separate several names with ';'."), Names, None, None, NUMS;
     musicbrainz_auto: bool = false, "Library", "Add song information from MusicBrainz automatically",
         s("When new songs come into the library, look those that miss some information (artist, album, album \
            artist, release date, track number or genre) up on MusicBrainz and fill in what is missing. Only a \

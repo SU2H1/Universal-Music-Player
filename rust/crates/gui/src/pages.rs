@@ -731,6 +731,11 @@ impl Player {
             self.get_lyrics(paths.clone());
             ui.close();
         }
+        // 2.6.1 (1bb): every song of the album without lyrics, marked as instrumental
+        if ui.add_enabled(self.instrumental_rx.is_none(), egui::Button::new(tr!("Mark as Instrumental"))).clicked() {
+            self.mark_album_instrumental(paths.clone());
+            ui.close();
+        }
         if ui.button(tr!("Change Cover…")).clicked() {
             if let Some(first) = paths.first() {
                 self.open_cover_window(first);
@@ -1793,7 +1798,7 @@ impl Player {
             self.song_table(ui, pal, &list, qname, true);
         }
     }
-    /// The Search page (2.6, 2): the artists, albums and genres whose names hold every word
+    /// The Search page (2.6, 2): the artists, albums, genres and (2.6.1, 1ba) composers whose names hold every word
     /// typed (case, accents and punctuation ignored: `textmatch`), each opening its page,
     /// then the songs whose title, artist, album, album artist, genre or composer do, as one
     /// list.  Worked out once per words, library and language (`search_hits()`).
@@ -1801,7 +1806,7 @@ impl Player {
         page_title(ui, pal, &tr!("Results for “{query}”", query = self.search_query));
         let hits = self.search_hits();
         self.search_memo.links.clear();
-        if hits.artists.is_empty() && hits.albums.is_empty() && hits.genres.is_empty() && hits.songs.is_empty() {
+        if hits.artists.is_empty() && hits.albums.is_empty() && hits.genres.is_empty() && hits.composers.is_empty() && hits.songs.is_empty() {
             ui.label(RichText::new(tr!("Nothing in the library matches.")).color(pal.secondary));
             return;
         }
@@ -1823,6 +1828,9 @@ impl Player {
         }
         if !hits.genres.is_empty() {
             self.search_links(ui, pal, "genres", &hits.genres);
+        }
+        if !hits.composers.is_empty() {
+            self.search_links(ui, pal, "composers", &hits.composers); // 2.6.1 (1ba)
         }
         if !hits.songs.is_empty() {
             ui.label(RichText::new(tr!("Songs")).font(look::title(17.0)).color(pal.text));
@@ -1857,11 +1865,15 @@ impl Player {
         ui.add_space(14.0);
     }
 
-    /// The Search page's Genres (2.6, 2): a heading, then in one row each name as a button
-    /// that opens its page, as the Genres page's cards do (a right-click gives their menu),
-    /// with its number of songs.
+    /// The Search page's Genres (2.6, 2) and Composers (2.6.1, 1ba): a heading, then in one row
+    /// each name as a button that opens its page, as the Genres and Composers pages' cards do
+    /// (a right-click gives their menu), with its number of songs.
     fn search_links(&mut self, ui: &mut Ui, pal: &Palette, kind: &'static str, items: &[usize]) {
-        let heading = if kind == "genres" { tr!("Genres") } else { tr!("Artists") };
+        let heading = match kind {
+            "genres" => tr!("Genres"),
+            "composers" => tr!("Composers"),
+            _ => tr!("Artists"),
+        };
         ui.label(RichText::new(heading).font(look::title(17.0)).color(pal.text));
         ui.add_space(6.0);
         egui::ScrollArea::horizontal().id_salt(("search-groups", kind)).show(ui, |ui| {

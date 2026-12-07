@@ -1324,7 +1324,8 @@ pub fn genres(tracks: &[Track]) -> Vec<Group> {
 // ("Folk, World, & Country"); a piece that is a
 // known genre stays whole ("R&B", "Drum & Bass"); any other piece is cut at "/" and "&",
 // neighbouring parts joined again (longest run first) where they make a known genre, and
-// split only when a part left is a known genre.  Known genres: `COMMON_GENRES` and the
+// split only when a part left is a known genre.  Known genres: `COMMON_GENRES`, the user's
+// own list (2.6.1, 1bc: Settings → Library → Genre names that are never split), and the
 // genres that stand alone in some song's field (`known_genres()`), compared by
 // `genre_key()`.
 
@@ -1473,12 +1474,49 @@ pub fn split_genres(field: &str, known: &std::collections::HashSet<String>) -> V
     genre_spans(field, known).into_iter().map(|(a, b)| field[a..b].to_string()).filter(|g| seen.insert(casefold(g))).collect()
 }
 
-/// The known genres (`genre_key()`s) of these genre fields: `COMMON_GENRES`, every piece
+/// The genre names never split (`genre_key()`s): `COMMON_GENRES` and the user's own list
+/// (2.6.1, 1bc; empty until `set_whole_genre_names()` is called).
+static WHOLE_GENRES: std::sync::RwLock<Option<std::sync::Arc<std::collections::HashSet<String>>>> =
+    std::sync::RwLock::new(None);
+
+/// `COMMON_GENRES` and `extra` as `genre_key()`s.
+pub fn whole_genre_set(extra: &[String]) -> std::collections::HashSet<String> {
+    COMMON_GENRES.iter().map(|g| genre_key(g)).chain(extra.iter().map(|g| genre_key(g))).filter(|k| !k.is_empty()).collect()
+}
+
+/// Sets the user's genre names that are never split (2.6.1, 1bc: the setting
+/// `genre_whole_names`), for every split of this process from now on, as
+/// `set_whole_artist_names()` does for artists; the app groups its library again after.
+pub fn set_whole_genre_names(names: &[String]) {
+    let set = std::sync::Arc::new(whole_genre_set(names));
+    *WHOLE_GENRES.write().unwrap_or_else(|e| e.into_inner()) = Some(set);
+}
+
+/// The genre names never split now: `COMMON_GENRES` and the names last set.
+pub fn whole_genre_names() -> std::sync::Arc<std::collections::HashSet<String>> {
+    if let Some(set) = WHOLE_GENRES.read().unwrap_or_else(|e| e.into_inner()).as_ref() {
+        return set.clone();
+    }
+    let set = std::sync::Arc::new(whole_genre_set(&[]));
+    *WHOLE_GENRES.write().unwrap_or_else(|e| e.into_inner()) = Some(set.clone());
+    set
+}
+
+/// The known genres (`genre_key()`s) of these genre fields: `COMMON_GENRES` (with the
+/// user's names that are never split, `whole_genre_names()`), every piece
 /// between ';' and ',' without "/" or "&", and every piece with them that the rule keeps
-/// whole.  Only `COMMON_GENRES` keep a comma inside a genre here, so a field "Pop, Rock"
-/// makes Pop and Rock known, never "Pop, Rock".
+/// whole.  Only `COMMON_GENRES` and the user's names keep a comma inside a genre here, so a
+/// field "Pop, Rock" makes Pop and Rock known, never "Pop, Rock".
 pub fn known_genres_in<'a>(fields: impl IntoIterator<Item = &'a str>) -> std::collections::HashSet<String> {
-    let common: std::collections::HashSet<String> = COMMON_GENRES.iter().map(|g| genre_key(g)).collect();
+    known_genres_with(fields, &whole_genre_names())
+}
+
+/// `known_genres_in()` with `whole` (`whole_genre_set()`) as the names never split.
+pub fn known_genres_with<'a>(
+    fields: impl IntoIterator<Item = &'a str>,
+    whole: &std::collections::HashSet<String>,
+) -> std::collections::HashSet<String> {
+    let common = whole.clone();
     let mut known = common.clone();
     let mut joined: std::collections::HashSet<&'a str> = std::collections::HashSet::new();
     for field in fields {
@@ -2035,6 +2073,30 @@ mod tests {
     }
 
     /// 2.6 (1ah): a field separated by commas is split too, except inside a known genre.
+    #[test]
+    fn split_genres_keeps_the_users_whole_names_of_1bc() {
+        // without the list: "Funk & Soul" is cut where a part is a genre of its own, and
+        // "Rap, Hip-Hop" at its comma
+        let lib = ["Funk", "Soul", "Funk & Soul", "Rap, Hip-Hop", "Jazz/Funk & Soul"];
+        let plain = known_genres_with(lib, &whole_genre_set(&[]));
+        assert_eq!(split_genres("Funk & Soul", &plain), ["Funk", "Soul"]);
+        assert_eq!(split_genres("Rap, Hip-Hop", &plain), ["Rap", "Hip-Hop"]);
+        // with them (case and the spaces around '&' and ',' do not matter): whole, also
+        // inside a field of several genres, and R&B stays whole as before
+        let whole = whole_genre_set(&["funk&soul".into(), "Rap,Hip-Hop".into(), " ".into()]);
+        assert!(whole.contains("r&b") && !whole.contains(""));
+        let known = known_genres_with(lib, &whole);
+        for (field, want) in [
+            ("Funk & Soul", vec!["Funk & Soul"]),
+            ("Rap, Hip-Hop", vec!["Rap, Hip-Hop"]),
+            ("Jazz/Funk & Soul", vec!["Jazz", "Funk & Soul"]),
+            ("Pop; Rap, Hip-Hop, Trap", vec!["Pop", "Rap, Hip-Hop", "Trap"]),
+            ("R&B/Funk & Soul", vec!["R&B", "Funk & Soul"]),
+        ] {
+            assert_eq!(split_genres(field, &known), want, "{field:?}");
+        }
+    }
+
     #[test]
     fn split_genres_at_commas_by_the_rule_of_1ah() {
         let none = known_genres(&[]);
