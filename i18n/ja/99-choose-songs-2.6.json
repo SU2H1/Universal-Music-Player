@@ -1,0 +1,9 @@
+{
+ "strings": {
+  "{n} songs chosen": "{n}曲を選択中",
+  "Chosen songs": "選択した曲",
+  "Check their quality": "品質をチェック",
+  "Delete {n} Songs…": "{n}曲を削除…",
+  "Remove {n} Songs from Up Next": "{n}曲を「次に再生」から削除"
+ }
+}

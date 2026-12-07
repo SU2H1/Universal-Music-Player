@@ -779,6 +779,9 @@ pub fn paths_renamed(p: &mut Player, pairs: &[(String, String)]) {
         if p.selected_song.as_deref() == Some(old.as_str()) {
             p.selected_song = Some(new.clone());
         }
+        if p.selected_songs.remove(old) {
+            p.selected_songs.insert(new.clone()); // 2.6 (1k)
+        }
     }
     if changed {
         p.likes_gen += 1;

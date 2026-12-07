@@ -1341,7 +1341,7 @@ impl Player {
                     continue;
                 };
                 let (rect, resp) = ui.allocate_exact_size(vec2(w, rh), Sense::click());
-                let selected = self.selected_song.as_deref() == Some(path.as_str());
+                let selected = self.song_chosen(path); // 2.6 (1k): one or several chosen
                 let playing = now.as_deref() == Some(path.as_str());
                 if selected {
                     ui.painter().rect_filled(rect, CornerRadius::same(5), pal.selection);
@@ -1420,14 +1420,27 @@ impl Player {
                     } else if let Some((_, g)) = genre_hit.take().filter(|(r, _)| resp.interact_pointer_pos().is_some_and(|q| r.contains(q))) {
                         open_genre = Some(g);
                     } else {
-                        self.selected_song = Some(path.clone());
+                        // 2.6 (1k): Ctrl/Cmd-click adds or takes away, Shift-click a range
+                        let (add, range) = ui.input(|i| (i.modifiers.command, i.modifiers.shift));
+                        self.click_song(path, list, add, range);
                     }
                 }
                 if resp.double_clicked() {
                     play = Some(path.clone());
                 }
+                if resp.secondary_clicked() && !self.selected_songs.contains(path.as_str()) {
+                    self.click_song(path, list, false, false); // a right click on another song chooses it alone
+                }
                 let p2 = path.clone();
-                resp.context_menu(|ui| self.song_menu_in(ui, &p2, list));
+                resp.context_menu(|ui| {
+                    // 2.6 (1k): one of several chosen songs: the menu acts on all of them
+                    if self.selected_songs.len() > 1 && self.selected_songs.contains(p2.as_str()) {
+                        let chosen = self.chosen_in(list);
+                        self.songs_menu(ui, &chosen, list);
+                    } else {
+                        self.song_menu_in(ui, &p2, list);
+                    }
+                });
             }
         });
         if let Some(p) = open {
@@ -1454,9 +1467,15 @@ impl Player {
             i.key_pressed(egui::Key::Delete) || (cfg!(target_os = "macos") && i.key_pressed(egui::Key::Backspace))
         });
         if delete && !ui.ctx().egui_wants_keyboard_input() && self.confirm.is_none() {
-            if let Some(p) = self.selected_song.clone().filter(|p| list.contains(p)) {
-                self.ask_delete(&[p], None);
+            // 2.6 (1k): every chosen song
+            let chosen = self.chosen_in(list);
+            if !chosen.is_empty() {
+                self.ask_delete(&chosen, None);
             }
+        }
+        // 2.6 (1k): Ctrl/Cmd+A chooses the whole list
+        if !ui.ctx().egui_wants_keyboard_input() && ui.input_mut(|i| i.consume_key(egui::Modifiers::COMMAND, egui::Key::A)) {
+            self.choose_all_songs(list);
         }
     }
 

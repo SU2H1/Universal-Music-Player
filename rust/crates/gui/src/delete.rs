@@ -259,6 +259,7 @@ impl Player {
         if self.selected_song.as_deref().is_some_and(|s| gone.contains(s)) {
             self.selected_song = None;
         }
+        self.selected_songs.retain(|s| !gone.contains(s.as_str())); // 2.6 (1k)
         if deleted && gone.iter().any(|p| self.moods.map.contains_key(*p)) {
             // the songs' moods kept in memory (the index has forgotten them already)
             let mut map = (*self.moods.map).clone();

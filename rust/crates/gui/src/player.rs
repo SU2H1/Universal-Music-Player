@@ -865,6 +865,11 @@ pub struct Player {
     applied_language: String,
     pub font_used: String,
     pub selected_song: Option<String>,
+    /// 2.6 (1k, `songselect.rs`): the songs chosen in the song list shown (Ctrl/Cmd-click,
+    /// Shift-click, Ctrl/Cmd+A); empty when only `selected_song` is
+    pub selected_songs: HashSet<String>,
+    /// 2.6 (1k): where a Shift-click's range starts
+    pub song_anchor: Option<String>,
     /// "Check new songs when the app starts": scan once the library is read
     check_after_update: bool,
     /// An update was asked for while one was running: run it again when that one ends
@@ -1107,6 +1112,8 @@ impl Player {
             applied_language: scanner.cfg.language.clone(),
             font_used: String::new(),
             selected_song: None,
+            selected_songs: HashSet::new(),
+            song_anchor: None,
             check_after_update: false,
             lib_again: false,
             group_selected: vec![],
@@ -2837,6 +2844,9 @@ impl Player {
         if crate::renaming::select_kind(&self.page).is_some() && *old != self.page {
             self.done_selecting();
         }
+        if *old != self.page {
+            self.forget_chosen_songs(); // 2.6 (1k): the songs chosen belong to their page
+        }
         self.genre_drag.cancel(); // 2.5: a drag of genre cards ends with its page
         // 2.3: tab files copied into the tabs folder appear when these pages are shown (and
         // Settings → Library names the files there that are not tabs)
@@ -3589,6 +3599,22 @@ impl Player {
             Some(UpNextAction::Jump(i)) => self.jump_up_next(i),
             Some(UpNextAction::Move(src, dst)) => self.move_in_up_next(src, dst),
             Some(UpNextAction::Remove(i)) => self.remove_from_up_next(i),
+            // 2.6 (1k): the chosen rows, the last first so the others keep their places
+            Some(UpNextAction::RemoveMany(mut rows)) => {
+                rows.sort_unstable();
+                let mut gone = false;
+                for i in rows.into_iter().rev() {
+                    gone |= self.queue.as_mut().and_then(|q| q.remove_upcoming(i)).is_some();
+                }
+                if gone {
+                    self.update_next();
+                }
+            }
+            // 2.6 (1k): a row of Up Next was chosen: the song tables' choice is forgotten
+            Some(UpNextAction::Chose) => {
+                self.selected_song = None;
+                self.selected_songs.clear();
+            }
             // 2.6 (1q): the song's YouTube search
             Some(UpNextAction::WatchVideo(i)) => {
                 if let Some(path) = self.queue.as_ref().and_then(|q| q.up_next(50).get(i).cloned()) {
@@ -3744,6 +3770,8 @@ impl Player {
                 self.done_selecting(); // as Done (2.3)
             } else if !had_dialog && self.page == Page::NowPlaying && self.lyrics_wide && self.np_mode() == NpMode::Wide {
                 self.lyrics_wide = false; // Lyrics only: Esc brings the cover back (2.3)
+            } else if !had_dialog && self.selected_songs.len() > 1 {
+                self.forget_chosen_songs(); // 2.6 (1k): several chosen songs
             } else if !had_dialog {
                 self.esc_clears_page_search(); // 2.6 (1ac): the page's search box (pagesearch.rs)
             }
