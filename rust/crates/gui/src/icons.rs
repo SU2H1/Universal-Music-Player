@@ -547,18 +547,6 @@ pub fn ink_x(ctx: &egui::Context, icon: Icon, size: f32) -> (f32, f32) {
 /// A round icon button; `active` draws it in the accent colour.
 pub fn button(ui: &mut Ui, icon: Icon, size: f32, active: bool, enabled: bool, tip: &str) -> Response {
     let (rect, resp) = ui.allocate_exact_size(Vec2::splat(size), if enabled { Sense::click() } else { Sense::hover() });
-    button_look(ui, rect, resp, icon, size, active, enabled, tip)
-}
-
-/// `button()` with an id of its own, which tests find it by (`ctx.read_response(id)`).
-pub fn button_with_id(ui: &mut Ui, id: egui::Id, icon: Icon, size: f32, active: bool, enabled: bool, tip: &str) -> Response {
-    let (rect, _) = ui.allocate_exact_size(Vec2::splat(size), Sense::hover());
-    let resp = ui.interact(rect, id, if enabled { Sense::click() } else { Sense::hover() });
-    button_look(ui, rect, resp, icon, size, active, enabled, tip)
-}
-
-#[allow(clippy::too_many_arguments)]
-fn button_look(ui: &mut Ui, rect: Rect, resp: Response, icon: Icon, size: f32, active: bool, enabled: bool, tip: &str) -> Response {
     let pal = crate::look::current(ui.ctx());
     if enabled && resp.hovered() {
         ui.painter().circle_filled(rect.center(), size * 0.5, pal.hover);

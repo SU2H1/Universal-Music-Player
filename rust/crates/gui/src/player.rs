@@ -1029,10 +1029,35 @@ pub fn engine_gain(state: &PlayerState, bit_perfect: bool) -> f32 {
 }
 
 /// What bit-perfect playback needs to know about a library song (rate 0: the engine reads the file).
-/// The id of the playback bar's shuffle button, whose menu holds the shuffle modes and options
-/// (2.6, 1ar; tests find it by it).
-pub fn shuffle_button_id() -> egui::Id {
-    egui::Id::new("shuffle-button")
+/// Settings → Playback's two shuffle rows (2.6.1, the user's choice of 2026-12-07; 2.6.0 had
+/// them in the shuffle button's menu), drawn in the settings grid: which options shuffle keeps
+/// to, the mood, genre, artist or era of the song it starts from (every one ticked holds), and
+/// no repeats within N songs.  The caller applies a change (`Player::set_shuffle_keep()`, ...).
+pub(crate) fn shuffle_setting_rows(ui: &mut Ui, keep: &mut Vec<String>, gap: &mut usize) {
+    let note = tr!("While shuffling, the next songs share every ticked trait with the song the shuffle starts from, and a song played within the last N comes again only when no other is left.");
+    ui.label(tr!("Shuffle: keep to the same")).on_hover_text(note);
+    ui.horizontal(|ui| {
+        for k in realhires::playqueue::KEEP_OPTIONS {
+            let mut on = keep.iter().any(|x| x == k);
+            if ui.checkbox(&mut on, i18n::tr(realhires::playqueue::keep_label(k))).changed() {
+                keep.retain(|x| x != k);
+                if on {
+                    keep.push(k.to_string());
+                }
+            }
+        }
+    });
+    ui.end_row();
+    ui.label(tr!("Shuffle: no repeats within")).on_hover_text(note);
+    ui.horizontal(|ui| {
+        for n in realhires::playqueue::GAP_CHOICES {
+            let text = if n == 0 { tr!("Off").to_string() } else { plural(n, "song") };
+            if ui.radio(*gap == n, text).clicked() {
+                *gap = n;
+            }
+        }
+    });
+    ui.end_row();
 }
 
 pub fn song_of(t: Option<&Track>) -> realhires::bitperfect::Song {
@@ -1680,33 +1705,6 @@ impl Player {
         }
         self.update_next();
         self.state_dirty = true;
-    }
-
-    /// 2.6 (1ar): the shuffle menu's options under its modes: keep to the same mood, genre,
-    /// artist or era as the song shuffle starts from (every one ticked holds), and no
-    /// repeats within N songs.  The menu stays open while they are ticked.
-    fn shuffle_options_ui(&mut self, ui: &mut Ui) {
-        ui.separator();
-        ui.label(RichText::new(tr!("Keep to the same")).strong());
-        for k in realhires::playqueue::KEEP_OPTIONS {
-            let mut on = self.state.shuffle_keep.iter().any(|x| x == k);
-            if ui.checkbox(&mut on, i18n::tr(realhires::playqueue::keep_label(k))).changed() {
-                self.set_shuffle_keep(k, on);
-            }
-        }
-        ui.separator();
-        ui.label(RichText::new(tr!("No repeats within")).strong());
-        for n in realhires::playqueue::GAP_CHOICES {
-            let text = if n == 0 { tr!("Off").to_string() } else { plural(n, "song") };
-            if ui.radio(self.state.shuffle_gap == n, text).clicked() {
-                self.set_shuffle_gap(n);
-            }
-        }
-        ui.scope(|ui| {
-            ui.set_max_width(250.0);
-            let note = tr!("While shuffling, the next songs share every ticked trait with the song the shuffle starts from, and a song played within the last N comes again only when no other is left.");
-            ui.add(egui::Label::new(RichText::new(note).small().color(ui.visuals().weak_text_color())).wrap());
-        });
     }
 
     /// The moods as shown, for shuffle's Mood option (2.6, 1ar).
@@ -3177,17 +3175,9 @@ impl Player {
             ui.spacing_mut().item_spacing.x = 6.0;
             // left: transport
             let shuffle_on = self.state.shuffle != "off";
-            let mut tip = tr!("Shuffle: {mode}", mode = i18n::tr(shuffle_label(&self.state.shuffle)));
-            // 2.6 (1ar): what it keeps to, and no repeats within N songs
-            if shuffle_on && !self.state.shuffle_keep.is_empty() {
-                let what: Vec<&str> = self.state.shuffle_keep.iter().map(|k| i18n::tr(realhires::playqueue::keep_label(k))).collect();
-                tip = format!("{tip}\n{}", tr!("Keeps to the same: {what}", what = what.join(", ")));
-            }
-            if shuffle_on && self.state.shuffle_gap > 0 {
-                tip = format!("{tip}\n{}", tr!("No repeats within {n} songs", n = self.state.shuffle_gap));
-            }
-            let r = icons::button_with_id(ui, shuffle_button_id(), Icon::Shuffle, 30.0, shuffle_on, true, &tip);
-            egui::Popup::menu(&r).close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside).show(|ui| {
+            let tip = tr!("Shuffle: {mode}", mode = i18n::tr(shuffle_label(&self.state.shuffle)));
+            let r = icons::button(ui, Icon::Shuffle, 30.0, shuffle_on, true, &tip);
+            egui::Popup::menu(&r).show(|ui| {
                 ui.label(RichText::new(tr!("Shuffle")).strong());
                 for m in SHUFFLE_MODES {
                     if ui.radio(self.state.shuffle == m, i18n::tr(shuffle_label(m))).clicked() {
@@ -3195,7 +3185,6 @@ impl Player {
                         ui.close();
                     }
                 }
-                self.shuffle_options_ui(ui);
             });
             if icons::button(ui, Icon::Previous, 34.0, false, has, tr!("Previous")).clicked() {
                 self.previous();

@@ -2149,12 +2149,10 @@
   "Press Select or {mod}-click albums to merge or rename them": "「選択」を押すか{mod}+クリックでアルバムを選ぶと、統合したり名前を変更したりできます",
   "Drag an album onto another to merge them.": "アルバムを別のアルバムにドラッグすると統合できます。",
   "Number the discs 1, 2, … in the albums' order (their track numbers clash)": "アルバムの順にディスク番号を1、2…と付け直す（トラック番号が重なっています）",
-  "Keep to the same": "同じにする項目",
   "Era (decade)": "年代",
-  "No repeats within": "繰り返さない間隔",
   "While shuffling, the next songs share every ticked trait with the song the shuffle starts from, and a song played within the last N comes again only when no other is left.": "シャッフル中は、チェックした項目がすべてシャッフルを始めた曲と同じ曲だけが続きます。また、直近N曲以内に再生した曲は、ほかの曲がなくなるまで流れません。",
-  "Keeps to the same: {what}": "同じにする項目：{what}",
-  "No repeats within {n} songs": "{n}曲以内は繰り返さない"
+  "Shuffle: keep to the same": "シャッフル：同じにする項目",
+  "Shuffle: no repeats within": "シャッフル：繰り返さない間隔"
  },
  "patterns": {
   "How many files are analysed at the same time. 0 uses one job per CPU core ({n} on this computer), which is the fastest setting: more jobs than cores do not scan faster, they only use more memory. Up to 512 are allowed. (Python on Windows limits one process pool to 61 workers; Real-Hi-Res uses several pools to go beyond that.)": "同時に解析するファイルの数です。0はCPUコア1つにつき1ジョブ（このコンピュータでは{n}）で、最も速い設定です。コアより多いジョブにしても速くはならず、メモリを多く使うだけです。最大512まで設定できます。（WindowsのPythonは1つのプロセスプールを61ワーカーに制限しますが、Real-Hi-Resは複数のプールを使ってそれを超えます。）",

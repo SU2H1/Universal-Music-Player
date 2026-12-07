@@ -2508,13 +2508,22 @@ impl Player {
                     let mut draft = self.settings_draft().clone();
                     let before = draft.clone();
                     let mut error = None;
+                    // 2.6.1 (1ar): shuffle's options are the last rows of Playback (kept in player.json)
+                    let (mut keep, mut gap) = (self.state.shuffle_keep.clone(), self.state.shuffle_gap);
                     egui::Grid::new(("settings-grid", group)).num_columns(2).spacing([16.0, 10.0]).show(ui, |ui| {
                         for info in Settings::field_info().into_iter().filter(|i| i.group == group) {
                             if let Some(e) = crate::dialogs::setting_row(ui, &info, &mut draft, &self.scanner.choices) {
                                 error = Some(e);
                             }
                         }
+                        if group == "Playback" {
+                            crate::player::shuffle_setting_rows(ui, &mut keep, &mut gap);
+                        }
                     });
+                    if keep != self.state.shuffle_keep || gap != self.state.shuffle_gap {
+                        self.state.shuffle_keep = realhires::playqueue::clean_keep(&keep);
+                        self.set_shuffle_gap(gap);
+                    }
                     if let Some(e) = error {
                         ui.label(RichText::new(tr_text(&e)).color(pal.accent));
                     }
@@ -2546,6 +2555,10 @@ impl Player {
                             }
                         }
                         self.settings_changed();
+                        if group == "Playback" && (!self.state.shuffle_keep.is_empty() || self.state.shuffle_gap != 0) {
+                            self.state.shuffle_keep.clear(); // 2.6.1 (1ar): shuffle's options too
+                            self.set_shuffle_gap(0);
+                        }
                     }
                 });
             });
