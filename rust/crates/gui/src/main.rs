@@ -43,6 +43,7 @@ mod moodpages;
 mod musicvideo;
 mod pages;
 mod pagesearch;
+mod pastelyrics;
 mod places;
 mod player;
 mod pointer;
@@ -55,6 +56,8 @@ mod search2ab26;
 mod playorder26;
 #[cfg(test)]
 mod albumlyrics26;
+#[cfg(test)]
+mod propsteps26;
 #[cfg(test)]
 mod loglinks26;
 #[cfg(test)]

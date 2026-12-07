@@ -1995,7 +1995,16 @@
   "LRCLIB has no lyrics for this song (yet).": "LRCLIBにはこの曲の歌詞が（まだ）ありません。",
   "Mark as Instrumental": "インストゥルメンタルとして印を付ける",
   "This song is already marked instrumental.": "この曲にはすでにインストゥルメンタルの印が付いています。",
-  "This song has lyrics, so it was not marked instrumental; its lyrics stay as they are.": "この曲には歌詞があるため、インストゥルメンタルの印は付けませんでした。歌詞はそのまま残ります。"
+  "This song has lyrics, so it was not marked instrumental; its lyrics stay as they are.": "この曲には歌詞があるため、インストゥルメンタルの印は付けませんでした。歌詞はそのまま残ります。",
+  "This song has changes that are not saved.": "この曲には保存されていない変更があります。",
+  "Save and Go On": "保存して次へ",
+  "Discard Changes": "変更を破棄",
+  "Stay Here": "このまま",
+  "Paste Lyrics…": "歌詞を貼り付け…",
+  "Paste Lyrics": "歌詞を貼り付け",
+  "Paste or type the lyrics. Lines with time stamps such as [01:23.45] are saved as synced lyrics, any other text as plain lyrics.": "歌詞を貼り付けるか入力してください。[01:23.45]のようなタイムスタンプ付きの行は同期歌詞として、それ以外のテキストは通常の歌詞として保存されます。",
+  "There are no lyrics to save.": "保存する歌詞がありません。",
+  "The lyrics could not be saved: {error}": "歌詞を保存できませんでした：{error}"
  },
  "patterns": {
   "How many files are analysed at the same time. 0 uses one job per CPU core ({n} on this computer), which is the fastest setting: more jobs than cores do not scan faster, they only use more memory. Up to 512 are allowed. (Python on Windows limits one process pool to 61 workers; Real-Hi-Res uses several pools to go beyond that.)": "同時に解析するファイルの数です。0はCPUコア1つにつき1ジョブ（このコンピュータでは{n}）で、最も速い設定です。コアより多いジョブにしても速くはならず、メモリを多く使うだけです。最大512まで設定できます。（WindowsのPythonは1つのプロセスプールを61ワーカーに制限しますが、Real-Hi-Resは複数のプールを使ってそれを超えます。）",

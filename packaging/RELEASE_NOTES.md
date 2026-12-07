@@ -1,16 +1,12 @@
-## What's new in 2.5.8
+## What's new in 2.6.0
 
-Five more items of the 2.6 to-do list. Your library, likes, playlists, play history, themes, settings and saved results are kept.
+Three more items of the 2.6 to-do list. From this version on, a release that brings new features raises the middle number of the version (2.6.0, 2.7.0, …), and one with only fixes the last one. Your library, likes, playlists, play history, themes, settings and saved results are kept.
 
-**Find lyrics under other names.** When LRCLIB does not find a song because it knows it under another title or artist name (a translated or romanised title, an artist spelt another way), select the song in the **Download synced lyrics** window: under its details, **Search with other names** has its title, artist and album filled in from the tags. Change them and click **Search again** (or press Enter). If LRCLIB has lyrics under exactly those names and the song's length, they are saved at once; otherwise its search results are listed, synced lyrics first, and **Use these lyrics** saves the one you choose. The names you type are only sent to LRCLIB: the song's tags are not changed.
+**Step through songs in Properties.** **Properties…** opened from a song list (an album, a genre, a playlist, search results…) now has **Previous** and **Next** with the song's place in the list ("3 of 12"), so you can go through the songs one by one without closing the window. Songs that have left the library are skipped. When the song has changes that are not saved yet, it asks first: **Save and Go On**, **Discard Changes** or **Stay Here**.
 
-**Albums of several discs on the back of the cover.** When you turn the cover on Now Playing over, an album of several discs now lists one disc at a time, at first the disc of the song playing, with its number next to the album's name. Click the number to choose another disc and see its songs; double-click a song to play it, with the whole album following.
+**Paste or type lyrics.** **Paste Lyrics…** in a song's menu opens a window with the song's lyrics, or an empty one when it has none: paste lyrics from anywhere, type them, or correct the ones it has, and click **Save**. Text with time stamps such as `[01:23.45]` is saved as synced lyrics, any other text as plain lyrics. Lyrics in a file next to the song are written back into that file; a song without one gets them as Settings → Lyrics says. The audio is never changed and no lyrics file is deleted.
 
-**Play plays in order.** The **Play** button of an album, genre, playlist or any other page now plays its songs in their order from the first one and turns shuffle off, so the shuffle button in the bar shows it off. The page's **Shuffle** button still shuffles.
-
-**Lyrics for a whole album.** An album's menu (right-click its cover anywhere, or **…** on its page) has **Get lyrics…**, which downloads synced lyrics for every song of the album; songs that already have lyrics are skipped as usual.
-
-**Mark a song as instrumental.** **Mark as Instrumental** in a song's menu saves LRCGET's instrumental mark for it, so Now Playing keeps its cover in the middle and lyrics downloads leave it alone. A song that already has lyrics is never marked.
+**Artists in Search as tiles.** The Artists found by Search are now tiles as large as the album covers below them, each with up to four of the artist's album covers, the name and its numbers of albums and songs, as on the Artists page. A click opens the artist's page and a right-click gives the artist's menu.
 
 Everything above also has its Japanese texts.
 

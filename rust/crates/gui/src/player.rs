@@ -882,6 +882,8 @@ pub struct Player {
     pub tabs: Vec<realhires::smarttabs::Tab>,
     pub tab_problems: Vec<(String, String)>,
     pub tab_win: Option<crate::tabs::TabWindow>,
+    /// Paste Lyrics… (2.6, 1g)
+    pub paste_win: Option<crate::pastelyrics::PasteLyrics>,
     pub tabs_gen: u64,
     pub tab_hits: crate::tabs::TabHits,
     /// where songs were played (2.4): the place the plays are stored with, and its lookup
@@ -1078,6 +1080,7 @@ impl Player {
             tabs: vec![],
             tab_problems: vec![],
             tab_win: None,
+            paste_win: None,
             tabs_gen: 0,
             tab_hits: Default::default(),
             places: Default::default(),
@@ -2199,6 +2202,12 @@ impl Player {
 
     /// Open the Edit Info window for one song (one at a time).
     pub fn edit_song_info(&mut self, path: &str) {
+        self.edit_song_info_in(path, &[]);
+    }
+
+    /// The Properties window of a song of the list `list` (2.6, 1as: as the list shows the
+    /// songs; with Previous and Next through it).
+    pub fn edit_song_info_in(&mut self, path: &str, list: &[String]) {
         let (heading, sub) = match self.lib.track(path) {
             Some(t) => (
                 t.display_title(),
@@ -2206,7 +2215,25 @@ impl Player {
             ),
             None => (realhires::paths::file_name(path), String::new()),
         };
-        self.edit_info(vec![path.to_string()], heading, sub);
+        if self.edit_info(vec![path.to_string()], heading, sub) && list.len() > 1 {
+            if let Some(e) = self.edit_info.as_mut() {
+                e.set_list(list.to_vec());
+            }
+        }
+    }
+
+    /// Previous or Next in the Properties window (2.6, 1as): the first song from `at` on in
+    /// the direction `dir` that is still in the library (songs that left it are skipped).
+    fn step_target(&self, list: &[String], at: usize, dir: i32) -> Option<String> {
+        let mut i = at as i64;
+        while i >= 0 && (i as usize) < list.len() {
+            let p = &list[i as usize];
+            if self.lib.by_path.contains_key(p) && std::path::Path::new(p).is_file() {
+                return Some(p.clone());
+            }
+            i += dir as i64;
+        }
+        None
     }
 
     /// Open the Edit Info window for every song of an album.
@@ -2220,13 +2247,14 @@ impl Player {
         }
     }
 
-    /// Open the Edit Info window for these songs; while one is open nothing happens.
-    pub fn edit_info(&mut self, paths: Vec<String>, heading: String, subheading: String) {
+    /// Open the Edit Info window for these songs; while one is open nothing happens (false).
+    pub fn edit_info(&mut self, paths: Vec<String>, heading: String, subheading: String) -> bool {
         let paths: Vec<String> = paths.into_iter().filter(|p| std::path::Path::new(p).is_file()).collect();
         if self.edit_info.is_some() || paths.is_empty() {
-            return;
+            return false;
         }
         self.edit_info = Some(crate::editinfo::EditInfo::new(&self.ctx, paths, heading, subheading, false));
+        true
     }
 
     /// Open the Cover window of this song's cover (a click on Now Playing's
@@ -3527,6 +3555,9 @@ impl Player {
         if crate::tabs::tab_window(self, ctx, pal) {
             return; // Esc and Enter belong to the tab window while it is open (2.3)
         }
+        if crate::pastelyrics::paste_window(self, ctx, pal) {
+            return; // Esc belongs to the Paste Lyrics window while it is open (2.6, 1g)
+        }
         // 2.5: the Tag Tools and All Tags windows; Esc and Enter belong to them while they are open
         let tools_open = crate::tagtools::windows(self, ctx, pal);
         if let Some(mut w) = self.edit_info.take() {
@@ -3538,15 +3569,21 @@ impl Player {
             let acquire = std::mem::take(&mut w.acquire).then(|| (w.paths.clone(), w.album, w.heading.clone(), w.subheading.clone()));
             let all_tags = std::mem::take(&mut w.all_tags);
             let tools = (all_tags || std::mem::take(&mut w.tag_tools)).then(|| (w.paths.clone(), w.heading.clone()));
+            // 2.6 (1as): Previous or Next: the song asked for replaces this window
+            let step = w.step_to.take().and_then(|(at, dir)| self.step_target(&w.list, at, dir)).map(|p| (p, w.list.clone()));
             match outcome {
-                crate::editinfo::Outcome::Open => self.edit_info = Some(w),
-                crate::editinfo::Outcome::Closed => {}
+                crate::editinfo::Outcome::Open if step.is_none() => self.edit_info = Some(w),
+                crate::editinfo::Outcome::Open | crate::editinfo::Outcome::Closed => {}
                 crate::editinfo::Outcome::Saved { close } => {
                     self.update_library();
-                    if !close {
+                    if !close && step.is_none() {
                         self.edit_info = Some(w);
                     }
                 }
+            }
+            if let Some((path, list)) = step {
+                self.edit_info = None;
+                self.edit_song_info_in(&path, &list);
             }
             if let Some((paths, album, heading, sub)) = acquire {
                 self.open_musicbrainz(paths, album, heading, sub);

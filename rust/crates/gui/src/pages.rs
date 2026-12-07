@@ -60,6 +60,9 @@ pub(crate) fn pill_button(ui: &mut Ui, pal: &Palette, icon: Option<Icon>, label:
 /// The gap between a pill button's icon (what it draws) and its text.
 const PILL_GAP: f32 = 7.0;
 
+/// The width of the Search page's album jackets and artist tiles (2.6), in points.
+pub const SEARCH_TILE: f32 = 150.0;
+
 /// The one rounded button every page draws (Play, Shuffle, New Playlist…, Select, Done…):
 /// `wide` is the Play/Shuffle size (an 18-pixel icon, at least `PILL_MIN_W` wide), else
 /// a 14-pixel icon and the width of its content.  What is seen, the icon's ink, the gap
@@ -877,6 +880,11 @@ impl Player {
             self.get_lyrics(vec![path.to_string()]);
             ui.close();
         }
+        // 2.6 (1g): paste or type the song's lyrics
+        if ui.button(tr!("Paste Lyrics…")).clicked() {
+            self.paste_lyrics(path);
+            ui.close();
+        }
         // 2.6 (1m): LRCGET's instrumental mark, by hand
         if ui.button(tr!("Mark as Instrumental")).clicked() {
             self.mark_instrumental(path);
@@ -884,7 +892,7 @@ impl Player {
         }
         self.music_video_item(ui, path); // 2.6 (1q): a YouTube search in the browser
         if ui.add_enabled(self.edit_info.is_none(), egui::Button::new(tr!("Properties…"))).clicked() {
-            self.edit_song_info(path);
+            self.edit_song_info_in(path, rows); // 2.6 (1as): Previous and Next through `rows`
             ui.close();
         }
         // song tables select one song at a time, so this is always the right-clicked song
@@ -1636,7 +1644,7 @@ impl Player {
             return;
         }
         if !hits.artists.is_empty() {
-            self.search_links(ui, pal, "artists", &hits.artists);
+            self.search_artists(ui, pal, &hits.artists);
         }
         if !hits.albums.is_empty() {
             ui.label(RichText::new(tr!("Albums")).font(look::title(17.0)).color(pal.text));
@@ -1645,7 +1653,7 @@ impl Player {
                 ui.horizontal(|ui| {
                     ui.spacing_mut().item_spacing.x = 18.0;
                     for a in &hits.albums {
-                        self.album_card(ui, pal, *a, 150.0);
+                        self.album_card(ui, pal, *a, SEARCH_TILE);
                     }
                 });
             });
@@ -1663,9 +1671,33 @@ impl Player {
         }
     }
 
-    /// The Search page's Artists or Genres (2.6, 2): a heading, then in one row each name as
-    /// a button that opens its page, as the Artists and Genres pages' cards do (a right-click
-    /// gives their menu), with its number of songs.
+    /// The Search page's Artists (2.6, issue #13): a tile each in one row, as large as the
+    /// Albums row's jackets and drawn as the Artists page's cards are (`group_card()`: a mosaic
+    /// of up to four of the artist's album covers, since the app has no pictures of artists,
+    /// the name, "N albums · M songs"); a click opens the artist's page, a right-click gives
+    /// the artist's menu.  Each tile is also kept in `search_memo.links`.
+    fn search_artists(&mut self, ui: &mut Ui, pal: &Palette, items: &[usize]) {
+        ui.label(RichText::new(tr!("Artists")).font(look::title(17.0)).color(pal.text));
+        ui.add_space(6.0);
+        self.group_cards.clear();
+        egui::ScrollArea::horizontal().id_salt(("search-groups", "artists")).show(ui, |ui| {
+            ui.horizontal(|ui| {
+                ui.spacing_mut().item_spacing.x = 18.0;
+                for &i in items {
+                    if i < self.lib.groups("artists").len() {
+                        self.group_card(ui, pal, "artists", i, SEARCH_TILE);
+                    }
+                }
+            });
+        });
+        let tiles = std::mem::take(&mut self.group_cards);
+        self.search_memo.links.extend(tiles.into_iter().map(|(name, rect, _)| ("artists", name, rect)));
+        ui.add_space(14.0);
+    }
+
+    /// The Search page's Genres (2.6, 2): a heading, then in one row each name as a button
+    /// that opens its page, as the Genres page's cards do (a right-click gives their menu),
+    /// with its number of songs.
     fn search_links(&mut self, ui: &mut Ui, pal: &Palette, kind: &'static str, items: &[usize]) {
         let heading = if kind == "genres" { tr!("Genres") } else { tr!("Artists") };
         ui.label(RichText::new(heading).font(look::title(17.0)).color(pal.text));

@@ -2,6 +2,8 @@
 //! window like the CI runners' screens: Get lyrics… in an album's menu (its card's right
 //! click and the album page's "…") opens Download synced lyrics for every song of the album.
 //! 2.6 item 1m: Mark as Instrumental in a song's menu saves LRCGET's mark, never over lyrics.
+//! 2.6 item 1g: Paste Lyrics… in a song's menu: the song's lyrics pasted or typed (starting
+//! as the lyrics it has), saved as synced or plain lyrics, back into their own file.
 
 use egui::{pos2, vec2, Event, PointerButton, Pos2, Rect};
 use realhires::settings::Settings;
@@ -234,6 +236,86 @@ fn instrumental_26_mark_a_song_by_hand() {
     // Japanese
     i18n::set_thread_language("日本語");
     assert_eq!(tr!("Mark as Instrumental"), "インストゥルメンタルとして印を付ける");
+    i18n::set_thread_language("en");
+    drop(p);
+    let _ = std::fs::remove_dir_all(&tmp);
+}
+
+/// Clicks the window's button `label` (the last text drawn with it).
+fn button_in_window(ctx: &egui::Context, p: &mut Player, label: &str) {
+    let texts = settle(ctx, p);
+    let at = texts.iter().rev().find(|(t, _)| t == label).map(|(_, r)| r.center());
+    click(ctx, p, at.unwrap_or_else(|| panic!("no {label}: {:?}", texts.iter().map(|t| &t.0).collect::<Vec<_>>())));
+}
+
+#[test]
+fn paste_26_lyrics_pasted_or_typed() {
+    let _env = crate::TEST_ENV.lock().unwrap_or_else(|e| e.into_inner());
+    i18n::set_thread_language("en");
+    let tmp = std::env::temp_dir().join(format!("rhr-paste26-{}", std::process::id()));
+    isolate(&tmp);
+    let music = tmp.join("Music");
+    let songs: Vec<String> = TITLES.iter().enumerate().map(|(n, t)| song(&music, n, t)).collect();
+    let txt = realhires::lyrics::sidecar(&songs[1], ".txt");
+    std::fs::write(&txt, "Words of the second song\n").unwrap();
+    let mut cfg = Settings::default();
+    cfg.library_folders = vec![music.to_string_lossy().into_owned()];
+    cfg.analyse_moods = false;
+    realhires::settings::save(&cfg, None).unwrap();
+    let ctx = egui::Context::default();
+    let mut p = Player::new(&ctx, cfg, vec![]);
+    let t0 = Instant::now();
+    while !(p.lib.tracks.len() == songs.len() && !p.library_updating()) {
+        assert!(t0.elapsed() < Duration::from_secs(90), "timed out waiting for the library");
+        run(&ctx, &mut p, vec![]);
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    let key = p.lib.albums.iter().find(|a| a.title == "In Order").map(|a| a.key.clone()).unwrap();
+    p.go(Page::Album(key));
+    // a song without lyrics: an empty window; synced text is saved as an .lrc
+    song_menu_item(&ctx, &mut p, "First", "Paste Lyrics…");
+    let w = p.paste_win.as_ref().expect("the Paste Lyrics window");
+    assert_eq!((w.path.as_str(), w.text.as_str()), (songs[0].as_str(), ""));
+    let texts = settle(&ctx, &mut p);
+    let screen = Rect::from_min_size(pos2(0.0, 0.0), vec2(W, H));
+    let save = texts.iter().rev().find(|(t, _)| t == "Save").map(|(_, r)| *r).expect("Save");
+    assert!(screen.contains_rect(save), "the window fits the screen");
+    let gen = p.scanner.lyrics_gen;
+    p.paste_win.as_mut().unwrap().text = "[00:01.00] Hello there\n[00:03.50] Goodbye now\n".into();
+    button_in_window(&ctx, &mut p, "Save");
+    assert!(p.paste_win.is_none(), "closed after saving");
+    assert!(p.scanner.lyrics_gen > gen, "the lyrics are read again");
+    let lrc = realhires::lyrics::sidecar(&songs[0], ".lrc");
+    assert_eq!(std::fs::read_to_string(&lrc).unwrap(), "[00:01.00] Hello there\n[00:03.50] Goodbye now\n");
+    // opened again it starts with those lyrics; plain words go back into the same file
+    song_menu_item(&ctx, &mut p, "First", "Paste Lyrics…");
+    assert!(p.paste_win.as_ref().unwrap().text.contains("[00:01.00] Hello there"));
+    p.paste_win.as_mut().unwrap().text = "Just plain words".into();
+    button_in_window(&ctx, &mut p, "Save");
+    assert_eq!(std::fs::read_to_string(&lrc).unwrap(), "Just plain words\n");
+    assert!(!std::path::Path::new(&realhires::lyrics::sidecar(&songs[0], ".txt")).exists(), "no second file");
+    // a song with a .txt: it starts with them; synced text is written into it, read as synced
+    song_menu_item(&ctx, &mut p, "Second", "Paste Lyrics…");
+    assert_eq!(p.paste_win.as_ref().unwrap().text.trim(), "Words of the second song");
+    p.paste_win.as_mut().unwrap().text = "[00:02.00] Second, now in time".into();
+    button_in_window(&ctx, &mut p, "Save");
+    assert_eq!(std::fs::read_to_string(&txt).unwrap(), "[00:02.00] Second, now in time\n");
+    assert_eq!(realhires::lyrics::read_lyrics_file(&songs[1]).map(|x| x.0), Some(realhires::lyrics::Status::Synced));
+    // Cancel keeps everything as it was
+    song_menu_item(&ctx, &mut p, "Second", "Paste Lyrics…");
+    p.paste_win.as_mut().unwrap().text = "Something else".into();
+    button_in_window(&ctx, &mut p, "Cancel");
+    assert!(p.paste_win.is_none());
+    assert_eq!(std::fs::read_to_string(&txt).unwrap(), "[00:02.00] Second, now in time\n");
+    // a song with plain words typed: a .txt (Settings → Lyrics' default), never an empty save
+    song_menu_item(&ctx, &mut p, "Third", "Paste Lyrics…");
+    button_in_window(&ctx, &mut p, "Save");
+    assert!(p.paste_win.is_some(), "Save does nothing without text");
+    p.paste_win.as_mut().unwrap().text = "Third words".into();
+    button_in_window(&ctx, &mut p, "Save");
+    assert_eq!(std::fs::read_to_string(realhires::lyrics::sidecar(&songs[2], ".txt")).unwrap(), "Third words\n");
+    i18n::set_thread_language("日本語");
+    assert_eq!(tr!("Paste Lyrics…"), "歌詞を貼り付け…");
     i18n::set_thread_language("en");
     drop(p);
     let _ = std::fs::remove_dir_all(&tmp);

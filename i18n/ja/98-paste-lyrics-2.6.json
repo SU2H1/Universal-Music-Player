@@ -1,0 +1,9 @@
+{
+  "strings": {
+    "Paste Lyrics…": "歌詞を貼り付け…",
+    "Paste Lyrics": "歌詞を貼り付け",
+    "Paste or type the lyrics. Lines with time stamps such as [01:23.45] are saved as synced lyrics, any other text as plain lyrics.": "歌詞を貼り付けるか入力してください。[01:23.45]のようなタイムスタンプ付きの行は同期歌詞として、それ以外のテキストは通常の歌詞として保存されます。",
+    "There are no lyrics to save.": "保存する歌詞がありません。",
+    "The lyrics could not be saved: {error}": "歌詞を保存できませんでした：{error}"
+  }
+}

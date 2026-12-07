@@ -15,6 +15,12 @@
 //! first new text copied is put into that field (`tagedit::clipboard_value()`),
 //! which flashes in the accent colour.
 //!
+//! 2.6 (1as): opened for a song of a list (`EditInfo::set_list()`), the window has Previous
+//! and Next with the song's place ("3 of 12"); the player opens the song asked for in its
+//! place (`step_to`), skipping songs that left the library.  With unsaved changes they ask
+//! first: Save and Go On (steps once the save has finished cleanly), Discard Changes, or
+//! Stay Here.
+//!
 //! 2.5: the title bar's X does what Cancel does (Close once saving has finished,
 //! nothing while a save runs, as the window's buttons then); the rename window's X
 //! closes it once its files are written.  While the clipboard is watched, the note
@@ -88,8 +94,23 @@ pub struct EditInfo {
     pub search_rects: Vec<egui::Rect>,
     /// where the X of the clipboard-watch note was drawn last (2.5; None without a watch)
     pub watch_x: Option<egui::Rect>,
+    /// 2.6 (1as): the songs of the list Properties was opened from, and this song's place
+    pub list: Vec<String>,
+    pub at: usize,
+    /// the place in `list` and the direction Previous (-1) or Next (1) asked for: the player
+    /// opens the next song from there that is still in the library, in place of this window
+    pub step_to: Option<(usize, i32)>,
+    /// Previous or Next asked while there are unsaved changes: the question is shown
+    ask_step: Option<i32>,
+    /// Save and Go On started a save: step once it has finished cleanly
+    step_after_save: Option<i32>,
+    /// where Previous and Next were drawn last (the tests click them)
+    pub step_rects: [Option<egui::Rect>; 2],
     ctx: egui::Context,
 }
+
+/// The question of Previous and Next while the song has unsaved changes (2.6, 1as).
+pub const UNSAVED: &str = n_!("This song has changes that are not saved.");
 
 /// While a Search button watches the clipboard (translated where it is shown).
 pub const WATCHING: &str = n_!("Copy the answer in your browser and it will be filled in here.");
@@ -141,7 +162,39 @@ impl EditInfo {
             filled: None,
             search_rects: vec![egui::Rect::NOTHING; FIELDS.len()],
             watch_x: None,
+            list: vec![],
+            at: 0,
+            step_to: None,
+            ask_step: None,
+            step_after_save: None,
+            step_rects: [None, None],
             ctx: ctx.clone(),
+        }
+    }
+
+    /// 2.6 (1as): the window of one song of `list` (as shown where it was opened) gets
+    /// Previous and Next.
+    pub fn set_list(&mut self, list: Vec<String>) {
+        if let Some(at) = list.iter().position(|p| self.paths.len() == 1 && *p == self.paths[0]) {
+            self.at = at;
+            self.list = list;
+        }
+    }
+
+    /// Whether there is a song before (-1) or after (1) this one in the list.
+    pub fn can_step(&self, dir: i32) -> bool {
+        self.list.len() > 1 && if dir < 0 { self.at > 0 } else { self.at + 1 < self.list.len() }
+    }
+
+    /// Previous or Next: at once without unsaved changes, else the question first.
+    pub fn step(&mut self, dir: i32) {
+        if !self.editing() || !self.can_step(dir) {
+            return;
+        }
+        if self.changes().is_empty() {
+            self.step_to = Some(((self.at as i64 + dir as i64) as usize, dir));
+        } else {
+            self.ask_step = Some(dir);
         }
     }
 
@@ -341,6 +394,14 @@ impl EditInfo {
     pub fn show(&mut self, ctx: &egui::Context, pal: &Palette, cfg: &Settings, keys: bool) -> Outcome {
         let saved = self.poll();
         self.tick();
+        // 2.6 (1as): Save and Go On: the next song once the save has finished cleanly
+        if let Some(dir) = self.step_after_save.take() {
+            match saved {
+                Some(true) => self.step_to = Some(((self.at as i64 + dir as i64) as usize, dir)),
+                Some(false) => {}
+                None => self.step_after_save = Some(dir),
+            }
+        }
         let mut result = match saved {
             Some(close) => Outcome::Saved { close },
             None => Outcome::Open,
@@ -462,7 +523,51 @@ impl EditInfo {
                     // `tagedit::check_changes()`'s English message, translated when shown
                     ui.label(RichText::new(tr_text(&self.error)).color(egui::Color32::from_rgb(0xe0, 0x30, 0x30)));
                 }
+                // 2.6 (1as): Previous or Next with unsaved changes asks first
+                if let Some(dir) = self.ask_step.filter(|_| editing) {
+                    ui.add_space(6.0);
+                    ui.label(RichText::new(i18n::tr(UNSAVED)).color(pal.text));
+                    ui.horizontal(|ui| {
+                        if ui.button(RichText::new(tr!("Save and Go On")).strong()).clicked() {
+                            self.ask_step = None;
+                            if !self.save(ctx, cfg) {
+                                self.step_to = Some(((self.at as i64 + dir as i64) as usize, dir));
+                            } else if self.saving() {
+                                self.step_after_save = Some(dir);
+                            }
+                        }
+                        if ui.button(tr!("Discard Changes")).clicked() {
+                            self.ask_step = None;
+                            self.step_to = Some(((self.at as i64 + dir as i64) as usize, dir));
+                        }
+                        if ui.button(tr!("Stay Here")).clicked() {
+                            self.ask_step = None;
+                        }
+                    });
+                }
                 ui.add_space(8.0);
+                // 2.6 (1as): Previous and Next through the list the window was opened from
+                self.step_rects = [None, None];
+                if self.list.len() > 1 {
+                    let mut asked = None;
+                    ui.horizontal(|ui| {
+                        let prev = ui.add_enabled(editing && self.can_step(-1), egui::Button::new(tr!("Previous")));
+                        let place = tr!("{n} of {total}", n = self.at + 1, total = self.list.len());
+                        ui.label(RichText::new(place).color(pal.secondary));
+                        let next = ui.add_enabled(editing && self.can_step(1), egui::Button::new(tr!("Next")));
+                        self.step_rects = [Some(prev.rect), Some(next.rect)];
+                        if prev.clicked() {
+                            asked = Some(-1);
+                        }
+                        if next.clicked() {
+                            asked = Some(1);
+                        }
+                    });
+                    if let Some(dir) = asked {
+                        self.step(dir);
+                    }
+                    ui.add_space(4.0);
+                }
                 ui.horizontal(|ui| {
                     let saving = self.saving();
                     // 2.3: the MusicBrainz window for the same songs, at the bottom left
