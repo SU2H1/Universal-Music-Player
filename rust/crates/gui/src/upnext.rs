@@ -9,6 +9,13 @@
 //! caller applies the returned action with `Player::jump_up_next()`,
 //! `move_in_up_next()` or `remove_from_up_next()`, which set the gapless follower
 //! again, or `watch_music_video()`.
+//!
+//! 2.6 (1k): a click chooses a row (Ctrl/Cmd-click adds or takes one away, Shift-click
+//! chooses the rows from the last one clicked), the chosen rows are drawn in the selection
+//! colour, and the Delete key (or a right click → Remove N Songs from Up Next) takes all of
+//! them out.  The choice is kept in the context's data per list (`Chosen`) and forgotten
+//! when the number of rows changes; a click in one list forgets the other's, and the caller
+//! forgets the song tables' choice (`UpNextAction::Chose`).
 
 use egui::{pos2, vec2, CornerRadius, Painter, Rect, Sense, Stroke, Ui};
 use realhires::tr;
@@ -22,7 +29,7 @@ pub const DRAG_START: f32 = 5.0;
 const EDGE: f32 = 18.0;
 
 /// What the user did with a row (an index into the rows shown).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum UpNextAction {
     /// double-click: play it now
     Jump(usize),
@@ -32,6 +39,38 @@ pub enum UpNextAction {
     Remove(usize),
     /// right click → Watch Music Video (2.6, 1q)
     WatchVideo(usize),
+    /// 2.6 (1k): the Delete key, or right click → Remove N Songs from Up Next: these rows
+    RemoveMany(Vec<usize>),
+    /// 2.6 (1k): a row was clicked (chosen): the song tables' choice is forgotten
+    Chose,
+}
+
+/// 2.6 (1k): the rows chosen in a list, for the number of rows it had then.
+#[derive(Clone, Default)]
+struct Chosen {
+    count: usize,
+    rows: Vec<usize>,
+    anchor: Option<usize>,
+}
+
+const LISTS: [&str; 2] = ["panel", "now-playing"];
+
+fn chosen_id(list: &str) -> egui::Id {
+    egui::Id::unique(("up-next-chosen", list))
+}
+
+/// The rows chosen in the list `list` (2.6, 1k), in order.
+pub fn chosen(ctx: &egui::Context, list: &str) -> Vec<usize> {
+    ctx.data(|d| d.get_temp::<Chosen>(chosen_id(list))).map(|c| c.rows).unwrap_or_default()
+}
+
+/// Forget the rows chosen in both lists (a click in a song table).
+pub fn clear_chosen(ctx: &egui::Context) {
+    ctx.data_mut(|d| {
+        for l in LISTS {
+            d.remove::<Chosen>(chosen_id(l));
+        }
+    });
 }
 
 /// The id of row `i` of the list `list` ("panel" or "now-playing"; the tests find the rows by it).
@@ -87,6 +126,11 @@ pub fn rows(
     });
     let mut rects: Vec<Rect> = Vec::with_capacity(count);
     let mut action = None;
+    // 2.6 (1k): the rows chosen, while the list keeps its number of rows
+    let mut chosen: Chosen = ui.data(|d| d.get_temp::<Chosen>(chosen_id(list))).filter(|c| c.count == count).unwrap_or_default();
+    chosen.count = count;
+    let mut clicked_row = false;
+    let (cmd, shift) = ui.input(|i| (i.modifiers.command, i.modifiers.shift));
     for i in 0..count {
         let (_, rect) = ui.allocate_space(vec2((ui.available_width() - trim).max(1.0), row_h));
         let resp = ui.interact(rect, row_id(list, i), Sense::click_and_drag());
@@ -101,7 +145,9 @@ pub fn rows(
         }
         // the pointer anywhere on the row, its × too (which then takes the hover from the row)
         let under = dragging.is_none() && ui.rect_contains_pointer(rect);
-        if dragging == Some(i) || under {
+        if chosen.rows.contains(&i) {
+            ui.painter().rect_filled(rect, CornerRadius::same(6), pal.selection);
+        } else if dragging == Some(i) || under {
             ui.painter().rect_filled(rect, CornerRadius::same(6), pal.row_hover);
         }
         paint(&ui.painter_at(rect), rect, i);
@@ -124,8 +170,47 @@ pub fn rows(
         }
         if resp.double_clicked() && dragging.is_none() {
             action = Some(UpNextAction::Jump(i));
+        } else if resp.clicked() && dragging.is_none() && action.is_none() {
+            // 2.6 (1k): choose the row; Ctrl/Cmd adds or takes it away, Shift the rows from the anchor
+            if shift {
+                let a = chosen.anchor.filter(|a| *a < count).unwrap_or(i);
+                if !cmd {
+                    chosen.rows.clear();
+                }
+                for k in a.min(i)..=a.max(i) {
+                    if !chosen.rows.contains(&k) {
+                        chosen.rows.push(k);
+                    }
+                }
+            } else if cmd {
+                if let Some(at) = chosen.rows.iter().position(|r| *r == i) {
+                    chosen.rows.remove(at);
+                } else {
+                    chosen.rows.push(i);
+                }
+                chosen.anchor = Some(i);
+            } else {
+                chosen.rows = vec![i];
+                chosen.anchor = Some(i);
+            }
+            chosen.rows.sort_unstable();
+            clicked_row = true;
         }
+        if resp.secondary_clicked() && !chosen.rows.contains(&i) {
+            // a right click on another row chooses it alone (its menu is for it)
+            chosen.rows = vec![i];
+            chosen.anchor = Some(i);
+            clicked_row = true;
+        }
+        let many: Vec<usize> = if chosen.rows.len() > 1 && chosen.rows.contains(&i) { chosen.rows.clone() } else { vec![] };
         resp.context_menu(|ui| {
+            if !many.is_empty() {
+                if ui.button(tr!("Remove {n} Songs from Up Next", n = many.len())).clicked() {
+                    action = Some(UpNextAction::RemoveMany(many.clone()));
+                    ui.close();
+                }
+                return;
+            }
             if ui.button(tr!("Remove from Up Next")).clicked() {
                 action = Some(UpNextAction::Remove(i));
                 ui.close();
@@ -166,12 +251,27 @@ pub fn rows(
     } else {
         dragging = None;
     }
+    // 2.6 (1k): the Delete key (on macOS also Backspace) takes the chosen rows out
+    let delete = ui.input(|i| i.key_pressed(egui::Key::Delete) || (cfg!(target_os = "macos") && i.key_pressed(egui::Key::Backspace)));
+    if delete && action.is_none() && !chosen.rows.is_empty() && !ui.ctx().egui_wants_keyboard_input() {
+        action = Some(UpNextAction::RemoveMany(chosen.rows.clone()));
+    }
+    if matches!(action, Some(UpNextAction::Move(..) | UpNextAction::Remove(_) | UpNextAction::RemoveMany(_) | UpNextAction::Jump(_))) {
+        chosen = Chosen::default(); // the rows move: nothing stays chosen
+    }
+    if clicked_row {
+        clear_chosen(ui.ctx()); // the other list's choice
+        if action.is_none() {
+            action = Some(UpNextAction::Chose);
+        }
+    }
     ui.data_mut(|d| {
         if let Some(i) = dragging {
             d.insert_temp(key, i);
         } else {
             d.remove::<usize>(key);
         }
+        d.insert_temp(chosen_id(list), chosen);
     });
     action
 }

@@ -5,7 +5,8 @@
 //! accents and punctuation ignored) and shows the artists, albums and genres whose names
 //! match, each opening its page, above one list of the songs whose title, artist, album,
 //! album artist, genre or composer match ("feat." in a title included).  The results are
-//! worked out once per words and library, not in every frame.
+//! worked out once per words and library, not in every frame.  The artists are tiles as
+//! large as the album jackets (issue #13, 2.6.0).
 
 use egui::{pos2, vec2, Event, PointerButton, Pos2, Rect};
 use realhires::settings::Settings;
@@ -167,6 +168,15 @@ fn search_26_finds_artists_albums_genres_and_featured_songs() {
     let t = search(&ctx, &mut p, "weeknd");
     assert!(link_names(&p, "artists").contains(&"The Weeknd".to_string()), "{:?}", p.search_memo.links);
     assert!(link_names(&p, "genres").is_empty(), "{:?}", p.search_memo.links);
+    // the artist is a tile as large as the album jackets, with its album and song counts under
+    // the covers, as on the Artists page (issue #13: it was a button with the name)
+    let tile = links(&p, "artists").into_iter().find(|l| l.0 == "The Weeknd").expect("The Weeknd").1;
+    let jacket = crate::pages::SEARCH_TILE;
+    assert!((tile.width() - jacket).abs() < 0.5 && tile.height() > jacket + 30.0, "{tile:?}");
+    let counts = t.iter().find(|(s, r)| s.contains("album") && s.contains("song") && tile.contains(r.center()));
+    assert!(counts.is_some(), "{tile:?} {:?}", names(&t));
+    let album_tile = t.iter().find(|(s, _)| s == "After Hours").expect("the album").1;
+    assert!(album_tile.top() > tile.bottom(), "the Albums row is below the artists: {tile:?} {album_tile:?}");
     // (the sidebar has "Artists", "Albums" and "Genres" too: the rows are checked by their links)
     assert!(has(&t, "The Weeknd") && has(&t, "After Hours"), "{:?}", names(&t));
     let mut want = vec![blinding.clone(), starboy.clone()];

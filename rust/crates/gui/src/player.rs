@@ -196,6 +196,36 @@ pub fn rename_texts(kind: &str) -> RenameTexts {
             ask: n_!("Rename the composer “{name}” to “{new}”? The composer of {n} changes."),
             same: n_!("Every song already has the composer “{new}”: nothing to change."),
         },
+        // 2.6 (1o): artists, album artists and albums (`renaming.rs`)
+        "artists" => RenameTexts {
+            menu: n_!("Rename artist…"),
+            title: n_!("Rename artist"),
+            prompt_unknown: n_!("Give the songs without an artist this artist:"),
+            prompt: n_!("New name of the artist “{name}”:"),
+            ask_unknown: n_!("Give {n} without an artist the artist “{new}”?"),
+            ask: n_!("Rename the artist “{name}” to “{new}”? Where the artist or album artist of {n} names it, it becomes “{new}”."),
+            same: n_!("Every song already has the artist “{new}”: nothing to change."),
+        },
+        "album_artists" => RenameTexts {
+            menu: n_!("Rename album artist…"),
+            title: n_!("Rename album artist"),
+            prompt_unknown: n_!("Give the songs without an artist this artist:"),
+            prompt: n_!("New name of the album artist “{name}”:"),
+            ask_unknown: n_!("Give {n} without an artist the artist “{new}”?"),
+            ask: n_!(
+                "Rename the album artist “{name}” to “{new}”? Where the artist or album artist of {n} names it, it becomes “{new}”."
+            ),
+            same: n_!("Every song already has the artist “{new}”: nothing to change."),
+        },
+        "albums" => RenameTexts {
+            menu: n_!("Rename Album…"),
+            title: n_!("Rename album"),
+            prompt_unknown: n_!("New name of the album “{name}”:"),
+            prompt: n_!("New name of the album “{name}”:"),
+            ask_unknown: n_!("Rename the album “{name}” to “{new}”? The album of {n} changes."),
+            ask: n_!("Rename the album “{name}” to “{new}”? The album of {n} changes."),
+            same: n_!("Every song already has the album “{new}”: nothing to change."),
+        },
         _ => RenameTexts {
             menu: n_!("Rename year…"),
             title: n_!("Rename year"),
@@ -275,6 +305,20 @@ pub enum ConfirmAction {
     /// paths, the new name, the groups it came from)
     /// `values`: for genres, each song's new genre field (2.6, 1d)
     RetagGroup { title: String, text: String, kind: &'static str, paths: Vec<String>, values: Vec<String>, name: String, from: Vec<String> },
+    /// 2.6 (1o, `renaming.rs`): artists, album artists or albums renamed or merged, each song
+    /// with its own changes; `from` the names (album keys) they came from, `follow` the name
+    /// (album key) their page moves to; `renumbered`, when the merged albums' track numbers
+    /// clash: the checkbox (ticked) and the changes with the discs numbered on
+    RetagItems {
+        title: String,
+        text: String,
+        kind: &'static str,
+        from: Vec<String>,
+        name: String,
+        follow: String,
+        items: Vec<(String, Vec<(String, String)>)>,
+        renumbered: Option<(bool, Vec<(String, Vec<(String, String)>)>)>,
+    },
     /// 2.6 (1ab): Delete Song… / Delete Album…: move these songs to the Recycle Bin or Trash
     /// (the question's title and text, made by `delete::question()`), or, while the
     /// question's checkbox `permanent` is ticked, delete them for good (`permanent_text` is
@@ -593,6 +637,32 @@ impl SongCol {
         })
     }
 
+    /// The column's name in player.json (`from_name()` the other way; "played" for Recently
+    /// Played's column, which is not one of `playerstate::SONG_COLUMNS`).
+    pub fn name(self) -> &'static str {
+        match self {
+            SongCol::Num => "num",
+            SongCol::Title => "title",
+            SongCol::Artist => "artist",
+            SongCol::Album => "album",
+            SongCol::AlbumArtist => "album_artist",
+            SongCol::Composer => "composer",
+            SongCol::Genre => "genre",
+            SongCol::Year => "year",
+            SongCol::Disc => "disc",
+            SongCol::Time => "time",
+            SongCol::Quality => "quality",
+            SongCol::Format => "format",
+            SongCol::BitRate => "bit_rate",
+            SongCol::Bpm => "bpm",
+            SongCol::Mood => "mood",
+            SongCol::Added => "added",
+            SongCol::File => "file",
+            SongCol::Like => "like",
+            SongCol::Played => "played",
+        }
+    }
+
     /// (heading, menu label, width weight, right-aligned); the texts are English,
     /// shown with `i18n::tr()`
     pub fn info(self) -> (&'static str, &'static str, f32, bool) {
@@ -795,6 +865,11 @@ pub struct Player {
     applied_language: String,
     pub font_used: String,
     pub selected_song: Option<String>,
+    /// 2.6 (1k, `songselect.rs`): the songs chosen in the song list shown (Ctrl/Cmd-click,
+    /// Shift-click, Ctrl/Cmd+A); empty when only `selected_song` is
+    pub selected_songs: HashSet<String>,
+    /// 2.6 (1k): where a Shift-click's range starts
+    pub song_anchor: Option<String>,
     /// "Check new songs when the app starts": scan once the library is read
     check_after_update: bool,
     /// An update was asked for while one was running: run it again when that one ends
@@ -877,11 +952,19 @@ pub struct Player {
     /// 2.4: the subfolders (path, name, songs) the next song table shows above its songs,
     /// in the same scrolling list (the Folders page); taken by the table
     pub table_folders: Vec<(String, String, usize)>,
+    /// 2.6 (1i): the column whose edge is being dragged: (kind, column, its width when the
+    /// drag began)
+    pub col_drag: Option<(&'static str, SongCol, f32)>,
+    /// where the last song table drew each column's heading and the draggable edge at its
+    /// right (none for the last column): (column, heading, edge); for the tests
+    pub col_heads: Vec<(SongCol, Rect, Option<Rect>)>,
     /// the custom tabs of the tabs folder (2.3), the files there that are not tabs (and
     /// why), the tab window, and a number that changes with the tabs
     pub tabs: Vec<realhires::smarttabs::Tab>,
     pub tab_problems: Vec<(String, String)>,
     pub tab_win: Option<crate::tabs::TabWindow>,
+    /// Paste Lyrics… (2.6, 1g)
+    pub paste_win: Option<crate::pastelyrics::PasteLyrics>,
     pub tabs_gen: u64,
     pub tab_hits: crate::tabs::TabHits,
     /// where songs were played (2.4): the place the plays are stored with, and its lookup
@@ -1029,6 +1112,8 @@ impl Player {
             applied_language: scanner.cfg.language.clone(),
             font_used: String::new(),
             selected_song: None,
+            selected_songs: HashSet::new(),
+            song_anchor: None,
             check_after_update: false,
             lib_again: false,
             group_selected: vec![],
@@ -1075,9 +1160,12 @@ impl Player {
             eq_notes: vec![],
             table_playlist: None,
             table_folders: vec![],
+            col_drag: None,
+            col_heads: vec![],
             tabs: vec![],
             tab_problems: vec![],
             tab_win: None,
+            paste_win: None,
             tabs_gen: 0,
             tab_hits: Default::default(),
             places: Default::default(),
@@ -1141,6 +1229,11 @@ impl Player {
     /// Whether a library update is running (for tests in other modules).
     #[cfg(test)]
     pub(crate) fn library_updating(&self) -> bool {
+        self.lib_rx.is_some()
+    }
+
+    /// Whether the library is being read again (2.6, 1o: a renamed album's page waits for it).
+    pub(crate) fn reading_library(&self) -> bool {
         self.lib_rx.is_some()
     }
 
@@ -1819,6 +1912,9 @@ impl Player {
 
     /// Rename… a genre, composer or year: asks for the new name.
     pub fn ask_rename_group(&mut self, kind: &'static str, name: &str) {
+        if kind == "albums" {
+            return self.ask_rename_album(name); // 2.6 (1o): by the album's key
+        }
         let texts = rename_texts(kind);
         let unknown = name == unknown_name(kind);
         let prompt = if unknown {
@@ -1829,7 +1925,7 @@ impl Player {
         let initial = if unknown { "" } else { name };
         // 2.6 (1n): composers and years are merged by renaming them, so their dialog lists the
         // others (genres have Merge into… for that)
-        let others = if kind == "genres" { vec![] } else { self.other_groups(kind, name) };
+        let others = if matches!(kind, "genres" | "artists" | "album_artists") { vec![] } else { self.other_groups(kind, name) };
         self.ask_name_choosing(i18n::tr(texts.title), &prompt, initial, NameAction::RenameGroup(kind, name.to_string()), others);
     }
 
@@ -1842,31 +1938,34 @@ impl Player {
     /// Merge… with two or more genres selected: their name is asked for in one dialog
     /// (the selected genres, the biggest first, or a new name), then the files are confirmed.
     pub fn merge_selected(&mut self) {
+        let kind = crate::renaming::select_kind(&self.page).unwrap_or("genres"); // 2.6 (1o): the page's kind
         if self.group_selected.len() >= 2 {
-            self.ask_merge_groups("genres", self.group_selected.clone());
+            self.ask_merge_groups(kind, self.group_selected.clone());
         }
     }
 
     /// Rename… with exactly one genre selected.
     pub fn rename_selected(&mut self) {
+        let kind = crate::renaming::select_kind(&self.page).unwrap_or("genres");
         if let [name] = self.group_selected.as_slice() {
             let name = name.clone();
-            self.ask_rename_group("genres", &name);
+            self.ask_rename_group(kind, &name);
         }
     }
 
     /// Merge into… (one genre) or Merge N genres… (several): asks for the genre they become.
     pub fn ask_merge_groups(&mut self, kind: &'static str, names: Vec<String>) {
+        if kind == "albums" {
+            return self.ask_merge_albums(names); // 2.6 (1o): by the albums' keys
+        }
+        let texts = crate::renaming::merge_texts(kind);
         let groups: Vec<&Group> = names.iter().filter_map(|n| self.lib.find_group(kind, n)).map(|i| &self.lib.groups(kind)[i]).collect();
         if groups.is_empty() {
             return;
         }
         if groups.len() == 1 {
             let others = self.other_groups(kind, &groups[0].name);
-            let prompt = tr!(
-                "Merge the genre “{name}” into which genre? Choose one, or type a new name.",
-                name = tr_name(&groups[0].name)
-            );
+            let prompt = crate::renaming::fill(texts.into, &[("name", tr_name(&groups[0].name).to_string())]);
             self.ask_name_choosing(tr!("Merge into"), &prompt, "", NameAction::MergeGroups(kind, names), others);
         } else {
             let mut biggest = groups.clone();
@@ -1874,10 +1973,10 @@ impl Player {
             let choices: Vec<(String, usize)> =
                 biggest.iter().filter(|g| g.name != unknown_name(kind)).map(|g| (g.name.clone(), g.tracks.len())).collect();
             let first = choices.first().map(|c| c.0.clone()).unwrap_or_default();
-            let k = groups.len();
+            let k = groups.len().to_string();
             self.ask_name_choosing(
-                &tr!("Merge {count} genres", count = k),
-                &tr!("Merge {count} genres into one. Its name:", count = k),
+                &crate::renaming::fill(texts.many_title, &[("count", k.clone())]),
+                &crate::renaming::fill(texts.many_prompt, &[("count", k)]),
                 &first,
                 NameAction::MergeGroups(kind, names),
                 choices,
@@ -1888,6 +1987,15 @@ impl Player {
     /// Check the new name, find the songs that do not have it yet and ask before
     /// changing their files (`ConfirmAction::RetagGroup`); Err keeps the name dialog open.
     pub fn retag_group(&mut self, kind: &'static str, names: &[String], text: &str, merge: bool) -> Result<(), String> {
+        // 2.6 (1o): artists and albums are written per song (`renaming.rs`)
+        if crate::renaming::per_song(kind) && self.tag_job.as_ref().is_some_and(|j| !j.done()) {
+            return Err(tr!("Songs are still being changed; try again when that has finished.").into());
+        }
+        match kind {
+            "albums" => return self.retag_albums(names, text, merge),
+            "artists" | "album_artists" => return self.retag_artists(kind, names, text, merge),
+            _ => {}
+        }
         // the core's message, in the language in use
         let new = realhires::tagedit::check_group_name(kind, text).map_err(|e| tr_text(&e.0))?;
         if self.tag_job.as_ref().is_some_and(|j| !j.done()) {
@@ -1920,27 +2028,20 @@ impl Player {
         }
         let n = plural(paths.len(), "song");
         let old = from.first().cloned().unwrap_or_default();
+        let m = crate::renaming::merge_texts(kind);
         let (title, what) = if merge && from.len() > 1 {
             let listed: Vec<String> = from.iter().map(|f| tr!("“{name}”", name = tr_name(f))).collect();
             (
-                tr!("Merge genres").to_string(),
-                tr!(
-                    "Merge {count} genres ({listed}) into “{target}”? The genre of {n} becomes “{target}”.",
-                    count = from.len(),
-                    listed = listed.join(tr!(", ")),
-                    target = &new,
-                    n = &n
+                i18n::tr(m.title).to_string(),
+                crate::renaming::fill(
+                    m.ask_many,
+                    &[("count", from.len().to_string()), ("listed", listed.join(tr!(", "))), ("target", new.clone()), ("n", n.clone())],
                 ),
             )
         } else if merge {
             (
-                tr!("Merge genres").to_string(),
-                tr!(
-                    "Merge the genre “{name}” into “{target}”? The genre of {n} becomes “{target}”.",
-                    name = tr_name(&old),
-                    target = &new,
-                    n = &n
-                ),
+                i18n::tr(m.title).to_string(),
+                crate::renaming::fill(m.ask_one, &[("name", tr_name(&old).to_string()), ("target", new.clone()), ("n", n.clone())]),
             )
         } else if old == unknown_name(kind) {
             (i18n::tr(texts.title).to_string(), i18n::fill(i18n::tr(texts.ask_unknown), &[("n", n.clone()), ("new", new.clone())]))
@@ -2199,6 +2300,12 @@ impl Player {
 
     /// Open the Edit Info window for one song (one at a time).
     pub fn edit_song_info(&mut self, path: &str) {
+        self.edit_song_info_in(path, &[]);
+    }
+
+    /// The Properties window of a song of the list `list` (2.6, 1as: as the list shows the
+    /// songs; with Previous and Next through it).
+    pub fn edit_song_info_in(&mut self, path: &str, list: &[String]) {
         let (heading, sub) = match self.lib.track(path) {
             Some(t) => (
                 t.display_title(),
@@ -2206,7 +2313,25 @@ impl Player {
             ),
             None => (realhires::paths::file_name(path), String::new()),
         };
-        self.edit_info(vec![path.to_string()], heading, sub);
+        if self.edit_info(vec![path.to_string()], heading, sub) && list.len() > 1 {
+            if let Some(e) = self.edit_info.as_mut() {
+                e.set_list(list.to_vec());
+            }
+        }
+    }
+
+    /// Previous or Next in the Properties window (2.6, 1as): the first song from `at` on in
+    /// the direction `dir` that is still in the library (songs that left it are skipped).
+    fn step_target(&self, list: &[String], at: usize, dir: i32) -> Option<String> {
+        let mut i = at as i64;
+        while i >= 0 && (i as usize) < list.len() {
+            let p = &list[i as usize];
+            if self.lib.by_path.contains_key(p) && std::path::Path::new(p).is_file() {
+                return Some(p.clone());
+            }
+            i += dir as i64;
+        }
+        None
     }
 
     /// Open the Edit Info window for every song of an album.
@@ -2220,13 +2345,14 @@ impl Player {
         }
     }
 
-    /// Open the Edit Info window for these songs; while one is open nothing happens.
-    pub fn edit_info(&mut self, paths: Vec<String>, heading: String, subheading: String) {
+    /// Open the Edit Info window for these songs; while one is open nothing happens (false).
+    pub fn edit_info(&mut self, paths: Vec<String>, heading: String, subheading: String) -> bool {
         let paths: Vec<String> = paths.into_iter().filter(|p| std::path::Path::new(p).is_file()).collect();
         if self.edit_info.is_some() || paths.is_empty() {
-            return;
+            return false;
         }
         self.edit_info = Some(crate::editinfo::EditInfo::new(&self.ctx, paths, heading, subheading, false));
+        true
     }
 
     /// Open the Cover window of this song's cover (a click on Now Playing's
@@ -2462,6 +2588,7 @@ impl Player {
                 self.delete_songs(paths, how);
             }
             ConfirmAction::Notice { .. } => {}
+            a @ ConfirmAction::RetagItems { .. } => self.retag_items_confirmed(a),
             ConfirmAction::RetagGroup { title, kind, paths, values, name, from, .. } => {
                 if self.tag_job.as_ref().is_none_or(|j| j.done()) {
                     // the page of the group follows it to its new name
@@ -2713,8 +2840,12 @@ impl Player {
 
     /// Another page is shown: the Genres page starts again without a selection (2.3).
     fn page_shown(&mut self, old: &Page) {
-        if self.page == Page::Genres && *old != Page::Genres {
+        // 2.6 (1o): so do the other pages whose cards can be chosen
+        if crate::renaming::select_kind(&self.page).is_some() && *old != self.page {
             self.done_selecting();
+        }
+        if *old != self.page {
+            self.forget_chosen_songs(); // 2.6 (1k): the songs chosen belong to their page
         }
         self.genre_drag.cancel(); // 2.5: a drag of genre cards ends with its page
         // 2.3: tab files copied into the tabs folder appear when these pages are shown (and
@@ -3468,6 +3599,22 @@ impl Player {
             Some(UpNextAction::Jump(i)) => self.jump_up_next(i),
             Some(UpNextAction::Move(src, dst)) => self.move_in_up_next(src, dst),
             Some(UpNextAction::Remove(i)) => self.remove_from_up_next(i),
+            // 2.6 (1k): the chosen rows, the last first so the others keep their places
+            Some(UpNextAction::RemoveMany(mut rows)) => {
+                rows.sort_unstable();
+                let mut gone = false;
+                for i in rows.into_iter().rev() {
+                    gone |= self.queue.as_mut().and_then(|q| q.remove_upcoming(i)).is_some();
+                }
+                if gone {
+                    self.update_next();
+                }
+            }
+            // 2.6 (1k): a row of Up Next was chosen: the song tables' choice is forgotten
+            Some(UpNextAction::Chose) => {
+                self.selected_song = None;
+                self.selected_songs.clear();
+            }
             // 2.6 (1q): the song's YouTube search
             Some(UpNextAction::WatchVideo(i)) => {
                 if let Some(path) = self.queue.as_ref().and_then(|q| q.up_next(50).get(i).cloned()) {
@@ -3527,6 +3674,9 @@ impl Player {
         if crate::tabs::tab_window(self, ctx, pal) {
             return; // Esc and Enter belong to the tab window while it is open (2.3)
         }
+        if crate::pastelyrics::paste_window(self, ctx, pal) {
+            return; // Esc belongs to the Paste Lyrics window while it is open (2.6, 1g)
+        }
         // 2.5: the Tag Tools and All Tags windows; Esc and Enter belong to them while they are open
         let tools_open = crate::tagtools::windows(self, ctx, pal);
         if let Some(mut w) = self.edit_info.take() {
@@ -3538,15 +3688,21 @@ impl Player {
             let acquire = std::mem::take(&mut w.acquire).then(|| (w.paths.clone(), w.album, w.heading.clone(), w.subheading.clone()));
             let all_tags = std::mem::take(&mut w.all_tags);
             let tools = (all_tags || std::mem::take(&mut w.tag_tools)).then(|| (w.paths.clone(), w.heading.clone()));
+            // 2.6 (1as): Previous or Next: the song asked for replaces this window
+            let step = w.step_to.take().and_then(|(at, dir)| self.step_target(&w.list, at, dir)).map(|p| (p, w.list.clone()));
             match outcome {
-                crate::editinfo::Outcome::Open => self.edit_info = Some(w),
-                crate::editinfo::Outcome::Closed => {}
+                crate::editinfo::Outcome::Open if step.is_none() => self.edit_info = Some(w),
+                crate::editinfo::Outcome::Open | crate::editinfo::Outcome::Closed => {}
                 crate::editinfo::Outcome::Saved { close } => {
                     self.update_library();
-                    if !close {
+                    if !close && step.is_none() {
                         self.edit_info = Some(w);
                     }
                 }
+            }
+            if let Some((path, list)) = step {
+                self.edit_info = None;
+                self.edit_song_info_in(&path, &list);
             }
             if let Some((paths, album, heading, sub)) = acquire {
                 self.open_musicbrainz(paths, album, heading, sub);
@@ -3606,7 +3762,7 @@ impl Player {
                 self.save_state();
             } else if self.info.is_some() {
                 self.info = None;
-            } else if self.page == Page::Genres
+            } else if crate::renaming::select_kind(&self.page).is_some()
                 && (self.group_select_mode || !self.group_selected.is_empty())
                 && self.name_dialog.is_none()
                 && self.confirm.is_none()
@@ -3614,6 +3770,8 @@ impl Player {
                 self.done_selecting(); // as Done (2.3)
             } else if !had_dialog && self.page == Page::NowPlaying && self.lyrics_wide && self.np_mode() == NpMode::Wide {
                 self.lyrics_wide = false; // Lyrics only: Esc brings the cover back (2.3)
+            } else if !had_dialog && self.selected_songs.len() > 1 {
+                self.forget_chosen_songs(); // 2.6 (1k): several chosen songs
             } else if !had_dialog {
                 self.esc_clears_page_search(); // 2.6 (1ac): the page's search box (pagesearch.rs)
             }
@@ -3696,6 +3854,11 @@ impl Player {
                 ConfirmAction::DeleteSongs { permanent, .. } => Some(*permanent),
                 _ => None,
             };
+            // 2.6 (1o): merged albums whose track numbers clash: number the discs on
+            let mut renumber = match &action {
+                ConfirmAction::RetagItems { renumbered: Some((on, _)), .. } => Some(*on),
+                _ => None,
+            };
             let (title, text, button) = match &action {
                 ConfirmAction::DeletePlaylist(id) => (
                     tr!("Delete playlist"),
@@ -3720,6 +3883,7 @@ impl Player {
                 }
                 // the title and text are made (translated) by `retag_group()`
                 ConfirmAction::RetagGroup { title, text, .. } => (title.as_str(), text.clone(), tr!("Change")),
+                ConfirmAction::RetagItems { title, text, .. } => (title.as_str(), text.clone(), tr!("Change")), // 2.6 (1o)
                 // 2.6 (1ab): made by `delete::question()` and `delete::refused_text()`
                 ConfirmAction::DeleteSongs { title, permanent: true, permanent_text, .. } => {
                     (title.as_str(), permanent_text.clone(), crate::delete::permanent_button())
@@ -3764,6 +3928,9 @@ impl Player {
                         ui.add_space(8.0);
                         ui.checkbox(on, crate::delete::permanent_label());
                     }
+                    if let Some(on) = renumber.as_mut() {
+                        Player::renumber_checkbox(ui, on);
+                    }
                     ui.add_space(8.0);
                     ui.horizontal(|ui| {
                         if ui.button(RichText::new(button).strong().color(pal.accent)).clicked() {
@@ -3781,6 +3948,12 @@ impl Player {
                     *was = now;
                     self.confirm = Some(action.clone());
                     ctx.request_repaint();
+                }
+            }
+            if let (Some(now), ConfirmAction::RetagItems { renumbered: Some((was, _)), .. }) = (renumber, &mut action) {
+                if *was != now {
+                    *was = now;
+                    self.confirm = Some(action.clone());
                 }
             }
             if !open || done.is_some() {
@@ -3834,6 +4007,7 @@ pub fn unknown_name(kind: &str) -> &'static str {
         "genres" => "Unknown Genre",
         "composers" => "Unknown Composer",
         "years" => "Unknown Year",
+        "artists" | "album_artists" => "Unknown Artist", // 2.6 (1o)
         _ => "",
     }
 }
@@ -6810,7 +6984,7 @@ pub(crate) mod tests {
         // 2.2: an album card's right-click menu, as the user asked ("right click songs/album
         // and press acquire metadata")
         let (items, after) = album_card_menu(&ctx, &mut p, "Night Drive");
-        assert_eq!(items, ["Play", "Shuffle", "Play Next", "Add to Queue", "Album Properties…", "Acquire Metadata…", "Get lyrics…", "Change Cover…", "Search Cover Online", "Tag Tools…", "Colour Label", "Remove from Library", "Delete Album…"]);
+        assert_eq!(items, ["Play", "Shuffle", "Play Next", "Add to Queue", "Album Properties…", "Acquire Metadata…", "Rename Album…", "Merge into…", "Get lyrics…", "Change Cover…", "Search Cover Online", "Tag Tools…", "Colour Label", "Remove from Library", "Delete Album…"]);
         click_only(&ctx, &mut p, last_text(&after, "Acquire Metadata…"));
         p.mb_win.as_mut().expect("Acquire Metadata… opens the MusicBrainz window").set_client(crate::mbwin::test_client());
         {
@@ -6965,7 +7139,7 @@ pub(crate) mod tests {
         frame(&ctx, &mut p);
         // an album card's menu and the album page's "…" menu
         let (items, after) = album_card_menu(&ctx, &mut p, "Night Drive");
-        assert_eq!(items, ["Play", "Shuffle", "Play Next", "Add to Queue", "Album Properties…", "Acquire Metadata…", "Get lyrics…", "Change Cover…", "Search Cover Online", "Tag Tools…", "Colour Label", "Remove from Library", "Delete Album…"]);
+        assert_eq!(items, ["Play", "Shuffle", "Play Next", "Add to Queue", "Album Properties…", "Acquire Metadata…", "Rename Album…", "Merge into…", "Get lyrics…", "Change Cover…", "Search Cover Online", "Tag Tools…", "Colour Label", "Remove from Library", "Delete Album…"]);
         click_only(&ctx, &mut p, last_text(&after, "Change Cover…"));
         assert_eq!(p.cover_win.as_ref().map(|w| w.target_paths()), Some(paths.clone()));
         p.cover_win = None;
@@ -6984,7 +7158,7 @@ pub(crate) mod tests {
             p.mb_win = None;
             frame_with(&ctx, &mut p, vec![egui::Event::PointerMoved(pos2(5.0, 835.0))]);
         }
-        assert_eq!(new_texts(&before, &after), ["Play", "Shuffle", "Play Next", "Add to Queue", "Album Properties…", "Acquire Metadata…", "Get lyrics…", "Change Cover…", "Search Cover Online", "Tag Tools…", "Colour Label", "Remove from Library", "Delete Album…"]);
+        assert_eq!(new_texts(&before, &after), ["Play", "Shuffle", "Play Next", "Add to Queue", "Album Properties…", "Acquire Metadata…", "Rename Album…", "Merge into…", "Get lyrics…", "Change Cover…", "Search Cover Online", "Tag Tools…", "Colour Label", "Remove from Library", "Delete Album…"]);
         click_only(&ctx, &mut p, last_text(&after, "Change Cover…"));
         assert!(p.cover_win.is_some(), "the page's menu opens the Cover window");
         p.cover_win = None;

@@ -44,6 +44,18 @@ pub const SONG_COLUMNS: [&str; 18] = [
 ];
 pub const COLUMN_KINDS: [&str; 3] = ["songs", "folders", "album"];
 
+/// The widths the user dragged song-list columns to (2.6, 1i; "column_widths" in
+/// player.json, {kind: {column: width}}), in logical pixels at 100 % scale, kept within
+/// these bounds.  A column without one shares what the set ones leave.
+pub const COLUMN_WIDTH_MIN: f64 = 24.0;
+pub const COLUMN_WIDTH_MAX: f64 = 2000.0;
+
+/// A width for "column_widths": a whole number of pixels within the bounds, or None for
+/// a value that is no width (not a number, infinite, zero or less).
+pub fn clean_column_width(w: f64) -> Option<f64> {
+    (w.is_finite() && w > 0.0).then(|| w.round().clamp(COLUMN_WIDTH_MIN, COLUMN_WIDTH_MAX))
+}
+
 pub fn default_columns(kind: &str) -> Vec<String> {
     let cols: &[&str] = if kind == "album" {
         &["num", "title", "artist", "album", "genre", "time", "quality", "like"]
@@ -160,6 +172,8 @@ pub struct PlayerState {
     pub lyrics_size: i64,
     /// the columns the user chose per kind of song list ("songs", "folders", "album")
     pub columns: Vec<(String, Vec<String>)>,
+    /// 2.6 (1i): the widths the user dragged columns to: (kind, column) -> width
+    pub column_widths: std::collections::BTreeMap<(String, String), f64>,
     /// the colour labels (2.3): (kind, key) -> "#rrggbb"
     pub labels: std::collections::BTreeMap<(String, String), String>,
     /// 2.5: the DSP chain, its presets and the VST plugins (`dspchain::clean_state()`)
@@ -185,6 +199,7 @@ impl Default for PlayerState {
             playlists: vec![],
             lyrics_size: LYRICS_SIZE_DEFAULT,
             columns: vec![],
+            column_widths: Default::default(),
             labels: Default::default(),
             dsp: Default::default(),
             layout: Default::default(),
@@ -503,9 +518,34 @@ impl PlayerState {
         self.set_columns(kind, &cols)
     }
 
+    /// Back to the default columns, and their widths shared again (2.6, 1i).
     pub fn reset_columns(&mut self, kind: &str) -> Vec<String> {
         self.columns.retain(|(k, _)| k != kind);
+        self.column_widths.retain(|(k, _), _| k != kind);
         self.columns_of(kind)
+    }
+
+    /// The width the user dragged a column of a kind of song list to (2.6, 1i).
+    pub fn column_width(&self, kind: &str, name: &str) -> Option<f64> {
+        self.column_widths.get(&(kind.to_string(), name.to_string())).copied()
+    }
+
+    /// Keeps a column's width (cleaned: `clean_column_width()`); None, or a value that is
+    /// no width, lets the column share the free width again.  Unknown kinds and columns
+    /// are ignored.
+    pub fn set_column_width(&mut self, kind: &str, name: &str, width: Option<f64>) {
+        if !COLUMN_KINDS.contains(&kind) || !SONG_COLUMNS.contains(&name) {
+            return;
+        }
+        let key = (kind.to_string(), name.to_string());
+        match width.and_then(clean_column_width) {
+            Some(w) => {
+                self.column_widths.insert(key, w);
+            }
+            None => {
+                self.column_widths.remove(&key);
+            }
+        }
     }
 
     pub fn to_json(&self) -> Value {
@@ -582,6 +622,24 @@ impl PlayerState {
             .put("dsp", self.dsp.to_json())
             .put("layout", self.layout.cleaned().to_json())
             .put("last_page", crate::layout::clean_last(Some(&Value::Str(self.last_page.clone()))))
+            // 2.6 (1i): only once a width was set, so the state equals the Python app's before
+            .put_if("column_widths", !self.column_widths.is_empty(), || {
+                let mut widths = ObjectBuilder::new();
+                for kind in COLUMN_KINDS {
+                    let mut of = ObjectBuilder::new();
+                    let mut any = false;
+                    for ((k, name), w) in &self.column_widths {
+                        if k == kind {
+                            of = of.put(name, *w);
+                            any = true;
+                        }
+                    }
+                    if any {
+                        widths = widths.put(kind, of.build());
+                    }
+                }
+                widths.build()
+            })
             .build()
     }
 
@@ -672,6 +730,15 @@ impl PlayerState {
                 }
             }
         }
+        if let Some(widths @ Value::Object(_)) = data.get("column_widths") {
+            for kind in COLUMN_KINDS {
+                if let Some(Value::Object(given)) = widths.get(kind) {
+                    for (name, w) in given {
+                        st.set_column_width(kind, name, as_num(w).filter(|_| !matches!(w, Value::Bool(_) | Value::Str(_))));
+                    }
+                }
+            }
+        }
         if let Some(labels @ Value::Object(_)) = data.get("labels") {
             for kind in LABEL_KINDS {
                 if let Some(Value::Object(given)) = labels.get(kind) {
@@ -746,6 +813,40 @@ mod tests {
         assert_eq!(again.liked, vec!["/m/a.flac".to_string()]);
         assert_eq!((again.shuffle.as_str(), again.repeat.as_str(), again.volume), ("genre", "off", 0.5));
         assert_eq!(again.eq.preset, "Jazz");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn column_widths_kept_cleaned_and_reset() {
+        let dir = std::env::temp_dir().join(format!("rhr-player-widths-{}", std::process::id()));
+        let path = dir.join("player.json");
+        let mut st = PlayerState::default();
+        // none set: no "column_widths" at all, as the Python app writes it
+        assert!(st.to_json().get("column_widths").is_none());
+        st.set_column_width("songs", "title", Some(321.4));
+        st.set_column_width("songs", "artist", Some(3.0)); // up to the smallest width
+        st.set_column_width("album", "time", Some(1e9)); // down to the largest
+        st.set_column_width("songs", "album", Some(f64::NAN)); // no width: ignored
+        st.set_column_width("songs", "nonsense", Some(100.0));
+        st.set_column_width("other", "title", Some(100.0));
+        assert_eq!(st.column_width("songs", "title"), Some(321.0));
+        assert_eq!(st.column_width("songs", "artist"), Some(COLUMN_WIDTH_MIN));
+        assert_eq!(st.column_width("album", "time"), Some(COLUMN_WIDTH_MAX));
+        assert_eq!(st.column_widths.len(), 3);
+        save(&st, Some(&path)).unwrap();
+        let again = load(Some(&path));
+        assert_eq!(again.column_widths, st.column_widths);
+        // what a hand-edited file may hold
+        let raw = json::parse(r#"{"column_widths": {"songs": {"title": 250, "artist": "wide", "genre": -5, "year": true}, "x": {"title": 9}}}"#).unwrap();
+        let read = PlayerState::from_json(&raw);
+        assert_eq!(read.column_widths.len(), 1);
+        assert_eq!(read.column_width("songs", "title"), Some(250.0));
+        // None lets the column share again; Reset columns forgets the kind's widths only
+        st.set_column_width("songs", "artist", None);
+        assert_eq!(st.column_width("songs", "artist"), None);
+        st.reset_columns("songs");
+        assert_eq!(st.column_width("songs", "title"), None);
+        assert_eq!(st.column_width("album", "time"), Some(COLUMN_WIDTH_MAX));
         let _ = std::fs::remove_dir_all(&dir);
     }
 

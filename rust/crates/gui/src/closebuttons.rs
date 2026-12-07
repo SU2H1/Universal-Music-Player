@@ -281,6 +281,12 @@ fn every_window_has_a_close_button_that_closes_it() {
     close_with_x(&ctx, &mut p, "New Tab");
     assert!(p.tab_win.is_none() && p.tabs.is_empty());
 
+    // 2.6 (1g): Paste Lyrics; its X is Cancel (nothing saved)
+    p.paste_lyrics(&a);
+    p.paste_win.as_mut().unwrap().text = "Typed words".into();
+    close_with_x(&ctx, &mut p, "Paste Lyrics");
+    assert!(p.paste_win.is_none() && realhires::lyrics::read_lyrics_file(&a).is_none(), "the X is Cancel");
+
     p.eq_open = true;
     close_with_x(&ctx, &mut p, "Equalizer");
     assert!(!p.eq_open);

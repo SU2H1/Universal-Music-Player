@@ -142,6 +142,14 @@ impl Obj {
         self.0.push((key.to_string(), v.into()));
         self
     }
+    /// `put()` only when `cond` holds (and the value made only then).
+    pub fn put_if(self, key: &str, cond: bool, v: impl FnOnce() -> Value) -> Self {
+        if cond {
+            self.put(key, v())
+        } else {
+            self
+        }
+    }
     pub fn push(&mut self, key: &str, v: impl Into<Value>) {
         self.0.push((key.to_string(), v.into()));
     }

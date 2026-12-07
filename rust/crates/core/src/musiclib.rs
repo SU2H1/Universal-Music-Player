@@ -1484,9 +1484,204 @@ pub fn renamed_genres(field: &str, from: &[String], to: &str, known: &std::colle
     out
 }
 
+/// 2.6 (1o): the artist (or album artist) field after its artists named in `from` become
+/// `to` (renaming or merging artists): in a field of several (`split_artists()`) only those
+/// change, the others, the separators and anything around them stay, and an artist the
+/// field would then name twice is kept once (with the separator before it dropped).  An
+/// empty field (the songs of "Unknown Artist") becomes `to` when "Unknown Artist" is in
+/// `from`; a field naming none of `from` comes back as it is.
+pub fn renamed_artists(field: &str, from: &[String], to: &str, known: &std::collections::HashSet<String>) -> String {
+    let from: std::collections::HashSet<String> = from.iter().map(|f| casefold(crate::pyunicode::strip(f))).collect();
+    if crate::pyunicode::strip(field).is_empty() {
+        return if from.contains(&casefold("Unknown Artist")) { to.to_string() } else { field.to_string() };
+    }
+    // where each artist of the field is, in order (the names are pieces of the field as written)
+    let mut spans: Vec<(usize, usize)> = vec![];
+    let mut at = 0;
+    for n in split_artists(field, known) {
+        if let Some(i) = field[at..].find(n.as_str()) {
+            spans.push((at + i, at + i + n.len()));
+            at += i + n.len();
+        }
+    }
+    if !spans.iter().any(|&(a, b)| from.contains(&casefold(&field[a..b]))) {
+        return field.to_string();
+    }
+    let mut seen = std::collections::HashSet::new();
+    let mut out = String::from(&field[..spans[0].0]);
+    let mut last: Option<usize> = None;
+    for &(a, b) in &spans {
+        let g = &field[a..b];
+        let name = if from.contains(&casefold(g)) { to } else { g };
+        if seen.insert(casefold(name)) {
+            if let Some(e) = last {
+                out.push_str(&field[e..a]);
+            }
+            out.push_str(name);
+        }
+        last = Some(b);
+    }
+    out.push_str(&field[spans[spans.len() - 1].1..]);
+    out
+}
+
+/// 2.6 (1o): what a song gets when the artists `from` become `to` (renaming or merging
+/// artists or album artists, on either page): its artist and its album artist field change
+/// where they name one of them (`renamed_artists()`, the other artists of a field stay); an
+/// empty album artist stays empty, an empty artist only changes for the songs of "Unknown
+/// Artist" (no artist and no album artist).  Empty when nothing changes.
+pub fn artist_changes(t: &Track, from: &[String], to: &str, known: &std::collections::HashSet<String>) -> Vec<(String, String)> {
+    let mut out = vec![];
+    let (artist, album_artist) = (crate::pyunicode::strip(&t.artist), crate::pyunicode::strip(&t.album_artist));
+    if !artist.is_empty() || album_artist.is_empty() {
+        let a = renamed_artists(artist, from, to, known);
+        if a != artist {
+            out.push(("artist".to_string(), a));
+        }
+    }
+    if !album_artist.is_empty() {
+        let a = renamed_artists(album_artist, from, to, known);
+        if a != album_artist {
+            out.push(("album_artist".to_string(), a));
+        }
+    }
+    out
+}
+
+/// 2.6 (1o): whether songs of two different albums of `albums` have the same disc and track
+/// number (a song without a disc number is on disc 1; songs without a track number never
+/// clash), so that merged they would be mixed up.
+pub fn albums_clash(albums: &[&Album]) -> bool {
+    let mut seen: HashMap<(i64, i64), usize> = HashMap::new();
+    for (i, a) in albums.iter().enumerate() {
+        for t in &a.tracks {
+            if t.track <= 0 {
+                continue;
+            }
+            match seen.get(&(t.disc.max(1), t.track)) {
+                Some(&j) if j != i => return true,
+                Some(_) => {}
+                None => {
+                    seen.insert((t.disc.max(1), t.track), i);
+                }
+            }
+        }
+    }
+    false
+}
+
+/// 2.6 (1o): (path, changes) for the songs of `albums` when they become one album named
+/// `title` by `artist` (renaming an album, or merging albums): the album name where it
+/// differs, and the album artist where the song's own (its album artist, else its artist)
+/// is another, so that every song gets the same album key.  With `renumber` the discs are
+/// numbered on in the albums' order (the first album's discs first, an album without disc
+/// numbers counting as one disc) and written as "disc/total".  Songs that need no change
+/// are left out.
+pub fn merged_album_changes(albums: &[&Album], title: &str, artist: &str, renumber: bool) -> Vec<(String, Vec<(String, String)>)> {
+    let total: i64 = albums.iter().map(|a| a.tracks.iter().map(|t| t.disc).max().unwrap_or(0).max(1)).sum();
+    let mut offset = 0;
+    let mut out = vec![];
+    for a in albums {
+        for t in &a.tracks {
+            let mut changes = vec![];
+            if t.album != title {
+                changes.push(("album".to_string(), title.to_string()));
+            }
+            let own = if crate::pyunicode::strip(&t.album_artist).is_empty() { t.display_artist() } else { t.album_artist.clone() };
+            if casefold(crate::pyunicode::strip(&own)) != casefold(crate::pyunicode::strip(artist)) {
+                changes.push(("album_artist".to_string(), artist.to_string()));
+            }
+            if renumber {
+                changes.push(("disc".to_string(), format!("{}/{total}", offset + t.disc.max(1))));
+            }
+            if !changes.is_empty() {
+                out.push((t.path.clone(), changes));
+            }
+        }
+        offset += a.tracks.iter().map(|t| t.disc).max().unwrap_or(0).max(1);
+    }
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn renamed_artists_change_only_the_artists_named() {
+        let known: std::collections::HashSet<String> = ["kali uchis", "tyler, the creator", "daft punk", "the weeknd"].iter().map(|s| s.to_string()).collect();
+        let r = |field: &str, from: &[&str], to: &str| {
+            let from: Vec<String> = from.iter().map(|s| s.to_string()).collect();
+            renamed_artists(field, &from, to, &known)
+        };
+        assert_eq!(r("Tyler, the Creator & Kali Uchis", &["kali uchis"], "Karly Uchis"), "Tyler, the Creator & Karly Uchis");
+        assert_eq!(r("Tyler, the Creator & Kali Uchis", &["Tyler, the Creator"], "Tyler"), "Tyler & Kali Uchis");
+        assert_eq!(r("Daft Punk feat. The Weeknd", &["The Weeknd"], "Abel"), "Daft Punk feat. Abel");
+        assert_eq!(r("Daft Punk (feat. The Weeknd)", &["The Weeknd"], "Abel"), "Daft Punk (feat. Abel)");
+        // merged into an artist the field already names: kept once
+        assert_eq!(r("Kali Uchis & Daft Punk", &["Kali Uchis"], "Daft Punk"), "Daft Punk");
+        assert_eq!(r("Daft Punk & Kali Uchis feat. The Weeknd", &["Kali Uchis"], "Daft Punk"), "Daft Punk feat. The Weeknd");
+        // the whole field, another field, an empty one
+        assert_eq!(r("Kali Uchis", &["KALI UCHIS"], "Kali"), "Kali");
+        assert_eq!(r("Daft Punk", &["Kali Uchis"], "Kali"), "Daft Punk");
+        assert_eq!(r("", &["Unknown Artist"], "Someone"), "Someone");
+        assert_eq!(r("", &["Kali Uchis"], "Someone"), "");
+    }
+
+    #[test]
+    fn artists_and_albums_renamed_and_merged() {
+        let known: std::collections::HashSet<String> = ["kali uchis", "daft punk"].iter().map(|s| s.to_string()).collect();
+        let t = |path: &str, artist: &str, album_artist: &str, album: &str, disc: i64, track: i64| Track {
+            path: path.into(),
+            artist: artist.into(),
+            album_artist: album_artist.into(),
+            album: album.into(),
+            disc,
+            track,
+            ..Default::default()
+        };
+        let from = vec!["Kali Uchis".to_string()];
+        // both fields change where they name the artist; the others stay
+        let c = artist_changes(&t("a", "Kali Uchis & Daft Punk", "Kali Uchis", "", 0, 0), &from, "Kali", &known);
+        assert_eq!(c, vec![("artist".into(), "Kali & Daft Punk".into()), ("album_artist".into(), "Kali".into())]);
+        assert!(artist_changes(&t("b", "Daft Punk", "", "", 0, 0), &from, "Kali", &known).is_empty());
+        // an empty artist changes only for Unknown Artist; an empty album artist stays empty
+        let unknown = vec!["Unknown Artist".to_string()];
+        assert_eq!(artist_changes(&t("c", "", "", "", 0, 0), &unknown, "Someone", &known), vec![("artist".into(), "Someone".into())]);
+        assert_eq!(artist_changes(&t("d", "", "Kali Uchis", "", 0, 0), &from, "Kali", &known), vec![("album_artist".into(), "Kali".into())]);
+
+        // two discs that were two albums: they clash, and are numbered on when asked
+        let one = Album {
+            key: "x".into(),
+            title: "Live (Disc 1)".into(),
+            artist: "Daft Punk".into(),
+            year: String::new(),
+            genre: String::new(),
+            tracks: vec![t("1", "Daft Punk", "", "Live (Disc 1)", 0, 1), t("2", "Daft Punk", "", "Live (Disc 1)", 0, 2)],
+        };
+        let two = Album {
+            key: "y".into(),
+            title: "Live (Disc 2)".into(),
+            artist: "Daft Punk".into(),
+            year: String::new(),
+            genre: String::new(),
+            tracks: vec![t("3", "Daft Punk feat. Kali Uchis", "", "Live (Disc 2)", 1, 1)],
+        };
+        assert!(albums_clash(&[&one, &two]));
+        assert!(!albums_clash(&[&one]));
+        let plain = merged_album_changes(&[&one, &two], "Live", "Daft Punk", false);
+        assert_eq!(plain[0], ("1".to_string(), vec![("album".to_string(), "Live".to_string())]));
+        // the song whose artist names another gets the album artist, so its album key matches
+        assert_eq!(
+            plain[2],
+            ("3".to_string(), vec![("album".to_string(), "Live".to_string()), ("album_artist".to_string(), "Daft Punk".to_string())])
+        );
+        let numbered = merged_album_changes(&[&one, &two], "Live (Disc 1)", "Daft Punk", true);
+        assert_eq!(numbered[0], ("1".to_string(), vec![("disc".to_string(), "1/2".to_string())]));
+        assert_eq!(numbered[2].1.last().unwrap(), &("disc".to_string(), "2/2".to_string()));
+        // renaming one album: only the name
+        assert_eq!(merged_album_changes(&[&one], "Live (Disc 1)", "Daft Punk", false), vec![]);
+    }
 
     /// A library.sqlite as 2.5 (or older) left it: no `added` column.
     fn old_index(path: &Path, rows: &[Track], version: &str) {

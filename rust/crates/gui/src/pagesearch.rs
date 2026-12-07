@@ -857,7 +857,7 @@ mod tests {
             "{:?}",
             names(&t)
         );
-        assert!(has(&t, "2 of 5 albums"), "{:?}", names(&t));
+        assert!(t.iter().any(|(x, _)| x.starts_with("2 of 5 albums")), "{:?}", names(&t));
         assert_eq!(sorted(&p.page_songs().iter().collect::<Vec<_>>()), sorted(&[&starboy, &reminder, &lights]));
 
         // ---- the texts are remembered when going to another page and back
@@ -869,7 +869,7 @@ mod tests {
         let t = page(&ctx, &mut p);
         assert_eq!(p.page, Page::Albums);
         assert_eq!(p.page_text(), "weeknd");
-        assert!(has(&t, "2 of 5 albums"));
+        assert!(t.iter().any(|(x, _)| x.starts_with("2 of 5 albums")));
 
         // ---- the Genres page's cards
         p.go(Page::Genres);
@@ -1000,7 +1000,7 @@ mod tests {
         assert!(at(&t, "再生").right() <= W && at(&t, "シャッフル").right() <= W);
         p.go(Page::Albums);
         let t = page(&ctx, &mut p);
-        assert!(has(&t, "アルバム5枚中2枚"), "{:?}", names(&t));
+        assert!(t.iter().any(|(x, _)| x.starts_with("アルバム5枚中2枚")), "{:?}", names(&t));
         p.go(Page::Genres);
         let t = page(&ctx, &mut p);
         assert!(t.iter().any(|(s, _)| s.starts_with("4ジャンル中1ジャンル · ")), "{:?}", names(&t));
