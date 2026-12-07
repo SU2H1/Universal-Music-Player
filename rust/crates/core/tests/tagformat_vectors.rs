@@ -223,6 +223,7 @@ fn the_queue_and_the_player_state_follow_a_renamed_file() {
                 genre: "Rock".into(),
                 disc: 1,
                 track: i as i64 + 1,
+                year: String::new(),
             })
             .collect();
         let context: Vec<String> = library.iter().map(|s| s.path.clone()).collect();

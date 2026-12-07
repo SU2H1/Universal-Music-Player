@@ -26,6 +26,43 @@ pub fn shuffle_label(mode: &str) -> &'static str {
     }
 }
 
+/// 2.6 (1ar): what shuffle can keep to besides its mode: the mood, genre, artist and
+/// era (decade) of the song it starts from; every option ticked must hold.
+pub const KEEP_OPTIONS: [&str; 4] = ["mood", "genre", "artist", "era"];
+/// No repeats within N songs (0: off).
+pub const GAP_CHOICES: [usize; 5] = [0, 10, 25, 50, 100];
+/// How many songs played are remembered for it.
+pub const RECENT_MAX: usize = 500;
+
+pub fn keep_label(option: &str) -> &'static str {
+    match option {
+        "mood" => "Mood",
+        "genre" => "Genre",
+        "artist" => "Artist",
+        "era" => "Era (decade)",
+        _ => "",
+    }
+}
+
+/// The options as player.json keeps them: known ones, once each, in `KEEP_OPTIONS` order.
+pub fn clean_keep<S: AsRef<str>>(given: &[S]) -> Vec<String> {
+    KEEP_OPTIONS.iter().filter(|o| given.iter().any(|g| g.as_ref() == **o)).map(|o| o.to_string()).collect()
+}
+
+/// One of `GAP_CHOICES` (anything else is off).
+pub fn clean_gap(n: i64) -> usize {
+    GAP_CHOICES.iter().copied().find(|g| *g as i64 == n).unwrap_or(0)
+}
+
+/// The decade of a year tag ("2004" or "2004-05-28" -> 2000), 0 without a year.
+pub fn era_of(year: &str) -> i64 {
+    let digits: String = strip(year).chars().take(4).collect();
+    match digits.parse::<i64>() {
+        Ok(y) if digits.len() == 4 && y > 0 => y / 10 * 10,
+        _ => 0,
+    }
+}
+
 pub fn repeat_label(mode: &str) -> &'static str {
     match mode {
         "song" => "Repeat song",
@@ -77,6 +114,8 @@ pub struct Song {
     pub genre: String,
     pub disc: i64,
     pub track: i64,
+    /// 2.6 (1ar): the year tag, for shuffle's Era option
+    pub year: String,
 }
 
 impl Song {
@@ -137,6 +176,13 @@ pub struct PlayQueue {
     /// songs taken out of Up Next by the user: left out whenever the order is built again,
     /// until the next `start()`
     pub removed: HashSet<String>,
+    /// 2.6 (1ar): what shuffle keeps to (`KEEP_OPTIONS`), no repeats within `gap` songs, the
+    /// songs' moods as the player shows them, and the songs played last (newest last; the
+    /// player carries them over to the next queue)
+    pub keep: Vec<String>,
+    pub gap: usize,
+    pub moods: HashMap<String, String>,
+    pub recent: Vec<String>,
 }
 
 impl PlayQueue {
@@ -156,7 +202,54 @@ impl PlayQueue {
             top: 0,
             inserted: HashSet::new(),
             removed: HashSet::new(),
+            keep: vec![],
+            gap: 0,
+            moods: HashMap::new(),
+            recent: vec![],
         }
+    }
+
+    /// 2.6 (1ar): shuffle's options changed: the songs to come follow them.
+    pub fn set_keep(&mut self, keep: &[String], gap: usize) {
+        self.keep = clean_keep(keep);
+        self.gap = gap.min(RECENT_MAX);
+        if self.shuffle != "off" {
+            self.rebuild();
+        }
+    }
+
+    /// A song started playing: remembered for No repeats within N songs.
+    pub fn played(&mut self, path: &str) {
+        if self.recent.last().map(String::as_str) != Some(path) {
+            self.recent.push(path.to_string());
+        }
+        if self.recent.len() > RECENT_MAX {
+            let cut = self.recent.len() - RECENT_MAX;
+            self.recent.drain(..cut);
+        }
+    }
+
+    /// The pool kept to the options ticked (2.6, 1ar): the songs that share every one of
+    /// them with the song the order starts from; an option the song itself has nothing for
+    /// (no mood yet, no genre, artist or year) keeps nothing out.
+    fn kept(&self, path: &str, pool: Vec<String>) -> Vec<String> {
+        if self.keep.is_empty() {
+            return pool;
+        }
+        let Some(cur) = self.song(path) else { return pool };
+        let mood = self.moods.get(path).map(String::as_str).unwrap_or("");
+        let (genre, artist, era) = (cur.genre_key(), cur.artist_key(), era_of(&cur.year));
+        let holds = |p: &str| -> bool {
+            let Some(s) = self.song(p) else { return false };
+            self.keep.iter().all(|k| match k.as_str() {
+                "mood" => mood.is_empty() || self.moods.get(p).map(String::as_str) == Some(mood),
+                "genre" => genre.is_empty() || s.genre_key() == genre,
+                "artist" => artist.is_empty() || s.artist_key() == artist,
+                "era" => era == 0 || era_of(&s.year) == era,
+                _ => true,
+            })
+        };
+        pool.into_iter().filter(|p| p == path || holds(p)).collect()
     }
 
     /// The library was read again: the queue goes on with the songs as they are now.
@@ -291,11 +384,21 @@ impl PlayQueue {
             let from = pool.iter().position(|p| p == path).map_or(0, |i| i + 1);
             return pool[from..].iter().filter(|p| !self.removed.contains(*p)).cloned().collect();
         }
+        let pool = self.kept(path, pool); // 2.6 (1ar)
         let rest: Vec<String> = pool
             .into_iter()
             .filter(|p| p != path && !self.disliked.contains(p) && !self.removed.contains(p))
             .collect();
-        shuffled(&rest, &mut self.rng)
+        let order = shuffled(&rest, &mut self.rng);
+        if self.gap == 0 {
+            return order;
+        }
+        // 2.6 (1ar): the songs played within the last `gap` songs go to the end, so they come
+        // again only when nothing else is left
+        let recent: HashSet<&String> = self.recent.iter().rev().take(self.gap).collect();
+        let (late, mut early): (Vec<String>, Vec<String>) = order.into_iter().partition(|p| recent.contains(p));
+        early.extend(late);
+        early
     }
 
     pub fn set_shuffle(&mut self, mode: &str) {
@@ -558,6 +661,7 @@ mod tests {
                 genre: s(v, "genre"),
                 disc: v.get("disc").unwrap().as_i64().unwrap(),
                 track: v.get("track").unwrap().as_i64().unwrap(),
+                year: String::new(),
             })
             .collect();
         let strs = |v: &Value| -> Vec<Option<String>> {
@@ -725,6 +829,7 @@ mod tests {
                 genre: String::new(),
                 disc: 1,
                 track: n,
+                year: String::new(),
             })
             .collect();
         let paths: Vec<String> = songs.iter().map(|s| s.path.clone()).collect();
@@ -745,5 +850,64 @@ mod tests {
         // something new played: the list is whole again
         q.start(&paths[0]);
         assert_eq!(q.upcoming_count(), 5);
+    }
+
+    #[test]
+    fn shuffle_26_keeps_to_mood_genre_artist_era_and_spaces_repeats() {
+        // 2.6 (1ar): ten songs; the first is Sad, Rock, by A, from 1994
+        let songs: Vec<Song> = (0..10)
+            .map(|n| Song {
+                path: format!("/m/{n}.flac"),
+                title: format!("Song {n}"),
+                artist: if n % 2 == 0 { "A" } else { "B" }.into(),
+                album: format!("X{n}"),
+                album_artist: String::new(),
+                genre: if n < 6 { "Rock" } else { "Jazz" }.into(),
+                disc: 1,
+                track: 1,
+                year: if n < 4 { "1994".into() } else if n < 8 { "2001-05-02".into() } else { String::new() },
+            })
+            .collect();
+        let paths: Vec<String> = songs.iter().map(|s| s.path.clone()).collect();
+        let mut q = PlayQueue::new(songs, paths.clone(), "library", "off", 7);
+        q.moods = paths.iter().enumerate().map(|(i, p)| (p.clone(), if i % 3 == 0 { "Sad" } else { "Happy" }.to_string())).collect();
+        let sorted = |mut v: Vec<String>| {
+            v.sort();
+            v
+        };
+        q.start(&paths[0]);
+        assert_eq!(q.up_next(20).len(), 9, "no option: the whole library");
+        // Mood: the other Sad songs (3, 6, 9)
+        q.set_keep(&["mood".to_string()], 0);
+        assert_eq!(sorted(q.up_next(20)), ["/m/3.flac", "/m/6.flac", "/m/9.flac"]);
+        // Mood and Genre: both must hold (3 is Rock and Sad)
+        q.set_keep(&["genre".to_string(), "mood".to_string(), "nonsense".to_string()], 0);
+        assert_eq!(q.keep, ["mood", "genre"]);
+        assert_eq!(q.up_next(20), ["/m/3.flac"]);
+        // Artist and Era: by A and from the 1990s (2)
+        q.set_keep(&["artist".to_string(), "era".to_string()], 0);
+        assert_eq!(q.up_next(20), ["/m/2.flac"]);
+        // a song without a year keeps nothing out by era
+        q.start(&paths[8]);
+        q.set_keep(&["era".to_string()], 0);
+        assert_eq!(q.up_next(20).len(), 9);
+        // shuffle off: the options wait
+        q.set_shuffle("off");
+        q.start(&paths[0]);
+        q.set_keep(&["mood".to_string()], 0);
+        assert_eq!(q.up_next(20).len(), 9, "the list in order");
+        // no repeats within 3 songs: the songs played last come at the end
+        q.set_shuffle("library");
+        q.set_keep(&[], 3);
+        for p in ["/m/5.flac", "/m/6.flac", "/m/7.flac"] {
+            q.played(p);
+        }
+        q.start(&paths[0]);
+        let next = q.up_next(20);
+        assert_eq!(sorted(next[6..].to_vec()), ["/m/5.flac", "/m/6.flac", "/m/7.flac"], "{next:?}");
+        // the choices as player.json keeps them
+        assert_eq!((clean_gap(25), clean_gap(7), clean_gap(-1)), (25, 0, 0));
+        assert_eq!((era_of("1994"), era_of("2001-05-02"), era_of(""), era_of("94")), (1990, 2000, 0, 0));
+        assert_eq!(keep_label("era"), "Era (decade)");
     }
 }

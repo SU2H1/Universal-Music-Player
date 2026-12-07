@@ -81,6 +81,7 @@ fn deleted_songs_leave_the_queue_as_in_python() {
             genre: s(x, "genre"),
             disc: x.get("disc").unwrap().as_i64().unwrap(),
             track: x.get("track").unwrap().as_i64().unwrap(),
+            year: String::new(),
         })
         .collect();
     let everything: Vec<String> = songs.iter().map(|x| x.path.clone()).collect();

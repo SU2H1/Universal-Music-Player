@@ -99,6 +99,7 @@ impl Track {
             genre: self.genre.clone(),
             disc: self.disc,
             track: self.track,
+            year: self.year.clone(),
         }
     }
 
