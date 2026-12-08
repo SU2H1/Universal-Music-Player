@@ -1,0 +1,9 @@
+{
+ "strings": {
+  "Neighbouring Genres": "隣のジャンル",
+  "Songs of the genres next to the ones you love, on the Every Noise at Once map.": "Every Noise at Onceのジャンルマップで、好きなジャンルのすぐ隣にあるジャンルの曲です。",
+  "Made on this computer from your likes, how much of each song you listen to, the time you spend with it and where its genre lies on the Every Noise at Once genre map.": "「お気に入り」、各曲をどこまで聴いたか、聴いた時間、Every Noise at Onceのジャンルマップ上でのジャンルの位置をもとに、このコンピュータ上で作成されます。",
+  "For You's genre map: Every Noise at Once by Glenn McDonald (everynoise.com).": "「おすすめ」のジャンルマップ：Glenn McDonaldによるEvery Noise at Once（everynoise.com）。"
+ },
+ "patterns": {}
+}

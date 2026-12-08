@@ -2659,6 +2659,23 @@ README, the packaged READMEs and the release notes).
 - **Determinism**: results stay deterministic and equal in both versions (distances on whole pixels, ties broken
   by path, as `recommend.key()` does), with new vectors for the matching and the scores.
 
+Settled while building (2.9, 2026-12-08; Rust app only, so "both versions" no longer applies): everynoise.com
+cannot be reached from the cloud sessions, so the owner saved `engenremap.html` in a browser and uploaded it (the
+owner's choice on a card; an EveryNoise-Watch copy of 5,453 genres was the stand-in until then). Its 6,291 genre
+elements became `assets/genremap/everynoise.tsv` (name, `left`, `top`, colour; its `README.md` says how), credited in
+About, the README, the packaged README and the release notes. On it techno lies near the top and classical near the
+bottom, as written above. Core `rust/crates/core/src/genremap.rs`: a tag's words (lower-cased, split at spaces and
+punctuation, "&" kept inside a word, "and" dropped) are compared with each map name's by the Dice coefficient in
+thousandths; the best one of at least 500 places it, ties at their mean position, and a tag made of several map
+genres ("R&B/Soul") at each of theirs; the map's names also count as known genres for splitting fields (1d).
+`recommend.rs`: two places are neighbours within 500 pixels, weighed `(500 - d) / 500`; a song's genre term in New
+For You is the mean score of the known songs (played, liked or disliked) near its places, weighed so, with one more
+song of score 0 at full weight in the mean (so more and nearer songs count more, and disliked ones pull it down); a
+genre off the map keeps the exact genre's mean. The new mix is **Neighbouring Genres** (`neighbours`, up to 30
+songs, before the Daily Mix): songs whose genres lie near those of loved songs (score above 0) without sharing a
+place with them, not skipped or disliked, the strongest pull first. The Python vectors were updated from the Rust
+core (`python_recommend.json`); new test `genremap29.rs`.
+
 ### 12. An error log for finding and fixing problems
 
 "Add terminal or error log for debugging and fixing purpose" (2026-12-02). Both apps keep a log of what goes wrong

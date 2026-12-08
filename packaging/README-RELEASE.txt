@@ -217,6 +217,11 @@ Covers found with Search Cover Online > MusicBrainz... come from the Cover
 Art Archive (https://coverartarchive.org), a joint project of MusicBrainz
 and the Internet Archive; the pictures belong to their owners.
 
+For You's genre map is the map of Every Noise at Once
+(https://everynoise.com/) by Glenn McDonald: the 6,291 genres of its genre
+map page, with their places and colours, as the page stood on 2026-12-08.
+Thank you to Glenn McDonald for mapping the world's genres.
+
 VST is a trademark of Steinberg Media Technologies GmbH.  The app's VST
 host is its own code, written against the VST 2.4 plugin interface without
 Steinberg's SDK; no plugin is bundled.

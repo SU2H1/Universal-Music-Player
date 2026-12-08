@@ -181,6 +181,8 @@ fn core_texts() -> Vec<String> {
     // 2.8 (item 13): the library data's reasons
     out.extend(realhires::scrobble::FIXED_MESSAGES.iter().map(|s| s.to_string()));
     out.extend(realhires::librarydata::FIXED_MESSAGES.iter().map(|s| s.to_string()));
+    // 2.9 (item 11): the genre map's credit in About
+    out.push(realhires::genremap::CREDIT.into());
     out.extend(i18n::PLACEHOLDER_NAMES.iter().map(|s| s.to_string()));
     out.extend(i18n::VERDICT_NAMES.iter().map(|s| s.to_string()));
     out.retain(|t| !t.trim().is_empty());
