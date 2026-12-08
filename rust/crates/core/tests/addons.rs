@@ -2,7 +2,8 @@
 //! check of a file in a process of its own, and the list of installed add-ons with the test
 //! add-ons of `tests/addons/test_addon.c` (installing, starting, commands with their
 //! answers, settings, playback messages, requests, switching off and on, removing, the
-//! start guard and the folder's clean-up).
+//! start guard and the folder's clean-up), and (second batch) the add-ons that process the
+//! sound: their chain, their settings heard at once, and the end of `process` when one stops.
 
 use std::process::Command;
 use std::time::{Duration, Instant};
@@ -113,6 +114,8 @@ fn every_test_add_on_is_checked_in_a_process_of_its_own() {
     assert_eq!(a::probe(&built["badapi"], child_command, Duration::from_secs(60)).unwrap_err(), a::wrong_api(99));
     assert_eq!(a::probe(&built["badinfo"], child_command, Duration::from_secs(60)).unwrap_err(), a::bad_info(a::BAD_ID));
     assert_eq!(a::probe(&built["refuse"], child_command, Duration::from_secs(60)).unwrap_err(), a::NO_ADDON);
+    let gain = a::probe(&built["gain"], child_command, Duration::from_secs(60)).unwrap();
+    assert!(gain.dsp && !m.dsp, "the second batch: an add-on that processes the sound says so");
     // the same answers in this process for the add-ons that do not crash or hang
     assert_eq!(a::probe_here(&built["good"]).unwrap(), m);
     assert_eq!(a::probe_here(&built["noentry"]).unwrap_err(), a::NO_ENTRY);
@@ -345,4 +348,64 @@ fn the_player_answers_the_add_ons_requests() {
     for c in a::CALLS {
         assert!(b.answer("x", &format!(r#"{{"call": "{c}", "text": "t"}}"#)).get("error").is_none(), "{c}");
     }
+}
+
+/// Second batch: an add-on that says `"dsp": true` processes the samples the player gives
+/// its chain (`Addons::audio()`), a change of its settings makes a new chain, and once it is
+/// switched off the chain leaves the samples alone.
+#[test]
+fn add_ons_that_process_the_sound() {
+    let Some(built) = built("audio") else { return };
+    let dir = tmp("audio");
+    let mut addons = Addons::open(&dir);
+    assert!(addons.audio().is_none(), "no add-on, no chain");
+    for kind in ["good", "gain"] {
+        let m = a::probe(&built[kind], child_command, Duration::from_secs(60)).unwrap();
+        addons.install(&built[kind], m).unwrap();
+    }
+    wait(&mut addons, "the starts", |a, _| a.status("test.echo") == Status::Running && a.status("test.gain") == Status::Running);
+    assert!(addons.processes_sound("test.gain") && !addons.processes_sound("test.echo"));
+    let chain = addons.audio().expect("the gain add-on processes the sound");
+    assert_eq!(chain.names(), ["Test Gain"]);
+    assert!(std::sync::Arc::ptr_eq(&chain, &addons.audio().unwrap()), "the same chain while nothing changes");
+
+    // its level (0.5 at first) on stereo samples, with NaN made silent and an infinity full scale
+    let mut x = vec![1.0f32, -1.0, 0.5, 0.25, f32::NAN, f32::INFINITY, 0.0];
+    chain.process(&mut x, 2, 44_100);
+    assert_eq!(x, [0.5, -0.5, 0.25, 0.125, 0.0, 1.0, 0.0], "the odd sample at the end is left alone");
+    assert!(addons.command("test.gain", "calls", vec![]));
+    let got = wait(&mut addons, "the calls", |_, h| answer_of(h).is_some());
+    assert_eq!(answer_of(&got).unwrap().1.get("notice").and_then(Value::as_str), Some("1 calls, 2 channels at 44100 Hz"));
+
+    // a setting of a sound add-on: a new chain (the song restarts), and the add-on hears it
+    addons.set_setting("test.gain", "level", Value::Float(0.25));
+    let again = addons.audio().unwrap();
+    assert!(again.version != chain.version, "a new chain for the new setting");
+    let end = Instant::now() + Duration::from_secs(30);
+    loop {
+        let mut y = vec![1.0f32; 4];
+        again.process(&mut y, 2, 48_000);
+        if y == [0.25; 4] {
+            break;
+        }
+        assert!(Instant::now() < end, "the new level is never heard: {y:?}");
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    // a setting of an add-on that does not process the sound changes nothing here
+    addons.set_setting("test.echo", "prefix", Value::Str("# ".into()));
+    assert_eq!(addons.audio().unwrap().version, again.version);
+
+    // switched off: no chain, and the chain given out before does nothing any more
+    addons.set_on("test.gain", false);
+    assert!(addons.audio().is_none() && !addons.processes_sound("test.gain"));
+    let mut z = vec![1.0f32; 4];
+    again.process(&mut z, 2, 48_000);
+    assert_eq!(z, [1.0; 4]);
+    assert!(again.names().is_empty());
+    // on again: a new chain
+    addons.set_on("test.gain", true);
+    wait(&mut addons, "the start again", |a, _| a.status("test.gain") == Status::Running);
+    assert!(addons.audio().is_some_and(|c| c.version > again.version));
+    addons.shutdown(Duration::from_secs(2));
+    assert!(addons.audio().is_none());
 }

@@ -13,7 +13,8 @@
 //!   answer's "notice" (or "error") is shown in a message box, its "clipboard" is copied.
 //! * `Player::addons_tick()`, every frame: starts the add-ons that are on (once), tells them
 //!   what is playing when it changes, and carries out their requests (play/pause, next,
-//!   previous, a notice).
+//!   previous, a notice); second batch: gives the engine the add-ons that process the sound
+//!   (`addons::Addons::audio()` → `Engine::set_addon_audio()`).
 
 use std::collections::VecDeque;
 use std::process::Command;
@@ -110,6 +111,10 @@ impl Player {
         if !self.addons.list.entries.is_empty() {
             self.addons_follow();
         }
+        // second batch: the add-ons that process the sound, after the VST plugins (a new chain
+        // restarts the song at its position)
+        let chain = self.addons.list.audio();
+        self.engine.set_addon_audio(chain);
         if self.confirm.is_none() {
             if let Some((title, text)) = self.addons.notices.pop_front() {
                 self.confirm = Some(ConfirmAction::Notice { title, text });
@@ -284,6 +289,10 @@ impl Player {
                     ui.label(RichText::new(status).color(if bad { crate::style::error_color(pal) } else { pal.secondary }));
                     if !m.description.is_empty() {
                         ui.label(RichText::new(&m.description).color(pal.text));
+                    }
+                    if m.dsp {
+                        // second batch: what it does to the sound
+                        ui.label(RichText::new(tr!("Processes the sound, after the VST plugins.")).color(pal.secondary));
                     }
                     if !m.commands.is_empty() {
                         let titles: Vec<&str> = m.commands.iter().map(|c| c.title.as_str()).collect();

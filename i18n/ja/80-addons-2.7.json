@@ -12,7 +12,7 @@
     "Install": "インストール",
     "Remove add-on": "アドオンを削除",
     "An add-on is a program that runs inside the player with the player's rights: it can read and change your files. Install only add-ons you trust.": "アドオンはプレーヤーの中でプレーヤーと同じ権限で動くプログラムで、ファイルを読んだり変更したりできます。信頼できるアドオンだけをインストールしてください。",
-    "Add-ons are programs made for this player (a .dll file on Windows, a .dylib file on macOS, a .so file on Linux). They add commands to the songs' menus and can follow what is played; each one can be switched off or removed here.": "アドオンはこのプレーヤー用に作られたプログラムです（Windowsでは.dllファイル、macOSでは.dylibファイル、Linuxでは.soファイル）。曲のメニューにコマンドを追加したり、再生中の曲に合わせて動いたりします。それぞれここでオフにしたり削除したりできます。",
+    "Add-ons are programs made for this player (a .dll file on Windows, a .dylib file on macOS, a .so file on Linux). They add commands to the songs' menus, follow what is played or change the sound; each one can be switched off or removed here.": "アドオンはこのプレーヤー用に作られたプログラムです（Windowsでは.dllファイル、macOSでは.dylibファイル、Linuxでは.soファイル）。曲のメニューにコマンドを追加したり、再生中の曲に合わせて動いたり、音を加工したりします。それぞれここでオフにしたり削除したりできます。",
     "No add-on is installed.": "インストールされたアドオンはありません。",
     "This is not an add-on file: on Windows an add-on is a .dll file.": "これはアドオンのファイルではありません。Windowsのアドオンは.dllファイルです。",
     "This is not an add-on file: on macOS an add-on is a .dylib file.": "これはアドオンのファイルではありません。macOSのアドオンは.dylibファイルです。",

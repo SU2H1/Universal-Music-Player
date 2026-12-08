@@ -1,0 +1,8 @@
+{
+ "strings": {
+  "Processes the sound, after the VST plugins.": "VSTプラグインの後で音を加工します。"
+ },
+ "patterns": {
+  "Add-ons process the sound ({names}), so the samples are changed.": "アドオン（{names}）が音を加工するため、サンプルが変わります。"
+ }
+}

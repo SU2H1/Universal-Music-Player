@@ -16,7 +16,11 @@
  *   3  has no entry point at all (a library, not an add-on);
  *   4  gives a structure of API version 99;
  *   5  gives a description that is not valid (no id);
- *   6  gives NULL (refuses to start).
+ *   6  gives NULL (refuses to start);
+ *   7  "Test Gain" (id "test.gain", "dsp": true, 2.7 second batch): its process() multiplies
+ *      every sample by its setting "level" (0 to 1, 0.5 at first), read from the "start"
+ *      and "settings" messages, and counts its calls; its command "calls" answers
+ *      {"notice": "<n> calls, <channels> channels at <rate> Hz"}.
  *
  * Built by the tests with cc/gcc/clang (or cl), e.g.
  *   cc -shared -fPIC -O2 -DKIND=0 -I rust/crates/addon-api/include -o good.so test_addon.c
@@ -46,6 +50,13 @@ static const UmpHost *host;
 static int plays;
 static char prefix[256] = "> ";
 
+#if KIND == 7
+static const char *INFO =
+    "{\"id\": \"test.gain\", \"name\": \"Test Gain\", \"version\": \"1.0\", \"dsp\": true,"
+    " \"description\": \"Changes the volume, for the tests.\","
+    " \"commands\": [{\"id\": \"calls\", \"title\": \"Count the calls\"}],"
+    " \"settings\": [{\"key\": \"level\", \"label\": \"Level\", \"kind\": \"number\", \"default\": 0.5, \"min\": 0, \"max\": 1}]}";
+#else
 static const char *INFO =
     "{\"id\": \"test.echo\", \"name\": \"Test Echo\", \"version\": \"1.2\", \"author\": \"The tests\","
     " \"description\": \"Answers the player's messages, for the tests.\","
@@ -55,6 +66,27 @@ static const char *INFO =
     " \"settings\": [{\"key\": \"prefix\", \"label\": \"Prefix\", \"kind\": \"text\", \"default\": \"> \"},"
     " {\"key\": \"loud\", \"label\": \"Loud\", \"kind\": \"toggle\", \"default\": false},"
     " {\"key\": \"level\", \"label\": \"Level\", \"kind\": \"number\", \"default\": 3, \"min\": 0, \"max\": 10}]}";
+#endif
+
+/* KIND 7: the gain, the calls of process() and the last channels and rate */
+static volatile float level = 0.5f;
+static volatile long calls;
+static volatile unsigned last_channels, last_rate;
+
+/* The number after "key": in a JSON text (0 when there is none). */
+static int number_after(const char *json, const char *key, double *out) {
+    char pattern[64];
+    snprintf(pattern, sizeof pattern, "\"%s\":", key);
+    const char *at = strstr(json, pattern);
+    if (!at) return 0;
+    at += strlen(pattern);
+    while (*at == ' ') at++;
+    char *end;
+    double v = strtod(at, &end);
+    if (end == at) return 0;
+    *out = v;
+    return 1;
+}
 
 /* The text after "key": "…" in a JSON text (no escapes but \" and \\), into out. */
 static int text_after(const char *json, const char *key, char *out, size_t size) {
@@ -98,7 +130,9 @@ static char *handle(void *state, const char *message) {
     text_after(message, "type", type, sizeof type);
     if (strcmp(type, "start") == 0 || strcmp(type, "settings") == 0) {
         char p[256];
+        double v;
         if (text_after(message, "prefix", p, sizeof p)) strcpy(prefix, p);
+        if (KIND == 7 && number_after(message, "level", &v)) level = (float)v;
         return NULL;
     }
     if (strcmp(type, "playback") == 0) {
@@ -112,6 +146,10 @@ static char *handle(void *state, const char *message) {
     }
     if (strcmp(type, "command") != 0) return NULL;
     text_after(message, "id", id, sizeof id);
+    if (strcmp(id, "calls") == 0) {
+        snprintf(out, sizeof out, "{\"notice\": \"%ld calls, %u channels at %u Hz\"}", (long)calls, last_channels, last_rate);
+        return copy_text(out);
+    }
     if (strcmp(id, "count") == 0) {
         int n = 0;
         char names[4096] = "";
@@ -170,10 +208,11 @@ static void free_string(void *state, char *text) {
 
 static void process(void *state, float *samples, uint32_t frames, uint32_t channels, uint32_t rate) {
     (void)state;
-    (void)samples;
-    (void)frames;
-    (void)channels;
-    (void)rate;
+    if (KIND != 7) return;
+    calls++;
+    last_channels = channels;
+    last_rate = rate;
+    for (uint32_t i = 0; i < frames * channels; i++) samples[i] *= level;
 }
 
 static void close_addon(void *state) { (void)state; }
