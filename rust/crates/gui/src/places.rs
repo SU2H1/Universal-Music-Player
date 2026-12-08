@@ -577,6 +577,11 @@ mod tests {
         assert!(seen.lock().unwrap().is_empty() && p.play_place().is_none());
         p.settings_group = realhires::settings::GROUPS.iter().position(|g| *g == "Playback").unwrap();
         p.go(Page::Settings);
+        // since 2.6.1 the group also has the shuffle rows, so its foot is scrolled into view
+        wheel(&ctx, &mut p, pos2(600.0, 400.0), -2000.0);
+        for _ in 0..20 {
+            frame(&ctx, &mut p, vec![]);
+        }
         let t = texts(&ctx, &mut p);
         let note_start = "What is sent: one unencrypted HTTP request to 127.0.0.1:";
         assert!(t.iter().any(|(s, _)| s.starts_with(note_start) && s.contains("IP address")), "the note");

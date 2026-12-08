@@ -68,11 +68,20 @@ fn publish(map: Arc<HashMap<String, Mood>>) {
     SHOWN.with(|s| *s.borrow_mut() = map);
 }
 
+/// A song's moods as shown, in the language in use: "Sad, Chill" (2.6.1, 1bd: several).
+pub fn mood_names(m: &Mood) -> String {
+    let mut out = String::new();
+    for x in m.moods() {
+        out = if out.is_empty() { i18n::tr(x).to_string() } else { tr!("{a}, {b}", a = out, b = i18n::tr(x)) };
+    }
+    out
+}
+
 /// The BPM and Mood columns of the song lists.
 pub fn cell(path: &str, mood_col: bool) -> String {
     shown_mood(path, |m| {
         if mood_col {
-            m.filter(|m| !m.mood.is_empty()).map(|m| i18n::tr(&m.mood).to_string()).unwrap_or_default()
+            m.map(mood_names).unwrap_or_default()
         } else {
             moods::bpm_text(m)
         }
@@ -91,7 +100,7 @@ pub fn mood_tip(path: &str) -> String {
         Some(m) if m.mood.is_empty() && m.by == moods::BY_ANALYSIS => tr!("No mood: the song is silent or too short.").to_string(),
         Some(m) if m.mood.is_empty() => no_mood_text(m.by),
         Some(m) => {
-            let mut parts = vec![i18n::tr(&m.mood).to_string()];
+            let mut parts = vec![mood_names(m)];
             if !m.energy_label.is_empty() {
                 parts.push(i18n::tr(&m.energy_label).to_string());
             }
@@ -135,9 +144,9 @@ pub fn detail_rows(m: Option<&Mood>) -> Vec<(&'static str, String)> {
                 let mood = if m.mood.is_empty() {
                     String::new()
                 } else if m.energy_label.is_empty() {
-                    i18n::tr(&m.mood).to_string()
+                    mood_names(m)
                 } else {
-                    tr!("{a}, {b}", a = i18n::tr(&m.mood), b = i18n::tr(&m.energy_label))
+                    tr!("{a}, {b}", a = mood_names(m), b = i18n::tr(&m.energy_label))
                 };
                 match m.by {
                     _ if mood.is_empty() => no_mood_text(m.by),
@@ -227,9 +236,10 @@ impl Player {
         }
     }
 
-    /// 2.6 (1am): put these songs into a mood ("Happy"), take them out of one ("not:Happy"),
-    /// or leave them to the analysis again (""); every page and list follows at once, and
-    /// the songs like them follow the choice (`moods::with_choices()`).
+    /// 2.6 (1am): put these songs into a mood ("Happy"; 2.6.1, 1bd: as well as the moods
+    /// they are in), take them out of one ("not:Happy"), or leave them to the analysis again
+    /// (""); every page and list follows at once, and the songs like them follow the choice
+    /// (`moods::with_choices()`).
     pub fn set_song_mood(&mut self, paths: &[String], choice: &str) {
         if self.state.set_song_mood(paths, choice) {
             self.save_state();
@@ -237,28 +247,39 @@ impl Player {
         }
     }
 
-    /// The several-songs and song menus' Add to Mood: the four moods (the songs' own one
-    /// ticked when they share it) and, once they have a choice, Back to the Analysis; on a
-    /// mood's page, Remove from this mood.
+    /// The several-songs and song menus' Add to Mood: the four moods, each ticked when
+    /// every one of the songs is in it (2.6.1, 1bd: a song can be in several; a ticked one
+    /// takes them out of it) and, once they have a choice, Back to the Analysis; on a mood's
+    /// page, Remove from this mood.
     pub fn mood_menu(&mut self, ui: &mut Ui, paths: &[String]) {
-        let shown: Vec<String> = paths.iter().map(|p| self.moods.map.get(p).map(|m| m.mood.clone()).unwrap_or_default()).collect();
-        let same = shown.first().filter(|f| shown.iter().all(|m| m == *f)).cloned().unwrap_or_default();
-        let chosen = paths.iter().any(|p| !self.state.song_mood_of(p).is_empty());
+        let all_in = |p: &Self, m: &str| !paths.is_empty() && paths.iter().all(|x| p.moods.map.get(x).is_some_and(|s| s.in_mood(m)));
+        let ticked: Vec<bool> = moods::MOODS.iter().map(|m| all_in(self, m)).collect();
+        let chosen = paths.iter().any(|p| !self.state.song_moods_of(p).is_empty());
+        let here = match &self.page {
+            crate::player::Page::Mood("mood", label) => Some(label.clone()),
+            _ => None,
+        };
         ui.menu_button(tr!("Add to Mood"), |ui| {
-            for m in moods::MOODS {
-                if ui.add(egui::Button::selectable(same == m, i18n::tr(m))).clicked() {
-                    self.set_song_mood(paths, m);
+            for (m, on) in moods::MOODS.iter().zip(&ticked) {
+                if ui.add(egui::Button::selectable(*on, i18n::tr(m))).clicked() {
+                    if *on {
+                        self.set_song_mood(paths, &format!("{}{m}", moods::NOT));
+                        if here.as_deref() == Some(*m) {
+                            self.forget_chosen_songs(); // they leave the page
+                        }
+                    } else {
+                        self.set_song_mood(paths, m);
+                    }
                     ui.close();
                 }
             }
             ui.separator();
-            if ui.add_enabled(chosen, egui::Button::new(tr!("Back to the Analysis"))).on_hover_text(tr!("Forget your choice: the analysis decides the mood again.")).clicked() {
+            if ui.add_enabled(chosen, egui::Button::new(tr!("Back to the Analysis"))).on_hover_text(tr!("Forget your choices: the analysis decides the moods again.")).clicked() {
                 self.set_song_mood(paths, "");
                 ui.close();
             }
         });
-        if let crate::player::Page::Mood("mood", label) = &self.page {
-            let label = label.clone();
+        if let Some(label) = here {
             if ui.button(tr!("Remove from this mood")).clicked() {
                 self.set_song_mood(paths, &format!("{}{label}", moods::NOT));
                 self.forget_chosen_songs();
@@ -575,7 +596,7 @@ impl Player {
     /// line saying the labels are estimates, and the songs.
     pub fn mood_page(&mut self, ui: &mut Ui, pal: &Palette, kind: &'static str, label: &str) {
         let how = (kind == "mood").then(|| {
-            tr!("Put a song into this mood with Add to Mood in its menu, or take one out with Remove from this mood; songs that sound like the ones you choose follow your choices.")
+            tr!("Put a song into this mood with Add to Mood in its menu (a song can be in several moods), or take one out with Remove from this mood; songs that sound like the ones you choose follow your choices.")
         });
         let all = self.mood_list(kind, label);
         // 2.6 (1ac): the songs the page's search box keeps; Play and Shuffle play them

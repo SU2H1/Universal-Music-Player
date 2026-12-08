@@ -2,8 +2,8 @@
 //! decided on 2026-12-03), headlessly in a 1024 x 768 window like the CI runners' screens.
 //!
 //! 2: the Search page matches with `textmatch` (every word typed, in any order, case,
-//! accents and punctuation ignored) and shows the artists, albums and genres whose names
-//! match, each opening its page, above one list of the songs whose title, artist, album,
+//! accents and punctuation ignored) and shows the artists, albums, genres and (2.6.1, 1ba)
+//! composers whose names match, each opening its page, above one list of the songs whose title, artist, album,
 //! album artist, genre or composer match ("feat." in a title included).  The results are
 //! worked out once per words and library, not in every frame.  The artists are tiles as
 //! large as the album jackets (issue #13, 2.6.0).
@@ -31,13 +31,16 @@ fn song(dir: &std::path::Path, n: usize, (title, artist, album, genre): (&str, &
     std::fs::create_dir_all(&d).unwrap();
     let out = d.join(format!("{n}.flac")).to_string_lossy().into_owned();
     let src = format!("sine=frequency={}:sample_rate=8000:duration=120", 300 + 40 * n);
-    let meta = [
+    let mut meta = vec![
         format!("title={title}"),
         format!("artist={artist}"),
         format!("album={album}"),
         format!("track={}", n + 1),
         format!("genre={genre}"),
     ];
+    if n == 0 {
+        meta.push("composer=Max Martin".to_string()); // 2.6.1 (1ba): the Composers row
+    }
     let mut args: Vec<&str> = vec!["-v", "error", "-y", "-f", "lavfi", "-i", &src];
     for m in &meta {
         args.extend(["-metadata", m.as_str()]);
@@ -206,6 +209,15 @@ fn search_26_finds_artists_albums_genres_and_featured_songs() {
     let genre = links(&p, "genres")[0].1;
     click(&ctx, &mut p, genre.center());
     assert_eq!(p.page, Page::Group("genres", "Synth-pop".into()));
+
+    // ---- 2.6.1 (1ba): "martin": the composer (with its number of songs) and its song
+    let t = search(&ctx, &mut p, "martin");
+    assert_eq!(link_names(&p, "composers"), ["Max Martin"]);
+    assert!(has(&t, "Composers") && has(&t, "Max Martin") && has(&t, "1 song"), "{:?}", names(&t));
+    assert_eq!(songs_found(&mut p), [blinding.clone()]);
+    let composer = links(&p, "composers")[0].1;
+    click(&ctx, &mut p, composer.center());
+    assert_eq!(p.page, Page::Group("composers", "Max Martin".into()));
 
     // ---- the artist opens its page, as the Artists page's cards do
     search(&ctx, &mut p, "the weeknd");

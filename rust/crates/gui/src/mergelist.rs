@@ -180,7 +180,7 @@ mod tests {
     //! genre" row, and the merge writing the name taken; composers and years get the list.
 
     use super::*;
-    use crate::player::{ConfirmAction, Page, Player};
+    use crate::player::{ConfirmAction, NameAction, Page, Player};
     use egui::{pos2, Event, PointerButton, Pos2, Rect};
     use realhires::settings::Settings;
     use realhires::{i18n, musiclib, playerstate};
@@ -470,6 +470,52 @@ mod tests {
     #[test]
     fn merge_list_26_narrows_while_typing_in_japanese() {
         scenario("ja");
+    }
+
+    /// 2.6.1: the name dialog asks for the focus only when its field lacks it, because every
+    /// request interrupts the input method's composition: asking in every frame let Backspace
+    /// work but no letter typed with a Japanese input method arrive (renaming an artist).
+    #[test]
+    fn name_dialog_keeps_the_input_methods_composition() {
+        let _env = crate::TEST_ENV.lock().unwrap_or_else(|e| e.into_inner());
+        i18n::set_thread_language("en");
+        let tmp = std::env::temp_dir().join(format!("rhr-name-ime-{}", std::process::id()));
+        isolate(&tmp);
+        let mut cfg = Settings::default();
+        cfg.analyse_moods = false;
+        realhires::settings::save(&cfg, None).unwrap();
+        let ctx = egui::Context::default();
+        let mut p = Player::new(&ctx, cfg, vec![]);
+        run(&ctx, &mut p, vec![]);
+        p.ask_name("Rename artist", "Kali", NameAction::NewPlaylist(vec![]));
+        let frame = |p: &mut Player, events: Vec<Event>| {
+            let raw = egui::RawInput { screen_rect: Some(Rect::from_min_size(pos2(0.0, 0.0), vec2(W, H))), events, ..Default::default() };
+            let out = ctx.run_ui(raw, |ui| p.ui(ui));
+            let ime = out.platform_output.ime;
+            out.drop_without_applying_deltas();
+            ime
+        };
+        frame(&mut p, vec![]); // the field takes the focus
+        for n in 0..5 {
+            let ime = frame(&mut p, vec![]).expect("the field has the focus");
+            assert!(!ime.should_interrupt_composition, "frame {n} interrupted the composition");
+        }
+        let preedit = |t: &str| Event::Ime(egui::ImeEvent::Preedit { text: t.into(), active_range_chars: None });
+        for events in [
+            vec![preedit("u")],
+            vec![preedit("うちだ")],
+            vec![Event::Ime(egui::ImeEvent::Commit("内田".into()))],
+            vec![Event::Text("x".into())],
+        ] {
+            let ime = frame(&mut p, events).expect("the field keeps the focus");
+            assert!(!ime.should_interrupt_composition);
+        }
+        assert_eq!(p.name_dialog.as_ref().expect("the name dialog").text, "Kali内田x");
+        frame(&mut p, vec![key(egui::Key::Backspace)]);
+        assert_eq!(p.name_dialog.as_ref().unwrap().text, "Kali内田");
+        p.on_exit();
+        drop(p);
+        let _ = std::fs::remove_dir_all(&tmp);
     }
 
     #[test]

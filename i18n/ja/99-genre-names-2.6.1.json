@@ -1,0 +1,7 @@
+{
+  "strings": {
+    "Genre names that are never split": "分けないジャンル名",
+    "Genre name": "ジャンル名",
+    "Names with a comma, & or / that are one genre, such as Funk & Soul. Genre fields are split at ';' and ',', and at '/' and '&' where a part is a genre of its own, but never inside a name of this list; common names such as R&B and Drum & Bass are kept whole already. Letter case does not matter. On the command line, separate several names with ';'.": "コンマ、&、/ を含んでいても一つのジャンルである名前です（Funk & Soul など）。ジャンルのフィールドは「;」と「,」で分けられ、「/」と「&」でも、その部分がそれだけでジャンルである場合には分けられますが、このリストの名前の中では分けません。R&B や Drum & Bass のようによく使われる名前は、はじめから分けずに扱います。大文字と小文字は区別しません。コマンドラインでは、複数の名前を「;」で区切ります。"
+  }
+}

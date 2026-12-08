@@ -1442,6 +1442,29 @@ impl App {
     /// Rebuild the visible rows: matching results (sorted), then every listed
     /// file that has no result yet, so the user sees what was added.  While a
     /// scan runs, rows stay in place and update; filters apply at the end.
+    /// The library read its songs again (2.6.1): scan results take the names the files have
+    /// now (`musiclib::sync_tags()`), so a song whose tags were edited in the player is
+    /// looked up for lyrics (and shown) by its new title, artist and album.
+    pub fn library_tags(&mut self, tracks: &[realhires::musiclib::Track]) {
+        let mut changed = vec![];
+        for t in tracks {
+            if let Some(r) = self.results.get_mut(&t.path) {
+                if realhires::musiclib::sync_tags(&mut r.tags, t) {
+                    changed.push(t.path.clone());
+                }
+            }
+        }
+        if changed.is_empty() {
+            return;
+        }
+        if let Some(w) = self.lyrics_win.as_mut() {
+            w.tags_changed(&changed);
+        }
+        self.rows_dirty = true;
+        self.groups_dirty = true;
+        self.refresh();
+    }
+
     pub fn refresh(&mut self) {
         if !self.rows_dirty {
             return;

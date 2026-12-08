@@ -464,6 +464,8 @@ pub struct SearchHits {
     pub artists: Vec<usize>,
     pub albums: Vec<usize>,
     pub genres: Vec<usize>,
+    /// 2.6.1 (1ba): the composers row, after the genres
+    pub composers: Vec<usize>,
     pub songs: Vec<String>,
 }
 
@@ -505,6 +507,7 @@ impl Player {
                     artists: groups("artists"),
                     albums,
                     genres: groups("genres"),
+                    composers: groups("composers"),
                     songs: p
                         .lib
                         .tracks

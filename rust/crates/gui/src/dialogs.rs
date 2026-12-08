@@ -608,8 +608,10 @@ pub fn setting_row(
                 let id = ui.scope_id().with(("new-name", info.name));
                 let mut typed: String = ui.ctx().data(|d| d.get_temp(id)).unwrap_or_default();
                 let mut add = false;
+                // 2.6.1 (1bc): the genre names' field says so
+                let hint = if info.name == "genre_whole_names" { tr!("Genre name") } else { tr!("Artist name") };
                 ui.horizontal(|ui| {
-                    let field = ui.add(egui::TextEdit::singleline(&mut typed).desired_width(260.0).hint_text(tr!("Artist name")));
+                    let field = ui.add(egui::TextEdit::singleline(&mut typed).desired_width(260.0).hint_text(hint));
                     add = field.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
                     add |= ui.add_enabled(!typed.trim().is_empty(), egui::Button::new(tr!("Add"))).clicked();
                 });

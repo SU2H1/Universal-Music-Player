@@ -91,6 +91,9 @@ pub struct Mood {
     pub tempo: String,
     pub energy_label: String,
     pub mood: String,
+    /// 2.6.1 (1bd): the other moods the song is in as the player shows it (the user's choices
+    /// and what they teach; `mood` is the first), never stored; `with_choices()` sets it
+    pub also: Vec<String>,
     /// how much audio was analysed
     pub seconds: f64,
     /// 2.6 (1am): who gave the song its mood as the player shows it: `BY_ANALYSIS`,
@@ -111,6 +114,7 @@ impl Default for Mood {
             tempo: String::new(),
             energy_label: String::new(),
             mood: String::new(),
+            also: vec![],
             seconds: 0.0,
             by: BY_ANALYSIS,
         }
@@ -121,7 +125,18 @@ impl Mood {
     /// "Happy · Up-tempo · 128 BPM" (English; the apps translate the parts).
     pub fn summary(&self) -> String {
         let bpm = if self.bpm > 0 { format!("{} BPM", self.bpm) } else { String::new() };
-        [self.mood.as_str(), self.tempo.as_str(), bpm.as_str()].iter().filter(|x| !x.is_empty()).cloned().collect::<Vec<_>>().join(" · ")
+        let moods: Vec<&str> = self.moods().collect();
+        moods.into_iter().chain([self.tempo.as_str(), bpm.as_str()]).filter(|x| !x.is_empty()).collect::<Vec<_>>().join(" · ")
+    }
+
+    /// Every mood the song is in as shown (2.6.1, 1bd): `mood`, then `also`.
+    pub fn moods(&self) -> impl Iterator<Item = &str> {
+        std::iter::once(self.mood.as_str()).filter(|m| !m.is_empty()).chain(self.also.iter().map(String::as_str))
+    }
+
+    /// Whether the song is in the mood `m` as shown (2.6.1, 1bd: one of several, maybe).
+    pub fn in_mood(&self, m: &str) -> bool {
+        !m.is_empty() && self.moods().any(|x| x == m)
     }
 }
 
@@ -543,6 +558,7 @@ fn mood_of_row(bpm: Option<i64>, energy: Option<f64>, brightness: Option<f64>, k
         tempo: pick(&lab, "tempo", &TEMPOS),
         energy_label: pick(&lab, "energy", &ENERGIES),
         mood: pick(&lab, "mood", &MOODS),
+        also: vec![],
         seconds: 0.0,
         by: BY_ANALYSIS,
     }
@@ -698,12 +714,21 @@ pub fn label_of<'a>(kind: &str, m: Option<&'a Mood>) -> &'a str {
     }
 }
 
+/// Whether a song has the card's label: its tempo, or one of its moods (2.6.1, 1bd: a song
+/// can be in several).
+pub fn has_label(kind: &str, m: Option<&Mood>, label: &str) -> bool {
+    match (kind, m) {
+        ("mood", Some(m)) => m.in_mood(label),
+        _ => !label.is_empty() && label_of(kind, m) == label,
+    }
+}
+
 /// The paths of the songs of a card, sorted as All Songs is (title, artist, path).
 pub fn card_songs(kind: &str, label: &str, tracks: &[Track], moods: &HashMap<String, Mood>) -> Vec<String> {
     if label.is_empty() {
         return vec![];
     }
-    let mut hits: Vec<Track> = tracks.iter().filter(|t| label_of(kind, moods.get(&t.path)) == label).cloned().collect();
+    let mut hits: Vec<Track> = tracks.iter().filter(|t| has_label(kind, moods.get(&t.path), label)).cloned().collect();
     crate::musiclib::sort_songs(&mut hits);
     hits.into_iter().map(|t| t.path).collect()
 }
@@ -713,8 +738,8 @@ pub fn card_counts(tracks: &[Track], moods: &HashMap<String, Mood>) -> Vec<(&'st
     let mut out: Vec<(&'static str, usize)> = CARDS.iter().map(|(_, l)| (*l, 0)).collect();
     for t in tracks {
         if let Some(m) = moods.get(&t.path) {
-            for kind in ["mood", "tempo"] {
-                let lab = label_of(kind, Some(m));
+            // 2.6.1 (1bd): a song in several moods counts on each of their cards
+            for lab in m.moods().chain([m.tempo.as_str()]) {
                 if let Some(slot) = out.iter_mut().find(|(l, _)| *l == lab) {
                     slot.1 += 1;
                 }
@@ -775,6 +800,23 @@ pub fn clean_choice(choice: &str) -> String {
     }
 }
 
+/// A song's choices as player.json keeps them (2.6.1, 1bd: a song can be put into several
+/// moods): each `clean_choice()`, in order, one per mood (a later choice about a mood
+/// replaces an earlier one), the refused ones left out.
+pub fn clean_choices<'a>(choices: impl IntoIterator<Item = &'a str>) -> Vec<String> {
+    let mut out: Vec<String> = vec![];
+    for c in choices {
+        let c = clean_choice(c);
+        if c.is_empty() {
+            continue;
+        }
+        let mood = c.strip_prefix(NOT).unwrap_or(&c).to_string();
+        out.retain(|o| o.strip_prefix(NOT).unwrap_or(o) != mood);
+        out.push(c);
+    }
+    out
+}
+
 /// Where a song stands for the learning: its tempo, loudness, key (major or minor) and
 /// brightness, each scaled so that 1 is a clear difference (30 BPM, 6 dB, an octave of
 /// brightness; major against minor counts 0.7, since the key is the least sure of
@@ -807,90 +849,91 @@ fn mood_name(m: &str) -> &'static str {
     MOODS.iter().find(|x| **x == m).copied().unwrap_or("")
 }
 
-/// What the user's choices teach about a song at `at` whose analysis says `analysed`:
-/// the nearest choices within `LEARN_RADIUS` vote (closer ones more), the analysis
-/// votes `LEARN_PRIOR` for its own mood, and the most votes win ("" when every mood got
-/// none: songs like the ones taken out of a mood are left out of it too).  The second
-/// value is true when the choices changed the analysis's mood.
-fn learned(at: &[f64; 4], analysed: &'static str, examples: &[Example]) -> (&'static str, bool) {
+/// What the user's choices teach about a song at `at` whose analysis says `analysed`
+/// (2.6.1, 1bd: every mood on its own): the nearest choices within `LEARN_RADIUS` vote
+/// (closer ones more) for each mood they name, put into it or taken out of it.  The
+/// analysis's mood stays unless the votes against it outweigh its own (`LEARN_PRIOR`),
+/// and another mood is added when the votes for it outweigh that much: one choice closer
+/// than a quarter of the radius does either, or two at half of it.  The moods in
+/// `MOODS` order (none: songs like the ones taken out of a mood are left out of it too).
+fn learned(at: &[f64; 4], analysed: &'static str, examples: &[Example]) -> Vec<&'static str> {
     let mut near: Vec<(f64, &Example)> = examples
         .iter()
         .map(|e| (at.iter().zip(e.at.iter()).map(|(a, b)| (a - b) * (a - b)).sum::<f64>().sqrt(), e))
         .filter(|(d, _)| *d < LEARN_RADIUS)
         .collect();
-    if near.is_empty() {
-        return (analysed, false);
-    }
     near.sort_by(|a, b| a.0.total_cmp(&b.0));
     near.truncate(LEARN_NEIGHBOURS);
-    let mut votes: Vec<(&'static str, f64)> = MOODS.iter().map(|m| (*m, if *m == analysed { LEARN_PRIOR } else { 0.0 })).collect();
+    let mut votes: Vec<(&'static str, f64)> = MOODS.iter().map(|m| (*m, 0.0)).collect();
     for (d, e) in near {
         let w = 1.0 - d / LEARN_RADIUS;
         if let Some(v) = votes.iter_mut().find(|(m, _)| *m == e.mood) {
             v.1 += if e.added { w } else { -w };
         }
     }
-    // the analysis's mood wins a tie
-    let mut best = (analysed, votes.iter().find(|(m, _)| *m == analysed).map_or(f64::MIN, |v| v.1));
-    for (m, v) in votes {
-        if v > best.1 + 1e-9 {
-            best = (m, v);
-        }
-    }
-    if best.1 <= 0.0 {
-        return ("", true);
-    }
-    (best.0, best.0 != analysed)
+    votes.into_iter().filter(|(m, v)| if *m == analysed { LEARN_PRIOR + v > 1e-9 } else { *v > LEARN_PRIOR + 1e-9 }).map(|(m, _)| m).collect()
 }
 
-/// The moods as the player shows them (2.6, 1am): the analysis's, with the user's
-/// choices (`PlayerState::song_moods`: a song put into a mood is in it; a song taken out
-/// of a mood is not: in none when the analysis gave it that mood, else back in the
-/// analysis's), and for every other analysed song what those choices teach
-/// (`learned()`), so songs like the ones the user put into a mood go there too.  Songs
-/// the user put into a mood before they were analysed are in it as well (with no other
-/// measurement).  `Mood::by` says which of the three decided.
-pub fn with_choices(analysed: &HashMap<String, Mood>, choices: &std::collections::BTreeMap<String, String>) -> HashMap<String, Mood> {
+/// The moods as the player shows them (2.6, 1am; 2.6.1, 1bd: a song can be in several):
+/// the analysis's, with the user's choices (`PlayerState::song_moods`: a song put into a
+/// mood is in it as well, a song taken out of a mood is not; the analysis decides the
+/// moods the choices do not name), and for every analysed song what those choices teach
+/// about the moods its own choices do not name (`learned()`), so songs like the ones the
+/// user put into a mood go there too.  Songs the user put into a mood before they were
+/// analysed are in it as well (with no other measurement).  The analysis's mood comes
+/// first, `Mood::by` says which of the three decided.
+pub fn with_choices(analysed: &HashMap<String, Mood>, choices: &std::collections::BTreeMap<String, Vec<String>>) -> HashMap<String, Mood> {
     if choices.is_empty() {
         return analysed.clone();
     }
-    let examples: Vec<Example> = choices
-        .iter()
-        .filter_map(|(path, c)| {
-            let at = features(analysed.get(path)?)?;
-            let added = !c.starts_with(NOT);
+    let mut examples: Vec<Example> = vec![];
+    for (path, list) in choices {
+        let Some(at) = analysed.get(path).and_then(features) else { continue };
+        for c in list {
             let mood = mood_name(c.strip_prefix(NOT).unwrap_or(c));
-            (!mood.is_empty()).then_some(Example { at, mood, added })
-        })
-        .collect();
+            if !mood.is_empty() {
+                examples.push(Example { at, mood, added: !c.starts_with(NOT) });
+            }
+        }
+    }
     let mut out = HashMap::with_capacity(analysed.len() + choices.len());
     for (path, m) in analysed {
-        let mut shown = m.clone();
         let own = mood_name(&m.mood);
-        let (mood, changed) = match features(m) {
+        let alone: Vec<&'static str> = if own.is_empty() { vec![] } else { vec![own] };
+        let taught = match features(m) {
             Some(at) if !examples.is_empty() => learned(&at, own, &examples),
-            _ => (own, false),
+            _ => alone.clone(),
         };
-        if changed {
-            shown.mood = mood.to_string();
-            shown.by = BY_LEARNING;
-        }
-        let choice = choices.get(path).map(String::as_str).unwrap_or("");
-        if let Some(gone) = choice.strip_prefix(NOT) {
-            // taken out of a mood: the song is in none (unless the learning put it in another)
-            if shown.mood.is_empty() || shown.mood == gone {
-                shown.mood.clear();
-                shown.by = BY_YOU;
-            }
-        } else if !choice.is_empty() {
-            shown.mood = choice.to_string();
-            shown.by = BY_YOU;
-        }
+        let mine = choices.get(path).map(Vec::as_slice).unwrap_or(&[]);
+        let mut set: Vec<&'static str> = MOODS
+            .iter()
+            .copied()
+            .filter(|x| {
+                // the song's own choice about a mood wins
+                let chosen = mine.iter().find_map(|c| match c.strip_prefix(NOT) {
+                    Some(gone) => (gone == *x).then_some(false),
+                    None => (c == x).then_some(true),
+                });
+                chosen.unwrap_or_else(|| taught.contains(x))
+            })
+            .collect();
+        set.sort_by_key(|x| *x != own);
+        let mut shown = m.clone();
+        shown.mood = set.first().map(|x| x.to_string()).unwrap_or_default();
+        shown.also = set.iter().skip(1).map(|x| x.to_string()).collect();
+        shown.by = if !mine.is_empty() {
+            BY_YOU
+        } else if set != alone {
+            BY_LEARNING
+        } else {
+            BY_ANALYSIS
+        };
         out.insert(path.clone(), shown);
     }
-    for (path, c) in choices {
-        if !out.contains_key(path) && MOODS.contains(&c.as_str()) {
-            out.insert(path.clone(), Mood { mood: c.clone(), by: BY_YOU, ..Default::default() });
+    for (path, list) in choices {
+        let added: Vec<String> = list.iter().filter(|c| MOODS.contains(&c.as_str())).cloned().collect();
+        if !out.contains_key(path) && !added.is_empty() {
+            out.insert(path.clone(), Mood { mood: added[0].clone(), also: added[1..].to_vec(), by: BY_YOU, ..Default::default() });
         }
     }
     out
@@ -898,7 +941,7 @@ pub fn with_choices(analysed: &HashMap<String, Mood>, choices: &std::collections
 
 /// How many songs the user put into a mood or took out of one, among `tracks` (for the
 /// Moods page's line on what the analysis learns from).
-pub fn choices_count(tracks: &[Track], choices: &std::collections::BTreeMap<String, String>) -> usize {
+pub fn choices_count(tracks: &[Track], choices: &std::collections::BTreeMap<String, Vec<String>>) -> usize {
     if choices.is_empty() {
         return 0;
     }
@@ -914,7 +957,11 @@ mod learning_tests {
         let tempo = tempo_label(bpm).to_string();
         let energy_label = energy_label(energy).to_string();
         let mood = mood_label(mode, 1.0, brightness, &tempo, &energy_label).to_string();
-        Mood { bpm, energy, brightness, key: "A".into(), mode: mode.into(), key_strength: 1.0, tempo, energy_label, mood, seconds: 90.0, by: BY_ANALYSIS }
+        Mood { bpm, energy, brightness, key: "A".into(), mode: mode.into(), key_strength: 1.0, tempo, energy_label, mood, seconds: 90.0, ..Default::default() }
+    }
+
+    fn one(path: &str, c: &str) -> (String, Vec<String>) {
+        (path.to_string(), vec![c.to_string()])
     }
 
     #[test]
@@ -926,38 +973,51 @@ mod learning_tests {
         analysed.insert("/m/c.flac".to_string(), song(84, -22.5, "minor", 1150.0)); // just like it too
         analysed.insert("/m/far.flac".to_string(), song(150, -8.0, "minor", 3000.0)); // nothing like it: Intense
         assert!(analysed.values().filter(|m| m.bpm < 100).all(|m| m.mood == "Sad"));
+        let moods = |m: &Mood| m.moods().map(str::to_string).collect::<Vec<_>>();
         // no choices: the analysis as it is
         let none = with_choices(&analysed, &BTreeMap::new());
         assert_eq!(none, analysed);
         assert_eq!(clean_choice("Chill"), "Chill");
         assert_eq!(clean_choice("not:Sad"), "not:Sad");
         assert_eq!((clean_choice("Slow"), clean_choice("not:"), clean_choice("")), (String::new(), String::new(), String::new()));
-        // the user puts a into Chill: a is Chill, and b and c, so close to it, follow
-        let mut choices = BTreeMap::new();
-        choices.insert("/m/a.flac".to_string(), "Chill".to_string());
+        // 2.6.1 (1bd): several per song, one per mood (the later wins), refused ones left out
+        assert_eq!(clean_choices(["Chill", "not:Sad", "Slow", "Happy", "not:Chill", "Happy"]), ["not:Sad", "not:Chill", "Happy"]);
+        // the user adds a to Chill: a is in Sad (the analysis's) and Chill, and so are b and c,
+        // so close to it
+        let mut choices: BTreeMap<String, Vec<String>> = [one("/m/a.flac", "Chill")].into_iter().collect();
         let shown = with_choices(&analysed, &choices);
-        assert_eq!((shown["/m/a.flac"].mood.as_str(), shown["/m/a.flac"].by), ("Chill", BY_YOU));
-        assert_eq!((shown["/m/b.flac"].mood.as_str(), shown["/m/b.flac"].by), ("Chill", BY_LEARNING));
-        assert_eq!((shown["/m/c.flac"].mood.as_str(), shown["/m/c.flac"].by), ("Chill", BY_LEARNING));
-        assert_eq!((shown["/m/far.flac"].mood.as_str(), shown["/m/far.flac"].by), ("Intense", BY_ANALYSIS));
-        assert_eq!(shown["/m/b.flac"].bpm, 82, "only the mood changes");
-        // a choice the other way for c: c stays Sad (the user's), and b weighs both
-        choices.insert("/m/c.flac".to_string(), "Sad".to_string());
+        assert_eq!((moods(&shown["/m/a.flac"]), shown["/m/a.flac"].by), (vec!["Sad".to_string(), "Chill".into()], BY_YOU));
+        assert_eq!((moods(&shown["/m/b.flac"]), shown["/m/b.flac"].by), (vec!["Sad".to_string(), "Chill".into()], BY_LEARNING));
+        assert_eq!((moods(&shown["/m/c.flac"]), shown["/m/c.flac"].by), (vec!["Sad".to_string(), "Chill".into()], BY_LEARNING));
+        assert_eq!((moods(&shown["/m/far.flac"]), shown["/m/far.flac"].by), (vec!["Intense".to_string()], BY_ANALYSIS));
+        assert!(shown["/m/b.flac"].in_mood("Chill") && shown["/m/b.flac"].in_mood("Sad") && !shown["/m/b.flac"].in_mood("Happy"));
+        assert_eq!(shown["/m/b.flac"].bpm, 82, "only the moods change");
+        assert_eq!(shown["/m/a.flac"].summary(), "Sad · Chill · Slow · 80 BPM");
+        // the Moods page: a song counts on the card of each of its moods
+        let tracks: Vec<Track> = analysed.keys().map(|p| Track { path: p.clone(), ..Default::default() }).collect();
+        let counts = card_counts(&tracks, &shown);
+        let n = |l: &str| counts.iter().find(|(x, _)| *x == l).unwrap().1;
+        assert_eq!((n("Sad"), n("Chill"), n("Intense"), n("Happy")), (3, 3, 1, 0));
+        assert_eq!(card_songs("mood", "Chill", &tracks, &shown).len(), 3);
+        // c taken out of Chill: c is Sad only (its own choice wins), b weighs a's and c's
+        choices.insert("/m/c.flac".to_string(), vec!["not:Chill".to_string()]);
         let shown = with_choices(&analysed, &choices);
-        assert_eq!((shown["/m/c.flac"].mood.as_str(), shown["/m/c.flac"].by), ("Sad", BY_YOU));
-        assert_eq!(shown["/m/b.flac"].mood, "Sad", "the analysis's own vote and c's outweigh a's");
+        assert_eq!((moods(&shown["/m/c.flac"]), shown["/m/c.flac"].by), (vec!["Sad".to_string()], BY_YOU));
+        assert_eq!(moods(&shown["/m/b.flac"]), ["Sad"], "a's vote for Chill and c's against it about cancel out");
         // taken out of Sad: a is in no mood, and so are the songs just like it
-        let mut out = BTreeMap::new();
-        out.insert("/m/a.flac".to_string(), "not:Sad".to_string());
-        out.insert("/m/c.flac".to_string(), "not:Sad".to_string());
+        let mut out: BTreeMap<String, Vec<String>> = [one("/m/a.flac", "not:Sad"), one("/m/c.flac", "not:Sad")].into_iter().collect();
         let shown = with_choices(&analysed, &out);
         assert_eq!((shown["/m/a.flac"].mood.as_str(), shown["/m/a.flac"].by), ("", BY_YOU));
         assert_eq!((shown["/m/b.flac"].mood.as_str(), shown["/m/b.flac"].by), ("", BY_LEARNING));
         assert_eq!(shown["/m/far.flac"].mood, "Intense");
-        // a song put into a mood before it was analysed is in it too
-        out.insert("/m/new.flac".to_string(), "Happy".to_string());
+        // put into two moods and taken out of the analysis's: Happy and Chill
+        out.insert("/m/a.flac".to_string(), vec!["not:Sad".into(), "Happy".into(), "Chill".into()]);
         let shown = with_choices(&analysed, &out);
-        assert_eq!((shown["/m/new.flac"].mood.as_str(), shown["/m/new.flac"].bpm), ("Happy", 0));
+        assert_eq!(moods(&shown["/m/a.flac"]), ["Happy", "Chill"]);
+        // a song put into moods before it was analysed is in them too
+        out.insert("/m/new.flac".to_string(), vec!["Happy".into(), "not:Sad".into(), "Intense".into()]);
+        let shown = with_choices(&analysed, &out);
+        assert_eq!((moods(&shown["/m/new.flac"]), shown["/m/new.flac"].bpm), (vec!["Happy".to_string(), "Intense".into()], 0));
         assert_eq!(features(&shown["/m/new.flac"]), None, "it teaches nothing");
         assert_eq!(choices_count(&[], &out), 0);
     }
@@ -967,11 +1027,11 @@ mod learning_tests {
         let mut analysed = HashMap::new();
         analysed.insert("/m/a.flac".to_string(), song(80, -22.0, "minor", 1200.0));
         analysed.insert("/m/b.flac".to_string(), song(140, -9.0, "major", 2500.0));
-        let mut choices = BTreeMap::new();
-        choices.insert("/m/b.flac".to_string(), "Sad".to_string());
+        let choices: BTreeMap<String, Vec<String>> = [one("/m/b.flac", "Sad")].into_iter().collect();
         let shown = with_choices(&analysed, &choices);
         assert_eq!((shown["/m/a.flac"].mood.as_str(), shown["/m/a.flac"].by), ("Sad", BY_ANALYSIS));
-        assert_eq!(shown["/m/b.flac"].mood, "Sad");
+        let b = &shown["/m/b.flac"];
+        assert!(b.in_mood("Sad") && b.in_mood(&analysed["/m/b.flac"].mood) && b.mood == analysed["/m/b.flac"].mood, "{b:?}");
         // features: 1 is a clear difference
         let f = features(&analysed["/m/a.flac"]).unwrap();
         assert!((f[0] - (80.0 - 105.0) / 30.0).abs() < 1e-12 && (f[1] + 1.0).abs() < 1e-12 && f[2] < 0.0);

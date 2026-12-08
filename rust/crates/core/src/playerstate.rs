@@ -187,8 +187,10 @@ pub struct PlayerState {
     pub song_eq: std::collections::BTreeMap<String, String>,
     /// 2.6 (1am): the songs the user put into a mood or took out of one ("song_moods" in
     /// player.json): path -> "Happy" (added to it) or "not:Happy" (taken out of it), as
-    /// `moods::clean_choice()` keeps them; the analysis learns from them (`moods::with_choices()`)
-    pub song_moods: std::collections::BTreeMap<String, String>,
+    /// `moods::clean_choice()` keeps them; the analysis learns from them (`moods::with_choices()`).
+    /// 2.6.1 (1bd): several per song, one per mood (`moods::clean_choices()`); player.json
+    /// holds one as a string, as 2.6.0 did, and several as a list
+    pub song_moods: std::collections::BTreeMap<String, Vec<String>>,
     /// 2.6 (1ar): what shuffle keeps to besides its mode (`playqueue::KEEP_OPTIONS`) and
     /// No repeats within N songs (`playqueue::GAP_CHOICES`, 0 off); "shuffle_keep" and
     /// "shuffle_gap" in player.json, written only when set
@@ -462,23 +464,29 @@ impl PlayerState {
     }
 
     // ---------------------------------- 2.6 (1am): the user's moods for songs ---
-    /// The user's choice for a song: "Happy" (put into that mood), "not:Happy" (taken out
-    /// of it), or "" (none: the analysis decides).
-    pub fn song_mood_of(&self, path: &str) -> &str {
-        self.song_moods.get(path).map(String::as_str).unwrap_or("")
+    /// The user's choices for a song (2.6.1, 1bd: several): "Happy" (put into that mood),
+    /// "not:Happy" (taken out of it); none: the analysis decides.
+    pub fn song_moods_of(&self, path: &str) -> &[String] {
+        self.song_moods.get(path).map(Vec::as_slice).unwrap_or(&[])
     }
 
-    /// Put these songs into a mood ("Happy"), take them out of one ("not:Happy"), or leave
-    /// them to the analysis again ("" or anything `moods::clean_choice()` refuses); true
-    /// when anything changed.
+    /// Put these songs into a mood as well ("Happy"), take them out of one ("not:Happy"),
+    /// or leave them to the analysis again ("" or anything `moods::clean_choice()`
+    /// refuses: every choice for them forgotten); a choice replaces the songs' earlier one
+    /// about the same mood and keeps those about the others (2.6.1, 1bd).  True when
+    /// anything changed.
     pub fn set_song_mood(&mut self, paths: &[String], choice: &str) -> bool {
         let clean = crate::moods::clean_choice(choice);
         let mut changed = false;
         for p in paths.iter().filter(|p| !p.is_empty()) {
             if clean.is_empty() {
                 changed |= self.song_moods.remove(p).is_some();
-            } else if self.song_moods.get(p) != Some(&clean) {
-                self.song_moods.insert(p.clone(), clean.clone());
+                continue;
+            }
+            let had = self.song_moods_of(p).to_vec();
+            let now = crate::moods::clean_choices(had.iter().map(String::as_str).chain([clean.as_str()]));
+            if now != had {
+                self.song_moods.insert(p.clone(), now);
                 changed = true;
             }
         }
@@ -795,7 +803,11 @@ impl PlayerState {
             .put_if("song_moods", !self.song_moods.is_empty(), || {
                 let mut of = ObjectBuilder::new();
                 for (p, c) in &self.song_moods {
-                    of = of.put(p, c.as_str());
+                    // 2.6.1 (1bd): one as a string (as 2.6.0 wrote it), several as a list
+                    of = match c.as_slice() {
+                        [one] => of.put(p, one.as_str()),
+                        _ => of.put(p, Value::Array(c.iter().map(|x| Value::from(x.as_str())).collect())),
+                    };
                 }
                 of.build()
             })
@@ -922,7 +934,10 @@ impl PlayerState {
         st.shuffle_gap = crate::playqueue::clean_gap(data.get("shuffle_gap").and_then(Value::as_i64).unwrap_or(0));
         if let Some(Value::Object(given)) = data.get("song_moods") {
             for (p, c) in given {
-                let clean = crate::moods::clean_choice(c.as_str().unwrap_or(""));
+                let clean = match c {
+                    Value::Array(list) => crate::moods::clean_choices(list.iter().filter_map(Value::as_str)),
+                    other => crate::moods::clean_choices(other.as_str()),
+                };
                 if !p.is_empty() && !clean.is_empty() {
                     st.song_moods.insert(p.clone(), clean);
                 }
@@ -1047,16 +1062,26 @@ mod tests {
         assert!(st.set_song_mood(&[c.clone()], "not:Sad"));
         assert!(!st.set_song_mood(&["/m/d.flac".to_string()], "Gloomy"), "an unknown mood is no choice");
         assert!(!st.set_song_mood(&["/m/d.flac".to_string()], "not:Up-tempo"), "only the four moods");
-        assert_eq!(st.song_mood_of(&c), "not:Sad");
-        assert_eq!((st.song_mood_of(&a), st.song_mood_of("/m/other.flac")), ("Happy", ""));
-        assert_eq!(PlayerState::from_json(&st.to_json()).song_moods, st.song_moods);
-        let raw = json::parse(r#"{"song_moods": {"/x.flac": "Chill", "/y.flac": "not:Intense", "/z.flac": "Up-tempo", "/w.flac": 1, "": "Sad"}}"#).unwrap();
-        assert_eq!(PlayerState::from_json(&raw).song_moods.len(), 2);
+        assert_eq!(st.song_moods_of(&c), ["not:Sad"]);
+        assert_eq!((st.song_moods_of(&a), st.song_moods_of("/m/other.flac")), (&["Happy".to_string()][..], &[][..]));
+        // 2.6.1 (1bd): several moods; a choice about the same mood replaces the earlier one
+        assert!(st.set_song_mood(&[a.clone()], "Chill"));
+        assert!(st.set_song_mood(&[a.clone()], "not:Happy"));
+        assert_eq!(st.song_moods_of(&a), ["Chill", "not:Happy"]);
+        // one as a string (2.6.0 reads it), several as a list
+        let j = st.to_json();
+        assert_eq!(j.get("song_moods").and_then(|m| m.get(&b)).and_then(Value::as_str), Some("Happy"));
+        assert_eq!(j.get("song_moods").and_then(|m| m.get(&a)).and_then(Value::as_array).map(Vec::len), Some(2));
+        assert_eq!(PlayerState::from_json(&j).song_moods, st.song_moods);
+        let raw = json::parse(r#"{"song_moods": {"/x.flac": "Chill", "/y.flac": "not:Intense", "/z.flac": "Up-tempo", "/w.flac": 1, "": "Sad", "/v.flac": ["Sad", "Slow", "Happy", "not:Sad"], "/u.flac": ["Slow"]}}"#).unwrap();
+        let read = PlayerState::from_json(&raw);
+        assert_eq!(read.song_moods.len(), 3);
+        assert_eq!(read.song_moods_of("/v.flac"), ["Happy", "not:Sad"]);
         // renaming or forgetting the song follows it; "" leaves it to the analysis again
         assert!(st.rename_path(&a, "/m/a2.flac"));
-        assert_eq!((st.song_mood_of("/m/a2.flac"), st.song_mood_of(&a)), ("Happy", ""));
+        assert_eq!((st.song_moods_of("/m/a2.flac").len(), st.song_moods_of(&a).len()), (2, 0));
         assert!(st.forget_song(&b));
-        assert_eq!(st.song_mood_of(&b), "");
+        assert!(st.song_moods_of(&b).is_empty());
         assert!(st.set_song_mood(&[c.clone(), "/m/a2.flac".to_string()], ""));
         assert!(st.song_moods.is_empty());
     }
@@ -1071,9 +1096,10 @@ mod tests {
         st.shuffle_gap = 25;
         let back = PlayerState::from_json(&st.to_json());
         assert_eq!((back.shuffle_keep.clone(), back.shuffle_gap), (vec!["mood".to_string(), "era".to_string()], 25));
-        let raw = json::parse(r#"{"shuffle_keep": ["mood", "colour", 3, "mood", "genre"], "shuffle_gap": 33}"#).unwrap();
+        // 2.6.1: genre and artist (2.6.0's options) are dropped
+        let raw = json::parse(r#"{"shuffle_keep": ["era", "colour", 3, "mood", "genre", "artist"], "shuffle_gap": 33}"#).unwrap();
         let st = PlayerState::from_json(&raw);
-        assert_eq!((st.shuffle_keep, st.shuffle_gap), (vec!["mood".to_string(), "genre".to_string()], 0));
+        assert_eq!((st.shuffle_keep, st.shuffle_gap), (vec!["mood".to_string(), "era".to_string()], 0));
     }
 
     #[test]

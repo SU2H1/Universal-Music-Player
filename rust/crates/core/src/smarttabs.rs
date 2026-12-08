@@ -565,7 +565,8 @@ pub fn field_value(field: &str, t: &Track, ctx: &TabContext) -> FieldValue {
         "liked" => YesNo(ctx.liked.contains(&t.path)),
         "disliked" => YesNo(ctx.disliked.contains(&t.path)),
         "bpm" => Number(ctx.moods.get(&t.path).map_or(0.0, |m| m.bpm as f64)),
-        "mood" => Text(ctx.moods.get(&t.path).map(|m| m.mood.clone()).unwrap_or_default()),
+        // 2.6.1 (1bd): every mood of the song, matched one by one as genres are
+        "mood" => Text(ctx.moods.get(&t.path).map(|m| m.moods().collect::<Vec<_>>().join("; ")).unwrap_or_default()),
         "tempo" => Text(ctx.moods.get(&t.path).map(|m| m.tempo.clone()).unwrap_or_default()),
         _ => Text(String::new()),
     }
@@ -584,9 +585,12 @@ pub fn rule_matches(rule: &Rule, t: &Track, ctx: &TabContext) -> bool {
                 other => value_text(other),
             };
             let b = casefold(strip(&want));
-            // 2.6 (1d): a field of several genres is matched genre by genre as well
+            // 2.6 (1d): a field of several genres is matched genre by genre as well (2.6.1, 1bd:
+            // and a song's several moods)
             let genres: Vec<String> = if rule.field == "genre" {
                 crate::musiclib::split_genres(&have, &ctx.known_genres).iter().map(|g| casefold(g)).collect()
+            } else if rule.field == "mood" && have.contains("; ") {
+                have.split("; ").map(casefold).collect()
             } else {
                 vec![]
             };

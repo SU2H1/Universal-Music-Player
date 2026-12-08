@@ -193,6 +193,10 @@ fn renaming_26_artists_albums_and_composers_renamed_and_merged() {
     run(&ctx, &mut p, vec![]);
     p.ask_rename_group("artists", "Kali Uchis");
     assert_eq!(p.name_dialog.as_ref().unwrap().text, "Kali Uchis");
+    // 2.6.1 (1az): it lists the other artists to pick from, as Rename composer does
+    let choices = p.name_dialog.as_ref().unwrap().choices.clone();
+    assert!(choices.contains(&"Daft Punk".to_string()) && choices.contains(&"Band".to_string()), "{choices:?}");
+    assert!(!choices.contains(&"Kali Uchis".to_string()), "not itself: {choices:?}");
     assert!(p.apply_name(NameAction::RenameGroup("artists", "Kali Uchis".into()), " ").is_err(), "an empty name is refused");
     p.name_dialog = None;
     p.apply_name(NameAction::RenameGroup("artists", "Kali Uchis".into()), "Kali").unwrap();

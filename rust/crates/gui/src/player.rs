@@ -924,6 +924,8 @@ pub struct Player {
     pub mb_win: Option<crate::mbwin::MbWindow>,
     /// the automatic MusicBrainz lookup (2.1): its messages, stop flag, progress and last summary
     mb_rx: Option<Receiver<MbMsg>>,
+    /// 2.6.1 (1bb): Mark as Instrumental of an album, under way: what each song came to
+    pub(crate) instrumental_rx: Option<Receiver<Vec<(String, Marked)>>>,
     pub(crate) mb_stop: Arc<AtomicBool>,
     pub mb_progress: Option<(usize, usize)>,
     /// `musicbrainz::auto_summary()` of the last run (English, translated when drawn)
@@ -1029,10 +1031,35 @@ pub fn engine_gain(state: &PlayerState, bit_perfect: bool) -> f32 {
 }
 
 /// What bit-perfect playback needs to know about a library song (rate 0: the engine reads the file).
-/// The id of the playback bar's shuffle button, whose menu holds the shuffle modes and options
-/// (2.6, 1ar; tests find it by it).
-pub fn shuffle_button_id() -> egui::Id {
-    egui::Id::new("shuffle-button")
+/// Settings → Playback's two shuffle rows (2.6.1, the user's choice of 2026-12-07; 2.6.0 had
+/// them in the shuffle button's menu), drawn in the settings grid: which options shuffle keeps
+/// to, the mood, genre, artist or era of the song it starts from (every one ticked holds), and
+/// no repeats within N songs.  The caller applies a change (`Player::set_shuffle_keep()`, ...).
+pub(crate) fn shuffle_setting_rows(ui: &mut Ui, keep: &mut Vec<String>, gap: &mut usize) {
+    let note = tr!("While shuffling, the next songs share every ticked trait with the song the shuffle starts from, and a song played within the last N comes again only when no other is left.");
+    ui.label(tr!("Shuffle: keep to the same")).on_hover_text(note);
+    ui.horizontal(|ui| {
+        for k in realhires::playqueue::KEEP_OPTIONS {
+            let mut on = keep.iter().any(|x| x == k);
+            if ui.checkbox(&mut on, i18n::tr(realhires::playqueue::keep_label(k))).changed() {
+                keep.retain(|x| x != k);
+                if on {
+                    keep.push(k.to_string());
+                }
+            }
+        }
+    });
+    ui.end_row();
+    ui.label(tr!("Shuffle: no repeats within")).on_hover_text(note);
+    ui.horizontal(|ui| {
+        for n in realhires::playqueue::GAP_CHOICES {
+            let text = if n == 0 { tr!("Off").to_string() } else { plural(n, "song") };
+            if ui.radio(*gap == n, text).clicked() {
+                *gap = n;
+            }
+        }
+    });
+    ui.end_row();
 }
 
 pub fn song_of(t: Option<&Track>) -> realhires::bitperfect::Song {
@@ -1053,6 +1080,7 @@ impl Player {
         realhires::i18n::set_language(&cfg.language);
         // 2.6 (1ae): the user's artist names that are never split, before the library is grouped
         musiclib::set_whole_artist_names(&cfg.artist_whole_names);
+        musiclib::set_whole_genre_names(&cfg.genre_whole_names); // 2.6.1 (1bc)
         let quality_first = !initial.is_empty();
         let scanner = App::new(ctx, cfg, initial);
         let state = playerstate::load(None);
@@ -1156,6 +1184,7 @@ impl Player {
             cover_win: None,
             mb_win: None,
             mb_rx: None,
+            instrumental_rx: None,
             mb_stop: Arc::new(AtomicBool::new(false)),
             mb_progress: None,
             mb_summary: String::new(),
@@ -1325,6 +1354,8 @@ impl Player {
         if let Some(tracks) = done {
             self.lib_rx = None;
             self.lib_progress = None;
+            // 2.6.1: the quality check's results (and the lyrics window) take the names edited here
+            self.scanner.library_tags(&tracks);
             self.lib = LibView::new(tracks);
             // covers stay unless an album's songs changed; then the grid covers not on disk yet
             self.covers.library_changed(&self.lib.albums);
@@ -1682,36 +1713,9 @@ impl Player {
         self.state_dirty = true;
     }
 
-    /// 2.6 (1ar): the shuffle menu's options under its modes: keep to the same mood, genre,
-    /// artist or era as the song shuffle starts from (every one ticked holds), and no
-    /// repeats within N songs.  The menu stays open while they are ticked.
-    fn shuffle_options_ui(&mut self, ui: &mut Ui) {
-        ui.separator();
-        ui.label(RichText::new(tr!("Keep to the same")).strong());
-        for k in realhires::playqueue::KEEP_OPTIONS {
-            let mut on = self.state.shuffle_keep.iter().any(|x| x == k);
-            if ui.checkbox(&mut on, i18n::tr(realhires::playqueue::keep_label(k))).changed() {
-                self.set_shuffle_keep(k, on);
-            }
-        }
-        ui.separator();
-        ui.label(RichText::new(tr!("No repeats within")).strong());
-        for n in realhires::playqueue::GAP_CHOICES {
-            let text = if n == 0 { tr!("Off").to_string() } else { plural(n, "song") };
-            if ui.radio(self.state.shuffle_gap == n, text).clicked() {
-                self.set_shuffle_gap(n);
-            }
-        }
-        ui.scope(|ui| {
-            ui.set_max_width(250.0);
-            let note = tr!("While shuffling, the next songs share every ticked trait with the song the shuffle starts from, and a song played within the last N comes again only when no other is left.");
-            ui.add(egui::Label::new(RichText::new(note).small().color(ui.visuals().weak_text_color())).wrap());
-        });
-    }
-
-    /// The moods as shown, for shuffle's Mood option (2.6, 1ar).
-    pub(crate) fn queue_moods(&self) -> HashMap<String, String> {
-        self.moods.map.iter().filter(|(_, m)| !m.mood.is_empty()).map(|(p, m)| (p.clone(), m.mood.clone())).collect()
+    /// The moods as shown, for shuffle's Mood option (2.6, 1ar; 2.6.1, 1bd: every mood of a song).
+    pub(crate) fn queue_moods(&self) -> HashMap<String, Vec<String>> {
+        self.moods.map.iter().filter(|(_, m)| !m.mood.is_empty()).map(|(p, m)| (p.clone(), m.moods().map(str::to_string).collect())).collect()
     }
 
     pub fn set_repeat(&mut self, mode: &str) {
@@ -2000,9 +2004,9 @@ impl Player {
             i18n::fill(i18n::tr(texts.prompt), &[("name", name.to_string())])
         };
         let initial = if unknown { "" } else { name };
-        // 2.6 (1n): composers and years are merged by renaming them, so their dialog lists the
-        // others (genres have Merge into… for that)
-        let others = if matches!(kind, "genres" | "artists" | "album_artists") { vec![] } else { self.other_groups(kind, name) };
+        // 2.6 (1n): the dialog lists the others, so renaming into one merges them; 2.6.1 (1az,
+        // the user's choice): for genres, artists and album artists too (they also have Merge…)
+        let others = self.other_groups(kind, name);
         self.ask_name_choosing(i18n::tr(texts.title), &prompt, initial, NameAction::RenameGroup(kind, name.to_string()), others);
     }
 
@@ -2229,27 +2233,56 @@ impl Player {
     /// so Now Playing keeps its centred cover and no lookup asks for its lyrics again.  A song
     /// that has lyrics is never marked (they are never replaced or deleted); it says so.
     pub fn mark_instrumental(&mut self, path: &str) {
-        use realhires::lyrics::{read_lyrics_file, save_lyrics, Lyrics, Status};
         let title = tr!("Mark as Instrumental").to_string();
-        match read_lyrics_file(path).map(|(kind, _, _)| kind) {
-            Some(Status::Instrumental) => {
-                self.scanner.info = Some((title, tr!("This song is already marked instrumental.").to_string()));
+        let said = match mark_one_instrumental(path, &self.scanner.cfg) {
+            Marked::Saved => {
+                self.scanner.lyrics_saved(path);
                 return;
             }
-            Some(_) => {
-                self.scanner.info =
-                    Some((title, tr!("This song has lyrics, so it was not marked instrumental; its lyrics stay as they are.").to_string()));
-                return;
+            Marked::Already => tr!("This song is already marked instrumental.").to_string(),
+            Marked::HasLyrics => {
+                tr!("This song has lyrics, so it was not marked instrumental; its lyrics stay as they are.").to_string()
             }
-            None => {}
+            Marked::Failed(message) => tr_text(&message),
+        };
+        self.scanner.info = Some((title, said));
+    }
+
+    /// Mark as Instrumental in an album's menu (2.6.1, 1bb): every song of the album that
+    /// has no lyrics gets the mark a song's Mark as Instrumental gives it, and songs with
+    /// lyrics keep them.  The songs are marked in a thread (lyrics kept inside the songs
+    /// rewrite the files), and a message then says what was done.
+    pub fn mark_album_instrumental(&mut self, paths: Vec<String>) {
+        if self.instrumental_rx.is_some() {
+            return;
         }
-        let mut cfg = self.scanner.cfg.clone();
-        cfg.lyrics_instrumental = true;
-        let o = save_lyrics(path, &Lyrics { instrumental: true, ..Default::default() }, &cfg, None, false);
-        if o.saved() {
-            self.scanner.lyrics_saved(path);
-        } else {
-            self.scanner.info = Some((title, tr_text(&o.message)));
+        let cfg = self.scanner.cfg.clone();
+        let ctx = self.ctx.clone();
+        let (tx, rx) = mpsc::channel();
+        std::thread::spawn(move || {
+            let out: Vec<(String, Marked)> = paths.into_iter().map(|p| (p.clone(), mark_one_instrumental(&p, &cfg))).collect();
+            let _ = tx.send(out);
+            ctx.request_repaint();
+        });
+        self.instrumental_rx = Some(rx);
+    }
+
+    /// The album's songs marked (2.6.1, 1bb): their lyrics are read again, and the message.
+    fn poll_instrumental(&mut self) {
+        let Some(rx) = &self.instrumental_rx else { return };
+        let out = match rx.try_recv() {
+            Ok(out) => out,
+            Err(mpsc::TryRecvError::Empty) => return,
+            Err(mpsc::TryRecvError::Disconnected) => vec![],
+        };
+        self.instrumental_rx = None;
+        for (path, m) in &out {
+            if *m == Marked::Saved {
+                self.scanner.lyrics_saved(path);
+            }
+        }
+        if !out.is_empty() {
+            self.scanner.info = Some((tr!("Mark as Instrumental").to_string(), album_marked_summary(&out)));
         }
     }
 
@@ -2819,9 +2852,10 @@ impl Player {
             self.moods_setting_changed(new.analyse_moods); // 2.4
         }
         self.audio_settings_changed(&old, &new); // 2.5: ReplayGain, resampling, the output format, dither
-        if new.artist_whole_names != old.artist_whole_names {
-            // 2.6 (1ae): the library is grouped again at once, without reading the files
+        if new.artist_whole_names != old.artist_whole_names || new.genre_whole_names != old.genre_whole_names {
+            // 2.6 (1ae), 2.6.1 (1bc): the library is grouped again at once, without reading the files
             musiclib::set_whole_artist_names(&new.artist_whole_names);
+            musiclib::set_whole_genre_names(&new.genre_whole_names);
             self.regroup_library();
         }
         if new.library_folders != old.library_folders || new.extension_set() != old.extension_set() {
@@ -2985,6 +3019,7 @@ impl Player {
         self.poll_library();
         self.poll_delete(); // 2.6 (1ab): Delete Song… has moved the files
         self.poll_musicbrainz();
+        self.poll_instrumental(); // 2.6.1 (1bb)
         self.poll_moods(); // 2.4
         self.poll_loudness(); // 2.5
         self.poll_engine();
@@ -3177,17 +3212,9 @@ impl Player {
             ui.spacing_mut().item_spacing.x = 6.0;
             // left: transport
             let shuffle_on = self.state.shuffle != "off";
-            let mut tip = tr!("Shuffle: {mode}", mode = i18n::tr(shuffle_label(&self.state.shuffle)));
-            // 2.6 (1ar): what it keeps to, and no repeats within N songs
-            if shuffle_on && !self.state.shuffle_keep.is_empty() {
-                let what: Vec<&str> = self.state.shuffle_keep.iter().map(|k| i18n::tr(realhires::playqueue::keep_label(k))).collect();
-                tip = format!("{tip}\n{}", tr!("Keeps to the same: {what}", what = what.join(", ")));
-            }
-            if shuffle_on && self.state.shuffle_gap > 0 {
-                tip = format!("{tip}\n{}", tr!("No repeats within {n} songs", n = self.state.shuffle_gap));
-            }
-            let r = icons::button_with_id(ui, shuffle_button_id(), Icon::Shuffle, 30.0, shuffle_on, true, &tip);
-            egui::Popup::menu(&r).close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside).show(|ui| {
+            let tip = tr!("Shuffle: {mode}", mode = i18n::tr(shuffle_label(&self.state.shuffle)));
+            let r = icons::button(ui, Icon::Shuffle, 30.0, shuffle_on, true, &tip);
+            egui::Popup::menu(&r).show(|ui| {
                 ui.label(RichText::new(tr!("Shuffle")).strong());
                 for m in SHUFFLE_MODES {
                     if ui.radio(self.state.shuffle == m, i18n::tr(shuffle_label(m))).clicked() {
@@ -3195,7 +3222,6 @@ impl Player {
                         ui.close();
                     }
                 }
-                self.shuffle_options_ui(ui);
             });
             if icons::button(ui, Icon::Previous, 34.0, false, has, tr!("Previous")).clicked() {
                 self.previous();
@@ -3873,7 +3899,12 @@ impl Player {
                     // 2.6 (1n): Up and Down move through the list, not the field's cursor
                     let keys = crate::mergelist::take_keys(ui, &d);
                     let r = ui.add(egui::TextEdit::singleline(&mut d.text).desired_width(320.0));
-                    r.request_focus();
+                    // only when it lacks the focus: every request interrupts the input method's
+                    // composition, so asking in every frame let Backspace work but no letter
+                    // typed with a Japanese input method arrive (2.6.1)
+                    if !r.has_focus() {
+                        r.request_focus();
+                    }
                     if std::mem::take(&mut d.fresh) {
                         if let Some(mut st) = egui::TextEdit::load_state(ui.ctx(), r.id) {
                             let end = egui::text::CCursor::new(d.text.chars().count());
@@ -4179,6 +4210,70 @@ pub fn cover(p: &egui::Painter, rect: Rect, tex: Option<&egui::TextureHandle>, t
             icons::paint(p, Rect::from_center_size(rect.center(), rect.size() * 0.36), Icon::Note, pal.placeholder_icon);
         }
     }
+}
+
+/// What Mark as Instrumental did with one song (2.6, 1m; 2.6.1, 1bb for an album's songs).
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) enum Marked {
+    Saved,
+    Already,
+    HasLyrics,
+    /// the outcome's sentence (English, translated when shown)
+    Failed(String),
+}
+
+/// Marks `path` as instrumental with LRCGET's mark, saved as lyrics are (Settings → Lyrics),
+/// unless it has lyrics or the mark already; lyrics are never replaced or deleted.
+pub(crate) fn mark_one_instrumental(path: &str, cfg: &Settings) -> Marked {
+    use realhires::lyrics::{read_lyrics_file, save_lyrics, Lyrics, Status};
+    match read_lyrics_file(path).map(|(kind, _, _)| kind) {
+        Some(Status::Instrumental) => return Marked::Already,
+        Some(_) => return Marked::HasLyrics,
+        None => {}
+    }
+    let mut cfg = cfg.clone();
+    cfg.lyrics_instrumental = true;
+    let o = save_lyrics(path, &Lyrics { instrumental: true, ..Default::default() }, &cfg, None, false);
+    if o.saved() {
+        Marked::Saved
+    } else {
+        Marked::Failed(o.message)
+    }
+}
+
+/// The message after an album's songs were marked (2.6.1, 1bb), in the language in use:
+/// how many were marked, were marked already, kept their lyrics, or failed (with the first
+/// failure's sentence).
+pub(crate) fn album_marked_summary(out: &[(String, Marked)]) -> String {
+    use crate::style::count;
+    let n = |m: fn(&Marked) -> bool| out.iter().filter(|(_, x)| m(x)).count();
+    let saved = n(|m| *m == Marked::Saved);
+    let already = n(|m| *m == Marked::Already);
+    let lyrics = n(|m| *m == Marked::HasLyrics);
+    let failed: Vec<&String> = out.iter().filter_map(|(_, m)| if let Marked::Failed(s) = m { Some(s) } else { None }).collect();
+    if already == out.len() {
+        return tr!("Every song of this album is already marked instrumental.").to_string();
+    }
+    let mut parts = vec![if saved > 0 {
+        count(saved, n_!("Marked 1 song of this album as instrumental."), n_!("Marked {n} songs of this album as instrumental."))
+    } else {
+        tr!("No song of this album was marked as instrumental.").to_string()
+    }];
+    if already > 0 {
+        parts.push(count(already, n_!("1 song was marked already."), n_!("{n} songs were marked already.")));
+    }
+    if lyrics > 0 {
+        parts.push(count(
+            lyrics,
+            n_!("1 song has lyrics, so it was not marked; its lyrics stay as they are."),
+            n_!("{n} songs have lyrics, so they were not marked; their lyrics stay as they are."),
+        ));
+    }
+    if let Some(first) = failed.first() {
+        parts.push(count(failed.len(), n_!("1 song could not be marked:"), n_!("{n} songs could not be marked; the first:")));
+        parts.push(tr_text(first));
+    }
+    parts.join(" ")
 }
 
 #[cfg(test)]
@@ -7050,7 +7145,7 @@ pub(crate) mod tests {
         // 2.2: an album card's right-click menu, as the user asked ("right click songs/album
         // and press acquire metadata")
         let (items, after) = album_card_menu(&ctx, &mut p, "Night Drive");
-        assert_eq!(items, ["Play", "Shuffle", "Play Next", "Add to Queue", "Album Properties…", "Acquire Metadata…", "Rename Album…", "Merge into…", "Get lyrics…", "Change Cover…", "Search Cover Online", "Tag Tools…", "Colour Label", "Remove from Library", "Delete Album…"]);
+        assert_eq!(items, ["Play", "Shuffle", "Play Next", "Add to Queue", "Album Properties…", "Acquire Metadata…", "Rename Album…", "Merge into…", "Get lyrics…", "Mark as Instrumental", "Change Cover…", "Search Cover Online", "Tag Tools…", "Colour Label", "Remove from Library", "Delete Album…"]);
         click_only(&ctx, &mut p, last_text(&after, "Acquire Metadata…"));
         p.mb_win.as_mut().expect("Acquire Metadata… opens the MusicBrainz window").set_client(crate::mbwin::test_client());
         {
@@ -7210,7 +7305,7 @@ pub(crate) mod tests {
         assert!(p.prop_view.is_none(), "the tab's view goes with Properties");
         // an album card's menu and the album page's "…" menu
         let (items, after) = album_card_menu(&ctx, &mut p, "Night Drive");
-        assert_eq!(items, ["Play", "Shuffle", "Play Next", "Add to Queue", "Album Properties…", "Acquire Metadata…", "Rename Album…", "Merge into…", "Get lyrics…", "Change Cover…", "Search Cover Online", "Tag Tools…", "Colour Label", "Remove from Library", "Delete Album…"]);
+        assert_eq!(items, ["Play", "Shuffle", "Play Next", "Add to Queue", "Album Properties…", "Acquire Metadata…", "Rename Album…", "Merge into…", "Get lyrics…", "Mark as Instrumental", "Change Cover…", "Search Cover Online", "Tag Tools…", "Colour Label", "Remove from Library", "Delete Album…"]);
         click_only(&ctx, &mut p, last_text(&after, "Change Cover…"));
         assert_eq!(p.cover_win.as_ref().map(|w| w.target_paths()), Some(paths.clone()));
         p.cover_win = None;
@@ -7229,7 +7324,7 @@ pub(crate) mod tests {
             p.mb_win = None;
             frame_with(&ctx, &mut p, vec![egui::Event::PointerMoved(pos2(5.0, 835.0))]);
         }
-        assert_eq!(new_texts(&before, &after), ["Play", "Shuffle", "Play Next", "Add to Queue", "Album Properties…", "Acquire Metadata…", "Rename Album…", "Merge into…", "Get lyrics…", "Change Cover…", "Search Cover Online", "Tag Tools…", "Colour Label", "Remove from Library", "Delete Album…"]);
+        assert_eq!(new_texts(&before, &after), ["Play", "Shuffle", "Play Next", "Add to Queue", "Album Properties…", "Acquire Metadata…", "Rename Album…", "Merge into…", "Get lyrics…", "Mark as Instrumental", "Change Cover…", "Search Cover Online", "Tag Tools…", "Colour Label", "Remove from Library", "Delete Album…"]);
         click_only(&ctx, &mut p, last_text(&after, "Change Cover…"));
         assert!(p.cover_win.is_some(), "the page's menu opens the Cover window");
         p.cover_win = None;

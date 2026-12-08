@@ -322,6 +322,37 @@ pub fn track_from_info(info: &AudioInfo, size: i64, mtime_ns: i64) -> Track {
     }
 }
 
+/// The tags a library song carries by name (`track_from_info()`), as a scan result keeps them.
+pub const SYNCED_TAGS: [&str; 6] = ["title", "artist", "album", "album_artist", "genre", "composer"];
+
+/// 2.6.1: give the tags of a scan result `tags` the values the library read from the file
+/// now (`SYNCED_TAGS`; an empty one is removed); whether any changed.  A song's tags edited
+/// in the player left its scan result with the old names, and the lyrics window looked it
+/// up (and filled in "Search with other names") with those.
+pub fn sync_tags(tags: &mut crate::probe::Tags, t: &Track) -> bool {
+    let mut changed = false;
+    for key in SYNCED_TAGS {
+        let now = match key {
+            "title" => &t.title,
+            "artist" => &t.artist,
+            "album" => &t.album,
+            "album_artist" => &t.album_artist,
+            "genre" => &t.genre,
+            _ => &t.composer,
+        };
+        let was = tag(tags, key).unwrap_or("");
+        if was == now.as_str() {
+            continue;
+        }
+        changed = true;
+        tags.retain(|(k, _)| k != key);
+        if !now.is_empty() {
+            tags.push((key.to_string(), now.clone()));
+        }
+    }
+    changed
+}
+
 /// 2.6 (1ab): the songs removed from the library (Remove from Library), shown again by
 /// Settings → Library (Python `_HIDDEN_TABLE`, the same text).
 const HIDDEN_TABLE: &str = "CREATE TABLE IF NOT EXISTS hidden (path TEXT PRIMARY KEY, since INTEGER);";
@@ -918,11 +949,12 @@ fn group_by(tracks: &[Track], name_of: impl Fn(&Track) -> String) -> Vec<Group> 
 // 2.1 (Python musiclib "several artists in one"): ';' and "feat."/"ft."/"featuring" always
 // separate artists; ", ", " & ", " x " and " / " only when one of the names they give is an
 // artist of the library on its own (`known_artists()`).  Separator letters match in any case
-// (ASCII only).
+// (ASCII only).  2.6.1 (the user's ask): the Japanese comma "、" and the full-width "，", "＆"
+// and "／" separate the same way, with or without spaces around them ("X、Y").
 
 pub const ALWAYS_SEPARATORS: [&str; 9] =
     [";", " feat. ", " feat ", " ft. ", " ft ", " featuring ", " (feat. ", " (ft. ", " (featuring "];
-pub const MAYBE_SEPARATORS: [&str; 4] = [", ", " & ", " x ", " / "];
+pub const MAYBE_SEPARATORS: [&str; 8] = [", ", " & ", " x ", " / ", "、", "，", "＆", "／"];
 
 /// Where the parts of `text` cut at every separator of `seps` (the longest that matches at
 /// a place) are, as ranges of its characters.
@@ -1074,7 +1106,7 @@ pub fn split_artists(name: &str, known: &std::collections::HashSet<String>) -> V
 
 /// The artists of an artist field, in order and without repeats: ';' and "feat." always
 /// separate them (`artist_pieces()`); a piece in `whole` stays whole; any other piece is cut
-/// at ", ", " & ", " x " and " / ", its parts joined again (longest run first) where they make
+/// at ", ", " & ", " x ", " / ", "、", "，", "＆" and "／" (`MAYBE_SEPARATORS`), its parts joined again (longest run first) where they make
 /// a name of `whole`, or the field of another song none of whose parts is known on its own,
 /// and split only when one of what is left is a known artist (or a name of `whole`).
 pub fn split_artists_with(
@@ -1292,7 +1324,8 @@ pub fn genres(tracks: &[Track]) -> Vec<Group> {
 // ("Folk, World, & Country"); a piece that is a
 // known genre stays whole ("R&B", "Drum & Bass"); any other piece is cut at "/" and "&",
 // neighbouring parts joined again (longest run first) where they make a known genre, and
-// split only when a part left is a known genre.  Known genres: `COMMON_GENRES` and the
+// split only when a part left is a known genre.  Known genres: `COMMON_GENRES`, the user's
+// own list (2.6.1, 1bc: Settings → Library → Genre names that are never split), and the
 // genres that stand alone in some song's field (`known_genres()`), compared by
 // `genre_key()`.
 
@@ -1441,12 +1474,49 @@ pub fn split_genres(field: &str, known: &std::collections::HashSet<String>) -> V
     genre_spans(field, known).into_iter().map(|(a, b)| field[a..b].to_string()).filter(|g| seen.insert(casefold(g))).collect()
 }
 
-/// The known genres (`genre_key()`s) of these genre fields: `COMMON_GENRES`, every piece
+/// The genre names never split (`genre_key()`s): `COMMON_GENRES` and the user's own list
+/// (2.6.1, 1bc; empty until `set_whole_genre_names()` is called).
+static WHOLE_GENRES: std::sync::RwLock<Option<std::sync::Arc<std::collections::HashSet<String>>>> =
+    std::sync::RwLock::new(None);
+
+/// `COMMON_GENRES` and `extra` as `genre_key()`s.
+pub fn whole_genre_set(extra: &[String]) -> std::collections::HashSet<String> {
+    COMMON_GENRES.iter().map(|g| genre_key(g)).chain(extra.iter().map(|g| genre_key(g))).filter(|k| !k.is_empty()).collect()
+}
+
+/// Sets the user's genre names that are never split (2.6.1, 1bc: the setting
+/// `genre_whole_names`), for every split of this process from now on, as
+/// `set_whole_artist_names()` does for artists; the app groups its library again after.
+pub fn set_whole_genre_names(names: &[String]) {
+    let set = std::sync::Arc::new(whole_genre_set(names));
+    *WHOLE_GENRES.write().unwrap_or_else(|e| e.into_inner()) = Some(set);
+}
+
+/// The genre names never split now: `COMMON_GENRES` and the names last set.
+pub fn whole_genre_names() -> std::sync::Arc<std::collections::HashSet<String>> {
+    if let Some(set) = WHOLE_GENRES.read().unwrap_or_else(|e| e.into_inner()).as_ref() {
+        return set.clone();
+    }
+    let set = std::sync::Arc::new(whole_genre_set(&[]));
+    *WHOLE_GENRES.write().unwrap_or_else(|e| e.into_inner()) = Some(set.clone());
+    set
+}
+
+/// The known genres (`genre_key()`s) of these genre fields: `COMMON_GENRES` (with the
+/// user's names that are never split, `whole_genre_names()`), every piece
 /// between ';' and ',' without "/" or "&", and every piece with them that the rule keeps
-/// whole.  Only `COMMON_GENRES` keep a comma inside a genre here, so a field "Pop, Rock"
-/// makes Pop and Rock known, never "Pop, Rock".
+/// whole.  Only `COMMON_GENRES` and the user's names keep a comma inside a genre here, so a
+/// field "Pop, Rock" makes Pop and Rock known, never "Pop, Rock".
 pub fn known_genres_in<'a>(fields: impl IntoIterator<Item = &'a str>) -> std::collections::HashSet<String> {
-    let common: std::collections::HashSet<String> = COMMON_GENRES.iter().map(|g| genre_key(g)).collect();
+    known_genres_with(fields, &whole_genre_names())
+}
+
+/// `known_genres_in()` with `whole` (`whole_genre_set()`) as the names never split.
+pub fn known_genres_with<'a>(
+    fields: impl IntoIterator<Item = &'a str>,
+    whole: &std::collections::HashSet<String>,
+) -> std::collections::HashSet<String> {
+    let common = whole.clone();
     let mut known = common.clone();
     let mut joined: std::collections::HashSet<&'a str> = std::collections::HashSet::new();
     for field in fields {
@@ -1845,6 +1915,40 @@ mod tests {
             .collect()
     }
 
+    /// 2.6.1: a scan result's tags follow the library's song after an edit.
+    #[test]
+    fn sync_tags_takes_the_files_names_now() {
+        let mut tags: crate::probe::Tags =
+            vec![("title".into(), "Old".into()), ("artist".into(), "A".into()), ("genre".into(), "Pop".into()), ("track".into(), "3".into())];
+        let t = Track { title: "New".into(), artist: "A".into(), album: "Album".into(), ..Default::default() };
+        assert!(sync_tags(&mut tags, &t));
+        let get = |k: &str| tag(&tags, k).map(str::to_string);
+        assert_eq!((get("title"), get("artist"), get("album")), (Some("New".into()), Some("A".into()), Some("Album".into())));
+        assert_eq!((get("genre"), get("track")), (None, Some("3".into())), "an emptied tag goes, others stay");
+        assert!(!sync_tags(&mut tags, &t), "nothing changed the second time");
+    }
+
+    /// 2.6.1: the Japanese comma and the full-width comma, & and / separate artists as
+    /// ", " does: only when one of the names is an artist of the library on its own.
+    #[test]
+    fn split_artists_at_japanese_and_full_width_separators() {
+        let lib = artist_songs(&["宇多田ヒカル", "椎名林檎", "LiSA", "Aimer"]);
+        let (known, whole) = (known_artists(&lib), whole_name_set(&[]));
+        let split = |field: &str| split_artists_with(field, &known, &whole);
+        assert_eq!(split("宇多田ヒカル、椎名林檎"), ["宇多田ヒカル", "椎名林檎"]);
+        assert_eq!(split("宇多田ヒカル 、 椎名林檎"), ["宇多田ヒカル", "椎名林檎"], "spaces around it");
+        assert_eq!(split("LiSA，Aimer"), ["LiSA", "Aimer"]);
+        assert_eq!(split("LiSA＆Aimer"), ["LiSA", "Aimer"]);
+        assert_eq!(split("LiSA ／ Aimer ＆ 新人"), ["LiSA", "Aimer", "新人"]);
+        assert_eq!(split("Aimer、LiSA, 椎名林檎"), ["Aimer", "LiSA", "椎名林檎"], "mixed with ASCII ones");
+        // none of the names known on its own: one artist, as with ", "
+        assert_eq!(split("サカナ、クション"), ["サカナ、クション"]);
+        assert_eq!(split("ゆず＆いきものがかり"), ["ゆず＆いきものがかり"]);
+        // a name of the user's list stays whole beside a known artist
+        let mine = whole_name_set(&["サカナ、クション".to_string()]);
+        assert_eq!(split_artists_with("サカナ、クション、LiSA", &known, &mine), ["サカナ、クション", "LiSA"]);
+    }
+
     /// 2.6 (1ad, 1ae): names with a comma, & or / that are one artist stay whole.
     #[test]
     fn split_artists_keeps_whole_names_by_the_rule_of_1ad() {
@@ -1969,6 +2073,30 @@ mod tests {
     }
 
     /// 2.6 (1ah): a field separated by commas is split too, except inside a known genre.
+    #[test]
+    fn split_genres_keeps_the_users_whole_names_of_1bc() {
+        // without the list: "Funk & Soul" is cut where a part is a genre of its own, and
+        // "Rap, Hip-Hop" at its comma
+        let lib = ["Funk", "Soul", "Funk & Soul", "Rap, Hip-Hop", "Jazz/Funk & Soul"];
+        let plain = known_genres_with(lib, &whole_genre_set(&[]));
+        assert_eq!(split_genres("Funk & Soul", &plain), ["Funk", "Soul"]);
+        assert_eq!(split_genres("Rap, Hip-Hop", &plain), ["Rap", "Hip-Hop"]);
+        // with them (case and the spaces around '&' and ',' do not matter): whole, also
+        // inside a field of several genres, and R&B stays whole as before
+        let whole = whole_genre_set(&["funk&soul".into(), "Rap,Hip-Hop".into(), " ".into()]);
+        assert!(whole.contains("r&b") && !whole.contains(""));
+        let known = known_genres_with(lib, &whole);
+        for (field, want) in [
+            ("Funk & Soul", vec!["Funk & Soul"]),
+            ("Rap, Hip-Hop", vec!["Rap, Hip-Hop"]),
+            ("Jazz/Funk & Soul", vec!["Jazz", "Funk & Soul"]),
+            ("Pop; Rap, Hip-Hop, Trap", vec!["Pop", "Rap, Hip-Hop", "Trap"]),
+            ("R&B/Funk & Soul", vec!["R&B", "Funk & Soul"]),
+        ] {
+            assert_eq!(split_genres(field, &known), want, "{field:?}");
+        }
+    }
+
     #[test]
     fn split_genres_at_commas_by_the_rule_of_1ah() {
         let none = known_genres(&[]);

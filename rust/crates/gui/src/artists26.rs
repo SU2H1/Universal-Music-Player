@@ -205,3 +205,74 @@ fn artists_26_whole_names_and_the_never_split_list() {
     musiclib::set_whole_artist_names(&[]);
     let _ = std::fs::remove_dir_all(&tmp);
 }
+
+/// 2.6.1 item 1bc: Settings → Library → Genre names that are never split, as artist names
+/// are: a genre typed there is kept whole, and the library is grouped again at once.
+#[test]
+fn genres_26_the_never_split_list() {
+    let _env = crate::TEST_ENV.lock().unwrap_or_else(|e| e.into_inner());
+    i18n::set_thread_language("en");
+    let tmp = std::env::temp_dir().join(format!("rhr-genres26-{}", std::process::id()));
+    isolate(&tmp);
+    let music = tmp.join("Music");
+    std::fs::create_dir_all(&music).unwrap();
+    // (title, genre): "Funk" and "Soul" are genres of their own, so "Funk & Soul" is cut
+    for (n, (title, genre)) in [("Groove", "Funk"), ("Heart", "Soul"), ("Both", "Funk & Soul")].iter().enumerate() {
+        let out = music.join(format!("{:02} {title}.flac", n + 1)).to_string_lossy().into_owned();
+        let src = format!("sine=frequency={}:sample_rate=8000:duration=5", 300 + 40 * n);
+        let meta = [format!("title={title}"), "artist=Band".to_string(), "album=Mix".to_string(), format!("genre={genre}")];
+        let mut args: Vec<&str> = vec!["-v", "error", "-y", "-f", "lavfi", "-i", &src];
+        for m in &meta {
+            args.extend(["-metadata", m.as_str()]);
+        }
+        args.push(&out);
+        assert!(Command::new(realhires::probe::tool("ffmpeg")).args(&args).status().unwrap().success());
+    }
+    let mut cfg = Settings::default();
+    cfg.library_folders = vec![music.to_string_lossy().into_owned()];
+    cfg.analyse_moods = false;
+    realhires::settings::save(&cfg, None).unwrap();
+    let ctx = egui::Context::default();
+    let mut p = Player::new(&ctx, cfg, vec![]);
+    let t0 = Instant::now();
+    while !(p.lib.tracks.len() == 3 && !p.library_updating()) {
+        assert!(t0.elapsed() < Duration::from_secs(90), "timed out waiting for the library");
+        run(&ctx, &mut p, vec![]);
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    let genres = |p: &Player| p.lib.groups("genres").iter().map(|g| g.name.clone()).collect::<Vec<_>>();
+    assert_eq!(genres(&p), ["Funk", "Soul"]);
+    // the name typed under Settings → Library is kept whole, the library grouped at once
+    p.settings_group = realhires::settings::GROUPS.iter().position(|g| *g == "Library").unwrap();
+    p.go(Page::Settings);
+    let label = scroll_to(&ctx, &mut p, "Genre names that are never split");
+    let texts = settle(&ctx, &mut p);
+    let field = texts
+        .iter()
+        .find(|(t, r)| t == "Genre name" && (r.center().y - label.center().y).abs() < 80.0)
+        .map(|(_, r)| *r)
+        .expect("the field to type a genre");
+    click(&ctx, &mut p, field.center());
+    run(&ctx, &mut p, vec![Event::Text("funk  & soul".into())]);
+    run(&ctx, &mut p, vec![Event::Key { key: egui::Key::Enter, physical_key: None, pressed: true, repeat: false, modifiers: Default::default() }]);
+    run(&ctx, &mut p, vec![Event::Key { key: egui::Key::Enter, physical_key: None, pressed: false, repeat: false, modifiers: Default::default() }]);
+    let gen = p.lib.gen;
+    let t0 = Instant::now();
+    while p.lib.gen == gen {
+        assert!(t0.elapsed() < Duration::from_secs(10), "the settings were not applied");
+        run(&ctx, &mut p, vec![Event::PointerMoved(pos2(5.0, H - 5.0))]);
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    assert_eq!(p.scanner.cfg.genre_whole_names, ["funk & soul"]);
+    assert_eq!(realhires::settings::load(None).genre_whole_names, ["funk & soul"]);
+    assert!(p.scanner.cfg.artist_whole_names.is_empty(), "the artists' list is another one");
+    assert!(!p.library_updating(), "grouped again without reading the files");
+    assert_eq!(genres(&p), ["Funk", "Funk & Soul", "Soul"]);
+    // Japanese
+    i18n::set_thread_language("日本語");
+    assert_ne!(realhires::tr!("Genre names that are never split"), "Genre names that are never split");
+    i18n::set_thread_language("en");
+    drop(p);
+    musiclib::set_whole_genre_names(&[]);
+    let _ = std::fs::remove_dir_all(&tmp);
+}

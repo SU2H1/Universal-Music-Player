@@ -1,11 +1,13 @@
 //! 2.6 item 1ar in the egui player (the test; Rust app only), headlessly in a 1024 x 768
-//! window like the CI runners' screens: the shuffle button's menu holds, under its modes,
-//! "Keep to the same" Mood, Genre, Artist and Era (decade), and "No repeats within" N
-//! songs; ticking them changes the songs to come at once, every option ticked must hold,
-//! the menu stays open while they are ticked, and player.json keeps them for the next start.
+//! window like the CI runners' screens: Settings → Playback's last rows (where the user chose
+//! to have them on 2026-12-07; 2.6.0 had them in the shuffle button's menu) are "Shuffle: keep
+//! to the same" Mood and Era (decade) (2.6.1: Genre and Artist left them, the user's choice, as
+//! the shuffle modes Same genre and Same artist do that), and "Shuffle: no repeats within" N songs;
+//! ticking them changes the songs to come at once, every option ticked must hold, Restore the
+//! defaults of this group clears them, and player.json keeps them for the next start.
 
 use egui::{pos2, vec2, Event, PointerButton, Pos2, Rect};
-use realhires::moods::{self, Mood};
+use realhires::moods::Mood;
 use realhires::settings::Settings;
 use realhires::{musiclib, playerstate};
 use std::collections::HashMap;
@@ -14,7 +16,6 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use crate::player::Player;
-use realhires::tr;
 
 const W: f32 = 1024.0;
 const H: f32 = 768.0;
@@ -90,27 +91,41 @@ fn click(ctx: &egui::Context, p: &mut Player, at: Pos2) {
     settle(ctx, p);
 }
 
-fn last(texts: &[(String, Rect)], text: &str) -> Pos2 {
-    let found = texts.iter().rev().find(|(t, _)| t == text).map(|(_, r)| r.center());
-    found.unwrap_or_else(|| panic!("no {text:?} in {:?}", texts.iter().map(|t| &t.0).collect::<Vec<_>>()))
+/// Scrolls the Settings page until `text` shows (away from the page's top and bottom).
+fn scroll_to(ctx: &egui::Context, p: &mut Player, text: &str) -> Rect {
+    for _ in 0..40 {
+        let texts = settle(ctx, p);
+        if let Some((_, r)) = texts.iter().find(|(t, r)| t == text && r.bottom() < H - 10.0 && r.top() > 60.0) {
+            return *r;
+        }
+        run(ctx, p, vec![Event::PointerMoved(pos2(600.0, 400.0))]);
+        let wheel = Event::MouseWheel {
+            unit: egui::MouseWheelUnit::Point,
+            delta: vec2(0.0, -120.0),
+            phase: egui::TouchPhase::Move,
+            source: egui::MouseWheelSource::Unknown,
+            modifiers: Default::default(),
+        };
+        run(ctx, p, vec![wheel]);
+        for _ in 0..20 {
+            run(ctx, p, vec![]);
+        }
+    }
+    let texts = settle(ctx, p);
+    let near: Vec<_> = texts.iter().filter(|(t, _)| t.contains(&text[..text.len().min(12)])).collect();
+    panic!("{text:?} never showed on the Settings page: {near:?}");
 }
 
-/// Opens the shuffle button's menu and returns what it draws.
-fn open_menu(ctx: &egui::Context, p: &mut Player) -> Vec<(String, Rect)> {
-    settle(ctx, p);
-    let at = ctx.read_response(crate::player::shuffle_button_id()).expect("the shuffle button").rect.center();
+/// Clicks `text` on the settings row `row` (right of its label).
+fn tick(ctx: &egui::Context, p: &mut Player, row: &str, text: &str) {
+    let h = scroll_to(ctx, p, row);
+    let t = settle(ctx, p);
+    let at = t
+        .iter()
+        .find(|(s, r)| s == text && r.left() > h.right() && (r.center().y - h.center().y).abs() < 12.0)
+        .map(|(_, r)| r.center())
+        .unwrap_or_else(|| panic!("no {text:?} on the row {row:?}"));
     click(ctx, p, at);
-    let t = settle(ctx, p);
-    assert!(t.iter().any(|(s, _)| s == "Keep to the same"), "the menu is open");
-    t
-}
-
-/// Clicks `text` in the open menu; the menu stays open.
-fn tick(ctx: &egui::Context, p: &mut Player, text: &str) {
-    let t = settle(ctx, p);
-    click(ctx, p, last(&t, text));
-    let t = settle(ctx, p);
-    assert!(t.iter().any(|(s, _)| s == "Keep to the same"), "the menu stays open after {text:?}");
 }
 
 fn sorted(mut v: Vec<String>) -> Vec<String> {
@@ -119,7 +134,7 @@ fn sorted(mut v: Vec<String>) -> Vec<String> {
 }
 
 #[test]
-fn shuffle_26_keeps_to_mood_genre_artist_era_and_spaces_repeats() {
+fn shuffle_26_keeps_to_mood_and_era_and_spaces_repeats() {
     let _env = crate::TEST_ENV.lock().unwrap_or_else(|e| e.into_inner());
     let tmp = std::env::temp_dir().join(format!("rhr-shuffle26-{}", std::process::id()));
     isolate(&tmp);
@@ -161,44 +176,50 @@ fn shuffle_26_keeps_to_mood_genre_artist_era_and_spaces_repeats() {
     let next = |p: &Player| titles(p.queue.as_ref().unwrap().up_next(20));
     assert_eq!(next(&p).len(), 6, "no option: every other song");
 
-    // ---- the menu: the modes, then the options
-    let t = open_menu(&ctx, &mut p);
-    for s in ["Shuffle", "Mood", "Genre", "Artist", "Era (decade)", "No repeats within", "Off", "10 songs", "100 songs"] {
-        assert!(t.iter().any(|(x, _)| x == s), "{s:?} in the menu");
+    // ---- Settings → Playback: the Shuffle part
+    p.settings_group = realhires::settings::GROUPS.iter().position(|g| *g == "Playback").unwrap();
+    p.go(crate::player::Page::Settings);
+    scroll_to(&ctx, &mut p, "Shuffle: keep to the same");
+    let t = settle(&ctx, &mut p);
+    for s in ["Mood", "Era (decade)", "Shuffle: no repeats within", "10 songs", "100 songs"] {
+        assert!(t.iter().any(|(x, _)| x == s), "{s:?} in Settings → Playback");
+    }
+    let row = t.iter().find(|(x, _)| x == "Shuffle: keep to the same").unwrap().1;
+    for s in ["Genre", "Artist"] {
+        assert!(!t.iter().any(|(x, r)| x == s && (r.center().y - row.center().y).abs() < 8.0), "{s:?} is no shuffle option");
     }
     // Mood: the other Sad songs
-    tick(&ctx, &mut p, "Mood");
+    tick(&ctx, &mut p, "Shuffle: keep to the same", "Mood");
     assert_eq!(p.state.shuffle_keep, ["mood"]);
     assert_eq!(p.queue.as_ref().unwrap().keep, ["mood"]);
     assert_eq!(next(&p), ["Gull", "Mast", "Pier", "Tide"]);
-    // and Genre: both hold
-    tick(&ctx, &mut p, "Genre");
-    assert_eq!(p.state.shuffle_keep, ["mood", "genre"]);
-    assert_eq!(next(&p), ["Mast", "Pier", "Tide"]);
-    // and Era: the 1990s
-    tick(&ctx, &mut p, "Era (decade)");
-    assert_eq!(next(&p), ["Pier", "Tide"]);
-    // and Artist: Lantern
-    tick(&ctx, &mut p, "Artist");
-    assert_eq!(p.state.shuffle_keep, ["mood", "genre", "artist", "era"]);
-    assert_eq!(next(&p), ["Tide"]);
-    // Genre off again
-    tick(&ctx, &mut p, "Genre");
-    assert_eq!(p.state.shuffle_keep, ["mood", "artist", "era"]);
-    assert_eq!(next(&p), ["Gull", "Tide"]);
+    // and Era: the 1990s, both hold
+    tick(&ctx, &mut p, "Shuffle: keep to the same", "Era (decade)");
+    assert_eq!(p.state.shuffle_keep, ["mood", "era"]);
+    assert_eq!(next(&p), ["Gull", "Pier", "Tide"]);
+    // Mood off again: every song of the 1990s
+    tick(&ctx, &mut p, "Shuffle: keep to the same", "Mood");
+    assert_eq!(p.state.shuffle_keep, ["era"]);
+    assert_eq!(next(&p), ["Gull", "Pier", "Sail", "Tide"]);
     // the engine was told the song that follows
     let follows = p.queue.as_ref().unwrap().clone().next(true).expect("a song follows");
-    assert!(["Gull", "Tide"].iter().any(|t| path(t) == follows));
+    assert!(["Gull", "Pier", "Sail", "Tide"].iter().any(|t| path(t) == follows));
     // No repeats within 10 songs
-    tick(&ctx, &mut p, "10 songs");
+    tick(&ctx, &mut p, "Shuffle: no repeats within", "10 songs");
     assert_eq!((p.state.shuffle_gap, p.queue.as_ref().unwrap().gap), (10, 10));
-    // a click outside closes the menu
-    click(&ctx, &mut p, pos2(W / 2.0, 200.0));
-    assert!(!settle(&ctx, &mut p).iter().any(|(s, _)| s == "Keep to the same"), "the menu closed");
+    // Restore the defaults of this group clears them too
+    let restore = scroll_to(&ctx, &mut p, "Restore the defaults of this group");
+    click(&ctx, &mut p, restore.center());
+    assert!(p.state.shuffle_keep.is_empty() && p.state.shuffle_gap == 0);
+    assert!(p.queue.as_ref().unwrap().keep.is_empty() && p.queue.as_ref().unwrap().gap == 0);
+    assert_eq!(next(&p).len(), 6);
+    tick(&ctx, &mut p, "Shuffle: keep to the same", "Mood");
+    tick(&ctx, &mut p, "Shuffle: keep to the same", "Era (decade)");
+    tick(&ctx, &mut p, "Shuffle: no repeats within", "10 songs");
+    assert_eq!((p.state.shuffle_keep.len(), p.state.shuffle_gap), (2, 10));
 
     // ---- no repeats: the songs played last come at the end of the order
     p.set_shuffle_keep("mood", false);
-    p.set_shuffle_keep("artist", false);
     p.set_shuffle_keep("era", false);
     assert!(p.state.shuffle_keep.is_empty());
     for t in ["Sail", "Fog"] {
@@ -237,11 +258,9 @@ fn shuffle_26_keeps_to_mood_genre_artist_era_and_spaces_repeats() {
 
     // in Japanese
     realhires::i18n::set_thread_language("ja");
-    for s in ["Keep to the same", "Era (decade)", "No repeats within"] {
+    for s in ["Shuffle: keep to the same", "Era (decade)", "Shuffle: no repeats within"] {
         assert_ne!(realhires::i18n::tr(s), s, "{s} in Japanese");
     }
-    assert_ne!(tr!("Keeps to the same: {what}", what = "x"), "Keeps to the same: x");
-    assert_ne!(tr!("No repeats within {n} songs", n = 10), "No repeats within 10 songs");
     realhires::i18n::set_thread_language("");
 
     drop(p);
