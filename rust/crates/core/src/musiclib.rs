@@ -1412,8 +1412,7 @@ pub fn genres(tracks: &[Track]) -> Vec<Group> {
 // ("Folk, World, & Country"); a piece that is a
 // known genre stays whole ("R&B", "Drum & Bass"); any other piece is cut at "/" and "&",
 // neighbouring parts joined again (longest run first) where they make a known genre, and
-// split only when a part left is a known genre.  Known genres: `COMMON_GENRES`, the genre
-// names of the Every Noise at Once map (2.9, item 11), the user's
+// split only when a part left is a known genre.  Known genres: `COMMON_GENRES`, the user's
 // own list (2.6.1, 1bc: Settings → Library → Genre names that are never split), and the
 // genres that stand alone in some song's field (`known_genres()`), compared by
 // `genre_key()`.
@@ -1568,17 +1567,9 @@ pub fn split_genres(field: &str, known: &std::collections::HashSet<String>) -> V
 static WHOLE_GENRES: std::sync::RwLock<Option<std::sync::Arc<std::collections::HashSet<String>>>> =
     std::sync::RwLock::new(None);
 
-/// `COMMON_GENRES`, every genre name of the Every Noise at Once map (2.9, item 11:
-/// `genremap::names()`, "neo r&b") and `extra` as `genre_key()`s.
+/// `COMMON_GENRES` and `extra` as `genre_key()`s.
 pub fn whole_genre_set(extra: &[String]) -> std::collections::HashSet<String> {
-    COMMON_GENRES
-        .iter()
-        .copied()
-        .chain(crate::genremap::names())
-        .map(genre_key)
-        .chain(extra.iter().map(|g| genre_key(g)))
-        .filter(|k| !k.is_empty())
-        .collect()
+    COMMON_GENRES.iter().map(|g| genre_key(g)).chain(extra.iter().map(|g| genre_key(g))).filter(|k| !k.is_empty()).collect()
 }
 
 /// Sets the user's genre names that are never split (2.6.1, 1bc: the setting
@@ -2119,11 +2110,8 @@ mod tests {
             ("Pop Rap ; Trap ;", vec!["Pop Rap", "Trap"]),
             ("Foo/Bar", vec!["Foo/Bar"]),
             // unknown parts stay together until one of them is known
-            ("Foo Wave/Zork", vec!["Foo Wave/Zork"]),
-            ("Foo Wave&Zork", vec!["Foo Wave&Zork"]),
-            // 2.9 (item 11): the names of the Every Noise at Once map are known genres
-            ("Pop Rap/Trap", vec!["Pop Rap", "Trap"]),
-            ("Pop Rap&Trap", vec!["Pop Rap", "Trap"]),
+            ("Pop Rap/Trap", vec!["Pop Rap/Trap"]),
+            ("Pop Rap&Trap", vec!["Pop Rap&Trap"]),
             // the built-in list, compared without case and the spaces around "/" and "&"
             ("Rhythm & Blues", vec!["Rhythm & Blues"]),
             ("Drum & Bass", vec!["Drum & Bass"]),
@@ -2143,21 +2131,21 @@ mod tests {
         }
         assert!(none.contains(&genre_key("r & b")) && genre_key(" Hip-Hop / Rap ") == "hip-hop/rap");
 
-        // Foo Wave and Zork stand alone in some song's field: "/" and "&" now cut between them
-        let lib = genre_songs(&["Foo Wave", "Zork", "Foo Wave/Zork", "Foo/Bar", "Foo Wave & Zork"]);
+        // Pop Rap and Trap stand alone in some song's field: "/" and "&" now cut between them
+        let lib = genre_songs(&["Pop Rap", "Trap", "Pop Rap/Trap", "Foo/Bar", "Pop Rap & Trap"]);
         let known = known_genres(&lib);
         for (field, want) in [
-            ("Foo Wave/Zork", vec!["Foo Wave", "Zork"]),
-            ("Foo Wave&Zork", vec!["Foo Wave", "Zork"]),
-            ("Foo Wave & Zork", vec!["Foo Wave", "Zork"]),
+            ("Pop Rap/Trap", vec!["Pop Rap", "Trap"]),
+            ("Pop Rap&Trap", vec!["Pop Rap", "Trap"]),
+            ("Pop Rap & Trap", vec!["Pop Rap", "Trap"]),
             ("Foo/Bar", vec!["Foo/Bar"]),
-            ("Foo/Bar/Zork", vec!["Foo/Bar", "Zork"]),
+            ("Foo/Bar/Trap", vec!["Foo/Bar", "Trap"]),
             ("R&B", vec!["R&B"]),
             ("R&B/Soul", vec!["R&B/Soul"]),
         ] {
             assert_eq!(split(field, &known), want, "{field:?}");
         }
-        assert!(known.contains("foo/bar") && !known.contains("foo wave/zork"), "a field the rule keeps whole stands alone");
+        assert!(known.contains("foo/bar") && !known.contains("pop rap/trap"), "a field the rule keeps whole stands alone");
 
         // the spans keep the field's own separators between the genres
         let f = "R&B & Trap";

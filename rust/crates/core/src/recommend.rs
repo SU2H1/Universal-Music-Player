@@ -7,17 +7,17 @@
 //! recency weight (`0.5 ** (age in days / 60)`); the retention is
 //! `(Σ w·r + 1) / (Σ w + 2)`, the time `Σ w·seconds·r`, and the score
 //! ±2 for a like or a dislike + 4 × (retention − 0.5) + log2(1 + time / 180).
-//! The mixes (`mixes()`): Favourites Mix, On Repeat, Rediscover, New For You, Neighbouring
-//! Genres (2.9) and the Daily Mix (in the order of SHA-1(date + path)), each with at most
-//! four songs of an artist (the Daily Mix three), a mix under five songs left out.
+//! The mixes (`mixes()`): Favourites Mix, On Repeat, Rediscover, New For You and the
+//! Daily Mix (in the order of SHA-1(date + path)), each with at most four songs of an
+//! artist (the Daily Mix three), a mix under five songs left out.
 //!
 //! 2.9 (item 11): New For You (and so the Daily Mix, which draws from it) no longer asks for
 //! the exact genre of the songs the user knows but where a song's genre lies on the Every
 //! Noise at Once map (`genremap`): the genre term of its rank is the mean score of the known
 //! songs whose genres lie near it, each weighed by how near (`genremap::nearness()`), with one
 //! more song of score 0 at full weight in the mean (`genre_terms()`).  A song whose
-//! genre is not on the map keeps the exact genre's mean.  Neighbouring Genres takes the songs
-//! whose genres lie near those the user loves without being one of them.
+//! genre is not on the map keeps the exact genre's mean.  The Moods pages rank their songs by
+//! the same term (`map_scores()`).
 //!
 //! The same answers in both languages: sums run over the plays as given (oldest first)
 //! and over the songs sorted by path, every tie is broken by the path, and nothing is
@@ -68,17 +68,14 @@ pub const DAILY_REDISCOVER: usize = 8;
 pub const DAILY_DISCOVER: usize = 8;
 /// each part of the Daily Mix is drawn from this many times its songs
 pub const DAILY_POOL: usize = 3;
-/// 2.9 (item 11): Neighbouring Genres' size
-pub const NEIGHBOURS_SIZE: usize = 30;
 const DAY: f64 = 86400.0;
 
 /// id, name, description (English; the apps show them through `i18n::tr()`)
-pub const MIXES: [(&str, &str, &str); 6] = [
+pub const MIXES: [(&str, &str, &str); 5] = [
     ("favourites", "Favourites Mix", "The songs you like and listen to the most."),
     ("on_repeat", "On Repeat", "What you played most in the last 30 days."),
     ("rediscover", "Rediscover", "Songs you loved and have not played for a while."),
     ("discover", "New For You", "Songs you have not played yet, close to what you like."),
-    ("neighbours", "Neighbouring Genres", "Songs of the genres next to the ones you love, on the Every Noise at Once map."),
     ("daily", "Daily Mix", "A different mix every day: favourites, old loves and new songs."),
 ];
 pub const HOW_NOTE: &str = "Made on this computer from your likes, how much of each song you listen to, the time you spend with it \
@@ -354,8 +351,6 @@ pub struct Candidates {
     pub on_repeat: Vec<String>,
     pub rediscover: Vec<String>,
     pub discover: Vec<String>,
-    /// 2.9 (item 11)
-    pub neighbours: Vec<String>,
 }
 
 /// One mix: its id, name and description in English (`MIXES`) and its songs in order.
@@ -372,28 +367,21 @@ fn by_key(mut rows: Vec<(i64, i64, &str)>) -> Vec<String> {
     rows.into_iter().map(|(_, _, p)| p.to_string()).collect()
 }
 
-/// 2.9 (item 11): what the Every Noise at Once map says of one genre field.
-#[derive(Clone, Debug, Default, PartialEq)]
-pub struct GenreTerm {
-    /// its places on the map (`genremap::places()`); empty off the map
-    pub places: Vec<(i64, i64)>,
-    /// the mean score of the known songs near it weighed by nearness, with one more song of
-    /// score 0 at full weight (1000) in the mean, so few or far neighbours count less and the
-    /// nearer genre more; None off the map
-    pub term: Option<f64>,
-    /// Σ nearness × score / 1000 (in songs): how strongly the known songs pull towards it,
-    /// more for more songs and nearer ones
-    pub pull: f64,
-}
-
-/// 2.9 (item 11): the `GenreTerm` of each genre field of `library` (sorted by path), from the
-/// songs the user knows (`known`: played, liked or disliked) and their scores; a known song
-/// with several places gives each its share, and a field with several places takes the mean
-/// of its places.
-pub fn genre_terms<'a>(library: &[&'a Track], known: &dyn Fn(&Track) -> Option<f64>) -> HashMap<&'a str, GenreTerm> {
+/// 2.9 (item 11): the genre term of each genre field of `library` (sorted by path), from the
+/// songs the user knows (`known`: played, liked or disliked) and their scores: the mean score
+/// of the known songs near the field's places on the Every Noise at Once map
+/// (`genremap::places_with()`: each of its genres whose name is exactly on the map), each
+/// weighed by its nearness (`genremap::nearness()`), with one
+/// more song of score 0 at full weight (1000) in the mean, so few or far neighbours count
+/// less and the nearer genre more.  A known song with several places gives each its share,
+/// and a field with several places takes the mean of its places.  None for a field off the
+/// map.
+pub fn genre_terms<'a>(library: &[&'a Track], known: &dyn Fn(&Track) -> Option<f64>) -> HashMap<&'a str, Option<f64>> {
+    // the fields split as the Genres page splits them (1d), each genre exactly on the map
+    let whole = crate::musiclib::known_genres_in(library.iter().map(|t| t.genre.as_str()));
     let mut places: HashMap<&'a str, Vec<(i64, i64)>> = HashMap::new();
     for t in library {
-        places.entry(t.genre.as_str()).or_insert_with(|| crate::genremap::places(&t.genre));
+        places.entry(t.genre.as_str()).or_insert_with(|| crate::genremap::places_with(&t.genre, &whole));
     }
     // each place of the known songs: (Σ score × share, Σ share), in the order of the places
     let mut near: BTreeMap<(i64, i64), (f64, f64)> = BTreeMap::new();
@@ -411,7 +399,7 @@ pub fn genre_terms<'a>(library: &[&'a Track], known: &dyn Fn(&Track) -> Option<f
         .into_iter()
         .map(|(field, places)| {
             if places.is_empty() {
-                return (field, GenreTerm::default());
+                return (field, None);
             }
             let (mut a, mut b) = (0.0f64, 0.0f64);
             for x in &places {
@@ -424,11 +412,29 @@ pub fn genre_terms<'a>(library: &[&'a Track], known: &dyn Fn(&Track) -> Option<f
                 }
             }
             let k = places.len() as f64;
-            let (a, b) = (a / k, b / k);
-            let term = Some(a / (b + 1000.0));
-            (field, GenreTerm { places, term, pull: a / 1000.0 })
+            (field, Some((a / k) / (b / k + 1000.0)))
         })
         .collect()
+}
+
+/// 2.9 (item 11): what the genre map says of every song of `tracks` for the user's history
+/// and likes (`genre_terms()`; 0 for a song whose genre is off the map), by path: the Moods
+/// pages put the songs whose genres lie near the ones the user plays and likes first.
+pub fn map_scores(tracks: &[Track], plays: &[Play], liked: &[String], disliked: &[String], now: f64) -> HashMap<String, f64> {
+    let stats = song_stats(plays, liked, disliked, now);
+    let library: Vec<&Track> = tracks.iter().map(|t| (t.path.as_str(), t)).collect::<BTreeMap<_, _>>().into_values().collect();
+    let known = |t: &Track| stats.get(&t.path).filter(|s| s.plays > 0 || s.liked || s.disliked).map(|s| s.score);
+    let terms = genre_terms(&library, &known);
+    library.iter().map(|t| (t.path.clone(), terms.get(t.genre.as_str()).copied().flatten().unwrap_or(0.0))).collect()
+}
+
+/// 2.9 (item 11): `paths` with the songs whose genres lie near the ones the user plays and
+/// likes first (`map_scores()`, compared through `key()`, higher first); songs of equal score
+/// keep their order.
+pub fn map_order(paths: &[String], scores: &HashMap<String, f64>) -> Vec<String> {
+    let mut out = paths.to_vec();
+    out.sort_by_key(|p| -key(scores.get(p).copied().unwrap_or(0.0)));
+    out
 }
 
 pub fn candidates(tracks: &[Track], plays: &[Play], liked: &[String], disliked: &[String], now: f64) -> Candidates {
@@ -483,7 +489,7 @@ pub fn candidates(tracks: &[Track], plays: &[Play], liked: &[String], disliked: 
     // 2.9 (item 11): the genre term from the map, the exact genre's mean for a genre off it
     let known = |t: &Track| stats.get(&t.path).filter(|s| s.plays > 0 || s.liked || s.disliked).map(|s| s.score);
     let terms = genre_terms(&library, &known);
-    let genre_term = |t: &Track| terms.get(t.genre.as_str()).and_then(|x| x.term).unwrap_or_else(|| mean(2, t));
+    let genre_term = |t: &Track| terms.get(t.genre.as_str()).copied().flatten().unwrap_or_else(|| mean(2, t));
     let mut ranks = vec![];
     for t in &songs {
         let s = st(t);
@@ -495,25 +501,7 @@ pub fn candidates(tracks: &[Track], plays: &[Play], liked: &[String], disliked: 
             ranks.push((-rank, 0, t.path.as_str()));
         }
     }
-    // 2.9 (item 11): Neighbouring Genres: songs on the map near the genres of the songs the user
-    // loves (score above 0) without sharing a place with them and not held against (a score
-    // under 0: skipped or disliked), the strongest pull (more loved songs, nearer) first
-    let loved: HashSet<(i64, i64)> = library
-        .iter()
-        .filter(|t| known(t).is_some_and(|x| key(x) > 0))
-        .flat_map(|t| terms[t.genre.as_str()].places.iter().copied())
-        .collect();
-    let neighbours = by_key(
-        songs
-            .iter()
-            .filter_map(|t| {
-                let g = &terms[t.genre.as_str()];
-                let (term, pull, own) = (key(g.term?), key(g.pull), key(st(t).score));
-                (term > 0 && own >= 0 && !g.places.iter().any(|x| loved.contains(x))).then(|| (-pull, -own, t.path.as_str()))
-            })
-            .collect(),
-    );
-    Candidates { favourites, on_repeat, rediscover, discover: by_key(ranks), neighbours }
+    Candidates { favourites, on_repeat, rediscover, discover: by_key(ranks) }
 }
 
 fn first(v: &[String], n: usize) -> &[String] {
@@ -574,7 +562,6 @@ pub fn mixes(tracks: &[Track], plays: &[Play], liked: &[String], disliked: &[Str
         limited(&pools.on_repeat, ON_REPEAT_SIZE),
         limited(&pools.rediscover, REDISCOVER_SIZE),
         limited(&pools.discover, DISCOVER_SIZE),
-        limited(&pools.neighbours, NEIGHBOURS_SIZE),
         daily_mix(day, &pools, &artist_of),
     ];
     MIXES

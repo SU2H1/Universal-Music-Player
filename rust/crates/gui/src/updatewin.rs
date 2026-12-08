@@ -6,7 +6,7 @@
 //!   updates when the app starts" is on, asks GitHub once in a thread.  A newer version that
 //!   was not skipped shows "Version X is out" there: a click opens the Updates window, × is
 //!   Later (until the next start).
-//! * **Check for Updates…** (under About in Settings, and on the Updates settings page) asks
+//! * **Check for Updates…** (on the Updates settings page; 2.9: no longer also under About) asks
 //!   at once and opens the window, which says that this is the latest version, why the check
 //!   failed, or shows the new version with its What's new and **Update now**, **Later** and
 //!   **Skip this version**.

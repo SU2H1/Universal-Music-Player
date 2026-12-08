@@ -26,7 +26,7 @@ const TEXT_H: f32 = 92.0;
 #[derive(Default)]
 pub struct ForYouState {
     /// (library, likes, history, day) the mixes were made for
-    cache: Option<((u64, u64, u64, String), Arc<Vec<Mix>>)>,
+    cache: Option<((u64, u64, u64, u64, String), Arc<Vec<Mix>>)>,
     /// what Save as Playlist made last, and on which mix's page
     pub message: String,
     message_mix: String,
@@ -54,14 +54,15 @@ impl Player {
     /// history, a like or a dislike changed, or on another day.
     pub fn foryou_mixes(&mut self) -> Arc<Vec<Mix>> {
         let now = clock();
-        let key = (self.lib.gen, self.likes_gen, self.history_gen, recommend::day_of(now));
+        // (2.9, item 11: and after the genre map changed)
+        let key = (self.lib.gen, self.likes_gen, self.history_gen, realhires::genremap::generation(), recommend::day_of(now));
         if let Some((k, v)) = &self.foryou.cache {
             if *k == key {
                 return v.clone();
             }
         }
         let plays = self.history.as_ref().map(|h| h.plays(0.0, None)).unwrap_or_default();
-        let mixes = Arc::new(recommend::mixes(&self.lib.tracks, &plays, &self.state.liked, &self.state.disliked, now, &key.3));
+        let mixes = Arc::new(recommend::mixes(&self.lib.tracks, &plays, &self.state.liked, &self.state.disliked, now, &key.4));
         self.foryou.cache = Some((key, mixes.clone()));
         mixes
     }

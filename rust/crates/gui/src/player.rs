@@ -69,6 +69,8 @@ pub enum Page {
     ForYou,
     /// a mix of For You, by its id (`recommend::MIXES`)
     Mix(String),
+    /// 2.9 (issue #13 item 11): the Every Noise at Once genre map to explore (`songmap.rs`)
+    SongMap,
 }
 
 impl Page {
@@ -101,6 +103,7 @@ impl Page {
             Page::Place(_) => crate::places::PLACES_TITLE,
             Page::Moods | Page::Mood(..) => n_!("Moods"),
             Page::ForYou | Page::Mix(_) => n_!("For You"),
+            Page::SongMap => n_!("Song Map"),
         }
     }
 
@@ -275,6 +278,10 @@ pub struct NameDialog {
     /// not drawn yet: the field's cursor goes to the end of its text (egui keeps the
     /// cursor of the dialog before, which left typing in the middle of the name)
     pub(crate) fresh: bool,
+    /// 2.9 (item 11, `mergelist.rs`): the genre map's names for the text typed and Did you
+    /// mean (renaming or merging genres)
+    pub map_choices: Vec<String>,
+    pub did_you_mean: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -289,6 +296,12 @@ pub enum NameAction {
     RenameGroup(&'static str, String),
     /// merge genres into the name typed or chosen (the kind, their names)
     MergeGroups(&'static str, Vec<String>),
+    /// 2.9 (item 11, the Song Map page): give the genre map's genre of this name another name
+    RenameMapGenre(String),
+    /// 2.9 (item 11): add a genre of the user's own to the map at this place (left, top)
+    AddMapGenre(i64, i64),
+    /// 2.9 (item 11): count a library genre as this genre of the map too (Properties' +)
+    IncludeInMapGenre(String),
 }
 
 /// A question before something is deleted.
@@ -1002,6 +1015,8 @@ pub struct Player {
     pub moods: crate::moodpages::MoodState,
     /// the mixes of For You (2.5, `foryou.rs`)
     pub foryou: crate::foryou::ForYouState,
+    /// 2.9 (item 11): the Song Map page
+    pub song_map: crate::songmap::SongMapState,
     /// 2.5: ReplayGain's measurements and job (`audioinfo.rs`)
     pub audio: crate::audioinfo::AudioState,
     /// 2.5: the DSP chain's components, FFmpeg's filters and the DSP Manager (`dspwin.rs`)
@@ -1106,6 +1121,7 @@ impl Player {
         // 2.6 (1ae): the user's artist names that are never split, before the library is grouped
         musiclib::set_whole_artist_names(&cfg.artist_whole_names);
         musiclib::set_whole_genre_names(&cfg.genre_whole_names); // 2.6.1 (1bc)
+        realhires::genremap::reload(); // 2.9 (item 11): the user's genre map, read from its file
         let quality_first = !initial.is_empty();
         let scanner = App::new(ctx, cfg, initial);
         let state = playerstate::load(None);
@@ -1245,6 +1261,7 @@ impl Player {
             places: Default::default(),
             moods: Default::default(),
             foryou: Default::default(),
+            song_map: Default::default(),
             audio: Default::default(),
             dsp: crate::dspwin::Dsp::new(),
             addons: Default::default(),
@@ -1914,7 +1931,7 @@ impl Player {
                 .map(|i| self.lib.groups(kind)[i].tracks.iter().map(|t| t.path.clone()).collect())
                 .unwrap_or_default(),
             Page::Disliked => self.lib.tracks.iter().filter(|t| self.state.is_disliked(&t.path)).map(|t| t.path.clone()).collect(),
-            Page::Mood(kind, label) => realhires::moods::card_songs(kind, label, &self.lib.tracks, &self.moods.map),
+            Page::Mood(kind, label) => self.mood_page_songs(kind, label), // 2.9: as the page shows them
             Page::ForYou => self.foryou_page_songs(None), // 2.5
             Page::Mix(id) => self.foryou_page_songs(Some(id)),
             _ => all(),
@@ -1971,6 +1988,8 @@ impl Player {
     pub fn sort_of(&self, kind: &str) -> Option<(SongCol, bool)> {
         if kind == "album" {
             self.album_sort
+        } else if kind == "songs" && matches!(self.page, Page::Mood(..)) {
+            self.moods.sort // 2.9 (item 11): a mood's page has its own (the genre map's order at first)
         } else {
             Some(self.song_sort)
         }
@@ -1984,6 +2003,8 @@ impl Player {
         };
         if kind == "album" {
             self.album_sort = Some(next);
+        } else if kind == "songs" && matches!(self.page, Page::Mood(..)) {
+            self.moods.sort = Some(next);
         } else {
             self.song_sort = next;
         }
@@ -2713,6 +2734,9 @@ impl Player {
             }
             NameAction::RenameGroup(kind, name) => self.retag_group(kind, &[name], text, false)?,
             NameAction::MergeGroups(kind, names) => self.retag_group(kind, &names, text, true)?,
+            NameAction::RenameMapGenre(name) => self.rename_map_genre(&name, text)?,
+            NameAction::AddMapGenre(left, top) => self.add_map_genre(text, left, top)?,
+            NameAction::IncludeInMapGenre(genre) => self.include_in_map_genre(&genre, text)?,
             NameAction::RenameTheme(old) => {
                 let name = realhires::themes::check_name(text, &self.all_themes(), &old).map_err(|e| e.0)?;
                 if let Some(t) = self.custom_themes.iter_mut().find(|t| t.name == old) {
@@ -2798,6 +2822,8 @@ impl Player {
             list: None,
             drawn: vec![],
             fresh: true,
+            map_choices: vec![],
+            did_you_mean: None,
         });
     }
 
@@ -3842,6 +3868,10 @@ impl Player {
             // 2.3: Acquire Metadata… at the bottom left: the MusicBrainz window for the same songs
             let acquire = std::mem::take(&mut w.acquire).then(|| (w.paths.clone(), w.album, w.heading.clone(), w.subheading.clone()));
             let all_tags = std::mem::take(&mut w.all_tags);
+            // 2.9 (item 11): the checkbox under the Genre field is the setting itself
+            if let Some(on) = w.set_map_only.take() {
+                self.change_settings(|c| c.genre_map_only = on);
+            }
             // (2.6, 1e: Tag Tools… of a song opened from a list keeps the list, as the song menu's did)
             let tools = (all_tags || std::mem::take(&mut w.tag_tools)).then(|| (w.paths.clone(), w.heading.clone(), w.list.clone()));
             // 2.6 (1as): Previous or Next: the song asked for replaces this window
@@ -3950,6 +3980,9 @@ impl Player {
         if self.dsp.win.is_none() {
             crate::layoutwin::layout_window(self, ctx, pal); // 2.5: Customize Layout
         }
+        if self.song_map.props.is_some() {
+            crate::songmap::props_window(self, ctx, pal); // 2.9 (item 11): a map genre's Properties
+        }
         crate::logwin::log_window(self, ctx, pal); // 2.6 (12): Show Log…
     }
 
@@ -3958,6 +3991,7 @@ impl Player {
         if let Some(mut d) = self.name_dialog.take() {
             let mut open = true;
             let mut done: Option<bool> = None;
+            let mut map_only = self.scanner.cfg.genre_map_only;
             egui::Window::new(d.title.clone())
                 .id(egui::Id::new("player-name-dialog"))
                 .open(&mut open)
@@ -3987,8 +4021,16 @@ impl Player {
                     if r.changed() {
                         d.typed = true;
                     }
-                    if !d.choices.is_empty() && crate::mergelist::choice_list(ui, &mut d, keys) {
+                    if d.has_list() && crate::mergelist::choice_list(ui, &mut d, keys) {
                         done = Some(true); // a click takes the row
+                    }
+                    // 2.9 (item 11): renaming or merging genres, the optional rule to take only
+                    // genres on the map (the setting itself)
+                    if d.map_help() {
+                        let mut on = map_only;
+                        if ui.checkbox(&mut on, tr!("Only allow genres on the genre map")).changed() {
+                            map_only = on;
+                        }
                     }
                     if !d.error.is_empty() {
                         // the core's messages (a taken name...) are English: translated here
@@ -4004,12 +4046,21 @@ impl Player {
                         }
                     });
                 });
+            if map_only != self.scanner.cfg.genre_map_only {
+                self.change_settings(|c| c.genre_map_only = map_only);
+            }
             match (open, done) {
                 (false, _) | (_, Some(false)) => {}
                 (_, Some(true)) => {
                     // 2.6 (1n): the highlighted row of the list, else the field
                     d.text = d.taken();
-                    if let Err(e) = self.apply_name(d.action.clone(), &d.text) {
+                    // 2.9 (item 11): with "Only allow genres on the genre map", a genre the map
+                    // does not have under exactly that name is refused
+                    let off = if d.map_help() && map_only { crate::genretyping::off_map(&d.text) } else { vec![] };
+                    if !off.is_empty() {
+                        d.error = crate::genretyping::refusal(&off);
+                        self.name_dialog = Some(d);
+                    } else if let Err(e) = self.apply_name(d.action.clone(), &d.text) {
                         d.error = e;
                         self.name_dialog = Some(d);
                     }
@@ -5642,11 +5693,12 @@ pub(crate) mod tests {
             copied
         };
 
-        // Settings: About, Check for Updates… (2.8), Show Log… and Copy Diagnostic Information under the group list
+        // Settings: About, Show Log… and Copy Diagnostic Information under the group list (2.9: Check
+        // for Updates… is only on the Updates page, as the user asked)
         p.go(Page::Settings);
         settle(&mut p);
         let names: Vec<&str> = p.about_buttons.iter().map(|(n, _)| *n).collect();
-        assert_eq!(names, ["About", "Check for Updates…", "Show Log…", "Copy Diagnostic Information"]);
+        assert_eq!(names, ["About", "Show Log…", "Copy Diagnostic Information"]);
         let rects: Vec<Rect> = p.about_buttons.iter().map(|(_, r)| *r).collect();
         assert!(rects.windows(2).all(|w| w[0].bottom() <= w[1].top()), "one under the other: {rects:?}");
         assert!(rects.iter().all(|r| r.bottom() <= 768.0 && r.right() <= 1024.0), "on the screen: {rects:?}");
@@ -6894,8 +6946,8 @@ pub(crate) mod tests {
             pages,
             [
                 Page::AllSongs, Page::Folders(None), Page::Albums, Page::Artists, Page::AlbumArtists, Page::Genres,
-                Page::Years, Page::Composers, Page::Moods, Page::Playlists, Page::ForYou, Page::Liked, Page::Disliked,
-                Page::RecentlyPlayed, Page::Recent, Page::Stats,
+                Page::SongMap, Page::Years, Page::Composers, Page::Moods, Page::Playlists, Page::ForYou, Page::Liked,
+                Page::Disliked, Page::RecentlyPlayed, Page::Recent, Page::Stats,
             ]
         );
         p.go(Page::Library);
@@ -6910,7 +6962,7 @@ pub(crate) mod tests {
         assert_eq!(p.scanner.cfg.library_layout, "List");
         assert_eq!(realhires::settings::load(None).library_layout, "List", "saved at once");
         let t = placed_texts(&ctx, &mut p);
-        let names = ["All Songs", "Folders", "Albums", "Artists", "Album Artists", "Genres", "Years", "Composers", "Moods", "Playlists", "For You", "Liked Songs", "Disliked Songs", "Recently Played", "Recently Added", "Your Stats"];
+        let names = ["All Songs", "Folders", "Albums", "Artists", "Album Artists", "Genres", "Song Map", "Years", "Composers", "Moods", "Playlists", "For You", "Liked Songs", "Disliked Songs", "Recently Played", "Recently Added", "Your Stats"];
         // the row (the page's first such text: "Recently Added" is also the albums' heading under the list)
         let rows: Vec<egui::Pos2> = names
             .iter()
@@ -8095,15 +8147,29 @@ pub(crate) mod tests {
         run_until(&ctx, &mut p, "the library index", |p| p.lib.tracks.len() == 3 && p.lib_rx.is_none());
         assert_eq!(p.tab_names(), vec!["Hi-Res".to_string()]);
         assert_eq!(p.tab_problems, vec![("notes.json".to_string(), "This file is not a tab of Universal Music Player.".to_string())]);
-        // the Library page lists the tab after its sixteen entries, the sidebar under "Tabs"
+        // the Library page lists the tab after its seventeen entries (2.9: Song Map), the sidebar under "Tabs"
         let entries = p.library_entries();
-        assert_eq!(entries.len(), 17);
+        assert_eq!(entries.len(), 18);
         let last = entries.last().unwrap();
         assert_eq!((last.name.as_str(), last.count.as_str(), &last.page), ("Hi-Res", "1 song", &Page::Tab("Hi-Res".into())));
         let shown = texts(&ctx, &mut p);
         assert!(shown.contains("Tabs\n") && shown.contains("New Tab…") && shown.contains("Hi-Res\n1 song"), "{shown}");
         // a click on the sidebar's tab opens its page
         small_frame(&ctx, &mut p, vec![]);
+        // (2.9: with the Song Map the tab's row reaches the foot of a 768-pixel sidebar: scroll it into view)
+        small_frame(&ctx, &mut p, vec![egui::Event::PointerMoved(pos2(110.0, 400.0))]);
+        let wheel = egui::Event::MouseWheel {
+            unit: egui::MouseWheelUnit::Point,
+            delta: vec2(0.0, -300.0),
+            phase: egui::TouchPhase::Move,
+            source: egui::MouseWheelSource::Unknown,
+            modifiers: Default::default(),
+        };
+        small_frame(&ctx, &mut p, vec![wheel]);
+        for _ in 0..20 {
+            small_frame(&ctx, &mut p, vec![]);
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
         let row = p.tab_hits.sidebar.iter().find(|(n, _)| n == "Hi-Res").map(|(_, r)| r.center()).expect("the sidebar's tab");
         click_at(&ctx, &mut p, row, egui::PointerButton::Primary);
         assert_eq!(p.page, Page::Tab("Hi-Res".into()));

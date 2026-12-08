@@ -20,7 +20,6 @@
 "REDISCOVER_RETENTION": 0.6,
 "DISCOVER_SIZE": 30,
 "DISCOVER_SKIPS": 1,
-"NEIGHBOURS_SIZE": 30,
 "DAILY_SIZE": 40,
 "DAILY_REDISCOVER": 8,
 "DAILY_DISCOVER": 8,
@@ -46,11 +45,6 @@
 "discover",
 "New For You",
 "Songs you have not played yet, close to what you like."
-],
-[
-"neighbours",
-"Neighbouring Genres",
-"Songs of the genres next to the ones you love, on the Every Noise at Once map."
 ],
 [
 "daily",
@@ -11143,8 +11137,7 @@
 "/music/03/06 song.flac",
 "/music/03/00 song.flac",
 "/music/03/02 song.flac"
-],
-"neighbours": []
+]
 },
 "days": {
 "2026-11-25": [
@@ -14053,8 +14046,7 @@
 "/music/12/02 song.flac",
 "/music/03/06 song.flac",
 "/music/06/02 song.flac"
-],
-"neighbours": []
+]
 },
 "days": {
 "2027-11-25": [
@@ -14458,8 +14450,7 @@
 ],
 "discover": [
 "/t/xi.flac"
-],
-"neighbours": []
+]
 },
 "days": {
 "2026-11-25": [
@@ -15129,8 +15120,7 @@
 "/solo/12.flac",
 "/solo/16.flac",
 "/solo/20.flac"
-],
-"neighbours": []
+]
 },
 "days": {
 "2026-11-25": [
@@ -15530,8 +15520,7 @@
 "/few/3.flac"
 ],
 "rediscover": [],
-"discover": [],
-"neighbours": []
+"discover": []
 },
 "days": {
 "2026-11-25": [],
@@ -15843,8 +15832,7 @@
 "/raw/15.wav"
 ],
 "rediscover": [],
-"discover": [],
-"neighbours": []
+"discover": []
 },
 "days": {
 "2026-11-25": [
@@ -16534,8 +16522,7 @@
 "/music/09/02 song.flac",
 "/music/09/03 song.flac",
 "/music/09/04 song.flac"
-],
-"neighbours": []
+]
 },
 "days": {
 "2026-11-25": [
@@ -16880,8 +16867,7 @@
 "favourites": [],
 "on_repeat": [],
 "rediscover": [],
-"discover": [],
-"neighbours": []
+"discover": []
 },
 "days": {
 "2026-11-25": [],
@@ -18908,8 +18894,7 @@
 "favourites": [],
 "on_repeat": [],
 "rediscover": [],
-"discover": [],
-"neighbours": []
+"discover": []
 },
 "days": {
 "2026-11-25": []
@@ -19168,8 +19153,7 @@
 ],
 "discover": [
 "/t/xi.flac"
-],
-"neighbours": []
+]
 },
 "days": {
 "2026-11-25": [

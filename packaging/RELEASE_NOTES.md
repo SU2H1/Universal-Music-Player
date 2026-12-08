@@ -1,10 +1,18 @@
 ## What's new in 2.9.0
 
-For You now knows how genres relate. Your library, likes, playlists, play history, themes, settings and saved results are kept.
+The app now knows how genres relate, through the genre map of [Every Noise at Once](https://everynoise.com/) by Glenn McDonald: 6,291 genres, each at its place on the map. Your library, likes, playlists, play history, themes, settings and saved results are kept.
 
-**Neighbouring Genres.** For You has a new mix: up to 30 songs of the genres that lie next to the ones you love on the [Every Noise at Once](https://everynoise.com/) genre map, the map of 6,291 genres by Glenn McDonald. If you love jazz, it brings your bebop, cool jazz and big band; the genres you already love, and songs you skip or dislike, stay out. Like the other mixes, it appears once it has at least five songs and can be saved as a playlist.
+**Playlists and mixes by the map.** New For You no longer needs exactly the genre of the songs you like: the closer a song's genre lies on the map to the genres you play and like, and the more songs you know there, the higher it ranks. A mood or tempo card's page lists the songs near your genres first (a click on a column heading still sorts it). Shuffle has a new option under **Settings → Playback → Shuffle: keep to the same**, **Nearby genres (genre map)**, which keeps to the songs whose genres lie near the starting song's, so a jazz song can be followed by your bebop, cool jazz, hard bop and big band. Everything is worked out on your computer, and nothing is sent anywhere.
 
-**New For You follows the map.** A song you have not played yet no longer needs exactly the genre of the songs you like: the closer its genre lies on the map to the songs you know, and the more of them there are, the higher it ranks. Genre tags are placed by their words, so "J-Pop", "Hip-Hop/Rap", "R&B/Soul" or "Electronic" find their places; a genre the map does not know counts by its exact name, as before. Everything is still worked out on your computer, and nothing is sent anywhere.
+**Song Map.** A new page after Genres (Library page and sidebar) shows the whole map to explore: your genres in colour (a click opens a genre's page), the others in grey, or only yours with **Only genres in my library**. It has a search box with suggestions and **Did you mean** for typos, and zoom buttons.
+
+**Exact names only.** A genre is on the map only when its name is exactly one of the map's; nothing is matched automatically. The Genres page marks every genre without an exact match with a warning sign that explains why. A field such as "rap/hip hop" is split into Rap and Hip Hop only when your library also has plain Rap or Hip Hop; "Hip-Hop/Rap" is always one genre.
+
+**Fit the map to your library.** Right-click a genre on the Song Map to rename it on the map to your library's name, or an empty place to add a genre of your own there. **Properties…** shows the jackets of your genres that count as that genre of the map, and its **+** button includes another of yours: the map's rap can also hold your "Hip-Hop/Rap", which then loses its warning sign and counts at rap's place. **×** takes an included genre out again. The ⋯ menu exports and imports these changes (`genremap.json`).
+
+**One Check for Updates.** Settings had the button twice; the one under About is gone, and **Check for Updates…** is on the **Settings → Updates** page.
+
+**Typing a genre.** The Genre field of a song's Properties and the genre Rename and Merge windows suggest the map's names while you type and offer **Did you mean** for a typo. The optional **Only allow genres on the genre map** (off by default; also under **Settings → Library**) refuses genres that are not on the map.
 
 ## Download
 
@@ -30,7 +38,7 @@ Synced lyrics come from [LRCLIB](https://lrclib.net) and the people who contribu
 
 Song information comes from [MusicBrainz](https://musicbrainz.org) and the people who contribute to it (core data CC0, genres CC BY-NC-SA 3.0); the app's MusicBrainz code is its own, written against MusicBrainz's published web service, and contains no code from MusicBrainz or Picard. Covers found with Search Cover Online → MusicBrainz… come from the [Cover Art Archive](https://coverartarchive.org), a joint project of MusicBrainz and the Internet Archive; the pictures belong to their owners.
 
-For You's genre map is that of [Every Noise at Once](https://everynoise.com/) by Glenn McDonald: the 6,291 genres of its genre map page, with their places and colours, as the page stood on 2026-12-08.
+The genre map of New For You, the Moods pages, the shuffle option Nearby genres and the Song Map is that of [Every Noise at Once](https://everynoise.com/) by Glenn McDonald: the 6,291 genres of its genre map page, with their places and colours, as the page stood on 2026-12-08.
 
 On Windows and Linux the app uses the [Inter](https://rsms.me/inter/) typeface by The Inter Project Authors (SIL Open Font License 1.1; its licence is in every package). It plays sound through [cpal](https://github.com/RustAudio/cpal) (Apache License 2.0). Its VST host is its own code, written against the VST 2.4 plugin interface, without Steinberg's SDK. VST is a trademark of Steinberg Media Technologies GmbH.
 

@@ -388,6 +388,11 @@ fn every_window_has_a_close_button_that_closes_it() {
     assert!(p.scrobble.history.is_none());
     p.scrobble.book.accounts.clear();
 
+    // ---- 2.9 (item 11): a map genre's Properties
+    p.open_map_genre_properties("jazz");
+    close_with_x(&ctx, &mut p, "Genre Properties");
+    assert!(p.song_map.props.is_none());
+
     // ---- the Quality check page's questions and messages: the X is No, and OK
     p.scanner.confirm = Some(crate::dialogs::Confirm {
         title: "Delete all saved results?".into(),

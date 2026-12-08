@@ -2,8 +2,8 @@
 //! like the CI runners' screens, against a fake GitHub on 127.0.0.1: at the start the app asks
 //! once (not when the setting is off) and shows "Version X is out" at the foot of the sidebar; a
 //! click opens the Updates window with What's new, Later hides the notice until the next start,
-//! Skip this version until a newer one, × on the row is Later; Check for Updates… (under About)
-//! asks at once, says when this is the latest version and honours GitHub's Retry-After; Update now
+//! Skip this version until a newer one, × on the row is Later; Check for Updates… (on the Updates
+//! settings page, 2.9: no longer also under About) asks at once, says when this is the latest version and honours GitHub's Retry-After; Update now
 //! downloads the package for this computer, refuses one whose SHA-256 differs, unpacks it beside
 //! a copy of the app (`$REALHIRES_UPDATE_TARGET`) and hands the plan to the helper, whose swap
 //! the test runs itself; the next start says that the update was installed.
@@ -228,8 +228,12 @@ fn updates_28_notice_window_check_skip_and_update_now() {
     click(&ctx, &mut p, x.center());
     assert!(!has(&settle(&ctx, &mut p), "Version 99.0.0 is out"));
 
-    // ---- Check for Updates… under About asks at once; Skip this version
+    // ---- Check for Updates… on the Updates page asks at once; Skip this version
+    // (2.9: the user asked to remove the second one under About)
     p.go(Page::Settings);
+    settle(&ctx, &mut p);
+    assert!(!p.about_buttons.iter().any(|(n, _)| *n == "Check for Updates…"), "not under About any more");
+    p.settings_group = realhires::settings::GROUPS.iter().position(|g| *g == "Updates").unwrap();
     button(&ctx, &mut p, "Check for Updates…");
     run_until(&ctx, &mut p, "the check by hand", |p| !p.updates.checking());
     assert_eq!(asked(&fake, "/latest"), 3);

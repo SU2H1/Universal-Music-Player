@@ -61,6 +61,8 @@ pub enum Icon {
     Video,
     /// Refresh on the Quality Check page: a circular arrow, clockwise (2.6, 1p)
     Refresh,
+    /// the Song Map page: a map folded in three (2.9, item 11)
+    Map,
 }
 
 fn heart_points(c: Pos2, s: f32) -> Vec<Pos2> {
@@ -519,7 +521,33 @@ pub fn paint(p: &Painter, rect: Rect, icon: Icon, color: Color32) {
             let head = s * 0.26;
             arrow_head(p, at(a1) + dir * head * 0.8, dir, head, color);
         }
+        Icon::Map => {
+            // three panels, folded: their tops and bottoms zigzag
+            let (hw, hh) = (s * 0.36, s * 0.28);
+            let xs = [c.x - hw, c.x - hw / 3.0, c.x + hw / 3.0, c.x + hw];
+            let lift = |i: usize| if i % 2 == 1 { -s * 0.06 } else { 0.0 };
+            let top: Vec<Pos2> = (0..4).map(|i| pos2(xs[i], c.y - hh + lift(i))).collect();
+            let bottom: Vec<Pos2> = (0..4).rev().map(|i| pos2(xs[i], c.y + hh + lift(i))).collect();
+            let outline: Vec<Pos2> = top.iter().chain(bottom.iter()).copied().collect();
+            poly(p, &outline, stroke, true);
+            for i in 1..3 {
+                p.line_segment([top[i], pos2(xs[i], c.y + hh + lift(i))], stroke);
+            }
+        }
     }
+}
+
+/// The amber warning triangle with "!" (2.9, item 11: a genre with no exact match on the
+/// genre map), centred on `c`, `size` pixels wide, ringed in `ring` so it stands out on covers.
+pub fn paint_warning(p: &Painter, c: Pos2, size: f32, ring: Color32) {
+    let h = size * 0.87;
+    let pts = vec![pos2(c.x, c.y - h * 0.55), pos2(c.x + size * 0.5, c.y + h * 0.45), pos2(c.x - size * 0.5, c.y + h * 0.45)];
+    p.add(Shape::convex_polygon(pts.clone(), Color32::from_rgb(0xf5, 0xb0, 0x16), Stroke::NONE));
+    poly(p, &pts, Stroke::new((size * 0.09).max(1.2), ring), true);
+    let ink = Color32::from_rgb(0x2b, 0x21, 0x0a);
+    let w = (size * 0.11).max(1.4);
+    p.line_segment([pos2(c.x, c.y - h * 0.22), pos2(c.x, c.y + h * 0.12)], Stroke::new(w, ink));
+    p.circle_filled(pos2(c.x, c.y + h * 0.28), w * 0.6, ink);
 }
 
 /// How far left and right of its square's centre `icon` draws at `size` pixels (its ink,

@@ -109,6 +109,12 @@ pub struct EditInfo {
     /// 2.6 (1e): the tab shown, and where OK was drawn last (the tests click it)
     pub tab: PropTab,
     pub ok_rect: Option<egui::Rect>,
+    /// 2.9 (item 11): the genre map's help under the Genre field, whether the setting
+    /// "Only allow genres on the genre map" is on (as the player's settings say), and its
+    /// checkbox under the field clicked: the player changes the setting (and clears this)
+    pub genre_help: crate::genretyping::GenreHelp,
+    pub map_only: bool,
+    pub set_map_only: Option<bool>,
     ctx: egui::Context,
 }
 
@@ -188,6 +194,9 @@ impl EditInfo {
             step_rects: [None, None],
             tab: PropTab::Info,
             ok_rect: None,
+            genre_help: Default::default(),
+            map_only: false,
+            set_map_only: None,
             ctx: ctx.clone(),
         }
     }
@@ -356,6 +365,17 @@ impl EditInfo {
             self.error = e.0;
             return true;
         }
+        // 2.9 (item 11): with "Only allow genres on the genre map", a genre the map does not
+        // have under exactly that name is refused
+        if cfg.genre_map_only {
+            if let Some((_, genre)) = changes.iter().find(|(f, _)| f == "genre") {
+                let off = crate::genretyping::off_map(genre);
+                if !off.is_empty() {
+                    self.error = crate::genretyping::refusal(&off);
+                    return true;
+                }
+            }
+        }
         self.error.clear();
         let (tx, rx) = mpsc::channel();
         self.rx = rx;
@@ -423,6 +443,7 @@ impl EditInfo {
     ) -> Outcome {
         let saved = self.poll();
         self.tick();
+        self.map_only = cfg.genre_map_only;
         // 2.6 (1as): Save and Go On: the next song once the save has finished cleanly
         if let Some(dir) = self.step_after_save.take() {
             match saved {
@@ -586,7 +607,7 @@ impl EditInfo {
             for (i, f) in FIELDS.iter().enumerate() {
                 ui.label(i18n::tr(tagedit::label(f)));
                 ui.vertical(|ui| {
-                    ui.horizontal(|ui| {
+                    let field = ui.horizontal(|ui| {
                         // the fields grow with the window (the grid's last column takes the rest),
                         // with room for the Search button at their right end
                         let width = (ui.available_width() - 32.0).max(MIN_FIELD);
@@ -616,10 +637,27 @@ impl EditInfo {
                         if b.clicked() {
                             search = Some(i);
                         }
+                        r
                     });
+                    // 2.9 (item 11): the genre map's names for the genre typed, Did you mean,
+                    // and the optional rule to take only genres on the map
+                    if *f == "genre" && editing {
+                        let text = self.text[i].clone();
+                        if let Some(new) = self.genre_help.ui(ui, pal, &text, &field.inner) {
+                            self.text[i] = new;
+                        }
+                    }
                     let h = tagedit::hint(f);
                     if !h.is_empty() {
                         ui.label(RichText::new(i18n::tr(h)).small().color(pal.secondary));
+                    }
+                    if *f == "genre" {
+                        let mut on = self.map_only;
+                        let c = ui.add_enabled(editing, egui::Checkbox::new(&mut on, tr!("Only allow genres on the genre map")));
+                        if c.changed() {
+                            self.map_only = on;
+                            self.set_map_only = Some(on);
+                        }
                     }
                 });
                 ui.end_row();

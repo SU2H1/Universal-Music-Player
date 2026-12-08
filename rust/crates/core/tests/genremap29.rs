@@ -1,6 +1,6 @@
-//! 2.9 (issue #13 item 11): For You with the Every Noise at Once genre map: where tags land
+//! 2.9 (issue #13 item 11): playlists with the Every Noise at Once genre map: where tags land
 //! on the map (`genremap`), New For You weighing a song's genre by where it lies near the
-//! genres the user knows, and the Neighbouring Genres mix.
+//! genres the user knows, and the order of the Moods pages (`map_scores()`, `map_order()`).
 
 use realhires::genremap;
 use realhires::musiclib::Track;
@@ -34,30 +34,48 @@ fn skip(path: &str, when: f64) -> Play {
     Play { path: path.into(), started: when, seconds: 5.0, duration: 200.0, ..Default::default() }
 }
 
+/// The user's own map in a temp folder (none there: the bundled map as it is).
+fn setup() {
+    static ONCE: std::sync::Once = std::sync::Once::new();
+    ONCE.call_once(|| {
+        let dir = std::env::temp_dir().join(format!("genremap29-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        std::env::set_var(genremap::ENV, dir.join("genremap.json"));
+        genremap::reload();
+    });
+}
+
 #[test]
-fn tags_land_on_the_map() {
+fn genres_are_on_the_map_by_their_exact_names_only() {
+    setup();
     let m = genremap::map();
-    assert!(m.genres.len() > 5000, "{} genres", m.genres.len());
-    // exact names, whatever the case and punctuation
-    for (tag, name) in [("Jazz", "jazz"), ("J-Pop", "j-pop"), ("hip-hop", "hip hop"), ("Drum & Bass", "drum and bass"), ("BEBOP", "bebop")] {
-        let p = m.locate(tag).unwrap_or_else(|| panic!("{tag} not found"));
-        assert_eq!(p.similarity, 1000, "{tag}");
-        assert_eq!(p.genres.len(), 1, "{tag}");
-        assert_eq!(m.genres[p.genres[0]].name, name, "{tag}");
+    assert_eq!(m.genres.len(), 6291);
+    // exact names, whatever the case and the spaces around "&" and "/"
+    for (tag, name) in [("Jazz", "jazz"), ("J-Pop", "j-pop"), ("R & B", "r&b"), ("Drum and Bass", "drum and bass"), ("BEBOP", "bebop")] {
+        assert_eq!(m.find(tag).map(|g| g.name.as_str()), Some(name), "{tag}");
+        assert!(genremap::on_map(tag), "{tag}");
     }
-    // nothing close enough: off the map
-    assert!(m.locate("Qwertyuiop").is_none());
-    assert!(m.locate("").is_none());
-    assert!(genremap::places("Qwertyuiop").is_empty());
-    // a field with two genres has both places, a repeated genre one
+    // nothing is matched by likeness (the user's choice): these are off the map
+    for tag in ["Hip-Hop", "Electronic", "Drum & Bass", "Qwertyuiop", ""] {
+        assert!(!genremap::on_map(tag) && genremap::places(tag).is_empty(), "{tag}");
+    }
+    // a field with two genres has both places, a repeated genre one, a genre off the map none
     assert_eq!(genremap::places("Jazz; Bebop").len(), 2);
+    assert_eq!(genremap::places("Jazz, Bebop, Qwertyuiop").len(), 2);
     assert_eq!(genremap::places("Jazz; jazz").len(), 1);
+    // "/" and "&" cut only where a part is a known genre (1d): with Jazz and Bebop known
+    let known = realhires::musiclib::known_genres_in(["Jazz", "Bebop", "Jazz/Bebop"]);
+    assert_eq!(genremap::places_with("Jazz/Bebop", &known).len(), 2);
+    assert!(genremap::places("Jazz/Bebop").is_empty(), "kept whole, and not a map name");
     // the neighbours of jazz on the map are its family, techno is far away
     let jazz = genremap::places("Jazz")[0];
     for near in ["Bebop", "Cool Jazz", "Jazz Piano"] {
-        assert!(genremap::nearness(genremap::distance(jazz, genremap::places(near)[0])) > 0, "{near}");
+        assert!(genremap::near(&[jazz], &genremap::places(near)), "{near}");
     }
-    assert_eq!(genremap::nearness(genremap::distance(jazz, genremap::places("Techno")[0])), 0);
+    assert!(!genremap::near(&[jazz], &genremap::places("Techno")));
+    // typing help: suggestions and "did you mean"
+    assert_eq!(m.suggest("cool j", 3), ["cool jazz"]);
+    assert_eq!(m.did_you_mean("Cool Jaz"), Some("cool jazz"));
     // the source is credited
     assert!(genremap::CREDIT.contains("Every Noise at Once") && genremap::CREDIT.contains("Glenn McDonald"));
 }
@@ -101,6 +119,7 @@ fn library() -> (Vec<Track>, Vec<Play>, Vec<String>, Vec<String>) {
 
 #[test]
 fn new_for_you_follows_the_map() {
+    setup();
     let (tracks, history, liked, disliked) = library();
     let c = recommend::candidates(&tracks, &history, &liked, &disliked, NOW);
     let has = |list: &[String], p: &str| list.iter().any(|x| x == p);
@@ -121,36 +140,34 @@ fn new_for_you_follows_the_map() {
 }
 
 #[test]
-fn neighbouring_genres_mix() {
-    let (tracks, history, liked, disliked) = library();
-    let c = recommend::candidates(&tracks, &history, &liked, &disliked, NOW);
-    // the genres next to jazz, without jazz itself, without far genres and without the song
-    // the user skipped
-    let mut want: Vec<&str> =
-        vec!["/m/bebop1.flac", "/m/bebop2.flac", "/m/cool1.flac", "/m/cool2.flac", "/m/piano1.flac", "/m/piano2.flac", "/m/piano3.flac"];
-    let mut got: Vec<&str> = c.neighbours.iter().map(String::as_str).collect();
-    got.sort();
-    want.sort();
-    assert_eq!(got, want);
-    // the nearer genre first: cool jazz lies nearer to jazz than jazz piano
-    let at = |p: &str| c.neighbours.iter().position(|x| x == p).unwrap();
-    assert!(at("/m/cool1.flac") < at("/m/piano1.flac"), "{:?}", c.neighbours);
-    // the mix is shown with its name and description, before the Daily Mix
-    let mixes = recommend::mixes(&tracks, &history, &liked, &disliked, NOW, "2026-12-08");
-    let ids: Vec<&str> = mixes.iter().map(|m| m.id).collect();
-    let n = ids.iter().position(|i| *i == "neighbours").unwrap_or_else(|| panic!("no Neighbouring Genres in {ids:?}"));
-    assert_eq!(mixes[n].name, "Neighbouring Genres");
-    assert!(ids[n + 1..].contains(&"daily"), "{ids:?}");
-    assert_eq!(mixes[n].paths, c.neighbours);
-    // the same answers every time (no hash order leaks into the scores)
-    for _ in 0..5 {
-        assert_eq!(recommend::candidates(&tracks, &history, &liked, &disliked, NOW), c);
-    }
+fn moods_put_the_nearby_genres_first() {
+    setup();
+    let (tracks, history, liked, _) = library();
+    // the user also dislikes a metal song
+    let disliked = vec!["/m/metal1.flac".to_string()];
+    let scores = recommend::map_scores(&tracks, &history, &liked, &disliked, NOW);
+    assert_eq!(scores.len(), tracks.len());
+    let s = |p: &str| recommend::key(scores[p]);
+    // the genre the user loves and its neighbours score above 0, the loved genre itself most
+    assert!(s("/m/jazz4.flac") > s("/m/cool1.flac") && s("/m/cool1.flac") > 0, "{scores:?}");
+    assert!(s("/m/cool1.flac") > s("/m/piano1.flac") && s("/m/piano1.flac") > 0, "nearer first: {scores:?}");
+    // far away, or off the map: 0; near the disliked metal song: below 0
+    assert_eq!((s("/m/techno1.flac"), s("/m/qwerty2.flac")), (0, 0));
+    assert!(s("/m/metal2.flac") < 0, "{scores:?}");
+    // a mood's songs (here in title order) with the nearby genres first, the rest as they were
+    let mood: Vec<String> =
+        ["/m/metal2.flac", "/m/piano2.flac", "/m/qwerty2.flac", "/m/techno1.flac", "/m/cool2.flac", "/m/jazz4.flac"].map(String::from).to_vec();
+    let got = recommend::map_order(&mood, &scores);
+    assert_eq!(got, ["/m/jazz4.flac", "/m/cool2.flac", "/m/piano2.flac", "/m/qwerty2.flac", "/m/techno1.flac", "/m/metal2.flac"]);
+    // nothing known yet: the order stays
+    let none = recommend::map_scores(&tracks, &[], &[], &[], NOW);
+    assert_eq!(recommend::map_order(&mood, &none), mood);
 }
 
 #[test]
-fn neighbours_need_a_loved_genre_on_the_map() {
-    // the user only knows a genre off the map: no neighbours, New For You as before
+fn a_genre_off_the_map_counts_by_its_exact_name() {
+    setup();
+    // the user only knows a genre off the map: New For You as before 2.9
     let tracks = vec![
         song("/m/q1.flac", "A", "Qwertyuiop"),
         song("/m/q2.flac", "B", "Qwertyuiop"),
@@ -159,6 +176,5 @@ fn neighbours_need_a_loved_genre_on_the_map() {
     ];
     let history = plays("/m/q1.flac", 5);
     let c = recommend::candidates(&tracks, &history, &["/m/q1.flac".to_string()], &[], NOW);
-    assert!(c.neighbours.is_empty(), "{:?}", c.neighbours);
     assert_eq!(c.discover, vec!["/m/q2.flac".to_string()]);
 }
