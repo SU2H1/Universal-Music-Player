@@ -24,6 +24,8 @@ const H: f32 = 768.0;
 struct Drawn {
     texts: Vec<(String, Rect)>,
     lines: Vec<[Pos2; 2]>,
+    /// the clip rectangle of each line (a line drawn behind a window is clipped to its page)
+    clips: Vec<Rect>,
 }
 
 fn song(dir: &std::path::Path, album: &str, title: &str, genre: &str, n: u32) -> String {
@@ -47,18 +49,21 @@ fn tag(path: &str, key: &str) -> Option<String> {
 }
 
 fn run(ctx: &egui::Context, p: &mut Player, events: Vec<Event>) -> Drawn {
-    fn walk(shape: &egui::Shape, out: &mut Drawn) {
+    fn walk(shape: &egui::Shape, clip: Rect, out: &mut Drawn) {
         match shape {
             egui::Shape::Text(t) => out.texts.push((t.galley.text().to_string(), t.visual_bounding_rect())),
-            egui::Shape::LineSegment { points, .. } => out.lines.push(*points),
-            egui::Shape::Vec(v) => v.iter().for_each(|s| walk(s, out)),
+            egui::Shape::LineSegment { points, .. } => {
+                out.lines.push(*points);
+                out.clips.push(clip);
+            }
+            egui::Shape::Vec(v) => v.iter().for_each(|s| walk(s, clip, out)),
             _ => {}
         }
     }
     let raw = egui::RawInput { screen_rect: Some(Rect::from_min_size(pos2(0.0, 0.0), vec2(W, H))), events, ..Default::default() };
     let output = ctx.run_ui(raw, |ui| p.ui(ui));
-    let mut out = Drawn { texts: vec![], lines: vec![] };
-    output.shapes.iter().for_each(|s| walk(&s.shape, &mut out));
+    let mut out = Drawn { texts: vec![], lines: vec![], clips: vec![] };
+    output.shapes.iter().for_each(|s| walk(&s.shape, s.clip_rect, &mut out));
     output.drop_without_applying_deltas();
     out
 }
@@ -108,7 +113,16 @@ fn window_rect(ctx: &egui::Context, d: &Drawn, title: &str) -> Option<Rect> {
 fn close_button(ctx: &egui::Context, d: &Drawn, title: &str) -> Option<Pos2> {
     let w = window_rect(ctx, d, title)?;
     let corner = Rect::from_min_max(pos2(w.right() - 44.0, w.top()), pos2(w.right(), w.top() + 44.0));
-    let inside: Vec<&[Pos2; 2]> = d.lines.iter().filter(|l| corner.contains(l[0]) && corner.contains(l[1])).collect();
+    // only the window's own strokes: a page behind it is clipped from above the window, and
+    // the tiny pieces of a circle there could pass for an X (2.7.0: on Windows a round icon of
+    // the page lay under the corner of Browse add-ons, which sits 8 px higher there)
+    let inside: Vec<&[Pos2; 2]> = d
+        .lines
+        .iter()
+        .zip(&d.clips)
+        .filter(|(l, clip)| corner.contains(l[0]) && corner.contains(l[1]) && clip.top() >= w.top() - 1.0 && l[0].distance(l[1]) >= 4.0)
+        .map(|(l, _)| l)
+        .collect();
     let falling = |l: &[Pos2; 2]| (l[1].x - l[0].x) * (l[1].y - l[0].y) > 0.0;
     for a in &inside {
         for b in &inside {
