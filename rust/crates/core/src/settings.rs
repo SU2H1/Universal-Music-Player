@@ -15,11 +15,12 @@ use std::path::{Path, PathBuf};
 
 use crate::json::{self, Value};
 
-pub const GROUPS: [&str; 10] = [
+pub const GROUPS: [&str; 11] = [
     "Library",
     "Playback",
     "Appearance",
     "Lyrics",
+    "Scrobbling", // 2.8 (item 18)
     "Detection",
     "Scanning",
     "Saved results",
@@ -513,6 +514,17 @@ settings! {
     lyrics_server: String = s("https://lrclib.net"), "Lyrics", "LRCLIB server",
         s("Address of the LRCLIB server the lyrics come from. Change it only for a self-hosted LRCLIB."),
         Str, None, None, NUMS;
+
+    // ---- Scrobbling (2.8, issue #13 item 18) ---------------------------------
+    scrobble: bool = true, "Scrobbling", "Send the songs I listen to to my listening services",
+        s("Send each song you listen to to the services you sign in to below (Last.fm, Libre.fm, ListenBrainz, \
+           Pleroma and servers that work like them). A song counts when it is longer than 30 seconds and you have \
+           heard half of it or 4 minutes, whichever comes first, as these services ask. Only its title, artist, \
+           album, length and track number are sent, never the file's name or folder. Plays made while the computer \
+           is offline wait and are sent in order later."), Bool, None, None, NUMS;
+    scrobble_now_playing: bool = true, "Scrobbling", "Show the song playing now on my services",
+        s("Tell the services which song is playing as soon as it starts, for their \"now playing\" line (Pleroma \
+           has none)."), Bool, None, None, NUMS;
 
     // ---- Updates (2.8, issue #13 item 15) ------------------------------------
     check_updates: bool = true, "Updates", "Check for updates when the app starts",

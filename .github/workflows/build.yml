@@ -66,6 +66,10 @@ jobs:
         shell: bash
         env:
           ASSET: UniversalMusicPlayer-windows-x64
+          # 2.8 (item 18): the app's own Last.fm API key, built in when the repository has these
+          # secrets (without them users enter their own key in the app)
+          UMP_LASTFM_API_KEY: ${{ secrets.LASTFM_API_KEY }}
+          UMP_LASTFM_SECRET: ${{ secrets.LASTFM_SHARED_SECRET }}
         run: bash packaging/build.sh
       - uses: actions/upload-artifact@v5
         with:
@@ -97,6 +101,10 @@ jobs:
       - name: Build, test and package
         env:
           ASSET: UniversalMusicPlayer-macos-${{ matrix.arch }}
+          # 2.8 (item 18): the app's own Last.fm API key, built in when the repository has these
+          # secrets (without them users enter their own key in the app)
+          UMP_LASTFM_API_KEY: ${{ secrets.LASTFM_API_KEY }}
+          UMP_LASTFM_SECRET: ${{ secrets.LASTFM_SHARED_SECRET }}
           MACOS_MIN: ${{ matrix.macos_min }}
         run: bash packaging/build.sh
       - uses: actions/upload-artifact@v5
@@ -128,6 +136,10 @@ jobs:
       - name: Build, test and package
         env:
           ASSET: UniversalMusicPlayer-linux-${{ matrix.arch }}
+          # 2.8 (item 18): the app's own Last.fm API key, built in when the repository has these
+          # secrets (without them users enter their own key in the app)
+          UMP_LASTFM_API_KEY: ${{ secrets.LASTFM_API_KEY }}
+          UMP_LASTFM_SECRET: ${{ secrets.LASTFM_SHARED_SECRET }}
           PYTHON: /opt/venv/bin/python
           MAX_GLIBC: "2.28"
         run: bash packaging/build.sh

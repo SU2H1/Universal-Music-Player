@@ -347,6 +347,11 @@ struct Listening {
     started: f64,
     seconds: f64,
     last_pos: f64,
+    /// 2.8 (item 18): the play was queued for the listening services
+    scrobbled: bool,
+    /// 2.8 (item 18): the services were told it plays (once it really plays: a song cued at
+    /// the start is not announced)
+    announced: bool,
 }
 
 fn wall_clock() -> f64 {
@@ -1007,6 +1012,8 @@ pub struct Player {
     pub updates: crate::updatewin::UpdatesUi,
     /// 2.8 (item 13): the library data kept with each library folder, Export/Import My Data (`librarydatawin.rs`)
     pub libdata: crate::librarydatawin::LibDataUi,
+    /// 2.8 (item 18): the listening services, their queues, the sign-in and history windows
+    pub scrobble: crate::scrobblewin::ScrobbleUi,
     /// where the playback bar's equalizer button was drawn (its right click opens the DSP Manager; tests)
     pub eq_button: Option<egui::Rect>,
     /// 2.5: a layout of your own: the Customize Layout window and what the layout needs (`layoutwin.rs`)
@@ -1243,6 +1250,7 @@ impl Player {
             addons: Default::default(),
             updates: Default::default(),
             libdata: Default::default(),
+            scrobble: Default::default(),
             eq_button: None,
             layout_ui: Default::default(),
             log_win: None,
@@ -2537,12 +2545,19 @@ impl Player {
         if !same {
             self.flush_listening();
             if let Some((token, path)) = cur {
-                self.listening = Some(Listening { token, path, started: wall_clock(), seconds: 0.0, last_pos: pos });
+                self.listening =
+                    Some(Listening { token, path, started: wall_clock(), seconds: 0.0, last_pos: pos, scrobbled: false, announced: false });
             }
             return;
         }
         let playing = self.is_playing();
+        let mut counted = None;
+        let mut announce = None;
         if let Some(l) = self.listening.as_mut() {
+            if playing && !l.announced {
+                l.announced = true;
+                announce = Some(l.path.clone());
+            }
             if playing {
                 let d = pos - l.last_pos;
                 if d > 0.0 && d < 2.0 {
@@ -2550,6 +2565,20 @@ impl Player {
                 }
             }
             l.last_pos = pos;
+            // 2.8 (item 18): the play goes to the listening services as soon as it counts
+            if !l.scrobbled {
+                let duration = self.lib.track(&l.path).map(|t| t.duration).unwrap_or(0.0);
+                if realhires::scrobble::counts(duration, l.seconds) {
+                    l.scrobbled = true;
+                    counted = Some((l.path.clone(), l.started));
+                }
+            }
+        }
+        if let Some(path) = announce {
+            self.scrobble_started(&path); // 2.8 (item 18): "now playing"
+        }
+        if let Some((path, started)) = counted {
+            self.scrobble_play(&path, started);
         }
     }
 
@@ -3057,6 +3086,7 @@ impl Player {
         self.addons_tick(); // 2.7 (item 6): the add-ons start, hear what plays, are answered
         self.updates_tick(); // 2.8 (item 15): the check for a newer version, Update now
         self.libdata_tick(); // 2.8 (item 13): the library folders' own data, written when due
+        self.scrobble_tick(); // 2.8 (item 18): one request of the listening services at a time
         self.apply_settings_due(&ctx);
         if let Some(at) = self.search_due {
             if Instant::now() >= at {
@@ -3772,9 +3802,12 @@ impl Player {
         let updates_open = !browser_open && crate::updatewin::update_window(self, ctx, pal); // 2.8 (item 15)
         // 2.8 (item 13): data from another computer, Import My Data
         let data_open = !browser_open && !updates_open && crate::librarydatawin::library_data_window(self, ctx, pal);
+        // 2.8 (item 18): Add a Listening Service, Listening History
+        let service_open = !browser_open && !updates_open && !data_open && crate::scrobblewin::add_service_window(self, ctx, pal);
+        let history_open = !browser_open && !updates_open && !data_open && !service_open && crate::scrobblewin::history_window(self, ctx, pal);
         self.dialogs(ctx, pal);
-        if browser_open || updates_open || data_open {
-            return; // Esc belongs to the add-on browser, the Updates or the Library Data window while it is open
+        if browser_open || updates_open || data_open || service_open || history_open {
+            return; // Esc belongs to the add-on browser, the Updates, Library Data, Add a Listening Service or Listening History window while it is open
         }
         let picker_open = self.label_picker.is_some();
         self.label_picker_window(ctx, pal);
@@ -4112,6 +4145,8 @@ impl Player {
         self.flush_listening();
         self.save_state();
         self.libdata_exit(); // 2.8 (item 13): the library folders' own data, if anything changed
+        // 2.8 (item 18): the play queues are saved as they change; a request still running is
+        // answered into nothing, and its plays are sent at the next start
         self.lib_stop.store(true, Ordering::Relaxed);
         self.mb_stop.store(true, Ordering::Relaxed);
         crate::places::stop(&self.places);

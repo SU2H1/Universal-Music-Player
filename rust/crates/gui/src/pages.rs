@@ -2562,6 +2562,9 @@ impl Player {
                     if group == "Playback" {
                         self.places_settings_ui(ui, pal); // 2.4: what is sent, the lookup, Forget play locations…
                     }
+                    if group == "Scrobbling" {
+                        self.scrobbling_settings(ui, pal); // 2.8 (item 18): the services, Add a Service…
+                    }
                     if group == "Appearance" {
                         if !self.font_used.is_empty() {
                             ui.add_space(4.0);

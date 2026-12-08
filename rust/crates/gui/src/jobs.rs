@@ -31,6 +31,8 @@ pub enum JobKind {
     Update,
     /// 2.8 (item 13): data from another computer in a library folder, Export/Import My Data
     LibraryData,
+    /// 2.8 (item 18): a listening service that wants the user to sign in again, a sign-in that worked
+    Scrobbling,
 }
 
 /// One row of the area.
@@ -61,6 +63,7 @@ impl Job {
             JobKind::Loudness => tr!("Stop measuring loudness (it carries on after the next library update)").into(),
             JobKind::Update => tr!("Hide this until the next start (a download stops)").into(),
             JobKind::LibraryData => tr!("Hide this (Settings → Library shows the data from another computer again)").into(),
+            JobKind::Scrobbling => tr!("Hide this (Settings → Scrobbling shows your services)").into(),
         }
     }
 }
@@ -132,6 +135,9 @@ impl Player {
             let busy = self.libdata.exporting() || self.libdata.importing();
             jobs.push(Job { kind: JobKind::LibraryData, text, fraction: None, stop: !busy });
         }
+        if let Some(text) = self.scrobble.row() {
+            jobs.push(Job { kind: JobKind::Scrobbling, text, fraction: None, stop: true });
+        }
         // the jobs that run before the notes, each group in the order above
         jobs.sort_by_key(|j| j.is_note());
         jobs
@@ -162,6 +168,13 @@ impl Player {
                     self.libdata.message = None;
                 }
             }
+            JobKind::Scrobbling => {
+                if self.scrobble.note.is_some() {
+                    self.scrobble.note = None;
+                } else {
+                    self.scrobble.row_hidden = true;
+                }
+            }
         }
     }
 
@@ -184,6 +197,10 @@ impl Player {
                 if !self.libdata.hidden && !self.libdata.found.is_empty() {
                     self.open_library_data();
                 }
+            }
+            JobKind::Scrobbling => {
+                self.scrobble.note = None;
+                self.open_scrobbling_settings();
             }
             JobKind::Library | JobKind::MusicBrainz | JobKind::Loudness => {}
         }

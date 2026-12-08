@@ -43,8 +43,11 @@ mod logwin;
 mod look;
 mod library_pages;
 mod librarydatawin;
+mod scrobblewin;
 #[cfg(test)]
 mod librarydata28;
+#[cfg(test)]
+mod scrobble28;
 mod lyrics;
 mod mbwin;
 mod mergelist;
