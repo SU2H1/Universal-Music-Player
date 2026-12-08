@@ -2500,6 +2500,12 @@ impl Player {
                 if r.clicked() {
                     self.scanner.show_about();
                 }
+                // 2.8 (item 15): ask GitHub for a newer version now
+                let r = crate::style::flat_button(ui, tr!("Check for Updates…"), !self.updates.checking());
+                self.about_buttons.push(("Check for Updates…", r.rect));
+                if r.clicked() {
+                    self.check_updates_now();
+                }
                 let r = crate::style::flat_button(ui, tr!("Show Log…"), true);
                 self.about_buttons.push(("Show Log…", r.rect));
                 if r.clicked() {
@@ -2698,6 +2704,17 @@ impl Player {
                         self.go(Page::Quality);
                     }
                 });
+            }
+            "Updates" => {
+                // 2.8 (item 15): the version in use and Check for Updates…
+                ui.label(RichText::new(tr!("You have version {version}.", version = realhires::VERSION)).color(pal.text));
+                if ui.add_enabled(!self.updates.checking(), egui::Button::new(tr!("Check for Updates…"))).clicked() {
+                    self.check_updates_now();
+                }
+                ui.label(
+                    RichText::new(tr!("An update replaces this copy of the app where it is; your library, playlists, settings and other data are kept."))
+                        .color(pal.secondary),
+                );
             }
             _ => any = false,
         }

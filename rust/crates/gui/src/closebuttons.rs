@@ -361,6 +361,12 @@ fn every_window_has_a_close_button_that_closes_it() {
     assert!(!p.addons.browser.open);
     std::env::remove_var(realhires::addonindex::INDEX_ENV);
 
+    // ---- 2.8 (item 15): Updates (Check for Updates… without an address to ask: the window opens)
+    std::env::remove_var(realhires::update::URL_ENV);
+    p.check_updates_now();
+    close_with_x(&ctx, &mut p, "Updates");
+    assert!(!p.updates.window);
+
     // ---- the Quality check page's questions and messages: the X is No, and OK
     p.scanner.confirm = Some(crate::dialogs::Confirm {
         title: "Delete all saved results?".into(),

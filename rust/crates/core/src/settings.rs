@@ -15,8 +15,18 @@ use std::path::{Path, PathBuf};
 
 use crate::json::{self, Value};
 
-pub const GROUPS: [&str; 9] =
-    ["Library", "Playback", "Appearance", "Lyrics", "Detection", "Scanning", "Saved results", "Display", "Fixing"];
+pub const GROUPS: [&str; 10] = [
+    "Library",
+    "Playback",
+    "Appearance",
+    "Lyrics",
+    "Detection",
+    "Scanning",
+    "Saved results",
+    "Display",
+    "Fixing",
+    "Updates", // 2.8 (item 15)
+];
 pub const LYRICS_SAVE_CHOICES: [&str; 4] = [
     "An .lrc file next to the song",
     "Inside the audio file (MP3, FLAC)",
@@ -496,6 +506,12 @@ settings! {
     lyrics_server: String = s("https://lrclib.net"), "Lyrics", "LRCLIB server",
         s("Address of the LRCLIB server the lyrics come from. Change it only for a self-hosted LRCLIB."),
         Str, None, None, NUMS;
+
+    // ---- Updates (2.8, issue #13 item 15) ------------------------------------
+    check_updates: bool = true, "Updates", "Check for updates when the app starts",
+        s("When the app starts, ask GitHub once whether a newer version of the app is out, and say so at the \
+           bottom of the sidebar. Nothing is installed until you choose Update now, and nothing about you or your \
+           music is sent. Check for Updates… asks at any time."), Bool, None, None, NUMS;
 }
 
 /// Validate/convert a JSON value for a field (Python `_coerce`); None = invalid.

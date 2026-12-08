@@ -2802,6 +2802,14 @@ To settle while building: how the release publishes the checksum file (a `SHA256
 `release` job), and what the helper does when the app's folder cannot be written (it offers to open the download in
 the file manager instead).
 
+Settled while building (2.8, 2026-12-08): the checksum is the `digest` GitHub itself computes for every release file
+and lists in the release's API answer (since June 2025), so the release job publishes no checksum file and every
+release already has one. When the app's folder cannot be written, the app says so with the folder and the reason and
+points to the release page, without downloading anything. Settings → General does not exist, so the setting has a group
+of its own, Settings → Updates, which also has Check for Updates…; the same button sits under About (the user asked
+for a button to check at any time on 2026-12-08). The notice is a row at the foot of the sidebar (the area of the
+background jobs, `jobs.rs`), × on it is Later, and after an update the same row says "Updated to version X" until ×.
+
 ### 16. The Mainstream layout: icon rail, home chips and a full-screen player
 
 "add todo list / make similar custom layout to this, provide it to github / change "All, Music, Podcasts,

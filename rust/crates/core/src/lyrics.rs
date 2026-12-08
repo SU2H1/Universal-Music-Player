@@ -278,48 +278,90 @@ pub fn http_transport_limited(limit: u64) -> Transport {
         let agent = match agents.get(&proxy) {
             Some(a) => a.clone(),
             None => {
-                let t = Duration::from_secs_f64(timeout);
-                let mut b = ureq::AgentBuilder::new()
-                    .tls_config(tls_config())
-                    .timeout_connect(t)
-                    .timeout_read(t)
-                    .timeout_write(t)
-                    .redirects(5);
-                if let Some(p) = &proxy {
-                    match ureq::Proxy::new(p) {
-                        Ok(p) => b = b.proxy(p),
-                        Err(e) => return Err(TransportError::Network(format!("the proxy {p} cannot be used: {e}"))),
-                    }
-                }
-                let a = b.build();
+                let a = build_agent(&proxy, timeout)?;
                 agents.insert(proxy.clone(), a.clone());
                 a
             }
         };
-        let mut req = agent.get(url);
-        for (k, v) in headers {
-            req = req.set(k, v);
-        }
-        let resp = match req.call() {
-            Ok(r) => r,
-            Err(ureq::Error::Status(_, r)) => r,
-            Err(ureq::Error::Transport(t)) => return Err(transport_error(&t)),
-        };
-        let status = resp.status();
-        let hdrs: Vec<(String, String)> = resp
-            .headers_names()
-            .into_iter()
-            .map(|n| {
-                let v = resp.header(&n).unwrap_or("").to_string();
-                (n.to_lowercase(), v)
-            })
-            .collect();
+        let (status, hdrs, resp) = call(&agent, url, headers)?;
         let mut body = vec![];
         if let Err(e) = resp.into_reader().take(limit).read_to_end(&mut body) {
             return Err(TransportError::Network(io_reason(&e)));
         }
         Ok((status, hdrs, body))
     })
+}
+
+/// A ureq agent with the verifying TLS setup, the timeouts and `proxy`; redirects are followed.
+fn build_agent(proxy: &Option<String>, timeout: f64) -> Result<ureq::Agent, TransportError> {
+    let t = Duration::from_secs_f64(timeout);
+    let mut b = ureq::AgentBuilder::new().tls_config(tls_config()).timeout_connect(t).timeout_read(t).timeout_write(t).redirects(5);
+    if let Some(p) = proxy {
+        match ureq::Proxy::new(p) {
+            Ok(p) => b = b.proxy(p),
+            Err(e) => return Err(TransportError::Network(format!("the proxy {p} cannot be used: {e}"))),
+        }
+    }
+    Ok(b.build())
+}
+
+/// One GET: the status, the lower-case headers and the answer to read the body from.
+fn call(agent: &ureq::Agent, url: &str, headers: &[(&str, &str)]) -> Result<(u16, Vec<(String, String)>, ureq::Response), TransportError> {
+    let mut req = agent.get(url);
+    for (k, v) in headers {
+        req = req.set(k, v);
+    }
+    let resp = match req.call() {
+        Ok(r) => r,
+        Err(ureq::Error::Status(_, r)) => r,
+        Err(ureq::Error::Transport(t)) => return Err(transport_error(&t)),
+    };
+    let status = resp.status();
+    let hdrs: Vec<(String, String)> = resp
+        .headers_names()
+        .into_iter()
+        .map(|n| {
+            let v = resp.header(&n).unwrap_or("").to_string();
+            (n.to_lowercase(), v)
+        })
+        .collect();
+    Ok((status, hdrs, resp))
+}
+
+/// A GET whose body goes to `sink` piece by piece instead of into memory (2.8, item 15: the
+/// update's package is over 100 MB).  `sink` gets each piece of a 200 answer and returns false
+/// to stop; the body of any other answer is not read.  Returns the status and the headers.
+pub fn http_download(
+    url: &str,
+    headers: &[(&str, &str)],
+    timeout: f64,
+    sink: &mut dyn FnMut(&[u8]) -> std::io::Result<bool>,
+) -> Result<(u16, Vec<(String, String)>), TransportError> {
+    let scheme = url.split("://").next().unwrap_or("").to_lowercase();
+    if scheme != "http" && scheme != "https" {
+        return Err(TransportError::Invalid(format!("unknown url type: {scheme}")));
+    }
+    let agent = build_agent(&proxy_for(url), timeout)?;
+    let (status, hdrs, resp) = call(&agent, url, headers)?;
+    if status != 200 {
+        return Ok((status, hdrs));
+    }
+    let mut reader = resp.into_reader();
+    let mut buf = vec![0u8; 256 << 10];
+    loop {
+        let n = match reader.read(&mut buf) {
+            Ok(0) => break,
+            Ok(n) => n,
+            Err(e) if e.kind() == std::io::ErrorKind::Interrupted => continue,
+            Err(e) => return Err(TransportError::Network(io_reason(&e))),
+        };
+        match sink(&buf[..n]) {
+            Ok(true) => {}
+            Ok(false) => break,
+            Err(e) => return Err(TransportError::Invalid(e.to_string())),
+        }
+    }
+    Ok((status, hdrs))
 }
 
 fn io_reason(e: &std::io::Error) -> String {

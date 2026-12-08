@@ -27,6 +27,8 @@ pub enum JobKind {
     MusicBrainz,
     Moods,
     Loudness,
+    /// 2.8 (item 15): "Version X is out", Update now's download, how the last update went
+    Update,
 }
 
 /// One row of the area.
@@ -55,6 +57,7 @@ impl Job {
             JobKind::MusicBrainz => tr!("Stop getting song information from MusicBrainz").into(),
             JobKind::Moods => tr!("Stop analysing moods (they carry on after the next library update)").into(),
             JobKind::Loudness => tr!("Stop measuring loudness (it carries on after the next library update)").into(),
+            JobKind::Update => tr!("Hide this until the next start (a download stops)").into(),
         }
     }
 }
@@ -119,6 +122,9 @@ impl Player {
                 stop: !self.audio.stop.load(Ordering::Relaxed),
             });
         }
+        if let Some((text, fraction)) = self.updates.row() {
+            jobs.push(Job { kind: JobKind::Update, text, fraction, stop: true });
+        }
         // the jobs that run before the notes, each group in the order above
         jobs.sort_by_key(|j| j.is_note());
         jobs
@@ -133,6 +139,15 @@ impl Player {
             JobKind::MusicBrainz => self.mb_stop.store(true, Ordering::Relaxed),
             JobKind::Moods => self.stop_moods(),
             JobKind::Loudness => self.stop_loudness(),
+            JobKind::Update => {
+                if self.updates.downloading() {
+                    self.stop_update();
+                } else if self.updates.notice {
+                    self.update_later();
+                } else {
+                    self.updates.done = None;
+                }
+            }
         }
     }
 
@@ -146,6 +161,11 @@ impl Player {
             }
             JobKind::ScanLyrics => self.go(Page::Quality),
             JobKind::Moods => self.go(Page::Moods),
+            JobKind::Update => {
+                if self.updates.newer().is_some() {
+                    self.updates.window = true;
+                }
+            }
             JobKind::Library | JobKind::MusicBrainz | JobKind::Loudness => {}
         }
     }
