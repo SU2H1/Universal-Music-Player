@@ -5929,6 +5929,11 @@ pub(crate) mod tests {
         std::fs::write(realhires::lyrics::sidecar(&midnight, ".lrc"), "[au: instrumental]\n").unwrap();
         let mut cfg = Settings::default();
         cfg.library_folders = vec![music.to_string_lossy().into_owned()];
+        // no background work that asks for repaints of its own while the repaints are measured
+        // (on a slow Windows runner the mood analysis or the library data file finished within
+        // a measured frame, which then asked for one at once)
+        cfg.analyse_moods = false;
+        cfg.library_data = false;
         realhires::settings::save(&cfg, None).unwrap();
         let ctx = egui::Context::default();
         let mut p = Player::new(&ctx, cfg, vec![]);
@@ -5971,6 +5976,13 @@ pub(crate) mod tests {
         play(&mut p, &glacier);
         assert_eq!((p.page.clone(), p.np_mode()), (Page::NowPlaying, NpMode::Halves));
         step(&mut p, 0.1, vec![]);
+        // the album's covers asked for by Now Playing have come (their arrival asks for a repaint)
+        let t0 = Instant::now();
+        while p.covers.busy() {
+            assert!(t0.elapsed() < Duration::from_secs(60), "timed out waiting for the covers");
+            step(&mut p, 0.0, vec![]);
+            std::thread::sleep(Duration::from_millis(20));
+        }
         let cover = p.np_hits.cover.expect("the cover").center();
         let (c, _) = step(&mut p, 0.1, moved(cover));
         assert_eq!(c, egui::CursorIcon::PointingHand, "the cover is a link");
