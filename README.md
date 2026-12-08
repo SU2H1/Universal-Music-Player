@@ -54,7 +54,7 @@ Every release page has an **Antivirus scan results** section. It lists each down
 
 ## Music player
 
-Since version 2.0 the desktop app opens as a music player. Its window looks and works much like Apple Music. The first time, choose your music folder (the Library page offers a button, or use **Settings → Library**); Real-Hi-Res reads the tags of its songs in the background and keeps them, so the next start shows your library at once.
+Since version 2.0 the desktop app opens as a music player. Its window looks and works much like Apple Music. The first time, choose your music folder (the Library page offers a button, or use **Settings → Library**); Real-Hi-Res reads the tags of its songs in the background and keeps them, so the next start shows your library at once. The "._" files a Mac leaves beside every file it copies to a USB drive or memory card (they carry the song's name but hold no audio) are skipped, here and in the quality check (since 2.6.1).
 
 ![The Library page: the sixteen tiles from All Songs to Your Stats, For You among them, then two custom tabs, the albums added last, and the sidebar with For You, a playlist and its Tabs section](docs/gui-player-library.png)
 

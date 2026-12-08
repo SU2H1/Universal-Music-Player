@@ -12,6 +12,8 @@ Fixes for 2.6.0 and a few small changes. Your library, likes, playlists, play hi
 
 **Japanese separators between artists.** An artist field such as "X、Y" (or with the full-width "，", "＆" or "／") counts as two artists when one of them is an artist of your library on their own, just as "X, Y" does.
 
+**macOS "._" files are skipped.** A Mac writes a hidden "._" file beside every file it copies to a USB drive or memory card (exFAT or FAT32). It has the song's name but holds no audio, so it showed in the library as a song that could not be played. The library and the quality check now leave these files out, and the next library update removes them from your library (the files themselves are not touched).
+
 **Shuffle options in Settings.** The shuffle options of 2.6.0 moved from the shuffle button's menu to the last two rows of **Settings → Playback**, and the shuffle button is back to its modes alone. **Shuffle: keep to the same** has **Mood** and **Era (decade)**: the songs that come next share every ticked one with the song the shuffle started from. Genre and Artist are no longer there, because the shuffle modes **Same genre** and **Same artist** do the same. **Shuffle: no repeats within** 10, 25, 50 or 100 songs keeps the songs you just heard for the end. Up Next follows at once, and **Restore the defaults of this group** turns them all off.
 
 **A song can be in several moods.** **Add to Mood** in a song's menu now puts the song into that mood as well, so it stays in the moods it was in, and the menu ticks every mood the song is in; a ticked mood takes it out of that one, as **Remove from this mood** on a mood's page does. Songs that sound like the ones you choose follow every choice, mood by mood.
