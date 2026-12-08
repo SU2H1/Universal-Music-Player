@@ -42,6 +42,9 @@ mod leaderboard;
 mod logwin;
 mod look;
 mod library_pages;
+mod librarydatawin;
+#[cfg(test)]
+mod librarydata28;
 mod lyrics;
 mod mbwin;
 mod mergelist;

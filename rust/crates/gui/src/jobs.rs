@@ -29,6 +29,8 @@ pub enum JobKind {
     Loudness,
     /// 2.8 (item 15): "Version X is out", Update now's download, how the last update went
     Update,
+    /// 2.8 (item 13): data from another computer in a library folder, Export/Import My Data
+    LibraryData,
 }
 
 /// One row of the area.
@@ -58,6 +60,7 @@ impl Job {
             JobKind::Moods => tr!("Stop analysing moods (they carry on after the next library update)").into(),
             JobKind::Loudness => tr!("Stop measuring loudness (it carries on after the next library update)").into(),
             JobKind::Update => tr!("Hide this until the next start (a download stops)").into(),
+            JobKind::LibraryData => tr!("Hide this (Settings → Library shows the data from another computer again)").into(),
         }
     }
 }
@@ -125,6 +128,10 @@ impl Player {
         if let Some((text, fraction)) = self.updates.row() {
             jobs.push(Job { kind: JobKind::Update, text, fraction, stop: true });
         }
+        if let Some(text) = self.libdata.row() {
+            let busy = self.libdata.exporting() || self.libdata.importing();
+            jobs.push(Job { kind: JobKind::LibraryData, text, fraction: None, stop: !busy });
+        }
         // the jobs that run before the notes, each group in the order above
         jobs.sort_by_key(|j| j.is_note());
         jobs
@@ -148,6 +155,13 @@ impl Player {
                     self.updates.done = None;
                 }
             }
+            JobKind::LibraryData => {
+                if !self.libdata.hidden && !self.libdata.found.is_empty() {
+                    self.libdata.hidden = true;
+                } else {
+                    self.libdata.message = None;
+                }
+            }
         }
     }
 
@@ -164,6 +178,11 @@ impl Player {
             JobKind::Update => {
                 if self.updates.newer().is_some() {
                     self.updates.window = true;
+                }
+            }
+            JobKind::LibraryData => {
+                if !self.libdata.hidden && !self.libdata.found.is_empty() {
+                    self.open_library_data();
                 }
             }
             JobKind::Library | JobKind::MusicBrainz | JobKind::Loudness => {}

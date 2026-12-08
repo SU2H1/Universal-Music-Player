@@ -245,6 +245,13 @@ settings! {
            or Intense, and Up-tempo, Mid-tempo or Slow. Nothing is sent anywhere, and a song is analysed again only \
            when its file changes. The labels are a guess from the sound, not a fact about the song."), Bool, None,
         None, NUMS;
+    // 2.8 (issue #13 item 13): `librarydata`
+    library_data: bool = true, "Library", "Keep likes, playlists and history with the library",
+        s("Also keep the likes, dislikes, playlists, colour labels and play history of each library folder's songs \
+           in a hidden folder .universal-music-player at the top of the library folder, with their Quality Check \
+           results, moods and loudness, so they come along when the folder is used on another computer or under \
+           another drive letter. Data from another computer is brought in only when you say so. A folder that \
+           cannot be written to is only read."), Bool, None, None, NUMS;
 
     // 2.6 (1ae): names kept whole by `musiclib::split_artists()`, as `COMMON_ARTISTS` are
     artist_whole_names: Vec<String> = vec![], "Library", "Artist names that are never split",
