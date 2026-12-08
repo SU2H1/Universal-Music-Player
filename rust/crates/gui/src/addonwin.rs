@@ -8,6 +8,9 @@
 //!   own executable with `addons::PROBE_ARG`, `probe_command()`), Open add-ons folder, and each
 //!   add-on with its switch, what it is doing, its description, its settings (drawn from
 //!   its description) and Remove… (`ConfirmAction::RemoveAddon`).
+//! * 2.7.0: add-on files the user puts into the add-ons folder (as themes go into theirs) are
+//!   asked about once at the start (`ConfirmAction::InstallFound`, `addons_found_scan()`) and
+//!   listed under "Found in the add-ons folder" with Install… until they are installed.
 //! * Add-ons ▸ in a song's menu and in the menu of several chosen songs
 //!   (`Player::addon_menu()`): the commands of the add-ons that run, given the songs; an
 //!   answer's "notice" (or "error") is shown in a message box, its "clipboard" is copied.
@@ -70,6 +73,11 @@ pub struct AddonsUi {
     pub(crate) expected: Option<(String, String)>,
     /// ... and its downloaded file, removed after the check
     pub(crate) downloaded: Option<std::path::PathBuf>,
+    /// 2.7.0: add-on files the user put into the add-ons folder, when they were last looked
+    /// for, and those to ask about (at the start)
+    pub found: Vec<a::Found>,
+    found_at: Option<Instant>,
+    ask: VecDeque<a::Found>,
 }
 
 impl AddonsUi {
@@ -92,6 +100,9 @@ impl Default for AddonsUi {
             browser: Default::default(),
             expected: None,
             downloaded: None,
+            found: vec![],
+            found_at: None,
+            ask: VecDeque::new(),
         }
     }
 }
@@ -118,6 +129,8 @@ impl Player {
             let ctx = self.ctx.clone();
             self.addons.list.set_wake(Arc::new(move || ctx.request_repaint()));
             self.addons.list.start();
+            // 2.7.0: add-on files put into the add-ons folder are asked about once
+            self.addons_found_scan(true);
         }
         if let Some(rx) = &self.addons.check_rx {
             if let Ok(result) = rx.try_recv() {
@@ -136,7 +149,22 @@ impl Player {
         if self.confirm.is_none() {
             if let Some((title, text)) = self.addons.notices.pop_front() {
                 self.confirm = Some(ConfirmAction::Notice { title, text });
+            } else if self.addons.checking.is_none() {
+                if let Some(f) = self.addons.ask.pop_front() {
+                    self.addons.list.mark_asked(&f);
+                    self.confirm = Some(ConfirmAction::InstallFound(f.path));
+                }
             }
+        }
+    }
+
+    /// 2.7.0: looks for add-on files the user put into the add-ons folder (`ask`: those not
+    /// asked about before are asked about, one after the other).
+    pub(crate) fn addons_found_scan(&mut self, ask: bool) {
+        self.addons.found = self.addons.list.found();
+        self.addons.found_at = Some(Instant::now());
+        if ask {
+            self.addons.ask = self.addons.found.iter().filter(|f| !f.asked).cloned().collect();
         }
     }
 
@@ -219,6 +247,7 @@ impl Player {
         if let Some(file) = self.addons.downloaded.take() {
             let _ = std::fs::remove_file(file);
         }
+        self.addons_found_scan(false); // (an installed file put into the folder is gone from it)
         let text = match said {
             Ok(t) | Err(t) => tr_text(&t),
         };
@@ -285,6 +314,24 @@ impl Player {
         }
         if !self.addons.list.note.is_empty() {
             ui.label(RichText::new(tr_text(&self.addons.list.note)).color(crate::style::error_color(pal)));
+        }
+        // 2.7.0: add-on files put into the add-ons folder (looked for again every 2 seconds here)
+        if self.addons.found_at.is_none_or(|t| t.elapsed() >= Duration::from_secs(2)) {
+            self.addons_found_scan(false);
+        }
+        if !self.addons.found.is_empty() {
+            ui.add_space(10.0);
+            ui.label(RichText::new(tr!("Found in the add-ons folder")).strong().color(pal.text));
+            ui.label(RichText::new(tr_text(a::FOUND_NOTE)).small().color(pal.secondary));
+            let busy = self.addons.checking.is_some() || self.addons.browser.downloading.is_some();
+            for f in self.addons.found.clone() {
+                ui.horizontal(|ui| {
+                    ui.label(RichText::new(&f.file).color(pal.text));
+                    if ui.add_enabled(!busy, egui::Button::new(tr!("Install…"))).clicked() {
+                        self.confirm = Some(ConfirmAction::InstallFound(f.path.clone()));
+                    }
+                });
+            }
         }
         ui.add_space(10.0);
         if self.addons.list.entries.is_empty() {
@@ -407,6 +454,12 @@ pub fn question(action: &ConfirmAction) -> Option<(String, String, String)> {
         ConfirmAction::InstallAddon(path) => Some((
             tr!("Install add-on").to_string(),
             tr_text(&a::install_question(&a::file_name(path))),
+            tr!("Install").to_string(),
+        )),
+        // 2.7.0: a file the user put into the add-ons folder
+        ConfirmAction::InstallFound(path) => Some((
+            tr!("Install add-on").to_string(),
+            tr_text(&a::found_question(&a::file_name(path))),
             tr!("Install").to_string(),
         )),
         // third batch: from the browser (the add-on's name and version)

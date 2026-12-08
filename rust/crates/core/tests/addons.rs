@@ -409,3 +409,37 @@ fn add_ons_that_process_the_sound() {
     addons.shutdown(Duration::from_secs(2));
     assert!(addons.audio().is_none());
 }
+
+/// 2.7.0: an add-on file the user puts into the add-ons folder (as themes go into theirs) is
+/// found, remembered once asked about, and installing it takes it out of the folder.
+#[test]
+fn add_on_files_put_into_the_folder_are_found() {
+    let Some(built) = built("found") else { return };
+    let dir = tmp("found");
+    std::fs::create_dir_all(&dir).unwrap();
+    let ext = a::test_addons::suffix();
+    let dropped = dir.join(format!("My Echo{ext}"));
+    std::fs::copy(&built["good"], &dropped).unwrap();
+    std::fs::write(dir.join("notes.txt"), "not an add-on").unwrap();
+    std::fs::write(dir.join(format!(".hidden{ext}")), "x").unwrap();
+    let mut addons = Addons::open(&dir);
+    let found = addons.found();
+    assert_eq!(found.len(), 1, "{found:?}");
+    assert_eq!((found[0].file.as_str(), found[0].asked), (format!("My Echo{ext}").as_str(), false));
+    assert_eq!(std::path::Path::new(&found[0].path), dropped.as_path());
+    // asked once: remembered in addons.json, also after the player starts again
+    addons.mark_asked(&found[0]);
+    assert!(addons.found()[0].asked);
+    drop(addons);
+    let mut addons = Addons::open(&dir);
+    assert!(addons.found()[0].asked, "the question is not asked again at the next start");
+    // installed: the list's copy stays, the file put there goes
+    let path = addons.found()[0].path.clone();
+    let m = a::probe(&path, child_command, Duration::from_secs(60)).unwrap();
+    assert_eq!(addons.install(&path, m).unwrap(), a::installed("Test Echo"));
+    assert!(!dropped.exists() && addons.found().is_empty());
+    assert!(dir.join(&addons.entries[0].file).is_file());
+    assert!(dir.join("notes.txt").is_file(), "other files are left alone");
+    wait(&mut addons, "the start", |a, _| a.status("test.echo") == Status::Running);
+    addons.shutdown(Duration::from_secs(2));
+}

@@ -216,7 +216,11 @@ program started with `--addon-probe`): an add-on that crashes, hangs for 30 seco
 processor, has no `ump_addon_main`, was made for another version of the interface or describes itself wrongly is
 refused with a sentence saying why, and the player keeps running. Only then is the file copied into the add-ons folder
 (as `<id>-<8 hex digits of its SHA-1>.<ext>`, so a new version never has the name of a library still loaded) and
-switched on. Installing an add-on with the id of an installed one updates it. Each add-on has a switch (off: it is
+switched on. Installing an add-on with the id of an installed one updates it. An add-on file can also be put into the
+add-ons folder by hand, as themes go into theirs (any name but the `<id>-<8 hex digits>` copies the player makes): the
+player asks once, at its next start, whether to install it (the same question and check), and Settings → Add-ons lists
+it under **Found in the add-ons folder** with **Install…** until it is installed; installing it turns it into the
+folder's own copy. `addons.json` remembers which of these files were asked about (`asked`), so the question comes once. Each add-on has a switch (off: it is
 closed at once, leaves the menus and is not started again until switched on), what it is doing (starting, running, off, or why it did not
 start) and **Remove…**, which deletes its file. At most 32 add-ons can be installed; `addons.json` in the folder lists
 them with their switches and settings.

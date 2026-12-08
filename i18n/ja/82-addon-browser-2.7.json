@@ -15,7 +15,10 @@
     "the file that arrived does not have the size the list gives": "届いたファイルの大きさが一覧と違います",
     "Loading the list of add-ons…": "アドオンの一覧を読み込んでいます…",
     "The add-ons listed here come from the list in the player's repository on GitHub. Each one is downloaded only when you install it, checked against the list, and then checked like any other add-on before it is installed.": "ここに表示されるアドオンは、GitHubにあるプレーヤーのリポジトリの一覧から読み込まれます。それぞれインストールするときにだけダウンロードされ、一覧と照合したうえで、ほかのアドオンと同じように確認してからインストールされます。",
-    "One entry of the list could not be read and is left out.": "一覧の1件を読み込めなかったため、表示していません。"
+    "One entry of the list could not be read and is left out.": "一覧の1件を読み込めなかったため、表示していません。",
+    "Found in the add-ons folder": "アドオンフォルダで見つかったファイル",
+    "Install…": "インストール…",
+    "Add-on files put into the add-ons folder are asked about once when the player starts; until they are installed they are listed here.": "アドオンフォルダに置いたアドオンのファイルは、プレーヤーの起動時に一度だけインストールするか確認します。インストールするまではここに表示されます。"
   },
   "patterns": {
     "{name} could not be downloaded: {why}.": "{name}をダウンロードできませんでした：{why}。",
@@ -26,6 +29,7 @@
     "the server answered with HTTP status {code:num}": "サーバーがHTTPステータス{code}を返しました",
     "the server could not be reached ({error})": "サーバーに接続できませんでした（{error}）",
     "the server's certificate could not be verified ({error})": "サーバーの証明書を確認できませんでした（{error}）",
-    "the address is not valid ({error})": "アドレスが正しくありません（{error}）"
+    "the address is not valid ({error})": "アドレスが正しくありません（{error}）",
+    "The add-on file {file} was put into the add-ons folder. Install it? An add-on is a program that runs inside the player with the player's rights: it can read and change your files. Install only add-ons you trust.": "アドオンのファイル{file}がアドオンフォルダに置かれています。インストールしますか？アドオンはプレーヤーの中でプレーヤーと同じ権限で動くプログラムで、ファイルを読んだり変更したりできます。信頼できるアドオンだけをインストールしてください。"
   }
 }

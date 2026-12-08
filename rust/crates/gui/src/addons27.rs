@@ -7,7 +7,8 @@
 //! it away; an add-on that processes the sound (second batch) says so and is given to the
 //! engine until it is switched off; Browse add-ons… (third batch) lists the add-ons of a list,
 //! installs one after the question (refusing a changed file or another add-on), offers an
-//! update and removes it.  The test add-ons are `tests/addons/test_addon.c` (`addons::test_addons`).
+//! update and removes it; an add-on file put into the add-ons folder is asked about once and
+//! listed with Install….  The test add-ons are `tests/addons/test_addon.c` (`addons::test_addons`).
 
 use egui::{pos2, vec2, Event, PointerButton, Pos2, Rect};
 use realhires::addonindex as ix;
@@ -381,6 +382,31 @@ fn addons_27_install_commands_playback_off_and_remove() {
     assert!(!p.addons.browser.open);
     std::env::remove_var(ix::INDEX_ENV);
     add_ons_page(&ctx, &mut p);
+
+    // ---- 2.7.0: an add-on file put into the add-ons folder (as themes go into theirs): asked
+    // about once at the start, listed with Install… until it is installed
+    let name = format!("Dropped Gain{}", a::test_addons::suffix());
+    let dropped = p.addons.list.dir.join(&name);
+    std::fs::copy(&built["gain"], &dropped).unwrap();
+    p.addons_found_scan(true);
+    run_until(&ctx, &mut p, "the question about the file", |p| matches!(p.confirm, Some(ConfirmAction::InstallFound(_))));
+    assert!(has(&settle(&ctx, &mut p), &a::found_question(&name)));
+    button(&ctx, &mut p, "Cancel");
+    assert!(p.confirm.is_none() && dropped.exists(), "Cancel leaves the file");
+    let t = settle(&ctx, &mut p);
+    assert!(has(&t, "Found in the add-ons folder") && has(&t, &name) && has(&t, "Install…"));
+    p.addons_found_scan(true);
+    settle(&ctx, &mut p);
+    assert!(p.confirm.is_none(), "asked once only");
+    button(&ctx, &mut p, "Install…");
+    assert_eq!(p.confirm, Some(ConfirmAction::InstallFound(dropped.to_string_lossy().into_owned())));
+    button(&ctx, &mut p, "Install");
+    assert_eq!(notice(&ctx, &mut p, "the install of the file put there").1, a::installed("Test Gain"));
+    assert!(!dropped.exists(), "the file put there became the add-ons folder's own copy");
+    let t = settle(&ctx, &mut p);
+    assert!(!has(&t, "Found in the add-ons folder") && has(&t, "Test Gain 1.0"));
+    p.addons.list.remove("test.gain");
+    assert!(has(&settle(&ctx, &mut p), a::NONE_YET));
 
     // ---- in Japanese
     i18n::set_thread_language("ja");
