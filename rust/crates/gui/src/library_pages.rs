@@ -1167,7 +1167,7 @@ impl Player {
                         "songs" => (me.song_link(&queue, &r.key, "Your Stats"), Some(r.key.clone())),
                         "artists" => (me.artist_link(&r.name), None),
                         "albums" => (me.album_link(&r.name, &r.artist, album_paths.get(&r.key).map(|v| v.as_slice()).unwrap_or(&[])), None),
-                        _ => (me.genre_link(&r.name), None),
+                        _ => (me.genre_plays_link(&r.name), None), // 2.6.2 (1bf): its ranking
                     };
                     TopRow {
                         rank: format!("{:>2}", i + 1),

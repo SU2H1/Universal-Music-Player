@@ -1,0 +1,10 @@
+{
+  "strings": {
+    "{share} of the time listened to this genre in this period": "この期間にこのジャンルを聴いた時間の{share}",
+    "{share} of this genre's plays in this period": "この期間のこのジャンルの再生回数の{share}",
+    "The songs of this genre played in this period, and how much each one contributed.": "この期間に再生されたこのジャンルの曲と、それぞれが占める割合です。",
+    "Open the genre's page": "ジャンルのページを開く",
+    "Nothing of this genre was played in this period.": "この期間にはこのジャンルの曲は再生されていません。",
+    "In all: {plays} · {minutes} min": "合計: {plays} · {minutes}分"
+  }
+}

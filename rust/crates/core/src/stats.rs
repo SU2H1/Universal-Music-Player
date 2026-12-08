@@ -634,6 +634,24 @@ pub fn leaderboard_by(plays: &[Play], kind: &str, top: usize, by: &str) -> Vec<L
     out
 }
 
+/// One genre's plays (2.6.2, 1bf: the ranking a genre of Your Stats or Most Played
+/// opens): the plays the Genres leaderboard counts under `genre` (its row's name, compared
+/// without case; a song of several genres counts under each, a song without one under
+/// "Unknown Genre"), with their counted plays and seconds together, which are that row's.
+pub fn genre_plays(plays: &[Play], genre: &str) -> (Vec<Play>, i64, f64) {
+    let known = known_genres(plays);
+    let want = casefold(genre.trim());
+    let mine: Vec<Play> = plays.iter().filter(|p| play_genres(p, &known).iter().any(|g| casefold(g) == want)).cloned().collect();
+    let counted_plays = mine.iter().map(|p| i64::from(counted(p))).sum();
+    let seconds = mine.iter().map(|p| p.seconds).sum();
+    (mine, counted_plays, seconds)
+}
+
+/// A row's share of a whole (0 when the whole is nothing), for the genre ranking's "38%".
+pub fn share(part: f64, whole: f64) -> f64 {
+    if whole > 0.0 { (part / whole).clamp(0.0, 1.0) } else { 0.0 }
+}
+
 /// The songs of leaderboard rows in rank order (an artist's or album's songs, the most
 /// played first), each once: what Play and Shuffle of the leaderboard play.
 pub fn ranked_songs(rows: &[LeaderRow]) -> Vec<String> {
@@ -902,5 +920,38 @@ mod tests {
         assert_eq!(board[0].name, "Trap");
         assert_eq!(board[0].paths, ["/a", "/b"]);
         assert!(board.iter().any(|r| r.name == "Pop Rap") && !board.iter().any(|r| r.name.contains(';')));
+    }
+
+    /// 2.6.2 (1bf): a genre's ranking holds the plays the Genres row counts, and its
+    /// songs' shares add up to the whole genre.
+    #[test]
+    fn a_genres_ranking_holds_the_plays_its_row_counts() {
+        let play = |path: &str, genre: &str, seconds: f64| Play {
+            path: path.into(),
+            started: 1_780_000_000.0,
+            seconds,
+            duration: 200.0,
+            title: path.into(),
+            genre: genre.into(),
+            ..Default::default()
+        };
+        let plays = [
+            play("/a", "Pop Rap;Trap", 200.0),
+            play("/b", "trap", 200.0),
+            play("/b", "trap", 100.0),
+            play("/b", "trap", 10.0),
+            play("/c", "R&B", 200.0),
+            play("/d", "", 200.0),
+        ];
+        let (mine, n, secs) = genre_plays(&plays, "TRAP ");
+        assert_eq!(mine.iter().map(|p| p.path.as_str()).collect::<Vec<_>>(), ["/a", "/b", "/b", "/b"]);
+        let row = leaderboard(&plays, "genres", 10).into_iter().find(|r| casefold(&r.name) == "trap").unwrap();
+        assert_eq!((n, secs), (row.plays, row.seconds), "the genre row's plays (a 10 s play does not count) and seconds");
+        let songs = leaderboard(&mine, "songs", 10);
+        assert_eq!(songs.iter().map(|r| (r.key.as_str(), r.plays)).collect::<Vec<_>>(), [("/b", 2), ("/a", 1)]);
+        let total: f64 = songs.iter().map(|r| share(r.plays as f64, n as f64)).sum();
+        assert!((total - 1.0).abs() < 1e-9 && (share(songs[0].plays as f64, n as f64) - 2.0 / 3.0).abs() < 1e-9);
+        assert_eq!(genre_plays(&plays, "Unknown Genre").0.len(), 1, "a song without a genre");
+        assert!(genre_plays(&plays, "Jazz").0.is_empty() && share(1.0, 0.0) == 0.0);
     }
 }

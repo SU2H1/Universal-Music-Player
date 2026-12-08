@@ -26,6 +26,15 @@
 //! (`Player::open_most_played()`).  The switches wrap onto more lines on a narrow page.
 //! Item 5: `quality_tip()` is the quality tooltip of the playback bar's badge and of the
 //! Format row of Now Playing's Details (`format_row_tip()`).
+//!
+//! 2.6.2 (1bf): a genre named on Your Stats (the leaderboard, Most Played, the top genres
+//! of Details) opens that genre's ranking (`Page::GenrePlays`, `genre_plays_page()`)
+//! instead of the genre's library page: the songs of the genre played in Most Played's
+//! period (`stats::genre_plays()`), ranked as the Songs leaderboard ranks them, each with
+//! its share of the genre's plays (or time listened, as "Sort by" says) as a percentage
+//! and a bar.  It has Sort by and the period control but not the kind switch, its back
+//! link returns to the page it was opened from, and "Open the genre's page" still leads to
+//! the library page.
 
 use std::sync::Arc;
 
@@ -53,6 +62,8 @@ const SORT_LABELS: [(&str, &str); 2] = [("plays", n_!("Times played")), ("time",
 const UNIT_LABELS: [(&str, &str); 5] = [("day", n_!("Day")), ("week", n_!("Week")), ("month", n_!("Month")), ("year", n_!("Year")), ("all", n_!("All time"))];
 /// A switch's height.
 const SEG_H: f32 = 30.0;
+/// 2.6.2 (1bf): the width of a song's share bar in a genre's ranking.
+const SHARE_BAR: f32 = 56.0;
 /// How far a card of Your Stats rises under the pointer.
 pub const CARD_LIFT: f32 = 3.0;
 
@@ -79,13 +90,28 @@ pub struct MostState {
     /// lists as drawn last (the rows off the screen are room of that height)
     pub details: Option<std::sync::Arc<crate::library_pages::DetailsView>>,
     pub details_row_h: Option<f32>,
+    /// 2.6.2 (1bf): a genre's ranking as read last: (genre, sort, since, until, history
+    /// generation), its song rows, the genre's counted plays and seconds, and whether the
+    /// history holds plays before the period
+    genre_cache: Option<(GenreKey, Vec<LeaderRow>, (i64, f64), bool)>,
 }
 
 type MostKey = (&'static str, &'static str, u64, u64, u64);
+type GenreKey = (String, &'static str, u64, u64, u64);
 
 impl Default for MostState {
     fn default() -> Self {
-        MostState { by: "plays", span: ("all", 0), cache: None, details_goto: None, stats_top: false, nav: None, details: None, details_row_h: None }
+        MostState {
+            by: "plays",
+            span: ("all", 0),
+            cache: None,
+            details_goto: None,
+            stats_top: false,
+            nav: None,
+            details: None,
+            details_row_h: None,
+            genre_cache: None,
+        }
     }
 }
 
@@ -271,6 +297,28 @@ impl Player {
         (rows, older)
     }
 
+    /// One genre's ranking (2.6.2, 1bf) over Most Played's period: the songs of the genre
+    /// played then (`stats::genre_plays()`), sorted as "Sort by" says, the genre's counted
+    /// plays and seconds, and whether the history holds plays before the period; read
+    /// again when any of them or the plays change.
+    pub fn genre_rows(&mut self, genre: &str) -> (Vec<LeaderRow>, (i64, f64), bool) {
+        let (unit, offset) = self.most_span();
+        let (since, until) = stats::span_range(unit, offset, now());
+        let key: GenreKey = (genre.to_string(), self.most.by, since.to_bits(), until.unwrap_or(f64::INFINITY).to_bits(), self.history_gen);
+        if let Some((k, rows, totals, older)) = &self.most.genre_cache {
+            if *k == key {
+                return (rows.clone(), *totals, *older);
+            }
+        }
+        let plays = self.history.as_ref().map(|h| h.plays(since, until)).unwrap_or_default();
+        let (mine, n, seconds) = stats::genre_plays(&plays, genre);
+        let rows = stats::leaderboard_by(&mine, "songs", stats::TOP, self.most.by);
+        let first = if unit == "all" { None } else { self.history.as_ref().and_then(|h| h.first_play()) };
+        let older = first.is_some_and(|t| t < since);
+        self.most.genre_cache = Some((key, rows.clone(), (n, seconds), older));
+        (rows, (n, seconds), older)
+    }
+
     /// Most Played, opened from Your Stats (See All, a card): with this kind, starting
     /// from the period chosen there (`stats::period_span()`).
     pub fn open_most_played(&mut self, kind: Option<&'static str>) {
@@ -319,8 +367,15 @@ impl Player {
         None
     }
 
+    /// A genre's library page (None when the library has no such genre).
     pub fn genre_link(&self, name: &str) -> Option<Link> {
         self.lib.find_group("genres", name).map(|i| Link::Open(Page::Group("genres", self.lib.genres[i].name.clone())))
+    }
+
+    /// 2.6.2 (1bf): a genre named on Your Stats or Most Played: its ranking, which lists
+    /// the plays of the period even when the genre has left the library.
+    pub fn genre_plays_link(&self, name: &str) -> Option<Link> {
+        (!name.trim().is_empty()).then(|| Link::Open(Page::GenrePlays(name.to_string())))
     }
 
     /// The album page of a row of Your Stats: the album of one of its songs, else the
@@ -350,7 +405,14 @@ impl Player {
                 list.retain(|p| seen.insert(p.clone()));
                 self.play_list(list, Some(&path), name);
             }
-            Link::Open(page) => self.go(page),
+            Link::Open(page) => {
+                // 2.6.2 (1bf): a genre of Your Stats opens its ranking over the period chosen
+                // there, one of Most Played over that page's own period
+                if matches!(page, Page::GenrePlays(_)) && matches!(self.page, Page::Stats | Page::StatsDetails) {
+                    self.most.span = stats::period_span(&self.stats_period);
+                }
+                self.go(page)
+            }
         }
     }
 
@@ -395,12 +457,15 @@ impl Player {
     /// The leaderboard's controls, wrapped onto more lines when the page is narrow: the
     /// switch (Songs, Artists, Albums, Genres), "Sort by" (Times played / Time listened)
     /// and, with `span` (Most Played), the period's units (Day … All time) and ‹ name ›
-    /// for the first four (‹ only with `can_go_back`, › not at the present).
-    fn board_controls(&mut self, ui: &mut Ui, pal: &Palette, span: bool, can_go_back: bool) {
+    /// for the first four (‹ only with `can_go_back`, › not at the present).  A genre's
+    /// ranking (2.6.2, 1bf) has no switch (`kinds` false).
+    fn board_controls(&mut self, ui: &mut Ui, pal: &Palette, kinds: bool, span: bool, can_go_back: bool) {
         ui.horizontal_wrapped(|ui| {
             ui.spacing_mut().item_spacing = vec2(18.0, 10.0);
-            if let Some(kind) = segments(ui, pal, "board-kind", None, &KIND_LABELS, self.leaderboard_kind) {
-                self.leaderboard_kind = kind;
+            if kinds {
+                if let Some(kind) = segments(ui, pal, "board-kind", None, &KIND_LABELS, self.leaderboard_kind) {
+                    self.leaderboard_kind = kind;
+                }
             }
             if let Some(by) = segments(ui, pal, "board-sort", Some(tr!("Sort by")), &SORT_LABELS, self.most.by) {
                 self.most.by = by;
@@ -439,8 +504,10 @@ impl Player {
     }
 
     /// One leaderboard row, `w` wide: rank (the top three on a medal), cover, name and
-    /// artist (links), plays and minutes.
-    fn board_row(&mut self, ui: &mut Ui, pal: &Palette, kind: &str, r: &LeaderRow, i: usize, queue: &[String], name: &'static str) -> Option<Link> {
+    /// artist (links), plays and minutes; in a genre's ranking (2.6.2, 1bf) also the song's
+    /// `share` of the genre (0..1) as a percentage and a bar, with a tooltip.
+    #[allow(clippy::too_many_arguments)]
+    fn board_row(&mut self, ui: &mut Ui, pal: &Palette, kind: &str, r: &LeaderRow, i: usize, queue: &[String], name: &'static str, share: Option<f64>) -> Option<Link> {
         let w = ui.available_width();
         let (rect, _) = ui.allocate_exact_size(vec2(w, ROW_H), Sense::hover());
         // the whole row of a song opens its menu on a right click (the links come after it, on top)
@@ -478,13 +545,30 @@ impl Player {
         } else {
             left = p.text(pos2(left, mid), Align2::RIGHT_CENTER, filled(template), look::text(12.0), pal.secondary).left();
         }
+        if let Some(sh) = share {
+            // 2.6.2 (1bf): the song's share of its genre, "38%" and a bar
+            let pct = format!("{}%", (sh * 100.0).round() as i64);
+            let t = p.text(pos2(left - 16.0, mid), Align2::RIGHT_CENTER, pct.clone(), look::title(12.0), pal.text);
+            let bar = Rect::from_min_size(pos2(t.left() - 8.0 - SHARE_BAR, mid - 3.0), vec2(SHARE_BAR, 6.0));
+            p.rect_filled(bar, CornerRadius::same(3), pal.separator);
+            p.rect_filled(Rect::from_min_size(bar.min, vec2(SHARE_BAR * sh as f32, 6.0)), CornerRadius::same(3), pal.accent);
+            left = bar.left();
+            let tip = if self.most.by == "time" {
+                tr!("{share} of the time listened to this genre in this period", share = pct)
+            } else {
+                tr!("{share} of this genre's plays in this period", share = pct)
+            };
+            let area = Rect::from_min_max(pos2(bar.left(), rect.top()), pos2(t.right(), rect.bottom()));
+            ui.interact(area, ui.scope_id().with(("board-share", i)), Sense::hover()).on_hover_text(tip);
+        }
         let room = (left - (rect.left() + 94.0) - 16.0).max(20.0);
         let playing = kind == "songs" && self.now.as_ref().is_some_and(|n| n.path == r.key);
         let color = if playing { pal.accent } else { pal.text };
         let (shown, link, song) = match kind {
             "songs" => (r.name.clone(), self.song_link(queue, &r.key, name), Some(r.key.as_str())),
             "artists" => (tr_name(&r.name).to_string(), self.artist_link(&r.name), None),
-            "genres" => (tr_name(&r.name).to_string(), self.genre_link(&r.name), None),
+            // 2.6.2 (1bf): a genre opens its ranking, not its library page
+            "genres" => (tr_name(&r.name).to_string(), self.genre_plays_link(&r.name), None),
             _ => (tr_name(&r.name).to_string(), self.album_link(&r.name, &r.artist, &r.paths), None),
         };
         let one_line = matches!(kind, "artists" | "genres");
@@ -522,7 +606,7 @@ impl Player {
         let queue = stats::ranked_songs(rows);
         let mut out = None;
         for (i, r) in rows.iter().take(limit).enumerate() {
-            if let Some(l) = self.board_row(ui, pal, kind, r, i, &queue, name) {
+            if let Some(l) = self.board_row(ui, pal, kind, r, i, &queue, name, None) {
                 out = Some(l);
             }
         }
@@ -543,7 +627,7 @@ impl Player {
             });
         });
         ui.add_space(6.0);
-        self.board_controls(ui, pal, false, true);
+        self.board_controls(ui, pal, true, false, true);
         ui.add_space(8.0);
         let rows = self.board(self.leaderboard_kind);
         if let Some(l) = self.board_rows(ui, pal, &rows, SECTION_ROWS, "Your Stats") {
@@ -565,7 +649,8 @@ impl Player {
         }
         let (rows, older) = self.most_rows();
         let total = rows.len();
-        let rows = self.shown_board_rows(rows);
+        let kind = self.leaderboard_kind;
+        let rows = self.shown_board_rows(rows, kind, &format!("most:{kind}"));
         let ranked = stats::ranked_songs(&rows);
         ui.horizontal_wrapped(|ui| {
             ui.label(egui::RichText::new(tr!("Most Played")).font(look::title(28.0)).color(pal.text));
@@ -589,7 +674,7 @@ impl Player {
             ui.label(egui::RichText::new(crate::pagesearch::of_count(rows.len(), total, noun)).color(pal.secondary));
         }
         ui.add_space(10.0);
-        self.board_controls(ui, pal, true, older);
+        self.board_controls(ui, pal, true, true, older);
         ui.add_space(8.0);
         // the controls may have changed the kind, the sort or the period
         let (rows, _) = self.most_rows();
@@ -597,17 +682,17 @@ impl Player {
             ui.label(egui::RichText::new(tr!("Nothing was played in this period.")).color(pal.secondary));
             return;
         }
-        let rows = self.shown_board_rows(rows);
+        let kind = self.leaderboard_kind;
+        let rows = self.shown_board_rows(rows, kind, &format!("most:{kind}"));
         if rows.is_empty() {
             self.nothing_matches(ui, pal);
             return;
         }
-        let kind = self.leaderboard_kind;
         let queue = stats::ranked_songs(&rows);
         let mut out = None;
         egui::ScrollArea::vertical().id_salt("most-played").auto_shrink([false, false]).show_rows(ui, ROW_H, rows.len().min(stats::TOP), |ui, range| {
             for i in range {
-                if let Some(l) = self.board_row(ui, pal, kind, &rows[i], i, &queue, "Most Played") {
+                if let Some(l) = self.board_row(ui, pal, kind, &rows[i], i, &queue, "Most Played", None) {
                     out = Some(l);
                 }
             }
@@ -617,12 +702,103 @@ impl Player {
         }
     }
 
-    /// The rows of Most Played that its search box keeps (2.6, 1ac): by name and artist, a
-    /// song's row also by its album, album artist, genre and composer.
-    fn shown_board_rows(&mut self, rows: Vec<LeaderRow>) -> Vec<LeaderRow> {
+    /// 2.6.2 (1bf): a genre's ranking, opened from a genre on Your Stats or Most Played:
+    /// the back link (to the page it came from), the search box, the genre's name with Play
+    /// and Shuffle (its songs in rank order), what the page shows and "Open the genre's
+    /// page", Sort by, the period control, the genre's plays and minutes in all, and up to
+    /// 100 songs of the genre played in the period, each with its share of the genre.
+    pub fn genre_plays_page(&mut self, ui: &mut Ui, pal: &Palette, genre: &str) {
+        let from_stats = matches!(self.back.last(), Some(Page::Stats | Page::StatsDetails));
+        let came_back = matches!(self.back.last(), Some(Page::Stats | Page::StatsDetails | Page::MostPlayed));
+        let label = if from_stats { tr!("Your Stats") } else { tr!("Most Played") };
+        let mut back = false;
+        self.search_row(ui, pal, |_, ui| back = crate::library_pages::back_link(ui, pal, label).clicked());
+        if back {
+            if came_back {
+                self.go_back();
+            } else {
+                self.leaderboard_kind = "genres";
+                self.go(Page::MostPlayed);
+            }
+            return;
+        }
+        let memo = format!("most-genre:{}", casefold(genre));
+        let (rows, _, older) = self.genre_rows(genre);
+        let total = rows.len();
+        let rows = self.shown_board_rows(rows, "songs", &memo);
+        let ranked = stats::ranked_songs(&rows);
+        ui.horizontal_wrapped(|ui| {
+            ui.label(egui::RichText::new(tr_name(genre)).font(look::title(28.0)).color(pal.text));
+            ui.add_space(16.0);
+            if !ranked.is_empty() {
+                if pill_button(ui, pal, Some(Icon::Play), tr!("Play"), true, true).clicked() {
+                    self.play_in_order(ranked.clone(), "Most Played");
+                }
+                if pill_button(ui, pal, Some(Icon::Shuffle), tr!("Shuffle"), true, true).clicked() {
+                    self.shuffle_list(ranked.clone(), "Most Played");
+                }
+            }
+        });
+        let page = self.genre_link(genre);
+        let mut open = false;
+        ui.horizontal_wrapped(|ui| {
+            ui.label(egui::RichText::new(tr!("The songs of this genre played in this period, and how much each one contributed.")).color(pal.secondary));
+            if page.is_some() {
+                let l = ui.add(egui::Label::new(egui::RichText::new(tr!("Open the genre's page")).color(pal.accent)).sense(Sense::click()));
+                open = l.on_hover_cursor(egui::CursorIcon::PointingHand).clicked();
+            }
+        });
+        if let (true, Some(l)) = (open, page) {
+            self.follow(l);
+            return;
+        }
+        if self.page_filtering() {
+            ui.label(egui::RichText::new(crate::pagesearch::of_count(rows.len(), total, "song")).color(pal.secondary));
+        }
+        ui.add_space(10.0);
+        self.board_controls(ui, pal, false, true, older);
+        ui.add_space(8.0);
+        // Sort by or the period may have changed
+        let (rows, (plays, seconds), _) = self.genre_rows(genre);
+        if rows.is_empty() {
+            ui.label(egui::RichText::new(tr!("Nothing of this genre was played in this period.")).color(pal.secondary));
+            return;
+        }
+        let all = tr!(
+            "In all: {plays} · {minutes} min",
+            plays = count(plays.max(0) as usize, n_!("1 play"), n_!("{n} plays")),
+            minutes = stats::thousands((seconds / 60.0).round() as i64)
+        );
+        ui.label(egui::RichText::new(all).color(pal.secondary));
+        ui.add_space(6.0);
+        let rows = self.shown_board_rows(rows, "songs", &memo);
+        if rows.is_empty() {
+            self.nothing_matches(ui, pal);
+            return;
+        }
+        let queue = stats::ranked_songs(&rows);
+        let by_time = self.most.by == "time";
+        let mut out = None;
+        egui::ScrollArea::vertical().id_salt("genre-plays").auto_shrink([false, false]).show_rows(ui, ROW_H, rows.len().min(stats::TOP), |ui, range| {
+            for i in range {
+                let r = &rows[i];
+                let share = if by_time { stats::share(r.seconds, seconds) } else { stats::share(r.plays as f64, plays as f64) };
+                if let Some(l) = self.board_row(ui, pal, "songs", r, i, &queue, "Most Played", Some(share)) {
+                    out = Some(l);
+                }
+            }
+        });
+        if let Some(l) = out {
+            self.follow(l);
+        }
+    }
+
+    /// The rows of Most Played (or of a genre's ranking, 2.6.2) that its search box keeps
+    /// (2.6, 1ac): by name and artist, a song's row also by its album, album artist, genre
+    /// and composer.  `memo` names the list.
+    fn shown_board_rows(&mut self, rows: Vec<LeaderRow>, kind: &'static str, memo: &str) -> Vec<LeaderRow> {
         let keys: Vec<String> = rows.iter().map(|r| r.key.clone()).collect();
-        let kind = self.leaderboard_kind;
-        let kept = self.filter_items(&format!("most:{kind}"), &keys, |p, k| {
+        let kept = self.filter_items(memo, &keys, |p, k| {
             let Some(r) = rows.iter().find(|r| r.key == *k) else { return vec![] };
             let mut v = vec![r.name.clone(), r.artist.clone()];
             if let Some(t) = (kind == "songs").then(|| p.lib.track(k)).flatten() {
@@ -946,7 +1122,7 @@ mod tests {
         p.go(Page::StatsDetails);
         let d = reveal(&ctx, &mut p, "Jazz", |_| true);
         click(&ctx, &mut p, at(&d, "Jazz", |_| true), PointerButton::Primary);
-        assert_eq!(p.page, Page::Group("genres", "Jazz".into()));
+        assert_eq!(p.page, Page::GenrePlays("Jazz".into()), "2.6.2 (1bf): a genre opens its ranking");
         p.go(Page::StatsDetails);
         let d = reveal(&ctx, &mut p, "Harbour Lights", |_| true);
         click(&ctx, &mut p, at(&d, "Harbour Lights", |_| true), PointerButton::Primary);
@@ -1080,12 +1256,12 @@ mod tests {
             p.go_back();
             assert_eq!(p.page, Page::Stats);
         }
-        // Genres: the genres ranked, each a link to its page
+        // Genres: the genres ranked, each a link to its ranking (2.6.2, 1bf)
         p.open_most_played(Some("genres"));
         assert_eq!(names(&mut p), ["Pop", "Jazz", "Folk", "Rock"]);
         let d = frames(&ctx, &mut p);
         click(&ctx, &mut p, at(&d, "Jazz", |r| r.left() > 300.0 && r.top() > 150.0), PointerButton::Primary);
-        assert_eq!(p.page, Page::Group("genres", "Jazz".into()));
+        assert_eq!(p.page, Page::GenrePlays("Jazz".into()));
         // the other cards open Details (the listening hour at its chart)
         p.go(Page::Stats);
         let d = reveal(&ctx, &mut p, "Minutes listened", |_| true);
@@ -1259,6 +1435,92 @@ mod tests {
     }
 
     /// A few frames with real time between them (for what arrives from threads).
+    /// 2.6.2 (1bf): a genre on Most Played or Your Stats opens that genre's ranking: the
+    /// songs of the genre played in the period, ranked, each with its share of the genre's
+    /// plays (or time listened), Sort by and the period control but no kind switch, Play,
+    /// the back link to the page it came from and "Open the genre's page".
+    #[test]
+    fn a_genre_opens_its_ranking_of_1bf() {
+        let _env = crate::TEST_ENV.lock().unwrap_or_else(|e| e.into_inner());
+        realhires::i18n::set_thread_language("English");
+        let (tmp, ctx, mut p, s) = library("genre");
+        let (a1, a2, b1) = (s[0].clone(), s[1].clone(), s[2].clone());
+        // today: a1 three times (40 s each) and b1 once; yesterday: a2 twice (60 s each)
+        let now = super::now();
+        let day0 = stats::span_range("day", 0, now).0;
+        for (path, started, secs) in [
+            (&a1, now - 9.0, 40.0),
+            (&a1, now - 8.0, 40.0),
+            (&a1, now - 7.0, 40.0),
+            (&b1, now - 6.0, 600.0),
+            (&a2, day0 - 3600.0, 60.0),
+            (&a2, day0 - 3500.0, 60.0),
+        ] {
+            let track = p.lib.track(path).unwrap().clone();
+            assert!(p.history.as_ref().unwrap().add_play(&track, started, secs));
+        }
+        p.history_gen += 1;
+        p.stats_period = "All time".into();
+        p.open_most_played(Some("genres"));
+        let d = frames(&ctx, &mut p);
+        click(&ctx, &mut p, at(&d, "Pop", |r| r.left() > 300.0 && r.top() > 150.0), PointerButton::Primary);
+        assert_eq!(p.page, Page::GenrePlays("Pop".into()));
+        assert_eq!(p.page_label(&p.page.clone()), "Pop");
+        let keys = |p: &mut Player| p.genre_rows("Pop").0.into_iter().map(|r| r.key).collect::<Vec<_>>();
+        assert_eq!(keys(&mut p), [a1.clone(), a2.clone()], "the genre's songs, the most played first");
+        assert_eq!(p.genre_rows("Pop").1, (5, 240.0), "the genre's plays and seconds");
+        let d = frames(&ctx, &mut p);
+        let body = |r: &Rect| r.left() > 240.0 && r.top() > 150.0;
+        for t in ["Pop", "Lanterns Over Water", "Paper in the Rain", "60%", "40%", "In all: 5 plays · 4 min", "Open the genre's page", "Sort by", "Day"] {
+            assert!(shown(&d, t), "{t}");
+        }
+        assert!(!d.texts.iter().any(|(t, r)| (t == "Artists" || t == "Genres") && body(r)), "no kind switch");
+        assert!(!shown(&d, "Tidewater"), "a song of another genre");
+        // the shares follow Sort by
+        click(&ctx, &mut p, at(&d, "Time listened", |_| true), PointerButton::Primary);
+        assert_eq!(p.most.by, "time");
+        let d = frames(&ctx, &mut p);
+        assert_eq!(d.texts.iter().filter(|(t, r)| t == "50%" && body(r)).count(), 2, "two minutes each");
+        // the period: today only a1
+        click(&ctx, &mut p, at(&d, "Day", body), PointerButton::Primary);
+        assert_eq!(p.most_span(), ("day", 0));
+        assert_eq!(keys(&mut p), [a1.clone()]);
+        let d = frames(&ctx, &mut p);
+        assert!(shown(&d, "100%") && shown(&d, "In all: 3 plays · 2 min"));
+        // Play: the genre's songs in rank order
+        click(&ctx, &mut p, at(&d, "Play", |r| r.top() < 200.0 && r.left() > 240.0), PointerButton::Primary);
+        assert_eq!((p.queue_name.as_str(), p.queue.as_ref().unwrap().context.clone()), ("Most Played", vec![a1.clone()]));
+        p.engine.pause();
+        // nothing of the genre last year
+        p.most.span = ("year", -1);
+        let d = frames(&ctx, &mut p);
+        assert!(shown(&d, "Nothing of this genre was played in this period."));
+        p.most.span = ("all", 0);
+        // the back link returns to Most Played (its genres)
+        let d = frames(&ctx, &mut p);
+        click(&ctx, &mut p, at(&d, "Most Played", |r| r.top() < 120.0), PointerButton::Primary);
+        assert_eq!((p.page.clone(), p.leaderboard_kind), (Page::MostPlayed, "genres"));
+        // "Open the genre's page": the genre's library page
+        p.go(Page::GenrePlays("Pop".into()));
+        let d = frames(&ctx, &mut p);
+        click(&ctx, &mut p, at(&d, "Open the genre's page", |_| true), PointerButton::Primary);
+        assert_eq!(p.page, Page::Group("genres", "Pop".into()));
+        // from Your Stats: the period chosen there, and back to Your Stats
+        p.stats_period = "Last 30 days".into();
+        p.leaderboard_kind = "genres";
+        p.go(Page::Stats);
+        let d = reveal(&ctx, &mut p, "Jazz", |r| r.left() > 300.0);
+        click(&ctx, &mut p, at(&d, "Jazz", |r| r.left() > 300.0), PointerButton::Primary);
+        assert_eq!((p.page.clone(), p.most_span()), (Page::GenrePlays("Jazz".into()), ("month", 0)));
+        let d = frames(&ctx, &mut p);
+        assert!(shown(&d, "Tidewater") && shown(&d, "100%"));
+        click(&ctx, &mut p, at(&d, "Your Stats", |r| r.top() < 120.0 && r.left() > 240.0), PointerButton::Primary);
+        assert_eq!(p.page, Page::Stats);
+        p.on_exit();
+        drop(p);
+        let _ = std::fs::remove_dir_all(&tmp);
+    }
+
     fn frame_wait(ctx: &egui::Context, p: &mut Player) {
         for _ in 0..10 {
             run(ctx, p, vec![Event::PointerMoved(pos2(5.0, H - 5.0))]);
@@ -1511,7 +1773,9 @@ mod tests {
             p.go(Page::StatsDetails);
             let at_name = bring(&ctx, &mut p, |t, r| left(r) == in_left && t == name.as_str());
             click(&ctx, &mut p, at_name, PointerButton::Primary);
-            assert_eq!(p.page, Page::Group(kind, name.clone()), "{name}");
+            // 2.6.2 (1bf): a genre opens its ranking
+            let want = if kind == "genres" { Page::GenrePlays(name.clone()) } else { Page::Group(kind, name.clone()) };
+            assert_eq!(p.page, want, "{name}");
         }
         p.go(Page::StatsDetails);
         let album = st.top_albums[0].name.clone();

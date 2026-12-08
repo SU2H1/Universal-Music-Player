@@ -102,7 +102,7 @@ pub fn page_entry(page: &Page) -> Option<String> {
         Page::Disliked => "disliked",
         Page::RecentlyPlayed => "played",
         Page::Recent => "recent",
-        Page::Place(_) | Page::Stats | Page::StatsDetails | Page::MostPlayed => "stats",
+        Page::Place(_) | Page::Stats | Page::StatsDetails | Page::MostPlayed | Page::GenrePlays(_) => "stats",
         Page::Tab(name) => return Some(format!("{}{name}", layout::TAB_PREFIX)),
         Page::Moods | Page::Mood(..) => "moods",
         Page::ForYou | Page::Mix(_) => "foryou",

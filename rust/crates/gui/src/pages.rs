@@ -458,7 +458,7 @@ impl Player {
         let needs_songs = !matches!(
             page,
             Page::Settings | Page::NowPlaying | Page::Quality | Page::Library | Page::Stats | Page::StatsDetails
-                | Page::MostPlayed | Page::Playlists | Page::Playlist(_) | Page::RecentlyPlayed
+                | Page::MostPlayed | Page::GenrePlays(_) | Page::Playlists | Page::Playlist(_) | Page::RecentlyPlayed
         );
         if self.lib.tracks.is_empty() && needs_songs {
             self.empty_library(ui, pal);
@@ -551,6 +551,7 @@ impl Player {
             Page::Stats => self.stats_page(ui, pal),
             Page::StatsDetails => self.stats_details_page(ui, pal),
             Page::MostPlayed => self.most_played_page(ui, pal),
+            Page::GenrePlays(genre) => self.genre_plays_page(ui, pal, &genre),
             Page::Search => self.search_page(ui, pal),
             Page::NowPlaying => self.now_playing(ui, pal),
             Page::Settings => self.settings_page(ui, pal),

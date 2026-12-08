@@ -52,6 +52,9 @@ pub enum Page {
     StatsDetails,
     /// the leaderboard of Your Stats as a page of its own (2.4)
     MostPlayed,
+    /// one genre's ranking (2.6.2, 1bf): the songs of the genre (named as the Genres
+    /// leaderboard names it) played in Most Played's period, with each one's share
+    GenrePlays(String),
     Search,
     NowPlaying,
     Settings,
@@ -89,7 +92,7 @@ impl Page {
             Page::RecentlyPlayed => n_!("Recently Played"),
             Page::Recent => n_!("Recently Added"),
             Page::Stats | Page::StatsDetails => n_!("Your Stats"),
-            Page::MostPlayed => n_!("Most Played"),
+            Page::MostPlayed | Page::GenrePlays(_) => n_!("Most Played"),
             Page::Search => n_!("Search"),
             Page::NowPlaying => n_!("Now Playing"),
             Page::Settings => n_!("Settings"),
@@ -3447,6 +3450,7 @@ impl Player {
                 }
             }
             Page::Mood(_, label) => return i18n::tr(label).to_string(), // 2.4
+            Page::GenrePlays(genre) => return tr_name(genre).to_string(), // 2.6.2 (1bf)
             Page::Mix(id) => return i18n::tr(crate::foryou::mix_name(id)).to_string(), // 2.5
             Page::Folders(folder) => {
                 // with one library folder, Folders shows that folder (as Python's page does)
