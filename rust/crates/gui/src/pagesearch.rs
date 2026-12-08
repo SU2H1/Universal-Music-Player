@@ -52,6 +52,7 @@ pub fn has_box(page: &Page) -> bool {
             | Page::RecentlyPlayed
             | Page::Recent
             | Page::MostPlayed
+            | Page::GenrePlays(_)
             | Page::Tab(_)
             | Page::Moods
             | Page::Mood(..)
@@ -947,6 +948,7 @@ mod tests {
             Page::RecentlyPlayed,
             Page::Recent,
             Page::MostPlayed,
+            Page::GenrePlays("Pop".into()),
             Page::Moods,
             Page::Mood("mood", "Happy".into()),
             Page::ForYou,
