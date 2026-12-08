@@ -20,9 +20,12 @@
 //!   until `close`.
 //! * The player calls `handle` from one thread at a time, never from the user interface's
 //!   thread, so an add-on may take its time.
-//! * `process` is for audio (add-ons that set `"dsp": true`): it will be called from the
-//!   audio thread, possibly while `handle` runs on another one, and must not wait.  The
-//!   player does not call it yet (a later 2.7 update does).
+//! * `process` is for audio (add-ons that set `"dsp": true`): the player calls it with every
+//!   block of decoded samples (interleaved 32-bit floats, after the VST plugins), from its
+//!   decoding thread, which works about two seconds ahead of what is heard, possibly while
+//!   `handle` runs on another thread.  It must be quick and must not wait for long.  The kit
+//!   below makes `handle` and `process` take turns, so an add-on made with it that processes
+//!   the sound should answer `handle` quickly.
 //! * `close` is the last call; the player never calls the add-on after it.  The library stays
 //!   loaded until the player quits, so threads the add-on started may still end.
 //! * The host's functions may be called from any thread between `ump_addon_main` and `close`.
@@ -123,7 +126,8 @@ pub trait Addon: Send + 'static {
     fn info(&self) -> String;
     /// A message from the player; the answer is JSON, or None.
     fn handle(&mut self, message: &str) -> Option<String>;
-    /// Audio, for add-ons whose description says `"dsp": true`.
+    /// Audio, for add-ons whose description says `"dsp": true`: a block of interleaved samples
+    /// (`channels` per frame, at `rate` Hz) to change in place.
     fn process(&mut self, _samples: &mut [f32], _channels: u32, _rate: u32) {}
 }
 
@@ -167,8 +171,10 @@ pub unsafe extern "C" fn export_process(state: *mut c_void, samples: *mut f32, f
         return;
     }
     let buf = std::slice::from_raw_parts_mut(samples, frames as usize * channels as usize);
-    // the audio thread never waits for `handle`: a busy add-on lets this block pass unchanged
-    if let Ok(mut a) = ex.addon.try_lock() {
+    // `handle` and `process` take turns (both need the add-on): the player decodes about two
+    // seconds ahead of what is heard, so a short wait for `handle` is never heard, while a
+    // block let through unprocessed would be
+    if let Ok(mut a) = ex.addon.lock() {
         let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| a.process(buf, channels, rate)));
     }
 }

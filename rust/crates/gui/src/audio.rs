@@ -271,6 +271,8 @@ pub(crate) struct Shared {
     dsp: Mutex<DspSlot>,
     /// 2.5 (11c): the VST plugins (None: off)
     vst: Mutex<Option<Arc<Rack>>>,
+    /// 2.7 (item 6, second batch): the add-ons that process the sound, after the VST plugins (None: none)
+    addon_audio: Mutex<Option<Arc<realhires::addons::AudioChain>>>,
     /// 2.6 (1e): the songs with an equalizer of their own: path -> None (Off) or the preset
     song_eq: Mutex<HashMap<String, Option<EqState>>>,
     /// bumped by every change of the ReplayGain settings
@@ -490,6 +492,16 @@ impl Shared {
     fn vst_used(&self) -> Option<Arc<Rack>> {
         let rack = self.vst.lock().unwrap().clone()?;
         rack.active().then_some(rack)
+    }
+
+    /// 2.7 (item 6, second batch): whether add-ons process the songs.
+    fn addons_used(&self) -> bool {
+        self.addon_audio.lock().unwrap().as_ref().is_some_and(|c| !c.names().is_empty())
+    }
+
+    /// The decoded samples outside FFmpeg: the VST plugins, then the add-ons.
+    fn outside_ffmpeg(&self) -> bool {
+        self.vst_used().is_some() || self.addons_used()
     }
 }
 
@@ -886,7 +898,8 @@ impl Job {
         let quality = shared.settings.lock().unwrap().quality.clone();
         // 2.5: the DSP chain, and the equalizer before it in FFmpeg while it (or a VST plugin) is on
         let dsp = shared.dsp.lock().unwrap().used().and_then(|a| a.filter(self.seg.rate as f64));
-        let vst = shared.vst_used().is_some();
+        // (2.7: add-ons that process the sound work outside FFmpeg as the VST plugins do)
+        let vst = shared.outside_ffmpeg();
         // 2.6 (1e): a song with an equalizer of its own (a preset, or Off) has it run in FFmpeg
         // from its first sample (also after a gapless join), and the callback leaves its frames alone
         let own = shared.song_eq.lock().unwrap().get(&self.seg.path).cloned();
@@ -1057,6 +1070,11 @@ fn decode_from(
             let rack = shared.vst.lock().unwrap().clone();
             if let Some(rack) = rack.filter(|_| frames > 0 && shared.buf.lock().unwrap().gen == gen) {
                 rack.process(&mut samples, job.seg.rate as f64);
+            }
+            // 2.7 (item 6, second batch): then the add-ons that process the sound
+            let chain = shared.addon_audio.lock().unwrap().clone();
+            if let Some(chain) = chain.filter(|_| frames > 0 && shared.buf.lock().unwrap().gen == gen) {
+                chain.process(&mut samples, CHANNELS as u32, job.seg.rate);
             }
             if frames > 0 {
                 decoded += frames;
@@ -1352,6 +1370,8 @@ pub struct Engine {
     restart_due: Option<Instant>,
     /// 2.5 (11c): the VST rack the engine was given and its version then (`set_vst()`)
     vst_key: Option<(usize, u64)>,
+    /// 2.7 (item 6, second batch): the add-ons' chain the engine was given and its version then
+    addon_key: Option<(usize, u64)>,
     /// Windows (2.6.1): the endpoint id of the system's default output the stream was opened
     /// on, and when `follow_default()` last checked it (None: not playing on the default)
     #[cfg(windows)]
@@ -1485,6 +1505,7 @@ impl Engine {
             heard_eq_ffmpeg: AtomicBool::new(false),
             dsp: Mutex::new(DspSlot::default()),
             vst: Mutex::new(None),
+            addon_audio: Mutex::new(None),
             song_eq: Mutex::new(HashMap::new()),
             rg_version: AtomicU64::new(0),
             regains: Mutex::new(Regains::default()),
@@ -1512,6 +1533,7 @@ impl Engine {
             release_hook,
             restart_due: None,
             vst_key: None,
+            addon_key: None,
             #[cfg(windows)]
             default_id: None,
         }
@@ -1604,7 +1626,7 @@ impl Engine {
             eq.1 = state.clone();
         }
         // 2.5: while the DSP chain or a VST plugin is on, FFmpeg runs the equalizer: heard at once (FFmpeg restarts)
-        if self.shared.dsp.lock().unwrap().used().is_some() || self.shared.vst_used().is_some() {
+        if self.shared.dsp.lock().unwrap().used().is_some() || self.shared.outside_ffmpeg() {
             self.restart_soon();
         }
     }
@@ -1665,6 +1687,28 @@ impl Engine {
         self.vst_key = key;
         *self.shared.vst.lock().unwrap() = rack;
         self.restart_soon();
+    }
+
+    /// 2.7 (item 6, second batch): the add-ons that process the sound (`Addons::audio()`; None:
+    /// none).  The app calls this every frame; a new chain (one started or stopped, a setting
+    /// changed) is heard at once: the song restarts at its position, as for the VST plugins.
+    pub fn set_addon_audio(&mut self, chain: Option<Arc<realhires::addons::AudioChain>>) {
+        let key = chain.as_ref().map(|c| (Arc::as_ptr(c) as usize, c.version));
+        if key == self.addon_key {
+            return;
+        }
+        let was = self.addon_key.is_some();
+        self.addon_key = key;
+        *self.shared.addon_audio.lock().unwrap() = chain;
+        if was || self.addon_key.is_some() {
+            self.restart_soon();
+        }
+    }
+
+    /// Tests: the add-ons that process the sound in the engine now (2.7, second batch).
+    #[cfg(test)]
+    pub fn addon_names(&self) -> Vec<String> {
+        self.shared.addon_audio.lock().unwrap().as_ref().map(|c| c.names()).unwrap_or_default()
     }
 
     /// Tests: whether the engine has the VST plugins now.
@@ -1994,10 +2038,12 @@ impl Engine {
                     let eq_on = EqProcessor::new(&eq, s.rate as f64, CHANNELS).is_active();
                     let dsp_on = self.shared.dsp.lock().unwrap().used().is_some();
                     let vst = self.shared.vst.lock().unwrap().clone().map(|r| r.active_names()).unwrap_or_default();
+                    let addons = self.shared.addon_audio.lock().unwrap().clone().map(|c| c.names()).unwrap_or_default();
                     let more = [
                         if replaygain::changes(gain.as_ref()) { replaygain::CHANGES.to_string() } else { String::new() },
                         if dsp_on { dspchain::DSP_ON.to_string() } else { String::new() }, // 2.5: the DSP chain
                         vsthost::on_text(&vst),                                                  // 2.5: VST
+                        realhires::addons::on_text(&addons),                                     // 2.7: add-ons
                         audioout::fixed_reason(s.song.rate, s.rate, fixed),
                     ];
                     audioout::status(Some(&s.song), s.plan.as_ref(), bp.access(), &bp.label, true, eq_on, &more)
@@ -3291,6 +3337,77 @@ pub(crate) mod tests {
         let (ints, _) = pull_ints_until_end(&mut e, 999);
         let want = ffmpeg_ints(&path, 16);
         assert_eq!(&ints[..want.len()], &want[..]);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// 2.7 (item 6, second batch): an add-on that processes the sound (the test add-on Test
+    /// Gain, level 0.5) changes the decoded samples after the VST plugins, a new chain (a
+    /// setting changed, the add-on switched off) restarts the song, the Bit-perfect line names
+    /// it, and without it the file's own integers come back.
+    #[test]
+    fn add_ons_process_the_sound_after_the_vst_plugins() {
+        use realhires::addons as a;
+        let dir = std::env::temp_dir().join(format!("rhr-addon-engine-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let Some(built) = a::test_addons::build(&dir.join("built")) else { return };
+        let mut addons = a::Addons::open(&dir.join("addons"));
+        let m = a::probe_here(&built["gain"]).unwrap();
+        addons.install(&built["gain"], m).unwrap();
+        let t0 = Instant::now();
+        while addons.status("test.gain") != a::Status::Running {
+            assert!(t0.elapsed() < Duration::from_secs(30), "the add-on never started");
+            let _ = addons.poll();
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        let chain = addons.audio().expect("the gain add-on processes the sound");
+        let x = noise(&dir, "a.flac", 0.6, 44_100, 16, 2);
+        let mut e = Engine::manual();
+        e.set_gain(1.0);
+        e.set_addon_audio(Some(chain.clone()));
+        e.play(&x, 0.0, song_of_file(&x));
+        let (got, _) = pull_floats_until_end(&mut e, 777);
+        let want: Vec<f32> = ffmpeg_floats(&x).iter().map(|v| v * 0.5).collect();
+        assert_eq!(&got[..want.len()], &want[..], "not the add-on's level on FFmpeg's samples");
+        // with a VST plugin: both change the samples (the plugin first)
+        if let Some((rack, _)) = gain_rack(&dir, 0.9) {
+            e.set_vst(Some(rack));
+            e.play(&x, 0.0, song_of_file(&x));
+            let (got, _) = pull_floats_until_end(&mut e, 777);
+            let g = plugin_gain(0.9);
+            let want: Vec<f32> = ffmpeg_floats(&x).iter().map(|v| v * g * 0.5).collect();
+            assert_eq!(&got[..want.len()], &want[..], "not the plugin, then the add-on");
+            e.set_vst(None);
+        }
+        // the same chain restarts nothing; a setting of the add-on makes a new chain, which restarts
+        e.play(&x, 0.0, song_of_file(&x));
+        let _ = pull_until(&mut e, 2000, |_| true);
+        std::thread::sleep(RESTART_DELAY + Duration::from_millis(20));
+        e.poll();
+        e.set_addon_audio(addons.audio());
+        assert!(!e.restart_pending(), "the same chain unchanged restarts nothing");
+        addons.set_setting("test.gain", "level", realhires::json::Value::Float(0.25));
+        e.set_addon_audio(addons.audio());
+        assert!(e.restart_pending(), "a new setting is heard at once");
+        // bit-perfect: the line names the add-on
+        let path = noise(&dir, "d16.flac", 0.6, 44_100, 16, 2);
+        e.set_bit_perfect(true);
+        e.play(&path, 0.0, song_of_file(&path));
+        wait_ready(&e, 2500);
+        let _ = e.pull_ints(500);
+        assert_eq!(
+            e.info().unwrap().bit_perfect,
+            "No: Add-ons process the sound (Test Gain), so the samples are changed. The device still runs at 44.1 kHz."
+        );
+        // switched off: no chain (a restart), and the file's own integers again
+        addons.set_on("test.gain", false);
+        e.set_addon_audio(addons.audio());
+        assert!(e.restart_pending());
+        e.play(&path, 0.0, song_of_file(&path));
+        let (ints, _) = pull_ints_until_end(&mut e, 999);
+        let want = ffmpeg_ints(&path, 16);
+        assert_eq!(&ints[..want.len()], &want[..]);
+        addons.shutdown(Duration::from_secs(2));
         let _ = std::fs::remove_dir_all(&dir);
     }
 

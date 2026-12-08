@@ -1880,7 +1880,7 @@
   "Install": "インストール",
   "Remove add-on": "アドオンを削除",
   "An add-on is a program that runs inside the player with the player's rights: it can read and change your files. Install only add-ons you trust.": "アドオンはプレーヤーの中でプレーヤーと同じ権限で動くプログラムで、ファイルを読んだり変更したりできます。信頼できるアドオンだけをインストールしてください。",
-  "Add-ons are programs made for this player (a .dll file on Windows, a .dylib file on macOS, a .so file on Linux). They add commands to the songs' menus and can follow what is played; each one can be switched off or removed here.": "アドオンはこのプレーヤー用に作られたプログラムです（Windowsでは.dllファイル、macOSでは.dylibファイル、Linuxでは.soファイル）。曲のメニューにコマンドを追加したり、再生中の曲に合わせて動いたりします。それぞれここでオフにしたり削除したりできます。",
+  "Add-ons are programs made for this player (a .dll file on Windows, a .dylib file on macOS, a .so file on Linux). They add commands to the songs' menus, follow what is played or change the sound; each one can be switched off or removed here.": "アドオンはこのプレーヤー用に作られたプログラムです（Windowsでは.dllファイル、macOSでは.dylibファイル、Linuxでは.soファイル）。曲のメニューにコマンドを追加したり、再生中の曲に合わせて動いたり、音を加工したりします。それぞれここでオフにしたり削除したりできます。",
   "No add-on is installed.": "インストールされたアドオンはありません。",
   "This is not an add-on file: on Windows an add-on is a .dll file.": "これはアドオンのファイルではありません。Windowsのアドオンは.dllファイルです。",
   "This is not an add-on file: on macOS an add-on is a .dylib file.": "これはアドオンのファイルではありません。macOSのアドオンは.dylibファイルです。",
@@ -1912,6 +1912,7 @@
   "The log folder {folder} could not be opened: {error}": "ログフォルダ {folder} を開けませんでした：{error}",
   "Nothing has been written to the log yet. It is kept in {folder}.": "ログにはまだ何も書き込まれていません。ログは {folder} に保存されます。",
   "{shown} of the last {total} entries are shown. The log is kept in {folder} for {days} days.": "最近の {total} 件のうち {shown} 件を表示しています。ログは {folder} に {days} 日間保存されます。",
+  "Processes the sound, after the VST plugins.": "VSTプラグインの後で音を加工します。",
   "This song could not be played: the file is missing.": "この曲を再生できませんでした：ファイルが見つかりません。",
   "This song could not be played: another program has locked the file.": "この曲を再生できませんでした：ほかのプログラムがファイルをロックしています。",
   "This song could not be played: its format is not supported.": "この曲を再生できませんでした：この形式には対応していません。",
@@ -2549,6 +2550,7 @@
   "{name} did not start: {why}": "{name}が起動しませんでした：{why}",
   "Install the add-on {file}? An add-on is a program that runs inside the player with the player's rights: it can read and change your files. Install only add-ons you trust.": "アドオン{file}をインストールしますか？アドオンはプレーヤーの中でプレーヤーと同じ権限で動くプログラムで、ファイルを読んだり変更したりできます。信頼できるアドオンだけをインストールしてください。",
   "Remove the add-on {name}? Its file is deleted from the add-ons folder.": "アドオン{name}を削除しますか？ファイルはアドオンフォルダから削除されます。",
+  "Add-ons process the sound ({names}), so the samples are changed.": "アドオン（{names}）が音を加工するため、サンプルが変わります。",
   "The lyrics could not be looked up: {error}": "歌詞を検索できませんでした：{error}"
  }
 }

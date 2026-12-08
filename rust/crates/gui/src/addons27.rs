@@ -4,7 +4,8 @@
 //! reason), shows it with its switch, what it does, its settings and Remove…; Add-ons ▸ in
 //! a song's menu runs its commands (a notice, a copy), the add-on hears what is played and
 //! asks the player for the next song; switched off it leaves the menus, and Remove… takes
-//! it away.  The test add-ons are `tests/addons/test_addon.c` (`addons::test_addons`).
+//! it away; an add-on that processes the sound (second batch) says so and is given to the
+//! engine until it is switched off.  The test add-ons are `tests/addons/test_addon.c` (`addons::test_addons`).
 
 use egui::{pos2, vec2, Event, PointerButton, Pos2, Rect};
 use realhires::addons::{self as a, Status};
@@ -281,6 +282,16 @@ fn addons_27_install_commands_playback_off_and_remove() {
         assert!(!file.exists(), "its file is deleted");
     }
 
+    // ---- second batch: an add-on that processes the sound says so, and the engine gets it
+    assert_eq!(install(&ctx, &mut p, &built["gain"]), a::installed("Test Gain"));
+    run_until(&ctx, &mut p, "the gain add-on", |p| p.engine.addon_names() == ["Test Gain"]);
+    let t = settle(&ctx, &mut p);
+    assert!(has(&t, "Test Gain 1.0") && has(&t, "Processes the sound, after the VST plugins."));
+    button(&ctx, &mut p, "Test Gain 1.0");
+    run_until(&ctx, &mut p, "the gain add-on off", |p| p.engine.addon_names().is_empty());
+    p.addons.list.remove("test.gain");
+    assert!(has(&settle(&ctx, &mut p), a::NONE_YET));
+
     // ---- in Japanese
     i18n::set_thread_language("ja");
     for text in ["Add-ons", "Install from file…", "Open add-ons folder", "Install add-on", "Remove add-on", "Running", "Switched off", "Web page", "Restore its settings"] {
@@ -291,6 +302,9 @@ fn addons_27_install_commands_playback_off_and_remove() {
     }
     assert_ne!(i18n::tr_text(&a::installed("Test Echo")), a::installed("Test Echo"));
     assert_ne!(i18n::tr_text(&a::install_question("x.so")), a::install_question("x.so"));
+    assert_ne!(i18n::tr("Processes the sound, after the VST plugins."), "Processes the sound, after the VST plugins.");
+    let on = a::on_text(&["Test Gain".to_string()]);
+    assert_eq!(i18n::tr_text(&on), "アドオン（Test Gain）が音を加工するため、サンプルが変わります。");
     let t = add_ons_page(&ctx, &mut p);
     assert!(has(&t, i18n::tr("Add-ons")) && has(&t, &i18n::tr_text(a::NONE_YET)));
     i18n::set_thread_language("en");

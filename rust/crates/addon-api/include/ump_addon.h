@@ -15,9 +15,12 @@
  *    belongs to the player and is given back through the host's free_string.
  *  - info is the add-on's description as JSON and stays valid until close.
  *  - handle is called from one thread at a time, never the user interface's thread.
- *  - process is for audio (add-ons whose info says "dsp": true): it will be called from the
- *    audio thread, possibly while handle runs, and must not wait.  The player does not call
- *    it yet (a later 2.7 update does); set it to NULL until then or keep it ready.
+ *  - process is for audio (add-ons whose info says "dsp": true): the player calls it with
+ *    every block of decoded samples (interleaved 32-bit floats, frames x channels, after the
+ *    VST plugins) from its decoding thread, which works about two seconds ahead of what is
+ *    heard, possibly while handle runs on another thread.  It changes the samples in place,
+ *    must be quick and must not wait for long.  Add-ons that do not process the sound set
+ *    it to NULL.
  *  - close is the last call; the player never calls the add-on after it.  The library
  *    stays loaded until the player quits, so threads the add-on started may still end.
  *  - The host's functions may be called from any thread until close.

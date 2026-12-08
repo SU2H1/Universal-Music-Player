@@ -30,7 +30,7 @@ A **component** is one step of the DSP chain: a name, a description, parameters 
 audio filters it runs, written with `{key}` placeholders for the parameters. Both versions of the player (the
 Python app and the Rust app) run the chain inside the song's FFmpeg decode, so a component sounds the same in both.
 The order of processing is: ReplayGain, the equalizer, the DSP chain (its entries from the top down), the VST
-plugins, the volume, and dither.
+plugins, the add-ons that process the sound (2.7, below), the volume, and dither.
 
 The app comes with thirteen built-in components (Crossfeed for headphones, Stereo width, Bass boost, Treble,
 Compressor, Limiter, Volume leveller, Mono, Swap left and right, Balance, Subsonic filter, Echo and Gain); their ids
@@ -195,7 +195,7 @@ or wrong ones get the component's defaults, and values are kept within the param
 An add-on is a program made for the player (2.7, issue #13 item 6, Rust app only): a native library for the computer
 the player runs on, a `.dll` file on Windows, a `.dylib` file on macOS and a `.so` file on Linux, built for the same
 processor as the player (x64 or arm64). It runs inside the player with the player's rights, so it can read and change
-your files; install only add-ons you trust. This first version lets an add-on
+your files; install only add-ons you trust. An add-on can
 
 * add **commands to the songs' menus** (Add-ons ▸ in a song's menu and in the menu of several chosen songs), which get
   the chosen songs and can answer with a notice, an error or text for the clipboard;
@@ -203,11 +203,10 @@ your files; install only add-ons you trust. This first version lets an add-on
 * **control playback** (play/pause, play, pause, next, previous) and show a notice;
 * have **settings that the player draws** in Settings → Add-ons from the add-on's description (text, number, on/off
   switch or a choice), saved by the player and given to the add-on;
-* write lines into the player's log (Settings → Show Log…).
+* write lines into the player's log (Settings → Show Log…);
+* **process the sound** like a VST plugin (an equalizer, a crossfeed, a meter...): see "Processing the sound" below.
 
-Audio processing (an add-on as a sound effect, like a VST plugin) and a browser of add-ons come in later 2.7 updates.
-The `"dsp"` field and the `process` function below are already part of the interface, but the player does not call
-`process` yet.
+A browser of add-ons comes in a later 2.7 update.
 
 ### Installing, switching off and removing
 
@@ -247,7 +246,7 @@ typedef struct UmpAddon {
     const char *info;       /* the add-on's description as JSON, valid until close */
     char *(*handle)(void *state, const char *message); /* a message from the player; the answer is JSON or NULL */
     void (*free_string)(void *state, char *text);      /* gives back the add-on's answers */
-    void (*process)(void *state, float *samples, uint32_t frames, uint32_t channels, uint32_t rate); /* not called yet */
+    void (*process)(void *state, float *samples, uint32_t frames, uint32_t channels, uint32_t rate); /* "dsp": true */
     void (*close)(void *state);
 } UmpAddon;
 
@@ -299,8 +298,9 @@ are required; `version`, `author`, `description` and `homepage` are shown in Set
 16, each with its own `id` of the same form and a `title`) are the entries of the Add-ons ▸ menu. `settings` (at most
 32, each with its own `key`, a `label` and a `kind` of `text`, `number`, `toggle` or `choice`; `choice` needs
 `choices`, `number` may have `min` and `max`, any may have `default` and `help`) are drawn by the player; a value that
-does not suit its setting falls back to the default. A description that breaks these rules is refused at install with
-the reason.
+does not suit its setting falls back to the default. `dsp` (default `false`) set to `true` says that the add-on
+processes the sound, so the player calls its `process` (see below). A description that breaks these rules is refused
+at install with the reason.
 
 ### The player's messages (`handle`)
 
@@ -328,3 +328,22 @@ A request is `{"call": "<name>", ...}`; the answer is JSON (an object with `erro
 | `play_pause`, `play`, `pause`, `next`, `previous` | `{"ok": true}`; the player carries it out at its next frame |
 | `notify` (with `text`) | `{"ok": true}`; the text is shown in a message box with the add-on's name |
 
+### Processing the sound (`process`)
+
+An add-on whose description says `"dsp": true` and whose `UmpAddon` has a `process` function processes the sound of
+every song while it is switched on: Settings → Add-ons says "Processes the sound, after the VST plugins." under its
+name, and Playback info's Bit-perfect line names it, because the samples are changed. The player calls `process`
+with each block of decoded samples, after ReplayGain, the equalizer, the DSP chain and the VST plugins, and before the
+volume and dither; the add-ons that process the sound run in the order they were installed.
+
+* `samples` holds `frames` × `channels` interleaved 32-bit floats (full scale is ±1.0), which `process` changes in
+  place; `channels` is 2 today and `rate` is the rate the song is played at (it can change from one call to the next,
+  when the next song has another rate). The block size varies.
+* `process` is called from the player's decoding thread, one call at a time, possibly while `handle` runs on another
+  thread. The player decodes about two seconds ahead of what is heard, so `process` must be quick and must not wait
+  for long. The Rust kit makes `handle` and `process` take turns, so an add-on made with it should answer `handle`
+  quickly.
+* A NaN that `process` leaves becomes silence and an infinity full scale, as for the VST plugins.
+* When the user changes one of its settings, switches it on or off, or installs or removes one, the song restarts at
+  its position, so the change is heard at once. Switched off or removed, the player stops calling `process` before
+  `close`, and it never calls `process` before the `start` message.

@@ -22,6 +22,13 @@
 //! * The player's side of the requests is `Bridge`: what is playing (kept up to date by
 //!   the app), and the requests that need the app (play/pause, next, a notice), which
 //!   `poll()` hands over.
+//! * Second batch (audio): an add-on whose description says `"dsp": true` and that gives a
+//!   `process` function gets an `AudioSlot` when it starts; `Addons::audio()` is the chain of
+//!   the slots of the add-ons that run (`AudioChain`, in the order of the list), which the
+//!   player's decoder calls after the VST plugins.  The slot's lock keeps `close` from
+//!   running while `process` does, and a change of the chain or of a sound add-on's settings
+//!   gives a new chain (`AudioChain::version`), so the song restarts at its position and the
+//!   change is heard at once.
 
 use std::collections::{HashMap, HashSet};
 use std::ffi::{c_char, c_void, CStr, CString};
@@ -57,7 +64,7 @@ pub const CALLS: [&str; 9] = ["version", "now_playing", "settings", "play_pause"
 
 // ----------------------------------------------------------------------- the texts ---
 pub const QUESTION: &str = "An add-on is a program that runs inside the player with the player's rights: it can read and change your files. Install only add-ons you trust.";
-pub const NOTE: &str = "Add-ons are programs made for this player (a .dll file on Windows, a .dylib file on macOS, a .so file on Linux). They add commands to the songs' menus and can follow what is played; each one can be switched off or removed here.";
+pub const NOTE: &str = "Add-ons are programs made for this player (a .dll file on Windows, a .dylib file on macOS, a .so file on Linux). They add commands to the songs' menus, follow what is played or change the sound; each one can be switched off or removed here.";
 pub const NONE_YET: &str = "No add-on is installed.";
 pub const WRONG_FILE_WINDOWS: &str = "This is not an add-on file: on Windows an add-on is a .dll file.";
 pub const WRONG_FILE_MACOS: &str = "This is not an add-on file: on macOS an add-on is a .dylib file.";
@@ -107,6 +114,14 @@ pub fn updated(name: &str, version: &str) -> String {
 }
 pub fn start_failed(name: &str, why: &str) -> String {
     format!("{name} did not start: {why}")
+}
+/// Playback info's bit-perfect row while add-ons process the sound (2.7, second batch).
+pub fn on_text(names: &[String]) -> String {
+    if names.is_empty() {
+        String::new()
+    } else {
+        format!("Add-ons process the sound ({}), so the samples are changed.", names.join(", "))
+    }
 }
 pub fn install_question(file: &str) -> String {
     format!("Install the add-on {file}? {QUESTION}")
@@ -796,8 +811,91 @@ enum Job {
 
 /// What comes back from the add-ons' threads.
 enum Event {
-    Started(String, Result<Manifest, String>),
+    /// it started (with its audio slot when it processes the sound) or did not
+    Started(String, Result<(Manifest, Option<Arc<AudioSlot>>), String>),
     Answer(String, String),
+}
+
+// ------------------------------------------------------------------ the audio (batch 2) ---
+#[derive(Clone, Copy)]
+struct ProcessFn {
+    state: *mut c_void,
+    f: unsafe extern "C" fn(*mut c_void, *mut f32, u32, u32, u32),
+}
+
+// (the add-on promises that `process` may be called from another thread than `handle`)
+unsafe impl Send for ProcessFn {}
+
+/// One add-on's audio processing, shared by its thread (which closes the add-on) and the
+/// player's decoder (which calls `process`).  Its lock is held during `process`, so `close`
+/// never runs in the middle of it; after `shut()` it does nothing.
+pub struct AudioSlot {
+    pub id: String,
+    pub name: String,
+    gate: Mutex<Option<ProcessFn>>,
+}
+
+impl AudioSlot {
+    fn new(id: &str, name: &str, f: ProcessFn) -> AudioSlot {
+        AudioSlot { id: id.to_string(), name: name.to_string(), gate: Mutex::new(Some(f)) }
+    }
+
+    /// Whether the add-on processed `samples` (false once it is closed).
+    fn process(&self, samples: &mut [f32], channels: u32, rate: u32) -> bool {
+        let Ok(gate) = self.gate.lock() else { return false };
+        let Some(p) = *gate else { return false };
+        let frames = (samples.len() / channels as usize) as u32;
+        unsafe { (p.f)(p.state, samples.as_mut_ptr(), frames, channels, rate) };
+        true
+    }
+
+    /// No more `process` calls (waits for one that runs).
+    fn shut(&self) {
+        if let Ok(mut gate) = self.gate.lock() {
+            *gate = None;
+        }
+    }
+
+    pub fn is_open(&self) -> bool {
+        self.gate.lock().map(|g| g.is_some()).unwrap_or(false)
+    }
+}
+
+/// The add-ons that process the sound, in the order of the list (`Addons::audio()`): what
+/// the player's decoder runs after the VST plugins.
+pub struct AudioChain {
+    slots: Vec<Arc<AudioSlot>>,
+    /// a new number for every change of the chain or of its add-ons' settings
+    pub version: u64,
+}
+
+impl AudioChain {
+    /// The add-ons' names, for Playback info.
+    pub fn names(&self) -> Vec<String> {
+        self.slots.iter().filter(|s| s.is_open()).map(|s| s.name.clone()).collect()
+    }
+
+    /// Runs every add-on on `samples` (interleaved, `channels` per frame, at `rate` Hz), then
+    /// makes NaN silent and an infinity full scale.
+    pub fn process(&self, samples: &mut [f32], channels: u32, rate: u32) {
+        if channels == 0 || samples.len() < channels as usize {
+            return;
+        }
+        let whole = samples.len() - samples.len() % channels as usize;
+        let mut any = false;
+        for s in &self.slots {
+            any |= s.process(&mut samples[..whole], channels, rate);
+        }
+        if any {
+            for v in samples.iter_mut() {
+                if v.is_nan() {
+                    *v = 0.0;
+                } else if v.is_infinite() {
+                    *v = v.signum();
+                }
+            }
+        }
+    }
 }
 
 struct Worker {
@@ -820,11 +918,17 @@ fn spawn_worker(path: String, id: String, start: Value, bridge: Arc<Bridge>, eve
                 }
                 other => other,
             };
+            let mut slot: Option<Arc<AudioSlot>> = None;
             let started = match started {
                 Ok(s) => {
                     let msg = json::dumps(&start, json::Style { ensure_ascii: false, ..json::Style::COMPACT });
                     s.handle(&msg);
-                    let _ = events.send(Event::Started(id.clone(), Ok(s.manifest.clone())));
+                    // batch 2: an add-on that processes the sound gets its slot after `start`
+                    let a = unsafe { &*s.raw };
+                    if let (true, Some(f)) = (s.manifest.dsp, a.process) {
+                        slot = Some(Arc::new(AudioSlot::new(&id, &s.manifest.name, ProcessFn { state: a.state, f })));
+                    }
+                    let _ = events.send(Event::Started(id.clone(), Ok((s.manifest.clone(), slot.clone()))));
                     wake();
                     s
                 }
@@ -845,6 +949,9 @@ fn spawn_worker(path: String, id: String, start: Value, bridge: Arc<Bridge>, eve
                     }
                     Job::Close => break,
                 }
+            }
+            if let Some(slot) = &slot {
+                slot.shut(); // (waits for a `process` that runs)
             }
             started.close();
         })
@@ -928,6 +1035,11 @@ pub struct Addons {
     wake: Arc<dyn Fn() + Send + Sync>,
     /// what the add-ons were last told about playback (so a change is told once)
     told: String,
+    /// batch 2: the audio slots of the add-ons that run and process the sound
+    slots: HashMap<String, Arc<AudioSlot>>,
+    /// the chain made of them (`audio()`), made again when `audio_version` changes
+    chain: Option<Arc<AudioChain>>,
+    audio_version: u64,
 }
 
 impl Addons {
@@ -947,6 +1059,9 @@ impl Addons {
             events_rx,
             wake: Arc::new(|| {}),
             told: String::new(),
+            slots: HashMap::new(),
+            chain: None,
+            audio_version: 0,
         };
         let data = std::fs::read_to_string(dir.join(STATE_FILE)).ok().and_then(|t| json::parse(&t).ok());
         if let Some(items) = data.as_ref().and_then(|d| d.get("addons")).and_then(Value::as_array) {
@@ -1063,6 +1178,7 @@ impl Addons {
 
     fn stop_one(&mut self, id: &str, wait: Duration) {
         self.started(id);
+        self.forget_slot(id);
         if let Some(mut w) = self.workers.remove(id) {
             let _ = w.tx.send(Job::Close);
             if let Some(t) = w.thread.take() {
@@ -1167,6 +1283,40 @@ impl Addons {
         self.save();
         let msg = Obj::new().put("type", "settings").put("settings", settings).build();
         self.send(id, &msg, false);
+        // batch 2: the song restarts at its position, so a sound add-on's change is heard at once
+        // (the message is sent first: the add-on has it before the samples decoded again)
+        if self.slots.contains_key(id) {
+            self.audio_changed();
+        }
+    }
+
+    /// The add-ons that process the sound now, in the order of the list (None: none does).
+    /// The same chain until one starts, stops or changes a setting.
+    pub fn audio(&mut self) -> Option<Arc<AudioChain>> {
+        if self.slots.is_empty() {
+            return None;
+        }
+        if self.chain.as_ref().is_none_or(|c| c.version != self.audio_version) {
+            let slots: Vec<Arc<AudioSlot>> = self.entries.iter().filter_map(|e| self.slots.get(e.id()).cloned()).collect();
+            self.chain = Some(Arc::new(AudioChain { slots, version: self.audio_version }));
+        }
+        self.chain.clone()
+    }
+
+    /// Whether this add-on processes the sound now.
+    pub fn processes_sound(&self, id: &str) -> bool {
+        self.slots.contains_key(id)
+    }
+
+    fn audio_changed(&mut self) {
+        self.audio_version += 1;
+        self.chain = None;
+    }
+
+    fn forget_slot(&mut self, id: &str) {
+        if self.slots.remove(id).is_some() {
+            self.audio_changed();
+        }
     }
 
     /// Back to an add-on's default settings.
@@ -1231,10 +1381,14 @@ impl Addons {
         let mut out = vec![];
         while let Ok(ev) = self.events_rx.try_recv() {
             match ev {
-                Event::Started(id, Ok(m)) => {
+                Event::Started(id, Ok((m, slot))) => {
                     self.started(&id);
                     if self.workers.contains_key(&id) {
                         self.status.insert(id.clone(), Status::Running);
+                        if let Some(slot) = slot {
+                            self.slots.insert(id.clone(), slot);
+                            self.audio_changed();
+                        }
                         crate::applog::info("addon", &format!("The add-on {} ({id}) started.", m.title()));
                         // what it says of itself now (the same file: only in case it differs)
                         if let Some(e) = self.entries.iter_mut().find(|e| e.id() == id) {
@@ -1249,6 +1403,7 @@ impl Addons {
                 Event::Started(id, Err(why)) => {
                     self.started(&id);
                     self.workers.remove(&id);
+                    self.forget_slot(&id);
                     let name = self.entry(&id).map(|e| e.manifest.name.clone()).unwrap_or_else(|| id.clone());
                     let text = start_failed(&name, &why);
                     crate::applog::warning("addon", &text);
@@ -1281,6 +1436,8 @@ impl Addons {
     /// Closes every add-on (the app ends), waiting at most `wait` in all.
     pub fn shutdown(&mut self, wait: Duration) {
         let end = Instant::now() + wait;
+        self.slots.clear();
+        self.audio_changed();
         let ids: Vec<String> = self.workers.keys().cloned().collect();
         for id in &ids {
             if let Some(w) = self.workers.get(id) {
@@ -1310,8 +1467,8 @@ pub mod test_addons {
     use std::process::Command;
 
     /// The kinds the C file builds (its define KIND).
-    pub const KINDS: [(&str, u32); 7] =
-        [("good", 0), ("crash", 1), ("hang", 2), ("noentry", 3), ("badapi", 4), ("badinfo", 5), ("refuse", 6)];
+    pub const KINDS: [(&str, u32); 8] =
+        [("good", 0), ("crash", 1), ("hang", 2), ("noentry", 3), ("badapi", 4), ("badinfo", 5), ("refuse", 6), ("gain", 7)];
     pub const NO_COMPILER: &str = "no C compiler (cc, gcc, clang or cl) on the PATH to build the test add-ons";
 
     pub fn suffix() -> &'static str {
