@@ -63,6 +63,7 @@ pub mod taskbar;
 pub mod textmatch;
 pub mod themes;
 pub mod trash;
+pub mod update;
 pub mod verdict;
 pub mod vsthost;
 

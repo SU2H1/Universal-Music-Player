@@ -23,6 +23,12 @@ Start the app
             ./uninstall.sh removes that again.  The app runs from this
             folder, so re-run install.sh if you move the folder.
 
+Updating (2.8): the app asks GitHub at each start whether a newer version is
+out (Settings > Updates turns this off; "Check for Updates..." asks at any
+time).  Update now downloads and checks the new version and replaces this
+copy where it is, so no second copy appears; your library, playlists and
+settings are kept.  Keep the app in a folder you can change.
+
 The music player (2.0)
 ----------------------
 The app opens on your Library.  The first time, choose your music folder

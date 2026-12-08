@@ -93,6 +93,9 @@ mod style;
 mod tabs;
 mod tagtools;
 mod taskbar;
+mod updatewin;
+#[cfg(test)]
+mod updates28;
 mod upnext;
 mod vstwin;
 mod web;
@@ -131,6 +134,11 @@ fn main() {
     // 2.7 (item 6): and an add-on (`addonwin::probe_command()`)
     if args.first().map(String::as_str) == Some(realhires::addons::PROBE_ARG) {
         std::process::exit(realhires::addons::probe_main(&args[1..]));
+    }
+    // 2.8 (item 15): the update's helper, which swaps the new version in once the app has closed
+    if args.first().map(String::as_str) == Some(realhires::update::APPLY_ARG) {
+        let plan = args.get(1).map(std::path::PathBuf::from).unwrap_or_default();
+        std::process::exit(realhires::update::apply_from(&plan));
     }
     if args.iter().any(|a| a == "--version") {
         println!("universal-music-player {}", realhires::VERSION);

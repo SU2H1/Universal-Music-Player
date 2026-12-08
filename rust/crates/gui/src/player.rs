@@ -1003,6 +1003,8 @@ pub struct Player {
     pub dsp: crate::dspwin::Dsp,
     /// 2.7 (item 6): the add-ons (`addonwin.rs`)
     pub addons: crate::addonwin::AddonsUi,
+    /// 2.8 (item 15): the check for a newer version and Update now (`updatewin.rs`)
+    pub updates: crate::updatewin::UpdatesUi,
     /// where the playback bar's equalizer button was drawn (its right click opens the DSP Manager; tests)
     pub eq_button: Option<egui::Rect>,
     /// 2.5: a layout of your own: the Customize Layout window and what the layout needs (`layoutwin.rs`)
@@ -1237,6 +1239,7 @@ impl Player {
             audio: Default::default(),
             dsp: crate::dspwin::Dsp::new(),
             addons: Default::default(),
+            updates: Default::default(),
             eq_button: None,
             layout_ui: Default::default(),
             log_win: None,
@@ -3047,6 +3050,7 @@ impl Player {
         self.places_tick(); // 2.4: the place the plays are stored with
         self.dsp_tick(); // 2.5: FFmpeg's filters for the DSP chain, once known
         self.addons_tick(); // 2.7 (item 6): the add-ons start, hear what plays, are answered
+        self.updates_tick(); // 2.8 (item 15): the check for a newer version, Update now
         self.apply_settings_due(&ctx);
         if let Some(at) = self.search_due {
             if Instant::now() >= at {
@@ -3759,9 +3763,10 @@ impl Player {
         let had_dialog = self.name_dialog.is_some() || self.confirm.is_some() || self.tag_job.is_some();
         // 2.7 (item 6, third batch): Browse add-ons, under its questions (drawn before them)
         let browser_open = crate::addonbrowser::addon_browser_window(self, ctx, pal);
+        let updates_open = !browser_open && crate::updatewin::update_window(self, ctx, pal); // 2.8 (item 15)
         self.dialogs(ctx, pal);
-        if browser_open {
-            return; // Esc belongs to the add-on browser while it is open
+        if browser_open || updates_open {
+            return; // Esc belongs to the add-on browser or the Updates window while it is open
         }
         let picker_open = self.label_picker.is_some();
         self.label_picker_window(ctx, pal);
@@ -5593,11 +5598,11 @@ pub(crate) mod tests {
             copied
         };
 
-        // Settings: About, Show Log… and Copy Diagnostic Information under the group list
+        // Settings: About, Check for Updates… (2.8), Show Log… and Copy Diagnostic Information under the group list
         p.go(Page::Settings);
         settle(&mut p);
         let names: Vec<&str> = p.about_buttons.iter().map(|(n, _)| *n).collect();
-        assert_eq!(names, ["About", "Show Log…", "Copy Diagnostic Information"]);
+        assert_eq!(names, ["About", "Check for Updates…", "Show Log…", "Copy Diagnostic Information"]);
         let rects: Vec<Rect> = p.about_buttons.iter().map(|(_, r)| *r).collect();
         assert!(rects.windows(2).all(|w| w[0].bottom() <= w[1].top()), "one under the other: {rects:?}");
         assert!(rects.iter().all(|r| r.bottom() <= 768.0 && r.right() <= 1024.0), "on the screen: {rects:?}");

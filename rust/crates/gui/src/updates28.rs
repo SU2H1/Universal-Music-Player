@@ -1,0 +1,338 @@
+//! 2.8 item 15 in the egui player (the test; Rust app only), headlessly in a 1024 x 768 window
+//! like the CI runners' screens, against a fake GitHub on 127.0.0.1: at the start the app asks
+//! once (not when the setting is off) and shows "Version X is out" at the foot of the sidebar; a
+//! click opens the Updates window with What's new, Later hides the notice until the next start,
+//! Skip this version until a newer one, × on the row is Later; Check for Updates… (under About)
+//! asks at once, says when this is the latest version and honours GitHub's Retry-After; Update now
+//! downloads the package for this computer, refuses one whose SHA-256 differs, unpacks it beside
+//! a copy of the app (`$REALHIRES_UPDATE_TARGET`) and hands the plan to the helper, whose swap
+//! the test runs itself; the next start says that the update was installed.
+
+use std::io::{Read, Write};
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
+
+use egui::{pos2, vec2, Event, PointerButton, Pos2, Rect};
+use realhires::settings::Settings;
+use realhires::update as up;
+use realhires::{i18n, musiclib, playerstate};
+
+use crate::player::{Page, Player};
+
+const W: f32 = 1024.0;
+const H: f32 = 768.0;
+
+/// The fake GitHub: what `/latest` answers (status, extra headers, body), the packages, and the
+/// requests it got.
+#[derive(Default)]
+struct Fake {
+    latest: (u16, Vec<(String, String)>, String),
+    files: Vec<(String, Vec<u8>)>,
+    asked: Vec<String>,
+}
+
+fn serve(fake: Arc<Mutex<Fake>>) -> u16 {
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = listener.local_addr().unwrap().port();
+    std::thread::spawn(move || {
+        for stream in listener.incoming() {
+            let Ok(mut s) = stream else { continue };
+            let mut buf = vec![];
+            let mut chunk = [0u8; 1024];
+            while !buf.windows(4).any(|w| w == b"\r\n\r\n") {
+                match s.read(&mut chunk) {
+                    Ok(0) | Err(_) => break,
+                    Ok(n) => buf.extend_from_slice(&chunk[..n]),
+                }
+            }
+            let path = String::from_utf8_lossy(&buf).split_whitespace().nth(1).unwrap_or("").to_string();
+            let (status, headers, body) = {
+                let mut f = fake.lock().unwrap();
+                f.asked.push(path.clone());
+                if path == "/latest" {
+                    (f.latest.0, f.latest.1.clone(), f.latest.2.clone().into_bytes())
+                } else {
+                    match f.files.iter().find(|(n, _)| path == format!("/pkg/{n}")) {
+                        Some((_, data)) => (200, vec![], data.clone()),
+                        None => (404, vec![], vec![]),
+                    }
+                }
+            };
+            let extra: String = headers.iter().map(|(k, v)| format!("{k}: {v}\r\n")).collect();
+            let _ = write!(s, "HTTP/1.1 {status} X\r\nContent-Length: {}\r\n{extra}Connection: close\r\n\r\n", body.len());
+            let _ = s.write_all(&body);
+        }
+    });
+    port
+}
+
+/// GitHub's answer for a release of `version` with one package for this computer.
+fn release(port: u16, version: &str, package: Option<(&str, u64, &str)>) -> String {
+    let assets = match package {
+        Some((name, size, sha)) => format!(
+            r#"[{{"name": "{name}", "size": {size}, "digest": "sha256:{sha}", "browser_download_url": "http://127.0.0.1:{port}/pkg/{name}"}}]"#
+        ),
+        None => "[]".into(),
+    };
+    let body = format!("## What's new in {version}\n\n**Faster** start, and a fix.\n\n## Download\n\nPick one.");
+    let body = realhires::json::dumps(&realhires::json::Value::Str(body), realhires::json::Style::PRETTY);
+    format!(r#"{{"tag_name": "v{version}", "html_url": "https://github.com/SU2H1/Universal-Music-Player/releases/tag/v{version}", "body": {body}, "assets": {assets}}}"#)
+}
+
+fn isolate(tmp: &std::path::Path, port: u16) {
+    let _ = std::fs::remove_dir_all(tmp);
+    std::fs::create_dir_all(tmp).unwrap();
+    std::env::set_var("REALHIRES_RESULTS", tmp.join("results.sqlite"));
+    std::env::set_var("REALHIRES_SETTINGS", tmp.join("settings.json"));
+    std::env::set_var(musiclib::LIBRARY_ENV, tmp.join("library.sqlite"));
+    std::env::set_var(playerstate::PLAYER_ENV, tmp.join("player.json"));
+    std::env::set_var(crate::audio::BACKEND_ENV, "null");
+    std::env::set_var(realhires::themes::THEMES_ENV, tmp.join("themes.json"));
+    std::env::set_var(realhires::smarttabs::TABS_ENV, tmp.join("tabs"));
+    std::env::set_var(realhires::covers::COVERS_ENV, tmp.join("covers"));
+    std::env::set_var(realhires::trash::TRASH_ENV, tmp.join("trash"));
+    std::env::set_var(up::URL_ENV, format!("http://127.0.0.1:{port}/latest"));
+    std::env::remove_var(up::TARGET_ENV);
+}
+
+fn run(ctx: &egui::Context, p: &mut Player, events: Vec<Event>) -> Vec<(String, Rect)> {
+    fn walk(shape: &egui::Shape, out: &mut Vec<(String, Rect)>) {
+        match shape {
+            egui::Shape::Text(t) => out.push((t.galley.text().to_string(), t.visual_bounding_rect())),
+            egui::Shape::Vec(v) => v.iter().for_each(|s| walk(s, out)),
+            _ => {}
+        }
+    }
+    let raw = egui::RawInput { screen_rect: Some(Rect::from_min_size(pos2(0.0, 0.0), vec2(W, H))), events, ..Default::default() };
+    let out = ctx.run_ui(raw, |ui| p.ui(ui));
+    let mut texts = vec![];
+    out.shapes.iter().for_each(|s| walk(&s.shape, &mut texts));
+    out.drop_without_applying_deltas();
+    texts
+}
+
+fn settle(ctx: &egui::Context, p: &mut Player) -> Vec<(String, Rect)> {
+    for _ in 0..4 {
+        run(ctx, p, vec![]);
+    }
+    run(ctx, p, vec![])
+}
+
+fn click(ctx: &egui::Context, p: &mut Player, at: Pos2) {
+    run(ctx, p, vec![Event::PointerMoved(at)]);
+    run(ctx, p, vec![Event::PointerButton { pos: at, button: PointerButton::Primary, pressed: true, modifiers: Default::default() }]);
+    run(ctx, p, vec![Event::PointerButton { pos: at, button: PointerButton::Primary, pressed: false, modifiers: Default::default() }]);
+    run(ctx, p, vec![Event::PointerMoved(pos2(W - 5.0, H - 5.0))]);
+}
+
+fn has(texts: &[(String, Rect)], text: &str) -> bool {
+    texts.iter().any(|(t, _)| t == text)
+}
+
+fn last(texts: &[(String, Rect)], text: &str) -> Pos2 {
+    let found = texts.iter().rev().find(|(t, _)| t == text).map(|(_, r)| r.center());
+    found.unwrap_or_else(|| panic!("no {text:?} in {:?}", texts.iter().map(|t| &t.0).collect::<Vec<_>>()))
+}
+
+fn button(ctx: &egui::Context, p: &mut Player, text: &str) {
+    let t = settle(ctx, p);
+    click(ctx, p, last(&t, text));
+}
+
+fn run_until(ctx: &egui::Context, p: &mut Player, what: &str, done: impl Fn(&Player) -> bool) {
+    let t0 = Instant::now();
+    while !done(p) {
+        assert!(t0.elapsed() < Duration::from_secs(60), "timed out waiting for {what}");
+        run(ctx, p, vec![]);
+        std::thread::sleep(Duration::from_millis(10));
+    }
+}
+
+/// A start of the app: the check at the start has answered (when it asks).
+fn start(ctx: &egui::Context, cfg: &Settings) -> Player {
+    let mut p = Player::new(ctx, cfg.clone(), vec![]);
+    run_until(ctx, &mut p, "the start", |p| !p.library_updating());
+    settle(ctx, &mut p);
+    run_until(ctx, &mut p, "the check", |p| !p.updates.checking());
+    p
+}
+
+fn asked(fake: &Arc<Mutex<Fake>>, path: &str) -> usize {
+    fake.lock().unwrap().asked.iter().filter(|a| *a == path).count()
+}
+
+/// The fake copy of the app the update replaces, and the package of the new version.
+fn copies(tmp: &std::path::Path) -> (up::Target, std::path::PathBuf) {
+    let kind = if cfg!(target_os = "macos") { up::Kind::Bundle } else { up::Kind::Folder };
+    let target = match kind {
+        up::Kind::Bundle => tmp.join("Applications").join("Universal Music Player.app"),
+        up::Kind::Folder => tmp.join("UniversalMusicPlayer"),
+    };
+    let exe_dir = if kind == up::Kind::Bundle { target.join("Contents").join("MacOS") } else { target.clone() };
+    std::fs::create_dir_all(exe_dir.join("ffmpeg")).unwrap();
+    std::fs::write(exe_dir.join(up::APP_EXE), "old app").unwrap();
+    std::fs::write(exe_dir.join("ffmpeg").join("ffmpeg"), "old ffmpeg").unwrap();
+    let top = tmp.join("build").join(up::PACKAGE_DIR);
+    let new_dir = if kind == up::Kind::Bundle { top.join(up::PACKAGE_APP).join("Contents").join("MacOS") } else { top.clone() };
+    std::fs::create_dir_all(new_dir.join("ffmpeg")).unwrap();
+    std::fs::write(new_dir.join(up::APP_EXE), "new app").unwrap();
+    std::fs::write(new_dir.join("ffmpeg").join("ffmpeg"), "new ffmpeg").unwrap();
+    std::fs::write(top.join("README.txt"), "read me").unwrap();
+    let platform = realhires::addonindex::platform().unwrap_or("linux-x64");
+    let archive = tmp.join(up::package_name("99.0.0", platform).unwrap());
+    up::pack(&top, &archive).unwrap();
+    (up::Target { path: target, kind }, archive)
+}
+
+#[test]
+fn updates_28_notice_window_check_skip_and_update_now() {
+    let _env = crate::TEST_ENV.lock().unwrap_or_else(|e| e.into_inner());
+    i18n::set_thread_language("en");
+    let fake = Arc::new(Mutex::new(Fake::default()));
+    let port = serve(fake.clone());
+    let tmp = std::env::temp_dir().join(format!("rhr-updates28-{}", std::process::id()));
+    isolate(&tmp, port);
+    fake.lock().unwrap().latest = (200, vec![], release(port, "99.0.0", None));
+    let mut cfg = Settings::default();
+    cfg.analyse_moods = false;
+    assert!(cfg.check_updates, "on by default");
+    let ctx = egui::Context::default();
+
+    // ---- the start asks once and says that 99.0.0 is out
+    let mut p = start(&ctx, &cfg);
+    assert_eq!(asked(&fake, "/latest"), 1);
+    let t = settle(&ctx, &mut p);
+    assert!(has(&t, "Version 99.0.0 is out"), "the notice at the foot of the sidebar");
+    assert!(!p.updates.window, "the window waits for a click");
+    // a click on it opens the window with What's new
+    click(&ctx, &mut p, last(&t, "Version 99.0.0 is out"));
+    let t = settle(&ctx, &mut p);
+    assert!(p.updates.window);
+    for text in ["Updates", "What's new", "Faster start, and a fix.", "Update now", "Later", "Skip this version", "Release page"] {
+        assert!(has(&t, text), "{text:?} in the window");
+    }
+    assert!(has(&t, &format!("You have version {}.", realhires::VERSION)));
+    assert!(!t.iter().any(|(s, _)| s.contains("Pick one")), "only the What's new section");
+    // Later: gone until the next start
+    button(&ctx, &mut p, "Later");
+    let t = settle(&ctx, &mut p);
+    assert!(!p.updates.window && !has(&t, "Version 99.0.0 is out"));
+    assert_eq!(up::skipped(), "");
+    drop(p);
+
+    // ---- the next start says it again; × on the row is Later
+    let mut p = start(&ctx, &cfg);
+    assert_eq!(asked(&fake, "/latest"), 2);
+    settle(&ctx, &mut p);
+    let x = p.job_hits.rows.iter().find(|r| r.0 == crate::jobs::JobKind::Update).and_then(|r| r.2).expect("the row's ×");
+    click(&ctx, &mut p, x.center());
+    assert!(!has(&settle(&ctx, &mut p), "Version 99.0.0 is out"));
+
+    // ---- Check for Updates… under About asks at once; Skip this version
+    p.go(Page::Settings);
+    button(&ctx, &mut p, "Check for Updates…");
+    run_until(&ctx, &mut p, "the check by hand", |p| !p.updates.checking());
+    assert_eq!(asked(&fake, "/latest"), 3);
+    let t = settle(&ctx, &mut p);
+    assert!(p.updates.window && has(&t, "Skip this version"));
+    button(&ctx, &mut p, "Skip this version");
+    assert_eq!(up::skipped(), "99.0.0");
+    drop(p);
+    // the next start asks but says nothing of a skipped version
+    let mut p = start(&ctx, &cfg);
+    assert_eq!(asked(&fake, "/latest"), 4);
+    assert!(!has(&settle(&ctx, &mut p), "Version 99.0.0 is out"));
+    drop(p);
+
+    // ---- the setting off: nothing is asked at the start; the Updates settings page
+    let mut off = cfg.clone();
+    off.check_updates = false;
+    let mut p = start(&ctx, &off);
+    assert_eq!(asked(&fake, "/latest"), 4, "nothing asked with the setting off");
+    p.go(Page::Settings);
+    p.settings_group = realhires::settings::GROUPS.iter().position(|g| *g == "Updates").unwrap();
+    let t = settle(&ctx, &mut p);
+    for text in ["Updates", "Check for updates when the app starts", &format!("You have version {}.", realhires::VERSION)] {
+        assert!(has(&t, text), "{text:?} on the Updates page");
+    }
+
+    // ---- this version is the latest
+    fake.lock().unwrap().latest = (200, vec![], release(port, realhires::VERSION, None));
+    p.check_updates_now();
+    run_until(&ctx, &mut p, "the check", |p| !p.updates.checking());
+    let t = settle(&ctx, &mut p);
+    assert!(has(&t, &format!("You have the latest version ({}).", realhires::VERSION)));
+    assert!(has(&t, "Check again") && !has(&t, "Update now"));
+
+    // ---- GitHub asks to wait: said, and the next check waits without asking
+    fake.lock().unwrap().latest = (429, vec![("Retry-After".into(), "120".into())], String::new());
+    button(&ctx, &mut p, "Check again");
+    run_until(&ctx, &mut p, "the check", |p| !p.updates.checking());
+    let t = settle(&ctx, &mut p);
+    assert!(has(&t, "GitHub asks to wait about 2 min before the next check."), "{:?}", p.updates.message);
+    let before = asked(&fake, "/latest");
+    button(&ctx, &mut p, "Check again");
+    settle(&ctx, &mut p);
+    assert_eq!(asked(&fake, "/latest"), before, "not asked again before the time GitHub gave");
+    drop(p);
+
+    // ---- Update now: a package whose SHA-256 differs is refused and nothing is changed
+    let (target, archive) = copies(&tmp);
+    std::env::set_var(up::TARGET_ENV, &target.path);
+    let data = std::fs::read(&archive).unwrap();
+    let name = archive.file_name().unwrap().to_string_lossy().into_owned();
+    let sha = realhires::addonindex::sha256_hex(&data);
+    {
+        let mut f = fake.lock().unwrap();
+        f.files = vec![(name.clone(), data.clone())];
+        f.latest = (200, vec![], release(port, "99.0.0", Some((&name, data.len() as u64, &"0".repeat(64)))));
+    }
+    let mut p = start(&ctx, &off);
+    p.check_updates_now();
+    run_until(&ctx, &mut p, "the check", |p| !p.updates.checking());
+    button(&ctx, &mut p, "Update now");
+    run_until(&ctx, &mut p, "the download", |p| !p.updates.downloading());
+    let t = settle(&ctx, &mut p);
+    let refused = format!("Version 99.0.0 could not be downloaded: {}.", up::WRONG_HASH);
+    assert!(has(&t, &refused), "{:?}", p.updates.message);
+    assert!(p.updates.ready.is_none() && !up::staging(&target).exists(), "nothing is left");
+    let exe = |t: &up::Target| match t.kind {
+        up::Kind::Bundle => t.path.join("Contents").join("MacOS").join(up::APP_EXE),
+        up::Kind::Folder => t.path.join(up::APP_EXE),
+    };
+    assert_eq!(std::fs::read_to_string(exe(&target)).unwrap(), "old app");
+
+    // ---- the right package: downloaded, checked, unpacked beside the copy, the plan handed over
+    fake.lock().unwrap().latest = (200, vec![], release(port, "99.0.0", Some((&name, data.len() as u64, &sha))));
+    p.check_updates_now();
+    run_until(&ctx, &mut p, "the check", |p| !p.updates.checking());
+    button(&ctx, &mut p, "Update now");
+    run_until(&ctx, &mut p, "the download", |p| !p.updates.downloading());
+    let t = settle(&ctx, &mut p);
+    let plan = p.updates.ready.clone().unwrap_or_else(|| panic!("the plan: {:?}", p.updates.message));
+    assert!(has(&t, "Installing the update: the app closes and starts again."));
+    assert_eq!(plan.target, target.path);
+    assert_eq!(plan.version, "99.0.0");
+    assert!(plan.start, "the helper starts the app again");
+    assert!(plan.new.starts_with(up::staging(&target)), "unpacked beside the copy");
+    assert_eq!(asked(&fake, &format!("/pkg/{name}")), 2);
+    drop(p);
+    // the helper's part (the app has closed): the copy is replaced where it is
+    std::fs::write(&plan.lock, "").unwrap();
+    assert_eq!(up::apply(&up::Plan { start: false, ..plan.clone() }), 0);
+    assert_eq!(std::fs::read_to_string(exe(&target)).unwrap(), "new app");
+
+    // ---- the next start says so and cleans up; × hides it
+    let mut p = start(&ctx, &off);
+    let t = settle(&ctx, &mut p);
+    assert!(has(&t, "Updated to version 99.0.0."), "how the update went");
+    assert!(!up::staging(&target).exists(), "what the update left is deleted");
+    let x = p.job_hits.rows.iter().find(|r| r.0 == crate::jobs::JobKind::Update).and_then(|r| r.2).expect("the row's ×");
+    click(&ctx, &mut p, x.center());
+    assert!(!has(&settle(&ctx, &mut p), "Updated to version 99.0.0."));
+    drop(p);
+
+    std::env::remove_var(up::URL_ENV);
+    std::env::remove_var(up::TARGET_ENV);
+    let _ = std::fs::remove_dir_all(&tmp);
+}
