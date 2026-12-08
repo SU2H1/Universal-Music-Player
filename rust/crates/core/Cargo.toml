@@ -28,3 +28,5 @@ unicode-normalization = "0.1"
 libloading = "0.8.9"
 # 2.7 (item 6): the add-ons' C interface (this workspace's own crate)
 ump-addon = { path = "../addon-api" }
+# 2.7 (item 6, third batch): SHA-256 of downloaded add-ons (ring is already here through rustls)
+ring = { version = "0.17.14", default-features = false }

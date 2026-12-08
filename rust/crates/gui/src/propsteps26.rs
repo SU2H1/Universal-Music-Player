@@ -174,7 +174,9 @@ fn properties_26_previous_and_next_through_the_list() {
     showing(&ctx, &mut p, "Third");
     assert_eq!(title_of(&songs[3]), "Fourth (edited)", "saved before going on");
     // a song that left the library is skipped: Previous from Third goes to First
-    std::fs::remove_file(&songs[1]).unwrap();
+    // (on Windows another thread may still have it open for a moment: `embed::retrying()`,
+    // as the app removes files; CI once failed here with "being used by another process")
+    realhires::embed::retrying(&[songs[1].as_str()], None, || std::fs::remove_file(&songs[1])).unwrap();
     let prev = p.edit_info.as_ref().unwrap().step_rects[0].unwrap().center();
     click(&ctx, &mut p, prev);
     let texts = showing(&ctx, &mut p, "First");

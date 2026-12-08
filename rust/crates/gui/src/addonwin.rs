@@ -14,7 +14,8 @@
 //! * `Player::addons_tick()`, every frame: starts the add-ons that are on (once), tells them
 //!   what is playing when it changes, and carries out their requests (play/pause, next,
 //!   previous, a notice); second batch: gives the engine the add-ons that process the sound
-//!   (`addons::Addons::audio()` → `Engine::set_addon_audio()`).
+//!   (`addons::Addons::audio()` → `Engine::set_addon_audio()`); third batch: the browser's
+//!   list and download (`addonbrowser.rs`).
 
 use std::collections::VecDeque;
 use std::process::Command;
@@ -63,6 +64,19 @@ pub struct AddonsUi {
     pub copied: Option<String>,
     /// what was last told about playback (state, path) and when
     told: (String, String, Option<Instant>),
+    /// third batch: Browse add-ons… (`addonbrowser.rs`)
+    pub browser: crate::addonbrowser::Browser,
+    /// the add-on the browser downloaded and is being checked: the id and name the list gives
+    pub(crate) expected: Option<(String, String)>,
+    /// ... and its downloaded file, removed after the check
+    pub(crate) downloaded: Option<std::path::PathBuf>,
+}
+
+impl AddonsUi {
+    /// A message box to show (after the one shown now).
+    pub(crate) fn notice(&mut self, title: String, text: String) {
+        self.notices.push_back((title, text));
+    }
 }
 
 impl Default for AddonsUi {
@@ -75,6 +89,9 @@ impl Default for AddonsUi {
             notices: VecDeque::new(),
             copied: None,
             told: (String::new(), String::new(), None),
+            browser: Default::default(),
+            expected: None,
+            downloaded: None,
         }
     }
 }
@@ -108,6 +125,7 @@ impl Player {
                 self.addon_checked(result);
             }
         }
+        self.addon_browser_tick();
         if !self.addons.list.entries.is_empty() {
             self.addons_follow();
         }
@@ -192,7 +210,15 @@ impl Player {
 
     fn addon_checked(&mut self, result: Result<Manifest, String>) {
         let Some(path) = self.addons.checking.take() else { return };
-        let said = result.and_then(|m| self.addons.list.install(&path, m));
+        // third batch: a downloaded add-on must be the one the list names
+        let expected = self.addons.expected.take();
+        let said = result.and_then(|m| match &expected {
+            Some((id, name)) if m.id != *id => Err(realhires::addonindex::not_the_listed(name, &m.id)),
+            _ => self.addons.list.install(&path, m),
+        });
+        if let Some(file) = self.addons.downloaded.take() {
+            let _ = std::fs::remove_file(file);
+        }
         let text = match said {
             Ok(t) | Err(t) => tr_text(&t),
         };
@@ -234,7 +260,11 @@ impl Player {
     /// Settings → Add-ons.
     pub fn addons_settings_ui(&mut self, ui: &mut Ui, pal: &Palette) {
         ui.horizontal_wrapped(|ui| {
-            let busy = self.addons.checking.is_some();
+            let busy = self.addons.checking.is_some() || self.addons.browser.downloading.is_some();
+            // third batch: the add-ons of the list in the player's repository
+            if ui.button(tr!("Browse add-ons…")).clicked() {
+                self.open_addon_browser();
+            }
             if ui.add_enabled(!busy, egui::Button::new(tr!("Install from file…"))).clicked() {
                 self.install_addon_dialog();
             }
@@ -379,6 +409,10 @@ pub fn question(action: &ConfirmAction) -> Option<(String, String, String)> {
             tr_text(&a::install_question(&a::file_name(path))),
             tr!("Install").to_string(),
         )),
+        // third batch: from the browser (the add-on's name and version)
+        ConfirmAction::InstallListed(_, title) => {
+            Some((tr!("Install add-on").to_string(), tr_text(&a::install_question(title)), tr!("Install").to_string()))
+        }
         ConfirmAction::RemoveAddon(_, name) => {
             Some((tr!("Remove add-on").to_string(), tr_text(&a::remove_question(name)), tr!("Remove").to_string()))
         }

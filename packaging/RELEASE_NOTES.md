@@ -1,8 +1,12 @@
-## What's new in 2.6.2
+## What's new in 2.7.0
 
-A small fix for Your Stats. Your library, likes, playlists, play history, themes, settings and saved results are kept.
+Add-ons: the player can now be extended with programs made for it, as foobar2000 can with its components. Your library, likes, playlists, play history, themes, settings and saved results are kept.
 
-**A genre's ranking.** Opening a genre from Most Played (or from the Leaderboard and the top genres of Your Stats) showed the genre's general page. It now shows that genre's ranking: the songs of the genre you played in the period, the most played first, each with its share of the genre's plays (or of the time listened, when sorted by **Time listened**) as a percentage and a bar, and the genre's plays and minutes in all. You can change the period and the sort there, play the genre's songs in rank order with **Play** or **Shuffle**, and **Open the genre's page** still leads to the genre's page in your library.
+**Add-ons.** An add-on is a program made for this player that runs inside it (a .dll file on Windows, a .dylib file on macOS, a .so file on Linux). An add-on can add commands to the songs' menus (**Add-ons ▸** in a song's menu and in the menu of several chosen songs), follow what is played, play, pause or skip songs, show notices and have settings of its own, which the player shows. **Settings → Add-ons → Install from file…** asks first, because an add-on can read and change your files, then checks it in a separate process, so a broken add-on is refused with the reason instead of crashing the player. Each add-on can be switched off or removed, and if an add-on ever crashes the player while it starts, the next start switches add-ons off. How to write one is in docs/components.md, with an example add-on in the repository.
+
+**Add-ons as sound effects.** An add-on can also process the sound, like a VST plugin: it changes every song's samples after the VST plugins, Settings → Add-ons says so under its name, and Playback info's Bit-perfect line names it. Changing one of its settings, or switching it on or off, is heard at once.
+
+**Browse add-ons.** **Settings → Add-ons → Browse add-ons…** lists the add-ons of the list kept in the player's repository on GitHub, with a search box. Each one shows its description and what can be done: **Install**, **Update to** a newer version, **Remove…**, or why it cannot be installed on your computer. An add-on is downloaded only when you install it, checked against the list (its size and SHA-256), asked about first, and then checked like any other add-on before it is installed. The list is read only when you open the window or press **Refresh**. No add-ons are listed yet; authors can add theirs to the list (see docs/components.md).
 
 ## Download
 

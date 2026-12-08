@@ -339,6 +339,14 @@ fn every_window_has_a_close_button_that_closes_it() {
     close_with_x(&ctx, &mut p, "Log");
     assert!(p.log_win.is_none());
 
+    // ---- 2.7 (item 6, third batch): Browse add-ons (a list that does not exist: it says so)
+    std::env::set_var(realhires::addonindex::INDEX_ENV, tmp.join("no-addon-index.json"));
+    p.open_addon_browser();
+    run_until(&ctx, &mut p, "the add-on list", |p| p.addons.browser.index.is_some());
+    close_with_x(&ctx, &mut p, "Browse add-ons");
+    assert!(!p.addons.browser.open);
+    std::env::remove_var(realhires::addonindex::INDEX_ENV);
+
     // ---- the Quality check page's questions and messages: the X is No, and OK
     p.scanner.confirm = Some(crate::dialogs::Confirm {
         title: "Delete all saved results?".into(),

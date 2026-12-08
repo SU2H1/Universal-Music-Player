@@ -5,9 +5,12 @@
 //! a song's menu runs its commands (a notice, a copy), the add-on hears what is played and
 //! asks the player for the next song; switched off it leaves the menus, and Remove… takes
 //! it away; an add-on that processes the sound (second batch) says so and is given to the
-//! engine until it is switched off.  The test add-ons are `tests/addons/test_addon.c` (`addons::test_addons`).
+//! engine until it is switched off; Browse add-ons… (third batch) lists the add-ons of a list,
+//! installs one after the question (refusing a changed file or another add-on), offers an
+//! update and removes it.  The test add-ons are `tests/addons/test_addon.c` (`addons::test_addons`).
 
 use egui::{pos2, vec2, Event, PointerButton, Pos2, Rect};
+use realhires::addonindex as ix;
 use realhires::addons::{self as a, Status};
 use realhires::i18n;
 use realhires::json::Value;
@@ -48,6 +51,7 @@ fn isolate(tmp: &std::path::Path) {
     std::env::set_var(realhires::covers::COVERS_ENV, tmp.join("covers"));
     std::env::set_var(realhires::trash::TRASH_ENV, tmp.join("trash"));
     std::env::remove_var(a::ADDONS_ENV);
+    std::env::remove_var(ix::INDEX_ENV);
 }
 
 /// One frame: the texts drawn and where.
@@ -292,6 +296,92 @@ fn addons_27_install_commands_playback_off_and_remove() {
     p.addons.list.remove("test.gain");
     assert!(has(&settle(&ctx, &mut p), a::NONE_YET));
 
+    // ---- third batch: Browse add-ons…, with a list in a file (the tests never read the real one)
+    let list_dir = tmp.join("list");
+    std::fs::create_dir_all(&list_dir).unwrap();
+    let (gain, echo) = (std::fs::read(&built["gain"]).unwrap(), std::fs::read(&built["good"]).unwrap());
+    std::fs::write(list_dir.join("gain.bin"), &gain).unwrap();
+    std::fs::write(list_dir.join("echo.bin"), &echo).unwrap();
+    let here = ix::platform().expect("a computer the player is made for");
+    let file = |name: &str, data: &[u8]| format!(r#"{{"{here}": {{"url": "{name}", "sha256": "{}", "size": {}}}}}"#, ix::sha256_hex(data), data.len());
+    let entry = |id: &str, name: &str, version: &str, files: String, api: u32| {
+        format!(r#"{{"id": "{id}", "name": "{name}", "version": "{version}", "author": "The tests", "description": "Listed {name}.", "api": {api}, "files": {files}}}"#)
+    };
+    let write_list = |gain_version: &str| {
+        let wrong_hash = format!(r#"{{"{here}": {{"url": "gain.bin", "sha256": "{}", "size": {}}}}}"#, "0".repeat(64), gain.len());
+        let entries = [
+            entry("test.gain", "Test Gain", gain_version, file("gain.bin", &gain), 1),
+            entry("test.liar", "Test Liar", "1.0", file("echo.bin", &echo), 1),
+            entry("test.broken", "Test Broken", "1.0", wrong_hash, 1),
+            entry("test.elsewhere", "Test Elsewhere", "1.0", "{}".into(), 1),
+            entry("test.future", "Test Future", "1.0", file("gain.bin", &gain), 2),
+        ];
+        let list = format!(r#"{{"format": "{}", "version": 1, "addons": [{}, 7]}}"#, ix::FORMAT, entries.join(", "));
+        std::fs::write(list_dir.join("index.json"), list).unwrap();
+    };
+    write_list("1.0");
+    std::env::set_var(ix::INDEX_ENV, list_dir.join("index.json"));
+    add_ons_page(&ctx, &mut p);
+    button(&ctx, &mut p, "Browse add-ons…");
+    assert!(p.addons.browser.open);
+    run_until(&ctx, &mut p, "the list", |p| p.addons.browser.index.is_some());
+    let t = settle(&ctx, &mut p);
+    for text in ["Browse add-ons", ix::ABOUT, "Test Gain 1.0", "Listed Test Gain.", ix::SKIPPED_ONE] {
+        assert!(has(&t, text), "{text:?} is shown: {:?}", t.iter().map(|x| &x.0).collect::<Vec<_>>());
+    }
+    // the search box; an add-on without a file for this computer, or for another interface
+    p.addons.browser.query = "elsewhere".into();
+    let t = settle(&ctx, &mut p);
+    assert!(has(&t, "Test Elsewhere 1.0") && has(&t, ix::NOT_FOR_HERE) && !has(&t, "Test Gain 1.0") && !has(&t, "Install"));
+    p.addons.browser.query = "future".into();
+    let t = settle(&ctx, &mut p);
+    assert!(has(&t, "Test Future 1.0") && has(&t, &a::wrong_api(2)) && !has(&t, "Install"));
+    p.addons.browser.query = "nothing like it".into();
+    assert!(has(&settle(&ctx, &mut p), "No add-on matches your search."));
+    // Install: the question, then the download, the check and the install
+    p.addons.browser.query = "Test Gain".into();
+    button(&ctx, &mut p, "Install");
+    assert_eq!(p.confirm, Some(ConfirmAction::InstallListed("test.gain".into(), "Test Gain 1.0".into())));
+    assert!(has(&settle(&ctx, &mut p), &a::install_question("Test Gain 1.0")), "the add-on question comes first");
+    button(&ctx, &mut p, "Install");
+    assert_eq!(notice(&ctx, &mut p, "the install from the list"), ("Install add-on".to_string(), a::installed("Test Gain")));
+    run_until(&ctx, &mut p, "the start", |p| p.addons.list.status("test.gain") == Status::Running);
+    assert!(p.addons.downloaded.is_none() && p.addons.expected.is_none());
+    let t = settle(&ctx, &mut p);
+    assert!(has(&t, "Installed") && has(&t, "Remove…") && !has(&t, "Install"), "installed: {:?}", t.iter().map(|x| &x.0).collect::<Vec<_>>());
+    // a newer version in the list: Update to …, after Refresh
+    write_list("1.1");
+    button(&ctx, &mut p, "Refresh");
+    run_until(&ctx, &mut p, "the list again", |p| p.addons.browser.index.is_some());
+    let t = settle(&ctx, &mut p);
+    assert!(has(&t, "Update to 1.1") && has(&t, "Version 1.0 is installed."));
+    // a file that is another add-on, and a file that is not the one listed, are refused
+    p.addons.browser.query = "Test Liar".into();
+    button(&ctx, &mut p, "Install");
+    button(&ctx, &mut p, "Install");
+    assert_eq!(notice(&ctx, &mut p, "the liar").1, ix::not_the_listed("Test Liar", "test.echo"));
+    p.addons.browser.query = "Test Broken".into();
+    button(&ctx, &mut p, "Install");
+    button(&ctx, &mut p, "Install");
+    assert_eq!(notice(&ctx, &mut p, "the broken file").1, ix::download_failed("Test Broken", ix::WRONG_HASH));
+    assert_eq!(p.addons.list.entries.iter().map(|e| e.id()).collect::<Vec<_>>(), ["test.gain"], "nothing else was installed");
+    // Remove… from the browser
+    p.addons.browser.query = "Test Gain".into();
+    button(&ctx, &mut p, "Remove…");
+    assert_eq!(p.confirm, Some(ConfirmAction::RemoveAddon("test.gain".into(), "Test Gain".into())));
+    button(&ctx, &mut p, "Remove");
+    assert!(p.addons.list.entries.is_empty());
+    assert!(has(&settle(&ctx, &mut p), "Install"));
+    // a list that cannot be read says why; Esc closes the browser
+    std::fs::write(list_dir.join("index.json"), "{}").unwrap();
+    button(&ctx, &mut p, "Refresh");
+    run_until(&ctx, &mut p, "the bad list", |p| p.addons.browser.index.is_some());
+    assert!(has(&settle(&ctx, &mut p), ix::NOT_A_LIST));
+    run(&ctx, &mut p, vec![Event::Key { key: egui::Key::Escape, physical_key: None, pressed: true, repeat: false, modifiers: Default::default() }]);
+    assert!(!p.addons.browser.open);
+    std::env::remove_var(ix::INDEX_ENV);
+    add_ons_page(&ctx, &mut p);
+
     // ---- in Japanese
     i18n::set_thread_language("ja");
     for text in ["Add-ons", "Install from file…", "Open add-ons folder", "Install add-on", "Remove add-on", "Running", "Switched off", "Web page", "Restore its settings"] {
@@ -305,6 +395,14 @@ fn addons_27_install_commands_playback_off_and_remove() {
     assert_ne!(i18n::tr("Processes the sound, after the VST plugins."), "Processes the sound, after the VST plugins.");
     let on = a::on_text(&["Test Gain".to_string()]);
     assert_eq!(i18n::tr_text(&on), "アドオン（Test Gain）が音を加工するため、サンプルが変わります。");
+    for text in ix::FIXED_MESSAGES {
+        assert_ne!(i18n::tr_text(text), text, "{text:?} has Japanese");
+    }
+    assert_eq!(
+        i18n::tr_text(&ix::download_failed("Test Broken", ix::WRONG_HASH)),
+        "Test Brokenをダウンロードできませんでした：届いたファイルが一覧に載っているものと違います（SHA-256が一致しません）。"
+    );
+    assert_ne!(i18n::tr_text(&ix::list_failed(&ix::http_status(404))), ix::list_failed(&ix::http_status(404)));
     let t = add_ons_page(&ctx, &mut p);
     assert!(has(&t, i18n::tr("Add-ons")) && has(&t, &i18n::tr_text(a::NONE_YET)));
     i18n::set_thread_language("en");
