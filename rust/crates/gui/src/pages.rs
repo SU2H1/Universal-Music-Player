@@ -10,6 +10,9 @@ use realhires::i18n::{self, tr_name, tr_text};
 use realhires::musiclib::{self, Album, Track};
 use realhires::playerstate;
 use realhires::settings::{Settings, GROUPS};
+
+/// The Settings page's group of the add-ons (2.7, item 6), after `settings::GROUPS`.
+pub const ADDONS_GROUP: &str = "Add-ons";
 use realhires::{n_, tr};
 
 use crate::icons::{self, Icon};
@@ -992,6 +995,7 @@ impl Player {
         });
         self.label_menu(ui, "song", path); // 2.3
         self.mood_menu(ui, &[path.to_string()]); // 2.6 (1am): Add to Mood, Remove from this mood
+        self.addon_menu(ui, &[path.to_string()]); // 2.7 (item 6): the add-ons' commands
         if let Some(id) = self.table_playlist.clone() {
             ui.separator();
             if ui.button(tr!("Remove from this playlist")).clicked() {
@@ -2471,7 +2475,8 @@ impl Player {
         let height = ui.available_height();
         ui.horizontal_top(|ui| {
             ui.allocate_ui_with_layout(vec2(180.0, height), Layout::top_down(Align::Min), |ui| {
-                for (i, g) in GROUPS.iter().enumerate() {
+                // 2.7 (item 6): the player's own group Add-ons after the shared ones
+                for (i, g) in GROUPS.iter().chain([ADDONS_GROUP].iter()).enumerate() {
                     let (rect, resp) = ui.allocate_exact_size(vec2(170.0, 30.0), Sense::click());
                     let sel = self.settings_group == i;
                     if sel {
@@ -2513,10 +2518,14 @@ impl Player {
             });
             ui.add_space(18.0);
             ui.vertical(|ui| {
-                let group = GROUPS[self.settings_group.min(GROUPS.len() - 1)];
+                let group = GROUPS.get(self.settings_group).copied().unwrap_or(ADDONS_GROUP);
                 ui.label(RichText::new(i18n::tr(group)).font(look::title(20.0)).color(pal.text));
                 ui.add_space(8.0);
                 egui::ScrollArea::vertical().id_salt("settings-page").auto_shrink([false, false]).show(ui, |ui| {
+                    if group == ADDONS_GROUP {
+                        self.addons_settings_ui(ui, pal); // 2.7 (item 6): no settings of settings.json
+                        return;
+                    }
                     self.settings_actions(ui, pal, group);
                     let mut draft = self.settings_draft().clone();
                     let before = draft.clone();

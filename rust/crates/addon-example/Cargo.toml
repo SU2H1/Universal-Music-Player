@@ -1,0 +1,17 @@
+[package]
+name = "ump-addon-example"
+description = "An example add-on for Universal Music Player: copies songs' titles and artists, and counts the songs played."
+version.workspace = true
+license.workspace = true
+repository.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish = false
+
+[lib]
+name = "ump_song_info"
+crate-type = ["cdylib"]
+path = "src/lib.rs"
+
+[dependencies]
+ump-addon = { path = "../addon-api" }

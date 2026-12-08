@@ -173,6 +173,8 @@ fn core_texts() -> Vec<String> {
     }
     // 2.6 (1ar): the options of the shuffle button's menu
     out.extend(realhires::playqueue::KEEP_OPTIONS.iter().map(|k| realhires::playqueue::keep_label(k).to_string()));
+    // 2.7 (item 6): the add-ons' sentences
+    out.extend(realhires::addons::FIXED_MESSAGES.iter().map(|s| s.to_string()));
     out.extend(i18n::PLACEHOLDER_NAMES.iter().map(|s| s.to_string()));
     out.extend(i18n::VERDICT_NAMES.iter().map(|s| s.to_string()));
     out.retain(|t| !t.trim().is_empty());

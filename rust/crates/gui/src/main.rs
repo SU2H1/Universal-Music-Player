@@ -3,6 +3,9 @@
 
 #![cfg_attr(windows, windows_subsystem = "windows")]
 
+mod addonwin;
+#[cfg(test)]
+mod addons27;
 mod app;
 mod audio;
 mod audioinfo;
@@ -123,6 +126,10 @@ fn main() {
     // 2.5 (11c): the app checks a VST plugin in a process of its own (`vstwin::probe_command()`)
     if args.first().map(String::as_str) == Some(realhires::vsthost::PROBE_ARG) {
         std::process::exit(realhires::vsthost::probe_main(&args[1..]));
+    }
+    // 2.7 (item 6): and an add-on (`addonwin::probe_command()`)
+    if args.first().map(String::as_str) == Some(realhires::addons::PROBE_ARG) {
+        std::process::exit(realhires::addons::probe_main(&args[1..]));
     }
     if args.iter().any(|a| a == "--version") {
         println!("universal-music-player {}", realhires::VERSION);

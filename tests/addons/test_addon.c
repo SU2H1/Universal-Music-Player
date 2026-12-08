@@ -1,0 +1,213 @@
+/*
+ * Small add-ons for the tests of Universal Music Player's add-ons (2.7, issue #13 item 6),
+ * written in C against rust/crates/addon-api/include/ump_addon.h.
+ *
+ * One file builds every test add-on; the define KIND chooses which:
+ *   0  "Test Echo" (id "test.echo"): two commands and three settings.
+ *        "count"   answers {"notice": "<n> songs: <titles joined by ", ">"} for the songs given;
+ *        "copy"    answers {"clipboard": "<prefix><title>" per song, one per line};
+ *        "status"  asks the player now_playing and settings, and answers
+ *                  {"notice": "<state> <title>, prefix <prefix>, plays <n>"};
+ *        "next"    asks the player to play the next song ({"call": "next"}) and answers nothing;
+ *      it counts the "playback" messages whose state is "playing", logs each one, and on a
+ *      "settings" message keeps the new prefix.  Its process() does nothing.
+ *   1  crashes in its entry point;
+ *   2  hangs in its entry point;
+ *   3  has no entry point at all (a library, not an add-on);
+ *   4  gives a structure of API version 99;
+ *   5  gives a description that is not valid (no id);
+ *   6  gives NULL (refuses to start).
+ *
+ * Built by the tests with cc/gcc/clang (or cl), e.g.
+ *   cc -shared -fPIC -O2 -DKIND=0 -I rust/crates/addon-api/include -o good.so test_addon.c
+ */
+#include <stdint.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#include "ump_addon.h"
+
+#ifdef _WIN32
+#include <windows.h>
+#define SLEEP_FOREVER() for (;;) Sleep(1000)
+#else
+#include <unistd.h>
+#define SLEEP_FOREVER() for (;;) sleep(1)
+#endif
+
+#ifndef KIND
+#define KIND 0
+#endif
+
+#if KIND != 3
+
+static const UmpHost *host;
+static int plays;
+static char prefix[256] = "> ";
+
+static const char *INFO =
+    "{\"id\": \"test.echo\", \"name\": \"Test Echo\", \"version\": \"1.2\", \"author\": \"The tests\","
+    " \"description\": \"Answers the player's messages, for the tests.\","
+    " \"homepage\": \"https://example.invalid/echo\","
+    " \"commands\": [{\"id\": \"count\", \"title\": \"Count the songs\"}, {\"id\": \"copy\", \"title\": \"Copy with prefix\"},"
+    " {\"id\": \"status\", \"title\": \"Tell the status\"}, {\"id\": \"next\", \"title\": \"Play the next song\"}],"
+    " \"settings\": [{\"key\": \"prefix\", \"label\": \"Prefix\", \"kind\": \"text\", \"default\": \"> \"},"
+    " {\"key\": \"loud\", \"label\": \"Loud\", \"kind\": \"toggle\", \"default\": false},"
+    " {\"key\": \"level\", \"label\": \"Level\", \"kind\": \"number\", \"default\": 3, \"min\": 0, \"max\": 10}]}";
+
+/* The text after "key": "…" in a JSON text (no escapes but \" and \\), into out. */
+static int text_after(const char *json, const char *key, char *out, size_t size) {
+    char pattern[64];
+    snprintf(pattern, sizeof pattern, "\"%s\": \"", key);
+    const char *at = strstr(json, pattern);
+    if (!at) {
+        snprintf(pattern, sizeof pattern, "\"%s\":\"", key);
+        at = strstr(json, pattern);
+    }
+    if (!at) return 0;
+    at += strlen(pattern);
+    size_t n = 0;
+    while (*at && *at != '"' && n + 1 < size) {
+        if (*at == '\\' && at[1]) at++;
+        out[n++] = *at++;
+    }
+    out[n] = 0;
+    return 1;
+}
+
+/* Every "title" value of a JSON text, one after the other. */
+static const char *next_title(const char *json, char *out, size_t size) {
+    const char *at = strstr(json, "\"title\":");
+    if (!at) return NULL;
+    if (!text_after(at, "title", out, size)) return NULL;
+    return at + 8;
+}
+
+static char *copy_text(const char *s) {
+    size_t n = strlen(s);
+    char *t = (char *)malloc(n + 1);
+    memcpy(t, s, n + 1);
+    return t;
+}
+
+static char *handle(void *state, const char *message) {
+    (void)state;
+    char type[64] = "", id[64] = "", title[256];
+    static char out[8192];
+    text_after(message, "type", type, sizeof type);
+    if (strcmp(type, "start") == 0 || strcmp(type, "settings") == 0) {
+        char p[256];
+        if (text_after(message, "prefix", p, sizeof p)) strcpy(prefix, p);
+        return NULL;
+    }
+    if (strcmp(type, "playback") == 0) {
+        char st[32] = "";
+        text_after(message, "state", st, sizeof st);
+        if (strcmp(st, "playing") == 0) {
+            plays++;
+            if (host && host->log) host->log(host->ctx, UMP_LOG_INFO, "a song started");
+        }
+        return NULL;
+    }
+    if (strcmp(type, "command") != 0) return NULL;
+    text_after(message, "id", id, sizeof id);
+    if (strcmp(id, "count") == 0) {
+        int n = 0;
+        char names[4096] = "";
+        const char *at = message;
+        while ((at = next_title(at, title, sizeof title)) != NULL) {
+            if (n) strncat(names, ", ", sizeof names - strlen(names) - 1);
+            strncat(names, title, sizeof names - strlen(names) - 1);
+            n++;
+        }
+        snprintf(out, sizeof out, "{\"notice\": \"%d songs: %s\"}", n, names);
+        return copy_text(out);
+    }
+    if (strcmp(id, "copy") == 0) {
+        char lines[4096] = "";
+        const char *at = message;
+        while ((at = next_title(at, title, sizeof title)) != NULL) {
+            if (lines[0]) strncat(lines, "\\n", sizeof lines - strlen(lines) - 1);
+            strncat(lines, prefix, sizeof lines - strlen(lines) - 1);
+            strncat(lines, title, sizeof lines - strlen(lines) - 1);
+        }
+        snprintf(out, sizeof out, "{\"clipboard\": \"%s\"}", lines);
+        return copy_text(out);
+    }
+    if (strcmp(id, "status") == 0) {
+        char st[32] = "?", now_title[256] = "", p[256] = "";
+        if (host && host->call) {
+            char *now = host->call(host->ctx, "{\"call\": \"now_playing\"}");
+            if (now) {
+                text_after(now, "state", st, sizeof st);
+                text_after(now, "title", now_title, sizeof now_title);
+                host->free_string(host->ctx, now);
+            }
+            char *set = host->call(host->ctx, "{\"call\": \"settings\"}");
+            if (set) {
+                text_after(set, "prefix", p, sizeof p);
+                host->free_string(host->ctx, set);
+            }
+        }
+        snprintf(out, sizeof out, "{\"notice\": \"%s %s, prefix %s, plays %d\"}", st, now_title, p, plays);
+        return copy_text(out);
+    }
+    if (strcmp(id, "next") == 0) {
+        if (host && host->call) {
+            char *ok = host->call(host->ctx, "{\"call\": \"next\"}");
+            if (ok) host->free_string(host->ctx, ok);
+        }
+        return NULL;
+    }
+    return NULL;
+}
+
+static void free_string(void *state, char *text) {
+    (void)state;
+    free(text);
+}
+
+static void process(void *state, float *samples, uint32_t frames, uint32_t channels, uint32_t rate) {
+    (void)state;
+    (void)samples;
+    (void)frames;
+    (void)channels;
+    (void)rate;
+}
+
+static void close_addon(void *state) { (void)state; }
+
+static UmpAddon addon;
+
+UMP_ADDON_EXPORT const UmpAddon *ump_addon_main(const UmpHost *h) {
+#if KIND == 1
+    volatile int *nowhere = NULL;
+    *nowhere = 1;
+#elif KIND == 2
+    SLEEP_FOREVER();
+#elif KIND == 6
+    return NULL;
+#endif
+    host = h;
+    addon.api_version = KIND == 4 ? 99u : UMP_ADDON_API_VERSION;
+    addon.state = NULL;
+    addon.info = KIND == 5 ? "{\"name\": \"No id\"}" : INFO;
+    addon.handle = handle;
+    addon.free_string = free_string;
+    addon.process = process;
+    addon.close = close_addon;
+    return &addon;
+}
+
+#else
+
+/* KIND 3: a library without the entry point */
+#ifdef _WIN32
+__declspec(dllexport)
+#else
+__attribute__((visibility("default")))
+#endif
+int not_an_addon(void) { return 3; }
+
+#endif

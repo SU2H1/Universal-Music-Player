@@ -16,6 +16,7 @@
 pub const APP_NAME: &str = "Universal Music Player";
 pub const PROJECT_URL: &str = "https://github.com/SU2H1/Universal-Music-Player";
 
+pub mod addons;
 pub mod analysis;
 pub mod applog;
 pub mod audioout;

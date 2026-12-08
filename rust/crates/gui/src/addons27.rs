@@ -1,0 +1,298 @@
+//! 2.7 item 6 in the egui player (the test; Rust app only), headlessly in a 1024 x 768
+//! window like the CI runners' screens: Settings → Add-ons installs an add-on file after a
+//! question and a check in a process of its own (one that crashes is refused with the
+//! reason), shows it with its switch, what it does, its settings and Remove…; Add-ons ▸ in
+//! a song's menu runs its commands (a notice, a copy), the add-on hears what is played and
+//! asks the player for the next song; switched off it leaves the menus, and Remove… takes
+//! it away.  The test add-ons are `tests/addons/test_addon.c` (`addons::test_addons`).
+
+use egui::{pos2, vec2, Event, PointerButton, Pos2, Rect};
+use realhires::addons::{self as a, Status};
+use realhires::i18n;
+use realhires::json::Value;
+use realhires::settings::Settings;
+use realhires::{musiclib, playerstate, tr};
+use std::process::Command;
+use std::time::{Duration, Instant};
+
+use crate::player::{ConfirmAction, Page, Player};
+
+const W: f32 = 1024.0;
+const H: f32 = 768.0;
+
+fn song(dir: &std::path::Path, n: usize, title: &str) -> String {
+    let d = dir.join("Morning");
+    std::fs::create_dir_all(&d).unwrap();
+    let out = d.join(format!("{:02} {title}.flac", n + 1)).to_string_lossy().into_owned();
+    let src = format!("sine=frequency={}:sample_rate=8000:duration=6", 300 + 40 * n);
+    let meta = [format!("title={title}"), "artist=Lark".into(), "album=Morning".into(), format!("track={}", n + 1)];
+    let mut args: Vec<&str> = vec!["-v", "error", "-y", "-f", "lavfi", "-i", &src];
+    for m in &meta {
+        args.extend(["-metadata", m.as_str()]);
+    }
+    args.push(&out);
+    assert!(Command::new(realhires::probe::tool("ffmpeg")).args(&args).status().unwrap().success());
+    realhires::paths::abspath(&out)
+}
+
+fn isolate(tmp: &std::path::Path) {
+    let _ = std::fs::remove_dir_all(tmp);
+    std::env::set_var("REALHIRES_RESULTS", tmp.join("results.sqlite"));
+    std::env::set_var("REALHIRES_SETTINGS", tmp.join("settings.json"));
+    std::env::set_var(musiclib::LIBRARY_ENV, tmp.join("library.sqlite"));
+    std::env::set_var(playerstate::PLAYER_ENV, tmp.join("player.json"));
+    std::env::set_var(crate::audio::BACKEND_ENV, "null");
+    std::env::set_var(realhires::themes::THEMES_ENV, tmp.join("themes.json"));
+    std::env::set_var(realhires::smarttabs::TABS_ENV, tmp.join("tabs"));
+    std::env::set_var(realhires::covers::COVERS_ENV, tmp.join("covers"));
+    std::env::set_var(realhires::trash::TRASH_ENV, tmp.join("trash"));
+    std::env::remove_var(a::ADDONS_ENV);
+}
+
+/// One frame: the texts drawn and where.
+fn run(ctx: &egui::Context, p: &mut Player, events: Vec<Event>) -> Vec<(String, Rect)> {
+    fn walk(shape: &egui::Shape, out: &mut Vec<(String, Rect)>) {
+        match shape {
+            egui::Shape::Text(t) => out.push((t.galley.text().to_string(), t.visual_bounding_rect())),
+            egui::Shape::Vec(v) => v.iter().for_each(|s| walk(s, out)),
+            _ => {}
+        }
+    }
+    let raw = egui::RawInput { screen_rect: Some(Rect::from_min_size(pos2(0.0, 0.0), vec2(W, H))), events, ..Default::default() };
+    let out = ctx.run_ui(raw, |ui| p.ui(ui));
+    let mut texts = vec![];
+    out.shapes.iter().for_each(|s| walk(&s.shape, &mut texts));
+    out.drop_without_applying_deltas();
+    texts
+}
+
+fn settle(ctx: &egui::Context, p: &mut Player) -> Vec<(String, Rect)> {
+    for _ in 0..4 {
+        run(ctx, p, vec![]);
+    }
+    run(ctx, p, vec![])
+}
+
+fn press(ctx: &egui::Context, p: &mut Player, at: Pos2, button: PointerButton) {
+    run(ctx, p, vec![Event::PointerMoved(at)]);
+    run(ctx, p, vec![Event::PointerButton { pos: at, button, pressed: true, modifiers: Default::default() }]);
+    run(ctx, p, vec![Event::PointerButton { pos: at, button, pressed: false, modifiers: Default::default() }]);
+}
+
+fn click(ctx: &egui::Context, p: &mut Player, at: Pos2) {
+    press(ctx, p, at, PointerButton::Primary);
+    run(ctx, p, vec![Event::PointerMoved(pos2(W - 5.0, H - 5.0))]);
+}
+
+fn last(texts: &[(String, Rect)], text: &str) -> Pos2 {
+    let found = texts.iter().rev().find(|(t, _)| t == text).map(|(_, r)| r.center());
+    found.unwrap_or_else(|| panic!("no {text:?} in {:?}", texts.iter().map(|t| &t.0).collect::<Vec<_>>()))
+}
+
+fn has(texts: &[(String, Rect)], text: &str) -> bool {
+    texts.iter().any(|(t, _)| t == text)
+}
+
+fn button(ctx: &egui::Context, p: &mut Player, text: &str) {
+    let t = settle(ctx, p);
+    click(ctx, p, last(&t, text));
+}
+
+fn run_until(ctx: &egui::Context, p: &mut Player, what: &str, done: impl Fn(&Player) -> bool) {
+    let t0 = Instant::now();
+    while !done(p) {
+        assert!(t0.elapsed() < Duration::from_secs(60), "timed out waiting for {what}");
+        run(ctx, p, vec![]);
+        std::thread::sleep(Duration::from_millis(10));
+    }
+}
+
+/// The message box shown (title, text); OK closes it.
+fn notice(ctx: &egui::Context, p: &mut Player, what: &str) -> (String, String) {
+    run_until(ctx, p, what, |p| matches!(p.confirm, Some(ConfirmAction::Notice { .. })));
+    let Some(ConfirmAction::Notice { title, text }) = p.confirm.clone() else { unreachable!() };
+    let t = settle(ctx, p);
+    assert!(has(&t, &text), "{what}: the message {text:?} is shown");
+    button(ctx, p, "OK");
+    assert!(p.confirm.is_none());
+    (title, text)
+}
+
+/// Right-clicks the song `title` on the page and clicks `item` in the Add-ons submenu.
+fn addon_command(ctx: &egui::Context, p: &mut Player, title: &str, item: &str) {
+    let t = settle(ctx, p);
+    let row = t.iter().rev().find(|(s, r)| s == title && r.left() > 200.0).map(|(_, r)| r.center()).expect("the song's row");
+    press(ctx, p, row, PointerButton::Secondary);
+    let t = settle(ctx, p);
+    let at = last(&t, "Add-ons");
+    run(ctx, p, vec![Event::PointerMoved(at)]);
+    let t = settle(ctx, p);
+    let to = last(&t, item);
+    run(ctx, p, vec![Event::PointerMoved(pos2(to.x, at.y))]);
+    let t = settle(ctx, p);
+    press(ctx, p, last(&t, item), PointerButton::Primary);
+    run(ctx, p, vec![Event::PointerMoved(pos2(W - 5.0, H - 5.0))]);
+    settle(ctx, p);
+}
+
+/// The items of the song `title`'s menu (Esc closes it again).
+fn menu_of(ctx: &egui::Context, p: &mut Player, title: &str) -> Vec<String> {
+    let before = settle(ctx, p);
+    let row = before.iter().rev().find(|(s, r)| s == title && r.left() > 200.0).map(|(_, r)| r.center()).expect("the song's row");
+    press(ctx, p, row, PointerButton::Secondary);
+    let after = settle(ctx, p);
+    let n = before.len().min(after.len());
+    let first_new = (0..n).find(|&i| before[i].0 != after[i].0).unwrap_or(n);
+    let items = after[first_new..].iter().map(|(t, _)| t.clone()).collect();
+    run(ctx, p, vec![Event::Key { key: egui::Key::Escape, physical_key: None, pressed: true, repeat: false, modifiers: Default::default() }]);
+    settle(ctx, p);
+    items
+}
+
+fn add_ons_page(ctx: &egui::Context, p: &mut Player) -> Vec<(String, Rect)> {
+    p.go(Page::Settings);
+    p.settings_group = realhires::settings::GROUPS.len();
+    settle(ctx, p)
+}
+
+/// Install from file… with `file`, the question answered with Install, and the message.
+fn install(ctx: &egui::Context, p: &mut Player, file: &str) -> String {
+    crate::addonwin::tests::CHOSEN.with(|c| c.borrow_mut().push(file.to_string()));
+    add_ons_page(ctx, p);
+    button(ctx, p, "Install from file…");
+    assert_eq!(p.confirm, Some(ConfirmAction::InstallAddon(file.to_string())), "the question comes first");
+    let t = settle(ctx, p);
+    assert!(has(&t, &a::install_question(&a::file_name(file))), "the question names the file and says what an add-on is");
+    button(ctx, p, "Install");
+    run_until(ctx, p, "the check", |p| p.addons.checking.is_none());
+    notice(ctx, p, "the result of the check").1
+}
+
+#[test]
+fn addons_27_install_commands_playback_off_and_remove() {
+    let _env = crate::TEST_ENV.lock().unwrap_or_else(|e| e.into_inner());
+    i18n::set_thread_language("en");
+    let tmp = std::env::temp_dir().join(format!("rhr-addons27-{}", std::process::id()));
+    isolate(&tmp);
+    let Some(built) = a::test_addons::build(&tmp.join("built")) else { return };
+    let music = tmp.join("Music");
+    let dawn = song(&music, 0, "Dawn");
+    let noon = song(&music, 1, "Noon");
+    let mut cfg = Settings::default();
+    cfg.library_folders = vec![music.to_string_lossy().into_owned()];
+    cfg.analyse_moods = false;
+    realhires::settings::save(&cfg, None).unwrap();
+    let ctx = egui::Context::default();
+    let mut p = Player::new(&ctx, cfg, vec![]);
+    run_until(&ctx, &mut p, "the library", |p| p.lib.tracks.len() == 2 && !p.library_updating());
+    assert_eq!(p.addons.list.dir, tmp.join("addons"), "the add-ons folder is next to player.json");
+
+    // ---- Settings → Add-ons, empty
+    let t = add_ons_page(&ctx, &mut p);
+    for text in ["Add-ons", a::NONE_YET, a::NOTE, "Install from file…", "Open add-ons folder"] {
+        assert!(has(&t, text), "{text:?} is shown");
+    }
+    assert!(!has(&t, "Restore the defaults of this group"), "the group has no settings of settings.json");
+
+    // ---- an add-on that crashes is refused with the reason, and nothing is installed
+    assert_eq!(install(&ctx, &mut p, &built["crash"]), a::CRASHED);
+    assert!(p.addons.list.entries.is_empty());
+    // Cancel asks nothing more
+    crate::addonwin::tests::CHOSEN.with(|c| c.borrow_mut().push(built["good"].clone()));
+    button(&ctx, &mut p, "Install from file…");
+    button(&ctx, &mut p, "Cancel");
+    assert!(p.confirm.is_none() && p.addons.checking.is_none());
+
+    // ---- the test add-on passes: installed, switched on, started, shown
+    assert_eq!(install(&ctx, &mut p, &built["good"]), a::installed("Test Echo"));
+    run_until(&ctx, &mut p, "the start", |p| p.addons.list.status("test.echo") == Status::Running);
+    let t = settle(&ctx, &mut p);
+    for text in [
+        "Test Echo 1.2",
+        "by The tests",
+        "Running",
+        "Answers the player's messages, for the tests.",
+        "In the songs' menus: Count the songs, Copy with prefix, Tell the status, Play the next song",
+        "Prefix",
+        "Loud",
+        "Level",
+        "3",
+        "Restore its settings",
+        "Web page",
+        "Remove…",
+    ] {
+        assert!(has(&t, text), "{text:?} is shown: {:?}", t.iter().map(|x| &x.0).collect::<Vec<_>>());
+    }
+    let file = tmp.join("addons").join(&p.addons.list.entries[0].file);
+    assert!(file.is_file(), "the file is in the add-ons folder");
+    button(&ctx, &mut p, "Web page");
+    assert_eq!(crate::web::fake::opened(), ["https://example.invalid/echo"]);
+    // a setting changed elsewhere is shown; Restore its settings gives the defaults back
+    p.addons.list.set_setting("test.echo", "level", Value::Int(7));
+    assert!(has(&settle(&ctx, &mut p), "7"));
+    button(&ctx, &mut p, "Restore its settings");
+    let t = settle(&ctx, &mut p);
+    assert!(has(&t, "3") && !has(&t, "7"));
+    assert_eq!(p.addons.list.entries[0].settings.get("level"), Some(&Value::Float(3.0)));
+
+    // ---- Add-ons ▸ in a song's menu: a notice, and a copy
+    p.go(Page::AllSongs);
+    let items = menu_of(&ctx, &mut p, "Dawn");
+    assert!(items.iter().any(|i| i == "Add-ons"), "the song's menu has Add-ons: {items:?}");
+    addon_command(&ctx, &mut p, "Dawn", "Count the songs");
+    assert_eq!(notice(&ctx, &mut p, "the count"), ("Test Echo".to_string(), "1 songs: Dawn".to_string()));
+    addon_command(&ctx, &mut p, "Noon", "Copy with prefix");
+    run_until(&ctx, &mut p, "the copy", |p| p.addons.copied.is_some());
+    assert_eq!(p.addons.copied.as_deref(), Some("> Noon"));
+
+    // ---- playback: the add-on hears the song, and asks for the next one
+    p.play_list(vec![dawn.clone(), noon.clone()], Some(&dawn), "Songs");
+    run_until(&ctx, &mut p, "Dawn playing", |p| p.is_playing());
+    settle(&ctx, &mut p);
+    addon_command(&ctx, &mut p, "Dawn", "Tell the status");
+    let (_, text) = notice(&ctx, &mut p, "the status");
+    assert_eq!(text, "playing Dawn, prefix > , plays 1");
+    addon_command(&ctx, &mut p, "Dawn", "Play the next song");
+    run_until(&ctx, &mut p, "the next song", |p| p.now.as_ref().is_some_and(|n| n.path == noon));
+    p.engine.pause();
+
+    // ---- switched off: it leaves the menus; on again, it starts again
+    add_ons_page(&ctx, &mut p);
+    button(&ctx, &mut p, "Test Echo 1.2");
+    assert_eq!(p.addons.list.status("test.echo"), Status::Off);
+    assert!(has(&settle(&ctx, &mut p), "Switched off"));
+    p.go(Page::AllSongs);
+    let items = menu_of(&ctx, &mut p, "Dawn");
+    assert!(!items.iter().any(|i| i == "Add-ons"), "no Add-ons while it is off: {items:?}");
+    add_ons_page(&ctx, &mut p);
+    button(&ctx, &mut p, "Test Echo 1.2");
+    run_until(&ctx, &mut p, "the start again", |p| p.addons.list.status("test.echo") == Status::Running);
+    let saved = std::fs::read_to_string(tmp.join("addons").join(a::STATE_FILE)).unwrap();
+    assert!(saved.contains("\"on\": true") && saved.contains("test.echo"), "{saved}");
+
+    // ---- Remove…: asked first, then gone with its file
+    button(&ctx, &mut p, "Remove…");
+    assert_eq!(p.confirm, Some(ConfirmAction::RemoveAddon("test.echo".into(), "Test Echo".into())));
+    assert!(has(&settle(&ctx, &mut p), &a::remove_question("Test Echo")));
+    button(&ctx, &mut p, "Remove");
+    assert!(p.addons.list.entries.is_empty());
+    assert!(has(&settle(&ctx, &mut p), a::NONE_YET));
+    if !cfg!(windows) {
+        assert!(!file.exists(), "its file is deleted");
+    }
+
+    // ---- in Japanese
+    i18n::set_thread_language("ja");
+    for text in ["Add-ons", "Install from file…", "Open add-ons folder", "Install add-on", "Remove add-on", "Running", "Switched off", "Web page", "Restore its settings"] {
+        assert_ne!(i18n::tr(text), text, "{text:?} has Japanese");
+    }
+    for text in a::FIXED_MESSAGES {
+        assert_ne!(i18n::tr_text(text), text, "{text:?} has Japanese");
+    }
+    assert_ne!(i18n::tr_text(&a::installed("Test Echo")), a::installed("Test Echo"));
+    assert_ne!(i18n::tr_text(&a::install_question("x.so")), a::install_question("x.so"));
+    let t = add_ons_page(&ctx, &mut p);
+    assert!(has(&t, i18n::tr("Add-ons")) && has(&t, &i18n::tr_text(a::NONE_YET)));
+    i18n::set_thread_language("en");
+    p.on_exit();
+}

@@ -1,0 +1,395 @@
+//! Add-ons in the egui player (2.7, issue #13 item 6; Rust app only; the core's side is
+//! `realhires::addons`).
+//!
+//! * `AddonsUi` (`Player::addons`): the installed add-ons (`addons::Addons`, opened from
+//!   `addons::folder()`), the check that runs, and the messages to show.
+//! * Settings → Add-ons (`Player::addons_settings_ui()`): Install from file… (the question
+//!   first, `ConfirmAction::InstallAddon`; then the check in a process of its own, the app's
+//!   own executable with `addons::PROBE_ARG`, `probe_command()`), Open add-ons folder, and each
+//!   add-on with its switch, what it is doing, its description, its settings (drawn from
+//!   its description) and Remove… (`ConfirmAction::RemoveAddon`).
+//! * Add-ons ▸ in a song's menu and in the menu of several chosen songs
+//!   (`Player::addon_menu()`): the commands of the add-ons that run, given the songs; an
+//!   answer's "notice" (or "error") is shown in a message box, its "clipboard" is copied.
+//! * `Player::addons_tick()`, every frame: starts the add-ons that are on (once), tells them
+//!   what is playing when it changes, and carries out their requests (play/pause, next,
+//!   previous, a notice).
+
+use std::collections::VecDeque;
+use std::process::Command;
+use std::sync::mpsc::{channel, Receiver};
+use std::sync::Arc;
+use std::time::{Duration, Instant};
+
+use egui::{RichText, Ui};
+use realhires::addons::{self as a, Addons, Happening, Manifest, Status};
+use realhires::i18n::tr_text;
+use realhires::json::Value;
+use realhires::tr;
+
+use crate::look::Palette;
+use crate::player::{ConfirmAction, Player};
+
+/// The child of a check in the GUI tests: this test binary, running only `tests::probe_child`.
+#[cfg(test)]
+pub const CHILD_ENV: &str = "REALHIRES_ADDON_PROBE_CHILD";
+
+/// How the check's process is started: the app's own executable with `PROBE_ARG` (main.rs
+/// runs `addons::probe_main()` then).
+pub fn probe_command(addon: &str, answer: &str) -> Command {
+    let exe = std::env::current_exe().unwrap_or_else(|_| "universal-music-player".into());
+    let mut c = realhires::probe::command(exe);
+    #[cfg(not(test))]
+    c.args([a::PROBE_ARG, addon, answer]);
+    #[cfg(test)]
+    {
+        c.args(["--exact", "addonwin::tests::probe_child", "--nocapture", "--test-threads=1", "-q"]);
+        c.env(CHILD_ENV, format!("{addon}\n{answer}"));
+    }
+    c
+}
+
+/// The app's side of the add-ons.
+pub struct AddonsUi {
+    pub list: Addons,
+    started: bool,
+    /// the file being checked before it is installed
+    pub checking: Option<String>,
+    check_rx: Option<Receiver<Result<Manifest, String>>>,
+    /// message boxes waiting for the one shown to close (title, text)
+    notices: VecDeque<(String, String)>,
+    /// the last text an add-on had copied (tests)
+    pub copied: Option<String>,
+    /// what was last told about playback (state, path) and when
+    told: (String, String, Option<Instant>),
+}
+
+impl Default for AddonsUi {
+    fn default() -> Self {
+        AddonsUi {
+            list: Addons::open(&a::folder()),
+            started: false,
+            checking: None,
+            check_rx: None,
+            notices: VecDeque::new(),
+            copied: None,
+            told: (String::new(), String::new(), None),
+        }
+    }
+}
+
+/// An add-on file chosen in the system's file dialog.  Tests never open a dialog: they put
+/// the file to choose in `tests::CHOSEN`, else nothing is chosen.
+fn pick_addon() -> Option<std::path::PathBuf> {
+    #[cfg(test)]
+    {
+        tests::CHOSEN.with(|c| c.borrow_mut().pop()).map(Into::into)
+    }
+    #[cfg(not(test))]
+    {
+        let ext = a::suffix(realhires::vsthost::app_system()).trim_start_matches('.');
+        rfd::FileDialog::new().set_title(tr!("Install add-on")).add_filter(tr!("Add-on"), &[ext]).pick_file()
+    }
+}
+
+impl Player {
+    /// Every frame: the add-ons start once, hear what is playing, and are answered.
+    pub fn addons_tick(&mut self) {
+        if !self.addons.started {
+            self.addons.started = true;
+            let ctx = self.ctx.clone();
+            self.addons.list.set_wake(Arc::new(move || ctx.request_repaint()));
+            self.addons.list.start();
+        }
+        if let Some(rx) = &self.addons.check_rx {
+            if let Ok(result) = rx.try_recv() {
+                self.addons.check_rx = None;
+                self.addon_checked(result);
+            }
+        }
+        if !self.addons.list.entries.is_empty() {
+            self.addons_follow();
+        }
+        if self.confirm.is_none() {
+            if let Some((title, text)) = self.addons.notices.pop_front() {
+                self.confirm = Some(ConfirmAction::Notice { title, text });
+            }
+        }
+    }
+
+    /// What is playing for the add-ons, and their answers and requests.
+    fn addons_follow(&mut self) {
+        // what is playing: told when the song or the state changes, and the position kept
+        // up to date for now_playing once a second
+        let (state, path) = match &self.now {
+            Some(n) if n.active => (if self.engine.is_paused() { "paused" } else { "playing" }, n.path.clone()),
+            _ => ("stopped", String::new()),
+        };
+        let due = self.addons.told.2.is_none_or(|t| t.elapsed() >= Duration::from_secs(1));
+        if state != self.addons.told.0 || path != self.addons.told.1 || (due && state == "playing") {
+            let song = if path.is_empty() {
+                Value::Null
+            } else {
+                self.lib.track(&path).map(a::song_json).unwrap_or_else(|| a::path_json(&path))
+            };
+            let position = if path.is_empty() { 0.0 } else { self.engine.position().unwrap_or(0.0) };
+            self.addons.list.playback(state, song, position);
+            self.addons.told = (state.to_string(), path, Some(Instant::now()));
+        }
+        for h in self.addons.list.poll() {
+            match h {
+                Happening::Answer { name, answer } => {
+                    if let Some(text) = answer.get("clipboard").and_then(Value::as_str) {
+                        self.ctx.copy_text(text.to_string());
+                        self.addons.copied = Some(text.to_string());
+                    }
+                    for key in ["error", "notice"] {
+                        if let Some(text) = answer.get(key).and_then(Value::as_str).filter(|t| !t.trim().is_empty()) {
+                            self.addons.notices.push_back((name.clone(), text.chars().take(a::MAX_DESCRIPTION).collect()));
+                        }
+                    }
+                }
+                Happening::Request { name, request } => match request.call.as_str() {
+                    "play_pause" => self.toggle_play(),
+                    "play" if !self.is_playing() => self.toggle_play(),
+                    "pause" if self.is_playing() => self.toggle_play(),
+                    "next" => self.next(),
+                    "previous" => self.previous(),
+                    "notify" => self.addons.notices.push_back((name, request.text)),
+                    _ => {}
+                },
+                Happening::Failed(text) => self.addons.notices.push_back((tr!("Add-ons").to_string(), tr_text(&text))),
+            }
+        }
+    }
+
+    /// Install from file…: the file, then the question (`ConfirmAction::InstallAddon`).
+    pub fn install_addon_dialog(&mut self) {
+        if let Some(path) = pick_addon() {
+            self.confirm = Some(ConfirmAction::InstallAddon(path.to_string_lossy().into_owned()));
+        }
+    }
+
+    /// The question was answered with Install: the file is checked in a process of its own.
+    pub fn install_addon(&mut self, path: &str) {
+        if self.addons.checking.is_some() {
+            return;
+        }
+        let (tx, rx) = channel();
+        let (file, ctx) = (path.to_string(), self.ctx.clone());
+        let _ = std::thread::Builder::new().name("addon-check".into()).spawn(move || {
+            let _ = tx.send(a::probe(&file, probe_command, a::PROBE_TIMEOUT));
+            ctx.request_repaint();
+        });
+        self.addons.checking = Some(path.to_string());
+        self.addons.check_rx = Some(rx);
+    }
+
+    fn addon_checked(&mut self, result: Result<Manifest, String>) {
+        let Some(path) = self.addons.checking.take() else { return };
+        let said = result.and_then(|m| self.addons.list.install(&path, m));
+        let text = match said {
+            Ok(t) | Err(t) => tr_text(&t),
+        };
+        self.addons.notices.push_back((tr!("Install add-on").to_string(), text));
+    }
+
+    /// The question was answered with Remove.
+    pub fn remove_addon(&mut self, id: &str) {
+        self.addons.list.remove(id);
+    }
+
+    /// Add-ons ▸ in the menu of `paths`: the commands of the add-ons that run.
+    pub fn addon_menu(&mut self, ui: &mut Ui, paths: &[String]) {
+        let commands = self.addons.list.commands();
+        if commands.is_empty() {
+            return;
+        }
+        ui.menu_button(tr!("Add-ons"), |ui| {
+            let several = commands.iter().any(|c| c.0 != commands[0].0);
+            let mut last = String::new();
+            for (id, name, command, title) in &commands {
+                if several && *id != last {
+                    if !last.is_empty() {
+                        ui.separator();
+                    }
+                    ui.label(RichText::new(name).weak());
+                    last = id.clone();
+                }
+                if ui.button(title).clicked() {
+                    let songs: Vec<Value> =
+                        paths.iter().map(|p| self.lib.track(p).map(a::song_json).unwrap_or_else(|| a::path_json(p))).collect();
+                    self.addons.list.command(id, command, songs);
+                    ui.close();
+                }
+            }
+        });
+    }
+
+    /// Settings → Add-ons.
+    pub fn addons_settings_ui(&mut self, ui: &mut Ui, pal: &Palette) {
+        ui.horizontal_wrapped(|ui| {
+            let busy = self.addons.checking.is_some();
+            if ui.add_enabled(!busy, egui::Button::new(tr!("Install from file…"))).clicked() {
+                self.install_addon_dialog();
+            }
+            let dir = self.addons.list.dir.clone();
+            if ui.button(tr!("Open add-ons folder")).on_hover_text(dir.to_string_lossy()).clicked() {
+                match std::fs::create_dir_all(&dir) {
+                    Ok(()) => crate::style::open_with_default_app(&dir.to_string_lossy()),
+                    Err(e) => self.addons.notices.push_back((
+                        tr!("Add-ons").to_string(),
+                        tr!("The add-ons folder {folder} could not be opened: {error}", folder = dir.display(), error = e),
+                    )),
+                }
+            }
+        });
+        ui.label(RichText::new(tr_text(a::NOTE)).color(pal.secondary));
+        if let Some(file) = &self.addons.checking {
+            ui.label(RichText::new(tr!("Checking {file}…", file = a::file_name(file))).color(pal.secondary));
+        }
+        if !self.addons.list.note.is_empty() {
+            ui.label(RichText::new(tr_text(&self.addons.list.note)).color(crate::style::error_color(pal)));
+        }
+        ui.add_space(10.0);
+        if self.addons.list.entries.is_empty() {
+            ui.label(RichText::new(tr_text(a::NONE_YET)).color(pal.secondary));
+            return;
+        }
+        let entries = self.addons.list.entries.clone();
+        for e in &entries {
+            let id = e.id().to_string();
+            let m = &e.manifest;
+            egui::Frame::new()
+                .fill(pal.zebra)
+                .corner_radius(egui::CornerRadius::same(8))
+                .inner_margin(egui::Margin::same(12))
+                .show(ui, |ui| {
+                    ui.set_width(ui.available_width());
+                    ui.horizontal(|ui| {
+                        let mut on = e.on;
+                        if ui.checkbox(&mut on, RichText::new(m.title()).strong().color(pal.text)).changed() {
+                            self.addons.list.set_on(&id, on);
+                        }
+                        if !m.author.is_empty() {
+                            ui.label(RichText::new(tr!("by {author}", author = m.author)).color(pal.secondary));
+                        }
+                    });
+                    let (status, bad) = match self.addons.list.status(&id) {
+                        Status::Running => (tr!("Running").to_string(), false),
+                        Status::Starting => (tr!("Starting…").to_string(), false),
+                        Status::Off => (tr!("Switched off").to_string(), false),
+                        Status::Failed(why) => (tr!("Did not start: {why}", why = tr_text(&why)), true),
+                    };
+                    ui.label(RichText::new(status).color(if bad { crate::style::error_color(pal) } else { pal.secondary }));
+                    if !m.description.is_empty() {
+                        ui.label(RichText::new(&m.description).color(pal.text));
+                    }
+                    if !m.commands.is_empty() {
+                        let titles: Vec<&str> = m.commands.iter().map(|c| c.title.as_str()).collect();
+                        ui.label(RichText::new(tr!("In the songs' menus: {commands}", commands = titles.join(", "))).color(pal.secondary));
+                    }
+                    if !m.settings.is_empty() {
+                        ui.add_space(6.0);
+                        egui::Grid::new(("addon-settings", &id)).num_columns(2).spacing([16.0, 8.0]).show(ui, |ui| {
+                            for s in &m.settings {
+                                let label = ui.label(&s.label);
+                                if !s.help.is_empty() {
+                                    label.on_hover_text(&s.help);
+                                }
+                                let now = e.settings.get(&s.key).cloned().unwrap_or_else(|| s.default.clone());
+                                if let Some(v) = setting_widget(ui, s, &now, &id) {
+                                    self.addons.list.set_setting(&id, &s.key, v);
+                                }
+                                ui.end_row();
+                            }
+                        });
+                    }
+                    ui.add_space(6.0);
+                    ui.horizontal_wrapped(|ui| {
+                        if !m.settings.is_empty() && ui.button(tr!("Restore its settings")).clicked() {
+                            self.addons.list.reset_settings(&id);
+                        }
+                        if m.homepage.starts_with("https://") || m.homepage.starts_with("http://") {
+                            if ui.button(tr!("Web page")).on_hover_text(&m.homepage).clicked() {
+                                let _ = crate::web::open_url(&m.homepage);
+                            }
+                        }
+                        if ui.button(tr!("Remove…")).clicked() {
+                            self.confirm = Some(ConfirmAction::RemoveAddon(id.clone(), m.name.clone()));
+                        }
+                    });
+                });
+            ui.add_space(8.0);
+        }
+    }
+}
+
+/// The widget of an add-on's setting; Some(new value) when it was changed.
+fn setting_widget(ui: &mut Ui, s: &a::SettingDef, now: &Value, id: &str) -> Option<Value> {
+    match s.kind.as_str() {
+        "toggle" => {
+            let mut on = now.as_bool().unwrap_or(false);
+            ui.checkbox(&mut on, "").changed().then_some(Value::Bool(on))
+        }
+        "number" => {
+            let mut n = now.as_f64().unwrap_or(0.0);
+            // whole numbers without decimals, others with at most three
+            let mut drag = egui::DragValue::new(&mut n).speed(0.1).custom_formatter(|v, _| {
+                let t = format!("{v:.3}");
+                t.trim_end_matches('0').trim_end_matches('.').to_string()
+            });
+            if let (Some(lo), Some(hi)) = (s.min, s.max) {
+                drag = drag.range(lo..=hi).speed(((hi - lo) / 200.0).max(0.01));
+            }
+            ui.add(drag).changed().then_some(Value::Float(n))
+        }
+        "choice" => {
+            let mut pick = now.as_str().unwrap_or("").to_string();
+            let before = pick.clone();
+            egui::ComboBox::from_id_salt(("addon-choice", id, &s.key)).selected_text(&pick).show_ui(ui, |ui| {
+                for c in &s.choices {
+                    ui.selectable_value(&mut pick, c.clone(), c);
+                }
+            });
+            (pick != before).then_some(Value::Str(pick))
+        }
+        _ => {
+            let mut text = now.as_str().unwrap_or("").to_string();
+            let r = ui.add(egui::TextEdit::singleline(&mut text).desired_width(240.0));
+            r.changed().then_some(Value::Str(text))
+        }
+    }
+}
+
+/// The question's title, text and button for an add-on (`player.rs` draws it).
+pub fn question(action: &ConfirmAction) -> Option<(String, String, String)> {
+    match action {
+        ConfirmAction::InstallAddon(path) => Some((
+            tr!("Install add-on").to_string(),
+            tr_text(&a::install_question(&a::file_name(path))),
+            tr!("Install").to_string(),
+        )),
+        ConfirmAction::RemoveAddon(_, name) => {
+            Some((tr!("Remove add-on").to_string(), tr_text(&a::remove_question(name)), tr!("Remove").to_string()))
+        }
+        _ => None,
+    }
+}
+
+#[cfg(test)]
+pub mod tests {
+    thread_local! {
+        /// the files the next Install from file… chooses (last first)
+        pub(crate) static CHOSEN: std::cell::RefCell<Vec<String>> = const { std::cell::RefCell::new(Vec::new()) };
+    }
+
+    #[test]
+    fn probe_child() {
+        // (does nothing unless a test started this binary as a check's process)
+        if let Ok(args) = std::env::var(super::CHILD_ENV) {
+            let args: Vec<String> = args.split('\n').map(str::to_string).collect();
+            realhires::addons::probe_main(&args);
+        }
+    }
+}

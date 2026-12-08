@@ -1,0 +1,1387 @@
+//! Add-ons (2.7, issue #13 item 6): programs made for the player that run inside it, as
+//! foobar2000's components do (the user's choice of 2026-12-07: native libraries with the
+//! player's rights, not a sandbox).  The interface is the `ump-addon` crate
+//! (`rust/crates/addon-api`, and its C header `include/ump_addon.h`); `docs/components.md`
+//! ("Add-ons") describes it for authors.
+//!
+//! * An add-on is a `.dll` (Windows), `.dylib` (macOS) or `.so` (Linux) file for the
+//!   processor the player runs on, exporting `ump_addon_main` (`ENTRY`).  Its `info` is a
+//!   JSON description (`Manifest`): an id, a name, the commands it adds to the songs'
+//!   menus and the settings the player draws for it.
+//! * Installing: the player asks first (`QUESTION`), then checks the file in a process of
+//!   its own (`probe()`: the app's executable with `PROBE_ARG` runs `probe_main()`), so an
+//!   add-on that crashes, hangs or is not one is refused with a full sentence; only then it
+//!   is copied into the add-ons folder (`folder()`, `<id>-<8 hex digits of its SHA-1>.<ext>`,
+//!   so a new version never has the name of a library still loaded) and switched on.
+//! * `Addons` is the app's list (`addons.json` in that folder): each add-on that is on
+//!   runs in a thread of its own (`Worker`), which loads it, gives it the `start` message
+//!   and then the player's messages one at a time; its answers and requests come back
+//!   through `Addons::poll()`.  A start that crashed while add-ons were starting
+//!   (`GUARD_FILE` still there) switches every add-on off (`GUARD_OFF`).  A loaded library
+//!   is never unloaded (threads an add-on started may still run its code).
+//! * The player's side of the requests is `Bridge`: what is playing (kept up to date by
+//!   the app), and the requests that need the app (play/pause, next, a notice), which
+//!   `poll()` hands over.
+
+use std::collections::{HashMap, HashSet};
+use std::ffi::{c_char, c_void, CStr, CString};
+use std::path::{Path, PathBuf};
+use std::process::Command;
+use std::sync::mpsc::{channel, Receiver, Sender};
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
+
+use sha1::{Digest, Sha1};
+pub use ump_addon::{EntryFn, UmpAddon, UmpHost, API_VERSION, ENTRY, LOG_ERROR, LOG_INFO, LOG_WARNING};
+
+use crate::json::{self, Obj, Value};
+use crate::vsthost::{app_machine, app_system, arch_name, binary_kind, system_name};
+
+pub const PROBE_ARG: &str = "--addon-probe";
+/// The add-ons folder (tests); by default `addons` next to player.json.
+pub const ADDONS_ENV: &str = "REALHIRES_ADDONS";
+pub const STATE_FILE: &str = "addons.json";
+/// There while add-ons are starting: still there at the next start means that one crashed.
+pub const GUARD_FILE: &str = "addons-starting";
+pub const PROBE_TIMEOUT: Duration = Duration::from_secs(30);
+pub const MAX_ADDONS: usize = 32;
+pub const MAX_COMMANDS: usize = 16;
+pub const MAX_SETTINGS: usize = 32;
+pub const MAX_TEXT: usize = 200;
+pub const MAX_DESCRIPTION: usize = 1000;
+pub const MAX_INFO_BYTES: usize = 256 * 1024;
+/// The kinds of settings the player draws for an add-on.
+pub const SETTING_KINDS: [&str; 4] = ["text", "number", "toggle", "choice"];
+/// The player's requests an add-on can make (`UmpHost::call`).
+pub const CALLS: [&str; 9] = ["version", "now_playing", "settings", "play_pause", "play", "pause", "next", "previous", "notify"];
+
+// ----------------------------------------------------------------------- the texts ---
+pub const QUESTION: &str = "An add-on is a program that runs inside the player with the player's rights: it can read and change your files. Install only add-ons you trust.";
+pub const NOTE: &str = "Add-ons are programs made for this player (a .dll file on Windows, a .dylib file on macOS, a .so file on Linux). They add commands to the songs' menus and can follow what is played; each one can be switched off or removed here.";
+pub const NONE_YET: &str = "No add-on is installed.";
+pub const WRONG_FILE_WINDOWS: &str = "This is not an add-on file: on Windows an add-on is a .dll file.";
+pub const WRONG_FILE_MACOS: &str = "This is not an add-on file: on macOS an add-on is a .dylib file.";
+pub const WRONG_FILE_LINUX: &str = "This is not an add-on file: on Linux an add-on is a .so file.";
+pub const NO_ENTRY: &str = "This file is not an add-on for this player: it has no ump_addon_main entry point.";
+pub const NO_ADDON: &str = "The add-on did not start: its entry point gave nothing back.";
+pub const CRASHED: &str = "The add-on crashed while it was being checked, so it was not installed.";
+pub const NO_ANSWER: &str = "The check of the add-on ended without an answer, so it was not installed.";
+pub const TOO_MANY: &str = "You can install at most 32 add-ons.";
+pub const GUARD_OFF: &str = "The player closed while it was starting add-ons last time, so they were switched off. Switch on only the add-ons you trust.";
+pub const CHANGED: &str = "The add-on's file was changed after it was installed: install it again.";
+pub const NOT_JSON: &str = "it is not JSON text.";
+pub const BAD_ID: &str = "its id must be 1 to 64 lower-case letters, digits, dots, hyphens or underscores.";
+pub const NO_NAME: &str = "it has no name.";
+pub const BAD_COMMANDS: &str = "its commands must be a list of at most 16, each with its own id and a title.";
+pub const BAD_SETTINGS: &str = "its settings must be a list of at most 32, each with its own key, a label and a kind (text, number, toggle or choice).";
+
+pub fn not_found(file: &str) -> String {
+    format!("The add-on file {file} could not be found.")
+}
+pub fn not_a_library(system: &str) -> String {
+    format!("This file is not a program library for {system}, so it cannot be an add-on.")
+}
+pub fn wrong_arch(arch: &str, app: &str) -> String {
+    format!("This add-on is made for {arch}, but the player runs on {app}: it needs an add-on made for {app}.")
+}
+pub fn load_failed(error: &str) -> String {
+    format!("The add-on could not be loaded: {error}")
+}
+pub fn wrong_api(version: u32) -> String {
+    format!("This add-on was made for version {version} of the add-on interface, but this player uses version {API_VERSION}.")
+}
+pub fn bad_info(why: &str) -> String {
+    format!("The add-on's description is not valid: {why}")
+}
+pub fn hung(seconds: u64) -> String {
+    format!("The add-on did not finish its check within {seconds} seconds, so it was not installed.")
+}
+pub fn probe_failed(error: &str) -> String {
+    format!("The add-on could not be checked: {error}")
+}
+pub fn installed(name: &str) -> String {
+    format!("{name} was installed and switched on.")
+}
+pub fn updated(name: &str, version: &str) -> String {
+    format!("{name} was updated to version {version}.")
+}
+pub fn start_failed(name: &str, why: &str) -> String {
+    format!("{name} did not start: {why}")
+}
+pub fn install_question(file: &str) -> String {
+    format!("Install the add-on {file}? {QUESTION}")
+}
+pub fn remove_question(name: &str) -> String {
+    format!("Remove the add-on {name}? Its file is deleted from the add-ons folder.")
+}
+
+/// Every fixed text (the translation checks).
+pub const FIXED_MESSAGES: [&str; 18] = [
+    QUESTION,
+    NOTE,
+    NONE_YET,
+    WRONG_FILE_WINDOWS,
+    WRONG_FILE_MACOS,
+    WRONG_FILE_LINUX,
+    NO_ENTRY,
+    NO_ADDON,
+    CRASHED,
+    NO_ANSWER,
+    TOO_MANY,
+    GUARD_OFF,
+    CHANGED,
+    NOT_JSON,
+    BAD_ID,
+    NO_NAME,
+    BAD_COMMANDS,
+    BAD_SETTINGS,
+];
+
+// ------------------------------------------------------------------------ the folder ---
+/// The add-ons folder: `$REALHIRES_ADDONS`, else `addons` next to player.json.
+pub fn folder() -> PathBuf {
+    if let Some(dir) = std::env::var_os(ADDONS_ENV).filter(|v| !v.is_empty()) {
+        return PathBuf::from(dir);
+    }
+    let player = crate::playerstate::default_path();
+    player.parent().map(|p| p.join("addons")).unwrap_or_else(|| PathBuf::from("addons"))
+}
+
+/// The file name ending of an add-on on `system`.
+pub fn suffix(system: &str) -> &'static str {
+    match system {
+        "windows" => ".dll",
+        "macos" => ".dylib",
+        _ => ".so",
+    }
+}
+
+fn wrong_file(system: &str) -> &'static str {
+    match system {
+        "windows" => WRONG_FILE_WINDOWS,
+        "macos" => WRONG_FILE_MACOS,
+        _ => WRONG_FILE_LINUX,
+    }
+}
+
+pub fn file_name(path: &str) -> String {
+    Path::new(path).file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| path.to_string())
+}
+
+/// Why `path` cannot be an add-on of this player, from its name and first bytes ('' when it
+/// may be one; loading it tells the rest).
+pub fn check_file(path: &str) -> String {
+    let p = Path::new(path);
+    if !p.is_file() {
+        return not_found(&file_name(path));
+    }
+    let system = app_system();
+    if !path.to_lowercase().ends_with(suffix(system)) {
+        return wrong_file(system).into();
+    }
+    let head = match std::fs::File::open(p) {
+        Ok(f) => {
+            use std::io::Read;
+            let mut buf = vec![];
+            let _ = f.take(65536).read_to_end(&mut buf);
+            buf
+        }
+        Err(e) => return load_failed(&e.to_string()),
+    };
+    let (kind, cpus) = binary_kind(&head);
+    if kind != Some(system) {
+        return not_a_library(system_name(system));
+    }
+    if cpus.contains(&app_machine()) {
+        return String::new();
+    }
+    wrong_arch(arch_name(cpus.first().copied().unwrap_or("other")), arch_name(app_machine()))
+}
+
+// ---------------------------------------------------------------------- the manifest ---
+/// A command an add-on adds to the songs' menus.
+#[derive(Clone, Debug, PartialEq)]
+pub struct CommandDef {
+    pub id: String,
+    pub title: String,
+}
+
+/// A setting the player draws for an add-on.
+#[derive(Clone, Debug, PartialEq)]
+pub struct SettingDef {
+    pub key: String,
+    pub label: String,
+    /// one of `SETTING_KINDS`
+    pub kind: String,
+    pub default: Value,
+    /// "choice": the choices
+    pub choices: Vec<String>,
+    /// "number": the limits
+    pub min: Option<f64>,
+    pub max: Option<f64>,
+    pub help: String,
+}
+
+impl SettingDef {
+    /// `v` when it suits this setting, else the default.
+    pub fn clean(&self, v: Option<&Value>) -> Value {
+        let ok = match (self.kind.as_str(), v) {
+            // (a text keeps its spaces: a separator or a prefix may be one)
+            ("text", Some(Value::Str(s))) => {
+                Some(Value::Str(s.chars().filter(|c| !c.is_control() || *c == '\n').take(MAX_DESCRIPTION).collect()))
+            }
+            ("toggle", Some(Value::Bool(b))) => Some(Value::Bool(*b)),
+            ("choice", Some(Value::Str(s))) if self.choices.contains(s) => Some(Value::Str(s.clone())),
+            ("number", Some(n)) => n.as_f64().filter(|f| f.is_finite()).map(|f| {
+                let f = self.min.map_or(f, |m| f.max(m));
+                let f = self.max.map_or(f, |m| f.min(m));
+                Value::Float(f)
+            }),
+            _ => None,
+        };
+        ok.unwrap_or_else(|| self.default.clone())
+    }
+
+    fn to_json(&self) -> Value {
+        Obj::new()
+            .put("key", self.key.as_str())
+            .put("label", self.label.as_str())
+            .put("kind", self.kind.as_str())
+            .put("default", self.default.clone())
+            .put_if("choices", self.kind == "choice", || Value::Array(self.choices.iter().map(|c| c.as_str().into()).collect()))
+            .put_if("min", self.min.is_some(), || self.min.into())
+            .put_if("max", self.max.is_some(), || self.max.into())
+            .put_if("help", !self.help.is_empty(), || self.help.as_str().into())
+            .build()
+    }
+}
+
+/// What an add-on says of itself (its `info`).
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Manifest {
+    pub id: String,
+    pub name: String,
+    pub version: String,
+    pub author: String,
+    pub description: String,
+    pub homepage: String,
+    pub commands: Vec<CommandDef>,
+    pub settings: Vec<SettingDef>,
+    /// it processes audio (`UmpAddon::process`)
+    pub dsp: bool,
+}
+
+/// A text without control characters, at most `limit` characters.
+fn clip(s: &str, limit: usize) -> String {
+    let t: String = s.chars().map(|c| if c.is_control() && c != '\n' { ' ' } else { c }).collect();
+    t.trim().chars().take(limit).collect()
+}
+
+fn text_of(v: &Value, key: &str, limit: usize) -> String {
+    v.get(key).and_then(Value::as_str).map(|s| clip(s, limit)).unwrap_or_default()
+}
+
+pub fn valid_id(id: &str) -> bool {
+    !id.is_empty()
+        && id.len() <= 64
+        && id.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || matches!(c, '.' | '-' | '_'))
+        && id.chars().next().is_some_and(|c| c.is_ascii_alphanumeric())
+}
+
+impl Manifest {
+    /// The description an add-on gives (`info`), checked (Err: why it is not valid, a
+    /// sentence for `bad_info()`).
+    pub fn parse(text: &str) -> Result<Manifest, String> {
+        if text.len() > MAX_INFO_BYTES {
+            return Err(NOT_JSON.into());
+        }
+        let v = json::parse(text).map_err(|_| NOT_JSON.to_string())?;
+        Manifest::from_json(&v)
+    }
+
+    pub fn from_json(v: &Value) -> Result<Manifest, String> {
+        if v.as_object().is_none() {
+            return Err(NOT_JSON.into());
+        }
+        let id = v.get("id").and_then(Value::as_str).unwrap_or("").to_string();
+        if !valid_id(&id) {
+            return Err(BAD_ID.into());
+        }
+        let name = text_of(v, "name", 80);
+        if name.is_empty() {
+            return Err(NO_NAME.into());
+        }
+        let mut commands = vec![];
+        match v.get("commands") {
+            None | Some(Value::Null) => {}
+            Some(Value::Array(items)) if items.len() <= MAX_COMMANDS => {
+                for c in items {
+                    let (cid, title) = (c.get("id").and_then(Value::as_str).unwrap_or(""), text_of(c, "title", 80));
+                    if !valid_id(cid) || title.is_empty() || commands.iter().any(|x: &CommandDef| x.id == cid) {
+                        return Err(BAD_COMMANDS.into());
+                    }
+                    commands.push(CommandDef { id: cid.to_string(), title });
+                }
+            }
+            _ => return Err(BAD_COMMANDS.into()),
+        }
+        let mut settings = vec![];
+        match v.get("settings") {
+            None | Some(Value::Null) => {}
+            Some(Value::Array(items)) if items.len() <= MAX_SETTINGS => {
+                for s in items {
+                    let key = s.get("key").and_then(Value::as_str).unwrap_or("");
+                    let kind = s.get("kind").and_then(Value::as_str).unwrap_or("");
+                    let label = text_of(s, "label", 80);
+                    if !valid_id(key) || label.is_empty() || !SETTING_KINDS.contains(&kind) || settings.iter().any(|x: &SettingDef| x.key == key)
+                    {
+                        return Err(BAD_SETTINGS.into());
+                    }
+                    let choices: Vec<String> = s
+                        .get("choices")
+                        .and_then(Value::as_array)
+                        .map(|a| a.iter().filter_map(Value::as_str).map(|c| clip(c, 80)).filter(|c| !c.is_empty()).collect())
+                        .unwrap_or_default();
+                    if kind == "choice" && choices.is_empty() {
+                        return Err(BAD_SETTINGS.into());
+                    }
+                    let num = |k: &str| s.get(k).and_then(Value::as_f64).filter(|f| f.is_finite());
+                    let mut def = SettingDef {
+                        key: key.to_string(),
+                        label,
+                        kind: kind.to_string(),
+                        default: Value::Null,
+                        choices,
+                        min: num("min"),
+                        max: num("max"),
+                        help: text_of(s, "help", MAX_TEXT),
+                    };
+                    let fallback = match kind {
+                        "text" => Value::Str(String::new()),
+                        "toggle" => Value::Bool(false),
+                        "choice" => Value::Str(def.choices[0].clone()),
+                        _ => {
+                            let low = def.min.map_or(0.0f64, |m| m.max(0.0));
+                            Value::Float(def.max.map_or(low, |m| low.min(m)))
+                        }
+                    };
+                    def.default = fallback.clone();
+                    def.default = def.clean(s.get("default"));
+                    settings.push(def);
+                }
+            }
+            _ => return Err(BAD_SETTINGS.into()),
+        }
+        Ok(Manifest {
+            id,
+            name,
+            version: text_of(v, "version", 40),
+            author: text_of(v, "author", 80),
+            description: text_of(v, "description", MAX_DESCRIPTION),
+            homepage: text_of(v, "homepage", MAX_TEXT).chars().filter(|c| !c.is_whitespace()).collect(),
+            commands,
+            settings,
+            dsp: v.get("dsp").and_then(Value::as_bool).unwrap_or(false),
+        })
+    }
+
+    pub fn to_json(&self) -> Value {
+        Obj::new()
+            .put("id", self.id.as_str())
+            .put("name", self.name.as_str())
+            .put("version", self.version.as_str())
+            .put("author", self.author.as_str())
+            .put("description", self.description.as_str())
+            .put("homepage", self.homepage.as_str())
+            .put(
+                "commands",
+                Value::Array(
+                    self.commands.iter().map(|c| Obj::new().put("id", c.id.as_str()).put("title", c.title.as_str()).build()).collect(),
+                ),
+            )
+            .put("settings", Value::Array(self.settings.iter().map(SettingDef::to_json).collect()))
+            .put("dsp", self.dsp)
+            .build()
+    }
+
+    /// The settings `saved` holds, each checked, with the defaults of the others.
+    pub fn clean_settings(&self, saved: Option<&Value>) -> Value {
+        let mut o = Obj::new();
+        for s in &self.settings {
+            o = o.put(&s.key, s.clean(saved.and_then(|v| v.get(&s.key))));
+        }
+        o.build()
+    }
+
+    /// "Name 1.0" (without the version when it has none).
+    pub fn title(&self) -> String {
+        if self.version.is_empty() {
+            self.name.clone()
+        } else {
+            format!("{} {}", self.name, self.version)
+        }
+    }
+}
+
+// --------------------------------------------------------------------- loading one ---
+/// Loads an add-on's library, which stays loaded for good (threads an add-on started may
+/// still run its code after `close`).
+fn load_library(path: &str) -> Result<&'static libloading::Library, String> {
+    #[cfg(windows)]
+    let lib = unsafe {
+        use libloading::os::windows as w;
+        // the add-on's folder is searched for the libraries it needs
+        w::Library::load_with_flags(path, w::LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR | w::LOAD_LIBRARY_SEARCH_DEFAULT_DIRS)
+            .map(libloading::Library::from)
+    };
+    #[cfg(not(windows))]
+    let lib = unsafe { libloading::Library::new(path) };
+    let lib = lib.map_err(|e| {
+        let text = e.to_string().split_whitespace().collect::<Vec<_>>().join(" ");
+        load_failed(if text.is_empty() { "unknown error" } else { &text })
+    })?;
+    Ok(Box::leak(Box::new(lib)))
+}
+
+/// What the player gives one add-on: its `UmpHost` and the context behind it.
+struct HostCtx {
+    id: String,
+    bridge: Arc<Bridge>,
+}
+
+unsafe extern "C" fn host_call(ctx: *mut c_void, request: *const c_char) -> *mut c_char {
+    let Some(h) = (ctx as *const HostCtx).as_ref() else { return std::ptr::null_mut() };
+    if request.is_null() {
+        return std::ptr::null_mut();
+    }
+    let text = CStr::from_ptr(request).to_string_lossy().into_owned();
+    let answer = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| h.bridge.answer(&h.id, &text))).unwrap_or(Value::Null);
+    let out = json::dumps(&answer, json::Style { ensure_ascii: false, ..json::Style::COMPACT });
+    CString::new(out).map(CString::into_raw).unwrap_or(std::ptr::null_mut())
+}
+
+unsafe extern "C" fn host_free(_ctx: *mut c_void, text: *mut c_char) {
+    if !text.is_null() {
+        drop(CString::from_raw(text));
+    }
+}
+
+unsafe extern "C" fn host_log(ctx: *mut c_void, level: i32, message: *const c_char) {
+    if message.is_null() {
+        return;
+    }
+    let id = (ctx as *const HostCtx).as_ref().map(|h| h.id.clone()).unwrap_or_else(|| "?".into());
+    let text = clip(&CStr::from_ptr(message).to_string_lossy(), 2000);
+    let line = format!("{id}: {text}");
+    match level {
+        LOG_ERROR => crate::applog::error("addon", &line),
+        LOG_WARNING => crate::applog::warning("addon", &line),
+        _ => crate::applog::info("addon", &line),
+    };
+}
+
+/// An add-on that has started: the structure it gave back.
+struct Started {
+    raw: *const UmpAddon,
+    manifest: Manifest,
+    /// the host structure and its context, which must live until `close`
+    _host: Box<UmpHost>,
+    _ctx: Box<HostCtx>,
+}
+
+unsafe impl Send for Started {}
+
+impl Started {
+    /// Load `path` and call its entry point (Err: why it did not start).
+    fn start(path: &str, id: &str, bridge: Arc<Bridge>) -> Result<Started, String> {
+        let lib = load_library(path)?;
+        let entry: EntryFn = unsafe {
+            match lib.get::<EntryFn>(ENTRY.as_bytes()) {
+                Ok(f) => *f,
+                Err(_) => return Err(NO_ENTRY.into()),
+            }
+        };
+        let mut ctx = Box::new(HostCtx { id: id.to_string(), bridge });
+        let host = Box::new(UmpHost {
+            api_version: API_VERSION,
+            ctx: (&mut *ctx) as *mut HostCtx as *mut c_void,
+            call: Some(host_call),
+            free_string: Some(host_free),
+            log: Some(host_log),
+        });
+        let raw = unsafe { entry(&*host) };
+        if raw.is_null() {
+            return Err(NO_ADDON.into());
+        }
+        let a = unsafe { &*raw };
+        if a.api_version != API_VERSION {
+            // (an add-on of another version may lay its structure out otherwise: nothing else is read)
+            return Err(wrong_api(a.api_version));
+        }
+        if a.info.is_null() {
+            return Err(bad_info(NOT_JSON));
+        }
+        let info = unsafe { CStr::from_ptr(a.info) }.to_string_lossy().into_owned();
+        let manifest = Manifest::parse(&info).map_err(|why| bad_info(&why));
+        let started = Started { raw, manifest: Manifest::default(), _host: host, _ctx: ctx };
+        match manifest {
+            Ok(m) => Ok(Started { manifest: m, ..started }),
+            Err(why) => {
+                started.close();
+                Err(why)
+            }
+        }
+    }
+
+    /// A message to the add-on and its answer (None: it gave none).
+    fn handle(&self, message: &str) -> Option<String> {
+        let a = unsafe { &*self.raw };
+        let handle = a.handle?;
+        let text = CString::new(message.replace('\0', " ")).ok()?;
+        let answer = unsafe { handle(a.state, text.as_ptr()) };
+        if answer.is_null() {
+            return None;
+        }
+        let out = unsafe { CStr::from_ptr(answer) }.to_string_lossy().into_owned();
+        if let Some(free) = a.free_string {
+            unsafe { free(a.state, answer) };
+        }
+        Some(out)
+    }
+
+    fn close(self) {
+        let a = unsafe { &*self.raw };
+        if let Some(close) = a.close {
+            unsafe { close(a.state) };
+        }
+    }
+}
+
+// --------------------------------------------------------------- the check process ---
+/// Load `path` in this process and check it (Err: the reason).  Run in a process of its
+/// own (`probe()`), never in the app.
+pub fn probe_here(path: &str) -> Result<Manifest, String> {
+    let why = check_file(path);
+    if !why.is_empty() {
+        return Err(why);
+    }
+    let started = Started::start(path, "?", Arc::new(Bridge::default()))?;
+    let manifest = started.manifest.clone();
+    started.close();
+    Ok(manifest)
+}
+
+/// The check's answer as JSON (`{"ok": false, "reason": …}` when it failed).
+pub fn probe_json(path: &str) -> Value {
+    match probe_here(path) {
+        Ok(m) => Obj::new().put("ok", true).put("manifest", m.to_json()).build(),
+        Err(why) => Obj::new().put("ok", false).put("reason", why.as_str()).build(),
+    }
+}
+
+#[cfg(windows)]
+#[link(name = "kernel32")]
+extern "system" {
+    fn SetErrorMode(mode: u32) -> u32;
+}
+
+/// The check's process: `<add-on> <answer file>`; writes the answer (JSON).  The exit code
+/// is 0 when the add-on passed, 3 when it was refused, 2 for wrong arguments.
+pub fn probe_main(args: &[String]) -> i32 {
+    if args.len() != 2 {
+        eprintln!("usage: {PROBE_ARG} ADDON ANSWER.json");
+        return 2;
+    }
+    #[cfg(windows)]
+    unsafe {
+        SetErrorMode(0x0001 | 0x0002 | 0x8000); // a crashing add-on ends the check without an error box
+    }
+    let answer = probe_json(&args[0]);
+    let ok = answer.get("ok").and_then(Value::as_bool) == Some(true);
+    let text = json::dumps(&answer, json::Style { ensure_ascii: false, ..json::Style::DEFAULT });
+    if std::fs::write(&args[1], text).is_err() {
+        return 2;
+    }
+    if ok {
+        0
+    } else {
+        3
+    }
+}
+
+static ANSWERS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+/// Check `path` in a process of its own: `command(add-on, answer)` makes the command that
+/// runs `probe_main()` (the app's own executable with `PROBE_ARG`).  Its manifest, or the
+/// reason when it fails, crashes or does not finish within `timeout`.  Written to the log.
+pub fn probe(path: &str, command: impl FnOnce(&str, &str) -> Command, timeout: Duration) -> Result<Manifest, String> {
+    let got = probe_unlogged(path, command, timeout);
+    match &got {
+        Ok(m) => crate::applog::info("addon", &format!("The add-on {path} passed the check: {} ({})", m.title(), m.id)),
+        Err(why) => crate::applog::warning("addon", &format!("The add-on {path} did not pass the check: {why}")),
+    };
+    got
+}
+
+fn probe_unlogged(path: &str, command: impl FnOnce(&str, &str) -> Command, timeout: Duration) -> Result<Manifest, String> {
+    let why = check_file(path);
+    if !why.is_empty() {
+        return Err(why);
+    }
+    let answer = std::env::temp_dir().join(format!(
+        "realhires-addon-{}-{}.json",
+        std::process::id(),
+        ANSWERS.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+    ));
+    let answer_text = answer.to_string_lossy().into_owned();
+    let _ = std::fs::remove_file(&answer);
+    let result = (|| {
+        let mut cmd = command(&crate::paths::abspath(path), &answer_text);
+        cmd.stdin(std::process::Stdio::null()).stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null());
+        let mut child = cmd.spawn().map_err(|e| probe_failed(&e.to_string()))?;
+        let end = Instant::now() + timeout;
+        let status = loop {
+            match child.try_wait() {
+                Ok(Some(status)) => break status,
+                Ok(None) if Instant::now() < end => std::thread::sleep(Duration::from_millis(20)),
+                Ok(None) => {
+                    let _ = child.kill();
+                    let _ = child.wait();
+                    return Err(hung(timeout.as_secs_f64().round() as u64));
+                }
+                Err(e) => return Err(probe_failed(&e.to_string())),
+            }
+        };
+        let data = std::fs::read_to_string(&answer).ok().and_then(|t| json::parse(&t).ok());
+        let Some(data @ Value::Object(_)) = data else {
+            return Err(if status.success() { NO_ANSWER.into() } else { CRASHED.into() });
+        };
+        if data.get("ok").and_then(Value::as_bool) == Some(true) {
+            return data.get("manifest").ok_or_else(|| NO_ANSWER.to_string()).and_then(|m| Manifest::from_json(m).map_err(|w| bad_info(&w)));
+        }
+        Err(data.get("reason").and_then(Value::as_str).filter(|r| !r.is_empty()).unwrap_or(NO_ANSWER).to_string())
+    })();
+    let _ = std::fs::remove_file(&answer);
+    result
+}
+
+// --------------------------------------------------------------------- the bridge ---
+/// A request of an add-on that the app carries out (`Addons::poll()`).
+#[derive(Clone, Debug, PartialEq)]
+pub struct Request {
+    pub addon: String,
+    /// one of `CALLS` that needs the app: play_pause, play, pause, next, previous, notify
+    pub call: String,
+    /// notify: the text
+    pub text: String,
+}
+
+/// The player's side of the add-ons' requests, shared with their threads.
+pub struct Bridge {
+    /// `{"state": "playing"|"paused"|"stopped", "song": {…}|null, "position": seconds}`
+    now: Mutex<Value>,
+    /// each add-on's settings
+    settings: Mutex<HashMap<String, Value>>,
+    requests: Mutex<Vec<Request>>,
+    /// called after a request was queued (the app repaints)
+    wake: Mutex<Option<Box<dyn Fn() + Send>>>,
+}
+
+impl Default for Bridge {
+    fn default() -> Self {
+        Bridge {
+            now: Mutex::new(Value::Null),
+            settings: Mutex::new(HashMap::new()),
+            requests: Mutex::new(vec![]),
+            wake: Mutex::new(None),
+        }
+    }
+}
+
+impl Bridge {
+    pub fn set_now(&self, now: Value) {
+        if let Ok(mut n) = self.now.lock() {
+            *n = now;
+        }
+    }
+
+    pub fn set_wake(&self, wake: Box<dyn Fn() + Send>) {
+        if let Ok(mut w) = self.wake.lock() {
+            *w = Some(wake);
+        }
+    }
+
+    fn set_settings(&self, id: &str, settings: Value) {
+        if let Ok(mut s) = self.settings.lock() {
+            s.insert(id.to_string(), settings);
+        }
+    }
+
+    pub fn take_requests(&self) -> Vec<Request> {
+        self.requests.lock().map(|mut r| std::mem::take(&mut *r)).unwrap_or_default()
+    }
+
+    /// The answer to an add-on's request (the JSON text it sent).
+    pub fn answer(&self, addon: &str, request: &str) -> Value {
+        let Ok(req) = json::parse(request) else {
+            return Obj::new().put("error", "The request is not JSON text.").build();
+        };
+        let call = req.get("call").and_then(Value::as_str).unwrap_or("");
+        match call {
+            "version" => Obj::new()
+                .put("api", API_VERSION)
+                .put("player", crate::VERSION)
+                .put("language", crate::i18n::language())
+                .put("system", app_system())
+                .build(),
+            "now_playing" => {
+                let now = self.now.lock().map(|n| n.clone()).unwrap_or(Value::Null);
+                if now.is_null() {
+                    Obj::new().put("state", "stopped").put("song", Value::Null).put("position", 0.0).build()
+                } else {
+                    now
+                }
+            }
+            "settings" => self.settings.lock().ok().and_then(|s| s.get(addon).cloned()).unwrap_or_else(|| Obj::new().build()),
+            "play_pause" | "play" | "pause" | "next" | "previous" | "notify" => {
+                let text = clip(req.get("text").and_then(Value::as_str).unwrap_or(""), MAX_DESCRIPTION);
+                if call == "notify" && text.is_empty() {
+                    return Obj::new().put("error", "notify needs a text.").build();
+                }
+                if let Ok(mut r) = self.requests.lock() {
+                    if r.len() < 100 {
+                        r.push(Request { addon: addon.to_string(), call: call.to_string(), text });
+                    }
+                }
+                if let Ok(w) = self.wake.lock() {
+                    if let Some(w) = w.as_ref() {
+                        w();
+                    }
+                }
+                Obj::new().put("ok", true).build()
+            }
+            _ => Obj::new().put("error", format!("Unknown call {call:?}.")).build(),
+        }
+    }
+}
+
+/// A song as add-ons see it (commands, playback, now_playing).
+pub fn song_json(t: &crate::musiclib::Track) -> Value {
+    Obj::new()
+        .put("path", t.path.as_str())
+        .put("title", t.display_title())
+        .put("artist", t.artist.as_str())
+        .put("album", t.album.as_str())
+        .put("album_artist", t.album_artist.as_str())
+        .put("genre", t.genre.as_str())
+        .put("composer", t.composer.as_str())
+        .put("year", t.year.as_str())
+        .put("track", t.track)
+        .put("disc", t.disc)
+        .put("duration", t.duration)
+        .build()
+}
+
+/// A song that is not in the library: its path and file name only.
+pub fn path_json(path: &str) -> Value {
+    Obj::new().put("path", path).put("title", crate::paths::stem(path)).build()
+}
+
+// --------------------------------------------------------------------- the workers ---
+enum Job {
+    /// a message, and whether its answer is wanted
+    Message(String, bool),
+    Close,
+}
+
+/// What comes back from the add-ons' threads.
+enum Event {
+    Started(String, Result<Manifest, String>),
+    Answer(String, String),
+}
+
+struct Worker {
+    tx: Sender<Job>,
+    thread: Option<std::thread::JoinHandle<()>>,
+}
+
+fn spawn_worker(path: String, id: String, start: Value, bridge: Arc<Bridge>, events: Sender<Event>, wake: Arc<dyn Fn() + Send + Sync>) -> Worker {
+    let (tx, rx) = channel::<Job>();
+    let name = format!("addon-{id}");
+    let thread = std::thread::Builder::new()
+        .name(name)
+        .spawn(move || {
+            let started = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| Started::start(&path, &id, bridge)))
+                .unwrap_or_else(|_| Err(load_failed("the player's side failed")));
+            let started = match started {
+                Ok(s) if s.manifest.id != id => {
+                    s.close();
+                    Err(CHANGED.to_string())
+                }
+                other => other,
+            };
+            let started = match started {
+                Ok(s) => {
+                    let msg = json::dumps(&start, json::Style { ensure_ascii: false, ..json::Style::COMPACT });
+                    s.handle(&msg);
+                    let _ = events.send(Event::Started(id.clone(), Ok(s.manifest.clone())));
+                    wake();
+                    s
+                }
+                Err(why) => {
+                    let _ = events.send(Event::Started(id.clone(), Err(why)));
+                    wake();
+                    return;
+                }
+            };
+            while let Ok(job) = rx.recv() {
+                match job {
+                    Job::Message(text, want) => {
+                        let answer = started.handle(&text);
+                        if want {
+                            let _ = events.send(Event::Answer(id.clone(), answer.unwrap_or_default()));
+                            wake();
+                        }
+                    }
+                    Job::Close => break,
+                }
+            }
+            started.close();
+        })
+        .ok();
+    Worker { tx, thread }
+}
+
+// ----------------------------------------------------------------------- the list ---
+/// An installed add-on (`addons.json`).
+#[derive(Clone, Debug, PartialEq)]
+pub struct Entry {
+    /// the file in the add-ons folder
+    pub file: String,
+    pub on: bool,
+    pub settings: Value,
+    pub manifest: Manifest,
+}
+
+impl Entry {
+    pub fn id(&self) -> &str {
+        &self.manifest.id
+    }
+
+    fn to_json(&self) -> Value {
+        Obj::new()
+            .put("file", self.file.as_str())
+            .put("on", self.on)
+            .put("settings", self.settings.clone())
+            .put("manifest", self.manifest.to_json())
+            .build()
+    }
+
+    fn from_json(v: &Value) -> Option<Entry> {
+        let manifest = Manifest::from_json(v.get("manifest")?).ok()?;
+        let file = v.get("file").and_then(Value::as_str)?.to_string();
+        if file.contains(['/', '\\']) || !file.to_lowercase().ends_with(suffix(app_system())) {
+            return None;
+        }
+        Some(Entry {
+            file,
+            on: v.get("on").and_then(Value::as_bool).unwrap_or(false),
+            settings: manifest.clean_settings(v.get("settings")),
+            manifest,
+        })
+    }
+}
+
+/// How an add-on is doing now.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Status {
+    Off,
+    Starting,
+    Running,
+    /// it did not start: why
+    Failed(String),
+}
+
+/// What the app is told by `Addons::poll()`.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Happening {
+    /// an add-on's answer to a command (`{"notice", "clipboard", "error"}`), with its name
+    Answer { name: String, answer: Value },
+    /// a request that needs the app, with the add-on's name
+    Request { name: String, request: Request },
+    /// an add-on did not start (the sentence, already with its name)
+    Failed(String),
+}
+
+/// The installed add-ons and those running.
+pub struct Addons {
+    pub dir: PathBuf,
+    pub entries: Vec<Entry>,
+    pub bridge: Arc<Bridge>,
+    /// a sentence for the Add-ons settings (the start guard's)
+    pub note: String,
+    status: HashMap<String, Status>,
+    workers: HashMap<String, Worker>,
+    starting: HashSet<String>,
+    events_tx: Sender<Event>,
+    events_rx: Receiver<Event>,
+    wake: Arc<dyn Fn() + Send + Sync>,
+    /// what the add-ons were last told about playback (so a change is told once)
+    told: String,
+}
+
+impl Addons {
+    /// The add-ons of `dir` (none is started yet: `start()`).  A start that crashed while
+    /// add-ons were starting switches them all off.
+    pub fn open(dir: &Path) -> Addons {
+        let (events_tx, events_rx) = channel();
+        let mut a = Addons {
+            dir: dir.to_path_buf(),
+            entries: vec![],
+            bridge: Arc::new(Bridge::default()),
+            note: String::new(),
+            status: HashMap::new(),
+            workers: HashMap::new(),
+            starting: HashSet::new(),
+            events_tx,
+            events_rx,
+            wake: Arc::new(|| {}),
+            told: String::new(),
+        };
+        let data = std::fs::read_to_string(dir.join(STATE_FILE)).ok().and_then(|t| json::parse(&t).ok());
+        if let Some(items) = data.as_ref().and_then(|d| d.get("addons")).and_then(Value::as_array) {
+            for item in items {
+                if let Some(e) = Entry::from_json(item) {
+                    if !a.entries.iter().any(|x| x.id() == e.id()) && a.entries.len() < MAX_ADDONS {
+                        a.entries.push(e);
+                    }
+                }
+            }
+        }
+        let guard = dir.join(GUARD_FILE);
+        if guard.exists() {
+            let _ = std::fs::remove_file(&guard);
+            if a.entries.iter().any(|e| e.on) {
+                for e in a.entries.iter_mut() {
+                    e.on = false;
+                }
+                a.note = GUARD_OFF.into();
+                crate::applog::warning("addon", GUARD_OFF);
+                a.save();
+            }
+        }
+        for e in &a.entries {
+            a.bridge.set_settings(e.id(), e.settings.clone());
+        }
+        a.clean_folder();
+        a
+    }
+
+    /// Called when an add-on's answer or request arrives (the app repaints).
+    pub fn set_wake(&mut self, wake: Arc<dyn Fn() + Send + Sync>) {
+        let w = wake.clone();
+        self.bridge.set_wake(Box::new(move || w()));
+        self.wake = wake;
+    }
+
+    pub fn save(&self) {
+        let data = Obj::new()
+            .put("version", 1i64)
+            .put("addons", Value::Array(self.entries.iter().map(Entry::to_json).collect()))
+            .build();
+        let text = json::dumps(&data, json::Style::PRETTY);
+        if std::fs::create_dir_all(&self.dir).is_ok() {
+            let tmp = self.dir.join(format!(".{STATE_FILE}.tmp"));
+            if std::fs::write(&tmp, text).is_ok() {
+                let _ = std::fs::rename(&tmp, self.dir.join(STATE_FILE));
+            }
+        }
+    }
+
+    /// Deletes the files of add-ons that were removed or replaced (a loaded one could not
+    /// be deleted then); only names this list gives (`<id>-<8 hex digits>.<ext>`).
+    fn clean_folder(&self) {
+        let Ok(rd) = std::fs::read_dir(&self.dir) else { return };
+        let ext = suffix(app_system());
+        let used: HashSet<&str> = self.entries.iter().map(|e| e.file.as_str()).collect();
+        for e in rd.flatten() {
+            let name = e.file_name().to_string_lossy().into_owned();
+            let Some(stem) = name.strip_suffix(ext) else { continue };
+            let ours = stem.rsplit_once('-').is_some_and(|(id, h)| valid_id(id) && h.len() == 8 && h.chars().all(|c| c.is_ascii_hexdigit()));
+            if ours && !used.contains(name.as_str()) {
+                let _ = std::fs::remove_file(e.path());
+            }
+        }
+    }
+
+    pub fn entry(&self, id: &str) -> Option<&Entry> {
+        self.entries.iter().find(|e| e.id() == id)
+    }
+
+    pub fn status(&self, id: &str) -> Status {
+        self.status.get(id).cloned().unwrap_or(Status::Off)
+    }
+
+    pub fn path_of(&self, e: &Entry) -> String {
+        self.dir.join(&e.file).to_string_lossy().into_owned()
+    }
+
+    /// Starts every add-on that is on (once, when the app starts).
+    pub fn start(&mut self) {
+        let ids: Vec<String> = self.entries.iter().filter(|e| e.on).map(|e| e.id().to_string()).collect();
+        for id in ids {
+            self.start_one(&id);
+        }
+    }
+
+    fn start_one(&mut self, id: &str) {
+        let Some(e) = self.entry(id).cloned() else { return };
+        if self.workers.contains_key(id) {
+            return;
+        }
+        if self.starting.is_empty() {
+            let _ = std::fs::create_dir_all(&self.dir);
+            let _ = std::fs::write(self.dir.join(GUARD_FILE), "starting add-ons\n");
+        }
+        self.starting.insert(id.to_string());
+        let start = Obj::new()
+            .put("type", "start")
+            .put("settings", e.settings.clone())
+            .put("player", crate::VERSION)
+            .put("language", crate::i18n::language())
+            .build();
+        let w = spawn_worker(self.path_of(&e), id.to_string(), start, self.bridge.clone(), self.events_tx.clone(), self.wake.clone());
+        self.workers.insert(id.to_string(), w);
+        self.status.insert(id.to_string(), Status::Starting);
+    }
+
+    fn started(&mut self, id: &str) {
+        if self.starting.remove(id) && self.starting.is_empty() {
+            let _ = std::fs::remove_file(self.dir.join(GUARD_FILE));
+        }
+    }
+
+    fn stop_one(&mut self, id: &str, wait: Duration) {
+        self.started(id);
+        if let Some(mut w) = self.workers.remove(id) {
+            let _ = w.tx.send(Job::Close);
+            if let Some(t) = w.thread.take() {
+                let end = Instant::now() + wait;
+                while !t.is_finished() && Instant::now() < end {
+                    std::thread::sleep(Duration::from_millis(5));
+                }
+            }
+        }
+        self.status.insert(id.to_string(), Status::Off);
+    }
+
+    /// Switches an add-on on (it starts) or off (it is closed).
+    pub fn set_on(&mut self, id: &str, on: bool) {
+        let Some(e) = self.entries.iter_mut().find(|e| e.id() == id) else { return };
+        if e.on == on && (on == self.workers.contains_key(id)) {
+            return;
+        }
+        e.on = on;
+        self.save();
+        if on {
+            self.start_one(id);
+        } else {
+            self.stop_one(id, Duration::from_secs(1));
+        }
+        if on {
+            self.note.clear();
+        }
+    }
+
+    /// Installs the add-on file `src`, which passed `probe()` with `manifest`: copied into
+    /// the folder, switched on and started.  Ok: the sentence for the user.
+    pub fn install(&mut self, src: &str, manifest: Manifest) -> Result<String, String> {
+        let old = self.entry(&manifest.id).cloned();
+        if old.is_none() && self.entries.len() >= MAX_ADDONS {
+            return Err(TOO_MANY.into());
+        }
+        let data = std::fs::read(src).map_err(|e| load_failed(&e.to_string()))?;
+        let hash: String = Sha1::digest(&data).iter().take(4).map(|b| format!("{b:02x}")).collect();
+        let file = format!("{}-{hash}{}", manifest.id, suffix(app_system()));
+        std::fs::create_dir_all(&self.dir).map_err(|e| load_failed(&e.to_string()))?;
+        let target = self.dir.join(&file);
+        if !target.exists() {
+            let tmp = self.dir.join(format!(".{file}.tmp"));
+            std::fs::write(&tmp, &data).map_err(|e| load_failed(&e.to_string()))?;
+            if let Err(e) = std::fs::rename(&tmp, &target) {
+                let _ = std::fs::remove_file(&tmp);
+                return Err(load_failed(&e.to_string()));
+            }
+        }
+        let id = manifest.id.clone();
+        let (title, name, version) = (manifest.title(), manifest.name.clone(), manifest.version.clone());
+        if old.is_some() {
+            self.stop_one(&id, Duration::from_secs(2));
+        }
+        let settings = manifest.clean_settings(old.as_ref().map(|o| &o.settings));
+        let entry = Entry { file: file.clone(), on: true, settings: settings.clone(), manifest };
+        match self.entries.iter_mut().find(|e| e.id() == id) {
+            Some(e) => *e = entry,
+            None => self.entries.push(entry),
+        }
+        self.bridge.set_settings(&id, settings);
+        self.save();
+        if let Some(o) = &old {
+            if o.file != file {
+                let _ = std::fs::remove_file(self.dir.join(&o.file)); // a loaded one goes at the next start
+            }
+        }
+        self.note.clear();
+        self.start_one(&id);
+        crate::applog::info("addon", &format!("The add-on {title} ({id}) was installed as {file}."));
+        Ok(if old.is_some() { updated(&name, if version.is_empty() { "?" } else { &version }) } else { installed(&name) })
+    }
+
+    /// Removes an add-on: it is closed and its file deleted.
+    pub fn remove(&mut self, id: &str) {
+        let Some(i) = self.entries.iter().position(|e| e.id() == id) else { return };
+        self.stop_one(id, Duration::from_secs(1));
+        let e = self.entries.remove(i);
+        self.status.remove(id);
+        self.save();
+        let _ = std::fs::remove_file(self.dir.join(&e.file)); // a loaded one goes at the next start
+        crate::applog::info("addon", &format!("The add-on {} ({id}) was removed.", e.manifest.title()));
+    }
+
+    /// Changes one of an add-on's settings; a running add-on is told.
+    pub fn set_setting(&mut self, id: &str, key: &str, value: Value) {
+        let Some(e) = self.entries.iter_mut().find(|e| e.id() == id) else { return };
+        let Some(def) = e.manifest.settings.iter().find(|s| s.key == key) else { return };
+        let value = def.clean(Some(&value));
+        if e.settings.get(key) == Some(&value) {
+            return;
+        }
+        if let Value::Object(items) = &mut e.settings {
+            match items.iter_mut().find(|(k, _)| k == key) {
+                Some(item) => item.1 = value,
+                None => items.push((key.to_string(), value)),
+            }
+        }
+        let settings = e.settings.clone();
+        self.bridge.set_settings(id, settings.clone());
+        self.save();
+        let msg = Obj::new().put("type", "settings").put("settings", settings).build();
+        self.send(id, &msg, false);
+    }
+
+    /// Back to an add-on's default settings.
+    pub fn reset_settings(&mut self, id: &str) {
+        let Some(e) = self.entries.iter().find(|e| e.id() == id) else { return };
+        let defaults = e.manifest.clean_settings(None);
+        for (k, v) in defaults.as_object().cloned().unwrap_or_default() {
+            self.set_setting(id, &k, v);
+        }
+    }
+
+    fn send(&self, id: &str, message: &Value, want: bool) -> bool {
+        let Some(w) = self.workers.get(id) else { return false };
+        if self.status(id) != Status::Running && self.status(id) != Status::Starting {
+            return false;
+        }
+        let text = json::dumps(message, json::Style { ensure_ascii: false, ..json::Style::COMPACT });
+        w.tx.send(Job::Message(text, want)).is_ok()
+    }
+
+    /// The commands of the add-ons that run: (add-on id, add-on name, command id, title).
+    pub fn commands(&self) -> Vec<(String, String, String, String)> {
+        let mut out = vec![];
+        for e in &self.entries {
+            if self.status(e.id()) == Status::Running {
+                for c in &e.manifest.commands {
+                    out.push((e.id().to_string(), e.manifest.name.clone(), c.id.clone(), c.title.clone()));
+                }
+            }
+        }
+        out
+    }
+
+    /// Runs a command of an add-on on these songs (`song_json()` each); its answer comes
+    /// through `poll()`.
+    pub fn command(&self, id: &str, command: &str, songs: Vec<Value>) -> bool {
+        let msg = Obj::new().put("type", "command").put("id", command).put("songs", Value::Array(songs)).build();
+        self.send(id, &msg, true)
+    }
+
+    /// Tells every add-on that runs what is playing now, when it changed (`state` playing,
+    /// paused or stopped; `song` from `song_json()` or Null).  `position` in seconds.
+    pub fn playback(&mut self, state: &str, song: Value, position: f64) {
+        let now = Obj::new().put("state", state).put("song", song.clone()).put("position", position).build();
+        self.bridge.set_now(now);
+        let key = format!("{state}\u{1}{}", song.get("path").and_then(Value::as_str).unwrap_or(""));
+        if key == self.told {
+            return;
+        }
+        self.told = key;
+        let msg = Obj::new().put("type", "playback").put("state", state).put("song", song).put("position", position).build();
+        let ids: Vec<String> = self.workers.keys().cloned().collect();
+        for id in ids {
+            if self.status(&id) == Status::Running {
+                self.send(&id, &msg, false);
+            }
+        }
+    }
+
+    /// The answers, requests and failed starts since the last call.
+    pub fn poll(&mut self) -> Vec<Happening> {
+        let mut out = vec![];
+        while let Ok(ev) = self.events_rx.try_recv() {
+            match ev {
+                Event::Started(id, Ok(m)) => {
+                    self.started(&id);
+                    if self.workers.contains_key(&id) {
+                        self.status.insert(id.clone(), Status::Running);
+                        crate::applog::info("addon", &format!("The add-on {} ({id}) started.", m.title()));
+                        // what it says of itself now (the same file: only in case it differs)
+                        if let Some(e) = self.entries.iter_mut().find(|e| e.id() == id) {
+                            if e.manifest != m {
+                                e.settings = m.clean_settings(Some(&e.settings));
+                                e.manifest = m;
+                                self.save();
+                            }
+                        }
+                    }
+                }
+                Event::Started(id, Err(why)) => {
+                    self.started(&id);
+                    self.workers.remove(&id);
+                    let name = self.entry(&id).map(|e| e.manifest.name.clone()).unwrap_or_else(|| id.clone());
+                    let text = start_failed(&name, &why);
+                    crate::applog::warning("addon", &text);
+                    self.status.insert(id.clone(), Status::Failed(why));
+                    out.push(Happening::Failed(text));
+                }
+                Event::Answer(id, text) => {
+                    let name = self.entry(&id).map(|e| e.manifest.name.clone()).unwrap_or_else(|| id.clone());
+                    let answer = json::parse(&text).ok().filter(|v| v.as_object().is_some());
+                    if let Some(answer) = answer {
+                        out.push(Happening::Answer { name, answer });
+                    }
+                }
+            }
+        }
+        for r in self.bridge.take_requests() {
+            if self.status(&r.addon) == Status::Running {
+                let name = self.entry(&r.addon).map(|e| e.manifest.name.clone()).unwrap_or_default();
+                out.push(Happening::Request { name, request: r });
+            }
+        }
+        out
+    }
+
+    /// Whether add-ons are still starting (the tests wait for it).
+    pub fn busy(&self) -> bool {
+        !self.starting.is_empty()
+    }
+
+    /// Closes every add-on (the app ends), waiting at most `wait` in all.
+    pub fn shutdown(&mut self, wait: Duration) {
+        let end = Instant::now() + wait;
+        let ids: Vec<String> = self.workers.keys().cloned().collect();
+        for id in &ids {
+            if let Some(w) = self.workers.get(id) {
+                let _ = w.tx.send(Job::Close);
+            }
+        }
+        for id in ids {
+            if let Some(mut w) = self.workers.remove(&id) {
+                if let Some(t) = w.thread.take() {
+                    while !t.is_finished() && Instant::now() < end {
+                        std::thread::sleep(Duration::from_millis(5));
+                    }
+                }
+            }
+            self.status.insert(id, Status::Off);
+        }
+        // a start that never finished keeps the guard: the next start switches them off
+    }
+}
+
+// ------------------------------------------------------------- the test add-ons ---
+/// Test add-ons built from the repository's `tests/addons/test_addon.c` (the tests of the
+/// core and the app).
+pub mod test_addons {
+    use std::collections::HashMap;
+    use std::path::{Path, PathBuf};
+    use std::process::Command;
+
+    /// The kinds the C file builds (its define KIND).
+    pub const KINDS: [(&str, u32); 7] =
+        [("good", 0), ("crash", 1), ("hang", 2), ("noentry", 3), ("badapi", 4), ("badinfo", 5), ("refuse", 6)];
+    pub const NO_COMPILER: &str = "no C compiler (cc, gcc, clang or cl) on the PATH to build the test add-ons";
+
+    pub fn suffix() -> &'static str {
+        super::suffix(super::app_system())
+    }
+
+    fn which(name: &str) -> Option<PathBuf> {
+        let path = std::env::var_os("PATH")?;
+        for dir in std::env::split_paths(&path) {
+            for ext in ["", ".exe"] {
+                let p = dir.join(format!("{name}{ext}"));
+                if p.is_file() {
+                    return Some(p);
+                }
+            }
+        }
+        None
+    }
+
+    fn root() -> PathBuf {
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..")
+    }
+
+    /// Every test add-on built into `dir` (kind → file), or None without a compiler.
+    pub fn build(dir: &Path) -> Option<HashMap<String, String>> {
+        let source = root().join("tests/addons/test_addon.c");
+        let include = root().join("rust/crates/addon-api/include");
+        let cc = ["cc", "gcc", "clang"].iter().find_map(|n| which(n)).map(|p| p.to_string_lossy().into_owned());
+        let cl = if cc.is_none() && cfg!(windows) { which("cl").map(|_| "cl".to_string()) } else { None };
+        if cc.is_none() && cl.is_none() {
+            eprintln!("skipped: {NO_COMPILER}");
+            return None;
+        }
+        std::fs::create_dir_all(dir).ok()?;
+        let mut out = HashMap::new();
+        for (kind, n) in KINDS {
+            let file = dir.join(format!("{kind}{}", suffix()));
+            if !file.exists() {
+                let mut cmd = match (&cc, &cl) {
+                    (_, Some(_)) => {
+                        let mut c = Command::new("cl");
+                        c.args(["/nologo", "/LD", "/O2", &format!("/DKIND={n}")])
+                            .arg(format!("/I{}", include.display()))
+                            .arg(&source)
+                            .arg(format!("/Fe{}", file.display()));
+                        c.arg(format!("/Fo{}", dir.join(format!("{kind}.obj")).display()));
+                        c
+                    }
+                    (Some(cc), None) => {
+                        let mut c = Command::new(cc);
+                        if cfg!(target_os = "macos") {
+                            c.arg("-dynamiclib");
+                        } else if cfg!(windows) {
+                            c.arg("-shared");
+                        } else {
+                            c.args(["-shared", "-fPIC"]);
+                        }
+                        c.args(["-O2", &format!("-DKIND={n}")]).arg(format!("-I{}", include.display())).arg("-o").arg(&file).arg(&source);
+                        if !cfg!(windows) && !cfg!(target_os = "macos") {
+                            c.arg("-lpthread");
+                        }
+                        c
+                    }
+                    _ => return None,
+                };
+                let st = cmd.current_dir(dir).output().ok()?;
+                assert!(st.status.success(), "{}", String::from_utf8_lossy(&st.stderr));
+            }
+            out.insert(kind.to_string(), file.to_string_lossy().into_owned());
+        }
+        Some(out)
+    }
+}

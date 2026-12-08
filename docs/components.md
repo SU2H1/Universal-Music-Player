@@ -1,9 +1,11 @@
 # Writing components for Universal Music Player
 
-Universal Music Player can be extended with files: you write a small JSON file, put it into a folder, and the app
-picks it up. Nothing you write is a program. A file can only describe something the app already knows how to do, and
-the app checks every file before it uses it. This page describes the **DSP components** (sound processing, version
-2.5), the **DSP chain presets** that hold a chain of them, and lists the app's other open extension points.
+Universal Music Player can be extended in two ways. Most extension points are files: you write a small JSON file, put
+it into a folder, and the app picks it up. Such a file is not a program: it can only describe something the app already
+knows how to do, and the app checks every file before it uses it. **Add-ons** (2.7) are programs: native libraries that
+run inside the player, as foobar2000's components do, and can do whatever their author writes. This page describes the
+**DSP components** (sound processing, version 2.5), the **DSP chain presets** that hold a chain of them and the
+**add-ons**, and lists the app's other open extension points.
 
 ## The extension points
 
@@ -15,6 +17,7 @@ the app checks every file before it uses it. This page describes the **DSP compo
 | Colour themes (2.0) | `real-hi-res-theme` | the themes folder (`themes` next to `themes.json`) | Settings → Appearance → the theme editor |
 | Layouts (2.5, item 11e) | `universal-music-player-layout` | anywhere (imported) | Settings → Appearance → Layout → Export layout… |
 | VST plugins (2.5, item 11c) | VST 2.4 effect plugins (`.dll`, `.so`, `.vst`) | anywhere (registered in the DSP Manager) | by their makers; they are native code, so the app asks before it adds one |
+| Add-ons (2.7, item 6) | native libraries (`.dll`, `.dylib`, `.so`) exporting `ump_addon_main` | the add-ons folder (`$REALHIRES_ADDONS`, else `addons` in the data folder) | in Rust with the `ump-addon` crate, or in C/C++ with `ump_addon.h` (see "Add-ons" below); installed with Settings → Add-ons |
 
 The data folder is `%LOCALAPPDATA%\RealHiRes` on Windows, `~/Library/Application Support/RealHiRes` on macOS and
 `$XDG_DATA_HOME/realhires` (usually `~/.local/share/realhires`) on Linux. Themes, tabs and components are read when
@@ -186,3 +189,142 @@ as a preset; a taken name gets " 2"), leaving out components that are not instal
 
 A chain has at most 16 entries; `on` switches an entry off without removing it; `params` holds the values (missing
 or wrong ones get the component's defaults, and values are kept within the parameter's range and on its step).
+
+## Add-ons
+
+An add-on is a program made for the player (2.7, issue #13 item 6, Rust app only): a native library for the computer
+the player runs on, a `.dll` file on Windows, a `.dylib` file on macOS and a `.so` file on Linux, built for the same
+processor as the player (x64 or arm64). It runs inside the player with the player's rights, so it can read and change
+your files; install only add-ons you trust. This first version lets an add-on
+
+* add **commands to the songs' menus** (Add-ons ▸ in a song's menu and in the menu of several chosen songs), which get
+  the chosen songs and can answer with a notice, an error or text for the clipboard;
+* **follow what is played** (a message each time a song starts, pauses or stops) and ask what is playing now;
+* **control playback** (play/pause, play, pause, next, previous) and show a notice;
+* have **settings that the player draws** in Settings → Add-ons from the add-on's description (text, number, on/off
+  switch or a choice), saved by the player and given to the add-on;
+* write lines into the player's log (Settings → Show Log…).
+
+Audio processing (an add-on as a sound effect, like a VST plugin) and a browser of add-ons come in later 2.7 updates.
+The `"dsp"` field and the `process` function below are already part of the interface, but the player does not call
+`process` yet.
+
+### Installing, switching off and removing
+
+Settings → Add-ons → **Install from file…** asks first, then checks the file in a process of its own (the app's own
+program started with `--addon-probe`): an add-on that crashes, hangs for 30 seconds, is built for another system or
+processor, has no `ump_addon_main`, was made for another version of the interface or describes itself wrongly is
+refused with a sentence saying why, and the player keeps running. Only then is the file copied into the add-ons folder
+(as `<id>-<8 hex digits of its SHA-1>.<ext>`, so a new version never has the name of a library still loaded) and
+switched on. Installing an add-on with the id of an installed one updates it. Each add-on has a switch (off: it is
+closed at once, leaves the menus and is not started again until switched on), what it is doing (starting, running, off, or why it did not
+start) and **Remove…**, which deletes its file. At most 32 add-ons can be installed; `addons.json` in the folder lists
+them with their switches and settings.
+
+If the player closes (or crashes) while it is starting add-ons, the next start switches every add-on off and says so,
+so an add-on that crashes the player at start cannot keep it from opening. A file changed after it was installed is
+not started ("install it again"). Each add-on that is on runs in a thread of its own, so a slow add-on never holds up
+the window or another add-on.
+
+### The interface
+
+Everything an add-on exchanges with the player is JSON text, through two functions; new messages and requests can be
+added without changing the interface, and its version (`api_version`, now 1) changes only when the structures change.
+The C header is [`rust/crates/addon-api/include/ump_addon.h`](../rust/crates/addon-api/include/ump_addon.h):
+
+```c
+typedef struct UmpHost {
+    uint32_t api_version;
+    void *ctx;
+    char *(*call)(void *ctx, const char *request);   /* a request to the player; the answer is JSON or NULL */
+    void (*free_string)(void *ctx, char *text);      /* gives back the player's answers */
+    void (*log)(void *ctx, int32_t level, const char *message); /* 0 info, 1 warning, 2 error */
+} UmpHost;
+
+typedef struct UmpAddon {
+    uint32_t api_version;   /* UMP_ADDON_API_VERSION */
+    void *state;            /* the add-on's own data, passed back on every call */
+    const char *info;       /* the add-on's description as JSON, valid until close */
+    char *(*handle)(void *state, const char *message); /* a message from the player; the answer is JSON or NULL */
+    void (*free_string)(void *state, char *text);      /* gives back the add-on's answers */
+    void (*process)(void *state, float *samples, uint32_t frames, uint32_t channels, uint32_t rate); /* not called yet */
+    void (*close)(void *state);
+} UmpAddon;
+
+UMP_ADDON_EXPORT const UmpAddon *ump_addon_main(const UmpHost *host);
+```
+
+The player calls `ump_addon_main` once with its `UmpHost`; the add-on returns its `UmpAddon` (or NULL to refuse to
+start). Text is UTF-8 with a NUL at the end; a string returned by `handle` belongs to the add-on and is given back
+through its `free_string`, a string returned by the host's `call` belongs to the player and is given back through the
+host's `free_string`. `handle` is called from one thread at a time, never from the window's thread, so an add-on may
+take its time. `close` is the last call: the player never calls the add-on after it, and the library stays loaded until
+the player quits. The host's functions may be called from any thread between `ump_addon_main` and `close`.
+
+For Rust, the crate `ump-addon` ([`rust/crates/addon-api`](../rust/crates/addon-api)) has the same structures and a kit:
+implement the `Addon` trait (`info`, `handle`, and optionally `process` and `close`) and export it with
+`export_addon!(|host| MyAddon::new(host));` in a `cdylib` crate. The kit catches panics, so a panic in `handle` gives no
+answer instead of ending the player. [`rust/crates/addon-example`](../rust/crates/addon-example) is a complete add-on
+("Song info (example)": copies the title and artist of the chosen songs, and counts the songs played); build it with
+`cargo build --release -p ump-addon-example` and install `target/release/libump_song_info.so` (`.dylib` on macOS,
+`ump_song_info.dll` on Windows). [`tests/addons/test_addon.c`](../tests/addons/test_addon.c) is the same in C, the add-on
+of the player's own tests.
+
+### The description (`info`)
+
+```json
+{
+  "id": "example.song-info",
+  "name": "Song info (example)",
+  "version": "1.0",
+  "author": "Universal Music Player",
+  "description": "Copies the title and artist of songs, and counts the songs played.",
+  "homepage": "https://github.com/SU2H1/Universal-Music-Player",
+  "commands": [
+    {"id": "copy", "title": "Copy title and artist"},
+    {"id": "count", "title": "How many songs played?"}
+  ],
+  "settings": [
+    {"key": "separator", "label": "Separator", "kind": "text", "default": " – "},
+    {"key": "limit", "label": "At most", "kind": "number", "default": 10, "min": 1, "max": 100, "help": "Songs at most."},
+    {"key": "loud", "label": "Log every song", "kind": "toggle"},
+    {"key": "style", "label": "Style", "kind": "choice", "choices": ["Short", "Long"]}
+  ],
+  "dsp": false
+}
+```
+
+`id` (1 to 64 lower-case letters, digits, dots, hyphens or underscores, starting with a letter or digit) and `name`
+are required; `version`, `author`, `description` and `homepage` are shown in Settings → Add-ons. `commands` (at most
+16, each with its own `id` of the same form and a `title`) are the entries of the Add-ons ▸ menu. `settings` (at most
+32, each with its own `key`, a `label` and a `kind` of `text`, `number`, `toggle` or `choice`; `choice` needs
+`choices`, `number` may have `min` and `max`, any may have `default` and `help`) are drawn by the player; a value that
+does not suit its setting falls back to the default. A description that breaks these rules is refused at install with
+the reason.
+
+### The player's messages (`handle`)
+
+| `type` | Sent | Other fields |
+| --- | --- | --- |
+| `start` | once, first | `settings` (the add-on's settings), `player` (the player's version), `language` (the player's language: `en` or `ja`) |
+| `settings` | when the user changes one of its settings | `settings` |
+| `playback` | when a song starts, pauses or stops, or another song starts | `state` (`playing`, `paused`, `stopped`), `song` (a song, or null), `position` (seconds) |
+| `command` | when the user chooses one of its commands | `id` (the command's id), `songs` (the chosen songs) |
+
+A song is `{"path", "title", "artist", "album", "album_artist", "genre", "composer", "year", "track", "disc",
+"duration"}` (a file that is not in the library has only `path` and `title`). Only the answer to `command` is read: an
+object with `notice` or `error` (a sentence shown in a message box with the add-on's name) and/or `clipboard` (text
+put on the clipboard). Other answers can be NULL.
+
+### The add-on's requests (`UmpHost::call`)
+
+A request is `{"call": "<name>", ...}`; the answer is JSON (an object with `error` when the request was wrong).
+
+| `call` | Answer |
+| --- | --- |
+| `version` | `{"api": 1, "player": "2.7.0", "language": "en" or "ja", "system": "windows", "macos" or "linux"}` |
+| `now_playing` | `{"state", "song", "position"}`, as the `playback` message |
+| `settings` | the add-on's settings |
+| `play_pause`, `play`, `pause`, `next`, `previous` | `{"ok": true}`; the player carries it out at its next frame |
+| `notify` (with `text`) | `{"ok": true}`; the text is shown in a message box with the add-on's name |
+
