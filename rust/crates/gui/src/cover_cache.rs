@@ -199,6 +199,13 @@ impl Covers {
         cv.notify_one();
     }
 
+    /// Whether a cover asked for on screen is still on its way (tests: its arrival asks for a
+    /// repaint).
+    #[cfg(test)]
+    pub fn busy(&self) -> bool {
+        !self.pending.is_empty()
+    }
+
     /// How many albums the background pass has still to look at (tests).
     #[cfg(test)]
     pub fn prefetching(&self) -> usize {

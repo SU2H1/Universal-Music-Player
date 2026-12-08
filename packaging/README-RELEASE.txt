@@ -47,8 +47,11 @@ The music player (2.0)
 The app opens on your Library.  The first time, choose your music folder
 (the Library page has a button, or Settings > Library).  The Library page
 and the sidebar lead to All Songs, Folders, Albums, Artists, Album Artists,
-Genres, Years, Composers, Moods, Playlists, For You, Liked Songs, Disliked
-Songs, Recently Played, Recently Added and Your Stats.  Double-click a song to play it.
+Genres, Song Map, Years, Composers, Moods, Playlists, For You, Liked Songs,
+Disliked Songs, Recently Played, Recently Added and Your Stats.  Double-click
+a song to play it.  The Song Map (2.9) shows the Every Noise at Once genre
+map with your genres in colour: a click opens a genre, a right-click renames
+it on the map, and its Properties count other genres of yours as it.
 
 The playback bar has Shuffle (off, this list, the whole library, same genre,
 same artist, same album), Previous, Play/Pause, Next and Repeat (off, song,
@@ -216,6 +219,12 @@ contains no code from MusicBrainz or MusicBrainz Picard.
 Covers found with Search Cover Online > MusicBrainz... come from the Cover
 Art Archive (https://coverartarchive.org), a joint project of MusicBrainz
 and the Internet Archive; the pictures belong to their owners.
+
+The genre map of New For You, the Moods pages, the shuffle option Nearby
+genres and the Song Map is the map of Every Noise at Once
+(https://everynoise.com/) by Glenn McDonald: the 6,291 genres of its genre
+map page, with their places and colours, as the page stood on 2026-12-08.
+Thank you to Glenn McDonald for mapping the world's genres.
 
 VST is a trademark of Steinberg Media Technologies GmbH.  The app's VST
 host is its own code, written against the VST 2.4 plugin interface without

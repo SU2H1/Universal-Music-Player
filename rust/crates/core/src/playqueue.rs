@@ -29,8 +29,10 @@ pub fn shuffle_label(mode: &str) -> &'static str {
 /// 2.6 (1ar): what shuffle can keep to besides its mode: the mood and era (decade) of the
 /// song it starts from; every option ticked must hold.  2.6.1 (the user's choice): genre
 /// and artist are no options any more, because the shuffle modes "Same genre" and "Same
-/// artist" do that (a saved one is dropped by `clean_keep()`).
-pub const KEEP_OPTIONS: [&str; 2] = ["mood", "era"];
+/// artist" do that (a saved one is dropped by `clean_keep()`).  2.9 (item 11): "nearby",
+/// the songs whose genres lie near the starting song's on the Every Noise at Once genre map
+/// (`genremap::near()`).
+pub const KEEP_OPTIONS: [&str; 3] = ["mood", "era", "nearby"];
 /// No repeats within N songs (0: off).
 pub const GAP_CHOICES: [usize; 5] = [0, 10, 25, 50, 100];
 /// How many songs played are remembered for it.
@@ -40,6 +42,7 @@ pub fn keep_label(option: &str) -> &'static str {
     match option {
         "mood" => "Mood",
         "era" => "Era (decade)",
+        "nearby" => "Nearby genres (genre map)",
         _ => "",
     }
 }
@@ -230,8 +233,10 @@ impl PlayQueue {
     }
 
     /// The pool kept to the options ticked (2.6, 1ar): the songs that share every one of
-    /// them with the song the order starts from (2.6.1, 1bd: a mood: any of its moods); an
-    /// option the song itself has nothing for (no mood yet, no year) keeps nothing out.
+    /// them with the song the order starts from (2.6.1, 1bd: a mood: any of its moods; 2.9,
+    /// item 11: nearby genres: a genre within `genremap::NEAR_PX` of one of its genres on the
+    /// map); an option the song itself has nothing for (no mood yet, no year, a genre off the
+    /// map) keeps nothing out.
     fn kept(&self, path: &str, pool: Vec<String>) -> Vec<String> {
         if self.keep.is_empty() {
             return pool;
@@ -239,11 +244,22 @@ impl PlayQueue {
         let Some(cur) = self.song(path) else { return pool };
         let mood: &[String] = self.moods.get(path).map(Vec::as_slice).unwrap_or(&[]);
         let era = era_of(&cur.year);
+        // the genre fields of the pool that lie near the song's (each field placed once)
+        let places = if self.keep.iter().any(|k| k == "nearby") { crate::genremap::places(&cur.genre) } else { vec![] };
+        let mut near: HashMap<&str, bool> = HashMap::new();
+        if !places.is_empty() {
+            for p in &pool {
+                if let Some(s) = self.song(p) {
+                    near.entry(s.genre.as_str()).or_insert_with(|| crate::genremap::near(&places, &crate::genremap::places(&s.genre)));
+                }
+            }
+        }
         let holds = |p: &str| -> bool {
             let Some(s) = self.song(p) else { return false };
             self.keep.iter().all(|k| match k.as_str() {
                 "mood" => mood.is_empty() || self.moods.get(p).is_some_and(|m| m.iter().any(|x| mood.contains(x))),
                 "era" => era == 0 || era_of(&s.year) == era,
+                "nearby" => places.is_empty() || near.get(s.genre.as_str()).copied().unwrap_or(false),
                 _ => true,
             })
         };
@@ -914,5 +930,41 @@ mod tests {
         assert_eq!((clean_gap(25), clean_gap(7), clean_gap(-1)), (25, 0, 0));
         assert_eq!((era_of("1994"), era_of("2001-05-02"), era_of(""), era_of("94")), (1990, 2000, 0, 0));
         assert_eq!(keep_label("era"), "Era (decade)");
+    }
+
+    #[test]
+    fn shuffle_29_keeps_to_nearby_genres_on_the_map() {
+        // 2.9 (item 11): jazz, its neighbours bebop and cool jazz, far techno, a genre off the
+        // map and a song without a genre
+        let genres = ["Jazz", "Bebop", "Cool Jazz", "Techno", "Techno", "Qwertyuiop", "", "Jazz; Techno"];
+        let songs: Vec<Song> = genres
+            .iter()
+            .enumerate()
+            .map(|(n, g)| Song { path: format!("/m/{n}.flac"), title: format!("Song {n}"), genre: g.to_string(), disc: 1, track: 1, ..Default::default() })
+            .collect();
+        let paths: Vec<String> = songs.iter().map(|s| s.path.clone()).collect();
+        let mut q = PlayQueue::new(songs, paths.clone(), "library", "off", 7);
+        let sorted = |mut v: Vec<String>| {
+            v.sort();
+            v
+        };
+        q.start(&paths[0]);
+        q.set_keep(&["nearby".to_string()], 0);
+        assert_eq!(q.keep, ["nearby"]);
+        // the neighbours of jazz, and the song that is jazz as well as techno
+        assert_eq!(sorted(q.up_next(20)), ["/m/1.flac", "/m/2.flac", "/m/7.flac"]);
+        // from techno: the other techno song and the jazz-and-techno one
+        q.start(&paths[3]);
+        q.set_keep(&["nearby".to_string()], 0);
+        assert_eq!(sorted(q.up_next(20)), ["/m/4.flac", "/m/7.flac"]);
+        // a song off the map or without a genre keeps nothing out
+        for i in [5, 6] {
+            q.start(&paths[i]);
+            q.set_keep(&["nearby".to_string()], 0);
+            assert_eq!(q.up_next(20).len(), 7, "{}", genres[i]);
+        }
+        // kept in player.json, in the options' order
+        assert_eq!(clean_keep(&["nearby", "mood", "nearby"]), ["mood", "nearby"]);
+        assert_eq!(keep_label("nearby"), "Nearby genres (genre map)");
     }
 }

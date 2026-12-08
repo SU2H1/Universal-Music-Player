@@ -2659,6 +2659,51 @@ README, the packaged READMEs and the release notes).
 - **Determinism**: results stay deterministic and equal in both versions (distances on whole pixels, ties broken
   by path, as `recommend.key()` does), with new vectors for the matching and the scores.
 
+Settled while building (2.9, 2026-12-08; Rust app only, so "both versions" no longer applies): everynoise.com
+cannot be reached from the cloud sessions, so the owner saved `engenremap.html` in a browser and uploaded it (the
+owner's choice on a card; an EveryNoise-Watch copy of 5,453 genres was the stand-in until then). Its 6,291 genre
+elements became `assets/genremap/everynoise.tsv` (name, `left`, `top`, colour; its `README.md` says how), credited in
+About, on the Song Map, the README, the packaged README and the release notes. On it techno lies near the top and
+classical near the bottom, as written above.
+
+The owner then narrowed and widened the item (2026-12-08). The map is used only for playlists and mixes: New For You,
+the Moods pages and a shuffle option. There is no mix of neighbouring genres, the map's names are not known genres for
+splitting fields (so rule 2 of 1d above stays without them), and nothing is matched automatically: the word
+similarity first built was taken out. A genre is on the map only when its `genre_key()` equals a map name's, and a
+field of several genres is placed genre by genre after the Genres page's split, so "rap/hip hop" becomes Rap and Hip
+Hop only when the library also has plain Rap or Hip Hop, and "Hip Hop/Rap" (`COMMON_GENRES`) is always whole.
+
+- **New For You** (`recommend.rs`): two places are neighbours within 500 pixels, weighed `(500 - d) / 500`; a song's
+  genre term is the mean score of the known songs (played, liked or disliked) near its places, weighed so, with one
+  more song of score 0 at full weight in the mean (so more and nearer songs count more, and disliked ones pull it
+  down); a genre off the map keeps the exact genre's mean. The Daily Mix draws from it as before.
+- **Moods** (the owner's card: "Rank by your nearby genres"): a mood or tempo card's page lists its songs by the same
+  term (`map_scores()`, `map_order()`) until a column heading is clicked.
+- **Shuffle**: the keep option **Nearby genres (genre map)** (`nearby`, Settings → Playback) keeps to the songs with
+  a place within 500 pixels of one of the starting song's; a song off the map keeps nothing out.
+- **Song Map** (a page after Genres, key `songmap`): every map genre at its place, the library's in its map colour
+  and bold (a click opens the genre's page, or Properties when several library genres count as it), the others in
+  grey or hidden (**Only genres in my library**, setting `song_map_mine_only`); a search box with suggestions and Did
+  you mean that scrolls to and rings a genre; zoom from 50 to 200 %; dragging pans. A right-click on a genre offers
+  Open, Properties…, Rename on the Map… (to the library's name), Use the Map's Name and, for an added genre, Remove
+  from the Map; on an empty place, Add a Genre Here…. The ⋯ menu exports and imports the user's map.
+- **The user's map** (`genremap.json` beside player.json, `REALHIRES_GENREMAP`): renamed map genres (the map's own
+  name kept), added genres with their places, and inclusions. **Genre Properties** (the owner's request of 16:11
+  UTC) shows the jackets of the library genres that count as a map genre: the one of the same name ("Same name", no
+  ×) and the included ones, each with × to take it out; **+ Include a Genre…** lists the library genres that do not
+  count as it yet. An included genre loses its warning sign and is placed there for every use above, and one
+  library genre can be included in several map genres.
+- **Warning sign**: each genre card of the Genres page without an exact match (after renames, added genres and
+  inclusions) has a drawn amber warning sign at its top right (no emoji), whose tooltip says so and how to fix it;
+  its menu has Genre Map Properties for each map genre it counts as.
+- **Typing a genre**: Edit Info's Genre field and the genre Rename, Merge into and Merge N genres dialogs suggest the
+  map's names as the last genre of the field is typed, and offer "Did you mean" for a typo of up to one letter in
+  four. **Only allow genres on the genre map** (`genre_map_only`, off by default as the owner asked; a checkbox
+  beside those fields and in Settings → Library) refuses a genre that is not on the map, with the reason.
+
+The Python vectors were updated from the Rust core (`python_recommend.json`, `python_layout.json`); new tests
+`genremap29.rs` and the app's `songmap29.rs`.
+
 ### 12. An error log for finding and fixing problems
 
 "Add terminal or error log for debugging and fixing purpose" (2026-12-02). Both apps keep a log of what goes wrong
@@ -2820,8 +2865,9 @@ Settled while building (2.8, 2026-12-08): the checksum is the `digest` GitHub it
 and lists in the release's API answer (since June 2025), so the release job publishes no checksum file and every
 release already has one. When the app's folder cannot be written, the app says so with the folder and the reason and
 points to the release page, without downloading anything. Settings → General does not exist, so the setting has a group
-of its own, Settings → Updates, which also has Check for Updates…; the same button sits under About (the user asked
-for a button to check at any time on 2026-12-08). The notice is a row at the foot of the sidebar (the area of the
+of its own, Settings → Updates, which also has Check for Updates… (the user asked for a button to check at any time on
+2026-12-08); a second one under About was removed in 2.9.0, as the user asked ("Why do we have two check for
+updates in setting"). The notice is a row at the foot of the sidebar (the area of the
 background jobs, `jobs.rs`), × on it is Later, and after an update the same row says "Updated to version X" until ×.
 
 ### 16. The Mainstream layout: icon rail, home chips and a full-screen player

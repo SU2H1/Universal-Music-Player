@@ -45,7 +45,7 @@ pub const START_LAST_LABEL: &str = "The page that was open last";
 
 /// The sidebar's entries in their default order: (key, English name). "head:" keys are
 /// the headings; the user's playlists come before New Playlist…, the tabs before New Tab….
-pub const SIDEBAR: [(&str, &str); 23] = [
+pub const SIDEBAR: [(&str, &str); 24] = [
     ("library", "Library"),
     ("head:library", "Library"),
     ("songs", "All Songs"),
@@ -54,6 +54,8 @@ pub const SIDEBAR: [(&str, &str); 23] = [
     ("artists", "Artists"),
     ("album_artists", "Album Artists"),
     ("genres", "Genres"),
+    // 2.9 (issue #13 item 11): the Every Noise at Once genre map to explore
+    ("songmap", "Song Map"),
     ("years", "Years"),
     ("composers", "Composers"),
     ("moods", "Moods"),
@@ -75,13 +77,14 @@ pub const FOOT: [(&str, &str); 2] = [("quality", "Quality Check"), ("settings", 
 /// Never hidden.
 pub const ALWAYS: [&str; 2] = ["library", "settings"];
 /// The Library page's entries (the tabs come after them).
-pub const LIBRARY: [(&str, &str); 16] = [
+pub const LIBRARY: [(&str, &str); 17] = [
     ("songs", "All Songs"),
     ("folders", "Folders"),
     ("albums", "Albums"),
     ("artists", "Artists"),
     ("album_artists", "Album Artists"),
     ("genres", "Genres"),
+    ("songmap", "Song Map"), // 2.9 (item 11)
     ("years", "Years"),
     ("composers", "Composers"),
     ("moods", "Moods"),

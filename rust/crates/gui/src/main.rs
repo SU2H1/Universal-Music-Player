@@ -27,6 +27,8 @@ mod editlyrics;
 mod eqwin;
 mod foryou;
 mod genredrag;
+mod genretyping;
+mod songmap;
 #[cfg(test)]
 mod artists26;
 #[cfg(test)]
@@ -102,6 +104,8 @@ mod taskbar;
 mod updatewin;
 #[cfg(test)]
 mod updates28;
+#[cfg(test)]
+mod songmap29;
 mod upnext;
 mod vstwin;
 mod web;

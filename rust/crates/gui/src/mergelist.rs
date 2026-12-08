@@ -11,10 +11,14 @@
 //! dialog starts with highlighted.  Up and Down move the highlight, Enter, OK or a click
 //! take the highlighted row.  The rows are worked out only when the text changes
 //! (`NameDialog::refresh()`), never in every frame.
+//!
+//! 2.9 (item 11): renaming or merging genres also offers, after the library's genres, the
+//! genre map's names for the text typed ("on the genre map") and "Did you mean …?" for a
+//! typo (`genretyping.rs`), and the checkbox "Only allow genres on the genre map".
 
 use std::cmp::Reverse;
 
-use egui::{vec2, Key, Modifiers, Ui};
+use egui::{vec2, Key, Modifiers, RichText, Ui};
 use realhires::pyunicode::casefold;
 use realhires::textmatch::{self, Query};
 use realhires::tr;
@@ -28,6 +32,8 @@ pub enum NameRow {
     New,
     /// a name to choose, by its index in `NameDialog::choices`
     Choice(usize),
+    /// 2.9 (item 11): a name of the genre map, by its index in `NameDialog::map_choices`
+    Map(usize),
 }
 
 /// The rows of the list for `text` (see the module's notes); `counts` are the songs of
@@ -91,6 +97,17 @@ impl NameDialog {
         }
     }
 
+    /// 2.9 (item 11): whether the dialog names genres of the library (Rename… and Merge… of
+    /// genres), which the genre map helps with.
+    pub fn map_help(&self) -> bool {
+        matches!(self.action, NameAction::RenameGroup("genres", _) | NameAction::MergeGroups("genres", _))
+    }
+
+    /// Whether the dialog has a list under its field.
+    pub fn has_list(&self) -> bool {
+        !self.choices.is_empty() || self.map_help()
+    }
+
     /// Work the rows out again when the text (or whether it was typed) changed, and put the
     /// highlight on the first row (typed) or on the name the dialog started with; true when
     /// they were worked out again.
@@ -98,7 +115,25 @@ impl NameDialog {
         if self.list.as_ref().is_some_and(|(text, typed, _)| *text == self.text && *typed == self.typed) {
             return false;
         }
-        let rows = name_rows(&self.choices, &self.counts, &self.text, self.typed);
+        let mut rows = name_rows(&self.choices, &self.counts, &self.text, self.typed);
+        // 2.9 (item 11): the map's names for the text typed, after the library's genres
+        // (those the list has already, and the text itself, left out)
+        self.map_choices.clear();
+        self.did_you_mean = None;
+        if self.map_help() && self.typed && !Query::new(&self.text).is_empty() {
+            let map = realhires::genremap::map();
+            let have: std::collections::HashSet<String> =
+                self.choices.iter().map(|c| realhires::musiclib::genre_key(c)).chain([realhires::musiclib::genre_key(&self.text)]).collect();
+            self.map_choices = map
+                .suggest(&self.text, crate::genretyping::SUGGESTIONS + have.len())
+                .into_iter()
+                .filter(|s| !have.contains(&realhires::musiclib::genre_key(s)))
+                .take(crate::genretyping::SUGGESTIONS)
+                .map(str::to_string)
+                .collect();
+            self.did_you_mean = map.did_you_mean(&self.text).map(str::to_string);
+            rows.extend((0..self.map_choices.len()).map(NameRow::Map));
+        }
         self.row = if self.typed {
             (!rows.is_empty() && !Query::new(&self.text).is_empty()).then_some(0)
         } else {
@@ -118,6 +153,7 @@ impl NameDialog {
     pub fn taken(&self) -> String {
         match self.row.and_then(|r| self.rows().get(r)) {
             Some(NameRow::Choice(i)) => self.choices[*i].clone(),
+            Some(NameRow::Map(i)) => self.map_choices[*i].clone(),
             _ => self.text.clone(),
         }
     }
@@ -126,7 +162,7 @@ impl NameDialog {
 /// The presses of Up and Down for the list, taken before the field sees them (it would move
 /// its cursor).
 pub fn take_keys(ui: &mut Ui, d: &NameDialog) -> (usize, usize) {
-    if d.choices.is_empty() {
+    if !d.has_list() {
         return (0, 0);
     }
     ui.input_mut(|i| (i.count_and_consume_key(Modifiers::NONE, Key::ArrowUp), i.count_and_consume_key(Modifiers::NONE, Key::ArrowDown)))
@@ -153,6 +189,7 @@ pub fn choice_list(ui: &mut Ui, d: &mut NameDialog, (up, down): (usize, usize)) 
             let (label, count) = match d.rows()[k] {
                 NameRow::New => (new_row_text(kind, &name), None),
                 NameRow::Choice(i) => (d.choices[i].clone(), Some(plural(d.counts.get(i).copied().unwrap_or(0), "song"))),
+                NameRow::Map(i) => (d.map_choices[i].clone(), Some(tr!("on the genre map").to_string())),
             };
             let mut b = egui::Button::selectable(d.row == Some(k), label.as_str()).min_size(vec2(ui.available_width(), 0.0)).truncate();
             if let Some(c) = count {
@@ -169,6 +206,21 @@ pub fn choice_list(ui: &mut Ui, d: &mut NameDialog, (up, down): (usize, usize)) 
             drawn.push((label, r.rect));
         }
     });
+    // 2.9 (item 11): "Did you mean …?" for a typo: a click puts the name into the field
+    if let Some(dym) = d.did_you_mean.clone() {
+        let r = ui
+            .horizontal(|ui| {
+                ui.label(RichText::new(tr!("Did you mean")).color(ui.visuals().weak_text_color()));
+                let link = ui.link(RichText::new(&dym).strong());
+                if link.clicked() {
+                    d.text = dym.clone();
+                    d.fresh = true;
+                }
+                link.rect
+            })
+            .inner;
+        drawn.push((dym, r));
+    }
     d.drawn = drawn;
     clicked
 }
@@ -291,8 +343,12 @@ mod tests {
     }
 
     /// The rows of the list as drawn last.
+    /// (the library's rows: 2.9's rows of the genre map and Did you mean come after them and
+    /// are left out, `songmap29.rs` checks them)
     fn labels(p: &Player) -> Vec<String> {
-        dialog(p).drawn.iter().map(|r| r.0.clone()).collect()
+        let d = dialog(p);
+        let n = d.rows().iter().filter(|r| !matches!(r, NameRow::Map(_))).count();
+        d.drawn.iter().take(n).map(|r| r.0.clone()).collect()
     }
 
     fn row_rect(p: &Player, label: &str) -> Rect {
@@ -301,7 +357,8 @@ mod tests {
 
     /// The highlighted row's text.
     fn highlighted(p: &Player) -> Option<String> {
-        dialog(p).row.map(|r| labels(p)[r].clone())
+        let d = dialog(p);
+        d.row.and_then(|r| d.drawn.get(r)).map(|r| r.0.clone())
     }
 
     /// The question asked after the dialog: the name it writes.
@@ -389,11 +446,18 @@ mod tests {
         assert_eq!(highlighted(&p).as_deref(), Some("Pop Rock"));
         settle(&ctx, &mut p, vec![key(egui::Key::ArrowUp)]);
         assert_eq!(highlighted(&p).as_deref(), Some("Rockabilly"));
-        for _ in 0..6 {
+        // 2.9: the genre map's names for "ROCk" follow the library's rows, and Down goes on into them
+        let rows = dialog(&p).rows().len();
+        assert!(matches!(dialog(&p).rows()[rows - 1], NameRow::Map(_)), "{:?}", dialog(&p).rows());
+        for _ in 0..rows + 2 {
             run(&ctx, &mut p, vec![key(egui::Key::ArrowDown)]);
         }
-        assert_eq!(highlighted(&p).as_deref(), Some("Hard Rock"), "the last row stays");
-        settle(&ctx, &mut p, vec![key(egui::Key::ArrowUp), key(egui::Key::ArrowUp)]);
+        settle(&ctx, &mut p, vec![]);
+        assert_eq!(dialog(&p).row, Some(rows - 1), "the last row stays");
+        for _ in 0..rows - 2 {
+            run(&ctx, &mut p, vec![key(egui::Key::ArrowUp)]);
+        }
+        settle(&ctx, &mut p, vec![]);
         assert_eq!((highlighted(&p).as_deref(), dialog(&p).text.as_str()), (Some("Rockabilly"), "ROCk"));
         // Enter takes the highlighted genre: the question names it (Cancel: nothing written)
         settle(&ctx, &mut p, vec![key(egui::Key::Enter)]);
@@ -523,7 +587,7 @@ mod tests {
         let names: Vec<String> = ["Rock", "Pop Rock", "Rockabilly", "Café Jazz", "R&B"].iter().map(|s| s.to_string()).collect();
         let counts = [2, 5, 1, 3, 4];
         let shown = |rows: Vec<NameRow>| -> Vec<String> {
-            rows.into_iter().map(|r| match r { NameRow::New => "+".to_string(), NameRow::Choice(i) => names[i].clone() }).collect()
+            rows.into_iter().map(|r| match r { NameRow::New => "+".to_string(), NameRow::Choice(i) => names[i].clone(), NameRow::Map(i) => format!("map:{i}") }).collect()
         };
         assert_eq!(shown(name_rows(&names, &counts, "", false)), ["Pop Rock", "R&B", "Café Jazz", "Rock", "Rockabilly"]);
         assert_eq!(shown(name_rows(&names, &counts, "rock", false)), ["Pop Rock", "R&B", "Café Jazz", "Rock", "Rockabilly"], "not typed");

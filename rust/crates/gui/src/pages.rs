@@ -565,6 +565,7 @@ impl Player {
             Page::Mood(kind, label) => self.mood_page(ui, pal, kind, &label),
             Page::ForYou => self.foryou_page(ui, pal), // 2.5
             Page::Mix(id) => self.mix_page(ui, pal, &id),
+            Page::SongMap => self.songmap_page(ui, pal), // 2.9 (item 11)
         }
     }
 
@@ -1508,7 +1509,7 @@ impl Player {
     }
 
     /// Up to four album covers, 2 x 2 (fewer repeat), or the one cover there is.
-    fn group_mosaic(&mut self, p: &egui::Painter, rect: Rect, albums: &[usize], name: &str) {
+    pub(crate) fn group_mosaic(&mut self, p: &egui::Painter, rect: Rect, albums: &[usize], name: &str) {
         let shown: Vec<usize> = albums.iter().take(4).copied().collect();
         if shown.len() <= 1 {
             let tex = shown.first().and_then(|&a| self.covers.get(&self.lib.albums[a].key, &self.lib.album_paths[a]));
@@ -1579,6 +1580,15 @@ impl Player {
             icons::paint(ui.painter(), Rect::from_center_size(c, vec2(16.0, 16.0)), Icon::Check, Color32::WHITE);
         } else if resp.hovered() && !drag.busy {
             ui.painter().rect_filled(crect, CornerRadius::same(8), Color32::from_black_alpha(30));
+        }
+        // 2.9 (item 11): a genre with no exact match on the genre map gets a warning sign at
+        // the top right (left of the selection's check), which explains itself on hover
+        if kind == "genres" && !folder && !realhires::genremap::on_map(&name) {
+            let c = crect.right_top() + vec2(if is_sel { -48.0 } else { -18.0 }, 18.0);
+            crate::icons::paint_warning(ui.painter(), c, 22.0, pal.bg);
+            let hit = Rect::from_center_size(c, vec2(26.0, 26.0));
+            let tip = ui.interact(hit, ui.id().with(("genre-off-map", &name)), Sense::hover());
+            tip.on_hover_text(tr!("No exact match on the genre map. Rename this genre to a name the map has, or on the Song Map page count it as a genre of the map (right-click that genre, then Properties) or add it to the map."));
         }
         // "Unknown Year" and the like in the language in use; the folder "Songs without a
         // composer" (genre) with only its number of songs (2.6, 1t)
@@ -1664,6 +1674,18 @@ impl Player {
             if kind != "years" && ui.add_enabled(self.tag_job.is_none(), egui::Button::new(tr!("Merge into…"))).clicked() {
                 self.ask_merge_groups(kind, vec![name.to_string()]);
                 ui.close();
+            }
+        }
+        // 2.9 (item 11): the Properties of the map genre this genre counts as (each, when
+        // it counts as several)
+        if kind == "genres" && !crate::player::is_folder_group(kind, name) {
+            let map = realhires::genremap::map();
+            for i in map.positions_of(name) {
+                let g = map.genres[i].name.clone();
+                if ui.button(tr!("Genre Map Properties of “{name}”…", name = g)).clicked() {
+                    self.open_map_genre_properties(&g);
+                    ui.close();
+                }
             }
         }
         ui.separator();
@@ -2493,18 +2515,13 @@ impl Player {
                 }
                 ui.add_space(12.0);
                 // under the group list: the About box (2.1: there is no Help menu), Show Log… and
-                // Copy Diagnostic Information (2.6, 12: `logwin.rs`)
+                // Copy Diagnostic Information (2.6, 12: `logwin.rs`); Check for Updates… is on the
+                // Updates page only (2.9: the user asked to remove the second one, which was here)
                 self.about_buttons.clear();
                 let r = crate::style::flat_button(ui, &tr!("About {app}", app = realhires::APP_NAME), true);
                 self.about_buttons.push(("About", r.rect));
                 if r.clicked() {
                     self.scanner.show_about();
-                }
-                // 2.8 (item 15): ask GitHub for a newer version now
-                let r = crate::style::flat_button(ui, tr!("Check for Updates…"), !self.updates.checking());
-                self.about_buttons.push(("Check for Updates…", r.rect));
-                if r.clicked() {
-                    self.check_updates_now();
                 }
                 let r = crate::style::flat_button(ui, tr!("Show Log…"), true);
                 self.about_buttons.push(("Show Log…", r.rect));

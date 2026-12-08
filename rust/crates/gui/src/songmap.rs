@@ -1,0 +1,697 @@
+//! 2.9 (issue #13 item 11, the user's ask of 2026-12-08): the Song Map page, the genre map of
+//! Every Noise at Once (`genremap.rs`) to explore.  Every genre's name stands where the map
+//! puts it (up more mechanical and electric, down more organic; left denser and more
+//! atmospheric, right spikier and bouncier).  The genres the library has are in their map
+//! colour and open their genre page with a click; the others are grey, or left out with
+//! "Only genres in my library" (the setting `song_map_mine_only`).  The search box finds a
+//! genre on the map with the map's suggestions and "Did you mean" (`genretyping.rs`): the
+//! map scrolls to it and rings it.
+//!
+//! The user's own map (`genremap::UserMap`, `genremap.json`): a right-click on a genre
+//! renames it on the map (to fit the library's own names: the dialog lists the library's
+//! genres without an exact match), gives it the map's name again, or removes a genre the
+//! user added; a right-click elsewhere adds a genre of the user's own at that place.  The
+//! page's ⋯ menu exports these changes to a file and imports such a file, as layouts are.
+//!
+//! Properties… (the user's ask of 2026-12-08 16:11 UTC; a genre's right-click here or on the
+//! Genres page) shows the jackets of the library's genres that count as the map genre: the
+//! one of its exact name and those the user included (rap: Rap and Hip-Hop/Rap).  Its +
+//! includes another of the library's genres (`UserMap::include()`), each included jacket's
+//! × takes it out again, and a click on a jacket opens that genre's page.  A map genre that
+//! several of the library's genres count as opens Properties with a click.
+//!
+//! Only the names in view are drawn: the map's genres are kept in order of their place from
+//! the top (`SongMapState::order`, made again only when the map changes), and the library's
+//! genres on the map are worked out only when the library or the map changes.
+
+use std::collections::HashMap;
+use std::path::Path;
+use std::sync::Arc;
+
+use egui::{pos2, vec2, Color32, CornerRadius, Rect, RichText, Sense, Stroke, Ui, Vec2};
+use realhires::genremap::{self, GenreMap};
+use realhires::i18n::{self, tr_text};
+use realhires::{n_, tr};
+
+use crate::icons::{self, Icon};
+use crate::library_pages::LibraryEntry;
+use crate::look::{self, Palette};
+use crate::player::{NameAction, Page, Player};
+
+/// The zoom steps of − and +; the page starts at 100 %.
+pub const ZOOMS: [f32; 6] = [0.5, 0.75, 1.0, 1.25, 1.5, 2.0];
+const ZOOM_START: usize = 2;
+/// The names' size at 100 %.
+const NAME_PX: f32 = 13.0;
+/// Room right of the map's last places for their names, and around the map.
+const NAME_ROOM: f32 = 240.0;
+const MARGIN: f32 = 16.0;
+
+pub const NOTE: &str = n_!("Every genre of the Every Noise at Once genre map, where the map puts it: up is more mechanical and electric, down more organic; left is denser and more atmospheric, right spikier and bouncier. The genres of your library are in colour: click one to open it. Right-click a genre to rename it on the map, or an empty place to add a genre of your own there.");
+
+pub struct SongMapState {
+    /// the search box's text and the map's help for it
+    pub search: String,
+    pub help: crate::genretyping::GenreHelp,
+    /// the zoom, as an index into `ZOOMS`
+    pub zoom: usize,
+    /// the genre found by the search (its name on the map): ringed, and scrolled to once
+    pub found: Option<String>,
+    pub scroll_to: bool,
+    /// the map was shown once: the first time it opens at the library's biggest genre on it
+    /// (the map's top is nearly empty)
+    placed: bool,
+    /// the map's genres in order of their place from the top, for the map of this generation
+    order: Option<(u64, Arc<GenreMap>, Vec<usize>)>,
+    /// for (library, map) generations: the map's genres the library has, by their index on
+    /// the map, each with the library's genres that count as it
+    mine: Option<((u64, u64), Arc<HashMap<usize, Vec<String>>>)>,
+    /// the size of the map's view last drawn (to put a found genre in its middle)
+    pub view: Vec2,
+    /// the names drawn last, where, and whether the library has them (the tests)
+    pub drawn: Vec<(String, Rect, bool)>,
+    /// where the search box was drawn last (the tests)
+    pub search_rect: Option<Rect>,
+    /// where a right-click on the map was, in the map's pixels (Add a Genre Here…)
+    pub menu_at: Option<(i64, i64)>,
+    /// what Export and Import did
+    pub message: String,
+    /// the map genre whose Properties window is open (by its name on the map)
+    pub props: Option<String>,
+    /// where each jacket of the Properties window was drawn last, and its × (the tests)
+    pub props_jackets: Vec<(String, Rect, Option<Rect>)>,
+    pub props_plus: Option<Rect>,
+}
+
+impl Default for SongMapState {
+    fn default() -> Self {
+        SongMapState {
+            search: String::new(),
+            help: Default::default(),
+            zoom: ZOOM_START,
+            found: None,
+            scroll_to: false,
+            placed: false,
+            order: None,
+            mine: None,
+            view: vec2(800.0, 600.0),
+            drawn: vec![],
+            search_rect: None,
+            menu_at: None,
+            message: String::new(),
+            props: None,
+            props_jackets: vec![],
+            props_plus: None,
+        }
+    }
+}
+
+/// A map colour that reads on the theme's background: lighter on a dark one, darker on a
+/// light one.
+fn readable(c: Color32, dark: bool) -> Color32 {
+    if dark {
+        look::mix(c, Color32::WHITE, 0.3)
+    } else {
+        look::mix(c, Color32::BLACK, 0.15)
+    }
+}
+
+impl Player {
+    /// The map's genres by place from the top, made again only when the map changes.
+    fn map_order(&mut self) -> (Arc<GenreMap>, &[usize]) {
+        let gen = genremap::generation();
+        if self.song_map.order.as_ref().is_none_or(|o| o.0 != gen) {
+            let map = genremap::map();
+            let mut idx: Vec<usize> = (0..map.genres.len()).collect();
+            idx.sort_by_key(|&i| (map.genres[i].top, map.genres[i].left));
+            self.song_map.order = Some((gen, map, idx));
+        }
+        let o = self.song_map.order.as_ref().unwrap();
+        (o.1.clone(), &o.2)
+    }
+
+    /// The map's genres the library has, by their index on the map, each with the library's
+    /// genres that count as it (worked out only when the library or the map changes).
+    pub fn mine_on_map(&mut self) -> Arc<HashMap<usize, Vec<String>>> {
+        let key = (self.lib.gen, genremap::generation());
+        if let Some((k, m)) = &self.song_map.mine {
+            if *k == key {
+                return m.clone();
+            }
+        }
+        let map = genremap::map();
+        let mut out: HashMap<usize, Vec<String>> = HashMap::new();
+        for g in &self.lib.genres {
+            if crate::player::is_folder_group("genres", &g.name) {
+                continue;
+            }
+            for i in map.positions_of(&g.name) {
+                out.entry(i).or_default().push(g.name.clone());
+            }
+        }
+        let out = Arc::new(out);
+        self.song_map.mine = Some((key, out.clone()));
+        out
+    }
+
+    /// The library's genres without an exact match on the map (the names the Genres page
+    /// marks), with their numbers of songs.
+    fn genres_off_map(&self) -> Vec<(String, usize)> {
+        let map = genremap::map();
+        self.lib
+            .genres
+            .iter()
+            .filter(|g| !crate::player::is_folder_group("genres", &g.name) && !map.counts(&g.name))
+            .map(|g| (g.name.clone(), g.tracks.len()))
+            .collect()
+    }
+
+    /// The Library page's Song Map entry.
+    pub fn songmap_library_entry(&mut self) -> LibraryEntry {
+        let mine = self.mine_on_map().values().map(Vec::len).sum::<usize>();
+        let count = match mine {
+            1 => tr!("1 of your genres on the map").to_string(),
+            n => tr!("{n} of your genres on the map", n = realhires::stats::thousands(n as i64)),
+        };
+        LibraryEntry { icon: Icon::Map, name: tr!("Song Map").to_string(), count, page: Page::SongMap }
+    }
+
+    /// Finds a genre on the map (as typed, case ignored): rings it and scrolls to it; false
+    /// when the map has no genre of that name.
+    pub fn find_on_map(&mut self, name: &str) -> bool {
+        let Some(g) = genremap::map().find(name).map(|g| g.name.clone()) else { return false };
+        self.song_map.search = g.clone();
+        self.song_map.found = Some(g);
+        self.song_map.scroll_to = true;
+        true
+    }
+
+    /// The search box's Enter: the genre typed, else the first suggestion, else Did you mean.
+    fn search_map(&mut self) {
+        let text = self.song_map.search.clone();
+        self.song_map.help.refresh(&text);
+        let first = self.song_map.help.suggestions.first().cloned().or_else(|| self.song_map.help.did_you_mean.clone());
+        if !self.find_on_map(&text) {
+            if let Some(f) = first {
+                self.find_on_map(&f);
+            }
+        }
+    }
+
+    /// Rename on the Map… (the dialog's OK): the map's genre `name` is called `text` from now on.
+    pub fn rename_map_genre(&mut self, name: &str, text: &str) -> Result<(), String> {
+        let mut user = genremap::user_map();
+        user.rename(name, text)?;
+        self.save_user_map(user)?;
+        let renamed = |f: &Option<String>| f.as_deref().is_some_and(|f| realhires::musiclib::genre_key(f) == realhires::musiclib::genre_key(name));
+        let new = genremap::map().find(text).map(|g| g.name.clone());
+        if renamed(&self.song_map.found) {
+            self.song_map.found = new.clone();
+        }
+        if renamed(&self.song_map.props) {
+            self.song_map.props = new;
+        }
+        Ok(())
+    }
+
+    /// Properties' + (the dialog's OK): the library's genre `text` counts as the map genre
+    /// `genre` too.
+    pub fn include_in_map_genre(&mut self, genre: &str, text: &str) -> Result<(), String> {
+        let Some(i) = self.lib.find_group("genres", text.trim()) else {
+            return Err(tr!("Your library has no genre of that name.").to_string());
+        };
+        let name = self.lib.genres[i].name.clone();
+        let mut user = genremap::user_map();
+        user.include(genre, &name)?;
+        self.save_user_map(user)
+    }
+
+    /// Properties' × on a jacket: `library` no longer counts as the map genre `genre`.
+    pub fn exclude_from_map_genre(&mut self, genre: &str, library: &str) {
+        let mut user = genremap::user_map();
+        let r = user.exclude(genre, library).and_then(|_| self.save_user_map(user));
+        if let Err(e) = r {
+            self.song_map.message = tr_text(&e);
+        }
+    }
+
+    /// Opens the Properties window of the map genre `genre` (by its name on the map).
+    pub fn open_map_genre_properties(&mut self, genre: &str) {
+        self.song_map.props = genremap::map().find(genre).map(|g| g.name.clone());
+    }
+
+    /// Properties' +: the dialog lists the library's genres that do not count as `genre`
+    /// yet (by number of songs, as the dialog lists names; typing narrows it).
+    pub fn ask_include_in_map_genre(&mut self, genre: &str) {
+        let map = genremap::map();
+        let Some(at) = map.position(genre) else { return };
+        let choices: Vec<(String, usize)> = self
+            .lib
+            .genres
+            .iter()
+            .filter(|g| !crate::player::is_folder_group("genres", &g.name) && !map.positions_of(&g.name).contains(&at))
+            .map(|g| (g.name.clone(), g.tracks.len()))
+            .collect();
+        let name = map.genres[at].name.clone();
+        let prompt = tr!("Which of your genres should count as “{name}” too?", name = name);
+        self.ask_name_choosing(tr!("Include a Genre"), &prompt, "", NameAction::IncludeInMapGenre(name), choices);
+    }
+
+    /// Add a Genre Here… (the dialog's OK): a genre of the user's own at this place.
+    pub fn add_map_genre(&mut self, text: &str, left: i64, top: i64) -> Result<(), String> {
+        let mut user = genremap::user_map();
+        user.add(text, left, top)?;
+        self.save_user_map(user)
+    }
+
+    fn save_user_map(&mut self, user: genremap::UserMap) -> Result<(), String> {
+        // (For You, the Moods pages and the Genres page's marks follow the map's generation)
+        let r = genremap::set_user_map(user);
+        r.map_err(|e| tr!("The genre map could not be saved: {error}", error = e.to_string()))
+    }
+
+    pub fn export_genre_map_path(&mut self, path: &Path) -> bool {
+        let file = path.file_name().map(|f| f.to_string_lossy().into_owned()).unwrap_or_default();
+        match genremap::user_map().save(path) {
+            Ok(()) => {
+                self.song_map.message = tr!("Your changes to the genre map were exported to {file}.", file = file);
+                true
+            }
+            Err(e) => {
+                self.song_map.message = tr!("The genre map could not be saved: {error}", error = e.to_string());
+                false
+            }
+        }
+    }
+
+    /// A genre map file's changes replace the user's own.
+    pub fn import_genre_map_path(&mut self, path: &Path) -> bool {
+        let file = path.file_name().map(|f| f.to_string_lossy().into_owned()).unwrap_or_default();
+        let read = std::fs::read_to_string(path)
+            .ok()
+            .and_then(|t| realhires::json::parse(&t).ok())
+            .ok_or_else(|| genremap::NOT_A_MAP.to_string())
+            .and_then(|v| genremap::UserMap::from_json(&v));
+        match read {
+            Ok(user) => match self.save_user_map(user) {
+                Ok(()) => {
+                    self.song_map.message = tr!("The genre map changes of {file} are used now.", file = file);
+                    true
+                }
+                Err(e) => {
+                    self.song_map.message = e;
+                    false
+                }
+            },
+            Err(e) => {
+                self.song_map.message = tr_text(&e);
+                false
+            }
+        }
+    }
+
+    fn export_genre_map_dialog(&mut self) {
+        let name = format!("{}.json", tr!("Genre Map"));
+        if let Some(path) = rfd::FileDialog::new()
+            .set_title(tr!("Export your changes to the genre map"))
+            .set_file_name(&name)
+            .add_filter(tr!("{app} genre map", app = realhires::APP_NAME), &["json"])
+            .save_file()
+        {
+            self.export_genre_map_path(&path);
+        }
+    }
+
+    fn import_genre_map_dialog(&mut self) {
+        if let Some(path) = rfd::FileDialog::new()
+            .set_title(tr!("Import a genre map"))
+            .add_filter(tr!("{app} genre map", app = realhires::APP_NAME), &["json"])
+            .pick_file()
+        {
+            self.import_genre_map_path(&path);
+        }
+    }
+
+    /// Rename on the Map…: the dialog lists the library's genres the map lacks.
+    pub fn ask_rename_map_genre(&mut self, name: &str) {
+        let prompt = tr!("A new name on the map for “{name}”, such as the name your library uses:", name = name);
+        let others = self.genres_off_map();
+        self.ask_name_choosing(tr!("Rename on the Genre Map"), &prompt, name, NameAction::RenameMapGenre(name.to_string()), others);
+    }
+
+    /// Add a Genre Here…: the dialog lists the library's genres the map lacks.
+    pub fn ask_add_map_genre(&mut self, left: i64, top: i64) {
+        let others = self.genres_off_map();
+        self.ask_name_choosing(tr!("Add a Genre to the Map"), tr!("The genre's name:"), "", NameAction::AddMapGenre(left, top), others);
+    }
+
+    /// The Song Map page.
+    pub fn songmap_page(&mut self, ui: &mut Ui, pal: &Palette) {
+        let only_mine = self.scanner.cfg.song_map_mine_only;
+        let mine = self.mine_on_map();
+        let total = self.lib.genres.iter().filter(|g| !crate::player::is_folder_group("genres", &g.name)).count();
+        ui.label(RichText::new(tr!("Song Map")).font(look::title(28.0)).color(pal.text));
+        ui.add_space(4.0);
+        ui.label(RichText::new(i18n::tr(NOTE)).color(pal.secondary));
+        ui.add_space(8.0);
+        // the search box with the map's suggestions, the library-only switch, the zoom, ⋯
+        let mut search_now = false;
+        ui.horizontal(|ui| {
+            let edit = egui::TextEdit::singleline(&mut self.song_map.search)
+                .hint_text(tr!("Find a genre on the map"))
+                .desired_width(260.0)
+                .id_salt("song-map-search");
+            let r = ui.add(edit);
+            self.song_map.search_rect = Some(r.rect);
+            if r.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)) {
+                search_now = true;
+            }
+            let mut on = only_mine;
+            if ui.checkbox(&mut on, tr!("Only genres in my library")).changed() {
+                self.change_settings(|c| c.song_map_mine_only = on);
+            }
+            ui.add_space(12.0);
+            if crate::style::flat_button(ui, "−", self.song_map.zoom > 0).on_hover_text(tr!("Zoom out")).clicked() {
+                self.zoom_map(-1);
+            }
+            ui.label(RichText::new(format!("{} %", (ZOOMS[self.song_map.zoom] * 100.0).round())).color(pal.secondary));
+            if crate::style::flat_button(ui, "+", self.song_map.zoom + 1 < ZOOMS.len()).on_hover_text(tr!("Zoom in")).clicked() {
+                self.zoom_map(1);
+            }
+            let more = icons::button(ui, Icon::More, 26.0, false, true, tr!("More"));
+            egui::Popup::menu(&more).show(|ui| {
+                if ui.button(tr!("Export My Genre Map…")).clicked() {
+                    self.export_genre_map_dialog();
+                    ui.close();
+                }
+                if ui.button(tr!("Import a Genre Map…")).clicked() {
+                    self.import_genre_map_dialog();
+                    ui.close();
+                }
+            });
+            // the suggestions under the box (a click finds the genre at once)
+            let text = self.song_map.search.clone();
+            let pos = r.rect.left_bottom() + vec2(0.0, 2.0);
+            let picked = egui::Area::new(egui::Id::new("song-map-help"))
+                .order(egui::Order::Foreground)
+                .fixed_pos(pos)
+                .show(ui.ctx(), |ui| self.song_map.help.ui(ui, pal, &text, &r))
+                .inner;
+            if let Some(name) = picked {
+                self.find_on_map(&name);
+            }
+        });
+        if search_now {
+            self.search_map();
+        }
+        let line = if total == 0 {
+            String::new()
+        } else if total == 1 {
+            tr!("{n} of your 1 genre is on the map; the Genres page marks the others with a warning sign.", n = mine.len())
+        } else {
+            tr!(
+                "{n} of your {total} genres are on the map; the Genres page marks the others with a warning sign.",
+                n = realhires::stats::thousands(mine.len() as i64),
+                total = realhires::stats::thousands(total as i64)
+            )
+        };
+        if !line.is_empty() {
+            ui.label(RichText::new(line).color(pal.secondary));
+        }
+        if !self.song_map.message.is_empty() {
+            ui.label(RichText::new(&self.song_map.message).color(pal.accent));
+        }
+        ui.label(RichText::new(tr_text(genremap::CREDIT)).small().color(pal.secondary));
+        ui.add_space(6.0);
+        self.map_view(ui, pal, &mine, only_mine);
+    }
+
+    fn zoom_map(&mut self, by: i32) {
+        let z = (self.song_map.zoom as i32 + by).clamp(0, ZOOMS.len() as i32 - 1) as usize;
+        if z != self.song_map.zoom {
+            self.song_map.zoom = z;
+            // stay on the genre found, if any
+            self.song_map.scroll_to = self.song_map.found.is_some();
+        }
+    }
+
+    /// The map itself: the names in view, a click opens a genre of the library, a right-click
+    /// the genre's menu or (elsewhere) Add a Genre Here….
+    fn map_view(&mut self, ui: &mut Ui, pal: &Palette, mine: &HashMap<usize, Vec<String>>, only_mine: bool) {
+        let zoom = ZOOMS[self.song_map.zoom];
+        let (map, order) = self.map_order();
+        let order = order.to_vec();
+        let found = self.song_map.found.as_ref().and_then(|f| map.position(f));
+        // the first time: the library's genre on the map with the most songs in the middle
+        let mut target = found.filter(|_| self.song_map.scroll_to);
+        if !self.song_map.placed && target.is_none() {
+            let songs = |names: &Vec<String>| names.iter().filter_map(|n| self.lib.find_group("genres", n)).map(|i| self.lib.genres[i].tracks.len()).sum::<usize>();
+            target = mine.iter().max_by_key(|(i, names)| (songs(names), std::cmp::Reverse(**i))).map(|(i, _)| *i);
+        }
+        self.song_map.placed = true;
+        let size = vec2((genremap::WIDTH as f32 + NAME_ROOM) * zoom + 2.0 * MARGIN, genremap::HEIGHT as f32 * zoom + 2.0 * MARGIN + 24.0);
+        let mut area = egui::ScrollArea::both().id_salt(("song-map", self.song_map.zoom)).auto_shrink([false, false]);
+        if let Some(g) = target.map(|i| &map.genres[i]) {
+            let view = self.song_map.view;
+            let x = MARGIN + g.left as f32 * zoom + 60.0 * zoom - view.x / 2.0;
+            let y = MARGIN + g.top as f32 * zoom - view.y / 2.0;
+            area = area.scroll_offset(vec2(x.max(0.0), y.max(0.0)));
+        }
+        self.song_map.scroll_to = false;
+        let dark = ui.visuals().dark_mode;
+        let mut open: Option<String> = None;
+        let mut props: Option<String> = None;
+        let mut drawn = vec![];
+        let out = area.show_viewport(ui, |ui, viewport| {
+            let (rect, bg) = ui.allocate_exact_size(size, Sense::click_and_drag());
+            let origin = rect.min + vec2(MARGIN, MARGIN);
+            // drag the map to move around it
+            if bg.dragged() {
+                ui.scroll_with_delta(bg.drag_delta());
+            }
+            let view = viewport.translate(rect.min.to_vec2());
+            let top = ((viewport.top() - MARGIN) / zoom - 24.0) as i64;
+            let bottom = ((viewport.bottom() - MARGIN) / zoom + 2.0) as i64;
+            let from = order.partition_point(|&i| map.genres[i].top < top);
+            let font = look::text((NAME_PX * zoom).max(8.0));
+            let bold = look::title((NAME_PX * zoom).max(8.0));
+            let painter = ui.painter().clone();
+            for &i in order[from..].iter().take_while(|&&i| map.genres[i].top <= bottom) {
+                let g = &map.genres[i];
+                let x = origin.x + g.left as f32 * zoom;
+                if x > view.right() || x + NAME_ROOM * zoom < view.left() {
+                    continue;
+                }
+                let have = mine.contains_key(&i);
+                if only_mine && !have && found != Some(i) {
+                    continue;
+                }
+                let colour = if have { readable(look::parse_hex(&g.colour), dark) } else { pal.secondary.gamma_multiply(0.55) };
+                let galley = painter.layout_no_wrap(g.name.clone(), if have { bold.clone() } else { font.clone() }, colour);
+                let pos = pos2(x, origin.y + g.top as f32 * zoom);
+                let r = Rect::from_min_size(pos, galley.size());
+                let resp = ui.interact(r, ui.id().with(("song-map-genre", i)), Sense::click());
+                painter.galley(pos, galley, colour);
+                if found == Some(i) {
+                    painter.rect_stroke(r.expand(4.0), CornerRadius::same(6), Stroke::new(2.0, pal.accent), egui::StrokeKind::Outside);
+                }
+                let resp = if have {
+                    if resp.hovered() {
+                        painter.line_segment([r.left_bottom(), r.right_bottom()], Stroke::new(1.0, colour));
+                    }
+                    resp.on_hover_cursor(egui::CursorIcon::PointingHand)
+                } else {
+                    resp.on_hover_text(tr!("Your library has no songs of this genre."))
+                };
+                // one genre of the library: its page; several: Properties, which shows them all
+                if resp.clicked() && have {
+                    match mine.get(&i).map(Vec::as_slice) {
+                        Some([one]) => open = Some(one.clone()),
+                        _ => props = Some(g.name.clone()),
+                    }
+                }
+                egui::Popup::context_menu(&resp).show(|ui| self.map_genre_menu(ui, &map, i, mine.get(&i).map(Vec::as_slice).unwrap_or(&[])));
+                drawn.push((g.name.clone(), r, have));
+            }
+            if bg.secondary_clicked() {
+                if let Some(p) = bg.interact_pointer_pos() {
+                    let at = (p - origin) / zoom;
+                    self.song_map.menu_at = Some((at.x.round() as i64, at.y.round() as i64));
+                }
+            }
+            egui::Popup::context_menu(&bg).show(|ui| {
+                if ui.button(tr!("Add a Genre Here…")).clicked() {
+                    if let Some((left, top)) = self.song_map.menu_at {
+                        self.ask_add_map_genre(left, top);
+                    }
+                    ui.close();
+                }
+            });
+        });
+        self.song_map.view = out.inner_rect.size();
+        self.song_map.drawn = drawn;
+        if let Some(name) = open {
+            self.go(Page::Group("genres", name));
+        }
+        if let Some(name) = props {
+            self.open_map_genre_properties(&name);
+        }
+    }
+
+    /// A genre's right-click menu on the map.
+    fn map_genre_menu(&mut self, ui: &mut Ui, map: &GenreMap, i: usize, mine: &[String]) {
+        let g = &map.genres[i];
+        if let [name] = mine {
+            if ui.button(tr!("Open")).clicked() {
+                self.go(Page::Group("genres", name.clone()));
+                ui.close();
+            }
+        }
+        if ui.button(tr!("Properties…")).clicked() {
+            self.open_map_genre_properties(&g.name);
+            ui.close();
+        }
+        ui.separator();
+        if ui.button(tr!("Rename on the Map…")).clicked() {
+            self.ask_rename_map_genre(&g.name);
+            ui.close();
+        }
+        if let Some(own) = &g.original {
+            if ui.button(tr!("Use the Map’s Name “{name}”", name = own)).clicked() {
+                let mut user = genremap::user_map();
+                let r = user.rename(&g.name, own).and_then(|_| self.save_user_map(user));
+                if let Err(e) = r {
+                    self.song_map.message = tr_text(&e);
+                }
+                ui.close();
+            }
+        }
+        if g.added && ui.button(tr!("Remove from the Map")).clicked() {
+            let mut user = genremap::user_map();
+            let r = user.remove(&g.name).and_then(|_| self.save_user_map(user));
+            if let Err(e) = r {
+                self.song_map.message = tr_text(&e);
+            }
+            ui.close();
+        }
+    }
+}
+
+/// The size of a jacket in the Properties window.
+const JACKET: f32 = 120.0;
+
+/// The Properties window of a map genre (one at a time, `SongMapState::props`).
+pub fn props_window(p: &mut Player, ctx: &egui::Context, pal: &Palette) {
+    let Some(name) = p.song_map.props.clone() else { return };
+    let map = genremap::map();
+    let Some(at) = map.position(&name) else {
+        p.song_map.props = None; // renamed elsewhere or removed
+        return;
+    };
+    let g = map.genres[at].clone();
+    let mine = p.mine_on_map().get(&at).cloned().unwrap_or_default();
+    let mut open = true;
+    let mut close = false;
+    let mut go: Option<String> = None;
+    let mut take_out: Option<String> = None;
+    let mut plus = false;
+    let mut jackets = vec![];
+    let body_max = (ctx.content_rect().height() - 220.0).max(160.0);
+    egui::Window::new(tr!("Genre Properties"))
+        .id(egui::Id::new("song-map-properties"))
+        .open(&mut open)
+        .collapsible(false)
+        .resizable(false)
+        .default_width(4.0 * (JACKET + 12.0) + 20.0)
+        .pivot(egui::Align2::CENTER_CENTER)
+        .default_pos(ctx.content_rect().center())
+        .show(ctx, |ui| {
+            ui.set_width(4.0 * (JACKET + 12.0));
+            ui.label(RichText::new(&g.name).font(look::title(20.0)).color(pal.text));
+            let what = if g.added {
+                tr!("A genre you added to the Every Noise at Once genre map.").to_string()
+            } else if let Some(own) = &g.original {
+                tr!("A genre of the Every Noise at Once genre map, which calls it “{name}”.", name = own)
+            } else {
+                tr!("A genre of the Every Noise at Once genre map.").to_string()
+            };
+            ui.label(RichText::new(what).color(pal.secondary));
+            ui.add_space(10.0);
+            ui.label(RichText::new(tr!("Your genres that count as “{name}”:", name = g.name)).strong().color(pal.text));
+            ui.add_space(6.0);
+            egui::ScrollArea::vertical().max_height(body_max).auto_shrink([false, true]).show(ui, |ui| {
+                if mine.is_empty() {
+                    ui.label(RichText::new(tr!("None of your genres counts as this one yet. Click + to include one.")).color(pal.secondary));
+                }
+                for row in mine.chunks(4) {
+                    ui.horizontal(|ui| {
+                        ui.spacing_mut().item_spacing.x = 12.0;
+                        for lib in row {
+                            let exact = realhires::musiclib::genre_key(lib) == realhires::musiclib::genre_key(&g.name);
+                            let (rect, resp) = ui.allocate_exact_size(vec2(JACKET, JACKET + 40.0), Sense::click());
+                            let crect = Rect::from_min_size(rect.min, vec2(JACKET, JACKET));
+                            let idx = p.lib.find_group("genres", lib);
+                            let albums = idx.and_then(|i| p.lib.group_albums.get("genres").and_then(|v| v.get(i)).cloned()).unwrap_or_default();
+                            let songs = idx.map(|i| p.lib.genres[i].tracks.len()).unwrap_or(0);
+                            let painter = ui.painter().clone();
+                            p.group_mosaic(&painter, crect, &albums, lib);
+                            if resp.hovered() {
+                                painter.rect_filled(crect, CornerRadius::same(8), Color32::from_black_alpha(30));
+                            }
+                            let name_g = crate::pages::elided(ui, lib, look::title(12.5), pal.text, JACKET);
+                            painter.galley(pos2(rect.left(), crect.bottom() + 5.0), name_g, pal.text);
+                            let sub = if exact { tr!("Same name").to_string() } else { crate::player::plural(songs, "song") };
+                            let sub = if exact { format!("{} · {}", crate::player::plural(songs, "song"), sub) } else { sub };
+                            let sub_g = crate::pages::elided(ui, &sub, look::text(11.5), pal.secondary, JACKET);
+                            painter.galley(pos2(rect.left(), crect.bottom() + 22.0), sub_g, pal.secondary);
+                            // an included genre's × takes it out (the one of the same name stays)
+                            let mut x_rect = None;
+                            if !exact {
+                                let c = crect.right_top() + vec2(-15.0, 15.0);
+                                let xr = Rect::from_center_size(c, vec2(22.0, 22.0));
+                                let x = ui.interact(xr, ui.id().with(("props-x", lib)), Sense::click());
+                                painter.circle_filled(c, 11.0, if x.hovered() { pal.accent } else { Color32::from_black_alpha(150) });
+                                icons::paint(&painter, Rect::from_center_size(c, vec2(14.0, 14.0)), Icon::Close, Color32::WHITE);
+                                if x.on_hover_text(tr!("Take “{genre}” out of “{name}”", genre = lib, name = g.name)).clicked() {
+                                    take_out = Some(lib.clone());
+                                }
+                                x_rect = Some(xr);
+                            }
+                            if resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() && take_out.is_none() {
+                                go = Some(lib.clone());
+                            }
+                            jackets.push((lib.clone(), rect, x_rect));
+                        }
+                    });
+                    ui.add_space(8.0);
+                }
+            });
+            ui.add_space(6.0);
+            ui.horizontal(|ui| {
+                let b = crate::pages::pill_button(ui, pal, None, tr!("+ Include a Genre…"), true, true)
+                    .on_hover_text(tr!("Count another of your genres as this genre of the map: its songs are placed here, and it loses its warning sign."));
+                p.song_map.props_plus = Some(b.rect);
+                plus = b.clicked();
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    if crate::style::flat_button(ui, tr!("Close"), true).clicked() {
+                        close = true;
+                    }
+                });
+            });
+        });
+    p.song_map.props_jackets = jackets;
+    if let Some(lib) = take_out {
+        p.exclude_from_map_genre(&g.name, &lib);
+    }
+    if plus {
+        p.ask_include_in_map_genre(&g.name);
+    }
+    if let Some(lib) = go {
+        p.song_map.props = None;
+        p.go(Page::Group("genres", lib));
+        return;
+    }
+    if !open || close {
+        p.song_map.props = None;
+    }
+}

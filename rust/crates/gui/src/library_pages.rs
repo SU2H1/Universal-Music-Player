@@ -413,6 +413,7 @@ impl Player {
         let recent_n = self.recently_played().len();
         let year = self.year_stats();
         let foryou = self.foryou_library_entry();
+        let songmap = self.songmap_library_entry();
         let l = &self.lib;
         let entry = |icon, name: &str, count: String, page| LibraryEntry { icon, name: name.to_string(), count, page };
         let mut out = vec![
@@ -422,6 +423,7 @@ impl Player {
             entry(Icon::Person, tr!("Artists"), artists(l.artists.len()), Page::Artists),
             entry(Icon::People, tr!("Album Artists"), count(l.album_artists.len(), n_!("1 album artist"), n_!("{n} album artists")), Page::AlbumArtists),
             entry(Icon::Genres, tr!("Genres"), count(l.genres.len(), n_!("1 genre"), n_!("{n} genres")), Page::Genres),
+            songmap, // 2.9 (item 11)
             entry(Icon::Calendar, tr!("Years"), count(l.years.len(), n_!("1 year"), n_!("{n} years")), Page::Years),
             entry(Icon::Composer, tr!("Composers"), count(l.composers.len(), n_!("1 composer"), n_!("{n} composers")), Page::Composers),
             self.moods_library_entry(), // 2.4

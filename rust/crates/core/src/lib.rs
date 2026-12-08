@@ -31,6 +31,7 @@ pub mod embed;
 pub mod eq;
 pub mod eta;
 pub mod fix;
+pub mod genremap;
 pub mod i18n;
 pub mod imaging;
 pub mod jacket;

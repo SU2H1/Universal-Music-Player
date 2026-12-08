@@ -266,6 +266,14 @@ settings! {
            ',', and at '/' and '&' where a part is a genre of its own, but never inside a name of this list; \
            common names such as R&B and Drum & Bass are kept whole already. Letter case does not matter. On the \
            command line, separate several names with ';'."), Names, None, None, NUMS;
+    // 2.9 (item 11): Edit Info and Rename… of a genre take only names of the genre map
+    genre_map_only: bool = false, "Library", "Only allow genres on the genre map",
+        s("When you change a song's genre or rename a genre, accept only names that are on the Every Noise at \
+           Once genre map (with your own renames and added genres). Whether or not this is on, typing a genre \
+           suggests names from the map and offers \"Did you mean\" for a typo."), Bool, None, None, NUMS;
+    song_map_mine_only: bool = false, "Library", "Song Map shows only the genres of my library",
+        s("Show only the genres your library has on the Song Map page, instead of the whole genre map with the \
+           others in grey."), Bool, None, None, NUMS;
     musicbrainz_auto: bool = false, "Library", "Add song information from MusicBrainz automatically",
         s("When new songs come into the library, look those that miss some information (artist, album, album \
            artist, release date, track number or genre) up on MusicBrainz and fill in what is missing. Only a \
