@@ -364,6 +364,50 @@ pub fn http_download(
     Ok((status, hdrs))
 }
 
+/// One request with any method and an optional body (2.8, item 18: the scrobbling services
+/// take POSTs), reading at most `limit` bytes of the answer.  Errors as `http_transport()`'s.
+pub fn http_send(
+    method: &str,
+    url: &str,
+    headers: &[(&str, &str)],
+    body: Option<&[u8]>,
+    timeout: f64,
+    limit: u64,
+) -> Result<Answer, TransportError> {
+    let scheme = url.split("://").next().unwrap_or("").to_lowercase();
+    if scheme != "http" && scheme != "https" {
+        return Err(TransportError::Invalid(format!("unknown url type: {scheme}")));
+    }
+    let agent = build_agent(&proxy_for(url), timeout)?;
+    let mut req = agent.request(method, url);
+    for (k, v) in headers {
+        req = req.set(k, v);
+    }
+    let answer = match body {
+        Some(b) => req.send_bytes(b),
+        None => req.call(),
+    };
+    let resp = match answer {
+        Ok(r) => r,
+        Err(ureq::Error::Status(_, r)) => r,
+        Err(ureq::Error::Transport(t)) => return Err(transport_error(&t)),
+    };
+    let status = resp.status();
+    let hdrs: Vec<(String, String)> = resp
+        .headers_names()
+        .into_iter()
+        .map(|n| {
+            let v = resp.header(&n).unwrap_or("").to_string();
+            (n.to_lowercase(), v)
+        })
+        .collect();
+    let mut data = vec![];
+    if let Err(e) = resp.into_reader().take(limit).read_to_end(&mut data) {
+        return Err(TransportError::Network(io_reason(&e)));
+    }
+    Ok((status, hdrs, data))
+}
+
 fn io_reason(e: &std::io::Error) -> String {
     if matches!(e.kind(), std::io::ErrorKind::TimedOut | std::io::ErrorKind::WouldBlock) {
         "no answer in time".into()

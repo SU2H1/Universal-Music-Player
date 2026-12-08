@@ -64,6 +64,7 @@ pub mod textmatch;
 pub mod themes;
 pub mod trash;
 pub mod update;
+pub mod scrobble;
 // 2.8 (issue #13 item 13): likes, playlists and history travel with the library
 pub mod librarydata;
 pub mod verdict;

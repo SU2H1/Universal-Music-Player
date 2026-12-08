@@ -374,6 +374,20 @@ fn every_window_has_a_close_button_that_closes_it() {
     assert!(p.libdata.window.is_none());
     p.libdata.found.clear();
 
+    // ---- 2.8 (item 18): Add a Listening Service, Listening History (a service without an answer yet)
+    p.open_add_service(None);
+    close_with_x(&ctx, &mut p, "Add a Listening Service");
+    assert!(p.scrobble.add.is_none());
+    let mut account = realhires::scrobble::Account::new(realhires::scrobble::Kind::ListenBrainz, "http://127.0.0.1:9/");
+    account.session = "token".into();
+    account.user = "someone".into();
+    let id = account.id.clone();
+    p.scrobble.book.accounts.push(account);
+    p.open_listening_history(Some(id));
+    close_with_x(&ctx, &mut p, "Listening History");
+    assert!(p.scrobble.history.is_none());
+    p.scrobble.book.accounts.clear();
+
     // ---- the Quality check page's questions and messages: the X is No, and OK
     p.scanner.confirm = Some(crate::dialogs::Confirm {
         title: "Delete all saved results?".into(),

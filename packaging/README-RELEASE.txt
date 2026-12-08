@@ -36,6 +36,12 @@ the app asks before bringing them in.  Settings > Library > Export My
 Data... and Import My Data... move everything (with themes, tabs, presets
 and settings) in one file.
 
+Scrobbling (2.8): Settings > Scrobbling > Add a Service... sends the songs
+you listen to to Last.fm, Libre.fm, ListenBrainz or Pleroma (and servers
+that work like them), and Listening History... shows their latest plays and
+top artists and songs.  Only the song's tags and length are sent, and plays
+made offline are sent later.
+
 The music player (2.0)
 ----------------------
 The app opens on your Library.  The first time, choose your music folder

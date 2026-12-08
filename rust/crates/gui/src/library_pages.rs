@@ -929,6 +929,10 @@ impl Player {
             ui.label(RichText::new(tr!("Your Stats")).font(look::title(28.0)).color(pal.text));
             ui.add_space(16.0);
             self.period_menu(ui);
+            // 2.8 (item 18): what the listening services know
+            if self.scrobble.book.accounts.iter().any(|a| !a.session.is_empty()) && ui.button(tr!("Listening History…")).clicked() {
+                self.open_listening_history(None);
+            }
         });
         ui.add_space(12.0);
         let st = self.stats();
