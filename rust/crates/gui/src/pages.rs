@@ -2646,6 +2646,7 @@ impl Player {
                     ui.label(RichText::new(problems).color(crate::style::error_color(pal)));
                 }
                 self.hidden_settings_ui(ui, pal); // 2.6 (1ab): the songs taken out with Remove from Library
+                self.library_data_settings(ui, pal); // 2.8 (item 13): Export/Import My Data, data from another computer
                 let n = self.lib.tracks.len();
                 let text = match self.status_line() {
                     Some(s) => s,

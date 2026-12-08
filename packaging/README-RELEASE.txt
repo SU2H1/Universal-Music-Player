@@ -29,6 +29,13 @@ time).  Update now downloads and checks the new version and replaces this
 copy where it is, so no second copy appears; your library, playlists and
 settings are kept.  Keep the app in a folder you can change.
 
+Another computer (2.8): likes, playlists, colour labels and play history
+also go into a hidden folder .universal-music-player inside each library
+folder, so a library on a USB drive brings them along.  On another computer
+the app asks before bringing them in.  Settings > Library > Export My
+Data... and Import My Data... move everything (with themes, tabs, presets
+and settings) in one file.
+
 The music player (2.0)
 ----------------------
 The app opens on your Library.  The first time, choose your music folder

@@ -367,6 +367,13 @@ fn every_window_has_a_close_button_that_closes_it() {
     close_with_x(&ctx, &mut p, "Updates");
     assert!(!p.updates.window);
 
+    // ---- 2.8 (item 13): Library Data (data from another computer in a library folder)
+    p.libdata.found = vec![("/music/usb".into(), realhires::librarydata::Plan { like: vec!["/music/usb/a.flac".into()], ..Default::default() })];
+    p.open_library_data();
+    close_with_x(&ctx, &mut p, "Library Data");
+    assert!(p.libdata.window.is_none());
+    p.libdata.found.clear();
+
     // ---- the Quality check page's questions and messages: the X is No, and OK
     p.scanner.confirm = Some(crate::dialogs::Confirm {
         title: "Delete all saved results?".into(),

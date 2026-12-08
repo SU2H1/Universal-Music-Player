@@ -2737,6 +2737,20 @@ Both apps read and write the same files, with vectors for the format and the mer
 that moves from one path to another and from one data folder to another. To settle while building: the file format
 (one SQLite file or JSON), and what to do when two computers changed the same playlist while apart.
 
+Settled while building (2.8, 2026-12-08; Rust app only, so "both apps" no longer applies): the files are JSON
+(`library.json` for the user's data, `analysis.json` for the Quality Check results, moods and loudness, which is only
+a cache and is taken in silently by relative path and size), written about 20 seconds after a change and when the app
+closes. Another computer's data is brought in only through the Library Data window (Bring Them In / Not Now), and until
+then this computer never writes over that folder's file. Two computers that changed the same playlist while apart:
+the window shows each such playlist with "Merge them" (the songs missing here are added at its end; the default),
+"Keep both" (the other one is added as "Name 2") or "Keep this computer's". A song liked on one and disliked on the other
+is asked about once for all such songs (keep this computer's choice, the default, or take the other's), and a choice
+kept is not asked about again. Play locations never go into a library folder; Export My Data keeps them, as it is the
+user's own backup. This computer's own data found under another drive letter moves its paths by itself (when the old
+folder no longer exists). Export/Import My Data's file also carries the DSP chain presets; an import adds presets,
+themes, tabs and components only under names not taken here, and "Use its layout and settings" keeps this computer's
+library folders, sound device and Fix folders.
+
 ### 14. A fidelity score and a DSP score
 
 "Add to Todo list fidelity and DSP score" (2026-12-02). Asked whether it means a score for the playback path and the

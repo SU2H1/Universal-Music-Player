@@ -178,6 +178,8 @@ fn core_texts() -> Vec<String> {
     out.extend(realhires::addonindex::FIXED_MESSAGES.iter().map(|s| s.to_string()));
     // 2.8 (item 15): the updates' reasons
     out.extend(realhires::update::FIXED_MESSAGES.iter().map(|s| s.to_string()));
+    // 2.8 (item 13): the library data's reasons
+    out.extend(realhires::librarydata::FIXED_MESSAGES.iter().map(|s| s.to_string()));
     out.extend(i18n::PLACEHOLDER_NAMES.iter().map(|s| s.to_string()));
     out.extend(i18n::VERDICT_NAMES.iter().map(|s| s.to_string()));
     out.retain(|t| !t.trim().is_empty());

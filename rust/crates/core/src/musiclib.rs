@@ -525,6 +525,94 @@ impl Library {
             .is_ok()
     }
 
+    /// 2.8 (item 13): plays another computer logged (`librarydata::plan()`), each with the
+    /// copy of the tags it was logged with and its place, if any; returns how many were added.
+    pub fn add_plays(&self, plays: &[crate::stats::Play]) -> usize {
+        let Ok(tx) = self.db.unchecked_transaction() else { return 0 };
+        let sql = format!(
+            "INSERT INTO plays (path, started, seconds, duration, title, artist, album, album_artist, genre, year, \
+             composer, {}) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17)",
+            PLACE_COLUMNS.join(", ")
+        );
+        let mut added = 0;
+        for p in plays.iter().filter(|p| !p.path.is_empty() && p.started.is_finite()) {
+            let place = p.place.as_ref();
+            let text = |f: fn(&crate::places::Place) -> &String| place.map(|x| f(x).clone()).filter(|s| !s.is_empty());
+            added += self
+                .db
+                .execute(
+                    &sql,
+                    params![
+                        p.path,
+                        p.started,
+                        p.seconds,
+                        p.duration,
+                        p.title,
+                        p.artist,
+                        p.album,
+                        p.album_artist,
+                        p.genre,
+                        p.year,
+                        p.composer,
+                        text(|x| &x.city),
+                        text(|x| &x.region),
+                        text(|x| &x.country),
+                        text(|x| &x.country_code),
+                        place.and_then(|x| x.latitude),
+                        place.and_then(|x| x.longitude)
+                    ],
+                )
+                .unwrap_or(0);
+        }
+        let _ = tx.commit();
+        added
+    }
+
+    /// 2.8 (item 13): the database itself, for the library data kept with a library
+    /// (`librarydata`), which reads and writes the analysis tables in general.
+    pub fn connection(&self) -> &Connection {
+        &self.db
+    }
+
+    /// 2.8 (item 13): a library folder is now at another place on this computer (another
+    /// drive letter): every row of every table kept under a path inside `old` (a folder,
+    /// as `librarydata::clean_root()` gives it) follows to the same path inside `new`, as
+    /// `rename_path()` does for one file.  Returns the number of rows moved.
+    pub fn rename_root(&self, old: &str, new: &str) -> usize {
+        let pairs = self.paths_inside(old, new);
+        let Ok(tx) = self.db.unchecked_transaction() else { return 0 };
+        let moved = pairs.iter().map(|(a, b)| self.rename_path(a, b)).sum();
+        let _ = tx.commit();
+        moved
+    }
+
+    /// (path, its path inside `new`) of every path the tables keep inside `old`.
+    fn paths_inside(&self, old: &str, new: &str) -> Vec<(String, String)> {
+        let names = |sql: &str, column: usize| -> Vec<String> {
+            let Ok(mut st) = self.db.prepare(sql) else { return vec![] };
+            let rows = st.query_map([], |r| r.get::<_, String>(column));
+            rows.map(|rows| rows.flatten().collect()).unwrap_or_default()
+        };
+        let mut seen = std::collections::BTreeSet::new();
+        for table in names("SELECT name FROM sqlite_master WHERE type = 'table'", 0) {
+            let quoted = format!("\"{}\"", table.replace('"', "\"\""));
+            if table.starts_with("sqlite_") || !names(&format!("PRAGMA table_info({quoted})"), 1).iter().any(|c| c == "path") {
+                continue;
+            }
+            for p in names(&format!("SELECT DISTINCT path FROM {quoted}"), 0) {
+                if crate::librarydata::rel_of(old, &p).is_some() {
+                    seen.insert(p);
+                }
+            }
+        }
+        seen.into_iter()
+            .filter_map(|p| {
+                let n = crate::librarydata::rel_of(old, &p).and_then(|r| crate::librarydata::join(new, &r))?;
+                Some((p, n))
+            })
+            .collect()
+    }
+
     /// 2.6 (1e): how often a song was played and when it started last (Unix seconds), for
     /// the File tab of Properties: (0, None) for a song never played.
     pub fn song_plays(&self, path: &str) -> (i64, Option<f64>) {

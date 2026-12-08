@@ -1005,6 +1005,8 @@ pub struct Player {
     pub addons: crate::addonwin::AddonsUi,
     /// 2.8 (item 15): the check for a newer version and Update now (`updatewin.rs`)
     pub updates: crate::updatewin::UpdatesUi,
+    /// 2.8 (item 13): the library data kept with each library folder, Export/Import My Data (`librarydatawin.rs`)
+    pub libdata: crate::librarydatawin::LibDataUi,
     /// where the playback bar's equalizer button was drawn (its right click opens the DSP Manager; tests)
     pub eq_button: Option<egui::Rect>,
     /// 2.5: a layout of your own: the Customize Layout window and what the layout needs (`layoutwin.rs`)
@@ -1240,6 +1242,7 @@ impl Player {
             dsp: crate::dspwin::Dsp::new(),
             addons: Default::default(),
             updates: Default::default(),
+            libdata: Default::default(),
             eq_button: None,
             layout_ui: Default::default(),
             log_win: None,
@@ -1395,6 +1398,7 @@ impl Player {
             self.analyse_moods(false); // 2.4: the new and changed songs' moods, in the background
             self.measure_loudness(false); // 2.5: while ReplayGain is on, songs without its tags
             self.lookup_library(false);
+            self.libdata_check(); // 2.8 (item 13): data kept in the library folders (from another computer?)
         }
     }
 
@@ -1785,6 +1789,7 @@ impl Player {
         if let Err(e) = playerstate::save(&self.state, None) {
             eprintln!("Real-Hi-Res: cannot save the player state: {e}");
         }
+        self.libdata.dirty = true; // 2.8 (item 13): the library folders' own data follow
         self.state_dirty = false;
         self.state_saved = Instant::now();
     }
@@ -3051,6 +3056,7 @@ impl Player {
         self.dsp_tick(); // 2.5: FFmpeg's filters for the DSP chain, once known
         self.addons_tick(); // 2.7 (item 6): the add-ons start, hear what plays, are answered
         self.updates_tick(); // 2.8 (item 15): the check for a newer version, Update now
+        self.libdata_tick(); // 2.8 (item 13): the library folders' own data, written when due
         self.apply_settings_due(&ctx);
         if let Some(at) = self.search_due {
             if Instant::now() >= at {
@@ -3764,9 +3770,11 @@ impl Player {
         // 2.7 (item 6, third batch): Browse add-ons, under its questions (drawn before them)
         let browser_open = crate::addonbrowser::addon_browser_window(self, ctx, pal);
         let updates_open = !browser_open && crate::updatewin::update_window(self, ctx, pal); // 2.8 (item 15)
+        // 2.8 (item 13): data from another computer, Import My Data
+        let data_open = !browser_open && !updates_open && crate::librarydatawin::library_data_window(self, ctx, pal);
         self.dialogs(ctx, pal);
-        if browser_open || updates_open {
-            return; // Esc belongs to the add-on browser or the Updates window while it is open
+        if browser_open || updates_open || data_open {
+            return; // Esc belongs to the add-on browser, the Updates or the Library Data window while it is open
         }
         let picker_open = self.label_picker.is_some();
         self.label_picker_window(ctx, pal);
@@ -4103,6 +4111,7 @@ impl Player {
     pub fn on_exit(&mut self) {
         self.flush_listening();
         self.save_state();
+        self.libdata_exit(); // 2.8 (item 13): the library folders' own data, if anything changed
         self.lib_stop.store(true, Ordering::Relaxed);
         self.mb_stop.store(true, Ordering::Relaxed);
         crate::places::stop(&self.places);

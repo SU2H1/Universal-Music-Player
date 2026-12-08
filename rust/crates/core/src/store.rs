@@ -577,6 +577,45 @@ impl ResultStore {
         self.db.execute("UPDATE OR REPLACE results SET path=?1 WHERE path=?2", params![new, old]).unwrap_or(0)
     }
 
+    /// 2.8 (item 13): a library folder is now at another place on this computer: the saved
+    /// results of every file inside `old` follow to the same path inside `new`.
+    pub fn rename_root(&self, old: &str, new: &str) -> usize {
+        let paths: Vec<String> = {
+            let Ok(mut st) = self.db.prepare("SELECT DISTINCT path FROM results UNION SELECT path FROM lyrics_lookups") else {
+                return 0;
+            };
+            let rows = st.query_map([], |r| r.get::<_, String>(0));
+            rows.map(|rows| rows.flatten().collect()).unwrap_or_default()
+        };
+        let Ok(tx) = self.db.unchecked_transaction() else { return 0 };
+        let mut moved = 0;
+        for p in paths {
+            if let Some(n) = crate::librarydata::rel_of(old, &p).and_then(|r| crate::librarydata::join(new, &r)) {
+                moved += self.rename_path(&p, &n);
+            }
+        }
+        let _ = tx.commit();
+        moved
+    }
+
+    /// 2.8 (item 13): the fingerprint a saved result holds for this file as it is now (its
+    /// size and modification time), so the library data need not read the file for it.
+    pub fn saved_fingerprint(&self, path: &str, size: i64, mtime_ns: i64) -> Option<String> {
+        self.db
+            .query_row(
+                "SELECT fp FROM results WHERE path = ?1 AND size = ?2 AND mtime_ns = ?3 LIMIT 1",
+                params![abspath(path), size, mtime_ns],
+                |r| r.get(0),
+            )
+            .ok()
+    }
+
+    /// 2.8 (item 13): the database itself, for the library data kept with a library
+    /// (`librarydata`), which reads and writes its results in general.
+    pub fn connection(&self) -> &Connection {
+        &self.db
+    }
+
     /// 2.5.9: the song's lyrics were looked up on LRCLIB (with any answer but a failure),
     /// for its file as it is now (after lyrics written into it), so that "Download lyrics
     /// while scanning" does not ask again for it while its file stays the same.
