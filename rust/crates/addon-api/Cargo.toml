@@ -1,0 +1,12 @@
+[package]
+name = "ump-addon"
+description = "The C interface of Universal Music Player's add-ons, and a small kit for writing one in Rust."
+version.workspace = true
+license.workspace = true
+repository.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+
+[lib]
+name = "ump_addon"
+path = "src/lib.rs"

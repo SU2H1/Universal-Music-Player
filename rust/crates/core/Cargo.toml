@@ -26,3 +26,5 @@ webpki-roots = "0.26"
 unicode-normalization = "0.1"
 # 2.5 (11c): loading VST plugins (dlopen / LoadLibraryExW); ISC licence, already in the lock file through winit
 libloading = "0.8.9"
+# 2.7 (item 6): the add-ons' C interface (this workspace's own crate)
+ump-addon = { path = "../addon-api" }

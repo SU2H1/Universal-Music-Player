@@ -329,6 +329,10 @@ pub enum ConfirmAction {
     DeleteSongs { title: String, text: String, permanent_text: String, paths: Vec<String>, permanent: bool },
     /// a message with only OK (2.6: the songs the system did not move)
     Notice { title: String, text: String },
+    /// 2.7 (item 6): install the add-on file (its path), which is then checked
+    InstallAddon(String),
+    /// 2.7 (item 6): remove the add-on (its id and name)
+    RemoveAddon(String, String),
 }
 
 /// The song being listened to, for the play history.
@@ -992,6 +996,8 @@ pub struct Player {
     pub audio: crate::audioinfo::AudioState,
     /// 2.5: the DSP chain's components, FFmpeg's filters and the DSP Manager (`dspwin.rs`)
     pub dsp: crate::dspwin::Dsp,
+    /// 2.7 (item 6): the add-ons (`addonwin.rs`)
+    pub addons: crate::addonwin::AddonsUi,
     /// where the playback bar's equalizer button was drawn (its right click opens the DSP Manager; tests)
     pub eq_button: Option<egui::Rect>,
     /// 2.5: a layout of your own: the Customize Layout window and what the layout needs (`layoutwin.rs`)
@@ -1225,6 +1231,7 @@ impl Player {
             foryou: Default::default(),
             audio: Default::default(),
             dsp: crate::dspwin::Dsp::new(),
+            addons: Default::default(),
             eq_button: None,
             layout_ui: Default::default(),
             log_win: None,
@@ -2710,6 +2717,8 @@ impl Player {
                 self.delete_songs(paths, how);
             }
             ConfirmAction::Notice { .. } => {}
+            ConfirmAction::InstallAddon(path) => self.install_addon(&path),
+            ConfirmAction::RemoveAddon(id, _) => self.remove_addon(&id),
             a @ ConfirmAction::RetagItems { .. } => self.retag_items_confirmed(a),
             ConfirmAction::RetagGroup { title, kind, paths, values, name, from, .. } => {
                 if self.tag_job.as_ref().is_none_or(|j| j.done()) {
@@ -3030,6 +3039,7 @@ impl Player {
         self.track_listening();
         self.places_tick(); // 2.4: the place the plays are stored with
         self.dsp_tick(); // 2.5: FFmpeg's filters for the DSP chain, once known
+        self.addons_tick(); // 2.7 (item 6): the add-ons start, hear what plays, are answered
         self.apply_settings_due(&ctx);
         if let Some(at) = self.search_due {
             if Instant::now() >= at {
@@ -3960,6 +3970,7 @@ impl Player {
                 ConfirmAction::RetagItems { renumbered: Some((on, _)), .. } => Some(*on),
                 _ => None,
             };
+            let addon_texts: (String, String);
             let (title, text, button) = match &action {
                 ConfirmAction::DeletePlaylist(id) => (
                     tr!("Delete playlist"),
@@ -3991,6 +4002,12 @@ impl Player {
                 }
                 ConfirmAction::DeleteSongs { title, text, .. } => (title.as_str(), text.clone(), tr!("Delete")),
                 ConfirmAction::Notice { title, text } => (title.as_str(), text.clone(), tr!("OK")),
+                // 2.7 (item 6): `addonwin::question()`
+                a @ (ConfirmAction::InstallAddon(_) | ConfirmAction::RemoveAddon(..)) => {
+                    let (t, x, b) = crate::addonwin::question(a).unwrap_or_default();
+                    addon_texts = (t, b);
+                    (addon_texts.0.as_str(), x, addon_texts.1.as_str())
+                }
                 ConfirmAction::ForgetPlaces => (
                     tr!("Forget play locations"),
                     tr!("Forget where your songs were played? The plays stay in the play history and in Your Stats, only \
@@ -4075,6 +4092,7 @@ impl Player {
         self.stop_moods();
         self.stop_loudness();
         self.engine.stop();
+        self.addons.list.shutdown(Duration::from_secs(1)); // 2.7 (item 6)
     }
 }
 
