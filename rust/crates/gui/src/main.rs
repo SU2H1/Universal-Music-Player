@@ -3,6 +3,7 @@
 
 #![cfg_attr(windows, windows_subsystem = "windows")]
 
+mod addonbrowser;
 mod addonwin;
 #[cfg(test)]
 mod addons27;

@@ -333,6 +333,11 @@ pub enum ConfirmAction {
     InstallAddon(String),
     /// 2.7 (item 6): remove the add-on (its id and name)
     RemoveAddon(String, String),
+    /// 2.7 (item 6, third batch): download and install the add-on of the browser's list (its
+    /// id, and its name and version for the question)
+    InstallListed(String, String),
+    /// 2.7.0: install the add-on file the user put into the add-ons folder (its path)
+    InstallFound(String),
 }
 
 /// The song being listened to, for the play history.
@@ -2719,6 +2724,8 @@ impl Player {
             ConfirmAction::Notice { .. } => {}
             ConfirmAction::InstallAddon(path) => self.install_addon(&path),
             ConfirmAction::RemoveAddon(id, _) => self.remove_addon(&id),
+            ConfirmAction::InstallListed(id, _) => self.install_listed(&id),
+            ConfirmAction::InstallFound(path) => self.install_addon(&path),
             a @ ConfirmAction::RetagItems { .. } => self.retag_items_confirmed(a),
             ConfirmAction::RetagGroup { title, kind, paths, values, name, from, .. } => {
                 if self.tag_job.as_ref().is_none_or(|j| j.done()) {
@@ -3750,7 +3757,12 @@ impl Player {
             self.show_log_before(&at, source);
         }
         let had_dialog = self.name_dialog.is_some() || self.confirm.is_some() || self.tag_job.is_some();
+        // 2.7 (item 6, third batch): Browse add-ons, under its questions (drawn before them)
+        let browser_open = crate::addonbrowser::addon_browser_window(self, ctx, pal);
         self.dialogs(ctx, pal);
+        if browser_open {
+            return; // Esc belongs to the add-on browser while it is open
+        }
         let picker_open = self.label_picker.is_some();
         self.label_picker_window(ctx, pal);
         if picker_open {
@@ -4003,7 +4015,7 @@ impl Player {
                 ConfirmAction::DeleteSongs { title, text, .. } => (title.as_str(), text.clone(), tr!("Delete")),
                 ConfirmAction::Notice { title, text } => (title.as_str(), text.clone(), tr!("OK")),
                 // 2.7 (item 6): `addonwin::question()`
-                a @ (ConfirmAction::InstallAddon(_) | ConfirmAction::RemoveAddon(..)) => {
+                a @ (ConfirmAction::InstallAddon(_) | ConfirmAction::RemoveAddon(..) | ConfirmAction::InstallListed(..) | ConfirmAction::InstallFound(_)) => {
                     let (t, x, b) = crate::addonwin::question(a).unwrap_or_default();
                     addon_texts = (t, b);
                     (addon_texts.0.as_str(), x, addon_texts.1.as_str())

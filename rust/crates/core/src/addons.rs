@@ -106,6 +106,11 @@ pub fn hung(seconds: u64) -> String {
 pub fn probe_failed(error: &str) -> String {
     format!("The add-on could not be checked: {error}")
 }
+/// 2.7.0: the question for an add-on file the user put into the add-ons folder.
+pub fn found_question(file: &str) -> String {
+    format!("The add-on file {file} was put into the add-ons folder. Install it? {QUESTION}")
+}
+pub const FOUND_NOTE: &str = "Add-on files put into the add-ons folder are asked about once when the player starts; until they are installed they are listed here.";
 pub fn installed(name: &str) -> String {
     format!("{name} was installed and switched on.")
 }
@@ -131,8 +136,9 @@ pub fn remove_question(name: &str) -> String {
 }
 
 /// Every fixed text (the translation checks).
-pub const FIXED_MESSAGES: [&str; 18] = [
+pub const FIXED_MESSAGES: [&str; 19] = [
     QUESTION,
+    FOUND_NOTE,
     NOTE,
     NONE_YET,
     WRONG_FILE_WINDOWS,
@@ -1040,6 +1046,24 @@ pub struct Addons {
     /// the chain made of them (`audio()`), made again when `audio_version` changes
     chain: Option<Arc<AudioChain>>,
     audio_version: u64,
+    /// 2.7.0: the files put into the folder that the user was asked about ("name|size")
+    asked: HashSet<String>,
+}
+
+/// 2.7.0: an add-on file the user put into the add-ons folder, not installed yet.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Found {
+    pub path: String,
+    pub file: String,
+    /// the user was asked about it before (at a start)
+    pub asked: bool,
+}
+
+/// Whether `name` is a file name the list gives its copies (`<id>-<8 hex digits><ext>`).
+fn is_ours(name: &str, ext: &str) -> bool {
+    name.strip_suffix(ext)
+        .and_then(|stem| stem.rsplit_once('-'))
+        .is_some_and(|(id, h)| valid_id(id) && h.len() == 8 && h.chars().all(|c| c.is_ascii_hexdigit()))
 }
 
 impl Addons {
@@ -1062,8 +1086,12 @@ impl Addons {
             slots: HashMap::new(),
             chain: None,
             audio_version: 0,
+            asked: HashSet::new(),
         };
         let data = std::fs::read_to_string(dir.join(STATE_FILE)).ok().and_then(|t| json::parse(&t).ok());
+        if let Some(keys) = data.as_ref().and_then(|d| d.get("asked")).and_then(Value::as_array) {
+            a.asked = keys.iter().filter_map(Value::as_str).map(str::to_string).collect();
+        }
         if let Some(items) = data.as_ref().and_then(|d| d.get("addons")).and_then(Value::as_array) {
             for item in items {
                 if let Some(e) = Entry::from_json(item) {
@@ -1103,6 +1131,11 @@ impl Addons {
         let data = Obj::new()
             .put("version", 1i64)
             .put("addons", Value::Array(self.entries.iter().map(Entry::to_json).collect()))
+            .put("asked", {
+                let mut keys: Vec<&String> = self.asked.iter().collect();
+                keys.sort();
+                Value::Array(keys.into_iter().map(|k| Value::Str(k.clone())).collect())
+            })
             .build();
         let text = json::dumps(&data, json::Style::PRETTY);
         if std::fs::create_dir_all(&self.dir).is_ok() {
@@ -1121,11 +1154,41 @@ impl Addons {
         let used: HashSet<&str> = self.entries.iter().map(|e| e.file.as_str()).collect();
         for e in rd.flatten() {
             let name = e.file_name().to_string_lossy().into_owned();
-            let Some(stem) = name.strip_suffix(ext) else { continue };
-            let ours = stem.rsplit_once('-').is_some_and(|(id, h)| valid_id(id) && h.len() == 8 && h.chars().all(|c| c.is_ascii_hexdigit()));
-            if ours && !used.contains(name.as_str()) {
+            if is_ours(&name, ext) && !used.contains(name.as_str()) {
                 let _ = std::fs::remove_file(e.path());
             }
+        }
+    }
+
+    fn found_key(name: &str, size: u64) -> String {
+        format!("{name}|{size}")
+    }
+
+    /// 2.7.0: the add-on files the user put into the add-ons folder (named otherwise than the
+    /// copies the list makes), by name.  Installing one (`install()`) takes it out of the folder.
+    pub fn found(&self) -> Vec<Found> {
+        let Ok(rd) = std::fs::read_dir(&self.dir) else { return vec![] };
+        let ext = suffix(app_system());
+        let mut out = vec![];
+        for e in rd.flatten() {
+            let name = e.file_name().to_string_lossy().into_owned();
+            let is_file = e.file_type().is_ok_and(|t| t.is_file());
+            if !is_file || name.starts_with('.') || !name.to_lowercase().ends_with(ext) || is_ours(&name, ext) {
+                continue;
+            }
+            let size = e.metadata().map(|m| m.len()).unwrap_or(0);
+            let asked = self.asked.contains(&Self::found_key(&name, size));
+            out.push(Found { path: e.path().to_string_lossy().into_owned(), file: name, asked });
+        }
+        out.sort_by(|a, b| a.file.to_lowercase().cmp(&b.file.to_lowercase()));
+        out
+    }
+
+    /// 2.7.0: the user was asked about this found file (not asked again at the next start).
+    pub fn mark_asked(&mut self, found: &Found) {
+        let size = std::fs::metadata(&found.path).map(|m| m.len()).unwrap_or(0);
+        if self.asked.insert(Self::found_key(&found.file, size)) {
+            self.save();
         }
     }
 
@@ -1242,6 +1305,15 @@ impl Addons {
         }
         self.bridge.set_settings(&id, settings);
         self.save();
+        // 2.7.0: a file the user put into the add-ons folder is now its copy there
+        let src_path = Path::new(src);
+        if src_path.parent() == Some(self.dir.as_path()) && src_path != target.as_path() {
+            if let Some(name) = src_path.file_name().map(|n| n.to_string_lossy().into_owned()) {
+                if !is_ours(&name, suffix(app_system())) {
+                    let _ = std::fs::remove_file(src_path);
+                }
+            }
+        }
         if let Some(o) = &old {
             if o.file != file {
                 let _ = std::fs::remove_file(self.dir.join(&o.file)); // a loaded one goes at the next start

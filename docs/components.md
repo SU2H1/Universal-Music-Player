@@ -206,7 +206,8 @@ your files; install only add-ons you trust. An add-on can
 * write lines into the player's log (Settings → Show Log…);
 * **process the sound** like a VST plugin (an equalizer, a crossfeed, a meter...): see "Processing the sound" below.
 
-A browser of add-ons comes in a later 2.7 update.
+**Settings → Add-ons → Browse add-ons…** lists the add-ons of the list in this repository and installs, updates and
+removes them; see "The add-on list" below for how to list yours.
 
 ### Installing, switching off and removing
 
@@ -215,7 +216,11 @@ program started with `--addon-probe`): an add-on that crashes, hangs for 30 seco
 processor, has no `ump_addon_main`, was made for another version of the interface or describes itself wrongly is
 refused with a sentence saying why, and the player keeps running. Only then is the file copied into the add-ons folder
 (as `<id>-<8 hex digits of its SHA-1>.<ext>`, so a new version never has the name of a library still loaded) and
-switched on. Installing an add-on with the id of an installed one updates it. Each add-on has a switch (off: it is
+switched on. Installing an add-on with the id of an installed one updates it. An add-on file can also be put into the
+add-ons folder by hand, as themes go into theirs (any name but the `<id>-<8 hex digits>` copies the player makes): the
+player asks once, at its next start, whether to install it (the same question and check), and Settings → Add-ons lists
+it under **Found in the add-ons folder** with **Install…** until it is installed; installing it turns it into the
+folder's own copy. `addons.json` remembers which of these files were asked about (`asked`), so the question comes once. Each add-on has a switch (off: it is
 closed at once, leaves the menus and is not started again until switched on), what it is doing (starting, running, off, or why it did not
 start) and **Remove…**, which deletes its file. At most 32 add-ons can be installed; `addons.json` in the folder lists
 them with their switches and settings.
@@ -347,3 +352,45 @@ volume and dither; the add-ons that process the sound run in the order they were
 * When the user changes one of its settings, switches it on or off, or installs or removes one, the song restarts at
   its position, so the change is heard at once. Switched off or removed, the player stops calling `process` before
   `close`, and it never calls `process` before the `start` message.
+
+### The add-on list (`addons/index.json`)
+
+Browse add-ons… (Settings → Add-ons) reads [`addons/index.json`](../addons/index.json) from this repository on GitHub
+(`https://raw.githubusercontent.com/SU2H1/Universal-Music-Player/main/addons/index.json`), only when the window opens
+or Refresh is pressed, and shows each add-on with Install, Update to … (when an older version is installed), Installed
+and Remove…, or why it cannot be installed on this computer. To list an add-on, open a pull request that adds its entry:
+
+```json
+{
+  "format": "universal-music-player-addons",
+  "version": 1,
+  "addons": [
+    {
+      "id": "example.song-info",
+      "name": "Song info (example)",
+      "version": "1.0",
+      "author": "Universal Music Player",
+      "description": "Copies the title and artist of songs, and counts the songs played.",
+      "homepage": "https://github.com/SU2H1/Universal-Music-Player",
+      "api": 1,
+      "files": {
+        "windows-x64": {"url": "https://…/ump_song_info.dll", "sha256": "<64 hex digits>", "size": 123456},
+        "linux-x64": {"url": "https://…/libump_song_info.so", "sha256": "<64 hex digits>", "size": 123456}
+      }
+    }
+  ]
+}
+```
+
+`id` must be the id the add-on gives in its own description, `api` the version of the add-on interface it is made
+for (an add-on for another version is shown but cannot be installed), and `files` has one file per computer:
+`windows-x64`, `windows-arm64`, `macos-arm64`, `macos-x86_64`, `linux-x64` or `linux-arm64` (the names of the player's
+packages), each an https address with the file's exact `size` (at most 64 MB) and its SHA-256. `name`, `version`,
+`author`, `description` and `homepage` are shown in the browser; a higher `version` than the installed one (numbers
+compared as numbers) offers an update. An entry that breaks these rules is left out and counted, so one bad entry
+never hides the others.
+
+Installing from the list asks the same question as Install from file…, then downloads the file for this computer,
+refuses it unless its size and SHA-256 are the ones listed, checks it in a process of its own as any add-on, and
+refuses it if it calls itself by another id. To try an entry before sending it, point `REALHIRES_ADDON_INDEX` at a
+list of your own: an https address, or a file on your computer, whose `url`s may then also be paths relative to it.
