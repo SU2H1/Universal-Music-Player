@@ -484,7 +484,8 @@ impl Player {
                 self.album_cards_page(ui, pal, tr!("Recently Added"), "recent", &all);
             }
             Page::Albums => {
-                let all: Vec<usize> = (0..self.lib.albums.len()).collect();
+                // 2.10: the pinned albums first
+                let all = self.pinned_order("albums", "album", self.lib.albums.len(), |p, a| p.lib.albums[a].key.clone());
                 self.album_cards_page(ui, pal, tr!("Albums"), "albums", &all);
             }
             Page::Album(key) => self.album_page(ui, pal, &key),
@@ -497,7 +498,10 @@ impl Player {
             Page::AllSongs => {
                 // sorted once, not every frame: that made scrolling a big library lag
                 let sort = Some(self.song_sort);
-                let all = self.cached_list("all", sort, |p| p.sorted_songs(p.lib.tracks.iter().collect()).iter().map(|t| t.path.clone()).collect());
+                let all = self.cached_list("all", sort, |p| {
+                    let sorted: Vec<String> = p.sorted_songs(p.lib.tracks.iter().collect()).iter().map(|t| t.path.clone()).collect();
+                    p.state.pinned_first("song", &sorted, |s| s.clone()) // 2.10: the pinned songs first
+                });
                 // 2.6 (1ac): the songs the page's search box keeps (worked out once per text)
                 let list = self.filter_songs("all", all.clone());
                 let count = self.page_filtering().then(|| of_count(list.len(), all.len(), "song"));
@@ -630,6 +634,9 @@ impl Player {
         }
         if let Some(c) = self.label_of("album", &key) {
             crate::labels::paint_cover_dot(ui.painter(), crect, c, pal); // 2.3: its colour label
+        }
+        if self.is_pinned("album", &key) {
+            crate::pins::paint_card_pin(ui.painter(), crect); // 2.10: pinned to the top
         }
         let is_sel = multi && self.group_selected.iter().any(|s| *s == key);
         if is_sel {
@@ -765,6 +772,7 @@ impl Player {
         }
         ui.separator();
         let key = self.lib.albums[album].key.clone();
+        self.pin_entry(ui, "album", &key); // 2.10
         self.label_menu(ui, "album", &key); // 2.3
         // 2.6 (1ab): hide the album's songs, or move them to the Recycle Bin / Trash
         ui.separator();
@@ -1003,6 +1011,7 @@ impl Player {
                 ui.close();
             }
         });
+        self.pin_entry(ui, "song", path); // 2.10
         self.label_menu(ui, "song", path); // 2.3
         self.mood_menu(ui, &[path.to_string()]); // 2.6 (1am): Add to Mood, Remove from this mood
         self.addon_menu(ui, &[path.to_string()]); // 2.7 (item 6): the add-ons' commands
@@ -1211,6 +1220,9 @@ impl Player {
             if col == SongCol::Title && self.label_of("song", path).is_some() {
                 w += crate::labels::DOT + 6.0;
             }
+            if col == SongCol::Title && self.is_pinned("song", path) {
+                w += crate::pins::ROW_PIN + 4.0; // 2.10
+            }
             widest = widest.max(w);
         }
         (widest + 12.0).ceil()
@@ -1374,6 +1386,7 @@ impl Player {
                 let heart_rect = Rect::from_center_size(pos2(rect.left() + 15.0, rect.center().y), vec2(16.0, 16.0));
                 let liked = self.state.is_liked(path);
                 let label = self.label_of("song", path); // 2.3: a dot before the title
+                let pinned = self.is_pinned("song", path); // 2.10: a pin before the title
                 if heart && (liked || resp.hovered()) {
                     icons::paint(&p, heart_rect, if liked { Icon::HeartFilled } else { Icon::Heart }, pal.accent);
                 }
@@ -1402,6 +1415,11 @@ impl Player {
                         crate::labels::paint_dot(&p, pos2(left + crate::labels::DOT / 2.0, rect.center().y), c, None);
                         left += crate::labels::DOT + 6.0;
                         room -= crate::labels::DOT + 6.0;
+                    }
+                    if first && pinned {
+                        crate::pins::paint_row_pin(&p, pos2(left + crate::pins::ROW_PIN / 2.0, rect.center().y), crate::pins::ROW_PIN, pal.secondary);
+                        left += crate::pins::ROW_PIN + 4.0;
+                        room -= crate::pins::ROW_PIN + 4.0;
                     }
                     let g = elided(ui, &v, font.clone(), color, room.max(10.0));
                     let x = if col.info().3 { rect.left() + xs[k] + ws[k] - 6.0 - g.size().x } else { left };
@@ -1614,6 +1632,9 @@ impl Player {
         if let Some(c) = label_kind(kind).and_then(|k| self.label_of(k, &name)) {
             crate::labels::paint_cover_dot(ui.painter(), crect, c, pal); // 2.3: its colour label
         }
+        if self.is_pinned(crate::pins::pin_kind(kind), &name) {
+            crate::pins::paint_card_pin(ui.painter(), crect); // 2.10: pinned to the top
+        }
         let is_sel = multi && self.group_selected.iter().any(|s| *s == name);
         if is_sel {
             // (the ring may reach past the grid's edges, as the drag target's, 2.5)
@@ -1743,6 +1764,7 @@ impl Player {
         }
         if let Some(k) = label_kind(kind) {
             ui.separator();
+            self.pin_entry(ui, k, name); // 2.10
             self.label_menu(ui, k, name); // 2.3
         }
     }

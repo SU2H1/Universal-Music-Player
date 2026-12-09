@@ -1,16 +1,10 @@
-## What's new in 2.9.1
+## What's new in 2.10.0
 
-Fixes to the genre map of 2.9.0. Your library, likes, playlists, play history, themes, settings, saved results and your changes to the genre map are kept.
+Two new features. Your library, likes, playlists, play history, themes, settings, saved results and your changes to the genre map are kept.
 
-**Hip Hop/Rap is on the map.** A genre kept whole whose parts are each a genre of the map, such as "Hip Hop/Rap" (hip hop and rap) or "R&B/Soul" (r&b and soul), no longer gets the warning sign: it counts at both places on the map for New For You, the mood pages and the shuffle, and stays one genre on the Genres page. A map genre's **Properties…** shows it as "By its parts". Only exact names count, so "Hip-Hop/Rap" still needs a rename or **+ Include a Genre…**, because the map has no "hip-hop".
+**Pin to Top.** Right-click a song, an album, an artist, an album artist, a genre, a year, a composer or a playlist and choose **Pin to Top**: it stays first on its own page (All Songs, Albums, Artists, Album Artists, Genres, Years, Composers or Playlists) whatever the sort, and several pinned items keep the order you pinned them in. A pinned card shows a pin at the top left of its cover, and a pinned song a small pin before its title. **Unpin** in the same menu puts it back in its place. The pins are kept with your likes and playlists.
 
-**Letter case and typing.** Letter case never mattered, but nothing showed it: now a name you type that is on the map in another case, such as "Trip Hop" for the map's "trip hop", is marked **on the genre map** in the Rename and Merge windows and under the Genre field of a song's Properties. **Did you mean** shows as soon as the Rename window opens for a genre that looks like a typo, and the suggestions under the Genre field float over the rows below instead of pushing them down, so the **Only allow genres on the genre map** checkbox no longer moves away from the pointer.
-
-**Hide the warning signs.** **Settings → Library → Mark genres that are not on the genre map** (on by default) hides or shows the warning signs on the Genres page.
-
-**Composers of one song.** A composer field with several composers, such as "常田大希、中村佳穂" or "☆Taku Takahashi, TeddyLoid", is now split like an artist field, so the song shows on each composer's page instead of on a composer of its own. Renaming one of them changes only that name.
-
-**More links and smaller fixes.** In the song lists (a genre's page, for example) the Artist and Album cells now open the artist's or the album's page, as the Genre cell already did. The **OK** button of Properties and every other accent-coloured button has its label centred. The Song Map follows the pointer at once when you drag it, opens with your biggest genre in the middle of the view, and stays centred when you zoom out.
+**A For You playlist every month.** Once a month the app saves a mix of up to 50 songs as an ordinary playlist named after the month, such as **For You · December 2026**: favourites, songs you have not played for a while and new songs close to what you like, chosen as the Daily Mix chooses them. The playlists of past months stay until you delete them, and a deleted one is not made again that month. It needs some plays or likes to choose from, so a new library gets its first one once you have listened a little. **Settings → Library → Make a For You playlist every month** (on by default) turns it off; the playlists already made are kept.
 
 ## Download
 

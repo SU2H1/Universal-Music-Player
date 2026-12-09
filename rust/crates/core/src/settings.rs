@@ -279,6 +279,12 @@ settings! {
     song_map_mine_only: bool = false, "Library", "Song Map shows only the genres of my library",
         s("Show only the genres your library has on the Song Map page, instead of the whole genre map with the \
            others in grey."), Bool, None, None, NUMS;
+    // 2.10: the user asked for a For You playlist every month, with an option to turn it off
+    monthly_mix: bool = true, "Library", "Make a For You playlist every month",
+        s("Once a month, save a mix of up to 50 songs as a playlist named after the month, such as For You · \
+           December 2026: favourites, songs you have not played for a while and new songs close to what you like, \
+           chosen as the Daily Mix chooses them. The playlists of past months stay until you delete them. Turn this \
+           off to stop making them; the playlists already made are kept."), Bool, None, None, NUMS;
     musicbrainz_auto: bool = false, "Library", "Add song information from MusicBrainz automatically",
         s("When new songs come into the library, look those that miss some information (artist, album, album \
            artist, release date, track number or genre) up on MusicBrainz and fill in what is missing. Only a \

@@ -2960,3 +2960,33 @@ and keeps the layout and theme files as the way to change everything.
 
 To settle while building: which areas the Colours list names (the five above are our reading of "color on left
 pannel"), and whether the font list is every installed font or a short list that is known to show Japanese.
+
+## 2.10 (asked for on 2026-12-09, after 2.9.0 was released)
+
+### Pin to Top
+
+The owner: "be able to pin song, album artist, composer etc so they stay in the top", and on the card that asked
+where, "Top of their own page". A song, album, artist, album artist, genre, year, composer or playlist gets
+**Pin to Top** in its menu (just above Colour Label) and then stays first on its own page (All Songs, Albums,
+Artists, Album Artists, Genres, Years, Composers, Playlists) whatever the sort; **Unpin** puts it back.
+
+Settled while building: pins are kept in `player.json` ("pins", {kind: [keys]}), keyed as colour labels are
+(artist, album artist, genre and composer names in any letter case). Several pinned items keep the order they were
+pinned in. A pinned card shows a pin on a dark badge at the top left of its cover (the colour label's dot keeps the
+bottom left), and a pinned song a small pin before its title in every song list. Pins are not shown first on other
+pages (an artist's albums, search results), because the owner chose "their own page". A song keeps its pin when its
+file is renamed or moved through the app; a deleted song or playlist loses it.
+
+### A For You playlist every month
+
+The owner: "make a for you playlist for every month, add option to turn off", and on the card, "A new Monthly Mix,
+kept": once a month the app makes a mix of up to 50 songs (favourites plus new picks, like the Daily Mix) and saves
+it as an ordinary playlist "For You · <Month Year>"; past months stay; a setting turns it off.
+
+Settled while building: the mix is drawn as the Daily Mix is, with 10 songs to rediscover, 10 new ones and the
+favourites, at most four by an artist, in the month's own order. It is made on the first frame in a month when the
+library is read and has at least five songs to choose from (else again after a play, a like or a library change),
+named in the app's language at that moment ("For You · December 2026", "おすすめ · 2026年12月"), and the month is
+kept in `player.json` ("monthly_mix"), so a playlist deleted by the user is not made again in the same month.
+**Settings → Library → Make a For You playlist every month** (`monthly_mix`, on by default) turns it off; the
+playlists already made stay.
