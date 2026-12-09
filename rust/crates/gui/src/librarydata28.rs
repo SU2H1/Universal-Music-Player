@@ -123,7 +123,10 @@ fn player(ctx: &egui::Context, music: &Path, songs: usize) -> Player {
     realhires::settings::save(&cfg, None).unwrap();
     let mut p = Player::new(ctx, cfg, vec![]);
     wait(ctx, &mut p, "the library", |p| p.lib.tracks.len() == songs && !p.library_updating());
-    wait(ctx, &mut p, "the library data's check", |p| !p.libdata.checking() && !p.reading_library());
+    // ... and its first write: once the check is done the player writes the folder's files in a
+    // thread with the state of that moment, and a slow runner could finish that write after
+    // the test's own `libdata_flush()`, putting the older state back (Windows, 2.10.0)
+    wait(ctx, &mut p, "the library data's check", |p| !p.libdata.checking() && !p.libdata.writing() && !p.reading_library());
     p
 }
 
