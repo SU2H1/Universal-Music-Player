@@ -248,7 +248,7 @@ impl Player {
             q.forget(paths);
         }
         let tracks: Vec<Track> = self.lib.tracks.iter().filter(|t| !gone.contains(t.path.as_str())).cloned().collect();
-        self.lib = LibView::new(tracks);
+        self.lib = LibView::new(tracks).keeping(&mut self.lib);
         self.covers.library_changed(&self.lib.albums);
         if let Some(q) = self.queue.as_mut() {
             q.set_library(self.lib.songs.clone());

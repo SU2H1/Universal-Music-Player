@@ -962,10 +962,18 @@ enum Decoded {
 /// or the sound output said), logged with that whole output; returns (sentence, the time
 /// of the log entry or "").  Called outside the buffer's lock (it writes a file).
 fn failure(path: &str, output: &str, stage: &str) -> (String, String) {
-    let exists = std::path::Path::new(path).is_file();
+    // 2.13 (item 10): a song of another computer is not a file here
+    let network = realhires::upnp::is_network_path(path);
+    let exists = network || std::path::Path::new(path).is_file();
     let kind = playerror::classify(output, exists, stage);
-    let entry = realhires::applog::log_entry(realhires::applog::ERROR, "playback", &playerror::log_text(path, kind, output, stage));
-    (playerror::sentence(kind).to_string(), entry)
+    let mut text = playerror::log_text(path, kind, output, stage);
+    let mut sentence = playerror::sentence(kind);
+    if network && stage != playerror::STAGE_DEVICE && playerror::is_network_failure(kind) {
+        text = text.replacen(sentence, playerror::NETWORK_SENTENCE, 1);
+        sentence = playerror::NETWORK_SENTENCE;
+    }
+    let entry = realhires::applog::log_entry(realhires::applog::ERROR, "playback", &text);
+    (sentence.to_string(), entry)
 }
 
 /// Run FFmpeg for `job` from `start` seconds, dropping the first `skip`

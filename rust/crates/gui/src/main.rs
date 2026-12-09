@@ -106,11 +106,14 @@ mod othernames26;
 #[cfg(test)]
 mod choose212;
 #[cfg(test)]
+mod network213;
+#[cfg(test)]
 mod jobs26;
 mod style;
 #[cfg(test)]
 mod themes211;
 mod themeswitch;
+mod netpage;
 mod tabs;
 mod tagtools;
 mod taskbar;

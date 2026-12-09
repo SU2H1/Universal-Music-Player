@@ -126,11 +126,13 @@ pub fn with_style(layout: &Layout, style: &str) -> Layout {
 
 /// The sidebar's entries in their default order: (key, English name). "head:" keys are
 /// the headings; the user's playlists come before New Playlist…, the tabs before New Tab….
-pub const SIDEBAR: [(&str, &str); 24] = [
+pub const SIDEBAR: [(&str, &str); 25] = [
     ("library", "Library"),
     ("head:library", "Library"),
     ("songs", "All Songs"),
     ("folders", "Folders"),
+    // 2.13 (issue #13 item 10): music of other computers on the local network
+    ("network", "Network"),
     ("albums", "Albums"),
     ("artists", "Artists"),
     ("album_artists", "Album Artists"),
@@ -158,9 +160,10 @@ pub const FOOT: [(&str, &str); 2] = [("quality", "Quality Check"), ("settings", 
 /// Never hidden.
 pub const ALWAYS: [&str; 2] = ["library", "settings"];
 /// The Library page's entries (the tabs come after them).
-pub const LIBRARY: [(&str, &str); 17] = [
+pub const LIBRARY: [(&str, &str); 18] = [
     ("songs", "All Songs"),
     ("folders", "Folders"),
+    ("network", "Network"), // 2.13 (item 10)
     ("albums", "Albums"),
     ("artists", "Artists"),
     ("album_artists", "Album Artists"),

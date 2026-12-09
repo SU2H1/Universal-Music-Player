@@ -471,6 +471,7 @@ impl Player {
             page,
             Page::Settings | Page::NowPlaying | Page::Quality | Page::Library | Page::Stats | Page::StatsDetails
                 | Page::MostPlayed | Page::GenrePlays(_) | Page::Playlists | Page::Playlist(_) | Page::RecentlyPlayed
+                | Page::Network(_)
         );
         if self.state.layout.skinhead() {
             self.skinhead_tabs(ui, pal); // 2.11: Library's tabs above their pages (`skinhead.rs`)
@@ -584,6 +585,7 @@ impl Player {
             Page::ForYou => self.foryou_page(ui, pal), // 2.5
             Page::Mix(id) => self.mix_page(ui, pal, &id),
             Page::SongMap => self.songmap_page(ui, pal), // 2.9 (item 11)
+            Page::Network(key) => self.network_page(ui, pal, &key), // 2.13 (item 10)
         }
     }
 
@@ -989,6 +991,12 @@ impl Player {
             self.queue_songs(&[path.to_string()], false);
             ui.close();
         }
+        if realhires::upnp::is_network_path(path) {
+            // 2.13 (item 10): a song of another computer is played here, never changed
+            ui.separator();
+            ui.label(RichText::new(tr!("A song of another computer: it plays here, and is changed only there.")).weak());
+            return;
+        }
         ui.separator();
         let liked = self.state.is_liked(path);
         if ui.button(if liked { tr!("Unlike") } else { tr!("Like") }).clicked() {
@@ -1148,7 +1156,8 @@ impl Player {
         }
         let p = ui.painter_at(rect);
         icons::paint(&p, Rect::from_center_size(pos2(rect.left() + 18.0, rect.center().y), vec2(18.0, 18.0)), Icon::Folder, pal.accent);
-        let count = crate::player::plural(*n, "song");
+        // 2.13 (item 10): a folder of another computer whose number of songs is not known
+        let count = if *n == crate::netpage::NO_COUNT { String::new() } else { crate::player::plural(*n, "song") };
         let c = p.text(rect.right_center() - vec2(10.0, 0.0), Align2::RIGHT_CENTER, count, look::text(12.5), pal.secondary);
         let g = elided(ui, name, look::text(13.0), pal.text, (c.left() - rect.left() - 52.0).max(20.0));
         p.galley(pos2(rect.left() + 38.0, rect.center().y - g.size().y / 2.0), g, pal.text);
@@ -1307,7 +1316,7 @@ impl Player {
                 }
             });
             if let Some(p) = open {
-                self.go(Page::Folders(Some(p)));
+                self.open_folder_row(p);
             }
             return;
         }
@@ -1503,7 +1512,7 @@ impl Player {
             }
         });
         if let Some(p) = open {
-            self.go(Page::Folders(Some(p)));
+            self.open_folder_row(p);
         }
         if let Some((path, link)) = open_link {
             match link {
@@ -2703,9 +2712,20 @@ impl Player {
     }
 
     /// The buttons above a settings group: what the 1.x app did from its menus.
+    /// A folder row of a song table opened: a folder of the library, or (2.13) a folder of
+    /// another computer on the Network page.
+    fn open_folder_row(&mut self, key: String) {
+        if key.starts_with(crate::netpage::NET_PREFIX) {
+            self.go(Page::Network(key));
+        } else {
+            self.go(Page::Folders(Some(key)));
+        }
+    }
+
     fn settings_actions(&mut self, ui: &mut Ui, pal: &Palette, group: &str) {
         let mut any = true;
         match group {
+            "Network" => self.network_settings(ui, pal), // 2.13 (item 10)
             "Library" => {
                 ui.horizontal_wrapped(|ui| {
                     let busy = self.library_status().is_some();

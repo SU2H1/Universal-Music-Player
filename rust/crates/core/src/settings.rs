@@ -15,12 +15,13 @@ use std::path::{Path, PathBuf};
 
 use crate::json::{self, Value};
 
-pub const GROUPS: [&str; 11] = [
+pub const GROUPS: [&str; 12] = [
     "Library",
     "Playback",
     "Appearance",
     "Lyrics",
     "Scrobbling", // 2.8 (item 18)
+    "Network",    // 2.13 (item 10)
     "Detection",
     "Scanning",
     "Saved results",
@@ -560,6 +561,17 @@ settings! {
     scrobble_now_playing: bool = true, "Scrobbling", "Show the song playing now on my services",
         s("Tell the services which song is playing as soon as it starts, for their \"now playing\" line (Pleroma \
            has none)."), Bool, None, None, NUMS;
+
+    // ---- Network (2.13, issue #13 item 10): music on the local network -------------
+    share_library: bool = false, "Network", "Share my library on the local network",
+        s("Let other devices on the same network (another computer with this app, a phone app, a TV or any \
+           DLNA player) browse your library and play its songs, as a UPnP / DLNA media server. Only devices on \
+           your local network are answered, only the songs of your library are offered, and nothing is changed. \
+           The first time, your firewall may ask whether the app may accept connections: allow it on private \
+           networks."), Bool, None, None, NUMS;
+    share_name: String = s(""), "Network", "Name other devices show",
+        s("The name your library has on other devices. Empty: the computer's name followed by (Universal Music \
+           Player)."), Str, None, None, NUMS;
 
     // ---- Updates (2.8, issue #13 item 15) ------------------------------------
     check_updates: bool = true, "Updates", "Check for updates when the app starts",

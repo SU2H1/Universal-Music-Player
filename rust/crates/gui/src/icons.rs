@@ -73,6 +73,8 @@ pub enum Icon {
     Plus,
     /// 2.11: a microphone (the full-screen player's lyrics)
     Microphone,
+    /// 2.13 (item 10): the Network page
+    Network,
     /// 2.11: an "i" in a ring (Playback info)
     Info,
 }
@@ -588,6 +590,16 @@ pub fn paint(p: &Painter, rect: Rect, icon: Icon, color: Color32) {
             poly(p, &pts, stroke, false);
             p.line_segment([pos2(c.x, c.y + s * 0.18), pos2(c.x, c.y + s * 0.32)], stroke);
             p.line_segment([pos2(c.x - s * 0.12, c.y + s * 0.32), pos2(c.x + s * 0.12, c.y + s * 0.32)], stroke);
+        }
+        Icon::Network => {
+            // three devices joined: one at the top, two below
+            let (top, left, right) = (pos2(c.x, c.y - s * 0.24), pos2(c.x - s * 0.27, c.y + s * 0.2), pos2(c.x + s * 0.27, c.y + s * 0.2));
+            p.line_segment([top, left], stroke);
+            p.line_segment([top, right], stroke);
+            p.line_segment([left, right], stroke);
+            for q in [top, left, right] {
+                p.circle_filled(q, s * 0.11, color);
+            }
         }
         Icon::Info => {
             p.circle_stroke(c, s * 0.34, stroke);

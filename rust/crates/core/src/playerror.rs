@@ -146,8 +146,21 @@ pub fn cause(kind: &str) -> &'static str {
     KINDS.iter().position(|k| *k == kind).map(|i| CAUSES[i]).unwrap_or(CAUSES[6])
 }
 
+/// 2.13 (item 10): a song of another computer on the network that did not come.
+pub const NETWORK_SENTENCE: &str = "This song could not be played: the other device did not send it (it may be off or no longer sharing).";
+pub const NETWORK_CAUSE: &str = "The other device did not send it.";
+
+/// Whether a failure of a song of another computer is the other device's (it did not
+/// answer or refused), rather than the song's own (`kind` from `classify()`).
+pub fn is_network_failure(kind: &str) -> bool {
+    kind == MISSING || kind == FFMPEG
+}
+
 /// The cause of a message that is one of the sentences; any other message as it is.
 pub fn cause_of(message: &str) -> &str {
+    if message == NETWORK_SENTENCE {
+        return NETWORK_CAUSE;
+    }
     SENTENCES.iter().position(|s| *s == message).map(|i| CAUSES[i]).unwrap_or(message)
 }
 

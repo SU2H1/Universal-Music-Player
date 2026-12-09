@@ -223,6 +223,10 @@ pub struct PlayerState {
     /// the theme used before the one in use, for Settings → Appearance → Themes' Back to
     /// <theme>; "previous_theme" in player.json, written only once the theme was changed
     pub previous_theme: String,
+    /// 2.13 (issue #13 item 10): the other computers added on the Network page by their
+    /// address (description addresses on the local network); "network_places" in
+    /// player.json, written only once one was added
+    pub network_places: Vec<String>,
 }
 
 /// A song's own equalizer as kept in "song_eq" (2.6, 1e): "off", "builtin:<name>" of a
@@ -275,6 +279,7 @@ impl Default for PlayerState {
             pins: vec![],
             monthly_mix: String::new(),
             previous_theme: String::new(),
+            network_places: vec![],
         }
     }
 }
@@ -864,6 +869,9 @@ impl PlayerState {
             })
             .put_if("monthly_mix", !self.monthly_mix.is_empty(), || Value::Str(self.monthly_mix.clone()))
             .put_if("previous_theme", !self.previous_theme.is_empty(), || Value::Str(self.previous_theme.clone()))
+            .put_if("network_places", !self.network_places.is_empty(), || {
+                Value::Array(self.network_places.iter().cloned().map(Value::Str).collect())
+            })
             .put("dsp", self.dsp.to_json())
             .put("layout", self.layout.cleaned().to_json())
             .put("last_page", crate::layout::clean_last(Some(&Value::Str(self.last_page.clone()))))
@@ -1039,6 +1047,13 @@ impl PlayerState {
             let ok = m.len() == 7 && m.as_bytes()[4] == b'-' && m.bytes().enumerate().all(|(i, b)| i == 4 || b.is_ascii_digit());
             if ok {
                 st.monthly_mix = m.to_string();
+            }
+        }
+        if let Some(Value::Array(places)) = data.get("network_places") {
+            for p in places.iter().filter_map(Value::as_str) {
+                if crate::upnp::is_local_url(p) && !st.network_places.iter().any(|x| x == p) && st.network_places.len() < 20 {
+                    st.network_places.push(p.to_string());
+                }
             }
         }
         if let Some(t) = data.get("previous_theme").and_then(Value::as_str) {
