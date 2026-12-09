@@ -2,7 +2,7 @@
 //! window like the CI runners' screens, with a fake LRCLIB on 127.0.0.1.
 //!
 //! A song without lyrics opens with 1v's centred cover (also after a song that showed its
-//! lyrics); the Lyrics button opens the halves with Get lyrics in the centre of the lyrics
+//! lyrics), without Get lyrics while the lyrics half is closed (2.11.1); the Lyrics button opens the halves with Get lyrics in the centre of the lyrics
 //! half, which says "Looking for lyrics…" while LRCLIB is asked, gives way to the lyrics
 //! found, or says that LRCLIB has none and stays for another try; pressed again, the half
 //! closes.  An instrumental song keeps its centred cover.
@@ -176,14 +176,15 @@ fn a_song_without_lyrics_opens_its_lyrics_half_with_get_lyrics_by_the_rule_of_1a
     let side = p.layout_ui.sidebar_rect.expect("the sidebar").right();
     let middle = side + (W - side) / 2.0;
 
-    // ---- the next song has no lyrics: the centred cover with Get lyrics under it, as in 1v
+    // ---- the next song has no lyrics: the centred cover, as in 1v; 2.11.1: no Get lyrics
+    // under it while the lyrics half is closed (the user's report of 2026-12-09)
     play(&ctx, &mut p, &album, &sun);
     assert_eq!(p.np_mode(), NpMode::NoLyrics, "closed by default, also after a song with lyrics");
     assert_eq!(p.np_switch_value(), None, "the switch shows no lyrics");
     let cover = p.np_hits.cover.expect("the cover");
     assert!((cover.center().x - middle).abs() < 2.0, "the cover in the middle: {cover:?}");
-    let get = p.np_hits.get_lyrics.expect("Get lyrics");
-    assert!(get.top() > cover.bottom() && (get.center().x - cover.center().x).abs() < 2.0, "under the cover: {get:?}");
+    let texts = settle(&ctx, &mut p);
+    assert!(p.np_hits.get_lyrics.is_none() && at(&texts, "Get lyrics").is_none(), "no Get lyrics with the half closed");
 
     // ---- the Lyrics button opens the halves: the cover on its side, Get lyrics in the centre of the lyrics half
     p.lyrics_button();
@@ -230,11 +231,13 @@ fn a_song_without_lyrics_opens_its_lyrics_half_with_get_lyrics_by_the_rule_of_1a
     let none = at(&texts, "LRCLIB has no lyrics for this song.").expect("the line says so");
     let again = at(&texts, "Get lyrics").expect("the button stays for another try");
     assert!(half.contains_rect(none) && half.contains_rect(again) && none.bottom() <= again.top(), "{none:?} {again:?}");
-    // pressed again, the half closes; the cover is in the middle with Get lyrics under it
+    // pressed again, the half closes; the cover is in the middle, "No lyrics found" under it
+    // and no Get lyrics (2.11.1)
     p.lyrics_button();
-    settle(&ctx, &mut p);
+    let texts = settle(&ctx, &mut p);
     assert_eq!(p.np_mode(), NpMode::NoLyrics);
     assert!((p.np_hits.cover.unwrap().center().x - middle).abs() < 2.0);
+    assert!(at(&texts, "No lyrics found").is_some() && p.np_hits.get_lyrics.is_none() && at(&texts, "Get lyrics").is_none());
     // the switch's Lyrics opens it too
     p.set_np_tab(NpTab::Lyrics);
     assert_eq!(p.np_mode(), NpMode::Halves);

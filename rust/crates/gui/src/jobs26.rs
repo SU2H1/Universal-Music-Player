@@ -174,7 +174,8 @@ fn jobs_26_lyrics_downloads_at_the_bottom_left_with_a_panel_and_looking_for_lyri
     assert!(p.jobs().is_empty() && p.job_hits.rows.is_empty(), "nothing runs: {:?}", p.jobs());
     let sidebar = p.layout_ui.sidebar_rect.expect("the sidebar");
 
-    // ---- a song without lyrics playing, paused, on Now Playing: Get lyrics under the artist
+    // ---- a song without lyrics playing, paused, on Now Playing: the centred cover, without
+    // Get lyrics while the lyrics half is closed (2.11.1); the Lyrics button opens the half
     p.play_list(album.clone(), Some(&quiet), "Northern Lights");
     run_until(&ctx, &mut p, "the song", |p| p.now.as_ref().is_some_and(|n| n.path == quiet));
     if p.is_playing() {
@@ -183,7 +184,11 @@ fn jobs_26_lyrics_downloads_at_the_bottom_left_with_a_panel_and_looking_for_lyri
     p.go(Page::NowPlaying);
     let texts = settle(&ctx, &mut p);
     assert_eq!(p.np_mode(), NpMode::NoLyrics);
-    assert!(at(&texts, "Get lyrics").is_some() && at(&texts, "No lyrics found").is_none());
+    assert!(at(&texts, "Get lyrics").is_none() && at(&texts, "No lyrics found").is_none());
+    p.lyrics_button();
+    let texts = settle(&ctx, &mut p);
+    assert_eq!(p.np_mode(), NpMode::Halves);
+    assert!(at(&texts, "Get lyrics").is_some(), "in the lyrics half");
 
     // ---- Get lyrics for the album (held at its first song): the row at the bottom left, and
     // the playing song, waiting for its turn, says "Looking for lyrics…"
@@ -248,7 +253,7 @@ fn jobs_26_lyrics_downloads_at_the_bottom_left_with_a_panel_and_looking_for_lyri
     assert!(p.job_hits.more.is_none() && p.job_hits.rows.len() == 1, "one job: no +1 more, no panel");
 
     // ---- the album's lyrics: one found, three not; the row says so for a few seconds, and Now
-    // Playing says "No lyrics found" above Get lyrics
+    // Playing's lyrics half says LRCLIB has none above Get lyrics
     hold.lock().unwrap().clear();
     run_until(&ctx, &mut p, "the album's lyrics", |p| p.scanner.lyrics_win.as_ref().is_some_and(|w| !w.running));
     let ended = Instant::now();
@@ -258,9 +263,9 @@ fn jobs_26_lyrics_downloads_at_the_bottom_left_with_a_panel_and_looking_for_lyri
     assert_eq!(p.jobs()[0].text, "Lyrics: 1 saved, 3 not found");
     p.go(Page::NowPlaying);
     let texts = settle(&ctx, &mut p);
-    let none = p.np_hits.no_lyrics_found.expect("No lyrics found");
+    let none = at(&texts, "LRCLIB has no lyrics for this song.").expect("the half says LRCLIB has none");
     let get = p.np_hits.get_lyrics.expect("Get lyrics, for another try");
-    assert!(at(&texts, "No lyrics found").is_some() && none.bottom() <= get.top() && at(&texts, "Get lyrics").is_some_and(|r| get.contains_rect(r)));
+    assert!(none.bottom() <= get.top() && at(&texts, "Get lyrics").is_some_and(|r| get.contains_rect(r)));
     while !p.job_hits.rows.is_empty() {
         assert!(ended.elapsed() < Duration::from_secs(30), "the summary stays");
         run(&ctx, &mut p, vec![]);
