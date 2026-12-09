@@ -2161,10 +2161,11 @@ impl Player {
     }
 
     /// The cover with the title and "Artist — Album" under it (and "Instrumental", or for a
-    /// song without lyrics "Looking for lyrics…" or "No lyrics found" while that is so: 2.6
-    /// 1v, 1s), one block in the middle of `left`.  2.11.1: no Get lyrics button here, since
-    /// the lyrics half is closed (the user's report of 2026-12-09); the Lyrics button opens
-    /// the half, which has it (1al).  Returns true when a link opened another page.
+    /// song without lyrics "Looking for lyrics…" while they are looked up: 2.6 1v, 1s), one
+    /// block in the middle of `left`.  2.11.1: no Get lyrics button here, since the lyrics
+    /// half is closed (the user's report of 2026-12-09); the Lyrics button opens the half,
+    /// which has it (1al).  2.12.0: no "No lyrics found" either ("no need to display no
+    /// lyrics found", 2026-12-09).  Returns true when a link opened another page.
     #[allow(clippy::too_many_arguments)]
     fn np_block(&mut self, ui: &mut Ui, pal: &Palette, left: Rect, path: &str, track: &Track, album: Option<&Album>, mode: crate::player::NpMode) -> bool {
         use crate::player::NpMode;
@@ -2176,10 +2177,9 @@ impl Player {
         let tex = self.covers.get_large(&key, &paths);
         // 2.6 (1s): a song without lyrics says while they are looked up, and when LRCLIB had none
         let lookup = if nolyrics { self.lyrics_lookup(path) } else { LyricsLookup::None };
-        let not_found = lookup == LyricsLookup::NotFound;
         // the block: the cover, the title and "Artist — Album" (80 px, and "Instrumental"), in the middle of `left`
         let looking = lookup == LyricsLookup::Looking;
-        let text_h = 80.0 + if instrumental || looking || not_found { 26.0 } else { 0.0 };
+        let text_h = 80.0 + if instrumental || looking { 26.0 } else { 0.0 };
         // below the switch (2.6: also with the lyrics hidden or none)
         let top = if matches!(mode, NpMode::Instrumental | NpMode::NoLyrics | NpMode::Centred) { 44.0 } else { 0.0 };
         let room = Rect::from_min_max(pos2(left.left(), left.top() + top), left.max);
@@ -2226,15 +2226,12 @@ impl Player {
             let r = ui.painter().text(pos2(left.center().x, crect.bottom() + 86.0), Align2::CENTER_CENTER, tr!("Instrumental"), look::text(14.0), pal.secondary);
             self.np_hits.instrumental = Some(r);
         }
-        if nolyrics && (looking || not_found) {
-            // 2.6 (1s): while the song is looked up (or waits for it) "Looking for lyrics…", and
-            // "No lyrics found" once LRCLIB had none, as a line under the artist; 2.11.1: Get
-            // lyrics itself is in the lyrics half only, which the Lyrics button opens
-            let line = if looking { tr!("Looking for lyrics…") } else { tr!("No lyrics found") };
-            let r = ui.painter().text(pos2(left.center().x, crect.bottom() + 86.0), Align2::CENTER_CENTER, line, look::text(14.0), pal.secondary);
-            if not_found {
-                self.np_hits.no_lyrics_found = Some(r);
-            }
+        if nolyrics && looking {
+            // 2.6 (1s): while the song is looked up (or waits for it) "Looking for lyrics…", as a
+            // line under the artist; 2.11.1: Get lyrics itself is in the lyrics half only, which
+            // the Lyrics button opens; 2.12.0: nothing once LRCLIB had none (the lyrics half
+            // says so, "LRCLIB has no lyrics for this song.")
+            ui.painter().text(pos2(left.center().x, crect.bottom() + 86.0), Align2::CENTER_CENTER, tr!("Looking for lyrics…"), look::text(14.0), pal.secondary);
         }
         match clicked {
             Some(Link::Artist(name)) => {

@@ -6,6 +6,8 @@ Your library, likes, playlists, pins, play history, themes, settings, saved resu
 
 **Music keeps playing while the window is minimised.** When the app's window was minimised (or, on a Mac, hidden behind other windows), the song playing ended and the next one did not start. Songs now go on one after another, the play history and scrobbling keep counting, and the Windows taskbar's play and skip buttons work while the window is hidden.
 
+**No "No lyrics found" under the cover.** When a song has no lyrics and the lyrics half of Now Playing is closed, nothing is written under the cover any more once LRCLIB had none; "Looking for lyrics…" still shows while they are looked up, and the **Lyrics** button opens the half with **Get lyrics**.
+
 **Switch themes with one click.** **Settings → Appearance → Themes** now shows every theme as a tile in its own colours: the built-in ones (Mainstream, Ethical and Skin Head included), your own and the ones you imported. Click one to use it. **Use the Default Theme** goes back to Match the system, and **Back to …** goes back to the theme you used before, even after a restart.
 
 ## Download

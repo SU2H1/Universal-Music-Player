@@ -332,7 +332,7 @@ pub struct App {
     /// (`ResultStore::lyrics_looked_up()`), read once per scan
     lyrics_known: Option<HashSet<String>>,
     /// 2.6 (1s): the songs LRCLIB had no lyrics for in this session (the window's lookups and
-    /// the scan's), for Now Playing's "No lyrics found"; follows renames and deletes, and a
+    /// the scan's), for the lyrics half's "LRCLIB has no lyrics for this song."; follows renames and deletes, and a
     /// song leaves it when lyrics are saved for it
     pub lyrics_missing: HashSet<String>,
     last_stopped: bool,

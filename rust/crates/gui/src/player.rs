@@ -557,8 +557,6 @@ pub struct NpHits {
     /// Watch Music Video beside the title (2.6, 1q), and whether it can be clicked
     pub video: Option<(Rect, bool)>,
     pub get_lyrics: Option<Rect>,
-    /// "No lyrics found" under the artist of a song without lyrics (2.6, 1s)
-    pub no_lyrics_found: Option<Rect>,
     /// A− and A+
     pub size_buttons: Vec<Rect>,
     /// "Back to the current line"

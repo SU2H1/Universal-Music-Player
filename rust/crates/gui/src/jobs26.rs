@@ -6,8 +6,8 @@
 //! lyrics: 1 of 4" over a thin bar, with ×), which goes on when the window is closed and comes
 //! back with a click on its row; "+1 more" when another job runs, opening a panel with each
 //! job's bar and Cancel; a summary for a few seconds after the download ended.  Now Playing
-//! says "Looking for lyrics…" while the playing song waits for its lookup and "No lyrics found"
-//! once LRCLIB had none.
+//! says "Looking for lyrics…" while the playing song waits for its lookup (and, since 2.12.0,
+//! nothing once LRCLIB had none).
 
 use egui::{pos2, vec2, Event, Rect};
 use realhires::settings::Settings;

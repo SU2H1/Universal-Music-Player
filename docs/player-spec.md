@@ -3087,3 +3087,10 @@ built in since 2.11.0.
 minimised window (on a Mac also one covered by other windows) and the player did its work while drawing, so the song
 playing ended and the next one never started. While the window is hidden the player still starts the next song,
 counts the play history and scrobbles, answers the add-ons and the Windows taskbar's buttons.
+
+### No "No lyrics found" under the cover
+
+"no need to display no lyrics found" (2026-12-09, with a screenshot of Now Playing with the lyrics half closed).
+Settled while building: under the cover of a song without lyrics Now Playing writes only "Looking for lyrics…" while
+they are looked up, and nothing once LRCLIB had none; the lyrics half, which the Lyrics button opens, still says so
+above Get lyrics, and so does the Lyrics tab of Properties.
