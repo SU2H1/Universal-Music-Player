@@ -61,7 +61,7 @@ pub enum Listing {
 }
 
 enum Msg {
-    Found(Vec<Device>, Vec<String>),
+    Found(Vec<Device>, Vec<String>, Vec<realhires::remote::Player>),
     Listed(String, String, Option<Device>, Result<Vec<Entry>, String>),
     Built(u64, netshare::Library),
     Started(Result<netshare::Server, String>),
@@ -163,10 +163,13 @@ impl Player {
     pub fn net_tick(&mut self) {
         while let Ok(msg) = self.net.rx.try_recv() {
             match msg {
-                Msg::Found(devices, silent) => {
+                Msg::Found(devices, silent, players) => {
                     let own = self.net.server.as_ref().map(|s| s.udn().to_string()).unwrap_or_default();
                     self.net.devices = devices.into_iter().filter(|d| d.udn != own || own.is_empty()).collect();
                     self.net.silent = silent;
+                    // 2.13 (batch 3): the players to control (this one's own left out)
+                    let own = self.remote.server.as_ref().map(|s| s.udn().to_string()).unwrap_or_default();
+                    self.remote.players = players.into_iter().filter(|p| own.is_empty() || p.udn != own).collect();
                     self.net.searching = false;
                     self.net.searched = true;
                 }
@@ -297,6 +300,9 @@ impl Player {
         let tx = self.net.tx.clone();
         let ctx = self.ctx.clone();
         let _ = std::thread::Builder::new().name("net-search".into()).spawn(move || {
+            // 2.13 (batch 3): the players to control, looked for at the same time
+            let remote_places = places.clone();
+            let players = std::thread::spawn(move || realhires::remote::find_players(&remote_places, SEARCH_WAIT, target));
             let mut locations: Vec<String> =
                 upnp::discover(upnp::MEDIA_SERVER, SEARCH_WAIT, target).unwrap_or_default().into_iter().map(|f| f.location).collect();
             for p in &places {
@@ -325,7 +331,10 @@ impl Player {
                 }
             }
             devices.sort_by_key(|d| (!d.is_ours(), d.name.to_lowercase()));
-            let _ = tx.send(Msg::Found(devices, silent));
+            let (players, answered) = players.join().unwrap_or_default();
+            // an address that answered as a player to control did answer
+            silent.retain(|p| !answered.contains(p));
+            let _ = tx.send(Msg::Found(devices, silent, players));
             ctx.request_repaint();
         });
     }
@@ -413,10 +422,15 @@ impl Player {
         if ui.button(tr!("Open the Network Page")).clicked() {
             self.go(Page::Network(String::new()));
         }
+        self.remote_settings(ui, pal); // 2.13 (batch 3): being controlled from another computer
     }
 
     /// The Network page: the devices found (`key` empty), or a folder of one of them.
     pub fn network_page(&mut self, ui: &mut Ui, pal: &Palette, key: &str) {
+        if let Some(location) = crate::remotectl::is_remote_key(key) {
+            let location = location.to_string();
+            return self.remote_page(ui, pal, &location); // 2.13 (batch 3): a player to control
+        }
         match parse_key(key) {
             Some((location, id, title)) => {
                 let (location, id, title) = (location.to_string(), id.to_string(), title.to_string());
@@ -511,6 +525,11 @@ impl Player {
             self.state.network_places.retain(|p| *p != loc);
             self.net.silent.retain(|p| *p != loc);
             self.state_dirty = true;
+        }
+        // 2.13 (batch 3): the players this one can control
+        self.remote_players_list(ui, pal);
+        if !matches!(&self.page, Page::Network(k) if k.is_empty()) {
+            return;
         }
         ui.add_space(14.0);
         ui.label(RichText::new(tr!("Add a computer by its address")).font(look::title(15.0)).color(pal.text));

@@ -1062,6 +1062,8 @@ pub struct Player {
     pub net: crate::netpage::Net,
     /// 2.13 (item 10, batch 2): the Play On menu: the network players found
     pub play_on: crate::playon::PlayOn,
+    /// 2.13 (item 10, batch 3): the paired remote, controlled and controlling
+    pub remote: crate::remotectl::RemoteCtl,
     /// 2.5: ReplayGain's measurements and job (`audioinfo.rs`)
     pub audio: crate::audioinfo::AudioState,
     /// 2.5: the DSP chain's components, FFmpeg's filters and the DSP Manager (`dspwin.rs`)
@@ -1328,6 +1330,7 @@ impl Player {
             song_map: Default::default(),
             net: Default::default(),
             play_on: Default::default(),
+            remote: Default::default(),
             audio: Default::default(),
             dsp: crate::dspwin::Dsp::new(),
             addons: Default::default(),
@@ -3228,6 +3231,7 @@ impl Player {
         self.theme_tick(); // 2.12: the theme used before the one in use
         self.net_tick(); // 2.13 (item 10): sharing the library, the Network page's answers
         self.play_on_tick(); // 2.13 (batch 2): the network players found, one given up
+        self.remote_tick(); // 2.13 (batch 3): the paired remote
         if let Some(at) = self.search_due {
             if Instant::now() >= at {
                 self.search_due = None;
@@ -3390,6 +3394,7 @@ impl Player {
         self.scrobble_tick();
         self.net_tick();
         self.play_on_tick();
+        self.remote_tick();
         if self.state_dirty && self.state_saved.elapsed() > Duration::from_secs(10) {
             self.save_state();
         }
@@ -3752,6 +3757,9 @@ impl Player {
             Page::GenrePlays(genre) => return tr_name(genre).to_string(), // 2.6.2 (1bf)
             Page::Mix(id) => return i18n::tr(crate::foryou::mix_name(id)).to_string(), // 2.5
             Page::Network(key) => {
+                if let Some(location) = crate::remotectl::is_remote_key(key) {
+                    return self.remote_name(location); // 2.13 (batch 3): a player to control
+                }
                 if let Some((_, _, title)) = crate::netpage::parse_key(key) {
                     if !title.is_empty() {
                         return title.to_string();

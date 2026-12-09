@@ -46,6 +46,7 @@ pub mod musicbrainz;
 pub mod musiclib;
 pub mod netplay;
 pub mod netshare;
+pub mod remote;
 pub mod paths;
 pub mod places;
 pub mod playerror;

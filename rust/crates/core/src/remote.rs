@@ -1,0 +1,1170 @@
+//! A paired remote between copies of this app on the local network (2.13, issue #13 item 10,
+//! the third batch): one copy controls what another one plays, as foobar2000 lets a copy be
+//! controlled from elsewhere.
+//!
+//! * The player that is controlled runs [`Server`] while its setting `remote_control` is on:
+//!   a small HTTP server on TCP 52101 (any free port when that one is taken) that answers the
+//!   local network only and is found by SSDP as a [`REMOTE_PLAYER`] device.  A [`Hub`] sits
+//!   between the server and the app: the app tells it what it plays ([`Hub::set_status`]) and
+//!   which songs its library holds ([`Hub::set_songs`]), and takes the commands the server
+//!   received ([`Hub::take_commands`]).
+//! * Pairing: the controlled player shows a six-digit code ([`Hub::new_code`]), valid for ten
+//!   minutes and dropped after five wrong tries.  The other copy sends it with [`pair`] and
+//!   gets a token of 32 random bytes, which every later request carries
+//!   (`Authorization: Bearer …`).  The controlled player keeps only the token's SHA-256
+//!   ([`Paired`]), so a copy of its files cannot be used to control it.
+//! * Songs are named by `netshare::song_hash()` of their path, never by a path or a file name.
+//! * The controlling copy uses [`find_players`], [`describe`], [`pair`], [`status`],
+//!   [`command`], [`search`] and [`cover`].  Nothing here leaves the local network, and no
+//!   proxy is used.
+
+use std::collections::HashMap;
+use std::io::Read;
+use std::net::{IpAddr, Ipv4Addr, SocketAddr, TcpListener, TcpStream};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex, RwLock};
+use std::thread::JoinHandle;
+use std::time::{Duration, Instant};
+
+use crate::json::{self, Obj, Value};
+use crate::musiclib::Track;
+use crate::netshare::{self, Request};
+use crate::upnp::{self, SSDP_ADDR, SSDP_PORT};
+
+/// The device type the controlled player is found by.
+pub const REMOTE_PLAYER: &str = "urn:schemas-su2h1:device:RemotePlayer:1";
+/// The TCP port asked for first (the library is shared on `netshare::DEFAULT_PORT`, one lower).
+pub const DEFAULT_PORT: u16 = 52101;
+/// How long a pairing code can be typed.
+pub const CODE_VALID: Duration = Duration::from_secs(600);
+/// Wrong codes before the code is dropped.
+pub const MAX_TRIES: u32 = 5;
+/// At most this many songs and albums answer a search, and songs of Up Next are sent.
+pub const MAX_SONGS: usize = 50;
+pub const MAX_ALBUMS: usize = 20;
+pub const MAX_UP_NEXT: usize = 50;
+/// At most this many songs in one Play, Play Next or Add to Queue.
+pub const MAX_CODES: usize = 2000;
+const MAX_CONNECTIONS: usize = 8;
+const TIMEOUT: Duration = Duration::from_secs(5);
+
+/// The sentences of this module that the app shows (each has its Japanese).
+pub const NOT_PAIRED: &str = "This computer is not paired with that player, or the pairing was removed there.";
+pub const NO_CODE: &str = "That player shows no pairing code now. On it, choose Pair a Computer… in Settings → Network, then type the code it shows.";
+pub const WRONG_CODE: &str = "The code is not right. Type the six digits the other player shows.";
+pub const NOT_A_PLAYER: &str = "That address is not a player that can be controlled.";
+pub const NO_SUCH_SONG: &str = "That song is no longer in the other player's library.";
+pub const BAD_REQUEST: &str = "The other player did not understand the request.";
+pub const SENTENCES: [&str; 6] = [NOT_PAIRED, NO_CODE, WRONG_CODE, NOT_A_PLAYER, NO_SUCH_SONG, BAD_REQUEST];
+
+// ------------------------------------------------------------------ the data ---
+
+/// A song as the other copy sees it.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Song {
+    pub code: String,
+    pub title: String,
+    pub artist: String,
+    pub album: String,
+    pub length: f64,
+}
+
+impl Song {
+    pub fn of(t: &Track) -> Song {
+        Song {
+            code: netshare::song_hash(&t.path),
+            title: t.display_title(),
+            artist: if t.artist.is_empty() { t.album_artist.clone() } else { t.artist.clone() },
+            album: t.album.clone(),
+            length: t.duration,
+        }
+    }
+
+    fn to_json(&self) -> Value {
+        Obj::new()
+            .put("code", self.code.as_str())
+            .put("title", self.title.as_str())
+            .put("artist", self.artist.as_str())
+            .put("album", self.album.as_str())
+            .put("length", self.length)
+            .build()
+    }
+
+    fn from_json(v: &Value) -> Option<Song> {
+        let s = |k: &str| v.get(k).and_then(Value::as_str).unwrap_or("").to_string();
+        let code = s("code");
+        if code.is_empty() {
+            return None;
+        }
+        Some(Song { code, title: s("title"), artist: s("artist"), album: s("album"), length: v.get("length").and_then(Value::as_f64).unwrap_or(0.0) })
+    }
+}
+
+/// What the controlled player is doing.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Status {
+    /// the player's name (as other devices show it)
+    pub name: String,
+    pub song: Option<Song>,
+    pub playing: bool,
+    /// seconds into the song
+    pub position: f64,
+    /// 0..1
+    pub volume: f64,
+    /// the volume is set on the amplifier or DAC there (bit-perfect playback)
+    pub volume_fixed: bool,
+    /// the songs to come, at most `MAX_UP_NEXT`
+    pub up_next: Vec<Song>,
+    /// how many songs come in all
+    pub up_next_count: usize,
+}
+
+impl Status {
+    pub fn to_json(&self) -> String {
+        let v = Obj::new()
+            .put("name", self.name.as_str())
+            .put("song", self.song.as_ref().map(Song::to_json).unwrap_or(Value::Null))
+            .put("playing", self.playing)
+            .put("position", self.position)
+            .put("volume", self.volume)
+            .put("volume_fixed", self.volume_fixed)
+            .put("up_next", Value::Array(self.up_next.iter().map(Song::to_json).collect()))
+            .put("up_next_count", self.up_next_count as i64)
+            .build();
+        json::dumps(&v, json::Style::COMPACT)
+    }
+
+    pub fn from_json(text: &str) -> Option<Status> {
+        let v = json::parse(text).ok()?;
+        v.as_object()?;
+        let f = |k: &str| v.get(k).and_then(Value::as_f64).unwrap_or(0.0);
+        let b = |k: &str| v.get(k).and_then(Value::as_bool).unwrap_or(false);
+        let up_next: Vec<Song> = v.get("up_next").and_then(Value::as_array).map(|a| a.iter().filter_map(Song::from_json).collect()).unwrap_or_default();
+        Some(Status {
+            name: v.get("name").and_then(Value::as_str).unwrap_or("").to_string(),
+            song: v.get("song").and_then(Song::from_json),
+            playing: b("playing"),
+            position: f("position").max(0.0),
+            volume: f("volume").clamp(0.0, 1.0),
+            volume_fixed: b("volume_fixed"),
+            up_next_count: v.get("up_next_count").and_then(Value::as_i64).map(|n| n.max(0) as usize).unwrap_or(up_next.len()),
+            up_next,
+        })
+    }
+}
+
+/// What the other copy asks the controlled player to do.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Command {
+    PlayPause,
+    Next,
+    Previous,
+    /// to this many seconds into the song
+    Seek(f64),
+    /// 0..1
+    Volume(f64),
+    /// play song `index` of Up Next now
+    Jump(usize),
+    /// take song `index` out of Up Next
+    Remove(usize),
+    /// play these songs (codes) from song `start`, as "Playing from `name`"
+    Play { codes: Vec<String>, start: usize, name: String },
+    PlayNext(Vec<String>),
+    AddToQueue(Vec<String>),
+}
+
+impl Command {
+    pub fn to_json(&self) -> String {
+        let codes = |c: &[String]| Value::Array(c.iter().cloned().map(Value::Str).collect());
+        let v = match self {
+            Command::PlayPause => Obj::new().put("do", "play_pause"),
+            Command::Next => Obj::new().put("do", "next"),
+            Command::Previous => Obj::new().put("do", "previous"),
+            Command::Seek(s) => Obj::new().put("do", "seek").put("seconds", *s),
+            Command::Volume(v) => Obj::new().put("do", "volume").put("value", *v),
+            Command::Jump(i) => Obj::new().put("do", "jump").put("index", *i as i64),
+            Command::Remove(i) => Obj::new().put("do", "remove").put("index", *i as i64),
+            Command::Play { codes: c, start, name } => {
+                Obj::new().put("do", "play").put("codes", codes(c)).put("start", *start as i64).put("name", name.as_str())
+            }
+            Command::PlayNext(c) => Obj::new().put("do", "play_next").put("codes", codes(c)),
+            Command::AddToQueue(c) => Obj::new().put("do", "add").put("codes", codes(c)),
+        };
+        json::dumps(&v.build(), json::Style::COMPACT)
+    }
+
+    /// A command as the server received it; None for anything it does not know.
+    pub fn from_json(text: &str) -> Option<Command> {
+        let v = json::parse(text).ok()?;
+        let num = |k: &str| v.get(k).and_then(Value::as_f64).filter(|x| x.is_finite());
+        let index = |k: &str| v.get(k).and_then(Value::as_i64).filter(|i| *i >= 0).map(|i| i as usize);
+        let codes = || -> Option<Vec<String>> {
+            let list: Vec<String> = v.get("codes")?.as_array()?.iter().filter_map(|c| c.as_str()).filter(|c| is_code(c)).map(str::to_string).collect();
+            (!list.is_empty() && list.len() <= MAX_CODES).then_some(list)
+        };
+        Some(match v.get("do")?.as_str()? {
+            "play_pause" => Command::PlayPause,
+            "next" => Command::Next,
+            "previous" => Command::Previous,
+            "seek" => Command::Seek(num("seconds")?.max(0.0)),
+            "volume" => Command::Volume(num("value")?.clamp(0.0, 1.0)),
+            "jump" => Command::Jump(index("index")?),
+            "remove" => Command::Remove(index("index")?),
+            "play" => {
+                let codes = codes()?;
+                let start = index("start").unwrap_or(0).min(codes.len() - 1);
+                let name: String = v.get("name").and_then(Value::as_str).unwrap_or("").chars().take(200).collect();
+                Command::Play { codes, start, name }
+            }
+            "play_next" => Command::PlayNext(codes()?),
+            "add" => Command::AddToQueue(codes()?),
+            _ => return None,
+        })
+    }
+
+    /// The song codes the command names.
+    pub fn codes(&self) -> &[String] {
+        match self {
+            Command::Play { codes, .. } | Command::PlayNext(codes) | Command::AddToQueue(codes) => codes,
+            _ => &[],
+        }
+    }
+}
+
+/// Whether `c` looks like a song code (`song_hash()`: hexadecimal digits).
+fn is_code(c: &str) -> bool {
+    !c.is_empty() && c.len() <= 64 && c.bytes().all(|b| b.is_ascii_hexdigit())
+}
+
+/// An album found by a search: its songs in order.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Album {
+    pub title: String,
+    pub artist: String,
+    pub codes: Vec<String>,
+}
+
+/// What a search found.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Found {
+    pub songs: Vec<Song>,
+    pub albums: Vec<Album>,
+}
+
+impl Found {
+    fn to_json(&self) -> String {
+        let albums = self
+            .albums
+            .iter()
+            .map(|a| {
+                Obj::new()
+                    .put("title", a.title.as_str())
+                    .put("artist", a.artist.as_str())
+                    .put("codes", Value::Array(a.codes.iter().cloned().map(Value::Str).collect()))
+                    .build()
+            })
+            .collect();
+        let v = Obj::new().put("songs", Value::Array(self.songs.iter().map(Song::to_json).collect())).put("albums", Value::Array(albums)).build();
+        json::dumps(&v, json::Style::COMPACT)
+    }
+
+    fn from_json(text: &str) -> Option<Found> {
+        let v = json::parse(text).ok()?;
+        let songs = v.get("songs")?.as_array()?.iter().filter_map(Song::from_json).collect();
+        let albums = v
+            .get("albums")
+            .and_then(Value::as_array)
+            .map(|a| {
+                a.iter()
+                    .map(|x| Album {
+                        title: x.get("title").and_then(Value::as_str).unwrap_or("").to_string(),
+                        artist: x.get("artist").and_then(Value::as_str).unwrap_or("").to_string(),
+                        codes: x.get("codes").and_then(Value::as_array).map(|c| c.iter().filter_map(|c| c.as_str()).map(str::to_string).collect()).unwrap_or_default(),
+                    })
+                    .filter(|a| !a.codes.is_empty())
+                    .collect()
+            })
+            .unwrap_or_default();
+        Some(Found { songs, albums })
+    }
+}
+
+/// The songs of the controlled player's library, for searches and to turn codes into paths
+/// (made in a thread after the library changed).
+#[derive(Default)]
+pub struct Songs {
+    songs: Vec<(Song, String, String)>,
+    by_code: HashMap<String, usize>,
+    albums: Vec<(Album, String)>,
+}
+
+/// What a search compares: lower case, without the differences of width (NFKC).
+fn folded(text: &str) -> String {
+    use unicode_normalization::UnicodeNormalization;
+    text.nfkc().collect::<String>().to_lowercase()
+}
+
+impl Songs {
+    pub fn new(tracks: &[Track]) -> Songs {
+        let mut songs = Vec::with_capacity(tracks.len());
+        let mut by_code = HashMap::with_capacity(tracks.len());
+        // per song: its place on its album, and its album's artist
+        let mut keys: Vec<(i64, i64, String)> = Vec::with_capacity(tracks.len());
+        let mut artists: Vec<String> = Vec::with_capacity(tracks.len());
+        let mut groups: HashMap<(String, String), Vec<usize>> = HashMap::new();
+        let mut order: Vec<(String, String)> = vec![];
+        for t in tracks {
+            let song = Song::of(t);
+            if by_code.contains_key(&song.code) {
+                continue;
+            }
+            let i = songs.len();
+            by_code.insert(song.code.clone(), i);
+            let artist = if t.album_artist.is_empty() { t.artist.clone() } else { t.album_artist.clone() };
+            if !t.album.is_empty() {
+                let key = (folded(&artist), folded(&t.album));
+                let list = groups.entry(key.clone()).or_default();
+                if list.is_empty() {
+                    order.push(key);
+                }
+                list.push(i);
+            }
+            keys.push((t.disc, t.track, song.title.to_lowercase()));
+            artists.push(artist);
+            let text = folded(&format!("{} {} {}", song.title, song.artist, song.album));
+            songs.push((song, t.path.clone(), text));
+        }
+        let mut albums = Vec::with_capacity(order.len());
+        for key in order {
+            let mut list = groups.remove(&key).unwrap_or_default();
+            list.sort_by(|a, b| keys[*a].cmp(&keys[*b]));
+            let first = list[0];
+            let album = Album { title: songs[first].0.album.clone(), artist: artists[first].clone(), codes: list.iter().map(|i| songs[*i].0.code.clone()).collect() };
+            let text = folded(&format!("{} {}", album.title, album.artist));
+            albums.push((album, text));
+        }
+        Songs { songs, by_code, albums }
+    }
+
+    pub fn len(&self) -> usize {
+        self.songs.len()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.songs.is_empty()
+    }
+
+    /// The path of the song with code `code`.
+    pub fn path_of(&self, code: &str) -> Option<&str> {
+        self.by_code.get(code).map(|i| self.songs[*i].1.as_str())
+    }
+
+    /// The songs and albums whose names hold every word of `query` (case and width ignored).
+    pub fn search(&self, query: &str) -> Found {
+        let words: Vec<String> = folded(query).split_whitespace().map(str::to_string).collect();
+        if words.is_empty() {
+            return Found::default();
+        }
+        let hit = |text: &str| words.iter().all(|w| text.contains(w.as_str()));
+        Found {
+            songs: self.songs.iter().filter(|(_, _, t)| hit(t)).take(MAX_SONGS).map(|(s, _, _)| s.clone()).collect(),
+            albums: self.albums.iter().filter(|(_, t)| hit(t)).take(MAX_ALBUMS).map(|(a, _)| a.clone()).collect(),
+        }
+    }
+}
+
+/// A device paired with the controlled player.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Paired {
+    /// the name it gave
+    pub name: String,
+    /// its id (its device id), so that pairing again replaces the old pairing
+    pub id: String,
+    /// SHA-256 (hex) of its token
+    pub token_hash: String,
+    /// the day it was paired (YYYY-MM-DD)
+    pub since: String,
+}
+
+impl Paired {
+    pub fn to_json(&self) -> Value {
+        Obj::new()
+            .put("name", self.name.as_str())
+            .put("id", self.id.as_str())
+            .put("token_hash", self.token_hash.as_str())
+            .put("since", self.since.as_str())
+            .build()
+    }
+
+    pub fn from_json(v: &Value) -> Option<Paired> {
+        let s = |k: &str| v.get(k).and_then(Value::as_str).unwrap_or("").to_string();
+        let p = Paired { name: s("name"), id: s("id"), token_hash: s("token_hash"), since: s("since") };
+        (p.token_hash.len() == 64 && p.token_hash.bytes().all(|b| b.is_ascii_hexdigit()) && !p.id.is_empty()).then_some(p)
+    }
+}
+
+/// A player this copy is paired with (the controlling side).
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Link {
+    /// its name when it was last seen
+    pub name: String,
+    /// where its description is
+    pub location: String,
+    pub udn: String,
+    pub token: String,
+}
+
+impl Link {
+    /// "http://host:port", where its requests go.
+    pub fn base(&self) -> String {
+        match upnp::split_url(&self.location) {
+            Some((host, port, _)) if host.contains(':') => format!("http://[{host}]:{port}"),
+            Some((host, port, _)) => format!("http://{host}:{port}"),
+            None => String::new(),
+        }
+    }
+
+    pub fn to_json(&self) -> Value {
+        Obj::new()
+            .put("name", self.name.as_str())
+            .put("location", self.location.as_str())
+            .put("udn", self.udn.as_str())
+            .put("token", self.token.as_str())
+            .build()
+    }
+
+    pub fn from_json(v: &Value) -> Option<Link> {
+        let s = |k: &str| v.get(k).and_then(Value::as_str).unwrap_or("").to_string();
+        let l = Link { name: s("name"), location: s("location"), udn: s("udn"), token: s("token") };
+        (upnp::is_local_url(&l.location) && l.token.len() == 64).then_some(l)
+    }
+}
+
+/// What happened on the server that the app shows.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Event {
+    /// a device was paired (the app saves the list)
+    Paired(Paired),
+    /// too many wrong codes were typed: the code was dropped
+    CodeDropped,
+}
+
+struct Code {
+    digits: String,
+    until: Instant,
+    tries: u32,
+}
+
+/// Between the server and the app of the controlled player.
+pub struct Hub {
+    name: RwLock<String>,
+    status: RwLock<Status>,
+    commands: Mutex<Vec<Command>>,
+    songs: RwLock<Arc<Songs>>,
+    code: Mutex<Option<Code>>,
+    paired: RwLock<Vec<Paired>>,
+    events: Mutex<Vec<Event>>,
+    waker: Mutex<Option<Box<dyn Fn() + Send + Sync>>>,
+}
+
+impl Hub {
+    pub fn new(name: &str, paired: Vec<Paired>) -> Arc<Hub> {
+        Arc::new(Hub {
+            name: RwLock::new(name.to_string()),
+            status: RwLock::new(Status::default()),
+            commands: Mutex::new(vec![]),
+            songs: RwLock::new(Arc::new(Songs::default())),
+            code: Mutex::new(None),
+            paired: RwLock::new(paired),
+            events: Mutex::new(vec![]),
+            waker: Mutex::new(None),
+        })
+    }
+
+    /// Called when a command or an event arrives (the app asks for a frame).
+    pub fn set_waker(&self, f: impl Fn() + Send + Sync + 'static) {
+        *self.waker.lock().unwrap_or_else(|e| e.into_inner()) = Some(Box::new(f));
+    }
+
+    fn wake(&self) {
+        if let Some(f) = self.waker.lock().unwrap_or_else(|e| e.into_inner()).as_ref() {
+            f();
+        }
+    }
+
+    pub fn set_name(&self, name: &str) {
+        *self.name.write().unwrap_or_else(|e| e.into_inner()) = name.to_string();
+    }
+
+    pub fn name(&self) -> String {
+        self.name.read().unwrap_or_else(|e| e.into_inner()).clone()
+    }
+
+    pub fn set_status(&self, status: Status) {
+        *self.status.write().unwrap_or_else(|e| e.into_inner()) = status;
+    }
+
+    pub fn status(&self) -> Status {
+        let mut s = self.status.read().unwrap_or_else(|e| e.into_inner()).clone();
+        s.name = self.name();
+        s
+    }
+
+    pub fn set_songs(&self, songs: Songs) {
+        *self.songs.write().unwrap_or_else(|e| e.into_inner()) = Arc::new(songs);
+    }
+
+    pub fn songs(&self) -> Arc<Songs> {
+        self.songs.read().unwrap_or_else(|e| e.into_inner()).clone()
+    }
+
+    /// The paths of `codes` (the songs of the library; the others are left out).
+    pub fn paths_of(&self, codes: &[String]) -> Vec<String> {
+        let songs = self.songs();
+        codes.iter().filter_map(|c| songs.path_of(c).map(str::to_string)).collect()
+    }
+
+    fn push(&self, c: Command) {
+        self.commands.lock().unwrap_or_else(|e| e.into_inner()).push(c);
+        self.wake();
+    }
+
+    /// The commands received since the last call, in order.
+    pub fn take_commands(&self) -> Vec<Command> {
+        std::mem::take(&mut *self.commands.lock().unwrap_or_else(|e| e.into_inner()))
+    }
+
+    pub fn take_events(&self) -> Vec<Event> {
+        std::mem::take(&mut *self.events.lock().unwrap_or_else(|e| e.into_inner()))
+    }
+
+    /// Makes a new pairing code (six digits, for `CODE_VALID`) and returns it.
+    pub fn new_code(&self) -> String {
+        let n = u32::from_le_bytes(random::<4>()) % 1_000_000;
+        let digits = format!("{n:06}");
+        *self.code.lock().unwrap_or_else(|e| e.into_inner()) = Some(Code { digits: digits.clone(), until: Instant::now() + CODE_VALID, tries: 0 });
+        digits
+    }
+
+    /// The code shown now and how long it is still valid (None: there is none).
+    pub fn code(&self) -> Option<(String, Duration)> {
+        let mut code = self.code.lock().unwrap_or_else(|e| e.into_inner());
+        let left = code.as_ref().map(|c| c.until.saturating_duration_since(Instant::now()));
+        match (code.as_ref(), left) {
+            (Some(c), Some(l)) if !l.is_zero() => Some((c.digits.clone(), l)),
+            _ => {
+                *code = None;
+                None
+            }
+        }
+    }
+
+    pub fn cancel_code(&self) {
+        *self.code.lock().unwrap_or_else(|e| e.into_inner()) = None;
+    }
+
+    pub fn paired(&self) -> Vec<Paired> {
+        self.paired.read().unwrap_or_else(|e| e.into_inner()).clone()
+    }
+
+    /// Removes the pairing with the device `id`: its token no longer works.
+    pub fn forget(&self, id: &str) {
+        self.paired.write().unwrap_or_else(|e| e.into_inner()).retain(|p| p.id != id);
+    }
+
+    /// A pairing request: the code typed, the device's name and id.  Ok(token) or the
+    /// sentence it is refused with.
+    fn pair(&self, typed: &str, name: &str, id: &str) -> Result<String, &'static str> {
+        let mut code = self.code.lock().unwrap_or_else(|e| e.into_inner());
+        let Some(c) = code.as_mut().filter(|c| Instant::now() < c.until) else {
+            *code = None;
+            return Err(NO_CODE);
+        };
+        let typed: String = typed.chars().filter(|ch| ch.is_ascii_digit()).collect();
+        if typed != c.digits {
+            c.tries += 1;
+            if c.tries >= MAX_TRIES {
+                *code = None;
+                drop(code);
+                self.events.lock().unwrap_or_else(|e| e.into_inner()).push(Event::CodeDropped);
+                self.wake();
+            }
+            return Err(WRONG_CODE);
+        }
+        *code = None;
+        drop(code);
+        let token = hex(&random::<32>());
+        let name: String = name.trim().chars().filter(|c| !c.is_control()).take(80).collect();
+        let id: String = id.trim().chars().filter(|c| !c.is_control()).take(120).collect();
+        let id = if id.is_empty() { token_hash(&token)[..16].to_string() } else { id };
+        let p = Paired { name: if name.is_empty() { "?".into() } else { name }, id, token_hash: token_hash(&token), since: chrono::Local::now().format("%Y-%m-%d").to_string() };
+        {
+            let mut list = self.paired.write().unwrap_or_else(|e| e.into_inner());
+            list.retain(|x| x.id != p.id);
+            list.push(p.clone());
+        }
+        self.events.lock().unwrap_or_else(|e| e.into_inner()).push(Event::Paired(p));
+        self.wake();
+        Ok(token)
+    }
+
+    fn allowed(&self, req: &Request) -> bool {
+        let Some(token) = req.headers.get("authorization").and_then(|a| a.strip_prefix("Bearer ")).map(str::trim) else { return false };
+        if token.len() != 64 {
+            return false;
+        }
+        let h = token_hash(token);
+        self.paired.read().unwrap_or_else(|e| e.into_inner()).iter().any(|p| p.token_hash == h)
+    }
+}
+
+fn random<const N: usize>() -> [u8; N] {
+    use ring::rand::SecureRandom;
+    let mut b = [0u8; N];
+    if ring::rand::SystemRandom::new().fill(&mut b).is_err() {
+        // no system randomness (never seen): the time and the process at least differ
+        let d = ring::digest::digest(&ring::digest::SHA256, format!("{:?}|{}", Instant::now(), std::process::id()).as_bytes());
+        for (i, x) in b.iter_mut().enumerate() {
+            *x = d.as_ref()[i % 32];
+        }
+    }
+    b
+}
+
+fn hex(bytes: &[u8]) -> String {
+    bytes.iter().map(|b| format!("{b:02x}")).collect()
+}
+
+/// SHA-256 (hex) of a token: what the controlled player keeps.
+pub fn token_hash(token: &str) -> String {
+    hex(ring::digest::digest(&ring::digest::SHA256, token.as_bytes()).as_ref())
+}
+
+// ---------------------------------------------------------------- the server ---
+
+/// How the server is started.
+#[derive(Clone, Debug)]
+pub struct Config {
+    pub port: u16,
+    pub ssdp_port: u16,
+    pub announce: bool,
+    pub udn: String,
+    /// the folder covers are kept in (None: `covers::cache_dir()`)
+    pub covers: Option<std::path::PathBuf>,
+}
+
+impl Default for Config {
+    fn default() -> Config {
+        let seed = format!("remote|{}|{}", netshare::computer_name(), crate::store::data_dir().display());
+        Config { port: DEFAULT_PORT, ssdp_port: SSDP_PORT, announce: true, udn: netshare::udn_for(&seed), covers: None }
+    }
+}
+
+struct Shared {
+    hub: Arc<Hub>,
+    udn: String,
+    covers: Option<std::path::PathBuf>,
+    stop: AtomicBool,
+    active: AtomicUsize,
+}
+
+/// The controlled player's server; dropping it (or `stop()`) says goodbye and ends its threads.
+pub struct Server {
+    shared: Arc<Shared>,
+    pub port: u16,
+    /// whether other copies find it by themselves (false: UDP 1900 could not be opened)
+    pub discoverable: bool,
+    ssdp_port: u16,
+    announce: bool,
+    threads: Vec<JoinHandle<()>>,
+}
+
+fn kinds(udn: &str) -> Vec<String> {
+    vec!["upnp:rootdevice".into(), udn.to_string(), REMOTE_PLAYER.into()]
+}
+
+impl Server {
+    /// Starts the server for `hub`.  An error is a sentence for the user.
+    pub fn start(cfg: Config, hub: Arc<Hub>) -> Result<Server, String> {
+        let listener = TcpListener::bind((Ipv4Addr::UNSPECIFIED, cfg.port))
+            .or_else(|_| TcpListener::bind((Ipv4Addr::UNSPECIFIED, 0)))
+            .map_err(|e| format!("Could not let other computers control this player: no network port could be opened ({e})."))?;
+        let port = listener.local_addr().map(|a| a.port()).unwrap_or(cfg.port);
+        listener.set_nonblocking(true).map_err(|e| format!("Could not let other computers control this player ({e})."))?;
+        let shared = Arc::new(Shared { hub, udn: cfg.udn.clone(), covers: cfg.covers.clone(), stop: AtomicBool::new(false), active: AtomicUsize::new(0) });
+        let mut threads = vec![];
+        let s = shared.clone();
+        threads.push(std::thread::Builder::new().name("remote-http".into()).spawn(move || serve(listener, s)).map_err(|e| e.to_string())?);
+        let ssdp = netshare::ssdp_socket(cfg.ssdp_port);
+        let discoverable = ssdp.is_ok();
+        match ssdp {
+            Ok(sock) => {
+                let s = shared.clone();
+                let announce = cfg.announce;
+                threads.push(
+                    std::thread::Builder::new()
+                        .name("remote-ssdp".into())
+                        .spawn(move || netshare::ssdp_serve(sock, &s.stop, &s.udn, &kinds(&s.udn), port, "/description.xml", announce))
+                        .map_err(|e| e.to_string())?,
+                );
+            }
+            Err(e) => {
+                crate::applog::warning("Remote", &format!("Other computers cannot find this player by themselves: UDP port {} could not be opened ({e}).", cfg.ssdp_port));
+            }
+        }
+        Ok(Server { shared, port, discoverable, ssdp_port: cfg.ssdp_port, announce: cfg.announce, threads })
+    }
+
+    pub fn udn(&self) -> &str {
+        &self.shared.udn
+    }
+
+    /// The address other computers reach it at, as the user can type it there (the port is
+    /// left out when it is the default one).
+    pub fn address(&self) -> String {
+        let ip = netshare::local_ip_towards(SocketAddr::from((SSDP_ADDR, SSDP_PORT))).unwrap_or(IpAddr::V4(Ipv4Addr::LOCALHOST));
+        if self.port == DEFAULT_PORT {
+            ip.to_string()
+        } else {
+            format!("{ip}:{}", self.port)
+        }
+    }
+
+    pub fn stop(mut self) {
+        self.halt();
+    }
+
+    fn halt(&mut self) {
+        if self.shared.stop.swap(true, Ordering::SeqCst) {
+            return;
+        }
+        if self.announce && self.discoverable {
+            netshare::notify(&self.shared.udn, &kinds(&self.shared.udn), self.port, "/description.xml", "ssdp:byebye", self.ssdp_port);
+        }
+        for t in self.threads.drain(..) {
+            let _ = t.join();
+        }
+    }
+}
+
+impl Drop for Server {
+    fn drop(&mut self) {
+        self.halt();
+    }
+}
+
+fn serve(listener: TcpListener, shared: Arc<Shared>) {
+    while !shared.stop.load(Ordering::Relaxed) {
+        match listener.accept() {
+            Ok((stream, peer)) => {
+                if !upnp::is_local(peer.ip()) {
+                    continue; // only the local network is answered
+                }
+                let _ = stream.set_nonblocking(false);
+                if shared.active.fetch_add(1, Ordering::SeqCst) >= MAX_CONNECTIONS {
+                    shared.active.fetch_sub(1, Ordering::SeqCst);
+                    let mut s = stream;
+                    let _ = netshare::respond(&mut s, 503, "Service Unavailable", &[], b"", false);
+                    continue;
+                }
+                let s = shared.clone();
+                let spawned = std::thread::Builder::new().name("remote-conn".into()).spawn(move || {
+                    let _ = handle(stream, &s);
+                    s.active.fetch_sub(1, Ordering::SeqCst);
+                });
+                if spawned.is_err() {
+                    shared.active.fetch_sub(1, Ordering::SeqCst);
+                }
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => std::thread::sleep(Duration::from_millis(50)),
+            Err(_) => std::thread::sleep(Duration::from_millis(200)),
+        }
+    }
+}
+
+fn send_json(stream: &mut TcpStream, code: u16, body: &str) -> std::io::Result<()> {
+    let reason = match code {
+        200 => "OK",
+        400 => "Bad Request",
+        401 => "Unauthorized",
+        403 => "Forbidden",
+        404 => "Not Found",
+        _ => "Error",
+    };
+    netshare::respond(stream, code, reason, &[("Content-Type", "application/json; charset=utf-8".into()), ("Cache-Control", "no-store".into())], body.as_bytes(), false)
+}
+
+fn error_json(sentence: &str) -> String {
+    json::dumps(&Obj::new().put("error", sentence).build(), json::Style::COMPACT)
+}
+
+/// The value of `key` in a query string, percent-decoded.
+pub fn query_value(target: &str, key: &str) -> String {
+    let query = target.split_once('?').map(|(_, q)| q).unwrap_or("");
+    for pair in query.split('&') {
+        let (k, v) = pair.split_once('=').unwrap_or((pair, ""));
+        if k == key {
+            return percent_decode(v);
+        }
+    }
+    String::new()
+}
+
+fn percent_decode(s: &str) -> String {
+    let b = s.as_bytes();
+    let mut out = Vec::with_capacity(b.len());
+    let mut i = 0;
+    while i < b.len() {
+        match b[i] {
+            b'+' => out.push(b' '),
+            b'%' if i + 2 < b.len() => match std::str::from_utf8(&b[i + 1..i + 3]).ok().and_then(|h| u8::from_str_radix(h, 16).ok()) {
+                Some(x) => {
+                    out.push(x);
+                    i += 2;
+                }
+                None => out.push(b'%'),
+            },
+            x => out.push(x),
+        }
+        i += 1;
+    }
+    String::from_utf8_lossy(&out).into_owned()
+}
+
+fn description(shared: &Shared) -> String {
+    format!(
+        "<?xml version=\"1.0\" encoding=\"utf-8\"?>\r\n<root xmlns=\"urn:schemas-upnp-org:device-1-0\">\
+         <specVersion><major>1</major><minor>0</minor></specVersion><device>\
+         <deviceType>{REMOTE_PLAYER}</deviceType><friendlyName>{}</friendlyName><manufacturer>SU2H1</manufacturer>\
+         <manufacturerURL>{}</manufacturerURL><modelName>{}</modelName><modelNumber>{}</modelNumber><modelURL>{}</modelURL>\
+         <UDN>{}</UDN><serviceList></serviceList></device></root>",
+        upnp::xml_escape(&shared.hub.name()),
+        crate::PROJECT_URL,
+        upnp::xml_escape(upnp::MODEL_NAME),
+        crate::VERSION,
+        crate::PROJECT_URL,
+        upnp::xml_escape(&shared.udn)
+    )
+}
+
+fn handle(mut stream: TcpStream, shared: &Shared) -> std::io::Result<()> {
+    stream.set_read_timeout(Some(Duration::from_secs(15)))?;
+    stream.set_write_timeout(Some(Duration::from_secs(30)))?;
+    let Some(req) = netshare::read_request(&stream)? else { return Ok(()) };
+    let path = req.target.split('?').next().unwrap_or("").to_string();
+    let hub = &shared.hub;
+    let needs_token = matches!(path.as_str(), "/status" | "/command" | "/search") || path.starts_with("/cover/");
+    if needs_token && !hub.allowed(&req) {
+        return send_json(&mut stream, 401, &error_json(NOT_PAIRED));
+    }
+    match (req.method.as_str(), path.as_str()) {
+        ("GET" | "HEAD", "/description.xml") => {
+            netshare::respond(&mut stream, 200, "OK", &[("Content-Type", "text/xml; charset=\"utf-8\"".into())], description(shared).as_bytes(), req.method == "HEAD")
+        }
+        ("POST", "/pair") => {
+            let v = json::parse(&String::from_utf8_lossy(&req.body)).unwrap_or(Value::Null);
+            let s = |k: &str| v.get(k).and_then(Value::as_str).unwrap_or("").to_string();
+            match hub.pair(&s("code"), &s("name"), &s("id")) {
+                Ok(token) => {
+                    let body = Obj::new().put("token", token).put("name", hub.name()).put("id", shared.udn.as_str()).build();
+                    send_json(&mut stream, 200, &json::dumps(&body, json::Style::COMPACT))
+                }
+                Err(why) => send_json(&mut stream, 403, &error_json(why)),
+            }
+        }
+        ("GET", "/status") => send_json(&mut stream, 200, &hub.status().to_json()),
+        ("POST", "/command") => match Command::from_json(&String::from_utf8_lossy(&req.body)) {
+            Some(c) => {
+                if !c.codes().is_empty() && hub.paths_of(c.codes()).is_empty() {
+                    return send_json(&mut stream, 404, &error_json(NO_SUCH_SONG));
+                }
+                hub.push(c);
+                send_json(&mut stream, 200, "{}")
+            }
+            None => send_json(&mut stream, 400, &error_json(BAD_REQUEST)),
+        },
+        ("GET", "/search") => {
+            let q = query_value(&req.target, "q");
+            send_json(&mut stream, 200, &hub.songs().search(&q).to_json())
+        }
+        ("GET", p) if p.starts_with("/cover/") => {
+            let code = p["/cover/".len()..].split('.').next().unwrap_or("").to_string();
+            let png = hub.songs().path_of(&code).map(str::to_string).and_then(|f| {
+                let paths = [f];
+                match &shared.covers {
+                    Some(dir) => crate::covers::cached_cover_png_in(dir, &crate::probe::tool("ffmpeg"), &paths, netshare::COVER_SIZE),
+                    None => crate::covers::cached_cover_png(&paths, netshare::COVER_SIZE),
+                }
+            });
+            match png {
+                Some(png) if !png.is_empty() => netshare::respond(&mut stream, 200, "OK", &[("Content-Type", "image/png".into())], &png, false),
+                _ => netshare::respond(&mut stream, 404, "Not Found", &[], b"", false),
+            }
+        }
+        ("GET" | "POST" | "HEAD", _) => netshare::respond(&mut stream, 404, "Not Found", &[], b"", req.method == "HEAD"),
+        _ => netshare::respond(&mut stream, 405, "Method Not Allowed", &[], b"", false),
+    }
+}
+
+// ---------------------------------------------------------------- the client ---
+
+/// A player that can be controlled, as found on the network.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Player {
+    /// where its description is
+    pub location: String,
+    /// "http://host:port", where its requests go
+    pub base: String,
+    pub name: String,
+    pub udn: String,
+}
+
+/// A description document read, if it is a controllable player's.
+pub fn parse_player(location: &str, xml: &str) -> Option<Player> {
+    let doc = roxmltree::Document::parse(xml).ok()?;
+    let dev = doc.descendants().find(|n| n.is_element() && n.tag_name().name() == "device")?;
+    let text = |name: &str| dev.children().find(|c| c.is_element() && c.tag_name().name() == name).and_then(|c| c.text()).unwrap_or("").trim().to_string();
+    if text("deviceType") != REMOTE_PLAYER {
+        return None;
+    }
+    let (host, port, _) = upnp::split_url(location)?;
+    let host = if host.contains(':') { format!("[{host}]") } else { host };
+    Some(Player { location: location.to_string(), base: format!("http://{host}:{port}"), name: text("friendlyName"), udn: text("UDN") })
+}
+
+/// Reads the description at `location` (an address on the local network).
+pub fn describe(location: &str) -> Result<Player, String> {
+    let xml = upnp::get_text(location)?;
+    parse_player(location, &xml).ok_or_else(|| NOT_A_PLAYER.to_string())
+}
+
+/// Where the player of the computer whose shared library is at `place` would be (the same
+/// host, on `DEFAULT_PORT`), when the library is on its default port.
+pub fn player_location_of(place: &str) -> Option<String> {
+    let (host, port, _) = upnp::split_url(place)?;
+    let host = if host.contains(':') { format!("[{host}]") } else { host };
+    match port {
+        netshare::DEFAULT_PORT => Some(format!("http://{host}:{DEFAULT_PORT}/description.xml")),
+        DEFAULT_PORT => Some(format!("http://{host}:{DEFAULT_PORT}/description.xml")),
+        _ => Some(place.to_string()),
+    }
+}
+
+/// The players found on the network within `wait` (or at `target`, for the tests), and at
+/// the addresses the user added (`places`): (players, the places that answered as a player).
+pub fn find_players(places: &[String], wait: Duration, target: Option<SocketAddr>) -> (Vec<Player>, Vec<String>) {
+    let mut locations: Vec<(String, Option<String>)> =
+        upnp::discover(REMOTE_PLAYER, wait, target).unwrap_or_default().into_iter().map(|f| (f.location, None)).collect();
+    for p in places {
+        if let Some(l) = player_location_of(p) {
+            if !locations.iter().any(|(x, _)| *x == l) {
+                locations.push((l, Some(p.clone())));
+            }
+        }
+    }
+    let asks: Vec<(Option<String>, JoinHandle<Result<Player, String>>)> = locations
+        .into_iter()
+        .map(|(l, place)| (place, std::thread::spawn(move || describe(&l))))
+        .collect();
+    let mut players: Vec<Player> = vec![];
+    let mut answered = vec![];
+    for (place, h) in asks {
+        if let Ok(Ok(p)) = h.join() {
+            if let Some(place) = place {
+                answered.push(place);
+            }
+            if !players.iter().any(|x| x.udn == p.udn && !p.udn.is_empty()) {
+                players.push(p);
+            }
+        }
+    }
+    players.sort_by_key(|p| p.name.to_lowercase());
+    (players, answered)
+}
+
+fn agent() -> ureq::Agent {
+    ureq::AgentBuilder::new()
+        .try_proxy_from_env(false)
+        .timeout_connect(Duration::from_secs(3))
+        .timeout(TIMEOUT)
+        .redirects(0)
+        .user_agent(&upnp::server_header())
+        .build()
+}
+
+fn local(base: &str) -> Result<(), String> {
+    if upnp::is_local_url(base) {
+        Ok(())
+    } else {
+        Err(format!("{base} is not an address on the local network."))
+    }
+}
+
+/// An answer's body, or the sentence of its failure (`NOT_PAIRED` for 401).
+fn answer(resp: Result<ureq::Response, ureq::Error>) -> Result<String, String> {
+    match resp {
+        Ok(r) => r.into_string().map_err(|e| format!("The other device's answer could not be read ({e}).")),
+        Err(ureq::Error::Status(401, _)) => Err(NOT_PAIRED.to_string()),
+        Err(ureq::Error::Status(code, r)) => {
+            let text = r.into_string().unwrap_or_default();
+            let why = json::parse(&text).ok().and_then(|v| v.get("error").and_then(Value::as_str).map(str::to_string)).unwrap_or_default();
+            Err(if why.is_empty() { format!("The other device refused the request (HTTP {code}).") } else { why })
+        }
+        Err(ureq::Error::Transport(t)) => Err(format!("The other device did not answer ({t}).")),
+    }
+}
+
+/// Pairs with the player at `base` with the code it shows: Ok((token, its name, its id)).
+pub fn pair(base: &str, code: &str, my_name: &str, my_id: &str) -> Result<(String, String, String), String> {
+    local(base)?;
+    let body = json::dumps(&Obj::new().put("code", code).put("name", my_name).put("id", my_id).build(), json::Style::COMPACT);
+    let text = answer(agent().post(&format!("{base}/pair")).set("Content-Type", "application/json").send_string(&body))?;
+    let v = json::parse(&text).map_err(|_| "The other device's answer could not be read.".to_string())?;
+    let s = |k: &str| v.get(k).and_then(Value::as_str).unwrap_or("").to_string();
+    let token = s("token");
+    if token.len() != 64 {
+        return Err("The other device's answer could not be read.".into());
+    }
+    Ok((token, s("name"), s("id")))
+}
+
+fn get(base: &str, token: &str, path: &str) -> ureq::Request {
+    agent().get(&format!("{base}{path}")).set("Authorization", &format!("Bearer {token}"))
+}
+
+/// What the player at `base` is doing.
+pub fn status(base: &str, token: &str) -> Result<Status, String> {
+    local(base)?;
+    let text = answer(get(base, token, "/status").call())?;
+    Status::from_json(&text).ok_or_else(|| "The other device's answer could not be read.".to_string())
+}
+
+/// Asks the player at `base` to do `c`.
+pub fn command(base: &str, token: &str, c: &Command) -> Result<(), String> {
+    local(base)?;
+    let req = agent().post(&format!("{base}/command")).set("Authorization", &format!("Bearer {token}")).set("Content-Type", "application/json");
+    answer(req.send_string(&c.to_json())).map(|_| ())
+}
+
+/// The songs and albums of the player's library at `base` that match `query`.
+pub fn search(base: &str, token: &str, query: &str) -> Result<Found, String> {
+    local(base)?;
+    let text = answer(get(base, token, "/search").query("q", query).call())?;
+    Found::from_json(&text).ok_or_else(|| "The other device's answer could not be read.".to_string())
+}
+
+/// The cover (PNG) of song `code` of the player at `base` (an empty Vec: it has none).
+pub fn cover(base: &str, token: &str, code: &str) -> Result<Vec<u8>, String> {
+    local(base)?;
+    if !is_code(code) {
+        return Ok(vec![]);
+    }
+    match get(base, token, &format!("/cover/{code}.png")).call() {
+        Ok(r) => {
+            let mut png = vec![];
+            r.into_reader().take(4 << 20).read_to_end(&mut png).map_err(|e| format!("The other device's answer could not be read ({e})."))?;
+            Ok(png)
+        }
+        Err(ureq::Error::Status(404, _)) => Ok(vec![]),
+        Err(e) => answer(Err(e)).map(|_| vec![]),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn commands_and_status_go_through_json() {
+        let cs = [
+            Command::PlayPause,
+            Command::Next,
+            Command::Previous,
+            Command::Seek(12.5),
+            Command::Volume(0.25),
+            Command::Jump(3),
+            Command::Remove(0),
+            Command::Play { codes: vec!["ab12".into(), "cd34".into()], start: 1, name: "Desk Album".into() },
+            Command::PlayNext(vec!["ef56".into()]),
+            Command::AddToQueue(vec!["0a".into()]),
+        ];
+        for c in cs {
+            assert_eq!(Command::from_json(&c.to_json()), Some(c.clone()), "{c:?}");
+        }
+        // what the server refuses: unknown, no songs, paths instead of codes, a negative index
+        for bad in [r#"{"do":"format"}"#, r#"{"do":"play","codes":[]}"#, r#"{"do":"play","codes":["C:\\Music\\a.flac"]}"#, r#"{"do":"jump","index":-1}"#, "nonsense"] {
+            assert_eq!(Command::from_json(bad), None, "{bad}");
+        }
+        assert_eq!(Command::from_json(r#"{"do":"volume","value":7}"#), Some(Command::Volume(1.0)));
+        let s = Status {
+            name: "Office PC".into(),
+            song: Some(Song { code: "ab".into(), title: "Two".into(), artist: "Desk Band".into(), album: "Desk Album".into(), length: 1.5 }),
+            playing: true,
+            position: 0.75,
+            volume: 0.5,
+            volume_fixed: false,
+            up_next: vec![Song { code: "cd".into(), title: "Three".into(), ..Default::default() }],
+            up_next_count: 1,
+        };
+        assert_eq!(Status::from_json(&s.to_json()), Some(s));
+        assert_eq!(query_value("/search?q=desk%20b%C3%A4nd+two&x=1", "q"), "desk bänd two");
+        assert_eq!(query_value("/search?q=100%", "q"), "100%");
+    }
+
+    #[test]
+    fn a_search_finds_songs_and_albums_by_every_word() {
+        let t = |path: &str, title: &str, album: &str, n: i64| Track {
+            path: path.into(),
+            title: title.into(),
+            artist: "Desk Band".into(),
+            album: album.into(),
+            track: n,
+            duration: 2.0,
+            ..Default::default()
+        };
+        let songs = Songs::new(&[t("/m/b.flac", "Two", "Desk Album", 2), t("/m/a.flac", "One", "Desk Album", 1), t("/m/c.flac", "Ｆｕｌｌ Width", "Other", 1)]);
+        assert_eq!(songs.len(), 3);
+        let f = songs.search("desk two");
+        assert_eq!(f.songs.iter().map(|s| s.title.as_str()).collect::<Vec<_>>(), ["Two"]);
+        let f = songs.search("DESK album");
+        assert_eq!(f.albums.len(), 1);
+        assert_eq!(f.albums[0].codes, [netshare::song_hash("/m/a.flac"), netshare::song_hash("/m/b.flac")], "in track order");
+        assert_eq!(songs.search("full width").songs.len(), 1, "width ignored");
+        assert!(songs.search("  ").songs.is_empty());
+        assert_eq!(songs.path_of(&netshare::song_hash("/m/c.flac")), Some("/m/c.flac"));
+        assert!(f.songs.iter().all(|s| !s.code.contains('/')), "codes, never paths");
+    }
+
+    #[test]
+    fn a_code_pairs_once_and_wrong_codes_drop_it() {
+        let hub = Hub::new("Office PC", vec![]);
+        assert_eq!(hub.pair("123456", "Mac", "uuid:mac"), Err(NO_CODE));
+        let code = hub.new_code();
+        assert_eq!(code.len(), 6);
+        let wrong = if code == "000000" { "111111" } else { "000000" };
+        assert_eq!(hub.pair(wrong, "Mac", "uuid:mac"), Err(WRONG_CODE));
+        let token = hub.pair(&format!("{} {}", &code[..3], &code[3..]), "Mac", "uuid:mac").unwrap();
+        assert_eq!(token.len(), 64);
+        assert!(hub.code().is_none(), "a code pairs once");
+        assert_eq!(hub.paired().len(), 1);
+        assert_eq!(hub.paired()[0].token_hash, token_hash(&token));
+        assert_ne!(hub.paired()[0].token_hash, token, "only the hash is kept");
+        assert!(matches!(hub.take_events().as_slice(), [Event::Paired(p)] if p.name == "Mac"));
+        // pairing again replaces the old pairing
+        let code = hub.new_code();
+        let again = hub.pair(&code, "Mac", "uuid:mac").unwrap();
+        assert_ne!(again, token);
+        assert_eq!(hub.paired().len(), 1);
+        // five wrong codes drop the code
+        let code = hub.new_code();
+        let wrong = if code == "000000" { "111111" } else { "000000" };
+        for _ in 0..MAX_TRIES {
+            assert_eq!(hub.pair(wrong, "Laptop", "uuid:laptop"), Err(WRONG_CODE));
+        }
+        assert!(hub.code().is_none());
+        assert_eq!(hub.pair(&code, "Laptop", "uuid:laptop"), Err(NO_CODE), "the right code no longer works");
+        assert!(hub.take_events().contains(&Event::CodeDropped));
+        hub.forget("uuid:mac");
+        assert!(hub.paired().is_empty());
+    }
+}

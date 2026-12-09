@@ -488,7 +488,7 @@ pub fn local_ip_towards(to: SocketAddr) -> Option<IpAddr> {
     sock.local_addr().ok().map(|a| a.ip()).filter(|ip| !ip.is_unspecified())
 }
 
-fn ssdp_socket(port: u16) -> std::io::Result<UdpSocket> {
+pub(crate) fn ssdp_socket(port: u16) -> std::io::Result<UdpSocket> {
     use socket2::{Domain, Protocol, Socket, Type};
     let sock = Socket::new(Domain::IPV4, Type::DGRAM, Some(Protocol::UDP))?;
     sock.set_reuse_address(true)?;
@@ -519,26 +519,33 @@ fn usn(udn: &str, st: &str) -> String {
     }
 }
 
-fn http_date() -> String {
+pub(crate) fn http_date() -> String {
     chrono::Utc::now().format("%a, %d %b %Y %H:%M:%S GMT").to_string()
 }
 
-fn location(ip: IpAddr, port: u16) -> String {
+fn location(ip: IpAddr, port: u16, path: &str) -> String {
     match ip {
-        IpAddr::V6(v6) => format!("http://[{v6}]:{port}/description.xml"),
-        IpAddr::V4(v4) => format!("http://{v4}:{port}/description.xml"),
+        IpAddr::V6(v6) => format!("http://[{v6}]:{port}{path}"),
+        IpAddr::V4(v4) => format!("http://{v4}:{port}{path}"),
     }
 }
 
 fn notify_all(shared: &Shared, port: u16, nts: &str, ssdp_port: u16) {
+    notify(&shared.udn, &types(&shared.udn), port, "/description.xml", nts, ssdp_port);
+}
+
+/// Sends NOTIFY messages (`nts` "ssdp:alive" or "ssdp:byebye") for the device `udn` with the
+/// types `kinds`, whose description is at `path` on TCP `port` (2.13, batch 3: also the
+/// remote control's device).
+pub(crate) fn notify(udn: &str, kinds: &[String], port: u16, path: &str, nts: &str, ssdp_port: u16) {
     let to = SocketAddr::from((SSDP_ADDR, ssdp_port));
     let Some(ip) = local_ip_towards(to) else { return };
     let Ok(sock) = UdpSocket::bind((ip, 0)) else { return };
     let _ = sock.set_multicast_ttl_v4(2);
-    for nt in types(&shared.udn) {
-        let mut msg = format!("NOTIFY * HTTP/1.1\r\nHOST: {SSDP_ADDR}:{SSDP_PORT}\r\nNT: {nt}\r\nNTS: {nts}\r\nUSN: {}\r\n", usn(&shared.udn, &nt));
+    for nt in kinds {
+        let mut msg = format!("NOTIFY * HTTP/1.1\r\nHOST: {SSDP_ADDR}:{SSDP_PORT}\r\nNT: {nt}\r\nNTS: {nts}\r\nUSN: {}\r\n", usn(udn, nt));
         if nts == "ssdp:alive" {
-            msg.push_str(&format!("CACHE-CONTROL: max-age={MAX_AGE}\r\nLOCATION: {}\r\nSERVER: {}\r\n", location(ip, port), upnp::server_header()));
+            msg.push_str(&format!("CACHE-CONTROL: max-age={MAX_AGE}\r\nLOCATION: {}\r\nSERVER: {}\r\n", location(ip, port, path), upnp::server_header()));
         }
         msg.push_str("\r\n");
         let _ = sock.send_to(msg.as_bytes(), to);
@@ -546,12 +553,19 @@ fn notify_all(shared: &Shared, port: u16, nts: &str, ssdp_port: u16) {
 }
 
 fn ssdp_loop(sock: UdpSocket, shared: Arc<Shared>, port: u16, announce: bool) {
+    let kinds = types(&shared.udn);
+    ssdp_serve(sock, &shared.stop, &shared.udn, &kinds, port, "/description.xml", announce);
+}
+
+/// Answers the searches for `kinds` (and "ssdp:all") that devices of the local network send,
+/// and with `announce` says every 10 minutes that the device is there, until `stop` is set.
+pub(crate) fn ssdp_serve(sock: UdpSocket, stop: &AtomicBool, udn: &str, kinds: &[String], port: u16, path: &str, announce: bool) {
     let ssdp_port = sock.local_addr().map(|a| a.port()).unwrap_or(SSDP_PORT);
     let mut next_announce = Instant::now();
     let mut buf = [0u8; 2048];
-    while !shared.stop.load(Ordering::Relaxed) {
+    while !stop.load(Ordering::Relaxed) {
         if announce && Instant::now() >= next_announce {
-            notify_all(&shared, port, "ssdp:alive", ssdp_port);
+            notify(udn, kinds, port, path, "ssdp:alive", ssdp_port);
             next_announce = Instant::now() + ANNOUNCE_EVERY;
         }
         let Ok((n, from)) = sock.recv_from(&mut buf) else { continue };
@@ -563,8 +577,7 @@ fn ssdp_loop(sock: UdpSocket, shared: Arc<Shared>, port: u16, announce: bool) {
             continue;
         }
         let st = msg.header("st").to_string();
-        let all = types(&shared.udn);
-        let answer: Vec<String> = if st == "ssdp:all" { all } else { all.into_iter().filter(|t| *t == st).collect() };
+        let answer: Vec<String> = if st == "ssdp:all" { kinds.to_vec() } else { kinds.iter().filter(|t| **t == st).cloned().collect() };
         if answer.is_empty() {
             continue;
         }
@@ -573,9 +586,9 @@ fn ssdp_loop(sock: UdpSocket, shared: Arc<Shared>, port: u16, announce: bool) {
             let reply = format!(
                 "HTTP/1.1 200 OK\r\nCACHE-CONTROL: max-age={MAX_AGE}\r\nDATE: {}\r\nEXT:\r\nLOCATION: {}\r\nSERVER: {}\r\nST: {t}\r\nUSN: {}\r\nContent-Length: 0\r\n\r\n",
                 http_date(),
-                location(ip, port),
+                location(ip, port, path),
                 upnp::server_header(),
-                usn(&shared.udn, &t)
+                usn(udn, &t)
             );
             let _ = sock.send_to(reply.as_bytes(), from);
         }
@@ -611,14 +624,14 @@ fn serve(listener: TcpListener, shared: Arc<Shared>, port: u16) {
     }
 }
 
-struct Request {
-    method: String,
-    target: String,
-    headers: HashMap<String, String>,
-    body: Vec<u8>,
+pub(crate) struct Request {
+    pub method: String,
+    pub target: String,
+    pub headers: HashMap<String, String>,
+    pub body: Vec<u8>,
 }
 
-fn read_request(stream: &TcpStream) -> std::io::Result<Option<Request>> {
+pub(crate) fn read_request(stream: &TcpStream) -> std::io::Result<Option<Request>> {
     let mut reader = BufReader::new(stream.try_clone()?);
     let mut line = String::new();
     if reader.read_line(&mut line)? == 0 {
@@ -655,7 +668,7 @@ fn read_request(stream: &TcpStream) -> std::io::Result<Option<Request>> {
     Ok(Some(Request { method, target, headers, body }))
 }
 
-fn respond(stream: &mut TcpStream, code: u16, reason: &str, headers: &[(&str, String)], body: &[u8], head: bool) -> std::io::Result<()> {
+pub(crate) fn respond(stream: &mut TcpStream, code: u16, reason: &str, headers: &[(&str, String)], body: &[u8], head: bool) -> std::io::Result<()> {
     let mut out = format!("HTTP/1.1 {code} {reason}\r\nServer: {}\r\nDate: {}\r\nConnection: close\r\n", upnp::server_header(), http_date());
     if !headers.iter().any(|(k, _)| k.eq_ignore_ascii_case("Content-Length")) {
         out.push_str(&format!("Content-Length: {}\r\n", body.len()));
