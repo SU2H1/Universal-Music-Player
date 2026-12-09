@@ -1,20 +1,8 @@
-## What's new in 2.11.0
+## What's new in 2.11.1
 
-Three new layouts with their own themes, a full-screen player and playlist covers. Your library, likes, playlists, pins, play history, themes, settings, saved results and your layout are kept, and every page and action stays reachable in every layout.
+A bug fix. Your library, likes, playlists, pins, play history, themes, settings, saved results and your layout are kept.
 
-**Choose a style.** **Settings → Appearance → Layout → Style** (or **Customize Layout…**) now offers **Standard** (the layout you know), **Mainstream**, **Ethical** and **Skin Head**. Choosing a style also chooses its theme and puts the playback bar at the bottom; you can pick any other theme afterwards. Each style is also in the repository as a layout file under `docs/layouts`, ready for **Import layout…**.
-
-**Mainstream.** The sidebar becomes a narrow rail: Library, Search and Folders at the top, a **+** that makes a playlist with a name and a cover of its own, your pinned albums, artists and playlists and then the ones you play most (artists are round), and Quality Check and Settings at the foot. A bar at the top holds the search box and the jobs under way, and the Library page gets the chips All, Music, Albums, Artists and Audiobook.
-
-**Ethical.** The sidebar comes in sections: Music (Home, **Explore**, which opens the Song Map, For You, Moods, Recently Played, Your Stats), Collection (the library's pages, Liked and Disliked Songs, your tabs) and Playlists, each playlist with its cover and number of songs. Home shows rows of your For You mixes, the albums you played lately and the albums added lately, then your whole collection. In full screen the background takes the colour of the album cover.
-
-**Skin Head.** No sidebar: a bar at the top holds Home, Library, the search box and **More**, which lists every other page and action. Library has the tabs Recents, Playlists, Artists, Albums and Songs (with a **Sort** menu), artists are round, song lists show each album's cover before the title, and each row of Home has **See more**.
-
-**Full screen, in every layout.** The new button at the right of the playback bar, or at the top right of Now Playing, fills the screen with the cover (or the lyrics, with the microphone button), where the song is playing from, the title and artists as links, the controls, Up Next, Playback info and the volume. **Esc** leaves it.
-
-**A playlist's own cover.** **Playlist Cover…** in a playlist's menu, or a click on its cover, chooses a picture of its own or goes back to the covers of its songs.
-
-**Fonts for the themes.** While no font is chosen in Settings → Appearance, Mainstream uses your system's sans-serif font (or Helvetica Neue, Helvetica, Arial), Ethical uses Avenir Next LT Pro and Skin Head Amazon Ember when they are installed, and otherwise the same as Mainstream. These fonts are not included with the app.
+**No Get lyrics button while the lyrics are closed.** On Now Playing, a song without lyrics shows its cover in the middle with the lyrics side closed, and the **Get lyrics** button no longer appears under it then. While the song's lyrics are looked up it still says "Looking for lyrics…", and "No lyrics found" when there were none. **Get lyrics** is in the lyrics side that the **Lyrics** button opens, and in the song's menu.
 
 ## Download
 

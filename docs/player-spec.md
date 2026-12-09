@@ -2203,6 +2203,11 @@ is chosen, the lyrics are shown and the song has no lyrics; Get lyrics sits unde
 taller for it). Paste lyrics… (1g) and "Looking for lyrics…" (1s) are not built yet; they join this layout when
 those items are built.
 
+Changed in 2.11.1 (the user's report of 2026-12-09, "get lyrics is being displayed even when lyrics pannel is
+collapsed"): with the lyrics half closed (`NpMode::NoLyrics`) the Rust app draws no Get lyrics button under the
+artist; it shows only "Looking for lyrics…" while the song is looked up and "No lyrics found" once LRCLIB had none,
+as a line. Get lyrics stays in the lyrics half that the Lyrics button opens (1al) and in the song's menu.
+
 ### 1w. Hiding the pointer on Now Playing when the mouse rests
 
 "When player is in full screen ie jacket in middle or lyrics diplayed or non displayed, if mouse is idle, hide mouse

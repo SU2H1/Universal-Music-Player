@@ -2161,8 +2161,10 @@ impl Player {
     }
 
     /// The cover with the title and "Artist — Album" under it (and "Instrumental", or for a
-    /// song without lyrics a Get lyrics button: 2.6 1v), one block in the middle of `left`.
-    /// Returns true when a link opened another page.
+    /// song without lyrics "Looking for lyrics…" or "No lyrics found" while that is so: 2.6
+    /// 1v, 1s), one block in the middle of `left`.  2.11.1: no Get lyrics button here, since
+    /// the lyrics half is closed (the user's report of 2026-12-09); the Lyrics button opens
+    /// the half, which has it (1al).  Returns true when a link opened another page.
     #[allow(clippy::too_many_arguments)]
     fn np_block(&mut self, ui: &mut Ui, pal: &Palette, left: Rect, path: &str, track: &Track, album: Option<&Album>, mode: crate::player::NpMode) -> bool {
         use crate::player::NpMode;
@@ -2176,10 +2178,8 @@ impl Player {
         let lookup = if nolyrics { self.lyrics_lookup(path) } else { LyricsLookup::None };
         let not_found = lookup == LyricsLookup::NotFound;
         // the block: the cover, the title and "Artist — Album" (80 px, and "Instrumental"), in the middle of `left`
-        let text_h = 80.0
-            + if instrumental { 26.0 } else { 0.0 }
-            + if nolyrics { 40.0 } else { 0.0 }
-            + if not_found { 24.0 } else { 0.0 };
+        let looking = lookup == LyricsLookup::Looking;
+        let text_h = 80.0 + if instrumental || looking || not_found { 26.0 } else { 0.0 };
         // below the switch (2.6: also with the lyrics hidden or none)
         let top = if matches!(mode, NpMode::Instrumental | NpMode::NoLyrics | NpMode::Centred) { 44.0 } else { 0.0 };
         let room = Rect::from_min_max(pos2(left.left(), left.top() + top), left.max);
@@ -2226,30 +2226,14 @@ impl Player {
             let r = ui.painter().text(pos2(left.center().x, crect.bottom() + 86.0), Align2::CENTER_CENTER, tr!("Instrumental"), look::text(14.0), pal.secondary);
             self.np_hits.instrumental = Some(r);
         }
-        if nolyrics {
-            // 2.6 (1v): Get lyrics under the artist, instead of an empty lyrics column; 1s: it
-            // says "Looking for lyrics…" (greyed out) while the song is looked up or waits for
-            // it, and "No lyrics found" above it once LRCLIB had none
-            let looking = lookup == LyricsLookup::Looking;
-            let mut y = crect.bottom() + 96.0;
+        if nolyrics && (looking || not_found) {
+            // 2.6 (1s): while the song is looked up (or waits for it) "Looking for lyrics…", and
+            // "No lyrics found" once LRCLIB had none, as a line under the artist; 2.11.1: Get
+            // lyrics itself is in the lyrics half only, which the Lyrics button opens
+            let line = if looking { tr!("Looking for lyrics…") } else { tr!("No lyrics found") };
+            let r = ui.painter().text(pos2(left.center().x, crect.bottom() + 86.0), Align2::CENTER_CENTER, line, look::text(14.0), pal.secondary);
             if not_found {
-                let r = ui.painter().text(pos2(left.center().x, crect.bottom() + 86.0), Align2::CENTER_CENTER, tr!("No lyrics found"), look::text(14.0), pal.secondary);
                 self.np_hits.no_lyrics_found = Some(r);
-                y += 24.0;
-            }
-            let label = if looking { tr!("Looking for lyrics…") } else { tr!("Get lyrics") };
-            let w = text_width(ui, label, &look::title(13.0)) + 60.0;
-            let r = Rect::from_center_size(pos2(left.center().x, y), vec2(w, 32.0));
-            let mut got = false;
-            ui.scope_builder(egui::UiBuilder::new().max_rect(r.expand(4.0)), |ui| {
-                ui.vertical_centered(|ui| {
-                    let b = pill_widget(ui, pal, Some(Icon::Lyrics), label, true, !looking, true);
-                    self.np_hits.get_lyrics = Some(b.rect);
-                    got = b.clicked() && !looking;
-                });
-            });
-            if got {
-                self.get_lyrics(vec![path.to_string()]);
             }
         }
         match clicked {

@@ -5626,7 +5626,8 @@ pub(crate) mod tests {
         assert!(!p.lyrics_hidden && p.np_tab == NpTab::UpNext);
         p.set_np_tab(NpTab::Lyrics);
 
-        // 1v: a song without lyrics: the cover in the middle, Get lyrics under the artist
+        // 1v: a song without lyrics: the cover in the middle; 2.11.1: no Get lyrics under the
+        // artist while the lyrics half is closed (the Lyrics button opens it, with Get lyrics)
         p.play_list(album.clone(), Some(&first), "Northern Lights");
         run_until(&ctx, &mut p, "playback", |p| p.now.as_ref().is_some_and(|n| n.path == first));
         if p.is_playing() {
@@ -5636,8 +5637,7 @@ pub(crate) mod tests {
         let texts = placed_texts(&ctx, &mut p);
         let cover = p.np_hits.cover.expect("the cover");
         assert!((cover.center().x - (side + 1280.0) / 2.0).abs() < 2.0, "in the middle of the page: {cover:?}");
-        let get = p.np_hits.get_lyrics.expect("Get lyrics");
-        assert!(get.top() > cover.bottom() + 60.0 && (get.center().x - cover.center().x).abs() < 2.0, "under the artist: {get:?}");
+        assert!(p.np_hits.get_lyrics.is_none() && !texts.iter().any(|t| t.0 == "Get lyrics"), "no Get lyrics under the cover");
         assert!(p.np_hits.lyrics_rect.is_none() && !texts.iter().any(|t| t.0 == "No lyrics for this song."));
         assert!(texts.iter().any(|t| t.0 == "Up Next"), "the switch stays");
         p.toggle_lyrics_wide(); // Lyrics only has no lyrics to fill the page with
@@ -7800,7 +7800,12 @@ pub(crate) mod tests {
         p.play_list(vec![b1.clone()], None, "All Songs");
         p.show_up_next = true;
         let t = texts(&ctx, &mut p);
-        has(&t, &["歌詞を取得", "再生元：すべての曲", "この曲の後に再生する曲はありません。"], "Now Playing");
+        has(&t, &["再生元：すべての曲", "この曲の後に再生する曲はありません。"], "Now Playing");
+        // 2.11.1: Get lyrics is in the lyrics half, which the Lyrics button opens
+        p.lyrics_button();
+        let t = texts(&ctx, &mut p);
+        has(&t, &["歌詞を取得"], "Now Playing's lyrics half");
+        p.lyrics_button();
         p.show_up_next = false;
         // 2.2: Now Playing's switch and its Details, a grouping grid and the Cover window
         p.set_np_tab(NpTab::Details);
