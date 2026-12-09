@@ -580,9 +580,15 @@ impl Library {
     /// `rename_path()` does for one file.  Returns the number of rows moved.
     pub fn rename_root(&self, old: &str, new: &str) -> usize {
         let pairs = self.paths_inside(old, new);
-        let Ok(tx) = self.db.unchecked_transaction() else { return 0 };
+        // the write lock first (2.13, as in refresh()): rename_path() reads before it writes
+        if self.db.execute_batch("BEGIN IMMEDIATE").is_err() {
+            return 0;
+        }
         let moved = pairs.iter().map(|(a, b)| self.rename_path(a, b)).sum();
-        let _ = tx.commit();
+        if self.db.execute_batch("COMMIT").is_err() {
+            let _ = self.db.execute_batch("ROLLBACK");
+            return 0;
+        }
         moved
     }
 
@@ -769,10 +775,6 @@ impl Library {
         }
         let first = known.is_empty(); // 2.6: a library's first reading dates its songs by their files
         let now = now_ns();
-        let tx = self.db.unchecked_transaction().ok();
-        for p in known.keys().filter(|p| !wanted.contains(p)) {
-            let _ = self.db.execute("DELETE FROM tracks WHERE path = ?1", params![p]);
-        }
         // a song the index has keeps its date added (put()); a new one is dated now
         let todo: Vec<(String, i64, i64, i64)> = files
             .iter()
@@ -789,14 +791,23 @@ impl Library {
             }
             probe(path).ok().map(|info| Track { added: *added, ..track_from_info(&info, *size, *mtime) })
         });
+        // 2.13: the write lock is taken first (BEGIN IMMEDIATE, which waits for another writer).
+        // A deferred transaction that has read cannot take it while another connection writes:
+        // SQLite answers SQLITE_BUSY at once, without waiting, and the songs just read were lost
+        // (a Windows runner's library update missed two new songs while the library data check
+        // opened the library).  The files are read before, so the lock is held only for the writes.
+        let began = self.db.execute_batch("BEGIN IMMEDIATE").is_ok();
+        for p in known.keys().filter(|p| !wanted.contains(p)) {
+            let _ = self.db.execute("DELETE FROM tracks WHERE path = ?1", params![p]);
+        }
         for (i, t) in results.into_iter().enumerate() {
             if let Some(t) = t {
                 self.put(&t);
             }
             progress(i + 1, todo.len());
         }
-        if let Some(tx) = tx {
-            let _ = tx.commit();
+        if began && self.db.execute_batch("COMMIT").is_err() {
+            let _ = self.db.execute_batch("ROLLBACK");
         }
         self.tracks()
     }
@@ -1803,6 +1814,50 @@ pub fn merged_album_changes(albums: &[&Album], title: &str, artist: &str, renumb
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Two short songs FFmpeg writes into `dir`.
+    fn two_songs(dir: &Path) -> Vec<String> {
+        std::fs::create_dir_all(dir).unwrap();
+        (1..=2)
+            .map(|n| {
+                let f = dir.join(format!("song {n}.wav"));
+                let ok = crate::probe::command(crate::probe::tool("ffmpeg"))
+                    .args(["-v", "error", "-y", "-f", "lavfi", "-i", "sine=frequency=440:duration=0.3"])
+                    .arg(&f)
+                    .status()
+                    .is_ok_and(|s| s.success());
+                assert!(ok, "ffmpeg made {}", f.display());
+                f.to_string_lossy().into_owned()
+            })
+            .collect()
+    }
+
+    #[test]
+    fn songs_read_while_another_connection_writes_are_kept_213() {
+        // 2.13 (found by a Windows runner): while another connection held the write lock, a
+        // refresh whose transaction had read got SQLITE_BUSY at once and lost the new songs
+        let dir = std::env::temp_dir().join(format!("rhr-musiclib-busy-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let db = dir.join("library.sqlite");
+        let mut lib = Library::open(Some(&db)).unwrap();
+        let files = two_songs(&dir.join("Music"));
+        // another connection (the library data check, the moods) writes for a moment
+        let other = Connection::open(&db).unwrap();
+        other.execute_batch("BEGIN IMMEDIATE; INSERT OR REPLACE INTO meta VALUES ('other', '1');").unwrap();
+        let writer = std::thread::spawn(move || {
+            std::thread::sleep(std::time::Duration::from_millis(800));
+            other.execute_batch("COMMIT").unwrap();
+        });
+        let tracks = lib.refresh(&files, 2, &mut |_, _| {}, None);
+        writer.join().unwrap();
+        let mut paths: Vec<String> = tracks.iter().map(|t| t.path.clone()).collect();
+        paths.sort();
+        let mut want: Vec<String> = files.iter().map(|f| abspath(f)).collect();
+        want.sort();
+        assert_eq!(paths, want, "the songs read are in the index");
+        assert_eq!(Library::open(Some(&db)).unwrap().tracks().len(), 2, "and stay there");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 
     #[test]
     fn renamed_artists_change_only_the_artists_named() {
