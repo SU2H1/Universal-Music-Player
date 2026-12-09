@@ -215,7 +215,7 @@ impl Player {
     }
 
     /// Whether the sidebar's entry is the one of the page shown (an album page belongs to Albums…).
-    fn sidebar_selected(&self, key: &str) -> bool {
+    pub(crate) fn sidebar_selected(&self, key: &str) -> bool {
         match (key, &self.page) {
             ("albums", Page::Album(_)) | ("folders", Page::Folders(_)) | ("moods", Page::Mood(..)) => true,
             ("foryou", Page::Mix(_)) | ("stats", Page::StatsDetails) => true,
@@ -393,58 +393,67 @@ impl Player {
                 continue;
             }
             let label = self.entry_label(&key);
-            let selected = self.sidebar_selected(&key);
-            if let Some(id) = key.strip_prefix(layout::PLAYLIST_PREFIX).map(str::to_string) {
-                // 2.3: its colour label after the name, and its menu on a right click
-                let resp = crate::player::sidebar_item_dot(ui, pal, Icon::Note, &label, selected, self.label_of("playlist", &id));
-                self.layout_ui.sidebar_rows.push((key.clone(), resp.rect));
-                if resp.clicked() {
-                    self.go(Page::Playlist(id.clone()));
-                }
-                resp.context_menu(|ui| {
-                    self.playlist_menu(ui, &id);
-                    ui.separator();
-                    self.layout_menu_item(ui);
-                });
-                continue;
-            }
-            if let Some(name) = key.strip_prefix(layout::TAB_PREFIX).map(str::to_string) {
-                // 2.3: the custom tabs, with their menu on a right click
-                let r = crate::player::sidebar_item_dot(ui, pal, Icon::Filter, &name, selected, self.label_of("tab", &name));
-                self.tab_hits.sidebar.push((name.clone(), r.rect));
-                self.layout_ui.sidebar_rows.push((key.clone(), r.rect));
-                if r.clicked() {
-                    self.go(Page::Tab(name.clone()));
-                }
-                r.context_menu(|ui| {
-                    self.tab_menu(ui, &name);
-                    ui.separator();
-                    self.layout_menu_item(ui);
-                });
-                continue;
-            }
-            let resp = crate::player::sidebar_item_dot(ui, pal, entry_icon(&key), &label, selected, None);
+            self.sidebar_entry(ui, pal, &key, &label);
+        }
+    }
+
+    /// One entry of the sidebar, named `label`: a playlist or a tab with its colour label and
+    /// its menu, or a page; a right click offers Customize Layout… (2.11: the Ethical
+    /// sidebar draws its entries with this too).
+    pub(crate) fn sidebar_entry(&mut self, ui: &mut Ui, pal: &Palette, key: &str, label: &str) {
+        let key = key.to_string();
+        let label = label.to_string();
+        let selected = self.sidebar_selected(&key);
+        if let Some(id) = key.strip_prefix(layout::PLAYLIST_PREFIX).map(str::to_string) {
+            // 2.3: its colour label after the name, and its menu on a right click
+            let resp = crate::player::sidebar_item_dot(ui, pal, Icon::Note, &label, selected, self.label_of("playlist", &id));
             self.layout_ui.sidebar_rows.push((key.clone(), resp.rect));
-            if key == "new_tab" {
-                self.tab_hits.new_tab = Some(resp.rect);
-            }
             if resp.clicked() {
-                match key.as_str() {
-                    "new_playlist" => self.ask_name(tr!("New Playlist"), tr!("New Playlist"), NameAction::NewPlaylist(vec![])),
-                    "new_tab" => self.new_tab(),
-                    k => {
-                        if let Some(page) = entry_page(k) {
-                            // the library's own pages start a new way back
-                            if k == "library" || layout::SIDEBAR[1..12].iter().any(|(x, _)| *x == k) {
-                                self.back.clear();
-                            }
-                            self.go(page);
+                self.go(Page::Playlist(id.clone()));
+            }
+            resp.context_menu(|ui| {
+                self.playlist_menu(ui, &id);
+                ui.separator();
+                self.layout_menu_item(ui);
+            });
+            return;
+        }
+        if let Some(name) = key.strip_prefix(layout::TAB_PREFIX).map(str::to_string) {
+            // 2.3: the custom tabs, with their menu on a right click
+            let r = crate::player::sidebar_item_dot(ui, pal, Icon::Filter, &name, selected, self.label_of("tab", &name));
+            self.tab_hits.sidebar.push((name.clone(), r.rect));
+            self.layout_ui.sidebar_rows.push((key.clone(), r.rect));
+            if r.clicked() {
+                self.go(Page::Tab(name.clone()));
+            }
+            r.context_menu(|ui| {
+                self.tab_menu(ui, &name);
+                ui.separator();
+                self.layout_menu_item(ui);
+            });
+            return;
+        }
+        let resp = crate::player::sidebar_item_dot(ui, pal, entry_icon(&key), &label, selected, None);
+        self.layout_ui.sidebar_rows.push((key.clone(), resp.rect));
+        if key == "new_tab" {
+            self.tab_hits.new_tab = Some(resp.rect);
+        }
+        if resp.clicked() {
+            match key.as_str() {
+                "new_playlist" => self.ask_name(tr!("New Playlist"), tr!("New Playlist"), NameAction::NewPlaylist(vec![])),
+                "new_tab" => self.new_tab(),
+                k => {
+                    if let Some(page) = entry_page(k) {
+                        // the library's own pages start a new way back
+                        if k == "library" || layout::SIDEBAR[1..12].iter().any(|(x, _)| *x == k) {
+                            self.back.clear();
                         }
+                        self.go(page);
                     }
                 }
             }
-            resp.context_menu(|ui| self.layout_menu_item(ui));
         }
+        resp.context_menu(|ui| self.layout_menu_item(ui));
     }
 
     /// The bottom of the sidebar (in a bottom-up layout): Settings, and above it Quality Check
@@ -470,7 +479,7 @@ impl Player {
         ui.add_space(4.0);
         ui.add(
             egui::Label::new(
-                RichText::new(tr!("The style (Standard, or Mainstream: an icon rail, chips on the Library page and its own theme), where the sidebar, the playback bar and Now Playing's cover are, how tall the rows of song lists are, which entries the sidebar and the Library page show, and the page the app starts on."))
+                RichText::new(tr!("The style (Standard; Mainstream: an icon rail, chips on the Library page and its own theme; Ethical: a sidebar in sections, a Home of rows, full screen in the jacket's colour and its own theme), where the sidebar, the playback bar and Now Playing's cover are, how tall the rows of song lists are, which entries the sidebar and the Library page show, and the page the app starts on."))
                     .color(pal.secondary),
             )
             .wrap(),

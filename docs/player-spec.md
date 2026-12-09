@@ -3004,3 +3004,37 @@ named in the app's language at that moment ("For You · December 2026", "おす�
 kept in `player.json` ("monthly_mix"), so a playlist deleted by the user is not made again in the same month.
 **Settings → Library → Make a For You playlist every month** (`monthly_mix`, on by default) turns it off; the
 playlists already made stay.
+
+## 2.11 (asked for on 2026-12-09, after 2.10.0 was released)
+
+"let's create themes. have mainstream and this theme called ethical installed as default", "make theme called
+ethical. explore should be the map. background image when in full screen should be similar to jacket color", and
+"add theme called skin head. Also when making themes, make sure all functions are involved and accessible. No feature
+should be excluded because of a certain theme." (2026-12-09, with screenshots of two well-known streaming apps as a
+layout reference only; their names, logos, icons, colours and artwork are not copied.) Mainstream is item 16 above.
+Each theme is a built-in colour theme and a layout style of the same name (Settings → Appearance → Layout → Style),
+and every page, menu and action stays reachable in each.
+
+### The Ethical layout and theme
+
+Settled while building (2026-12-09): the theme "Ethical" is near-black with cool grey panels and a soft teal accent.
+The layout keeps a sidebar, arranged in three sections: Music (Home, which is the Library page; Explore, which opens
+the Song Map; For You; Moods; Recently Played; Your Stats), Collection (every other page of the library, Liked and
+Disliked Songs, Recently Added and the tabs) and Playlists (each with its cover and number of songs, then New
+Playlist…), with Quality Check and Settings at the foot; Customize Layout… still hides and orders the entries within
+their sections. Home shows rows of For You's mixes, the albums played lately and the albums added lately, the Your
+Stats banner, and then every Library entry under Your Collection. The playback bar goes to the bottom and keeps its
+quality badge. In full screen the background is a gradient in the colour of the playing song's cover: the strongest
+family of colours in the cover (a grey for a cover without colour), darkened for a dark theme or lightened for a
+light one so the text stays readable.
+
+### The themes' fonts
+
+"Main stream should use the following font: ... the default sans-serif font for the platform ... Helvetica Neue,
+Helvetica, Arial. Ethical should use Avenir Next Pro LT. Skin head should use amazon ember" (2026-12-09). Settled
+while building: each built-in theme names its fonts, the first one installed is used, and only while Settings →
+Appearance → Font is empty (a font chosen there wins). Mainstream: the platform's sans-serif (SF Pro on macOS, Segoe
+UI on Windows, the desktop's sans-serif on Linux), Helvetica Neue, Helvetica, Arial. Ethical: Avenir Next LT Pro
+(the font's real name), Avenir Next (macOS has it), then Mainstream's list. Skin Head: Amazon Ember, then Mainstream's
+list. None of these fonts is bundled: Avenir Next is Linotype's, and Amazon Ember was designed for Amazon's exclusive
+use, with no licence found that allows putting it into another app.

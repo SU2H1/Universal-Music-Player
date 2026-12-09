@@ -449,7 +449,7 @@ impl Player {
         self.tab_library_entries()
     }
 
-    fn year_stats(&mut self) -> stats::Stats {
+    pub(crate) fn year_stats(&mut self) -> stats::Stats {
         let saved = self.stats_period.clone();
         self.stats_period = "This year".into(); // a period key (`stats::PERIODS`)
         let st = self.stats();
@@ -474,7 +474,7 @@ impl Player {
     }
 
     /// The tiles and list buttons at the right of the title; the one in use is drawn on.
-    fn layout_buttons(&mut self, ui: &mut Ui, pal: &Palette) {
+    pub(crate) fn layout_buttons(&mut self, ui: &mut Ui, pal: &Palette) {
         let current = self.library_layout();
         let mut chosen = None;
         ui.spacing_mut().item_spacing.x = 6.0;
@@ -498,7 +498,7 @@ impl Player {
         }
     }
 
-    fn library_tiles(&mut self, ui: &mut Ui, pal: &Palette, entries: &[LibraryEntry]) {
+    pub(crate) fn library_tiles(&mut self, ui: &mut Ui, pal: &Palette, entries: &[LibraryEntry]) {
         let gap = 12.0;
         let width = ui.available_width();
         let cols = ((width + gap) / (210.0 + gap)).floor().max(1.0) as usize;
@@ -526,7 +526,7 @@ impl Player {
 
     /// One row per entry, the width of the page (2.3): the icon in the accent colour,
     /// the name in bold, its count on the right in grey, a line between rows.
-    fn library_list(&mut self, ui: &mut Ui, pal: &Palette, entries: &[LibraryEntry]) {
+    pub(crate) fn library_list(&mut self, ui: &mut Ui, pal: &Palette, entries: &[LibraryEntry]) {
         let width = ui.available_width();
         let saved = ui.spacing().item_spacing.y;
         ui.spacing_mut().item_spacing.y = 0.0;
@@ -554,6 +554,9 @@ impl Player {
     }
 
     pub fn library_home(&mut self, ui: &mut Ui, pal: &Palette) {
+        if self.state.layout.ethical() {
+            return self.ethical_home(ui, pal); // 2.11: Home of rows (`ethical.rs`)
+        }
         let year = self.year_stats();
         let entries = self.library_entries();
         if self.state.layout.mainstream() {
@@ -565,45 +568,13 @@ impl Player {
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| self.layout_buttons(ui, pal));
             });
             ui.add_space(12.0);
-            if self.lib.tracks.is_empty() {
-                ui.label(RichText::new(self.library_status().unwrap_or_else(|| {
-                    tr!("Add your music folder in Settings → Library to fill your library.").into()
-                })).color(pal.secondary));
-                ui.add_space(8.0);
-                if self.library_status().is_none() && pill(ui, pal, Icon::Folder, tr!("Choose a music folder…")).clicked() {
-                    self.add_library_folder();
-                }
-                ui.add_space(14.0);
-            }
+            self.library_empty_hint(ui, pal);
             if self.library_layout() == "List" {
                 self.library_list(ui, pal, &entries);
             } else {
                 self.library_tiles(ui, pal, &entries);
             }
-            if year.logged > 0 {
-                ui.add_space(14.0);
-                let (rect, resp) = ui.allocate_exact_size(vec2(ui.available_width(), 64.0), Sense::click());
-                let top = look::parse_hex("#fa2d48");
-                let fill = if resp.hovered() { top.gamma_multiply(0.9) } else { top };
-                ui.painter().rect_filled(rect, CornerRadius::same(12), fill);
-                ui.painter().text(rect.left_center() + vec2(20.0, -10.0), Align2::LEFT_CENTER, tr!("Your Stats"), look::title(16.0), Color32::WHITE);
-                ui.painter().text(
-                    rect.left_center() + vec2(20.0, 12.0),
-                    Align2::LEFT_CENTER,
-                    tr!(
-                        "{minutes} minutes of music this year, {songs} by {artists}.",
-                        minutes = stats::thousands((year.seconds / 60.0).round() as i64),
-                        songs = songs(year.songs),
-                        artists = artists(year.artists)
-                    ),
-                    look::text(13.0),
-                    Color32::WHITE,
-                );
-                if resp.clicked() {
-                    self.stats_period = "This year".into();
-                    self.go(Page::Stats);
-                }
-            }
+            self.stats_banner(ui, &year);
             if !self.lib.recent.is_empty() {
                 ui.add_space(18.0);
                 ui.label(RichText::new(tr!("Recently Added")).font(look::title(18.0)).color(pal.text));
@@ -619,6 +590,48 @@ impl Player {
                 });
             }
         });
+    }
+
+    /// With no songs yet: what fills the library, and the button that chooses a folder.
+    pub(crate) fn library_empty_hint(&mut self, ui: &mut Ui, pal: &Palette) {
+        if self.lib.tracks.is_empty() {
+            ui.label(RichText::new(self.library_status().unwrap_or_else(|| {
+                tr!("Add your music folder in Settings → Library to fill your library.").into()
+            })).color(pal.secondary));
+            ui.add_space(8.0);
+            if self.library_status().is_none() && pill(ui, pal, Icon::Folder, tr!("Choose a music folder…")).clicked() {
+                self.add_library_folder();
+            }
+            ui.add_space(14.0);
+        }
+    }
+
+    /// The Your Stats banner of the year (once something was played this year).
+    pub(crate) fn stats_banner(&mut self, ui: &mut Ui, year: &stats::Stats) {
+        if year.logged > 0 {
+            ui.add_space(14.0);
+            let (rect, resp) = ui.allocate_exact_size(vec2(ui.available_width(), 64.0), Sense::click());
+            let top = look::parse_hex("#fa2d48");
+            let fill = if resp.hovered() { top.gamma_multiply(0.9) } else { top };
+            ui.painter().rect_filled(rect, CornerRadius::same(12), fill);
+            ui.painter().text(rect.left_center() + vec2(20.0, -10.0), Align2::LEFT_CENTER, tr!("Your Stats"), look::title(16.0), Color32::WHITE);
+            ui.painter().text(
+                rect.left_center() + vec2(20.0, 12.0),
+                Align2::LEFT_CENTER,
+                tr!(
+                    "{minutes} minutes of music this year, {songs} by {artists}.",
+                    minutes = stats::thousands((year.seconds / 60.0).round() as i64),
+                    songs = songs(year.songs),
+                    artists = artists(year.artists)
+                ),
+                look::text(13.0),
+                Color32::WHITE,
+            );
+            if resp.clicked() {
+                self.stats_period = "This year".into();
+                self.go(Page::Stats);
+            }
+        }
     }
 
     // -------------------------------------------------------------- folders ---

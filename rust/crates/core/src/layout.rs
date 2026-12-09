@@ -49,8 +49,32 @@ pub const START_LAST_LABEL: &str = "The page that was open last";
 /// playback bar at the bottom.  Every page and action stays reachable in every style (the
 /// user's rule of 2026-12-09).  "style" is written to the layout only when it is not
 /// "standard", so a layout of 2.5..2.10 is read and written as before.
-pub const STYLES: [&str; 2] = ["standard", "mainstream"];
-pub const STYLE_LABELS: [(&str, &str); 2] = [("standard", "Standard"), ("mainstream", "Mainstream")];
+pub const STYLES: [&str; 3] = ["standard", "mainstream", "ethical"];
+pub const STYLE_LABELS: [(&str, &str); 3] = [("standard", "Standard"), ("mainstream", "Mainstream"), ("ethical", "Ethical")];
+
+/// The Ethical layout's sidebar sections (2.11), in their order: (section, English heading).
+/// Every entry is in one of them (`ethical_section()`), so none is left out.
+pub const ETHICAL_SECTIONS: [(&str, &str); 3] = [("music", "Music"), ("collection", "Collection"), ("playlists", "Playlists")];
+/// The entries the Ethical sidebar names its own way: (key, English name).  Explore is the
+/// Song Map (the user's words: "explore should be the map").
+pub const ETHICAL_NAMES: [(&str, &str); 3] = [("library", "Home"), ("songmap", "Explore"), ("songs", "Songs")];
+
+/// The Ethical sidebar's section of an entry: "music" (Home, Explore, For You, Moods,
+/// Recently Played, Your Stats), "playlists" (each playlist and New Playlist…) or
+/// "collection" (the rest: the library's pages, Liked and Disliked Songs, the tabs…).
+pub fn ethical_section(key: &str) -> &'static str {
+    match key {
+        "library" | "songmap" | "foryou" | "moods" | "played" | "stats" => "music",
+        "new_playlist" => "playlists",
+        k if k.starts_with(PLAYLIST_PREFIX) => "playlists",
+        _ => "collection",
+    }
+}
+
+/// An entry's English name in the Ethical sidebar.
+pub fn ethical_name(key: &str) -> &'static str {
+    ETHICAL_NAMES.iter().find(|(k, _)| *k == key).map(|(_, n)| *n).unwrap_or_else(|| entry_name(key))
+}
 /// The icon rail's width (Mainstream), in pixels.
 pub const RAIL_WIDTH: i64 = 72;
 
@@ -59,31 +83,32 @@ pub const RAIL_WIDTH: i64 = 72;
 pub fn style_theme(style: &str) -> Option<&'static str> {
     match style {
         "mainstream" => Some("Mainstream"),
+        "ethical" => Some("Ethical"),
         _ => None,
     }
 }
 
-/// The built-in layout of a style: the default layout with that style (Mainstream: the
-/// playback bar at the bottom).
+/// The built-in layout of a style: the default layout with that style (Mainstream and
+/// Ethical: the playback bar at the bottom).
 pub fn builtin(style: &str) -> Layout {
     let mut l = Layout::default();
     if STYLES.contains(&style) {
         l.style = style.to_string();
     }
-    if style == "mainstream" {
+    if style == "mainstream" || style == "ethical" {
         l.bar = "bottom".into();
     }
     l
 }
 
-/// `layout` with another style, its other choices kept (Mainstream: the playback bar at the
-/// bottom, where its full-screen player and rail expect it).
+/// `layout` with another style, its other choices kept (Mainstream and Ethical: the
+/// playback bar at the bottom, where their full-screen player and rail expect it).
 pub fn with_style(layout: &Layout, style: &str) -> Layout {
     let mut l = layout.clone();
     if STYLES.contains(&style) {
         l.style = style.to_string();
     }
-    if style == "mainstream" {
+    if style == "mainstream" || style == "ethical" {
         l.bar = "bottom".into();
     }
     l
@@ -410,6 +435,12 @@ impl Layout {
         self.style == "mainstream"
     }
 
+    /// 2.11: the Ethical layout (a sidebar in sections, Home of rows, full screen in the
+    /// jacket's colour).
+    pub fn ethical(&self) -> bool {
+        self.style == "ethical"
+    }
+
     fn lists(&self, part: Part) -> (&Vec<String>, &Vec<String>) {
         match part {
             Part::Sidebar => (&self.sidebar_order, &self.sidebar_hidden),
@@ -653,6 +684,29 @@ mod tests {
         assert_eq!((m.cover.as_str(), m.style.as_str(), m.bar.as_str()), ("right", "mainstream", "bottom"));
         assert_eq!(style_theme("mainstream"), Some("Mainstream"));
         assert_eq!(style_theme("standard"), None);
+    }
+
+    /// 2.11: the Ethical layout is `docs/layouts/ethical.json`, with its theme and the bar at
+    /// the bottom, and every sidebar entry is in one of its sections.
+    #[test]
+    fn the_ethical_layout_file_is_the_built_in_one() {
+        let file = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../docs/layouts/ethical.json");
+        let text = std::fs::read_to_string(&file).expect("docs/layouts/ethical.json");
+        assert_eq!(text.replace("\r\n", "\n"), layout_text(&builtin("ethical")));
+        let l = parse_layout(&text).unwrap();
+        assert!(l.ethical() && !l.mainstream() && l.bar_bottom());
+        assert_eq!(style_theme("ethical"), Some("Ethical"));
+        let sections: Vec<&str> = ETHICAL_SECTIONS.iter().map(|(k, _)| *k).collect();
+        for key in sidebar_entries(&["p1"], &["T"]).iter().chain(FOOT.iter().map(|(k, _)| k.to_string()).collect::<Vec<_>>().iter()) {
+            assert!(sections.contains(&ethical_section(key)), "{key}");
+            assert!(is_heading(key) || !ethical_name(key).is_empty() || key.contains(':'), "{key} has a name");
+        }
+        assert_eq!(ethical_section("songmap"), "music");
+        assert_eq!(ethical_name("songmap"), "Explore");
+        assert_eq!(ethical_name("library"), "Home");
+        assert_eq!(ethical_section("playlist:p1"), "playlists");
+        assert_eq!(ethical_section("liked"), "collection");
+        assert_eq!(ethical_name("liked"), "Liked Songs");
     }
 
     use super::*;

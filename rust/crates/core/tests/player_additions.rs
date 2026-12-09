@@ -256,14 +256,19 @@ fn eq_files_match_python() {
 /// not made again), so these checks compare the first eight with Python's answers and leave
 /// "Mainstream" out of them; `themes::tests::theme_26_mainstream` checks it.
 const PYTHON_BUILTIN: usize = 8;
+/// The Rust app's own built-in themes, in their order after Python's (2.11: "Ethical").
+const RUST_ONLY: [&str; 2] = ["Mainstream", "Ethical"];
 
 #[test]
 fn themes_match_python() {
     let data = load("python_themes.json");
     let builtin = data.get("builtin").unwrap();
     assert_eq!(builtin.as_object().unwrap().len(), PYTHON_BUILTIN);
-    assert_eq!(themes::BUILTIN.len(), PYTHON_BUILTIN + 1);
-    assert_eq!(themes::BUILTIN[PYTHON_BUILTIN].0, "Mainstream", "the Rust-only theme comes after Python's");
+    // (2.11: "Ethical", the Rust app's too, after "Mainstream")
+    assert_eq!(themes::BUILTIN.len(), PYTHON_BUILTIN + RUST_ONLY.len());
+    for (i, name) in RUST_ONLY.iter().enumerate() {
+        assert_eq!(themes::BUILTIN[PYTHON_BUILTIN + i].0, *name, "the Rust-only themes come after Python's");
+    }
     for (name, t) in builtin.as_object().unwrap() {
         let ours = themes::builtin(name).unwrap();
         assert_eq!(ours.dark, t.get("dark").unwrap().as_bool().unwrap(), "{name}");
@@ -276,7 +281,7 @@ fn themes_match_python() {
     // (Python's menu without the Rust-only "Mainstream", 1u; it is listed right after Python's eight)
     let names = themes::names(&custom);
     assert_eq!(names[PYTHON_BUILTIN + 1], "Mainstream");
-    let python_names = names.into_iter().filter(|n| n != "Mainstream").map(Value::Str).collect();
+    let python_names = names.into_iter().filter(|n| !RUST_ONLY.contains(&n.as_str())).map(Value::Str).collect();
     same(&Value::Array(python_names), data.get("names").unwrap(), "names");
     for c in data.get("cases").unwrap().as_array().unwrap() {
         let got = themes::normalize(c.get("input").unwrap()).map(|t| t.to_json()).unwrap_or(Value::Null);

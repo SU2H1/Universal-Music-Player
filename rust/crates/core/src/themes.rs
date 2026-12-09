@@ -196,7 +196,9 @@ pub fn colors(t: &Theme) -> Vec<(&'static str, String)> {
 /// bright green accent, inspired by Spotify's dark look (never named so in the app).  Its
 /// extra colours are derived (`derived()`): black text on the green accent
 /// (`on_accent`), the gold Hi-Res colour of the dark themes, the verdict colours.
-pub const BUILTIN: [(&str, bool, [&str; 8]); 9] = [
+/// "Ethical" (2.11) is the Rust app's too, the theme of the Ethical layout: a near-black
+/// page and sidebar, cool grey panels and a soft teal accent, colours of its own.
+pub const BUILTIN: [(&str, bool, [&str; 8]); 10] = [
     ("Light", false, ["#ffffff", "#f5f5f7", "#1d1d1f", "#6e6e73", "#d2d2d7", "#fa2d48", "#f2f2f4", "#e8e8ed"]),
     ("Dark", true, ["#1e1e1e", "#262628", "#f5f5f7", "#a1a1a6", "#3a3a3c", "#fa2d48", "#2c2c2e", "#333336"]),
     ("Midnight", true, ["#0f1221", "#161a2e", "#e8eaf6", "#9aa0c3", "#2a2f4a", "#7c8cff", "#1c2138", "#23294a"]),
@@ -206,7 +208,37 @@ pub const BUILTIN: [(&str, bool, [&str; 8]); 9] = [
     ("Sepia", false, ["#f6efe2", "#ece2cf", "#3b2f22", "#7a6a55", "#d9cbb1", "#c0673a", "#efe5d2", "#e3d6bd"]),
     ("Rose", false, ["#fff7f9", "#fbeaf0", "#3a1d2a", "#8a6574", "#efd3de", "#e0457b", "#f9e6ee", "#f3dbe5"]),
     ("Mainstream", true, ["#121212", "#000000", "#ffffff", "#b3b3b3", "#2a2a2a", "#1ed760", "#181818", "#282828"]),
+    ("Ethical", true, ["#0e0f11", "#08090a", "#f4f4f5", "#a0a4ab", "#23262b", "#4fc3b8", "#16181b", "#202328"]),
 ];
+
+/// 2.11: in a theme's font list, the platform's own sans-serif font (SF Pro on macOS, Segoe
+/// UI on Windows, the system's sans-serif family on Linux).
+pub const SYSTEM_SANS: &str = "sans-serif";
+/// 2.11: the fonts after a theme's own (the user's words for Mainstream: "the default
+/// sans-serif font for the platform", then Helvetica Neue, Helvetica, Arial).
+pub const SANS_CHAIN: [&str; 4] = [SYSTEM_SANS, "Helvetica Neue", "Helvetica", "Arial"];
+/// 2.11: the fonts a built-in theme asks for, in order; the first one installed on the
+/// computer is used.  None of them is bundled with the app (Avenir Next LT Pro and Amazon
+/// Ember belong to their makers), so a computer without them uses the next one.
+pub const THEME_FONTS: [(&str, &[&str]); 2] = [
+    ("Mainstream", &SANS_CHAIN),
+    ("Ethical", &["Avenir Next LT Pro", "Avenir Next", SYSTEM_SANS, "Helvetica Neue", "Helvetica", "Arial"]),
+];
+
+/// The fonts of a built-in theme (2.11; empty: the app's own font, SF Pro on macOS and Inter
+/// elsewhere).
+pub fn theme_fonts(theme: &str) -> &'static [&'static str] {
+    THEME_FONTS.iter().find(|(n, _)| *n == theme).map(|(_, f)| *f).unwrap_or(&[])
+}
+
+/// The fonts to try, in order: the font chosen in Settings → Appearance → Font, else the
+/// theme's (2.11), else none (the app's own font).
+pub fn fonts_for(font_family: &str, theme: &str) -> Vec<String> {
+    if !font_family.trim().is_empty() {
+        return vec![font_family.trim().to_string()];
+    }
+    theme_fonts(theme).iter().map(|s| s.to_string()).collect()
+}
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Theme {
@@ -505,7 +537,7 @@ mod tests {
     #[test]
     fn theme_26_mainstream() {
         let names = names(&[]);
-        assert_eq!(names.len(), 10, "{names:?}");
+        assert_eq!(names.len(), 11, "{names:?}");
         assert_eq!(names[9], "Mainstream", "after Rose: {names:?}");
         assert!(!names.iter().any(|n| n.to_lowercase().contains("spotify")), "never named after Spotify");
         let t = builtin("Mainstream").expect("a built-in theme");
@@ -543,6 +575,41 @@ mod tests {
         assert_eq!(import_theme(&file, &[]).unwrap().name, "Mainstream 2");
         assert!(crate::settings::THEMES.contains(&"Mainstream"));
         let help = crate::settings::Settings::field_info().into_iter().find(|f| f.name == "theme").unwrap().help;
-        assert!(help.contains("Sepia, Rose, Mainstream)"), "{help}");
+        assert!(help.contains("Sepia, Rose, Mainstream, Ethical)"), "{help}");
+    }
+
+    /// 2.11: the tenth built-in theme, "Ethical", the Ethical layout's: after Mainstream,
+    /// dark, its own colours, dark text on its light teal accent, the rest derived.
+    #[test]
+    fn theme_211_fonts() {
+        // the user's words of 2026-12-09: Mainstream the platform's sans-serif, then Helvetica
+        // Neue, Helvetica, Arial; Ethical Avenir Next LT Pro first
+        assert_eq!(theme_fonts("Mainstream"), &[SYSTEM_SANS, "Helvetica Neue", "Helvetica", "Arial"]);
+        let ethical = theme_fonts("Ethical");
+        assert_eq!(ethical[0], "Avenir Next LT Pro");
+        assert!(ethical.ends_with(&SANS_CHAIN));
+        assert!(theme_fonts("Light").is_empty() && theme_fonts(SYSTEM).is_empty() && theme_fonts("Mine").is_empty());
+        // the font chosen in Settings wins over the theme's
+        assert_eq!(fonts_for("Georgia", "Mainstream"), ["Georgia"]);
+        assert_eq!(fonts_for(" ", "Mainstream").len(), 4);
+        assert!(fonts_for("", "Dark").is_empty());
+        for (name, _) in THEME_FONTS {
+            assert!(builtin(name).is_some(), "{name} is a built-in theme");
+        }
+    }
+
+    #[test]
+    fn theme_211_ethical() {
+        let names = names(&[]);
+        assert_eq!(names[10], "Ethical", "after Mainstream: {names:?}");
+        let t = builtin("Ethical").expect("a built-in theme");
+        assert!(t.dark && t.extra.is_empty());
+        assert_eq!(t.color("accent"), "#4fc3b8");
+        assert_eq!(t.color("background"), "#0e0f11");
+        assert!(luminance(&t.any_color("on_accent")) < 0.15, "dark text on the accent");
+        assert_eq!(t.any_color("quality_hires"), QUALITY_GOLD_DARK);
+        assert_eq!(resolve("Ethical", false, &[]), t);
+        assert!(check_name("ethical", &[], "").unwrap_err().0.contains("built-in theme"));
+        assert!(crate::settings::THEMES.contains(&"Ethical"));
     }
 }

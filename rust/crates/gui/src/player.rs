@@ -901,7 +901,7 @@ pub struct Player {
     /// the line followed last
     pub lyrics_line: Option<usize>,
     pub song_sort: (SongCol, bool),
-    applied_look: Option<(String, String, u64)>,
+    applied_look: Option<(Vec<String>, String, u64)>,
     /// the `language` setting in use (egui draws every frame, so a new
     /// language shows at once, whichever window changed the setting)
     applied_language: String,
@@ -1069,6 +1069,8 @@ pub struct Player {
     pub rail: crate::rail::RailState,
     /// 2.11: the playlists' own covers and the New Playlist / Playlist Cover window (`plcover.rs`)
     pub pl_covers: crate::plcover::PlCovers,
+    /// 2.11: the Ethical layout's sidebar sections and Home (`ethical.rs`)
+    pub ethical: crate::ethical::EthicalState,
 }
 
 fn seed_now() -> u64 {
@@ -1308,6 +1310,7 @@ impl Player {
             queue_page: None,
             rail: Default::default(),
             pl_covers: Default::default(),
+            ethical: Default::default(),
             seed: seed_now(),
             state,
             state_dirty: false,
@@ -2442,7 +2445,9 @@ impl Player {
             i18n::set_language(&self.applied_language);
             ctx.request_repaint();
         }
-        let want = (self.scanner.cfg.font_family.clone(), self.scanner.cfg.theme.clone(), self.themes_gen);
+        // 2.11: the font chosen in Settings, else the theme's (Mainstream, Ethical, Skin Head)
+        let fonts = realhires::themes::fonts_for(&self.scanner.cfg.font_family, &self.scanner.cfg.theme);
+        let want = (fonts, self.scanner.cfg.theme.clone(), self.themes_gen);
         if self.applied_look.as_ref() != Some(&want) {
             if self.applied_look.as_ref().is_none_or(|a| a.0 != want.0) {
                 self.font_used = look::install_fonts(ctx, &want.0);
@@ -3219,7 +3224,14 @@ impl Player {
                 let force = std::mem::take(&mut self.layout_ui.force_width)
                     || (!down && !self.layout_ui.edge_dragged && drawn.is_some_and(|w| w != lay.sidebar_width));
                 let side = if force { side.exact_size(want) } else { side };
-                let shown = side.show(ui, |ui| self.sidebar(ui, &pal));
+                // 2.11: the Ethical layout's sidebar in sections (`ethical.rs`)
+                let shown = if lay.ethical() {
+                    side.show(ui, |ui| self.ethical_sidebar(ui, &pal))
+                } else {
+                    self.ethical.headings.clear();
+                    self.ethical.list = None;
+                    side.show(ui, |ui| self.sidebar(ui, &pal))
+                };
                 self.layout_ui.sidebar_rect = Some(shown.response.rect);
                 let width = shown.response.rect.width().round() as i64;
                 if down && !force && drawn.is_some_and(|w| w != width) {
