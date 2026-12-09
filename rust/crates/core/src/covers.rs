@@ -107,6 +107,20 @@ pub fn folder_image(folder: &str) -> Option<String> {
 fn make(ffmpeg: &Path, tracks: &[String], size: u32) -> (Option<Vec<u8>>, bool) {
     let mut certain = true;
     for t in tracks.iter().take(3) {
+        // 2.13 (item 10): a song of another computer has the cover its server offers
+        if crate::upnp::is_network_path(t) {
+            match crate::upnp::art_of(t) {
+                Some(art) => {
+                    let (data, ok) = thumbnail(ffmpeg, &art, size, false);
+                    certain &= ok;
+                    if data.is_some() {
+                        return (data, true);
+                    }
+                }
+                None => certain = false,
+            }
+            continue;
+        }
         let (data, ok) = thumbnail(ffmpeg, t, size, true);
         certain &= ok;
         if data.is_some() {
@@ -114,7 +128,7 @@ fn make(ffmpeg: &Path, tracks: &[String], size: u32) -> (Option<Vec<u8>>, bool) 
         }
     }
     let mut seen = std::collections::HashSet::new();
-    for t in tracks {
+    for t in tracks.iter().filter(|t| !crate::upnp::is_network_path(t)) {
         let folder = parent(t);
         if !seen.insert(folder.clone()) {
             continue;

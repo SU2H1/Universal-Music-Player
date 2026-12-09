@@ -71,6 +71,9 @@ pub enum Page {
     Mix(String),
     /// 2.9 (issue #13 item 11): the Every Noise at Once genre map to explore (`songmap.rs`)
     SongMap,
+    /// 2.13 (issue #13 item 10): music on the local network (`netpage.rs`): "" the devices
+    /// found, else a folder of one of them (`netpage::page_key()`)
+    Network(String),
 }
 
 impl Page {
@@ -104,6 +107,7 @@ impl Page {
             Page::Moods | Page::Mood(..) => n_!("Moods"),
             Page::ForYou | Page::Mix(_) => n_!("For You"),
             Page::SongMap => n_!("Song Map"),
+            Page::Network(_) => n_!("Network"),
         }
     }
 
@@ -415,6 +419,10 @@ pub struct LibView {
     pub known_composers: std::collections::HashSet<String>,
     /// a new number for each library read, so that the pages' caches know when to start again
     pub gen: u64,
+    /// 2.13 (item 10): songs of other computers on the network seen on the Network page, by
+    /// their address, so the player shows them like songs of the library (they are in no
+    /// page of the library); kept when the library is read again
+    pub remote: HashMap<String, Track>,
 }
 
 static LIB_GEN: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
@@ -459,6 +467,7 @@ impl LibView {
             album_paths,
             group_albums: HashMap::new(),
             gen: LIB_GEN.fetch_add(1, Ordering::Relaxed),
+            remote: HashMap::new(),
         };
         let album_of_path: HashMap<&str, usize> =
             lib.albums.iter().enumerate().flat_map(|(i, a)| a.tracks.iter().map(move |t| (t.path.as_str(), i))).collect();
@@ -479,8 +488,23 @@ impl LibView {
         lib
     }
 
+    /// This library with the songs of other computers that `old` knew (2.13).
+    pub fn keeping(mut self, old: &mut LibView) -> LibView {
+        self.remote = std::mem::take(&mut old.remote);
+        self
+    }
+
+    /// Whether a song can be played: one of the library, or (2.13) of another computer seen
+    /// on the Network page.
+    pub fn has(&self, path: &str) -> bool {
+        self.by_path.contains_key(path) || self.remote.contains_key(path)
+    }
+
     pub fn track(&self, path: &str) -> Option<&Track> {
-        self.by_path.get(path).map(|i| &self.tracks[*i])
+        match self.by_path.get(path) {
+            Some(i) => Some(&self.tracks[*i]),
+            None => self.remote.get(path),
+        }
     }
 
     pub fn album_of(&self, path: &str) -> Option<&Album> {
@@ -797,6 +821,7 @@ pub fn sort_key(t: &Track, col: SongCol) -> (String, String, String) {
     }
 }
 
+#[derive(Clone, Debug)]
 pub struct NowPlaying {
     pub token: u64,
     pub path: String,
@@ -1033,6 +1058,10 @@ pub struct Player {
     pub foryou: crate::foryou::ForYouState,
     /// 2.9 (item 11): the Song Map page
     pub song_map: crate::songmap::SongMapState,
+    /// 2.13 (item 10): sharing the library, and the Network page (`netpage.rs`)
+    pub net: crate::netpage::Net,
+    /// 2.13 (item 10, batch 2): the Play On menu: the network players found
+    pub play_on: crate::playon::PlayOn,
     /// 2.5: ReplayGain's measurements and job (`audioinfo.rs`)
     pub audio: crate::audioinfo::AudioState,
     /// 2.5: the DSP chain's components, FFmpeg's filters and the DSP Manager (`dspwin.rs`)
@@ -1297,6 +1326,8 @@ impl Player {
             moods: Default::default(),
             foryou: Default::default(),
             song_map: Default::default(),
+            net: Default::default(),
+            play_on: Default::default(),
             audio: Default::default(),
             dsp: crate::dspwin::Dsp::new(),
             addons: Default::default(),
@@ -1423,7 +1454,7 @@ impl Player {
     /// never split changed): artists, albums and every page's lists follow.
     pub fn regroup_library(&mut self) {
         let tracks = self.lib.tracks.clone();
-        self.lib = LibView::new(tracks);
+        self.lib = LibView::new(tracks).keeping(&mut self.lib);
         self.covers.library_changed(&self.lib.albums);
         if let Some(q) = self.queue.as_mut() {
             q.set_library(self.lib.songs.clone());
@@ -1444,7 +1475,7 @@ impl Player {
             self.lib_progress = None;
             // 2.6.1: the quality check's results (and the lyrics window) take the names edited here
             self.scanner.library_tags(&tracks);
-            self.lib = LibView::new(tracks);
+            self.lib = LibView::new(tracks).keeping(&mut self.lib);
             // covers stay unless an album's songs changed; then the grid covers not on disk yet
             self.covers.library_changed(&self.lib.albums);
             self.covers.prefetch(&self.lib.albums);
@@ -1610,7 +1641,8 @@ impl Player {
     /// one when shuffle is on); `name` is shown as "Playing from …".
     pub fn play_list(&mut self, list: Vec<String>, start: Option<&str>, name: &str) {
         // songs whose files are gone (in a playlist) are skipped
-        let list: Vec<String> = list.into_iter().filter(|p| self.lib.by_path.contains_key(p)).collect();
+        // (2.13: and songs of other computers seen on the Network page)
+        let list: Vec<String> = list.into_iter().filter(|p| self.lib.has(p)).collect();
         if list.is_empty() {
             return;
         }
@@ -1636,7 +1668,7 @@ impl Player {
             self.state.shuffle = "off".into();
             self.state_dirty = true;
         }
-        let first = list.iter().find(|p| self.lib.by_path.contains_key(*p)).cloned();
+        let first = list.iter().find(|p| self.lib.has(p)).cloned();
         if let Some(first) = first {
             self.play_list(list, Some(&first), name);
         }
@@ -1657,13 +1689,17 @@ impl Player {
             q.played(path); // 2.6 (1ar): No repeats within N songs
         }
         let song = song_of(self.lib.track(path));
+        self.engine.tell_track(self.lib.track(path).cloned()); // 2.13: a network player shows them
         let token = self.engine.play(path, 0.0, song);
         self.now = Some(NowPlaying { token, path: path.to_string(), active: true });
         self.message = None;
         self.update_next();
-        self.state.last_path = path.to_string();
-        self.state.last_position = 0.0;
-        self.state_dirty = true;
+        // 2.13 (item 10): a song of another computer is not the song to come back to
+        if !realhires::upnp::is_network_path(path) {
+            self.state.last_path = path.to_string();
+            self.state.last_position = 0.0;
+            self.state_dirty = true;
+        }
     }
 
     /// Play Next (`first`) / Add to Queue (2.1): the songs come after the current one (Play
@@ -1819,6 +1855,9 @@ impl Player {
     }
 
     pub fn toggle_like(&mut self, path: &str) {
+        if realhires::upnp::is_network_path(path) {
+            return; // 2.13 (item 10): a song of another computer is not this library's
+        }
         let liked = self.state.is_liked(path);
         self.state.set_liked(path, !liked);
         self.likes_gen += 1;
@@ -1847,6 +1886,9 @@ impl Player {
 
     fn remember_position(&mut self) {
         if let (Some(n), Some(pos)) = (&self.now, self.engine.position()) {
+            if realhires::upnp::is_network_path(&n.path) {
+                return;
+            }
             self.state.last_path = n.path.clone();
             self.state.last_position = if n.active { pos } else { 0.0 };
             self.state_dirty = true;
@@ -1885,8 +1927,10 @@ impl Player {
                     if want.as_deref() == Some(path.as_str()) {
                         self.now = Some(NowPlaying { token, path: path.clone(), active: true });
                         self.fail_streak = 0;
-                        self.state.last_path = path;
-                        self.state_dirty = true;
+                        if !realhires::upnp::is_network_path(&path) {
+                            self.state.last_path = path;
+                            self.state_dirty = true;
+                        }
                         self.update_next();
                     } else if let Some(p) = want {
                         self.play_path(&p);
@@ -2611,7 +2655,13 @@ impl Player {
     /// Follow what is heard, and log a song to the play history when it stops
     /// being the current one.
     fn track_listening(&mut self) {
-        let cur = self.now.as_ref().filter(|n| n.active).map(|n| (n.token, n.path.clone()));
+        // 2.13 (item 10): songs of other computers are kept out of this library's history
+        // (and so are not scrobbled)
+        let cur = self
+            .now
+            .as_ref()
+            .filter(|n| n.active && !realhires::upnp::is_network_path(&n.path))
+            .map(|n| (n.token, n.path.clone()));
         let pos = self.engine.position().unwrap_or(0.0);
         let same = match (&self.listening, &cur) {
             (Some(l), Some((token, _))) => l.token == *token,
@@ -2743,6 +2793,9 @@ impl Player {
     }
 
     pub fn toggle_dislike(&mut self, path: &str) {
+        if realhires::upnp::is_network_path(path) {
+            return;
+        }
         let d = self.state.is_disliked(path);
         self.state.set_disliked(path, !d);
         self.likes_gen += 1;
@@ -3173,6 +3226,8 @@ impl Player {
         self.monthly_tick(); // 2.10: the month's For You playlist
         self.apply_settings_due(&ctx);
         self.theme_tick(); // 2.12: the theme used before the one in use
+        self.net_tick(); // 2.13 (item 10): sharing the library, the Network page's answers
+        self.play_on_tick(); // 2.13 (batch 2): the network players found, one given up
         if let Some(at) = self.search_due {
             if Instant::now() >= at {
                 self.search_due = None;
@@ -3333,6 +3388,8 @@ impl Player {
         self.dsp_tick();
         self.addons_tick();
         self.scrobble_tick();
+        self.net_tick();
+        self.play_on_tick();
         if self.state_dirty && self.state_saved.elapsed() > Duration::from_secs(10) {
             self.save_state();
         }
@@ -3439,7 +3496,7 @@ impl Player {
             // (2.5: the LCD gets narrower in a 1024-pixel window instead of running under the
             // buttons at its right, where its quality badge could not be seen or hovered)
             // (2.11: room for the full-screen button too; the LCD may be 180 wide then)
-            let right_w = 368.0;
+            let right_w = 400.0;
             let lcd_w = (ui.available_width() - right_w - 16.0).clamp(180.0, 720.0);
             let gap = ((ui.available_width() - right_w - lcd_w) / 2.0).max(8.0);
             ui.add_space(gap);
@@ -3453,6 +3510,8 @@ impl Player {
                     self.toggle_full_screen();
                 }
                 self.volume_controls(ui, 96.0);
+                // 2.13 (item 10, batch 2): play on a network player
+                self.play_on_button(ui, pal, 28.0);
                 ui.add_space(6.0);
                 let eq = icons::button(ui, Icon::Equalizer, 28.0, self.state.eq.enabled, true, tr!("Equalizer (right-click: DSP Manager)"));
                 if eq.clicked() {
@@ -3692,6 +3751,13 @@ impl Player {
             Page::Mood(_, label) => return i18n::tr(label).to_string(), // 2.4
             Page::GenrePlays(genre) => return tr_name(genre).to_string(), // 2.6.2 (1bf)
             Page::Mix(id) => return i18n::tr(crate::foryou::mix_name(id)).to_string(), // 2.5
+            Page::Network(key) => {
+                if let Some((_, _, title)) = crate::netpage::parse_key(key) {
+                    if !title.is_empty() {
+                        return title.to_string();
+                    }
+                }
+            }
             Page::Folders(folder) => {
                 // with one library folder, Folders shows that folder (as Python's page does)
                 let roots: Vec<String> = self.scanner.cfg.library_folders.iter().map(|f| realhires::paths::abspath(f)).collect();
@@ -7127,7 +7193,7 @@ pub(crate) mod tests {
         assert_eq!(
             pages,
             [
-                Page::AllSongs, Page::Folders(None), Page::Albums, Page::Artists, Page::AlbumArtists, Page::Genres,
+                Page::AllSongs, Page::Folders(None), Page::Network(String::new()), Page::Albums, Page::Artists, Page::AlbumArtists, Page::Genres,
                 Page::SongMap, Page::Years, Page::Composers, Page::Moods, Page::Playlists, Page::ForYou, Page::Liked,
                 Page::Disliked, Page::RecentlyPlayed, Page::Recent, Page::Stats,
             ]
@@ -7144,7 +7210,7 @@ pub(crate) mod tests {
         assert_eq!(p.scanner.cfg.library_layout, "List");
         assert_eq!(realhires::settings::load(None).library_layout, "List", "saved at once");
         let t = placed_texts(&ctx, &mut p);
-        let names = ["All Songs", "Folders", "Albums", "Artists", "Album Artists", "Genres", "Song Map", "Years", "Composers", "Moods", "Playlists", "For You", "Liked Songs", "Disliked Songs", "Recently Played", "Recently Added", "Your Stats"];
+        let names = ["All Songs", "Folders", "Network", "Albums", "Artists", "Album Artists", "Genres", "Song Map", "Years", "Composers", "Moods", "Playlists", "For You", "Liked Songs", "Disliked Songs", "Recently Played", "Recently Added", "Your Stats"];
         // the row (the page's first such text: "Recently Added" is also the albums' heading under the list)
         let rows: Vec<egui::Pos2> = names
             .iter()
@@ -7788,7 +7854,8 @@ pub(crate) mod tests {
 
         // the start page and the sidebar
         let t = texts(&ctx, &mut p);
-        has(&t, &["ライブラリ", "すべての曲", "お気に入りの曲", "新規プレイリスト…", "履歴", "あなたの統計", "設定", "3曲", "アルバム2枚"], "Library");
+        // (2.13: with Network the sidebar's History heading is below its view at 840 px)
+        has(&t, &["ライブラリ", "すべての曲", "ネットワーク", "お気に入りの曲", "新規プレイリスト…", "あなたの統計", "設定", "3曲", "アルバム2枚"], "Library");
         for english in ["All Songs", "Recently Played", "Liked Songs", "Settings", "3 songs"] {
             assert!(!t.contains(english), "English {english:?} on the Library page:\n{t}");
         }
@@ -8353,9 +8420,9 @@ pub(crate) mod tests {
         run_until(&ctx, &mut p, "the library index", |p| p.lib.tracks.len() == 3 && p.lib_rx.is_none());
         assert_eq!(p.tab_names(), vec!["Hi-Res".to_string()]);
         assert_eq!(p.tab_problems, vec![("notes.json".to_string(), "This file is not a tab of Universal Music Player.".to_string())]);
-        // the Library page lists the tab after its seventeen entries (2.9: Song Map), the sidebar under "Tabs"
+        // the Library page lists the tab after its eighteen entries (2.9: Song Map, 2.13: Network), the sidebar under "Tabs"
         let entries = p.library_entries();
-        assert_eq!(entries.len(), 18);
+        assert_eq!(entries.len(), 19);
         let last = entries.last().unwrap();
         assert_eq!((last.name.as_str(), last.count.as_str(), &last.page), ("Hi-Res", "1 song", &Page::Tab("Hi-Res".into())));
         let shown = texts(&ctx, &mut p);

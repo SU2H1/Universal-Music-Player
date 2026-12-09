@@ -106,6 +106,7 @@ pub fn page_entry(page: &Page) -> Option<String> {
         Page::Tab(name) => return Some(format!("{}{name}", layout::TAB_PREFIX)),
         Page::Moods | Page::Mood(..) => "moods",
         Page::SongMap => "songmap", // 2.9 (item 11)
+        Page::Network(_) => "network", // 2.13 (item 10)
         Page::ForYou | Page::Mix(_) => "foryou",
         Page::Quality => "quality",
         Page::Search | Page::NowPlaying | Page::Settings => return None,
@@ -127,6 +128,7 @@ pub fn entry_page(key: &str) -> Option<Page> {
         "composers" => Page::Composers,
         "moods" => Page::Moods,
         "songmap" => Page::SongMap,
+        "network" => Page::Network(String::new()),
         "playlists" => Page::Playlists,
         "foryou" => Page::ForYou,
         "liked" => Page::Liked,
@@ -162,6 +164,7 @@ pub fn entry_icon(key: &str) -> Icon {
         "composers" => Icon::Composer,
         "moods" => Icon::Mood,
         "songmap" => Icon::Map,
+        "network" => Icon::Network,
         "playlists" | "new_playlist" => Icon::Playlist,
         "foryou" => Icon::Sparkle,
         "liked" => Icon::Heart,
@@ -452,8 +455,8 @@ impl Player {
             "new_tab" => self.new_tab(),
             k => {
                 if let Some(page) = entry_page(k) {
-                    // the library's own pages start a new way back
-                    if k == "library" || layout::SIDEBAR[1..12].iter().any(|(x, _)| *x == k) {
+                    // the library's own pages (the sidebar's entries before Playlists) start a new way back
+                    if k == "library" || layout::SIDEBAR.iter().take_while(|(x, _)| *x != "head:playlists").any(|(x, _)| *x == k) {
                         self.back.clear();
                     }
                     self.go(page);
@@ -970,7 +973,7 @@ mod tests {
         assert_eq!(&keys[..3], &["library", "songs", "folders"]);
         assert!(keys.contains(&"playlist:18c0a".to_string()) && keys.contains(&"tab:Hi-Res".to_string()));
         assert_eq!(&keys[keys.len() - 2..], &["settings", "quality"], "the foot, drawn bottom up");
-        assert_eq!(p.library_entries().len(), 18); // 17 entries (2.9: Song Map) and the tab
+        assert_eq!(p.library_entries().len(), 19); // 18 entries (2.9: Song Map, 2.13: Network) and the tab
 
         // ---- a right click on the sidebar: Customize Layout…
         let albums = sidebar_row(&p, "albums");
@@ -997,15 +1000,16 @@ mod tests {
         click(&ctx, &mut p, b.center());
         assert!(sidebar_keys(&p).contains(&"library".to_string()) && saved().sidebar_hidden == ["moods"]);
 
-        // ---- Up: the selected entry one place up
-        let r = list_row(&p, Part::Sidebar, "liked");
+        // ---- Up: the selected entry one place up (2.13: Composers, since Network pushed
+        // Liked Songs below the list's view)
+        let r = list_row(&p, Part::Sidebar, "composers");
         click(&ctx, &mut p, pos2(r.center().x + 40.0, r.center().y));
-        assert_eq!(p.layout_ui.win.as_ref().unwrap().selected.get("sidebar").map(String::as_str), Some("liked"));
+        assert_eq!(p.layout_ui.win.as_ref().unwrap().selected.get("sidebar").map(String::as_str), Some("composers"));
         let up = p.layout_ui.win.as_ref().unwrap().buttons["sidebar-up"];
         click(&ctx, &mut p, up.center());
         let keys = sidebar_keys(&p);
         let at = |k: &str| keys.iter().position(|x| x == k).unwrap();
-        assert!(at("liked") + 1 == at("foryou"), "{keys:?}");
+        assert!(at("composers") + 1 == at("years"), "{keys:?}");
 
         // ---- a drag: Albums to the top of the list
         let from = list_row(&p, Part::Sidebar, "albums");
@@ -1019,13 +1023,13 @@ mod tests {
         click(&ctx, &mut p, b.center());
         let r = list_row(&p, Part::Library, "liked");
         click(&ctx, &mut p, pos2(r.center().x + 40.0, r.center().y));
-        for _ in 0..12 {
+        for _ in 0..13 {
             let up = p.layout_ui.win.as_ref().unwrap().buttons["library-up"];
             click(&ctx, &mut p, up.center());
         }
         let entries = p.library_entries();
         assert_eq!(entries[0].page, Page::Liked);
-        assert!(!entries.iter().any(|e| e.page == Page::Folders(None)) && entries.len() == 17);
+        assert!(!entries.iter().any(|e| e.page == Page::Folders(None)) && entries.len() == 18);
 
         // ---- the sidebar on the right, from its menu
         let combo = p.layout_ui.win.as_ref().unwrap().combos["sidebar_side"];

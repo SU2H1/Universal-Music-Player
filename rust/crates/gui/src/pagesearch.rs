@@ -58,7 +58,7 @@ pub fn has_box(page: &Page) -> bool {
             | Page::Mood(..)
             | Page::ForYou
             | Page::Mix(_)
-    )
+    ) || matches!(page, Page::Network(key) if !key.is_empty()) // 2.13 (item 10): a folder of another computer
 }
 
 /// "12 of 340 songs", "3 of 40 albums"…: what a page's header says while its box narrows it.

@@ -962,10 +962,18 @@ enum Decoded {
 /// or the sound output said), logged with that whole output; returns (sentence, the time
 /// of the log entry or "").  Called outside the buffer's lock (it writes a file).
 fn failure(path: &str, output: &str, stage: &str) -> (String, String) {
-    let exists = std::path::Path::new(path).is_file();
+    // 2.13 (item 10): a song of another computer is not a file here
+    let network = realhires::upnp::is_network_path(path);
+    let exists = network || std::path::Path::new(path).is_file();
     let kind = playerror::classify(output, exists, stage);
-    let entry = realhires::applog::log_entry(realhires::applog::ERROR, "playback", &playerror::log_text(path, kind, output, stage));
-    (playerror::sentence(kind).to_string(), entry)
+    let mut text = playerror::log_text(path, kind, output, stage);
+    let mut sentence = playerror::sentence(kind);
+    if network && stage != playerror::STAGE_DEVICE && playerror::is_network_failure(kind) {
+        text = text.replacen(sentence, playerror::NETWORK_SENTENCE, 1);
+        sentence = playerror::NETWORK_SENTENCE;
+    }
+    let entry = realhires::applog::log_entry(realhires::applog::ERROR, "playback", &text);
+    (sentence.to_string(), entry)
 }
 
 /// Run FFmpeg for `job` from `start` seconds, dropping the first `skip`
@@ -1376,6 +1384,10 @@ pub struct Engine {
     /// on, and when `follow_default()` last checked it (None: not playing on the default)
     #[cfg(windows)]
     default_id: Option<(String, Instant)>,
+    /// 2.13 (item 10, batch 2): the network player the songs play on instead of this
+    /// computer (`playon::Remote`; None: here), and the song's tags for its next load
+    remote: Option<crate::playon::Remote>,
+    remote_track: Option<realhires::musiclib::Track>,
 }
 
 fn null_backend() -> bool {
@@ -1536,6 +1548,36 @@ impl Engine {
             addon_key: None,
             #[cfg(windows)]
             default_id: None,
+            remote: None,
+            remote_track: None,
+        }
+    }
+
+    /// 2.13 (item 10, batch 2): plays on a network player from now on (None: on this
+    /// computer again).  The song playing is stopped; the player starts it again where it was.
+    pub fn set_remote(&mut self, remote: Option<crate::playon::Remote>) {
+        if let Some(r) = &self.remote {
+            r.stop();
+        }
+        self.stop();
+        self.remote = remote;
+        self.remote_track = None;
+        if let Some(r) = &self.remote {
+            if !(self.bit_perfect && self.gain() >= 1.0) {
+                r.set_volume(realhires::netplay::volume_percent(self.gain()));
+            }
+        }
+    }
+
+    /// The network player the songs play on (None: this computer).
+    pub fn remote(&self) -> Option<&crate::playon::Remote> {
+        self.remote.as_ref()
+    }
+
+    /// The tags of the song `play()` or `cue()` gets next, which a network player shows.
+    pub fn tell_track(&mut self, track: Option<realhires::musiclib::Track>) {
+        if self.remote.is_some() {
+            self.remote_track = track;
         }
     }
 
@@ -1600,6 +1642,12 @@ impl Engine {
 
     pub fn set_gain(&self, gain: f32) {
         self.shared.gain_bits.store(gain.max(0.0).to_bits(), Ordering::Relaxed);
+        // 2.13: a network player's own volume (bit-perfect: left as it is, as an amplifier's)
+        if let Some(r) = &self.remote {
+            if !(self.bit_perfect && gain >= 1.0) {
+                r.set_volume(realhires::netplay::volume_percent(gain));
+            }
+        }
     }
 
     /// The gain the samples get (exactly 1, or 0 when muted, with bit-perfect playback).
@@ -1742,7 +1790,7 @@ impl Engine {
 
     /// Whether a restart for a change of the DSP chain waits for `poll()`.
     pub fn restart_pending(&self) -> bool {
-        self.restart_due.is_some()
+        self.restart_due.is_some() && self.remote.is_none()
     }
 
     pub fn set_gapless(&self, on: bool) {
@@ -1799,6 +1847,9 @@ impl Engine {
     /// the song restarts at its position when its level changes, otherwise only the row's
     /// text follows.  The player calls this every frame.
     pub fn poll(&mut self) {
+        if self.remote.is_some() {
+            return; // 2.13: the network player's thread does the work
+        }
         #[cfg(windows)]
         self.follow_default();
         // 2.5: a change of the DSP chain (or of the equalizer while FFmpeg runs it) is heard at once
@@ -2004,6 +2055,14 @@ impl Engine {
     }
 
     pub fn info(&self) -> Option<OutputInfo> {
+        if let Some(r) = &self.remote {
+            return Some(OutputInfo {
+                device: tr!("{player} (network player)", player = r.player.name).to_string(),
+                bit_perfect: tr!("No: the songs play on a network player").to_string(),
+                path: r.now().map(|n| n.1).unwrap_or_default(),
+                ..Default::default()
+            });
+        }
         let mut info = self.output.info()?.clone();
         let seg = self.live_segment();
         if let Some(seg) = &seg {
@@ -2070,6 +2129,12 @@ impl Engine {
     }
 
     fn start(&mut self, path: &str, start: f64, song: Song, token: Option<u64>, paused: bool) -> u64 {
+        if let Some(r) = &self.remote {
+            // 2.13: the network player fetches and plays it
+            let token = token.unwrap_or_else(|| self.shared.new_id());
+            r.load(token, path, self.remote_track.take(), start, paused);
+            return token;
+        }
         let song = if song.rate == 0 || song.channels == 0 {
             let probed = song_of_file(path);
             if probed.rate > 0 {
@@ -2514,14 +2579,23 @@ impl Engine {
     }
 
     pub fn pause(&self) {
+        if let Some(r) = &self.remote {
+            return r.pause();
+        }
         self.shared.paused.store(true, Ordering::Relaxed);
     }
 
     pub fn resume(&self) {
+        if let Some(r) = &self.remote {
+            return r.resume();
+        }
         self.shared.paused.store(false, Ordering::Relaxed);
     }
 
     pub fn is_paused(&self) -> bool {
+        if let Some(r) = &self.remote {
+            return r.is_paused();
+        }
         self.shared.paused.load(Ordering::Relaxed)
     }
 
@@ -2531,6 +2605,9 @@ impl Engine {
     }
 
     pub fn seek(&mut self, seconds: f64) {
+        if let Some(r) = &self.remote {
+            return r.seek(seconds);
+        }
         if let Some(cur) = self.heard_segment().or_else(|| self.current.clone()) {
             let paused = self.is_paused();
             self.start(&cur.path, seconds.max(0.0), cur.song, Some(cur.token), paused);
@@ -2538,6 +2615,9 @@ impl Engine {
     }
 
     pub fn stop(&mut self) {
+        if let Some(r) = &self.remote {
+            r.stop();
+        }
         let mut buf = self.shared.buf.lock().unwrap();
         buf.gen += 1;
         buf.items.clear();
@@ -2560,11 +2640,17 @@ impl Engine {
 
     /// The token and path of the song being heard (or about to be).
     pub fn now(&self) -> Option<(u64, String)> {
+        if let Some(r) = &self.remote {
+            return r.now();
+        }
         self.heard_segment().or_else(|| self.current.clone()).map(|s| (s.token, s.path))
     }
 
     /// Seconds into the song being heard.
     pub fn position(&self) -> Option<f64> {
+        if let Some(r) = &self.remote {
+            return r.position();
+        }
         match self.heard_segment() {
             Some(s) if s.rate > 0 => {
                 Some(s.start + self.shared.heard_frames.load(Ordering::Relaxed) as f64 / s.rate as f64)
@@ -2574,7 +2660,11 @@ impl Engine {
     }
 
     pub fn take_events(&self) -> Vec<Event> {
-        std::mem::take(&mut *self.shared.events.lock().unwrap())
+        let mut events = std::mem::take(&mut *self.shared.events.lock().unwrap());
+        if let Some(r) = &self.remote {
+            events.extend(r.take_events());
+        }
+        events
     }
 
     /// Whether `frames` frames are buffered, or the decoder has reached the end.

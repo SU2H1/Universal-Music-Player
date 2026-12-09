@@ -30,3 +30,7 @@ libloading = "0.8.9"
 ump-addon = { path = "../addon-api" }
 # 2.7 (item 6, third batch): SHA-256 of downloaded add-ons (ring is already here through rustls)
 ring = { version = "0.17.14", default-features = false }
+# 2.13 (item 10): music on the local network. roxmltree reads the UPnP documents (MIT/Apache, already in
+# the lock file through fontique); socket2 opens the SSDP port shared with other programs (SO_REUSEADDR)
+roxmltree = "0.21"
+socket2 = { version = "0.6", features = ["all"] }

@@ -414,11 +414,13 @@ impl Player {
         let year = self.year_stats();
         let foryou = self.foryou_library_entry();
         let songmap = self.songmap_library_entry();
+        let network = self.network_library_entry();
         let l = &self.lib;
         let entry = |icon, name: &str, count: String, page| LibraryEntry { icon, name: name.to_string(), count, page };
         let mut out = vec![
             entry(Icon::Note, tr!("All Songs"), songs(l.tracks.len()), Page::AllSongs),
             entry(Icon::Folder, tr!("Folders"), count(self.scanner.cfg.library_folders.len(), n_!("1 folder"), n_!("{n} folders")), Page::Folders(None)),
+            network, // 2.13 (item 10)
             entry(Icon::Albums, tr!("Albums"), albums(l.albums.len()), Page::Albums),
             entry(Icon::Person, tr!("Artists"), artists(l.artists.len()), Page::Artists),
             entry(Icon::People, tr!("Album Artists"), count(l.album_artists.len(), n_!("1 album artist"), n_!("{n} album artists")), Page::AlbumArtists),
@@ -745,7 +747,7 @@ impl Player {
     /// The folder rows (path, name, songs) the page's search box keeps, by name, and while
     /// it narrows the page the header's count: "2 of 5 folders" and, with `songs` (kept,
     /// all), the songs' count after it.
-    fn filter_folder_rows(
+    pub(crate) fn filter_folder_rows(
         &mut self,
         id: &str,
         rows: Vec<(String, String, usize)>,

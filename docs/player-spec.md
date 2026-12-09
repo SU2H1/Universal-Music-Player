@@ -3094,3 +3094,33 @@ counts the play history and scrobbles, answers the add-ons and the Windows taskb
 Settled while building: under the cover of a song without lyrics Now Playing writes only "Looking for lyrics…" while
 they are looked up, and nothing once LRCLIB had none; the lyrics half, which the Lyrics button opens, still says so
 above Get lyrics, and so does the Lyrics tab of Properties.
+
+## 2.13 (asked for on 2026-12-09, while 2.12.0 was being released)
+
+### Music on the local network (issue #13 item 10)
+
+"is it possbile for me to have the song on my windows pc but able to play on mac if we are on the same network?" and
+"okay, start working on it for now" (2026-12-09), for issue #13 item 10: share the library with other devices, play on
+network audio players, and control another copy of the player (as foobar2000 does), with UPnP / DLNA plus a paired
+remote of our own, and no Chromecast or AirPlay. Built in three batches released together as 2.13.0: sharing the
+library and playing another computer's, then network audio players, then the paired remote.
+
+Settled while building (batch 1): Settings → Network → **Share my library on the local network** (off by default)
+makes the app a UPnP / DLNA media server named "<computer> (Universal Music Player)", or **Name other devices show**;
+other copies of the app and DLNA players find it by themselves, and Settings → Network shows the address to type where
+the network blocks that. The **Network** entry (Library page and sidebar, after Folders) lists the music found on the
+network, with **Look Again** and **Add a computer by its address** (remembered; **Forget** removes one that does not
+answer). A copy of this app offers All Songs, Albums, Artists, Genres and Playlists, another server its own folders,
+each a song list with Play, Shuffle and the search box. Its songs play here with the equalizer, the DSP chain and
+gapless playback and can be sought; they are fetched while they play and never copied, added to the library, liked,
+disliked, counted in the history or scrobbled, and their menu has Play Next and Add to Queue. Only local addresses are
+answered and asked, songs are offered by a code instead of their paths, and nothing is changed on either computer.
+
+Settled while building (batch 2): the **Play On** button in the playback bar (beside the volume, and in the
+full-screen player) lists This Computer and the network players found (UPnP / DLNA MediaRenderer devices: network
+speakers, AV receivers, TVs, streamers), with Look Again. A player chosen plays the song from where it was, and the
+queue goes on there: play, pause, seeking, Next, Previous and the volume control it, and the LCD follows its
+position. It fetches the songs from a server the app opens only for them (by a code, nothing to browse); a format it
+does not take is turned into FLAC, WAV or MP3 first. The equalizer, the DSP chain and ReplayGain are not applied
+there, and songs are not gapless. This Computer brings the music back; a player that stops answering is given up with
+a sentence. The choice lasts while the app runs.

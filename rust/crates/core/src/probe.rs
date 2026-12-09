@@ -136,8 +136,19 @@ pub fn tool(name: &str) -> PathBuf {
 
 /// A command for an external program, without a console window on Windows.
 pub fn command(program: impl AsRef<std::ffi::OsStr>) -> Command {
+    let is_ffmpeg = Path::new(program.as_ref())
+        .file_stem()
+        .map(|s| s.to_string_lossy().to_ascii_lowercase())
+        .is_some_and(|s| s == "ffmpeg" || s == "ffprobe");
     #[allow(unused_mut)]
     let mut cmd = Command::new(program);
+    if is_ffmpeg {
+        // 2.13 (item 10): FFmpeg reads songs of other computers on the local network by their
+        // http:// address; a proxy of the system's environment must not get those requests
+        for v in ["http_proxy", "HTTP_PROXY", "all_proxy", "ALL_PROXY"] {
+            cmd.env_remove(v);
+        }
+    }
     #[cfg(windows)]
     {
         use std::os::windows::process::CommandExt;
