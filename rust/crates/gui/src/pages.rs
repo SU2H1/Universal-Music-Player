@@ -2681,6 +2681,8 @@ impl Player {
                         ui.add_space(14.0);
                         ui.label(RichText::new(tr!("Themes")).font(look::title(15.0)).color(pal.text));
                         ui.add_space(4.0);
+                        self.theme_switcher(ui, pal); // 2.12: every theme to click, the default, the previous one
+                        ui.add_space(10.0);
                         self.theme_editor(ui, pal);
                     }
                     ui.add_space(16.0);

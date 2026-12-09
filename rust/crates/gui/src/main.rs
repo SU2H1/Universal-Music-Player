@@ -104,10 +104,13 @@ mod qcdetails26;
 #[cfg(test)]
 mod othernames26;
 #[cfg(test)]
+mod choose212;
+#[cfg(test)]
 mod jobs26;
 mod style;
 #[cfg(test)]
 mod themes211;
+mod themeswitch;
 mod tabs;
 mod tagtools;
 mod taskbar;

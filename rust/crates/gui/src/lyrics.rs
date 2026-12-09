@@ -108,11 +108,15 @@ pub struct LyricsWindow {
     /// they were looked up as (a pick is saved with it)
     pub names: HashMap<String, LookupNames>,
     pub candidates: HashMap<String, Vec<Lyrics>>,
+    /// 2.12 (Choose Lyrics): the songs whose `candidates` are all of LRCLIB's lyrics for
+    /// them, listed for the user to choose from; a pick replaces the song's lyrics
+    pub choosing: HashSet<String>,
     tracks: HashMap<String, Track>,
     /// the songs of the run under way (all to do, or the one looked up with other names)
     run_len: usize,
-    /// where Search again and each "Use these lyrics" were drawn (tests)
+    /// where Search again, Show all results (2.12) and each "Use these lyrics" were drawn (tests)
     pub search_again: Option<egui::Rect>,
+    pub show_all: Option<egui::Rect>,
     pub picks: Vec<egui::Rect>,
     /// 2.6 (1s): closed while it downloads, the window is hidden and goes on; the row at
     /// the bottom left of the sidebar shows its progress, stops it, and shows it again.
@@ -167,9 +171,11 @@ impl LyricsWindow {
             log_link: None,
             names: HashMap::new(),
             candidates: HashMap::new(),
+            choosing: HashSet::new(),
             tracks: HashMap::new(),
             run_len: 0,
             search_again: None,
+            show_all: None,
             picks: vec![],
             hidden: false,
             ended: None,
@@ -303,11 +309,15 @@ impl LyricsWindow {
 
     /// Search again (2.6, 1ak): the song looked up with the names typed instead of its tags,
     /// through the app's one LRCLIB worker; the names are never written into the song.
-    pub fn start_named(&mut self, app: &mut App, path: &str) {
-        let Some(names) = self.names.get(path).cloned() else { return };
+    /// 2.12: with `choose` (Show all results, Choose Lyrics…) every lyrics LRCLIB has for
+    /// them is listed to pick from, also when one matches, and nothing is saved meanwhile.
+    pub fn start_named(&mut self, app: &mut App, path: &str, choose: bool) {
+        let Some(mut names) = self.names.get(path).cloned() else { return };
         if self.running || names.title.trim().is_empty() || names.artist.trim().is_empty() {
             return;
         }
+        names.choose = choose;
+        self.choosing.remove(path);
         let cfg = self.cfg(&app.cfg);
         self.running = true;
         self.stop = Arc::new(AtomicBool::new(false));
@@ -326,9 +336,23 @@ impl LyricsWindow {
         app.lyrics_queue.submit_named(path.to_string(), names, cfg, results, self.stop.clone(), post);
     }
 
+    /// Choose Lyrics… (2.12): the song selected and all of LRCLIB's lyrics for its names (from
+    /// its tags) listed at once, whatever lyrics it has, for the user to pick from.
+    pub fn choose(&mut self, app: &mut App, path: &str) {
+        self.selected = Some(path.to_string());
+        self.scroll_to = Some(path.to_string());
+        self.names_of(app, path);
+        self.start_named(app, path, true);
+    }
+
     /// A search result picked for a song (2.6, 1ak): saved as lyrics found are, no request.
+    /// 2.12: one chosen from all of LRCLIB's lyrics replaces the song's lyrics (its .lrc,
+    /// .txt or the lyrics inside it, per Settings → Lyrics); no lyrics file is deleted.
     fn pick(&mut self, app: &mut App, path: &str, lyr: &Lyrics) {
-        let cfg = self.cfg(&app.cfg);
+        let mut cfg = self.cfg(&app.cfg);
+        if self.choosing.remove(path) {
+            cfg.lyrics_existing = EXISTING_CHOICES[2].to_string();
+        }
         let o = save_lyrics(path, lyr, &cfg, self.tracks.get(path).cloned(), false);
         if o.saved() {
             app.lyrics_saved(path);
@@ -357,7 +381,7 @@ impl LyricsWindow {
             Some(r) if !r.tags.is_empty() => track_from_tags(path, &r.tags, r.duration).ok(),
             _ => read_track(path, app.results.get(path)).ok().and_then(Result::ok),
         });
-        let n = track.map(|t| LookupNames { title: t.title, artist: t.artist, album: t.album }).unwrap_or_default();
+        let n = track.map(|t| LookupNames { title: t.title, artist: t.artist, album: t.album, choose: false }).unwrap_or_default();
         self.names.insert(path.to_string(), n.clone());
         n
     }
@@ -389,8 +413,12 @@ impl LyricsWindow {
         }
         if o.candidates.is_empty() {
             self.candidates.remove(&o.path);
+            self.choosing.remove(&o.path);
         } else {
             self.candidates.insert(o.path.clone(), o.candidates.clone());
+            if o.how == "choose" {
+                self.choosing.insert(o.path.clone());
+            }
         }
         if let Some(r) = self.rows.iter_mut().find(|r| r.path == o.path) {
             if let Some(t) = &o.track {
@@ -423,6 +451,12 @@ impl LyricsWindow {
         self.status = if stopped { tr!("Stopped. {summary}", summary = cap) } else { cap };
         let n = self.run_len;
         let saved = self.outcomes.iter().filter(|o| o.saved()).count();
+        if !stopped && n == 1 && self.outcomes.iter().any(|o| o.how == "choose") {
+            // 2.12: all of LRCLIB's lyrics listed, none saved yet
+            self.status = tr!("Pick the lyrics to use from LRCLIB's results below.").into();
+            self.head = tr!("Choose lyrics").into();
+            return;
+        }
         self.head = if n == 1 {
             tr!("Lyrics saved for {saved} of 1 song", saved = saved)
         } else {
@@ -672,6 +706,7 @@ impl LyricsWindow {
     fn other_names(&mut self, ui: &mut egui::Ui, app: &mut App, pal: &Palette, path: &str) {
         let mut names = self.names_of(app, path);
         let mut go = false;
+        let mut all = false;
         let mut picked: Option<Lyrics> = None;
         egui::Frame::new().fill(pal.lcd).corner_radius(10).inner_margin(egui::Margin::same(10)).show(ui, |ui| {
             ui.set_width(ui.available_width());
@@ -691,6 +726,11 @@ impl LyricsWindow {
                 let b = flat_button(ui, tr!("Search again"), can);
                 self.search_again = Some(b.rect);
                 go = can && (go || b.clicked());
+                // 2.12: every lyrics LRCLIB has for these names, to choose from
+                let b = flat_button(ui, tr!("Show all results"), can)
+                    .on_hover_text(tr!("Lists every lyrics LRCLIB has for these names, also when one matches, so you can choose which the song uses."));
+                self.show_all = Some(b.rect);
+                all = can && b.clicked();
             });
             ui.add(
                 egui::Label::new(secondary(
@@ -702,7 +742,15 @@ impl LyricsWindow {
             let found = self.candidates.get(path).cloned().unwrap_or_default();
             if !found.is_empty() {
                 ui.add_space(4.0);
-                ui.label(RichText::new(tr!("LRCLIB's search results:")).color(pal.text));
+                let choosing = self.choosing.contains(path);
+                ui.label(
+                    RichText::new(if choosing {
+                        tr!("All of LRCLIB's lyrics for these names; the ones you pick replace the song's lyrics:")
+                    } else {
+                        tr!("LRCLIB's search results:")
+                    })
+                    .color(pal.text),
+                );
                 egui::ScrollArea::vertical().max_height(120.0).id_salt("lyrics-candidates").show(ui, |ui| {
                     for (i, c) in found.iter().enumerate() {
                         ui.horizontal(|ui| {
@@ -719,7 +767,9 @@ impl LyricsWindow {
                                 tr!("Instrumental")
                             };
                             let length = c.duration.map(|d| format!("{}:{:02}", (d.round() as i64) / 60, (d.round() as i64) % 60)).unwrap_or_default();
-                            let parts: Vec<String> = [format!("{} — {}", c.title, c.artist), c.album.clone(), length, kind.to_string()]
+                            // 2.12: LRCLIB's answer for exactly these names and the song's length
+                            let exact = if choosing && c.how == "exact" { tr!("Exact match").to_string() } else { String::new() };
+                            let parts: Vec<String> = [format!("{} — {}", c.title, c.artist), c.album.clone(), length, kind.to_string(), exact]
                                 .into_iter()
                                 .filter(|p| !p.is_empty())
                                 .collect();
@@ -731,8 +781,8 @@ impl LyricsWindow {
             }
         });
         self.names.insert(path.to_string(), names);
-        if go {
-            self.start_named(app, path);
+        if go || all {
+            self.start_named(app, path, all);
         }
         if let Some(c) = picked {
             self.pick(app, path, &c);

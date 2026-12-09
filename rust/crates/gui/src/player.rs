@@ -955,6 +955,11 @@ pub struct Player {
     /// the themes of the files in the themes folder (read again every 2 s on the Settings page)
     pub file_themes: Vec<realhires::themes::FileTheme>,
     pub file_themes_read: Instant,
+    /// 2.12 (`themeswitch.rs`): the theme seen in use last frame (a change keeps the one
+    /// before as the previous theme), and where the theme tiles and their buttons were drawn
+    pub theme_seen: String,
+    pub theme_tiles: Vec<(String, egui::Rect)>,
+    pub theme_buttons: Vec<(&'static str, egui::Rect)>,
     themes_gen: u64,
     /// the Edit Info window (one at a time)
     pub edit_info: Option<crate::editinfo::EditInfo>,
@@ -1247,6 +1252,9 @@ impl Player {
             custom_themes: realhires::themes::load_custom(None),
             file_themes: vec![],
             file_themes_read: Instant::now(),
+            theme_seen: String::new(),
+            theme_tiles: vec![],
+            theme_buttons: vec![],
             themes_gen: 0,
             edit_info: None,
             tagtools: None,
@@ -2321,6 +2329,12 @@ impl Player {
         self.scanner.download_lyrics_now(paths);
     }
 
+    /// Choose Lyrics… on the Lyrics tab of a song's Properties (2.12): every lyrics LRCLIB
+    /// has for the song, listed in the lyrics window to pick the ones it uses.
+    pub fn choose_lyrics(&mut self, path: &str) {
+        self.scanner.choose_lyrics(path);
+    }
+
     /// Mark as Instrumental in a song's menu (2.6, 1m): LRCGET's mark `[au: instrumental]`
     /// saved as lyrics are (an .lrc next to the song, or inside it, per Settings → Lyrics),
     /// so Now Playing keeps its centred cover and no lookup asks for its lyrics again.  A song
@@ -3160,6 +3174,7 @@ impl Player {
         self.scrobble_tick(); // 2.8 (item 18): one request of the listening services at a time
         self.monthly_tick(); // 2.10: the month's For You playlist
         self.apply_settings_due(&ctx);
+        self.theme_tick(); // 2.12: the theme used before the one in use
         if let Some(at) = self.search_due {
             if Instant::now() >= at {
                 self.search_due = None;

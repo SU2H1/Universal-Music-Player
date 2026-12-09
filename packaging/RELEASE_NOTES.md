@@ -1,8 +1,10 @@
-## What's new in 2.11.1
+## What's new in 2.12.0
 
-A bug fix. Your library, likes, playlists, pins, play history, themes, settings, saved results and your layout are kept.
+Your library, likes, playlists, pins, play history, themes, settings, saved results and your layout are kept.
 
-**No Get lyrics button while the lyrics are closed.** On Now Playing, a song without lyrics shows its cover in the middle with the lyrics side closed, and the **Get lyrics** button no longer appears under it then. While the song's lyrics are looked up it still says "Looking for lyrics…", and "No lyrics found" when there were none. **Get lyrics** is in the lyrics side that the **Lyrics** button opens, and in the song's menu.
+**Choose which lyrics a song uses.** LRCLIB often has several lyrics for one song, such as the studio and the live version, or synced and plain ones. Click **Choose Lyrics…** on the **Lyrics** tab of a song's **Properties** (or **Show all results** in the Download synced lyrics window) to see every one LRCLIB has for the song, the exact match first, each with its album, length and kind. Nothing changes until you pick one with **Use these lyrics**; the lyrics you pick then replace the song's lyrics.
+
+**Switch themes with one click.** **Settings → Appearance → Themes** now shows every theme as a tile in its own colours: the built-in ones (Mainstream, Ethical and Skin Head included), your own and the ones you imported. Click one to use it. **Use the Default Theme** goes back to Match the system, and **Back to …** goes back to the theme you used before, even after a restart.
 
 ## Download
 

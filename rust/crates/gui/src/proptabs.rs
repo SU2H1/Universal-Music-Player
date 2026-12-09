@@ -629,6 +629,10 @@ impl Player {
             if button(ui, &mut hits, n_!("Get lyrics…"), true) {
                 self.get_lyrics(vec![path.clone()]);
             }
+            // 2.12: pick which of LRCLIB's lyrics the song uses
+            if button(ui, &mut hits, n_!("Choose Lyrics…"), true) {
+                self.choose_lyrics(&path);
+            }
             if button(ui, &mut hits, n_!("Paste Lyrics…"), true) {
                 self.paste_lyrics(&path);
             }

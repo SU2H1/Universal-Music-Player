@@ -1566,6 +1566,19 @@ impl App {
         self.lyrics_win = Some(w);
     }
 
+    /// Choose Lyrics… (2.12): the lyrics window for this song, listing every lyrics LRCLIB has
+    /// for it to pick from.  A download under way is shown instead, as Get lyrics does.
+    pub fn choose_lyrics(&mut self, path: &str) {
+        if let Some(w) = self.lyrics_win.as_mut().filter(|w| w.running) {
+            w.hidden = false;
+            self.status = tr!("Lyrics are being downloaded already; wait for them or press Stop first.").into();
+            return;
+        }
+        let mut w = LyricsWindow::new(self, vec![path.to_string()]);
+        w.choose(self, path);
+        self.lyrics_win = Some(w);
+    }
+
     /// Ctrl/Cmd+L, the Get lyrics… button and the menus: the selected songs.
     pub fn lyrics_selected(&mut self) {
         let paths: Vec<String> = if self.view == View::Files {
