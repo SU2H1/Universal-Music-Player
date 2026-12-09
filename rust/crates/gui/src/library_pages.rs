@@ -556,6 +556,9 @@ impl Player {
     pub fn library_home(&mut self, ui: &mut Ui, pal: &Palette) {
         let year = self.year_stats();
         let entries = self.library_entries();
+        if self.state.layout.mainstream() {
+            self.library_chips(ui, pal); // 2.11: All, Music, Albums, Artists, Audiobook (`rail.rs`)
+        }
         egui::ScrollArea::vertical().id_salt("library-home").auto_shrink([false, false]).show(ui, |ui| {
             ui.horizontal(|ui| {
                 ui.label(RichText::new(tr!("Library")).font(look::title(28.0)).color(pal.text));
@@ -798,7 +801,7 @@ impl Player {
                         let (rect, resp) = ui.allocate_exact_size(vec2(size, size + 44.0), Sense::click());
                         let crect = Rect::from_min_size(rect.min, vec2(size, size));
                         let p = ui.painter().clone();
-                        self.mosaic(&p, crect, songs, name);
+                        self.playlist_cover(&p, crect, id, songs, name, 8); // 2.11: its own picture, if any
                         if let Some(c) = self.label_of("playlist", id) {
                             crate::labels::paint_cover_dot(&p, crect, c, pal); // 2.3: its colour label
                         }
@@ -839,9 +842,13 @@ impl Player {
         // 2.6 (1ac): the songs the search box keeps; Play and Shuffle play them
         let songs: Vec<String> = self.filter_songs(&format!("playlist:{id}"), std::sync::Arc::new(all.clone())).to_vec();
         ui.horizontal(|ui| {
-            let (crect, _) = ui.allocate_exact_size(vec2(180.0, 180.0), Sense::hover());
+            // 2.11: its own picture, if any; a click opens Playlist Cover…
+            let (crect, cresp) = ui.allocate_exact_size(vec2(180.0, 180.0), Sense::click());
             let p = ui.painter().clone();
-            self.mosaic(&p, crect, &all, &pl.name);
+            self.playlist_cover(&p, crect, id, &all, &pl.name, 8);
+            if cresp.on_hover_cursor(egui::CursorIcon::PointingHand).on_hover_text(tr!("Playlist Cover…")).clicked() {
+                self.open_playlist_cover(Some(id));
+            }
             ui.add_space(22.0);
             ui.vertical(|ui| {
                 ui.add_space(60.0);

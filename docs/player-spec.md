@@ -2933,6 +2933,20 @@ its own, and an audiobook is a song whose genre is Audiobook or Spoken Word, or 
 building: how many covers the rail lists below the pins (our reading: as many as fit, at most 20), and whether full
 screen also hides the window's title bar (true full screen) or only the app's sidebar and bar.
 
+Settled while building (2026-12-09, built for 2.11.0 with the user's themes request "have mainstream and this theme
+called ethical installed as default"): the layout file has a new key `style` ("standard", the default and never
+written, so older files and vectors stay valid, or "mainstream"); choosing the style in Settings → Appearance →
+Layout or Customize Layout… sets the bar at the bottom and switches to the Mainstream theme, which can be changed
+afterwards, and going back to Standard keeps the theme and gives the sidebar back its width. The rail lists the pins
+first (all of them, in the order pinned, the 2.10 pins of albums, artists and playlists, so `player.json` now keeps
+the pins as one ordered list) and then the most played albums, artists and playlists, at most 20 covers in all; a
+playlist's plays are the counted plays of its songs, since a play does not record where it was started from. The rail
+also has Library and Search at its top (the top bar holds the search box and the jobs), and Quality Check and
+Settings at its foot, so every page stays one click away; Customize Layout… is in a right-click on the rail. A
+playlist's own cover is a square PNG in `playlist-covers/` beside `player.json`; Playlist Cover… (the playlist's menu,
+a click on its cover) changes it in every layout. Full screen is true full screen (the window's title bar goes too),
+reachable in every layout, and leaving the page (a link, a menu) or the system's full screen leaves it.
+
 ### 17. Easy customisation in Settings, with Layout files for the rest
 
 "call the custom layout to mainstream, theme color should be mainstream but interchanagble. infact, customising

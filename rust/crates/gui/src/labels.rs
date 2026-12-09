@@ -162,6 +162,11 @@ impl Player {
             self.ask_name(tr!("Rename Playlist"), &name, crate::player::NameAction::RenamePlaylist(id.to_string()));
             ui.close();
         }
+        // 2.11 (issue #13 item 16): a picture of its own, in every layout
+        if ui.button(tr!("Playlist Cover…")).clicked() {
+            self.open_playlist_cover(Some(id));
+            ui.close();
+        }
         if ui.button(tr!("Delete…")).clicked() {
             self.confirm = Some(crate::player::ConfirmAction::DeletePlaylist(id.to_string()));
             ui.close();

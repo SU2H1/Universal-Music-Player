@@ -65,6 +65,16 @@ pub enum Icon {
     Map,
     /// 2.10: a pushpin, leaning right (Pin to Top, and the mark of a pinned item)
     Pin,
+    /// 2.11: four corners pointing outwards (the full-screen player)
+    FullScreen,
+    /// 2.11: four corners pointing inwards (leave full screen)
+    ExitFullScreen,
+    /// 2.11: a plus (the rail's new playlist)
+    Plus,
+    /// 2.11: a microphone (the full-screen player's lyrics)
+    Microphone,
+    /// 2.11: an "i" in a ring (Playback info)
+    Info,
 }
 
 fn heart_points(c: Pos2, s: f32) -> Vec<Pos2> {
@@ -548,6 +558,41 @@ pub fn paint(p: &Painter, rect: Rect, icon: Icon, color: Color32) {
             p.add(Shape::convex_polygon(body.to_vec(), color, Stroke::NONE));
             p.line_segment([base + n * (s * 0.2), base - n * (s * 0.2)], Stroke::new(w * 1.2, color));
             p.line_segment([base, base - d * (s * 0.34)], stroke);
+        }
+        Icon::FullScreen | Icon::ExitFullScreen => {
+            // a corner bracket at each corner: its point outwards, or (leave) inwards
+            let (q, k) = (s * 0.3, s * 0.14);
+            let inward = icon == Icon::ExitFullScreen;
+            for (dx, dy) in [(-1.0f32, -1.0f32), (1.0, -1.0), (-1.0, 1.0), (1.0, 1.0)] {
+                let corner = if inward { pos2(c.x + dx * (q - k), c.y + dy * (q - k)) } else { pos2(c.x + dx * q, c.y + dy * q) };
+                let (sx, sy) = if inward { (dx, dy) } else { (-dx, -dy) };
+                poly(p, &[pos2(corner.x + sx * k, corner.y), corner, pos2(corner.x, corner.y + sy * k)], stroke, false);
+            }
+        }
+        Icon::Plus => {
+            let h = s * 0.3;
+            p.line_segment([pos2(c.x - h, c.y), pos2(c.x + h, c.y)], Stroke::new(w * 1.2, color));
+            p.line_segment([pos2(c.x, c.y - h), pos2(c.x, c.y + h)], Stroke::new(w * 1.2, color));
+        }
+        Icon::Microphone => {
+            // a capsule head, the cradle under it, and the stand
+            let head = Rect::from_center_size(pos2(c.x, c.y - s * 0.1), vec2(s * 0.22, s * 0.36));
+            p.rect_stroke(head, egui::CornerRadius::same((s * 0.11) as u8), stroke, egui::StrokeKind::Middle);
+            let r = s * 0.2;
+            let pts: Vec<Pos2> = (0..=12)
+                .map(|i| {
+                    let t = std::f32::consts::PI * i as f32 / 12.0;
+                    pos2(c.x - r * t.cos(), c.y - s * 0.02 + r * t.sin())
+                })
+                .collect();
+            poly(p, &pts, stroke, false);
+            p.line_segment([pos2(c.x, c.y + s * 0.18), pos2(c.x, c.y + s * 0.32)], stroke);
+            p.line_segment([pos2(c.x - s * 0.12, c.y + s * 0.32), pos2(c.x + s * 0.12, c.y + s * 0.32)], stroke);
+        }
+        Icon::Info => {
+            p.circle_stroke(c, s * 0.34, stroke);
+            p.circle_filled(pos2(c.x, c.y - s * 0.15), w * 0.9, color);
+            p.line_segment([pos2(c.x, c.y - s * 0.04), pos2(c.x, c.y + s * 0.18)], Stroke::new(w * 1.1, color));
         }
     }
 }

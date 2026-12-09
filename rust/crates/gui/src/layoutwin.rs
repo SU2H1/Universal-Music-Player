@@ -254,6 +254,22 @@ impl Player {
         self.save_state();
     }
 
+    /// 2.11: another built-in style (Settings → Appearance → Layout → Style, Customize Layout):
+    /// the layout's other choices are kept, and the style's own theme is chosen (it stays
+    /// interchangeable: any theme can be chosen afterwards and is kept).
+    pub fn set_style(&mut self, style: &str) {
+        if style == self.state.layout.style || !layout::STYLES.contains(&style) {
+            return;
+        }
+        self.layout_ui.force_width = true;
+        self.set_layout(layout::with_style(&self.state.layout, style));
+        if let Some(theme) = layout::style_theme(style) {
+            self.set_theme(theme);
+        }
+        let shown = layout::STYLE_LABELS.iter().find(|(k, _)| *k == style).map(|(_, n)| i18n::tr(n)).unwrap_or(style);
+        self.layout_ui.message = tr!("The {style} layout is used now.", style = shown);
+    }
+
     pub fn change_layout(&mut self, name: &str, value: Value) {
         if let Some(new) = layout::set_value(&self.state.layout, name, &value) {
             self.set_layout(new);
@@ -311,7 +327,12 @@ impl Player {
                 let file = path.file_name().map(|f| f.to_string_lossy().into_owned()).unwrap_or_default();
                 self.layout_ui.message = tr!("The layout of {file} is used now.", file = file);
                 self.layout_ui.force_width = true;
+                // 2.11: a layout of another style brings that style's theme (as choosing it does)
+                let theme = (new.style != self.state.layout.style).then(|| layout::style_theme(&new.style)).flatten();
                 self.set_layout(new);
+                if let Some(theme) = theme {
+                    self.set_theme(theme);
+                }
                 true
             }
             Err(e) => {
@@ -449,7 +470,7 @@ impl Player {
         ui.add_space(4.0);
         ui.add(
             egui::Label::new(
-                RichText::new(tr!("Where the sidebar, the playback bar and Now Playing's cover are, how tall the rows of song lists are, which entries the sidebar and the Library page show, and the page the app starts on."))
+                RichText::new(tr!("The style (Standard, or Mainstream: an icon rail, chips on the Library page and its own theme), where the sidebar, the playback bar and Now Playing's cover are, how tall the rows of song lists are, which entries the sidebar and the Library page show, and the page the app starts on."))
                     .color(pal.secondary),
             )
             .wrap(),
@@ -457,7 +478,7 @@ impl Player {
         ui.add_space(6.0);
         let mut combos = HashMap::new();
         egui::Grid::new("layout-settings").num_columns(2).spacing([16.0, 8.0]).show(ui, |ui| {
-            for row in 0..5 {
+            for row in 0..6 {
                 self.choice_cell(ui, pal, row, &mut combos);
                 ui.end_row();
             }
@@ -488,14 +509,16 @@ impl Player {
         }
     }
 
-    /// One choice: its label and its menu (row 0..5: sidebar, playback bar, cover, rows, start page).
+    /// One choice: its label and its menu (row 0..6: 2.11's style, sidebar, playback bar,
+    /// cover, rows, start page).
     fn choice_cell(&mut self, ui: &mut Ui, pal: &Palette, row: usize, combos: &mut HashMap<&'static str, Rect>) {
         let lay = self.state.layout.clone();
         let (name, label, options): (&'static str, &str, Vec<(String, String)>) = match row {
-            0 => ("sidebar_side", tr!("Sidebar"), pairs(&layout::SIDE_LABELS)),
-            1 => ("bar", tr!("Playback bar"), pairs(&layout::BAR_LABELS)),
-            2 => ("cover", tr!("Now Playing cover"), pairs(&layout::COVER_LABELS)),
-            3 => ("rows", tr!("Song lists"), pairs(&layout::ROW_LABELS)),
+            0 => ("style", tr!("Style"), pairs(&layout::STYLE_LABELS)),
+            1 => ("sidebar_side", tr!("Sidebar"), pairs(&layout::SIDE_LABELS)),
+            2 => ("bar", tr!("Playback bar"), pairs(&layout::BAR_LABELS)),
+            3 => ("cover", tr!("Now Playing cover"), pairs(&layout::COVER_LABELS)),
+            4 => ("rows", tr!("Song lists"), pairs(&layout::ROW_LABELS)),
             _ => {
                 let opts = layout::start_choices(&self.sidebar_available())
                     .into_iter()
@@ -512,6 +535,7 @@ impl Player {
             }
         };
         let current = match name {
+            "style" => lay.style.clone(),
             "sidebar_side" => lay.sidebar_side.clone(),
             "bar" => lay.bar.clone(),
             "cover" => lay.cover.clone(),
@@ -532,7 +556,11 @@ impl Player {
         });
         combos.insert(name, r.response.rect);
         if let Some(v) = chosen {
-            self.change_layout(name, Value::Str(v));
+            if name == "style" {
+                self.set_style(&v);
+            } else {
+                self.change_layout(name, Value::Str(v));
+            }
         }
     }
 }
@@ -691,7 +719,7 @@ pub fn layout_window(p: &mut Player, ctx: &egui::Context, pal: &Palette) -> bool
             ui.set_width(width - 20.0);
             let mut combos = HashMap::new();
             egui::Grid::new("layout-window-choices").num_columns(4).spacing([12.0, 8.0]).show(ui, |ui| {
-                for row in 0..5 {
+                for row in 0..6 {
                     p.choice_cell(ui, pal, row, &mut combos);
                     if row % 2 == 1 || row == 4 {
                         ui.end_row();

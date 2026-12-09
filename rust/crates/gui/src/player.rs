@@ -115,10 +115,12 @@ impl Page {
 
 /// The names a queue gets from a page rather than from the library (see
 /// `Page::title()`; "Songs" is the queue of a single song).
-const PAGE_QUEUE_NAMES: [&str; 21] = [
+const PAGE_QUEUE_NAMES: [&str; 23] = [
     "Library", "All Songs", "Folders", "Albums", "Artists", "Album Artists", "Genres", "Years", "Composers",
     "Playlists", "Liked Songs", "Disliked Songs", "Recently Played", "Recently Added", "Your Stats", "Search",
     "Now Playing", "Settings", "Quality check", n_!("Songs"), "Most Played",
+    // 2.11: the Library page's chips (Mainstream)
+    "Music", "Audiobook",
 ];
 
 /// The queue's name as "Playing from …" shows it: the queue keeps the English
@@ -1057,6 +1059,16 @@ pub struct Player {
     pub hidden: std::collections::HashSet<String>,
     pub hidden_songs: Vec<Track>,
     pub hidden_rects: Vec<(String, egui::Rect)>,
+    /// 2.11 (issue #13 item 16): the full-screen player (None: not in full screen), and where
+    /// its buttons on the playback bar and Now Playing were drawn last (tests)
+    pub full_screen: Option<crate::fullscreen::FullScreen>,
+    pub fs_buttons: crate::fullscreen::FsButtons,
+    /// 2.11: the page the queue was started from (the full-screen player's "Playing from" opens it)
+    pub queue_page: Option<Page>,
+    /// 2.11: the Mainstream layout's icon rail, top bar and Library chips (`rail.rs`)
+    pub rail: crate::rail::RailState,
+    /// 2.11: the playlists' own covers and the New Playlist / Playlist Cover window (`plcover.rs`)
+    pub pl_covers: crate::plcover::PlCovers,
 }
 
 fn seed_now() -> u64 {
@@ -1291,6 +1303,11 @@ impl Player {
             hidden: Default::default(),
             hidden_songs: vec![],
             hidden_rects: vec![],
+            full_screen: None,
+            fs_buttons: Default::default(),
+            queue_page: None,
+            rail: Default::default(),
+            pl_covers: Default::default(),
             seed: seed_now(),
             state,
             state_dirty: false,
@@ -1563,6 +1580,7 @@ impl Player {
     // ---------------------------------------------------------- playback ---
 
     fn make_queue(&mut self, list: Vec<String>, name: &str) {
+        let list_first = list.first().cloned().unwrap_or_default();
         self.seed = self.seed.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
         let mut q = PlayQueue::new(self.lib.songs.clone(), list, &self.state.shuffle, &self.state.repeat, self.seed);
         q.disliked = self.state.disliked.iter().cloned().collect();
@@ -1573,6 +1591,7 @@ impl Player {
         q.recent = self.queue.take().map(|old| old.recent).unwrap_or_default();
         self.queue = Some(q);
         self.queue_name = name.to_string();
+        self.queue_page = self.queue_source(name, &list_first);
     }
 
     /// Play `list` (paths) from `start` (None: from the first song, or a random
@@ -2773,6 +2792,7 @@ impl Player {
             ConfirmAction::DeletePlaylist(id) => {
                 self.state.delete_playlist(&id);
                 self.save_state();
+                self.forget_playlist_cover(&id); // 2.11: its own cover goes with it
                 let gone = Page::Playlist(id);
                 self.back.retain(|p| *p != gone);
                 self.forward.retain(|p| *p != gone);
@@ -3165,53 +3185,83 @@ impl Player {
         // width is kept when the pointer lets go), the playback bar at the top or the bottom (layoutwin.rs)
         self.layout_tick();
         let lay = self.state.layout.clone();
-        let want = lay.sidebar_width as f32;
-        let side = if lay.sidebar_right() { egui::Panel::right("player-sidebar") } else { egui::Panel::left("player-sidebar") };
-        let side = side
-            .resizable(true)
-            .default_size(want)
-            .size_range(realhires::layout::SIDEBAR_MIN_WIDTH as f32..=realhires::layout::SIDEBAR_MAX_WIDTH as f32)
-            .frame(Frame::new().fill(pal.sidebar).inner_margin(Margin::symmetric(12, 14)));
-        // only a drag of its edge changes the width that is kept; any other difference (a window
-        // too narrow for it, a reset or an import) gives the layout's width back
-        let down = ctx.input(|i| i.pointer.any_down());
-        let drawn = self.layout_ui.sidebar_rect.map(|r| r.width().round() as i64);
-        let force = std::mem::take(&mut self.layout_ui.force_width)
-            || (!down && !self.layout_ui.edge_dragged && drawn.is_some_and(|w| w != lay.sidebar_width));
-        let side = if force { side.exact_size(want) } else { side };
-        let shown = side.show(ui, |ui| self.sidebar(ui, &pal));
-        self.layout_ui.sidebar_rect = Some(shown.response.rect);
-        let width = shown.response.rect.width().round() as i64;
-        if down && !force && drawn.is_some_and(|w| w != width) {
-            self.layout_ui.edge_dragged = true;
-        }
-        if !down && std::mem::take(&mut self.layout_ui.edge_dragged) && width != lay.sidebar_width {
-            self.change_layout("sidebar_width", realhires::json::Value::Int(width));
-        }
-        let bar = if lay.bar_bottom() { egui::Panel::bottom("player-bar") } else { egui::Panel::top("player-bar") };
-        bar.exact_size(70.0)
-            .resizable(false)
-            .frame(Frame::new().fill(pal.bg).inner_margin(Margin::symmetric(14, 8)))
-            .show(ui, |ui| self.playback_bar(ui, &pal));
-        if self.show_up_next {
-            egui::Panel::right("player-up-next")
-                .default_size(300.0)
-                .resizable(true)
-                .frame(Frame::new().fill(pal.sidebar).inner_margin(Margin::same(14)))
-                .show(ui, |ui| self.up_next(ui, &pal));
-        }
-        egui::CentralPanel::default().frame(Frame::new().fill(pal.bg)).show(ui, |ui| {
-            if self.page == Page::Quality {
-                self.scanner.page(ui);
+        // 2.11 (issue #13 item 16): the full-screen player covers the window, in every layout
+        self.full_screen_tick(&ctx);
+        if self.full_screen.is_some() {
+            let bg = self.full_screen_background(&pal);
+            egui::CentralPanel::default().frame(Frame::new().fill(bg)).show(ui, |ui| self.full_screen_ui(ui, &pal));
+        } else {
+            if lay.mainstream() {
+                // 2.11: the Mainstream layout's icon rail instead of the sidebar (`rail.rs`); the
+                // sidebar gets the layout's width back when the style changes again
+                let rail = if lay.sidebar_right() { egui::Panel::right("player-rail") } else { egui::Panel::left("player-rail") };
+                let shown = rail
+                    .exact_size(realhires::layout::RAIL_WIDTH as f32)
+                    .resizable(false)
+                    .frame(Frame::new().fill(pal.sidebar).inner_margin(Margin::symmetric(8, 14)))
+                    .show(ui, |ui| self.rail_ui(ui, &pal));
+                self.rail.rect = Some(shown.response.rect);
+                self.layout_ui.sidebar_rect = None;
+                self.layout_ui.force_width = true;
             } else {
-                Frame::new().inner_margin(Margin::symmetric(28, 18)).show(ui, |ui| self.content(ui, &pal));
+                self.rail.rect = None;
+                let want = lay.sidebar_width as f32;
+                let side = if lay.sidebar_right() { egui::Panel::right("player-sidebar") } else { egui::Panel::left("player-sidebar") };
+                let side = side
+                    .resizable(true)
+                    .default_size(want)
+                    .size_range(realhires::layout::SIDEBAR_MIN_WIDTH as f32..=realhires::layout::SIDEBAR_MAX_WIDTH as f32)
+                    .frame(Frame::new().fill(pal.sidebar).inner_margin(Margin::symmetric(12, 14)));
+                // only a drag of its edge changes the width that is kept; any other difference (a window
+                // too narrow for it, a reset or an import) gives the layout's width back
+                let down = ctx.input(|i| i.pointer.any_down());
+                let drawn = self.layout_ui.sidebar_rect.map(|r| r.width().round() as i64);
+                let force = std::mem::take(&mut self.layout_ui.force_width)
+                    || (!down && !self.layout_ui.edge_dragged && drawn.is_some_and(|w| w != lay.sidebar_width));
+                let side = if force { side.exact_size(want) } else { side };
+                let shown = side.show(ui, |ui| self.sidebar(ui, &pal));
+                self.layout_ui.sidebar_rect = Some(shown.response.rect);
+                let width = shown.response.rect.width().round() as i64;
+                if down && !force && drawn.is_some_and(|w| w != width) {
+                    self.layout_ui.edge_dragged = true;
+                }
+                if !down && std::mem::take(&mut self.layout_ui.edge_dragged) && width != lay.sidebar_width {
+                    self.change_layout("sidebar_width", realhires::json::Value::Int(width));
+                }
             }
-        });
+            let bar = if lay.bar_bottom() { egui::Panel::bottom("player-bar") } else { egui::Panel::top("player-bar") };
+            bar.exact_size(70.0)
+                .resizable(false)
+                .frame(Frame::new().fill(pal.bg).inner_margin(Margin::symmetric(14, 8)))
+                .show(ui, |ui| self.playback_bar(ui, &pal));
+            if self.show_up_next {
+                egui::Panel::right("player-up-next")
+                    .default_size(300.0)
+                    .resizable(true)
+                    .frame(Frame::new().fill(pal.sidebar).inner_margin(Margin::same(14)))
+                    .show(ui, |ui| self.up_next(ui, &pal));
+            }
+            if lay.mainstream() {
+                // 2.11: the search box and the background jobs above the page (`rail.rs`)
+                egui::Panel::top("player-topbar")
+                    .resizable(false)
+                    .frame(Frame::new().fill(pal.bg).inner_margin(Margin { left: 28, right: 20, top: 10, bottom: 2 }))
+                    .show(ui, |ui| self.top_bar_ui(ui, &pal));
+            }
+            egui::CentralPanel::default().frame(Frame::new().fill(pal.bg)).show(ui, |ui| {
+                if self.page == Page::Quality {
+                    self.scanner.page(ui);
+                } else {
+                    Frame::new().inner_margin(Margin::symmetric(28, 18)).show(ui, |ui| self.content(ui, &pal));
+                }
+            });
+        }
         self.page_search.frame_end(); // 2.6 (1ac): Ctrl/Cmd+F for a page that drew no box is dropped
         self.windows(&ctx, &pal);
         self.pointer_tick(&ctx); // 2.6 (1w): last, after everything that sets a cursor
         if self.is_playing() {
-            ctx.request_repaint_after(Duration::from_millis(if self.page == Page::NowPlaying { 50 } else { 200 }));
+            let fast = self.page == Page::NowPlaying || self.full_screen.is_some();
+            ctx.request_repaint_after(Duration::from_millis(if fast { 50 } else { 200 }));
         } else if self.engine.regain_pending() || self.engine.retake_pending() || self.engine.restart_pending() {
             // a paused song's new ReplayGain, a song a write let go of, or a change of the DSP chain (`Engine::poll`)
             ctx.request_repaint_after(Duration::from_millis(50));
@@ -3315,75 +3365,25 @@ impl Player {
         ui.allocate_ui_with_layout(full.size(), Layout::left_to_right(Align::Center), |ui| {
             ui.spacing_mut().item_spacing.x = 6.0;
             // left: transport
-            let shuffle_on = self.state.shuffle != "off";
-            let tip = tr!("Shuffle: {mode}", mode = i18n::tr(shuffle_label(&self.state.shuffle)));
-            let r = icons::button(ui, Icon::Shuffle, 30.0, shuffle_on, true, &tip);
-            egui::Popup::menu(&r).show(|ui| {
-                ui.label(RichText::new(tr!("Shuffle")).strong());
-                for m in SHUFFLE_MODES {
-                    if ui.radio(self.state.shuffle == m, i18n::tr(shuffle_label(m))).clicked() {
-                        self.set_shuffle(m);
-                        ui.close();
-                    }
-                }
-            });
-            if icons::button(ui, Icon::Previous, 34.0, false, has, tr!("Previous")).clicked() {
-                self.previous();
-            }
-            let play_icon = if self.is_playing() { Icon::Pause } else { Icon::Play };
-            if icons::button(ui, play_icon, 42.0, false, true, if self.is_playing() { tr!("Pause") } else { tr!("Play") }).clicked() {
-                self.toggle_play();
-            }
-            if icons::button(ui, Icon::Next, 34.0, false, has, tr!("Next")).clicked() {
-                self.next();
-            }
-            let rep = self.state.repeat.as_str();
-            let rep_icon = match rep {
-                "song" => Icon::RepeatOne,
-                "stop" => Icon::RepeatStop,
-                _ => Icon::Repeat,
-            };
-            let tip = tr!("Repeat: {mode}", mode = i18n::tr(repeat_label(rep)));
-            let r = icons::button(ui, rep_icon, 30.0, rep != "off", true, &tip);
-            egui::Popup::menu(&r).show(|ui| {
-                ui.label(RichText::new(tr!("Repeat")).strong());
-                for m in REPEAT_MODES {
-                    if ui.radio(self.state.repeat == m, i18n::tr(repeat_label(m))).clicked() {
-                        self.set_repeat(m);
-                        ui.close();
-                    }
-                }
-            });
+            self.transport_buttons(ui, 1.0);
             // right part is laid out from the right edge
             // (2.5: the LCD gets narrower in a 1024-pixel window instead of running under the
             // buttons at its right, where its quality badge could not be seen or hovered)
-            let right_w = 336.0;
-            let lcd_w = (ui.available_width() - right_w - 16.0).clamp(200.0, 720.0);
+            // (2.11: room for the full-screen button too; the LCD may be 180 wide then)
+            let right_w = 368.0;
+            let lcd_w = (ui.available_width() - right_w - 16.0).clamp(180.0, 720.0);
             let gap = ((ui.available_width() - right_w - lcd_w) / 2.0).max(8.0);
             ui.add_space(gap);
             self.lcd(ui, pal, lcd_w);
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 ui.spacing_mut().item_spacing.x = 4.0;
-                // bit-perfect playback: the gain is exactly 1, so the slider shows full volume and cannot move
-                let bit_perfect = self.scanner.cfg.bit_perfect;
-                let mut v = if bit_perfect { 1.0 } else { self.state.volume as f32 };
-                let slider = ui
-                    .add_enabled_ui(!bit_perfect, |ui| {
-                        ui.add_sized([96.0, 20.0], egui::Slider::new(&mut v, 0.0..=1.0).show_value(false))
-                    })
-                    .inner;
-                let slider = if bit_perfect {
-                    slider.on_disabled_hover_text(tr!("Bit-perfect playback is on: set the volume on your amplifier or DAC"))
-                } else {
-                    slider
-                };
-                if slider.changed() {
-                    self.set_volume(v as f64);
+                // 2.11 (issue #13 item 16): the full-screen player, in every layout
+                let fs = icons::button(ui, Icon::FullScreen, 28.0, false, true, tr!("Full screen"));
+                self.fs_buttons.bar = Some(fs.rect);
+                if fs.clicked() {
+                    self.toggle_full_screen();
                 }
-                let vol_icon = if self.state.muted || self.state.volume <= 0.0 { Icon::SpeakerMuted } else { Icon::Speaker };
-                if icons::button(ui, vol_icon, 28.0, false, true, if self.state.muted { tr!("Unmute") } else { tr!("Mute") }).clicked() {
-                    self.toggle_mute();
-                }
+                self.volume_controls(ui, 96.0);
                 ui.add_space(6.0);
                 let eq = icons::button(ui, Icon::Equalizer, 28.0, self.state.eq.enabled, true, tr!("Equalizer (right-click: DSP Manager)"));
                 if eq.clicked() {
@@ -3420,6 +3420,76 @@ impl Player {
                 }
             });
         });
+    }
+
+    /// Shuffle, Previous, Play/Pause, Next and Repeat, left to right (the playback bar's, and
+    /// 2.11's full-screen player's at `scale` times the size).
+    pub(crate) fn transport_buttons(&mut self, ui: &mut Ui, scale: f32) {
+        let has = self.now.is_some();
+        let shuffle_on = self.state.shuffle != "off";
+        let tip = tr!("Shuffle: {mode}", mode = i18n::tr(shuffle_label(&self.state.shuffle)));
+        let r = icons::button(ui, Icon::Shuffle, 30.0 * scale, shuffle_on, true, &tip);
+        egui::Popup::menu(&r).show(|ui| {
+            ui.label(RichText::new(tr!("Shuffle")).strong());
+            for m in SHUFFLE_MODES {
+                if ui.radio(self.state.shuffle == m, i18n::tr(shuffle_label(m))).clicked() {
+                    self.set_shuffle(m);
+                    ui.close();
+                }
+            }
+        });
+        if icons::button(ui, Icon::Previous, 34.0 * scale, false, has, tr!("Previous")).clicked() {
+            self.previous();
+        }
+        let play_icon = if self.is_playing() { Icon::Pause } else { Icon::Play };
+        if icons::button(ui, play_icon, 42.0 * scale, false, true, if self.is_playing() { tr!("Pause") } else { tr!("Play") }).clicked() {
+            self.toggle_play();
+        }
+        if icons::button(ui, Icon::Next, 34.0 * scale, false, has, tr!("Next")).clicked() {
+            self.next();
+        }
+        let rep = self.state.repeat.as_str();
+        let rep_icon = match rep {
+            "song" => Icon::RepeatOne,
+            "stop" => Icon::RepeatStop,
+            _ => Icon::Repeat,
+        };
+        let tip = tr!("Repeat: {mode}", mode = i18n::tr(repeat_label(rep)));
+        let r = icons::button(ui, rep_icon, 30.0 * scale, rep != "off", true, &tip);
+        egui::Popup::menu(&r).show(|ui| {
+            ui.label(RichText::new(tr!("Repeat")).strong());
+            for m in REPEAT_MODES {
+                if ui.radio(self.state.repeat == m, i18n::tr(repeat_label(m))).clicked() {
+                    self.set_repeat(m);
+                    ui.close();
+                }
+            }
+        });
+    }
+
+    /// The volume slider (`width` pixels) and the mute button, laid out from the right (the
+    /// playback bar's, and the full-screen player's).
+    pub(crate) fn volume_controls(&mut self, ui: &mut Ui, width: f32) {
+        // bit-perfect playback: the gain is exactly 1, so the slider shows full volume and cannot move
+        let bit_perfect = self.scanner.cfg.bit_perfect;
+        let mut v = if bit_perfect { 1.0 } else { self.state.volume as f32 };
+        let slider = ui
+            .add_enabled_ui(!bit_perfect, |ui| {
+                ui.add_sized([width, 20.0], egui::Slider::new(&mut v, 0.0..=1.0).show_value(false))
+            })
+            .inner;
+        let slider = if bit_perfect {
+            slider.on_disabled_hover_text(tr!("Bit-perfect playback is on: set the volume on your amplifier or DAC"))
+        } else {
+            slider
+        };
+        if slider.changed() {
+            self.set_volume(v as f64);
+        }
+        let vol_icon = if self.state.muted || self.state.volume <= 0.0 { Icon::SpeakerMuted } else { Icon::Speaker };
+        if icons::button(ui, vol_icon, 28.0, false, true, if self.state.muted { tr!("Unmute") } else { tr!("Mute") }).clicked() {
+            self.toggle_mute();
+        }
     }
 
     fn go_back_from_now(&mut self) {
@@ -3673,27 +3743,8 @@ impl Player {
             }
         }
         // seek bar
-        let dur = track.duration.max(0.0);
-        let pos = if now_active { self.engine.position().unwrap_or(0.0) } else { 0.0 };
         let bar = Rect::from_x_y_ranges(text_left + 34.0..=text_right - 38.0, rect.top() + 41.0..=rect.top() + 45.0);
-        let resp = ui.interact(bar.expand2(vec2(0.0, 5.0)), ui.id().with("seek"), Sense::click_and_drag());
-        let frac = if dur > 0.0 { (pos / dur).clamp(0.0, 1.0) as f32 } else { 0.0 };
-        let shown = if resp.dragged() || resp.clicked() {
-            resp.interact_pointer_pos().map(|q| ((q.x - bar.left()) / bar.width()).clamp(0.0, 1.0)).unwrap_or(frac)
-        } else {
-            frac
-        };
-        p.rect_filled(bar, CornerRadius::same(2), pal.separator);
-        p.rect_filled(Rect::from_min_max(bar.min, pos2(bar.left() + bar.width() * shown, bar.bottom())), CornerRadius::same(2), pal.secondary);
-        if resp.hovered() || resp.dragged() {
-            p.circle_filled(pos2(bar.left() + bar.width() * shown, bar.center().y), 5.0, pal.text);
-        }
-        if (resp.drag_stopped() || resp.clicked()) && dur > 0.0 {
-            self.seek(shown as f64 * dur);
-        }
-        let t_font = look::text(10.0);
-        p.text(pos2(bar.left() - 6.0, bar.center().y), Align2::RIGHT_CENTER, fmt_time(shown as f64 * dur), t_font.clone(), pal.secondary);
-        p.text(pos2(bar.right() + 6.0, bar.center().y), Align2::LEFT_CENTER, format!("-{}", fmt_time((dur - shown as f64 * dur).max(0.0))), t_font, pal.secondary);
+        self.position_bar(ui, &p, pal, bar, ui.id().with("seek"), track.duration, now_active, 10.0);
         // quality badge: a click opens the Playback info
         let brect = Rect::from_center_size(pos2(rect.right() - badge_w / 2.0 - 8.0, rect.center().y), vec2(badge_w, 18.0));
         let bresp = ui.interact(brect, ui.id().with("quality-badge"), Sense::click());
@@ -3716,7 +3767,34 @@ impl Player {
         }
     }
 
-    fn up_next(&mut self, ui: &mut Ui, pal: &Palette) {
+    /// The position bar in `bar` (a thin line; a click or a drag seeks), with the time played
+    /// at its left and the time left at its right in `font` points (the LCD's, and 2.11's
+    /// full-screen player's).
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn position_bar(&mut self, ui: &Ui, p: &egui::Painter, pal: &Palette, bar: Rect, id: egui::Id, duration: f64, active: bool, font: f32) {
+        let dur = duration.max(0.0);
+        let pos = if active { self.engine.position().unwrap_or(0.0) } else { 0.0 };
+        let resp = ui.interact(bar.expand2(vec2(0.0, 5.0)), id, Sense::click_and_drag());
+        let frac = if dur > 0.0 { (pos / dur).clamp(0.0, 1.0) as f32 } else { 0.0 };
+        let shown = if resp.dragged() || resp.clicked() {
+            resp.interact_pointer_pos().map(|q| ((q.x - bar.left()) / bar.width()).clamp(0.0, 1.0)).unwrap_or(frac)
+        } else {
+            frac
+        };
+        p.rect_filled(bar, CornerRadius::same(2), pal.separator);
+        p.rect_filled(Rect::from_min_max(bar.min, pos2(bar.left() + bar.width() * shown, bar.bottom())), CornerRadius::same(2), pal.secondary);
+        if resp.hovered() || resp.dragged() {
+            p.circle_filled(pos2(bar.left() + bar.width() * shown, bar.center().y), 5.0, pal.text);
+        }
+        if (resp.drag_stopped() || resp.clicked()) && dur > 0.0 {
+            self.seek(shown as f64 * dur);
+        }
+        let t_font = look::text(font);
+        p.text(pos2(bar.left() - 6.0, bar.center().y), Align2::RIGHT_CENTER, fmt_time(shown as f64 * dur), t_font.clone(), pal.secondary);
+        p.text(pos2(bar.right() + 6.0, bar.center().y), Align2::LEFT_CENTER, format!("-{}", fmt_time((dur - shown as f64 * dur).max(0.0))), t_font, pal.secondary);
+    }
+
+    pub(crate) fn up_next(&mut self, ui: &mut Ui, pal: &Palette) {
         let any = self.queue.as_ref().is_some_and(|q| q.upcoming_count() > 0);
         ui.horizontal(|ui| {
             ui.label(RichText::new(tr!("Up Next")).font(look::title(18.0)).color(pal.text));
@@ -3859,6 +3937,9 @@ impl Player {
             return; // Esc belongs to the Colour Label window while it is open (2.3)
         }
         let cover_open = crate::coverwin::cover_window(self, ctx, pal);
+        if crate::plcover::plcover_window(self, ctx, pal) {
+            return; // Esc and Enter belong to New Playlist / Playlist Cover while it is open (2.11)
+        }
         if crate::tabs::tab_window(self, ctx, pal) {
             return; // Esc and Enter belong to the tab window while it is open (2.3)
         }
@@ -3974,6 +4055,8 @@ impl Player {
                 self.save_state();
             } else if self.info.is_some() {
                 self.info = None;
+            } else if !had_dialog && self.full_screen.is_some() {
+                self.leave_full_screen(); // 2.11: Esc leaves the full-screen player
             } else if crate::renaming::select_kind(&self.page).is_some()
                 && (self.group_select_mode || !self.group_selected.is_empty())
                 && self.name_dialog.is_none()

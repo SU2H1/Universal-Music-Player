@@ -1,0 +1,29 @@
+{
+ "strings": {
+  "Playing from": "再生元",
+  "Leave full screen (Esc)": "フルスクリーンを終了（Esc）",
+  "This song has no lyrics": "この曲には歌詞がありません",
+  "Playlist Cover…": "プレイリストのアートワーク…",
+  "Playlist Cover": "プレイリストのアートワーク",
+  "The {style} layout is used now.": "{style}のレイアウトを使用しています。",
+  "The style (Standard, or Mainstream: an icon rail, chips on the Library page and its own theme), where the sidebar, the playback bar and Now Playing's cover are, how tall the rows of song lists are, which entries the sidebar and the Library page show, and the page the app starts on.": "スタイル（標準、またはアイコンのレール、ライブラリページのチップ、専用のテーマを備えたメインストリーム）、サイドバー・再生バー・再生中のアートワークの位置、曲リストの行の高さ、サイドバーとライブラリページに表示する項目、起動時に開くページです。",
+  "Style": "スタイル",
+  "Full screen": "フルスクリーン",
+  "Choose a picture, or use the covers of its songs.": "画像を選ぶか、曲のアートワークを使用してください。",
+  "The covers of its songs": "曲のアートワーク",
+  "A picture of its own": "専用の画像",
+  "Choose Picture…": "画像を選択…",
+  "The picture is made square from its middle.": "画像は中央から正方形に切り抜かれます。",
+  "Choose a picture": "画像を選択",
+  "Pictures": "画像",
+  "Pinned": "固定済み",
+  "Audiobooks appear here: songs whose genre is Audiobook or Spoken Word, and .m4b files.": "ここにはオーディオブックが表示されます。ジャンルが「Audiobook」または「Spoken Word」の曲と、.m4bファイルです。",
+  "Your songs appear here, without the audiobooks.": "ここにはオーディオブックを除いた曲が表示されます。",
+  "Music": "ミュージック",
+  "Audiobook": "オーディオブック",
+  "All": "すべて",
+  "That file is not a picture FFmpeg can read.": "このファイルはFFmpegが読み込める画像ではありません。",
+  "The cover could not be saved.": "アートワークを保存できませんでした。"
+ },
+ "patterns": {}
+}
