@@ -937,9 +937,14 @@ pub struct Player {
     pub album_sort: Option<(SongCol, bool)>,
     album_sort_for: String,
     /// sorted song lists, made again only when the library, the sort or the likes change
-    list_cache: HashMap<String, ((u64, Option<(SongCol, bool)>, u64), Arc<Vec<String>>)>,
+    list_cache: HashMap<String, ((u64, Option<(SongCol, bool)>, u64, u64), Arc<Vec<String>>)>,
     /// counts likes and dislikes, for the lists made of them
     pub likes_gen: u64,
+    /// 2.10: counts pins and unpins, for the pages that put the pinned first (`pins.rs`)
+    pub pins_gen: u64,
+    /// 2.10: each page's items in their order with the pinned first, by page id:
+    /// ((library, pins, number of items), the order)
+    pub pin_memo: HashMap<String, ((u64, u64, usize), Arc<Vec<usize>>)>,
     /// renaming a genre, composer or year, or merging genres (one at a time)
     pub tag_job: Option<crate::editinfo::RenameJob>,
     seed: u64,
@@ -1220,6 +1225,8 @@ impl Player {
             album_sort_for: String::new(),
             list_cache: HashMap::new(),
             likes_gen: 0,
+            pins_gen: 0,
+            pin_memo: HashMap::new(),
             tag_job: None,
             custom_themes: realhires::themes::load_custom(None),
             file_themes: vec![],
@@ -1960,7 +1967,7 @@ impl Player {
         sort: Option<(SongCol, bool)>,
         make: impl FnOnce(&Player) -> Vec<String>,
     ) -> Arc<Vec<String>> {
-        let key = (self.lib.gen, sort, self.likes_gen);
+        let key = (self.lib.gen, sort, self.likes_gen, self.pins_gen);
         if let Some((k, v)) = self.list_cache.get(id) {
             if *k == key {
                 return v.clone();
@@ -3123,6 +3130,7 @@ impl Player {
         self.updates_tick(); // 2.8 (item 15): the check for a newer version, Update now
         self.libdata_tick(); // 2.8 (item 13): the library folders' own data, written when due
         self.scrobble_tick(); // 2.8 (item 18): one request of the listening services at a time
+        self.monthly_tick(); // 2.10: the month's For You playlist
         self.apply_settings_due(&ctx);
         if let Some(at) = self.search_due {
             if Instant::now() >= at {
@@ -7302,7 +7310,7 @@ pub(crate) mod tests {
         // 2.2: an album card's right-click menu, as the user asked ("right click songs/album
         // and press acquire metadata")
         let (items, after) = album_card_menu(&ctx, &mut p, "Night Drive");
-        assert_eq!(items, ["Play", "Shuffle", "Play Next", "Add to Queue", "Album Properties…", "Acquire Metadata…", "Rename Album…", "Merge into…", "Get lyrics…", "Mark as Instrumental", "Change Cover…", "Search Cover Online", "Tag Tools…", "Colour Label", "Remove from Library", "Delete Album…"]);
+        assert_eq!(items, ["Play", "Shuffle", "Play Next", "Add to Queue", "Album Properties…", "Acquire Metadata…", "Rename Album…", "Merge into…", "Get lyrics…", "Mark as Instrumental", "Change Cover…", "Search Cover Online", "Tag Tools…", "Pin to Top", "Colour Label", "Remove from Library", "Delete Album…"]);
         click_only(&ctx, &mut p, last_text(&after, "Acquire Metadata…"));
         p.mb_win.as_mut().expect("Acquire Metadata… opens the MusicBrainz window").set_client(crate::mbwin::test_client());
         {
@@ -7462,7 +7470,7 @@ pub(crate) mod tests {
         assert!(p.prop_view.is_none(), "the tab's view goes with Properties");
         // an album card's menu and the album page's "…" menu
         let (items, after) = album_card_menu(&ctx, &mut p, "Night Drive");
-        assert_eq!(items, ["Play", "Shuffle", "Play Next", "Add to Queue", "Album Properties…", "Acquire Metadata…", "Rename Album…", "Merge into…", "Get lyrics…", "Mark as Instrumental", "Change Cover…", "Search Cover Online", "Tag Tools…", "Colour Label", "Remove from Library", "Delete Album…"]);
+        assert_eq!(items, ["Play", "Shuffle", "Play Next", "Add to Queue", "Album Properties…", "Acquire Metadata…", "Rename Album…", "Merge into…", "Get lyrics…", "Mark as Instrumental", "Change Cover…", "Search Cover Online", "Tag Tools…", "Pin to Top", "Colour Label", "Remove from Library", "Delete Album…"]);
         click_only(&ctx, &mut p, last_text(&after, "Change Cover…"));
         assert_eq!(p.cover_win.as_ref().map(|w| w.target_paths()), Some(paths.clone()));
         p.cover_win = None;
@@ -7481,7 +7489,7 @@ pub(crate) mod tests {
             p.mb_win = None;
             frame_with(&ctx, &mut p, vec![egui::Event::PointerMoved(pos2(5.0, 835.0))]);
         }
-        assert_eq!(new_texts(&before, &after), ["Play", "Shuffle", "Play Next", "Add to Queue", "Album Properties…", "Acquire Metadata…", "Rename Album…", "Merge into…", "Get lyrics…", "Mark as Instrumental", "Change Cover…", "Search Cover Online", "Tag Tools…", "Colour Label", "Remove from Library", "Delete Album…"]);
+        assert_eq!(new_texts(&before, &after), ["Play", "Shuffle", "Play Next", "Add to Queue", "Album Properties…", "Acquire Metadata…", "Rename Album…", "Merge into…", "Get lyrics…", "Mark as Instrumental", "Change Cover…", "Search Cover Online", "Tag Tools…", "Pin to Top", "Colour Label", "Remove from Library", "Delete Album…"]);
         click_only(&ctx, &mut p, last_text(&after, "Change Cover…"));
         assert!(p.cover_win.is_some(), "the page's menu opens the Cover window");
         p.cover_win = None;

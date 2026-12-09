@@ -1,0 +1,10 @@
+{
+ "strings": {
+  "Pin to Top": "トップに固定",
+  "Unpin": "固定を解除",
+  "For You · {month} {year}": "おすすめ · {year}年{month}",
+  "Make a For You playlist every month": "毎月「おすすめ」のプレイリストを作成する",
+  "Once a month, save a mix of up to 50 songs as a playlist named after the month, such as For You · December 2026: favourites, songs you have not played for a while and new songs close to what you like, chosen as the Daily Mix chooses them. The playlists of past months stay until you delete them. Turn this off to stop making them; the playlists already made are kept.": "月に1回、最大50曲のミックスを「おすすめ · 2026年12月」のように月の名前を付けたプレイリストとして保存します。曲はデイリーミックスと同じ方法で選ばれ、お気に入りの曲、しばらく再生していない曲、好みに近い新しい曲が入ります。過去の月のプレイリストは削除するまで残ります。オフにすると作成されなくなり、作成済みのプレイリストはそのまま残ります。"
+ },
+ "patterns": {}
+}

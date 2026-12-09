@@ -780,6 +780,8 @@ impl Player {
             .filter(|(i, _)| kept.as_ref().is_none_or(|k| k.contains(i)))
             .map(|(_, p)| (p.id.clone(), p.name.clone(), p.songs.clone()))
             .collect();
+        // 2.10: the pinned playlists first, in the order they were pinned
+        let lists = self.state.pinned_first("playlist", &lists, |l| l.0.clone());
         if lists.is_empty() {
             self.nothing_matches(ui, pal);
             return;
@@ -799,6 +801,9 @@ impl Player {
                         self.mosaic(&p, crect, songs, name);
                         if let Some(c) = self.label_of("playlist", id) {
                             crate::labels::paint_cover_dot(&p, crect, c, pal); // 2.3: its colour label
+                        }
+                        if self.is_pinned("playlist", id) {
+                            crate::pins::paint_card_pin(&p, crect); // 2.10: pinned to the top
                         }
                         if resp.hovered() {
                             ui.painter().rect_filled(crect, CornerRadius::same(8), Color32::from_black_alpha(30));

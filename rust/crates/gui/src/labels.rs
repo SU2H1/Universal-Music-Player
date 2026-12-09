@@ -167,6 +167,7 @@ impl Player {
             ui.close();
         }
         ui.separator();
+        self.pin_entry(ui, "playlist", id); // 2.10
         self.label_menu(ui, "playlist", id);
     }
 }

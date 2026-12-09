@@ -94,6 +94,19 @@ pub const LABEL_COLORS: [(&str, &str); 7] = [
     ("Grey", "#8e8e93"),
 ];
 
+/// 2.10: what can be pinned to the top of its own page (`PlayerState::pins`).
+pub const PIN_KINDS: [&str; 8] = ["song", "album", "artist", "album_artist", "genre", "year", "composer", "playlist"];
+
+/// The key a pin of this kind is kept under ("" when it cannot be pinned): as a colour
+/// label's (`label_key()`).
+pub fn pin_key(kind: &str, key: &str) -> String {
+    if PIN_KINDS.contains(&kind) {
+        label_key(kind, key)
+    } else {
+        String::new()
+    }
+}
+
 /// "#rrggbb" in lower case, or "" for anything else (Python `clean_label_color`).
 pub fn clean_label_color(value: &str) -> String {
     let v = crate::pyunicode::strip(value).to_lowercase();
@@ -196,6 +209,16 @@ pub struct PlayerState {
     /// "shuffle_gap" in player.json, written only when set
     pub shuffle_keep: Vec<String>,
     pub shuffle_gap: usize,
+    /// 2.10 (the user's ask of 2026-12-09, "Top of their own page"): the pinned songs,
+    /// albums, artists, album artists, genres, years, composers and playlists, as
+    /// (kind, key) keyed as colour labels are (`label_key()`), in the order they were
+    /// pinned; "pins" in player.json ({kind: [key, ...]}), written only when there is one
+    pub pins: Vec<(String, String)>,
+    /// 2.10 (the user's ask of 2026-12-09, "a For You playlist for every month"): the month
+    /// ("YYYY-MM", `recommend::month_of()`) whose For You playlist was made last, so each
+    /// month gets one (and not again after its playlist was deleted); "monthly_mix" in
+    /// player.json, written only once one was made
+    pub monthly_mix: String,
 }
 
 /// A song's own equalizer as kept in "song_eq" (2.6, 1e): "off", "builtin:<name>" of a
@@ -245,6 +268,8 @@ impl Default for PlayerState {
             song_moods: Default::default(),
             shuffle_keep: vec![],
             shuffle_gap: 0,
+            pins: vec![],
+            monthly_mix: String::new(),
         }
     }
 }
@@ -296,6 +321,9 @@ impl PlayerState {
             changed = true;
         }
         if self.labels.remove(&("song".to_string(), path.to_string())).is_some() {
+            changed = true;
+        }
+        if self.set_pinned("song", path, false) {
             changed = true;
         }
         if self.song_eq.remove(path).is_some() {
@@ -353,6 +381,14 @@ impl PlayerState {
             self.labels.insert(("song".to_string(), new.to_string()), color);
             changed = true;
         }
+        // 2.10: a pinned song stays pinned, at its place among the pins
+        if self.pins.iter().any(|(k, p)| k == "song" && p == old) {
+            self.pins.retain(|(k, p)| !(k == "song" && p == new));
+            for pin in self.pins.iter_mut().filter(|(k, p)| k == "song" && p == old) {
+                pin.1 = new.to_string();
+            }
+            changed = true;
+        }
         if let Some(eq) = self.song_eq.remove(old) {
             self.song_eq.insert(new.to_string(), eq);
             changed = true;
@@ -393,6 +429,52 @@ impl PlayerState {
             self.labels.insert((kind.to_string(), k), c.clone());
             Some(c)
         }
+    }
+
+    // ------------------------------------------------------------- pins ---
+    /// Where a song (path), album (key), artist, album artist, genre, year, composer (name)
+    /// or playlist (id) is among the pins of its kind (0 = pinned first), or None.
+    pub fn pin_rank(&self, kind: &str, key: &str) -> Option<usize> {
+        let k = pin_key(kind, key);
+        if k.is_empty() {
+            return None;
+        }
+        self.pins.iter().filter(|(pk, _)| pk == kind).position(|(_, pkey)| *pkey == k)
+    }
+
+    pub fn is_pinned(&self, kind: &str, key: &str) -> bool {
+        self.pin_rank(kind, key).is_some()
+    }
+
+    /// Pin it (after the pins it has already) or unpin it; true when that changed anything.
+    pub fn set_pinned(&mut self, kind: &str, key: &str, on: bool) -> bool {
+        let k = pin_key(kind, key);
+        if k.is_empty() || self.is_pinned(kind, key) == on {
+            return false;
+        }
+        if on {
+            self.pins.push((kind.to_string(), k));
+        } else {
+            self.pins.retain(|(pk, pkey)| !(pk == kind && *pkey == k));
+        }
+        true
+    }
+
+    /// `items` with the pinned ones of `kind` first, in the order they were pinned, and the
+    /// others after them in the order they had (`key_of` gives an item's key).
+    pub fn pinned_first<T: Clone>(&self, kind: &str, items: &[T], key_of: impl Fn(&T) -> String) -> Vec<T> {
+        if !self.pins.iter().any(|(k, _)| k == kind) {
+            return items.to_vec();
+        }
+        let rank: std::collections::HashMap<&str, usize> =
+            self.pins.iter().filter(|(k, _)| k == kind).enumerate().map(|(r, (_, key))| (key.as_str(), r)).collect();
+        let mut ranked: Vec<(usize, usize, &T)> = items
+            .iter()
+            .enumerate()
+            .map(|(i, t)| (rank.get(pin_key(kind, &key_of(t)).as_str()).copied().unwrap_or(usize::MAX), i, t))
+            .collect();
+        ranked.sort_by_key(|(r, i, _)| (*r, *i));
+        ranked.into_iter().map(|(_, _, t)| t.clone()).collect()
     }
 
     // ------------------------------------------------------ lyrics size ---
@@ -606,6 +688,7 @@ impl PlayerState {
 
     pub fn delete_playlist(&mut self, id: &str) {
         self.playlists.retain(|p| p.id != id);
+        self.set_pinned("playlist", id, false); // 2.10: its pin goes with it
     }
 
     /// Add songs that are not in the playlist yet, at its end; returns how many.
@@ -767,6 +850,18 @@ impl PlayerState {
                 }
                 labels.build()
             })
+            .put_if("pins", !self.pins.is_empty(), || {
+                let mut pins = ObjectBuilder::new();
+                for kind in PIN_KINDS {
+                    let of: Vec<Value> =
+                        self.pins.iter().filter(|(k, _)| k == kind).map(|(_, key)| Value::Str(key.clone())).collect();
+                    if !of.is_empty() {
+                        pins = pins.put(kind, Value::Array(of));
+                    }
+                }
+                pins.build()
+            })
+            .put_if("monthly_mix", !self.monthly_mix.is_empty(), || Value::Str(self.monthly_mix.clone()))
             .put("dsp", self.dsp.to_json())
             .put("layout", self.layout.cleaned().to_json())
             .put("last_page", crate::layout::clean_last(Some(&Value::Str(self.last_page.clone()))))
@@ -919,6 +1014,22 @@ impl PlayerState {
                 }
             }
         }
+        if let Some(pins @ Value::Object(_)) = data.get("pins") {
+            for kind in PIN_KINDS {
+                if let Some(Value::Array(given)) = pins.get(kind) {
+                    for key in given.iter().filter_map(Value::as_str) {
+                        st.set_pinned(kind, key, true);
+                    }
+                }
+            }
+        }
+        if let Some(m) = data.get("monthly_mix").and_then(Value::as_str) {
+            // "YYYY-MM" only
+            let ok = m.len() == 7 && m.as_bytes()[4] == b'-' && m.bytes().enumerate().all(|(i, b)| i == 4 || b.is_ascii_digit());
+            if ok {
+                st.monthly_mix = m.to_string();
+            }
+        }
         if let Some(Value::Object(given)) = data.get("song_eq") {
             for (p, c) in given {
                 let clean = clean_song_eq(c.as_str().unwrap_or(""));
@@ -988,6 +1099,34 @@ pub fn save(state: &PlayerState, path: Option<&Path>) -> std::io::Result<PathBuf
 
 #[cfg(test)]
 mod tests {
+    /// 2.10: pins are kept in the order they were made, by kind, through player.json, and
+    /// follow a song that is renamed; a deleted song's pin goes.
+    #[test]
+    fn pins_keep_their_order_and_follow_renames() {
+        let mut st = PlayerState::default();
+        assert!(st.set_pinned("artist", "Mira Calloway", true));
+        assert!(st.set_pinned("song", "/m/b.flac", true));
+        assert!(st.set_pinned("song", "/m/a.flac", true));
+        assert!(!st.set_pinned("song", "/m/a.flac", true), "already pinned");
+        assert!(!st.set_pinned("tab", "Mine", true), "tabs are not pinned");
+        assert!(st.is_pinned("artist", "MIRA CALLOWAY"), "names in any case");
+        assert_eq!(st.pin_rank("song", "/m/b.flac"), Some(0));
+        assert_eq!(st.pin_rank("song", "/m/a.flac"), Some(1));
+        let items = ["/m/c.flac", "/m/a.flac", "/m/d.flac", "/m/b.flac"].map(String::from);
+        assert_eq!(st.pinned_first("song", &items, |s| s.clone()), ["/m/b.flac", "/m/a.flac", "/m/c.flac", "/m/d.flac"]);
+        let back = PlayerState::from_json(&crate::json::parse(&crate::json::dumps(&st.to_json(), crate::json::Style::COMPACT)).unwrap());
+        let of = |s: &PlayerState, kind: &str| -> Vec<String> { s.pins.iter().filter(|(k, _)| k == kind).map(|(_, v)| v.clone()).collect() };
+        for kind in PIN_KINDS {
+            assert_eq!(of(&back, kind), of(&st, kind), "{kind}: the order of each kind is kept");
+        }
+        assert!(st.rename_path("/m/b.flac", "/m/b2.flac"));
+        assert_eq!(st.pin_rank("song", "/m/b2.flac"), Some(0));
+        assert!(st.forget_song("/m/a.flac"));
+        assert!(!st.is_pinned("song", "/m/a.flac"));
+        assert!(st.set_pinned("artist", "mira calloway", false));
+        assert!(!crate::json::dumps(&PlayerState::default().to_json(), crate::json::Style::COMPACT).contains("pins"), "written only when there is one");
+    }
+
     use super::*;
 
     #[test]

@@ -34,6 +34,11 @@ pub struct ForYouState {
     /// as Playlist (for the tests)
     pub card_rects: Vec<(String, Rect)>,
     pub save_rect: Option<Rect>,
+    /// 2.10: the month now ("YYYY-MM") and when it was read (`monthly_tick()`, once a
+    /// minute), and (library, history, likes, month) the month's For You playlist was worked
+    /// out for last when it had too few songs
+    month_now: Option<(std::time::Instant, String)>,
+    monthly_tried: Option<(u64, u64, u64, String)>,
 }
 
 fn clock() -> f64 {
@@ -47,6 +52,14 @@ pub fn mix_name(id: &str) -> &'static str {
 
 fn mix_note(id: &str) -> &'static str {
     recommend::MIXES.iter().find(|m| m.0 == id).map_or("", |m| m.2)
+}
+
+/// 2.10: the name of a month's For You playlist ("For You · December 2026"), in the app's
+/// language when it is made (`month` "YYYY-MM").
+pub fn monthly_name(month: &str) -> String {
+    let (year, m) = month.split_once('-').unwrap_or((month, "1"));
+    let m = m.parse::<usize>().unwrap_or(1).clamp(1, 12);
+    tr!("For You · {month} {year}", month = i18n::tr(realhires::stats::FULL_MONTHS[m - 1]), year = year)
 }
 
 impl Player {
@@ -65,6 +78,44 @@ impl Player {
         let mixes = Arc::new(recommend::mixes(&self.lib.tracks, &plays, &self.state.liked, &self.state.disliked, now, &key.4));
         self.foryou.cache = Some((key, mixes.clone()));
         mixes
+    }
+
+    /// 2.10 (the user's ask of 2026-12-09: "make a for you playlist for every month, add
+    /// option to turn off"): once a month, while the setting `monthly_mix` is on, the
+    /// month's mix (`recommend::monthly_mix()`, up to 50 songs drawn as the Daily Mix's) is
+    /// saved as an ordinary playlist, "For You · December 2026"; past months' playlists
+    /// stay.  The month is kept in player.json (`PlayerState::monthly_mix`), so a playlist
+    /// the user deletes is not made again that month.  The month is read once a minute;
+    /// while the mix would have too few songs it is worked out again only after the
+    /// library, the play history or a like changed.
+    pub fn monthly_tick(&mut self) {
+        if !self.scanner.cfg.monthly_mix || self.reading_library() || self.lib.tracks.is_empty() {
+            return;
+        }
+        let now = clock();
+        let month = match &self.foryou.month_now {
+            Some((at, m)) if at.elapsed() < std::time::Duration::from_secs(60) => m.clone(),
+            _ => {
+                let m = recommend::month_of(now);
+                self.foryou.month_now = Some((std::time::Instant::now(), m.clone()));
+                m
+            }
+        };
+        if self.state.monthly_mix == month {
+            return;
+        }
+        let key = (self.lib.gen, self.history_gen, self.likes_gen, month.clone());
+        if self.foryou.monthly_tried.as_ref() == Some(&key) {
+            return;
+        }
+        self.foryou.monthly_tried = Some(key);
+        let plays = self.history.as_ref().map(|h| h.plays(0.0, None)).unwrap_or_default();
+        let songs = recommend::monthly_mix(&self.lib.tracks, &plays, &self.state.liked, &self.state.disliked, now, &month);
+        if songs.is_empty() {
+            return;
+        }
+        self.state.monthly_mix = month.clone();
+        self.new_playlist(&monthly_name(&month), &songs); // (saves player.json)
     }
 
     /// The songs of a mix in its order (empty when the mix is not there now).
@@ -391,6 +442,7 @@ mod tests {
         cfg.library_folders = vec![music.to_string_lossy().into_owned()];
         cfg.theme = "Light".into();
         cfg.analyse_moods = false; // not this test's business
+        cfg.monthly_mix = false; // 2.10: nor the month's playlist (`monthly_for_you_playlist_210`)
         realhires::settings::save(&cfg, None).unwrap();
         let ctx = egui::Context::default();
         let mut p = Player::new(&ctx, cfg, vec![]);
@@ -558,6 +610,110 @@ mod tests {
         assert_eq!(p.state.playlist(&id).unwrap().name, "お気に入りミックス");
         assert_eq!(p.foryou.message, "8曲のプレイリスト「お気に入りミックス」を作成しました。");
         assert_eq!(p.page_label(&Page::Mix("daily".into())), "デイリーミックス");
+        i18n::set_thread_language("en");
+        p.on_exit();
+        let _ = std::fs::remove_dir_all(&tmp);
+    }
+
+    /// 2.10: the month's For You playlist: none while there are too few songs to choose
+    /// from; with a history and likes, once, named after the month, with the songs of
+    /// `recommend::monthly_mix()` (never a skipped or disliked song) and kept in
+    /// player.json; not made again that month after more plays or after it was deleted;
+    /// never with the setting off; the name in Japanese.
+    #[test]
+    fn monthly_for_you_playlist_210() {
+        let _env = crate::TEST_ENV.lock().unwrap_or_else(|e| e.into_inner());
+        i18n::set_thread_language("en");
+        let tmp = std::env::temp_dir().join(format!("rhr-monthly-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&tmp);
+        let music = tmp.join("Music");
+        std::env::set_var("REALHIRES_RESULTS", tmp.join("results.sqlite"));
+        std::env::set_var("REALHIRES_SETTINGS", tmp.join("settings.json"));
+        std::env::set_var(musiclib::LIBRARY_ENV, tmp.join("library.sqlite"));
+        std::env::set_var(playerstate::PLAYER_ENV, tmp.join("player.json"));
+        std::env::set_var(crate::audio::BACKEND_ENV, "null");
+        std::env::set_var(realhires::themes::THEMES_ENV, tmp.join("themes.json"));
+        std::env::set_var(realhires::smarttabs::TABS_ENV, tmp.join("tabs"));
+        std::env::set_var(realhires::covers::COVERS_ENV, tmp.join("covers"));
+        let mut s: HashMap<&str, String> = HashMap::new();
+        for (artist, album, genre, titles) in ALBUMS {
+            for (i, title) in titles.iter().enumerate() {
+                s.insert(title, song(&music, artist, album, genre, title, i + 1));
+            }
+        }
+        let mut cfg = Settings::default();
+        assert!(cfg.monthly_mix, "on unless the user turns it off");
+        cfg.library_folders = vec![music.to_string_lossy().into_owned()];
+        cfg.theme = "Light".into();
+        cfg.analyse_moods = false;
+        realhires::settings::save(&cfg, None).unwrap();
+        let ctx = egui::Context::default();
+        let mut p = Player::new(&ctx, cfg.clone(), vec![]);
+        run_until(&ctx, &mut p, "the library index", |p| p.lib.tracks.len() == 11 && p.library_status().is_none());
+        for _ in 0..3 {
+            run(&ctx, &mut p, vec![]);
+        }
+        assert!(p.state.playlists.is_empty() && p.state.monthly_mix.is_empty(), "nothing to choose from yet");
+
+        // ---- a history, two likes and a dislike: the month's playlist, once
+        invent_history(&mut p, &s);
+        p.toggle_like(&s["First Light"]);
+        p.toggle_like(&s["Porch Lamp"]);
+        p.toggle_dislike(&s["Carrier Wave"]);
+        run(&ctx, &mut p, vec![]);
+        let month = recommend::month_of(clock());
+        let t = realhires::stats::local_parts(clock());
+        let name = format!("For You · {} {}", realhires::stats::FULL_MONTHS[t.month as usize - 1], t.year);
+        assert_eq!(p.state.playlists.iter().map(|x| x.name.as_str()).collect::<Vec<_>>(), [name.as_str()]);
+        let plays = p.history.as_ref().unwrap().plays(0.0, None);
+        let want = recommend::monthly_mix(&p.lib.tracks, &plays, &p.state.liked, &p.state.disliked, clock(), &month);
+        let made = p.state.playlists[0].songs.clone();
+        assert_eq!(made, want);
+        assert!(made.len() >= recommend::MIN_SONGS && made.len() <= recommend::MONTHLY_SIZE, "{made:?}");
+        assert!(made.contains(&s["First Light"]) && made.contains(&s["Porch Lamp"]), "the liked songs: {made:?}");
+        assert!(!made.contains(&s["Umbrella Weather"]) && !made.contains(&s["Carrier Wave"]), "skipped or disliked: {made:?}");
+        let saved = playerstate::load(None);
+        assert_eq!((saved.monthly_mix.as_str(), saved.playlists.len()), (month.as_str(), 1), "kept in player.json");
+        // more plays and likes this month: no second one
+        p.toggle_like(&s["Taxi Lights"]);
+        invent_history(&mut p, &s);
+        for _ in 0..3 {
+            run(&ctx, &mut p, vec![]);
+        }
+        assert_eq!(p.state.playlists.len(), 1);
+        // deleted: not made again this month
+        let id = p.state.playlists[0].id.clone();
+        p.confirmed(crate::player::ConfirmAction::DeletePlaylist(id));
+        p.toggle_like(&s["Glacier Song"]);
+        for _ in 0..3 {
+            run(&ctx, &mut p, vec![]);
+        }
+        assert!(p.state.playlists.is_empty());
+        p.on_exit();
+
+        // ---- the setting off: none, even for a month without one
+        let mut st = playerstate::load(None);
+        st.monthly_mix.clear();
+        playerstate::save(&st, None).unwrap();
+        cfg.monthly_mix = false;
+        realhires::settings::save(&cfg, None).unwrap();
+        let mut p = Player::new(&ctx, cfg.clone(), vec![]);
+        run_until(&ctx, &mut p, "the library", |p| p.lib.tracks.len() == 11 && p.library_status().is_none());
+        for _ in 0..3 {
+            run(&ctx, &mut p, vec![]);
+        }
+        assert!(p.state.playlists.is_empty() && p.state.monthly_mix.is_empty());
+        // ... and on again: this month's
+        p.change_settings(|c| c.monthly_mix = true);
+        for _ in 0..3 {
+            run(&ctx, &mut p, vec![]);
+        }
+        assert_eq!(p.state.playlists.iter().map(|x| x.name.as_str()).collect::<Vec<_>>(), [name.as_str()]);
+
+        // ---- the name in the app's language when it is made
+        assert_eq!(monthly_name("2027-01"), "For You · January 2027");
+        i18n::set_thread_language("ja");
+        assert_eq!(monthly_name("2027-01"), "おすすめ · 2027年1月");
         i18n::set_thread_language("en");
         p.on_exit();
         let _ = std::fs::remove_dir_all(&tmp);

@@ -68,6 +68,11 @@ pub const DAILY_REDISCOVER: usize = 8;
 pub const DAILY_DISCOVER: usize = 8;
 /// each part of the Daily Mix is drawn from this many times its songs
 pub const DAILY_POOL: usize = 3;
+/// 2.10: the month's For You playlist (`monthly_mix()`): its size and its parts, drawn as
+/// the Daily Mix's are
+pub const MONTHLY_SIZE: usize = 50;
+pub const MONTHLY_REDISCOVER: usize = 10;
+pub const MONTHLY_DISCOVER: usize = 10;
 const DAY: f64 = 86400.0;
 
 /// id, name, description (English; the apps show them through `i18n::tr()`)
@@ -510,6 +515,19 @@ fn first(v: &[String], n: usize) -> &[String] {
 
 /// The Daily Mix of `day` from the mixes' candidates (see the Python module's text).
 pub fn daily_mix(day: &str, pools: &Candidates, artist_of: &dyn Fn(&str) -> String) -> Vec<String> {
+    drawn_mix(day, pools, artist_of, (DAILY_SIZE, DAILY_REDISCOVER, DAILY_DISCOVER, DAILY_PER_ARTIST))
+}
+
+/// A mix drawn as the Daily Mix is, in the order of `seed` (a day, or a month for
+/// `monthly_mix()`): `rediscover` songs from the best of Rediscover, `discover` from New For
+/// You and the rest from the Favourites Mix, at most `per_artist` songs of an artist (more
+/// until the mix has `MIN_FILL` songs), each part drawn from `DAILY_POOL` times its songs.
+fn drawn_mix(
+    seed: &str,
+    pools: &Candidates,
+    artist_of: &dyn Fn(&str) -> String,
+    (size, rediscover, discover, per_artist): (usize, usize, usize, usize),
+) -> Vec<String> {
     let mut counts: HashMap<String, usize> = HashMap::new();
     let mut chosen: Vec<String> = vec![];
     let mut seen: HashSet<String> = HashSet::new();
@@ -532,13 +550,13 @@ pub fn daily_mix(day: &str, pools: &Candidates, artist_of: &dyn Fn(&str) -> Stri
         }
         got
     };
-    take(&day_order(day, first(&pools.rediscover, DAILY_POOL * DAILY_REDISCOVER)), DAILY_REDISCOVER, DAILY_PER_ARTIST, &mut chosen);
-    take(&day_order(day, first(&pools.discover, DAILY_POOL * DAILY_DISCOVER)), DAILY_DISCOVER, DAILY_PER_ARTIST, &mut chosen);
-    let rest = DAILY_SIZE - DAILY_REDISCOVER - DAILY_DISCOVER;
-    let favourites = day_order(day, first(&pools.favourites, DAILY_POOL * rest));
-    let room = DAILY_SIZE - chosen.len();
-    take(&favourites, room, DAILY_PER_ARTIST, &mut chosen);
-    let mut limit = DAILY_PER_ARTIST;
+    take(&day_order(seed, first(&pools.rediscover, DAILY_POOL * rediscover)), rediscover, per_artist, &mut chosen);
+    take(&day_order(seed, first(&pools.discover, DAILY_POOL * discover)), discover, per_artist, &mut chosen);
+    let rest = size - rediscover - discover;
+    let favourites = day_order(seed, first(&pools.favourites, DAILY_POOL * rest));
+    let room = size - chosen.len();
+    take(&favourites, room, per_artist, &mut chosen);
+    let mut limit = per_artist;
     while chosen.len() < MIN_FILL {
         limit += 1;
         let room = MIN_FILL - chosen.len();
@@ -547,7 +565,28 @@ pub fn daily_mix(day: &str, pools: &Candidates, artist_of: &dyn Fn(&str) -> Stri
             break;
         }
     }
-    spread_artists(&day_order(day, &chosen), artist_of)
+    spread_artists(&day_order(seed, &chosen), artist_of)
+}
+
+/// The local month of `now` as the month's For You playlist uses it: "2026-12".
+pub fn month_of(now: f64) -> String {
+    let t = local_parts(now);
+    format!("{:04}-{:02}", t.year, t.month)
+}
+
+/// 2.10 (the user's ask of 2026-12-09: "make a for you playlist for every month"): the songs
+/// of `month`'s ("YYYY-MM", `month_of(now)`) For You playlist, up to `MONTHLY_SIZE`: drawn
+/// as the Daily Mix is (favourites, songs to rediscover and new songs close to what the
+/// user likes), in the month's order; empty when it would have fewer than `MIN_SONGS`.
+pub fn monthly_mix(tracks: &[Track], plays: &[Play], liked: &[String], disliked: &[String], now: f64, month: &str) -> Vec<String> {
+    let pools = candidates(tracks, plays, liked, disliked, now);
+    let artists: HashMap<&str, String> = tracks.iter().map(|t| (t.path.as_str(), artist_key(t))).collect();
+    let artist_of = |path: &str| artists.get(path).cloned().unwrap_or_default();
+    let mix = drawn_mix(month, &pools, &artist_of, (MONTHLY_SIZE, MONTHLY_REDISCOVER, MONTHLY_DISCOVER, MAX_PER_ARTIST));
+    if mix.len() < MIN_SONGS {
+        return vec![];
+    }
+    mix
 }
 
 /// The mixes, in `MIXES`' order, those with fewer than `MIN_SONGS` songs left out.

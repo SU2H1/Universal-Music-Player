@@ -57,6 +57,9 @@ mod moodpages;
 mod musicvideo;
 mod pages;
 mod pagesearch;
+mod pins;
+#[cfg(test)]
+mod pins210;
 mod pastelyrics;
 mod places;
 mod renaming;

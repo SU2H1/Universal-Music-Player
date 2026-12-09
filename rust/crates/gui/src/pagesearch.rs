@@ -290,9 +290,11 @@ impl Player {
     /// The cards of a grouping page (indices into `lib.groups(kind)`) the box keeps, by name.
     pub fn filter_groups(&mut self, kind: &'static str) -> Vec<usize> {
         let n = self.lib.groups(kind).len();
-        let all: Vec<usize> = (0..n).collect();
+        // 2.10: the pinned ones first
+        let pin = crate::pins::pin_kind(kind);
+        let all = self.pinned_order(&format!("groups:{kind}"), pin, n, |p, i| p.lib.groups(kind)[i].name.clone()).to_vec();
         match self.filter_items(&format!("groups:{kind}"), &all, |p, i| group_names(p, kind, *i)) {
-            Some(kept) => kept.to_vec(),
+            Some(kept) => kept.iter().map(|i| all[*i]).collect(),
             None => all,
         }
     }

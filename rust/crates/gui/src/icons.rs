@@ -63,6 +63,8 @@ pub enum Icon {
     Refresh,
     /// the Song Map page: a map folded in three (2.9, item 11)
     Map,
+    /// 2.10: a pushpin, leaning right (Pin to Top, and the mark of a pinned item)
+    Pin,
 }
 
 fn heart_points(c: Pos2, s: f32) -> Vec<Pos2> {
@@ -533,6 +535,19 @@ pub fn paint(p: &Painter, rect: Rect, icon: Icon, color: Color32) {
             for i in 1..3 {
                 p.line_segment([top[i], pos2(xs[i], c.y + hh + lift(i))], stroke);
             }
+        }
+        Icon::Pin => {
+            // a pushpin seen from the side, leaning 45° to the right: a round head on top,
+            // a short body, a collar, and the needle down to the bottom left
+            let d = vec2(0.7071, -0.7071); // up the pin, towards the head
+            let n = vec2(d.y.abs(), d.x.abs()); // across it
+            let base = c - d * (s * 0.06);
+            let head = base + d * (s * 0.26);
+            p.circle_filled(head, s * 0.15, color);
+            let body = [base + n * (s * 0.09), head + n * (s * 0.07), head - n * (s * 0.07), base - n * (s * 0.09)];
+            p.add(Shape::convex_polygon(body.to_vec(), color, Stroke::NONE));
+            p.line_segment([base + n * (s * 0.2), base - n * (s * 0.2)], Stroke::new(w * 1.2, color));
+            p.line_segment([base, base - d * (s * 0.34)], stroke);
         }
     }
 }
