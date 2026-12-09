@@ -227,6 +227,12 @@ pub struct PlayerState {
     /// address (description addresses on the local network); "network_places" in
     /// player.json, written only once one was added
     pub network_places: Vec<String>,
+    /// 2.13 (item 10, third batch): the devices paired to control this player (only their
+    /// tokens' SHA-256); "remote_paired" in player.json, written only once one was paired
+    pub remote_paired: Vec<crate::remote::Paired>,
+    /// 2.13 (item 10, third batch): the players this copy is paired with, to control them;
+    /// "remote_links" in player.json
+    pub remote_links: Vec<crate::remote::Link>,
 }
 
 /// A song's own equalizer as kept in "song_eq" (2.6, 1e): "off", "builtin:<name>" of a
@@ -280,6 +286,8 @@ impl Default for PlayerState {
             monthly_mix: String::new(),
             previous_theme: String::new(),
             network_places: vec![],
+            remote_paired: vec![],
+            remote_links: vec![],
         }
     }
 }
@@ -872,6 +880,8 @@ impl PlayerState {
             .put_if("network_places", !self.network_places.is_empty(), || {
                 Value::Array(self.network_places.iter().cloned().map(Value::Str).collect())
             })
+            .put_if("remote_paired", !self.remote_paired.is_empty(), || Value::Array(self.remote_paired.iter().map(|p| p.to_json()).collect()))
+            .put_if("remote_links", !self.remote_links.is_empty(), || Value::Array(self.remote_links.iter().map(|l| l.to_json()).collect()))
             .put("dsp", self.dsp.to_json())
             .put("layout", self.layout.cleaned().to_json())
             .put("last_page", crate::layout::clean_last(Some(&Value::Str(self.last_page.clone()))))
@@ -1053,6 +1063,20 @@ impl PlayerState {
             for p in places.iter().filter_map(Value::as_str) {
                 if crate::upnp::is_local_url(p) && !st.network_places.iter().any(|x| x == p) && st.network_places.len() < 20 {
                     st.network_places.push(p.to_string());
+                }
+            }
+        }
+        if let Some(Value::Array(list)) = data.get("remote_paired") {
+            for p in list.iter().filter_map(crate::remote::Paired::from_json) {
+                if !st.remote_paired.iter().any(|x| x.id == p.id) && st.remote_paired.len() < 50 {
+                    st.remote_paired.push(p);
+                }
+            }
+        }
+        if let Some(Value::Array(list)) = data.get("remote_links") {
+            for l in list.iter().filter_map(crate::remote::Link::from_json) {
+                if !st.remote_links.iter().any(|x| x.udn == l.udn && !l.udn.is_empty()) && st.remote_links.len() < 20 {
+                    st.remote_links.push(l);
                 }
             }
         }

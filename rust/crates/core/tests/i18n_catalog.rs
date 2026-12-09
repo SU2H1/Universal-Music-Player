@@ -170,6 +170,8 @@ fn core_texts() -> Vec<String> {
     out.extend(playerror::SENTENCES.iter().chain(playerror::CAUSES.iter()).map(|s| s.to_string()));
     // 2.13 (item 10): a song of another computer, and one a network player did not take
     out.extend([playerror::NETWORK_SENTENCE, playerror::NETWORK_CAUSE, playerror::PLAYER_SENTENCE, playerror::PLAYER_CAUSE].map(String::from));
+    // 2.13 (item 10, third batch): the paired remote's sentences
+    out.extend(realhires::remote::SENTENCES.iter().map(|s| s.to_string()));
     for (_, name) in layout::SIDEBAR.iter().chain(layout::FOOT.iter()).chain(layout::LIBRARY.iter()) {
         out.push(name.to_string());
     }

@@ -2640,7 +2640,8 @@ impl Player {
                 let group = GROUPS.get(self.settings_group).copied().unwrap_or(ADDONS_GROUP);
                 ui.label(RichText::new(i18n::tr(group)).font(look::title(20.0)).color(pal.text));
                 ui.add_space(8.0);
-                egui::ScrollArea::vertical().id_salt("settings-page").auto_shrink([false, false]).show(ui, |ui| {
+                let view = egui::ScrollArea::vertical().id_salt("settings-page").auto_shrink([false, false]).show(ui, |ui| {
+                    look::clear_of_scroll_bar(ui); // 2.13: the theme tiles ran under the floating bar
                     if group == ADDONS_GROUP {
                         self.addons_settings_ui(ui, pal); // 2.7 (item 6): no settings of settings.json
                         return;
@@ -2707,6 +2708,7 @@ impl Player {
                         }
                     }
                 });
+                self.settings_view = view.inner_rect;
             });
         });
     }

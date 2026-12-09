@@ -1,14 +1,16 @@
-## What's new in 2.12.0
+## What's new in 2.13.0
 
 Your library, likes, playlists, pins, play history, themes, settings, saved results and your layout are kept.
 
-**Choose which lyrics a song uses.** LRCLIB often has several lyrics for one song, such as the studio and the live version, or synced and plain ones. Click **Choose Lyrics…** on the **Lyrics** tab of a song's **Properties** (or **Show all results** in the Download synced lyrics window) to see every one LRCLIB has for the song, the exact match first, each with its album, length and kind. Nothing changes until you pick one with **Use these lyrics**; the lyrics you pick then replace the song's lyrics.
+**Music on the local network.** Play the songs of one computer on another one at home, such as a Windows PC's library on a Mac. On the computer with the songs, turn on **Settings → Network → Share my library on the local network**. On the other one, open **Network** on the Library page or in the sidebar, choose the computer, and play its albums, artists, genres, playlists or all its songs. Nothing is copied, and the songs stay the other computer's. If a computer does not show up, type the address its Settings → Network shows under **Add a computer by its address**. Other DLNA media servers on the network, such as a NAS, are listed there too, and DLNA players such as a TV can play your shared library.
 
-**Music keeps playing while the window is minimised.** When the app's window was minimised (or, on a Mac, hidden behind other windows), the song playing ended and the next one did not start. Songs now go on one after another, the play history and scrobbling keep counting, and the Windows taskbar's play and skip buttons work while the window is hidden.
+**Play on a network player.** The new **Play On** button in the playback bar and the full-screen player sends the music to a network audio player at home (a UPnP / DLNA streamer, speaker, AV receiver or TV), and **This Computer** brings it back. Play, pause, seeking, Next, Previous and the volume work as usual, and songs in a format the player does not take are converted on the way. The equalizer, the DSP chain and ReplayGain are not applied on a network player.
 
-**No "No lyrics found" under the cover.** When a song has no lyrics and the lyrics half of Now Playing is closed, nothing is written under the cover any more once LRCLIB had none; "Looking for lyrics…" still shows while they are looked up, and the **Lyrics** button opens the half with **Get lyrics**.
+**Control another computer's player.** One copy of the app can control another one, for example the PC connected to the stereo from a laptop. On the computer to control, turn on **Settings → Network → Let paired computers control this player** and choose **Pair a Computer…**; on the other one, open **Network**, choose it under **Players to control** and type the six-digit code it shows. Its page then shows what is playing there, with Previous, Play / Pause, Next, the position and the volume, its Up Next, and a search of its library to play, play next or add to the queue. **Remove** in Settings → Network ends a pairing at any time.
 
-**Switch themes with one click.** **Settings → Appearance → Themes** now shows every theme as a tile in its own colours: the built-in ones (Mainstream, Ethical and Skin Head included), your own and the ones you imported. Click one to use it. **Use the Default Theme** goes back to Match the system, and **Back to …** goes back to the theme you used before, even after a restart.
+Only devices on your local network are answered, songs are named by a code instead of their file names, and all three features are off until you turn them on. The first time, your firewall may ask whether the app may accept connections: allow it on private networks.
+
+**Fixes.** The theme tiles in **Settings → Appearance → Themes** no longer run under the scroll bar on the right. Updating the library no longer misses songs added while the app was writing other library data at the same moment.
 
 ## Download
 

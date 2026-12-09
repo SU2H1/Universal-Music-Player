@@ -3124,3 +3124,17 @@ position. It fetches the songs from a server the app opens only for them (by a c
 does not take is turned into FLAC, WAV or MP3 first. The equalizer, the DSP chain and ReplayGain are not applied
 there, and songs are not gapless. This Computer brings the music back; a player that stops answering is given up with
 a sentence. The choice lasts while the app runs.
+
+Settled while building (batch 3): the paired remote. Settings → Network → **Let paired computers control this
+player** (off by default) lets another copy of the app control this one; **Pair a Computer…** shows a six-digit code
+for ten minutes, which pairs one computer once and stops working after five wrong tries, and **Paired computers**
+lists the computers paired, each with **Remove**, which ends its pairing at once. The other copy's Network page lists
+the players to control (found on the network, or by the address of a computer added there) and those paired before;
+a player's page asks once for its code, then shows what plays there with the cover and the position (drag to seek),
+Previous, Play / Pause, Next, the volume (not with bit-perfect playback there), its Up Next (a click plays a song now,
+Remove takes one out) and a search of its library with Play, Play Next and Add to Queue for songs and Play and Add
+to Queue for albums; **Forget This Player** forgets it on this side. The songs play on the controlled computer from
+its library with its own settings. Only the local network is answered, every request carries the pairing's key (the
+controlled computer keeps only its SHA-256), and songs travel as codes, never paths. Not built: control from a phone
+(issue #13 item 26), and a remote that browses the other computer's library page by page (its search finds songs and
+albums).

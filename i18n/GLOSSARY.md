@@ -70,3 +70,4 @@ translation yet.
 | Acquire Metadata… (2.2; "Get info from MusicBrainz…" in 2.1) | メタデータを取得… (2.1: MusicBrainzから情報を取得…) |
 | Network / Share my library on the local network (2.13) | ネットワーク / ローカルネットワークでライブラリを共有 |
 | Play On / This Computer / network player (2.13) | 再生先 / このコンピュータ / ネットワークプレーヤー |
+| Players to control / Pair a Computer… / Paired (2.13) | 操作できるプレーヤー / コンピュータとペアリング… / ペアリング済み |

@@ -331,6 +331,52 @@ fn theme_switcher_212_tiles_previous_and_default() {
     let _ = std::fs::remove_dir_all(&tmp);
 }
 
+/// The user's report of 2026-12-09 (2.13), "the layout of optional themes is clipping with the
+/// scroll bar on the right": egui's scroll bar floats over the page's right edge and takes no
+/// room, so a row's last tile ran under it.  At every window width the tiles keep clear of the
+/// bar at its widest (hovered), outline included.
+#[test]
+fn theme_tiles_keep_clear_of_the_scroll_bar_213() {
+    let _env = crate::TEST_ENV.lock().unwrap_or_else(|e| e.into_inner());
+    i18n::set_thread_language("English");
+    let tmp = std::env::temp_dir().join(format!("rhr-themebar213-{}", std::process::id()));
+    isolate(&tmp);
+    let mut cfg = Settings::default();
+    cfg.analyse_moods = false;
+    realhires::settings::save(&cfg, None).unwrap();
+    let ctx = egui::Context::default();
+    let mut p = Player::new(&ctx, cfg, vec![]);
+    run(&ctx, &mut p, vec![]);
+    p.go(Page::Settings);
+    let t = settle(&ctx, &mut p);
+    let appearance = t.iter().find(|(s, _)| s == "Appearance").map(|(_, r)| *r).expect("Appearance");
+    click(&ctx, &mut p, appearance.center());
+    settle(&ctx, &mut p);
+    assert!(!p.theme_tiles.is_empty());
+    let frame_at = |p: &mut Player, w: f32| {
+        let raw = egui::RawInput { screen_rect: Some(Rect::from_min_size(pos2(0.0, 0.0), vec2(w, H))), ..Default::default() };
+        ctx.run_ui(raw, |ui| p.ui(ui)).drop_without_applying_deltas();
+    };
+    let scroll = ctx.global_style().spacing.scroll;
+    let bar = scroll.bar_width + scroll.bar_outer_margin;
+    let outline = 3.0; // the theme in use
+    let mut widths = 0;
+    for w in (1024..=1200).step_by(3) {
+        for _ in 0..3 {
+            frame_at(&mut p, w as f32);
+        }
+        let view = p.settings_view;
+        assert!(view.width() > 200.0, "{w}: {view:?}");
+        for (name, r) in &p.theme_tiles {
+            assert!(r.right() + outline <= view.right() - bar, "{w} px: {name} {r:?} under the scroll bar of {view:?}");
+        }
+        widths += 1;
+    }
+    assert!(widths > 50);
+    drop(p);
+    let _ = std::fs::remove_dir_all(&tmp);
+}
+
 /// One `App::logic()` call as eframe makes it while the window is minimised: no ui pass, only
 /// the window's state in the input.
 fn hidden_logic(ctx: &egui::Context, p: &mut Player) {

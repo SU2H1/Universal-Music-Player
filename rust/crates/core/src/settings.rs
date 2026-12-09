@@ -572,6 +572,11 @@ settings! {
     share_name: String = s(""), "Network", "Name other devices show",
         s("The name your library has on other devices. Empty: the computer's name followed by (Universal Music \
            Player)."), Str, None, None, NUMS;
+    remote_control: bool = false, "Network", "Let paired computers control this player",
+        s("Let another computer with this app control what this one plays: play, pause, skip, seek, set the \
+           volume, change Up Next and play songs of this library, from its Network page. A computer must first be \
+           paired with the code this one shows under Pair a Computer…, and a pairing can be removed here at any time. \
+           Only computers on your local network are answered."), Bool, None, None, NUMS;
 
     // ---- Updates (2.8, issue #13 item 15) ------------------------------------
     check_updates: bool = true, "Updates", "Check for updates when the app starts",
