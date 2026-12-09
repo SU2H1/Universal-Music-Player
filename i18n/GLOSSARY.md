@@ -68,3 +68,5 @@ translation yet.
 | Unknown Artist / Unknown Album / Unknown Genre / Unknown Composer / Unknown Year | 不明なアーティスト / 不明なアルバム / 不明なジャンル / 不明な作曲者 / 不明な年 |
 | Match the system | システムに合わせる |
 | Acquire Metadata… (2.2; "Get info from MusicBrainz…" in 2.1) | メタデータを取得… (2.1: MusicBrainzから情報を取得…) |
+| Network / Share my library on the local network (2.13) | ネットワーク / ローカルネットワークでライブラリを共有 |
+| Play On / This Computer / network player (2.13) | 再生先 / このコンピュータ / ネットワークプレーヤー |

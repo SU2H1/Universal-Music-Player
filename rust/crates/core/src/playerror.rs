@@ -150,6 +150,10 @@ pub fn cause(kind: &str) -> &'static str {
 pub const NETWORK_SENTENCE: &str = "This song could not be played: the other device did not send it (it may be off or no longer sharing).";
 pub const NETWORK_CAUSE: &str = "The other device did not send it.";
 
+/// 2.13 (item 10, batch 2): a song the network player it was sent to did not take or play.
+pub const PLAYER_SENTENCE: &str = "This song could not be played: the network player did not take it.";
+pub const PLAYER_CAUSE: &str = "The network player did not take it.";
+
 /// Whether a failure of a song of another computer is the other device's (it did not
 /// answer or refused), rather than the song's own (`kind` from `classify()`).
 pub fn is_network_failure(kind: &str) -> bool {
@@ -160,6 +164,9 @@ pub fn is_network_failure(kind: &str) -> bool {
 pub fn cause_of(message: &str) -> &str {
     if message == NETWORK_SENTENCE {
         return NETWORK_CAUSE;
+    }
+    if message == PLAYER_SENTENCE {
+        return PLAYER_CAUSE;
     }
     SENTENCES.iter().position(|s| *s == message).map(|i| CAUSES[i]).unwrap_or(message)
 }

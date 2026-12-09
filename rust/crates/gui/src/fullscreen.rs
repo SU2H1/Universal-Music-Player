@@ -339,6 +339,8 @@ impl Player {
         ui.scope_builder(egui::UiBuilder::new().max_rect(right).layout(egui::Layout::right_to_left(Align::Center)).id_salt("fs-right"), |ui| {
             ui.spacing_mut().item_spacing.x = 8.0;
             self.volume_controls(ui, 110.0);
+            // 2.13 (item 10, batch 2): play on a network player
+            self.play_on_button(ui, pal, 32.0);
             ui.add_space(8.0);
             let info = icons::button(ui, Icon::Info, 32.0, self.info.is_some(), has, tr!("Playback info"));
             hits.buttons.push(("info", info.rect));

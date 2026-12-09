@@ -3115,3 +3115,12 @@ each a song list with Play, Shuffle and the search box. Its songs play here with
 gapless playback and can be sought; they are fetched while they play and never copied, added to the library, liked,
 disliked, counted in the history or scrobbled, and their menu has Play Next and Add to Queue. Only local addresses are
 answered and asked, songs are offered by a code instead of their paths, and nothing is changed on either computer.
+
+Settled while building (batch 2): the **Play On** button in the playback bar (beside the volume, and in the
+full-screen player) lists This Computer and the network players found (UPnP / DLNA MediaRenderer devices: network
+speakers, AV receivers, TVs, streamers), with Look Again. A player chosen plays the song from where it was, and the
+queue goes on there: play, pause, seeking, Next, Previous and the volume control it, and the LCD follows its
+position. It fetches the songs from a server the app opens only for them (by a code, nothing to browse); a format it
+does not take is turned into FLAC, WAV or MP3 first. The equalizer, the DSP chain and ReplayGain are not applied
+there, and songs are not gapless. This Computer brings the music back; a player that stops answering is given up with
+a sentence. The choice lasts while the app runs.

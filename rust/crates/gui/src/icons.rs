@@ -75,6 +75,8 @@ pub enum Icon {
     Microphone,
     /// 2.13 (item 10): the Network page
     Network,
+    /// 2.13 (item 10, batch 2): a speaker with waves going out (Play On a network player)
+    PlayOn,
     /// 2.11: an "i" in a ring (Playback info)
     Info,
 }
@@ -599,6 +601,23 @@ pub fn paint(p: &Painter, rect: Rect, icon: Icon, color: Color32) {
             p.line_segment([left, right], stroke);
             for q in [top, left, right] {
                 p.circle_filled(q, s * 0.11, color);
+            }
+        }
+        Icon::PlayOn => {
+            // a speaker cabinet with its cone, and two waves going out to its right
+            let body = Rect::from_center_size(pos2(c.x - s * 0.12, c.y), vec2(s * 0.34, s * 0.56));
+            p.rect_stroke(body, 2.0, stroke, egui::StrokeKind::Middle);
+            p.circle_stroke(pos2(body.center().x, body.center().y + s * 0.07), s * 0.09, stroke);
+            p.circle_filled(pos2(body.center().x, body.top() + s * 0.12), w * 0.8, color);
+            for r in [s * 0.16, s * 0.3] {
+                let o = pos2(body.right() + s * 0.02, c.y);
+                let pts: Vec<Pos2> = (0..=10)
+                    .map(|i| {
+                        let a = -0.9 + 1.8 * i as f32 / 10.0;
+                        pos2(o.x + r * a.cos(), o.y + r * a.sin())
+                    })
+                    .collect();
+                poly(p, &pts, stroke, false);
             }
         }
         Icon::Info => {

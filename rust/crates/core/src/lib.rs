@@ -44,6 +44,7 @@ pub mod lyricsqueue;
 pub mod moods;
 pub mod musicbrainz;
 pub mod musiclib;
+pub mod netplay;
 pub mod netshare;
 pub mod paths;
 pub mod places;

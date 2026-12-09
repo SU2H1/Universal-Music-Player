@@ -1,0 +1,17 @@
+{
+  "strings": {
+    "{player} (network player)": "{player}（ネットワークプレーヤー）",
+    "No: the songs play on a network player": "いいえ：曲はネットワークプレーヤーで再生されています",
+    "Playing on {player}": "{player}で再生中",
+    "Play On": "再生先",
+    "This Computer": "このコンピュータ",
+    "Looking for network players…": "ネットワークプレーヤーを探しています…",
+    "No network players were found.": "ネットワークプレーヤーは見つかりませんでした。",
+    "On a network player the equalizer, the DSP chain and ReplayGain are not applied, and songs do not follow each other gaplessly.": "ネットワークプレーヤーでは、イコライザ、DSPチェーン、ReplayGainは適用されず、曲はギャップレスでつながりません。",
+    "This song could not be played: the network player did not take it.": "この曲を再生できませんでした：ネットワークプレーヤーが受け付けませんでした。",
+    "The network player did not take it.": "ネットワークプレーヤーが受け付けませんでした。"
+  },
+  "patterns": {
+    "The network player {name} no longer answers, so the music stopped.": "ネットワークプレーヤー「{name}」が応答しなくなったため、再生を止めました。"
+  }
+}

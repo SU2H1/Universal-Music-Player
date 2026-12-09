@@ -108,12 +108,15 @@ mod choose212;
 #[cfg(test)]
 mod network213;
 #[cfg(test)]
+mod playon213;
+#[cfg(test)]
 mod jobs26;
 mod style;
 #[cfg(test)]
 mod themes211;
 mod themeswitch;
 mod netpage;
+mod playon;
 mod tabs;
 mod tagtools;
 mod taskbar;

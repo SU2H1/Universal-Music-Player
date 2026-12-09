@@ -821,6 +821,7 @@ pub fn sort_key(t: &Track, col: SongCol) -> (String, String, String) {
     }
 }
 
+#[derive(Clone, Debug)]
 pub struct NowPlaying {
     pub token: u64,
     pub path: String,
@@ -1059,6 +1060,8 @@ pub struct Player {
     pub song_map: crate::songmap::SongMapState,
     /// 2.13 (item 10): sharing the library, and the Network page (`netpage.rs`)
     pub net: crate::netpage::Net,
+    /// 2.13 (item 10, batch 2): the Play On menu: the network players found
+    pub play_on: crate::playon::PlayOn,
     /// 2.5: ReplayGain's measurements and job (`audioinfo.rs`)
     pub audio: crate::audioinfo::AudioState,
     /// 2.5: the DSP chain's components, FFmpeg's filters and the DSP Manager (`dspwin.rs`)
@@ -1324,6 +1327,7 @@ impl Player {
             foryou: Default::default(),
             song_map: Default::default(),
             net: Default::default(),
+            play_on: Default::default(),
             audio: Default::default(),
             dsp: crate::dspwin::Dsp::new(),
             addons: Default::default(),
@@ -1685,6 +1689,7 @@ impl Player {
             q.played(path); // 2.6 (1ar): No repeats within N songs
         }
         let song = song_of(self.lib.track(path));
+        self.engine.tell_track(self.lib.track(path).cloned()); // 2.13: a network player shows them
         let token = self.engine.play(path, 0.0, song);
         self.now = Some(NowPlaying { token, path: path.to_string(), active: true });
         self.message = None;
@@ -3222,6 +3227,7 @@ impl Player {
         self.apply_settings_due(&ctx);
         self.theme_tick(); // 2.12: the theme used before the one in use
         self.net_tick(); // 2.13 (item 10): sharing the library, the Network page's answers
+        self.play_on_tick(); // 2.13 (batch 2): the network players found, one given up
         if let Some(at) = self.search_due {
             if Instant::now() >= at {
                 self.search_due = None;
@@ -3383,6 +3389,7 @@ impl Player {
         self.addons_tick();
         self.scrobble_tick();
         self.net_tick();
+        self.play_on_tick();
         if self.state_dirty && self.state_saved.elapsed() > Duration::from_secs(10) {
             self.save_state();
         }
@@ -3489,7 +3496,7 @@ impl Player {
             // (2.5: the LCD gets narrower in a 1024-pixel window instead of running under the
             // buttons at its right, where its quality badge could not be seen or hovered)
             // (2.11: room for the full-screen button too; the LCD may be 180 wide then)
-            let right_w = 368.0;
+            let right_w = 400.0;
             let lcd_w = (ui.available_width() - right_w - 16.0).clamp(180.0, 720.0);
             let gap = ((ui.available_width() - right_w - lcd_w) / 2.0).max(8.0);
             ui.add_space(gap);
@@ -3503,6 +3510,8 @@ impl Player {
                     self.toggle_full_screen();
                 }
                 self.volume_controls(ui, 96.0);
+                // 2.13 (item 10, batch 2): play on a network player
+                self.play_on_button(ui, pal, 28.0);
                 ui.add_space(6.0);
                 let eq = icons::button(ui, Icon::Equalizer, 28.0, self.state.eq.enabled, true, tr!("Equalizer (right-click: DSP Manager)"));
                 if eq.clicked() {
