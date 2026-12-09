@@ -197,8 +197,9 @@ pub fn colors(t: &Theme) -> Vec<(&'static str, String)> {
 /// extra colours are derived (`derived()`): black text on the green accent
 /// (`on_accent`), the gold Hi-Res colour of the dark themes, the verdict colours.
 /// "Ethical" (2.11) is the Rust app's too, the theme of the Ethical layout: a near-black
-/// page and sidebar, cool grey panels and a soft teal accent, colours of its own.
-pub const BUILTIN: [(&str, bool, [&str; 8]); 10] = [
+/// page and sidebar, cool grey panels and a soft teal accent, colours of its own; and so is
+/// "Skin Head" (2.11), the Skin Head layout's: warm charcoal with a coral accent.
+pub const BUILTIN: [(&str, bool, [&str; 8]); 11] = [
     ("Light", false, ["#ffffff", "#f5f5f7", "#1d1d1f", "#6e6e73", "#d2d2d7", "#fa2d48", "#f2f2f4", "#e8e8ed"]),
     ("Dark", true, ["#1e1e1e", "#262628", "#f5f5f7", "#a1a1a6", "#3a3a3c", "#fa2d48", "#2c2c2e", "#333336"]),
     ("Midnight", true, ["#0f1221", "#161a2e", "#e8eaf6", "#9aa0c3", "#2a2f4a", "#7c8cff", "#1c2138", "#23294a"]),
@@ -209,6 +210,7 @@ pub const BUILTIN: [(&str, bool, [&str; 8]); 10] = [
     ("Rose", false, ["#fff7f9", "#fbeaf0", "#3a1d2a", "#8a6574", "#efd3de", "#e0457b", "#f9e6ee", "#f3dbe5"]),
     ("Mainstream", true, ["#121212", "#000000", "#ffffff", "#b3b3b3", "#2a2a2a", "#1ed760", "#181818", "#282828"]),
     ("Ethical", true, ["#0e0f11", "#08090a", "#f4f4f5", "#a0a4ab", "#23262b", "#4fc3b8", "#16181b", "#202328"]),
+    ("Skin Head", true, ["#141215", "#0d0b0e", "#f5f2f0", "#a8a1a6", "#2b262b", "#ff9466", "#1c191d", "#272328"]),
 ];
 
 /// 2.11: in a theme's font list, the platform's own sans-serif font (SF Pro on macOS, Segoe
@@ -220,9 +222,10 @@ pub const SANS_CHAIN: [&str; 4] = [SYSTEM_SANS, "Helvetica Neue", "Helvetica", "
 /// 2.11: the fonts a built-in theme asks for, in order; the first one installed on the
 /// computer is used.  None of them is bundled with the app (Avenir Next LT Pro and Amazon
 /// Ember belong to their makers), so a computer without them uses the next one.
-pub const THEME_FONTS: [(&str, &[&str]); 2] = [
+pub const THEME_FONTS: [(&str, &[&str]); 3] = [
     ("Mainstream", &SANS_CHAIN),
     ("Ethical", &["Avenir Next LT Pro", "Avenir Next", SYSTEM_SANS, "Helvetica Neue", "Helvetica", "Arial"]),
+    ("Skin Head", &["Amazon Ember", SYSTEM_SANS, "Helvetica Neue", "Helvetica", "Arial"]),
 ];
 
 /// The fonts of a built-in theme (2.11; empty: the app's own font, SF Pro on macOS and Inter
@@ -537,7 +540,7 @@ mod tests {
     #[test]
     fn theme_26_mainstream() {
         let names = names(&[]);
-        assert_eq!(names.len(), 11, "{names:?}");
+        assert_eq!(names.len(), 12, "{names:?}");
         assert_eq!(names[9], "Mainstream", "after Rose: {names:?}");
         assert!(!names.iter().any(|n| n.to_lowercase().contains("spotify")), "never named after Spotify");
         let t = builtin("Mainstream").expect("a built-in theme");
@@ -575,7 +578,7 @@ mod tests {
         assert_eq!(import_theme(&file, &[]).unwrap().name, "Mainstream 2");
         assert!(crate::settings::THEMES.contains(&"Mainstream"));
         let help = crate::settings::Settings::field_info().into_iter().find(|f| f.name == "theme").unwrap().help;
-        assert!(help.contains("Sepia, Rose, Mainstream, Ethical)"), "{help}");
+        assert!(help.contains("Sepia, Rose, Mainstream, Ethical, Skin Head)"), "{help}");
     }
 
     /// 2.11: the tenth built-in theme, "Ethical", the Ethical layout's: after Mainstream,
@@ -588,6 +591,8 @@ mod tests {
         let ethical = theme_fonts("Ethical");
         assert_eq!(ethical[0], "Avenir Next LT Pro");
         assert!(ethical.ends_with(&SANS_CHAIN));
+        assert_eq!(theme_fonts("Skin Head")[0], "Amazon Ember");
+        assert!(theme_fonts("Skin Head").ends_with(&SANS_CHAIN));
         assert!(theme_fonts("Light").is_empty() && theme_fonts(SYSTEM).is_empty() && theme_fonts("Mine").is_empty());
         // the font chosen in Settings wins over the theme's
         assert_eq!(fonts_for("Georgia", "Mainstream"), ["Georgia"]);
@@ -596,6 +601,20 @@ mod tests {
         for (name, _) in THEME_FONTS {
             assert!(builtin(name).is_some(), "{name} is a built-in theme");
         }
+    }
+
+    /// 2.11: "Skin Head", the Skin Head layout's theme, after Ethical.
+    #[test]
+    fn theme_211_skin_head() {
+        let names = names(&[]);
+        assert_eq!(names[11], "Skin Head", "after Ethical: {names:?}");
+        let t = builtin("Skin Head").expect("a built-in theme");
+        assert!(t.dark && t.extra.is_empty());
+        assert_eq!(t.color("accent"), "#ff9466");
+        assert!(luminance(&t.any_color("on_accent")) < 0.15, "dark text on the coral accent");
+        assert_eq!(resolve("Skin Head", false, &[]), t);
+        assert!(check_name("skin head", &[], "").unwrap_err().0.contains("built-in theme"));
+        assert!(crate::settings::THEMES.contains(&"Skin Head"));
     }
 
     #[test]

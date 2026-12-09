@@ -27,14 +27,15 @@ folder every time it opens).
 A layout file holds the keys of `layout.rs`'s `Layout` (`sidebar_order`, `sidebar_hidden`, `sidebar_side`,
 `sidebar_width`, `bar`, `library_order`, `library_hidden`, `cover`, `rows`, `start`) and, since 2.11.0, `style`:
 "standard" (the default, left out of the file), "mainstream" (an icon rail instead of the sidebar, chips on the
-Library page, the Mainstream theme when imported) or "ethical" (the sidebar in the sections Music, Collection and
-Playlists, Home of rows, full screen in the cover's colour, the Ethical theme when imported).
-`docs/layouts/mainstream.json` and `docs/layouts/ethical.json` in this repository are the built-in layouts; tests
-keep them equal to the app's.
+Library page, the Mainstream theme when imported), "ethical" (the sidebar in the sections Music, Collection and
+Playlists, Home of rows, full screen in the cover's colour, the Ethical theme when imported) or "skinhead" (a top bar
+of Home, Library with its tabs and More instead of the sidebar, the Skin Head theme when imported).
+`docs/layouts/mainstream.json`, `docs/layouts/ethical.json` and `docs/layouts/skinhead.json` in this repository are
+the built-in layouts; tests keep them equal to the app's.
 
 Built-in themes may name fonts (2.11, `themes::THEME_FONTS`): Mainstream the system's sans-serif font
 (`themes::SYSTEM_SANS`), then Helvetica Neue, Helvetica and Arial; Ethical Avenir Next LT Pro, Avenir Next, then the
-same. They are used only when installed and while Settings → Appearance → Font is empty; none of them is bundled,
+same; Skin Head Amazon Ember, then the same. They are used only when installed and while Settings → Appearance → Font is empty; none of them is bundled,
 because Avenir Next and Amazon Ember are proprietary (Amazon Ember was made for Amazon's own use). A theme file has no
 font of its own.
 

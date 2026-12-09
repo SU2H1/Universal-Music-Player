@@ -30,6 +30,7 @@ mod ethical;
 mod fullscreen;
 mod genredrag;
 mod genretyping;
+mod skinhead;
 mod songmap;
 #[cfg(test)]
 mod artists26;

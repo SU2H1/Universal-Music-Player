@@ -439,21 +439,27 @@ impl Player {
             self.tab_hits.new_tab = Some(resp.rect);
         }
         if resp.clicked() {
-            match key.as_str() {
-                "new_playlist" => self.ask_name(tr!("New Playlist"), tr!("New Playlist"), NameAction::NewPlaylist(vec![])),
-                "new_tab" => self.new_tab(),
-                k => {
-                    if let Some(page) = entry_page(k) {
-                        // the library's own pages start a new way back
-                        if k == "library" || layout::SIDEBAR[1..12].iter().any(|(x, _)| *x == k) {
-                            self.back.clear();
-                        }
-                        self.go(page);
+            self.open_entry(&key);
+        }
+        resp.context_menu(|ui| self.layout_menu_item(ui));
+    }
+
+    /// What a click on a sidebar entry does (2.11: the Skin Head layout's More menu too):
+    /// New Playlist… and New Tab… ask for a name, any other entry opens its page.
+    pub(crate) fn open_entry(&mut self, key: &str) {
+        match key {
+            "new_playlist" => self.ask_name(tr!("New Playlist"), tr!("New Playlist"), NameAction::NewPlaylist(vec![])),
+            "new_tab" => self.new_tab(),
+            k => {
+                if let Some(page) = entry_page(k) {
+                    // the library's own pages start a new way back
+                    if k == "library" || layout::SIDEBAR[1..12].iter().any(|(x, _)| *x == k) {
+                        self.back.clear();
                     }
+                    self.go(page);
                 }
             }
         }
-        resp.context_menu(|ui| self.layout_menu_item(ui));
     }
 
     /// The bottom of the sidebar (in a bottom-up layout): Settings, and above it Quality Check
@@ -479,7 +485,7 @@ impl Player {
         ui.add_space(4.0);
         ui.add(
             egui::Label::new(
-                RichText::new(tr!("The style (Standard; Mainstream: an icon rail, chips on the Library page and its own theme; Ethical: a sidebar in sections, a Home of rows, full screen in the jacket's colour and its own theme), where the sidebar, the playback bar and Now Playing's cover are, how tall the rows of song lists are, which entries the sidebar and the Library page show, and the page the app starts on."))
+                RichText::new(tr!("The style (Standard; Mainstream: an icon rail, chips on the Library page and its own theme; Ethical: a sidebar in sections, a Home of rows, full screen in the jacket's colour and its own theme; Skin Head: a top bar of Home, Library and More instead of the sidebar, and its own theme), where the sidebar, the playback bar and Now Playing's cover are, how tall the rows of song lists are, which entries the sidebar and the Library page show, and the page the app starts on."))
                     .color(pal.secondary),
             )
             .wrap(),

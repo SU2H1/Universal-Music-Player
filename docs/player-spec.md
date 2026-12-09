@@ -3028,6 +3028,21 @@ quality badge. In full screen the background is a gradient in the colour of the 
 family of colours in the cover (a grey for a cover without colour), darkened for a dark theme or lightened for a
 light one so the text stays readable.
 
+### The Skin Head layout and theme
+
+Settled while building (2026-12-09): the theme "Skin Head" is a warm near-black with a light coral accent (dark text
+on it). The layout has no sidebar: a bar at the top holds the app's name, **Home** (the Library page), **Library**,
+the search box (Ctrl/Cmd+F reaches it on pages without a search box of their own) and **More** (⋯), with the jobs
+under way at its right. More lists every entry the sidebar would show, in the layout's order and under its headings
+(the playlists in a submenu, Your Playlists), then Quality Check, Settings and Customize Layout…; what Customize
+Layout… hides is left out, as in the sidebar. Library opens the tab shown last (Recents at first); the tabs are chips
+above their pages: **Recents** (Recently Played), **Playlists**, **Artists**, **Albums** and **Songs** (All Songs,
+with a **Sort** menu: Title, Artist, Album, Date added, Year, Time, Quality, and Descending). Every other page is in
+More and on Home. Home is the Ethical Home (rows of mixes, the albums played lately and added lately, Your Stats,
+Your Collection) with **See more** at the right of each row. Artists (and album artists) are round, with one cover
+and their names centred, and each song of a list shows its album's cover before its title. The playback bar goes to
+the bottom; full screen keeps the page's background.
+
 ### The themes' fonts
 
 "Main stream should use the following font: ... the default sans-serif font for the platform ... Helvetica Neue,

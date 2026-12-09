@@ -46,11 +46,20 @@ pub const START_LAST_LABEL: &str = "The page that was open last";
 /// 2.11 (the user's themes of 2026-12-09; issue #13 item 16): the layout's style, which
 /// decides how the app finds its pages: "standard" is the sidebar of entries (2.5's layout),
 /// "mainstream" an icon rail with the most played covers, chips on the Library page and the
-/// playback bar at the bottom.  Every page and action stays reachable in every style (the
-/// user's rule of 2026-12-09).  "style" is written to the layout only when it is not
-/// "standard", so a layout of 2.5..2.10 is read and written as before.
-pub const STYLES: [&str; 3] = ["standard", "mainstream", "ethical"];
-pub const STYLE_LABELS: [(&str, &str); 3] = [("standard", "Standard"), ("mainstream", "Mainstream"), ("ethical", "Ethical")];
+/// playback bar at the bottom, "ethical" a sidebar in sections with a Home of rows, and
+/// "skinhead" no sidebar but a top bar of Home, Library (with its own tabs) and More.
+/// Every page and action stays reachable in every style (the user's rule of 2026-12-09).
+/// "style" is written to the layout only when it is not "standard", so a layout of
+/// 2.5..2.10 is read and written as before.
+pub const STYLES: [&str; 4] = ["standard", "mainstream", "ethical", "skinhead"];
+pub const STYLE_LABELS: [(&str, &str); 4] =
+    [("standard", "Standard"), ("mainstream", "Mainstream"), ("ethical", "Ethical"), ("skinhead", "Skin Head")];
+
+/// The Skin Head layout's Library tabs (2.11), in their order: (tab, English name).  Each
+/// opens a page the app already has (Recents = Recently Played); every other page is in the
+/// top bar's More menu.
+pub const SKINHEAD_TABS: [(&str, &str); 5] =
+    [("played", "Recents"), ("playlists", "Playlists"), ("artists", "Artists"), ("albums", "Albums"), ("songs", "Songs")];
 
 /// The Ethical layout's sidebar sections (2.11), in their order: (section, English heading).
 /// Every entry is in one of them (`ethical_section()`), so none is left out.
@@ -84,31 +93,32 @@ pub fn style_theme(style: &str) -> Option<&'static str> {
     match style {
         "mainstream" => Some("Mainstream"),
         "ethical" => Some("Ethical"),
+        "skinhead" => Some("Skin Head"),
         _ => None,
     }
 }
 
-/// The built-in layout of a style: the default layout with that style (Mainstream and
-/// Ethical: the playback bar at the bottom).
+/// The built-in layout of a style: the default layout with that style (Mainstream, Ethical
+/// and Skin Head: the playback bar at the bottom).
 pub fn builtin(style: &str) -> Layout {
     let mut l = Layout::default();
     if STYLES.contains(&style) {
         l.style = style.to_string();
     }
-    if style == "mainstream" || style == "ethical" {
+    if style == "mainstream" || style == "ethical" || style == "skinhead" {
         l.bar = "bottom".into();
     }
     l
 }
 
-/// `layout` with another style, its other choices kept (Mainstream and Ethical: the
-/// playback bar at the bottom, where their full-screen player and rail expect it).
+/// `layout` with another style, its other choices kept (Mainstream, Ethical and Skin Head:
+/// the playback bar at the bottom, where their full-screen player and rail expect it).
 pub fn with_style(layout: &Layout, style: &str) -> Layout {
     let mut l = layout.clone();
     if STYLES.contains(&style) {
         l.style = style.to_string();
     }
-    if style == "mainstream" || style == "ethical" {
+    if style == "mainstream" || style == "ethical" || style == "skinhead" {
         l.bar = "bottom".into();
     }
     l
@@ -441,6 +451,11 @@ impl Layout {
         self.style == "ethical"
     }
 
+    /// 2.11: the Skin Head layout (no sidebar; a top bar of Home, Library and More).
+    pub fn skinhead(&self) -> bool {
+        self.style == "skinhead"
+    }
+
     fn lists(&self, part: Part) -> (&Vec<String>, &Vec<String>) {
         match part {
             Part::Sidebar => (&self.sidebar_order, &self.sidebar_hidden),
@@ -707,6 +722,23 @@ mod tests {
         assert_eq!(ethical_section("playlist:p1"), "playlists");
         assert_eq!(ethical_section("liked"), "collection");
         assert_eq!(ethical_name("liked"), "Liked Songs");
+    }
+
+    /// 2.11: the Skin Head layout is `docs/layouts/skinhead.json`, with its theme and the bar
+    /// at the bottom; its Library tabs are pages the app has.
+    #[test]
+    fn the_skinhead_layout_file_is_the_built_in_one() {
+        let file = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../docs/layouts/skinhead.json");
+        let text = std::fs::read_to_string(&file).expect("docs/layouts/skinhead.json");
+        assert_eq!(text.replace("\r\n", "\n"), layout_text(&builtin("skinhead")));
+        let l = parse_layout(&text).unwrap();
+        assert!(l.skinhead() && !l.ethical() && !l.mainstream() && l.bar_bottom());
+        assert_eq!(style_theme("skinhead"), Some("Skin Head"));
+        let keys: Vec<&str> = SIDEBAR.iter().map(|(k, _)| *k).chain(LIBRARY.iter().map(|(k, _)| *k)).collect();
+        for (tab, _) in SKINHEAD_TABS {
+            assert!(keys.contains(&tab), "{tab}");
+        }
+        assert_eq!(with_style(&Layout::default(), "skinhead").style, "skinhead");
     }
 
     use super::*;

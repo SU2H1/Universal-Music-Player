@@ -18,6 +18,14 @@
 //!   collection; the full-screen background in the colour of the jacket (dark for a dark
 //!   theme, light for a light one); Customize Layout…'s hidden entries stay hidden; back to
 //!   Standard; `docs/layouts/ethical.json` imports as Ethical.
+//! * The Skin Head layout: its style switches to its theme and puts the bar at the bottom,
+//!   with no sidebar; Home's rows with See more; Library's tabs (Recents, Playlists,
+//!   Artists, Albums, Songs; Library reopens the tab shown last) and the Sort menu on Songs;
+//!   round artists with their names centred; a cover before each song's title; More holds
+//!   every entry the layout shows (the playlists in a submenu), Quality Check, Settings and
+//!   Customize Layout…, and leaves out what Customize Layout… hides; Ctrl/Cmd+F reaches the
+//!   top bar's search box; full screen; back to Standard gives the sidebar its width again;
+//!   `docs/layouts/skinhead.json` imports as Skin Head.
 
 use std::path::Path;
 use std::time::{Duration, Instant};
@@ -83,6 +91,11 @@ impl Drawn {
 }
 
 fn run(ctx: &egui::Context, p: &mut Player, events: Vec<Event>) -> Drawn {
+    run_with(ctx, p, events, egui::Modifiers::NONE)
+}
+
+/// A frame with these keys held (egui reads them from the frame, not from its events).
+fn run_with(ctx: &egui::Context, p: &mut Player, events: Vec<Event>, modifiers: egui::Modifiers) -> Drawn {
     fn walk(shape: &egui::Shape, out: &mut Drawn) {
         match shape {
             egui::Shape::Text(t) => out.texts.push((t.galley.text().to_string(), t.visual_bounding_rect())),
@@ -90,6 +103,8 @@ fn run(ctx: &egui::Context, p: &mut Player, events: Vec<Event>) -> Drawn {
             _ => {}
         }
     }
+    // the modifiers held during the frame (egui takes them from this event)
+    let events = std::iter::once(Event::ModifiersChanged(modifiers)).chain(events).collect();
     let raw = egui::RawInput { screen_rect: Some(Rect::from_min_size(pos2(0.0, 0.0), vec2(W, H))), events, ..Default::default() };
     let out = ctx.run_ui(raw, |ui| p.ui(ui));
     let mut d = Drawn { texts: vec![], nodes: vec![] };
@@ -584,5 +599,172 @@ fn ethical_layout_211() {
     let file = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../docs/layouts/ethical.json");
     assert!(p.import_layout_path(&file), "{}", p.layout_ui.message);
     assert!(p.state.layout.ethical() && p.scanner.cfg.theme == "Ethical");
+    let _ = std::fs::remove_dir_all(&tmp);
+}
+
+/// Left-click at `at` and wait for a menu entry named `entry` (its AccessKit node).
+fn menu_entry(ctx: &egui::Context, p: &mut Player, at: Pos2, entry: &str) -> Option<Pos2> {
+    settle(ctx, p);
+    click_with(ctx, p, at, PointerButton::Primary);
+    for _ in 0..4 {
+        if let Some((_, r)) = run(ctx, p, vec![]).nodes.into_iter().find(|(l, _)| l == entry) {
+            return Some(r.center());
+        }
+    }
+    None
+}
+
+/// The entries of the menu open now (AccessKit labels).
+fn menu_labels(ctx: &egui::Context, p: &mut Player) -> Vec<String> {
+    run(ctx, p, vec![]).nodes.into_iter().map(|(l, _)| l).collect()
+}
+
+#[test]
+fn skinhead_layout_211() {
+    use crate::player::SongCol;
+    let _env = crate::TEST_ENV.lock().unwrap_or_else(|e| e.into_inner());
+    let (tmp, files, ctx, mut p) = start("skin");
+    let road = p.new_playlist("Road Trip", &[files[0].clone(), files[1].clone()]);
+    // ---- choosing the style: its theme, the bar at the bottom, no sidebar
+    p.change_layout("bar", realhires::json::Value::Str("top".into()));
+    p.set_style("skinhead");
+    assert!(p.state.layout.skinhead() && p.state.layout.bar == "bottom");
+    assert_eq!(p.scanner.cfg.theme, "Skin Head", "its theme is chosen");
+    assert_eq!(playerstate::load(None).layout.style, "skinhead");
+    p.go(Page::Library);
+    let d = settle(&ctx, &mut p);
+    assert!(p.rail.rect.is_none() && p.layout_ui.sidebar_rect.is_none() && p.ethical.headings.is_empty(), "no sidebar, no rail");
+    assert!(d.shows("Home") && d.shows("Library") && d.shows("Recently Added") && d.shows("Your Collection") && d.shows("Song Map"), "Home and every Library entry");
+    // ---- Home's rows: See more opens the row's page
+    let at = p.ethical.tile("more:recent").expect("See more on Recently Added");
+    assert!(d.shows("See more"));
+    click(&ctx, &mut p, at);
+    assert_eq!(p.page, Page::Recent);
+    // ---- Library: its tabs, Recents first, each its page
+    let at = p.skinhead.hit("library").unwrap();
+    click(&ctx, &mut p, at);
+    assert_eq!(p.page, Page::RecentlyPlayed, "Recents first");
+    let d = settle(&ctx, &mut p);
+    for t in ["Recents", "Playlists", "Artists", "Albums", "Songs"] {
+        assert!(d.shows(t), "the tab {t}");
+    }
+    for (tab, page) in [("playlists", Page::Playlists), ("artists", Page::Artists), ("albums", Page::Albums), ("songs", Page::AllSongs)] {
+        let at = p.skinhead.hit(&format!("tab:{tab}")).unwrap_or_else(|| panic!("tab {tab}"));
+        click(&ctx, &mut p, at);
+        assert_eq!(p.page, page, "the tab {tab}");
+    }
+    // Home, then Library again: the tab shown last
+    let at = p.skinhead.hit("home").unwrap();
+    click(&ctx, &mut p, at);
+    assert_eq!(p.page, Page::Library);
+    assert!(p.skinhead.hit("tab:songs").is_none(), "no tabs on Home");
+    let at = p.skinhead.hit("library").unwrap();
+    click(&ctx, &mut p, at);
+    assert_eq!(p.page, Page::AllSongs, "the tab shown last");
+    // ---- Songs: the Sort menu
+    let at = p.skinhead.hit("sort").expect("Sort on Songs");
+    let title = menu_entry(&ctx, &mut p, at, "Title").expect("Title in the Sort menu");
+    click(&ctx, &mut p, title);
+    assert_eq!(p.song_sort, (SongCol::Title, false));
+    let at = p.skinhead.hit("sort").unwrap();
+    let down = menu_entry(&ctx, &mut p, at, "Descending").expect("Descending in the Sort menu");
+    click(&ctx, &mut p, down);
+    assert_eq!(p.song_sort, (SongCol::Title, true));
+    key(&ctx, &mut p, egui::Key::Escape);
+    // ---- a cover before each title: the title stands right of its heading by the cover
+    let title_shift = |d: &Drawn| {
+        let head = d.texts.iter().find(|(s, _)| s.starts_with("Title")).expect("the Title heading").1;
+        // (the song's row, not the playback bar's "Apple Pie" while it plays)
+        let row = d.texts.iter().find(|(s, r)| s == "Apple Pie" && r.top() > head.bottom() && (r.left() - head.left()).abs() < 60.0).expect("a song").1;
+        row.left() - head.left()
+    };
+    let d = settle(&ctx, &mut p);
+    let shift = title_shift(&d);
+    let side = p.song_row_h() - 6.0 + 8.0;
+    assert!((shift - side).abs() < 2.0, "a cover before the title: {shift}");
+    // ---- round artists: their names centred under the cover
+    let at = p.skinhead.hit("tab:artists").unwrap();
+    click(&ctx, &mut p, at);
+    let d = settle(&ctx, &mut p);
+    let card = p.group_cards.iter().find(|(n, _, _)| n == "Ann Archer").expect("Ann Archer's card").1;
+    let name = d.texts.iter().find(|(s, _)| s == "Ann Archer").expect("the name").1;
+    assert!((name.center().x - card.center().x).abs() < 2.0, "centred: {name:?} in {card:?}");
+    // ---- More: every page and action
+    let at = p.skinhead.hit("more").unwrap();
+    let map = menu_entry(&ctx, &mut p, at, "Song Map").expect("Song Map in More");
+    let labels = menu_labels(&ctx, &mut p);
+    for e in ["Home", "All Songs", "Folders", "Albums", "Genres", "Years", "Composers", "Moods", "Playlists", "For You", "Liked Songs", "Disliked Songs", "New Playlist…", "New Tab…", "Recently Played", "Recently Added", "Your Stats", "Your Playlists", "Quality Check", "Settings", "Customize Layout…"] {
+        assert!(labels.iter().any(|l| l == e), "{e} in More: {labels:?}");
+    }
+    click(&ctx, &mut p, map);
+    assert_eq!(p.page, Page::SongMap);
+    // a playlist, from the submenu
+    let at = p.skinhead.hit("more").unwrap();
+    let sub = menu_entry(&ctx, &mut p, at, "Your Playlists").expect("Your Playlists");
+    run(&ctx, &mut p, vec![Event::PointerMoved(sub)]);
+    let mut found = None;
+    for _ in 0..6 {
+        if let Some((_, r)) = run(&ctx, &mut p, vec![]).nodes.into_iter().find(|(l, _)| l == "Road Trip") {
+            found = Some(r.center());
+            break;
+        }
+    }
+    click(&ctx, &mut p, found.expect("Road Trip in the submenu"));
+    assert_eq!(p.page, Page::Playlist(road.clone()));
+    // Quality Check, Settings and Customize Layout…
+    for (entry, page) in [("Quality Check", Page::Quality), ("Settings", Page::Settings)] {
+        let at = p.skinhead.hit("more").unwrap();
+        let e = menu_entry(&ctx, &mut p, at, entry).unwrap_or_else(|| panic!("{entry} in More"));
+        click(&ctx, &mut p, e);
+        assert_eq!(p.page, page);
+    }
+    let at = p.skinhead.hit("more").unwrap();
+    let e = menu_entry(&ctx, &mut p, at, "Customize Layout…").expect("Customize Layout… in More");
+    click(&ctx, &mut p, e);
+    assert!(p.layout_ui.win.is_some(), "Customize Layout…");
+    p.layout_ui.win = None;
+    // ---- an entry hidden in Customize Layout… is not in More
+    let hidden = realhires::layout::set_shown(&p.state.layout, realhires::layout::Part::Sidebar, "years", false);
+    p.set_layout(hidden);
+    let at = p.skinhead.hit("more").unwrap();
+    assert!(menu_entry(&ctx, &mut p, at, "Composers").is_some());
+    assert!(!menu_labels(&ctx, &mut p).iter().any(|l| l == "Years"), "Years is hidden");
+    key(&ctx, &mut p, egui::Key::Escape);
+    assert!(p.state.layout.skinhead(), "the style is kept");
+    // ---- Ctrl/Cmd+F on a page without a search box of its own: the top bar's
+    p.go(Page::Library);
+    settle(&ctx, &mut p);
+    let mac = cfg!(target_os = "macos");
+    let cmd = egui::Modifiers { command: true, ctrl: !mac, mac_cmd: mac, ..egui::Modifiers::NONE };
+    run_with(&ctx, &mut p, vec![Event::Key { key: egui::Key::F, physical_key: None, pressed: true, repeat: false, modifiers: cmd }], cmd);
+    run_with(&ctx, &mut p, vec![Event::Key { key: egui::Key::F, physical_key: None, pressed: false, repeat: false, modifiers: cmd }], cmd);
+    settle(&ctx, &mut p);
+    #[allow(deprecated)]
+    let search = egui::Id::new("player-search");
+    assert!(ctx.memory(|m| m.has_focus(search)), "the search box has the keyboard");
+    ctx.memory_mut(|m| m.surrender_focus(search));
+    // ---- full screen, as in every layout
+    p.play_list(vec![files[0].clone()], Some(&files[0]), "Autumn");
+    settle(&ctx, &mut p);
+    let at = p.fs_buttons.bar.expect("the bar's button").center();
+    click(&ctx, &mut p, at);
+    assert!(p.full_screen.is_some());
+    key(&ctx, &mut p, egui::Key::Escape);
+    assert!(p.full_screen.is_none());
+    // ---- back to Standard: the sidebar at its width, squares and plain titles; the theme kept
+    p.set_style("standard");
+    p.go(Page::AllSongs);
+    let d = settle(&ctx, &mut p);
+    let side = p.layout_ui.sidebar_rect.expect("the sidebar");
+    assert_eq!(side.width().round() as i64, p.state.layout.sidebar_width);
+    assert!(p.skinhead.hit("tab:songs").is_none() && !d.shows("Recents"), "no tabs");
+    let shift = title_shift(&d);
+    assert!(shift.abs() < 2.0, "no cover before the title: {shift}");
+    assert_eq!(p.scanner.cfg.theme, "Skin Head");
+    // ---- the layout file in the repository imports as Skin Head, with its theme
+    p.set_theme("Light");
+    let file = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../docs/layouts/skinhead.json");
+    assert!(p.import_layout_path(&file), "{}", p.layout_ui.message);
+    assert!(p.state.layout.skinhead() && p.scanner.cfg.theme == "Skin Head");
     let _ = std::fs::remove_dir_all(&tmp);
 }
