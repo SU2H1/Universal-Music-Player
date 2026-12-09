@@ -26,7 +26,7 @@
   "Language": "言語",
   "The language of the app's menus, pages and windows: English or 日本語 (Japanese). The information of your songs is shown as it is in their tags, and the command-line tool always writes English.": "アプリのメニュー、ページ、ウィンドウの言語です：English（英語）または日本語。曲の情報はタグにあるとおりに表示され、コマンドラインツールは常に英語で出力します。",
   "Font": "フォント",
-  "The font of the app. Empty = SF Pro, the system font, on macOS and Inter on Windows and Linux (SF Pro may only be used on Apple systems). Any font installed on your computer can be chosen.": "アプリのフォントです。空欄＝macOSではシステムフォントのSF Pro、WindowsとLinuxではInter（SF ProはAppleのシステムでのみ使用できます）。コンピュータにインストールされている任意のフォントを選べます。",
+  "The font of the app. Empty = the theme's font when it has one and it is installed (Mainstream: the system's sans-serif font, Helvetica Neue, Helvetica or Arial; Ethical: Avenir Next LT Pro, then as Mainstream), else SF Pro, the system font, on macOS and Inter on Windows and Linux (SF Pro may only be used on Apple systems). Any font installed on your computer can be chosen.": "アプリのフォントです。空欄＝テーマにフォントがありインストールされていればそのフォント（メインストリーム：システムのサンセリフ体、Helvetica Neue、Helvetica、Arial、エシカル：Avenir Next LT Pro、なければメインストリームと同じ）、それ以外はmacOSではシステムフォントのSF Pro、WindowsとLinuxではInter（SF ProはAppleのシステムでのみ使用できます）。コンピュータにインストールされている任意のフォントを選べます。",
   "Theme": "テーマ",
   "The colours of the app: \"Match the system\" (light or dark as the system is), a built-in theme (Light, Dark, Midnight, Graphite, Forest, Ocean, Sepia, Rose), one of your own themes, or a theme file put into the themes folder.": "アプリの配色です：「システムに合わせる」（システムに合わせてライトまたはダーク）、内蔵テーマ（ライト、ダーク、ミッドナイト、グラファイト、フォレスト、オーシャン、セピア、ローズ）、自分で作ったテーマ、またはテーマフォルダに入れたテーマファイルから選べます。",
   "Upsampling cliff (dB)": "アップサンプリングの崖（dB）",

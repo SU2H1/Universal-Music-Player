@@ -35,8 +35,8 @@ pub const LYRICS_SAVE_CHOICES: [&str; 4] = [
     "Plain lyrics inside the audio file (no timing)",
 ];
 /// The built-in theme names (2.0); with the user's own themes: `themes::names()`.
-pub const THEMES: [&str; 10] =
-    ["Match the system", "Light", "Dark", "Midnight", "Graphite", "Forest", "Ocean", "Sepia", "Rose", "Mainstream"];
+pub const THEMES: [&str; 11] =
+    ["Match the system", "Light", "Dark", "Midnight", "Graphite", "Forest", "Ocean", "Sepia", "Rose", "Mainstream", "Ethical"];
 pub const SETTINGS_VERSION: i64 = 160;
 /// How the player's Library page shows its entries (2.3).
 pub const LIBRARY_LAYOUTS: [&str; 2] = ["Tiles", "List"];
@@ -360,17 +360,20 @@ settings! {
            songs is shown as it is in their tags, and the command-line tool always writes English."), Choice, None,
         None, &crate::i18n::LANGUAGES;
     font_family: String = s(""), "Appearance", "Font",
-        s("The font of the app. Empty = SF Pro, the system font, on macOS and Inter on Windows and Linux (SF Pro may \
-           only be used on Apple systems). Any font installed on your computer can be chosen."), Str, None, None, NUMS;
+        // 2.11: the themes' own fonts (`themes::THEME_FONTS`)
+        s("The font of the app. Empty = the theme's font when it has one and it is installed (Mainstream: the \
+           system's sans-serif font, Helvetica Neue, Helvetica or Arial; Ethical: Avenir Next LT Pro, then as \
+           Mainstream), else SF Pro, the system font, on macOS and Inter on Windows and Linux (SF Pro may only be \
+           used on Apple systems). Any font installed on your computer can be chosen."), Str, None, None, NUMS;
     library_layout: String = s("Tiles"), "Appearance", "Library page",
         s("How the Library page shows All Songs, Folders, Albums and its other entries: as tiles, several side by \
            side, or as a list with one entry per row. The two buttons at the right of the Library page's title \
            switch it too."), Choice, None, None, &LIBRARY_LAYOUTS;
     theme: String = s("Match the system"), "Appearance", "Theme",
-        // 2.6 (1u): "Mainstream" is the Rust app's alone, so the text differs from Python's
+        // 2.6 (1u): "Mainstream" is the Rust app's alone, so the text differs from Python's (2.11: Ethical too)
         s("The colours of the app: \"Match the system\" (light or dark as the system is), a built-in theme (Light, \
-           Dark, Midnight, Graphite, Forest, Ocean, Sepia, Rose, Mainstream), one of your own themes, or a theme \
-           file put into the themes folder."), Str, None, None, NUMS;
+           Dark, Midnight, Graphite, Forest, Ocean, Sepia, Rose, Mainstream, Ethical), one of your own themes, or a \
+           theme file put into the themes folder."), Str, None, None, NUMS;
 
     // ---- Detection ------------------------------------------------------
     cliff_db: f64 = 25.0, "Detection", "Upsampling cliff (dB)",

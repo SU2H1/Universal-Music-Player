@@ -46,13 +46,17 @@ struct Jobs {
 }
 
 type Shared = Arc<(Mutex<Jobs>, Condvar)>;
-type Done = (String, u32, u64, Option<egui::ColorImage>);
+/// (album key, size, generation, the picture, 2.11: the jacket's colour)
+type Done = (String, u32, u64, Option<egui::ColorImage>, Option<[u8; 3]>);
 
 pub struct Covers {
     jobs: Shared,
     rx: Receiver<Done>,
     /// album key -> (size, texture or None for "no cover")
     pub tex: HashMap<String, Vec<(u32, Option<egui::TextureHandle>)>>,
+    /// 2.11: album key -> the colour of its cover (`jacketcolour::jacket_colour()`), for the
+    /// Ethical layout's full-screen background
+    colours: HashMap<String, [u8; 3]>,
     pending: HashSet<(String, u32)>,
     /// when each large texture was last shown
     used: HashMap<(String, u32), u64>,
@@ -65,9 +69,12 @@ pub struct Covers {
     ctx: egui::Context,
 }
 
-fn decode(png: &[u8]) -> Option<egui::ColorImage> {
+/// The picture and (2.11) its colour, worked out here in the covers' thread.
+fn decode(png: &[u8]) -> Option<(egui::ColorImage, Option<[u8; 3]>)> {
     let rgba = image::load_from_memory(png).ok()?.to_rgba8();
-    Some(egui::ColorImage::from_rgba_unmultiplied([rgba.width() as usize, rgba.height() as usize], rgba.as_raw()))
+    let (w, h) = (rgba.width() as usize, rgba.height() as usize);
+    let colour = realhires::jacketcolour::jacket_colour(rgba.as_raw(), w, h);
+    Some((egui::ColorImage::from_rgba_unmultiplied([w, h], rgba.as_raw()), colour))
 }
 
 fn work(jobs: Shared, done: mpsc::Sender<Done>, dir: PathBuf, ctx: egui::Context) {
@@ -94,8 +101,11 @@ fn work(jobs: Shared, done: mpsc::Sender<Done>, dir: PathBuf, ctx: egui::Context
             }
             continue;
         }
-        let img = covers::cached_cover_png_in(&dir, &ffmpeg, &job.paths, job.size).and_then(|d| decode(&d));
-        if done.send((job.key, job.size, job.generation, img)).is_err() {
+        let (img, colour) = match covers::cached_cover_png_in(&dir, &ffmpeg, &job.paths, job.size).and_then(|d| decode(&d)) {
+            Some((img, colour)) => (Some(img), colour),
+            None => (None, None),
+        };
+        if done.send((job.key, job.size, job.generation, img, colour)).is_err() {
             return;
         }
         ctx.request_repaint();
@@ -120,6 +130,7 @@ impl Covers {
             jobs,
             rx,
             tex: HashMap::new(),
+            colours: HashMap::new(),
             pending: HashSet::new(),
             used: HashMap::new(),
             tick: 0,
@@ -180,6 +191,12 @@ impl Covers {
         self.want(key, paths, LARGE_PX)
     }
 
+    /// 2.11: the colour of an album's cover, once one of its sizes has been loaded (None
+    /// before that, and for an album without a cover).
+    pub fn colour(&self, key: &str) -> Option<[u8; 3]> {
+        self.colours.get(key).copied()
+    }
+
     /// Make the grid-size covers of `albums` that the covers folder does not
     /// have yet, after everything asked for on screen.
     pub fn prefetch(&mut self, albums: &[Album]) {
@@ -233,6 +250,7 @@ impl Covers {
         self.generation += 1;
         for k in gone {
             self.tex.remove(&k);
+            self.colours.remove(&k);
             self.used.retain(|(key, _), _| *key != k);
             self.pending.retain(|(key, _)| *key != k);
             self.dropped.insert(k, self.generation);
@@ -241,9 +259,18 @@ impl Covers {
 
     pub fn poll(&mut self, ctx: &egui::Context) {
         for _ in 0..PER_FRAME {
-            let Ok((key, size, generation, img)) = self.rx.try_recv() else { return };
+            let Ok((key, size, generation, img, colour)) = self.rx.try_recv() else { return };
             if self.dropped.get(&key).is_some_and(|g| generation < *g) {
                 continue; // made from songs that have changed since
+            }
+            match colour {
+                Some(c) => {
+                    self.colours.insert(key.clone(), c);
+                }
+                None if img.is_none() => {
+                    self.colours.remove(&key);
+                }
+                None => {}
             }
             self.pending.remove(&(key.clone(), size));
             let tex = img.map(|ci| {

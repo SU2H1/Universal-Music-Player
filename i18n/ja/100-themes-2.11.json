@@ -6,7 +6,6 @@
   "Playlist Cover…": "プレイリストのアートワーク…",
   "Playlist Cover": "プレイリストのアートワーク",
   "The {style} layout is used now.": "{style}のレイアウトを使用しています。",
-  "The style (Standard, or Mainstream: an icon rail, chips on the Library page and its own theme), where the sidebar, the playback bar and Now Playing's cover are, how tall the rows of song lists are, which entries the sidebar and the Library page show, and the page the app starts on.": "スタイル（標準、またはアイコンのレール、ライブラリページのチップ、専用のテーマを備えたメインストリーム）、サイドバー・再生バー・再生中のアートワークの位置、曲リストの行の高さ、サイドバーとライブラリページに表示する項目、起動時に開くページです。",
   "Style": "スタイル",
   "Full screen": "フルスクリーン",
   "Choose a picture, or use the covers of its songs.": "画像を選ぶか、曲のアートワークを使用してください。",
@@ -23,7 +22,13 @@
   "Audiobook": "オーディオブック",
   "All": "すべて",
   "That file is not a picture FFmpeg can read.": "このファイルはFFmpegが読み込める画像ではありません。",
-  "The cover could not be saved.": "アートワークを保存できませんでした。"
+  "The cover could not be saved.": "アートワークを保存できませんでした。",
+  "The style (Standard; Mainstream: an icon rail, chips on the Library page and its own theme; Ethical: a sidebar in sections, a Home of rows, full screen in the jacket's colour and its own theme), where the sidebar, the playback bar and Now Playing's cover are, how tall the rows of song lists are, which entries the sidebar and the Library page show, and the page the app starts on.": "スタイル（標準、アイコンのレール・ライブラリページのチップ・専用のテーマを備えたメインストリーム、セクションに分かれたサイドバー・行で並ぶホーム・アートワークの色のフルスクリーン・専用のテーマを備えたエシカル）、サイドバー・再生バー・再生中のアートワークの位置、曲リストの行の高さ、サイドバーとライブラリページに表示する項目、起動時に開くページです。",
+  "Ethical": "エシカル",
+  "Home": "ホーム",
+  "Explore": "探索",
+  "Collection": "コレクション",
+  "Your Collection": "あなたのコレクション"
  },
  "patterns": {}
 }

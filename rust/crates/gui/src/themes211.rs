@@ -11,6 +11,13 @@
 //!   picture of its own and Playlist Cover…; the Library page's chips; every Library entry
 //!   still reachable; back to Standard gives the sidebar its width again and keeps the theme;
 //!   `docs/layouts/mainstream.json` imports as Mainstream.
+//! * The Ethical layout: its style switches to its theme and puts the bar at the bottom;
+//!   the sidebar's sections Music, Collection and Playlists hold every entry the layout
+//!   shows (Home is the Library page, Explore the Song Map; a playlist has its cover, its
+//!   number of songs and its menu); Home's rows of mixes, played and added albums above the
+//!   collection; the full-screen background in the colour of the jacket (dark for a dark
+//!   theme, light for a light one); Customize Layout…'s hidden entries stay hidden; back to
+//!   Standard; `docs/layouts/ethical.json` imports as Ethical.
 
 use std::path::Path;
 use std::time::{Duration, Instant};
@@ -441,4 +448,141 @@ fn mainstream_layout_211() {
     let file = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../docs/layouts/mainstream.json");
     assert!(p.import_layout_path(&file), "{}", p.layout_ui.message);
     assert!(p.state.layout.mainstream() && p.scanner.cfg.theme == "Mainstream");
+}
+
+/// The middle of a sidebar row, after scrolling the sidebar (the wheel over it) until the
+/// row is in view, above the foot.
+fn sidebar_row_in_view(ctx: &egui::Context, p: &mut Player, key: &str) -> Pos2 {
+    for _ in 0..40 {
+        let r = p.layout_ui.sidebar_rows.iter().find(|(k, _)| k == key).map(|(_, r)| *r).unwrap_or_else(|| panic!("{key}"));
+        let list = p.ethical.list.expect("the sidebar's list");
+        if list.contains_rect(r) {
+            return r.center();
+        }
+        let dy = if r.top() < list.top() { 60.0 } else { -60.0 };
+        run(ctx, p, vec![Event::PointerMoved(pos2(100.0, 300.0))]);
+        let wheel = Event::MouseWheel {
+            unit: egui::MouseWheelUnit::Point,
+            delta: vec2(0.0, dy),
+            phase: egui::TouchPhase::Move,
+            source: egui::MouseWheelSource::Unknown,
+            modifiers: Default::default(),
+        };
+        run(ctx, p, vec![wheel]);
+        for _ in 0..20 {
+            run(ctx, p, vec![]);
+        }
+    }
+    panic!("{key} never came into view");
+}
+
+#[test]
+fn ethical_layout_211() {
+    let _env = crate::TEST_ENV.lock().unwrap_or_else(|e| e.into_inner());
+    let (tmp, files, ctx, mut p) = start("eth");
+    // Autumn's cover is red (a folder image)
+    let cover = Path::new(&files[0]).with_file_name("cover.png");
+    let made = std::process::Command::new(realhires::probe::tool("ffmpeg"))
+        .args(["-v", "error", "-y", "-f", "lavfi", "-i", "color=c=0xc81e28:s=64x64", "-frames:v", "1"])
+        .arg(&cover)
+        .status()
+        .unwrap();
+    assert!(made.success());
+    let road = p.new_playlist("Road Trip", &[files[0].clone(), files[1].clone(), files[2].clone()]);
+    // ---- choosing the style: its theme, the bar at the bottom
+    p.change_layout("bar", realhires::json::Value::Str("top".into()));
+    p.set_style("ethical");
+    assert!(p.state.layout.ethical() && p.state.layout.bar == "bottom");
+    assert_eq!(p.scanner.cfg.theme, "Ethical", "its theme is chosen");
+    assert_eq!(playerstate::load(None).layout.style, "ethical");
+    let d = settle(&ctx, &mut p);
+    assert!(p.rail.rect.is_none() && p.layout_ui.sidebar_rect.is_some(), "a sidebar, no rail");
+    // ---- the sections, and every entry the layout shows in one of them
+    let heads: Vec<&str> = p.ethical.headings.iter().map(|(k, _)| *k).collect();
+    assert_eq!(heads, ["music", "collection", "playlists"]);
+    assert!(d.shows("Music") && d.shows("Collection") && d.shows("Playlists"));
+    let shown: Vec<String> = realhires::layout::shown_sidebar(&p.state.layout, &p.sidebar_available()).into_iter().filter(|k| !realhires::layout::is_heading(k)).collect();
+    let drawn: Vec<&str> = p.layout_ui.sidebar_rows.iter().map(|(k, _)| k.as_str()).collect();
+    for k in shown.iter().map(String::as_str).chain(["quality", "settings"]) {
+        assert!(drawn.contains(&k), "{k} is in the sidebar: {drawn:?}");
+    }
+    let row = |p: &Player, key: &str| p.layout_ui.sidebar_rows.iter().find(|(k, _)| k == key).map(|(_, r)| *r).unwrap_or_else(|| panic!("{key}"));
+    // Music above Collection above Playlists, each entry under its heading
+    let head = |p: &Player, s: &str| p.ethical.headings.iter().find(|(k, _)| *k == s).unwrap().1;
+    assert!(row(&p, "songmap").top() > head(&p, "music").top() && row(&p, "songmap").top() < head(&p, "collection").top());
+    assert!(row(&p, "albums").top() > head(&p, "collection").top() && row(&p, "albums").top() < head(&p, "playlists").top());
+    let pl_key = format!("playlist:{road}");
+    assert!(row(&p, &pl_key).top() > head(&p, "playlists").top());
+    assert!(d.shows("Home") && d.shows("Explore") && d.shows("Road Trip") && d.shows("3 songs"), "{:?}", d.texts.iter().map(|t| &t.0).collect::<Vec<_>>());
+    // ---- Explore opens the Song Map; Home the Library page as Home
+    let at = sidebar_row_in_view(&ctx, &mut p, "songmap");
+    click(&ctx, &mut p, at);
+    assert_eq!(p.page, Page::SongMap);
+    let at = sidebar_row_in_view(&ctx, &mut p, "library");
+    click(&ctx, &mut p, at);
+    assert_eq!(p.page, Page::Library);
+    let d = settle(&ctx, &mut p);
+    assert!(d.shows("Home") && d.shows("Recently Added") && d.shows("Your Collection") && d.shows("Song Map") && d.shows("Your Stats"), "Home and every Library entry");
+    let autumn = p.lib.album_of(&files[0]).unwrap().key.clone();
+    assert!(p.ethical.tile(&format!("recent:{autumn}")).is_some(), "the albums added lately");
+    // a playlist: its page, and its menu with Playlist Cover…
+    let at = sidebar_row_in_view(&ctx, &mut p, &pl_key);
+    click(&ctx, &mut p, at);
+    assert_eq!(p.page, Page::Playlist(road.clone()));
+    let at = sidebar_row_in_view(&ctx, &mut p, &pl_key);
+    from_menu_at(&ctx, &mut p, at, "Playlist Cover…");
+    assert!(p.pl_covers.win.is_some(), "Playlist Cover… from the sidebar");
+    key(&ctx, &mut p, egui::Key::Escape);
+    assert!(p.pl_covers.win.is_none());
+    // ---- a song played: Home's row of albums played lately
+    let t = p.lib.track(&files[0]).cloned().unwrap();
+    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_secs_f64();
+    assert!(p.history.as_ref().unwrap().add_play(&t, now - 60.0, t.duration));
+    p.history_gen += 1;
+    p.go(Page::Library);
+    settle(&ctx, &mut p);
+    assert!(p.ethical.tile(&format!("played:{autumn}")).is_some(), "the albums played lately");
+    let at = p.ethical.tile(&format!("played:{autumn}")).unwrap();
+    click(&ctx, &mut p, at);
+    assert_eq!(p.page, Page::Album(autumn.clone()), "a tile opens its album");
+    p.play_list(vec![files[0].clone()], Some(&files[0]), "Autumn");
+    p.go(Page::Library);
+    settle(&ctx, &mut p);
+    // ---- full screen in the jacket's colour: red, dark under a dark theme
+    let at = p.fs_buttons.bar.expect("the bar's button").center();
+    click(&ctx, &mut p, at);
+    assert!(p.full_screen.is_some());
+    run_until(&ctx, &mut p, "the cover's colour", |p| p.full_screen.as_ref().is_some_and(|f| f.backdrop.is_some()));
+    let (top, bottom) = p.full_screen.as_ref().unwrap().backdrop.unwrap();
+    assert!(top.r() > top.g().saturating_mul(2) && top.r() > top.b(), "red: {top:?}");
+    let lum = |c: egui::Color32| realhires::jacketcolour::luminance([c.r(), c.g(), c.b()]);
+    assert!(lum(top) <= realhires::jacketcolour::DARK_TOP + 0.002 && lum(bottom) < lum(top), "dark: {top:?} {bottom:?}");
+    let pal = crate::look::current(&ctx);
+    assert_ne!(p.full_screen_background(&pal), pal.bg);
+    // a light theme: the same red, light
+    p.set_theme("Light");
+    settle(&ctx, &mut p);
+    let (top, _) = p.full_screen.as_ref().unwrap().backdrop.expect("still in the jacket's colour");
+    assert!(lum(top) >= realhires::jacketcolour::LIGHT_TOP - 0.01 && top.r() > top.g(), "light: {top:?}");
+    key(&ctx, &mut p, egui::Key::Escape);
+    assert!(p.full_screen.is_none());
+    // ---- an entry hidden in Customize Layout… stays hidden in the sections
+    let hidden = realhires::layout::set_shown(&p.state.layout, realhires::layout::Part::Sidebar, "years", false);
+    p.set_layout(hidden);
+    settle(&ctx, &mut p);
+    assert!(!p.layout_ui.sidebar_rows.iter().any(|(k, _)| k == "years"), "Years is hidden");
+    assert!(p.state.layout.ethical(), "the style is kept");
+    // ---- back to Standard: the Library heading, no sections; the theme kept
+    p.set_style("standard");
+    let d = settle(&ctx, &mut p);
+    assert!(p.ethical.headings.is_empty() && !d.shows("Explore"), "the standard sidebar");
+    p.go(Page::Library);
+    let d = settle(&ctx, &mut p);
+    assert!(d.shows("Library") && !d.shows("Your Collection"));
+    assert_eq!(p.scanner.cfg.theme, "Light");
+    // ---- the layout file in the repository imports as Ethical, with its theme
+    let file = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../docs/layouts/ethical.json");
+    assert!(p.import_layout_path(&file), "{}", p.layout_ui.message);
+    assert!(p.state.layout.ethical() && p.scanner.cfg.theme == "Ethical");
+    let _ = std::fs::remove_dir_all(&tmp);
 }

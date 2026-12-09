@@ -26,6 +26,7 @@ mod editinfo;
 mod editlyrics;
 mod eqwin;
 mod foryou;
+mod ethical;
 mod fullscreen;
 mod genredrag;
 mod genretyping;

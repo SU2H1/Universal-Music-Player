@@ -201,31 +201,62 @@ fn tweak(weight: f32, opsz: Option<f32>) -> egui::FontTweak {
     egui::FontTweak { coords, ..Default::default() }
 }
 
-/// (regular, bold) font data for `family` ("" = SF Pro on macOS, Inter elsewhere).
-fn font_pair(family: &str) -> (FontData, FontData, String) {
-    if !family.is_empty() {
+/// The (regular, bold) faces of an installed family, None when it is not installed or has
+/// no regular and bold face.
+fn family_pair(c: &mut fontique::Collection, family: &str) -> Option<(FontData, FontData, String)> {
+    let fam = c.family_by_name(family)?;
+    let pick = |w: fontique::FontWeight| {
+        fam.match_font(fontique::FontWidth::NORMAL, fontique::FontStyle::Normal, w, false).and_then(|f| {
+            let blob = f.load(None)?;
+            let data = FontData::from_blob(Arc::new(blob.data().to_vec()), f.index());
+            let variable = f.has_weight_axis();
+            Some(if variable { data.tweak(tweak(w.value(), None)) } else { data })
+        })
+    };
+    Some((pick(fontique::FontWeight::NORMAL)?, pick(fontique::FontWeight::BOLD)?, fam.name().to_string()))
+}
+
+/// SF Pro, the macOS system font (None elsewhere, or when it cannot be read).
+fn sf_pro() -> Option<(FontData, FontData, String)> {
+    if !cfg!(target_os = "macos") {
+        return None;
+    }
+    let bytes = Arc::new(std::fs::read(SF_PRO).ok()?);
+    let r = FontData::from_blob(bytes.clone(), 0).tweak(tweak(400.0, Some(17.0)));
+    let b = FontData::from_blob(bytes, 0).tweak(tweak(700.0, Some(28.0)));
+    Some((r, b, "SF Pro".into()))
+}
+
+/// 2.11: the platform's own sans-serif font (`themes::SYSTEM_SANS`): SF Pro on macOS, Segoe UI
+/// on Windows, the system's sans-serif family elsewhere (fontconfig's on Linux).
+fn system_sans(c: &mut fontique::Collection) -> Option<(FontData, FontData, String)> {
+    if let Some(p) = sf_pro() {
+        return Some(p);
+    }
+    if cfg!(windows) {
+        if let Some(p) = family_pair(c, "Segoe UI") {
+            return Some(p);
+        }
+    }
+    let ids: Vec<fontique::FamilyId> = c.generic_families(fontique::GenericFamily::SansSerif).collect();
+    let names: Vec<String> = ids.into_iter().filter_map(|id| c.family_name(id).map(str::to_string)).collect();
+    names.into_iter().find_map(|n| family_pair(c, &n))
+}
+
+/// (regular, bold, family) for the first of `families` that is installed (2.11: a theme's
+/// list, `themes::fonts_for()`); with none of them, SF Pro on macOS and Inter elsewhere.
+fn font_pair(families: &[String]) -> (FontData, FontData, String) {
+    if !families.is_empty() {
         let mut c = fontique::Collection::new(fontique::CollectionOptions { shared: false, system_fonts: true });
-        if let Some(fam) = c.family_by_name(family) {
-            let pick = |w: fontique::FontWeight| {
-                fam.match_font(fontique::FontWidth::NORMAL, fontique::FontStyle::Normal, w, false).and_then(|f| {
-                    let blob = f.load(None)?;
-                    let data = FontData::from_blob(Arc::new(blob.data().to_vec()), f.index());
-                    let variable = f.has_weight_axis();
-                    Some(if variable { data.tweak(tweak(w.value(), None)) } else { data })
-                })
-            };
-            if let (Some(r), Some(b)) = (pick(fontique::FontWeight::NORMAL), pick(fontique::FontWeight::BOLD)) {
-                return (r, b, family.to_string());
+        for family in families {
+            let found = if family == realhires::themes::SYSTEM_SANS { system_sans(&mut c) } else { family_pair(&mut c, family) };
+            if let Some(p) = found {
+                return p;
             }
         }
     }
-    if cfg!(target_os = "macos") {
-        if let Ok(bytes) = std::fs::read(SF_PRO) {
-            let bytes = Arc::new(bytes);
-            let r = FontData::from_blob(bytes.clone(), 0).tweak(tweak(400.0, Some(17.0)));
-            let b = FontData::from_blob(bytes, 0).tweak(tweak(700.0, Some(28.0)));
-            return (r, b, "SF Pro".into());
-        }
+    if let Some(p) = sf_pro() {
+        return p;
     }
     let r = FontData::from_static(INTER).tweak(tweak(400.0, Some(14.0)));
     let b = FontData::from_static(INTER).tweak(tweak(700.0, Some(32.0)));
@@ -291,9 +322,10 @@ fn find_japanese_fonts() -> Option<(FontData, FontData, String)> {
     None
 }
 
-/// Install the fonts and text sizes; returns the family actually used.
-pub fn install_fonts(ctx: &egui::Context, family: &str) -> String {
-    let (regular, bold_data, used) = font_pair(family);
+/// Install the fonts and text sizes: the first installed of `families` (the font chosen in
+/// Settings, else the theme's, `themes::fonts_for()`); returns the family actually used.
+pub fn install_fonts(ctx: &egui::Context, families: &[String]) -> String {
+    let (regular, bold_data, used) = font_pair(families);
     let mut defs = FontDefinitions::default();
     defs.font_data.insert("rhr-regular".into(), Arc::new(regular));
     defs.font_data.insert(BOLD.into(), Arc::new(bold_data));
@@ -380,4 +412,26 @@ pub fn install_theme(ctx: &egui::Context, theme: &str, custom: &[realhires::them
         ctx.set_visuals_of(if slot_dark { egui::Theme::Dark } else { egui::Theme::Light }, v);
     }
     ctx.set_theme(pref);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// 2.11: a theme's fonts are tried in order and a missing one is passed over; with none
+    /// installed the app's own font is used (SF Pro on macOS, Inter elsewhere).
+    #[test]
+    fn theme_fonts_fall_back_in_order() {
+        let own = if cfg!(target_os = "macos") && std::path::Path::new(SF_PRO).exists() { "SF Pro" } else { "Inter" };
+        assert_eq!(font_pair(&[]).2, own);
+        assert_eq!(font_pair(&["No Such Font 2.11".into()]).2, own);
+        // the platform's sans-serif (or the app's own font when the system names none)
+        let sys = font_pair(&[realhires::themes::SYSTEM_SANS.into()]).2;
+        assert!(!sys.is_empty());
+        let chain: Vec<String> = realhires::themes::theme_fonts("Ethical").iter().map(|s| s.to_string()).collect();
+        let ethical = font_pair(&chain).2;
+        assert!(!ethical.is_empty());
+        // a missing first font: the next one in the list is used
+        assert_eq!(font_pair(&["No Such Font 2.11".into(), realhires::themes::SYSTEM_SANS.into()]).2, sys);
+    }
 }

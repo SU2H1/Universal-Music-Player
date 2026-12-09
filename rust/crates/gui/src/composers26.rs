@@ -468,9 +468,9 @@ fn theme_26_mainstream_chosen_in_settings_appearance() {
 
     // the help text names it; in Japanese too, and the menu shows its Japanese name
     let help = Settings::field_info().into_iter().find(|f| f.name == "theme").unwrap().help;
-    assert!(help.contains("Rose, Mainstream)"), "{help}");
+    assert!(help.contains("Rose, Mainstream, Ethical)"), "{help}"); // (2.11: Ethical after it)
     i18n::set_thread_language("ja");
-    assert!(i18n::tr_text(&help).contains("ローズ、メインストリーム）"), "{}", i18n::tr_text(&help));
+    assert!(i18n::tr_text(&help).contains("ローズ、メインストリーム、エシカル）"), "{}", i18n::tr_text(&help));
     let t = page(&ctx, &mut p);
     assert!(has(&t, "メインストリーム"), "{:?}", names(&t));
     i18n::set_thread_language("en");

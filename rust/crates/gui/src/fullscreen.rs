@@ -37,6 +37,8 @@ pub struct FullScreen {
     pub os_seen: bool,
     /// where things were drawn last (tests)
     pub hits: FsHits,
+    /// 2.11: the jacket's gradient drawn last (top, bottom), in the Ethical layout
+    pub backdrop: Option<(Color32, Color32)>,
 }
 
 /// Where the full-screen player drew its parts last (tests click them).
@@ -103,10 +105,26 @@ fn link_text(ui: &mut Ui, pos: egui::Pos2, text: &str, font: egui::FontId, color
 }
 
 impl Player {
-    /// The full-screen player's background: the page's background (2.11; batch 2 gives the
-    /// Ethical layout a colour of the jacket).
+    /// The full-screen player's background: the page's background, or in the Ethical layout
+    /// (2.11) the bottom of the jacket's gradient once its colour is known.
     pub fn full_screen_background(&self, pal: &Palette) -> Color32 {
-        pal.bg
+        self.full_screen_backdrop(pal).map(|(_, bottom)| bottom).unwrap_or(pal.bg)
+    }
+
+    /// 2.11, the Ethical layout: the full-screen background "similar to jacket color", a
+    /// gradient (top, bottom) from the colour of the playing song's cover, dark for a dark
+    /// theme and light for a light one (`jacketcolour::backdrop()`); None in the other
+    /// layouts, with nothing playing, or before the cover's colour is known.
+    pub(crate) fn full_screen_backdrop(&self, pal: &Palette) -> Option<(Color32, Color32)> {
+        if !self.state.layout.ethical() {
+            return None;
+        }
+        let path = &self.now.as_ref()?.path;
+        let key = self.lib.track(path)?.song().album_key();
+        let colour = self.covers.colour(&key)?;
+        let (top, bottom) = realhires::jacketcolour::backdrop(colour, pal.dark);
+        let c = |[r, g, b]: [u8; 3]| Color32::from_rgb(r, g, b);
+        Some((c(top), c(bottom)))
     }
 
     /// Open or leave the full-screen player.
@@ -172,6 +190,23 @@ impl Player {
     /// The full-screen player, filling the window.
     pub(crate) fn full_screen_ui(&mut self, ui: &mut Ui, pal: &Palette) {
         let area = ui.max_rect();
+        // 2.11, the Ethical layout: the jacket's colour, fading downwards
+        if let Some((top, bottom)) = self.full_screen_backdrop(pal) {
+            let r = ui.ctx().content_rect();
+            let mut mesh = egui::Mesh::default();
+            mesh.colored_vertex(r.left_top(), top);
+            mesh.colored_vertex(r.right_top(), top);
+            mesh.colored_vertex(r.right_bottom(), bottom);
+            mesh.colored_vertex(r.left_bottom(), bottom);
+            mesh.add_triangle(0, 1, 2);
+            mesh.add_triangle(0, 2, 3);
+            ui.painter().add(egui::Shape::mesh(mesh));
+            if let Some(fs) = self.full_screen.as_mut() {
+                fs.backdrop = Some((top, bottom));
+            }
+        } else if let Some(fs) = self.full_screen.as_mut() {
+            fs.backdrop = None;
+        }
         let (mut lyrics_on, mut up_next_on) = self.full_screen.as_ref().map(|f| (f.lyrics, f.up_next)).unwrap_or_default();
         let mut hits = FsHits::default();
         let now = self.now.as_ref().map(|n| (n.path.clone(), n.active));
