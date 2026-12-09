@@ -134,6 +134,11 @@ const ICON: &[u8] = include_bytes!("../../../../assets/icon.png");
 struct GuiApp(player::Player);
 
 impl eframe::App for GuiApp {
+    /// 2.12: while the window is hidden eframe calls only this; the songs go on from here.
+    fn logic(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+        self.0.logic(ctx);
+    }
+
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         self.0.ui(ui);
     }

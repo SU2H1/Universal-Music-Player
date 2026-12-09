@@ -4,6 +4,8 @@ Your library, likes, playlists, pins, play history, themes, settings, saved resu
 
 **Choose which lyrics a song uses.** LRCLIB often has several lyrics for one song, such as the studio and the live version, or synced and plain ones. Click **Choose Lyrics…** on the **Lyrics** tab of a song's **Properties** (or **Show all results** in the Download synced lyrics window) to see every one LRCLIB has for the song, the exact match first, each with its album, length and kind. Nothing changes until you pick one with **Use these lyrics**; the lyrics you pick then replace the song's lyrics.
 
+**Music keeps playing while the window is minimised.** When the app's window was minimised (or, on a Mac, hidden behind other windows), the song playing ended and the next one did not start. Songs now go on one after another, the play history and scrobbling keep counting, and the Windows taskbar's play and skip buttons work while the window is hidden.
+
 **Switch themes with one click.** **Settings → Appearance → Themes** now shows every theme as a tile in its own colours: the built-in ones (Mainstream, Ethical and Skin Head included), your own and the ones you imported. Click one to use it. **Use the Default Theme** goes back to Match the system, and **Back to …** goes back to the theme you used before, even after a restart.
 
 ## Download

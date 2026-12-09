@@ -3080,3 +3080,10 @@ own colours, the one in use outlined; a click uses it at once. **Use the Default
 (the settings' default), **Back to <theme>** to the theme used before the one in use, remembered in player.json
 whichever way the theme was changed. "Have the three themes included as default": Mainstream, Ethical and Skin Head are
 built in since 2.11.0.
+
+### Playing on while the window is hidden
+
+"if im tabbed out, song stops playing" (2026-12-09). Settled while building: the app's toolkit stops drawing a
+minimised window (on a Mac also one covered by other windows) and the player did its work while drawing, so the song
+playing ended and the next one never started. While the window is hidden the player still starts the next song,
+counts the play history and scrobbles, answers the add-ons and the Windows taskbar's buttons.

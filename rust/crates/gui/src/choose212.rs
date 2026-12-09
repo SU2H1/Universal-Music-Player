@@ -10,6 +10,9 @@
 //!   go back to default or the one you were using earlier"): Settings → Appearance → Themes
 //!   shows every theme as a tile (built-in, imported), a click uses it, Back to <theme> goes
 //!   to the one used before (kept in player.json), Use the Default Theme to Match the system.
+//! * Playing on while the window is hidden (the user's "if im tabbed out, song stops
+//!   playing"): with only `App::logic()` called, as eframe does for a minimised window, the
+//!   next song still starts, with and without gapless playback.
 
 use egui::{pos2, vec2, Event, Pos2, Rect};
 use realhires::settings::Settings;
@@ -324,6 +327,92 @@ fn theme_switcher_212_tiles_previous_and_default() {
     i18n::set_thread_language("日本語");
     assert_eq!(i18n::tr("Use the Default Theme"), "デフォルトのテーマに戻す");
     i18n::set_thread_language("English");
+    drop(p);
+    let _ = std::fs::remove_dir_all(&tmp);
+}
+
+/// One `App::logic()` call as eframe makes it while the window is minimised: no ui pass, only
+/// the window's state in the input.
+fn hidden_logic(ctx: &egui::Context, p: &mut Player) {
+    let mut raw = egui::RawInput { screen_rect: Some(Rect::from_min_size(pos2(0.0, 0.0), vec2(W, H))), ..Default::default() };
+    let info = egui::ViewportInfo { minimized: Some(true), occluded: Some(false), focused: Some(false), ..Default::default() };
+    raw.viewports.insert(egui::ViewportId::ROOT, info);
+    let _ = ctx.run_logic(&raw, |ctx| p.logic(ctx));
+}
+
+/// The user's report of 2026-12-09, "if im tabbed out, song stops playing": eframe calls only
+/// `App::logic()` while the window is hidden, so the songs must go on from there: the next
+/// song starts when one ends (with and without gapless playback), and a shown window is left
+/// to `ui()`.
+#[test]
+fn songs_go_on_while_the_window_is_hidden_212() {
+    let _env = crate::TEST_ENV.lock().unwrap_or_else(|e| e.into_inner());
+    i18n::set_thread_language("English");
+    let tmp = std::env::temp_dir().join(format!("rhr-hidden212-{}", std::process::id()));
+    isolate(&tmp);
+    let dir = tmp.join("Music").join("Short");
+    std::fs::create_dir_all(&dir).unwrap();
+    let mut songs = vec![];
+    for (n, title) in ["One", "Two", "Three", "Four"].iter().enumerate() {
+        let path = realhires::paths::abspath(&dir.join(format!("0{} {title}.flac", n + 1)).to_string_lossy());
+        let src = format!("sine=frequency={}:sample_rate=8000:duration=1.5", 300 + 50 * n);
+        let meta = [format!("title={title}"), "artist=Quick".into(), "album=Short".into(), format!("track={}", n + 1)];
+        let mut args: Vec<&str> = vec!["-v", "error", "-y", "-f", "lavfi", "-i", &src];
+        for m in &meta {
+            args.extend(["-metadata", m.as_str()]);
+        }
+        args.push(&path);
+        assert!(Command::new(realhires::probe::tool("ffmpeg")).args(&args).status().unwrap().success());
+        songs.push(path);
+    }
+    let mut cfg = Settings::default();
+    cfg.library_folders = vec![tmp.join("Music").to_string_lossy().into_owned()];
+    cfg.analyse_moods = false;
+    cfg.theme = "Light".into();
+    realhires::settings::save(&cfg, None).unwrap();
+    let ctx = egui::Context::default();
+    let mut p = Player::new(&ctx, cfg, vec![]);
+    run_until(&ctx, &mut p, "the library", |p| p.lib.tracks.len() == songs.len() && !p.library_updating());
+    let playing = |p: &Player| p.now.as_ref().filter(|n| n.active).map(|n| n.path.clone());
+    let wait_hidden = |ctx: &egui::Context, p: &mut Player, want: &str| {
+        let t0 = Instant::now();
+        while playing(p).as_deref() != Some(want) {
+            assert!(t0.elapsed() < Duration::from_secs(30), "{want} never started while hidden; playing {:?}", playing(p));
+            hidden_logic(ctx, p);
+            std::thread::sleep(Duration::from_millis(20));
+        }
+    };
+    // gapless (the default): from the first song to the last, the window hidden all along
+    p.play_list(songs.clone(), Some(&songs[0]), "Short");
+    run(&ctx, &mut p, vec![]);
+    for want in &songs[1..] {
+        wait_hidden(&ctx, &mut p, want);
+    }
+    let t0 = Instant::now();
+    while p.is_playing() {
+        assert!(t0.elapsed() < Duration::from_secs(30), "the last song never ended while hidden");
+        hidden_logic(&ctx, &mut p);
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    // without gapless playback the next song is started by the player itself
+    p.scanner.cfg.gapless = false;
+    p.engine.set_gapless(false);
+    p.play_list(songs.clone(), Some(&songs[0]), "Short");
+    run(&ctx, &mut p, vec![]);
+    wait_hidden(&ctx, &mut p, &songs[1]);
+    wait_hidden(&ctx, &mut p, &songs[2]);
+    // a shown window: logic() leaves everything to ui()
+    let shown = egui::RawInput {
+        viewports: std::iter::once((egui::ViewportId::ROOT, egui::ViewportInfo { minimized: Some(false), occluded: Some(false), ..Default::default() })).collect(),
+        ..Default::default()
+    };
+    let before = playing(&p);
+    let t0 = Instant::now();
+    while t0.elapsed() < Duration::from_secs(3) {
+        let _ = ctx.run_logic(&shown, |ctx| p.logic(ctx));
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    assert_eq!(playing(&p), before, "nothing done by logic() for a shown window");
     drop(p);
     let _ = std::fs::remove_dir_all(&tmp);
 }
