@@ -122,6 +122,14 @@ fn songs_play_on_a_network_player_213() {
     for t in ["Play On", "This Computer", "Look Again"] {
         assert!(at(&texts, t).is_some(), "{t} in the menu");
     }
+    // 2.15 (the user's report): Look Again keeps the menu open, and the players are listed again
+    let again = at(&texts, "Look Again").unwrap();
+    click(&ctx, &mut p, again.center());
+    run_until(&ctx, &mut p, "the second search", |p| p.play_on.searched && !p.play_on.searching);
+    let texts = settle(&ctx, &mut p);
+    for t in ["Play On", "This Computer", "Look Again", "Living Room · Fake Speaker"] {
+        assert!(at(&texts, t).is_some(), "{t} in the menu after Look Again");
+    }
     let row = at(&texts, "Living Room · Fake Speaker").expect("the player in the menu");
     click(&ctx, &mut p, row.center());
     run(&ctx, &mut p, vec![Event::PointerMoved(pos2(5.0, H - 5.0))]);

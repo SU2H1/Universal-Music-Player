@@ -498,7 +498,9 @@ impl Player {
         if r.clicked() && !self.play_on.searched {
             self.find_players();
         }
-        egui::Popup::menu(&r).show(|ui| {
+        // (2.15: the menu stays open when Look Again is pressed, so the players it finds are seen;
+        // a click on a player or This Computer closes it, as does a click elsewhere)
+        egui::Popup::menu(&r).close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside).show(|ui| {
             ui.set_min_width(260.0);
             ui.label(RichText::new(tr!("Play On")).strong());
             let current = self.engine.remote().map(|r| r.player.location.clone());

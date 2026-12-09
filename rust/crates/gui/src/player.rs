@@ -1070,6 +1070,8 @@ pub struct Player {
     pub remote: crate::remotectl::RemoteCtl,
     /// 2.14 (item 7): the equalizer chosen by the output device (`deviceeq.rs`)
     pub device_eq: crate::deviceeq::DeviceEq,
+    /// 2.15 (item 14): the DSP score's measurement (`scores.rs`)
+    pub dsp_score: crate::scores::DspScore,
     /// 2.5: ReplayGain's measurements and job (`audioinfo.rs`)
     pub audio: crate::audioinfo::AudioState,
     /// 2.5: the DSP chain's components, FFmpeg's filters and the DSP Manager (`dspwin.rs`)
@@ -1339,6 +1341,7 @@ impl Player {
             play_on: Default::default(),
             remote: Default::default(),
             device_eq: Default::default(),
+            dsp_score: Default::default(),
             audio: Default::default(),
             dsp: crate::dspwin::Dsp::new(),
             addons: Default::default(),
@@ -3241,6 +3244,7 @@ impl Player {
         self.play_on_tick(); // 2.13 (batch 2): the network players found, one given up
         self.remote_tick(); // 2.13 (batch 3): the paired remote
         self.device_eq_tick(); // 2.14 (item 7): the equalizer paired with the output device
+        self.dsp_score_tick(); // 2.15 (item 14): the DSP score of Playback info, measured
         if let Some(at) = self.search_due {
             if Instant::now() >= at {
                 self.search_due = None;
@@ -8027,6 +8031,10 @@ pub(crate) mod tests {
         has(&t, &["パラメトリックイコライザを使う", "バンドを追加", "周波数", "ゲイン"], "Equalizer, parametric");
         p.eq_open = false;
         p.open_info();
+        // (2.15: with the scores the window grows for a few more frames before it reaches its size)
+        for _ in 0..8 {
+            frame(&ctx, &mut p);
+        }
         let t = texts(&ctx, &mut p);
         has(&t, &["再生情報", "トラック", "デコーダ", "サンプリング周波数", "ヌル出力（音は出ません）", "判定", "まだチェックしていません", "コピー"], "Playback info");
         p.info = None;

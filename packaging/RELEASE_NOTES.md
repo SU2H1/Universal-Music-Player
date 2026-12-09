@@ -1,10 +1,12 @@
-## What's new in 2.14.0
+## What's new in 2.15.0
 
 Your library, likes, playlists, pins, play history, themes, settings, saved results and your layout are kept.
 
-**A preset for each output device.** The Equalizer window now names the output device in use and lets you pair it with a preset: **Preset for this device** for that device alone, or **Preset for all Headphones** (or HDMI and TV outputs, USB audio devices, Speakers) for every device of its kind. The paired preset plays whenever that device plays, also after the app is restarted, so your headphones and your speakers each get their own sound without you switching. A change you make while it is in use lasts until you close the app or switch devices, and never changes the pairing; a device without a pairing keeps the equalizer you set yourself. **Other paired devices** lists the rest, each with **Remove**.
+**How faithful the sound is, in one number.** Playback info (click the quality badge) now starts its output column with a **Fidelity** score: 100 when the song reaches your sound device bit for bit, and fewer points for each thing on the way that changes it, each named with its points: a lossy or fake source, the system mixing the sound, resampling, channels mixed down, fewer bits at the device, rounding, a lower volume, ReplayGain, the equalizer, the DSP chain, VST plugins and add-ons. 100 is **Bit-perfect**, 80 or more **High quality**, 50 or more **Changed**, below that **Heavily changed**.
 
-**Which wins.** A song with its own equalizer (from its Properties) plays with the device's paired preset by default. To let such songs keep their own, choose **The song's own equalizer** in **Settings → Playback → When a song has its own equalizer**.
+**What your effects really do.** The **DSP score** under it measures the equalizer, the DSP chain and the VST plugins you have on: the player runs a short test sound through copies of them in the background, without playing it, and compares what comes out with what went in. It says how much the tone changes and around which frequency, how much the level changes, and how loud what compression, echo, stereo effects or distortion add is, from **Untouched** (100) to **Slight**, **Moderate** and **Heavy**. It is measured again whenever you change the processing. Add-ons cannot be measured without the test sound being heard, so they are named and cost 10 points.
+
+**Fixed.** Pressing **Look Again** in the **Play On** menu no longer closes the menu, so the network players it finds are listed right away.
 
 ## Download
 
