@@ -3119,7 +3119,7 @@ dependencies = [
 
 [[package]]
 name = "realhires-cli"
-version = "2.13.0"
+version = "2.14.0"
 dependencies = [
  "clap",
  "ctrlc",
@@ -3131,7 +3131,7 @@ dependencies = [
 
 [[package]]
 name = "realhires-core"
-version = "2.13.0"
+version = "2.14.0"
 dependencies = [
  "chrono",
  "crc32fast",
@@ -3153,7 +3153,7 @@ dependencies = [
 
 [[package]]
 name = "realhires-gui"
-version = "2.13.0"
+version = "2.14.0"
 dependencies = [
  "arboard",
  "chrono",
@@ -4028,11 +4028,11 @@ dependencies = [
 
 [[package]]
 name = "ump-addon"
-version = "2.13.0"
+version = "2.14.0"
 
 [[package]]
 name = "ump-addon-example"
-version = "2.13.0"
+version = "2.14.0"
 dependencies = [
  "ump-addon",
 ]

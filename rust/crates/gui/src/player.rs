@@ -1050,7 +1050,8 @@ pub struct Player {
     /// 2.6 (1e): what the Properties window's Cover, File and Lyrics tabs read (`proptabs.rs`)
     pub prop_view: Option<crate::proptabs::PropView>,
     /// 2.6 (1e): the songs' own equalizers (and the presets) the audio engine was given last
-    pub song_eq_sent: (std::collections::BTreeMap<String, String>, Vec<realhires::playerstate::EqPreset>),
+    /// (2.14: and whether the output device's paired preset silences them)
+    pub song_eq_sent: (std::collections::BTreeMap<String, String>, Vec<realhires::playerstate::EqPreset>, bool),
     pub tabs_gen: u64,
     pub tab_hits: crate::tabs::TabHits,
     /// where songs were played (2.4): the place the plays are stored with, and its lookup
@@ -1067,6 +1068,8 @@ pub struct Player {
     pub play_on: crate::playon::PlayOn,
     /// 2.13 (item 10, batch 3): the paired remote, controlled and controlling
     pub remote: crate::remotectl::RemoteCtl,
+    /// 2.14 (item 7): the equalizer chosen by the output device (`deviceeq.rs`)
+    pub device_eq: crate::deviceeq::DeviceEq,
     /// 2.5: ReplayGain's measurements and job (`audioinfo.rs`)
     pub audio: crate::audioinfo::AudioState,
     /// 2.5: the DSP chain's components, FFmpeg's filters and the DSP Manager (`dspwin.rs`)
@@ -1335,6 +1338,7 @@ impl Player {
             net: Default::default(),
             play_on: Default::default(),
             remote: Default::default(),
+            device_eq: Default::default(),
             audio: Default::default(),
             dsp: crate::dspwin::Dsp::new(),
             addons: Default::default(),
@@ -3236,6 +3240,7 @@ impl Player {
         self.net_tick(); // 2.13 (item 10): sharing the library, the Network page's answers
         self.play_on_tick(); // 2.13 (batch 2): the network players found, one given up
         self.remote_tick(); // 2.13 (batch 3): the paired remote
+        self.device_eq_tick(); // 2.14 (item 7): the equalizer paired with the output device
         if let Some(at) = self.search_due {
             if Instant::now() >= at {
                 self.search_due = None;
@@ -3399,6 +3404,7 @@ impl Player {
         self.net_tick();
         self.play_on_tick();
         self.remote_tick();
+        self.device_eq_tick();
         if self.state_dirty && self.state_saved.elapsed() > Duration::from_secs(10) {
             self.save_state();
         }

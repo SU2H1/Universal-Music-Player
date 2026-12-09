@@ -233,6 +233,19 @@ pub struct PlayerState {
     /// 2.13 (item 10, third batch): the players this copy is paired with, to control them;
     /// "remote_links" in player.json
     pub remote_links: Vec<crate::remote::Link>,
+    /// 2.14 (issue #13 item 7): the presets paired with output devices and kinds of device
+    /// (`deviceeq`): key "device:<name>" or "kind:<kind>" -> a choice as `clean_song_eq()`
+    /// keeps it; "device_eq" in player.json, written only once one was paired
+    pub device_eq: std::collections::BTreeMap<String, String>,
+    /// (2.14, not saved) while a paired preset is the equalizer (`use_device_eq()`): the
+    /// player's own equalizer, which player.json keeps as "eq" meanwhile, so a change by
+    /// hand lasts only for the session
+    pub eq_own: Option<EqState>,
+    /// (2.14, not saved) the key of the pairing in use ("" none)
+    pub eq_paired: String,
+    /// (2.14, not saved; setting `device_eq_wins`) whether the pairing in use plays the songs
+    /// with an equalizer of their own too
+    pub device_wins: bool,
 }
 
 /// A song's own equalizer as kept in "song_eq" (2.6, 1e): "off", "builtin:<name>" of a
@@ -288,6 +301,10 @@ impl Default for PlayerState {
             network_places: vec![],
             remote_paired: vec![],
             remote_links: vec![],
+            device_eq: Default::default(),
+            eq_own: None,
+            eq_paired: String::new(),
+            device_wins: true,
         }
     }
 }
@@ -548,7 +565,8 @@ impl PlayerState {
         }
         // 2.6 (1e): songs with this preset of their own keep it under its new name
         let (from, to) = (format!("mine:{old}"), format!("mine:{name}"));
-        for v in self.song_eq.values_mut() {
+        // 2.14 (item 7): so do the devices paired with it
+        for v in self.song_eq.values_mut().chain(self.device_eq.values_mut()) {
             if *v == from {
                 *v = to.clone();
             }
@@ -561,6 +579,8 @@ impl PlayerState {
         // 2.6 (1e): songs that had it go back to the player's equalizer
         let gone = format!("mine:{name}");
         self.song_eq.retain(|_, v| *v != gone);
+        // 2.14 (item 7): devices paired with it are no longer paired
+        self.device_eq.retain(|_, v| *v != gone);
     }
 
     // ---------------------------------- 2.6 (1am): the user's moods for songs ---
@@ -600,6 +620,22 @@ impl PlayerState {
         self.song_eq.get(path).map(String::as_str).unwrap_or("")
     }
 
+    /// Whether the output device's paired preset is in use and plays the songs with an
+    /// equalizer of their own too (2.14, "Device EQ should win", setting `device_eq_wins`).
+    pub fn songs_own_silenced(&self) -> bool {
+        !self.eq_paired.is_empty() && self.device_wins
+    }
+
+    /// The song's own equalizer as it is heard now: "" while the output device's paired
+    /// preset plays it (`songs_own_silenced()`), else `song_eq_of()`.
+    pub fn song_eq_heard(&self, path: &str) -> &str {
+        if self.songs_own_silenced() {
+            ""
+        } else {
+            self.song_eq_of(path)
+        }
+    }
+
     /// Give these songs an equalizer of their own (`clean_song_eq()`), or the player's again
     /// ("" or anything else); true when anything changed.
     pub fn set_song_eq(&mut self, paths: &[String], choice: &str) -> bool {
@@ -623,6 +659,66 @@ impl PlayerState {
         Self::state_of_choice(self.song_eq.get(path)?, &self.eq_presets)
     }
 
+    // -------------------------- 2.14 (item 7): the equalizer by output device ---
+    /// The pairing that applies to the output device `device`: its own, else its kind's
+    /// (`deviceeq::kind_of()`), as (key, choice).
+    pub fn device_pairing(&self, device: &str) -> Option<(String, String)> {
+        let own = crate::deviceeq::device_key(device.trim());
+        let kind = crate::deviceeq::kind_of(device).map(crate::deviceeq::kind_key);
+        [Some(own), kind].into_iter().flatten().find_map(|k| self.device_eq.get(&k).map(|c| (k, c.clone())))
+    }
+
+    /// What the pairing for `device` plays with, as `song_eq_state()` gives it: (key, None for
+    /// Off or Some(state)); None when no pairing applies (or its preset no longer exists).
+    pub fn device_eq_state(&self, device: &str) -> Option<(String, Option<EqState>)> {
+        let (key, choice) = self.device_pairing(device)?;
+        Self::state_of_choice(&choice, &self.eq_presets).map(|st| (key, st))
+    }
+
+    /// Pair a device or a kind of device (`deviceeq::clean_key()`) with a choice as
+    /// `clean_song_eq()` keeps it, or unpair it ("" or anything else); true when anything
+    /// changed.  The equalizer follows at the next `use_device_eq()`.
+    pub fn set_device_eq(&mut self, key: &str, choice: &str) -> bool {
+        let key = crate::deviceeq::clean_key(key);
+        if key.is_empty() {
+            return false;
+        }
+        let clean = clean_song_eq(choice);
+        if clean.is_empty() {
+            return self.device_eq.remove(&key).is_some();
+        }
+        if self.device_eq.get(&key) == Some(&clean)
+            || (!self.device_eq.contains_key(&key) && self.device_eq.len() >= crate::deviceeq::MAX_PAIRINGS)
+        {
+            return false;
+        }
+        self.device_eq.insert(key, clean);
+        true
+    }
+
+    /// The output device is `device` now (the app started, the device changed, or its
+    /// pairing changed): the equalizer becomes the paired preset (Off: the player's own,
+    /// switched off), the player's own being kept aside (`eq_own`); with no pairing, the
+    /// player's own comes back.  True when the equalizer changed.
+    pub fn use_device_eq(&mut self, device: &str) -> bool {
+        let before = self.eq.clone();
+        match self.device_eq_state(device) {
+            Some((key, st)) => {
+                let own = self.eq_own.take().unwrap_or_else(|| self.eq.clone());
+                self.eq = st.unwrap_or_else(|| EqState { enabled: false, ..own.clone() });
+                self.eq_own = Some(own);
+                self.eq_paired = key;
+            }
+            None => {
+                if let Some(own) = self.eq_own.take() {
+                    self.eq = own;
+                }
+                self.eq_paired.clear();
+            }
+        }
+        self.eq != before
+    }
+
     fn state_of_choice(choice: &str, mine: &[EqPreset]) -> Option<Option<EqState>> {
         if choice == "off" {
             return Some(None);
@@ -640,6 +736,12 @@ impl PlayerState {
     /// Every song's own equalizer as the audio engine takes it (path -> None for Off, or
     /// the preset's state); songs whose preset no longer exists are left out.
     pub fn song_eq_states(&self) -> std::collections::HashMap<String, Option<EqState>> {
+        // 2.14 (item 7, the user's rule of 2026-12-09, "Device EQ should win"): while the
+        // output device's paired preset is in use, every song plays with it (unless the
+        // setting `device_eq_wins` lets the songs' own win)
+        if self.songs_own_silenced() {
+            return Default::default();
+        }
         self.song_eq
             .iter()
             .filter_map(|(p, c)| Self::state_of_choice(c, &self.eq_presets).map(|s| (p.clone(), s)))
@@ -814,7 +916,8 @@ impl PlayerState {
             .put("shuffle", self.shuffle.as_str())
             // "stop after this song" is for the song playing now, never for the next start
             .put("repeat", if self.repeat == "stop" { "off" } else { self.repeat.as_str() })
-            .put("eq", self.eq.to_json())
+            // 2.14 (item 7): the player's own equalizer, not a paired preset in use
+            .put("eq", self.eq_own.as_ref().unwrap_or(&self.eq).to_json())
             .put(
                 "last",
                 ObjectBuilder::new().put("path", self.last_path.as_str()).put("position", self.last_position).build(),
@@ -902,6 +1005,14 @@ impl PlayerState {
                     }
                 }
                 widths.build()
+            })
+            // 2.14 (item 7): only once a device was paired
+            .put_if("device_eq", !self.device_eq.is_empty(), || {
+                let mut of = ObjectBuilder::new();
+                for (k, c) in &self.device_eq {
+                    of = of.put(k, c.as_str());
+                }
+                of.build()
             })
             // 2.6 (1e): only once a song has an equalizer of its own
             .put_if("song_eq", !self.song_eq.is_empty(), || {
@@ -1084,6 +1195,11 @@ impl PlayerState {
             let t = crate::themes::clean_name(t);
             if !t.is_empty() {
                 st.previous_theme = t;
+            }
+        }
+        if let Some(Value::Object(given)) = data.get("device_eq") {
+            for (k, c) in given {
+                let _ = st.set_device_eq(k, c.as_str().unwrap_or(""));
             }
         }
         if let Some(Value::Object(given)) = data.get("song_eq") {
