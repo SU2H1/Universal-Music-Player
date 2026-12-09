@@ -10,6 +10,8 @@ Your library, likes, playlists, pins, play history, themes, settings, saved resu
 
 Only devices on your local network are answered, songs are named by a code instead of their file names, and all three features are off until you turn them on. The first time, your firewall may ask whether the app may accept connections: allow it on private networks.
 
+**Fixes.** The theme tiles in **Settings → Appearance → Themes** no longer run under the scroll bar on the right. Updating the library no longer misses songs added while the app was writing other library data at the same moment.
+
 ## Download
 
 Pick the package for your computer, unpack it and run it. FFmpeg is bundled, so nothing else has to be installed.

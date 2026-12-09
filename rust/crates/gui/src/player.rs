@@ -983,6 +983,9 @@ pub struct Player {
     pub theme_seen: String,
     pub theme_tiles: Vec<(String, egui::Rect)>,
     pub theme_buttons: Vec<(&'static str, egui::Rect)>,
+    /// (2.13) where the Settings page's scroll area shows its content (its scroll bar floats
+    /// inside the right edge)
+    pub settings_view: egui::Rect,
     themes_gen: u64,
     /// the Edit Info window (one at a time)
     pub edit_info: Option<crate::editinfo::EditInfo>,
@@ -1284,6 +1287,7 @@ impl Player {
             theme_seen: String::new(),
             theme_tiles: vec![],
             theme_buttons: vec![],
+            settings_view: egui::Rect::NOTHING,
             themes_gen: 0,
             edit_info: None,
             tagtools: None,

@@ -139,6 +139,16 @@ pub fn mix(a: Color32, b: Color32, t: f32) -> Color32 {
     Color32::from_rgb(l(a.r(), b.r()), l(a.g(), b.g()), l(a.b(), b.b()))
 }
 
+/// Inside a vertical scroll area: the content ends left of the scroll bar (2.13, the user's
+/// report of the Themes tiles).  egui's bar floats over the content's right edge and takes no
+/// room of its own, so whatever reached that edge ran under the bar.
+pub fn clear_of_scroll_bar(ui: &mut egui::Ui) {
+    let s = &ui.spacing().scroll;
+    let bar = s.bar_inner_margin + s.bar_width + s.bar_outer_margin;
+    let width = (ui.available_width() - bar).max(0.0);
+    ui.set_max_width(width);
+}
+
 pub fn to_hex(c: Color32) -> String {
     format!("#{:02x}{:02x}{:02x}", c.r(), c.g(), c.b())
 }
