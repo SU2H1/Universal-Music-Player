@@ -722,6 +722,16 @@ pub fn fit_png(data: &[u8], size: u32, enlarge: bool) -> Option<Vec<u8>> {
     run_output(cmd, Some(data)).filter(|d| d.starts_with(b"\x89PNG"))
 }
 
+/// A square PNG of `size` × `size` pixels from a picture (2.11, a playlist's own cover): the
+/// picture made to fill the square and its middle kept, by FFmpeg; None when FFmpeg cannot
+/// read it.
+pub fn square_png(data: &[u8], size: u32) -> Option<Vec<u8>> {
+    let vf = format!("scale=w={size}:h={size}:force_original_aspect_ratio=increase,crop={size}:{size}");
+    let mut cmd = command(tool("ffmpeg"));
+    cmd.args(["-v", "error", "-nostdin", "-i", "pipe:0", "-frames:v", "1", "-vf", &vf, "-f", "image2pipe", "-c:v", "png", "-"]);
+    run_output(cmd, Some(data)).filter(|d| d.starts_with(b"\x89PNG"))
+}
+
 /// The formats Convert cover art makes (2.6, 1e).
 pub const CONVERT_FORMATS: [&str; 2] = ["JPEG", "PNG"];
 /// The largest sizes Convert cover art offers (0: the picture's own size).

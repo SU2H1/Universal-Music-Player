@@ -1,0 +1,17 @@
+{
+  "format": "universal-music-player-layout",
+  "version": 1,
+  "layout": {
+    "sidebar_order": [],
+    "sidebar_hidden": [],
+    "sidebar_side": "left",
+    "sidebar_width": 220,
+    "bar": "bottom",
+    "library_order": [],
+    "library_hidden": [],
+    "cover": "left",
+    "rows": "comfortable",
+    "start": "library",
+    "style": "mainstream"
+  }
+}

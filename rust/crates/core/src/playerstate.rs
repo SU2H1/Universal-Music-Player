@@ -850,16 +850,12 @@ impl PlayerState {
                 }
                 labels.build()
             })
+            // 2.11: a list of [kind, key] in the order pinned, which the icon rail of the
+            // Mainstream layout follows across kinds (2.10.0 wrote {kind: [key, ...]})
             .put_if("pins", !self.pins.is_empty(), || {
-                let mut pins = ObjectBuilder::new();
-                for kind in PIN_KINDS {
-                    let of: Vec<Value> =
-                        self.pins.iter().filter(|(k, _)| k == kind).map(|(_, key)| Value::Str(key.clone())).collect();
-                    if !of.is_empty() {
-                        pins = pins.put(kind, Value::Array(of));
-                    }
-                }
-                pins.build()
+                Value::Array(
+                    self.pins.iter().map(|(k, key)| Value::Array(vec![Value::Str(k.clone()), Value::Str(key.clone())])).collect(),
+                )
             })
             .put_if("monthly_mix", !self.monthly_mix.is_empty(), || Value::Str(self.monthly_mix.clone()))
             .put("dsp", self.dsp.to_json())
@@ -1014,7 +1010,16 @@ impl PlayerState {
                 }
             }
         }
-        if let Some(pins @ Value::Object(_)) = data.get("pins") {
+        if let Some(Value::Array(given)) = data.get("pins") {
+            for pin in given {
+                if let Value::Array(pair) = pin {
+                    if let [Value::Str(kind), Value::Str(key)] = pair.as_slice() {
+                        st.set_pinned(kind, key, true);
+                    }
+                }
+            }
+        } else if let Some(pins @ Value::Object(_)) = data.get("pins") {
+            // as 2.10.0 wrote them
             for kind in PIN_KINDS {
                 if let Some(Value::Array(given)) = pins.get(kind) {
                     for key in given.iter().filter_map(Value::as_str) {
@@ -1119,6 +1124,10 @@ mod tests {
         for kind in PIN_KINDS {
             assert_eq!(of(&back, kind), of(&st, kind), "{kind}: the order of each kind is kept");
         }
+        assert_eq!(back.pins, st.pins, "2.11: and the order across kinds");
+        // as 2.10.0 wrote them
+        let old = crate::json::parse(r#"{"pins": {"song": ["/m/x.flac"], "album": ["k"]}}"#).unwrap();
+        assert_eq!(PlayerState::from_json(&old).pins, [("song".to_string(), "/m/x.flac".to_string()), ("album".into(), "k".into())]);
         assert!(st.rename_path("/m/b.flac", "/m/b2.flac"));
         assert_eq!(st.pin_rank("song", "/m/b2.flac"), Some(0));
         assert!(st.forget_song("/m/a.flac"));

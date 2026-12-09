@@ -478,6 +478,8 @@ impl Player {
         }
         self.table_playlist = None;
         match page {
+            // 2.11: the Mainstream layout's chips other than All (`rail.rs`)
+            Page::Library if self.state.layout.mainstream() && self.rail.chip != "all" => self.library_chip_page(ui, pal),
             Page::Library => self.library_home(ui, pal),
             Page::Recent => {
                 let all = self.lib.recent.clone();
@@ -788,7 +790,7 @@ impl Player {
 
     /// Albums and Recently Added: the title with the search box (2.6, 1ac), "3 of 40
     /// albums" while it narrows the page, and the album cards it keeps.
-    fn album_cards_page(&mut self, ui: &mut Ui, pal: &Palette, title: &str, id: &str, all: &[usize]) {
+    pub(crate) fn album_cards_page(&mut self, ui: &mut Ui, pal: &Palette, title: &str, id: &str, all: &[usize]) {
         let list = self.filter_albums(id, all);
         if crate::renaming::select_kind(&self.page) == Some("albums") {
             // 2.6 (1o): the Albums page's title row has Select, Rename… and Merge… as Genres' has
@@ -1530,7 +1532,7 @@ impl Player {
     /// click opens its page.  On Genres (2.3) the title row has Select: in select mode a
     /// click selects a card, and the row shows "N selected", Merge… (two or more),
     /// Rename… (one) and Done; Ctrl-click (Cmd-click on macOS) selects without it.
-    fn group_grid(&mut self, ui: &mut Ui, pal: &Palette, kind: &'static str) {
+    pub(crate) fn group_grid(&mut self, ui: &mut Ui, pal: &Palette, kind: &'static str) {
         let (_, title, noun) = crate::player::GROUPINGS.iter().copied().find(|g| g.0 == kind).unwrap_or(crate::player::GROUPINGS[0]);
         let total = self.lib.groups(kind).len();
         // 2.6 (1ac): the cards the page's search box keeps (all while it is empty)
@@ -2031,6 +2033,13 @@ impl Player {
                 return;
             }
         }
+        // 2.11 (issue #13 item 16): the full-screen player, at the top right
+        let fs_rect = Rect::from_min_size(pos2(area.right() - 30.0, area.top()), vec2(28.0, 28.0));
+        let fs = crate::fullscreen::icon_at(ui, fs_rect, Icon::FullScreen, false, true, tr!("Full screen"), "np-full-screen");
+        self.fs_buttons.now_playing = Some(fs.rect);
+        if fs.clicked() {
+            self.toggle_full_screen();
+        }
         let Some(path) = self.now.as_ref().map(|n| n.path.clone()) else {
             ui.add_space(ui.available_height() * 0.35);
             ui.vertical_centered(|ui| {
@@ -2086,7 +2095,7 @@ impl Player {
                 ui.add_space(8.0);
             });
             match self.np_tab {
-                NpTab::Lyrics => self.np_lyrics(ui, pal, &path, lyrics, mode == NpMode::Wide),
+                NpTab::Lyrics => self.np_lyrics(ui, pal, &path, lyrics, mode == NpMode::Wide, false),
                 NpTab::UpNext => self.np_up_next(ui, pal),
                 NpTab::Details => self.np_details(ui, pal, &track),
             }
@@ -2234,7 +2243,9 @@ impl Player {
     /// Now Playing's Lyrics: the label, A− / A+ and Lyrics only, then the lyrics (synced ones
     /// follow the song unless the user scrolled the current line away; then "Back to the
     /// current line").  `wide` (Lyrics only, 2.3): centred across the page, 4 px larger.
-    fn np_lyrics(&mut self, ui: &mut Ui, pal: &Palette, path: &str, lyrics: Option<ShownLyrics>, wide: bool) {
+    /// The lyrics of Now Playing (`wide`: Lyrics only, centred and a step larger), and 2.11's
+    /// full-screen player's (`full`: centred, without the Lyrics only button).
+    pub(crate) fn np_lyrics(&mut self, ui: &mut Ui, pal: &Palette, path: &str, lyrics: Option<ShownLyrics>, wide: bool, full: bool) {
         let Some(lyrics) = lyrics else {
             // 2.6 (1al): the lyrics half of a song without lyrics, opened with the Lyrics
             // button: a line and Get lyrics in its centre; while LRCLIB is asked the button
@@ -2268,12 +2279,15 @@ impl Player {
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 ui.add_space(12.0);
                 // Lyrics only (2.3): the cover goes and the lyrics fill the page; on while they do
-                let expand = icons::button(ui, Icon::Expand, 26.0, self.lyrics_wide, true, tr!("Lyrics only"));
-                self.np_hits.wide_button = Some(expand.rect);
-                if expand.clicked() {
-                    self.toggle_lyrics_wide();
+                // (2.11: not in the full-screen player, whose lyrics always fill the middle)
+                if !full {
+                    let expand = icons::button(ui, Icon::Expand, 26.0, self.lyrics_wide, true, tr!("Lyrics only"));
+                    self.np_hits.wide_button = Some(expand.rect);
+                    if expand.clicked() {
+                        self.toggle_lyrics_wide();
+                    }
+                    ui.add_space(4.0);
                 }
-                ui.add_space(4.0);
                 let small = |t: &str| egui::Button::new(RichText::new(t).font(look::title(13.0))).fill(pal.lcd).corner_radius(8).min_size(vec2(44.0, 26.0));
                 let bigger = ui.add_enabled(size < playerstate::LYRICS_SIZE_MAX, small("A+")).on_hover_text(tr!("Larger lyrics"));
                 let smaller = ui.add_enabled(size > playerstate::LYRICS_SIZE_MIN, small("A−")).on_hover_text(tr!("Smaller lyrics"));

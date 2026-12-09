@@ -24,6 +24,12 @@ The data folder is `%LOCALAPPDATA%\RealHiRes` on Windows, `~/Library/Application
 the app starts, after changes in the app, and when their page or window opens (the DSP Manager reads the components
 folder every time it opens).
 
+A layout file holds the keys of `layout.rs`'s `Layout` (`sidebar_order`, `sidebar_hidden`, `sidebar_side`,
+`sidebar_width`, `bar`, `library_order`, `library_hidden`, `cover`, `rows`, `start`) and, since 2.11.0, `style`:
+"standard" (the default, left out of the file) or "mainstream" (an icon rail instead of the sidebar, chips on the
+Library page, the Mainstream theme when imported). `docs/layouts/mainstream.json` in this repository is the built-in
+Mainstream layout; a test keeps it equal to the app's.
+
 ## DSP components
 
 A **component** is one step of the DSP chain: a name, a description, parameters the user can set, and the FFmpeg

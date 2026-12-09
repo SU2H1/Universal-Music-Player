@@ -43,6 +43,52 @@ pub const COVER_LABELS: [(&str, &str); 2] = [("left", "On the left"), ("right", 
 pub const ROW_LABELS: [(&str, &str); 2] = [("comfortable", "Comfortable"), ("compact", "Compact")];
 pub const START_LAST_LABEL: &str = "The page that was open last";
 
+/// 2.11 (the user's themes of 2026-12-09; issue #13 item 16): the layout's style, which
+/// decides how the app finds its pages: "standard" is the sidebar of entries (2.5's layout),
+/// "mainstream" an icon rail with the most played covers, chips on the Library page and the
+/// playback bar at the bottom.  Every page and action stays reachable in every style (the
+/// user's rule of 2026-12-09).  "style" is written to the layout only when it is not
+/// "standard", so a layout of 2.5..2.10 is read and written as before.
+pub const STYLES: [&str; 2] = ["standard", "mainstream"];
+pub const STYLE_LABELS: [(&str, &str); 2] = [("standard", "Standard"), ("mainstream", "Mainstream")];
+/// The icon rail's width (Mainstream), in pixels.
+pub const RAIL_WIDTH: i64 = 72;
+
+/// The built-in theme a style switches to when its built-in layout is chosen (the theme
+/// stays interchangeable afterwards).
+pub fn style_theme(style: &str) -> Option<&'static str> {
+    match style {
+        "mainstream" => Some("Mainstream"),
+        _ => None,
+    }
+}
+
+/// The built-in layout of a style: the default layout with that style (Mainstream: the
+/// playback bar at the bottom).
+pub fn builtin(style: &str) -> Layout {
+    let mut l = Layout::default();
+    if STYLES.contains(&style) {
+        l.style = style.to_string();
+    }
+    if style == "mainstream" {
+        l.bar = "bottom".into();
+    }
+    l
+}
+
+/// `layout` with another style, its other choices kept (Mainstream: the playback bar at the
+/// bottom, where its full-screen player and rail expect it).
+pub fn with_style(layout: &Layout, style: &str) -> Layout {
+    let mut l = layout.clone();
+    if STYLES.contains(&style) {
+        l.style = style.to_string();
+    }
+    if style == "mainstream" {
+        l.bar = "bottom".into();
+    }
+    l
+}
+
 /// The sidebar's entries in their default order: (key, English name). "head:" keys are
 /// the headings; the user's playlists come before New Playlist…, the tabs before New Tab….
 pub const SIDEBAR: [(&str, &str); 24] = [
@@ -101,7 +147,8 @@ pub const TAB_PREFIX: &str = "tab:";
 pub const HEAD_PREFIX: &str = "head:";
 const ACTIONS: [&str; 2] = ["new_playlist", "new_tab"];
 
-/// The keys of the layout, in the order it is written.
+/// The keys of the layout, in the order it is written (2.11: and "style" last, only when it
+/// is not "standard").
 pub const KEYS: [&str; 10] = [
     "sidebar_order",
     "sidebar_hidden",
@@ -164,6 +211,8 @@ pub struct Layout {
     pub cover: String,
     pub rows: String,
     pub start: String,
+    /// 2.11: one of `STYLES`
+    pub style: String,
 }
 
 impl Default for Layout {
@@ -179,6 +228,7 @@ impl Default for Layout {
             cover: COVER_SIDES[0].into(),
             rows: ROW_SIZES[0].into(),
             start: START_LIBRARY.into(),
+            style: STYLES[0].into(),
         }
     }
 }
@@ -310,6 +360,7 @@ impl Layout {
             cover: choice(d("cover"), &COVER_SIDES),
             rows: choice(d("rows"), &ROW_SIZES),
             start: clean_start(d("start")),
+            style: choice(d("style"), &STYLES),
         }
     }
 
@@ -325,6 +376,7 @@ impl Layout {
             .put("cover", self.cover.as_str())
             .put("rows", self.rows.as_str())
             .put("start", self.start.as_str())
+            .put_if("style", self.style != STYLES[0], || Value::Str(self.style.clone()))
             .build()
     }
 
@@ -351,6 +403,11 @@ impl Layout {
 
     pub fn compact(&self) -> bool {
         self.rows == "compact"
+    }
+
+    /// 2.11: the Mainstream style (icon rail, chips, `STYLES`)
+    pub fn mainstream(&self) -> bool {
+        self.style == "mainstream"
     }
 
     fn lists(&self, part: Part) -> (&Vec<String>, &Vec<String>) {
@@ -574,6 +631,30 @@ pub fn export_layout(layout: &Layout, path: &Path) -> Result<PathBuf, LayoutErro
 
 #[cfg(test)]
 mod tests {
+
+    /// 2.11 (issue #13 item 16: "provide it to github"): `docs/layouts/mainstream.json` is the
+    /// built-in Mainstream layout, in the layout file format, so it imports as Mainstream.
+    #[test]
+    fn the_mainstream_layout_file_is_the_built_in_one() {
+        let file = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../docs/layouts/mainstream.json");
+        let text = std::fs::read_to_string(&file).expect("docs/layouts/mainstream.json");
+        assert_eq!(text.replace("\r\n", "\n"), layout_text(&builtin("mainstream")));
+        let l = parse_layout(&text).unwrap();
+        assert!(l.mainstream() && l.bar_bottom());
+        // a 2.5..2.10 layout (no style) is Standard, and Standard writes no "style"
+        assert_eq!(Layout::default().style, "standard");
+        assert!(Layout::default().to_json().get("style").is_none());
+        assert_eq!(Layout::from_json(&builtin("mainstream").to_json()).style, "mainstream");
+        assert_eq!(Layout::from_json(&crate::json::parse(r#"{"style": "fancy"}"#).unwrap()).style, "standard");
+        // another style keeps the other choices
+        let mut mine = Layout::default();
+        mine.cover = "right".into();
+        let m = with_style(&mine, "mainstream");
+        assert_eq!((m.cover.as_str(), m.style.as_str(), m.bar.as_str()), ("right", "mainstream", "bottom"));
+        assert_eq!(style_theme("mainstream"), Some("Mainstream"));
+        assert_eq!(style_theme("standard"), None);
+    }
+
     use super::*;
 
     #[test]

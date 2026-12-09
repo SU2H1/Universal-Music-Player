@@ -26,6 +26,7 @@ mod editinfo;
 mod editlyrics;
 mod eqwin;
 mod foryou;
+mod fullscreen;
 mod genredrag;
 mod genretyping;
 mod songmap;
@@ -58,6 +59,7 @@ mod musicvideo;
 mod pages;
 mod pagesearch;
 mod pins;
+mod plcover;
 #[cfg(test)]
 mod pins210;
 mod pastelyrics;
@@ -68,6 +70,7 @@ mod player;
 mod pointer;
 mod plots;
 mod proptabs;
+mod rail;
 #[cfg(test)]
 mod search26;
 #[cfg(test)]
@@ -101,6 +104,8 @@ mod othernames26;
 #[cfg(test)]
 mod jobs26;
 mod style;
+#[cfg(test)]
+mod themes211;
 mod tabs;
 mod tagtools;
 mod taskbar;
