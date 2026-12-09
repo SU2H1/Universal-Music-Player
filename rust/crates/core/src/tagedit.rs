@@ -869,11 +869,23 @@ pub fn rename_group(
 /// merging a genre inside a field of several changes only that genre (2.6, 1d;
 /// `musiclib::renamed_genres()` makes the fields).  Never fails; one outcome per file.
 pub fn rename_genres(items: &[(String, String)], cfg: Option<&Settings>, progress: impl FnMut(usize, usize, &str)) -> Vec<TagOutcome> {
+    rename_fields("genres", items, cfg, progress)
+}
+
+/// As `rename_genres()`, for the genre or (2.9.1) the composer field of each song: renaming
+/// or merging a composer inside a field of several changes only that composer
+/// (`musiclib::renamed_artists()` makes the fields).  Never fails; one outcome per file.
+pub fn rename_fields(
+    kind: &str,
+    items: &[(String, String)],
+    cfg: Option<&Settings>,
+    progress: impl FnMut(usize, usize, &str),
+) -> Vec<TagOutcome> {
     let mut bad = vec![];
     let mut good: Vec<(String, Changes)> = vec![];
     for (path, value) in items {
-        match check_group_name("genres", value) {
-            Ok(v) => good.push((path.clone(), vec![("genre".into(), v)])),
+        match check_group_name(kind, value) {
+            Ok(v) => good.push((path.clone(), vec![(group_field(kind).into(), v)])),
             Err(e) => bad.push(TagOutcome { path: path.clone(), ok: false, message: e.0, tags: vec![] }),
         }
     }

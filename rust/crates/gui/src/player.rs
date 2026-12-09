@@ -282,6 +282,8 @@ pub struct NameDialog {
     /// mean (renaming or merging genres)
     pub map_choices: Vec<String>,
     pub did_you_mean: Option<String>,
+    /// 2.9.1: the field's name is on the genre map (any letter case, its parts, Properties' +)
+    pub text_on_map: bool,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -406,6 +408,9 @@ pub struct LibView {
     pub known: std::collections::HashSet<String>,
     /// the known genres (`musiclib::known_genres`), for split genre fields (2.6, 1d)
     pub known_genres: std::sync::Arc<std::collections::HashSet<String>>,
+    /// the composers that stand on their own (`musiclib::known_composers`), for split
+    /// composer fields (2.9.1)
+    pub known_composers: std::collections::HashSet<String>,
     /// a new number for each library read, so that the pages' caches know when to start again
     pub gen: u64,
 }
@@ -443,6 +448,7 @@ impl LibView {
             songs: tracks.iter().map(Track::song).collect(),
             known: musiclib::known_artists(&tracks),
             known_genres: std::sync::Arc::new(musiclib::known_genres(&tracks)),
+            known_composers: musiclib::known_composers(&tracks),
             tracks,
             by_path,
             albums,
@@ -2144,6 +2150,9 @@ impl Player {
                 // 2.6 (1d): in a field of several genres only the genres renamed change
                 let value = if kind == "genres" {
                     realhires::tagedit::clean_value(&musiclib::renamed_genres(&t.genre, &from, &new, &self.lib.known_genres))
+                } else if kind == "composers" && !realhires::pyunicode::strip(&t.composer).is_empty() {
+                    // 2.9.1: in a field of several composers only the composers renamed change
+                    realhires::tagedit::clean_value(&musiclib::renamed_artists(&t.composer, &from, &new, &self.lib.known_composers))
                 } else {
                     new.clone()
                 };
@@ -2156,7 +2165,7 @@ impl Player {
         if paths.is_empty() {
             return Err(i18n::fill(i18n::tr(texts.same), &[("new", new.clone())]));
         }
-        if kind != "genres" {
+        if kind != "genres" && kind != "composers" {
             values.clear();
         }
         let n = plural(paths.len(), "song");
@@ -2824,6 +2833,7 @@ impl Player {
             fresh: true,
             map_choices: vec![],
             did_you_mean: None,
+            text_on_map: false,
         });
     }
 
@@ -7723,7 +7733,26 @@ pub(crate) mod tests {
             p.settings_group = i;
             let shown = realhires::i18n::tr(group);
             assert_ne!(shown, *group, "the group {group:?} has no Japanese name");
-            let t = texts(&ctx, &mut p);
+            let mut t = texts(&ctx, &mut p);
+            // a long group (Library, 2.9.1) shows the button at its end only once scrolled:
+            // the texts of every view of it count, and it is scrolled back to the top after
+            let wheel = |dy: f32| egui::Event::MouseWheel {
+                unit: egui::MouseWheelUnit::Point,
+                delta: vec2(0.0, dy),
+                phase: egui::TouchPhase::Move,
+                source: egui::MouseWheelSource::Unknown,
+                modifiers: Default::default(),
+            };
+            let mut scrolled = 0;
+            while !t.contains("このグループを初期設定に戻す") && scrolled < 20 {
+                frame_with(&ctx, &mut p, vec![egui::Event::PointerMoved(pos2(800.0, 420.0))]);
+                frame_with(&ctx, &mut p, vec![wheel(-200.0)]);
+                scrolled += 1;
+                t.push_str(&texts(&ctx, &mut p));
+            }
+            for _ in 0..scrolled {
+                frame_with(&ctx, &mut p, vec![wheel(200.0)]);
+            }
             has(&t, &[shown, "このグループを初期設定に戻す"], group);
             let more: &[&str] = match *group {
                 "Library" => &["ライブラリを今すぐ更新", "ライブラリをスキャン", "再生履歴を消去…"],

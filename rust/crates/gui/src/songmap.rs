@@ -17,7 +17,9 @@
 //! Genres page) shows the jackets of the library's genres that count as the map genre: the
 //! one of its exact name and those the user included (rap: Rap and Hip-Hop/Rap).  Its +
 //! includes another of the library's genres (`UserMap::include()`), each included jacket's
-//! × takes it out again, and a click on a jacket opens that genre's page.  A map genre that
+//! × takes it out again, and a click on a jacket opens that genre's page.  2.9.1: a genre
+//! whose name is made of map genres (Hip Hop/Rap: hip hop and rap) counts as each of them,
+//! its jacket marked "By its parts" and without an ×.  A map genre that
 //! several of the library's genres count as opens Properties with a click.
 //!
 //! Only the names in view are drawn: the map's genres are kept in order of their place from
@@ -406,6 +408,17 @@ impl Player {
         }
         let line = if total == 0 {
             String::new()
+        } else if !self.scanner.cfg.genre_map_warning {
+            // 2.9.1: the warning signs are hidden, so the line does not mention them
+            if total == 1 {
+                tr!("{n} of your 1 genre is on the map.", n = mine.len())
+            } else {
+                tr!(
+                    "{n} of your {total} genres are on the map.",
+                    n = realhires::stats::thousands(mine.len() as i64),
+                    total = realhires::stats::thousands(total as i64)
+                )
+            }
         } else if total == 1 {
             tr!("{n} of your 1 genre is on the map; the Genres page marks the others with a warning sign.", n = mine.len())
         } else {
@@ -450,10 +463,16 @@ impl Player {
         }
         self.song_map.placed = true;
         let size = vec2((genremap::WIDTH as f32 + NAME_ROOM) * zoom + 2.0 * MARGIN, genremap::HEIGHT as f32 * zoom + 2.0 * MARGIN + 24.0);
+        // 2.9.1 (the user: "center the song map properly"): the view's size is known before
+        // the first frame (the map fills the rest of the page), so the genre to show is put
+        // in its middle the first time too, and a map narrower than the view (zoomed out)
+        // stands in the middle instead of at the left
+        let avail = ui.available_size();
+        let view = if self.song_map.view.x > 1.0 { self.song_map.view } else { avail };
+        let pad_x = ((view.x - size.x) / 2.0).max(0.0).floor();
         let mut area = egui::ScrollArea::both().id_salt(("song-map", self.song_map.zoom)).auto_shrink([false, false]);
         if let Some(g) = target.map(|i| &map.genres[i]) {
-            let view = self.song_map.view;
-            let x = MARGIN + g.left as f32 * zoom + 60.0 * zoom - view.x / 2.0;
+            let x = pad_x + MARGIN + g.left as f32 * zoom + 60.0 * zoom - view.x / 2.0;
             let y = MARGIN + g.top as f32 * zoom - view.y / 2.0;
             area = area.scroll_offset(vec2(x.max(0.0), y.max(0.0)));
         }
@@ -463,11 +482,12 @@ impl Player {
         let mut props: Option<String> = None;
         let mut drawn = vec![];
         let out = area.show_viewport(ui, |ui, viewport| {
-            let (rect, bg) = ui.allocate_exact_size(size, Sense::click_and_drag());
-            let origin = rect.min + vec2(MARGIN, MARGIN);
-            // drag the map to move around it
+            let (rect, bg) = ui.allocate_exact_size(size + vec2(2.0 * pad_x, 0.0), Sense::click_and_drag());
+            let origin = rect.min + vec2(MARGIN + pad_x, MARGIN);
+            // drag the map to move around it: at once, without the scroll animation (2.9.1,
+            // the user: dragging was sluggish, the map trailed behind the pointer)
             if bg.dragged() {
-                ui.scroll_with_delta(bg.drag_delta());
+                ui.scroll_with_delta_animation(bg.drag_delta(), egui::style::ScrollAnimation::none());
             }
             let view = viewport.translate(rect.min.to_vec2());
             let top = ((viewport.top() - MARGIN) / zoom - 24.0) as i64;
@@ -627,7 +647,11 @@ pub fn props_window(p: &mut Player, ctx: &egui::Context, pal: &Palette) {
                     ui.horizontal(|ui| {
                         ui.spacing_mut().item_spacing.x = 12.0;
                         for lib in row {
-                            let exact = realhires::musiclib::genre_key(lib) == realhires::musiclib::genre_key(&g.name);
+                            let key = realhires::musiclib::genre_key(lib);
+                            let exact = key == realhires::musiclib::genre_key(&g.name);
+                            // 2.9.1: a name made of map genres (Hip Hop/Rap) counts here by its
+                            // parts, not because it was included, so it has no ×
+                            let by_parts = !exact && !g.included.iter().any(|n| realhires::musiclib::genre_key(n) == key);
                             let (rect, resp) = ui.allocate_exact_size(vec2(JACKET, JACKET + 40.0), Sense::click());
                             let crect = Rect::from_min_size(rect.min, vec2(JACKET, JACKET));
                             let idx = p.lib.find_group("genres", lib);
@@ -640,13 +664,19 @@ pub fn props_window(p: &mut Player, ctx: &egui::Context, pal: &Palette) {
                             }
                             let name_g = crate::pages::elided(ui, lib, look::title(12.5), pal.text, JACKET);
                             painter.galley(pos2(rect.left(), crect.bottom() + 5.0), name_g, pal.text);
-                            let sub = if exact { tr!("Same name").to_string() } else { crate::player::plural(songs, "song") };
-                            let sub = if exact { format!("{} · {}", crate::player::plural(songs, "song"), sub) } else { sub };
+                            let sub = crate::player::plural(songs, "song");
+                            let sub = if exact {
+                                format!("{} · {}", sub, tr!("Same name"))
+                            } else if by_parts {
+                                format!("{} · {}", sub, tr!("By its parts"))
+                            } else {
+                                sub
+                            };
                             let sub_g = crate::pages::elided(ui, &sub, look::text(11.5), pal.secondary, JACKET);
                             painter.galley(pos2(rect.left(), crect.bottom() + 22.0), sub_g, pal.secondary);
                             // an included genre's × takes it out (the one of the same name stays)
                             let mut x_rect = None;
-                            if !exact {
+                            if !exact && !by_parts {
                                 let c = crect.right_top() + vec2(-15.0, 15.0);
                                 let xr = Rect::from_center_size(c, vec2(22.0, 22.0));
                                 let x = ui.interact(xr, ui.id().with(("props-x", lib)), Sense::click());

@@ -1,18 +1,16 @@
-## What's new in 2.9.0
+## What's new in 2.9.1
 
-The app now knows how genres relate, through the genre map of [Every Noise at Once](https://everynoise.com/) by Glenn McDonald: 6,291 genres, each at its place on the map. Your library, likes, playlists, play history, themes, settings and saved results are kept.
+Fixes to the genre map of 2.9.0. Your library, likes, playlists, play history, themes, settings, saved results and your changes to the genre map are kept.
 
-**Playlists and mixes by the map.** New For You no longer needs exactly the genre of the songs you like: the closer a song's genre lies on the map to the genres you play and like, and the more songs you know there, the higher it ranks. A mood or tempo card's page lists the songs near your genres first (a click on a column heading still sorts it). Shuffle has a new option under **Settings → Playback → Shuffle: keep to the same**, **Nearby genres (genre map)**, which keeps to the songs whose genres lie near the starting song's, so a jazz song can be followed by your bebop, cool jazz, hard bop and big band. Everything is worked out on your computer, and nothing is sent anywhere.
+**Hip Hop/Rap is on the map.** A genre kept whole whose parts are each a genre of the map, such as "Hip Hop/Rap" (hip hop and rap) or "R&B/Soul" (r&b and soul), no longer gets the warning sign: it counts at both places on the map for New For You, the mood pages and the shuffle, and stays one genre on the Genres page. A map genre's **Properties…** shows it as "By its parts". Only exact names count, so "Hip-Hop/Rap" still needs a rename or **+ Include a Genre…**, because the map has no "hip-hop".
 
-**Song Map.** A new page after Genres (Library page and sidebar) shows the whole map to explore: your genres in colour (a click opens a genre's page), the others in grey, or only yours with **Only genres in my library**. It has a search box with suggestions and **Did you mean** for typos, and zoom buttons.
+**Letter case and typing.** Letter case never mattered, but nothing showed it: now a name you type that is on the map in another case, such as "Trip Hop" for the map's "trip hop", is marked **on the genre map** in the Rename and Merge windows and under the Genre field of a song's Properties. **Did you mean** shows as soon as the Rename window opens for a genre that looks like a typo, and the suggestions under the Genre field float over the rows below instead of pushing them down, so the **Only allow genres on the genre map** checkbox no longer moves away from the pointer.
 
-**Exact names only.** A genre is on the map only when its name is exactly one of the map's; nothing is matched automatically. The Genres page marks every genre without an exact match with a warning sign that explains why. A field such as "rap/hip hop" is split into Rap and Hip Hop only when your library also has plain Rap or Hip Hop; "Hip-Hop/Rap" is always one genre.
+**Hide the warning signs.** **Settings → Library → Mark genres that are not on the genre map** (on by default) hides or shows the warning signs on the Genres page.
 
-**Fit the map to your library.** Right-click a genre on the Song Map to rename it on the map to your library's name, or an empty place to add a genre of your own there. **Properties…** shows the jackets of your genres that count as that genre of the map, and its **+** button includes another of yours: the map's rap can also hold your "Hip-Hop/Rap", which then loses its warning sign and counts at rap's place. **×** takes an included genre out again. The ⋯ menu exports and imports these changes (`genremap.json`).
+**Composers of one song.** A composer field with several composers, such as "常田大希、中村佳穂" or "☆Taku Takahashi, TeddyLoid", is now split like an artist field, so the song shows on each composer's page instead of on a composer of its own. Renaming one of them changes only that name.
 
-**One Check for Updates.** Settings had the button twice; the one under About is gone, and **Check for Updates…** is on the **Settings → Updates** page.
-
-**Typing a genre.** The Genre field of a song's Properties and the genre Rename and Merge windows suggest the map's names while you type and offer **Did you mean** for a typo. The optional **Only allow genres on the genre map** (off by default; also under **Settings → Library**) refuses genres that are not on the map.
+**More links and smaller fixes.** In the song lists (a genre's page, for example) the Artist and Album cells now open the artist's or the album's page, as the Genre cell already did. The **OK** button of Properties and every other accent-coloured button has its label centred. The Song Map follows the pointer at once when you drag it, opens with your biggest genre in the middle of the view, and stays centred when you zoom out.
 
 ## Download
 

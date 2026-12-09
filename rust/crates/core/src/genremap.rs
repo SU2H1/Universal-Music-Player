@@ -92,6 +92,9 @@ pub struct GenreMap {
     by_key: HashMap<String, usize>,
     /// `genre_key()` of a library genre the user included → the genres it counts as
     by_alias: HashMap<String, Vec<usize>>,
+    /// every `genre_key()` above: the known genres when a name is split into its parts
+    /// (`parts()`)
+    keys: std::collections::HashSet<String>,
     /// the names case-folded, for `suggest()` and `did_you_mean()`
     folded: Vec<String>,
 }
@@ -206,7 +209,8 @@ impl GenreMap {
             }
         }
         let folded = kept.iter().map(|g| casefold(&g.name)).collect();
-        GenreMap { genres: kept, by_key, by_alias, folded }
+        let keys = by_key.keys().chain(by_alias.keys()).cloned().collect();
+        GenreMap { genres: kept, by_key, by_alias, keys, folded }
     }
 
     /// The genre of exactly this name (case and the spaces around "/" and "&" do not count).
@@ -219,24 +223,53 @@ impl GenreMap {
         self.by_key.get(&genre_key(name)).copied()
     }
 
-    /// Where the genres are that a library genre counts as: the one of exactly its name, and
-    /// those the user included it in (Properties' +), without repeats.
-    pub fn positions_of(&self, name: &str) -> Vec<usize> {
-        let key = genre_key(name);
-        let mut out: Vec<usize> = self.by_key.get(&key).copied().into_iter().collect();
-        for &i in self.by_alias.get(&key).map(Vec::as_slice).unwrap_or(&[]) {
+    /// The genre of exactly this name and those the user included it in, without repeats.
+    fn own_positions(&self, key: &str, out: &mut Vec<usize>) {
+        for &i in self.by_key.get(key).into_iter().chain(self.by_alias.get(key).map(Vec::as_slice).unwrap_or(&[])) {
             if !out.contains(&i) {
                 out.push(i);
+            }
+        }
+    }
+
+    /// 2.9.1: the parts of a name that is not on the map itself but joins genres that each
+    /// are, by exactly their names (or as the user included them): "Hip Hop/Rap" is hip hop
+    /// and rap, "R&B/Soul" r&b and soul.  The name is split at ";", ",", "/" and "&" as genre
+    /// fields are (1d, `musiclib::split_genres()`), with the map's names as the known genres
+    /// (so "R&B" stays whole); None unless there are two parts or more and every one is on
+    /// the map.  The Genres page still shows such a genre whole.
+    pub fn parts(&self, name: &str) -> Option<Vec<String>> {
+        let key = genre_key(name);
+        if key.is_empty() || self.by_key.contains_key(&key) || self.by_alias.contains_key(&key) {
+            return None;
+        }
+        let parts = crate::musiclib::split_genres(name, &self.keys);
+        let each = |p: &String| {
+            let k = genre_key(p);
+            self.by_key.contains_key(&k) || self.by_alias.contains_key(&k)
+        };
+        (parts.len() >= 2 && parts.iter().all(each)).then_some(parts)
+    }
+
+    /// Where the genres are that a library genre counts as: the one of exactly its name, and
+    /// those the user included it in (Properties' +), without repeats; for a name made of
+    /// genres of the map (`parts()`), those of each part.
+    pub fn positions_of(&self, name: &str) -> Vec<usize> {
+        let mut out = vec![];
+        self.own_positions(&genre_key(name), &mut out);
+        if out.is_empty() {
+            for p in self.parts(name).unwrap_or_default() {
+                self.own_positions(&genre_key(&p), &mut out);
             }
         }
         out
     }
 
-    /// Whether a library genre counts as some genre of the map (by its exact name or as the
-    /// user included it).
+    /// Whether a library genre counts as some genre of the map (by its exact name, as the
+    /// user included it, or by its parts).
     pub fn counts(&self, name: &str) -> bool {
         let key = genre_key(name);
-        self.by_key.contains_key(&key) || self.by_alias.contains_key(&key)
+        self.by_key.contains_key(&key) || self.by_alias.contains_key(&key) || self.parts(name).is_some()
     }
 
     /// The map's names for what the user is typing, best first, at most `n`: the name
@@ -272,7 +305,7 @@ impl GenreMap {
     /// name nearest in length, then by name.
     pub fn did_you_mean(&self, typed: &str) -> Option<&str> {
         let t: Vec<char> = casefold(strip(typed)).chars().collect();
-        if t.is_empty() || self.find(typed).is_some() {
+        if t.is_empty() || self.counts(typed) {
             return None;
         }
         let most = (t.len() / 4).max(1);
@@ -710,6 +743,30 @@ mod tests {
         assert_eq!(back, u);
         u.remove("Anime Songs").unwrap();
         assert!(u.included.keys().all(|k| genre_key(k) != genre_key("anime songs")));
+    }
+
+    #[test]
+    fn names_made_of_map_genres_count_by_their_parts() {
+        let m = GenreMap::build(bundled(), &UserMap::default());
+        let (hip, rap) = (m.position("hip hop").unwrap(), m.position("rap").unwrap());
+        // 2.9.1 (the user: "hip hop/rap has warning label"): not a map name, but hip hop and
+        // rap are, so it counts at both places, whatever the case
+        assert!(m.find("Hip Hop/Rap").is_none());
+        assert_eq!(m.parts("Hip Hop/Rap"), Some(vec!["Hip Hop".to_string(), "Rap".to_string()]));
+        assert_eq!(m.positions_of("HIP HOP / rap"), vec![hip, rap]);
+        assert!(m.counts("Hip Hop/Rap") && m.did_you_mean("Hip Hop/Rap").is_none());
+        // a part that is a map name with "&" stays whole
+        assert_eq!(m.parts("R&B/Soul"), Some(vec!["R&B".to_string(), "Soul".to_string()]));
+        // every part must be on the map exactly, and one part is no parts
+        for name in ["Hip-Hop/Rap", "Rap/Qwertyuiop", "Drum & Bass", "Hip Hop", "jazz", ""] {
+            assert_eq!(m.parts(name), None, "{name}");
+        }
+        assert!(!m.counts("Hip-Hop/Rap") && !m.counts("Rap/Qwertyuiop"));
+        // a part the user included in a map genre counts as that genre
+        let mut u = UserMap::default();
+        u.include("hip hop", "Hip-Hop").unwrap();
+        let m = GenreMap::build(bundled(), &u);
+        assert_eq!(m.positions_of("Hip-Hop/Rap"), vec![hip, rap]);
     }
 
     #[test]

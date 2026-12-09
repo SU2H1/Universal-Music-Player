@@ -1,0 +1,10 @@
+{
+ "strings": {
+  "Mark genres that are not on the genre map": "ジャンルマップにないジャンルに警告マークを付ける",
+  "Show a warning sign at the top right of each genre on the Genres page whose name the Every Noise at Once genre map does not have (hover over the sign to see why). Turn this off to hide the signs; the genre map's playlists and the Song Map work the same either way.": "ジャンルのページで、Every Noise at Onceのジャンルマップにない名前のジャンルの右上に警告マークを表示します（マークにポインタを合わせると理由が表示されます）。オフにするとマークが非表示になります。どちらの場合も、ジャンルマップを使うプレイリストとソングマップの動作は変わりません。",
+  "{n} of your 1 genre is on the map.": "ライブラリのジャンル1個のうち{n}個がマップにあります。",
+  "{n} of your {total} genres are on the map.": "ライブラリのジャンル{total}個のうち{n}個がマップにあります。",
+  "By its parts": "名前の各部分で一致"
+ },
+ "patterns": {}
+}

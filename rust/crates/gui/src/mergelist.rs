@@ -120,6 +120,14 @@ impl NameDialog {
         // (those the list has already, and the text itself, left out)
         self.map_choices.clear();
         self.did_you_mean = None;
+        self.text_on_map = false;
+        if self.map_help() && !Query::new(&self.text).is_empty() {
+            // 2.9.1: whether the name is on the map (letter case does not count), and "Did you
+            // mean" for a typo as soon as the dialog opens, before anything is typed
+            let map = realhires::genremap::map();
+            self.text_on_map = map.counts(&self.text);
+            self.did_you_mean = map.did_you_mean(&self.text).map(str::to_string);
+        }
         if self.map_help() && self.typed && !Query::new(&self.text).is_empty() {
             let map = realhires::genremap::map();
             let have: std::collections::HashSet<String> =
@@ -131,7 +139,6 @@ impl NameDialog {
                 .take(crate::genretyping::SUGGESTIONS)
                 .map(str::to_string)
                 .collect();
-            self.did_you_mean = map.did_you_mean(&self.text).map(str::to_string);
             rows.extend((0..self.map_choices.len()).map(NameRow::Map));
         }
         self.row = if self.typed {
@@ -187,7 +194,8 @@ pub fn choice_list(ui: &mut Ui, d: &mut NameDialog, (up, down): (usize, usize)) 
         ui.set_width(320.0);
         for k in 0..n {
             let (label, count) = match d.rows()[k] {
-                NameRow::New => (new_row_text(kind, &name), None),
+                // 2.9.1: a new name that the genre map has (in any letter case) says so
+                NameRow::New => (new_row_text(kind, &name), d.text_on_map.then(|| tr!("on the genre map").to_string())),
                 NameRow::Choice(i) => (d.choices[i].clone(), Some(plural(d.counts.get(i).copied().unwrap_or(0), "song"))),
                 NameRow::Map(i) => (d.map_choices[i].clone(), Some(tr!("on the genre map").to_string())),
             };
@@ -215,6 +223,7 @@ pub fn choice_list(ui: &mut Ui, d: &mut NameDialog, (up, down): (usize, usize)) 
                 if link.clicked() {
                     d.text = dym.clone();
                     d.fresh = true;
+                    d.typed = true;
                 }
                 link.rect
             })

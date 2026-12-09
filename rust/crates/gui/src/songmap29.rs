@@ -227,6 +227,11 @@ fn genre_map_29_marks_song_map_properties_and_typing() {
     let file = std::fs::read_to_string(tmp.join(genremap::FILE)).expect("genremap.json beside player.json");
     assert!(file.contains("\"included\"") && file.contains("Hip-Hop/Rap"), "{file}");
     assert_eq!(marked(&ctx, &mut p), ["Qwertyuiop"], "its mark is gone");
+    // 2.9.1: the user can hide the warning signs (Settings → Library) and show them again
+    p.change_settings(|c| c.genre_map_warning = false);
+    assert!(marked(&ctx, &mut p).is_empty(), "the signs are hidden");
+    p.change_settings(|c| c.genre_map_warning = true);
+    assert_eq!(marked(&ctx, &mut p), ["Qwertyuiop"]);
     // its places count for For You and the shuffle
     assert!(!genremap::places("Hip-Hop/Rap").is_empty());
     // × on its jacket
@@ -257,9 +262,22 @@ fn genre_map_29_marks_song_map_properties_and_typing() {
     assert_eq!(help.first().map(|h| h.0.as_str()), Some("bebop"), "{help:?}");
     click(&ctx, &mut p, help[0].1.center());
     assert_eq!(p.edit_info.as_ref().unwrap().text[i], "bebop");
-    // with "Only allow genres on the genre map", a genre the map lacks is refused
+    // 2.9.1: a genre the map has in another letter case says so ("Trip Hop" is trip hop)
+    run(&ctx, &mut p, vec![Event::Text("; Trip Hop".into())]);
     let d = settle(&ctx, &mut p);
-    click(&ctx, &mut p, last(&d, "Only allow genres on the genre map").center());
+    assert_eq!(p.edit_info.as_ref().unwrap().text[i], "bebop; Trip Hop");
+    assert_eq!(p.edit_info.as_ref().unwrap().genre_help.on_map.as_deref(), Some("Trip Hop"));
+    last(&d, "on the genre map");
+    // the help floats over the rows under the field (they never move); a click beside the
+    // field (on its label) puts it away and leaves the checkbox under it where it was
+    let check = last(&d, "Only allow genres on the genre map");
+    assert!(p.edit_info.as_ref().unwrap().genre_help.area.is_some());
+    click(&ctx, &mut p, last(&d, "Genre").center());
+    let d = settle(&ctx, &mut p);
+    assert!(p.edit_info.as_ref().unwrap().genre_help.area.is_none(), "the help is put away");
+    assert_eq!(last(&d, "Only allow genres on the genre map"), check, "the rows did not move");
+    // with "Only allow genres on the genre map", a genre the map lacks is refused
+    click(&ctx, &mut p, check.center());
     assert!(p.scanner.cfg.genre_map_only, "the checkbox is the setting");
     p.edit_info.as_mut().unwrap().set("genre", "Bebop; Qwertyuiop Two");
     let cfg = p.scanner.cfg.clone();
@@ -273,6 +291,15 @@ fn genre_map_29_marks_song_map_properties_and_typing() {
     settle(&ctx, &mut p);
     p.ask_rename_group("genres", "Qwertyuiop");
     settle(&ctx, &mut p);
+    // 2.9.1: the "New genre" row of a name the map has in another letter case says so
+    let mut ev: Vec<Event> = (0..12).map(|_| key(egui::Key::Backspace)).collect();
+    ev.push(Event::Text("Trip Hop".into()));
+    run(&ctx, &mut p, ev);
+    let d = settle(&ctx, &mut p);
+    let dlg = p.name_dialog.as_ref().unwrap();
+    assert!(dlg.text_on_map && dlg.rows().first() == Some(&crate::mergelist::NameRow::New), "{:?}", dlg.rows());
+    let new_row = last(&d, "New genre “Trip Hop”");
+    assert!((last(&d, "on the genre map").center().y - new_row.center().y).abs() < 4.0, "on the row");
     let mut ev: Vec<Event> = (0..12).map(|_| key(egui::Key::Backspace)).collect();
     ev.push(Event::Text("bop".into()));
     run(&ctx, &mut p, ev);

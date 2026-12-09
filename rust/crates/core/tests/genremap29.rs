@@ -56,8 +56,15 @@ fn genres_are_on_the_map_by_their_exact_names_only() {
         assert!(genremap::on_map(tag), "{tag}");
     }
     // nothing is matched by likeness (the user's choice): these are off the map
-    for tag in ["Hip-Hop", "Electronic", "Drum & Bass", "Qwertyuiop", ""] {
+    for tag in ["Hip-Hop", "Electronic", "Drum & Bass", "Qwertyuiop", "Hip-Hop/Rap", ""] {
         assert!(!genremap::on_map(tag) && genremap::places(tag).is_empty(), "{tag}");
+    }
+    // 2.9.1: a genre kept whole that joins genres of the map, each by its exact name, is at
+    // each of their places (the user: "hip hop/rap has warning label")
+    for (tag, parts) in [("Hip Hop/Rap", ["hip hop", "rap"]), ("R&B/Soul", ["r&b", "soul"]), ("pop/rock", ["pop", "rock"])] {
+        assert!(genremap::on_map(tag), "{tag}");
+        let want: Vec<(i64, i64)> = parts.iter().map(|g| m.find(g).map(|g| (g.left, g.top)).unwrap()).collect();
+        assert_eq!(genremap::places(tag), want, "{tag}");
     }
     // a field with two genres has both places, a repeated genre one, a genre off the map none
     assert_eq!(genremap::places("Jazz; Bebop").len(), 2);
@@ -66,7 +73,9 @@ fn genres_are_on_the_map_by_their_exact_names_only() {
     // "/" and "&" cut only where a part is a known genre (1d): with Jazz and Bebop known
     let known = realhires::musiclib::known_genres_in(["Jazz", "Bebop", "Jazz/Bebop"]);
     assert_eq!(genremap::places_with("Jazz/Bebop", &known).len(), 2);
-    assert!(genremap::places("Jazz/Bebop").is_empty(), "kept whole, and not a map name");
+    // kept whole (not a map name), but each of its parts is on the map, so it stands at
+    // both places (2.9.1, as Hip Hop/Rap does)
+    assert_eq!(genremap::places("Jazz/Bebop"), genremap::places_with("Jazz/Bebop", &known));
     // the neighbours of jazz on the map are its family, techno is far away
     let jazz = genremap::places("Jazz")[0];
     for near in ["Bebop", "Cool Jazz", "Jazz Piano"] {

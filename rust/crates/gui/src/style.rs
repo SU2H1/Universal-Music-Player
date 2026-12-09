@@ -228,7 +228,9 @@ fn draw_button(ui: &mut Ui, icon: Option<Icon>, label: &str, enabled: bool, kind
         if resp.has_focus() {
             p.rect_stroke(rect, CornerRadius::same(7), Stroke::new(1.5, pal.accent), egui::StrokeKind::Outside);
         }
-        let mut x = rect.left() + pad;
+        // centred: a primary button is at least 76 px wide, so a short label ("OK") sat at
+        // its left before (2.9.1, the user's report)
+        let mut x = rect.center().x - (galley.size().x + icon_w) / 2.0;
         if let Some(i) = icon {
             let c = if primary {
                 pal.on_accent
