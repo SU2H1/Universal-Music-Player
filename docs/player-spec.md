@@ -3138,3 +3138,23 @@ its library with its own settings. Only the local network is answered, every req
 controlled computer keeps only its SHA-256), and songs travel as codes, never paths. Not built: control from a phone
 (issue #13 item 26), and a remote that browses the other computer's library page by page (its search finds songs and
 albums).
+
+## 2.14 (built on 2026-12-09 while 2.13.0 was being released)
+
+### The equalizer by output device (issue #13 item 7)
+
+Issue #13 item 7: an equalizer chosen automatically by the output device or kind of device. The user's rules of
+2026-12-08: each device has a fixed paired preset (its default EQ); an EQ picked by hand lasts only for that session
+and never changes the pairing, so the next launch of the app (or a change of output device) goes back to the paired
+preset. 2026-12-09: "Device EQ should win" (over a song's own equalizer, which the 2026-12-08 rules let win), then
+"Add option to choose which overrides it".
+
+Settled while building: the Equalizer window names the output device in use (Settings → Playback → Output device, or
+the system's default, asked every few seconds while it matters) and pairs it, or every device of its kind, with Off,
+a built-in preset or one of the user's own. The kinds are Headphones, HDMI and TV outputs, USB audio devices and
+Speakers, read from words in the device's name; a device's own pairing beats its kind's. A device without a pairing
+plays with the equalizer the user set, which is the one kept in player.json (a change by hand while a pairing is in use
+is never saved). **Other paired devices** lists the rest with **Remove**. Settings → Playback → **When a song has its
+own equalizer** chooses between **The device's paired preset** (the default, as the user asked) and **The song's own
+equalizer**; songs without one always play with the paired preset. While a network player plays (2.13), the pairing
+of the device before stays. Released as 2.14.0.

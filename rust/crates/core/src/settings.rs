@@ -311,6 +311,13 @@ settings! {
     // ---- Playback (2.0) ---------------------------------------------------
     output_device: String = s(""), "Playback", "Output device",
         s("The sound device the player plays through. Empty = the system's default device."), Str, None, None, NUMS;
+    // 2.14 (issue #13 item 7): which equalizer a song with one of its own plays with while the
+    // output device has a paired preset (`deviceeq::WINS`)
+    device_eq_wins: String = s(crate::deviceeq::WINS[0]), "Playback", "When a song has its own equalizer",
+        s("What a song with an equalizer of its own (chosen in its Properties) plays with while the output device \
+           has a paired preset (chosen in the Equalizer window): the device's paired preset, or the song's own \
+           equalizer. Songs without one of their own always play with the device's paired preset."),
+        Choice, None, None, &crate::deviceeq::WINS;
     gapless: bool = true, "Playback", "Gapless playback",
         s("Start the next song without a pause, so albums that flow from track to track play as one."), Bool, None,
         None, NUMS;

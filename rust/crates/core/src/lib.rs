@@ -24,6 +24,7 @@ pub mod audioout;
 pub mod bitperfect;
 pub mod coverart;
 pub mod covers;
+pub mod deviceeq;
 pub mod dither;
 pub mod dsp;
 pub mod dspchain;

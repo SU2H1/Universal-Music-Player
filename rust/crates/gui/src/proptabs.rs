@@ -186,8 +186,10 @@ impl Player {
     /// 2.6 (1e): the songs' own equalizers to the audio engine, whenever they (or the
     /// user's presets) changed since it got them.
     pub fn sync_song_eq(&mut self) {
-        if self.song_eq_sent.0 != self.state.song_eq || self.song_eq_sent.1 != self.state.eq_presets {
-            self.song_eq_sent = (self.state.song_eq.clone(), self.state.eq_presets.clone());
+        let sent = &self.song_eq_sent;
+        let silenced = self.state.songs_own_silenced();
+        if sent.0 != self.state.song_eq || sent.1 != self.state.eq_presets || sent.2 != silenced {
+            self.song_eq_sent = (self.state.song_eq.clone(), self.state.eq_presets.clone(), silenced);
             self.engine.set_song_eq(self.state.song_eq_states());
         }
     }
@@ -195,7 +197,7 @@ impl Player {
     /// The song playing's own equalizer ("off", "builtin:…", "mine:…"), or "" (none playing,
     /// or the player's equalizer).
     pub fn playing_song_eq(&self) -> String {
-        self.now.as_ref().map(|n| self.state.song_eq_of(&n.path).to_string()).unwrap_or_default()
+        self.now.as_ref().map(|n| self.state.song_eq_heard(&n.path).to_string()).unwrap_or_default()
     }
 
     /// Song info's Equalizer row: the songs' own choice, applied at once.
@@ -237,6 +239,14 @@ impl Player {
             tr!("These songs play with their own choice instead of the Equalizer window's, from their first sample.")
         };
         ui.label(RichText::new(note).small().color(pal.secondary));
+        if self.state.songs_own_silenced() {
+            // 2.14 (item 7, "Device EQ should win"; Settings → Playback says which wins)
+            ui.label(
+                RichText::new(tr!("The output device has a paired preset now, which plays these songs too (Settings → Playback → When a song has its own equalizer)."))
+                    .small()
+                    .color(pal.accent),
+            );
+        }
         if let Some(c) = chosen {
             if self.state.set_song_eq(paths, &c) {
                 self.save_state();

@@ -1,0 +1,23 @@
+{
+  "strings": {
+    "Headphones": "ヘッドフォン",
+    "HDMI and TV outputs": "HDMI・テレビの出力",
+    "USB audio devices": "USBオーディオデバイス",
+    "Speakers": "スピーカー",
+    "The device's paired preset": "デバイスに組み合わせたプリセット",
+    "The song's own equalizer": "曲独自のイコライザ",
+    "When a song has its own equalizer": "曲独自のイコライザがあるとき",
+    "What a song with an equalizer of its own (chosen in its Properties) plays with while the output device has a paired preset (chosen in the Equalizer window): the device's paired preset, or the song's own equalizer. Songs without one of their own always play with the device's paired preset.": "曲独自のイコライザ（曲の「プロパティ」で選んだもの）がある曲を、出力デバイスにプリセットが組み合わせてあるとき（「イコライザ」ウインドウで選びます）に何で再生するかです。デバイスに組み合わせたプリセットか、曲独自のイコライザのどちらかを選べます。曲独自のイコライザがない曲は、いつもデバイスに組み合わせたプリセットで再生されます。",
+    "Paired with the output device: every song plays with it.": "出力デバイスに組み合わせてあります。すべての曲がこれで再生されます。",
+    "All {kind}": "すべての{kind}",
+    "Not paired": "組み合わせなし",
+    "Not known yet": "まだわかりません",
+    "Preset for this device": "このデバイスのプリセット",
+    "Preset for all {kind}": "すべての{kind}のプリセット",
+    "A preset paired here is used whenever this output device plays, from the next launch too. Settings → Playback says whether it also plays songs with an equalizer of their own.": "ここで組み合わせたプリセットは、この出力デバイスで再生するときにいつも使われます（次回の起動後も）。曲独自のイコライザがある曲にも使うかどうかは、「設定」→「再生」で決めます。",
+    "The preset paired with all {kind} is in use. Changes made here last until you close the app or the output device changes; the pairing stays.": "すべての{kind}に組み合わせたプリセットを使っています。ここでの変更は、アプリを閉じるか出力デバイスが変わるまで続きます。組み合わせはそのまま残ります。",
+    "This device's paired preset is in use. Changes made here last until you close the app or the output device changes; the pairing stays.": "このデバイスに組み合わせたプリセットを使っています。ここでの変更は、アプリを閉じるか出力デバイスが変わるまで続きます。組み合わせはそのまま残ります。",
+    "Other paired devices ({n})": "ほかの組み合わせたデバイス（{n}）",
+    "The output device has a paired preset now, which plays these songs too (Settings → Playback → When a song has its own equalizer).": "いまの出力デバイスにはプリセットが組み合わせてあり、これらの曲もそのプリセットで再生されます（「設定」→「再生」→「曲独自のイコライザがあるとき」）。"
+  }
+}

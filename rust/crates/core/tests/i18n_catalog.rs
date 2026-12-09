@@ -193,6 +193,8 @@ fn core_texts() -> Vec<String> {
     out.extend(layout::ETHICAL_SECTIONS.iter().chain(layout::ETHICAL_NAMES.iter()).map(|(_, s)| s.to_string()));
     out.extend(layout::SKINHEAD_TABS.iter().map(|(_, s)| s.to_string()));
     out.extend(realhires::rail::CHIPS.iter().map(|(_, s)| s.to_string()));
+    // 2.14: the kinds of output device the equalizer is paired with
+    out.extend(realhires::deviceeq::KINDS.iter().map(|s| s.to_string()));
     out.extend(realhires::plcover::FIXED_MESSAGES.iter().map(|s| s.to_string()));
     out.extend(i18n::PLACEHOLDER_NAMES.iter().map(|s| s.to_string()));
     out.extend(i18n::VERDICT_NAMES.iter().map(|s| s.to_string()));

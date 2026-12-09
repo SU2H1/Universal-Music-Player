@@ -1428,6 +1428,16 @@ fn default_changed(opened: &str, now: Option<&str>) -> bool {
     now.is_some_and(|now| now != opened)
 }
 
+/// 2.14 (issue #13 item 7): the name of the system's default output device now, as
+/// `output_devices()` names it (None with the null backend, or when there is none).
+pub fn default_device_name() -> Option<String> {
+    if null_backend() {
+        return None;
+    }
+    let host = cpal::default_host();
+    default_output(&host)?.description().ok().map(|d| d.name().to_string())
+}
+
 /// The names of the system's output devices.
 pub fn output_devices() -> Vec<String> {
     if null_backend() {

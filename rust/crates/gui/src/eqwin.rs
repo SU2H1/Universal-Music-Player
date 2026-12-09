@@ -346,6 +346,10 @@ pub fn eq_window(p: &mut Player, ctx: &egui::Context, pal: &Palette) {
     let bit_perfect = p.scanner.cfg.bit_perfect;
     let own_note = song_eq_note(&p.playing_song_eq());
     let mut action: Option<EqAction> = None;
+    // 2.14 (item 7): the output device's pairing
+    let device_view = p.device_view();
+    let mut device_rects = vec![];
+    let mut pairing: Option<(String, String)> = None;
     let shown = egui::Window::new(tr!("Equalizer"))
         .id(egui::Id::unique("player-equalizer"))
         .open(&mut open)
@@ -439,6 +443,9 @@ pub fn eq_window(p: &mut Player, ctx: &egui::Context, pal: &Palette) {
                 ui.label(RichText::new(tr_text(n)).small().color(pal.secondary));
             }
             ui.add_space(4.0);
+            // 2.14 (item 7): the output device and the presets paired with it
+            pairing = crate::deviceeq::device_rows(ui, pal, &device_view, &mut device_rects);
+            ui.separator();
             if bit_perfect {
                 // 2.3: the equalizer works with bit-perfect playback, but the sound is then not bit-perfect
                 ui.add(egui::Label::new(RichText::new(i18n::tr(realhires::bitperfect::EQ_NOTE)).strong().color(pal.accent)).wrap());
@@ -473,6 +480,16 @@ pub fn eq_window(p: &mut Player, ctx: &egui::Context, pal: &Palette) {
         });
     p.eq_rects = shown.and_then(|r| r.inner.map(|content| (r.response.rect, content)));
     p.eq_tab = tab;
+    p.device_eq.rects = device_rects;
+    if let Some((key, choice)) = pairing {
+        // the device in use takes its new pairing at once (what the window had is replaced)
+        if state != p.state.eq {
+            p.state.eq = state.clone();
+            p.set_eq();
+        }
+        p.pair_device(&key, &choice);
+        state = p.state.eq.clone();
+    }
     match action {
         Some(EqAction::SaveAs) => p.ask_name(tr!("Save Equalizer Preset"), tr!("My Preset"), NameAction::SaveEqPreset),
         Some(EqAction::Rename(n)) => p.ask_name(tr!("Rename Preset"), &n.clone(), NameAction::RenameEqPreset(n)),

@@ -1,16 +1,10 @@
-## What's new in 2.13.0
+## What's new in 2.14.0
 
 Your library, likes, playlists, pins, play history, themes, settings, saved results and your layout are kept.
 
-**Music on the local network.** Play the songs of one computer on another one at home, such as a Windows PC's library on a Mac. On the computer with the songs, turn on **Settings → Network → Share my library on the local network**. On the other one, open **Network** on the Library page or in the sidebar, choose the computer, and play its albums, artists, genres, playlists or all its songs. Nothing is copied, and the songs stay the other computer's. If a computer does not show up, type the address its Settings → Network shows under **Add a computer by its address**. Other DLNA media servers on the network, such as a NAS, are listed there too, and DLNA players such as a TV can play your shared library.
+**A preset for each output device.** The Equalizer window now names the output device in use and lets you pair it with a preset: **Preset for this device** for that device alone, or **Preset for all Headphones** (or HDMI and TV outputs, USB audio devices, Speakers) for every device of its kind. The paired preset plays whenever that device plays, also after the app is restarted, so your headphones and your speakers each get their own sound without you switching. A change you make while it is in use lasts until you close the app or switch devices, and never changes the pairing; a device without a pairing keeps the equalizer you set yourself. **Other paired devices** lists the rest, each with **Remove**.
 
-**Play on a network player.** The new **Play On** button in the playback bar and the full-screen player sends the music to a network audio player at home (a UPnP / DLNA streamer, speaker, AV receiver or TV), and **This Computer** brings it back. Play, pause, seeking, Next, Previous and the volume work as usual, and songs in a format the player does not take are converted on the way. The equalizer, the DSP chain and ReplayGain are not applied on a network player.
-
-**Control another computer's player.** One copy of the app can control another one, for example the PC connected to the stereo from a laptop. On the computer to control, turn on **Settings → Network → Let paired computers control this player** and choose **Pair a Computer…**; on the other one, open **Network**, choose it under **Players to control** and type the six-digit code it shows. Its page then shows what is playing there, with Previous, Play / Pause, Next, the position and the volume, its Up Next, and a search of its library to play, play next or add to the queue. **Remove** in Settings → Network ends a pairing at any time.
-
-Only devices on your local network are answered, songs are named by a code instead of their file names, and all three features are off until you turn them on. The first time, your firewall may ask whether the app may accept connections: allow it on private networks.
-
-**Fixes.** The theme tiles in **Settings → Appearance → Themes** no longer run under the scroll bar on the right. Updating the library no longer misses songs added while the app was writing other library data at the same moment.
+**Which wins.** A song with its own equalizer (from its Properties) plays with the device's paired preset by default. To let such songs keep their own, choose **The song's own equalizer** in **Settings → Playback → When a song has its own equalizer**.
 
 ## Download
 

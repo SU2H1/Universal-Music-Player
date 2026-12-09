@@ -209,8 +209,14 @@ pub fn output_rows(out: Option<&OutputInfo>, state: &PlayerState, cfg: &Settings
         // 2.3: the equalizer is heard with bit-perfect playback too
         // 2.6 (1e): and says so when the song playing has an equalizer of its own
         (tr!("Equalizer"), {
-            let own = out.map(|o| state.song_eq_of(&o.path)).unwrap_or("");
+            let own = out.map(|o| state.song_eq_heard(&o.path)).unwrap_or("");
             match crate::eqwin::song_eq_note(own) {
+                // 2.14 (item 7): the output device's paired preset plays every song
+                _ if state.songs_own_silenced() => tr!(
+                    "{value}. {note}",
+                    value = crate::eqwin::eq_summary(state),
+                    note = tr!("Paired with the output device: every song plays with it.")
+                ),
                 note if note.is_empty() => crate::eqwin::eq_summary(state),
                 note => tr!("{value}. {note}", value = crate::eqwin::eq_summary(state), note = note),
             }
