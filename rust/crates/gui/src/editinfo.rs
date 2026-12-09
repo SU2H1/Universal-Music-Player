@@ -643,7 +643,17 @@ impl EditInfo {
                     // and the optional rule to take only genres on the map
                     if *f == "genre" && editing {
                         let text = self.text[i].clone();
-                        if let Some(new) = self.genre_help.ui(ui, pal, &text, &field.inner) {
+                        // 2.9.1: floating under the field, as on the Song Map, so the rows
+                        // below never move when it shows or hides (a click on the checkbox
+                        // under it used to land where the checkbox had been)
+                        let pos = field.inner.rect.left_bottom() + egui::vec2(0.0, 2.0);
+                        let help = &mut self.genre_help;
+                        let picked = egui::Area::new(field.inner.id.with("genre-help"))
+                            .order(egui::Order::Foreground)
+                            .fixed_pos(pos)
+                            .show(ui.ctx(), |ui| help.ui(ui, pal, &text, &field.inner))
+                            .inner;
+                        if let Some(new) = picked {
                             self.text[i] = new;
                         }
                     }
@@ -739,14 +749,14 @@ pub struct RenameJob {
 }
 
 impl RenameJob {
-    /// `values`: for genres, each song's new genre field (2.6, 1d: only the genre renamed
-    /// changes in a field of several); empty for composers and years.
+    /// `values`: for genres and (2.9.1) composers, each song's new field (2.6, 1d: only the
+    /// genre renamed changes in a field of several); empty for years.
     pub fn new(ctx: &egui::Context, title: String, kind: &'static str, paths: Vec<String>, values: Vec<String>, name: String, cfg: Settings) -> Self {
         let (list, new) = (paths.clone(), name.clone());
         Self::start(ctx, title, kind, paths, name, move |progress| {
-            if kind == "genres" && values.len() == list.len() {
+            if (kind == "genres" || kind == "composers") && values.len() == list.len() {
                 let items: Vec<(String, String)> = list.iter().cloned().zip(values).collect();
-                tagedit::rename_genres(&items, Some(&cfg), progress)
+                tagedit::rename_fields(kind, &items, Some(&cfg), progress)
             } else {
                 tagedit::rename_group(kind, &list, &new, Some(&cfg), progress)
             }

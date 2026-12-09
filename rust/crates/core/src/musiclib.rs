@@ -1322,15 +1322,43 @@ pub fn album_artists(tracks: &[Track]) -> Vec<Group> {
     group_by_many(tracks, |t| lists[by_path[t.path.as_str()]].clone())
 }
 
-pub fn composers(tracks: &[Track]) -> Vec<Group> {
-    group_by(tracks, |t| {
-        let c = crate::pyunicode::strip(&t.composer);
-        if c.is_empty() {
-            "Unknown Composer".into()
-        } else {
-            c.to_string()
+/// Casefolded names that stand on their own in a composer field, or as an artist (2.9.1:
+/// the composers' own `known_artists()`, so that "X、Y" is split when X wrote or sang a
+/// song alone).
+pub fn known_composers(tracks: &[Track]) -> std::collections::HashSet<String> {
+    let mut known = known_artists(tracks);
+    for t in tracks {
+        for piece in artist_pieces(&t.composer) {
+            known.insert(casefold(&piece));
         }
-    })
+    }
+    known
+}
+
+/// Per composer.  2.9.1 (the user's ask: a song by "常田大希、中村佳穂" was missing from
+/// 常田大希's page): each composer of a field of several on its own, split as artist fields
+/// are (`split_artists()` with `known_composers()`); "Unknown Composer" for songs without one.
+pub fn composers(tracks: &[Track]) -> Vec<Group> {
+    let known = known_composers(tracks);
+    let mut cache: HashMap<String, Vec<String>> = HashMap::new();
+    let lists: Vec<Vec<String>> = tracks
+        .iter()
+        .map(|t| {
+            let c = crate::pyunicode::strip(&t.composer);
+            if c.is_empty() {
+                return vec!["Unknown Composer".to_string()];
+            }
+            cache
+                .entry(c.to_string())
+                .or_insert_with(|| {
+                    let v = split_artists(c, &known);
+                    if v.is_empty() { vec![c.to_string()] } else { v }
+                })
+                .clone()
+        })
+        .collect();
+    let by_path: HashMap<&str, usize> = tracks.iter().enumerate().map(|(i, t)| (t.path.as_str(), i)).collect();
+    group_by_many(tracks, |t| lists[by_path[t.path.as_str()]].clone())
 }
 
 /// Per year, newest first, "Unknown Year" last.
@@ -2035,6 +2063,55 @@ mod tests {
         // a name of the user's list stays whole beside a known artist
         let mine = whole_name_set(&["サカナ、クション".to_string()]);
         assert_eq!(split_artists_with("サカナ、クション、LiSA", &known, &mine), ["サカナ、クション", "LiSA"]);
+    }
+
+    /// 2.9.1 (the user's screenshots): a song of several composers is on each one's page,
+    /// split as artist fields are; one artist is still never cut into two.
+    #[test]
+    fn composers_of_one_field_each_have_the_song() {
+        let song = |i: usize, artist: &str, composer: &str| Track {
+            path: format!("/m/c{i}.flac"),
+            title: format!("Song {i}"),
+            artist: artist.into(),
+            composer: composer.into(),
+            ..Default::default()
+        };
+        let lib = vec![
+            song(0, "millennium parade", "常田大希"),
+            song(1, "millennium parade", "常田大希、中村佳穂"),
+            song(2, "☆Taku Takahashi", "☆Taku Takahashi"),
+            song(3, "TeddyLoid", "☆Taku Takahashi, TeddyLoid"),
+            song(4, "Earth, Wind & Fire", "Earth, Wind & Fire"),
+            song(5, "Lena Frost", "Lena Frost; Ann Lind"),
+            song(6, "Ann Lind", "サカナ、クション"),
+            song(7, "Ann Lind", ""),
+            // the composer known only as a performer: split all the same
+            song(8, "中村佳穂", "中村佳穂、Mabanua"),
+        ];
+        let groups = composers(&lib);
+        let page = |name: &str| -> Vec<String> {
+            let g = groups.iter().find(|g| g.name == name).unwrap_or_else(|| {
+                panic!("{name:?} has no page: {:?}", groups.iter().map(|g| &g.name).collect::<Vec<_>>())
+            });
+            g.tracks.iter().map(|t| t.path.clone()).collect()
+        };
+        assert_eq!(page("常田大希"), ["/m/c0.flac", "/m/c1.flac"]);
+        assert_eq!(page("中村佳穂"), ["/m/c1.flac", "/m/c8.flac"]);
+        assert_eq!(page("☆Taku Takahashi"), ["/m/c2.flac", "/m/c3.flac"]);
+        assert_eq!(page("TeddyLoid"), ["/m/c3.flac"]);
+        assert_eq!(page("Earth, Wind & Fire"), ["/m/c4.flac"], "a known name with a comma stays whole");
+        assert_eq!(page("Ann Lind"), ["/m/c5.flac"], "';' always separates");
+        assert_eq!(page("サカナ、クション"), ["/m/c6.flac"], "no part known on its own: one composer");
+        assert_eq!(page("Mabanua"), ["/m/c8.flac"]);
+        assert_eq!(page("Unknown Composer"), ["/m/c7.flac"]);
+        assert!(!groups.iter().any(|g| g.name.contains('、') && g.name != "サカナ、クション" || g.name.contains(", T")));
+        // renaming one composer of a field changes only that one
+        let known = known_composers(&lib);
+        let from = ["常田大希".to_string()];
+        assert_eq!(renamed_artists("常田大希、中村佳穂", &from, "Daiki Tsuneta", &known), "Daiki Tsuneta、中村佳穂");
+        // the artist pages split ", " the same way already (2.1)
+        let artists_known = known_artists(&lib);
+        assert_eq!(split_artists("☆Taku Takahashi, TeddyLoid", &artists_known), ["☆Taku Takahashi", "TeddyLoid"]);
     }
 
     /// 2.6 (1ad, 1ae): names with a comma, & or / that are one artist stay whole.

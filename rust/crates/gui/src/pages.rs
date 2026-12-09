@@ -186,6 +186,15 @@ pub enum Link {
     Album,
 }
 
+/// What a link in a song list's cell opens: a genre of the Genre cell (2.6, 1d), and since
+/// 2.9.1 (the user's ask) an artist of the Artist cell and the album of the Album cell.
+#[derive(Clone, Debug, PartialEq)]
+pub enum CellLink {
+    Genre(String),
+    Artist(String),
+    Album,
+}
+
 fn text_width(ui: &Ui, text: &str, font: &FontId) -> f32 {
     ui.ctx().fonts_mut(|f| f.layout_no_wrap(text.to_string(), font.clone(), Color32::WHITE).size().x)
 }
@@ -1057,6 +1066,36 @@ impl Player {
 
     /// A table of songs (Songs, Liked Songs, a genre, search results) with the columns
     /// the user chose for song lists.
+    /// The links of a song list's cell `v` (the text drawn for `col` of `t`), as byte ranges
+    /// of `v`: each genre of the Genre cell (2.6, 1d), each artist of the Artist cell and the
+    /// whole Album cell (2.9.1, the user's ask: they were plain text).
+    fn cell_links(&self, t: &Track, col: SongCol, v: &str) -> Vec<(usize, usize, CellLink)> {
+        match col {
+            SongCol::Genre => musiclib::genre_spans(v, &self.lib.known_genres)
+                .into_iter()
+                .map(|(a, b)| (a, b, CellLink::Genre(v[a..b].to_string())))
+                .collect(),
+            SongCol::Artist => {
+                let field = t.display_artist();
+                if v != field {
+                    // a name shown in the language in use ("Unknown Artist")
+                    return vec![(0, v.len(), CellLink::Artist(field))];
+                }
+                let mut out = vec![];
+                let mut at = 0;
+                for n in self.lib.artists_of(t) {
+                    if let Some(i) = v[at..].find(n.as_str()) {
+                        out.push((at + i, at + i + n.len(), CellLink::Artist(n.clone())));
+                        at += i + n.len();
+                    }
+                }
+                out
+            }
+            SongCol::Album if !v.is_empty() && self.lib.album_of(&t.path).is_some() => vec![(0, v.len(), CellLink::Album)],
+            _ => vec![],
+        }
+    }
+
     pub fn song_table(&mut self, ui: &mut Ui, pal: &Palette, list: &[String], name: &str, sortable: bool) {
         self.song_table_kind(ui, pal, list, name, "songs", sortable);
     }
@@ -1299,7 +1338,7 @@ impl Player {
         let mcols: Vec<usize> = shown.iter().enumerate().filter(|(_, c)| matches!(c, SongCol::Bpm | SongCol::Mood)).map(|(i, _)| i).collect();
         let nf = folders.len();
         let mut open = None;
-        let mut open_genre: Option<String> = None;
+        let mut open_link: Option<(String, CellLink)> = None;
         egui::ScrollArea::vertical().auto_shrink([false, false]).id_salt(("songs", name)).show_rows(ui, rh, nf + list.len(), |ui, range| {
             for i in range {
                 if i < nf {
@@ -1331,7 +1370,7 @@ impl Player {
                     ui.painter().rect_filled(rect, CornerRadius::same(5), pal.zebra);
                 }
                 let p = ui.painter_at(rect);
-                let mut genre_hit: Option<(Rect, String)> = None;
+                let mut link_hit: Option<(Rect, CellLink)> = None;
                 let heart_rect = Rect::from_center_size(pos2(rect.left() + 15.0, rect.center().y), vec2(16.0, 16.0));
                 let liked = self.state.is_liked(path);
                 let label = self.label_of("song", path); // 2.3: a dot before the title
@@ -1368,15 +1407,16 @@ impl Player {
                     let x = if col.info().3 { rect.left() + xs[k] + ws[k] - 6.0 - g.size().x } else { left };
                     let (gw, gh, gy) = (g.size().x, g.size().y, rect.center().y - g.size().y / 2.0);
                     p.galley(pos2(x, gy), g, color);
-                    if *col == SongCol::Genre && resp.hovered() {
-                        // 2.6 (1d): each genre of the cell a link (worked out under the pointer only)
-                        for (a, b) in musiclib::genre_spans(&v, &self.lib.known_genres) {
+                    if resp.hovered() && matches!(col, SongCol::Genre | SongCol::Artist | SongCol::Album) {
+                        // 2.6 (1d): each genre of the cell a link; 2.9.1: each artist of the
+                        // Artist cell and the Album cell too (worked out under the pointer only)
+                        for (a, b, link) in self.cell_links(t, *col, &v) {
                             let x0 = x + text_width(ui, &v[..a], &font);
                             let x1 = (x + text_width(ui, &v[..b], &font)).min(x + gw);
                             let r = Rect::from_min_max(pos2(x0, gy), pos2(x1, gy + gh));
                             if x1 > x0 + 1.0 && ui.rect_contains_pointer(r) {
                                 link_hover(ui, &p, r, color);
-                                genre_hit = Some((r, v[a..b].to_string()));
+                                link_hit = Some((r, link));
                             }
                         }
                     }
@@ -1399,8 +1439,8 @@ impl Player {
                 if resp.clicked() {
                     if heart && resp.interact_pointer_pos().is_some_and(|q| heart_rect.expand(5.0).contains(q)) {
                         like = Some(path.clone());
-                    } else if let Some((_, g)) = genre_hit.take().filter(|(r, _)| resp.interact_pointer_pos().is_some_and(|q| r.contains(q))) {
-                        open_genre = Some(g);
+                    } else if let Some((_, l)) = link_hit.take().filter(|(r, _)| resp.interact_pointer_pos().is_some_and(|q| r.contains(q))) {
+                        open_link = Some((path.clone(), l));
                     } else {
                         // 2.6 (1k): Ctrl/Cmd-click adds or takes away, Shift-click a range
                         let (add, range) = ui.input(|i| (i.modifiers.command, i.modifiers.shift));
@@ -1428,8 +1468,12 @@ impl Player {
         if let Some(p) = open {
             self.go(Page::Folders(Some(p)));
         }
-        if let Some(g) = open_genre {
-            self.open_genre(&g);
+        if let Some((path, link)) = open_link {
+            match link {
+                CellLink::Genre(g) => self.open_genre(&g),
+                CellLink::Artist(a) => self.open_artist(&a),
+                CellLink::Album => self.open_album_of(&path),
+            }
             return;
         }
         if let Some(p) = like {
@@ -1582,8 +1626,9 @@ impl Player {
             ui.painter().rect_filled(crect, CornerRadius::same(8), Color32::from_black_alpha(30));
         }
         // 2.9 (item 11): a genre with no exact match on the genre map gets a warning sign at
-        // the top right (left of the selection's check), which explains itself on hover
-        if kind == "genres" && !folder && !realhires::genremap::on_map(&name) {
+        // the top right (left of the selection's check), which explains itself on hover;
+        // 2.9.1: the setting `genre_map_warning` hides it
+        if kind == "genres" && !folder && self.scanner.cfg.genre_map_warning && !realhires::genremap::on_map(&name) {
             let c = crect.right_top() + vec2(if is_sel { -48.0 } else { -18.0 }, 18.0);
             crate::icons::paint_warning(ui.painter(), c, 22.0, pal.bg);
             let hit = Rect::from_center_size(c, vec2(26.0, 26.0));

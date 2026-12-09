@@ -2704,6 +2704,24 @@ Hop only when the library also has plain Rap or Hip Hop, and "Hip Hop/Rap" (`COM
 The Python vectors were updated from the Rust core (`python_recommend.json`, `python_layout.json`); new tests
 `genremap29.rs` and the app's `songmap29.rs`.
 
+Settled while building (2.9.1, 2026-12-09; the owner's reports after 2.9.0): "hip hop/rap has warning label" — a
+name kept whole (Hip Hop/Rap, R&B/Soul) whose parts are each exactly a map name, after renames and inclusions, is on
+the map at its parts' places and loses its warning sign; it stays one genre on the Genres page, and Genre Properties
+shows it under each part as "By its parts" without × (it was not included, so there is nothing to take out).
+Hip-Hop/Rap is not, because the map has no "hip-hop". This matches parts by their exact names only, which keeps the
+owner's rule of no automatic matching. "The search bar is not updating ... like google search bar" and "allow higher
+case to be same result as lower" — letter case did not count already, but a typed name on the map ("Trip Hop", the
+map's "trip hop") showed only as "New genre"; now the New row and the help under Edit Info's Genre field say "on the
+genre map", "Did you mean" shows as soon as the dialog opens, and the Edit Info help floats over the rows under it.
+Suggestions are a list under the field; the field does not fill in the rest of a name as you type. "allow user to
+hide or display ! mark" — **Mark genres that are not on the genre map** (`genre_map_warning`, Settings → Library,
+on by default) hides or shows the warning signs. The owner's other reports of 04:44–04:50 UTC, in the same patch:
+composer fields of several composers are split as artist fields are, so a song is on each composer's page ("is this
+intended. same composer on the left but not inside that composer's discovergraphy" — it was not: only artist fields
+were ever split); the song lists' Artist and Album cells are links ("album, artist not clickable"); accent buttons
+centre their label ("propertyies okay not centered"); the Song Map drags at once ("sluggish ... make it smooth") and
+opens with its genre in the middle of the view ("center the song map properly").
+
 ### 12. An error log for finding and fixing problems
 
 "Add terminal or error log for debugging and fixing purpose" (2026-12-02). Both apps keep a log of what goes wrong

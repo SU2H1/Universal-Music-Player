@@ -271,6 +271,11 @@ settings! {
         s("When you change a song's genre or rename a genre, accept only names that are on the Every Noise at \
            Once genre map (with your own renames and added genres). Whether or not this is on, typing a genre \
            suggests names from the map and offers \"Did you mean\" for a typo."), Bool, None, None, NUMS;
+    // 2.9.1: the user asked to be able to hide or show the warning sign of genres not on the map
+    genre_map_warning: bool = true, "Library", "Mark genres that are not on the genre map",
+        s("Show a warning sign at the top right of each genre on the Genres page whose name the Every Noise at \
+           Once genre map does not have (hover over the sign to see why). Turn this off to hide the signs; the \
+           genre map's playlists and the Song Map work the same either way."), Bool, None, None, NUMS;
     song_map_mine_only: bool = false, "Library", "Song Map shows only the genres of my library",
         s("Show only the genres your library has on the Song Map page, instead of the whole genre map with the \
            others in grey."), Bool, None, None, NUMS;

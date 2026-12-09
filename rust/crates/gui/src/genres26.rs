@@ -181,6 +181,15 @@ fn genre_links_lead_to_their_pages(ctx: &egui::Context, p: &mut Player, paths: &
     let cell = at(&t, "Pop Rap;Trap");
     click(ctx, p, pos2(cell.left() + 6.0, cell.center().y));
     assert_eq!(p.page, genre_page("Pop Rap"), "the Genre column's Pop Rap");
+    // 2.9.1 (the user's report on a genre page): the Artist and Album cells are links too
+    p.go(genre_page("Trap"));
+    let t = settle(ctx, p);
+    click(ctx, p, at(&t, "Basement Band").center());
+    assert_eq!(p.page, Page::Group("artists", "Basement Band".into()), "the Artist column's link");
+    p.go(genre_page("Trap"));
+    let t = settle(ctx, p);
+    click(ctx, p, at(&t, "Basement").center());
+    assert_eq!(p.page, album_page(p, "Basement"), "the Album column's link");
 
     // ---- Now Playing's Details: the Genre row's genres are links
     let city = paths[0].clone();

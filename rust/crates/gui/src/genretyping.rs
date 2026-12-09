@@ -3,7 +3,10 @@
 //! and in the Song Map page's search box.  Under the field, as a search engine does, the
 //! map's names for what is being typed (`genremap::GenreMap::suggest()`) and "Did you mean
 //! …?" for a typo (`did_you_mean()`); a click puts the name into the field.  Nothing is
-//! matched automatically: the help is only offered.
+//! matched automatically: the help is only offered.  2.9.1 (the user: "allow higher case to
+//! be same result as lower case"): a genre typed that the map has, in any letter case or by
+//! its parts, says "on the genre map" ("Trip Hop" is the map's trip hop), here and on the
+//! "New genre" row of Rename and Merge, whose "Did you mean" shows as soon as it opens.
 //!
 //! The setting `genre_map_only` (off by default, the user's choice: "It should be optional")
 //! refuses a genre that the map does not have under exactly that name (`off_map()`); the
@@ -71,11 +74,13 @@ pub struct GenreHelp {
     key: Option<(String, u64)>,
     pub suggestions: Vec<String>,
     pub did_you_mean: Option<String>,
+    /// 2.9.1: the genre being typed is on the map (any letter case, its parts, Properties' +)
+    pub on_map: Option<String>,
     /// the field was typed into since the help last gave a name (only then it shows)
     pub typed: bool,
     /// where the help was drawn last: it stays while the pointer is on it, so that a click
     /// on it lands although the field loses the keyboard at the click
-    area: Option<Rect>,
+    pub area: Option<Rect>,
     /// each name drawn last and where (the tests click them); Did you mean's is first
     pub drawn: Vec<(String, Rect)>,
 }
@@ -93,20 +98,25 @@ impl GenreHelp {
         self.suggestions =
             map.suggest(typed, SUGGESTIONS + 1).into_iter().filter(|s| musiclib::genre_key(s) != exact).take(SUGGESTIONS).map(str::to_string).collect();
         self.did_you_mean = map.did_you_mean(typed).map(str::to_string);
+        self.on_map = (!exact.is_empty() && map.counts(typed)).then(|| typed.trim().to_string());
         self.key = Some(key);
     }
 
     /// Draws the help under the field whose response is `field_resp` (true: it has the
     /// keyboard) and returns the field's new text when a name was clicked.  Shown only after
     /// typing, while the field has the keyboard (or the pointer is on the help), and when
-    /// there is something to offer.
+    /// there is something to offer.  Callers draw it in a floating `egui::Area` under the
+    /// field (2.9.1): drawn in the layout, it pushed the rows below down while it showed and
+    /// pulled them back when the field lost the keyboard, so a click there missed.
     pub fn ui(&mut self, ui: &mut Ui, pal: &Palette, text: &str, field_resp: &egui::Response) -> Option<String> {
         if field_resp.changed() {
             self.typed = true;
         }
         self.refresh(text);
         let over = self.area.is_some_and(|r| ui.rect_contains_pointer(r));
-        let show = self.typed && (field_resp.has_focus() || over) && (!self.suggestions.is_empty() || self.did_you_mean.is_some());
+        let show = self.typed
+            && (field_resp.has_focus() || over)
+            && (!self.suggestions.is_empty() || self.did_you_mean.is_some() || self.on_map.is_some());
         self.drawn.clear();
         if !show {
             self.area = None;
@@ -117,6 +127,13 @@ impl GenreHelp {
         let inner = egui::Frame::popup(ui.style()).inner_margin(egui::Margin::same(4)).show(ui, |ui| {
             ui.set_width(width - 10.0);
             ui.spacing_mut().item_spacing.y = 2.0;
+            // 2.9.1: the genre typed is on the map (as "Trip Hop" is, the map's "trip hop")
+            if let Some(name) = &self.on_map {
+                ui.horizontal(|ui| {
+                    ui.label(RichText::new(name).strong().color(pal.text));
+                    ui.label(RichText::new(tr!("on the genre map")).color(pal.secondary));
+                });
+            }
             if let Some(d) = self.did_you_mean.clone() {
                 let r = ui
                     .horizontal(|ui| {
