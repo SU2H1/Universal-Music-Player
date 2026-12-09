@@ -557,8 +557,6 @@ pub struct NpHits {
     /// Watch Music Video beside the title (2.6, 1q), and whether it can be clicked
     pub video: Option<(Rect, bool)>,
     pub get_lyrics: Option<Rect>,
-    /// "No lyrics found" under the artist of a song without lyrics (2.6, 1s)
-    pub no_lyrics_found: Option<Rect>,
     /// A− and A+
     pub size_buttons: Vec<Rect>,
     /// "Back to the current line"
@@ -955,6 +953,11 @@ pub struct Player {
     /// the themes of the files in the themes folder (read again every 2 s on the Settings page)
     pub file_themes: Vec<realhires::themes::FileTheme>,
     pub file_themes_read: Instant,
+    /// 2.12 (`themeswitch.rs`): the theme seen in use last frame (a change keeps the one
+    /// before as the previous theme), and where the theme tiles and their buttons were drawn
+    pub theme_seen: String,
+    pub theme_tiles: Vec<(String, egui::Rect)>,
+    pub theme_buttons: Vec<(&'static str, egui::Rect)>,
     themes_gen: u64,
     /// the Edit Info window (one at a time)
     pub edit_info: Option<crate::editinfo::EditInfo>,
@@ -1247,6 +1250,9 @@ impl Player {
             custom_themes: realhires::themes::load_custom(None),
             file_themes: vec![],
             file_themes_read: Instant::now(),
+            theme_seen: String::new(),
+            theme_tiles: vec![],
+            theme_buttons: vec![],
             themes_gen: 0,
             edit_info: None,
             tagtools: None,
@@ -2321,6 +2327,12 @@ impl Player {
         self.scanner.download_lyrics_now(paths);
     }
 
+    /// Choose Lyrics… on the Lyrics tab of a song's Properties (2.12): every lyrics LRCLIB
+    /// has for the song, listed in the lyrics window to pick the ones it uses.
+    pub fn choose_lyrics(&mut self, path: &str) {
+        self.scanner.choose_lyrics(path);
+    }
+
     /// Mark as Instrumental in a song's menu (2.6, 1m): LRCGET's mark `[au: instrumental]`
     /// saved as lyrics are (an .lrc next to the song, or inside it, per Settings → Lyrics),
     /// so Now Playing keeps its centred cover and no lookup asks for its lyrics again.  A song
@@ -3160,6 +3172,7 @@ impl Player {
         self.scrobble_tick(); // 2.8 (item 18): one request of the listening services at a time
         self.monthly_tick(); // 2.10: the month's For You playlist
         self.apply_settings_due(&ctx);
+        self.theme_tick(); // 2.12: the theme used before the one in use
         if let Some(at) = self.search_due {
             if Instant::now() >= at {
                 self.search_due = None;
@@ -3286,6 +3299,12 @@ impl Player {
         self.page_search.frame_end(); // 2.6 (1ac): Ctrl/Cmd+F for a page that drew no box is dropped
         self.windows(&ctx, &pal);
         self.pointer_tick(&ctx); // 2.6 (1w): last, after everything that sets a cursor
+        self.ask_for_frames(&ctx);
+    }
+
+    /// The next frame (or, while the window is hidden, the next `logic()`) the player needs:
+    /// often while a song plays, soon while the engine has work for `poll()`.
+    fn ask_for_frames(&self, ctx: &egui::Context) {
         if self.is_playing() {
             let fast = self.page == Page::NowPlaying || self.full_screen.is_some();
             ctx.request_repaint_after(Duration::from_millis(if fast { 50 } else { 200 }));
@@ -3295,6 +3314,29 @@ impl Player {
         } else if self.message.as_ref().is_some_and(|m| m.1.is_some()) || self.lib_rx.is_some() {
             ctx.request_repaint_after(Duration::from_millis(200));
         }
+    }
+
+    /// 2.12 (the user's report of 2026-12-09, "if im tabbed out, song stops playing"): while
+    /// the window is hidden (minimised, or covered by other windows where the system says so),
+    /// eframe 0.37 runs only `App::logic()` and never `ui()`, so nothing started the next song
+    /// when one ended, and the play history, scrobbling, the add-ons and the Windows taskbar's
+    /// buttons stood still.  This does the playback part of `ui()`'s work then, and asks to be
+    /// called again as `ui()` asks for frames.  A shown window is left to `ui()`.
+    pub fn logic(&mut self, ctx: &egui::Context) {
+        if ctx.input(|i| i.viewport().visible()) != Some(false) {
+            return;
+        }
+        self.poll_engine();
+        self.taskbar_tick();
+        self.track_listening();
+        self.places_tick();
+        self.dsp_tick();
+        self.addons_tick();
+        self.scrobble_tick();
+        if self.state_dirty && self.state_saved.elapsed() > Duration::from_secs(10) {
+            self.save_state();
+        }
+        self.ask_for_frames(ctx);
     }
 
     fn keys(&mut self, ctx: &egui::Context) {

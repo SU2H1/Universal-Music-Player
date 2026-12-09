@@ -332,7 +332,7 @@ pub struct App {
     /// (`ResultStore::lyrics_looked_up()`), read once per scan
     lyrics_known: Option<HashSet<String>>,
     /// 2.6 (1s): the songs LRCLIB had no lyrics for in this session (the window's lookups and
-    /// the scan's), for Now Playing's "No lyrics found"; follows renames and deletes, and a
+    /// the scan's), for the lyrics half's "LRCLIB has no lyrics for this song."; follows renames and deletes, and a
     /// song leaves it when lyrics are saved for it
     pub lyrics_missing: HashSet<String>,
     last_stopped: bool,
@@ -1563,6 +1563,19 @@ impl App {
         if !w.todo.is_empty() {
             w.start(self);
         }
+        self.lyrics_win = Some(w);
+    }
+
+    /// Choose Lyrics… (2.12): the lyrics window for this song, listing every lyrics LRCLIB has
+    /// for it to pick from.  A download under way is shown instead, as Get lyrics does.
+    pub fn choose_lyrics(&mut self, path: &str) {
+        if let Some(w) = self.lyrics_win.as_mut().filter(|w| w.running) {
+            w.hidden = false;
+            self.status = tr!("Lyrics are being downloaded already; wait for them or press Stop first.").into();
+            return;
+        }
+        let mut w = LyricsWindow::new(self, vec![path.to_string()]);
+        w.choose(self, path);
         self.lyrics_win = Some(w);
     }
 

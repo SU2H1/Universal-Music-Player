@@ -401,7 +401,7 @@ mod tests {
         let _ = p.apply_name(NameAction::NewTheme("Light".into()), "Gold Rush");
         p.go(Page::Settings);
         p.settings_group = realhires::settings::GROUPS.iter().position(|g| *g == "Appearance").unwrap();
-        HEIGHT.with(|h| h.set(1600.0)); // the whole Appearance page
+        HEIGHT.with(|h| h.set(2400.0)); // the whole Appearance page (2.12: with the theme tiles)
         let d = frames(&ctx, &mut p);
         let shown: Vec<&str> = d.texts.iter().map(|(t, _, _)| t.as_str()).collect();
         for key in themes::EXTRA_COLOR_KEYS {

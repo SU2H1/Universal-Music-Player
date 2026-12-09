@@ -1,0 +1,20 @@
+{
+  "strings": {
+    "Choose Lyrics…": "歌詞を選ぶ…",
+    "Choose lyrics": "歌詞を選ぶ",
+    "Show all results": "すべての結果を表示",
+    "Lists every lyrics LRCLIB has for these names, also when one matches, so you can choose which the song uses.": "LRCLIBにあるこれらの名前の歌詞を、一致するものがある場合もすべて一覧にし、曲に使う歌詞を選べるようにします。",
+    "All of LRCLIB's lyrics for these names; the ones you pick replace the song's lyrics:": "LRCLIBにあるこれらの名前のすべての歌詞（選んだ歌詞が曲の歌詞と置き換わります）：",
+    "Exact match": "完全一致",
+    "Pick the lyrics to use": "使う歌詞を選んでください",
+    "Pick the lyrics to use from LRCLIB's results below.": "下のLRCLIBの結果から使う歌詞を選んでください。",
+    "Pick the lyrics this song should use from LRCLIB's results below; nothing is saved until you pick one.": "下のLRCLIBの結果から、この曲に使う歌詞を選んでください。選ぶまでは何も保存されません。",
+    "Click a theme to use it. Imported themes and those in the themes folder are here too.": "テーマをクリックすると使えます。読み込んだテーマやテーマフォルダーのテーマもここにあります。",
+    "In use": "使用中",
+    "Use this theme": "このテーマを使う",
+    "Use the Default Theme": "デフォルトのテーマに戻す",
+    "{theme}: light or dark, as the system is": "{theme}：システムに合わせてライトまたはダーク",
+    "Back to {theme}": "{theme}に戻す",
+    "The theme you used before this one": "このテーマの前に使っていたテーマ"
+  }
+}

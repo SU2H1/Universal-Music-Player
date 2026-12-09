@@ -3058,3 +3058,39 @@ UI on Windows, the desktop's sans-serif on Linux), Helvetica Neue, Helvetica, Ar
 (the font's real name), Avenir Next (macOS has it), then Mainstream's list. Skin Head: Amazon Ember, then Mainstream's
 list. None of these fonts is bundled: Avenir Next is Linotype's, and Amazon Ember was designed for Amazon's exclusive
 use, with no licence found that allows putting it into another app.
+
+## 2.12 (asked for on 2026-12-09, after 2.11.1 was released)
+
+### Choosing the lyrics
+
+"Allow user to choose which lyric" (2026-12-09). Settled while building: LRCLIB often has several records for one
+song (studio and live versions, edits, synced and plain lyrics), and the app picked one by itself. **Choose Lyrics…**
+on the Lyrics tab of a song's Properties, and **Show all results** beside Search again in the Download synced lyrics
+window, ask LRCLIB with the song's names and length (/api/get and /api/search, one request each) whatever lyrics the
+song has, save nothing, and list every record (up to 20): the exact match first, marked "Exact match", then synced
+before plain and by the nearest length. **Use these lyrics** beside one replaces the song's lyrics as Settings →
+Lyrics saves them. Lyrics files are still never deleted.
+
+### Switching themes
+
+"Make it so you can choose themes, like if you imported themes you can easily swtich from one to another or go back to
+default or the one you were using earlier" (2026-12-09). Settled while building: Settings → Appearance → Themes starts
+with every theme (Match the system, the built-in ones, the user's own and those of the themes folder) as a tile in its
+own colours, the one in use outlined; a click uses it at once. **Use the Default Theme** goes back to Match the system
+(the settings' default), **Back to <theme>** to the theme used before the one in use, remembered in player.json
+whichever way the theme was changed. "Have the three themes included as default": Mainstream, Ethical and Skin Head are
+built in since 2.11.0.
+
+### Playing on while the window is hidden
+
+"if im tabbed out, song stops playing" (2026-12-09). Settled while building: the app's toolkit stops drawing a
+minimised window (on a Mac also one covered by other windows) and the player did its work while drawing, so the song
+playing ended and the next one never started. While the window is hidden the player still starts the next song,
+counts the play history and scrobbles, answers the add-ons and the Windows taskbar's buttons.
+
+### No "No lyrics found" under the cover
+
+"no need to display no lyrics found" (2026-12-09, with a screenshot of Now Playing with the lyrics half closed).
+Settled while building: under the cover of a song without lyrics Now Playing writes only "Looking for lyrics…" while
+they are looked up, and nothing once LRCLIB had none; the lyrics half, which the Lyrics button opens, still says so
+above Get lyrics, and so does the Lyrics tab of Properties.

@@ -159,7 +159,7 @@ fn download_synced_lyrics_with_other_names_by_the_rule_of_1ak() {
     // ---- other names: LRCLIB's results to pick from, synced first, nothing saved yet
     p.scanner.lyrics_win.as_mut().unwrap().names.insert(
         path.clone(),
-        realhires::lyrics::LookupNames { title: "Rain".into(), artist: "The Band".into(), album: String::new() },
+        realhires::lyrics::LookupNames { title: "Rain".into(), artist: "The Band".into(), ..Default::default() },
     );
     asked.lock().unwrap().clear();
     click(&ctx, &mut p, again.center());
