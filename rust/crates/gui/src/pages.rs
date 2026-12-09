@@ -472,6 +472,9 @@ impl Player {
             Page::Settings | Page::NowPlaying | Page::Quality | Page::Library | Page::Stats | Page::StatsDetails
                 | Page::MostPlayed | Page::GenrePlays(_) | Page::Playlists | Page::Playlist(_) | Page::RecentlyPlayed
         );
+        if self.state.layout.skinhead() {
+            self.skinhead_tabs(ui, pal); // 2.11: Library's tabs above their pages (`skinhead.rs`)
+        }
         if self.lib.tracks.is_empty() && needs_songs {
             self.empty_library(ui, pal);
             return;
@@ -1225,6 +1228,9 @@ impl Player {
             if col == SongCol::Title && self.is_pinned("song", path) {
                 w += crate::pins::ROW_PIN + 4.0; // 2.10
             }
+            if col == SongCol::Title && self.state.layout.skinhead() {
+                w += self.song_row_h() - 6.0 + 8.0; // 2.11: the cover before the title
+            }
             widest = widest.max(w);
         }
         (widest + 12.0).ceil()
@@ -1289,6 +1295,7 @@ impl Player {
             x += cw;
         }
         let sort = kind.map(|k| self.sort_of(k)).unwrap_or(Some(self.song_sort));
+        let thumbs = self.state.layout.skinhead(); // 2.11: a cover before each title
         if list.is_empty() && !folders.is_empty() {
             // only subfolders: no headings
             let mut open = None;
@@ -1422,6 +1429,16 @@ impl Player {
                         crate::pins::paint_row_pin(&p, pos2(left + crate::pins::ROW_PIN / 2.0, rect.center().y), crate::pins::ROW_PIN, pal.secondary);
                         left += crate::pins::ROW_PIN + 4.0;
                         room -= crate::pins::ROW_PIN + 4.0;
+                    }
+                    if first && thumbs {
+                        // 2.11: the Skin Head layout's songs show their album's cover first
+                        let side = rh - 6.0;
+                        let r = Rect::from_min_size(pos2(left, rect.center().y - side / 2.0), vec2(side, side));
+                        let album = self.lib.album_index.get(&t.song().album_key()).copied();
+                        let tex = album.and_then(|a| self.covers.get(&self.lib.albums[a].key, &self.lib.album_paths[a]));
+                        cover(&p, r, tex.as_ref(), &v, 3);
+                        left += side + 8.0;
+                        room -= side + 8.0;
                     }
                     let g = elided(ui, &v, font.clone(), color, room.max(10.0));
                     let x = if col.info().3 { rect.left() + xs[k] + ws[k] - 6.0 - g.size().x } else { left };
@@ -1618,6 +1635,8 @@ impl Player {
         let folder = crate::player::is_folder_group(kind, &name);
         self.group_cards.push((name.clone(), rect.intersect(ui.clip_rect()), folder));
         let crect = Rect::from_min_size(rect.min, vec2(size, size));
+        let round = self.state.layout.skinhead() && matches!(kind, "artists" | "album_artists") && !folder;
+        let radius = if round { (size / 2.0).min(255.0) as u8 } else { 8 };
         let drag = if multi { self.genre_card(ui, &resp, crect, kind, &name, &albums) } else { Default::default() };
         if drag.target {
             // the dragged genres would be merged into this one: its cover 6 % larger, in a ring
@@ -1628,6 +1647,10 @@ impl Player {
             painter.rect_stroke(big, CornerRadius::same(8), Stroke::new(3.0, pal.accent), egui::StrokeKind::Inside);
         } else if folder {
             folder_cover(ui.painter(), crect, pal);
+        } else if round {
+            // 2.11: the Skin Head layout's artists are round, with one cover
+            let tex = albums.first().and_then(|&a| self.covers.get(&self.lib.albums[a].key, &self.lib.album_paths[a]));
+            cover(ui.painter(), crect, tex.as_ref(), &name, radius);
         } else {
             self.group_mosaic(ui.painter(), crect, &albums, &name);
         }
@@ -1646,7 +1669,7 @@ impl Player {
             ui.painter().circle_filled(c, 13.0, pal.accent);
             icons::paint(ui.painter(), Rect::from_center_size(c, vec2(16.0, 16.0)), Icon::Check, Color32::WHITE);
         } else if resp.hovered() && !drag.busy {
-            ui.painter().rect_filled(crect, CornerRadius::same(8), Color32::from_black_alpha(30));
+            ui.painter().rect_filled(crect, CornerRadius::same(radius), Color32::from_black_alpha(30));
         }
         // 2.9 (item 11): a genre with no exact match on the genre map gets a warning sign at
         // the top right (left of the selection's check), which explains itself on hover;
@@ -1660,15 +1683,17 @@ impl Player {
         }
         // "Unknown Year" and the like in the language in use; the folder "Songs without a
         // composer" (genre) with only its number of songs (2.6, 1t)
+        // (centred under a round cover)
+        let at = |w: f32| if round { rect.center().x - w / 2.0 } else { rect.left() };
         let g = elided(ui, &crate::player::group_label(kind, &name), look::title(13.0), pal.text, size);
-        ui.painter().galley(pos2(rect.left(), crect.bottom() + 6.0), g, pal.text);
+        ui.painter().galley(pos2(at(g.size().x), crect.bottom() + 6.0), g, pal.text);
         let sub = if folder {
             crate::player::plural(songs, "song")
         } else {
             format!("{} · {}", crate::player::plural(albums.len(), "album"), crate::player::plural(songs, "song"))
         };
         let g = elided(ui, &sub, look::text(12.0), pal.secondary, size);
-        ui.painter().galley(pos2(rect.left(), crect.bottom() + 24.0), g, pal.secondary);
+        ui.painter().galley(pos2(at(g.size().x), crect.bottom() + 24.0), g, pal.secondary);
         let resp = resp.on_hover_cursor(egui::CursorIcon::PointingHand);
         // macOS: Ctrl-click is a right-click there (Cmd-click selects)
         let mac_menu = cfg!(target_os = "macos") && resp.clicked() && ui.input(|i| i.modifiers.ctrl && !i.modifiers.mac_cmd);

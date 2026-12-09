@@ -12,6 +12,7 @@
 //! * Home (the Library page, `ethical_home()`): rows of For You's mixes, the albums played
 //!   lately and the albums added lately, the Your Stats banner, then the library's entries
 //!   under "Your Collection".
+//! * The Skin Head layout (`skinhead.rs`) shows the same Home, each row with See more.
 //! * The full-screen player's background in the jacket's colour (`fullscreen.rs`
 //!   `full_screen_backdrop()`, `jacketcolour.rs`).
 
@@ -36,7 +37,8 @@ pub struct EthicalState {
     pub headings: Vec<(&'static str, Rect)>,
     /// the part of the sidebar's list in view
     pub list: Option<Rect>,
-    /// Home's tiles: ("mix:<id>" | "played:<album key>" | "recent:<album key>", rect)
+    /// Home's tiles: ("mix:<id>" | "played:<album key>" | "recent:<album key>", rect), and
+    /// (Skin Head) its rows' See more ("more:foryou" | "more:played" | "more:recent")
     pub home: Vec<(String, Rect)>,
     /// the memo of the albums played lately: (history generation, library generation, album indexes)
     played: Option<(u64, u64, Vec<usize>)>,
@@ -180,15 +182,27 @@ impl Player {
     }
 
     /// A row of Home: its title (a link to its page when there is one) and its tiles side
-    /// by side, scrolling sideways.
-    fn home_row_title(&mut self, ui: &mut Ui, pal: &Palette, title: &str, page: Option<Page>) {
+    /// by side, scrolling sideways; in the Skin Head layout "See more" at its right opens
+    /// that page too (`id` names it in `EthicalState::home` as "more:<id>").
+    fn home_row_title(&mut self, ui: &mut Ui, pal: &Palette, id: &str, title: &str, page: Option<Page>) {
         ui.add_space(18.0);
-        let r = ui.add(egui::Label::new(RichText::new(title).font(look::title(18.0)).color(pal.text)).sense(Sense::click()));
-        if let Some(page) = page {
-            let r = r.on_hover_cursor(egui::CursorIcon::PointingHand);
-            if r.clicked() {
-                self.go(page);
+        let mut open = false;
+        ui.horizontal(|ui| {
+            let r = ui.add(egui::Label::new(RichText::new(title).font(look::title(18.0)).color(pal.text)).sense(Sense::click()));
+            if page.is_some() {
+                open |= r.on_hover_cursor(egui::CursorIcon::PointingHand).clicked();
             }
+            if page.is_some() && self.state.layout.skinhead() {
+                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    ui.add_space(8.0);
+                    let r = ui.add(egui::Label::new(RichText::new(tr!("See more")).font(look::title(13.0)).color(pal.accent)).sense(Sense::click()));
+                    self.ethical.home.push((format!("more:{id}"), r.rect));
+                    open |= r.on_hover_cursor(egui::CursorIcon::PointingHand).clicked();
+                });
+            }
+        });
+        if let (true, Some(page)) = (open, page) {
+            self.go(page);
         }
         ui.add_space(8.0);
     }
@@ -206,7 +220,7 @@ impl Player {
             // For You's mixes
             let mixes = self.foryou_mixes();
             if !mixes.is_empty() {
-                self.home_row_title(ui, pal, tr!("For You"), Some(Page::ForYou));
+                self.home_row_title(ui, pal, "foryou", tr!("For You"), Some(Page::ForYou));
                 let mut open = None;
                 egui::ScrollArea::horizontal().id_salt("home-mixes").show(ui, |ui| {
                     ui.horizontal(|ui| {
@@ -237,7 +251,7 @@ impl Player {
             // the albums played lately
             let played = self.played_albums();
             if !played.is_empty() {
-                self.home_row_title(ui, pal, tr!("Recently Played"), Some(Page::RecentlyPlayed));
+                self.home_row_title(ui, pal, "played", tr!("Recently Played"), Some(Page::RecentlyPlayed));
                 egui::ScrollArea::horizontal().id_salt("home-played").show(ui, |ui| {
                     ui.horizontal(|ui| {
                         ui.spacing_mut().item_spacing.x = 18.0;
@@ -252,7 +266,7 @@ impl Player {
             }
             // the albums added lately
             if !self.lib.recent.is_empty() {
-                self.home_row_title(ui, pal, tr!("Recently Added"), Some(Page::Recent));
+                self.home_row_title(ui, pal, "recent", tr!("Recently Added"), Some(Page::Recent));
                 let albums: Vec<usize> = self.lib.recent.iter().take(12).copied().collect();
                 egui::ScrollArea::horizontal().id_salt("home-recent").show(ui, |ui| {
                     ui.horizontal(|ui| {

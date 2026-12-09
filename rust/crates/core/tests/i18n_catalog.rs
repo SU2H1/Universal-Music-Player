@@ -187,6 +187,7 @@ fn core_texts() -> Vec<String> {
     // 2.11 (the themes): the layouts' styles, the Library page's chips, a playlist's own cover
     out.extend(layout::STYLE_LABELS.iter().map(|(_, s)| s.to_string()));
     out.extend(layout::ETHICAL_SECTIONS.iter().chain(layout::ETHICAL_NAMES.iter()).map(|(_, s)| s.to_string()));
+    out.extend(layout::SKINHEAD_TABS.iter().map(|(_, s)| s.to_string()));
     out.extend(realhires::rail::CHIPS.iter().map(|(_, s)| s.to_string()));
     out.extend(realhires::plcover::FIXED_MESSAGES.iter().map(|s| s.to_string()));
     out.extend(i18n::PLACEHOLDER_NAMES.iter().map(|s| s.to_string()));

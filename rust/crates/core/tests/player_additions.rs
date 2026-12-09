@@ -257,7 +257,7 @@ fn eq_files_match_python() {
 /// "Mainstream" out of them; `themes::tests::theme_26_mainstream` checks it.
 const PYTHON_BUILTIN: usize = 8;
 /// The Rust app's own built-in themes, in their order after Python's (2.11: "Ethical").
-const RUST_ONLY: [&str; 2] = ["Mainstream", "Ethical"];
+const RUST_ONLY: [&str; 3] = ["Mainstream", "Ethical", "Skin Head"];
 
 #[test]
 fn themes_match_python() {

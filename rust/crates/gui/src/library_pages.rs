@@ -554,8 +554,8 @@ impl Player {
     }
 
     pub fn library_home(&mut self, ui: &mut Ui, pal: &Palette) {
-        if self.state.layout.ethical() {
-            return self.ethical_home(ui, pal); // 2.11: Home of rows (`ethical.rs`)
+        if self.state.layout.ethical() || self.state.layout.skinhead() {
+            return self.ethical_home(ui, pal); // 2.11: Home of rows (`ethical.rs`; Skin Head's with See more)
         }
         let year = self.year_stats();
         let entries = self.library_entries();

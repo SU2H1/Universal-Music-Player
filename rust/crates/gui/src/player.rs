@@ -1071,6 +1071,8 @@ pub struct Player {
     pub pl_covers: crate::plcover::PlCovers,
     /// 2.11: the Ethical layout's sidebar sections and Home (`ethical.rs`)
     pub ethical: crate::ethical::EthicalState,
+    /// 2.11: the Skin Head layout's Library tab and top bar (`skinhead.rs`)
+    pub skinhead: crate::skinhead::SkinHeadState,
 }
 
 fn seed_now() -> u64 {
@@ -1311,6 +1313,7 @@ impl Player {
             rail: Default::default(),
             pl_covers: Default::default(),
             ethical: Default::default(),
+            skinhead: Default::default(),
             seed: seed_now(),
             state,
             state_dirty: false,
@@ -3196,7 +3199,19 @@ impl Player {
             let bg = self.full_screen_background(&pal);
             egui::CentralPanel::default().frame(Frame::new().fill(bg)).show(ui, |ui| self.full_screen_ui(ui, &pal));
         } else {
-            if lay.mainstream() {
+            if lay.skinhead() {
+                // 2.11: the Skin Head layout: a top bar instead of the sidebar (`skinhead.rs`); the
+                // sidebar gets the layout's width back when the style changes again
+                egui::Panel::top("player-topbar")
+                    .resizable(false)
+                    .frame(Frame::new().fill(pal.sidebar).inner_margin(Margin { left: 20, right: 20, top: 8, bottom: 6 }))
+                    .show(ui, |ui| self.skinhead_bar(ui, &pal));
+                self.rail.rect = None;
+                self.ethical.headings.clear();
+                self.ethical.list = None;
+                self.layout_ui.sidebar_rect = None;
+                self.layout_ui.force_width = true;
+            } else if lay.mainstream() {
                 // 2.11: the Mainstream layout's icon rail instead of the sidebar (`rail.rs`); the
                 // sidebar gets the layout's width back when the style changes again
                 let rail = if lay.sidebar_right() { egui::Panel::right("player-rail") } else { egui::Panel::left("player-rail") };
