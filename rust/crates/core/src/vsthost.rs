@@ -1365,6 +1365,26 @@ impl Rack {
             .collect()
     }
 
+    /// 2.15 (item 14): the plugins that process the sound now (on and loaded), as `entries()`
+    /// gives them, so that fresh copies can be loaded with the same settings (the DSP score's
+    /// test sound).
+    pub fn active_entries(&self) -> Vec<VstEntry> {
+        let inner = self.inner.lock().unwrap();
+        let raw: Vec<Value> = inner
+            .slots
+            .iter()
+            .filter(|s| s.entry.on)
+            .filter_map(|s| {
+                let p = s.plugin.as_ref()?;
+                let mut e = s.entry.clone();
+                e.params = p.params();
+                e.chunk = encode_chunk(p.get_chunk().as_deref());
+                Some(e.to_json())
+            })
+            .collect();
+        dspchain::clean_vst(Some(&Value::Array(raw)))
+    }
+
     /// `dsp.vst` as the plugins are now (their parameter values and chunks asked).
     pub fn entries(&self) -> Vec<VstEntry> {
         let inner = self.inner.lock().unwrap();

@@ -3158,3 +3158,25 @@ is never saved). **Other paired devices** lists the rest with **Remove**. Settin
 own equalizer** chooses between **The device's paired preset** (the default, as the user asked) and **The song's own
 equalizer**; songs without one always play with the paired preset. While a network player plays (2.13), the pairing
 of the device before stays. Released as 2.14.0.
+
+## 2.15 (built on 2026-12-09 while 2.14.0 was being released)
+
+### The fidelity score and the DSP score (issue #13 item 14)
+
+Issue #13 item 14: a fidelity score and a DSP score, both shown in Playback info. The user's choices of 2026-12-09:
+the DSP score is measured with a test sound rather than estimated from the settings ("Measure with a test sound"),
+then "Whatever makes it accurate". The fidelity weights were told to the user before building (no objection): a lossy
+or fake source −15, the system mixer (shared mode) −10, resampling −10, fewer bits at the device −10, rounding changed
+samples −2, the volume below 100 % −3, ReplayGain −3, and the equalizer, the DSP chain and VST plugins −10 each.
+
+Settled while building: add-ons that process the sound (2.7) and a mixdown of more than two channels cost 10 points
+each too. 100 is Bit-perfect, 80 or more High quality, 50 or more Changed, below that Heavily changed. The DSP score
+runs 12 seconds of pink noise (the two channels independent, at −20 dBFS) through the equalizer heard, the DSP chain in
+FFmpeg and fresh copies of the VST plugins, in a thread and never into the song's own path, so nothing is heard; it
+finds the latency, then compares the result with the original by third-octave band from 25 Hz (the tone change is the
+spread of the bands, the level change their mean) and measures what is left as a difference level, which shows
+compression, echo, stereo changes and distortion. Points: 4 per dB of tone change from 0.5 dB (at most 50), 1 per dB
+of level change from 0.5 dB (at most 10), the difference level above −30 dB (at most 30); Untouched at 100, Slight
+from 90, Moderate from 60, Heavy below. Add-ons run only in the song's path and cannot be measured without being heard,
+so the DSP score names them and takes 10 points. Both rows say that nothing is scored while a network player (2.13)
+plays. Released as 2.15.0.

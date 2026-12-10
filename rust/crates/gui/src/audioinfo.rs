@@ -31,7 +31,9 @@ use realhires::i18n::{self, tr_text};
 use realhires::playerstate::PlayerState;
 use realhires::replaygain::{self, LoudnessStore, Measured};
 use realhires::settings::Settings;
-use realhires::{audioout, dither, eq, tr};
+use realhires::musiclib::Track;
+use realhires::verdict::Verdict;
+use realhires::{audioout, dither, eq, fidelity, tr};
 
 use crate::audio::OutputInfo;
 use crate::look::Palette;
@@ -225,6 +227,46 @@ pub fn output_rows(out: Option<&OutputInfo>, state: &PlayerState, cfg: &Settings
         (tr!("DSP"), crate::dspwin::row_text(&state.dsp, out.map(|o| o.dsp_error.as_str()).unwrap_or(""))),
         (tr!("Gapless"), if cfg.gapless { tr!("On").into() } else { tr!("Off").into() }),
     ]
+}
+
+/// 2.15 (item 14): the fidelity score of the song playing (`fidelity::fidelity()`), from what
+/// the engine knows of its path plus the volume, the song's format and its Quality Check
+/// verdict: "92 · High quality" and, on a line each, the sentences of the points taken off.
+pub fn fidelity_score(out: Option<&OutputInfo>, t: &Track, state: &PlayerState, cfg: &Settings, verdict: Option<Verdict>) -> Result<fidelity::Score, &'static str> {
+    let Some(o) = out else { return Err(fidelity::NOT_PLAYING) };
+    if o.facts.network {
+        return Err(fidelity::NETWORK);
+    }
+    let mut f = o.facts.clone();
+    // the volume as the slider shows it (the engine's gain is its square); full with bit-perfect playback
+    f.volume = if state.muted {
+        0.0
+    } else if cfg.bit_perfect {
+        1.0
+    } else {
+        state.volume.clamp(0.0, 1.0)
+    };
+    let same_song = !o.path.is_empty() && o.path == t.path;
+    if same_song {
+        f.codec = t.codec.to_uppercase();
+        f.verdict = verdict;
+    }
+    fidelity::fidelity(&f).ok_or(fidelity::NOT_PLAYING)
+}
+
+/// The Fidelity row's text (what Copy copies, translated).
+pub fn fidelity_text(out: Option<&OutputInfo>, t: &Track, state: &PlayerState, cfg: &Settings, verdict: Option<Verdict>) -> String {
+    match fidelity_score(out, t, state, cfg, verdict) {
+        Ok(s) => {
+            let mut text = s.headline(i18n::tr(s.word));
+            for line in &s.lines {
+                text.push('\n');
+                text.push_str(&tr_text(line));
+            }
+            text
+        }
+        Err(why) => i18n::tr(why).to_string(),
+    }
 }
 
 /// The Equalizer menu: (what it does, the text shown): Off, the built-in presets, the

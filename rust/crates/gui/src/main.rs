@@ -114,6 +114,8 @@ mod remote213;
 #[cfg(test)]
 mod deviceeq214;
 #[cfg(test)]
+mod scores215;
+#[cfg(test)]
 mod jobs26;
 mod style;
 #[cfg(test)]
@@ -123,6 +125,7 @@ mod netpage;
 mod playon;
 mod remotectl;
 mod deviceeq;
+mod scores;
 mod tabs;
 mod tagtools;
 mod taskbar;

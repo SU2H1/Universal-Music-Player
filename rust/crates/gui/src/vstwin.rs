@@ -40,11 +40,11 @@ pub fn probe_command(plugin: &str, answer: &str) -> Command {
     c
 }
 
-fn new_rack() -> Arc<Rack> {
+pub(crate) fn new_rack() -> Arc<Rack> {
     Arc::new(Rack::new(Box::new(|path: &str| v::probe(path, probe_command, v::PROBE_TIMEOUT))))
 }
 
-fn guard() -> v::LoadGuard {
+pub(crate) fn guard() -> v::LoadGuard {
     let path = realhires::playerstate::default_path();
     let folder = path.parent().map(|p| p.to_path_buf()).unwrap_or_default();
     v::LoadGuard::new(&folder)

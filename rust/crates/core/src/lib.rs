@@ -29,6 +29,7 @@ pub mod dither;
 pub mod dsp;
 pub mod dspchain;
 pub mod embed;
+pub mod fidelity;
 pub mod eq;
 pub mod eta;
 pub mod fix;

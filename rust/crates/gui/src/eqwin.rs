@@ -196,7 +196,9 @@ pub fn info_sections(
         ),
     ];
     // 2.5: most of the Output rows are controls (`audioinfo.rs` draws them and gives their texts)
-    let output = crate::audioinfo::output_rows(out, state, cfg);
+    // 2.15 (item 14): the fidelity score at the top of the Output column
+    let mut output = vec![(tr!("Fidelity"), crate::audioinfo::fidelity_text(out, t, state, cfg, verdict.map(|v| v.0)))];
+    output.extend(crate::audioinfo::output_rows(out, state, cfg));
     // the summary is the core's English text
     let check = vec![match verdict {
         Some((v, s)) => {
@@ -213,7 +215,11 @@ pub fn info_window(p: &mut Player, ctx: &egui::Context, pal: &Palette) {
     let t = p.lib.track(&path).cloned().unwrap_or_else(|| Track { path: path.clone(), ..Default::default() });
     let n_album = p.lib.album_of(&path).map(|a| a.tracks.len()).unwrap_or(0);
     let out = p.engine.info();
-    let sections = info_sections(&t, n_album, out.as_ref(), &p.state, &p.scanner.cfg, info.verdict.as_ref());
+    let mut sections = info_sections(&t, n_album, out.as_ref(), &p.state, &p.scanner.cfg, info.verdict.as_ref());
+    // 2.15 (item 14): the DSP score under the fidelity score, at the top of the Output column
+    if let Some((_, rows)) = sections.iter_mut().find(|(title, _)| *title == tr!("Output")) {
+        rows.insert(1.min(rows.len()), (tr!("DSP score"), p.dsp_score_text()));
+    }
     // 2.5: the Output section, with its controls, and the Quality check at the right; the track and
     // the decoder at the left
     let right = [tr!("Output"), tr!("Quality check")];

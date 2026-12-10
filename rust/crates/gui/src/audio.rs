@@ -136,6 +136,42 @@ pub struct OutputInfo {
     pub dsp_error: String,
     /// 2.6 (1e): the song being heard ("" when none), whose own equalizer the row names
     pub path: String,
+    /// 2.15 (item 14): the path the song takes, for the fidelity score (`fidelity::Facts`; the
+    /// app adds the volume, the song's format and its Quality Check verdict)
+    pub facts: realhires::fidelity::Facts,
+}
+
+/// 2.15 (item 14): what processes the sound of the song playing (`Engine::processing()`).
+#[derive(Clone)]
+pub struct Processing {
+    /// the rate the stages run at (the output's)
+    pub rate: u32,
+    /// the equalizer heard (None: off)
+    pub eq: Option<EqState>,
+    /// the DSP chain's FFmpeg filter (None: off, or refused)
+    pub dsp: Option<String>,
+    /// the engine's VST plugins and their version (`Rack::version()`, changed by every change)
+    pub vst: Option<(Arc<Rack>, u64)>,
+    /// the add-ons that process the sound, by name
+    pub addons: Vec<String>,
+}
+
+impl PartialEq for Processing {
+    fn eq(&self, other: &Self) -> bool {
+        let same_vst = match (&self.vst, &other.vst) {
+            (None, None) => true,
+            (Some((a, va)), Some((b, vb))) => Arc::ptr_eq(a, b) && va == vb,
+            _ => false,
+        };
+        self.rate == other.rate && self.eq == other.eq && self.dsp == other.dsp && same_vst && self.addons == other.addons
+    }
+}
+
+impl Processing {
+    /// Whether anything that can be measured is on (the equalizer, the chain, the plugins).
+    pub fn measurable(&self) -> bool {
+        self.eq.is_some() || self.dsp.is_some() || self.vst.is_some()
+    }
 }
 
 /// The measured loudness of a song and of its album, for songs without ReplayGain
@@ -2070,6 +2106,7 @@ impl Engine {
                 device: tr!("{player} (network player)", player = r.player.name).to_string(),
                 bit_perfect: tr!("No: the songs play on a network player").to_string(),
                 path: r.now().map(|n| n.1).unwrap_or_default(),
+                facts: realhires::fidelity::Facts { playing: true, network: true, ..Default::default() },
                 ..Default::default()
             });
         }
@@ -2129,7 +2166,76 @@ impl Engine {
         info.dither = self.shared.dither().name().into();
         info.dsp_error = self.shared.dsp.lock().unwrap().refused.clone();
         info.path = seg.as_ref().map(|s| s.path.clone()).unwrap_or_default();
+        info.facts = self.fidelity_facts(playing, &info, key.3, gain.as_ref());
         Some(info)
+    }
+
+    /// 2.15 (item 14): what processes the sound of the song playing, in the order it runs (the
+    /// equalizer heard, the DSP chain's FFmpeg filter, the VST plugins, the add-ons), at the rate
+    /// it runs at, for the DSP score's test sound.  None while nothing plays here.
+    pub fn processing(&self) -> Option<Processing> {
+        if self.remote.is_some() {
+            return None;
+        }
+        let seg = self.live_segment().filter(|s| s.rate > 0)?;
+        let rate = seg.rate;
+        let own = self.shared.song_eq.lock().unwrap().get(&seg.path).cloned();
+        let eq = match own {
+            Some(own) => own.unwrap_or_default(),
+            None => self.shared.eq.lock().unwrap().1.clone(),
+        };
+        let eq = EqProcessor::new(&eq, rate as f64, CHANNELS).is_active().then_some(eq);
+        let dsp = {
+            let d = self.shared.dsp.lock().unwrap();
+            if d.refused.is_empty() { d.used().and_then(|a| a.filter(rate as f64)) } else { None }
+        };
+        let vst = self.shared.vst.lock().unwrap().clone().filter(|r| r.active()).map(|r| {
+            let version = r.version();
+            (r, version)
+        });
+        let addons = self.shared.addon_audio.lock().unwrap().clone().map(|c| c.names()).unwrap_or_default();
+        Some(Processing { rate, eq, dsp, vst, addons })
+    }
+
+    /// 2.15 (item 14): what the engine knows of the path the song playing takes, for the
+    /// fidelity score: the device (for this app alone or through the system's mixer), the
+    /// rates, formats and channels, the dither, ReplayGain, and whether the equalizer (the
+    /// player's, the song's own or the output device's preset), the DSP chain, the VST plugins
+    /// and the add-ons change the samples.
+    fn fidelity_facts(&self, playing: Option<&Segment>, info: &OutputInfo, exclusive: bool, gain: Option<&replaygain::Applied>) -> realhires::fidelity::Facts {
+        let Some(s) = playing else { return realhires::fidelity::Facts::default() };
+        let own = self.shared.song_eq.lock().unwrap().get(&s.path).cloned();
+        let eq = match own {
+            Some(own) => own.unwrap_or_default(),
+            None => self.shared.eq.lock().unwrap().1.clone(),
+        };
+        let dsp = {
+            let d = self.shared.dsp.lock().unwrap();
+            if d.refused.is_empty() { d.used().map(|a| a.len()).unwrap_or(0) } else { 0 }
+        };
+        realhires::fidelity::Facts {
+            playing: true,
+            network: false,
+            codec: String::new(),
+            lossy: s.song.is_lossy,
+            verdict: None,
+            exclusive,
+            song_rate: s.song.rate,
+            out_rate: info.rate,
+            song_bits: s.song.bits,
+            song_float: s.song.is_float,
+            out_format: info.sample_format,
+            song_channels: s.song.channels,
+            // the decoder always gives the engine stereo (`decode_args_for()`: -ac 2)
+            out_channels: CHANNELS as u32,
+            dither: info.dither.clone(),
+            volume: 1.0,
+            replaygain_db: gain.filter(|g| replaygain::changes(Some(*g))).map(|g| g.gain_db),
+            eq: EqProcessor::new(&eq, s.rate as f64, CHANNELS).is_active(),
+            dsp,
+            vst: self.shared.vst.lock().unwrap().clone().map(|r| r.active_names()).unwrap_or_default(),
+            addons: self.shared.addon_audio.lock().unwrap().clone().map(|c| c.names()).unwrap_or_default(),
+        }
     }
 
     /// Play `path` from `start` seconds; returns the token of this song.
