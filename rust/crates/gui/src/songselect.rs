@@ -222,6 +222,7 @@ impl Player {
             ui.close();
         }
         self.replaygain_entry(ui, paths, &plural(n, "song")); // 2.18 (item 5)
+        self.convert_entry(ui, paths, &plural(n, "song")); // 2.19 (item 4)
         if ui.button(tr!("Check their quality")).clicked() {
             self.scanner.clear();
             for p in paths {

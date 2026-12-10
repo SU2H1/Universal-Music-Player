@@ -122,6 +122,8 @@ mod mediacontrols217;
 #[cfg(test)]
 mod rgscan218;
 #[cfg(test)]
+mod convert219;
+#[cfg(test)]
 mod jobs26;
 mod style;
 #[cfg(test)]
@@ -135,6 +137,7 @@ mod mediacontrols;
 mod deviceeq;
 mod scores;
 mod tabs;
+mod convertwin;
 mod rgscanwin;
 mod tagtools;
 mod taskbar;

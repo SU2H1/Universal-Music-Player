@@ -3242,3 +3242,29 @@ TTA and the rest through FFmpeg's stream copy. Every file is written to a copy f
 when its tags read back as the gains written (and an MP4 decodes to the same samples); otherwise the row gives the
 reason and the file stays as it was (Wave64, for one, whose tags FFmpeg does not keep). The window cannot be closed
 while it writes; afterwards the library reads the songs again. Released as 2.18.0.
+
+## 2.19 (built on 2026-12-10 while 2.17.0 and 2.18.0 were being released)
+
+### The converter (issue #13 item 4)
+
+Item 4 ("every encoder"): converting songs with FFmpeg's own encoders and with any command-line encoder through a
+command template, as foobar2000's converter does. Built during downtime under the user's standing rule; CD ripping
+was not part of this release.
+
+Settled while building: **Convert…** is in the menus of a song, an album, an artist, genre or other group and a
+selection of songs (after ReplayGain Scan…); while another computer's library is in use (2.16) it is refused, and
+another computer's songs are left out. **Format** lists FFmpeg's FLAC (level 8), ALAC (M4A), WAV, AIFF, WavPack, MP3
+(LAME V0 and 320 kbps), AAC 256 kbps (M4A, through Apple's AudioToolbox where FFmpeg has it), Opus 160 kbps and Ogg
+Vorbis (quality 6), each only when the app's FFmpeg has its encoder, then the user's command-line encoders. **Add
+Command-Line Encoder…** takes a name, the program file, the parameters (`%d` the new file, required; `%s` the song as a
+temporary WAV file, else the WAV goes to the encoder's standard input), the extension and the bit depth it is given
+(16, 24 or 32-bit float), with ready-made templates for LAME, qaac (AAC and ALAC), opusenc, flac and oggenc; **Edit…**
+and **Remove** change it; a name already in the list is refused. Lossless formats keep the song's sample rate and bit
+depth (lossy and floating-point songs become 24-bit; WAV, AIFF and WavPack keep floats). The new file gets the song's
+tags (written by the app where the encoder did not carry them) and its own embedded picture (a folder image stays in
+its folder). Files go into a "Converted" folder beside the first song, or a folder chosen with **Choose…** (kept;
+**Beside the Songs** goes back). Each file is written under a temporary name and renamed when complete; a name that is
+taken gets " (2)", nothing is overwritten and the songs are never changed. Up to eight songs are converted at a time;
+**Stop** leaves the songs not yet started; the window cannot be closed while it converts; afterwards **Show Folder**
+opens the destination and the library is read again (so files converted into a library folder join it). The
+command-line encoders, the format and a chosen folder are kept in player.json. Released as 2.19.0.

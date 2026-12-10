@@ -1,10 +1,8 @@
-## What's new in 2.18.0
+## What's new in 2.19.0
 
-Your library, likes, playlists, pins, play history, themes, settings, saved results and your layout are kept.
+**Convert your songs.** Choose **Convert…** in the menu of a song, an album, an artist, a genre or songs you have selected, pick a format and press **Convert**. FLAC, ALAC, WAV, AIFF, WavPack, MP3, AAC, Opus and Ogg Vorbis are built in. Lossless formats keep each song's sample rate and bit depth, and every copy keeps the song's tags and cover. The copies go into a "Converted" folder beside the songs, or into a folder you choose, and the songs themselves are never changed.
 
-**Write ReplayGain into your songs.** Choose **ReplayGain Scan…** in the menu of a song, an album, an artist, a genre or songs you have selected, or **ReplayGain Scan of the Whole Library…** on Settings → Playback. The app measures the songs, shows each one's loudness, track gain and peak and album gain and peak, and **Write to Files** puts them into the songs as ReplayGain tags (R128 gains for Opus), so that other players and devices play them at the same levels too. Album gains count the albums by their tags, or all the chosen songs as one album. **Remove ReplayGain Tags** takes them out again.
-
-**Only the tags change.** FLAC, MP3, Ogg, Opus, WAV and M4A files are written directly, and other formats through FFmpeg's copy. Each written file is read back before it replaces the song, so a song whose format cannot keep the tags stays as it was, and its row says why.
+**Use any encoder you like.** **Add Command-Line Encoder…** adds an encoder program you have, such as LAME, qaac, opusenc, flac or oggenc, from a ready-made template or with your own parameters, as in foobar2000's converter. The app hands it each song as WAV and writes the tags and cover into the file it makes.
 
 ## Download
 

@@ -199,6 +199,8 @@ fn core_texts() -> Vec<String> {
     out.extend(realhires::connlib::SENTENCES.iter().map(|s| s.to_string()));
     // 2.18: the ReplayGain scanner's sentences
     out.extend(realhires::rgscan::SENTENCES.iter().map(|s| s.to_string()));
+    // 2.19: the converter's sentences
+    out.extend(realhires::convert::SENTENCES.iter().map(|s| s.to_string()));
     // 2.15: the fidelity and DSP scores' words and fixed sentences
     out.extend(realhires::fidelity::WORDS.iter().chain(realhires::fidelity::DSP_WORDS.iter()).map(|s| s.to_string()));
     out.extend(realhires::fidelity::FIXED_MESSAGES.iter().map(|s| s.to_string()));
