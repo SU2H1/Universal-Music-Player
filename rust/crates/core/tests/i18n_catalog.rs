@@ -195,6 +195,8 @@ fn core_texts() -> Vec<String> {
     out.extend(realhires::rail::CHIPS.iter().map(|(_, s)| s.to_string()));
     // 2.14: the kinds of output device the equalizer is paired with
     out.extend(realhires::deviceeq::KINDS.iter().map(|s| s.to_string()));
+    // 2.16: the connected library's sentences
+    out.extend(realhires::connlib::SENTENCES.iter().map(|s| s.to_string()));
     // 2.15: the fidelity and DSP scores' words and fixed sentences
     out.extend(realhires::fidelity::WORDS.iter().chain(realhires::fidelity::DSP_WORDS.iter()).map(|s| s.to_string()));
     out.extend(realhires::fidelity::FIXED_MESSAGES.iter().map(|s| s.to_string()));

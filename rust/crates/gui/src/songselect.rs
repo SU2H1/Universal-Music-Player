@@ -98,6 +98,9 @@ impl Player {
     /// 2.6 (1l): the Properties window for several songs: "12 songs", what they share
     /// beneath ("Artist · Album" when every one has the same).
     pub fn edit_songs_info(&mut self, paths: &[String]) {
+        if self.files_elsewhere() {
+            return; // 2.16: the songs of another computer's library are changed there
+        }
         let tracks: Vec<_> = paths.iter().filter_map(|p| self.lib.track(p)).collect();
         let same = |f: &dyn Fn(&realhires::musiclib::Track) -> String| -> Option<String> {
             let first = f(tracks.first()?);
@@ -156,6 +159,20 @@ impl Player {
                 ui.close();
             }
         });
+        if self.connlib.is_connected() {
+            // 2.16: another computer's library in use: liked and put in playlists there
+            if let Some(id) = self.table_playlist.clone() {
+                ui.separator();
+                if ui.button(tr!("Remove from this playlist")).clicked() {
+                    self.state.remove_from_playlist(&id, paths);
+                    self.save_state();
+                    self.forget_chosen_songs();
+                    ui.close();
+                }
+            }
+            self.menu_elsewhere(ui);
+            return;
+        }
         ui.menu_button(tr!("Colour Label"), |ui| {
             for (name, hex) in LABEL_COLORS {
                 if ui.button(i18n::tr(name)).clicked() {

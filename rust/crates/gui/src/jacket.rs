@@ -695,6 +695,17 @@ impl Player {
     /// The right-click menu of a cover (2.5): Cover… (the Cover window), Change Cover…,
     /// Search Cover Online ▸ and, on Now Playing, Go to Album.
     pub(crate) fn cover_menu(&mut self, ui: &mut Ui, path: &str, go_album: bool) {
+        if self.connlib.is_connected() {
+            // 2.16: another computer's library in use: its covers are changed there
+            if let Some(key) = self.lib.album_of(path).map(|a| a.key.clone()).filter(|_| go_album) {
+                if ui.button(tr!("Go to Album")).clicked() {
+                    self.go(Page::Album(key));
+                    ui.close();
+                }
+            }
+            self.menu_elsewhere(ui);
+            return;
+        }
         if ui.button(tr!("Cover…")).clicked() {
             self.open_cover_window(path);
             ui.close();

@@ -3180,3 +3180,23 @@ of level change from 0.5 dB (at most 10), the difference level above −30 dB (a
 from 90, Moderate from 60, Heavy below. Add-ons run only in the song's path and cannot be measured without being heard,
 so the DSP score names them and takes 10 points. Both rows say that nothing is scored while a network player (2.13)
 plays. Released as 2.15.0.
+
+## 2.16 (built on 2026-12-09/10 while 2.15.0 was being released)
+
+### Another computer's library used as this computer's own
+
+Asked on 2026-12-09 after the user tried 2.13.0's shared library between a Windows PC and a Mac: "when user connects,
+it should be where when you click the tabs or anything inside the app (in this case macbook), I should have entrie
+access like I would in the windows pc", "so seamless useage and add button to disconnect". On the card the user chose
+"Only the PC's library": while connected, the Mac's pages, playlists and likes are the PC's own, changes are saved on
+the PC, pairing is needed, and Disconnect brings back the Mac's own library.
+
+Settled while building: the connection goes through the paired remote (2.13 batch 3), which now runs while the library
+is shared even when the player is not controlled; its new requests offer the library by code (never paths) and take
+the changes. Shared: the songs (streamed from the PC's media server as before), likes, dislikes, playlists and the play
+history (plays heard on the Mac are added to the PC's). Not shared, and so changed only on the PC: tags, lyrics,
+covers, files, pins, colour labels and moods (their menu entries say so). The Mac asks every 5 seconds whether the
+library changed. player.json keeps the Mac's own data while connected, and the connection is made again at the next
+start. A bar above the page in every layout names the PC and has Disconnect (Cancel while connecting; Try Again and
+Use This Computer's Library when the PC cannot be reached).
+

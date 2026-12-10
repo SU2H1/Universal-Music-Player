@@ -165,6 +165,9 @@ impl Player {
     /// Delete Song… / Delete Album… (`album`: its title): the question first, its
     /// "Delete the files permanently" checkbox unticked (never remembered).
     pub fn ask_delete(&mut self, paths: &[String], album: Option<&str>) {
+        if self.files_elsewhere() {
+            return; // 2.16: the songs of another computer's library are changed there
+        }
         let tracks = self.deletable(paths);
         if tracks.is_empty() || self.delete_busy() {
             return;
@@ -304,6 +307,9 @@ impl Player {
     /// Remove from Library: the files stay, the songs are hidden from the player until
     /// Settings → Library brings them back. Returns how many songs were hidden.
     pub fn remove_from_library(&mut self, paths: &[String]) -> usize {
+        if self.files_elsewhere() {
+            return 0; // 2.16: the songs of another computer's library are changed there
+        }
         let paths: Vec<String> = paths.iter().filter(|p| self.lib.by_path.contains_key(*p)).cloned().collect();
         if paths.is_empty() {
             return 0;

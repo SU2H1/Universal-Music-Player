@@ -233,6 +233,9 @@ pub struct PlayerState {
     /// 2.13 (item 10, third batch): the players this copy is paired with, to control them;
     /// "remote_links" in player.json
     pub remote_links: Vec<crate::remote::Link>,
+    /// 2.16: the player whose library this one uses (its description address; "" = its own),
+    /// connected again at the next start; "connected_library" in player.json
+    pub connected_library: String,
     /// 2.14 (issue #13 item 7): the presets paired with output devices and kinds of device
     /// (`deviceeq`): key "device:<name>" or "kind:<kind>" -> a choice as `clean_song_eq()`
     /// keeps it; "device_eq" in player.json, written only once one was paired
@@ -301,6 +304,7 @@ impl Default for PlayerState {
             network_places: vec![],
             remote_paired: vec![],
             remote_links: vec![],
+            connected_library: String::new(),
             device_eq: Default::default(),
             eq_own: None,
             eq_paired: String::new(),
@@ -985,6 +989,7 @@ impl PlayerState {
             })
             .put_if("remote_paired", !self.remote_paired.is_empty(), || Value::Array(self.remote_paired.iter().map(|p| p.to_json()).collect()))
             .put_if("remote_links", !self.remote_links.is_empty(), || Value::Array(self.remote_links.iter().map(|l| l.to_json()).collect()))
+            .put_if("connected_library", !self.connected_library.is_empty(), || Value::Str(self.connected_library.clone()))
             .put("dsp", self.dsp.to_json())
             .put("layout", self.layout.cleaned().to_json())
             .put("last_page", crate::layout::clean_last(Some(&Value::Str(self.last_page.clone()))))
@@ -1176,6 +1181,9 @@ impl PlayerState {
                     st.network_places.push(p.to_string());
                 }
             }
+        }
+        if let Some(c) = data.get("connected_library").and_then(Value::as_str).filter(|c| crate::upnp::is_local_url(c)) {
+            st.connected_library = c.to_string();
         }
         if let Some(Value::Array(list)) = data.get("remote_paired") {
             for p in list.iter().filter_map(crate::remote::Paired::from_json) {

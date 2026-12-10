@@ -575,6 +575,9 @@ impl Player {
         };
         ui.label(RichText::new(&shown_title).font(look::title(28.0)).color(pal.text));
         ui.add_space(6.0);
+        if id == "0" {
+            self.shared_library_use(ui, pal, location); // 2.16
+        }
         match listing {
             None => {
                 ui.label(RichText::new(tr!("Loading…")).color(pal.secondary));

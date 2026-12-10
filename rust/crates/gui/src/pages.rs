@@ -732,6 +732,9 @@ impl Player {
             self.queue_songs(&paths, false);
             ui.close();
         }
+        if self.menu_elsewhere(ui) {
+            return; // 2.16
+        }
         ui.separator();
         if ui.add_enabled(self.edit_info.is_none(), egui::Button::new(tr!("Album Properties…"))).clicked() {
             let a = self.lib.albums[album].clone();
@@ -991,7 +994,7 @@ impl Player {
             self.queue_songs(&[path.to_string()], false);
             ui.close();
         }
-        if realhires::upnp::is_network_path(path) {
+        if self.foreign(path) {
             // 2.13 (item 10): a song of another computer is played here, never changed
             ui.separator();
             ui.label(RichText::new(tr!("A song of another computer: it plays here, and is changed only there.")).weak());
@@ -1024,10 +1027,15 @@ impl Player {
                 ui.close();
             }
         });
-        self.pin_entry(ui, "song", path); // 2.10
-        self.label_menu(ui, "song", path); // 2.3
-        self.mood_menu(ui, &[path.to_string()]); // 2.6 (1am): Add to Mood, Remove from this mood
-        self.addon_menu(ui, &[path.to_string()]); // 2.7 (item 6): the add-ons' commands
+        // 2.16: a song of another computer's library in use is liked and put in playlists
+        // there; its pins, labels, moods and files stay that computer's
+        let elsewhere = self.connlib.is_connected();
+        if !elsewhere {
+            self.pin_entry(ui, "song", path); // 2.10
+            self.label_menu(ui, "song", path); // 2.3
+            self.mood_menu(ui, &[path.to_string()]); // 2.6 (1am): Add to Mood, Remove from this mood
+            self.addon_menu(ui, &[path.to_string()]); // 2.7 (item 6): the add-ons' commands
+        }
         if let Some(id) = self.table_playlist.clone() {
             ui.separator();
             if ui.button(tr!("Remove from this playlist")).clicked() {
@@ -1053,6 +1061,9 @@ impl Player {
                 self.go(Page::Album(key));
                 ui.close();
             }
+        }
+        if self.menu_elsewhere(ui) {
+            return;
         }
         // 2.6 (1e): Get lyrics…, Paste Lyrics…, Edit Lyrics…, Acquire Metadata…, Change Cover…,
         // Search Cover Online, Tag Tools… and Show in folder are in the tabs of Properties…
@@ -1764,6 +1775,9 @@ impl Player {
                 self.shuffle_list(list, name);
             }
             ui.close();
+        }
+        if self.menu_elsewhere(ui) {
+            return; // 2.16
         }
         // 2.6 (1o): artists and album artists are renamed too, and all but years merged
         if matches!(kind, "genres" | "composers" | "years" | "artists" | "album_artists") {
