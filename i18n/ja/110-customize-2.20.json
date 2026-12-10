@@ -1,0 +1,10 @@
+{
+  "strings": {
+    "Customize": "カスタマイズ",
+    "The main colours and where the panels are; the font and the text size are above. A colour changed here changes your own theme in use, or makes one from the theme in use, called “My colours”; the panels' places are kept in the layout.": "主な色とパネルの位置です。フォントと文字の大きさは上にあります。ここで色を変えると、使用中の自作テーマが変わります。使用中のテーマが自作でない場合は、それをもとに「My colours」というテーマを作ります。パネルの位置はレイアウトに保存されます。",
+    "Sidebar width": "サイドバーの幅",
+    "Page": "ページ",
+    "Text size (%)": "文字の大きさ（%）",
+    "How large the app's text is, in percent of the normal size (100). The buttons, rows and windows around it grow or shrink with it, so nothing is cut off.": "アプリの文字の大きさを、標準の大きさ（100）に対するパーセントで指定します。周りのボタン、行、ウィンドウも一緒に大きく、または小さくなるので、表示が切れることはありません。"
+  }
+}

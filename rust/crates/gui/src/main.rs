@@ -124,6 +124,8 @@ mod rgscan218;
 #[cfg(test)]
 mod convert219;
 #[cfg(test)]
+mod customize220;
+#[cfg(test)]
 mod jobs26;
 mod style;
 #[cfg(test)]
@@ -138,6 +140,7 @@ mod deviceeq;
 mod scores;
 mod tabs;
 mod convertwin;
+mod customize;
 mod rgscanwin;
 mod tagtools;
 mod taskbar;

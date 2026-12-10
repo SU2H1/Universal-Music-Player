@@ -2721,6 +2721,7 @@ impl Player {
                             ui.label(RichText::new(tr!("Font in use: {font}.", font = self.font_used)).color(pal.secondary));
                         }
                         self.layout_settings_ui(ui, pal); // 2.5: Settings → Appearance → Layout
+                        self.customize_ui(ui, pal); // 2.20 (item 17): colours and panels in one place
                         ui.add_space(14.0);
                         ui.label(RichText::new(tr!("Themes")).font(look::title(15.0)).color(pal.text));
                         ui.add_space(4.0);
