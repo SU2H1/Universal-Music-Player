@@ -1,10 +1,12 @@
 //! Updates (2.8, issue #13 item 15; Rust app only).
 //!
 //! At each start (Settings → Updates → "Check for updates when the app starts", on by default)
-//! and whenever the user presses Check for Updates…, the player asks GitHub for the latest
-//! release of its repository: one GET in a background thread, nothing about the user or the music
-//! sent, a User-Agent that names the app, and GitHub's Retry-After and rate limit honoured.  A
-//! newer release is offered with its "What's new" section; nothing is installed by itself.
+//! and whenever the user presses Check for Updates…, the player asks GitHub for the releases
+//! of its repository: one GET in a background thread, nothing about the user or the music
+//! sent, a User-Agent that names the app, and GitHub's Retry-After and rate limit honoured.
+//! Every newer release is offered with its "What's new" section (2.25: all the versions that
+//! were missed, issue #13 item 29, and the user picks the one to update to); nothing is
+//! installed by itself.
 //!
 //! Update now downloads the package for this computer (`package_name()`), checks its size and
 //! SHA-256 against what GitHub lists for the file (the `digest` GitHub computes for every release
@@ -28,8 +30,10 @@ use std::time::{Duration, Instant};
 use crate::json::{self, Obj, Value};
 use crate::lyrics::{Transport, TransportError};
 
-/// The latest release of this repository (GitHub's REST API).
-pub const RELEASES_URL: &str = "https://api.github.com/repos/SU2H1/Universal-Music-Player/releases/latest";
+/// The releases of this repository, newest first (GitHub's REST API; 2.25: the list instead
+/// of only the latest, so every missed version can be offered; the 50 newest reach back
+/// further than 2.8.0, the first version that could update itself).
+pub const RELEASES_URL: &str = "https://api.github.com/repos/SU2H1/Universal-Music-Player/releases?per_page=50";
 /// Another address to ask instead (the tests' fake server).
 pub const URL_ENV: &str = "REALHIRES_UPDATE_URL";
 /// The copy to update instead of the running one (a folder, or a macOS `.app`): for the tests.
@@ -37,7 +41,8 @@ pub const TARGET_ENV: &str = "REALHIRES_UPDATE_TARGET";
 /// The helper's argument, followed by the plan's path.
 pub const APPLY_ARG: &str = "--apply-update";
 pub const TIMEOUT_S: f64 = 30.0;
-pub const MAX_RELEASE_BYTES: u64 = 4 << 20;
+/// GitHub's list of 50 releases, with their notes and files, is about 1.5 MB.
+pub const MAX_RELEASE_BYTES: u64 = 8 << 20;
 pub const MAX_PACKAGE_BYTES: u64 = 1 << 30;
 /// The skipped version, next to player.json.
 pub const STATE_FILE: &str = "updates.json";
@@ -109,7 +114,7 @@ pub struct Asset {
     pub sha256: Option<String>,
 }
 
-/// The latest release, as far as the app needs it.
+/// A release, as far as the app needs it.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Release {
     /// without the tag's "v"
@@ -155,10 +160,55 @@ fn is_https(s: &str) -> bool {
     s.len() > 8 && s[..8].eq_ignore_ascii_case("https://")
 }
 
-/// Reads GitHub's answer for a release (Err: `NOT_A_RELEASE`).
+/// Reads GitHub's answer for one release (Err: `NOT_A_RELEASE`).
 pub fn parse_release(text: &str) -> Result<Release, String> {
+    let v = json::parse(text).map_err(|_| NOT_A_RELEASE.to_string())?;
+    release_from(&v)
+}
+
+/// Reads GitHub's list of releases (or one release, as `/releases/latest` answers), newest
+/// version first; drafts, pre-releases and entries that are not a release are left out
+/// (Err: `NOT_A_RELEASE` when the answer is neither).
+pub fn parse_releases(text: &str) -> Result<Vec<Release>, String> {
+    let v = json::parse(text).map_err(|_| NOT_A_RELEASE.to_string())?;
+    let mut out: Vec<Release> = match v.as_array() {
+        Some(list) => list
+            .iter()
+            .filter(|r| !matches!(r.get("draft"), Some(Value::Bool(true))) && !matches!(r.get("prerelease"), Some(Value::Bool(true))))
+            .filter_map(|r| release_from(r).ok())
+            .collect(),
+        None => vec![release_from(&v)?],
+    };
+    out.sort_by(|a, b| {
+        if crate::addonindex::newer(&a.version, &b.version) {
+            std::cmp::Ordering::Less
+        } else if crate::addonindex::newer(&b.version, &a.version) {
+            std::cmp::Ordering::Greater
+        } else {
+            std::cmp::Ordering::Equal
+        }
+    });
+    out.dedup_by(|a, b| a.version == b.version);
+    Ok(out)
+}
+
+/// The releases newer than the running version, newest first (`releases` as
+/// `parse_releases()` gives them).
+pub fn missed(releases: &[Release]) -> Vec<Release> {
+    releases.iter().filter(|r| r.is_newer()).cloned().collect()
+}
+
+/// What updating to `version` brings: that release and every missed one before it, newest
+/// first (`missed` newest first; empty when `version` is not among them).
+pub fn brought_by<'a>(missed: &'a [Release], version: &str) -> &'a [Release] {
+    match missed.iter().position(|r| r.version == version) {
+        Some(i) => &missed[i..],
+        None => &[],
+    }
+}
+
+fn release_from(v: &Value) -> Result<Release, String> {
     let bad = || NOT_A_RELEASE.to_string();
-    let v = json::parse(text).map_err(|_| bad())?;
     let tag = v.get("tag_name").and_then(Value::as_str).ok_or_else(bad)?;
     let version = tag.trim().trim_start_matches(['v', 'V']).to_string();
     if !is_version(&version) {
@@ -235,8 +285,8 @@ fn transport_reason(e: &TransportError) -> String {
     }
 }
 
-/// Asks for the latest release (one GET).
-pub fn check(transport: &mut Transport) -> Result<Release, CheckError> {
+/// Asks for the releases (one GET): newest first, at least one.
+pub fn check(transport: &mut Transport) -> Result<Vec<Release>, CheckError> {
     let ua = crate::lyrics::user_agent();
     let headers = [("User-Agent", ua.as_str()), ("Accept", "application/vnd.github+json"), ("X-GitHub-Api-Version", "2022-11-28")];
     let (status, hdrs, body) =
@@ -247,7 +297,11 @@ pub fn check(transport: &mut Transport) -> Result<Release, CheckError> {
                 return Err(CheckError::Failed(NOT_A_RELEASE.into()));
             }
             let text = String::from_utf8(body).map_err(|_| CheckError::Failed(NOT_A_RELEASE.into()))?;
-            parse_release(&text).map_err(CheckError::Failed)
+            let releases = parse_releases(&text).map_err(CheckError::Failed)?;
+            if releases.is_empty() {
+                return Err(CheckError::Failed(NO_RELEASE.into()));
+            }
+            Ok(releases)
         }
         404 => Err(CheckError::Failed(NO_RELEASE.into())),
         403 | 429 => {
@@ -825,7 +879,7 @@ mod tests {
             });
             t
         };
-        assert_eq!(check(&mut answer(200, vec![], ANSWER)).unwrap().version, "2.9.0");
+        assert_eq!(check(&mut answer(200, vec![], ANSWER)).unwrap()[0].version, "2.9.0");
         {
             let s = seen.lock().unwrap();
             assert_eq!(s.len(), 1);
@@ -842,8 +896,42 @@ mod tests {
         assert_eq!(check(&mut answer(404, vec![], "")), Err(CheckError::Failed(NO_RELEASE.into())));
         assert_eq!(check(&mut answer(500, vec![], "")), Err(CheckError::Failed(http_status(500))));
         assert_eq!(check(&mut answer(200, vec![], "<html>")), Err(CheckError::Failed(NOT_A_RELEASE.into())));
+        assert_eq!(check(&mut answer(200, vec![], "[]")), Err(CheckError::Failed(NO_RELEASE.into())));
         let mut failing: Transport = Box::new(|_, _, _| Err(TransportError::Network("no answer in time".into())));
         assert_eq!(check(&mut failing), Err(CheckError::Failed("no answer in time".into())));
+    }
+
+    /// GitHub's list (2.25, item 29): every missed version, newest first, and what updating
+    /// to one of them brings.
+    #[test]
+    fn the_list_gives_every_missed_version_newest_first() {
+        let one = |tag: &str, extra: &str| {
+            format!(r###"{{"tag_name": "{tag}", "body": "## What's new in {}\n\nSomething.", "assets": []{extra}}}"###, tag.trim_start_matches('v'))
+        };
+        let list = format!(
+            "[{}, {}, {}, {}, {}, {}, {}]",
+            one("v998.1.0", ""),
+            one("v999.0.0", ""),
+            one("v999.1.0-beta", r#", "prerelease": true"#),
+            one("v1000.0.0", r#", "draft": true"#),
+            one("v998.0.10", ""),
+            one("v0.1.0", ""),
+            r#"{"tag_name": "nightly"}"#,
+        );
+        let all = parse_releases(&list).unwrap();
+        let versions: Vec<&str> = all.iter().map(|r| r.version.as_str()).collect();
+        assert_eq!(versions, ["999.0.0", "998.1.0", "998.0.10", "0.1.0"], "by version, drafts and pre-releases left out");
+        assert_eq!(all[1].whats_new, "Something.");
+        let missed = missed(&all);
+        assert_eq!(missed.iter().map(|r| r.version.as_str()).collect::<Vec<_>>(), ["999.0.0", "998.1.0", "998.0.10"]);
+        let to = |v: &str| brought_by(&missed, v).iter().map(|r| r.version.clone()).collect::<Vec<_>>();
+        assert_eq!(to("999.0.0"), ["999.0.0", "998.1.0", "998.0.10"]);
+        assert_eq!(to("998.1.0"), ["998.1.0", "998.0.10"]);
+        assert!(to("0.1.0").is_empty(), "not a missed version");
+        // /releases/latest's answer (one release) still reads
+        assert_eq!(parse_releases(ANSWER).unwrap().len(), 1);
+        assert_eq!(parse_releases("[]").unwrap(), vec![]);
+        assert_eq!(parse_releases("<html>"), Err(NOT_A_RELEASE.to_string()));
     }
 
     fn fake_package(root: &Path, version: &str, kind: Kind) -> PathBuf {

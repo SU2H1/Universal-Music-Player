@@ -1,6 +1,8 @@
-## What's new in 2.24.0
+## What's new in 2.25.0
 
-**Profiles.** Everyone who uses the computer can now have a profile of their own over the same library, as on a streaming service. Turn them on in **Settings → Profiles**: what you have now becomes your profile, and **Add Profile…** makes one for someone else. Each profile keeps its own likes, playlists, play history and Your Stats, For You, yearly recaps, layout, equalizer, listening services, theme and language; the songs and the other settings are shared. While profiles are on, **Who's Listening?** asks at every start, and **Switch Profile…** asks again at any time. Turn profiles off to go back to how the app was; the other profiles are kept.
+**Choose the version to update to.** When several versions have come out since yours, the bottom of the sidebar now says how many ("3 updates are out"), and the Updates window lists every version you missed, the newest chosen at first. Choose one, and the window shows what is new in it and in each missed version before it; **Update to X** installs that version, and **Skip these versions** skips them all until a newer one comes out. With only one new version, nothing changes.
+
+**Japanese text sits on the line.** Kanji and kana are no longer drawn a little higher than the letters and numbers beside them (as in the yearly recap's lists, where "雲と幽霊" floated above its "1."). The fix covers the whole app, in both languages.
 
 ## Download
 

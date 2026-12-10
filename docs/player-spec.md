@@ -3383,3 +3383,26 @@ another profile starts the player again for it, as quitting and starting the app
 last song waits where it was, the Quality Check page starts empty); it waits while songs are being written (renaming,
 deleting, converting, writing ReplayGain tags). Turning profiles off goes back to the first profile and keeps the others.
 Released as 2.24.0.
+
+## 2.25 (built on 2026-12-10)
+
+### Every missed version on the update page (issue #13 item 29)
+
+The user asked (2026-12-10): when the app is old and several updates came out, the update page showed only the newest; it
+should show which updates were missed, and the user should choose the version to update to. The check now reads GitHub's
+list of releases (the 50 newest, which reach back past 2.8.0, the first version that could update itself; drafts and
+pre-releases left out) instead of only the latest. With one newer version nothing changes. With several, the notice at
+the foot of the sidebar says "3 updates are out", and the Updates window lists every missed version, newest first and
+chosen at first ("2.27.0 (newest)"); under the list, What's new shows each version the choice brings (the chosen one and
+every missed one before it, each under "Version X"). **Update to X** installs the chosen version as Update now did, and
+**Skip these versions** skips up to the newest, so the start says nothing until a newer one comes out. Settled while
+building: a version older than the running one is never offered (no downgrades), and Release page opens the chosen
+version's page.
+
+### Japanese text on the same line as Latin text (the user's report of 2026-12-10)
+
+The user's yearly recap showed "1. 雲と幽霊 · ヨルシカ" with the kanji slightly above the "1.". The cause was egui's way of
+mixing fonts: a character from a fallback font (the Japanese font comes after Inter or SF Pro) was centred on the line by
+the two fonts' line heights instead of sitting on the first font's baseline, so a Japanese font with a taller line drew
+higher. Every family now gets the Japanese font moved onto its own baseline, which fixes the whole app (the recap's
+picture is a picture of the window). Released as 2.25.0 together with the item above, as the user asked.

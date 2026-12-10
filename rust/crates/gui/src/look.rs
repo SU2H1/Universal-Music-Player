@@ -268,9 +268,21 @@ fn font_pair(families: &[String]) -> (FontData, FontData, String) {
     if let Some(p) = sf_pro() {
         return p;
     }
-    let r = FontData::from_static(INTER).tweak(tweak(400.0, Some(14.0)));
-    let b = FontData::from_static(INTER).tweak(tweak(700.0, Some(32.0)));
-    (r, b, "Inter".into())
+    (inter_regular(), inter_bold(), "Inter".into())
+}
+
+/// The bundled Inter, as text and as headings.
+pub fn inter_regular() -> FontData {
+    FontData::from_static(INTER).tweak(tweak(400.0, Some(14.0)))
+}
+
+pub fn inter_bold() -> FontData {
+    FontData::from_static(INTER).tweak(tweak(700.0, Some(32.0)))
+}
+
+#[cfg(test)]
+pub fn inter_bytes() -> &'static [u8] {
+    INTER
 }
 
 /// Families with Japanese kana and kanji, tried in this order: macOS,
@@ -332,6 +344,37 @@ fn find_japanese_fonts() -> Option<(FontData, FontData, String)> {
     None
 }
 
+/// A font's ascent and line height (ascent − descent + line gap) in ems, read as epaint
+/// reads them: skrifa's metrics at the font's default location (the OS/2 typographic
+/// metrics when the font asks for them, else hhea), times the tweak's scale.
+fn em_metrics(data: &FontData) -> Option<(f32, f32)> {
+    use skrifa::MetadataProvider;
+    let font = skrifa::FontRef::from_index(data.bytes(), data.index).ok()?;
+    let m = font.metrics(skrifa::instance::Size::unscaled(), skrifa::instance::LocationRef::default());
+    let em = m.units_per_em as f32 / data.tweak.scale;
+    (em > 0.0).then(|| (m.ascent / em, (m.ascent - m.descent + m.leading) / em))
+}
+
+/// How far (in ems of its size) to move a fallback font down so that its baseline is the
+/// main font's. epaint puts a glyph of a fallback font at that font's own ascent, plus half
+/// the difference between the two fonts' line heights (it centres the fonts on each other),
+/// so a font whose line height is spread differently drew higher or lower than the text
+/// around it: Japanese fonts, with more room above and below their letters than Inter or SF
+/// Pro, drew kanji above the Latin text on the same line (the user's yearly recap, 2.25.0).
+pub fn baseline_shift(main: &FontData, fallback: &FontData) -> f32 {
+    let (Some((main_ascent, main_height)), Some((ascent, height))) = (em_metrics(main), em_metrics(fallback)) else {
+        return 0.0;
+    };
+    (main_ascent - ascent - 0.5 * (main_height - height)) / fallback.tweak.scale.max(0.01)
+}
+
+/// `fallback` with its baseline on `main`'s (its tweak, variation axes included, kept).
+pub fn on_baseline_of(main: &FontData, fallback: FontData) -> FontData {
+    let mut tweak = fallback.tweak.clone();
+    tweak.y_offset_factor += baseline_shift(main, &fallback);
+    fallback.tweak(tweak)
+}
+
 /// egui's Noto Emoji (the flame of the listening streaks, 2.21) and its emoji icon font,
 /// which the app leaves out.
 const EMOJI: &str = "NotoEmoji-Regular";
@@ -355,14 +398,22 @@ pub fn install_fonts(ctx: &egui::Context, families: &[String]) -> String {
     let mut heading = vec![BOLD.to_string()];
     heading.extend(fallbacks);
     defs.families.insert(bold(), heading);
-    // Japanese after everything else, so Latin text keeps its fonts
+    // Japanese after everything else, so Latin text keeps its fonts; each family gets its
+    // own copy, set on the baseline of the family's first font (2.25.0)
     if let Some((ja_regular, ja_bold, _)) = japanese_fonts() {
-        defs.font_data.insert("rhr-ja".into(), Arc::new(ja_regular));
-        defs.font_data.insert("rhr-ja-bold".into(), Arc::new(ja_bold));
-        for fam in [FontFamily::Proportional, FontFamily::Monospace] {
-            defs.families.entry(fam).or_default().push("rhr-ja".into());
+        for (fam, ja, name) in [
+            (FontFamily::Proportional, &ja_regular, "rhr-ja"),
+            (FontFamily::Monospace, &ja_regular, "rhr-ja-mono"),
+            (bold(), &ja_bold, "rhr-ja-bold"),
+        ] {
+            let main = defs.families.get(&fam).and_then(|f| f.first()).and_then(|n| defs.font_data.get(n)).cloned();
+            let data = match main {
+                Some(main) => on_baseline_of(&main, ja.clone()),
+                None => ja.clone(),
+            };
+            defs.font_data.insert(name.into(), Arc::new(data));
+            defs.families.entry(fam).or_default().push(name.into());
         }
-        defs.families.entry(bold()).or_default().push("rhr-ja-bold".into());
     }
     if defs.font_data.contains_key(EMOJI) {
         for fam in [FontFamily::Proportional, FontFamily::Monospace, bold()] {

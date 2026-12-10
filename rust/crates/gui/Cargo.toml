@@ -27,6 +27,9 @@ cpal = "0.18.2"
 chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
 # the installed font families, for Settings → Appearance (already used by eframe's system fonts)
 fontique = { version = "0.11.1", default-features = false, features = ["system", "fontconfig-dlopen"] }
+# 2.25.0: the vertical metrics of the fonts, so Japanese text sits on the baseline of the Latin text
+# around it (already used by egui's epaint, the same version)
+skrifa = { version = "0.44", default-features = false, features = ["std"] }
 image = { version = "0.25", default-features = false, features = ["png"] }
 # 2.3: Search Cover Online and the Properties window's Search buttons open the browser (as egui's own
 # links do), and the window watches the system clipboard; both crates are already used by eframe/egui-winit
