@@ -332,11 +332,22 @@ fn find_japanese_fonts() -> Option<(FontData, FontData, String)> {
     None
 }
 
+/// egui's Noto Emoji (the flame of the listening streaks, 2.21) and its emoji icon font,
+/// which the app leaves out.
+const EMOJI: &str = "NotoEmoji-Regular";
+const EMOJI_ICONS: &str = "emoji-icon-font";
+
 /// Install the fonts and text sizes: the first installed of `families` (the font chosen in
 /// Settings, else the theme's, `themes::fonts_for()`); returns the family actually used.
 pub fn install_fonts(ctx: &egui::Context, families: &[String]) -> String {
     let (regular, bold_data, used) = font_pair(families);
     let mut defs = FontDefinitions::default();
+    // 2.21: egui's emoji fonts out of the fallbacks; Noto Emoji (the streaks' flame) comes
+    // back after every other font below, so text that showed before keeps its font
+    defs.font_data.remove(EMOJI_ICONS);
+    for fonts in defs.families.values_mut() {
+        fonts.retain(|f| f != EMOJI && f != EMOJI_ICONS);
+    }
     defs.font_data.insert("rhr-regular".into(), Arc::new(regular));
     defs.font_data.insert(BOLD.into(), Arc::new(bold_data));
     let fallbacks = defs.families.get(&FontFamily::Proportional).cloned().unwrap_or_default();
@@ -352,6 +363,11 @@ pub fn install_fonts(ctx: &egui::Context, families: &[String]) -> String {
             defs.families.entry(fam).or_default().push("rhr-ja".into());
         }
         defs.families.entry(bold()).or_default().push("rhr-ja-bold".into());
+    }
+    if defs.font_data.contains_key(EMOJI) {
+        for fam in [FontFamily::Proportional, FontFamily::Monospace, bold()] {
+            defs.families.entry(fam).or_default().push(EMOJI.into());
+        }
     }
     ctx.set_fonts(defs);
     ctx.all_styles_mut(|style| {

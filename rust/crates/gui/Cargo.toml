@@ -16,7 +16,9 @@ realhires-core = { path = "../core" }
 eframe = { version = "0.37", default-features = false, features = ["accesskit", "clipboard", "default_fonts", "links", "system_fonts", "wayland", "x11", "glow"] }
 # only to switch on winit's default features (dlopen for Wayland), which eframe's glow setup leaves off
 winit = "0.30.13"
-egui = "0.37"
+# 2.21: Noto Emoji (SIL OFL 1.1) for the listening streaks' flame; `look::install_fonts()` puts it
+# after every other font, so no other text changes font
+egui = { version = "0.37", features = ["monochrome_emoji_fonts"] }
 egui_extras = "0.37"
 rfd = "0.18"
 # audio output for the player (2.0): WASAPI, CoreAudio, ALSA

@@ -1,0 +1,8 @@
+{
+  "strings": {
+    "Played on {n} days in a row": "{n}日連続で再生",
+    "A day of a listening streak": "連続して聴いた日",
+    "Show listening streaks": "連続して聴いた日数を表示",
+    "A flame at the top right of the songs, albums and artists you have played on 3 or more days in a row, up to today or yesterday, and on the days of your listening streaks in Your Stats' calendar. Off hides them everywhere.": "今日または昨日まで3日以上連続で再生した曲、アルバム、アーティストの右上と、「あなたの統計」のカレンダーで連続して聴いた日に、炎のマークを表示します。オフにすると、どこにも表示されません。"
+  }
+}

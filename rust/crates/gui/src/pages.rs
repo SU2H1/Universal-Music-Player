@@ -658,6 +658,14 @@ impl Player {
             ui.painter().circle_filled(play.center(), 16.0, pal.accent);
             icons::paint(ui.painter(), play.shrink(7.0), Icon::Play, Color32::WHITE);
         }
+        // 2.21 (item 19): played on 3 or more days in a row, a flame at the top right
+        if !is_sel {
+            let streak = self.album_streak(album);
+            if streak > 0 {
+                let r = crate::streaks::paint_cover_flame(ui.painter(), crect, false);
+                crate::streaks::flame_tip(ui, r, ("album", &key), streak);
+            }
+        }
         let g = elided(ui, tr_name(&title), look::title(13.0), pal.text, size);
         ui.painter().galley(pos2(rect.left(), crect.bottom() + 6.0), g, pal.text);
         let g = elided(ui, tr_name(&artist), look::text(12.0), pal.secondary, size);
@@ -888,6 +896,12 @@ impl Player {
             let tex = self.covers.get(&a.key, &self.lib.album_paths[idx]);
             cover(ui.painter(), crect, tex.as_ref(), &a.title, 10);
             self.album_cover_rect = Some(crect);
+            // 2.21 (item 19): the album's listening streak on its jacket
+            let streak = self.album_streak(idx);
+            if streak > 0 {
+                let r = crate::streaks::paint_cover_flame(ui.painter(), crect, false);
+                crate::streaks::flame_tip(ui, r, ("album-page", &a.key), streak);
+            }
             if let Some(first) = paths.iter().find(|p| std::path::Path::new(p).is_file()).cloned() {
                 if cresp.hovered() {
                     ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
@@ -1397,6 +1411,8 @@ impl Player {
                 let zebra = i % 2 == 1;
                 let i = i - nf;
                 let path = &list[i];
+                let streak = self.song_streak(path); // 2.21 (item 19): a flame after the title
+                let mut flame: Option<Rect> = None;
                 let Some(t) = self.lib.track(path) else {
                     // a playlist song whose file is gone
                     let (rect, resp) = ui.allocate_exact_size(vec2(w, rh), Sense::click());
@@ -1466,10 +1482,16 @@ impl Player {
                         left += side + 8.0;
                         room -= side + 8.0;
                     }
+                    if first && streak > 0 {
+                        room -= crate::streaks::ROW_FLAME;
+                    }
                     let g = elided(ui, &v, font.clone(), color, room.max(10.0));
                     let x = if col.info().3 { rect.left() + xs[k] + ws[k] - 6.0 - g.size().x } else { left };
                     let (gw, gh, gy) = (g.size().x, g.size().y, rect.center().y - g.size().y / 2.0);
                     p.galley(pos2(x, gy), g, color);
+                    if first && streak > 0 {
+                        flame = Some(crate::streaks::paint_row_flame(&p, x + gw + 3.0, rect.center().y));
+                    }
                     if resp.hovered() && matches!(col, SongCol::Genre | SongCol::Artist | SongCol::Album) {
                         // 2.6 (1d): each genre of the cell a link; 2.9.1: each artist of the
                         // Artist cell and the Album cell too (worked out under the pointer only)
@@ -1491,6 +1513,9 @@ impl Player {
                         // the Quality cell's tooltip: the resolution ("24-bit/96 kHz", "MP3 · 320 kbps · 44.1 kHz")
                         resp = resp.on_hover_text_at_pointer(tr_text(&musiclib::quality_detail(t)));
                     }
+                }
+                if flame.is_some_and(|r| ui.rect_contains_pointer(r.expand(2.0))) {
+                    resp = resp.on_hover_text_at_pointer(crate::streaks::tip(streak));
                 }
                 for &m in &mcols {
                     // 2.4: the BPM and Mood cells' tooltip: everything the analysis found, as an estimate
@@ -1696,6 +1721,14 @@ impl Player {
             icons::paint(ui.painter(), Rect::from_center_size(c, vec2(16.0, 16.0)), Icon::Check, Color32::WHITE);
         } else if resp.hovered() && !drag.busy {
             ui.painter().rect_filled(crect, CornerRadius::same(radius), Color32::from_black_alpha(30));
+        }
+        // 2.21 (item 19): an artist played on 3 or more days in a row, a flame at the top right
+        if !is_sel && !folder {
+            let streak = self.group_streak(kind, i);
+            if streak > 0 {
+                let r = crate::streaks::paint_cover_flame(ui.painter(), crect, round);
+                crate::streaks::flame_tip(ui, r, (kind, &name), streak);
+            }
         }
         // 2.9 (item 11): a genre with no exact match on the genre map gets a warning sign at
         // the top right (left of the selection's check), which explains itself on hover;
@@ -2244,6 +2277,14 @@ impl Player {
                 return true;
             }
             crate::jacket::Action::Nothing => {}
+        }
+        // 2.21 (item 19): the playing song's listening streak, at the top right of its cover
+        if self.jacket.shows == "cover" && self.jacket.painted == Some(crect) {
+            let streak = self.song_streak(path);
+            if streak > 0 {
+                let r = crate::streaks::paint_cover_flame(ui.painter(), crect, false);
+                crate::streaks::flame_tip(ui, r, ("now-playing", path), streak);
+            }
         }
         // the title, centred under the cover, and Watch Music Video right beside it (2.6, 1q); a
         // long title moves left so that the two stay within the block's width

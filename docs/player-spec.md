@@ -3288,3 +3288,22 @@ colours 2", … when the name is taken) is made, chosen and changed, so the orig
 below can still set every other colour. The panels' places are kept in the layout (player.json), so theme and layout
 files keep their deeper customisation. The section is on the Settings page, which every theme and layout reaches.
 Released as 2.20.0.
+
+## 2.21 (built on 2026-12-10 while 2.19.0 was being checked)
+
+### Listening streaks (issue #13 item 19)
+
+Item 19: a small flame emoji at the top right of list rows, cover art, album jackets and artist tiles, with the streak
+days marked on a calendar; a setting hides the streak markers everywhere. Built during downtime under the user's
+standing rule; nothing beyond the item was added.
+
+Settled while building: a song, an album or an artist has a streak when it was played on **3 or more days in a row**, the
+last of them today or yesterday (today may still come), counting only plays that count as plays (30 seconds, or half of a
+shorter song) on the computer's calendar; an album's or artist's days are the days any of its songs was played. The
+flame 🔥 (Noto Emoji's, in orange, the same on every system) sits right after a song's title at the top of its row in
+every song list, at the top right of an album's cover, an artist's or album artist's tile (on the edge of a round tile
+in the Skin Head layout) and Now Playing's cover for the playing song, and the number of days shows on hover ("Played on
+5 days in a row"). Genres, years and composers get none, as the item names artists only. Your Stats' calendar marks
+every day of a listening streak (3 or more days in a row with music, past streaks too) with a small flame at the top
+right of the day, counting the days with music as its "Longest streak" card does. **Settings → Appearance → Show
+listening streaks** (on by default) hides every flame. Released as 2.21.0.
