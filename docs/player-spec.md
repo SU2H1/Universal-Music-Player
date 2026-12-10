@@ -3406,3 +3406,22 @@ mixing fonts: a character from a fallback font (the Japanese font comes after In
 the two fonts' line heights instead of sitting on the first font's baseline, so a Japanese font with a taller line drew
 higher. Every family now gets the Japanese font moved onto its own baseline, which fixes the whole app (the recap's
 picture is a picture of the window). Released as 2.25.0 together with the item above, as the user asked.
+
+## 2.26 (built on 2026-12-10)
+
+### CD ripping (issue #13 item 3)
+
+The user asked (2026-12-10, "You can just start working on the CD related stuff") to start on the CD items: ripping
+first, then burning (item 3b). **Rip an Audio CD…** on Settings → Library opens the Rip Audio CD window: the computer's
+CD and DVD drives (Look Again), Read Disc, the disc's tracks and length, its names from MusicBrainz by its disc id (a
+choice of releases, or "None of these (type the names)"), the album's fields and each track's title and artist (all
+editable), a tick for each track, Format (the converter's formats; FLAC first), Destination (the first library folder, or
+one chosen and remembered), the drive's read offset (from AccurateRip's list of drives, or the user's own, remembered per
+drive), the cover from the Cover Art Archive, and Rip, Stop and Show Folder. Each track is read with the read offset,
+read again on errors (unreadable sectors become silence and are counted), encoded with the chosen format, tagged, and
+checked against AccurateRip (v1 and v2 checksums): "Accurate (n)", "Not accurate" or "Ripped; not in AccurateRip".
+Files go to `Album artist/Album/01 Title.ext` ("1-01" on a set). Settled while building: only the disc's ids go to
+MusicBrainz and AccurateRip; DriveOffsets.bin is kept for 30 days; a disc swapped after reading is refused; the ripper is
+off while another computer's library is in use; the rip folder and read offsets are shared by every profile; macOS reads
+the tracks through the `.aiff` files the system shows on the disc's volume. Nothing could be tested with a real drive
+(none here or in CI): a simulated disc and fake servers stand in for them.

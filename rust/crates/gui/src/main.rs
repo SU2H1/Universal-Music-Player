@@ -149,11 +149,14 @@ mod convertwin;
 mod customize;
 mod streaks;
 mod recapwin;
+mod ripwin;
 mod profilewin;
 #[cfg(test)]
 mod profiles224;
 #[cfg(test)]
 mod baseline225;
+#[cfg(test)]
+mod rip226;
 mod rgscanwin;
 mod tagtools;
 mod taskbar;

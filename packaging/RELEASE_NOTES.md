@@ -1,8 +1,6 @@
-## What's new in 2.25.0
+## What's new in 2.26.0
 
-**Choose the version to update to.** When several versions have come out since yours, the bottom of the sidebar now says how many ("3 updates are out"), and the Updates window lists every version you missed, the newest chosen at first. Choose one, and the window shows what is new in it and in each missed version before it; **Update to X** installs that version, and **Skip these versions** skips them all until a newer one comes out. With only one new version, nothing changes.
-
-**Japanese text sits on the line.** Kanji and kana are no longer drawn a little higher than the letters and numbers beside them (as in the yearly recap's lists, where "雲と幽霊" floated above its "1."). The fix covers the whole app, in both languages.
+**Rip audio CDs.** **Settings → Library → Rip an Audio CD…** copies a CD's tracks into your library in the format you choose (FLAC by default, or any format of Convert, your own encoders included), named and tagged from MusicBrainz, with the cover from the Cover Art Archive if you like. You can change every name before ripping and leave out tracks. Each track is checked against AccurateRip, the database of other people's rips of the same CD: **Accurate (n)** means n other rips gave exactly the same audio. The drive's read offset comes from AccurateRip's list of drives, and you can set it yourself. Unreadable spots are read again, and any that still fail are counted in the track's row. Only the disc's ids are sent to MusicBrainz and AccurateRip. This works on Windows, macOS and Linux; it was tested with a simulated drive, so please report how it does with yours.
 
 ## Download
 

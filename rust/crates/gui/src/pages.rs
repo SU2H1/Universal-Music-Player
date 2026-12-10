@@ -2843,6 +2843,10 @@ impl Player {
                     if ui.button(tr!("Open the quality checker")).clicked() {
                         self.go(Page::Quality);
                     }
+                    // 2.26 (item 3): the CD ripper
+                    if ui.add_enabled(self.rip_win.is_none(), egui::Button::new(tr!("Rip an Audio CD…"))).clicked() {
+                        self.open_rip(ui.ctx());
+                    }
                     if ui.button(tr!("Clear the play history…")).clicked() {
                         self.confirm = Some(crate::player::ConfirmAction::ClearHistory);
                     }

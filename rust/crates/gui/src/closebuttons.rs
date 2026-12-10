@@ -355,6 +355,17 @@ fn every_window_has_a_close_button_that_closes_it() {
     close_with_x(&ctx, &mut p, "Convert");
     assert!(p.convert_win.is_none());
 
+    // ---- Rip Audio CD (2.26, item 3): the X is Close (a simulated drive without a disc)
+    let empty_drive = tmp.join("cd-drive");
+    std::fs::create_dir_all(&empty_drive).unwrap();
+    std::env::set_var(realhires::cdrip::SIM_ENV, &empty_drive);
+    p.open_rip(&ctx);
+    run_until(&ctx, &mut p, "the drive's answer", |p| p.rip_win.as_ref().is_some_and(|w| w.stage == crate::ripwin::Stage::Idle));
+    assert_eq!(p.rip_win.as_ref().unwrap().message, realhires::cdrip::NO_DISC);
+    close_with_x(&ctx, &mut p, "Rip Audio CD");
+    assert!(p.rip_win.is_none());
+    std::env::remove_var(realhires::cdrip::SIM_ENV);
+
     // ---- Yearly Recap (2.22, item 20): the X closes it
     let r = realhires::recap::Recap { year: 2025, minutes: 90, plays: 30, ..Default::default() };
     realhires::recap::save(&[r], None).unwrap();

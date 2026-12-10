@@ -23,8 +23,8 @@
 //!
 //! A few things of `player.json` belong to the computer rather than to a person
 //! (`copy_shared()`: the places and players of the network, the library of another computer
-//! in use, the converter's encoders); they are kept in the first profile's file and shared
-//! by every profile.
+//! in use, the converter's encoders, the CD ripper's folder and drives' read offsets); they
+//! are kept in the first profile's file and shared by every profile.
 //!
 //! The profile in use is process-wide (`set_active()`), like the language: the play history
 //! (`musiclib::Library`) logs and reads only its plays, and the recaps, scrobbling and
@@ -439,6 +439,8 @@ pub fn copy_shared(from: &PlayerState, to: &mut PlayerState) {
     to.encoders = from.encoders.clone();
     to.convert_format = from.convert_format.clone();
     to.convert_folder = from.convert_folder.clone();
+    to.rip_folder = from.rip_folder.clone();
+    to.cd_offsets = from.cd_offsets.clone();
 }
 
 /// The player state of the profile in use, with the computer's shared parts.
