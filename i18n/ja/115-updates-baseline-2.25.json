@@ -1,0 +1,9 @@
+{
+  "strings": {
+    "{count} updates are out": "{count}件のアップデートが公開されています",
+    "Choose the version to update to:": "アップデートするバージョンを選んでください：",
+    "{version} (newest)": "{version}（最新）",
+    "Version {version}": "バージョン{version}",
+    "Skip these versions": "これらのバージョンをスキップ"
+  }
+}

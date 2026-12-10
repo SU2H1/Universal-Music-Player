@@ -340,3 +340,94 @@ fn updates_28_notice_window_check_skip_and_update_now() {
     std::env::remove_var(up::TARGET_ENV);
     let _ = std::fs::remove_dir_all(&tmp);
 }
+
+/// 2.25 (issue #13 item 29): several versions came out since this one. The notice says how
+/// many, the window lists every missed version (the newest picked at first) with the What's
+/// new of each version the choice brings, and Update to X installs the one picked.
+#[test]
+fn updates_225_every_missed_version_to_choose_from() {
+    let _env = crate::TEST_ENV.lock().unwrap_or_else(|e| e.into_inner());
+    i18n::set_thread_language("en");
+    let fake = Arc::new(Mutex::new(Fake::default()));
+    let port = serve(fake.clone());
+    let tmp = std::env::temp_dir().join(format!("rhr-updates225-{}", std::process::id()));
+    isolate(&tmp, port);
+    let (target, archive) = copies(&tmp);
+    std::env::set_var(up::TARGET_ENV, &target.path);
+    let data = std::fs::read(&archive).unwrap();
+    let platform = realhires::addonindex::platform().unwrap_or("linux-x64");
+    let name = up::package_name("98.0.0", platform).unwrap();
+    let sha = realhires::addonindex::sha256_hex(&data);
+    {
+        let mut f = fake.lock().unwrap();
+        f.files = vec![(name.clone(), data.clone())];
+        // GitHub's list: newest first, this version and an older one too
+        f.latest = (
+            200,
+            vec![],
+            format!(
+                "[{}, {}, {}, {}, {}]",
+                release(port, "99.0.0", None),
+                release(port, "98.0.0", Some((&name, data.len() as u64, &sha))),
+                release(port, "97.0.0", None),
+                release(port, realhires::VERSION, None),
+                release(port, "0.1.0", None),
+            ),
+        );
+    }
+    let mut cfg = Settings::default();
+    cfg.analyse_moods = false;
+    let ctx = egui::Context::default();
+
+    let mut p = start(&ctx, &cfg);
+    let t = settle(&ctx, &mut p);
+    assert!(has(&t, "3 updates are out"), "the notice counts them");
+    click(&ctx, &mut p, last(&t, "3 updates are out"));
+    let t = settle(&ctx, &mut p);
+    assert!(p.updates.window);
+    for text in [
+        "3 updates are out",
+        "Choose the version to update to:",
+        "99.0.0 (newest)",
+        "98.0.0",
+        "97.0.0",
+        "Version 99.0.0",
+        "Version 98.0.0",
+        "Version 97.0.0",
+        "Update to 99.0.0",
+        "Skip these versions",
+    ] {
+        assert!(has(&t, text), "{text:?} in the window");
+    }
+    assert!(!has(&t, "0.1.0") && !has(&t, realhires::VERSION), "only the versions that were missed");
+
+    // ---- picking 98.0.0: its What's new and the older one's, not the newer one's
+    click(&ctx, &mut p, last(&t, "98.0.0"));
+    let t = settle(&ctx, &mut p);
+    assert_eq!(p.updates.chosen.as_deref(), Some("98.0.0"));
+    assert!(has(&t, "Update to 98.0.0") && has(&t, "Version 98.0.0") && has(&t, "Version 97.0.0"));
+    assert!(!has(&t, "Version 99.0.0"), "99.0.0's changes are not brought by 98.0.0");
+
+    // ---- Update to 98.0.0 downloads that version's package
+    button(&ctx, &mut p, "Update to 98.0.0");
+    run_until(&ctx, &mut p, "the download", |p| !p.updates.downloading());
+    let plan = p.updates.ready.clone().unwrap_or_else(|| panic!("the plan: {:?}", p.updates.message));
+    assert_eq!(plan.version, "98.0.0");
+    assert_eq!(asked(&fake, &format!("/pkg/{name}")), 1);
+    let _ = std::fs::remove_dir_all(&plan.staging);
+    drop(p);
+
+    // ---- Skip these versions: no notice until a newer one than 99.0.0
+    let mut p = start(&ctx, &cfg);
+    p.updates.window = true;
+    button(&ctx, &mut p, "Skip these versions");
+    assert_eq!(up::skipped(), "99.0.0");
+    drop(p);
+    let mut p = start(&ctx, &cfg);
+    assert!(!has(&settle(&ctx, &mut p), "3 updates are out"));
+    drop(p);
+
+    std::env::remove_var(up::URL_ENV);
+    std::env::remove_var(up::TARGET_ENV);
+    let _ = std::fs::remove_dir_all(&tmp);
+}

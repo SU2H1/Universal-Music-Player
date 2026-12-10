@@ -10,6 +10,10 @@
 //!   at once and opens the window, which says that this is the latest version, why the check
 //!   failed, or shows the new version with its What's new and **Update now**, **Later** and
 //!   **Skip this version**.
+//! * 2.25 (issue #13 item 29): when several versions came out since this one, the notice says
+//!   how many, and the window lists every missed version to choose the one to update to (the
+//!   newest at first), with the What's new of each version that choice brings; **Update to X**
+//!   installs it, and **Skip these versions** skips up to the newest.
 //! * **Update now** downloads the package in a thread (shown in the window and at the foot of
 //!   the sidebar, with a bar; × or Stop stops it), checks and unpacks it beside the running
 //!   copy, starts the helper and closes the app, which the helper starts again.
@@ -37,8 +41,12 @@ enum Step {
 /// The updates' state (`Player::updates`).
 #[derive(Default)]
 pub struct UpdatesUi {
-    /// the latest release, once a check has answered
-    pub release: Option<Release>,
+    /// the releases newer than this version, newest first, once a check has answered
+    pub missed: Vec<Release>,
+    /// the version picked in the window's list (None: the newest)
+    pub chosen: Option<String>,
+    /// the version Update now is downloading
+    installing: String,
     /// "Version X is out" at the foot of the sidebar (until Later or Skip)
     pub notice: bool,
     pub window: bool,
@@ -46,7 +54,7 @@ pub struct UpdatesUi {
     pub message: Option<(String, bool)>,
     /// how the last update went (shown at the foot of the sidebar until ×)
     pub done: Option<String>,
-    checking: Option<(Receiver<Result<Release, CheckError>>, bool)>,
+    checking: Option<(Receiver<Result<Vec<Release>, CheckError>>, bool)>,
     started: bool,
     not_before: Option<Instant>,
     /// Update now's download: (bytes so far, size)
@@ -68,20 +76,33 @@ impl UpdatesUi {
         self.steps.is_some()
     }
 
-    /// The release to offer: a newer one than this version.
+    /// The newest release, when it is newer than this version.
     pub fn newer(&self) -> Option<&Release> {
-        self.release.as_ref().filter(|r| r.is_newer())
+        self.missed.first()
+    }
+
+    /// The release Update now installs: the one picked in the list, else the newest.
+    pub fn chosen(&self) -> Option<&Release> {
+        self.chosen.as_ref().and_then(|v| self.missed.iter().find(|r| &r.version == v)).or_else(|| self.newer())
+    }
+
+    /// "Version X is out", or how many are when several are.
+    fn out_text(&self) -> Option<String> {
+        match self.missed.len() {
+            0 => None,
+            1 => Some(tr!("Version {version} is out", version = self.missed[0].version)),
+            n => Some(tr!("{count} updates are out", count = n)),
+        }
     }
 
     /// The row at the foot of the sidebar: (text, share done).
     pub fn row(&self) -> Option<(String, Option<f32>)> {
         if let Some((done, total)) = self.progress {
-            let v = self.newer().map(|r| r.version.clone()).unwrap_or_default();
-            return Some((downloading(&v, done, total), Some(done as f32 / total.max(1) as f32)));
+            return Some((downloading(&self.installing, done, total), Some(done as f32 / total.max(1) as f32)));
         }
         if self.notice {
-            if let Some(r) = self.newer() {
-                return Some((tr!("Version {version} is out", version = r.version), None));
+            if let Some(text) = self.out_text() {
+                return Some((text, None));
             }
         }
         self.done.clone().map(|t| (t, None))
@@ -184,10 +205,11 @@ impl Player {
         };
         self.updates.checking = None;
         match answer {
-            Ok(release) => {
-                if release.is_newer() {
-                    if !by_hand && up::skipped() == release.version {
-                        realhires::applog::info("update", &format!("Version {} is out (skipped).", release.version));
+            Ok(releases) => {
+                let missed = up::missed(&releases);
+                if let Some(newest) = missed.first() {
+                    if !by_hand && up::skipped() == newest.version {
+                        realhires::applog::info("update", &format!("Version {} is out (skipped).", newest.version));
                     } else {
                         self.updates.notice = true;
                     }
@@ -195,7 +217,11 @@ impl Player {
                 } else if by_hand {
                     self.updates.message = Some((tr!("You have the latest version ({version}).", version = realhires::VERSION), false));
                 }
-                self.updates.release = Some(release);
+                // the version picked before stays picked while it is still offered
+                if self.updates.chosen.as_ref().is_some_and(|v| !missed.iter().any(|r| &r.version == v)) {
+                    self.updates.chosen = None;
+                }
+                self.updates.missed = missed;
             }
             Err(CheckError::Wait(seconds)) => {
                 self.updates.not_before = Some(Instant::now() + Duration::from_secs(seconds));
@@ -221,7 +247,8 @@ impl Player {
         self.updates.window = false;
     }
 
-    /// Skip this version: no notice at the start until a newer one comes out.
+    /// Skip this version (or these versions): no notice at the start until a newer one than
+    /// the newest comes out.
     pub fn skip_update(&mut self) {
         if let Some(r) = self.updates.newer() {
             up::skip(&r.version);
@@ -229,12 +256,13 @@ impl Player {
         self.update_later();
     }
 
-    /// Update now: download, check and unpack in a thread; then the helper and closing.
+    /// Update now: download, check and unpack the chosen version in a thread; then the helper
+    /// and closing.
     pub fn update_now(&mut self) {
         if self.updates.downloading() {
             return;
         }
-        let Some(release) = self.updates.newer().cloned() else { return };
+        let Some(release) = self.updates.chosen().cloned() else { return };
         let fail = |why: &str| Some((tr!("The update could not be installed: {why}.", why = tr_text(why)), true));
         let Some(asset) = release.package(realhires::addonindex::platform()).cloned() else {
             self.updates.message = fail(up::NO_PACKAGE);
@@ -264,6 +292,7 @@ impl Player {
         };
         self.updates.message = None;
         self.updates.notice = false;
+        self.updates.installing = release.version.clone();
         self.updates.stop = Arc::new(AtomicBool::new(false));
         self.updates.progress = Some((0, asset.size));
         let stop = self.updates.stop.clone();
@@ -365,7 +394,7 @@ pub fn update_window(p: &mut Player, ctx: &egui::Context, pal: &Palette) -> bool
     }
     let mut open = true;
     let screen = ctx.content_rect();
-    let (mut now, mut later, mut skip, mut stop, mut again, mut page) = (false, false, false, false, false, None);
+    let (mut now, mut later, mut skip, mut stop, mut again, mut page, mut pick) = (false, false, false, false, false, None, None);
     egui::Window::new(tr!("Updates"))
         .id(egui::Id::unique("player-updates"))
         .open(&mut open)
@@ -381,19 +410,44 @@ pub fn update_window(p: &mut Player, ctx: &egui::Context, pal: &Palette) -> bool
             if u.checking() {
                 ui.label(RichText::new(tr!("Checking for updates…")).color(pal.secondary));
             }
-            if let Some(r) = u.newer() {
-                ui.label(RichText::new(tr!("Version {version} is out", version = r.version)).font(crate::look::title(18.0)).color(pal.text));
+            let busy = u.downloading() || u.ready.is_some();
+            if let (Some(out), Some(r)) = (u.out_text(), u.chosen()) {
+                let several = u.missed.len() > 1;
+                ui.label(RichText::new(out).font(crate::look::title(18.0)).color(pal.text));
                 ui.label(RichText::new(tr!("You have version {version}.", version = realhires::VERSION)).color(pal.secondary));
                 ui.add_space(6.0);
-                if !r.whats_new.is_empty() {
+                if several {
+                    // 2.25: every missed version, to choose the one to update to
+                    ui.label(RichText::new(tr!("Choose the version to update to:")).strong().color(pal.text));
+                    egui::ScrollArea::vertical().id_salt("update-versions").max_height(120.0).show(ui, |ui| {
+                        for (i, m) in u.missed.iter().enumerate() {
+                            let text = if i == 0 { tr!("{version} (newest)", version = m.version) } else { m.version.clone() };
+                            let on = m.version == r.version;
+                            if ui.add_enabled(!busy, egui::RadioButton::new(on, text)).clicked() && !on {
+                                pick = Some(m.version.clone());
+                            }
+                        }
+                    });
+                    ui.add_space(6.0);
+                }
+                let brought = up::brought_by(&u.missed, &r.version);
+                if brought.iter().any(|b| !b.whats_new.is_empty()) {
                     ui.label(RichText::new(tr!("What's new")).strong().color(pal.text));
-                    egui::ScrollArea::vertical().id_salt("update-whats-new").max_height((screen.height() - 320.0).clamp(80.0, 300.0)).show(ui, |ui| {
-                        ui.add(egui::Label::new(RichText::new(&r.whats_new).color(pal.text)).wrap());
+                    egui::ScrollArea::vertical().id_salt("update-whats-new").max_height((screen.height() - 320.0 - if several { 150.0 } else { 0.0 }).clamp(80.0, 300.0)).show(ui, |ui| {
+                        for b in brought.iter().filter(|b| !b.whats_new.is_empty()) {
+                            if several {
+                                ui.label(RichText::new(tr!("Version {version}", version = b.version)).strong().color(pal.secondary));
+                            }
+                            ui.add(egui::Label::new(RichText::new(&b.whats_new).color(pal.text)).wrap());
+                            if several {
+                                ui.add_space(6.0);
+                            }
+                        }
                     });
                     ui.add_space(6.0);
                 }
                 if let Some((done, total)) = u.progress {
-                    ui.add(egui::ProgressBar::new(done as f32 / total.max(1) as f32).desired_width(width).text(downloading(&r.version, done, total)));
+                    ui.add(egui::ProgressBar::new(done as f32 / total.max(1) as f32).desired_width(width).text(downloading(&u.installing, done, total)));
                     ui.add_space(4.0);
                 }
                 if u.ready.is_some() {
@@ -405,16 +459,18 @@ pub fn update_window(p: &mut Player, ctx: &egui::Context, pal: &Palette) -> bool
                 ui.add(egui::Label::new(RichText::new(text).color(color)).wrap());
             }
             ui.add_space(8.0);
-            let busy = u.downloading() || u.ready.is_some();
-            let newer = u.newer().map(|r| r.page.clone());
+            let several = u.missed.len() > 1;
+            let chosen = u.chosen().map(|r| (r.page.clone(), r.version.clone()));
             ui.horizontal_wrapped(|ui| {
-                if let Some(url) = &newer {
+                if let Some((url, version)) = &chosen {
                     if u.downloading() {
                         stop = ui.button(tr!("Stop")).clicked();
                     } else {
-                        now = crate::style::primary_button(ui, tr!("Update now"), !busy).clicked();
+                        let install = if several { tr!("Update to {version}", version = version) } else { tr!("Update now").to_string() };
+                        now = crate::style::primary_button(ui, &install, !busy).clicked();
                         later = ui.add_enabled(!busy, egui::Button::new(tr!("Later"))).clicked();
-                        skip = ui.add_enabled(!busy, egui::Button::new(tr!("Skip this version"))).clicked();
+                        let skip_text = if several { tr!("Skip these versions") } else { tr!("Skip this version") };
+                        skip = ui.add_enabled(!busy, egui::Button::new(skip_text)).clicked();
                     }
                     if ui.button(tr!("Release page")).on_hover_text(url).clicked() {
                         page = Some(url.clone());
@@ -424,6 +480,9 @@ pub fn update_window(p: &mut Player, ctx: &egui::Context, pal: &Palette) -> bool
                 }
             });
         });
+    if let Some(v) = pick {
+        p.updates.chosen = Some(v);
+    }
     if now {
         p.update_now();
     }

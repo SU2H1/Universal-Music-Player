@@ -152,6 +152,8 @@ mod recapwin;
 mod profilewin;
 #[cfg(test)]
 mod profiles224;
+#[cfg(test)]
+mod baseline225;
 mod rgscanwin;
 mod tagtools;
 mod taskbar;
