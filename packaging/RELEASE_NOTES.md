@@ -1,10 +1,10 @@
-## What's new in 2.16.0
+## What's new in 2.17.0
 
 Your library, likes, playlists, pins, play history, themes, settings, saved results and your layout are kept.
 
-**Use your PC's library on your Mac, as if it were the Mac's own.** On the computer with the songs, turn on **Settings → Network → Share my library on the local network** and choose **Pair a Computer…**. On the other computer, open it under **Players to control** on the **Network** page, type the code once and choose **Use This Library**. Every page then shows that computer's songs, playlists, likes and play history, in every theme and layout. Likes, playlists and the songs you listen to are saved on that computer, and its own changes show up within seconds. A bar above every page names the computer and has **Disconnect**, which brings back this computer's own library exactly as it was. The choice is kept for the next start.
+**Your computer knows what is playing.** The app now tells Windows, macOS and Linux what it plays, with the title, artist, album, cover and position. It shows in the media overlay of Windows (beside the volume and on the lock screen), in Now Playing on macOS (Control Center and the menu bar) and in the media controls of Linux desktops. Play, Pause, Next, Previous and seeking there, and your keyboard's media keys, control the app.
 
-**Pairing without remote control.** A computer that only shares its library can now be paired too; **Let paired computers control this player** only decides whether the paired computer may also control what it plays.
+**Scrobble with Pano Scrobbler.** Scrobblers that read this, such as Pano Scrobbler on Windows and Linux, now see the app and can scrobble your music to Last.fm. The app's own scrobbling works as before; use one or the other for Last.fm, so that each song is counted once.
 
 ## Download
 
