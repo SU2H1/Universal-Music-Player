@@ -118,6 +118,8 @@ mod scores215;
 #[cfg(test)]
 mod connlib216;
 #[cfg(test)]
+mod mediacontrols217;
+#[cfg(test)]
 mod jobs26;
 mod style;
 #[cfg(test)]
@@ -127,6 +129,7 @@ mod netpage;
 mod playon;
 mod remotectl;
 mod connlib;
+mod mediacontrols;
 mod deviceeq;
 mod scores;
 mod tabs;
@@ -214,6 +217,7 @@ fn main() {
         Box::new(move |cc| {
             let mut player = player::Player::new(&cc.egui_ctx, cfg, args);
             player.taskbar.attach(cc, &cc.egui_ctx); // 2.5: the Windows taskbar's buttons (nothing elsewhere)
+            player.media.attach(cc, &cc.egui_ctx); // 2.17: the system's media controls
             Ok(Box::new(GuiApp(player)))
         }),
     );

@@ -31,6 +31,11 @@ image = { version = "0.25", default-features = false, features = ["png"] }
 webbrowser = "1.2.7"
 arboard = { version = "3.7.0", default-features = false }
 
+# 2.17: what is playing, told to the system's media controls (Windows' media overlay, macOS's Now Playing,
+# MPRIS on Linux through zbus, which is Rust only, so nothing new is linked on Linux), so that scrobblers that
+# read them, such as Pano Scrobbler, see the player (MIT)
+souvlaki = { version = "0.9.3", default-features = false, features = ["use_zbus"] }
+
 # bit-perfect playback on Windows (2.1): a WASAPI exclusive-mode output beside cpal (whose WASAPI is shared-mode
 # only), with the windows crate cpal already uses
 [target.'cfg(windows)'.dependencies]

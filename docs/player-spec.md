@@ -3200,3 +3200,19 @@ library changed. player.json keeps the Mac's own data while connected, and the c
 start. A bar above the page in every layout names the PC and has Disconnect (Cancel while connecting; Try Again and
 Use This Computer's Library when the PC cannot be reached).
 
+## 2.17 (built on 2026-12-10 while 2.16.0 was being released)
+
+### The system's media controls (for Pano Scrobbler)
+
+Asked on 2026-12-09/10: the user pointed at Pano Scrobbler ("I think this will allow to scrobble without needing API
+key", "If that's the case replace it with our current Scrobbling"). Last.fm now needs a paid Pro subscription to make
+API keys, so the user decided on 2026-12-10: "current scrobble + what you're proposing", that is, keep the app's own
+scrobbling unchanged and tell the operating system what plays, which Pano Scrobbler reads on Windows (SMTC) and Linux
+(MPRIS); it has no macOS version. The Last.fm website is never automated.
+
+Settled while building: Windows' System Media Transport Controls, macOS's Now Playing and Linux's MPRIS are told the
+title, artist, album, length, cover (the playback bar's cover file), playing / paused / stopped and the position (on
+a seek and every 5 seconds while playing). Their Play, Pause, Next, Previous, seek and volume buttons, and the media
+keys, control the player; Stop pauses; the system cannot quit the app. Always on (as in other players), with
+`REALHIRES_NO_MEDIA_CONTROLS` to turn it off. Released as 2.17.0.
+

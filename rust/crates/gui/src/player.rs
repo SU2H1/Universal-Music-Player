@@ -1074,6 +1074,8 @@ pub struct Player {
     pub dsp_score: crate::scores::DspScore,
     /// 2.16: another computer's library in use (`connlib.rs`)
     pub connlib: crate::connlib::ConnLib,
+    /// 2.17: what plays, told to the system's media controls (`mediacontrols.rs`)
+    pub media: crate::mediacontrols::MediaControls,
     /// 2.5: ReplayGain's measurements and job (`audioinfo.rs`)
     pub audio: crate::audioinfo::AudioState,
     /// 2.5: the DSP chain's components, FFmpeg's filters and the DSP Manager (`dspwin.rs`)
@@ -1343,6 +1345,7 @@ impl Player {
             play_on: Default::default(),
             remote: Default::default(),
             connlib: Default::default(),
+            media: Default::default(),
             device_eq: Default::default(),
             dsp_score: Default::default(),
             audio: Default::default(),
@@ -3284,6 +3287,7 @@ impl Player {
         self.poll_loudness(); // 2.5
         self.poll_engine();
         self.taskbar_tick(); // 2.5: the Windows taskbar's state and clicks
+        self.media_controls_tick(); // 2.17: the system's media controls
         self.track_listening();
         self.places_tick(); // 2.4: the place the plays are stored with
         self.dsp_tick(); // 2.5: FFmpeg's filters for the DSP chain, once known
@@ -3464,6 +3468,7 @@ impl Player {
         }
         self.poll_engine();
         self.taskbar_tick();
+        self.media_controls_tick();
         self.track_listening();
         self.places_tick();
         self.dsp_tick();
