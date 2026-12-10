@@ -1004,6 +1004,8 @@ pub struct Player {
     /// 2.22 (item 20): the yearly recaps (`recapwin.rs`) and the Yearly Recap window
     pub recaps: crate::recapwin::Recaps,
     pub recap_win: Option<crate::recapwin::RecapWin>,
+    /// where the shuffle button was drawn last (for the tests of its menu)
+    pub shuffle_button: egui::Rect,
     pub alltags: Option<crate::tagtools::AllTagsWin>,
     /// the MusicBrainz window (2.1, one at a time)
     pub mb_win: Option<crate::mbwin::MbWindow>,
@@ -1317,6 +1319,7 @@ impl Player {
             convert_win: None,
             recaps: Default::default(),
             recap_win: None,
+            shuffle_button: egui::Rect::NOTHING,
             alltags: None,
             cover_win: None,
             mb_win: None,
@@ -1872,6 +1875,38 @@ impl Player {
         }
         self.state.shuffle_keep = realhires::playqueue::clean_keep(&keep);
         self.shuffle_options_changed();
+    }
+
+    /// 2.23 (issue #13 item 25): the moods (as shown) of the song shuffle goes on from, the
+    /// queue's current one, when it has two or more: the shuffle menu offers each of them alone
+    /// (with one mood, the Mood option of Settings → Playback is the choice, as before).
+    pub fn shuffle_mood_choices(&self) -> Vec<String> {
+        let Some(path) = self.queue.as_ref().and_then(|q| q.current()) else { return vec![] };
+        let moods: Vec<String> = self.moods.map.get(path).map(|m| m.moods().map(str::to_string).collect()).unwrap_or_default();
+        if moods.len() >= 2 {
+            moods
+        } else {
+            vec![]
+        }
+    }
+
+    /// 2.23 (item 25): the one mood shuffle keeps to, if one was picked.
+    pub fn shuffle_mood_only(&self) -> Option<&str> {
+        self.queue.as_ref().and_then(|q| q.mood_only.as_deref())
+    }
+
+    /// 2.23 (item 25): keep shuffle to `mood` alone (None: as the Mood option says); the songs
+    /// to come follow at once.  It belongs to the queue: a new list played starts without it,
+    /// and so does turning shuffle off.
+    pub fn set_shuffle_mood(&mut self, mood: Option<&str>) {
+        let moods = mood.is_some().then(|| self.queue_moods());
+        if let Some(q) = self.queue.as_mut() {
+            if let Some(m) = moods {
+                q.moods = m;
+            }
+            q.set_mood_only(mood.map(str::to_string));
+        }
+        self.update_next();
     }
 
     /// 2.6 (1ar): No repeats within `n` songs (0: off).
@@ -3675,12 +3710,36 @@ impl Player {
         let shuffle_on = self.state.shuffle != "off";
         let tip = tr!("Shuffle: {mode}", mode = i18n::tr(shuffle_label(&self.state.shuffle)));
         let r = icons::button(ui, Icon::Shuffle, 30.0 * scale, shuffle_on, true, &tip);
+        self.shuffle_button = r.rect;
         egui::Popup::menu(&r).show(|ui| {
             ui.label(RichText::new(tr!("Shuffle")).strong());
             for m in SHUFFLE_MODES {
                 if ui.radio(self.state.shuffle == m, i18n::tr(shuffle_label(m))).clicked() {
                     self.set_shuffle(m);
                     ui.close();
+                }
+            }
+            // 2.23 (issue #13 item 25): one of the playing song's moods alone, when it has several
+            let picked = self.shuffle_mood_only().map(str::to_string);
+            let mut choices = self.shuffle_mood_choices();
+            if let Some(p) = picked.as_ref().filter(|p| !choices.contains(p)) {
+                choices.push(p.clone()); // still kept to it, so it can be turned off here
+            }
+            if !choices.is_empty() {
+                ui.separator();
+                ui.label(RichText::new(tr!("Keep to one mood")).strong());
+                for m in &choices {
+                    let selected = picked.as_deref() == Some(m.as_str());
+                    let r = ui.add_enabled(shuffle_on, egui::Button::selectable(selected, tr!("Only {mood}", mood = i18n::tr(m))));
+                    let r = if shuffle_on {
+                        r.on_hover_text(tr!("While shuffling, only songs in this mood come next. Click it again to go back."))
+                    } else {
+                        r.on_disabled_hover_text(tr!("Turn shuffle on to keep to one mood."))
+                    };
+                    if r.clicked() {
+                        self.set_shuffle_mood(if selected { None } else { Some(m) });
+                        ui.close();
+                    }
                 }
             }
         });

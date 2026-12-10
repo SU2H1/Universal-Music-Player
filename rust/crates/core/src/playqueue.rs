@@ -186,6 +186,10 @@ pub struct PlayQueue {
     pub gap: usize,
     pub moods: HashMap<String, Vec<String>>,
     pub recent: Vec<String>,
+    /// 2.23 (issue #13 item 25): one of the starting song's moods picked in the shuffle menu
+    /// (when it has two or more): shuffle then keeps to songs of that mood only, whether or
+    /// not the Mood option is ticked; the queue's own, so a new list played starts without it
+    pub mood_only: Option<String>,
 }
 
 impl PlayQueue {
@@ -209,6 +213,7 @@ impl PlayQueue {
             gap: 0,
             moods: HashMap::new(),
             recent: vec![],
+            mood_only: None,
         }
     }
 
@@ -216,6 +221,15 @@ impl PlayQueue {
     pub fn set_keep(&mut self, keep: &[String], gap: usize) {
         self.keep = clean_keep(keep);
         self.gap = gap.min(RECENT_MAX);
+        if self.shuffle != "off" {
+            self.rebuild();
+        }
+    }
+
+    /// 2.23 (item 25): keep to one mood (None: as the Mood option says); the songs to come
+    /// follow at once.
+    pub fn set_mood_only(&mut self, mood: Option<String>) {
+        self.mood_only = mood.filter(|m| !m.is_empty());
         if self.shuffle != "off" {
             self.rebuild();
         }
@@ -238,7 +252,7 @@ impl PlayQueue {
     /// map); an option the song itself has nothing for (no mood yet, no year, a genre off the
     /// map) keeps nothing out.
     fn kept(&self, path: &str, pool: Vec<String>) -> Vec<String> {
-        if self.keep.is_empty() {
+        if self.keep.is_empty() && self.mood_only.is_none() {
             return pool;
         }
         let Some(cur) = self.song(path) else { return pool };
@@ -256,6 +270,12 @@ impl PlayQueue {
         }
         let holds = |p: &str| -> bool {
             let Some(s) = self.song(p) else { return false };
+            // 2.23 (item 25): the one mood picked, whatever the Mood option says
+            if let Some(m) = &self.mood_only {
+                if !self.moods.get(p).is_some_and(|x| x.contains(m)) {
+                    return false;
+                }
+            }
             self.keep.iter().all(|k| match k.as_str() {
                 "mood" => mood.is_empty() || self.moods.get(p).is_some_and(|m| m.iter().any(|x| mood.contains(x))),
                 "era" => era == 0 || era_of(&s.year) == era,
@@ -417,6 +437,9 @@ impl PlayQueue {
 
     pub fn set_shuffle(&mut self, mode: &str) {
         self.shuffle = if SHUFFLE_MODES.contains(&mode) { mode } else { "off" }.to_string();
+        if self.shuffle == "off" {
+            self.mood_only = None; // 2.23 (item 25): a shuffle's own choice
+        }
         self.rebuild();
     }
 
@@ -864,6 +887,54 @@ mod tests {
         // something new played: the list is whole again
         q.start(&paths[0]);
         assert_eq!(q.upcoming_count(), 5);
+    }
+
+    #[test]
+    fn shuffle_223_keeps_to_one_of_the_starting_songs_moods() {
+        // 2.23 (issue #13 item 25): song 0 is Happy and Sad; 1-3 Happy, 4-6 Sad, 7 both, 8 none
+        let songs: Vec<Song> = (0..9)
+            .map(|n| Song { path: format!("/m/{n}.flac"), title: format!("Song {n}"), genre: "Pop".into(), disc: 1, track: 1, ..Default::default() })
+            .collect();
+        let paths: Vec<String> = songs.iter().map(|s| s.path.clone()).collect();
+        let mut q = PlayQueue::new(songs, paths.clone(), "library", "off", 3);
+        let mood = |n: usize| -> Vec<String> {
+            match n {
+                0 | 7 => vec!["Happy".into(), "Sad".into()],
+                1..=3 => vec!["Happy".into()],
+                4..=6 => vec!["Sad".into()],
+                _ => vec![],
+            }
+        };
+        q.moods = paths.iter().enumerate().filter(|(n, _)| *n != 8).map(|(n, p)| (p.clone(), mood(n))).collect();
+        let sorted = |mut v: Vec<String>| {
+            v.sort();
+            v
+        };
+        q.start(&paths[0]);
+        assert_eq!(q.up_next(20).len(), 8, "nothing picked: the whole library");
+        // the Mood option keeps to any of its moods (as before): everything with a mood
+        q.set_keep(&["mood".to_string()], 0);
+        assert_eq!(q.up_next(20).len(), 7);
+        // Sad picked: Sad songs only, with or without the Mood option
+        q.set_mood_only(Some("Sad".into()));
+        assert_eq!(sorted(q.up_next(20)), ["/m/4.flac", "/m/5.flac", "/m/6.flac", "/m/7.flac"]);
+        q.set_keep(&[], 0);
+        assert_eq!(sorted(q.up_next(20)), ["/m/4.flac", "/m/5.flac", "/m/6.flac", "/m/7.flac"], "without the Mood option too");
+        q.set_mood_only(Some("Happy".into()));
+        assert_eq!(sorted(q.up_next(20)), ["/m/1.flac", "/m/2.flac", "/m/3.flac", "/m/7.flac"]);
+        // it holds for the next songs: the order goes on in that mood
+        let next = q.next(true).unwrap();
+        assert!(["/m/1.flac", "/m/2.flac", "/m/3.flac", "/m/7.flac"].contains(&next.as_str()));
+        assert!(q.up_next(20).iter().all(|p| ["/m/1.flac", "/m/2.flac", "/m/3.flac", "/m/7.flac"].contains(&p.as_str())));
+        // none again: as the Mood option says
+        q.set_mood_only(None);
+        assert_eq!(q.up_next(20).len(), 8);
+        // shuffle off forgets it
+        q.set_mood_only(Some("Sad".into()));
+        q.set_shuffle("off");
+        assert_eq!(q.mood_only, None);
+        q.set_shuffle("library");
+        assert_eq!(q.up_next(20).len(), 8);
     }
 
     #[test]

@@ -1,0 +1,8 @@
+{
+  "strings": {
+    "Keep to one mood": "1つのムードに絞る",
+    "Only {mood}": "「{mood}」だけ",
+    "While shuffling, only songs in this mood come next. Click it again to go back.": "シャッフル中は、このムードの曲だけが次に再生されます。もう一度クリックすると元に戻ります。",
+    "Turn shuffle on to keep to one mood.": "1つのムードに絞るには、シャッフルをオンにしてください。"
+  }
+}

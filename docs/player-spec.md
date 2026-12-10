@@ -3330,3 +3330,22 @@ which sections it shows can be changed. The window shows it as a 9:16 card (a ph
 **Save as Image…** saves the card as a PNG picture at the screen's pixel density. **Yearly Recap…** at the top of Your
 Stats opens the newest again, with the year to pick beside the card when there are several; before the first recap it
 is greyed out and says when it comes. No recap is made while another computer's library is in use. Released as 2.22.0.
+
+## 2.23 (built on 2026-12-10)
+
+### Shuffle that stays in one mood (issue #13 item 25)
+
+Item 25 (the user's ask of 2026-12-09, "todo shuffle same mood", decided 2026-12-10): if the song the order starts from
+has one mood, the existing Mood option stays as it is. If it has two or more moods, the shuffle menu shows a separate
+option for each of them, and the option picked keeps playing songs of that mood only. A song counts for every mood it is
+tagged with, and a song with no mood yet keeps nothing out, as the Mood option of 1ar does. Built after the user's "Start
+working on features that won't cause trouble due to overlap in code" (2026-12-10).
+
+Settled while building: "the shuffle menu" is the shuffle button's menu (the playback bar's and the full-screen
+player's), and "the song the order starts from" is the queue's current song, from which shuffle builds the order again
+whenever an option changes. When it has two or more moods (as shown, the analysis's and the user's own), the menu lists
+**Keep to one mood** after the shuffle modes, with **Only {mood}** for each; the one picked keeps the songs to come to
+songs in that mood (any of their moods), whether or not the Mood option is ticked, and a click on it again goes back. It
+belongs to the list playing: it goes on through the next songs (and stays listed, ticked, even while a song with fewer
+moods plays, so it can be turned off), and playing another list or turning shuffle off clears it. While shuffle is off
+the entries are greyed out. Not kept in `player.json`. Released as 2.23.0.

@@ -422,7 +422,8 @@ impl Player {
     /// New results: the pages, the song lists, the tabs and Details show them.
     pub(crate) fn moods_changed(&mut self) {
         self.moods.map = self.shown_moods();
-        if self.queue.is_some() && self.state.shuffle_keep.iter().any(|k| k == "mood") {
+        // (2.23, item 25: and while shuffle keeps to one mood picked in its menu)
+        if self.queue.as_ref().is_some_and(|q| q.mood_only.is_some()) || self.queue.is_some() && self.state.shuffle_keep.iter().any(|k| k == "mood") {
             let moods = self.queue_moods(); // 2.6 (1ar): for the next order shuffle builds
             if let Some(q) = self.queue.as_mut() {
                 q.moods = moods;
