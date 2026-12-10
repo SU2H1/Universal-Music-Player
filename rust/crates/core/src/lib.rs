@@ -58,6 +58,7 @@ pub mod playqueue;
 pub mod plcover;
 pub mod probe;
 pub mod replaygain;
+pub mod rgscan;
 pub mod pyfmt;
 pub mod pyunicode;
 pub mod rail;

@@ -1,10 +1,10 @@
-## What's new in 2.17.0
+## What's new in 2.18.0
 
 Your library, likes, playlists, pins, play history, themes, settings, saved results and your layout are kept.
 
-**Your computer knows what is playing.** The app now tells Windows, macOS and Linux what it plays, with the title, artist, album, cover and position. It shows in the media overlay of Windows (beside the volume and on the lock screen), in Now Playing on macOS (Control Center and the menu bar) and in the media controls of Linux desktops. Play, Pause, Next, Previous and seeking there, and your keyboard's media keys, control the app.
+**Write ReplayGain into your songs.** Choose **ReplayGain Scan…** in the menu of a song, an album, an artist, a genre or songs you have selected, or **ReplayGain Scan of the Whole Library…** on Settings → Playback. The app measures the songs, shows each one's loudness, track gain and peak and album gain and peak, and **Write to Files** puts them into the songs as ReplayGain tags (R128 gains for Opus), so that other players and devices play them at the same levels too. Album gains count the albums by their tags, or all the chosen songs as one album. **Remove ReplayGain Tags** takes them out again.
 
-**Scrobble with Pano Scrobbler.** Scrobblers that read this, such as Pano Scrobbler on Windows and Linux, now see the app and can scrobble your music to Last.fm. The app's own scrobbling works as before; use one or the other for Last.fm, so that each song is counted once.
+**Only the tags change.** FLAC, MP3, Ogg, Opus, WAV and M4A files are written directly, and other formats through FFmpeg's copy. Each written file is read back before it replaces the song, so a song whose format cannot keep the tags stays as it was, and its row says why.
 
 ## Download
 

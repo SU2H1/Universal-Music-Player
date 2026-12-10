@@ -780,6 +780,7 @@ impl Player {
             self.tag_tools(paths.clone(), title.clone(), &[]); // 2.5
             ui.close();
         }
+        self.replaygain_entry(ui, &paths, &title); // 2.18 (item 5)
         ui.separator();
         let key = self.lib.albums[album].key.clone();
         self.pin_entry(ui, "album", &key); // 2.10
@@ -1081,6 +1082,9 @@ impl Player {
             self.check_quality(&[path.to_string()]);
             ui.close();
         }
+        // 2.18 (item 5): the song's track gain and peak written into it
+        let title = self.lib.track(path).map(|t| t.display_title()).unwrap_or_else(|| realhires::paths::file_name(path));
+        self.replaygain_entry(ui, &[path.to_string()], &title);
         // 2.6 (1ab): hide the song, or move it to the Recycle Bin / Trash
         let known = self.lib.track(path).is_some();
         let there = std::fs::symlink_metadata(path).is_ok();
@@ -1810,6 +1814,14 @@ impl Player {
             let mut tracks = self.lib.find_group(kind, name).map(|i| self.lib.groups(kind)[i].tracks.clone()).unwrap_or_default();
             musiclib::album_sorted(&mut tracks);
             self.tag_tools(tracks.into_iter().map(|t| t.path).collect(), name.to_string(), &[]);
+            ui.close();
+        }
+        // 2.18 (item 5): the group's songs, in album order
+        if ui.add_enabled(self.rg_scan.is_none(), egui::Button::new(tr!("ReplayGain Scan…"))).clicked() {
+            let mut tracks = self.lib.find_group(kind, name).map(|i| self.lib.groups(kind)[i].tracks.clone()).unwrap_or_default();
+            musiclib::album_sorted(&mut tracks);
+            let paths: Vec<String> = tracks.into_iter().map(|t| t.path).collect();
+            self.replaygain_scan(&paths, name.to_string());
             ui.close();
         }
         if let Some(k) = label_kind(kind) {
@@ -2813,6 +2825,10 @@ impl Player {
                     }
                     if ui.button(tr!("List the output devices again")).clicked() {
                         self.fill_choices();
+                    }
+                    // 2.18 (item 5): the ReplayGain Scan window for every song of the library
+                    if ui.add_enabled(self.rg_scan.is_none(), egui::Button::new(tr!("ReplayGain Scan of the Whole Library…"))).clicked() {
+                        self.replaygain_scan_library();
                     }
                 });
             }

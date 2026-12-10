@@ -120,6 +120,8 @@ mod connlib216;
 #[cfg(test)]
 mod mediacontrols217;
 #[cfg(test)]
+mod rgscan218;
+#[cfg(test)]
 mod jobs26;
 mod style;
 #[cfg(test)]
@@ -133,6 +135,7 @@ mod mediacontrols;
 mod deviceeq;
 mod scores;
 mod tabs;
+mod rgscanwin;
 mod tagtools;
 mod taskbar;
 mod updatewin;
