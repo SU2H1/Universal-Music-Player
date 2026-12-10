@@ -130,6 +130,8 @@ mod streaks221;
 #[cfg(test)]
 mod recap222;
 #[cfg(test)]
+mod mood223;
+#[cfg(test)]
 mod jobs26;
 mod style;
 #[cfg(test)]

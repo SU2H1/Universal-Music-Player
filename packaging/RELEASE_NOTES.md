@@ -1,6 +1,6 @@
-## What's new in 2.22.0
+## What's new in 2.23.0
 
-**Your year in music.** On 2 December your **Yearly Recap** comes out and pops up once: the minutes you listened this year, your longest listening streak, your top songs, artists, albums and genres, and highlights such as your biggest day and your top month, on a card in the shape of a phone story. Recaps of earlier years with plays are made too, and every recap is kept: **Yearly Recap…** at the top of Your Stats opens them again. Change the card's colours, choose which sections it shows (the numbers and rankings stay as they were on the day it came out), and save it as a picture with **Save as Image…**.
+**Shuffle in one mood.** When the song playing has two or more moods, the shuffle button's menu now offers each of them alone: pick **Only Sad** (or Calm, Happy…) and shuffle plays only songs in that mood next. Click it again to go back. Songs with one mood work as before with the **Mood** option in Settings → Playback.
 
 ## Download
 
