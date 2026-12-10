@@ -3268,3 +3268,23 @@ taken gets " (2)", nothing is overwritten and the songs are never changed. Up to
 **Stop** leaves the songs not yet started; the window cannot be closed while it converts; afterwards **Show Folder**
 opens the destination and the library is read again (so files converted into a library folder join it). The
 command-line encoders, the format and a chosen folder are kept in player.json. Released as 2.19.0.
+
+## 2.20 (built on 2026-12-10 while 2.18.0 and 2.19.0 were being released)
+
+### Easy customisation (issue #13 item 17)
+
+Item 17: a Customize section in Settings → Appearance for the font and its size, the colours of the left panel, page,
+playback bar, accent and text with an RGB colour picker, and the panels' positions, saved as a "My colours" theme and in
+the layout. Built during downtime under the user's standing rule; nothing beyond the item was added.
+
+Settled while building: the font stays the Font setting and its size is the new **Text size (%)** setting (80 to 130,
+100 by default), both on Settings → Appearance above the section (which follows the Layout section); the size zooms the whole app, so the controls
+grow with the text and nothing is cut off. **Customize** holds the colours of the sidebar, the page, the playback bar,
+the accent and the text (egui's RGB colour picker) and the panels: the sidebar on the left or right, the playback bar
+at the top or bottom, Now Playing's cover on the left or right (the same values as the Layout section's menus) and the
+sidebar's width (a slider, kept when let go). A colour changed there changes the user's own theme in use; while a
+built-in theme, a theme file or "Match the system" is in use, a copy of the theme in use called "My colours" ("My
+colours 2", … when the name is taken) is made, chosen and changed, so the original stays as it was and the theme editor
+below can still set every other colour. The panels' places are kept in the layout (player.json), so theme and layout
+files keep their deeper customisation. The section is on the Settings page, which every theme and layout reaches.
+Released as 2.20.0.

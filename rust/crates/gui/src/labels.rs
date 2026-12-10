@@ -420,8 +420,10 @@ mod tests {
         assert_eq!(pal.verdict(realhires::verdict::Verdict::Fake), look::parse_hex("#0000ff"));
         assert_eq!(crate::style::verdict_text(realhires::verdict::Verdict::Fake, &pal), look::parse_hex("#0000ff"));
         assert_eq!(themes::load_custom(None)[0].extra_color("quality_hires"), Some("#00aa88"));
-        let resets: Vec<Rect> = frames(&ctx, &mut p).nodes.into_iter().filter(|(l, _)| l == "Reset").map(|(_, r)| r).collect();
+        let mut resets: Vec<Rect> = frames(&ctx, &mut p).nodes.into_iter().filter(|(l, _)| l == "Reset").map(|(_, r)| r).collect();
         assert_eq!(resets.len(), 2, "a Reset for each colour the theme sets");
+        // top to bottom, as the page lists the colours (AccessKit's own order is not the page's)
+        resets.sort_by(|a, b| a.top().total_cmp(&b.top()));
         click(&ctx, &mut p, resets[0].center(), PointerButton::Primary); // quality_hires (the first set)
         frames(&ctx, &mut p);
         assert_eq!(themes::load_custom(None)[0].extra_color("quality_hires"), None);

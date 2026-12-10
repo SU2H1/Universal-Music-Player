@@ -925,6 +925,8 @@ pub struct Player {
     pub lyrics_line: Option<usize>,
     pub song_sort: (SongCol, bool),
     applied_look: Option<(Vec<String>, String, u64)>,
+    /// 2.20 (item 17): the text size in use (setting `text_size`, as egui's zoom)
+    applied_text_size: i64,
     /// the `language` setting in use (egui draws every frame, so a new
     /// language shows at once, whichever window changed the setting)
     applied_language: String,
@@ -1272,6 +1274,7 @@ impl Player {
             lyrics_line: None,
             song_sort: (SongCol::Artist, false),
             applied_look: None,
+            applied_text_size: 100,
             applied_language: scanner.cfg.language.clone(),
             font_used: String::new(),
             selected_song: None,
@@ -2573,6 +2576,12 @@ impl Player {
             look::install_theme(ctx, &want.1, &self.all_themes());
             self.applied_look = Some(want);
         }
+        // 2.20 (item 17): the text size, as egui's zoom, so the controls grow with the text
+        let size = crate::customize::clean_text_size(self.scanner.cfg.text_size);
+        if size != self.applied_text_size {
+            self.applied_text_size = size;
+            ctx.set_zoom_factor(size as f32 / 100.0);
+        }
     }
 
     /// The user's themes changed: save them and draw with them.
@@ -3065,6 +3074,11 @@ impl Player {
             self.settings_draft = Some(self.scanner.cfg.clone());
         }
         self.settings_draft.as_mut().unwrap()
+    }
+
+    /// The Settings page's draft, when one is being edited (2.20: read by Customize).
+    pub fn settings_draft_ref(&self) -> Option<&Settings> {
+        self.settings_draft.as_ref()
     }
 
     /// The Settings page's draft, when one is being edited (2.5: Playback info's controls change it too).

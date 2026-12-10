@@ -386,6 +386,10 @@ settings! {
            Mainstream; Skin Head: Amazon Ember, then as Mainstream), else SF Pro, the system font, on macOS and \
            Inter on Windows and Linux (SF Pro may only be used on Apple systems). Any font installed on your \
            computer can be chosen."), Str, None, None, NUMS;
+    // 2.20 (issue #13 item 17): the size of the app's text, with the controls around it
+    text_size: i64 = 100, "Appearance", "Text size (%)",
+        s("How large the app's text is, in percent of the normal size (100). The buttons, rows and windows around \
+           it grow or shrink with it, so nothing is cut off."), Int, Some(80.0), Some(130.0), NUMS;
     library_layout: String = s("Tiles"), "Appearance", "Library page",
         s("How the Library page shows All Songs, Folders, Albums and its other entries: as tiles, several side by \
            side, or as a list with one entry per row. The two buttons at the right of the Library page's title \

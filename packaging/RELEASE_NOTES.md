@@ -1,8 +1,8 @@
-## What's new in 2.19.0
+## What's new in 2.20.0
 
-**Convert your songs.** Choose **Convert…** in the menu of a song, an album, an artist, a genre or songs you have selected, pick a format and press **Convert**. FLAC, ALAC, WAV, AIFF, WavPack, MP3, AAC, Opus and Ogg Vorbis are built in. Lossless formats keep each song's sample rate and bit depth, and every copy keeps the song's tags and cover. The copies go into a "Converted" folder beside the songs, or into a folder you choose, and the songs themselves are never changed.
+**Make the app your own, in one place.** Settings → Appearance has a new **Customize** section: pick the colours of the sidebar, the page, the playback bar, the accent and the text with a colour picker, put the sidebar on the left or the right and the playback bar at the top or the bottom, set the sidebar's width and the side of Now Playing's cover. Your colours are saved as your own theme, "My colours", so the built-in themes stay as they were.
 
-**Use any encoder you like.** **Add Command-Line Encoder…** adds an encoder program you have, such as LAME, qaac, opusenc, flac or oggenc, from a ready-made template or with your own parameters, as in foobar2000's converter. The app hands it each song as WAV and writes the tags and cover into the file it makes.
+**Larger or smaller text.** The new **Text size** setting makes the whole app's text from 80 to 130 % of its normal size, and the buttons and rows around it follow, so nothing is cut off.
 
 ## Download
 
