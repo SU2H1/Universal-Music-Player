@@ -135,6 +135,17 @@ fn encoders_templates_and_names() {
     assert_eq!(convert::out_path(&d, "/m/b/song.mp3", ".flac", &mut taken), dir.join("song (3).flac"));
     assert_eq!(convert::out_path(&d, "/m/b/other.mp3", ".flac", &mut taken), dir.join("other.flac"));
     assert!(convert::default_folder("/music/Album/01.flac").ends_with("Converted"));
+    // Apple's AAC encoder (macOS) takes at most 48 kHz: faster songs go to 44.1 or 48 kHz
+    assert_eq!(convert::rate_for("aac_at", 96000), Some(48000));
+    assert_eq!(convert::rate_for("aac_at", 88200), Some(44100));
+    assert_eq!(convert::rate_for("aac_at", 176400), Some(44100));
+    assert_eq!((convert::rate_for("aac_at", 48000), convert::rate_for("aac_at", 44100)), (None, None));
+    assert_eq!(convert::rate_for("aac", 96000), None, "FFmpeg's own AAC takes 96 kHz");
+    let have: Vec<String> = ["aac_at", "flac"].iter().map(|s| s.to_string()).collect();
+    let aac = convert::builtin(&have).into_iter().find(|e| e.name.starts_with("AAC")).unwrap();
+    let hires = probe::AudioInfo { sample_rate: 96000, claimed_bits: Some(24), ..Default::default() };
+    let args = convert::ffmpeg_args(&aac, &hires, "in.flac", "out.m4a");
+    assert!(args.windows(2).any(|w| w == ["-c:a", "aac_at"]) && args.windows(2).any(|w| w == ["-ar", "48000"]), "{args:?}");
     // the bit depth a lossless copy keeps
     let info = |bits: Option<u32>, float: bool| probe::AudioInfo { claimed_bits: bits, is_float: float, ..Default::default() };
     assert_eq!(convert::kept_bits(&info(Some(16), false), false), 16);

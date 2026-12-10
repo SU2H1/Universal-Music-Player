@@ -263,6 +263,14 @@ fn pcm_codec(bits: u32, float: bool, big_endian: bool) -> String {
     }
 }
 
+/// The sample rate an encoder must be given instead of the song's, if any: Apple's AAC
+/// encoder (`aac_at`, macOS) takes at most 48 kHz and writes nothing from a 96 kHz song, so
+/// a faster song goes to 44.1 kHz (from the 44.1 kHz family) or 48 kHz.  The other encoders
+/// say what they take, and FFmpeg converts on its own.
+pub fn rate_for(codec: &str, rate: u32) -> Option<u32> {
+    (codec == "aac_at" && rate > 48000).then_some(if rate % 11025 == 0 { 44100 } else { 48000 })
+}
+
 /// The FFmpeg arguments (after the program) that make `dst` from `src` with a built-in.
 pub fn ffmpeg_args(e: &Encoder, info: &AudioInfo, src: &str, dst: &str) -> Vec<String> {
     let How::Ffmpeg { codec, args, lossless } = &e.how else { return vec![] };
@@ -279,6 +287,9 @@ pub fn ffmpeg_args(e: &Encoder, info: &AudioInfo, src: &str, dst: &str) -> Vec<S
         c => c.to_string(),
     };
     a.extend(["-c:a".to_string(), codec.clone()]);
+    if let Some(rate) = rate_for(&codec, info.sample_rate) {
+        a.extend(["-ar".to_string(), rate.to_string()]);
+    }
     if *lossless && matches!(codec.as_str(), "flac" | "alac" | "wavpack") {
         // FFmpeg's ALAC and WavPack encoders take planar samples, its FLAC encoder interleaved ones
         let planar = if codec == "flac" { "" } else { "p" };
