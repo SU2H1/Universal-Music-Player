@@ -1010,6 +1010,8 @@ pub struct Player {
     pub convert_win: Option<crate::convertwin::ConvertWin>,
     /// 2.26 (issue #13 item 3): the Rip Audio CD window
     pub rip_win: Option<crate::ripwin::RipWin>,
+    /// 2.27 (issue #13 item 3b): the Burn Audio CD window
+    pub burn_win: Option<crate::burnwin::BurnWin>,
     /// 2.22 (item 20): the yearly recaps (`recapwin.rs`) and the Yearly Recap window
     pub recaps: crate::recapwin::Recaps,
     pub recap_win: Option<crate::recapwin::RecapWin>,
@@ -1332,6 +1334,7 @@ impl Player {
             rg_scan: None,
             convert_win: None,
             rip_win: None,
+            burn_win: None,
             recaps: Default::default(),
             recap_win: None,
             profiles: crate::profilewin::ProfileUi::new(profile_list),
@@ -4300,8 +4303,10 @@ impl Player {
         let convert_open = crate::convertwin::convert_window(self, ctx, pal, rg_keys && !rg_open);
         // 2.26 (item 3): the Rip Audio CD window; Esc belongs to the two above when one is open
         let rip_open = crate::ripwin::rip_window(self, ctx, pal, rg_keys && !rg_open && !convert_open);
+        // 2.27 (item 3b): the Burn Audio CD window; Esc belongs to the windows above when one is open
+        let burn_open = crate::burnwin::burn_window(self, ctx, pal, rg_keys && !rg_open && !convert_open && !rip_open);
         // 2.22 (item 20): the Yearly Recap window; Esc belongs to the windows above when one is open
-        crate::recapwin::recap_window(self, ctx, pal, rg_keys && !rg_open && !convert_open && !rip_open);
+        crate::recapwin::recap_window(self, ctx, pal, rg_keys && !rg_open && !convert_open && !rip_open && !burn_open);
         // 2.6 (1e): a cover change the Cover tab of a closed Properties window started
         if self.edit_info.is_none() && self.prop_view.is_some() {
             self.poll_prop_view();
@@ -7753,7 +7758,7 @@ pub(crate) mod tests {
         // 2.2: an album card's right-click menu, as the user asked ("right click songs/album
         // and press acquire metadata")
         let (items, after) = album_card_menu(&ctx, &mut p, "Night Drive");
-        assert_eq!(items, ["Play", "Shuffle", "Play Next", "Add to Queue", "Album Properties…", "Acquire Metadata…", "Rename Album…", "Merge into…", "Get lyrics…", "Mark as Instrumental", "Change Cover…", "Search Cover Online", "Tag Tools…", "ReplayGain Scan…", "Convert…", "Pin to Top", "Colour Label", "Remove from Library", "Delete Album…"]);
+        assert_eq!(items, ["Play", "Shuffle", "Play Next", "Add to Queue", "Album Properties…", "Acquire Metadata…", "Rename Album…", "Merge into…", "Get lyrics…", "Mark as Instrumental", "Change Cover…", "Search Cover Online", "Tag Tools…", "ReplayGain Scan…", "Convert…", "Burn to CD…", "Pin to Top", "Colour Label", "Remove from Library", "Delete Album…"]);
         click_only(&ctx, &mut p, last_text(&after, "Acquire Metadata…"));
         p.mb_win.as_mut().expect("Acquire Metadata… opens the MusicBrainz window").set_client(crate::mbwin::test_client());
         {
@@ -7913,7 +7918,7 @@ pub(crate) mod tests {
         assert!(p.prop_view.is_none(), "the tab's view goes with Properties");
         // an album card's menu and the album page's "…" menu
         let (items, after) = album_card_menu(&ctx, &mut p, "Night Drive");
-        assert_eq!(items, ["Play", "Shuffle", "Play Next", "Add to Queue", "Album Properties…", "Acquire Metadata…", "Rename Album…", "Merge into…", "Get lyrics…", "Mark as Instrumental", "Change Cover…", "Search Cover Online", "Tag Tools…", "ReplayGain Scan…", "Convert…", "Pin to Top", "Colour Label", "Remove from Library", "Delete Album…"]);
+        assert_eq!(items, ["Play", "Shuffle", "Play Next", "Add to Queue", "Album Properties…", "Acquire Metadata…", "Rename Album…", "Merge into…", "Get lyrics…", "Mark as Instrumental", "Change Cover…", "Search Cover Online", "Tag Tools…", "ReplayGain Scan…", "Convert…", "Burn to CD…", "Pin to Top", "Colour Label", "Remove from Library", "Delete Album…"]);
         click_only(&ctx, &mut p, last_text(&after, "Change Cover…"));
         assert_eq!(p.cover_win.as_ref().map(|w| w.target_paths()), Some(paths.clone()));
         p.cover_win = None;
@@ -7932,7 +7937,7 @@ pub(crate) mod tests {
             p.mb_win = None;
             frame_with(&ctx, &mut p, vec![egui::Event::PointerMoved(pos2(5.0, 835.0))]);
         }
-        assert_eq!(new_texts(&before, &after), ["Play", "Shuffle", "Play Next", "Add to Queue", "Album Properties…", "Acquire Metadata…", "Rename Album…", "Merge into…", "Get lyrics…", "Mark as Instrumental", "Change Cover…", "Search Cover Online", "Tag Tools…", "ReplayGain Scan…", "Convert…", "Pin to Top", "Colour Label", "Remove from Library", "Delete Album…"]);
+        assert_eq!(new_texts(&before, &after), ["Play", "Shuffle", "Play Next", "Add to Queue", "Album Properties…", "Acquire Metadata…", "Rename Album…", "Merge into…", "Get lyrics…", "Mark as Instrumental", "Change Cover…", "Search Cover Online", "Tag Tools…", "ReplayGain Scan…", "Convert…", "Burn to CD…", "Pin to Top", "Colour Label", "Remove from Library", "Delete Album…"]);
         click_only(&ctx, &mut p, last_text(&after, "Change Cover…"));
         assert!(p.cover_win.is_some(), "the page's menu opens the Cover window");
         p.cover_win = None;

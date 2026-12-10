@@ -141,7 +141,7 @@ impl Player {
     }
 
     /// The menu of a playlist (2.3: right click in the sidebar and on the Playlists page):
-    /// Play, Shuffle, Rename…, Delete… and Colour Label.
+    /// Play, Shuffle, Rename…, Playlist Cover…, Burn to CD…, Delete… and Colour Label.
     pub fn playlist_menu(&mut self, ui: &mut Ui, id: &str) {
         let Some(p) = self.state.playlist(id) else {
             ui.close();
@@ -154,7 +154,7 @@ impl Player {
             ui.close();
         }
         if ui.add_enabled(!songs.is_empty(), egui::Button::new(tr!("Shuffle"))).clicked() {
-            self.shuffle_list(songs, &name);
+            self.shuffle_list(songs.clone(), &name);
             ui.close();
         }
         ui.separator();
@@ -166,6 +166,10 @@ impl Player {
         if ui.button(tr!("Playlist Cover…")).clicked() {
             self.open_playlist_cover(Some(id));
             ui.close();
+        }
+        // 2.27 (issue #13 item 3b): the playlist on an audio CD, in its order
+        if !songs.is_empty() {
+            self.burn_entry(ui, &songs, &name);
         }
         if ui.button(tr!("Delete…")).clicked() {
             self.confirm = Some(crate::player::ConfirmAction::DeletePlaylist(id.to_string()));

@@ -124,12 +124,14 @@ impl Player {
     }
 
     /// A job that writes songs is under way (renaming, deleting, converting, writing
-    /// ReplayGain tags, ripping a CD): another profile waits for it, as closing its window does.
+    /// ReplayGain tags, ripping or burning a CD): another profile waits for it, as closing its
+    /// window does.
     fn writing_files(&self) -> bool {
         self.tag_job.is_some()
             || self.delete_job.is_some()
             || self.convert_win.as_ref().is_some_and(|w| w.busy())
             || self.rip_win.as_ref().is_some_and(|w| w.busy())
+            || self.burn_win.as_ref().is_some_and(|w| w.busy())
             || self.rg_scan.as_ref().is_some_and(|w| w.busy())
     }
 

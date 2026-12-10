@@ -3425,3 +3425,23 @@ MusicBrainz and AccurateRip; DriveOffsets.bin is kept for 30 days; a disc swappe
 off while another computer's library is in use; the rip folder and read offsets are shared by every profile; macOS reads
 the tracks through the `.aiff` files the system shows on the disc's volume. Nothing could be tested with a real drive
 (none here or in CI): a simulated disc and fake servers stand in for them.
+
+## 2.27 (built on 2026-12-10)
+
+### CD burning (issue #13 item 3b)
+
+Item 3b, after ripping (the user's order of 2026-12-10: the CD items, then the phone features): burn audio CDs from songs
+in the library. **Burn to CD…** in the menus of a song, an album, a group (artist, genre…), a playlist and a selection
+opens the Burn Audio CD window with those songs (another computer's songs are left out): the drives that can write CDs
+(Look Again), a line saying what is in the chosen drive, the songs in order (Move up, Move down, Remove on the selected
+row), their length against what the disc holds, Gaps ("2 seconds between songs" or "No gaps (for live albums and
+mixes)"), a note that the songs are written as they are, and Burn, Stop and Close. Settled while building: each song is
+made CD audio by FFmpeg (44.1 kHz, 16-bit stereo, soxr where the FFmpeg has it; triangular dither only where bits are
+lost, so CD-quality songs stay bit-exact) in a temporary folder that is removed afterwards; tracks are whole sectors,
+at least 4 seconds, at most 99; without gaps a song's last part sector runs on into the next track, so the stream is
+unbroken. The disc is looked at before anything is prepared; Stop works only while preparing, since stopping a burn would
+lose the disc, and the window cannot be closed meanwhile. Writers: Windows IMAPI2 (track-at-once for 2-second gaps, a
+disc-at-once raw image without them), macOS `drutil burn -audio` (2-second gaps only, so "No gaps" is greyed out there),
+Linux wodim, cdrecord or cdrskin in disc-at-once mode (the 2-second gaps written as silence at the end of each track,
+`defpregap=0` without gaps). Nothing could be tested with a real drive: a simulated drive (the ripper's
+`REALHIRES_CD_SIM`, with `blank.txt` for a blank disc) and a fake wodim stand in.

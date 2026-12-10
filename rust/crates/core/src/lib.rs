@@ -22,6 +22,7 @@ pub mod analysis;
 pub mod applog;
 pub mod audioout;
 pub mod bitperfect;
+pub mod cdburn;
 pub mod cdrip;
 pub mod coverart;
 pub mod convert;

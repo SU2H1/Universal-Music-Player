@@ -34,3 +34,14 @@ ring = { version = "0.17.14", default-features = false }
 # the lock file through fontique); socket2 opens the SSDP port shared with other programs (SO_REUSEADDR)
 roxmltree = "0.21"
 socket2 = { version = "0.6", features = ["all"] }
+
+# 2.27 (item 3b): writing audio CDs on Windows through IMAPI2, with the windows crate the app already uses
+[target.'cfg(windows)'.dependencies]
+windows = { version = "0.62", features = [
+    "Win32_Foundation",
+    "Win32_Storage_Imapi",
+    "Win32_System_Com",
+    "Win32_System_Ole",
+    "Win32_System_Variant",
+    "Win32_UI_Shell",
+] }

@@ -6,7 +6,7 @@
 //! also ends a clipboard watch, the MusicBrainz window's a lookup that runs,
 //! and the X on Properties' clipboard-watch note ends the watch alone.  Tag Tools,
 //! All Tags and its field dialog (whose X is Cancel) have it too, as do ReplayGain
-//! Scan (2.18) and Convert (2.19), and so do the
+//! Scan (2.18), Convert (2.19), Rip Audio CD (2.26) and Burn Audio CD (2.27), and so do the
 //! Quality check page's questions and messages, egui `Modal`s without a title bar,
 //! at the right end of their heading (`dialogs::modal_heading()`: No, and OK).
 
@@ -364,6 +364,13 @@ fn every_window_has_a_close_button_that_closes_it() {
     assert_eq!(p.rip_win.as_ref().unwrap().message, realhires::cdrip::NO_DISC);
     close_with_x(&ctx, &mut p, "Rip Audio CD");
     assert!(p.rip_win.is_none());
+
+    // ---- Burn Audio CD (2.27, item 3b): the X is Close (the same drive, still without a disc)
+    p.burn_songs(&ctx, std::slice::from_ref(&a), "Dawn".into());
+    run_until(&ctx, &mut p, "the drive's answer", |p| p.burn_win.as_ref().is_some_and(|w| w.media.is_some()));
+    assert_eq!(p.burn_win.as_ref().unwrap().media_line(), realhires::cdburn::NO_DISC);
+    close_with_x(&ctx, &mut p, "Burn Audio CD");
+    assert!(p.burn_win.is_none());
     std::env::remove_var(realhires::cdrip::SIM_ENV);
 
     // ---- Yearly Recap (2.22, item 20): the X closes it
