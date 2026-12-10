@@ -1,0 +1,379 @@
+//! 2.24 (issue #13 item 8): profiles in the app (`realhires::profiles` keeps them).
+//!
+//! Settings → Profiles turns them on and off, lists them with their pictures, and adds,
+//! renames, deletes and switches; while they are on, "Who's Listening?" asks at every start
+//! (`picker_window()`), and Switch Profile… on the same page opens it again.
+//!
+//! Choosing another profile starts the player again for it (`switched()`, called by the
+//! window's `GuiApp` before the next frame): the player in use is closed as at the end of
+//! the app (its state saved, the song stopped), the personal settings are swapped
+//! (`Profiles::keep_settings()`, `settings_for()`), and a new `Player` is made, which reads
+//! the chosen profile's player.json, plays, recaps and services.  So nothing of the other
+//! profile can be left in a list or a cache.  The system's media controls and the Windows
+//! taskbar buttons, which need the window, move to the new player.
+
+use egui::{pos2, vec2, Align2, Color32, CornerRadius, FontId, Rect, RichText, Sense, Stroke, Ui};
+use realhires::profiles::{self, NameProblem, Profile, Profiles, FIRST};
+use realhires::tr;
+
+use crate::look::{self, Palette};
+use crate::player::{ConfirmAction, NameAction, Player};
+
+pub const PICKER_ID: &str = "profiles-picker";
+
+/// The app's side of the profiles.
+pub struct ProfileUi {
+    /// what profiles.json holds, saved after every change
+    pub list: Profiles,
+    /// the profile chosen, made the one in use before the next frame (`switched()`)
+    pub switch_to: Option<String>,
+    /// Who's Listening? is open
+    pub picker: bool,
+    /// each tile of Who's Listening? as drawn last: (profile id, or "" for Add Profile, where)
+    pub tiles: Vec<(String, Rect)>,
+}
+
+impl ProfileUi {
+    /// The profiles read at the start; Who's Listening? opens when they are on.
+    pub fn new(list: Profiles) -> ProfileUi {
+        let picker = list.enabled;
+        ProfileUi { list, switch_to: None, picker, tiles: vec![] }
+    }
+}
+
+fn now() -> f64 {
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs_f64()).unwrap_or(0.0)
+}
+
+/// A name problem in words.
+fn problem_text(p: NameProblem) -> String {
+    match p {
+        NameProblem::Empty => tr!("Give the profile a name.").to_string(),
+        NameProblem::Taken(name) => tr!("There is already a profile called “{name}”.", name = name),
+        NameProblem::TooMany => tr!("This computer has as many profiles as it can have ({n}).", n = profiles::MAX_PROFILES),
+    }
+}
+
+/// A profile's picture: a circle of its colour with the first letter of its name.
+pub fn paint_avatar(ui: &Ui, center: egui::Pos2, radius: f32, p: &Profile, ring: Option<Color32>) {
+    let painter = ui.painter();
+    painter.circle_filled(center, radius, look::parse_hex(&p.colour));
+    if let Some(c) = ring {
+        painter.circle_stroke(center, radius + 3.0, Stroke::new(2.5, c));
+    }
+    painter.text(center, Align2::CENTER_CENTER, p.initial(), FontId::proportional(radius * 0.95), Color32::WHITE);
+}
+
+impl Player {
+    fn save_profiles(&mut self) {
+        if let Err(e) = self.profiles.list.save(None) {
+            realhires::applog::warning("Profiles", &format!("The profiles could not be saved: {e}"));
+            self.scanner.info = Some((tr!("Profiles").into(), tr!("The profiles could not be saved: {e}.", e = e)));
+        }
+    }
+
+    /// The profile in use.
+    pub fn profile_in_use(&self) -> String {
+        profiles::active()
+    }
+
+    /// Turn profiles on (the data there is becomes the first profile) or off (the first
+    /// profile is used again; the others are kept).
+    pub fn set_profiles_on(&mut self, on: bool) {
+        if on == self.profiles.list.enabled {
+            return;
+        }
+        self.profiles.list.set_enabled(on, &profiles::default_name(), now());
+        self.save_profiles();
+        realhires::applog::info("Profiles", if on { "Profiles were turned on." } else { "Profiles were turned off." });
+        if !on && self.profile_in_use() != FIRST {
+            self.switch_profile(FIRST);
+        }
+    }
+
+    /// Add Profile…: a new profile with this computer's library and nothing else of its own.
+    pub fn add_profile(&mut self, name: &str) -> Result<String, String> {
+        let cfg = self.scanner.cfg.clone();
+        let id = self.profiles.list.add(name, &cfg, now()).map_err(problem_text)?;
+        self.save_profiles();
+        realhires::applog::info("Profiles", "A profile was added.");
+        Ok(id)
+    }
+
+    pub fn rename_profile(&mut self, id: &str, name: &str) -> Result<(), String> {
+        self.profiles.list.rename(id, name).map_err(problem_text)?;
+        self.save_profiles();
+        Ok(())
+    }
+
+    /// Delete a profile (asked first): its likes, playlists, play history, recaps,
+    /// services and settings; never the first profile or the one in use.
+    pub fn delete_profile(&mut self, id: &str) {
+        if id == FIRST || id == self.profile_in_use() || !self.profiles.list.remove(id) {
+            return;
+        }
+        self.save_profiles();
+        match profiles::delete_files(id, self.history.as_ref()) {
+            Ok(plays) => {
+                realhires::applog::info("Profiles", &format!("A profile was deleted, with {plays} plays."));
+            }
+            Err(e) => {
+                realhires::applog::warning("Profiles", &format!("A deleted profile's folder could not be removed: {e}"));
+            }
+        }
+    }
+
+    /// A job that writes songs is under way (renaming, deleting, converting, writing
+    /// ReplayGain tags): another profile waits for it, as closing its window does.
+    fn writing_files(&self) -> bool {
+        self.tag_job.is_some()
+            || self.delete_job.is_some()
+            || self.convert_win.as_ref().is_some_and(|w| w.busy())
+            || self.rg_scan.as_ref().is_some_and(|w| w.busy())
+    }
+
+    /// Use profile `id` from the next frame on (the app starts again for it).
+    pub fn switch_profile(&mut self, id: &str) {
+        self.profiles.picker = false;
+        if id == self.profile_in_use() || (id != FIRST && self.profiles.list.get(id).is_none()) {
+            return;
+        }
+        if self.writing_files() {
+            self.scanner.info = Some((
+                tr!("Profiles").into(),
+                tr!("Songs are being written. Switch profiles when that is done.").into(),
+            ));
+            return;
+        }
+        self.profiles.switch_to = Some(id.to_string());
+    }
+
+    /// Settings → Profiles.
+    pub fn profiles_settings(&mut self, ui: &mut Ui, pal: &Palette) {
+        ui.label(
+            RichText::new(tr!(
+                "Profiles let everyone who uses this computer keep their own likes and dislikes, playlists, play \
+                 history and Your Stats, For You, yearly recaps, layout, equalizer, listening services, theme and \
+                 language, over the same library. The songs, their Quality Check results, moods and loudness, and the \
+                 other settings are shared."
+            ))
+            .color(pal.secondary),
+        );
+        ui.add_space(10.0);
+        let mut on = self.profiles.list.enabled;
+        if ui.checkbox(&mut on, tr!("Use profiles")).changed() {
+            self.set_profiles_on(on);
+        }
+        ui.add_space(4.0);
+        if !self.profiles.list.enabled {
+            let name = self.profiles.list.profiles.first().map(|p| p.name.clone()).unwrap_or_default();
+            let text = match self.profiles.list.profiles.len() {
+                0 => tr!("Turned on, the likes, playlists and history you have now become your profile, and Who's Listening? asks at every start.").to_string(),
+                1 => tr!("Profiles are off: the app uses the likes, playlists and history of {name}.", name = name),
+                2 => tr!(
+                    "Profiles are off: the app uses the likes, playlists and history of {name}. The other profile is kept until you delete it.",
+                    name = name
+                ),
+                n => tr!(
+                    "Profiles are off: the app uses the likes, playlists and history of {name}. The other {n} profiles are kept until you delete them.",
+                    name = name,
+                    n = n - 1
+                ),
+            };
+            ui.label(RichText::new(text).color(pal.secondary));
+            return;
+        }
+        ui.label(RichText::new(tr!("Who's Listening? asks at every start.")).color(pal.secondary));
+        ui.add_space(10.0);
+        let in_use = self.profile_in_use();
+        let list = self.profiles.list.profiles.clone();
+        let mut action: Option<(&str, String)> = None;
+        egui::Grid::new("profiles-list").num_columns(3).spacing([12.0, 10.0]).show(ui, |ui| {
+            for p in &list {
+                let (rect, _) = ui.allocate_exact_size(vec2(36.0, 36.0), Sense::hover());
+                paint_avatar(ui, rect.center(), 16.0, p, None);
+                ui.vertical(|ui| {
+                    ui.label(RichText::new(&p.name).strong().color(pal.text));
+                    let note = match (p.id == in_use, p.is_first()) {
+                        (true, true) => tr!("In use · the first profile").to_string(),
+                        (true, false) => tr!("In use").to_string(),
+                        (false, true) => tr!("The first profile").to_string(),
+                        (false, false) => String::new(),
+                    };
+                    if !note.is_empty() {
+                        ui.label(RichText::new(note).small().color(pal.secondary));
+                    }
+                });
+                ui.horizontal(|ui| {
+                    if p.id != in_use && ui.button(tr!("Use")).clicked() {
+                        action = Some(("use", p.id.clone()));
+                    }
+                    if ui.button(tr!("Rename…")).clicked() {
+                        action = Some(("rename", p.id.clone()));
+                    }
+                    let can_delete = !p.is_first() && p.id != in_use;
+                    let r = ui.add_enabled(can_delete, egui::Button::new(tr!("Delete…")));
+                    let r = if p.is_first() {
+                        r.on_disabled_hover_text(tr!("The first profile keeps the data there was before profiles; it cannot be deleted."))
+                    } else {
+                        r.on_disabled_hover_text(tr!("Switch to another profile to delete this one."))
+                    };
+                    if r.clicked() {
+                        action = Some(("delete", p.id.clone()));
+                    }
+                });
+                ui.end_row();
+            }
+        });
+        ui.add_space(12.0);
+        ui.horizontal(|ui| {
+            let room = self.profiles.list.profiles.len() < profiles::MAX_PROFILES;
+            if ui.add_enabled(room, egui::Button::new(tr!("Add Profile…"))).clicked() {
+                action = Some(("add", String::new()));
+            }
+            if ui.button(tr!("Switch Profile…")).clicked() {
+                self.profiles.picker = true;
+            }
+        });
+        match action {
+            Some(("use", id)) => self.switch_profile(&id),
+            Some(("rename", id)) => {
+                let name = self.profiles.list.get(&id).map(|p| p.name.clone()).unwrap_or_default();
+                self.ask_name(tr!("Rename Profile"), &name, NameAction::RenameProfile(id));
+            }
+            Some(("delete", id)) => self.confirm = Some(ConfirmAction::DeleteProfile(id)),
+            Some(("add", _)) => self.ask_name(tr!("Add Profile"), "", NameAction::NewProfile),
+            _ => {}
+        }
+    }
+}
+
+/// Who's Listening?: the profiles to choose from, and Add Profile.  Returns whether it is open.
+pub fn picker_window(p: &mut Player, ctx: &egui::Context, pal: &Palette) -> bool {
+    if !p.profiles.picker || !p.profiles.list.enabled {
+        p.profiles.picker = false;
+        return false;
+    }
+    let keys = p.name_dialog.is_none() && p.confirm.is_none();
+    let in_use = p.profile_in_use();
+    let list = p.profiles.list.profiles.clone();
+    let room = list.len() < profiles::MAX_PROFILES;
+    let screen = ctx.content_rect();
+    let mut open = true;
+    let mut chosen: Option<String> = None;
+    let mut add = false;
+    let mut manage = false;
+    let mut tiles = vec![];
+    egui::Window::new(tr!("Who's Listening?"))
+        .id(egui::Id::new(PICKER_ID))
+        .open(&mut open)
+        .collapsible(false)
+        .resizable(false)
+        .max_size(screen.size() - vec2(20.0, 40.0))
+        .constrain_to(screen)
+        .pivot(Align2::CENTER_CENTER)
+        .default_pos(screen.center())
+        .show(ctx, |ui| {
+            egui::ScrollArea::vertical().max_height(screen.height() - 160.0).show(ui, |ui| {
+                let per_row = (((screen.width() - 80.0) / 124.0).floor() as usize).clamp(2, 5);
+                let count = list.len() + usize::from(room);
+                ui.set_width(per_row.min(count) as f32 * 124.0);
+                for row in 0..count.div_ceil(per_row) {
+                    ui.horizontal(|ui| {
+                        for i in row * per_row..((row + 1) * per_row).min(count) {
+                            let (rect, resp) = ui.allocate_exact_size(vec2(116.0, 132.0), Sense::click());
+                            if resp.hovered() {
+                                ui.painter().rect_filled(rect, CornerRadius::same(10), pal.row_hover);
+                            }
+                            let center = pos2(rect.center().x, rect.top() + 52.0);
+                            let label_at = pos2(rect.center().x, rect.top() + 110.0);
+                            match list.get(i) {
+                                Some(prof) => {
+                                    let ring = (prof.id == in_use).then_some(pal.accent);
+                                    paint_avatar(ui, center, 40.0, prof, ring);
+                                    let name = crate::pages::elided(ui, &prof.name, look::text(14.0), pal.text, rect.width() - 8.0);
+                                    ui.painter().galley(label_at - name.size() / 2.0, name, pal.text);
+                                    if resp.clicked() {
+                                        chosen = Some(prof.id.clone());
+                                    }
+                                    tiles.push((prof.id.clone(), rect));
+                                }
+                                None => {
+                                    ui.painter().circle_stroke(center, 40.0, Stroke::new(2.0, pal.secondary));
+                                    ui.painter().text(center, Align2::CENTER_CENTER, "+", FontId::proportional(40.0), pal.secondary);
+                                    let name = crate::pages::elided(ui, tr!("Add Profile"), look::text(14.0), pal.secondary, rect.width() - 8.0);
+                                    ui.painter().galley(label_at - name.size() / 2.0, name, pal.secondary);
+                                    if resp.clicked() {
+                                        add = true;
+                                    }
+                                    tiles.push((String::new(), rect));
+                                }
+                            }
+                        }
+                    });
+                }
+            });
+            ui.add_space(8.0);
+            ui.vertical_centered(|ui| {
+                if ui.link(tr!("Manage Profiles")).clicked() {
+                    manage = true;
+                }
+            });
+        });
+    p.profiles.tiles = tiles;
+    if keys && ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
+        open = false;
+    }
+    if let Some(id) = chosen {
+        p.switch_profile(&id);
+        return true;
+    }
+    if add {
+        p.ask_name(tr!("Add Profile"), "", NameAction::NewProfile);
+    }
+    if manage {
+        p.profiles.picker = false;
+        p.settings_group = crate::pages::settings_groups().position(|g| g == crate::pages::PROFILES_GROUP).unwrap_or(0);
+        p.go(crate::player::Page::Settings);
+        return true;
+    }
+    if !open {
+        p.profiles.picker = false; // the profile in use goes on
+    }
+    true
+}
+
+/// The player for the profile chosen in `old` (`ProfileUi::switch_to`), made after `old`
+/// was closed as at the end of the app; `old` itself when none was chosen.
+pub fn switched(mut old: Player, ctx: &egui::Context) -> Player {
+    let Some(to) = old.profiles.switch_to.take() else { return old };
+    let from = profiles::active();
+    old.on_exit();
+    // the settings in use, a change still waiting on the Settings page included
+    let cfg = old.settings_draft_ref().cloned().unwrap_or_else(|| old.scanner.cfg.clone());
+    let mut list = old.profiles.list.clone();
+    list.keep_settings(&from, &cfg);
+    if list.enabled {
+        list.last = to.clone();
+    }
+    let to = list.in_use().to_string();
+    let cfg = list.settings_for(&to, &cfg);
+    if let Err(e) = list.save(None) {
+        realhires::applog::warning("Profiles", &format!("The profiles could not be saved: {e}"));
+    }
+    if let Err(e) = realhires::settings::save(&cfg, None) {
+        realhires::applog::warning("Profiles", &format!("The settings could not be saved: {e}"));
+    }
+    realhires::applog::info("Profiles", "Another profile is in use.");
+    let taskbar = std::mem::take(&mut old.taskbar);
+    let media = std::mem::take(&mut old.media);
+    // the song, the servers and the plugins of the player in use end before the new one starts
+    drop(old);
+    ctx.set_zoom_factor(1.0); // the new player sets its own text size
+    let mut p = Player::new(ctx, cfg, vec![]);
+    p.taskbar = taskbar;
+    p.media = media;
+    p.profiles.picker = false;
+    ctx.request_repaint();
+    p
+}

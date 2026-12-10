@@ -13,6 +13,14 @@ use realhires::settings::{Settings, GROUPS};
 
 /// The Settings page's group of the add-ons (2.7, item 6), after `settings::GROUPS`.
 pub const ADDONS_GROUP: &str = "Add-ons";
+/// 2.24 (issue #13 item 8): the player's own group after Add-ons (`profilewin.rs`; kept in
+/// profiles.json, not settings.json)
+pub const PROFILES_GROUP: &str = "Profiles";
+
+/// The groups of the Settings page: the shared ones, then the player's own.
+pub fn settings_groups() -> impl Iterator<Item = &'static str> {
+    GROUPS.iter().copied().chain([ADDONS_GROUP, PROFILES_GROUP])
+}
 use realhires::{n_, tr};
 
 use crate::icons::{self, Icon};
@@ -2671,7 +2679,7 @@ impl Player {
         ui.horizontal_top(|ui| {
             ui.allocate_ui_with_layout(vec2(180.0, height), Layout::top_down(Align::Min), |ui| {
                 // 2.7 (item 6): the player's own group Add-ons after the shared ones
-                for (i, g) in GROUPS.iter().chain([ADDONS_GROUP].iter()).enumerate() {
+                for (i, g) in settings_groups().enumerate() {
                     let (rect, resp) = ui.allocate_exact_size(vec2(170.0, 30.0), Sense::click());
                     let sel = self.settings_group == i;
                     if sel {
@@ -2714,13 +2722,17 @@ impl Player {
             });
             ui.add_space(18.0);
             ui.vertical(|ui| {
-                let group = GROUPS.get(self.settings_group).copied().unwrap_or(ADDONS_GROUP);
+                let group = settings_groups().nth(self.settings_group).unwrap_or(ADDONS_GROUP);
                 ui.label(RichText::new(i18n::tr(group)).font(look::title(20.0)).color(pal.text));
                 ui.add_space(8.0);
                 let view = egui::ScrollArea::vertical().id_salt("settings-page").auto_shrink([false, false]).show(ui, |ui| {
                     look::clear_of_scroll_bar(ui); // 2.13: the theme tiles ran under the floating bar
                     if group == ADDONS_GROUP {
                         self.addons_settings_ui(ui, pal); // 2.7 (item 6): no settings of settings.json
+                        return;
+                    }
+                    if group == PROFILES_GROUP {
+                        self.profiles_settings(ui, pal); // 2.24 (item 8): profiles.json
                         return;
                     }
                     self.settings_actions(ui, pal, group);

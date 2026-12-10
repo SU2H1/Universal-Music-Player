@@ -17,6 +17,9 @@ pub const FIXED_MESSAGES: [&str; 2] = [UNREADABLE_PICTURE, NOT_SAVED];
 
 /// The folder of the playlists' own covers.
 pub fn cover_dir() -> PathBuf {
+    if let Some(dir) = crate::profiles::other_dir() {
+        return dir.join(FOLDER); // 2.24 (item 8): beside the profile's own playlists
+    }
     let player = crate::playerstate::default_path();
     player.parent().map(|p| p.to_path_buf()).unwrap_or_else(|| PathBuf::from(".")).join(FOLDER)
 }

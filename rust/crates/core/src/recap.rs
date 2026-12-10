@@ -184,6 +184,9 @@ pub fn unseen(recaps: &[Recap]) -> Option<i32> {
 /// `recaps.json` beside `player.json` (the likes, playlists and other things the player
 /// keeps), or `$REALHIRES_RECAPS`.
 pub fn default_path() -> PathBuf {
+    if let Some(dir) = crate::profiles::other_dir() {
+        return dir.join("recaps.json"); // 2.24 (item 8): each profile's own
+    }
     std::env::var_os(RECAPS_ENV)
         .filter(|x| !x.is_empty())
         .map(PathBuf::from)

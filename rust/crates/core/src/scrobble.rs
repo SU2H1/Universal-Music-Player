@@ -410,6 +410,9 @@ pub struct Book {
 
 /// Where the accounts are kept: `$REALHIRES_SCROBBLING`, else beside `player.json`.
 pub fn path() -> PathBuf {
+    if let Some(dir) = crate::profiles::other_dir() {
+        return dir.join(FILE); // 2.24 (item 8): each profile signs in to its own services
+    }
     std::env::var_os(ENV).filter(|v| !v.is_empty()).map(PathBuf::from).unwrap_or_else(|| {
         let player = crate::playerstate::default_path();
         player.parent().map(Path::to_path_buf).unwrap_or_else(crate::store::data_dir).join(FILE)

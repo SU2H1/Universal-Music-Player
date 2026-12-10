@@ -1,6 +1,8 @@
 //! The user asked for the lyrics code to be credited (2026-11-24): LRCLIB and
 //! LRCGET (both MIT, by tranxuanthang) are named in the README, the packaged
-//! README, the release notes and both places of the app (lyrics window, About).
+//! README and both places of the app (lyrics window, About).  Since 2.24.0 the
+//! release notes carry no credits: the README's Acknowledgements is the one place
+//! (the user's rule of 2026-12-10).
 //! This replaced `test_lrclib_and_lrcget_are_credited` of the Python tests when
 //! development moved to Rust only (2026-12-03).
 
@@ -26,7 +28,8 @@ fn lrclib_and_lrcget_are_credited() {
         }
     }
     let notes = read("packaging/RELEASE_NOTES.md");
-    assert!(notes.contains("LRCGET by tranxuanthang") && notes.contains("MIT-licensed"));
+    assert!(!notes.contains("## Credits"), "the credits are in the README's Acknowledgements, not on every release page");
+    assert!(read("README.md").contains("## Acknowledgements"));
     assert!(CREDIT.contains("LRCLIB") && CREDIT.contains("LRCGET by tranxuanthang"), "{CREDIT}");
     assert!(ABOUT_CREDIT.contains("LRCGET by tranxuanthang (MIT License)"), "{ABOUT_CREDIT}");
     assert!(read("rust/crates/gui/src/lyrics.rs").contains("CREDIT.into()"));

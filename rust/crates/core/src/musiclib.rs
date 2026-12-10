@@ -414,6 +414,18 @@ fn add_column(db: &Connection, table: &str, name: &str, kind: &str) -> rusqlite:
     Ok(())
 }
 
+/// 2.24 (item 8): the condition that keeps the plays of the profile in use, its id being
+/// parameter `n` (`profiles::plays_profile()`: "" for the first profile, whose plays have
+/// none).  Renaming and forgetting songs touch every profile's plays.
+fn whose(n: usize) -> String {
+    format!("COALESCE(profile, '') = ?{n}")
+}
+
+/// The profile a new play is logged for: NULL for the first profile, as before 2.24.
+fn profile_value() -> Option<String> {
+    Some(crate::profiles::plays_profile()).filter(|p| !p.is_empty())
+}
+
 pub struct Library {
     pub path: PathBuf,
     db: Connection,
@@ -436,6 +448,7 @@ impl Library {
         db.execute_batch(HIDDEN_TABLE)?; // 2.6 (1ab): Remove from Library
         add_place_columns(&db)?; // 2.4
         add_column(&db, "tracks", "added", "INTEGER")?; // 2.6
+        add_column(&db, "plays", "profile", "TEXT")?; // 2.24 (item 8): whose play it is (NULL: the first profile's)
         let version: Option<String> =
             db.query_row("SELECT value FROM meta WHERE key = 'version'", [], |r| r.get(0)).ok();
         let version = version.map(|v| v.trim().parse::<i64>().unwrap_or(0));
@@ -498,8 +511,8 @@ impl Library {
             .execute(
                 &format!(
                     "INSERT INTO plays (path, started, seconds, duration, title, artist, album, album_artist, genre, \
-                     year, composer, {}) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, \
-                     ?16, ?17)",
+                     year, composer, {}, profile) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, \
+                     ?15, ?16, ?17, ?18)",
                     PLACE_COLUMNS.join(", ")
                 ),
                 params![
@@ -519,7 +532,8 @@ impl Library {
                     text(|p| &p.country),
                     text(|p| &p.country_code),
                     place.and_then(|p| p.latitude),
-                    place.and_then(|p| p.longitude)
+                    place.and_then(|p| p.longitude),
+                    profile_value()
                 ],
             )
             .is_ok()
@@ -531,7 +545,8 @@ impl Library {
         let Ok(tx) = self.db.unchecked_transaction() else { return 0 };
         let sql = format!(
             "INSERT INTO plays (path, started, seconds, duration, title, artist, album, album_artist, genre, year, \
-             composer, {}) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17)",
+             composer, {}, profile) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, \
+             ?17, ?18)",
             PLACE_COLUMNS.join(", ")
         );
         let mut added = 0;
@@ -559,7 +574,8 @@ impl Library {
                         text(|x| &x.country),
                         text(|x| &x.country_code),
                         place.and_then(|x| x.latitude),
-                        place.and_then(|x| x.longitude)
+                        place.and_then(|x| x.longitude),
+                        profile_value()
                     ],
                 )
                 .unwrap_or(0);
@@ -623,7 +639,7 @@ impl Library {
     /// the File tab of Properties: (0, None) for a song never played.
     pub fn song_plays(&self, path: &str) -> (i64, Option<f64>) {
         self.db
-            .query_row("SELECT COUNT(*), MAX(started) FROM plays WHERE path = ?1", params![path], |r| {
+            .query_row(&format!("SELECT COUNT(*), MAX(started) FROM plays WHERE path = ?1 AND {}", whose(2)), params![path, crate::profiles::plays_profile()], |r| {
                 Ok((r.get::<_, i64>(0)?, r.get::<_, Option<f64>>(1)?))
             })
             .unwrap_or((0, None))
@@ -634,12 +650,13 @@ impl Library {
     pub fn plays(&self, since: f64, until: Option<f64>) -> Vec<crate::stats::Play> {
         let q = format!(
             "SELECT path, started, seconds, duration, title, artist, album, album_artist, genre, year, composer, {} \
-             FROM plays WHERE started >= ?1 AND started < ?2 ORDER BY started, id",
-            PLACE_COLUMNS.join(", ")
+             FROM plays WHERE started >= ?1 AND started < ?2 AND {} ORDER BY started, id",
+            PLACE_COLUMNS.join(", "),
+            whose(3)
         );
         let Ok(mut st) = self.db.prepare(&q) else { return vec![] };
         let s = |r: &rusqlite::Row, i: usize| r.get::<_, Option<String>>(i).ok().flatten().unwrap_or_default();
-        let rows = st.query_map(params![since, until.unwrap_or(f64::INFINITY)], |r| {
+        let rows = st.query_map(params![since, until.unwrap_or(f64::INFINITY), crate::profiles::plays_profile()], |r| {
             let o = |i: usize| r.get::<_, Option<String>>(i).ok().flatten();
             let n = |i: usize| r.get::<_, Option<f64>>(i).ok().flatten().map(crate::json::Value::Float);
             let place = match (o(11), o(12), o(13)) {
@@ -674,7 +691,12 @@ impl Library {
     /// When the oldest logged play started (None without plays): Most Played's
     /// period control goes back no further (2.5; Python `first_play`).
     pub fn first_play(&self) -> Option<f64> {
-        self.db.query_row("SELECT MIN(started) FROM plays", [], |r| r.get::<_, Option<f64>>(0)).ok().flatten()
+        self.db
+            .query_row(&format!("SELECT MIN(started) FROM plays WHERE {}", whose(1)), params![crate::profiles::plays_profile()], |r| {
+                r.get::<_, Option<f64>>(0)
+            })
+            .ok()
+            .flatten()
     }
 
     /// Clear the place of every play (2.4, Settings → Forget play locations…);
@@ -682,32 +704,46 @@ impl Library {
     pub fn forget_places(&self) -> usize {
         let set = PLACE_COLUMNS.iter().map(|c| format!("{c} = NULL")).collect::<Vec<_>>().join(", ");
         let any = PLACE_COLUMNS.iter().map(|c| format!("{c} IS NOT NULL")).collect::<Vec<_>>().join(" OR ");
-        self.db.execute(&format!("UPDATE plays SET {set} WHERE {any}"), []).unwrap_or(0)
+        self.db
+            .execute(&format!("UPDATE plays SET {set} WHERE ({any}) AND {}", whose(1)), params![crate::profiles::plays_profile()])
+            .unwrap_or(0)
     }
 
     /// How many plays have a place.
     pub fn places_count(&self) -> usize {
         let any = PLACE_COLUMNS.iter().map(|c| format!("{c} IS NOT NULL")).collect::<Vec<_>>().join(" OR ");
         self.db
-            .query_row(&format!("SELECT COUNT(*) FROM plays WHERE {any}"), [], |r| r.get::<_, i64>(0))
+            .query_row(&format!("SELECT COUNT(*) FROM plays WHERE ({any}) AND {}", whose(1)), params![crate::profiles::plays_profile()], |r| {
+                r.get::<_, i64>(0)
+            })
             .map(|n| n as usize)
             .unwrap_or(0)
     }
 
     /// The songs played last, newest first, each once.
     pub fn recently_played(&self, limit: usize) -> Vec<String> {
-        let Ok(mut st) = self.db.prepare(
-            "SELECT path, MAX(started) AS last FROM plays GROUP BY path ORDER BY last DESC, path LIMIT ?1",
-        ) else {
+        let Ok(mut st) = self.db.prepare(&format!(
+            "SELECT path, MAX(started) AS last FROM plays WHERE {} GROUP BY path ORDER BY last DESC, path LIMIT ?1",
+            whose(2)
+        )) else {
             return vec![];
         };
-        st.query_map(params![limit as i64], |r| r.get::<_, String>(0))
+        st.query_map(params![limit as i64, crate::profiles::plays_profile()], |r| r.get::<_, String>(0))
             .map(|it| it.filter_map(Result::ok).collect())
             .unwrap_or_default()
     }
 
+    /// Forget the plays of the profile in use (2.24: the other profiles keep theirs).
     pub fn clear_history(&self) -> usize {
-        self.db.execute("DELETE FROM plays", []).unwrap_or(0)
+        self.db.execute(&format!("DELETE FROM plays WHERE {}", whose(1)), params![crate::profiles::plays_profile()]).unwrap_or(0)
+    }
+
+    /// 2.24 (item 8): forget the plays of a profile that was deleted (never the first's).
+    pub fn delete_profile_plays(&self, id: &str) -> usize {
+        if id.is_empty() || id == crate::profiles::FIRST {
+            return 0;
+        }
+        self.db.execute("DELETE FROM plays WHERE profile = ?1", params![id]).unwrap_or(0)
     }
 
     /// Every song of the index but the hidden ones (2.6, Remove from Library).
