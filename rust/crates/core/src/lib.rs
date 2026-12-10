@@ -69,6 +69,7 @@ pub mod settings;
 pub mod smarttabs;
 pub mod stats;
 pub mod streaks;
+pub mod recap;
 pub mod store;
 pub mod tagedit;
 pub mod tagformat;

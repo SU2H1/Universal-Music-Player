@@ -3307,3 +3307,26 @@ in the Skin Head layout) and Now Playing's cover for the playing song, and the n
 every day of a listening streak (3 or more days in a row with music, past streaks too) with a small flame at the top
 right of the day, counting the days with music as its "Longest streak" card does. **Settings → Appearance → Show
 listening streaks** (on by default) hides every flame. Released as 2.21.0.
+
+## 2.22 (built on 2026-12-10)
+
+### Yearly recap (issue #13 item 20)
+
+Item 20: Yearly recap (Wrapped-style): a new recap released as a pop-up on December 2nd, past years kept to look back
+at, each recap downloadable as an image, showing listening streaks, top songs, albums, genres and artists, total
+listening minutes and similar highlights; the user can customise the image's look (such as its colours) and choose which
+sections appear, but cannot change the rankings or numbers. Built after the user's "Start working on features that
+won't cause trouble due to overlap in code" (2026-12-10); nothing beyond the item was added.
+
+Settled while building: a year's recap counts the plays from 1 January to the start of 2 December on the computer's
+calendar, and is made on the first start (or hour) from 2 December on; the recaps of earlier years with plays are made
+at the same time, and only the newest pops up. Its sections, in order: **Minutes listened** (with the number of plays),
+**Longest listening streak** (the longest run of days with music, with its first and last day, as Your Stats' "Longest
+streak" counts it), **Top songs**, **Top artists**, **Top albums** and **Top genres** (5 each, by plays, then minutes,
+only what was played) and **Highlights** (days with music, songs played by how many artists, the biggest day and the top
+month with their minutes). The recap is kept in `recaps.json` beside `player.json`, so its numbers and rankings never
+change afterwards, clearing the history included; only its look (background, text and accent colours; Reset Colours) and
+which sections it shows can be changed. The window shows it as a 9:16 card (a phone story's shape) beside its settings;
+**Save as Image…** saves the card as a PNG picture at the screen's pixel density. **Yearly Recap…** at the top of Your
+Stats opens the newest again, with the year to pick beside the card when there are several; before the first recap it
+is greyed out and says when it comes. No recap is made while another computer's library is in use. Released as 2.22.0.

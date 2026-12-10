@@ -201,6 +201,7 @@ fn every_window_has_a_close_button_that_closes_it() {
     std::env::set_var("REALHIRES_SETTINGS", tmp.join("settings.json"));
     std::env::set_var(musiclib::LIBRARY_ENV, tmp.join("library.sqlite"));
     std::env::set_var(playerstate::PLAYER_ENV, tmp.join("player.json"));
+    std::env::set_var(realhires::recap::RECAPS_ENV, tmp.join("recaps.json"));
     std::env::set_var(crate::audio::BACKEND_ENV, "null");
     std::env::set_var(realhires::themes::THEMES_ENV, tmp.join("themes.json"));
     std::env::set_var(realhires::smarttabs::TABS_ENV, tmp.join("tabs"));
@@ -353,6 +354,14 @@ fn every_window_has_a_close_button_that_closes_it() {
     assert!(p.convert_win.is_some());
     close_with_x(&ctx, &mut p, "Convert");
     assert!(p.convert_win.is_none());
+
+    // ---- Yearly Recap (2.22, item 20): the X closes it
+    let r = realhires::recap::Recap { year: 2025, minutes: 90, plays: 30, ..Default::default() };
+    realhires::recap::save(&[r], None).unwrap();
+    p.open_recap(None);
+    assert!(p.recap_win.is_some());
+    close_with_x(&ctx, &mut p, "Yearly Recap");
+    assert!(p.recap_win.is_none());
 
     p.all_tags(&a);
     run_until(&ctx, &mut p, "All Tags' fields", |p| p.alltags.as_ref().is_some_and(|w| w.tags.is_some()));
