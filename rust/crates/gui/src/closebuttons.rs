@@ -5,7 +5,8 @@
 //! crossing lines at its right end) and clicks it; the Properties window's X
 //! also ends a clipboard watch, the MusicBrainz window's a lookup that runs,
 //! and the X on Properties' clipboard-watch note ends the watch alone.  Tag Tools,
-//! All Tags and its field dialog (whose X is Cancel) have it too, and so do the
+//! All Tags and its field dialog (whose X is Cancel) have it too, as does ReplayGain
+//! Scan (2.18), and so do the
 //! Quality check page's questions and messages, egui `Modal`s without a title bar,
 //! at the right end of their heading (`dialogs::modal_heading()`: No, and OK).
 
@@ -340,6 +341,12 @@ fn every_window_has_a_close_button_that_closes_it() {
     close_with_x(&ctx, &mut p, "Tag Tools");
     assert!(p.tagtools.is_none());
     assert_eq!(tag(&a, "title").as_deref(), Some("Dawn"), "the X wrote nothing");
+
+    // ---- ReplayGain Scan (2.18, item 5): the X is Close
+    p.replaygain_scan(std::slice::from_ref(&a), "Dawn".into());
+    run_until(&ctx, &mut p, "the ReplayGain measurement", |p| p.rg_scan.as_ref().is_some_and(|w| !w.busy()));
+    close_with_x(&ctx, &mut p, "ReplayGain Scan");
+    assert!(p.rg_scan.is_none());
 
     p.all_tags(&a);
     run_until(&ctx, &mut p, "All Tags' fields", |p| p.alltags.as_ref().is_some_and(|w| w.tags.is_some()));

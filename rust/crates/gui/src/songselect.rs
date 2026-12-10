@@ -221,6 +221,7 @@ impl Player {
             self.tag_tools(paths.to_vec(), plural(n, "song"), rows);
             ui.close();
         }
+        self.replaygain_entry(ui, paths, &plural(n, "song")); // 2.18 (item 5)
         if ui.button(tr!("Check their quality")).clicked() {
             self.scanner.clear();
             for p in paths {

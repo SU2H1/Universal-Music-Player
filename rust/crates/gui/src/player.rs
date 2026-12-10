@@ -993,6 +993,8 @@ pub struct Player {
     pub cover_win: Option<crate::coverwin::CoverWin>,
     /// 2.5: the Tag Tools window and the All Tags window (one of each at a time)
     pub tagtools: Option<crate::tagtools::TagTools>,
+    /// 2.18 (item 5): the ReplayGain Scan window (`rgscanwin.rs`)
+    pub rg_scan: Option<crate::rgscanwin::RgScan>,
     pub alltags: Option<crate::tagtools::AllTagsWin>,
     /// the MusicBrainz window (2.1, one at a time)
     pub mb_win: Option<crate::mbwin::MbWindow>,
@@ -1300,6 +1302,7 @@ impl Player {
             themes_gen: 0,
             edit_info: None,
             tagtools: None,
+            rg_scan: None,
             alltags: None,
             cover_win: None,
             mb_win: None,
@@ -4178,6 +4181,9 @@ impl Player {
         }
         // 2.5: the Tag Tools and All Tags windows; Esc and Enter belong to them while they are open
         let tools_open = crate::tagtools::windows(self, ctx, pal);
+        // 2.18 (item 5): the ReplayGain Scan window; Esc belongs to it when no other window has it
+        let rg_keys = !tools_open && self.edit_info.is_none() && self.confirm.is_none() && self.name_dialog.is_none();
+        crate::rgscanwin::rg_scan_window(self, ctx, pal, rg_keys);
         // 2.6 (1e): a cover change the Cover tab of a closed Properties window started
         if self.edit_info.is_none() && self.prop_view.is_some() {
             self.poll_prop_view();
@@ -7620,7 +7626,7 @@ pub(crate) mod tests {
         // 2.2: an album card's right-click menu, as the user asked ("right click songs/album
         // and press acquire metadata")
         let (items, after) = album_card_menu(&ctx, &mut p, "Night Drive");
-        assert_eq!(items, ["Play", "Shuffle", "Play Next", "Add to Queue", "Album Properties…", "Acquire Metadata…", "Rename Album…", "Merge into…", "Get lyrics…", "Mark as Instrumental", "Change Cover…", "Search Cover Online", "Tag Tools…", "Pin to Top", "Colour Label", "Remove from Library", "Delete Album…"]);
+        assert_eq!(items, ["Play", "Shuffle", "Play Next", "Add to Queue", "Album Properties…", "Acquire Metadata…", "Rename Album…", "Merge into…", "Get lyrics…", "Mark as Instrumental", "Change Cover…", "Search Cover Online", "Tag Tools…", "ReplayGain Scan…", "Pin to Top", "Colour Label", "Remove from Library", "Delete Album…"]);
         click_only(&ctx, &mut p, last_text(&after, "Acquire Metadata…"));
         p.mb_win.as_mut().expect("Acquire Metadata… opens the MusicBrainz window").set_client(crate::mbwin::test_client());
         {
@@ -7780,7 +7786,7 @@ pub(crate) mod tests {
         assert!(p.prop_view.is_none(), "the tab's view goes with Properties");
         // an album card's menu and the album page's "…" menu
         let (items, after) = album_card_menu(&ctx, &mut p, "Night Drive");
-        assert_eq!(items, ["Play", "Shuffle", "Play Next", "Add to Queue", "Album Properties…", "Acquire Metadata…", "Rename Album…", "Merge into…", "Get lyrics…", "Mark as Instrumental", "Change Cover…", "Search Cover Online", "Tag Tools…", "Pin to Top", "Colour Label", "Remove from Library", "Delete Album…"]);
+        assert_eq!(items, ["Play", "Shuffle", "Play Next", "Add to Queue", "Album Properties…", "Acquire Metadata…", "Rename Album…", "Merge into…", "Get lyrics…", "Mark as Instrumental", "Change Cover…", "Search Cover Online", "Tag Tools…", "ReplayGain Scan…", "Pin to Top", "Colour Label", "Remove from Library", "Delete Album…"]);
         click_only(&ctx, &mut p, last_text(&after, "Change Cover…"));
         assert_eq!(p.cover_win.as_ref().map(|w| w.target_paths()), Some(paths.clone()));
         p.cover_win = None;
@@ -7799,7 +7805,7 @@ pub(crate) mod tests {
             p.mb_win = None;
             frame_with(&ctx, &mut p, vec![egui::Event::PointerMoved(pos2(5.0, 835.0))]);
         }
-        assert_eq!(new_texts(&before, &after), ["Play", "Shuffle", "Play Next", "Add to Queue", "Album Properties…", "Acquire Metadata…", "Rename Album…", "Merge into…", "Get lyrics…", "Mark as Instrumental", "Change Cover…", "Search Cover Online", "Tag Tools…", "Pin to Top", "Colour Label", "Remove from Library", "Delete Album…"]);
+        assert_eq!(new_texts(&before, &after), ["Play", "Shuffle", "Play Next", "Add to Queue", "Album Properties…", "Acquire Metadata…", "Rename Album…", "Merge into…", "Get lyrics…", "Mark as Instrumental", "Change Cover…", "Search Cover Online", "Tag Tools…", "ReplayGain Scan…", "Pin to Top", "Colour Label", "Remove from Library", "Delete Album…"]);
         click_only(&ctx, &mut p, last_text(&after, "Change Cover…"));
         assert!(p.cover_win.is_some(), "the page's menu opens the Cover window");
         p.cover_win = None;

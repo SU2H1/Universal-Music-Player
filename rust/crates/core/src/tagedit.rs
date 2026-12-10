@@ -581,6 +581,17 @@ fn ffmpeg_copy(path: &str, changes: &Changes) -> Result<(), TagError> {
 /// Run FFmpeg with `make_args(temporary file)` and put the copy in the file's
 /// place when it decodes to exactly the same samples (Python `_ffmpeg_replace`).
 fn ffmpeg_replace(path: &str, make_args: impl FnOnce(&str) -> Vec<String>, what: &str) -> Result<(), TagError> {
+    ffmpeg_replace_checked(path, make_args, what, |_| Ok(()))
+}
+
+/// `ffmpeg_replace()` that also asks `check(temporary file)` before the copy takes
+/// the file's place (2.18: the ReplayGain scanner reads its tags back).
+pub(crate) fn ffmpeg_replace_checked(
+    path: &str,
+    make_args: impl FnOnce(&str) -> Vec<String>,
+    what: &str,
+    check: impl FnOnce(&str) -> Result<(), TagError>,
+) -> Result<(), TagError> {
     let ext = extension(&file_name(path));
     let folder = crate::paths::parent(&crate::paths::abspath(path));
     static N: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
@@ -613,6 +624,7 @@ fn ffmpeg_replace(path: &str, make_args: impl FnOnce(&str) -> Vec<String>, what:
                     .into(),
             ));
         }
+        check(&tmp)?;
         if let Ok(meta) = std::fs::metadata(path) {
             let _ = std::fs::set_permissions(&tmp, meta.permissions());
         }

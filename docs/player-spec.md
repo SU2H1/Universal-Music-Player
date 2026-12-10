@@ -3216,3 +3216,29 @@ a seek and every 5 seconds while playing). Their Play, Pause, Next, Previous, se
 keys, control the player; Stop pauses; the system cannot quit the app. Always on (as in other players), with
 `REALHIRES_NO_MEDIA_CONTROLS` to turn it off. Released as 2.17.0.
 
+## 2.18 (built on 2026-12-10 while 2.16.0 and 2.17.0 were being released)
+
+### The ReplayGain scanner (issue #13 item 5)
+
+Item 5 ("Full ReplayGain support"; spec "### 5. Full ReplayGain" above): a scanner that writes track and album gain
+and peak into the files, removes them, and shows what it found, through the tag writers of 2.0. Built during
+downtime under the user's standing rule; nothing beyond the item was added.
+
+Settled while building: **ReplayGain Scan…** is in the menus of a song, an album, an artist, genre or other group
+and a selection of songs, and Settings → Playback has **ReplayGain Scan of the Whole Library…**; while another
+computer's library is in use (2.16) it is refused, like every other change to files. The window measures the songs at
+once (up to four at a time) with 2.5's meter (FFmpeg's EBU R128 with the true peak), using what the library already
+measured for unchanged songs and keeping what it measures. It lists each song's loudness, track gain and peak, album
+gain and peak, and a status. **Album gain** is "The albums by their tags" (the library's albums; a song without an
+album name gets no album gain) or "All these songs as one album", worked out again at once when changed. A song that
+could not be measured, or is silent, gets nothing written and is left out of its album. **Write to Files** writes
+`REPLAYGAIN_TRACK_GAIN` ("-6.48 dB", towards −18 LUFS as the player's own measurement), `REPLAYGAIN_TRACK_PEAK`
+("0.988553", the true peak), `REPLAYGAIN_ALBUM_GAIN` and `REPLAYGAIN_ALBUM_PEAK`; Opus files get `R128_TRACK_GAIN` and
+`R128_ALBUM_GAIN` instead (RFC 7845) and lose any `REPLAYGAIN_*` tags, which the player would prefer. Every other
+ReplayGain tag (`REPLAYGAIN_REFERENCE_LOUDNESS`, stale R128 tags) is removed. **Remove ReplayGain Tags** removes them
+all. FLAC, Ogg Vorbis, Opus, MP3 (ID3v2 TXXX), WAV (an ID3v2 tag in an "id3 " chunk) and MP4/M4A (iTunes freeform
+items) are written directly, because FFmpeg's copy drops unknown tags in MP4 and WAV; AIFF, WavPack, Matroska, CAF,
+TTA and the rest through FFmpeg's stream copy. Every file is written to a copy first, and the copy replaces it only
+when its tags read back as the gains written (and an MP4 decodes to the same samples); otherwise the row gives the
+reason and the file stays as it was (Wave64, for one, whose tags FFmpeg does not keep). The window cannot be closed
+while it writes; afterwards the library reads the songs again. Released as 2.18.0.
