@@ -122,6 +122,9 @@ pub struct RipWin {
     pub read_rect: egui::Rect,
     pub rip_rect: egui::Rect,
     pub stop_rect: egui::Rect,
+    /// the height of what is under the tracks, as last drawn (the tracks get the rest, so
+    /// the window keeps its size from frame to frame)
+    below: f32,
 }
 
 /// The folder ripped discs go into: the one chosen, else the first library folder, else
@@ -182,6 +185,7 @@ impl RipWin {
             read_rect: egui::Rect::NOTHING,
             rip_rect: egui::Rect::NOTHING,
             stop_rect: egui::Rect::NOTHING,
+            below: 0.0,
         }
     }
 
@@ -630,8 +634,10 @@ impl RipWin {
                     }
                 });
                 ui.add_space(4.0);
-                let height = (ui.available_height() - 240.0).max(100.0);
+                let below = if self.below > 0.0 { self.below } else { 240.0 };
+                let height = (ui.available_height() - below).max(100.0);
                 ui.add_enabled_ui(!ripping, |ui| self.table(ui, pal, height));
+                let top = ui.cursor().top();
                 ui.add_space(4.0);
                 ui.add_enabled_ui(!ripping, |ui| {
                     ui.horizontal_wrapped(|ui| {
@@ -747,6 +753,7 @@ impl RipWin {
                         }
                     }
                 });
+                self.below = ui.cursor().top() - top;
             });
         if (!open || close) && !ripping {
             self.stop();

@@ -59,6 +59,25 @@ fn click(ctx: &egui::Context, p: &mut Player, at: Pos2) {
     run(ctx, p, vec![Event::PointerMoved(pos2(5.0, 763.0))]);
 }
 
+/// A few frames, so the window has its size after a change (egui measures it in the first
+/// ones) and a button is clicked where it is drawn.
+fn settle(ctx: &egui::Context, p: &mut Player) {
+    for _ in 0..4 {
+        run(ctx, p, vec![]);
+    }
+}
+
+/// Click the Rip button and wait for the rip.
+fn rip(ctx: &egui::Context, p: &mut Player, what: &str) {
+    settle(ctx, p);
+    let at = p.rip_win.as_ref().unwrap().rip_rect.center();
+    assert!(at.y < 768.0, "the Rip button is on the screen");
+    click(ctx, p, at);
+    let stage = p.rip_win.as_ref().unwrap().stage;
+    assert!(matches!(stage, Stage::Ripping | Stage::Done), "the Rip button took the click: {stage:?}");
+    run_until(ctx, p, what, |p| p.rip_win.as_ref().is_some_and(|w| w.stage == Stage::Done));
+}
+
 /// A fake web server on 127.0.0.1: the first route whose prefix the path starts with
 /// answers; 404 for the rest.  Every request's path is recorded.
 fn server(routes: Vec<(String, Vec<u8>)>) -> (String, std::sync::Arc<std::sync::Mutex<Vec<String>>>) {
@@ -213,11 +232,7 @@ fn the_ripper_reads_looks_up_rips_and_checks_a_disc_226() {
         w.on[1] = false;
         w.info.tracks[2].0 = "Three (Live)".into();
     }
-    run(&ctx, &mut p, vec![]);
-    let at = p.rip_win.as_ref().unwrap().rip_rect.center();
-    assert!(at.y < 768.0, "the Rip button is on the screen");
-    click(&ctx, &mut p, at);
-    run_until(&ctx, &mut p, "the rip", |p| p.rip_win.as_ref().is_some_and(|w| w.stage == Stage::Done));
+    rip(&ctx, &mut p, "the rip");
     let folder = music.join("Desk Band").join("Desk Album");
     let one = folder.join("01 One.flac").to_string_lossy().into_owned();
     let three = folder.join("03 Three (Live).flac").to_string_lossy().into_owned();
@@ -257,10 +272,7 @@ fn the_ripper_reads_looks_up_rips_and_checks_a_disc_226() {
         let w = p.rip_win.as_mut().unwrap();
         w.on = vec![false, true, false];
     }
-    run(&ctx, &mut p, vec![]);
-    let at = p.rip_win.as_ref().unwrap().rip_rect.center();
-    click(&ctx, &mut p, at);
-    run_until(&ctx, &mut p, "the second rip", |p| p.rip_win.as_ref().is_some_and(|w| w.stage == Stage::Done));
+    rip(&ctx, &mut p, "the second rip");
     {
         let w = p.rip_win.as_ref().unwrap();
         match &w.status[1] {
@@ -275,6 +287,7 @@ fn the_ripper_reads_looks_up_rips_and_checks_a_disc_226() {
     p.state.cd_offsets = vec![("DESKDRV - CD-ROM DESK-26".into(), 12)];
     p.save_state();
     assert_eq!(playerstate::load(None).cd_offsets, vec![("DESKDRV - CD-ROM DESK-26".to_string(), 12)]);
+    settle(&ctx, &mut p);
     let at = p.rip_win.as_ref().unwrap().read_rect.center();
     click(&ctx, &mut p, at);
     run_until(&ctx, &mut p, "the disc read again", |p| p.rip_win.as_ref().is_some_and(|w| w.lookup == Lookup::Found));
