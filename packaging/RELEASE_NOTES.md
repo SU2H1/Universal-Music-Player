@@ -1,6 +1,6 @@
-## What's new in 2.21.0
+## What's new in 2.22.0
 
-**Listening streaks.** Songs, albums and artists you have played on 3 or more days in a row now carry a small flame 🔥: after a song's title in every song list, at the top right of album covers, artist tiles and Now Playing's cover. Hover over it to see how many days in a row. The calendar in Your Stats marks every day of your listening streaks with a flame too. If you would rather not see them, turn off **Settings → Appearance → Show listening streaks**.
+**Your year in music.** On 2 December your **Yearly Recap** comes out and pops up once: the minutes you listened this year, your longest listening streak, your top songs, artists, albums and genres, and highlights such as your biggest day and your top month, on a card in the shape of a phone story. Recaps of earlier years with plays are made too, and every recap is kept: **Yearly Recap…** at the top of Your Stats opens them again. Change the card's colours, choose which sections it shows (the numbers and rankings stay as they were on the day it came out), and save it as a picture with **Save as Image…**.
 
 ## Download
 

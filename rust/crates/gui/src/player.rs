@@ -1001,6 +1001,9 @@ pub struct Player {
     pub rg_scan: Option<crate::rgscanwin::RgScan>,
     /// 2.19 (item 4): the Convert window (`convertwin.rs`)
     pub convert_win: Option<crate::convertwin::ConvertWin>,
+    /// 2.22 (item 20): the yearly recaps (`recapwin.rs`) and the Yearly Recap window
+    pub recaps: crate::recapwin::Recaps,
+    pub recap_win: Option<crate::recapwin::RecapWin>,
     pub alltags: Option<crate::tagtools::AllTagsWin>,
     /// the MusicBrainz window (2.1, one at a time)
     pub mb_win: Option<crate::mbwin::MbWindow>,
@@ -1312,6 +1315,8 @@ impl Player {
             tagtools: None,
             rg_scan: None,
             convert_win: None,
+            recaps: Default::default(),
+            recap_win: None,
             alltags: None,
             cover_win: None,
             mb_win: None,
@@ -3325,6 +3330,7 @@ impl Player {
         if !self.connlib.is_connected() {
             self.monthly_tick(); // 2.10: the month's For You playlist
         }
+        self.recap_tick(&ctx); // 2.22 (item 20): the year's recap on 2 December
         self.apply_settings_due(&ctx);
         self.theme_tick(); // 2.12: the theme used before the one in use
         self.net_tick(); // 2.13 (item 10): sharing the library, the Network page's answers
@@ -4205,7 +4211,9 @@ impl Player {
         let rg_keys = !tools_open && self.edit_info.is_none() && self.confirm.is_none() && self.name_dialog.is_none();
         let rg_open = crate::rgscanwin::rg_scan_window(self, ctx, pal, rg_keys);
         // 2.19 (item 4): the Convert window; Esc belongs to the ReplayGain Scan window when both are open
-        crate::convertwin::convert_window(self, ctx, pal, rg_keys && !rg_open);
+        let convert_open = crate::convertwin::convert_window(self, ctx, pal, rg_keys && !rg_open);
+        // 2.22 (item 20): the Yearly Recap window; Esc belongs to the two above when one is open
+        crate::recapwin::recap_window(self, ctx, pal, rg_keys && !rg_open && !convert_open);
         // 2.6 (1e): a cover change the Cover tab of a closed Properties window started
         if self.edit_info.is_none() && self.prop_view.is_some() {
             self.poll_prop_view();

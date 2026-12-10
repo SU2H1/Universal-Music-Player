@@ -87,6 +87,22 @@ pub fn streak_days(days: &BTreeSet<i64>) -> BTreeSet<i64> {
     out
 }
 
+/// The first and last day of the longest run of days (the earliest of equal runs).
+pub fn longest_run(days: &BTreeSet<i64>) -> Option<(i64, i64)> {
+    let mut best: Option<(i64, i64)> = None;
+    let mut start = None::<i64>;
+    let mut last = None::<i64>;
+    for &d in days {
+        let s = if last == Some(d - 1) { start.unwrap_or(d) } else { d };
+        start = Some(s);
+        last = Some(d);
+        if best.is_none_or(|(a, b)| d - s > b - a) {
+            best = Some((s, d));
+        }
+    }
+    best
+}
+
 /// The longest run of listening days, and the current one (0 when below `MIN_DAYS`).
 pub fn longest_and_current(days: &BTreeSet<i64>, today: i64) -> (i64, i64) {
     let mut longest = 0;

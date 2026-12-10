@@ -969,6 +969,7 @@ impl Player {
             if self.scrobble.book.accounts.iter().any(|a| !a.session.is_empty()) && ui.button(tr!("Listening History…")).clicked() {
                 self.open_listening_history(None);
             }
+            self.recap_button(ui); // 2.22 (item 20)
         });
         ui.add_space(12.0);
         let st = self.stats();

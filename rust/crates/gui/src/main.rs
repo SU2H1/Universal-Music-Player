@@ -128,6 +128,8 @@ mod customize220;
 #[cfg(test)]
 mod streaks221;
 #[cfg(test)]
+mod recap222;
+#[cfg(test)]
 mod jobs26;
 mod style;
 #[cfg(test)]
@@ -144,6 +146,7 @@ mod tabs;
 mod convertwin;
 mod customize;
 mod streaks;
+mod recapwin;
 mod rgscanwin;
 mod tagtools;
 mod taskbar;
