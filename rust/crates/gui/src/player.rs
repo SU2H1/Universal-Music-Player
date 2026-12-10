@@ -12,7 +12,9 @@ use std::time::{Duration, Instant};
 use egui::{pos2, vec2, Align, Align2, Color32, CornerRadius, Frame, Layout, Margin, Rect, RichText, Sense, Stroke, Ui};
 use realhires::i18n::{self, tr_name, tr_text};
 use realhires::musiclib::{self, Album, Group, Library, Track};
-use realhires::playerstate::{self, PlayerState};
+use realhires::playerstate::PlayerState;
+#[cfg(test)]
+use realhires::playerstate;
 use realhires::playqueue::{repeat_label, shuffle_label, PlayQueue, Song, REPEAT_MODES, SHUFFLE_MODES};
 use realhires::pyunicode::casefold;
 use realhires::settings::Settings;
@@ -310,12 +312,17 @@ pub enum NameAction {
     AddMapGenre(i64, i64),
     /// 2.9 (item 11): count a library genre as this genre of the map too (Properties' +)
     IncludeInMapGenre(String),
+    /// 2.24 (item 8): Add Profile…, Rename… of a profile (its id)
+    NewProfile,
+    RenameProfile(String),
 }
 
 /// A question before something is deleted.
 #[derive(Clone, Debug, PartialEq)]
 pub enum ConfirmAction {
     DeletePlaylist(String),
+    /// 2.24 (item 8): Delete… of a profile, by its id
+    DeleteProfile(String),
     /// Delete Tab… (2.3), by its name
     DeleteTab(String),
     DeleteEqPreset(String),
@@ -1004,6 +1011,8 @@ pub struct Player {
     /// 2.22 (item 20): the yearly recaps (`recapwin.rs`) and the Yearly Recap window
     pub recaps: crate::recapwin::Recaps,
     pub recap_win: Option<crate::recapwin::RecapWin>,
+    /// 2.24 (issue #13 item 8): the profiles, the one to switch to and Who's Listening?
+    pub profiles: crate::profilewin::ProfileUi,
     /// where the shuffle button was drawn last (for the tests of its menu)
     pub shuffle_button: egui::Rect,
     pub alltags: Option<crate::tagtools::AllTagsWin>,
@@ -1210,7 +1219,10 @@ impl Player {
         realhires::genremap::reload(); // 2.9 (item 11): the user's genre map, read from its file
         let quality_first = !initial.is_empty();
         let scanner = App::new(ctx, cfg, initial);
-        let state = playerstate::load(None);
+        // 2.24 (item 8): the profile in use: its player.json, plays, recaps and services
+        let profile_list = realhires::profiles::Profiles::load(None);
+        realhires::profiles::set_active(profile_list.in_use());
+        let state = realhires::profiles::load_state();
         let tracks = Library::open(None).map(|l| l.tracks()).unwrap_or_default();
         let mut engine = Engine::new();
         let (details_tx, details_rx) = mpsc::channel();
@@ -1319,6 +1331,7 @@ impl Player {
             convert_win: None,
             recaps: Default::default(),
             recap_win: None,
+            profiles: crate::profilewin::ProfileUi::new(profile_list),
             shuffle_button: egui::Rect::NOTHING,
             alltags: None,
             cover_win: None,
@@ -1983,7 +1996,7 @@ impl Player {
         self.remember_position();
         // 2.16: while another computer's library is in use, this computer's own likes,
         // dislikes and playlists are kept, and the changes go to the other computer
-        if let Err(e) = playerstate::save(&self.state_to_save(), None) {
+        if let Err(e) = realhires::profiles::save_state(&self.state_to_save()) {
             eprintln!("Real-Hi-Res: cannot save the player state: {e}");
         }
         if self.connlib.is_connected() {
@@ -2971,6 +2984,10 @@ impl Player {
             NameAction::RenameMapGenre(name) => self.rename_map_genre(&name, text)?,
             NameAction::AddMapGenre(left, top) => self.add_map_genre(text, left, top)?,
             NameAction::IncludeInMapGenre(genre) => self.include_in_map_genre(&genre, text)?,
+            NameAction::NewProfile => {
+                self.add_profile(text)?;
+            }
+            NameAction::RenameProfile(id) => self.rename_profile(&id, text)?,
             NameAction::RenameTheme(old) => {
                 let name = realhires::themes::check_name(text, &self.all_themes(), &old).map_err(|e| e.0)?;
                 if let Some(t) = self.custom_themes.iter_mut().find(|t| t.name == old) {
@@ -2988,6 +3005,7 @@ impl Player {
     pub fn confirmed(&mut self, action: ConfirmAction) {
         match action {
             ConfirmAction::DeleteTab(name) => self.delete_tab(&name),
+            ConfirmAction::DeleteProfile(id) => self.delete_profile(&id), // 2.24 (item 8)
             ConfirmAction::DeletePlaylist(id) => {
                 self.state.delete_playlist(&id);
                 self.save_state();
@@ -4233,6 +4251,12 @@ impl Player {
         if let Some((at, source)) = self.scanner.log_request.take() {
             self.show_log_before(&at, source);
         }
+        // 2.24 (item 8): Who's Listening?, at the start while profiles are on; its Add Profile
+        // and the questions are drawn over it, and Esc is its own while they are closed
+        if crate::profilewin::picker_window(self, ctx, pal) {
+            self.dialogs(ctx, pal);
+            return;
+        }
         let had_dialog = self.name_dialog.is_some() || self.confirm.is_some() || self.tag_job.is_some();
         // 2.7 (item 6, third batch): Browse add-ons, under its questions (drawn before them)
         let browser_open = crate::addonbrowser::addon_browser_window(self, ctx, pal);
@@ -4509,6 +4533,15 @@ impl Player {
                     tr!(
                         "Delete the playlist “{name}”? Its songs stay in your library.",
                         name = self.state.playlist(id).map(|p| p.name.as_str()).unwrap_or("")
+                    ),
+                    tr!("Delete"),
+                ),
+                ConfirmAction::DeleteProfile(id) => (
+                    tr!("Delete Profile"),
+                    tr!(
+                        "Delete the profile “{name}”? Its likes, playlists, play history, recaps, listening services and \
+                         settings are deleted. The songs stay in the library.",
+                        name = self.profiles.list.get(id).map(|p| p.name.as_str()).unwrap_or("")
                     ),
                     tr!("Delete"),
                 ),

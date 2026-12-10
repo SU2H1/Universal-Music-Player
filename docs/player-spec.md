@@ -3349,3 +3349,37 @@ songs in that mood (any of their moods), whether or not the Mood option is ticke
 belongs to the list playing: it goes on through the next songs (and stays listed, ticked, even while a song with fewer
 moods plays, so it can be turned off), and playing another list or turning shuffle off clears it. While shuffle is off
 the entries are greyed out. Not kept in `player.json`. Released as 2.23.0.
+
+## 2.24 (built on 2026-12-10)
+
+### Profiles over one library (issue #13 item 8)
+
+Item 8 ("Profiles like netflix accounts", "Same library"; spec "### 8. Profiles" above) with the user's rule of
+2026-12-07 that profiles must be something to opt in to or out of. Built after the user's "Okay, work on that first"
+(2026-12-10), before the rest of item 3.
+
+Settled while building: profiles are off until **Settings → Profiles → Use profiles** (a group of its own after
+Add-ons) turns them on; the data there is then becomes the first profile, named after the computer's account (Rename…
+changes it), and its files stay where they were (`player.json`, `recaps.json`, `scrobbling.json`, the playlist covers,
+and the plays without a profile in `library.sqlite`), so turning profiles off, or an older version, finds them unchanged.
+Every other profile keeps those files in `profiles/<id>` beside `player.json`, and its plays in `library.sqlite` with its
+id (`plays.profile`). Each profile has its own likes and dislikes, playlists, play history (with Your Stats, For You and
+its monthly playlists, streaks and yearly recaps), colour labels, pins, mood choices, columns, layout, volume and the
+song it was playing, equalizer with its presets, songs' own and devices' equalizers, DSP chain and VST plugins, and
+listening services; and its own personal settings: the Appearance group (language, font, text size, streaks, library
+layout, theme), scrobbling's two switches, the monthly For You playlist, play locations and which equalizer wins. A new
+profile starts with the personal settings of the profile in use and nothing else. Shared: the library and its folders,
+the Quality Check results, moods and loudness, the genre map, themes, tabs, components and add-ons installed, the other
+settings, and the parts of `player.json` that belong to the computer (the network's places and paired players, the
+library of another computer in use, the converter's encoders). A library folder's own data (2.8) is the first profile's;
+while another profile is in use, it is neither written nor merged.
+
+While profiles are on, **Who's Listening?** asks at every start (the profiles' pictures: a circle of the profile's
+colour with its initial, the profile in use ringed, then **Add Profile** and **Manage Profiles**); the window's X or Esc
+keeps the profile used last. Settings → Profiles lists the profiles with **Use**, **Rename…** and **Delete…**, and has
+**Add Profile…** and **Switch Profile…** (which asks again); at most 12 profiles, names unique in any letter case. The first
+profile and the one in use cannot be deleted; deleting a profile deletes its folder and plays after a question. Choosing
+another profile starts the player again for it, as quitting and starting the app would (the song stops, the profile's own
+last song waits where it was, the Quality Check page starts empty); it waits while songs are being written (renaming,
+deleting, converting, writing ReplayGain tags). Turning profiles off goes back to the first profile and keeps the others.
+Released as 2.24.0.

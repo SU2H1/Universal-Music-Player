@@ -404,6 +404,9 @@ impl Player {
     /// Every frame: the threads' answers, and the files written when due.
     pub fn libdata_tick(&mut self) {
         self.poll_libdata();
+        if realhires::profiles::other_dir().is_some() {
+            return; // 2.24 (item 8): a library folder carries the first profile's data only
+        }
         if !self.scanner.cfg.library_data || self.scanner.cfg.library_folders.is_empty() {
             return;
         }

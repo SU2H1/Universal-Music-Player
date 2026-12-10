@@ -363,6 +363,13 @@ fn every_window_has_a_close_button_that_closes_it() {
     close_with_x(&ctx, &mut p, "Yearly Recap");
     assert!(p.recap_win.is_none());
 
+    // ---- Who's Listening? (2.24, item 8): the X closes it, and the profile in use goes on
+    p.set_profiles_on(true);
+    p.profiles.picker = true;
+    close_with_x(&ctx, &mut p, "Who's Listening?");
+    assert!(!p.profiles.picker && p.profiles.switch_to.is_none());
+    p.set_profiles_on(false);
+
     p.all_tags(&a);
     run_until(&ctx, &mut p, "All Tags' fields", |p| p.alltags.as_ref().is_some_and(|w| w.tags.is_some()));
     settle(&ctx, &mut p);

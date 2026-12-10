@@ -55,6 +55,7 @@ pub mod paths;
 pub mod places;
 pub mod playerror;
 pub mod playerstate;
+pub mod profiles;
 pub mod playqueue;
 pub mod plcover;
 pub mod probe;

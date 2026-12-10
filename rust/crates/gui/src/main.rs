@@ -149,6 +149,9 @@ mod convertwin;
 mod customize;
 mod streaks;
 mod recapwin;
+mod profilewin;
+#[cfg(test)]
+mod profiles224;
 mod rgscanwin;
 mod tagtools;
 mod taskbar;
@@ -169,20 +172,34 @@ pub static TEST_ENV: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
 const ICON: &[u8] = include_bytes!("../../../../assets/icon.png");
 
-struct GuiApp(player::Player);
+/// The player (2.24: in an Option, so that choosing another profile can close it before the
+/// new one is made, `profilewin::switched()`).
+struct GuiApp(Option<player::Player>);
 
 impl eframe::App for GuiApp {
     /// 2.12: while the window is hidden eframe calls only this; the songs go on from here.
     fn logic(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
-        self.0.logic(ctx);
+        if let Some(p) = self.0.as_mut() {
+            p.logic(ctx);
+        }
     }
 
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
-        self.0.ui(ui);
+        // 2.24 (item 8): another profile was chosen: the player starts again for it
+        if self.0.as_ref().is_some_and(|p| p.profiles.switch_to.is_some()) {
+            if let Some(old) = self.0.take() {
+                self.0 = Some(profilewin::switched(old, ui.ctx()));
+            }
+        }
+        if let Some(p) = self.0.as_mut() {
+            p.ui(ui);
+        }
     }
 
     fn on_exit(&mut self, _gl: Option<&eframe::glow::Context>) {
-        self.0.on_exit();
+        if let Some(p) = self.0.as_mut() {
+            p.on_exit();
+        }
     }
 }
 
@@ -235,7 +252,7 @@ fn main() {
             let mut player = player::Player::new(&cc.egui_ctx, cfg, args);
             player.taskbar.attach(cc, &cc.egui_ctx); // 2.5: the Windows taskbar's buttons (nothing elsewhere)
             player.media.attach(cc, &cc.egui_ctx); // 2.17: the system's media controls
-            Ok(Box::new(GuiApp(player)))
+            Ok(Box::new(GuiApp(Some(player))))
         }),
     );
     if let Err(e) = res {
