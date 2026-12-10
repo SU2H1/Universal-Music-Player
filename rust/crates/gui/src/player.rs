@@ -885,6 +885,8 @@ pub struct Player {
     pub(crate) np_disc: Option<(String, i64, i64)>,
     /// Now Playing's cover as a record sleeve (2.5): the turn and the backs of the covers
     pub jacket: crate::jacket::Jacket,
+    /// 2.21 (item 19): the listening streaks, worked out once per new play or day
+    pub streak_cache: crate::streaks::StreakCache,
     /// where the album page drew its cover (2.5: a click opens the Cover window; for the tests)
     pub album_cover_rect: Option<Rect>,
     /// A genre's (artist's, composer's, year's) page: where its title and its Play button
@@ -1249,6 +1251,7 @@ impl Player {
             np_songs_album: String::new(),
             np_disc: None,
             jacket: Default::default(),
+            streak_cache: Default::default(),
             album_cover_rect: None,
             group_title_rect: None,
             group_play_rect: None,

@@ -1,8 +1,6 @@
-## What's new in 2.20.0
+## What's new in 2.21.0
 
-**Make the app your own, in one place.** Settings → Appearance has a new **Customize** section: pick the colours of the sidebar, the page, the playback bar, the accent and the text with a colour picker, put the sidebar on the left or the right and the playback bar at the top or the bottom, set the sidebar's width and the side of Now Playing's cover. Your colours are saved as your own theme, "My colours", so the built-in themes stay as they were.
-
-**Larger or smaller text.** The new **Text size** setting makes the whole app's text from 80 to 130 % of its normal size, and the buttons and rows around it follow, so nothing is cut off.
+**Listening streaks.** Songs, albums and artists you have played on 3 or more days in a row now carry a small flame 🔥: after a song's title in every song list, at the top right of album covers, artist tiles and Now Playing's cover. Hover over it to see how many days in a row. The calendar in Your Stats marks every day of your listening streaks with a flame too. If you would rather not see them, turn off **Settings → Appearance → Show listening streaks**.
 
 ## Download
 

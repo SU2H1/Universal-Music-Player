@@ -390,6 +390,11 @@ settings! {
     text_size: i64 = 100, "Appearance", "Text size (%)",
         s("How large the app's text is, in percent of the normal size (100). The buttons, rows and windows around \
            it grow or shrink with it, so nothing is cut off."), Int, Some(80.0), Some(130.0), NUMS;
+    // 2.21 (issue #13 item 19): the flames of listening streaks
+    show_streaks: bool = true, "Appearance", "Show listening streaks",
+        s("A flame at the top right of the songs, albums and artists you have played on 3 or more days in a row, up \
+           to today or yesterday, and on the days of your listening streaks in Your Stats' calendar. Off hides them \
+           everywhere."), Bool, None, None, NUMS;
     library_layout: String = s("Tiles"), "Appearance", "Library page",
         s("How the Library page shows All Songs, Folders, Albums and its other entries: as tiles, several side by \
            side, or as a list with one entry per row. The two buttons at the right of the Library page's title \

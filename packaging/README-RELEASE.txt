@@ -233,6 +233,9 @@ Steinberg's SDK; no plugin is bundled.
 On Windows and Linux the app uses the Inter typeface
 (https://rsms.me/inter/, Copyright (c) 2016 The Inter Project Authors),
 released under the SIL Open Font License 1.1; see LICENSE-Inter.txt.
+The flame of the listening streaks is from Noto Emoji
+(https://github.com/googlefonts/noto-emoji, Copyright 2013 Google Inc.),
+released under the SIL Open Font License 1.1 and bundled through egui.
 The player plays sound through cpal (https://github.com/RustAudio/cpal,
 Apache License 2.0).
 

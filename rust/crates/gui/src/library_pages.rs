@@ -286,6 +286,13 @@ impl Player {
                 let color = if level >= 3 { pal.on_accent } else { pal.text };
                 let font = if chosen || is_today { look::title(13.0) } else { look::text(13.0) };
                 p.text(cell.center(), Align2::CENTER_CENTER, d.to_string(), font, color);
+                // 2.21 (item 19): a day of a listening streak, a flame at the top right
+                let resp = if self.streak_day(year, month, d) {
+                    p.text(cell.right_top() + vec2(-9.0, 10.0), Align2::CENTER_CENTER, realhires::streaks::FLAME, look::text(10.0), crate::streaks::FLAME_COLOR);
+                    resp.on_hover_text(tr!("A day of a listening streak"))
+                } else {
+                    resp
+                };
                 if resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
                     chosen_day = Some(d);
                 }
