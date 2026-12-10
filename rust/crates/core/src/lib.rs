@@ -23,6 +23,7 @@ pub mod applog;
 pub mod audioout;
 pub mod bitperfect;
 pub mod coverart;
+pub mod convert;
 pub mod covers;
 pub mod deviceeq;
 pub mod dither;

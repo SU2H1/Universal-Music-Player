@@ -781,6 +781,7 @@ impl Player {
             ui.close();
         }
         self.replaygain_entry(ui, &paths, &title); // 2.18 (item 5)
+        self.convert_entry(ui, &paths, &title); // 2.19 (item 4)
         ui.separator();
         let key = self.lib.albums[album].key.clone();
         self.pin_entry(ui, "album", &key); // 2.10
@@ -1085,6 +1086,7 @@ impl Player {
         // 2.18 (item 5): the song's track gain and peak written into it
         let title = self.lib.track(path).map(|t| t.display_title()).unwrap_or_else(|| realhires::paths::file_name(path));
         self.replaygain_entry(ui, &[path.to_string()], &title);
+        self.convert_entry(ui, &[path.to_string()], &title); // 2.19 (item 4)
         // 2.6 (1ab): hide the song, or move it to the Recycle Bin / Trash
         let known = self.lib.track(path).is_some();
         let there = std::fs::symlink_metadata(path).is_ok();
@@ -1822,6 +1824,14 @@ impl Player {
             musiclib::album_sorted(&mut tracks);
             let paths: Vec<String> = tracks.into_iter().map(|t| t.path).collect();
             self.replaygain_scan(&paths, name.to_string());
+            ui.close();
+        }
+        // 2.19 (item 4): the group's songs, in album order
+        if ui.add_enabled(self.convert_win.is_none(), egui::Button::new(tr!("Convert…"))).clicked() {
+            let mut tracks = self.lib.find_group(kind, name).map(|i| self.lib.groups(kind)[i].tracks.clone()).unwrap_or_default();
+            musiclib::album_sorted(&mut tracks);
+            let paths: Vec<String> = tracks.into_iter().map(|t| t.path).collect();
+            self.convert_songs(&paths, name.to_string());
             ui.close();
         }
         if let Some(k) = label_kind(kind) {

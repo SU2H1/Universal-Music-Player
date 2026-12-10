@@ -249,6 +249,13 @@ pub struct PlayerState {
     /// (2.14, not saved; setting `device_eq_wins`) whether the pairing in use plays the songs
     /// with an equalizer of their own too
     pub device_wins: bool,
+    /// 2.19 (issue #13 item 4): the command-line encoders the user added to the converter;
+    /// "encoders" in player.json, written only once one was added
+    pub encoders: Vec<crate::convert::Encoder>,
+    /// 2.19: the converter's last format (an encoder's name; "" = FLAC) and destination folder
+    /// ("" = a "Converted" folder beside the songs); "convert_format", "convert_folder"
+    pub convert_format: String,
+    pub convert_folder: String,
 }
 
 /// A song's own equalizer as kept in "song_eq" (2.6, 1e): "off", "builtin:<name>" of a
@@ -309,6 +316,9 @@ impl Default for PlayerState {
             eq_own: None,
             eq_paired: String::new(),
             device_wins: true,
+            encoders: vec![],
+            convert_format: String::new(),
+            convert_folder: String::new(),
         }
     }
 }
@@ -990,6 +1000,10 @@ impl PlayerState {
             .put_if("remote_paired", !self.remote_paired.is_empty(), || Value::Array(self.remote_paired.iter().map(|p| p.to_json()).collect()))
             .put_if("remote_links", !self.remote_links.is_empty(), || Value::Array(self.remote_links.iter().map(|l| l.to_json()).collect()))
             .put_if("connected_library", !self.connected_library.is_empty(), || Value::Str(self.connected_library.clone()))
+            // 2.19 (item 4): only once used
+            .put_if("encoders", !self.encoders.is_empty(), || Value::Array(self.encoders.iter().map(|e| e.to_json()).collect()))
+            .put_if("convert_format", !self.convert_format.is_empty(), || Value::Str(self.convert_format.clone()))
+            .put_if("convert_folder", !self.convert_folder.is_empty(), || Value::Str(self.convert_folder.clone()))
             .put("dsp", self.dsp.to_json())
             .put("layout", self.layout.cleaned().to_json())
             .put("last_page", crate::layout::clean_last(Some(&Value::Str(self.last_page.clone()))))
@@ -1198,6 +1212,19 @@ impl PlayerState {
                     st.remote_links.push(l);
                 }
             }
+        }
+        if let Some(Value::Array(list)) = data.get("encoders") {
+            for e in list.iter().filter_map(crate::convert::Encoder::from_json) {
+                if !st.encoders.iter().any(|x| x.name == e.name) && st.encoders.len() < crate::convert::MAX_ENCODERS {
+                    st.encoders.push(e);
+                }
+            }
+        }
+        if let Some(f) = data.get("convert_format").and_then(Value::as_str) {
+            st.convert_format = f.chars().take(crate::convert::MAX_NAME).collect();
+        }
+        if let Some(f) = data.get("convert_folder").and_then(Value::as_str) {
+            st.convert_folder = f.trim().to_string();
         }
         if let Some(t) = data.get("previous_theme").and_then(Value::as_str) {
             let t = crate::themes::clean_name(t);
