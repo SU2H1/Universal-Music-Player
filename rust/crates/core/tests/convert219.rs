@@ -59,18 +59,23 @@ fn make(dir: &Path, name: &str, args: &[&str]) -> String {
     song
 }
 
+/// A small PNG, made once: the tests run in parallel, and a test that found the file while
+/// another one's FFmpeg was still writing it read half a picture (Windows CI, 2.19.0).
 fn picture() -> Vec<u8> {
-    let p = base().join("cover.png");
-    if !p.exists() {
-        let ok = ffmpeg()
-            .args(["-v", "error", "-y", "-f", "lavfi", "-i", "color=c=red:s=64x64", "-frames:v", "1"])
-            .arg(&p)
-            .status()
-            .unwrap()
-            .success();
-        assert!(ok);
-    }
-    std::fs::read(p).unwrap()
+    static PICTURE: OnceLock<Vec<u8>> = OnceLock::new();
+    PICTURE
+        .get_or_init(|| {
+            let p = base().join("cover.png");
+            let ok = ffmpeg()
+                .args(["-v", "error", "-y", "-f", "lavfi", "-i", "color=c=red:s=64x64", "-frames:v", "1"])
+                .arg(&p)
+                .status()
+                .unwrap()
+                .success();
+            assert!(ok);
+            std::fs::read(p).unwrap()
+        })
+        .clone()
 }
 
 fn tag(path: &str, key: &str) -> String {
