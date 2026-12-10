@@ -324,7 +324,7 @@ fn another_computers_player_is_paired_and_controlled_213() {
     assert_eq!(p.page, Page::Network(crate::remotectl::remote_key(&location)));
 
     // ---- pairing: a wrong code, then the code it shows
-    wait_text(&ctx, &mut p, "To control Office PC from here, pair this computer with it once");
+    wait_text(&ctx, &mut p, "To control Office PC or use its library from here, pair this computer with it once");
     let code = hub.new_code();
     let wrong = if code == "000000" { "111111" } else { "000000" };
     p.remote.views.get_mut(&location).unwrap().code = wrong.into();

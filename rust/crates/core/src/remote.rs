@@ -55,7 +55,9 @@ pub const WRONG_CODE: &str = "The code is not right. Type the six digits the oth
 pub const NOT_A_PLAYER: &str = "That address is not a player that can be controlled.";
 pub const NO_SUCH_SONG: &str = "That song is no longer in the other player's library.";
 pub const BAD_REQUEST: &str = "The other player did not understand the request.";
-pub const SENTENCES: [&str; 6] = [NOT_PAIRED, NO_CODE, WRONG_CODE, NOT_A_PLAYER, NO_SUCH_SONG, BAD_REQUEST];
+/// 2.16: the server also runs while only the library is offered to paired computers.
+pub const NOT_CONTROLLED: &str = "That player does not let paired computers control it now. On it, turn on Settings → Network → Let paired computers control this player.";
+pub const SENTENCES: [&str; 7] = [NOT_PAIRED, NO_CODE, WRONG_CODE, NOT_A_PLAYER, NO_SUCH_SONG, BAD_REQUEST, NOT_CONTROLLED];
 
 // ------------------------------------------------------------------ the data ---
 
@@ -294,6 +296,8 @@ impl Found {
 #[derive(Default)]
 pub struct Songs {
     songs: Vec<(Song, String, String)>,
+    /// 2.16: the library's songs themselves, for the connected library
+    tracks: Vec<Track>,
     by_code: HashMap<String, usize>,
     albums: Vec<(Album, String)>,
 }
@@ -343,7 +347,12 @@ impl Songs {
             let text = folded(&format!("{} {}", album.title, album.artist));
             albums.push((album, text));
         }
-        Songs { songs, by_code, albums }
+        Songs { songs, by_code, albums, tracks: tracks.to_vec() }
+    }
+
+    /// The library's songs (2.16, the connected library).
+    pub fn tracks(&self) -> &[Track] {
+        &self.tracks
     }
 
     pub fn len(&self) -> usize {
@@ -465,6 +474,24 @@ pub struct Hub {
     paired: RwLock<Vec<Paired>>,
     events: Mutex<Vec<Event>>,
     waker: Mutex<Option<Box<dyn Fn() + Send + Sync>>>,
+    /// 2.16: whether paired computers may control the player (`remote_control`)
+    control: AtomicBool,
+    /// 2.16: the library offered to paired computers (None: not offered)
+    offer: RwLock<Option<Offer>>,
+    /// 2.16: the changes paired computers made to the library
+    changes: Mutex<Vec<crate::connlib::Change>>,
+}
+
+/// 2.16: what the player offers paired computers of its library (`share_library` on).
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Offer {
+    /// changes whenever the songs, the data or the history change
+    pub generation: u64,
+    /// the port the songs are streamed from (`netshare`)
+    pub media_port: u16,
+    pub data: crate::connlib::Data,
+    /// the play history's database (None: the app's)
+    pub history: Option<std::path::PathBuf>,
 }
 
 impl Hub {
@@ -478,7 +505,46 @@ impl Hub {
             paired: RwLock::new(paired),
             events: Mutex::new(vec![]),
             waker: Mutex::new(None),
+            control: AtomicBool::new(true),
+            offer: RwLock::new(None),
+            changes: Mutex::new(vec![]),
         })
+    }
+
+    /// 2.16: whether paired computers may control the player.
+    pub fn set_control(&self, on: bool) {
+        self.control.store(on, Ordering::Relaxed);
+    }
+
+    pub fn control(&self) -> bool {
+        self.control.load(Ordering::Relaxed)
+    }
+
+    /// 2.16: the library offered to paired computers (None: not offered).
+    pub fn set_offer(&self, offer: Option<Offer>) {
+        *self.offer.write().unwrap_or_else(|e| e.into_inner()) = offer;
+    }
+
+    pub fn offer(&self) -> Option<Offer> {
+        self.offer.read().unwrap_or_else(|e| e.into_inner()).clone()
+    }
+
+    /// 2.16: the library's changes paired computers sent since the last call, in order.
+    pub fn take_changes(&self) -> Vec<crate::connlib::Change> {
+        std::mem::take(&mut *self.changes.lock().unwrap_or_else(|e| e.into_inner()))
+    }
+
+    /// 2.16: the snapshot of the library for a paired computer; None when nothing is offered;
+    /// `Ok(None)` when it has generation `since` already.
+    fn library(&self, since: Option<u64>) -> Option<Option<String>> {
+        let offer = self.offer()?;
+        if since == Some(offer.generation) {
+            return Some(None);
+        }
+        let songs = self.songs();
+        let plays = crate::musiclib::Library::open(offer.history.as_deref()).map(|l| l.plays(0.0, None)).unwrap_or_default();
+        let snap = crate::connlib::Snapshot::of(&self.name(), offer.generation, offer.media_port, songs.tracks(), &offer.data, &plays);
+        Some(Some(snap.to_json()))
     }
 
     /// Called when a command or an event arrives (the app asks for a frame).
@@ -853,9 +919,13 @@ fn handle(mut stream: TcpStream, shared: &Shared) -> std::io::Result<()> {
     let Some(req) = netshare::read_request(&stream)? else { return Ok(()) };
     let path = req.target.split('?').next().unwrap_or("").to_string();
     let hub = &shared.hub;
-    let needs_token = matches!(path.as_str(), "/status" | "/command" | "/search") || path.starts_with("/cover/");
+    let needs_token = matches!(path.as_str(), "/status" | "/command" | "/search" | "/library" | "/changes") || path.starts_with("/cover/");
     if needs_token && !hub.allowed(&req) {
         return send_json(&mut stream, 401, &error_json(NOT_PAIRED));
+    }
+    // 2.16: the control needs `remote_control`; the library is answered on its own
+    if matches!(path.as_str(), "/status" | "/command" | "/search") && !hub.control() {
+        return send_json(&mut stream, 403, &error_json(NOT_CONTROLLED));
     }
     match (req.method.as_str(), path.as_str()) {
         ("GET" | "HEAD", "/description.xml") => {
@@ -886,6 +956,30 @@ fn handle(mut stream: TcpStream, shared: &Shared) -> std::io::Result<()> {
         ("GET", "/search") => {
             let q = query_value(&req.target, "q");
             send_json(&mut stream, 200, &hub.songs().search(&q).to_json())
+        }
+        // 2.16: the connected library
+        ("GET", "/library") => {
+            let since = query_value(&req.target, "since").parse::<u64>().ok();
+            match hub.library(since) {
+                None => send_json(&mut stream, 403, &error_json(crate::connlib::NOT_SHARED)),
+                Some(None) => send_json(&mut stream, 200, "{\"same\":true}"),
+                Some(Some(text)) => send_json(&mut stream, 200, &text),
+            }
+        }
+        ("POST", "/changes") => {
+            if hub.offer().is_none() {
+                return send_json(&mut stream, 403, &error_json(crate::connlib::NOT_SHARED));
+            }
+            match crate::connlib::changes_from_json(&String::from_utf8_lossy(&req.body)) {
+                Some(changes) => {
+                    if !changes.is_empty() {
+                        hub.changes.lock().unwrap_or_else(|e| e.into_inner()).extend(changes);
+                        hub.wake();
+                    }
+                    send_json(&mut stream, 200, "{}")
+                }
+                None => send_json(&mut stream, 400, &error_json(BAD_REQUEST)),
+            }
         }
         ("GET", p) if p.starts_with("/cover/") => {
             let code = p["/cover/".len()..].split('.').next().unwrap_or("").to_string();
@@ -1044,6 +1138,38 @@ pub fn command(base: &str, token: &str, c: &Command) -> Result<(), String> {
     local(base)?;
     let req = agent().post(&format!("{base}/command")).set("Authorization", &format!("Bearer {token}")).set("Content-Type", "application/json");
     answer(req.send_string(&c.to_json())).map(|_| ())
+}
+
+/// 2.16: the library of the player at `base` (the connected library); `Ok(None)` when it
+/// still has generation `since`.  A whole library can be large, so this may take a minute.
+pub fn library(base: &str, token: &str, since: Option<u64>) -> Result<Option<crate::connlib::Snapshot>, String> {
+    local(base)?;
+    let agent = ureq::AgentBuilder::new()
+        .try_proxy_from_env(false)
+        .timeout_connect(Duration::from_secs(3))
+        .timeout(Duration::from_secs(120))
+        .redirects(0)
+        .user_agent(&upnp::server_header())
+        .build();
+    let mut req = agent.get(&format!("{base}/library")).set("Authorization", &format!("Bearer {token}"));
+    if let Some(g) = since {
+        req = req.query("since", &g.to_string());
+    }
+    let text = answer(req.call())?;
+    if json::parse(&text).ok().is_some_and(|v| v.get("same").is_some_and(Value::truthy)) {
+        return Ok(None);
+    }
+    crate::connlib::Snapshot::from_json(&text).map(Some)
+}
+
+/// 2.16: sends changes made to the connected library to the player at `base`.
+pub fn send_changes(base: &str, token: &str, changes: &[crate::connlib::Change]) -> Result<(), String> {
+    local(base)?;
+    for chunk in changes.chunks(500) {
+        let req = agent().post(&format!("{base}/changes")).set("Authorization", &format!("Bearer {token}")).set("Content-Type", "application/json");
+        answer(req.send_string(&crate::connlib::changes_to_json(chunk)))?;
+    }
+    Ok(())
 }
 
 /// The songs and albums of the player's library at `base` that match `query`.

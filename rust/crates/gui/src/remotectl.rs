@@ -92,7 +92,7 @@ pub struct RemoteCtl {
     /// why the server could not start
     pub error: String,
     starting: bool,
-    songs_gen: Option<u64>,
+    pub(crate) songs_gen: Option<u64>,
     building: Option<u64>,
     next_check: Instant,
     next_publish: Instant,
@@ -280,6 +280,9 @@ impl Player {
 
     /// Forgets the pairing with the player at `location` on this computer.
     pub fn remote_forget(&mut self, location: &str) {
+        if self.connlib.connected.as_ref().is_some_and(|c| c.location == location) || self.state.connected_library == location {
+            self.disconnect_library(); // 2.16: its library is no longer used here either
+        }
         let udn = self.remote_link(location).map(|l| l.udn.clone()).unwrap_or_default();
         self.state.remote_links.retain(|l| l.location != location && (udn.is_empty() || l.udn != udn));
         self.remote.views.remove(location);
@@ -296,11 +299,21 @@ impl Player {
         for c in commands {
             self.remote_command(c);
         }
+        // 2.16: changes a connected computer made to this library
+        let changes = self.remote.hub.as_ref().map(|h| h.take_changes()).unwrap_or_default();
+        if !changes.is_empty() {
+            self.apply_library_changes(&changes);
+        }
         let events = self.remote.hub.as_ref().map(|h| h.take_events()).unwrap_or_default();
         for e in events {
             match e {
                 remote::Event::Paired(p) => {
-                    self.remote.notice = tr!("{name} is paired and can control this player now.", name = p.name).to_string();
+                    self.remote.notice = if self.scanner.cfg.remote_control {
+                        tr!("{name} is paired and can control this player now.", name = p.name).to_string()
+                    } else {
+                        // 2.16: paired while only the library is shared
+                        tr!("{name} is paired and can use this library now.", name = p.name).to_string()
+                    };
                     if let Some(h) = &self.remote.hub {
                         self.state.remote_paired = h.paired();
                     }
@@ -322,7 +335,8 @@ impl Player {
             return;
         }
         self.remote.next_check = Instant::now() + Duration::from_secs(2);
-        if !self.scanner.cfg.remote_control {
+        // 2.16: the server also runs while the library is shared, for the connected library
+        if !self.remote_serves() {
             self.remote.error.clear();
             if let Some(s) = self.remote.server.take() {
                 let _ = std::thread::Builder::new().name("remote-stop".into()).spawn(move || s.stop());
@@ -345,6 +359,11 @@ impl Player {
         };
         if hub.name() != name {
             hub.set_name(&name);
+        }
+        hub.set_control(self.scanner.cfg.remote_control);
+        let offer = self.library_offer();
+        if hub.offer() != offer {
+            hub.set_offer(offer);
         }
         // the library's songs, made again in a thread when it changed
         let gen = self.lib.gen;
@@ -373,7 +392,7 @@ impl Player {
             Msg::Started(result) => {
                 self.remote.starting = false;
                 match result {
-                    Ok(server) if self.scanner.cfg.remote_control => {
+                    Ok(server) if self.remote_serves() => {
                         realhires::applog::info("Remote", &format!("Paired computers can control this player (port {}).", server.port));
                         self.remote.server = Some(server);
                         self.remote.error.clear();
@@ -542,9 +561,19 @@ impl Player {
     }
 
     /// The sentence about being controlled, for Settings → Network.
+    /// 2.16: whether the paired server runs (to be controlled, or for the connected library).
+    pub fn remote_serves(&self) -> bool {
+        self.scanner.cfg.remote_control || (self.scanner.cfg.share_library && self.connlib.connected.is_none())
+    }
+
     pub fn remote_state_text(&self) -> String {
         if !self.scanner.cfg.remote_control {
-            return tr!("Other computers cannot control this player.").to_string();
+            let mut text = tr!("Other computers cannot control this player.").to_string();
+            if self.remote_serves() {
+                text.push(' ');
+                text.push_str(tr!("Computers paired here can use this library as their own: on them, choose Use This Library on the Network page."));
+            }
+            return text;
         }
         if !self.remote.error.is_empty() {
             return realhires::i18n::tr_text(&self.remote.error);
@@ -643,7 +672,7 @@ impl Player {
         if rows.is_empty() {
             ui.label(
                 RichText::new(tr!(
-                    "No player to control was found. On the other computer, turn on Settings → Network → Let paired computers control this player."
+                    "No player to control was found. On the other computer, turn on Settings → Network → Share my library on the local network (to use its library here) or Let paired computers control this player."
                 ))
                 .color(pal.secondary),
             );
@@ -696,7 +725,7 @@ impl Player {
             }
             ui.label(
                 RichText::new(tr!(
-                    "To control {name} from here, pair this computer with it once: on {name}, open Settings → Network, turn on Let paired computers control this player and choose Pair a Computer…. Then type the code it shows.",
+                    "To control {name} or use its library from here, pair this computer with it once: on {name}, open Settings → Network, turn on Share my library on the local network or Let paired computers control this player, and choose Pair a Computer…. Then type the code it shows.",
                     name = name
                 ))
                 .color(pal.secondary),
@@ -718,6 +747,10 @@ impl Player {
             self.remote_act(location, act);
             return;
         };
+        // 2.16: its library, used here as this computer's own
+        ui.label(RichText::new(tr!("Its library")).font(look::title(17.0)).color(pal.text));
+        ui.add_space(4.0);
+        self.connect_button(ui, pal, location);
         // asked what it plays every second while the page is shown
         {
             let v = self.remote_view(location);
@@ -729,6 +762,24 @@ impl Player {
             ui.ctx().request_repaint_after(Duration::from_millis(250));
         }
         let v = self.remote_view(location);
+        if v.error == remote::NOT_CONTROLLED {
+            // 2.16: it shares its library with this computer, but is not controlled from here
+            ui.label(RichText::new(tr!("What it plays")).font(look::title(17.0)).color(pal.text));
+            ui.add_space(4.0);
+            ui.label(
+                RichText::new(tr!(
+                    "{name} does not let paired computers control what it plays. To control it from here, turn on Settings → Network → Let paired computers control this player on {name}.",
+                    name = name
+                ))
+                .color(pal.secondary),
+            );
+            ui.add_space(18.0);
+            if ui.button(tr!("Forget This Player")).on_hover_text(tr!("This computer no longer controls it. To remove the pairing there too, use Remove in its Settings → Network.")).clicked() {
+                act = Some(Act::Forget);
+            }
+            self.remote_act(location, act);
+            return;
+        }
         if !v.error.is_empty() {
             ui.label(RichText::new(tr!("{name} does not answer. Is the app open there, on the same network?", name = name)).color(pal.accent));
             ui.label(RichText::new(realhires::i18n::tr_text(&v.error)).color(pal.secondary).small());

@@ -1072,6 +1072,8 @@ pub struct Player {
     pub device_eq: crate::deviceeq::DeviceEq,
     /// 2.15 (item 14): the DSP score's measurement (`scores.rs`)
     pub dsp_score: crate::scores::DspScore,
+    /// 2.16: another computer's library in use (`connlib.rs`)
+    pub connlib: crate::connlib::ConnLib,
     /// 2.5: ReplayGain's measurements and job (`audioinfo.rs`)
     pub audio: crate::audioinfo::AudioState,
     /// 2.5: the DSP chain's components, FFmpeg's filters and the DSP Manager (`dspwin.rs`)
@@ -1340,6 +1342,7 @@ impl Player {
             net: Default::default(),
             play_on: Default::default(),
             remote: Default::default(),
+            connlib: Default::default(),
             device_eq: Default::default(),
             dsp_score: Default::default(),
             audio: Default::default(),
@@ -1421,6 +1424,9 @@ impl Player {
 
     /// Read the tags of new and changed files in the library folders.
     pub fn update_library(&mut self) {
+        if self.connlib.is_connected() {
+            return; // 2.16: another computer's library is in use; Disconnect reads this one's again
+        }
         if self.lib_rx.is_some() {
             self.lib_again = true;
             return;
@@ -1487,6 +1493,9 @@ impl Player {
         if let Some(tracks) = done {
             self.lib_rx = None;
             self.lib_progress = None;
+            if self.connlib.is_connected() {
+                return; // 2.16: read before another computer's library was taken into use
+            }
             // 2.6.1: the quality check's results (and the lyrics window) take the names edited here
             self.scanner.library_tags(&tracks);
             self.lib = LibView::new(tracks).keeping(&mut self.lib);
@@ -1518,6 +1527,9 @@ impl Player {
 
     /// Open the MusicBrainz window for every song of an album.
     pub fn musicbrainz_album(&mut self, album: &Album) {
+        if self.files_elsewhere() {
+            return; // 2.16: the songs of another computer's library are changed there
+        }
         let n = album.tracks.len();
         let count = count(n, n_!("1 song"), n_!("{n} songs"));
         let sub = [tr_name(&album.artist), count.as_str()].iter().filter(|x| !x.is_empty()).cloned().collect::<Vec<_>>().join(" · ");
@@ -1526,6 +1538,9 @@ impl Player {
     }
 
     pub fn open_musicbrainz(&mut self, paths: Vec<String>, album: bool, heading: String, subheading: String) {
+        if self.files_elsewhere() {
+            return; // 2.16: the songs of another computer's library are changed there
+        }
         let paths: Vec<String> = paths.into_iter().filter(|p| std::path::Path::new(p).is_file()).collect();
         if self.mb_win.is_some() || paths.is_empty() {
             return;
@@ -1869,7 +1884,7 @@ impl Player {
     }
 
     pub fn toggle_like(&mut self, path: &str) {
-        if realhires::upnp::is_network_path(path) {
+        if self.foreign(path) {
             return; // 2.13 (item 10): a song of another computer is not this library's
         }
         let liked = self.state.is_liked(path);
@@ -1911,10 +1926,16 @@ impl Player {
 
     pub fn save_state(&mut self) {
         self.remember_position();
-        if let Err(e) = playerstate::save(&self.state, None) {
+        // 2.16: while another computer's library is in use, this computer's own likes,
+        // dislikes and playlists are kept, and the changes go to the other computer
+        if let Err(e) = playerstate::save(&self.state_to_save(), None) {
             eprintln!("Real-Hi-Res: cannot save the player state: {e}");
         }
-        self.libdata.dirty = true; // 2.8 (item 13): the library folders' own data follow
+        if self.connlib.is_connected() {
+            self.connlib_changed();
+        } else {
+            self.libdata.dirty = true; // 2.8 (item 13): the library folders' own data follow
+        }
         self.state_dirty = false;
         self.state_saved = Instant::now();
     }
@@ -2147,6 +2168,9 @@ impl Player {
 
     /// Rename… a genre, composer or year: asks for the new name.
     pub fn ask_rename_group(&mut self, kind: &'static str, name: &str) {
+        if self.files_elsewhere() {
+            return; // 2.16: the songs of another computer's library are changed there
+        }
         if kind == "albums" {
             return self.ask_rename_album(name); // 2.6 (1o): by the album's key
         }
@@ -2190,6 +2214,9 @@ impl Player {
 
     /// Merge into… (one genre) or Merge N genres… (several): asks for the genre they become.
     pub fn ask_merge_groups(&mut self, kind: &'static str, names: Vec<String>) {
+        if self.files_elsewhere() {
+            return; // 2.16: the songs of another computer's library are changed there
+        }
         if kind == "albums" {
             return self.ask_merge_albums(names); // 2.6 (1o): by the albums' keys
         }
@@ -2382,6 +2409,9 @@ impl Player {
     /// Get lyrics (Now Playing, a song's menu): the lyrics window for these songs, which
     /// starts downloading at once; Now Playing shows the lyrics when they are saved.
     pub fn get_lyrics(&mut self, paths: Vec<String>) {
+        if self.files_elsewhere() {
+            return; // 2.16: the songs of another computer's library are changed there
+        }
         self.scanner.download_lyrics_now(paths);
     }
 
@@ -2396,6 +2426,9 @@ impl Player {
     /// so Now Playing keeps its centred cover and no lookup asks for its lyrics again.  A song
     /// that has lyrics is never marked (they are never replaced or deleted); it says so.
     pub fn mark_instrumental(&mut self, path: &str) {
+        if self.files_elsewhere() {
+            return; // 2.16: the songs of another computer's library are changed there
+        }
         let title = tr!("Mark as Instrumental").to_string();
         let said = match mark_one_instrumental(path, &self.scanner.cfg) {
             Marked::Saved => {
@@ -2416,6 +2449,9 @@ impl Player {
     /// lyrics keep them.  The songs are marked in a thread (lyrics kept inside the songs
     /// rewrite the files), and a message then says what was done.
     pub fn mark_album_instrumental(&mut self, paths: Vec<String>) {
+        if self.files_elsewhere() {
+            return; // 2.16: the songs of another computer's library are changed there
+        }
         if self.instrumental_rx.is_some() {
             return;
         }
@@ -2590,6 +2626,9 @@ impl Player {
     /// The Properties window of a song of the list `list` (2.6, 1as: as the list shows the
     /// songs; with Previous and Next through it).
     pub fn edit_song_info_in(&mut self, path: &str, list: &[String]) {
+        if self.files_elsewhere() {
+            return; // 2.16: the songs of another computer's library are changed there
+        }
         let (heading, sub) = match self.lib.track(path) {
             Some(t) => (
                 t.display_title(),
@@ -2620,6 +2659,9 @@ impl Player {
 
     /// Open the Edit Info window for every song of an album.
     pub fn edit_album_info(&mut self, album: &Album) {
+        if self.files_elsewhere() {
+            return; // 2.16: the songs of another computer's library are changed there
+        }
         let n = album.tracks.len();
         let count = count(n, n_!("1 song"), n_!("{n} songs"));
         let sub = [tr_name(&album.artist), count.as_str()].iter().filter(|x| !x.is_empty()).cloned().collect::<Vec<_>>().join(" · ");
@@ -2643,6 +2685,9 @@ impl Player {
     /// cover, Change Cover… in the song and album menus); one at a time, and not
     /// while it works.
     pub fn open_cover_window(&mut self, path: &str) {
+        if self.files_elsewhere() {
+            return; // 2.16: the songs of another computer's library are changed there
+        }
         if self.cover_win.as_ref().is_some_and(|w| w.busy || w.path == path) {
             return;
         }
@@ -2670,11 +2715,12 @@ impl Player {
     /// being the current one.
     fn track_listening(&mut self) {
         // 2.13 (item 10): songs of other computers are kept out of this library's history
-        // (and so are not scrobbled)
+        // (and so are not scrobbled); 2.16: but the songs of another computer's library in
+        // use go to its history (`connected_play()`)
         let cur = self
             .now
             .as_ref()
-            .filter(|n| n.active && !realhires::upnp::is_network_path(&n.path))
+            .filter(|n| n.active && !self.foreign(&n.path))
             .map(|n| (n.token, n.path.clone()));
         let pos = self.engine.position().unwrap_or(0.0);
         let same = match (&self.listening, &cur) {
@@ -2725,10 +2771,15 @@ impl Player {
     pub(crate) fn flush_listening(&mut self) {
         let Some(l) = self.listening.take() else { return };
         let track = self.lib.track(&l.path).cloned().unwrap_or_else(|| Track { path: l.path.clone(), ..Default::default() });
+        let mut logged = false;
         if let Some(h) = &self.history {
             if h.add_play_at(&track, l.started, l.seconds, self.play_place()) {
                 self.history_gen += 1;
+                logged = true;
             }
+        }
+        if logged {
+            self.connected_play(&track, l.started, l.seconds); // 2.16: to the other computer too
         }
     }
 
@@ -2807,7 +2858,7 @@ impl Player {
     }
 
     pub fn toggle_dislike(&mut self, path: &str) {
-        if realhires::upnp::is_network_path(path) {
+        if self.foreign(path) {
             return;
         }
         let d = self.state.is_disliked(path);
@@ -3111,6 +3162,9 @@ impl Player {
     }
 
     pub fn lyrics_for_library(&mut self) {
+        if self.files_elsewhere() {
+            return; // 2.16: the songs of another computer's library are changed there
+        }
         let paths: Vec<String> = self.lib.tracks.iter().map(|t| t.path.clone()).collect();
         if paths.is_empty() {
             self.scanner.info = Some((
@@ -3235,14 +3289,21 @@ impl Player {
         self.dsp_tick(); // 2.5: FFmpeg's filters for the DSP chain, once known
         self.addons_tick(); // 2.7 (item 6): the add-ons start, hear what plays, are answered
         self.updates_tick(); // 2.8 (item 15): the check for a newer version, Update now
-        self.libdata_tick(); // 2.8 (item 13): the library folders' own data, written when due
+        // 2.16: neither the library folders' own data nor the month's playlist while another
+        // computer's library is in use (that computer keeps its own)
+        if !self.connlib.is_connected() {
+            self.libdata_tick(); // 2.8 (item 13): the library folders' own data, written when due
+        }
         self.scrobble_tick(); // 2.8 (item 18): one request of the listening services at a time
-        self.monthly_tick(); // 2.10: the month's For You playlist
+        if !self.connlib.is_connected() {
+            self.monthly_tick(); // 2.10: the month's For You playlist
+        }
         self.apply_settings_due(&ctx);
         self.theme_tick(); // 2.12: the theme used before the one in use
         self.net_tick(); // 2.13 (item 10): sharing the library, the Network page's answers
         self.play_on_tick(); // 2.13 (batch 2): the network players found, one given up
         self.remote_tick(); // 2.13 (batch 3): the paired remote
+        self.connlib_tick(); // 2.16: another computer's library in use
         self.device_eq_tick(); // 2.14 (item 7): the equalizer paired with the output device
         self.dsp_score_tick(); // 2.15 (item 14): the DSP score of Playback info, measured
         if let Some(at) = self.search_due {
@@ -3360,6 +3421,9 @@ impl Player {
                     .frame(Frame::new().fill(pal.bg).inner_margin(Margin { left: 28, right: 20, top: 10, bottom: 2 }))
                     .show(ui, |ui| self.top_bar_ui(ui, &pal));
             }
+            // 2.16: another computer's library in use: its name and Disconnect, above the page
+            // in every layout
+            self.connected_panel(ui, &pal);
             egui::CentralPanel::default().frame(Frame::new().fill(pal.bg)).show(ui, |ui| {
                 if self.page == Page::Quality {
                     self.scanner.page(ui);
@@ -3408,6 +3472,7 @@ impl Player {
         self.net_tick();
         self.play_on_tick();
         self.remote_tick();
+        self.connlib_tick();
         self.device_eq_tick();
         if self.state_dirty && self.state_saved.elapsed() > Duration::from_secs(10) {
             self.save_state();

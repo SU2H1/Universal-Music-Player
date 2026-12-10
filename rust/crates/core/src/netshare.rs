@@ -660,7 +660,7 @@ pub(crate) fn read_request(stream: &TcpStream) -> std::io::Result<Option<Request
         }
     }
     let len: usize = headers.get("content-length").and_then(|l| l.parse().ok()).unwrap_or(0);
-    if len > 256 * 1024 {
+    if len > 4 * 1024 * 1024 { // 2.16: a connected library's changes (a long playlist)
         return Ok(None);
     }
     let mut body = vec![0u8; len];

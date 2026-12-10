@@ -84,6 +84,9 @@ pub fn save_text(path: &str, file: Option<&str>, text: &str, cfg: &realhires::se
 impl Player {
     /// Paste Lyrics… in a song's menu (2.6, 1g).
     pub fn paste_lyrics(&mut self, path: &str) {
+        if self.files_elsewhere() {
+            return; // 2.16: the songs of another computer's library are changed there
+        }
         let (heading, sub) = match self.lib.track(path) {
             Some(t) => (
                 t.display_title(),

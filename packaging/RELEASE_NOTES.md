@@ -1,12 +1,10 @@
-## What's new in 2.15.0
+## What's new in 2.16.0
 
 Your library, likes, playlists, pins, play history, themes, settings, saved results and your layout are kept.
 
-**How faithful the sound is, in one number.** Playback info (click the quality badge) now starts its output column with a **Fidelity** score: 100 when the song reaches your sound device bit for bit, and fewer points for each thing on the way that changes it, each named with its points: a lossy or fake source, the system mixing the sound, resampling, channels mixed down, fewer bits at the device, rounding, a lower volume, ReplayGain, the equalizer, the DSP chain, VST plugins and add-ons. 100 is **Bit-perfect**, 80 or more **High quality**, 50 or more **Changed**, below that **Heavily changed**.
+**Use your PC's library on your Mac, as if it were the Mac's own.** On the computer with the songs, turn on **Settings → Network → Share my library on the local network** and choose **Pair a Computer…**. On the other computer, open it under **Players to control** on the **Network** page, type the code once and choose **Use This Library**. Every page then shows that computer's songs, playlists, likes and play history, in every theme and layout. Likes, playlists and the songs you listen to are saved on that computer, and its own changes show up within seconds. A bar above every page names the computer and has **Disconnect**, which brings back this computer's own library exactly as it was. The choice is kept for the next start.
 
-**What your effects really do.** The **DSP score** under it measures the equalizer, the DSP chain and the VST plugins you have on: the player runs a short test sound through copies of them in the background, without playing it, and compares what comes out with what went in. It says how much the tone changes and around which frequency, how much the level changes, and how loud what compression, echo, stereo effects or distortion add is, from **Untouched** (100) to **Slight**, **Moderate** and **Heavy**. It is measured again whenever you change the processing. Add-ons cannot be measured without the test sound being heard, so they are named and cost 10 points.
-
-**Fixed.** Pressing **Look Again** in the **Play On** menu no longer closes the menu, so the network players it finds are listed right away.
+**Pairing without remote control.** A computer that only shares its library can now be paired too; **Let paired computers control this player** only decides whether the paired computer may also control what it plays.
 
 ## Download
 

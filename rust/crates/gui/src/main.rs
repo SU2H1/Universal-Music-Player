@@ -116,6 +116,8 @@ mod deviceeq214;
 #[cfg(test)]
 mod scores215;
 #[cfg(test)]
+mod connlib216;
+#[cfg(test)]
 mod jobs26;
 mod style;
 #[cfg(test)]
@@ -124,6 +126,7 @@ mod themeswitch;
 mod netpage;
 mod playon;
 mod remotectl;
+mod connlib;
 mod deviceeq;
 mod scores;
 mod tabs;

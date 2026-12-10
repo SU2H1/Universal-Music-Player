@@ -346,7 +346,20 @@ fn play_row(p: &Play, places: bool) -> Value {
     Value::Array(row)
 }
 
-fn plays_from(v: Option<&Value>) -> Vec<Play> {
+/// Plays as a table: `{"fields": [...], "rows": [[...], ...]}` (2.16: also the connected
+/// library's history).
+pub(crate) fn plays_json(plays: &[Play], places: bool) -> Value {
+    let mut fields: Vec<&str> = PLAY_FIELDS.to_vec();
+    if places {
+        fields.extend(PLACE_FIELDS);
+    }
+    Obj::new()
+        .put("fields", Value::Array(fields.iter().map(|f| Value::Str(f.to_string())).collect()))
+        .put("rows", Value::Array(plays.iter().map(|p| play_row(p, places)).collect()))
+        .build()
+}
+
+pub(crate) fn plays_from(v: Option<&Value>) -> Vec<Play> {
     let Some(v) = v else { return vec![] };
     let fields = strs(v.get("fields"));
     let at = |name: &str| fields.iter().position(|f| f == name);
@@ -414,14 +427,7 @@ impl LibraryData {
             .iter()
             .map(|(k, key, c)| Obj::new().put("kind", k.as_str()).put("key", key.as_str()).put("color", c.as_str()).build())
             .collect();
-        let mut fields: Vec<&str> = PLAY_FIELDS.to_vec();
-        if places {
-            fields.extend(PLACE_FIELDS);
-        }
-        let plays = Obj::new()
-            .put("fields", Value::Array(fields.iter().map(|f| Value::Str(f.to_string())).collect()))
-            .put("rows", Value::Array(self.plays.iter().map(|p| play_row(p, places)).collect()))
-            .build();
+        let plays = plays_json(&self.plays, places);
         Obj::new()
             .put("format", FORMAT)
             .put("version", VERSION)

@@ -182,6 +182,9 @@ impl Player {
 
     /// Rename Album…: asks for the album's new name.
     pub fn ask_rename_album(&mut self, key: &str) {
+        if self.files_elsewhere() {
+            return; // 2.16: the songs of another computer's library are changed there
+        }
         let Some(&i) = self.lib.album_index.get(key) else { return };
         let title = self.lib.albums[i].title.clone();
         let texts = rename_texts("albums");
@@ -191,6 +194,9 @@ impl Player {
 
     /// Merge into… (one album) or Merge N albums… (several, by their keys).
     pub fn ask_merge_albums(&mut self, keys: Vec<String>) {
+        if self.files_elsewhere() {
+            return; // 2.16: the songs of another computer's library are changed there
+        }
         let idx = self.albums_of(&keys);
         if idx.is_empty() {
             return;

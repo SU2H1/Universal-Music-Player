@@ -826,6 +826,9 @@ impl Player {
     /// The Tag Tools window for these songs (`rows`: the list a song's menu was opened
     /// in, which the window can work on instead); one at a time.
     pub fn tag_tools(&mut self, paths: Vec<String>, heading: String, rows: &[String]) {
+        if self.files_elsewhere() {
+            return; // 2.16: the songs of another computer's library are changed there
+        }
         let here = |p: &String| std::path::Path::new(p).is_file();
         let paths: Vec<String> = paths.into_iter().filter(here).collect();
         if self.tagtools.is_some() || paths.is_empty() {
