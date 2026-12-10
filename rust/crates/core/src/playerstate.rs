@@ -256,6 +256,11 @@ pub struct PlayerState {
     /// ("" = a "Converted" folder beside the songs); "convert_format", "convert_folder"
     pub convert_format: String,
     pub convert_folder: String,
+    /// 2.26 (issue #13 item 3): where ripped CDs go ("" = the first library folder) and the
+    /// read offsets the user set for drives (key: `cdrip::Drive::key()`); "rip_folder",
+    /// "cd_offsets", written only once used
+    pub rip_folder: String,
+    pub cd_offsets: Vec<(String, i32)>,
 }
 
 /// A song's own equalizer as kept in "song_eq" (2.6, 1e): "off", "builtin:<name>" of a
@@ -319,6 +324,8 @@ impl Default for PlayerState {
             encoders: vec![],
             convert_format: String::new(),
             convert_folder: String::new(),
+            rip_folder: String::new(),
+            cd_offsets: vec![],
         }
     }
 }
@@ -1004,6 +1011,11 @@ impl PlayerState {
             .put_if("encoders", !self.encoders.is_empty(), || Value::Array(self.encoders.iter().map(|e| e.to_json()).collect()))
             .put_if("convert_format", !self.convert_format.is_empty(), || Value::Str(self.convert_format.clone()))
             .put_if("convert_folder", !self.convert_folder.is_empty(), || Value::Str(self.convert_folder.clone()))
+            // 2.26 (item 3): only once used
+            .put_if("rip_folder", !self.rip_folder.is_empty(), || Value::Str(self.rip_folder.clone()))
+            .put_if("cd_offsets", !self.cd_offsets.is_empty(), || {
+                Value::Object(self.cd_offsets.iter().map(|(k, v)| (k.clone(), Value::Int(*v as i64))).collect())
+            })
             .put("dsp", self.dsp.to_json())
             .put("layout", self.layout.cleaned().to_json())
             .put("last_page", crate::layout::clean_last(Some(&Value::Str(self.last_page.clone()))))
@@ -1225,6 +1237,18 @@ impl PlayerState {
         }
         if let Some(f) = data.get("convert_folder").and_then(Value::as_str) {
             st.convert_folder = f.trim().to_string();
+        }
+        if let Some(f) = data.get("rip_folder").and_then(Value::as_str) {
+            st.rip_folder = f.trim().to_string();
+        }
+        if let Some(Value::Object(given)) = data.get("cd_offsets") {
+            for (k, v) in given {
+                let n = v.as_i64().filter(|n| n.abs() <= crate::cdrip::MAX_OFFSET as i64);
+                if let Some(n) = n.filter(|_| !k.trim().is_empty() && st.cd_offsets.len() < 50) {
+                    st.cd_offsets.retain(|(x, _)| x != k);
+                    st.cd_offsets.push((k.clone(), n as i32));
+                }
+            }
         }
         if let Some(t) = data.get("previous_theme").and_then(Value::as_str) {
             let t = crate::themes::clean_name(t);

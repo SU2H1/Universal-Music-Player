@@ -2119,6 +2119,7 @@ impl App {
                         (tr_text(realhires::lyrics::ABOUT_CREDIT), pal.secondary),
                         (tr_text(realhires::musicbrainz::ABOUT_CREDIT), pal.secondary),
                         (tr_text(realhires::coverart::ABOUT_CREDIT), pal.secondary),
+                        (tr_text(realhires::cdrip::ABOUT_CREDIT), pal.secondary), // 2.26 (item 3)
                         (tr_text(realhires::genremap::CREDIT), pal.secondary), // 2.9 (item 11)
                         (tr!("Windows and Linux use the Inter typeface by The Inter Project Authors (SIL Open Font License 1.1).").to_string(), pal.secondary),
                         (tr_text(realhires::vsthost::TRADEMARK), pal.secondary), // 2.5 (11c)

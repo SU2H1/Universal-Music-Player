@@ -1008,6 +1008,8 @@ pub struct Player {
     pub rg_scan: Option<crate::rgscanwin::RgScan>,
     /// 2.19 (item 4): the Convert window (`convertwin.rs`)
     pub convert_win: Option<crate::convertwin::ConvertWin>,
+    /// 2.26 (issue #13 item 3): the Rip Audio CD window
+    pub rip_win: Option<crate::ripwin::RipWin>,
     /// 2.22 (item 20): the yearly recaps (`recapwin.rs`) and the Yearly Recap window
     pub recaps: crate::recapwin::Recaps,
     pub recap_win: Option<crate::recapwin::RecapWin>,
@@ -1329,6 +1331,7 @@ impl Player {
             tagtools: None,
             rg_scan: None,
             convert_win: None,
+            rip_win: None,
             recaps: Default::default(),
             recap_win: None,
             profiles: crate::profilewin::ProfileUi::new(profile_list),
@@ -4295,8 +4298,10 @@ impl Player {
         let rg_open = crate::rgscanwin::rg_scan_window(self, ctx, pal, rg_keys);
         // 2.19 (item 4): the Convert window; Esc belongs to the ReplayGain Scan window when both are open
         let convert_open = crate::convertwin::convert_window(self, ctx, pal, rg_keys && !rg_open);
-        // 2.22 (item 20): the Yearly Recap window; Esc belongs to the two above when one is open
-        crate::recapwin::recap_window(self, ctx, pal, rg_keys && !rg_open && !convert_open);
+        // 2.26 (item 3): the Rip Audio CD window; Esc belongs to the two above when one is open
+        let rip_open = crate::ripwin::rip_window(self, ctx, pal, rg_keys && !rg_open && !convert_open);
+        // 2.22 (item 20): the Yearly Recap window; Esc belongs to the windows above when one is open
+        crate::recapwin::recap_window(self, ctx, pal, rg_keys && !rg_open && !convert_open && !rip_open);
         // 2.6 (1e): a cover change the Cover tab of a closed Properties window started
         if self.edit_info.is_none() && self.prop_view.is_some() {
             self.poll_prop_view();
