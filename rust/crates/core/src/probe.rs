@@ -154,8 +154,70 @@ pub fn command(program: impl AsRef<std::ffi::OsStr>) -> Command {
         use std::os::windows::process::CommandExt;
         cmd.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
     }
+    #[cfg(target_os = "macos")]
+    fds::inherit_only_stdio(&mut cmd);
     cmd
 }
+
+/// 2.29: what a program started by the app keeps of the app's open files. On macOS, Rust makes
+/// a pipe with `pipe()` and marks it close-on-exec just after (Linux, Android and Windows do it
+/// in one step), so a program another thread starts in between keeps the pipe's write end open:
+/// whoever reads that pipe then waits for the end of the wrong program. With playback's FFmpeg
+/// (which runs for the whole song) on the receiving side, a loudness measurement or a test stood
+/// still for good (the macOS Intel runner, 2026-12-11). `probe::command()` therefore marks
+/// every descriptor above 0-2 close-on-exec in the new process, between fork and exec.
+#[cfg(any(target_os = "macos", target_os = "linux"))]
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))] // Linux: only its test runs it
+pub(crate) mod fds {
+    use std::os::raw::c_int;
+    use std::process::Command;
+
+    extern "C" {
+        fn fcntl(fd: c_int, cmd: c_int, ...) -> c_int;
+        fn getdtablesize() -> c_int;
+    }
+    // the same values on macOS and Linux
+    const F_GETFD: c_int = 1;
+    const F_SETFD: c_int = 2;
+    const FD_CLOEXEC: c_int = 1;
+
+    /// In the new process (only async-signal-safe calls): every descriptor above 0-2 closes at exec.
+    fn close_above_stdio_at_exec() {
+        let max = unsafe { getdtablesize() };
+        for fd in 3..max {
+            let flags = unsafe { fcntl(fd, F_GETFD) };
+            if flags >= 0 && flags & FD_CLOEXEC == 0 {
+                unsafe { fcntl(fd, F_SETFD, flags | FD_CLOEXEC) };
+            }
+        }
+    }
+
+    /// The program started by `cmd` gets only its standard input, output and errors.
+    pub fn inherit_only_stdio(cmd: &mut Command) {
+        use std::os::unix::process::CommandExt;
+        // SAFETY: the closure makes only async-signal-safe calls (getdtablesize, fcntl), as
+        // required between fork and exec, and allocates nothing.
+        unsafe {
+            cmd.pre_exec(|| {
+                close_above_stdio_at_exec();
+                Ok(())
+            });
+        }
+    }
+
+    /// Tests: a descriptor that a started program would inherit (close-on-exec taken off).
+    #[cfg(test)]
+    pub fn make_inheritable(fd: c_int) {
+        unsafe {
+            let flags = fcntl(fd, F_GETFD);
+            assert!(flags >= 0);
+            assert!(fcntl(fd, F_SETFD, flags & !FD_CLOEXEC) == 0);
+        }
+    }
+}
+
+/// How long `output_within()` waits, once its program has ended, for the ends of its pipes.
+const PIPE_GRACE: std::time::Duration = std::time::Duration::from_secs(2);
 
 /// 2.28 (the user's report of 2026-12-10: the loudness measurement stood still at one song):
 /// runs `cmd` with its output and errors read, as `Command::output()` does, but gives up after
@@ -163,14 +225,37 @@ pub fn command(program: impl AsRef<std::ffi::OsStr>) -> Command {
 /// (a damaged file, a drive or network share that stopped answering) cannot hold up the work.
 pub fn output_within(cmd: &mut Command, limit: std::time::Duration) -> std::io::Result<Option<std::process::Output>> {
     let mut child = cmd.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn()?;
+    // each pipe is read in a thread that passes on what it reads as it comes
     let drain = |pipe: Option<Box<dyn Read + Send>>| {
-        std::thread::spawn(move || {
-            let mut buf = Vec::new();
-            if let Some(mut p) = pipe {
-                let _ = p.read_to_end(&mut buf);
-            }
-            buf
-        })
+        let (tx, rx) = std::sync::mpsc::channel::<Vec<u8>>();
+        if let Some(mut p) = pipe {
+            std::thread::spawn(move || {
+                let mut chunk = vec![0u8; 64 * 1024];
+                loop {
+                    match p.read(&mut chunk) {
+                        Ok(0) => break,
+                        Ok(n) => {
+                            if tx.send(chunk[..n].to_vec()).is_err() {
+                                break;
+                            }
+                        }
+                        Err(e) if e.kind() == std::io::ErrorKind::Interrupted => {}
+                        Err(_) => break,
+                    }
+                }
+            });
+        }
+        rx
+    };
+    // 2.29: everything the program wrote is in its pipes once it has ended, so the end of a pipe
+    // is waited for only briefly: another program that kept its write end (a grandchild, or see
+    // `fds`) must not hold up the work, and what was read is used.
+    let collect = |rx: std::sync::mpsc::Receiver<Vec<u8>>, until: std::time::Instant| {
+        let mut buf = Vec::new();
+        while let Ok(c) = rx.recv_timeout(until.saturating_duration_since(std::time::Instant::now())) {
+            buf.extend(c);
+        }
+        buf
     };
     let out = drain(child.stdout.take().map(|p| Box::new(p) as Box<dyn Read + Send>));
     let err = drain(child.stderr.take().map(|p| Box::new(p) as Box<dyn Read + Send>));
@@ -186,7 +271,8 @@ pub fn output_within(cmd: &mut Command, limit: std::time::Duration) -> std::io::
             None => std::thread::sleep(std::time::Duration::from_millis(25)),
         }
     };
-    Ok(Some(std::process::Output { status, stdout: out.join().unwrap_or_default(), stderr: err.join().unwrap_or_default() }))
+    let until = std::time::Instant::now() + PIPE_GRACE;
+    Ok(Some(std::process::Output { status, stdout: collect(out, until), stderr: collect(err, until) }))
 }
 
 pub fn require_tools() -> Result<(), String> {
@@ -497,4 +583,43 @@ pub fn read_all(path: &str, channels: u32, max_seconds: Option<f64>, pre: &[Stri
         out.extend_from_slice(&b);
     }
     Ok(out)
+}
+
+#[cfg(all(test, unix))]
+mod tests229 {
+    use super::*;
+    use std::time::{Duration, Instant};
+
+    /// 2.29: a program started through `command()` gets only standard input, output and errors,
+    /// even of a descriptor that was not yet close-on-exec when it was started (macOS's pipes).
+    #[cfg(any(target_os = "macos", target_os = "linux"))]
+    #[test]
+    fn started_programs_inherit_only_stdio_229() {
+        use std::os::fd::AsRawFd;
+        fn in_child(cmd: &mut Command, fd: i32) -> String {
+            cmd.arg("-c").arg(format!("if [ -e /dev/fd/{fd} ]; then echo open; else echo closed; fi"));
+            String::from_utf8(cmd.output().unwrap().stdout).unwrap().trim().to_string()
+        }
+        let (reader, writer) = std::io::pipe().unwrap();
+        let fd = writer.as_raw_fd();
+        fds::make_inheritable(fd);
+        assert_eq!(in_child(&mut Command::new("sh"), fd), "open", "what a plain command passes on");
+        let mut cmd = Command::new("sh");
+        fds::inherit_only_stdio(&mut cmd);
+        assert_eq!(in_child(&mut cmd, fd), "closed");
+        drop((reader, writer));
+    }
+
+    /// 2.29: once its program has ended, `output_within()` does not wait for a pipe that another
+    /// program still holds; it gives what was written.
+    #[test]
+    fn output_within_does_not_wait_for_a_pipe_another_program_keeps_229() {
+        let mut cmd = Command::new("sh");
+        cmd.args(["-c", "sleep 20 & echo done"]);
+        let t0 = Instant::now();
+        let out = output_within(&mut cmd, Duration::from_secs(60)).unwrap().expect("ended");
+        assert!(out.status.success());
+        assert_eq!(String::from_utf8_lossy(&out.stdout).trim(), "done");
+        assert!(t0.elapsed() < Duration::from_secs(10), "waited {:?}", t0.elapsed());
+    }
 }
