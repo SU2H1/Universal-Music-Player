@@ -9,17 +9,39 @@ use egui::{pos2, vec2, Align, Align2, Color32, CornerRadius, FontId, Galley, Lay
 use realhires::i18n::{self, tr_name, tr_text};
 use realhires::musiclib::{self, Album, Track};
 use realhires::playerstate;
-use realhires::settings::{Settings, GROUPS};
+use realhires::settings::Settings;
 
-/// The Settings page's group of the add-ons (2.7, item 6), after `settings::GROUPS`.
+/// The Settings page's group of the add-ons (2.7, item 6), its last tab.
 pub const ADDONS_GROUP: &str = "Add-ons";
 /// 2.24 (issue #13 item 8): the player's own group after Add-ons (`profilewin.rs`; kept in
 /// profiles.json, not settings.json)
 pub const PROFILES_GROUP: &str = "Profiles";
 
-/// The groups of the Settings page: the shared ones, then the player's own.
-pub fn settings_groups() -> impl Iterator<Item = &'static str> {
-    GROUPS.iter().copied().chain([ADDONS_GROUP, PROFILES_GROUP])
+/// 2.28: the tab that holds the quality checker's Scanning, Detection and Fixing groups and
+/// Lyrics (the user's ask of 2026-12-10: "scanning, detection fixing, lyrics should fall under
+/// same tab").
+pub const SCAN_TAB: &str = n_!("Scanning and Lyrics");
+
+/// The tabs of the Settings page, each with the groups of settings.json it shows (2.28: the
+/// user asked for Profiles at the top and one tab for scanning, detection, fixing and lyrics).
+pub const SETTINGS_TABS: &[(&str, &[&str])] = &[
+    (PROFILES_GROUP, &[]),
+    ("Library", &["Library"]),
+    ("Playback", &["Playback"]),
+    ("Appearance", &["Appearance"]),
+    ("Scrobbling", &["Scrobbling"]),
+    ("Network", &["Network"]),
+    (SCAN_TAB, &["Scanning", "Detection", "Fixing", "Lyrics"]),
+    ("Saved results", &["Saved results"]),
+    ("Display", &["Display"]),
+    ("Updates", &["Updates"]),
+    (ADDONS_GROUP, &[]),
+];
+
+/// The tab of the Settings page that shows `group` (a group of settings.json, or Add-ons or
+/// Profiles), for `Player::settings_group`.
+pub fn settings_tab_of(group: &str) -> usize {
+    SETTINGS_TABS.iter().position(|(name, groups)| *name == group || groups.contains(&group)).unwrap_or(0)
 }
 use realhires::{n_, tr};
 
@@ -513,7 +535,8 @@ impl Player {
                 // sorted once, not every frame: that made scrolling a big library lag
                 let sort = Some(self.song_sort);
                 let all = self.cached_list("all", sort, |p| {
-                    let sorted: Vec<String> = p.sorted_songs(p.lib.tracks.iter().collect()).iter().map(|t| t.path.clone()).collect();
+                    // 2.28: without the audiobooks (they have their own page)
+                    let sorted: Vec<String> = p.sorted_songs(p.music_songs()).iter().map(|t| t.path.clone()).collect();
                     p.state.pinned_first("song", &sorted, |s| s.clone()) // 2.10: the pinned songs first
                 });
                 // 2.6 (1ac): the songs the page's search box keeps (worked out once per text)
@@ -577,6 +600,8 @@ impl Player {
                     self.song_table(ui, pal, &list, title, true);
                 }
             }
+            Page::Audiobooks => self.autolist_page(ui, pal, true), // 2.28
+            Page::Instrumental => self.autolist_page(ui, pal, false),
             Page::RecentlyPlayed => self.recently_played_page(ui, pal),
             Page::Stats => self.stats_page(ui, pal),
             Page::StatsDetails => self.stats_details_page(ui, pal),
@@ -762,13 +787,11 @@ impl Player {
             self.musicbrainz_album(&a);
             ui.close();
         }
-        // 2.6 (1o): rename the album, or merge it into another (`renaming.rs`)
+        // 2.6 (1o): merge the album into another (`renaming.rs`).  2.28 (the user's ask): no
+        // Rename Album… any more, Album Properties… renames the album (its page follows,
+        // `Player::remember_album_page()`)
         let key = self.lib.albums[album].key.clone();
         let free = self.tag_job.as_ref().is_none_or(|j| j.done());
-        if ui.add_enabled(free, egui::Button::new(i18n::tr(crate::player::rename_texts("albums").menu))).clicked() {
-            self.ask_rename_album(&key);
-            ui.close();
-        }
         if ui.add_enabled(free, egui::Button::new(tr!("Merge into…"))).clicked() {
             self.ask_merge_albums(vec![key]);
             ui.close();
@@ -780,7 +803,7 @@ impl Player {
         }
         // 2.6.1 (1bb): every song of the album without lyrics, marked as instrumental
         if ui.add_enabled(self.instrumental_rx.is_none(), egui::Button::new(tr!("Mark as Instrumental"))).clicked() {
-            self.mark_album_instrumental(paths.clone());
+            self.mark_songs_instrumental(paths.clone(), true);
             ui.close();
         }
         if ui.button(tr!("Change Cover…")).clicked() {
@@ -1097,6 +1120,7 @@ impl Player {
             self.mark_instrumental(path);
             ui.close();
         }
+        self.audiobook_item(ui, &[path.to_string()]); // 2.28: Add to / Remove from Audiobooks
         self.music_video_item(ui, path); // 2.6 (1q): a YouTube search in the browser
         if ui.add_enabled(self.edit_info.is_none(), egui::Button::new(tr!("Properties…"))).clicked() {
             self.edit_song_info_in(path, rows); // 2.6 (1as): Previous and Next through `rows`
@@ -2689,8 +2713,9 @@ impl Player {
         let height = ui.available_height();
         ui.horizontal_top(|ui| {
             ui.allocate_ui_with_layout(vec2(180.0, height), Layout::top_down(Align::Min), |ui| {
-                // 2.7 (item 6): the player's own group Add-ons after the shared ones
-                for (i, g) in settings_groups().enumerate() {
+                // 2.7 (item 6): the player's own group Add-ons after the shared ones; 2.28: the
+                // tabs of `SETTINGS_TABS`, Profiles first
+                for (i, (g, _)) in SETTINGS_TABS.iter().enumerate() {
                     let (rect, resp) = ui.allocate_exact_size(vec2(170.0, 30.0), Sense::click());
                     let sel = self.settings_group == i;
                     if sel {
@@ -2733,77 +2758,41 @@ impl Player {
             });
             ui.add_space(18.0);
             ui.vertical(|ui| {
-                let group = settings_groups().nth(self.settings_group).unwrap_or(ADDONS_GROUP);
-                ui.label(RichText::new(i18n::tr(group)).font(look::title(20.0)).color(pal.text));
+                let (tab, groups) = SETTINGS_TABS.get(self.settings_group).copied().unwrap_or(SETTINGS_TABS[0]);
+                ui.label(RichText::new(i18n::tr(tab)).font(look::title(20.0)).color(pal.text));
                 ui.add_space(8.0);
                 let view = egui::ScrollArea::vertical().id_salt("settings-page").auto_shrink([false, false]).show(ui, |ui| {
                     look::clear_of_scroll_bar(ui); // 2.13: the theme tiles ran under the floating bar
-                    if group == ADDONS_GROUP {
+                    if tab == ADDONS_GROUP {
                         self.addons_settings_ui(ui, pal); // 2.7 (item 6): no settings of settings.json
                         return;
                     }
-                    if group == PROFILES_GROUP {
+                    if tab == PROFILES_GROUP {
                         self.profiles_settings(ui, pal); // 2.24 (item 8): profiles.json
                         return;
                     }
-                    self.settings_actions(ui, pal, group);
-                    let mut draft = self.settings_draft().clone();
-                    let before = draft.clone();
-                    let mut error = None;
-                    // 2.6.1 (1ar): shuffle's options are the last rows of Playback (kept in player.json)
-                    let (mut keep, mut gap) = (self.state.shuffle_keep.clone(), self.state.shuffle_gap);
-                    egui::Grid::new(("settings-grid", group)).num_columns(2).spacing([16.0, 10.0]).show(ui, |ui| {
-                        for info in Settings::field_info().into_iter().filter(|i| i.group == group) {
-                            if let Some(e) = crate::dialogs::setting_row(ui, &info, &mut draft, &self.scanner.choices) {
-                                error = Some(e);
+                    for (k, group) in groups.iter().copied().enumerate() {
+                        if groups.len() > 1 {
+                            // 2.28: a tab of several groups names each of them
+                            if k > 0 {
+                                ui.add_space(18.0);
                             }
+                            ui.label(RichText::new(i18n::tr(group)).font(look::title(16.0)).color(pal.text));
+                            ui.add_space(6.0);
                         }
-                        if group == "Playback" {
-                            crate::player::shuffle_setting_rows(ui, &mut keep, &mut gap);
-                        }
-                    });
-                    if keep != self.state.shuffle_keep || gap != self.state.shuffle_gap {
-                        self.state.shuffle_keep = realhires::playqueue::clean_keep(&keep);
-                        self.set_shuffle_gap(gap);
-                    }
-                    if let Some(e) = error {
-                        ui.label(RichText::new(tr_text(&e)).color(pal.accent));
-                    }
-                    if draft != before {
-                        *self.settings_draft() = draft;
-                        self.settings_changed();
-                    }
-                    if group == "Playback" {
-                        self.places_settings_ui(ui, pal); // 2.4: what is sent, the lookup, Forget play locations…
-                    }
-                    if group == "Scrobbling" {
-                        self.scrobbling_settings(ui, pal); // 2.8 (item 18): the services, Add a Service…
-                    }
-                    if group == "Appearance" {
-                        if !self.font_used.is_empty() {
-                            ui.add_space(4.0);
-                            ui.label(RichText::new(tr!("Font in use: {font}.", font = self.font_used)).color(pal.secondary));
-                        }
-                        self.layout_settings_ui(ui, pal); // 2.5: Settings → Appearance → Layout
-                        self.customize_ui(ui, pal); // 2.20 (item 17): colours and panels in one place
-                        ui.add_space(14.0);
-                        ui.label(RichText::new(tr!("Themes")).font(look::title(15.0)).color(pal.text));
-                        ui.add_space(4.0);
-                        self.theme_switcher(ui, pal); // 2.12: every theme to click, the default, the previous one
-                        ui.add_space(10.0);
-                        self.theme_editor(ui, pal);
+                        self.settings_group_ui(ui, pal, group);
                     }
                     ui.add_space(16.0);
                     if ui.button(tr!("Restore the defaults of this group")).clicked() {
                         let defaults = Settings::default();
                         let draft = self.settings_draft();
-                        for info in Settings::field_info().into_iter().filter(|i| i.group == group) {
+                        for info in Settings::field_info().into_iter().filter(|i| groups.contains(&i.group)) {
                             if let Some(v) = defaults.get(info.name) {
                                 let _ = draft.set(info.name, v);
                             }
                         }
                         self.settings_changed();
-                        if group == "Playback" && (!self.state.shuffle_keep.is_empty() || self.state.shuffle_gap != 0) {
+                        if groups.contains(&"Playback") && (!self.state.shuffle_keep.is_empty() || self.state.shuffle_gap != 0) {
                             self.state.shuffle_keep.clear(); // 2.6.1 (1ar): shuffle's options too
                             self.set_shuffle_gap(0);
                         }
@@ -2812,6 +2801,58 @@ impl Player {
                 self.settings_view = view.inner_rect;
             });
         });
+    }
+
+    /// One group of settings.json on the Settings page: its buttons, its rows and what the
+    /// player adds to it.
+    fn settings_group_ui(&mut self, ui: &mut Ui, pal: &Palette, group: &str) {
+        self.settings_actions(ui, pal, group);
+        let mut draft = self.settings_draft().clone();
+        let before = draft.clone();
+        let mut error = None;
+        // 2.6.1 (1ar): shuffle's options are the last rows of Playback (kept in player.json)
+        let (mut keep, mut gap) = (self.state.shuffle_keep.clone(), self.state.shuffle_gap);
+        egui::Grid::new(("settings-grid", group)).num_columns(2).spacing([16.0, 10.0]).show(ui, |ui| {
+            for info in Settings::field_info().into_iter().filter(|i| i.group == group) {
+                if let Some(e) = crate::dialogs::setting_row(ui, &info, &mut draft, &self.scanner.choices) {
+                    error = Some(e);
+                }
+            }
+            if group == "Playback" {
+                crate::player::shuffle_setting_rows(ui, &mut keep, &mut gap);
+            }
+        });
+        if keep != self.state.shuffle_keep || gap != self.state.shuffle_gap {
+            self.state.shuffle_keep = realhires::playqueue::clean_keep(&keep);
+            self.set_shuffle_gap(gap);
+        }
+        if let Some(e) = error {
+            ui.label(RichText::new(tr_text(&e)).color(pal.accent));
+        }
+        if draft != before {
+            *self.settings_draft() = draft;
+            self.settings_changed();
+        }
+        if group == "Playback" {
+            self.places_settings_ui(ui, pal); // 2.4: what is sent, the lookup, Forget play locations…
+        }
+        if group == "Scrobbling" {
+            self.scrobbling_settings(ui, pal); // 2.8 (item 18): the services, Add a Service…
+        }
+        if group == "Appearance" {
+            if !self.font_used.is_empty() {
+                ui.add_space(4.0);
+                ui.label(RichText::new(tr!("Font in use: {font}.", font = self.font_used)).color(pal.secondary));
+            }
+            self.layout_settings_ui(ui, pal); // 2.5: Settings → Appearance → Layout
+            self.customize_ui(ui, pal); // 2.20 (item 17): colours and panels in one place
+            ui.add_space(14.0);
+            ui.label(RichText::new(tr!("Themes")).font(look::title(15.0)).color(pal.text));
+            ui.add_space(4.0);
+            self.theme_switcher(ui, pal); // 2.12: every theme to click, the default, the previous one
+            ui.add_space(10.0);
+            self.theme_editor(ui, pal);
+        }
     }
 
     /// The buttons above a settings group: what the 1.x app did from its menus.
@@ -3155,6 +3196,24 @@ pub fn played_label(ts: f64) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// 2.28: every group of settings.json is on exactly one tab of the Settings page, and no
+    /// tab names a group that does not exist (a new group would otherwise be on no tab).
+    #[test]
+    fn every_settings_group_is_on_exactly_one_tab_228() {
+        let groups: std::collections::BTreeSet<&str> = realhires::settings::Settings::field_info().iter().map(|f| f.group).collect();
+        for g in &groups {
+            let tabs: Vec<&str> = SETTINGS_TABS.iter().filter(|(_, gs)| gs.contains(g)).map(|(n, _)| *n).collect();
+            assert_eq!(tabs.len(), 1, "{g} is on the tabs {tabs:?}");
+        }
+        for (name, gs) in SETTINGS_TABS {
+            for g in *gs {
+                assert!(groups.contains(g), "the tab {name} names {g}, which is no group of settings.json");
+            }
+        }
+        assert_eq!(SETTINGS_TABS[0].0, PROFILES_GROUP, "Profiles at the top");
+        assert_eq!(settings_tab_of("Detection"), settings_tab_of("Lyrics"), "one tab for scanning, detection, fixing and lyrics");
+    }
 
     /// The LCD's "Artist, Artist — Album" at every width, as the Python app's
     /// `test_artist_line_cuts_names_without_a_dangling_comma`: each name a link, cut with "…",

@@ -76,6 +76,11 @@ pub enum Page {
     /// 2.13 (issue #13 item 10): music on the local network (`netpage.rs`): "" the devices
     /// found, else a folder of one of them (`netpage::page_key()`)
     Network(String),
+    /// 2.28 (the user's ask of 2026-12-10): the audiobooks, kept out of the music's lists
+    /// (`autolists.rs`)
+    Audiobooks,
+    /// 2.28: the automatic playlist of the songs marked instrumental (`autolists.rs`)
+    Instrumental,
 }
 
 impl Page {
@@ -110,6 +115,8 @@ impl Page {
             Page::ForYou | Page::Mix(_) => n_!("For You"),
             Page::SongMap => n_!("Song Map"),
             Page::Network(_) => n_!("Network"),
+            Page::Audiobooks => n_!("Audiobooks"),
+            Page::Instrumental => n_!("Instrumental"),
         }
     }
 
@@ -121,12 +128,14 @@ impl Page {
 
 /// The names a queue gets from a page rather than from the library (see
 /// `Page::title()`; "Songs" is the queue of a single song).
-const PAGE_QUEUE_NAMES: [&str; 23] = [
+const PAGE_QUEUE_NAMES: [&str; 25] = [
     "Library", "All Songs", "Folders", "Albums", "Artists", "Album Artists", "Genres", "Years", "Composers",
     "Playlists", "Liked Songs", "Disliked Songs", "Recently Played", "Recently Added", "Your Stats", "Search",
     "Now Playing", "Settings", "Quality check", n_!("Songs"), "Most Played",
     // 2.11: the Library page's chips (Mainstream)
     "Music", "Audiobook",
+    // 2.28
+    "Audiobooks", "Instrumental",
 ];
 
 /// The queue's name as "Playing from …" shows it: the queue keeps the English
@@ -951,6 +960,9 @@ pub struct Player {
     /// An update was asked for while one was running: run it again when that one ends
     /// (Python's `lib_again`), so a change made meanwhile is not lost.
     pub(crate) lib_again: bool,
+    /// 2.28: an album page and the songs a window saved while it was open: the page follows
+    /// their album to its new name (`remember_album_page()`, `follow_album_page()`)
+    pub(crate) album_follow: Option<(String, Vec<String>)>,
     /// the genres selected (Select, or Ctrl/Cmd-click) on the Genres page, to be merged or renamed
     pub group_selected: Vec<String>,
     /// the Genres page's select mode (2.3): a click on a card selects it
@@ -973,7 +985,9 @@ pub struct Player {
     pub album_sort: Option<(SongCol, bool)>,
     album_sort_for: String,
     /// sorted song lists, made again only when the library, the sort or the likes change
-    list_cache: HashMap<String, ((u64, Option<(SongCol, bool)>, u64, u64), Arc<Vec<String>>)>,
+    list_cache: HashMap<String, ((u64, Option<(SongCol, bool)>, u64, u64, u64), Arc<Vec<String>>)>,
+    /// 2.28: the audiobooks and the songs marked instrumental (`autolists.rs`)
+    pub autolists: crate::autolists::AutoLists,
     /// counts likes and dislikes, for the lists made of them
     pub likes_gen: u64,
     /// 2.10: counts pins and unpins, for the pages that put the pinned first (`pins.rs`)
@@ -1025,7 +1039,8 @@ pub struct Player {
     /// the automatic MusicBrainz lookup (2.1): its messages, stop flag, progress and last summary
     mb_rx: Option<Receiver<MbMsg>>,
     /// 2.6.1 (1bb): Mark as Instrumental of an album, under way: what each song came to
-    pub(crate) instrumental_rx: Option<Receiver<Vec<(String, Marked)>>>,
+    /// 2.28: (true when the marks were taken off, what each song came to)
+    pub(crate) instrumental_rx: Option<Receiver<(bool, bool, Vec<(String, Marked)>)>>,
     pub(crate) mb_stop: Arc<AtomicBool>,
     pub mb_progress: Option<(usize, usize)>,
     /// `musicbrainz::auto_summary()` of the last run (English, translated when drawn)
@@ -1145,6 +1160,8 @@ pub struct Player {
     pub ethical: crate::ethical::EthicalState,
     /// 2.11: the Skin Head layout's Library tab and top bar (`skinhead.rs`)
     pub skinhead: crate::skinhead::SkinHeadState,
+    /// 2.28: the Mainstream layout's Now Playing view at the right (`nowpanel.rs`)
+    pub now_panel: crate::nowpanel::NowPanel,
 }
 
 fn seed_now() -> u64 {
@@ -1306,6 +1323,7 @@ impl Player {
             song_anchor: None,
             check_after_update: false,
             lib_again: false,
+            album_follow: None,
             group_selected: vec![],
             group_select_mode: false,
             genre_drag: Default::default(),
@@ -1317,6 +1335,7 @@ impl Player {
             album_sort: None,
             album_sort_for: String::new(),
             list_cache: HashMap::new(),
+            autolists: Default::default(),
             likes_gen: 0,
             pins_gen: 0,
             pin_memo: HashMap::new(),
@@ -1410,6 +1429,7 @@ impl Player {
             pl_covers: Default::default(),
             ethical: Default::default(),
             skinhead: Default::default(),
+            now_panel: Default::default(),
             seed: seed_now(),
             state,
             state_dirty: false,
@@ -1541,6 +1561,7 @@ impl Player {
             // 2.6.1: the quality check's results (and the lyrics window) take the names edited here
             self.scanner.library_tags(&tracks);
             self.lib = LibView::new(tracks).keeping(&mut self.lib);
+            self.follow_album_page();
             // covers stay unless an album's songs changed; then the grid covers not on disk yet
             self.covers.library_changed(&self.lib.albums);
             self.covers.prefetch(&self.lib.albums);
@@ -1562,6 +1583,35 @@ impl Player {
             self.measure_loudness(false); // 2.5: while ReplayGain is on, songs without its tags
             self.lookup_library(false);
             self.libdata_check(); // 2.8 (item 13): data kept in the library folders (from another computer?)
+        }
+    }
+
+    /// 2.28 (the user's ask: Rename Album… left the album menu, since Album Properties renames
+    /// the album too): a window saved these songs while their album's page is open, so the
+    /// page follows their album to its new name once the library has read them again.
+    pub(crate) fn remember_album_page(&mut self, paths: &[String]) {
+        if let Page::Album(k) = &self.page {
+            if paths.iter().any(|p| self.lib.album_of(p).is_some_and(|a| a.key == *k)) {
+                self.album_follow = Some((k.clone(), paths.to_vec()));
+            }
+        }
+    }
+
+    /// The library was read again: an album page `remember_album_page()` noted whose album
+    /// is gone (renamed, or merged into another) moves to the album its songs are in now.
+    fn follow_album_page(&mut self) {
+        let Some((key, paths)) = self.album_follow.take() else { return };
+        if self.page != Page::Album(key.clone()) {
+            return;
+        }
+        if self.lib.album_index.contains_key(&key) {
+            if self.lib_again {
+                self.album_follow = Some((key, paths)); // the files saved may be read next time
+            }
+            return;
+        }
+        if let Some(a) = paths.iter().find_map(|p| self.lib.album_of(p)) {
+            self.page = Page::Album(a.key.clone());
         }
     }
 
@@ -2107,7 +2157,8 @@ impl Player {
 
     /// Every song of the page shown, whatever its search box holds.
     fn page_songs_all(&self) -> Vec<String> {
-        let all = || self.lib.tracks.iter().map(|t| t.path.clone()).collect::<Vec<_>>();
+        // 2.28: the whole library without the audiobooks (the user's ask: kept out of shuffling)
+        let all = || self.music_songs().iter().map(|t| t.path.clone()).collect::<Vec<_>>();
         match &self.page {
             Page::Album(key) => self
                 .lib
@@ -2116,7 +2167,8 @@ impl Player {
                 .map(|i| self.lib.albums[*i].tracks.iter().map(|t| t.path.clone()).collect())
                 .unwrap_or_default(),
             Page::Liked => self.liked_songs().iter().map(|t| t.path.clone()).collect(),
-            Page::AllSongs => self.sorted_songs(self.lib.tracks.iter().collect()).iter().map(|t| t.path.clone()).collect(),
+            // 2.28: without the audiobooks
+            Page::AllSongs => self.sorted_songs(self.music_songs()).iter().map(|t| t.path.clone()).collect(),
             Page::Playlist(id) => self.playlist_songs(id),
             Page::Tab(name) => self
                 .tab(name)
@@ -2128,6 +2180,8 @@ impl Player {
                 .map(|i| self.lib.groups(kind)[i].tracks.iter().map(|t| t.path.clone()).collect())
                 .unwrap_or_default(),
             Page::Disliked => self.lib.tracks.iter().filter(|t| self.state.is_disliked(&t.path)).map(|t| t.path.clone()).collect(),
+            Page::Audiobooks => self.audiobook_songs(), // 2.28
+            Page::Instrumental => self.instrumental_songs(),
             Page::Mood(kind, label) => self.mood_page_songs(kind, label), // 2.9: as the page shows them
             Page::ForYou => self.foryou_page_songs(None), // 2.5
             Page::Mix(id) => self.foryou_page_songs(Some(id)),
@@ -2151,7 +2205,7 @@ impl Player {
         sort: Option<(SongCol, bool)>,
         make: impl FnOnce(&Player) -> Vec<String>,
     ) -> Arc<Vec<String>> {
-        let key = (self.lib.gen, sort, self.likes_gen, self.pins_gen);
+        let key = (self.lib.gen, sort, self.likes_gen, self.pins_gen, self.autolists.gen);
         if let Some((k, v)) = self.list_cache.get(id) {
             if *k == key {
                 return v.clone();
@@ -2499,6 +2553,7 @@ impl Player {
     /// saved as lyrics are (an .lrc next to the song, or inside it, per Settings → Lyrics),
     /// so Now Playing keeps its centred cover and no lookup asks for its lyrics again.  A song
     /// that has lyrics is never marked (they are never replaced or deleted); it says so.
+    /// 2.28: on a song marked already it takes the mark off (`unmark_one_instrumental()`).
     pub fn mark_instrumental(&mut self, path: &str) {
         if self.files_elsewhere() {
             return; // 2.16: the songs of another computer's library are changed there
@@ -2509,7 +2564,14 @@ impl Player {
                 self.scanner.lyrics_saved(path);
                 return;
             }
-            Marked::Already => tr!("This song is already marked instrumental.").to_string(),
+            Marked::Already => match unmark_one_instrumental(path, &self.scanner.cfg) {
+                Marked::Failed(message) => tr_text(&message),
+                _ => {
+                    self.scanner.lyrics_saved(path);
+                    tr!("This song was marked instrumental, so the mark was taken off.").to_string()
+                }
+            },
+            Marked::Unmarked => tr!("This song was marked instrumental, so the mark was taken off.").to_string(),
             Marked::HasLyrics => {
                 tr!("This song has lyrics, so it was not marked instrumental; its lyrics stay as they are.").to_string()
             }
@@ -2522,7 +2584,9 @@ impl Player {
     /// has no lyrics gets the mark a song's Mark as Instrumental gives it, and songs with
     /// lyrics keep them.  The songs are marked in a thread (lyrics kept inside the songs
     /// rewrite the files), and a message then says what was done.
-    pub fn mark_album_instrumental(&mut self, paths: Vec<String>) {
+    /// 2.28: when every song of the album is marked already, the marks are taken off; also
+    /// for several chosen songs (`album` false; the user's ask).
+    pub fn mark_songs_instrumental(&mut self, paths: Vec<String>, album: bool) {
         if self.files_elsewhere() {
             return; // 2.16: the songs of another computer's library are changed there
         }
@@ -2533,8 +2597,15 @@ impl Player {
         let ctx = self.ctx.clone();
         let (tx, rx) = mpsc::channel();
         std::thread::spawn(move || {
-            let out: Vec<(String, Marked)> = paths.into_iter().map(|p| (p.clone(), mark_one_instrumental(&p, &cfg))).collect();
-            let _ = tx.send(out);
+            use realhires::lyrics::{read_lyrics_file, Status};
+            let all_marked = !paths.is_empty()
+                && paths.iter().all(|p| matches!(read_lyrics_file(p), Some((Status::Instrumental, _, _))));
+            let out: Vec<(String, Marked)> = if all_marked {
+                paths.into_iter().map(|p| (p.clone(), unmark_one_instrumental(&p, &cfg))).collect()
+            } else {
+                paths.into_iter().map(|p| (p.clone(), mark_one_instrumental(&p, &cfg))).collect()
+            };
+            let _ = tx.send((album, all_marked, out));
             ctx.request_repaint();
         });
         self.instrumental_rx = Some(rx);
@@ -2543,19 +2614,20 @@ impl Player {
     /// The album's songs marked (2.6.1, 1bb): their lyrics are read again, and the message.
     fn poll_instrumental(&mut self) {
         let Some(rx) = &self.instrumental_rx else { return };
-        let out = match rx.try_recv() {
+        let (album, unmarked, out) = match rx.try_recv() {
             Ok(out) => out,
             Err(mpsc::TryRecvError::Empty) => return,
-            Err(mpsc::TryRecvError::Disconnected) => vec![],
+            Err(mpsc::TryRecvError::Disconnected) => (true, false, vec![]),
         };
         self.instrumental_rx = None;
         for (path, m) in &out {
-            if *m == Marked::Saved {
+            if matches!(m, Marked::Saved | Marked::Unmarked) {
                 self.scanner.lyrics_saved(path);
             }
         }
         if !out.is_empty() {
-            self.scanner.info = Some((tr!("Mark as Instrumental").to_string(), album_marked_summary(&out)));
+            let said = if unmarked { album_unmarked_summary(&out, album) } else { album_marked_summary(&out, album) };
+            self.scanner.info = Some((tr!("Mark as Instrumental").to_string(), said));
         }
     }
 
@@ -3370,6 +3442,7 @@ impl Player {
         self.poll_delete(); // 2.6 (1ab): Delete Song… has moved the files
         self.poll_musicbrainz();
         self.poll_instrumental(); // 2.6.1 (1bb)
+        self.autolists_tick(); // 2.28: the songs marked instrumental
         self.poll_moods(); // 2.4
         self.poll_loudness(); // 2.5
         self.poll_engine();
@@ -3437,6 +3510,7 @@ impl Player {
             let bg = self.full_screen_background(&pal);
             egui::CentralPanel::default().frame(Frame::new().fill(bg)).show(ui, |ui| self.full_screen_ui(ui, &pal));
         } else {
+            self.profiles.button = None; // 2.28: drawn again by the layouts that have it
             if lay.skinhead() {
                 // 2.11: the Skin Head layout: a top bar instead of the sidebar (`skinhead.rs`); the
                 // sidebar gets the layout's width back when the style changes again
@@ -3499,6 +3573,18 @@ impl Player {
                 .resizable(false)
                 .frame(Frame::new().fill(pal.bg).inner_margin(Margin::symmetric(14, 8)))
                 .show(ui, |ui| self.playback_bar(ui, &pal));
+            // 2.28: the Mainstream layout's Now Playing view, at the right of the page
+            if self.now_panel_shown(&ctx) {
+                let shown = egui::Panel::right("player-now-panel")
+                    .exact_size(crate::nowpanel::WIDTH)
+                    .resizable(false)
+                    .frame(Frame::new().fill(pal.sidebar).inner_margin(Margin::same(14)))
+                    .show(ui, |ui| self.now_panel_ui(ui, &pal));
+                self.now_panel.rect = Some(shown.response.rect);
+            } else {
+                self.now_panel.rect = None;
+                self.now_panel.hits.clear();
+            }
             if self.show_up_next {
                 egui::Panel::right("player-up-next")
                     .default_size(300.0)
@@ -3673,7 +3759,8 @@ impl Player {
             // (2.5: the LCD gets narrower in a 1024-pixel window instead of running under the
             // buttons at its right, where its quality badge could not be seen or hovered)
             // (2.11: room for the full-screen button too; the LCD may be 180 wide then)
-            let right_w = 400.0;
+            let mainstream = self.state.layout.mainstream();
+            let right_w = if mainstream { 432.0 } else { 400.0 };
             let lcd_w = (ui.available_width() - right_w - 16.0).clamp(180.0, 720.0);
             let gap = ((ui.available_width() - right_w - lcd_w) / 2.0).max(8.0);
             ui.add_space(gap);
@@ -3685,6 +3772,15 @@ impl Player {
                 self.fs_buttons.bar = Some(fs.rect);
                 if fs.clicked() {
                     self.toggle_full_screen();
+                }
+                // 2.28: the Mainstream layout's Now Playing view at the right of the page
+                if mainstream {
+                    let on = !self.now_panel.hidden;
+                    let r = icons::button(ui, Icon::SidePanel, 28.0, on && self.now.is_some(), true, tr!("Now Playing View"));
+                    self.fs_buttons.now_panel = Some(r.rect);
+                    if r.clicked() {
+                        self.toggle_now_panel();
+                    }
                 }
                 self.volume_controls(ui, 96.0);
                 // 2.13 (item 10, batch 2): play on a network player
@@ -3858,7 +3954,7 @@ impl Player {
 
     /// The Lyrics view, asked for: the lyrics shown, and for a song without lyrics its lyrics
     /// half with Get lyrics opened (2.6, 1al).
-    fn show_np_lyrics(&mut self) {
+    pub(crate) fn show_np_lyrics(&mut self) {
         self.np_tab = NpTab::Lyrics;
         self.lyrics_hidden = false;
         self.lyrics_opened = self.now.as_ref().map(|n| n.path.clone());
@@ -4285,6 +4381,12 @@ impl Player {
         if crate::plcover::plcover_window(self, ctx, pal) {
             return; // Esc and Enter belong to New Playlist / Playlist Cover while it is open (2.11)
         }
+        // 2.28: Profile Picture over Profile Stats; Esc belongs to them while one is open
+        let picture_open = self.profiles.picture_win.is_some();
+        let stats_open = crate::profilestats::stats_window(self, ctx, pal);
+        if crate::profilepic::picture_window(self, ctx, pal) || stats_open || picture_open {
+            return;
+        }
         if crate::tabs::tab_window(self, ctx, pal) {
             return; // Esc and Enter belong to the tab window while it is open (2.3)
         }
@@ -4336,6 +4438,7 @@ impl Player {
                 crate::editinfo::Outcome::Open if step.is_none() => self.edit_info = Some(w),
                 crate::editinfo::Outcome::Open | crate::editinfo::Outcome::Closed => {}
                 crate::editinfo::Outcome::Saved { close } => {
+                    self.remember_album_page(&paths);
                     self.update_library();
                     if !close && step.is_none() {
                         self.edit_info = Some(w);
@@ -4386,6 +4489,7 @@ impl Player {
                 crate::mbwin::Outcome::Open => self.mb_win = Some(w),
                 crate::mbwin::Outcome::Closed => {}
                 crate::mbwin::Outcome::Saved { close } => {
+                    self.remember_album_page(&w.paths);
                     self.update_library();
                     // an open Properties window shows what was written (2.3: Acquire Metadata… there)
                     if let Some(e) = self.edit_info.as_mut() {
@@ -4818,6 +4922,8 @@ pub(crate) enum Marked {
     Saved,
     Already,
     HasLyrics,
+    /// 2.28: the mark was taken off
+    Unmarked,
     /// the outcome's sentence (English, translated when shown)
     Failed(String),
 }
@@ -4841,23 +4947,80 @@ pub(crate) fn mark_one_instrumental(path: &str, cfg: &Settings) -> Marked {
     }
 }
 
+/// Takes LRCGET's instrumental mark off `path` (2.28, the user's ask: Mark as Instrumental on
+/// a song marked already unmarks it): an .lrc or .txt beside the song that holds the mark
+/// goes to the Recycle Bin or Trash (it holds no lyrics), and a mark inside the song is taken
+/// out of its tag, other lyrics there kept.  `Unmarked`, or `Failed` with the sentence.
+pub(crate) fn unmark_one_instrumental(path: &str, cfg: &Settings) -> Marked {
+    use realhires::lyrics::{is_instrumental_lrc, read_lyrics_file, Status};
+    // the mark can be in an .lrc, inside the song and in a .txt: each one in turn
+    for _ in 0..4 {
+        let Some((Status::Instrumental, _, file)) = read_lyrics_file(path) else {
+            return Marked::Unmarked;
+        };
+        let name = realhires::paths::file_name(&file);
+        if file == path {
+            let (synced, plain) = realhires::embed::embedded_lyrics(path);
+            let keep = |t: &str| if is_instrumental_lrc(t) { String::new() } else { t.to_string() };
+            let before = realhires::store::stat(path).ok();
+            if let Err(e) = realhires::embed::embed_lyrics(path, &keep(&synced), &keep(&plain)) {
+                return Marked::Failed(format!("Could not take the mark out of {name}: {e}"));
+            }
+            // the audio is unchanged, so its saved scan results stay valid
+            if let (Some((size, mtime)), Some(st)) = (before, realhires::store::open_store(cfg)) {
+                st.retag(path, size, mtime);
+            }
+        } else if let Err(e) = realhires::trash::move_to_trash(&file) {
+            return Marked::Failed(format!("Could not move {name} to the {}: {}", realhires::trash::bin_name(), realhires::trash::reason(&e)));
+        }
+    }
+    Marked::Failed(format!("The instrumental mark of {} could not be taken off.", realhires::paths::file_name(path)))
+}
+
+/// The message after the marks of an album's songs (`album`) or of chosen songs were taken
+/// off (2.28), in the language in use: how many, and the first failure's sentence.
+pub(crate) fn album_unmarked_summary(out: &[(String, Marked)], album: bool) -> String {
+    use crate::style::count;
+    let done = out.iter().filter(|(_, m)| *m == Marked::Unmarked).count();
+    let failed: Vec<&String> = out.iter().filter_map(|(_, m)| if let Marked::Failed(s) = m { Some(s) } else { None }).collect();
+    if done == out.len() {
+        return if album {
+            tr!("Every song of this album was marked instrumental, so the marks were taken off.")
+        } else {
+            tr!("Every chosen song was marked instrumental, so the marks were taken off.")
+        }
+        .to_string();
+    }
+    let mut parts = vec![if album {
+        count(done, n_!("Took the instrumental mark off 1 song of this album."), n_!("Took the instrumental mark off {n} songs of this album."))
+    } else {
+        count(done, n_!("Took the instrumental mark off 1 song."), n_!("Took the instrumental mark off {n} songs."))
+    }];
+    if let Some(first) = failed.first() {
+        parts.push(count(failed.len(), n_!("1 song kept its mark:"), n_!("{n} songs kept their marks; the first:")));
+        parts.push(tr_text(first));
+    }
+    parts.join(" ")
+}
+
 /// The message after an album's songs were marked (2.6.1, 1bb), in the language in use:
 /// how many were marked, were marked already, kept their lyrics, or failed (with the first
-/// failure's sentence).
-pub(crate) fn album_marked_summary(out: &[(String, Marked)]) -> String {
+/// failure's sentence).  2.28: `album` false for chosen songs.
+pub(crate) fn album_marked_summary(out: &[(String, Marked)], album: bool) -> String {
     use crate::style::count;
     let n = |m: fn(&Marked) -> bool| out.iter().filter(|(_, x)| m(x)).count();
     let saved = n(|m| *m == Marked::Saved);
     let already = n(|m| *m == Marked::Already);
     let lyrics = n(|m| *m == Marked::HasLyrics);
     let failed: Vec<&String> = out.iter().filter_map(|(_, m)| if let Marked::Failed(s) = m { Some(s) } else { None }).collect();
-    if already == out.len() {
+    if already == out.len() && album {
         return tr!("Every song of this album is already marked instrumental.").to_string();
     }
-    let mut parts = vec![if saved > 0 {
-        count(saved, n_!("Marked 1 song of this album as instrumental."), n_!("Marked {n} songs of this album as instrumental."))
-    } else {
-        tr!("No song of this album was marked as instrumental.").to_string()
+    let mut parts = vec![match (saved > 0, album) {
+        (true, true) => count(saved, n_!("Marked 1 song of this album as instrumental."), n_!("Marked {n} songs of this album as instrumental.")),
+        (true, false) => count(saved, n_!("Marked 1 song as instrumental."), n_!("Marked {n} songs as instrumental.")),
+        (false, true) => tr!("No song of this album was marked as instrumental.").to_string(),
+        (false, false) => tr!("No chosen song was marked as instrumental.").to_string(),
     }];
     if already > 0 {
         parts.push(count(already, n_!("1 song was marked already."), n_!("{n} songs were marked already.")));
@@ -5201,7 +5364,7 @@ pub(crate) mod tests {
         assert_eq!(crate::look::current(&ctx).accent, crate::look::parse_hex("#00ff00"));
         assert_eq!(realhires::themes::load_custom(None)[mine].colors[5], "#00ff00");
         p.go(Page::Settings);
-        p.settings_group = realhires::settings::GROUPS.iter().position(|g| *g == "Appearance").unwrap();
+        p.settings_group = crate::pages::settings_tab_of("Appearance");
         frame(&ctx, &mut p);
         p.confirmed(ConfirmAction::DeleteTheme("My Night".into()));
         assert_eq!(p.scanner.cfg.theme, realhires::themes::SYSTEM);
@@ -5233,7 +5396,7 @@ pub(crate) mod tests {
         p.set_eq();
         frame(&ctx, &mut p);
         let t = p.lib.track(&a1).unwrap().clone();
-        let secs = crate::eqwin::info_sections(&t, 2, p.engine.info().as_ref(), &p.state, &p.scanner.cfg, None);
+        let secs = crate::eqwin::info_sections(&t, 2, p.engine.info().as_ref(), &p.state, &p.scanner.cfg, None, None);
         let flat: Vec<String> = secs.iter().flat_map(|(_, r)| r.iter().map(|(k, v)| format!("{k}={v}"))).collect();
         assert!(flat.contains(&"Sample rate=44.1 kHz".to_string()), "{flat:?}");
         assert!(flat.contains(&"Track=1 of 2".to_string()), "{flat:?}");
@@ -5421,6 +5584,8 @@ pub(crate) mod tests {
                 && [&a1, &a2].iter().all(|a| p.lib.track(a).is_some_and(|t| t.genre == "Jazz" && t.album_artist == "Various Lanterns"))
         });
         assert_eq!(p.lib.album_of(&a1).unwrap().tracks.len(), 2, "the album stays one album");
+        // 2.28: the album's page follows it to its new key (its album artist changed)
+        assert_eq!(p.page, Page::Album(p.lib.album_of(&a1).unwrap().key.clone()), "the page follows the album");
         assert_eq!(p.lib.track(&a2).unwrap().title, "Paper in the Rain");
         drop(p);
         let _ = std::fs::remove_dir_all(&tmp);
@@ -5469,7 +5634,7 @@ pub(crate) mod tests {
         let info = p.engine.info().unwrap();
         assert_eq!((info.rate, info.sample_format), (96_000, realhires::bitperfect::Format::I16));
         let t = p.lib.track(&a).unwrap().clone();
-        let secs = crate::eqwin::info_sections(&t, 1, Some(&info), &p.state, &p.scanner.cfg, None);
+        let secs = crate::eqwin::info_sections(&t, 1, Some(&info), &p.state, &p.scanner.cfg, None, None);
         let flat: Vec<String> = secs.iter().flat_map(|(_, r)| r.iter().map(|(k, v)| format!("{k}={v}"))).collect();
         for want in [
             "Output=96 kHz, 16-bit integer, stereo",
@@ -5879,7 +6044,7 @@ pub(crate) mod tests {
         assert!(p.lib.track(&stay).is_none() && std::path::Path::new(&stay).exists());
         assert_eq!(p.history.as_ref().unwrap().hidden_paths(), [stay.clone()]);
         assert!(Library::open(None).unwrap().tracks().iter().all(|t| t.path != stay));
-        p.settings_group = realhires::settings::GROUPS.iter().position(|g| *g == "Library").unwrap();
+        p.settings_group = crate::pages::settings_tab_of("Library");
         p.go(Page::Settings);
         let shown = texts(&ctx, &mut p);
         assert!(shown.contains("Hidden songs") && shown.contains("“Stay” — Bo Keep"), "{shown}");
@@ -7424,8 +7589,8 @@ pub(crate) mod tests {
             pages,
             [
                 Page::AllSongs, Page::Folders(None), Page::Network(String::new()), Page::Albums, Page::Artists, Page::AlbumArtists, Page::Genres,
-                Page::SongMap, Page::Years, Page::Composers, Page::Moods, Page::Playlists, Page::ForYou, Page::Liked,
-                Page::Disliked, Page::RecentlyPlayed, Page::Recent, Page::Stats,
+                Page::SongMap, Page::Years, Page::Composers, Page::Moods, Page::Audiobooks, Page::Playlists, Page::ForYou, Page::Liked,
+                Page::Disliked, Page::Instrumental, Page::RecentlyPlayed, Page::Recent, Page::Stats,
             ]
         );
         p.go(Page::Library);
@@ -7440,7 +7605,7 @@ pub(crate) mod tests {
         assert_eq!(p.scanner.cfg.library_layout, "List");
         assert_eq!(realhires::settings::load(None).library_layout, "List", "saved at once");
         let t = placed_texts(&ctx, &mut p);
-        let names = ["All Songs", "Folders", "Network", "Albums", "Artists", "Album Artists", "Genres", "Song Map", "Years", "Composers", "Moods", "Playlists", "For You", "Liked Songs", "Disliked Songs", "Recently Played", "Recently Added", "Your Stats"];
+        let names = ["All Songs", "Folders", "Network", "Albums", "Artists", "Album Artists", "Genres", "Song Map", "Years", "Composers", "Moods", "Audiobooks", "Playlists", "For You", "Liked Songs", "Disliked Songs", "Instrumental", "Recently Played", "Recently Added", "Your Stats"];
         // the row (the page's first such text: "Recently Added" is also the albums' heading under the list)
         let rows: Vec<egui::Pos2> = names
             .iter()
@@ -7758,7 +7923,7 @@ pub(crate) mod tests {
         // 2.2: an album card's right-click menu, as the user asked ("right click songs/album
         // and press acquire metadata")
         let (items, after) = album_card_menu(&ctx, &mut p, "Night Drive");
-        assert_eq!(items, ["Play", "Shuffle", "Play Next", "Add to Queue", "Album Properties…", "Acquire Metadata…", "Rename Album…", "Merge into…", "Get lyrics…", "Mark as Instrumental", "Change Cover…", "Search Cover Online", "Tag Tools…", "ReplayGain Scan…", "Convert…", "Burn to CD…", "Pin to Top", "Colour Label", "Remove from Library", "Delete Album…"]);
+        assert_eq!(items, ["Play", "Shuffle", "Play Next", "Add to Queue", "Album Properties…", "Acquire Metadata…", "Merge into…", "Get lyrics…", "Mark as Instrumental", "Change Cover…", "Search Cover Online", "Tag Tools…", "ReplayGain Scan…", "Convert…", "Burn to CD…", "Pin to Top", "Colour Label", "Remove from Library", "Delete Album…"]);
         click_only(&ctx, &mut p, last_text(&after, "Acquire Metadata…"));
         p.mb_win.as_mut().expect("Acquire Metadata… opens the MusicBrainz window").set_client(crate::mbwin::test_client());
         {
@@ -7918,7 +8083,7 @@ pub(crate) mod tests {
         assert!(p.prop_view.is_none(), "the tab's view goes with Properties");
         // an album card's menu and the album page's "…" menu
         let (items, after) = album_card_menu(&ctx, &mut p, "Night Drive");
-        assert_eq!(items, ["Play", "Shuffle", "Play Next", "Add to Queue", "Album Properties…", "Acquire Metadata…", "Rename Album…", "Merge into…", "Get lyrics…", "Mark as Instrumental", "Change Cover…", "Search Cover Online", "Tag Tools…", "ReplayGain Scan…", "Convert…", "Burn to CD…", "Pin to Top", "Colour Label", "Remove from Library", "Delete Album…"]);
+        assert_eq!(items, ["Play", "Shuffle", "Play Next", "Add to Queue", "Album Properties…", "Acquire Metadata…", "Merge into…", "Get lyrics…", "Mark as Instrumental", "Change Cover…", "Search Cover Online", "Tag Tools…", "ReplayGain Scan…", "Convert…", "Burn to CD…", "Pin to Top", "Colour Label", "Remove from Library", "Delete Album…"]);
         click_only(&ctx, &mut p, last_text(&after, "Change Cover…"));
         assert_eq!(p.cover_win.as_ref().map(|w| w.target_paths()), Some(paths.clone()));
         p.cover_win = None;
@@ -7937,7 +8102,7 @@ pub(crate) mod tests {
             p.mb_win = None;
             frame_with(&ctx, &mut p, vec![egui::Event::PointerMoved(pos2(5.0, 835.0))]);
         }
-        assert_eq!(new_texts(&before, &after), ["Play", "Shuffle", "Play Next", "Add to Queue", "Album Properties…", "Acquire Metadata…", "Rename Album…", "Merge into…", "Get lyrics…", "Mark as Instrumental", "Change Cover…", "Search Cover Online", "Tag Tools…", "ReplayGain Scan…", "Convert…", "Burn to CD…", "Pin to Top", "Colour Label", "Remove from Library", "Delete Album…"]);
+        assert_eq!(new_texts(&before, &after), ["Play", "Shuffle", "Play Next", "Add to Queue", "Album Properties…", "Acquire Metadata…", "Merge into…", "Get lyrics…", "Mark as Instrumental", "Change Cover…", "Search Cover Online", "Tag Tools…", "ReplayGain Scan…", "Convert…", "Burn to CD…", "Pin to Top", "Colour Label", "Remove from Library", "Delete Album…"]);
         click_only(&ctx, &mut p, last_text(&after, "Change Cover…"));
         assert!(p.cover_win.is_some(), "the page's menu opens the Cover window");
         p.cover_win = None;
@@ -8189,12 +8354,14 @@ pub(crate) mod tests {
         p.search_due = Some(Instant::now());
         frame(&ctx, &mut p);
 
-        // every Settings group: its name, its rows and its buttons in Japanese
+        // every Settings tab of the groups of settings.json (2.28: Scanning, Detection, Fixing and
+        // Lyrics share one): its name, its groups' names, its rows and its buttons in Japanese
         p.go(Page::Settings);
-        for (i, group) in realhires::settings::GROUPS.iter().enumerate() {
+        let tabs = crate::pages::SETTINGS_TABS.iter().enumerate().filter(|(_, (_, groups))| !groups.is_empty());
+        for (i, (tab, groups)) in tabs {
             p.settings_group = i;
-            let shown = realhires::i18n::tr(group);
-            assert_ne!(shown, *group, "the group {group:?} has no Japanese name");
+            let shown = realhires::i18n::tr(tab);
+            assert_ne!(shown, *tab, "the tab {tab:?} has no Japanese name");
             let mut t = texts(&ctx, &mut p);
             // a long group (Library, 2.9.1) shows the button at its end only once scrolled:
             // the texts of every view of it count, and it is scrolled back to the top after
@@ -8215,16 +8382,21 @@ pub(crate) mod tests {
             for _ in 0..scrolled {
                 frame_with(&ctx, &mut p, vec![wheel(200.0)]);
             }
-            has(&t, &[shown, "このグループを初期設定に戻す"], group);
-            let more: &[&str] = match *group {
-                "Library" => &["ライブラリを今すぐ更新", "ライブラリをスキャン", "再生履歴を消去…"],
-                "Playback" => &["イコライザ…", "出力デバイスを再読み込み"],
-                "Appearance" => &["テーマ", "使用中のフォントは", "テーマフォルダを開く", "新規テーマ…", "内蔵のテーマなので変更できません"],
-                "Saved results" => &["保存されたすべての結果を削除…"],
-                "Detection" => &["品質チェックを開く"],
-                _ => &[],
-            };
-            has(&t, more, group);
+            has(&t, &[shown, "このグループを初期設定に戻す"], tab);
+            for group in groups.iter().filter(|_| groups.len() > 1) {
+                has(&t, &[realhires::i18n::tr(group)], group);
+            }
+            for group in groups.iter() {
+                let more: &[&str] = match *group {
+                    "Library" => &["ライブラリを今すぐ更新", "ライブラリをスキャン", "再生履歴を消去…"],
+                    "Playback" => &["イコライザ…", "出力デバイスを再読み込み"],
+                    "Appearance" => &["テーマ", "使用中のフォントは", "テーマフォルダを開く", "新規テーマ…", "内蔵のテーマなので変更できません"],
+                    "Saved results" => &["保存されたすべての結果を削除…"],
+                    "Detection" => &["品質チェックを開く"],
+                    _ => &[],
+                };
+                has(&t, more, group);
+            }
         }
 
         // the windows: Equalizer (both tabs), Playback info, a name and a confirmation dialog, Edit Info
@@ -8822,7 +8994,7 @@ pub(crate) mod tests {
         p.go(Page::Library);
         assert_eq!(p.tab_list("Short").len(), 3);
         // Settings → Library: the buttons, the note and the file that is not a tab
-        p.settings_group = realhires::settings::GROUPS.iter().position(|g| *g == "Library").unwrap();
+        p.settings_group = crate::pages::settings_tab_of("Library");
         p.go(Page::Settings);
         let shown = texts(&ctx, &mut p);
         assert!(shown.contains("Import tab…") && shown.contains("Open tabs folder") && shown.contains("notes.json: This file is not a tab"), "{shown}");

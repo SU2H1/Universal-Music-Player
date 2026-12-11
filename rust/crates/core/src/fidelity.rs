@@ -11,6 +11,12 @@
 //! 100 % −3, ReplayGain −3, and −10 each for the equalizer, the DSP chain and the VST plugins;
 //! the add-ons that process the sound (2.7) are taken off like the plugins, and a song mixed
 //! down to fewer channels like a resampled one.
+//!
+//! 2.28 (the user: "changing EQ doesn't change Fidelity score", "I want it to be accurate as
+//! possible both fidelity and DSP"): once the DSP score has measured the equalizer, the DSP
+//! chain and the VST plugins (`Facts::measured`), they are taken off together by how much they
+//! change the sound, up to `PROCESSING_MAX`, instead of 10 each whatever they do; while they
+//! are measured (or when they cannot be), the 10 each still hold.
 
 use crate::bitperfect::{fmt_khz, Format};
 use crate::verdict::Verdict;
@@ -33,6 +39,21 @@ pub const VST: u32 = 10;
 pub const ADDONS: u32 = 10;
 /// A song of more channels than the output has, mixed down.
 pub const CHANNELS: u32 = 10;
+/// 2.28: the most the equalizer, the DSP chain and the VST plugins take off together when
+/// measured (as much as their 10 each did): the points the DSP score takes off for them
+/// (`TONE_MAX` + `LEVEL_MAX` + `OTHER_MAX` at most), scaled to this.
+pub const PROCESSING_MAX: u32 = 30;
+/// The stages measured together, as the fidelity score's sentence names them (by
+/// `stages_of()`: 1 the equalizer, 2 the DSP chain, 4 the VST plugins).
+pub const STAGES: [&str; 7] = [
+    "the equalizer",
+    "the DSP chain",
+    "the equalizer and the DSP chain",
+    "the VST plugins",
+    "the equalizer and the VST plugins",
+    "the DSP chain and the VST plugins",
+    "the equalizer, the DSP chain and the VST plugins",
+];
 
 /// The words of a score: 100, 80 and above, 50 and above, below 50.
 pub const WORDS: [&str; 4] = ["Bit-perfect", "High quality", "Changed", "Heavily changed"];
@@ -78,6 +99,9 @@ pub struct Facts {
     /// the VST plugins and the add-ons that process the sound, by name
     pub vst: Vec<String>,
     pub addons: Vec<String>,
+    /// 2.28: the DSP score's measurement of the equalizer, the DSP chain and the VST plugins
+    /// in use (None: none of them is on, or it is not measured yet or could not be)
+    pub measured: Option<Measured>,
 }
 
 impl Default for Facts {
@@ -103,6 +127,7 @@ impl Default for Facts {
             dsp: 0,
             vst: vec![],
             addons: vec![],
+            measured: None,
         }
     }
 }
@@ -198,6 +223,24 @@ fn db_text(db: f64) -> String {
     }
 }
 
+/// The stages of `STAGES` that are on in `f` (None: none of them).
+pub fn stages_of(f: &Facts) -> Option<&'static str> {
+    let i = usize::from(f.eq) | usize::from(f.dsp > 0) << 1 | usize::from(!f.vst.is_empty()) << 2;
+    (i > 0).then(|| STAGES[i - 1])
+}
+
+/// 2.28: what the equalizer, the DSP chain and the VST plugins take off the fidelity score,
+/// from their DSP score without the add-ons (`dsp`): the points it takes off, scaled from its
+/// most (90) to `PROCESSING_MAX`, and at least 1 when the sound changes measurably at all.
+pub fn processing_points(dsp: &Score) -> u32 {
+    let taken = 100u32.saturating_sub(dsp.points);
+    if taken == 0 {
+        return 0;
+    }
+    let most = (TONE_MAX + LEVEL_MAX + OTHER_MAX) as f64;
+    ((taken as f64 * PROCESSING_MAX as f64 / most).round() as u32).clamp(1, PROCESSING_MAX)
+}
+
 /// The fidelity score of the path in `f`.  None while nothing plays or the songs play on a
 /// network player (the rows then say `NOT_PLAYING` or `NETWORK`).
 pub fn fidelity(f: &Facts) -> Option<Score> {
@@ -253,16 +296,31 @@ pub fn fidelity(f: &Facts) -> Option<Score> {
     if let Some(db) = gain_applied(f) {
         lines.push((REPLAYGAIN, format!("ReplayGain changes the level by {} {}", db_text(db), off(REPLAYGAIN))));
     }
-    if f.eq {
-        lines.push((EQUALIZER, format!("The equalizer is on {}", off(EQUALIZER))));
-    }
-    if f.dsp == 1 {
-        lines.push((DSP, format!("The DSP chain is on, with 1 effect {}", off(DSP))));
-    } else if f.dsp > 1 {
-        lines.push((DSP, format!("The DSP chain is on, with {} effects {}", f.dsp, off(DSP))));
-    }
-    if !f.vst.is_empty() {
-        lines.push((VST, format!("VST plugins process the sound ({}) {}", f.vst.join(", "), off(VST))));
+    match (stages_of(f), &f.measured) {
+        // 2.28: measured, they are taken off by how much they change the sound
+        (Some(stages), Some(m)) => {
+            let dsp = dsp_score(Some(m), &[]);
+            let taken = processing_points(&dsp);
+            let text = if taken == 0 {
+                format!("The sound is not changed measurably by {stages} {}", off(0))
+            } else {
+                format!("The sound is changed by {stages}: their DSP score is {} {}", dsp.points, off(taken))
+            };
+            lines.push((taken, text));
+        }
+        _ => {
+            if f.eq {
+                lines.push((EQUALIZER, format!("The equalizer is on {}", off(EQUALIZER))));
+            }
+            if f.dsp == 1 {
+                lines.push((DSP, format!("The DSP chain is on, with 1 effect {}", off(DSP))));
+            } else if f.dsp > 1 {
+                lines.push((DSP, format!("The DSP chain is on, with {} effects {}", f.dsp, off(DSP))));
+            }
+            if !f.vst.is_empty() {
+                lines.push((VST, format!("VST plugins process the sound ({}) {}", f.vst.join(", "), off(VST))));
+            }
+        }
     }
     if !f.addons.is_empty() {
         lines.push((ADDONS, format!("Add-ons process the sound ({}) {}", f.addons.join(", "), off(ADDONS))));
@@ -650,6 +708,41 @@ mod tests {
             fidelity(&Facts { verdict: Some(Verdict::FakeLossless), ..bit_perfect() }).unwrap().lines,
             ["The quality check found the song to be fake lossless (−15)"]
         );
+    }
+
+    /// 2.28: measured, the equalizer, the DSP chain and the VST plugins are taken off by how
+    /// much they change the sound (the user: "changing EQ doesn't change Fidelity score").
+    #[test]
+    fn measured_processing_is_taken_off_by_how_much_it_changes_the_sound() {
+        let m = |tone_db: f64, level_db: f64, other_db: f64| Measured { tone_db, tone_hz: 63.0, level_db, other_db, latency: 0 };
+        // (a float device: nothing is rounded)
+        let eq = Facts { eq: true, out_format: Format::F32, ..bit_perfect() };
+        // not measured yet: 10, as before
+        assert_eq!(fidelity(&eq).unwrap().lines, ["The equalizer is on (−10)"]);
+        // a gentle boost takes off less than a strong one, and both less than the most
+        let gentle = fidelity(&Facts { measured: Some(m(3.0, 0.2, -60.0)), ..eq.clone() }).unwrap();
+        assert_eq!(gentle.lines, ["The sound is changed by the equalizer: their DSP score is 88 (−4)"]);
+        assert_eq!(gentle.points, 96);
+        let strong = fidelity(&Facts { measured: Some(m(12.0, 3.0, -60.0)), ..eq.clone() }).unwrap();
+        assert_eq!(strong.lines, ["The sound is changed by the equalizer: their DSP score is 49 (−17)"]);
+        assert!(strong.points < gentle.points);
+        // an equalizer that is on but flat changes nothing that can be measured
+        let flat = fidelity(&Facts { measured: Some(m(0.1, 0.0, -90.0)), ..eq.clone() }).unwrap();
+        assert_eq!(flat.lines, ["The sound is not changed measurably by the equalizer (−0)"]);
+        assert_eq!(flat.points, 100);
+        // the three together: named together, never more than PROCESSING_MAX
+        let all = Facts { dsp: 2, vst: vec!["Gain".into()], measured: Some(m(40.0, 20.0, 0.0)), ..eq.clone() };
+        let s = fidelity(&all).unwrap();
+        assert_eq!(s.lines, ["The sound is changed by the equalizer, the DSP chain and the VST plugins: their DSP score is 10 (−30)"]);
+        assert_eq!(s.points, 100 - PROCESSING_MAX);
+        // a measurement without any of them on is ignored
+        assert_eq!(fidelity(&Facts { measured: Some(m(12.0, 0.0, -60.0)), ..bit_perfect() }).unwrap().points, 100);
+        // every combination has its words
+        for (eq, dsp, vst) in [(true, 0, false), (false, 1, false), (true, 1, false), (false, 0, true), (true, 0, true), (false, 1, true), (true, 1, true)] {
+            let f = Facts { eq, dsp, vst: if vst { vec!["X".into()] } else { vec![] }, ..bit_perfect() };
+            assert!(STAGES.contains(&stages_of(&f).unwrap()));
+        }
+        assert_eq!(stages_of(&bit_perfect()), None);
     }
 
     #[test]

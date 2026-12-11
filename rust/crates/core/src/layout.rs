@@ -98,6 +98,20 @@ pub fn style_theme(style: &str) -> Option<&'static str> {
     }
 }
 
+/// 2.28: the style a built-in theme brings when it is clicked (the user's ask of 2026-12-10:
+/// "If user clicks on theme's everything should match, not just colour, placement of each
+/// UI"): Mainstream, Ethical and Skin Head their own, every other built-in theme and Match
+/// the system the standard layout; None for the user's own themes (the layout stays).
+pub fn theme_style(theme: &str) -> Option<&'static str> {
+    match theme {
+        "Mainstream" => Some("mainstream"),
+        "Ethical" => Some("ethical"),
+        "Skin Head" => Some("skinhead"),
+        t if t == crate::themes::SYSTEM || crate::themes::builtin(t).is_some() => Some("standard"),
+        _ => None,
+    }
+}
+
 /// The built-in layout of a style: the default layout with that style (Mainstream, Ethical
 /// and Skin Head: the playback bar at the bottom).
 pub fn builtin(style: &str) -> Layout {
@@ -126,7 +140,7 @@ pub fn with_style(layout: &Layout, style: &str) -> Layout {
 
 /// The sidebar's entries in their default order: (key, English name). "head:" keys are
 /// the headings; the user's playlists come before New Playlist…, the tabs before New Tab….
-pub const SIDEBAR: [(&str, &str); 25] = [
+pub const SIDEBAR: [(&str, &str); 27] = [
     ("library", "Library"),
     ("head:library", "Library"),
     ("songs", "All Songs"),
@@ -142,11 +156,15 @@ pub const SIDEBAR: [(&str, &str); 25] = [
     ("years", "Years"),
     ("composers", "Composers"),
     ("moods", "Moods"),
+    // 2.28 (the user's ask of 2026-12-10): the audiobooks, out of the music's lists
+    ("audiobooks", "Audiobooks"),
     ("head:playlists", "Playlists"),
     ("playlists", "Playlists"),
     ("foryou", "For You"),
     ("liked", "Liked Songs"),
     ("disliked", "Disliked Songs"),
+    // 2.28: the automatic playlist of the songs marked instrumental
+    ("instrumental", "Instrumental"),
     ("new_playlist", "New Playlist…"),
     ("head:tabs", "Tabs"),
     ("new_tab", "New Tab…"),
@@ -160,7 +178,7 @@ pub const FOOT: [(&str, &str); 2] = [("quality", "Quality Check"), ("settings", 
 /// Never hidden.
 pub const ALWAYS: [&str; 2] = ["library", "settings"];
 /// The Library page's entries (the tabs come after them).
-pub const LIBRARY: [(&str, &str); 18] = [
+pub const LIBRARY: [(&str, &str); 20] = [
     ("songs", "All Songs"),
     ("folders", "Folders"),
     ("network", "Network"), // 2.13 (item 10)
@@ -172,10 +190,12 @@ pub const LIBRARY: [(&str, &str); 18] = [
     ("years", "Years"),
     ("composers", "Composers"),
     ("moods", "Moods"),
+    ("audiobooks", "Audiobooks"), // 2.28
     ("playlists", "Playlists"),
     ("foryou", "For You"),
     ("liked", "Liked Songs"),
     ("disliked", "Disliked Songs"),
+    ("instrumental", "Instrumental"), // 2.28
     ("played", "Recently Played"),
     ("recent", "Recently Added"),
     ("stats", "Your Stats"),

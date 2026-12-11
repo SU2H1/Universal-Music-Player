@@ -6,9 +6,10 @@
 //!   lyrics (greyed out without lyrics; with them, the cover and Up Next go), Playback info
 //!   over it, Esc and the links leave it.
 //! * The Mainstream layout: choosing its style switches to its theme and puts the bar at the
-//!   bottom; the icon rail with Library, Search, Folders, +, the pinned and the most played
+//!   bottom; the icon rail with Library, Folders, +, the pinned and the most played
 //!   covers (Unpin from a right-click), Quality Check and Settings; New Playlist with a
-//!   picture of its own and Playlist Cover…; the Library page's chips; every Library entry
+//!   picture of its own and Playlist Cover…; the top bar's search box (2.28: Search left the
+//!   rail for it); the Library page's chips; every Library entry
 //!   still reachable; back to Standard gives the sidebar its width again and keeps the theme;
 //!   `docs/layouts/mainstream.json` imports as Mainstream.
 //! * The Ethical layout: its style switches to its theme and puts the bar at the bottom;
@@ -318,7 +319,7 @@ fn mainstream_layout_211() {
     let rail = p.rail.rect.expect("the rail is shown");
     assert!((rail.width() - realhires::layout::RAIL_WIDTH as f32).abs() < 1.5 && rail.left() < 1.0, "{rail:?}");
     assert!(p.layout_ui.sidebar_rect.is_none(), "no sidebar");
-    for k in ["library", "search", "folders", "new_playlist", "quality", "settings"] {
+    for k in ["library", "folders", "new_playlist", "quality", "settings"] {
         let r = p.rail.hit(k).unwrap_or_else(|| panic!("{k} is on the rail"));
         assert!(rail.contains(r.center()), "{k} at {r:?} on the rail");
     }
@@ -342,12 +343,12 @@ fn mainstream_layout_211() {
     for (_, name) in realhires::layout::LIBRARY {
         assert!(d.shows(name), "{name} is on the Library page: {:?}", d.texts.iter().map(|t| &t.0).collect::<Vec<_>>());
     }
-    // Search: the top bar's box
-    let at = p.rail.hit("search").unwrap().center();
+    // Search: the top bar's box (2.28: beside Home in the middle of the top bar)
+    let at = p.rail.top_hits.iter().find(|(k, _)| k == "search").expect("the top bar's search box").1.center();
     click(&ctx, &mut p, at);
     #[allow(deprecated)]
     let search = egui::Id::new("player-search");
-    assert!(ctx.memory(|m| m.has_focus(search)), "the rail's Search goes to the top bar's box");
+    assert!(ctx.memory(|m| m.has_focus(search)), "the top bar's box takes the keyboard");
     run(&ctx, &mut p, vec![Event::Text("Cold".into())]);
     assert_eq!(p.search, "Cold");
     run_until(&ctx, &mut p, "the search results", |p| p.page == Page::Search);

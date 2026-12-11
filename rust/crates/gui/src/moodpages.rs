@@ -450,13 +450,14 @@ impl Player {
 
     /// The number of songs of every card, worked out once per library and results.
     pub fn mood_counts(&mut self) -> Vec<(&'static str, usize)> {
-        let key = (self.lib.gen, self.moods.gen);
+        let key = (self.lib.gen, self.moods.gen + (self.autolists.gen << 32));
         if let Some((k, v)) = &self.moods.counts {
             if *k == key {
                 return v.clone();
             }
         }
-        let v = moods::card_counts(&self.lib.tracks, &self.moods.map);
+        let music = self.music_tracks(); // 2.28: the audiobooks are in no mood
+        let v = moods::card_counts(music.as_deref().map(Vec::as_slice).unwrap_or(&self.lib.tracks), &self.moods.map);
         self.moods.counts = Some((key, v.clone()));
         v
     }
@@ -490,8 +491,9 @@ impl Player {
             format!("mood:{}:{kind}:{label}:0:0", self.moods.gen)
         };
         let (kind, label) = (kind.to_string(), label.to_string());
+        let music = self.music_tracks(); // 2.28: the audiobooks are in no mood
         self.cached_list(&id, sort, move |p| {
-            let paths = moods::card_songs(&kind, &label, &p.lib.tracks, &p.moods.map);
+            let paths = moods::card_songs(&kind, &label, music.as_deref().map(Vec::as_slice).unwrap_or(&p.lib.tracks), &p.moods.map);
             match (sort, scores) {
                 (None, Some(scores)) => realhires::recommend::map_order(&paths, &scores),
                 _ => {
@@ -505,7 +507,8 @@ impl Player {
     /// The songs of a card in the order its page shows them, from what was worked out last
     /// (Play of the bar with nothing playing).
     pub fn mood_page_songs(&self, kind: &str, label: &str) -> Vec<String> {
-        let paths = moods::card_songs(kind, label, &self.lib.tracks, &self.moods.map);
+        let mut paths = moods::card_songs(kind, label, &self.lib.tracks, &self.moods.map);
+        paths.retain(|p| !self.lib.track(p).is_some_and(|t| self.is_audiobook(t))); // 2.28
         match (&self.moods.sort, &self.moods.scores) {
             (None, Some((_, scores))) => realhires::recommend::map_order(&paths, scores),
             (Some(sort), _) => {

@@ -236,7 +236,7 @@ fn another_computers_library_is_found_browsed_and_played_213() {
     assert_eq!(dev.name, "Studio Mac");
     let shared = upnp::browse(&dev.control, "all").unwrap();
     assert_eq!(shared.iter().map(|e| e.title.as_str()).collect::<Vec<_>>(), ["My Own"], "only this library's songs");
-    p.settings_group = realhires::settings::GROUPS.iter().position(|g| *g == "Network").unwrap();
+    p.settings_group = crate::pages::settings_tab_of("Network");
     p.go(Page::Settings);
     let texts = settle(&ctx, &mut p);
     for t in ["Share my library on the local network", "Name other devices show", "Your library is shared on the network as “Studio Mac”."] {

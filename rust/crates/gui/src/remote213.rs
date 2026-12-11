@@ -169,7 +169,7 @@ fn this_player_is_paired_and_controlled_from_another_computer_213() {
     assert_eq!(player.name, "Office PC", "named as the library is shared");
 
     // ---- Settings → Network: the pairing code
-    p.settings_group = realhires::settings::GROUPS.iter().position(|g| *g == "Network").unwrap();
+    p.settings_group = crate::pages::settings_tab_of("Network");
     p.go(Page::Settings);
     let has = |texts: &[(String, Rect)], t: &str| texts.iter().any(|(s, _)| s.starts_with(t));
     let texts = settle(&ctx, &mut p);

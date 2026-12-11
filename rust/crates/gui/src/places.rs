@@ -322,7 +322,7 @@ impl Player {
                 let hint = tr!("Turn on Settings → Playback → Remember where songs were played to see where you listen.");
                 let r = ui.add(egui::Label::new(RichText::new(hint).color(pal.accent)).wrap().sense(Sense::click()));
                 if r.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
-                    self.settings_group = realhires::settings::GROUPS.iter().position(|g| *g == "Playback").unwrap_or(0);
+                    self.settings_group = crate::pages::settings_tab_of("Playback");
                     self.go(Page::Settings);
                 }
             }
@@ -575,7 +575,7 @@ mod tests {
             frame(&ctx, &mut p, vec![]);
         }
         assert!(seen.lock().unwrap().is_empty() && p.play_place().is_none());
-        p.settings_group = realhires::settings::GROUPS.iter().position(|g| *g == "Playback").unwrap();
+        p.settings_group = crate::pages::settings_tab_of("Playback");
         p.go(Page::Settings);
         // since 2.6.1 the group also has the shuffle rows, so its foot is scrolled into view
         wheel(&ctx, &mut p, pos2(600.0, 400.0), -2000.0);

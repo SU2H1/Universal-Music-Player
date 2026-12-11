@@ -7,6 +7,9 @@
 //! * The DSP score says 100 · Untouched with nothing on; with the equalizer on it is measured
 //!   (Measuring… first) and names the tone and level changes; the DSP chain (Mono, in FFmpeg)
 //!   adds the difference it leaves.
+//! * 2.28: once measured, the fidelity score takes the equalizer and the chain off by how much
+//!   they change the sound (a gentler equalizer takes less off); the scores are cards side by
+//!   side under the song and its signal path.
 //! * Bit-perfect playback with nothing on scores 100 · Bit-perfect.
 //! * In Japanese the rows, words and sentences are translated.
 
@@ -69,25 +72,54 @@ fn run_until(ctx: &egui::Context, p: &mut Player, what: &str, done: impl Fn(&Pla
     }
 }
 
-/// The text of the Output row `label` in Playback info, as drawn (the label's row: the text to
-/// its right beside its middle, drawn after it in the window's layer).
-fn row(texts: &[(String, Rect)], label: &str) -> String {
-    let at = texts.iter().rposition(|(t, _)| t == label).unwrap_or_else(|| {
-        panic!("{label:?} in Playback info: {:?}", texts.iter().map(|(t, _)| t.as_str()).collect::<Vec<_>>())
-    });
-    let l = texts[at].1;
-    texts[at + 1..]
-        .iter()
-        .filter(|(_, r)| r.top() - 2.0 <= l.center().y && l.center().y <= r.bottom() + 2.0 && r.left() > l.right())
-        .min_by(|a, b| a.1.left().total_cmp(&b.1.left()))
-        .map(|(t, _)| t.clone())
-        .unwrap_or_else(|| panic!("the value of {label:?}"))
+/// Whether `text` is drawn.
+fn shown(texts: &[(String, Rect)], text: &str) -> bool {
+    texts.iter().any(|(t, _)| t == text)
+}
+
+/// Where `text` was drawn last.
+fn at(texts: &[(String, Rect)], text: &str) -> Rect {
+    texts.iter().rev().find(|(t, _)| t == text).map(|(_, r)| *r).unwrap_or_else(|| {
+        panic!("{text:?} in Playback info: {:?}", texts.iter().map(|(t, _)| t.as_str()).collect::<Vec<_>>())
+    })
+}
+
+/// 2.28: a score as its card draws it: the points, the word, and every line's sentence with
+/// its points apart.
+fn card_shows(texts: &[(String, Rect)], score: &str) {
+    let mut lines = score.lines();
+    let head = lines.next().unwrap();
+    let (points, word) = head.split_once(" · ").unwrap_or((head, ""));
+    if !word.is_empty() {
+        assert!(shown(texts, points) && shown(texts, word), "{head:?} on its card");
+    }
+    for line in lines {
+        let (text, off) = crate::infowin::split_points(line);
+        assert!(shown(texts, &text) && shown(texts, &off), "{line:?} on its card");
+    }
 }
 
 /// Frames until the DSP score is measured (not "Measuring…").
 fn measured(ctx: &egui::Context, p: &mut Player) -> String {
+    settle(ctx, p); // (the window asks the engine what processes the sound, a frame later)
     run_until(ctx, p, "the DSP score", |p| !p.dsp_score.measuring() && p.dsp_score().is_some_and(|s| s.as_ref().err().map(String::as_str) != Some(realhires::fidelity::MEASURING)));
-    row(&settle(ctx, p), i18n::tr("DSP score"))
+    let texts = settle(ctx, p);
+    let dsp = p.dsp_score_text();
+    card_shows(&texts, &dsp);
+    dsp
+}
+
+/// The fidelity score now, checked against its card.
+fn fidelity(ctx: &egui::Context, p: &mut Player) -> String {
+    let texts = settle(ctx, p);
+    let text = p.fidelity_text_now();
+    card_shows(&texts, &text);
+    text
+}
+
+/// The points of a score's first line ("87 · High quality").
+fn points(score: &str) -> u32 {
+    score.split(' ').next().unwrap().parse().unwrap_or_else(|_| panic!("no points in {score:?}"))
 }
 
 #[test]
@@ -116,58 +148,85 @@ fn playback_info_scores_the_path_and_measures_the_processing_215() {
     let texts = settle(&ctx, &mut p);
 
     // ---- shared mode, nothing on: only the system's mixer
-    let fidelity = row(&texts, "Fidelity");
-    assert_eq!(fidelity, "90 · High quality\nThe system mixes the sound (shared mode) (−10)");
+    assert_eq!(fidelity(&ctx, &mut p), "90 · High quality\nThe system mixes the sound (shared mode) (−10)");
     assert_eq!(measured(&ctx, &mut p), "100 · Untouched", "nothing processes the sound");
-    // the two rows are the first of the Output column
-    let tops = ["Fidelity", "DSP score", "Device"].map(|l| texts.iter().rev().find(|(t, _)| t == l).map(|(_, r)| r.top()).unwrap_or(f32::NAN));
-    assert!(tops[0] < tops[1] && tops[1] < tops[2], "Fidelity, DSP score, then Device: {tops:?}");
+    // 2.28: the two cards at the top of the left column, the Output section's controls at the
+    // top of the right one, the song and the signal path above them
+    let (fid, dsp, device) = (at(&texts, "Fidelity"), at(&texts, "DSP score"), at(&texts, "Device"));
+    assert!(fid.bottom() < dsp.top() && (fid.left() - dsp.left()).abs() < 2.0, "one above the other: {fid:?} {dsp:?}");
+    assert!(fid.right() < device.left() && device.top() - fid.top() < 80.0, "beside the Output section: {fid:?} {device:?}");
+    for text in ["Tone", "Signal path", "File", "Equalizer", "DSP chain", "Volume", "Resampling", "100%"] {
+        assert!(shown(&texts, text), "{text:?} at the top of Playback info");
+    }
+    assert!(at(&texts, "Signal path").bottom() < fid.top());
+    assert!(texts.iter().any(|(t, _)| t.ends_with("Shared mode")), "the device's tile says how it is used");
 
     // ---- the volume below 100 %
     p.set_volume(0.5);
-    let fidelity = row(&settle(&ctx, &mut p), "Fidelity");
-    assert_eq!(fidelity, "87 · High quality\nThe system mixes the sound (shared mode) (−10)\nThe volume is turned down to 50% (−3)");
+    assert_eq!(fidelity(&ctx, &mut p), "87 · High quality\nThe system mixes the sound (shared mode) (−10)\nThe volume is turned down to 50% (−3)");
+    assert!(shown(&settle(&ctx, &mut p), "50%"), "the Volume tile");
     p.set_volume(1.0);
 
-    // ---- the equalizer: taken off the fidelity score, and measured for the DSP score
+    // ---- the equalizer: measured for the DSP score, and (2.28) taken off the fidelity score by
+    // how much it changes the sound once measured (10 while it is measured)
     p.state.eq.enabled = true;
     p.state.eq.apply_preset("Bass Boost");
     p.set_eq();
-    let texts = run(&ctx, &mut p, vec![]);
-    assert_eq!(row(&texts, "DSP score"), "Measuring…", "measured in a thread of its own");
-    let texts = settle(&ctx, &mut p);
-    assert!(row(&texts, "Fidelity").ends_with("The equalizer is on (−10)"), "{}", row(&texts, "Fidelity"));
+    run(&ctx, &mut p, vec![]);
+    assert_eq!(p.dsp_score_text(), "Measuring…", "measured in a thread of its own");
+    assert!(p.fidelity_text_now().ends_with("The equalizer is on (−10)"), "{}", p.fidelity_text_now());
     let dsp = measured(&ctx, &mut p);
     let lines: Vec<&str> = dsp.lines().collect();
     assert!(lines[0].ends_with(" · Moderate") || lines[0].ends_with(" · Slight"), "{dsp}");
     assert!(lines[1].starts_with("The tone changes by up to ") && (lines[1].contains("around 63 Hz") || lines[1].contains("around 31.5 Hz")), "{dsp}");
     assert!(!dsp.contains("Compression"), "a filter changes nothing else: {dsp}");
-    let eq_points: u32 = lines[0].split(' ').next().unwrap().parse().unwrap();
+    let eq_points = points(&dsp);
     assert!(eq_points < 90, "{dsp}");
+    let strong = fidelity(&ctx, &mut p);
+    let taken = realhires::fidelity::processing_points(&realhires::fidelity::Score { points: eq_points, word: "", lines: vec![] });
+    assert!(
+        strong.ends_with(&format!("The sound is changed by the equalizer: their DSP score is {eq_points} (−{taken})")),
+        "{strong}"
+    );
+    assert_eq!(points(&strong), 90 - taken);
+    // a gentler equalizer takes less off (the user: "changing EQ doesn't change Fidelity score")
+    for g in p.state.eq.gains.iter_mut() {
+        *g /= 4.0;
+    }
+    p.set_eq();
+    let gentle_dsp = measured(&ctx, &mut p);
+    let gentle = fidelity(&ctx, &mut p);
+    assert!(points(&gentle_dsp) > eq_points, "{gentle_dsp} after {dsp}");
+    assert!(points(&gentle) > points(&strong), "{gentle} after {strong}");
+    assert!(shown(&settle(&ctx, &mut p), "On"), "the Equalizer tile");
 
     // ---- the DSP chain (Mono, in FFmpeg) after it: stereo changes leave a difference
     let mono = d::builtin().iter().find(|c| c.id == "builtin.mono").unwrap().clone();
     p.state.dsp.chain.push(d::new_entry(&mono));
     p.state.dsp.on = true;
     p.dsp_changed(false);
-    let texts = settle(&ctx, &mut p);
-    assert!(row(&texts, "Fidelity").contains("The DSP chain is on, with 1 effect (−10)"), "{}", row(&texts, "Fidelity"));
+    run(&ctx, &mut p, vec![]);
+    assert!(p.fidelity_text_now().contains("The DSP chain is on, with 1 effect (−10)"), "while measured: {}", p.fidelity_text_now());
     let dsp = measured(&ctx, &mut p);
     assert!(dsp.contains("Compression, echo, stereo or other changes leave a difference at "), "{dsp}");
-    let both: u32 = dsp.split(' ').next().unwrap().parse().unwrap();
-    assert!(both < eq_points, "the chain takes more off: {dsp}");
+    assert!(points(&dsp) < points(&gentle_dsp), "the chain takes more off: {dsp}");
+    let both = fidelity(&ctx, &mut p);
+    assert!(both.contains("The sound is changed by the equalizer and the DSP chain: their DSP score is "), "{both}");
+    assert!(points(&both) < points(&gentle), "{both}");
+    assert!(shown(&settle(&ctx, &mut p), "1 effect"), "the DSP chain tile");
 
     // ---- in Japanese
     i18n::set_thread_language("日本語");
     p.change_settings(|c| c.language = "日本語".into());
     i18n::set_thread_language("日本語");
     let texts = settle(&ctx, &mut p);
-    let fidelity = row(&texts, i18n::tr("Fidelity"));
-    let dsp = row(&texts, i18n::tr("DSP score"));
     assert_ne!(i18n::tr("Fidelity"), "Fidelity");
-    for text in [&fidelity, &dsp] {
+    assert!(shown(&texts, i18n::tr("Fidelity")) && shown(&texts, i18n::tr("DSP score")) && shown(&texts, i18n::tr("Signal path")));
+    let fid = fidelity(&ctx, &mut p);
+    let dsp = measured(&ctx, &mut p);
+    for text in [&fid, &dsp] {
         for line in text.lines() {
-            for english in ["The ", "changes", "Measuring", "Untouched", "Slight", "Moderate", "Heavy", "High quality", "Changed", "Bit-perfect"] {
+            for english in ["The ", "changes", "sound", "Measuring", "Untouched", "Slight", "Moderate", "Heavy", "High quality", "Changed", "Bit-perfect"] {
                 assert!(!line.contains(english), "translated: {line:?} in {text}");
             }
         }
@@ -183,9 +242,11 @@ fn playback_info_scores_the_path_and_measures_the_processing_215() {
     p.dsp_changed(false);
     p.change_settings(|c| c.bit_perfect = true);
     run_until(&ctx, &mut p, "bit-perfect playback", |p| p.engine.info().is_some_and(|o| o.facts.exclusive && o.facts.playing));
+    assert_eq!(fidelity(&ctx, &mut p), "100 · Bit-perfect");
+    assert_eq!(p.dsp_score_text(), "100 · Untouched");
     let texts = settle(&ctx, &mut p);
-    assert_eq!(row(&texts, "Fidelity"), "100 · Bit-perfect");
-    assert_eq!(row(&texts, "DSP score"), "100 · Untouched");
+    assert!(shown(&texts, "Nothing is taken off."));
+    assert!(texts.iter().any(|(t, _)| t.ends_with("Exclusive mode")), "the device's tile");
 
     p.on_exit();
     drop(p);

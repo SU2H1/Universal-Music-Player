@@ -141,7 +141,7 @@ const WEEKDAYS_SHORT: [&str; 7] =
 
 /// A summary card of Your Stats in the language in use: the label and the
 /// detail are the core's texts; the big text is a name on the "top" cards.
-fn shown_card(label: &str, big: &str, detail: &str) -> (String, String, String) {
+pub(crate) fn shown_card(label: &str, big: &str, detail: &str) -> (String, String, String) {
     let name_card = matches!(label, "Your top song" | "Your top artist" | "Your top album" | "Your top genre");
     let big = if name_card { tr_name(big).to_string() } else { tr_text(big) };
     let detail = if label == "Your top album" { tr_name(detail).to_string() } else { tr_text(detail) };
@@ -422,6 +422,8 @@ impl Player {
         let foryou = self.foryou_library_entry();
         let songmap = self.songmap_library_entry();
         let network = self.network_library_entry();
+        let books = self.audiobook_count(); // 2.28
+        let instrumental = self.instrumental_count();
         let l = &self.lib;
         let entry = |icon, name: &str, count: String, page| LibraryEntry { icon, name: name.to_string(), count, page };
         let mut out = vec![
@@ -436,10 +438,12 @@ impl Player {
             entry(Icon::Calendar, tr!("Years"), count(l.years.len(), n_!("1 year"), n_!("{n} years")), Page::Years),
             entry(Icon::Composer, tr!("Composers"), count(l.composers.len(), n_!("1 composer"), n_!("{n} composers")), Page::Composers),
             self.moods_library_entry(), // 2.4
+            entry(Icon::Book, tr!("Audiobooks"), songs(books), Page::Audiobooks), // 2.28
             entry(Icon::Playlist, tr!("Playlists"), count(self.state.playlists.len(), n_!("1 playlist"), n_!("{n} playlists")), Page::Playlists),
             foryou, // 2.5
             entry(Icon::Heart, tr!("Liked Songs"), songs(self.state.liked.len()), Page::Liked),
             entry(Icon::ThumbDown, tr!("Disliked Songs"), songs(self.state.disliked.len()), Page::Disliked),
+            entry(Icon::Keys, tr!("Instrumental"), songs(instrumental), Page::Instrumental), // 2.28
             entry(Icon::Clock, tr!("Recently Played"), songs(recent_n), Page::RecentlyPlayed),
             entry(Icon::Albums, tr!("Recently Added"), albums(l.albums.len().min(50)), Page::Recent),
             entry(

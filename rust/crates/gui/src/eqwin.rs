@@ -139,6 +139,7 @@ pub fn info_sections(
     state: &PlayerState,
     cfg: &realhires::settings::Settings,
     verdict: Option<&(realhires::verdict::Verdict, String)>,
+    measured: Option<&realhires::fidelity::Measured>,
 ) -> Vec<(&'static str, Vec<(&'static str, String)>)> {
     let dash = |s: &str| if s.trim().is_empty() { "—".to_string() } else { s.to_string() };
     let track_no = match (t.track, album_tracks) {
@@ -197,7 +198,7 @@ pub fn info_sections(
     ];
     // 2.5: most of the Output rows are controls (`audioinfo.rs` draws them and gives their texts)
     // 2.15 (item 14): the fidelity score at the top of the Output column
-    let mut output = vec![(tr!("Fidelity"), crate::audioinfo::fidelity_text(out, t, state, cfg, verdict.map(|v| v.0)))];
+    let mut output = vec![(tr!("Fidelity"), crate::audioinfo::fidelity_text(out, t, state, cfg, verdict.map(|v| v.0), measured))];
     output.extend(crate::audioinfo::output_rows(out, state, cfg));
     // the summary is the core's English text
     let check = vec![match verdict {
@@ -215,11 +216,27 @@ pub fn info_window(p: &mut Player, ctx: &egui::Context, pal: &Palette) {
     let t = p.lib.track(&path).cloned().unwrap_or_else(|| Track { path: path.clone(), ..Default::default() });
     let n_album = p.lib.album_of(&path).map(|a| a.tracks.len()).unwrap_or(0);
     let out = p.engine.info();
-    let mut sections = info_sections(&t, n_album, out.as_ref(), &p.state, &p.scanner.cfg, info.verdict.as_ref());
+    let verdict = info.verdict.clone();
+    // 2.28: the fidelity score takes the equalizer, the DSP chain and the VST plugins off by
+    // how much the DSP score measured them to change the sound
+    let measured = p.measured_processing();
+    let mut sections = info_sections(&t, n_album, out.as_ref(), &p.state, &p.scanner.cfg, verdict.as_ref(), measured.as_ref());
     // 2.15 (item 14): the DSP score under the fidelity score, at the top of the Output column
+    // (2.28: both are drawn as cards above the sections; the rows stay for Copy)
+    let (fidelity_label, dsp_label) = (tr!("Fidelity"), tr!("DSP score"));
     if let Some((_, rows)) = sections.iter_mut().find(|(title, _)| *title == tr!("Output")) {
-        rows.insert(1.min(rows.len()), (tr!("DSP score"), p.dsp_score_text()));
+        rows.insert(1.min(rows.len()), (dsp_label, p.dsp_score_text()));
     }
+    // 2.28 (the user: "improve on playback info UI"): the song, the signal path and the two
+    // scores as cards at the top (`infowin.rs`)
+    let cfg = p.scanner.cfg.clone();
+    let fidelity = crate::audioinfo::fidelity_score(out.as_ref(), &t, &p.state, &cfg, verdict.as_ref().map(|v| v.0), measured.as_ref());
+    let facts = crate::audioinfo::path_facts(out.as_ref(), &t, &p.state, &cfg, verdict.as_ref().map(|v| v.0), measured.as_ref()).ok();
+    let stages = match (&facts, out.as_ref()) {
+        (Some(f), Some(o)) => crate::infowin::stages(f, o),
+        _ => vec![],
+    };
+    let dsp = if p.engine.remote().is_some() { Some(Err(realhires::fidelity::NETWORK.to_string())) } else { p.dsp_score() };
     // 2.5: the Output section, with its controls, and the Quality check at the right; the track and
     // the decoder at the left
     let right = [tr!("Output"), tr!("Quality check")];
@@ -228,7 +245,8 @@ pub fn info_window(p: &mut Player, ctx: &egui::Context, pal: &Palette) {
     let (genres, track_title, genre_label) = (p.lib.genre_parts(&t.genre), tr!("Track"), tr!("Genre"));
     let mut open_genre: Option<String> = None;
     let mut shown_genres: Vec<(egui::Rect, String)> = vec![];
-    let max_height = (ctx.content_rect().height() - 150.0).clamp(300.0, 640.0);
+    // (the header and the signal path stay at the top; the cards and the sections scroll)
+    let max_height = (ctx.content_rect().height() - 290.0).clamp(220.0, 560.0);
     let mut open = true;
     // 2.5: what the controls of the Output section were used for, and where they were drawn
     let mut actions: Vec<crate::audioinfo::Action> = vec![];
@@ -242,11 +260,20 @@ pub fn info_window(p: &mut Player, ctx: &egui::Context, pal: &Palette) {
         .pivot(Align2::CENTER_CENTER)
         .default_pos(ctx.content_rect().center())
         .show(ctx, |ui| {
+            crate::infowin::header(p, ui, pal, &t);
+            if !stages.is_empty() {
+                ui.add_space(8.0);
+                crate::infowin::signal_path(ui, pal, &stages);
+            }
+            ui.add_space(8.0);
             let mut section = |ui: &mut egui::Ui, title: &str, rows: &[(&'static str, String)]| {
                 ui.label(RichText::new(title).font(look::title(15.0)).color(pal.text));
                 ui.add_space(2.0);
                 egui::Grid::new(("info", title)).num_columns(2).spacing([16.0, 4.0]).show(ui, |ui| {
                     for (k, v) in rows {
+                        if title == output_title && (*k == fidelity_label || *k == dsp_label) {
+                            continue; // the cards show them
+                        }
                         ui.label(RichText::new(*k).color(pal.secondary));
                         // a row of the Output section may be a control: a menu, a switch or a slider
                         let drawn = if title == output_title { crate::audioinfo::control(p, ui, pal, k, v) } else { None };
@@ -274,8 +301,32 @@ pub fn info_window(p: &mut Player, ctx: &egui::Context, pal: &Palette) {
             };
             egui::ScrollArea::vertical().max_height(max_height).show(ui, |ui| {
                 ui.columns(2, |cols| {
-                    for (t, rows) in sections.iter() {
-                        section(&mut cols[if right.contains(t) { 1 } else { 0 }], t, rows);
+                    // 2.28: the two scores as cards at the top of the left column, so the Output
+                    // section's controls keep the top of the right one
+                    use crate::infowin::{score_card, Card};
+                    let card = match &fidelity {
+                        Ok(s) => Card::Score(s),
+                        Err(why) => Card::Note(i18n::tr(why).to_string()),
+                    };
+                    score_card(&mut cols[0], pal, fidelity_label, card);
+                    cols[0].add_space(8.0);
+                    let card = match &dsp {
+                        None => Card::Note(i18n::tr(realhires::fidelity::NOT_PLAYING).to_string()),
+                        Some(Ok(s)) => Card::Score(s),
+                        Some(Err(why)) if why == realhires::fidelity::MEASURING || why == realhires::fidelity::NETWORK => {
+                            Card::Note(i18n::tr(why).to_string())
+                        }
+                        Some(Err(why)) => Card::Note(tr!("Could not be measured: {why}", why = tr_text(why))),
+                    };
+                    score_card(&mut cols[0], pal, dsp_label, card);
+                    cols[0].add_space(12.0);
+                    // the decoder under the cards; the Output section, the Quality check and the
+                    // track (whose title, artist and album the header shows) at the right
+                    let order = [(tr!("Decoder"), 0), (output_title, 1), (right[1], 1), (track_title, 1)];
+                    for (name, col) in order {
+                        if let Some((t, rows)) = sections.iter().find(|(t, _)| *t == name) {
+                            section(&mut cols[col], t, rows);
+                        }
                     }
                 });
             });

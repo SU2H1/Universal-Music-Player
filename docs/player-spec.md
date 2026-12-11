@@ -3445,3 +3445,72 @@ disc-at-once raw image without them), macOS `drutil burn -audio` (2-second gaps 
 Linux wodim, cdrecord or cdrskin in disc-at-once mode (the 2-second gaps written as silence at the end of each track,
 `defpregap=0` without gaps). Nothing could be tested with a real drive: a simulated drive (the ripper's
 `REALHIRES_CD_SIM`, with `blank.txt` for a blank disc) and a fake wodim stand in.
+
+## 2.28 (built on 2026-12-10 and 2026-12-11)
+
+The user's asks of 2026-12-10 after 2.27, shipped together as 2.28.0 before the phone features.
+
+### Settings in fewer tabs, Profiles first
+
+"Scanning, detection, fixing, lyrics should fall under same tab", and Profiles at the top of Settings. The tabs are now
+Profiles, Library, Playback, Appearance, Scrobbling, Network, Scanning and Lyrics, Saved results, Display, Updates and
+Add-ons (`pages::SETTINGS_TABS`; `settings_tab_of()` finds the tab of a group). Settled while building: a unit test
+keeps every group of settings.json on exactly one tab.
+
+### Instrumental, audiobooks and their automatic playlists
+
+"Mark as Instrumental" on a song already marked takes the mark off (a toggle), also for an album or several chosen songs
+whose songs are all marked, and the menu of several chosen songs has it too (the user's report: it could not be applied
+to a selection). Songs can be labelled as audiobooks (Add to Audiobooks / Remove from Audiobooks in the menus of a song
+and of a selection); audiobooks leave All Songs, the For You mixes and the month's playlist, the Moods pages and
+whole-library shuffle (the user's card choice "Also keep them out of mixes") and get their own Audiobooks page (the
+Library heading, after Moods; the Mainstream chips' Audiobook). The automatic playlists the user asked for update
+themselves as marks change: "Instrumental" (every song marked instrumental) is a page under Playlists, and "Audiobooks"
+is that Audiobooks page. Settled while building: a song is an audiobook by its
+genre (Audiobook, Spoken Word) or an `.m4b` file unless the user took it out, or when the user added it; only choices
+that differ from that are kept, in player.json's "audiobooks" (for every profile). Instrumental sits after Disliked
+under Playlists; the marks are read in a thread once the page or its count is wanted.
+
+### Smaller asks and fixes
+
+- "Rename Album…" left the album menu (Album Properties renames, merges with an album of the new name, and the album
+  page follows the new name, as after Acquire Metadata; the Albums page's Select → Rename… stays).
+- Loudness measuring stood still at "109 of 7,007 songs" on Windows with nothing in the log: each song now has a time
+  limit (a minute plus a quarter of its length, 30 minutes when unknown; tags 30 seconds), after which FFmpeg is ended
+  and the song skipped, and the log says when measuring starts and ends and names each song that failed or was skipped.
+- "Clean Bandit feat. Kandaka Moore, Nikki Cislyn": the featured artists after "feat." are cut at ", " and " & " even
+  when none of them has a song of its own; well-known names, the never-split list and another song's whole field stay
+  whole.
+- The never-split lists (artists, genres) are a list box of a fixed height: click a name, Remove (or Delete) takes it
+  out; rows no longer grow upwards.
+- "Changing EQ doesn't change Fidelity score", "accurate as possible both fidelity and DSP": once the DSP score has
+  measured them, the equalizer, the DSP chain and the VST plugins together take off the DSP score's points scaled from
+  90 to 30 (at least 1 when the sound changes measurably), instead of 10 each; 10 each while measuring or when they
+  cannot be measured, and add-ons always 10. "Improve on playback info UI": the window opens with the song (cover,
+  names, format), the signal path as tiles (stages that change the sound in the accent colour) and the two scores as
+  cards; Copy copies the same text as before.
+
+### Profile pictures, each profile's stats and the profile button
+
+A profile picks a picture of its own or one of a set of premade pictures; without either, the first letter of its name
+as before (the user's card choice "Yes, a picture per profile"). The premade pictures must be the app's own: twelve
+drawn by the app from circles, bars and lines in white on the profile's colour (Record, Musical Notes, Headphones,
+Equalizer, Sound Wave, Cassette, Star, Crescent Moon, Sunshine, Speaker, Heart, Planet). A picture of one's own is made
+square (256 px PNG by FFmpeg) and kept in `profile-pictures/<id>.png` beside profiles.json. With several profiles, each
+profile's stats are on Settings → Profiles (plays and minutes under the name, Stats… opens Profile Stats with plays,
+minutes, liked songs, playlists and Your Stats' cards over its own plays). The profile button opens stats and changing
+user: its menu has Your Stats, Switch Profile…, Change Picture… and Manage Profiles (Use Profiles… while profiles are
+off).
+
+### Theme layouts that match the user's screenshots (layout ideas only, original designs)
+
+"If user clicks on theme's everything should match, not just colour, placement of each UI": a click on the Mainstream,
+Ethical or Skin Head tile brings that layout style; any other built-in theme or Match the system brings back Standard;
+own and imported themes keep the layout (`layout::theme_style()`). Mainstream: the profile button at the top right,
+Home and the search box in the middle of the top bar (Search left the rail), and Now Playing as a panel at the right
+of the page (cover, names, Like, a lyrics card, the next song, Playback info; hidden and shown by the bar's Now Playing
+View button for the session; only while the window is at least 900 pixels wide), with the rail of covers on the left
+as before. Ethical: the profile button at the top left of the sidebar. Skin Head: the profile button at the top right,
+next to the search box. Every function stays reachable in every theme; the Standard layout reaches the profile
+functions from Settings → Profiles and Your Stats. Settled while building: the Ethical sidebar's top row cuts the app's
+name to the sidebar's width, since a row wider than the kept width made the panel grow and shrink in turns.

@@ -453,7 +453,8 @@ fn several_artists_split_as_in_python() {
     let known = musiclib::known_artists(&tracks);
     let mut want_known: Vec<String> =
         data.get("known").unwrap().as_array().unwrap().iter().map(|v| v.as_str().unwrap().to_string()).collect();
-    let mut got_known: Vec<String> = known.iter().cloned().collect();
+    // 2.28: the keys of names that lead a field (`\0` + name) are the Rust app's own
+    let mut got_known: Vec<String> = known.iter().filter(|k| !k.starts_with('\0')).cloned().collect();
     want_known.sort();
     got_known.sort();
     assert_eq!(got_known, want_known);

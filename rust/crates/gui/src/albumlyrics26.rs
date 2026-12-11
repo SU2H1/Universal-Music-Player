@@ -249,9 +249,14 @@ fn instrumental_26_mark_a_song_by_hand() {
     assert!(p.scanner.lyrics_gen > gen, "the lyrics are read again");
     assert!(p.scanner.info.is_none(), "{:?}", p.scanner.info);
     assert_eq!(realhires::lyrics::read_lyrics_file(&songs[0]).map(|x| x.0), Some(realhires::lyrics::Status::Instrumental));
-    // again: it says so and changes nothing
+    // 2.28 (the user's ask): again, the mark is taken off; the .lrc goes to the Trash
     song_menu_item(&ctx, &mut p, "First", "Mark as Instrumental");
-    assert_eq!(p.scanner.info.take().map(|i| i.1), Some("This song is already marked instrumental.".to_string()));
+    assert_eq!(p.scanner.info.take().map(|i| i.1), Some("This song was marked instrumental, so the mark was taken off.".to_string()));
+    assert!(!std::path::Path::new(&lrc).exists(), "the mark's file is gone");
+    assert_eq!(realhires::lyrics::read_lyrics_file(&songs[0]), None);
+    // and marked once more
+    song_menu_item(&ctx, &mut p, "First", "Mark as Instrumental");
+    assert_eq!(realhires::lyrics::read_lyrics_file(&songs[0]).map(|x| x.0), Some(realhires::lyrics::Status::Instrumental));
     // a song with lyrics is never marked: its .txt stays, no .lrc appears
     song_menu_item(&ctx, &mut p, "Second", "Mark as Instrumental");
     let said = p.scanner.info.take().map(|i| i.1).unwrap_or_default();
@@ -347,16 +352,31 @@ fn instrumental_26_mark_a_whole_album() {
              was not marked; its lyrics stay as they are."
         )
     );
+    // 2.28: every song without lyrics marked now, so the album's menu takes the marks off
+    std::fs::remove_file(&txt).unwrap();
+    menu_item(&ctx, &mut p, more.center(), false, "Mark as Instrumental");
+    wait(&ctx, &mut p);
+    assert_eq!(
+        p.scanner.info.take().map(|i| i.1).as_deref(),
+        Some("Marked 1 song of this album as instrumental. 4 songs were marked already."),
+        "a song without the mark (Second, its lyrics deleted) is marked first"
+    );
+    menu_item(&ctx, &mut p, more.center(), false, "Mark as Instrumental");
+    wait(&ctx, &mut p);
+    assert_eq!(p.scanner.info.take().map(|i| i.1).as_deref(), Some("Every song of this album was marked instrumental, so the marks were taken off."));
+    for s in &songs {
+        assert_eq!(read_lyrics_file(s), None, "{s}");
+    }
     // every song marked; a failure names the first one's reason
     let s = |m: Marked| (String::new(), m);
-    assert_eq!(album_marked_summary(&[s(Marked::Already), s(Marked::Already)]), "Every song of this album is already marked instrumental.");
+    assert_eq!(album_marked_summary(&[s(Marked::Already), s(Marked::Already)], true), "Every song of this album is already marked instrumental.");
     assert_eq!(
-        album_marked_summary(&[s(Marked::Saved), s(Marked::Failed("Could not save a.lrc: denied".into())), s(Marked::Failed("b".into()))]),
+        album_marked_summary(&[s(Marked::Saved), s(Marked::Failed("Could not save a.lrc: denied".into())), s(Marked::Failed("b".into()))], true),
         "Marked 1 song of this album as instrumental. 2 songs could not be marked; the first: Could not save a.lrc: denied"
     );
     // Japanese
     i18n::set_thread_language("日本語");
-    let ja = album_marked_summary(&[s(Marked::Saved), s(Marked::Saved), s(Marked::HasLyrics), s(Marked::Already)]);
+    let ja = album_marked_summary(&[s(Marked::Saved), s(Marked::Saved), s(Marked::HasLyrics), s(Marked::Already)], true);
     assert!(!ja.contains("song") && ja.contains('2'), "{ja}");
     i18n::set_thread_language("en");
     drop(p);

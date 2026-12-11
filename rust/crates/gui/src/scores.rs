@@ -101,6 +101,27 @@ impl Player {
         }
     }
 
+    /// 2.28: the measurement of the processing in use, once it is done (the fidelity score
+    /// takes the equalizer, the DSP chain and the VST plugins off by it).
+    pub fn measured_processing(&self) -> Option<Measured> {
+        let now = self.dsp_score.now.as_ref().filter(|p| p.measurable())?;
+        match &self.dsp_score.done {
+            Some((what, Ok(m))) if what == now => Some(m.clone()),
+            _ => None,
+        }
+    }
+
+    /// The Fidelity row's text of the open Playback info window (what Copy copies; for the
+    /// tests).
+    #[cfg(test)]
+    pub fn fidelity_text_now(&self) -> String {
+        let Some(info) = &self.info else { return String::new() };
+        let t = self.lib.track(&info.path).cloned().unwrap_or_default();
+        let measured = self.measured_processing();
+        let verdict = info.verdict.as_ref().map(|v| v.0);
+        crate::audioinfo::fidelity_text(self.engine.info().as_ref(), &t, &self.state, &self.scanner.cfg, verdict, measured.as_ref())
+    }
+
     /// The DSP score row's text (what Copy copies, translated).
     pub fn dsp_score_text(&self) -> String {
         if self.engine.remote().is_some() {

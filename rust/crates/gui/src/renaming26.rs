@@ -259,7 +259,8 @@ fn renaming_26_artists_albums_and_composers_renamed_and_merged() {
     assert_eq!(merged.tracks.iter().map(|t| t.title.as_str()).collect::<Vec<_>>(), ["Opening", "Middle", "Encore"]);
     assert!(!p.lib.album_index.contains_key(&two));
 
-    // ---- Rename Album… from its page: the page follows the new key
+    // ---- Rename Album… (2.28: only Rename… of the Albums page while choosing albums asks
+    // it; the album menu has Album Properties… instead): the page follows the new key
     p.go(Page::Album(one.clone()));
     run(&ctx, &mut p, vec![]);
     p.ask_rename_album(&one);
@@ -270,6 +271,36 @@ fn renaming_26_artists_albums_and_composers_renamed_and_merged() {
     assert!(q.starts_with("Rename the album “Live (Disc 1)” to “Live”? The album of 3 songs changes."), "{q}");
     assert_eq!(p.page, Page::Album(crate::renaming::album_key_of("Live", "Band")));
     assert_eq!(p.lib.albums.iter().find(|a| a.title == "Live").unwrap().tracks.len(), 3);
+
+    // ---- 2.28 (Rename Album… left the album menu): Album Properties… renames the album, and
+    // its open page follows it, also into another album of the same name (merged)
+    let save_album = |ctx: &egui::Context, p: &mut Player, key: &str, title: &str| {
+        let album = p.lib.albums.iter().find(|a| a.key == key).unwrap().clone();
+        p.go(Page::Album(key.to_string()));
+        run(ctx, p, vec![]);
+        p.edit_album_info(&album);
+        run_until(ctx, p, "the tags", |p| !p.edit_info.as_ref().unwrap().reading());
+        let cfg = p.scanner.cfg.clone();
+        let w = p.edit_info.as_mut().unwrap();
+        w.set("album", title);
+        assert!(w.save(ctx, &cfg));
+        run_until(ctx, p, "saving the album", |p| p.edit_info.is_none());
+    };
+    let live = crate::renaming::album_key_of("Live", "Band");
+    save_album(&ctx, &mut p, &live, "Live at Home");
+    let home = crate::renaming::album_key_of("Live at Home", "Band");
+    run_until(&ctx, &mut p, "the page following the album", |p| p.page == Page::Album(home.clone()) && !p.library_updating());
+    assert_eq!(p.lib.albums.iter().find(|a| a.key == home).unwrap().tracks.len(), 3);
+    assert_eq!(tag(&f("f"), "album"), "Live at Home");
+    let discovery = crate::renaming::album_key_of("Discovery", "Daft Punk");
+    save_album(&ctx, &mut p, &discovery, "Duets");
+    let duets = crate::renaming::album_key_of("Duets", "Daft Punk");
+    run_until(&ctx, &mut p, "the page following into the other album", |p| {
+        p.page == Page::Album(duets.clone()) && !p.library_updating()
+    });
+    let merged = p.lib.albums.iter().find(|a| a.key == duets).unwrap();
+    assert_eq!(merged.tracks.iter().map(|t| t.title.as_str()).collect::<Vec<_>>(), ["Duet", "Robot"]);
+    assert!(!p.lib.album_index.contains_key(&discovery));
 
     // ---- composers: Merge into… lists the others; a composer dragged onto another merges them
     p.ask_merge_groups("composers", vec!["Bach".into()]);

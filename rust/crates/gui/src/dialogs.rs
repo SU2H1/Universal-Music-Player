@@ -585,36 +585,75 @@ pub fn setting_row(
             .response
         }
         SValue::List(l) if info.kind == Kind::Names => {
-            // 2.6 (1ae): one name per row with Remove, and a field to type a new one
+            // 2.6 (1ae): the names, and a field to type a new one.  2.28 (the user's ask: "a
+            // list where user can click", not rows that pushed the label up): a list box of
+            // a fixed height that scrolls, a click chooses a name, and Remove (or Delete)
+            // takes the chosen one out
             ui.vertical(|ui| {
-                let mut remove = None;
-                for (i, name) in l.iter().enumerate() {
-                    ui.horizontal(|ui| {
-                        if ui.small_button(tr!("Remove")).clicked() {
-                            remove = Some(i);
-                        }
-                        ui.scope(|ui| {
-                            ui.set_max_width(460.0);
-                            ui.add(egui::Label::new(name.as_str()).truncate());
-                        });
-                    });
+                let chosen_id = ui.make_persistent_id(("names-chosen", info.name));
+                let mut chosen: Option<String> = ui.ctx().data(|d| d.get_temp(chosen_id));
+                if chosen.as_ref().is_some_and(|c| !l.contains(c)) {
+                    chosen = None;
                 }
-                if l.is_empty() {
-                    ui.weak(tr!("No name yet."));
-                }
-                if let Some(i) = remove {
-                    l.remove(i);
-                }
+                let mut remove = false;
+                // as wide as the column allows and the page shows (a narrow window: other rows
+                // can make the column wider than the page), at most `NAMES_W`
+                let shown = ui.clip_rect().right() - ui.cursor().left() - 12.0;
+                let width = ui.available_width().min(shown).clamp(160.0, NAMES_W);
+                let rows = egui::Frame::group(ui.style())
+                    .show(ui, |ui| {
+                        ui.set_width(width - 14.0); // the frame's margins and stroke
+                        egui::ScrollArea::vertical()
+                            .id_salt(("names-list", info.name))
+                            .min_scrolled_height(NAMES_H)
+                            .max_height(NAMES_H)
+                            .auto_shrink([false, false])
+                            .show(ui, |ui| {
+                                ui.spacing_mut().item_spacing.y = 2.0;
+                                if l.is_empty() {
+                                    ui.weak(tr!("No name yet."));
+                                }
+                                for name in l.iter() {
+                                    let on = chosen.as_deref() == Some(name.as_str());
+                                    let row = egui::Button::selectable(on, (name.as_str(), egui::Atom::grow()))
+                                        .truncate()
+                                        .min_size(egui::vec2(ui.available_width(), 0.0));
+                                    let r = ui.add(row).on_hover_text(name.as_str());
+                                    if r.clicked() {
+                                        chosen = if on { None } else { Some(name.clone()) };
+                                        r.request_focus();
+                                    }
+                                    if on && r.has_focus() && ui.input(|i| i.key_pressed(egui::Key::Delete)) {
+                                        remove = true;
+                                    }
+                                }
+                            });
+                    })
+                    .response;
                 let id = ui.scope_id().with(("new-name", info.name));
                 let mut typed: String = ui.ctx().data(|d| d.get_temp(id)).unwrap_or_default();
                 let mut add = false;
                 // 2.6.1 (1bc): the genre names' field says so
                 let hint = if info.name == "genre_whole_names" { tr!("Genre name") } else { tr!("Artist name") };
-                ui.horizontal(|ui| {
-                    let field = ui.add(egui::TextEdit::singleline(&mut typed).desired_width(260.0).hint_text(hint));
+                let (add_text, remove_text) = (tr!("Add"), tr!("Remove"));
+                let buttons = button_width(ui, add_text) + button_width(ui, remove_text) + 2.0 * ui.spacing().item_spacing.x;
+                // (in a narrow column Remove goes to the next line)
+                ui.horizontal_wrapped(|ui| {
+                    let field_w = (width - buttons - 8.0).max(80.0);
+                    let field = ui.add(egui::TextEdit::singleline(&mut typed).desired_width(field_w).hint_text(hint));
                     add = field.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
-                    add |= ui.add_enabled(!typed.trim().is_empty(), egui::Button::new(tr!("Add"))).clicked();
+                    add |= ui.add_enabled(!typed.trim().is_empty(), egui::Button::new(add_text)).clicked();
+                    remove |= ui
+                        .add_enabled(chosen.is_some(), egui::Button::new(remove_text))
+                        .on_hover_text(tr!("Takes the chosen name out of the list."))
+                        .on_disabled_hover_text(tr!("Click a name in the list first."))
+                        .clicked();
                 });
+                if remove {
+                    if let Some(c) = chosen.take() {
+                        l.retain(|n| *n != c);
+                    }
+                }
                 let name = typed.split_whitespace().collect::<Vec<_>>().join(" ");
                 if add && !name.is_empty() {
                     let key = realhires::pyunicode::casefold(&name);
@@ -623,9 +662,20 @@ pub fn setting_row(
                     }
                     typed.clear();
                 }
-                ui.ctx().data_mut(|d| d.insert_temp(id, typed));
+                ui.ctx().data_mut(|d| {
+                    d.insert_temp(id, typed);
+                    match &chosen {
+                        Some(c) => {
+                            d.insert_temp(chosen_id, c.clone());
+                        }
+                        None => {
+                            d.remove::<String>(chosen_id);
+                        }
+                    }
+                });
+                rows
             })
-            .response
+            .inner
         }
         SValue::List(l) => {
             ui.vertical(|ui| {
@@ -652,6 +702,18 @@ pub fn setting_row(
     }
     ui.end_row();
     error
+}
+
+/// The size of the list box of names that are never split (2.28): about five names, the
+/// rest scrolled, so the row of the setting keeps its height.
+const NAMES_W: f32 = 420.0;
+const NAMES_H: f32 = 112.0;
+
+/// The width of a button showing `text`.
+fn button_width(ui: &egui::Ui, text: &str) -> f32 {
+    let font = egui::TextStyle::Button.resolve(ui.style());
+    let w = ui.ctx().fonts_mut(|f| f.layout_no_wrap(text.to_string(), font, egui::Color32::WHITE).size().x);
+    w + 2.0 * ui.spacing().button_padding.x
 }
 
 /// A drop-down as wide as its longest choice.

@@ -4,8 +4,9 @@
 //!
 //! * No sidebar.  The top bar (`skinhead_bar()`): the app's name, Home (the Library page,
 //!   drawn as rows of mixes and albums with See more, `ethical::ethical_home()`), Library
-//!   (the tab chosen last), the search box (the sidebar's, so Ctrl/Cmd+F reaches it), More
-//!   and what runs in the background.  More holds every entry the sidebar would show, in the
+//!   (the tab chosen last) and More at the left; what runs in the background, the search box
+//!   (the sidebar's, so Ctrl/Cmd+F reaches it) and the profile button (2.28,
+//!   `profilestats.rs`) at the top right.  More holds every entry the sidebar would show, in the
 //!   layout's order (the playlists in a submenu), then Quality Check, Settings and
 //!   Customize Layout…; a right-click on the bar offers Customize Layout… too.
 //! * Library's tabs (`skinhead_tabs()`, above the page): Recents (Recently Played),
@@ -113,22 +114,29 @@ impl Player {
                     self.go(page);
                 }
             }
-            ui.add_space(16.0);
-            let search = egui::TextEdit::singleline(&mut self.search)
-                .id(egui::Id::new("player-search"))
-                .hint_text(tr!("Search"))
-                .desired_width(300.0f32.min(ui.available_width() * 0.4))
-                .margin(egui::Margin::symmetric(10, 6));
-            if ui.add(search).changed() {
-                self.search_due = Some(std::time::Instant::now() + std::time::Duration::from_millis(200));
-            }
             ui.add_space(6.0);
             // More: every other page and action
             let r = icons::button(ui, Icon::More, 30.0, false, true, tr!("More"));
             hits.push(("more".into(), r.rect));
             egui::Popup::menu(&r).show(|ui| self.skinhead_more_menu(ui, pal));
+            // 2.28 (the user's screenshots of 2026-12-10): the search box and the profile
+            // button at the top right, the jobs before them
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                let w = 300.0f32.min(ui.available_width());
+                let r = self.profile_button(ui, pal, 34.0);
+                hits.push(("profile".into(), r.rect));
+                ui.add_space(8.0);
+                let search = egui::TextEdit::singleline(&mut self.search)
+                    .id(egui::Id::new("player-search"))
+                    .hint_text(tr!("Search"))
+                    .desired_width(280.0f32.min(ui.available_width() * 0.45))
+                    .margin(egui::Margin::symmetric(10, 6));
+                let resp = ui.add(search);
+                hits.push(("search".into(), resp.rect));
+                if resp.changed() {
+                    self.search_due = Some(std::time::Instant::now() + std::time::Duration::from_millis(200));
+                }
+                ui.add_space(8.0);
+                let w = 280.0f32.min(ui.available_width());
                 ui.allocate_ui_with_layout(vec2(w, 40.0), Layout::bottom_up(Align::Min), |ui| self.jobs_area(ui, pal));
             });
         });

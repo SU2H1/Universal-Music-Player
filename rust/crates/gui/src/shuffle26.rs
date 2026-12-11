@@ -177,7 +177,7 @@ fn shuffle_26_keeps_to_mood_and_era_and_spaces_repeats() {
     assert_eq!(next(&p).len(), 6, "no option: every other song");
 
     // ---- Settings → Playback: the Shuffle part
-    p.settings_group = realhires::settings::GROUPS.iter().position(|g| *g == "Playback").unwrap();
+    p.settings_group = crate::pages::settings_tab_of("Playback");
     p.go(crate::player::Page::Settings);
     scroll_to(&ctx, &mut p, "Shuffle: keep to the same");
     let t = settle(&ctx, &mut p);

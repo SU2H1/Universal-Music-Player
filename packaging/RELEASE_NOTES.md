@@ -1,6 +1,14 @@
-## What's new in 2.27.0
+## What's new in 2.28.0
 
-**Burn audio CDs.** **Burn to CD…** in the menu of a song, an album, an artist or other group, a playlist or the songs you have selected writes them to a blank CD-R or CD-RW as an audio CD that any CD player plays. Put the songs in the order you like or take some out, and see how much of the disc they fill. Choose **2 seconds between songs** or **No gaps**, for live albums and mixes that should run on without a break (not available on macOS, whose CD writer always puts 2 seconds between songs). The songs are made CD quality first (a CD-quality song is written exactly as it is) and written as they are, without the equalizer, effects or ReplayGain. On Linux, install wodim, cdrecord or cdrskin first (for example `sudo apt install wodim`). This was tested with a simulated drive, so please report how it does with yours.
+**Themes that change the whole window.** Clicking **Mainstream**, **Ethical** or **Skin Head** under **Settings → Appearance → Themes** now brings that theme's layout too, not only its colours, and any other built-in theme brings back the standard layout. In Mainstream the bar at the top has **Home** and the search box in the middle and your profile at the right, and the song playing is shown in a **Now Playing view** at the right of the page (the **Now Playing View** button of the playback bar hides and shows it).
+
+**Profile pictures and each profile's stats.** Each profile can have a picture of its own or one of twelve pictures drawn by the app (or the first letter of its name, as before). **Settings → Profiles** shows how much each profile has listened, and **Stats…** opens its stats. The **profile button** (Mainstream: top right; Ethical: top left of the sidebar; Skin Head: next to the search box) opens Your Stats, Switch Profile…, Change Picture… and Manage Profiles.
+
+**Audiobooks and the Instrumental playlist.** **Add to Audiobooks** in the menu of a song (or of several chosen songs) moves it out of All Songs, the For You mixes, Moods and whole-library shuffle onto its own **Audiobooks** page, where songs with the genre Audiobook or Spoken Word and `.m4b` files already are. The new **Instrumental** playlist always holds every song marked instrumental. **Mark as Instrumental** now works on several chosen songs at once, and on a song that is already marked it takes the mark off.
+
+**More accurate Fidelity and a clearer Playback info.** The equalizer, the DSP chain and VST plugins now cost Fidelity points by how much they really change the sound (a gentle equalizer costs a point or two) instead of a flat 10 each. Playback info opens with the song, the path its sound takes from the file to the device, and both scores as cards.
+
+**Smaller changes and fixes.** Settings has fewer tabs: **Profiles** comes first, and the scanning, detection, fixing and lyrics settings share one tab. Featured artists such as "feat. Kandaka Moore, Nikki Cislyn" are now each an artist of their own. The lists of names that are never split are a list you can click to remove a name. **Rename Album…** left the album menu, since **Album Properties…** does the same. Measuring loudness no longer stops at a song that FFmpeg cannot finish: such a song is skipped after a while, and the log names it.
 
 ## Download
 

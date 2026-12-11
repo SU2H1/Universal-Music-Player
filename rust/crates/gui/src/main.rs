@@ -74,6 +74,8 @@ mod pointer;
 mod plots;
 mod proptabs;
 mod rail;
+mod autolists; // 2.28: audiobooks and the Instrumental playlist
+mod infowin; // 2.28: the top of the Playback info window
 #[cfg(test)]
 mod search26;
 #[cfg(test)]
@@ -96,6 +98,8 @@ mod colwidths26;
 mod renaming26;
 #[cfg(test)]
 mod songselect26;
+#[cfg(test)]
+mod autolists228;
 #[cfg(test)]
 mod loglinks26;
 #[cfg(test)]
@@ -151,6 +155,11 @@ mod customize;
 mod streaks;
 mod recapwin;
 mod ripwin;
+#[cfg(test)]
+mod layouts228; // 2.28: profile pictures, stats, the profile button, Mainstream's Now Playing view (tests)
+mod nowpanel; // 2.28: the Mainstream layout's Now Playing view
+mod profilepic; // 2.28: a picture per profile, the Profile Picture window
+mod profilestats; // 2.28: each profile's stats, the profile button
 mod profilewin;
 #[cfg(test)]
 mod profiles224;

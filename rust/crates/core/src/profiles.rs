@@ -26,6 +26,11 @@
 //! in use, the converter's encoders, the CD ripper's folder and drives' read offsets); they
 //! are kept in the first profile's file and shared by every profile.
 //!
+//! 2.28: each profile has a picture (`Profile::picture`): the first letter of its name in its
+//! colour (as before), one of the app's own premade pictures (`PREMADE`, drawn by the app),
+//! or a picture of the user's own, kept as a square PNG in `profile-pictures/<id>.png`
+//! beside `profiles.json` (`save_picture()`); the file the user chose is only read.
+//!
 //! The profile in use is process-wide (`set_active()`), like the language: the play history
 //! (`musiclib::Library`) logs and reads only its plays, and the recaps, scrobbling and
 //! playlist covers go to its folder (`other_dir()`).
@@ -66,6 +71,31 @@ pub const PERSONAL_SETTINGS: [&str; 11] = [
     "device_eq_wins",
 ];
 
+/// 2.28: the premade pictures a profile can have (key, English name), drawn by the app in the
+/// profile's colour (`profilewin.rs`); none comes from anywhere else.
+pub const PREMADE: [(&str, &str); 12] = [
+    ("record", "Record"),
+    ("notes", "Musical Notes"),
+    ("headphones", "Headphones"),
+    ("equalizer", "Equalizer"),
+    ("wave", "Sound Wave"),
+    ("cassette", "Cassette"),
+    ("star", "Star"),
+    ("moon", "Crescent Moon"),
+    ("sun", "Sunshine"),
+    ("speaker", "Speaker"),
+    ("heart", "Heart"),
+    ("planet", "Planet"),
+];
+/// 2.28: `Profile::picture` of a profile with a picture of the user's own.
+pub const OWN_PICTURE: &str = "own";
+/// 2.28: the folder beside `profiles.json` that keeps the profiles' own pictures.
+pub const PICTURES_FOLDER: &str = "profile-pictures";
+/// 2.28: the size of a profile's own picture, in pixels.
+pub const PICTURE_PX: u32 = 256;
+pub const UNREADABLE_PICTURE: &str = "That file is not a picture FFmpeg can read.";
+pub const PICTURE_NOT_SAVED: &str = "The picture could not be saved.";
+
 /// The colours of the profiles' pictures, given in this order (the colour labels' colours
 /// without grey, then a few more).
 pub const COLOURS: [&str; 10] =
@@ -77,6 +107,9 @@ pub struct Profile {
     pub name: String,
     /// "#rrggbb", the colour of its picture
     pub colour: String,
+    /// 2.28: its picture: "" (the first letter of its name), a key of `PREMADE`, or
+    /// `OWN_PICTURE` (`picture_file()`)
+    pub picture: String,
     /// when it was made (Unix seconds)
     pub created: f64,
     /// its personal settings as `Settings::get()` gives them, kept while another profile is in
@@ -99,6 +132,7 @@ impl Profile {
             .put("id", self.id.clone())
             .put("name", self.name.clone())
             .put("colour", self.colour.clone())
+            .put("picture", self.picture.clone())
             .put("created", self.created)
             .put("settings", Value::Object(self.settings.clone()))
             .build()
@@ -113,13 +147,24 @@ impl Profile {
             .and_then(Value::as_object)
             .map(|o| o.iter().filter(|(k, _)| PERSONAL_SETTINGS.contains(&k.as_str())).cloned().collect())
             .unwrap_or_default();
+        let picture = clean_picture(v.get("picture").and_then(Value::as_str).unwrap_or(""));
         Some(Profile {
+            picture,
             name: if name.is_empty() { default_name() } else { name },
             colour: if colour.is_empty() { COLOURS[0].to_string() } else { colour },
             created: v.get("created").and_then(Value::as_f64).filter(|t| t.is_finite()).unwrap_or(0.0),
             settings,
             id,
         })
+    }
+}
+
+/// A picture as `profiles.json` may hold it: "" for anything unknown (the first letter).
+fn clean_picture(p: &str) -> String {
+    if p == OWN_PICTURE || PREMADE.iter().any(|(k, _)| *k == p) {
+        p.to_string()
+    } else {
+        String::new()
     }
 }
 
@@ -313,7 +358,14 @@ impl Profiles {
         };
         let used: Vec<&str> = self.profiles.iter().map(|p| p.colour.as_str()).collect();
         let colour = COLOURS.iter().find(|c| !used.contains(c)).unwrap_or(&COLOURS[self.profiles.len() % COLOURS.len()]);
-        self.profiles.push(Profile { id: id.clone(), name, colour: colour.to_string(), created: now, settings: personal_of(cfg) });
+        self.profiles.push(Profile {
+            id: id.clone(),
+            name,
+            colour: colour.to_string(),
+            picture: String::new(),
+            created: now,
+            settings: personal_of(cfg),
+        });
         Ok(id)
     }
 
@@ -339,6 +391,19 @@ impl Profiles {
         self.profiles.len() != before
     }
 
+    /// 2.28: give profile `id` another picture ("" for the first letter, a key of `PREMADE`,
+    /// `OWN_PICTURE` once `save_picture()` has written it).  A picture of its own that is
+    /// replaced is deleted.  Returns whether the profile is there.
+    pub fn set_picture(&mut self, id: &str, picture: &str) -> bool {
+        let picture = clean_picture(picture);
+        let Some(p) = self.profiles.iter_mut().find(|p| p.id == id) else { return false };
+        if p.picture == OWN_PICTURE && picture != OWN_PICTURE {
+            let _ = std::fs::remove_file(picture_file(id));
+        }
+        p.picture = picture;
+        true
+    }
+
     /// Keep the personal settings of `cfg` as those of profile `id` (when another profile is
     /// chosen, `cfg` being the settings in use).
     pub fn keep_settings(&mut self, id: &str, cfg: &Settings) {
@@ -361,7 +426,7 @@ impl Profiles {
 }
 
 fn first_profile(now: f64) -> Profile {
-    Profile { id: FIRST.into(), name: default_name(), colour: COLOURS[0].into(), created: now, settings: vec![] }
+    Profile { id: FIRST.into(), name: default_name(), colour: COLOURS[0].into(), picture: String::new(), created: now, settings: vec![] }
 }
 
 /// The personal settings of `cfg`, as a profile keeps them.
@@ -377,11 +442,64 @@ pub fn delete_files(id: &str, lib: Option<&crate::musiclib::Library>) -> std::io
         return Ok(0);
     }
     let plays = lib.map(|l| l.delete_profile_plays(id)).unwrap_or(0);
+    let _ = std::fs::remove_file(picture_file(id)); // 2.28: its own picture
     let dir = profile_dir(id);
     if dir.exists() {
         std::fs::remove_dir_all(&dir)?;
     }
     Ok(plays)
+}
+
+// ------------------------------------------------------------------- pictures ---
+
+/// 2.28: the folder of the profiles' own pictures, beside `profiles.json`.
+pub fn pictures_dir() -> PathBuf {
+    path().parent().map(Path::to_path_buf).unwrap_or_else(base_dir).join(PICTURES_FOLDER)
+}
+
+/// Where profile `id`'s own picture is kept (whether or not it has one).
+pub fn picture_file(id: &str) -> PathBuf {
+    let stem = clean_id(id).unwrap_or_else(|| "invalid".into());
+    pictures_dir().join(format!("{stem}.png"))
+}
+
+/// Make `data` (any picture FFmpeg reads) the own picture of profile `id`: square,
+/// `PICTURE_PX` pixels, written through a temporary file; then `Profiles::set_picture(id,
+/// OWN_PICTURE)`.  The error is `UNREADABLE_PICTURE` or `PICTURE_NOT_SAVED`.
+pub fn save_picture(id: &str, data: &[u8]) -> Result<PathBuf, String> {
+    if clean_id(id).is_none() {
+        return Err(PICTURE_NOT_SAVED.into());
+    }
+    let png = crate::covers::square_png(data, PICTURE_PX).ok_or_else(|| UNREADABLE_PICTURE.to_string())?;
+    let file = picture_file(id);
+    let dir = pictures_dir();
+    std::fs::create_dir_all(&dir).map_err(|_| PICTURE_NOT_SAVED.to_string())?;
+    let tmp = dir.join(format!(".{id}.tmp"));
+    std::fs::write(&tmp, &png).map_err(|_| PICTURE_NOT_SAVED.to_string())?;
+    std::fs::rename(&tmp, &file).map_err(|_| {
+        let _ = std::fs::remove_file(&tmp);
+        PICTURE_NOT_SAVED.to_string()
+    })?;
+    Ok(file)
+}
+
+/// 2.28: the player state of profile `id` (any profile, not only the one in use), for its
+/// stats in Settings → Profiles.
+pub fn state_of(id: &str) -> PlayerState {
+    if id == FIRST || id.is_empty() {
+        playerstate::load(None)
+    } else {
+        playerstate::load(Some(&profile_dir(id).join(playerstate::FILE_NAME)))
+    }
+}
+
+/// 2.28: the key the play history keeps for profile `id` ("" for the first).
+pub fn plays_key(id: &str) -> String {
+    if id == FIRST {
+        String::new()
+    } else {
+        id.to_string()
+    }
 }
 
 // ------------------------------------------------------------ the profile in use ---
@@ -407,12 +525,7 @@ pub fn active() -> String {
 /// The id the play history keeps for the profile in use: "" for the first (whose plays have
 /// no profile, as before 2.24).
 pub fn plays_profile() -> String {
-    let id = active();
-    if id == FIRST {
-        String::new()
-    } else {
-        id
-    }
+    plays_key(&active())
 }
 
 /// The folder of the profile in use when it is not the first (whose files stay where they
@@ -441,6 +554,7 @@ pub fn copy_shared(from: &PlayerState, to: &mut PlayerState) {
     to.convert_folder = from.convert_folder.clone();
     to.rip_folder = from.rip_folder.clone();
     to.cd_offsets = from.cd_offsets.clone();
+    to.audiobooks = from.audiobooks.clone(); // 2.28: a song is an audiobook for everyone
 }
 
 /// The player state of the profile in use, with the computer's shared parts.

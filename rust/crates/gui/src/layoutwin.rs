@@ -100,6 +100,8 @@ pub fn page_entry(page: &Page) -> Option<String> {
         Page::Playlist(id) => return Some(format!("{}{id}", layout::PLAYLIST_PREFIX)),
         Page::Liked => "liked",
         Page::Disliked => "disliked",
+        Page::Audiobooks => "audiobooks", // 2.28
+        Page::Instrumental => "instrumental",
         Page::RecentlyPlayed => "played",
         Page::Recent => "recent",
         Page::Place(_) | Page::Stats | Page::StatsDetails | Page::MostPlayed | Page::GenrePlays(_) => "stats",
@@ -133,6 +135,8 @@ pub fn entry_page(key: &str) -> Option<Page> {
         "foryou" => Page::ForYou,
         "liked" => Page::Liked,
         "disliked" => Page::Disliked,
+        "audiobooks" => Page::Audiobooks, // 2.28
+        "instrumental" => Page::Instrumental,
         "played" => Page::RecentlyPlayed,
         "recent" => Page::Recent,
         "stats" => Page::Stats,
@@ -169,6 +173,8 @@ pub fn entry_icon(key: &str) -> Icon {
         "foryou" => Icon::Sparkle,
         "liked" => Icon::Heart,
         "disliked" => Icon::ThumbDown,
+        "audiobooks" => Icon::Book, // 2.28
+        "instrumental" => Icon::Keys,
         "played" => Icon::Clock,
         "stats" => Icon::Chart,
         "quality" => Icon::Check,
@@ -973,7 +979,7 @@ mod tests {
         assert_eq!(&keys[..3], &["library", "songs", "folders"]);
         assert!(keys.contains(&"playlist:18c0a".to_string()) && keys.contains(&"tab:Hi-Res".to_string()));
         assert_eq!(&keys[keys.len() - 2..], &["settings", "quality"], "the foot, drawn bottom up");
-        assert_eq!(p.library_entries().len(), 19); // 18 entries (2.9: Song Map, 2.13: Network) and the tab
+        assert_eq!(p.library_entries().len(), 21); // 20 entries (2.9: Song Map, 2.13: Network, 2.28: Audiobooks, Instrumental) and the tab
 
         // ---- a right click on the sidebar: Customize Layout…
         let albums = sidebar_row(&p, "albums");
@@ -1023,13 +1029,14 @@ mod tests {
         click(&ctx, &mut p, b.center());
         let r = list_row(&p, Part::Library, "liked");
         click(&ctx, &mut p, pos2(r.center().x + 40.0, r.center().y));
-        for _ in 0..13 {
+        for _ in 0..14 {
             let up = p.layout_ui.win.as_ref().unwrap().buttons["library-up"];
             click(&ctx, &mut p, up.center());
         }
         let entries = p.library_entries();
         assert_eq!(entries[0].page, Page::Liked);
-        assert!(!entries.iter().any(|e| e.page == Page::Folders(None)) && entries.len() == 18);
+        // (2.28: Audiobooks and Instrumental too)
+        assert!(!entries.iter().any(|e| e.page == Page::Folders(None)) && entries.len() == 20);
 
         // ---- the sidebar on the right, from its menu
         let combo = p.layout_ui.win.as_ref().unwrap().combos["sidebar_side"];
@@ -1135,7 +1142,7 @@ mod tests {
         assert_eq!(entries.last().map(|e| e.page.clone()), Some(Page::Tab("Jazz".into())));
 
         // ---- Settings → Appearance → Layout
-        p.settings_group = realhires::settings::GROUPS.iter().position(|g| *g == "Appearance").unwrap();
+        p.settings_group = crate::pages::settings_tab_of("Appearance");
         p.go(Page::Settings);
         let texts = settle(&ctx, &mut p);
         assert!(find(&texts, "Layout").is_some() && find(&texts, "Customize Layout…").is_some());

@@ -154,7 +154,7 @@ fn artists_26_whole_names_and_the_never_split_list() {
     assert!(texts.iter().any(|(t, _)| t == "Tyler, the Creator"));
 
     // 1ae: the name typed under Settings → Library is kept whole, the library grouped at once
-    p.settings_group = realhires::settings::GROUPS.iter().position(|g| *g == "Library").unwrap();
+    p.settings_group = crate::pages::settings_tab_of("Library");
     p.go(Page::Settings);
     let label = scroll_to(&ctx, &mut p, "Artist names that are never split");
     let texts = settle(&ctx, &mut p);
@@ -181,12 +181,35 @@ fn artists_26_whole_names_and_the_never_split_list() {
     let names = artists(&p);
     assert!(names.iter().any(|n| n == "Peter, Bjorn & John") && !names.iter().any(|n| n == "Bjorn"), "{names:?}");
     let texts = settle(&ctx, &mut p);
-    assert!(texts.iter().any(|(t, _)| t == "Peter, Bjorn & John"), "the name is listed");
+    let row = texts
+        .iter()
+        .find(|(t, r)| t == "Peter, Bjorn & John" && (r.center().y - label.center().y).abs() < 80.0)
+        .map(|(_, r)| *r)
+        .expect("the name listed in the box");
+    // 2.28: a list box of a fixed height: the label stays where it was, Remove waits for a
+    // name to be chosen
+    let label_now = texts.iter().find(|(t, _)| t == "Artist names that are never split").map(|(_, r)| *r).unwrap();
+    assert!((label_now.center().y - label.center().y).abs() < 1.0, "the label did not move: {label:?} {label_now:?}");
+    let before = p.lib.gen;
+    let remove_at = |texts: &[(String, egui::Rect)]| {
+        texts
+            .iter()
+            .filter(|(t, r)| t == "Remove" && (r.center().y - label.center().y).abs() < 100.0)
+            .map(|(_, r)| *r)
+            .next()
+            .expect("the Remove button")
+    };
+    click(&ctx, &mut p, remove_at(&texts).center());
+    settle(&ctx, &mut p);
+    assert_eq!(p.scanner.cfg.artist_whole_names, ["Peter, Bjorn & John"], "nothing chosen, nothing removed");
+    assert_eq!(p.lib.gen, before);
+    click(&ctx, &mut p, row.center());
+    let texts = settle(&ctx, &mut p);
 
     // removed again: split as before
     let remove = texts
         .iter()
-        .filter(|(t, r)| t == "Remove" && (r.center().y - label.center().y).abs() < 80.0)
+        .filter(|(t, r)| t == "Remove" && (r.center().y - label.center().y).abs() < 100.0)
         .map(|(_, r)| *r)
         .next()
         .expect("its Remove button");
@@ -243,7 +266,7 @@ fn genres_26_the_never_split_list() {
     let genres = |p: &Player| p.lib.groups("genres").iter().map(|g| g.name.clone()).collect::<Vec<_>>();
     assert_eq!(genres(&p), ["Funk", "Soul"]);
     // the name typed under Settings → Library is kept whole, the library grouped at once
-    p.settings_group = realhires::settings::GROUPS.iter().position(|g| *g == "Library").unwrap();
+    p.settings_group = crate::pages::settings_tab_of("Library");
     p.go(Page::Settings);
     let label = scroll_to(&ctx, &mut p, "Genre names that are never split");
     let texts = settle(&ctx, &mut p);

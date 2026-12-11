@@ -154,7 +154,9 @@ fn choose_26_several_songs_and_act_on_all_of_them() {
     click_mod(&ctx, &mut p, row(side, &t, "Song D"), PointerButton::Secondary, egui::Modifiers::NONE);
     let m = settle(&ctx, &mut p);
     assert!(m.iter().any(|(s, _)| s == "3 songs chosen"), "{:?}", m.iter().map(|x| &x.0).collect::<Vec<_>>());
-    assert!(m.iter().any(|(s, _)| s == "Delete 3 Songs…") && !m.iter().any(|(s, _)| s == "Mark as Instrumental"));
+    // (2.28, the user's ask: Mark as Instrumental and Add to Audiobooks for the chosen songs too)
+    assert!(m.iter().any(|(s, _)| s == "Delete 3 Songs…") && m.iter().any(|(s, _)| s == "Mark as Instrumental"));
+    assert!(m.iter().any(|(s, _)| s == "Add to Audiobooks"));
     click(&ctx, &mut p, text_at(&m, "Like"));
     assert!([2, 3, 4].iter().all(|&i| p.state.is_liked(&files[i])) && !p.state.is_liked(&files[0]));
     assert_eq!(p.selected_songs.len(), 3, "the choice stays");

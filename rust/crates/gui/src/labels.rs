@@ -395,6 +395,17 @@ mod tests {
         p.go(Page::Genres);
         assert!(has_dot(&frames(&ctx, &mut p), "#af52de"), "the genre card's dot (names in any case)");
         let id = p.new_playlist("Road Trip", &[hires.clone()]);
+        // (2.28: the sidebar has more entries; it is scrolled until the playlist is in view)
+        for _ in 0..20 {
+            let d = frames(&ctx, &mut p);
+            let r = d.texts.iter().find(|(t, _, _)| t == "Road Trip").map(|(_, _, r)| *r).expect("Road Trip in the sidebar");
+            if r.bottom() < 768.0 - 200.0 {
+                break;
+            }
+            let wheel = Event::MouseWheel { unit: egui::MouseWheelUnit::Point, delta: vec2(0.0, -80.0), phase: egui::TouchPhase::Move, modifiers: Default::default(), source: egui::MouseWheelSource::Unknown };
+            run(&ctx, &mut p, vec![Event::PointerMoved(pos2(80.0, 400.0))]);
+            run(&ctx, &mut p, vec![wheel]);
+        }
         label_from_menu(&ctx, &mut p, "Road Trip", "Orange"); // the sidebar's playlist menu
         assert_eq!(playerstate::load(None).label_of("playlist", &id), Some("#ff9500"));
         let d = frames(&ctx, &mut p);
@@ -404,7 +415,7 @@ mod tests {
         // More colours: an own theme sets an extra colour, which the app draws; Reset
         let _ = p.apply_name(NameAction::NewTheme("Light".into()), "Gold Rush");
         p.go(Page::Settings);
-        p.settings_group = realhires::settings::GROUPS.iter().position(|g| *g == "Appearance").unwrap();
+        p.settings_group = crate::pages::settings_tab_of("Appearance");
         HEIGHT.with(|h| h.set(2400.0)); // the whole Appearance page (2.12: with the theme tiles)
         let d = frames(&ctx, &mut p);
         let shown: Vec<&str> = d.texts.iter().map(|(t, _, _)| t.as_str()).collect();

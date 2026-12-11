@@ -68,6 +68,8 @@ impl FsHits {
 pub struct FsButtons {
     pub bar: Option<Rect>,
     pub now_playing: Option<Rect>,
+    /// 2.28: the playback bar's Now Playing View (the Mainstream layout)
+    pub now_panel: Option<Rect>,
 }
 
 /// An icon button drawn at `rect` without taking room in the layout (as `icons::button()`).

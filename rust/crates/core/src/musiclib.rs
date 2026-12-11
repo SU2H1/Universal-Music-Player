@@ -648,6 +648,12 @@ impl Library {
     /// The plays that started in [since, until), oldest first, each with its
     /// place (None for plays logged without one, as every play before 2.4).
     pub fn plays(&self, since: f64, until: Option<f64>) -> Vec<crate::stats::Play> {
+        self.plays_of(&crate::profiles::plays_profile(), since, until)
+    }
+
+    /// 2.28: the plays of any profile (its `profiles::plays_key()`), as `plays()` gives those
+    /// of the profile in use: each profile's stats in Settings → Profiles.
+    pub fn plays_of(&self, profile: &str, since: f64, until: Option<f64>) -> Vec<crate::stats::Play> {
         let q = format!(
             "SELECT path, started, seconds, duration, title, artist, album, album_artist, genre, year, composer, {} \
              FROM plays WHERE started >= ?1 AND started < ?2 AND {} ORDER BY started, id",
@@ -656,7 +662,7 @@ impl Library {
         );
         let Ok(mut st) = self.db.prepare(&q) else { return vec![] };
         let s = |r: &rusqlite::Row, i: usize| r.get::<_, Option<String>>(i).ok().flatten().unwrap_or_default();
-        let rows = st.query_map(params![since, until.unwrap_or(f64::INFINITY), crate::profiles::plays_profile()], |r| {
+        let rows = st.query_map(params![since, until.unwrap_or(f64::INFINITY), profile], |r| {
             let o = |i: usize| r.get::<_, Option<String>>(i).ok().flatten();
             let n = |i: usize| r.get::<_, Option<f64>>(i).ok().flatten().map(crate::json::Value::Float);
             let place = match (o(11), o(12), o(13)) {
@@ -1141,17 +1147,46 @@ pub fn artist_pieces(name: &str) -> Vec<String> {
     clean_names(split_on(name, &ALWAYS_SEPARATORS))
 }
 
-/// Casefolded names that stand on their own in an artist or album artist field.
+/// `artist_pieces()`, each with whether it is featured: it follows "feat.", "ft." or
+/// "featuring" (rather than ';' or the start of the field).
+fn artist_pieces_featured(name: &str) -> Vec<(String, bool)> {
+    let chars: Vec<char> = name.chars().collect();
+    let spans = split_spans(&chars, &ALWAYS_SEPARATORS);
+    let mut out = vec![];
+    let mut featured = false;
+    for (k, &(a, b)) in spans.iter().enumerate() {
+        if k > 0 {
+            let sep: String = chars[spans[k - 1].1..a].iter().collect();
+            featured = sep.trim() != ";";
+        }
+        if let Some(n) = clean_names(vec![chars[a..b].iter().collect()]).pop() {
+            out.push((n, featured));
+        }
+    }
+    out
+}
+
+/// Casefolded names that stand on their own in an artist or album artist field, and (as
+/// `lead_key()`) those that lead a field rather than follow "feat.".
 pub fn known_artists(tracks: &[Track]) -> std::collections::HashSet<String> {
     let mut known = std::collections::HashSet::new();
     for t in tracks {
         for field in [&t.artist, &t.album_artist] {
-            for piece in artist_pieces(field) {
+            for (piece, featured) in artist_pieces_featured(field) {
+                if !featured {
+                    known.insert(lead_key(&piece));
+                }
                 known.insert(casefold(&piece));
             }
         }
     }
     known
+}
+
+/// The key `known_artists()` keeps for a name that leads an artist field (before any
+/// "feat."); it never equals a casefolded name.
+fn lead_key(name: &str) -> String {
+    format!("\u{0}{}", casefold(name))
 }
 
 // 2.6 (1ad, 1ae): names that are one artist although they hold ", ", " & ", " x " or " / "
@@ -1251,8 +1286,10 @@ pub fn split_artists_with(
 ) -> Vec<String> {
     let mut out: Vec<String> = vec![];
     let mut seen = std::collections::HashSet::new();
-    for piece in artist_pieces(name) {
-        for n in split_piece(&piece, known, whole) {
+    // 2.28 (the user's report: "Clean Bandit feat. Kandaka Moore, Nikki Cislyn" was one
+    // artist after "feat."): the featured artists are always cut at ", ", " & " and the rest
+    for (piece, featured) in artist_pieces_featured(name) {
+        for n in split_piece(&piece, known, whole, featured) {
             if seen.insert(casefold(&n)) {
                 out.push(n);
             }
@@ -1262,8 +1299,16 @@ pub fn split_artists_with(
 }
 
 /// The artists of one piece of an artist field (between ';' and "feat."), as
-/// `split_artists_with()` describes.
-fn split_piece(piece: &str, known: &std::collections::HashSet<String>, whole: &std::collections::HashSet<String>) -> Vec<String> {
+/// `split_artists_with()` describes.  2.28: a piece of featured artists (`featured`, after
+/// "feat.") is cut even when none of its parts is known on its own: only names of `whole`,
+/// runs that are the whole field of another song, and a piece that leads another song's
+/// field stay together there.
+fn split_piece(
+    piece: &str,
+    known: &std::collections::HashSet<String>,
+    whole: &std::collections::HashSet<String>,
+    featured: bool,
+) -> Vec<String> {
     if whole.contains(&artist_key(piece)) {
         return vec![piece.to_string()];
     }
@@ -1295,7 +1340,9 @@ fn split_piece(piece: &str, known: &std::collections::HashSet<String>, whole: &s
     join_runs(0, n, &joins, &mut runs);
     let units: Vec<(String, bool)> =
         runs.iter().filter_map(|&(i, j, k)| cleaned(text(i, j)).map(|t| (t, k))).collect();
-    if units.len() > 1 && units.iter().any(|(_, k)| *k) {
+    // a featured piece that leads another song's field ("Peter, Bjorn & John") stays whole
+    let alone = featured && !known.contains(&lead_key(piece));
+    if units.len() > 1 && (alone || units.iter().any(|(_, k)| *k)) {
         units.into_iter().map(|(t, _)| t).collect()
     } else {
         vec![piece.to_string()]
@@ -2252,11 +2299,35 @@ mod tests {
             ("Michael Bublé & Someone x Other / More", vec!["Michael Bublé", "Someone", "Other", "More"]),
             ("Drake (feat. Rihanna)", vec!["Drake", "Rihanna"]),
             ("Earth, Wind", vec!["Earth, Wind"]),
-            ("A FEAT. b, B", vec!["A", "b, B"]),
+            ("A FEAT. b, B", vec!["A", "b"]),
             ("", vec![]),
         ] {
             assert_eq!(split(field, &lib, &builtin), want, "{field:?}");
         }
+        // 2.28 (the user's report): the featured artists after "feat." are each an artist,
+        // cut at ", " and " & " although none of them is known on its own
+        let lib = artist_songs(&[
+            "Clean Bandit feat. Kandaka Moore, Nikki Cislyn",
+            "Clean Bandit feat. Nikki Cislyn & Javeon",
+            "Peter, Bjorn & John",
+        ]);
+        for (field, want) in [
+            ("Clean Bandit feat. Kandaka Moore, Nikki Cislyn", vec!["Clean Bandit", "Kandaka Moore", "Nikki Cislyn"]),
+            ("Clean Bandit feat. Nikki Cislyn & Javeon", vec!["Clean Bandit", "Nikki Cislyn", "Javeon"]),
+            ("Clean Bandit (feat. Kandaka Moore & Nikki Cislyn)", vec!["Clean Bandit", "Kandaka Moore", "Nikki Cislyn"]),
+            ("Clean Bandit ft. A x B / C", vec!["Clean Bandit", "A", "B", "C"]),
+            // a name that is never split, or that leads another song's field, stays whole
+            ("Drake feat. Earth, Wind & Fire", vec!["Drake", "Earth, Wind & Fire"]),
+            ("Drake feat. Earth, Wind & Fire, Javeon", vec!["Drake", "Earth, Wind & Fire", "Javeon"]),
+            ("Drake feat. Peter, Bjorn & John", vec!["Drake", "Peter, Bjorn & John"]),
+            // before "feat." the rule of 1ad holds as before: no part known, one artist
+            ("Kandaka Moore, Someone feat. Javeon", vec!["Kandaka Moore, Someone", "Javeon"]),
+            ("Mariah Carey; Kandaka Moore, Someone", vec!["Mariah Carey", "Kandaka Moore, Someone"]),
+        ] {
+            assert_eq!(split(field, &lib, &builtin), want, "{field:?}");
+        }
+        let names: Vec<String> = artists(&lib).into_iter().map(|g| g.name).collect();
+        assert_eq!(names, ["Clean Bandit", "Javeon", "Kandaka Moore", "Nikki Cislyn", "Peter, Bjorn & John"]);
         // the groupings follow: one "Tyler, the Creator" on the Artists page
         let lib = artist_songs(&["Tyler, the Creator", "Kali Uchis", "Tyler, the Creator & Kali Uchis"]);
         let names: Vec<String> = artists(&lib).into_iter().map(|g| g.name).collect();

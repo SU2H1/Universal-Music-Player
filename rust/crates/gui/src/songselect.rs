@@ -208,6 +208,13 @@ impl Player {
             self.get_lyrics(paths.to_vec());
             ui.close();
         }
+        // 2.28 (the user's ask): every chosen song marked instrumental at once (or, all marked
+        // already, the marks taken off), and Add to / Remove from Audiobooks
+        if ui.add_enabled(self.instrumental_rx.is_none(), egui::Button::new(tr!("Mark as Instrumental"))).clicked() {
+            self.mark_songs_instrumental(paths.to_vec(), false);
+            ui.close();
+        }
+        self.audiobook_item(ui, paths);
         // 2.6 (1l): one Properties window for all of them
         if ui.add_enabled(self.edit_info.is_none(), egui::Button::new(tr!("Properties…"))).clicked() {
             self.edit_songs_info(paths);

@@ -194,14 +194,31 @@ pub fn tags_of_probe(text: &str) -> TagGain {
 
 /// The ReplayGain tags of a file (ffprobe); nothing when it cannot be read.
 pub fn read_tags(path: &str) -> TagGain {
-    let out = crate::probe::command(crate::probe::tool("ffprobe"))
-        .args(tags_args(path))
-        .stdin(std::process::Stdio::null())
-        .stderr(std::process::Stdio::null())
-        .output();
-    match out {
-        Ok(o) if o.status.success() => tags_of_probe(&String::from_utf8_lossy(&o.stdout)),
+    // 2.28: given up after `TAGS_LIMIT`, so a file that never answers cannot hold up the work
+    let mut cmd = crate::probe::command(crate::probe::tool("ffprobe"));
+    cmd.args(tags_args(path));
+    match crate::probe::output_within(&mut cmd, TAGS_LIMIT) {
+        Ok(Some(o)) if o.status.success() => tags_of_probe(&String::from_utf8_lossy(&o.stdout)),
+        Ok(None) => {
+            crate::applog::warning("loudness", &format!("{path}: its tags could not be read within {} s; skipped.", TAGS_LIMIT.as_secs()));
+            TagGain::default()
+        }
         _ => TagGain::default(),
+    }
+}
+
+/// 2.28: how long reading a song's tags may take.
+pub const TAGS_LIMIT: Duration = Duration::from_secs(30);
+
+/// 2.28 (the user's report of 2026-12-10, the measurement standing still at one song): how
+/// long measuring a song may take before FFmpeg is ended and the song skipped: a minute, plus
+/// a quarter of the song's length (FFmpeg measures far faster than the song plays, even at
+/// low priority); 30 minutes when the length is not known.
+pub fn measure_limit(duration: f64) -> Duration {
+    if duration > 0.0 && duration.is_finite() {
+        Duration::from_secs_f64(60.0 + duration.min(86_400.0) / 4.0)
+    } else {
+        Duration::from_secs(1800)
     }
 }
 
@@ -485,15 +502,18 @@ pub fn measure(path: &str, duration: f64, channels: u32) -> Result<Measured, Mea
     if !m.present {
         return Err(MeasureError(NO_METER.into()));
     }
-    let out = crate::moods::low_priority_command(&measure_args(path, &m, channels))
-        .stdin(std::process::Stdio::null())
-        .stdout(std::process::Stdio::null())
-        .stderr(std::process::Stdio::piped())
-        .output()
+    let limit = measure_limit(duration);
+    let out = crate::probe::output_within(&mut crate::moods::low_priority_command(&measure_args(path, &m, channels)), limit)
         .map_err(|e| {
             crate::applog::error("loudness", &format!("{path} could not be measured: FFmpeg could not be started: {e}"));
             MeasureError(format!("FFmpeg could not be started: {e}"))
         })?;
+    // 2.28: a song FFmpeg did not finish in time is skipped, and the log says which
+    let Some(out) = out else {
+        let why = format!("FFmpeg did not finish measuring it within {} s, so it was skipped", limit.as_secs());
+        crate::applog::warning("loudness", &format!("{path} could not be measured: {why}."));
+        return Err(MeasureError(format!("{why}.")));
+    };
     let log = String::from_utf8_lossy(&out.stderr);
     let got = if out.status.success() { parse_measurement(&log) } else { None };
     match got {
@@ -635,6 +655,12 @@ pub fn run_measurement(
     let todo = store.todo(tracks);
     let (mut done, mut tagged, mut failed) = (0, 0, 0);
     let stopped = || stop.is_some_and(|s| s.load(Ordering::Relaxed));
+    // 2.28: the log says when a measurement starts and ends (the user's report: nothing showed
+    // where it stood still); each song that fails or is skipped is logged by `measure()`
+    if !todo.is_empty() {
+        crate::applog::info("loudness", &format!("Measuring the loudness of {} songs.", todo.len()));
+    }
+    let started = std::time::Instant::now();
     for (i, t) in todo.iter().enumerate() {
         if stopped() {
             break;
@@ -660,6 +686,16 @@ pub fn run_measurement(
         if !pause.is_zero() && !stopped() {
             std::thread::sleep(pause);
         }
+    }
+    if !todo.is_empty() {
+        let how = if stopped() { "Stopped measuring loudness" } else { "Finished measuring loudness" };
+        crate::applog::info(
+            "loudness",
+            &format!(
+                "{how} after {} s: {done} measured, {tagged} with ReplayGain tags, {failed} could not be measured.",
+                started.elapsed().as_secs()
+            ),
+        );
     }
     (done, tagged, failed)
 }
