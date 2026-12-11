@@ -49,6 +49,8 @@ pub fn has_box(page: &Page) -> bool {
             | Page::Playlist(_)
             | Page::Liked
             | Page::Disliked
+            | Page::Audiobooks
+            | Page::Instrumental
             | Page::RecentlyPlayed
             | Page::Recent
             | Page::MostPlayed

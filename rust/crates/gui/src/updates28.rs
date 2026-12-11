@@ -233,7 +233,7 @@ fn updates_28_notice_window_check_skip_and_update_now() {
     p.go(Page::Settings);
     settle(&ctx, &mut p);
     assert!(!p.about_buttons.iter().any(|(n, _)| *n == "Check for Updates…"), "not under About any more");
-    p.settings_group = realhires::settings::GROUPS.iter().position(|g| *g == "Updates").unwrap();
+    p.settings_group = crate::pages::settings_tab_of("Updates");
     button(&ctx, &mut p, "Check for Updates…");
     run_until(&ctx, &mut p, "the check by hand", |p| !p.updates.checking());
     assert_eq!(asked(&fake, "/latest"), 3);
@@ -254,7 +254,7 @@ fn updates_28_notice_window_check_skip_and_update_now() {
     let mut p = start(&ctx, &off);
     assert_eq!(asked(&fake, "/latest"), 4, "nothing asked with the setting off");
     p.go(Page::Settings);
-    p.settings_group = realhires::settings::GROUPS.iter().position(|g| *g == "Updates").unwrap();
+    p.settings_group = crate::pages::settings_tab_of("Updates");
     let t = settle(&ctx, &mut p);
     for text in ["Updates", "Check for updates when the app starts", &format!("You have version {}.", realhires::VERSION)] {
         assert!(has(&t, text), "{text:?} on the Updates page");

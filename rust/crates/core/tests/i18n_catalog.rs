@@ -209,7 +209,11 @@ fn core_texts() -> Vec<String> {
     // 2.15: the fidelity and DSP scores' words and fixed sentences
     out.extend(realhires::fidelity::WORDS.iter().chain(realhires::fidelity::DSP_WORDS.iter()).map(|s| s.to_string()));
     out.extend(realhires::fidelity::FIXED_MESSAGES.iter().map(|s| s.to_string()));
+    // 2.28: the stages measured together, named in the fidelity score's sentence
+    out.extend(realhires::fidelity::STAGES.iter().map(|s| s.to_string()));
     out.extend(realhires::plcover::FIXED_MESSAGES.iter().map(|s| s.to_string()));
+    out.extend([realhires::profiles::UNREADABLE_PICTURE, realhires::profiles::PICTURE_NOT_SAVED].map(String::from)); // 2.28
+    out.extend(realhires::profiles::PREMADE.iter().map(|(_, n)| n.to_string())); // 2.28
     out.extend(i18n::PLACEHOLDER_NAMES.iter().map(|s| s.to_string()));
     out.extend(i18n::VERDICT_NAMES.iter().map(|s| s.to_string()));
     out.retain(|t| !t.trim().is_empty());

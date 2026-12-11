@@ -157,6 +157,38 @@ pub fn command(program: impl AsRef<std::ffi::OsStr>) -> Command {
     cmd
 }
 
+/// 2.28 (the user's report of 2026-12-10: the loudness measurement stood still at one song):
+/// runs `cmd` with its output and errors read, as `Command::output()` does, but gives up after
+/// `limit`: the program is ended and None is returned, so one file that FFmpeg never finishes
+/// (a damaged file, a drive or network share that stopped answering) cannot hold up the work.
+pub fn output_within(cmd: &mut Command, limit: std::time::Duration) -> std::io::Result<Option<std::process::Output>> {
+    let mut child = cmd.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn()?;
+    let drain = |pipe: Option<Box<dyn Read + Send>>| {
+        std::thread::spawn(move || {
+            let mut buf = Vec::new();
+            if let Some(mut p) = pipe {
+                let _ = p.read_to_end(&mut buf);
+            }
+            buf
+        })
+    };
+    let out = drain(child.stdout.take().map(|p| Box::new(p) as Box<dyn Read + Send>));
+    let err = drain(child.stderr.take().map(|p| Box::new(p) as Box<dyn Read + Send>));
+    let t0 = std::time::Instant::now();
+    let status = loop {
+        match child.try_wait()? {
+            Some(st) => break st,
+            None if t0.elapsed() > limit => {
+                let _ = child.kill();
+                let _ = child.wait();
+                return Ok(None);
+            }
+            None => std::thread::sleep(std::time::Duration::from_millis(25)),
+        }
+    };
+    Ok(Some(std::process::Output { status, stdout: out.join().unwrap_or_default(), stderr: err.join().unwrap_or_default() }))
+}
+
 pub fn require_tools() -> Result<(), String> {
     let missing: Vec<&str> = ["ffmpeg", "ffprobe"].into_iter().filter(|t| find_tool(t).is_none()).collect();
     if missing.is_empty() {

@@ -6,7 +6,8 @@
 //! also ends a clipboard watch, the MusicBrainz window's a lookup that runs,
 //! and the X on Properties' clipboard-watch note ends the watch alone.  Tag Tools,
 //! All Tags and its field dialog (whose X is Cancel) have it too, as do ReplayGain
-//! Scan (2.18), Convert (2.19), Rip Audio CD (2.26) and Burn Audio CD (2.27), and so do the
+//! Scan (2.18), Convert (2.19), Rip Audio CD (2.26), Burn Audio CD (2.27), Profile Picture
+//! and Profile Stats (2.28), and so do the
 //! Quality check page's questions and messages, egui `Modal`s without a title bar,
 //! at the right end of their heading (`dialogs::modal_heading()`: No, and OK).
 
@@ -386,6 +387,14 @@ fn every_window_has_a_close_button_that_closes_it() {
     p.profiles.picker = true;
     close_with_x(&ctx, &mut p, "Who's Listening?");
     assert!(!p.profiles.picker && p.profiles.switch_to.is_none());
+    // 2.28: Profile Picture and Profile Stats
+    let first = realhires::profiles::FIRST;
+    p.open_profile_picture(first);
+    close_with_x(&ctx, &mut p, "Profile Picture");
+    assert!(p.profiles.picture_win.is_none());
+    p.open_profile_stats(first);
+    close_with_x(&ctx, &mut p, "Profile Stats");
+    assert!(p.profiles.stats_win.is_none());
     p.set_profiles_on(false);
 
     p.all_tags(&a);

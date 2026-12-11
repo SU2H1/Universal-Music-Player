@@ -2235,6 +2235,8 @@ impl Engine {
             dsp,
             vst: self.shared.vst.lock().unwrap().clone().map(|r| r.active_names()).unwrap_or_default(),
             addons: self.shared.addon_audio.lock().unwrap().clone().map(|c| c.names()).unwrap_or_default(),
+            // (the app adds the DSP score's measurement, `audioinfo::path_facts()`)
+            measured: None,
         }
     }
 

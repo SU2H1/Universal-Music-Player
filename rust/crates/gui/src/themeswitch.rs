@@ -6,6 +6,7 @@
 //! Theme goes back to the settings' default (Match the system), and Back to <theme> to the
 //! theme used before the one in use (`PlayerState::previous_theme`, kept by `theme_tick()`
 //! whichever way the theme was changed: a tile, the Theme menu, a layout's style, Import).
+//! 2.28: a click brings the theme's layout too (`pick_theme()`).
 
 use egui::{pos2, vec2, Color32, Rect, RichText, Sense, Stroke, StrokeKind, Ui};
 use realhires::i18n;
@@ -66,7 +67,10 @@ impl Player {
         ui.horizontal_wrapped(|ui| {
             ui.spacing_mut().item_spacing = vec2(10.0, 10.0);
             for name in &names {
-                let (rect, resp) = ui.allocate_exact_size(TILE, Sense::click());
+                // 2.28: an id of its own (not the next automatic one), so a click lands on the
+                // tile under the pointer even when the page above it changed since the last frame
+                let (rect, _) = ui.allocate_exact_size(TILE, Sense::hover());
+                let resp = ui.interact(rect, ui.scope_id().with(("theme-tile", name)), Sense::click());
                 if ui.is_rect_visible(rect) {
                     let p = ui.painter();
                     if name == themes::SYSTEM {
@@ -123,8 +127,23 @@ impl Player {
             }
         });
         if let Some(name) = picked {
-            self.set_theme(&name);
+            self.pick_theme(&name);
         }
+    }
+
+    /// 2.28 (the user's ask of 2026-12-10: "If user clicks on theme's everything should match,
+    /// not just colour, placement of each UI"): a theme clicked here (a tile, Use the Default
+    /// Theme, Back to …) brings its layout too: Mainstream, Ethical and Skin Head their own,
+    /// the other built-in themes and Match the system the standard one
+    /// (`layout::theme_style()`); the user's own themes keep the layout in use.  The layout's
+    /// other choices (bar, sidebar side and width, entries) are kept, as Style does.
+    pub fn pick_theme(&mut self, name: &str) {
+        if let Some(style) = realhires::layout::theme_style(name) {
+            if self.state.layout.style != style {
+                self.set_style(style);
+            }
+        }
+        self.set_theme(name);
     }
 }
 

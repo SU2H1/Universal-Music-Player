@@ -1,0 +1,241 @@
+//! Audiobooks and the Instrumental playlist (2.28, the user's asks of 2026-12-10: "be able
+//! to label songs as audio books", kept "removed from normal playlist" with their "own
+//! section for library", out of mixes and shuffling too; "make automatic instrumental only
+//! playlist and audiobook playlist"; several chosen songs marked at once).
+//!
+//! - A song is an audiobook when its genre or file type makes it one (`rail::is_audiobook()`:
+//!   an `.m4b` file, or the genre Audiobook or Spoken Word), unless the user took it out, or
+//!   when the user added it: Add to Audiobooks / Remove from Audiobooks in the menus of a
+//!   song and of several chosen songs (`PlayerState::audiobooks`, kept for every profile).
+//! - The audiobooks have their own page, Audiobooks (the Library page and the sidebar's
+//!   Library heading; Mainstream's Library chips call it Audiobook), and are left out of
+//!   All Songs, the For You mixes and the month's playlist, the Moods pages and Play or
+//!   shuffle of the whole library.  Albums, artists, genres, playlists and search still
+//!   show them.
+//! - Instrumental is an automatic playlist (the Playlists heading): every song with
+//!   LRCGET's instrumental mark (Mark as Instrumental, or LRCLIB's answer).  The marks are
+//!   read in a thread once the page or its count is wanted, then kept up to date from the
+//!   lyrics saved or taken off (`App::lyrics_touched`).
+
+use std::collections::HashSet;
+use std::sync::mpsc::{self, Receiver};
+use std::sync::Arc;
+
+use egui::{RichText, Ui};
+use realhires::i18n;
+use realhires::musiclib::{self, Track};
+use realhires::tr;
+
+use crate::icons::Icon;
+use crate::look::Palette;
+use crate::pagesearch::of_count;
+use crate::player::Player;
+use crate::pages::pill;
+
+/// What `autolists.rs` keeps between frames.
+#[derive(Default)]
+pub struct AutoLists {
+    /// counts changes of the audiobooks and of the songs marked instrumental (part of the
+    /// key of every sorted song list, `Player::cached_list()`)
+    pub gen: u64,
+    /// the library without its audiobooks, for (library, `gen`); None while it has none
+    music: Option<((u64, u64), Option<Arc<Vec<Track>>>)>,
+    /// the songs marked instrumental
+    pub instrumental: HashSet<String>,
+    /// the songs whose lyrics were read for the mark
+    checked: HashSet<String>,
+    /// the marks of the songs not checked yet, read in a thread
+    rx: Option<Receiver<Vec<(String, bool)>>>,
+    /// the Instrumental page or its count was wanted (the marks are read only then)
+    wanted: bool,
+    /// the library the songs to check were taken from last
+    seen: Option<u64>,
+}
+
+/// Whether `path`'s lyrics are LRCGET's instrumental mark.
+fn marked(path: &str) -> bool {
+    matches!(realhires::lyrics::read_lyrics_file(path), Some((realhires::lyrics::Status::Instrumental, _, _)))
+}
+
+impl Player {
+    /// Whether the song is an audiobook by its genre or file type (`rail::is_audiobook()`).
+    pub fn natural_audiobook(&self, t: &Track) -> bool {
+        realhires::rail::is_audiobook(&t.path, &musiclib::split_genres(&t.genre, &self.lib.known_genres))
+    }
+
+    /// Whether the song is an audiobook: the user's choice, else its genre or file type.
+    pub fn is_audiobook(&self, t: &Track) -> bool {
+        match self.state.audiobooks.get(&t.path) {
+            Some(v) => *v,
+            None => self.natural_audiobook(t),
+        }
+    }
+
+    /// The library's songs without the audiobooks (All Songs, Play of the whole library).
+    pub fn music_songs(&self) -> Vec<&Track> {
+        self.lib.tracks.iter().filter(|t| !self.is_audiobook(t)).collect()
+    }
+
+    /// The audiobooks, as the Audiobooks page lists them (sorted as song lists are).
+    pub fn audiobook_songs(&self) -> Vec<String> {
+        let books: Vec<&Track> = self.lib.tracks.iter().filter(|t| self.is_audiobook(t)).collect();
+        self.sorted_songs(books).iter().map(|t| t.path.clone()).collect()
+    }
+
+    /// The songs marked instrumental that are in the library, sorted as song lists are.
+    pub fn instrumental_songs(&self) -> Vec<String> {
+        let songs: Vec<&Track> = self.lib.tracks.iter().filter(|t| self.autolists.instrumental.contains(&t.path)).collect();
+        self.sorted_songs(songs).iter().map(|t| t.path.clone()).collect()
+    }
+
+    /// The library without its audiobooks, worked out once per library and change of the
+    /// audiobooks; None when it has none (then the library itself).  The For You mixes and
+    /// the Moods pages are made from it.
+    pub fn music_tracks(&mut self) -> Option<Arc<Vec<Track>>> {
+        let key = (self.lib.gen, self.autolists.gen);
+        if let Some((k, v)) = &self.autolists.music {
+            if *k == key {
+                return v.clone();
+            }
+        }
+        let v = if self.lib.tracks.iter().any(|t| self.is_audiobook(t)) {
+            Some(Arc::new(self.lib.tracks.iter().filter(|t| !self.is_audiobook(t)).cloned().collect()))
+        } else {
+            None
+        };
+        self.autolists.music = Some((key, v.clone()));
+        v
+    }
+
+    /// The marks of the songs marked instrumental, read once wanted (`AutoLists`): the
+    /// thread's answers, the songs whose lyrics changed, and the songs added to the library.
+    pub fn autolists_tick(&mut self) {
+        let touched = std::mem::take(&mut self.scanner.lyrics_touched);
+        let mut changed = false;
+        for path in touched {
+            if !self.autolists.checked.contains(&path) && !self.autolists.wanted {
+                continue; // read with the rest once the page is wanted
+            }
+            let now = marked(&path);
+            self.autolists.checked.insert(path.clone());
+            changed |= if now { self.autolists.instrumental.insert(path) } else { self.autolists.instrumental.remove(&path) };
+        }
+        if let Some(rx) = &self.autolists.rx {
+            match rx.try_recv() {
+                Ok(found) => {
+                    for (path, is) in found {
+                        if is {
+                            changed |= self.autolists.instrumental.insert(path.clone());
+                        }
+                        self.autolists.checked.insert(path);
+                    }
+                    self.autolists.rx = None;
+                }
+                Err(mpsc::TryRecvError::Empty) => {}
+                Err(mpsc::TryRecvError::Disconnected) => self.autolists.rx = None,
+            }
+        }
+        if self.autolists.wanted && self.autolists.rx.is_none() && self.autolists.seen != Some(self.lib.gen) && !self.reading_library() {
+            self.autolists.seen = Some(self.lib.gen);
+            let todo: Vec<String> =
+                self.lib.tracks.iter().filter(|t| !self.autolists.checked.contains(&t.path)).map(|t| t.path.clone()).collect();
+            if !todo.is_empty() {
+                let (tx, rx) = mpsc::channel();
+                let ctx = self.ctx.clone();
+                let _ = std::thread::Builder::new().name("instrumental-marks".into()).spawn(move || {
+                    let found: Vec<(String, bool)> = todo.into_iter().map(|p| (p.clone(), marked(&p))).collect();
+                    let _ = tx.send(found);
+                    ctx.request_repaint();
+                });
+                self.autolists.rx = Some(rx);
+            }
+        }
+        if changed {
+            self.autolists.gen += 1;
+        }
+    }
+
+    /// Whether the marks are still being read (the Instrumental page says so).
+    pub fn instrumental_reading(&self) -> bool {
+        self.autolists.rx.is_some() || (self.autolists.wanted && self.autolists.seen != Some(self.lib.gen))
+    }
+
+    /// The number of songs marked instrumental, for the Library page (starts reading them).
+    pub fn instrumental_count(&mut self) -> usize {
+        self.autolists.wanted = true;
+        self.lib.tracks.iter().filter(|t| self.autolists.instrumental.contains(&t.path)).count()
+    }
+
+    /// The number of audiobooks, for the Library page.
+    pub fn audiobook_count(&self) -> usize {
+        self.lib.tracks.iter().filter(|t| self.is_audiobook(t)).count()
+    }
+
+    /// Add to Audiobooks / Remove from Audiobooks for `paths` (one song or several): Remove
+    /// when every one is an audiobook already, else Add.
+    pub fn audiobook_item(&mut self, ui: &mut Ui, paths: &[String]) {
+        let tracks: Vec<&Track> = paths.iter().filter_map(|p| self.lib.track(p)).collect();
+        if tracks.is_empty() {
+            return;
+        }
+        let all = tracks.iter().all(|t| self.is_audiobook(t));
+        let text = if all { tr!("Remove from Audiobooks") } else { tr!("Add to Audiobooks") };
+        if ui.button(text).clicked() {
+            self.set_audiobooks(paths, !all);
+            ui.close();
+        }
+    }
+
+    /// Make `paths` audiobooks or not (saved in player.json).
+    pub fn set_audiobooks(&mut self, paths: &[String], on: bool) {
+        let mut changed = false;
+        for p in paths {
+            let Some(natural) = self.lib.track(p).map(|t| self.natural_audiobook(t)) else { continue };
+            changed |= self.state.set_audiobook(p, on, natural);
+        }
+        if changed {
+            self.autolists.gen += 1;
+            self.save_state();
+        }
+    }
+
+    /// The Audiobooks page and the Instrumental playlist: Play, Shuffle and the songs, or a
+    /// line on how songs get there.
+    pub fn autolist_page(&mut self, ui: &mut Ui, pal: &Palette, books: bool) {
+        // the English name is the queue's (and the table's id); shown translated
+        let (id, title) = if books { ("audiobooks", "Audiobooks") } else { ("instrumental", "Instrumental") };
+        if !books {
+            self.autolists.wanted = true;
+        }
+        let sort = Some(self.song_sort);
+        let all = self.cached_list(id, sort, |p| if books { p.audiobook_songs() } else { p.instrumental_songs() });
+        let list = self.filter_songs(id, all.clone()); // 2.6 (1ac): the page's search box
+        let count = self.page_filtering().then(|| of_count(list.len(), all.len(), "song"));
+        self.search_title(ui, pal, i18n::tr(title), count);
+        if list.is_empty() && !all.is_empty() {
+            self.nothing_matches(ui, pal);
+            return;
+        }
+        if list.is_empty() {
+            let hint = if books {
+                tr!("Audiobooks appear here: songs whose genre is Audiobook or Spoken Word, .m4b files, and songs you add with Add to Audiobooks in a song's menu. They stay out of All Songs, the For You mixes, Moods and shuffling the whole library.")
+            } else if self.instrumental_reading() {
+                tr!("Looking for the songs marked instrumental…")
+            } else {
+                tr!("Songs marked instrumental appear here. Mark a song with Mark as Instrumental in its menu, or several chosen songs at once.")
+            };
+            ui.label(RichText::new(hint).color(pal.secondary));
+            return;
+        }
+        ui.horizontal(|ui| {
+            if pill(ui, pal, Icon::Play, tr!("Play")).clicked() {
+                self.play_in_order(list.to_vec(), title);
+            }
+            if pill(ui, pal, Icon::Shuffle, tr!("Shuffle")).clicked() {
+                self.shuffle_list(list.to_vec(), title);
+            }
+        });
+        ui.add_space(10.0);
+        self.song_table(ui, pal, &list, title, true);
+    }
+}

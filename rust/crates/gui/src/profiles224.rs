@@ -13,7 +13,7 @@ use realhires::profiles::{Profiles, FIRST};
 use realhires::settings::{self, Settings};
 use realhires::i18n;
 
-use crate::pages::{settings_groups, PROFILES_GROUP};
+use crate::pages::PROFILES_GROUP;
 use crate::player::{NameAction, Page, Player};
 use crate::profilewin::switched;
 
@@ -101,7 +101,7 @@ fn plays(p: &Player) -> Vec<String> {
 }
 
 fn open_profiles_page(ctx: &egui::Context, p: &mut Player) -> Texts {
-    p.settings_group = settings_groups().position(|g| g == PROFILES_GROUP).unwrap();
+    p.settings_group = crate::pages::settings_tab_of(PROFILES_GROUP);
     p.go(Page::Settings);
     settle(ctx, p)
 }

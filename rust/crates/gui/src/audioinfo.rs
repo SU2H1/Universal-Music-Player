@@ -229,10 +229,17 @@ pub fn output_rows(out: Option<&OutputInfo>, state: &PlayerState, cfg: &Settings
     ]
 }
 
-/// 2.15 (item 14): the fidelity score of the song playing (`fidelity::fidelity()`), from what
-/// the engine knows of its path plus the volume, the song's format and its Quality Check
-/// verdict: "92 · High quality" and, on a line each, the sentences of the points taken off.
-pub fn fidelity_score(out: Option<&OutputInfo>, t: &Track, state: &PlayerState, cfg: &Settings, verdict: Option<Verdict>) -> Result<fidelity::Score, &'static str> {
+/// 2.15 (item 14): the path the song playing takes (`fidelity::Facts`), from what the engine
+/// knows of it plus the volume, the song's format and its Quality Check verdict; 2.28: and the
+/// DSP score's measurement of its equalizer, DSP chain and VST plugins (`measured`, when done).
+pub fn path_facts(
+    out: Option<&OutputInfo>,
+    t: &Track,
+    state: &PlayerState,
+    cfg: &Settings,
+    verdict: Option<Verdict>,
+    measured: Option<&fidelity::Measured>,
+) -> Result<fidelity::Facts, &'static str> {
     let Some(o) = out else { return Err(fidelity::NOT_PLAYING) };
     if o.facts.network {
         return Err(fidelity::NETWORK);
@@ -251,12 +258,40 @@ pub fn fidelity_score(out: Option<&OutputInfo>, t: &Track, state: &PlayerState, 
         f.codec = t.codec.to_uppercase();
         f.verdict = verdict;
     }
+    if fidelity::stages_of(&f).is_some() {
+        f.measured = measured.cloned();
+    }
+    if !f.playing {
+        return Err(fidelity::NOT_PLAYING);
+    }
+    Ok(f)
+}
+
+/// 2.15 (item 14): the fidelity score of the song playing (`fidelity::fidelity()`) on the path
+/// `path_facts()` gives: "92 · High quality" and, on a line each, the sentences of the points
+/// taken off.
+pub fn fidelity_score(
+    out: Option<&OutputInfo>,
+    t: &Track,
+    state: &PlayerState,
+    cfg: &Settings,
+    verdict: Option<Verdict>,
+    measured: Option<&fidelity::Measured>,
+) -> Result<fidelity::Score, &'static str> {
+    let f = path_facts(out, t, state, cfg, verdict, measured)?;
     fidelity::fidelity(&f).ok_or(fidelity::NOT_PLAYING)
 }
 
 /// The Fidelity row's text (what Copy copies, translated).
-pub fn fidelity_text(out: Option<&OutputInfo>, t: &Track, state: &PlayerState, cfg: &Settings, verdict: Option<Verdict>) -> String {
-    match fidelity_score(out, t, state, cfg, verdict) {
+pub fn fidelity_text(
+    out: Option<&OutputInfo>,
+    t: &Track,
+    state: &PlayerState,
+    cfg: &Settings,
+    verdict: Option<Verdict>,
+    measured: Option<&fidelity::Measured>,
+) -> String {
+    match fidelity_score(out, t, state, cfg, verdict, measured) {
         Ok(s) => {
             let mut text = s.headline(i18n::tr(s.word));
             for line in &s.lines {
@@ -612,9 +647,9 @@ impl Player {
         }
         let mut done = None;
         if let Some(rx) = &self.audio.rx {
-            while let Ok(m) = rx.try_recv() {
-                match m {
-                    LoudMsg::Progress(i, n, path, measured) => {
+            loop {
+                match rx.try_recv() {
+                    Ok(LoudMsg::Progress(i, n, path, measured)) => {
                         self.audio.progress = Some((i, n));
                         if let Some(m) = measured {
                             let mut book = self.audio.book.lock().unwrap();
@@ -622,7 +657,17 @@ impl Player {
                             book.cache.clear();
                         }
                     }
-                    LoudMsg::Done(res) => done = Some(res),
+                    Ok(LoudMsg::Done(res)) => done = Some(res),
+                    Err(mpsc::TryRecvError::Empty) => break,
+                    Err(mpsc::TryRecvError::Disconnected) => {
+                        // 2.28: the job ended without saying so (its thread failed): it no
+                        // longer counts as running, so the status line cannot stand still
+                        if done.is_none() {
+                            realhires::applog::error("loudness", "The loudness measurement ended unexpectedly.");
+                            done = Some(None);
+                        }
+                        break;
+                    }
                 }
             }
         }

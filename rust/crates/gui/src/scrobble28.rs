@@ -243,7 +243,7 @@ fn scrobbling_28_signs_in_sends_waits_and_shows_history() {
 
     // ---- Settings → Scrobbling, with no service yet
     p.go(Page::Settings);
-    p.settings_group = realhires::settings::GROUPS.iter().position(|g| *g == "Scrobbling").unwrap();
+    p.settings_group = crate::pages::settings_tab_of("Scrobbling");
     let t = texts(&ctx, &mut p);
     for want in ["Send the songs I listen to to my listening services", "Show the song playing now on my services", "Your Services", "Add a Service…"] {
         assert!(t.iter().any(|s| s == want), "{want:?} is not shown: {t:?}");

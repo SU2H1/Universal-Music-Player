@@ -157,7 +157,7 @@ fn menu_of(ctx: &egui::Context, p: &mut Player, title: &str) -> Vec<String> {
 
 fn add_ons_page(ctx: &egui::Context, p: &mut Player) -> Vec<(String, Rect)> {
     p.go(Page::Settings);
-    p.settings_group = realhires::settings::GROUPS.len();
+    p.settings_group = crate::pages::settings_tab_of(crate::pages::ADDONS_GROUP);
     settle(ctx, p)
 }
 

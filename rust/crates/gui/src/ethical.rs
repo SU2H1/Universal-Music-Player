@@ -56,9 +56,13 @@ impl Player {
     pub fn ethical_sidebar(&mut self, ui: &mut Ui, pal: &Palette) {
         let bg = ui.interact(ui.max_rect(), ui.scope_id().with("sidebar-background"), Sense::click());
         bg.context_menu(|ui| self.layout_menu_item(ui));
+        // 2.28: the profile button at the top left (the user's screenshots of 2026-12-10)
         ui.horizontal(|ui| {
+            self.profile_button(ui, pal, 34.0);
             ui.add_space(4.0);
-            ui.label(RichText::new(realhires::APP_NAME).font(look::title(17.0)).color(pal.text));
+            // cut to the sidebar's width: a row wider than the kept width made the panel grow
+            // and shrink again in turns, every frame
+            ui.add(egui::Label::new(RichText::new(realhires::APP_NAME).font(look::title(17.0)).color(pal.text)).truncate());
         });
         ui.add_space(10.0);
         let search = egui::TextEdit::singleline(&mut self.search)

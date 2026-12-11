@@ -26,7 +26,7 @@ const TEXT_H: f32 = 92.0;
 #[derive(Default)]
 pub struct ForYouState {
     /// (library, likes, history, day) the mixes were made for
-    cache: Option<((u64, u64, u64, u64, String), Arc<Vec<Mix>>)>,
+    cache: Option<((u64, u64, u64, u64, String, u64), Arc<Vec<Mix>>)>,
     /// what Save as Playlist made last, and on which mix's page
     pub message: String,
     message_mix: String,
@@ -68,14 +68,17 @@ impl Player {
     pub fn foryou_mixes(&mut self) -> Arc<Vec<Mix>> {
         let now = clock();
         // (2.9, item 11: and after the genre map changed)
-        let key = (self.lib.gen, self.likes_gen, self.history_gen, realhires::genremap::generation(), recommend::day_of(now));
+        // (2.28: and after the audiobooks changed, which the mixes leave out)
+        let key = (self.lib.gen, self.likes_gen, self.history_gen, realhires::genremap::generation(), recommend::day_of(now), self.autolists.gen);
         if let Some((k, v)) = &self.foryou.cache {
             if *k == key {
                 return v.clone();
             }
         }
         let plays = self.history.as_ref().map(|h| h.plays(0.0, None)).unwrap_or_default();
-        let mixes = Arc::new(recommend::mixes(&self.lib.tracks, &plays, &self.state.liked, &self.state.disliked, now, &key.4));
+        let music = self.music_tracks();
+        let tracks = music.as_deref().map(Vec::as_slice).unwrap_or(&self.lib.tracks);
+        let mixes = Arc::new(recommend::mixes(tracks, &plays, &self.state.liked, &self.state.disliked, now, &key.4));
         self.foryou.cache = Some((key, mixes.clone()));
         mixes
     }
@@ -110,7 +113,9 @@ impl Player {
         }
         self.foryou.monthly_tried = Some(key);
         let plays = self.history.as_ref().map(|h| h.plays(0.0, None)).unwrap_or_default();
-        let songs = recommend::monthly_mix(&self.lib.tracks, &plays, &self.state.liked, &self.state.disliked, now, &month);
+        let music = self.music_tracks(); // 2.28: never an audiobook
+        let tracks = music.as_deref().map(Vec::as_slice).unwrap_or(&self.lib.tracks);
+        let songs = recommend::monthly_mix(tracks, &plays, &self.state.liked, &self.state.disliked, now, &month);
         if songs.is_empty() {
             return;
         }

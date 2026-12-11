@@ -340,6 +340,9 @@ pub struct App {
     pub choices: HashMap<&'static str, Vec<String>>,
     /// counts lyrics saved by any worker, so the player reads them again
     pub lyrics_gen: u64,
+    /// 2.28: the songs whose lyrics were saved or taken off since the player last looked
+    /// (`Player::autolists_tick()`, the Instrumental playlist)
+    pub lyrics_touched: Vec<String>,
     /// the next scan ends without the summary and without fixing (2.0)
     pub quiet_scan: bool,
 }
@@ -443,6 +446,7 @@ impl App {
             last_stopped: false,
             choices: HashMap::new(),
             lyrics_gen: 0,
+            lyrics_touched: vec![],
             quiet_scan: false,
         };
         let start = !initial.is_empty();
@@ -1528,6 +1532,9 @@ impl App {
     /// The lyrics next to `path` were saved: show them if that song is selected.
     pub fn lyrics_saved(&mut self, path: &str) {
         self.lyrics_gen += 1;
+        if self.lyrics_touched.len() < 100_000 {
+            self.lyrics_touched.push(path.to_string()); // 2.28
+        }
         self.lyrics_missing.remove(path);
         // 2.6 (1p): lyrics written into the song change the file but not its audio (its saved
         // results follow it, `ResultStore::retag()`), so a Refresh does not call it changed

@@ -454,7 +454,7 @@ impl Player {
             ui.label(RichText::new(tr!("To play its songs on another computer or device, turn on Share my library on the local network.")).color(pal.secondary));
             ui.add_space(4.0);
             if ui.button(tr!("Share My Library…")).clicked() {
-                self.settings_group = realhires::settings::GROUPS.iter().position(|g| *g == "Network").unwrap_or(0);
+                self.settings_group = crate::pages::settings_tab_of("Network");
                 self.go(Page::Settings);
                 return;
             }

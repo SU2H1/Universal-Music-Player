@@ -786,7 +786,7 @@ impl Player {
     /// Settings → Scrobbling (a click on the row at the foot of the sidebar).
     pub fn open_scrobbling_settings(&mut self) {
         self.go(Page::Settings);
-        self.settings_group = realhires::settings::GROUPS.iter().position(|g| *g == "Scrobbling").unwrap_or(0);
+        self.settings_group = crate::pages::settings_tab_of("Scrobbling");
     }
 }
 

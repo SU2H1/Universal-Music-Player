@@ -2,15 +2,19 @@
 //! the Mainstream layout's icon rail, its top bar and the Library page's chips.
 //!
 //! * **The rail** (`layout::RAIL_WIDTH` pixels, on the sidebar's side) takes the sidebar's
-//!   place: Library (the home page, which lists every page), Search and Folders at the top;
+//!   place: Library (the home page, which lists every page) and Folders at the top (2.28:
+//!   Search moved to the top bar);
 //!   a + that creates a playlist with a cover of its own (`plcover.rs`); then the pinned
 //!   albums, artists and playlists and the most played ones as covers (artists round), each
 //!   opening its page, with its name on hover and Pin to Top / Unpin on a right-click
 //!   (`realhires::rail::rail_items()`, worked out once per change of the library, the
 //!   plays, the pins or the playlists); Quality Check and Settings at its foot.  A
 //!   right-click anywhere on it offers Customize Layout….
-//! * **The top bar** above the page: the search box (the sidebar's, so Ctrl/Cmd+F and the
-//!   rail's Search reach it) and, at the right, what runs in the background (`jobs.rs`).
+//! * **The top bar** above the page (2.28, the user's screenshots of 2026-12-10): Home (the
+//!   Library page) and the search box (the sidebar's, so Ctrl/Cmd+F reaches it) in the
+//!   middle, what runs in the background (`jobs.rs`) at the left, and the profile button
+//!   (`profilestats.rs`) at the top right.
+//! * **The Now Playing view** at the right of the page (2.28, `nowpanel.rs`).
 //! * **The chips** at the top of the Library page: All (the page as before), Music (the
 //!   songs that are not audiobooks), Albums, Artists, Audiobook; kept for the session.
 //!
@@ -59,18 +63,20 @@ pub struct RailState {
     memo: Option<((u64, u64, u64, u64), Arc<Vec<RailItem>>)>,
     /// where the rail was drawn last
     pub rect: Option<Rect>,
-    /// where its entries were drawn last: "library", "search", "folders", "new_playlist",
+    /// where its entries were drawn last: "library", "folders", "new_playlist",
     /// "quality", "settings", or "kind:key" for a cover (tests)
     pub hits: Vec<(String, Rect)>,
     /// where the chips were drawn last (tests)
     pub chip_hits: Vec<(&'static str, Rect)>,
     /// the rail's Search was clicked: the top bar's box takes the keyboard
     pub focus_search: bool,
+    /// 2.28: where the top bar's Home, search box and profile button were drawn last (tests)
+    pub top_hits: Vec<(String, Rect)>,
 }
 
 impl Default for RailState {
     fn default() -> Self {
-        RailState { chip: "all", memo: None, rect: None, hits: vec![], chip_hits: vec![], focus_search: false }
+        RailState { chip: "all", memo: None, rect: None, hits: vec![], chip_hits: vec![], focus_search: false, top_hits: vec![] }
     }
 }
 
@@ -186,11 +192,7 @@ impl Player {
             self.go(Page::Library);
         }
         r.context_menu(|ui| self.layout_menu_item(ui));
-        let r = rail_button(ui, pal, Icon::Search, tr!("Search"), self.page == Page::Search);
-        hits.push(("search".into(), r.rect));
-        if r.clicked() {
-            self.rail.focus_search = true; // the top bar's box takes it once the click is over
-        }
+        // (2.28: Search is in the top bar, beside Home)
         let r = rail_button(ui, pal, Icon::Folder, tr!("Folders"), matches!(self.page, Page::Folders(_)));
         hits.push(("folders".into(), r.rect));
         if r.clicked() {
@@ -281,15 +283,38 @@ impl Player {
         r
     }
 
-    /// The Mainstream layout's top bar: the search box, and what runs in the background.
+    /// The Mainstream layout's top bar (2.28, the user's screenshots of 2026-12-10): Home
+    /// and the search box in the middle, what runs in the background at the left and the
+    /// profile button at the top right.
     pub fn top_bar_ui(&mut self, ui: &mut Ui, pal: &Palette) {
+        let width = ui.available_width();
+        let search_w = 420.0f32.min(width * 0.42).max(150.0);
+        let middle = 48.0 + search_w;
+        let left = ((width - middle) / 2.0).max(0.0);
+        let mut hits = vec![];
         ui.horizontal(|ui| {
+            ui.spacing_mut().item_spacing.x = 0.0;
+            ui.allocate_ui_with_layout(vec2((left - 12.0).max(0.0), 40.0), Layout::bottom_up(Align::Min), |ui| self.jobs_area(ui, pal));
+            let used = ui.min_rect().width();
+            ui.add_space((left - used).max(0.0));
+            // Home: the Library page, the home of this layout
+            let (rect, resp) = ui.allocate_exact_size(vec2(40.0, 40.0), Sense::click());
+            let home = self.page == Page::Library;
+            ui.painter().circle_filled(rect.center(), 20.0, if resp.hovered() { pal.row_hover } else { pal.lcd });
+            icons::paint(ui.painter(), Rect::from_center_size(rect.center(), vec2(22.0, 22.0)), Icon::Home, if home { pal.text } else { pal.secondary });
+            hits.push(("home".to_string(), rect));
+            if resp.on_hover_text(tr!("Home")).on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
+                self.back.clear();
+                self.go(Page::Library);
+            }
+            ui.add_space(8.0);
             let search = egui::TextEdit::singleline(&mut self.search)
                 .id(egui::Id::new("player-search"))
-                .hint_text(tr!("Search"))
-                .desired_width(360.0f32.min(ui.available_width() * 0.5))
-                .margin(egui::Margin::symmetric(10, 6));
+                .hint_text(tr!("What do you want to play?"))
+                .desired_width(search_w)
+                .margin(egui::Margin::symmetric(12, 8));
             let resp = ui.add(search);
+            hits.push(("search".to_string(), resp.rect));
             if resp.changed() {
                 self.search_due = Some(std::time::Instant::now() + std::time::Duration::from_millis(200));
             }
@@ -298,10 +323,11 @@ impl Player {
                 resp.request_focus();
             }
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                let w = 300.0f32.min(ui.available_width());
-                ui.allocate_ui_with_layout(vec2(w, 40.0), Layout::bottom_up(Align::Min), |ui| self.jobs_area(ui, pal));
+                let r = self.profile_button(ui, pal, 36.0);
+                hits.push(("profile".to_string(), r.rect));
             });
         });
+        self.rail.top_hits = hits;
     }
 
     // ---- the Library page's chips ---------------------------------------------------
@@ -339,7 +365,8 @@ impl Player {
             }
             "artists" => self.group_grid(ui, pal, "artists"),
             chip => {
-                // Music: the songs that are not audiobooks; Audiobook: the audiobooks
+                // Music: the songs that are not audiobooks; Audiobook: the audiobooks (2.28: also
+                // the songs added with Add to Audiobooks, `autolists.rs`)
                 let books = chip == "audiobook";
                 let (id, title) = if books { ("chip-audiobook", "Audiobook") } else { ("chip-music", "Music") };
                 let sort = Some(self.song_sort);
@@ -348,7 +375,7 @@ impl Player {
                         .lib
                         .tracks
                         .iter()
-                        .filter(|t| rail::is_audiobook(&t.path, &musiclib::split_genres(&t.genre, &p.lib.known_genres)) == books)
+                        .filter(|t| p.is_audiobook(t) == books)
                         .collect();
                     p.sorted_songs(songs).iter().map(|t| t.path.clone()).collect()
                 });
@@ -359,7 +386,7 @@ impl Player {
                     self.nothing_matches(ui, pal);
                 } else if list.is_empty() {
                     let hint = if books {
-                        tr!("Audiobooks appear here: songs whose genre is Audiobook or Spoken Word, and .m4b files.")
+                        tr!("Audiobooks appear here: songs whose genre is Audiobook or Spoken Word, .m4b files, and songs you add with Add to Audiobooks in a song's menu. They stay out of All Songs, the For You mixes, Moods and shuffling the whole library.")
                     } else {
                         tr!("Your songs appear here, without the audiobooks.")
                     };

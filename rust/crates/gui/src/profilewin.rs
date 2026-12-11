@@ -12,8 +12,8 @@
 //! profile can be left in a list or a cache.  The system's media controls and the Windows
 //! taskbar buttons, which need the window, move to the new player.
 
-use egui::{pos2, vec2, Align2, Color32, CornerRadius, FontId, Rect, RichText, Sense, Stroke, Ui};
-use realhires::profiles::{self, NameProblem, Profile, Profiles, FIRST};
+use egui::{pos2, vec2, Align2, CornerRadius, FontId, Rect, RichText, Sense, Stroke, Ui};
+use realhires::profiles::{self, NameProblem, Profiles, FIRST};
 use realhires::tr;
 
 use crate::look::{self, Palette};
@@ -31,13 +31,41 @@ pub struct ProfileUi {
     pub picker: bool,
     /// each tile of Who's Listening? as drawn last: (profile id, or "" for Add Profile, where)
     pub tiles: Vec<(String, Rect)>,
+    /// 2.28: the profiles' own pictures as textures (None: none), read once per change
+    pub pictures: std::collections::HashMap<String, Option<egui::TextureHandle>>,
+    /// 2.28: the Profile Picture window
+    pub picture_win: Option<crate::profilepic::PictureWin>,
+    /// 2.28: the profile whose Profile Stats window is open
+    pub stats_win: Option<String>,
+    /// 2.28: each profile's stats, with the play history's generation they were worked out for
+    pub stats: std::collections::HashMap<String, (u64, std::sync::Arc<crate::profilestats::ProfileStats>)>,
+    /// 2.28: where the profile button was drawn last (None in the standard layout)
+    pub button: Option<Rect>,
+    /// 2.28: where the profile button's menu entries were drawn last (tests): "stats",
+    /// "switch", "picture", "manage"
+    pub menu_hits: Vec<(&'static str, Rect)>,
+    /// 2.28: where each profile's Picture… and Stats… were drawn on Settings → Profiles
+    /// (tests): ("picture:<id>" or "stats:<id>", where)
+    pub settings_hits: Vec<(String, Rect)>,
 }
 
 impl ProfileUi {
     /// The profiles read at the start; Who's Listening? opens when they are on.
     pub fn new(list: Profiles) -> ProfileUi {
         let picker = list.enabled;
-        ProfileUi { list, switch_to: None, picker, tiles: vec![] }
+        ProfileUi {
+            list,
+            switch_to: None,
+            picker,
+            tiles: vec![],
+            pictures: Default::default(),
+            picture_win: None,
+            stats_win: None,
+            stats: Default::default(),
+            button: None,
+            menu_hits: vec![],
+            settings_hits: vec![],
+        }
     }
 }
 
@@ -54,18 +82,8 @@ fn problem_text(p: NameProblem) -> String {
     }
 }
 
-/// A profile's picture: a circle of its colour with the first letter of its name.
-pub fn paint_avatar(ui: &Ui, center: egui::Pos2, radius: f32, p: &Profile, ring: Option<Color32>) {
-    let painter = ui.painter();
-    painter.circle_filled(center, radius, look::parse_hex(&p.colour));
-    if let Some(c) = ring {
-        painter.circle_stroke(center, radius + 3.0, Stroke::new(2.5, c));
-    }
-    painter.text(center, Align2::CENTER_CENTER, p.initial(), FontId::proportional(radius * 0.95), Color32::WHITE);
-}
-
 impl Player {
-    fn save_profiles(&mut self) {
+    pub(crate) fn save_profiles(&mut self) {
         if let Err(e) = self.profiles.list.save(None) {
             realhires::applog::warning("Profiles", &format!("The profiles could not be saved: {e}"));
             self.scanner.info = Some((tr!("Profiles").into(), tr!("The profiles could not be saved: {e}.", e = e)));
@@ -190,11 +208,18 @@ impl Player {
         ui.add_space(10.0);
         let in_use = self.profile_in_use();
         let list = self.profiles.list.profiles.clone();
+        // 2.28: each profile's picture and plays (worked out once per change of the history)
+        let shown: Vec<(Option<egui::TextureHandle>, String)> =
+            list.iter().map(|p| (self.profile_texture(p), self.profile_summary(&p.id))).collect();
         let mut action: Option<(&str, String)> = None;
+        let mut hits: Vec<(String, Rect)> = vec![];
         egui::Grid::new("profiles-list").num_columns(3).spacing([12.0, 10.0]).show(ui, |ui| {
-            for p in &list {
-                let (rect, _) = ui.allocate_exact_size(vec2(36.0, 36.0), Sense::hover());
-                paint_avatar(ui, rect.center(), 16.0, p, None);
+            for (p, (own, summary)) in list.iter().zip(&shown) {
+                let (rect, resp) = ui.allocate_exact_size(vec2(36.0, 36.0), Sense::click());
+                crate::profilepic::paint_avatar(ui.painter(), rect.center(), 16.0, p, None, own.as_ref());
+                if resp.on_hover_text(tr!("Change Picture…")).on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
+                    action = Some(("picture", p.id.clone()));
+                }
                 ui.vertical(|ui| {
                     ui.label(RichText::new(&p.name).strong().color(pal.text));
                     let note = match (p.id == in_use, p.is_first()) {
@@ -206,10 +231,21 @@ impl Player {
                     if !note.is_empty() {
                         ui.label(RichText::new(note).small().color(pal.secondary));
                     }
+                    ui.label(RichText::new(summary).small().color(pal.secondary));
                 });
-                ui.horizontal(|ui| {
+                ui.horizontal_wrapped(|ui| {
                     if p.id != in_use && ui.button(tr!("Use")).clicked() {
                         action = Some(("use", p.id.clone()));
+                    }
+                    let r = ui.button(tr!("Stats…"));
+                    hits.push((format!("stats:{}", p.id), r.rect));
+                    if r.clicked() {
+                        action = Some(("stats", p.id.clone()));
+                    }
+                    let r = ui.button(tr!("Picture…"));
+                    hits.push((format!("picture:{}", p.id), r.rect));
+                    if r.clicked() {
+                        action = Some(("picture", p.id.clone()));
                     }
                     if ui.button(tr!("Rename…")).clicked() {
                         action = Some(("rename", p.id.clone()));
@@ -238,8 +274,11 @@ impl Player {
                 self.profiles.picker = true;
             }
         });
+        self.profiles.settings_hits = hits;
         match action {
             Some(("use", id)) => self.switch_profile(&id),
+            Some(("stats", id)) => self.open_profile_stats(&id),
+            Some(("picture", id)) => self.open_profile_picture(&id),
             Some(("rename", id)) => {
                 let name = self.profiles.list.get(&id).map(|p| p.name.clone()).unwrap_or_default();
                 self.ask_name(tr!("Rename Profile"), &name, NameAction::RenameProfile(id));
@@ -260,6 +299,7 @@ pub fn picker_window(p: &mut Player, ctx: &egui::Context, pal: &Palette) -> bool
     let keys = p.name_dialog.is_none() && p.confirm.is_none();
     let in_use = p.profile_in_use();
     let list = p.profiles.list.profiles.clone();
+    let own: Vec<Option<egui::TextureHandle>> = list.iter().map(|q| p.profile_texture(q)).collect();
     let room = list.len() < profiles::MAX_PROFILES;
     let screen = ctx.content_rect();
     let mut open = true;
@@ -293,7 +333,7 @@ pub fn picker_window(p: &mut Player, ctx: &egui::Context, pal: &Palette) -> bool
                             match list.get(i) {
                                 Some(prof) => {
                                     let ring = (prof.id == in_use).then_some(pal.accent);
-                                    paint_avatar(ui, center, 40.0, prof, ring);
+                                    crate::profilepic::paint_avatar(ui.painter(), center, 40.0, prof, ring, own[i].as_ref());
                                     let name = crate::pages::elided(ui, &prof.name, look::text(14.0), pal.text, rect.width() - 8.0);
                                     ui.painter().galley(label_at - name.size() / 2.0, name, pal.text);
                                     if resp.clicked() {
@@ -336,7 +376,7 @@ pub fn picker_window(p: &mut Player, ctx: &egui::Context, pal: &Palette) -> bool
     }
     if manage {
         p.profiles.picker = false;
-        p.settings_group = crate::pages::settings_groups().position(|g| g == crate::pages::PROFILES_GROUP).unwrap_or(0);
+        p.settings_group = crate::pages::settings_tab_of(crate::pages::PROFILES_GROUP);
         p.go(crate::player::Page::Settings);
         return true;
     }

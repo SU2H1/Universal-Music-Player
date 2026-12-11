@@ -117,7 +117,7 @@ fn customize_text_size_colours_and_panels_220() {
     assert_eq!(ctx.zoom_factor(), 1.0);
 
     // ---- the section is on Settings → Appearance, with its colours and panels
-    p.settings_group = realhires::settings::GROUPS.iter().position(|g| *g == "Appearance").unwrap();
+    p.settings_group = crate::pages::settings_tab_of("Appearance");
     p.go(Page::Settings);
     settle(&ctx, &mut p);
     scroll_to(&ctx, &mut p, "Customize", "Sidebar width");

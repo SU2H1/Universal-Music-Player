@@ -249,6 +249,24 @@ fn theme_button(p: &Player, which: &str) -> Option<Rect> {
     p.theme_buttons.iter().find(|(w, _)| *w == which).map(|(_, r)| *r)
 }
 
+/// Use the Default Theme or Back to <theme>, scrolled into view (2.28: a theme may bring a
+/// layout with the playback bar at the bottom, over the foot of the page).
+fn button(ctx: &egui::Context, p: &mut Player, which: &str) -> Rect {
+    let view = Rect::from_min_max(pos2(0.0, 90.0), pos2(W, H - 90.0));
+    for _ in 0..60 {
+        settle(ctx, p);
+        let r = theme_button(p, which).unwrap_or_else(|| panic!("no {which} button"));
+        if view.contains_rect(r) {
+            return r;
+        }
+        let dy = if r.bottom() > view.bottom() { -120.0 } else { 120.0 };
+        let wheel = Event::MouseWheel { unit: egui::MouseWheelUnit::Point, delta: vec2(0.0, dy), phase: egui::TouchPhase::Move, modifiers: Default::default(), source: egui::MouseWheelSource::Unknown };
+        run(ctx, p, vec![Event::PointerMoved(pos2(W * 0.6, H / 2.0))]);
+        run(ctx, p, vec![wheel]);
+    }
+    panic!("the {which} button could not be scrolled into view");
+}
+
 #[test]
 fn theme_switcher_212_tiles_previous_and_default() {
     let _env = crate::TEST_ENV.lock().unwrap_or_else(|e| e.into_inner());
@@ -290,7 +308,7 @@ fn theme_switcher_212_tiles_previous_and_default() {
     assert_eq!(p.scanner.cfg.theme, "Skin Head");
     settle(&ctx, &mut p);
     assert_eq!(p.state.previous_theme, "Ethical");
-    let back = theme_button(&p, "previous").expect("Back to Ethical");
+    let back = button(&ctx, &mut p, "previous");
     click(&ctx, &mut p, back.center());
     assert_eq!(p.scanner.cfg.theme, "Ethical", "the theme used before");
     settle(&ctx, &mut p);
@@ -308,13 +326,13 @@ fn theme_switcher_212_tiles_previous_and_default() {
     let r = tile(&ctx, &mut p, "Light");
     click(&ctx, &mut p, r.center());
     settle(&ctx, &mut p);
-    let back = theme_button(&p, "previous").expect("Back to My Night");
+    let back = button(&ctx, &mut p, "previous");
     click(&ctx, &mut p, back.center());
     assert_eq!(p.scanner.cfg.theme, "My Night");
 
     // ---- Use the Default Theme: Match the system; the previous theme is kept in player.json
     settle(&ctx, &mut p);
-    let default = theme_button(&p, "default").expect("Use the Default Theme");
+    let default = button(&ctx, &mut p, "default");
     click(&ctx, &mut p, default.center());
     assert_eq!(p.scanner.cfg.theme, realhires::themes::SYSTEM);
     settle(&ctx, &mut p);

@@ -79,6 +79,16 @@ pub enum Icon {
     PlayOn,
     /// 2.11: an "i" in a ring (Playback info)
     Info,
+    /// 2.28: an open book (Audiobooks)
+    Book,
+    /// 2.28: piano keys (the Instrumental playlist)
+    Keys,
+    /// 2.28: a person in a ring (the profile button)
+    Profile,
+    /// 2.28: a house (the Mainstream top bar's Home)
+    Home,
+    /// 2.28: a window with a panel at its right (the Mainstream layout's Now Playing view)
+    SidePanel,
 }
 
 fn heart_points(c: Pos2, s: f32) -> Vec<Pos2> {
@@ -549,6 +559,61 @@ pub fn paint(p: &Painter, rect: Rect, icon: Icon, color: Color32) {
             for i in 1..3 {
                 p.line_segment([top[i], pos2(xs[i], c.y + hh + lift(i))], stroke);
             }
+        }
+        Icon::Book => {
+            // an open book: two pages meeting at the spine, their tops dipping to it
+            let (hw, hh) = (s * 0.36, s * 0.26);
+            let dip = s * 0.06;
+            let spine_top = pos2(c.x, c.y - hh + dip);
+            let spine_bottom = pos2(c.x, c.y + hh);
+            for side in [-1.0f32, 1.0] {
+                let outer_top = pos2(c.x + side * hw, c.y - hh);
+                let outer_bottom = pos2(c.x + side * hw, c.y + hh - dip);
+                poly(p, &[spine_top, outer_top, outer_bottom, spine_bottom], stroke, false);
+                for k in 1..3 {
+                    let t = k as f32 / 3.0;
+                    let y = c.y - hh + dip + t * (hh * 1.2);
+                    p.line_segment([pos2(c.x + side * hw * 0.25, y), pos2(c.x + side * hw * 0.75, y - dip * 0.5)], Stroke::new(w * 0.7, color));
+                }
+            }
+            p.line_segment([spine_top, spine_bottom], stroke);
+        }
+        Icon::Keys => {
+            // piano keys: four white keys in a frame and three black ones over their joins
+            let r = Rect::from_center_size(c, vec2(s * 0.72, s * 0.52));
+            p.rect_stroke(r, 2.0, stroke, egui::StrokeKind::Middle);
+            let kw = r.width() / 4.0;
+            for i in 1..4 {
+                let x = r.left() + kw * i as f32;
+                p.line_segment([pos2(x, r.top()), pos2(x, r.bottom())], Stroke::new(w * 0.8, color));
+                p.rect_filled(Rect::from_min_max(pos2(x - kw * 0.28, r.top()), pos2(x + kw * 0.28, r.top() + r.height() * 0.58)), 1.0, color);
+            }
+        }
+        Icon::Profile => {
+            // a head and shoulders inside a ring
+            p.circle_stroke(c, s * 0.4, stroke);
+            p.circle_stroke(pos2(c.x, c.y - s * 0.1), s * 0.13, stroke);
+            let shoulders: Vec<Pos2> = (0..=16)
+                .map(|i| {
+                    let t = std::f32::consts::PI * (1.0 + i as f32 / 16.0);
+                    pos2(c.x + t.cos() * s * 0.22, c.y + s * 0.3 + t.sin() * s * 0.16)
+                })
+                .collect();
+            p.add(Shape::line(shoulders, stroke));
+        }
+        Icon::Home => {
+            // a roof and a body with a door
+            let (hw, top, eave, bottom) = (s * 0.3, c.y - s * 0.34, c.y - s * 0.04, c.y + s * 0.32);
+            poly(p, &[pos2(c.x - hw - s * 0.08, eave + s * 0.02), pos2(c.x, top), pos2(c.x + hw + s * 0.08, eave + s * 0.02)], stroke, false);
+            poly(p, &[pos2(c.x - hw, eave - s * 0.04), pos2(c.x - hw, bottom), pos2(c.x + hw, bottom), pos2(c.x + hw, eave - s * 0.04)], stroke, false);
+            poly(p, &[pos2(c.x - s * 0.08, bottom), pos2(c.x - s * 0.08, c.y + s * 0.1), pos2(c.x + s * 0.08, c.y + s * 0.1), pos2(c.x + s * 0.08, bottom)], stroke, false);
+        }
+        Icon::SidePanel => {
+            // a window, its right third filled
+            let r = Rect::from_center_size(c, vec2(s * 0.74, s * 0.58));
+            p.rect_stroke(r, 3.0, stroke, egui::StrokeKind::Middle);
+            let panel = Rect::from_min_max(pos2(r.right() - r.width() * 0.36, r.top()), r.max);
+            p.rect_filled(panel, 2.0, color);
         }
         Icon::Pin => {
             // a pushpin seen from the side, leaning 45° to the right: a round head on top,

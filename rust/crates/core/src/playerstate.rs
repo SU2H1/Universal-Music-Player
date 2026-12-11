@@ -261,6 +261,12 @@ pub struct PlayerState {
     /// "cd_offsets", written only once used
     pub rip_folder: String,
     pub cd_offsets: Vec<(String, i32)>,
+    /// 2.28 (the user's ask of 2026-12-10, "label songs as audio books"): path -> true for a
+    /// song labelled as an audiobook, false for one taken out of the audiobooks although its
+    /// genre or file type makes it one (`rail::is_audiobook()`); only such choices are kept.
+    /// "audiobooks" in player.json ({path: true|false}), written only when there is one,
+    /// kept for the computer (every profile)
+    pub audiobooks: std::collections::BTreeMap<String, bool>,
 }
 
 /// A song's own equalizer as kept in "song_eq" (2.6, 1e): "off", "builtin:<name>" of a
@@ -326,6 +332,7 @@ impl Default for PlayerState {
             convert_folder: String::new(),
             rip_folder: String::new(),
             cd_offsets: vec![],
+            audiobooks: Default::default(),
         }
     }
 }
@@ -347,6 +354,30 @@ impl PlayerState {
         }
         self.liked.sort();
         self.liked.dedup();
+    }
+
+    /// 2.28: whether the song is an audiobook: the user's choice (Add to Audiobooks, Remove
+    /// from Audiobooks), else `natural` (its genre or file type, `rail::is_audiobook()`).
+    pub fn is_audiobook(&self, path: &str, natural: bool) -> bool {
+        self.audiobooks.get(path).copied().unwrap_or(natural)
+    }
+
+    /// 2.28: make the song an audiobook or not; only a choice that differs from `natural` is
+    /// kept.  True when anything changed.
+    pub fn set_audiobook(&mut self, path: &str, on: bool, natural: bool) -> bool {
+        if path.is_empty() {
+            return false;
+        }
+        let before = self.audiobooks.get(path).copied();
+        let after = (on != natural).then_some(on);
+        if before == after {
+            return false;
+        }
+        match after {
+            Some(v) => self.audiobooks.insert(path.to_string(), v),
+            None => self.audiobooks.remove(path),
+        };
+        true
     }
 
     pub fn set_disliked(&mut self, path: &str, disliked: bool) {
@@ -387,6 +418,9 @@ impl PlayerState {
         }
         if self.song_moods.remove(path).is_some() {
             changed = true;
+        }
+        if self.audiobooks.remove(path).is_some() {
+            changed = true; // 2.28
         }
         if self.last_path == path {
             self.last_path.clear();
@@ -435,6 +469,11 @@ impl PlayerState {
         }
         if let Some(color) = self.labels.remove(&("song".to_string(), old.to_string())) {
             self.labels.insert(("song".to_string(), new.to_string()), color);
+            changed = true;
+        }
+        // 2.28: the choice of audiobook or not follows the song
+        if let Some(v) = self.audiobooks.remove(old) {
+            self.audiobooks.insert(new.to_string(), v);
             changed = true;
         }
         // 2.10: a pinned song stays pinned, at its place among the pins
@@ -1016,6 +1055,10 @@ impl PlayerState {
             .put_if("cd_offsets", !self.cd_offsets.is_empty(), || {
                 Value::Object(self.cd_offsets.iter().map(|(k, v)| (k.clone(), Value::Int(*v as i64))).collect())
             })
+            // 2.28: only once a song was labelled
+            .put_if("audiobooks", !self.audiobooks.is_empty(), || {
+                Value::Object(self.audiobooks.iter().map(|(k, v)| (k.clone(), Value::Bool(*v))).collect())
+            })
             .put("dsp", self.dsp.to_json())
             .put("layout", self.layout.cleaned().to_json())
             .put("last_page", crate::layout::clean_last(Some(&Value::Str(self.last_page.clone()))))
@@ -1247,6 +1290,13 @@ impl PlayerState {
                 if let Some(n) = n.filter(|_| !k.trim().is_empty() && st.cd_offsets.len() < 50) {
                     st.cd_offsets.retain(|(x, _)| x != k);
                     st.cd_offsets.push((k.clone(), n as i32));
+                }
+            }
+        }
+        if let Some(Value::Object(books)) = data.get("audiobooks") {
+            for (k, v) in books {
+                if let (false, Value::Bool(b)) = (k.is_empty(), v) {
+                    st.audiobooks.insert(k.clone(), *b);
                 }
             }
         }
