@@ -1,0 +1,241 @@
+//! Issue #13 item 9 (the Android version's touch layout; the test, Rust app only), headlessly in
+//! a window of a phone held upright (412 x 915 points, as most Android phones):
+//!
+//! * no sidebar and no playback bar, but the bar at the top (Back, the page's name, Search), the
+//!   small player and the four buttons at the foot;
+//! * Library and For You open their pages; More shows the whole sidebar (every page, Settings,
+//!   Quality Check), and a page chosen there closes it;
+//! * Search opens the search page with its box, which finds a song;
+//! * the small player shows the song playing, pauses it and opens the full-screen player;
+//! * Android's back gesture (Key::BrowserBack) goes back;
+//! * what the pages draw stays inside the phone's width;
+//! * a desktop-sized window keeps the theme's own layout.
+
+use egui::{pos2, vec2, Event, Key, PointerButton, Pos2, Rect};
+use realhires::settings::Settings;
+use realhires::{i18n, musiclib, playerstate};
+use std::process::Command;
+use std::time::{Duration, Instant};
+
+use crate::player::{Page, Player};
+
+const W: f32 = 412.0;
+const H: f32 = 915.0;
+
+fn song(dir: &std::path::Path, n: usize, title: &str) -> String {
+    std::fs::create_dir_all(dir).unwrap();
+    let out = dir.join(format!("{n:02}.flac")).to_string_lossy().into_owned();
+    let src = format!("sine=frequency={}:sample_rate=8000:duration=3", 300 + 40 * n);
+    let meta = [format!("title={title}"), "artist=Band".to_string(), "album=Album".to_string(), format!("track={}", n + 1)];
+    let mut args: Vec<&str> = vec!["-v", "error", "-y", "-f", "lavfi", "-i", &src];
+    for m in &meta {
+        args.extend(["-metadata", m.as_str()]);
+    }
+    args.push(&out);
+    assert!(Command::new(realhires::probe::tool("ffmpeg")).args(&args).status().unwrap().success());
+    realhires::paths::abspath(&out)
+}
+
+fn isolate(tmp: &std::path::Path) {
+    let _ = std::fs::remove_dir_all(tmp);
+    std::env::set_var("REALHIRES_NO_ANIMATION", "1");
+    std::env::set_var("REALHIRES_RESULTS", tmp.join("results.sqlite"));
+    std::env::set_var("REALHIRES_SETTINGS", tmp.join("settings.json"));
+    std::env::set_var(musiclib::LIBRARY_ENV, tmp.join("library.sqlite"));
+    std::env::set_var(playerstate::PLAYER_ENV, tmp.join("player.json"));
+    std::env::set_var(crate::audio::BACKEND_ENV, "null");
+    std::env::set_var(realhires::themes::THEMES_ENV, tmp.join("themes.json"));
+    std::env::set_var(realhires::smarttabs::TABS_ENV, tmp.join("tabs"));
+    std::env::set_var(realhires::covers::COVERS_ENV, tmp.join("covers"));
+    std::env::set_var(realhires::trash::TRASH_ENV, tmp.join("trash"));
+    std::env::set_var(realhires::recap::RECAPS_ENV, tmp.join("recaps.json"));
+    std::env::set_var(realhires::applog::LOGS_ENV, tmp.join("logs"));
+}
+
+type Texts = Vec<(String, Rect)>;
+
+fn run_sized(ctx: &egui::Context, p: &mut Player, size: egui::Vec2, events: Vec<Event>) -> Texts {
+    fn walk(shape: &egui::Shape, out: &mut Texts) {
+        match shape {
+            egui::Shape::Text(t) => out.push((t.galley.text().to_string(), t.visual_bounding_rect())),
+            egui::Shape::Vec(v) => v.iter().for_each(|s| walk(s, out)),
+            _ => {}
+        }
+    }
+    let raw = egui::RawInput { screen_rect: Some(Rect::from_min_size(pos2(0.0, 0.0), size)), events, ..Default::default() };
+    let out = ctx.run_ui(raw, |ui| p.ui(ui));
+    let mut v = vec![];
+    out.shapes.iter().for_each(|s| walk(&s.shape, &mut v));
+    out.drop_without_applying_deltas();
+    v
+}
+
+fn run(ctx: &egui::Context, p: &mut Player, events: Vec<Event>) -> Texts {
+    run_sized(ctx, p, vec2(W, H), events)
+}
+
+fn run_until(ctx: &egui::Context, p: &mut Player, what: &str, done: impl Fn(&Player) -> bool) {
+    let t0 = Instant::now();
+    while !done(p) {
+        assert!(t0.elapsed() < Duration::from_secs(120), "timed out waiting for {what}");
+        run(ctx, p, vec![]);
+        std::thread::sleep(Duration::from_millis(15));
+    }
+}
+
+fn settle(ctx: &egui::Context, p: &mut Player) -> Texts {
+    for _ in 0..4 {
+        run(ctx, p, vec![]);
+    }
+    run(ctx, p, vec![])
+}
+
+/// A tap: the finger comes down and goes up where it touched, then leaves the screen.
+fn tap(ctx: &egui::Context, p: &mut Player, at: Pos2) {
+    run(ctx, p, vec![Event::PointerMoved(at)]);
+    for pressed in [true, false] {
+        run(ctx, p, vec![Event::PointerButton { pos: at, button: PointerButton::Primary, pressed, modifiers: Default::default() }]);
+    }
+    run(ctx, p, vec![Event::PointerGone]);
+    settle(ctx, p);
+}
+
+fn hit(p: &Player, key: &str) -> Pos2 {
+    p.phone.hit(key).unwrap_or_else(|| panic!("{key} was not drawn: {:?}", p.phone.hits)).center()
+}
+
+fn shows(t: &Texts, s: &str) -> bool {
+    t.iter().any(|(x, _)| x == s)
+}
+
+fn text_at(t: &Texts, s: &str) -> Pos2 {
+    t.iter().rev().find(|(x, _)| x == s).unwrap_or_else(|| panic!("{s:?} is not shown: {:?}", t.iter().map(|x| &x.0).collect::<Vec<_>>())).1.center()
+}
+
+/// Texts that run past the phone's right edge.
+fn too_wide(t: &Texts) -> Vec<String> {
+    t.iter().filter(|(s, r)| !s.trim().is_empty() && r.right() > W + 1.0).map(|(s, r)| format!("{s:?} to x {}", r.right().round())).collect()
+}
+
+#[test]
+fn the_phone_layout_9() {
+    let _env = crate::TEST_ENV.lock().unwrap_or_else(|e| e.into_inner());
+    i18n::set_thread_language("English");
+    let tmp = std::env::temp_dir().join(format!("rhr-phone9-{}", std::process::id()));
+    isolate(&tmp);
+    let music = tmp.join("music");
+    let songs: Vec<String> = ["Alpha", "Bravo", "Charlie"].iter().enumerate().map(|(i, t)| song(&music, i, t)).collect();
+    let mut cfg = Settings::default();
+    cfg.library_folders = vec![music.to_string_lossy().into_owned()];
+    cfg.analyse_moods = false;
+    cfg.monthly_mix = false;
+    realhires::settings::save(&cfg, None).unwrap();
+    let ctx = egui::Context::default();
+    let mut p = Player::new(&ctx, cfg, vec![]);
+    run_until(&ctx, &mut p, "the library index", |p| p.lib.tracks.len() == 3 && !p.library_updating());
+
+    // ---- the phone layout: no sidebar, no playback bar; the bars of the phone layout
+    let t = settle(&ctx, &mut p);
+    assert!(p.layout_ui.sidebar_rect.is_none(), "no sidebar on a phone");
+    for key in ["back", "search", "mini", "for_you", "library", "search_tab", "more"] {
+        hit(&p, key);
+    }
+    assert!(shows(&t, "Nothing playing") && shows(&t, "For You") && shows(&t, "More"), "{:?}", t);
+    assert!(hit(&p, "more").y > H - 70.0 && hit(&p, "mini").y > H - 140.0, "the buttons are at the foot");
+
+    // ---- Library, and what it draws fits the phone
+    let at = hit(&p, "library");
+    tap(&ctx, &mut p, at);
+    assert_eq!(p.page, Page::Library);
+    let t = settle(&ctx, &mut p);
+    assert!(shows(&t, "Albums"), "{:?}", t);
+    assert!(too_wide(&t).is_empty(), "Library runs past the phone's edge: {:?}", too_wide(&t));
+
+    // ---- More: the whole sidebar; a page chosen there closes it
+    let at = hit(&p, "more");
+    tap(&ctx, &mut p, at);
+    assert!(p.phone.more);
+    let t = settle(&ctx, &mut p);
+    assert!(shows(&t, "Settings") && shows(&t, "Quality Check"), "More reaches every page: {:?}", t);
+    let at = text_at(&t, "Albums");
+    tap(&ctx, &mut p, at);
+    assert!(!p.phone.more);
+    assert_eq!(p.page, Page::Albums);
+    let t = settle(&ctx, &mut p);
+    assert!(too_wide(&t).is_empty(), "Albums runs past the phone's edge: {:?}", too_wide(&t));
+
+    // ---- Android's back gesture goes back to Library
+    for pressed in [true, false] {
+        run(&ctx, &mut p, vec![Event::Key { key: Key::BrowserBack, physical_key: None, pressed, repeat: false, modifiers: Default::default() }]);
+    }
+    settle(&ctx, &mut p);
+    assert_eq!(p.page, Page::Library);
+
+    // ---- Search: the page with its box, which takes the keyboard and finds a song
+    let at = hit(&p, "search_tab");
+    tap(&ctx, &mut p, at);
+    assert_eq!(p.page, Page::Search);
+    settle(&ctx, &mut p);
+    assert!(ctx.memory(|m| m.has_focus(egui::Id::new("player-search"))), "the search box takes the keyboard");
+    run(&ctx, &mut p, vec![Event::Text("Bravo".into())]);
+    std::thread::sleep(Duration::from_millis(250));
+    let t = settle(&ctx, &mut p);
+    assert_eq!(p.search_query, "Bravo");
+    assert!(t.iter().filter(|(s, _)| s == "Bravo").count() >= 2, "the box and the found song: {:?}", t);
+    assert!(too_wide(&t).is_empty(), "Search runs past the phone's edge: {:?}", too_wide(&t));
+
+    // ---- a phone's list of songs: a row per song; ⋮ opens its menu, a tap plays it
+    let at = hit(&p, "library");
+    tap(&ctx, &mut p, at);
+    p.go(Page::AllSongs);
+    settle(&ctx, &mut p);
+    assert_eq!(p.phone.rows.len(), 3, "a row per song");
+    assert!(p.phone.rows.iter().all(|(_, r, _)| r.height() >= 60.0 && r.width() > W - 40.0), "rows a finger can hit");
+    let more = p.phone.rows[0].2.center();
+    tap(&ctx, &mut p, more);
+    let t = settle(&ctx, &mut p);
+    assert!(shows(&t, "Play Next") && shows(&t, "Properties…"), "⋮ opens the song's menu: {:?}", t);
+    assert!(p.now.is_none(), "⋮ does not play");
+    for pressed in [true, false] {
+        run(&ctx, &mut p, vec![Event::Key { key: Key::Escape, physical_key: None, pressed, repeat: false, modifiers: Default::default() }]);
+    }
+    settle(&ctx, &mut p);
+    let (first, row, _) = p.phone.rows[1].clone();
+    tap(&ctx, &mut p, row.center());
+    assert_eq!(p.now.as_ref().map(|n| n.path.clone()), Some(first), "a tap plays the song");
+    p.toggle_play();
+    settle(&ctx, &mut p);
+
+    // ---- the small player: the song, Pause, and the full-screen player
+    p.play_list(songs.clone(), None, "Songs");
+    let t = settle(&ctx, &mut p);
+    assert!(shows(&t, "Alpha") && shows(&t, "Band"), "{:?}", t);
+    assert!(p.is_playing());
+    let at = hit(&p, "mini_play");
+    tap(&ctx, &mut p, at);
+    assert!(!p.is_playing(), "Pause in the small player");
+    let at = hit(&p, "mini");
+    tap(&ctx, &mut p, at);
+    assert!(p.full_screen.is_some(), "a tap on the song opens the full-screen player");
+    let t = settle(&ctx, &mut p);
+    assert!(too_wide(&t).is_empty(), "the full-screen player runs past the phone's edge: {:?}", too_wide(&t));
+    // the phone's full-screen player: every control of the playback bar, one part under the other
+    let fs = p.full_screen.as_ref().unwrap().hits.clone();
+    for b in ["exit", "lyrics", "up_next", "info", "equalizer", "like", "more"] {
+        let r = fs.button(b).unwrap_or_else(|| panic!("{b} is not in the phone's full-screen player: {:?}", fs.buttons));
+        assert!(r.left() >= 0.0 && r.right() <= W, "{b} at {r:?}");
+    }
+    let (cover, title, seek, transport) = (fs.cover.unwrap(), fs.title.unwrap(), fs.seek.unwrap(), fs.transport.unwrap());
+    assert!(cover.bottom() < title.top() && title.bottom() < seek.top() && seek.bottom() < transport.top(), "{fs:?}");
+    tap(&ctx, &mut p, fs.button("up_next").unwrap().center());
+    assert!(p.full_screen.as_ref().unwrap().hits.up_next_panel.is_some(), "Up Next takes the cover's place");
+    tap(&ctx, &mut p, fs.button("exit").unwrap().center());
+    assert!(p.full_screen.is_none(), "⌄ leaves the full-screen player");
+
+    // ---- a desktop-sized window keeps the theme's layout
+    for _ in 0..4 {
+        run_sized(&ctx, &mut p, vec2(1024.0, 768.0), vec![]);
+    }
+    assert!(p.layout_ui.sidebar_rect.is_some(), "the sidebar is back in a wide window");
+    let _ = std::fs::remove_dir_all(&tmp);
+}
