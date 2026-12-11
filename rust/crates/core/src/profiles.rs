@@ -555,6 +555,7 @@ pub fn copy_shared(from: &PlayerState, to: &mut PlayerState) {
     to.rip_folder = from.rip_folder.clone();
     to.cd_offsets = from.cd_offsets.clone();
     to.audiobooks = from.audiobooks.clone(); // 2.28: a song is an audiobook for everyone
+    to.video_urls = from.video_urls.clone(); // 2.30: and its music video's address
 }
 
 /// The player state of the profile in use, with the computer's shared parts.

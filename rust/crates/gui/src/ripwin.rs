@@ -16,7 +16,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::sync::Arc;
 
-use egui::{vec2, Align2, RichText, Ui};
+use egui::{vec2, Align, Align2, Layout, RichText, Ui};
 use realhires::cdrip::{self, ArCheck, ArEntry, DiscInfo, DiscRelease, Drive, Ripped, Toc};
 use realhires::convert::Encoder;
 use realhires::i18n::{tr_name, tr_text};
@@ -122,6 +122,12 @@ pub struct RipWin {
     pub read_rect: egui::Rect,
     pub rip_rect: egui::Rect,
     pub stop_rect: egui::Rect,
+    /// 2.30 (issue #13 1bk): Minimize put the window away; the rip goes on, and a row at the
+    /// foot of the sidebar (`jobs.rs`) shows how far it is and opens the window again
+    pub minimized: bool,
+    pub minimize_rect: egui::Rect,
+    /// where the tracks' title fields were drawn last (the tests check their width)
+    pub title_rects: Vec<egui::Rect>,
     /// the height of what is under the tracks, as last drawn (the tracks get the rest, so
     /// the window keeps its size from frame to frame)
     below: f32,
@@ -185,6 +191,9 @@ impl RipWin {
             read_rect: egui::Rect::NOTHING,
             rip_rect: egui::Rect::NOTHING,
             stop_rect: egui::Rect::NOTHING,
+            minimized: false,
+            minimize_rect: egui::Rect::NOTHING,
+            title_rects: vec![],
             below: 0.0,
         }
     }
@@ -513,72 +522,127 @@ impl RipWin {
         }
     }
 
+    /// The album's fields, two to a row.  2.30 (issue #13 1bj): rows of their own instead of
+    /// a grid, so the fields share the window's width (the grid kept the widths of its first
+    /// frame, and the fields stayed narrow).
     fn fields_ui(&mut self, ui: &mut Ui) {
-        egui::Grid::new("rip-fields").num_columns(4).spacing([8.0, 4.0]).show(ui, |ui| {
-            ui.label(tr!("Album:"));
-            ui.add(egui::TextEdit::singleline(&mut self.info.album).desired_width(260.0));
-            ui.label(tr!("Album artist:"));
-            ui.add(egui::TextEdit::singleline(&mut self.info.album_artist).desired_width(220.0));
-            ui.end_row();
-            ui.label(tr!("Date:"));
-            ui.add(egui::TextEdit::singleline(&mut self.info.date).desired_width(120.0));
-            ui.label(tr!("Genre:"));
-            ui.add(egui::TextEdit::singleline(&mut self.info.genre).desired_width(220.0));
-            ui.end_row();
-            ui.label(tr!("Disc:"));
-            ui.horizontal(|ui| {
-                ui.add(egui::DragValue::new(&mut self.info.disc).range(1..=99));
-                ui.label(tr!("of"));
-                ui.add(egui::DragValue::new(&mut self.info.discs).range(1..=99));
-            });
-            ui.end_row();
+        let (album, album_artist, date, genre, disc) = (tr!("Album:"), tr!("Album artist:"), tr!("Date:"), tr!("Genre:"), tr!("Disc:"));
+        let label_w = [album, album_artist, date, genre, disc].iter().map(|t| crate::pages::text_width(ui, t, &egui::TextStyle::Body.resolve(ui.style()))).fold(0.0f32, f32::max) + 6.0;
+        let gap = ui.spacing().item_spacing.x;
+        let field_w = ((ui.available_width() - 2.0 * label_w - 4.0 * gap - 12.0) / 2.0).max(120.0);
+        let h = ui.spacing().interact_size.y;
+        let label = |ui: &mut Ui, text: &str| {
+            ui.allocate_ui_with_layout(vec2(label_w, h), Layout::left_to_right(Align::Center), |ui| ui.label(text));
+        };
+        ui.horizontal(|ui| {
+            label(ui, album);
+            ui.add(egui::TextEdit::singleline(&mut self.info.album).desired_width(field_w));
+            ui.add_space(12.0);
+            label(ui, album_artist);
+            ui.add(egui::TextEdit::singleline(&mut self.info.album_artist).desired_width(field_w));
+        });
+        ui.horizontal(|ui| {
+            label(ui, date);
+            ui.add(egui::TextEdit::singleline(&mut self.info.date).desired_width(field_w));
+            ui.add_space(12.0);
+            label(ui, genre);
+            ui.add(egui::TextEdit::singleline(&mut self.info.genre).desired_width(field_w));
+        });
+        ui.horizontal(|ui| {
+            label(ui, disc);
+            ui.add(egui::DragValue::new(&mut self.info.disc).range(1..=99));
+            ui.label(tr!("of"));
+            ui.add(egui::DragValue::new(&mut self.info.discs).range(1..=99));
         });
         self.info.discs = self.info.discs.max(self.info.disc);
     }
 
+    /// The tracks: a row each with its tick, number, title, artist, length and status.  2.30
+    /// (issue #13 1bj): the columns are worked out from the list's width (a grid kept the
+    /// widths of its first frame: the titles were cut to two characters while the right of
+    /// the window stayed empty).
     fn table(&mut self, ui: &mut Ui, pal: &Palette, height: f32) {
         let Some(toc) = self.toc.clone() else { return };
         let audio = toc.audio_indexes();
+        let mut rects = vec![];
         egui::ScrollArea::vertical().auto_shrink([false, false]).max_height(height).id_salt("rip-rows").show(ui, |ui| {
+            let gap = 8.0;
             let w = ui.available_width();
-            let title_w = (w * 0.34).max(140.0);
-            let artist_w = (w * 0.2).max(100.0);
-            egui::Grid::new("rip-table").num_columns(6).striped(true).spacing([8.0, 3.0]).show(ui, |ui| {
-                ui.label("");
-                ui.label(RichText::new("#").color(pal.secondary));
-                ui.label(RichText::new(tr!("Title")).color(pal.secondary));
-                ui.label(RichText::new(tr!("Artist")).color(pal.secondary));
-                ui.label(RichText::new(tr!("Length")).color(pal.secondary));
-                ui.label(RichText::new(tr!("Status")).color(pal.secondary));
-                ui.end_row();
-                for k in 0..self.on.len() {
-                    ui.checkbox(&mut self.on[k], "");
-                    ui.label(format!("{}", k + 1));
-                    if let Some((title, artist)) = self.info.tracks.get_mut(k) {
-                        ui.add(egui::TextEdit::singleline(title).desired_width(title_w));
-                        ui.add(egui::TextEdit::singleline(artist).desired_width(artist_w).hint_text(tr!("Album artist")));
-                    }
-                    ui.label(length_text(audio.get(k).map_or(0.0, |i| toc.seconds(*i))));
-                    let (cell, full) = self.status_cell(k);
-                    let failed = matches!(self.status.get(k), Some(RowStatus::Failed(_)))
-                        || matches!(self.status.get(k), Some(RowStatus::Ripped(r)) if matches!(r.check, ArCheck::NotAccurate { .. }));
-                    let color = if failed { crate::style::error_color(pal) } else { pal.secondary };
-                    let g = elided(ui, &cell, look::text(12.5), color, (w * 0.22).max(120.0));
-                    let r = ui.add(egui::Label::new(g).sense(egui::Sense::click()));
-                    let r = if full.is_empty() { r } else { r.on_hover_text(full) };
-                    if r.clicked() {
-                        self.selected = Some(k);
-                    }
-                    ui.end_row();
+            let (check_w, num_w, len_w) = (24.0, 26.0, 52.0);
+            let status_w = (w * 0.22).clamp(120.0, 260.0);
+            let rest = (w - check_w - num_w - len_w - status_w - 5.0 * gap).max(200.0);
+            let title_w = rest * 0.6;
+            let artist_w = rest - title_w;
+            let widths = [check_w, num_w, title_w, artist_w, len_w, status_w];
+            let h = ui.spacing().interact_size.y + 4.0;
+            let cells = |ui: &mut Ui, zebra: bool, add: &mut dyn FnMut(usize, &mut Ui)| {
+                let (rect, _) = ui.allocate_exact_size(vec2(w, h), egui::Sense::hover());
+                if zebra {
+                    ui.painter().rect_filled(rect, egui::CornerRadius::same(4), pal.zebra);
                 }
+                let mut x = rect.left();
+                for (i, cw) in widths.iter().enumerate() {
+                    let r = egui::Rect::from_min_size(egui::pos2(x, rect.top()), vec2(*cw, h));
+                    ui.scope_builder(egui::UiBuilder::new().max_rect(r).layout(Layout::left_to_right(Align::Center)), |ui| add(i, ui));
+                    x += cw + gap;
+                }
+            };
+            cells(ui, false, &mut |i, ui| {
+                let head = ["", "#", tr!("Title"), tr!("Artist"), tr!("Length"), tr!("Status")][i];
+                ui.label(RichText::new(head).color(pal.secondary));
             });
+            for k in 0..self.on.len() {
+                let (cell, full) = self.status_cell(k);
+                let failed = matches!(self.status.get(k), Some(RowStatus::Failed(_)))
+                    || matches!(self.status.get(k), Some(RowStatus::Ripped(r)) if matches!(r.check, ArCheck::NotAccurate { .. }));
+                let color = if failed { crate::style::error_color(pal) } else { pal.secondary };
+                let length = length_text(audio.get(k).map_or(0.0, |i| toc.seconds(*i)));
+                let mut clicked = false;
+                let mut title_rect = None;
+                let (on, tracks) = (&mut self.on, &mut self.info.tracks);
+                cells(ui, k % 2 == 1, &mut |i, ui| match i {
+                    0 => {
+                        ui.checkbox(&mut on[k], "");
+                    }
+                    1 => {
+                        ui.label(format!("{}", k + 1));
+                    }
+                    2 => {
+                        if let Some((title, _)) = tracks.get_mut(k) {
+                            title_rect = Some(ui.add(egui::TextEdit::singleline(title).desired_width(title_w - 4.0)).rect);
+                        }
+                    }
+                    3 => {
+                        if let Some((_, artist)) = tracks.get_mut(k) {
+                            ui.add(egui::TextEdit::singleline(artist).desired_width(artist_w - 4.0).hint_text(tr!("Album artist")));
+                        }
+                    }
+                    4 => {
+                        ui.label(&length);
+                    }
+                    _ => {
+                        let g = elided(ui, &cell, look::text(12.5), color, status_w);
+                        let r = ui.add(egui::Label::new(g).sense(egui::Sense::click()));
+                        let r = if full.is_empty() { r } else { r.on_hover_text(&full) };
+                        clicked |= r.clicked();
+                    }
+                });
+                if clicked {
+                    self.selected = Some(k);
+                }
+                rects.extend(title_rect);
+            }
         });
+        self.title_rects = rects;
     }
 
     /// Draw the window; `keys`: whether Esc belongs to it.  Returns (keep it open, a rip has
     /// just finished, player.json must be saved).
     pub fn show(&mut self, ctx: &egui::Context, pal: &Palette, state: &mut PlayerState, mb_server: &str, keys: bool) -> (bool, bool, bool) {
         let finished = self.poll();
+        if self.minimized {
+            return (true, finished, false); // 2.30 (1bk): only the row at the foot of the sidebar
+        }
         let ripping = self.busy();
         let list = crate::convertwin::encoders(state);
         if !list.iter().any(|e| e.name == self.format) {
@@ -728,6 +792,13 @@ impl RipWin {
                     if r.clicked() || (keys && !ripping && ui.input(|i| i.key_pressed(egui::Key::Escape))) {
                         close = true;
                     }
+                    // 2.30 (issue #13 1bk): out of the way while it rips; the sidebar's row brings it back
+                    let r = pill_button(ui, pal, None, tr!("Minimize"), false, true)
+                        .on_hover_text(tr!("Put this window away; the rip goes on, and the row at the bottom of the sidebar opens it again."));
+                    self.minimize_rect = r.rect;
+                    if r.clicked() {
+                        self.minimized = true;
+                    }
                     if ripping {
                         let r = pill_button(ui, pal, None, tr!("Stop"), true, !self.stop.load(Ordering::Relaxed));
                         self.stop_rect = r.rect;
@@ -860,6 +931,7 @@ impl Player {
 /// Draw the Rip Audio CD window, if open; true when it was (Esc then belonged to it).
 pub fn rip_window(p: &mut Player, ctx: &egui::Context, pal: &Palette, keys: bool) -> bool {
     let Some(mut w) = p.rip_win.take() else { return false };
+    let shown = !w.minimized;
     let server = p.scanner.cfg.musicbrainz_server.clone();
     let (keep, finished, save) = w.show(ctx, pal, &mut p.state, &server, keys);
     if save {
@@ -872,5 +944,30 @@ pub fn rip_window(p: &mut Player, ctx: &egui::Context, pal: &Palette, keys: bool
     if keep {
         p.rip_win = Some(w);
     }
-    true
+    shown
+}
+
+impl RipWin {
+    /// 2.30 (issue #13 1bk): the row of a minimized window at the foot of the sidebar: what it
+    /// does, and how far the rip is (None when it does not rip).
+    pub fn job_row(&self) -> Option<(String, Option<f32>)> {
+        if !self.minimized {
+            return None;
+        }
+        let text = tr!("Rip Audio CD: {status}", status = self.status_line()).to_string();
+        if !self.busy() {
+            return Some((text, None));
+        }
+        let ticked = self.on.iter().filter(|o| **o).count().max(1) as f32;
+        let done: f32 = self
+            .status
+            .iter()
+            .map(|s| match s {
+                RowStatus::Ripped(_) | RowStatus::Failed(_) => 1.0,
+                RowStatus::Ripping(p) => *p,
+                _ => 0.0,
+            })
+            .sum();
+        Some((text, Some((done / ticked).clamp(0.0, 1.0))))
+    }
 }

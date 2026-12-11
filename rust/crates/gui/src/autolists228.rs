@@ -161,6 +161,14 @@ fn autolists_228_audiobooks_and_the_instrumental_playlist() {
     let t = settle(&ctx, &mut p);
     assert_eq!(titles(&p), ["Story Hour"]);
     assert!(t.iter().any(|(s, _)| s == "Audiobooks"), "the page's title");
+    // 2.30 (issue #13 1bm): as covers of their albums, as the Albums page shows them, not as a
+    // list of songs
+    let side = p.layout_ui.sidebar_rect.expect("the sidebar");
+    assert!(t.iter().any(|(s, r)| s == "Album" && r.left() >= side.right()), "the album's cover: {t:?}");
+    assert!(!t.iter().any(|(s, _)| s == "Story Hour"), "no list of songs");
+    click(&ctx, &mut p, row(side, &t, "Album"));
+    settle(&ctx, &mut p);
+    assert!(matches!(p.page, Page::Album(_)), "a click opens the album: {:?}", p.page);
 
     // ---- two chosen songs added to the audiobooks
     p.go(Page::AllSongs);
@@ -171,13 +179,17 @@ fn autolists_228_audiobooks_and_the_instrumental_playlist() {
     assert_eq!(titles(&p), ["Alpha", "Bravo", "Story Hour"]);
     let saved = playerstate::load(None);
     assert_eq!(saved.audiobooks.get(&files[0]), Some(&true), "kept in player.json");
-    // the spoken one taken out of the audiobooks: back on All Songs
+    // the spoken one taken out of the audiobooks (from its album's page): back on All Songs
     p.selected_songs.clear();
+    let key = p.lib.album_of(&files[3]).unwrap().key.clone();
+    p.go(Page::Album(key));
     let t = settle(&ctx, &mut p);
     let side = p.layout_ui.sidebar_rect.expect("the sidebar");
     click_mod(&ctx, &mut p, row(side, &t, "Story Hour"), PointerButton::Secondary, egui::Modifiers::NONE);
     let m = settle(&ctx, &mut p);
     click(&ctx, &mut p, text_at(&m, "Remove from Audiobooks"));
+    p.go(Page::Audiobooks);
+    settle(&ctx, &mut p);
     assert_eq!(titles(&p), ["Alpha", "Bravo"]);
     p.go(Page::AllSongs);
     settle(&ctx, &mut p);

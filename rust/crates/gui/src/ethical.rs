@@ -74,15 +74,17 @@ impl Player {
             self.search_due = Some(std::time::Instant::now() + std::time::Duration::from_millis(200));
         }
         ui.add_space(6.0);
-        let height = ui.available_height() - 96.0;
+        // 2.30 (issue #13 1br): the room the foot took, so the list ends where it begins
+        let height = ui.available_height() - crate::player::sidebar_foot_room(ui, "ethical");
         let shown = egui::ScrollArea::vertical().id_salt("sidebar").max_height(height.max(100.0)).auto_shrink([false, true]).show(ui, |ui| {
             self.ethical_entries_ui(ui, pal);
         });
         self.ethical.list = Some(shown.inner_rect);
-        ui.with_layout(Layout::bottom_up(Align::Min), |ui| {
+        let foot = ui.with_layout(Layout::bottom_up(Align::Min), |ui| {
             self.jobs_area(ui, pal);
             self.sidebar_foot_ui(ui, pal);
         });
+        crate::player::remember_sidebar_foot(ui, "ethical", foot.response.rect.height());
     }
 
     /// The sections and their entries.

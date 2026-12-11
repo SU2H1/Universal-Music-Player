@@ -620,6 +620,16 @@ impl Player {
         true
     }
 
+    /// 2.30 (issue #13 1bs): the loudness the library keeps, read again (another computer's
+    /// was taken in), so the songs it measured play at their gain at once.
+    pub fn reload_loudness(&mut self) {
+        if let Ok(store) = LoudnessStore::open(None) {
+            let mut book = self.audio.book.lock().unwrap();
+            book.songs = store.all();
+            book.cache.clear();
+        }
+    }
+
     pub fn stop_loudness(&mut self) {
         self.audio.stop.store(true, Ordering::Relaxed);
     }

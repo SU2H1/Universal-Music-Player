@@ -445,8 +445,16 @@ impl Player {
             self.play_on.searched = true;
             self.play_on.rx = None;
         }
-        if self.engine.remote().and_then(|r| r.gone()).is_some() {
-            // its OutputError has told the user; the songs play here again
+        if let Some(gone) = self.engine.remote().and_then(|r| r.gone()) {
+            // its OutputError has told the user; the songs play here again.  2.30: a player
+            // given up after this frame took the engine's events still holds its OutputError,
+            // which would go with it unread: it is shown here (a macOS CI run saw no sentence)
+            let unread = self.engine.remote().map(|r| r.take_events()).unwrap_or_default();
+            if unread.iter().any(|e| matches!(e, Event::OutputError(_))) {
+                self.message = Some((gone, None));
+                self.message_entry.clear();
+                self.stop_at_end();
+            }
             self.engine.set_remote(None);
         }
     }

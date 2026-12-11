@@ -1,8 +1,20 @@
-## What's new in 2.29.0
+## What's new in 2.30.0
 
-**Control the player from your phone.** A phone or tablet (Android, iPhone or iPad) can now be the player's remote in its own browser, with nothing to install. Turn on **Settings → Network → Let paired computers control this player**, open the address shown there (such as `http://192.168.1.20/`) in the phone's browser, choose **Pair a Computer…** on the player and type the code on the phone. The phone then shows the song playing with its cover, lets you seek, skip, pause and change the volume, shows **Up Next** (tap a song to play it now) and searches the library (play an album or a song, **Play Next** or **Add to Queue**). The phone stays paired until you choose **Forget This Player** on it or **Remove** in the player's Settings → Network. Only devices on your local network are answered, and each phone has its own key.
+**Sleep timer.** The clock after **Repeat** on the playback bar (and in the full-screen player) pauses the music after 15 minutes to 2 hours, after the number of minutes you type, or at the end of the song playing. Its tooltip says when the music stops, and **Turn the sleep timer off** cancels it.
 
-**Fixed.** On a Mac, a job such as measuring loudness could stop for good at one song when the player started another program (for example the next song) at the same moment. The player no longer waits for a program that has already finished.
+**Your own music video for a song.** Right-click the music video button on Now Playing, or choose **Music Video Address…** in a song's menu, and paste the address of the song's video. **Watch Music Video** then opens that address instead of a YouTube search. Leave it empty to search again.
+
+**Your library on another computer.** When a library folder comes from another computer (for example a portable drive moved from Windows to a Mac), its likes, playlists, play history and the rest are now brought in by themselves as soon as the library has been read, keeping this computer's choice where both changed the same thing. Your layout (what **Customize Layout** shows in the sidebar and on the Library page) comes along too, when the other computer still has the default layout. You can turn this off in **Settings → Library → Bring in another computer's data by itself**. The moods and loudness that the other computer analysed are taken in before anything is analysed, so the songs are no longer analysed all over again.
+
+**New songs are checked.** With **Settings → Library → Check new songs automatically** on, songs that the library finds new or changed while the app runs are now checked for fake hi-res and fake lossless too, not only at start-up.
+
+**Audiobooks** are shown as album covers, like the Albums page, with **Play** and **Shuffle** for all of them.
+
+**Quality Check.** After a refresh, the counts in the status line ("2 new files, 1 changed") can be clicked to see which files they are and to select one in the list.
+
+**Ripping a CD.** The Rip Audio CD window uses its whole width for the track names and can be minimized while it rips (the row at the bottom of the sidebar opens it again). A track that AccurateRip has no checksum for now says **Ripped; not in AccurateRip** instead of **Not accurate**, and the log lists each track's checksums and AccurateRip's.
+
+**Fixed.** On a Mac, a short hiccup of the sound output ("A buffer underrun or overrun occurred") no longer stops the song; it is written to the log and the music plays on. The score deductions in Playback info stand level with their reasons, the boxes and arrows of the signal path line up, the search results page scrolls as a whole, and on a Mac the last sidebar items no longer run under the notes at the bottom of the sidebar.
 
 ## Download
 

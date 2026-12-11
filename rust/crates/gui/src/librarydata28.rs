@@ -14,7 +14,7 @@ use std::time::{Duration, Instant};
 use egui::{pos2, vec2, Event, PointerButton, Pos2, Rect};
 use realhires::librarydata as ld;
 use realhires::settings::Settings;
-use realhires::{musiclib, playerstate};
+use realhires::{i18n, musiclib, playerstate};
 
 use crate::player::Player;
 
@@ -117,9 +117,14 @@ fn wait(ctx: &egui::Context, p: &mut Player, what: &str, done: impl Fn(&Player) 
 
 /// A player for the library folder `music`, once the library is read and its data checked.
 fn player(ctx: &egui::Context, music: &Path, songs: usize) -> Player {
+    player_with(ctx, music, songs, |cfg| cfg.library_data_auto = false) // 2.30: this test asks first
+}
+
+fn player_with(ctx: &egui::Context, music: &Path, songs: usize, set: impl Fn(&mut Settings)) -> Player {
     let mut cfg = Settings::default();
     cfg.library_folders = vec![music.to_string_lossy().into_owned()];
     cfg.analyse_moods = false;
+    set(&mut cfg);
     realhires::settings::save(&cfg, None).unwrap();
     let mut p = Player::new(ctx, cfg, vec![]);
     wait(ctx, &mut p, "the library", |p| p.lib.tracks.len() == songs && !p.library_updating());
@@ -285,6 +290,65 @@ fn library_data_28_travels_merges_moves_and_exports() {
     p.import_my_data_from(tmp.join("other.json"));
     wait(&ctx, &mut p, "the second import", |p| !p.libdata.importing());
     assert_eq!(p.libdata.message.as_ref().map(|(m, bad)| (m.as_str(), *bad)), Some((ld::NOT_LIBRARY_DATA, true)));
+    drop(p);
+    let _ = std::fs::remove_dir_all(&tmp);
+}
+
+/// 2.30 (issue #13 1bs, the user's report: moving the portable drive from Windows to a Mac
+/// analysed the moods again and lost the likes and plays): with "Bring in another computer's
+/// data by itself" (on by default) the other computer's likes and plays come in as soon as the
+/// library is read, and the moods it analysed are taken in before the analysis starts, so none
+/// is analysed again.
+#[test]
+fn library_data_comes_in_by_itself_and_moods_are_not_redone_230() {
+    let _env = crate::TEST_ENV.lock().unwrap_or_else(|e| e.into_inner());
+    let tmp = std::env::temp_dir().join(format!("rhr-libdata230-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&tmp);
+    let ctx = egui::Context::default();
+    i18n::set_thread_language("English");
+
+    // ---- computer A: a like, a play, and every song's mood
+    computer(&tmp, "a");
+    let music_a = tmp.join("A").join("Music");
+    let titles = ["One", "Two", "Three"];
+    let a: Vec<String> = titles.iter().enumerate().map(|(i, t)| song(&music_a, i, t)).collect();
+    let mut p = player(&ctx, &music_a, 3);
+    p.state.set_liked(&a[0], true);
+    // (1bn) Network taken out of the sidebar on A
+    p.set_layout(realhires::layout::Layout { sidebar_hidden: vec!["network".into()], ..Default::default() });
+    assert_eq!(p.state.layout.sidebar_hidden, vec!["network".to_string()]);
+    p.save_state();
+    let track = p.lib.track(&a[0]).cloned().unwrap();
+    assert!(p.history.as_ref().unwrap().add_play(&track, 5000.0, 120.0));
+    let mood = realhires::moods::Mood { bpm: 101, energy: -14.0, key: "A".into(), mode: "major".into(), mood: "Happy".into(), seconds: 3.0, ..Default::default() };
+    let store = realhires::moods::MoodStore::open(None).unwrap();
+    for x in &a {
+        let (size, mtime) = realhires::store::stat(x).unwrap();
+        store.put(x, size, mtime, &mood).unwrap();
+    }
+    drop(store);
+    p.libdata_flush();
+    drop(p);
+
+    // ---- computer B, with the moods analysed (the default) and the data brought in by itself
+    computer(&tmp, "b");
+    let music_b = tmp.join("B").join("usb").join("Music");
+    copy_dir(&music_a, &music_b);
+    let b: Vec<String> = titles.iter().enumerate().map(|(i, t)| realhires::paths::abspath(&music_b.join(format!("{:02} {t}.flac", i + 1)).to_string_lossy())).collect();
+    let mut p = player_with(&ctx, &music_b, 3, |cfg| cfg.analyse_moods = true);
+    wait(&ctx, &mut p, "the moods", |p| !p.moods_busy() && !p.libdata.checking());
+    assert!(p.libdata.found.is_empty(), "brought in without asking");
+    assert!(p.state.is_liked(&b[0]), "A's like came along");
+    assert_eq!(p.history.as_ref().unwrap().song_plays(&b[0]).0, 1, "and its play");
+    let said = p.libdata.message.clone().map(|m| m.0).unwrap_or_default();
+    assert!(said.starts_with("Brought in: ") && said.contains("the layout of the sidebar and pages"), "{said:?}");
+    // (1bn) B was on the default layout, so A's came along: no Network in the sidebar
+    assert_eq!(p.state.layout.sidebar_hidden, vec!["network".to_string()], "A's layout came along");
+    let store = realhires::moods::MoodStore::open(None).unwrap();
+    for x in &b {
+        assert_eq!(store.get(x).map(|m| m.bpm), Some(101), "{x}: A's mood, not analysed again");
+        assert_eq!(p.moods.analysed.get(x).map(|m| m.bpm), Some(101), "{x}: and shown at once");
+    }
     drop(p);
     let _ = std::fs::remove_dir_all(&tmp);
 }

@@ -1395,7 +1395,11 @@ mod tests {
     fn new_texts(before: &[(String, Rect)], after: &[(String, Rect)]) -> Vec<String> {
         let mut rest = names(before);
         let mut out = vec![];
-        for (t, _) in after {
+        for (t, r) in after {
+            // the sidebar's last entries come and go with background jobs' lines (2.30)
+            if r.right() <= realhires::layout::SIDEBAR_WIDTH as f32 {
+                continue;
+            }
             match rest.iter().position(|b| b == t) {
                 Some(i) => {
                     rest.remove(i);

@@ -404,8 +404,13 @@ pub enum ArCheck {
     NotAccurate { best: u32 },
 }
 
-/// Compare a track's (v1, v2) with its entries in the database.
+/// Compare a track's (v1, v2) with its entries in the database.  2.30 (issue #13 1bl): a
+/// track the database has no checksum of (none, or only entries no rip agreed with) is not in
+/// AccurateRip, rather than "not accurate".
 pub fn check(sums: (u32, u32), entries: &[ArEntry]) -> ArCheck {
+    if entries.iter().all(|e| e.confidence == 0) && !entries.iter().any(|e| e.crc == sums.0 || e.crc == sums.1) {
+        return ArCheck::NotInDatabase;
+    }
     if let Some(e) = entries.iter().find(|e| e.crc == sums.1) {
         return ArCheck::Accurate { confidence: e.confidence, v2: true };
     }
@@ -413,6 +418,36 @@ pub fn check(sums: (u32, u32), entries: &[ArEntry]) -> ArCheck {
         return ArCheck::Accurate { confidence: e.confidence, v2: false };
     }
     ArCheck::NotAccurate { best: entries.iter().map(|e| e.confidence).max().unwrap_or(0) }
+}
+
+/// 2.30 (issue #13 1bl): the log's line for a track's check: its number, the read offset,
+/// the rip's v1 and v2 checksums, every checksum AccurateRip has for the track with how many
+/// rips agree, and the result.
+pub fn check_log(k: usize, offset: i32, tracks: usize, sums: (u32, u32), entries: Option<&[ArEntry]>, c: &ArCheck) -> String {
+    let edge = match (k == 0, k + 1 == tracks) {
+        (true, true) => " (the only track: its first 2,939 and last 2,940 samples are left out)",
+        (true, false) => " (the first track: its first 2,939 samples are left out)",
+        (false, true) => " (the last track: its last 2,940 samples are left out)",
+        _ => "",
+    };
+    let db = match entries {
+        None => "no checksums of the disc".to_string(),
+        Some([]) => "no checksum of this track".to_string(),
+        Some(list) => list.iter().map(|e| format!("{:08X} ({})", e.crc, e.confidence)).collect::<Vec<_>>().join(", "),
+    };
+    let result = match c {
+        ArCheck::Accurate { confidence, v2 } => format!("accurate, v{} matches ({confidence})", if *v2 { 2 } else { 1 }),
+        ArCheck::NotAccurate { best } => format!("not accurate (the best checksum there has {best} rips)"),
+        ArCheck::NotInDatabase => "not in AccurateRip".to_string(),
+        ArCheck::Unknown(why) if why.is_empty() => "not checked".to_string(),
+        ArCheck::Unknown(why) => format!("not checked: {why}"),
+    };
+    format!(
+        "AccurateRip, track {}{edge}: read offset {offset:+}, rip v1 {:08X} v2 {:08X}; AccurateRip has {db}; {result}.",
+        k + 1,
+        sums.0,
+        sums.1
+    )
 }
 
 /// A sentence for a track's check.
@@ -1006,11 +1041,18 @@ pub fn rip_track(
         })?;
         w.flush().map_err(|e| e.to_string())?;
         drop(w);
+        let entries = match ar {
+            Ok(Some(all)) => all.get(k).map(Vec::as_slice),
+            _ => None,
+        };
         let check = match ar {
-            Ok(Some(all)) => check(stats.sums, all.get(k).map(Vec::as_slice).unwrap_or(&[])),
+            Ok(Some(_)) => check(stats.sums, entries.unwrap_or(&[])),
             Ok(None) => ArCheck::NotInDatabase,
             Err(why) => ArCheck::Unknown(why.clone()),
         };
+        // 2.30 (issue #13 1bl): the checksums compared, so a track that is "not accurate" can
+        // be told apart from a pressing the database lacks or a read offset that is off
+        crate::applog::info("cd", &check_log(k, offset, toc.audio_indexes().len(), stats.sums, entries, &check));
         if stop.load(Ordering::Relaxed) {
             return Err(STOPPED.into());
         }

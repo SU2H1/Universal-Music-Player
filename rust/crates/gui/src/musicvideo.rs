@@ -13,16 +13,46 @@ use realhires::{tagedit, tr};
 use crate::player::{ConfirmAction, Player};
 
 impl Player {
-    /// The YouTube search for the song at `path`; None when the library does not know the
-    /// song or it has no title.
+    /// The address of the song's own music video (2.30, issue #13 item 31: given with a
+    /// right-click on Watch Music Video), else the YouTube search for the song at `path`; None
+    /// when the library does not know the song or it has no title.
     pub fn music_video_url(&self, path: &str) -> Option<String> {
+        if let Some(url) = self.state.video_urls.get(path) {
+            return Some(url.clone());
+        }
         let t = self.lib.track(path)?;
         tagedit::music_video_url(&t.artist, &t.album_artist, &t.title)
     }
 
-    /// Whether Watch Music Video can look for the song (it has a title).
+    /// Whether Watch Music Video can look for the song (it has a title, or an address of its own).
     pub fn can_watch_video(&self, path: &str) -> bool {
-        self.lib.track(path).is_some_and(|t| !tagedit::clean_value(&t.title).is_empty())
+        self.state.video_urls.contains_key(path) || self.lib.track(path).is_some_and(|t| !tagedit::clean_value(&t.title).is_empty())
+    }
+
+    /// 2.30 (issue #13 item 31): Music Video Address… (a right-click on Watch Music Video, or
+    /// the song menus): the address of this song's music video, typed or pasted.
+    pub fn ask_video_url(&mut self, path: &str) {
+        let now = self.state.video_urls.get(path).cloned().unwrap_or_default();
+        let prompt = tr!("The address of this song's music video, which Watch Music Video then opens instead of a YouTube search. Leave it empty to search again.");
+        self.ask_name_with(&tr!("Music Video Address"), prompt, &now, crate::player::NameAction::VideoUrl(path.to_string()), vec![]);
+    }
+
+    /// The address typed for the song at `path` (empty: none, the YouTube search again).
+    pub fn set_video_url(&mut self, path: &str, text: &str) -> Result<(), String> {
+        if text.trim().is_empty() {
+            if self.state.video_urls.remove(path).is_some() {
+                self.save_state();
+            }
+            return Ok(());
+        }
+        let Some(url) = realhires::playerstate::clean_video_url(text) else {
+            return Err(tr!("Type a web address that begins with https:// or http://.").to_string());
+        };
+        if self.state.video_urls.get(path) != Some(&url) {
+            self.state.video_urls.insert(path.to_string(), url);
+            self.save_state();
+        }
+        Ok(())
     }
 
     /// Open the song's YouTube search in the browser; a browser that cannot be opened is
@@ -36,12 +66,17 @@ impl Player {
         }
     }
 
-    /// The song menus' Watch Music Video, greyed out for a song without a title.
+    /// The song menus' Watch Music Video, greyed out for a song without a title, and (2.30)
+    /// Music Video Address….
     pub fn music_video_item(&mut self, ui: &mut Ui, path: &str) {
         let can = self.can_watch_video(path);
         let resp = ui.add_enabled(can, egui::Button::new(tr!("Watch Music Video"))).on_disabled_hover_text(no_title());
         if resp.clicked() {
             self.watch_music_video(path);
+            ui.close();
+        }
+        if ui.button(tr!("Music Video Address…")).clicked() {
+            self.ask_video_url(path);
             ui.close();
         }
     }
@@ -202,7 +237,7 @@ mod tests {
     }
 
     /// Right-click song `title` on All Songs: the menu's texts, with Watch Music Video
-    /// after Go to the album, Mark as Instrumental and Add to Audiobooks, and before Properties….
+    /// after Go to the album, Mark as Instrumental and Add to Audiobooks, and before Music Video Address… and Properties….
     fn song_menu(ctx: &egui::Context, p: &mut Player, title: &str) -> Vec<(String, Rect)> {
         p.go(Page::AllSongs);
         let t = texts(ctx, p);
@@ -211,11 +246,18 @@ mod tests {
         let watch = tr!("Watch Music Video");
         let i = t.iter().rposition(|(s, _)| s == watch).unwrap_or_else(|| panic!("no {watch:?} in {:?}", names(&t)));
         // (2.6, 1e: the lyrics items moved to the Lyrics tab of Properties; Mark as Instrumental stays)
-        // (2.28: Add to Audiobooks after Mark as Instrumental)
-        let around = (t[i - 3].0.as_str(), t[i - 2].0.as_str(), t[i - 1].0.as_str(), t[i + 1].0.as_str());
+        // (2.28: Add to Audiobooks after Mark as Instrumental; 2.30: Music Video Address… after Watch Music Video)
+        let around =
+            (t[i - 3].0.as_str(), t[i - 2].0.as_str(), t[i - 1].0.as_str(), t[i + 1].0.as_str(), t[i + 2].0.as_str());
         assert_eq!(
             around,
-            (tr!("Go to the album"), tr!("Mark as Instrumental"), tr!("Add to Audiobooks"), tr!("Properties…")),
+            (
+                tr!("Go to the album"),
+                tr!("Mark as Instrumental"),
+                tr!("Add to Audiobooks"),
+                tr!("Music Video Address…"),
+                tr!("Properties…")
+            ),
             "{:?}",
             names(&t)
         );
@@ -290,7 +332,7 @@ mod tests {
         assert!(video.top() <= title.center().y && title.center().y <= video.bottom(), "on its line: {title:?} {video:?}");
         assert!(Rect::from_min_size(pos2(0.0, 0.0), vec2(W, H)).contains_rect(video));
         let t = hover(&ctx, &mut p, video.center());
-        assert!(names(&t).contains(&"Watch Music Video"), "the tooltip: {:?}", names(&t));
+        assert!(names(&t).iter().any(|s| s.starts_with("Watch Music Video\n")), "the tooltip: {:?}", names(&t));
         let n = opened();
         click(&ctx, &mut p, video.center());
         assert_eq!(fake::opened()[n..], [yoru_url.clone()]);
@@ -347,6 +389,28 @@ mod tests {
             assert_eq!(p.np_hits.up_next.len(), 4, "the songs stay in Up Next");
         }
 
+        // ---- 2.30 (issue #13 item 31): a right-click on the button gives the song a video
+        // address of its own, which Watch Music Video then opens instead of the search
+        now_playing(&ctx, &mut p, &all, &yoru, NpTab::Lyrics);
+        let (video, _) = p.np_hits.video.unwrap();
+        press(&ctx, &mut p, video.center(), PointerButton::Secondary);
+        run(&ctx, &mut p, vec![]);
+        assert_eq!(p.name_dialog.as_ref().map(|d| d.action.clone()), Some(crate::player::NameAction::VideoUrl(yoru.clone())), "the address is asked for");
+        assert!(p.set_video_url(&yoru, "www.example.com/video").is_err(), "only a web address");
+        p.name_dialog = None;
+        p.set_video_url(&yoru, " https://www.youtube.com/watch?v=yoru123 ").unwrap();
+        assert_eq!(realhires::playerstate::load(None).video_urls.get(&yoru).map(String::as_str), Some("https://www.youtube.com/watch?v=yoru123"), "kept");
+        let n = opened();
+        click(&ctx, &mut p, video.center());
+        assert_eq!(fake::opened()[n..], ["https://www.youtube.com/watch?v=yoru123".to_string()]);
+        // the song menus have Music Video Address… too
+        let t = song_menu(&ctx, &mut p, "The Boxer #2");
+        assert!(names(&t).contains(&"Music Video Address…"), "{:?}", names(&t));
+        escape(&ctx, &mut p);
+        // emptied, the search again
+        p.set_video_url(&yoru, "").unwrap();
+        assert_eq!(p.music_video_url(&yoru), Some(yoru_url.clone()));
+
         // ---- in Japanese
         i18n::set_thread_language("ja");
         assert_eq!(tr!("Watch Music Video"), "ミュージックビデオを見る");
@@ -367,7 +431,7 @@ mod tests {
         let (video, can) = p.np_hits.video.unwrap();
         assert!(can && video.left() >= np_title(&p, &t, "夜行").right() + 4.0);
         let t = hover(&ctx, &mut p, video.center());
-        assert!(names(&t).contains(&"ミュージックビデオを見る"), "{:?}", names(&t));
+        assert!(names(&t).iter().any(|s| s.starts_with("ミュージックビデオを見る\n")), "{:?}", names(&t));
         click(&ctx, &mut p, video.center());
         assert_eq!(fake::opened().last(), Some(&yoru_url));
 

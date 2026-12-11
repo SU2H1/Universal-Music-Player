@@ -52,7 +52,7 @@
     "Bring Them In": "取り込む",
     "Not Now": "今はしない",
     "Keep likes, playlists and history with the library": "お気に入り、プレイリスト、再生履歴をライブラリと一緒に保存する",
-    "Also keep the likes, dislikes, playlists, colour labels and play history of each library folder's songs in a hidden folder .universal-music-player at the top of the library folder, with their Quality Check results, moods and loudness, so they come along when the folder is used on another computer or under another drive letter. Data from another computer is brought in only when you say so. A folder that cannot be written to is only read.": "各ライブラリのフォルダの曲のお気に入り、好きじゃない曲、プレイリスト、カラーラベル、再生履歴を、品質チェックの結果、ムード、ラウドネスとともに、ライブラリのフォルダの一番上にある隠しフォルダ .universal-music-player にも保存します。フォルダを別のコンピュータや別のドライブ文字で使うときにも、それらが一緒に移ります。別のコンピュータのデータは、取り込むと指示したときだけ取り込まれます。書き込めないフォルダからは読み込みだけを行います。",
+    "Also keep the likes, dislikes, playlists, colour labels and play history of each library folder's songs in a hidden folder .universal-music-player at the top of the library folder, with their Quality Check results, moods and loudness, so they come along when the folder is used on another computer or under another drive letter. A folder that cannot be written to is only read.": "各ライブラリのフォルダの曲のお気に入り、好きじゃない曲、プレイリスト、カラーラベル、再生履歴を、品質チェックの結果、ムード、ラウドネスとともに、ライブラリのフォルダの一番上にある隠しフォルダ .universal-music-player にも保存します。フォルダを別のコンピュータや別のドライブ文字で使うときにも、それらが一緒に移ります。書き込めないフォルダからは読み込みだけを行います。",
     "This file is not data of Universal Music Player.": "このファイルはUniversal Music Playerのデータではありません。",
     "This file was written by a newer version of the app; update the app to read it.": "このファイルは新しいバージョンのアプリで書き込まれています。読み込むにはアプリをアップデートしてください。"
   },

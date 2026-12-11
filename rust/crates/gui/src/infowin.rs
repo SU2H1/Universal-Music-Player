@@ -140,31 +140,60 @@ pub fn signal_path(ui: &mut egui::Ui, pal: &Palette, stages: &[Stage]) {
         ui.label(RichText::new(tr!("Stages that change the sound are highlighted.")).small().color(pal.secondary));
     });
     ui.add_space(2.0);
+    // 2.30 (issue #13 1bg): every box as tall as the tallest one (a device name that wraps to
+    // two lines), its text in the middle, so the boxes and the arrows between them line up.
+    // The boxes' own heights are measured in each frame and used in the next one (a frame
+    // whose heights changed is drawn again before it is shown).
+    let key = ui.scope_id().with("signal-path-heights");
+    let (tallest, own, outer): (f32, Vec<f32>, f32) = ui.data(|d| d.get_temp(key)).unwrap_or_default();
+    let mut measured = vec![0.0f32; stages.len()];
+    let mut boxes = 0.0f32;
     ui.horizontal_wrapped(|ui| {
         ui.spacing_mut().item_spacing = vec2(4.0, 6.0);
         for (i, s) in stages.iter().enumerate() {
             if i > 0 {
-                ui.label(RichText::new("→").color(pal.secondary));
+                // the arrow in the middle of a cell as tall as the boxes
+                let h = outer.max(ui.spacing().interact_size.y);
+                ui.allocate_ui_with_layout(vec2(14.0, h), Layout::centered_and_justified(egui::Direction::TopDown), |ui| {
+                    ui.label(RichText::new("→").color(pal.secondary));
+                });
             }
             let (stroke, fill, text) = if s.changes {
                 (pal.accent, pal.accent.gamma_multiply(0.12), pal.text)
             } else {
                 (pal.separator, Color32::TRANSPARENT, pal.secondary)
             };
-            egui::Frame::new()
+            let framed = egui::Frame::new()
                 .fill(fill)
                 .stroke(Stroke::new(1.0, stroke))
                 .corner_radius(CornerRadius::same(6))
                 .inner_margin(egui::Margin::symmetric(7, 3))
                 .show(ui, |ui| {
                     ui.spacing_mut().item_spacing.y = 0.0;
+                    let pad = ((tallest - own.get(i).copied().unwrap_or(tallest)) / 2.0).max(0.0);
                     ui.vertical(|ui| {
-                        ui.label(RichText::new(i18n::tr(s.name)).small().color(if s.changes { pal.accent } else { pal.secondary }));
-                        ui.label(RichText::new(&s.detail).color(text));
+                        ui.add_space(pad);
+                        let inner = ui.vertical(|ui| {
+                            ui.label(RichText::new(i18n::tr(s.name)).small().color(if s.changes { pal.accent } else { pal.secondary }));
+                            ui.label(RichText::new(&s.detail).color(text));
+                        });
+                        measured[i] = inner.response.rect.height();
+                        ui.add_space(pad);
                     });
                 });
+            boxes = boxes.max(framed.response.rect.height());
         }
     });
+    let top = measured.iter().copied().fold(0.0f32, f32::max);
+    let moved = (top - tallest).abs() > 0.5
+        || (boxes - outer).abs() > 0.5
+        || own.len() != measured.len()
+        || own.iter().zip(&measured).any(|(a, b)| (a - b).abs() > 0.5);
+    if moved {
+        ui.data_mut(|d| d.insert_temp(key, (top, measured, boxes)));
+        // the next frame lines them up (not `request_discard()`, which handles a click twice)
+        ui.ctx().request_repaint();
+    }
 }
 
 /// What a score card shows: a score, or why there is none ("Measuring…", nothing plays...).
@@ -248,10 +277,13 @@ pub fn score_card(ui: &mut egui::Ui, pal: &Palette, title: &str, card: Card) {
             }
             for line in &s.lines {
                 let (text, points) = split_points(&tr_text(line));
-                ui.horizontal(|ui| {
+                // 2.30 (issue #13 1bp): the points on the first line of their reason.  Both are
+                // laid out from the top of the row (`horizontal_top`); a centred row put the
+                // reason half a row lower than its points
+                ui.horizontal_top(|ui| {
                     let points_w = 40.0;
                     let text_w = (ui.available_width() - points_w - 6.0).max(60.0);
-                    ui.allocate_ui(vec2(text_w, 0.0), |ui| {
+                    ui.allocate_ui_with_layout(vec2(text_w, 0.0), Layout::top_down(Align::Min), |ui| {
                         ui.set_width(text_w);
                         ui.add(egui::Label::new(RichText::new(&text).color(pal.text)).wrap());
                     });
