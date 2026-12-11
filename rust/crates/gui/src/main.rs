@@ -10,6 +10,7 @@ mod addons27;
 mod app;
 mod audio;
 mod audioinfo;
+mod burnwin;
 #[cfg(windows)]
 mod audio_wasapi;
 #[cfg(test)]
@@ -157,6 +158,8 @@ mod profiles224;
 mod baseline225;
 #[cfg(test)]
 mod rip226;
+#[cfg(test)]
+mod burn227;
 mod rgscanwin;
 mod tagtools;
 mod taskbar;

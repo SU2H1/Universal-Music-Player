@@ -204,6 +204,8 @@ fn core_texts() -> Vec<String> {
     // 2.26: the CD ripper's sentences and its credit in About
     out.extend(realhires::cdrip::SENTENCES.iter().map(|s| s.to_string()));
     out.push(realhires::cdrip::ABOUT_CREDIT.into());
+    // 2.27 (item 3b): the CD burner's sentences
+    out.extend(realhires::cdburn::SENTENCES.iter().map(|s| s.to_string()));
     // 2.15: the fidelity and DSP scores' words and fixed sentences
     out.extend(realhires::fidelity::WORDS.iter().chain(realhires::fidelity::DSP_WORDS.iter()).map(|s| s.to_string()));
     out.extend(realhires::fidelity::FIXED_MESSAGES.iter().map(|s| s.to_string()));

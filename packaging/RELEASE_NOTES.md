@@ -1,6 +1,6 @@
-## What's new in 2.26.0
+## What's new in 2.27.0
 
-**Rip audio CDs.** **Settings → Library → Rip an Audio CD…** copies a CD's tracks into your library in the format you choose (FLAC by default, or any format of Convert, your own encoders included), named and tagged from MusicBrainz, with the cover from the Cover Art Archive if you like. You can change every name before ripping and leave out tracks. Each track is checked against AccurateRip, the database of other people's rips of the same CD: **Accurate (n)** means n other rips gave exactly the same audio. The drive's read offset comes from AccurateRip's list of drives, and you can set it yourself. Unreadable spots are read again, and any that still fail are counted in the track's row. Only the disc's ids are sent to MusicBrainz and AccurateRip. This works on Windows, macOS and Linux; it was tested with a simulated drive, so please report how it does with yours.
+**Burn audio CDs.** **Burn to CD…** in the menu of a song, an album, an artist or other group, a playlist or the songs you have selected writes them to a blank CD-R or CD-RW as an audio CD that any CD player plays. Put the songs in the order you like or take some out, and see how much of the disc they fill. Choose **2 seconds between songs** or **No gaps**, for live albums and mixes that should run on without a break (not available on macOS, whose CD writer always puts 2 seconds between songs). The songs are made CD quality first (a CD-quality song is written exactly as it is) and written as they are, without the equalizer, effects or ReplayGain. On Linux, install wodim, cdrecord or cdrskin first (for example `sudo apt install wodim`). This was tested with a simulated drive, so please report how it does with yours.
 
 ## Download
 
