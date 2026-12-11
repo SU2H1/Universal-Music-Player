@@ -7,7 +7,7 @@
 //! and the X on Properties' clipboard-watch note ends the watch alone.  Tag Tools,
 //! All Tags and its field dialog (whose X is Cancel) have it too, as do ReplayGain
 //! Scan (2.18), Convert (2.19), Rip Audio CD (2.26), Burn Audio CD (2.27), Profile Picture
-//! and Profile Stats (2.28), and so do the
+//! and Profile Stats (2.28), Choose a Folder (the Android version's, issue #13 item 9), and so do the
 //! Quality check page's questions and messages, egui `Modal`s without a title bar,
 //! at the right end of their heading (`dialogs::modal_heading()`: No, and OK).
 
@@ -396,6 +396,10 @@ fn every_window_has_a_close_button_that_closes_it() {
     close_with_x(&ctx, &mut p, "Profile Stats");
     assert!(p.profiles.stats_win.is_none());
     p.set_profiles_on(false);
+    // issue #13 item 9: Choose a Folder (the Android version's folder browser)
+    p.open_folder_browser(crate::folderbrowse::Purpose::LibraryFolder);
+    close_with_x(&ctx, &mut p, "Choose a Folder");
+    assert!(p.folder_browser.is_none());
 
     p.all_tags(&a);
     run_until(&ctx, &mut p, "All Tags' fields", |p| p.alltags.as_ref().is_some_and(|w| w.tags.is_some()));

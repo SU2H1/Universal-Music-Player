@@ -232,6 +232,51 @@ fn the_phone_layout_9() {
     tap(&ctx, &mut p, fs.button("exit").unwrap().center());
     assert!(p.full_screen.is_none(), "⌄ leaves the full-screen player");
 
+    // ---- Choose a Folder (Android's Add Folder…): the places, a subfolder, Up, Use This Folder
+    let other = tmp.join("More Music");
+    std::fs::create_dir_all(other.join("Live")).unwrap();
+    std::fs::create_dir_all(tmp.join(".hidden")).unwrap();
+    std::env::set_var("REALHIRES_FOLDER_ROOTS", &tmp);
+    p.open_folder_browser(crate::folderbrowse::Purpose::LibraryFolder);
+    settle(&ctx, &mut p);
+    let b = |p: &Player, key: &str| -> Pos2 {
+        let b = p.folder_browser.as_ref().expect("Choose a Folder is open");
+        b.hits.iter().find(|(k, _)| k == key).map(|(_, r)| r.center()).unwrap_or_else(|| panic!("{key}: {:?}", b.hits))
+    };
+    assert_eq!(p.folder_browser.as_ref().unwrap().dir, tmp);
+    assert!(!p.folder_browser.as_ref().unwrap().subfolders.iter().any(|f| f.starts_with('.')), "no hidden folders");
+    let at = b(&p, "dir:More Music");
+    tap(&ctx, &mut p, at);
+    assert_eq!(p.folder_browser.as_ref().unwrap().dir, other);
+    assert_eq!(p.folder_browser.as_ref().unwrap().subfolders, vec!["Live".to_string()]);
+    let at = b(&p, "up");
+    tap(&ctx, &mut p, at);
+    assert_eq!(p.folder_browser.as_ref().unwrap().dir, tmp);
+    let at = b(&p, "dir:More Music");
+    tap(&ctx, &mut p, at);
+    let at = b(&p, "use");
+    tap(&ctx, &mut p, at);
+    assert!(p.folder_browser.is_none());
+    run_until(&ctx, &mut p, "the new library folder", |p| p.scanner.cfg.library_folders.iter().any(|f| f.ends_with("More Music")));
+    std::env::remove_var("REALHIRES_FOLDER_ROOTS");
+
+    // ---- without access to the phone's storage (Android's "All files access"), a card asks for it
+    let gate = tmp.join("access-granted");
+    std::env::set_var("REALHIRES_PHONE_ACCESS", &gate);
+    // (Android takes the app down when access is taken back, so it starts unknown again)
+    p.phone.access = None;
+    p.phone.access_asked = None;
+    let t = settle(&ctx, &mut p);
+    assert_eq!(p.phone.access, Some(false));
+    assert!(shows(&t, "Let the app reach your music") && shows(&t, "Allow Access…"), "{:?}", t);
+    hit(&p, "allow_access");
+    std::fs::write(&gate, b"").unwrap();
+    p.phone.access_asked = None;
+    let t = settle(&ctx, &mut p);
+    assert_eq!(p.phone.access, Some(true));
+    assert!(!shows(&t, "Let the app reach your music"), "the card goes once access is given");
+    std::env::remove_var("REALHIRES_PHONE_ACCESS");
+
     // ---- a desktop-sized window keeps the theme's layout
     for _ in 0..4 {
         run_sized(&ctx, &mut p, vec2(1024.0, 768.0), vec![]);
