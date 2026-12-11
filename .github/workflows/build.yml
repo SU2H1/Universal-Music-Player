@@ -157,6 +157,8 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v5
+      - name: The Android crate has the desktop app's dependencies
+        run: python3 tools/check_android_deps.py
       - name: Install Rust
         run: bash packaging/install_rust.sh >> "$GITHUB_PATH"
       - name: FFmpeg for Android (built once per build_ffmpeg.sh)

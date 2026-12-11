@@ -1,0 +1,12 @@
+{
+ "strings": {
+  "Memory card {name}": "メモリーカード {name}",
+  "Choose a Folder": "フォルダを選択",
+  "No folders in here.": "ここにはフォルダがありません。",
+  "Use This Folder": "このフォルダを使う",
+  "Let the app reach your music": "音楽へのアクセスを許可",
+  "To play the songs on this phone and save their tags and lyrics beside them, turn on \"All files access\" for Universal Music Player.": "このスマートフォンの曲を再生し、タグや歌詞を曲の横に保存するには、Universal Music Player にすべてのファイルへのアクセスを許可してください。",
+  "Allow Access…": "アクセスを許可…",
+  "Nothing playing": "再生していません"
+ }
+}

@@ -258,6 +258,34 @@ fn the_phone_layout_9() {
     tap(&ctx, &mut p, at);
     assert!(p.folder_browser.is_none());
     run_until(&ctx, &mut p, "the new library folder", |p| p.scanner.cfg.library_folders.iter().any(|f| f.ends_with("More Music")));
+
+    // ---- Settings on a phone: its tabs as rows, a tab over the whole width, Back to the list
+    p.go(Page::Settings);
+    let t = settle(&ctx, &mut p);
+    assert!(!p.phone.settings_tab);
+    assert_eq!(p.phone.setting_rows.len(), crate::pages::SETTINGS_TABS.len(), "a row per tab: {:?}", p.phone.setting_rows);
+    assert!(p.phone.setting_rows.iter().all(|(_, r)| r.height() >= 44.0 && r.width() > W - 40.0), "rows a finger can hit");
+    assert!(shows(&t, "Show Log…") && too_wide(&t).is_empty(), "{:?}", too_wide(&t));
+    let at = p.phone.setting_rows.iter().find(|(g, _)| g == "Library").unwrap().1.center();
+    tap(&ctx, &mut p, at);
+    let t = settle(&ctx, &mut p);
+    assert!(p.phone.settings_tab && shows(&t, "Library folders") && shows(&t, "Add folder…"), "{:?}", t);
+    assert!(too_wide(&t).is_empty(), "the Library tab runs past the phone's edge: {:?}", too_wide(&t));
+    // Add folder… of the tab opens Choose a Folder, and the folder chosen there joins the list
+    let at = text_at(&t, "Add folder…");
+    tap(&ctx, &mut p, at);
+    settle(&ctx, &mut p);
+    assert_eq!(p.folder_browser.as_ref().map(|b| b.purpose), Some(crate::folderbrowse::Purpose::For("library_folders")));
+    for key in ["dir:More Music", "dir:Live", "use"] {
+        let at = b(&p, key);
+        tap(&ctx, &mut p, at);
+    }
+    assert!(p.folder_browser.is_none());
+    run_until(&ctx, &mut p, "the folder of Settings", |p| p.scanner.cfg.library_folders.iter().any(|f| f.ends_with("Live")));
+    let at = hit(&p, "back");
+    tap(&ctx, &mut p, at);
+    settle(&ctx, &mut p);
+    assert!(!p.phone.settings_tab && p.page == Page::Settings, "Back returns to the list of tabs");
     std::env::remove_var("REALHIRES_FOLDER_ROOTS");
 
     // ---- without access to the phone's storage (Android's "All files access"), a card asks for it

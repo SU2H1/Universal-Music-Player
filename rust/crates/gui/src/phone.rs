@@ -45,6 +45,10 @@ pub struct Phone {
     pub hits: Vec<(&'static str, Rect)>,
     /// the songs' rows drawn last in a phone's list (tests): the path, the row, its ⋮ button
     pub rows: Vec<(String, Rect, Rect)>,
+    /// Settings: a tab is open over the whole width (false: the list of tabs)
+    pub settings_tab: bool,
+    /// the rows of Settings' list of tabs drawn last (tests): the tab's English name, the row
+    pub setting_rows: Vec<(String, Rect)>,
 }
 
 impl Phone {
@@ -62,6 +66,10 @@ impl Player {
     /// The whole window in the phone layout (`Player::ui()` calls it instead of the theme's panels).
     pub(crate) fn phone_ui(&mut self, ui: &mut Ui, pal: &Palette) {
         self.phone.hits.clear();
+        // a Settings tab opened earlier is closed when Settings is left
+        if self.page != Page::Settings {
+            self.phone.settings_tab = false;
+        }
         // (a window open over the page takes the back gesture itself)
         let back_key = ui.ctx().input(|i| i.key_pressed(egui::Key::BrowserBack));
         if back_key && self.folder_browser.is_none() {
@@ -147,6 +155,8 @@ impl Player {
     pub(crate) fn phone_back(&mut self) {
         if self.phone.more {
             self.phone.more = false;
+        } else if self.page == Page::Settings && self.phone.settings_tab {
+            self.phone.settings_tab = false;
         } else if self.page == Page::NowPlaying {
             self.cover_clicked();
         } else {
@@ -158,7 +168,7 @@ impl Player {
         let full = ui.available_rect_before_wrap();
         ui.allocate_ui_with_layout(full.size(), Layout::left_to_right(Align::Center), |ui| {
             ui.spacing_mut().item_spacing.x = 4.0;
-            let can_back = self.phone.more || !self.back.is_empty();
+            let can_back = self.phone.more || !self.back.is_empty() || (self.page == Page::Settings && self.phone.settings_tab);
             let r = icons::button(ui, Icon::Back, 40.0, false, can_back, tr!("Back"));
             self.phone.hits.push(("back", r.rect));
             if r.clicked() {

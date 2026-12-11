@@ -16,7 +16,9 @@ cd "$(dirname "$0")/../.."
 ROOT=$(pwd)
 ASSET=${ASSET:-UniversalMusicPlayer-android-arm64}
 API=${ANDROID_API:-26}
-TARGET_SDK=${ANDROID_TARGET_SDK:-35}
+# 34: an app that targets Android 15 (35) is drawn under the status and navigation bars on Android 15
+# and later, and the NativeActivity window does not tell egui where those bars are
+TARGET_SDK=${ANDROID_TARGET_SDK:-34}
 SDK=${ANDROID_HOME:?ANDROID_HOME is not set}
 NDK=${ANDROID_NDK_HOME:?ANDROID_NDK_HOME is not set}
 TC="$NDK/toolchains/llvm/prebuilt/linux-x86_64"
