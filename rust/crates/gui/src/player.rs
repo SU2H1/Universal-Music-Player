@@ -1970,7 +1970,7 @@ impl Player {
         }
     }
 
-    fn stop_at_end(&mut self) {
+    pub(crate) fn stop_at_end(&mut self) {
         self.engine.stop();
         if let Some(n) = self.now.as_mut() {
             n.active = false;
