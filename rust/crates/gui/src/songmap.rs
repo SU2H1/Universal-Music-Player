@@ -325,6 +325,10 @@ impl Player {
     }
 
     fn import_genre_map_dialog(&mut self) {
+        if crate::folderbrowse::in_app() {
+            self.open_file_browser(crate::folderbrowse::Import::GenreMap, tr!("Import a genre map"), &["json"]);
+            return;
+        }
         if let Some(path) = crate::filepick::FileDialog::new()
             .set_title(tr!("Import a genre map"))
             .add_filter(tr!("{app} genre map", app = realhires::APP_NAME), &["json"])

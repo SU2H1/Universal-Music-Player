@@ -560,7 +560,9 @@ impl Player {
                 self.dsp_changed(true);
             }
             Act::ImportComponent => {
-                if let Some(path) = pick_json(tr!("Import component"), tr!("Component"), None) {
+                if crate::folderbrowse::in_app() {
+                    self.open_file_browser(crate::folderbrowse::Import::Component, tr!("Import component"), &["json"]);
+                } else if let Some(path) = pick_json(tr!("Import component"), tr!("Component"), None) {
                     self.import_component_path(&path);
                 }
             }
@@ -576,7 +578,9 @@ impl Player {
                 }
             }
             Act::ImportChain => {
-                if let Some(path) = pick_json(tr!("Import DSP chain"), tr!("DSP chain"), None) {
+                if crate::folderbrowse::in_app() {
+                    self.open_file_browser(crate::folderbrowse::Import::Chain, tr!("Import DSP chain"), &["json"]);
+                } else if let Some(path) = pick_json(tr!("Import DSP chain"), tr!("DSP chain"), None) {
                     self.import_chain_path(&path);
                 }
             }

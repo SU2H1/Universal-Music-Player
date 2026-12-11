@@ -633,14 +633,14 @@ impl CoverWin {
                 }
             }
         }
-        if pick {
-            let file = crate::filepick::FileDialog::new()
+        let file = crate::folderbrowse::file(&ctx, pick, "cover-file", tr!("Choose the new cover"), &["jpg", "jpeg", "png"], || {
+            crate::filepick::FileDialog::new()
                 .set_title(tr!("Choose the new cover"))
                 .add_filter(tr!("JPEG or PNG images"), &["jpg", "jpeg", "png", "JPG", "JPEG", "PNG"])
-                .pick_file();
-            if let Some(f) = file {
-                self.change_to(&f);
-            }
+                .pick_file()
+        });
+        if let Some(f) = file {
+            self.change_to(&f);
         }
         if save {
             if let Some(src) = &self.source {

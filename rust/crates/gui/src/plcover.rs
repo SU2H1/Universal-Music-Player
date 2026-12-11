@@ -224,14 +224,12 @@ pub fn plcover_window(p: &mut Player, ctx: &egui::Context, pal: &Palette) -> boo
         return true;
     }
     p.pl_covers.win = Some(w);
-    if choose {
-        if let Some(path) = crate::filepick::FileDialog::new()
-            .set_title(tr!("Choose a picture"))
-            .add_filter(tr!("Pictures"), &["jpg", "jpeg", "png", "webp", "bmp", "gif"])
-            .pick_file()
-        {
-            p.choose_playlist_picture(&path);
-        }
+    let pictures = ["jpg", "jpeg", "png", "webp", "bmp", "gif"];
+    let file = crate::folderbrowse::file(ctx, choose, "playlist-picture", tr!("Choose a picture"), &pictures, || {
+        crate::filepick::FileDialog::new().set_title(tr!("Choose a picture")).add_filter(tr!("Pictures"), &pictures).pick_file()
+    });
+    if let Some(path) = file {
+        p.choose_playlist_picture(&path);
     }
     if ok {
         if let Err(e) = p.apply_playlist_cover() {

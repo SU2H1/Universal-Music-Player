@@ -311,6 +311,10 @@ impl Player {
     }
 
     pub fn import_tab_dialog(&mut self) {
+        if crate::folderbrowse::in_app() {
+            self.open_file_browser(crate::folderbrowse::Import::Tab, tr!("Import a tab"), &["json"]);
+            return;
+        }
         let file = crate::filepick::FileDialog::new()
             .add_filter(tr!("{app} tab", app = realhires::APP_NAME), &["json"])
             .add_filter(tr!("All files"), &["*"])
