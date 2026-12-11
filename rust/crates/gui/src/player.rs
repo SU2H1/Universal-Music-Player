@@ -4384,6 +4384,10 @@ impl Player {
             self.dialogs(ctx, pal);
             return;
         }
+        // issue #13 item 9: what a file dialog that Android lacks did instead
+        if let Some(n) = crate::filepick::take_notice() {
+            self.scanner.info = Some(n);
+        }
         // issue #13 item 9: Choose a Folder (Android), over everything else
         if crate::folderbrowse::folder_browser_window(self, ctx, pal) {
             self.dialogs(ctx, pal);
