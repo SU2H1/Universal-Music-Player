@@ -795,12 +795,6 @@ impl App {
         }
     }
 
-    pub fn add_folder_dialog(&mut self) {
-        if let Some(d) = crate::filepick::FileDialog::new().set_title(tr!("Choose a music folder")).pick_folder() {
-            self.add_source(&d.to_string_lossy());
-        }
-    }
-
     pub fn add_files_dialog(&mut self) {
         let exts: Vec<String> =
             self.cfg.extension_set().iter().map(|e| e.trim_start_matches('.').to_string()).collect();
@@ -1942,7 +1936,9 @@ impl App {
         let sc = |m: Modifiers, k: Key| KeyboardShortcut::new(m, k);
         let pressed = |s: KeyboardShortcut| ctx.input_mut(|i| i.consume_shortcut(&s));
         if pressed(sc(cmd, Key::O)) {
-            self.add_folder_dialog();
+            if let Some(d) = crate::folderbrowse::folder(ctx, true, "quality-folder", tr!("Choose a music folder")) {
+                self.add_source(&d.to_string_lossy());
+            }
         }
         // Ctrl/Cmd+Q (quit) works on every page: see `background()`
         if pressed(sc(cmd, Key::Comma)) {
@@ -2277,8 +2273,9 @@ impl App {
         let mut own_row = false;
         ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = 8.0;
-            if icon_text_button(ui, Icon::Folder, tr!("Add Folder…"), true).clicked() {
-                self.add_folder_dialog();
+            let clicked = icon_text_button(ui, Icon::Folder, tr!("Add Folder…"), true).clicked();
+            if let Some(d) = crate::folderbrowse::folder(ui.ctx(), clicked, "quality-folder", tr!("Choose a music folder")) {
+                self.add_source(&d.to_string_lossy());
             }
             if icon_text_button(ui, Icon::Note, tr!("Add Files…"), true).clicked() {
                 self.add_files_dialog();

@@ -3304,7 +3304,7 @@ impl Player {
 
     pub fn add_library_folder(&mut self) {
         // issue #13 item 9: Android has no folder dialog that gives a path: the app's own browser
-        if cfg!(target_os = "android") {
+        if crate::folderbrowse::in_app() {
             self.open_folder_browser(crate::folderbrowse::Purpose::LibraryFolder);
             return;
         }

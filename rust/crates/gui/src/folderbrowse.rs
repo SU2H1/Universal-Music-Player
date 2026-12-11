@@ -1,9 +1,10 @@
 //! Choose a Folder (issue #13 item 9): the Android version's own folder browser.
 //!
-//! Android has no folder dialog that gives an app a path it can read, so Settings → Library →
-//! Add Folder… opens this window there instead of the system's dialog: the phone's storage and
-//! any memory card as buttons, the folder's subfolders as rows a finger can hit, Up, and Use
-//! This Folder. The desktop keeps its system dialog (`filepick.rs`).
+//! Android has no folder dialog that gives an app a path it can read, so every button that
+//! chooses a folder (Settings' folder lists, the Quality Check's Add Folder…, the Convert, Fix
+//! and Rip destinations) opens this window there instead of the system's dialog: the phone's
+//! storage and any memory card as buttons, the folder's subfolders as rows a finger can hit, Up,
+//! and Use This Folder. The desktop keeps its system dialog (`filepick.rs`): `folder()` picks.
 
 use std::path::{Path, PathBuf};
 
@@ -16,13 +17,51 @@ use crate::player::Player;
 /// What the chosen folder is for.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Purpose {
-    /// a folder of the library (Settings → Library → Add Folder…)
+    /// a folder of the library (the Library page's Choose a music folder…)
     LibraryFolder,
+    /// the button of `folder()` with this key, which takes the folder in a later frame
+    For(&'static str),
+}
+
+/// Whether folders are chosen in this window rather than the system's dialog: on Android, and
+/// on the desktop in tests that set `REALHIRES_FOLDER_ROOTS`.
+pub fn in_app() -> bool {
+    cfg!(target_os = "android") || std::env::var_os("REALHIRES_FOLDER_ROOTS").is_some()
+}
+
+fn request_id() -> egui::Id {
+    egui::Id::new("folder-browser-request")
+}
+
+fn picked_id(key: &'static str) -> egui::Id {
+    egui::Id::new(("folder-browser-picked", key))
+}
+
+/// The folder a "choose a folder" button chose, for the code that draws the button in each
+/// frame. `clicked`: the button was clicked in this frame. On the desktop the system's dialog
+/// opens then and its answer is returned at once; in the app's own window (Android) the window
+/// opens with `title`, and the folder chosen there is returned in a later frame by this same
+/// call (`key` tells the buttons apart).
+pub fn folder(ctx: &egui::Context, clicked: bool, key: &'static str, title: &str) -> Option<PathBuf> {
+    if clicked {
+        if in_app() {
+            ctx.data_mut(|d| d.insert_temp(request_id(), (key, title.to_string())));
+        } else {
+            let mut dialog = crate::filepick::FileDialog::new();
+            if !title.is_empty() {
+                dialog = dialog.set_title(title);
+            }
+            return dialog.pick_folder();
+        }
+    }
+    ctx.data_mut(|d| d.remove_temp::<PathBuf>(picked_id(key)))
 }
 
 /// The window's state (`Player::folder_browser`).
 pub struct FolderBrowser {
     pub purpose: Purpose,
+    /// the window's title ("Choose a Folder" when the button gave none)
+    pub title: String,
     pub dir: PathBuf,
     /// the subfolders of `dir`, read when it changes
     pub subfolders: Vec<String>,
@@ -64,9 +103,10 @@ fn read_subfolders(dir: &Path) -> Vec<String> {
 }
 
 impl FolderBrowser {
-    pub fn new(purpose: Purpose) -> Self {
+    pub fn new(purpose: Purpose, title: &str) -> Self {
         let start = roots().into_iter().map(|(_, p)| p).find(|p| p.is_dir()).unwrap_or_else(|| realhires::settings::home());
-        let mut b = FolderBrowser { purpose, dir: PathBuf::new(), subfolders: vec![], hits: vec![] };
+        let title = if title.is_empty() { tr!("Choose a Folder").to_string() } else { title.to_string() };
+        let mut b = FolderBrowser { purpose, title, dir: PathBuf::new(), subfolders: vec![], hits: vec![] };
         b.open(start);
         b
     }
@@ -80,19 +120,26 @@ impl FolderBrowser {
 impl Player {
     /// Opens Choose a Folder for `purpose`.
     pub fn open_folder_browser(&mut self, purpose: Purpose) {
-        self.folder_browser = Some(FolderBrowser::new(purpose));
+        self.folder_browser = Some(FolderBrowser::new(purpose, ""));
     }
 
     /// The folder chosen in the window, used for what it was opened for.
-    fn folder_chosen(&mut self, purpose: Purpose, dir: PathBuf) {
+    fn folder_chosen(&mut self, ctx: &egui::Context, purpose: Purpose, dir: PathBuf) {
         match purpose {
             Purpose::LibraryFolder => self.add_library_folder_path(dir.to_string_lossy().into_owned()),
+            Purpose::For(key) => {
+                ctx.data_mut(|d| d.insert_temp(picked_id(key), dir));
+            }
         }
     }
 }
 
 /// Draws Choose a Folder while it is open; true while it is (Esc is its own then).
 pub fn folder_browser_window(p: &mut Player, ctx: &egui::Context, pal: &Palette) -> bool {
+    // a button of `folder()` asked for the window
+    if let Some((key, title)) = ctx.data_mut(|d| d.remove_temp::<(&'static str, String)>(request_id())) {
+        p.folder_browser = Some(FolderBrowser::new(Purpose::For(key), &title));
+    }
     let Some(b) = p.folder_browser.as_mut() else { return false };
     let screen = ctx.content_rect();
     let phone = crate::phone::is_phone(ctx);
@@ -102,7 +149,7 @@ pub fn folder_browser_window(p: &mut Player, ctx: &egui::Context, pal: &Palette)
     let mut chosen = false;
     let mut cancel = false;
     b.hits.clear();
-    egui::Window::new(tr!("Choose a Folder"))
+    egui::Window::new(b.title.clone())
         .id(egui::Id::new("folder-browser"))
         .open(&mut open)
         .collapsible(false)
@@ -173,7 +220,7 @@ pub fn folder_browser_window(p: &mut Player, ctx: &egui::Context, pal: &Palette)
     let esc = ctx.input(|i| i.key_pressed(egui::Key::Escape) || i.key_pressed(egui::Key::BrowserBack));
     if chosen {
         let b = p.folder_browser.take().unwrap();
-        p.folder_chosen(b.purpose, b.dir);
+        p.folder_chosen(ctx, b.purpose, b.dir);
     } else if cancel || !open || esc {
         p.folder_browser = None;
     }

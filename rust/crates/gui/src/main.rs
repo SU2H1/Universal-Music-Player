@@ -2,6 +2,9 @@
 //! the command line are added and scanned at once.
 
 #![cfg_attr(windows, windows_subsystem = "windows")]
+// Android starts the app through `android_main()`, so the desktop's start (`main()`, the window
+// icon, the display modes) and what only it uses are not built into anything there
+#![cfg_attr(target_os = "android", allow(dead_code))]
 
 #[cfg(target_os = "android")]
 mod android; // issue #13 item 9: the Android version's start

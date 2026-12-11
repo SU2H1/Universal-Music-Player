@@ -573,12 +573,11 @@ pub fn setting_row(
                 if let Some(i) = remove {
                     l.remove(i);
                 }
-                if ui.button(tr!("Add folder…")).clicked() {
-                    if let Some(dir) = crate::filepick::FileDialog::new().pick_folder() {
-                        let d = dir.to_string_lossy().into_owned();
-                        if !l.contains(&d) {
-                            l.push(d);
-                        }
+                let clicked = ui.button(tr!("Add folder…")).clicked();
+                if let Some(dir) = crate::folderbrowse::folder(ui.ctx(), clicked, info.name, "") {
+                    let d = dir.to_string_lossy().into_owned();
+                    if !l.contains(&d) {
+                        l.push(d);
                     }
                 }
             })
@@ -1111,10 +1110,9 @@ impl FixWindow {
                         ui.add_enabled_ui(backup_folder, |ui| {
                             ui.horizontal(|ui| {
                                 ui.add(egui::TextEdit::singleline(&mut self.backup_dir).desired_width(300.0));
-                                if panel_button(ui, tr!("Browse…"), backup_folder).clicked() {
-                                    if let Some(d) = crate::filepick::FileDialog::new().set_title(tr!("Folder for backups of originals")).pick_folder() {
-                                        self.backup_dir = d.to_string_lossy().into_owned();
-                                    }
+                                let clicked = panel_button(ui, tr!("Browse…"), backup_folder).clicked();
+                                if let Some(d) = crate::folderbrowse::folder(ui.ctx(), clicked, "fix-backup-folder", tr!("Folder for backups of originals")) {
+                                    self.backup_dir = d.to_string_lossy().into_owned();
                                 }
                             });
                         });
@@ -1124,10 +1122,9 @@ impl FixWindow {
                         ui.add_enabled_ui(into, |ui| {
                             ui.horizontal(|ui| {
                                 ui.add(egui::TextEdit::singleline(&mut self.folder).desired_width(300.0));
-                                if panel_button(ui, tr!("Browse…"), into).clicked() {
-                                    if let Some(d) = crate::filepick::FileDialog::new().set_title(tr!("Folder for corrected copies")).pick_folder() {
-                                        self.folder = d.to_string_lossy().into_owned();
-                                    }
+                                let clicked = panel_button(ui, tr!("Browse…"), into).clicked();
+                                if let Some(d) = crate::folderbrowse::folder(ui.ctx(), clicked, "fix-copies-folder", tr!("Folder for corrected copies")) {
+                                    self.folder = d.to_string_lossy().into_owned();
                                 }
                             });
                         });
