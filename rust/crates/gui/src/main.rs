@@ -162,6 +162,9 @@ mod recapwin;
 mod ripwin;
 #[cfg(test)]
 mod layouts228; // 2.28: profile pictures, stats, the profile button, Mainstream's Now Playing view (tests)
+mod phone; // issue #13 item 9: the phone layout
+#[cfg(test)]
+mod phonelayout9;
 mod nowpanel; // 2.28: the Mainstream layout's Now Playing view
 mod profilepic; // 2.28: a picture per profile, the Profile Picture window
 mod profilestats; // 2.28: each profile's stats, the profile button
@@ -271,6 +274,14 @@ fn main() {
         .with_inner_size([1280.0, 840.0])
         .with_min_inner_size([980.0, 620.0])
         .with_drag_and_drop(true);
+    // issue #13 item 9: REALHIRES_WINDOW_SIZE=412x915 opens the window at a phone's size, to look
+    // at the phone layout on a desktop (for contributors; the window cannot be made that narrow)
+    if let Some((w, h)) = std::env::var("REALHIRES_WINDOW_SIZE")
+        .ok()
+        .and_then(|v| v.split_once('x').and_then(|(w, h)| Some((w.trim().parse::<f32>().ok()?, h.trim().parse::<f32>().ok()?))))
+    {
+        viewport = viewport.with_inner_size([w, h]).with_min_inner_size([w.min(320.0), h.min(480.0)]);
+    }
     if let Some(i) = icon() {
         viewport = viewport.with_icon(i);
     }

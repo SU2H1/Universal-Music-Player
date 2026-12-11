@@ -1210,7 +1210,7 @@ impl Player {
 
     /// A subfolder's row in the Folders page's list (2.4): the folder icon, its name and
     /// its number of songs; a click opens it (the path is returned).
-    fn folder_row(&mut self, ui: &mut Ui, pal: &Palette, row: &(String, String, usize), i: usize, w: f32) -> Option<String> {
+    pub(crate) fn folder_row(&mut self, ui: &mut Ui, pal: &Palette, row: &(String, String, usize), i: usize, w: f32) -> Option<String> {
         let (path, name, n) = row;
         let (rect, resp) = ui.allocate_exact_size(vec2(w, self.song_row_h()), Sense::click());
         let resp = resp.on_hover_cursor(egui::CursorIcon::PointingHand);
@@ -1348,6 +1348,11 @@ impl Player {
     ) {
         // 2.4: the Folders page's subfolders, rows of the same list above the songs
         let folders = std::mem::take(&mut self.table_folders);
+        // issue #13 item 9: a phone's list (`phone.rs`): a row a finger can hit per song
+        if crate::phone::is_phone(ui.ctx()) {
+            self.phone_song_rows(ui, pal, list, name, &folders, played);
+            return;
+        }
         let w = ui.available_width();
         let rh = self.song_row_h(); // 2.5: comfortable or compact rows (the layout)
         let heart = cols.contains(&SongCol::Like);
@@ -2858,7 +2863,7 @@ impl Player {
     /// The buttons above a settings group: what the 1.x app did from its menus.
     /// A folder row of a song table opened: a folder of the library, or (2.13) a folder of
     /// another computer on the Network page.
-    fn open_folder_row(&mut self, key: String) {
+    pub(crate) fn open_folder_row(&mut self, key: String) {
         if key.starts_with(crate::netpage::NET_PREFIX) {
             self.go(Page::Network(key));
         } else {
