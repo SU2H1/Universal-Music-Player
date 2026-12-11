@@ -7003,9 +7003,14 @@ pub(crate) mod tests {
     fn new_texts(before: &[(String, Rect)], after: &[(String, Rect)]) -> Vec<String> {
         let mut rest: Vec<&str> = before.iter().map(|(t, _)| t.as_str()).collect();
         let mut out = vec![];
-        for (t, _) in after {
+        for (t, r) in after {
             // the moods' background analysis (2.4) changes the sidebar's status at any frame
             if t.starts_with("Analysing moods") || t.starts_with("ムードを解析中") {
+                continue;
+            }
+            // since 2.30 the sidebar's list ends above its measured foot, so its last entries
+            // come and go as background jobs show or leave their lines there
+            if r.right() <= realhires::layout::SIDEBAR_WIDTH as f32 {
                 continue;
             }
             match rest.iter().position(|b| b == t) {
