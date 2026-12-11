@@ -3720,7 +3720,9 @@ impl Player {
         bg.context_menu(|ui| self.layout_menu_item(ui));
         ui.horizontal(|ui| {
             ui.add_space(4.0);
-            ui.label(RichText::new(realhires::APP_NAME).font(look::title(17.0)).color(pal.text));
+            // cut to the sidebar's width (2.28): a wider row (the name in a wide font, such as
+            // macOS's) made the panel grow and shrink in turns, every frame
+            ui.add(egui::Label::new(RichText::new(realhires::APP_NAME).font(look::title(17.0)).color(pal.text)).truncate());
         });
         ui.add_space(10.0);
         let search = egui::TextEdit::singleline(&mut self.search)
@@ -8826,16 +8828,15 @@ pub(crate) mod tests {
         run_until(&ctx, &mut p, "the library index", |p| p.lib.tracks.len() == 3 && p.lib_rx.is_none());
         assert_eq!(p.tab_names(), vec!["Hi-Res".to_string()]);
         assert_eq!(p.tab_problems, vec![("notes.json".to_string(), "This file is not a tab of Universal Music Player.".to_string())]);
-        // the Library page lists the tab after its eighteen entries (2.9: Song Map, 2.13: Network), the sidebar under "Tabs"
+        // the Library page lists the tab after its twenty entries (2.9: Song Map, 2.13: Network,
+        // 2.28: Audiobooks and Instrumental), the sidebar under "Tabs"
         let entries = p.library_entries();
-        assert_eq!(entries.len(), 19);
+        assert_eq!(entries.len(), 21);
         let last = entries.last().unwrap();
         assert_eq!((last.name.as_str(), last.count.as_str(), &last.page), ("Hi-Res", "1 song", &Page::Tab("Hi-Res".into())));
-        let shown = texts(&ctx, &mut p);
-        assert!(shown.contains("Tabs\n") && shown.contains("New Tab…") && shown.contains("Hi-Res\n1 song"), "{shown}");
-        // a click on the sidebar's tab opens its page
+        // (2.9: with the Song Map the tab's row reaches the foot of a 768-pixel sidebar, and 2.28's
+        // Audiobooks and Instrumental push the "Tabs" heading below it: scroll the sidebar first)
         small_frame(&ctx, &mut p, vec![]);
-        // (2.9: with the Song Map the tab's row reaches the foot of a 768-pixel sidebar: scroll it into view)
         small_frame(&ctx, &mut p, vec![egui::Event::PointerMoved(pos2(110.0, 400.0))]);
         let wheel = egui::Event::MouseWheel {
             unit: egui::MouseWheelUnit::Point,
@@ -8849,6 +8850,9 @@ pub(crate) mod tests {
             small_frame(&ctx, &mut p, vec![]);
             std::thread::sleep(std::time::Duration::from_millis(10));
         }
+        let shown = texts(&ctx, &mut p);
+        assert!(shown.contains("Tabs\n") && shown.contains("New Tab…") && shown.contains("Hi-Res\n1 song"), "{shown}");
+        // a click on the sidebar's tab opens its page
         let row = p.tab_hits.sidebar.iter().find(|(n, _)| n == "Hi-Res").map(|(_, r)| r.center()).expect("the sidebar's tab");
         click_at(&ctx, &mut p, row, egui::PointerButton::Primary);
         assert_eq!(p.page, Page::Tab("Hi-Res".into()));
