@@ -1,14 +1,6 @@
-## What's new in 2.28.0
+## What's new in 2.29.0
 
-**Themes that change the whole window.** Clicking **Mainstream**, **Ethical** or **Skin Head** under **Settings → Appearance → Themes** now brings that theme's layout too, not only its colours, and any other built-in theme brings back the standard layout. In Mainstream the bar at the top has **Home** and the search box in the middle and your profile at the right, and the song playing is shown in a **Now Playing view** at the right of the page (the **Now Playing View** button of the playback bar hides and shows it).
-
-**Profile pictures and each profile's stats.** Each profile can have a picture of its own or one of twelve pictures drawn by the app (or the first letter of its name, as before). **Settings → Profiles** shows how much each profile has listened, and **Stats…** opens its stats. The **profile button** (Mainstream: top right; Ethical: top left of the sidebar; Skin Head: next to the search box) opens Your Stats, Switch Profile…, Change Picture… and Manage Profiles.
-
-**Audiobooks and the Instrumental playlist.** **Add to Audiobooks** in the menu of a song (or of several chosen songs) moves it out of All Songs, the For You mixes, Moods and whole-library shuffle onto its own **Audiobooks** page, where songs with the genre Audiobook or Spoken Word and `.m4b` files already are. The new **Instrumental** playlist always holds every song marked instrumental. **Mark as Instrumental** now works on several chosen songs at once, and on a song that is already marked it takes the mark off.
-
-**More accurate Fidelity and a clearer Playback info.** The equalizer, the DSP chain and VST plugins now cost Fidelity points by how much they really change the sound (a gentle equalizer costs a point or two) instead of a flat 10 each. Playback info opens with the song, the path its sound takes from the file to the device, and both scores as cards.
-
-**Smaller changes and fixes.** Settings has fewer tabs: **Profiles** comes first, and the scanning, detection, fixing and lyrics settings share one tab. Featured artists such as "feat. Kandaka Moore, Nikki Cislyn" are now each an artist of their own. The lists of names that are never split are a list you can click to remove a name. **Rename Album…** left the album menu, since **Album Properties…** does the same. Measuring loudness no longer stops at a song that FFmpeg cannot finish: such a song is skipped after a while, and the log names it.
+**Control the player from your phone.** A phone or tablet (Android, iPhone or iPad) can now be the player's remote in its own browser, with nothing to install. Turn on **Settings → Network → Let paired computers control this player**, open the address shown there (such as `http://192.168.1.20/`) in the phone's browser, choose **Pair a Computer…** on the player and type the code on the phone. The phone then shows the song playing with its cover, lets you seek, skip, pause and change the volume, shows **Up Next** (tap a song to play it now) and searches the library (play an album or a song, **Play Next** or **Add to Queue**). The phone stays paired until you choose **Forget This Player** on it or **Remove** in the player's Settings → Network. Only devices on your local network are answered, and each phone has its own key.
 
 ## Download
 

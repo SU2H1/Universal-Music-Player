@@ -1,0 +1,335 @@
+<!DOCTYPE html>
+<html lang="__LANG__">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="dark light">
+<meta name="referrer" content="no-referrer">
+<title>Universal Music Player</title>
+<style>
+:root { --bg: #121417; --card: #1c1f24; --line: #2c3038; --text: #f2f3f5; --dim: #9aa1ad; --accent: #4f8cff; --danger: #ff6b6b; }
+@media (prefers-color-scheme: light) {
+  :root { --bg: #f4f5f7; --card: #ffffff; --line: #dde0e6; --text: #15171a; --dim: #5d6470; --accent: #2563eb; --danger: #c62828; }
+}
+* { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+html, body { margin: 0; background: var(--bg); color: var(--text); font: 16px/1.4 -apple-system, "Segoe UI", Roboto, "Hiragino Sans", "Noto Sans JP", sans-serif; }
+body { padding: max(12px, env(safe-area-inset-top)) 14px max(20px, env(safe-area-inset-bottom)); max-width: 560px; margin: 0 auto; }
+button { font: inherit; color: inherit; background: none; border: 0; cursor: pointer; }
+.hidden { display: none !important; }
+header { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 12px; }
+header h1 { font-size: 17px; margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.link { color: var(--accent); font-size: 14px; padding: 8px 4px; white-space: nowrap; }
+.card { background: var(--card); border: 1px solid var(--line); border-radius: 16px; padding: 16px; margin-bottom: 14px; }
+.note { color: var(--dim); font-size: 14px; }
+.error { color: var(--danger); font-size: 14px; margin-top: 8px; min-height: 1.4em; }
+#pair input { width: 100%; font-size: 30px; letter-spacing: 6px; text-align: center; padding: 12px; margin: 14px 0; border-radius: 12px; border: 1px solid var(--line); background: var(--bg); color: var(--text); }
+.primary { background: var(--accent); color: #fff; border-radius: 12px; padding: 14px; width: 100%; font-weight: 600; }
+.primary:disabled { opacity: .5; }
+#cover { width: min(72vw, 300px); aspect-ratio: 1; margin: 4px auto 14px; border-radius: 12px; background: var(--line) center/cover no-repeat; display: block; }
+#title { font-size: 20px; font-weight: 700; text-align: center; overflow-wrap: anywhere; }
+#sub { color: var(--dim); text-align: center; margin-top: 2px; overflow-wrap: anywhere; }
+input[type=range] { width: 100%; accent-color: var(--accent); height: 28px; margin: 10px 0 0; }
+.times { display: flex; justify-content: space-between; color: var(--dim); font-size: 13px; font-variant-numeric: tabular-nums; }
+.controls { display: flex; justify-content: center; align-items: center; gap: 22px; margin: 8px 0 4px; }
+.controls button { width: 60px; height: 60px; border-radius: 50%; display: grid; place-items: center; }
+.controls button:active { background: var(--line); }
+.controls #playpause { width: 76px; height: 76px; background: var(--accent); color: #fff; }
+.controls svg { width: 30px; height: 30px; fill: currentColor; }
+.controls #playpause svg { width: 36px; height: 36px; }
+.volume { display: flex; align-items: center; gap: 10px; color: var(--dim); }
+.volume svg { width: 22px; height: 22px; fill: currentColor; flex: none; }
+.tabs { display: flex; background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 4px; margin-bottom: 12px; }
+.tabs button { flex: 1; padding: 10px; border-radius: 9px; color: var(--dim); font-weight: 600; }
+.tabs button.on { background: var(--accent); color: #fff; }
+#query { width: 100%; padding: 12px 14px; border-radius: 12px; border: 1px solid var(--line); background: var(--card); color: var(--text); font-size: 16px; margin-bottom: 12px; }
+h2 { font-size: 15px; color: var(--dim); margin: 14px 4px 6px; font-weight: 600; }
+.row { display: flex; align-items: center; gap: 8px; padding: 10px 12px; border-bottom: 1px solid var(--line); min-height: 56px; }
+.row:last-child { border-bottom: 0; }
+.list { background: var(--card); border: 1px solid var(--line); border-radius: 14px; overflow: hidden; }
+.row .what { flex: 1; min-width: 0; text-align: left; padding: 0; }
+.row .name { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.row .by { color: var(--dim); font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.row .act { color: var(--accent); font-size: 13px; padding: 8px 6px; white-space: nowrap; }
+.row .x { color: var(--dim); font-size: 22px; width: 40px; height: 40px; }
+.empty { padding: 16px; color: var(--dim); text-align: center; }
+#toast { position: fixed; left: 50%; bottom: max(24px, env(safe-area-inset-bottom)); transform: translateX(-50%); background: var(--text); color: var(--bg); padding: 10px 16px; border-radius: 20px; font-size: 14px; opacity: 0; transition: opacity .2s; pointer-events: none; max-width: 90vw; }
+#toast.on { opacity: .92; }
+</style>
+</head>
+<body>
+<header><h1 id="player">Universal Music Player</h1><button class="link hidden" id="forget"></button></header>
+
+<section id="pair" class="card hidden">
+  <div style="font-size:20px;font-weight:700" data-t="Pair this phone"></div>
+  <p class="note" data-t="On the computer, open Settings → Network, choose Pair a Computer… and type the six digits it shows here."></p>
+  <input id="code" inputmode="numeric" autocomplete="one-time-code" maxlength="7" placeholder="000 000" aria-label="">
+  <button class="primary" id="pairbtn" data-t="Pair"></button>
+  <div class="error" id="pairerror"></div>
+</section>
+
+<section id="main" class="hidden">
+  <div class="card">
+    <div id="cover" role="img"></div>
+    <div id="title"></div>
+    <div id="sub"></div>
+    <input type="range" id="seek" min="0" max="1000" value="0" step="1">
+    <div class="times"><span id="at">0:00</span><span id="left">0:00</span></div>
+    <div class="controls">
+      <button id="prev"><svg viewBox="0 0 24 24"><path d="M6 6h2v12H6zM9.5 12 18 6v12z"/></svg></button>
+      <button id="playpause"><svg viewBox="0 0 24 24"><path id="ppicon" d="M8 5v14l11-7z"/></svg></button>
+      <button id="next"><svg viewBox="0 0 24 24"><path d="M16 6h2v12h-2zM6 18l8.5-6L6 6z"/></svg></button>
+    </div>
+    <div class="volume"><svg viewBox="0 0 24 24"><path d="M3 9v6h4l5 5V4L7 9zm13.5 3A4.5 4.5 0 0 0 14 8v8a4.5 4.5 0 0 0 2.5-4z"/></svg><input type="range" id="volume" min="0" max="100" value="100"></div>
+    <div class="note hidden" id="fixed" data-t="The volume is set on the amplifier or DAC there (bit-perfect playback)."></div>
+    <div class="error" id="error"></div>
+  </div>
+  <div class="tabs"><button id="tabqueue" class="on" data-t="Up Next"></button><button id="tabsearch" data-t="Search"></button></div>
+  <section id="queue"><div class="list" id="queuelist"></div><div class="note" id="more" style="margin:8px 4px"></div></section>
+  <section id="search" class="hidden">
+    <input id="query" type="search" enterkeyhint="search" autocomplete="off">
+    <div id="results"></div>
+  </section>
+</section>
+<div id="toast"></div>
+
+<script>
+"use strict";
+const T = __TEXTS__;
+const t = (s, args) => { let x = T[s] || s; for (const k in (args || {})) x = x.split("{" + k + "}").join(String(args[k])); return x; };
+const $ = id => document.getElementById(id);
+const KEY = "ump-remote:" + location.host;
+let saved = {};
+try { saved = JSON.parse(localStorage.getItem(KEY) || "{}"); } catch (e) {}
+const store = () => { try { localStorage.setItem(KEY, JSON.stringify(saved)); } catch (e) {} };
+if (!saved.id) {
+  const b = new Uint8Array(16); crypto.getRandomValues(b);
+  saved.id = "phone-" + Array.from(b, x => x.toString(16).padStart(2, "0")).join("");
+  store();
+}
+document.querySelectorAll("[data-t]").forEach(e => { e.textContent = t(e.dataset.t); });
+$("code").setAttribute("aria-label", t("Pairing code"));
+$("query").placeholder = t("Search the library");
+$("forget").textContent = t("Forget This Player");
+$("prev").setAttribute("aria-label", t("Previous"));
+$("next").setAttribute("aria-label", t("Next"));
+$("volume").setAttribute("aria-label", t("Volume"));
+$("seek").setAttribute("aria-label", t("Position"));
+
+function deviceName() {
+  const ua = navigator.userAgent;
+  if (/iPhone/.test(ua)) return "iPhone";
+  if (/iPad/.test(ua)) return "iPad";
+  if (/Android/.test(ua)) return t("Android phone");
+  return t("Phone");
+}
+function errorText(j, fallback) { return j && j.error ? t(j.error) : t(fallback); }
+let toastTimer = 0;
+function toast(s) { const e = $("toast"); e.textContent = s; e.classList.add("on"); clearTimeout(toastTimer); toastTimer = setTimeout(() => e.classList.remove("on"), 1800); }
+
+async function api(method, path, body) {
+  const h = {};
+  if (saved.token) h["Authorization"] = "Bearer " + saved.token;
+  if (body !== undefined) h["Content-Type"] = "application/json";
+  try {
+    const r = await fetch(path, { method, headers: h, body: body === undefined ? undefined : JSON.stringify(body), cache: "no-store" });
+    let j = null;
+    try { j = await r.json(); } catch (e) {}
+    return { ok: r.ok, status: r.status, json: j };
+  } catch (e) {
+    return { ok: false, status: 0, json: null };
+  }
+}
+
+function showPair(message) {
+  $("main").classList.add("hidden");
+  $("forget").classList.add("hidden");
+  $("pair").classList.remove("hidden");
+  $("pairerror").textContent = message || "";
+  $("player").textContent = "Universal Music Player";
+}
+function showMain() {
+  $("pair").classList.add("hidden");
+  $("main").classList.remove("hidden");
+  $("forget").classList.remove("hidden");
+}
+
+$("pairbtn").onclick = async () => {
+  const code = $("code").value.replace(/\D/g, "");
+  if (code.length !== 6) { $("pairerror").textContent = t("The code is not right. Type the six digits the other player shows."); return; }
+  $("pairbtn").disabled = true;
+  const r = await api("POST", "/pair", { code, name: deviceName(), id: saved.id });
+  $("pairbtn").disabled = false;
+  if (r.ok && r.json && r.json.token) {
+    saved.token = r.json.token; saved.name = r.json.name || ""; store();
+    $("code").value = "";
+    showMain(); poll();
+  } else {
+    $("pairerror").textContent = r.status === 0 ? t("Not connected to the player. Trying again…") : errorText(r.json, "The other player did not understand the request.");
+  }
+};
+$("code").addEventListener("keydown", e => { if (e.key === "Enter") $("pairbtn").click(); });
+$("forget").onclick = () => { delete saved.token; store(); showPair(""); };
+
+const fmt = s => { s = Math.max(0, Math.floor(s || 0)); const m = Math.floor(s / 60), x = s % 60; return m + ":" + String(x).padStart(2, "0"); };
+let status = null, seeking = false, volumeHeld = false, coverCode = null, coverUrl = null, timer = 0, pollGen = 0;
+
+async function loadCover(code) {
+  if (code === coverCode) return;
+  coverCode = code;
+  if (coverUrl) { URL.revokeObjectURL(coverUrl); coverUrl = null; }
+  $("cover").style.backgroundImage = "";
+  if (!code) return;
+  try {
+    const r = await fetch("/cover/" + code + ".png", { headers: { "Authorization": "Bearer " + saved.token }, cache: "no-store" });
+    if (!r.ok || coverCode !== code) return;
+    coverUrl = URL.createObjectURL(await r.blob());
+    $("cover").style.backgroundImage = "url(\"" + coverUrl + "\")";
+  } catch (e) {}
+}
+
+function render() {
+  const s = status;
+  $("player").textContent = s.name || saved.name || "Universal Music Player";
+  const song = s.song;
+  $("title").textContent = song ? song.title : t("Nothing is playing.");
+  $("sub").textContent = song ? [song.artist, song.album].filter(Boolean).join(" — ") : "";
+  loadCover(song ? song.code : null);
+  const len = song ? song.length || 0 : 0;
+  if (!seeking) {
+    $("seek").value = len > 0 ? Math.round(1000 * Math.min(1, s.position / len)) : 0;
+    $("at").textContent = fmt(s.position);
+    $("left").textContent = "-" + fmt(len - s.position);
+  }
+  $("seek").disabled = !song || len <= 0;
+  $("ppicon").setAttribute("d", s.playing ? "M7 5h4v14H7zM13 5h4v14h-4z" : "M8 5v14l11-7z");
+  $("playpause").setAttribute("aria-label", s.playing ? t("Pause") : t("Play"));
+  $("volume").disabled = !!s.volume_fixed;
+  $("fixed").classList.toggle("hidden", !s.volume_fixed);
+  if (!volumeHeld) $("volume").value = Math.round(100 * s.volume);
+  renderQueue();
+}
+
+let queueKey = "";
+function row(name, by, actions, onTap) {
+  const r = document.createElement("div"); r.className = "row";
+  const w = document.createElement("button"); w.className = "what";
+  const n = document.createElement("div"); n.className = "name"; n.textContent = name;
+  const b = document.createElement("div"); b.className = "by"; b.textContent = by;
+  w.append(n, b); if (onTap) w.onclick = onTap; r.append(w);
+  for (const [label, cls, fn] of actions) {
+    const a = document.createElement("button"); a.className = cls; a.textContent = label; a.onclick = fn; r.append(a);
+  }
+  return r;
+}
+function renderQueue() {
+  const up = status.up_next || [];
+  const key = up.map(x => x.code).join(",") + "/" + status.up_next_count;
+  if (key === queueKey) return;
+  queueKey = key;
+  const list = $("queuelist"); list.replaceChildren();
+  if (!up.length) { const e = document.createElement("div"); e.className = "empty"; e.textContent = t("Nothing comes next."); list.append(e); }
+  up.forEach((song, i) => {
+    list.append(row(song.title, [song.artist, song.album].filter(Boolean).join(" — "),
+      [["×", "x", () => send({ do: "remove", index: i })]],
+      () => send({ do: "jump", index: i })));
+  });
+  const more = (status.up_next_count || 0) - up.length;
+  $("more").textContent = more > 0 ? t("And {n} more", { n: more }) : "";
+}
+
+async function send(cmd, done) {
+  const r = await api("POST", "/command", cmd);
+  if (r.ok) { if (done) toast(done); setTimeout(poll, 250); return true; }
+  if (r.status === 401) { delete saved.token; store(); showPair(t("This phone is no longer paired with the player. Pair it again.")); return false; }
+  $("error").textContent = r.status === 0 ? t("Not connected to the player. Trying again…") : errorText(r.json, "The other player did not understand the request.");
+  return false;
+}
+
+async function poll() {
+  clearTimeout(timer);
+  const gen = ++pollGen;
+  if (!saved.token) { showPair(""); return; }
+  const r = await api("GET", "/status");
+  if (gen !== pollGen) return;
+  if (r.ok && r.json) {
+    status = r.json; $("error").textContent = ""; showMain(); render();
+  } else if (r.status === 401) {
+    delete saved.token; store(); showPair(t("This phone is no longer paired with the player. Pair it again.")); return;
+  } else {
+    showMain();
+    $("error").textContent = r.status === 0 ? t("Not connected to the player. Trying again…") : errorText(r.json, "The other player did not understand the request.");
+  }
+  timer = setTimeout(poll, document.hidden ? 5000 : 1000);
+}
+document.addEventListener("visibilitychange", () => { if (!document.hidden) poll(); });
+
+$("playpause").onclick = () => send({ do: "play_pause" });
+$("prev").onclick = () => send({ do: "previous" });
+$("next").onclick = () => send({ do: "next" });
+const seek = $("seek");
+seek.addEventListener("input", () => {
+  seeking = true;
+  const len = status && status.song ? status.song.length : 0;
+  const at = len * seek.value / 1000;
+  $("at").textContent = fmt(at); $("left").textContent = "-" + fmt(len - at);
+});
+seek.addEventListener("change", async () => {
+  const len = status && status.song ? status.song.length : 0;
+  await send({ do: "seek", seconds: len * seek.value / 1000 });
+  seeking = false;
+});
+const vol = $("volume");
+vol.addEventListener("input", () => { volumeHeld = true; });
+vol.addEventListener("change", async () => { await send({ do: "volume", value: vol.value / 100 }); volumeHeld = false; });
+
+function tab(which) {
+  $("tabqueue").classList.toggle("on", which === "queue");
+  $("tabsearch").classList.toggle("on", which === "search");
+  $("queue").classList.toggle("hidden", which !== "queue");
+  $("search").classList.toggle("hidden", which !== "search");
+  if (which === "search") $("query").focus();
+}
+$("tabqueue").onclick = () => tab("queue");
+$("tabsearch").onclick = () => tab("search");
+
+let searchTimer = 0, searchGen = 0;
+$("query").addEventListener("input", () => { clearTimeout(searchTimer); searchTimer = setTimeout(search, 300); });
+async function search() {
+  const q = $("query").value.trim();
+  const gen = ++searchGen;
+  const out = $("results");
+  if (!q) { out.replaceChildren(); return; }
+  const r = await api("GET", "/search?q=" + encodeURIComponent(q));
+  if (gen !== searchGen) return;
+  out.replaceChildren();
+  if (!r.ok || !r.json) { const e = document.createElement("div"); e.className = "error"; e.textContent = r.status === 0 ? t("Not connected to the player. Trying again…") : errorText(r.json, "The other player did not understand the request."); out.append(e); return; }
+  const { songs = [], albums = [] } = r.json;
+  if (!songs.length && !albums.length) { const e = document.createElement("div"); e.className = "empty"; e.textContent = t("No song or album matches."); out.append(e); return; }
+  if (albums.length) {
+    const h = document.createElement("h2"); h.textContent = t("Albums"); out.append(h);
+    const l = document.createElement("div"); l.className = "list";
+    for (const a of albums) {
+      l.append(row(a.title, a.artist, [
+        [t("Add to Queue"), "act", () => send({ do: "add", codes: a.codes }, t("Added to the queue."))]
+      ], () => send({ do: "play", codes: a.codes, start: 0, name: a.title }, t("Playing."))));
+    }
+    out.append(l);
+  }
+  if (songs.length) {
+    const h = document.createElement("h2"); h.textContent = t("Songs"); out.append(h);
+    const l = document.createElement("div"); l.className = "list";
+    const codes = songs.map(s => s.code);
+    songs.forEach((s, i) => {
+      l.append(row(s.title, [s.artist, s.album].filter(Boolean).join(" — "), [
+        [t("Play Next"), "act", () => send({ do: "play_next", codes: [s.code] }, t("Plays next."))],
+        [t("Add to Queue"), "act", () => send({ do: "add", codes: [s.code] }, t("Added to the queue."))]
+      ], () => send({ do: "play", codes, start: i, name: q }, t("Playing."))));
+    });
+    out.append(l);
+  }
+}
+
+if (saved.token) { showMain(); poll(); } else { showPair(""); }
+</script>
+</body>
+</html>

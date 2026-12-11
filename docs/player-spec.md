@@ -3514,3 +3514,23 @@ as before. Ethical: the profile button at the top left of the sidebar. Skin Head
 next to the search box. Every function stays reachable in every theme; the Standard layout reaches the profile
 functions from Settings → Profiles and Your Stats. Settled while building: the Ethical sidebar's top row cuts the app's
 name to the sidebar's width, since a row wider than the kept width made the panel grow and shrink in turns.
+
+## 2.29 (built on 2026-12-11)
+
+Issue #13 item 26, the phone remote, after the CD work and 2.28 (the user's order of 2026-12-10). The user was asked on
+a card whether the remote should first work in a phone's browser or only inside the Android app (item 9); the
+recommended "Phone's browser first" was built while the card waited, since it reaches every phone with nothing to
+install and the Android app can reuse it.
+
+### The remote page
+
+The controlled player's server (2.13, port 52101, only answering the local network) also serves a page for a phone's
+browser at its address (`http://<address>/`). Settings → Network shows that address with Copy while "Let paired
+computers control this player" is on. The page pairs with the six-digit code of Pair a Computer… (the phone is named
+iPhone, iPad, Android phone or Phone), keeps its key in the browser, and then shows: the song playing with cover,
+artist and album, the position (drag to seek), Previous, Play/Pause, Next, the volume (greyed with a note when the
+player's volume is fixed), Up Next (tap to play now, × to remove, "And {n} more") and Search (albums: tap to play, Add to
+Queue; songs: tap to play, Play Next, Add to Queue). Forget This Player forgets the key in that browser; a key the player
+no longer knows brings the pairing form back. Settled while building: the page is one file built into the app (no
+outside fonts, scripts or images), puts every text in through `textContent`, and is served with a strict
+Content-Security-Policy; it is in the app's language, and follows a change of language at its next load.

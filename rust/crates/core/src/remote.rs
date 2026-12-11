@@ -17,6 +17,11 @@
 //! * The controlling copy uses [`find_players`], [`describe`], [`pair`], [`status`],
 //!   [`command`], [`search`] and [`cover`].  Nothing here leaves the local network, and no
 //!   proxy is used.
+//! * 2.29 (issue #13 item 26, a phone as a remote): the server also answers `/` with a page
+//!   for a phone's browser ([`page_html`], `remote_page.html`), which pairs with the same code
+//!   and then uses the same requests as another copy: `/status`, `/command`, `/search` and
+//!   `/cover/`.  Its texts are the app's, in the app's language ([`Hub::set_page_texts`]); the
+//!   page loads nothing from anywhere else.
 
 use std::collections::HashMap;
 use std::io::Read;
@@ -58,6 +63,58 @@ pub const BAD_REQUEST: &str = "The other player did not understand the request."
 /// 2.16: the server also runs while only the library is offered to paired computers.
 pub const NOT_CONTROLLED: &str = "That player does not let paired computers control it now. On it, turn on Settings → Network → Let paired computers control this player.";
 pub const SENTENCES: [&str; 7] = [NOT_PAIRED, NO_CODE, WRONG_CODE, NOT_A_PLAYER, NO_SUCH_SONG, BAD_REQUEST, NOT_CONTROLLED];
+
+/// 2.29: the page for a phone's browser (`/`); `__LANG__` and `__TEXTS__` are filled in by
+/// [`page_html`].
+const PAGE: &str = include_str!("remote_page.html");
+/// 2.29: every text the phone's page shows (besides [`SENTENCES`], which the server answers
+/// with): the app translates each one ([`Hub::set_page_texts`]).
+pub const PAGE_TEXTS: [&str; 31] = [
+    "Pair this phone",
+    "On the computer, open Settings → Network, choose Pair a Computer… and type the six digits it shows here.",
+    "Pairing code",
+    "Pair",
+    "Forget This Player",
+    "Android phone",
+    "Phone",
+    "Nothing is playing.",
+    "Play",
+    "Pause",
+    "Previous",
+    "Next",
+    "Position",
+    "Volume",
+    "The volume is set on the amplifier or DAC there (bit-perfect playback).",
+    "Up Next",
+    "Nothing comes next.",
+    "And {n} more",
+    "Search",
+    "Search the library",
+    "No song or album matches.",
+    "Albums",
+    "Songs",
+    "Play Next",
+    "Add to Queue",
+    "Playing.",
+    "Plays next.",
+    "Added to the queue.",
+    "Not connected to the player. Trying again…",
+    "This phone is no longer paired with the player. Pair it again.",
+    "Universal Music Player",
+];
+
+/// 2.29: the phone's page with `texts` (English text → the text shown) in the language `lang`
+/// ("en", "ja").
+pub fn page_html(lang: &str, texts: &[(String, String)]) -> String {
+    let mut o = Obj::new();
+    for (en, shown) in texts {
+        o = o.put(en.as_str(), shown.as_str());
+    }
+    // (inside a <script>: "</" must not end it)
+    let json = json::dumps(&o.build(), json::Style::COMPACT).replace("</", "<\\/");
+    let lang: String = lang.chars().filter(|c| c.is_ascii_alphanumeric() || *c == '-').take(16).collect();
+    PAGE.replace("__LANG__", if lang.is_empty() { "en" } else { &lang }).replace("__TEXTS__", &json)
+}
 
 // ------------------------------------------------------------------ the data ---
 
@@ -480,6 +537,8 @@ pub struct Hub {
     offer: RwLock<Option<Offer>>,
     /// 2.16: the changes paired computers made to the library
     changes: Mutex<Vec<crate::connlib::Change>>,
+    /// 2.29: the phone's page, made by `page_html()` with the app's texts
+    page: RwLock<String>,
 }
 
 /// 2.16: what the player offers paired computers of its library (`share_library` on).
@@ -508,7 +567,19 @@ impl Hub {
             control: AtomicBool::new(true),
             offer: RwLock::new(None),
             changes: Mutex::new(vec![]),
+            page: RwLock::new(page_html("en", &[])),
         })
+    }
+
+    /// 2.29: the texts of the phone's page in the app's language (`lang` as "en" or "ja"):
+    /// each text of `PAGE_TEXTS` and `SENTENCES` with what the app shows for it.
+    pub fn set_page_texts(&self, lang: &str, texts: Vec<(String, String)>) {
+        *self.page.write().unwrap_or_else(|e| e.into_inner()) = page_html(lang, &texts);
+    }
+
+    /// 2.29: the phone's page as it is served.
+    pub fn page(&self) -> String {
+        self.page.read().unwrap_or_else(|e| e.into_inner()).clone()
     }
 
     /// 2.16: whether paired computers may control the player.
@@ -928,6 +999,21 @@ fn handle(mut stream: TcpStream, shared: &Shared) -> std::io::Result<()> {
         return send_json(&mut stream, 403, &error_json(NOT_CONTROLLED));
     }
     match (req.method.as_str(), path.as_str()) {
+        // 2.29: the phone's page (no token: it pairs first); it loads nothing from elsewhere
+        ("GET" | "HEAD", "/" | "/remote") => {
+            let page = hub.page();
+            let headers = [
+                ("Content-Type", "text/html; charset=utf-8".to_string()),
+                ("Cache-Control", "no-store".to_string()),
+                ("X-Content-Type-Options", "nosniff".to_string()),
+                ("Referrer-Policy", "no-referrer".to_string()),
+                (
+                    "Content-Security-Policy",
+                    "default-src 'none'; connect-src 'self'; img-src 'self' blob:; style-src 'unsafe-inline'; script-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'".to_string(),
+                ),
+            ];
+            netshare::respond(&mut stream, 200, "OK", &headers, page.as_bytes(), req.method == "HEAD")
+        }
         ("GET" | "HEAD", "/description.xml") => {
             netshare::respond(&mut stream, 200, "OK", &[("Content-Type", "text/xml; charset=\"utf-8\"".into())], description(shared).as_bytes(), req.method == "HEAD")
         }

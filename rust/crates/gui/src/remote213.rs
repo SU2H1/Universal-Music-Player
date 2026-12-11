@@ -176,6 +176,19 @@ fn this_player_is_paired_and_controlled_from_another_computer_213() {
     for t in ["Let paired computers control this player", "Control from another computer", "Paired computers can control this player."] {
         assert!(has(&texts, t), "{t:?} in Settings → Network");
     }
+    // ---- 2.29 (item 26): a phone's browser is a remote too: its address, and the page in the
+    // app's language (`phone229.rs` in the core tests the page itself)
+    let address = p.remote.phone_address.clone().expect("the phone's address");
+    assert!(address.starts_with("http://") && address.ends_with('/'), "{address}");
+    assert!(has(&texts, "From a phone on the same network") && has(&texts, &address), "{address}");
+    let page = |p: &Player| p.remote.hub.as_ref().unwrap().page();
+    assert!(page(&p).contains("<html lang=\"en\">"));
+    i18n::set_thread_language("日本語");
+    settle(&ctx, &mut p);
+    assert!(page(&p).contains("<html lang=\"ja\">"), "in Japanese once the app is");
+    i18n::set_thread_language("English");
+    settle(&ctx, &mut p);
+    assert!(page(&p).contains("<html lang=\"en\">"));
     let pair = wait_text(&ctx, &mut p, "Pair a Computer…");
     click(&ctx, &mut p, pair.center());
     let code = p.remote.hub.as_ref().unwrap().code().expect("a code is shown").0;

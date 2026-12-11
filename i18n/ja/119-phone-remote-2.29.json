@@ -1,0 +1,24 @@
+{
+ "strings": {
+  "Pair this phone": "このスマートフォンをペアリング",
+  "On the computer, open Settings → Network, choose Pair a Computer… and type the six digits it shows here.": "コンピュータで「設定」→「ネットワーク」を開いて「コンピュータとペアリング…」を選び、表示された 6 桁の数字をここに入力してください。",
+  "Pairing code": "ペアリングコード",
+  "Android phone": "Android スマートフォン",
+  "Phone": "スマートフォン",
+  "Nothing is playing.": "何も再生していません。",
+  "Position": "再生位置",
+  "The volume is set on the amplifier or DAC there (bit-perfect playback).": "音量は再生側のアンプまたは DAC で調整します（ビットパーフェクト再生）。",
+  "Nothing comes next.": "次に再生する曲はありません。",
+  "And {n} more": "ほか {n} 曲",
+  "Search the library": "ライブラリを検索",
+  "No song or album matches.": "一致する曲やアルバムはありません。",
+  "Playing.": "再生します。",
+  "Plays next.": "次に再生します。",
+  "Added to the queue.": "キューに追加しました。",
+  "Not connected to the player. Trying again…": "プレーヤーにつながっていません。もう一度試しています…",
+  "This phone is no longer paired with the player. Pair it again.": "このスマートフォンとプレーヤーのペアリングは解除されました。もう一度ペアリングしてください。",
+  "From a phone on the same network: open this address in its browser, choose Pair a Computer… here and type the code on the phone.": "同じネットワークのスマートフォンから操作するには、スマートフォンのブラウザでこのアドレスを開き、ここで「コンピュータとペアリング…」を選んで、表示されたコードをスマートフォンに入力してください。",
+  "Copies the address": "アドレスをコピーします"
+ },
+ "patterns": {}
+}

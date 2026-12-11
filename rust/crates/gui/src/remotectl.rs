@@ -30,6 +30,12 @@ use crate::look::{self, Palette};
 use crate::pages::pill;
 use crate::player::{Page, Player};
 
+/// 2.29: the texts of the phone's page (`remote::PAGE_TEXTS` and the server's sentences),
+/// each with what the app shows for it.
+pub fn page_texts() -> Vec<(String, String)> {
+    remote::PAGE_TEXTS.iter().chain(remote::SENTENCES.iter()).map(|t| (t.to_string(), realhires::i18n::tr_text(t))).collect()
+}
+
 /// The start of a Network page key that is a player to control.
 pub const REMOTE_PREFIX: &str = "remote\u{1f}";
 /// How often a shown player is asked what it plays.
@@ -100,6 +106,10 @@ pub struct RemoteCtl {
     pub notice: String,
     /// the tests: the server's ports
     pub config: Option<remote::Config>,
+    /// 2.29: the language the phone's page was last given its texts in
+    page_language: &'static str,
+    /// 2.29: the phone's address as Settings → Network showed it last (for the tests)
+    pub phone_address: Option<String>,
     // ---- the controlling copy
     /// the players found at the last search of the Network page
     pub players: Vec<RemotePlayer>,
@@ -117,6 +127,8 @@ impl Default for RemoteCtl {
             server: None,
             error: String::new(),
             starting: false,
+            page_language: "",
+            phone_address: None,
             songs_gen: None,
             building: None,
             next_check: Instant::now(),
@@ -295,6 +307,12 @@ impl Player {
         while let Ok(msg) = self.remote.rx.try_recv() {
             self.remote_message(msg);
         }
+        // 2.29: the phone's page speaks the app's language
+        let lang = realhires::i18n::language();
+        if let Some(h) = self.remote.hub.as_ref().filter(|_| self.remote.page_language != lang) {
+            h.set_page_texts(lang, page_texts());
+            self.remote.page_language = lang;
+        }
         let commands = self.remote.hub.as_ref().map(|h| h.take_commands()).unwrap_or_default();
         for c in commands {
             self.remote_command(c);
@@ -354,6 +372,7 @@ impl Player {
                 let ctx = self.ctx.clone();
                 h.set_waker(move || ctx.request_repaint());
                 self.remote.hub = Some(h.clone());
+                self.remote.page_language = ""; // (its page gets the texts at the next tick)
                 h
             }
         };
@@ -595,6 +614,25 @@ impl Player {
         ui.add_space(4.0);
         ui.label(RichText::new(self.remote_state_text()).color(pal.secondary));
         let hub = self.remote.hub.clone().filter(|_| self.remote.server.is_some());
+        // 2.29 (issue #13 item 26): a phone's browser is a remote too, at this address
+        if let Some(address) = self.remote.server.as_ref().filter(|_| self.scanner.cfg.remote_control).map(|s| format!("http://{}/", s.address())) {
+            ui.add_space(6.0);
+            ui.label(
+                RichText::new(tr!(
+                    "From a phone on the same network: open this address in its browser, choose Pair a Computer… here and type the code on the phone."
+                ))
+                .color(pal.secondary),
+            );
+            ui.horizontal(|ui| {
+                ui.label(RichText::new(address.as_str()).font(look::title(16.0)).color(pal.accent));
+                if ui.small_button(tr!("Copy")).on_hover_text(tr!("Copies the address")).clicked() {
+                    ui.ctx().copy_text(address.clone());
+                }
+            });
+            self.remote.phone_address = Some(address);
+        } else {
+            self.remote.phone_address = None;
+        }
         if let Some(h) = &hub {
             ui.add_space(6.0);
             match h.code() {
