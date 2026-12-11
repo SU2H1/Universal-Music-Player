@@ -2,6 +2,8 @@
 
 **Control the player from your phone.** A phone or tablet (Android, iPhone or iPad) can now be the player's remote in its own browser, with nothing to install. Turn on **Settings → Network → Let paired computers control this player**, open the address shown there (such as `http://192.168.1.20/`) in the phone's browser, choose **Pair a Computer…** on the player and type the code on the phone. The phone then shows the song playing with its cover, lets you seek, skip, pause and change the volume, shows **Up Next** (tap a song to play it now) and searches the library (play an album or a song, **Play Next** or **Add to Queue**). The phone stays paired until you choose **Forget This Player** on it or **Remove** in the player's Settings → Network. Only devices on your local network are answered, and each phone has its own key.
 
+**Fixed.** On a Mac, a job such as measuring loudness could stop for good at one song when the player started another program (for example the next song) at the same moment. The player no longer waits for a program that has already finished.
+
 ## Download
 
 Pick the package for your computer, unpack it and run it. FFmpeg is bundled, so nothing else has to be installed.

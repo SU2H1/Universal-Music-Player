@@ -3534,3 +3534,5 @@ Queue; songs: tap to play, Play Next, Add to Queue). Forget This Player forgets 
 no longer knows brings the pairing form back. Settled while building: the page is one file built into the app (no
 outside fonts, scripts or images), puts every text in through `textContent`, and is served with a strict
 Content-Security-Policy; it is in the app's language, and follows a change of language at its next load.
+
+A fix found on CI went into the same release: on macOS a program started by one thread could keep a pipe that another thread had just made (Rust marks it close-on-exec only after making it there), so whoever read that pipe waited for the wrong program. Programs started through `probe::command()` now get only standard input, output and errors on macOS, and `probe::output_within()` no longer waits for a pipe's end once its program has ended.
