@@ -3,6 +3,10 @@
 
 #![cfg_attr(windows, windows_subsystem = "windows")]
 
+#[cfg(target_os = "android")]
+mod android; // issue #13 item 9: the Android version's start
+#[cfg(any(target_os = "android", test))]
+mod androidpaths;
 mod addonbrowser;
 mod addonwin;
 #[cfg(test)]
@@ -26,6 +30,7 @@ mod dspwin;
 mod editinfo;
 mod editlyrics;
 mod eqwin;
+mod filepick;
 mod foryou;
 mod ethical;
 mod fullscreen;
@@ -225,6 +230,14 @@ fn icon() -> Option<egui::IconData> {
     Some(egui::IconData { width: img.width(), height: img.height(), rgba: img.into_raw() })
 }
 
+/// issue #13 item 9: where Android's NativeActivity starts the app (`crates/android` builds this
+/// file as the library it loads).
+#[cfg(target_os = "android")]
+#[no_mangle]
+fn android_main(app: winit::platform::android::activity::AndroidApp) {
+    android::main(app);
+}
+
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     // 2.5 (11c): the app checks a VST plugin in a process of its own (`vstwin::probe_command()`)
@@ -283,6 +296,7 @@ fn main() {
         );
         eprintln!("{text}");
         // a windowed program has no console on Windows, so say it where it can be seen
+        #[cfg(not(target_os = "android"))]
         let _ = rfd::MessageDialog::new()
             .set_level(rfd::MessageLevel::Error)
             .set_title(realhires::APP_NAME)

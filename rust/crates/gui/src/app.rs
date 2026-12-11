@@ -796,7 +796,7 @@ impl App {
     }
 
     pub fn add_folder_dialog(&mut self) {
-        if let Some(d) = rfd::FileDialog::new().set_title(tr!("Choose a music folder")).pick_folder() {
+        if let Some(d) = crate::filepick::FileDialog::new().set_title(tr!("Choose a music folder")).pick_folder() {
             self.add_source(&d.to_string_lossy());
         }
     }
@@ -804,7 +804,7 @@ impl App {
     pub fn add_files_dialog(&mut self) {
         let exts: Vec<String> =
             self.cfg.extension_set().iter().map(|e| e.trim_start_matches('.').to_string()).collect();
-        if let Some(files) = rfd::FileDialog::new()
+        if let Some(files) = crate::filepick::FileDialog::new()
             .set_title(tr!("Choose audio files"))
             .add_filter(tr!("Audio files"), &exts)
             .add_filter(tr!("All files"), &["*"])
@@ -3347,7 +3347,7 @@ impl App {
             return;
         }
         let (name, ext) = if json { ("realhires-report.json", "json") } else { ("realhires-report.csv", "csv") };
-        let Some(path) = rfd::FileDialog::new().set_file_name(name).add_filter(ext.to_uppercase(), &[ext]).save_file()
+        let Some(path) = crate::filepick::FileDialog::new().set_file_name(name).add_filter(ext.to_uppercase(), &[ext]).save_file()
         else {
             return;
         };

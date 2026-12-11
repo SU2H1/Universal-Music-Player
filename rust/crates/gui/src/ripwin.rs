@@ -657,7 +657,7 @@ impl RipWin {
                         let g = elided(ui, &self.folder, look::text(12.5), pal.text, max);
                         ui.label(g);
                         if ui.button(tr!("Choose…")).clicked() {
-                            if let Some(d) = rfd::FileDialog::new().set_title(tr!("Folder for ripped CDs")).pick_folder() {
+                            if let Some(d) = crate::filepick::FileDialog::new().set_title(tr!("Folder for ripped CDs")).pick_folder() {
                                 self.folder = d.to_string_lossy().into_owned();
                                 state.rip_folder = self.folder.clone();
                                 save = true;

@@ -225,7 +225,7 @@ pub fn plcover_window(p: &mut Player, ctx: &egui::Context, pal: &Palette) -> boo
     }
     p.pl_covers.win = Some(w);
     if choose {
-        if let Some(path) = rfd::FileDialog::new()
+        if let Some(path) = crate::filepick::FileDialog::new()
             .set_title(tr!("Choose a picture"))
             .add_filter(tr!("Pictures"), &["jpg", "jpeg", "png", "webp", "bmp", "gif"])
             .pick_file()

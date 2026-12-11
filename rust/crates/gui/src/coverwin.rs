@@ -634,7 +634,7 @@ impl CoverWin {
             }
         }
         if pick {
-            let file = rfd::FileDialog::new()
+            let file = crate::filepick::FileDialog::new()
                 .set_title(tr!("Choose the new cover"))
                 .add_filter(tr!("JPEG or PNG images"), &["jpg", "jpeg", "png", "JPG", "JPEG", "PNG"])
                 .pick_file();
@@ -645,7 +645,7 @@ impl CoverWin {
         if save {
             if let Some(src) = &self.source {
                 let ext = src.ext();
-                let file = rfd::FileDialog::new()
+                let file = crate::filepick::FileDialog::new()
                     .set_title(tr!("Save the cover as"))
                     .set_file_name(format!("cover{ext}"))
                     .add_filter(

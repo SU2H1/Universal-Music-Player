@@ -359,7 +359,7 @@ pub fn picture_window(p: &mut Player, ctx: &egui::Context, pal: &Palette) -> boo
         }
     }
     if choose {
-        let file = rfd::FileDialog::new()
+        let file = crate::filepick::FileDialog::new()
             .set_title(tr!("Choose a picture"))
             .add_filter(tr!("Pictures"), &["jpg", "jpeg", "png", "webp", "bmp", "gif"])
             .pick_file();

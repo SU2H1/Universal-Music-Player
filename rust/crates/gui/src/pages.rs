@@ -3033,7 +3033,7 @@ impl Player {
                 }
             }
             if ui.button(tr!("Import theme…")).clicked() {
-                if let Some(path) = rfd::FileDialog::new().add_filter(tr!("Universal Music Player theme"), &["json"]).pick_file() {
+                if let Some(path) = crate::filepick::FileDialog::new().add_filter(tr!("Universal Music Player theme"), &["json"]).pick_file() {
                     self.import_theme_path(&path);
                 }
             }
@@ -3045,7 +3045,7 @@ impl Player {
                 let _ = self.apply_name(crate::player::NameAction::NewTheme(current.name.clone()), &name);
             }
             if ui.button(tr!("Export…")).clicked() {
-                if let Some(path) = rfd::FileDialog::new()
+                if let Some(path) = crate::filepick::FileDialog::new()
                     .add_filter(tr!("Universal Music Player theme"), &["json"])
                     .set_file_name(format!("{}.json", current.name))
                     .save_file()

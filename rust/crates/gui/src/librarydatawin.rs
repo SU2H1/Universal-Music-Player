@@ -736,7 +736,7 @@ impl Player {
         #[cfg(not(test))]
         {
             let name = format!("{} data {}.json", realhires::APP_NAME, chrono::Local::now().format("%Y-%m-%d"));
-            let file = rfd::FileDialog::new()
+            let file = crate::filepick::FileDialog::new()
                 .set_title(tr!("Export My Data"))
                 .add_filter(tr!("{app} data", app = realhires::APP_NAME), &["json"])
                 .set_file_name(name)
@@ -751,7 +751,7 @@ impl Player {
     pub fn import_my_data(&mut self) {
         #[cfg(not(test))]
         {
-            let file = rfd::FileDialog::new()
+            let file = crate::filepick::FileDialog::new()
                 .set_title(tr!("Import My Data"))
                 .add_filter(tr!("{app} data", app = realhires::APP_NAME), &["json"])
                 .add_filter(tr!("All files"), &["*"])
