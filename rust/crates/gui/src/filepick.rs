@@ -74,8 +74,8 @@ mod android {
         }
         fn not_offered() {
             super::notice(
-                tr!("Not in the Android version yet").to_string(),
-                tr!("Choosing a file on the phone is not offered in the Android version yet. Copy the file to the computer version of the app, or put it beside your songs.")
+                tr!("Not in the Android version").to_string(),
+                tr!("Programs and plugins made for computers (VST plugins, encoder programs) cannot run in the Android version, so they cannot be chosen here.")
                     .to_string(),
             );
         }

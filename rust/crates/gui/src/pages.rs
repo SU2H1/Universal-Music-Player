@@ -3098,10 +3098,11 @@ impl Player {
                     }
                 }
             }
-            if ui.button(tr!("Import theme…")).clicked() {
-                if let Some(path) = crate::filepick::FileDialog::new().add_filter(tr!("Universal Music Player theme"), &["json"]).pick_file() {
-                    self.import_theme_path(&path);
-                }
+            let clicked = ui.button(tr!("Import theme…")).clicked();
+            if let Some(path) = crate::folderbrowse::file(ui.ctx(), clicked, "theme-import", tr!("Import theme…"), &["json"], || {
+                crate::filepick::FileDialog::new().add_filter(tr!("Universal Music Player theme"), &["json"]).pick_file()
+            }) {
+                self.import_theme_path(&path);
             }
         });
         ui.add_space(8.0);

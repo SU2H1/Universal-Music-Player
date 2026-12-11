@@ -2277,8 +2277,21 @@ impl App {
             if let Some(d) = crate::folderbrowse::folder(ui.ctx(), clicked, "quality-folder", tr!("Choose a music folder")) {
                 self.add_source(&d.to_string_lossy());
             }
-            if icon_text_button(ui, Icon::Note, tr!("Add Files…"), true).clicked() {
+            let clicked = icon_text_button(ui, Icon::Note, tr!("Add Files…"), true).clicked();
+            if clicked && !crate::folderbrowse::in_app() {
                 self.add_files_dialog();
+            } else {
+                // a phone: one file at a time in the app's own window (the kinds are only needed
+                // when the window opens)
+                let exts: Vec<String> = if clicked {
+                    self.cfg.extension_set().iter().map(|e| e.trim_start_matches('.').to_string()).collect()
+                } else {
+                    Vec::new()
+                };
+                let exts: Vec<&str> = exts.iter().map(String::as_str).collect();
+                if let Some(f) = crate::folderbrowse::file(ui.ctx(), clicked, "quality-files", tr!("Choose audio files"), &exts, || None) {
+                    self.add_source(&f.to_string_lossy());
+                }
             }
             if flat_button(ui, tr!("Clear"), !self.scanning)
                 .on_hover_text(tr!("Remove every source and result from the list"))

@@ -9,6 +9,7 @@
 //! * the small player shows the song playing, pauses it and opens the full-screen player;
 //! * Android's back gesture (Key::BrowserBack) goes back;
 //! * what the pages draw stays inside the phone's width;
+//! * Choose a Folder chooses folders, and files to import (only the files of the right kind);
 //! * a desktop-sized window keeps the theme's own layout.
 
 use egui::{pos2, vec2, Event, Key, PointerButton, Pos2, Rect};
@@ -258,6 +259,41 @@ fn the_phone_layout_9() {
     tap(&ctx, &mut p, at);
     assert!(p.folder_browser.is_none());
     run_until(&ctx, &mut p, "the new library folder", |p| p.scanner.cfg.library_folders.iter().any(|f| f.ends_with("More Music")));
+
+    // ---- a file to import is chosen in the same window, which then lists the folder's files of
+    // that kind and has no Use This Folder (a tap takes the file): Import tab… of Settings
+    let mut pocket = realhires::smarttabs::Tab::new("Pocket");
+    pocket.rules = vec![realhires::smarttabs::new_rule("liked")];
+    realhires::smarttabs::export_tab(&pocket, &other.join("Pocket.json")).unwrap();
+    std::fs::write(other.join("notes.txt"), "not a tab").unwrap();
+    p.import_tab_dialog();
+    settle(&ctx, &mut p);
+    let at = b(&p, "dir:More Music");
+    tap(&ctx, &mut p, at);
+    {
+        let fb = p.folder_browser.as_ref().expect("the window for a file");
+        assert_eq!(fb.files, vec!["Pocket.json".to_string()], "only tab files are listed");
+        assert!(!fb.hits.iter().any(|(k, _)| k == "use"), "{:?}", fb.hits);
+    }
+    let at = b(&p, "file:Pocket.json");
+    tap(&ctx, &mut p, at);
+    assert!(p.folder_browser.is_none());
+    assert_eq!(p.page, Page::Tab("Pocket".into()), "the tab was imported and its page opened");
+    // a button's own file (as Import theme… and the pictures): the file goes back to the button
+    let mut night = realhires::themes::builtin("Midnight").unwrap();
+    night.name = "Pocket Night".into();
+    std::fs::write(other.join("Pocket Night.json"), realhires::themes::export_theme(&night)).unwrap();
+    assert!(crate::folderbrowse::file(&ctx, true, "theme-import", "Import theme…", &["json"], || panic!("no system dialog")).is_none());
+    settle(&ctx, &mut p);
+    assert_eq!(p.folder_browser.as_ref().map(|b| b.purpose), Some(crate::folderbrowse::Purpose::For("theme-import")));
+    let at = b(&p, "dir:More Music");
+    tap(&ctx, &mut p, at);
+    assert_eq!(p.folder_browser.as_ref().unwrap().files, vec!["Pocket Night.json".to_string(), "Pocket.json".to_string()]);
+    let at = b(&p, "file:Pocket Night.json");
+    tap(&ctx, &mut p, at);
+    assert!(p.folder_browser.is_none());
+    let chosen = crate::folderbrowse::file(&ctx, false, "theme-import", "", &[], || None);
+    assert_eq!(chosen, Some(other.join("Pocket Night.json")));
 
     // ---- Settings on a phone: its tabs as rows, a tab over the whole width, Back to the list
     p.go(Page::Settings);

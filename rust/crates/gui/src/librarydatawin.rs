@@ -749,6 +749,10 @@ impl Player {
 
     /// Import My Data… (the system's file dialog; tests call `import_my_data_from()`).
     pub fn import_my_data(&mut self) {
+        if crate::folderbrowse::in_app() {
+            self.open_file_browser(crate::folderbrowse::Import::MyData, tr!("Import My Data"), &["json"]);
+            return;
+        }
         #[cfg(not(test))]
         {
             let file = crate::filepick::FileDialog::new()

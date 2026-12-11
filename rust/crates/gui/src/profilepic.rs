@@ -358,14 +358,12 @@ pub fn picture_window(p: &mut Player, ctx: &egui::Context, pal: &Palette) -> boo
             w.message.clear();
         }
     }
-    if choose {
-        let file = crate::filepick::FileDialog::new()
-            .set_title(tr!("Choose a picture"))
-            .add_filter(tr!("Pictures"), &["jpg", "jpeg", "png", "webp", "bmp", "gif"])
-            .pick_file();
-        if let Some(path) = file {
-            let _ = p.choose_profile_picture(&id, &path);
-        }
+    let pictures = ["jpg", "jpeg", "png", "webp", "bmp", "gif"];
+    let file = crate::folderbrowse::file(ctx, choose, "profile-picture", tr!("Choose a picture"), &pictures, || {
+        crate::filepick::FileDialog::new().set_title(tr!("Choose a picture")).add_filter(tr!("Pictures"), &pictures).pick_file()
+    });
+    if let Some(path) = file {
+        let _ = p.choose_profile_picture(&id, &path);
     }
     let esc = p.name_dialog.is_none() && p.confirm.is_none() && ctx.input(|i| i.key_pressed(egui::Key::Escape));
     if !open || esc {

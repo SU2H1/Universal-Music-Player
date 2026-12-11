@@ -364,6 +364,10 @@ impl Player {
     }
 
     fn import_layout_dialog(&mut self) {
+        if crate::folderbrowse::in_app() {
+            self.open_file_browser(crate::folderbrowse::Import::Layout, tr!("Import a layout"), &["json"]);
+            return;
+        }
         if let Some(path) = crate::filepick::FileDialog::new()
             .set_title(tr!("Import a layout"))
             .add_filter(tr!("{app} layout", app = realhires::APP_NAME), &["json"])
