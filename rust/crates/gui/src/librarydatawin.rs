@@ -343,6 +343,9 @@ fn plan_lines(plan: &Plan) -> Vec<String> {
     add(plan.labels.len(), n_!("1 colour label"), n_!("{n} colour labels"));
     add(plan.song_eq.len(), n_!("the equalizer of 1 song"), n_!("the equalizers of {n} songs"));
     add(plan.song_moods.len(), n_!("the mood choices of 1 song"), n_!("the mood choices of {n} songs"));
+    if plan.layout.is_some() {
+        v.push(tr!("the layout of the sidebar and pages").to_string());
+    }
     v
 }
 
@@ -709,7 +712,12 @@ impl Player {
     /// Bring Them In (or Import): the plan goes into this computer's data.
     pub fn bring_in(&mut self) {
         let Some(w) = self.libdata.window.take() else { return };
+        let layout_before = self.state.layout.clone();
         let changed = ld::apply(&w.plan, &mut self.state, w.keep, &w.choices, realhires::store::now());
+        if self.state.layout != layout_before {
+            // 2.30 (issue #13 1bn): the other computer's layout, drawn at its sidebar width
+            self.layout_ui.force_width = true;
+        }
         let plays = self.history.as_ref().map(|h| h.add_plays(&w.plan.plays)).unwrap_or(0);
         if plays > 0 {
             self.history_gen += 1;

@@ -3917,13 +3917,25 @@ impl Player {
             // buttons at its right, where its quality badge could not be seen or hovered)
             // (2.11: room for the full-screen button too; the LCD may be 180 wide then)
             let mainstream = self.state.layout.mainstream();
-            let right_w = if mainstream { 432.0 } else { 400.0 };
+            // (2.30: the sleep timer after Repeat took 32 pixels, and in a 1024-pixel window the
+            // buttons at the right then ran over the LCD's quality badge. The buttons' width
+            // without the volume slider is measured as they are drawn (`fixed`, an estimate in the
+            // first frame), and where the LCD would be narrower than 180 the volume slider gives
+            // up the pixels, down to 48)
+            let fixed_key = ui.scope_id().with("bar-right-fixed");
+            let fixed: f32 = ui.data(|d| d.get_temp(fixed_key)).unwrap_or(if mainstream { 330.0 } else { 300.0 });
+            let vol_w = (ui.available_width() - 16.0 - 180.0 - fixed).clamp(48.0, 96.0);
+            let right_w = fixed + vol_w;
             let lcd_w = (ui.available_width() - right_w - 16.0).clamp(180.0, 720.0);
             let gap = ((ui.available_width() - right_w - lcd_w) / 2.0).max(8.0);
             ui.add_space(gap);
             self.lcd(ui, pal, lcd_w);
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 ui.spacing_mut().item_spacing.x = 4.0;
+                // (2.30: the slider takes exactly `vol_w`; egui's Slider is `slider_width` wide
+                // whatever size it is added with)
+                ui.spacing_mut().slider_width = vol_w;
+                let right_edge = ui.max_rect().right();
                 // 2.11 (issue #13 item 16): the full-screen player, in every layout
                 let fs = icons::button(ui, Icon::FullScreen, 28.0, false, true, tr!("Full screen"));
                 self.fs_buttons.bar = Some(fs.rect);
@@ -3939,7 +3951,7 @@ impl Player {
                         self.toggle_now_panel();
                     }
                 }
-                self.volume_controls(ui, 96.0);
+                self.volume_controls(ui, vol_w);
                 // 2.13 (item 10, batch 2): play on a network player
                 self.play_on_button(ui, pal, 28.0);
                 ui.add_space(6.0);
@@ -3971,7 +3983,14 @@ impl Player {
                 }
                 let liked = now_path.as_ref().is_some_and(|p| self.state.is_liked(p));
                 let heart = if liked { Icon::HeartFilled } else { Icon::Heart };
-                if icons::button(ui, heart, 28.0, liked, has, if liked { tr!("Unlike") } else { tr!("Like") }).clicked() {
+                let hb = icons::button(ui, heart, 28.0, liked, has, if liked { tr!("Unlike") } else { tr!("Like") });
+                // (2.30) what the buttons took without the slider, for the next frame
+                let measured = right_edge - hb.rect.left() - vol_w;
+                if (measured - fixed).abs() > 0.5 {
+                    ui.data_mut(|d| d.insert_temp(fixed_key, measured));
+                    ui.ctx().request_repaint();
+                }
+                if hb.clicked() {
                     if let Some(p) = now_path {
                         self.toggle_like(&p);
                     }

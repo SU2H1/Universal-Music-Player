@@ -314,6 +314,9 @@ fn library_data_comes_in_by_itself_and_moods_are_not_redone_230() {
     let a: Vec<String> = titles.iter().enumerate().map(|(i, t)| song(&music_a, i, t)).collect();
     let mut p = player(&ctx, &music_a, 3);
     p.state.set_liked(&a[0], true);
+    // (1bn) Network taken out of the sidebar on A
+    p.set_layout(realhires::layout::Layout { sidebar_hidden: vec!["network".into()], ..Default::default() });
+    assert_eq!(p.state.layout.sidebar_hidden, vec!["network".to_string()]);
     p.save_state();
     let track = p.lib.track(&a[0]).cloned().unwrap();
     assert!(p.history.as_ref().unwrap().add_play(&track, 5000.0, 120.0));
@@ -338,7 +341,9 @@ fn library_data_comes_in_by_itself_and_moods_are_not_redone_230() {
     assert!(p.state.is_liked(&b[0]), "A's like came along");
     assert_eq!(p.history.as_ref().unwrap().song_plays(&b[0]).0, 1, "and its play");
     let said = p.libdata.message.clone().map(|m| m.0).unwrap_or_default();
-    assert!(said.starts_with("Brought in: "), "{said:?}");
+    assert!(said.starts_with("Brought in: ") && said.contains("the layout of the sidebar and pages"), "{said:?}");
+    // (1bn) B was on the default layout, so A's came along: no Network in the sidebar
+    assert_eq!(p.state.layout.sidebar_hidden, vec!["network".to_string()], "A's layout came along");
     let store = realhires::moods::MoodStore::open(None).unwrap();
     for x in &b {
         assert_eq!(store.get(x).map(|m| m.bpm), Some(101), "{x}: A's mood, not analysed again");

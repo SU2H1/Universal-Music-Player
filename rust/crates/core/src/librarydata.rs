@@ -297,6 +297,10 @@ pub struct LibraryData {
     pub song_moods: Vec<(String, Vec<String>)>,
     /// `path` relative; `place` only in an export
     pub plays: Vec<Play>,
+    /// 2.30 (issue #13 1bn): the layout of the computer that wrote it (Customize Layout), so a
+    /// computer still on the default layout takes it; None in an export (it carries the
+    /// layout with the rest of player.json) and in files of older versions
+    pub layout: Option<crate::layout::Layout>,
 }
 
 fn strs(v: Option<&Value>) -> Vec<String> {
@@ -444,6 +448,7 @@ impl LibraryData {
             .put("song_eq", Value::Object(self.song_eq.iter().map(|(k, c)| (k.clone(), Value::Str(c.clone()))).collect()))
             .put("song_moods", Value::Object(self.song_moods.iter().map(|(k, m)| (k.clone(), str_array(m))).collect()))
             .put("plays", plays)
+            .put_if("layout", self.layout.is_some(), || self.layout.as_ref().map(crate::layout::Layout::to_json).unwrap_or(Value::Null))
             .build()
     }
 
@@ -517,6 +522,7 @@ impl LibraryData {
             song_eq: pairs("song_eq").into_iter().filter_map(|(k, c)| c.as_str().map(|c| (k, c.to_string()))).collect(),
             song_moods: pairs("song_moods").into_iter().map(|(k, m)| (k, strs(Some(&m)))).filter(|(_, m)| !m.is_empty()).collect(),
             plays: plays_from(v.get("plays")),
+            layout: v.get("layout").filter(|l| l.as_object().is_some()).map(crate::layout::Layout::from_json),
         })
     }
 
@@ -637,6 +643,9 @@ pub fn collect(
         .collect();
     plays.sort_by(|a, b| a.started.total_cmp(&b.started));
     LibraryData {
+        // 2.30 (issue #13 1bn): a library folder's file carries the layout too (an export, which
+        // keeps the places, has it with player.json's other parts)
+        layout: (!root.is_empty() && !places).then(|| st.layout.clone()),
         root: if root.is_empty() { String::new() } else { clean_root(root) },
         songs,
         liked,
@@ -748,6 +757,9 @@ pub struct Plan {
     pub plays: Vec<Play>,
     /// songs it speaks of that are not on this computer
     pub missing: usize,
+    /// 2.30 (issue #13 1bn): the other computer's layout, when this computer still has the
+    /// default one and the other's is not
+    pub layout: Option<crate::layout::Layout>,
 }
 
 impl Plan {
@@ -761,6 +773,7 @@ impl Plan {
             && self.song_eq.is_empty()
             && self.song_moods.is_empty()
             && self.plays.is_empty()
+            && self.layout.is_none()
     }
 
     /// Another plan's additions too (an export with several libraries).
@@ -778,6 +791,9 @@ impl Plan {
         let plays: HashSet<(i64, String)> = self.plays.iter().map(play_key).collect();
         self.plays.extend(other.plays.into_iter().filter(|p| !plays.contains(&play_key(p))));
         self.missing += other.missing;
+        if self.layout.is_none() {
+            self.layout = other.layout;
+        }
     }
 
     /// The playlists of the same name are shown once each (several libraries of an export
@@ -824,6 +840,9 @@ pub fn plan(data: &LibraryData, state: &PlayerState, plays: &[Play], m: &mut Mat
         f
     };
     let mut plan = Plan { library: data.library.clone(), computer: data.computer.clone(), written: data.written, ..Default::default() };
+    // 2.30 (issue #13 1bn): a layout chosen there comes along to a computer on the default one
+    // (where both chose one, this computer's stays, as for the other things)
+    plan.layout = data.layout.as_ref().filter(|l| !l.is_default() && state.layout.is_default()).map(crate::layout::Layout::cleaned);
     for (rels, liked) in [(&data.liked, true), (&data.disliked, false)] {
         for rel in rels {
             let Some(p) = local(rel) else { continue };
@@ -998,6 +1017,9 @@ pub fn apply(plan: &Plan, state: &mut PlayerState, conflicts: Keep, playlists: &
                 state.song_moods.insert(p.clone(), clean);
             }
         }
+    }
+    if let Some(l) = plan.layout.as_ref().filter(|_| state.layout.is_default()) {
+        state.layout = l.cleaned();
     }
     *state != before
 }
@@ -1549,5 +1571,43 @@ mod tests {
             Export::from_json(&json::parse(&format!("{{\"format\": \"{EXPORT_FORMAT}\", \"version\": 9}}")).unwrap()).err().as_deref(),
             Some(NEWER_DATA)
         );
+    }
+
+    #[test]
+    fn the_layout_comes_along_to_a_computer_on_the_default_one_230() {
+        use crate::layout::Layout;
+        let root = "/music";
+        let custom = Layout { sidebar_hidden: vec!["network".into()], ..Default::default() };
+        let mut sa = PlayerState::default();
+        sa.layout = custom.clone();
+        let mut info = |_: &str| None;
+        let mut data = collect(root, &[], &Source { state: &sa, plays: &[] }, &mut info, false);
+        assert_eq!(data.layout.as_ref(), Some(&custom), "a library folder's file carries the layout");
+        assert_eq!(collect(root, &[], &Source { state: &sa, plays: &[] }, &mut info, true).layout, None, "an export has it elsewhere");
+        data.library = "L".into();
+        data.computer = "A".into();
+        let back = LibraryData::from_json(&json::parse(&data.file_text()).unwrap()).unwrap();
+        assert_eq!(back.layout.as_ref(), Some(&custom), "and it round-trips");
+        // a computer on the default layout takes it
+        let tracks: Vec<(String, i64)> = vec![];
+        let mut fp = |_: &str| None;
+        let mut m = Matcher::new(vec![root.into()], &tracks, &mut fp);
+        let mut sb = PlayerState::default();
+        let plan = plan(&back, &sb, &[], &mut m);
+        assert_eq!(plan.layout.as_ref(), Some(&custom));
+        assert!(!plan.is_empty(), "the layout alone is something to bring in");
+        assert!(apply(&plan, &mut sb, Keep::Mine, &[], 1.0));
+        assert_eq!(sb.layout, custom);
+        // one that chose its own keeps it
+        let mut sc = PlayerState::default();
+        sc.layout = Layout { bar: "bottom".into(), ..Default::default() };
+        let mut m = Matcher::new(vec![root.into()], &tracks, &mut fp);
+        assert_eq!(plan_fn(&back, &sc, &[], &mut m).layout, None);
+        // an older version's file has none
+        let mut old = json::parse(&data.file_text()).unwrap();
+        if let Value::Object(items) = &mut old {
+            items.retain(|(k, _)| k != "layout");
+        }
+        assert_eq!(LibraryData::from_json(&old).unwrap().layout, None);
     }
 }

@@ -28,6 +28,7 @@
     "Minimize": "最小化",
     "Put this window away; the rip goes on, and the row at the bottom of the sidebar opens it again.": "このウィンドウをしまいます。リッピングは続き、サイドバーの一番下の行からもう一度開けます。",
     "Rip Audio CD: {status}": "オーディオCDをリッピング：{status}",
+    "the layout of the sidebar and pages": "サイドバーとページのレイアウト",
     "Bring in another computer's data by itself": "別のコンピュータのデータを自動で取り込む",
     "When a library folder holds likes, playlists, play history and other data from another computer, bring them in as soon as the library has been read, keeping this computer's choice where both changed the same thing; the foot of the sidebar says what came in. Off: a row there asks first.": "ライブラリのフォルダに別のコンピュータのお気に入り、プレイリスト、再生履歴などのデータがあるとき、ライブラリを読み込んだらすぐに取り込みます。両方で同じものが変更されていた場合は、このコンピュータの選択を残します。何を取り込んだかはサイドバーの下に表示されます。オフ：そこに表示される行で先に確認します。"
   }
