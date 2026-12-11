@@ -353,7 +353,7 @@ impl Player {
 
     fn export_layout_dialog(&mut self) {
         let name = format!("{}.json", tr!("Layout"));
-        if let Some(path) = rfd::FileDialog::new()
+        if let Some(path) = crate::filepick::FileDialog::new()
             .set_title(tr!("Export the layout"))
             .set_file_name(&name)
             .add_filter(tr!("{app} layout", app = realhires::APP_NAME), &["json"])
@@ -364,7 +364,7 @@ impl Player {
     }
 
     fn import_layout_dialog(&mut self) {
-        if let Some(path) = rfd::FileDialog::new()
+        if let Some(path) = crate::filepick::FileDialog::new()
             .set_title(tr!("Import a layout"))
             .add_filter(tr!("{app} layout", app = realhires::APP_NAME), &["json"])
             .pick_file()

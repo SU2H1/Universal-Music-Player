@@ -574,7 +574,7 @@ pub fn setting_row(
                     l.remove(i);
                 }
                 if ui.button(tr!("Add folder…")).clicked() {
-                    if let Some(dir) = rfd::FileDialog::new().pick_folder() {
+                    if let Some(dir) = crate::filepick::FileDialog::new().pick_folder() {
                         let d = dir.to_string_lossy().into_owned();
                         if !l.contains(&d) {
                             l.push(d);
@@ -1112,7 +1112,7 @@ impl FixWindow {
                             ui.horizontal(|ui| {
                                 ui.add(egui::TextEdit::singleline(&mut self.backup_dir).desired_width(300.0));
                                 if panel_button(ui, tr!("Browse…"), backup_folder).clicked() {
-                                    if let Some(d) = rfd::FileDialog::new().set_title(tr!("Folder for backups of originals")).pick_folder() {
+                                    if let Some(d) = crate::filepick::FileDialog::new().set_title(tr!("Folder for backups of originals")).pick_folder() {
                                         self.backup_dir = d.to_string_lossy().into_owned();
                                     }
                                 }
@@ -1125,7 +1125,7 @@ impl FixWindow {
                             ui.horizontal(|ui| {
                                 ui.add(egui::TextEdit::singleline(&mut self.folder).desired_width(300.0));
                                 if panel_button(ui, tr!("Browse…"), into).clicked() {
-                                    if let Some(d) = rfd::FileDialog::new().set_title(tr!("Folder for corrected copies")).pick_folder() {
+                                    if let Some(d) = crate::filepick::FileDialog::new().set_title(tr!("Folder for corrected copies")).pick_folder() {
                                         self.folder = d.to_string_lossy().into_owned();
                                     }
                                 }

@@ -554,7 +554,7 @@ pub fn eq_window(p: &mut Player, ctx: &egui::Context, pal: &Palette) {
             p.eq_delete(Some(n));
         }
         Some(EqAction::Import) => {
-            if let Some(path) = rfd::FileDialog::new().add_filter(tr!("Equalizer presets"), &["json", "txt"]).pick_file() {
+            if let Some(path) = crate::filepick::FileDialog::new().add_filter(tr!("Equalizer presets"), &["json", "txt"]).pick_file() {
                 let stem = path.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_else(|| "Imported".into());
                 let result = std::fs::read(&path)
                     .map_err(|e| tr!("The file could not be read: {e}.", e = e))
@@ -567,7 +567,7 @@ pub fn eq_window(p: &mut Player, ctx: &egui::Context, pal: &Palette) {
             }
         }
         Some(EqAction::Export(name)) => {
-            let file = rfd::FileDialog::new()
+            let file = crate::filepick::FileDialog::new()
                 .add_filter(tr!("Universal Music Player preset"), &["json"])
                 .add_filter("Equalizer APO / AutoEQ", &["txt"])
                 .set_file_name(format!("{name}.json"))

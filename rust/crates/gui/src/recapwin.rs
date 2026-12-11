@@ -201,7 +201,7 @@ impl RecapWin {
                         ui.add_space(12.0);
                         if ui.add_enabled(self.shot.is_none(), egui::Button::new(tr!("Save as Image…"))).clicked() {
                             let name = format!("{} {}.png", tr!("Recap"), self.year);
-                            pick = rfd::FileDialog::new().set_title(tr!("Save the recap as")).set_file_name(name).add_filter("PNG", &["png"]).save_file();
+                            pick = crate::filepick::FileDialog::new().set_title(tr!("Save the recap as")).set_file_name(name).add_filter("PNG", &["png"]).save_file();
                         }
                         match &self.saved {
                             Some(Ok(p)) => {

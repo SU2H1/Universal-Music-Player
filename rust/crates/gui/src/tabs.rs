@@ -286,7 +286,7 @@ impl Player {
     /// Export Tab…: the tab's file where the user chooses (to share it).
     pub fn export_tab(&mut self, name: &str) {
         let Some(t) = self.tab(name).cloned() else { return };
-        let file = rfd::FileDialog::new()
+        let file = crate::filepick::FileDialog::new()
             .add_filter(tr!("{app} tab", app = realhires::APP_NAME), &["json"])
             .set_file_name(smarttabs::tab_file_name(name))
             .save_file();
@@ -311,7 +311,7 @@ impl Player {
     }
 
     pub fn import_tab_dialog(&mut self) {
-        let file = rfd::FileDialog::new()
+        let file = crate::filepick::FileDialog::new()
             .add_filter(tr!("{app} tab", app = realhires::APP_NAME), &["json"])
             .add_filter(tr!("All files"), &["*"])
             .pick_file();

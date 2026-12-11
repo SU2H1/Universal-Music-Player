@@ -149,6 +149,36 @@ jobs:
           path: out/*
           if-no-files-found: error
 
+  # Issue #13 item 9: the Android version, an APK for arm64 phones, built here only (the runner has
+  # the Android SDK and NDK). Not released yet: its artifact's name does not match the release
+  # job's UniversalMusicPlayer-* pattern, and no release waits for it.
+  android:
+    name: Android (arm64 APK, preview)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v5
+      - name: Install Rust
+        run: bash packaging/install_rust.sh >> "$GITHUB_PATH"
+      - name: FFmpeg for Android (built once per build_ffmpeg.sh)
+        uses: actions/cache@v4
+        with:
+          path: build/android-ffmpeg
+          key: android-ffmpeg-${{ hashFiles('packaging/android/build_ffmpeg.sh') }}
+      - name: Build the APK
+        env:
+          ASSET: UniversalMusicPlayer-android-arm64
+          ANDROID_KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_B64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          UMP_LASTFM_API_KEY: ${{ secrets.LASTFM_API_KEY }}
+          UMP_LASTFM_SECRET: ${{ secrets.LASTFM_SHARED_SECRET }}
+        run: bash packaging/android/build_apk.sh
+      - uses: actions/upload-artifact@v5
+        with:
+          name: android-preview-apk
+          path: out/*.apk
+          if-no-files-found: error
+
   # Decides whether this run publishes a release: when either
   #  * a tag vX.Y.Z is pushed (it must match rust/Cargo.toml's version), or
   #  * main receives a commit whose version has no release yet

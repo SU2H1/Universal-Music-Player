@@ -3457,7 +3457,7 @@ impl Player {
     }
 
     pub fn add_library_folder(&mut self) {
-        if let Some(dir) = rfd::FileDialog::new().pick_folder() {
+        if let Some(dir) = crate::filepick::FileDialog::new().pick_folder() {
             let d = dir.to_string_lossy().into_owned();
             let draft = self.settings_draft();
             if !draft.library_folders.contains(&d) {

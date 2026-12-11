@@ -117,7 +117,7 @@ fn pick_addon() -> Option<std::path::PathBuf> {
     #[cfg(not(test))]
     {
         let ext = a::suffix(realhires::vsthost::app_system()).trim_start_matches('.');
-        rfd::FileDialog::new().set_title(tr!("Install add-on")).add_filter(tr!("Add-on"), &[ext]).pick_file()
+        crate::filepick::FileDialog::new().set_title(tr!("Install add-on")).add_filter(tr!("Add-on"), &[ext]).pick_file()
     }
 }
 
