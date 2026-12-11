@@ -4982,14 +4982,15 @@ pub(crate) fn sidebar_foot_room(ui: &Ui, which: &str) -> f32 {
     ui.data(|d| d.get_temp::<f32>(egui::Id::new(("sidebar-foot", which)))).map(|h| h + 8.0).unwrap_or(96.0)
 }
 
-/// ... and the height the foot took in this frame (a frame in which it changed is drawn
-/// again before it is shown).
+/// ... and the height the foot took in this frame (the next frame, asked for at once, uses
+/// it).  Not `request_discard()`: a discarded pass is run again with the same input, so a
+/// click in it was handled twice (a genre chosen and unchosen in the same frame, on CI).
 pub(crate) fn remember_sidebar_foot(ui: &Ui, which: &str, height: f32) {
     let id = egui::Id::new(("sidebar-foot", which));
     let before = ui.data(|d| d.get_temp::<f32>(id));
     if before.is_none_or(|b| (b - height).abs() > 0.5) {
         ui.data_mut(|d| d.insert_temp(id, height));
-        ui.ctx().request_discard("the sidebar's foot changed height");
+        ui.ctx().request_repaint();
     }
 }
 

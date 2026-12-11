@@ -191,7 +191,8 @@ pub fn signal_path(ui: &mut egui::Ui, pal: &Palette, stages: &[Stage]) {
         || own.iter().zip(&measured).any(|(a, b)| (a - b).abs() > 0.5);
     if moved {
         ui.data_mut(|d| d.insert_temp(key, (top, measured, boxes)));
-        ui.ctx().request_discard("the signal path's boxes changed height");
+        // the next frame lines them up (not `request_discard()`, which handles a click twice)
+        ui.ctx().request_repaint();
     }
 }
 
