@@ -5,8 +5,9 @@
 
 #[cfg(target_os = "android")]
 mod android; // issue #13 item 9: the Android version's start
-#[cfg(any(target_os = "android", test))]
 mod androidpaths;
+#[cfg(target_os = "android")]
+mod androidstorage;
 mod addonbrowser;
 mod addonwin;
 #[cfg(test)]
@@ -31,6 +32,7 @@ mod editinfo;
 mod editlyrics;
 mod eqwin;
 mod filepick;
+mod folderbrowse; // issue #13 item 9: Choose a Folder (Android)
 mod foryou;
 mod ethical;
 mod fullscreen;

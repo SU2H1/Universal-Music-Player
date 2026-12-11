@@ -1164,6 +1164,8 @@ pub struct Player {
     pub now_panel: crate::nowpanel::NowPanel,
     /// issue #13 item 9: the phone layout (`phone.rs`)
     pub phone: crate::phone::Phone,
+    /// issue #13 item 9: Choose a Folder, the Android version's folder browser (`folderbrowse.rs`)
+    pub folder_browser: Option<crate::folderbrowse::FolderBrowser>,
 }
 
 fn seed_now() -> u64 {
@@ -1433,6 +1435,7 @@ impl Player {
             skinhead: Default::default(),
             now_panel: Default::default(),
             phone: Default::default(),
+            folder_browser: None,
             seed: seed_now(),
             state,
             state_dirty: false,
@@ -3300,14 +3303,23 @@ impl Player {
     }
 
     pub fn add_library_folder(&mut self) {
-        if let Some(dir) = crate::filepick::FileDialog::new().pick_folder() {
-            let d = dir.to_string_lossy().into_owned();
-            let draft = self.settings_draft();
-            if !draft.library_folders.contains(&d) {
-                draft.library_folders.push(d);
-            }
-            self.settings_due = Some(Instant::now());
+        // issue #13 item 9: Android has no folder dialog that gives a path: the app's own browser
+        if cfg!(target_os = "android") {
+            self.open_folder_browser(crate::folderbrowse::Purpose::LibraryFolder);
+            return;
         }
+        if let Some(dir) = crate::filepick::FileDialog::new().pick_folder() {
+            self.add_library_folder_path(dir.to_string_lossy().into_owned());
+        }
+    }
+
+    /// Adds `d` to the library folders (Settings → Library), unless it is one already.
+    pub fn add_library_folder_path(&mut self, d: String) {
+        let draft = self.settings_draft();
+        if !draft.library_folders.contains(&d) {
+            draft.library_folders.push(d);
+        }
+        self.settings_due = Some(Instant::now());
     }
 
     /// Settings → Library → Check the library for fake files.
@@ -4369,6 +4381,11 @@ impl Player {
         // 2.24 (item 8): Who's Listening?, at the start while profiles are on; its Add Profile
         // and the questions are drawn over it, and Esc is its own while they are closed
         if crate::profilewin::picker_window(self, ctx, pal) {
+            self.dialogs(ctx, pal);
+            return;
+        }
+        // issue #13 item 9: Choose a Folder (Android), over everything else
+        if crate::folderbrowse::folder_browser_window(self, ctx, pal) {
             self.dialogs(ctx, pal);
             return;
         }

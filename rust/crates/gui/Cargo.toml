@@ -72,6 +72,10 @@ arboard = { version = "3.7.0", default-features = false }
 # 9 (the Android version): winit's NativeActivity glue, so the app starts as an Android activity with no Java code
 [target.'cfg(target_os = "android")'.dependencies]
 winit = { version = "0.30.13", features = ["android-native-activity"] }
+# the access to the music in the phone's storage (`androidstorage.rs`), through the activity that
+# android-activity hands to ndk-context (both already used by winit and webbrowser on Android)
+jni = "0.22.4"
+ndk-context = "0.1.1"
 
 [build-dependencies]
 winresource = "0.1"

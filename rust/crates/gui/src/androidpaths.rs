@@ -1,5 +1,6 @@
 //! Paths of the Android version (issue #13 item 9), apart from `android.rs` so that the desktop
 //! tests check them too.
+#![cfg_attr(not(target_os = "android"), allow(dead_code))]
 
 use std::path::{Path, PathBuf};
 
@@ -20,6 +21,8 @@ fn native_library_dir_in(maps: &str) -> Option<PathBuf> {
         .and_then(|p| Path::new(p).parent().map(Path::to_path_buf))
 }
 
+/// The phone's shared storage (what a computer sees of it over USB).
+pub const SHARED_STORAGE: &str = "/storage/emulated/0";
 /// The music folder of the phone's shared storage (the first library folder of a new install).
 pub const MUSIC_FOLDER: &str = "/storage/emulated/0/Music";
 

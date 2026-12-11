@@ -35,6 +35,11 @@ pub struct Phone {
     pub more: bool,
     /// the search box takes the keyboard when it is drawn next
     pub focus_search: bool,
+    /// Android: whether the app may reach the music in the phone's storage (None: not asked
+    /// yet), and when it was last asked (again every 2 seconds while it may not, so the card goes
+    /// away as soon as the switch is turned on in the system's settings)
+    pub access: Option<bool>,
+    pub access_asked: Option<Instant>,
     /// where the parts were drawn last (tests): "back", "search", "mini", "mini_play", "mini_next",
     /// "for_you", "library", "search_tab", "more"
     pub hits: Vec<(&'static str, Rect)>,
@@ -57,8 +62,9 @@ impl Player {
     /// The whole window in the phone layout (`Player::ui()` calls it instead of the theme's panels).
     pub(crate) fn phone_ui(&mut self, ui: &mut Ui, pal: &Palette) {
         self.phone.hits.clear();
+        // (a window open over the page takes the back gesture itself)
         let back_key = ui.ctx().input(|i| i.key_pressed(egui::Key::BrowserBack));
-        if back_key {
+        if back_key && self.folder_browser.is_none() {
             self.phone_back();
         }
         egui::Panel::top("phone-top")
@@ -90,6 +96,7 @@ impl Player {
             } else if self.page == Page::Quality {
                 self.scanner.page(ui);
             } else {
+                self.phone_access_card(ui, pal);
                 Frame::new().inner_margin(Margin::symmetric(12, 10)).show(ui, |ui| {
                     if self.page == Page::Search {
                         self.phone_search_box(ui);
@@ -97,6 +104,41 @@ impl Player {
                     }
                     self.content(ui, pal)
                 });
+            }
+        });
+    }
+
+    /// Android: a card above the page while the app may not reach the music, with the button
+    /// that opens the system's switch for it; once it may, the library is read again.
+    fn phone_access_card(&mut self, ui: &mut Ui, pal: &Palette) {
+        let due = self.phone.access != Some(true) && self.phone.access_asked.is_none_or(|t| t.elapsed() > Duration::from_secs(2));
+        if due {
+            let had = self.phone.access;
+            let now = access::has_access();
+            self.phone.access = Some(now);
+            self.phone.access_asked = Some(Instant::now());
+            if now && had == Some(false) {
+                self.update_library();
+            }
+        }
+        if self.phone.access != Some(false) {
+            return;
+        }
+        ui.ctx().request_repaint_after(Duration::from_secs(2));
+        Frame::new().fill(pal.sidebar).corner_radius(CornerRadius::same(12)).inner_margin(Margin::same(14)).outer_margin(Margin::symmetric(12, 8)).show(ui, |ui| {
+            ui.label(RichText::new(tr!("Let the app reach your music")).font(look::title(16.0)).color(pal.text));
+            ui.add_space(4.0);
+            ui.label(
+                RichText::new(tr!(
+                    "To play the songs on this phone and save their tags and lyrics beside them, turn on \"All files access\" for Universal Music Player."
+                ))
+                .color(pal.secondary),
+            );
+            ui.add_space(8.0);
+            let r = ui.add(egui::Button::new(RichText::new(tr!("Allow Access…")).size(15.0).strong()).min_size(vec2(0.0, 40.0)));
+            self.phone.hits.push(("allow_access", r.rect));
+            if r.clicked() {
+                access::ask();
             }
         });
     }
@@ -331,4 +373,23 @@ impl Player {
             self.play_list(list.to_vec(), Some(&p), name);
         }
     }
+}
+
+/// The access to the phone's storage: Android's own answer (`androidstorage.rs`); the desktop
+/// always has it, and the tests set it with `REALHIRES_PHONE_ACCESS` ("no": not yet, and a
+/// file `<value>` that appears grants it).
+mod access {
+    #[cfg(target_os = "android")]
+    pub use crate::androidstorage::{ask, has_access};
+
+    #[cfg(not(target_os = "android"))]
+    pub fn has_access() -> bool {
+        match std::env::var("REALHIRES_PHONE_ACCESS") {
+            Ok(v) => std::path::Path::new(&v).exists(),
+            Err(_) => true,
+        }
+    }
+
+    #[cfg(not(target_os = "android"))]
+    pub fn ask() {}
 }
