@@ -2,7 +2,15 @@
 //! the command line are added and scanned at once.
 
 #![cfg_attr(windows, windows_subsystem = "windows")]
+// Android starts the app through `android_main()`, so the desktop's start (`main()`, the window
+// icon, the display modes) and what only it uses are not built into anything there
+#![cfg_attr(target_os = "android", allow(dead_code))]
 
+#[cfg(target_os = "android")]
+mod android; // issue #13 item 9: the Android version's start
+mod androidpaths;
+#[cfg(target_os = "android")]
+mod androidstorage;
 mod addonbrowser;
 mod addonwin;
 #[cfg(test)]
@@ -26,6 +34,8 @@ mod dspwin;
 mod editinfo;
 mod editlyrics;
 mod eqwin;
+mod filepick;
+mod folderbrowse; // issue #13 item 9: Choose a Folder (Android)
 mod foryou;
 mod ethical;
 mod fullscreen;
@@ -157,6 +167,9 @@ mod recapwin;
 mod ripwin;
 #[cfg(test)]
 mod layouts228; // 2.28: profile pictures, stats, the profile button, Mainstream's Now Playing view (tests)
+mod phone; // issue #13 item 9: the phone layout
+#[cfg(test)]
+mod phonelayout9;
 mod nowpanel; // 2.28: the Mainstream layout's Now Playing view
 mod profilepic; // 2.28: a picture per profile, the Profile Picture window
 mod profilestats; // 2.28: each profile's stats, the profile button
@@ -225,6 +238,14 @@ fn icon() -> Option<egui::IconData> {
     Some(egui::IconData { width: img.width(), height: img.height(), rgba: img.into_raw() })
 }
 
+/// issue #13 item 9: where Android's NativeActivity starts the app (`crates/android` builds this
+/// file as the library it loads).
+#[cfg(target_os = "android")]
+#[no_mangle]
+fn android_main(app: winit::platform::android::activity::AndroidApp) {
+    android::main(app);
+}
+
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     // 2.5 (11c): the app checks a VST plugin in a process of its own (`vstwin::probe_command()`)
@@ -258,6 +279,14 @@ fn main() {
         .with_inner_size([1280.0, 840.0])
         .with_min_inner_size([980.0, 620.0])
         .with_drag_and_drop(true);
+    // issue #13 item 9: REALHIRES_WINDOW_SIZE=412x915 opens the window at a phone's size, to look
+    // at the phone layout on a desktop (for contributors; the window cannot be made that narrow)
+    if let Some((w, h)) = std::env::var("REALHIRES_WINDOW_SIZE")
+        .ok()
+        .and_then(|v| v.split_once('x').and_then(|(w, h)| Some((w.trim().parse::<f32>().ok()?, h.trim().parse::<f32>().ok()?))))
+    {
+        viewport = viewport.with_inner_size([w, h]).with_min_inner_size([w.min(320.0), h.min(480.0)]);
+    }
     if let Some(i) = icon() {
         viewport = viewport.with_icon(i);
     }
@@ -283,6 +312,7 @@ fn main() {
         );
         eprintln!("{text}");
         // a windowed program has no console on Windows, so say it where it can be seen
+        #[cfg(not(target_os = "android"))]
         let _ = rfd::MessageDialog::new()
             .set_level(rfd::MessageLevel::Error)
             .set_title(realhires::APP_NAME)

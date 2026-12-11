@@ -795,16 +795,10 @@ impl App {
         }
     }
 
-    pub fn add_folder_dialog(&mut self) {
-        if let Some(d) = rfd::FileDialog::new().set_title(tr!("Choose a music folder")).pick_folder() {
-            self.add_source(&d.to_string_lossy());
-        }
-    }
-
     pub fn add_files_dialog(&mut self) {
         let exts: Vec<String> =
             self.cfg.extension_set().iter().map(|e| e.trim_start_matches('.').to_string()).collect();
-        if let Some(files) = rfd::FileDialog::new()
+        if let Some(files) = crate::filepick::FileDialog::new()
             .set_title(tr!("Choose audio files"))
             .add_filter(tr!("Audio files"), &exts)
             .add_filter(tr!("All files"), &["*"])
@@ -1942,7 +1936,9 @@ impl App {
         let sc = |m: Modifiers, k: Key| KeyboardShortcut::new(m, k);
         let pressed = |s: KeyboardShortcut| ctx.input_mut(|i| i.consume_shortcut(&s));
         if pressed(sc(cmd, Key::O)) {
-            self.add_folder_dialog();
+            if let Some(d) = crate::folderbrowse::folder(ctx, true, "quality-folder", tr!("Choose a music folder")) {
+                self.add_source(&d.to_string_lossy());
+            }
         }
         // Ctrl/Cmd+Q (quit) works on every page: see `background()`
         if pressed(sc(cmd, Key::Comma)) {
@@ -2277,11 +2273,25 @@ impl App {
         let mut own_row = false;
         ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = 8.0;
-            if icon_text_button(ui, Icon::Folder, tr!("Add Folder…"), true).clicked() {
-                self.add_folder_dialog();
+            let clicked = icon_text_button(ui, Icon::Folder, tr!("Add Folder…"), true).clicked();
+            if let Some(d) = crate::folderbrowse::folder(ui.ctx(), clicked, "quality-folder", tr!("Choose a music folder")) {
+                self.add_source(&d.to_string_lossy());
             }
-            if icon_text_button(ui, Icon::Note, tr!("Add Files…"), true).clicked() {
+            let clicked = icon_text_button(ui, Icon::Note, tr!("Add Files…"), true).clicked();
+            if clicked && !crate::folderbrowse::in_app() {
                 self.add_files_dialog();
+            } else {
+                // a phone: one file at a time in the app's own window (the kinds are only needed
+                // when the window opens)
+                let exts: Vec<String> = if clicked {
+                    self.cfg.extension_set().iter().map(|e| e.trim_start_matches('.').to_string()).collect()
+                } else {
+                    Vec::new()
+                };
+                let exts: Vec<&str> = exts.iter().map(String::as_str).collect();
+                if let Some(f) = crate::folderbrowse::file(ui.ctx(), clicked, "quality-files", tr!("Choose audio files"), &exts, || None) {
+                    self.add_source(&f.to_string_lossy());
+                }
             }
             if flat_button(ui, tr!("Clear"), !self.scanning)
                 .on_hover_text(tr!("Remove every source and result from the list"))
@@ -3347,7 +3357,7 @@ impl App {
             return;
         }
         let (name, ext) = if json { ("realhires-report.json", "json") } else { ("realhires-report.csv", "csv") };
-        let Some(path) = rfd::FileDialog::new().set_file_name(name).add_filter(ext.to_uppercase(), &[ext]).save_file()
+        let Some(path) = crate::filepick::FileDialog::new().set_file_name(name).add_filter(ext.to_uppercase(), &[ext]).save_file()
         else {
             return;
         };

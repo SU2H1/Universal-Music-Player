@@ -1210,7 +1210,7 @@ impl Player {
 
     /// A subfolder's row in the Folders page's list (2.4): the folder icon, its name and
     /// its number of songs; a click opens it (the path is returned).
-    fn folder_row(&mut self, ui: &mut Ui, pal: &Palette, row: &(String, String, usize), i: usize, w: f32) -> Option<String> {
+    pub(crate) fn folder_row(&mut self, ui: &mut Ui, pal: &Palette, row: &(String, String, usize), i: usize, w: f32) -> Option<String> {
         let (path, name, n) = row;
         let (rect, resp) = ui.allocate_exact_size(vec2(w, self.song_row_h()), Sense::click());
         let resp = resp.on_hover_cursor(egui::CursorIcon::PointingHand);
@@ -1348,6 +1348,11 @@ impl Player {
     ) {
         // 2.4: the Folders page's subfolders, rows of the same list above the songs
         let folders = std::mem::take(&mut self.table_folders);
+        // issue #13 item 9: a phone's list (`phone.rs`): a row a finger can hit per song
+        if crate::phone::is_phone(ui.ctx()) {
+            self.phone_song_rows(ui, pal, list, name, &folders, played);
+            return;
+        }
         let w = ui.available_width();
         let rh = self.song_row_h(); // 2.5: comfortable or compact rows (the layout)
         let heart = cols.contains(&SongCol::Like);
@@ -2709,6 +2714,10 @@ impl Player {
     // ------------------------------------------------------------ settings ---
 
     fn settings_page(&mut self, ui: &mut Ui, pal: &Palette) {
+        if crate::phone::is_phone(ui.ctx()) {
+            self.settings_page_phone(ui, pal);
+            return;
+        }
         page_title(ui, pal, tr!("Settings"));
         let height = ui.available_height();
         ui.horizontal_top(|ui| {
@@ -2731,76 +2740,114 @@ impl Player {
                     }
                 }
                 ui.add_space(12.0);
-                // under the group list: the About box (2.1: there is no Help menu), Show Log… and
-                // Copy Diagnostic Information (2.6, 12: `logwin.rs`); Check for Updates… is on the
-                // Updates page only (2.9: the user asked to remove the second one, which was here)
-                self.about_buttons.clear();
-                let r = crate::style::flat_button(ui, &tr!("About {app}", app = realhires::APP_NAME), true);
-                self.about_buttons.push(("About", r.rect));
-                if r.clicked() {
-                    self.scanner.show_about();
-                }
-                let r = crate::style::flat_button(ui, tr!("Show Log…"), true);
-                self.about_buttons.push(("Show Log…", r.rect));
-                if r.clicked() {
-                    self.show_log();
-                }
-                let copied = self.diag_copied.is_some_and(|t| t.elapsed() < crate::logwin::COPIED);
-                let label = if copied { tr!("Copied") } else { tr!("Copy Diagnostic Information") };
-                let r = crate::style::flat_button(ui, label, true);
-                self.about_buttons.push(("Copy Diagnostic Information", r.rect));
-                if r.clicked() {
-                    self.copy_diagnostics(ui.ctx());
-                }
-                if copied {
-                    ui.ctx().request_repaint_after(crate::logwin::COPIED);
-                }
+                self.settings_about_buttons(ui);
             });
             ui.add_space(18.0);
-            ui.vertical(|ui| {
-                let (tab, groups) = SETTINGS_TABS.get(self.settings_group).copied().unwrap_or(SETTINGS_TABS[0]);
-                ui.label(RichText::new(i18n::tr(tab)).font(look::title(20.0)).color(pal.text));
-                ui.add_space(8.0);
-                let view = egui::ScrollArea::vertical().id_salt("settings-page").auto_shrink([false, false]).show(ui, |ui| {
-                    look::clear_of_scroll_bar(ui); // 2.13: the theme tiles ran under the floating bar
-                    if tab == ADDONS_GROUP {
-                        self.addons_settings_ui(ui, pal); // 2.7 (item 6): no settings of settings.json
-                        return;
-                    }
-                    if tab == PROFILES_GROUP {
-                        self.profiles_settings(ui, pal); // 2.24 (item 8): profiles.json
-                        return;
-                    }
-                    for (k, group) in groups.iter().copied().enumerate() {
-                        if groups.len() > 1 {
-                            // 2.28: a tab of several groups names each of them
-                            if k > 0 {
-                                ui.add_space(18.0);
-                            }
-                            ui.label(RichText::new(i18n::tr(group)).font(look::title(16.0)).color(pal.text));
-                            ui.add_space(6.0);
-                        }
-                        self.settings_group_ui(ui, pal, group);
-                    }
-                    ui.add_space(16.0);
-                    if ui.button(tr!("Restore the defaults of this group")).clicked() {
-                        let defaults = Settings::default();
-                        let draft = self.settings_draft();
-                        for info in Settings::field_info().into_iter().filter(|i| groups.contains(&i.group)) {
-                            if let Some(v) = defaults.get(info.name) {
-                                let _ = draft.set(info.name, v);
-                            }
-                        }
-                        self.settings_changed();
-                        if groups.contains(&"Playback") && (!self.state.shuffle_keep.is_empty() || self.state.shuffle_gap != 0) {
-                            self.state.shuffle_keep.clear(); // 2.6.1 (1ar): shuffle's options too
-                            self.set_shuffle_gap(0);
-                        }
-                    }
-                });
-                self.settings_view = view.inner_rect;
-            });
+            ui.vertical(|ui| self.settings_tab_ui(ui, pal));
         });
+    }
+
+    /// Issue #13 item 9: Settings on a phone. The tabs as rows a finger can hit, with the About
+    /// buttons under them; a tab opens over the whole width, and Back returns to the list
+    /// (`Phone::settings_tab`).
+    fn settings_page_phone(&mut self, ui: &mut Ui, pal: &Palette) {
+        if self.phone.settings_tab {
+            self.settings_tab_ui(ui, pal);
+            return;
+        }
+        page_title(ui, pal, tr!("Settings"));
+        self.phone.setting_rows.clear();
+        egui::ScrollArea::vertical().id_salt("settings-phone-tabs").auto_shrink([false, false]).show(ui, |ui| {
+            for (i, (g, _)) in SETTINGS_TABS.iter().enumerate() {
+                let (rect, resp) = ui.allocate_exact_size(vec2(ui.available_width(), 48.0), Sense::click());
+                if resp.hovered() || resp.is_pointer_button_down_on() {
+                    ui.painter().rect_filled(rect, CornerRadius::same(8), pal.row_hover);
+                }
+                let label = elided(ui, i18n::tr(g), look::text(16.0), pal.text, rect.width() - 50.0);
+                ui.painter().galley(pos2(rect.left() + 10.0, rect.center().y - label.size().y / 2.0), label, pal.text);
+                ui.painter().text(rect.right_center() - vec2(14.0, 0.0), Align2::RIGHT_CENTER, "›", look::text(20.0), pal.secondary);
+                self.phone.setting_rows.push((g.to_string(), rect));
+                if resp.clicked() {
+                    self.settings_group = i;
+                    self.phone.settings_tab = true;
+                }
+            }
+            ui.add_space(14.0);
+            self.settings_about_buttons(ui);
+        });
+    }
+
+    /// The About box, Show Log… and Copy Diagnostic Information, under the Settings tabs.
+    fn settings_about_buttons(&mut self, ui: &mut Ui) {
+        // under the group list: the About box (2.1: there is no Help menu), Show Log… and
+        // Copy Diagnostic Information (2.6, 12: `logwin.rs`); Check for Updates… is on the
+        // Updates page only (2.9: the user asked to remove the second one, which was here)
+        self.about_buttons.clear();
+        let r = crate::style::flat_button(ui, &tr!("About {app}", app = realhires::APP_NAME), true);
+        self.about_buttons.push(("About", r.rect));
+        if r.clicked() {
+            self.scanner.show_about();
+        }
+        let r = crate::style::flat_button(ui, tr!("Show Log…"), true);
+        self.about_buttons.push(("Show Log…", r.rect));
+        if r.clicked() {
+            self.show_log();
+        }
+        let copied = self.diag_copied.is_some_and(|t| t.elapsed() < crate::logwin::COPIED);
+        let label = if copied { tr!("Copied") } else { tr!("Copy Diagnostic Information") };
+        let r = crate::style::flat_button(ui, label, true);
+        self.about_buttons.push(("Copy Diagnostic Information", r.rect));
+        if r.clicked() {
+            self.copy_diagnostics(ui.ctx());
+        }
+        if copied {
+            ui.ctx().request_repaint_after(crate::logwin::COPIED);
+        }
+    }
+
+    /// The Settings tab chosen (`settings_group`): its title and its settings.
+    fn settings_tab_ui(&mut self, ui: &mut Ui, pal: &Palette) {
+        let (tab, groups) = SETTINGS_TABS.get(self.settings_group).copied().unwrap_or(SETTINGS_TABS[0]);
+        ui.label(RichText::new(i18n::tr(tab)).font(look::title(20.0)).color(pal.text));
+        ui.add_space(8.0);
+        let view = egui::ScrollArea::vertical().id_salt("settings-page").auto_shrink([false, false]).show(ui, |ui| {
+            look::clear_of_scroll_bar(ui); // 2.13: the theme tiles ran under the floating bar
+            if tab == ADDONS_GROUP {
+                self.addons_settings_ui(ui, pal); // 2.7 (item 6): no settings of settings.json
+                return;
+            }
+            if tab == PROFILES_GROUP {
+                self.profiles_settings(ui, pal); // 2.24 (item 8): profiles.json
+                return;
+            }
+            for (k, group) in groups.iter().copied().enumerate() {
+                if groups.len() > 1 {
+                    // 2.28: a tab of several groups names each of them
+                    if k > 0 {
+                        ui.add_space(18.0);
+                    }
+                    ui.label(RichText::new(i18n::tr(group)).font(look::title(16.0)).color(pal.text));
+                    ui.add_space(6.0);
+                }
+                self.settings_group_ui(ui, pal, group);
+            }
+            ui.add_space(16.0);
+            if ui.button(tr!("Restore the defaults of this group")).clicked() {
+                let defaults = Settings::default();
+                let draft = self.settings_draft();
+                for info in Settings::field_info().into_iter().filter(|i| groups.contains(&i.group)) {
+                    if let Some(v) = defaults.get(info.name) {
+                        let _ = draft.set(info.name, v);
+                    }
+                }
+                self.settings_changed();
+                if groups.contains(&"Playback") && (!self.state.shuffle_keep.is_empty() || self.state.shuffle_gap != 0) {
+                    self.state.shuffle_keep.clear(); // 2.6.1 (1ar): shuffle's options too
+                    self.set_shuffle_gap(0);
+                }
+            }
+        });
+        self.settings_view = view.inner_rect;
     }
 
     /// One group of settings.json on the Settings page: its buttons, its rows and what the
@@ -2812,16 +2859,35 @@ impl Player {
         let mut error = None;
         // 2.6.1 (1ar): shuffle's options are the last rows of Playback (kept in player.json)
         let (mut keep, mut gap) = (self.state.shuffle_keep.clone(), self.state.shuffle_gap);
-        egui::Grid::new(("settings-grid", group)).num_columns(2).spacing([16.0, 10.0]).show(ui, |ui| {
+        // issue #13 item 9: on a phone each setting's control goes under its name, since two
+        // columns do not fit its width
+        let phone = crate::phone::is_phone(ui.ctx());
+        let choices = &self.scanner.choices;
+        let mut rows = |ui: &mut Ui| {
             for info in Settings::field_info().into_iter().filter(|i| i.group == group) {
-                if let Some(e) = crate::dialogs::setting_row(ui, &info, &mut draft, &self.scanner.choices) {
+                if let Some(e) = crate::dialogs::setting_row(ui, &info, &mut draft, choices) {
                     error = Some(e);
+                }
+                if phone {
+                    ui.add_space(10.0);
                 }
             }
             if group == "Playback" {
                 crate::player::shuffle_setting_rows(ui, &mut keep, &mut gap);
             }
-        });
+        };
+        if phone {
+            ui.vertical(|ui| {
+                // tick boxes and other controls a finger can hit
+                let sp = ui.spacing_mut();
+                sp.icon_width = 24.0;
+                sp.icon_width_inner = 14.0;
+                sp.interact_size.y = 36.0;
+                rows(ui)
+            });
+        } else {
+            egui::Grid::new(("settings-grid", group)).num_columns(2).spacing([16.0, 10.0]).show(ui, rows);
+        }
         if keep != self.state.shuffle_keep || gap != self.state.shuffle_gap {
             self.state.shuffle_keep = realhires::playqueue::clean_keep(&keep);
             self.set_shuffle_gap(gap);
@@ -2858,7 +2924,7 @@ impl Player {
     /// The buttons above a settings group: what the 1.x app did from its menus.
     /// A folder row of a song table opened: a folder of the library, or (2.13) a folder of
     /// another computer on the Network page.
-    fn open_folder_row(&mut self, key: String) {
+    pub(crate) fn open_folder_row(&mut self, key: String) {
         if key.starts_with(crate::netpage::NET_PREFIX) {
             self.go(Page::Network(key));
         } else {
@@ -3032,10 +3098,11 @@ impl Player {
                     }
                 }
             }
-            if ui.button(tr!("Import theme…")).clicked() {
-                if let Some(path) = rfd::FileDialog::new().add_filter(tr!("Universal Music Player theme"), &["json"]).pick_file() {
-                    self.import_theme_path(&path);
-                }
+            let clicked = ui.button(tr!("Import theme…")).clicked();
+            if let Some(path) = crate::folderbrowse::file(ui.ctx(), clicked, "theme-import", tr!("Import theme…"), &["json"], || {
+                crate::filepick::FileDialog::new().add_filter(tr!("Universal Music Player theme"), &["json"]).pick_file()
+            }) {
+                self.import_theme_path(&path);
             }
         });
         ui.add_space(8.0);
@@ -3045,7 +3112,7 @@ impl Player {
                 let _ = self.apply_name(crate::player::NameAction::NewTheme(current.name.clone()), &name);
             }
             if ui.button(tr!("Export…")).clicked() {
-                if let Some(path) = rfd::FileDialog::new()
+                if let Some(path) = crate::filepick::FileDialog::new()
                     .add_filter(tr!("Universal Music Player theme"), &["json"])
                     .set_file_name(format!("{}.json", current.name))
                     .save_file()

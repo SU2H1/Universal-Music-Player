@@ -1,0 +1,35 @@
+[package]
+name = "universal-music-player-android"
+description = "Universal Music Player for Android (issue #13 item 9): the desktop app's code built as the library an Android activity starts."
+version.workspace = true
+license.workspace = true
+repository.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish = false
+
+# The same source as the desktop app (crates/gui/src), built as the shared library that Android's
+# NativeActivity loads (lib/arm64-v8a/libuniversal_music_player.so in the APK). Only
+# packaging/android/build_apk.sh builds it, for aarch64-linux-android; it is not a default member
+# of the workspace, so desktop builds and tests never compile it. Keep the dependencies equal to
+# crates/gui/Cargo.toml's (`tools/check_android_deps.py` compares them), minus the desktop-only ones.
+[lib]
+name = "universal_music_player"
+path = "../gui/src/main.rs"
+crate-type = ["cdylib"]
+
+[dependencies]
+realhires-core = { path = "../core" }
+eframe = { version = "0.37", default-features = false, features = ["accesskit", "clipboard", "default_fonts", "links", "system_fonts", "glow"] }
+winit = { version = "0.30.13", features = ["android-native-activity"] }
+egui = { version = "0.37", features = ["monochrome_emoji_fonts"] }
+egui_extras = "0.37"
+cpal = "0.18.2"
+chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
+fontique = { version = "0.11.1", default-features = false, features = ["system", "fontconfig-dlopen"] }
+skrifa = { version = "0.44", default-features = false, features = ["std"] }
+image = { version = "0.25", default-features = false, features = ["png"] }
+webbrowser = "1.2.7"
+souvlaki = { version = "0.9.3", default-features = false, features = ["use_zbus"] }
+jni = "0.22.4"
+ndk-context = "0.1.1"

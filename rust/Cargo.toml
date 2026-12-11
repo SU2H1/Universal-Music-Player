@@ -1,6 +1,9 @@
 [workspace]
 resolver = "2"
-members = ["crates/core", "crates/cli", "crates/gui", "crates/addon-api", "crates/addon-example"]
+members = ["crates/core", "crates/cli", "crates/gui", "crates/addon-api", "crates/addon-example", "crates/android"]
+# crates/android is the desktop app's code built for Android (issue #13 item 9): only
+# packaging/android/build_apk.sh builds it, so plain `cargo build` and `cargo test` leave it out
+default-members = ["crates/core", "crates/cli", "crates/gui", "crates/addon-api", "crates/addon-example"]
 
 [workspace.package]
 version = "2.29.0"

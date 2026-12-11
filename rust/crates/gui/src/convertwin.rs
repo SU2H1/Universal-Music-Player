@@ -353,7 +353,7 @@ impl ConvertWin {
                 ui.horizontal(|ui| {
                     ui.add(egui::TextEdit::singleline(&mut form.program).desired_width(320.0));
                     if ui.button(tr!("Browse…")).clicked() {
-                        if let Some(f) = rfd::FileDialog::new().set_title(tr!("Choose the encoder's program")).pick_file() {
+                        if let Some(f) = crate::filepick::FileDialog::new().set_title(tr!("Choose the encoder's program")).pick_file() {
                             form.program = f.to_string_lossy().into_owned();
                         }
                     }
@@ -480,13 +480,12 @@ impl ConvertWin {
                         let max = (ui.available_width() - 260.0).max(160.0);
                         let g = elided(ui, &self.folder, look::text(12.5), pal.text, max);
                         ui.label(g);
-                        if ui.button(tr!("Choose…")).clicked() {
-                            if let Some(d) = rfd::FileDialog::new().set_title(tr!("Folder for the converted songs")).pick_folder() {
-                                self.folder = d.to_string_lossy().into_owned();
-                                self.chosen_folder = true;
-                                state.convert_folder = self.folder.clone();
-                                save = true;
-                            }
+                        let clicked = ui.button(tr!("Choose…")).clicked();
+                        if let Some(d) = crate::folderbrowse::folder(ui.ctx(), clicked, "convert-folder", tr!("Folder for the converted songs")) {
+                            self.folder = d.to_string_lossy().into_owned();
+                            self.chosen_folder = true;
+                            state.convert_folder = self.folder.clone();
+                            save = true;
                         }
                         if self.chosen_folder && ui.button(tr!("Beside the Songs")).clicked() {
                             self.folder = convert::default_folder(self.rows.first().map_or("", |r| r.path.as_str()));

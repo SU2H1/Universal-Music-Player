@@ -547,27 +547,31 @@ pub fn eq_window(p: &mut Player, ctx: &egui::Context, pal: &Palette) {
         p.pair_device(&key, &choice);
         state = p.state.eq.clone();
     }
+    // Import…: the system's dialog, or the app's own window on a phone (the file comes back in a later frame)
+    let import_clicked = matches!(action, Some(EqAction::Import));
+    let imported = crate::folderbrowse::file(ctx, import_clicked, "eq-import", tr!("Equalizer presets"), &["json", "txt"], || {
+        crate::filepick::FileDialog::new().add_filter(tr!("Equalizer presets"), &["json", "txt"]).pick_file()
+    });
+    if let Some(path) = imported {
+        let stem = path.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_else(|| "Imported".into());
+        let result = std::fs::read(&path)
+            .map_err(|e| tr!("The file could not be read: {e}.", e = e))
+            .and_then(|b| p.import_eq_text(&String::from_utf8_lossy(&b), &stem));
+        match result {
+            Ok(name) => p.eq_notes.insert(0, tr!("Imported as “{name}”.", name = name)),
+            Err(e) => p.eq_notes = vec![e],
+        }
+        state = p.state.eq.clone();
+    }
     match action {
         Some(EqAction::SaveAs) => p.ask_name(tr!("Save Equalizer Preset"), tr!("My Preset"), NameAction::SaveEqPreset),
         Some(EqAction::Rename(n)) => p.ask_name(tr!("Rename Preset"), &n.clone(), NameAction::RenameEqPreset(n)),
         Some(EqAction::Delete(n)) => {
             p.eq_delete(Some(n));
         }
-        Some(EqAction::Import) => {
-            if let Some(path) = rfd::FileDialog::new().add_filter(tr!("Equalizer presets"), &["json", "txt"]).pick_file() {
-                let stem = path.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_else(|| "Imported".into());
-                let result = std::fs::read(&path)
-                    .map_err(|e| tr!("The file could not be read: {e}.", e = e))
-                    .and_then(|b| p.import_eq_text(&String::from_utf8_lossy(&b), &stem));
-                match result {
-                    Ok(name) => p.eq_notes.insert(0, tr!("Imported as “{name}”.", name = name)),
-                    Err(e) => p.eq_notes = vec![e],
-                }
-                state = p.state.eq.clone();
-            }
-        }
+        Some(EqAction::Import) => {} // above
         Some(EqAction::Export(name)) => {
-            let file = rfd::FileDialog::new()
+            let file = crate::filepick::FileDialog::new()
                 .add_filter(tr!("Universal Music Player preset"), &["json"])
                 .add_filter("Equalizer APO / AutoEQ", &["txt"])
                 .set_file_name(format!("{name}.json"))

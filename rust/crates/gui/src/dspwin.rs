@@ -560,7 +560,9 @@ impl Player {
                 self.dsp_changed(true);
             }
             Act::ImportComponent => {
-                if let Some(path) = pick_json(tr!("Import component"), tr!("Component"), None) {
+                if crate::folderbrowse::in_app() {
+                    self.open_file_browser(crate::folderbrowse::Import::Component, tr!("Import component"), &["json"]);
+                } else if let Some(path) = pick_json(tr!("Import component"), tr!("Component"), None) {
                     self.import_component_path(&path);
                 }
             }
@@ -576,7 +578,9 @@ impl Player {
                 }
             }
             Act::ImportChain => {
-                if let Some(path) = pick_json(tr!("Import DSP chain"), tr!("DSP chain"), None) {
+                if crate::folderbrowse::in_app() {
+                    self.open_file_browser(crate::folderbrowse::Import::Chain, tr!("Import DSP chain"), &["json"]);
+                } else if let Some(path) = pick_json(tr!("Import DSP chain"), tr!("DSP chain"), None) {
                     self.import_chain_path(&path);
                 }
             }
@@ -667,7 +671,7 @@ fn pick_json(title: &str, filter: &str, save_as: Option<String>) -> Option<std::
     }
     #[cfg(not(test))]
     {
-        let dialog = rfd::FileDialog::new().set_title(title).add_filter(filter, &["json"]);
+        let dialog = crate::filepick::FileDialog::new().set_title(title).add_filter(filter, &["json"]);
         match save_as {
             Some(name) => dialog.set_file_name(name).save_file(),
             None => dialog.pick_file(),
@@ -694,7 +698,7 @@ fn pick_vst(title: &str) -> Option<std::path::PathBuf> {
             "macos" => (tr!("VST plugin").to_string(), &["vst", "dylib"]),
             _ => (tr!("VST plugin").to_string(), &["so"]),
         };
-        rfd::FileDialog::new().set_title(title).add_filter(name, exts).pick_file()
+        crate::filepick::FileDialog::new().set_title(title).add_filter(name, exts).pick_file()
     }
 }
 

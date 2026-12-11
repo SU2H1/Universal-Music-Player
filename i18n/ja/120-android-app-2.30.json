@@ -1,0 +1,17 @@
+{
+ "strings": {
+  "Memory card {name}": "メモリーカード {name}",
+  "Choose a Folder": "フォルダを選択",
+  "No folders in here.": "ここにはフォルダがありません。",
+  "Use This Folder": "このフォルダを使う",
+  "Let the app reach your music": "音楽へのアクセスを許可",
+  "To play the songs on this phone and save their tags and lyrics beside them, turn on \"All files access\" for Universal Music Player.": "このスマートフォンの曲を再生し、タグや歌詞を曲の横に保存するには、Universal Music Player にすべてのファイルへのアクセスを許可してください。",
+  "Allow Access…": "アクセスを許可…",
+  "Nothing playing": "再生していません",
+  "Saved in Download": "「ダウンロード」に保存",
+  "The file goes into the phone's Download folder as {name}.": "ファイルはスマートフォンの「ダウンロード」フォルダに {name} として保存されます。",
+  "Not in the Android version": "Android 版にはありません",
+  "Programs and plugins made for computers (VST plugins, encoder programs) cannot run in the Android version, so they cannot be chosen here.": "コンピュータ用のプログラムやプラグイン（VST プラグイン、エンコーダのプログラム）は Android 版では動かないため、ここでは選べません。",
+  "No folders or files of this kind in here.": "ここにはフォルダもこの種類のファイルもありません。"
+ }
+}

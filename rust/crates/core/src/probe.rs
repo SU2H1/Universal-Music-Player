@@ -76,6 +76,11 @@ pub fn err(msg: impl Into<String>) -> Error {
 fn exe_name(name: &str) -> String {
     if cfg!(windows) {
         format!("{name}.exe")
+    } else if cfg!(target_os = "android") {
+        // issue #13 item 9: Android runs programs only from the app's native library folder, and
+        // installs only files named lib*.so there, so the APK carries FFmpeg as libffmpeg.so and
+        // libffprobe.so (`REALHIRES_FFMPEG_DIR` points at that folder)
+        format!("lib{name}.so")
     } else {
         name.to_string()
     }
@@ -139,7 +144,7 @@ pub fn command(program: impl AsRef<std::ffi::OsStr>) -> Command {
     let is_ffmpeg = Path::new(program.as_ref())
         .file_stem()
         .map(|s| s.to_string_lossy().to_ascii_lowercase())
-        .is_some_and(|s| s == "ffmpeg" || s == "ffprobe");
+        .is_some_and(|s| matches!(s.strip_prefix("lib").filter(|_| cfg!(target_os = "android")).unwrap_or(&s), "ffmpeg" | "ffprobe"));
     #[allow(unused_mut)]
     let mut cmd = Command::new(program);
     if is_ffmpeg {

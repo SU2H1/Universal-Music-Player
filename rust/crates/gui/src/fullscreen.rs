@@ -191,6 +191,11 @@ impl Player {
 
     /// The full-screen player, filling the window.
     pub(crate) fn full_screen_ui(&mut self, ui: &mut Ui, pal: &Palette) {
+        // issue #13 item 9: a phone's player, one part under the other
+        if crate::phone::is_phone(ui.ctx()) {
+            self.full_screen_phone_ui(ui, pal);
+            return;
+        }
         let area = ui.max_rect();
         // 2.11, the Ethical layout: the jacket's colour, fading downwards
         if let Some((top, bottom)) = self.full_screen_backdrop(pal) {
@@ -363,6 +368,193 @@ impl Player {
                 }
             }
         });
+        if let Some(fs) = self.full_screen.as_mut() {
+            fs.lyrics = lyrics_on;
+            fs.up_next = up_next_on;
+            fs.hits = hits;
+        }
+    }
+
+    /// Issue #13 item 9: the full-screen player on a phone held upright, one part under the
+    /// other: ⌄ (back to the page) and where it plays from; the cover (or the lyrics, or Up Next);
+    /// the song and its artists with Like and the song's menu; the position; Shuffle, Previous,
+    /// Play/Pause, Next and Repeat; then the lyrics, Up Next, Playback info, playing on a network
+    /// player, the equalizer and the volume. Every control of the desktop's playback bar is here.
+    fn full_screen_phone_ui(&mut self, ui: &mut Ui, pal: &Palette) {
+        let area = ui.max_rect();
+        let (mut lyrics_on, mut up_next_on) = self.full_screen.as_ref().map(|f| (f.lyrics, f.up_next)).unwrap_or_default();
+        let mut hits = FsHits::default();
+        let now = self.now.as_ref().map(|n| (n.path.clone(), n.active));
+        let track = now.as_ref().map(|(p, _)| self.lib.track(p).cloned().unwrap_or_else(|| realhires::musiclib::Track { path: p.clone(), ..Default::default() }));
+        let lyrics = if now.is_some() { self.lyrics_of_now() } else { None };
+        let has_lyrics = matches!(lyrics, Some(ShownLyrics::Synced(_)) | Some(ShownLyrics::Plain(_)));
+        let lyrics_shown = lyrics_on && has_lyrics;
+        let m = 20.0;
+        // ---- the top: back to the page, where it plays from
+        let exit = Rect::from_min_size(pos2(area.left() + m - 6.0, area.top() + 10.0), vec2(40.0, 40.0));
+        let resp = icon_at(ui, exit, Icon::ChevronDown, false, true, tr!("Leave full screen (Esc)"), "fs-exit");
+        hits.buttons.push(("exit", exit));
+        if resp.clicked() {
+            self.leave_full_screen();
+            return;
+        }
+        if now.is_some() && !self.queue_name.is_empty() {
+            let name = crate::player::shown_queue_name(&self.queue_name);
+            let width = area.width() - 2.0 * (m + 44.0);
+            let at = pos2(area.center().x, area.top() + 14.0);
+            ui.painter().text(at, Align2::CENTER_TOP, tr!("Playing from"), look::text(12.0), pal.secondary);
+            let g = crate::pages::elided(ui, &name, look::title(15.0), pal.text, width);
+            let pos = pos2(area.center().x - g.size().x / 2.0, at.y + 17.0);
+            let r = Rect::from_min_size(pos, g.size());
+            ui.painter().galley(pos, g, pal.text);
+            hits.source = Some(r);
+            if let Some(page) = self.queue_page.clone() {
+                if ui.interact(r.expand(6.0), ui.scope_id().with("fs-source"), Sense::click()).clicked() {
+                    self.full_screen_go(page);
+                    return;
+                }
+            }
+        }
+        // ---- the foot first, from the bottom up: the buttons, the transport, the position, the song
+        let foot_buttons = Rect::from_min_max(pos2(area.left() + m, area.bottom() - 64.0), pos2(area.right() - m, area.bottom() - 16.0));
+        let transport = Rect::from_center_size(pos2(area.center().x, foot_buttons.top() - 44.0), vec2(area.width() - 2.0 * m, 64.0));
+        let bar = Rect::from_center_size(pos2(area.center().x, transport.top() - 26.0), vec2(area.width() - 2.0 * m - 84.0, 4.0));
+        let song_top = bar.top() - 82.0;
+        let has = now.is_some();
+        ui.scope_builder(egui::UiBuilder::new().max_rect(foot_buttons).layout(egui::Layout::left_to_right(Align::Center)).id_salt("fs-phone-foot"), |ui| {
+            ui.spacing_mut().item_spacing.x = 6.0;
+            let tip = if has_lyrics { tr!("Lyrics") } else { tr!("This song has no lyrics") };
+            let mic = icons::button(ui, Icon::Microphone, 36.0, lyrics_shown, has_lyrics, tip);
+            hits.buttons.push(("lyrics", mic.rect));
+            if mic.clicked() {
+                lyrics_on = !lyrics_on;
+                up_next_on = false;
+            }
+            let q = icons::button(ui, Icon::UpNext, 36.0, up_next_on && !lyrics_shown, true, tr!("Up Next"));
+            hits.buttons.push(("up_next", q.rect));
+            if q.clicked() {
+                up_next_on = !up_next_on;
+                lyrics_on = false;
+            }
+            let info = icons::button(ui, Icon::Info, 36.0, self.info.is_some(), has, tr!("Playback info"));
+            hits.buttons.push(("info", info.rect));
+            if info.clicked() {
+                self.open_info();
+            }
+            let eq = icons::button(ui, Icon::Equalizer, 36.0, self.state.eq.enabled, true, tr!("Equalizer"));
+            hits.buttons.push(("equalizer", eq.rect));
+            if eq.clicked() {
+                self.eq_open = !self.eq_open;
+            }
+            // 2.13 (item 10, batch 2): play on a network player
+            self.play_on_button(ui, pal, 36.0);
+            ui.with_layout(egui::Layout::right_to_left(Align::Center), |ui| {
+                ui.spacing_mut().item_spacing.x = 6.0;
+                let w = ui.available_width() - 40.0;
+                self.volume_controls(ui, w.clamp(60.0, 140.0));
+            });
+        });
+        hits.transport = Some(transport);
+        ui.scope_builder(
+            egui::UiBuilder::new().max_rect(transport).layout(egui::Layout::centered_and_justified(egui::Direction::LeftToRight)),
+            |ui| {
+                ui.scope_builder(
+                    egui::UiBuilder::new()
+                        .max_rect(Rect::from_center_size(transport.center(), vec2(300.0_f32.min(transport.width()), transport.height())))
+                        .layout(egui::Layout::left_to_right(Align::Center))
+                        .id_salt("fs-transport"),
+                    |ui| {
+                        ui.spacing_mut().item_spacing.x = 12.0;
+                        self.transport_buttons(ui, 1.15);
+                    },
+                );
+            },
+        );
+        if let (Some((_, active)), Some(t)) = (&now, &track) {
+            let p = ui.painter().clone();
+            self.position_bar(ui, &p, pal, bar, ui.scope_id().with("fs-seek"), t.duration, *active, 12.0);
+            hits.seek = Some(bar);
+        }
+        if let (Some((path, _)), Some(t)) = (&now, &track) {
+            // the song (its album), its artists (each their page), Like and the song's menu
+            let buttons_w = 88.0;
+            let room = area.width() - 2.0 * m - buttons_w;
+            let pos = pos2(area.left() + m, song_top);
+            let title = t.display_title();
+            if self.lib.album_of(path).is_some() {
+                let (r, clicked) = link_text(ui, pos, &title, look::title(21.0), pal.text, room, "title");
+                hits.title = Some(r);
+                if clicked {
+                    if let Some(key) = self.lib.album_of(path).map(|a| a.key.clone()) {
+                        self.full_screen_go(Page::Album(key));
+                        return;
+                    }
+                }
+            } else {
+                let g = crate::pages::elided(ui, &title, look::title(21.0), pal.text, room);
+                hits.title = Some(Rect::from_min_size(pos, g.size()));
+                ui.painter().galley(pos, g, pal.text);
+            }
+            let artists = self.lib.artists_of(t);
+            let pieces = crate::pages::artist_pieces(ui, look::text(15.0), pal.secondary, &artists, room);
+            let total: f32 = pieces.iter().map(|(g, _)| g.size().x).sum();
+            let centre = pos2(area.left() + m + total / 2.0, song_top + 40.0);
+            let p = ui.painter().clone();
+            let (rects, clicked) = crate::pages::paint_links(ui, &p, pieces, centre, pal.secondary, ui.scope_id().with("fs-artists"));
+            hits.artists = rects;
+            if let Some(crate::pages::Link::Artist(name)) = clicked {
+                self.leave_full_screen();
+                self.open_artist(&name);
+                return;
+            }
+            let more = Rect::from_min_size(pos2(area.right() - m - 40.0, song_top + 6.0), vec2(40.0, 40.0));
+            let r = icon_at(ui, more, Icon::More, false, true, tr!("More"), "fs-more");
+            hits.buttons.push(("more", more));
+            let p2 = path.clone();
+            egui::Popup::menu(&r).show(|ui| self.song_menu(ui, &p2));
+            let liked = self.state.is_liked(path);
+            let like = more.translate(vec2(-44.0, 0.0));
+            let r = icon_at(ui, like, if liked { Icon::HeartFilled } else { Icon::Heart }, liked, true, if liked { tr!("Unlike") } else { tr!("Like") }, "fs-like");
+            hits.buttons.push(("like", like));
+            if r.clicked() {
+                self.toggle_like(path);
+            }
+        }
+        // ---- the middle: the cover, the lyrics or Up Next
+        let stage = Rect::from_min_max(pos2(area.left() + m, area.top() + 64.0), pos2(area.right() - m, song_top - 16.0));
+        match (&now, &track) {
+            (Some((path, _)), Some(_)) if lyrics_shown => {
+                hits.lyrics = Some(stage);
+                let path = path.clone();
+                ui.scope_builder(egui::UiBuilder::new().max_rect(stage).id_salt("fs-lyrics"), |ui| {
+                    self.np_lyrics(ui, pal, &path, lyrics.clone(), false, true);
+                });
+            }
+            _ if up_next_on => {
+                ui.painter().rect_filled(stage, CornerRadius::same(12), pal.sidebar);
+                hits.up_next_panel = Some(stage);
+                ui.scope_builder(egui::UiBuilder::new().max_rect(stage.shrink(12.0)).id_salt("fs-up-next"), |ui| {
+                    self.up_next(ui, pal);
+                });
+            }
+            (Some((path, _)), Some(t)) => {
+                let side = stage.width().min(stage.height()).max(80.0);
+                let r = Rect::from_center_size(stage.center(), vec2(side, side));
+                let key = t.song().album_key();
+                let paths: Vec<String> =
+                    self.lib.album_of(path).map(|a| a.tracks.iter().map(|t| t.path.clone()).collect()).unwrap_or_else(|| vec![path.clone()]);
+                let tex = self.covers.get_large(&key, &paths);
+                crate::player::cover(ui.painter(), r, tex.as_ref(), &t.display_album(), 12);
+                let resp = ui.interact(r, ui.scope_id().with("fs-cover"), Sense::click());
+                hits.cover = Some(r);
+                if resp.clicked() {
+                    self.open_cover_window(path);
+                }
+            }
+            _ => {
+                ui.painter().text(stage.center(), Align2::CENTER_CENTER, tr!("Nothing is playing"), look::title(20.0), pal.secondary);
+            }
+        }
         if let Some(fs) = self.full_screen.as_mut() {
             fs.lyrics = lyrics_on;
             fs.up_next = up_next_on;

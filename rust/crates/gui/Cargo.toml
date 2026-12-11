@@ -20,7 +20,6 @@ winit = "0.30.13"
 # after every other font, so no other text changes font
 egui = { version = "0.37", features = ["monochrome_emoji_fonts"] }
 egui_extras = "0.37"
-rfd = "0.18"
 # audio output for the player (2.0): WASAPI, CoreAudio, ALSA
 cpal = "0.18.2"
 # local dates of the play history (already used by the core)
@@ -34,7 +33,6 @@ image = { version = "0.25", default-features = false, features = ["png"] }
 # 2.3: Search Cover Online and the Properties window's Search buttons open the browser (as egui's own
 # links do), and the window watches the system clipboard; both crates are already used by eframe/egui-winit
 webbrowser = "1.2.7"
-arboard = { version = "3.7.0", default-features = false }
 
 # 2.17: what is playing, told to the system's media controls (Windows' media overlay, macOS's Now Playing,
 # MPRIS on Linux through zbus, which is Rust only, so nothing new is linked on Linux), so that scrobblers that
@@ -63,6 +61,21 @@ windows = { version = "0.62", features = [
     "Win32_System_LibraryLoader",
     "Win32_System_Registry",
 ] }
+
+# file dialogs and the message box when the window cannot open (not on Android, which has none of
+# its own: `filepick.rs`)
+[target.'cfg(not(target_os = "android"))'.dependencies]
+rfd = "0.18"
+# 2.3: the Properties window watches the system clipboard (none on Android)
+arboard = { version = "3.7.0", default-features = false }
+
+# 9 (the Android version): winit's NativeActivity glue, so the app starts as an Android activity with no Java code
+[target.'cfg(target_os = "android")'.dependencies]
+winit = { version = "0.30.13", features = ["android-native-activity"] }
+# the access to the music in the phone's storage (`androidstorage.rs`), through the activity that
+# android-activity hands to ndk-context (both already used by winit and webbrowser on Android)
+jni = "0.22.4"
+ndk-context = "0.1.1"
 
 [build-dependencies]
 winresource = "0.1"

@@ -862,7 +862,7 @@ pub struct Player {
     pub search: String,
     pub(crate) search_due: Option<Instant>,
     pub search_query: String,
-    search_from: Option<Page>,
+    pub(crate) search_from: Option<Page>,
     pub engine: Engine,
     pub queue: Option<PlayQueue>,
     pub queue_name: String,
@@ -1162,6 +1162,10 @@ pub struct Player {
     pub skinhead: crate::skinhead::SkinHeadState,
     /// 2.28: the Mainstream layout's Now Playing view at the right (`nowpanel.rs`)
     pub now_panel: crate::nowpanel::NowPanel,
+    /// issue #13 item 9: the phone layout (`phone.rs`)
+    pub phone: crate::phone::Phone,
+    /// issue #13 item 9: Choose a Folder, the Android version's folder browser (`folderbrowse.rs`)
+    pub folder_browser: Option<crate::folderbrowse::FolderBrowser>,
 }
 
 fn seed_now() -> u64 {
@@ -1430,6 +1434,8 @@ impl Player {
             ethical: Default::default(),
             skinhead: Default::default(),
             now_panel: Default::default(),
+            phone: Default::default(),
+            folder_browser: None,
             seed: seed_now(),
             state,
             state_dirty: false,
@@ -3297,14 +3303,23 @@ impl Player {
     }
 
     pub fn add_library_folder(&mut self) {
-        if let Some(dir) = rfd::FileDialog::new().pick_folder() {
-            let d = dir.to_string_lossy().into_owned();
-            let draft = self.settings_draft();
-            if !draft.library_folders.contains(&d) {
-                draft.library_folders.push(d);
-            }
-            self.settings_due = Some(Instant::now());
+        // issue #13 item 9: Android has no folder dialog that gives a path: the app's own browser
+        if crate::folderbrowse::in_app() {
+            self.open_folder_browser(crate::folderbrowse::Purpose::LibraryFolder);
+            return;
         }
+        if let Some(dir) = crate::filepick::FileDialog::new().pick_folder() {
+            self.add_library_folder_path(dir.to_string_lossy().into_owned());
+        }
+    }
+
+    /// Adds `d` to the library folders (Settings → Library), unless it is one already.
+    pub fn add_library_folder_path(&mut self, d: String) {
+        let draft = self.settings_draft();
+        if !draft.library_folders.contains(&d) {
+            draft.library_folders.push(d);
+        }
+        self.settings_due = Some(Instant::now());
     }
 
     /// Settings → Library → Check the library for fake files.
@@ -3509,6 +3524,14 @@ impl Player {
         if self.full_screen.is_some() {
             let bg = self.full_screen_background(&pal);
             egui::CentralPanel::default().frame(Frame::new().fill(bg)).show(ui, |ui| self.full_screen_ui(ui, &pal));
+        } else if crate::phone::is_phone(&ctx) {
+            // issue #13 item 9: a phone held upright gets the phone layout in every theme (`phone.rs`)
+            self.profiles.button = None;
+            self.rail.rect = None;
+            self.now_panel.rect = None;
+            self.layout_ui.sidebar_rect = None;
+            self.layout_ui.force_width = true;
+            self.phone_ui(ui, &pal);
         } else {
             self.profiles.button = None; // 2.28: drawn again by the layouts that have it
             if lay.skinhead() {
@@ -3714,7 +3737,7 @@ impl Player {
         }
     }
 
-    fn sidebar(&mut self, ui: &mut Ui, pal: &Palette) {
+    pub(crate) fn sidebar(&mut self, ui: &mut Ui, pal: &Palette) {
         // 2.5: a right click on the sidebar where there is no entry: Customize Layout…
         let bg = ui.interact(ui.max_rect(), ui.scope_id().with("sidebar-background"), egui::Sense::click());
         bg.context_menu(|ui| self.layout_menu_item(ui));
@@ -4361,6 +4384,15 @@ impl Player {
             self.dialogs(ctx, pal);
             return;
         }
+        // issue #13 item 9: what a file dialog that Android lacks did instead
+        if let Some(n) = crate::filepick::take_notice() {
+            self.scanner.info = Some(n);
+        }
+        // issue #13 item 9: Choose a Folder (Android), over everything else
+        if crate::folderbrowse::folder_browser_window(self, ctx, pal) {
+            self.dialogs(ctx, pal);
+            return;
+        }
         let had_dialog = self.name_dialog.is_some() || self.confirm.is_some() || self.tag_job.is_some();
         // 2.7 (item 6, third batch): Browse add-ons, under its questions (drawn before them)
         let browser_open = crate::addonbrowser::addon_browser_window(self, ctx, pal);
@@ -4787,7 +4819,9 @@ pub fn fmt_time(sec: f64) -> String {
 /// A sidebar entry with its colour label's dot after the name (2.3: playlists; 2.5: every
 /// entry is drawn through it, `layoutwin.rs`).
 pub(crate) fn sidebar_item_dot(ui: &mut Ui, pal: &Palette, icon: Icon, label: &str, selected: bool, dot: Option<Color32>) -> egui::Response {
-    let (rect, resp) = ui.allocate_exact_size(vec2(ui.available_width(), 28.0), Sense::click());
+    // issue #13 item 9: rows a finger can hit in the phone layout's More
+    let phone = crate::phone::is_phone(ui.ctx());
+    let (rect, resp) = ui.allocate_exact_size(vec2(ui.available_width(), if phone { 44.0 } else { 28.0 }), Sense::click());
     if selected {
         ui.painter().rect_filled(rect, CornerRadius::same(6), pal.selection);
     } else if resp.hovered() {
@@ -4795,7 +4829,7 @@ pub(crate) fn sidebar_item_dot(ui: &mut Ui, pal: &Palette, icon: Icon, label: &s
     }
     icons::paint(ui.painter(), Rect::from_center_size(pos2(rect.left() + 16.0, rect.center().y), vec2(18.0, 18.0)), icon, pal.accent);
     let room = rect.width() - 40.0 - if dot.is_some() { crate::labels::DOT + 8.0 } else { 0.0 };
-    let g = crate::pages::elided(ui, label, look::text(13.0), pal.text, room.max(10.0));
+    let g = crate::pages::elided(ui, label, look::text(if phone { 16.0 } else { 13.0 }), pal.text, room.max(10.0));
     let w = g.size().x;
     ui.painter().galley(pos2(rect.left() + 32.0, rect.center().y - g.size().y / 2.0), g, pal.text);
     if let Some(c) = dot {

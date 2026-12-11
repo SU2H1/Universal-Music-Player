@@ -1,0 +1,405 @@
+//! The phone layout (issue #13 item 9, the Android version's "full touch-friendly design").
+//!
+//! A window narrower than `PHONE_WIDTH` (a phone held upright) gets this layout instead of the
+//! theme's own: a bar at the top with the page's name, Back and Search; the page itself; a small
+//! player above a row of four big buttons at the foot (For You, Library, Search and More). More
+//! opens the whole sidebar of the theme as a page of its own, so every page, playlist, tab and
+//! setting the sidebar reaches stays reachable on a phone; the small player opens the full-screen
+//! player with every control of the playback bar. The desktop's window cannot be made this
+//! narrow, so it never sees this layout.
+
+use std::time::{Duration, Instant};
+
+use std::collections::HashMap;
+
+use egui::{pos2, vec2, Align, Align2, CornerRadius, Frame, Layout, Margin, Rect, RichText, Sense, Stroke, Ui};
+use realhires::tr;
+
+use crate::icons::{self, Icon};
+use crate::look::{self, Palette};
+use crate::player::{Page, Player};
+
+/// Windows narrower than this (in points) get the phone layout.
+pub const PHONE_WIDTH: f32 = 600.0;
+/// The height of the bar at the top, of the small player and of the row of buttons at the foot.
+pub const TOP_BAR: f32 = 52.0;
+pub const MINI_PLAYER: f32 = 64.0;
+pub const NAV_BAR: f32 = 62.0;
+/// The height of a song's row in a phone's list.
+pub const SONG_ROW: f32 = 62.0;
+
+/// The phone layout's state (`Player::phone`).
+#[derive(Default)]
+pub struct Phone {
+    /// More is open: the sidebar fills the page
+    pub more: bool,
+    /// the search box takes the keyboard when it is drawn next
+    pub focus_search: bool,
+    /// Android: whether the app may reach the music in the phone's storage (None: not asked
+    /// yet), and when it was last asked (again every 2 seconds while it may not, so the card goes
+    /// away as soon as the switch is turned on in the system's settings)
+    pub access: Option<bool>,
+    pub access_asked: Option<Instant>,
+    /// where the parts were drawn last (tests): "back", "search", "mini", "mini_play", "mini_next",
+    /// "for_you", "library", "search_tab", "more"
+    pub hits: Vec<(&'static str, Rect)>,
+    /// the songs' rows drawn last in a phone's list (tests): the path, the row, its ⋮ button
+    pub rows: Vec<(String, Rect, Rect)>,
+    /// Settings: a tab is open over the whole width (false: the list of tabs)
+    pub settings_tab: bool,
+    /// the rows of Settings' list of tabs drawn last (tests): the tab's English name, the row
+    pub setting_rows: Vec<(String, Rect)>,
+}
+
+impl Phone {
+    pub fn hit(&self, key: &str) -> Option<Rect> {
+        self.hits.iter().find(|(k, _)| *k == key).map(|(_, r)| *r)
+    }
+}
+
+/// True when the window is narrow enough for the phone layout.
+pub fn is_phone(ctx: &egui::Context) -> bool {
+    ctx.content_rect().width() < PHONE_WIDTH
+}
+
+impl Player {
+    /// The whole window in the phone layout (`Player::ui()` calls it instead of the theme's panels).
+    pub(crate) fn phone_ui(&mut self, ui: &mut Ui, pal: &Palette) {
+        self.phone.hits.clear();
+        // a Settings tab opened earlier is closed when Settings is left
+        if self.page != Page::Settings {
+            self.phone.settings_tab = false;
+        }
+        // (a window open over the page takes the back gesture itself)
+        let back_key = ui.ctx().input(|i| i.key_pressed(egui::Key::BrowserBack));
+        if back_key && self.folder_browser.is_none() {
+            self.phone_back();
+        }
+        egui::Panel::top("phone-top")
+            .exact_size(TOP_BAR)
+            .resizable(false)
+            .frame(Frame::new().fill(pal.sidebar).inner_margin(Margin::symmetric(8, 6)))
+            .show(ui, |ui| self.phone_top_bar(ui, pal));
+        egui::Panel::bottom("phone-nav")
+            .exact_size(NAV_BAR)
+            .resizable(false)
+            .frame(Frame::new().fill(pal.sidebar).inner_margin(Margin::symmetric(4, 4)))
+            .show(ui, |ui| self.phone_nav(ui, pal));
+        egui::Panel::bottom("phone-mini")
+            .exact_size(MINI_PLAYER)
+            .resizable(false)
+            .frame(Frame::new().fill(pal.bg).inner_margin(Margin::symmetric(10, 8)))
+            .show(ui, |ui| self.phone_mini(ui, pal));
+        // 2.16: another computer's library in use: its name and Disconnect, above the page
+        self.connected_panel(ui, pal);
+        egui::CentralPanel::default().frame(Frame::new().fill(pal.bg)).show(ui, |ui| {
+            if self.phone.more {
+                // the theme's whole sidebar (the standard one in every theme: it reaches every page)
+                let before = self.page.clone();
+                Frame::new().inner_margin(Margin::symmetric(14, 10)).show(ui, |ui| self.sidebar(ui, pal));
+                // a page chosen in the sidebar closes More
+                if self.page != before {
+                    self.phone.more = false;
+                }
+            } else if self.page == Page::Quality {
+                self.scanner.page(ui);
+            } else {
+                self.phone_access_card(ui, pal);
+                Frame::new().inner_margin(Margin::symmetric(12, 10)).show(ui, |ui| {
+                    if self.page == Page::Search {
+                        self.phone_search_box(ui);
+                        ui.add_space(8.0);
+                    }
+                    self.content(ui, pal)
+                });
+            }
+        });
+    }
+
+    /// Android: a card above the page while the app may not reach the music, with the button
+    /// that opens the system's switch for it; once it may, the library is read again.
+    fn phone_access_card(&mut self, ui: &mut Ui, pal: &Palette) {
+        let due = self.phone.access != Some(true) && self.phone.access_asked.is_none_or(|t| t.elapsed() > Duration::from_secs(2));
+        if due {
+            let had = self.phone.access;
+            let now = access::has_access();
+            self.phone.access = Some(now);
+            self.phone.access_asked = Some(Instant::now());
+            if now && had == Some(false) {
+                self.update_library();
+            }
+        }
+        if self.phone.access != Some(false) {
+            return;
+        }
+        ui.ctx().request_repaint_after(Duration::from_secs(2));
+        Frame::new().fill(pal.sidebar).corner_radius(CornerRadius::same(12)).inner_margin(Margin::same(14)).outer_margin(Margin::symmetric(12, 8)).show(ui, |ui| {
+            ui.label(RichText::new(tr!("Let the app reach your music")).font(look::title(16.0)).color(pal.text));
+            ui.add_space(4.0);
+            ui.label(
+                RichText::new(tr!(
+                    "To play the songs on this phone and save their tags and lyrics beside them, turn on \"All files access\" for Universal Music Player."
+                ))
+                .color(pal.secondary),
+            );
+            ui.add_space(8.0);
+            let r = ui.add(egui::Button::new(RichText::new(tr!("Allow Access…")).size(15.0).strong()).min_size(vec2(0.0, 40.0)));
+            self.phone.hits.push(("allow_access", r.rect));
+            if r.clicked() {
+                access::ask();
+            }
+        });
+    }
+
+    /// Back (the bar's button, Android's back gesture): closes More, else the page goes back.
+    pub(crate) fn phone_back(&mut self) {
+        if self.phone.more {
+            self.phone.more = false;
+        } else if self.page == Page::Settings && self.phone.settings_tab {
+            self.phone.settings_tab = false;
+        } else if self.page == Page::NowPlaying {
+            self.cover_clicked();
+        } else {
+            self.go_back();
+        }
+    }
+
+    fn phone_top_bar(&mut self, ui: &mut Ui, pal: &Palette) {
+        let full = ui.available_rect_before_wrap();
+        ui.allocate_ui_with_layout(full.size(), Layout::left_to_right(Align::Center), |ui| {
+            ui.spacing_mut().item_spacing.x = 4.0;
+            let can_back = self.phone.more || !self.back.is_empty() || (self.page == Page::Settings && self.phone.settings_tab);
+            let r = icons::button(ui, Icon::Back, 40.0, false, can_back, tr!("Back"));
+            self.phone.hits.push(("back", r.rect));
+            if r.clicked() {
+                self.phone_back();
+            }
+            // the pages show their own names; More has none of its own
+            if self.phone.more {
+                ui.label(RichText::new(tr!("More")).font(look::title(18.0)).color(pal.text));
+            }
+            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                let r = icons::button(ui, Icon::Search, 40.0, self.page == Page::Search, true, tr!("Search"));
+                self.phone.hits.push(("search", r.rect));
+                if r.clicked() {
+                    self.phone_search();
+                }
+            });
+        });
+    }
+
+    /// Search: the search page with its box, which takes the keyboard (the sidebar's box, in More,
+    /// is the same box).
+    fn phone_search(&mut self) {
+        self.phone.more = false;
+        if self.page != Page::Search {
+            self.search_from = Some(self.page.clone());
+            self.go(Page::Search);
+        }
+        self.phone.focus_search = true;
+    }
+
+    /// The search box above the search page (the sidebar's, as the desktop has it).
+    fn phone_search_box(&mut self, ui: &mut Ui) {
+        let search = egui::TextEdit::singleline(&mut self.search)
+            .id(egui::Id::new("player-search"))
+            .hint_text(tr!("Search"))
+            .desired_width(f32::INFINITY)
+            .font(look::text(16.0))
+            .margin(Margin::symmetric(10, 9));
+        let r = ui.add(search);
+        if std::mem::take(&mut self.phone.focus_search) {
+            r.request_focus();
+        }
+        if r.changed() {
+            self.search_due = Some(Instant::now() + Duration::from_millis(200));
+        }
+    }
+
+    /// The small player: the cover, the song and its artist, Play/Pause and Next; a tap on the song
+    /// opens the full-screen player.
+    fn phone_mini(&mut self, ui: &mut Ui, pal: &Palette) {
+        let rect = ui.available_rect_before_wrap();
+        let painter = ui.painter_at(rect);
+        painter.rect(rect, CornerRadius::same(10), pal.lcd, Stroke::new(1.0, pal.separator), egui::StrokeKind::Inside);
+        let Some(path) = self.now.as_ref().map(|n| n.path.clone()) else {
+            self.phone.hits.push(("mini", rect));
+            painter.text(rect.center(), Align2::CENTER_CENTER, tr!("Nothing playing"), look::title(14.0), pal.secondary);
+            return;
+        };
+        let track = self.lib.track(&path).cloned().unwrap_or_default();
+        let cover_rect = Rect::from_min_size(rect.min + vec2(6.0, 6.0), vec2(rect.height() - 12.0, rect.height() - 12.0));
+        let key = track.song().album_key();
+        let paths: Vec<String> =
+            self.lib.album_of(&path).map(|a| a.tracks.iter().map(|t| t.path.clone()).collect()).unwrap_or_else(|| vec![path.clone()]);
+        let tex = self.covers.get(&key, &paths);
+        crate::player::cover(&painter, cover_rect, tex.as_ref(), &track.display_album(), 6);
+        // the buttons from the right
+        let size = 44.0;
+        let next_rect = Rect::from_center_size(pos2(rect.right() - 8.0 - size / 2.0, rect.center().y), vec2(size, size));
+        let play_rect = next_rect.translate(vec2(-size - 4.0, 0.0));
+        let text_rect = Rect::from_min_max(pos2(cover_rect.right() + 10.0, rect.top()), pos2(play_rect.left() - 6.0, rect.bottom()));
+        let open = ui.interact(Rect::from_min_max(rect.min, text_rect.max), ui.id().with("phone-mini"), Sense::click());
+        self.phone.hits.push(("mini", open.rect));
+        let title = crate::pages::elided(ui, &track.display_title(), look::title(15.0), pal.text, text_rect.width());
+        let artist = crate::pages::elided(ui, &track.display_artist(), look::text(13.0), pal.secondary, text_rect.width());
+        let th = title.size().y;
+        let top = text_rect.center().y - (th + artist.size().y + 2.0) / 2.0;
+        painter.galley(pos2(text_rect.left(), top), title, pal.text);
+        painter.galley(pos2(text_rect.left(), top + th + 2.0), artist, pal.secondary);
+        let mut child = ui.new_child(egui::UiBuilder::new().max_rect(play_rect.union(next_rect)).layout(Layout::left_to_right(Align::Center)));
+        child.spacing_mut().item_spacing.x = 4.0;
+        let playing = self.is_playing();
+        let r = icons::button(&mut child, if playing { Icon::Pause } else { Icon::Play }, size, false, true, if playing { tr!("Pause") } else { tr!("Play") });
+        self.phone.hits.push(("mini_play", r.rect));
+        if r.clicked() {
+            self.toggle_play();
+        }
+        let r = icons::button(&mut child, Icon::Next, size, false, true, tr!("Next"));
+        self.phone.hits.push(("mini_next", r.rect));
+        if r.clicked() {
+            self.next();
+        }
+        if open.clicked() {
+            self.toggle_full_screen();
+        }
+    }
+
+    /// The row of four buttons at the foot.
+    fn phone_nav(&mut self, ui: &mut Ui, pal: &Palette) {
+        let rect = ui.available_rect_before_wrap();
+        let tabs: [(&'static str, Icon, String, bool); 4] = [
+            ("for_you", Icon::Sparkle, tr!("For You").to_string(), !self.phone.more && self.page == Page::ForYou),
+            ("library", Icon::Library, tr!("Library").to_string(), !self.phone.more && self.page == Page::Library),
+            ("search_tab", Icon::Search, tr!("Search").to_string(), !self.phone.more && self.page == Page::Search),
+            ("more", Icon::More, tr!("More").to_string(), self.phone.more),
+        ];
+        let w = rect.width() / tabs.len() as f32;
+        for (i, (key, icon, label, on)) in tabs.into_iter().enumerate() {
+            let r = Rect::from_min_size(pos2(rect.left() + w * i as f32, rect.top()), vec2(w, rect.height()));
+            let resp = ui.interact(r, ui.id().with(("phone-nav", key)), Sense::click());
+            let colour = if on { pal.accent } else if resp.hovered() { pal.text } else { pal.secondary };
+            let icon_rect = Rect::from_center_size(pos2(r.center().x, r.top() + 20.0), vec2(26.0, 26.0));
+            icons::paint(ui.painter(), icon_rect, icon, colour);
+            ui.painter().text(pos2(r.center().x, r.bottom() - 12.0), Align2::CENTER_CENTER, label, look::text(12.0), colour);
+            self.phone.hits.push((key, r));
+            if resp.clicked() {
+                match key {
+                    "for_you" => {
+                        self.phone.more = false;
+                        self.go(Page::ForYou);
+                    }
+                    "library" => {
+                        self.phone.more = false;
+                        self.go(Page::Library);
+                    }
+                    "search_tab" => self.phone_search(),
+                    _ => self.phone.more = !self.phone.more,
+                }
+            }
+        }
+    }
+
+    /// A list of songs on a phone, instead of the desktop's table of columns: per song its
+    /// album's cover, the title over "artist · album", the time and a ⋮ button with the song's
+    /// menu (a long press on the row opens it too). A tap plays the list from that song; the
+    /// Folders page's subfolders come first, as on the desktop.
+    pub(crate) fn phone_song_rows(
+        &mut self,
+        ui: &mut Ui,
+        pal: &Palette,
+        list: &[String],
+        name: &str,
+        folders: &[(String, String, usize)],
+        played: Option<&HashMap<String, f64>>,
+    ) {
+        let w = ui.available_width();
+        let rh = SONG_ROW;
+        let now = self.now.as_ref().map(|n| n.path.clone());
+        let nf = folders.len();
+        let mut play = None;
+        let mut open = None;
+        self.phone.rows.clear();
+        egui::ScrollArea::vertical().auto_shrink([false, false]).id_salt(("songs", name)).show_rows(ui, rh, nf + list.len(), |ui, range| {
+            for i in range {
+                if i < nf {
+                    if let Some(p) = self.folder_row(ui, pal, &folders[i], i, w) {
+                        open = Some(p);
+                    }
+                    continue;
+                }
+                let path = &list[i - nf];
+                let (rect, resp) = ui.allocate_exact_size(vec2(w, rh), Sense::click());
+                let p = ui.painter_at(rect);
+                let more_rect = Rect::from_center_size(pos2(rect.right() - 22.0, rect.center().y), vec2(40.0, 44.0));
+                let more = ui.interact(more_rect, ui.id().with(("phone-song-more", name, i)), Sense::click());
+                if resp.is_pointer_button_down_on() || self.song_chosen(path) {
+                    p.rect_filled(rect, CornerRadius::same(8), pal.selection);
+                }
+                icons::paint(&p, Rect::from_center_size(more_rect.center(), vec2(22.0, 22.0)), Icon::More, pal.secondary);
+                let p2 = path.clone();
+                egui::Popup::menu(&more).show(|ui| self.song_menu_in(ui, &p2, list));
+                resp.context_menu(|ui| self.song_menu_in(ui, &p2, list));
+                self.phone.rows.push((path.clone(), rect, more_rect));
+                let Some(t) = self.lib.track(path).cloned() else {
+                    // a playlist's song whose file is gone
+                    let g = crate::pages::elided(ui, &realhires::paths::file_name(path), look::text(15.0), pal.secondary, more_rect.left() - rect.left() - 16.0);
+                    p.galley(pos2(rect.left() + 8.0, rect.top() + 10.0), g, pal.secondary);
+                    p.text(pos2(rect.left() + 8.0, rect.bottom() - 16.0), Align2::LEFT_CENTER, tr!("Not in the library"), look::text(13.0), pal.secondary);
+                    continue;
+                };
+                let side = rh - 14.0;
+                let cover_rect = Rect::from_min_size(pos2(rect.left() + 4.0, rect.center().y - side / 2.0), vec2(side, side));
+                let album = self.lib.album_index.get(&t.song().album_key()).copied();
+                let tex = album.and_then(|a| self.covers.get(&self.lib.albums[a].key, &self.lib.album_paths[a]));
+                crate::player::cover(&p, cover_rect, tex.as_ref(), &t.display_album(), 5);
+                // the time (or, on Recently Played, when it was played) left of ⋮
+                let right_text = match played {
+                    Some(m) => crate::pages::played_label(m.get(path).copied().unwrap_or(0.0)),
+                    None => crate::player::fmt_time(t.duration),
+                };
+                let tr_ = p.text(pos2(more_rect.left() - 4.0, rect.center().y), Align2::RIGHT_CENTER, right_text, look::text(13.0), pal.secondary);
+                let left = cover_rect.right() + 12.0;
+                let room = (tr_.left() - 10.0 - left).max(20.0);
+                let playing = now.as_deref() == Some(path.as_str());
+                let title_colour = if playing { pal.accent } else { pal.text };
+                let title = crate::pages::elided(ui, &t.display_title(), look::title(15.0), title_colour, room);
+                let sub = format!("{} · {}", t.display_artist(), t.display_album());
+                let sub = crate::pages::elided(ui, &sub, look::text(13.0), pal.secondary, room);
+                let th = title.size().y;
+                let top = rect.center().y - (th + sub.size().y + 3.0) / 2.0;
+                p.galley(pos2(left, top), title, title_colour);
+                p.galley(pos2(left, top + th + 3.0), sub, pal.secondary);
+                if resp.clicked() && !more.clicked() {
+                    play = Some(path.clone());
+                }
+            }
+        });
+        if let Some(p) = open {
+            self.open_folder_row(p);
+        }
+        if let Some(p) = play {
+            self.selected_song = Some(p.clone());
+            self.play_list(list.to_vec(), Some(&p), name);
+        }
+    }
+}
+
+/// The access to the phone's storage: Android's own answer (`androidstorage.rs`); the desktop
+/// always has it, and the tests set it with `REALHIRES_PHONE_ACCESS` ("no": not yet, and a
+/// file `<value>` that appears grants it).
+mod access {
+    #[cfg(target_os = "android")]
+    pub use crate::androidstorage::{ask, has_access};
+
+    #[cfg(not(target_os = "android"))]
+    pub fn has_access() -> bool {
+        match std::env::var("REALHIRES_PHONE_ACCESS") {
+            Ok(v) => std::path::Path::new(&v).exists(),
+            Err(_) => true,
+        }
+    }
+
+    #[cfg(not(target_os = "android"))]
+    pub fn ask() {}
+}

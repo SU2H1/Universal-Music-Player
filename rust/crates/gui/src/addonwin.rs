@@ -117,7 +117,7 @@ fn pick_addon() -> Option<std::path::PathBuf> {
     #[cfg(not(test))]
     {
         let ext = a::suffix(realhires::vsthost::app_system()).trim_start_matches('.');
-        rfd::FileDialog::new().set_title(tr!("Install add-on")).add_filter(tr!("Add-on"), &[ext]).pick_file()
+        crate::filepick::FileDialog::new().set_title(tr!("Install add-on")).add_filter(tr!("Add-on"), &[ext]).pick_file()
     }
 }
 
@@ -216,6 +216,11 @@ impl Player {
 
     /// Install from file…: the file, then the question (`ConfirmAction::InstallAddon`).
     pub fn install_addon_dialog(&mut self) {
+        if crate::folderbrowse::in_app() {
+            let ext = a::suffix(realhires::vsthost::app_system()).trim_start_matches('.').to_string();
+            self.open_file_browser(crate::folderbrowse::Import::Addon, tr!("Install add-on"), &[ext.as_str()]);
+            return;
+        }
         if let Some(path) = pick_addon() {
             self.confirm = Some(ConfirmAction::InstallAddon(path.to_string_lossy().into_owned()));
         }
