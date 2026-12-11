@@ -199,23 +199,60 @@ pub struct RefreshCounts {
 impl RefreshCounts {
     /// The status line's words: "3 new files, 1 removed, 2 changed", or "Nothing changed".
     pub fn text(&self) -> String {
-        let mut parts = vec![];
-        if self.new > 0 {
-            parts.push(count(self.new, n_!("1 new file"), n_!("{n} new files")));
-        }
-        if self.removed > 0 {
-            parts.push(tr!("{n} removed", n = self.removed));
-        }
-        if self.renamed > 0 {
-            parts.push(tr!("{n} renamed", n = self.renamed));
-        }
-        if self.changed > 0 {
-            parts.push(tr!("{n} changed", n = self.changed));
-        }
+        let parts = self.parts();
         if parts.is_empty() {
             tr!("Nothing changed").to_string()
         } else {
-            parts.join(tr!(", "))
+            parts.into_iter().map(|(t, _)| t).collect::<Vec<_>>().join(tr!(", "))
+        }
+    }
+
+    /// Each part of `text()` with what it counts (2.30, 1bo: each is a link to its files).
+    pub fn parts(&self) -> Vec<(String, Found)> {
+        let mut parts = vec![];
+        if self.new > 0 {
+            parts.push((count(self.new, n_!("1 new file"), n_!("{n} new files")), Found::New));
+        }
+        if self.removed > 0 {
+            parts.push((tr!("{n} removed", n = self.removed), Found::Removed));
+        }
+        if self.renamed > 0 {
+            parts.push((tr!("{n} renamed", n = self.renamed), Found::Renamed));
+        }
+        if self.changed > 0 {
+            parts.push((tr!("{n} changed", n = self.changed), Found::Changed));
+        }
+        parts
+    }
+}
+
+/// 2.30 (issue #13 1bo): what happened to the files a Refresh found.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Found {
+    New,
+    Removed,
+    Renamed,
+    Changed,
+}
+
+/// 2.30 (1bo): the files the last Refresh found, by what happened to them (a renamed file by its
+/// new path, after its old one).
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct RefreshFiles {
+    pub new: Vec<String>,
+    pub removed: Vec<String>,
+    pub renamed: Vec<(String, String)>,
+    pub changed: Vec<String>,
+}
+
+impl RefreshFiles {
+    /// The files of one kind: (the path shown, the path in the list, if it is there).
+    pub fn of(&self, kind: Found) -> Vec<(String, Option<String>)> {
+        match kind {
+            Found::New => self.new.iter().map(|p| (p.clone(), Some(p.clone()))).collect(),
+            Found::Removed => self.removed.iter().map(|p| (p.clone(), None)).collect(),
+            Found::Renamed => self.renamed.iter().map(|(o, n)| (format!("{o} → {n}"), Some(n.clone()))).collect(),
+            Found::Changed => self.changed.iter().map(|p| (p.clone(), Some(p.clone()))).collect(),
         }
     }
 }
@@ -345,6 +382,11 @@ pub struct App {
     pub lyrics_touched: Vec<String>,
     /// the next scan ends without the summary and without fixing (2.0)
     pub quiet_scan: bool,
+    /// 2.30 (issue #13 1bi): the Refresh running checks the library after it was updated, so
+    /// the scan it starts is quiet too
+    quiet_refresh: bool,
+    /// 2.30 (issue #13 1bo): the files the last Refresh found, for the links of the status line
+    pub found_files: RefreshFiles,
 }
 
 fn index_of(v: Verdict) -> usize {
@@ -448,6 +490,8 @@ impl App {
             lyrics_gen: 0,
             lyrics_touched: vec![],
             quiet_scan: false,
+            quiet_refresh: false,
+            found_files: RefreshFiles::default(),
         };
         let start = !initial.is_empty();
         for p in initial {
@@ -681,6 +725,31 @@ impl App {
         work::start_refresh(self.refresh_seq, sources, known, self.cfg.clone(), self.wanted(), self.post.clone(), stop);
     }
 
+    /// 2.30 (issue #13 1bi): the library was updated and has new or changed songs: check them
+    /// in the background, quietly (no summary, no fixing).  The library folders already in the
+    /// list are listed again (Refresh), which scans only their new and changed files; those not
+    /// in it yet are added and the list is scanned, saved results answering the files checked
+    /// before.  Other folders and files in the list stay.  False when it has to wait (a scan, a
+    /// listing or a Refresh runs).
+    pub fn check_library_again(&mut self, folders: &[String]) -> bool {
+        if self.refresh_blocked() {
+            return false;
+        }
+        let missing: Vec<String> =
+            folders.iter().map(|f| abspath(f)).filter(|f| !self.sources.iter().any(|s| s.path == *f)).collect();
+        if missing.is_empty() {
+            self.quiet_refresh = true;
+            self.refresh_files();
+        } else {
+            for f in &missing {
+                self.add_source(f);
+            }
+            self.quiet_scan = true;
+            self.start_scan(None, false);
+        }
+        true
+    }
+
     /// What a Refresh found arrives: the list follows the sources as they are now, keeping the
     /// results shown, the filters, the sort, the selection (a renamed file's moves with it) and
     /// the scroll position; then the new and changed files without a saved result are scanned.
@@ -776,6 +845,18 @@ impl App {
             scanned: todo.len(),
         };
         self.last_refresh = Some(counts);
+        // 2.30 (1bo): which files they are, for the status line's links
+        let moved_to: HashSet<&String> = renamed.values().collect();
+        let mut gone: Vec<String> = removed.iter().filter(|p| !renamed.contains_key(*p)).cloned().collect();
+        gone.sort();
+        let mut moves: Vec<(String, String)> = renamed.iter().map(|(o, n)| (o.clone(), n.clone())).collect();
+        moves.sort();
+        self.found_files = RefreshFiles {
+            new: new.iter().filter(|p| !moved_to.contains(p)).cloned().collect(),
+            removed: gone,
+            renamed: moves,
+            changed: changed.clone(),
+        };
         // the rows follow the filters and the sort before a scan keeps them in place
         self.rows_dirty = true;
         self.groups_dirty = true;
@@ -785,6 +866,10 @@ impl App {
             self.start_scan(None, false); // Scan was pressed while the Refresh looked
         } else if !todo.is_empty() {
             self.start_scan(Some(todo), false);
+        }
+        // 2.30 (1bi): the check after a library update neither pops up nor fixes
+        if std::mem::take(&mut self.quiet_refresh) && self.scanning {
+            self.quiet_scan = true;
         }
         let note = counts.text();
         if self.scanning {
@@ -2240,12 +2325,7 @@ impl App {
                     ui.label(RichText::new(text).color(warn_color(pal)));
                     ui.add_space(8.0);
                 }
-                ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
-                    ui.add(
-                        egui::Label::new(RichText::new(&self.status).font(look::text(13.0)).color(pal.secondary))
-                            .wrap(),
-                    );
-                });
+                ui.with_layout(Layout::left_to_right(Align::Center), |ui| self.status_line(ui, pal));
             });
         });
         // the scan's progress, in a space kept free so nothing moves when a scan starts or ends
@@ -2258,6 +2338,69 @@ impl App {
         }
         if rescan {
             self.rescan_outdated();
+        }
+    }
+
+    /// The status line.  2.30 (issue #13 1bo): what a Refresh found ("1 new file, 3 changed")
+    /// is a link per kind, which lists those files; a click on one selects it in the list.
+    fn status_line(&mut self, ui: &mut Ui, pal: &Palette) {
+        let font = look::text(13.0);
+        let note = self.refresh_note.clone().unwrap_or_default();
+        let parts = self.last_refresh.map(|c| c.parts()).unwrap_or_default();
+        let rest = if note.is_empty() || parts.is_empty() {
+            None
+        } else if self.status == note {
+            Some(String::new())
+        } else {
+            self.status.strip_prefix(&format!("{note}  ·  ")).map(|r| format!("  ·  {r}"))
+        };
+        let Some(rest) = rest else {
+            ui.add(egui::Label::new(RichText::new(&self.status).font(font).color(pal.secondary)).wrap());
+            return;
+        };
+        let mut pick = None;
+        ui.horizontal_wrapped(|ui| {
+            ui.spacing_mut().item_spacing.x = 0.0;
+            for (i, (text, kind)) in parts.iter().enumerate() {
+                if i > 0 {
+                    ui.label(RichText::new(tr!(", ")).font(font.clone()).color(pal.secondary));
+                }
+                let r = ui.add(egui::Link::new(RichText::new(text).font(font.clone()))).on_hover_text(tr!("Show these files"));
+                egui::Popup::menu(&r).show(|ui| {
+                    let files = self.found_files.of(*kind);
+                    let listed: HashSet<String> = self.all_files().into_iter().collect();
+                    ui.set_max_width(560.0);
+                    egui::ScrollArea::vertical().max_height(320.0).show(ui, |ui| {
+                        for (shown, path) in files {
+                            match path.filter(|p| listed.contains(p)) {
+                                Some(p) => {
+                                    if ui.button(&shown).on_hover_text(tr!("Select it in the list")).clicked() {
+                                        pick = Some(p);
+                                        ui.close();
+                                    }
+                                }
+                                None => {
+                                    ui.label(RichText::new(&shown).color(pal.secondary));
+                                }
+                            }
+                        }
+                    });
+                });
+            }
+            if !rest.is_empty() {
+                ui.label(RichText::new(&rest).font(font.clone()).color(pal.secondary));
+            }
+        });
+        if let Some(p) = pick {
+            // the file is shown, whatever the filters hide
+            if !self.rows.contains(&p) {
+                self.show = [true; 7];
+                self.search.clear();
+                self.rows_dirty = true;
+                self.refresh();
+            }
+            self.select_only(&p);
+            self.scroll_to = self.anchor;
         }
     }
 

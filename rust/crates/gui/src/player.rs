@@ -324,6 +324,8 @@ pub enum NameAction {
     /// 2.24 (item 8): Add Profile…, Rename… of a profile (its id)
     NewProfile,
     RenameProfile(String),
+    /// 2.30 (issue #13 item 31): the address of this song's music video
+    VideoUrl(String),
 }
 
 /// A question before something is deleted.
@@ -608,6 +610,18 @@ pub struct NpHits {
     /// the genres of Details' Genre row, each a link (2.6, 1d)
     pub genre_links: Vec<(Rect, String)>,
 }
+
+/// 2.30 (issue #13 item 30): the sleep timer, for this session.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SleepTimer {
+    /// playback pauses at this time (so it can go on where it stopped)
+    At(Instant),
+    /// playback stops when the song playing ends
+    EndOfSong,
+}
+
+/// 2.30 (item 30): the sleep timer's choices, in minutes.
+pub const SLEEP_MINUTES: [u64; 6] = [15, 30, 45, 60, 90, 120];
 
 /// Now Playing's right half (2.1): the switch Lyrics | Up Next | Details.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -957,6 +971,9 @@ pub struct Player {
     pub song_anchor: Option<String>,
     /// "Check new songs when the app starts": scan once the library is read
     check_after_update: bool,
+    /// 2.30 (issue #13 1bi): a library update found new or changed songs, which "Check new
+    /// songs automatically" checks (`App::check_library_again()`)
+    pub(crate) check_again: bool,
     /// An update was asked for while one was running: run it again when that one ends
     /// (Python's `lib_again`), so a change made meanwhile is not lost.
     pub(crate) lib_again: bool,
@@ -1073,6 +1090,14 @@ pub struct Player {
     /// 2.4: the subfolders (path, name, songs) the next song table shows above its songs,
     /// in the same scrolling list (the Folders page); taken by the table
     pub table_folders: Vec<(String, String, usize)>,
+    /// 2.30 (issue #13 1bq): the next song table is part of a page that scrolls as a whole
+    /// (the Search page): no scrolling list of its own; taken by the table
+    pub table_in_page: bool,
+    /// 2.30 (issue #13 item 30): the sleep timer (None: off), the minutes of its Other choice,
+    /// and where its button was drawn last
+    pub sleep: Option<SleepTimer>,
+    pub sleep_minutes: u64,
+    pub sleep_button: egui::Rect,
     /// 2.6 (1i): the column whose edge is being dragged: (kind, column, its width when the
     /// drag began)
     pub col_drag: Option<(&'static str, SongCol, f32)>,
@@ -1322,6 +1347,7 @@ impl Player {
             selected_songs: HashSet::new(),
             song_anchor: None,
             check_after_update: false,
+            check_again: false,
             lib_again: false,
             album_follow: None,
             group_selected: vec![],
@@ -1384,6 +1410,10 @@ impl Player {
             eq_notes: vec![],
             table_playlist: None,
             table_folders: vec![],
+            table_in_page: false,
+            sleep: None,
+            sleep_minutes: 20,
+            sleep_button: egui::Rect::NOTHING,
             col_drag: None,
             col_heads: vec![],
             tabs: vec![],
@@ -1558,6 +1588,13 @@ impl Player {
             if self.connlib.is_connected() {
                 return; // 2.16: read before another computer's library was taken into use
             }
+            // 2.30 (issue #13 1bi): new or changed songs, which "Check new songs automatically"
+            // checks after every update (it used to check only after the one at start)
+            let fresh = !self.lib.tracks.is_empty()
+                && tracks.iter().any(|t| self.lib.track(&t.path).is_none_or(|o| o.size != t.size || o.mtime_ns != t.mtime_ns));
+            if fresh && self.scanner.cfg.scan_library_on_start && !self.check_after_update {
+                self.check_again = true;
+            }
             // 2.6.1: the quality check's results (and the lyrics window) take the names edited here
             self.scanner.library_tags(&tracks);
             self.lib = LibView::new(tracks).keeping(&mut self.lib);
@@ -1573,17 +1610,37 @@ impl Player {
                 self.update_library();
                 return;
             }
-            if std::mem::take(&mut self.check_after_update) && !self.scanner.scanning {
-                let page = self.page.clone();
-                self.check_library();
-                self.scanner.quiet_scan = true;
-                self.page = page;
+            // 2.8 (item 13): data kept in the library folders (from another computer?).  2.30
+            // (issue #13 1bs): the analyses wait for it, so that the Quality Check results, moods
+            // and loudness another computer measured are taken in first and not redone here
+            if self.libdata_check() {
+                self.libdata.analyses_wait = true;
+            } else {
+                self.after_library_update();
             }
-            self.analyse_moods(false); // 2.4: the new and changed songs' moods, in the background
-            self.measure_loudness(false); // 2.5: while ReplayGain is on, songs without its tags
-            self.lookup_library(false);
-            self.libdata_check(); // 2.8 (item 13): data kept in the library folders (from another computer?)
         }
+    }
+
+    /// The library was read again (and another computer's analysis taken in): the Quality
+    /// Check of new songs, their moods, loudness and MusicBrainz look-ups, in the background.
+    pub(crate) fn after_library_update(&mut self) {
+        self.libdata.analyses_wait = false;
+        if self.lib_rx.is_some() {
+            return; // another update runs; these follow it
+        }
+        if std::mem::take(&mut self.check_after_update) && !self.scanner.scanning {
+            let page = self.page.clone();
+            self.check_library();
+            self.scanner.quiet_scan = true;
+            self.page = page;
+        } else if self.check_again {
+            // a scan, listing or Refresh running now: tried again after the next update
+            let folders = self.scanner.cfg.library_folders.clone();
+            self.check_again = !self.scanner.check_library_again(&folders);
+        }
+        self.analyse_moods(false); // 2.4: the new and changed songs' moods, in the background
+        self.measure_loudness(false); // 2.5: while ReplayGain is on, songs without its tags
+        self.lookup_library(false);
     }
 
     /// 2.28 (the user's ask: Rename Album… left the album menu, since Album Properties renames
@@ -1851,6 +1908,11 @@ impl Player {
             self.engine.set_next(None);
             return;
         };
+        // 2.30 (item 30): the sleep timer stops the playback at the end of this song
+        if self.sleep == Some(SleepTimer::EndOfSong) {
+            self.engine.set_next(None);
+            return;
+        }
         // what the queue plays when the current song ends by itself, asked of a copy (as the
         // Python app does), so repeat, the album rules and queued songs all count
         let next = q.clone().next(true);
@@ -1915,6 +1977,90 @@ impl Player {
         }
         self.state.last_position = 0.0;
         self.state_dirty = true;
+    }
+
+    /// 2.30 (issue #13 item 30): sets the sleep timer (None: off).  At the end of the song,
+    /// nothing follows that song, gaplessly or not.
+    pub fn set_sleep(&mut self, timer: Option<SleepTimer>) {
+        self.sleep = timer;
+        self.update_next();
+    }
+
+    /// 2.30 (item 30): the time is up: the playback pauses, so it can go on where it stopped.
+    fn poll_sleep(&mut self) {
+        let Some(SleepTimer::At(t)) = self.sleep else { return };
+        if Instant::now() < t {
+            return;
+        }
+        self.sleep = None;
+        if self.is_playing() {
+            self.engine.pause();
+            self.remember_position();
+        }
+    }
+
+    /// 2.30 (item 30): what the sleep timer will do, as its button's tip and its menu say it.
+    pub fn sleep_text(&self) -> Option<String> {
+        match self.sleep? {
+            SleepTimer::EndOfSong => Some(tr!("Playback stops at the end of this song.").to_string()),
+            SleepTimer::At(t) => {
+                let secs = t.saturating_duration_since(Instant::now()).as_secs();
+                let minutes = secs.div_ceil(60);
+                Some(match minutes {
+                    0 | 1 => tr!("Playback pauses in less than a minute.").to_string(),
+                    m if m < 60 => tr!("Playback pauses in {minutes} minutes.", minutes = m),
+                    m => tr!("Playback pauses in {hours} h {minutes} min.", hours = m / 60, minutes = m % 60),
+                })
+            }
+        }
+    }
+
+    /// 2.30 (item 30): the sleep timer's menu (its button beside Repeat, in the playback bar
+    /// and the full-screen player, so in every theme and layout).
+    pub(crate) fn sleep_menu(&mut self, ui: &mut Ui) {
+        ui.label(RichText::new(tr!("Sleep timer")).strong());
+        match self.sleep_text() {
+            Some(t) => ui.label(t),
+            None => ui.label(tr!("Stop the music after a while.")),
+        };
+        ui.separator();
+        for m in SLEEP_MINUTES {
+            let label = match m {
+                15 => tr!("Pause in 15 minutes"),
+                30 => tr!("Pause in 30 minutes"),
+                45 => tr!("Pause in 45 minutes"),
+                60 => tr!("Pause in 1 hour"),
+                90 => tr!("Pause in 1 hour 30 minutes"),
+                _ => tr!("Pause in 2 hours"),
+            };
+            if ui.button(label).clicked() {
+                self.set_sleep(Some(SleepTimer::At(Instant::now() + Duration::from_secs(m * 60))));
+                ui.close();
+            }
+        }
+        ui.horizontal(|ui| {
+            ui.label(tr!("Pause in"));
+            ui.add(egui::DragValue::new(&mut self.sleep_minutes).range(1..=720).speed(1.0));
+            ui.label(tr!("minutes"));
+            if ui.button(tr!("Start")).clicked() {
+                let m = self.sleep_minutes.clamp(1, 720);
+                self.set_sleep(Some(SleepTimer::At(Instant::now() + Duration::from_secs(m * 60))));
+                ui.close();
+            }
+        });
+        let playing = self.now.as_ref().is_some_and(|n| n.active);
+        let end = ui.add_enabled(playing, egui::Button::selectable(self.sleep == Some(SleepTimer::EndOfSong), tr!("At the end of this song")));
+        if end.on_disabled_hover_text(tr!("Nothing is playing.")).clicked() {
+            self.set_sleep(Some(SleepTimer::EndOfSong));
+            ui.close();
+        }
+        if self.sleep.is_some() {
+            ui.separator();
+            if ui.button(tr!("Turn the sleep timer off")).clicked() {
+                self.set_sleep(None);
+                ui.close();
+            }
+        }
     }
 
     pub fn seek(&mut self, seconds: f64) {
@@ -2065,6 +2211,7 @@ impl Player {
     }
 
     fn poll_engine(&mut self) {
+        self.poll_sleep();
         // 2.6 (1e): the songs' own equalizers, whenever they (or the presets) changed
         self.sync_song_eq();
         // 2.5: a ReplayGain change of the song playing, worked out in the engine's thread
@@ -2102,6 +2249,11 @@ impl Player {
                         continue;
                     }
                     self.fail_streak = 0;
+                    if self.sleep == Some(SleepTimer::EndOfSong) {
+                        self.sleep = None; // 2.30 (item 30): the sleep timer's end of the song
+                        self.stop_at_end();
+                        continue;
+                    }
                     match self.queue.as_mut().and_then(|q| q.next(true)) {
                         Some(p) => self.play_path(&p),
                         None => self.stop_at_end(),
@@ -3066,6 +3218,7 @@ impl Player {
                 self.add_profile(text)?;
             }
             NameAction::RenameProfile(id) => self.rename_profile(&id, text)?,
+            NameAction::VideoUrl(path) => self.set_video_url(&path, text)?,
             NameAction::RenameTheme(old) => {
                 let name = realhires::themes::check_name(text, &self.all_themes(), &old).map_err(|e| e.0)?;
                 if let Some(t) = self.custom_themes.iter_mut().find(|t| t.name == old) {
@@ -3734,13 +3887,14 @@ impl Player {
             self.search_due = Some(Instant::now() + Duration::from_millis(200));
         }
         ui.add_space(10.0);
-        // room at the bottom for Quality Check, Settings and the library status
-        let height = ui.available_height() - 96.0;
+        // room at the bottom for Quality Check, Settings and the library status (2.30, 1br: as
+        // much as they took, so the list above ends where they begin)
+        let height = ui.available_height() - sidebar_foot_room(ui, "standard");
         // 2.5: the entries the layout shows, in its order (layoutwin.rs); a right click: Customize Layout…
         egui::ScrollArea::vertical().id_salt("sidebar").max_height(height.max(100.0)).auto_shrink([false, true]).show(ui, |ui| {
             self.sidebar_entries_ui(ui, pal);
         });
-        ui.with_layout(Layout::bottom_up(Align::Min), |ui| {
+        let foot = ui.with_layout(Layout::bottom_up(Align::Min), |ui| {
             // 2.6 (1s, jobs.rs): what runs in the background (the library update, lyrics,
             // MusicBrainz, moods, loudness), the most important at the very bottom with its bar
             // and ×, and "+N more" opening a panel with the rest
@@ -3748,6 +3902,7 @@ impl Player {
             // Settings, and Quality Check above it (always there unless the layout hides it, 2.1)
             self.sidebar_foot_ui(ui, pal);
         });
+        remember_sidebar_foot(ui, "standard", foot.response.rect.height());
     }
 
     fn playback_bar(&mut self, ui: &mut Ui, pal: &Palette) {
@@ -3892,6 +4047,20 @@ impl Player {
                 }
             }
         });
+        // 2.30 (issue #13 item 30): the sleep timer
+        let tip = match self.sleep_text() {
+            Some(t) => tr!("Sleep timer: {what}", what = t),
+            None => tr!("Sleep timer").to_string(),
+        };
+        if let Some(SleepTimer::At(t)) = self.sleep {
+            // the tip's minutes go on, and the time up is noticed while nothing else happens
+            let left = t.saturating_duration_since(Instant::now());
+            ui.ctx().request_repaint_after(left.min(Duration::from_secs(30)));
+        }
+        let r = icons::button(ui, Icon::Clock, 26.0 * scale, self.sleep.is_some(), true, &tip);
+        self.sleep_button = r.rect;
+        // its minutes can be typed in, so a click inside it leaves it open
+        egui::Popup::menu(&r).close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside).show(|ui| self.sleep_menu(ui));
     }
 
     /// The volume slider (`width` pixels) and the mute button, laid out from the right (the
@@ -4786,6 +4955,25 @@ pub fn fmt_time(sec: f64) -> String {
 
 /// A sidebar entry with its colour label's dot after the name (2.3: playlists; 2.5: every
 /// entry is drawn through it, `layoutwin.rs`).
+/// 2.30 (issue #13 1br): the room a sidebar keeps at its bottom for its foot (Quality Check,
+/// Settings and the jobs running under them): what the foot took in the last frame, with a
+/// gap.  A fixed 96 pixels was too little for macOS's taller rows and a status of two lines,
+/// so the foot was drawn over the end of the scrolling list.
+pub(crate) fn sidebar_foot_room(ui: &Ui, which: &str) -> f32 {
+    ui.data(|d| d.get_temp::<f32>(egui::Id::new(("sidebar-foot", which)))).map(|h| h + 8.0).unwrap_or(96.0)
+}
+
+/// ... and the height the foot took in this frame (a frame in which it changed is drawn
+/// again before it is shown).
+pub(crate) fn remember_sidebar_foot(ui: &Ui, which: &str, height: f32) {
+    let id = egui::Id::new(("sidebar-foot", which));
+    let before = ui.data(|d| d.get_temp::<f32>(id));
+    if before.is_none_or(|b| (b - height).abs() > 0.5) {
+        ui.data_mut(|d| d.insert_temp(id, height));
+        ui.ctx().request_discard("the sidebar's foot changed height");
+    }
+}
+
 pub(crate) fn sidebar_item_dot(ui: &mut Ui, pal: &Palette, icon: Icon, label: &str, selected: bool, dot: Option<Color32>) -> egui::Response {
     let (rect, resp) = ui.allocate_exact_size(vec2(ui.available_width(), 28.0), Sense::click());
     if selected {

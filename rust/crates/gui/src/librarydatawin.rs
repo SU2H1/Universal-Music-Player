@@ -101,6 +101,10 @@ pub struct LibDataUi {
     writing: Option<Receiver<Msg>>,
     checking: Option<Receiver<Msg>>,
     check_again: bool,
+    /// 2.30 (issue #13 1bs): the library was read again: its analyses (Quality Check, moods,
+    /// loudness, MusicBrainz) start once the check has taken in another computer's analysis,
+    /// so the songs it holds are not analysed again (`Player::after_library_update()`)
+    pub(crate) analyses_wait: bool,
     /// other computers' data waiting for the user: (library folder, what it adds)
     pub found: Vec<(String, Plan)>,
     /// × on the row at the foot of the sidebar (until the next start or new data)
@@ -505,18 +509,19 @@ impl Player {
         self.libdata.dirty = false;
     }
 
-    /// Read the library folders' files (after each library update), in a thread.
-    pub fn libdata_check(&mut self) {
+    /// Read the library folders' files (after each library update), in a thread.  True when a
+    /// check runs (or will run again after the one running).
+    pub fn libdata_check(&mut self) -> bool {
         if !self.scanner.cfg.library_data {
-            return;
+            return false;
         }
         if self.libdata.checking.is_some() {
             self.libdata.check_again = true;
-            return;
+            return true;
         }
         let roots = self.library_roots();
         if roots.is_empty() {
-            return;
+            return false;
         }
         let job = CheckJob {
             roots,
@@ -535,6 +540,7 @@ impl Player {
         if spawned.is_ok() {
             self.libdata.checking = Some(rx);
         }
+        spawned.is_ok()
     }
 
     fn poll_libdata(&mut self) {
@@ -562,6 +568,10 @@ impl Player {
             self.libdata.dirty = true;
             if self.libdata.last_analysis.is_none() {
                 self.libdata.last_analysis = Some(Instant::now() - ANALYSIS_EVERY);
+            }
+            // 2.30 (1bs): another computer's analysis is in: the analyses of this update start
+            if std::mem::take(&mut self.libdata.analyses_wait) {
+                self.after_library_update();
             }
             if std::mem::take(&mut self.libdata.check_again) {
                 self.libdata_check();
@@ -610,16 +620,27 @@ impl Player {
                     self.libdata.dirty = true;
                 } else {
                     realhires::applog::info("library", &format!("{root}: data from another computer was found ({}).", plan_lines(&plan).join(", ")));
-                    self.libdata.found.push((root, plan));
+                    self.libdata.found.push((root.clone(), plan));
                     self.libdata.hidden = false;
+                    drop(l);
+                    // 2.30 (issue #13 1bs, the user's ask: "make it so that's the default"): brought
+                    // in at once, keeping this computer's choice where both changed the same thing
+                    if self.scanner.cfg.library_data_auto && self.libdata.window.is_none() {
+                        self.bring_in_found(&root);
+                    }
                 }
             }
             Msg::Moved(root, old) => self.library_moved(&old, &root),
             Msg::Analysis(root, n) => {
                 if n > 0 {
                     realhires::applog::info("library", &format!("{root}: {n} rows of analysis from another computer were taken in."));
-                    self.analyse_moods(false);
-                    self.measure_loudness(false);
+                    // 2.30 (1bs): the moods and loudness taken in are shown and used at once
+                    self.load_moods();
+                    self.reload_loudness();
+                    if !self.libdata.analyses_wait {
+                        self.analyse_moods(false);
+                        self.measure_loudness(false);
+                    }
                 }
             }
             Msg::Done => {}
@@ -671,6 +692,18 @@ impl Player {
             replace: false,
             new_extras: 0,
         });
+    }
+
+    /// 2.30 (issue #13 1bs): another computer's data found in the library folder `root`,
+    /// brought in without asking ("Bring in another computer's data by itself"): as Bring Them
+    /// In does with the window's first choices (this computer's choice kept where both changed
+    /// the same thing, playlists merged).  The sidebar's foot then says what came in.
+    pub fn bring_in_found(&mut self, root: &str) {
+        let Some(i) = self.libdata.found.iter().position(|(r, _)| r == root) else { return };
+        let first = self.libdata.found.remove(i);
+        self.libdata.found.insert(0, first);
+        self.open_library_data();
+        self.bring_in();
     }
 
     /// Bring Them In (or Import): the plan goes into this computer's data.

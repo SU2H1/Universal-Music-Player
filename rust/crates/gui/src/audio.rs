@@ -325,7 +325,22 @@ pub(crate) struct Shared {
     waker: Mutex<Option<Waker>>,
     /// how often a write made the engine let go of a song (tests)
     releases: AtomicU64,
+    /// 2.30 (issue #13 1bt): the buffer underruns and overruns the output reported, which only
+    /// go into the log (`stream_error()`)
+    glitches: Mutex<Glitches>,
 }
+
+/// 2.30 (1bt): the output's hiccups so far, and when the log was told last.
+#[derive(Default)]
+pub(crate) struct Glitches {
+    pub(crate) count: u64,
+    /// those since the last log entry
+    unlogged: u64,
+    logged: Option<Instant>,
+}
+
+/// 2.30 (1bt): the least time between two log entries about the output's hiccups.
+const GLITCH_LOG_EVERY: Duration = Duration::from_secs(60);
 
 /// Wakes the window (egui's `request_repaint`).
 pub type Waker = Arc<dyn Fn() + Send + Sync>;
@@ -1573,6 +1588,7 @@ impl Engine {
             retake: Mutex::new(None),
             waker: Mutex::new(None),
             releases: AtomicU64::new(0),
+            glitches: Mutex::new(Glitches::default()),
         });
         let weak = Arc::downgrade(&shared);
         let release_hook = realhires::embed::add_release_hook(Arc::new(move |path: &str| {
@@ -2969,9 +2985,7 @@ where
                 *d = convert(*s);
             }
         },
-        move |e| {
-            errs.events.lock().unwrap().push(Event::OutputError(tr!("The audio output failed: {e}.", e = e)));
-        },
+        move |e| stream_error(&errs, &e),
         None,
     )
 }
@@ -2998,11 +3012,44 @@ where
                 *d = convert(*s);
             }
         },
-        move |e| {
-            errs.events.lock().unwrap().push(Event::OutputError(tr!("The audio output failed: {e}.", e = e)));
-        },
+        move |e| stream_error(&errs, &e),
         None,
     )
+}
+
+/// 2.30 (issue #13 1bt): what an error the output reports while it plays does.  A buffer
+/// underrun or overrun (macOS reports one each time its audio thread was late, and the stream
+/// goes on; the other systems' streams recover from one by themselves), a device the system
+/// rerouted the stream to, and a refused real-time priority leave the song playing: they are
+/// logged (the first at once, then how many more at most once a minute), never shown as a
+/// failure.  Any other error stops the playback with its sentence (cpal's ends with a full
+/// stop, so it is not doubled).
+pub(crate) fn stream_error(shared: &Shared, e: &cpal::Error) {
+    use cpal::ErrorKind as K;
+    let words = e.to_string();
+    let words = words.trim().trim_end_matches('.');
+    match e.kind() {
+        K::Xrun | K::DeviceChanged | K::RealtimeDenied => {
+            let mut g = shared.glitches.lock().unwrap();
+            g.count += 1;
+            g.unlogged += 1;
+            let now = Instant::now();
+            if g.logged.is_none_or(|t| now.duration_since(t) >= GLITCH_LOG_EVERY) {
+                let text = match (e.kind(), g.unlogged) {
+                    (K::Xrun, 1) => format!("The audio output reported a hiccup ({words}); the song played on."),
+                    (K::Xrun, n) => format!("The audio output reported {n} hiccups since the last entry ({words}); the song played on."),
+                    _ => format!("The audio output reported: {words}. The song played on."),
+                };
+                g.logged = Some(now);
+                g.unlogged = 0;
+                drop(g);
+                realhires::applog::warning("playback", &text);
+            }
+        }
+        _ => {
+            shared.events.lock().unwrap().push(Event::OutputError(tr!("The audio output failed: {e}.", e = words)));
+        }
+    }
 }
 
 #[cfg(test)]
@@ -4400,6 +4447,46 @@ pub(crate) mod tests {
         if let Some(id) = check {
             realhires::embed::remove_in_use_check(id);
         }
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// 2.30 (issue #13 1bt): a buffer underrun or overrun the output reports (the user's Mac
+    /// said "The audio output failed: A buffer underrun or overrun occurred.." and stopped)
+    /// goes into the log, at most once a minute with how many there were, and the song plays
+    /// on; any other error of the output stops it, with one full stop.
+    #[test]
+    fn output_hiccups_go_to_the_log_and_the_song_plays_on_230() {
+        use realhires::applog;
+        let _env = crate::TEST_ENV.lock().unwrap_or_else(|e| e.into_inner());
+        let dir = std::env::temp_dir().join(format!("rhr-audio-1bt-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let logs = dir.join("logs");
+        applog::use_folder(Some(logs.clone()));
+        let e = Engine::manual();
+        for _ in 0..5 {
+            stream_error(&e.shared, &cpal::ErrorKind::Xrun.into());
+        }
+        stream_error(&e.shared, &cpal::ErrorKind::RealtimeDenied.into());
+        assert!(e.take_events().is_empty(), "no failure: the song plays on");
+        assert_eq!(e.shared.glitches.lock().unwrap().count, 6);
+        let logged = applog::read_entries(&logs, 100, |x| x.source == "playback" && x.message.starts_with("The audio output reported"));
+        assert_eq!(logged.len(), 1, "one entry a minute at most: {logged:?}");
+        assert_eq!(logged[0].level, applog::WARNING);
+        assert_eq!(logged[0].message, "The audio output reported a hiccup (A buffer underrun or overrun occurred); the song played on.");
+        // a minute later, the next one says how many there were since
+        e.shared.glitches.lock().unwrap().logged = Some(Instant::now() - GLITCH_LOG_EVERY);
+        stream_error(&e.shared, &cpal::ErrorKind::Xrun.into());
+        let logged = applog::read_entries(&logs, 100, |x| x.source == "playback" && x.message.starts_with("The audio output reported"));
+        assert_eq!(logged.len(), 2, "{logged:?}");
+        assert!(logged.iter().any(|x| x.message.starts_with("The audio output reported 6 hiccups since the last entry")), "{logged:?}");
+        // a device that went away stops the playback, with one full stop
+        stream_error(&e.shared, &cpal::ErrorKind::DeviceNotAvailable.into());
+        let events = e.take_events();
+        assert!(
+            matches!(&events[..], [Event::OutputError(m)] if m == "The audio output failed: The requested audio device is not available. It may have been disconnected."),
+            "{events:?}"
+        );
+        applog::stop();
         let _ = std::fs::remove_dir_all(&dir);
     }
 

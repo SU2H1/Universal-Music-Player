@@ -247,9 +247,10 @@ settings! {
         s("The folders whose songs make up your music library. Every audio file in them and in their sub-folders \
            is listed in the player, with the title, artist, album and genre from its tags. On the command line, \
            separate several folders with ';' on Windows and ':' elsewhere."), Paths, None, None, NUMS;
-    scan_library_on_start: bool = false, "Library", "Check new songs when the app starts",
-        s("When the app starts, analyse the library songs that have not been checked for fake hi-res and fake \
-           lossless yet. Songs checked before are answered from the saved results at once."), Bool, None, None, NUMS;
+    scan_library_on_start: bool = false, "Library", "Check new songs automatically",
+        s("When the app starts, and whenever the library finds new or changed songs, analyse the library songs \
+           that have not been checked for fake hi-res and fake lossless yet, in the background. Songs checked \
+           before are answered from the saved results at once."), Bool, None, None, NUMS;
     lyrics_while_scanning: bool = false, "Library", "Download lyrics while scanning",
         s("While a scan runs, look each song up on LRCLIB as soon as it has been analysed and save its lyrics as \
            set on the Lyrics tab (one request at a time, as LRCLIB asks)."), Bool, None, None, NUMS;
@@ -264,8 +265,11 @@ settings! {
         s("Also keep the likes, dislikes, playlists, colour labels and play history of each library folder's songs \
            in a hidden folder .universal-music-player at the top of the library folder, with their Quality Check \
            results, moods and loudness, so they come along when the folder is used on another computer or under \
-           another drive letter. Data from another computer is brought in only when you say so. A folder that \
-           cannot be written to is only read."), Bool, None, None, NUMS;
+           another drive letter. A folder that cannot be written to is only read."), Bool, None, None, NUMS;
+    library_data_auto: bool = true, "Library", "Bring in another computer's data by itself",
+        s("When a library folder holds likes, playlists, play history and other data from another computer, bring \
+           them in as soon as the library has been read, keeping this computer's choice where both changed the \
+           same thing; the foot of the sidebar says what came in. Off: a row there asks first."), Bool, None, None, NUMS;
 
     // 2.6 (1ae): names kept whole by `musiclib::split_artists()`, as `COMMON_ARTISTS` are
     artist_whole_names: Vec<String> = vec![], "Library", "Artist names that are never split",

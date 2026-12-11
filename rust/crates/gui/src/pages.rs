@@ -225,7 +225,7 @@ pub enum CellLink {
     Album,
 }
 
-fn text_width(ui: &Ui, text: &str, font: &FontId) -> f32 {
+pub(crate) fn text_width(ui: &Ui, text: &str, font: &FontId) -> f32 {
     ui.ctx().fonts_mut(|f| f.layout_no_wrap(text.to_string(), font.clone(), Color32::WHITE).size().x)
 }
 
@@ -857,7 +857,7 @@ impl Player {
         self.album_grid(ui, pal, &list);
     }
 
-    fn album_grid(&mut self, ui: &mut Ui, pal: &Palette, albums: &[usize]) {
+    pub(crate) fn album_grid(&mut self, ui: &mut Ui, pal: &Palette, albums: &[usize]) {
         let gap = 22.0;
         let width = ui.available_width();
         let cols = ((width + gap) / (180.0 + gap)).floor().max(1.0) as usize;
@@ -1348,6 +1348,7 @@ impl Player {
     ) {
         // 2.4: the Folders page's subfolders, rows of the same list above the songs
         let folders = std::mem::take(&mut self.table_folders);
+        let in_page = std::mem::take(&mut self.table_in_page);
         let w = ui.available_width();
         let rh = self.song_row_h(); // 2.5: comfortable or compact rows (the layout)
         let heart = cols.contains(&SongCol::Like);
@@ -1434,7 +1435,8 @@ impl Player {
         let nf = folders.len();
         let mut open = None;
         let mut open_link: Option<(String, CellLink)> = None;
-        egui::ScrollArea::vertical().auto_shrink([false, false]).id_salt(("songs", name)).show_rows(ui, rh, nf + list.len(), |ui, range| {
+        let total = nf + list.len();
+        let mut rows = |ui: &mut Ui, range: std::ops::Range<usize>| {
             for i in range {
                 if i < nf {
                     if let Some(p) = self.folder_row(ui, pal, &folders[i], i, w) {
@@ -1586,7 +1588,12 @@ impl Player {
                     }
                 });
             }
-        });
+        };
+        if in_page {
+            rows_in_page(ui, rh, total, &mut rows);
+        } else {
+            egui::ScrollArea::vertical().auto_shrink([false, false]).id_salt(("songs", name)).show_rows(ui, rh, total, rows);
+        }
         if let Some(p) = open {
             self.open_folder_row(p);
         }
@@ -2045,6 +2052,12 @@ impl Player {
     /// then the songs whose title, artist, album, album artist, genre or composer do, as one
     /// list.  Worked out once per words, library and language (`search_hits()`).
     fn search_page(&mut self, ui: &mut Ui, pal: &Palette) {
+        // 2.30 (issue #13 1bq): the whole page scrolls (Artists, Albums, Genres, Composers
+        // and Songs together); the songs' table has no scrolling list of its own here
+        egui::ScrollArea::vertical().id_salt("search-page").auto_shrink([false, false]).show(ui, |ui| self.search_results(ui, pal));
+    }
+
+    fn search_results(&mut self, ui: &mut Ui, pal: &Palette) {
         page_title(ui, pal, &tr!("Results for “{query}”", query = self.search_query));
         let hits = self.search_hits();
         self.search_memo.links.clear();
@@ -2079,7 +2092,9 @@ impl Player {
             ui.add_space(4.0);
             // the queue's (and the table's) name; `shown_queue_name()` shows it translated
             let name = format!("Search: {}", self.search_query);
+            self.table_in_page = true;
             self.song_table(ui, pal, &hits.songs, &name, false);
+            ui.add_space(12.0);
         }
     }
 
@@ -2342,10 +2357,16 @@ impl Player {
         let can = self.can_watch_video(path);
         // greyed out without a title, its tooltip then saying why
         let tip = if can { tr!("Watch Music Video").to_string() } else { format!("{}\n{}", tr!("Watch Music Video"), crate::musicvideo::no_title()) };
+        // 2.30 (issue #13 item 31): a right-click gives the song's own video address
+        let tip = if can { format!("{tip}\n{}", tr!("Right-click: Music Video Address…")) } else { tip };
         let watch = ui.scope_builder(egui::UiBuilder::new().max_rect(video), |ui| icons::button(ui, Icon::Video, VIDEO_BUTTON, false, can, &tip)).inner;
         self.np_hits.video = Some((watch.rect, can));
         if watch.clicked() {
             self.watch_music_video(path);
+        }
+        // (greyed out, it takes no clicks: the song menus' Music Video Address… then)
+        if watch.secondary_clicked() {
+            self.ask_video_url(path);
         }
         let artists = self.lib.artists_of(track);
         let pieces = artist_line(ui, look::text(14.0), pal.secondary, &artists, &track.display_album(), has_album, left.width() - 60.0);
@@ -3190,6 +3211,24 @@ pub fn played_label(ts: f64) -> String {
         // "Yesterday" as the Python app shows it, with the time after it
         (Some(a), Some(b)) if a.pred_opt() == Some(b) => format!("{} {minute}", tr!("Yesterday")),
         _ => tr_text(&realhires::stats::day_label(&format!("{:04}-{:02}-{:02}", t.year, t.month, t.day))),
+    }
+}
+
+/// 2.30 (issue #13 1bq): the rows of a list that is part of a page scrolling as a whole: the
+/// room of every row is taken, and only the rows inside the page's view are drawn (`add` is
+/// given their range, as `ScrollArea::show_rows()` gives it).
+fn rows_in_page(ui: &mut Ui, rh: f32, total: usize, add: &mut dyn FnMut(&mut Ui, std::ops::Range<usize>)) {
+    let pitch = rh + ui.spacing().item_spacing.y;
+    let top = ui.cursor().top();
+    let clip = ui.clip_rect();
+    let first = (((clip.top() - top) / pitch).floor().max(0.0) as usize).min(total);
+    let last = ((((clip.bottom() - top) / pitch).ceil().max(0.0) as usize) + 1).clamp(first, total);
+    if first > 0 {
+        ui.add_space(first as f32 * pitch);
+    }
+    add(ui, first..last);
+    if last < total {
+        ui.add_space((total - last) as f32 * pitch - ui.spacing().item_spacing.y);
     }
 }
 

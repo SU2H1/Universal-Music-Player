@@ -221,6 +221,14 @@ fn the_ripper_reads_looks_up_rips_and_checks_a_disc_226() {
         assert_eq!(w.format, "FLAC");
         assert_eq!(w.status_line(), "3 tracks to rip to FLAC.");
     }
+    // 2.30 (issue #13 1bj): the title fields share the window's width (a grid kept them two
+    // characters wide while the right of the window stayed empty)
+    settle(&ctx, &mut p);
+    {
+        let w = p.rip_win.as_ref().unwrap();
+        assert_eq!(w.title_rects.len(), 3, "a title field per track");
+        assert!(w.title_rects.iter().all(|r| r.width() > 250.0), "wide title fields: {:?}", w.title_rects);
+    }
     // only the disc's ids went out
     for a in asked.lock().unwrap().iter() {
         assert!(a.starts_with("/accuraterip/") || a.starts_with("/ws/2/discid/"), "{a}");
@@ -266,6 +274,19 @@ fn the_ripper_reads_looks_up_rips_and_checks_a_disc_226() {
         assert_eq!(c.kind, "embedded");
     }
     run_until(&ctx, &mut p, "the library taking the ripped songs in", |p| p.lib.tracks.len() == 2 && !p.library_updating());
+
+    // ---- 2.30 (issue #13 1bk): Minimize puts the window away; the row at the foot of the
+    // sidebar says what it did and opens it again
+    settle(&ctx, &mut p);
+    let at = p.rip_win.as_ref().unwrap().minimize_rect.center();
+    click(&ctx, &mut p, at);
+    assert!(p.rip_win.as_ref().is_some_and(|w| w.minimized), "minimized");
+    settle(&ctx, &mut p);
+    let row = p.jobs().into_iter().find(|j| j.kind == crate::jobs::JobKind::Rip).expect("the rip's row");
+    assert_eq!(row.text, "Rip Audio CD: 2 tracks were ripped. AccurateRip confirms 2 of them.");
+    let at = p.job_hits.rows.iter().find(|r| r.0 == crate::jobs::JobKind::Rip).map(|r| r.1.center()).expect("the row drawn");
+    click(&ctx, &mut p, at);
+    assert!(p.rip_win.as_ref().is_some_and(|w| !w.minimized), "opened again from its row");
 
     // ---- the second track ripped too: AccurateRip's checksum is another pressing's
     {

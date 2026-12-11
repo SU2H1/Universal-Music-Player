@@ -138,6 +138,19 @@ fn accuraterip_checksums_and_files() {
     assert_eq!(cdrip::check((5, 222), &got[1]), ArCheck::Accurate { confidence: 10, v2: true });
     assert_eq!(cdrip::check((999, 7), &got[1]), ArCheck::Accurate { confidence: 2, v2: false });
     assert_eq!(cdrip::check((1, 2), &got[1]), ArCheck::NotAccurate { best: 10 });
+    // 2.30 (issue #13 1bl): a track the database has no checksum of is not in AccurateRip
+    assert_eq!(cdrip::check((1, 2), &got[2]), ArCheck::NotInDatabase);
+    assert_eq!(cdrip::check((1, 2), &[]), ArCheck::NotInDatabase);
+    // ... and the log names the checksums compared
+    let line = cdrip::check_log(0, 6, 4, (0x1234, 0xABCDEF01), Some(&got[0]), &cdrip::check((0x1234, 0xABCDEF01), &got[0]));
+    assert_eq!(
+        line,
+        "AccurateRip, track 1 (the first track: its first 2,939 samples are left out): read offset +6, rip v1 00001234 v2 ABCDEF01; \
+         AccurateRip has 0000006F (13); not accurate (the best checksum there has 13 rips)."
+    );
+    let line = cdrip::check_log(1, -12, 4, (0x1234, 222), Some(&got[1]), &cdrip::check((0x1234, 222), &got[1]));
+    assert!(line.contains("track 2: read offset -12") && line.ends_with("AccurateRip has 000000DE (10), 000003E7 (2); accurate, v2 matches (10)."), "{line}");
+    assert!(cdrip::check_log(3, 0, 4, (1, 2), None, &ArCheck::NotInDatabase).contains("the last track: its last 2,940 samples are left out"));
     assert_eq!(cdrip::check_text(&ArCheck::Accurate { confidence: 10, v2: true }), "Accurately ripped: 10 other rips agree.");
 }
 

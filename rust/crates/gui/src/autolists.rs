@@ -50,6 +50,8 @@ pub struct AutoLists {
     wanted: bool,
     /// the library the songs to check were taken from last
     seen: Option<u64>,
+    /// 2.30 (issue #13 1bm): the albums of the audiobooks, for (library, `gen`)
+    book_albums: Option<((u64, u64), Vec<usize>)>,
 }
 
 /// Whether `path`'s lyrics are LRCGET's instrumental mark.
@@ -199,9 +201,61 @@ impl Player {
         }
     }
 
+    /// 2.30 (issue #13 1bm): the albums holding audiobooks (in the library's album order),
+    /// worked out once per change of the library or of the audiobooks.
+    pub fn audiobook_albums(&mut self) -> Vec<usize> {
+        let key = (self.lib.gen, self.autolists.gen);
+        if let Some((k, v)) = &self.autolists.book_albums {
+            if *k == key {
+                return v.clone();
+            }
+        }
+        let books: HashSet<String> = self.audiobook_songs().into_iter().collect();
+        let v: Vec<usize> =
+            (0..self.lib.albums.len()).filter(|&i| self.lib.albums[i].tracks.iter().any(|t| books.contains(&t.path))).collect();
+        self.autolists.book_albums = Some((key, v.clone()));
+        v
+    }
+
+    /// 2.30 (issue #13 1bm, the user's ask: "audio books should not be displayed as list, be
+    /// displayed like other songs/albums"): the Audiobooks page shows the audiobooks' albums
+    /// as the Albums page does, as covers that open their album, under Play and Shuffle of
+    /// every audiobook; the page's search box keeps the albums whose name or artist matches.
+    fn audiobooks_page(&mut self, ui: &mut Ui, pal: &Palette) {
+        let all = self.audiobook_albums();
+        let list = self.filter_albums("audiobooks", &all);
+        let count = self.page_filtering().then(|| of_count(list.len(), all.len(), "album"));
+        self.search_title(ui, pal, i18n::tr("Audiobooks"), count);
+        if all.is_empty() {
+            let hint = tr!("Audiobooks appear here: songs whose genre is Audiobook or Spoken Word, .m4b files, and songs you add with Add to Audiobooks in a song's menu. They stay out of All Songs, the For You mixes, Moods and shuffling the whole library.");
+            ui.label(RichText::new(hint).color(pal.secondary));
+            return;
+        }
+        if list.is_empty() {
+            self.nothing_matches(ui, pal);
+            return;
+        }
+        ui.horizontal(|ui| {
+            if pill(ui, pal, Icon::Play, tr!("Play")).clicked() {
+                let songs = self.audiobook_songs();
+                self.play_in_order(songs, "Audiobooks");
+            }
+            if pill(ui, pal, Icon::Shuffle, tr!("Shuffle")).clicked() {
+                let songs = self.audiobook_songs();
+                self.shuffle_list(songs, "Audiobooks");
+            }
+        });
+        ui.add_space(10.0);
+        self.album_grid(ui, pal, &list);
+    }
+
     /// The Audiobooks page and the Instrumental playlist: Play, Shuffle and the songs, or a
     /// line on how songs get there.
     pub fn autolist_page(&mut self, ui: &mut Ui, pal: &Palette, books: bool) {
+        if books {
+            self.audiobooks_page(ui, pal);
+            return;
+        }
         // the English name is the queue's (and the table's id); shown translated
         let (id, title) = if books { ("audiobooks", "Audiobooks") } else { ("instrumental", "Instrumental") };
         if !books {

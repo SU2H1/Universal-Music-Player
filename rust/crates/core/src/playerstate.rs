@@ -267,6 +267,10 @@ pub struct PlayerState {
     /// "audiobooks" in player.json ({path: true|false}), written only when there is one,
     /// kept for the computer (every profile)
     pub audiobooks: std::collections::BTreeMap<String, bool>,
+    /// 2.30 (issue #13 item 31): path -> the address of the song's music video the user gave
+    /// (right-click on Watch Music Video), used instead of the YouTube search; "video_urls"
+    /// in player.json, written only when there is one, kept for the computer (every profile)
+    pub video_urls: std::collections::BTreeMap<String, String>,
 }
 
 /// A song's own equalizer as kept in "song_eq" (2.6, 1e): "off", "builtin:<name>" of a
@@ -333,6 +337,7 @@ impl Default for PlayerState {
             rip_folder: String::new(),
             cd_offsets: vec![],
             audiobooks: Default::default(),
+            video_urls: Default::default(),
         }
     }
 }
@@ -422,6 +427,9 @@ impl PlayerState {
         if self.audiobooks.remove(path).is_some() {
             changed = true; // 2.28
         }
+        if self.video_urls.remove(path).is_some() {
+            changed = true; // 2.30
+        }
         if self.last_path == path {
             self.last_path.clear();
             self.last_position = 0.0;
@@ -474,6 +482,11 @@ impl PlayerState {
         // 2.28: the choice of audiobook or not follows the song
         if let Some(v) = self.audiobooks.remove(old) {
             self.audiobooks.insert(new.to_string(), v);
+            changed = true;
+        }
+        // 2.30: so does its music video's address
+        if let Some(v) = self.video_urls.remove(old) {
+            self.video_urls.insert(new.to_string(), v);
             changed = true;
         }
         // 2.10: a pinned song stays pinned, at its place among the pins
@@ -1059,6 +1072,10 @@ impl PlayerState {
             .put_if("audiobooks", !self.audiobooks.is_empty(), || {
                 Value::Object(self.audiobooks.iter().map(|(k, v)| (k.clone(), Value::Bool(*v))).collect())
             })
+            // 2.30: only once a song was given one
+            .put_if("video_urls", !self.video_urls.is_empty(), || {
+                Value::Object(self.video_urls.iter().map(|(k, v)| (k.clone(), Value::Str(v.clone()))).collect())
+            })
             .put("dsp", self.dsp.to_json())
             .put("layout", self.layout.cleaned().to_json())
             .put("last_page", crate::layout::clean_last(Some(&Value::Str(self.last_page.clone()))))
@@ -1300,6 +1317,15 @@ impl PlayerState {
                 }
             }
         }
+        if let Some(Value::Object(urls)) = data.get("video_urls") {
+            for (k, v) in urls {
+                if let Some(url) = v.as_str().and_then(clean_video_url) {
+                    if !k.is_empty() {
+                        st.video_urls.insert(k.clone(), url);
+                    }
+                }
+            }
+        }
         if let Some(t) = data.get("previous_theme").and_then(Value::as_str) {
             let t = crate::themes::clean_name(t);
             if !t.is_empty() {
@@ -1376,6 +1402,18 @@ pub fn save(state: &PlayerState, path: Option<&Path>) -> std::io::Result<PathBuf
     std::fs::write(&tmp, json::dumps(&state.to_json(), style) + "\n")?;
     std::fs::rename(&tmp, &p)?;
     Ok(p)
+}
+
+/// 2.30 (issue #13 item 31): a music video's address as kept: the text typed, trimmed, when it
+/// is a web address (http:// or https://, with something after it, no spaces inside); None
+/// otherwise.
+pub fn clean_video_url(text: &str) -> Option<String> {
+    let t = text.trim();
+    let rest = t.strip_prefix("https://").or_else(|| t.strip_prefix("http://")).or_else(|| {
+        let lower = t.to_ascii_lowercase();
+        (lower.starts_with("https://") || lower.starts_with("http://")).then(|| &t[t.find("://").unwrap() + 3..])
+    })?;
+    (!rest.is_empty() && !t.chars().any(char::is_whitespace) && t.len() <= 2048).then(|| t.to_string())
 }
 
 #[cfg(test)]
@@ -1574,5 +1612,25 @@ mod tests {
         st.eq = saved;
         st.delete_eq_preset("Quiet");
         assert!(st.eq_presets.is_empty() && st.matching_eq_preset().is_empty());
+    }
+
+    /// 2.30 (issue #13 item 31): a song's music video address is kept in player.json, follows
+    /// a renamed file, goes with a forgotten song, and only web addresses are taken.
+    #[test]
+    fn music_video_addresses_230() {
+        assert_eq!(clean_video_url("  https://www.youtube.com/watch?v=abc123 "), Some("https://www.youtube.com/watch?v=abc123".into()));
+        assert_eq!(clean_video_url("HTTP://example.com/v.mp4"), Some("HTTP://example.com/v.mp4".into()));
+        for bad in ["", "youtube.com/watch?v=1", "https://", "ftp://x/y", "https://a b", "javascript:alert(1)"] {
+            assert_eq!(clean_video_url(bad), None, "{bad:?}");
+        }
+        let mut st = PlayerState::default();
+        assert!(!st.to_json().as_object().unwrap().iter().any(|(k, _)| k == "video_urls"), "written only once used");
+        st.video_urls.insert("/m/a.flac".into(), "https://youtu.be/abc".into());
+        let back = PlayerState::from_json(&st.to_json());
+        assert_eq!(back.video_urls.get("/m/a.flac").map(String::as_str), Some("https://youtu.be/abc"));
+        assert!(st.rename_path("/m/a.flac", "/m/b.flac"));
+        assert_eq!(st.video_urls.get("/m/b.flac").map(String::as_str), Some("https://youtu.be/abc"));
+        assert!(st.forget_song("/m/b.flac"));
+        assert!(st.video_urls.is_empty());
     }
 }
