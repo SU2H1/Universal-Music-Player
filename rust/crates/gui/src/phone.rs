@@ -35,11 +35,15 @@ pub struct Phone {
     pub more: bool,
     /// the search box takes the keyboard when it is drawn next
     pub focus_search: bool,
-    /// Android: whether the app may reach the music in the phone's storage (None: not asked
-    /// yet), and when it was last asked (again every 2 seconds while it may not, so the card goes
-    /// away as soon as the switch is turned on in the system's settings)
-    pub access: Option<bool>,
+    /// Android: what the app may do with the music in the phone's storage (None: not asked
+    /// yet), and when it was last asked (again every 2 seconds while it may not do everything, so
+    /// the card goes away as soon as the switch is turned on in the system's settings)
+    pub access: Option<access::Access>,
     pub access_asked: Option<Instant>,
+    /// why Android's settings did not open (shown on the card, with the way there by hand)
+    pub access_error: Option<String>,
+    /// Not Now: the card stays away until the app starts again
+    pub access_later: bool,
     /// where the parts were drawn last (tests): "back", "search", "mini", "mini_play", "mini_next",
     /// "for_you", "library", "search_tab", "more"
     pub hits: Vec<(&'static str, Rect)>,
@@ -116,38 +120,72 @@ impl Player {
         });
     }
 
-    /// Android: a card above the page while the app may not reach the music, with the button
-    /// that opens the system's switch for it; once it may, the library is read again.
+    /// Android: a card above the page while the app may not reach the music, or may play it but
+    /// not save beside it, with the button that asks Android for it (`androidstorage::ask()`);
+    /// once the songs can be read, the library is read again. Not Now hides it until the next start.
     fn phone_access_card(&mut self, ui: &mut Ui, pal: &Palette) {
-        let due = self.phone.access != Some(true) && self.phone.access_asked.is_none_or(|t| t.elapsed() > Duration::from_secs(2));
-        if due {
-            let had = self.phone.access;
-            let now = access::has_access();
-            self.phone.access = Some(now);
-            self.phone.access_asked = Some(Instant::now());
-            if now && had == Some(false) {
-                self.update_library();
-            }
-        }
-        if self.phone.access != Some(false) {
+        let full = |a: Option<access::Access>| a.is_some_and(|a| a.read && a.write);
+        if self.phone.access_later || full(self.phone.access) {
             return;
         }
+        if self.phone.access_asked.is_none_or(|t| t.elapsed() > Duration::from_secs(2)) {
+            let had = self.phone.access;
+            let now = access::access().unwrap_or_default();
+            self.phone.access = Some(now);
+            self.phone.access_asked = Some(Instant::now());
+            if now.read && had.is_some_and(|a| !a.read) {
+                self.update_library();
+            }
+            if had.is_some_and(|a| a != now) {
+                self.phone.access_error = None;
+            }
+            if full(Some(now)) {
+                self.phone.access_error = None;
+                return;
+            }
+        }
+        let Some(now) = self.phone.access else { return };
         ui.ctx().request_repaint_after(Duration::from_secs(2));
         Frame::new().fill(pal.sidebar).corner_radius(CornerRadius::same(12)).inner_margin(Margin::same(14)).outer_margin(Margin::symmetric(12, 8)).show(ui, |ui| {
-            ui.label(RichText::new(tr!("Let the app reach your music")).font(look::title(16.0)).color(pal.text));
+            let (title, text) = if now.read {
+                (
+                    tr!("Let the app save beside your songs"),
+                    tr!("The songs play, but saving their tags and lyrics beside them needs \"All files access\" for Universal Music Player."),
+                )
+            } else {
+                (
+                    tr!("Let the app reach your music"),
+                    tr!("To play the songs on this phone and save their tags and lyrics beside them, turn on \"All files access\" for Universal Music Player."),
+                )
+            };
+            ui.label(RichText::new(title).font(look::title(16.0)).color(pal.text));
             ui.add_space(4.0);
-            ui.label(
-                RichText::new(tr!(
-                    "To play the songs on this phone and save their tags and lyrics beside them, turn on \"All files access\" for Universal Music Player."
-                ))
-                .color(pal.secondary),
-            );
-            ui.add_space(8.0);
-            let r = ui.add(egui::Button::new(RichText::new(tr!("Allow Access…")).size(15.0).strong()).min_size(vec2(0.0, 40.0)));
-            self.phone.hits.push(("allow_access", r.rect));
-            if r.clicked() {
-                access::ask();
+            ui.label(RichText::new(text).color(pal.secondary));
+            if let Some(e) = &self.phone.access_error {
+                ui.add_space(6.0);
+                ui.label(
+                    RichText::new(tr!(
+                        "Android did not open its settings ({error}). Open Settings → Apps → Universal Music Player and allow its access to files there.",
+                        error = e
+                    ))
+                    .color(pal.text),
+                );
             }
+            ui.add_space(8.0);
+            ui.horizontal(|ui| {
+                let r = ui.add(egui::Button::new(RichText::new(tr!("Allow Access…")).size(15.0).strong()).min_size(vec2(0.0, 40.0)));
+                self.phone.hits.push(("allow_access", r.rect));
+                if r.clicked() {
+                    self.phone.access_error = access::ask().err();
+                    // asked again soon after the system's page or dialog closes
+                    self.phone.access_asked = Some(Instant::now());
+                }
+                let r = ui.add(egui::Button::new(RichText::new(tr!("Not Now")).size(15.0)).frame(false).min_size(vec2(0.0, 40.0)));
+                self.phone.hits.push(("access_later", r.rect));
+                if r.clicked() {
+                    self.phone.access_later = true;
+                }
+            });
         });
     }
 
@@ -386,20 +424,42 @@ impl Player {
 }
 
 /// The access to the phone's storage: Android's own answer (`androidstorage.rs`); the desktop
-/// always has it, and the tests set it with `REALHIRES_PHONE_ACCESS` ("no": not yet, and a
-/// file `<value>` that appears grants it).
-mod access {
+/// always has it, and the tests set it with `REALHIRES_PHONE_ACCESS` (a file path: none yet; a
+/// file `<value>-read` that appears gives reading, a file `<value>` everything, and a file
+/// `<value>-fails` makes `ask()` fail).
+pub mod access {
     #[cfg(target_os = "android")]
-    pub use crate::androidstorage::{ask, has_access};
+    pub use crate::androidstorage::{access, ask, Access};
 
     #[cfg(not(target_os = "android"))]
-    pub fn has_access() -> bool {
-        match std::env::var("REALHIRES_PHONE_ACCESS") {
-            Ok(v) => std::path::Path::new(&v).exists(),
-            Err(_) => true,
-        }
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct Access {
+        pub read: bool,
+        pub write: bool,
     }
 
     #[cfg(not(target_os = "android"))]
-    pub fn ask() {}
+    fn gate() -> Option<String> {
+        std::env::var("REALHIRES_PHONE_ACCESS").ok()
+    }
+
+    #[cfg(not(target_os = "android"))]
+    pub fn access() -> Result<Access, String> {
+        let exists = |p: String| std::path::Path::new(&p).exists();
+        Ok(match gate() {
+            Some(g) => {
+                let write = exists(g.clone());
+                Access { read: write || exists(format!("{g}-read")), write }
+            }
+            None => Access { read: true, write: true },
+        })
+    }
+
+    #[cfg(not(target_os = "android"))]
+    pub fn ask() -> Result<(), String> {
+        match gate() {
+            Some(g) if std::path::Path::new(&format!("{g}-fails")).exists() => Err("no settings page".into()),
+            _ => Ok(()),
+        }
+    }
 }

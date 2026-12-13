@@ -367,19 +367,41 @@ fn the_phone_layout_9() {
 
     // ---- without access to the phone's storage (Android's "All files access"), a card asks for it
     let gate = tmp.join("access-granted");
+    let file = |end: &str| std::path::PathBuf::from(format!("{}{end}", gate.display()));
     std::env::set_var("REALHIRES_PHONE_ACCESS", &gate);
     // (Android takes the app down when access is taken back, so it starts unknown again)
     p.phone.access = None;
     p.phone.access_asked = None;
     let t = settle(&ctx, &mut p);
-    assert_eq!(p.phone.access, Some(false));
-    assert!(shows(&t, "Let the app reach your music") && shows(&t, "Allow Access…"), "{:?}", t);
-    hit(&p, "allow_access");
+    assert_eq!(p.phone.access.map(|a| (a.read, a.write)), Some((false, false)));
+    assert!(shows(&t, "Let the app reach your music") && shows(&t, "Allow Access…") && shows(&t, "Not Now"), "{:?}", t);
+    // Android's settings do not open: the card says so and how to get there by hand
+    std::fs::write(file("-fails"), b"").unwrap();
+    let at = hit(&p, "allow_access");
+    tap(&ctx, &mut p, at);
+    let t = settle(&ctx, &mut p);
+    assert!(p.phone.access_error.is_some());
+    assert!(t.iter().any(|(s, _)| s.starts_with("Android did not open its settings")), "{:?}", t);
+    std::fs::remove_file(file("-fails")).unwrap();
+    // reading given ("Music and audio", or the storage permission): the songs come in, and the
+    // card asks only for saving beside them
+    std::fs::write(file("-read"), b"").unwrap();
+    p.phone.access_asked = None;
+    let t = settle(&ctx, &mut p);
+    assert_eq!(p.phone.access.map(|a| (a.read, a.write)), Some((true, false)));
+    assert!(p.phone.access_error.is_none(), "the old failure goes when the access changes");
+    assert!(shows(&t, "Let the app save beside your songs") && !shows(&t, "Let the app reach your music"), "{:?}", t);
+    // Not Now hides it until the next start
+    let at = hit(&p, "access_later");
+    tap(&ctx, &mut p, at);
+    let t = settle(&ctx, &mut p);
+    assert!(p.phone.access_later && !shows(&t, "Let the app save beside your songs"), "{:?}", t);
+    p.phone.access_later = false;
     std::fs::write(&gate, b"").unwrap();
     p.phone.access_asked = None;
     let t = settle(&ctx, &mut p);
-    assert_eq!(p.phone.access, Some(true));
-    assert!(!shows(&t, "Let the app reach your music"), "the card goes once access is given");
+    assert_eq!(p.phone.access.map(|a| (a.read, a.write)), Some((true, true)));
+    assert!(!shows(&t, "Let the app reach your music") && !shows(&t, "Let the app save beside your songs"), "the card goes once access is given");
     std::env::remove_var("REALHIRES_PHONE_ACCESS");
 
     // ---- a desktop-sized window keeps the theme's layout
