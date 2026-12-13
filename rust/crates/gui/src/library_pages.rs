@@ -369,9 +369,11 @@ impl Player {
             if playable && resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
                 play = Some(i);
             }
-            // 2.4: the artist is a link of its own (on top of the row)
-            let link = self.artist_link(&r.artist);
-            if let Some(l) = self.link_rect(ui, artist_rect, ("day-artist", i), link, None) {
+            // 2.4: the artist is a link of its own (on top of the row); 2.31 (item 34): each
+            // artist of the field
+            let shown = tr_name(&r.artist).to_string();
+            let spans = self.artist_spans(&shown, &r.artist);
+            if let Some(l) = self.span_links(ui, artist_rect, &shown, &look::text(13.0), &spans, ("day-artist", i)) {
                 follow = Some(l);
             }
         }
@@ -1130,7 +1132,8 @@ pub struct TopRow {
     name: String,
     artist: String,
     link: Option<Link>,
-    artist_link: Option<Link>,
+    /// 2.31 (item 34): each artist of the field and its link (`Player::artist_spans()`)
+    artist_spans: Vec<(usize, usize, Option<Link>)>,
     song: Option<String>,
     plays: String,
 }
@@ -1217,7 +1220,7 @@ impl Player {
                     TopRow {
                         rank: format!("{:>2}", i + 1),
                         name: tr_name(&r.name).to_string(),
-                        artist_link: if artist.is_empty() { None } else { me.artist_link(&r.artist) },
+                        artist_spans: if artist.is_empty() { vec![] } else { me.artist_spans(&artist, &r.artist) },
                         artist,
                         link,
                         song,
@@ -1305,7 +1308,11 @@ impl Player {
                     }
                     if !r.artist.is_empty() {
                         ui.label(RichText::new("—").color(pal.secondary));
-                        if let Some(l) = self.link_label(ui, &r.artist, look::text(13.0), pal.text, room - name_room, r.artist_link.clone(), None) {
+                        let g = elided(ui, &r.artist, look::text(13.0), pal.text, room - name_room);
+                        let (rect, _) = ui.allocate_exact_size(g.size(), Sense::hover());
+                        ui.painter().galley(rect.min, g, pal.text);
+                        let id = ("top-artist", rect.min.x as i32, rect.min.y as i32);
+                        if let Some(l) = self.span_links(ui, rect, &r.artist, &look::text(13.0), &r.artist_spans, id) {
                             out = Some(l);
                         }
                     }

@@ -12,7 +12,9 @@
 //! * bottom right: Up Next (the queue at the right), the lyrics (a microphone: the lyrics
 //!   fill the middle, centred, and the cover and Up Next are hidden until it is pressed
 //!   again; greyed out for a song without lyrics), Playback info and the volume;
-//! * a click on the cover opens the Cover window (inspect or change it), over this view.
+//! * a click on the cover opens the Cover window (inspect or change it), over this view;
+//!   2.31 (item 33): the cover is Now Playing's jacket, which turns over to the album's
+//!   songs with a sideways drag or scroll, or ← / → while the pointer is over it.
 //!
 //! Every other page stays one click away: any link (or Show album, a genre in Playback
 //! info) leaves full screen and shows its page.
@@ -273,14 +275,33 @@ impl Player {
                 let side = stage.width().min(stage.height()).max(80.0);
                 let r = Rect::from_center_size(stage.center(), vec2(side, side));
                 let key = t.song().album_key();
-                let paths: Vec<String> =
-                    self.lib.album_of(path).map(|a| a.tracks.iter().map(|t| t.path.clone()).collect()).unwrap_or_else(|| vec![path.clone()]);
+                let album = self.lib.album_of(path).cloned();
+                let paths: Vec<String> = album.as_ref().map(|a| a.tracks.iter().map(|t| t.path.clone()).collect()).unwrap_or_else(|| vec![path.clone()]);
                 let tex = self.covers.get_large(&key, &paths);
-                crate::player::cover(ui.painter(), r, tex.as_ref(), &t.display_album(), 12);
-                let resp = ui.interact(r, ui.scope_id().with("fs-cover"), Sense::click()).on_hover_cursor(egui::CursorIcon::PointingHand);
                 hits.cover = Some(r);
-                if resp.on_hover_text(tr!("Cover…")).clicked() {
-                    self.open_cover_window(path);
+                // 2.31 (issue #13 item 33, the user's ask of 2026-12-12): the jacket of Now
+                // Playing (`jacket.rs`), which turns over to the album's songs here too: a
+                // sideways drag or scroll over the middle, or ← / → with the pointer over it
+                match self.np_jacket(ui, pal, r, stage, tex.as_ref(), path, album.as_ref(), &t.display_album()) {
+                    // a click on the cover: the Cover window, as before
+                    crate::jacket::Action::OpenAlbum if self.jacket.shows == "cover" => self.open_cover_window(path),
+                    // the album's name on the back: its page
+                    crate::jacket::Action::OpenAlbum => {
+                        if let Some(a) = album {
+                            self.full_screen_go(Page::Album(a.key));
+                            return;
+                        }
+                    }
+                    crate::jacket::Action::OpenArtist(name) => {
+                        self.leave_full_screen();
+                        self.open_artist(&name);
+                        return;
+                    }
+                    crate::jacket::Action::Nothing => {}
+                }
+                if self.jacket.shows == "cover" {
+                    // (a widget that only hovers, above the cover's own: its tooltip)
+                    ui.interact(r, ui.scope_id().with("fs-cover-tip"), Sense::hover()).on_hover_text(tr!("Cover…"));
                 }
             }
             _ => {

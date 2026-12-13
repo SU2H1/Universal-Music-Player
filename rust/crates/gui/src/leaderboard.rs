@@ -367,6 +367,55 @@ impl Player {
         None
     }
 
+    /// 2.31 (issue #13 item 34, the user's report of 2026-12-13: in "x (feat. y)", y could not
+    /// be clicked): the artists of an artist field drawn as one text (`shown`), each with its
+    /// byte range in `shown` and the link to its own page (`musiclib::split_artists()`), so a
+    /// featured artist is a link as the first one is.  One range over all of `shown` (the
+    /// link `artist_link()` gives) when the field names one artist, or when `shown` is not
+    /// the field itself ("Unknown Artist" in the language in use).
+    pub fn artist_spans(&self, shown: &str, field: &str) -> Vec<(usize, usize, Option<Link>)> {
+        let mut spans = vec![];
+        if shown == field {
+            let mut at = 0;
+            for n in musiclib::split_artists(field, &self.lib.known) {
+                if let Some(i) = shown[at..].find(n.as_str()) {
+                    spans.push((at + i, at + i + n.len(), self.artist_link(&n)));
+                    at += i + n.len();
+                }
+            }
+        }
+        if spans.len() < 2 {
+            return vec![(0, shown.len(), self.artist_link(field))];
+        }
+        spans
+    }
+
+    /// The links of `spans` (`artist_spans()`) over the text `shown` drawn in `font` at
+    /// `rect` (cut with "…" to its width: a name cut away is no link); the one clicked.
+    pub fn span_links(
+        &mut self,
+        ui: &mut Ui,
+        rect: Rect,
+        shown: &str,
+        font: &egui::FontId,
+        spans: &[(usize, usize, Option<Link>)],
+        id: impl std::hash::Hash + std::fmt::Debug + Copy,
+    ) -> Option<Link> {
+        let mut out = None;
+        for (k, (a, b, link)) in spans.iter().enumerate() {
+            let x0 = if *a == 0 { rect.left() } else { rect.left() + crate::pages::text_width(ui, &shown[..*a], font) };
+            let x1 = if *b == shown.len() { rect.right() } else { (rect.left() + crate::pages::text_width(ui, &shown[..*b], font)).min(rect.right()) };
+            if x1 <= x0 + 1.0 {
+                continue;
+            }
+            let r = Rect::from_min_max(pos2(x0, rect.top()), pos2(x1, rect.bottom()));
+            if let Some(l) = self.link_rect(ui, r, (id, k), link.clone(), None) {
+                out = Some(l);
+            }
+        }
+        out
+    }
+
     /// A genre's library page (None when the library has no such genre).
     pub fn genre_link(&self, name: &str) -> Option<Link> {
         self.lib.find_group("genres", name).map(|i| Link::Open(Page::Group("genres", self.lib.genres[i].name.clone())))
@@ -581,11 +630,13 @@ impl Player {
             out = Some(l);
         }
         if !one_line {
-            let g = elided(ui, tr_name(&r.artist), look::text(12.0), pal.secondary, room);
+            let shown = tr_name(&r.artist).to_string();
+            let g = elided(ui, &shown, look::text(12.0), pal.secondary, room);
             let arect = Rect::from_min_size(pos2(rect.left() + 94.0, mid + 2.0), g.size());
             ui.painter().galley(arect.min, g, pal.secondary);
-            let link = self.artist_link(&r.artist);
-            if let Some(l) = self.link_rect(ui, arect, ("board-artist", kind, i), link, None) {
+            // 2.31 (item 34): each artist of the field its own link
+            let spans = self.artist_spans(&shown, &r.artist);
+            if let Some(l) = self.span_links(ui, arect, &shown, &look::text(12.0), &spans, ("board-artist", kind, i)) {
                 out = Some(l);
             }
         }

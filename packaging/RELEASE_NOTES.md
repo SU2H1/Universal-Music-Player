@@ -1,20 +1,12 @@
-## What's new in 2.30.0
+## What's new in 2.31.0
 
-**Sleep timer.** The clock after **Repeat** on the playback bar (and in the full-screen player) pauses the music after 15 minutes to 2 hours, after the number of minutes you type, or at the end of the song playing. Its tooltip says when the music stops, and **Turn the sleep timer off** cancels it.
+**Arrow keys.** ← and → play the previous and next song, and ↑ and ↓ turn the volume up and down, on every page and in full screen (Quality Check keeps them for its list). Holding ← or → skips one song. They do nothing while you type in a text field or a menu is open, and with the pointer over the cover of Now Playing or full screen they turn the cover over instead.
 
-**Your own music video for a song.** Right-click the music video button on Now Playing, or choose **Music Video Address…** in a song's menu, and paste the address of the song's video. **Watch Music Video** then opens that address instead of a YouTube search. Leave it empty to search again.
+**The cover turns over in full screen.** Drag or scroll the cover sideways, or press ← / → with the pointer over it, to see the album's songs on its back, as on Now Playing. Double-click a song to play it; the album's and the artists' names open their pages. A click on the cover still opens the cover window.
 
-**Your library on another computer.** When a library folder comes from another computer (for example a portable drive moved from Windows to a Mac), its likes, playlists, play history and the rest are now brought in by themselves as soon as the library has been read, keeping this computer's choice where both changed the same thing. Your layout (what **Customize Layout** shows in the sidebar and on the Library page) comes along too, when the other computer still has the default layout. You can turn this off in **Settings → Library → Bring in another computer's data by itself**. The moods and loudness that the other computer analysed are taken in before anything is analysed, so the songs are no longer analysed all over again.
+**Featured artists.** "feat." is now found without spaces around it, in full-width letters and inside brackets, as in "Song (feat. Artist)", "[feat. …]", "（feat. …）" or "【feat. …】", and the featured artists are split at "&" even without spaces. So "25時、ナイトコードで。 feat. 朝比奈まふゆ&暁山瑞希&初音ミク" now shows four artists, each a link and each with the song on their page. Names such as "R&B" are never split, and the names that are never split stay whole. In Your Stats, Most Played and the calendar each artist of a song is now a link of its own.
 
-**New songs are checked.** With **Settings → Library → Check new songs automatically** on, songs that the library finds new or changed while the app runs are now checked for fake hi-res and fake lossless too, not only at start-up.
-
-**Audiobooks** are shown as album covers, like the Albums page, with **Play** and **Shuffle** for all of them.
-
-**Quality Check.** After a refresh, the counts in the status line ("2 new files, 1 changed") can be clicked to see which files they are and to select one in the list.
-
-**Ripping a CD.** The Rip Audio CD window uses its whole width for the track names and can be minimized while it rips (the row at the bottom of the sidebar opens it again). A track that AccurateRip has no checksum for now says **Ripped; not in AccurateRip** instead of **Not accurate**, and the log lists each track's checksums and AccurateRip's.
-
-**Fixed.** On a Mac, a short hiccup of the sound output ("A buffer underrun or overrun occurred") no longer stops the song; it is written to the log and the music plays on. The score deductions in Playback info stand level with their reasons, the boxes and arrows of the signal path line up, the search results page scrolls as a whole, and on a Mac the last sidebar items no longer run under the notes at the bottom of the sidebar.
+**Fixed.** Synced lyrics start at the top again after the song changes, also when the change came while the lyrics were still scrolling, in full screen, when the same song is played again, and when Previous goes back to the start of the song.
 
 ## Download
 

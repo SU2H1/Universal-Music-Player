@@ -394,14 +394,19 @@ impl Player {
         } else {
             self.np_hscroll = 0.0;
         }
-        // ← / → while the pointer is over the jacket turn it (that way)
+        // ← / → while the pointer is over the jacket turn it (that way); 2.31 (item 32): taken
+        // from the frame's keys, so that they do not also skip a song (`Player::arrow_keys()`)
         if over && !down && !ctx.egui_wants_keyboard_input() {
-            let key = ui.input(|i| {
+            let key = ui.input_mut(|i| {
                 let plain = !i.modifiers.alt && !i.modifiers.ctrl && !i.modifiers.command;
-                match (plain, i.key_pressed(egui::Key::ArrowLeft), i.key_pressed(egui::Key::ArrowRight)) {
-                    (true, true, _) => -1,
-                    (true, _, true) => 1,
-                    _ => 0,
+                if !plain {
+                    0
+                } else if i.consume_key(egui::Modifiers::NONE, egui::Key::ArrowLeft) {
+                    -1
+                } else if i.consume_key(egui::Modifiers::NONE, egui::Key::ArrowRight) {
+                    1
+                } else {
+                    0
                 }
             });
             if key != 0 {
@@ -1173,6 +1178,13 @@ mod tests {
         // ---- the keys turn it while the pointer is over it, and only then
         frame(&ctx, &mut p, vec![key(egui::Key::ArrowRight)]);
         assert!(!p.np_songs, "the pointer is elsewhere");
+        // 2.31 (issue #13 item 32): there → plays the next song; the paused song is taken back
+        assert!(p.now.as_ref().is_some_and(|n| n.path != row.1), "→ away from the jacket plays the next song");
+        p.previous();
+        run_until(&ctx, &mut p, "the song before", |p| p.now.as_ref().is_some_and(|n| n.path == row.1) && p.engine.position().is_some());
+        if p.is_playing() {
+            p.toggle_play();
+        }
         frame(&ctx, &mut p, vec![egui::Event::PointerMoved(c)]);
         frame(&ctx, &mut p, vec![key(egui::Key::ArrowRight)]);
         assert!(p.np_songs);
