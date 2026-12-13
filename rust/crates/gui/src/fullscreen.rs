@@ -469,6 +469,8 @@ impl Player {
             }
             // 2.13 (item 10, batch 2): play on a network player
             self.play_on_button(ui, pal, 36.0);
+            // 2.30 (item 30): the sleep timer, here on a phone, so Play stays in the middle above
+            self.sleep_timer_button(ui, 36.0 / 26.0);
             ui.with_layout(egui::Layout::right_to_left(Align::Center), |ui| {
                 ui.spacing_mut().item_spacing.x = 6.0;
                 let w = ui.available_width() - 40.0;
@@ -476,19 +478,31 @@ impl Player {
             });
         });
         hits.transport = Some(transport);
+        // Play / Pause in the middle of the screen, Previous and Shuffle to its left, Next and
+        // Repeat to its right (the user's report of 2026-12-11: the row sat left of the middle;
+        // the sleep timer is in the row of buttons below)
+        let scale = 1.15;
+        let gap = 14.0;
+        let play = Rect::from_center_size(transport.center(), egui::Vec2::splat(42.0 * scale));
+        let side = |from: f32, to: f32| Rect::from_min_max(pos2(from, transport.top()), pos2(to, transport.bottom()));
         ui.scope_builder(
-            egui::UiBuilder::new().max_rect(transport).layout(egui::Layout::centered_and_justified(egui::Direction::LeftToRight)),
+            egui::UiBuilder::new().max_rect(side(transport.left(), play.left() - gap)).layout(egui::Layout::right_to_left(Align::Center)).id_salt("fs-transport-left"),
             |ui| {
-                ui.scope_builder(
-                    egui::UiBuilder::new()
-                        .max_rect(Rect::from_center_size(transport.center(), vec2(300.0_f32.min(transport.width()), transport.height())))
-                        .layout(egui::Layout::left_to_right(Align::Center))
-                        .id_salt("fs-transport"),
-                    |ui| {
-                        ui.spacing_mut().item_spacing.x = 12.0;
-                        self.transport_buttons(ui, 1.15);
-                    },
-                );
+                ui.spacing_mut().item_spacing.x = gap;
+                self.previous_button(ui, scale);
+                self.shuffle_button(ui, scale);
+            },
+        );
+        ui.scope_builder(egui::UiBuilder::new().max_rect(play).layout(egui::Layout::left_to_right(Align::Center)).id_salt("fs-transport"), |ui| {
+            self.play_button(ui, scale);
+        });
+        hits.buttons.push(("play", play));
+        ui.scope_builder(
+            egui::UiBuilder::new().max_rect(side(play.right() + gap, transport.right())).layout(egui::Layout::left_to_right(Align::Center)).id_salt("fs-transport-right"),
+            |ui| {
+                ui.spacing_mut().item_spacing.x = gap;
+                self.next_button(ui, scale);
+                self.repeat_button(ui, scale);
             },
         );
         if let (Some((_, active)), Some(t)) = (&now, &track) {

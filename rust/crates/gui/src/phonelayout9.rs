@@ -228,6 +228,9 @@ fn the_phone_layout_9() {
     }
     let (cover, title, seek, transport) = (fs.cover.unwrap(), fs.title.unwrap(), fs.seek.unwrap(), fs.transport.unwrap());
     assert!(cover.bottom() < title.top() && title.bottom() < seek.top() && seek.bottom() < transport.top(), "{fs:?}");
+    // the user's report of 2026-12-11: Play / Pause in the middle of the screen
+    let play = fs.button("play").expect("Play");
+    assert!((play.center().x - W / 2.0).abs() < 1.0, "Play / Pause at {play:?}, not in the middle of {W}");
     tap(&ctx, &mut p, fs.button("up_next").unwrap().center());
     assert!(p.full_screen.as_ref().unwrap().hits.up_next_panel.is_some(), "Up Next takes the cover's place");
     tap(&ctx, &mut p, fs.button("exit").unwrap().center());

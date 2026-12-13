@@ -4083,7 +4083,16 @@ impl Player {
     /// Shuffle, Previous, Play/Pause, Next and Repeat, left to right (the playback bar's, and
     /// 2.11's full-screen player's at `scale` times the size).
     pub(crate) fn transport_buttons(&mut self, ui: &mut Ui, scale: f32) {
-        let has = self.now.is_some();
+        self.shuffle_button(ui, scale);
+        self.previous_button(ui, scale);
+        self.play_button(ui, scale);
+        self.next_button(ui, scale);
+        self.repeat_button(ui, scale);
+        self.sleep_timer_button(ui, scale);
+    }
+
+    /// Shuffle and its menu of modes (the transport's first button).
+    pub(crate) fn shuffle_button(&mut self, ui: &mut Ui, scale: f32) {
         let shuffle_on = self.state.shuffle != "off";
         let tip = tr!("Shuffle: {mode}", mode = i18n::tr(shuffle_label(&self.state.shuffle)));
         let r = icons::button(ui, Icon::Shuffle, 30.0 * scale, shuffle_on, true, &tip);
@@ -4120,16 +4129,31 @@ impl Player {
                 }
             }
         });
+    }
+
+    pub(crate) fn previous_button(&mut self, ui: &mut Ui, scale: f32) {
+        let has = self.now.is_some();
         if icons::button(ui, Icon::Previous, 34.0 * scale, false, has, tr!("Previous")).clicked() {
             self.previous();
         }
+    }
+
+    pub(crate) fn play_button(&mut self, ui: &mut Ui, scale: f32) {
         let play_icon = if self.is_playing() { Icon::Pause } else { Icon::Play };
         if icons::button(ui, play_icon, 42.0 * scale, false, true, if self.is_playing() { tr!("Pause") } else { tr!("Play") }).clicked() {
             self.toggle_play();
         }
+    }
+
+    pub(crate) fn next_button(&mut self, ui: &mut Ui, scale: f32) {
+        let has = self.now.is_some();
         if icons::button(ui, Icon::Next, 34.0 * scale, false, has, tr!("Next")).clicked() {
             self.next();
         }
+    }
+
+    /// Repeat and its menu of modes.
+    pub(crate) fn repeat_button(&mut self, ui: &mut Ui, scale: f32) {
         let rep = self.state.repeat.as_str();
         let rep_icon = match rep {
             "song" => Icon::RepeatOne,
@@ -4147,6 +4171,9 @@ impl Player {
                 }
             }
         });
+    }
+
+    pub(crate) fn sleep_timer_button(&mut self, ui: &mut Ui, scale: f32) {
         // 2.30 (issue #13 item 30): the sleep timer
         let tip = match self.sleep_text() {
             Some(t) => tr!("Sleep timer: {what}", what = t),
