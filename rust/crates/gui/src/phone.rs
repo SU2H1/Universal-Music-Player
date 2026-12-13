@@ -55,6 +55,9 @@ pub struct Phone {
     pub setting_rows: Vec<(String, Rect)>,
     /// the ⋮ of the cards drawn last (tests): the card's key (an album's key, a group's name)
     pub card_mores: Vec<(String, Rect)>,
+    /// songs are being chosen (holding a song's row started it): a tap chooses or leaves a song
+    /// instead of playing it, and the bar over the list acts on the songs chosen
+    pub choosing: bool,
 }
 
 impl Phone {
@@ -311,7 +314,9 @@ impl Player {
 
     /// Back (the bar's button, Android's back gesture): closes More, else the page goes back.
     pub(crate) fn phone_back(&mut self) {
-        if self.phone.more {
+        if self.phone_choosing() {
+            self.stop_choosing();
+        } else if self.phone.more {
             self.phone.more = false;
         } else if self.page == Page::Settings && self.phone.settings_tab {
             self.phone.settings_tab = false;
@@ -479,12 +484,17 @@ impl Player {
         folders: &[(String, String, usize)],
         played: Option<&HashMap<String, f64>>,
     ) {
+        if self.phone_choosing() {
+            self.choosing_bar(ui, pal, list);
+        }
         let w = ui.available_width();
         let rh = SONG_ROW;
         let now = self.now.as_ref().map(|n| n.path.clone());
         let nf = folders.len();
         let mut play = None;
         let mut open = None;
+        let mut held = None;
+        let choosing = self.phone_choosing();
         self.phone.rows.clear();
         egui::ScrollArea::vertical().auto_shrink([false, false]).id_salt(("songs", name)).show_rows(ui, rh, nf + list.len(), |ui, range| {
             for i in range {
@@ -504,8 +514,20 @@ impl Player {
                 }
                 icons::paint(&p, Rect::from_center_size(more_rect.center(), vec2(22.0, 22.0)), Icon::More, pal.secondary);
                 let p2 = path.clone();
-                egui::Popup::menu(&more).show(|ui| self.song_menu_in(ui, &p2, list));
-                resp.context_menu(|ui| self.song_menu_in(ui, &p2, list));
+                // ⋮ on one of several chosen songs: their menu, as a right click does on a desktop
+                let several = self.chosen_in(list);
+                egui::Popup::menu(&more).show(|ui| {
+                    if several.len() > 1 && several.contains(&p2) {
+                        self.songs_menu(ui, &several, list);
+                    } else {
+                        self.song_menu_in(ui, &p2, list);
+                    }
+                });
+                // holding a row chooses it (the user's report of 2026-12-11: choosing several
+                // songs by holding one); its menu is the ⋮
+                if resp.long_touched() {
+                    held = Some(path.clone());
+                }
                 self.phone.rows.push((path.clone(), rect, more_rect));
                 let Some(t) = self.lib.track(path).cloned() else {
                     // a playlist's song whose file is gone
@@ -544,10 +566,70 @@ impl Player {
         if let Some(p) = open {
             self.open_folder_row(p);
         }
-        if let Some(p) = play {
-            self.selected_song = Some(p.clone());
-            self.play_list(list.to_vec(), Some(&p), name);
+        if let Some(p) = held {
+            if !choosing {
+                self.selected_songs.clear();
+                self.phone.choosing = true;
+            }
+            if !self.selected_songs.contains(&p) {
+                self.click_song(&p, list, true, false);
+            }
+        } else if let Some(p) = play {
+            if choosing {
+                self.click_song(&p, list, true, false);
+                if self.selected_songs.is_empty() {
+                    self.stop_choosing();
+                }
+            } else {
+                self.selected_song = Some(p.clone());
+                self.play_list(list.to_vec(), Some(&p), name);
+            }
         }
+    }
+
+    /// Songs are being chosen on a phone (and some are).
+    pub(crate) fn phone_choosing(&self) -> bool {
+        self.phone.choosing && !self.selected_songs.is_empty()
+    }
+
+    /// Done: no song is chosen any more.
+    pub(crate) fn stop_choosing(&mut self) {
+        self.phone.choosing = false;
+        self.forget_chosen_songs();
+    }
+
+    /// The bar over a song list while songs are chosen: how many, All, the menu of the songs
+    /// chosen (⋮) and Done.
+    fn choosing_bar(&mut self, ui: &mut Ui, pal: &Palette, list: &[String]) {
+        let chosen = self.chosen_in(list);
+        let n = self.selected_songs.len();
+        ui.horizontal(|ui| {
+            ui.spacing_mut().item_spacing.x = 6.0;
+            let text = tr!("{songs} chosen", songs = crate::player::plural(n, "song"));
+            ui.label(RichText::new(text).font(look::title(15.0)).color(pal.text));
+            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                let done = ui.add(egui::Button::new(tr!("Done")).min_size(vec2(56.0, 36.0)));
+                self.phone.hits.push(("choose_done", done.rect));
+                let more = icons::button(ui, Icon::More, 40.0, false, true, tr!("More"));
+                self.phone.hits.push(("choose_more", more.rect));
+                let all = ui.add(egui::Button::new(tr!("All")).min_size(vec2(48.0, 36.0)));
+                self.phone.hits.push(("choose_all", all.rect));
+                egui::Popup::menu(&more).show(|ui| {
+                    if chosen.len() > 1 {
+                        self.songs_menu(ui, &chosen, list);
+                    } else if let Some(one) = chosen.first() {
+                        self.song_menu_in(ui, one, list);
+                    }
+                });
+                if all.clicked() {
+                    self.choose_all_songs(list);
+                }
+                if done.clicked() {
+                    self.stop_choosing();
+                }
+            });
+        });
+        ui.add_space(4.0);
     }
 }
 

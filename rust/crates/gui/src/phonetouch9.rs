@@ -5,6 +5,7 @@
 //!
 //! * the very first swipe scrolls a list (egui is told of the touch screen in the first frame, as
 //!   `android::touch_screen_known()` does), and a swipe is no tap;
+//! * holding a song's row chooses it, taps then choose more, and its ⋮ acts on all of them;
 //! * a swipe that starts on an album card scrolls Albums, and moves no album onto another;
 //!   holding a card chooses it, a tap then chooses another, and Merge… merges them;
 //! * the small player: a swipe left plays the next song, right the previous one, up opens the
@@ -167,6 +168,37 @@ fn touch_scrolls_the_phone_pages_9() {
     let t = settle(&ctx, &mut p);
     assert!(top_of(&t, "Song 00").is_none_or(|a| a < before - 200.0), "the songs did not scroll");
     assert!(p.now.is_none(), "a swipe is no tap");
+
+    // ---- holding a song chooses it (the user's report of 2026-12-11), a tap then chooses another
+    // instead of playing it, the ⋮ of a chosen song opens the menu of all of them, a tap on a
+    // chosen song leaves it, and Done ends the choosing
+    settle(&ctx, &mut p);
+    let (first, row, _) = p.phone.rows[2].clone();
+    hold(&ctx, &mut p, row.center());
+    assert!(p.phone_choosing() && p.selected_songs.contains(&first), "holding a song chooses it");
+    assert!(p.now.is_none(), "holding a song plays nothing");
+    let t = settle(&ctx, &mut p);
+    assert!(text_rect(&t, "1 song chosen").is_some(), "the bar says how many songs are chosen");
+    let (second, row, _) = p.phone.rows[4].clone();
+    tap(&ctx, &mut p, row.center());
+    assert!(p.selected_songs.contains(&second) && p.selected_songs.len() == 2, "a tap while choosing chooses another song");
+    assert!(p.now.is_none(), "a tap while choosing plays nothing");
+    let t = settle(&ctx, &mut p);
+    assert!(text_rect(&t, "2 songs chosen").is_some());
+    let more = p.phone.rows.iter().find(|(s, _, _)| *s == first).expect("the first song's row").2.center();
+    tap(&ctx, &mut p, more);
+    let t = settle(&ctx, &mut p);
+    assert!(text_rect(&t, "Delete 2 Songs…").is_some(), "the ⋮ of a chosen song opens the menu of the songs chosen");
+    tap(&ctx, &mut p, more);
+    settle(&ctx, &mut p);
+    let row = p.phone.rows.iter().find(|(s, _, _)| *s == second).unwrap().1;
+    tap(&ctx, &mut p, row.center());
+    assert_eq!(p.selected_songs.len(), 1, "a tap on a chosen song leaves it");
+    settle(&ctx, &mut p);
+    let done = p.phone.hit("choose_done").expect("Done").center();
+    tap(&ctx, &mut p, done);
+    assert!(!p.phone_choosing() && p.selected_songs.is_empty(), "Done ends the choosing");
+    assert!(p.now.is_none());
 
     // ---- choosing albums and merging them without dragging (the user's asks of 2026-12-11 and
     // 2026-12-13): the title clear of Select, a phone's hint, holding a card chooses it, a tap

@@ -25,6 +25,7 @@
   "Tap albums to select them": "アルバムをタップして選択します",
   "Hold an album or press Select to choose albums, then Merge… or Rename…": "アルバムを長押しするか「選択」を押してアルバムを選び、「統合…」または「名前を変更…」を押します",
   "Tap genres to select them": "ジャンルをタップして選択します",
-  "Hold a genre or press Select to choose genres, then Merge… or Rename…": "ジャンルを長押しするか「選択」を押してジャンルを選び、「統合…」または「名前を変更…」を押します"
+  "Hold a genre or press Select to choose genres, then Merge… or Rename…": "ジャンルを長押しするか「選択」を押してジャンルを選び、「統合…」または「名前を変更…」を押します",
+  "{songs} chosen": "{songs}を選択中"
  }
 }
