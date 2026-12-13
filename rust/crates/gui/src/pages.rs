@@ -501,7 +501,7 @@ impl Player {
             page,
             Page::Settings | Page::NowPlaying | Page::Quality | Page::Library | Page::Stats | Page::StatsDetails
                 | Page::MostPlayed | Page::GenrePlays(_) | Page::Playlists | Page::Playlist(_) | Page::RecentlyPlayed
-                | Page::Network(_)
+                | Page::Network(_) | Page::Home | Page::Equalizer
         );
         if self.state.layout.skinhead() {
             self.skinhead_tabs(ui, pal); // 2.11: Library's tabs above their pages (`skinhead.rs`)
@@ -515,6 +515,8 @@ impl Player {
             // 2.11: the Mainstream layout's chips other than All (`rail.rs`)
             Page::Library if self.state.layout.mainstream() && self.rail.chip != "all" => self.library_chip_page(ui, pal),
             Page::Library => self.library_home(ui, pal),
+            Page::Home => self.phone_home(ui, pal), // issue #13 item 9
+            Page::Equalizer => crate::eqwin::eq_page(self, ui, pal),
             Page::Recent => {
                 let all = self.lib.recent.clone();
                 self.album_cards_page(ui, pal, tr!("Recently Added"), "recent", &all);
@@ -1094,6 +1096,9 @@ impl Player {
         let elsewhere = self.connlib.is_connected();
         if !elsewhere {
             self.pin_entry(ui, "song", path); // 2.10
+            if crate::phone::is_phone(ui.ctx()) {
+                self.home_pin_entry(ui, path); // issue #13 item 9: a phone's Home grid
+            }
             self.label_menu(ui, "song", path); // 2.3
             self.mood_menu(ui, &[path.to_string()]); // 2.6 (1am): Add to Mood, Remove from this mood
             self.addon_menu(ui, &[path.to_string()]); // 2.7 (item 6): the add-ons' commands
@@ -2096,6 +2101,10 @@ impl Player {
     }
 
     fn search_results(&mut self, ui: &mut Ui, pal: &Palette) {
+        // a phone's Search tab before anything is typed: only its box (issue #13 item 9)
+        if self.search_query.trim().is_empty() && crate::phone::is_phone(ui.ctx()) {
+            return;
+        }
         page_title(ui, pal, &tr!("Results for “{query}”", query = self.search_query));
         let hits = self.search_hits();
         self.search_memo.links.clear();
@@ -2824,6 +2833,9 @@ impl Player {
         page_title(ui, pal, tr!("Settings"));
         self.phone.setting_rows.clear();
         egui::ScrollArea::vertical().id_salt("settings-phone-tabs").auto_shrink([false, false]).show(ui, |ui| {
+            // the profile in use and Switch Profile… (the user's ask of 2026-12-13: "Make sure
+            // to be able to switch accounts")
+            self.phone_profile_header(ui, pal);
             for (i, (g, _)) in SETTINGS_TABS.iter().enumerate() {
                 let (rect, resp) = ui.allocate_exact_size(vec2(ui.available_width(), 48.0), Sense::click());
                 if resp.hovered() || resp.is_pointer_button_down_on() {

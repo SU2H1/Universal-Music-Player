@@ -294,5 +294,57 @@ fn touch_scrolls_the_phone_pages_9() {
     settle(&ctx, &mut p);
     swipe(&ctx, &mut p, cover, cover + vec2(0.0, 250.0), 8);
     assert!(p.full_screen.is_none(), "a swipe down leaves the full-screen player");
+
+    // ---- Home's 3 x 3 grid (the user's ask of 2026-12-13): the albums played last, newest first;
+    // holding a jacket pins it (first, with a pin) or takes it off Home until it is played again;
+    // a song's menu pins the song itself
+    let clock = || std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_secs_f64();
+    let start = clock() - 1000.0;
+    for (i, path) in songs.iter().take(8).enumerate() {
+        let track = p.lib.track(path).unwrap().clone();
+        assert!(p.history.as_ref().unwrap().add_play(&track, start + i as f64 * 10.0, 30.0));
+    }
+    p.history_gen += 1;
+    let key = |p: &Player, i: usize| format!("album:{}", p.lib.album_of(&songs[i]).unwrap().key);
+    p.go(Page::Home);
+    settle(&ctx, &mut p);
+    let grid = |p: &Player| p.phone.home.iter().filter(|(k, _)| k.starts_with("album:") || k.starts_with("song:")).map(|(k, _)| k.clone()).collect::<Vec<_>>();
+    assert_eq!(grid(&p), [6, 4, 2, 0].map(|i| key(&p, i)).to_vec(), "the albums played last, newest first");
+    let tile = |p: &Player, item: &str| p.phone.home.iter().find(|(k, _)| k == item).unwrap().1.center();
+    let third = key(&p, 2);
+    let at = tile(&p, &third);
+    hold(&ctx, &mut p, at);
+    let t = settle(&ctx, &mut p);
+    assert_eq!(p.phone.home_menu.as_ref().map(|m| m.0.clone()), Some(third.clone()), "holding a jacket opens its sheet");
+    let at = text_rect(&t, "Pin to Home").expect("Pin to Home").center();
+    tap(&ctx, &mut p, at);
+    assert!(p.phone.home_menu.is_none() && p.state.is_home_pinned(&third));
+    assert_eq!(grid(&p)[0], third, "a pinned album comes first");
+    let newest = key(&p, 6);
+    let at = tile(&p, &newest);
+    hold(&ctx, &mut p, at);
+    let t = settle(&ctx, &mut p);
+    let at = text_rect(&t, "Remove from Home").expect("Remove from Home").center();
+    tap(&ctx, &mut p, at);
+    assert!(!grid(&p).contains(&newest), "taken off Home: {:?}", grid(&p));
+    let track = p.lib.track(&songs[7]).unwrap().clone();
+    assert!(p.history.as_ref().unwrap().add_play(&track, clock() + 5.0, 30.0));
+    p.history_gen += 1;
+    settle(&ctx, &mut p);
+    assert_eq!(grid(&p)[..2], [third.clone(), newest.clone()], "played again, it is back");
+    // a song's menu: Pin to Home puts the song itself on the grid, after the pinned album
+    p.go(Page::AllSongs);
+    settle(&ctx, &mut p);
+    let (pick, more) = p.phone.rows.iter().find(|(_, r, _)| r.top() > 120.0 && r.bottom() < 700.0).map(|(s, _, m)| (s.clone(), m.center())).expect("a song's ⋮");
+    tap(&ctx, &mut p, more);
+    let t = settle(&ctx, &mut p);
+    let at = text_rect(&t, "Pin to Home").expect("Pin to Home in the song's menu").center();
+    tap(&ctx, &mut p, at);
+    p.go(Page::Home);
+    settle(&ctx, &mut p);
+    assert_eq!(grid(&p)[..2], [third.clone(), format!("song:{pick}")], "{:?}", grid(&p));
+    let at = tile(&p, &format!("song:{pick}"));
+    tap(&ctx, &mut p, at);
+    assert_eq!(now(&p), Some(pick.clone()), "a song's jacket plays it");
     let _ = std::fs::remove_dir_all(&tmp);
 }

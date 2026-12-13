@@ -26,6 +26,13 @@
   "Hold an album or press Select to choose albums, then Merge… or Rename…": "アルバムを長押しするか「選択」を押してアルバムを選び、「統合…」または「名前を変更…」を押します",
   "Tap genres to select them": "ジャンルをタップして選択します",
   "Hold a genre or press Select to choose genres, then Merge… or Rename…": "ジャンルを長押しするか「選択」を押してジャンルを選び、「統合…」または「名前を変更…」を押します",
-  "{songs} chosen": "{songs}を選択中"
+  "{songs} chosen": "{songs}を選択中",
+  "EQ": "EQ",
+  "Profiles are off": "プロフィールはオフです",
+  "Made for You": "あなた向け",
+  "Forgotten Favourites": "忘れていたお気に入り",
+  "Pin to Home": "ホームに固定",
+  "Unpin from Home": "ホームの固定を解除",
+  "Remove from Home": "ホームから外す"
  }
 }

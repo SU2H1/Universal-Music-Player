@@ -13,8 +13,8 @@ use std::time::{Duration, Instant};
 
 use std::collections::HashMap;
 
-use egui::{pos2, vec2, Align, Align2, CornerRadius, Frame, Layout, Margin, Rect, RichText, Sense, Stroke, Ui};
-use realhires::tr;
+use egui::{pos2, vec2, Align, Align2, CornerRadius, Frame, Layout, Margin, Rect, RichText, Sense, Ui};
+use realhires::{i18n, tr};
 
 use crate::icons::{self, Icon};
 use crate::look::{self, Palette};
@@ -24,7 +24,9 @@ use crate::player::{Page, Player};
 pub const PHONE_WIDTH: f32 = 600.0;
 /// The height of the bar at the top, of the small player and of the row of buttons at the foot.
 pub const TOP_BAR: f32 = 52.0;
-pub const MINI_PLAYER: f32 = 64.0;
+/// The profile picture beside a tab's title (points across).
+pub const AVATAR: f32 = 34.0;
+pub const MINI_PLAYER: f32 = 72.0;
 pub const NAV_BAR: f32 = 62.0;
 /// The height of a song's row in a phone's list.
 pub const SONG_ROW: f32 = 62.0;
@@ -45,8 +47,8 @@ pub struct Phone {
     pub access_error: Option<String>,
     /// Not Now: the card stays away until the app starts again
     pub access_later: bool,
-    /// where the parts were drawn last (tests): "back", "search", "mini", "mini_play", "mini_next",
-    /// "for_you", "library", "search_tab", "more"
+    /// where the parts were drawn last (tests): "back", "profile", "mini", "mini_play",
+    /// "mini_next", and each tab at the foot by its key (`layout::PHONE_TABS`: "home", "eq"…)
     pub hits: Vec<(&'static str, Rect)>,
     /// the songs' rows drawn last in a phone's list (tests): the path, the row, its ⋮ button
     pub rows: Vec<(String, Rect, Rect)>,
@@ -59,6 +61,19 @@ pub struct Phone {
     /// songs are being chosen (holding a song's row started it): a tap chooses or leaves a song
     /// instead of playing it, and the bar over the list acts on the songs chosen
     pub choosing: bool,
+    /// Home's jackets and mixes drawn last (tests): "played:<album key>", "mix:<id>"
+    pub home: Vec<(String, Rect)>,
+    /// the side drawer is open (☰ of Home: the library's pages)
+    pub drawer: bool,
+    /// a jacket of Home's grid was held: its sheet (the item, its title)
+    pub home_menu: Option<(String, String)>,
+    /// Forgotten Favourites, worked out for (the history's, the library's generation)
+    pub forgotten: Option<((u64, u64), Vec<String>)>,
+    /// the first frame of the phone layout was drawn (the app then opened the first tab)
+    pub started: bool,
+    /// where a sideways swipe moves the finger's own control, not to the next tab (the Song Map,
+    /// the equalizer's controls), as drawn last
+    pub no_swipe: Vec<Rect>,
 }
 
 impl Phone {
@@ -98,9 +113,9 @@ pub fn swipe_of(ui: &Ui, resp: &egui::Response) -> Option<Swipe> {
 /// The swipe that ended in this frame after starting inside `rect` on this `ui`'s layer,
 /// whichever widget under the finger took the press (a tap on it is still that widget's click,
 /// and the back of the jacket still scrolls its songs): like `swipe_of()`, from the pointer
-/// itself, remembered under `salt` while the finger is down.
-pub fn swipe_over(ui: &Ui, rect: egui::Rect, salt: &str) -> Option<Swipe> {
-    let id = ui.id().with(("swipe-over", salt));
+/// itself, remembered under `name` while the finger is down.
+pub fn swipe_over(ui: &Ui, rect: egui::Rect, name: &str) -> Option<Swipe> {
+    let id = ui.id().with(("swipe-over", name));
     let (origin, at, down) = ui.input(|i| (i.pointer.press_origin(), i.pointer.latest_pos(), i.pointer.primary_down()));
     let layer = ui.layer_id();
     if down {
@@ -193,6 +208,58 @@ pub fn is_phone(ctx: &egui::Context) -> bool {
     r.width() < PHONE_WIDTH || (r.height() < PHONE_WIDTH && r.width() < PHONE_SIDEWAYS)
 }
 
+/// How far across the page a swipe to the next tab goes at least (a share of its width).
+pub const TAB_SWIPE: f32 = 0.25;
+
+/// A row that a finger moves sideways (Home's pages of jackets, its rows of mixes and songs; the
+/// user's ask of 2026-12-13): `content` points wide in `rect`, it follows a sideways drag that
+/// started in it, and with `page` it settles on a whole page when the finger lifts (a fifth of a
+/// page is enough to turn it). A drag up or down is left to the page, which scrolls; the row
+/// goes into `no_swipe`, so no drag in it changes the tab. Returns how far the row is moved.
+pub fn sideways(ui: &Ui, id: egui::Id, rect: Rect, content: f32, page: Option<f32>, no_swipe: &mut Vec<Rect>) -> f32 {
+    #[derive(Clone, Copy, Default)]
+    struct Row {
+        offset: f32,
+        /// where the finger came down and the offset then; whether the drag goes sideways
+        start: Option<(egui::Pos2, f32)>,
+        across: Option<bool>,
+    }
+    no_swipe.push(rect);
+    let most = (content - rect.width()).max(0.0);
+    let mut row: Row = ui.data(|m| m.get_temp(id)).unwrap_or_default();
+    let (origin, at, down) = ui.input(|i| (i.pointer.press_origin(), i.pointer.latest_pos(), i.pointer.primary_down()));
+    let ours = |o: egui::Pos2| rect.contains(o) && ui.ctx().layer_id_at(o).is_none_or(|l| l == ui.layer_id());
+    if down {
+        if let (Some(o), Some(p)) = (origin, at) {
+            if row.start.is_none() && ours(o) {
+                row.start = Some((o, row.offset));
+                row.across = None;
+            }
+            if let Some((o, from)) = row.start {
+                let d = p - o;
+                if row.across.is_none() && d.length() > 8.0 {
+                    row.across = Some(d.x.abs() > d.y.abs());
+                }
+                if row.across == Some(true) {
+                    row.offset = (from - d.x).clamp(0.0, most);
+                    ui.ctx().request_repaint();
+                }
+            }
+        }
+    } else if let Some((o, from)) = row.start.take() {
+        if let (Some(w), Some(true)) = (page, row.across) {
+            let d = at.map(|p| p.x - o.x).unwrap_or(0.0);
+            let now = (from / w).round();
+            let to = if d < -w * 0.2 { now + 1.0 } else if d > w * 0.2 { now - 1.0 } else { now };
+            row.offset = (to * w).clamp(0.0, most);
+        }
+        row.across = None;
+    }
+    row.offset = row.offset.clamp(0.0, most);
+    ui.data_mut(|m| m.insert_temp(id, row));
+    row.offset
+}
+
 /// The widest a phone held sideways is (points; the largest phones are about 930 across).
 pub const PHONE_SIDEWAYS: f32 = 960.0;
 
@@ -201,6 +268,13 @@ impl Player {
     pub(crate) fn phone_ui(&mut self, ui: &mut Ui, pal: &Palette) {
         self.phone.hits.clear();
         self.phone.card_mores.clear();
+        // the app starts on the first tab (the user's tabs of 2026-12-13: Home first)
+        if !std::mem::replace(&mut self.phone.started, true) {
+            if let Some(first) = self.state.layout.phone_tabs.first().cloned() {
+                self.phone_open_tab(&first);
+                self.back.clear();
+            }
+        }
         // a Settings tab opened earlier is closed when Settings is left
         if self.page != Page::Settings {
             self.phone.settings_tab = false;
@@ -210,29 +284,42 @@ impl Player {
         if back_key && self.folder_browser.is_none() {
             self.phone_back();
         }
-        egui::Panel::top("phone-top")
-            .exact_size(TOP_BAR)
-            .resizable(false)
-            .frame(Frame::new().fill(pal.sidebar).inner_margin(Margin::symmetric(8, 6)))
-            .show(ui, |ui| self.phone_top_bar(ui, pal));
+        // the user's word of 2026-12-13 on the first phone layout, "There's so much clutter": the
+        // tabs' own pages have no bar at the top, only the profile picture beside their title (a
+        // tap opens Settings); a page opened from them only its Back; the small player only while
+        // a song is loaded
+        let root = self.phone_root();
+        if !root {
+            egui::Panel::top("phone-top")
+                .exact_size(TOP_BAR)
+                .resizable(false)
+                .show_separator_line(false)
+                .frame(Frame::new().fill(pal.bg).inner_margin(Margin::symmetric(8, 4)))
+                .show(ui, |ui| self.phone_top_bar(ui, pal));
+        }
         egui::Panel::bottom("phone-nav")
             .exact_size(NAV_BAR)
             .resizable(false)
             .frame(Frame::new().fill(pal.sidebar).inner_margin(Margin::symmetric(4, 4)))
             .show(ui, |ui| self.phone_nav(ui, pal));
-        egui::Panel::bottom("phone-mini")
-            .exact_size(MINI_PLAYER)
-            .resizable(false)
-            .frame(Frame::new().fill(pal.bg).inner_margin(Margin::symmetric(10, 8)))
-            .show(ui, |ui| self.phone_mini(ui, pal));
+        if self.now.is_some() {
+            egui::Panel::bottom("phone-mini")
+                .exact_size(MINI_PLAYER)
+                .resizable(false)
+                .show_separator_line(false)
+                .frame(Frame::new().fill(pal.bg).inner_margin(Margin::symmetric(10, 8)))
+                .show(ui, |ui| self.phone_mini(ui, pal));
+        }
         // 2.16: another computer's library in use: its name and Disconnect, above the page
         self.connected_panel(ui, pal);
-        egui::CentralPanel::default().frame(Frame::new().fill(pal.bg)).show(ui, |ui| {
+        self.phone.no_swipe.clear();
+        let central = egui::CentralPanel::default().frame(Frame::new().fill(pal.bg)).show(ui, |ui| {
+            let panel = ui.max_rect();
             if self.phone.more {
-                // the theme's whole sidebar (the standard one in every theme: it reaches every page)
+                // what the sidebar has and the Library page has not (so every page stays reachable)
                 let before = self.page.clone();
-                Frame::new().inner_margin(Margin::symmetric(14, 10)).show(ui, |ui| self.sidebar(ui, pal));
-                // a page chosen in the sidebar closes More
+                Frame::new().inner_margin(Margin { left: 14, right: 14, top: 0, bottom: 10 }).show(ui, |ui| self.phone_more(ui, pal));
+                // a page chosen there closes More
                 if self.page != before {
                     self.phone.more = false;
                 }
@@ -240,7 +327,8 @@ impl Player {
                 self.scanner.page(ui);
             } else {
                 self.phone_access_card(ui, pal);
-                Frame::new().inner_margin(Margin::symmetric(12, 10)).show(ui, |ui| {
+                let top = if root { 8 } else { 0 };
+                Frame::new().inner_margin(Margin { left: 12, right: 12, top, bottom: 10 }).show(ui, |ui| {
                     if self.page == Page::Search {
                         self.phone_search_box(ui);
                         ui.add_space(8.0);
@@ -248,7 +336,18 @@ impl Player {
                     self.content(ui, pal)
                 });
             }
+            // the profile picture at the right of a tab's title (drawn last, so it is on top)
+            if root {
+                let at = Rect::from_min_size(pos2(panel.right() - 12.0 - AVATAR, panel.top() + 8.0), vec2(AVATAR, AVATAR));
+                ui.scope_builder(egui::UiBuilder::new().max_rect(at), |ui| self.phone_avatar(ui, pal));
+            }
         });
+        self.home_menu(ui.ctx(), pal);
+        if self.phone.drawer {
+            self.phone_drawer(ui.ctx(), pal);
+        } else {
+            self.phone_tab_swipe(ui, central.response.rect);
+        }
     }
 
     /// Android: a card above the page while the app may not reach the music, or may play it but
@@ -322,7 +421,9 @@ impl Player {
 
     /// Back (the bar's button, Android's back gesture): closes More, else the page goes back.
     pub(crate) fn phone_back(&mut self) {
-        if self.phone_choosing() {
+        if self.phone.drawer {
+            self.phone.drawer = false;
+        } else if self.phone_choosing() {
             self.stop_choosing();
         } else if self.phone.more {
             self.phone.more = false;
@@ -335,28 +436,66 @@ impl Player {
         }
     }
 
-    fn phone_top_bar(&mut self, ui: &mut Ui, pal: &Palette) {
+    /// Whether the page is a tab's own page (More included), which has no Back.
+    pub(crate) fn phone_root(&self) -> bool {
+        self.phone.more || self.state.layout.phone_tabs.iter().any(|k| phone_tab_page(k).is_some_and(|p| p == self.page))
+    }
+
+    /// The bar at the top of a page opened from a tab: only Back (the page shows its own name).
+    fn phone_top_bar(&mut self, ui: &mut Ui, _pal: &Palette) {
         let full = ui.available_rect_before_wrap();
         ui.allocate_ui_with_layout(full.size(), Layout::left_to_right(Align::Center), |ui| {
-            ui.spacing_mut().item_spacing.x = 4.0;
-            let can_back = self.phone.more || !self.back.is_empty() || (self.page == Page::Settings && self.phone.settings_tab);
-            let r = icons::button(ui, Icon::Back, 40.0, false, can_back, tr!("Back"));
+            let r = icons::button(ui, Icon::Back, 40.0, false, true, tr!("Back"));
             self.phone.hits.push(("back", r.rect));
             if r.clicked() {
                 self.phone_back();
             }
-            // the pages show their own names; More has none of its own
-            if self.phone.more {
-                ui.label(RichText::new(tr!("More")).font(look::title(18.0)).color(pal.text));
-            }
-            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                let r = icons::button(ui, Icon::Search, 40.0, self.page == Page::Search, true, tr!("Search"));
-                self.phone.hits.push(("search", r.rect));
-                if r.clicked() {
-                    self.phone_search();
-                }
-            });
         });
+    }
+
+    /// More on a phone: what the theme's sidebar has and the Library page has not (the
+    /// playlists one by one, New Playlist…, New Tab…, Quality Check, Settings…), so every page
+    /// stays reachable without listing the library's pages twice; the jobs running at its foot.
+    fn phone_more(&mut self, ui: &mut Ui, pal: &Palette) {
+        ui.label(RichText::new(tr!("More")).font(look::title(28.0)).color(pal.text));
+        ui.add_space(10.0);
+        egui::ScrollArea::vertical().id_salt("phone-more").auto_shrink([false, false]).show(ui, |ui| {
+            self.phone_more_rows(ui, pal);
+            ui.add_space(12.0);
+            self.jobs_area(ui, pal);
+        });
+    }
+
+    /// More's rows (Home ends with them too): the sidebar's entries that the Library page lacks,
+    /// under the headings they stand under, and the sidebar's foot.
+    pub(crate) fn phone_more_rows(&mut self, ui: &mut Ui, pal: &Palette) {
+        let on_library: Vec<Page> = self.library_entries().into_iter().map(|e| e.page).collect();
+        let keys = realhires::layout::shown_sidebar(&self.state.layout, &self.sidebar_available());
+        let wanted = |k: &str| k != "library" && crate::layoutwin::entry_page(k).is_none_or(|p| !on_library.contains(&p));
+        let mut shown: Vec<String> = vec![];
+        for (i, k) in keys.iter().enumerate() {
+            if realhires::layout::is_heading(k) {
+                // a heading only over entries that are shown
+                let next = keys[i + 1..].iter().take_while(|x| !realhires::layout::is_heading(x)).any(|x| wanted(x));
+                if next {
+                    shown.push(k.clone());
+                }
+            } else if wanted(k) {
+                shown.push(k.clone());
+            }
+        }
+        shown.extend(realhires::layout::shown_foot(&self.state.layout).into_iter().map(str::to_string));
+        self.layout_ui.sidebar_rows.clear();
+        for key in &shown {
+            if realhires::layout::is_heading(key) {
+                ui.add_space(12.0);
+                ui.label(RichText::new(i18n::tr(realhires::layout::entry_name(key))).font(look::title(12.0)).color(pal.secondary));
+                ui.add_space(2.0);
+                continue;
+            }
+            let label = self.entry_label(key);
+            self.sidebar_entry(ui, pal, key, &label);
+        }
     }
 
     /// Search: the search page with its box, which takes the keyboard (the sidebar's box, in More,
@@ -370,8 +509,12 @@ impl Player {
         self.phone.focus_search = true;
     }
 
-    /// The search box above the search page (the sidebar's, as the desktop has it).
+    /// The search box above the search page (the sidebar's, as the desktop has it), under the
+    /// page's title.
     fn phone_search_box(&mut self, ui: &mut Ui) {
+        let text = ui.visuals().strong_text_color();
+        ui.label(RichText::new(tr!("Search")).font(look::title(28.0)).color(text));
+        ui.add_space(8.0);
         let search = egui::TextEdit::singleline(&mut self.search)
             .id(egui::Id::new("player-search"))
             .hint_text(tr!("Search"))
@@ -392,24 +535,26 @@ impl Player {
     fn phone_mini(&mut self, ui: &mut Ui, pal: &Palette) {
         let rect = ui.available_rect_before_wrap();
         let painter = ui.painter_at(rect);
-        painter.rect(rect, CornerRadius::same(10), pal.lcd, Stroke::new(1.0, pal.separator), egui::StrokeKind::Inside);
-        let Some(path) = self.now.as_ref().map(|n| n.path.clone()) else {
-            self.phone.hits.push(("mini", rect));
-            painter.text(rect.center(), Align2::CENTER_CENTER, tr!("Nothing playing"), look::title(14.0), pal.secondary);
-            return;
-        };
+        painter.rect_filled(rect, CornerRadius::same(16), pal.lcd);
+        let Some(path) = self.now.as_ref().map(|n| n.path.clone()) else { return };
         let track = self.lib.track(&path).cloned().unwrap_or_default();
-        let cover_rect = Rect::from_min_size(rect.min + vec2(6.0, 6.0), vec2(rect.height() - 12.0, rect.height() - 12.0));
+        // the user's mini player of 2026-12-13: the cover, the title over "artist - album",
+        // Previous, Play / Pause and Next, and a thin line of how far the song is
+        let line_h = 3.0;
+        let body = Rect::from_min_max(rect.min, pos2(rect.right(), rect.bottom() - line_h - 6.0));
+        let side = body.height() - 12.0;
+        let cover_rect = Rect::from_min_size(pos2(body.left() + 8.0, body.center().y - side / 2.0), vec2(side, side));
         let key = track.song().album_key();
         let paths: Vec<String> =
             self.lib.album_of(&path).map(|a| a.tracks.iter().map(|t| t.path.clone()).collect()).unwrap_or_else(|| vec![path.clone()]);
         let tex = self.covers.get(&key, &paths);
-        crate::player::cover(&painter, cover_rect, tex.as_ref(), &track.display_album(), 6);
+        crate::player::cover(&painter, cover_rect, tex.as_ref(), &track.display_album(), 8);
         // the buttons from the right
-        let size = 44.0;
-        let next_rect = Rect::from_center_size(pos2(rect.right() - 8.0 - size / 2.0, rect.center().y), vec2(size, size));
-        let play_rect = next_rect.translate(vec2(-size - 4.0, 0.0));
-        let text_rect = Rect::from_min_max(pos2(cover_rect.right() + 10.0, rect.top()), pos2(play_rect.left() - 6.0, rect.bottom()));
+        let size = 40.0;
+        let next_rect = Rect::from_center_size(pos2(body.right() - 6.0 - size / 2.0, body.center().y), vec2(size, size));
+        let play_rect = next_rect.translate(vec2(-size, 0.0));
+        let prev_rect = play_rect.translate(vec2(-size, 0.0));
+        let text_rect = Rect::from_min_max(pos2(cover_rect.right() + 10.0, body.top()), pos2(prev_rect.left() - 4.0, body.bottom()));
         // a tap opens the full-screen player, and so does a swipe up; a swipe left or right plays
         // the next or the previous song (the user's report of 2026-12-11: swiping did nothing)
         let open = ui.interact(Rect::from_min_max(rect.min, text_rect.max), ui.id().with("phone-mini"), Sense::click_and_drag());
@@ -420,14 +565,20 @@ impl Player {
             _ => {}
         }
         self.phone.hits.push(("mini", open.rect));
+        let under = if track.album.is_empty() { track.display_artist() } else { format!("{} - {}", track.display_artist(), track.display_album()) };
         let title = crate::pages::elided(ui, &track.display_title(), look::title(15.0), pal.text, text_rect.width());
-        let artist = crate::pages::elided(ui, &track.display_artist(), look::text(13.0), pal.secondary, text_rect.width());
+        let artist = crate::pages::elided(ui, &under, look::text(13.0), pal.secondary, text_rect.width());
         let th = title.size().y;
         let top = text_rect.center().y - (th + artist.size().y + 2.0) / 2.0;
         painter.galley(pos2(text_rect.left(), top), title, pal.text);
         painter.galley(pos2(text_rect.left(), top + th + 2.0), artist, pal.secondary);
-        let mut child = ui.new_child(egui::UiBuilder::new().max_rect(play_rect.union(next_rect)).layout(Layout::left_to_right(Align::Center)));
-        child.spacing_mut().item_spacing.x = 4.0;
+        let mut child = ui.new_child(egui::UiBuilder::new().max_rect(prev_rect.union(next_rect)).layout(Layout::left_to_right(Align::Center)));
+        child.spacing_mut().item_spacing.x = 0.0;
+        let r = icons::button(&mut child, Icon::Previous, size, false, true, tr!("Previous"));
+        self.phone.hits.push(("mini_previous", r.rect));
+        if r.clicked() {
+            self.previous();
+        }
         let playing = self.is_playing();
         let r = icons::button(&mut child, if playing { Icon::Pause } else { Icon::Play }, size, false, true, if playing { tr!("Pause") } else { tr!("Play") });
         self.phone.hits.push(("mini_play", r.rect));
@@ -439,44 +590,105 @@ impl Player {
         if r.clicked() {
             self.next();
         }
+        // how far the song is
+        let line = Rect::from_min_max(pos2(rect.left() + 14.0, rect.bottom() - line_h - 6.0), pos2(rect.right() - 14.0, rect.bottom() - 6.0));
+        painter.rect_filled(line, CornerRadius::same(2), pal.separator);
+        let dur = track.duration;
+        if dur > 0.0 {
+            let pos = self.engine.position().unwrap_or(0.0).clamp(0.0, dur);
+            let done = Rect::from_min_max(line.min, pos2(line.left() + line.width() * (pos / dur) as f32, line.bottom()));
+            painter.rect_filled(done, CornerRadius::same(2), pal.text);
+            if playing {
+                ui.ctx().request_repaint_after(Duration::from_millis(250));
+            }
+        }
         if open.clicked() {
             self.toggle_full_screen();
         }
     }
 
-    /// The row of four buttons at the foot.
+    /// The tabs at the foot, as the layout has them (Settings → Appearance; Home, Song Map, EQ and
+    /// Search unless chosen otherwise).
     fn phone_nav(&mut self, ui: &mut Ui, pal: &Palette) {
         let rect = ui.available_rect_before_wrap();
-        let tabs: [(&'static str, Icon, String, bool); 4] = [
-            ("for_you", Icon::Sparkle, tr!("For You").to_string(), !self.phone.more && self.page == Page::ForYou),
-            ("library", Icon::Library, tr!("Library").to_string(), !self.phone.more && self.page == Page::Library),
-            ("search_tab", Icon::Search, tr!("Search").to_string(), !self.phone.more && self.page == Page::Search),
-            ("more", Icon::More, tr!("More").to_string(), self.phone.more),
-        ];
-        let w = rect.width() / tabs.len() as f32;
-        for (i, (key, icon, label, on)) in tabs.into_iter().enumerate() {
+        let tabs = self.state.layout.phone_tabs.clone();
+        let w = rect.width() / tabs.len().max(1) as f32;
+        for (i, key) in tabs.iter().enumerate() {
+            let Some(hit) = realhires::layout::PHONE_TABS.iter().map(|(k, _)| *k).find(|k| k == key) else { continue };
             let r = Rect::from_min_size(pos2(rect.left() + w * i as f32, rect.top()), vec2(w, rect.height()));
-            let resp = ui.interact(r, ui.id().with(("phone-nav", key)), Sense::click());
+            let resp = ui.interact(r, ui.id().with(("phone-nav", hit)), Sense::click());
+            let on = self.phone_tab_on(key);
             let colour = if on { pal.accent } else if resp.hovered() { pal.text } else { pal.secondary };
             let icon_rect = Rect::from_center_size(pos2(r.center().x, r.top() + 20.0), vec2(26.0, 26.0));
-            icons::paint(ui.painter(), icon_rect, icon, colour);
-            ui.painter().text(pos2(r.center().x, r.bottom() - 12.0), Align2::CENTER_CENTER, label, look::text(12.0), colour);
-            self.phone.hits.push((key, r));
+            icons::paint(ui.painter(), icon_rect, phone_tab_icon(key), colour);
+            let label = crate::pages::elided(ui, &phone_tab_label(key), look::text(12.0), colour, w - 4.0);
+            ui.painter().galley(pos2(r.center().x - label.size().x / 2.0, r.bottom() - 12.0 - label.size().y / 2.0), label, colour);
+            self.phone.hits.push((hit, r));
             if resp.clicked() {
-                match key {
-                    "for_you" => {
-                        self.phone.more = false;
-                        self.go(Page::ForYou);
+                self.phone_open_tab(key);
+            }
+        }
+    }
+
+    /// Whether the tab `key` is the one shown.
+    pub(crate) fn phone_tab_on(&self, key: &str) -> bool {
+        if key == "more" {
+            return self.phone.more;
+        }
+        !self.phone.more && phone_tab_page(key).is_some_and(|p| p == self.page)
+    }
+
+    /// Opens the tab `key`: its page (Search with the keyboard), or More.
+    pub(crate) fn phone_open_tab(&mut self, key: &str) {
+        match key {
+            "more" => self.phone.more = !self.phone.more,
+            "search" => self.phone_search(),
+            k => {
+                self.phone.more = false;
+                if let Some(page) = phone_tab_page(k) {
+                    if page != self.page {
+                        self.go(page);
                     }
-                    "library" => {
-                        self.phone.more = false;
-                        self.go(Page::Library);
-                    }
-                    "search_tab" => self.phone_search(),
-                    _ => self.phone.more = !self.phone.more,
                 }
             }
         }
+    }
+
+    /// A sideways swipe over a tab's page shows the next or the previous tab (the user's ask of
+    /// 2026-12-13, "Be able to swipe between tabs"), unless it started on a control that a finger
+    /// drags sideways (`Phone::no_swipe`) or over a window.
+    fn phone_tab_swipe(&mut self, ui: &Ui, page: Rect) {
+        if !self.phone_root() || self.phone_choosing() {
+            return;
+        }
+        let id = ui.id().with("phone-tab-swipe");
+        let (origin, at, down) = ui.input(|i| (i.pointer.press_origin(), i.pointer.latest_pos(), i.pointer.primary_down()));
+        if down {
+            if let (Some(o), Some(p)) = (origin, at) {
+                let ours = page.contains(o) && !self.phone.no_swipe.iter().any(|r| r.contains(o)) && ui.ctx().layer_id_at(o).is_none_or(|l| l == ui.layer_id());
+                if ours {
+                    ui.data_mut(|m| m.insert_temp(id, p - o));
+                }
+            }
+            return;
+        }
+        let Some(d) = ui.data_mut(|m| m.remove_temp::<egui::Vec2>(id)) else { return };
+        // (the user's word of 2026-12-13: "make swipe detection proper so user isn't accidently
+        // swiped to different tab": a quarter of the page across, and far more across than down)
+        if d.x.abs() < (page.width() * TAB_SWIPE).max(SWIPE) || d.x.abs() < 2.5 * d.y.abs() {
+            return;
+        }
+        let tabs = self.state.layout.phone_tabs.clone();
+        let Some(at) = tabs.iter().position(|k| self.phone_tab_on(k)) else { return };
+        let to = match swipe_way(d) {
+            Some(Swipe::Left) if at + 1 < tabs.len() => at + 1,
+            Some(Swipe::Right) if at > 0 => at - 1,
+            _ => return,
+        };
+        if tabs[at] == "more" {
+            self.phone.more = false;
+        }
+        self.phone_open_tab(&tabs[to]);
     }
 
     /// A list of songs on a phone, instead of the desktop's table of columns: per song its
@@ -679,5 +891,38 @@ pub mod access {
             Some(g) if std::path::Path::new(&format!("{g}-fails")).exists() => Err("no settings page".into()),
             _ => Ok(()),
         }
+    }
+}
+
+/// The page a phone's tab opens (`layout::PHONE_TABS`; None for More, which is no page).
+pub fn phone_tab_page(key: &str) -> Option<Page> {
+    match key {
+        "home" => Some(Page::Home),
+        "eq" => Some(Page::Equalizer),
+        "search" => Some(Page::Search),
+        "more" => None,
+        k => crate::layoutwin::entry_page(k),
+    }
+}
+
+/// A phone tab's icon.
+pub fn phone_tab_icon(key: &str) -> Icon {
+    match key {
+        "home" => Icon::Home,
+        "eq" => Icon::Equalizer,
+        "search" => Icon::Search,
+        "more" => Icon::More,
+        "library" => Icon::Library,
+        "foryou" => Icon::Sparkle,
+        "songmap" => Icon::Map,
+        k => crate::layoutwin::entry_icon(k),
+    }
+}
+
+/// A phone tab's name under its icon (short: "EQ" for the Equalizer, as the user named it).
+pub fn phone_tab_label(key: &str) -> String {
+    match key {
+        "eq" => tr!("EQ").to_string(),
+        k => realhires::layout::PHONE_TABS.iter().find(|(x, _)| *x == k).map(|(_, n)| i18n::tr(n).to_string()).unwrap_or_default(),
     }
 }

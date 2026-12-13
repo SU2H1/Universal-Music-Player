@@ -173,6 +173,46 @@ pub const SIDEBAR: [(&str, &str); 27] = [
     ("recent", "Recently Added"),
     ("stats", "Your Stats"),
 ];
+/// Issue #13 item 9 (the user's ask of 2026-12-13, "make bottom tab customizable"): the pages a
+/// phone's tabs at the foot can open, in the order Settings offers them: (key, English name).
+/// "home" is the phone's Home, "eq" the Equalizer as a page, "more" what the Library page does
+/// not list; the others are the sidebar's entries of the same keys.
+pub const PHONE_TABS: [(&str, &str); 16] = [
+    ("home", "Home"),
+    ("library", "Library"),
+    ("foryou", "For You"),
+    ("songmap", "Song Map"),
+    ("eq", "Equalizer"),
+    ("search", "Search"),
+    ("songs", "All Songs"),
+    ("albums", "Albums"),
+    ("artists", "Artists"),
+    ("playlists", "Playlists"),
+    ("liked", "Liked Songs"),
+    ("played", "Recently Played"),
+    ("stats", "Your Stats"),
+    ("quality", "Quality Check"),
+    ("more", "More"),
+    ("settings", "Settings"),
+];
+/// The phone's tabs unless the user chose others, left to right (the user's words: "Home …, song
+/// map, EQ, search").
+pub const PHONE_TABS_DEFAULT: [&str; 4] = ["home", "songmap", "eq", "search"];
+/// The most tabs a phone's foot has.
+pub const PHONE_TABS_MOST: usize = 5;
+
+/// The phone's tabs of `value`: known keys, each once, at most `PHONE_TABS_MOST`; none gives the
+/// default.
+pub fn clean_phone_tabs(value: Option<&Value>) -> Vec<String> {
+    let mut out = keys_of(value, |k| PHONE_TABS.iter().any(|(x, _)| *x == k));
+    out.truncate(PHONE_TABS_MOST);
+    if out.is_empty() {
+        PHONE_TABS_DEFAULT.iter().map(|k| k.to_string()).collect()
+    } else {
+        out
+    }
+}
+
 /// At the bottom of the sidebar, always in this order.
 pub const FOOT: [(&str, &str); 2] = [("quality", "Quality Check"), ("settings", "Settings")];
 /// Never hidden.
@@ -271,6 +311,8 @@ pub struct Layout {
     pub start: String,
     /// 2.11: one of `STYLES`
     pub style: String,
+    /// issue #13 item 9: a phone's tabs at the foot, left to right (`PHONE_TABS`)
+    pub phone_tabs: Vec<String>,
 }
 
 impl Default for Layout {
@@ -287,6 +329,7 @@ impl Default for Layout {
             rows: ROW_SIZES[0].into(),
             start: START_LIBRARY.into(),
             style: STYLES[0].into(),
+            phone_tabs: PHONE_TABS_DEFAULT.iter().map(|k| k.to_string()).collect(),
         }
     }
 }
@@ -419,6 +462,7 @@ impl Layout {
             rows: choice(d("rows"), &ROW_SIZES),
             start: clean_start(d("start")),
             style: choice(d("style"), &STYLES),
+            phone_tabs: clean_phone_tabs(d("phone_tabs")),
         }
     }
 
@@ -435,6 +479,7 @@ impl Layout {
             .put("rows", self.rows.as_str())
             .put("start", self.start.as_str())
             .put_if("style", self.style != STYLES[0], || Value::Str(self.style.clone()))
+            .put_if("phone_tabs", self.phone_tabs.iter().map(String::as_str).ne(PHONE_TABS_DEFAULT), || strings(&self.phone_tabs))
             .build()
     }
 
@@ -700,6 +745,24 @@ pub fn export_layout(layout: &Layout, path: &Path) -> Result<PathBuf, LayoutErro
 
 #[cfg(test)]
 mod tests {
+
+    /// Issue #13 item 9 (the user's ask of 2026-12-13): a phone's tabs at the foot are Home, Song
+    /// Map, EQ and Search unless chosen otherwise; a layout keeps the ones chosen (known keys,
+    /// each once, at most five) and writes them only when they are not the default, so the
+    /// layouts of earlier versions read and write as before.
+    #[test]
+    fn a_phones_tabs_are_kept_clean() {
+        let l = Layout::default();
+        assert_eq!(l.phone_tabs, ["home", "songmap", "eq", "search"]);
+        assert!(l.to_json().get("phone_tabs").is_none());
+        let data = crate::json::parse(r#"{"phone_tabs": ["library", "eq", "toaster", "eq", "home", "search", "more", "settings", "songs"]}"#).unwrap();
+        let mine = Layout::from_json(&data);
+        assert_eq!(mine.phone_tabs, ["library", "eq", "home", "search", "more"], "known, once, five at most");
+        assert_eq!(Layout::from_json(&mine.to_json()).phone_tabs, mine.phone_tabs);
+        assert!(!mine.is_default());
+        let none = crate::json::parse(r#"{"phone_tabs": []}"#).unwrap();
+        assert_eq!(Layout::from_json(&none).phone_tabs, PHONE_TABS_DEFAULT, "no tab at all: the default");
+    }
 
     /// 2.11 (issue #13 item 16: "provide it to github"): `docs/layouts/mainstream.json` is the
     /// built-in Mainstream layout, in the layout file format, so it imports as Mainstream.

@@ -1,10 +1,13 @@
 //! Issue #13 item 9 (the Android version's touch layout; the test, Rust app only), headlessly in
 //! a window of a phone held upright (412 x 915 points, as most Android phones):
 //!
-//! * no sidebar and no playback bar, but the bar at the top (Back, the page's name, Search), the
-//!   small player and the four buttons at the foot;
-//! * Library and For You open their pages; More shows the whole sidebar (every page, Settings,
-//!   Quality Check), and a page chosen there closes it;
+//! * no sidebar and no playback bar; the app opens on Home, the first of the tabs at the foot
+//!   (the user's default of 2026-12-13: Home, Song Map, EQ, Search), whose pages have no bar at
+//!   the top but the profile picture beside their title (a tap opens Settings, which starts with
+//!   the profile and Switch Profile…); a page opened from a tab has Back; the small player only
+//!   while a song is loaded; a sideways swipe goes to the next tab;
+//! * the tabs are the user's own (`Layout::phone_tabs`): Library and More open their pages; More
+//!   shows what the Library page lacks (Settings, Quality Check), and a page chosen there closes it;
 //! * Search opens the search page with its box, which finds a song;
 //! * the small player shows the song playing, pauses it and opens the full-screen player;
 //! * Android's back gesture (Key::BrowserBack) goes back;
@@ -150,14 +153,82 @@ fn the_phone_layout_9() {
     let mut p = Player::new(&ctx, cfg, vec![]);
     run_until(&ctx, &mut p, "the library index", |p| p.lib.tracks.len() == 3 && !p.library_updating());
 
-    // ---- the phone layout: no sidebar, no playback bar; the bars of the phone layout
+    // ---- the phone layout: no sidebar, no playback bar; Home first, the tabs at the foot
     let t = settle(&ctx, &mut p);
     assert!(p.layout_ui.sidebar_rect.is_none(), "no sidebar on a phone");
-    for key in ["back", "search", "mini", "for_you", "library", "search_tab", "more"] {
+    assert_eq!(p.page, Page::Home, "the app opens on the first tab");
+    assert_eq!(p.state.layout.phone_tabs, realhires::layout::PHONE_TABS_DEFAULT.map(String::from).to_vec());
+    for key in ["profile", "home", "songmap", "eq", "search"] {
         hit(&p, key);
     }
-    assert!(shows(&t, "Nothing playing") && shows(&t, "For You") && shows(&t, "More"), "{:?}", t);
-    assert!(hit(&p, "more").y > H - 70.0 && hit(&p, "mini").y > H - 140.0, "the buttons are at the foot");
+    assert!(p.phone.hit("back").is_none() && p.phone.hit("mini").is_none(), "a tab's page has no Back, nothing plays: {:?}", p.phone.hits);
+    assert!(shows(&t, "Home") && shows(&t, "Song Map") && shows(&t, "EQ") && !shows(&t, "Nothing playing"), "{:?}", t);
+    assert!(hit(&p, "search").y > H - 70.0, "the tabs are at the foot");
+    let (title, avatar) = (text_at(&t, "Home"), hit(&p, "profile"));
+    assert!(avatar.x > W - 60.0 && (avatar.y - title.y).abs() < 20.0, "the profile picture beside the title: {avatar:?} {title:?}");
+    // Home: ☰ opens the side drawer with the library's pages; a page chosen there closes it
+    assert!(!shows(&t, "Albums"), "the library's pages are in the drawer: {t:?}");
+    let at = hit(&p, "menu");
+    tap(&ctx, &mut p, at);
+    let t = settle(&ctx, &mut p);
+    assert!(p.phone.drawer && shows(&t, "Albums") && shows(&t, "Settings") && shows(&t, "Quality Check"), "{t:?}");
+    let drawer = p.phone.hit("drawer").unwrap();
+    assert!(drawer.left() <= 0.5 && drawer.width() < W - 40.0, "the drawer comes from the left: {drawer:?}");
+    // a tap beside it closes it
+    tap(&ctx, &mut p, pos2(W - 20.0, H / 2.0));
+    assert!(!p.phone.drawer && p.page == Page::Home);
+    let at = hit(&p, "menu");
+    tap(&ctx, &mut p, at);
+    let t = settle(&ctx, &mut p);
+    let at = text_at(&t, "Albums");
+    tap(&ctx, &mut p, at);
+    assert!(!p.phone.drawer && p.page == Page::Albums, "Home reaches the library's pages");
+    p.go(Page::Home);
+    settle(&ctx, &mut p);
+    // the tabs: a tap opens one, a sideways swipe the next or the one before
+    for (key, page) in [("eq", Page::Equalizer), ("songmap", Page::SongMap), ("home", Page::Home)] {
+        let at = hit(&p, key);
+        tap(&ctx, &mut p, at);
+        assert_eq!(p.page, page, "the {key} tab");
+    }
+    let swipe = |ctx: &egui::Context, p: &mut Player, from: Pos2, to: Pos2| {
+        run(ctx, p, vec![Event::PointerMoved(from)]);
+        run(ctx, p, vec![Event::PointerButton { pos: from, button: PointerButton::Primary, pressed: true, modifiers: Default::default() }]);
+        for i in 1..=6 {
+            run(ctx, p, vec![Event::PointerMoved(from + (to - from) * (i as f32 / 6.0))]);
+        }
+        run(ctx, p, vec![Event::PointerButton { pos: to, button: PointerButton::Primary, pressed: false, modifiers: Default::default() }]);
+        run(ctx, p, vec![Event::PointerGone]);
+        settle(ctx, p);
+    };
+    swipe(&ctx, &mut p, pos2(W - 60.0, 300.0), pos2(60.0, 310.0));
+    assert_eq!(p.page, Page::SongMap, "a swipe to the left: the next tab");
+    swipe(&ctx, &mut p, pos2(60.0, 300.0), pos2(W - 60.0, 310.0));
+    assert_eq!(p.page, Page::Home, "a swipe to the right: the tab before");
+    // the profile picture opens Settings, whose list starts with the profile and Switch Profile…
+    let at = hit(&p, "profile");
+    tap(&ctx, &mut p, at);
+    assert_eq!(p.page, Page::Settings);
+    let t = settle(&ctx, &mut p);
+    assert!(shows(&t, "Profiles are off") && shows(&t, "Use Profiles…"), "{t:?}");
+    hit(&p, "back");
+    let at = hit(&p, "switch_profile");
+    tap(&ctx, &mut p, at);
+    assert!(p.phone.settings_tab && p.settings_group == crate::pages::settings_tab_of(crate::pages::PROFILES_GROUP), "Use Profiles… opens Settings → Profiles");
+    p.phone.settings_tab = false;
+    p.go(Page::Home);
+    settle(&ctx, &mut p);
+
+    // ---- tabs of the user's own: Home, Library, Search and More
+    p.state.layout.phone_tabs = ["home", "library", "search", "more"].map(String::from).to_vec();
+    settle(&ctx, &mut p);
+    let at = hit(&p, "library");
+    tap(&ctx, &mut p, at);
+    let t = settle(&ctx, &mut p);
+    for key in ["home", "library", "search", "more"] {
+        hit(&p, key);
+    }
+    assert!(!shows(&t, "EQ"), "{t:?}");
 
     // ---- the user's report of 2026-12-11: the status bar and the camera cut into the top.
     // Android's content rect becomes egui's safe area (`GuiApp::raw_input_hook()`), and the app
@@ -187,10 +258,10 @@ fn the_phone_layout_9() {
     safe(&ctx, &mut p, egui::epaint::MarginF32 { top, bottom, left: 0.0, right: 0.0 });
     settle(&ctx, &mut p);
     let t = safe(&ctx, &mut p, egui::epaint::MarginF32 { top, bottom, left: 0.0, right: 0.0 });
-    assert!(shows(&t, "For You"), "{t:?}");
+    assert!(shows(&t, "Library"), "{t:?}");
     let outside: Vec<&(String, Rect)> = t.iter().filter(|(_, r)| r.top() < top - 0.5 || r.bottom() > H - bottom + 0.5).collect();
     assert!(outside.is_empty(), "drawn under the status bar or the navigation bar: {outside:?}");
-    for key in ["back", "search", "more", "mini"] {
+    for key in ["profile", "search", "more"] {
         let r = p.phone.hit(key).unwrap();
         assert!(r.top() >= top - 0.5 && r.bottom() <= H - bottom + 0.5, "{key} at {r:?}");
     }
@@ -205,28 +276,36 @@ fn the_phone_layout_9() {
     assert!(shows(&t, "Albums"), "{:?}", t);
     assert!(too_wide(&t).is_empty(), "Library runs past the phone's edge: {:?}", too_wide(&t));
 
-    // ---- More: the whole sidebar; a page chosen there closes it
+    // ---- More: what the Library page lacks; a page chosen there closes it
     let at = hit(&p, "more");
     tap(&ctx, &mut p, at);
     assert!(p.phone.more);
     let t = settle(&ctx, &mut p);
-    assert!(shows(&t, "Settings") && shows(&t, "Quality Check"), "More reaches every page: {:?}", t);
-    let at = text_at(&t, "Albums");
+    assert!(shows(&t, "Settings") && shows(&t, "Quality Check") && shows(&t, "New Playlist…"), "More reaches every page: {:?}", t);
+    assert!(!shows(&t, "Albums"), "More does not list the Library page's entries again: {t:?}");
+    let at = text_at(&t, "Settings");
     tap(&ctx, &mut p, at);
     assert!(!p.phone.more);
-    assert_eq!(p.page, Page::Albums);
+    assert_eq!(p.page, Page::Settings);
+    p.go(Page::Albums);
     let t = settle(&ctx, &mut p);
     assert!(too_wide(&t).is_empty(), "Albums runs past the phone's edge: {:?}", too_wide(&t));
 
-    // ---- Android's back gesture goes back to Library
+    // ---- Android's back gesture goes back (Settings keeps no place of its own on the way back)
     for pressed in [true, false] {
         run(&ctx, &mut p, vec![Event::Key { key: Key::BrowserBack, physical_key: None, pressed, repeat: false, modifiers: Default::default() }]);
     }
     settle(&ctx, &mut p);
+    if p.page == Page::Settings {
+        for pressed in [true, false] {
+            run(&ctx, &mut p, vec![Event::Key { key: Key::BrowserBack, physical_key: None, pressed, repeat: false, modifiers: Default::default() }]);
+        }
+        settle(&ctx, &mut p);
+    }
     assert_eq!(p.page, Page::Library);
 
     // ---- Search: the page with its box, which takes the keyboard and finds a song
-    let at = hit(&p, "search_tab");
+    let at = hit(&p, "search");
     tap(&ctx, &mut p, at);
     assert_eq!(p.page, Page::Search);
     settle(&ctx, &mut p);
@@ -263,7 +342,11 @@ fn the_phone_layout_9() {
     // ---- the small player: the song, Pause, and the full-screen player
     p.play_list(songs.clone(), None, "Songs");
     let t = settle(&ctx, &mut p);
-    assert!(shows(&t, "Alpha") && shows(&t, "Band"), "{:?}", t);
+    // (the user's mini player of 2026-12-13: the title over "artist - album", Previous, Play, Next)
+    assert!(shows(&t, "Alpha") && shows(&t, "Band - Album"), "{:?}", t);
+    for key in ["mini_previous", "mini_play", "mini_next"] {
+        hit(&p, key);
+    }
     assert!(p.is_playing());
     let at = hit(&p, "mini_play");
     tap(&ctx, &mut p, at);
@@ -417,7 +500,7 @@ fn the_phone_layout_9() {
     assert!(!p.phone.settings_tab);
     assert_eq!(p.phone.setting_rows.len(), crate::pages::SETTINGS_TABS.len(), "a row per tab: {:?}", p.phone.setting_rows);
     assert!(p.phone.setting_rows.iter().all(|(_, r)| r.height() >= 44.0 && r.width() > W - 40.0), "rows a finger can hit");
-    assert!(shows(&t, "Show Log…") && too_wide(&t).is_empty(), "{:?}", too_wide(&t));
+    assert!(shows(&t, "Profiles are off") && too_wide(&t).is_empty(), "{:?}", too_wide(&t));
     let at = p.phone.setting_rows.iter().find(|(g, _)| g == "Library").unwrap().1.center();
     tap(&ctx, &mut p, at);
     let t = settle(&ctx, &mut p);

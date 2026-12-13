@@ -89,6 +89,8 @@ pub enum Icon {
     Home,
     /// 2.28: a window with a panel at its right (the Mainstream layout's Now Playing view)
     SidePanel,
+    /// issue #13 item 9: three bars (a phone's ☰, which opens the side drawer)
+    Menu,
 }
 
 fn heart_points(c: Pos2, s: f32) -> Vec<Pos2> {
@@ -607,6 +609,12 @@ pub fn paint(p: &Painter, rect: Rect, icon: Icon, color: Color32) {
             poly(p, &[pos2(c.x - hw - s * 0.08, eave + s * 0.02), pos2(c.x, top), pos2(c.x + hw + s * 0.08, eave + s * 0.02)], stroke, false);
             poly(p, &[pos2(c.x - hw, eave - s * 0.04), pos2(c.x - hw, bottom), pos2(c.x + hw, bottom), pos2(c.x + hw, eave - s * 0.04)], stroke, false);
             poly(p, &[pos2(c.x - s * 0.08, bottom), pos2(c.x - s * 0.08, c.y + s * 0.1), pos2(c.x + s * 0.08, c.y + s * 0.1), pos2(c.x + s * 0.08, bottom)], stroke, false);
+        }
+        Icon::Menu => {
+            for dy in [-0.26f32, 0.0, 0.26] {
+                let y = c.y + dy * s;
+                p.line_segment([pos2(c.x - 0.36 * s, y), pos2(c.x + 0.36 * s, y)], stroke);
+            }
         }
         Icon::SidePanel => {
             // a window, its right third filled

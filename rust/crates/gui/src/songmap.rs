@@ -357,16 +357,21 @@ impl Player {
         let only_mine = self.scanner.cfg.song_map_mine_only;
         let mine = self.mine_on_map();
         let total = self.lib.genres.iter().filter(|g| !crate::player::is_folder_group("genres", &g.name)).count();
+        // a phone (issue #13 item 9): the note goes into ⋯, the controls wrap under the box
+        let phone = crate::phone::is_phone(ui.ctx());
         ui.label(RichText::new(tr!("Song Map")).font(look::title(28.0)).color(pal.text));
         ui.add_space(4.0);
-        ui.label(RichText::new(i18n::tr(NOTE)).color(pal.secondary));
+        if !phone {
+            ui.label(RichText::new(i18n::tr(NOTE)).color(pal.secondary));
+        }
         ui.add_space(8.0);
         // the search box with the map's suggestions, the library-only switch, the zoom, ⋯
         let mut search_now = false;
-        ui.horizontal(|ui| {
+        let box_width = if phone { ui.available_width() } else { 260.0 };
+        ui.horizontal_wrapped(|ui| {
             let edit = egui::TextEdit::singleline(&mut self.song_map.search)
                 .hint_text(tr!("Find a genre on the map"))
-                .desired_width(260.0)
+                .desired_width(box_width)
                 .id_salt("song-map-search");
             let r = ui.add(edit);
             self.song_map.search_rect = Some(r.rect);
@@ -387,6 +392,11 @@ impl Player {
             }
             let more = icons::button(ui, Icon::More, 26.0, false, true, tr!("More"));
             egui::Popup::menu(&more).show(|ui| {
+                if phone {
+                    ui.set_max_width(300.0);
+                    ui.label(RichText::new(i18n::tr(NOTE)).color(pal.secondary));
+                    ui.separator();
+                }
                 if ui.button(tr!("Export My Genre Map…")).clicked() {
                     self.export_genre_map_dialog();
                     ui.close();

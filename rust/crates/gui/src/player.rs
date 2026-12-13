@@ -82,6 +82,11 @@ pub enum Page {
     Audiobooks,
     /// 2.28: the automatic playlist of the songs marked instrumental (`autolists.rs`)
     Instrumental,
+    /// issue #13 item 9: a phone's Home (`phonehome.rs`): Your Stats, Recently Played, the mixes
+    /// made for you, then the library's pages and the rest
+    Home,
+    /// issue #13 item 9: the Equalizer as a page, for a phone's EQ tab (`eqwin::eq_page()`)
+    Equalizer,
 }
 
 impl Page {
@@ -118,6 +123,8 @@ impl Page {
             Page::Network(_) => n_!("Network"),
             Page::Audiobooks => n_!("Audiobooks"),
             Page::Instrumental => n_!("Instrumental"),
+            Page::Home => n_!("Home"),
+            Page::Equalizer => n_!("Equalizer"),
         }
     }
 

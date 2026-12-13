@@ -112,7 +112,7 @@ pub fn page_entry(page: &Page) -> Option<String> {
         Page::Network(_) => "network", // 2.13 (item 10)
         Page::ForYou | Page::Mix(_) => "foryou",
         Page::Quality => "quality",
-        Page::Search | Page::NowPlaying | Page::Settings => return None,
+        Page::Search | Page::NowPlaying | Page::Settings | Page::Home | Page::Equalizer => return None,
     };
     layout::page_key(k).then(|| k.to_string())
 }

@@ -1,6 +1,6 @@
 //! The Equalizer and Playback info windows of the player (2.0).
 
-use egui::{pos2, vec2, Align2, Color32, CornerRadius, RichText, Sense, Shape, Stroke};
+use egui::{pos2, vec2, Align2, Color32, CornerRadius, RichText, Sense, Shape, Stroke, Ui};
 use realhires::eq::{self, Band, BAND_TYPES, GRAPHIC_LABELS, MAX_PARAMETRIC_BANDS, PRESETS};
 use realhires::i18n::{self, tr_text};
 use realhires::musiclib::Track;
@@ -399,6 +399,18 @@ enum EqAction {
 }
 
 pub fn eq_window(p: &mut Player, ctx: &egui::Context, pal: &Palette) {
+    eq_ui(p, ctx, pal, None);
+}
+
+/// Issue #13 item 9: the Equalizer as a page, for a phone's EQ tab (the user's ask of
+/// 2026-12-13): the window's whole content under the page's title, scrolling.
+pub fn eq_page(p: &mut Player, ui: &mut Ui, pal: &Palette) {
+    let ctx = ui.ctx().clone();
+    eq_ui(p, &ctx, pal, Some(ui));
+}
+
+/// The Equalizer window, or its content drawn into a page's `page` (the EQ tab).
+fn eq_ui(p: &mut Player, ctx: &egui::Context, pal: &Palette, page: Option<&mut Ui>) {
     let mut open = true;
     let mut state = p.state.eq.clone();
     let mut tab = p.eq_tab;
@@ -412,20 +424,7 @@ pub fn eq_window(p: &mut Player, ctx: &egui::Context, pal: &Palette) {
     let device_view = p.device_view();
     let mut device_rects = vec![];
     let mut pairing: Option<(String, String)> = None;
-    let shown = egui::Window::new(tr!("Equalizer"))
-        .id(egui::Id::unique("player-equalizer"))
-        .open(&mut open)
-        .collapsible(false)
-        .resizable(false)
-        // as wide as its content (EQ_WIDTH, the rows wrap within it) and as tall: the title bar
-        // with its close button spans the whole window
-        .min_width(EQ_WIDTH)
-        .max_width(EQ_WIDTH)
-        .min_height(520.0)
-        .pivot(Align2::CENTER_CENTER)
-        .default_pos(ctx.content_rect().center())
-        .phone_sheet(ctx)
-        .show(ctx, |ui| {
+    let mut body = |ui: &mut Ui| {
             // 2.6 (1e): the song playing has an equalizer of its own
             if !own_note.is_empty() {
                 ui.add(egui::Label::new(RichText::new(&own_note).color(pal.accent)).wrap());
@@ -540,8 +539,32 @@ pub fn eq_window(p: &mut Player, ctx: &egui::Context, pal: &Palette) {
                 }
             });
             ui.min_rect()
-        });
-    p.eq_rects = shown.and_then(|r| r.inner.map(|content| (r.response.rect, content)));
+    };
+    let shown = match page {
+        Some(ui) => {
+            let outer = ui.max_rect();
+            ui.label(RichText::new(tr!("Equalizer")).font(crate::look::title(28.0)).color(pal.text));
+            ui.add_space(8.0);
+            let content = egui::ScrollArea::vertical().id_salt("eq-page").auto_shrink([false, false]).show(ui, |ui| body(ui)).inner;
+            Some((outer, content))
+        }
+        None => egui::Window::new(tr!("Equalizer"))
+            .id(egui::Id::unique("player-equalizer"))
+            .open(&mut open)
+            .collapsible(false)
+            .resizable(false)
+            // as wide as its content (EQ_WIDTH, the rows wrap within it) and as tall: the title bar
+            // with its close button spans the whole window
+            .min_width(EQ_WIDTH)
+            .max_width(EQ_WIDTH)
+            .min_height(520.0)
+            .pivot(Align2::CENTER_CENTER)
+            .default_pos(ctx.content_rect().center())
+            .phone_sheet(ctx)
+            .show(ctx, |ui| body(ui))
+            .and_then(|r| r.inner.map(|content| (r.response.rect, content))),
+    };
+    p.eq_rects = shown;
     p.eq_tab = tab;
     p.device_eq.rects = device_rects;
     if let Some((key, choice)) = pairing {
