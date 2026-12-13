@@ -3595,6 +3595,14 @@ impl Player {
             .or_else(|| self.scanner.store.as_ref().and_then(|s| s.lookup(&path, &skey, None)))
             .map(|r| (r.verdict, r.summary.clone()));
         self.info = Some(InfoWindow { path, verdict, genre_links: vec![] });
+        // issue #13 item 9: a phone's outputs come and go (Bluetooth, USB), so its menu of
+        // output devices is listed again whenever the Playback info opens
+        #[cfg(target_os = "android")]
+        {
+            let mut devices = vec![String::new()];
+            devices.extend(crate::audio::output_devices());
+            self.scanner.choices.insert("output_device", devices);
+        }
     }
 
     // ----------------------------------------------------------------- UI ---

@@ -76,6 +76,11 @@ public class UmpActivity extends NativeActivity {
         });
     }
 
+    /** Called by the app from its own threads: the output devices ({@link Outputs#list}). */
+    public String audioOutputs() {
+        return Outputs.list(getApplicationContext());
+    }
+
     @Override
     protected void onCreate(Bundle state) {
         super.onCreate(state);
