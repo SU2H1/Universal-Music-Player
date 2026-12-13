@@ -1,8 +1,18 @@
 # Universal Music Player
 
-Universal Music Player (formerly Real-Hi-Res) is a music player that also checks your music. Since version 2.0 the desktop app plays your library in an Apple Music-like window: a Library page with your songs, folders, albums, artists, album artists, genres, years, composers, playlists, liked and disliked songs, recently played and added music and "Your Stats", synced lyrics next to the cover, a graphic and a parametric equalizer with presets you can name, import and export, gapless playback, and themes you can make yourself. Since 2.1 it speaks English and Japanese (日本語), and it can fill in your songs' information (album, album artist, release date, track numbers, genre, composer) from MusicBrainz, by hand or automatically. Since 2.2 it can play bit-perfect, shows the lyrics, the queue or the song's details next to the cover, lists artists, genres, years and composers as cards, lets you choose the columns of song lists, and has no menu bar. Since 2.5 it makes mixes for you from what you like and listen to (For You), turns a cover over like a record sleeve to show the album's songs, has ReplayGain, a choice of resampling, output format and dither, a chain of sound effects that anyone can add to with small files, VST plugins, tools for tags and file names, and a layout you can arrange yourself. Its quality checker, Real-Hi-Res, also available as a command-line tool, tells you which files are genuine and which ones are fakes. The rest of this page calls the quality checker by that name. It finds two kinds of fake. The first is **fake hi-res**: files whose container advertises something like 24-bit/96 kHz or 24-bit/192 kHz while the audio inside came from a CD-quality or 48 kHz master, or from a 16-bit master padded with zeros. The second is **fake lossless**, often called a "fake FLAC": FLAC, ALAC, WAV, AIFF or similar files, at any resolution, that were made by converting an MP3 or AAC file and therefore are not really lossless. The tool does not trust tags or file headers. It decodes the audio and checks the sample data itself against what the claimed format should contain. It can also download **synced lyrics** for your songs from [LRCLIB](https://lrclib.net) and save them as `.lrc` files next to them, the way [LRCGET](https://github.com/tranxuanthang/lrcget) does.
+Universal Music Player (formerly Real-Hi-Res) is a desktop music player that also checks your music. It plays your library in an Apple Music-like window with synced lyrics, a graphic and a parametric equalizer, ReplayGain, a chain of sound effects and VST plugins, For You mixes, Your Stats, tools for tags and covers, themes and layouts you can change, and English and Japanese (日本語). Its **Quality Check** page, the old Real-Hi-Res, decodes your files and tells you which ones are genuine: it finds **fake hi-res** (files that claim 24-bit/96 kHz or more but were made from a CD-quality or 48 kHz master, or a 16-bit master padded with zeros) and **fake lossless** ("fake FLAC": FLAC, ALAC, WAV or AIFF files made from an MP3 or AAC file), never trusting tags or headers, and it can fix fake files to their real resolution. It also downloads synced lyrics from [LRCLIB](https://lrclib.net) and has a command-line tool, `realhires`. A [preview for Android](#desktop-and-android-compared) is in the works.
 
-![Universal Music Player: Now Playing with the album cover on the left and synced lyrics on the right, the current line in bold](docs/gui-player-nowplaying.png)
+![Universal Music Player: Now Playing with the album cover on the left and synced lyrics on the right, the current line in bold](docs/player-nowplaying.png)
+
+## Four looks
+
+The app comes with four looks, each a theme with its own layout, and every function is reachable in all of them. Choose one under **Settings → Appearance** (a theme brings its layout along). **Default** is the Standard layout with a sidebar, the other three are **Mainstream** (an icon rail, chips above the Library and a side panel for the song playing), **Ethical** (a sidebar in sections, with Home and Explore) and **Skin Head** (a bar at the top, with the Library's tabs under it). You can make themes and layouts of your own as well, see [Files that extend the app](#music-player).
+
+| Default | Mainstream |
+| --- | --- |
+| ![Default: the Standard layout with the sidebar, the album's page and the song playing](docs/theme-default.png) | ![Mainstream: the icon rail at the left, the Library page with its chips and the side panel with the cover, lyrics and queue of the song playing](docs/theme-mainstream.png) |
+| **Ethical** | **Skin Head** |
+| ![Ethical: the sidebar's Music and Collection sections with Home, and Home with the albums added lately above Your Collection](docs/theme-ethical.png) | ![Skin Head: the bar at the top with Home, Library and More, the Library's tabs with Songs chosen, and the song list with a cover before each title](docs/theme-skinhead.png) |
 
 ## Download and run (no installation needed)
 
@@ -15,8 +25,6 @@ Ready-to-run packages are attached to every release on the [Releases page](https
 | macOS 10.15 Catalina or later, Intel | `UniversalMusicPlayer-<version>-macos-x86_64.dmg` (or `.zip`) | `UniversalMusicPlayer.app` | `/Applications/UniversalMusicPlayer.app/Contents/MacOS/realhires ~/Music` |
 | Linux, x86-64 (PC) | `UniversalMusicPlayer-<version>-linux-x64.tar.gz` | `UniversalMusicPlayer/universal-music-player` | `UniversalMusicPlayer/realhires ~/Music` |
 | Linux, ARM64 (Raspberry Pi 4/5 with 64-bit OS, ARM laptops and servers) | `UniversalMusicPlayer-<version>-linux-arm64.tar.gz` | `UniversalMusicPlayer/universal-music-player` | `UniversalMusicPlayer/realhires ~/Music` |
-
-**One version, written in Rust (since 2.5.2).** Until 2.5 every release carried two versions of the app: the Python one (`UniversalMusicPlayer-<version>-…`, with `realhires-cli`) and a Rust one (`UniversalMusicPlayer-Rust-<version>-…`, with `realhires`). From 2.5.2 on there is only the Rust version, under the plain name. It reads and writes the same files as both earlier versions, so your library, likes, playlists, play history, themes, settings and saved scan results are kept when you switch. Its command-line tool has the same options as `realhires-cli`. The Python code is still in the repository (`realhires/`), frozen at 2.5.1; see [The Python version](#the-python-version-frozen-at-251).
 
 If you are not sure which Mac you have, open the Apple menu and choose **About This Mac**. "Chip: Apple M…" means Apple Silicon, and "Processor: Intel…" means Intel. On Linux, `uname -m` prints `x86_64` for the x64 package or `aarch64` for the ARM64 package.
 
@@ -48,8 +56,6 @@ The app keeps running from the unpacked folder, so run `install.sh` again if you
 
 Unzip the archive and double-click `universal-music-player.exe`. The app is not code-signed, so SmartScreen may show "Windows protected your PC" the first time. Continue with **More info → Run anyway**. Keep the `ffmpeg` folder next to the two programs. `realhires.exe` is the command-line tool for a terminal; if you double-click it, it opens the app.
 
-Until 2.5 a few antivirus engines sometimes flagged the Python version's Windows launchers, which were built with PyInstaller and share traits with packed malware (Microsoft's machine-learning heuristic in 2.2.0 and 2.3.0, for example). Each case was checked and found to be a false positive, and the checks are recorded on the release pages. The Rust programs have no such launcher, and no engine flagged them in any release so far. If your antivirus quarantines a file, restore it and report the false positive to that vendor. The full source and the build log of every release are public on GitHub, so you can check exactly what the package contains.
-
 Every release page has an **Antivirus scan results** section. It lists each download, and the two Windows programs inside the Windows zip, with its SHA-256 and its current result on VirusTotal (70+ engines), Kaspersky and the Hybrid Analysis sandbox, each linked to the full report. The Kaspersky column shows only Kaspersky's own verdict, from its Threat Intelligence Portal, and says so when Kaspersky has not judged a file yet; it never shows Kaspersky's result as reported by VirusTotal. A release is published as soon as its packages are built, and its files are scanned right after (about 20 to 45 minutes, when the results appear on the page), and again every day after that. Any detection is explained right below the table: which engines flag the file and with which name, whether that looks like an isolated heuristic false positive (a few engines, no major vendor, generic heuristic names) or needs a closer look. When the maintainer has looked into a detection, the explanation says what was checked and found instead, for example that a flagged macOS disk image holds exactly the same files as the .zip that no engine flags; it switches back to the warning if an engine not covered by that check flags the file later. The checks are kept in [`packaging/av_reviews.json`](packaging/av_reviews.json).
 
 ### Updating
@@ -60,7 +66,7 @@ From 2.8 on the app updates itself where it is, so no second copy appears. At ea
 
 Since version 2.0 the desktop app opens as a music player. Its window looks and works much like Apple Music. The first time, choose your music folder (the Library page offers a button, or use **Settings → Library**); Real-Hi-Res reads the tags of its songs in the background and keeps them, so the next start shows your library at once. The "._" files a Mac leaves beside every file it copies to a USB drive or memory card (they carry the song's name but hold no audio) are skipped, here and in the quality check (since 2.6.1).
 
-![The Library page: the sixteen tiles from All Songs to Your Stats, For You among them, then two custom tabs, the albums added last, and the sidebar with For You, a playlist and its Tabs section](docs/gui-player-library.png)
+![The Library page: the sixteen tiles from All Songs to Your Stats, For You among them, then two custom tabs, the albums added last, and the sidebar with For You, a playlist and its Tabs section](docs/player-library.png)
 
 **The Library page** is where the app starts. Its tiles, each with a count, open the pages below; **Settings → Appearance → Library page** (or the two small buttons at the right of the Library title) shows them as **tiles** or as a **list** with one entry per row:
 
@@ -114,7 +120,7 @@ To fit the map to your library, right-click a genre on it: **Open**, **Propertie
 
 ![The Song Map: the genres of the Every Noise at Once map at their places, the genres of the library in colour, with the search box, Only genres in my library, the zoom buttons and the line saying how many of the library's genres are on the map](docs/gui-player-songmap.png)
 
-![An album page: the cover, the title, artist, genre and year, Play, Shuffle, Album Properties… and Acquire Metadata…, and the track list with the song playing marked](docs/gui-player-album.png)
+![An album page: the cover, the title, artist, genre and year, Play, Shuffle, Album Properties… and Acquire Metadata…, and the track list with the song playing marked](docs/player-album.png)
 
 **The playback bar** at the top (or at the bottom, see "A layout of your own") has **Shuffle**, **Previous**, **Play/Pause**, **Next**, **Repeat** and the **sleep timer** (since 2.30.0, below) on the left, the "LCD" in the middle (cover, title, artist and album, a seek bar you can click or drag, the elapsed and remaining time, and a quality badge such as **Hi-Res Lossless**, **Lossless** or **AAC 256 kbps**), and on the right the heart (like), the thumbs-down (dislike), **…** (Play Next, Add to Queue, add to a playlist, Add to Mood (in the Rust version, since 2.6.0), go to the album, Mark as Instrumental, Watch Music Video (in the Rust version, since 2.5.2), Properties…, check its quality, Remove from Library and Delete Song…; every song list's right-click menu has the same; in the Rust version since 2.6 the song's lyrics, cover, metadata, Tag Tools and Show in folder are in the tabs of Properties…, below), **Lyrics**, **Up Next**, the **equalizer** (right-click it for the DSP Manager), **Full screen** (2.11, see below) and the volume (click the speaker to mute). In the LCD the title and album name open the album and each artist name opens that artist. When a song cannot be played, the LCD says why in one sentence, such as "This song could not be played: the file is damaged." (the others: the file is missing, another program has locked the file, its format is not supported, the sound device refused its format, there is no sound output, FFmpeg could not read it; where the LCD is too narrow for the whole sentence, only its cause, and the tooltip holds the sentence), the next song plays two seconds later as before, and a click on the sentence opens **Show Log…** at its entry, which holds everything FFmpeg said (since 2.5.1). Space plays and pauses; Ctrl/Cmd+Left and Right go to the previous and next song. Since 2.31.0 (in the Rust version) ← and → alone do the same as **Previous** and **Next**, and ↑ and ↓ turn the volume up and down by 5 %, on every page except Quality Check (whose list keeps them) and in full screen; a held ← or → skips one song, not one per repeat. They are left alone while you type in a text field, while a menu is open, while a widget has the keyboard after Tab, and with Shift, Alt or Ctrl/Cmd held; over the cover of Now Playing or full screen ← and → turn it over instead (below). The mouse's **back and forward buttons** (Alt+Left / Alt+Right, or Cmd+[ / Cmd+] on a Mac) go back and forward between pages, as in a browser. The app has no menu bar. On Windows the preview of the app's taskbar button (rest the pointer on it) has **Previous**, **Play/Pause** and **Next** buttons (2.5), so you can skip or pause without opening the window.
 
@@ -281,21 +287,81 @@ Patterns take the fields `%title%`, `%artist%`, `%album%`, `%album artist%`, `%t
 
 **Lyrics inside the audio file.** Besides an `.lrc` file next to the song, **Settings → Lyrics → Save lyrics as** can write the lyrics into the file itself, as LRCGET does: into FLAC files as `LYRICS` (synced) or `UNSYNCEDLYRICS` (plain) Vorbis comments, and into MP3 files as ID3 `SYLT` (synced, with the time of every line) and `USLT` frames. Only the tags are rewritten, never the audio, and the file's saved check result stays valid. Other formats get an `.lrc` file instead, and the download says so.
 
+## Desktop and Android compared
+
+The Android version is a preview (see its notes under Download once it is published). "Yes" means the desktop's own code is in the APK and reachable on the phone; apart from the first test of 2026-12-11 none of it has been tried on a phone yet. "Untested" marks parts that depend on Android's own services, which may behave differently. "Not yet" is planned; "No" cannot work on a phone or is left out.
+
+| Feature | Desktop | Android | Note |
+| --- | --- | --- | --- |
+| **Library and pages** | | | |
+| Library pages (All Songs, Folders, Albums, Artists, Album Artists, Genres, Years, Composers, Audiobooks, Playlists) | Yes | Yes | Rows and cards for a finger; every page through **More** |
+| Custom tabs, Pin to Top, colour labels | Yes | Yes | |
+| For You, Moods, your own moods, monthly mix | Yes | Yes | |
+| Song Map (genre map) | Yes | Yes | Touch zooming untested |
+| Search | Yes | Yes | Japanese typing may not work (keyboard composition) |
+| Your Stats, listening streaks, Yearly Recap, leaderboard | Yes | Yes | |
+| Choosing several songs | Yes | Partial | Select button only; holding to select is not built yet |
+| Dragging (merging albums, reordering, songs onto playlists) | Yes | Partial | Merging is in the card's menu; drags scroll instead |
+| Dropping files from other apps | Yes | No | Add folders with **Choose a Folder** |
+| Deleting songs to the Trash | Yes | Untested | Android has no system Trash; deleting for good works as on the desktop |
+| Keyboard shortcuts (arrows, Space, Ctrl+F…) | Yes | Partial | Only with a hardware keyboard |
+| **Playback** | | | |
+| Playback bar: shuffle options, repeat, volume, sleep timer | Yes | Yes | Mini player at the foot, phone full-screen player |
+| Now Playing page, turning jacket | Yes | Yes | Phone design of Now Playing not built yet |
+| Full-screen player | Yes | Yes | Tap the jacket for the album, hold it for its songs, swipe up for lyrics, down to close, sideways to skip |
+| Synced lyrics, Choose Lyrics, edit and paste lyrics | Yes | Yes | |
+| Up Next, Playback info, fidelity and DSP score | Yes | Yes | Windows become full-width sheets (being built) |
+| Playing while another app is in front or the screen is off | Yes | Not yet | Needs an Android background service |
+| System media controls (lock screen, notification, headset buttons) | Yes | Not yet | The media-control library has no Android part |
+| Choosing the output device | Yes | Untested | Depends on what Android reports |
+| Bit-perfect (exclusive) output | Yes | No | Windows, macOS and Linux only |
+| ReplayGain, resampling, output format, dither | Yes | Yes | |
+| Equalizer, presets, import and export | Yes | Yes | Exports go to **Download** |
+| A preset for each output device | Yes | Untested | Depends on the device names Android gives |
+| DSP Manager, components and chains | Yes | Yes | |
+| VST plugins | Yes | No | Made for computers; the app says so |
+| **Tools** | | | |
+| Quality Check, graphs, Fix to real resolution | Yes | Yes | FFmpeg is in the APK |
+| ReplayGain Scan | Yes | Yes | Stays in the phone's song menu (your choice) |
+| Convert | Yes | Yes | FFmpeg's encoders only; encoder programs cannot be chosen |
+| Rip an Audio CD | Yes | No | No CD drive access on Android |
+| Burn an Audio CD | Windows, macOS | No | |
+| Tag Tools | Yes | Yes, for now | To leave the phone's song menu (your choice of 2026-12-13) |
+| Edit Info (song information, Properties) | Yes | Partial | Works as a window; the phone tag sheet is not built yet; its web search opens the browser but cannot fill a field from the clipboard |
+| Covers: Cover window, Change Cover, MusicBrainz and Google search, playlist covers, converting cover art | Yes | Yes | Pictures are picked in **Choose a Folder**; on the full-screen jacket the cover's menu is now the album page's |
+| Song information from MusicBrainz | Yes | Yes | |
+| Watch Music Video, Music Video Address | Yes | Yes | Opens the phone's browser |
+| Copy (path, lyrics, links) | Yes | Partial | Pastes inside the app only; other apps cannot see it |
+| Show in Folder, Open with the default app | Yes | No | |
+| **Network and accounts** | | | |
+| Lyrics download (LRCLIB) | Yes | Yes | |
+| Music on the local network (UPnP/DLNA), playing on a network player | Yes | Untested | Finding devices may need Android's multicast lock, which is not taken yet; adding by IP should work |
+| Controlling another copy, the phone remote page, another computer's library | Yes | Untested | |
+| Scrobbling and listening history | Yes | Yes | |
+| Where a song was played | Yes | Yes | Off by default, as on the desktop |
+| Profiles | Yes | Yes | |
+| Updates | Yes | No | The APK is not on the release pages yet; install a new APK instead |
+| Add-ons | Yes | No | Add-ons are built per computer system, none for Android |
+| **Look and settings** | | | |
+| Themes and their colours | Yes | Yes | |
+| Theme layouts (Mainstream, Ethical, Skin Head), a layout of your own | Yes | Partial | The phone layout replaces them; their sidebar is under **More** |
+| Japanese | Yes | Yes | Shown; typing may not work |
+| Settings, every tab | Yes | Yes | Tabs as rows, each setting's control under its name |
+| Log | Yes | Yes | |
+| Command-line tool `realhires` | Yes | No | |
+| Storage access card | No | Yes | Android only |
+
 ## Quality check (finding fakes)
 
 The **Quality check** page holds the scanner of earlier versions with all its functions. Open it with **Settings → Library → Scan library** (which adds your library folders and starts a scan) or **Open the quality checker**, or right-click a song and choose **Check its quality**. Folders or files given on the command line (`realhires-gui D:\Music`) open it and scan them at once. **Quality Check** is always in the sidebar, just above Settings. The page is drawn like the rest of the player, in your theme: a title with the scan's status under it, the buttons Add Folder…, Add Files…, Clear, Quick scan, **Refresh** (the circular arrow, since 2.5.2 in the Rust version), **Scan** (Stop while scanning), Settings… (only its gear where the page is narrow, as beside the sidebar on a 1024-pixel screen) and **…** (More), which holds what the menu bar of earlier versions held: export, Fix, lyrics for all songs, re-scan, select all, copy, open, find, the scan summary, the problem-files filter and deleting saved results. The app has no menu bar any more; every keyboard shortcut works as before.
 
-![The Quality check page: list of fake and suspicious files with an After fix column, and the dashboard showing a fake FLAC with its spectrogram, a one-line reason and what Fix would do with it](docs/gui-screenshot.png)
+![The Quality check page: list of fake and suspicious files with an After fix column, and the dashboard showing a fake FLAC with its spectrogram, a one-line reason and what Fix would do with it](docs/quality-check.png)
 
 Click **Add Folder…** (or **Add Files…**). Each folder or file you add appears straight away in the **Sources to scan** panel with the number of audio files found in it. A folder without audio files is shown in red ("no audio files found"), so you know immediately whether it was added correctly. All files that were found are listed below as **Not scanned**, and you can select one and open its folder before scanning. Adding the same folder twice is ignored, and **Remove** (or the Delete key) takes a selected source out again.
-
-![Sources panel listing an added folder with 10 audio files and an empty folder in red; the files are listed as "Not scanned"](docs/gui-sources.png)
 
 Large folders are listed progressively while they are being searched ("1500 so far…"), so you see files appear immediately instead of waiting.
 
 **Results are saved, so nothing is scanned twice.** Every result is saved on your computer, and a file is only analysed again if it has changed. That holds on the next scan, after restarting the app, and after updating Real-Hi-Res to a new version. When you add a folder you have checked before, its files show their verdicts straight away, before you press Scan, and the status line says how many were checked before ("6 of 9 files were checked before and have not changed: their saved results are shown. Press Scan to analyse the other 3."). **Scan** then only analyses new and changed files, so a library of thousands of files that gained one new album takes as long as that album. A file you moved or renamed keeps its result too. The **Details** of a reused result say so ("Saved result from 2026-11-21, made by Real-Hi-Res 1.9.0; the file has not changed since…").
-
-![A folder checked before: six saved results are shown at once without scanning, three new files wait for Scan](docs/gui-saved.png)
 
 A saved result is reused when the file has the same size and modification time as when it was analysed, the **Detection** settings are the same (changing one of them analyses the files again on the next scan, because the result could differ), and it covers as much of the file as the scan asks for (a full-file result also answers a quick scan, but not the other way round). Errors are not saved, so a file that could not be read is tried again. When an update improves the detection rules, results saved by the older rules are still shown and not analysed again, but a note in the status bar counts them, with a **Re-scan them** button; you can also turn on **Re-scan results of older detection rules** in Settings to do this automatically. **Re-scan** in the right-click menu (or **… → Re-scan selected files**) analyses chosen files again whatever is saved. Each file's graphs (spectrogram and spectrum, about 30–90 KB) are saved too, up to 500 MB in total by default; beyond that the graphs viewed longest ago are dropped and drawn again in the background when you select the file. The results live in one database file in your user folder, outside the program: `%LOCALAPPDATA%\RealHiRes\results.sqlite` on Windows, `~/Library/Application Support/RealHiRes/results.sqlite` on macOS and `~/.local/share/realhires/results.sqlite` on Linux (`REALHIRES_RESULTS` points elsewhere). **… → Delete all saved results…** or the button in Settings → Saved results empties it, and the command-line tool uses the same results.
 
@@ -303,25 +369,17 @@ A saved result is reused when the file has the same size and modification time a
 
 Press **Scan** when the list looks right. Everything updates live while the scan runs. The files being worked on right now are marked **Analysing…** in blue, and every finished file shows its verdict and reason in place straight away. The progress bar and status line count along and estimate the time left ("Scanning: 120/500 files, 0 from saved results, analysing 500 (8 at a time), about 6 min left"), and the Sources panel shows the number of fake or suspicious files per source. If the selected file finishes, the dashboard updates with it. All rows stay visible during the scan, and the verdict filters are applied once it has finished. The estimate appears after the first few files and is based on how many bytes of audio have been analysed so far, so a mix of short and long tracks or of 16/44.1 and 24/192 files is estimated fairly; files whose saved result is reused take no time and are left out of it.
 
-![Live scan: finished files show their verdict, the files being worked on are marked "Analysing…", the rest wait in the queue](docs/gui-live.png)
-
 By default one file per CPU core is analysed at a time (**Parallel jobs = 0**, automatic). You can set up to 512 in Settings → Scanning, although more jobs than CPU cores does not make scanning faster. After the scan the list shows only the problem files by default (**Fake lossless**, **Fake hi-res** and **Suspicious**), so you can scroll straight through them. Each row has a short **Why** column that says in one line what is wrong, for example "Upsampled from 44.1 kHz: nothing above 22.05 kHz" or "Made from a lossy file (MP3/AAC-style cut-off at 16.0 kHz)". The **After fix** column, next to **Bandwidth**, says in a few words what **Fix to real resolution** does with each fake file and whether it is still marked fake afterwards: "Fixable to 16/44.1", "16/44.1, stays fake: MP3/AAC source", "Stays fake: MP3/AAC source" (already at its real resolution) or "Stays fake: rate kept". Tick the other boxes (Real hi-res, CD quality, Lossy format, Error) to see everything, and use the search box to filter by file name, folder or reason; it filters once you pause typing, so even a list of tens of thousands of files does not stutter while you type or delete. Each checkbox shows how many files have that verdict, and clicking a column header sorts by it.
 
 **Views: Files, By album, By artist.** The **View** switch above the list changes how results are shown. **Files** is the file list. **By album** and **By artist** show your library like a music player, as a grid of cards. Each card shows the cover art, the album (or artist) name, and a **ring** that shows how much of it is fake. Red stands for fake, orange for suspicious and green for fine, and the centre of the ring reads the percentage (for example "25%") or the songs ("1/4"), your choice under **Rings show**. A line such as "1 fake of 4 songs" or "All 3 songs fine" sits under each card. The cards with the most fakes come first; use **Sort** to switch to alphabetical order. **Click a card** to list that album's or artist's songs in track order, with their verdicts. **◀ Back to albums** returns to the grid.
 
 Album, artist and track numbers come from the files' tags (FLAC/Vorbis, ID3, MP4/iTunes, APE, RIFF), using the album artist when present. Untagged files fall back to their folders, so `Artist/Album/track.flac` still groups correctly. The cover is the picture embedded in a track, or else a `cover.jpg`, `folder.jpg`, `front.jpg` (or similar) image in the album folder. Covers load in the background, and a coloured placeholder with initials is shown until then, or when there is no cover. The Search box filters the cards by album or artist name.
 
-![By album view: album covers with rings showing the share of fake songs](docs/gui-albums.png)
-
-![By artist view](docs/gui-artists.png)
-
 **Find (Ctrl+F).** **Ctrl+F** (**Cmd+F** on a Mac) opens a find bar that works like a web browser's. As you type, all rows (or album/artist cards) containing the text are highlighted, the first match is selected, and a counter shows "2 of 5". It searches file names, folders, verdicts, reasons and tags such as artist, album and title. **Enter** or **▼** goes to the next match, **Shift+Enter** or **▲** to the previous one (**F3** and **Shift+F3** also work), and **Esc** closes the bar. Unlike the Search box, find does not hide anything; it only highlights and jumps.
-
-![Find bar highlighting matches, with the current one selected](docs/gui-find.png)
 
 **Summary after each scan.** When a scan finishes, a summary window shows a **pie (donut) chart** of the verdicts. Each slice is labelled with its percentage, and the centre shows the share of fake or suspicious files. Next to the chart, a legend lists every verdict with its percentage, the number of files and a short explanation. **Clicking a slice or a legend entry lists only those files.** The buttons jump to all problem files or all files, or export a CSV report. You can reopen the window at any time with **… → Scan summary…**, and you can switch it off in Settings or with the checkbox in the window itself.
 
-![Scan summary window: donut chart of the verdicts with percentages and a clickable legend](docs/gui-summary.png)
+![Scan summary window: donut chart of the verdicts with percentages and a clickable legend](docs/quality-summary.png)
 
 **Dashboard.** Clicking a file fills the dashboard below the list with the following:
 
@@ -366,13 +424,9 @@ The command-line tool prints the same summary with `--fix`.
 
 **Files that stay marked fake after fixing.** A scan after fixing still marks some files fake, and that is expected. A file made from an MP3/AAC stays fake lossless at any resolution, because no conversion can bring back what the lossy encoder removed. A file whose sample rate Fix had to keep, so as not to cut real content, stays fake hi-res. And the fake files that Fix left alone are unchanged. So that you do not have to remember this, the **After fix** column says it in a few words, and the details of every fake file (in the app, and with `-v` on the command line) end with what **Fix to real resolution** does with that file and whether it stays marked fake afterwards, for example: "Fix to real resolution leaves it unchanged: it is already 16/44.1, the resolution it really has. It stays marked fake lossless, also after fixing and re-scanning, because it was made from an MP3/AAC, and no conversion can bring back what the lossy encoder removed. Only a genuine lossless copy is better."
 
-![Pop-up after fixing: four fake 24/96 files fixed to 16/44.1, 15.2 MB smaller, converted gaplessly with their neighbours, originals in the Real-Hi-Res backups folder, re-checked as CD quality, one MP3-sourced file left alone](docs/gui-fix-done.png)
-
 **Fix automatically after a scan.** **Settings → Fixing → After a scan** can **Ask whether to fix them** once each scan has finished, or **Fix them automatically**: the Fix window then opens with the fake files of that scan and starts at once, with your Fixing options (originals still go to the backup folder, and if you chose to delete originals you are still asked first). The default is **Do nothing**. Only the desktop app does this; on the command line, `--fix` does the same.
 
 Before fixing a large library, keep in mind what cannot be avoided. A resampled file is not bit-identical to its original master (only padded, only-dithered and whole-number-ratio FFmpeg upsamples are), although the difference is far below hearing. Rewritten files no longer match their checksums, so torrent seeding, rip verification and a store's re-download or library sync treat them as different files. Fake lossless files stay lossy-sourced, because nothing can bring back what MP3/AAC removed. Keep the backups until you have listened to a few results.
-
-![Fix to real resolution window after an automatic fix: four upsampled files fixed in place with their originals in the backup folder; two MP3-sourced files at 16/44.1 left unchanged, with the reason](docs/gui-fix.png)
 
 **Settings.** **⚙ Settings…** (or **Ctrl+,**) opens a window with six tabs, and pointing at any setting shows an explanation of what it does:
 
@@ -385,13 +439,9 @@ Before fixing a large library, keep in mind what cannot be avoided. A resampled 
 
 Settings are saved and used again the next time you start the app, and by the command-line tool too. **Restore defaults** undoes all changes. Detection changes apply to the next scan.
 
-![Settings window on the Saved results tab](docs/gui-settings.png)
-
 ### Synced lyrics (LRCLIB)
 
 Real-Hi-Res can also download synced lyrics for your songs, the way [LRCGET](https://github.com/tranxuanthang/lrcget) does (see [Acknowledgements](#acknowledgements) for the credits). Select songs in the list and click **Get lyrics…** in the dashboard (or press **Ctrl+L**, **Cmd+L** on a Mac, or use the right-click menu), or choose **… → Download synced lyrics for all songs…** for every song you have added. You do not need to scan first. Each song is looked up on [LRCLIB](https://lrclib.net), a free and open lyrics database, by the title, artist, album and length in its tags, and its synced lyrics are saved as an `.lrc` file with the same name next to it, so `01 Song.flac` gets `01 Song.lrc`. Many music players and lyrics plug-ins find such a file and show the lyrics line by line in time with the music. The audio files themselves are never changed.
-
-![Download synced lyrics window after a run: synced lyrics saved for three songs (one found by searching), plain lyrics saved as .txt for one, one song marked instrumental, one not found and one without tags](docs/gui-lyrics.png)
 
 The window lists every song with its artist and title, and after the download its result: **Synced lyrics saved**, **Plain lyrics saved (no synced ones)**, **Marked instrumental**, **Not found on LRCLIB** or **No title or artist tag**. Selecting a row shows the full explanation under the list, and **Show in folder** opens the folder of the lyrics. When LRCLIB has only plain (unsynced) lyrics for a song, they are saved as `<name>.txt`. A song that LRCLIB lists as instrumental gets an `.lrc` holding `[au: instrumental]`, as in LRCGET, so that it is not looked up again. These are LRCGET's conventions, so lyrics files made by either program are understood by the other. Songs that already have an `.lrc` are skipped without asking LRCLIB at all, so running the download again over a whole library only looks up the songs that still have no lyrics; they are listed last, in grey. A song without a title or artist tag cannot be looked up. Lyrics files are never deleted.
 
@@ -422,8 +472,6 @@ The window lists every song with its artist and title, and after the download it
 - **LRCLIB server** (Settings only) is `https://lrclib.net`; change it only if you run your own LRCLIB server.
 
 The **Lyrics** tab of the dashboard shows the lyrics of the selected song, and it updates as soon as they are downloaded:
-
-![The Lyrics tab of the dashboard showing the synced lyrics of the selected song, with grey timestamps](docs/gui-lyrics-tab.png)
 
 On the command line, `--lyrics-only` downloads lyrics without analysing the files, and `--lyrics` does it after a scan; see [Synced lyrics on the command line](#synced-lyrics-on-the-command-line).
 
@@ -599,10 +647,6 @@ FFmpeg decodes every integer format into left-justified 32-bit samples, so a 24-
 
 A 16-bit master that is given a volume change or dither on its way to 24 bits fills the low bits, so the test above sees 24 bits in use. Its samples still sit on a regular **value grid**, though. A gain g turns each 16-bit step into 256 × g steps of the 24-bit scale, and dither only blurs each grid point by a few steps. The tool therefore keeps a histogram of the sample values near zero (within ±65,536 on the 24-bit scale, separately for each channel) and looks for a periodic comb in it with a Fourier transform. Real 24-bit audio has a smooth histogram and a comb strength below 0.05, while a scaled or dithered 16-bit master scores 0.85–1.0, and a grid with a strength of 0.35 or more counts. The grid step gives the gain that was applied, and together with the file's peak level it gives the bit depth of the master, because a b-bit master can never span more than 2^b grid steps. A 16-bit grid is FAKE and a 17–22-bit grid is SUSPICIOUS. The test works the same in float files. It also catches many FFmpeg upsamples of 16-bit masters by a factor of two, which keep every second sample unchanged, so about half of the samples remain on the grid.
 
-## Why was the number of parallel jobs limited to 61?
-
-That limit comes from Python on Windows, not from Real-Hi-Res. Python's process pool waits for its worker processes with the Windows function `WaitForMultipleObjects`, which can watch at most 64 handles, and Python keeps 3 of those for itself, so one pool can have at most 61 workers. Since version 1.4.0, Real-Hi-Res splits larger job counts over several pools (for example 64 jobs run as 2 × 32), so all cores of a big workstation can be used, up to 512 jobs. On macOS and Linux there was never such a limit. For the fastest scans, leave **Parallel jobs** at 0 (automatic), which uses one job per CPU core. More jobs than cores only makes the files compete for the same processors.
-
 ## Limitations
 
 No automatic tool can be certain, so please read the reasons and look at the plots for files that matter to you. The following cases are known to be hard.
@@ -621,11 +665,7 @@ MP3 files encoded at 320 kbps low-pass at about 20.5 kHz, which overlaps with or
 
 ## The Python version (frozen at 2.5.1)
 
-Universal Music Player was first written in Python (the `realhires/` package, with a Tkinter desktop app), and from 1.12.0 to 2.5.1 every release also carried a Rust port that judged every file exactly the same and shared all its files. On 2026-12-03 the owner chose to develop only the Rust version from 2.5.2 on, so that each new feature is built once. The Python code stays in the repository, frozen at 2.5.1: it is no longer built, tested or released, and new features are not added to it. It still runs from the source tree (`python3 -m realhires.gui`, with Python 3.9+, NumPy, miniaudio and Tkinter), reading the shared `assets/` folder, and it reads the same settings, library and saved results as the Rust version. A later change may remove it.
-
-The Rust version needs neither Python nor NumPy and starts at once: the command-line tool is about 7 MB and the desktop app about 21 MB, without FFmpeg. On Windows the programs carry an icon and version information, and the C runtime is built in, so nothing else has to be installed. Files are analysed in threads. Its pop-up windows open inside the main window, and each has a close button (X) at the right of its title bar; folders, files, themes, tabs and components can be dropped onto the window.
-
-![The desktop app on its Library page, with For You in the sidebar](docs/rust-gui.png)
+Universal Music Player was first written in Python (the `realhires/` package with a Tkinter app). Since 2.5.2 only the Rust version is developed, built and released; the Python code stays in the repository, frozen at 2.5.1, and still runs from the source tree (`python3 -m realhires.gui`, with Python 3.9+, NumPy, miniaudio and Tkinter). It reads the same settings, library and saved results as the Rust version. The Rust version needs neither Python nor NumPy: on Windows the programs carry an icon and version information and the C runtime is built in, so nothing else has to be installed, and folders, files, themes, tabs and components can be dropped onto the window.
 
 ## Development
 
