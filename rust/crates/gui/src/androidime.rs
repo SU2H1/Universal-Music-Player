@@ -126,9 +126,10 @@ mod android {
     use std::sync::atomic::{AtomicBool, Ordering};
     use std::sync::{Mutex, OnceLock};
 
-    use jni::objects::{JClass, JObject, JString};
-    use jni::refs::Global;
+    use jni::objects::{JClass, JString};
     use jni::{jni_sig, jni_str, EnvUnowned, JValue, NativeMethod};
+
+    use crate::android::with_activity;
 
     use super::{events_of, Follow, Typed};
 
@@ -184,22 +185,6 @@ mod android {
             Ok(())
         })
         .resolve::<jni::errors::LogErrorAndDefault>()
-    }
-
-    /// Runs `f` with the JNI environment and the activity.
-    fn with_activity<T>(f: impl FnOnce(&mut jni::Env, &JObject) -> Result<T, jni::errors::Error>) -> Result<T, String> {
-        let ctx = ndk_context::android_context();
-        if ctx.vm().is_null() || ctx.context().is_null() {
-            return Err("no Android context".into());
-        }
-        // Safety: checked for null above; ndk_context holds a global reference to the activity
-        let vm = unsafe { jni::JavaVM::from_raw(ctx.vm() as _) };
-        vm.attach_current_thread(|env| -> Result<T, jni::errors::Error> {
-            let activity: jni::sys::jobject = ctx.context() as _;
-            let activity = unsafe { env.as_cast_raw::<Global<JObject>>(&activity) }?;
-            f(env, &activity)
-        })
-        .map_err(|e| e.to_string())
     }
 
     /// Hands `UmpActivity`'s native methods the functions above. Without them (an activity that

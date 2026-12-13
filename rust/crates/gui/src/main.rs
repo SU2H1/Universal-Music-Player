@@ -9,6 +9,7 @@
 #[cfg(target_os = "android")]
 mod android; // issue #13 item 9: the Android version's start
 mod androidime; // issue #13 item 9: the keyboard types into the app (Japanese too)
+mod androidmedia; // issue #13 item 9: the phone's media controls and playing in the background
 mod androidpaths;
 #[cfg(target_os = "android")]
 mod androidstorage;

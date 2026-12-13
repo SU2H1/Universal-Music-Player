@@ -23,6 +23,10 @@ import android.view.inputmethod.InputMethodManager;
  * keys pressed to the app (android.rs registers the native methods when it starts and turns them
  * into egui's IME and key events). The app asks for the keyboard with {@link #showKeyboard}
  * whenever one of its text boxes has the focus, and puts it away when none has.
+ *
+ * The phone's media controls (the lock screen, the notification, headset buttons) and playing in
+ * the background are {@link Media} and {@link PlaybackService}: the app tells
+ * {@link #mediaState} what plays, and their buttons come back through {@link #mediaAction}.
  */
 public class UmpActivity extends NativeActivity {
     private Typing typing;
@@ -38,6 +42,39 @@ public class UmpActivity extends NativeActivity {
 
     /** Characters to delete before and after the cursor. */
     static native void imeDelete(int before, int after);
+
+    /** A button of the phone's media controls ({@link Media#PLAY}…; for SEEK_TO the position in ms). */
+    static native void mediaAction(int action, long arg);
+
+    /**
+     * Called by the app from its own thread: what plays now ({@link Media#update}; state
+     * {@link Media#STOPPED}, PAUSED or PLAYING; cover: a picture file, or null).
+     */
+    public void mediaState(final String title, final String artist, final String album, final long lengthMs,
+            final String cover, final int state, final long positionMs) {
+        final Context app = getApplicationContext();
+        runOnUiThread(new Runnable() {
+            @Override
+            public void run() {
+                Media.update(app, title, artist, album, lengthMs, cover, state, positionMs);
+            }
+        });
+    }
+
+    /** Called by the app once: the notification's texts in the app's language. */
+    public void mediaTexts(final String channel, final String play, final String pause, final String next,
+            final String previous) {
+        runOnUiThread(new Runnable() {
+            @Override
+            public void run() {
+                Media.channelName = channel;
+                Media.playText = play;
+                Media.pauseText = pause;
+                Media.nextText = next;
+                Media.previousText = previous;
+            }
+        });
+    }
 
     @Override
     protected void onCreate(Bundle state) {
