@@ -1093,9 +1093,136 @@ fn group_by(tracks: &[Track], name_of: impl Fn(&Track) -> String) -> Vec<Group> 
 // (ASCII only).  2.6.1 (the user's ask): the Japanese comma "、" and the full-width "，", "＆"
 // and "／" separate the same way, with or without spaces around them ("X、Y").
 
-pub const ALWAYS_SEPARATORS: [&str; 9] =
-    [";", " feat. ", " feat ", " ft. ", " ft ", " featuring ", " (feat. ", " (ft. ", " (featuring "];
-pub const MAYBE_SEPARATORS: [&str; 8] = [", ", " & ", " x ", " / ", "、", "，", "＆", "／"];
+//
+// 2.31 (issue #13 item 34, the user's reports of 2026-12-13: "x (feat. y)" left y without a
+// link, and "25時、ナイトコードで。 feat. 朝比奈まふゆ&暁山瑞希&初音ミク" was one artist): "feat.",
+// "ft." and "featuring" are found as words however the field writes them (`always_spans()`):
+// after any space (a full-width or no-break one too) or none at all after a letter that is
+// not ASCII ("…で。feat.X"), with or without a space after the full stop, in full-width
+// letters, and in any bracket ("( )", "[ ]", "（ ）", "［ ］", "【 】"), whose closing bracket
+// ends the featured artists.  A bare "&" separates as " & " and "＆" do, except between two
+// ASCII letters or digits ("R&B", "AT&T").
+
+/// The separators that are only tried where one of the names they give is an artist of the
+/// library on its own (and always among featured artists).
+pub const MAYBE_SEPARATORS: [&str; 9] = [", ", " & ", " x ", " / ", "、", "，", "＆", "／", "&"];
+
+/// The words that make the artists after them featured ones, longest first: "feat." and
+/// "ft." also count without their full stop when a space follows.
+const FEAT_WORDS: [&str; 3] = ["featuring", "feat", "ft"];
+
+/// The closing bracket of an opening one a featured part may start with.
+fn closing_bracket(c: char) -> Option<char> {
+    match c {
+        '(' => Some(')'),
+        '[' => Some(']'),
+        '（' => Some('）'),
+        '［' => Some('］'),
+        '【' => Some('】'),
+        _ => None,
+    }
+}
+
+/// `c` as ASCII where it is a full-width form of an ASCII character ("Ｆ", "．").
+fn ascii_form(c: char) -> char {
+    match c as u32 {
+        0xFF01..=0xFF5E => char::from_u32(c as u32 - 0xFEE0).unwrap_or(c),
+        _ => c,
+    }
+}
+
+/// How many characters a featuring word at `i` takes ("feat." with its full stop, and the
+/// spaces after it), or None where there is none: the word must not follow an ASCII letter
+/// or digit ("Defeat.", "Daft Punk"), and without a full stop a space must follow it.
+fn feat_word_at(chars: &[char], i: usize) -> Option<usize> {
+    if i > 0 && ascii_form(chars[i - 1]).is_ascii_alphanumeric() {
+        return None;
+    }
+    for word in FEAT_WORDS {
+        let w: Vec<char> = word.chars().collect();
+        let m = w.len();
+        if i + m > chars.len() || !chars[i..i + m].iter().zip(&w).all(|(c, x)| ascii_form(*c).to_ascii_lowercase() == *x) {
+            continue;
+        }
+        let mut j = i + m;
+        if j < chars.len() && ascii_form(chars[j]) == '.' && word != "featuring" {
+            j += 1;
+        } else if j >= chars.len() || !chars[j].is_whitespace() {
+            continue;
+        }
+        while j < chars.len() && chars[j].is_whitespace() {
+            j += 1;
+        }
+        return Some(j - i);
+    }
+    None
+}
+
+/// The pieces of an artist field between the separators that always separate artists (';'
+/// and the featuring words of `feat_word_at()`), as ranges of its characters, each with
+/// whether it is featured (it follows a featuring word rather than ';' or the start).  A
+/// featuring word right after an opening bracket takes the bracket (and the spaces before
+/// it) with it, and the matching closing bracket ends the featured piece; what follows it is
+/// a piece of its own again.
+fn always_spans(chars: &[char]) -> Vec<(usize, usize, bool)> {
+    let n = chars.len();
+    let (mut out, mut start, mut featured, mut i) = (vec![], 0usize, false, 0usize);
+    // the featured piece's brackets: (opening, closing, depth of brackets opened inside it)
+    let mut bracket: Option<(char, char, usize)> = None;
+    while i < n {
+        let c = chars[i];
+        if c == ';' {
+            out.push((start, i, featured));
+            (i, start, featured, bracket) = (i + 1, i + 1, false, None);
+            continue;
+        }
+        if let Some((open, close, depth)) = bracket.as_mut() {
+            if c == *open {
+                *depth += 1;
+            } else if c == *close {
+                if *depth == 0 {
+                    out.push((start, i, featured));
+                    (i, start, featured, bracket) = (i + 1, i + 1, false, None);
+                    continue;
+                }
+                *depth -= 1;
+            }
+        }
+        if bracket.is_none() {
+            if let Some(len) = feat_word_at(chars, i) {
+                // the separator starts with the spaces before it, and an opening bracket
+                let mut a = i;
+                while a > start && chars[a - 1].is_whitespace() {
+                    a -= 1;
+                }
+                let mut opened = None;
+                if a > start {
+                    if let Some(close) = closing_bracket(chars[a - 1]) {
+                        opened = Some((chars[a - 1], close, 0));
+                        a -= 1;
+                        while a > start && chars[a - 1].is_whitespace() {
+                            a -= 1;
+                        }
+                    }
+                }
+                // only after a name ("Feat. X" alone is not cut)
+                if chars[start..a].iter().any(|c| !c.is_whitespace()) {
+                    out.push((start, a, featured));
+                    (i, start, featured, bracket) = (i + len, i + len, true, opened);
+                    continue;
+                }
+            }
+        }
+        i += 1;
+    }
+    out.push((start, n, featured));
+    out
+}
+
+/// Characters that join names, taken off the ends of a piece (" & Z" after "(feat. Y)").
+fn is_joiner(c: char) -> bool {
+    c.is_whitespace() || matches!(c, ',' | '&' | '/' | '、' | '，' | '＆' | '／')
+}
 
 /// Where the parts of `text` cut at every separator of `seps` (the longest that matches at
 /// a place) are, as ranges of its characters.
@@ -1106,6 +1233,10 @@ fn split_spans(chars: &[char], seps: &[&str]) -> Vec<(usize, usize)> {
     'outer: while i < n {
         for sep in &seps {
             let m = sep.len();
+            // (2.31) a bare "&" between two ASCII letters or digits is part of a name ("R&B")
+            if *sep == ['&'] && i > 0 && i + 1 < n && chars[i - 1].is_ascii_alphanumeric() && chars[i + 1].is_ascii_alphanumeric() {
+                continue;
+            }
             if i + m <= n
                 && chars[i..i + m].iter().zip(sep).all(|(c, x)| c == x || (c.is_ascii() && c.to_ascii_lowercase() == *x))
             {
@@ -1121,19 +1252,14 @@ fn split_spans(chars: &[char], seps: &[&str]) -> Vec<(usize, usize)> {
     out
 }
 
-/// `text` cut at every separator of `seps` (the longest that matches at a place).
-fn split_on(text: &str, seps: &[&str]) -> Vec<String> {
-    let chars: Vec<char> = text.chars().collect();
-    split_spans(&chars, seps).into_iter().map(|(a, b)| chars[a..b].iter().collect()).collect()
-}
-
 fn clean_names(parts: Vec<String>) -> Vec<String> {
     let mut out = vec![];
     for p in parts {
-        let mut p = crate::pyunicode::strip(&p).to_string();
+        // (2.31: and the "&" or "," left at an end, as after "(feat. Y)" in "X (feat. Y) & Z")
+        let mut p = p.trim_matches(is_joiner).to_string();
         if p.ends_with(')') && p.matches('(').count() < p.matches(')').count() {
             p.pop(); // "A (feat. B)" leaves "B)"
-            p = crate::pyunicode::strip(&p).to_string();
+            p = p.trim_matches(is_joiner).to_string();
         }
         if !p.is_empty() {
             out.push(p);
@@ -1144,21 +1270,15 @@ fn clean_names(parts: Vec<String>) -> Vec<String> {
 
 /// The artists an artist field always stands for (split at ';' and "feat.").
 pub fn artist_pieces(name: &str) -> Vec<String> {
-    clean_names(split_on(name, &ALWAYS_SEPARATORS))
+    artist_pieces_featured(name).into_iter().map(|(n, _)| n).collect()
 }
 
 /// `artist_pieces()`, each with whether it is featured: it follows "feat.", "ft." or
-/// "featuring" (rather than ';' or the start of the field).
+/// "featuring" (rather than ';' or the start of the field), `always_spans()`.
 fn artist_pieces_featured(name: &str) -> Vec<(String, bool)> {
     let chars: Vec<char> = name.chars().collect();
-    let spans = split_spans(&chars, &ALWAYS_SEPARATORS);
     let mut out = vec![];
-    let mut featured = false;
-    for (k, &(a, b)) in spans.iter().enumerate() {
-        if k > 0 {
-            let sep: String = chars[spans[k - 1].1..a].iter().collect();
-            featured = sep.trim() != ";";
-        }
+    for (a, b, featured) in always_spans(&chars) {
         if let Some(n) = clean_names(vec![chars[a..b].iter().collect()]).pop() {
             out.push((n, featured));
         }
@@ -1276,7 +1396,7 @@ pub fn split_artists(name: &str, known: &std::collections::HashSet<String>) -> V
 
 /// The artists of an artist field, in order and without repeats: ';' and "feat." always
 /// separate them (`artist_pieces()`); a piece in `whole` stays whole; any other piece is cut
-/// at ", ", " & ", " x ", " / ", "、", "，", "＆" and "／" (`MAYBE_SEPARATORS`), its parts joined again (longest run first) where they make
+/// at ", ", " & ", " x ", " / ", "、", "，", "＆", "／" and "&" (`MAYBE_SEPARATORS`), its parts joined again (longest run first) where they make
 /// a name of `whole`, or the field of another song none of whose parts is known on its own,
 /// and split only when one of what is left is a known artist (or a name of `whole`).
 pub fn split_artists_with(
@@ -2332,6 +2452,69 @@ mod tests {
         let lib = artist_songs(&["Tyler, the Creator", "Kali Uchis", "Tyler, the Creator & Kali Uchis"]);
         let names: Vec<String> = artists(&lib).into_iter().map(|g| g.name).collect();
         assert_eq!(names, ["Kali Uchis", "Tyler, the Creator"]);
+    }
+
+    /// 2.31 (issue #13 item 34, the user's reports of 2026-12-13): featured artists are found
+    /// however "feat." is written, and a bare "&" separates them too.
+    #[test]
+    fn featured_artists_by_the_rule_of_item_34() {
+        let builtin = whole_name_set(&[]);
+        let lib = artist_songs(&["25時、ナイトコードで。", "初音ミク", "Drake", "R&B Allstars"]);
+        let known = known_artists(&lib);
+        let split = |field: &str| split_artists_with(field, &known, &builtin);
+        // the user's field: four artists, the group's own name kept whole
+        let four = ["25時、ナイトコードで。", "朝比奈まふゆ", "暁山瑞希", "初音ミク"];
+        assert_eq!(split("25時、ナイトコードで。 feat. 朝比奈まふゆ&暁山瑞希&初音ミク"), four);
+        // however the spaces around "feat." are written: full-width, no-break, none
+        assert_eq!(split("25時、ナイトコードで。\u{3000}feat.\u{3000}朝比奈まふゆ&暁山瑞希&初音ミク"), four);
+        assert_eq!(split("25時、ナイトコードで。\u{a0}feat.\u{a0}朝比奈まふゆ&暁山瑞希&初音ミク"), four);
+        assert_eq!(split("25時、ナイトコードで。feat.朝比奈まふゆ&暁山瑞希&初音ミク"), four);
+        assert_eq!(split("25時、ナイトコードで。 ｆｅａｔ． 朝比奈まふゆ＆暁山瑞希＆初音ミク"), four);
+        // in brackets of every kind, with what follows the closing bracket an artist again
+        for field in [
+            "Drake (feat. Rihanna)",
+            "Drake(feat. Rihanna)",
+            "Drake [feat. Rihanna]",
+            "Drake（feat. Rihanna）",
+            "Drake ［ft. Rihanna］",
+            "Drake【feat. Rihanna】",
+            "Drake (Feat.Rihanna)",
+            "Drake (featuring Rihanna)",
+            "Drake ( feat. Rihanna )",
+        ] {
+            assert_eq!(split(field), ["Drake", "Rihanna"], "{field:?}");
+        }
+        assert_eq!(split("Drake (feat. Rihanna & Future)"), ["Drake", "Rihanna", "Future"]);
+        assert_eq!(split("Drake (feat. Rihanna) & Future"), ["Drake", "Rihanna", "Future"]);
+        assert_eq!(split("Drake (feat. Lil (Junior) Baby)"), ["Drake", "Lil (Junior) Baby"], "brackets inside it");
+        assert_eq!(split("Drake feat Rihanna"), ["Drake", "Rihanna"]);
+        assert_eq!(split("Drake ft Rihanna"), ["Drake", "Rihanna"]);
+        // words that only hold the letters stay whole
+        for field in ["Daft Punk", "Defeat. Now", "Feather Ft", "Swift Feathers", "Feat. Someone"] {
+            assert_eq!(split(field), [field], "{field:?}");
+        }
+        // a bare "&": between ASCII letters part of a name, between others a separator where
+        // a name is known (always among featured artists), as " & " and "＆"
+        assert_eq!(split("R&B Allstars"), ["R&B Allstars"]);
+        assert_eq!(split("Drake feat. AT&T Choir"), ["Drake", "AT&T Choir"]);
+        assert_eq!(split("初音ミク&鏡音リン"), ["初音ミク", "鏡音リン"]);
+        assert_eq!(split("ゆず&いきものがかり"), ["ゆず&いきものがかり"], "no name known: one artist, as with \"＆\"");
+        assert_eq!(split("Drake feat. ゆず&いきものがかり"), ["Drake", "ゆず", "いきものがかり"]);
+        // a name that is one artist of the library stays whole among featured artists
+        let lib = artist_songs(&["ゆず&いきものがかり", "Drake"]);
+        assert_eq!(split_artists_with("Drake feat. ゆず&いきものがかり", &known_artists(&lib), &builtin), ["Drake", "ゆず&いきものがかり"]);
+        // renaming one of them changes only that one, the field written as before
+        let known = known_artists(&artist_songs(&["初音ミク"]));
+        let from = ["初音ミク".to_string()];
+        assert_eq!(
+            renamed_artists("25時、ナイトコードで。 feat. 朝比奈まふゆ&暁山瑞希&初音ミク", &from, "Hatsune Miku", &known),
+            "25時、ナイトコードで。 feat. 朝比奈まふゆ&暁山瑞希&Hatsune Miku"
+        );
+        assert_eq!(renamed_artists("Drake（feat. 初音ミク）", &from, "Miku", &known), "Drake（feat. Miku）");
+        // the Artists page has a page for each
+        let lib = artist_songs(&["25時、ナイトコードで。 feat. 朝比奈まふゆ&暁山瑞希&初音ミク", "Drake (feat. Rihanna)"]);
+        let names: Vec<String> = artists(&lib).into_iter().map(|g| g.name).collect();
+        assert_eq!(names, ["25時、ナイトコードで。", "Drake", "Rihanna", "初音ミク", "暁山瑞希", "朝比奈まふゆ"]);
     }
 
     /// 2.6 (1d): the cases of the spec and the to-do entry, in a library that knows no genre

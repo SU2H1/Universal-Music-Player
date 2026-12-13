@@ -179,6 +179,8 @@ mod updates28;
 mod songmap29;
 #[cfg(test)]
 mod fixes230;
+#[cfg(test)]
+mod fixes231;
 mod upnext;
 mod vstwin;
 mod web;

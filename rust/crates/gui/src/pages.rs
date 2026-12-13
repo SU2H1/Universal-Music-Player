@@ -2493,17 +2493,26 @@ impl Player {
         // line's centre lands at `mid`
         let shift = vec2(0.0, h / 2.0 - mid);
         // 2.6 (1ai): a new song's lyrics start at the top (egui would keep the last song's
-        // offset, the scroll area's id being the same); scrolling within a song is kept
-        let song_id = egui::Id::unique("np-lyrics-song");
-        let new_song = ui.ctx().data(|d| d.get_temp::<String>(song_id)).as_deref() != Some(path);
-        let mut area = egui::ScrollArea::vertical().id_salt("lyrics").auto_shrink([false, false]);
-        if new_song {
-            ui.ctx().data_mut(|d| d.insert_temp(song_id, path.to_string()));
-            area = area.vertical_scroll_offset(0.0);
+        // offset, the scroll area's id being the same); scrolling within a song is kept.
+        // 2.31 (1bu, the user's report of 2026-12-13: the lyrics stayed where the last song's
+        // were): each view (Now Playing's, the full-screen player's) keeps which play it showed
+        // last, so one that was not drawn while the song changed starts at the top too (one
+        // mark for both had the other keep its offset), a song played again (Repeat One, played
+        // again from a list) is a new play, and the scroll area's whole state is reset, since
+        // a scroll still moving towards the last song's line (the 0.35 s glide of a new line,
+        // or a flick still coasting) carried on past an offset set to 0
+        let area_id = ui.make_persistent_id(egui::IdSalt::new("lyrics"));
+        let play = (path.to_string(), self.now.as_ref().filter(|n| n.path == path).map(|n| n.token));
+        let play_id = area_id.with("np-lyrics-play");
+        let new_play = ui.ctx().data(|d| d.get_temp::<(String, Option<u64>)>(play_id)).as_ref() != Some(&play);
+        if new_play {
+            ui.ctx().data_mut(|d| d.insert_temp(play_id, play));
+            egui::scroll_area::State::default().store(ui.ctx(), area_id);
             self.lyrics_away = false;
             self.lyrics_check = false;
             self.lyrics_line = None;
         }
+        let area = egui::ScrollArea::vertical().id_salt("lyrics").auto_shrink([false, false]);
         area.show(ui, |ui| {
             // Lyrics only: each line centred on the page
             ui.with_layout(Layout::top_down(halign), |ui| {
@@ -2511,8 +2520,11 @@ impl Player {
                 match &lyrics {
                     ShownLyrics::Synced(lines) => {
                         let cur = lines.iter().rposition(|(ms, _)| *ms <= pos_ms);
-                        cur_line = cur;
                         let seen = cur.unwrap_or(0); // before the first line: the first one
+                        // 2.31 (1bu): the line followed is the first one before the song reaches
+                        // it, so a jump back to the start (Previous, a seek to 0, or the last
+                        // song's position read for a frame after a change) scrolls up again
+                        cur_line = Some(seen);
                         for (i, (ms, text)) in lines.iter().enumerate() {
                             let is_cur = Some(i) == cur;
                             let color = if is_cur { pal.text } else { pal.secondary.gamma_multiply(0.75) };
@@ -2531,7 +2543,7 @@ impl Player {
                                     ui.scroll_to_rect_animation(resp.rect.translate(shift), Some(Align::Center), egui::style::ScrollAnimation::none());
                                 }
                             }
-                            if is_cur && !back && !self.lyrics_away && self.lyrics_line != Some(i) {
+                            if i == seen && !back && !self.lyrics_away && self.lyrics_line != Some(i) {
                                 ui.scroll_to_rect_animation(resp.rect.translate(shift), Some(Align::Center), egui::style::ScrollAnimation::duration(0.35));
                             }
                         }

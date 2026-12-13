@@ -623,6 +623,9 @@ pub enum SleepTimer {
 /// 2.30 (item 30): the sleep timer's choices, in minutes.
 pub const SLEEP_MINUTES: [u64; 6] = [15, 30, 45, 60, 90, 120];
 
+/// 2.31 (issue #13 item 32): how far ↑ or ↓ moves the volume slider (of 0 to 1).
+pub const VOLUME_STEP: f64 = 0.05;
+
 /// Now Playing's right half (2.1): the switch Lyrics | Up Next | Details.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum NpTab {
@@ -946,6 +949,9 @@ pub struct Player {
     pub lyrics_back: bool,
     /// the user scrolled the lyrics: whether the current line is in view is checked again
     pub lyrics_check: bool,
+    /// 2.31 (issue #13 item 32): the arrow keys are the player's this frame (no text field,
+    /// menu or Quality Check has them), unless something drawn uses them first
+    arrows_free: bool,
     pub np_hits: NpHits,
     /// 2.6 (1y): the sidebar's lyrics row as drawn last: its text and its × (tests click them)
     pub lyrics_row_hits: Option<(Rect, Option<Rect>)>,
@@ -1333,6 +1339,7 @@ impl Player {
             lyrics_away: false,
             lyrics_back: false,
             lyrics_check: false,
+            arrows_free: false,
             np_hits: NpHits::default(),
             lyrics_row_hits: None,
             job_hits: Default::default(),
@@ -3765,6 +3772,7 @@ impl Player {
         }
         self.page_search.frame_end(); // 2.6 (1ac): Ctrl/Cmd+F for a page that drew no box is dropped
         self.windows(&ctx, &pal);
+        self.arrow_keys(&ctx); // 2.31 (issue #13 item 32)
         self.pointer_tick(&ctx); // 2.6 (1w): last, after everything that sets a cursor
         self.ask_for_frames(&ctx);
     }
@@ -3837,6 +3845,11 @@ impl Player {
         } else if forward {
             self.go_forward();
         }
+        // 2.31 (item 32): ← → ↑ ↓ are read once the page and the windows have drawn (`arrow_keys()`);
+        // a widget given the keyboard with Tab moves it on with them (egui), and a slider steps
+        let tabbed = ctx.memory(|m| m.focused().is_some());
+        self.arrows_free =
+            !typing && !tabbed && !self.page_search.popup_open && (self.page != Page::Quality || self.full_screen.is_some());
         if self.page == Page::Quality || typing {
             return;
         }
@@ -3864,6 +3877,51 @@ impl Player {
         if cmd_f && !self.focus_page_search() {
             // 2.6 (1ac): the page's own search box, else (a page without one) the sidebar's
             ctx.memory_mut(|m| m.request_focus(egui::Id::new("player-search")));
+        }
+    }
+
+    /// 2.31 (issue #13 item 32, the user's ask of 2026-12-12): ← and → (without Ctrl, Cmd, Alt
+    /// or Shift) play the previous or the next song, ↑ and ↓ turn the volume up or down a step
+    /// (held down, they go on), in every layout and in full screen.  They are left alone while
+    /// a text field, a menu or the Quality Check page has the keys (`keys()`), and when
+    /// something drawn this frame took them (the jacket under the pointer turns with ← and →,
+    /// a list of a window chooses with ↑ and ↓): read last, only what is left is the player's.
+    fn arrow_keys(&mut self, ctx: &egui::Context) {
+        if !std::mem::take(&mut self.arrows_free) {
+            return;
+        }
+        let [left, right, up, down] = ctx.input_mut(|i| {
+            let mut n = [0usize; 4];
+            i.events.retain(|e| {
+                let egui::Event::Key { key, pressed: true, modifiers, repeat, .. } = e else { return true };
+                let k = match key {
+                    egui::Key::ArrowLeft => 0,
+                    egui::Key::ArrowRight => 1,
+                    egui::Key::ArrowUp => 2,
+                    egui::Key::ArrowDown => 3,
+                    _ => return true,
+                };
+                if !modifiers.is_none() {
+                    return true;
+                }
+                // a held ← or → skips one song, not one per repeat
+                if !(k < 2 && *repeat) {
+                    n[k] += 1;
+                }
+                false
+            });
+            n
+        });
+        if self.now.is_some() {
+            if right > 0 {
+                self.next();
+            } else if left > 0 {
+                self.previous();
+            }
+        }
+        let steps = up as f64 - down as f64;
+        if steps != 0.0 {
+            self.set_volume(self.state.volume + steps * VOLUME_STEP);
         }
     }
 
