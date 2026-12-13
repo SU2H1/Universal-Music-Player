@@ -562,7 +562,11 @@ pub fn setting_row(
                             remove = Some(i);
                         }
                         ui.scope(|ui| {
-                            ui.set_max_width(460.0);
+                            // at most 460 wide, and no wider than the page shows (a phone, a
+                            // narrow window), as the never-split names below; a long path
+                            // ran past a phone's screen (issue #13 item 9)
+                            let shown = ui.clip_rect().right() - ui.cursor().left() - 12.0;
+                            ui.set_max_width(shown.clamp(80.0, 460.0));
                             ui.add(egui::Label::new(folder.as_str()).truncate()).on_hover_text(folder.as_str());
                         });
                     });
