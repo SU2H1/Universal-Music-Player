@@ -55,6 +55,16 @@ pub fn safe_area_insets(ctx: &egui::Context, raw: &egui::RawInput) -> Option<egu
     }))
 }
 
+/// egui lets a finger drag a scrolled list only once it has seen a touch screen, which it learns
+/// from the first touch, so that first swipe did nothing (the user's report of 2026-12-11). A
+/// phone has one from the start: the first frame tells egui so with a touch that is already over.
+pub fn touch_screen_known(raw: &mut egui::RawInput) {
+    static TOLD: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+    if !TOLD.swap(true, std::sync::atomic::Ordering::Relaxed) {
+        raw.events.push(crate::phone::touch_screen_event());
+    }
+}
+
 /// Starts the player in the activity's window.
 pub fn main(app: AndroidApp) {
     let _ = APP.set(app.clone());

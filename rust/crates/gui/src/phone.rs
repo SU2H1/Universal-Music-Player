@@ -61,6 +61,48 @@ impl Phone {
     }
 }
 
+/// Which way a finger swiped.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Swipe {
+    Left,
+    Right,
+    Up,
+    Down,
+}
+
+/// How far a finger must travel for a swipe, in points, mostly in one direction.
+pub const SWIPE: f32 = 60.0;
+
+/// The swipe that ended on `resp` (a widget that senses drags) in this frame: its way, once the
+/// finger is lifted after moving at least `SWIPE` points, at least 1.5 times as far that way as
+/// across it. egui forgets the drag's start when the finger is lifted, so the distance is kept
+/// while it moves.
+pub fn swipe_of(ui: &Ui, resp: &egui::Response) -> Option<Swipe> {
+    let id = resp.id.with("swipe");
+    if let Some(d) = resp.total_drag_delta() {
+        ui.data_mut(|m| m.insert_temp(id, d));
+    }
+    if !resp.drag_stopped() {
+        return None;
+    }
+    let d: egui::Vec2 = ui.data_mut(|m| m.remove_temp(id))?;
+    let (ax, ay) = (d.x.abs(), d.y.abs());
+    if ax >= SWIPE && ax >= 1.5 * ay {
+        Some(if d.x < 0.0 { Swipe::Left } else { Swipe::Right })
+    } else if ay >= SWIPE && ay >= 1.5 * ax {
+        Some(if d.y < 0.0 { Swipe::Up } else { Swipe::Down })
+    } else {
+        None
+    }
+}
+
+/// A touch that is already over, from a device that is never used: egui lets a finger drag a
+/// scrolled list only once it has seen a touch screen, so Android gives it this in the first
+/// frame (`android::touch_screen_known()`), and so do the tests.
+pub fn touch_screen_event() -> egui::Event {
+    egui::Event::Touch { device_id: egui::TouchDeviceId(u64::MAX), id: egui::TouchId(0), phase: egui::TouchPhase::Cancel, pos: egui::Pos2::ZERO, force: None }
+}
+
 /// True when the window is narrow enough for the phone layout.
 pub fn is_phone(ctx: &egui::Context) -> bool {
     ctx.content_rect().width() < PHONE_WIDTH
@@ -277,7 +319,15 @@ impl Player {
         let next_rect = Rect::from_center_size(pos2(rect.right() - 8.0 - size / 2.0, rect.center().y), vec2(size, size));
         let play_rect = next_rect.translate(vec2(-size - 4.0, 0.0));
         let text_rect = Rect::from_min_max(pos2(cover_rect.right() + 10.0, rect.top()), pos2(play_rect.left() - 6.0, rect.bottom()));
-        let open = ui.interact(Rect::from_min_max(rect.min, text_rect.max), ui.id().with("phone-mini"), Sense::click());
+        // a tap opens the full-screen player, and so does a swipe up; a swipe left or right plays
+        // the next or the previous song (the user's report of 2026-12-11: swiping did nothing)
+        let open = ui.interact(Rect::from_min_max(rect.min, text_rect.max), ui.id().with("phone-mini"), Sense::click_and_drag());
+        match swipe_of(ui, &open) {
+            Some(Swipe::Left) => self.next(),
+            Some(Swipe::Right) => self.previous(),
+            Some(Swipe::Up) => self.toggle_full_screen(),
+            _ => {}
+        }
         self.phone.hits.push(("mini", open.rect));
         let title = crate::pages::elided(ui, &track.display_title(), look::title(15.0), pal.text, text_rect.width());
         let artist = crate::pages::elided(ui, &track.display_artist(), look::text(13.0), pal.secondary, text_rect.width());

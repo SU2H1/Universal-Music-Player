@@ -1,0 +1,184 @@
+//! Issue #13 item 9: touch on the phone layout (the user's report of 2026-12-11: "Swiping the app
+//! left, right, up or down does nothing"; "while scrolling up or down, albums are taken as moved"),
+//! with fingers sent as egui-winit sends them on Android (Touch events plus the pointer events it
+//! makes from the first finger):
+//!
+//! * the very first swipe scrolls a list (egui is told of the touch screen in the first frame, as
+//!   `android::touch_screen_known()` does), and a swipe is no tap;
+//! * a swipe that starts on an album card scrolls Albums, and moves no album onto another;
+//! * the small player: a swipe left plays the next song, right the previous one, up opens the
+//!   full-screen player; on its cover, left and right do the same and a swipe down leaves it.
+
+use egui::{pos2, vec2, Event, PointerButton, Pos2, Rect, TouchDeviceId, TouchId, TouchPhase};
+use realhires::settings::Settings;
+use realhires::{i18n, musiclib, playerstate};
+use std::process::Command;
+use std::time::{Duration, Instant};
+
+use crate::player::{Page, Player};
+
+const W: f32 = 412.0;
+const H: f32 = 915.0;
+
+fn song(dir: &std::path::Path, n: usize, album: &str, title: &str) -> String {
+    std::fs::create_dir_all(dir).unwrap();
+    let out = dir.join(format!("{n:02}.flac")).to_string_lossy().into_owned();
+    let src = format!("sine=frequency={}:sample_rate=8000:duration=30", 300 + 20 * n);
+    let meta = [format!("title={title}"), "artist=Band".to_string(), format!("album={album}"), format!("track={}", n % 2 + 1)];
+    let mut args: Vec<&str> = vec!["-v", "error", "-y", "-f", "lavfi", "-i", &src];
+    for m in &meta {
+        args.extend(["-metadata", m.as_str()]);
+    }
+    args.push(&out);
+    assert!(Command::new(realhires::probe::tool("ffmpeg")).args(&args).status().unwrap().success());
+    realhires::paths::abspath(&out)
+}
+
+fn isolate(tmp: &std::path::Path) {
+    let _ = std::fs::remove_dir_all(tmp);
+    std::env::set_var("REALHIRES_NO_ANIMATION", "1");
+    std::env::set_var("REALHIRES_RESULTS", tmp.join("results.sqlite"));
+    std::env::set_var("REALHIRES_SETTINGS", tmp.join("settings.json"));
+    std::env::set_var(musiclib::LIBRARY_ENV, tmp.join("library.sqlite"));
+    std::env::set_var(playerstate::PLAYER_ENV, tmp.join("player.json"));
+    std::env::set_var(crate::audio::BACKEND_ENV, "null");
+    std::env::set_var(realhires::themes::THEMES_ENV, tmp.join("themes.json"));
+    std::env::set_var(realhires::smarttabs::TABS_ENV, tmp.join("tabs"));
+    std::env::set_var(realhires::covers::COVERS_ENV, tmp.join("covers"));
+    std::env::set_var(realhires::trash::TRASH_ENV, tmp.join("trash"));
+    std::env::set_var(realhires::recap::RECAPS_ENV, tmp.join("recaps.json"));
+    std::env::set_var(realhires::applog::LOGS_ENV, tmp.join("logs"));
+}
+
+type Texts = Vec<(String, Rect)>;
+
+fn run(ctx: &egui::Context, p: &mut Player, events: Vec<Event>) -> Texts {
+    fn walk(shape: &egui::Shape, out: &mut Texts) {
+        match shape {
+            egui::Shape::Text(t) => out.push((t.galley.text().to_string(), t.visual_bounding_rect())),
+            egui::Shape::Vec(v) => v.iter().for_each(|s| walk(s, out)),
+            _ => {}
+        }
+    }
+    let raw = egui::RawInput { screen_rect: Some(Rect::from_min_size(pos2(0.0, 0.0), vec2(W, H))), events, ..Default::default() };
+    let out = ctx.run_ui(raw, |ui| p.ui(ui));
+    let mut v = vec![];
+    out.shapes.iter().for_each(|s| walk(&s.shape, &mut v));
+    out.drop_without_applying_deltas();
+    v
+}
+
+fn settle(ctx: &egui::Context, p: &mut Player) -> Texts {
+    for _ in 0..4 {
+        run(ctx, p, vec![]);
+    }
+    run(ctx, p, vec![])
+}
+
+fn run_until(ctx: &egui::Context, p: &mut Player, what: &str, done: impl Fn(&Player) -> bool) {
+    let t0 = Instant::now();
+    while !done(p) {
+        assert!(t0.elapsed() < Duration::from_secs(120), "timed out waiting for {what}");
+        run(ctx, p, vec![]);
+        std::thread::sleep(Duration::from_millis(15));
+    }
+}
+
+fn touch(phase: TouchPhase, pos: Pos2) -> Event {
+    Event::Touch { device_id: TouchDeviceId(1), id: TouchId(0), phase, pos, force: None }
+}
+
+/// A finger put down at `from`, moved to `to` in `steps` frames 16 ms apart, then lifted, as
+/// egui-winit reports it on Android.
+fn swipe(ctx: &egui::Context, p: &mut Player, from: Pos2, to: Pos2, steps: usize) {
+    let press = |pressed| Event::PointerButton { pos: from, button: PointerButton::Primary, pressed, modifiers: Default::default() };
+    run(ctx, p, vec![touch(TouchPhase::Start, from), Event::PointerMoved(from), press(true)]);
+    for i in 1..=steps {
+        std::thread::sleep(Duration::from_millis(16));
+        let at = from + (to - from) * (i as f32 / steps as f32);
+        run(ctx, p, vec![touch(TouchPhase::Move, at), Event::PointerMoved(at)]);
+    }
+    let up = Event::PointerButton { pos: to, button: PointerButton::Primary, pressed: false, modifiers: Default::default() };
+    run(ctx, p, vec![touch(TouchPhase::End, to), up, Event::PointerGone]);
+    settle(ctx, p);
+}
+
+fn top_of(t: &Texts, s: &str) -> Option<f32> {
+    text_rect(t, s).map(|r| r.top())
+}
+
+fn text_rect(t: &Texts, s: &str) -> Option<Rect> {
+    t.iter().find(|(x, _)| x == s).map(|(_, r)| *r)
+}
+
+#[test]
+fn touch_scrolls_the_phone_pages_9() {
+    let _env = crate::TEST_ENV.lock().unwrap_or_else(|e| e.into_inner());
+    i18n::set_thread_language("English");
+    let tmp = std::env::temp_dir().join(format!("rhr-phonetouch9-{}", std::process::id()));
+    isolate(&tmp);
+    let music = tmp.join("music");
+    let n = 24;
+    for i in 0..n {
+        song(&music.join(format!("a{:02}", i / 2)), i, &format!("Album {:02}", i / 2), &format!("Song {i:02}"));
+    }
+    let mut cfg = Settings::default();
+    cfg.library_folders = vec![music.to_string_lossy().into_owned()];
+    cfg.analyse_moods = false;
+    cfg.monthly_mix = false;
+    realhires::settings::save(&cfg, None).unwrap();
+    let ctx = egui::Context::default();
+    let mut p = Player::new(&ctx, cfg, vec![]);
+    run_until(&ctx, &mut p, "the library index", |p| p.lib.tracks.len() == n && !p.library_updating());
+
+    // what Android does in the first frame
+    run(&ctx, &mut p, vec![crate::phone::touch_screen_event()]);
+
+    // ---- the first swipe scrolls the songs, and plays none
+    p.go(Page::AllSongs);
+    let t = settle(&ctx, &mut p);
+    let before = top_of(&t, "Song 00").expect("the first song is shown");
+    let at = pos2(W / 2.0, H / 2.0);
+    assert!(p.phone.rows.iter().any(|(_, row, _)| row.contains(at)), "the swipe starts on a song's row");
+    swipe(&ctx, &mut p, at, at - vec2(0.0, 300.0), 12);
+    let t = settle(&ctx, &mut p);
+    assert!(top_of(&t, "Song 00").is_none_or(|a| a < before - 200.0), "the songs did not scroll");
+    assert!(p.now.is_none(), "a swipe is no tap");
+
+    // ---- a swipe that starts on an album's cover scrolls Albums and merges nothing
+    p.go(Page::Albums);
+    let t = settle(&ctx, &mut p);
+    let before = top_of(&t, "Album 00").expect("the first album is shown");
+    let cover = text_rect(&t, "Album 02").expect("the third album is shown").center() - vec2(0.0, 80.0);
+    swipe(&ctx, &mut p, cover, cover - vec2(0.0, 300.0), 12);
+    let t = settle(&ctx, &mut p);
+    assert!(top_of(&t, "Album 00").is_none_or(|a| a < before - 200.0), "Albums did not scroll");
+    assert!(p.genre_drag.names.is_empty() && p.name_dialog.is_none(), "an album was taken as moved");
+    assert_eq!(p.lib.albums.len(), n / 2);
+
+    // ---- the small player
+    let songs: Vec<String> = (0..n).map(|i| p.lib.tracks.iter().find(|t| t.title == format!("Song {i:02}")).unwrap().path.clone()).collect();
+    p.play_list(songs.clone(), None, "Songs");
+    settle(&ctx, &mut p);
+    let now = |p: &Player| p.now.as_ref().map(|n| n.path.clone());
+    assert_eq!(now(&p), Some(songs[0].clone()));
+    let mini = p.phone.hit("mini").unwrap().center();
+    swipe(&ctx, &mut p, mini, mini - vec2(150.0, 0.0), 8);
+    assert_eq!(now(&p), Some(songs[1].clone()), "a swipe left plays the next song");
+    swipe(&ctx, &mut p, mini, mini + vec2(150.0, 0.0), 8);
+    assert_eq!(now(&p), Some(songs[0].clone()), "a swipe right plays the previous song");
+    assert!(p.full_screen.is_none(), "a swipe is no tap");
+    swipe(&ctx, &mut p, mini, mini - vec2(0.0, 200.0), 8);
+    assert!(p.full_screen.is_some(), "a swipe up opens the full-screen player");
+
+    // ---- its cover
+    let cover = p.full_screen.as_ref().and_then(|f| f.hits.cover).expect("the cover is shown").center();
+    swipe(&ctx, &mut p, cover, cover - vec2(200.0, 0.0), 8);
+    assert_eq!(now(&p), Some(songs[1].clone()), "a swipe left on the cover plays the next song");
+    swipe(&ctx, &mut p, cover, cover + vec2(200.0, 0.0), 8);
+    assert_eq!(now(&p), Some(songs[0].clone()), "a swipe right on the cover plays the previous song");
+    assert!(p.full_screen.is_some() && p.cover_win.is_none(), "a swipe is no tap");
+    swipe(&ctx, &mut p, cover, cover + vec2(0.0, 250.0), 8);
+    assert!(p.full_screen.is_none(), "a swipe down leaves the full-screen player");
+    let _ = std::fs::remove_dir_all(&tmp);
+}

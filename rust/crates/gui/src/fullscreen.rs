@@ -580,8 +580,19 @@ impl Player {
                     self.lib.album_of(path).map(|a| a.tracks.iter().map(|t| t.path.clone()).collect()).unwrap_or_else(|| vec![path.clone()]);
                 let tex = self.covers.get_large(&key, &paths);
                 crate::player::cover(ui.painter(), r, tex.as_ref(), &t.display_album(), 12);
-                let resp = ui.interact(r, ui.scope_id().with("fs-cover"), Sense::click());
+                // a tap shows the cover; a swipe left or right plays the next or the previous
+                // song, and a swipe down leaves the full-screen player
+                let resp = ui.interact(r, ui.scope_id().with("fs-cover"), Sense::click_and_drag());
                 hits.cover = Some(r);
+                match crate::phone::swipe_of(ui, &resp) {
+                    Some(crate::phone::Swipe::Left) => self.next(),
+                    Some(crate::phone::Swipe::Right) => self.previous(),
+                    Some(crate::phone::Swipe::Down) => {
+                        self.leave_full_screen();
+                        return;
+                    }
+                    _ => {}
+                }
                 if resp.clicked() {
                     self.open_cover_window(path);
                 }

@@ -170,6 +170,8 @@ mod layouts228; // 2.28: profile pictures, stats, the profile button, Mainstream
 mod phone; // issue #13 item 9: the phone layout
 #[cfg(test)]
 mod phonelayout9;
+#[cfg(test)]
+mod phonetouch9;
 mod nowpanel; // 2.28: the Mainstream layout's Now Playing view
 mod profilepic; // 2.28: a picture per profile, the Profile Picture window
 mod profilestats; // 2.28: each profile's stats, the profile button
@@ -232,12 +234,14 @@ impl eframe::App for GuiApp {
 
     /// issue #13 item 9: on Android, the parts of the window under the status bar, the camera
     /// and the navigation bar (`android::safe_area_insets()`), so egui's content rect leaves
-    /// them out (`Player::ui()`).
+    /// them out (`Player::ui()`), and the touch screen known from the first frame
+    /// (`android::touch_screen_known()`), so the first swipe scrolls.
     #[cfg(target_os = "android")]
     fn raw_input_hook(&mut self, ctx: &egui::Context, raw_input: &mut egui::RawInput) {
         if let Some(insets) = android::safe_area_insets(ctx, raw_input) {
             raw_input.safe_area_insets = Some(insets);
         }
+        android::touch_screen_known(raw_input);
     }
 
     fn on_exit(&mut self, _gl: Option<&eframe::glow::Context>) {

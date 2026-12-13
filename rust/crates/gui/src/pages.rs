@@ -653,7 +653,10 @@ impl Player {
         // 2.6 (1o): on the Albums page the cards are chosen, merged and dragged onto each other
         // as genres are (`renaming.rs`, `genredrag.rs`)
         let multi = crate::renaming::select_kind(&self.page) == Some("albums");
-        let (rect, resp) = ui.allocate_exact_size(vec2(size, size + 44.0), if multi { Sense::click_and_drag() } else { Sense::click() });
+        // on a phone a finger dragging a card scrolls the page (the user's report of 2026-12-11:
+        // scrolling moved albums onto others); merging is in the card's menu (press and hold)
+        let draggable = multi && !crate::phone::is_phone(ui.ctx());
+        let (rect, resp) = ui.allocate_exact_size(vec2(size, size + 44.0), if draggable { Sense::click_and_drag() } else { Sense::click() });
         if !ui.is_rect_visible(rect) {
             return;
         }
@@ -1720,7 +1723,8 @@ impl Player {
         // 2.5: a genre's card can be dragged onto another (`genredrag.rs`); 2.6 (1o): so can the
         // cards of the other pages whose cards are chosen (not where they are shown elsewhere)
         let multi = crate::renaming::select_kind(&self.page) == Some(kind);
-        let sense = if multi { Sense::click_and_drag() } else { Sense::click() };
+        // on a phone a finger dragging a card scrolls the page, as on Albums (`album_card()`)
+        let sense = if multi && !crate::phone::is_phone(ui.ctx()) { Sense::click_and_drag() } else { Sense::click() };
         let (rect, resp) = ui.allocate_exact_size(vec2(size, size + 44.0), sense);
         if !ui.is_rect_visible(rect) {
             return;
