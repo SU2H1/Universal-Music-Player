@@ -144,6 +144,44 @@ fn the_phone_layout_9() {
     assert!(shows(&t, "Nothing playing") && shows(&t, "For You") && shows(&t, "More"), "{:?}", t);
     assert!(hit(&p, "more").y > H - 70.0 && hit(&p, "mini").y > H - 140.0, "the buttons are at the foot");
 
+    // ---- the user's report of 2026-12-11: the status bar and the camera cut into the top.
+    // Android's content rect becomes egui's safe area (`GuiApp::raw_input_hook()`), and the app
+    // keeps inside it
+    let (top, bottom) = (48.0, 24.0);
+    let safe = |ctx: &egui::Context, p: &mut Player, m: egui::epaint::MarginF32| {
+        let raw = egui::RawInput {
+            screen_rect: Some(Rect::from_min_size(pos2(0.0, 0.0), vec2(W, H))),
+            safe_area_insets: Some(egui::SafeAreaInsets(m)),
+            ..Default::default()
+        };
+        let out = ctx.run_ui(raw, |ui| p.ui(ui));
+        // what is seen of each text: its rect within its clip rect
+        fn walk(shape: &egui::Shape, clip: Rect, out: &mut Texts) {
+            match shape {
+                egui::Shape::Text(t) => out.push((t.galley.text().to_string(), t.visual_bounding_rect().intersect(clip))),
+                egui::Shape::Vec(v) => v.iter().for_each(|s| walk(s, clip, out)),
+                _ => {}
+            }
+        }
+        let mut seen = vec![];
+        out.shapes.iter().for_each(|s| walk(&s.shape, s.clip_rect, &mut seen));
+        out.drop_without_applying_deltas();
+        seen.retain(|(s, r)| !s.trim().is_empty() && r.is_positive());
+        seen
+    };
+    safe(&ctx, &mut p, egui::epaint::MarginF32 { top, bottom, left: 0.0, right: 0.0 });
+    settle(&ctx, &mut p);
+    let t = safe(&ctx, &mut p, egui::epaint::MarginF32 { top, bottom, left: 0.0, right: 0.0 });
+    assert!(shows(&t, "For You"), "{t:?}");
+    let outside: Vec<&(String, Rect)> = t.iter().filter(|(_, r)| r.top() < top - 0.5 || r.bottom() > H - bottom + 0.5).collect();
+    assert!(outside.is_empty(), "drawn under the status bar or the navigation bar: {outside:?}");
+    for key in ["back", "search", "more", "mini"] {
+        let r = p.phone.hit(key).unwrap();
+        assert!(r.top() >= top - 0.5 && r.bottom() <= H - bottom + 0.5, "{key} at {r:?}");
+    }
+    safe(&ctx, &mut p, egui::epaint::MarginF32::ZERO);
+    settle(&ctx, &mut p);
+
     // ---- Library, and what it draws fits the phone
     let at = hit(&p, "library");
     tap(&ctx, &mut p, at);

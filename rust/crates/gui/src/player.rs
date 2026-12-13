@@ -3598,6 +3598,21 @@ impl Player {
     // ----------------------------------------------------------------- UI ---
 
     pub fn ui(&mut self, ui: &mut Ui) {
+        // issue #13 item 9 (the user's report of 2026-12-11: the top clipped by the camera): on
+        // a phone the status bar, the camera and the navigation bar lie over the window's edges;
+        // egui's content rect leaves them out (`RawInput::safe_area_insets`, filled from
+        // Android's content rect by `GuiApp::raw_input_hook()`), so the app is laid out in it,
+        // windows included (egui keeps them in it), over the page's colour
+        let safe = ui.ctx().content_rect();
+        if safe != ui.max_rect() && safe.is_positive() && ui.max_rect().contains_rect(safe) {
+            ui.painter().rect_filled(ui.max_rect(), 0.0, look::current(ui.ctx()).bg);
+            ui.scope_builder(egui::UiBuilder::new().max_rect(safe).id_salt("safe-area"), |ui| self.ui_in_safe_area(ui));
+        } else {
+            self.ui_in_safe_area(ui);
+        }
+    }
+
+    fn ui_in_safe_area(&mut self, ui: &mut Ui) {
         let ctx = ui.ctx().clone();
         let dropped: Vec<std::path::PathBuf> = ctx.input(|i| {
             i.raw.dropped_files.iter().map(|f| f.path().to_path_buf()).filter(|p| crate::app::is_theme_file(p)).collect()

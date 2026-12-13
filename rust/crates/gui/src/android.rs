@@ -30,8 +30,34 @@ fn set_folders(app: &AndroidApp) {
     }
 }
 
+/// The activity, for its content rect (`safe_area_insets()`).
+static APP: std::sync::OnceLock<AndroidApp> = std::sync::OnceLock::new();
+
+/// The parts of the window (in points) that the status bar, the camera's cutout and the
+/// navigation bar lie over: what is outside the activity's content rect (NativeActivity draws
+/// over the whole window, and Android tells it where content is seen in
+/// `onContentRectChanged`; with `adjustResize` the keyboard is left out too). None before
+/// Android has told it.
+pub fn safe_area_insets(ctx: &egui::Context, raw: &egui::RawInput) -> Option<egui::SafeAreaInsets> {
+    let rect = APP.get()?.content_rect();
+    let screen = raw.screen_rect?;
+    let ppp = raw.viewport().native_pixels_per_point.map(|n| n * ctx.zoom_factor()).unwrap_or_else(|| ctx.pixels_per_point());
+    let (w, h) = (screen.width() * ppp, screen.height() * ppp);
+    if rect.right <= rect.left || rect.bottom <= rect.top || w <= 0.0 || h <= 0.0 {
+        return None;
+    }
+    let inset = |px: f32| (px.max(0.0) / ppp).round();
+    Some(egui::SafeAreaInsets(egui::epaint::MarginF32 {
+        left: inset(rect.left as f32),
+        top: inset(rect.top as f32),
+        right: inset(w - rect.right as f32),
+        bottom: inset(h - rect.bottom as f32),
+    }))
+}
+
 /// Starts the player in the activity's window.
 pub fn main(app: AndroidApp) {
+    let _ = APP.set(app.clone());
     set_folders(&app);
     let first_start = !realhires::settings::default_path().exists();
     let mut cfg = realhires::settings::load(None);

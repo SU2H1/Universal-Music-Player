@@ -230,6 +230,16 @@ impl eframe::App for GuiApp {
         }
     }
 
+    /// issue #13 item 9: on Android, the parts of the window under the status bar, the camera
+    /// and the navigation bar (`android::safe_area_insets()`), so egui's content rect leaves
+    /// them out (`Player::ui()`).
+    #[cfg(target_os = "android")]
+    fn raw_input_hook(&mut self, ctx: &egui::Context, raw_input: &mut egui::RawInput) {
+        if let Some(insets) = android::safe_area_insets(ctx, raw_input) {
+            raw_input.safe_area_insets = Some(insets);
+        }
+    }
+
     fn on_exit(&mut self, _gl: Option<&eframe::glow::Context>) {
         if let Some(p) = self.0.as_mut() {
             p.on_exit();
