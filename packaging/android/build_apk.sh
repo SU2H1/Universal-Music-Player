@@ -2,8 +2,9 @@
 # Builds the Android version (issue #13 item 9) as an APK, without Gradle:
 #   1. the app's code for aarch64-linux-android (rust/crates/android, a NativeActivity library),
 #   2. FFmpeg for Android (build_ffmpeg.sh, or FFMPEG_DIR when it is already built),
-#   3. the APK: aapt2 links the manifest and the icon, the libraries go into lib/arm64-v8a,
-#      then zipalign and apksigner.
+#   3. the APK: javac and d8 compile the activity (java/, UmpActivity: NativeActivity plus the
+#      view the keyboard types into) into classes.dex, aapt2 links the manifest and the icon, the
+#      libraries go into lib/arm64-v8a, then zipalign and apksigner.
 #
 #   ASSET=UniversalMusicPlayer-android-arm64 bash packaging/android/build_apk.sh
 #
@@ -63,7 +64,14 @@ cp "$FFMPEG_DIR/ffmpeg" "$STAGE/apk/lib/arm64-v8a/libffmpeg.so"
 cp "$FFMPEG_DIR/ffprobe" "$STAGE/apk/lib/arm64-v8a/libffprobe.so"
 chmod 755 "$STAGE"/apk/lib/arm64-v8a/*.so
 cp "$FFMPEG_DIR/FFMPEG-NOTICE.txt" LICENSE "$STAGE/apk/assets/"
-(cd "$STAGE/apk" && zip -q -r ../base.apk lib assets)
+# the activity: Java 8 class files (what d8 reads for every minSdk), then classes.dex
+mapfile -t JAVA_SRC < <(find packaging/android/java -name '*.java' | sort)
+javac --release 8 -Xlint:-options -classpath "$PLATFORM/android.jar" -d "$STAGE/classes" "${JAVA_SRC[@]}"
+mkdir -p "$STAGE/dex"
+mapfile -t CLASSES < <(find "$STAGE/classes" -name '*.class' | sort)
+"$BT/d8" --release --min-api "$API" --lib "$PLATFORM/android.jar" --output "$STAGE/dex" "${CLASSES[@]}"
+cp "$STAGE/dex/classes.dex" "$STAGE/apk/"
+(cd "$STAGE/apk" && zip -q -r ../base.apk classes.dex lib assets)
 "$BT/zipalign" -P 16 -f 4 "$STAGE/base.apk" "$STAGE/aligned.apk"
 
 KS="$STAGE/sign.keystore"
@@ -84,5 +92,5 @@ APK="out/${ASSET/UniversalMusicPlayer/UniversalMusicPlayer-$VERSION}.apk"
 rm -f "$KS"
 "$BT/apksigner" verify --print-certs "$APK"
 "$BT/aapt2" dump badging "$APK" | head -5
-unzip -l "$APK" | grep -E 'lib/|assets/'
+unzip -l "$APK" | grep -E 'lib/|assets/|classes.dex'
 sha256sum "$APK"

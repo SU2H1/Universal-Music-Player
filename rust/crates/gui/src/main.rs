@@ -8,6 +8,7 @@
 
 #[cfg(target_os = "android")]
 mod android; // issue #13 item 9: the Android version's start
+mod androidime; // issue #13 item 9: the keyboard types into the app (Japanese too)
 mod androidpaths;
 #[cfg(target_os = "android")]
 mod androidstorage;
@@ -235,13 +236,17 @@ impl eframe::App for GuiApp {
     /// issue #13 item 9: on Android, the parts of the window under the status bar, the camera
     /// and the navigation bar (`android::safe_area_insets()`), so egui's content rect leaves
     /// them out (`Player::ui()`), and the touch screen known from the first frame
-    /// (`android::touch_screen_known()`), so the first swipe scrolls.
+    /// (`android::touch_screen_known()`), so the first swipe scrolls; the keyboard's typing
+    /// (`androidime`).
     #[cfg(target_os = "android")]
     fn raw_input_hook(&mut self, ctx: &egui::Context, raw_input: &mut egui::RawInput) {
         if let Some(insets) = android::safe_area_insets(ctx, raw_input) {
             raw_input.safe_area_insets = Some(insets);
         }
         android::touch_screen_known(raw_input);
+        // what the keyboard typed since the last frame, and the keyboard shown or put away
+        androidime::follow_focus(ctx, raw_input);
+        raw_input.events.extend(androidime::take_events());
     }
 
     fn on_exit(&mut self, _gl: Option<&eframe::glow::Context>) {

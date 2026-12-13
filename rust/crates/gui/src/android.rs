@@ -76,6 +76,7 @@ pub fn main(app: AndroidApp) {
     }
     realhires::i18n::set_language(&cfg.language);
     realhires::applog::start_app(Some(cfg.output_device.clone()));
+    crate::androidime::register();
     let options = eframe::NativeOptions { android_app: Some(app), ..Default::default() };
     let res = eframe::run_native(
         realhires::APP_NAME,

@@ -1,7 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- Universal Music Player for Android (issue #13 item 9). build_apk.sh fills in the version.
-     NativeActivity starts libuniversal_music_player.so (rust/crates/android) with no Java code;
-     extractNativeLibs puts libffmpeg.so and libffprobe.so where the app may run them. -->
+     UmpActivity (java/…/UmpActivity.java, a NativeActivity with a view the keyboard types into)
+     starts libuniversal_music_player.so (rust/crates/android); extractNativeLibs puts libffmpeg.so
+     and libffprobe.so where the app may run them. -->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     package="io.github.su2h1.universalmusicplayer">
 
@@ -21,13 +22,13 @@
     <application
         android:label="Universal Music Player"
         android:icon="@mipmap/ic_launcher"
-        android:hasCode="false"
+        android:hasCode="true"
         android:extractNativeLibs="true"
         android:requestLegacyExternalStorage="true"
         android:usesCleartextTraffic="true"
         android:appCategory="audio">
         <activity
-            android:name="android.app.NativeActivity"
+            android:name=".UmpActivity"
             android:exported="true"
             android:launchMode="singleTask"
             android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboard|keyboardHidden|navigation|uiMode|density|fontScale"
