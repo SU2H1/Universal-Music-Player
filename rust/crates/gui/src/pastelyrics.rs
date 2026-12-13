@@ -13,6 +13,7 @@ use realhires::{n_, tr};
 
 use crate::look::Palette;
 use crate::player::Player;
+use crate::phone::PhoneSheet;
 
 /// The window's note (translated where it is shown).
 pub const NOTE: &str = n_!(
@@ -112,6 +113,7 @@ pub fn paste_window(p: &mut Player, ctx: &egui::Context, pal: &Palette) -> bool 
         .pivot(Align2::CENTER_CENTER)
         .default_pos(screen.center())
         .max_height(screen.height() - 40.0)
+        .phone_sheet(ctx)
         .show(ctx, |ui| {
             ui.label(RichText::new(&w.heading).font(crate::look::title(18.0)).color(pal.text));
             if !w.subheading.is_empty() {

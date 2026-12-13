@@ -27,6 +27,7 @@ use realhires::tr;
 use crate::look::{self, Palette};
 use crate::pages::{elided, pill_button};
 use crate::player::Player;
+use crate::phone::PhoneSheet;
 
 pub const WINDOW_ID: &str = "player-rip";
 
@@ -667,6 +668,7 @@ impl RipWin {
             .constrain_to(screen)
             .pivot(Align2::CENTER_CENTER)
             .default_pos(screen.center())
+            .phone_sheet(ctx)
             .show(ctx, |ui| {
                 ui.add_enabled_ui(!ripping, |ui| {
                     ui.horizontal_wrapped(|ui| {

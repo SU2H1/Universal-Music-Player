@@ -113,6 +113,21 @@ fn text_at(t: &Texts, s: &str) -> Pos2 {
     t.iter().rev().find(|(x, _)| x == s).unwrap_or_else(|| panic!("{s:?} is not shown: {:?}", t.iter().map(|x| &x.0).collect::<Vec<_>>())).1.center()
 }
 
+/// The windows shown (egui's areas of the middle order, where windows live).
+fn windows(ctx: &egui::Context) -> Vec<Rect> {
+    ctx.memory(|m| {
+        let mut v: Vec<Rect> =
+            m.areas().visible_layer_ids().into_iter().filter(|l| l.order == egui::Order::Middle).filter_map(|l| m.area_rect(l.id)).collect();
+        v.sort_by(|a, b| a.top().total_cmp(&b.top()));
+        v
+    })
+}
+
+/// Texts that run past the phone's left edge.
+fn too_left(t: &Texts) -> Vec<String> {
+    t.iter().filter(|(s, r)| !s.trim().is_empty() && r.left() < -1.0).map(|(s, r)| format!("{s:?} from x {}", r.left().round())).collect()
+}
+
 /// Texts that run past the phone's right edge.
 fn too_wide(t: &Texts) -> Vec<String> {
     t.iter().filter(|(s, r)| !s.trim().is_empty() && r.right() > W + 1.0).map(|(s, r)| format!("{s:?} to x {}", r.right().round())).collect()
@@ -271,6 +286,25 @@ fn the_phone_layout_9() {
     assert!((play.center().x - W / 2.0).abs() < 1.0, "Play / Pause at {play:?}, not in the middle of {W}");
     tap(&ctx, &mut p, fs.button("up_next").unwrap().center());
     assert!(p.full_screen.as_ref().unwrap().hits.up_next_panel.is_some(), "Up Next takes the cover's place");
+    // the user's report of 2026-12-11: Playback info and the Equalizer ran off the phone's left
+    // edge, cutting their labels and values off; on a phone every window is a sheet across the
+    // screen, standing on its foot (one opened later lies over the one before)
+    assert!(windows(&ctx).is_empty(), "no window is open yet: {:?}", windows(&ctx));
+    for (b, title) in [("info", "Playback info"), ("equalizer", "Equalizer")] {
+        tap(&ctx, &mut p, fs.button(b).unwrap().center());
+        let t = settle(&ctx, &mut p);
+        assert!(shows(&t, title), "{b} opened no {title} window");
+        let shown = windows(&ctx);
+        assert!(!shown.is_empty(), "{title} is no window");
+        for r in &shown {
+            assert!(r.left() >= -0.5 && r.right() <= W + 0.5 && r.width() >= W - 1.0, "{title}: a window at {r:?} is no sheet across the {W} pt screen");
+            assert!((r.bottom() - H).abs() <= 1.0 && r.top() >= crate::phone::SHEET_TOP - 1.0, "{title}: a window at {r:?} does not stand on the screen's foot");
+        }
+        assert!(too_left(&t).is_empty() && too_wide(&t).is_empty(), "{title} runs past the phone's edges: {:?} {:?}", too_left(&t), too_wide(&t));
+    }
+    p.info = None;
+    p.eq_open = false;
+    settle(&ctx, &mut p);
     tap(&ctx, &mut p, fs.button("exit").unwrap().center());
     assert!(p.full_screen.is_none(), "⌄ leaves the full-screen player");
 

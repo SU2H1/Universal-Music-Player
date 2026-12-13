@@ -30,6 +30,7 @@ use realhires::update::{self as up, CheckError, Plan, Release};
 
 use crate::look::Palette;
 use crate::player::Player;
+use crate::phone::PhoneSheet;
 
 /// A step of Update now, from its thread.
 enum Step {
@@ -403,6 +404,7 @@ pub fn update_window(p: &mut Player, ctx: &egui::Context, pal: &Palette) -> bool
         .pivot(Align2::CENTER_CENTER)
         .default_pos(screen.center())
         .max_height(screen.height() - 40.0)
+        .phone_sheet(ctx)
         .show(ctx, |ui| {
             let width = 520.0f32.min(screen.width() - 80.0);
             ui.set_width(width);

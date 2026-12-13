@@ -15,6 +15,7 @@ use realhires::tr;
 
 use crate::look::{self, Palette};
 use crate::player::Player;
+use crate::phone::PhoneSheet;
 
 /// What the chosen folder (or file) is for.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -265,6 +266,7 @@ pub fn folder_browser_window(p: &mut Player, ctx: &egui::Context, pal: &Palette)
         .constrain_to(screen)
         .pivot(Align2::CENTER_CENTER)
         .default_pos(screen.center())
+        .phone_sheet(ctx)
         .show(ctx, |ui| {
             // the places: the phone's storage, memory cards
             ui.horizontal_wrapped(|ui| {

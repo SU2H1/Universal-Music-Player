@@ -21,6 +21,7 @@ use realhires::tagedit::{self, TagOutcome};
 use realhires::tr;
 
 use crate::look::Palette;
+use crate::phone::PhoneSheet;
 
 /// The largest picture made for the window (egui scales it to fit).
 const SHOW_MAX: u32 = 2048;
@@ -437,6 +438,7 @@ impl CoverWin {
             .min_size(vec2(row.max(560.0), 560.0))
             .pivot(Align2::CENTER_CENTER)
             .default_pos(ctx.content_rect().center())
+            .phone_sheet(ctx)
             .show(ctx, |ui| {
                 result = self.ui(ui, pal, esc, false);
             });

@@ -22,6 +22,7 @@ use realhires::tr;
 
 use crate::look::{self, Palette};
 use crate::player::Player;
+use crate::phone::PhoneSheet;
 
 /// The Profile Picture window (one at a time).
 pub struct PictureWin {
@@ -295,6 +296,7 @@ pub fn picture_window(p: &mut Player, ctx: &egui::Context, pal: &Palette) -> boo
         .constrain_to(screen)
         .pivot(Align2::CENTER_CENTER)
         .default_pos(screen.center())
+        .phone_sheet(ctx)
         .show(ctx, |ui| {
             egui::ScrollArea::vertical().max_height(screen.height() - 140.0).show(ui, |ui| {
                 ui.horizontal(|ui| {

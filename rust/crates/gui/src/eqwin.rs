@@ -10,6 +10,7 @@ use realhires::{n_, tr};
 use crate::audio::OutputInfo;
 use crate::look::{self, Palette};
 use crate::player::{NameAction, Player};
+use crate::phone::PhoneSheet;
 
 /// "44.1 kHz", "96 kHz".
 pub fn khz(rate: i64) -> String {
@@ -259,6 +260,7 @@ pub fn info_window(p: &mut Player, ctx: &egui::Context, pal: &Palette) {
         .default_width(860.0)
         .pivot(Align2::CENTER_CENTER)
         .default_pos(ctx.content_rect().center())
+        .phone_sheet(ctx)
         .show(ctx, |ui| {
             crate::infowin::header(p, ui, pal, &t);
             if !stages.is_empty() {
@@ -299,8 +301,11 @@ pub fn info_window(p: &mut Player, ctx: &egui::Context, pal: &Palette) {
                 });
                 ui.add_space(12.0);
             };
+            // issue #13 item 9: on a phone the two columns are one, under each other (the user's
+            // report of 2026-12-11: side by side they ran past the screen's edges)
+            let columns = if crate::phone::is_phone(ctx) { 1 } else { 2 };
             egui::ScrollArea::vertical().max_height(max_height).show(ui, |ui| {
-                ui.columns(2, |cols| {
+                ui.columns(columns, |cols| {
                     // 2.28: the two scores as cards at the top of the left column, so the Output
                     // section's controls keep the top of the right one
                     use crate::infowin::{score_card, Card};
@@ -325,7 +330,7 @@ pub fn info_window(p: &mut Player, ctx: &egui::Context, pal: &Palette) {
                     let order = [(tr!("Decoder"), 0), (output_title, 1), (right[1], 1), (track_title, 1)];
                     for (name, col) in order {
                         if let Some((t, rows)) = sections.iter().find(|(t, _)| *t == name) {
-                            section(&mut cols[col], t, rows);
+                            section(&mut cols[col.min(columns - 1)], t, rows);
                         }
                     }
                 });
@@ -419,6 +424,7 @@ pub fn eq_window(p: &mut Player, ctx: &egui::Context, pal: &Palette) {
         .min_height(520.0)
         .pivot(Align2::CENTER_CENTER)
         .default_pos(ctx.content_rect().center())
+        .phone_sheet(ctx)
         .show(ctx, |ui| {
             // 2.6 (1e): the song playing has an equalizer of its own
             if !own_note.is_empty() {

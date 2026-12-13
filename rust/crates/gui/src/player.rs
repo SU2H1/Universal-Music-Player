@@ -13,6 +13,7 @@ use egui::{pos2, vec2, Align, Align2, Color32, CornerRadius, Frame, Layout, Marg
 use realhires::i18n::{self, tr_name, tr_text};
 use realhires::musiclib::{self, Album, Group, Library, Track};
 use realhires::playerstate::PlayerState;
+use crate::phone::PhoneSheet;
 #[cfg(test)]
 use realhires::playerstate;
 use realhires::playqueue::{repeat_label, shuffle_label, PlayQueue, Song, REPEAT_MODES, SHUFFLE_MODES};
@@ -4883,6 +4884,7 @@ impl Player {
                 .resizable(false)
                 .pivot(Align2::CENTER_CENTER)
                 .default_pos(ctx.content_rect().center())
+                .phone_sheet(ctx)
                 .show(ctx, |ui| {
                     ui.set_max_width(420.0);
                     ui.label(if d.prompt.is_empty() { tr!("Name") } else { d.prompt.as_str() });
@@ -5041,6 +5043,7 @@ impl Player {
                 .resizable(false)
                 .pivot(Align2::CENTER_CENTER)
                 .default_pos(ctx.content_rect().center())
+                .phone_sheet(ctx)
                 .show(ctx, |ui| {
                     ui.set_max_width(380.0);
                     ui.label(text);

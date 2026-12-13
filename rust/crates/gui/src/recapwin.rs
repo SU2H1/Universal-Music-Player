@@ -18,6 +18,7 @@ use realhires::{i18n, stats, tr};
 use crate::look::{self, Palette};
 use crate::pages::elided;
 use crate::player::Player;
+use crate::phone::PhoneSheet;
 
 pub const WINDOW_ID: &str = "player-recap";
 /// The card at scale 1, in points (9:16).
@@ -148,6 +149,7 @@ impl RecapWin {
             .constrain_to(screen)
             .pivot(Align2::CENTER_CENTER)
             .default_pos(screen.center())
+            .phone_sheet(ctx)
             .show(ctx, |ui| {
                 ui.horizontal_top(|ui| {
                     let (rect, _) = ui.allocate_exact_size(card_size, Sense::hover());

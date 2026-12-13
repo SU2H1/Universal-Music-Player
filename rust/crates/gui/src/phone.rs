@@ -86,6 +86,31 @@ pub fn swipe_of(ui: &Ui, resp: &egui::Response) -> Option<Swipe> {
         return None;
     }
     let d: egui::Vec2 = ui.data_mut(|m| m.remove_temp(id))?;
+    swipe_way(d)
+}
+
+/// The swipe that ended in this frame after starting inside `rect` on this `ui`'s layer,
+/// whichever widget under the finger took the press (a tap on it is still that widget's click,
+/// and the back of the jacket still scrolls its songs): like `swipe_of()`, from the pointer
+/// itself, remembered under `salt` while the finger is down.
+pub fn swipe_over(ui: &Ui, rect: egui::Rect, salt: &str) -> Option<Swipe> {
+    let id = ui.id().with(("swipe-over", salt));
+    let (origin, at, down) = ui.input(|i| (i.pointer.press_origin(), i.pointer.latest_pos(), i.pointer.primary_down()));
+    let layer = ui.layer_id();
+    if down {
+        if let (Some(o), Some(p)) = (origin, at) {
+            if rect.contains(o) && ui.ctx().layer_id_at(o).is_none_or(|l| l == layer) {
+                ui.data_mut(|m| m.insert_temp(id, p - o));
+            }
+        }
+        return None;
+    }
+    let d: egui::Vec2 = ui.data_mut(|m| m.remove_temp(id))?;
+    swipe_way(d)
+}
+
+/// Which way a finger that travelled `d` swiped, if it was a swipe at all.
+fn swipe_way(d: egui::Vec2) -> Option<Swipe> {
     let (ax, ay) = (d.x.abs(), d.y.abs());
     if ax >= SWIPE && ax >= 1.5 * ay {
         Some(if d.x < 0.0 { Swipe::Left } else { Swipe::Right })
@@ -101,6 +126,42 @@ pub fn swipe_of(ui: &Ui, resp: &egui::Response) -> Option<Swipe> {
 /// frame (`android::touch_screen_known()`), and so do the tests.
 pub fn touch_screen_event() -> egui::Event {
     egui::Event::Touch { device_id: egui::TouchDeviceId(u64::MAX), id: egui::TouchId(0), phase: egui::TouchPhase::Cancel, pos: egui::Pos2::ZERO, force: None }
+}
+
+/// The room a sheet leaves at the top of a phone's screen, so the page behind it still shows.
+pub const SHEET_TOP: f32 = 24.0;
+
+/// The user's report of 2026-12-11: windows such as Playback info and the Equalizer ran off a
+/// phone's left edge, cutting off labels and values, and the Equalizer opened over Playback info.
+/// On a phone every window of the app is a sheet: as wide as the screen, standing on its foot,
+/// as tall as its content up to `SHEET_TOP` below the screen's top (the rest scrolls), and
+/// neither moved nor resized. Every `egui::Window` calls this just before `show()`; on a wider
+/// window nothing changes.
+pub trait PhoneSheet {
+    fn phone_sheet(self, ctx: &egui::Context) -> Self;
+}
+
+impl PhoneSheet for egui::Window<'_> {
+    fn phone_sheet(self, ctx: &egui::Context) -> Self {
+        if !is_phone(ctx) {
+            return self;
+        }
+        let area = ctx.content_rect();
+        // (egui's window sizes are its outer ones, frame and title bar included)
+        let width = area.width().max(100.0);
+        let height = (area.height() - SHEET_TOP).max(100.0);
+        // anchored (which also wins over a window's own anchor or position) to the foot
+        self.constrain_to(area)
+            .anchor(Align2::LEFT_BOTTOM, egui::Vec2::ZERO)
+            .collapsible(false)
+            .resizable(false)
+            .min_width(width)
+            .max_width(width)
+            .default_width(width)
+            .min_height(0.0)
+            .max_height(height)
+            .vscroll(true)
+    }
 }
 
 /// True when the window is narrow enough for the phone layout.

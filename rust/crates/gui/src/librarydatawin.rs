@@ -32,6 +32,7 @@ use realhires::{n_, tr};
 use crate::look::Palette;
 use crate::player::Player;
 use crate::style::count;
+use crate::phone::PhoneSheet;
 
 /// How long after a change the library folders' files are written (a burst of changes
 /// writes once).
@@ -1052,6 +1053,7 @@ pub fn library_data_window(p: &mut Player, ctx: &egui::Context, pal: &Palette) -
         .pivot(Align2::CENTER_CENTER)
         .default_pos(screen.center())
         .max_height(screen.height() - 40.0)
+        .phone_sheet(ctx)
         .show(ctx, |ui| {
             let width = 540.0f32.min(screen.width() - 80.0);
             ui.set_width(width);

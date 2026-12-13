@@ -7,7 +7,9 @@
 //!   `android::touch_screen_known()` does), and a swipe is no tap;
 //! * a swipe that starts on an album card scrolls Albums, and moves no album onto another;
 //! * the small player: a swipe left plays the next song, right the previous one, up opens the
-//!   full-screen player; on its cover, left and right do the same and a swipe down leaves it.
+//!   full-screen player; on its cover (the user's asks of 2026-12-13), left and right do the same,
+//!   a swipe up shows the lyrics, a swipe down leaves it, a tap opens the album and holding the
+//!   jacket turns it over to the album's songs (and holding it again turns it back).
 
 use egui::{pos2, vec2, Event, PointerButton, Pos2, Rect, TouchDeviceId, TouchId, TouchPhase};
 use realhires::settings::Settings;
@@ -103,6 +105,22 @@ fn swipe(ctx: &egui::Context, p: &mut Player, from: Pos2, to: Pos2, steps: usize
     settle(ctx, p);
 }
 
+/// A tap at `at`: down, and up a frame later.
+fn tap(ctx: &egui::Context, p: &mut Player, at: Pos2) {
+    swipe(ctx, p, at, at, 1);
+}
+
+/// A finger held still at `at` for a second of egui's time (a frame is 1/60 s), then lifted.
+fn hold(ctx: &egui::Context, p: &mut Player, at: Pos2) {
+    let press = |pressed| Event::PointerButton { pos: at, button: PointerButton::Primary, pressed, modifiers: Default::default() };
+    run(ctx, p, vec![touch(TouchPhase::Start, at), Event::PointerMoved(at), press(true)]);
+    for _ in 0..70 {
+        run(ctx, p, vec![]);
+    }
+    run(ctx, p, vec![touch(TouchPhase::End, at), press(false), Event::PointerGone]);
+    settle(ctx, p);
+}
+
 fn top_of(t: &Texts, s: &str) -> Option<f32> {
     text_rect(t, s).map(|r| r.top())
 }
@@ -120,7 +138,11 @@ fn touch_scrolls_the_phone_pages_9() {
     let music = tmp.join("music");
     let n = 24;
     for i in 0..n {
-        song(&music.join(format!("a{:02}", i / 2)), i, &format!("Album {:02}", i / 2), &format!("Song {i:02}"));
+        let path = song(&music.join(format!("a{:02}", i / 2)), i, &format!("Album {:02}", i / 2), &format!("Song {i:02}"));
+        if i < 2 {
+            // the first album's songs have synced lyrics, for the swipe up on the full-screen cover
+            std::fs::write(path.replace(".flac", ".lrc"), "[00:01.00]First line\n[00:05.00]Second line\n").unwrap();
+        }
     }
     let mut cfg = Settings::default();
     cfg.library_folders = vec![music.to_string_lossy().into_owned()];
@@ -177,7 +199,39 @@ fn touch_scrolls_the_phone_pages_9() {
     assert_eq!(now(&p), Some(songs[1].clone()), "a swipe left on the cover plays the next song");
     swipe(&ctx, &mut p, cover, cover + vec2(200.0, 0.0), 8);
     assert_eq!(now(&p), Some(songs[0].clone()), "a swipe right on the cover plays the previous song");
-    assert!(p.full_screen.is_some() && p.cover_win.is_none(), "a swipe is no tap");
+    assert!(p.full_screen.is_some() && p.cover_win.is_none() && !p.np_songs, "a swipe is no tap, and turns no jacket");
+    let album = p.lib.album_of(&songs[0]).unwrap().key.clone();
+
+    // holding the jacket turns it over to the album's songs, holding its back turns it back
+    hold(&ctx, &mut p, cover);
+    assert!(p.np_songs && p.jacket.shows == "songs", "holding the jacket turns it over (shows {})", p.jacket.shows);
+    assert!(p.full_screen.is_some() && p.cover_win.is_none(), "holding is no tap");
+    assert!(p.np_hits.album_songs.iter().any(|(_, s, _)| *s == songs[1]), "the back lists the album's songs");
+    swipe(&ctx, &mut p, cover, cover - vec2(200.0, 0.0), 8);
+    assert_eq!(now(&p), Some(songs[1].clone()), "a swipe left on the back plays the next song too");
+    swipe(&ctx, &mut p, cover, cover + vec2(200.0, 0.0), 8);
+    assert_eq!(now(&p), Some(songs[0].clone()));
+    swipe(&ctx, &mut p, cover, cover + vec2(0.0, 250.0), 8);
+    assert!(p.full_screen.is_some(), "up and down on the back are its songs' (it does not leave)");
+    hold(&ctx, &mut p, cover);
+    assert!(!p.np_songs && p.jacket.shows == "cover", "holding the back turns the jacket back");
+
+    // a swipe up shows the lyrics; the lyrics button hides them again
+    swipe(&ctx, &mut p, cover, cover - vec2(0.0, 250.0), 8);
+    let fs = p.full_screen.as_ref().expect("still in the full-screen player");
+    assert!(fs.lyrics && fs.hits.lyrics.is_some(), "a swipe up on the cover shows the lyrics");
+    let mic = fs.hits.buttons.iter().find(|(k, _)| *k == "lyrics").unwrap().1.center();
+    tap(&ctx, &mut p, mic);
+    assert!(p.full_screen.as_ref().is_some_and(|f| !f.lyrics && f.hits.cover.is_some()), "the cover is back");
+
+    // a tap on the jacket opens the album
+    tap(&ctx, &mut p, cover);
+    assert!(p.full_screen.is_none() && p.page == Page::Album(album), "a tap on the jacket opens its album");
+    assert!(p.cover_win.is_none());
+
+    // a swipe down leaves the full-screen player
+    p.toggle_full_screen();
+    settle(&ctx, &mut p);
     swipe(&ctx, &mut p, cover, cover + vec2(0.0, 250.0), 8);
     assert!(p.full_screen.is_none(), "a swipe down leaves the full-screen player");
     let _ = std::fs::remove_dir_all(&tmp);

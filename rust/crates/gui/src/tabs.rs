@@ -19,6 +19,7 @@ use crate::library_pages::LibraryEntry;
 use crate::look::{self, Palette};
 use crate::pages::pill;
 use crate::player::{plural, ConfirmAction, Page, Player};
+use crate::phone::PhoneSheet;
 
 /// Rules shown before the list of rules scrolls (the window fits a 768-pixel screen).
 const RULE_ROWS: f32 = 7.0;
@@ -439,6 +440,7 @@ pub fn tab_window(p: &mut Player, ctx: &egui::Context, pal: &Palette) -> bool {
         .resizable(false)
         .pivot(Align2::CENTER_CENTER)
         .default_pos(ctx.content_rect().center())
+        .phone_sheet(ctx)
         .show(ctx, |ui| {
             let field_w = text_width(ui, &fields);
             ui.horizontal(|ui| {

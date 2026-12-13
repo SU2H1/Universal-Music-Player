@@ -193,6 +193,8 @@ impl Player {
 
     /// The full-screen player, filling the window.
     pub(crate) fn full_screen_ui(&mut self, ui: &mut Ui, pal: &Palette) {
+        // (the jacket's back lists its songs here each frame, as Now Playing does)
+        self.np_hits.album_songs.clear();
         // issue #13 item 9: a phone's player, one part under the other
         if crate::phone::is_phone(ui.ctx()) {
             self.full_screen_phone_ui(ui, pal);
@@ -576,25 +578,43 @@ impl Player {
                 let side = stage.width().min(stage.height()).max(80.0);
                 let r = Rect::from_center_size(stage.center(), vec2(side, side));
                 let key = t.song().album_key();
-                let paths: Vec<String> =
-                    self.lib.album_of(path).map(|a| a.tracks.iter().map(|t| t.path.clone()).collect()).unwrap_or_else(|| vec![path.clone()]);
+                let album = self.lib.album_of(path).cloned();
+                let paths: Vec<String> = album.as_ref().map(|a| a.tracks.iter().map(|t| t.path.clone()).collect()).unwrap_or_else(|| vec![path.clone()]);
                 let tex = self.covers.get_large(&key, &paths);
-                crate::player::cover(ui.painter(), r, tex.as_ref(), &t.display_album(), 12);
-                // a tap shows the cover; a swipe left or right plays the next or the previous
-                // song, and a swipe down leaves the full-screen player
-                let resp = ui.interact(r, ui.scope_id().with("fs-cover"), Sense::click_and_drag());
                 hits.cover = Some(r);
-                match crate::phone::swipe_of(ui, &resp) {
+                // the user's asks of 2026-12-13: the cover is Now Playing's jacket (`jacket.rs`);
+                // a tap opens the album, holding it turns it over to the album's songs (and back),
+                // a swipe left or right plays the next or the previous song, a swipe up shows the
+                // lyrics and a swipe down leaves the full-screen player (on the back, up and down
+                // scroll its songs instead)
+                let swipe = crate::phone::swipe_over(ui, r, "fs-cover");
+                let back = self.np_songs && album.is_some();
+                match self.np_jacket(ui, pal, r, stage, tex.as_ref(), path, album.as_ref(), &t.display_album()) {
+                    crate::jacket::Action::OpenAlbum => {
+                        if let Some(a) = album {
+                            self.full_screen_go(Page::Album(a.key));
+                            return;
+                        }
+                    }
+                    crate::jacket::Action::OpenArtist(name) => {
+                        self.leave_full_screen();
+                        self.open_artist(&name);
+                        return;
+                    }
+                    crate::jacket::Action::Nothing => {}
+                }
+                match swipe {
                     Some(crate::phone::Swipe::Left) => self.next(),
                     Some(crate::phone::Swipe::Right) => self.previous(),
-                    Some(crate::phone::Swipe::Down) => {
+                    Some(crate::phone::Swipe::Up) if !back && has_lyrics => {
+                        lyrics_on = true;
+                        up_next_on = false;
+                    }
+                    Some(crate::phone::Swipe::Down) if !back => {
                         self.leave_full_screen();
                         return;
                     }
                     _ => {}
-                }
-                if resp.clicked() {
-                    self.open_cover_window(path);
                 }
             }
             _ => {

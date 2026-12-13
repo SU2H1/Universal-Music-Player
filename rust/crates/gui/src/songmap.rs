@@ -39,6 +39,7 @@ use crate::icons::{self, Icon};
 use crate::library_pages::LibraryEntry;
 use crate::look::{self, Palette};
 use crate::player::{NameAction, Page, Player};
+use crate::phone::PhoneSheet;
 
 /// The zoom steps of − and +; the page starts at 100 %.
 pub const ZOOMS: [f32; 6] = [0.5, 0.75, 1.0, 1.25, 1.5, 2.0];
@@ -629,6 +630,7 @@ pub fn props_window(p: &mut Player, ctx: &egui::Context, pal: &Palette) {
         .default_width(4.0 * (JACKET + 12.0) + 20.0)
         .pivot(egui::Align2::CENTER_CENTER)
         .default_pos(ctx.content_rect().center())
+        .phone_sheet(ctx)
         .show(ctx, |ui| {
             ui.set_width(4.0 * (JACKET + 12.0));
             ui.label(RichText::new(&g.name).font(look::title(20.0)).color(pal.text));

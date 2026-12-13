@@ -31,6 +31,7 @@ use crate::lyrics::{lyrics_job, LyricsWindow};
 use crate::plots::{self, SpectroTexture, State};
 use crate::style::*;
 use crate::work::{self, GraphWorker, LookupRequest, Msg, PlotCache, Post, ScanJob, Stamp};
+use crate::phone::PhoneSheet;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum View {
@@ -2192,6 +2193,7 @@ impl App {
                 .collapsible(false)
                 .resizable(false)
                 .anchor(Align2::CENTER_CENTER, Vec2::ZERO)
+                .phone_sheet(&ctx)
                 .show(&ctx, |ui| {
                     ui.set_max_width(460.0);
                     ui.label(
