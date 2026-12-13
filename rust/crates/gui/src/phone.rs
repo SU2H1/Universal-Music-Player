@@ -186,11 +186,15 @@ impl PhoneSheet for egui::Window<'_> {
 
 /// True when the window is narrow enough for the phone layout: under `PHONE_WIDTH` across, or,
 /// held sideways (the user's ask of 2026-12-13: portrait and landscape), under it from top to
-/// bottom (a desktop window is never that low: 620 points at least).
+/// bottom while under `PHONE_SIDEWAYS` across.  A desktop window is at least 980 points wide, so
+/// a low one (a small screen's, 1024 × 560) keeps the desktop layout.
 pub fn is_phone(ctx: &egui::Context) -> bool {
     let r = ctx.content_rect();
-    r.width().min(r.height()) < PHONE_WIDTH
+    r.width() < PHONE_WIDTH || (r.height() < PHONE_WIDTH && r.width() < PHONE_SIDEWAYS)
 }
+
+/// The widest a phone held sideways is (points; the largest phones are about 930 across).
+pub const PHONE_SIDEWAYS: f32 = 960.0;
 
 impl Player {
     /// The whole window in the phone layout (`Player::ui()` calls it instead of the theme's panels).
