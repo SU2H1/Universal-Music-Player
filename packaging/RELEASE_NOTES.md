@@ -2,9 +2,11 @@
 
 **Album pages with a description.** The top of an album page now stands on the colour of its cover, the line under the artist also says the album's quality (such as Hi-Res Lossless), and under the buttons is a short description of the album from its Wikipedia article: three lines, **Read more** for the rest, and a link to the article.
 
-**Artist pages with a photo.** An artist's page opens with a round photo of the artist beside the name, with **Play** and **Shuffle**, on the photo's colour, and the artist's albums below. The photo comes from Wikimedia Commons (rest the pointer on it for the photographer and the licence; a click opens its page). An artist without a photo there shows the cover of their latest album instead, which opens that album. Album Artists pages look the same.
+**Artist pages with a photo and a description.** An artist's page opens with a round photo of the artist beside the name, with **Play** and **Shuffle** and a short description of the artist from Wikipedia under them (three lines, **Read more**, a link to the article), on the photo's colour, and the artist's albums below. The photo comes from Wikimedia Commons (rest the pointer on it for the photographer and the licence; a click opens its page). An artist without a photo there shows the cover of their latest album instead, which opens that album. Album Artists pages look the same.
 
-**How it is looked up.** The app finds the album or artist on MusicBrainz and follows its links to Wikipedia and Wikimedia Commons, when a page is first shown. Only the album's or artist's name is sent, one request at a time, and what is found is kept, so each page is looked up once and works without the internet afterwards. When the app is in Japanese, the Japanese article is used where there is one. **Settings → Library → Artist photos and album information from the internet** turns it off.
+**Your own artist photo.** Right-click the artist's picture, or open the page's **…** menu, and choose **Choose Photo…** to use a JPEG or PNG of your own instead. **Use the Automatic Photo** in the same menu goes back.
+
+**How it is looked up.** The app finds the album or artist on MusicBrainz and follows its links to Wikipedia and Wikimedia Commons, when a page is first shown. Only the album's or artist's name is sent, one request at a time, and what is found is kept, so each page is looked up once and works without the internet afterwards. When the app is in Japanese, the Japanese article is used where there is one. **Settings → Library → Artist and album information from the internet** turns it off.
 
 ## Download
 

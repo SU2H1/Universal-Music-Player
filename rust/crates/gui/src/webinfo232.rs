@@ -6,10 +6,13 @@
 //!   have, and shows the album's description from Wikipedia under its buttons: three lines
 //!   with Read more, which shows the rest, and the article's link;
 //! * an artist page shows the artist's photo from Commons, round, which opens the photo's
-//!   page; an artist without one shows the cover of its latest album, which opens that album;
+//!   page, and the artist's description as the album page does; an artist without a photo
+//!   shows the cover of its latest album, which opens that album;
 //! * only the names are sent, with the app's User-Agent; what was found is kept, so a page
 //!   is looked up once (also after a restart); the setting turns it all off; in Japanese the
-//!   Japanese article is asked for first.
+//!   Japanese article is asked for first;
+//! * a photo the user chooses comes first, also with the setting off, and Use the Automatic
+//!   Photo goes back.
 
 use std::io::{Read, Write};
 use std::process::Command;
@@ -143,6 +146,13 @@ const NIGHT_DRIVE_JA: &str = "『ナイト・ドライブ』は、イギリス�
      改装したガレージで二度の冬をかけて録音され、デビュー作のギター・ポップから、シンセサイザーとドラムマシンによるゆったりとした長い曲へと移った。\
      その温かさと広がりのある音が評価され、シングル「ヘッドライツ」はバンド初のヒットとなった。四か国でトップ10に入り、多くの音楽誌が年間ベスト・アルバムに選んだ。";
 
+const BAND_EN: &str = "The Example Band is an English band formed in Leeds in 2015. Its four members met at art \
+     school and began by playing covers of old soul records in pubs, before their own songs, slow and built on \
+     synthesisers, found a following online. Their first album, Early Days, came out in 2019, and their second, \
+     Night Drive, reached the top ten in four countries.";
+const BAND_JA: &str = "ジ・イグザンプル・バンドは、2015年にリーズで結成されたイギリスのバンドである。\
+     美術学校で出会った4人が、パブで古いソウルのカバーを演奏することから始めた。";
+
 struct Fake {
     url: String,
     /// (path with its query, User-Agent)
@@ -200,26 +210,29 @@ fn fake_services() -> Fake {
                 {
                     json(r#"{"entities":{"Q101":{"id":"Q101","sitelinks":{"enwiki":{"title":"Night Drive (album)"},"jawiki":{"title":"ナイト・ドライブ"}}}}}"#.into())
                 } else if path.starts_with("/wikidata/w/api.php")
+                    && path.contains("wbgetentities")
+                    && path.contains("Q201")
+                {
+                    json(r#"{"entities":{"Q201":{"id":"Q201","sitelinks":{"enwiki":{"title":"The Example Band"},"jawiki":{"title":"ジ・イグザンプル・バンド"}}}}}"#.into())
+                } else if path.starts_with("/wikidata/w/api.php")
                     && path.contains("wbgetclaims")
                     && path.contains("Q201")
                 {
                     json(r#"{"claims":{"P18":[{"mainsnak":{"snaktype":"value","datavalue":{"value":"Example Band 2024.jpg","type":"string"}},"rank":"normal"}]}}"#.into())
-                } else if path.starts_with("/enwiki/w/api.php") {
-                    let page = realhires::json::dumps(
-                        &realhires::json::Value::Str(NIGHT_DRIVE_EN.into()),
-                        realhires::json::Style::COMPACT,
-                    );
-                    json(format!(
-                        r#"{{"query":{{"pages":[{{"pageid":1,"ns":0,"title":"Night Drive (album)","extract":{page}}}]}}}}"#
-                    ))
-                } else if path.starts_with("/jawiki/w/api.php") {
-                    let page = realhires::json::dumps(
-                        &realhires::json::Value::Str(NIGHT_DRIVE_JA.into()),
-                        realhires::json::Style::COMPACT,
-                    );
-                    json(format!(
-                        r#"{{"query":{{"pages":[{{"pageid":2,"ns":0,"title":"ナイト・ドライブ","extract":{page}}}]}}}}"#
-                    ))
+                } else if path.starts_with("/enwiki/w/api.php") || path.starts_with("/jawiki/w/api.php") {
+                    // the band's article (its English title, or its Japanese one, which starts with ジ)
+                    let band = path.contains("titles=The+Example+Band") || path.contains("titles=%E3%82%B8");
+                    let (title, text) = match (path.starts_with("/enwiki/"), band) {
+                        (true, false) => ("Night Drive (album)", NIGHT_DRIVE_EN),
+                        (true, true) => ("The Example Band", BAND_EN),
+                        (false, false) => ("ナイト・ドライブ", NIGHT_DRIVE_JA),
+                        (false, true) => ("ジ・イグザンプル・バンド", BAND_JA),
+                    };
+                    let str_of = |t: &str| {
+                        realhires::json::dumps(&realhires::json::Value::Str(t.into()), realhires::json::Style::COMPACT)
+                    };
+                    let (title, page) = (str_of(title), str_of(text));
+                    json(format!(r#"{{"query":{{"pages":[{{"pageid":1,"ns":0,"title":{title},"extract":{page}}}]}}}}"#))
                 } else if path.starts_with("/commons/w/api.php") {
                     json(format!(
                         r#"{{"query":{{"pages":[{{"ns":6,"title":"File:Example Band 2024.jpg","imageinfo":[{{"thumburl":"{base}/upload/band.png","url":"{base}/upload/band-full.png","descriptionurl":"https://commons.wikimedia.org/wiki/File:Example_Band_2024.jpg","extmetadata":{{"Artist":{{"value":"<a href=\"//commons.wikimedia.org/wiki/User:Jane\">Jane Photographer</a>"}},"LicenseShortName":{{"value":"CC BY-SA 4.0"}}}}}}]}}]}}}}"#
@@ -294,6 +307,7 @@ fn album_key(p: &Player, title: &str) -> String {
 
 #[test]
 fn album_descriptions_and_artist_photos_232() {
+    let en: &[&str] = &["en"];
     let _env = crate::TEST_ENV.lock().unwrap_or_else(|e| e.into_inner());
     i18n::set_thread_language("English");
     let tmp = std::env::temp_dir().join(format!("rhr-webinfo232-{}", std::process::id()));
@@ -351,19 +365,34 @@ fn album_descriptions_and_artist_photos_232() {
     run_until(&ctx, &mut p, "the answer about Unknown Shores", |p| p.webinfo.answers > asked);
     assert!(p.webinfo.about_rect.is_none() && p.webinfo.more_rect.is_none(), "no description");
 
-    // the artist page: the photo from Commons, round, which opens its page
+    // the artist page: the photo from Commons, round, which opens its page, and the
+    // artist's description with Read more and its link
     p.go(Page::Group("artists", "The Example Band".into()));
     run_until(&ctx, &mut p, "the photo", |p| p.webinfo.artists.values().any(Option::is_some));
     let (texts, backdrops) = settle(&ctx, &mut p, 2);
     assert!(has(&texts, "The Example Band"), "the name");
     assert_eq!(backdrops, 1, "the header stands on the photo's colour");
-    let photo = p.webinfo.artists.get(&realhires::webinfo::artist_key("The Example Band")).unwrap().as_ref().unwrap();
+    assert!(has(&texts, "The Example Band is an English band"), "the artist's description: {texts:?}");
+    let about = p.webinfo.about_rect.expect("the artist's description");
+    assert!(about.height() > 2.0 * line && about.height() < 80.0, "three lines: {about:?}");
+    assert!(has(&texts, "Read more"), "Read more");
+    let card = texts.iter().find(|(t, _)| t == "Early Days").map(|(_, r)| *r).expect("the artist's albums");
+    assert!(card.top() > about.bottom() && card.bottom() < H, "the albums below it, on the screen: {card:?}");
+    let source = p.webinfo.source_rect.expect("the article's link");
+    click(&ctx, &mut p, source.center());
+    assert!(
+        crate::web::fake::opened().iter().any(|u| u == "https://en.wikipedia.org/wiki/The_Example_Band"),
+        "{:?}",
+        crate::web::fake::opened()
+    );
+    let photo =
+        p.webinfo.artists.get(&realhires::webinfo::artist_key("The Example Band", en)).unwrap().as_ref().unwrap();
     assert_eq!(photo.entry.author, "Jane Photographer");
     assert_eq!(
         realhires::webinfo::photo_credit(&photo.entry.author, &photo.entry.licence),
         "Jane Photographer · CC BY-SA 4.0 · Wikimedia Commons"
     );
-    assert_eq!(photo.tex.size(), [realhires::webinfo::PHOTO_PX as usize; 2], "a square photo");
+    assert_eq!(photo.tex.as_ref().unwrap().size(), [realhires::webinfo::PHOTO_PX as usize; 2], "a square photo");
     let c = photo.colour.expect("its colour");
     assert!(c[0] > 150 && c[1] < 80, "the photo's red: {c:?}");
     let pic = p.webinfo.picture_rect.expect("the picture");
@@ -382,11 +411,35 @@ fn album_descriptions_and_artist_photos_232() {
     // an artist without a photo: the cover of its latest album, which opens it
     p.go(Page::Group("artists", "Lone Fiddler".into()));
     run_until(&ctx, &mut p, "the answer about Lone Fiddler", |p| {
-        p.webinfo.artists.contains_key(&realhires::webinfo::artist_key("Lone Fiddler"))
+        p.webinfo.artists.contains_key(&realhires::webinfo::artist_key("Lone Fiddler", en))
     });
     let pic = p.webinfo.picture_rect.expect("the picture");
     click(&ctx, &mut p, pic.center());
     assert_eq!(p.page, Page::Album(album_key(&p, "Unknown Shores")), "the latest album (2021)");
+
+    // a photo the user chooses: made square, kept, shown instead, and not a link
+    let chosen = tmp.join("my fiddler.png");
+    std::fs::write(&chosen, picture(200, 100, [20, 40, 220])).unwrap();
+    p.set_artist_photo("Lone Fiddler", &chosen);
+    assert!(p.message.is_none(), "{:?}", p.message);
+    let kept = realhires::webinfo::chosen_path(&tmp.join("artist-photos"), "lone fiddler");
+    assert!(kept.is_file(), "kept beside the library");
+    p.go(Page::Group("artists", "Lone Fiddler".into()));
+    let (_, backdrops) = settle(&ctx, &mut p, 2);
+    assert_eq!(backdrops, 1, "on the chosen photo's colour");
+    let (tex, colour) = p.artist_chosen("Lone Fiddler").expect("the chosen photo");
+    assert_eq!(tex.size(), [realhires::webinfo::PHOTO_PX as usize; 2]);
+    assert!(colour.is_some_and(|c| c[2] > 150 && c[0] < 80), "its blue: {colour:?}");
+    assert!(p.webinfo.menu_rect.is_some(), "the page's … menu");
+    let pic = p.webinfo.picture_rect.expect("the picture");
+    click(&ctx, &mut p, pic.center());
+    assert_eq!(p.page, Page::Group("artists", "Lone Fiddler".into()), "the chosen photo is no link");
+    // a file that is not a picture: said so, nothing changes
+    let text = tmp.join("notes.txt");
+    std::fs::write(&text, "not a picture").unwrap();
+    p.set_artist_photo("Lone Fiddler", &text);
+    assert!(p.message.take().is_some(), "said why");
+    assert!(p.artist_chosen("Lone Fiddler").is_some(), "the chosen photo stays");
 
     // only the names were sent, with the app's User-Agent; Wikipedia once per page
     let seen = fake.seen.lock().unwrap().clone();
@@ -395,7 +448,11 @@ fn album_descriptions_and_artist_photos_232() {
         assert!(agent.starts_with("UniversalMusicPlayer/"), "{agent}");
         assert!(!path.contains(&tmp_text) && !path.contains(".flac"), "no paths: {path}");
     }
-    assert_eq!(seen.iter().filter(|(x, _)| x.starts_with("/enwiki/")).count(), 1, "{seen:?}");
+    assert_eq!(
+        seen.iter().filter(|(x, _)| x.starts_with("/enwiki/")).count(),
+        2,
+        "the album's and the artist's: {seen:?}"
+    );
     assert_eq!(seen.iter().filter(|(x, _)| x == "/upload/band.png").count(), 1);
 
     // after a restart, everything comes from the store: nothing is asked again
@@ -407,6 +464,8 @@ fn album_descriptions_and_artist_photos_232() {
     run_until(&ctx, &mut p, "the kept description", |p| p.webinfo.about_rect.is_some());
     p.go(Page::Group("artists", "The Example Band".into()));
     run_until(&ctx, &mut p, "the kept photo", |p| p.webinfo.artists.values().any(Option::is_some));
+    let (texts, _) = settle(&ctx, &mut p, 2);
+    assert!(has(&texts, "The Example Band is an English band"), "the kept description");
     assert_eq!(fake.seen.lock().unwrap().len(), n, "answered from the store");
 
     // turned off: no description, the latest album's cover, nothing asked
@@ -421,6 +480,16 @@ fn album_descriptions_and_artist_photos_232() {
     let pic = p.webinfo.picture_rect.expect("the picture");
     click(&ctx, &mut p, pic.center());
     assert_eq!(p.page, Page::Album(night.clone()), "the latest album's cover opens it (2024)");
+    // the chosen photo is shown also with the setting off, until Use the Automatic Photo
+    p.go(Page::Group("artists", "Lone Fiddler".into()));
+    settle(&ctx, &mut p, 2);
+    assert!(p.artist_chosen("Lone Fiddler").is_some(), "the chosen photo, offline");
+    p.reset_artist_photo("Lone Fiddler");
+    assert!(!kept.exists() && p.artist_chosen("Lone Fiddler").is_none(), "back to the automatic one");
+    settle(&ctx, &mut p, 2);
+    let pic = p.webinfo.picture_rect.expect("the picture");
+    click(&ctx, &mut p, pic.center());
+    assert_eq!(p.page, Page::Album(album_key(&p, "Unknown Shores")), "the latest album's cover again");
     assert_eq!(fake.seen.lock().unwrap().len(), n, "nothing asked");
     drop(p);
 
@@ -436,6 +505,11 @@ fn album_descriptions_and_artist_photos_232() {
     assert!(has(&texts, "続きを読む"), "Read more in Japanese");
     let seen = fake.seen.lock().unwrap().clone();
     assert!(seen.iter().any(|(x, _)| x.contains("sitefilter=jawiki%7Cenwiki")), "Japanese first");
+    p.go(Page::Group("artists", "The Example Band".into()));
+    let ja_key = realhires::webinfo::artist_key("The Example Band", &["ja", "en"]);
+    run_until(&ctx, &mut p, "the Japanese artist", |p| p.webinfo.artists.get(&ja_key).is_some_and(Option::is_some));
+    let (texts, _) = settle(&ctx, &mut p, 2);
+    assert!(has(&texts, "ジ・イグザンプル・バンドは"), "the artist's Japanese article: {texts:?}");
     i18n::set_thread_language("English");
     drop(p);
     let _ = std::fs::remove_dir_all(&tmp);

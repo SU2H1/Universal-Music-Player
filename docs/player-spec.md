@@ -3544,7 +3544,9 @@ description for now. Make the artist page the same but the picture should be the
 phone screenshot of another app's album page: the cover over a background in its colour, centred title, artist, a line
 with genre, year and format, Shuffle, Play and an add button, a description with MORE, numbered tracks), then "If
 possible use Wikipedia API or music brain to have artist photo, implement that to desktop as well. In fact, also use
-Wikipedia API or musicbrainz to include consise info regarding album if possible". The screenshot was taken as an idea
+Wikipedia API or musicbrainz to include consise info regarding album if possible", and (23:28 UTC, while the pull
+request was in CI) "Add concise description for artist as well please" and (23:35 UTC) "Allow user to choose artist
+photo". The screenshot was taken as an idea
 for the layout only; the pages keep the app's own design.
 
 ### Album pages
@@ -3558,10 +3560,14 @@ An album that MusicBrainz or Wikipedia does not know shows no description, as be
 ### Artist pages
 
 The Artists and Album Artists pages of one artist show a round picture beside the name, the "Artist · N albums, M
-songs" line, Play and Shuffle, on the picture's colour, and then the artist's albums. The picture is the artist's photo
+songs" line, Play and Shuffle, the artist's description under them (the opening of the artist's Wikipedia article, as
+the album's: three lines, Read more, the Wikipedia link), on the picture's colour, and then the artist's albums. The picture is the artist's photo
 from Wikimedia Commons (Wikidata's image of the artist found through MusicBrainz), with its photographer and licence in
 the hover text and its Commons page on a click; without one it is the cover of the artist's latest album (the highest
-year), which opens that album. Genres, years and composers keep their pages.
+year), which opens that album. A photo of the user's own comes first: Choose Photo… in the picture's right-click menu
+and in the page's "…" menu (which also has the artist's Rename and Merge into…) takes a JPEG or PNG, made square as
+the looked-up photos; Use the Automatic Photo goes back. It is kept by the artist's name (whatever the app's language)
+in `artist-photos`, and shown also while the lookups are off. Genres, years and composers keep their pages.
 
 ### Settled while building
 
@@ -3569,8 +3575,8 @@ Only the album's or artist's name is sent, to MusicBrainz (through the one-per-s
 then only Wikidata ids, article titles and file names to Wikimedia, one request at a time, with the app's User-Agent and
 Retry-After honoured. A page is looked up when it is first shown; answers are kept in `library.sqlite` (photos in
 `artist-photos`), so it works offline afterwards, and an album or artist with nothing found is asked again after 30
-days. In Japanese the Japanese article is used when there is one. The switch Settings → Library → "Artist photos and
-album information from the internet" is on by default (the user asked for the feature); off, nothing is sent, artist
-pages show the latest album's cover and album pages no description. Credits for Wikipedia, Wikidata and Wikimedia
+days. In Japanese the Japanese article is used when there is one. The switch Settings → Library → "Artist and album
+information from the internet" is on by default (the user asked for the feature); off, nothing is sent, artist pages
+show the latest album's cover and neither page a description. Credits for Wikipedia, Wikidata and Wikimedia
 Commons are in the README's Acknowledgements only (the user's rule of 2026-12-10), and each description and photo shows
 where it comes from.

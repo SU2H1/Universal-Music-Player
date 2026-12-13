@@ -4,7 +4,14 @@
     "Show less": "折りたたむ",
     "Photo: {credit}": "写真：{credit}",
     "Latest album: {album}": "最新アルバム：{album}",
-    "Artist photos and album information from the internet": "インターネットからアーティスト写真とアルバム情報を表示",
-    "Show a photo of the artist on artist pages and a short description of the album on album pages, from Wikipedia and Wikimedia Commons, found through MusicBrainz. Only the artist's and the album's names are sent, one request at a time, when a page is first shown, and what is found is kept, so each page is looked up once. Off: artist pages show the cover of the artist's latest album, and album pages no description.": "アーティストのページにアーティストの写真を、アルバムのページにアルバムの短い紹介文を表示します。MusicBrainzを通じて見つけたWikipediaとWikimedia Commonsの情報を使います。送信するのはアーティスト名とアルバム名だけで、ページを初めて表示したときに1件ずつ問い合わせます。見つかった情報は保存されるため、各ページの問い合わせは一度だけです。オフにすると、アーティストのページにはそのアーティストの最新アルバムのジャケットが表示され、アルバムのページには紹介文が表示されません。"
+    "Artist and album information from the internet": "インターネットからアーティストとアルバムの情報を表示",
+    "Show a photo and a short description of the artist on artist pages and a short description of the album on album pages, from Wikipedia and Wikimedia Commons, found through MusicBrainz. Only the artist's and the album's names are sent, one request at a time, when a page is first shown, and what is found is kept, so each page is looked up once. Off: artist pages show the cover of the artist's latest album (or the photo you chose), and neither page shows a description.": "アーティストのページにアーティストの写真と短い紹介文を、アルバムのページにアルバムの短い紹介文を表示します。MusicBrainzを通じて見つけたWikipediaとWikimedia Commonsの情報を使います。送信するのはアーティスト名とアルバム名だけで、ページを初めて表示したときに1件ずつ問い合わせます。見つかった情報は保存されるため、各ページの問い合わせは一度だけです。オフにすると、アーティストのページにはそのアーティストの最新アルバムのジャケット（または選んだ写真）が表示され、どちらのページにも紹介文は表示されません。",
+    "The picture could not be opened: {error}": "画像を開けませんでした：{error}",
+    "This file is not a picture the app can read.": "このファイルは、アプリが読み込める画像ではありません。",
+    "The photo could not be saved: {error}": "写真を保存できませんでした：{error}",
+    "Choose a photo of {artist}": "{artist}の写真を選択",
+    "Choose Photo…": "写真を選択…",
+    "Use the Automatic Photo": "自動の写真に戻す",
+    "The photo you chose. Right-click it to choose another.": "選んだ写真です。右クリックで別の写真を選べます。"
   }
 }

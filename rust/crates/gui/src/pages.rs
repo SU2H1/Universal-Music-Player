@@ -1043,7 +1043,7 @@ impl Player {
                     egui::Popup::menu(&r).show(|ui| self.album_menu(ui, idx));
                 });
                 if let Some(e) = &about {
-                    self.album_about_ui(ui, pal, &a, e);
+                    self.about_ui(ui, pal, &a.key, e);
                 }
             });
         });
@@ -2039,7 +2039,7 @@ impl Player {
         if cards {
             // 2.32: the artist's photo (else its latest album's cover) at the left, then the name,
             // the counts, Play and Shuffle, as on an album page
-            let colour = self.artist_header(ui, pal, &gname, &albums, &title_text, &sub, qname, &play);
+            let colour = self.artist_header(ui, pal, kind, &gname, &albums, &title_text, &sub, qname, &play);
             crate::webinfo::paint_backdrop(ui, pal, backdrop, colour, ui.cursor().top() + 40.0);
             ui.add_space(18.0);
             if list.is_empty() || shown_albums.is_empty() {

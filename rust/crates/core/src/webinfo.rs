@@ -309,9 +309,11 @@ impl WikiClient {
                 Err(TransportError::Invalid(e)) => {
                     return Err(WebError::Failed(format!("The address {} is not valid: {e}.", lyrics::repr(url))))
                 }
-                Err(TransportError::Certificate(e)) => return Err(WebError::Failed(format!(
+                Err(TransportError::Certificate(e)) => {
+                    return Err(WebError::Failed(format!(
                     "Could not connect to {host} securely: the certificate of the server could not be verified ({e})."
-                ))),
+                )))
+                }
                 Err(TransportError::Network(e)) => {
                     problem = format!("could not reach {host}: {e}");
                     wait = backoff;
@@ -720,9 +722,9 @@ pub fn concise(extract: &str) -> String {
 
 // ------------------------------------------------------------------ lookups ---
 
-/// An album's description and the article it comes from.
+/// An album's or artist's description and the article it comes from.
 #[derive(Clone, Debug, Default, PartialEq)]
-pub struct AlbumInfo {
+pub struct About {
     pub text: String,
     pub lang: String,
     pub title: String,
@@ -738,9 +740,15 @@ pub fn album_info(
     album: &str,
     artist: &str,
     langs: &[&str],
-) -> Result<Option<AlbumInfo>, WebError> {
+) -> Result<Option<About>, WebError> {
     let Some(group) = find_release_group(mb, album, artist)? else { return Ok(None) };
     let links = links_of(mb, "release-group", &group.id)?;
+    describe(wiki, src, &links, langs)
+}
+
+/// The description in the article that `links` lead to (a Wikipedia link of MusicBrainz in
+/// one of `langs`, else the Wikidata item's article), in the first of `langs` that has one.
+fn describe(wiki: &mut WikiClient, src: &Sources, links: &Links, langs: &[&str]) -> Result<Option<About>, WebError> {
     let mut article = langs.iter().find_map(|l| links.wikipedia.iter().find(|(x, _)| x == l).cloned());
     if article.is_none() {
         if let Some(q) = &links.wikidata {
@@ -753,7 +761,7 @@ pub fn album_info(
     if text.is_empty() {
         return Ok(None);
     }
-    Ok(Some(AlbumInfo { url: article_url(&lang, &title), text, lang, title }))
+    Ok(Some(About { url: article_url(&lang, &title), text, lang, title }))
 }
 
 /// An artist's photo: a square PNG and its credit.
@@ -766,18 +774,40 @@ pub struct ArtistPhoto {
     pub page: String,
 }
 
-/// The photo of the artist called `name` (whose albums in the library are `albums`, the
-/// latest first); None when the artist or a photo of it is not found.
-pub fn artist_photo(
+/// What was found about an artist: the photo and the description, either or both.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct ArtistInfo {
+    pub photo: Option<ArtistPhoto>,
+    pub about: Option<About>,
+}
+
+/// The photo and the description of the artist called `name` (whose albums in the library
+/// are `albums`, the latest first), the description in the first of `langs` that has one;
+/// None when the artist is not found or neither is.
+pub fn artist_info(
     mb: &mut MusicBrainzClient,
     wiki: &mut WikiClient,
     src: &Sources,
     name: &str,
     albums: &[String],
-) -> Result<Option<ArtistPhoto>, WebError> {
+    langs: &[&str],
+) -> Result<Option<ArtistInfo>, WebError> {
     let Some(id) = find_artist(mb, name, albums)? else { return Ok(None) };
-    let Some(q) = links_of(mb, "artist", &id)?.wikidata else { return Ok(None) };
-    let Some(file) = image_name(wiki, src, &q)? else { return Ok(None) };
+    let links = links_of(mb, "artist", &id)?;
+    let photo = match &links.wikidata {
+        Some(q) => photo_of(wiki, src, q)?,
+        None => None,
+    };
+    let about = describe(wiki, src, &links, langs)?;
+    if photo.is_none() && about.is_none() {
+        return Ok(None);
+    }
+    Ok(Some(ArtistInfo { photo, about }))
+}
+
+/// The photo of the Wikidata item `qid` (its image on Commons), as a square PNG.
+fn photo_of(wiki: &mut WikiClient, src: &Sources, qid: &str) -> Result<Option<ArtistPhoto>, WebError> {
+    let Some(file) = image_name(wiki, src, qid)? else { return Ok(None) };
     let Some(img) = commons_image(wiki, src, &file)? else { return Ok(None) };
     let Some(bytes) = wiki.get_bytes(&img.url)? else { return Ok(None) };
     let Some(png) = photo_png(&bytes, PHOTO_PX) else {
@@ -816,27 +846,29 @@ pub fn photo_png(data: &[u8], size: u32) -> Option<Vec<u8>> {
 // -------------------------------------------------------------- the store ---
 
 const TABLE: &str = "CREATE TABLE IF NOT EXISTS webinfo (kind TEXT, key TEXT, found INTEGER, text TEXT, lang TEXT, \
-                     title TEXT, url TEXT, photo TEXT, author TEXT, licence TEXT, time REAL, PRIMARY KEY (kind, key))";
+                     title TEXT, url TEXT, photo TEXT, author TEXT, licence TEXT, page TEXT, time REAL, \
+                     PRIMARY KEY (kind, key))";
 
 /// What is known about an album (`ALBUM`) or an artist (`ARTIST`).
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Entry {
     pub found: bool,
-    /// an album's description, its language, the article's title and address
+    /// the album's or artist's description, its language, the article's title and address
     pub text: String,
     pub lang: String,
     pub title: String,
     pub url: String,
-    /// an artist's photo: its file in the photos' folder, author, licence and page
+    /// an artist's photo: its file in the photos' folder, author, licence and page on Commons
     pub photo: String,
     pub author: String,
     pub licence: String,
+    pub page: String,
     /// when it was looked up (seconds since 1970)
     pub time: f64,
 }
 
 impl Entry {
-    pub fn album(info: &AlbumInfo, time: f64) -> Entry {
+    pub fn about(info: &About, time: f64) -> Entry {
         Entry {
             found: true,
             text: info.text.clone(),
@@ -868,8 +900,10 @@ pub fn album_key(artist: &str, album: &str, langs: &[&str]) -> String {
     format!("{}\u{1f}{}\u{1f}{}", key_part(artist), key_part(album), langs.join(","))
 }
 
-pub fn artist_key(name: &str) -> String {
-    key_part(name)
+/// The store's key of an artist (its name, as names are compared, and the languages asked
+/// for).
+pub fn artist_key(name: &str, langs: &[&str]) -> String {
+    format!("{}\u{1f}{}", key_part(name), langs.join(","))
 }
 
 /// The photo's file name: the SHA-1 of the artist's key.
@@ -907,7 +941,8 @@ impl InfoStore {
         let e = self
             .db
             .query_row(
-                "SELECT found, text, lang, title, url, photo, author, licence, time FROM webinfo WHERE kind = ? AND key = ?",
+                "SELECT found, text, lang, title, url, photo, author, licence, page, time FROM webinfo \
+                 WHERE kind = ? AND key = ?",
                 [kind, key],
                 |r| {
                     Ok(Entry {
@@ -919,7 +954,8 @@ impl InfoStore {
                         photo: r.get::<_, Option<String>>(5)?.unwrap_or_default(),
                         author: r.get::<_, Option<String>>(6)?.unwrap_or_default(),
                         licence: r.get::<_, Option<String>>(7)?.unwrap_or_default(),
-                        time: r.get::<_, Option<f64>>(8)?.unwrap_or(0.0),
+                        page: r.get::<_, Option<String>>(8)?.unwrap_or_default(),
+                        time: r.get::<_, Option<f64>>(9)?.unwrap_or(0.0),
                     })
                 },
             )
@@ -935,7 +971,7 @@ impl InfoStore {
 
     pub fn put(&self, kind: &str, key: &str, e: &Entry) {
         let _ = self.db.execute(
-            "INSERT OR REPLACE INTO webinfo VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            "INSERT OR REPLACE INTO webinfo VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
             rusqlite::params![
                 kind,
                 key,
@@ -947,29 +983,34 @@ impl InfoStore {
                 e.photo,
                 e.author,
                 e.licence,
+                e.page,
                 e.time
             ],
         );
     }
 
-    /// Keep an artist's photo (written through a temp file) and its entry.
-    pub fn put_photo(&self, key: &str, photo: &ArtistPhoto, time: f64) -> std::io::Result<Entry> {
-        std::fs::create_dir_all(&self.dir)?;
-        let name = photo_name(key);
-        let tmp = self.dir.join(format!(".{name}.tmp"));
-        std::fs::write(&tmp, &photo.png)?;
-        std::fs::rename(&tmp, self.dir.join(&name))?;
-        let e = Entry {
-            found: true,
-            photo: name,
-            author: photo.author.clone(),
-            licence: photo.licence.clone(),
-            url: photo.page.clone(),
-            time,
-            ..Default::default()
-        };
+    /// Keep what was found about an artist: its entry, and its photo (written through a temp
+    /// file).  The entry is returned also when the photo could not be written (then without it).
+    pub fn put_artist(&self, key: &str, info: &ArtistInfo, time: f64) -> Entry {
+        let mut e = artist_entry(info, time);
+        if let Some(photo) = &info.photo {
+            let name = photo_name(key);
+            match self.write_photo(&name, &photo.png) {
+                Ok(()) => e.photo = name,
+                Err(why) => {
+                    crate::applog::warning("webinfo", &format!("The artist's photo could not be kept: {why}."));
+                }
+            }
+        }
         self.put(ARTIST, key, &e);
-        Ok(e)
+        e
+    }
+
+    fn write_photo(&self, name: &str, png: &[u8]) -> std::io::Result<()> {
+        std::fs::create_dir_all(&self.dir)?;
+        let tmp = self.dir.join(format!(".{name}.tmp"));
+        std::fs::write(&tmp, png)?;
+        std::fs::rename(&tmp, self.dir.join(name))
     }
 
     /// An artist's photo file.
@@ -978,10 +1019,80 @@ impl InfoStore {
     }
 
     /// Forget everything (and delete the photos); the number of entries.
+    /// Forget what was looked up (and delete its photos; the photos the user chose stay); the
+    /// number of entries.
     pub fn forget(&self) -> usize {
-        let _ = std::fs::remove_dir_all(&self.dir);
+        if let Ok(files) = std::fs::read_dir(&self.dir) {
+            for f in files.flatten() {
+                if !f.file_name().to_string_lossy().starts_with(CHOSEN_PREFIX) {
+                    let _ = std::fs::remove_file(f.path());
+                }
+            }
+        }
         self.db.execute("DELETE FROM webinfo", []).unwrap_or(0)
     }
+}
+
+// ------------------------------------------------------ photos the user chose ---
+
+/// The file names of the photos the user chose start with this.
+pub const CHOSEN_PREFIX: &str = "chosen-";
+
+/// The folder of the photos (`PHOTOS_DIR` beside library.sqlite; `library`: its path, None:
+/// `musiclib::default_path()`).
+pub fn photos_dir(library: Option<&Path>) -> PathBuf {
+    let path = library.map(Path::to_path_buf).unwrap_or_else(crate::musiclib::default_path);
+    path.parent().map(Path::to_path_buf).unwrap_or_default().join(PHOTOS_DIR)
+}
+
+/// The file of the photo the user chose for the artist `name` (whatever the app's language).
+pub fn chosen_path(dir: &Path, name: &str) -> PathBuf {
+    dir.join(format!("{CHOSEN_PREFIX}{}", photo_name(&key_part(name))))
+}
+
+/// Why a picture could not be made the artist's photo.
+#[derive(Clone, Debug, PartialEq)]
+pub enum ChooseError {
+    /// FFmpeg could not read it as a picture
+    NotAPicture,
+    /// it could not be written (the reason)
+    Write(String),
+}
+
+/// Make the picture `data` (a JPEG, PNG or any picture FFmpeg reads) the photo of the artist
+/// `name`, square as the looked-up photos, kept in `dir`; it is shown instead of the photo
+/// from the internet, also when the lookups are turned off.
+pub fn choose_photo(dir: &Path, name: &str, data: &[u8]) -> Result<(), ChooseError> {
+    let png = photo_png(data, PHOTO_PX).ok_or(ChooseError::NotAPicture)?;
+    let write = || -> std::io::Result<()> {
+        std::fs::create_dir_all(dir)?;
+        let path = chosen_path(dir, name);
+        let tmp = path.with_extension("png.tmp");
+        std::fs::write(&tmp, &png)?;
+        std::fs::rename(&tmp, &path)
+    };
+    write().map_err(|e| ChooseError::Write(e.to_string()))
+}
+
+/// Go back to the automatic photo of the artist `name`: the chosen one is deleted. Whether
+/// there was one.
+pub fn forget_chosen(dir: &Path, name: &str) -> bool {
+    std::fs::remove_file(chosen_path(dir, name)).is_ok()
+}
+
+/// The entry of what was found about an artist, without the photo's file (which
+/// `InfoStore::put_artist()` names once it is written).
+pub fn artist_entry(info: &ArtistInfo, time: f64) -> Entry {
+    let mut e = match &info.about {
+        Some(a) => Entry::about(a, time),
+        None => Entry { found: true, time, ..Default::default() },
+    };
+    if let Some(p) = &info.photo {
+        e.author = p.author.clone();
+        e.licence = p.licence.clone();
+        e.page = p.page.clone();
+    }
+    e
 }
 
 /// The credit shown with a photo: "Photo: <author> · <licence> · Wikimedia Commons".
@@ -1188,6 +1299,40 @@ mod tests {
     }
 
     #[test]
+    fn an_artist_description_and_photo() {
+        let src = Sources {
+            musicbrainz: "http://mb.test".into(),
+            wikidata: "http://wd.test/w/api.php".into(),
+            commons: "http://c.test/w/api.php".into(),
+            base: Some("http://wp.test".into()),
+        };
+        let answers = vec![
+            ("/ws/2/release-group?", r#"{"release-groups":[{"id":"rg1","score":100,"title":"Night Drive","artist-credit":[{"name":"The Band","artist":{"id":"a1","name":"The Band"}}]}]}"#.to_string()),
+            ("/ws/2/artist/a1?", r#"{"id":"a1","relations":[{"type":"wikidata","url":{"resource":"https://www.wikidata.org/wiki/Q8"}}]}"#.to_string()),
+            ("wbgetclaims", r#"{"claims":{}}"#.to_string()),
+            ("wbgetentities", r#"{"entities":{"Q8":{"sitelinks":{"jawiki":{"title":"ザ・バンド"},"enwiki":{"title":"The Band"}}}}}"#.to_string()),
+            ("/jawiki/w/api.php", r#"{"query":{"pages":[{"title":"ザ・バンド","extract":"ザ・バンドは、イギリスのバンドである。2010年に結成された。"}]}}"#.to_string()),
+        ];
+        let (mut mb, mut wiki, seen) = clients(answers);
+        let got =
+            artist_info(&mut mb, &mut wiki, &src, "The Band", &["Night Drive".into()], &["ja", "en"]).unwrap().unwrap();
+        assert_eq!(got.photo, None, "no image on Wikidata");
+        let about = got.about.unwrap();
+        assert_eq!(about.text, "ザ・バンドは、イギリスのバンドである。2010年に結成された。");
+        assert_eq!((about.lang.as_str(), about.title.as_str()), ("ja", "ザ・バンド"));
+        let seen = seen.lock().unwrap().clone();
+        assert_eq!(seen.len(), 5, "{seen:?}");
+        assert!(seen[1].contains("/ws/2/artist/a1?") && seen[1].contains("inc=url-rels"), "{}", seen[1]);
+        assert!(seen[2].contains("property=P18") && seen[2].contains("entity=Q8"), "{}", seen[2]);
+        // an artist neither has: None
+        let (mut mb, mut wiki, _) = clients(vec![
+            ("/ws/2/release-group?", r#"{"release-groups":[{"id":"rg1","score":100,"title":"Night Drive","artist-credit":[{"name":"The Band","artist":{"id":"a1","name":"The Band"}}]}]}"#.to_string()),
+            ("/ws/2/artist/a1?", r#"{"id":"a1","relations":[]}"#.to_string()),
+        ]);
+        assert_eq!(artist_info(&mut mb, &mut wiki, &src, "The Band", &["Night Drive".into()], &["en"]), Ok(None));
+    }
+
+    #[test]
     fn an_artist_found_through_its_album_and_the_store() {
         let answers = vec![
             ("/ws/2/release-group?", r#"{"release-groups":[{"id":"rg1","score":100,"title":"Night Drive","artist-credit":[{"name":"The Band","artist":{"id":"a1","name":"The Band"}}]}]}"#.to_string()),
@@ -1213,23 +1358,69 @@ mod tests {
         let store = InfoStore::open(Some(&dir.join("library.sqlite"))).unwrap();
         let key = album_key("The Band", "Night Drive", &["en"]);
         assert_eq!(store.get(ALBUM, &key, 1000.0), None);
-        let info = AlbumInfo { text: "About it.".into(), lang: "en".into(), title: "T".into(), url: "u".into() };
-        store.put(ALBUM, &key, &Entry::album(&info, 1000.0));
+        let info = About { text: "About it.".into(), lang: "en".into(), title: "T".into(), url: "u".into() };
+        store.put(ALBUM, &key, &Entry::about(&info, 1000.0));
         assert_eq!(store.get(ALBUM, &key, 2000.0).map(|e| e.text), Some("About it.".into()));
         // nothing found: kept for RETRY_DAYS
         store.put(ARTIST, "nobody", &Entry::none(1000.0));
         assert_eq!(store.get(ARTIST, "nobody", 1000.0 + 86400.0).map(|e| e.found), Some(false));
         assert_eq!(store.get(ARTIST, "nobody", 1000.0 + (RETRY_DAYS + 1.0) * 86400.0), None);
-        // a photo, and its file gone
+        // a photo and a description, and the photo's file gone
         let photo =
             ArtistPhoto { png: b"\x89PNG...".to_vec(), author: "Jane".into(), licence: "CC0".into(), page: "p".into() };
-        let e = store.put_photo("the band", &photo, 1000.0).unwrap();
+        let about = About { text: "A band.".into(), lang: "en".into(), title: "The Band".into(), url: "w".into() };
+        let akey = artist_key("The Band", &["en"]);
+        let e = store.put_artist(&akey, &ArtistInfo { photo: Some(photo.clone()), about: Some(about) }, 1000.0);
+        assert_eq!(
+            (e.text.as_str(), e.url.as_str(), e.page.as_str(), e.author.as_str()),
+            ("A band.", "w", "p", "Jane")
+        );
+        assert_eq!(e.photo, photo_name(&akey));
         let path = store.photo_path(&e).unwrap();
         assert_eq!(std::fs::read(&path).unwrap(), photo.png);
-        assert_eq!(store.get(ARTIST, "the band", 1001.0), Some(e));
+        assert_eq!(store.get(ARTIST, &akey, 1001.0), Some(e));
         std::fs::remove_file(&path).unwrap();
-        assert_eq!(store.get(ARTIST, "the band", 1001.0), None, "looked up again");
-        assert_eq!(store.forget(), 3);
+        assert_eq!(store.get(ARTIST, &akey, 1001.0), None, "looked up again");
+        // a description without a photo
+        let only = About { text: "Solo.".into(), ..Default::default() };
+        let e = store.put_artist("solo", &ArtistInfo { photo: None, about: Some(only) }, 1000.0);
+        assert!(e.found && e.photo.is_empty() && store.photo_path(&e).is_none());
+        assert_eq!(store.get(ARTIST, "solo", 1001.0).map(|e| e.text), Some("Solo.".into()));
+        assert_eq!(store.forget(), 4);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_photo_the_user_chose() {
+        let dir = std::env::temp_dir().join(format!("webinfo-chosen-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        // a picture FFmpeg makes: 64 x 32, made square
+        let src = dir.join("pic.png");
+        std::fs::create_dir_all(&dir).unwrap();
+        let ok = crate::probe::command(crate::probe::tool("ffmpeg"))
+            .args(["-v", "error", "-f", "lavfi", "-i", "color=c=blue:s=64x32", "-frames:v", "1"])
+            .arg(&src)
+            .status()
+            .is_ok_and(|s| s.success());
+        assert!(ok);
+        let photos = dir.join(PHOTOS_DIR);
+        assert_eq!(choose_photo(&photos, "The Band", b"not a picture"), Err(ChooseError::NotAPicture));
+        choose_photo(&photos, "The Band", &std::fs::read(&src).unwrap()).unwrap();
+        let path = chosen_path(&photos, "the band");
+        let png = std::fs::read(&path).unwrap();
+        // the PNG's IHDR: width and height at bytes 16..24
+        let wh = |at: usize| u32::from_be_bytes([png[at], png[at + 1], png[at + 2], png[at + 3]]);
+        assert!(png.starts_with(b"\x89PNG"));
+        assert_eq!((wh(16), wh(20)), (PHOTO_PX, PHOTO_PX), "square, found by the name as names are compared");
+        // forgetting the looked-up answers keeps it
+        let store = InfoStore::open(Some(&dir.join("library.sqlite"))).unwrap();
+        assert_eq!(store.dir, photos);
+        std::fs::write(photos.join(photo_name("x")), b"looked up").unwrap();
+        store.forget();
+        assert!(path.is_file() && !photos.join(photo_name("x")).exists());
+        assert!(forget_chosen(&photos, "The Band") && !path.exists());
+        assert!(!forget_chosen(&photos, "The Band"));
+        assert_eq!(photos_dir(Some(&dir.join("library.sqlite"))), photos);
         let _ = std::fs::remove_dir_all(&dir);
     }
 
