@@ -305,6 +305,47 @@ fn the_phone_layout_9() {
     p.info = None;
     p.eq_open = false;
     settle(&ctx, &mut p);
+
+    // ---- held sideways (the user's ask of 2026-12-13: portrait and landscape): still the phone's
+    // full-screen player, with the cover on the left and the song, the transport and the buttons
+    // in a column on its right, nothing past the screen's edges
+    p.full_screen.as_mut().unwrap().up_next = false;
+    let land = vec2(H, W);
+    for _ in 0..5 {
+        run_sized(&ctx, &mut p, land, vec![]);
+    }
+    let t = run_sized(&ctx, &mut p, land, vec![]);
+    assert!(crate::phone::is_phone(&ctx), "a phone held sideways keeps the phone layout");
+    let side = p.full_screen.as_ref().unwrap().hits.clone();
+    let (cover, title, seek, transport) =
+        (side.cover.expect("the cover is shown sideways"), side.title.unwrap(), side.seek.unwrap(), side.transport.unwrap());
+    assert!(cover.right() <= title.left() && cover.right() <= seek.left() && cover.right() <= transport.left(), "the cover is not left of the rest: {side:?}");
+    assert!(cover.top() >= 0.0 && cover.bottom() <= W && cover.width() >= W * 0.7, "the cover at {cover:?} does not fill the screen's height");
+    assert!(title.bottom() < seek.top() && seek.bottom() < transport.top(), "{side:?}");
+    for b in ["exit", "lyrics", "up_next", "info", "equalizer", "like", "more", "play"] {
+        let r = side.button(b).unwrap_or_else(|| panic!("{b} is not in the sideways full-screen player"));
+        assert!(r.left() >= 0.0 && r.right() <= H && r.top() >= 0.0 && r.bottom() <= W, "{b} at {r:?}");
+        assert!(!r.intersects(cover), "{b} at {r:?} lies on the cover {cover:?}");
+    }
+    let off: Vec<&(String, Rect)> = t.iter().filter(|(_, r)| r.left() < -1.0 || r.right() > H + 1.0 || r.bottom() > W + 1.0).collect();
+    assert!(off.is_empty(), "texts past the sideways screen's edges: {off:?}");
+    // and the pages, sideways, keep the phone's bars and stay inside the screen
+    p.leave_full_screen();
+    for page in [Page::AllSongs, Page::Albums, Page::Settings] {
+        p.go(page.clone());
+        for _ in 0..4 {
+            run_sized(&ctx, &mut p, land, vec![]);
+        }
+        let t = run_sized(&ctx, &mut p, land, vec![]);
+        for key in ["back", "mini", "library", "more"] {
+            let r = p.phone.hit(key).unwrap_or_else(|| panic!("{page:?} sideways has no {key}"));
+            assert!(r.left() >= 0.0 && r.right() <= H + 0.5 && r.bottom() <= W + 0.5, "{page:?} sideways: {key} at {r:?}");
+        }
+        let off: Vec<&(String, Rect)> = t.iter().filter(|(_, r)| r.left() < -1.0 || r.right() > H + 1.0).collect();
+        assert!(off.is_empty(), "{page:?} sideways: texts past the screen's edges: {off:?}");
+    }
+    p.toggle_full_screen();
+    settle(&ctx, &mut p);
     tap(&ctx, &mut p, fs.button("exit").unwrap().center());
     assert!(p.full_screen.is_none(), "⌄ leaves the full-screen player");
 

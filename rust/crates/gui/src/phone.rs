@@ -1,6 +1,7 @@
 //! The phone layout (issue #13 item 9, the Android version's "full touch-friendly design").
 //!
-//! A window narrower than `PHONE_WIDTH` (a phone held upright) gets this layout instead of the
+//! A window narrower or lower than `PHONE_WIDTH` (a phone held upright or sideways) gets this
+//! layout instead of the
 //! theme's own: a bar at the top with the page's name, Back and Search; the page itself; a small
 //! player above a row of four big buttons at the foot (For You, Library, Search and More). More
 //! opens the whole sidebar of the theme as a page of its own, so every page, playlist, tab and
@@ -183,9 +184,12 @@ impl PhoneSheet for egui::Window<'_> {
     }
 }
 
-/// True when the window is narrow enough for the phone layout.
+/// True when the window is narrow enough for the phone layout: under `PHONE_WIDTH` across, or,
+/// held sideways (the user's ask of 2026-12-13: portrait and landscape), under it from top to
+/// bottom (a desktop window is never that low: 620 points at least).
 pub fn is_phone(ctx: &egui::Context) -> bool {
-    ctx.content_rect().width() < PHONE_WIDTH
+    let r = ctx.content_rect();
+    r.width().min(r.height()) < PHONE_WIDTH
 }
 
 impl Player {

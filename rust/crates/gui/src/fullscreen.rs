@@ -413,8 +413,20 @@ impl Player {
         let has_lyrics = matches!(lyrics, Some(ShownLyrics::Synced(_)) | Some(ShownLyrics::Plain(_)));
         let lyrics_shown = lyrics_on && has_lyrics;
         let m = 20.0;
+        // landscape (the user's ask of 2026-12-13: the full-screen player in portrait and
+        // landscape): the cover, the lyrics or Up Next in a square on the left, everything else
+        // in a column on its right; in portrait the column is the whole screen
+        let landscape = area.width() > area.height() * 1.15;
+        let side_stage = landscape.then(|| {
+            let side = (area.height() - 2.0 * m).min(area.width() * 0.5).max(80.0);
+            Rect::from_min_size(pos2(area.left() + m, area.center().y - side / 2.0), vec2(side, side))
+        });
+        let col = match side_stage {
+            Some(st) => Rect::from_min_max(pos2(st.right(), area.top()), area.max),
+            None => area,
+        };
         // ---- the top: back to the page, where it plays from
-        let exit = Rect::from_min_size(pos2(area.left() + m - 6.0, area.top() + 10.0), vec2(40.0, 40.0));
+        let exit = Rect::from_min_size(pos2(col.left() + m - 6.0, col.top() + 10.0), vec2(40.0, 40.0));
         let resp = icon_at(ui, exit, Icon::ChevronDown, false, true, tr!("Leave full screen (Esc)"), "fs-exit");
         hits.buttons.push(("exit", exit));
         if resp.clicked() {
@@ -423,11 +435,11 @@ impl Player {
         }
         if now.is_some() && !self.queue_name.is_empty() {
             let name = crate::player::shown_queue_name(&self.queue_name);
-            let width = area.width() - 2.0 * (m + 44.0);
-            let at = pos2(area.center().x, area.top() + 14.0);
+            let width = col.width() - 2.0 * (m + 44.0);
+            let at = pos2(col.center().x, col.top() + 14.0);
             ui.painter().text(at, Align2::CENTER_TOP, tr!("Playing from"), look::text(12.0), pal.secondary);
             let g = crate::pages::elided(ui, &name, look::title(15.0), pal.text, width);
-            let pos = pos2(area.center().x - g.size().x / 2.0, at.y + 17.0);
+            let pos = pos2(col.center().x - g.size().x / 2.0, at.y + 17.0);
             let r = Rect::from_min_size(pos, g.size());
             ui.painter().galley(pos, g, pal.text);
             hits.source = Some(r);
@@ -439,9 +451,9 @@ impl Player {
             }
         }
         // ---- the foot first, from the bottom up: the buttons, the transport, the position, the song
-        let foot_buttons = Rect::from_min_max(pos2(area.left() + m, area.bottom() - 64.0), pos2(area.right() - m, area.bottom() - 16.0));
-        let transport = Rect::from_center_size(pos2(area.center().x, foot_buttons.top() - 44.0), vec2(area.width() - 2.0 * m, 64.0));
-        let bar = Rect::from_center_size(pos2(area.center().x, transport.top() - 26.0), vec2(area.width() - 2.0 * m - 84.0, 4.0));
+        let foot_buttons = Rect::from_min_max(pos2(col.left() + m, col.bottom() - 64.0), pos2(col.right() - m, col.bottom() - 16.0));
+        let transport = Rect::from_center_size(pos2(col.center().x, foot_buttons.top() - 44.0), vec2(col.width() - 2.0 * m, 64.0));
+        let bar = Rect::from_center_size(pos2(col.center().x, transport.top() - 26.0), vec2(col.width() - 2.0 * m - 84.0, 4.0));
         let song_top = bar.top() - 82.0;
         let has = now.is_some();
         ui.scope_builder(egui::UiBuilder::new().max_rect(foot_buttons).layout(egui::Layout::left_to_right(Align::Center)).id_salt("fs-phone-foot"), |ui| {
@@ -515,8 +527,8 @@ impl Player {
         if let (Some((path, _)), Some(t)) = (&now, &track) {
             // the song (its album), its artists (each their page), Like and the song's menu
             let buttons_w = 88.0;
-            let room = area.width() - 2.0 * m - buttons_w;
-            let pos = pos2(area.left() + m, song_top);
+            let room = col.width() - 2.0 * m - buttons_w;
+            let pos = pos2(col.left() + m, song_top);
             let title = t.display_title();
             if self.lib.album_of(path).is_some() {
                 let (r, clicked) = link_text(ui, pos, &title, look::title(21.0), pal.text, room, "title");
@@ -535,7 +547,7 @@ impl Player {
             let artists = self.lib.artists_of(t);
             let pieces = crate::pages::artist_pieces(ui, look::text(15.0), pal.secondary, &artists, room);
             let total: f32 = pieces.iter().map(|(g, _)| g.size().x).sum();
-            let centre = pos2(area.left() + m + total / 2.0, song_top + 40.0);
+            let centre = pos2(col.left() + m + total / 2.0, song_top + 40.0);
             let p = ui.painter().clone();
             let (rects, clicked) = crate::pages::paint_links(ui, &p, pieces, centre, pal.secondary, ui.scope_id().with("fs-artists"));
             hits.artists = rects;
@@ -544,7 +556,7 @@ impl Player {
                 self.open_artist(&name);
                 return;
             }
-            let more = Rect::from_min_size(pos2(area.right() - m - 40.0, song_top + 6.0), vec2(40.0, 40.0));
+            let more = Rect::from_min_size(pos2(col.right() - m - 40.0, song_top + 6.0), vec2(40.0, 40.0));
             let r = icon_at(ui, more, Icon::More, false, true, tr!("More"), "fs-more");
             hits.buttons.push(("more", more));
             let p2 = path.clone();
@@ -558,7 +570,7 @@ impl Player {
             }
         }
         // ---- the middle: the cover, the lyrics or Up Next
-        let stage = Rect::from_min_max(pos2(area.left() + m, area.top() + 64.0), pos2(area.right() - m, song_top - 16.0));
+        let stage = side_stage.unwrap_or_else(|| Rect::from_min_max(pos2(area.left() + m, area.top() + 64.0), pos2(area.right() - m, song_top - 16.0)));
         match (&now, &track) {
             (Some((path, _)), Some(_)) if lyrics_shown => {
                 hits.lyrics = Some(stage);
