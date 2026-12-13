@@ -6,6 +6,7 @@
 //! * the very first swipe scrolls a list (egui is told of the touch screen in the first frame, as
 //!   `android::touch_screen_known()` does), and a swipe is no tap;
 //! * a swipe that starts on an album card scrolls Albums, and moves no album onto another;
+//!   holding a card chooses it, a tap then chooses another, and Merge… merges them;
 //! * the small player: a swipe left plays the next song, right the previous one, up opens the
 //!   full-screen player; on its cover (the user's asks of 2026-12-13), left and right do the same,
 //!   a swipe up shows the lyrics, a swipe down leaves it, a tap opens the album and holding the
@@ -167,8 +168,35 @@ fn touch_scrolls_the_phone_pages_9() {
     assert!(top_of(&t, "Song 00").is_none_or(|a| a < before - 200.0), "the songs did not scroll");
     assert!(p.now.is_none(), "a swipe is no tap");
 
-    // ---- a swipe that starts on an album's cover scrolls Albums and merges nothing
+    // ---- choosing albums and merging them without dragging (the user's asks of 2026-12-11 and
+    // 2026-12-13): the title clear of Select, a phone's hint, holding a card chooses it, a tap
+    // then chooses another, the card's ⋮ opens its menu, Merge… asks for the merged album's name
     p.go(Page::Albums);
+    let t = settle(&ctx, &mut p);
+    let (title, select) = (text_rect(&t, "Albums").expect("the page's title"), text_rect(&t, "Select").expect("Select"));
+    assert!(!title.intersects(select), "the title runs into Select: {title:?} {select:?}");
+    assert!(t.iter().any(|(s, _)| s.contains("Hold an album or press Select")), "no hint for a finger");
+    assert!(!t.iter().any(|(s, _)| s.contains("Drag an album") || s.contains("-click")), "hints of dragging or keys on a phone");
+    let key = |p: &Player, name: &str| p.lib.albums.iter().find(|a| a.title == name).unwrap().key.clone();
+    hold(&ctx, &mut p, text_rect(&t, "Album 02").unwrap().center() - vec2(0.0, 80.0));
+    assert!(p.group_select_mode && p.group_selected == vec![key(&p, "Album 02")], "holding an album chooses it: {:?}", p.group_selected);
+    let t = settle(&ctx, &mut p);
+    tap(&ctx, &mut p, text_rect(&t, "Album 03").unwrap().center() - vec2(0.0, 80.0));
+    assert_eq!(p.group_selected.len(), 2, "a tap while choosing chooses another album");
+    assert_eq!(p.page, Page::Albums);
+    let more = p.phone.card_mores.iter().find(|(k, _)| *k == key(&p, "Album 02")).expect("the card's ⋮").1.center();
+    tap(&ctx, &mut p, more);
+    let t = settle(&ctx, &mut p);
+    assert!(text_rect(&t, "Merge 2 albums…").is_some(), "the card's ⋮ opens its menu");
+    tap(&ctx, &mut p, more);
+    let t = settle(&ctx, &mut p);
+    assert!(text_rect(&t, "Merge 2 albums…").is_none(), "the menu stays open");
+    tap(&ctx, &mut p, text_rect(&t, "Merge…").expect("Merge…").center());
+    assert!(p.name_dialog.is_some(), "Merge… asks for the merged album's name");
+    p.name_dialog = None;
+    p.done_selecting();
+
+    // ---- a swipe that starts on an album's cover scrolls Albums and merges nothing
     let t = settle(&ctx, &mut p);
     let before = top_of(&t, "Album 00").expect("the first album is shown");
     let cover = text_rect(&t, "Album 02").expect("the third album is shown").center() - vec2(0.0, 80.0);

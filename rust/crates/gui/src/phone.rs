@@ -53,6 +53,8 @@ pub struct Phone {
     pub settings_tab: bool,
     /// the rows of Settings' list of tabs drawn last (tests): the tab's English name, the row
     pub setting_rows: Vec<(String, Rect)>,
+    /// the ⋮ of the cards drawn last (tests): the card's key (an album's key, a group's name)
+    pub card_mores: Vec<(String, Rect)>,
 }
 
 impl Phone {
@@ -128,6 +130,20 @@ pub fn touch_screen_event() -> egui::Event {
     egui::Event::Touch { device_id: egui::TouchDeviceId(u64::MAX), id: egui::TouchId(0), phase: egui::TouchPhase::Cancel, pos: egui::Pos2::ZERO, force: None }
 }
 
+/// The width and height of a card's ⋮ on a phone.
+pub const CARD_MORE: f32 = 28.0;
+
+/// A card's ⋮ on a phone (issue #13 item 9), at the right end of the card's first line under
+/// its cover (`caption`): it opens the card's menu on the pages where holding a card chooses it
+/// (`Player::hold_selects()`).
+pub fn card_more(ui: &mut Ui, caption: egui::Rect, id: impl std::hash::Hash + std::fmt::Debug) -> egui::Response {
+    let r = egui::Rect::from_min_size(egui::pos2(caption.right() - CARD_MORE, caption.top()), egui::vec2(CARD_MORE, CARD_MORE));
+    let resp = ui.interact(r, ui.id().with(("card-more", id)), egui::Sense::click());
+    let pal = crate::look::current(ui.ctx());
+    crate::icons::paint(ui.painter(), r.shrink(5.0), crate::icons::Icon::More, if resp.hovered() { pal.text } else { pal.secondary });
+    resp.on_hover_text(tr!("More"))
+}
+
 /// The room a sheet leaves at the top of a phone's screen, so the page behind it still shows.
 pub const SHEET_TOP: f32 = 24.0;
 
@@ -173,6 +189,7 @@ impl Player {
     /// The whole window in the phone layout (`Player::ui()` calls it instead of the theme's panels).
     pub(crate) fn phone_ui(&mut self, ui: &mut Ui, pal: &Palette) {
         self.phone.hits.clear();
+        self.phone.card_mores.clear();
         // a Settings tab opened earlier is closed when Settings is left
         if self.page != Page::Settings {
             self.phone.settings_tab = false;

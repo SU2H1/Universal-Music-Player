@@ -62,6 +62,9 @@ pub struct MergeTexts {
     pub click: &'static str,
     pub press: &'static str,
     pub drag: &'static str,
+    /// issue #13 item 9: a phone's hints (no clicks, keys or drags there)
+    pub tap: &'static str,
+    pub hold: &'static str,
 }
 
 pub fn merge_texts(kind: &str) -> MergeTexts {
@@ -77,6 +80,8 @@ pub fn merge_texts(kind: &str) -> MergeTexts {
             click: n_!("Click composers to select them"),
             press: n_!("Press Select or {mod}-click composers to merge or rename them"),
             drag: n_!("Drag a composer onto another to merge them."),
+            tap: n_!("Tap composers to select them"),
+            hold: n_!("Hold a composer or press Select to choose composers, then Merge… or Rename…"),
         },
         "artists" => MergeTexts {
             title: n_!("Merge artists"),
@@ -91,6 +96,8 @@ pub fn merge_texts(kind: &str) -> MergeTexts {
             click: n_!("Click artists to select them"),
             press: n_!("Press Select or {mod}-click artists to merge or rename them"),
             drag: n_!("Drag an artist onto another to merge them."),
+            tap: n_!("Tap artists to select them"),
+            hold: n_!("Hold an artist or press Select to choose artists, then Merge… or Rename…"),
         },
         "album_artists" => MergeTexts {
             title: n_!("Merge album artists"),
@@ -107,6 +114,8 @@ pub fn merge_texts(kind: &str) -> MergeTexts {
             click: n_!("Click album artists to select them"),
             press: n_!("Press Select or {mod}-click album artists to merge or rename them"),
             drag: n_!("Drag an album artist onto another to merge them."),
+            tap: n_!("Tap album artists to select them"),
+            hold: n_!("Hold an album artist or press Select to choose album artists, then Merge… or Rename…"),
         },
         "albums" => MergeTexts {
             title: n_!("Merge albums"),
@@ -119,6 +128,8 @@ pub fn merge_texts(kind: &str) -> MergeTexts {
             click: n_!("Click albums to select them"),
             press: n_!("Press Select or {mod}-click albums to merge or rename them"),
             drag: n_!("Drag an album onto another to merge them."),
+            tap: n_!("Tap albums to select them"),
+            hold: n_!("Hold an album or press Select to choose albums, then Merge… or Rename…"),
         },
         _ => MergeTexts {
             title: n_!("Merge genres"),
@@ -131,6 +142,8 @@ pub fn merge_texts(kind: &str) -> MergeTexts {
             click: n_!("Click genres to select them"),
             press: n_!("Press Select or {mod}-click genres to merge or rename them"),
             drag: n_!("Drag a genre onto another to merge them."),
+            tap: n_!("Tap genres to select them"),
+            hold: n_!("Hold a genre or press Select to choose genres, then Merge… or Rename…"),
         },
     }
 }
@@ -406,6 +419,10 @@ impl Player {
         let selecting = multi && (self.group_select_mode || selected > 0);
         // the title and its lines wrap beside the title row's buttons (as wide as they were
         // drawn last frame), so "N selected" never runs into them at 1024 px (2.5)
+        if crate::phone::is_phone(ui.ctx()) {
+            self.select_head_phone(ui, pal, kind, title, sub, n);
+            return;
+        }
         let buttons_id = egui::Id::unique(("group-head-buttons", kind));
         let buttons_w: f32 = ui.ctx().data(|d| d.get_temp(buttons_id)).unwrap_or(0.0);
         ui.horizontal(|ui| {
@@ -452,5 +469,65 @@ impl Player {
             ui.ctx().data_mut(|d| d.insert_temp(buttons_id, right.inner));
         });
         ui.add_space(12.0);
+    }
+
+    /// `select_head()` on a phone (issue #13 item 9; the user's report of 2026-12-11: the title
+    /// ran into Select, and the hints spoke of clicks, keys and dragging; 2026-12-13: "No
+    /// dragging, selecting then merge"): the title, the count with a hint for a finger, then
+    /// Select, or Done, Rename…, Merge… and "N selected", then the page's search box, each on
+    /// lines of their own. Holding a card chooses it too (`hold_selects()`).
+    fn select_head_phone(&mut self, ui: &mut Ui, pal: &Palette, kind: &'static str, title: &str, sub: String, n: usize) {
+        use crate::look;
+        use crate::pages::pill_button;
+        use egui::RichText;
+        let texts = merge_texts(kind);
+        let multi = SELECT_KINDS.contains(&kind);
+        let selected = if multi { self.group_selected.len() } else { 0 };
+        let selecting = multi && (self.group_select_mode || selected > 0);
+        ui.add(egui::Label::new(RichText::new(title).font(look::title(26.0)).color(pal.text)).wrap());
+        let mut sub = sub;
+        if multi && n > 0 {
+            sub += " · ";
+            sub += i18n::tr(if selecting { texts.tap } else { texts.hold });
+        }
+        ui.add(egui::Label::new(RichText::new(sub).color(pal.secondary)).wrap());
+        if multi && n > 0 {
+            ui.add_space(6.0);
+            ui.horizontal_wrapped(|ui| {
+                if selecting {
+                    if pill_button(ui, pal, None, tr!("Done"), true, true).clicked() {
+                        self.done_selecting();
+                    }
+                    if pill_button(ui, pal, None, tr!("Rename…"), false, selected == 1).clicked() {
+                        self.rename_selected();
+                    }
+                    if pill_button(ui, pal, None, tr!("Merge…"), false, selected >= 2).clicked() {
+                        self.merge_selected();
+                    }
+                    ui.label(RichText::new(tr!("{n} selected", n = selected)).color(pal.secondary));
+                } else if pill_button(ui, pal, Some(crate::icons::Icon::Check), tr!("Select"), false, true).clicked() {
+                    self.group_select_mode = true;
+                }
+            });
+        }
+        ui.add_space(6.0);
+        ui.horizontal(|ui| self.page_search_box(ui, pal));
+        ui.add_space(10.0);
+    }
+
+    /// issue #13 item 9: on a phone, holding a card of a page whose cards are chosen chooses it
+    /// (and starts choosing; holding it again leaves it out), instead of opening its menu, which
+    /// the card's ⋮ opens there (`phone::card_more()`). True when the hold was taken.
+    pub fn hold_selects(&mut self, ui: &Ui, resp: &egui::Response, key: &str) -> bool {
+        if !crate::phone::is_phone(ui.ctx()) || !resp.long_touched() {
+            return false;
+        }
+        self.group_select_mode = true;
+        if self.group_selected.iter().any(|s| s == key) {
+            self.group_selected.retain(|s| s != key);
+        } else {
+            self.group_selected.push(key.to_string());
+        }
+        true
     }
 }

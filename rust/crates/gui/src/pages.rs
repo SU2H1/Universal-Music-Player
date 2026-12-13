@@ -702,10 +702,18 @@ impl Player {
                 crate::streaks::flame_tip(ui, r, ("album", &key), streak);
             }
         }
-        let g = elided(ui, tr_name(&title), look::title(13.0), pal.text, size);
+        // issue #13 item 9: on a phone holding the card chooses it, and its ⋮ opens its menu
+        let phone_multi = multi && crate::phone::is_phone(ui.ctx());
+        let room = if phone_multi { size - crate::phone::CARD_MORE } else { size };
+        let g = elided(ui, tr_name(&title), look::title(13.0), pal.text, room);
         ui.painter().galley(pos2(rect.left(), crect.bottom() + 6.0), g, pal.text);
-        let g = elided(ui, tr_name(&artist), look::text(12.0), pal.secondary, size);
+        let g = elided(ui, tr_name(&artist), look::text(12.0), pal.secondary, room);
         ui.painter().galley(pos2(rect.left(), crect.bottom() + 24.0), g, pal.secondary);
+        let more = phone_multi.then(|| crate::phone::card_more(ui, Rect::from_min_max(pos2(rect.left(), crect.bottom() + 2.0), rect.max), ("album", &key)));
+        if let Some(m) = &more {
+            self.phone.card_mores.push((key.clone(), m.rect));
+            self.hold_selects(ui, &resp, &key);
+        }
         let mac_menu = cfg!(target_os = "macos") && resp.clicked() && ui.input(|i| i.modifiers.ctrl && !i.modifiers.mac_cmd);
         if resp.clicked() && !mac_menu && !drag.busy {
             let quick = resp.interact_pointer_pos().is_some_and(|p| (p - (crect.left_bottom() + vec2(24.0, -24.0))).length() < 17.0);
@@ -725,7 +733,10 @@ impl Player {
                 self.go(Page::Album(key.clone()));
             }
         }
-        let menu = egui::Popup::context_menu(&resp);
+        let menu = match &more {
+            Some(more) => egui::Popup::menu(more),
+            None => egui::Popup::context_menu(&resp),
+        };
         let menu = if mac_menu { menu.open_memory(Some(egui::SetOpenCommand::Bool(true))) } else { menu };
         menu.show(|ui| {
             if is_sel && self.group_selected.len() > 1 {
@@ -1794,16 +1805,31 @@ impl Player {
         // composer" (genre) with only its number of songs (2.6, 1t)
         // (centred under a round cover)
         let at = |w: f32| if round { rect.center().x - w / 2.0 } else { rect.left() };
-        let g = elided(ui, &crate::player::group_label(kind, &name), look::title(13.0), pal.text, size);
+        // (on a phone the card's ⋮ takes the right end of its first line)
+        // (on a phone the card's ⋮ takes the right end of its lines; a centred name keeps clear
+        // of it on both sides)
+        let room = match (multi && crate::phone::is_phone(ui.ctx()), round) {
+            (false, _) => size,
+            (true, true) => size - 2.0 * crate::phone::CARD_MORE,
+            (true, false) => size - crate::phone::CARD_MORE,
+        };
+        let g = elided(ui, &crate::player::group_label(kind, &name), look::title(13.0), pal.text, room);
         ui.painter().galley(pos2(at(g.size().x), crect.bottom() + 6.0), g, pal.text);
         let sub = if folder {
             crate::player::plural(songs, "song")
         } else {
             format!("{} · {}", crate::player::plural(albums.len(), "album"), crate::player::plural(songs, "song"))
         };
-        let g = elided(ui, &sub, look::text(12.0), pal.secondary, size);
+        let g = elided(ui, &sub, look::text(12.0), pal.secondary, room);
         ui.painter().galley(pos2(at(g.size().x), crect.bottom() + 24.0), g, pal.secondary);
         let resp = resp.on_hover_cursor(egui::CursorIcon::PointingHand);
+        // issue #13 item 9: on a phone holding the card chooses it, and its ⋮ opens its menu
+        let more = (multi && crate::phone::is_phone(ui.ctx()))
+            .then(|| crate::phone::card_more(ui, Rect::from_min_max(pos2(rect.left(), crect.bottom() + 2.0), rect.max), (kind, &name)));
+        if let Some(m) = &more {
+            self.phone.card_mores.push((name.clone(), m.rect));
+            self.hold_selects(ui, &resp, &name);
+        }
         // macOS: Ctrl-click is a right-click there (Cmd-click selects)
         let mac_menu = cfg!(target_os = "macos") && resp.clicked() && ui.input(|i| i.modifiers.ctrl && !i.modifiers.mac_cmd);
         if resp.clicked() && !mac_menu && !drag.busy {
@@ -1820,7 +1846,10 @@ impl Player {
                 self.go(Page::Group(kind, name.clone()));
             }
         }
-        let menu = egui::Popup::context_menu(&resp);
+        let menu = match &more {
+            Some(more) => egui::Popup::menu(more),
+            None => egui::Popup::context_menu(&resp),
+        };
         let menu = if mac_menu { menu.open_memory(Some(egui::SetOpenCommand::Bool(true))) } else { menu };
         menu.show(|ui| {
             if is_sel && self.group_selected.len() > 1 {
