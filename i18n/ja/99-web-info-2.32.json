@@ -1,0 +1,10 @@
+{
+  "strings": {
+    "Read more": "続きを読む",
+    "Show less": "折りたたむ",
+    "Photo: {credit}": "写真：{credit}",
+    "Latest album: {album}": "最新アルバム：{album}",
+    "Artist photos and album information from the internet": "インターネットからアーティスト写真とアルバム情報を表示",
+    "Show a photo of the artist on artist pages and a short description of the album on album pages, from Wikipedia and Wikimedia Commons, found through MusicBrainz. Only the artist's and the album's names are sent, one request at a time, when a page is first shown, and what is found is kept, so each page is looked up once. Off: artist pages show the cover of the artist's latest album, and album pages no description.": "アーティストのページにアーティストの写真を、アルバムのページにアルバムの短い紹介文を表示します。MusicBrainzを通じて見つけたWikipediaとWikimedia Commonsの情報を使います。送信するのはアーティスト名とアルバム名だけで、ページを初めて表示したときに1件ずつ問い合わせます。見つかった情報は保存されるため、各ページの問い合わせは一度だけです。オフにすると、アーティストのページにはそのアーティストの最新アルバムのジャケットが表示され、アルバムのページには紹介文が表示されません。"
+  }
+}

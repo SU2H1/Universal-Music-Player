@@ -3536,3 +3536,41 @@ outside fonts, scripts or images), puts every text in through `textContent`, and
 Content-Security-Policy; it is in the app's language, and follows a change of language at its next load.
 
 A fix found on CI went into the same release: on macOS a program started by one thread could keep a pipe that another thread had just made (Rust marks it close-on-exec only after making it there), so whoever read that pipe waited for the wrong program. Programs started through `probe::command()` now get only standard input, output and errors on macOS, and `probe::output_within()` no longer waits for a pipe's end once its program has ended.
+
+## 2.32 (built on 2026-12-13)
+
+The user's asks of 2026-12-13, sent while the Android version was being built: "Album page should be like this but no
+description for now. Make the artist page the same but the picture should be the latest album photo for now" (with a
+phone screenshot of another app's album page: the cover over a background in its colour, centred title, artist, a line
+with genre, year and format, Shuffle, Play and an add button, a description with MORE, numbered tracks), then "If
+possible use Wikipedia API or music brain to have artist photo, implement that to desktop as well. In fact, also use
+Wikipedia API or musicbrainz to include consise info regarding album if possible". The screenshot was taken as an idea
+for the layout only; the pages keep the app's own design.
+
+### Album pages
+
+The header stands on a background in the cover's colour that fades into the page. The line under the artist says the
+genre, the year, the quality most of the album's songs have (such as Hi-Res Lossless) and the songs and minutes. Under
+the buttons is the album's description: the opening paragraph of its Wikipedia article (at most about 600 characters,
+cut at the end of a sentence), three lines of it with "…", Read more (Show less) and a Wikipedia link to the article.
+An album that MusicBrainz or Wikipedia does not know shows no description, as before.
+
+### Artist pages
+
+The Artists and Album Artists pages of one artist show a round picture beside the name, the "Artist · N albums, M
+songs" line, Play and Shuffle, on the picture's colour, and then the artist's albums. The picture is the artist's photo
+from Wikimedia Commons (Wikidata's image of the artist found through MusicBrainz), with its photographer and licence in
+the hover text and its Commons page on a click; without one it is the cover of the artist's latest album (the highest
+year), which opens that album. Genres, years and composers keep their pages.
+
+### Settled while building
+
+Only the album's or artist's name is sent, to MusicBrainz (through the one-per-second gate the other lookups share),
+then only Wikidata ids, article titles and file names to Wikimedia, one request at a time, with the app's User-Agent and
+Retry-After honoured. A page is looked up when it is first shown; answers are kept in `library.sqlite` (photos in
+`artist-photos`), so it works offline afterwards, and an album or artist with nothing found is asked again after 30
+days. In Japanese the Japanese article is used when there is one. The switch Settings → Library → "Artist photos and
+album information from the internet" is on by default (the user asked for the feature); off, nothing is sent, artist
+pages show the latest album's cover and album pages no description. Credits for Wikipedia, Wikidata and Wikimedia
+Commons are in the README's Acknowledgements only (the user's rule of 2026-12-10), and each description and photo shows
+where it comes from.

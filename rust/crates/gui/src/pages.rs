@@ -209,6 +209,24 @@ fn minutes(tracks: &[&Track]) -> String {
     tr!("{a}, {b}", a = songs, b = time)
 }
 
+/// 2.32: an album's quality on its page ("Hi-Res Lossless", "Lossless", "MP3 320 kbps"): the one
+/// most of its songs have (the better one of a tie), in the language in use.
+fn album_quality(tracks: &[&Track]) -> String {
+    let mut counts: Vec<(String, usize, (i64, i64, bool, i64))> = vec![];
+    for t in tracks {
+        let q = musiclib::quality(t);
+        let rank = musiclib::quality_sort(t);
+        match counts.iter_mut().find(|c| c.0 == q) {
+            Some(c) => {
+                c.1 += 1;
+                c.2 = c.2.max(rank);
+            }
+            None => counts.push((q, 1, rank)),
+        }
+    }
+    counts.into_iter().max_by(|a, b| (a.1, a.2).cmp(&(b.1, b.2))).map(|c| tr_text(&c.0)).unwrap_or_default()
+}
+
 /// What a piece of a link line opens (Now Playing, the LCD).
 #[derive(Clone, Debug, PartialEq)]
 pub enum Link {
@@ -897,6 +915,8 @@ impl Player {
             self.go(Page::Albums);
             return;
         };
+        // 2.32: the header stands on the colour of the cover, painted here once its height is known
+        let backdrop = ui.painter().add(egui::Shape::Noop);
         // the back link and, at the right, the page's search box (2.6, 1ac)
         let mut back = false;
         self.search_row(ui, pal, |p, ui| {
@@ -921,6 +941,9 @@ impl Player {
         let filtering = self.page_filtering();
         // Play and Shuffle: the album's songs in track order, those the search box keeps
         let paths: Vec<String> = a.tracks.iter().map(|t| t.path.clone()).filter(|p| !filtering || list.contains(p)).collect();
+        // 2.32: the album's description from Wikipedia, when it is known
+        self.webinfo.clear_rects();
+        let about = self.album_about(&a);
         ui.horizontal(|ui| {
             // 2.5: a click opens the Cover window (the page is the album already), a right click
             // the cover's menu (Cover…, Change Cover…, Search Cover Online ▸)
@@ -945,7 +968,8 @@ impl Player {
             }
             ui.add_space(22.0);
             ui.vertical(|ui| {
-                ui.add_space(70.0);
+                // the lines beside the cover in its middle; with a description, from its top
+                ui.add_space(if about.is_some() { 10.0 } else { 70.0 });
                 ui.label(RichText::new(tr_name(&a.title)).font(look::title(26.0)).color(pal.text));
                 // each artist of the field its own link to its page
                 let names = {
@@ -970,8 +994,10 @@ impl Player {
                     }
                 });
                 let refs: Vec<&Track> = a.tracks.iter().collect();
-                // "Pop · 2020 · 10 songs, 40 minutes": 2.6 (1d) each genre a link to its page
-                let rest: Vec<String> = [a.year.clone(), minutes(&refs)].into_iter().filter(|s| !s.is_empty()).collect();
+                // "Pop · 2020 · Hi-Res Lossless · 10 songs, 40 minutes": 2.6 (1d) each genre a link to
+                // its page; 2.32 the quality most of its songs have
+                let rest: Vec<String> =
+                    [a.year.clone(), album_quality(&refs), minutes(&refs)].into_iter().filter(|s| !s.is_empty()).collect();
                 let genres = self.lib.genre_parts(&a.genre);
                 // wraps where a field of many genres is longer than the page (2.6, 1ah)
                 ui.horizontal_wrapped(|ui| {
@@ -1016,8 +1042,12 @@ impl Player {
                     self.album_more_rect = Some(r.rect);
                     egui::Popup::menu(&r).show(|ui| self.album_menu(ui, idx));
                 });
+                if let Some(e) = &about {
+                    self.album_about_ui(ui, pal, &a, e);
+                }
             });
         });
+        crate::webinfo::paint_backdrop(ui, pal, backdrop, self.covers.colour(&a.key), ui.cursor().top() + 40.0);
         ui.add_space(18.0);
         if list.is_empty() {
             self.nothing_matches(ui, pal);
@@ -1927,6 +1957,9 @@ impl Player {
     /// One artist, album artist, genre, year or composer: its albums (artists) or songs,
     /// Play, Shuffle and "…" (its menu).
     fn group_item_page(&mut self, ui: &mut Ui, pal: &Palette, kind: &'static str, name: &str) {
+        // 2.32: an artist page's header stands on the colour of its picture (as an album page's)
+        let backdrop = ui.painter().add(egui::Shape::Noop);
+        self.webinfo.clear_rects();
         // the back link and, at the right, the page's search box (2.6, 1ac)
         let mut back = false;
         self.search_row(ui, pal, |_, ui| back = back_link(ui, pal, tr!("Back")).clicked());
@@ -1986,6 +2019,36 @@ impl Player {
         let folder = crate::player::is_folder_group(kind, &gname);
         // "Playing from Songs without a composer" (the English label, shown translated)
         let qname: &str = if folder { crate::player::folder_label(kind).unwrap_or(&gname) } else { &gname };
+        let word = i18n::tr(word);
+        let sub = if folder && filtering {
+            of_count(list.len(), songs, "song")
+        } else if folder {
+            crate::player::plural(songs, "song")
+        } else if cards && filtering {
+            format!("{word} · {}", of_count(shown_albums.len(), albums.len(), "album"))
+        } else if cards {
+            let counts =
+                tr!("{a}, {b}", a = crate::player::plural(albums.len(), "album"), b = crate::player::plural(songs, "song"));
+            format!("{word} · {counts}")
+        } else if filtering {
+            format!("{word} · {}", of_count(list.len(), songs, "song"))
+        } else {
+            format!("{word} · {}", crate::player::plural(songs, "song"))
+        };
+        let title_text = crate::player::group_label(kind, &gname);
+        if cards {
+            // 2.32: the artist's photo (else its latest album's cover) at the left, then the name,
+            // the counts, Play and Shuffle, as on an album page
+            let colour = self.artist_header(ui, pal, &gname, &albums, &title_text, &sub, qname, &play);
+            crate::webinfo::paint_backdrop(ui, pal, backdrop, colour, ui.cursor().top() + 40.0);
+            ui.add_space(18.0);
+            if list.is_empty() || shown_albums.is_empty() {
+                self.nothing_matches(ui, pal);
+            } else {
+                self.album_grid(ui, pal, &shown_albums);
+            }
+            return;
+        }
         // 2.6 (1ag): the title ends before Play, Shuffle and "…" (as wide as they were drawn
         // last frame), cut with "…" and shown whole on hover, so a long name (a genre field of
         // several genres) never runs under them
@@ -1995,27 +2058,8 @@ impl Player {
             let left_w = (ui.available_width() - buttons_w - 16.0).max(80.0);
             ui.vertical(|ui| {
                 ui.set_max_width(left_w);
-                let title = ui.add(egui::Label::new(RichText::new(crate::player::group_label(kind, &gname)).font(look::title(28.0)).color(pal.text)).truncate());
+                let title = ui.add(egui::Label::new(RichText::new(title_text).font(look::title(28.0)).color(pal.text)).truncate());
                 self.group_title_rect = Some(title.rect);
-                let word = i18n::tr(word);
-                let sub = if folder && filtering {
-                    of_count(list.len(), songs, "song")
-                } else if folder {
-                    crate::player::plural(songs, "song")
-                } else if cards && filtering {
-                    format!("{word} · {}", of_count(shown_albums.len(), albums.len(), "album"))
-                } else if cards {
-                    let counts = tr!(
-                        "{a}, {b}",
-                        a = crate::player::plural(albums.len(), "album"),
-                        b = crate::player::plural(songs, "song")
-                    );
-                    format!("{word} · {counts}")
-                } else if filtering {
-                    format!("{word} · {}", of_count(list.len(), songs, "song"))
-                } else {
-                    format!("{word} · {}", crate::player::plural(songs, "song"))
-                };
                 ui.add(egui::Label::new(RichText::new(sub).color(pal.secondary)).truncate());
             });
             let right = ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
@@ -2039,10 +2083,8 @@ impl Player {
             ui.ctx().data_mut(|d| d.insert_temp(buttons_id, right.inner));
         });
         ui.add_space(12.0);
-        if list.is_empty() || (cards && shown_albums.is_empty()) {
+        if list.is_empty() {
             self.nothing_matches(ui, pal);
-        } else if cards {
-            self.album_grid(ui, pal, &shown_albums);
         } else {
             self.song_table(ui, pal, &list, qname, true);
         }
