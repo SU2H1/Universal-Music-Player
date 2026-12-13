@@ -321,6 +321,7 @@ impl Player {
         self.moods.stop = stop.clone();
         let ctx = self.ctx.clone();
         let spawned = std::thread::Builder::new().name("moods".into()).spawn(move || {
+            realhires::background_thread();
             let res = MoodStore::open(None).ok().map(|store| {
                 let p = tx.clone();
                 let c = ctx.clone();

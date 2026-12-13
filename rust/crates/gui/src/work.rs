@@ -261,16 +261,19 @@ pub fn start_scan(
         let workers = jobs.min(todo.len()).max(1);
         for _ in 0..workers {
             let (rtx, next, todo, cfg, stop) = (rtx.clone(), next.clone(), todo.clone(), cfg.clone(), stop2.clone());
-            std::thread::spawn(move || loop {
-                if stop.load(Ordering::Relaxed) {
-                    break;
-                }
-                let i = next.fetch_add(1, Ordering::SeqCst);
-                let Some(f) = todo.get(i) else { break };
-                let r = analyze_file(f, max_seconds, false, true, Some(&cfg));
-                realhires::applog::scan_failure(&r); // 2.6 (12): an analysis that failed, with FFmpeg's words
-                if rtx.send(r).is_err() {
-                    break;
+            std::thread::spawn(move || {
+                realhires::background_thread(); // issue #13 item 9: below the screen on a phone
+                loop {
+                    if stop.load(Ordering::Relaxed) {
+                        break;
+                    }
+                    let i = next.fetch_add(1, Ordering::SeqCst);
+                    let Some(f) = todo.get(i) else { break };
+                    let r = analyze_file(f, max_seconds, false, true, Some(&cfg));
+                    realhires::applog::scan_failure(&r); // 2.6 (12): an analysis that failed, with FFmpeg's words
+                    if rtx.send(r).is_err() {
+                        break;
+                    }
                 }
             });
         }
@@ -328,6 +331,7 @@ impl GraphWorker {
 pub fn start_covers(post: Post) -> Sender<(String, Vec<String>)> {
     let (tx, rx) = mpsc::channel::<(String, Vec<String>)>();
     std::thread::spawn(move || {
+        realhires::background_thread();
         while let Ok((key, tracks)) = rx.recv() {
             let png = realhires::covers::cached_cover_png(&tracks, 150); // kept on disk: made only once
             post.send(Msg::Cover { key, png });

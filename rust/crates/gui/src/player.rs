@@ -1547,6 +1547,7 @@ impl Player {
         std::thread::Builder::new()
             .name("library-update".into())
             .spawn(move || {
+                realhires::background_thread(); // issue #13 item 9: below the screen on a phone
                 let files = musiclib::library_files(&cfg);
                 let _ = tx.send(LibMsg::Progress(0, files.len()));
                 let Ok(mut lib) = Library::open(None) else {
