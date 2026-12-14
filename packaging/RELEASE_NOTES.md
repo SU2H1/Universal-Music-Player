@@ -1,14 +1,14 @@
 **Desktop version.** This release is the desktop app for Windows, macOS and Linux. The Android app is separate and is not part of this release.
 
-## What's new in 2.32.0
+## What's new in 2.33.0
 
-**Album pages with a description.** The top of an album page now stands on the colour of its cover, the line under the artist also says the album's quality (such as Hi-Res Lossless), and under the buttons is a short description of the album from its Wikipedia article: three lines, **Read more** for the rest, and a link to the article.
+**Artist photos and album information, ready before you open a page.** After each library update (at start, after an update or a Refresh), the app now looks up the photos and descriptions of all your albums and artists in the background, so most album and artist pages already show them when you open them. It still sends only the album's or artist's name, one request at a time, and a page you open is looked up first. Each album and artist is looked up once; what is found is kept, so later starts ask nothing again.
 
-**Artist pages with a photo and a description.** An artist's page opens with a round photo of the artist beside the name, with **Play** and **Shuffle** and a short description of the artist from Wikipedia under them (three lines, **Read more**, a link to the article), on the photo's colour, and the artist's albums below. The photo comes from Wikimedia Commons (rest the pointer on it for the photographer and the licence; a click opens its page). An artist without a photo there shows the cover of their latest album instead, which opens that album. Album Artists pages look the same.
+**Shown at the bottom of the sidebar.** While it runs, the bottom of the sidebar says "Getting artist photos and album information: 12 of 340" with a thin progress bar. Its **×** stops it until the next library update, and so does turning off **Settings → Library → Artist and album information from the internet**. Without the internet it stops by itself after a few failed lookups and tries again after the next update.
 
-**Your own artist photo.** Right-click the artist's picture, or open the page's **…** menu, and choose **Choose Photo…** to use a JPEG or PNG of your own instead. **Use the Automatic Photo** in the same menu goes back.
+**The app slows itself down.** When MusicBrainz says it is busy, the app now spaces all its requests further apart and only slowly speeds up again, so the "the server asked to slow down" warnings in the log stop repeating. Wikipedia and Wikimedia Commons are paced the same way. A page you open while its lookup is still waiting goes first again.
 
-**How it is looked up.** The app finds the album or artist on MusicBrainz and follows its links to Wikipedia and Wikimedia Commons, when a page is first shown. Only the album's or artist's name is sent, one request at a time, and what is found is kept, so each page is looked up once and works without the internet afterwards. When the app is in Japanese, the Japanese article is used where there is one. **Settings → Library → Artist and album information from the internet** turns it off.
+**No package for Intel Macs any more.** Apple no longer makes Intel Macs, so from this version on the app is built for Macs with Apple silicon (M1 and later) only. The packages of earlier versions stay on their release pages.
 
 ## Download
 

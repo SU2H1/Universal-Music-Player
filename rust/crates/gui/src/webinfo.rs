@@ -19,8 +19,18 @@
 //! credit on hover and its page on Commons on a click, else the cover of the artist's latest
 //! album, which opens that album.  A photo the user chose (the picture's right-click menu or
 //! the page's "…") comes before both, also while the lookups are off.
+//!
+//! 2.33 (the user's ask of 2026-12-14, "Can't do it in parallel when scanning library?", then
+//! "Yes please" to looking them up in the background): after each library update
+//! (`webinfo_background()`, from `after_library_update()`) every album and artist (and album
+//! artist) is queued for the same worker, behind the pages' asks: those the store knows are
+//! passed over (`Queue::unchecked`), the others are looked up one at a time and kept
+//! (`Queue::todo`), so their pages are ready when they are opened.  Nothing of it is drawn
+//! or turned into textures; the run is a row of the background jobs area (`JobKind::WebInfo`),
+//! whose × stops it until the next update, as turning the setting off does.  `MAX_FAILS`
+//! failures in a row (no network) end the run, and the next update tries the rest again.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Receiver, Sender};
@@ -46,6 +56,9 @@ pub const ABOUT_W: f32 = 640.0;
 pub const ABOUT_ROWS: usize = 3;
 /// The picture of an album or artist page (points).
 pub const PICTURE: f32 = 220.0;
+/// 2.33: the background run ends after this many failed lookups in a row (no network, a
+/// service that is down); the next library update tries the rest again.
+pub const MAX_FAILS: usize = 3;
 
 #[derive(Clone, Debug)]
 enum Job {
@@ -76,7 +89,39 @@ pub(crate) struct ArtistShown {
     pub entry: Entry,
 }
 
-type Shared = Arc<(Mutex<(Vec<Job>, bool)>, Condvar)>;
+/// What the worker has to do: the pages' asks, and (2.33) the background run's.
+#[derive(Default)]
+struct Queue {
+    /// the pages' asks, answered newest first (the page shown now)
+    page: Vec<Job>,
+    /// the background run's albums and artists not checked against the store yet
+    unchecked: VecDeque<Job>,
+    /// ... and those the store does not know, to look up, in order
+    todo: VecDeque<Job>,
+    /// the background run's lookups done, and in all (0: no run, or nothing to look up)
+    done: usize,
+    total: usize,
+    /// the background run (a new one or a stop counts on, so what was running then is not
+    /// counted in the next)
+    run: u64,
+    quit: bool,
+}
+
+impl Queue {
+    fn background_idle(&self) -> bool {
+        self.unchecked.is_empty() && self.todo.is_empty()
+    }
+
+    fn end_background(&mut self) {
+        self.unchecked.clear();
+        self.todo.clear();
+        self.done = 0;
+        self.total = 0;
+        self.run += 1;
+    }
+}
+
+type Shared = Arc<(Mutex<Queue>, Condvar)>;
 
 #[derive(Default)]
 pub(crate) struct WebInfo {
@@ -105,6 +150,10 @@ pub(crate) struct WebInfo {
     pub answers: usize,
     /// the artist whose photo is being chosen in the app's own file window (Android)
     pub photo_for: Option<String>,
+    /// 2.33: a background run was started (and not stopped)
+    background: bool,
+    /// 2.33: the ask put first last (the page shown)
+    front: Option<(&'static str, String)>,
 }
 
 impl WebInfo {
@@ -123,7 +172,7 @@ impl Drop for WebInfo {
         self.stop.store(true, Ordering::Relaxed);
         if let Some(jobs) = &self.jobs {
             let (lock, cv) = &**jobs;
-            lock.lock().unwrap_or_else(|e| e.into_inner()).1 = true;
+            lock.lock().unwrap_or_else(|e| e.into_inner()).quit = true;
             cv.notify_all();
         }
     }
@@ -137,43 +186,105 @@ fn decode(png: &[u8]) -> Option<(egui::ColorImage, Option<[u8; 3]>)> {
     Some((egui::ColorImage::from_rgba_unmultiplied([w, h], rgba.as_raw()), colour))
 }
 
+/// What the worker does next.
+enum Next {
+    /// a page's ask
+    Page(Job),
+    /// 2.33: a background ask to check against the store, and one to look up (of run `u64`)
+    Check(Job, u64),
+    Look(Job, u64),
+}
+
 fn work(jobs: Shared, tx: Sender<Answer>, stop: Arc<AtomicBool>, ctx: egui::Context) {
     let store = InfoStore::open(None).ok();
     let mut wiki = wi::WikiClient::new().with_stop(stop.clone());
+    let mut fails = 0;
     loop {
-        let job = {
+        let next = {
             let (lock, cv) = &*jobs;
             let mut q = lock.lock().unwrap_or_else(|e| e.into_inner());
-            while q.0.is_empty() && !q.1 {
+            while q.page.is_empty() && q.background_idle() && !q.quit {
                 q = cv.wait(q).unwrap_or_else(|e| e.into_inner());
             }
-            if q.1 {
+            if q.quit {
                 return;
             }
-            q.0.pop() // newest first: the page shown now
-        };
-        let Some(job) = job else { continue };
-        let answer = match answer(&job, store.as_ref(), &mut wiki, &stop) {
-            Ok(a) => a,
-            Err(WebError::Stopped) => return,
-            Err(WebError::Failed(_)) => {
-                let (kind, key) = job.id();
-                Answer::Failed(kind, key)
+            if store.is_none() && q.page.is_empty() {
+                q.end_background(); // nothing could be kept
+                continue;
+            }
+            let run = q.run;
+            match q.page.pop() {
+                Some(job) => Next::Page(job),
+                None => match q.unchecked.pop_front() {
+                    Some(job) => Next::Check(job, run),
+                    None => match q.todo.pop_front() {
+                        Some(job) => Next::Look(job, run),
+                        None => continue,
+                    },
+                },
             }
         };
-        if tx.send(answer).is_err() {
-            return;
+        match next {
+            Next::Page(job) => {
+                let answer = match answer(&job, store.as_ref(), &mut wiki, &stop, true) {
+                    Ok(a) => a,
+                    Err(WebError::Stopped) => return,
+                    Err(WebError::Failed(_)) => {
+                        let (kind, key) = job.id();
+                        Answer::Failed(kind, key)
+                    }
+                };
+                if tx.send(answer).is_err() {
+                    return;
+                }
+            }
+            Next::Check(job, run) => {
+                let (kind, key) = job.id();
+                let known = store.as_ref().is_some_and(|s| s.get(kind, &key, wi::now()).is_some());
+                let (lock, _) = &*jobs;
+                let mut q = lock.lock().unwrap_or_else(|e| e.into_inner());
+                if q.run == run && !known {
+                    q.todo.push_back(job);
+                    q.total += 1;
+                }
+                if q.run == run && q.background_idle() && q.total == 0 {
+                    q.end_background(); // everything was known
+                }
+                continue; // no repaint for the store's answers
+            }
+            Next::Look(job, run) => {
+                // the store is asked first again: a page may have looked it up meanwhile
+                match answer(&job, store.as_ref(), &mut wiki, &stop, false) {
+                    Ok(_) => fails = 0,
+                    Err(WebError::Stopped) => return,
+                    Err(WebError::Failed(_)) => fails += 1,
+                }
+                let (lock, _) = &*jobs;
+                let mut q = lock.lock().unwrap_or_else(|e| e.into_inner());
+                if q.run != run {
+                    fails = 0; // a lookup of a run that was stopped or replaced
+                } else {
+                    q.done += 1;
+                    if fails >= MAX_FAILS || q.background_idle() {
+                        fails = 0;
+                        q.end_background();
+                    }
+                }
+            }
         }
         ctx.request_repaint();
     }
 }
 
-/// One ask answered: from the store, else looked up (and kept).
+/// One ask answered: from the store, else looked up (and kept).  `pictures`: the artist's
+/// photo is decoded for the page (not for the background run, which only keeps it).
 fn answer(
     job: &Job,
     store: Option<&InfoStore>,
     wiki: &mut wi::WikiClient,
     stop: &Arc<AtomicBool>,
+    pictures: bool,
 ) -> Result<Answer, WebError> {
     let now = wi::now();
     match job {
@@ -199,6 +310,9 @@ fn answer(
                     if !e.found {
                         return Ok(Answer::Artist(key.clone(), None));
                     }
+                    if !pictures {
+                        return Ok(Answer::Artist(key.clone(), None));
+                    }
                     let png = s.photo_path(&e).and_then(|p| std::fs::read(p).ok());
                     let picture = png.as_deref().and_then(decode);
                     if png.is_none() || picture.is_some() {
@@ -215,7 +329,7 @@ fn answer(
                 }
                 return Ok(Answer::Artist(key.clone(), None));
             };
-            let picture = info.photo.as_ref().and_then(|p| decode(&p.png));
+            let picture = info.photo.as_ref().filter(|_| pictures).and_then(|p| decode(&p.png));
             let e = match store {
                 Some(s) => s.put_artist(key, &info, now),
                 None => wi::artist_entry(&info, now),
@@ -285,37 +399,185 @@ impl Player {
         self.scanner.cfg.online_info
     }
 
-    fn webinfo_ask(&mut self, job: Job) {
-        let id = job.id();
-        if self.webinfo.asked.contains(&id) || self.webinfo.failed.get(&id).is_some_and(|t| t.elapsed() < RETRY_AFTER) {
-            return;
-        }
-        self.webinfo.failed.remove(&id);
-        self.webinfo.asked.insert(id);
+    /// The worker's queue, starting the worker the first time.
+    fn webinfo_queue(&mut self) -> Option<Shared> {
         if self.webinfo.jobs.is_none() {
-            let jobs: Shared = Arc::new((Mutex::new((vec![], false)), Condvar::new()));
+            let jobs: Shared = Arc::new((Mutex::new(Queue::default()), Condvar::new()));
             let (tx, rx) = mpsc::channel();
             let (j, stop, ctx) = (jobs.clone(), self.webinfo.stop.clone(), self.ctx.clone());
             let started = std::thread::Builder::new().name("webinfo".into()).spawn(move || work(j, tx, stop, ctx));
             if started.is_err() {
-                return;
+                return None;
             }
             self.webinfo.jobs = Some(jobs);
             self.webinfo.rx = Some(rx);
         }
-        let Some(jobs) = &self.webinfo.jobs else { return };
-        let (lock, cv) = &**jobs;
+        self.webinfo.jobs.clone()
+    }
+
+    fn webinfo_ask(&mut self, job: Job) {
+        let id = job.id();
+        if self.webinfo.failed.get(&id).is_some_and(|t| t.elapsed() < RETRY_AFTER) {
+            return;
+        }
+        if self.webinfo.asked.contains(&id) {
+            // 2.33: a page shown again whose ask still waits goes next (once, not every frame)
+            if self.webinfo.front.as_ref() != Some(&id) {
+                if let Some(jobs) = &self.webinfo.jobs {
+                    let mut q = jobs.0.lock().unwrap_or_else(|e| e.into_inner());
+                    if let Some(i) = q.page.iter().position(|j| j.id() == id) {
+                        let j = q.page.remove(i);
+                        q.page.push(j);
+                    }
+                }
+                self.webinfo.front = Some(id);
+            }
+            return;
+        }
+        self.webinfo.failed.remove(&id);
+        self.webinfo.asked.insert(id.clone());
+        self.webinfo.front = Some(id);
+        let Some(jobs) = self.webinfo_queue() else { return };
+        let (lock, cv) = &*jobs;
         let mut q = lock.lock().unwrap_or_else(|e| e.into_inner());
-        q.0.push(job);
-        if q.0.len() > MAX_JOBS {
-            let old = q.0.remove(0);
+        q.page.push(job);
+        if q.page.len() > MAX_JOBS {
+            let old = q.page.remove(0);
             self.webinfo.asked.remove(&old.id());
         }
         cv.notify_all();
     }
 
+    /// 2.33: after a library update, look every album and artist (and album artist) of the
+    /// library up in the background, behind the pages' asks, unless the store knows it; a run
+    /// that was going on starts again with the library as it is now.
+    pub(crate) fn webinfo_background(&mut self) {
+        if !self.online_info_on() {
+            return;
+        }
+        let langs = wi::languages(&self.scanner.cfg.language);
+        let mut seen = HashSet::new();
+        let mut jobs = vec![];
+        for kind in ["artists", "album_artists"] {
+            for (gi, g) in self.lib.groups(kind).iter().enumerate() {
+                let albums = self.lib.group_albums.get(kind).and_then(|v| v.get(gi)).map(Vec::as_slice).unwrap_or(&[]);
+                if let Some(job) = self.artist_job(&g.name, albums, &langs) {
+                    if seen.insert(job.id()) {
+                        jobs.push(job);
+                    }
+                }
+            }
+        }
+        for a in &self.lib.albums {
+            if let Some(job) = self.album_job(a, &langs) {
+                if seen.insert(job.id()) {
+                    jobs.push(job);
+                }
+            }
+        }
+        if jobs.is_empty() {
+            return self.webinfo_stop_background();
+        }
+        let Some(queue) = self.webinfo_queue() else { return };
+        let (lock, cv) = &*queue;
+        let mut q = lock.lock().unwrap_or_else(|e| e.into_inner());
+        q.end_background();
+        q.unchecked = jobs.into();
+        self.webinfo.background = true;
+        cv.notify_all();
+    }
+
+    /// 2.33: × on the background run's row, or the setting turned off: the run stops (what
+    /// was found is kept); the next library update starts it again.
+    pub(crate) fn webinfo_stop_background(&mut self) {
+        self.webinfo.background = false;
+        if let Some(jobs) = &self.webinfo.jobs {
+            jobs.0.lock().unwrap_or_else(|e| e.into_inner()).end_background();
+        }
+    }
+
+    /// 2.33: the setting, the app's language or the MusicBrainz server changed: the background
+    /// run stops, and starts again (in the new language) when the setting is on.
+    pub(crate) fn webinfo_setting_changed(&mut self) {
+        self.webinfo_stop_background();
+        self.webinfo_background();
+    }
+
+    /// 2.33: the background run's lookups (done, in all), while it looks albums or artists up.
+    pub(crate) fn webinfo_progress(&self) -> Option<(usize, usize)> {
+        if !self.webinfo.background {
+            return None;
+        }
+        let q = self.webinfo.jobs.as_ref()?.0.lock().unwrap_or_else(|e| e.into_inner());
+        (q.total > 0).then_some((q.done.min(q.total), q.total))
+    }
+
+    /// 2.33 (tests): the worker stops, and the asks wait in a queue no worker takes from.
+    #[cfg(test)]
+    pub(crate) fn webinfo_hold(&mut self) {
+        if let Some(old) = self.webinfo.jobs.take() {
+            old.0.lock().unwrap_or_else(|e| e.into_inner()).quit = true;
+            old.1.notify_all();
+        }
+        self.webinfo.jobs = Some(Arc::new((Mutex::new(Queue::default()), Condvar::new())));
+    }
+
+    /// 2.33 (tests): the keys of the pages' asks waiting, the next last.
+    #[cfg(test)]
+    pub(crate) fn webinfo_pages(&self) -> Vec<String> {
+        let q = self.webinfo.jobs.as_ref().map(|j| j.0.lock().unwrap_or_else(|e| e.into_inner()).page.clone());
+        q.unwrap_or_default().iter().map(|j| j.id().1).collect()
+    }
+
+    /// 2.33 (tests): a background run was started and has nothing left to check or look up.
+    #[cfg(test)]
+    pub(crate) fn webinfo_idle(&self) -> bool {
+        self.webinfo.jobs.as_ref().is_some_and(|j| j.0.lock().unwrap_or_else(|e| e.into_inner()).background_idle())
+    }
+
+    /// The ask about album `a` (None: it has no names worth looking up).
+    fn album_job(&self, a: &Album, langs: &[&'static str]) -> Option<Job> {
+        let first = a.tracks.first()?;
+        if !looked_up(&first.album) || !looked_up(&a.artist) {
+            return None;
+        }
+        Some(Job::Album {
+            key: wi::album_key(&a.artist, &first.album, langs),
+            title: first.album.clone(),
+            artist: a.artist.clone(),
+            langs: langs.to_vec(),
+            server: self.scanner.cfg.musicbrainz_server.clone(),
+        })
+    }
+
+    /// The ask about the artist `name`, found through the titles of its latest albums
+    /// (`albums`: indexes of `lib.albums`).
+    fn artist_job(&self, name: &str, albums: &[usize], langs: &[&'static str]) -> Option<Job> {
+        if !looked_up(name) {
+            return None;
+        }
+        let mut list: Vec<&Album> = albums.iter().filter_map(|i| self.lib.albums.get(*i)).collect();
+        list.sort_by_key(|a| std::cmp::Reverse(year_of(a)));
+        let titles: Vec<String> = list
+            .iter()
+            .filter_map(|a| a.tracks.first().map(|t| t.album.clone()))
+            .filter(|t| looked_up(t))
+            .take(wi::ARTIST_ALBUMS)
+            .collect();
+        Some(Job::Artist {
+            key: wi::artist_key(name, langs),
+            name: name.to_string(),
+            albums: titles,
+            langs: langs.to_vec(),
+            server: self.scanner.cfg.musicbrainz_server.clone(),
+        })
+    }
+
     /// Every frame: the answers of the worker.
     pub(crate) fn webinfo_tick(&mut self) {
+        if self.webinfo.background && !self.online_info_on() {
+            self.webinfo_stop_background(); // 2.33: turned off (in Settings, or by another profile)
+        }
         let Some(rx) = &self.webinfo.rx else { return };
         let answers: Vec<Answer> = rx.try_iter().collect();
         for a in answers {
@@ -347,17 +609,14 @@ impl Player {
 
     /// The description of album `a` when it is known, asking for it the first time.
     pub(crate) fn album_about(&mut self, a: &Album) -> Option<Entry> {
-        let first = a.tracks.first()?;
-        if !self.online_info_on() || !looked_up(&first.album) || !looked_up(&a.artist) {
+        if !self.online_info_on() {
             return None;
         }
-        let langs = wi::languages(&self.scanner.cfg.language);
-        let key = wi::album_key(&a.artist, &first.album, &langs);
-        if let Some(e) = self.webinfo.albums.get(&key) {
+        let job = self.album_job(a, &wi::languages(&self.scanner.cfg.language))?;
+        if let Some(e) = self.webinfo.albums.get(&job.id().1) {
             return e.clone();
         }
-        let server = self.scanner.cfg.musicbrainz_server.clone();
-        self.webinfo_ask(Job::Album { key, title: first.album.clone(), artist: a.artist.clone(), langs, server });
+        self.webinfo_ask(job);
         None
     }
 
@@ -368,20 +627,10 @@ impl Player {
         if !self.online_info_on() || !looked_up(name) {
             return None;
         }
-        let langs = wi::languages(&self.scanner.cfg.language);
-        let key = wi::artist_key(name, &langs);
+        let key = wi::artist_key(name, &wi::languages(&self.scanner.cfg.language));
         if !self.webinfo.artists.contains_key(&key) {
-            let mut list: Vec<&Album> = albums.iter().filter_map(|i| self.lib.albums.get(*i)).collect();
-            list.sort_by_key(|a| std::cmp::Reverse(year_of(a)));
-            let titles: Vec<String> = list
-                .iter()
-                .filter_map(|a| a.tracks.first().map(|t| t.album.clone()))
-                .filter(|t| looked_up(t))
-                .take(wi::ARTIST_ALBUMS)
-                .collect();
-            let server = self.scanner.cfg.musicbrainz_server.clone();
-            let name = name.to_string();
-            self.webinfo_ask(Job::Artist { key: key.clone(), name, albums: titles, langs, server });
+            let job = self.artist_job(name, albums, &wi::languages(&self.scanner.cfg.language))?;
+            self.webinfo_ask(job);
             return None;
         }
         self.webinfo.artists.get(&key).and_then(Option::as_ref)

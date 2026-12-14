@@ -30,6 +30,14 @@ pub const TIMEOUT_S: f64 = 20.0;
 pub const MAX_ATTEMPTS: usize = 4;
 pub const MAX_BACKOFF_S: f64 = 8.0;
 pub const MAX_RETRY_AFTER_S: f64 = 600.0;
+/// 2.33 (the user's ask that the app keep to MusicBrainz's rate by itself): when MusicBrainz
+/// answers 503 or 429, the spacing of every request widens by this factor (from the
+/// client's interval), up to `MAX_SPACING_S` ...
+pub const SLOW_DOWN: f64 = 2.0;
+pub const MAX_SPACING_S: f64 = 16.0;
+/// ... and each answer that follows narrows it by this factor only, so it stays wider for a
+/// while (from 16 s back to 1 s takes about 55 answers).
+pub const RELAX: f64 = 0.95;
 pub const INTERVAL_ENV: &str = "REALHIRES_MUSICBRAINZ_INTERVAL";
 pub const SEARCH_LIMIT: usize = 10;
 pub const DURATION_TOLERANCE_S: f64 = 3.0;
@@ -125,9 +133,45 @@ pub fn recording_query(title: &str, artist: &str, album: &str) -> String {
 
 // ------------------------------------------------------------------- client ---
 
-/// The start of the last request of any client that uses the real clock, so
-/// the lookup window and the automatic lookup together keep one per second.
-static SHARED_LAST: std::sync::Mutex<Option<f64>> = std::sync::Mutex::new(None);
+/// How fast requests may go: when the last one started, the spacing in use (0: the client's
+/// own interval; 2.33: widened after MusicBrainz asks to slow down), and none before
+/// `not_before` (a Retry-After).
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+struct Pace {
+    last: Option<f64>,
+    spacing: f64,
+    not_before: f64,
+}
+
+impl Pace {
+    /// When the next request may start, for a client whose own interval is `interval`.
+    fn due(&self, interval: f64) -> f64 {
+        let gap = interval.max(self.spacing);
+        self.last.map_or(self.not_before, |s| self.not_before.max(s + gap))
+    }
+
+    /// MusicBrainz asked to slow down at `now` (`retry_after`: its Retry-After): every request
+    /// is spaced wider from now on; the wait before the next one.
+    fn slow_down(&mut self, interval: f64, now: f64, retry_after: Option<f64>) -> f64 {
+        self.spacing = (self.spacing.max(interval) * SLOW_DOWN).min(MAX_SPACING_S.max(interval));
+        let wait = retry_after.unwrap_or(0.0).max(self.spacing);
+        self.not_before = self.not_before.max(now + wait);
+        wait
+    }
+
+    /// An answer came: the spacing narrows a little, back to the client's own interval.
+    fn relax(&mut self, interval: f64) {
+        self.spacing *= RELAX;
+        if self.spacing <= interval + 0.01 {
+            self.spacing = 0.0;
+        }
+    }
+}
+
+/// The pace of every client that uses the real clock, so the lookup window, the automatic
+/// lookup, the cover search and the artist photos together keep to it (2.33: also the spacing
+/// and the Retry-After that one of them was told).
+static SHARED: std::sync::Mutex<Pace> = std::sync::Mutex::new(Pace { last: None, spacing: 0.0, not_before: 0.0 });
 
 /// Sequential MusicBrainz requests (one client per batch, used from one thread).
 pub struct MusicBrainzClient {
@@ -138,9 +182,10 @@ pub struct MusicBrainzClient {
     pub timeout: f64,
     clock: Box<dyn Fn() -> f64 + Send>,
     sleep: Box<dyn FnMut(f64) + Send>,
-    last_start: Option<f64>,
-    not_before: f64,
+    /// the pace of a client with a clock of its own (the tests)
+    own: Pace,
     /// true while the real clock is used: requests are spaced with every other such client
+    /// (`SHARED`)
     shared: bool,
     pub requests: usize,
 }
@@ -157,8 +202,7 @@ impl MusicBrainzClient {
             timeout: TIMEOUT_S,
             clock: Box::new(lyrics::monotonic),
             sleep: Box::new(|s| std::thread::sleep(Duration::from_secs_f64(s))),
-            last_start: None,
-            not_before: 0.0,
+            own: Pace::default(),
             shared: true,
             requests: 0,
         }
@@ -228,23 +272,29 @@ impl MusicBrainzClient {
         if self.stopped() {
             return Err(MbError::Stopped);
         }
-        let mut due = self.not_before;
-        if let Some(s) = self.last_start {
-            due = due.max(s + self.min_interval);
-        }
         if !self.shared {
+            let due = self.own.due(self.min_interval);
             let now = (self.clock)();
-            return self.wait(due - now);
+            self.wait(due - now)?;
+            self.own.last = Some((self.clock)());
+            return Ok(());
         }
         // one request at a time across the app: hold the gate while waiting
-        let mut last = SHARED_LAST.lock().unwrap_or_else(|e| e.into_inner());
-        if let Some(s) = *last {
-            due = due.max(s + self.min_interval);
-        }
+        let mut pace = SHARED.lock().unwrap_or_else(|e| e.into_inner());
+        let due = pace.due(self.min_interval);
         let now = (self.clock)();
         self.wait(due - now)?;
-        *last = Some((self.clock)());
+        pace.last = Some((self.clock)());
         Ok(())
+    }
+
+    /// The pace this client keeps: its own, or the app's.
+    fn pace<R>(&mut self, f: impl FnOnce(&mut Pace) -> R) -> R {
+        if self.shared {
+            f(&mut SHARED.lock().unwrap_or_else(|e| e.into_inner()))
+        } else {
+            f(&mut self.own)
+        }
     }
 
     pub fn url(&self, path: &str, params: &[(String, String)]) -> String {
@@ -271,9 +321,10 @@ impl MusicBrainzClient {
         let mut problem = String::new();
         for attempt in 1..=MAX_ATTEMPTS {
             self.throttle()?;
-            self.last_start = Some((self.clock)());
             self.requests += 1;
             let wait;
+            // 2.33: after a slow-down the next request waits for the pace (`throttle()`)
+            let mut paced = None;
             match (self.transport)(&url, &headers, self.timeout) {
                 Err(TransportError::Invalid(e)) => {
                     return Err(MbError::Failed(format!(
@@ -292,6 +343,10 @@ impl MusicBrainzClient {
                     wait = backoff;
                 }
                 Ok((status, hdrs, body)) => {
+                    let interval = self.min_interval;
+                    if status != 429 && status != 503 {
+                        self.pace(|p| p.relax(interval));
+                    }
                     if status == 200 {
                         let bad = || MbError::Failed(format!("{host} sent an answer that could not be read."));
                         let text = std::str::from_utf8(&body).map_err(|_| bad())?;
@@ -307,11 +362,11 @@ impl MusicBrainzClient {
                             .find(|(k, _)| k == "retry-after")
                             .and_then(|(_, v)| v.trim().parse::<f64>().ok())
                             .filter(|v| !v.is_nan());
-                        wait = match ra {
-                            Some(v) => v.clamp(0.0, MAX_RETRY_AFTER_S),
-                            None => backoff.max(self.min_interval),
-                        };
-                        self.not_before = (self.clock)() + wait;
+                        let ra = ra.map(|v| v.clamp(0.0, MAX_RETRY_AFTER_S));
+                        let now = (self.clock)();
+                        let (w, spacing) = self.pace(|p| (p.slow_down(interval, now, ra), p.spacing));
+                        wait = w;
+                        paced = Some(spacing);
                         problem =
                             if status == 503 { "the server asked to slow down" } else { "too many requests" }.into();
                     } else if status >= 500 {
@@ -326,8 +381,24 @@ impl MusicBrainzClient {
                 }
             }
             if attempt < MAX_ATTEMPTS {
-                crate::applog::warning("musicbrainz", &format!("/ws/2/{path}: {problem}; trying again in {wait:.1} s"));
-                self.wait(wait)?;
+                match paced {
+                    Some(spacing) => {
+                        crate::applog::warning(
+                            "musicbrainz",
+                            &format!(
+                                "/ws/2/{path}: {problem}; requests are now {spacing:.1} s apart, trying again in \
+                                 {wait:.1} s"
+                            ),
+                        );
+                    }
+                    None => {
+                        crate::applog::warning(
+                            "musicbrainz",
+                            &format!("/ws/2/{path}: {problem}; trying again in {wait:.1} s"),
+                        );
+                        self.wait(wait)?;
+                    }
+                }
                 backoff = (backoff * 2.0).min(MAX_BACKOFF_S);
             }
         }
@@ -1314,5 +1385,52 @@ mod tests {
         let stop = Arc::new(AtomicBool::new(true));
         let mut st = MusicBrainzClient::new(DEFAULT_SERVER).with_stop(stop);
         assert_eq!(st.search_releases("x", "").unwrap_err(), MbError::Stopped);
+    }
+
+    /// 2.33 (the user's ask that the app keep to the rate by itself): after a 503 every
+    /// request is spaced wider, wider again after another, and the spacing narrows only slowly.
+    #[test]
+    fn a_slow_down_widens_the_spacing_and_it_stays_wider() {
+        let starts: Arc<Mutex<Vec<f64>>> = Arc::new(Mutex::new(vec![]));
+        let now = Arc::new(Mutex::new(100.0f64));
+        let n2 = now.clone();
+        let mut answers = vec![(503u16, vec![], vec![]), (503, vec![], vec![])];
+        answers.extend((0..80).map(|_| (200u16, vec![], b"{\"releases\": []}".to_vec())));
+        let answers = Arc::new(Mutex::new(answers));
+        let (a2, s2, n3) = (answers.clone(), starts.clone(), now.clone());
+        let mut c = MusicBrainzClient::new(DEFAULT_SERVER)
+            .with_transport(Box::new(move |_u: &str, _h: &[(&str, &str)], _t| {
+                s2.lock().unwrap().push(*n3.lock().unwrap());
+                Ok(a2.lock().unwrap().remove(0))
+            }))
+            .with_clock(move || *n2.lock().unwrap(), {
+                let n4 = now.clone();
+                move |s| *n4.lock().unwrap() += s
+            });
+        for _ in 0..60 {
+            assert!(c.search_releases("x", "").unwrap().is_empty());
+        }
+        let s = starts.lock().unwrap().clone();
+        let gaps: Vec<f64> = s.windows(2).map(|w| ((w[1] - w[0]) * 1000.0).round() / 1000.0).collect();
+        assert_eq!(&gaps[..3], &[2.0, 4.0, 3.8], "wider after each 503, then slowly narrower");
+        assert!(gaps[3..20].iter().all(|g| *g > 1.0), "still wider: {gaps:?}");
+        assert!(gaps.windows(2).skip(2).all(|w| w[1] <= w[0] + 1e-9), "never wider again: {gaps:?}");
+        assert_eq!(*gaps.last().unwrap(), 1.0, "back to one a second: {gaps:?}");
+        assert_eq!(c.requests, 62);
+        // a Retry-After longer than the spacing is waited for
+        let mut p = Pace::default();
+        assert_eq!(p.slow_down(1.0, 10.0, Some(30.0)), 30.0);
+        assert_eq!((p.spacing, p.due(1.0)), (2.0, 40.0));
+        p.last = Some(41.0);
+        assert_eq!(p.due(1.0), 43.0);
+        for _ in 0..20 {
+            p.relax(1.0);
+        }
+        assert_eq!(p.spacing, 0.0, "back to the client's own interval");
+        // the spacing never passes MAX_SPACING_S
+        for _ in 0..10 {
+            p.slow_down(1.0, 0.0, None);
+        }
+        assert_eq!(p.spacing, MAX_SPACING_S);
     }
 }
