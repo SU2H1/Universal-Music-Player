@@ -27,6 +27,7 @@ use realhires::tr;
 use crate::look::{self, Palette};
 use crate::pages::{elided, pill_button};
 use crate::player::Player;
+use crate::phone::PhoneSheet;
 
 pub const WINDOW_ID: &str = "player-rip";
 
@@ -667,6 +668,7 @@ impl RipWin {
             .constrain_to(screen)
             .pivot(Align2::CENTER_CENTER)
             .default_pos(screen.center())
+            .phone_sheet(ctx)
             .show(ctx, |ui| {
                 ui.add_enabled_ui(!ripping, |ui| {
                     ui.horizontal_wrapped(|ui| {
@@ -720,12 +722,11 @@ impl RipWin {
                         let max = (ui.available_width() - 120.0).max(160.0);
                         let g = elided(ui, &self.folder, look::text(12.5), pal.text, max);
                         ui.label(g);
-                        if ui.button(tr!("Choose…")).clicked() {
-                            if let Some(d) = rfd::FileDialog::new().set_title(tr!("Folder for ripped CDs")).pick_folder() {
-                                self.folder = d.to_string_lossy().into_owned();
-                                state.rip_folder = self.folder.clone();
-                                save = true;
-                            }
+                        let clicked = ui.button(tr!("Choose…")).clicked();
+                        if let Some(d) = crate::folderbrowse::folder(ui.ctx(), clicked, "rip-folder", tr!("Folder for ripped CDs")) {
+                            self.folder = d.to_string_lossy().into_owned();
+                            state.rip_folder = self.folder.clone();
+                            save = true;
                         }
                     });
                     ui.horizontal_wrapped(|ui| {

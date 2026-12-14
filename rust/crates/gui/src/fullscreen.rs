@@ -9,9 +9,10 @@
 //!   (`Player::queue_page`, worked out when the queue is made: `queue_source()`);
 //! * bottom left: the song's title (a link to its album) and its artists (each a link);
 //! * bottom centre: Shuffle, Previous, Play/Pause, Next, Repeat and the position bar;
-//! * bottom right: Up Next (the queue at the right), the lyrics (a microphone: the lyrics
-//!   fill the middle, centred, and the cover and Up Next are hidden until it is pressed
-//!   again; greyed out for a song without lyrics), Playback info and the volume;
+//! * bottom right: Up Next (the queue at the right), the lyrics (a microphone: the jacket
+//!   and the lyrics side by side, 2.34, or with Lyrics only or a narrow window the lyrics
+//!   alone, centred; Up Next is hidden until it is pressed again; greyed out for a song
+//!   without lyrics), Playback info and the volume;
 //! * a click on the cover opens the Cover window (inspect or change it), over this view;
 //!   2.31 (item 33): the cover is Now Playing's jacket, which turns over to the album's
 //!   songs with a sideways drag or scroll, or ← / → while the pointer is over it.
@@ -41,7 +42,13 @@ pub struct FullScreen {
     pub hits: FsHits,
     /// 2.11: the jacket's gradient drawn last (top, bottom), in the Ethical layout
     pub backdrop: Option<(Color32, Color32)>,
+    /// 2.34: the middle was wide enough for the jacket and the lyrics side by side last time
+    /// (then the lyrics' Lyrics only button is shown, `Player::lyrics_wide`)
+    pub side_room: bool,
 }
+
+/// 2.34: the narrowest middle that holds the jacket and the lyrics side by side.
+pub const SIDE_BY_SIDE_MIN: f32 = 760.0;
 
 /// Where the full-screen player drew its parts last (tests click them).
 #[derive(Default, Clone, Debug)]
@@ -56,6 +63,8 @@ pub struct FsHits {
     pub buttons: Vec<(&'static str, Rect)>,
     pub seek: Option<Rect>,
     pub transport: Option<Rect>,
+    /// a phone held upright: where the cover lies across the top of the screen (`phoneplayer::backdrop()`)
+    pub seamless: Option<Rect>,
 }
 
 impl FsHits {
@@ -186,13 +195,56 @@ impl Player {
     }
 
     /// Leave full screen and show `page`.
-    fn full_screen_go(&mut self, page: Page) {
+    pub(crate) fn full_screen_go(&mut self, page: Page) {
         self.leave_full_screen();
         self.go(page);
     }
 
+    /// The full-screen player's jacket in the square `r` of `block`; true when it left full
+    /// screen for another page.
+    #[allow(clippy::too_many_arguments)]
+    fn fs_cover(&mut self, ui: &mut Ui, pal: &Palette, r: Rect, block: Rect, path: &str, t: &realhires::musiclib::Track, hits: &mut FsHits) -> bool {
+        let key = t.song().album_key();
+        let album = self.lib.album_of(path).cloned();
+        let paths: Vec<String> = album.as_ref().map(|a| a.tracks.iter().map(|t| t.path.clone()).collect()).unwrap_or_else(|| vec![path.to_string()]);
+        let tex = self.covers.get_large(&key, &paths);
+        hits.cover = Some(r);
+        // 2.31 (issue #13 item 33, the user's ask of 2026-12-12): the jacket of Now
+        // Playing (`jacket.rs`), which turns over to the album's songs here too: a
+        // sideways drag or scroll over its block, or ← / → with the pointer over it
+        match self.np_jacket(ui, pal, r, block, tex.as_ref(), path, album.as_ref(), &t.display_album()) {
+            // a click on the cover: the Cover window, as before
+            crate::jacket::Action::OpenAlbum if self.jacket.shows == "cover" => self.open_cover_window(path),
+            // the album's name on the back: its page
+            crate::jacket::Action::OpenAlbum => {
+                if let Some(a) = album {
+                    self.full_screen_go(Page::Album(a.key));
+                    return true;
+                }
+            }
+            crate::jacket::Action::OpenArtist(name) => {
+                self.leave_full_screen();
+                self.open_artist(&name);
+                return true;
+            }
+            crate::jacket::Action::Nothing => {}
+        }
+        if self.jacket.shows == "cover" {
+            // (a widget that only hovers, above the cover's own: its tooltip)
+            ui.interact(r, ui.scope_id().with("fs-cover-tip"), Sense::hover()).on_hover_text(tr!("Cover…"));
+        }
+        false
+    }
+
     /// The full-screen player, filling the window.
     pub(crate) fn full_screen_ui(&mut self, ui: &mut Ui, pal: &Palette) {
+        // (the jacket's back lists its songs here each frame, as Now Playing does)
+        self.np_hits.album_songs.clear();
+        // issue #13 item 9: a phone's player, one part under the other
+        if crate::phone::is_phone(ui.ctx()) {
+            self.full_screen_phone_ui(ui, pal);
+            return;
+        }
         let area = ui.max_rect();
         // 2.11, the Ethical layout: the jacket's colour, fading downwards
         if let Some((top, bottom)) = self.full_screen_backdrop(pal) {
@@ -261,7 +313,37 @@ impl Player {
                 self.up_next(ui, pal);
             });
         }
+        // 2.34 (the user's report of 2026-12-14: "you can't have both lyrics and jacket"):
+        // with the lyrics on and room for both, the jacket and the lyrics side by side, the
+        // current line level with the jacket's centre (the jacket on the right when the layout
+        // puts Now Playing's cover there); Lyrics only, or a narrow window, the lyrics alone
+        let side_room = stage.width() >= SIDE_BY_SIDE_MIN;
+        if let Some(fs) = self.full_screen.as_mut() {
+            fs.side_room = side_room;
+        }
         match (&now, &track) {
+            (Some((path, _)), Some(t)) if lyrics_shown && side_room && !self.lyrics_wide => {
+                let gap = 56.0;
+                let half = (stage.width() - gap) / 2.0;
+                let (cover_half, lyrics_half) = if self.cover_right() {
+                    (Rect::from_min_max(pos2(stage.right() - half, stage.top()), stage.max), Rect::from_min_max(stage.min, pos2(stage.left() + half, stage.bottom())))
+                } else {
+                    (Rect::from_min_max(stage.min, pos2(stage.left() + half, stage.bottom())), Rect::from_min_max(pos2(stage.right() - half, stage.top()), stage.max))
+                };
+                let side = cover_half.width().min(cover_half.height()).max(80.0);
+                let r = Rect::from_center_size(cover_half.center(), vec2(side, side));
+                let (path, t) = (path.clone(), t.clone());
+                if self.fs_cover(ui, pal, r, cover_half, &path, &t, &mut hits) {
+                    return;
+                }
+                let lr = Rect::from_min_max(lyrics_half.min, pos2(lyrics_half.left() + lyrics_half.width().min(640.0), lyrics_half.bottom()));
+                hits.lyrics = Some(lr);
+                // np_lyrics() keeps the current line level with this cover's centre
+                self.np_hits.cover = Some(r);
+                ui.scope_builder(egui::UiBuilder::new().max_rect(lr).id_salt("fs-lyrics"), |ui| {
+                    self.np_lyrics(ui, pal, &path, lyrics.clone(), false, true);
+                });
+            }
             (Some((path, _)), Some(_)) if lyrics_shown => {
                 let w = stage.width().min(820.0);
                 let r = Rect::from_center_size(stage.center(), vec2(w, stage.height()));
@@ -274,34 +356,9 @@ impl Player {
             (Some((path, _)), Some(t)) => {
                 let side = stage.width().min(stage.height()).max(80.0);
                 let r = Rect::from_center_size(stage.center(), vec2(side, side));
-                let key = t.song().album_key();
-                let album = self.lib.album_of(path).cloned();
-                let paths: Vec<String> = album.as_ref().map(|a| a.tracks.iter().map(|t| t.path.clone()).collect()).unwrap_or_else(|| vec![path.clone()]);
-                let tex = self.covers.get_large(&key, &paths);
-                hits.cover = Some(r);
-                // 2.31 (issue #13 item 33, the user's ask of 2026-12-12): the jacket of Now
-                // Playing (`jacket.rs`), which turns over to the album's songs here too: a
-                // sideways drag or scroll over the middle, or ← / → with the pointer over it
-                match self.np_jacket(ui, pal, r, stage, tex.as_ref(), path, album.as_ref(), &t.display_album()) {
-                    // a click on the cover: the Cover window, as before
-                    crate::jacket::Action::OpenAlbum if self.jacket.shows == "cover" => self.open_cover_window(path),
-                    // the album's name on the back: its page
-                    crate::jacket::Action::OpenAlbum => {
-                        if let Some(a) = album {
-                            self.full_screen_go(Page::Album(a.key));
-                            return;
-                        }
-                    }
-                    crate::jacket::Action::OpenArtist(name) => {
-                        self.leave_full_screen();
-                        self.open_artist(&name);
-                        return;
-                    }
-                    crate::jacket::Action::Nothing => {}
-                }
-                if self.jacket.shows == "cover" {
-                    // (a widget that only hovers, above the cover's own: its tooltip)
-                    ui.interact(r, ui.scope_id().with("fs-cover-tip"), Sense::hover()).on_hover_text(tr!("Cover…"));
+                let (path, t) = (path.clone(), t.clone());
+                if self.fs_cover(ui, pal, r, stage, &path, &t, &mut hits) {
+                    return;
                 }
             }
             _ => {
@@ -384,6 +441,278 @@ impl Player {
                 }
             }
         });
+        if let Some(fs) = self.full_screen.as_mut() {
+            fs.lyrics = lyrics_on;
+            fs.up_next = up_next_on;
+            fs.hits = hits;
+        }
+    }
+
+    /// Issue #13 item 9: the full-screen player on a phone held upright, one part under the
+    /// other: ⌄ (back to the page) and where it plays from; the cover (or the lyrics, or Up Next);
+    /// the song and its artists with Like and the song's menu; the position; Shuffle, Previous,
+    /// Play/Pause, Next and Repeat; then the lyrics, Up Next, Playback info, playing on a network
+    /// player, the equalizer and the volume. Every control of the desktop's playback bar is here.
+    fn full_screen_phone_ui(&mut self, ui: &mut Ui, pal: &Palette) {
+        let area = ui.max_rect();
+        self.phone.hits.clear();
+        let (mut lyrics_on, mut up_next_on) = self.full_screen.as_ref().map(|f| (f.lyrics, f.up_next)).unwrap_or_default();
+        // Android's back gesture: an open menu first, then Playback info's card, then the lyrics or Up Next
+        // (back to the cover), then the player itself (a window open over it takes the gesture)
+        if ui.ctx().input(|i| i.key_pressed(egui::Key::BrowserBack)) && self.folder_browser.is_none() {
+            if egui::Popup::is_any_open(ui.ctx()) {
+                egui::Popup::close_all(ui.ctx());
+            } else if self.info.is_some() {
+                self.info = None; // Playback info (its card, or all of it)
+            } else if lyrics_on || up_next_on {
+                lyrics_on = false;
+                up_next_on = false;
+            } else {
+                self.leave_full_screen();
+                return;
+            }
+        }
+        let mut hits = FsHits::default();
+        let now = self.now.as_ref().map(|n| (n.path.clone(), n.active));
+        let track = now.as_ref().map(|(p, _)| self.lib.track(p).cloned().unwrap_or_else(|| realhires::musiclib::Track { path: p.clone(), ..Default::default() }));
+        let lyrics = if now.is_some() { self.lyrics_of_now() } else { None };
+        let has_lyrics = matches!(lyrics, Some(ShownLyrics::Synced(_)) | Some(ShownLyrics::Plain(_)));
+        let lyrics_shown = lyrics_on && has_lyrics;
+        let m = 20.0;
+        // landscape (the user's ask of 2026-12-13: the full-screen player in portrait and
+        // landscape): the cover, the lyrics or Up Next in a square on the left, everything else
+        // in a column on its right; in portrait the column is the whole screen
+        let landscape = area.width() > area.height() * 1.15;
+        let side_stage = landscape.then(|| {
+            let side = (area.height() - 2.0 * m).min(area.width() * 0.5).max(80.0);
+            Rect::from_min_size(pos2(area.left() + m, area.center().y - side / 2.0), vec2(side, side))
+        });
+        let col = match side_stage {
+            Some(st) => Rect::from_min_max(pos2(st.right(), area.top()), area.max),
+            None => area,
+        };
+        // ---- the foot first, from the bottom up (the user's asks of 2026-12-13, `phoneplayer.rs`):
+        // Play On, the quality and the queue; Previous, Play and Next; the position; the row of
+        // +, the sleep timer, Shuffle and Repeat; the song
+        let foot = Rect::from_min_max(pos2(col.left() + m, col.bottom() - 58.0), pos2(col.right() - m, col.bottom() - 12.0));
+        let transport = Rect::from_center_size(pos2(col.center().x, foot.top() - 40.0), vec2(col.width() - 2.0 * m, 64.0));
+        let bar = Rect::from_center_size(pos2(col.center().x, transport.top() - 20.0), vec2(col.width() - 2.0 * m - 84.0, 4.0));
+        let row = Rect::from_min_max(pos2(col.left() + m - 8.0, bar.top() - 62.0), pos2(col.right() - m + 8.0, bar.top() - 18.0));
+        let song_top = row.top() - 72.0;
+        // the user's ask of 2026-12-14 ("I want the jacket to be seamless ... not a square
+        // image"): the player takes the cover's colour, and held upright the cover fills the top
+        // of the screen from edge to edge, under the status bar, fading into that colour above
+        // the song (`phoneplayer::backdrop()`); the square in the middle still takes the taps,
+        // the holds and the swipes, and shows the album's songs when the jacket is turned over
+        let album_now = now.as_ref().and_then(|(p, _)| self.lib.album_of(p).cloned());
+        let cover_key = track.as_ref().map(|t| t.song().album_key());
+        let cover_tex = match (&now, &cover_key) {
+            (Some((path, _)), Some(key)) => {
+                let paths: Vec<String> = album_now.as_ref().map(|a| a.tracks.iter().map(|t| t.path.clone()).collect()).unwrap_or_else(|| vec![path.clone()]);
+                self.covers.get_large(key, &paths)
+            }
+            _ => None,
+        };
+        let rgb = |[r, g, b]: [u8; 3]| Color32::from_rgb(r, g, b);
+        let (tint_top, tint_bottom) = match cover_key.as_deref().and_then(|k| self.covers.colour(k)) {
+            Some(c) => {
+                let (t, b) = realhires::jacketcolour::backdrop(c, pal.dark);
+                (rgb(t), rgb(b))
+            }
+            None => (pal.bg, pal.bg),
+        };
+        // ("Have whatever you have right now as a option": Settings → Appearance → Layout → Full-screen
+        // cover on a phone → Square keeps the square jacket on the theme's background)
+        let across = !self.state.layout.square_cover();
+        let seamless = across && side_stage.is_none() && !lyrics_shown && !up_next_on && cover_tex.is_some();
+        if across {
+            hits.seamless = crate::phoneplayer::backdrop(ui, tint_top, tint_bottom, cover_tex.as_ref().filter(|_| seamless), song_top - 8.0);
+        }
+        // ---- the top: back to the page, where it plays from
+        let exit = Rect::from_min_size(pos2(col.left() + m - 6.0, col.top() + 10.0), vec2(40.0, 40.0));
+        let resp = icon_at(ui, exit, Icon::ChevronDown, false, true, tr!("Leave full screen (Esc)"), "fs-exit");
+        hits.buttons.push(("exit", exit));
+        if resp.clicked() {
+            self.leave_full_screen();
+            return;
+        }
+        if now.is_some() && !self.queue_name.is_empty() {
+            let name = crate::player::shown_queue_name(&self.queue_name);
+            let width = col.width() - 2.0 * (m + 44.0);
+            let at = pos2(col.center().x, col.top() + 14.0);
+            ui.painter().text(at, Align2::CENTER_TOP, tr!("Playing from"), look::text(12.0), pal.secondary);
+            let g = crate::pages::elided(ui, &name, look::title(15.0), pal.text, width);
+            let pos = pos2(col.center().x - g.size().x / 2.0, at.y + 17.0);
+            let r = Rect::from_min_size(pos, g.size());
+            ui.painter().galley(pos, g, pal.text);
+            hits.source = Some(r);
+            if let Some(page) = self.queue_page.clone() {
+                if ui.interact(r.expand(6.0), ui.scope_id().with("fs-source"), Sense::click()).clicked() {
+                    self.full_screen_go(page);
+                    return;
+                }
+            }
+        }
+        // ---- the foot (drawn first, below)
+        if self.phone_fs_foot(ui, pal, foot, up_next_on && !lyrics_shown, &mut hits.buttons) {
+            up_next_on = !(up_next_on && !lyrics_shown);
+            lyrics_on = false;
+        }
+        let title = track.as_ref().map(|t| t.display_title()).unwrap_or_default();
+        let song = now.as_ref().map(|(p, _)| (p.as_str(), title.as_str()));
+        self.phone_fs_row(ui, pal, row, song, track.as_ref(), &mut hits.buttons);
+        hits.transport = Some(transport);
+        // Play / Pause in the middle of the screen, Previous to its left and Next to its right
+        // (the user's report of 2026-12-11: the row sat left of the middle; Shuffle and Repeat
+        // are in the row above since 2026-12-14)
+        let scale = 1.25;
+        let gap = 28.0;
+        let play = Rect::from_center_size(transport.center(), egui::Vec2::splat(42.0 * scale));
+        let side = |from: f32, to: f32| Rect::from_min_max(pos2(from, transport.top()), pos2(to, transport.bottom()));
+        ui.scope_builder(
+            egui::UiBuilder::new().max_rect(side(transport.left(), play.left() - gap)).layout(egui::Layout::right_to_left(Align::Center)).id_salt("fs-transport-left"),
+            |ui| self.previous_button(ui, scale),
+        );
+        ui.scope_builder(egui::UiBuilder::new().max_rect(play).layout(egui::Layout::left_to_right(Align::Center)).id_salt("fs-transport"), |ui| {
+            self.play_button(ui, scale);
+        });
+        hits.buttons.push(("play", play));
+        ui.scope_builder(
+            egui::UiBuilder::new().max_rect(side(play.right() + gap, transport.right())).layout(egui::Layout::left_to_right(Align::Center)).id_salt("fs-transport-right"),
+            |ui| self.next_button(ui, scale),
+        );
+        if let (Some((_, active)), Some(t)) = (&now, &track) {
+            let p = ui.painter().clone();
+            self.position_bar(ui, &p, pal, bar, ui.scope_id().with("fs-seek"), t.duration, *active, 12.0);
+            hits.seek = Some(bar);
+        }
+        if let (Some((path, _)), Some(t)) = (&now, &track) {
+            // the song (its album), its artists (each their page), Dislike, Like and ⋯
+            let buttons_w = 132.0;
+            let room = col.width() - 2.0 * m - buttons_w;
+            let pos = pos2(col.left() + m, song_top);
+            let title = t.display_title();
+            if self.lib.album_of(path).is_some() {
+                let (r, clicked) = link_text(ui, pos, &title, look::title(21.0), pal.text, room, "title");
+                hits.title = Some(r);
+                if clicked {
+                    if let Some(key) = self.lib.album_of(path).map(|a| a.key.clone()) {
+                        self.full_screen_go(Page::Album(key));
+                        return;
+                    }
+                }
+            } else {
+                let g = crate::pages::elided(ui, &title, look::title(21.0), pal.text, room);
+                hits.title = Some(Rect::from_min_size(pos, g.size()));
+                ui.painter().galley(pos, g, pal.text);
+            }
+            let artists = self.lib.artists_of(t);
+            let pieces = crate::pages::artist_pieces(ui, look::text(15.0), pal.secondary, &artists, room);
+            let total: f32 = pieces.iter().map(|(g, _)| g.size().x).sum();
+            let centre = pos2(col.left() + m + total / 2.0, song_top + 40.0);
+            let p = ui.painter().clone();
+            let (rects, clicked) = crate::pages::paint_links(ui, &p, pieces, centre, pal.secondary, ui.scope_id().with("fs-artists"));
+            hits.artists = rects;
+            if let Some(crate::pages::Link::Artist(name)) = clicked {
+                self.leave_full_screen();
+                self.open_artist(&name);
+                return;
+            }
+            let more = Rect::from_min_size(pos2(col.right() - m - 40.0, song_top + 6.0), vec2(40.0, 40.0));
+            let r = icon_at(ui, more, Icon::More, false, true, tr!("More"), "fs-more");
+            hits.buttons.push(("more", more));
+            // only what has no control of its own on the phone's player (the user's ask of
+            // 2026-12-14: Lyrics = swipe up, Playback info = hold the quality pill, Up Next = its
+            // button, the album = tap the cover): the volume, the Equalizer when it is not one
+            // of the tabs, then the song's own menu, popping out of ⋯ as the EQ tab's ⋮ does
+            let p2 = path.clone();
+            let before = self.page.clone();
+            self.phone_song_popup(&r, pal, &p2, &[], true);
+            if self.page != before || self.full_screen.is_none() {
+                return;
+            }
+            // Like and Dislike side by side, left of ⋯ (the user's ask of 2026-12-14)
+            let liked = self.state.is_liked(path);
+            let like = more.translate(vec2(-44.0, 0.0));
+            let r = icon_at(ui, like, if liked { Icon::HeartFilled } else { Icon::Heart }, liked, true, if liked { tr!("Unlike") } else { tr!("Like") }, "fs-like");
+            hits.buttons.push(("like", like));
+            if r.clicked() {
+                self.toggle_like(path);
+            }
+            let disliked = self.state.is_disliked(path);
+            let dislike = like.translate(vec2(-44.0, 0.0));
+            let r = icon_at(ui, dislike, Icon::ThumbDown, disliked, true, if disliked { tr!("Remove dislike") } else { tr!("Dislike") }, "fs-dislike");
+            hits.buttons.push(("dislike", dislike));
+            if r.clicked() {
+                self.toggle_dislike(path);
+            }
+        }
+        // ---- the middle: the cover, the lyrics or Up Next
+        let stage = side_stage.unwrap_or_else(|| Rect::from_min_max(pos2(area.left() + m, area.top() + 64.0), pos2(area.right() - m, song_top - 16.0)));
+        match (&now, &track) {
+            (Some((path, _)), Some(_)) if lyrics_shown => {
+                hits.lyrics = Some(stage);
+                let path = path.clone();
+                ui.scope_builder(egui::UiBuilder::new().max_rect(stage).id_salt("fs-lyrics"), |ui| {
+                    self.np_lyrics(ui, pal, &path, lyrics.clone(), false, true);
+                });
+            }
+            _ if up_next_on => {
+                ui.painter().rect_filled(stage, CornerRadius::same(12), pal.sidebar);
+                hits.up_next_panel = Some(stage);
+                ui.scope_builder(egui::UiBuilder::new().max_rect(stage.shrink(12.0)).id_salt("fs-up-next"), |ui| {
+                    self.up_next(ui, pal);
+                });
+            }
+            (Some((path, _)), Some(t)) => {
+                let side = stage.width().min(stage.height()).max(80.0);
+                let r = Rect::from_center_size(stage.center(), vec2(side, side));
+                let album = album_now.clone();
+                let tex = cover_tex.clone();
+                hits.cover = Some(r);
+                // the user's asks of 2026-12-13: the cover is Now Playing's jacket (`jacket.rs`);
+                // a tap opens the album, holding it turns it over to the album's songs (and back),
+                // a swipe left or right plays the next or the previous song, a swipe up shows the
+                // lyrics and a swipe down leaves the full-screen player (on the back, up and down
+                // scroll its songs instead)
+                let swipe = crate::phone::swipe_over(ui, r, "fs-cover");
+                let back = self.np_songs && album.is_some();
+                // (the cover itself is painted across the screen above when `seamless`)
+                self.jacket.seamless = seamless;
+                let action = self.np_jacket(ui, pal, r, stage, tex.as_ref(), path, album.as_ref(), &t.display_album());
+                self.jacket.seamless = false;
+                match action {
+                    crate::jacket::Action::OpenAlbum => {
+                        if let Some(a) = album {
+                            self.full_screen_go(Page::Album(a.key));
+                            return;
+                        }
+                    }
+                    crate::jacket::Action::OpenArtist(name) => {
+                        self.leave_full_screen();
+                        self.open_artist(&name);
+                        return;
+                    }
+                    crate::jacket::Action::Nothing => {}
+                }
+                match swipe {
+                    Some(crate::phone::Swipe::Left) => self.next(),
+                    Some(crate::phone::Swipe::Right) => self.previous(),
+                    Some(crate::phone::Swipe::Up) if !back && has_lyrics => {
+                        lyrics_on = true;
+                        up_next_on = false;
+                    }
+                    Some(crate::phone::Swipe::Down) if !back => {
+                        self.leave_full_screen();
+                        return;
+                    }
+                    _ => {}
+                }
+            }
+            _ => {
+                ui.painter().text(stage.center(), Align2::CENTER_CENTER, tr!("Nothing is playing"), look::title(20.0), pal.secondary);
+            }
+        }
         if let Some(fs) = self.full_screen.as_mut() {
             fs.lyrics = lyrics_on;
             fs.up_next = up_next_on;

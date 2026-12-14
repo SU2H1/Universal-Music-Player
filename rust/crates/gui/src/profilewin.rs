@@ -18,6 +18,7 @@ use realhires::tr;
 
 use crate::look::{self, Palette};
 use crate::player::{ConfirmAction, NameAction, Player};
+use crate::phone::PhoneSheet;
 
 pub const PICKER_ID: &str = "profiles-picker";
 
@@ -316,6 +317,7 @@ pub fn picker_window(p: &mut Player, ctx: &egui::Context, pal: &Palette) -> bool
         .constrain_to(screen)
         .pivot(Align2::CENTER_CENTER)
         .default_pos(screen.center())
+        .phone_sheet(ctx)
         .show(ctx, |ui| {
             egui::ScrollArea::vertical().max_height(screen.height() - 160.0).show(ui, |ui| {
                 let per_row = (((screen.width() - 80.0) / 124.0).floor() as usize).clamp(2, 5);

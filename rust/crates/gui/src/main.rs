@@ -2,7 +2,23 @@
 //! the command line are added and scanned at once.
 
 #![cfg_attr(windows, windows_subsystem = "windows")]
+// Android starts the app through `android_main()`, so the desktop's start (`main()`, the window
+// icon, the display modes) and what only it uses are not built into anything there
+#![cfg_attr(target_os = "android", allow(dead_code))]
 
+/// The version this app shows (About, Settings → Updates): the desktop's (`realhires::VERSION`)
+/// on a computer, and on Android the phone app's own version line (APK 1.0 and on,
+/// `rust/crates/android/Cargo.toml`), since the APK is built as that crate.
+pub const APP_VERSION: &str = env!("CARGO_PKG_VERSION");
+
+#[cfg(target_os = "android")]
+mod android; // issue #13 item 9: the Android version's start
+mod androidaudio; // issue #13 item 9: the phone's output devices and the one music plays on
+mod androidime; // issue #13 item 9: the keyboard types into the app (Japanese too)
+mod androidmedia; // issue #13 item 9: the phone's media controls and playing in the background
+mod androidpaths;
+#[cfg(target_os = "android")]
+mod androidstorage;
 mod addonbrowser;
 mod addonwin;
 #[cfg(test)]
@@ -26,6 +42,8 @@ mod dspwin;
 mod editinfo;
 mod editlyrics;
 mod eqwin;
+mod filepick;
+mod folderbrowse; // issue #13 item 9: Choose a Folder (Android)
 mod foryou;
 mod ethical;
 mod fullscreen;
@@ -158,6 +176,16 @@ mod recapwin;
 mod ripwin;
 #[cfg(test)]
 mod layouts228; // 2.28: profile pictures, stats, the profile button, Mainstream's Now Playing view (tests)
+mod phone; // issue #13 item 9: the phone layout
+mod phonealbum;
+mod phoneeq;
+mod phoneinfo;
+mod phoneplayer;
+mod phonehome; // issue #13 item 9: a phone's Home and profile picture
+#[cfg(test)]
+mod phonelayout9;
+#[cfg(test)]
+mod phonetouch9;
 mod nowpanel; // 2.28: the Mainstream layout's Now Playing view
 mod profilepic; // 2.28: a picture per profile, the Profile Picture window
 mod profilestats; // 2.28: each profile's stats, the profile button
@@ -221,6 +249,22 @@ impl eframe::App for GuiApp {
         }
     }
 
+    /// issue #13 item 9: on Android, the parts of the window under the status bar, the camera
+    /// and the navigation bar (`android::safe_area_insets()`), so egui's content rect leaves
+    /// them out (`Player::ui()`), and the touch screen known from the first frame
+    /// (`android::touch_screen_known()`), so the first swipe scrolls; the keyboard's typing
+    /// (`androidime`).
+    #[cfg(target_os = "android")]
+    fn raw_input_hook(&mut self, ctx: &egui::Context, raw_input: &mut egui::RawInput) {
+        if let Some(insets) = android::safe_area_insets(ctx, raw_input) {
+            raw_input.safe_area_insets = Some(insets);
+        }
+        android::touch_screen_known(raw_input);
+        // what the keyboard typed since the last frame, and the keyboard shown or put away
+        androidime::follow_focus(ctx, raw_input);
+        raw_input.events.extend(androidime::take_events());
+    }
+
     fn on_exit(&mut self, _gl: Option<&eframe::glow::Context>) {
         if let Some(p) = self.0.as_mut() {
             p.on_exit();
@@ -231,6 +275,14 @@ impl eframe::App for GuiApp {
 fn icon() -> Option<egui::IconData> {
     let img = image::load_from_memory(ICON).ok()?.to_rgba8();
     Some(egui::IconData { width: img.width(), height: img.height(), rgba: img.into_raw() })
+}
+
+/// issue #13 item 9: where Android's NativeActivity starts the app (`crates/android` builds this
+/// file as the library it loads).
+#[cfg(target_os = "android")]
+#[no_mangle]
+fn android_main(app: winit::platform::android::activity::AndroidApp) {
+    android::main(app);
 }
 
 fn main() {
@@ -266,6 +318,14 @@ fn main() {
         .with_inner_size([1280.0, 840.0])
         .with_min_inner_size([980.0, 620.0])
         .with_drag_and_drop(true);
+    // issue #13 item 9: REALHIRES_WINDOW_SIZE=412x915 opens the window at a phone's size, to look
+    // at the phone layout on a desktop (for contributors; the window cannot be made that narrow)
+    if let Some((w, h)) = std::env::var("REALHIRES_WINDOW_SIZE")
+        .ok()
+        .and_then(|v| v.split_once('x').and_then(|(w, h)| Some((w.trim().parse::<f32>().ok()?, h.trim().parse::<f32>().ok()?))))
+    {
+        viewport = viewport.with_inner_size([w, h]).with_min_inner_size([w.min(320.0), h.min(480.0)]);
+    }
     if let Some(i) = icon() {
         viewport = viewport.with_icon(i);
     }
@@ -291,6 +351,7 @@ fn main() {
         );
         eprintln!("{text}");
         // a windowed program has no console on Windows, so say it where it can be seen
+        #[cfg(not(target_os = "android"))]
         let _ = rfd::MessageDialog::new()
             .set_level(rfd::MessageLevel::Error)
             .set_title(realhires::APP_NAME)

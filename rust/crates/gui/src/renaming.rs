@@ -406,6 +406,10 @@ impl Player {
         let selecting = multi && (self.group_select_mode || selected > 0);
         // the title and its lines wrap beside the title row's buttons (as wide as they were
         // drawn last frame), so "N selected" never runs into them at 1024 px (2.5)
+        if crate::phone::is_phone(ui.ctx()) {
+            self.select_head_phone(ui, pal, kind, title, sub, n);
+            return;
+        }
         let buttons_id = egui::Id::unique(("group-head-buttons", kind));
         let buttons_w: f32 = ui.ctx().data(|d| d.get_temp(buttons_id)).unwrap_or(0.0);
         ui.horizontal(|ui| {
@@ -456,5 +460,122 @@ impl Player {
             ui.ctx().data_mut(|d| d.insert_temp(buttons_id, right.inner));
         });
         ui.add_space(12.0);
+    }
+
+    /// `select_head()` on a phone (issue #13 item 9; the user's asks of 2026-12-13: "There's so
+    /// much clutter", "No dragging, selecting then merge", and the approved drawer pages): the
+    /// title with a search icon at its right, which opens the page's filter box under it (and
+    /// closes and empties it again), the count, and while cards are chosen a bar of Done,
+    /// Rename…, Merge…, "N selected" and ⋮ (the chosen card's menu, or for several Merge… and
+    /// Clear selection). No hints and no Select button: holding a card chooses it
+    /// (`hold_selects()`).
+    fn select_head_phone(&mut self, ui: &mut Ui, pal: &Palette, kind: &'static str, title: &str, sub: String, n: usize) {
+        use crate::icons::{self, Icon};
+        use crate::look;
+        use crate::pages::pill_button;
+        use egui::{Align, Layout, RichText};
+        let multi = SELECT_KINDS.contains(&kind);
+        let selected = if multi { self.group_selected.len() } else { 0 };
+        let selecting = multi && (self.group_select_mode || selected > 0);
+        let open_id = egui::Id::new(("phone-page-search", self.page.clone()));
+        let filtering = self.page_filtering();
+        let mut open = filtering || ui.data(|d| d.get_temp::<bool>(open_id).unwrap_or(false));
+        let width = ui.available_width();
+        ui.horizontal(|ui| {
+            ui.set_min_width(width);
+            let room = (width - 48.0).max(80.0);
+            ui.scope(|ui| {
+                ui.set_max_width(room);
+                ui.add(egui::Label::new(RichText::new(title).font(look::title(26.0)).color(pal.text)).truncate());
+            });
+            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                let r = icons::button(ui, Icon::Search, 36.0, open, true, tr!("Filter"));
+                self.phone.hits.push(("page_search", r.rect));
+                if r.clicked() {
+                    if open {
+                        // closing it empties it, so the whole page shows again
+                        self.page_search.texts.remove(&self.page);
+                        open = false;
+                    } else {
+                        open = true;
+                        self.page_search.focus = true;
+                    }
+                    ui.data_mut(|d| d.insert_temp(open_id, open));
+                }
+            });
+        });
+        ui.add(egui::Label::new(RichText::new(sub).color(pal.secondary)).wrap());
+        if selecting && n > 0 {
+            ui.add_space(6.0);
+            ui.horizontal_wrapped(|ui| {
+                if pill_button(ui, pal, None, tr!("Done"), true, true).clicked() {
+                    self.done_selecting();
+                }
+                if pill_button(ui, pal, None, tr!("Rename…"), false, selected == 1).clicked() {
+                    self.rename_selected();
+                }
+                if pill_button(ui, pal, None, tr!("Merge…"), false, selected >= 2).clicked() {
+                    self.merge_selected();
+                }
+                ui.label(RichText::new(tr!("{n} selected", n = selected)).color(pal.secondary));
+                let more = icons::button(ui, Icon::More, 32.0, false, selected > 0, tr!("More"));
+                self.phone.hits.push(("cards_more", more.rect));
+                egui::Popup::menu(&more).show(|ui| self.chosen_menu(ui, kind));
+            });
+        }
+        if open {
+            ui.add_space(6.0);
+            ui.horizontal(|ui| self.page_search_box(ui, pal));
+        }
+        ui.add_space(10.0);
+    }
+
+    /// The menu of the cards chosen on a phone (the ⋮ of `select_head_phone()`): one card's own
+    /// menu, as its right-click opens on a computer, or for several Merge… and Clear selection.
+    fn chosen_menu(&mut self, ui: &mut Ui, kind: &'static str) {
+        let chosen = self.group_selected.clone();
+        match chosen.as_slice() {
+            [] => {
+                ui.close();
+            }
+            [one] => {
+                if kind == "albums" {
+                    match self.lib.albums.iter().position(|a| a.key == *one) {
+                        Some(i) => self.album_menu(ui, i),
+                        None => ui.close(),
+                    }
+                } else {
+                    self.group_menu(ui, kind, one, false);
+                }
+            }
+            many => {
+                let texts = merge_texts(kind);
+                if ui.button(fill(texts.menu_many, &[("n", many.len().to_string())])).clicked() {
+                    self.merge_selected();
+                    ui.close();
+                }
+                if ui.button(tr!("Clear selection")).clicked() {
+                    self.group_selected.clear();
+                    ui.close();
+                }
+            }
+        }
+    }
+
+    /// issue #13 item 9: on a phone, holding a card of a page whose cards are chosen chooses it
+    /// (and starts choosing; holding it again leaves it out), instead of opening its menu, which
+    /// the ⋮ of the bar over the cards opens there (`select_head_phone()`). True when the hold
+    /// was taken.
+    pub fn hold_selects(&mut self, ui: &Ui, resp: &egui::Response, key: &str) -> bool {
+        if !crate::phone::is_phone(ui.ctx()) || !resp.long_touched() {
+            return false;
+        }
+        self.group_select_mode = true;
+        if self.group_selected.iter().any(|s| s == key) {
+            self.group_selected.retain(|s| s != key);
+        } else {
+            self.group_selected.push(key.to_string());
+        }
+        true
     }
 }

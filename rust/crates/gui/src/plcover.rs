@@ -18,6 +18,7 @@ use realhires::tr;
 
 use crate::look::Palette;
 use crate::player::{Page, Player};
+use crate::phone::PhoneSheet;
 
 /// The playlists' own covers as textures, and the window.
 #[derive(Default)]
@@ -157,6 +158,7 @@ pub fn plcover_window(p: &mut Player, ctx: &egui::Context, pal: &Palette) -> boo
         .pivot(Align2::CENTER_CENTER)
         .default_pos(screen.center())
         .max_height(screen.height() - 40.0)
+        .phone_sheet(ctx)
         .show(ctx, |ui| {
             egui::ScrollArea::vertical().id_salt("playlist-cover-body").max_height(screen.height() - 140.0).show(ui, |ui| {
                 ui.set_width(360.0f32.min(screen.width() - 80.0));
@@ -224,14 +226,12 @@ pub fn plcover_window(p: &mut Player, ctx: &egui::Context, pal: &Palette) -> boo
         return true;
     }
     p.pl_covers.win = Some(w);
-    if choose {
-        if let Some(path) = rfd::FileDialog::new()
-            .set_title(tr!("Choose a picture"))
-            .add_filter(tr!("Pictures"), &["jpg", "jpeg", "png", "webp", "bmp", "gif"])
-            .pick_file()
-        {
-            p.choose_playlist_picture(&path);
-        }
+    let pictures = ["jpg", "jpeg", "png", "webp", "bmp", "gif"];
+    let file = crate::folderbrowse::file(ctx, choose, "playlist-picture", tr!("Choose a picture"), &pictures, || {
+        crate::filepick::FileDialog::new().set_title(tr!("Choose a picture")).add_filter(tr!("Pictures"), &pictures).pick_file()
+    });
+    if let Some(path) = file {
+        p.choose_playlist_picture(&path);
     }
     if ok {
         if let Err(e) = p.apply_playlist_cover() {

@@ -543,18 +543,25 @@ impl Player {
     /// the name in bold, its count on the right in grey, a line between rows.
     pub(crate) fn library_list(&mut self, ui: &mut Ui, pal: &Palette, entries: &[LibraryEntry]) {
         let width = ui.available_width();
+        let phone = crate::phone::is_phone(ui.ctx());
+        let row_h = if phone { 50.0 } else { LIST_ROW_H };
         let saved = ui.spacing().item_spacing.y;
         ui.spacing_mut().item_spacing.y = 0.0;
         for (i, e) in entries.iter().enumerate() {
-            let (rect, resp) = ui.allocate_exact_size(vec2(width, LIST_ROW_H), Sense::click());
+            let (rect, resp) = ui.allocate_exact_size(vec2(width, row_h), Sense::click());
             let resp = resp.on_hover_cursor(egui::CursorIcon::PointingHand);
             let p = ui.painter();
             if resp.hovered() {
                 p.rect_filled(rect, CornerRadius::same(8), pal.row_hover);
             }
             icons::paint(p, Rect::from_center_size(pos2(rect.left() + 24.0, rect.center().y), vec2(20.0, 20.0)), e.icon, pal.accent);
-            let count = p.text(pos2(rect.right() - 14.0, rect.center().y), Align2::RIGHT_CENTER, &e.count, look::text(13.0), pal.secondary);
-            let g = elided(ui, &e.name, look::title(14.0), pal.text, (count.left() - rect.left() - 66.0).max(20.0));
+            // a phone shows no counts (issue #13 item 9), and the names in its own size
+            let (end, font) = if phone {
+                (rect.right(), look::title(17.0))
+            } else {
+                (p.text(pos2(rect.right() - 14.0, rect.center().y), Align2::RIGHT_CENTER, &e.count, look::text(13.0), pal.secondary).left(), look::title(14.0))
+            };
+            let g = elided(ui, &e.name, font, pal.text, (end - rect.left() - 66.0).max(20.0));
             let h = g.size().y;
             ui.painter().galley(pos2(rect.left() + 50.0, rect.center().y - h / 2.0), g, pal.text);
             if i + 1 < entries.len() {
@@ -577,14 +584,19 @@ impl Player {
         if self.state.layout.mainstream() {
             self.library_chips(ui, pal); // 2.11: All, Music, Albums, Artists, Audiobook (`rail.rs`)
         }
+        // issue #13 item 9: on a phone a plain list, without the counts or the Tiles / List switch
+        // (the user's word of 2026-12-13 on the first phone layout: "There's so much clutter")
+        let phone = crate::phone::is_phone(ui.ctx());
         egui::ScrollArea::vertical().id_salt("library-home").auto_shrink([false, false]).show(ui, |ui| {
             ui.horizontal(|ui| {
                 ui.label(RichText::new(tr!("Library")).font(look::title(28.0)).color(pal.text));
-                ui.with_layout(Layout::right_to_left(Align::Center), |ui| self.layout_buttons(ui, pal));
+                if !phone {
+                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| self.layout_buttons(ui, pal));
+                }
             });
             ui.add_space(12.0);
             self.library_empty_hint(ui, pal);
-            if self.library_layout() == "List" {
+            if phone || self.library_layout() == "List" {
                 self.library_list(ui, pal, &entries);
             } else {
                 self.library_tiles(ui, pal, &entries);

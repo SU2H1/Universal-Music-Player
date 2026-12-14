@@ -1,0 +1,16 @@
+{
+ "strings": {
+  "This device": "このデバイス",
+  "Lock the equalizer": "イコライザをロック",
+  "While it is locked, the bands, the pre-amps, the presets and Reset cannot be changed; the equalizer can still be turned on or off.": "ロック中はバンド、プリアンプ、プリセット、リセットを変更できません。イコライザのオン／オフは切り替えられます。",
+  "Output: {device}": "出力: {device}",
+  "OUTPUT {bits} {rate}": "出力 {bits} {rate}",
+  "The equalizer is locked": "イコライザはロックされています",
+  "Unlock the equalizer": "イコライザのロックを解除",
+  "Lock the equalizer, so that nothing in it moves by mistake": "誤って変わらないようにイコライザをロック",
+  "Reset to Flat": "フラットにリセット",
+  "Full-screen cover on a phone": "スマートフォンのフルスクリーンのジャケット",
+  "Across the screen": "画面いっぱい",
+  "Square": "正方形"
+ }
+}

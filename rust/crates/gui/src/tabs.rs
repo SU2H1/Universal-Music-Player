@@ -19,6 +19,7 @@ use crate::library_pages::LibraryEntry;
 use crate::look::{self, Palette};
 use crate::pages::pill;
 use crate::player::{plural, ConfirmAction, Page, Player};
+use crate::phone::PhoneSheet;
 
 /// Rules shown before the list of rules scrolls (the window fits a 768-pixel screen).
 const RULE_ROWS: f32 = 7.0;
@@ -286,7 +287,7 @@ impl Player {
     /// Export Tab…: the tab's file where the user chooses (to share it).
     pub fn export_tab(&mut self, name: &str) {
         let Some(t) = self.tab(name).cloned() else { return };
-        let file = rfd::FileDialog::new()
+        let file = crate::filepick::FileDialog::new()
             .add_filter(tr!("{app} tab", app = realhires::APP_NAME), &["json"])
             .set_file_name(smarttabs::tab_file_name(name))
             .save_file();
@@ -311,7 +312,11 @@ impl Player {
     }
 
     pub fn import_tab_dialog(&mut self) {
-        let file = rfd::FileDialog::new()
+        if crate::folderbrowse::in_app() {
+            self.open_file_browser(crate::folderbrowse::Import::Tab, tr!("Import a tab"), &["json"]);
+            return;
+        }
+        let file = crate::filepick::FileDialog::new()
             .add_filter(tr!("{app} tab", app = realhires::APP_NAME), &["json"])
             .add_filter(tr!("All files"), &["*"])
             .pick_file();
@@ -435,6 +440,7 @@ pub fn tab_window(p: &mut Player, ctx: &egui::Context, pal: &Palette) -> bool {
         .resizable(false)
         .pivot(Align2::CENTER_CENTER)
         .default_pos(ctx.content_rect().center())
+        .phone_sheet(ctx)
         .show(ctx, |ui| {
             let field_w = text_width(ui, &fields);
             ui.horizontal(|ui| {

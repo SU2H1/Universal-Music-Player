@@ -38,6 +38,7 @@ use realhires::{n_, tr};
 
 use crate::icons::{self, Icon};
 use crate::look::Palette;
+use crate::phone::PhoneSheet;
 
 enum Msg {
     Read(Vec<Tags>),
@@ -471,6 +472,7 @@ impl EditInfo {
             .min_width(540.0) // 2.5: room for All Tags… and Tag Tools… beside Acquire Metadata…
             .pivot(Align2::CENTER_CENTER)
             .default_pos(ctx.content_rect().center())
+            .phone_sheet(ctx)
             .show(ctx, |ui| {
                 let editing = self.stage == Stage::Editing;
                 ui.label(RichText::new(&self.heading).font(crate::look::title(18.0)).color(pal.text));
@@ -834,6 +836,7 @@ impl RenameJob {
             .resizable(false)
             .pivot(Align2::CENTER_CENTER)
             .default_pos(ctx.content_rect().center())
+            .phone_sheet(ctx)
             .show(ctx, |ui| {
                 ui.set_max_width(460.0);
                 ui.label(RichText::new(heading).strong());

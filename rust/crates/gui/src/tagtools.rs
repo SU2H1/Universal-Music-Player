@@ -38,6 +38,7 @@ use realhires::{n_, tr};
 use crate::look::{self, Palette};
 use crate::pages::{elided, pill_button};
 use crate::player::Player;
+use crate::phone::PhoneSheet;
 
 pub const OPS: [&str; 6] = ["names", "set", "replace", "case", "numbers", "rename"];
 pub const NAME_PRESETS: [&str; 6] = [
@@ -665,6 +666,7 @@ impl TagTools {
             .constrain_to(screen)
             .pivot(Align2::CENTER_CENTER)
             .default_pos(screen.center())
+            .phone_sheet(ctx)
             .show(ctx, |ui| {
                 ui.horizontal_wrapped(|ui| {
                     let heading = if self.heading.is_empty() { tr!("Tag Tools").to_string() } else { tr_name(&self.heading).to_string() };
@@ -1118,6 +1120,7 @@ impl AllTagsWin {
             .resizable(false)
             .pivot(Align2::CENTER_CENTER)
             .default_pos(ctx.content_rect().center())
+            .phone_sheet(ctx)
             .show(ctx, |ui| {
                 ui.set_max_width(420.0);
                 egui::Grid::new("all-tags-field").num_columns(2).spacing([12.0, 6.0]).show(ui, |ui| {
@@ -1207,6 +1210,7 @@ impl AllTagsWin {
             .constrain_to(screen)
             .pivot(Align2::CENTER_CENTER)
             .default_pos(screen.center())
+            .phone_sheet(ctx)
             .show(ctx, |ui| {
                 ui.label(RichText::new(tr_name(&self.title)).font(look::title(18.0)).color(pal.text));
                 ui.label(RichText::new(file_name(&self.path)).small().color(pal.secondary));

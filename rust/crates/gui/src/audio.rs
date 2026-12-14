@@ -328,7 +328,25 @@ pub(crate) struct Shared {
     /// 2.30 (issue #13 1bt): the buffer underruns and overruns the output reported, which only
     /// go into the log (`stream_error()`)
     glitches: Mutex<Glitches>,
+    /// Android (issue #13 item 9): an output that went away is opened again on the device music
+    /// plays on now (`stream_error()`, `Engine::reroute()`), instead of stopping the song
+    reroute: AtomicBool,
+    /// when the output reported that its device went away (`Engine::poll()` reroutes after
+    /// `REROUTE_AFTER`)
+    lost: Mutex<Option<Instant>>,
 }
+
+/// Android (issue #13 item 9): how long the engine waits before it opens an output that went
+/// away again, so that the pause Android asks for when headphones are pulled out
+/// (`PlaybackService`, ACTION_AUDIO_BECOMING_NOISY) comes first and the song does not blare from
+/// the speaker for a moment.
+const REROUTE_AFTER: Duration = Duration::from_millis(400);
+
+/// Android: an output that goes away again after `REROUTE_MOST` reroutes within `REROUTE_WITHIN`
+/// has failed for good (a device that cannot be opened), and the song stops with the output's
+/// error.
+const REROUTE_WITHIN: Duration = Duration::from_secs(10);
+const REROUTE_MOST: usize = 3;
 
 /// 2.30 (1bt): the output's hiccups so far, and when the log was told last.
 #[derive(Default)]
@@ -1435,6 +1453,9 @@ pub struct Engine {
     /// on, and when `follow_default()` last checked it (None: not playing on the default)
     #[cfg(windows)]
     default_id: Option<(String, Instant)>,
+    /// Android (issue #13 item 9): when `reroute()` opened an output that went away again,
+    /// within the last `REROUTE_WITHIN`
+    rerouted: Vec<Instant>,
     /// 2.13 (item 10, batch 2): the network player the songs play on instead of this
     /// computer (`playon::Remote`; None: here), and the song's tags for its next load
     remote: Option<crate::playon::Remote>,
@@ -1485,6 +1506,14 @@ pub fn default_device_name() -> Option<String> {
     if null_backend() {
         return None;
     }
+    // Android (issue #13 item 9): cpal's default is a stand-in; the phone says where music plays
+    #[cfg(target_os = "android")]
+    {
+        let listed = crate::androidaudio::list();
+        if let Some(o) = crate::androidaudio::route(&listed) {
+            return Some(o.name.clone());
+        }
+    }
     let host = cpal::default_host();
     default_output(&host)?.description().ok().map(|d| d.name().to_string())
 }
@@ -1494,6 +1523,14 @@ pub fn output_devices() -> Vec<String> {
     if null_backend() {
         return vec![];
     }
+    // Android (issue #13 item 9): only the outputs that play music, under names that say their kind
+    #[cfg(target_os = "android")]
+    {
+        let listed = crate::androidaudio::list();
+        if !listed.outputs.is_empty() {
+            return listed.outputs.into_iter().map(|o| o.name).collect();
+        }
+    }
     let host = cpal::default_host();
     let mut names: Vec<String> = host
         .output_devices()
@@ -1501,6 +1538,33 @@ pub fn output_devices() -> Vec<String> {
         .unwrap_or_default();
     names.dedup();
     names
+}
+
+/// The name the app gives `device` (the Playback info shows it).  Android (issue #13 item 9): the
+/// phone's own name for it (`androidaudio`), and for cpal's default the output music plays on now.
+fn device_name(device: &cpal::Device) -> Option<String> {
+    #[cfg(target_os = "android")]
+    {
+        let listed = crate::androidaudio::list();
+        let id = device.id().ok().map(|i| i.id().to_string()).unwrap_or_default();
+        let found = if id == "-1" {
+            crate::androidaudio::route(&listed)
+        } else {
+            listed.outputs.iter().find(|o| o.id.to_string() == id)
+        };
+        if let Some(o) = found {
+            return Some(o.name.clone());
+        }
+    }
+    device.description().ok().map(|d| d.name().to_string())
+}
+
+/// Android (issue #13 item 9): cpal's device of the phone's output called `name` (androidaudio's
+/// names; Android's id of a device is cpal's id of it).
+#[cfg(target_os = "android")]
+fn android_device(host: &cpal::Host, name: &str) -> Option<cpal::Device> {
+    let id = crate::androidaudio::list().outputs.into_iter().find(|o| o.name == name)?.id.to_string();
+    host.output_devices().ok()?.find(|d| d.id().map(|i| i.id() == id).unwrap_or(false))
 }
 
 /// The sample format in English (kept in `OutputInfo`; the Playback info
@@ -1589,6 +1653,8 @@ impl Engine {
             waker: Mutex::new(None),
             releases: AtomicU64::new(0),
             glitches: Mutex::new(Glitches::default()),
+            reroute: AtomicBool::new(cfg!(target_os = "android")),
+            lost: Mutex::new(None),
         });
         let weak = Arc::downgrade(&shared);
         let release_hook = realhires::embed::add_release_hook(Arc::new(move |path: &str| {
@@ -1610,6 +1676,7 @@ impl Engine {
             addon_key: None,
             #[cfg(windows)]
             default_id: None,
+            rerouted: Vec::new(),
             remote: None,
             remote_track: None,
         }
@@ -1914,6 +1981,7 @@ impl Engine {
         }
         #[cfg(windows)]
         self.follow_default();
+        self.reroute();
         // 2.5: a change of the DSP chain (or of the equalizer while FFmpeg runs it) is heard at once
         if self.restart_due.is_some_and(|t| Instant::now() >= t) {
             self.restart_due = None;
@@ -2451,6 +2519,10 @@ impl Engine {
         if self.device.is_empty() {
             default_output(&host)
         } else {
+            #[cfg(target_os = "android")]
+            if let Some(d) = android_device(&host, &self.device) {
+                return Some(d);
+            }
             host.output_devices()
                 .ok()
                 .and_then(|mut it| it.find(|d| d.description().map(|x| x.name() == self.device).unwrap_or(false)))
@@ -2480,6 +2552,36 @@ impl Engine {
         }
     }
 
+    /// Android (issue #13 item 9): the phone's output went away (headphones pulled out or plugged
+    /// in, a Bluetooth or USB device gone; AAudio then gives up its stream), so the song goes on
+    /// at its position, paused or playing, on the device music plays on now, or on the one chosen
+    /// in Settings when it is still there (`cpal_device()`).  An output that keeps going away
+    /// (again after `REROUTE_MOST` reroutes in `REROUTE_WITHIN`) has failed: the song stops with
+    /// the output's error, as on the desktop.
+    fn reroute(&mut self) {
+        let lost = {
+            let mut lost = self.shared.lost.lock().unwrap();
+            match *lost {
+                Some(t) if t.elapsed() >= REROUTE_AFTER => lost.take(),
+                _ => None,
+            }
+        };
+        if lost.is_none() {
+            return;
+        }
+        self.rerouted.retain(|t| t.elapsed() < REROUTE_WITHIN);
+        if self.rerouted.len() >= REROUTE_MOST {
+            self.rerouted.clear();
+            let e: cpal::Error = cpal::ErrorKind::DeviceNotAvailable.into();
+            let words = e.to_string();
+            self.shared.events.lock().unwrap().push(Event::OutputError(tr!("The audio output failed: {e}.", e = words.trim().trim_end_matches('.'))));
+            return;
+        }
+        self.rerouted.push(Instant::now());
+        realhires::applog::info("playback", "The audio output went away; the song goes on on the output the phone plays music on now.");
+        self.restart_here();
+    }
+
     /// The normal path: the song's rate when the device runs at it, else its
     /// default rate (FFmpeg resamples).  `bp`: bit-perfect playback could not
     /// have the device (gain 1 even so; the Playback info says why).
@@ -2490,7 +2592,7 @@ impl Engine {
             // (English: it goes to the log, and `playerror::classify()` reads it, 2.6 1z)
             return Err(n_!("No audio output device was found.").into());
         };
-        let name = device.description().map(|d| d.name().to_string()).unwrap_or_else(|_| n_!("Output").into());
+        let name = device_name(&device).unwrap_or_else(|| n_!("Output").into());
         // 2.5: the rate chosen in Settings when the device runs at it, and the format asked for (or
         // the nearest the device has); bit-perfect playback that could not have the device plays floats
         let (fixed, wanted) = if bp.is_some() { (0, Format::F32) } else { self.wanted() };
@@ -3044,6 +3146,21 @@ pub(crate) fn stream_error(shared: &Shared, e: &cpal::Error) {
                 g.unlogged = 0;
                 drop(g);
                 realhires::applog::warning("playback", &text);
+            }
+        }
+        K::DeviceNotAvailable if shared.reroute.load(Ordering::Relaxed) => {
+            // Android: `Engine::reroute()` opens the output again on the device music plays on now
+            let mut lost = shared.lost.lock().unwrap();
+            if lost.is_none() {
+                *lost = Some(Instant::now());
+            }
+            drop(lost);
+            // the window may sleep meanwhile (paused): woken when the wait is over
+            if let Some(wake) = shared.waker.lock().unwrap().clone() {
+                let _ = std::thread::Builder::new().name("reroute".into()).spawn(move || {
+                    std::thread::sleep(REROUTE_AFTER + Duration::from_millis(20));
+                    wake();
+                });
             }
         }
         _ => {
@@ -4487,6 +4604,66 @@ pub(crate) mod tests {
             "{events:?}"
         );
         applog::stop();
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// Issue #13 item 9: on a phone, an output that went away (headphones pulled out or plugged
+    /// in, a Bluetooth device gone) is opened again a moment later, at the song's position and
+    /// paused or playing as it was, on the device music plays on now; it is not a failure.  One
+    /// that keeps going away stops the song with the output's error, as on the desktop.
+    #[test]
+    fn a_phone_output_that_went_away_is_opened_again_9() {
+        let dir = std::env::temp_dir().join(format!("rhr-audio-reroute9-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let a = tone(&dir, "a.flac", 4.0, 44_100, &[]);
+        let mut e = Engine::manual();
+        e.shared.reroute.store(true, Ordering::Relaxed);
+        e.play(&a, 0.0, rate(44_100));
+        let (_, events) = pull_until(&mut e, 4410, |ev| ev.iter().any(|x| matches!(x, Event::Started { .. })));
+        assert!(events.iter().any(|x| matches!(x, Event::Started { path, .. } if *path == a)), "{events:?}");
+        let t0 = Instant::now();
+        while e.position().unwrap_or(0.0) < 1.0 && t0.elapsed() < Duration::from_secs(20) {
+            while !e.ready(4410) && t0.elapsed() < Duration::from_secs(20) {
+                std::thread::sleep(Duration::from_millis(2));
+            }
+            e.pull(4410);
+        }
+        let before = e.position().unwrap();
+        assert!(before > 0.9, "{before}");
+        e.pause();
+        let lost = |e: &mut Engine| {
+            stream_error(&e.shared, &cpal::ErrorKind::DeviceNotAvailable.into());
+            stream_error(&e.shared, &cpal::ErrorKind::DeviceNotAvailable.into()); // the stream says it twice
+            e.poll();
+            assert!(e.take_events().is_empty(), "no failure, and not at once");
+            assert!(e.shared.lost.lock().unwrap().is_some(), "waits for the pause headphones ask for");
+            *e.shared.lost.lock().unwrap() = Some(Instant::now() - REROUTE_AFTER);
+            e.poll();
+            assert!(e.shared.lost.lock().unwrap().is_none());
+        };
+        lost(&mut e);
+        assert_eq!(e.rerouted.len(), 1, "opened again");
+        assert!(e.is_paused(), "still paused");
+        let after = e.position().unwrap();
+        assert!((after - before).abs() < 0.2, "at its position: {before} then {after}");
+        assert!(e.take_events().iter().all(|x| !matches!(x, Event::OutputError(_))));
+        lost(&mut e);
+        lost(&mut e);
+        assert_eq!(e.rerouted.len(), 3);
+        // the fourth time within 10 seconds: the output has failed
+        stream_error(&e.shared, &cpal::ErrorKind::DeviceNotAvailable.into());
+        *e.shared.lost.lock().unwrap() = Some(Instant::now() - REROUTE_AFTER);
+        e.poll();
+        let events = e.take_events();
+        assert!(
+            matches!(&events[..], [Event::OutputError(m)] if m == "The audio output failed: The requested audio device is not available. It may have been disconnected."),
+            "{events:?}"
+        );
+        // on the desktop (the flag off), a device that went away stops the song at once
+        e.shared.reroute.store(false, Ordering::Relaxed);
+        stream_error(&e.shared, &cpal::ErrorKind::DeviceNotAvailable.into());
+        assert!(matches!(&e.take_events()[..], [Event::OutputError(_)]));
+        drop(e);
         let _ = std::fs::remove_dir_all(&dir);
     }
 

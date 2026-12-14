@@ -29,6 +29,7 @@ use realhires::tr;
 
 use crate::look::Palette;
 use crate::player::{Page, Player};
+use crate::phone::PhoneSheet;
 
 /// How long a service is left alone after its first failure (doubled each time, at most
 /// `BACKOFF_MAX_S`).
@@ -807,6 +808,7 @@ pub fn add_service_window(p: &mut Player, ctx: &egui::Context, pal: &Palette) ->
         .pivot(Align2::CENTER_CENTER)
         .default_pos(screen.center())
         .max_height(screen.height() - 40.0)
+        .phone_sheet(ctx)
         .show(ctx, |ui| {
             let width = 520.0f32.min(screen.width() - 80.0);
             ui.set_width(width);
@@ -961,6 +963,7 @@ pub fn history_window(p: &mut Player, ctx: &egui::Context, pal: &Palette) -> boo
         .pivot(Align2::CENTER_CENTER)
         .default_pos(screen.center())
         .max_height(screen.height() - 40.0)
+        .phone_sheet(ctx)
         .show(ctx, |ui| {
             let width = 700.0f32.min(screen.width() - 80.0);
             ui.set_width(width);

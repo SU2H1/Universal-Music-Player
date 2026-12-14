@@ -197,7 +197,7 @@ pub(crate) fn pill_widget(ui: &mut Ui, pal: &Palette, icon: Option<Icon>, label:
     }
 }
 
-fn minutes(tracks: &[&Track]) -> String {
+pub(crate) fn minutes(tracks: &[&Track]) -> String {
     let total: f64 = tracks.iter().map(|t| t.duration.max(0.0)).sum();
     let m = (total / 60.0).round() as i64;
     let songs = crate::style::count(tracks.len(), n_!("1 song"), n_!("{n} songs"));
@@ -519,7 +519,7 @@ impl Player {
             page,
             Page::Settings | Page::NowPlaying | Page::Quality | Page::Library | Page::Stats | Page::StatsDetails
                 | Page::MostPlayed | Page::GenrePlays(_) | Page::Playlists | Page::Playlist(_) | Page::RecentlyPlayed
-                | Page::Network(_)
+                | Page::Network(_) | Page::Home | Page::Equalizer
         );
         if self.state.layout.skinhead() {
             self.skinhead_tabs(ui, pal); // 2.11: Library's tabs above their pages (`skinhead.rs`)
@@ -533,6 +533,8 @@ impl Player {
             // 2.11: the Mainstream layout's chips other than All (`rail.rs`)
             Page::Library if self.state.layout.mainstream() && self.rail.chip != "all" => self.library_chip_page(ui, pal),
             Page::Library => self.library_home(ui, pal),
+            Page::Home => self.phone_home(ui, pal), // issue #13 item 9
+            Page::Equalizer => crate::eqwin::eq_page(self, ui, pal),
             Page::Recent => {
                 let all = self.lib.recent.clone();
                 self.album_cards_page(ui, pal, tr!("Recently Added"), "recent", &all);
@@ -671,7 +673,10 @@ impl Player {
         // 2.6 (1o): on the Albums page the cards are chosen, merged and dragged onto each other
         // as genres are (`renaming.rs`, `genredrag.rs`)
         let multi = crate::renaming::select_kind(&self.page) == Some("albums");
-        let (rect, resp) = ui.allocate_exact_size(vec2(size, size + 44.0), if multi { Sense::click_and_drag() } else { Sense::click() });
+        // on a phone a finger dragging a card scrolls the page (the user's report of 2026-12-11:
+        // scrolling moved albums onto others); merging is in the card's menu (press and hold)
+        let draggable = multi && !crate::phone::is_phone(ui.ctx());
+        let (rect, resp) = ui.allocate_exact_size(vec2(size, size + 44.0), if draggable { Sense::click_and_drag() } else { Sense::click() });
         if !ui.is_rect_visible(rect) {
             return;
         }
@@ -721,6 +726,12 @@ impl Player {
         ui.painter().galley(pos2(rect.left(), crect.bottom() + 6.0), g, pal.text);
         let g = elided(ui, tr_name(&artist), look::text(12.0), pal.secondary, size);
         ui.painter().galley(pos2(rect.left(), crect.bottom() + 24.0), g, pal.secondary);
+        // issue #13 item 9: on a phone holding the card chooses it, and the ⋮ of the bar over
+        // the cards opens the chosen card's menu (`select_head_phone()`), so a card has none
+        let phone_multi = multi && crate::phone::is_phone(ui.ctx());
+        if phone_multi {
+            self.hold_selects(ui, &resp, &key);
+        }
         let mac_menu = cfg!(target_os = "macos") && resp.clicked() && ui.input(|i| i.modifiers.ctrl && !i.modifiers.mac_cmd);
         if resp.clicked() && !mac_menu && !drag.busy {
             let quick = resp.interact_pointer_pos().is_some_and(|p| (p - (crect.left_bottom() + vec2(24.0, -24.0))).length() < 17.0);
@@ -739,6 +750,9 @@ impl Player {
                 self.group_selected.clear();
                 self.go(Page::Album(key.clone()));
             }
+        }
+        if phone_multi {
+            return;
         }
         let menu = egui::Popup::context_menu(&resp);
         let menu = if mac_menu { menu.open_memory(Some(egui::SetOpenCommand::Bool(true))) } else { menu };
@@ -915,6 +929,9 @@ impl Player {
             self.go(Page::Albums);
             return;
         };
+        if crate::phone::is_phone(ui.ctx()) {
+            return self.phone_album_page(ui, pal, idx); // issue #13 item 9
+        }
         // 2.32: the header stands on the colour of the cover, painted here once its height is known
         let backdrop = ui.painter().add(egui::Shape::Noop);
         // the back link and, at the right, the page's search box (2.6, 1ac)
@@ -1062,8 +1079,12 @@ impl Player {
     }
 
     /// The right-click menu of a song that stands in the list `rows` (2.5: Tag Tools… can
-    /// work on the whole list).
+    /// work on the whole list).  On a phone it leaves out the computer's tools (the user's choice
+    /// of 2026-12-13: Check its quality, Convert, Burn to CD and the add-ons' commands; Tag Tools
+    /// is not in it), and the rarer entries are under More (ReplayGain Scan stays, as the user
+    /// asked); a phone's ⋯ of one song is `phone_song_popup()` instead.
     pub fn song_menu_in(&mut self, ui: &mut Ui, path: &str, rows: &[String]) {
+        let phone = crate::phone::is_phone(ui.ctx());
         if ui.button(tr!("Play Next")).clicked() {
             self.queue_songs(&[path.to_string()], true);
             ui.close();
@@ -1110,9 +1131,15 @@ impl Player {
         let elsewhere = self.connlib.is_connected();
         if !elsewhere {
             self.pin_entry(ui, "song", path); // 2.10
-            self.label_menu(ui, "song", path); // 2.3
+            if phone {
+                self.home_pin_entry(ui, path); // issue #13 item 9: a phone's Home grid
+            } else {
+                self.label_menu(ui, "song", path); // 2.3 (none on a phone)
+            }
             self.mood_menu(ui, &[path.to_string()]); // 2.6 (1am): Add to Mood, Remove from this mood
-            self.addon_menu(ui, &[path.to_string()]); // 2.7 (item 6): the add-ons' commands
+            if !phone {
+                self.addon_menu(ui, &[path.to_string()]); // 2.7 (item 6): the add-ons' commands
+            }
         }
         if let Some(id) = self.table_playlist.clone() {
             ui.separator();
@@ -1133,8 +1160,8 @@ impl Player {
             }
             ui.separator();
         }
-        if let Some(a) = self.lib.album_of(path) {
-            let key = a.key.clone();
+        // (on a phone not on that album's own page, which is already open)
+        if let Some(key) = self.lib.album_of(path).map(|a| a.key.clone()).filter(|k| !phone || self.page != Page::Album(k.clone())) {
             if ui.button(tr!("Go to the album")).clicked() {
                 self.go(Page::Album(key));
                 ui.close();
@@ -1143,28 +1170,47 @@ impl Player {
         if self.menu_elsewhere(ui) {
             return;
         }
+        let title = self.lib.track(path).map(|t| t.display_title()).unwrap_or_else(|| realhires::paths::file_name(path));
         // 2.6 (1e): Get lyrics…, Paste Lyrics…, Edit Lyrics…, Acquire Metadata…, Change Cover…,
         // Search Cover Online, Tag Tools… and Show in folder are in the tabs of Properties…
-        // 2.6 (1m): LRCGET's instrumental mark, by hand
-        if ui.button(tr!("Mark as Instrumental")).clicked() {
-            self.mark_instrumental(path);
-            ui.close();
+        if phone {
+            // issue #13 item 9 (the user's choice of 2026-12-13): Properties…, then the rarer
+            // entries under More, and none of the computer's tools (Check its quality, Convert,
+            // Burn, the add-ons); ReplayGain Scan stays
+            if ui.add_enabled(self.edit_info.is_none(), egui::Button::new(tr!("Properties…"))).clicked() {
+                self.edit_song_info_in(path, rows);
+                ui.close();
+            }
+            ui.menu_button(tr!("More"), |ui| {
+                if ui.button(tr!("Mark as Instrumental")).clicked() {
+                    self.mark_instrumental(path);
+                    ui.close();
+                }
+                self.audiobook_item(ui, &[path.to_string()]);
+                // (no music video or colour label on a phone, the user's words of 2026-12-14)
+                self.replaygain_entry(ui, &[path.to_string()], &title);
+            });
+        } else {
+            // 2.6 (1m): LRCGET's instrumental mark, by hand
+            if ui.button(tr!("Mark as Instrumental")).clicked() {
+                self.mark_instrumental(path);
+                ui.close();
+            }
+            self.audiobook_item(ui, &[path.to_string()]); // 2.28: Add to / Remove from Audiobooks
+            self.music_video_item(ui, path); // 2.6 (1q): a YouTube search in the browser
+            if ui.add_enabled(self.edit_info.is_none(), egui::Button::new(tr!("Properties…"))).clicked() {
+                self.edit_song_info_in(path, rows); // 2.6 (1as): Previous and Next through `rows`
+                ui.close();
+            }
+            if ui.button(tr!("Check its quality")).clicked() {
+                self.check_quality(&[path.to_string()]);
+                ui.close();
+            }
+            // 2.18 (item 5): the song's track gain and peak written into it
+            self.replaygain_entry(ui, &[path.to_string()], &title);
+            self.convert_entry(ui, &[path.to_string()], &title); // 2.19 (item 4)
+            self.burn_entry(ui, &[path.to_string()], &title); // 2.27 (item 3b)
         }
-        self.audiobook_item(ui, &[path.to_string()]); // 2.28: Add to / Remove from Audiobooks
-        self.music_video_item(ui, path); // 2.6 (1q): a YouTube search in the browser
-        if ui.add_enabled(self.edit_info.is_none(), egui::Button::new(tr!("Properties…"))).clicked() {
-            self.edit_song_info_in(path, rows); // 2.6 (1as): Previous and Next through `rows`
-            ui.close();
-        }
-        if ui.button(tr!("Check its quality")).clicked() {
-            self.check_quality(&[path.to_string()]);
-            ui.close();
-        }
-        // 2.18 (item 5): the song's track gain and peak written into it
-        let title = self.lib.track(path).map(|t| t.display_title()).unwrap_or_else(|| realhires::paths::file_name(path));
-        self.replaygain_entry(ui, &[path.to_string()], &title);
-        self.convert_entry(ui, &[path.to_string()], &title); // 2.19 (item 4)
-        self.burn_entry(ui, &[path.to_string()], &title); // 2.27 (item 3b)
         // 2.6 (1ab): hide the song, or move it to the Recycle Bin / Trash
         let known = self.lib.track(path).is_some();
         let there = std::fs::symlink_metadata(path).is_ok();
@@ -1240,7 +1286,7 @@ impl Player {
 
     /// A subfolder's row in the Folders page's list (2.4): the folder icon, its name and
     /// its number of songs; a click opens it (the path is returned).
-    fn folder_row(&mut self, ui: &mut Ui, pal: &Palette, row: &(String, String, usize), i: usize, w: f32) -> Option<String> {
+    pub(crate) fn folder_row(&mut self, ui: &mut Ui, pal: &Palette, row: &(String, String, usize), i: usize, w: f32) -> Option<String> {
         let (path, name, n) = row;
         let (rect, resp) = ui.allocate_exact_size(vec2(w, self.song_row_h()), Sense::click());
         let resp = resp.on_hover_cursor(egui::CursorIcon::PointingHand);
@@ -1379,6 +1425,11 @@ impl Player {
         // 2.4: the Folders page's subfolders, rows of the same list above the songs
         let folders = std::mem::take(&mut self.table_folders);
         let in_page = std::mem::take(&mut self.table_in_page);
+        // issue #13 item 9: a phone's list (`phone.rs`): a row a finger can hit per song
+        if crate::phone::is_phone(ui.ctx()) {
+            self.phone_song_rows(ui, pal, list, name, &folders, played);
+            return;
+        }
         let w = ui.available_width();
         let rh = self.song_row_h(); // 2.5: comfortable or compact rows (the layout)
         let heart = cols.contains(&SongCol::Like);
@@ -1711,12 +1762,45 @@ impl Player {
         });
     }
 
-    /// Up to four album covers, 2 x 2 (fewer repeat), or the one cover there is.
+    /// Up to four album covers, 2 x 2 (fewer repeat), or the one cover there is. On a phone
+    /// (issue #13 item 9, the user's word of 2026-12-13: "Make sure for genre year etc uses
+    /// collage of jackets") two covers stand side by side and three as one big and two small,
+    /// each cover once.
     pub(crate) fn group_mosaic(&mut self, p: &egui::Painter, rect: Rect, albums: &[usize], name: &str) {
         let shown: Vec<usize> = albums.iter().take(4).copied().collect();
         if shown.len() <= 1 {
             let tex = shown.first().and_then(|&a| self.covers.get(&self.lib.albums[a].key, &self.lib.album_paths[a]));
             cover(p, rect, tex.as_ref(), name, 8);
+            return;
+        }
+        if shown.len() < 4 && crate::phone::is_phone(p.ctx()) {
+            let (w, h) = (rect.width() / 2.0, rect.height() / 2.0);
+            let tall = Rect::from_min_max(pos2(0.25, 0.0), pos2(0.75, 1.0)); // the middle of a cover
+            let whole = Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0));
+            let left = Rect::from_min_size(rect.min, vec2(w, rect.height()));
+            let tiles: Vec<(Rect, Rect, CornerRadius)> = if shown.len() == 2 {
+                let right = Rect::from_min_size(rect.min + vec2(w, 0.0), vec2(w, rect.height()));
+                vec![
+                    (left, tall, CornerRadius { nw: 8, sw: 8, ne: 0, se: 0 }),
+                    (right, tall, CornerRadius { nw: 0, sw: 0, ne: 8, se: 8 }),
+                ]
+            } else {
+                vec![
+                    (left, tall, CornerRadius { nw: 8, sw: 8, ne: 0, se: 0 }),
+                    (Rect::from_min_size(rect.min + vec2(w, 0.0), vec2(w, h)), whole, CornerRadius { ne: 8, ..Default::default() }),
+                    (Rect::from_min_size(rect.min + vec2(w, h), vec2(w, h)), whole, CornerRadius { se: 8, ..Default::default() }),
+                ]
+            };
+            for (&a, (r, uv, radius)) in shown.iter().zip(tiles) {
+                match self.covers.get(&self.lib.albums[a].key, &self.lib.album_paths[a]) {
+                    Some(t) => {
+                        p.add(egui::epaint::RectShape::filled(r, radius, Color32::WHITE).with_texture(t.id(), uv));
+                    }
+                    None => {
+                        p.rect_filled(r, radius, look::current(p.ctx()).placeholder);
+                    }
+                }
+            }
             return;
         }
         let half = rect.width() / 2.0;
@@ -1745,7 +1829,8 @@ impl Player {
         // 2.5: a genre's card can be dragged onto another (`genredrag.rs`); 2.6 (1o): so can the
         // cards of the other pages whose cards are chosen (not where they are shown elsewhere)
         let multi = crate::renaming::select_kind(&self.page) == Some(kind);
-        let sense = if multi { Sense::click_and_drag() } else { Sense::click() };
+        // on a phone a finger dragging a card scrolls the page, as on Albums (`album_card()`)
+        let sense = if multi && !crate::phone::is_phone(ui.ctx()) { Sense::click_and_drag() } else { Sense::click() };
         let (rect, resp) = ui.allocate_exact_size(vec2(size, size + 44.0), sense);
         if !ui.is_rect_visible(rect) {
             return;
@@ -1757,7 +1842,9 @@ impl Player {
         let folder = crate::player::is_folder_group(kind, &name);
         self.group_cards.push((name.clone(), rect.intersect(ui.clip_rect()), folder));
         let crect = Rect::from_min_size(rect.min, vec2(size, size));
-        let round = self.state.layout.skinhead() && matches!(kind, "artists" | "album_artists") && !folder;
+        // issue #13 item 9: a phone's artists are round too, with their latest album's cover
+        let phone = crate::phone::is_phone(ui.ctx());
+        let round = (self.state.layout.skinhead() || phone) && matches!(kind, "artists" | "album_artists") && !folder;
         let radius = if round { (size / 2.0).min(255.0) as u8 } else { 8 };
         let drag = if multi { self.genre_card(ui, &resp, crect, kind, &name, &albums) } else { Default::default() };
         if drag.target {
@@ -1770,8 +1857,10 @@ impl Player {
         } else if folder {
             folder_cover(ui.painter(), crect, pal);
         } else if round {
-            // 2.11: the Skin Head layout's artists are round, with one cover
-            let tex = albums.first().and_then(|&a| self.covers.get(&self.lib.albums[a].key, &self.lib.album_paths[a]));
+            // 2.11: the Skin Head layout's artists are round, with one cover (a phone's: the
+            // cover of the artist's latest album)
+            let one = if phone { self.latest_album(&albums) } else { albums.first().copied() };
+            let tex = one.and_then(|a| self.covers.get(&self.lib.albums[a].key, &self.lib.album_paths[a]));
             cover(ui.painter(), crect, tex.as_ref(), &name, radius);
         } else {
             self.group_mosaic(ui.painter(), crect, &albums, &name);
@@ -1815,16 +1904,23 @@ impl Player {
         // composer" (genre) with only its number of songs (2.6, 1t)
         // (centred under a round cover)
         let at = |w: f32| if round { rect.center().x - w / 2.0 } else { rect.left() };
-        let g = elided(ui, &crate::player::group_label(kind, &name), look::title(13.0), pal.text, size);
+        let room = size;
+        let g = elided(ui, &crate::player::group_label(kind, &name), look::title(13.0), pal.text, room);
         ui.painter().galley(pos2(at(g.size().x), crect.bottom() + 6.0), g, pal.text);
         let sub = if folder {
             crate::player::plural(songs, "song")
         } else {
             format!("{} · {}", crate::player::plural(albums.len(), "album"), crate::player::plural(songs, "song"))
         };
-        let g = elided(ui, &sub, look::text(12.0), pal.secondary, size);
+        let g = elided(ui, &sub, look::text(12.0), pal.secondary, room);
         ui.painter().galley(pos2(at(g.size().x), crect.bottom() + 24.0), g, pal.secondary);
         let resp = resp.on_hover_cursor(egui::CursorIcon::PointingHand);
+        // issue #13 item 9: on a phone holding the card chooses it, and the ⋮ of the bar over
+        // the cards opens the chosen card's menu (`select_head_phone()`), so a card has none
+        let phone_multi = multi && phone;
+        if phone_multi {
+            self.hold_selects(ui, &resp, &name);
+        }
         // macOS: Ctrl-click is a right-click there (Cmd-click selects)
         let mac_menu = cfg!(target_os = "macos") && resp.clicked() && ui.input(|i| i.modifiers.ctrl && !i.modifiers.mac_cmd);
         if resp.clicked() && !mac_menu && !drag.busy {
@@ -1840,6 +1936,9 @@ impl Player {
                 self.group_selected.clear();
                 self.go(Page::Group(kind, name.clone()));
             }
+        }
+        if phone_multi {
+            return;
         }
         let menu = egui::Popup::context_menu(&resp);
         let menu = if mac_menu { menu.open_memory(Some(egui::SetOpenCommand::Bool(true))) } else { menu };
@@ -1957,6 +2056,12 @@ impl Player {
     /// One artist, album artist, genre, year or composer: its albums (artists) or songs,
     /// Play, Shuffle and "…" (its menu).
     fn group_item_page(&mut self, ui: &mut Ui, pal: &Palette, kind: &'static str, name: &str) {
+        // issue #13 item 9: a phone's artist page has the cover of the artist's latest album at its top
+        if crate::phone::is_phone(ui.ctx()) && matches!(kind, "artists" | "album_artists") {
+            if let Some(gi) = self.lib.find_group(kind, name) {
+                return self.phone_artist_page(ui, pal, kind, gi);
+            }
+        }
         // 2.32: an artist page's header stands on the colour of its picture (as an album page's)
         let backdrop = ui.painter().add(egui::Shape::Noop);
         self.webinfo.clear_rects();
@@ -2100,6 +2205,10 @@ impl Player {
     }
 
     fn search_results(&mut self, ui: &mut Ui, pal: &Palette) {
+        // a phone's Search tab before anything is typed: only its box (issue #13 item 9)
+        if self.search_query.trim().is_empty() && crate::phone::is_phone(ui.ctx()) {
+            return;
+        }
         page_title(ui, pal, &tr!("Results for “{query}”", query = self.search_query));
         let hits = self.search_hits();
         self.search_memo.links.clear();
@@ -2477,8 +2586,9 @@ impl Player {
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 ui.add_space(12.0);
                 // Lyrics only (2.3): the cover goes and the lyrics fill the page; on while they do
-                // (2.11: not in the full-screen player, whose lyrics always fill the middle)
-                if !full {
+                // (2.34: in the full-screen player too, when its middle holds the jacket and the
+                // lyrics side by side; a narrower one shows the lyrics alone anyway)
+                if !full || self.full_screen.as_ref().is_some_and(|f| f.side_room) {
                     let expand = icons::button(ui, Icon::Expand, 26.0, self.lyrics_wide, true, tr!("Lyrics only"));
                     self.np_hits.wide_button = Some(expand.rect);
                     if expand.clicked() {
@@ -2501,7 +2611,8 @@ impl Player {
         ui.add_space(4.0);
         let lrect = ui.available_rect_before_wrap();
         self.np_hits.lyrics_rect = Some(lrect);
-        let extra = if wide { LYRICS_WIDE_EXTRA } else { 0 };
+        // (the full-screen player's lyrics are a step larger beside the jacket too)
+        let extra = if wide || full { LYRICS_WIDE_EXTRA } else { 0 };
         let font = look::title((size + extra) as f32);
         let plain_font = look::title((playerstate::plain_lyrics_size(size) + extra) as f32);
         let halign = if wide { Align::Center } else { Align::Min };
@@ -2784,6 +2895,10 @@ impl Player {
     // ------------------------------------------------------------ settings ---
 
     fn settings_page(&mut self, ui: &mut Ui, pal: &Palette) {
+        if crate::phone::is_phone(ui.ctx()) {
+            self.settings_page_phone(ui, pal);
+            return;
+        }
         page_title(ui, pal, tr!("Settings"));
         let height = ui.available_height();
         ui.horizontal_top(|ui| {
@@ -2806,76 +2921,117 @@ impl Player {
                     }
                 }
                 ui.add_space(12.0);
-                // under the group list: the About box (2.1: there is no Help menu), Show Log… and
-                // Copy Diagnostic Information (2.6, 12: `logwin.rs`); Check for Updates… is on the
-                // Updates page only (2.9: the user asked to remove the second one, which was here)
-                self.about_buttons.clear();
-                let r = crate::style::flat_button(ui, &tr!("About {app}", app = realhires::APP_NAME), true);
-                self.about_buttons.push(("About", r.rect));
-                if r.clicked() {
-                    self.scanner.show_about();
-                }
-                let r = crate::style::flat_button(ui, tr!("Show Log…"), true);
-                self.about_buttons.push(("Show Log…", r.rect));
-                if r.clicked() {
-                    self.show_log();
-                }
-                let copied = self.diag_copied.is_some_and(|t| t.elapsed() < crate::logwin::COPIED);
-                let label = if copied { tr!("Copied") } else { tr!("Copy Diagnostic Information") };
-                let r = crate::style::flat_button(ui, label, true);
-                self.about_buttons.push(("Copy Diagnostic Information", r.rect));
-                if r.clicked() {
-                    self.copy_diagnostics(ui.ctx());
-                }
-                if copied {
-                    ui.ctx().request_repaint_after(crate::logwin::COPIED);
-                }
+                self.settings_about_buttons(ui);
             });
             ui.add_space(18.0);
-            ui.vertical(|ui| {
-                let (tab, groups) = SETTINGS_TABS.get(self.settings_group).copied().unwrap_or(SETTINGS_TABS[0]);
-                ui.label(RichText::new(i18n::tr(tab)).font(look::title(20.0)).color(pal.text));
-                ui.add_space(8.0);
-                let view = egui::ScrollArea::vertical().id_salt("settings-page").auto_shrink([false, false]).show(ui, |ui| {
-                    look::clear_of_scroll_bar(ui); // 2.13: the theme tiles ran under the floating bar
-                    if tab == ADDONS_GROUP {
-                        self.addons_settings_ui(ui, pal); // 2.7 (item 6): no settings of settings.json
-                        return;
-                    }
-                    if tab == PROFILES_GROUP {
-                        self.profiles_settings(ui, pal); // 2.24 (item 8): profiles.json
-                        return;
-                    }
-                    for (k, group) in groups.iter().copied().enumerate() {
-                        if groups.len() > 1 {
-                            // 2.28: a tab of several groups names each of them
-                            if k > 0 {
-                                ui.add_space(18.0);
-                            }
-                            ui.label(RichText::new(i18n::tr(group)).font(look::title(16.0)).color(pal.text));
-                            ui.add_space(6.0);
-                        }
-                        self.settings_group_ui(ui, pal, group);
-                    }
-                    ui.add_space(16.0);
-                    if ui.button(tr!("Restore the defaults of this group")).clicked() {
-                        let defaults = Settings::default();
-                        let draft = self.settings_draft();
-                        for info in Settings::field_info().into_iter().filter(|i| groups.contains(&i.group)) {
-                            if let Some(v) = defaults.get(info.name) {
-                                let _ = draft.set(info.name, v);
-                            }
-                        }
-                        self.settings_changed();
-                        if groups.contains(&"Playback") && (!self.state.shuffle_keep.is_empty() || self.state.shuffle_gap != 0) {
-                            self.state.shuffle_keep.clear(); // 2.6.1 (1ar): shuffle's options too
-                            self.set_shuffle_gap(0);
-                        }
-                    }
-                });
-                self.settings_view = view.inner_rect;
-            });
+            ui.vertical(|ui| self.settings_tab_ui(ui, pal));
         });
+    }
+
+    /// Issue #13 item 9: Settings on a phone. The tabs as rows a finger can hit, with the About
+    /// buttons under them; a tab opens over the whole width, and Back returns to the list
+    /// (`Phone::settings_tab`).
+    fn settings_page_phone(&mut self, ui: &mut Ui, pal: &Palette) {
+        if self.phone.settings_tab {
+            self.settings_tab_ui(ui, pal);
+            return;
+        }
+        page_title(ui, pal, tr!("Settings"));
+        self.phone.setting_rows.clear();
+        egui::ScrollArea::vertical().id_salt("settings-phone-tabs").auto_shrink([false, false]).show(ui, |ui| {
+            // the profile in use and Switch Profile… (the user's ask of 2026-12-13: "Make sure
+            // to be able to switch accounts")
+            self.phone_profile_header(ui, pal);
+            for (i, (g, _)) in SETTINGS_TABS.iter().enumerate() {
+                let (rect, resp) = ui.allocate_exact_size(vec2(ui.available_width(), 48.0), Sense::click());
+                if resp.hovered() || resp.is_pointer_button_down_on() {
+                    ui.painter().rect_filled(rect, CornerRadius::same(8), pal.row_hover);
+                }
+                let label = elided(ui, i18n::tr(g), look::text(16.0), pal.text, rect.width() - 50.0);
+                ui.painter().galley(pos2(rect.left() + 10.0, rect.center().y - label.size().y / 2.0), label, pal.text);
+                ui.painter().text(rect.right_center() - vec2(14.0, 0.0), Align2::RIGHT_CENTER, "›", look::text(20.0), pal.secondary);
+                self.phone.setting_rows.push((g.to_string(), rect));
+                if resp.clicked() {
+                    self.settings_group = i;
+                    self.phone.settings_tab = true;
+                }
+            }
+            ui.add_space(14.0);
+            self.settings_about_buttons(ui);
+        });
+    }
+
+    /// The About box, Show Log… and Copy Diagnostic Information, under the Settings tabs.
+    fn settings_about_buttons(&mut self, ui: &mut Ui) {
+        // under the group list: the About box (2.1: there is no Help menu), Show Log… and
+        // Copy Diagnostic Information (2.6, 12: `logwin.rs`); Check for Updates… is on the
+        // Updates page only (2.9: the user asked to remove the second one, which was here)
+        self.about_buttons.clear();
+        let r = crate::style::flat_button(ui, &tr!("About {app}", app = realhires::APP_NAME), true);
+        self.about_buttons.push(("About", r.rect));
+        if r.clicked() {
+            self.scanner.show_about();
+        }
+        let r = crate::style::flat_button(ui, tr!("Show Log…"), true);
+        self.about_buttons.push(("Show Log…", r.rect));
+        if r.clicked() {
+            self.show_log();
+        }
+        let copied = self.diag_copied.is_some_and(|t| t.elapsed() < crate::logwin::COPIED);
+        let label = if copied { tr!("Copied") } else { tr!("Copy Diagnostic Information") };
+        let r = crate::style::flat_button(ui, label, true);
+        self.about_buttons.push(("Copy Diagnostic Information", r.rect));
+        if r.clicked() {
+            self.copy_diagnostics(ui.ctx());
+        }
+        if copied {
+            ui.ctx().request_repaint_after(crate::logwin::COPIED);
+        }
+    }
+
+    /// The Settings tab chosen (`settings_group`): its title and its settings.
+    fn settings_tab_ui(&mut self, ui: &mut Ui, pal: &Palette) {
+        let (tab, groups) = SETTINGS_TABS.get(self.settings_group).copied().unwrap_or(SETTINGS_TABS[0]);
+        ui.label(RichText::new(i18n::tr(tab)).font(look::title(20.0)).color(pal.text));
+        ui.add_space(8.0);
+        let view = egui::ScrollArea::vertical().id_salt("settings-page").auto_shrink([false, false]).show(ui, |ui| {
+            look::clear_of_scroll_bar(ui); // 2.13: the theme tiles ran under the floating bar
+            if tab == ADDONS_GROUP {
+                self.addons_settings_ui(ui, pal); // 2.7 (item 6): no settings of settings.json
+                return;
+            }
+            if tab == PROFILES_GROUP {
+                self.profiles_settings(ui, pal); // 2.24 (item 8): profiles.json
+                return;
+            }
+            for (k, group) in groups.iter().copied().enumerate() {
+                if groups.len() > 1 {
+                    // 2.28: a tab of several groups names each of them
+                    if k > 0 {
+                        ui.add_space(18.0);
+                    }
+                    ui.label(RichText::new(i18n::tr(group)).font(look::title(16.0)).color(pal.text));
+                    ui.add_space(6.0);
+                }
+                self.settings_group_ui(ui, pal, group);
+            }
+            ui.add_space(16.0);
+            if ui.button(tr!("Restore the defaults of this group")).clicked() {
+                let defaults = Settings::default();
+                let draft = self.settings_draft();
+                for info in Settings::field_info().into_iter().filter(|i| groups.contains(&i.group)) {
+                    if let Some(v) = defaults.get(info.name) {
+                        let _ = draft.set(info.name, v);
+                    }
+                }
+                self.settings_changed();
+                if groups.contains(&"Playback") && (!self.state.shuffle_keep.is_empty() || self.state.shuffle_gap != 0) {
+                    self.state.shuffle_keep.clear(); // 2.6.1 (1ar): shuffle's options too
+                    self.set_shuffle_gap(0);
+                }
+            }
+        });
+        self.settings_view = view.inner_rect;
     }
 
     /// One group of settings.json on the Settings page: its buttons, its rows and what the
@@ -2887,16 +3043,36 @@ impl Player {
         let mut error = None;
         // 2.6.1 (1ar): shuffle's options are the last rows of Playback (kept in player.json)
         let (mut keep, mut gap) = (self.state.shuffle_keep.clone(), self.state.shuffle_gap);
-        egui::Grid::new(("settings-grid", group)).num_columns(2).spacing([16.0, 10.0]).show(ui, |ui| {
-            for info in Settings::field_info().into_iter().filter(|i| i.group == group) {
-                if let Some(e) = crate::dialogs::setting_row(ui, &info, &mut draft, &self.scanner.choices) {
+        // issue #13 item 9: on a phone each setting's control goes under its name, since two
+        // columns do not fit its width
+        let phone = crate::phone::is_phone(ui.ctx());
+        let choices = &self.scanner.choices;
+        let mut rows = |ui: &mut Ui| {
+            // (the phone app checks no desktop updates, so it has no switch for that)
+            for info in Settings::field_info().into_iter().filter(|i| i.group == group && !(cfg!(target_os = "android") && i.name == "check_updates")) {
+                if let Some(e) = crate::dialogs::setting_row(ui, &info, &mut draft, choices) {
                     error = Some(e);
+                }
+                if phone {
+                    ui.add_space(10.0);
                 }
             }
             if group == "Playback" {
                 crate::player::shuffle_setting_rows(ui, &mut keep, &mut gap);
             }
-        });
+        };
+        if phone {
+            ui.vertical(|ui| {
+                // tick boxes and other controls a finger can hit
+                let sp = ui.spacing_mut();
+                sp.icon_width = 24.0;
+                sp.icon_width_inner = 14.0;
+                sp.interact_size.y = 36.0;
+                rows(ui)
+            });
+        } else {
+            egui::Grid::new(("settings-grid", group)).num_columns(2).spacing([16.0, 10.0]).show(ui, rows);
+        }
         if keep != self.state.shuffle_keep || gap != self.state.shuffle_gap {
             self.state.shuffle_keep = realhires::playqueue::clean_keep(&keep);
             self.set_shuffle_gap(gap);
@@ -2933,7 +3109,7 @@ impl Player {
     /// The buttons above a settings group: what the 1.x app did from its menus.
     /// A folder row of a song table opened: a folder of the library, or (2.13) a folder of
     /// another computer on the Network page.
-    fn open_folder_row(&mut self, key: String) {
+    pub(crate) fn open_folder_row(&mut self, key: String) {
         if key.starts_with(crate::netpage::NET_PREFIX) {
             self.go(Page::Network(key));
         } else {
@@ -3011,7 +3187,9 @@ impl Player {
                 ui.label(RichText::new(text).color(pal.secondary));
             }
             "Playback" => {
-                ui.horizontal(|ui| {
+                // (wrapped: a row wider than a phone's screen widens the whole page, and the
+                // texts under it then run off the screen's edge)
+                ui.horizontal_wrapped(|ui| {
                     if ui.button(tr!("Equalizer…")).clicked() {
                         self.eq_open = true;
                     }
@@ -3062,9 +3240,18 @@ impl Player {
                     }
                 });
             }
+            "Updates" if cfg!(target_os = "android") => {
+                // the phone app (APK 1.0): its own version, and its new versions on the release
+                // pages (in-app updates for the phone come with 1.1)
+                ui.label(RichText::new(tr!("You have version {version}.", version = crate::APP_VERSION)).color(pal.text));
+                ui.label(RichText::new(tr!("New versions of the phone app are on the release page.")).color(pal.secondary));
+                if ui.button(tr!("Open the Release Page")).clicked() {
+                    let _ = crate::web::open_url(&format!("{}/releases", realhires::PROJECT_URL));
+                }
+            }
             "Updates" => {
                 // 2.8 (item 15): the version in use and Check for Updates…
-                ui.label(RichText::new(tr!("You have version {version}.", version = realhires::VERSION)).color(pal.text));
+                ui.label(RichText::new(tr!("You have version {version}.", version = crate::APP_VERSION)).color(pal.text));
                 if ui.add_enabled(!self.updates.checking(), egui::Button::new(tr!("Check for Updates…"))).clicked() {
                     self.check_updates_now();
                 }
@@ -3107,10 +3294,11 @@ impl Player {
                     }
                 }
             }
-            if ui.button(tr!("Import theme…")).clicked() {
-                if let Some(path) = rfd::FileDialog::new().add_filter(tr!("Universal Music Player theme"), &["json"]).pick_file() {
-                    self.import_theme_path(&path);
-                }
+            let clicked = ui.button(tr!("Import theme…")).clicked();
+            if let Some(path) = crate::folderbrowse::file(ui.ctx(), clicked, "theme-import", tr!("Import theme…"), &["json"], || {
+                crate::filepick::FileDialog::new().add_filter(tr!("Universal Music Player theme"), &["json"]).pick_file()
+            }) {
+                self.import_theme_path(&path);
             }
         });
         ui.add_space(8.0);
@@ -3120,7 +3308,7 @@ impl Player {
                 let _ = self.apply_name(crate::player::NameAction::NewTheme(current.name.clone()), &name);
             }
             if ui.button(tr!("Export…")).clicked() {
-                if let Some(path) = rfd::FileDialog::new()
+                if let Some(path) = crate::filepick::FileDialog::new()
                     .add_filter(tr!("Universal Music Player theme"), &["json"])
                     .set_file_name(format!("{}.json", current.name))
                     .save_file()
