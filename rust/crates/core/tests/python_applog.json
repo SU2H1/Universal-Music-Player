@@ -6,7 +6,8 @@
   "levels": [
    "ERROR",
    "WARNING",
-   "INFO"
+   "INFO",
+   "DEBUG"
   ],
   "filters": [
    "Errors",
@@ -607,10 +608,17 @@
   },
   {
    "time": "2026-01-09 08:07:06.005",
-   "level": "DEBUG",
+   "level": "TRACE",
    "source": "Weird Source",
    "message": "unknown level",
    "out": "2026-01-09 08:07:06.005 INFO    weird-source: unknown level\n"
+  },
+  {
+   "time": "2026-01-09 08:07:06.005",
+   "level": "DEBUG",
+   "source": "Playback",
+   "message": "Debug mode (APK 1.2)",
+   "out": "2026-01-09 08:07:06.005 DEBUG   playback: Debug mode (APK 1.2)\n"
   },
   {
    "time": "2026-01-09 08:07:06.005",
