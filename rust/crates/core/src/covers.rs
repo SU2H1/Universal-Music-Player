@@ -629,7 +629,7 @@ pub fn details_text(width: u32, height: u32, format: &str, size: usize) -> Strin
 }
 
 /// Run FFmpeg (or ffprobe) with a 30 s limit; its stdout when it succeeded.
-fn run_output(mut cmd: std::process::Command, input: Option<&[u8]>) -> Option<Vec<u8>> {
+pub(crate) fn run_output(mut cmd: std::process::Command, input: Option<&[u8]>) -> Option<Vec<u8>> {
     let mut child = cmd
         .stdin(if input.is_some() { Stdio::piped() } else { Stdio::null() })
         .stdout(Stdio::piped())

@@ -1,12 +1,12 @@
-## What's new in 2.31.0
+## What's new in 2.32.0
 
-**Arrow keys.** ← and → play the previous and next song, and ↑ and ↓ turn the volume up and down, on every page and in full screen (Quality Check keeps them for its list). Holding ← or → skips one song. They do nothing while you type in a text field or a menu is open, and with the pointer over the cover of Now Playing or full screen they turn the cover over instead.
+**Album pages with a description.** The top of an album page now stands on the colour of its cover, the line under the artist also says the album's quality (such as Hi-Res Lossless), and under the buttons is a short description of the album from its Wikipedia article: three lines, **Read more** for the rest, and a link to the article.
 
-**The cover turns over in full screen.** Drag or scroll the cover sideways, or press ← / → with the pointer over it, to see the album's songs on its back, as on Now Playing. Double-click a song to play it; the album's and the artists' names open their pages. A click on the cover still opens the cover window.
+**Artist pages with a photo and a description.** An artist's page opens with a round photo of the artist beside the name, with **Play** and **Shuffle** and a short description of the artist from Wikipedia under them (three lines, **Read more**, a link to the article), on the photo's colour, and the artist's albums below. The photo comes from Wikimedia Commons (rest the pointer on it for the photographer and the licence; a click opens its page). An artist without a photo there shows the cover of their latest album instead, which opens that album. Album Artists pages look the same.
 
-**Featured artists.** "feat." is now found without spaces around it, in full-width letters and inside brackets, as in "Song (feat. Artist)", "[feat. …]", "（feat. …）" or "【feat. …】", and the featured artists are split at "&" even without spaces. So "25時、ナイトコードで。 feat. 朝比奈まふゆ&暁山瑞希&初音ミク" now shows four artists, each a link and each with the song on their page. Names such as "R&B" are never split, and the names that are never split stay whole. In Your Stats, Most Played and the calendar each artist of a song is now a link of its own.
+**Your own artist photo.** Right-click the artist's picture, or open the page's **…** menu, and choose **Choose Photo…** to use a JPEG or PNG of your own instead. **Use the Automatic Photo** in the same menu goes back.
 
-**Fixed.** Synced lyrics start at the top again after the song changes, also when the change came while the lyrics were still scrolling, in full screen, when the same song is played again, and when Previous goes back to the start of the song.
+**How it is looked up.** The app finds the album or artist on MusicBrainz and follows its links to Wikipedia and Wikimedia Commons, when a page is first shown. Only the album's or artist's name is sent, one request at a time, and what is found is kept, so each page is looked up once and works without the internet afterwards. When the app is in Japanese, the Japanese article is used where there is one. **Settings → Library → Artist and album information from the internet** turns it off.
 
 ## Download
 
