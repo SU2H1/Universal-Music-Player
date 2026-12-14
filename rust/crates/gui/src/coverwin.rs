@@ -21,6 +21,7 @@ use realhires::tagedit::{self, TagOutcome};
 use realhires::tr;
 
 use crate::look::Palette;
+use crate::phone::PhoneSheet;
 
 /// The largest picture made for the window (egui scales it to fit).
 const SHOW_MAX: u32 = 2048;
@@ -437,6 +438,7 @@ impl CoverWin {
             .min_size(vec2(row.max(560.0), 560.0))
             .pivot(Align2::CENTER_CENTER)
             .default_pos(ctx.content_rect().center())
+            .phone_sheet(ctx)
             .show(ctx, |ui| {
                 result = self.ui(ui, pal, esc, false);
             });
@@ -633,19 +635,19 @@ impl CoverWin {
                 }
             }
         }
-        if pick {
-            let file = rfd::FileDialog::new()
+        let file = crate::folderbrowse::file(&ctx, pick, "cover-file", tr!("Choose the new cover"), &["jpg", "jpeg", "png"], || {
+            crate::filepick::FileDialog::new()
                 .set_title(tr!("Choose the new cover"))
                 .add_filter(tr!("JPEG or PNG images"), &["jpg", "jpeg", "png", "JPG", "JPEG", "PNG"])
-                .pick_file();
-            if let Some(f) = file {
-                self.change_to(&f);
-            }
+                .pick_file()
+        });
+        if let Some(f) = file {
+            self.change_to(&f);
         }
         if save {
             if let Some(src) = &self.source {
                 let ext = src.ext();
-                let file = rfd::FileDialog::new()
+                let file = crate::filepick::FileDialog::new()
                     .set_title(tr!("Save the cover as"))
                     .set_file_name(format!("cover{ext}"))
                     .add_filter(

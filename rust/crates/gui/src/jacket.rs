@@ -79,6 +79,12 @@ pub struct Jacket {
     failed: HashSet<(String, egui::TextureId)>,
     tx: Sender<Made>,
     rx: Receiver<Made>,
+    /// a phone's finger held on the jacket this frame: it turns over once the jacket is painted
+    held: bool,
+    /// set by a phone's full-screen player for one call: the cover is painted across the
+    /// screen behind the square (`phoneplayer::backdrop()`), so its face is not painted again
+    /// (the square still takes the pointer; its back and its turns are painted as anywhere)
+    pub seamless: bool,
     /// frames of turns painted (the tests count them)
     pub frames: usize,
     pub last_frame: Option<TurnFrame>,
@@ -111,6 +117,8 @@ impl Default for Jacket {
             failed: HashSet::new(),
             tx,
             rx,
+            held: false,
+            seamless: false,
             frames: 0,
             last_frame: None,
             shows: "cover",
@@ -271,7 +279,7 @@ impl Player {
         let old = self.jacket.turn.take();
         self.np_songs = songs;
         self.jacket.fade = None;
-        if ms <= 0 || self.page != Page::NowPlaying || self.now.is_none() {
+        if ms <= 0 || (self.page != Page::NowPlaying && self.full_screen.is_none()) || self.now.is_none() {
             return;
         }
         // turned back in the middle of a turn: from where it is
@@ -329,7 +337,9 @@ impl Player {
             // a song without an album: the cover only
             self.jacket.turn = None;
             self.jacket.shows = "cover";
-            crate::player::cover(ui.painter(), rect, tex, title, RADIUS);
+            if !self.jacket.seamless {
+                crate::player::cover(ui.painter(), rect, tex, title, RADIUS);
+            }
             self.jacket.painted = Some(rect);
             let resp = ui.interact(rect, ui.scope_id().with("np-cover"), Sense::click());
             let path2 = path.to_string();
@@ -352,8 +362,11 @@ impl Player {
         let origin = origin.filter(|o| mine(*o));
         let over = hover.is_some_and(|h| rect.contains(h));
         let dragging = self.jacket.turn.as_ref().is_some_and(|t| t.drag);
+        // on a phone's full-screen player a sideways swipe plays the next or the previous song
+        // (`fullscreen.rs`), so there the finger turns the jacket only by holding it
+        let swipes_skip = crate::phone::is_phone(&ctx) && self.full_screen.is_some();
         match (down, origin, latest) {
-            (true, Some(o), Some(p)) if left.contains(o) => {
+            (true, Some(o), Some(p)) if left.contains(o) && !swipes_skip => {
                 let d = p - o;
                 if !dragging && self.jacket.turn.is_none() && d.x.abs() > DRAG_START && d.x.abs() > d.y.abs() {
                     self.jacket.fade = None;
@@ -384,7 +397,7 @@ impl Player {
             _ => {}
         }
         // a sideways scroll over the block: the content moving left shows the songs, to the right the cover
-        if hover.is_some_and(|h| left.contains(h)) && dx_scroll != 0.0 {
+        if hover.is_some_and(|h| left.contains(h)) && dx_scroll != 0.0 && !swipes_skip {
             self.np_hscroll += dx_scroll;
             if self.np_hscroll.abs() > core::SCROLL_PX as f32 {
                 let songs = self.np_hscroll < 0.0;
@@ -468,8 +481,7 @@ impl Player {
                 }
             }
             let resp = ui.interact(rect, ui.scope_id().with("np-cover"), Sense::click());
-            let path2 = path.to_string();
-            resp.context_menu(|ui| self.cover_menu(ui, &path2, true));
+            self.jacket_hold(&resp, path);
             match self.jacket_back(ui, rect, path, album, back_tex.as_ref().map(|b| b.id()), flat_back) {
                 Some(crate::pages::Link::Album) => action = Action::OpenAlbum,
                 Some(crate::pages::Link::Artist(name)) => action = Action::OpenArtist(name),
@@ -478,7 +490,9 @@ impl Player {
         } else {
             self.jacket.shows = "cover";
             self.jacket.painted = Some(rect);
-            crate::player::cover(ui.painter(), rect, tex, title, RADIUS);
+            if !self.jacket.seamless {
+                crate::player::cover(ui.painter(), rect, tex, title, RADIUS);
+            }
             let resp = ui.interact(rect, ui.scope_id().with("np-cover"), Sense::click());
             if resp.hovered() {
                 ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
@@ -486,8 +500,12 @@ impl Player {
             if resp.clicked() {
                 action = Action::OpenAlbum; // a click without a drag (a drag is not a click)
             }
-            let path2 = path.to_string();
-            resp.context_menu(|ui| self.cover_menu(ui, &path2, true));
+            self.jacket_hold(&resp, path);
+        }
+        // issue #13 item 9 (the user's ask of 2026-12-13): on a phone, holding the jacket
+        // turns it over to the album's songs, and holding its back turns it back
+        if std::mem::take(&mut self.jacket.held) && self.jacket.turn.is_none() {
+            self.turn_jacket(!self.np_songs, 0);
         }
         action
     }
@@ -562,9 +580,9 @@ impl Player {
                 if resp.clicked() {
                     clicked = Some(link.clone());
                 }
-                // (a right click on a name opens the cover's menu, as anywhere else on the back)
-                let path2 = path.to_string();
-                resp.context_menu(|ui| self.cover_menu(ui, &path2, true));
+                // (a right click on a name opens the cover's menu, as anywhere else on the back;
+                // on a phone, holding it turns the jacket back)
+                self.jacket_hold(&resp, path);
                 self.jacket.links.push((r, link));
             }
         }
@@ -636,8 +654,7 @@ impl Player {
                             if resp.double_clicked() {
                                 play = Some(t.path.clone());
                             }
-                            let path2 = path.to_string();
-                            resp.context_menu(|ui| self.cover_menu(ui, &path2, true));
+                            self.jacket_hold(&resp, path);
                             self.np_hits.album_songs.push((r.intersect(list), t.path.clone(), playing));
                         }
                     })
@@ -728,6 +745,21 @@ impl Player {
                     ui.close();
                 }
             }
+        }
+    }
+
+    /// What a right click (or a held finger) on the jacket does: the cover's menu (`cover_menu()`),
+    /// or on a phone (issue #13 item 9: "Press holding the jacket is the content list",
+    /// 2026-12-13) it turns the jacket over, once the jacket is painted; there the Cover window,
+    /// Change Cover… and Search Cover Online are in the album page cover's menu, which a tap on
+    /// the jacket opens.
+    fn jacket_hold(&mut self, resp: &egui::Response, path: &str) {
+        if crate::phone::is_phone(&resp.ctx) {
+            if resp.long_touched() {
+                self.jacket.held = true;
+            }
+        } else {
+            resp.context_menu(|ui| self.cover_menu(ui, path, true));
         }
     }
 

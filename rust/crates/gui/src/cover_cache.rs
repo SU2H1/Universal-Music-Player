@@ -120,7 +120,10 @@ impl Covers {
         let (j, c, d) = (jobs.clone(), ctx.clone(), dir.clone());
         std::thread::Builder::new()
             .name("player-covers".into())
-            .spawn(move || work(j, done, d, c))
+            .spawn(move || {
+                realhires::background_thread();
+                work(j, done, d, c)
+            })
             .expect("cover thread");
         std::thread::Builder::new()
             .name("player-covers-trim".into())

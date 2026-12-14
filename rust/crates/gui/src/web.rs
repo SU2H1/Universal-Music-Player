@@ -19,7 +19,7 @@ pub fn open_url(url: &str) -> Result<(), String> {
     }
 }
 
-#[cfg(not(test))]
+#[cfg(all(not(test), not(target_os = "android")))]
 thread_local! {
     /// One connection to the system clipboard (made on the first look).
     static CLIPBOARD: std::cell::RefCell<Option<arboard::Clipboard>> = const { std::cell::RefCell::new(None) };
@@ -31,7 +31,13 @@ pub fn clipboard_text() -> String {
     {
         fake::CLIPBOARD.with(|c| c.borrow().clone())
     }
-    #[cfg(not(test))]
+    // (Android: arboard has no clipboard there; the Android version's watch of the clipboard waits
+    // for its own Java side, item 9)
+    #[cfg(all(not(test), target_os = "android"))]
+    {
+        String::new()
+    }
+    #[cfg(all(not(test), not(target_os = "android")))]
     {
         CLIPBOARD.with(|c| {
             let mut c = c.borrow_mut();

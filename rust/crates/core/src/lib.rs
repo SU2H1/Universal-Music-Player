@@ -93,11 +93,41 @@ pub mod vsthost;
 /// saved results).  Kept equal to `realhires.__version__`.
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 
-/// Number of jobs to run: 0 = one per CPU core, otherwise clamped to 1..512.
+/// Number of jobs to run: 0 = one per CPU core, otherwise clamped to 1..512. On Android, 0 is
+/// half the cores and at most 4 (issue #13 item 9: a phone's first library scan, with the
+/// Quality Check, moods and loudness after it, left nothing for the screen).
 pub fn effective_jobs(jobs: i64) -> usize {
     if jobs <= 0 {
-        std::thread::available_parallelism().map(|n| n.get()).unwrap_or(1)
+        let cores = std::thread::available_parallelism().map(|n| n.get()).unwrap_or(1);
+        if cfg!(target_os = "android") {
+            (cores / 2).clamp(1, 4)
+        } else {
+            cores
+        }
     } else {
         (jobs as usize).clamp(1, 512)
+    }
+}
+
+/// The nice value of background work on Android (`background_thread()`): below the app's own
+/// threads, which draw the screen and play the music.
+#[cfg(target_os = "android")]
+const BACKGROUND_NICE: std::os::raw::c_int = 10;
+
+/// Issue #13 item 9 (the user's report of 2026-12-11: "extreme lag when scanning the library for
+/// the first time"): on Android the calling thread does background work (reading the library,
+/// the Quality Check, moods, loudness, covers) at a lower priority, and so do the threads and
+/// FFmpeg programs it starts (Linux gives a new thread or process the nice value of the thread
+/// that makes it), so the screen keeps answering the finger. Elsewhere it does nothing.
+pub fn background_thread() {
+    #[cfg(target_os = "android")]
+    {
+        extern "C" {
+            fn setpriority(which: std::os::raw::c_int, who: std::os::raw::c_uint, prio: std::os::raw::c_int) -> std::os::raw::c_int;
+        }
+        // PRIO_PROCESS (0) with who 0: on Linux, the nice value of the calling thread only
+        unsafe {
+            setpriority(0, 0, BACKGROUND_NICE);
+        }
     }
 }

@@ -1,0 +1,243 @@
+//! The Android version's start (issue #13 item 9).
+//!
+//! Android starts the app as a NativeActivity, which loads `libuniversal_music_player.so` (this
+//! crate's code, built by `crates/android`) and calls `android_main()` with the activity. Before the
+//! desktop app's player starts, the folders a desktop finds by itself are pointed at the app's own
+//! storage, and FFmpeg at the native library folder of the APK.
+
+use std::cell::RefCell;
+use std::rc::Rc;
+use std::time::{Duration, Instant};
+
+use winit::application::ApplicationHandler;
+use winit::event::{DeviceEvent, DeviceId, StartCause, WindowEvent};
+use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop};
+use winit::platform::android::activity::AndroidApp;
+use winit::platform::android::EventLoopBuilderExtAndroid as _;
+use winit::window::WindowId;
+
+use crate::androidpaths::{native_library_dir, MUSIC_FOLDER};
+
+/// Points HOME, the XDG folders (settings, saved results, library, caches, trash) and the temporary
+/// folder at the app's own storage, and FFmpeg at the native library folder.
+fn set_folders(app: &AndroidApp) {
+    if let Some(files) = app.internal_data_path() {
+        let cache = files.parent().map(|p| p.join("cache")).unwrap_or_else(|| files.join("cache"));
+        for (var, dir) in [
+            ("HOME", files.clone()),
+            ("XDG_CONFIG_HOME", files.join("config")),
+            ("XDG_DATA_HOME", files.join("data")),
+            ("XDG_CACHE_HOME", cache.clone()),
+            ("TMPDIR", cache.join("tmp")),
+        ] {
+            let _ = std::fs::create_dir_all(&dir);
+            std::env::set_var(var, dir);
+        }
+    }
+    if let Some(dir) = native_library_dir() {
+        std::env::set_var("REALHIRES_FFMPEG_DIR", dir);
+    }
+}
+
+/// The activity, for its content rect (`safe_area_insets()`).
+static APP: std::sync::OnceLock<AndroidApp> = std::sync::OnceLock::new();
+
+/// The parts of the window (in points) that the status bar, the camera's cutout and the
+/// navigation bar lie over: what is outside the activity's content rect (NativeActivity draws
+/// over the whole window, and Android tells it where content is seen in
+/// `onContentRectChanged`; with `adjustResize` the keyboard is left out too). None before
+/// Android has told it.
+pub fn safe_area_insets(ctx: &egui::Context, raw: &egui::RawInput) -> Option<egui::SafeAreaInsets> {
+    let rect = APP.get()?.content_rect();
+    let screen = raw.screen_rect?;
+    let ppp = raw.viewport().native_pixels_per_point.map(|n| n * ctx.zoom_factor()).unwrap_or_else(|| ctx.pixels_per_point());
+    let (w, h) = (screen.width() * ppp, screen.height() * ppp);
+    if rect.right <= rect.left || rect.bottom <= rect.top || w <= 0.0 || h <= 0.0 {
+        return None;
+    }
+    let inset = |px: f32| (px.max(0.0) / ppp).round();
+    Some(egui::SafeAreaInsets(egui::epaint::MarginF32 {
+        left: inset(rect.left as f32),
+        top: inset(rect.top as f32),
+        right: inset(w - rect.right as f32),
+        bottom: inset(h - rect.bottom as f32),
+    }))
+}
+
+/// egui lets a finger drag a scrolled list only once it has seen a touch screen, which it learns
+/// from the first touch, so that first swipe did nothing (the user's report of 2026-12-11). A
+/// phone has one from the start: the first frame tells egui so with a touch that is already over.
+pub fn touch_screen_known(raw: &mut egui::RawInput) {
+    static TOLD: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+    if !TOLD.swap(true, std::sync::atomic::Ordering::Relaxed) {
+        raw.events.push(crate::phone::touch_screen_event());
+    }
+}
+
+/// Runs `f` with the JNI environment and the activity (`UmpActivity`; ndk_context holds it).
+pub fn with_activity<T>(
+    f: impl FnOnce(&mut jni::Env, &jni::objects::JObject) -> Result<T, jni::errors::Error>,
+) -> Result<T, String> {
+    let ctx = ndk_context::android_context();
+    if ctx.vm().is_null() || ctx.context().is_null() {
+        return Err("no Android context".into());
+    }
+    // Safety: checked for null above; ndk_context holds a global reference to the activity
+    let vm = unsafe { jni::JavaVM::from_raw(ctx.vm() as _) };
+    vm.attach_current_thread(|env| -> Result<T, jni::errors::Error> {
+        let activity: jni::sys::jobject = ctx.context() as _;
+        let activity = unsafe { env.as_cast_raw::<jni::refs::Global<jni::objects::JObject>>(&activity) }?;
+        f(env, &activity)
+    })
+    .map_err(|e| e.to_string())
+}
+
+/// The app as eframe runs it: the player, shared with `Background`.
+struct Shared(Rc<RefCell<Option<crate::GuiApp>>>);
+
+impl eframe::App for Shared {
+    fn logic(&mut self, ctx: &egui::Context, frame: &mut eframe::Frame) {
+        if let Some(a) = self.0.borrow_mut().as_mut() {
+            a.logic(ctx, frame);
+        }
+    }
+
+    fn ui(&mut self, ui: &mut egui::Ui, frame: &mut eframe::Frame) {
+        if let Some(a) = self.0.borrow_mut().as_mut() {
+            a.ui(ui, frame);
+        }
+    }
+
+    fn raw_input_hook(&mut self, ctx: &egui::Context, raw_input: &mut egui::RawInput) {
+        if let Some(a) = self.0.borrow_mut().as_mut() {
+            a.raw_input_hook(ctx, raw_input);
+        }
+    }
+
+    fn on_exit(&mut self, gl: Option<&eframe::glow::Context>) {
+        if let Some(a) = self.0.borrow_mut().as_mut() {
+            a.on_exit(gl);
+        }
+    }
+}
+
+/// How often the player's logic runs while the window is gone.
+const HIDDEN_TICK: Duration = Duration::from_millis(200);
+
+/// eframe's event loop, plus what keeps the music going while the app's window is gone (the
+/// user's ask of 2026-12-13: playing with the screen off or another app in front). Android takes
+/// the window away when the app goes to the background, and eframe then runs nothing at all, so
+/// the next song never started and the phone's media controls were never answered. While
+/// suspended, this runs the player's logic (`Player::logic()`: the next song, the history,
+/// scrobbling, the media controls, saving) every `HIDDEN_TICK`, as eframe does for a minimized
+/// window on a desktop; `PlaybackService` keeps the app running meanwhile.
+struct Background<'a> {
+    eframe: eframe::EframeWinitApplication<'a>,
+    app: Rc<RefCell<Option<crate::GuiApp>>>,
+    ctx: Rc<RefCell<Option<egui::Context>>>,
+    hidden: bool,
+    next: Instant,
+}
+
+impl Background<'_> {
+    fn tick(&mut self) {
+        let Some(ctx) = self.ctx.borrow().clone() else { return };
+        let mut app = self.app.borrow_mut();
+        let Some(player) = app.as_mut().and_then(|a| a.0.as_mut()) else { return };
+        let mut raw = egui::RawInput::default();
+        raw.viewports.insert(egui::ViewportId::ROOT, egui::ViewportInfo { minimized: Some(true), ..Default::default() });
+        let _ = ctx.run_logic(&raw, |ctx| player.logic(ctx));
+    }
+}
+
+impl ApplicationHandler<eframe::UserEvent> for Background<'_> {
+    fn resumed(&mut self, event_loop: &ActiveEventLoop) {
+        self.hidden = false;
+        self.eframe.resumed(event_loop);
+    }
+
+    fn suspended(&mut self, event_loop: &ActiveEventLoop) {
+        self.eframe.suspended(event_loop);
+        self.hidden = true;
+        self.next = Instant::now();
+    }
+
+    fn window_event(&mut self, event_loop: &ActiveEventLoop, window_id: WindowId, event: WindowEvent) {
+        self.eframe.window_event(event_loop, window_id, event);
+    }
+
+    fn new_events(&mut self, event_loop: &ActiveEventLoop, cause: StartCause) {
+        self.eframe.new_events(event_loop, cause);
+    }
+
+    fn user_event(&mut self, event_loop: &ActiveEventLoop, event: eframe::UserEvent) {
+        self.eframe.user_event(event_loop, event);
+    }
+
+    fn device_event(&mut self, event_loop: &ActiveEventLoop, device_id: DeviceId, event: DeviceEvent) {
+        self.eframe.device_event(event_loop, device_id, event);
+    }
+
+    fn about_to_wait(&mut self, event_loop: &ActiveEventLoop) {
+        self.eframe.about_to_wait(event_loop);
+        if self.hidden {
+            let now = Instant::now();
+            if now >= self.next {
+                self.tick();
+                self.next = now + HIDDEN_TICK;
+            }
+            event_loop.set_control_flow(ControlFlow::WaitUntil(self.next));
+        }
+    }
+
+    fn exiting(&mut self, event_loop: &ActiveEventLoop) {
+        self.eframe.exiting(event_loop);
+    }
+
+    fn memory_warning(&mut self, event_loop: &ActiveEventLoop) {
+        self.eframe.memory_warning(event_loop);
+    }
+}
+
+/// Starts the player in the activity's window.
+pub fn main(app: AndroidApp) {
+    let _ = APP.set(app.clone());
+    set_folders(&app);
+    let first_start = !realhires::settings::default_path().exists();
+    let mut cfg = realhires::settings::load(None);
+    if first_start && cfg.library_folders.is_empty() {
+        cfg.library_folders = vec![MUSIC_FOLDER.to_string()];
+    }
+    realhires::i18n::set_language(&cfg.language);
+    realhires::applog::start_app(Some(cfg.output_device.clone()));
+    crate::androidime::register();
+    crate::androidmedia::register();
+    let event_loop = match EventLoop::<eframe::UserEvent>::with_user_event().with_android_app(app).build() {
+        Ok(l) => l,
+        Err(e) => {
+            realhires::applog::error("app", &format!("The window could not be opened: {e}"));
+            return;
+        }
+    };
+    let shared: Rc<RefCell<Option<crate::GuiApp>>> = Rc::new(RefCell::new(None));
+    let context: Rc<RefCell<Option<egui::Context>>> = Rc::new(RefCell::new(None));
+    let (app_slot, ctx_slot) = (shared.clone(), context.clone());
+    let eframe = eframe::create_native(
+        realhires::APP_NAME,
+        eframe::NativeOptions::default(),
+        Box::new(move |cc| {
+            let mut player = crate::player::Player::new(&cc.egui_ctx, cfg, vec![]);
+            player.media.attach(cc, &cc.egui_ctx);
+            *ctx_slot.borrow_mut() = Some(cc.egui_ctx.clone());
+            *app_slot.borrow_mut() = Some(crate::GuiApp(Some(player)));
+            Ok(Box::new(Shared(app_slot)))
+        }),
+        &event_loop,
+    );
+    let mut background = Background { eframe, app: shared, ctx: context, hidden: false, next: Instant::now() };
+    if let Err(e) = event_loop.run_app(&mut background) {
+        realhires::applog::error("app", &format!("The window could not be opened: {e}"));
+    }
+    // the notification and the playback service go with the app
+    crate::androidmedia::stopped();
+}

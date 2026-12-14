@@ -21,6 +21,7 @@ use realhires::tagedit::{self, Changes, TagOutcome, FIELDS};
 use realhires::{n_, tr};
 
 use crate::look::Palette;
+use crate::phone::PhoneSheet;
 
 pub const EMPTY: &str = n_!("(empty)");
 
@@ -443,6 +444,7 @@ impl MbWindow {
             .default_width(680.0)
             .pivot(Align2::CENTER_CENTER)
             .default_pos(ctx.content_rect().center())
+            .phone_sheet(ctx)
             .show(ctx, |ui| {
                 let heading = if self.heading.is_empty() {
                     tr!("{n} songs", n = realhires::stats::thousands(self.paths.len() as i64))

@@ -1,0 +1,172 @@
+package io.github.su2h1.universalmusicplayer;
+
+import android.app.Notification;
+import android.app.NotificationChannel;
+import android.app.NotificationManager;
+import android.app.PendingIntent;
+import android.content.Context;
+import android.content.Intent;
+import android.graphics.Bitmap;
+import android.graphics.BitmapFactory;
+import android.graphics.drawable.Icon;
+import android.media.MediaMetadata;
+import android.media.session.MediaSession;
+import android.media.session.PlaybackState;
+import android.os.SystemClock;
+
+/**
+ * The phone's media controls (issue #13 item 9; the user's ask of 2026-12-13): the lock screen,
+ * the notification and the headset's buttons. The app tells {@link #update} what plays (from
+ * UmpActivity.mediaState, on the UI thread), which goes to a MediaSession (the lock screen, the
+ * quick settings' player, Bluetooth and wired headsets, cars) and to the notification of
+ * {@link PlaybackService}, which keeps the app running while the music plays with the screen off
+ * or another app in front. What is pressed there goes back to the app through
+ * UmpActivity.mediaAction (androidmedia.rs).
+ */
+final class Media {
+    // what the controls ask for (androidmedia.rs reads the same numbers)
+    static final int PLAY = 1, PAUSE = 2, TOGGLE = 3, NEXT = 4, PREVIOUS = 5, STOP = 6, SEEK_TO = 7;
+    // what the app says it does
+    static final int STOPPED = 0, PAUSED = 1, PLAYING = 2;
+    static final String CHANNEL = "playback";
+    static final int NOTIFICATION = 1;
+
+    private static MediaSession session;
+    static String title = "", artist = "", album = "";
+    static String cover;
+    static long length;
+    static Bitmap art;
+    static int state = STOPPED;
+    // the texts the app gives in its language (UmpActivity.mediaTexts)
+    static String channelName = "Playback", playText = "Play", pauseText = "Pause", nextText = "Next",
+            previousText = "Previous";
+
+    private Media() {}
+
+    static MediaSession session(Context c) {
+        if (session == null) {
+            session = new MediaSession(c, "Universal Music Player");
+            session.setFlags(MediaSession.FLAG_HANDLES_MEDIA_BUTTONS | MediaSession.FLAG_HANDLES_TRANSPORT_CONTROLS);
+            session.setCallback(new MediaSession.Callback() {
+                @Override
+                public void onPlay() {
+                    UmpActivity.mediaAction(PLAY, 0);
+                }
+
+                @Override
+                public void onPause() {
+                    UmpActivity.mediaAction(PAUSE, 0);
+                }
+
+                @Override
+                public void onStop() {
+                    UmpActivity.mediaAction(STOP, 0);
+                }
+
+                @Override
+                public void onSkipToNext() {
+                    UmpActivity.mediaAction(NEXT, 0);
+                }
+
+                @Override
+                public void onSkipToPrevious() {
+                    UmpActivity.mediaAction(PREVIOUS, 0);
+                }
+
+                @Override
+                public void onSeekTo(long position) {
+                    UmpActivity.mediaAction(SEEK_TO, position);
+                }
+            });
+            session.setSessionActivity(openApp(c));
+        }
+        return session;
+    }
+
+    /** Opens the app (a tap on the notification or on the lock screen's player). */
+    static PendingIntent openApp(Context c) {
+        Intent open = new Intent(c, UmpActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP);
+        return PendingIntent.getActivity(c, 0, open, PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
+    }
+
+    private static boolean same(String a, String b) {
+        return a == null ? b == null : a.equals(b);
+    }
+
+    /** What plays now (on the UI thread). */
+    static void update(Context c, String t, String ar, String al, long len, String cov, int st, long position) {
+        MediaSession s = session(c);
+        boolean songChanged = !same(t, title) || !same(ar, artist) || !same(al, album) || len != length || !same(cov, cover);
+        boolean stateChanged = st != state;
+        if (songChanged) {
+            title = t == null ? "" : t;
+            artist = ar == null ? "" : ar;
+            album = al == null ? "" : al;
+            length = len;
+            cover = cov;
+            art = cov == null ? null : BitmapFactory.decodeFile(cov);
+            MediaMetadata.Builder m = new MediaMetadata.Builder()
+                    .putString(MediaMetadata.METADATA_KEY_TITLE, title)
+                    .putString(MediaMetadata.METADATA_KEY_ARTIST, artist)
+                    .putString(MediaMetadata.METADATA_KEY_ALBUM, album)
+                    .putLong(MediaMetadata.METADATA_KEY_DURATION, len);
+            if (art != null) {
+                m.putBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART, art);
+            }
+            s.setMetadata(m.build());
+        }
+        state = st;
+        long actions = PlaybackState.ACTION_PLAY | PlaybackState.ACTION_PAUSE | PlaybackState.ACTION_PLAY_PAUSE
+                | PlaybackState.ACTION_SKIP_TO_NEXT | PlaybackState.ACTION_SKIP_TO_PREVIOUS
+                | PlaybackState.ACTION_SEEK_TO | PlaybackState.ACTION_STOP;
+        int ps = st == PLAYING ? PlaybackState.STATE_PLAYING : st == PAUSED ? PlaybackState.STATE_PAUSED : PlaybackState.STATE_STOPPED;
+        s.setPlaybackState(new PlaybackState.Builder()
+                .setActions(actions)
+                .setState(ps, Math.max(position, 0), st == PLAYING ? 1f : 0f, SystemClock.elapsedRealtime())
+                .build());
+        s.setActive(st != STOPPED);
+        if (st == STOPPED) {
+            PlaybackService.stop();
+        } else if (songChanged || stateChanged || !PlaybackService.isRunning()) {
+            PlaybackService.show(c);
+        }
+    }
+
+    /** The notification: the song, its cover, Previous, Play or Pause, Next. */
+    static Notification notification(Context c) {
+        NotificationManager nm = (NotificationManager) c.getSystemService(Context.NOTIFICATION_SERVICE);
+        if (nm != null) {
+            NotificationChannel ch = new NotificationChannel(CHANNEL, channelName, NotificationManager.IMPORTANCE_LOW);
+            ch.setShowBadge(false);
+            nm.createNotificationChannel(ch); // keeps the user's choices; renames it to the app's language
+        }
+        boolean playing = state == PLAYING;
+        Notification.Builder b = new Notification.Builder(c, CHANNEL)
+                .setSmallIcon(playing ? android.R.drawable.ic_media_play : android.R.drawable.ic_media_pause)
+                .setContentTitle(title)
+                .setContentText(artist)
+                .setSubText(album)
+                .setContentIntent(openApp(c))
+                .setOngoing(playing)
+                .setShowWhen(false)
+                .setOnlyAlertOnce(true)
+                .setVisibility(Notification.VISIBILITY_PUBLIC)
+                .addAction(action(c, android.R.drawable.ic_media_previous, previousText, PREVIOUS))
+                .addAction(playing ? action(c, android.R.drawable.ic_media_pause, pauseText, PAUSE)
+                        : action(c, android.R.drawable.ic_media_play, playText, PLAY))
+                .addAction(action(c, android.R.drawable.ic_media_next, nextText, NEXT))
+                .setStyle(new Notification.MediaStyle()
+                        .setMediaSession(session(c).getSessionToken())
+                        .setShowActionsInCompactView(0, 1, 2));
+        if (art != null) {
+            b.setLargeIcon(art);
+        }
+        return b.build();
+    }
+
+    private static Notification.Action action(Context c, int icon, String label, int what) {
+        Intent i = new Intent(c, PlaybackService.class).putExtra(PlaybackService.EXTRA_ACTION, what);
+        PendingIntent p = PendingIntent.getService(c, what, i, PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
+        return new Notification.Action.Builder(Icon.createWithResource(c, icon), label, p).build();
+    }
+}

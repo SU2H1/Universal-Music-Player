@@ -21,6 +21,7 @@ use realhires::{n_, tr};
 
 use crate::look::Palette;
 use crate::player::Player;
+use crate::phone::PhoneSheet;
 
 /// How often the window looks for new entries.
 pub const POLL: Duration = Duration::from_millis(500);
@@ -277,6 +278,7 @@ pub fn log_window(p: &mut Player, ctx: &egui::Context, pal: &Palette) {
         .max_height(screen.height() - 20.0)
         .pivot(Align2::CENTER_CENTER)
         .default_pos(screen.center())
+        .phone_sheet(ctx)
         .show(ctx, |ui| {
             ui.horizontal_wrapped(|ui| {
                 let labels: Vec<&str> = FILTER_LABELS.iter().map(|l| realhires::i18n::tr(l)).collect();

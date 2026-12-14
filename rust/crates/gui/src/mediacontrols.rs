@@ -185,6 +185,10 @@ impl MediaControls {
             Ok(c) => {
                 self.controls = Some(c);
                 self.last = None;
+                // issue #13 item 9: on Android souvlaki does nothing; the phone's own controls
+                // (`androidmedia`) take its place
+                #[cfg(target_os = "android")]
+                crate::androidmedia::listen(self.tx.clone(), ctx.clone());
                 realhires::applog::info("Media controls", "The system's media controls show what plays.");
             }
             Err(e) => {
@@ -257,6 +261,10 @@ impl MediaControls {
                 }
                 self.error = e;
             }
+        }
+        #[cfg(target_os = "android")]
+        if self.controls.is_some() {
+            crate::androidmedia::show(&now);
         }
         if song_changed {
             self.told.0 += 1;
