@@ -25,6 +25,7 @@ use realhires::{covers, tagedit, tr};
 
 use crate::look::{self, Palette};
 use crate::pages::elided;
+use crate::phone::PhoneSheet;
 
 /// A thumbnail in the grid, in points.
 pub const THUMB: f32 = 148.0;
@@ -400,6 +401,7 @@ impl CoverSearch {
             .min_size(vec2(520.0, 380.0))
             .pivot(Align2::CENTER_CENTER)
             .default_pos(screen.center())
+            .phone_sheet(ctx)
             .show(ctx, |ui| {
                 ui.horizontal(|ui| {
                     ui.label(RichText::new(tr!("Album")).color(pal.secondary));

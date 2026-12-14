@@ -20,6 +20,7 @@ use crate::style::{
     count, error_color, flat_button, heading_text, hex, ok_color, on_page, pal, panel_button, primary_button,
     progress, reveal_in_file_manager, secondary, verdict_label, verdict_style, verdict_text, warn_color, window_heading,
 };
+use crate::phone::PhoneSheet;
 
 pub enum ConfirmAction {
     ForgetSaved,
@@ -178,6 +179,7 @@ impl SummaryWindow {
             .collapsible(false)
             .resizable(false)
             .anchor(Align2::CENTER_CENTER, Vec2::ZERO)
+            .phone_sheet(ctx)
             .show(ctx, |ui| {
                 let pal = pal(ui);
                 let n = self.total;
@@ -369,6 +371,7 @@ impl SettingsWindow {
             .resizable(true)
             .pivot(Align2::CENTER_CENTER)
             .default_pos(ctx.content_rect().center())
+            .phone_sheet(ctx)
             .show(ctx, |ui| {
                 let pal = pal(ui);
                 ui.horizontal_top(|ui| {
@@ -562,7 +565,11 @@ pub fn setting_row(
                             remove = Some(i);
                         }
                         ui.scope(|ui| {
-                            ui.set_max_width(460.0);
+                            // at most 460 wide, and no wider than the page shows (a phone, a
+                            // narrow window), as the never-split names below; a long path
+                            // ran past a phone's screen (issue #13 item 9)
+                            let shown = ui.clip_rect().right() - ui.cursor().left() - 12.0;
+                            ui.set_max_width(shown.clamp(80.0, 460.0));
                             ui.add(egui::Label::new(folder.as_str()).truncate()).on_hover_text(folder.as_str());
                         });
                     });
@@ -573,12 +580,11 @@ pub fn setting_row(
                 if let Some(i) = remove {
                     l.remove(i);
                 }
-                if ui.button(tr!("Add folder…")).clicked() {
-                    if let Some(dir) = rfd::FileDialog::new().pick_folder() {
-                        let d = dir.to_string_lossy().into_owned();
-                        if !l.contains(&d) {
-                            l.push(d);
-                        }
+                let clicked = ui.button(tr!("Add folder…")).clicked();
+                if let Some(dir) = crate::folderbrowse::folder(ui.ctx(), clicked, info.name, "") {
+                    let d = dir.to_string_lossy().into_owned();
+                    if !l.contains(&d) {
+                        l.push(d);
                     }
                 }
             })
@@ -1042,7 +1048,7 @@ impl FixWindow {
             self.format.clone(),
             self.bits.clone(),
         );
-        egui::Window::new(tr!("Fix to real resolution")).id(egui::Id::unique("fix-window")).open(&mut open).collapsible(false).default_width(900.0).resizable(true).pivot(Align2::CENTER_CENTER).default_pos(ctx.content_rect().center()).show(ctx, |ui| {
+        egui::Window::new(tr!("Fix to real resolution")).id(egui::Id::unique("fix-window")).open(&mut open).collapsible(false).default_width(900.0).resizable(true).pivot(Align2::CENTER_CENTER).default_pos(ctx.content_rect().center()).phone_sheet(ctx).show(ctx, |ui| {
             let pal = pal(ui);
             ui.label(window_heading(&self.head, &pal));
             ui.add_space(2.0);
@@ -1111,10 +1117,9 @@ impl FixWindow {
                         ui.add_enabled_ui(backup_folder, |ui| {
                             ui.horizontal(|ui| {
                                 ui.add(egui::TextEdit::singleline(&mut self.backup_dir).desired_width(300.0));
-                                if panel_button(ui, tr!("Browse…"), backup_folder).clicked() {
-                                    if let Some(d) = rfd::FileDialog::new().set_title(tr!("Folder for backups of originals")).pick_folder() {
-                                        self.backup_dir = d.to_string_lossy().into_owned();
-                                    }
+                                let clicked = panel_button(ui, tr!("Browse…"), backup_folder).clicked();
+                                if let Some(d) = crate::folderbrowse::folder(ui.ctx(), clicked, "fix-backup-folder", tr!("Folder for backups of originals")) {
+                                    self.backup_dir = d.to_string_lossy().into_owned();
                                 }
                             });
                         });
@@ -1124,10 +1129,9 @@ impl FixWindow {
                         ui.add_enabled_ui(into, |ui| {
                             ui.horizontal(|ui| {
                                 ui.add(egui::TextEdit::singleline(&mut self.folder).desired_width(300.0));
-                                if panel_button(ui, tr!("Browse…"), into).clicked() {
-                                    if let Some(d) = rfd::FileDialog::new().set_title(tr!("Folder for corrected copies")).pick_folder() {
-                                        self.folder = d.to_string_lossy().into_owned();
-                                    }
+                                let clicked = panel_button(ui, tr!("Browse…"), into).clicked();
+                                if let Some(d) = crate::folderbrowse::folder(ui.ctx(), clicked, "fix-copies-folder", tr!("Folder for corrected copies")) {
+                                    self.folder = d.to_string_lossy().into_owned();
                                 }
                             });
                         });
@@ -1246,6 +1250,7 @@ impl FixDoneWindow {
             .collapsible(false)
             .resizable(false)
             .anchor(Align2::CENTER_CENTER, Vec2::new(0.0, -60.0))
+            .phone_sheet(ctx)
             .show(ctx, |ui| {
                 let pal = pal(ui);
                 ui.set_max_width(460.0);

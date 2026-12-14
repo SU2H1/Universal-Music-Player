@@ -1,0 +1,207 @@
+//! The phone's media controls and playing in the background (issue #13 item 9; the user's ask of
+//! 2026-12-13: "Background / screen-off playback" and "Lock screen, notification, headset
+//! controls").
+//!
+//! `MediaControls` (mediacontrols.rs) tells the system what plays only when it changes; on
+//! Android that goes to `UmpActivity.mediaState()` (`show()`), which hands it to a MediaSession
+//! (the lock screen, the quick settings' player, headsets, cars) and to the notification of
+//! `PlaybackService`, a foreground service that keeps the app running while a song is loaded
+//! (`packaging/android/java/…/Media.java`, `PlaybackService.java`). Their buttons come back
+//! through the native method `mediaAction` (`register()`), as the same `Asked` that the desktop's
+//! media controls send, and the player carries them out in `media_controls_tick()`, which
+//! `android::Background` keeps calling while the app's window is gone.
+
+#![cfg_attr(not(target_os = "android"), allow(dead_code))]
+
+use crate::mediacontrols::{Asked, Shown, State};
+
+/// What a button of the phone's controls asks for (`Media.PLAY`… in Media.java; `arg` is the
+/// position in milliseconds for SEEK_TO).
+pub fn asked_of_action(action: i32, arg: i64) -> Option<Asked> {
+    Some(match action {
+        1 => Asked::Play,
+        2 => Asked::Pause,
+        3 => Asked::Toggle,
+        4 => Asked::Next,
+        5 => Asked::Previous,
+        6 => Asked::Stop,
+        7 => Asked::SetPosition(arg.max(0) as f64 / 1000.0),
+        _ => return None,
+    })
+}
+
+/// `Media.STOPPED`, `PAUSED` or `PLAYING`.
+pub fn state_code(state: State) -> i32 {
+    match state {
+        State::Stopped => 0,
+        State::Paused => 1,
+        State::Playing => 2,
+    }
+}
+
+/// What `UmpActivity.mediaState()` is given: title, artist, album, length (ms), cover file,
+/// state, position (ms). Nothing loaded is the stopped state with empty texts.
+pub fn state_of(shown: &Shown) -> (String, String, String, i64, Option<String>, i32, i64) {
+    let song = shown.song.clone().unwrap_or_default();
+    let state = if shown.song.is_none() { 0 } else { state_code(shown.state) };
+    (
+        song.title,
+        song.artist,
+        song.album,
+        (song.length.max(0.0) * 1000.0) as i64,
+        song.cover.map(|p| p.to_string_lossy().into_owned()),
+        state,
+        (shown.position.max(0.0) * 1000.0) as i64,
+    )
+}
+
+#[cfg(target_os = "android")]
+pub use android::{listen, register, show, stopped};
+
+#[cfg(target_os = "android")]
+mod android {
+    use std::ffi::c_void;
+    use std::sync::mpsc::Sender;
+    use std::sync::Mutex;
+
+    use jni::objects::{JClass, JObject, JString};
+    use jni::{jni_sig, jni_str, EnvUnowned, JValue, NativeMethod};
+
+    use crate::android::with_activity;
+    use crate::mediacontrols::{Asked, Shown};
+
+    /// Where the buttons go: the player's media controls, and its context to wake it up.
+    static LISTENER: Mutex<Option<(Sender<Asked>, egui::Context)>> = Mutex::new(None);
+
+    extern "system" fn media_action<'local>(
+        mut env: EnvUnowned<'local>,
+        _class: JClass<'local>,
+        action: jni::sys::jint,
+        arg: jni::sys::jlong,
+    ) {
+        env.with_env(|_| -> jni::errors::Result<()> {
+            if let (Some(asked), Ok(listener)) = (super::asked_of_action(action, arg), LISTENER.lock()) {
+                if let Some((tx, ctx)) = listener.as_ref() {
+                    if tx.send(asked).is_ok() {
+                        ctx.request_repaint();
+                    }
+                }
+            }
+            Ok(())
+        })
+        .resolve::<jni::errors::LogErrorAndDefault>()
+    }
+
+    /// Hands `UmpActivity.mediaAction` its function.
+    pub fn register() {
+        let result = with_activity(|env, activity| {
+            let class = env.get_object_class(activity)?;
+            // Safety: the function takes the JNI environment, the class (a static method), an int
+            // and a long, as the signature says
+            let methods = unsafe {
+                [NativeMethod::from_raw_parts(jni_str!("mediaAction"), jni_str!("(IJ)V"), media_action as *mut c_void)]
+            };
+            unsafe { env.register_native_methods(&class, &methods) }
+        });
+        if let Err(e) = result {
+            let _ = realhires::applog::warning("android", &format!("The phone's media controls cannot reach the app: {e}"));
+        }
+    }
+
+    /// The buttons go to `tx` from now on; the notification gets its texts in the app's language.
+    pub fn listen(tx: Sender<Asked>, ctx: egui::Context) {
+        if let Ok(mut l) = LISTENER.lock() {
+            *l = Some((tx, ctx));
+        }
+        let texts = [
+            realhires::tr!("Playback"),
+            realhires::tr!("Play"),
+            realhires::tr!("Pause"),
+            realhires::tr!("Next"),
+            realhires::tr!("Previous"),
+        ];
+        let result = with_activity(|env, activity| {
+            let mut strings = Vec::new();
+            for t in &texts {
+                strings.push(JString::new(env, t.to_string())?);
+            }
+            let args: Vec<JValue> = strings.iter().map(|s| JValue::Object(s)).collect();
+            env.call_method(
+                activity,
+                jni_str!("mediaTexts"),
+                jni_sig!("(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)V"),
+                &args,
+            )?;
+            Ok(())
+        });
+        if let Err(e) = result {
+            let _ = realhires::applog::warning("android", &format!("The phone's media controls cannot be used: {e}"));
+        }
+    }
+
+    /// Tells the phone what plays now (only when it changed: `MediaControls::show()`).
+    pub fn show(shown: &Shown) {
+        let (title, artist, album, length, cover, state, position) = super::state_of(shown);
+        let result = with_activity(|env, activity| {
+            let title = JString::new(env, title.as_str())?;
+            let artist = JString::new(env, artist.as_str())?;
+            let album = JString::new(env, album.as_str())?;
+            let cover = match &cover {
+                Some(c) => Some(JString::new(env, c.as_str())?),
+                None => None,
+            };
+            let null = JObject::null();
+            let cover_arg = match &cover {
+                Some(c) => JValue::Object(c),
+                None => JValue::Object(&null),
+            };
+            env.call_method(
+                activity,
+                jni_str!("mediaState"),
+                jni_sig!("(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;JLjava/lang/String;IJ)V"),
+                &[
+                    JValue::Object(&title),
+                    JValue::Object(&artist),
+                    JValue::Object(&album),
+                    JValue::Long(length),
+                    cover_arg,
+                    JValue::Int(state),
+                    JValue::Long(position),
+                ],
+            )?;
+            Ok(())
+        });
+        if let Err(e) = result {
+            let _ = realhires::applog::warning("android", &format!("The phone's media controls could not be told what plays: {e}"));
+        }
+    }
+
+    /// The app is closing: the notification and the service go.
+    pub fn stopped() {
+        show(&Shown::default());
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::mediacontrols::Song;
+
+    #[test]
+    fn phone_buttons_and_states() {
+        assert_eq!(asked_of_action(1, 0), Some(Asked::Play));
+        assert_eq!(asked_of_action(2, 0), Some(Asked::Pause));
+        assert_eq!(asked_of_action(4, 0), Some(Asked::Next));
+        assert_eq!(asked_of_action(5, 0), Some(Asked::Previous));
+        assert_eq!(asked_of_action(7, 61_500), Some(Asked::SetPosition(61.5)));
+        assert_eq!(asked_of_action(99, 0), None);
+        assert_eq!(state_of(&Shown::default()).5, 0, "nothing loaded is stopped");
+        let shown = Shown {
+            song: Some(Song { title: "Song".into(), artist: "Artist".into(), album: "Album".into(), length: 200.25, cover: None }),
+            state: State::Playing,
+            position: 12.5,
+        };
+        let (title, _, _, length, cover, state, position) = state_of(&shown);
+        assert_eq!((title.as_str(), length, cover, state, position), ("Song", 200_250, None, 2, 12_500));
+    }
+}

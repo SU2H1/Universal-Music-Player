@@ -39,6 +39,7 @@ use crate::icons::{self, Icon};
 use crate::library_pages::LibraryEntry;
 use crate::look::{self, Palette};
 use crate::player::{NameAction, Page, Player};
+use crate::phone::PhoneSheet;
 
 /// The zoom steps of − and +; the page starts at 100 %.
 pub const ZOOMS: [f32; 6] = [0.5, 0.75, 1.0, 1.25, 1.5, 2.0];
@@ -314,7 +315,7 @@ impl Player {
 
     fn export_genre_map_dialog(&mut self) {
         let name = format!("{}.json", tr!("Genre Map"));
-        if let Some(path) = rfd::FileDialog::new()
+        if let Some(path) = crate::filepick::FileDialog::new()
             .set_title(tr!("Export your changes to the genre map"))
             .set_file_name(&name)
             .add_filter(tr!("{app} genre map", app = realhires::APP_NAME), &["json"])
@@ -325,7 +326,11 @@ impl Player {
     }
 
     fn import_genre_map_dialog(&mut self) {
-        if let Some(path) = rfd::FileDialog::new()
+        if crate::folderbrowse::in_app() {
+            self.open_file_browser(crate::folderbrowse::Import::GenreMap, tr!("Import a genre map"), &["json"]);
+            return;
+        }
+        if let Some(path) = crate::filepick::FileDialog::new()
             .set_title(tr!("Import a genre map"))
             .add_filter(tr!("{app} genre map", app = realhires::APP_NAME), &["json"])
             .pick_file()
@@ -352,16 +357,21 @@ impl Player {
         let only_mine = self.scanner.cfg.song_map_mine_only;
         let mine = self.mine_on_map();
         let total = self.lib.genres.iter().filter(|g| !crate::player::is_folder_group("genres", &g.name)).count();
+        // a phone (issue #13 item 9): the note goes into ⋯, the controls wrap under the box
+        let phone = crate::phone::is_phone(ui.ctx());
         ui.label(RichText::new(tr!("Song Map")).font(look::title(28.0)).color(pal.text));
         ui.add_space(4.0);
-        ui.label(RichText::new(i18n::tr(NOTE)).color(pal.secondary));
+        if !phone {
+            ui.label(RichText::new(i18n::tr(NOTE)).color(pal.secondary));
+        }
         ui.add_space(8.0);
         // the search box with the map's suggestions, the library-only switch, the zoom, ⋯
         let mut search_now = false;
-        ui.horizontal(|ui| {
+        let box_width = if phone { ui.available_width() } else { 260.0 };
+        ui.horizontal_wrapped(|ui| {
             let edit = egui::TextEdit::singleline(&mut self.song_map.search)
                 .hint_text(tr!("Find a genre on the map"))
-                .desired_width(260.0)
+                .desired_width(box_width)
                 .id_salt("song-map-search");
             let r = ui.add(edit);
             self.song_map.search_rect = Some(r.rect);
@@ -382,6 +392,11 @@ impl Player {
             }
             let more = icons::button(ui, Icon::More, 26.0, false, true, tr!("More"));
             egui::Popup::menu(&more).show(|ui| {
+                if phone {
+                    ui.set_max_width(300.0);
+                    ui.label(RichText::new(i18n::tr(NOTE)).color(pal.secondary));
+                    ui.separator();
+                }
                 if ui.button(tr!("Export My Genre Map…")).clicked() {
                     self.export_genre_map_dialog();
                     ui.close();
@@ -625,6 +640,7 @@ pub fn props_window(p: &mut Player, ctx: &egui::Context, pal: &Palette) {
         .default_width(4.0 * (JACKET + 12.0) + 20.0)
         .pivot(egui::Align2::CENTER_CENTER)
         .default_pos(ctx.content_rect().center())
+        .phone_sheet(ctx)
         .show(ctx, |ui| {
             ui.set_width(4.0 * (JACKET + 12.0));
             ui.label(RichText::new(&g.name).font(look::title(20.0)).color(pal.text));

@@ -30,6 +30,7 @@ use crate::style::{
     flat_button, heading_text, hex, on_page, pal, primary_button, progress, reveal_in_file_manager, secondary,
     window_heading,
 };
+use crate::phone::PhoneSheet;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Look {
@@ -538,6 +539,7 @@ impl LyricsWindow {
             .resizable(true)
             .pivot(Align2::CENTER_CENTER)
             .default_pos(ctx.content_rect().center())
+            .phone_sheet(ctx)
             .show(ctx, |ui| {
                 let pal = pal(ui);
                 ui.label(window_heading(&self.head, &pal));

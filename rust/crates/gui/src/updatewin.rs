@@ -30,6 +30,7 @@ use realhires::update::{self as up, CheckError, Plan, Release};
 
 use crate::look::Palette;
 use crate::player::Player;
+use crate::phone::PhoneSheet;
 
 /// A step of Update now, from its thread.
 enum Step {
@@ -117,6 +118,11 @@ fn downloading(version: &str, done: u64, total: u64) -> String {
 /// Where the release is asked for.  The tests never ask GitHub: without
 /// `$REALHIRES_UPDATE_URL` nothing is asked.
 fn source() -> Option<String> {
+    // the phone app's updates are not checked here (they are on its own release page; in-app
+    // updates for the phone come with APK 1.1): the desktop's releases are not for it
+    if cfg!(target_os = "android") {
+        return None;
+    }
     #[cfg(test)]
     if std::env::var_os(up::URL_ENV).is_none() {
         return None;
@@ -215,7 +221,7 @@ impl Player {
                     }
                     self.updates.message = None;
                 } else if by_hand {
-                    self.updates.message = Some((tr!("You have the latest version ({version}).", version = realhires::VERSION), false));
+                    self.updates.message = Some((tr!("You have the latest version ({version}).", version = crate::APP_VERSION), false));
                 }
                 // the version picked before stays picked while it is still offered
                 if self.updates.chosen.as_ref().is_some_and(|v| !missed.iter().any(|r| &r.version == v)) {
@@ -403,6 +409,7 @@ pub fn update_window(p: &mut Player, ctx: &egui::Context, pal: &Palette) -> bool
         .pivot(Align2::CENTER_CENTER)
         .default_pos(screen.center())
         .max_height(screen.height() - 40.0)
+        .phone_sheet(ctx)
         .show(ctx, |ui| {
             let width = 520.0f32.min(screen.width() - 80.0);
             ui.set_width(width);
@@ -414,7 +421,7 @@ pub fn update_window(p: &mut Player, ctx: &egui::Context, pal: &Palette) -> bool
             if let (Some(out), Some(r)) = (u.out_text(), u.chosen()) {
                 let several = u.missed.len() > 1;
                 ui.label(RichText::new(out).font(crate::look::title(18.0)).color(pal.text));
-                ui.label(RichText::new(tr!("You have version {version}.", version = realhires::VERSION)).color(pal.secondary));
+                ui.label(RichText::new(tr!("You have version {version}.", version = crate::APP_VERSION)).color(pal.secondary));
                 ui.add_space(6.0);
                 if several {
                     // 2.25: every missed version, to choose the one to update to

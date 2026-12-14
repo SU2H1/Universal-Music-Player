@@ -1,0 +1,23 @@
+{
+  "strings": {
+    "Lossy": "ロッシー",
+    "{n} kbps": "{n} kbps",
+    "SoX resampler (soxr)": "SoXリサンプラー（soxr）",
+    "FFmpeg resampler": "FFmpegのリサンプラー",
+    "Graphic + Parametric": "グラフィック＋パラメトリック",
+    "Parametric ({n} bands)": "パラメトリック（{n}バンド）",
+    "Equalizer: {state}": "イコライザ：{state}",
+    "Equalizer mode: {mode}": "イコライザのモード：{mode}",
+    "DSP chain: 1 effect": "DSPチェーン：エフェクト1個",
+    "DSP chain: {n} effects": "DSPチェーン：エフェクト{n}個",
+    "DSP chain: Off": "DSPチェーン：オフ",
+    "VST plugins: {names}": "VSTプラグイン：{names}",
+    "Add-ons: {names}": "アドオン：{names}",
+    "FFmpeg decoder ({version})": "FFmpegのデコーダ（{version}）",
+    "FFmpeg decoder": "FFmpegのデコーダ",
+    "All of Playback info: the output's settings, the scores and the song's details": "再生情報のすべて：出力の設定、スコア、曲の詳細",
+    "Add to Playlist or Mood…": "プレイリストまたはムードに追加…",
+    "New versions of the phone app are on the release page.": "新しいバージョンのスマートフォン版はリリースページにあります。",
+    "Open the Release Page": "リリースページを開く"
+  }
+}

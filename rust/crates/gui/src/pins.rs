@@ -58,9 +58,14 @@ impl Player {
         }
     }
 
-    /// **Pin to Top** / **Unpin** in a menu.
+    /// **Pin to Top** / **Unpin** in a menu.  A phone offers no Pin to Top (the user's word of
+    /// 2026-12-14, "Remove pin top": Home has Pin to Home), only Unpin for what is pinned already
+    /// (in data brought from a computer).
     pub fn pin_entry(&mut self, ui: &mut Ui, kind: &str, key: &str) {
         let on = self.is_pinned(kind, key);
+        if !on && crate::phone::is_phone(ui.ctx()) {
+            return;
+        }
         let label = if on { tr!("Unpin") } else { tr!("Pin to Top") };
         if ui.button(label).clicked() {
             self.set_pinned(kind, key, !on);

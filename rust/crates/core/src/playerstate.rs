@@ -107,6 +107,11 @@ pub fn pin_key(kind: &str, key: &str) -> String {
     }
 }
 
+/// An item of a phone's Home grid: "album:<key>" or "song:<path>" with something after it.
+pub fn home_item_ok(item: &str) -> bool {
+    ["album:", "song:"].iter().any(|p| item.strip_prefix(p).is_some_and(|k| !k.is_empty()))
+}
+
 /// "#rrggbb" in lower case, or "" for anything else (Python `clean_label_color`).
 pub fn clean_label_color(value: &str) -> String {
     let v = crate::pyunicode::strip(value).to_lowercase();
@@ -214,6 +219,22 @@ pub struct PlayerState {
     /// (kind, key) keyed as colour labels are (`label_key()`), in the order they were
     /// pinned; "pins" in player.json ({kind: [key, ...]}), written only when there is one
     pub pins: Vec<(String, String)>,
+    /// issue #13 item 9 (the user's ask of 2026-12-13: "3x3 recently played can be pinned if
+    /// user hold presses. Use can add song to 3x3 if they want and can select what song to
+    /// remove"): a phone's Home grid. `home_pins` are its pinned albums ("album:<key>") and songs
+    /// ("song:<path>") in the order pinned, shown first; `home_removed` the ones taken off it,
+    /// with the time (a play after that brings an album back). "home_pins" and "home_removed"
+    /// ([[item, time], ...]) in player.json, written only when there is one
+    pub home_pins: Vec<String>,
+    pub home_removed: Vec<(String, f64)>,
+    /// issue #13 item 9 (the user's ask of 2026-12-13): a phone's full-screen player shows the
+    /// song's quality as a short word ("Hi-Res") instead of its details ("24 BIT 48 KHZ …"); a
+    /// tap on it switches; "quality_short" in player.json, written only when true
+    pub quality_short: bool,
+    /// issue #13 item 9 (the user's ask of 2026-12-13, "edit lock"): the equalizer's bands,
+    /// pre-amps, presets and Reset cannot be changed until it is unlocked (turning it on or off
+    /// still works); "eq_locked" in player.json, written only when true
+    pub eq_locked: bool,
     /// 2.10 (the user's ask of 2026-12-09, "a For You playlist for every month"): the month
     /// ("YYYY-MM", `recommend::month_of()`) whose For You playlist was made last, so each
     /// month gets one (and not again after its playlist was deleted); "monthly_mix" in
@@ -321,6 +342,10 @@ impl Default for PlayerState {
             shuffle_keep: vec![],
             shuffle_gap: 0,
             pins: vec![],
+            home_pins: vec![],
+            quality_short: false,
+            eq_locked: false,
+            home_removed: vec![],
             monthly_mix: String::new(),
             previous_theme: String::new(),
             network_places: vec![],
@@ -489,6 +514,15 @@ impl PlayerState {
             self.video_urls.insert(new.to_string(), v);
             changed = true;
         }
+        // issue #13 item 9: and on a phone's Home grid, at its place
+        let (was, now) = (format!("song:{old}"), format!("song:{new}"));
+        if self.home_pins.contains(&was) {
+            self.home_pins.retain(|i| *i != now);
+            for i in self.home_pins.iter_mut().filter(|i| **i == was) {
+                *i = now.clone();
+            }
+            changed = true;
+        }
         // 2.10: a pinned song stays pinned, at its place among the pins
         if self.pins.iter().any(|(k, p)| k == "song" && p == old) {
             self.pins.retain(|(k, p)| !(k == "song" && p == new));
@@ -537,6 +571,46 @@ impl PlayerState {
             self.labels.insert((kind.to_string(), k), c.clone());
             Some(c)
         }
+    }
+
+    // ---------------------------------------------------- a phone's Home ---
+    /// Whether an album ("album:<key>") or song ("song:<path>") is pinned to a phone's Home.
+    pub fn is_home_pinned(&self, item: &str) -> bool {
+        self.home_pins.iter().any(|i| i == item)
+    }
+
+    /// Pin it to Home (after the pins it has, and no longer taken off it) or unpin it; true when
+    /// that changed anything.
+    pub fn set_home_pinned(&mut self, item: &str, on: bool) -> bool {
+        if !home_item_ok(item) || self.is_home_pinned(item) == on {
+            return false;
+        }
+        if on {
+            self.home_pins.push(item.to_string());
+            self.home_removed.retain(|(i, _)| i != item);
+        } else {
+            self.home_pins.retain(|i| i != item);
+        }
+        true
+    }
+
+    /// Take it off Home at `now` (unpinned too); a play after `now` brings an album back.
+    pub fn remove_from_home(&mut self, item: &str, now: f64) {
+        if !home_item_ok(item) {
+            return;
+        }
+        self.home_pins.retain(|i| i != item);
+        self.home_removed.retain(|(i, _)| i != item);
+        self.home_removed.push((item.to_string(), now));
+        // (the oldest go once there are many: they were played again long since or never are)
+        if self.home_removed.len() > 200 {
+            self.home_removed.remove(0);
+        }
+    }
+
+    /// When it was taken off Home, if it was.
+    pub fn home_removed_at(&self, item: &str) -> Option<f64> {
+        self.home_removed.iter().find(|(i, _)| i == item).map(|(_, t)| *t)
     }
 
     // ------------------------------------------------------------- pins ---
@@ -1051,6 +1125,12 @@ impl PlayerState {
                     self.pins.iter().map(|(k, key)| Value::Array(vec![Value::Str(k.clone()), Value::Str(key.clone())])).collect(),
                 )
             })
+            .put_if("home_pins", !self.home_pins.is_empty(), || Value::Array(self.home_pins.iter().cloned().map(Value::Str).collect()))
+            .put_if("home_removed", !self.home_removed.is_empty(), || {
+                Value::Array(self.home_removed.iter().map(|(i, t)| Value::Array(vec![Value::Str(i.clone()), Value::Float(*t)])).collect())
+            })
+            .put_if("quality_short", self.quality_short, || Value::Bool(true))
+            .put_if("eq_locked", self.eq_locked, || Value::Bool(true))
             .put_if("monthly_mix", !self.monthly_mix.is_empty(), || Value::Str(self.monthly_mix.clone()))
             .put_if("previous_theme", !self.previous_theme.is_empty(), || Value::Str(self.previous_theme.clone()))
             .put_if("network_places", !self.network_places.is_empty(), || {
@@ -1254,6 +1334,24 @@ impl PlayerState {
                 }
             }
         }
+        if let Some(Value::Array(given)) = data.get("home_pins") {
+            for item in given.iter().filter_map(Value::as_str) {
+                st.set_home_pinned(item, true);
+            }
+        }
+        st.quality_short = matches!(data.get("quality_short"), Some(Value::Bool(true)));
+        st.eq_locked = matches!(data.get("eq_locked"), Some(Value::Bool(true)));
+        if let Some(Value::Array(given)) = data.get("home_removed") {
+            for pair in given {
+                if let Value::Array(pair) = pair {
+                    if let [Value::Str(item), t] = pair.as_slice() {
+                        if home_item_ok(item) {
+                            st.home_removed.push((item.clone(), t.as_f64().unwrap_or(0.0)));
+                        }
+                    }
+                }
+            }
+        }
         if let Some(m) = data.get("monthly_mix").and_then(Value::as_str) {
             // "YYYY-MM" only
             let ok = m.len() == 7 && m.as_bytes()[4] == b'-' && m.bytes().enumerate().all(|(i, b)| i == 4 || b.is_ascii_digit());
@@ -1420,6 +1518,32 @@ pub fn clean_video_url(text: &str) -> Option<String> {
 mod tests {
     /// 2.10: pins are kept in the order they were made, by kind, through player.json, and
     /// follow a song that is renamed; a deleted song's pin goes.
+    #[test]
+    fn a_phones_home_keeps_its_pins_and_what_was_taken_off_it() {
+        let mut st = PlayerState::default();
+        assert!(st.set_home_pinned("album:k1", true) && st.set_home_pinned("song:/m/a.flac", true));
+        assert!(!st.set_home_pinned("album:k1", true) && !st.set_home_pinned("artist:x", true) && !st.set_home_pinned("song:", true));
+        st.remove_from_home("album:k2", 50.0);
+        st.remove_from_home("album:k1", 60.0);
+        assert_eq!(st.home_pins, vec!["song:/m/a.flac".to_string()], "taking it off unpins it");
+        assert_eq!(st.home_removed_at("album:k1"), Some(60.0));
+        // pinning it again brings it back
+        st.set_home_pinned("album:k2", true);
+        assert_eq!(st.home_removed_at("album:k2"), None);
+        // a renamed song keeps its pin
+        assert!(st.rename_path("/m/a.flac", "/m/b.flac"));
+        assert_eq!(st.home_pins, vec!["song:/m/b.flac".to_string(), "album:k2".to_string()]);
+        let back = PlayerState::from_json(&crate::json::parse(&crate::json::dumps(&st.to_json(), crate::json::Style::COMPACT)).unwrap());
+        assert_eq!((back.home_pins, back.home_removed), (st.home_pins.clone(), st.home_removed.clone()));
+        let empty = crate::json::dumps(&PlayerState::default().to_json(), crate::json::Style::COMPACT);
+        assert!(!empty.contains("home_pins") && !empty.contains("home_removed"), "written only when there is one");
+        st.quality_short = true;
+        st.eq_locked = true;
+        let back = PlayerState::from_json(&st.to_json());
+        assert!(back.quality_short && !empty.contains("quality_short"), "the short quality word is kept, written only when on");
+        assert!(back.eq_locked && !empty.contains("eq_locked"), "the equalizer's lock is kept, written only when on");
+    }
+
     #[test]
     fn pins_keep_their_order_and_follow_renames() {
         let mut st = PlayerState::default();

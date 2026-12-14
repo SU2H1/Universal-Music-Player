@@ -13,6 +13,7 @@ use egui::{pos2, vec2, Align, Align2, Color32, CornerRadius, Frame, Layout, Marg
 use realhires::i18n::{self, tr_name, tr_text};
 use realhires::musiclib::{self, Album, Group, Library, Track};
 use realhires::playerstate::PlayerState;
+use crate::phone::PhoneSheet;
 #[cfg(test)]
 use realhires::playerstate;
 use realhires::playqueue::{repeat_label, shuffle_label, PlayQueue, Song, REPEAT_MODES, SHUFFLE_MODES};
@@ -81,6 +82,11 @@ pub enum Page {
     Audiobooks,
     /// 2.28: the automatic playlist of the songs marked instrumental (`autolists.rs`)
     Instrumental,
+    /// issue #13 item 9: a phone's Home (`phonehome.rs`): Your Stats, Recently Played, the mixes
+    /// made for you, then the library's pages and the rest
+    Home,
+    /// issue #13 item 9: the Equalizer as a page, for a phone's EQ tab (`eqwin::eq_page()`)
+    Equalizer,
 }
 
 impl Page {
@@ -117,6 +123,8 @@ impl Page {
             Page::Network(_) => n_!("Network"),
             Page::Audiobooks => n_!("Audiobooks"),
             Page::Instrumental => n_!("Instrumental"),
+            Page::Home => n_!("Home"),
+            Page::Equalizer => n_!("Equalizer"),
         }
     }
 
@@ -678,6 +686,9 @@ pub struct InfoWindow {
     /// 2.6 (1d): the shown part of each genre link of the Track section (for tests; a link
     /// scrolled out of the window's list has an empty rectangle)
     pub genre_links: Vec<(Rect, String)>,
+    /// issue #13 item 9: on a phone, the whole of Playback info (its card's gear) instead of
+    /// the card (`phoneinfo.rs`)
+    pub full: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -879,7 +890,7 @@ pub struct Player {
     pub search: String,
     pub(crate) search_due: Option<Instant>,
     pub search_query: String,
-    search_from: Option<Page>,
+    pub(crate) search_from: Option<Page>,
     pub engine: Engine,
     pub queue: Option<PlayQueue>,
     pub queue_name: String,
@@ -1195,6 +1206,12 @@ pub struct Player {
     pub skinhead: crate::skinhead::SkinHeadState,
     /// 2.28: the Mainstream layout's Now Playing view at the right (`nowpanel.rs`)
     pub now_panel: crate::nowpanel::NowPanel,
+    /// issue #13 item 9: the phone layout (`phone.rs`)
+    pub phone: crate::phone::Phone,
+    /// issue #13 item 9: where a phone's Playback info card was drawn (tests)
+    pub phone_info: crate::phoneinfo::CardHits,
+    /// issue #13 item 9: Choose a Folder, the Android version's folder browser (`folderbrowse.rs`)
+    pub folder_browser: Option<crate::folderbrowse::FolderBrowser>,
 }
 
 fn seed_now() -> u64 {
@@ -1227,7 +1244,8 @@ pub fn engine_gain(state: &PlayerState, bit_perfect: bool) -> f32 {
 pub(crate) fn shuffle_setting_rows(ui: &mut Ui, keep: &mut Vec<String>, gap: &mut usize) {
     let note = tr!("While shuffling, the next songs share every ticked trait with the song the shuffle starts from, and a song played within the last N comes again only when no other is left.");
     ui.label(tr!("Shuffle: keep to the same")).on_hover_text(note);
-    ui.horizontal(|ui| {
+    // (wrapped, for a phone's width)
+    ui.horizontal_wrapped(|ui| {
         for k in realhires::playqueue::KEEP_OPTIONS {
             let mut on = keep.iter().any(|x| x == k);
             if ui.checkbox(&mut on, i18n::tr(realhires::playqueue::keep_label(k))).changed() {
@@ -1240,7 +1258,7 @@ pub(crate) fn shuffle_setting_rows(ui: &mut Ui, keep: &mut Vec<String>, gap: &mu
     });
     ui.end_row();
     ui.label(tr!("Shuffle: no repeats within")).on_hover_text(note);
-    ui.horizontal(|ui| {
+    ui.horizontal_wrapped(|ui| {
         for n in realhires::playqueue::GAP_CHOICES {
             let text = if n == 0 { tr!("Off").to_string() } else { plural(n, "song") };
             if ui.radio(*gap == n, text).clicked() {
@@ -1470,6 +1488,9 @@ impl Player {
             ethical: Default::default(),
             skinhead: Default::default(),
             now_panel: Default::default(),
+            phone: Default::default(),
+            phone_info: Default::default(),
+            folder_browser: None,
             seed: seed_now(),
             state,
             state_dirty: false,
@@ -1544,6 +1565,7 @@ impl Player {
         std::thread::Builder::new()
             .name("library-update".into())
             .spawn(move || {
+                realhires::background_thread(); // issue #13 item 9: below the screen on a phone
                 let files = musiclib::library_files(&cfg);
                 let _ = tx.send(LibMsg::Progress(0, files.len()));
                 let Ok(mut lib) = Library::open(None) else {
@@ -3468,14 +3490,23 @@ impl Player {
     }
 
     pub fn add_library_folder(&mut self) {
-        if let Some(dir) = rfd::FileDialog::new().pick_folder() {
-            let d = dir.to_string_lossy().into_owned();
-            let draft = self.settings_draft();
-            if !draft.library_folders.contains(&d) {
-                draft.library_folders.push(d);
-            }
-            self.settings_due = Some(Instant::now());
+        // issue #13 item 9: Android has no folder dialog that gives a path: the app's own browser
+        if crate::folderbrowse::in_app() {
+            self.open_folder_browser(crate::folderbrowse::Purpose::LibraryFolder);
+            return;
         }
+        if let Some(dir) = crate::filepick::FileDialog::new().pick_folder() {
+            self.add_library_folder_path(dir.to_string_lossy().into_owned());
+        }
+    }
+
+    /// Adds `d` to the library folders (Settings → Library), unless it is one already.
+    pub fn add_library_folder_path(&mut self, d: String) {
+        let draft = self.settings_draft();
+        if !draft.library_folders.contains(&d) {
+            draft.library_folders.push(d);
+        }
+        self.settings_due = Some(Instant::now());
     }
 
     /// Settings → Library → Check the library for fake files.
@@ -3588,12 +3619,35 @@ impl Player {
             .cloned()
             .or_else(|| self.scanner.store.as_ref().and_then(|s| s.lookup(&path, &skey, None)))
             .map(|r| (r.verdict, r.summary.clone()));
-        self.info = Some(InfoWindow { path, verdict, genre_links: vec![] });
+        self.info = Some(InfoWindow { path, verdict, genre_links: vec![], full: false });
+        // issue #13 item 9: a phone's outputs come and go (Bluetooth, USB), so its menu of
+        // output devices is listed again whenever the Playback info opens
+        #[cfg(target_os = "android")]
+        {
+            let mut devices = vec![String::new()];
+            devices.extend(crate::audio::output_devices());
+            self.scanner.choices.insert("output_device", devices);
+        }
     }
 
     // ----------------------------------------------------------------- UI ---
 
     pub fn ui(&mut self, ui: &mut Ui) {
+        // issue #13 item 9 (the user's report of 2026-12-11: the top clipped by the camera): on
+        // a phone the status bar, the camera and the navigation bar lie over the window's edges;
+        // egui's content rect leaves them out (`RawInput::safe_area_insets`, filled from
+        // Android's content rect by `GuiApp::raw_input_hook()`), so the app is laid out in it,
+        // windows included (egui keeps them in it), over the page's colour
+        let safe = ui.ctx().content_rect();
+        if safe != ui.max_rect() && safe.is_positive() && ui.max_rect().contains_rect(safe) {
+            ui.painter().rect_filled(ui.max_rect(), 0.0, look::current(ui.ctx()).bg);
+            ui.scope_builder(egui::UiBuilder::new().max_rect(safe).id_salt("safe-area"), |ui| self.ui_in_safe_area(ui));
+        } else {
+            self.ui_in_safe_area(ui);
+        }
+    }
+
+    fn ui_in_safe_area(&mut self, ui: &mut Ui) {
         let ctx = ui.ctx().clone();
         let dropped: Vec<std::path::PathBuf> = ctx.input(|i| {
             i.raw.dropped_files.iter().map(|f| f.path().to_path_buf()).filter(|p| crate::app::is_theme_file(p)).collect()
@@ -3681,6 +3735,14 @@ impl Player {
         if self.full_screen.is_some() {
             let bg = self.full_screen_background(&pal);
             egui::CentralPanel::default().frame(Frame::new().fill(bg)).show(ui, |ui| self.full_screen_ui(ui, &pal));
+        } else if crate::phone::is_phone(&ctx) {
+            // issue #13 item 9: a phone held upright gets the phone layout in every theme (`phone.rs`)
+            self.profiles.button = None;
+            self.rail.rect = None;
+            self.now_panel.rect = None;
+            self.layout_ui.sidebar_rect = None;
+            self.layout_ui.force_width = true;
+            self.phone_ui(ui, &pal);
         } else {
             self.profiles.button = None; // 2.28: drawn again by the layouts that have it
             if lay.skinhead() {
@@ -3937,7 +3999,7 @@ impl Player {
         }
     }
 
-    fn sidebar(&mut self, ui: &mut Ui, pal: &Palette) {
+    pub(crate) fn sidebar(&mut self, ui: &mut Ui, pal: &Palette) {
         // 2.5: a right click on the sidebar where there is no entry: Customize Layout…
         let bg = ui.interact(ui.max_rect(), ui.scope_id().with("sidebar-background"), egui::Sense::click());
         bg.context_menu(|ui| self.layout_menu_item(ui));
@@ -4072,53 +4134,82 @@ impl Player {
     /// Shuffle, Previous, Play/Pause, Next and Repeat, left to right (the playback bar's, and
     /// 2.11's full-screen player's at `scale` times the size).
     pub(crate) fn transport_buttons(&mut self, ui: &mut Ui, scale: f32) {
-        let has = self.now.is_some();
+        self.shuffle_button(ui, scale);
+        self.previous_button(ui, scale);
+        self.play_button(ui, scale);
+        self.next_button(ui, scale);
+        self.repeat_button(ui, scale);
+        self.sleep_timer_button(ui, scale);
+    }
+
+    /// Shuffle and its menu of modes (the transport's first button).
+    pub(crate) fn shuffle_button(&mut self, ui: &mut Ui, scale: f32) {
         let shuffle_on = self.state.shuffle != "off";
         let tip = tr!("Shuffle: {mode}", mode = i18n::tr(shuffle_label(&self.state.shuffle)));
         let r = icons::button(ui, Icon::Shuffle, 30.0 * scale, shuffle_on, true, &tip);
         self.shuffle_button = r.rect;
-        egui::Popup::menu(&r).show(|ui| {
-            ui.label(RichText::new(tr!("Shuffle")).strong());
-            for m in SHUFFLE_MODES {
-                if ui.radio(self.state.shuffle == m, i18n::tr(shuffle_label(m))).clicked() {
-                    self.set_shuffle(m);
+        egui::Popup::menu(&r).show(|ui| self.shuffle_menu(ui));
+    }
+
+    /// Shuffle's menu: its modes, and keeping to one of the playing song's moods (the
+    /// transport's Shuffle on a click, the phone's full-screen Shuffle when held).
+    pub(crate) fn shuffle_menu(&mut self, ui: &mut Ui) {
+        let shuffle_on = self.state.shuffle != "off";
+        ui.label(RichText::new(tr!("Shuffle")).strong());
+        for m in SHUFFLE_MODES {
+            if ui.radio(self.state.shuffle == m, i18n::tr(shuffle_label(m))).clicked() {
+                self.set_shuffle(m);
+                ui.close();
+            }
+        }
+        // 2.23 (issue #13 item 25): one of the playing song's moods alone, when it has several
+        let picked = self.shuffle_mood_only().map(str::to_string);
+        let mut choices = self.shuffle_mood_choices();
+        if let Some(p) = picked.as_ref().filter(|p| !choices.contains(p)) {
+            choices.push(p.clone()); // still kept to it, so it can be turned off here
+        }
+        if !choices.is_empty() {
+            ui.separator();
+            ui.label(RichText::new(tr!("Keep to one mood")).strong());
+            for m in &choices {
+                let selected = picked.as_deref() == Some(m.as_str());
+                let r = ui.add_enabled(shuffle_on, egui::Button::selectable(selected, tr!("Only {mood}", mood = i18n::tr(m))));
+                let r = if shuffle_on {
+                    r.on_hover_text(tr!("While shuffling, only songs in this mood come next. Click it again to go back."))
+                } else {
+                    r.on_disabled_hover_text(tr!("Turn shuffle on to keep to one mood."))
+                };
+                if r.clicked() {
+                    self.set_shuffle_mood(if selected { None } else { Some(m) });
                     ui.close();
                 }
             }
-            // 2.23 (issue #13 item 25): one of the playing song's moods alone, when it has several
-            let picked = self.shuffle_mood_only().map(str::to_string);
-            let mut choices = self.shuffle_mood_choices();
-            if let Some(p) = picked.as_ref().filter(|p| !choices.contains(p)) {
-                choices.push(p.clone()); // still kept to it, so it can be turned off here
-            }
-            if !choices.is_empty() {
-                ui.separator();
-                ui.label(RichText::new(tr!("Keep to one mood")).strong());
-                for m in &choices {
-                    let selected = picked.as_deref() == Some(m.as_str());
-                    let r = ui.add_enabled(shuffle_on, egui::Button::selectable(selected, tr!("Only {mood}", mood = i18n::tr(m))));
-                    let r = if shuffle_on {
-                        r.on_hover_text(tr!("While shuffling, only songs in this mood come next. Click it again to go back."))
-                    } else {
-                        r.on_disabled_hover_text(tr!("Turn shuffle on to keep to one mood."))
-                    };
-                    if r.clicked() {
-                        self.set_shuffle_mood(if selected { None } else { Some(m) });
-                        ui.close();
-                    }
-                }
-            }
-        });
+        }
+    }
+
+    pub(crate) fn previous_button(&mut self, ui: &mut Ui, scale: f32) {
+        let has = self.now.is_some();
         if icons::button(ui, Icon::Previous, 34.0 * scale, false, has, tr!("Previous")).clicked() {
             self.previous();
         }
+    }
+
+    pub(crate) fn play_button(&mut self, ui: &mut Ui, scale: f32) {
         let play_icon = if self.is_playing() { Icon::Pause } else { Icon::Play };
         if icons::button(ui, play_icon, 42.0 * scale, false, true, if self.is_playing() { tr!("Pause") } else { tr!("Play") }).clicked() {
             self.toggle_play();
         }
+    }
+
+    pub(crate) fn next_button(&mut self, ui: &mut Ui, scale: f32) {
+        let has = self.now.is_some();
         if icons::button(ui, Icon::Next, 34.0 * scale, false, has, tr!("Next")).clicked() {
             self.next();
         }
+    }
+
+    /// Repeat and its menu of modes.
+    pub(crate) fn repeat_button(&mut self, ui: &mut Ui, scale: f32) {
         let rep = self.state.repeat.as_str();
         let rep_icon = match rep {
             "song" => Icon::RepeatOne,
@@ -4127,15 +4218,22 @@ impl Player {
         };
         let tip = tr!("Repeat: {mode}", mode = i18n::tr(repeat_label(rep)));
         let r = icons::button(ui, rep_icon, 30.0 * scale, rep != "off", true, &tip);
-        egui::Popup::menu(&r).show(|ui| {
-            ui.label(RichText::new(tr!("Repeat")).strong());
-            for m in REPEAT_MODES {
-                if ui.radio(self.state.repeat == m, i18n::tr(repeat_label(m))).clicked() {
-                    self.set_repeat(m);
-                    ui.close();
-                }
+        egui::Popup::menu(&r).show(|ui| self.repeat_menu(ui));
+    }
+
+    /// Repeat's menu of modes (the transport's Repeat on a click, the phone's full-screen
+    /// Repeat when held).
+    pub(crate) fn repeat_menu(&mut self, ui: &mut Ui) {
+        ui.label(RichText::new(tr!("Repeat")).strong());
+        for m in REPEAT_MODES {
+            if ui.radio(self.state.repeat == m, i18n::tr(repeat_label(m))).clicked() {
+                self.set_repeat(m);
+                ui.close();
             }
-        });
+        }
+    }
+
+    pub(crate) fn sleep_timer_button(&mut self, ui: &mut Ui, scale: f32) {
         // 2.30 (issue #13 item 30): the sleep timer
         let tip = match self.sleep_text() {
             Some(t) => tr!("Sleep timer: {what}", what = t),
@@ -4619,6 +4717,15 @@ impl Player {
             self.dialogs(ctx, pal);
             return;
         }
+        // issue #13 item 9: what a file dialog that Android lacks did instead
+        if let Some(n) = crate::filepick::take_notice() {
+            self.scanner.info = Some(n);
+        }
+        // issue #13 item 9: Choose a Folder (Android), over everything else
+        if crate::folderbrowse::folder_browser_window(self, ctx, pal) {
+            self.dialogs(ctx, pal);
+            return;
+        }
         let had_dialog = self.name_dialog.is_some() || self.confirm.is_some() || self.tag_job.is_some();
         // 2.7 (item 6, third batch): Browse add-ons, under its questions (drawn before them)
         let browser_open = crate::addonbrowser::addon_browser_window(self, ctx, pal);
@@ -4791,6 +4898,7 @@ impl Player {
                 self.esc_clears_page_search(); // 2.6 (1ac): the page's search box (pagesearch.rs)
             }
         }
+        self.phone_info = Default::default(); // (the card's places are this frame's, phoneinfo.rs)
         if self.info.is_some() {
             crate::eqwin::info_window(self, ctx, pal);
         }
@@ -4820,6 +4928,7 @@ impl Player {
                 .resizable(false)
                 .pivot(Align2::CENTER_CENTER)
                 .default_pos(ctx.content_rect().center())
+                .phone_sheet(ctx)
                 .show(ctx, |ui| {
                     ui.set_max_width(420.0);
                     ui.label(if d.prompt.is_empty() { tr!("Name") } else { d.prompt.as_str() });
@@ -4978,6 +5087,7 @@ impl Player {
                 .resizable(false)
                 .pivot(Align2::CENTER_CENTER)
                 .default_pos(ctx.content_rect().center())
+                .phone_sheet(ctx)
                 .show(ctx, |ui| {
                     ui.set_max_width(380.0);
                     ui.label(text);
@@ -5065,7 +5175,9 @@ pub(crate) fn remember_sidebar_foot(ui: &Ui, which: &str, height: f32) {
 }
 
 pub(crate) fn sidebar_item_dot(ui: &mut Ui, pal: &Palette, icon: Icon, label: &str, selected: bool, dot: Option<Color32>) -> egui::Response {
-    let (rect, resp) = ui.allocate_exact_size(vec2(ui.available_width(), 28.0), Sense::click());
+    // issue #13 item 9: rows a finger can hit in the phone layout's More
+    let phone = crate::phone::is_phone(ui.ctx());
+    let (rect, resp) = ui.allocate_exact_size(vec2(ui.available_width(), if phone { 44.0 } else { 28.0 }), Sense::click());
     if selected {
         ui.painter().rect_filled(rect, CornerRadius::same(6), pal.selection);
     } else if resp.hovered() {
@@ -5073,7 +5185,7 @@ pub(crate) fn sidebar_item_dot(ui: &mut Ui, pal: &Palette, icon: Icon, label: &s
     }
     icons::paint(ui.painter(), Rect::from_center_size(pos2(rect.left() + 16.0, rect.center().y), vec2(18.0, 18.0)), icon, pal.accent);
     let room = rect.width() - 40.0 - if dot.is_some() { crate::labels::DOT + 8.0 } else { 0.0 };
-    let g = crate::pages::elided(ui, label, look::text(13.0), pal.text, room.max(10.0));
+    let g = crate::pages::elided(ui, label, look::text(if phone { 16.0 } else { 13.0 }), pal.text, room.max(10.0));
     let w = g.size().x;
     ui.painter().galley(pos2(rect.left() + 32.0, rect.center().y - g.size().y / 2.0), g, pal.text);
     if let Some(c) = dot {

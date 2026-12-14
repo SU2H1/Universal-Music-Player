@@ -612,6 +612,7 @@ impl Player {
         self.audio.stop = stop.clone();
         let ctx = self.ctx.clone();
         let spawned = std::thread::Builder::new().name("loudness".into()).spawn(move || {
+            realhires::background_thread();
             let res = LoudnessStore::open(None).ok().map(|store| {
                 let p = tx.clone();
                 let c = ctx.clone();

@@ -32,6 +32,7 @@ use realhires::{n_, tr};
 use crate::look::Palette;
 use crate::player::Player;
 use crate::style::count;
+use crate::phone::PhoneSheet;
 
 /// How long after a change the library folders' files are written (a burst of changes
 /// writes once).
@@ -777,7 +778,7 @@ impl Player {
         #[cfg(not(test))]
         {
             let name = format!("{} data {}.json", realhires::APP_NAME, chrono::Local::now().format("%Y-%m-%d"));
-            let file = rfd::FileDialog::new()
+            let file = crate::filepick::FileDialog::new()
                 .set_title(tr!("Export My Data"))
                 .add_filter(tr!("{app} data", app = realhires::APP_NAME), &["json"])
                 .set_file_name(name)
@@ -790,9 +791,13 @@ impl Player {
 
     /// Import My Data… (the system's file dialog; tests call `import_my_data_from()`).
     pub fn import_my_data(&mut self) {
+        if crate::folderbrowse::in_app() {
+            self.open_file_browser(crate::folderbrowse::Import::MyData, tr!("Import My Data"), &["json"]);
+            return;
+        }
         #[cfg(not(test))]
         {
-            let file = rfd::FileDialog::new()
+            let file = crate::filepick::FileDialog::new()
                 .set_title(tr!("Import My Data"))
                 .add_filter(tr!("{app} data", app = realhires::APP_NAME), &["json"])
                 .add_filter(tr!("All files"), &["*"])
@@ -1048,6 +1053,7 @@ pub fn library_data_window(p: &mut Player, ctx: &egui::Context, pal: &Palette) -
         .pivot(Align2::CENTER_CENTER)
         .default_pos(screen.center())
         .max_height(screen.height() - 40.0)
+        .phone_sheet(ctx)
         .show(ctx, |ui| {
             let width = 540.0f32.min(screen.width() - 80.0);
             ui.set_width(width);
