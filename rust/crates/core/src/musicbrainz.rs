@@ -38,6 +38,15 @@ pub const MAX_SPACING_S: f64 = 16.0;
 /// ... and each answer that follows narrows it by this factor only, so it stays wider for a
 /// while (from 16 s back to 1 s takes about 55 answers).
 pub const RELAX: f64 = 0.95;
+/// 2.33.1: when musicbrainz.org is busy it turns some requests away for every program (503,
+/// `X-RateLimit-Who: global` or `search-shed`, "The MusicBrainz web server is currently busy";
+/// on 2026-12-14 about every second request from a GitHub runner, also 16 s apart).  Such a
+/// request is asked again after its Retry-After (at least 1 s, doubling up to
+/// `MAX_BACKOFF_S`) up to this many times, and the pace stays as it is: going slower does not
+/// help when the refusal is not about this address.
+pub const BUSY_ATTEMPTS: usize = 8;
+/// A busy server is noted in the log at most once in this many seconds.
+pub const BUSY_NOTE_S: f64 = 600.0;
 pub const INTERVAL_ENV: &str = "REALHIRES_MUSICBRAINZ_INTERVAL";
 pub const SEARCH_LIMIT: usize = 10;
 pub const DURATION_TOLERANCE_S: f64 = 3.0;
@@ -167,6 +176,20 @@ impl Pace {
         }
     }
 }
+
+/// Whether a refusal (503) says that the server is busy for everyone rather than that this
+/// address goes too fast (2.33.1): MusicBrainz's gateway marks the first with
+/// `X-RateLimit-Who: global` (or `search-shed` for searches) and says "currently busy".
+pub fn busy_answer(headers: &[(String, String)], body: &[u8]) -> bool {
+    let who = headers.iter().find(|(k, _)| k == "x-ratelimit-who").map(|(_, v)| v.trim().to_ascii_lowercase());
+    if who.as_deref().is_some_and(|w| w == "global" || w.ends_with("-shed")) {
+        return true;
+    }
+    String::from_utf8_lossy(body).to_lowercase().contains("currently busy")
+}
+
+/// When a busy server was last noted in the log (`BUSY_NOTE_S`).
+static BUSY_NOTED: std::sync::Mutex<Option<f64>> = std::sync::Mutex::new(None);
 
 /// The pace of every client that uses the real clock, so the lookup window, the automatic
 /// lookup, the cover search and the artist photos together keep to it (2.33: also the spacing
@@ -319,12 +342,17 @@ impl MusicBrainzClient {
         let host = self.host();
         let mut backoff = 1.0f64;
         let mut problem = String::new();
-        for attempt in 1..=MAX_ATTEMPTS {
+        // 2.33.1: a busy server gets more tries (`BUSY_ATTEMPTS`)
+        let mut limit = MAX_ATTEMPTS;
+        let mut attempt = 0;
+        while attempt < limit {
+            attempt += 1;
             self.throttle()?;
             self.requests += 1;
             let wait;
             // 2.33: after a slow-down the next request waits for the pace (`throttle()`)
             let mut paced = None;
+            let mut busy = false;
             match (self.transport)(&url, &headers, self.timeout) {
                 Err(TransportError::Invalid(e)) => {
                     return Err(MbError::Failed(format!(
@@ -356,13 +384,20 @@ impl MusicBrainzClient {
                     if status == 404 {
                         return Ok(None);
                     }
-                    if status == 429 || status == 503 {
-                        let ra = hdrs
-                            .iter()
-                            .find(|(k, _)| k == "retry-after")
-                            .and_then(|(_, v)| v.trim().parse::<f64>().ok())
-                            .filter(|v| !v.is_nan());
-                        let ra = ra.map(|v| v.clamp(0.0, MAX_RETRY_AFTER_S));
+                    let ra = hdrs
+                        .iter()
+                        .find(|(k, _)| k == "retry-after")
+                        .and_then(|(_, v)| v.trim().parse::<f64>().ok())
+                        .filter(|v| !v.is_nan())
+                        .map(|v| v.clamp(0.0, MAX_RETRY_AFTER_S));
+                    if status == 503 && busy_answer(&hdrs, &body) {
+                        // 2.33.1: busy for everyone: ask again soon, without slowing the app down
+                        busy = true;
+                        limit = BUSY_ATTEMPTS;
+                        wait = ra.unwrap_or(1.0).max(backoff);
+                        problem = "the server is busy".into();
+                        self.note_busy(&host);
+                    } else if status == 429 || status == 503 {
                         let now = (self.clock)();
                         let (w, spacing) = self.pace(|p| (p.slow_down(interval, now, ra), p.spacing));
                         wait = w;
@@ -380,8 +415,9 @@ impl MusicBrainzClient {
                     }
                 }
             }
-            if attempt < MAX_ATTEMPTS {
+            if attempt < limit {
                 match paced {
+                    _ if busy => self.wait(wait)?,
                     Some(spacing) => {
                         crate::applog::warning(
                             "musicbrainz",
@@ -402,7 +438,24 @@ impl MusicBrainzClient {
                 backoff = (backoff * 2.0).min(MAX_BACKOFF_S);
             }
         }
-        Err(MbError::Failed(format!("No answer from {host} after {MAX_ATTEMPTS} attempts ({problem}).")))
+        Err(MbError::Failed(format!("No answer from {host} after {attempt} attempts ({problem}).")))
+    }
+
+    /// A line in the log that the server is busy, at most once in `BUSY_NOTE_S` (2.33.1: a
+    /// warning for every refusal filled the log while musicbrainz.org was busy).
+    fn note_busy(&self, host: &str) {
+        let now = lyrics::monotonic();
+        let mut noted = BUSY_NOTED.lock().unwrap_or_else(|e| e.into_inner());
+        if noted.is_some_and(|t| now - t < BUSY_NOTE_S) {
+            return;
+        }
+        *noted = Some(now);
+        crate::applog::info(
+            "musicbrainz",
+            &format!(
+                "{host} is busy and turns away some requests from every program; the app asks again after a moment."
+            ),
+        );
     }
 
     pub fn search_releases(&mut self, album: &str, artist: &str) -> Result<Vec<Release>, MbError> {
@@ -1432,5 +1485,59 @@ mod tests {
             p.slow_down(1.0, 0.0, None);
         }
         assert_eq!(p.spacing, MAX_SPACING_S);
+    }
+
+    /// 2.33.1 (the user's log of 2.33.0: refusals even 16 s apart): when musicbrainz.org is
+    /// busy for everyone, a request is asked again after a moment, up to `BUSY_ATTEMPTS`
+    /// times, and the app's pace does not widen.
+    #[test]
+    fn a_busy_server_is_asked_again_without_slowing_down() {
+        let busy = || {
+            (
+                503u16,
+                vec![
+                    ("retry-after".to_string(), "1".to_string()),
+                    ("x-ratelimit-zone".to_string(), "global".to_string()),
+                    ("x-ratelimit-who".to_string(), "global".to_string()),
+                ],
+                b"{\"error\": \"The MusicBrainz web server is currently busy. Please try again later.\"}".to_vec(),
+            )
+        };
+        let ok = || (200u16, vec![], b"{\"releases\": []}".to_vec());
+        let starts: Arc<Mutex<Vec<f64>>> = Arc::new(Mutex::new(vec![]));
+        let now = Arc::new(Mutex::new(100.0f64));
+        let mut answers: Vec<_> = (0..5).map(|_| busy()).collect();
+        answers.push(ok());
+        answers.push(ok());
+        answers.extend((0..BUSY_ATTEMPTS).map(|_| busy()));
+        let answers = Arc::new(Mutex::new(answers));
+        let (a2, s2, n2, n3) = (answers.clone(), starts.clone(), now.clone(), now.clone());
+        let mut c = MusicBrainzClient::new(DEFAULT_SERVER)
+            .with_transport(Box::new(move |_u: &str, _h: &[(&str, &str)], _t| {
+                s2.lock().unwrap().push(*n3.lock().unwrap());
+                Ok(a2.lock().unwrap().remove(0))
+            }))
+            .with_clock(move || *n2.lock().unwrap(), {
+                let n4 = now.clone();
+                move |s| *n4.lock().unwrap() += s
+            });
+        assert!(c.search_releases("x", "").unwrap().is_empty(), "the sixth try is answered");
+        assert!(c.search_releases("x", "").unwrap().is_empty());
+        let s = starts.lock().unwrap().clone();
+        let gaps: Vec<f64> = s.windows(2).map(|w| ((w[1] - w[0]) * 1000.0).round() / 1000.0).collect();
+        assert_eq!(gaps, [1.0, 2.0, 4.0, 8.0, 8.0, 1.0], "Retry-After, doubling; then one a second again");
+        assert_eq!(c.own.spacing, 0.0, "the pace did not widen");
+        assert_eq!(
+            c.search_releases("x", "").unwrap_err(),
+            MbError::Failed("No answer from musicbrainz.org after 8 attempts (the server is busy).".into())
+        );
+        assert_eq!(c.requests, 7 + BUSY_ATTEMPTS);
+        // what tells a busy server from a refusal of this address
+        let h = |k: &str, v: &str| vec![(k.to_string(), v.to_string())];
+        assert!(busy_answer(&h("x-ratelimit-who", "search-shed"), b""));
+        assert!(busy_answer(&h("x-ratelimit-who", "global"), b""));
+        assert!(busy_answer(&[], b"{\"error\": \"The MusicBrainz web server is currently busy.\"}"));
+        assert!(!busy_answer(&[], b""));
+        assert!(!busy_answer(&h("x-ratelimit-who", "203.0.113.9"), b"Your requests are exceeding the allowable rate limit."));
     }
 }
