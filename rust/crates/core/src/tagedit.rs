@@ -200,7 +200,8 @@ fn flac_keys(field: &str) -> (&'static str, &'static [&'static str]) {
         "date" => ("DATE", &["DATE", "YEAR"]),
         "track" => ("TRACKNUMBER", &["TRACKNUMBER", "TRACK"]),
         "disc" => ("DISCNUMBER", &["DISCNUMBER", "DISC"]),
-        COMMENT => ("COMMENT", &["COMMENT"]),
+        // (FFmpeg writes and reads a comment as DESCRIPTION, so both are replaced)
+        COMMENT => ("COMMENT", &["COMMENT", "DESCRIPTION"]),
         _ => ("COMPOSER", &["COMPOSER"]),
     }
 }
@@ -505,6 +506,32 @@ fn is_plain_comment(frame: &Frame) -> bool {
     }
 }
 
+/// A TXXX frame described "comment": FFmpeg writes a song's comment to an MP3 that way and
+/// reads it back as the comment, so writing the comment replaces it with the COMM frame.
+fn is_comment_txxx(frame: &Frame) -> bool {
+    if &frame.0 != b"TXXX" {
+        return false;
+    }
+    let Some((&enc, rest)) = frame.2.split_first() else { return false };
+    let desc = match enc {
+        1 | 2 => {
+            let (big, body) = match rest {
+                [0xFE, 0xFF, body @ ..] => (true, body),
+                [0xFF, 0xFE, body @ ..] => (false, body),
+                body => (enc == 2, body),
+            };
+            let units: Vec<u16> = body
+                .chunks_exact(2)
+                .map(|c| if big { u16::from_be_bytes([c[0], c[1]]) } else { u16::from_le_bytes([c[0], c[1]]) })
+                .take_while(|u| *u != 0)
+                .collect();
+            String::from_utf16_lossy(&units)
+        }
+        _ => String::from_utf8_lossy(rest.split(|b| *b == 0).next().unwrap_or(&[])).into_owned(),
+    };
+    desc.eq_ignore_ascii_case("comment")
+}
+
 /// The comment's COMM frame: no description, the language "eng", as `embed`'s lyrics frames.
 fn comment_frame(text: &str, major: u8) -> Frame {
     let (e, raw, term) = embed::enc(text, major);
@@ -524,7 +551,7 @@ pub fn mp3_with_tags(data: &[u8], changes: &Changes) -> Result<Vec<u8>, TagError
             let Some(value) = get(changes, f) else { continue };
             if f == COMMENT {
                 let new = if value.is_empty() { vec![] } else { vec![comment_frame(value, major)] };
-                frames = put(frames, is_plain_comment, new);
+                frames = put(frames, |f| is_plain_comment(f) || is_comment_txxx(f), new);
             } else if f == "date" {
                 let mut new = vec![];
                 if major == 4 {

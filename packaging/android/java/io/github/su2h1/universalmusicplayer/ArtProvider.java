@@ -8,6 +8,7 @@ import android.os.ParcelFileDescriptor;
 
 import java.io.File;
 import java.io.FileNotFoundException;
+import java.io.IOException;
 
 /**
  * The albums' covers for Android Auto (APK 1.1, issue #13 item 38): the car reads them as
@@ -24,10 +25,21 @@ public class ArtProvider extends ContentProvider {
     @Override
     public ParcelFileDescriptor openFile(Uri uri, String mode) throws FileNotFoundException {
         String name = uri.getLastPathSegment();
-        if (name == null || !name.matches("[0-9a-f]{40}\\.png") || !"r".equals(mode) || getContext() == null) {
+        if (name == null || name.contains("..") || !name.matches("[0-9a-f]{40}\\.png") || !"r".equals(mode) || getContext() == null) {
             throw new FileNotFoundException(String.valueOf(uri));
         }
-        File f = new File(getContext().getFilesDir(), Auto.COVERS + name);
+        // (and the file must lie in the covers folder, also after resolving links)
+        String path;
+        try {
+            String dir = new File(getContext().getFilesDir(), Auto.COVERS).getCanonicalPath() + File.separator;
+            path = new File(dir, name).getCanonicalPath();
+            if (!path.startsWith(dir)) {
+                throw new FileNotFoundException(String.valueOf(uri));
+            }
+        } catch (IOException e) {
+            throw new FileNotFoundException(String.valueOf(uri));
+        }
+        File f = new File(path);
         if (f.length() == 0) {
             throw new FileNotFoundException(String.valueOf(uri)); // missing, or the "no cover" mark
         }
