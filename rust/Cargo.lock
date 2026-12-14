@@ -3167,7 +3167,7 @@ dependencies = [
 
 [[package]]
 name = "realhires-cli"
-version = "2.34.0"
+version = "2.35.0"
 dependencies = [
  "clap",
  "ctrlc",
@@ -3179,7 +3179,7 @@ dependencies = [
 
 [[package]]
 name = "realhires-core"
-version = "2.34.0"
+version = "2.35.0"
 dependencies = [
  "chrono",
  "crc32fast",
@@ -3202,7 +3202,7 @@ dependencies = [
 
 [[package]]
 name = "realhires-gui"
-version = "2.34.0"
+version = "2.35.0"
 dependencies = [
  "arboard",
  "chrono",
@@ -4100,11 +4100,11 @@ dependencies = [
 
 [[package]]
 name = "ump-addon"
-version = "2.34.0"
+version = "2.35.0"
 
 [[package]]
 name = "ump-addon-example"
-version = "2.34.0"
+version = "2.35.0"
 dependencies = [
  "ump-addon",
 ]
@@ -4159,26 +4159,6 @@ name = "unicode-width"
 version = "0.2.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "ca718471876992059f251e33aafc334346ada08042b7661dd1fe313a9bced557"
-
-[[package]]
-name = "universal-music-player-android"
-version = "1.0.0"
-dependencies = [
- "chrono",
- "cpal",
- "eframe",
- "egui",
- "egui_extras",
- "fontique",
- "image",
- "jni",
- "ndk-context",
- "realhires-core",
- "skrifa",
- "souvlaki",
- "webbrowser",
- "winit",
-]
 
 [[package]]
 name = "untrusted"
