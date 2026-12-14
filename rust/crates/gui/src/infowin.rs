@@ -118,7 +118,8 @@ pub fn stages(f: &Facts, out: &OutputInfo) -> Vec<Stage> {
     let mode = if f.exclusive { tr!("Exclusive mode") } else { tr!("Shared mode") };
     v.push(Stage {
         name: n_!("Device"),
-        detail: format!("{} · {} · {mode}", i18n::tr(&out.device), crate::eqwin::khz(out.rate as i64)),
+        // 2.34.1: with the sample format the device gets ("16-bit integer in 32-bit")
+        detail: format!("{} · {} · {} · {mode}", i18n::tr(&out.device), crate::eqwin::khz(out.rate as i64), tr_text(&out.format)),
         changes: !f.exclusive,
     });
     v

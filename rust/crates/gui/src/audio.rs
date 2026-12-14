@@ -116,6 +116,10 @@ pub struct OutputInfo {
     pub channels: u16,
     /// what the device gets: "32-bit float", "24-bit integer in 32-bit"
     pub format: String,
+    /// 2.34.1: with bit-perfect playback on the device for this app alone, the integer bits
+    /// of the song playing (0: float, lossy, or the normal path), so Playback info can say
+    /// that a 16-bit song sent in 32-bit words is padded with zeros
+    pub song_bits: u32,
     /// The song's rate when FFmpeg converts it to `rate`.
     pub resampled_from: Option<u32>,
     pub soxr: bool,
@@ -2203,6 +2207,7 @@ impl Engine {
         if key.3 {
             let bits = seg.as_ref().map(|s| bitperfect::song_bits(&s.song)).unwrap_or(0);
             info.format = bitperfect::format_label(key.1, bits);
+            info.song_bits = bits;
         }
         let (mode, quality) = {
             let s = self.shared.settings.lock().unwrap();
@@ -3444,6 +3449,41 @@ pub(crate) mod tests {
             assert_eq!(e.gain(), 0.25);
             assert_eq!(e.info().unwrap().bit_perfect, "Off");
         }
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// 2.34.1 (the user's FiiO BTR7, whose driver takes only 32-bit words): a 16-bit song on a
+    /// device without a 16-bit format reaches it as its own integers in the top 16 bits of
+    /// 32-bit words, the rest zero, and Playback info says so (the device's display shows 32-bit).
+    #[test]
+    fn a_16_bit_song_on_a_32_bit_device_is_padded_with_zeros() {
+        let dir = std::env::temp_dir().join(format!("rhr-padded-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = noise(&dir, "n16.flac", 0.5, 44_100, 16, 2);
+        let mut e = Engine::manual_device(TestDevice { formats: vec![Format::I32, Format::F32], ..Default::default() });
+        e.set_bit_perfect(true);
+        e.play(&path, 0.0, song_of_file(&path));
+        let info = e.info().unwrap();
+        assert_eq!((info.rate, info.sample_format, info.song_bits), (44_100, Format::I32, 16));
+        assert_eq!(info.format, "16-bit integer in 32-bit");
+        let (got, _) = pull_ints_until_end(&mut e, 999);
+        let want: Vec<i32> = ffmpeg_ints(&path, 16).into_iter().map(|x| x << 16).collect();
+        assert_eq!(&got[..want.len()], &want[..], "the 16-bit samples, padded with zeros");
+        e.play(&path, 0.0, song_of_file(&path));
+        let _ = e.pull(500);
+        let info = e.info().unwrap();
+        assert_eq!(info.bit_perfect, "Yes: 16-bit, 44.1 kHz, Test output");
+        realhires::i18n::set_thread_language("English");
+        let note = crate::audioinfo::padded_note(&info).expect("the note on the Output row");
+        assert!(note.contains("16-bit samples only in 32-bit words"), "{note}");
+        // a device with 16-bit: no padding, no note
+        let mut e = Engine::manual_device(TestDevice { formats: vec![Format::I16, Format::I32], ..Default::default() });
+        e.set_bit_perfect(true);
+        e.play(&path, 0.0, song_of_file(&path));
+        let _ = e.pull(500);
+        let info = e.info().unwrap();
+        assert_eq!((info.sample_format, info.song_bits), (Format::I16, 16));
+        assert_eq!(crate::audioinfo::padded_note(&info), None);
         let _ = std::fs::remove_dir_all(&dir);
     }
 
