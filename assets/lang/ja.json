@@ -2803,6 +2803,8 @@
   "{n} songs have lyrics, so they were not marked; their lyrics stay as they are.": "{n}曲には歌詞があるため、印を付けませんでした。歌詞はそのまま残ります。",
   "1 song could not be marked:": "1曲には印を付けられませんでした：",
   "{n} songs could not be marked; the first:": "{n}曲には印を付けられませんでした。最初の曲：",
+  "{preset}: {parts}": "{preset}：{parts}",
+  "The device takes {bits}-bit samples only in {size}-bit words, so they reach it unchanged with the extra bits set to zero, and its own display may show {size}-bit.": "このデバイスは{bits}ビットのサンプルを{size}ビットのワードでしか受け取らないため、サンプルは余ったビットを0にして変更なしで届きます。デバイス自体の表示は{size}ビットになることがあります。",
   "{n} songs chosen": "{n}曲を選択中",
   "Chosen songs": "選択した曲",
   "Check their quality": "品質をチェック",

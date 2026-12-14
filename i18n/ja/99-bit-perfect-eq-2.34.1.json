@@ -1,0 +1,6 @@
+{
+ "strings": {
+  "{preset}: {parts}": "{preset}：{parts}",
+  "The device takes {bits}-bit samples only in {size}-bit words, so they reach it unchanged with the extra bits set to zero, and its own display may show {size}-bit.": "このデバイスは{bits}ビットのサンプルを{size}ビットのワードでしか受け取らないため、サンプルは余ったビットを0にして変更なしで届きます。デバイス自体の表示は{size}ビットになることがあります。"
+ }
+}

@@ -122,29 +122,46 @@ unsafe fn find_device(name: &str) -> windows::core::Result<(IMMDevice, String)> 
     Ok((device, label))
 }
 
+/// The format tag of a plain PCM WAVEFORMATEX (mmreg.h).
+const WAVE_FORMAT_PCM: u16 = 1;
+
+/// One way of asking for a format: (container bits, valid bits, float, extensible).
+type Variant = (u16, u16, bool, bool);
+
 /// The exclusive-mode formats tried for each engine format: (container bits,
-/// valid bits, float).  An I32 stream may be a 32-bit word with 24 valid bits,
-/// which takes the engine's 32-bit integers as they are (left-justified).
-fn variants(format: Format) -> &'static [(u16, u16, bool)] {
-    match format {
-        Format::I16 => &[(16, 16, false)],
-        Format::I24 => &[(24, 24, false)],
-        Format::I32 => &[(32, 32, false), (32, 24, false)],
-        Format::F32 => &[(32, 32, true)],
+/// valid bits, float, extensible).  An I32 stream may be a 32-bit word with 24 valid bits,
+/// which takes the engine's 32-bit integers as they are (left-justified).  2.34.1: 16- and
+/// 24-bit stereo are also asked for as a plain WAVEFORMATEX (WAVE_FORMAT_PCM), which some
+/// drivers take when they refuse the same format as WAVEFORMATEXTENSIBLE, so a 16-bit song
+/// is not padded into 32-bit words when the device takes 16 bits.
+fn variants(format: Format, channels: u16) -> &'static [Variant] {
+    let plain = channels <= 2;
+    match (format, plain) {
+        (Format::I16, true) => &[(16, 16, false, true), (16, 16, false, false)],
+        (Format::I16, false) => &[(16, 16, false, true)],
+        (Format::I24, true) => &[(24, 24, false, true), (24, 24, false, false)],
+        (Format::I24, false) => &[(24, 24, false, true)],
+        (Format::I32, _) => &[(32, 32, false, true), (32, 24, false, true)],
+        (Format::F32, _) => &[(32, 32, true, true)],
     }
 }
 
-fn wave_format(rate: u32, channels: u16, (bits, valid, float): (u16, u16, bool)) -> WAVEFORMATEXTENSIBLE {
+fn wave_format(rate: u32, channels: u16, (bits, valid, float, ext): Variant) -> WAVEFORMATEXTENSIBLE {
     let block = channels * bits / 8;
     WAVEFORMATEXTENSIBLE {
         Format: WAVEFORMATEX {
-            wFormatTag: WAVE_FORMAT_EXTENSIBLE as u16,
+            wFormatTag: if ext { WAVE_FORMAT_EXTENSIBLE as u16 } else { WAVE_FORMAT_PCM },
             nChannels: channels,
             nSamplesPerSec: rate,
             nAvgBytesPerSec: rate * block as u32,
             nBlockAlign: block,
             wBitsPerSample: bits,
-            cbSize: (std::mem::size_of::<WAVEFORMATEXTENSIBLE>() - std::mem::size_of::<WAVEFORMATEX>()) as u16,
+            // a plain WAVEFORMATEX has no extension (only its first 18 bytes are read)
+            cbSize: if ext {
+                (std::mem::size_of::<WAVEFORMATEXTENSIBLE>() - std::mem::size_of::<WAVEFORMATEX>()) as u16
+            } else {
+                0
+            },
         },
         Samples: WAVEFORMATEXTENSIBLE_0 { wValidBitsPerSample: valid },
         // front left and right for stereo; other counts go to the outputs in order
@@ -169,7 +186,7 @@ pub fn probe(name: &str) -> Result<(String, Vec<Mode>), WasapiError> {
             let mut modes = vec![];
             for format in Format::ALL {
                 for &rate in bitperfect::STANDARD_RATES.iter() {
-                    for &v in variants(format) {
+                    for &v in variants(format, 2) {
                         let hr = supported(&client, &wave_format(rate, 2, v));
                         if hr == AUDCLNT_E_DEVICE_IN_USE {
                             return Err(WasapiError { busy: true, device: label, message: String::new() });
@@ -218,7 +235,7 @@ struct Stream {
     render: IAudioRenderClient,
     event: HANDLE,
     frames: u32,
-    variant: (u16, u16, bool),
+    variant: Variant,
 }
 
 /// Initialize an event-driven exclusive stream (with the period aligned to the
@@ -226,7 +243,7 @@ struct Stream {
 unsafe fn start_stream(device: &IMMDevice, label: &str, rate: u32, format: Format, channels: u16) -> Result<Stream, WasapiError> {
     let err = |e: &windows::core::Error| WasapiError::from_win(e, label);
     let mut last: Option<windows::core::Error> = None;
-    for &v in variants(format) {
+    for &v in variants(format, channels) {
         let wf = wave_format(rate, channels, v);
         let mut client: IAudioClient = device.Activate(CLSCTX_ALL, None).map_err(|e| err(&e))?;
         let mut period = 0i64;
@@ -282,7 +299,7 @@ unsafe fn write_floats(dst: *mut u8, samples: &[f32]) {
 /// Write `samples` (interleaved integers of `format`, from `render_ints()`) into the
 /// device's buffer: 16-bit, 24-bit in 3 bytes, or 32-bit words (whose 24 valid bits are
 /// the top ones, as the engine's 32-bit integers are left-justified).
-unsafe fn write_ints(dst: *mut u8, samples: &[i32], format: Format, variant: (u16, u16, bool)) {
+unsafe fn write_ints(dst: *mut u8, samples: &[i32], format: Format, variant: Variant) {
     let bytes = variant.0 as usize / 8;
     let out = std::slice::from_raw_parts_mut(dst, samples.len() * bytes);
     for (o, x) in out.chunks_exact_mut(bytes).zip(samples) {

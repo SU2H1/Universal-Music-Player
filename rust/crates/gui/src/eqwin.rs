@@ -79,15 +79,34 @@ fn preset_shown(name: &str) -> &str {
     }
 }
 
-/// "Off", "Graphic: Rock", "Parametric: 3 bands", with the pre-amp.
+/// The preset the Equalizer window's Preset menu shows: the user's preset the equalizer is
+/// (`matching_eq_preset()`), else its built-in preset (translated) or Custom.  Playback info's
+/// Equalizer row shows the same (2.34.1: it named the preset by the graphic gains alone, so
+/// it said "Custom" while the window said "Flat", or "Graphic: Custom" under a user's preset).
+pub fn preset_label(s: &PlayerState) -> String {
+    let mine = s.matching_eq_preset();
+    if !mine.is_empty() {
+        mine
+    } else {
+        preset_shown(&s.eq.preset).to_string()
+    }
+}
+
+/// "Off", "Graphic: Rock", "Parametric: 3 bands", with the pre-amp; a user's preset leads
+/// with its name ("My preset: Graphic + Parametric: 3 bands"), as the Equalizer window shows it.
 pub fn eq_summary(s: &PlayerState) -> String {
     let e = &s.eq;
     if !e.enabled {
         return tr!("Off").into();
     }
+    let mine = s.matching_eq_preset();
     let mut parts = vec![];
     if e.graphic_enabled {
-        parts.push(tr!("Graphic: {preset}", preset = preset_shown(&e.preset)));
+        if mine.is_empty() {
+            parts.push(tr!("Graphic: {preset}", preset = preset_shown(&e.preset)));
+        } else {
+            parts.push(tr!("Graphic").to_string());
+        }
     }
     if e.parametric_enabled {
         let n = e.bands.iter().filter(|b| b.on).count();
@@ -101,7 +120,11 @@ pub fn eq_summary(s: &PlayerState) -> String {
     if pre.abs() >= 0.05 {
         text += &tr!(" (pre-amp {db})", db = db(pre));
     }
-    text
+    if mine.is_empty() {
+        text
+    } else {
+        tr!("{preset}: {parts}", preset = mine, parts = text)
+    }
 }
 
 /// 2.6 (1e): a song's own equalizer as shown: Off, a built-in preset (translated) or the
@@ -398,6 +421,7 @@ pub fn eq_window(p: &mut Player, ctx: &egui::Context, pal: &Palette) {
     let mut state = p.state.eq.clone();
     let mut tab = p.eq_tab;
     let mine = p.state.matching_eq_preset();
+    let label = preset_label(&p.state);
     let presets: Vec<(String, eq::EqState)> = p.state.eq_presets.iter().map(|x| (x.name.clone(), x.eq.clone())).collect();
     let notes = p.eq_notes.clone();
     let bit_perfect = p.scanner.cfg.bit_perfect;
@@ -429,8 +453,7 @@ pub fn eq_window(p: &mut Player, ctx: &egui::Context, pal: &Palette) {
             // row wraps to a second line when it is wider than the window
             ui.horizontal_wrapped(|ui| {
                 ui.label(tr!("Preset"));
-                let shown = if !mine.is_empty() { mine.clone() } else { preset_shown(&state.preset).to_string() };
-                egui::ComboBox::from_id_salt("eq-all-presets").selected_text(shown).width(170.0).height(440.0).show_ui(ui, |ui| {
+                egui::ComboBox::from_id_salt("eq-all-presets").selected_text(label.clone()).width(170.0).height(440.0).show_ui(ui, |ui| {
                     ui.label(RichText::new(tr!("Built-in")).small().color(pal.secondary));
                     for (name, _) in PRESETS.iter() {
                         if ui.selectable_label(mine.is_empty() && state.preset == *name, i18n::tr(name)).clicked() {

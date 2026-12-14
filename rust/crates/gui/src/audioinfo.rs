@@ -27,6 +27,7 @@ use std::sync::mpsc::{self, Receiver};
 use std::sync::{Arc, Mutex};
 
 use egui::RichText;
+use realhires::bitperfect::Format;
 use realhires::i18n::{self, tr_text};
 use realhires::playerstate::PlayerState;
 use realhires::replaygain::{self, LoudnessStore, Measured};
@@ -162,6 +163,20 @@ fn with_note(value: &str, note: &str) -> String {
     }
 }
 
+/// 2.34.1: with bit-perfect playback, when the device takes the song's integers only in wider
+/// words (a 16-bit song in 32-bit words, as the FiiO BTR7's driver does): they reach it
+/// unchanged, padded with zeros, and the device's own display shows the wider words.
+pub fn padded_note(o: &OutputInfo) -> Option<String> {
+    let size = o.sample_format.container_bits();
+    (o.song_bits > 0 && o.sample_format != Format::F32 && size > o.song_bits && o.bit_perfect.starts_with("Yes")).then(|| {
+        tr!(
+            "The device takes {bits}-bit samples only in {size}-bit words, so they reach it unchanged with the extra bits set to zero, and its own display may show {size}-bit.",
+            bits = o.song_bits,
+            size = size
+        )
+    })
+}
+
 /// The rows of Playback info's Output section (label, text).  Most of them are also
 /// controls; the text is what Copy copies and what the control's note says.
 pub fn output_rows(out: Option<&OutputInfo>, state: &PlayerState, cfg: &Settings) -> Vec<(&'static str, String)> {
@@ -179,12 +194,18 @@ pub fn output_rows(out: Option<&OutputInfo>, state: &PlayerState, cfg: &Settings
         (
             tr!("Output"),
             match out {
-                Some(o) => tr!(
-                    "{rate}, {format}, {channels}",
-                    rate = crate::eqwin::khz(o.rate as i64),
-                    format = tr_text(&o.format),
-                    channels = crate::eqwin::channels_lower(o.channels as i64)
-                ),
+                Some(o) => {
+                    let line = tr!(
+                        "{rate}, {format}, {channels}",
+                        rate = crate::eqwin::khz(o.rate as i64),
+                        format = tr_text(&o.format),
+                        channels = crate::eqwin::channels_lower(o.channels as i64)
+                    );
+                    match padded_note(o) {
+                        Some(note) => tr!("{value}. {note}", value = line, note = note),
+                        None => line,
+                    }
+                }
                 None => "—".into(),
             },
         ),
@@ -317,7 +338,8 @@ pub fn eq_choices(state: &PlayerState) -> Vec<(String, String)> {
     out
 }
 
-/// Which entry of `eq_choices()` the equalizer is now.
+/// Which entry of `eq_choices()` the equalizer is now: the preset the Equalizer window's
+/// Preset menu shows (`eqwin::preset_label()`), so both say the same (2.34.1).
 pub fn eq_choice(state: &PlayerState) -> String {
     let e = &state.eq;
     if !e.enabled {
@@ -327,10 +349,8 @@ pub fn eq_choice(state: &PlayerState) -> String {
     if !mine.is_empty() {
         return format!("mine:{mine}");
     }
-    let name = eq::preset_name(&e.gains);
-    let own_bands = e.parametric_enabled && e.bands.iter().any(|b| b.on);
-    if eq::PRESETS.iter().any(|(n, _)| *n == name) && e.graphic_enabled && !own_bands {
-        format!("builtin:{name}")
+    if e.preset != eq::CUSTOM && eq::PRESETS.iter().any(|(n, _)| *n == e.preset) {
+        format!("builtin:{}", e.preset)
     } else {
         "custom".into()
     }
@@ -843,6 +863,40 @@ mod tests {
         assert_eq!(dither_control(None, &sixteen), (true, ""));
         sixteen.bit_perfect = true;
         assert_eq!(dither_control(Some(&float), &sixteen), (true, ""));
+    }
+
+    /// 2.34.1 (the user: "playback info's equaliser and equaliser displaying different
+    /// things"): the Equalizer row's menu and text name the preset the Equalizer window's
+    /// Preset menu shows, also with parametric bands on and for the user's own presets.
+    #[test]
+    fn the_equalizer_row_names_the_preset_the_window_shows() {
+        i18n::set_thread_language("English");
+        let mut state = PlayerState::default();
+        state.eq.enabled = true;
+        state.eq.graphic_enabled = true;
+        state.eq.apply_preset("Flat");
+        state.eq.parametric_enabled = true;
+        state.eq.bands = vec![eq::Band { gain: 3.0, ..Default::default() }];
+        // the window says Flat; the row said Custom (its bands made it one)
+        assert_eq!(crate::eqwin::preset_label(&state), "Flat");
+        assert_eq!(eq_choice(&state), "builtin:Flat");
+        assert!(crate::eqwin::eq_summary(&state).starts_with("Graphic: Flat + Parametric: 1 band"), "{}", crate::eqwin::eq_summary(&state));
+        // a user's preset: its name in the window, the menu and the text (not "Graphic: Custom")
+        state.eq.gains[3] = 2.0;
+        state.eq.preset = eq::preset_name(&state.eq.gains);
+        state.eq_presets.push(playerstate::EqPreset { name: "BTR7 tuning".into(), eq: state.eq.clone() });
+        assert_eq!(crate::eqwin::preset_label(&state), "BTR7 tuning");
+        assert_eq!(eq_choice(&state), "mine:BTR7 tuning");
+        let text = crate::eqwin::eq_summary(&state);
+        assert!(text.starts_with("BTR7 tuning: Graphic + Parametric: 1 band"), "{text}");
+        let shown = eq_choices(&state).into_iter().find(|(v, _)| *v == eq_choice(&state)).unwrap().1;
+        assert_eq!(shown, "BTR7 tuning");
+        // changed by hand: Custom in both
+        state.eq.gains[5] = 1.0;
+        state.eq.preset = eq::preset_name(&state.eq.gains);
+        assert_eq!((crate::eqwin::preset_label(&state), eq_choice(&state)), ("Custom".to_string(), "custom".to_string()));
+        state.eq.enabled = false;
+        assert_eq!((crate::eqwin::eq_summary(&state), eq_choice(&state)), ("Off".to_string(), "off".to_string()));
     }
 
     #[test]
