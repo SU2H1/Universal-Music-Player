@@ -103,6 +103,8 @@ pub(crate) struct WebInfo {
     pub menu_rect: Option<Rect>,
     /// the requests sent (tests)
     pub answers: usize,
+    /// the artist whose photo is being chosen in the app's own file window (Android)
+    pub photo_for: Option<String>,
 }
 
 impl WebInfo {
@@ -431,9 +433,16 @@ impl Player {
         self.webinfo.chosen.remove(&wi::chosen_path(&dir, name));
     }
 
-    /// Choose Photo…: a JPEG or PNG for the artist `name`.
+    /// Choose Photo…: a JPEG or PNG for the artist `name`.  Android has no file dialog: the
+    /// app's own window lists the pictures there (issue #13 item 9, `folderbrowse.rs`).
     fn choose_artist_photo(&mut self, name: &str) {
-        let file = rfd::FileDialog::new()
+        if crate::folderbrowse::in_app() {
+            self.webinfo.photo_for = Some(name.to_string());
+            let title = tr!("Choose a photo of {artist}", artist = realhires::i18n::tr_name(name));
+            self.open_file_browser(crate::folderbrowse::Import::ArtistPhoto, &title, &["jpg", "jpeg", "png"]);
+            return;
+        }
+        let file = crate::filepick::FileDialog::new()
             .set_title(tr!("Choose a photo of {artist}", artist = realhires::i18n::tr_name(name)))
             .add_filter(tr!("JPEG or PNG images"), &["jpg", "jpeg", "png", "JPG", "JPEG", "PNG"])
             .pick_file();

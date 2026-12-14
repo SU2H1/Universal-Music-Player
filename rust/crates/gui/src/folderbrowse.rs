@@ -38,6 +38,8 @@ pub enum Import {
     Addon,
     Component,
     Chain,
+    /// an artist's photo (2.32's Choose Photo…, for `WebInfo::photo_for`)
+    ArtistPhoto,
 }
 
 /// A button's request for the window (`folder()`, `file()`), taken by `folder_browser_window()`.
@@ -229,6 +231,11 @@ impl Player {
             }
             Purpose::Import(Import::Chain) => {
                 self.import_chain_path(&dir);
+            }
+            Purpose::Import(Import::ArtistPhoto) => {
+                if let Some(name) = self.webinfo.photo_for.take() {
+                    self.set_artist_photo(&name, &dir);
+                }
             }
             Purpose::Import(Import::Addon) => {
                 self.confirm = Some(crate::player::ConfirmAction::InstallAddon(dir.to_string_lossy().into_owned()));
