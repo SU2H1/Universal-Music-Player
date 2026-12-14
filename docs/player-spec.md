@@ -3573,10 +3573,40 @@ in `artist-photos`, and shown also while the lookups are off. Genres, years and 
 
 Only the album's or artist's name is sent, to MusicBrainz (through the one-per-second gate the other lookups share),
 then only Wikidata ids, article titles and file names to Wikimedia, one request at a time, with the app's User-Agent and
-Retry-After honoured. A page is looked up when it is first shown; answers are kept in `library.sqlite` (photos in
+Retry-After honoured. A page is looked up when it is first shown (since 2.33 also in the background, see "2.33");
+answers are kept in `library.sqlite` (photos in
 `artist-photos`), so it works offline afterwards, and an album or artist with nothing found is asked again after 30
 days. In Japanese the Japanese article is used when there is one. The switch Settings → Library → "Artist and album
 information from the internet" is on by default (the user asked for the feature); off, nothing is sent, artist pages
 show the latest album's cover and neither page a description. Credits for Wikipedia, Wikidata and Wikimedia
 Commons are in the README's Acknowledgements only (the user's rule of 2026-12-10), and each description and photo shows
 where it comes from.
+
+## 2.33 (built on 2026-12-14)
+
+The user asked, about the 2.32 setting's "Only an album's or an artist's name is sent, one request at a time, when its
+page is first shown": "Can't do it in pararell when scanning library?". The answer: not in parallel (MusicBrainz allows
+about one request a second, and Wikimedia asks for one at a time), but in the background while and after the library
+is read, so that pages already have their photo and description; the user answered "Yes please".
+
+After each library update (the one at start, an update after files changed, Refresh, Update the library now), when the
+setting is on, every artist, album artist and album of the library is queued behind the pages' own lookups: the ones
+the store knows are passed over without a request, the others are looked up in turn, one request at a time, and kept,
+exactly as a page would (the same keys and album titles). A page opened meanwhile is looked up first. The run draws
+nothing and loads no photo; it shows as a row of the background jobs area, "Getting artist photos and album
+information: 12 of 340", with a thin bar and ×.
+
+### Settled while building
+
+Artists (and album artists) come before albums. A new library update starts the run again with the library as it is
+then; × stops it until the next update, and so does turning the setting off (also by another profile); turning it on,
+changing the app's language (other articles) or the MusicBrainz server starts it at once. Three failed lookups in a
+row (no internet, a service refusing) end the run; what failed is not kept, so the next update tries it again. Nothing
+is shown when everything is known already (after a restart, nothing is asked).
+
+The user also sent a 2.32.0 log with MusicBrainz answering "the server asked to slow down" again and again, said that
+artist information should download in the background, that the photo appeared only the second time the page was
+opened, that "the program should automatically limit the rate", and that the bottom left should show the lookup while
+it runs (the row above). So after a 503 or 429 every request of the app is spaced twice as far apart (up to 16 s;
+Wikimedia up to 10 s), every client waits for a Retry-After, and the spacing narrows by 5 % per answer; a page shown
+again while its lookup still waits goes next. Failures (also after slow-downs) are never kept as "nothing found".
