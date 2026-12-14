@@ -2,6 +2,8 @@
 
 Universal Music Player (formerly Real-Hi-Res) is a desktop music player that also checks your music. It plays your library in an Apple Music-like window with synced lyrics, a graphic and a parametric equalizer, ReplayGain, a chain of sound effects and VST plugins, For You mixes, Your Stats, tools for tags and covers, themes and layouts you can change, and English and Japanese (日本語). Its **Quality Check** page, the old Real-Hi-Res, decodes your files and tells you which ones are genuine: it finds **fake hi-res** (files that claim 24-bit/96 kHz or more but were made from a CD-quality or 48 kHz master, or a 16-bit master padded with zeros) and **fake lossless** ("fake FLAC": FLAC, ALAC, WAV or AIFF files made from an MP3 or AAC file), never trusting tags or headers, and it can fix fake files to their real resolution. It also downloads synced lyrics from [LRCLIB](https://lrclib.net) and has a command-line tool, `realhires`. A [preview for Android](#desktop-and-android-compared) is in the works.
 
+[![Buy Me a Coffee](https://img.shields.io/badge/Buy%20Me%20a%20Coffee-SU2H1-FFDD00?logo=buymeacoffee&logoColor=black)](https://buymeacoffee.com/SU2H1) If you enjoy the app, you can support its development there.
+
 ![Universal Music Player: Now Playing with the album cover on the left and synced lyrics on the right, the current line in bold](docs/player-nowplaying.png)
 
 ## Four looks
