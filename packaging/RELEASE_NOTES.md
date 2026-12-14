@@ -1,3 +1,5 @@
+**Desktop version.** This release is the desktop app for Windows, macOS and Linux. The Android app is separate and is not part of this release.
+
 ## What's new in 2.31.0
 
 **Arrow keys.** ← and → play the previous and next song, and ↑ and ↓ turn the volume up and down, on every page and in full screen (Quality Check keeps them for its list). Holding ← or → skips one song. They do nothing while you type in a text field or a menu is open, and with the pointer over the cover of Now Playing or full screen they turn the cover over instead.

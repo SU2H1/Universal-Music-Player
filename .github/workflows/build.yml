@@ -211,7 +211,7 @@ jobs:
         with:
           tag_name: ${{ needs.prepare.outputs.tag }}
           target_commitish: ${{ github.sha }}
-          name: Universal Music Player ${{ needs.prepare.outputs.tag }}
+          name: Universal Music Player ${{ needs.prepare.outputs.tag }} (Desktop)
           body_path: notes.md
           generate_release_notes: true
           make_latest: "true"
