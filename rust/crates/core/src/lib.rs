@@ -86,6 +86,7 @@ pub mod scrobble;
 // 2.8 (issue #13 item 13): likes, playlists and history travel with the library
 pub mod librarydata;
 pub mod verdict;
+pub mod webinfo;
 pub mod vsthost;
 
 /// The version of Real-Hi-Res this port corresponds to (also written into
