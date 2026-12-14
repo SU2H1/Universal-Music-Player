@@ -1632,7 +1632,8 @@ impl Player {
     }
 
     /// The library was read again (and another computer's analysis taken in): the Quality
-    /// Check of new songs, their moods, loudness and MusicBrainz look-ups, in the background.
+    /// Check of new songs, their moods, loudness, MusicBrainz look-ups and (2.33) the artists'
+    /// photos and the albums' and artists' descriptions, in the background.
     pub(crate) fn after_library_update(&mut self) {
         self.libdata.analyses_wait = false;
         if self.lib_rx.is_some() {
@@ -1651,6 +1652,7 @@ impl Player {
         self.analyse_moods(false); // 2.4: the new and changed songs' moods, in the background
         self.measure_loudness(false); // 2.5: while ReplayGain is on, songs without its tags
         self.lookup_library(false);
+        self.webinfo_background(); // 2.33: artist photos and album information, in the background
     }
 
     /// 2.28 (the user's ask: Rename Album… left the album menu, since Album Properties renames
@@ -3432,6 +3434,12 @@ impl Player {
         }
         if new.analyse_moods != old.analyse_moods {
             self.moods_setting_changed(new.analyse_moods); // 2.4
+        }
+        if new.online_info != old.online_info
+            || new.language != old.language
+            || new.musicbrainz_server != old.musicbrainz_server
+        {
+            self.webinfo_setting_changed(); // 2.33: the background run stops, or starts again
         }
         self.audio_settings_changed(&old, &new); // 2.5: ReplayGain, resampling, the output format, dither
         if new.artist_whole_names != old.artist_whole_names || new.genre_whole_names != old.genre_whole_names {

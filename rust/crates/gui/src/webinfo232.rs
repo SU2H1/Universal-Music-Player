@@ -13,9 +13,18 @@
 //!   Japanese article is asked for first;
 //! * a photo the user chooses comes first, also with the setting off, and Use the Automatic
 //!   Photo goes back.
+//!
+//! 2.33 (the user's ask of 2026-12-14, to look them up while the library is read):
+//!
+//! * after the library is read, every album and artist is looked up in the background, one
+//!   request at a time, with a row in the background jobs area, so that its page asks nothing
+//!   when it is opened; after a restart nothing is asked again;
+//! * nothing is looked up while the setting is off, and turning it on starts the run;
+//! * the row's × stops it; services that refuse end it after `MAX_FAILS` failures in a row.
 
 use std::io::{Read, Write};
 use std::process::Command;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -157,6 +166,10 @@ struct Fake {
     url: String,
     /// (path with its query, User-Agent)
     seen: Arc<Mutex<Vec<(String, String)>>>,
+    /// 2.33: each answer takes 150 ms (a background run can be watched and stopped)
+    slow: Arc<AtomicBool>,
+    /// 2.33: MusicBrainz refuses every request (HTTP 403)
+    refuse: Arc<AtomicBool>,
 }
 
 fn fake_services() -> Fake {
@@ -164,11 +177,14 @@ fn fake_services() -> Fake {
     let url = format!("http://{}", listener.local_addr().unwrap());
     let seen = Arc::new(Mutex::new(Vec::<(String, String)>::new()));
     let (seen2, base) = (seen.clone(), url.clone());
+    let (slow, refuse) = (Arc::new(AtomicBool::new(false)), Arc::new(AtomicBool::new(false)));
+    let (slow2, refuse2) = (slow.clone(), refuse.clone());
     let photo = picture(300, 400, [210, 30, 40]);
     std::thread::spawn(move || {
         for stream in listener.incoming() {
             let Ok(mut stream) = stream else { continue };
             let (seen, base, photo) = (seen2.clone(), base.clone(), photo.clone());
+            let (slow, refuse) = (slow2.load(Ordering::Relaxed), refuse2.load(Ordering::Relaxed));
             std::thread::spawn(move || {
                 let mut buf = [0u8; 16384];
                 let n = stream.read(&mut buf).unwrap_or(0);
@@ -186,7 +202,12 @@ fn fake_services() -> Fake {
                         r#"{{"release-groups":[{{"id":"{id}","score":100,"title":"{title}","primary-type":"Album","artist-credit":[{{"name":"{artist}","artist":{{"id":"{aid}","name":"{artist}"}}}}]}}]}}"#
                     )
                 };
-                let (status, ctype, body) = if path.starts_with("/ws/2/release-group?") {
+                if slow {
+                    std::thread::sleep(Duration::from_millis(150));
+                }
+                let (status, ctype, body) = if refuse && path.starts_with("/ws/2/") {
+                    (403, "application/json", br#"{"error":"refused"}"#.to_vec())
+                } else if path.starts_with("/ws/2/release-group?") {
                     if path.contains("Night+Drive") {
                         json(rg("rg1", "Night Drive", "The Example Band", "a1"))
                     } else if path.contains("Early+Days") {
@@ -244,7 +265,11 @@ fn fake_services() -> Fake {
                 };
                 let mut out = format!(
                     "HTTP/1.1 {status} {}\r\nContent-Type: {ctype}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
-                    if status == 200 { "OK" } else { "Not Found" },
+                    match status {
+                        200 => "OK",
+                        403 => "Forbidden",
+                        _ => "Not Found",
+                    },
                     body.len()
                 )
                 .into_bytes();
@@ -253,7 +278,7 @@ fn fake_services() -> Fake {
             });
         }
     });
-    Fake { url, seen }
+    Fake { url, seen, slow, refuse }
 }
 
 /// A player whose library holds `songs` (title, artist, album, year), each a short tone; a
@@ -511,6 +536,110 @@ fn album_descriptions_and_artist_photos_232() {
     let (texts, _) = settle(&ctx, &mut p, 2);
     assert!(has(&texts, "ジ・イグザンプル・バンドは"), "the artist's Japanese article: {texts:?}");
     i18n::set_thread_language("English");
+    drop(p);
+    let _ = std::fs::remove_dir_all(&tmp);
+}
+
+#[test]
+fn looked_up_in_the_background_233() {
+    use crate::jobs::JobKind;
+    let _env = crate::TEST_ENV.lock().unwrap_or_else(|e| e.into_inner());
+    i18n::set_thread_language("English");
+    let tmp = std::env::temp_dir().join(format!("rhr-webinfo233-{}", std::process::id()));
+    isolate(&tmp);
+    let fake = fake_services();
+    let _server = Server;
+    std::env::set_var(realhires::webinfo::SERVER_ENV, &fake.url);
+    let ctx = egui::Context::default();
+    let songs = [
+        ("Headlights", "The Example Band", "Night Drive", "2024"),
+        ("Overpass", "The Example Band", "Night Drive", "2024"),
+        ("First Light", "The Example Band", "Early Days", "2019"),
+        ("Reel", "Lone Fiddler", "Quiet Hours", "2010"),
+        ("Untold", "Lone Fiddler", "Unknown Shores", "2021"),
+    ];
+    let seen = |fake: &Fake| fake.seen.lock().unwrap().clone();
+    fake.slow.store(true, Ordering::Relaxed);
+    let mut p = player(&ctx, &tmp, &songs, "Night Drive");
+    let night = album_key(&p, "Night Drive");
+
+    // once the library is read: two artists and four albums, looked up one at a time behind
+    // a row of the background jobs area, without a page and without drawing anything
+    run_until(&ctx, &mut p, "the background run's row", |p| p.webinfo_progress().is_some_and(|(_, n)| n == 6));
+    let row = p.jobs().into_iter().find(|j| j.kind == JobKind::WebInfo).expect("the row");
+    assert!(row.text.starts_with("Getting artist photos and album information: ") && row.text.ends_with(" of 6"));
+    assert!(row.stop && row.fraction.is_some(), "{row:?}");
+    run_until(&ctx, &mut p, "the end of the run", |p| p.webinfo_progress().is_none());
+    assert!(p.jobs().iter().all(|j| j.kind != JobKind::WebInfo), "the row goes");
+    assert_eq!(p.webinfo.answers, 0, "no page asked");
+    assert!(p.webinfo.albums.is_empty() && p.webinfo.artists.is_empty(), "nothing drawn");
+    let after = seen(&fake);
+    assert_eq!(after.iter().filter(|(x, _)| x.starts_with("/enwiki/")).count(), 2, "{after:?}");
+    assert_eq!(after.iter().filter(|(x, _)| x == "/upload/band.png").count(), 1);
+    assert!(tmp.join("artist-photos").read_dir().unwrap().count() == 1, "the photo is kept");
+    for (path, agent) in &after {
+        assert!(agent.starts_with("UniversalMusicPlayer/"), "{agent}");
+        assert!(!path.contains(".flac"), "no paths: {path}");
+    }
+
+    // the pages are ready: nothing is asked when they are opened
+    fake.slow.store(false, Ordering::Relaxed);
+    p.go(Page::Album(night.clone()));
+    run_until(&ctx, &mut p, "the description", |p| p.webinfo.about_rect.is_some());
+    p.go(Page::Group("artists", "The Example Band".into()));
+    run_until(&ctx, &mut p, "the photo", |p| p.webinfo.artists.values().any(Option::is_some));
+    let (texts, _) = settle(&ctx, &mut p, 2);
+    assert!(has(&texts, "The Example Band is an English band"), "the artist's description");
+    assert_eq!(seen(&fake).len(), after.len(), "answered from the store");
+
+    // after a restart everything is known: no row, nothing asked
+    let cfg = p.scanner.cfg.clone();
+    drop(p);
+    let mut p = restart(&ctx, songs.len(), cfg.clone());
+    run_until(&ctx, &mut p, "the store's answers", |p| p.webinfo_idle());
+    assert!(p.webinfo_progress().is_none(), "no row");
+    assert_eq!(seen(&fake).len(), after.len(), "nothing asked again");
+    drop(p);
+
+    // turned off: nothing is looked up; turned on: the run starts
+    assert!(realhires::webinfo::InfoStore::open(None).unwrap().forget() > 0);
+    let mut off = cfg.clone();
+    off.online_info = false;
+    let mut p = restart(&ctx, songs.len(), off);
+    for _ in 0..20 {
+        run(&ctx, &mut p, vec![]);
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    assert!(p.webinfo_progress().is_none() && !p.webinfo_idle(), "no run");
+    assert_eq!(seen(&fake).len(), after.len(), "nothing asked while it is off");
+    fake.slow.store(true, Ordering::Relaxed);
+    p.settings_draft().online_info = true;
+    p.settings_changed();
+    run_until(&ctx, &mut p, "the setting", |p| p.scanner.cfg.online_info);
+    run_until(&ctx, &mut p, "the run", |p| p.webinfo_progress().is_some_and(|(_, n)| n == 6));
+
+    // its × stops it: what was found is kept, nothing more is asked
+    let (kind, _, x) = *p.job_hits.rows.first().expect("the row drawn");
+    assert_eq!(kind, JobKind::WebInfo);
+    click(&ctx, &mut p, x.expect("its ×").center());
+    assert!(p.webinfo_progress().is_none(), "stopped");
+    std::thread::sleep(Duration::from_millis(1500)); // the lookup that ran ends
+    let stopped = seen(&fake).len();
+    assert!(stopped < 2 * after.len(), "{stopped} requests");
+    for _ in 0..50 {
+        run(&ctx, &mut p, vec![]);
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    assert_eq!(seen(&fake).len(), stopped, "nothing asked after ×");
+
+    // services that refuse: the run ends after three failed lookups in a row
+    fake.slow.store(false, Ordering::Relaxed);
+    fake.refuse.store(true, Ordering::Relaxed);
+    p.webinfo_background(); // as after a library update
+    run_until(&ctx, &mut p, "the failed run", |p| p.webinfo_idle() && p.webinfo_progress().is_none());
+    let refused = seen(&fake)[stopped..].to_vec();
+    assert_eq!(refused.len(), crate::webinfo::MAX_FAILS, "{refused:?}");
+    assert!(refused.iter().all(|(x, _)| x.starts_with("/ws/2/")), "{refused:?}");
     drop(p);
     let _ = std::fs::remove_dir_all(&tmp);
 }

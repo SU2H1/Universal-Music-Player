@@ -1,7 +1,8 @@
 //! 2.6 (1s): what runs in the background, at the bottom left of the sidebar on every page.
 //!
 //! The most important job (the library update, then the lyrics window's download, the scan's
-//! lyrics, the MusicBrainz lookup, the mood analysis and the loudness measurement) is drawn as
+//! lyrics, the MusicBrainz lookup, the mood analysis, the loudness measurement and, since
+//! 2.33, the artist photos and album information looked up in the background) is drawn as
 //! a line of text over a thin progress bar, with × to stop it; when more run, "+2 more" opens
 //! a small panel above it that lists every job with its own bar and Cancel button.  A job
 //! that just ended says what it did for a few seconds (a note: no bar, no ×).
@@ -27,6 +28,8 @@ pub enum JobKind {
     MusicBrainz,
     Moods,
     Loudness,
+    /// 2.33: artist photos and album and artist descriptions, looked up in the background
+    WebInfo,
     /// 2.8 (item 15): "Version X is out", Update now's download, how the last update went
     Update,
     /// 2.8 (item 13): data from another computer in a library folder, Export/Import My Data
@@ -55,6 +58,11 @@ impl Job {
         self.fraction.is_none() && !self.stop
     }
 
+    /// Whether a click on its text opens where it can be followed (`Player::open_job()`).
+    fn opens(&self) -> bool {
+        !matches!(self.kind, JobKind::Library | JobKind::MusicBrainz | JobKind::Loudness | JobKind::WebInfo)
+    }
+
     fn stop_tip(&self) -> String {
         match self.kind {
             JobKind::Library => tr!("Stop updating the library (the songs read so far are kept; the rest are read at the next update)").into(),
@@ -63,6 +71,10 @@ impl Job {
             JobKind::MusicBrainz => tr!("Stop getting song information from MusicBrainz").into(),
             JobKind::Moods => tr!("Stop analysing moods (they carry on after the next library update)").into(),
             JobKind::Loudness => tr!("Stop measuring loudness (it carries on after the next library update)").into(),
+            JobKind::WebInfo => {
+                tr!("Stop getting artist photos and album information (it carries on after the next library update)")
+                    .into()
+            }
             JobKind::Update => tr!("Hide this until the next start (a download stops)").into(),
             JobKind::LibraryData => tr!("Hide this (Settings → Library shows the data from another computer again)").into(),
             JobKind::Scrobbling => tr!("Hide this (Settings → Scrobbling shows your services)").into(),
@@ -131,6 +143,18 @@ impl Player {
                 stop: !self.audio.stop.load(Ordering::Relaxed),
             });
         }
+        if let Some((i, n)) = self.webinfo_progress() {
+            jobs.push(Job {
+                kind: JobKind::WebInfo,
+                text: tr!(
+                    "Getting artist photos and album information: {i} of {n}",
+                    i = realhires::stats::thousands((i + 1).min(n) as i64),
+                    n = realhires::stats::thousands(n as i64)
+                ),
+                fraction: Some(i as f32 / n as f32),
+                stop: true,
+            });
+        }
         if let Some((text, fraction)) = self.updates.row() {
             jobs.push(Job { kind: JobKind::Update, text, fraction, stop: true });
         }
@@ -159,6 +183,7 @@ impl Player {
             JobKind::MusicBrainz => self.mb_stop.store(true, Ordering::Relaxed),
             JobKind::Moods => self.stop_moods(),
             JobKind::Loudness => self.stop_loudness(),
+            JobKind::WebInfo => self.webinfo_stop_background(),
             JobKind::Update => {
                 if self.updates.downloading() {
                     self.stop_update();
@@ -219,7 +244,7 @@ impl Player {
                     w.minimized = false;
                 }
             }
-            JobKind::Library | JobKind::MusicBrainz | JobKind::Loudness => {}
+            JobKind::Library | JobKind::MusicBrainz | JobKind::Loudness | JobKind::WebInfo => {}
         }
     }
 
@@ -287,7 +312,7 @@ impl Player {
         ui.horizontal(|ui| {
             ui.add_space(4.0);
             let text_w = if job.stop { w - 22.0 } else { w };
-            let opens = !matches!(job.kind, JobKind::Library | JobKind::MusicBrainz | JobKind::Loudness);
+            let opens = job.opens();
             let label = ui
                 .scope(|ui| {
                     ui.set_max_width(text_w);
@@ -317,7 +342,7 @@ impl Player {
         let mut hits = (Rect::NOTHING, None);
         ui.horizontal(|ui| {
             let cancel_w = if job.stop { 70.0 } else { 0.0 };
-            let opens = !matches!(job.kind, JobKind::Library | JobKind::MusicBrainz | JobKind::Loudness);
+            let opens = job.opens();
             let label = ui
                 .scope(|ui| {
                     ui.set_max_width(w - cancel_w);

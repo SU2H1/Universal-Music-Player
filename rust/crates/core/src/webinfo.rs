@@ -1018,7 +1018,6 @@ impl InfoStore {
         (!e.photo.is_empty()).then(|| self.dir.join(&e.photo))
     }
 
-    /// Forget everything (and delete the photos); the number of entries.
     /// Forget what was looked up (and delete its photos; the photos the user chose stay); the
     /// number of entries.
     pub fn forget(&self) -> usize {
