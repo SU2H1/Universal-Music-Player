@@ -1,14 +1,8 @@
 **Desktop version.** This release is the desktop app for Windows, macOS and Linux. The Android app is separate and is not part of this release.
 
-## What's new in 2.33.0
+## What's new in 2.33.1
 
-**Artist photos and album information, ready before you open a page.** After each library update (at start, after an update or a Refresh), the app now looks up the photos and descriptions of all your albums and artists in the background, so most album and artist pages already show them when you open them. It still sends only the album's or artist's name, one request at a time, and a page you open is looked up first. Each album and artist is looked up once; what is found is kept, so later starts ask nothing again.
-
-**Shown at the bottom of the sidebar.** While it runs, the bottom of the sidebar says "Getting artist photos and album information: 12 of 340" with a thin progress bar. Its **×** stops it until the next library update, and so does turning off **Settings → Library → Artist and album information from the internet**. Without the internet it stops by itself after a few failed lookups and tries again after the next update.
-
-**The app slows itself down.** When MusicBrainz says it is busy, the app now spaces all its requests further apart and only slowly speeds up again, so the "the server asked to slow down" warnings in the log stop repeating. Wikipedia and Wikimedia Commons are paced the same way. A page you open while its lookup is still waiting goes first again.
-
-**No package for Intel Macs any more.** Apple no longer makes Intel Macs, so from this version on the app is built for Macs with Apple silicon (M1 and later) only. The packages of earlier versions stay on their release pages.
+**Artist photos and album information arrive even while MusicBrainz is busy.** MusicBrainz is often so busy that it turns away about every second request from every program, however slowly they ask (checked from another computer and internet connection on 14 December 2026). 2.33.0 took these refusals for a sign that the app was asking too fast, so it spaced all its requests out to one every 16 seconds and gave up on an album or artist after four refusals: the log filled with "the server asked to slow down" and many photos and descriptions stayed missing. The app now recognises MusicBrainz's "busy" answer and asks again after a moment (up to eight times) without slowing down, and the log mentions a busy MusicBrainz at most once in ten minutes. When MusicBrainz really does say that the app asks too often, the app still slows down as in 2.33.0.
 
 ## Download
 
