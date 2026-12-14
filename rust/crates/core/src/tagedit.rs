@@ -145,10 +145,16 @@ pub fn check_changes(changes: &Changes) -> Result<Changes, TagError> {
 
 /// The comment a song holds ("" without one), as FFmpeg reads it (APK 1.1's tag sheet).
 pub fn read_comment(path: &str) -> String {
-    crate::tagformat::raw_tags(path)
-        .ok()
-        .and_then(|tags| tags.into_iter().find(|(k, _)| k.eq_ignore_ascii_case(COMMENT)).map(|(_, v)| v))
-        .unwrap_or_default()
+    let tags = crate::tagformat::raw_tags(path).unwrap_or_default();
+    let exact = tags.iter().find(|(k, _)| k.trim().eq_ignore_ascii_case(COMMENT));
+    exact.or_else(|| tags.iter().find(|(k, _)| is_comment_key(k))).map(|(_, v)| v.clone()).unwrap_or_default()
+}
+
+/// Whether a tag name from FFmpeg is the song's comment: "comment", or "comment-eng", which
+/// newer FFmpeg makes of an MP3's comment (a COMM frame) in any language but "und".
+pub fn is_comment_key(key: &str) -> bool {
+    let k = key.trim().to_ascii_lowercase();
+    k == COMMENT || k.strip_prefix("comment-").is_some_and(|l| l.len() == 3 && l.bytes().all(|b| b.is_ascii_alphabetic()))
 }
 
 /// Each field's value when every song has the same one, None where they differ.
@@ -1700,5 +1706,7 @@ mod comment_tests {
         let checked = check_changes(&vec![(COMMENT.to_string(), "  A   new\nline ".to_string())]).unwrap();
         assert_eq!(checked, vec![(COMMENT.to_string(), "A new line".to_string())]);
         assert_eq!(label(COMMENT), "Comment");
+        assert!(is_comment_key("comment") && is_comment_key("COMMENT") && is_comment_key("comment-eng") && is_comment_key(" Comment-jpn "));
+        assert!(!is_comment_key("comment-x") && !is_comment_key("comments") && !is_comment_key("iTunNORM") && !is_comment_key("comment-e1g"));
     }
 }

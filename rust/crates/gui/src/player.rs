@@ -5305,7 +5305,7 @@ pub fn read_comment(path: &str) -> String {
     for src in sources {
         if let Some(realhires::json::Value::Object(tags)) = src.get("tags") {
             for (k, v) in tags {
-                if casefold(k.trim()) == "comment" {
+                if realhires::tagedit::is_comment_key(k) {
                     if let Some(v) = v.as_str().map(str::trim).filter(|v| !v.is_empty()) {
                         return v.to_string();
                     }
