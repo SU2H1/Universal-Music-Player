@@ -1,14 +1,10 @@
 **Desktop version.** This release is the desktop app for Windows, macOS and Linux. The Android app is separate and is not part of this release.
 
-## What's new in 2.33.0
+## What's new in 2.35.0
 
-**Artist photos and album information, ready before you open a page.** After each library update (at start, after an update or a Refresh), the app now looks up the photos and descriptions of all your albums and artists in the background, so most album and artist pages already show them when you open them. It still sends only the album's or artist's name, one request at a time, and a page you open is looked up first. Each album and artist is looked up once; what is found is kept, so later starts ask nothing again.
+**Sort the Albums and Artists pages.** Next to **Select** at the top of the Albums page there is now a **Sort** button. It puts the album cards in order by **Title** (A to Z, as before), **Artist**, **Year**, **Number of Songs**, **Date Added** or **Times played**, and you can switch between **Ascending** and **Descending**. The Artists page has the same button, with **Name**, **Number of Songs**, **Number of Albums** and **Times played**. A newly chosen order starts the natural way round: names from A, the others newest or most first. Albums without a year stay at the end either way.
 
-**Shown at the bottom of the sidebar.** While it runs, the bottom of the sidebar says "Getting artist photos and album information: 12 of 340" with a thin progress bar. Its **×** stops it until the next library update, and so does turning off **Settings → Library → Artist and album information from the internet**. Without the internet it stops by itself after a few failed lookups and tries again after the next update.
-
-**The app slows itself down.** When MusicBrainz says it is busy, the app now spaces all its requests further apart and only slowly speeds up again, so the "the server asked to slow down" warnings in the log stop repeating. Wikipedia and Wikimedia Commons are paced the same way. A page you open while its lookup is still waiting goes first again.
-
-**No package for Intel Macs any more.** Apple no longer makes Intel Macs, so from this version on the app is built for Macs with Apple silicon (M1 and later) only. The packages of earlier versions stay on their release pages.
+**Remembered, with pins on top.** Each page keeps its order until you change it, also after closing the app. Albums and artists you pinned to the top stay first whatever the order. The button is there in every layout, including the Mainstream layout's Albums and Artists chips and the Skin Head layout's tabs.
 
 ## Download
 

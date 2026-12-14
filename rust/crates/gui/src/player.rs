@@ -1020,6 +1020,10 @@ pub struct Player {
     /// 2.10: each page's items in their order with the pinned first, by page id:
     /// ((library, pins, number of items), the order)
     pub pin_memo: HashMap<String, ((u64, u64, usize), Arc<Vec<usize>>)>,
+    /// 2.35: the Albums and Artists pages' cards in the order chosen (`cardorder235.rs`), by page
+    pub card_memo: HashMap<String, (crate::cardorder235::CardKey, Arc<Vec<usize>>)>,
+    /// 2.35: the play counts the card pages sort by: ((plays, profile), path -> plays)
+    pub card_plays: Option<((u64, String), Arc<HashMap<String, i64>>)>,
     /// renaming a genre, composer or year, or merging genres (one at a time)
     pub tag_job: Option<crate::editinfo::RenameJob>,
     seed: u64,
@@ -1375,6 +1379,8 @@ impl Player {
             likes_gen: 0,
             pins_gen: 0,
             pin_memo: HashMap::new(),
+            card_memo: HashMap::new(),
+            card_plays: None,
             tag_job: None,
             custom_themes: realhires::themes::load_custom(None),
             file_themes: vec![],

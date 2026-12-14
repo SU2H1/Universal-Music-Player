@@ -46,7 +46,7 @@ fn song(dir: &Path, n: usize, (title, artist, album, composer): (&str, &str, &st
     realhires::paths::abspath(&out)
 }
 
-fn isolate(tmp: &Path) {
+pub(crate) fn isolate(tmp: &Path) {
     let _ = std::fs::remove_dir_all(tmp);
     std::fs::create_dir_all(tmp).unwrap();
     std::env::set_var("REALHIRES_RESULTS", tmp.join("results.sqlite"));
@@ -62,15 +62,15 @@ fn isolate(tmp: &Path) {
     std::env::remove_var(realhires::genremap::ENV);
 }
 
-struct Drawn {
-    texts: Vec<(String, Rect)>,
+pub(crate) struct Drawn {
+    pub(crate) texts: Vec<(String, Rect)>,
     /// the round dark badges of the pin on a cover (radius 12), by centre
-    badges: Vec<Pos2>,
+    pub(crate) badges: Vec<Pos2>,
     /// the AccessKit nodes (label, rect)
-    nodes: Vec<(String, Rect)>,
+    pub(crate) nodes: Vec<(String, Rect)>,
 }
 
-fn run(ctx: &egui::Context, p: &mut Player, events: Vec<Event>) -> Drawn {
+pub(crate) fn run(ctx: &egui::Context, p: &mut Player, events: Vec<Event>) -> Drawn {
     fn walk(shape: &egui::Shape, out: &mut Drawn) {
         match shape {
             egui::Shape::Text(t) => out.texts.push((t.galley.text().to_string(), t.visual_bounding_rect())),
@@ -96,7 +96,7 @@ fn run(ctx: &egui::Context, p: &mut Player, events: Vec<Event>) -> Drawn {
     d
 }
 
-fn settle(ctx: &egui::Context, p: &mut Player) -> Drawn {
+pub(crate) fn settle(ctx: &egui::Context, p: &mut Player) -> Drawn {
     for _ in 0..4 {
         run(ctx, p, vec![]);
     }
@@ -107,14 +107,14 @@ fn button(pos: Pos2, pressed: bool, which: PointerButton) -> Event {
     Event::PointerButton { pos, button: which, pressed, modifiers: Default::default() }
 }
 
-fn click_with(ctx: &egui::Context, p: &mut Player, at: Pos2, which: PointerButton) {
+pub(crate) fn click_with(ctx: &egui::Context, p: &mut Player, at: Pos2, which: PointerButton) {
     run(ctx, p, vec![Event::PointerMoved(at)]);
     run(ctx, p, vec![button(at, true, which)]);
     run(ctx, p, vec![button(at, false, which)]);
 }
 
 /// Where `text` was last drawn.
-fn last(d: &Drawn, text: &str) -> Rect {
+pub(crate) fn last(d: &Drawn, text: &str) -> Rect {
     d.texts.iter().rev().find(|(s, _)| s == text).map(|(_, r)| *r).unwrap_or_else(|| {
         panic!("{text:?} is not shown: {:?}", d.texts.iter().map(|t| &t.0).collect::<Vec<_>>())
     })
@@ -137,7 +137,7 @@ fn from_menu(ctx: &egui::Context, p: &mut Player, text: &str, entry: &str) {
 }
 
 /// The texts among `names` in the order the page shows them (top to bottom, left to right).
-fn order(d: &Drawn, names: &[&str]) -> Vec<String> {
+pub(crate) fn order(d: &Drawn, names: &[&str]) -> Vec<String> {
     let mut found: Vec<(f32, f32, String)> = names
         .iter()
         .filter_map(|n| d.texts.iter().rev().find(|(s, _)| s == n).map(|(_, r)| ((r.top() / 20.0).round(), r.left(), n.to_string())))

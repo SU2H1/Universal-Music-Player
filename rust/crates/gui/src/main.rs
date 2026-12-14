@@ -62,6 +62,7 @@ mod musicvideo;
 mod pages;
 mod pagesearch;
 mod pins;
+mod cardorder235; // 2.35: the Sort button of the Albums and Artists pages
 mod plcover;
 #[cfg(test)]
 mod pins210;

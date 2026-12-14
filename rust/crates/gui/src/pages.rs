@@ -538,8 +538,8 @@ impl Player {
                 self.album_cards_page(ui, pal, tr!("Recently Added"), "recent", &all);
             }
             Page::Albums => {
-                // 2.10: the pinned albums first
-                let all = self.pinned_order("albums", "album", self.lib.albums.len(), |p, a| p.lib.albums[a].key.clone());
+                // 2.10: the pinned albums first; 2.35: in the order chosen
+                let all = self.albums_in_order();
                 self.album_cards_page(ui, pal, tr!("Albums"), "albums", &all);
             }
             Page::Album(key) => self.album_page(ui, pal, &key),

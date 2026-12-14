@@ -360,7 +360,7 @@ impl Player {
         self.library_chips(ui, pal);
         match self.rail.chip {
             "albums" => {
-                let all = self.pinned_order("albums", "album", self.lib.albums.len(), |p, a| p.lib.albums[a].key.clone());
+                let all = self.albums_in_order(); // 2.35: in the order chosen
                 self.album_cards_page(ui, pal, tr!("Albums"), "albums", &all);
             }
             "artists" => self.group_grid(ui, pal, "artists"),

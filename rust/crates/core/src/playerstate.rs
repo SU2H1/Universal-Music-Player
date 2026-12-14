@@ -271,6 +271,29 @@ pub struct PlayerState {
     /// (right-click on Watch Music Video), used instead of the YouTube search; "video_urls"
     /// in player.json, written only when there is one, kept for the computer (every profile)
     pub video_urls: std::collections::BTreeMap<String, String>,
+    /// 2.35 (the user's ask of 2026-12-14, "albums, artist order can be arranged like by amount
+    /// of songs, year, alphabet"): the order the Albums and Artists pages' cards are sorted in,
+    /// page ("albums", "artists") -> an order of `CARD_ORDERS` with ":desc" for descending
+    /// (`clean_card_order()`); "card_order" in player.json, written only once one was chosen
+    pub card_order: std::collections::BTreeMap<String, String>,
+}
+
+/// 2.35: the orders of the card pages that can be sorted, (page, its orders), the first of
+/// each its default (the order the page had before 2.35).
+pub const CARD_ORDERS: [(&str, &[&str]); 2] = [
+    ("albums", &["title", "artist", "year", "songs", "added", "plays"]),
+    ("artists", &["name", "songs", "albums", "plays"]),
+];
+
+/// 2.35: a page's card order as kept in "card_order": an order of the page's `CARD_ORDERS`,
+/// with ":desc" when it runs from the highest (Z, newest, most) down; None for anything else.
+pub fn clean_card_order(page: &str, order: &str) -> Option<String> {
+    let (_, orders) = CARD_ORDERS.iter().find(|(p, _)| *p == page)?;
+    let (key, desc) = match order.trim().strip_suffix(":desc") {
+        Some(k) => (k, true),
+        None => (order.trim(), false),
+    };
+    orders.contains(&key).then(|| if desc { format!("{key}:desc") } else { key.to_string() })
 }
 
 /// A song's own equalizer as kept in "song_eq" (2.6, 1e): "off", "builtin:<name>" of a
@@ -338,6 +361,7 @@ impl Default for PlayerState {
             cd_offsets: vec![],
             audiobooks: Default::default(),
             video_urls: Default::default(),
+            card_order: Default::default(),
         }
     }
 }
@@ -1076,6 +1100,10 @@ impl PlayerState {
             .put_if("video_urls", !self.video_urls.is_empty(), || {
                 Value::Object(self.video_urls.iter().map(|(k, v)| (k.clone(), Value::Str(v.clone()))).collect())
             })
+            // 2.35: only once an order was chosen
+            .put_if("card_order", !self.card_order.is_empty(), || {
+                Value::Object(self.card_order.iter().map(|(k, v)| (k.clone(), Value::Str(v.clone()))).collect())
+            })
             .put("dsp", self.dsp.to_json())
             .put("layout", self.layout.cleaned().to_json())
             .put("last_page", crate::layout::clean_last(Some(&Value::Str(self.last_page.clone()))))
@@ -1323,6 +1351,13 @@ impl PlayerState {
                     if !k.is_empty() {
                         st.video_urls.insert(k.clone(), url);
                     }
+                }
+            }
+        }
+        if let Some(Value::Object(orders)) = data.get("card_order") {
+            for (page, v) in orders {
+                if let Some(order) = v.as_str().and_then(|o| clean_card_order(page, o)) {
+                    st.card_order.insert(page.clone(), order);
                 }
             }
         }
@@ -1632,5 +1667,27 @@ mod tests {
         assert_eq!(st.video_urls.get("/m/b.flac").map(String::as_str), Some("https://youtu.be/abc"));
         assert!(st.forget_song("/m/b.flac"));
         assert!(st.video_urls.is_empty());
+    }
+
+    /// 2.35: the Albums and Artists pages' card orders are kept in player.json, only orders
+    /// of the page are taken, and nothing is written before one was chosen.
+    #[test]
+    fn card_orders_235() {
+        assert_eq!(clean_card_order("albums", "year:desc"), Some("year:desc".into()));
+        assert_eq!(clean_card_order("albums", " songs "), Some("songs".into()));
+        assert_eq!(clean_card_order("artists", "albums"), Some("albums".into()));
+        for (page, bad) in [("albums", "name"), ("artists", "year"), ("genres", "songs"), ("albums", "desc"), ("albums", "")] {
+            assert_eq!(clean_card_order(page, bad), None, "{page} {bad}");
+        }
+        let mut st = PlayerState::default();
+        assert!(!st.to_json().as_object().unwrap().iter().any(|(k, _)| k == "card_order"), "written only once chosen");
+        st.card_order.insert("albums".into(), "year:desc".into());
+        st.card_order.insert("artists".into(), "songs:desc".into());
+        let back = PlayerState::from_json(&st.to_json());
+        assert_eq!(back.card_order, st.card_order);
+        let data = crate::json::parse(r#"{"card_order": {"albums": "plays", "artists": "year", "genres": "songs"}}"#).unwrap();
+        let st = PlayerState::from_json(&data);
+        assert_eq!(st.card_order.len(), 1);
+        assert_eq!(st.card_order.get("albums").map(String::as_str), Some("plays"));
     }
 }

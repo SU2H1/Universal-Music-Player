@@ -447,6 +447,10 @@ impl Player {
                 } else if multi && n > 0 && pill_button(ui, pal, Some(crate::icons::Icon::Check), tr!("Select"), false, true).clicked() {
                     self.group_select_mode = true;
                 }
+                // 2.35: Sort beside Select on Albums and Artists (`cardorder235.rs`)
+                if n > 0 {
+                    self.card_sort_button(ui, pal, kind);
+                }
                 ui.min_rect().width()
             });
             ui.ctx().data_mut(|d| d.insert_temp(buttons_id, right.inner));
