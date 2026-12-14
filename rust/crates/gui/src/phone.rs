@@ -354,7 +354,11 @@ impl Player {
             } else if self.page == Page::Quality {
                 self.scanner.page(ui);
             } else {
-                self.phone_access_card(ui, pal);
+                // (not over an album's or an artist's cover: the page's colour covered the card,
+                // leaving an empty band above the cover, the user's report on 1.0 of 2026-12-14)
+                if !hero {
+                    self.phone_access_card(ui, pal);
+                }
                 let top = if root { 8 } else { 0 };
                 let margin = if hero { Margin::ZERO } else { Margin { left: 12, right: 12, top, bottom: 10 } };
                 Frame::new().inner_margin(margin).show(ui, |ui| {
@@ -456,7 +460,9 @@ impl Player {
 
     /// Back (the bar's button, Android's back gesture): closes More, else the page goes back.
     pub(crate) fn phone_back(&mut self) {
-        if self.info.is_some() {
+        if self.log_win.is_some() {
+            self.log_win = None; // the Log's page (APK 1.1)
+        } else if self.info.is_some() {
             self.info = None; // Playback info (its card, or all of it)
         } else if self.phone.main.create {
             self.phone.main.create = false;

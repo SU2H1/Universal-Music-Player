@@ -16,7 +16,11 @@
 //! * a desktop-sized window keeps the theme's own layout;
 //! * (APK 1.1) Properties… is the tag sheet over the song's cover (`the_tag_sheet_9`), and
 //!   Settings → Appearance → Layout chooses the tabs at the foot (`the_tab_chooser_9`), and the
-//!   Mainstream layout has its own tabs, pages and player (`the_mainstream_layout_9`).
+//!   Mainstream layout has its own tabs, pages and player (`the_mainstream_layout_9`);
+//! * (APK 1.1, the user's report of 2026-12-14) an album's page starts its cover at the screen's
+//!   top edge, under the status bar, with Back below the status bar, and the Log is a page over
+//!   the whole screen whose entries wrap to the phone's width, with Back, its filter, Copy and
+//!   Share Log… in view (`the_album_page_and_the_log_11`).
 
 use egui::{pos2, vec2, Event, Key, PointerButton, Pos2, Rect};
 use realhires::settings::Settings;
@@ -1279,5 +1283,120 @@ fn the_mainstream_layout_9() {
     if p.is_playing() {
         p.toggle_play();
     }
+    let _ = std::fs::remove_dir_all(&tmp);
+}
+
+/// The phone's frame with Android's status bar `top` points tall over its top (egui's safe area,
+/// as `GuiApp::raw_input_hook()` makes it from Android's content rect).
+fn run_safe(ctx: &egui::Context, p: &mut Player, top: f32) -> Texts {
+    let m = egui::epaint::MarginF32 { top, bottom: 0.0, left: 0.0, right: 0.0 };
+    let raw = egui::RawInput { screen_rect: Some(Rect::from_min_size(pos2(0.0, 0.0), vec2(W, H))), safe_area_insets: Some(egui::SafeAreaInsets(m)), ..Default::default() };
+    let out = ctx.run_ui(raw, |ui| p.ui(ui));
+    let mut v = vec![];
+    fn walk(shape: &egui::Shape, clip: Rect, out: &mut Texts) {
+        match shape {
+            egui::Shape::Text(t) => out.push((t.galley.text().to_string(), t.visual_bounding_rect().intersect(clip))),
+            egui::Shape::Vec(v) => v.iter().for_each(|s| walk(s, clip, out)),
+            _ => {}
+        }
+    }
+    out.shapes.iter().for_each(|s| walk(&s.shape, s.clip_rect, &mut v));
+    out.drop_without_applying_deltas();
+    v
+}
+
+/// APK 1.1, the user's report on 1.0 of 2026-12-14 ("Weird cut off fixed?", "Why is log this
+/// ugly thing"): an album's page reaches up under the status bar, so its cover starts at the
+/// screen's top edge (the page's Play is where it is without a status bar) while Back stays below
+/// the status bar; and the Log is a page over the whole screen ("Make it like full screen not pop
+/// up please") whose entries wrap to the phone's width, with the filter, Copy (which says
+/// "Copied") and Open Log Folder (Share Log… on Android) in view under its title, the note
+/// without the folder, and Back and the back gesture closing it.
+#[test]
+fn the_album_page_and_the_log_11() {
+    let _env = crate::TEST_ENV.lock().unwrap_or_else(|e| e.into_inner());
+    i18n::set_thread_language("English");
+    let tmp = std::env::temp_dir().join(format!("rhr-phone11-fixes-{}", std::process::id()));
+    isolate(&tmp);
+    let music = tmp.join("music");
+    song(&music, 0, "Alpha");
+    song(&music, 1, "Bravo");
+    let mut cfg = Settings::default();
+    cfg.library_folders = vec![music.to_string_lossy().into_owned()];
+    cfg.analyse_moods = false;
+    cfg.monthly_mix = false;
+    realhires::settings::save(&cfg, None).unwrap();
+    let ctx = egui::Context::default();
+    let mut p = Player::new(&ctx, cfg, vec![]);
+    run_until(&ctx, &mut p, "the library index", |p| p.lib.tracks.len() == 2 && !p.library_updating());
+    settle(&ctx, &mut p);
+    let key = p.lib.albums[0].key.clone();
+    p.go(Page::Album(key));
+
+    // ---- the album page: without a status bar, then under one 48 points tall
+    settle(&ctx, &mut p);
+    let play = p.phone.hit("hero_play").expect("Play");
+    let back = p.phone.hit("back").expect("Back");
+    for _ in 0..4 {
+        run_safe(&ctx, &mut p, 48.0);
+    }
+    let t = run_safe(&ctx, &mut p, 48.0);
+    assert!(shows(&t, "Album"), "{t:?}");
+    let play_under = p.phone.hit("hero_play").expect("Play");
+    assert!((play_under.top() - play.top()).abs() < 0.5, "the cover does not start at the screen's top under the status bar: Play at {play_under:?}, without the status bar at {play:?}");
+    let back_under = p.phone.hit("back").expect("Back");
+    assert!(back_under.top() >= 48.0 && (back_under.top() - back.top() - 48.0).abs() < 0.5, "Back is not below the status bar: {back_under:?}");
+    // (the other pages stay below it)
+    p.go(Page::Settings);
+    for _ in 0..4 {
+        run_safe(&ctx, &mut p, 48.0);
+    }
+    let t = run_safe(&ctx, &mut p, 48.0);
+    let under: Vec<&(String, Rect)> = t.iter().filter(|(s, r)| !s.trim().is_empty() && r.is_positive() && r.top() < 47.5).collect();
+    assert!(under.is_empty(), "Settings drawn under the status bar: {under:?}");
+    settle(&ctx, &mut p);
+
+    // ---- the Log: entries wrapped to the sheet, its buttons in view
+    realhires::applog::use_folder(None);
+    let long = "Could not reach musicbrainz.org: resolve dns name 'musicbrainz.org:443'; trying again in 4.0 s, and this sentence goes on well past the width of a phone's screen.";
+    realhires::applog::warning("webinfo", long);
+    realhires::applog::error("playback", "The audio output reported a hiccup (A buffer underrun or overrun occurred); the song played on.");
+    p.show_log();
+    let t = settle(&ctx, &mut p);
+    assert!(shows(&t, "Log"), "the page's title: {t:?}");
+    for at in [pos2(W / 2.0, H / 2.0), pos2(40.0, H - 20.0), pos2(W - 20.0, 10.0)] {
+        assert!(ctx.layer_id_at(at).is_some_and(|l| l.order == egui::Order::Middle), "the Log does not cover the screen at {at:?} (the page or the tabs are under the finger)");
+    }
+    assert!(too_wide(&t).is_empty() && too_left(&t).is_empty(), "the log runs past the phone's edges: {:?} {:?}", too_wide(&t), too_left(&t));
+    let entries = t.iter().find(|(s, _)| s.contains("musicbrainz.org:443")).expect("the entries");
+    assert!(entries.0.contains("  webinfo\nCould not reach musicbrainz.org") && entries.0.contains("  playback\nThe audio output"), "each entry a line of its time and source over its message: {:?}", entries.0);
+    assert!(entries.1.right() <= W, "{entries:?}");
+    let w = p.log_win.as_ref().unwrap();
+    let title = w.buttons.iter().find(|(n, _)| *n == "title").map(|(_, r)| *r).expect("the title");
+    let place = |k: &str| w.buttons.iter().find(|(n, _)| *n == k).map(|(_, r)| *r).unwrap_or_else(|| panic!("{k} not drawn"));
+    let (filter, copy, open) = (place("filter"), place("Copy"), place("Open Log Folder"));
+    for r in [filter, copy, open] {
+        assert!(r.top() > title.bottom() && r.right() <= W && r.bottom() < entries.1.top(), "a button of the log is not in view under its title: {r:?} (title {title:?})");
+    }
+    assert!(shows(&t, "Errors") && shows(&t, "Warnings") && shows(&t, "Everything") && shows(&t, "Copy") && shows(&t, "Open Log Folder"), "{t:?}");
+    assert!(t.iter().any(|(s, _)| s.ends_with("The log is kept for 14 days.")), "the note without the folder: {t:?}");
+    tap(&ctx, &mut p, copy.center());
+    let t = settle(&ctx, &mut p);
+    assert!(shows(&t, "Copied"), "{t:?}");
+    // Back closes it, and so does Android's back gesture, which leaves the page under it as it was
+    let back = p.log_win.as_ref().unwrap().buttons.iter().find(|(n, _)| *n == "back").map(|(_, r)| *r).expect("Back");
+    assert!(back.right() < W / 3.0 && back.bottom() < title.top() + 1.0, "Back above the title at the left: {back:?}");
+    tap(&ctx, &mut p, back.center());
+    assert!(p.log_win.is_none() && p.page == Page::Settings, "Back did not close the Log");
+    p.show_log();
+    settle(&ctx, &mut p);
+    for pressed in [true, false] {
+        run(&ctx, &mut p, vec![Event::Key { key: Key::BrowserBack, physical_key: None, pressed, repeat: false, modifiers: Default::default() }]);
+    }
+    settle(&ctx, &mut p);
+    assert!(p.log_win.is_none() && p.page == Page::Settings, "the back gesture did not close the Log alone");
+    realhires::applog::stop();
+    p.on_exit();
+    drop(p);
     let _ = std::fs::remove_dir_all(&tmp);
 }

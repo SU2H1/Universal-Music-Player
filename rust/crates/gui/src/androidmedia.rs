@@ -211,8 +211,16 @@ mod android {
             )?;
             Ok(())
         });
-        if let Err(e) = result {
-            let _ = realhires::applog::warning("android", &format!("The phone's media controls could not be told what plays: {e}"));
+        // (once until it works again: 1.0 wrote it at every change of what plays, hundreds of
+        // entries, because the call went to the Application instead of the activity)
+        static FAILING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+        match result {
+            Ok(()) => FAILING.store(false, std::sync::atomic::Ordering::Relaxed),
+            Err(e) => {
+                if !FAILING.swap(true, std::sync::atomic::Ordering::Relaxed) {
+                    let _ = realhires::applog::warning("android", &format!("The phone's media controls could not be told what plays: {e}"));
+                }
+            }
         }
     }
 

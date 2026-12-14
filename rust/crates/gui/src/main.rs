@@ -259,6 +259,9 @@ impl eframe::App for GuiApp {
         // a tick for a tap and a buzz for a hold, as Android's own buttons give them
         #[cfg(target_os = "android")]
         android::haptics(ui.ctx());
+        // what was copied goes on Android's clipboard (egui-winit has none there)
+        #[cfg(target_os = "android")]
+        android::clipboard(ui.ctx());
     }
 
     /// issue #13 item 9: on Android, the parts of the window under the status bar, the camera

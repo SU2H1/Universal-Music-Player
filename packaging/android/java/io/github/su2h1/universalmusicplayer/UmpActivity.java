@@ -1,8 +1,11 @@
 package io.github.su2h1.universalmusicplayer;
 
 import android.app.NativeActivity;
+import android.content.ClipData;
+import android.content.ClipboardManager;
 import android.content.Context;
 import android.content.Intent;
+import android.net.Uri;
 import android.os.Bundle;
 import android.text.InputType;
 import android.view.KeyEvent;
@@ -14,6 +17,8 @@ import android.view.inputmethod.BaseInputConnection;
 import android.view.inputmethod.EditorInfo;
 import android.view.inputmethod.InputConnection;
 import android.view.inputmethod.InputMethodManager;
+
+import java.util.ArrayList;
 
 /**
  * The Android version's activity (issue #13 item 9): Android's NativeActivity, which starts the
@@ -162,6 +167,65 @@ public class UmpActivity extends NativeActivity {
                 view.performHapticFeedback(kind == 1 ? HapticFeedbackConstants.LONG_PRESS : HapticFeedbackConstants.VIRTUAL_KEY);
             }
         });
+    }
+
+    /**
+     * Called by the app from its own thread: the text it copied (Copy in the log and in Playback
+     * info, Copy Diagnostic Information...) put on Android's clipboard, which egui cannot reach
+     * on Android (the user's report on 1.1 of 2026-12-14: "Copy button for log doesn't work").
+     */
+    public void copyText(final String text) {
+        runOnUiThread(new Runnable() {
+            @Override
+            public void run() {
+                ClipboardManager clipboard = (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
+                if (clipboard != null) {
+                    clipboard.setPrimaryClip(ClipData.newPlainText("Universal Music Player", text));
+                }
+            }
+        });
+    }
+
+    /**
+     * Called by the app from its own thread: Android's share sheet with the log's day files
+     * (names such as 2026-12-14.log, served by {@link LogProvider} to the app chosen there), to
+     * save them in Files, put them in Drive or send them. The log folder lies in the app's own
+     * storage, which no file manager opens (the user's report on 1.1 of 2026-12-14: "Open log
+     * folder" did nothing). "" once the sheet is open, else what went wrong.
+     */
+    public String shareLogs(String[] names) {
+        try {
+            ArrayList<Uri> uris = new ArrayList<Uri>();
+            for (String name : names) {
+                if (LogProvider.isLogName(name)) {
+                    uris.add(LogProvider.uri(name));
+                }
+            }
+            if (uris.isEmpty()) {
+                return "no log files";
+            }
+            Intent send;
+            if (uris.size() == 1) {
+                send = new Intent(Intent.ACTION_SEND);
+                send.putExtra(Intent.EXTRA_STREAM, uris.get(0));
+            } else {
+                send = new Intent(Intent.ACTION_SEND_MULTIPLE);
+                send.putParcelableArrayListExtra(Intent.EXTRA_STREAM, uris);
+            }
+            send.setType("text/plain");
+            send.putExtra(Intent.EXTRA_SUBJECT, "Universal Music Player log");
+            // (the app chosen may read these files, and only these, through the clip's grant)
+            ClipData clip = ClipData.newRawUri("", uris.get(0));
+            for (int i = 1; i < uris.size(); i++) {
+                clip.addItem(new ClipData.Item(uris.get(i)));
+            }
+            send.setClipData(clip);
+            send.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+            startActivity(Intent.createChooser(send, null));
+            return "";
+        } catch (RuntimeException e) {
+            return e.toString();
+        }
     }
 
     /** Called by the app from its own thread: show the keyboard for its text box, or hide it. */

@@ -88,6 +88,64 @@ pub fn haptics(ctx: &egui::Context) {
     }
 }
 
+/// What the app copied in this frame (`Context::copy_text()`: Copy in the log and in Playback
+/// info, Copy Diagnostic Information…) put on Android's clipboard (`UmpActivity.copyText()`):
+/// egui-winit has no clipboard on Android, so Copy did nothing there (the user's report of
+/// 2026-12-14, "Copy button for log doesn't work").
+pub fn clipboard(ctx: &egui::Context) {
+    let text = ctx.output(|o| {
+        o.commands.iter().rev().find_map(|c| match c {
+            egui::OutputCommand::CopyText(t) => Some(t.clone()),
+            _ => None,
+        })
+    });
+    let Some(text) = text else { return };
+    let result = with_activity(|env, activity| {
+        let text = jni::objects::JString::new(env, text.as_str())?;
+        env.call_method(activity, jni::jni_str!("copyText"), jni::jni_sig!("(Ljava/lang/String;)V"), &[jni::objects::JValue::Object(&text)])
+            .map(|_| ())
+    });
+    if let Err(e) = result {
+        realhires::applog::warning("android", &format!("Could not copy to the clipboard: {e}"));
+    }
+}
+
+/// Show Log's Share Log… (the phone's Open Log Folder): Android's share sheet with the log's day
+/// files (`UmpActivity.shareLogs()`, served by LogProvider.java from the app's own log folder,
+/// which no file manager can open: the user's report of 2026-12-14, "Open log folder doesn't
+/// work"). Returns what went wrong.
+pub fn share_logs(dir: &std::path::Path) -> Result<(), String> {
+    if dir != realhires::applog::folder() {
+        return Err(format!("only the log in {} can be shared", realhires::applog::folder().display()));
+    }
+    let names = realhires::applog::log_files(dir);
+    if names.is_empty() {
+        return Err("the log has no files yet".into());
+    }
+    let answer = with_activity(|env, activity| {
+        use jni::objects::{JObjectArray, JString};
+        let first = JString::new(env, names[0].as_str())?;
+        let array = JObjectArray::<JString>::new(env, names.len(), &first)?;
+        for (i, name) in names.iter().enumerate().skip(1) {
+            let name = JString::new(env, name.as_str())?;
+            array.set_element(env, i, &name)?;
+        }
+        let value = env
+            .call_method(activity, jni::jni_str!("shareLogs"), jni::jni_sig!("([Ljava/lang/String;)Ljava/lang/String;"), &[jni::objects::JValue::Object(&array)])?
+            .l()?;
+        let text = env.cast_local::<JString>(value)?;
+        if text.is_null() {
+            return Ok(String::new());
+        }
+        text.try_to_string(env)
+    })?;
+    if answer.is_empty() {
+        Ok(())
+    } else {
+        Err(answer)
+    }
+}
+
 /// egui lets a finger drag a scrolled list only once it has seen a touch screen, which it learns
 /// from the first touch, so that first swipe did nothing (the user's report of 2026-12-11). A
 /// phone has one from the start: the first frame tells egui so with a touch that is already over.

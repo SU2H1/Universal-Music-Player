@@ -347,7 +347,7 @@ The Android version was released as 1.0 on 2026-12-14 (see [Android](#android) u
 | Song information from MusicBrainz | Yes | Yes | |
 | Artist photos, artist and album descriptions (Wikipedia, Wikimedia Commons) | Yes | Not yet | Since 2.32.0 on the desktop; the phone's album and artist pages are being redesigned |
 | Watch Music Video, Music Video Address | Yes | No | Left out of the phone's menus |
-| Copy (path, lyrics, links) | Yes | Partial | Pastes inside the app only; other apps cannot see it |
+| Copy (path, lyrics, links, the log, Playback info) | Yes | Since 1.1 | On Android's clipboard, so other apps can paste it |
 | Show in Folder, Open with the default app | Yes | No | |
 | **Network and accounts** | | | |
 | Lyrics download (LRCLIB) | Yes | Yes | |
@@ -365,7 +365,7 @@ The Android version was released as 1.0 on 2026-12-14 (see [Android](#android) u
 | Android Auto | – | Since 1.1 | Recently Played, Playlists, Albums and Artists with their covers on the car's screen, and voice search; the app has to be open on the phone to play; an app installed from an `.apk` shows in Android Auto only after **Unknown sources** is turned on in Android Auto's developer settings; not tried in a car yet |
 | Japanese | Yes | Yes | Shown and typed with the phone's keyboard |
 | Settings, every tab | Yes | Yes | Tabs as rows, each setting's control under its name |
-| Log | Yes | Yes | |
+| Log | Yes | Yes | A page of its own whose lines wrap to the screen; **Share Log…** (instead of **Open Log Folder**) sends its files through Android's share sheet, to Files, Drive or an email (since 1.1) |
 | Command-line tool `realhires` | Yes | No | |
 | Storage access card | No | Yes | Android only |
 

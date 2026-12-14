@@ -67,6 +67,13 @@
             android:name=".ArtProvider"
             android:authorities="io.github.su2h1.universalmusicplayer.art"
             android:exported="true" />
+        <!-- the log's day files for Android's share sheet (Show Log's Share Log..., LogProvider.java),
+             read-only, only to the app chosen there (not exported: each share grants its files) -->
+        <provider
+            android:name=".LogProvider"
+            android:authorities="io.github.su2h1.universalmusicplayer.logs"
+            android:exported="false"
+            android:grantUriPermissions="true" />
         <meta-data
             android:name="com.google.android.gms.car.application"
             android:resource="@xml/automotive_app_desc" />

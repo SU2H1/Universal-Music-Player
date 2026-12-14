@@ -16,6 +16,10 @@
 - **Allow Access** opens Android's storage setting again instead of showing an error.
 - About and the other sheets fit the phone's screen instead of running off its right edge.
 - A turned jacket (hold the cover) shows its song list across the whole cover, without the front behind it.
+- Album and artist pages start their cover at the top edge of the screen, without the empty band above it, and the cover is no longer cut off as the page scrolls.
+- **Copy** (in the log, Playback info and Settings) puts the text on Android's clipboard, so other apps can paste it.
+- The log is a full-screen page whose lines wrap to the screen. **Share Log…** takes the place of **Open Log Folder** and sends the log's files through Android's share sheet, to Files, Drive or an email.
+- The lock screen's controls, the notification and the wake lock that keeps the music going with the screen off now start. 1.0 could not start them and filled the log with "mediaState" errors.
 
 ## Download and install
 
