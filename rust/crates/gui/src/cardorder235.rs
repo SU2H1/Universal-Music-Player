@@ -408,6 +408,14 @@ mod tests {
         // ---- each page's order is kept for the next start; Title A to Z is no choice
         drop(p);
         let mut p = Player::new(&ctx, cfg, vec![]);
+        // (its library read finished before the test ends: a read still running would write
+        // into the next test's library, whose paths are in the same process-wide variables)
+        let t0 = Instant::now();
+        while !(p.lib.tracks.len() == SONGS.len() && !p.library_updating()) {
+            assert!(t0.elapsed() < Duration::from_secs(90), "timed out waiting for the library again");
+            run(&ctx, &mut p, vec![]);
+            std::thread::sleep(Duration::from_millis(20));
+        }
         assert_eq!(p.card_order("albums"), ("plays", true));
         assert_eq!(p.card_order("artists"), ("plays", true));
         p.set_card_order("albums", "title", false);
