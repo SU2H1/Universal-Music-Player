@@ -645,6 +645,15 @@ impl Library {
             .unwrap_or((0, None))
     }
 
+    /// 2.35: how often each song was played by the profile in use (path -> plays; songs
+    /// never played are left out), for the Albums and Artists pages sorted by plays.
+    pub fn play_counts(&self) -> HashMap<String, i64> {
+        let q = format!("SELECT path, COUNT(*) FROM plays WHERE {} GROUP BY path", whose(1));
+        let Ok(mut st) = self.db.prepare(&q) else { return HashMap::new() };
+        let rows = st.query_map(params![crate::profiles::plays_profile()], |r| Ok((r.get::<_, String>(0)?, r.get::<_, i64>(1)?)));
+        rows.map(|it| it.filter_map(Result::ok).collect()).unwrap_or_default()
+    }
+
     /// The plays that started in [since, until), oldest first, each with its
     /// place (None for plays logged without one, as every play before 2.4).
     pub fn plays(&self, since: f64, until: Option<f64>) -> Vec<crate::stats::Play> {
@@ -2198,6 +2207,8 @@ mod tests {
         assert!(lib.add_play(&t, 1_700_000_500.0, 60.0));
         assert_eq!(lib.song_plays("/m/c.flac"), (2, Some(1_700_000_500.0)));
         assert_eq!(lib.song_plays("/m/b.flac"), (0, None));
+        // 2.35: the counts the card pages sort by
+        assert_eq!(lib.play_counts(), HashMap::from([("/m/c.flac".to_string(), 2)]));
         assert_eq!(lib.forget(&["/m/c.flac".to_string(), "/m/a2.flac".to_string()]), 3, "two tracks, one hidden row");
         assert_eq!(paths(lib.tracks()), ["/m/b.flac"]);
         assert_eq!(lib.hidden_paths(), ["/m/gone.flac"]);

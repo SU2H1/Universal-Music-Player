@@ -1,0 +1,9 @@
+{
+  "strings": {
+    "Number of Songs": "曲数",
+    "Number of Albums": "アルバム数",
+    "Date Added": "追加日",
+    "Ascending": "昇順",
+    "Choose the order of the cards (pinned ones stay on top)": "カードの並び順を選択（ピン留めした項目は先頭のまま）"
+  }
+}

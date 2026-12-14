@@ -1,10 +1,10 @@
 **Desktop version.** This release is the desktop app for Windows, macOS and Linux. The Android app is separate and is not part of this release.
 
-## What's new in 2.34.1
+## What's new in 2.35.0
 
-**Playback info's Equalizer row matches the Equalizer window.** The row now names the same preset as the window's Preset menu. Before, it called any equalizer with parametric bands "Custom" while the window named its preset, and one of your own presets read "Graphic: Custom".
+**Sort the Albums and Artists pages.** Next to **Select** at the top of the Albums page there is now a **Sort** button. It puts the album cards in order by **Title** (A to Z, as before), **Artist**, **Year**, **Number of Songs**, **Date Added** or **Times played**, and you can switch between **Ascending** and **Descending**. The Artists page has the same button, with **Name**, **Number of Songs**, **Number of Albums** and **Times played**. A newly chosen order starts the natural way round: names from A, the others newest or most first. Albums without a year stay at the end either way.
 
-**Bit-perfect playback explained on 32-bit-only devices.** Some DACs take samples only in 32-bit words. The FiiO BTR7 is one of them. A 16-bit song still reaches them bit-perfectly as its own 16-bit samples with the extra bits set to zero, and the DAC's own display shows 32-bit. Playback info's Output line now says so, and the Device tile of the signal path shows the format the device gets. On Windows the app also asks the device for plain 16- and 24-bit formats, which some drivers accept only that way.
+**Remembered, with pins on top.** Each page keeps its order until you change it, also after closing the app. Albums and artists you pinned to the top stay first whatever the order. The button is there in every layout, including the Mainstream layout's Albums and Artists chips and the Skin Head layout's tabs.
 
 ## Download
 
