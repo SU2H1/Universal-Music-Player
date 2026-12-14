@@ -2586,8 +2586,9 @@ impl Player {
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 ui.add_space(12.0);
                 // Lyrics only (2.3): the cover goes and the lyrics fill the page; on while they do
-                // (2.11: not in the full-screen player, whose lyrics always fill the middle)
-                if !full {
+                // (2.34: in the full-screen player too, when its middle holds the jacket and the
+                // lyrics side by side; a narrower one shows the lyrics alone anyway)
+                if !full || self.full_screen.as_ref().is_some_and(|f| f.side_room) {
                     let expand = icons::button(ui, Icon::Expand, 26.0, self.lyrics_wide, true, tr!("Lyrics only"));
                     self.np_hits.wide_button = Some(expand.rect);
                     if expand.clicked() {
@@ -2610,7 +2611,8 @@ impl Player {
         ui.add_space(4.0);
         let lrect = ui.available_rect_before_wrap();
         self.np_hits.lyrics_rect = Some(lrect);
-        let extra = if wide { LYRICS_WIDE_EXTRA } else { 0 };
+        // (the full-screen player's lyrics are a step larger beside the jacket too)
+        let extra = if wide || full { LYRICS_WIDE_EXTRA } else { 0 };
         let font = look::title((size + extra) as f32);
         let plain_font = look::title((playerstate::plain_lyrics_size(size) + extra) as f32);
         let halign = if wide { Align::Center } else { Align::Min };

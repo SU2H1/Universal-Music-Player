@@ -3616,3 +3616,11 @@ opened, that "the program should automatically limit the rate", and that the bot
 it runs (the row above). So after a 503 or 429 every request of the app is spaced twice as far apart (up to 16 s;
 Wikimedia up to 10 s), every client waits for a Retry-After, and the spacing narrows by 5 % per answer; a page shown
 again while its lookup still waits goes next. Failures (also after slow-downs) are never kept as "nothing found".
+
+2.33.1: the user's 2.33.0 log still showed "the server asked to slow down", now with requests 16 s apart, and photos
+were missing. A probe from a GitHub runner (another address, the same User-Agent) showed that musicbrainz.org itself
+was busy: its gateway turned away about every second request for everyone, whatever the spacing, with
+`X-RateLimit-Who: global` or `search-shed` and "The MusicBrainz web server is currently busy". Such a refusal no longer
+widens the app's spacing; the request is asked again after its Retry-After (1 s, then doubling up to 8 s), up to eight
+times, and the log says once in ten minutes that MusicBrainz is busy instead of a warning per refusal. A 503 or 429
+about this address still slows the app down as in 2.33.0.
