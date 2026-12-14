@@ -1,8 +1,10 @@
 **Desktop version.** This release is the desktop app for Windows, macOS and Linux. The Android app is separate and is not part of this release.
 
-## What's new in 2.33.1
+## What's new in 2.34.0
 
-**Artist photos and album information arrive even while MusicBrainz is busy.** MusicBrainz is often so busy that it turns away about every second request from every program, however slowly they ask (checked from another computer and internet connection on 14 December 2026). 2.33.0 took these refusals for a sign that the app was asking too fast, so it spaced all its requests out to one every 16 seconds and gave up on an album or artist after four refusals: the log filled with "the server asked to slow down" and many photos and descriptions stayed missing. The app now recognises MusicBrainz's "busy" answer and asks again after a moment (up to eight times) without slowing down, and the log mentions a busy MusicBrainz at most once in ten minutes. When MusicBrainz really does say that the app asks too often, the app still slows down as in 2.33.0.
+**The cover and the lyrics together in full screen.** In the full-screen player, the microphone button now keeps the cover and shows the synced lyrics beside it, with the line being sung level with the middle of the cover. The cover still turns over to the album's songs and still opens the Cover window when you click it, and when your layout puts Now Playing's cover on the right, the two sides swap.
+
+**Lyrics only is still there.** The button next to A− / A+ hides the cover so that the lyrics fill the middle, as before; press it again to bring the cover back. A window too narrow for both shows the lyrics alone.
 
 ## Download
 
