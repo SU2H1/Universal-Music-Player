@@ -1,0 +1,36 @@
+# Temporary (2.33.1 investigation): how musicbrainz.org answers the app's requests from a
+# clean address. Removed again before the fix is merged.
+name: MusicBrainz probe
+on:
+  push:
+    branches: [claude/project-thread-aen9du]
+    paths: ['.github/workflows/mb-probe.yml']
+permissions:
+  contents: read
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Requests with the app's User-Agent
+        run: |
+          UA="UniversalMusicPlayer/2.33.0 ( https://github.com/SU2H1/Universal-Music-Player )"
+          ask() { # label url ua
+            code=$(curl -s -o body.txt -D head.txt -w '%{http_code}' -H "User-Agent: $3" -H 'Accept: application/json' "$2")
+            echo "$(date +%T.%N | cut -c1-12) $1 -> $code"
+            grep -i -E '^(retry-after|x-ratelimit|server|via|x-cache|cf-)' head.txt | sed 's/^/    /'
+            if [ "$code" != 200 ]; then head -c 300 body.txt | sed 's/^/    body: /'; echo; fi
+          }
+          RG='https://musicbrainz.org/ws/2/release-group?query=releasegroup%3A%22Kind%20of%20Blue%22%20AND%20artist%3A%22Miles%20Davis%22&limit=5&fmt=json'
+          AR='https://musicbrainz.org/ws/2/artist/561d854a-6a28-4aa7-8c99-323e6ce46c2a?inc=url-rels&fmt=json'
+          SA='https://musicbrainz.org/ws/2/artist?query=artist%3A%22Miles%20Davis%22&limit=5&fmt=json'
+          echo "== app UA, 1.1 s apart"
+          for i in 1 2 3 4; do ask rg "$RG" "$UA"; sleep 1.1; ask artist "$AR" "$UA"; sleep 1.1; ask search "$SA" "$UA"; sleep 1.1; done
+          echo "== library default UA (ureq/2.12), 1.1 s apart"
+          for i in 1 2 3; do ask rg "$RG" "ureq/2.12"; sleep 1.1; done
+          echo "== no UA, 1.1 s apart"
+          for i in 1 2; do code=$(curl -s -o body.txt -w '%{http_code}' -A '' -H 'Accept: application/json' "$RG"); echo "no-ua -> $code"; head -c 200 body.txt; echo; sleep 1.1; done
+          sleep 5
+          echo "== app UA, burst of 8 without waiting (to see the refusal)"
+          for i in 1 2 3 4 5 6 7 8; do ask burst "$RG" "$UA"; done
+          echo "== app UA after the burst, 16 s apart"
+          for i in 1 2 3; do sleep 16; ask after "$RG" "$UA"; done
