@@ -9,9 +9,10 @@
 //!   (`Player::queue_page`, worked out when the queue is made: `queue_source()`);
 //! * bottom left: the song's title (a link to its album) and its artists (each a link);
 //! * bottom centre: Shuffle, Previous, Play/Pause, Next, Repeat and the position bar;
-//! * bottom right: Up Next (the queue at the right), the lyrics (a microphone: the lyrics
-//!   fill the middle, centred, and the cover and Up Next are hidden until it is pressed
-//!   again; greyed out for a song without lyrics), Playback info and the volume;
+//! * bottom right: Up Next (the queue at the right), the lyrics (a microphone: the jacket
+//!   and the lyrics side by side, 2.34, or with Lyrics only or a narrow window the lyrics
+//!   alone, centred; Up Next is hidden until it is pressed again; greyed out for a song
+//!   without lyrics), Playback info and the volume;
 //! * a click on the cover opens the Cover window (inspect or change it), over this view;
 //!   2.31 (item 33): the cover is Now Playing's jacket, which turns over to the album's
 //!   songs with a sideways drag or scroll, or ← / → while the pointer is over it.
@@ -41,7 +42,13 @@ pub struct FullScreen {
     pub hits: FsHits,
     /// 2.11: the jacket's gradient drawn last (top, bottom), in the Ethical layout
     pub backdrop: Option<(Color32, Color32)>,
+    /// 2.34: the middle was wide enough for the jacket and the lyrics side by side last time
+    /// (then the lyrics' Lyrics only button is shown, `Player::lyrics_wide`)
+    pub side_room: bool,
 }
+
+/// 2.34: the narrowest middle that holds the jacket and the lyrics side by side.
+pub const SIDE_BY_SIDE_MIN: f32 = 760.0;
 
 /// Where the full-screen player drew its parts last (tests click them).
 #[derive(Default, Clone, Debug)]
@@ -191,6 +198,42 @@ impl Player {
         self.go(page);
     }
 
+    /// The full-screen player's jacket in the square `r` of `block`; true when it left full
+    /// screen for another page.
+    #[allow(clippy::too_many_arguments)]
+    fn fs_cover(&mut self, ui: &mut Ui, pal: &Palette, r: Rect, block: Rect, path: &str, t: &realhires::musiclib::Track, hits: &mut FsHits) -> bool {
+        let key = t.song().album_key();
+        let album = self.lib.album_of(path).cloned();
+        let paths: Vec<String> = album.as_ref().map(|a| a.tracks.iter().map(|t| t.path.clone()).collect()).unwrap_or_else(|| vec![path.to_string()]);
+        let tex = self.covers.get_large(&key, &paths);
+        hits.cover = Some(r);
+        // 2.31 (issue #13 item 33, the user's ask of 2026-12-12): the jacket of Now
+        // Playing (`jacket.rs`), which turns over to the album's songs here too: a
+        // sideways drag or scroll over its block, or ← / → with the pointer over it
+        match self.np_jacket(ui, pal, r, block, tex.as_ref(), path, album.as_ref(), &t.display_album()) {
+            // a click on the cover: the Cover window, as before
+            crate::jacket::Action::OpenAlbum if self.jacket.shows == "cover" => self.open_cover_window(path),
+            // the album's name on the back: its page
+            crate::jacket::Action::OpenAlbum => {
+                if let Some(a) = album {
+                    self.full_screen_go(Page::Album(a.key));
+                    return true;
+                }
+            }
+            crate::jacket::Action::OpenArtist(name) => {
+                self.leave_full_screen();
+                self.open_artist(&name);
+                return true;
+            }
+            crate::jacket::Action::Nothing => {}
+        }
+        if self.jacket.shows == "cover" {
+            // (a widget that only hovers, above the cover's own: its tooltip)
+            ui.interact(r, ui.scope_id().with("fs-cover-tip"), Sense::hover()).on_hover_text(tr!("Cover…"));
+        }
+        false
+    }
+
     /// The full-screen player, filling the window.
     pub(crate) fn full_screen_ui(&mut self, ui: &mut Ui, pal: &Palette) {
         let area = ui.max_rect();
@@ -261,7 +304,37 @@ impl Player {
                 self.up_next(ui, pal);
             });
         }
+        // 2.34 (the user's report of 2026-12-14: "you can't have both lyrics and jacket"):
+        // with the lyrics on and room for both, the jacket and the lyrics side by side, the
+        // current line level with the jacket's centre (the jacket on the right when the layout
+        // puts Now Playing's cover there); Lyrics only, or a narrow window, the lyrics alone
+        let side_room = stage.width() >= SIDE_BY_SIDE_MIN;
+        if let Some(fs) = self.full_screen.as_mut() {
+            fs.side_room = side_room;
+        }
         match (&now, &track) {
+            (Some((path, _)), Some(t)) if lyrics_shown && side_room && !self.lyrics_wide => {
+                let gap = 56.0;
+                let half = (stage.width() - gap) / 2.0;
+                let (cover_half, lyrics_half) = if self.cover_right() {
+                    (Rect::from_min_max(pos2(stage.right() - half, stage.top()), stage.max), Rect::from_min_max(stage.min, pos2(stage.left() + half, stage.bottom())))
+                } else {
+                    (Rect::from_min_max(stage.min, pos2(stage.left() + half, stage.bottom())), Rect::from_min_max(pos2(stage.right() - half, stage.top()), stage.max))
+                };
+                let side = cover_half.width().min(cover_half.height()).max(80.0);
+                let r = Rect::from_center_size(cover_half.center(), vec2(side, side));
+                let (path, t) = (path.clone(), t.clone());
+                if self.fs_cover(ui, pal, r, cover_half, &path, &t, &mut hits) {
+                    return;
+                }
+                let lr = Rect::from_min_max(lyrics_half.min, pos2(lyrics_half.left() + lyrics_half.width().min(640.0), lyrics_half.bottom()));
+                hits.lyrics = Some(lr);
+                // np_lyrics() keeps the current line level with this cover's centre
+                self.np_hits.cover = Some(r);
+                ui.scope_builder(egui::UiBuilder::new().max_rect(lr).id_salt("fs-lyrics"), |ui| {
+                    self.np_lyrics(ui, pal, &path, lyrics.clone(), false, true);
+                });
+            }
             (Some((path, _)), Some(_)) if lyrics_shown => {
                 let w = stage.width().min(820.0);
                 let r = Rect::from_center_size(stage.center(), vec2(w, stage.height()));
@@ -274,34 +347,9 @@ impl Player {
             (Some((path, _)), Some(t)) => {
                 let side = stage.width().min(stage.height()).max(80.0);
                 let r = Rect::from_center_size(stage.center(), vec2(side, side));
-                let key = t.song().album_key();
-                let album = self.lib.album_of(path).cloned();
-                let paths: Vec<String> = album.as_ref().map(|a| a.tracks.iter().map(|t| t.path.clone()).collect()).unwrap_or_else(|| vec![path.clone()]);
-                let tex = self.covers.get_large(&key, &paths);
-                hits.cover = Some(r);
-                // 2.31 (issue #13 item 33, the user's ask of 2026-12-12): the jacket of Now
-                // Playing (`jacket.rs`), which turns over to the album's songs here too: a
-                // sideways drag or scroll over the middle, or ← / → with the pointer over it
-                match self.np_jacket(ui, pal, r, stage, tex.as_ref(), path, album.as_ref(), &t.display_album()) {
-                    // a click on the cover: the Cover window, as before
-                    crate::jacket::Action::OpenAlbum if self.jacket.shows == "cover" => self.open_cover_window(path),
-                    // the album's name on the back: its page
-                    crate::jacket::Action::OpenAlbum => {
-                        if let Some(a) = album {
-                            self.full_screen_go(Page::Album(a.key));
-                            return;
-                        }
-                    }
-                    crate::jacket::Action::OpenArtist(name) => {
-                        self.leave_full_screen();
-                        self.open_artist(&name);
-                        return;
-                    }
-                    crate::jacket::Action::Nothing => {}
-                }
-                if self.jacket.shows == "cover" {
-                    // (a widget that only hovers, above the cover's own: its tooltip)
-                    ui.interact(r, ui.scope_id().with("fs-cover-tip"), Sense::hover()).on_hover_text(tr!("Cover…"));
+                let (path, t) = (path.clone(), t.clone());
+                if self.fs_cover(ui, pal, r, stage, &path, &t, &mut hits) {
+                    return;
                 }
             }
             _ => {

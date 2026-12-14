@@ -281,18 +281,48 @@ fn full_screen_player_211() {
     key(&ctx, &mut p, egui::Key::Escape);
     run_until(&ctx, &mut p, "the Cover window to close", |p| p.cover_win.is_none() || !p.cover_win.as_ref().unwrap().busy);
     p.cover_win = None;
-    // a song with lyrics: the microphone fills the middle with them; the cover and Up Next go
+    // a song with lyrics: the microphone shows them beside the jacket (2.34, the user's report
+    // of 2026-12-14: "you can't have both lyrics and jacket"), the current line level with the
+    // jacket's centre; Up Next goes
     p.play_list(vec![files[1].clone(), files[2].clone()], Some(&files[2]), "Breeze");
     let d = settle(&ctx, &mut p);
     assert!(d.shows("Cold Rain"));
     let at = fs_hits(&p).button("lyrics").unwrap().center();
     click(&ctx, &mut p, at);
-    run_until(&ctx, &mut p, "the lyrics in the middle", |p| p.full_screen.as_ref().is_some_and(|f| f.hits.lyrics.is_some()));
+    run_until(&ctx, &mut p, "the lyrics beside the jacket", |p| p.full_screen.as_ref().is_some_and(|f| f.hits.lyrics.is_some()));
     let d = settle(&ctx, &mut p);
     let h = fs_hits(&p);
-    assert!(h.cover.is_none() && h.button("up_next").is_none() && h.up_next_panel.is_none(), "the cover and Up Next are hidden");
+    let (cover, lyrics) = (h.cover.expect("the jacket stays"), h.lyrics.unwrap());
+    assert!(cover.right() < W / 2.0 && lyrics.left() > W / 2.0 && cover.width() > 300.0, "side by side: {cover:?} {lyrics:?}");
+    assert!(h.button("up_next").is_none() && h.up_next_panel.is_none(), "Up Next is hidden");
+    let line = d.texts.iter().find(|(t, _)| t == "First line of the rain").map(|(_, r)| *r).expect("the lyrics are shown");
+    assert!(line.left() >= lyrics.left() && (line.center().y - cover.center().y).abs() < 40.0, "level with the jacket: {line:?} {cover:?}");
+    // the jacket still opens the Cover window
+    click(&ctx, &mut p, cover.center());
+    assert!(p.cover_win.is_some() && p.full_screen.is_some());
+    key(&ctx, &mut p, egui::Key::Escape);
+    run_until(&ctx, &mut p, "the Cover window to close", |p| p.cover_win.is_none() || !p.cover_win.as_ref().unwrap().busy);
+    p.cover_win = None;
+    // the layout's cover on the right: the halves change places
+    p.state.layout.cover = "right".into();
+    settle(&ctx, &mut p);
+    let h = fs_hits(&p);
+    assert!(h.cover.unwrap().left() > W / 2.0 && h.lyrics.unwrap().right() < W / 2.0, "{h:?}");
+    p.state.layout.cover = realhires::layout::COVER_SIDES[0].into();
+    settle(&ctx, &mut p);
+    // Lyrics only: the lyrics alone, centred; pressed again, the jacket is back beside them
+    let at = p.np_hits.wide_button.expect("Lyrics only is offered").center();
+    click(&ctx, &mut p, at);
+    let d = settle(&ctx, &mut p);
+    let h = fs_hits(&p);
+    assert!(p.lyrics_wide && h.cover.is_none() && h.lyrics.is_some(), "{h:?}");
     let line = d.texts.iter().find(|(t, _)| t == "First line of the rain").map(|(_, r)| *r).expect("the lyrics are shown");
     assert!((line.center().x - W / 2.0).abs() < 40.0, "centred: {line:?}");
+    let at = p.np_hits.wide_button.unwrap().center();
+    click(&ctx, &mut p, at);
+    settle(&ctx, &mut p);
+    let h = fs_hits(&p);
+    assert!(!p.lyrics_wide && h.cover.is_some() && h.lyrics.is_some());
     // pressed again: the cover is back
     click(&ctx, &mut p, h.button("lyrics").unwrap().center());
     assert!(fs_hits(&p).cover.is_some() && fs_hits(&p).lyrics.is_none());
