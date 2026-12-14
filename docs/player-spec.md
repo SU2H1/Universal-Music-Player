@@ -3603,3 +3603,10 @@ then; × stops it until the next update, and so does turning the setting off (al
 changing the app's language (other articles) or the MusicBrainz server starts it at once. Three failed lookups in a
 row (no internet, a service refusing) end the run; what failed is not kept, so the next update tries it again. Nothing
 is shown when everything is known already (after a restart, nothing is asked).
+
+The user also sent a 2.32.0 log with MusicBrainz answering "the server asked to slow down" again and again, said that
+artist information should download in the background, that the photo appeared only the second time the page was
+opened, that "the program should automatically limit the rate", and that the bottom left should show the lookup while
+it runs (the row above). So after a 503 or 429 every request of the app is spaced twice as far apart (up to 16 s;
+Wikimedia up to 10 s), every client waits for a Retry-After, and the spacing narrows by 5 % per answer; a page shown
+again while its lookup still waits goes next. Failures (also after slow-downs) are never kept as "nothing found".

@@ -190,8 +190,21 @@ fn unquote(s: &str) -> String {
 
 // ---------------------------------------------------------------- client ---
 
-/// When the last Wikimedia request started (any client): one at a time across the app.
-static GATE: Mutex<Option<f64>> = Mutex::new(None);
+/// Wikimedia's pace across the app (one request at a time): when the last request started,
+/// the gap in use (0: `WikiClient::min_gap`; 2.33: doubled, up to `MAX_GAP_S`, after
+/// Wikimedia asks to slow down, and narrowed by `musicbrainz::RELAX` after each answer), and
+/// none before the last Retry-After.
+#[derive(Clone, Copy, Debug)]
+struct Gate {
+    last: Option<f64>,
+    gap: f64,
+    not_before: f64,
+}
+
+static GATE: Mutex<Gate> = Mutex::new(Gate { last: None, gap: 0.0, not_before: 0.0 });
+
+/// 2.33: the widest gap between Wikimedia requests after it asked to slow down.
+pub const MAX_GAP_S: f64 = 10.0;
 
 /// Requests to Wikidata, Wikipedia and Commons, one at a time across the app.
 pub struct WikiClient {
@@ -201,8 +214,6 @@ pub struct WikiClient {
     pub min_gap: f64,
     pub max_bytes: usize,
     pub requests: usize,
-    /// no request before this (a Retry-After)
-    not_before: f64,
 }
 
 impl Default for WikiClient {
@@ -220,7 +231,6 @@ impl WikiClient {
             min_gap: if test_server().is_some() { 0.0 } else { MIN_GAP_S },
             max_bytes: MAX_PHOTO_BYTES,
             requests: 0,
-            not_before: 0.0,
         }
     }
 
@@ -296,11 +306,12 @@ impl WikiClient {
         let mut problem = String::new();
         for attempt in 1..=MAX_ATTEMPTS {
             let answer = {
-                // one request at a time across the app, `min_gap` apart
-                let mut last = GATE.lock().unwrap_or_else(|e| e.into_inner());
-                let due = last.map_or(0.0, |s| s + self.min_gap).max(self.not_before);
+                // one request at a time across the app, `min_gap` (or the gap in use) apart
+                let mut gate = GATE.lock().unwrap_or_else(|e| e.into_inner());
+                let gap = self.min_gap.max(gate.gap);
+                let due = gate.last.map_or(0.0, |s| s + gap).max(gate.not_before);
                 self.wait(due - lyrics::monotonic())?;
-                *last = Some(lyrics::monotonic());
+                gate.last = Some(lyrics::monotonic());
                 self.requests += 1;
                 (self.transport)(url, &headers, self.timeout)
             };
@@ -319,6 +330,13 @@ impl WikiClient {
                     wait = backoff;
                 }
                 Ok((status, hdrs, body)) => {
+                    if status != 429 && status != 503 {
+                        let mut gate = GATE.lock().unwrap_or_else(|e| e.into_inner());
+                        gate.gap *= musicbrainz::RELAX;
+                        if gate.gap <= self.min_gap + 0.01 {
+                            gate.gap = 0.0;
+                        }
+                    }
                     if status == 200 {
                         if body.len() > self.max_bytes {
                             return Err(WebError::Failed(format!(
@@ -343,7 +361,10 @@ impl WikiClient {
                                 "{host} is busy and asked to wait {w:.0} s; the lookup is tried again later."
                             )));
                         }
-                        self.not_before = lyrics::monotonic() + w;
+                        // 2.33: every request is spaced wider from now on, and none before `w`
+                        let mut gate = GATE.lock().unwrap_or_else(|e| e.into_inner());
+                        gate.gap = (gate.gap.max(self.min_gap).max(MIN_GAP_S) * 2.0).min(MAX_GAP_S);
+                        gate.not_before = gate.not_before.max(lyrics::monotonic() + w.max(gate.gap));
                         problem = format!("{host} asked to slow down (HTTP {status})");
                         wait = 0.0;
                     } else if status >= 500 {

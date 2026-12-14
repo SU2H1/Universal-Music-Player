@@ -640,6 +640,18 @@ fn looked_up_in_the_background_233() {
     let refused = seen(&fake)[stopped..].to_vec();
     assert_eq!(refused.len(), crate::webinfo::MAX_FAILS, "{refused:?}");
     assert!(refused.iter().all(|(x, _)| x.starts_with("/ws/2/")), "{refused:?}");
+
+    // a page shown again while its ask still waits goes next
+    p.webinfo_hold();
+    let key = |album: &str| realhires::webinfo::album_key("The Example Band", album, &["en"]);
+    p.go(Page::Album(night.clone()));
+    settle(&ctx, &mut p, 1);
+    p.go(Page::Album(album_key(&p, "Early Days")));
+    settle(&ctx, &mut p, 1);
+    assert_eq!(p.webinfo_pages(), [key("Night Drive"), key("Early Days")], "the newest next");
+    p.go(Page::Album(night.clone()));
+    settle(&ctx, &mut p, 3);
+    assert_eq!(p.webinfo_pages(), [key("Early Days"), key("Night Drive")], "the page shown again next");
     drop(p);
     let _ = std::fs::remove_dir_all(&tmp);
 }

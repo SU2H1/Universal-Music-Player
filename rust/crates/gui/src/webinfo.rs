@@ -150,6 +150,8 @@ pub(crate) struct WebInfo {
     pub answers: usize,
     /// 2.33: a background run was started (and not stopped)
     background: bool,
+    /// 2.33: the ask put first last (the page shown)
+    front: Option<(&'static str, String)>,
 }
 
 impl WebInfo {
@@ -413,11 +415,26 @@ impl Player {
 
     fn webinfo_ask(&mut self, job: Job) {
         let id = job.id();
-        if self.webinfo.asked.contains(&id) || self.webinfo.failed.get(&id).is_some_and(|t| t.elapsed() < RETRY_AFTER) {
+        if self.webinfo.failed.get(&id).is_some_and(|t| t.elapsed() < RETRY_AFTER) {
+            return;
+        }
+        if self.webinfo.asked.contains(&id) {
+            // 2.33: a page shown again whose ask still waits goes next (once, not every frame)
+            if self.webinfo.front.as_ref() != Some(&id) {
+                if let Some(jobs) = &self.webinfo.jobs {
+                    let mut q = jobs.0.lock().unwrap_or_else(|e| e.into_inner());
+                    if let Some(i) = q.page.iter().position(|j| j.id() == id) {
+                        let j = q.page.remove(i);
+                        q.page.push(j);
+                    }
+                }
+                self.webinfo.front = Some(id);
+            }
             return;
         }
         self.webinfo.failed.remove(&id);
-        self.webinfo.asked.insert(id);
+        self.webinfo.asked.insert(id.clone());
+        self.webinfo.front = Some(id);
         let Some(jobs) = self.webinfo_queue() else { return };
         let (lock, cv) = &*jobs;
         let mut q = lock.lock().unwrap_or_else(|e| e.into_inner());
@@ -491,6 +508,23 @@ impl Player {
         }
         let q = self.webinfo.jobs.as_ref()?.0.lock().unwrap_or_else(|e| e.into_inner());
         (q.total > 0).then_some((q.done.min(q.total), q.total))
+    }
+
+    /// 2.33 (tests): the worker stops, and the asks wait in a queue no worker takes from.
+    #[cfg(test)]
+    pub(crate) fn webinfo_hold(&mut self) {
+        if let Some(old) = self.webinfo.jobs.take() {
+            old.0.lock().unwrap_or_else(|e| e.into_inner()).quit = true;
+            old.1.notify_all();
+        }
+        self.webinfo.jobs = Some(Arc::new((Mutex::new(Queue::default()), Condvar::new())));
+    }
+
+    /// 2.33 (tests): the keys of the pages' asks waiting, the next last.
+    #[cfg(test)]
+    pub(crate) fn webinfo_pages(&self) -> Vec<String> {
+        let q = self.webinfo.jobs.as_ref().map(|j| j.0.lock().unwrap_or_else(|e| e.into_inner()).page.clone());
+        q.unwrap_or_default().iter().map(|j| j.id().1).collect()
     }
 
     /// 2.33 (tests): a background run was started and has nothing left to check or look up.

@@ -6,6 +6,8 @@
 
 **Shown at the bottom of the sidebar.** While it runs, the bottom of the sidebar says "Getting artist photos and album information: 12 of 340" with a thin progress bar. Its **×** stops it until the next library update, and so does turning off **Settings → Library → Artist and album information from the internet**. Without the internet it stops by itself after a few failed lookups and tries again after the next update.
 
+**The app slows itself down.** When MusicBrainz says it is busy, the app now spaces all its requests further apart and only slowly speeds up again, so the "the server asked to slow down" warnings in the log stop repeating. Wikipedia and Wikimedia Commons are paced the same way. A page you open while its lookup is still waiting goes first again.
+
 **No package for Intel Macs any more.** Apple no longer makes Intel Macs, so from this version on the app is built for Macs with Apple silicon (M1 and later) only. The packages of earlier versions stay on their release pages.
 
 ## Download
