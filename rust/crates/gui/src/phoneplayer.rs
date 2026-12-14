@@ -69,7 +69,7 @@ pub(crate) fn gradient(p: &egui::Painter, rect: Rect, stops: &[(f32, Color32)]) 
 /// bar, so that the button and the texts over it can be read.  Returns where the cover lies.
 pub fn backdrop(ui: &Ui, top: Color32, bottom: Color32, cover: Option<&egui::TextureHandle>, fade_end: f32) -> Option<Rect> {
     let screen = ui.ctx().viewport_rect();
-    let p = ui.painter().clone().with_clip_rect(screen);
+    let p = crate::phone::painter_in(ui, screen);
     let rect = seamless_rect(screen, fade_end);
     let from = cover.map_or(screen.top(), |_| rect.bottom().min(screen.bottom()));
     p.rect_filled(Rect::from_min_max(screen.min, pos2(screen.right(), from)), 0.0, top);
@@ -78,14 +78,21 @@ pub fn backdrop(ui: &Ui, top: Color32, bottom: Color32, cover: Option<&egui::Tex
     let shape = egui::epaint::RectShape::filled(rect, CornerRadius::ZERO, Color32::WHITE)
         .with_texture(tex.id(), Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)));
     p.add(shape);
+    cover_fade(&p, rect, top);
     let clear = top.gamma_multiply(0.0);
-    // the cover stays clear for most of its height and melts into the tint over its last third
-    let fade = Rect::from_min_max(pos2(screen.left(), rect.top() + rect.height() * 0.62), pos2(screen.right(), rect.bottom()));
-    gradient(&p, fade, &[(0.0, clear), (0.4, top.gamma_multiply(0.35)), (0.75, top.gamma_multiply(0.85)), (1.0, top)]);
     // (a light shade under the status bar and ⌄, so they read on a bright cover)
     let shade = Rect::from_min_max(screen.min, pos2(screen.right(), ui.max_rect().top() + 72.0));
     gradient(&p, shade, &[(0.0, top.gamma_multiply(0.45)), (1.0, clear)]);
     Some(rect)
+}
+
+/// The seamless cover's foot (`rect`, the cover across the screen) melting into the player's
+/// colour `top`: clear for most of its height, the tint over its last third. Also over the
+/// jacket while it turns (`jacket.rs`).
+pub fn cover_fade(p: &egui::Painter, rect: Rect, top: Color32) {
+    let clear = top.gamma_multiply(0.0);
+    let fade = Rect::from_min_max(pos2(p.clip_rect().left().max(rect.left()), rect.top() + rect.height() * 0.62), pos2(p.clip_rect().right().min(rect.right()), rect.bottom()));
+    gradient(p, fade, &[(0.0, clear), (0.4, top.gamma_multiply(0.35)), (0.75, top.gamma_multiply(0.85)), (1.0, top)]);
 }
 
 /// The shuffle mode after `mode`, for a tap on Shuffle (back to Off after the last).

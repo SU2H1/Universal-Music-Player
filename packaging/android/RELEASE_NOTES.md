@@ -7,6 +7,15 @@
 - **Choosing the tabs.** **Settings → Appearance → Layout → Tabs at the foot** sets up to five tabs and their order. Home, Library or More always stays among them, so every page can be reached.
 - **Android Auto.** Recently Played, Playlists, Albums and Artists appear on the car's screen with their covers, and voice search plays what you ask for. The app has to be open on the phone to play. A copy installed from an `.apk` shows in Android Auto only after **Unknown sources** is turned on in Android Auto's developer settings.
 - **Add-ons.** An add-on for the phone is a `.so` file built for Android on a 64-bit ARM processor. Add-ons follow what is played, have their settings and can process the sound; their song commands stay on the desktop.
+- **Smoother to use.** Pages slide in and out, the player slides up from the mini player and down again, and taps and holds give a short vibration.
+- **Playback info as a card.** Holding the quality shows only the card over the player, now with the fidelity and DSP scores, the quality check and **Copy** at its foot. Its gear opens **Settings → Playback**.
+
+### Fixed since 1.0
+
+- The empty band at the top of every page is gone, and the player's cover reaches up under the status bar.
+- **Allow Access** opens Android's storage setting again instead of showing an error.
+- About and the other sheets fit the phone's screen instead of running off its right edge.
+- A turned jacket (hold the cover) shows its song list across the whole cover, without the front behind it.
 
 ## Download and install
 

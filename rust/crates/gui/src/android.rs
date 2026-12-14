@@ -64,6 +64,30 @@ pub fn safe_area_insets(ctx: &egui::Context, raw: &egui::RawInput) -> Option<egu
     }))
 }
 
+/// A light tick when a finger taps something that takes taps, and the long-press buzz when it
+/// holds something (the user's report on 1.0 of 2026-12-14: "no haptic feedback"), from egui's
+/// record of the frame (`InteractionSnapshot`: the widget clicked, the one long-touched), through
+/// `UmpActivity.haptic()`, which leaves it out when the phone's touch feedback is off.
+pub fn haptics(ctx: &egui::Context) {
+    let (clicked, held) = ctx.interaction_snapshot(|s| (s.clicked.is_some(), s.long_touched.is_some()));
+    let kind = if held {
+        1
+    } else if clicked {
+        0
+    } else {
+        return;
+    };
+    let result = with_activity(|env, activity| {
+        env.call_method(activity, jni::jni_str!("haptic"), jni::jni_sig!("(I)V"), &[jni::objects::JValue::Int(kind)]).map(|_| ())
+    });
+    if let Err(e) = result {
+        static LOGGED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+        if !LOGGED.swap(true, std::sync::atomic::Ordering::Relaxed) {
+            realhires::applog::warning("android", &format!("Could not give haptic feedback: {e}"));
+        }
+    }
+}
+
 /// egui lets a finger drag a scrolled list only once it has seen a touch screen, which it learns
 /// from the first touch, so that first swipe did nothing (the user's report of 2026-12-11). A
 /// phone has one from the start: the first frame tells egui so with a touch that is already over.
@@ -74,18 +98,29 @@ pub fn touch_screen_known(raw: &mut egui::RawInput) {
     }
 }
 
-/// Runs `f` with the JNI environment and the activity (`UmpActivity`; ndk_context holds it).
+/// The activity (`UmpActivity`), a global reference that `AndroidApp` holds for as long as the
+/// app runs; None before `main()`. (ndk_context's context is the Application, not the activity:
+/// starting an activity from it failed without FLAG_ACTIVITY_NEW_TASK, the user's report on 1.0
+/// of 2026-12-14, and it has none of `UmpActivity`'s methods.)
+pub fn activity_ptr() -> Option<*mut std::ffi::c_void> {
+    APP.get().map(|a| a.activity_as_ptr()).filter(|p| !p.is_null())
+}
+
+/// Runs `f` with the JNI environment and the activity (`UmpActivity`, `activity_ptr()`).
 pub fn with_activity<T>(
     f: impl FnOnce(&mut jni::Env, &jni::objects::JObject) -> Result<T, jni::errors::Error>,
 ) -> Result<T, String> {
     let ctx = ndk_context::android_context();
-    if ctx.vm().is_null() || ctx.context().is_null() {
+    let Some(activity) = activity_ptr() else {
+        return Err("no Android activity".into());
+    };
+    if ctx.vm().is_null() {
         return Err("no Android context".into());
     }
-    // Safety: checked for null above; ndk_context holds a global reference to the activity
+    // Safety: checked for null above; AndroidApp holds a global reference to the activity
     let vm = unsafe { jni::JavaVM::from_raw(ctx.vm() as _) };
     vm.attach_current_thread(|env| -> Result<T, jni::errors::Error> {
-        let activity: jni::sys::jobject = ctx.context() as _;
+        let activity: jni::sys::jobject = activity as _;
         let activity = unsafe { env.as_cast_raw::<jni::refs::Global<jni::objects::JObject>>(&activity) }?;
         f(env, &activity)
     })

@@ -189,6 +189,7 @@ mod phoneplayer;
 mod phonehome; // issue #13 item 9: a phone's Home and profile picture
 mod phonemain; // APK 1.1: the Mainstream layout's own phone pages
 mod phonemainplayer; // APK 1.1: the Mainstream layout's player on a phone
+mod phoneanim; // APK 1.1: a phone's animations (pages sliding, the player sliding up and down)
 mod phonetabs; // APK 1.1: choosing the tabs at a phone's foot
 #[cfg(test)]
 mod phonelayout9;
@@ -255,6 +256,9 @@ impl eframe::App for GuiApp {
         if let Some(p) = self.0.as_mut() {
             p.ui(ui);
         }
+        // a tick for a tap and a buzz for a hold, as Android's own buttons give them
+        #[cfg(target_os = "android")]
+        android::haptics(ui.ctx());
     }
 
     /// issue #13 item 9: on Android, the parts of the window under the status bar, the camera

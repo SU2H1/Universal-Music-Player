@@ -104,13 +104,17 @@ fn with_context<T>(
     f: impl FnOnce(&mut jni::Env, &AContext) -> Result<T, jni::errors::Error>,
 ) -> Result<T, String> {
     let ctx = ndk_context::android_context();
-    if ctx.vm().is_null() || ctx.context().is_null() {
+    // the activity, so that the settings pages open from it (the Application that ndk_context
+    // holds may start an activity only with FLAG_ACTIVITY_NEW_TASK: the user's report on 1.0 of
+    // 2026-12-14, "Allow Access…" did nothing) and the permission dialog can be asked for
+    let context = crate::android::activity_ptr().unwrap_or(ctx.context());
+    if ctx.vm().is_null() || context.is_null() {
         return Err("no Android context".into());
     }
-    // Safety: checked for null above; ndk_context holds a global reference to the activity
+    // Safety: checked for null above; AndroidApp (or ndk_context) holds a global reference to it
     let vm = unsafe { jni::JavaVM::from_raw(ctx.vm() as _) };
     vm.attach_current_thread(|env| -> Result<T, jni::errors::Error> {
-        let context: jni::sys::jobject = ctx.context() as _;
+        let context: jni::sys::jobject = context as _;
         let context = unsafe { env.as_cast_raw::<Global<AContext>>(&context) }?;
         f(env, &context)
     })

@@ -82,6 +82,8 @@ pub struct Phone {
     pub tab_rows: Vec<(String, Rect)>,
     /// APK 1.1: the Mainstream layout's own phone pages (`phonemain.rs`)
     pub main: crate::phonemain::MainUi,
+    /// APK 1.1: the pages' slides and the full-screen player's (`phoneanim.rs`)
+    pub anim: crate::phoneanim::Anim,
 }
 
 impl Phone {
@@ -191,6 +193,24 @@ impl PhoneSheet for egui::Window<'_> {
             .max_height(height)
             .vscroll(true)
     }
+}
+
+/// A painter of `ui`'s layer that may paint anywhere in `rect`, also outside `ui`'s own clip
+/// (the safe area): the full-screen player's cover under the status bar. (`Painter::
+/// with_clip_rect()` only narrows the clip, so the cover stopped at the safe area's top, under
+/// an empty band: the user's report on 1.0 of 2026-12-14.)
+pub fn painter_in(ui: &Ui, rect: Rect) -> egui::Painter {
+    let mut p = ui.painter().clone();
+    p.set_clip_rect(rect);
+    p
+}
+
+/// A window's content at most `w` points wide; on a phone no wider than the sheet either (the
+/// user's report on 1.0 of 2026-12-14: About's texts and OK ran off the right edge, because
+/// `set_max_width(460)` widened the content past the sheet).
+pub fn max_width(ui: &mut Ui, w: f32) {
+    let w = if is_phone(ui.ctx()) { w.min(ui.available_width()) } else { w };
+    ui.set_max_width(w);
 }
 
 /// True when the window is narrow enough for the phone layout: under `PHONE_WIDTH` across, or,
@@ -315,6 +335,14 @@ impl Player {
         self.phone.no_swipe.clear();
         let central = egui::CentralPanel::default().frame(Frame::new().fill(pal.bg)).show(ui, |ui| {
             let panel = ui.max_rect();
+            // APK 1.1 (the user's report on 1.0: "No animations"): a page opened from this one
+            // slides in from the right, Back from the left, and a tab fades in (`phoneanim.rs`)
+            let (dx, alpha) = self.page_shift(ui.ctx(), panel.width());
+            ui.scope_builder(egui::UiBuilder::new().max_rect(panel.translate(vec2(dx, 0.0))).id_salt("phone-page"), |ui| {
+            ui.set_clip_rect(panel.intersect(ui.clip_rect()));
+            if alpha < 1.0 {
+                ui.multiply_opacity(alpha);
+            }
             if self.phone.more {
                 // what the sidebar has and the Library page has not (so every page stays reachable)
                 let before = self.page.clone();
@@ -337,6 +365,7 @@ impl Player {
                     self.content(ui, pal)
                 });
             }
+            });
             // the profile picture at the right of a tab's title (drawn last, so it is on top)
             // (the Mainstream layout's Home, Search and My Library have it at their left)
             let main_page = self.main_phone() && matches!(self.page, Page::Home | Page::Search | Page::Library) && !self.phone.more;

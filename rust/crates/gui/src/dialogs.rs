@@ -66,7 +66,7 @@ pub fn show_all(app: &mut App, ctx: &egui::Context) {
         let mut answer = None;
         egui::Modal::new(egui::Id::unique("realhires-confirm")).show(ctx, |ui| {
             let pal = pal(ui);
-            ui.set_max_width(460.0);
+            crate::phone::max_width(ui, 460.0);
             if modal_heading(ui, &c.title, &pal) {
                 answer = Some(false); // 2.5: the X is No
             }
@@ -108,7 +108,7 @@ pub fn show_all(app: &mut App, ctx: &egui::Context) {
         let mut close = false;
         egui::Modal::new(egui::Id::unique("realhires-info")).show(ctx, |ui| {
             let pal = pal(ui);
-            ui.set_max_width(460.0);
+            crate::phone::max_width(ui, 460.0);
             if modal_heading(ui, &title, &pal) {
                 close = true; // 2.5: the X is OK
             }
@@ -1253,7 +1253,7 @@ impl FixDoneWindow {
             .phone_sheet(ctx)
             .show(ctx, |ui| {
                 let pal = pal(ui);
-                ui.set_max_width(460.0);
+                crate::phone::max_width(ui, 460.0);
                 let color =
                     if self.failed || self.outputs.is_empty() { on_page(hex(0xa3122a), &pal) } else { ok_color(&pal) };
                 // fix::done_summary()'s texts in the language in use

@@ -686,9 +686,6 @@ pub struct InfoWindow {
     /// 2.6 (1d): the shown part of each genre link of the Track section (for tests; a link
     /// scrolled out of the window's list has an empty rectangle)
     pub genre_links: Vec<(Rect, String)>,
-    /// issue #13 item 9: on a phone, the whole of Playback info (its card's gear) instead of
-    /// the card (`phoneinfo.rs`)
-    pub full: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -3635,7 +3632,7 @@ impl Player {
             .cloned()
             .or_else(|| self.scanner.store.as_ref().and_then(|s| s.lookup(&path, &skey, None)))
             .map(|r| (r.verdict, r.summary.clone()));
-        self.info = Some(InfoWindow { path, verdict, genre_links: vec![], full: false });
+        self.info = Some(InfoWindow { path, verdict, genre_links: vec![] });
         // issue #13 item 9: a phone's outputs come and go (Bluetooth, USB), so its menu of
         // output devices is listed again whenever the Playback info opens
         #[cfg(target_os = "android")]
@@ -3748,9 +3745,20 @@ impl Player {
         let lay = self.state.layout.clone();
         // 2.11 (issue #13 item 16): the full-screen player covers the window, in every layout
         self.full_screen_tick(&ctx);
-        if self.full_screen.is_some() {
+        // APK 1.1 (the user's report on 1.0: "No animations"): on a phone the full-screen player
+        // slides up over the page when it opens and down when it is left (`phoneanim.rs`)
+        let slide = if crate::phone::is_phone(&ctx) { self.player_slide(&ctx) } else { None };
+        if self.full_screen.is_some() && slide.is_none() {
             let bg = self.full_screen_background(&pal);
             egui::CentralPanel::default().frame(Frame::new().fill(bg)).show(ui, |ui| self.full_screen_ui(ui, &pal));
+        } else if let Some(hidden) = slide {
+            self.profiles.button = None;
+            self.rail.rect = None;
+            self.now_panel.rect = None;
+            self.layout_ui.sidebar_rect = None;
+            self.layout_ui.force_width = true;
+            self.phone_ui(ui, &pal);
+            self.player_over(&ctx, &pal, hidden);
         } else if crate::phone::is_phone(&ctx) {
             // issue #13 item 9: a phone held upright gets the phone layout in every theme (`phone.rs`)
             self.profiles.button = None;
@@ -4923,7 +4931,8 @@ impl Player {
                 self.esc_clears_page_search(); // 2.6 (1ac): the page's search box (pagesearch.rs)
             }
         }
-        self.phone_info = Default::default(); // (the card's places are this frame's, phoneinfo.rs)
+        // (the card's places are this frame's, phoneinfo.rs; when Copy was tapped is kept)
+        self.phone_info = crate::phoneinfo::CardHits { copied: self.phone_info.copied, ..Default::default() };
         if self.info.is_some() {
             crate::eqwin::info_window(self, ctx, pal);
         }
@@ -4955,7 +4964,7 @@ impl Player {
                 .default_pos(ctx.content_rect().center())
                 .phone_sheet(ctx)
                 .show(ctx, |ui| {
-                    ui.set_max_width(420.0);
+                    crate::phone::max_width(ui, 420.0);
                     ui.label(if d.prompt.is_empty() { tr!("Name") } else { d.prompt.as_str() });
                     // 2.6 (1n): Up and Down move through the list, not the field's cursor
                     let keys = crate::mergelist::take_keys(ui, &d);
@@ -5114,7 +5123,7 @@ impl Player {
                 .default_pos(ctx.content_rect().center())
                 .phone_sheet(ctx)
                 .show(ctx, |ui| {
-                    ui.set_max_width(380.0);
+                    crate::phone::max_width(ui, 380.0);
                     ui.label(text);
                     if let Some(on) = permanent.as_mut() {
                         ui.add_space(8.0);

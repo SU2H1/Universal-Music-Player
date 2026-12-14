@@ -2195,7 +2195,7 @@ impl App {
                 .anchor(Align2::CENTER_CENTER, Vec2::ZERO)
                 .phone_sheet(&ctx)
                 .show(&ctx, |ui| {
-                    ui.set_max_width(460.0);
+                    crate::phone::max_width(ui, 460.0);
                     ui.label(
                         RichText::new(format!("{} {}", realhires::APP_NAME, crate::APP_VERSION))
                             .font(look::title(20.0))
@@ -2367,7 +2367,7 @@ impl App {
                 egui::Popup::menu(&r).show(|ui| {
                     let files = self.found_files.of(*kind);
                     let listed: HashSet<String> = self.all_files().into_iter().collect();
-                    ui.set_max_width(560.0);
+                    crate::phone::max_width(ui, 560.0);
                     egui::ScrollArea::vertical().max_height(320.0).show(ui, |ui| {
                         for (shown, path) in files {
                             match path.filter(|p| listed.contains(p)) {

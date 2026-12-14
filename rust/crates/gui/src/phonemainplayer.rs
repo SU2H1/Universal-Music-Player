@@ -120,7 +120,9 @@ impl Player {
             }
             None => (pal.sidebar, pal.bg),
         };
-        ui.painter().clone().with_clip_rect(screen).rect_filled(screen, CornerRadius::ZERO, tint_bottom);
+        crate::phone::painter_in(ui, screen).rect_filled(screen, CornerRadius::ZERO, tint_bottom);
+        // (its colour and picture, for its slide down when it is left: `phoneanim.rs`)
+        self.phone.anim.ghost = Some(crate::phoneanim::Ghost { top: tint_bottom, bottom: tint_bottom, cover: cover_tex.as_ref().map(|t| t.id()), fade_end: screen.bottom() - 240.0 });
         let (Some((path, active)), Some(t)) = (now.clone(), track.clone()) else {
             let exit = Rect::from_min_size(pos2(area.left() + 14.0, area.top() + 10.0), vec2(40.0, 40.0));
             hits.buttons.push(("exit", exit));
@@ -156,7 +158,7 @@ impl Player {
             // ---- the picture, from the top of the screen (under the status bar) to the foot of
             // the player, cut at its sides
             let pic = Rect::from_min_max(pos2(screen.left(), block.top() - (area.top() - screen.top())), pos2(screen.right(), block.bottom()));
-            let painter = ui.painter().clone().with_clip_rect(Rect::from_min_max(screen.min, pos2(screen.right(), area.bottom())));
+            let painter = crate::phone::painter_in(ui, Rect::from_min_max(screen.min, pos2(screen.right(), area.bottom())));
             if let Some(tex) = &cover_tex {
                 painter.add(egui::epaint::RectShape::filled(pic, CornerRadius::ZERO, Color32::WHITE).with_texture(tex.id(), fill_uv(pic)));
             }

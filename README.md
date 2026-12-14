@@ -323,9 +323,9 @@ The Android version was released as 1.0 on 2026-12-14 (see [Android](#android) u
 | **Playback** | | | |
 | Playback bar: shuffle options, repeat, volume, sleep timer | Yes | Yes | Mini player at the foot, phone full-screen player; the phone's own buttons set the volume |
 | Now Playing page, turning jacket | Yes | Yes | The phone's full-screen player is its Now Playing |
-| Full-screen player | Yes | Yes | Tap the jacket for the album, hold it for its songs, swipe up for lyrics, down to close, sideways to skip |
+| Full-screen player | Yes | Yes | Tap the jacket for the album, hold it for its songs (across the whole cover since 1.1), swipe up for lyrics, down to close, sideways to skip; since 1.1 it slides up from the mini player, pages slide in, and taps and holds give a short vibration |
 | Synced lyrics, Choose Lyrics, edit and paste lyrics | Yes | Yes | |
-| Up Next, Playback info, fidelity and DSP score | Yes | Yes | Playback info as a card over the player; windows open as sheets |
+| Up Next, Playback info, fidelity and DSP score | Yes | Yes | Playback info as a card over the player, with the signal path, both scores, the quality check and **Copy**; its gear opens **Settings → Playback** (since 1.1); other windows open as sheets |
 | Playing while another app is in front or the screen is off | Yes | Untested | A notification keeps it playing |
 | System media controls (lock screen, notification, headset buttons) | Yes | Untested | Through Android's media session |
 | Choosing the output device | Yes | Untested | Depends on what Android reports |

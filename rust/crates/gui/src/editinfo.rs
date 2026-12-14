@@ -920,7 +920,7 @@ impl RenameJob {
             .default_pos(ctx.content_rect().center())
             .phone_sheet(ctx)
             .show(ctx, |ui| {
-                ui.set_max_width(460.0);
+                crate::phone::max_width(ui, 460.0);
                 ui.label(RichText::new(heading).strong());
                 ui.add_space(6.0);
                 match &self.outcomes {

@@ -457,8 +457,10 @@ fn the_phone_layout_9() {
     p.toggle_full_screen();
     settle(&ctx, &mut p);
     // Playback info (holding the quality, phonetouch9): a card over the dimmed player, not a
-    // window (the user's words of 2026-12-14: "make it like a pop up in the picture"); its gear
-    // opens all of it as a sheet across the screen, standing on its foot
+    // window (the user's words of 2026-12-14: "make it like a pop up in the picture"), with the
+    // scores, the quality check and Copy under the path; its gear opens Settings → Playback, and
+    // the desktop window never shows (the user's report of 2026-12-14: "What's this UI, why is
+    // it on the bottom")
     p.open_info();
     let t = settle(&ctx, &mut p);
     let card = p.phone_info.card.expect("the Playback info card");
@@ -475,20 +477,31 @@ fn the_phone_layout_9() {
     tap(&ctx, &mut p, pos2(W / 2.0, 12.0));
     assert!(p.info.is_none(), "a tap outside the card closes it");
     p.open_info();
-    settle(&ctx, &mut p);
+    let t = settle(&ctx, &mut p);
+    assert!(!shows(&t, "Signal path") && !shows(&t, "DSP Manager…") && !shows(&t, "Output format"), "no desktop window on a phone, only the card: {t:?}");
+    assert_eq!(p.phone_info.scores.len(), 2, "the fidelity and DSP scores");
+    assert!(shows(&t, "Fidelity"), "{t:?}");
+    let card = p.phone_info.card.unwrap();
+    let copy = p.phone_info.copy.expect("Copy");
+    assert!(card.contains_rect(copy), "Copy inside the card: {copy:?} {card:?}");
+    tap(&ctx, &mut p, copy.center());
+    let t = settle(&ctx, &mut p);
+    assert!(shows(&t, "Copied") && p.info.is_some(), "Copy says Copied and keeps the card: {t:?}");
+    // the card scrolls to the DSP score and the quality check (a finger drags it once egui
+    // has seen a touch screen, as Android tells it in the first frame)
+    run(&ctx, &mut p, vec![crate::phone::touch_screen_event()]);
+    drag(&ctx, &mut p, pos2(W / 2.0, card.bottom() - 90.0), pos2(W / 2.0, card.top() + 60.0));
+    drag(&ctx, &mut p, pos2(W / 2.0, card.bottom() - 90.0), pos2(W / 2.0, card.top() + 60.0));
+    let t = settle(&ctx, &mut p);
+    assert!(p.info.is_some() && shows(&t, "DSP score") && shows(&t, "Quality check"), "{t:?}");
     let gear = p.phone_info.gear.expect("the card's gear");
     tap(&ctx, &mut p, gear.center());
     let t = settle(&ctx, &mut p);
-    assert!(p.info.as_ref().is_some_and(|i| i.full) && p.phone_info.card.is_none(), "the gear opens all of Playback info");
-    let shown = windows(&ctx);
-    assert!(!shown.is_empty(), "all of Playback info is no sheet");
-    for r in &shown {
-        assert!(r.left() >= -0.5 && r.right() <= W + 0.5 && r.width() >= W - 1.0, "a window at {r:?} is no sheet across the {W} pt screen");
-        assert!((r.bottom() - H).abs() <= 1.0 && r.top() >= crate::phone::SHEET_TOP - 1.0, "a window at {r:?} does not stand on the screen's foot");
-    }
-    assert!(too_left(&t).is_empty() && too_wide(&t).is_empty(), "Playback info runs past the phone's edges: {:?} {:?}", too_left(&t), too_wide(&t));
-    p.info = None;
-    p.eq_open = false;
+    assert!(p.info.is_none() && p.full_screen.is_none() && windows(&ctx).is_empty(), "the gear leaves the player for Settings");
+    assert!(p.page == Page::Settings && p.phone.settings_tab && p.settings_group == crate::pages::settings_tab_of("Playback"), "the gear opens Settings → Playback");
+    assert!(shows(&t, "DSP Manager…"), "Settings → Playback has DSP Manager…: {t:?}");
+    p.go_back();
+    p.toggle_full_screen();
     settle(&ctx, &mut p);
 
     // ---- held sideways (the user's ask of 2026-12-13: portrait and landscape): still the phone's

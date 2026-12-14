@@ -6,8 +6,10 @@ import android.content.Intent;
 import android.os.Bundle;
 import android.text.InputType;
 import android.view.KeyEvent;
+import android.view.HapticFeedbackConstants;
 import android.view.View;
 import android.view.ViewGroup;
+import android.view.Window;
 import android.view.inputmethod.BaseInputConnection;
 import android.view.inputmethod.EditorInfo;
 import android.view.inputmethod.InputConnection;
@@ -135,9 +137,31 @@ public class UmpActivity extends NativeActivity {
 
     @Override
     protected void onCreate(Bundle state) {
+        // no title bar (the user's report on 1.0 of 2026-12-14: a band as tall as a title bar
+        // stayed empty above the app): NativeActivity draws over the whole window, but Android
+        // still laid out the default theme's action bar, so the content rect the app keeps clear
+        // of the status bar (android.rs safe_area_insets()) began below an invisible bar; the
+        // manifest's theme has none either
+        requestWindowFeature(Window.FEATURE_NO_TITLE);
         super.onCreate(state);
         typing = new Typing(this);
         addContentView(typing, new ViewGroup.LayoutParams(1, 1));
+    }
+
+    /**
+     * Called by the app from its own thread: a light tick for a tap on a button (kind 0), or the
+     * long-press buzz for a hold (kind 1), as Android's own buttons give them (the user's report
+     * on 1.0 of 2026-12-14: no haptic feedback). Android leaves it out when the phone's touch
+     * feedback is turned off.
+     */
+    public void haptic(final int kind) {
+        runOnUiThread(new Runnable() {
+            @Override
+            public void run() {
+                View view = getWindow().getDecorView();
+                view.performHapticFeedback(kind == 1 ? HapticFeedbackConstants.LONG_PRESS : HapticFeedbackConstants.VIRTUAL_KEY);
+            }
+        });
     }
 
     /** Called by the app from its own thread: show the keyboard for its text box, or hide it. */

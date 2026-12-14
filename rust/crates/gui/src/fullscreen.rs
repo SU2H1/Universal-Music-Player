@@ -531,9 +531,31 @@ impl Player {
         // cover on a phone → Square keeps the square jacket on the theme's background)
         let across = !self.state.layout.square_cover();
         let seamless = across && side_stage.is_none() && !lyrics_shown && !up_next_on && cover_tex.is_some();
+        // the user's report on 1.0 of 2026-12-14 ("when you flip it the back shrinks and the
+        // original image (front) is still displayed"): turned over, the back's picture fills the
+        // cover's place instead of the front, and while it turns the jacket paints the turn there
+        let turned = seamless && album_now.is_some() && (self.np_songs || self.jacket.turning());
+        let back_tex = album_now.as_ref().and_then(|a| self.jacket.back_texture(&a.key));
+        let face = match (seamless, turned) {
+            (true, false) => cover_tex.clone(),
+            (true, true) if self.np_songs && !self.jacket.turning() => back_tex,
+            _ => None,
+        };
         if across {
-            hits.seamless = crate::phoneplayer::backdrop(ui, tint_top, tint_bottom, cover_tex.as_ref().filter(|_| seamless), song_top - 8.0);
+            hits.seamless = crate::phoneplayer::backdrop(ui, tint_top, tint_bottom, face.as_ref(), song_top - 8.0);
         }
+        // (its colour and cover, for its slide down when it is left: `phoneanim.rs`)
+        self.phone.anim.ghost = Some(match across {
+            true => crate::phoneanim::Ghost { top: tint_top, bottom: tint_bottom, cover: face.as_ref().map(|t| t.id()), fade_end: song_top - 8.0 },
+            false => crate::phoneanim::Ghost { top: pal.bg, bottom: pal.bg, cover: None, fade_end: song_top - 8.0 },
+        });
+        self.jacket.seamless_at = seamless.then(|| {
+            let screen = ui.ctx().viewport_rect();
+            let place = crate::phoneplayer::seamless_rect(screen, song_top - 8.0);
+            // the back's texts: below the header, inside the screen, above the song's title
+            let texts = Rect::from_min_max(pos2(col.left() + 4.0, col.top() + 62.0), pos2(col.right() - 4.0, (song_top - 8.0).min(place.bottom())));
+            (place, texts, tint_top)
+        });
         // ---- the top: back to the page, where it plays from
         let exit = Rect::from_min_size(pos2(col.left() + m - 6.0, col.top() + 10.0), vec2(40.0, 40.0));
         let resp = icon_at(ui, exit, Icon::ChevronDown, false, true, tr!("Leave full screen (Esc)"), "fs-exit");
