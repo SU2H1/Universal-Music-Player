@@ -336,15 +336,20 @@ impl Player {
         let mut hits = vec![];
         // the path: a link that shows the file in its folder, and Show in folder
         ui.label(RichText::new(tr!("File")).color(pal.secondary));
-        let link = ui.add(egui::Label::new(RichText::new(&path).color(pal.accent).underline()).wrap().sense(egui::Sense::click()));
-        if link.hovered() {
-            ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
-        }
-        if link.clicked() {
-            crate::style::reveal_in_file_manager(&path);
-        }
-        if button(ui, &mut hits, n_!("Show in folder"), true) {
-            crate::style::reveal_in_file_manager(&path);
+        if crate::phone::is_phone(ui.ctx()) {
+            // a phone has no file manager to show it in (APK 1.2): the path only
+            ui.add(egui::Label::new(RichText::new(&path).color(pal.text)).wrap());
+        } else {
+            let link = ui.add(egui::Label::new(RichText::new(&path).color(pal.accent).underline()).wrap().sense(egui::Sense::click()));
+            if link.hovered() {
+                ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+            }
+            if link.clicked() {
+                crate::style::reveal_in_file_manager(&path);
+            }
+            if button(ui, &mut hits, n_!("Show in folder"), true) {
+                crate::style::reveal_in_file_manager(&path);
+            }
         }
         ui.add_space(10.0);
         if let Some(t) = &track {

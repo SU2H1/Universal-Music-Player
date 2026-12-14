@@ -487,8 +487,13 @@ impl Player {
     /// is in use (true: the menu ends here).
     pub(crate) fn menu_elsewhere(&self, ui: &mut Ui) -> bool {
         let Some(c) = &self.connlib.connected else { return false };
-        ui.separator();
-        ui.label(RichText::new(tr!("The songs' tags, lyrics, covers and files are changed on {name} itself.", name = c.name)).weak());
+        crate::popmenu::sep(ui);
+        let text = tr!("The songs' tags, lyrics, covers and files are changed on {name} itself.", name = c.name);
+        if crate::phone::is_phone(ui.ctx()) {
+            crate::popmenu::note(ui, &text); // (in a phone's pop-out, APK 1.2)
+        } else {
+            ui.label(RichText::new(text).weak());
+        }
         true
     }
 

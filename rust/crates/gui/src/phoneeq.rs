@@ -17,7 +17,7 @@
 //! `eqwin.rs` `eq_ui()` calls `phone_eq()` on a phone and adds the notes and the output device's
 //! presets under it.
 
-use egui::{pos2, vec2, Align2, Color32, CornerRadius, Painter, Rect, Response, RichText, Sense, Shape, Stroke, Ui};
+use egui::{pos2, vec2, Align2, Color32, CornerRadius, Painter, Rect, Response, Sense, Shape, Stroke, Ui};
 use realhires::bitperfect::Format;
 use realhires::eq::{self, Band, EqState, BAND_TYPES, GRAPHIC_LABELS, MAX_PARAMETRIC_BANDS, PRESETS};
 use realhires::{i18n, tr};
@@ -27,6 +27,7 @@ use crate::eqwin::EqAction;
 use crate::fullscreen::icon_at;
 use crate::icons::Icon;
 use crate::look::{self, Palette};
+use crate::phonealbum::{menu_caption, menu_line, menu_row, menu_row_n, menu_tick_row, popup_height, POPUP_W};
 
 /// The height of the bands' area (points).
 pub const BANDS_HEIGHT: f32 = 290.0;
@@ -326,6 +327,11 @@ fn graphic(ui: &mut Ui, pal: &Palette, painter: &Painter, area: Rect, v: &mut Eq
 }
 
 fn parametric(ui: &mut Ui, pal: &Palette, painter: &Painter, area: Rect, v: &mut EqView, locked: bool) {
+    // APK 1.2: every band there from the start, flat (the user's word of 2026-12-14: "Parametric
+    // EQ should already have all bands default"), instead of one band to add to
+    if !locked && v.state.parametric_untouched() {
+        v.state.bands = eq::full_bands();
+    }
     let enabled = !locked && v.state.parametric_enabled;
     let pre_w = 56.0;
     let n = v.state.bands.len();
@@ -381,13 +387,19 @@ fn parametric(ui: &mut Ui, pal: &Palette, painter: &Painter, area: Rect, v: &mut
         }
         let type_rect = Rect::from_min_size(pos2(right.left(), on_rect.bottom() + 8.0), vec2(right.width(), 26.0));
         let tr_resp = pill(ui, pal, &cards_painter, type_rect, cards_clip, ui.scope_id().with(("phone-eq-type", i)), &type_text(&b.kind), false, !locked);
-        egui::Popup::menu(&tr_resp).show(|ui| {
-            for k in BAND_TYPES {
-                if ui.radio(b.kind == k, i18n::tr(eq::band_type_label(k))).clicked() {
-                    b.kind = k.to_string();
-                    ui.close();
+        // the band's type pops out as the phone's other menus do (the user's word of 2026-12-14)
+        let tall = popup_height(&tr_resp);
+        egui::Popup::menu(&tr_resp).close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside).width(POPUP_W).show(|ui| {
+            ui.set_width(POPUP_W);
+            ui.spacing_mut().item_spacing.y = 0.0;
+            egui::ScrollArea::vertical().id_salt(("phone-eq-type-menu", i)).max_height(tall).show(ui, |ui| {
+                for (j, k) in BAND_TYPES.iter().enumerate() {
+                    if menu_tick_row(ui, pal, Icon::Equalizer, i18n::tr(eq::band_type_label(k)), b.kind == *k, true, ("eq_band_type", j)) {
+                        b.kind = k.to_string();
+                        ui.close();
+                    }
                 }
-            }
+            });
         });
         let radius = 25.0;
         let q_centre = pos2(right.center().x, type_rect.bottom() + 14.0 + radius);
@@ -484,12 +496,15 @@ fn controls(ui: &mut Ui, pal: &Palette, v: &mut EqView) {
     let r = pill(ui, pal, &painter, preset, row, ui.scope_id().with("phone-eq-preset"), &format!("{shown} ▾"), false, !locked);
     v.hits.push(("eq_preset", preset));
     let r = if locked { r.on_hover_text(tr!("The equalizer is locked")) } else { r };
-    egui::Popup::menu(&r).show(|ui| {
-        ui.set_min_width(220.0);
-        egui::ScrollArea::vertical().max_height(360.0).show(ui, |ui| {
-            ui.label(RichText::new(tr!("Built-in")).small().color(pal.secondary));
-            for (name, _) in PRESETS.iter() {
-                if ui.selectable_label(v.mine.is_empty() && v.state.preset == *name, i18n::tr(name)).clicked() {
+    // the presets pop out as the phone's other menus do (the user's word of 2026-12-14)
+    let tall = popup_height(&r);
+    egui::Popup::menu(&r).close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside).width(POPUP_W).show(|ui| {
+        ui.set_width(POPUP_W);
+        ui.spacing_mut().item_spacing.y = 0.0;
+        egui::ScrollArea::vertical().id_salt("phone-eq-presets").max_height(tall).show(ui, |ui| {
+            menu_caption(ui, pal, tr!("Built-in"));
+            for (j, (name, _)) in PRESETS.iter().enumerate() {
+                if menu_tick_row(ui, pal, Icon::Equalizer, i18n::tr(name), v.mine.is_empty() && v.state.preset == *name, true, ("eq_builtin", j)) {
                     v.state.apply_preset(name);
                     v.state.graphic_enabled = true;
                     v.state.enabled = true;
@@ -497,10 +512,10 @@ fn controls(ui: &mut Ui, pal: &Palette, v: &mut EqView) {
                 }
             }
             if !v.presets.is_empty() {
-                ui.separator();
-                ui.label(RichText::new(tr!("My presets")).small().color(pal.secondary));
-                for (name, st) in v.presets {
-                    if ui.selectable_label(v.mine == name, name).clicked() {
+                menu_line(ui, pal);
+                menu_caption(ui, pal, tr!("My presets"));
+                for (j, (name, st)) in v.presets.iter().enumerate() {
+                    if menu_tick_row(ui, pal, Icon::Equalizer, name, v.mine == name, true, ("eq_mine", j)) {
                         let was_on = v.state.enabled;
                         *v.state = st.clone();
                         v.state.enabled = v.state.enabled || was_on;
@@ -521,54 +536,65 @@ fn controls(ui: &mut Ui, pal: &Palette, v: &mut EqView) {
     let r = icon_at(ui, more, Icon::More, false, true, tr!("More"), "phone-eq-more");
     v.hits.push(("eq_more", more));
     let mine = v.mine.to_string();
-    egui::Popup::menu(&r).show(|ui| {
-        ui.set_min_width(220.0);
-        if ui.button(tr!("Save as preset…")).clicked() {
-            *v.action = Some(EqAction::SaveAs);
-            ui.close();
-        }
-        if ui.add_enabled(!mine.is_empty(), egui::Button::new(tr!("Rename…"))).clicked() {
-            *v.action = Some(EqAction::Rename(mine.clone()));
-            ui.close();
-        }
-        if !mine.is_empty() {
-            if ui.button(tr!("Delete…")).clicked() {
-                *v.action = Some(EqAction::Delete(mine.clone()));
-                ui.close();
-            }
-        } else if v.presets.is_empty() {
-            ui.add_enabled(false, egui::Button::new(tr!("Delete…"))).on_disabled_hover_text(tr!("You have no presets of your own yet."));
-        } else {
-            ui.menu_button(tr!("Delete…"), |ui| {
-                ui.label(RichText::new(tr!("Delete which preset?")).small().color(pal.secondary));
-                for (name, _) in v.presets {
-                    if ui.button(name).clicked() {
+    // the rows pop out as every other menu of the phone does (the user's word of 2026-12-14:
+    // "EQ'... button options still use desktop UI, use pop out like every other button"); Delete…
+    // with no preset of one's own chosen lists them in place, as a song's More does
+    let deleting = ui.scope_id().with("phone-eq-more-delete");
+    if r.clicked() {
+        ui.data_mut(|d| d.insert_temp(deleting, false));
+    }
+    let tall = popup_height(&r);
+    egui::Popup::menu(&r).close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside).width(POPUP_W).show(|ui| {
+        ui.set_width(POPUP_W);
+        ui.spacing_mut().item_spacing.y = 0.0;
+        egui::ScrollArea::vertical().id_salt("phone-eq-more").max_height(tall).show(ui, |ui| {
+            if ui.data(|d| d.get_temp(deleting)).unwrap_or(false) {
+                menu_caption(ui, pal, tr!("Delete which preset?"));
+                for (j, (name, _)) in v.presets.iter().enumerate() {
+                    if menu_row_n(ui, pal, Icon::Trash, name, true, ("eq_delete_which", j)) {
                         *v.action = Some(EqAction::Delete(name.clone()));
                         ui.close();
                     }
                 }
-            });
-        }
-        if ui.add_enabled(!locked, egui::Button::new(tr!("Import…"))).clicked() {
-            *v.action = Some(EqAction::Import);
-            ui.close();
-        }
-        if ui.button(tr!("Export…")).clicked() {
-            *v.action = Some(EqAction::Export(if mine.is_empty() { v.state.preset.clone() } else { mine.clone() }));
-            ui.close();
-        }
-        ui.separator();
-        ui.add_enabled_ui(!locked, |ui| {
-            ui.checkbox(&mut v.state.prevent_clipping, tr!("Prevent clipping"));
-            if ui.button(tr!("Reset to Flat")).clicked() {
+                return;
+            }
+            if menu_row(ui, pal, Icon::Plus, tr!("Save as preset…"), true, "eq_save_as") {
+                *v.action = Some(EqAction::SaveAs);
+                ui.close();
+            }
+            // greyed while no preset of one's own is chosen (or there is none to delete)
+            if menu_row(ui, pal, Icon::Note, tr!("Rename…"), !mine.is_empty(), "eq_rename") {
+                *v.action = Some(EqAction::Rename(mine.clone()));
+                ui.close();
+            }
+            if menu_row(ui, pal, Icon::Trash, tr!("Delete…"), !mine.is_empty() || !v.presets.is_empty(), "eq_delete") {
+                if mine.is_empty() {
+                    ui.data_mut(|d| d.insert_temp(deleting, true));
+                } else {
+                    *v.action = Some(EqAction::Delete(mine.clone()));
+                    ui.close();
+                }
+            }
+            if menu_row(ui, pal, Icon::Folder, tr!("Import…"), !locked, "eq_import") {
+                *v.action = Some(EqAction::Import);
+                ui.close();
+            }
+            if menu_row(ui, pal, Icon::Folder, tr!("Export…"), true, "eq_export") {
+                *v.action = Some(EqAction::Export(if mine.is_empty() { v.state.preset.clone() } else { mine.clone() }));
+                ui.close();
+            }
+            menu_line(ui, pal);
+            if menu_tick_row(ui, pal, Icon::Speaker, tr!("Prevent clipping"), v.state.prevent_clipping, !locked, ("eq_prevent_clipping", 0)) {
+                v.state.prevent_clipping = !v.state.prevent_clipping;
+            }
+            if menu_row(ui, pal, Icon::Refresh, tr!("Reset to Flat"), !locked, "eq_reset") {
                 reset(v.state, *v.tab);
                 ui.close();
             }
+            if menu_tick_row(ui, pal, Icon::Lock, tr!("Lock the equalizer"), locked, true, ("eq_lock_row", 0)) {
+                *v.locked = !locked;
+            }
         });
-        let mut lock = locked;
-        if ui.checkbox(&mut lock, tr!("Lock the equalizer")).changed() {
-            *v.locked = lock;
-        }
     });
 }
 

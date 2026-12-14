@@ -18,7 +18,7 @@ use realhires::{i18n, tr};
 
 use crate::icons::{self, Icon};
 use crate::look::{self, Palette};
-use crate::phone::PhoneSheet;
+use crate::phone::PhonePage;
 use crate::pages::elided;
 use crate::player::{Page, Player};
 
@@ -307,13 +307,16 @@ impl Player {
             }
             let tex = tile.album.and_then(|a| self.covers.get(&self.lib.albums[a].key, &self.lib.album_paths[a]));
             crate::player::cover(&painter, r, tex.as_ref(), &tile.title, 8);
-            if tile.song.is_some() {
-                // a song: its title on the jacket's foot
-                let foot = Rect::from_min_max(pos2(r.left(), r.bottom() - 26.0), r.max);
-                painter.rect_filled(foot, CornerRadius { nw: 0, ne: 0, sw: 8, se: 8 }, Color32::from_black_alpha(150));
-                let g = elided(ui, i18n::tr_name(&tile.title), look::text(12.0), Color32::WHITE, side - 12.0);
-                painter.galley(pos2(foot.left() + 6.0, foot.center().y - g.size().y / 2.0), g, Color32::WHITE);
-            }
+            // its name (the song's, or the album's) at the jacket's bottom left, over a shade
+            // rising from its foot (APK 1.2, the user's ask of 2026-12-14: "the name of the
+            // songs should be displayed on the bottom left of each jacket"; a song's title had
+            // a band of its own, an album none)
+            let shade = Color32::from_black_alpha(170);
+            let fade = Rect::from_min_max(pos2(r.left(), r.bottom() - (side * 0.36).max(40.0)), pos2(r.right(), r.bottom() - 8.0));
+            crate::phoneplayer::gradient(&painter, fade, &[(0.0, Color32::TRANSPARENT), (1.0, shade)]);
+            painter.rect_filled(Rect::from_min_max(pos2(r.left(), r.bottom() - 8.0), r.max), CornerRadius { nw: 0, ne: 0, sw: 8, se: 8 }, shade);
+            let g = elided(ui, i18n::tr_name(&tile.title), look::title(14.0), Color32::WHITE, side - 16.0);
+            painter.galley(pos2(r.left() + 8.0, r.bottom() - 8.0 - g.size().y), g, Color32::WHITE);
             if tile.pinned {
                 let mark = Rect::from_min_size(pos2(r.right() - 26.0, r.top() + 4.0), vec2(22.0, 22.0));
                 painter.circle_filled(mark.center(), 11.0, Color32::from_black_alpha(150));
@@ -471,9 +474,9 @@ impl Player {
         let mut done = false;
         egui::Window::new(i18n::tr_name(&title).to_string())
             .id(egui::Id::new("phone-home-menu"))
-            .open(&mut open)
+            
             .collapsible(false)
-            .phone_sheet(ctx)
+            .phone_page(ctx, &mut open, i18n::tr_name(&title).to_string())
             .show(ctx, |ui| {
                 let pinned = self.state.is_home_pinned(&item);
                 let row = |ui: &mut Ui, icon: Icon, label: &str| -> bool {

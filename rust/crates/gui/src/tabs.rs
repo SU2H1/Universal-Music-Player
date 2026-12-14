@@ -19,7 +19,7 @@ use crate::library_pages::LibraryEntry;
 use crate::look::{self, Palette};
 use crate::pages::pill;
 use crate::player::{plural, ConfirmAction, Page, Player};
-use crate::phone::PhoneSheet;
+use crate::phone::PhonePage;
 
 /// Rules shown before the list of rules scrolls (the window fits a 768-pixel screen).
 const RULE_ROWS: f32 = 7.0;
@@ -341,20 +341,24 @@ impl Player {
 
     /// The menu of a tab (right click in the sidebar, "…" on its page).
     pub fn tab_menu(&mut self, ui: &mut Ui, name: &str) {
-        if ui.button(tr!("Edit Tab…")).clicked() {
+        // (on a phone the rows of its other menus, without a colour label: APK 1.2)
+        use crate::popmenu::item;
+        if item(ui, Icon::Filter, tr!("Edit Tab…"), true) {
             self.edit_tab(name);
             ui.close();
         }
-        if ui.button(tr!("Export Tab…")).clicked() {
+        if item(ui, Icon::Folder, tr!("Export Tab…"), true) {
             ui.close();
             self.export_tab(name);
         }
-        if ui.button(tr!("Delete Tab…")).clicked() {
+        if item(ui, Icon::Trash, tr!("Delete Tab…"), true) {
             self.confirm = Some(ConfirmAction::DeleteTab(name.to_string()));
             ui.close();
         }
-        ui.separator();
-        self.label_menu(ui, "tab", name);
+        if !crate::phone::is_phone(ui.ctx()) {
+            ui.separator();
+            self.label_menu(ui, "tab", name);
+        }
     }
 
     // -------------------------------------------------------------- the page ---
@@ -390,7 +394,7 @@ impl Player {
             }
             let r = icons::button(ui, Icon::More, 28.0, false, true, tr!("More"));
             self.tab_hits.more = Some(r.rect);
-            egui::Popup::menu(&r).show(|ui| self.tab_menu(ui, name));
+            crate::popmenu::menu(&r, false, |ui| self.tab_menu(ui, name));
         });
         ui.add_space(10.0);
         if all.is_empty() {
@@ -433,14 +437,14 @@ pub fn tab_window(p: &mut Player, ctx: &egui::Context, pal: &Palette) -> bool {
     let mut save = false;
     let mut cancel = false;
     let title = if w.old.is_some() { tr!("Edit Tab") } else { tr!("New Tab") };
-    let shown = egui::Window::new(title)
+    let shown = egui::Window::new(title.clone())
         .id(egui::Id::new("player-tab-window"))
-        .open(&mut open)
+        
         .collapsible(false)
         .resizable(false)
         .pivot(Align2::CENTER_CENTER)
         .default_pos(ctx.content_rect().center())
-        .phone_sheet(ctx)
+        .phone_page(ctx, &mut open, title)
         .show(ctx, |ui| {
             let field_w = text_width(ui, &fields);
             ui.horizontal(|ui| {

@@ -27,7 +27,7 @@ use crate::icons::{self, Icon};
 use crate::look::{self, Palette};
 use crate::pages::elided;
 use crate::player::{NameAction, Page, Player};
-use crate::phone::PhoneSheet;
+use crate::phone::PhonePage;
 
 /// The rows of song lists, in pixels: comfortable and compact.
 pub const ROW_COMFORTABLE: f32 = 30.0;
@@ -745,7 +745,7 @@ pub fn layout_window(p: &mut Player, ctx: &egui::Context, pal: &Palette) -> bool
     w.buttons.clear();
     egui::Window::new(tr!("Customize Layout"))
         .id(egui::Id::unique("player-layout-window"))
-        .open(&mut open)
+        
         .collapsible(false)
         .resizable(false)
         .min_width(width)
@@ -753,7 +753,7 @@ pub fn layout_window(p: &mut Player, ctx: &egui::Context, pal: &Palette) -> bool
         .max_height(max_height)
         .pivot(Align2::CENTER_CENTER)
         .default_pos(screen.center())
-        .phone_sheet(ctx)
+        .phone_page(ctx, &mut open, tr!("Customize Layout"))
         .show(ctx, |ui| {
             ui.set_width(width - 20.0);
             let mut combos = HashMap::new();

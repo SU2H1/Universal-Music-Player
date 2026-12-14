@@ -31,7 +31,10 @@ use crate::lyrics::{lyrics_job, LyricsWindow};
 use crate::plots::{self, SpectroTexture, State};
 use crate::style::*;
 use crate::work::{self, GraphWorker, LookupRequest, Msg, PlotCache, Post, ScanJob, Stamp};
-use crate::phone::PhoneSheet;
+use crate::phone::PhonePage;
+
+#[path = "qcphone.rs"]
+mod qcphone;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum View {
@@ -151,6 +154,10 @@ pub const MORE_MENU: [&[(&str, &str)]; 7] = [
     &[(n_!("Scan summary…"), "summary"), (n_!("Show problem files only"), "problems"), (n_!("Show all files"), "all")],
     &[(n_!("Delete all saved results…"), "forget")],
 ];
+
+/// APK 1.2: the More menu's entries a phone leaves out (Android has no file manager to show a
+/// file's folder or to open a file in).
+pub const PHONE_LEAVES_OUT: [&str; 2] = ["reveal", "open"];
 
 pub struct GroupFilter {
     pub mode: GroupMode,
@@ -388,6 +395,8 @@ pub struct App {
     quiet_refresh: bool,
     /// 2.30 (issue #13 1bo): the files the last Refresh found, for the links of the status line
     pub found_files: RefreshFiles,
+    /// APK 1.2: a phone shows the selected file's details as a page of their own (`qcphone`)
+    pub phone_file: bool,
 }
 
 fn index_of(v: Verdict) -> usize {
@@ -493,6 +502,7 @@ impl App {
             quiet_scan: false,
             quiet_refresh: false,
             found_files: RefreshFiles::default(),
+            phone_file: false,
         };
         let start = !initial.is_empty();
         for p in initial {
@@ -2189,11 +2199,10 @@ impl App {
             let mut close = false;
             egui::Window::new(tr!("About {app}", app = realhires::APP_NAME))
                 .id(egui::Id::unique("about-window"))
-                .open(&mut open)
                 .collapsible(false)
                 .resizable(false)
                 .anchor(Align2::CENTER_CENTER, Vec2::ZERO)
-                .phone_sheet(&ctx)
+                .phone_page(&ctx, &mut open, tr!("About {app}", app = realhires::APP_NAME))
                 .show(&ctx, |ui| {
                     crate::phone::max_width(ui, 460.0);
                     ui.label(
@@ -2267,6 +2276,10 @@ impl App {
             self.add_source(&p);
         }
         let pal = look::current(&ctx);
+        if crate::phone::is_phone(&ctx) {
+            self.page_phone(ui, &pal);
+            return;
+        }
         egui::Panel::top("qc-head")
             .frame(Frame::new().fill(pal.bg).inner_margin(Margin { left: 28, right: 28, top: 18, bottom: 6 }))
             .show_separator_line(false)
@@ -2418,26 +2431,9 @@ impl App {
         let mut own_row = false;
         ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = 8.0;
-            let clicked = icon_text_button(ui, Icon::Folder, tr!("Add Folder…"), true).clicked();
-            if let Some(d) = crate::folderbrowse::folder(ui.ctx(), clicked, "quality-folder", tr!("Choose a music folder")) {
-                self.add_source(&d.to_string_lossy());
-            }
-            let clicked = icon_text_button(ui, Icon::Note, tr!("Add Files…"), true).clicked();
-            if clicked && !crate::folderbrowse::in_app() {
-                self.add_files_dialog();
-            } else {
-                // a phone: one file at a time in the app's own window (the kinds are only needed
-                // when the window opens)
-                let exts: Vec<String> = if clicked {
-                    self.cfg.extension_set().iter().map(|e| e.trim_start_matches('.').to_string()).collect()
-                } else {
-                    Vec::new()
-                };
-                let exts: Vec<&str> = exts.iter().map(String::as_str).collect();
-                if let Some(f) = crate::folderbrowse::file(ui.ctx(), clicked, "quality-files", tr!("Choose audio files"), &exts, || None) {
-                    self.add_source(&f.to_string_lossy());
-                }
-            }
+            let folder = icon_text_button(ui, Icon::Folder, tr!("Add Folder…"), true).clicked();
+            let files = icon_text_button(ui, Icon::Note, tr!("Add Files…"), true).clicked();
+            self.add_clicked(ui.ctx(), folder, files);
             if flat_button(ui, tr!("Clear"), !self.scanning)
                 .on_hover_text(tr!("Remove every source and result from the list"))
                 .clicked()
@@ -2459,6 +2455,29 @@ impl App {
         if own_row {
             ui.add_space(6.0);
             ui.horizontal(|ui| self.toolbar_right(ui, false, full_id, gear_id));
+        }
+    }
+
+    /// What Add Folder… and Add Files… do (`folder`, `files`: clicked in this frame). On a phone
+    /// they open the app's own folder and file windows, which this keeps showing.
+    fn add_clicked(&mut self, ctx: &egui::Context, folder: bool, files: bool) {
+        if let Some(d) = crate::folderbrowse::folder(ctx, folder, "quality-folder", tr!("Choose a music folder")) {
+            self.add_source(&d.to_string_lossy());
+        }
+        if files && !crate::folderbrowse::in_app() {
+            self.add_files_dialog();
+        } else {
+            // a phone: one file at a time in the app's own window (the kinds are only needed
+            // when the window opens)
+            let exts: Vec<String> = if files {
+                self.cfg.extension_set().iter().map(|e| e.trim_start_matches('.').to_string()).collect()
+            } else {
+                Vec::new()
+            };
+            let exts: Vec<&str> = exts.iter().map(String::as_str).collect();
+            if let Some(f) = crate::folderbrowse::file(ctx, files, "quality-files", tr!("Choose audio files"), &exts, || None) {
+                self.add_source(&f.to_string_lossy());
+            }
         }
     }
 
@@ -2512,6 +2531,7 @@ impl App {
     /// (Add Folder…, Add Files…, the view switch and Settings… are buttons).
     fn more_menu(&mut self, ui: &mut Ui) {
         ui.set_min_width(300.0);
+        // (a phone's More is `qcphone::phone_more_menu()`)
         let mut act: Option<&'static str> = None;
         for (i, group) in MORE_MENU.iter().enumerate() {
             if i > 0 {
@@ -3101,6 +3121,15 @@ impl App {
     /// By album / By artist: cards like the player's album cards, with the
     /// fake/suspicious ring on the cover's corner.
     fn cards(&mut self, ui: &mut Ui, pal: &Palette) {
+        if self.no_cards(ui, pal) {
+            return;
+        }
+        let width = ui.available_width() - 12.0;
+        egui::ScrollArea::vertical().id_salt("cards").auto_shrink([false, false]).show(ui, |ui| self.card_grid(ui, pal, width));
+    }
+
+    /// The note shown instead of the cards when there are none; true then.
+    fn no_cards(&self, ui: &mut Ui, pal: &Palette) -> bool {
         if self.groups.is_empty() {
             ui.add_space(10.0);
             ui.label(secondary(
@@ -3111,10 +3140,15 @@ impl App {
                 },
                 pal,
             ));
-            return;
+            return true;
         }
+        false
+    }
+
+    /// The cards, `width` across, in rows (`cards()` scrolls them; a phone's page scrolls with
+    /// everything above them).
+    fn card_grid(&mut self, ui: &mut Ui, pal: &Palette, width: f32) {
         let gap = 22.0;
-        let width = ui.available_width() - 12.0;
         let cols = (((width + gap) / (168.0 + gap)).floor() as usize).max(1);
         let size = ((width + gap) / cols as f32 - gap).clamp(110.0, 220.0);
         let card_h = size + 64.0;
@@ -3122,7 +3156,7 @@ impl App {
         let songs = self.cfg.card_label.starts_with("Songs");
         let mut open: Option<usize> = None;
         let scroll_to = self.card_current.clone();
-        egui::ScrollArea::vertical().id_salt("cards").auto_shrink([false, false]).show(ui, |ui| {
+        {
             ui.add_space(6.0);
             for (row_i, chunk) in self.groups.chunks(cols).enumerate() {
                 ui.horizontal(|ui| {
@@ -3177,7 +3211,7 @@ impl App {
                 });
                 ui.add_space(gap - ui.spacing().item_spacing.y);
             }
-        });
+        }
         if let Some(i) = open {
             let gr = self.groups[i].clone();
             self.open_group(&gr);

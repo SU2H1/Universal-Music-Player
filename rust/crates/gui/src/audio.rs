@@ -2501,6 +2501,7 @@ impl Engine {
                 format_note: if exclusive || self.bit_perfect { String::new() } else { audioout::format_note(wanted, format) },
                 ..Default::default()
             };
+            debug_opened(&info);
             if let Output::Null { stop, .. } = &self.output {
                 stop.store(true, Ordering::Relaxed);
             }
@@ -2651,6 +2652,7 @@ impl Engine {
             format_note: note,
             ..Default::default()
         };
+        debug_opened(&info);
         let key: OutKey = (rate, ours, channels, false);
         self.output = Output::Cpal { _stream: stream, info, device: name, rates, default_rate, key, bp };
         #[cfg(windows)]
@@ -2799,6 +2801,7 @@ impl Engine {
             sample_format: plan.format,
             ..Default::default()
         };
+        debug_opened(&info);
         #[cfg(windows)]
         {
             let out = crate::audio_wasapi::open(&found.chosen, plan.rate, plan.format, plan.channels, self.shared.clone())
@@ -3147,6 +3150,17 @@ where
     )
 }
 
+/// APK 1.2: Debug mode records each output opened, as Playback info shows it.
+fn debug_opened(info: &OutputInfo) {
+    if realhires::applog::debug_on() {
+        let from = info.resampled_from.map(|r| format!(", converted from {r} Hz")).unwrap_or_default();
+        realhires::applog::debug(
+            "playback",
+            &format!("The output \"{}\" was opened: {} Hz, {} channels, {}{from}.", info.device, info.rate, info.channels, info.format),
+        );
+    }
+}
+
 /// 2.30 (issue #13 1bt): what an error the output reports while it plays does.  A buffer
 /// underrun or overrun (macOS reports one each time its audio thread was late, and the stream
 /// goes on; the other systems' streams recover from one by themselves), a device the system
@@ -3158,6 +3172,8 @@ pub(crate) fn stream_error(shared: &Shared, e: &cpal::Error) {
     use cpal::ErrorKind as K;
     let words = e.to_string();
     let words = words.trim().trim_end_matches('.');
+    // (Debug mode: every one, at once; APK 1.2)
+    realhires::applog::debug("playback", &format!("The output reported: {words}."));
     match e.kind() {
         K::Xrun | K::DeviceChanged | K::RealtimeDenied => {
             let mut g = shared.glitches.lock().unwrap();

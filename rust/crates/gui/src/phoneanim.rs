@@ -58,6 +58,50 @@ pub struct Anim {
     /// the player's slide: when it began and whether it opens
     player: Option<(Instant, bool)>,
     pub ghost: Option<Ghost>,
+    /// APK 1.2: the side the next page comes in from, when a finger swiped to it (1 from the
+    /// right, -1 from the left), instead of a tab's fade
+    pub next_dir: Option<f32>,
+    /// APK 1.2: a finger pulling the full-screen player down (`player_pull()`)
+    pull: Pull,
+    /// APK 1.2: how far down the player already was when a finger let it go (0 to 1), so its
+    /// slide down goes on from there
+    leave_from: Option<f32>,
+    /// APK 1.2: a finger moving the full-screen player's picture sideways (`cover_slide()`)
+    slide: Slide,
+}
+
+/// APK 1.2 (issue #96, the user's ask of 2026-12-14: "Are you going to add swiping song
+/// animation?"): the full-screen player's picture following a finger sideways.
+#[derive(Clone, Copy, Default, Debug)]
+struct Slide {
+    /// where the finger came down (while it is down)
+    start: Option<egui::Pos2>,
+    /// whether the finger moves the picture (decided once it has moved `phone::DRAG_DECIDE`
+    /// points mostly sideways), or the drag was left to what is under it
+    across: Option<bool>,
+    /// how far the picture is moved (points; to the left below 0)
+    dx: f32,
+    /// let go: when, from where, and the song it goes to (1 the next, -1 the previous, 0 none:
+    /// it springs back)
+    settle: Option<(Instant, f32, i8)>,
+}
+
+/// How far a picture let go of goes on to the next song's, as a share of its width (less
+/// with a flick).
+pub const SLIDE_PAST: f32 = 0.35;
+
+/// APK 1.2: a finger pulling the full-screen player down by its cover.
+#[derive(Clone, Copy, Default, Debug)]
+struct Pull {
+    /// where the finger came down (while it is down)
+    start: Option<egui::Pos2>,
+    /// whether the finger pulls the player down (decided once it has moved
+    /// `phone::DRAG_DECIDE` points), or the drag was left to what is under it
+    down: Option<bool>,
+    /// how far down the player is pulled, in points
+    dy: f32,
+    /// the player going back up after a pull that was not enough: when that began, from where
+    settle: Option<(Instant, f32)>,
 }
 
 impl Player {
@@ -66,9 +110,12 @@ impl Player {
     pub(crate) fn page_shift(&mut self, ctx: &egui::Context, width: f32) -> (f32, f32) {
         let now = (self.page.clone(), self.back.len(), self.phone.more);
         let anim = &mut self.phone.anim;
+        let swiped = anim.next_dir.take();
         if let Some(last) = &anim.last {
             if *last != now && on() {
-                let dir = if now.1 > last.1 {
+                let dir = if let Some(d) = swiped {
+                    d
+                } else if now.1 > last.1 {
                     1.0
                 } else if now.1 < last.1 {
                     -1.0
@@ -100,6 +147,12 @@ impl Player {
             anim.player_was = open;
             // (leaving needs the colour and the cover it was drawn with)
             anim.player = (on() && (open || anim.ghost.is_some())).then(|| (Instant::now(), open));
+            // (a player a finger pulled down goes on down from where it was let go)
+            if let (Some(from), Some((since, false))) = (anim.leave_from.take(), anim.player.as_mut()) {
+                let t = 1.0 - (1.0 - from.clamp(0.0, 1.0)).cbrt();
+                *since -= std::time::Duration::from_secs_f32(t * PLAYER_MS / 1000.0);
+            }
+            anim.leave_from = None;
         }
         let (since, opens) = anim.player?;
         if opens != open {
@@ -114,6 +167,171 @@ impl Player {
         ctx.request_repaint();
         let e = ease_out(t);
         Some(if opens { 1.0 - e } else { e })
+    }
+
+    /// How far down (points) a finger pulls the full-screen player in this frame (the user's
+    /// report of 2026-12-14: swiping "feels sluggish/laggy aka not responsive"): a drag down
+    /// that starts on the cover moves the player along with the finger, over the page. Let go a
+    /// fifth of the screen down, or thrown down (`phone::FLICK`), and the player is left (the
+    /// user's ask of 2026-12-13, "swipe down is close"), sliding on down from there; otherwise
+    /// it goes back up. Not on the back of the jacket (its songs scroll), over the lyrics or Up
+    /// Next, a menu or Playback info, held sideways, or in the Mainstream layout's own player.
+    pub(crate) fn player_pull(&mut self, ctx: &egui::Context) -> f32 {
+        use crate::phone::{DRAG_DECIDE, FLICK, SWIPE};
+        let screen = ctx.viewport_rect();
+        let (origin, at, down, vel) = ctx.input(|i| (i.pointer.press_origin(), i.pointer.latest_pos(), i.pointer.primary_down(), i.pointer.velocity()));
+        let cover = self.full_screen.as_ref().filter(|f| !f.lyrics && !f.up_next).and_then(|f| f.hits.cover);
+        let upright = screen.width() <= screen.height() * 1.15;
+        let mut pl = self.phone.anim.pull;
+        if down {
+            if let (Some(o), Some(p)) = (origin, at) {
+                if pl.start.is_none() {
+                    let ours = upright
+                        && !self.np_songs
+                        && !self.main_phone()
+                        && self.info.is_none()
+                        && !egui::Popup::is_any_open(ctx)
+                        && cover.is_some_and(|r| r.contains(o))
+                        && ctx.layer_id_at(o).is_none_or(|l| l == egui::LayerId::background());
+                    pl.start = Some(o);
+                    pl.down = (!ours).then_some(false);
+                    pl.settle = None;
+                }
+                let moved = p - o;
+                if pl.down.is_none() && moved.length() > DRAG_DECIDE {
+                    pl.down = Some(moved.y > 2.0 * moved.x.abs());
+                }
+                if pl.down == Some(true) {
+                    pl.dy = (moved.y - DRAG_DECIDE).max(0.0);
+                    ctx.request_repaint();
+                }
+            }
+        } else if pl.start.take().is_some() && pl.down.take() == Some(true) {
+            let far = pl.dy >= (screen.height() * 0.2).max(2.0 * SWIPE);
+            let thrown = vel.y > FLICK && pl.dy > SWIPE * 0.5;
+            if far || thrown {
+                let from = pl.dy / screen.height().max(1.0);
+                pl.dy = 0.0;
+                self.phone.anim.pull = pl;
+                self.leave_full_screen();
+                self.phone.anim.leave_from = Some(from);
+                return 0.0;
+            }
+            if on() && pl.dy > 0.0 {
+                pl.settle = Some((Instant::now(), pl.dy));
+            }
+            pl.dy = 0.0;
+        }
+        let mut dy = pl.dy;
+        if let Some((since, from)) = pl.settle {
+            let t = since.elapsed().as_secs_f32() * 1000.0 / crate::phone::SETTLE_MS;
+            if t >= 1.0 {
+                pl.settle = None;
+            } else {
+                ctx.request_repaint();
+                dy = from * (1.0 - ease_out(t));
+            }
+        }
+        self.phone.anim.pull = pl;
+        dy
+    }
+
+    /// APK 1.2: the full-screen player's picture (`cover`, where it takes the finger) moved
+    /// sideways by a finger: how far it is moved now (points; `width` is the way to the
+    /// neighbour's place) and the song to go to in this frame (1 the next, -1 the previous).
+    /// Let go `SLIDE_PAST` of the way across, or thrown, it slides out while the neighbour's
+    /// picture slides in, and the song changes when it is in place; otherwise it springs back.
+    /// `prev` is false at the start of the list: the picture then only gives a little, and let
+    /// go far enough it starts the song again, as Previous does. Without animations the song
+    /// changes when the finger is lifted. Not over a menu or a window, nor while `enabled` is
+    /// false (the lyrics, Up Next, a turning jacket).
+    pub(crate) fn cover_slide(&mut self, ctx: &egui::Context, cover: Rect, width: f32, enabled: bool, prev: bool) -> (f32, Option<i8>) {
+        use crate::phone::{DRAG_DECIDE, FLICK, SETTLE_MS, SWIPE};
+        let (origin, at, down, vel) = ctx.input(|i| (i.pointer.press_origin(), i.pointer.latest_pos(), i.pointer.primary_down(), i.pointer.velocity()));
+        let mut sl = self.phone.anim.slide;
+        let mut change = None;
+        let room = |dx: f32| if dx > 0.0 { prev } else { true };
+        if down {
+            if let (Some(o), Some(p)) = (origin, at) {
+                if sl.start.is_none() {
+                    // (a picture still sliding out: its song comes now)
+                    if let Some((_, _, way)) = sl.settle.take() {
+                        if way != 0 {
+                            change = Some(way);
+                        }
+                    }
+                    let ours = enabled
+                        && self.info.is_none()
+                        && !egui::Popup::is_any_open(ctx)
+                        && cover.contains(o)
+                        && ctx.layer_id_at(o).is_none_or(|l| l == egui::LayerId::background());
+                    sl.start = Some(o);
+                    sl.across = (!ours).then_some(false);
+                    sl.settle = None;
+                }
+                let moved = p - o;
+                if sl.across.is_none() && moved.length() > DRAG_DECIDE {
+                    let across = moved.x.abs() > 1.5 * moved.y.abs();
+                    sl.across = Some(across);
+                    // (the back's list of songs lets go of the finger)
+                    if across {
+                        ctx.set_dragged_id(egui::Id::NULL.with("phone-cover-slide"));
+                    }
+                }
+                if sl.across == Some(true) {
+                    let x = moved.x - DRAG_DECIDE * moved.x.signum();
+                    sl.dx = if room(x) { x } else { x * 0.25 };
+                    ctx.request_repaint();
+                }
+            }
+        } else if sl.start.take().is_some() && sl.across.take() == Some(true) {
+            let thrown = vel.x.abs() > FLICK * 0.5 && vel.x.signum() == sl.dx.signum() && sl.dx.abs() > SWIPE * 0.5;
+            let far = sl.dx.abs() >= (width * SLIDE_PAST).max(SWIPE);
+            let way: i8 = if sl.dx < 0.0 { 1 } else { -1 };
+            if (far || thrown) && room(sl.dx) {
+                if on() {
+                    sl.settle = Some((Instant::now(), sl.dx, way));
+                } else {
+                    change = Some(way);
+                    sl.dx = 0.0;
+                }
+            } else {
+                // (at the start of the list, as far as Previous goes: the song starts again)
+                if (far || thrown) && way == -1 {
+                    change = Some(-1);
+                }
+                if on() && sl.dx != 0.0 {
+                    sl.settle = Some((Instant::now(), sl.dx, 0));
+                }
+                sl.dx = 0.0;
+            }
+        }
+        let mut dx = sl.dx;
+        if let Some((since, from, way)) = sl.settle {
+            let t = since.elapsed().as_secs_f32() * 1000.0 / SETTLE_MS;
+            // out to the neighbour's place, or back into place
+            let to = -(way as f32) * width;
+            if t >= 1.0 {
+                sl.settle = None;
+                sl.dx = 0.0;
+                dx = 0.0;
+                if way != 0 {
+                    change = Some(way);
+                }
+            } else {
+                ctx.request_repaint();
+                dx = from + (to - from) * ease_out(t);
+                sl.dx = 0.0;
+            }
+        }
+        self.phone.anim.slide = sl;
+        (dx, change)
+    }
+
+    /// Tests: how far a finger pulls the full-screen player down now (points).
+    #[cfg(test)]
+    pub fn pulled(&self) -> f32 {
+        self.phone.anim.pull.dy
     }
 
     /// The full-screen player over the page while it slides: itself while it opens (it takes

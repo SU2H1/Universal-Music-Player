@@ -17,7 +17,7 @@ use realhires::{n_, tr};
 use crate::icons::{self, Icon};
 use crate::look::Palette;
 use crate::player::Player;
-use crate::phone::PhoneSheet;
+use crate::phone::PhonePage;
 
 /// The window's notes (translated where they are shown).
 pub const SYNCED_NOTE: &str = n_!(
@@ -215,13 +215,13 @@ pub fn edit_lyrics_window(p: &mut Player, ctx: &egui::Context, pal: &Palette) ->
     let width = 560.0f32.min(screen.width() - 60.0);
     egui::Window::new(tr!("Edit Lyrics"))
         .id(egui::Id::unique("player-edit-lyrics"))
-        .open(&mut open)
+        
         .collapsible(false)
         .resizable(false)
         .pivot(Align2::CENTER_CENTER)
         .default_pos(screen.center())
         .max_height(screen.height() - 40.0)
-        .phone_sheet(ctx)
+        .phone_page(ctx, &mut open, tr!("Edit Lyrics"))
         .show(ctx, |ui| {
             ui.set_width(width);
             ui.label(RichText::new(&w.heading).font(crate::look::title(18.0)).color(pal.text));

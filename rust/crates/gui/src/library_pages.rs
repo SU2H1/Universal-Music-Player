@@ -364,7 +364,7 @@ impl Player {
             if playable {
                 // 2.4: a right click on a song opens its menu
                 let path = r.path.clone();
-                resp.context_menu(|ui| self.song_menu(ui, &path));
+                self.song_context(&resp, &path); // (a phone's own menu on a held finger, APK 1.2)
             }
             if playable && resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
                 play = Some(i);
@@ -607,7 +607,8 @@ impl Player {
                 ui.label(RichText::new(tr!("Recently Added")).font(look::title(18.0)).color(pal.text));
                 ui.add_space(8.0);
                 let albums: Vec<usize> = self.lib.recent.iter().take(12).copied().collect();
-                egui::ScrollArea::horizontal().id_salt("home-recent").show(ui, |ui| {
+                let id = ui.scope_id().with("home-recent");
+                let row = crate::phone::row(ui, id, |ui| {
                     ui.horizontal(|ui| {
                         ui.spacing_mut().item_spacing.x = 18.0;
                         for a in albums {
@@ -615,6 +616,7 @@ impl Player {
                         }
                     });
                 });
+                self.phone.no_swipe.push(row.inner_rect); // APK 1.2: the row moves, not the page
             }
         });
     }
@@ -857,7 +859,12 @@ impl Player {
                         if resp.clicked() {
                             self.go(Page::Playlist(id.clone()));
                         }
-                        resp.context_menu(|ui| self.playlist_menu(ui, id)); // 2.3
+                        if crate::phone::is_phone(ui.ctx()) {
+                            // APK 1.2: a held card pops the playlist's options out of it
+                            self.phone_card_popup(&resp, pal, crate::phonealbum::HeroMenu::Playlist(id.clone()));
+                        } else {
+                            resp.context_menu(|ui| self.playlist_menu(ui, id)); // 2.3
+                        }
                     }
                 });
                 ui.add_space(gap - ui.spacing().item_spacing.y);
@@ -872,7 +879,10 @@ impl Player {
         };
         // the back link and, at the right, the page's search box (2.6, 1ac)
         let mut back = false;
-        self.search_row(ui, pal, |_, ui| back = back_link(ui, pal, tr!("Playlists")).clicked());
+        // (a phone's bar at the top has Back, APK 1.2)
+        if !crate::phone::is_phone(ui.ctx()) {
+            self.search_row(ui, pal, |_, ui| back = back_link(ui, pal, tr!("Playlists")).clicked());
+        }
         if back {
             self.go(Page::Playlists);
             return;
@@ -881,6 +891,15 @@ impl Player {
         let all: Vec<String> = pl.songs.iter().filter(|s| !self.hidden.contains(*s)).cloned().collect();
         // 2.6 (1ac): the songs the search box keeps; Play and Shuffle play them
         let songs: Vec<String> = self.filter_songs(&format!("playlist:{id}"), std::sync::Arc::new(all.clone())).to_vec();
+        if crate::phone::is_phone(ui.ctx()) {
+            let tracks: Vec<&Track> = all.iter().filter_map(|p| self.lib.track(p)).collect();
+            let meta = if self.page_filtering() {
+                of_count(songs.len(), all.len(), "song")
+            } else {
+                tr!("{a}, {b}", a = self::songs(all.len()), b = minutes_text(&tracks))
+            };
+            self.phone_playlist_head(ui, pal, id, &pl.name, &all, &songs, &meta);
+        } else {
         ui.horizontal(|ui| {
             // 2.11: its own picture, if any; a click opens Playlist Cover…
             let (crect, cresp) = ui.allocate_exact_size(vec2(180.0, 180.0), Sense::click());
@@ -919,6 +938,7 @@ impl Player {
                 });
             });
         });
+        }
         ui.add_space(16.0);
         if all.is_empty() {
             ui.label(RichText::new(tr!("This playlist is empty. Add songs with “Add to playlist” in any song's menu.")).color(pal.secondary));
@@ -1036,7 +1056,7 @@ impl Player {
                         let detail_rect = Rect::from_min_size(pos2(rect.left() + 18.0, rect.bottom() - 30.0), g.size());
                         p.galley(detail_rect.min, g, Color32::WHITE);
                         if let (Some(path), "Your top song") = (&top_song, english[k].0.as_str()) {
-                            resp.context_menu(|ui| self.song_menu(ui, path));
+                            self.song_context(&resp, path); // (a phone's own menu on a held finger, APK 1.2)
                         }
                         if resp.clicked() {
                             follow = Some(targets[k].clone());

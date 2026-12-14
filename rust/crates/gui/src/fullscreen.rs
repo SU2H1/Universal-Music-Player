@@ -118,6 +118,71 @@ pub(crate) fn link_text(ui: &mut Ui, pos: egui::Pos2, text: &str, font: egui::Fo
 }
 
 impl Player {
+    /// The song's title and, under it, "artist - album" on a phone's full-screen player (APK 1.2,
+    /// the user's ask of 2026-12-14, another app's player as a layout idea only): each artist a
+    /// link to their page, the album (and the title) to the album's page; a line too long for
+    /// `room` moves from right to left (`marquee.rs`). `title_at`: the title's top left corner;
+    /// `line_y`: the middle height of the second line. Returns where the title shows, the
+    /// artists' links and the link tapped (`Link::Album` for the title or the album).
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn phone_song_lines(
+        &mut self,
+        ui: &mut Ui,
+        pal: &Palette,
+        path: &str,
+        t: &realhires::musiclib::Track,
+        title_at: egui::Pos2,
+        line_y: f32,
+        room: f32,
+        fonts: (egui::FontId, egui::FontId),
+    ) -> (Rect, Vec<(Rect, crate::pages::Link)>, Option<crate::pages::Link>) {
+        use crate::pages::Link;
+        let (title_font, line_font) = fonts;
+        let has_album = self.lib.album_of(path).is_some();
+        let album_link = has_album.then_some(Link::Album);
+        let title = realhires::i18n::tr_name(&t.display_title()).to_string();
+        let layout = |text: &str, font: &egui::FontId, colour: Color32| ui.ctx().fonts_mut(|f| f.layout_no_wrap(text.to_string(), font.clone(), colour));
+        let g = layout(&title, &title_font, pal.text);
+        let centre = pos2(title_at.x, title_at.y + g.size().y / 2.0);
+        let full = vec![(g, album_link.clone())];
+        let short = || vec![(crate::pages::elided(ui, &title, title_font.clone(), pal.text, room), album_link.clone())];
+        let (title_rect, _, title_tap) = crate::marquee::line(ui, full, short, centre, room, pal.text, ui.scope_id().with("fs-title-line"));
+        // "artist, artist - album"
+        let artists = self.lib.artists_of(t);
+        let album = realhires::i18n::tr_name(&t.display_album()).to_string();
+        let colour = pal.secondary;
+        let mut full = crate::pages::artist_pieces(ui, line_font.clone(), colour, &artists, f32::INFINITY);
+        let with_album = !album.is_empty();
+        if with_album {
+            full.push((layout(" - ", &line_font, colour), None));
+            full.push((layout(&album, &line_font, colour), album_link.clone()));
+        }
+        let short = || {
+            // cut short (animations off): the artists first, then as much of the album as fits
+            let (dash, whole) = (layout(" - ", &line_font, colour), layout(&album, &line_font, colour));
+            let names: f32 = crate::pages::artist_pieces(ui, line_font.clone(), colour, &artists, f32::INFINITY).iter().map(|(g, _)| g.size().x).sum();
+            let for_names = if with_album { names.min(room * 0.55).max(room - dash.size().x - whole.size().x) } else { room };
+            let mut v = crate::pages::artist_pieces(ui, line_font.clone(), colour, &artists, for_names.min(room));
+            let used: f32 = v.iter().map(|(g, _)| g.size().x).sum();
+            let left = room - used - dash.size().x;
+            if with_album && left > 24.0 {
+                v.push((dash, None));
+                v.push((crate::pages::elided(ui, &album, line_font.clone(), colour, left), album_link.clone()));
+            }
+            v
+        };
+        let (_, rects, line_tap) = crate::marquee::line(ui, full, short, pos2(title_at.x, line_y), room, colour, ui.scope_id().with("fs-artist-line"));
+        let artist_rects = rects.into_iter().filter(|(_, l)| matches!(l, Link::Artist(_))).collect();
+        (title_rect, artist_rects, title_tap.or(line_tap))
+    }
+
+    /// Whether the songs play from an album's page (APK 1.2): a phone's full-screen player then
+    /// leaves "Playing from" out, as the album is under the song's title (the user's word of
+    /// 2026-12-14: "why is the album name on top").
+    pub(crate) fn playing_from_album(&self) -> bool {
+        matches!(self.queue_page, Some(Page::Album(_)))
+    }
+
     /// The full-screen player's background: the page's background, or in the Ethical layout
     /// (2.11) the bottom of the jacket's gradient once its colour is known.
     pub fn full_screen_background(&self, pal: &Palette) -> Color32 {
@@ -128,6 +193,21 @@ impl Player {
     /// gradient (top, bottom) from the colour of the playing song's cover, dark for a dark
     /// theme and light for a light one (`jacketcolour::backdrop()`); None in the other
     /// layouts, with nothing playing, or before the cover's colour is known.
+    /// APK 1.2: the large cover of the song `path` (asked for when missing) and the player's
+    /// colours for it (`jacketcolour::backdrop()`), for the picture coming in while a finger
+    /// slides the full-screen player's picture.
+    pub(crate) fn cover_and_tint(&mut self, path: &str, pal: &Palette) -> (Option<egui::TextureHandle>, Option<(Color32, Color32)>) {
+        let track = self.lib.track(path).cloned().unwrap_or_else(|| realhires::musiclib::Track { path: path.to_string(), ..Default::default() });
+        let key = track.song().album_key();
+        let paths: Vec<String> = self.lib.album_of(path).map(|a| a.tracks.iter().map(|t| t.path.clone()).collect()).unwrap_or_else(|| vec![path.to_string()]);
+        let tex = self.covers.get_large(&key, &paths);
+        let tint = self.covers.colour(&key).map(|c| {
+            let ([r1, g1, b1], [r2, g2, b2]) = realhires::jacketcolour::backdrop(c, pal.dark);
+            (Color32::from_rgb(r1, g1, b1), Color32::from_rgb(r2, g2, b2))
+        });
+        (tex, tint)
+    }
+
     pub(crate) fn full_screen_backdrop(&self, pal: &Palette) -> Option<(Color32, Color32)> {
         if !self.state.layout.ethical() {
             return None;
@@ -520,7 +600,7 @@ impl Player {
             _ => None,
         };
         let rgb = |[r, g, b]: [u8; 3]| Color32::from_rgb(r, g, b);
-        let (tint_top, tint_bottom) = match cover_key.as_deref().and_then(|k| self.covers.colour(k)) {
+        let (mut tint_top, mut tint_bottom) = match cover_key.as_deref().and_then(|k| self.covers.colour(k)) {
             Some(c) => {
                 let (t, b) = realhires::jacketcolour::backdrop(c, pal.dark);
                 (rgb(t), rgb(b))
@@ -530,7 +610,10 @@ impl Player {
         // ("Have whatever you have right now as a option": Settings → Appearance → Layout → Full-screen
         // cover on a phone → Square keeps the square jacket on the theme's background)
         let across = !self.state.layout.square_cover();
-        let seamless = across && side_stage.is_none() && !lyrics_shown && !up_next_on && cover_tex.is_some();
+        // (APK 1.2: held upright, Up Next is a page over the player, `phonequeue.rs`; held
+        // sideways it takes the cover's square)
+        let stage_queue = up_next_on && side_stage.is_some();
+        let seamless = across && side_stage.is_none() && !lyrics_shown && !stage_queue && cover_tex.is_some();
         // the user's report on 1.0 of 2026-12-14 ("when you flip it the back shrinks and the
         // original image (front) is still displayed"): turned over, the back's picture fills the
         // cover's place instead of the front, and while it turns the jacket paints the turn there
@@ -541,9 +624,56 @@ impl Player {
             (true, true) if self.np_songs && !self.jacket.turning() => back_tex,
             _ => None,
         };
-        if across {
-            hits.seamless = crate::phoneplayer::backdrop(ui, tint_top, tint_bottom, face.as_ref(), song_top - 8.0);
+        // ---- APK 1.2 (the user's ask of 2026-12-14, "Are you going to add swiping song
+        // animation?"): the picture follows a finger sideways, the next song's picture coming
+        // in after it from the right (the previous one's from the left), and the player's colour
+        // turning into that song's on the way (`phoneanim::cover_slide()`); the back of the
+        // jacket changes the song without moving
+        let stage_at = side_stage.unwrap_or_else(|| Rect::from_min_max(pos2(area.left() + m, area.top() + 64.0), pos2(area.right() - m, song_top - 16.0)));
+        let square_side = stage_at.width().min(stage_at.height()).max(80.0);
+        let square = Rect::from_center_size(stage_at.center(), vec2(square_side, square_side));
+        let slide_w = if seamless {
+            crate::phoneplayer::seamless_rect(ui.ctx().viewport_rect(), song_top - 8.0).width()
+        } else {
+            square.width() + crate::jacket::SLIDE_GAP
+        };
+        let can_slide = now.is_some() && !lyrics_shown && !stage_queue && !(up_next_on && side_stage.is_none()) && !self.jacket.turning();
+        let next_path = self.queue.as_ref().and_then(|q| q.up_next(1).into_iter().next());
+        let prev_path = self.queue.as_ref().and_then(|q| q.previous_song().map(String::from));
+        let (slide_dx, slide_to) = self.cover_slide(ui.ctx(), square, slide_w, can_slide, prev_path.is_some());
+        let shown_dx = if self.np_songs { 0.0 } else { slide_dx };
+        // (both neighbours' pictures are asked for while the player shows, so they are there
+        // when a finger comes)
+        let next_cover = match &next_path {
+            Some(p) if now.is_some() => self.cover_and_tint(p, pal),
+            _ => (None, None),
+        };
+        let prev_cover = match &prev_path {
+            Some(p) if now.is_some() => self.cover_and_tint(p, pal),
+            _ => (None, None),
+        };
+        let (beside, beside_tint) = match shown_dx {
+            d if d < 0.0 => next_cover,
+            d if d > 0.0 => prev_cover,
+            _ => (None, None),
+        };
+        if let Some((t, b)) = beside_tint {
+            let f = (shown_dx.abs() / slide_w.max(1.0)).clamp(0.0, 1.0);
+            tint_top = tint_top.lerp_to_gamma(t, f);
+            tint_bottom = tint_bottom.lerp_to_gamma(b, f);
         }
+        // (the song changes once the picture coming in is in place; this frame still shows it
+        // there, the next one the new song)
+        match slide_to {
+            Some(1) => self.next(),
+            Some(-1) => self.previous_song_now(),
+            _ => {}
+        }
+        if across {
+            let dx = if face.is_some() && !self.np_songs { shown_dx } else { 0.0 };
+            hits.seamless = crate::phoneplayer::backdrop_sliding(ui, tint_top, tint_bottom, face.as_ref(), song_top - 8.0, dx, beside.as_ref());
+        }
+        self.jacket.slide = (!seamless && shown_dx != 0.0).then(|| (shown_dx, beside.clone(), side_stage.unwrap_or(ui.ctx().viewport_rect())));
         // (its colour and cover, for its slide down when it is left: `phoneanim.rs`)
         self.phone.anim.ghost = Some(match across {
             true => crate::phoneanim::Ghost { top: tint_top, bottom: tint_bottom, cover: face.as_ref().map(|t| t.id()), fade_end: song_top - 8.0 },
@@ -552,9 +682,11 @@ impl Player {
         self.jacket.seamless_at = seamless.then(|| {
             let screen = ui.ctx().viewport_rect();
             let place = crate::phoneplayer::seamless_rect(screen, song_top - 8.0);
-            // the back's texts: below the header, inside the screen, above the song's title
-            let texts = Rect::from_min_max(pos2(col.left() + 4.0, col.top() + 62.0), pos2(col.right() - 4.0, (song_top - 8.0).min(place.bottom())));
-            (place, texts, tint_top)
+            // the back's texts: below the header, inside the screen, down to the song's title
+            // (APK 1.2, the user's report of 2026-12-14 "So much free space for album content,
+            // use free space": the songs went no lower than the picture, half the screen)
+            let texts = Rect::from_min_max(pos2(col.left() + 4.0, col.top() + 62.0), pos2(col.right() - 4.0, song_top - 8.0));
+            (place, texts, tint_top, tint_bottom)
         });
         // ---- the top: back to the page, where it plays from
         let exit = Rect::from_min_size(pos2(col.left() + m - 6.0, col.top() + 10.0), vec2(40.0, 40.0));
@@ -564,7 +696,7 @@ impl Player {
             self.leave_full_screen();
             return;
         }
-        if now.is_some() && !self.queue_name.is_empty() {
+        if now.is_some() && !self.queue_name.is_empty() && !self.playing_from_album() {
             let name = crate::player::shown_queue_name(&self.queue_name);
             let width = col.width() - 2.0 * (m + 44.0);
             let at = pos2(col.center().x, col.top() + 14.0);
@@ -619,32 +751,23 @@ impl Player {
             let buttons_w = 132.0;
             let room = col.width() - 2.0 * m - buttons_w;
             let pos = pos2(col.left() + m, song_top);
-            let title = t.display_title();
-            if self.lib.album_of(path).is_some() {
-                let (r, clicked) = link_text(ui, pos, &title, look::title(21.0), pal.text, room, "title");
-                hits.title = Some(r);
-                if clicked {
+            // the title, and "artist - album" under it, each moving when too long (APK 1.2)
+            let (r, rects, tapped) = self.phone_song_lines(ui, pal, path, t, pos, song_top + 40.0, room, (look::title(21.0), look::text(15.0)));
+            hits.title = Some(r);
+            hits.artists = rects;
+            match tapped {
+                Some(crate::pages::Link::Album) => {
                     if let Some(key) = self.lib.album_of(path).map(|a| a.key.clone()) {
                         self.full_screen_go(Page::Album(key));
                         return;
                     }
                 }
-            } else {
-                let g = crate::pages::elided(ui, &title, look::title(21.0), pal.text, room);
-                hits.title = Some(Rect::from_min_size(pos, g.size()));
-                ui.painter().galley(pos, g, pal.text);
-            }
-            let artists = self.lib.artists_of(t);
-            let pieces = crate::pages::artist_pieces(ui, look::text(15.0), pal.secondary, &artists, room);
-            let total: f32 = pieces.iter().map(|(g, _)| g.size().x).sum();
-            let centre = pos2(col.left() + m + total / 2.0, song_top + 40.0);
-            let p = ui.painter().clone();
-            let (rects, clicked) = crate::pages::paint_links(ui, &p, pieces, centre, pal.secondary, ui.scope_id().with("fs-artists"));
-            hits.artists = rects;
-            if let Some(crate::pages::Link::Artist(name)) = clicked {
-                self.leave_full_screen();
-                self.open_artist(&name);
-                return;
+                Some(crate::pages::Link::Artist(name)) => {
+                    self.leave_full_screen();
+                    self.open_artist(&name);
+                    return;
+                }
+                None => {}
             }
             let more = Rect::from_min_size(pos2(col.right() - m - 40.0, song_top + 6.0), vec2(40.0, 40.0));
             let r = icon_at(ui, more, Icon::More, false, true, tr!("More"), "fs-more");
@@ -684,8 +807,12 @@ impl Player {
                 ui.scope_builder(egui::UiBuilder::new().max_rect(stage).id_salt("fs-lyrics"), |ui| {
                     self.np_lyrics(ui, pal, &path, lyrics.clone(), false, true);
                 });
+                // (APK 1.2: the ✕ over the lyrics goes back to the cover)
+                if crate::pages::phone_lyrics_closed(ui.ctx()) {
+                    lyrics_on = false;
+                }
             }
-            _ if up_next_on => {
+            _ if stage_queue => {
                 ui.painter().rect_filled(stage, CornerRadius::same(12), pal.sidebar);
                 hits.up_next_panel = Some(stage);
                 ui.scope_builder(egui::UiBuilder::new().max_rect(stage.shrink(12.0)).id_salt("fs-up-next"), |ui| {
@@ -700,9 +827,11 @@ impl Player {
                 hits.cover = Some(r);
                 // the user's asks of 2026-12-13: the cover is Now Playing's jacket (`jacket.rs`);
                 // a tap opens the album, holding it turns it over to the album's songs (and back),
-                // a swipe left or right plays the next or the previous song, a swipe up shows the
-                // lyrics and a swipe down leaves the full-screen player (on the back, up and down
-                // scroll its songs instead)
+                // a swipe left or right plays the next or the previous song (APK 1.2: the picture
+                // follows the finger, `phoneanim::cover_slide()`), a swipe up shows the
+                // lyrics and a swipe down leaves the full-screen player, which follows the finger
+                // down (APK 1.2, `phoneanim::player_pull()`); on the back, up and down scroll its
+                // songs instead
                 let swipe = crate::phone::swipe_over(ui, r, "fs-cover");
                 let back = self.np_songs && album.is_some();
                 // (the cover itself is painted across the screen above when `seamless`)
@@ -723,22 +852,27 @@ impl Player {
                     }
                     crate::jacket::Action::Nothing => {}
                 }
+                // (a swipe sideways is the picture's own slide, above)
                 match swipe {
-                    Some(crate::phone::Swipe::Left) => self.next(),
-                    Some(crate::phone::Swipe::Right) => self.previous(),
                     Some(crate::phone::Swipe::Up) if !back && has_lyrics => {
                         lyrics_on = true;
                         up_next_on = false;
-                    }
-                    Some(crate::phone::Swipe::Down) if !back => {
-                        self.leave_full_screen();
-                        return;
                     }
                     _ => {}
                 }
             }
             _ => {
                 ui.painter().text(stage.center(), Align2::CENTER_CENTER, tr!("Nothing is playing"), look::title(20.0), pal.secondary);
+            }
+        }
+        // APK 1.2 (the user's ask of 2026-12-14, "Queue button should redirect to downwards and
+        // show queue list"): held upright, Up Next is a page of its own over the player
+        if side_stage.is_none() {
+            if self.phone_queue(ui.ctx(), pal, up_next_on && !lyrics_shown) {
+                up_next_on = false;
+            }
+            if up_next_on {
+                hits.up_next_panel = self.phone.queue.hit("page");
             }
         }
         if let Some(fs) = self.full_screen.as_mut() {

@@ -32,7 +32,9 @@ pub const MAX_TOTAL_BYTES: u64 = 20 * 1024 * 1024;
 pub const ERROR: &str = "ERROR";
 pub const WARNING: &str = "WARNING";
 pub const INFO: &str = "INFO";
-pub const LEVELS: [&str; 3] = [ERROR, WARNING, INFO];
+/// APK 1.2: the entries only Debug mode writes (`debug()`).
+pub const DEBUG: &str = "DEBUG";
+pub const LEVELS: [&str; 4] = [ERROR, WARNING, INFO, DEBUG];
 /// The indent of an entry's further lines.
 pub const CONT: &str = "    ";
 pub const HIDDEN: &str = "[hidden]";
@@ -564,6 +566,26 @@ pub fn warning(source: &str, message: &str) -> Option<PathBuf> {
 
 pub fn info(source: &str, message: &str) -> Option<PathBuf> {
     log(INFO, source, message)
+}
+
+/// Debug mode (APK 1.2, the user's ask of 2026-12-14: "Add debug mode in option"; the setting
+/// `debug_log`): the log also records what the app does step by step (`debug()`).
+static DEBUG_ON: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+pub fn set_debug(on: bool) {
+    DEBUG_ON.store(on, std::sync::atomic::Ordering::Relaxed);
+}
+
+pub fn debug_on() -> bool {
+    DEBUG_ON.load(std::sync::atomic::Ordering::Relaxed)
+}
+
+/// A detail for finding a problem, written only in Debug mode (level DEBUG).
+pub fn debug(source: &str, message: &str) -> Option<PathBuf> {
+    if !debug_on() {
+        return None;
+    }
+    log(DEBUG, source, message)
 }
 
 /// Log a scan result that is an ERROR (the analysis failed) with its whole reason.

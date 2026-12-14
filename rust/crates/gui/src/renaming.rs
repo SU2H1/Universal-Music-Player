@@ -520,7 +520,16 @@ impl Player {
                 ui.label(RichText::new(tr!("{n} selected", n = selected)).color(pal.secondary));
                 let more = icons::button(ui, Icon::More, 32.0, false, selected > 0, tr!("More"));
                 self.phone.hits.push(("cards_more", more.rect));
-                egui::Popup::menu(&more).show(|ui| self.chosen_menu(ui, kind));
+                // APK 1.2: one chosen card's options pop out as its held card's do (the computer's
+                // menu had Merge into…, Tag Tools…, Convert… and Burn to CD…, the user's report of
+                // 2026-12-14); several: Merge and Clear selection, popping out the same way
+                match self.group_selected.clone().as_slice() {
+                    [one] => {
+                        let menu = if kind == "albums" { crate::phonealbum::HeroMenu::Album(one.clone()) } else { crate::phonealbum::HeroMenu::Group(kind, one.clone()) };
+                        self.phone_more_popup(&more, pal, menu, true);
+                    }
+                    _ => crate::popmenu::menu(&more, false, |ui| self.chosen_menu(ui, kind)),
+                }
             });
         }
         if open {
@@ -550,11 +559,11 @@ impl Player {
             }
             many => {
                 let texts = merge_texts(kind);
-                if ui.button(fill(texts.menu_many, &[("n", many.len().to_string())])).clicked() {
+                if crate::popmenu::item(ui, crate::icons::Icon::Library, &fill(texts.menu_many, &[("n", many.len().to_string())]), true) {
                     self.merge_selected();
                     ui.close();
                 }
-                if ui.button(tr!("Clear selection")).clicked() {
+                if crate::popmenu::item(ui, crate::icons::Icon::Close, tr!("Clear selection"), true) {
                     self.group_selected.clear();
                     ui.close();
                 }

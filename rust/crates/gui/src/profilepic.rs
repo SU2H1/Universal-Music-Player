@@ -22,7 +22,7 @@ use realhires::tr;
 
 use crate::look::{self, Palette};
 use crate::player::Player;
-use crate::phone::PhoneSheet;
+use crate::phone::PhonePage;
 
 /// The Profile Picture window (one at a time).
 pub struct PictureWin {
@@ -289,14 +289,14 @@ pub fn picture_window(p: &mut Player, ctx: &egui::Context, pal: &Palette) -> boo
     let bg = look::parse_hex(&prof.colour);
     egui::Window::new(tr!("Profile Picture"))
         .id(egui::Id::new("profile-picture"))
-        .open(&mut open)
+        
         .collapsible(false)
         .resizable(false)
         .max_size(screen.size() - vec2(20.0, 40.0))
         .constrain_to(screen)
         .pivot(Align2::CENTER_CENTER)
         .default_pos(screen.center())
-        .phone_sheet(ctx)
+        .phone_page(ctx, &mut open, tr!("Profile Picture"))
         .show(ctx, |ui| {
             egui::ScrollArea::vertical().max_height(screen.height() - 140.0).show(ui, |ui| {
                 ui.horizontal(|ui| {

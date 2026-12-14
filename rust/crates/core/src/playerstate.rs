@@ -108,6 +108,16 @@ pub fn pin_key(kind: &str, key: &str) -> String {
 }
 
 /// An item of a phone's Home grid: "album:<key>" or "song:<path>" with something after it.
+/// APK 1.2: how many words searched for, and how many things opened from the results, a
+/// phone's recent searches keep.
+pub const RECENT_MAX: usize = 12;
+
+/// APK 1.2: an album ("album:<key>"), artist ("artist:<name>") or song ("song:<path>") opened
+/// from a phone's search results.
+pub fn found_item_ok(item: &str) -> bool {
+    ["album:", "artist:", "song:"].iter().any(|p| item.strip_prefix(p).is_some_and(|k| !k.is_empty()))
+}
+
 pub fn home_item_ok(item: &str) -> bool {
     ["album:", "song:"].iter().any(|p| item.strip_prefix(p).is_some_and(|k| !k.is_empty()))
 }
@@ -227,6 +237,13 @@ pub struct PlayerState {
     /// ([[item, time], ...]) in player.json, written only when there is one
     pub home_pins: Vec<String>,
     pub home_removed: Vec<(String, f64)>,
+    /// APK 1.2 (issue #96, the user's ask of 2026-12-14: "When you click on search bar, should
+    /// display past search results, should be able to remove them if they want"): a phone's
+    /// recent searches, newest first, at most `RECENT_MAX` each: the words searched for, and
+    /// what was opened from the results ("album:<key>", "artist:<name>", "song:<path>");
+    /// "recent_searches" and "recent_found" in player.json, written only when there is one
+    pub recent_searches: Vec<String>,
+    pub recent_found: Vec<String>,
     /// issue #13 item 9 (the user's ask of 2026-12-13): a phone's full-screen player shows the
     /// song's quality as a short word ("Hi-Res") instead of its details ("24 BIT 48 KHZ …"); a
     /// tap on it switches; "quality_short" in player.json, written only when true
@@ -366,6 +383,8 @@ impl Default for PlayerState {
             shuffle_gap: 0,
             pins: vec![],
             home_pins: vec![],
+            recent_searches: vec![],
+            recent_found: vec![],
             quality_short: false,
             eq_locked: false,
             home_removed: vec![],
@@ -540,6 +559,14 @@ impl PlayerState {
         }
         // issue #13 item 9: and on a phone's Home grid, at its place
         let (was, now) = (format!("song:{old}"), format!("song:{new}"));
+        // (APK 1.2: and among a phone's recent searches)
+        if self.recent_found.contains(&was) {
+            self.recent_found.retain(|i| *i != now);
+            for i in self.recent_found.iter_mut().filter(|i| **i == was) {
+                *i = now.clone();
+            }
+            changed = true;
+        }
         if self.home_pins.contains(&was) {
             self.home_pins.retain(|i| *i != now);
             for i in self.home_pins.iter_mut().filter(|i| **i == was) {
@@ -630,6 +657,36 @@ impl PlayerState {
         if self.home_removed.len() > 200 {
             self.home_removed.remove(0);
         }
+    }
+
+    // ------------------------------------------- a phone's recent searches ---
+    /// Words searched for: first among the recent searches (once).
+    pub fn note_search(&mut self, words: &str) -> bool {
+        let w = words.trim();
+        if w.is_empty() || self.recent_searches.first().is_some_and(|f| f == w) {
+            return false;
+        }
+        self.recent_searches.retain(|s| s != w);
+        self.recent_searches.insert(0, w.to_string());
+        self.recent_searches.truncate(RECENT_MAX);
+        true
+    }
+
+    /// An album, artist or song opened from the search results: first among them (once).
+    pub fn note_found(&mut self, item: &str) -> bool {
+        if !found_item_ok(item) || self.recent_found.first().is_some_and(|f| f == item) {
+            return false;
+        }
+        self.recent_found.retain(|s| s != item);
+        self.recent_found.insert(0, item.to_string());
+        self.recent_found.truncate(RECENT_MAX);
+        true
+    }
+
+    /// Take words searched for, or something opened, off the recent searches.
+    pub fn forget_recent(&mut self, entry: &str) {
+        self.recent_searches.retain(|s| s != entry);
+        self.recent_found.retain(|s| s != entry);
     }
 
     /// When it was taken off Home, if it was.
@@ -1150,6 +1207,8 @@ impl PlayerState {
                 )
             })
             .put_if("home_pins", !self.home_pins.is_empty(), || Value::Array(self.home_pins.iter().cloned().map(Value::Str).collect()))
+            .put_if("recent_searches", !self.recent_searches.is_empty(), || Value::Array(self.recent_searches.iter().cloned().map(Value::Str).collect()))
+            .put_if("recent_found", !self.recent_found.is_empty(), || Value::Array(self.recent_found.iter().cloned().map(Value::Str).collect()))
             .put_if("home_removed", !self.home_removed.is_empty(), || {
                 Value::Array(self.home_removed.iter().map(|(i, t)| Value::Array(vec![Value::Str(i.clone()), Value::Float(*t)])).collect())
             })
@@ -1367,6 +1426,16 @@ impl PlayerState {
                 st.set_home_pinned(item, true);
             }
         }
+        if let Some(Value::Array(given)) = data.get("recent_searches") {
+            for words in given.iter().filter_map(Value::as_str).rev() {
+                st.note_search(words);
+            }
+        }
+        if let Some(Value::Array(given)) = data.get("recent_found") {
+            for item in given.iter().filter_map(Value::as_str).rev() {
+                st.note_found(item);
+            }
+        }
         st.quality_short = matches!(data.get("quality_short"), Some(Value::Bool(true)));
         st.eq_locked = matches!(data.get("eq_locked"), Some(Value::Bool(true)));
         if let Some(Value::Array(given)) = data.get("home_removed") {
@@ -1553,6 +1622,28 @@ pub fn clean_video_url(text: &str) -> Option<String> {
 mod tests {
     /// 2.10: pins are kept in the order they were made, by kind, through player.json, and
     /// follow a song that is renamed; a deleted song's pin goes.
+    #[test]
+    fn recent_searches_are_kept_newest_first_and_can_be_removed() {
+        let mut st = PlayerState::default();
+        assert!(st.note_search("chet baker") && st.note_search("  laufey ") && !st.note_search("laufey") && !st.note_search(" "));
+        assert!(st.note_search("chet baker"));
+        assert_eq!(st.recent_searches, vec!["chet baker".to_string(), "laufey".to_string()]);
+        assert!(st.note_found("album:k1") && st.note_found("song:/m/a.flac") && !st.note_found("mood:x") && !st.note_found("artist:"));
+        assert!(st.note_found("artist:Chet Baker"));
+        for i in 0..20 {
+            st.note_search(&format!("q{i}"));
+        }
+        assert_eq!(st.recent_searches.len(), RECENT_MAX);
+        assert_eq!(st.recent_searches[0], "q19");
+        let back = PlayerState::from_json(&st.to_json());
+        assert_eq!((&back.recent_searches, &back.recent_found), (&st.recent_searches, &st.recent_found), "kept in player.json, in order");
+        st.forget_recent("q19");
+        st.forget_recent("song:/m/a.flac");
+        assert_eq!(st.recent_searches[0], "q18");
+        assert_eq!(st.recent_found, vec!["artist:Chet Baker".to_string(), "album:k1".to_string()]);
+        assert!(PlayerState::default().to_json().get("recent_searches").is_none(), "written only when there is one");
+    }
+
     #[test]
     fn a_phones_home_keeps_its_pins_and_what_was_taken_off_it() {
         let mut st = PlayerState::default();

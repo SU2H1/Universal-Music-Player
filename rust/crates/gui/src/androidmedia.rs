@@ -214,6 +214,9 @@ mod android {
         // (once until it works again: 1.0 wrote it at every change of what plays, hundreds of
         // entries, because the call went to the Application instead of the activity)
         static FAILING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+        // (Debug mode: what the media controls were told, APK 1.2)
+        let says = ["stopped", "paused", "playing"].get(state as usize).copied().unwrap_or("?");
+        let _ = realhires::applog::debug("android", &format!("Told the media controls: {says} at {position} ms, \"{title}\"."));
         match result {
             Ok(()) => FAILING.store(false, std::sync::atomic::Ordering::Relaxed),
             Err(e) => {

@@ -32,13 +32,15 @@ use realhires::{n_, tr};
 use crate::look::Palette;
 use crate::player::Player;
 use crate::style::count;
-use crate::phone::PhoneSheet;
+use crate::phone::PhonePage;
 
 /// How long after a change the library folders' files are written (a burst of changes
 /// writes once).
 pub const WRITE_DELAY: Duration = Duration::from_secs(20);
 /// How often the analysis tables are looked at (the file is written only when they changed).
 pub const ANALYSIS_EVERY: Duration = Duration::from_secs(120);
+/// How often a read-only library folder's app looks whether it may write to files now.
+const ACCESS_EVERY: Duration = Duration::from_secs(3);
 
 /// (path, size, modification time) -> fingerprint, for the session.
 type Fps = Arc<Mutex<HashMap<(String, i64, i64), String>>>;
@@ -111,8 +113,13 @@ pub struct LibDataUi {
     /// × on the row at the foot of the sidebar (until the next start or new data)
     pub hidden: bool,
     pub window: Option<MergeWindow>,
-    /// folders that could not be written to, with why (only read until the next start)
+    /// folders that could not be written to, with why (only read until the next start, or until
+    /// the phone app is given "All files access": `write_access`)
     pub read_only: HashMap<String, String>,
+    /// whether the app could write to files when it last looked, and when that was (APK 1.2: a
+    /// folder that refused the data before "All files access" was turned on stayed read-only
+    /// until the app started again, with its red line in Settings → Library)
+    write_access: Option<(bool, Instant)>,
     /// how the last export, import or merge went (an error?), at the foot of the sidebar until ×
     pub message: Option<(String, bool)>,
     busy: Option<(Receiver<Result<Work, String>>, bool)>,
@@ -405,6 +412,30 @@ impl Player {
         self.libdata.local.get_or_insert_with(|| Arc::new(Mutex::new(Local::load(&ld::local_path())))).clone()
     }
 
+    /// While a folder is read-only: once the app may write to files again (the phone app was
+    /// given "All files access" after a write failed), the folders are tried again.
+    fn libdata_access_changed(&mut self) {
+        if self.libdata.read_only.is_empty() {
+            self.libdata.write_access = None;
+            return;
+        }
+        let now = Instant::now();
+        if self.libdata.write_access.is_some_and(|(_, at)| now.duration_since(at) < ACCESS_EVERY) {
+            return;
+        }
+        let write = crate::phone::access::access().is_ok_and(|a| a.write);
+        let gained = write && self.libdata.write_access.is_some_and(|(had, _)| !had);
+        self.libdata.write_access = Some((write, now));
+        if gained {
+            realhires::applog::info("library", "The app may write to files now; the library data is written into its folders again.");
+            self.libdata.read_only.clear();
+            self.libdata.write_access = None;
+            self.libdata.dirty = true;
+        } else {
+            self.ctx.request_repaint_after(ACCESS_EVERY);
+        }
+    }
+
     fn library_roots(&self) -> Vec<String> {
         self.scanner.cfg.library_folders.iter().filter(|f| !f.trim().is_empty()).map(|f| ld::clean_root(f)).collect()
     }
@@ -412,6 +443,7 @@ impl Player {
     /// Every frame: the threads' answers, and the files written when due.
     pub fn libdata_tick(&mut self) {
         self.poll_libdata();
+        self.libdata_access_changed();
         if realhires::profiles::other_dir().is_some() {
             return; // 2.24 (item 8): a library folder carries the first profile's data only
         }
@@ -1001,23 +1033,26 @@ impl Player {
 
     /// Settings → Library's part: the buttons and what waits.
     pub(crate) fn library_data_settings(&mut self, ui: &mut egui::Ui, pal: &Palette) {
-        ui.horizontal_wrapped(|ui| {
+        use crate::pages::{setting_actions, setting_button};
+        let phone = crate::phone::is_phone(ui.ctx());
+        if phone {
+            ui.add_space(12.0);
+        }
+        setting_actions(ui, |ui| {
             let busy = self.libdata.busy.is_some();
-            if ui
-                .add_enabled(!busy, egui::Button::new(tr!("Export My Data…")))
+            if setting_button(ui, tr!("Export My Data…"), !busy)
                 .on_hover_text(tr!("Save your likes, playlists, play history, colour labels, EQ presets, themes, tabs, DSP components, layout and settings in one file, as a backup or for another computer"))
                 .clicked()
             {
                 self.export_my_data();
             }
-            if ui
-                .add_enabled(!busy, egui::Button::new(tr!("Import My Data…")))
+            if setting_button(ui, tr!("Import My Data…"), !busy)
                 .on_hover_text(tr!("Bring in a file of Export My Data: what it adds is shown before anything changes"))
                 .clicked()
             {
                 self.import_my_data();
             }
-            if !self.libdata.found.is_empty() && ui.button(tr!("Data from another computer…")).clicked() {
+            if !self.libdata.found.is_empty() && setting_button(ui, tr!("Data from another computer…"), true).clicked() {
                 self.open_library_data();
             }
         });
@@ -1025,10 +1060,23 @@ impl Player {
             let mut folders: Vec<&String> = self.libdata.read_only.keys().collect();
             folders.sort();
             let list = folders.iter().map(|f| f.as_str()).collect::<Vec<_>>().join("; ");
-            ui.label(
-                RichText::new(tr!("The library data cannot be written into {folders}, so it is only read there.", folders = list))
-                    .color(crate::style::error_color(pal)),
-            );
+            if phone {
+                // APK 1.2: not an alarm in red; the app writes there again once it may
+                // (`libdata_access_changed()`)
+                ui.add_space(6.0);
+                ui.label(
+                    RichText::new(tr!(
+                        "Your likes, playlists and history are not saved in {folders} yet, because the app may not write there. They stay on this phone meanwhile, and are saved there once \"All files access\" is on.",
+                        folders = list
+                    ))
+                    .color(pal.secondary),
+                );
+            } else {
+                ui.label(
+                    RichText::new(tr!("The library data cannot be written into {folders}, so it is only read there.", folders = list))
+                        .color(crate::style::error_color(pal)),
+                );
+            }
         }
         if let Some((text, bad)) = &self.libdata.message {
             let color = if *bad { crate::style::error_color(pal) } else { pal.secondary };
@@ -1047,13 +1095,13 @@ pub fn library_data_window(p: &mut Player, ctx: &egui::Context, pal: &Palette) -
     let (mut bring, mut later) = (false, false);
     egui::Window::new(tr!("Library Data"))
         .id(egui::Id::unique("player-library-data"))
-        .open(&mut open)
+        
         .collapsible(false)
         .resizable(false)
         .pivot(Align2::CENTER_CENTER)
         .default_pos(screen.center())
         .max_height(screen.height() - 40.0)
-        .phone_sheet(ctx)
+        .phone_page(ctx, &mut open, tr!("Library Data"))
         .show(ctx, |ui| {
             let width = 540.0f32.min(screen.width() - 80.0);
             ui.set_width(width);

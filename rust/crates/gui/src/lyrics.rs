@@ -30,7 +30,7 @@ use crate::style::{
     flat_button, heading_text, hex, on_page, pal, primary_button, progress, reveal_in_file_manager, secondary,
     window_heading,
 };
-use crate::phone::PhoneSheet;
+use crate::phone::PhonePage;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Look {
@@ -533,13 +533,13 @@ impl LyricsWindow {
         let before = (self.existing.clone(), self.plain, self.instrumental, self.search);
         egui::Window::new(tr!("Download synced lyrics"))
             .id(egui::Id::unique("lyrics-window"))
-            .open(&mut open)
+            
             .collapsible(false)
             .default_width(860.0)
             .resizable(true)
             .pivot(Align2::CENTER_CENTER)
             .default_pos(ctx.content_rect().center())
-            .phone_sheet(ctx)
+            .phone_page(ctx, &mut open, tr!("Download synced lyrics"))
             .show(ctx, |ui| {
                 let pal = pal(ui);
                 ui.label(window_heading(&self.head, &pal));
@@ -680,7 +680,8 @@ impl LyricsWindow {
                             self.start(app);
                         }
                         let can_show = !self.running && !self.saved_paths.is_empty();
-                        if flat_button(ui, tr!("Show in folder"), can_show).clicked() {
+                        // (a phone has no file manager to show it in, APK 1.2)
+                        if !crate::phone::is_phone(ui.ctx()) && flat_button(ui, tr!("Show in folder"), can_show).clicked() {
                             reveal_in_file_manager(&self.saved_paths[0]);
                         }
                     });

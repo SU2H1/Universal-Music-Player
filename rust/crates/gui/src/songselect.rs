@@ -118,6 +118,9 @@ impl Player {
     /// the list they stand in).
     pub fn songs_menu(&mut self, ui: &mut Ui, paths: &[String], rows: &[String]) {
         let n = paths.len();
+        // APK 1.2: what a phone's menus leave out (no colour labels, add-ons, Tag Tools, Convert,
+        // Burn, quality check or file manager there: the user's rules of 2026-12-14)
+        let phone = crate::phone::is_phone(ui.ctx());
         ui.label(egui::RichText::new(tr!("{n} songs chosen", n = realhires::stats::thousands(n as i64))).weak());
         ui.separator();
         if ui.button(tr!("Play")).clicked() {
@@ -173,6 +176,7 @@ impl Player {
             self.menu_elsewhere(ui);
             return;
         }
+        if !phone {
         ui.menu_button(tr!("Colour Label"), |ui| {
             for (name, hex) in LABEL_COLORS {
                 if ui.button(i18n::tr(name)).clicked() {
@@ -192,8 +196,11 @@ impl Player {
                 ui.close();
             }
         });
+        }
         self.mood_menu(ui, paths); // 2.6 (1am): Add to Mood, Remove from this mood
-        self.addon_menu(ui, paths); // 2.7 (item 6): the add-ons' commands
+        if !phone {
+            self.addon_menu(ui, paths); // 2.7 (item 6): the add-ons' commands
+        }
         if let Some(id) = self.table_playlist.clone() {
             ui.separator();
             if ui.button(tr!("Remove from this playlist")).clicked() {
@@ -224,14 +231,16 @@ impl Player {
             self.open_musicbrainz(paths.to_vec(), false, plural(n, "song"), String::new());
             ui.close();
         }
-        if ui.add_enabled(self.tagtools.is_none(), egui::Button::new(tr!("Tag Tools…"))).clicked() {
+        if !phone && ui.add_enabled(self.tagtools.is_none(), egui::Button::new(tr!("Tag Tools…"))).clicked() {
             self.tag_tools(paths.to_vec(), plural(n, "song"), rows);
             ui.close();
         }
         self.replaygain_entry(ui, paths, &plural(n, "song")); // 2.18 (item 5)
-        self.convert_entry(ui, paths, &plural(n, "song")); // 2.19 (item 4)
-        self.burn_entry(ui, paths, &plural(n, "song")); // 2.27 (item 3b)
-        if ui.button(tr!("Check their quality")).clicked() {
+        if !phone {
+            self.convert_entry(ui, paths, &plural(n, "song")); // 2.19 (item 4)
+            self.burn_entry(ui, paths, &plural(n, "song")); // 2.27 (item 3b)
+        }
+        if !phone && ui.button(tr!("Check their quality")).clicked() {
             self.scanner.clear();
             for p in paths {
                 self.scanner.add_source(p);
@@ -240,7 +249,7 @@ impl Player {
             self.go(Page::Quality);
             ui.close();
         }
-        if ui.button(tr!("Show in folder")).clicked() {
+        if !phone && ui.button(tr!("Show in folder")).clicked() {
             // each folder once
             let mut seen = HashSet::new();
             for p in paths {

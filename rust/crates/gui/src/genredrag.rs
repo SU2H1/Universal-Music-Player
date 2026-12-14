@@ -129,8 +129,12 @@ impl Player {
     pub fn genre_card(&mut self, ui: &Ui, resp: &egui::Response, cover: Rect, kind: &'static str, name: &str, albums: &[usize]) -> CardState {
         let (origin, at, down) = ui.input(|i| (i.pointer.press_origin(), i.pointer.interact_pos(), i.pointer.primary_down()));
         let d = &mut self.genre_drag;
-        // only the primary button drags, and only after the pointer has moved DRAG_START pixels
-        if !d.dragging() && !d.cancelled && down && resp.is_pointer_button_down_on() {
+        // only the primary button drags, and only after the pointer has moved DRAG_START pixels;
+        // never a finger on a phone, which scrolls the page and merges by choosing the cards and
+        // Merge (the user's asks of 2026-12-13 and of 2026-12-14 on APK 1.1: "Why am I able to
+        // move albums with touch")
+        let phone = crate::phone::is_phone(ui.ctx());
+        if !phone && !d.dragging() && !d.cancelled && down && resp.is_pointer_button_down_on() {
             if let (Some(o), Some(p)) = (origin, at) {
                 if resp.rect.contains(o) && o.distance(p) >= DRAG_START {
                     // one of several selected genres: all of them

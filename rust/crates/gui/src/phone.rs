@@ -51,6 +51,9 @@ pub struct Phone {
     /// "mini", "mini_play",
     /// "mini_next", and each tab at the foot by its key (`layout::PHONE_TABS`: "home", "eq"…)
     pub hits: Vec<(&'static str, Rect)>,
+    /// where the full-screen page open over everything (Updates, Who's Listening?) drew its
+    /// Back and its title (tests): "back", "title"
+    pub page_hits: Vec<(&'static str, Rect)>,
     /// the songs' rows drawn last in a phone's list (tests): the path, the row, its ⋮ button
     pub rows: Vec<(String, Rect, Rect)>,
     /// Settings: a tab is open over the whole width (false: the list of tabs)
@@ -84,6 +87,34 @@ pub struct Phone {
     pub main: crate::phonemain::MainUi,
     /// APK 1.1: the pages' slides and the full-screen player's (`phoneanim.rs`)
     pub anim: crate::phoneanim::Anim,
+    /// APK 1.2: a sideways drag that moves the page with the finger (`Player::page_drag()`)
+    pub drag: PageDrag,
+    /// APK 1.2: Up Next as a page of its own over the full-screen player (`phonequeue.rs`)
+    pub queue: crate::phonequeue::QueueUi,
+    /// APK 1.2: the recent searches are shown under the search box (it took the keyboard, or a
+    /// finger is still on them: `phonerecent.rs`)
+    pub recent_open: bool,
+    /// where the recent searches were drawn last (tests): "clear", an opened item ("album:…"),
+    /// "words:…", "fill:…"
+    pub recent: Vec<(String, Rect)>,
+    /// where the Search tab's cards were drawn last (tests), by the page's English name
+    /// (`phonebrowse.rs`)
+    pub browse: Vec<(String, Rect)>,
+}
+
+/// APK 1.2: a finger moving the page sideways, to the next or the previous tab on a tab's own
+/// page, or Back on a page opened from one (`Player::page_drag()`).
+#[derive(Clone, Copy, Default, Debug)]
+pub struct PageDrag {
+    /// where the finger came down (while it is down)
+    start: Option<egui::Pos2>,
+    /// whether the drag moves the page (decided once the finger has moved `DRAG_DECIDE`
+    /// points), or was left to what is under the finger
+    across: Option<bool>,
+    /// how far the page is moved, in points
+    pub dx: f32,
+    /// the page going back into place after a drag that was not enough: when it began, from where
+    settle: Option<(Instant, f32)>,
 }
 
 impl Phone {
@@ -128,15 +159,21 @@ pub fn swipe_over(ui: &Ui, rect: egui::Rect, name: &str) -> Option<Swipe> {
     let id = ui.id().with(("swipe-over", name));
     let (origin, at, down) = ui.input(|i| (i.pointer.press_origin(), i.pointer.latest_pos(), i.pointer.primary_down()));
     let layer = ui.layer_id();
+    let pass = ui.ctx().cumulative_pass_nr();
     if down {
         if let (Some(o), Some(p)) = (origin, at) {
             if rect.contains(o) && ui.ctx().layer_id_at(o).is_none_or(|l| l == layer) {
-                ui.data_mut(|m| m.insert_temp(id, p - o));
+                ui.data_mut(|m| m.insert_temp(id, (p - o, pass)));
             }
         }
         return None;
     }
-    let d: egui::Vec2 = ui.data_mut(|m| m.remove_temp(id))?;
+    // (APK 1.2: a finger that was last seen here frames ago was lifted elsewhere: the player
+    // was pulled down meanwhile, or this was not drawn)
+    let (d, seen): (egui::Vec2, u64) = ui.data_mut(|m| m.remove_temp(id))?;
+    if seen + 2 < pass {
+        return None;
+    }
     swipe_way(d)
 }
 
@@ -152,6 +189,46 @@ fn swipe_way(d: egui::Vec2) -> Option<Swipe> {
     }
 }
 
+/// APK 1.2: a haptic the app asks for itself (the user's ask of 2026-12-14: "provide haptic
+/// feedback when" a song "is reordered"), over the tap's and the hold's that egui's record of the
+/// frame gives (`android::haptics()`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
+pub enum Haptic {
+    /// a row lifted to be moved (Android's long-press buzz)
+    #[default]
+    Hold,
+    /// a row passing a new place, a swipe passing the point where letting go removes the row
+    Tick,
+    /// a row dropped at its new place, or removed
+    Confirm,
+}
+
+fn haptic_id() -> egui::Id {
+    egui::Id::unique("phone-haptic")
+}
+
+/// Asks for `h` in this frame (a later ask in the same frame wins).
+pub fn haptic(ctx: &egui::Context, h: Haptic) {
+    ctx.data_mut(|d| {
+        d.insert_temp(haptic_id(), h);
+        // (the tests read what was asked)
+        if cfg!(test) {
+            d.get_temp_mut_or_default::<Vec<Haptic>>(egui::Id::unique("phone-haptics-asked")).push(h);
+        }
+    });
+}
+
+/// The haptic asked for in this frame, if any (it is then forgotten).
+pub fn take_haptic(ctx: &egui::Context) -> Option<Haptic> {
+    ctx.data_mut(|d| d.remove_temp::<Haptic>(haptic_id()))
+}
+
+/// Tests: every haptic asked for so far (then forgotten).
+#[cfg(test)]
+pub fn haptics_asked(ctx: &egui::Context) -> Vec<Haptic> {
+    ctx.data_mut(|d| d.remove_temp::<Vec<Haptic>>(egui::Id::unique("phone-haptics-asked"))).unwrap_or_default()
+}
+
 /// A touch that is already over, from a device that is never used: egui lets a finger drag a
 /// scrolled list only once it has seen a touch screen, so Android gives it this in the first
 /// frame (`android::touch_screen_known()`), and so do the tests.
@@ -164,10 +241,11 @@ pub const SHEET_TOP: f32 = 24.0;
 
 /// The user's report of 2026-12-11: windows such as Playback info and the Equalizer ran off a
 /// phone's left edge, cutting off labels and values, and the Equalizer opened over Playback info.
-/// On a phone every window of the app is a sheet: as wide as the screen, standing on its foot,
-/// as tall as its content up to `SHEET_TOP` below the screen's top (the rest scrolls), and
-/// neither moved nor resized. Every `egui::Window` calls this just before `show()`; on a wider
-/// window nothing changes.
+/// A window as a sheet on a phone: as wide as the screen, standing on its foot, as tall as its
+/// content up to `SHEET_TOP` below the screen's top (the rest scrolls), and neither moved nor
+/// resized; on a wider window nothing changes. APK 1.0 showed every window so; since 1.2 only
+/// the tag sheet (Edit Info, `phonetags.rs`, the user's design of 1.1) is one, every other window
+/// is a page (`PhonePage`).
 pub trait PhoneSheet {
     fn phone_sheet(self, ctx: &egui::Context) -> Self;
 }
@@ -193,6 +271,189 @@ impl PhoneSheet for egui::Window<'_> {
             .max_height(height)
             .vscroll(true)
     }
+}
+
+/// APK 1.2 (the user's rule of 2026-12-14: on the phone every window opens over the whole screen,
+/// "Why is this like a window and not full screen. You have to make things consistent"): a window
+/// of the app, which a phone shows as a page of its own (`full_page()`: Back and the title at its
+/// top; Back, the back gesture and a swipe to the right close it) and a computer as the window it
+/// is. In place of `.open(&mut open)` and the sheet of APK 1.0 (`PhoneSheet`).
+pub trait PhonePage<'a> {
+    fn phone_page(self, ctx: &egui::Context, open: &'a mut bool, title: impl Into<egui::WidgetText>) -> PageOrWindow<'a>;
+}
+
+/// A window as a phone or a computer shows it (`PhonePage`).
+pub enum PageOrWindow<'a> {
+    Window(egui::Window<'a>),
+    Page { open: &'a mut bool, title: String },
+}
+
+impl<'a> PhonePage<'a> for egui::Window<'a> {
+    fn phone_page(self, ctx: &egui::Context, open: &'a mut bool, title: impl Into<egui::WidgetText>) -> PageOrWindow<'a> {
+        if is_phone(ctx) {
+            PageOrWindow::Page { open, title: title.into().text().to_string() }
+        } else {
+            PageOrWindow::Window(self.open(open))
+        }
+    }
+}
+
+impl PageOrWindow<'_> {
+    /// As `egui::Window::show()`: nothing while closed.
+    pub fn show<R>(self, ctx: &egui::Context, add: impl FnOnce(&mut Ui) -> R) -> Option<egui::InnerResponse<Option<R>>> {
+        match self {
+            PageOrWindow::Window(w) => w.show(ctx, add),
+            PageOrWindow::Page { open, title } => {
+                if !*open {
+                    return None;
+                }
+                let pal = crate::look::current(ctx);
+                let page = full_page(ctx, &pal, &title, &title, false, add);
+                if page.back {
+                    *open = false;
+                }
+                Some(egui::InnerResponse { inner: Some(page.inner), response: page.response })
+            }
+        }
+    }
+}
+
+fn pages_id() -> egui::Id {
+    egui::Id::NULL.with("phone-full-pages")
+}
+
+/// Whether a page of `full_page()` is on top (the back gesture is then its own, not the page's
+/// under it: `Player::phone_back()` is left alone).
+pub(crate) fn full_page_on_top(ctx: &egui::Context) -> bool {
+    let Some(top) = ctx.layer_id_at(ctx.content_rect().center()) else { return false };
+    let now = ctx.cumulative_pass_nr();
+    ctx.data(|d| d.get_temp::<Vec<(u64, egui::LayerId)>>(pages_id())).is_some_and(|v| v.iter().any(|(n, l)| *n + 1 >= now && *l == top))
+}
+
+/// What `full_page()` drew and what was tapped on it.
+pub struct FullPage<R> {
+    /// Back was tapped (or the back gesture was made, or a swipe to the right)
+    pub back: bool,
+    /// the page's area
+    pub response: egui::Response,
+    /// where Back and the title were drawn (tests)
+    pub back_rect: Rect,
+    pub title_rect: Rect,
+    pub inner: R,
+}
+
+/// APK 1.2 (the user's asks of 2026-12-14, after the Log's page of 1.1: "Make it like full screen
+/// not pop up please"): a window shown as a page of its own over the whole screen, from edge to
+/// edge, with Back at its top left (the back gesture closes it too, `Player::phone_back()`) and
+/// its title below, where the app's other pages have them; `add` fills the rest, which scrolls.
+/// `under_dialog`: a dialog opened from it stands over it (Add Profile's name), so a tap on the
+/// page must not lift the page over the dialog. A swipe to the right goes Back too (`swipe_back()`).
+/// Updates, Who's Listening? and a Quality Check file's details use it.
+pub fn full_page<R>(ctx: &egui::Context, pal: &Palette, id: &str, title: &str, under_dialog: bool, add: impl FnOnce(&mut Ui) -> R) -> FullPage<R> {
+    let screen = ctx.viewport_rect();
+    let safe = ctx.content_rect();
+    let area_id = egui::Id::unique(("phone-full-page", id));
+    let layer = egui::LayerId::new(egui::Order::Middle, area_id);
+    // the back gesture is the page's when it is on top (and not under a dialog)
+    let mut back = !under_dialog && ctx.input(|i| i.key_pressed(egui::Key::BrowserBack)) && ctx.layer_id_at(safe.center()) == Some(layer);
+    let now = ctx.cumulative_pass_nr();
+    ctx.data_mut(|d| {
+        let v = d.get_temp_mut_or_default::<Vec<(u64, egui::LayerId)>>(pages_id());
+        v.retain(|(n, l)| *n + 1 >= now && *l != layer);
+        v.push((now, layer));
+    });
+    let mut back_rect = Rect::NOTHING;
+    let mut title_rect = Rect::NOTHING;
+    let shown = egui::Area::new(area_id)
+        .order(egui::Order::Middle)
+        .fixed_pos(screen.min)
+        .constrain(false)
+        .interactable(!under_dialog)
+        .show(ctx, |ui| {
+            // (the page under it is neither seen nor tapped)
+            let sense = if under_dialog { Sense::hover() } else { Sense::click() };
+            let (all, _) = ui.allocate_exact_size(screen.size(), sense);
+            ui.painter().rect_filled(all, 0.0, pal.bg);
+            // Back 8 points in, in a bar TOP_BAR tall, the rest 12 in (as on the other pages)
+            let bar = Rect::from_min_size(pos2(safe.left() + 8.0, safe.top()), vec2(40.0, TOP_BAR));
+            ui.scope_builder(egui::UiBuilder::new().max_rect(bar).layout(Layout::left_to_right(Align::Center)), |ui| {
+                let r = icons::button(ui, Icon::Back, 40.0, false, true, tr!("Back"));
+                back_rect = r.rect;
+                back = r.clicked();
+            });
+            let inner = Rect::from_min_max(pos2(safe.left() + 12.0, bar.bottom()), pos2(safe.right() - 12.0, safe.bottom() - 10.0));
+            ui.scope_builder(egui::UiBuilder::new().max_rect(inner).layout(Layout::top_down(Align::Min)), |ui| {
+                title_rect = ui.label(RichText::new(title).font(look::title(28.0)).color(pal.text)).rect;
+                ui.add_space(10.0);
+                egui::ScrollArea::vertical().id_salt((id, "page")).auto_shrink([false, false]).show(ui, add).inner
+            })
+            .inner
+        });
+    // (not under a dialog, which the finger is on)
+    if !under_dialog && swipe_back(ctx, shown.response.layer_id, screen.width()) {
+        back = true;
+    }
+    FullPage { back, response: shown.response, back_rect, title_rect, inner: shown.inner }
+}
+
+/// A finger on a page of `full_page()`'s moving to the right: (where it went down, whether it
+/// moves the page, how far it has; the time and distance a page let go of springs back from).
+#[derive(Clone, Copy, Default)]
+struct SwipeBack {
+    start: Option<egui::Pos2>,
+    across: Option<bool>,
+    dx: f32,
+    settle: Option<(f64, f32)>,
+}
+
+/// APK 1.2 (issue #96, the user's ask of 2026-12-14: "swiping left to right should have same
+/// function as back button like in browser"): a page of `full_page()` on `layer` follows a
+/// finger moving it to the right, as the app's other pages do (`Player::page_drag()`), and goes
+/// Back (true) when let go `TAB_SWIPE` of the width away, or thrown; otherwise it springs back.
+fn swipe_back(ctx: &egui::Context, layer: egui::LayerId, width: f32) -> bool {
+    let id = layer.id.with("swipe-back");
+    let mut d: SwipeBack = ctx.data(|m| m.get_temp(id)).unwrap_or_default();
+    let (origin, at, down, vel, time) =
+        ctx.input(|i| (i.pointer.press_origin(), i.pointer.latest_pos(), i.pointer.primary_down(), i.pointer.velocity(), i.time));
+    let mut back = false;
+    if down {
+        if let (Some(o), Some(p)) = (origin, at) {
+            if d.start.is_none() {
+                d.start = Some(o);
+                d.across = (ctx.layer_id_at(o) != Some(layer)).then_some(false);
+                d.settle = None;
+            }
+            let moved = p - o;
+            if d.across.is_none() && moved.length() > DRAG_DECIDE {
+                d.across = Some(moved.x > 0.0 && moved.x > 2.5 * moved.y.abs());
+            }
+            if d.across == Some(true) {
+                d.dx = (moved.x - DRAG_DECIDE).max(0.0);
+                ctx.request_repaint();
+            }
+        }
+    } else if d.start.take().is_some() && d.across.take() == Some(true) {
+        let thrown = vel.x > FLICK && d.dx > SWIPE * 0.5;
+        if d.dx >= (width * TAB_SWIPE).max(SWIPE) || thrown {
+            back = true;
+        } else if crate::phoneanim::on() && d.dx > 0.0 {
+            d.settle = Some((time, d.dx));
+        }
+        d.dx = 0.0;
+    }
+    let mut shift = if back { 0.0 } else { d.dx };
+    if let Some((since, from)) = d.settle {
+        let t = ((time - since) * 1000.0) as f32 / SETTLE_MS;
+        if t >= 1.0 {
+            d.settle = None;
+        } else {
+            shift = from * (1.0 - crate::phoneanim::ease_out(t));
+            ctx.request_repaint();
+        }
+    }
+    ctx.data_mut(|m| m.insert_temp(id, d));
+    ctx.set_transform_layer(layer, egui::emath::TSTransform::from_translation(vec2(shift, 0.0)));
+    back
 }
 
 /// A painter of `ui`'s layer that may paint anywhere in `rect`, also outside `ui`'s own clip
@@ -222,8 +483,48 @@ pub fn is_phone(ctx: &egui::Context) -> bool {
     r.width() < PHONE_WIDTH || (r.height() < PHONE_WIDTH && r.width() < PHONE_SIDEWAYS)
 }
 
+/// APK 1.2: a phone's scrolling. A page never stretches past its ends (the user's report of
+/// 2026-12-14: holding and pulling down at the top of an artist's page showed an empty band above
+/// its picture, "make it stiff"), and its scroll bar is a thin mark a finger cannot grab, so it
+/// never takes a tap meant for a button beside it ("Scroll bar reacts when trying to press X
+/// button"); the content scrolls under the finger. A computer keeps egui's own (put back when a
+/// narrow window grows wide again).
+pub fn phone_scrolling(ctx: &egui::Context, phone: bool) {
+    let id = egui::Id::NULL.with("computer-scroll-style");
+    let style = ctx.global_style();
+    let is_phone_style = !style.spacing.scroll.kinetic.rubber_band;
+    if is_phone_style == phone {
+        return;
+    }
+    if phone {
+        ctx.data_mut(|d| d.insert_temp(id, style.spacing.scroll.clone()));
+        ctx.all_styles_mut(|s| {
+            let scroll = &mut s.spacing.scroll;
+            scroll.kinetic.rubber_band = false;
+            scroll.floating = true;
+            scroll.floating_allocated_width = 0.0;
+            scroll.bar_width = 3.0;
+            scroll.floating_width = 2.0;
+            scroll.bar_inner_margin = 0.0;
+            scroll.bar_outer_margin = 2.0;
+        });
+    } else {
+        let saved: Option<egui::style::ScrollStyle> = ctx.data(|d| d.get_temp(id));
+        ctx.all_styles_mut(|s| {
+            s.spacing.scroll = saved.clone().unwrap_or_default();
+            s.spacing.scroll.kinetic.rubber_band = true;
+        });
+    }
+}
+
 /// How far across the page a swipe to the next tab goes at least (a share of its width).
 pub const TAB_SWIPE: f32 = 0.25;
+/// How far a finger moves before the page knows whether it goes sideways (points).
+pub const DRAG_DECIDE: f32 = 12.0;
+/// A finger thrown sideways at least this fast (points a second) turns the page after a short way.
+pub const FLICK: f32 = 900.0;
+/// How long a page (or the full-screen player) takes to go back into place (ms).
+pub const SETTLE_MS: f32 = 180.0;
 
 /// A row that a finger moves sideways (Home's pages of jackets, its rows of mixes and songs; the
 /// user's ask of 2026-12-13): `content` points wide in `rect`, it follows a sideways drag that
@@ -237,22 +538,37 @@ pub fn sideways(ui: &Ui, id: egui::Id, rect: Rect, content: f32, page: Option<f3
         /// where the finger came down and the offset then; whether the drag goes sideways
         start: Option<(egui::Pos2, f32)>,
         across: Option<bool>,
+        /// APK 1.2: how fast a row let go of still moves (points a second), and towards which
+        /// offset a row of pages settles
+        vel: f32,
+        settle: Option<f32>,
     }
     no_swipe.push(rect);
     let most = (content - rect.width()).max(0.0);
     let mut row: Row = ui.data(|m| m.get_temp(id)).unwrap_or_default();
-    let (origin, at, down) = ui.input(|i| (i.pointer.press_origin(), i.pointer.latest_pos(), i.pointer.primary_down()));
+    let (origin, at, down, vx, dt) = ui.input(|i| (i.pointer.press_origin(), i.pointer.latest_pos(), i.pointer.primary_down(), i.pointer.velocity().x, i.stable_dt.min(0.1)));
     let ours = |o: egui::Pos2| rect.contains(o) && ui.ctx().layer_id_at(o).is_none_or(|l| l == ui.layer_id());
     if down {
         if let (Some(o), Some(p)) = (origin, at) {
             if row.start.is_none() && ours(o) {
                 row.start = Some((o, row.offset));
                 row.across = None;
+                row.vel = 0.0;
+                row.settle = None;
             }
             if let Some((o, from)) = row.start {
                 let d = p - o;
-                if row.across.is_none() && d.length() > 8.0 {
-                    row.across = Some(d.x.abs() > d.y.abs());
+                // (APK 1.2, the user's report "Made for You is hard to swipe": a row takes a
+                // finger going more sideways than up or down, decided sooner)
+                if row.across.is_none() && d.length() > DRAG_DECIDE * 0.6 {
+                    let across = d.x.abs() > d.y.abs() * 0.8;
+                    row.across = Some(across);
+                    // (the user's report of 2026-12-14, "Scrolling left/right is hard": the
+                    // page's own up-and-down scrolling lets go of the finger, so the page holds
+                    // still while the row moves)
+                    if across {
+                        ui.ctx().set_dragged_id(id);
+                    }
                 }
                 if row.across == Some(true) {
                     row.offset = (from - d.x).clamp(0.0, most);
@@ -261,17 +577,100 @@ pub fn sideways(ui: &Ui, id: egui::Id, rect: Rect, content: f32, page: Option<f3
             }
         }
     } else if let Some((o, from)) = row.start.take() {
-        if let (Some(w), Some(true)) = (page, row.across) {
-            let d = at.map(|p| p.x - o.x).unwrap_or(0.0);
-            let now = (from / w).round();
-            let to = if d < -w * 0.2 { now + 1.0 } else if d > w * 0.2 { now - 1.0 } else { now };
-            row.offset = (to * w).clamp(0.0, most);
+        if row.across == Some(true) {
+            match page {
+                Some(w) => {
+                    // a page further on a short way with a flick, else past a fifth of a page
+                    let d = at.map(|p| p.x - o.x).unwrap_or(0.0);
+                    let now = (from / w).round();
+                    let flick = vx.abs() > FLICK * 0.5;
+                    let to = if d < -w * 0.2 || (flick && vx < 0.0 && d < 0.0) {
+                        now + 1.0
+                    } else if d > w * 0.2 || (flick && vx > 0.0 && d > 0.0) {
+                        now - 1.0
+                    } else {
+                        now
+                    };
+                    row.settle = Some((to * w).clamp(0.0, most));
+                }
+                // a row let go of while moving goes on, slowing down (as a list does)
+                None => row.vel = -vx,
+            }
         }
         row.across = None;
+    } else if let Some(to) = row.settle {
+        // a row of pages glides into place
+        let step = (to - row.offset) * (1.0 - (-dt / 0.06).exp());
+        row.offset += step;
+        if (to - row.offset).abs() < 0.5 || !crate::phoneanim::on() {
+            row.offset = to;
+            row.settle = None;
+        } else {
+            ui.ctx().request_repaint();
+        }
+    } else if row.vel.abs() > 20.0 && crate::phoneanim::on() {
+        row.offset += row.vel * dt;
+        row.vel *= (-dt / 0.35).exp();
+        if row.offset <= 0.0 || row.offset >= most {
+            row.vel = 0.0;
+        }
+        ui.ctx().request_repaint();
+    } else {
+        row.vel = 0.0;
     }
     row.offset = row.offset.clamp(0.0, most);
     ui.data_mut(|m| m.insert_temp(id, row));
     row.offset
+}
+
+/// APK 1.2 (the user's report of 2026-12-14, "Scrolling left/right is hard"): a row in an
+/// egui `ScrollArea` that moves sideways (the Search page's Albums, Artists, Genres and
+/// Composers, the Library's Recently Added). On a phone a finger moves it as `sideways()` moves
+/// the app's own rows: going up or down over it scrolls the page (a plain horizontal
+/// `ScrollArea` took that finger and held the page still), going sideways moves the row while
+/// the page holds still, and a row thrown goes on; elsewhere a plain horizontal `ScrollArea`.
+/// The caller puts the row's `inner_rect` into `Phone::no_swipe`.
+pub fn row<R>(ui: &mut Ui, id: egui::Id, add: impl FnOnce(&mut Ui) -> R) -> egui::scroll_area::ScrollAreaOutput<R> {
+    let area = egui::ScrollArea::horizontal().id_salt(id);
+    if !is_phone(ui.ctx()) {
+        return area.show(ui, add);
+    }
+    // (where the row was in the last frame and how wide its content was)
+    let geom = id.with("phone-row-geom");
+    let (rect, content): (Rect, f32) = ui.data(|m| m.get_temp(geom)).unwrap_or((Rect::ZERO, 0.0));
+    let off = sideways(ui, id.with("phone-row"), rect, content, None, &mut Vec::new());
+    let out = area
+        .scroll_source(egui::scroll_area::ScrollSource::NONE)
+        .scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysHidden)
+        .horizontal_scroll_offset(off)
+        .show(ui, add);
+    ui.data_mut(|m| m.insert_temp(geom, (out.inner_rect, out.content_size.x)));
+    out
+}
+
+/// The right margin a phone's search field keeps for `clear_button()` (points).
+pub const CLEAR_ROOM: i8 = 40;
+
+/// APK 1.2 (the user's ask of 2026-12-14: "There should be a X in right of search bar to clear
+/// search bar"): an ✕ at the right end of the search field `field` while `text` holds anything
+/// (the field keeps `CLEAR_ROOM` free there); a tap empties it and leaves the field with the
+/// keyboard. True when it was tapped.
+pub fn clear_button(ui: &mut Ui, field: &egui::Response, text: &mut String) -> bool {
+    if text.is_empty() {
+        return false;
+    }
+    let at = Rect::from_center_size(pos2(field.rect.right() - 20.0, field.rect.center().y), vec2(36.0, 36.0));
+    let resp = ui.interact(at, field.id.with("clear"), Sense::click());
+    let pal = crate::look::current(ui.ctx());
+    let p = ui.painter();
+    p.circle_filled(at.center(), 11.0, if resp.is_pointer_button_down_on() { pal.hover } else { pal.secondary.gamma_multiply(0.3) });
+    crate::icons::paint(p, Rect::from_center_size(at.center(), vec2(16.0, 16.0)), crate::icons::Icon::Close, pal.text);
+    if resp.clicked() {
+        text.clear();
+        field.request_focus();
+        return true;
+    }
+    false
 }
 
 /// The widest a phone held sideways is (points; the largest phones are about 930 across).
@@ -295,10 +694,12 @@ impl Player {
         // (a window open over the page takes the back gesture itself)
         let back_key = ui.ctx().input(|i| i.key_pressed(egui::Key::BrowserBack));
         if back_key && self.folder_browser.is_none() {
-            // an open pop-out menu first
+            // an open pop-out menu first (and only it: a page over the screen keeps its place)
             if egui::Popup::is_any_open(ui.ctx()) {
                 egui::Popup::close_all(ui.ctx());
-            } else {
+                ui.ctx().input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::BrowserBack));
+            } else if !full_page_on_top(ui.ctx()) {
+                // (a page of `full_page()` on top takes the gesture itself, APK 1.2)
                 self.phone_back();
             }
         }
@@ -332,12 +733,16 @@ impl Player {
         }
         // 2.16: another computer's library in use: its name and Disconnect, above the page
         self.connected_panel(ui, pal);
-        self.phone.no_swipe.clear();
-        let central = egui::CentralPanel::default().frame(Frame::new().fill(pal.bg)).show(ui, |ui| {
+        egui::CentralPanel::default().frame(Frame::new().fill(pal.bg)).show(ui, |ui| {
             let panel = ui.max_rect();
+            // APK 1.2: a finger moving the page sideways (with the controls that take sideways
+            // drags as they were drawn in the last frame)
+            let drag = if self.phone.drawer { 0.0 } else { self.page_drag(ui, panel) };
+            self.phone.no_swipe.clear();
             // APK 1.1 (the user's report on 1.0: "No animations"): a page opened from this one
             // slides in from the right, Back from the left, and a tab fades in (`phoneanim.rs`)
             let (dx, alpha) = self.page_shift(ui.ctx(), panel.width());
+            let (dx, alpha) = (dx + drag, alpha * (1.0 - 0.35 * (drag.abs() / panel.width()).min(1.0)));
             ui.scope_builder(egui::UiBuilder::new().max_rect(panel.translate(vec2(dx, 0.0))).id_salt("phone-page"), |ui| {
             ui.set_clip_rect(panel.intersect(ui.clip_rect()));
             if alpha < 1.0 {
@@ -374,7 +779,7 @@ impl Player {
             // (the Mainstream layout's Home, Search and My Library have it at their left)
             let main_page = self.main_phone() && matches!(self.page, Page::Home | Page::Search | Page::Library) && !self.phone.more;
             if root && !main_page {
-                let at = Rect::from_min_size(pos2(panel.right() - 12.0 - AVATAR, panel.top() + 8.0), vec2(AVATAR, AVATAR));
+                let at = Rect::from_min_size(pos2(panel.right() - 12.0 - AVATAR + drag, panel.top() + 8.0), vec2(AVATAR, AVATAR));
                 ui.scope_builder(egui::UiBuilder::new().max_rect(at), |ui| self.phone_avatar(ui, pal));
             }
         });
@@ -384,8 +789,6 @@ impl Player {
         }
         if self.phone.drawer {
             self.phone_drawer(ui.ctx(), pal);
-        } else {
-            self.phone_tab_swipe(ui, central.response.rect);
         }
     }
 
@@ -462,6 +865,12 @@ impl Player {
     pub(crate) fn phone_back(&mut self) {
         if self.log_win.is_some() {
             self.log_win = None; // the Log's page (APK 1.1)
+        } else if self.updates.window && self.confirm.is_none() {
+            self.updates.window = false; // the Updates page (APK 1.2)
+        } else if self.profiles.picker && self.name_dialog.is_none() {
+            self.profiles.picker = false; // Who's Listening? (APK 1.2): the profile in use goes on
+        } else if self.page == Page::Quality && self.scanner.phone_file {
+            self.scanner.phone_file = false; // a Quality Check file's page (APK 1.2)
         } else if self.info.is_some() {
             self.info = None; // Playback info (its card, or all of it)
         } else if self.phone.main.create {
@@ -550,6 +959,9 @@ impl Player {
         if self.page != Page::Search {
             self.search_from = Some(self.page.clone());
             self.go(Page::Search);
+            // APK 1.2: the cards for every page first (`phonebrowse.rs`, the user's ask of
+            // 2026-12-14); a tap on the box takes the keyboard, and so does the tab tapped again
+            return;
         }
         self.phone.focus_search = true;
     }
@@ -570,14 +982,25 @@ impl Player {
             .hint_text(tr!("Search"))
             .desired_width(f32::INFINITY)
             .font(look::text(16.0))
-            .margin(Margin::symmetric(10, 9));
+            .margin(Margin { left: 10, right: CLEAR_ROOM, top: 9, bottom: 9 });
         let r = ui.add(search);
         if std::mem::take(&mut self.phone.focus_search) {
             r.request_focus();
         }
-        if r.changed() {
-            self.search_due = Some(Instant::now() + Duration::from_millis(200));
+        self.phone.hits.push(("search_box", r.rect));
+        let cleared = clear_button(ui, &r, &mut self.search);
+        if r.changed() || cleared {
+            self.search_due = Some(Instant::now() + Duration::from_millis(if cleared { 0 } else { 200 }));
         }
+        // APK 1.2: the words go among the recent searches once the box lets go of the keyboard
+        // (Enter, a tap on a result, the back gesture; `phonerecent.rs`)
+        if r.lost_focus() && self.state.note_search(&self.search) {
+            self.state_dirty = true;
+        }
+        // the recent searches show while the box has the keyboard, and stay while a finger is on
+        // them (the box lets go of it when the tap on one ends)
+        let held = ui.input(|i| i.pointer.any_down() || i.pointer.any_released()) || egui::Popup::is_any_open(ui.ctx());
+        self.phone.recent_open = self.search.trim().is_empty() && (r.has_focus() || (self.phone.recent_open && held));
     }
 
     /// The small player: the cover, the song and its artist, Play/Pause and Next; a tap on the song
@@ -723,42 +1146,94 @@ impl Player {
         }
     }
 
-    /// A sideways swipe over a tab's page shows the next or the previous tab (the user's ask of
-    /// 2026-12-13, "Be able to swipe between tabs"), unless it started on a control that a finger
-    /// drags sideways (`Phone::no_swipe`) or over a window.
-    fn phone_tab_swipe(&mut self, ui: &Ui, page: Rect) {
-        if !self.phone_root() || self.phone_choosing() {
-            return;
-        }
-        let id = ui.id().with("phone-tab-swipe");
-        let (origin, at, down) = ui.input(|i| (i.pointer.press_origin(), i.pointer.latest_pos(), i.pointer.primary_down()));
+    /// The page's sideways move in this frame (points): a finger dragging the page sideways
+    /// moves it along (the user's report of 2026-12-14: swiping "feels sluggish/laggy aka not
+    /// responsive"). Let go a quarter of the page across (`TAB_SWIPE`), or thrown (`FLICK`), and a
+    /// tab's own page shows the next or the previous tab (the user's ask of 2026-12-13, "Be able to
+    /// swipe between tabs"), a page opened from a tab goes Back when the finger went right (the
+    /// user's ask of 2026-12-14, "swiping left to right should have same function as back button
+    /// like in browser"); otherwise the page goes back into place. Not from a control that a finger
+    /// drags sideways (`Phone::no_swipe`), over a window, while songs are chosen, or for a drag
+    /// mostly up or down (the user's word of 2026-12-13: "make swipe detection proper so user
+    /// isn't accidently swiped to different tab"), which scrolls the page.
+    pub(crate) fn page_drag(&mut self, ui: &Ui, page: Rect) -> f32 {
+        let (origin, at, down, vel) = ui.input(|i| (i.pointer.press_origin(), i.pointer.latest_pos(), i.pointer.primary_down(), i.pointer.velocity()));
+        let root = self.phone_root();
+        // (Create's card is no page to swipe to)
+        let tabs: Vec<String> = if root { self.phone_tabs().into_iter().filter(|k| k != "create").collect() } else { vec![] };
+        let tab_at = tabs.iter().position(|k| self.phone_tab_on(k));
+        // where the page may go: to the left (the next tab), to the right (the previous tab, or Back)
+        let (can_left, can_right) = match tab_at {
+            Some(i) => (i + 1 < tabs.len(), i > 0),
+            None if root => (false, false),
+            None => (false, true),
+        };
+        let mut d = self.phone.drag;
         if down {
             if let (Some(o), Some(p)) = (origin, at) {
-                let ours = page.contains(o) && !self.phone.no_swipe.iter().any(|r| r.contains(o)) && ui.ctx().layer_id_at(o).is_none_or(|l| l == ui.layer_id());
-                if ours {
-                    ui.data_mut(|m| m.insert_temp(id, p - o));
+                if d.start.is_none() {
+                    let ours = !self.phone_choosing()
+                        && page.contains(o)
+                        && !self.phone.no_swipe.iter().any(|r| r.contains(o))
+                        && ui.ctx().layer_id_at(o).is_none_or(|l| l == ui.layer_id());
+                    d.start = Some(o);
+                    d.across = (!ours).then_some(false);
+                    d.settle = None;
+                }
+                let moved = p - o;
+                if d.across.is_none() && moved.length() > DRAG_DECIDE {
+                    let way_ok = if moved.x < 0.0 { can_left } else { can_right };
+                    d.across = Some(moved.x.abs() > 2.5 * moved.y.abs() && way_ok);
+                }
+                if d.across == Some(true) {
+                    // (from where the page was decided to move, so it does not jump)
+                    let x = moved.x - DRAG_DECIDE * moved.x.signum();
+                    let free = if x < 0.0 { can_left } else { can_right };
+                    d.dx = if free { x } else { x * 0.25 };
+                    ui.ctx().request_repaint();
                 }
             }
-            return;
+        } else if d.start.take().is_some() {
+            if d.across.take() == Some(true) {
+                let thrown = vel.x.abs() > FLICK && vel.x.signum() == d.dx.signum() && d.dx.abs() > SWIPE * 0.5;
+                let far = d.dx.abs() >= (page.width() * TAB_SWIPE).max(SWIPE);
+                let way_ok = if d.dx < 0.0 { can_left } else { can_right };
+                if (far || thrown) && way_ok {
+                    let left = d.dx < 0.0;
+                    d.dx = 0.0;
+                    self.phone.drag = d;
+                    match tab_at {
+                        Some(i) => {
+                            let to = if left { i + 1 } else { i - 1 };
+                            if tabs[i] == "more" {
+                                self.phone.more = false;
+                            }
+                            // the next tab comes in from the right, the previous one from the left
+                            self.phone.anim.next_dir = Some(if left { 1.0 } else { -1.0 });
+                            self.phone_open_tab(&tabs[to]);
+                        }
+                        None => self.phone_back(),
+                    }
+                    return 0.0;
+                }
+                if crate::phoneanim::on() && d.dx != 0.0 {
+                    d.settle = Some((Instant::now(), d.dx));
+                }
+                d.dx = 0.0;
+            }
         }
-        let Some(d) = ui.data_mut(|m| m.remove_temp::<egui::Vec2>(id)) else { return };
-        // (the user's word of 2026-12-13: "make swipe detection proper so user isn't accidently
-        // swiped to different tab": a quarter of the page across, and far more across than down)
-        if d.x.abs() < (page.width() * TAB_SWIPE).max(SWIPE) || d.x.abs() < 2.5 * d.y.abs() {
-            return;
+        if let Some((since, from)) = d.settle {
+            let t = since.elapsed().as_secs_f32() * 1000.0 / SETTLE_MS;
+            if t >= 1.0 {
+                d.settle = None;
+            } else {
+                ui.ctx().request_repaint();
+                self.phone.drag = d;
+                return from * (1.0 - crate::phoneanim::ease_out(t));
+            }
         }
-        // (Create's card is no page to swipe to)
-        let tabs: Vec<String> = self.phone_tabs().into_iter().filter(|k| k != "create").collect();
-        let Some(at) = tabs.iter().position(|k| self.phone_tab_on(k)) else { return };
-        let to = match swipe_way(d) {
-            Some(Swipe::Left) if at + 1 < tabs.len() => at + 1,
-            Some(Swipe::Right) if at > 0 => at - 1,
-            _ => return,
-        };
-        if tabs[at] == "more" {
-            self.phone.more = false;
-        }
-        self.phone_open_tab(&tabs[to]);
+        self.phone.drag = d;
+        d.dx
     }
 
     /// A list of songs on a phone, instead of the desktop's table of columns: per song its

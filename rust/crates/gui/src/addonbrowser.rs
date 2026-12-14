@@ -22,7 +22,7 @@ use realhires::tr;
 
 use crate::look::Palette;
 use crate::player::{ConfirmAction, Player};
-use crate::phone::PhoneSheet;
+use crate::phone::PhonePage;
 
 /// The browser window's state (`AddonsUi::browser`).
 #[derive(Default)]
@@ -146,13 +146,13 @@ pub fn addon_browser_window(p: &mut Player, ctx: &egui::Context, pal: &Palette) 
     let mut refresh = false;
     egui::Window::new(tr!("Browse add-ons"))
         .id(egui::Id::unique("player-addon-browser"))
-        .open(&mut open)
+        
         .collapsible(false)
         .resizable(false)
         .pivot(Align2::CENTER_CENTER)
         .default_pos(screen.center())
         .max_height(screen.height() - 40.0)
-        .phone_sheet(ctx)
+        .phone_page(ctx, &mut open, tr!("Browse add-ons"))
         .show(ctx, |ui| {
             let width = 560.0f32.min(screen.width() - 80.0);
             ui.set_width(width);

@@ -23,7 +23,7 @@ use realhires::{n_, stats, tr};
 use crate::icons::{self, Icon};
 use crate::look::{self, Palette};
 use crate::player::{count, Page, Player};
-use crate::phone::PhoneSheet;
+use crate::phone::PhonePage;
 
 /// What the stats of one profile show.
 #[derive(Clone, Debug, Default)]
@@ -191,14 +191,14 @@ pub fn stats_window(p: &mut Player, ctx: &egui::Context, pal: &Palette) -> bool 
     let english = stats::cards(&s.stats);
     egui::Window::new(tr!("Profile Stats"))
         .id(egui::Id::new("profile-stats"))
-        .open(&mut open)
+        
         .collapsible(false)
         .resizable(false)
         .max_size(screen.size() - vec2(20.0, 40.0))
         .constrain_to(screen)
         .pivot(Align2::CENTER_CENTER)
         .default_pos(screen.center())
-        .phone_sheet(ctx)
+        .phone_page(ctx, &mut open, tr!("Profile Stats"))
         .show(ctx, |ui| {
             let width = (screen.width() - 80.0).clamp(300.0, 560.0);
             ui.set_width(width);

@@ -175,6 +175,11 @@ enum ButtonLook {
 }
 
 fn draw_button(ui: &mut Ui, icon: Option<Icon>, label: &str, enabled: bool, kind: ButtonLook, height: f32) -> Response {
+    draw_button_w(ui, icon, label, enabled, kind, height, 0.0)
+}
+
+/// `draw_button()` at least `min_w` wide.
+fn draw_button_w(ui: &mut Ui, icon: Option<Icon>, label: &str, enabled: bool, kind: ButtonLook, height: f32, min_w: f32) -> Response {
     let pal = pal(ui);
     let primary = kind == ButtonLook::Primary;
     let (size, pad) = if height < 24.0 {
@@ -193,7 +198,7 @@ fn draw_button(ui: &mut Ui, icon: Option<Icon>, label: &str, enabled: bool, kind
     };
     let galley = ui.painter().layout_no_wrap(label.to_string(), font, text_color);
     let icon_w = if icon.is_some() { 20.0 } else { 0.0 };
-    let w = (galley.size().x + 2.0 * pad + icon_w).max(if primary { 76.0 } else { 0.0 });
+    let w = (galley.size().x + 2.0 * pad + icon_w).max(if primary { 76.0 } else { 0.0 }).max(min_w);
     let sense = if enabled { Sense::click() } else { Sense::hover() };
     let (rect, resp) = ui.allocate_exact_size(vec2(w, height), sense);
     resp.widget_info(|| WidgetInfo::labeled(Role::Button, enabled, label));
@@ -293,6 +298,13 @@ pub fn flat_icon_button_on(ui: &mut Ui, icon: Icon, tip: &str, enabled: bool) ->
         icons::paint(ui.painter(), Rect::from_center_size(rect.center(), vec2(22.0, 22.0)), icon, color);
     }
     resp.on_hover_text(tip)
+}
+
+/// APK 1.2: a button `width` wide and `height` tall (a phone's rows of buttons, which share
+/// the width and are big enough for a finger), flat or `primary`, with an optional icon.
+pub fn wide_button(ui: &mut Ui, icon: Option<Icon>, label: &str, enabled: bool, primary: bool, width: f32, height: f32) -> Response {
+    let kind = if primary { ButtonLook::Primary } else { ButtonLook::Flat { on_surface: false } };
+    draw_button_w(ui, icon, label, enabled, kind, height, width)
 }
 
 /// The primary action: filled with the accent colour, white bold text.
@@ -402,6 +414,35 @@ pub fn switch(ui: &mut Ui, on: &mut bool, label: &str) -> bool {
         p.galley(pos2(track.right() + 8.0, rect.center().y - galley.size().y / 2.0), galley, pal.text);
     }
     resp.clicked()
+}
+
+/// A setting that is on or off, on a phone (APK 1.2, the user's screenshot of 2026-12-14: the
+/// tick boxes sat under their names): the name at the left, wrapped, and a switch at the right of
+/// a row as wide as the page; a tap anywhere on the row flips it. Returns the row's response.
+pub fn switch_row(ui: &mut Ui, label: &str, on: &mut bool) -> Response {
+    let pal = pal(ui);
+    let (tw, th) = (44.0, 26.0);
+    let width = ui.available_width();
+    let galley = ui.painter().layout(label.to_string(), look::text(15.0), pal.text, (width - tw - 28.0).max(60.0));
+    let height = (galley.size().y + 20.0).max(48.0);
+    let (rect, resp) = ui.allocate_exact_size(vec2(width, height), Sense::click());
+    if resp.clicked() {
+        *on = !*on;
+    }
+    let state = *on;
+    resp.widget_info(|| WidgetInfo::selected(Role::Switch, true, state, label));
+    if ui.is_rect_visible(rect) {
+        let t = ui.ctx().animate_bool_responsive(resp.id, state);
+        let p = ui.painter();
+        p.galley(pos2(rect.left(), rect.center().y - galley.size().y / 2.0), galley, pal.text);
+        let track = Rect::from_min_size(pos2(rect.right() - tw - 4.0, rect.center().y - th / 2.0), vec2(tw, th));
+        let off = mix(pal.separator, pal.text, if resp.is_pointer_button_down_on() { 0.12 } else { 0.0 });
+        p.rect_filled(track, CornerRadius::same(13), mix(off, pal.accent, t));
+        let x = track.left() + th / 2.0 + t * (tw - th);
+        p.circle_filled(pos2(x, track.center().y + 0.7), th / 2.0 - 3.0, Color32::from_black_alpha(45));
+        p.circle_filled(pos2(x, track.center().y), th / 2.0 - 3.0, Color32::WHITE);
+    }
+    resp
 }
 
 /// A row of buttons at the right edge (the first one added is the rightmost),

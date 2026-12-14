@@ -28,6 +28,9 @@ const CARD_POINTS: f32 = 240.0;
 pub const MAX_LARGE: usize = 64;
 /// Textures made per frame, so a burst of covers never stalls scrolling.
 const PER_FRAME: usize = 24;
+/// APK 1.2 (the user's report of 2026-12-14, scrolling "feels sluggish/laggy"): a phone's
+/// covers are larger (`LARGE_PX`) and its graphics slower, so fewer are made in one frame.
+const PHONE_PER_FRAME: usize = 3;
 
 struct Job {
     key: String,
@@ -261,7 +264,8 @@ impl Covers {
     }
 
     pub fn poll(&mut self, ctx: &egui::Context) {
-        for _ in 0..PER_FRAME {
+        let per_frame = if crate::phone::is_phone(ctx) { PHONE_PER_FRAME } else { PER_FRAME };
+        for _ in 0..per_frame {
             let Ok((key, size, generation, img, colour)) = self.rx.try_recv() else { return };
             if self.dropped.get(&key).is_some_and(|g| generation < *g) {
                 continue; // made from songs that have changed since

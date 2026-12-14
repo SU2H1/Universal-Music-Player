@@ -34,7 +34,6 @@ use realhires::update::{self as up, Asset, CheckError, Plan, Release};
 
 use crate::look::Palette;
 use crate::player::Player;
-use crate::phone::PhoneSheet;
 
 /// A step of Update now, from its thread.
 enum Step {
@@ -507,107 +506,149 @@ impl Player {
     }
 }
 
-/// The Updates window (Check for Updates…, a click on the notice).  Returns whether it is open.
+/// What was tapped in the Updates window.
+#[derive(Default)]
+struct Taps {
+    now: bool,
+    later: bool,
+    skip: bool,
+    stop: bool,
+    again: bool,
+    page: Option<String>,
+    pick: Option<String>,
+}
+
+/// The Updates window's content, `width` points wide. On a phone's page (`phone`) the lists
+/// are not boxes of their own that scroll (the page scrolls), and the buttons are as tall as a
+/// finger needs.
+fn update_body(ui: &mut egui::Ui, p: &Player, pal: &Palette, width: f32, phone: bool, screen: egui::Rect, t: &mut Taps) {
+    let u = &p.updates;
+    if u.checking() {
+        ui.label(RichText::new(tr!("Checking for updates…")).color(pal.secondary));
+    }
+    let busy = u.downloading() || u.ready.is_some();
+    let android = cfg!(target_os = "android");
+    // (a list in a box of its own on the desktop, simply in the page on a phone)
+    let list = |ui: &mut egui::Ui, id: &str, max: f32, add: &mut dyn FnMut(&mut egui::Ui)| {
+        if phone {
+            add(ui);
+        } else {
+            egui::ScrollArea::vertical().id_salt(id).max_height(max).show(ui, |ui| add(ui));
+        }
+    };
+    if let (Some(out), Some(r)) = (u.out_text(), u.chosen()) {
+        let several = u.missed.len() > 1;
+        ui.label(RichText::new(out).font(crate::look::title(18.0)).color(pal.text));
+        ui.label(RichText::new(tr!("You have version {version}.", version = crate::APP_VERSION)).color(pal.secondary));
+        if android {
+            ui.label(
+                RichText::new(tr!("Android installs it over this copy; your library, playlists, settings and other data are kept."))
+                    .color(pal.secondary),
+            );
+        }
+        ui.add_space(6.0);
+        if several {
+            // 2.25: every missed version, to choose the one to update to
+            ui.label(RichText::new(tr!("Choose the version to update to:")).strong().color(pal.text));
+            list(ui, "update-versions", 120.0, &mut |ui| {
+                for (i, m) in u.missed.iter().enumerate() {
+                    let text = if i == 0 { tr!("{version} (newest)", version = m.version) } else { m.version.clone() };
+                    let on = m.version == r.version;
+                    if ui.add_enabled(!busy, egui::RadioButton::new(on, text)).clicked() && !on {
+                        t.pick = Some(m.version.clone());
+                    }
+                }
+            });
+            ui.add_space(6.0);
+        }
+        let brought = up::brought_by(&u.missed, &r.version);
+        if brought.iter().any(|b| !b.whats_new.is_empty()) {
+            ui.label(RichText::new(tr!("What's new")).strong().color(pal.text));
+            let max = (screen.height() - 320.0 - if several { 150.0 } else { 0.0 }).clamp(80.0, 300.0);
+            list(ui, "update-whats-new", max, &mut |ui| {
+                for b in brought.iter().filter(|b| !b.whats_new.is_empty()) {
+                    if several {
+                        ui.label(RichText::new(tr!("Version {version}", version = b.version)).strong().color(pal.secondary));
+                    }
+                    ui.add(egui::Label::new(RichText::new(&b.whats_new).color(pal.text)).wrap());
+                    if several {
+                        ui.add_space(6.0);
+                    }
+                }
+            });
+            ui.add_space(6.0);
+        }
+        if let Some((done, total)) = u.progress {
+            ui.add(egui::ProgressBar::new(done as f32 / total.max(1) as f32).desired_width(width).text(downloading(&u.installing, done, total)));
+            ui.add_space(4.0);
+        }
+        if u.ready.is_some() {
+            ui.label(RichText::new(tr!("Installing the update: the app closes and starts again.")).color(pal.secondary));
+        }
+    }
+    if let Some((text, bad)) = &u.message {
+        let color = if *bad { crate::style::error_color(pal) } else { pal.text };
+        ui.add(egui::Label::new(RichText::new(text).color(color)).wrap());
+    }
+    ui.add_space(8.0);
+    let several = u.missed.len() > 1;
+    let chosen = u.chosen().map(|r| (r.page.clone(), r.version.clone()));
+    let tall = if phone { 40.0 } else { 0.0 };
+    let button = |ui: &mut egui::Ui, text: &str, enabled: bool| ui.add_enabled(enabled, egui::Button::new(text).min_size(egui::vec2(0.0, tall)));
+    ui.horizontal_wrapped(|ui| {
+        if let Some((url, version)) = &chosen {
+            if u.downloading() {
+                t.stop = button(ui, tr!("Stop"), true).clicked();
+            } else {
+                let install = if several { tr!("Update to {version}", version = version) } else { tr!("Update now").to_string() };
+                t.now = crate::style::primary_button(ui, &install, !busy).clicked();
+                t.later = button(ui, tr!("Later"), !busy).clicked();
+                let skip_text = if several { tr!("Skip these versions") } else { tr!("Skip this version") };
+                t.skip = button(ui, skip_text, !busy).clicked();
+            }
+            if button(ui, tr!("Release page"), true).on_hover_text(url).clicked() {
+                t.page = Some(url.clone());
+            }
+        } else {
+            t.again = button(ui, tr!("Check again"), !u.checking()).clicked();
+        }
+    });
+}
+
+/// The Updates window (Check for Updates…, a click on the notice); on a phone a page of its own
+/// over the whole screen (the user's ask of 2026-12-14, issue #96: it opened as a sheet at the
+/// foot).  Returns whether it is open.
 pub fn update_window(p: &mut Player, ctx: &egui::Context, pal: &Palette) -> bool {
     if !p.updates.window {
         return false;
     }
     let mut open = true;
     let screen = ctx.content_rect();
-    let (mut now, mut later, mut skip, mut stop, mut again, mut page, mut pick) = (false, false, false, false, false, None, None);
-    egui::Window::new(tr!("Updates"))
-        .id(egui::Id::unique("player-updates"))
-        .open(&mut open)
-        .collapsible(false)
-        .resizable(false)
-        .pivot(Align2::CENTER_CENTER)
-        .default_pos(screen.center())
-        .max_height(screen.height() - 40.0)
-        .phone_sheet(ctx)
-        .show(ctx, |ui| {
-            let width = 520.0f32.min(screen.width() - 80.0);
-            ui.set_width(width);
-            let u = &p.updates;
-            if u.checking() {
-                ui.label(RichText::new(tr!("Checking for updates…")).color(pal.secondary));
-            }
-            let busy = u.downloading() || u.ready.is_some();
-            let phone = cfg!(target_os = "android");
-            if let (Some(out), Some(r)) = (u.out_text(), u.chosen()) {
-                let several = u.missed.len() > 1;
-                ui.label(RichText::new(out).font(crate::look::title(18.0)).color(pal.text));
-                ui.label(RichText::new(tr!("You have version {version}.", version = crate::APP_VERSION)).color(pal.secondary));
-                if phone {
-                    ui.label(
-                        RichText::new(tr!("Android installs it over this copy; your library, playlists, settings and other data are kept."))
-                            .color(pal.secondary),
-                    );
-                }
-                ui.add_space(6.0);
-                if several {
-                    // 2.25: every missed version, to choose the one to update to
-                    ui.label(RichText::new(tr!("Choose the version to update to:")).strong().color(pal.text));
-                    egui::ScrollArea::vertical().id_salt("update-versions").max_height(120.0).show(ui, |ui| {
-                        for (i, m) in u.missed.iter().enumerate() {
-                            let text = if i == 0 { tr!("{version} (newest)", version = m.version) } else { m.version.clone() };
-                            let on = m.version == r.version;
-                            if ui.add_enabled(!busy, egui::RadioButton::new(on, text)).clicked() && !on {
-                                pick = Some(m.version.clone());
-                            }
-                        }
-                    });
-                    ui.add_space(6.0);
-                }
-                let brought = up::brought_by(&u.missed, &r.version);
-                if brought.iter().any(|b| !b.whats_new.is_empty()) {
-                    ui.label(RichText::new(tr!("What's new")).strong().color(pal.text));
-                    egui::ScrollArea::vertical().id_salt("update-whats-new").max_height((screen.height() - 320.0 - if several { 150.0 } else { 0.0 }).clamp(80.0, 300.0)).show(ui, |ui| {
-                        for b in brought.iter().filter(|b| !b.whats_new.is_empty()) {
-                            if several {
-                                ui.label(RichText::new(tr!("Version {version}", version = b.version)).strong().color(pal.secondary));
-                            }
-                            ui.add(egui::Label::new(RichText::new(&b.whats_new).color(pal.text)).wrap());
-                            if several {
-                                ui.add_space(6.0);
-                            }
-                        }
-                    });
-                    ui.add_space(6.0);
-                }
-                if let Some((done, total)) = u.progress {
-                    ui.add(egui::ProgressBar::new(done as f32 / total.max(1) as f32).desired_width(width).text(downloading(&u.installing, done, total)));
-                    ui.add_space(4.0);
-                }
-                if u.ready.is_some() {
-                    ui.label(RichText::new(tr!("Installing the update: the app closes and starts again.")).color(pal.secondary));
-                }
-            }
-            if let Some((text, bad)) = &u.message {
-                let color = if *bad { crate::style::error_color(pal) } else { pal.text };
-                ui.add(egui::Label::new(RichText::new(text).color(color)).wrap());
-            }
-            ui.add_space(8.0);
-            let several = u.missed.len() > 1;
-            let chosen = u.chosen().map(|r| (r.page.clone(), r.version.clone()));
-            ui.horizontal_wrapped(|ui| {
-                if let Some((url, version)) = &chosen {
-                    if u.downloading() {
-                        stop = ui.button(tr!("Stop")).clicked();
-                    } else {
-                        let install = if several { tr!("Update to {version}", version = version) } else { tr!("Update now").to_string() };
-                        now = crate::style::primary_button(ui, &install, !busy).clicked();
-                        later = ui.add_enabled(!busy, egui::Button::new(tr!("Later"))).clicked();
-                        let skip_text = if several { tr!("Skip these versions") } else { tr!("Skip this version") };
-                        skip = ui.add_enabled(!busy, egui::Button::new(skip_text)).clicked();
-                    }
-                    if ui.button(tr!("Release page")).on_hover_text(url).clicked() {
-                        page = Some(url.clone());
-                    }
-                } else {
-                    again = ui.add_enabled(!u.checking(), egui::Button::new(tr!("Check again"))).clicked();
-                }
-            });
+    let mut t = Taps::default();
+    if crate::phone::is_phone(ctx) {
+        let under = p.confirm.is_some();
+        let page = crate::phone::full_page(ctx, pal, "updates", tr!("Updates"), under, |ui| {
+            let width = ui.available_width();
+            update_body(ui, p, pal, width, true, screen, &mut t);
         });
+        p.phone.page_hits = vec![("back", page.back_rect), ("title", page.title_rect)];
+        open = !page.back;
+    } else {
+        egui::Window::new(tr!("Updates"))
+            .id(egui::Id::unique("player-updates"))
+            .open(&mut open)
+            .collapsible(false)
+            .resizable(false)
+            .pivot(Align2::CENTER_CENTER)
+            .default_pos(screen.center())
+            .max_height(screen.height() - 40.0)
+            .show(ctx, |ui| {
+                let width = 520.0f32.min(screen.width() - 80.0);
+                ui.set_width(width);
+                update_body(ui, p, pal, width, false, screen, &mut t);
+            });
+    }
+    let Taps { now, later, skip, stop, again, page, pick } = t;
     if let Some(v) = pick {
         p.updates.chosen = Some(v);
     }

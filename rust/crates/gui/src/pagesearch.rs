@@ -388,7 +388,9 @@ impl Player {
         let mut clear_rect = None;
         if !text.is_empty() {
             let x = Rect::from_center_size(pos2(r.right() - 13.0, r.center().y), vec2(18.0, 18.0));
-            let xr = ui.interact(x, id.with("clear"), Sense::click()).on_hover_cursor(egui::CursorIcon::PointingHand);
+            // (on a phone a finger's size, APK 1.2)
+            let hit = if crate::phone::is_phone(ui.ctx()) { x.expand(8.0) } else { x };
+            let xr = ui.interact(hit, id.with("clear"), Sense::click()).on_hover_cursor(egui::CursorIcon::PointingHand);
             if xr.hovered() {
                 ui.painter().rect_filled(x, CornerRadius::same(9), pal.hover);
             }

@@ -475,7 +475,7 @@ impl Player {
         let resp = if link.is_some() { resp.on_hover_cursor(egui::CursorIcon::PointingHand) } else { resp };
         if let Some(path) = song.filter(|p| self.lib.by_path.contains_key(*p)) {
             let path = path.to_string();
-            resp.context_menu(|ui| self.song_menu(ui, &path));
+            self.song_context(&resp, &path); // (a phone's own menu on a held finger, APK 1.2)
         }
         if resp.clicked() {
             link
@@ -642,7 +642,7 @@ impl Player {
         }
         if let (Some(resp), Some(path)) = (row, song.filter(|p| self.lib.by_path.contains_key(*p))) {
             let path = path.to_string();
-            resp.context_menu(|ui| self.song_menu(ui, &path));
+            self.song_context(&resp, &path); // (a phone's own menu on a held finger, APK 1.2)
         }
         out
     }

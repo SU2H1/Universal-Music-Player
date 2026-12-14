@@ -24,7 +24,7 @@ use realhires::tr;
 use crate::look::{self, Palette};
 use crate::pages::{elided, pill_button};
 use crate::player::Player;
-use crate::phone::PhoneSheet;
+use crate::phone::PhonePage;
 
 pub const WINDOW_ID: &str = "player-convert";
 const ROW_H: f32 = 24.0;
@@ -424,7 +424,7 @@ impl ConvertWin {
         let mut save = false;
         egui::Window::new(tr!("Convert"))
             .id(egui::Id::new(WINDOW_ID))
-            .open(&mut open)
+            
             .collapsible(false)
             .resizable([true, true])
             .default_size(size)
@@ -434,7 +434,7 @@ impl ConvertWin {
             .constrain_to(screen)
             .pivot(Align2::CENTER_CENTER)
             .default_pos(screen.center())
-            .phone_sheet(ctx)
+            .phone_page(ctx, &mut open, tr!("Convert"))
             .show(ctx, |ui| {
                 ui.label(RichText::new(tr_name(&self.heading)).font(look::title(18.0)).color(pal.text));
                 ui.add_space(6.0);

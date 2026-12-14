@@ -131,12 +131,15 @@ pub fn rows(
     chosen.count = count;
     let mut clicked_row = false;
     let (cmd, shift) = ui.input(|i| (i.modifiers.command, i.modifiers.shift));
+    // APK 1.2: on a phone a finger on the rows scrolls them (the Up Next page moves songs by
+    // their handles, `phonequeue.rs`), as on the album cards (the user's ask of 2026-12-14)
+    let phone = crate::phone::is_phone(ui.ctx());
     for i in 0..count {
         let (_, rect) = ui.allocate_space(vec2((ui.available_width() - trim).max(1.0), row_h));
-        let resp = ui.interact(rect, row_id(list, i), Sense::click_and_drag());
+        let resp = ui.interact(rect, row_id(list, i), if phone { Sense::click() } else { Sense::click_and_drag() });
         rects.push(rect);
         // only the primary button drags, and only after the pointer has moved DRAG_START pixels
-        if dragging.is_none() && down && resp.is_pointer_button_down_on() {
+        if !phone && dragging.is_none() && down && resp.is_pointer_button_down_on() {
             if let (Some(o), Some(p)) = (origin, at) {
                 if rect.contains(o) && o.distance(p) >= DRAG_START {
                     dragging = Some(i);
@@ -203,6 +206,11 @@ pub fn rows(
             clicked_row = true;
         }
         let many: Vec<usize> = if chosen.rows.len() > 1 && chosen.rows.contains(&i) { chosen.rows.clone() } else { vec![] };
+        // (no computer's menu on a held finger on a phone, APK 1.2: its Up Next page swipes a row
+        // away, `phonequeue.rs`)
+        if phone {
+            continue;
+        }
         resp.context_menu(|ui| {
             if !many.is_empty() {
                 if ui.button(tr!("Remove {n} Songs from Up Next", n = many.len())).clicked() {

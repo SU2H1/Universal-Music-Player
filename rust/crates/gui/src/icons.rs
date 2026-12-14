@@ -94,6 +94,14 @@ pub enum Icon {
     /// issue #13 item 9: a padlock, shut (the equalizer is locked) or open
     Lock,
     Unlock,
+    /// APK 1.2: two bars a finger holds to move a row (the phone's Up Next)
+    DragHandle,
+    /// APK 1.2: a bin (a row of the phone's Up Next swiped away)
+    Trash,
+    /// APK 1.2: an arrow turning back over itself (turn the jacket back to its cover)
+    Flip,
+    /// APK 1.2: an arrow pointing up and left (put a recent search back into the search box)
+    FillIn,
 }
 
 fn heart_points(c: Pos2, s: f32) -> Vec<Pos2> {
@@ -618,6 +626,49 @@ pub fn paint(p: &Painter, rect: Rect, icon: Icon, color: Color32) {
                 let y = c.y + dy * s;
                 p.line_segment([pos2(c.x - 0.36 * s, y), pos2(c.x + 0.36 * s, y)], stroke);
             }
+        }
+        Icon::DragHandle => {
+            for dy in [-0.12f32, 0.12] {
+                let y = c.y + dy * s;
+                p.line_segment([pos2(c.x - 0.32 * s, y), pos2(c.x + 0.32 * s, y)], stroke);
+            }
+        }
+        Icon::Trash => {
+            // the lid with its handle, and the bin narrowing to its foot, with two slats
+            let top = c.y - s * 0.22;
+            p.line_segment([pos2(c.x - s * 0.32, top), pos2(c.x + s * 0.32, top)], stroke);
+            p.line_segment([pos2(c.x - s * 0.1, top - s * 0.1), pos2(c.x + s * 0.1, top - s * 0.1)], stroke);
+            p.line_segment([pos2(c.x - s * 0.1, top - s * 0.1), pos2(c.x - s * 0.1, top)], stroke);
+            p.line_segment([pos2(c.x + s * 0.1, top - s * 0.1), pos2(c.x + s * 0.1, top)], stroke);
+            let (bl, br, foot) = (pos2(c.x - s * 0.24, top), pos2(c.x + s * 0.24, top), c.y + s * 0.34);
+            p.line_segment([bl, pos2(c.x - s * 0.19, foot)], stroke);
+            p.line_segment([br, pos2(c.x + s * 0.19, foot)], stroke);
+            p.line_segment([pos2(c.x - s * 0.19, foot), pos2(c.x + s * 0.19, foot)], stroke);
+            for x in [-0.07f32, 0.07] {
+                p.line_segment([pos2(c.x + x * s, top + s * 0.12), pos2(c.x + x * s, foot - s * 0.1)], stroke);
+            }
+        }
+        Icon::Flip => {
+            // a U-turn: up on the right, over the top and down on the left to the arrowhead
+            let r = s * 0.2;
+            let mid = pos2(c.x, c.y - s * 0.02);
+            let pi = std::f32::consts::PI;
+            let mut pts = vec![pos2(mid.x + r, c.y + s * 0.3)];
+            pts.extend((0..=20).map(|i| {
+                let a = -pi * i as f32 / 20.0;
+                pos2(mid.x + r * a.cos(), mid.y + r * a.sin())
+            }));
+            pts.push(pos2(mid.x - r, c.y + s * 0.08));
+            poly(p, &pts, stroke, false);
+            let head = s * 0.2;
+            arrow_head(p, pos2(mid.x - r, c.y + s * 0.08 + head * 0.9), vec2(0.0, 1.0), head, color);
+        }
+        Icon::FillIn => {
+            // a line from the bottom right up to the top left, its head an open corner there
+            let tip = pos2(c.x - s * 0.26, c.y - s * 0.26);
+            p.line_segment([pos2(c.x + s * 0.26, c.y + s * 0.26), tip + vec2(s * 0.03, s * 0.03)], stroke);
+            let arm = s * 0.3;
+            poly(p, &[pos2(tip.x + arm, tip.y), tip, pos2(tip.x, tip.y + arm)], stroke, false);
         }
         Icon::Lock | Icon::Unlock => {
             // a padlock: its body, and the shackle over it (open: lifted, its right leg free)

@@ -508,36 +508,44 @@ impl Player {
         }
         // (2.15: the menu stays open when Look Again is pressed, so the players it finds are seen;
         // a click on a player or This Computer closes it, as does a click elsewhere)
-        egui::Popup::menu(&r).close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside).show(|ui| {
-            ui.set_min_width(260.0);
-            ui.label(RichText::new(tr!("Play On")).strong());
+        // (on a phone the rows of its other menus, APK 1.2; "This Phone" there)
+        let popup = egui::Popup::menu(&r).close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside);
+        crate::popmenu::show(&r, popup, |ui| {
+            use crate::popmenu::{choice, heading, item, note};
+            let phone = crate::phone::is_phone(ui.ctx());
+            if !phone {
+                ui.set_min_width(260.0);
+            }
+            heading(ui, tr!("Play On"));
             let current = self.engine.remote().map(|r| r.player.location.clone());
-            if ui.radio(current.is_none(), tr!("This Computer")).clicked() {
+            let here = if phone { tr!("This Phone") } else { tr!("This Computer") };
+            if choice(ui, Icon::Speaker, here, current.is_none(), true) {
                 self.set_play_on(None);
                 ui.close();
             }
             let players = self.play_on.players.clone();
             for p in players {
                 let label = if p.model.is_empty() || p.model == p.name { p.name.clone() } else { format!("{} · {}", p.name, p.model) };
-                if ui.radio(current.as_deref() == Some(p.location.as_str()), label).clicked() {
+                if choice(ui, Icon::PlayOn, &label, current.as_deref() == Some(p.location.as_str()), true) {
                     self.set_play_on(Some(p));
                     ui.close();
                 }
             }
             if self.play_on.searching {
-                ui.label(RichText::new(tr!("Looking for network players…")).color(pal.secondary));
+                note(ui, tr!("Looking for network players…"));
             } else if self.play_on.searched && self.play_on.players.is_empty() {
-                ui.label(RichText::new(tr!("No network players were found.")).color(pal.secondary));
+                note(ui, tr!("No network players were found."));
             }
-            if ui.add_enabled(!self.play_on.searching, egui::Button::new(tr!("Look Again"))).clicked() {
+            if item(ui, Icon::Refresh, tr!("Look Again"), !self.play_on.searching) {
                 self.find_players();
             }
-            ui.add_space(4.0);
-            ui.label(
-                RichText::new(tr!("On a network player the equalizer, the DSP chain and ReplayGain are not applied, and songs do not follow each other gaplessly."))
-                    .small()
-                    .color(pal.secondary),
-            );
+            let why = tr!("On a network player the equalizer, the DSP chain and ReplayGain are not applied, and songs do not follow each other gaplessly.");
+            if phone {
+                note(ui, why);
+            } else {
+                ui.add_space(4.0);
+                ui.label(RichText::new(why).small().color(pal.secondary));
+            }
         });
     }
 }

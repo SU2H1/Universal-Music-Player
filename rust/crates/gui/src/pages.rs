@@ -34,6 +34,7 @@ pub const SETTINGS_TABS: &[(&str, &[&str])] = &[
     (SCAN_TAB, &["Scanning", "Detection", "Fixing", "Lyrics"]),
     ("Saved results", &["Saved results"]),
     ("Display", &["Display"]),
+    ("Log", &["Log"]), // APK 1.2: Debug mode
     ("Updates", &["Updates"]),
     (ADDONS_GROUP, &[]),
 ];
@@ -55,6 +56,46 @@ pub fn elided(ui: &Ui, text: &str, font: FontId, color: Color32, width: f32) -> 
     let mut job = egui::text::LayoutJob::single_section(text.to_string(), egui::TextFormat::simple(font, color));
     job.wrap = egui::text::TextWrapping { max_width: width.max(10.0), max_rows: 1, break_anywhere: true, overflow_character: Some('…') };
     ui.ctx().fonts_mut(|f| f.layout_job(job))
+}
+
+/// The buttons of a Settings group: wrapped chips on the desktop, one row under the other on a
+/// phone (APK 1.2, the user's screenshot of 2026-12-14: Settings → Library still had the
+/// desktop's chips).
+pub(crate) fn setting_actions<R>(ui: &mut Ui, add: impl FnOnce(&mut Ui) -> R) -> R {
+    if crate::phone::is_phone(ui.ctx()) {
+        ui.vertical(|ui| {
+            ui.spacing_mut().item_spacing.y = 0.0;
+            add(ui)
+        })
+        .inner
+    } else {
+        ui.horizontal_wrapped(add).inner
+    }
+}
+
+/// A button of a Settings group: a chip on the desktop, a row as wide as the page with › at its
+/// right on a phone (`setting_actions()`).
+pub(crate) fn setting_button(ui: &mut Ui, label: impl Into<String>, enabled: bool) -> egui::Response {
+    let label = label.into();
+    if !crate::phone::is_phone(ui.ctx()) {
+        return ui.add_enabled(enabled, egui::Button::new(label));
+    }
+    let pal = look::current(ui.ctx());
+    let sense = if enabled { Sense::click() } else { Sense::hover() };
+    let (rect, resp) = ui.allocate_exact_size(vec2(ui.available_width(), 46.0), sense);
+    resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, enabled, &label));
+    if ui.is_rect_visible(rect) {
+        if enabled && (resp.hovered() || resp.is_pointer_button_down_on()) {
+            ui.painter().rect_filled(rect, CornerRadius::same(8), pal.row_hover);
+        }
+        let color = if enabled { pal.text } else { pal.secondary };
+        let galley = elided(ui, &label, look::text(15.0), color, rect.width() - 44.0);
+        ui.painter().galley(pos2(rect.left() + 10.0, rect.center().y - galley.size().y / 2.0), galley, color);
+        ui.painter().text(rect.right_center() - vec2(12.0, 0.0), Align2::RIGHT_CENTER, "›", look::text(20.0), pal.secondary);
+        let y = rect.bottom() - 0.5;
+        ui.painter().hline(rect.left() + 10.0..=rect.right() - 10.0, y, egui::Stroke::new(1.0, pal.separator));
+    }
+    resp
 }
 
 /// Now Playing's Watch Music Video beside the title (2.6, 1q): the button's size, and the
@@ -512,6 +553,17 @@ fn floating_pill(ui: &mut Ui, pal: &Palette, rect: Rect, label: &str, id: egui::
     resp.clicked()
 }
 
+/// APK 1.2: where `np_lyrics()` marks that the phone's ✕ over the lyrics was tapped.
+fn phone_lyrics_close_id() -> egui::Id {
+    egui::Id::NULL.with("phone-lyrics-close")
+}
+
+/// APK 1.2: whether the ✕ over the phone's full-screen lyrics was tapped since the last call
+/// (the player then shows the cover again).
+pub(crate) fn phone_lyrics_closed(ctx: &egui::Context) -> bool {
+    ctx.data_mut(|d| d.remove_temp::<bool>(phone_lyrics_close_id())).unwrap_or(false)
+}
+
 impl Player {
     pub fn content(&mut self, ui: &mut Ui, pal: &Palette) {
         let page = self.page.clone();
@@ -756,6 +808,12 @@ impl Player {
             }
         }
         if phone_multi {
+            return;
+        }
+        // APK 1.2: elsewhere a phone's held card pops the album's options out of it (not the
+        // desktop's menu, the user's report of 2026-12-14)
+        if crate::phone::is_phone(ui.ctx()) {
+            self.phone_card_popup(&resp, pal, crate::phonealbum::HeroMenu::Album(key));
             return;
         }
         let menu = egui::Popup::context_menu(&resp);
@@ -1944,6 +2002,10 @@ impl Player {
         if phone_multi {
             return;
         }
+        if crate::phone::is_phone(ui.ctx()) {
+            self.phone_card_popup(&resp, pal, crate::phonealbum::HeroMenu::Group(kind, name));
+            return;
+        }
         let menu = egui::Popup::context_menu(&resp);
         let menu = if mac_menu { menu.open_memory(Some(egui::SetOpenCommand::Bool(true))) } else { menu };
         menu.show(|ui| {
@@ -2173,7 +2235,13 @@ impl Player {
             });
             let right = ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 if matches!(kind, "genres" | "composers" | "years") {
-                    ui.menu_button("…", |ui| self.group_menu(ui, kind, &gname, true));
+                    if crate::phone::is_phone(ui.ctx()) {
+                        // APK 1.2: the options pop out of ⋯ as on an album's or artist's page
+                        let r = icons::button(ui, Icon::More, 40.0, false, true, tr!("More"));
+                        self.phone_more_popup(&r, pal, crate::phonealbum::HeroMenu::Group(kind, gname.clone()), false);
+                    } else {
+                        ui.menu_button("…", |ui| self.group_menu(ui, kind, &gname, true));
+                    }
                 }
                 if pill(ui, pal, Icon::Shuffle, tr!("Shuffle")).clicked() {
                     let songs = play(self);
@@ -2205,12 +2273,18 @@ impl Player {
     pub(crate) fn search_page(&mut self, ui: &mut Ui, pal: &Palette) {
         // 2.30 (issue #13 1bq): the whole page scrolls (Artists, Albums, Genres, Composers
         // and Songs together); the songs' table has no scrolling list of its own here
+        let before = (self.page.clone(), self.now.as_ref().map(|n| n.path.clone()));
         egui::ScrollArea::vertical().id_salt("search-page").auto_shrink([false, false]).show(ui, |ui| self.search_results(ui, pal));
+        if crate::phone::is_phone(ui.ctx()) {
+            self.note_search_opened(before); // APK 1.2: among the recent searches (`phonerecent.rs`)
+        }
     }
 
     fn search_results(&mut self, ui: &mut Ui, pal: &Palette) {
-        // a phone's Search tab before anything is typed: only its box (issue #13 item 9)
+        // a phone's Search tab before anything is typed: a card for every page, or the recent
+        // searches while the box has the keyboard (APK 1.2: `phonebrowse.rs`, `phonerecent.rs`)
         if self.search_query.trim().is_empty() && crate::phone::is_phone(ui.ctx()) {
+            self.phone_search_idle(ui, pal);
             return;
         }
         page_title(ui, pal, &tr!("Results for “{query}”", query = self.search_query));
@@ -2226,7 +2300,8 @@ impl Player {
         if !hits.albums.is_empty() {
             ui.label(RichText::new(tr!("Albums")).font(look::title(17.0)).color(pal.text));
             ui.add_space(6.0);
-            egui::ScrollArea::horizontal().id_salt("search-albums").show(ui, |ui| {
+            let id = ui.scope_id().with("search-albums");
+            let row = crate::phone::row(ui, id, |ui| {
                 ui.horizontal(|ui| {
                     ui.spacing_mut().item_spacing.x = 18.0;
                     for a in &hits.albums {
@@ -2234,6 +2309,8 @@ impl Player {
                     }
                 });
             });
+            // APK 1.2: a finger moving the row sideways moves the row, not the page
+            self.phone.no_swipe.push(row.inner_rect);
             ui.add_space(14.0);
         }
         if !hits.genres.is_empty() {
@@ -2262,7 +2339,8 @@ impl Player {
         ui.label(RichText::new(tr!("Artists")).font(look::title(17.0)).color(pal.text));
         ui.add_space(6.0);
         self.group_cards.clear();
-        egui::ScrollArea::horizontal().id_salt(("search-groups", "artists")).show(ui, |ui| {
+        let id = ui.scope_id().with(("search-groups", "artists"));
+        let row = crate::phone::row(ui, id, |ui| {
             ui.horizontal(|ui| {
                 ui.spacing_mut().item_spacing.x = 18.0;
                 for &i in items {
@@ -2272,6 +2350,7 @@ impl Player {
                 }
             });
         });
+        self.phone.no_swipe.push(row.inner_rect); // APK 1.2: the row moves, not the page
         let tiles = std::mem::take(&mut self.group_cards);
         self.search_memo.links.extend(tiles.into_iter().map(|(name, rect, _)| ("artists", name, rect)));
         ui.add_space(14.0);
@@ -2288,7 +2367,8 @@ impl Player {
         };
         ui.label(RichText::new(heading).font(look::title(17.0)).color(pal.text));
         ui.add_space(6.0);
-        egui::ScrollArea::horizontal().id_salt(("search-groups", kind)).show(ui, |ui| {
+        let id = ui.scope_id().with(("search-groups", kind));
+        let row = crate::phone::row(ui, id, |ui| {
             ui.horizontal(|ui| {
                 for &i in items {
                     let Some(g) = self.lib.groups(kind).get(i) else { continue };
@@ -2304,10 +2384,15 @@ impl Player {
                             self.go(Page::Group(kind, name.clone()));
                         }
                     }
-                    egui::Popup::context_menu(&resp).show(|ui| self.group_menu(ui, kind, &name, false));
+                    if crate::phone::is_phone(ui.ctx()) {
+                        self.phone_card_popup(&resp, pal, crate::phonealbum::HeroMenu::Group(kind, name));
+                    } else {
+                        egui::Popup::context_menu(&resp).show(|ui| self.group_menu(ui, kind, &name, false));
+                    }
                 }
             });
         });
+        self.phone.no_swipe.push(row.inner_rect); // APK 1.2: the row moves, not the page
         ui.add_space(14.0);
     }
 
@@ -2583,6 +2668,32 @@ impl Player {
         };
         let (label, source) = self.lyrics_label_of_now();
         let size = self.state.lyrics_size.clamp(playerstate::LYRICS_SIZE_MIN, playerstate::LYRICS_SIZE_MAX);
+        // APK 1.2 (issue #96, the user's ask of 2026-12-14: "Remove 'Synced lyrics .lrc file' text
+        // and move the increase/decrease font size to where it was. And where increase/decrease
+        // font size should be X button so user can go back to jacket display"): the phone's
+        // full-screen player (not the Mainstream layout's lyrics page, which has its ⌄) shows
+        // A− and A+ on the left and ✕ on the right, back to the cover (`phone_lyrics_closed()`)
+        if full && crate::phone::is_phone(ui.ctx()) && !self.main_phone() {
+            ui.horizontal(|ui| {
+                let small = |t: &str| egui::Button::new(RichText::new(t).font(look::title(13.0))).fill(pal.lcd).corner_radius(8).min_size(vec2(44.0, 30.0));
+                let smaller = ui.add_enabled(size > playerstate::LYRICS_SIZE_MIN, small("A−")).on_hover_text(tr!("Smaller lyrics"));
+                let bigger = ui.add_enabled(size < playerstate::LYRICS_SIZE_MAX, small("A+")).on_hover_text(tr!("Larger lyrics"));
+                self.np_hits.size_buttons = vec![smaller.rect, bigger.rect];
+                if bigger.clicked() {
+                    self.lyrics_size_step(1);
+                }
+                if smaller.clicked() {
+                    self.lyrics_size_step(-1);
+                }
+                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    let close = icons::button(ui, Icon::Close, 26.0, false, true, tr!("Back to the cover"));
+                    self.np_hits.lyrics_close = Some(close.rect);
+                    if close.clicked() {
+                        ui.ctx().data_mut(|d| d.insert_temp(phone_lyrics_close_id(), true));
+                    }
+                });
+            });
+        } else {
         ui.horizontal(|ui| {
             // `lyrics::shown_label()`'s English texts, in the language in use
             ui.label(RichText::new(i18n::tr(&label)).font(look::title(13.0)).color(pal.text));
@@ -2612,6 +2723,7 @@ impl Player {
                 }
             });
         });
+        }
         ui.add_space(4.0);
         let lrect = ui.available_rect_before_wrap();
         self.np_hits.lyrics_rect = Some(lrect);
@@ -3020,7 +3132,7 @@ impl Player {
                 self.settings_group_ui(ui, pal, group);
             }
             ui.add_space(16.0);
-            if ui.button(tr!("Restore the defaults of this group")).clicked() {
+            if setting_actions(ui, |ui| setting_button(ui, tr!("Restore the defaults of this group"), true)).clicked() {
                 let defaults = Settings::default();
                 let draft = self.settings_draft();
                 for info in Settings::field_info().into_iter().filter(|i| groups.contains(&i.group)) {
@@ -3033,6 +3145,9 @@ impl Player {
                     self.state.shuffle_keep.clear(); // 2.6.1 (1ar): shuffle's options too
                     self.set_shuffle_gap(0);
                 }
+            }
+            if crate::phone::is_phone(ui.ctx()) {
+                ui.add_space(28.0); // the last row clear of the page's foot (APK 1.2)
             }
         });
         self.settings_view = view.inner_rect;
@@ -3126,56 +3241,57 @@ impl Player {
         match group {
             "Network" => self.network_settings(ui, pal), // 2.13 (item 10)
             "Library" => {
-                ui.horizontal_wrapped(|ui| {
+                let phone = crate::phone::is_phone(ui.ctx());
+                setting_actions(ui, |ui| {
                     let busy = self.library_status().is_some();
-                    if ui.add_enabled(!busy, egui::Button::new(tr!("Update the library now"))).clicked() {
+                    if setting_button(ui, tr!("Update the library now"), !busy).clicked() {
                         self.update_library();
                     }
-                    if ui
-                        .button(tr!("Scan library"))
+                    if setting_button(ui, tr!("Scan library"), true)
                         .on_hover_text(tr!("Check the library folders for fake hi-res and fake lossless files in the quality checker"))
                         .clicked()
                     {
                         self.check_library();
                     }
-                    if ui.button(tr!("Download lyrics for the whole library…")).clicked() {
+                    if setting_button(ui, tr!("Download lyrics for the whole library…"), true).clicked() {
                         self.lyrics_for_library();
                     }
-                    if ui
-                        .add_enabled(!self.musicbrainz_busy(), egui::Button::new(tr!("Look up the library on MusicBrainz now")))
-                        .clicked()
-                    {
+                    if setting_button(ui, tr!("Look up the library on MusicBrainz now"), !self.musicbrainz_busy()).clicked() {
                         self.lookup_library(true);
                     }
-                    if ui.button(tr!("Open the quality checker")).clicked() {
+                    if setting_button(ui, tr!("Open the quality checker"), true).clicked() {
                         self.go(Page::Quality);
                     }
-                    // 2.26 (item 3): the CD ripper
-                    if ui.add_enabled(self.rip_win.is_none(), egui::Button::new(tr!("Rip an Audio CD…"))).clicked() {
+                    // 2.26 (item 3): the CD ripper (not on a phone, which has no CD drive)
+                    if !phone && ui.add_enabled(self.rip_win.is_none(), egui::Button::new(tr!("Rip an Audio CD…"))).clicked() {
                         self.open_rip(ui.ctx());
                     }
-                    if ui.button(tr!("Clear the play history…")).clicked() {
+                    if setting_button(ui, tr!("Clear the play history…"), true).clicked() {
                         self.confirm = Some(crate::player::ConfirmAction::ClearHistory);
                     }
-                    // 2.3: custom tabs
-                    if ui.button(tr!("Import tab…")).clicked() {
-                        self.import_tab_dialog();
-                    }
-                    if ui
-                        .button(tr!("Open tabs folder"))
-                        .on_hover_text(realhires::smarttabs::tabs_folder().to_string_lossy())
-                        .clicked()
-                    {
-                        self.open_tabs_folder();
+                    // 2.3: custom tabs (files put into a folder: the desktop's, APK 1.2)
+                    if !phone {
+                        if ui.button(tr!("Import tab…")).clicked() {
+                            self.import_tab_dialog();
+                        }
+                        if ui
+                            .button(tr!("Open tabs folder"))
+                            .on_hover_text(realhires::smarttabs::tabs_folder().to_string_lossy())
+                            .clicked()
+                        {
+                            self.open_tabs_folder();
+                        }
                     }
                 });
-                ui.label(
-                    RichText::new(tr!("Tab files (.json) put into the tabs folder appear in the sidebar and on the Library page."))
-                        .color(pal.secondary),
-                );
-                let problems = self.tab_problems_text();
-                if !problems.is_empty() {
-                    ui.label(RichText::new(problems).color(crate::style::error_color(pal)));
+                if !phone {
+                    ui.label(
+                        RichText::new(tr!("Tab files (.json) put into the tabs folder appear in the sidebar and on the Library page."))
+                            .color(pal.secondary),
+                    );
+                    let problems = self.tab_problems_text();
+                    if !problems.is_empty() {
+                        ui.label(RichText::new(problems).color(crate::style::error_color(pal)));
+                    }
                 }
                 self.hidden_settings_ui(ui, pal); // 2.6 (1ab): the songs taken out with Remove from Library
                 self.library_data_settings(ui, pal); // 2.8 (item 13): Export/Import My Data, data from another computer
@@ -3193,25 +3309,25 @@ impl Player {
             "Playback" => {
                 // (wrapped: a row wider than a phone's screen widens the whole page, and the
                 // texts under it then run off the screen's edge)
-                ui.horizontal_wrapped(|ui| {
-                    if ui.button(tr!("Equalizer…")).clicked() {
+                setting_actions(ui, |ui| {
+                    if setting_button(ui, tr!("Equalizer…"), true).clicked() {
                         self.eq_open = true;
                     }
-                    if ui.button(tr!("DSP Manager…")).clicked() {
+                    if setting_button(ui, tr!("DSP Manager…"), true).clicked() {
                         self.open_dsp(); // 2.5: the DSP chain
                     }
-                    if ui.button(tr!("List the output devices again")).clicked() {
+                    if setting_button(ui, tr!("List the output devices again"), true).clicked() {
                         self.fill_choices();
                     }
                     // 2.18 (item 5): the ReplayGain Scan window for every song of the library
-                    if ui.add_enabled(self.rg_scan.is_none(), egui::Button::new(tr!("ReplayGain Scan of the Whole Library…"))).clicked() {
+                    if setting_button(ui, tr!("ReplayGain Scan of the Whole Library…"), self.rg_scan.is_none()).clicked() {
                         self.replaygain_scan_library();
                     }
                 });
             }
             "Lyrics" => {
-                ui.horizontal_wrapped(|ui| {
-                    if ui.button(tr!("Download lyrics for the whole library…")).clicked() {
+                setting_actions(ui, |ui| {
+                    if setting_button(ui, tr!("Download lyrics for the whole library…"), true).clicked() {
                         self.lyrics_for_library();
                     }
                 });
@@ -3233,13 +3349,13 @@ impl Player {
                         ui.label(RichText::new(tr!("Saving results is turned off, or the saved results cannot be opened.")).color(pal.secondary));
                     }
                 }
-                if ui.button(tr!("Delete all saved results…")).clicked() {
+                if setting_actions(ui, |ui| setting_button(ui, tr!("Delete all saved results…"), true)).clicked() {
                     self.scanner.forget_saved_ask();
                 }
             }
             "Detection" | "Scanning" | "Display" | "Fixing" => {
-                ui.horizontal_wrapped(|ui| {
-                    if ui.button(tr!("Open the quality checker")).clicked() {
+                setting_actions(ui, |ui| {
+                    if setting_button(ui, tr!("Open the quality checker"), true).clicked() {
                         self.go(Page::Quality);
                     }
                 });
@@ -3248,11 +3364,11 @@ impl Player {
                 // the phone app (APK 1.1): its own version and releases, installed by Android's
                 // installer (`updatewin`, `androidupdate`)
                 ui.label(RichText::new(tr!("You have version {version}.", version = crate::APP_VERSION)).color(pal.text));
-                ui.horizontal_wrapped(|ui| {
-                    if ui.add_enabled(!self.updates.checking(), egui::Button::new(tr!("Check for Updates…"))).clicked() {
+                setting_actions(ui, |ui| {
+                    if setting_button(ui, tr!("Check for Updates…"), !self.updates.checking()).clicked() {
                         self.check_updates_now();
                     }
-                    if ui.button(tr!("Open the Release Page")).clicked() {
+                    if setting_button(ui, tr!("Open the Release Page"), true).clicked() {
                         let _ = crate::web::open_url(&format!("{}/releases", realhires::PROJECT_URL));
                     }
                 });
