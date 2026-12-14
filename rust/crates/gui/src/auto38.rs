@@ -121,25 +121,29 @@ fn android_auto_browses_and_plays_38() {
     assert!(tree.texts.iter().any(|(k, t)| *k == "not_running" && t.contains("Open Universal Music Player on your phone")));
 
     // ---- written where Auto.java reads it; a cover made already goes with its album
-    let size = p.covers.grid_px();
-    crate::androidauto::write(&tree, size, &[p.lib.album_paths[p.lib.album_index[&p.lib.albums[0].key]].clone()]).unwrap();
-    let path = crate::androidauto::tree_path();
-    assert_eq!(path, tmp.join("data").join("realhires").join("android-auto.json"));
-    let json = realhires::json::parse(&std::fs::read_to_string(&path).unwrap()).unwrap();
-    let nodes = json.get("nodes").unwrap();
-    let written = |id: &str| match nodes.get(id) {
-        Some(Value::Array(v)) => v.clone(),
-        other => panic!("{id}: {other:?}"),
-    };
-    let desk_written = written("albums").into_iter().find(|a| a.get("title").and_then(Value::as_str) == Some("Desk Album")).unwrap();
-    let art = desk_written.get("art").and_then(Value::as_str).expect("Desk Album's cover");
-    assert!(realhires::covers::cache_dir().join(art).metadata().is_ok_and(|m| m.len() > 0), "the cover file {art}");
-    let night_written = written("albums").into_iter().find(|a| a.get("title").and_then(Value::as_str) == Some("Night Album")).unwrap();
-    assert!(night_written.get("art").is_none(), "no picture: no cover");
-    assert_eq!(desk_written.get("kids").and_then(Value::as_str), Some("list"));
-    assert_eq!(written("root")[2].get("kids").and_then(Value::as_str), Some("grid"), "albums as a grid");
-    assert_eq!(written(&desk_id).len(), 2);
-    assert!(json.get("texts").and_then(|t| t.get("not_running")).is_some());
+    // (only where the data folder follows XDG_DATA_HOME, as on Android: on macOS and Windows
+    // it is the user's own folder, and a test writes nothing there)
+    if cfg!(any(target_os = "linux", target_os = "android")) {
+        let size = p.covers.grid_px();
+        crate::androidauto::write(&tree, size, &[p.lib.album_paths[p.lib.album_index[&p.lib.albums[0].key]].clone()]).unwrap();
+        let path = crate::androidauto::tree_path();
+        assert_eq!(path, tmp.join("data").join("realhires").join("android-auto.json"));
+        let json = realhires::json::parse(&std::fs::read_to_string(&path).unwrap()).unwrap();
+        let nodes = json.get("nodes").unwrap();
+        let written = |id: &str| match nodes.get(id) {
+            Some(Value::Array(v)) => v.clone(),
+            other => panic!("{id}: {other:?}"),
+        };
+        let desk_written = written("albums").into_iter().find(|a| a.get("title").and_then(Value::as_str) == Some("Desk Album")).unwrap();
+        let art = desk_written.get("art").and_then(Value::as_str).expect("Desk Album's cover");
+        assert!(realhires::covers::cache_dir().join(art).metadata().is_ok_and(|m| m.len() > 0), "the cover file {art}");
+        let night_written = written("albums").into_iter().find(|a| a.get("title").and_then(Value::as_str) == Some("Night Album")).unwrap();
+        assert!(night_written.get("art").is_none(), "no picture: no cover");
+        assert_eq!(desk_written.get("kids").and_then(Value::as_str), Some("list"));
+        assert_eq!(written("root")[2].get("kids").and_then(Value::as_str), Some("grid"), "albums as a grid");
+        assert_eq!(written(&desk_id).len(), 2);
+        assert!(json.get("texts").and_then(|t| t.get("not_running")).is_some());
+    }
 
     // ---- what the car asks for
     assert!(p.auto_play(&format!("{desk_id}|1")));
