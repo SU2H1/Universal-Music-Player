@@ -197,7 +197,7 @@ pub(crate) fn pill_widget(ui: &mut Ui, pal: &Palette, icon: Option<Icon>, label:
     }
 }
 
-fn minutes(tracks: &[&Track]) -> String {
+pub(crate) fn minutes(tracks: &[&Track]) -> String {
     let total: f64 = tracks.iter().map(|t| t.duration.max(0.0)).sum();
     let m = (total / 60.0).round() as i64;
     let songs = crate::style::count(tracks.len(), n_!("1 song"), n_!("{n} songs"));
@@ -704,16 +704,14 @@ impl Player {
                 crate::streaks::flame_tip(ui, r, ("album", &key), streak);
             }
         }
-        // issue #13 item 9: on a phone holding the card chooses it, and its ⋮ opens its menu
-        let phone_multi = multi && crate::phone::is_phone(ui.ctx());
-        let room = if phone_multi { size - crate::phone::CARD_MORE } else { size };
-        let g = elided(ui, tr_name(&title), look::title(13.0), pal.text, room);
+        let g = elided(ui, tr_name(&title), look::title(13.0), pal.text, size);
         ui.painter().galley(pos2(rect.left(), crect.bottom() + 6.0), g, pal.text);
-        let g = elided(ui, tr_name(&artist), look::text(12.0), pal.secondary, room);
+        let g = elided(ui, tr_name(&artist), look::text(12.0), pal.secondary, size);
         ui.painter().galley(pos2(rect.left(), crect.bottom() + 24.0), g, pal.secondary);
-        let more = phone_multi.then(|| crate::phone::card_more(ui, Rect::from_min_max(pos2(rect.left(), crect.bottom() + 2.0), rect.max), ("album", &key)));
-        if let Some(m) = &more {
-            self.phone.card_mores.push((key.clone(), m.rect));
+        // issue #13 item 9: on a phone holding the card chooses it, and the ⋮ of the bar over
+        // the cards opens the chosen card's menu (`select_head_phone()`), so a card has none
+        let phone_multi = multi && crate::phone::is_phone(ui.ctx());
+        if phone_multi {
             self.hold_selects(ui, &resp, &key);
         }
         let mac_menu = cfg!(target_os = "macos") && resp.clicked() && ui.input(|i| i.modifiers.ctrl && !i.modifiers.mac_cmd);
@@ -735,10 +733,10 @@ impl Player {
                 self.go(Page::Album(key.clone()));
             }
         }
-        let menu = match &more {
-            Some(more) => egui::Popup::menu(more),
-            None => egui::Popup::context_menu(&resp),
-        };
+        if phone_multi {
+            return;
+        }
+        let menu = egui::Popup::context_menu(&resp);
         let menu = if mac_menu { menu.open_memory(Some(egui::SetOpenCommand::Bool(true))) } else { menu };
         menu.show(|ui| {
             if is_sel && self.group_selected.len() > 1 {
@@ -913,6 +911,9 @@ impl Player {
             self.go(Page::Albums);
             return;
         };
+        if crate::phone::is_phone(ui.ctx()) {
+            return self.phone_album_page(ui, pal, idx); // issue #13 item 9
+        }
         // the back link and, at the right, the page's search box (2.6, 1ac)
         let mut back = false;
         self.search_row(ui, pal, |p, ui| {
@@ -1705,12 +1706,45 @@ impl Player {
         });
     }
 
-    /// Up to four album covers, 2 x 2 (fewer repeat), or the one cover there is.
+    /// Up to four album covers, 2 x 2 (fewer repeat), or the one cover there is. On a phone
+    /// (issue #13 item 9, the user's word of 2026-12-13: "Make sure for genre year etc uses
+    /// collage of jackets") two covers stand side by side and three as one big and two small,
+    /// each cover once.
     pub(crate) fn group_mosaic(&mut self, p: &egui::Painter, rect: Rect, albums: &[usize], name: &str) {
         let shown: Vec<usize> = albums.iter().take(4).copied().collect();
         if shown.len() <= 1 {
             let tex = shown.first().and_then(|&a| self.covers.get(&self.lib.albums[a].key, &self.lib.album_paths[a]));
             cover(p, rect, tex.as_ref(), name, 8);
+            return;
+        }
+        if shown.len() < 4 && crate::phone::is_phone(p.ctx()) {
+            let (w, h) = (rect.width() / 2.0, rect.height() / 2.0);
+            let tall = Rect::from_min_max(pos2(0.25, 0.0), pos2(0.75, 1.0)); // the middle of a cover
+            let whole = Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0));
+            let left = Rect::from_min_size(rect.min, vec2(w, rect.height()));
+            let tiles: Vec<(Rect, Rect, CornerRadius)> = if shown.len() == 2 {
+                let right = Rect::from_min_size(rect.min + vec2(w, 0.0), vec2(w, rect.height()));
+                vec![
+                    (left, tall, CornerRadius { nw: 8, sw: 8, ne: 0, se: 0 }),
+                    (right, tall, CornerRadius { nw: 0, sw: 0, ne: 8, se: 8 }),
+                ]
+            } else {
+                vec![
+                    (left, tall, CornerRadius { nw: 8, sw: 8, ne: 0, se: 0 }),
+                    (Rect::from_min_size(rect.min + vec2(w, 0.0), vec2(w, h)), whole, CornerRadius { ne: 8, ..Default::default() }),
+                    (Rect::from_min_size(rect.min + vec2(w, h), vec2(w, h)), whole, CornerRadius { se: 8, ..Default::default() }),
+                ]
+            };
+            for (&a, (r, uv, radius)) in shown.iter().zip(tiles) {
+                match self.covers.get(&self.lib.albums[a].key, &self.lib.album_paths[a]) {
+                    Some(t) => {
+                        p.add(egui::epaint::RectShape::filled(r, radius, Color32::WHITE).with_texture(t.id(), uv));
+                    }
+                    None => {
+                        p.rect_filled(r, radius, look::current(p.ctx()).placeholder);
+                    }
+                }
+            }
             return;
         }
         let half = rect.width() / 2.0;
@@ -1735,6 +1769,15 @@ impl Player {
         }
     }
 
+    /// Of `albums`, the one of the latest year (the first of them on a tie or without years).
+    pub(crate) fn latest_album(&self, albums: &[usize]) -> Option<usize> {
+        let year = |a: usize| -> u32 {
+            let y = &self.lib.albums[a].year;
+            y.chars().take_while(|c| c.is_ascii_digit()).collect::<String>().parse().unwrap_or(0)
+        };
+        albums.iter().copied().max_by_key(|&a| (year(a), std::cmp::Reverse(a)))
+    }
+
     fn group_card(&mut self, ui: &mut Ui, pal: &Palette, kind: &'static str, i: usize, size: f32) {
         // 2.5: a genre's card can be dragged onto another (`genredrag.rs`); 2.6 (1o): so can the
         // cards of the other pages whose cards are chosen (not where they are shown elsewhere)
@@ -1752,7 +1795,9 @@ impl Player {
         let folder = crate::player::is_folder_group(kind, &name);
         self.group_cards.push((name.clone(), rect.intersect(ui.clip_rect()), folder));
         let crect = Rect::from_min_size(rect.min, vec2(size, size));
-        let round = self.state.layout.skinhead() && matches!(kind, "artists" | "album_artists") && !folder;
+        // issue #13 item 9: a phone's artists are round too, with their latest album's cover
+        let phone = crate::phone::is_phone(ui.ctx());
+        let round = (self.state.layout.skinhead() || phone) && matches!(kind, "artists" | "album_artists") && !folder;
         let radius = if round { (size / 2.0).min(255.0) as u8 } else { 8 };
         let drag = if multi { self.genre_card(ui, &resp, crect, kind, &name, &albums) } else { Default::default() };
         if drag.target {
@@ -1765,8 +1810,10 @@ impl Player {
         } else if folder {
             folder_cover(ui.painter(), crect, pal);
         } else if round {
-            // 2.11: the Skin Head layout's artists are round, with one cover
-            let tex = albums.first().and_then(|&a| self.covers.get(&self.lib.albums[a].key, &self.lib.album_paths[a]));
+            // 2.11: the Skin Head layout's artists are round, with one cover (a phone's: the
+            // cover of the artist's latest album)
+            let one = if phone { self.latest_album(&albums) } else { albums.first().copied() };
+            let tex = one.and_then(|a| self.covers.get(&self.lib.albums[a].key, &self.lib.album_paths[a]));
             cover(ui.painter(), crect, tex.as_ref(), &name, radius);
         } else {
             self.group_mosaic(ui.painter(), crect, &albums, &name);
@@ -1810,14 +1857,7 @@ impl Player {
         // composer" (genre) with only its number of songs (2.6, 1t)
         // (centred under a round cover)
         let at = |w: f32| if round { rect.center().x - w / 2.0 } else { rect.left() };
-        // (on a phone the card's ⋮ takes the right end of its first line)
-        // (on a phone the card's ⋮ takes the right end of its lines; a centred name keeps clear
-        // of it on both sides)
-        let room = match (multi && crate::phone::is_phone(ui.ctx()), round) {
-            (false, _) => size,
-            (true, true) => size - 2.0 * crate::phone::CARD_MORE,
-            (true, false) => size - crate::phone::CARD_MORE,
-        };
+        let room = size;
         let g = elided(ui, &crate::player::group_label(kind, &name), look::title(13.0), pal.text, room);
         ui.painter().galley(pos2(at(g.size().x), crect.bottom() + 6.0), g, pal.text);
         let sub = if folder {
@@ -1828,11 +1868,10 @@ impl Player {
         let g = elided(ui, &sub, look::text(12.0), pal.secondary, room);
         ui.painter().galley(pos2(at(g.size().x), crect.bottom() + 24.0), g, pal.secondary);
         let resp = resp.on_hover_cursor(egui::CursorIcon::PointingHand);
-        // issue #13 item 9: on a phone holding the card chooses it, and its ⋮ opens its menu
-        let more = (multi && crate::phone::is_phone(ui.ctx()))
-            .then(|| crate::phone::card_more(ui, Rect::from_min_max(pos2(rect.left(), crect.bottom() + 2.0), rect.max), (kind, &name)));
-        if let Some(m) = &more {
-            self.phone.card_mores.push((name.clone(), m.rect));
+        // issue #13 item 9: on a phone holding the card chooses it, and the ⋮ of the bar over
+        // the cards opens the chosen card's menu (`select_head_phone()`), so a card has none
+        let phone_multi = multi && phone;
+        if phone_multi {
             self.hold_selects(ui, &resp, &name);
         }
         // macOS: Ctrl-click is a right-click there (Cmd-click selects)
@@ -1851,10 +1890,10 @@ impl Player {
                 self.go(Page::Group(kind, name.clone()));
             }
         }
-        let menu = match &more {
-            Some(more) => egui::Popup::menu(more),
-            None => egui::Popup::context_menu(&resp),
-        };
+        if phone_multi {
+            return;
+        }
+        let menu = egui::Popup::context_menu(&resp);
         let menu = if mac_menu { menu.open_memory(Some(egui::SetOpenCommand::Bool(true))) } else { menu };
         menu.show(|ui| {
             if is_sel && self.group_selected.len() > 1 {
@@ -1970,6 +2009,12 @@ impl Player {
     /// One artist, album artist, genre, year or composer: its albums (artists) or songs,
     /// Play, Shuffle and "…" (its menu).
     fn group_item_page(&mut self, ui: &mut Ui, pal: &Palette, kind: &'static str, name: &str) {
+        // issue #13 item 9: a phone's artist page has the cover of the artist's latest album at its top
+        if crate::phone::is_phone(ui.ctx()) && matches!(kind, "artists" | "album_artists") {
+            if let Some(gi) = self.lib.find_group(kind, name) {
+                return self.phone_artist_page(ui, pal, kind, gi);
+            }
+        }
         // the back link and, at the right, the page's search box (2.6, 1ac)
         let mut back = false;
         self.search_row(ui, pal, |_, ui| back = back_link(ui, pal, tr!("Back")).clicked());

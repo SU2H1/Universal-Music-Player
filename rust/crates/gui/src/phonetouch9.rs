@@ -201,25 +201,44 @@ fn touch_scrolls_the_phone_pages_9() {
     assert!(p.now.is_none());
 
     // ---- choosing albums and merging them without dragging (the user's asks of 2026-12-11 and
-    // 2026-12-13): the title clear of Select, a phone's hint, holding a card chooses it, a tap
-    // then chooses another, the card's ⋮ opens its menu, Merge… asks for the merged album's name
+    // 2026-12-13, and the approved drawer pages): no hints, no Select and no ⋯ on the cards; the
+    // search icon beside the title opens the filter box; holding a card chooses it, a tap then
+    // chooses another, the bar's ⋮ opens the menu of what is chosen, Merge… asks for the name
     p.go(Page::Albums);
     let t = settle(&ctx, &mut p);
-    let (title, select) = (text_rect(&t, "Albums").expect("the page's title"), text_rect(&t, "Select").expect("Select"));
-    assert!(!title.intersects(select), "the title runs into Select: {title:?} {select:?}");
-    assert!(t.iter().any(|(s, _)| s.contains("Hold an album or press Select")), "no hint for a finger");
-    assert!(!t.iter().any(|(s, _)| s.contains("Drag an album") || s.contains("-click")), "hints of dragging or keys on a phone");
+    assert!(text_rect(&t, "Albums").is_some(), "the page's title");
+    assert!(text_rect(&t, "Select").is_none(), "a Select button on a phone");
+    assert!(!t.iter().any(|(s, _)| s.contains("Hold an") || s.contains("Drag an album") || s.contains("-click")), "hints on a phone: {t:?}");
+    assert!(text_rect(&t, "Filter").is_none(), "the filter box shows before the search icon is tapped");
+    let search = p.phone.hit("page_search").expect("the search icon beside the title");
+    tap(&ctx, &mut p, search.center());
+    let t = settle(&ctx, &mut p);
+    assert!(text_rect(&t, "Filter").is_some(), "the search icon opens the filter box");
+    p.page_search.texts.insert(Page::Albums, "Album 0".into());
+    settle(&ctx, &mut p);
+    let search = p.phone.hit("page_search").unwrap().center();
+    tap(&ctx, &mut p, search);
+    let t = settle(&ctx, &mut p);
+    assert!(text_rect(&t, "Filter").is_none() && !p.page_search.texts.contains_key(&Page::Albums), "the icon closes and empties the box");
     let key = |p: &Player, name: &str| p.lib.albums.iter().find(|a| a.title == name).unwrap().key.clone();
     hold(&ctx, &mut p, text_rect(&t, "Album 02").unwrap().center() - vec2(0.0, 80.0));
     assert!(p.group_select_mode && p.group_selected == vec![key(&p, "Album 02")], "holding an album chooses it: {:?}", p.group_selected);
     let t = settle(&ctx, &mut p);
+    assert!(text_rect(&t, "1 selected").is_some(), "the bar shows what is chosen");
+    let more = p.phone.hit("cards_more").expect("the bar's ⋮").center();
+    tap(&ctx, &mut p, more);
+    let t = settle(&ctx, &mut p);
+    assert!(text_rect(&t, "Album Properties…").is_some(), "the bar's ⋮ opens the chosen album's menu");
+    tap(&ctx, &mut p, more);
+    let t = settle(&ctx, &mut p);
+    assert!(text_rect(&t, "Album Properties…").is_none(), "the menu stays open");
     tap(&ctx, &mut p, text_rect(&t, "Album 03").unwrap().center() - vec2(0.0, 80.0));
     assert_eq!(p.group_selected.len(), 2, "a tap while choosing chooses another album");
     assert_eq!(p.page, Page::Albums);
-    let more = p.phone.card_mores.iter().find(|(k, _)| *k == key(&p, "Album 02")).expect("the card's ⋮").1.center();
+    settle(&ctx, &mut p);
     tap(&ctx, &mut p, more);
     let t = settle(&ctx, &mut p);
-    assert!(text_rect(&t, "Merge 2 albums…").is_some(), "the card's ⋮ opens its menu");
+    assert!(text_rect(&t, "Merge 2 albums…").is_some(), "the bar's ⋮ offers to merge what is chosen");
     tap(&ctx, &mut p, more);
     let t = settle(&ctx, &mut p);
     assert!(text_rect(&t, "Merge 2 albums…").is_none(), "the menu stays open");
@@ -300,6 +319,10 @@ fn touch_scrolls_the_phone_pages_9() {
     // a song's menu pins the song itself
     let clock = || std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_secs_f64();
     let start = clock() - 1000.0;
+    // (the songs played above count as played now on a slow machine, where they ran long
+    // enough: their plays are dropped, and nothing plays meanwhile)
+    p.flush_listening();
+    p.history.as_ref().unwrap().clear_history();
     for (i, path) in songs.iter().take(8).enumerate() {
         let track = p.lib.track(path).unwrap().clone();
         assert!(p.history.as_ref().unwrap().add_play(&track, start + i as f64 * 10.0, 30.0));
@@ -346,5 +369,72 @@ fn touch_scrolls_the_phone_pages_9() {
     let at = tile(&p, &format!("song:{pick}"));
     tap(&ctx, &mut p, at);
     assert_eq!(now(&p), Some(pick.clone()), "a song's jacket plays it");
+
+    // ---- an album's page (the user's asks of 2026-12-13): no bar at the top, Back and ⋯ over
+    // the cover, Play, Shuffle and +, its songs numbered; a tap plays the album from a song,
+    // holding one chooses it; ⋯ opens the album's card (Like likes every song of it, More shows
+    // the rest), + the card of playlists and moods; the artist's name opens the artist's page
+    let album = p.lib.albums.iter().find(|a| a.title == "Album 03").unwrap().clone();
+    let tracks: Vec<String> = album.tracks.iter().map(|t| t.path.clone()).collect();
+    p.go(Page::Album(album.key.clone()));
+    let t = settle(&ctx, &mut p);
+    assert!(p.phone_hero() && text_rect(&t, "Album 03").is_some(), "the album's page");
+    let back = p.phone.hit("back").expect("Back over the cover");
+    assert!(back.top() < 30.0, "no bar over the cover: {back:?}");
+    assert!(text_rect(&t, "1").is_some() && text_rect(&t, "2").is_some(), "the songs are numbered");
+    let at = p.phone.hit("hero_play").unwrap().center();
+    tap(&ctx, &mut p, at);
+    assert_eq!(now(&p), Some(tracks[0].clone()), "Play plays the album");
+    let row = p.phone.rows.iter().find(|(s, _, _)| *s == tracks[1]).expect("the second song's row").1.center();
+    tap(&ctx, &mut p, row);
+    assert_eq!(now(&p), Some(tracks[1].clone()), "a tap plays the album from that song");
+    hold(&ctx, &mut p, row);
+    assert!(p.phone_choosing() && p.selected_songs.contains(&tracks[1]), "holding the song just played chooses it");
+    p.stop_choosing();
+    let at = p.phone.hit("hero_more").unwrap().center();
+    tap(&ctx, &mut p, at);
+    let t = settle(&ctx, &mut p);
+    assert!(matches!(p.phone.card_sheet, Some(crate::phonealbum::CardSheet::Album(_))), "⋯ opens the album's card");
+    for want in ["Album Properties…", "Acquire Metadata…", "Like", "Dislike", "Pin to Home", "More"] {
+        assert!(text_rect(&t, want).is_some(), "{want} on the album's card");
+    }
+    assert!(text_rect(&t, "Tag Tools…").is_none() && text_rect(&t, "Burn to CD…").is_none(), "no desktop tools on a phone");
+    tap(&ctx, &mut p, text_rect(&t, "Like").unwrap().center());
+    assert!(tracks.iter().all(|x| p.state.is_liked(x)), "Like likes every song of the album");
+    assert!(p.phone.card_sheet.is_none(), "a choice closes the card");
+    let at = p.phone.hit("hero_more").unwrap().center();
+    tap(&ctx, &mut p, at);
+    let t = settle(&ctx, &mut p);
+    assert!(text_rect(&t, "Unlike").is_some(), "the album is liked");
+    tap(&ctx, &mut p, text_rect(&t, "More").unwrap().center());
+    let t = settle(&ctx, &mut p);
+    assert!(text_rect(&t, "Get lyrics…").is_some() && p.phone.card_sheet.is_some(), "More shows the rest of the album's options");
+    let card = p.phone.hit("card_sheet").unwrap();
+    tap(&ctx, &mut p, pos2(W / 2.0, (card.top() - 12.0).max(2.0)));
+    assert!(p.phone.card_sheet.is_none(), "a tap beside the card closes it");
+    let at = p.phone.hit("hero_add").unwrap().center();
+    tap(&ctx, &mut p, at);
+    let t = settle(&ctx, &mut p);
+    assert!(matches!(p.phone.card_sheet, Some(crate::phonealbum::CardSheet::AddTo(..))), "+ opens the card of playlists and moods");
+    assert!(text_rect(&t, "Happy").is_some(), "the moods");
+    tap(&ctx, &mut p, text_rect(&t, "New Playlist…").unwrap().center());
+    assert!(p.name_dialog.is_some(), "New Playlist… asks for its name");
+    p.name_dialog = None;
+    settle(&ctx, &mut p);
+    let at = p.phone.hit("hero_artist").expect("the artist under the title").center();
+    tap(&ctx, &mut p, at);
+    let t = settle(&ctx, &mut p);
+    assert!(matches!(&p.page, Page::Group(_, n) if n == "Band") && p.phone_hero(), "the artist's page: {:?}", p.page);
+    assert!(text_rect(&t, "Album 00").is_some(), "the artist's albums");
+    let at = p.phone.hit("hero_more").unwrap().center();
+    tap(&ctx, &mut p, at);
+    let t = settle(&ctx, &mut p);
+    assert!(text_rect(&t, "Rename artist…").is_some() || text_rect(&t, "Rename album artist…").is_some(), "the artist's card");
+    let at = p.phone.hit("back").unwrap().center();
+    tap(&ctx, &mut p, at); // closes the card
+    assert!(p.phone.card_sheet.is_none());
+    let at = p.phone.hit("back").unwrap().center();
+    tap(&ctx, &mut p, at);
+    assert_eq!(p.page, Page::Album(album.key.clone()), "Back goes back to the album");
     let _ = std::fs::remove_dir_all(&tmp);
 }

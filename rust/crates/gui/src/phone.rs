@@ -47,7 +47,8 @@ pub struct Phone {
     pub access_error: Option<String>,
     /// Not Now: the card stays away until the app starts again
     pub access_later: bool,
-    /// where the parts were drawn last (tests): "back", "profile", "mini", "mini_play",
+    /// where the parts were drawn last (tests): "back", "profile", "page_search", "cards_more",
+    /// "mini", "mini_play",
     /// "mini_next", and each tab at the foot by its key (`layout::PHONE_TABS`: "home", "eq"…)
     pub hits: Vec<(&'static str, Rect)>,
     /// the songs' rows drawn last in a phone's list (tests): the path, the row, its ⋮ button
@@ -56,8 +57,6 @@ pub struct Phone {
     pub settings_tab: bool,
     /// the rows of Settings' list of tabs drawn last (tests): the tab's English name, the row
     pub setting_rows: Vec<(String, Rect)>,
-    /// the ⋮ of the cards drawn last (tests): the card's key (an album's key, a group's name)
-    pub card_mores: Vec<(String, Rect)>,
     /// songs are being chosen (holding a song's row started it): a tap chooses or leaves a song
     /// instead of playing it, and the bar over the list acts on the songs chosen
     pub choosing: bool,
@@ -71,6 +70,11 @@ pub struct Phone {
     pub forgotten: Option<((u64, u64), Vec<String>)>,
     /// the first frame of the phone layout was drawn (the app then opened the first tab)
     pub started: bool,
+    /// a card floating over the page: an album's or an artist's options, or adding songs to a
+    /// playlist or a mood (`phonealbum.rs`)
+    pub card_sheet: Option<crate::phonealbum::CardSheet>,
+    /// the album's card shows the rest of its options (its More was tapped)
+    pub sheet_more: bool,
     /// where a sideways swipe moves the finger's own control, not to the next tab (the Song Map,
     /// the equalizer's controls), as drawn last
     pub no_swipe: Vec<Rect>,
@@ -147,20 +151,6 @@ fn swipe_way(d: egui::Vec2) -> Option<Swipe> {
 /// frame (`android::touch_screen_known()`), and so do the tests.
 pub fn touch_screen_event() -> egui::Event {
     egui::Event::Touch { device_id: egui::TouchDeviceId(u64::MAX), id: egui::TouchId(0), phase: egui::TouchPhase::Cancel, pos: egui::Pos2::ZERO, force: None }
-}
-
-/// The width and height of a card's ⋮ on a phone.
-pub const CARD_MORE: f32 = 28.0;
-
-/// A card's ⋮ on a phone (issue #13 item 9), at the right end of the card's first line under
-/// its cover (`caption`): it opens the card's menu on the pages where holding a card chooses it
-/// (`Player::hold_selects()`).
-pub fn card_more(ui: &mut Ui, caption: egui::Rect, id: impl std::hash::Hash + std::fmt::Debug) -> egui::Response {
-    let r = egui::Rect::from_min_size(egui::pos2(caption.right() - CARD_MORE, caption.top()), egui::vec2(CARD_MORE, CARD_MORE));
-    let resp = ui.interact(r, ui.id().with(("card-more", id)), egui::Sense::click());
-    let pal = crate::look::current(ui.ctx());
-    crate::icons::paint(ui.painter(), r.shrink(5.0), crate::icons::Icon::More, if resp.hovered() { pal.text } else { pal.secondary });
-    resp.on_hover_text(tr!("More"))
 }
 
 /// The room a sheet leaves at the top of a phone's screen, so the page behind it still shows.
@@ -267,7 +257,6 @@ impl Player {
     /// The whole window in the phone layout (`Player::ui()` calls it instead of the theme's panels).
     pub(crate) fn phone_ui(&mut self, ui: &mut Ui, pal: &Palette) {
         self.phone.hits.clear();
-        self.phone.card_mores.clear();
         // the app starts on the first tab (the user's tabs of 2026-12-13: Home first)
         if !std::mem::replace(&mut self.phone.started, true) {
             if let Some(first) = self.state.layout.phone_tabs.first().cloned() {
@@ -289,7 +278,9 @@ impl Player {
         // tap opens Settings); a page opened from them only its Back; the small player only while
         // a song is loaded
         let root = self.phone_root();
-        if !root {
+        // an album's or an artist's page has its Back over the cover at its top
+        let hero = self.phone_hero();
+        if !root && !hero {
             egui::Panel::top("phone-top")
                 .exact_size(TOP_BAR)
                 .resizable(false)
@@ -328,7 +319,8 @@ impl Player {
             } else {
                 self.phone_access_card(ui, pal);
                 let top = if root { 8 } else { 0 };
-                Frame::new().inner_margin(Margin { left: 12, right: 12, top, bottom: 10 }).show(ui, |ui| {
+                let margin = if hero { Margin::ZERO } else { Margin { left: 12, right: 12, top, bottom: 10 } };
+                Frame::new().inner_margin(margin).show(ui, |ui| {
                     if self.page == Page::Search {
                         self.phone_search_box(ui);
                         ui.add_space(8.0);
@@ -343,6 +335,7 @@ impl Player {
             }
         });
         self.home_menu(ui.ctx(), pal);
+        self.phone_card_sheet(ui.ctx(), pal);
         if self.phone.drawer {
             self.phone_drawer(ui.ctx(), pal);
         } else {
@@ -421,7 +414,9 @@ impl Player {
 
     /// Back (the bar's button, Android's back gesture): closes More, else the page goes back.
     pub(crate) fn phone_back(&mut self) {
-        if self.phone.drawer {
+        if self.phone.card_sheet.is_some() {
+            self.phone.card_sheet = None;
+        } else if self.phone.drawer {
             self.phone.drawer = false;
         } else if self.phone_choosing() {
             self.stop_choosing();
@@ -714,7 +709,6 @@ impl Player {
         let mut play = None;
         let mut open = None;
         let mut held = None;
-        let choosing = self.phone_choosing();
         self.phone.rows.clear();
         egui::ScrollArea::vertical().auto_shrink([false, false]).id_salt(("songs", name)).show_rows(ui, rh, nf + list.len(), |ui, range| {
             for i in range {
@@ -786,12 +780,25 @@ impl Player {
         if let Some(p) = open {
             self.open_folder_row(p);
         }
+        self.phone_row_taps(list, name, held, play);
+    }
+
+    /// What a phone's song row was held (`held`) or tapped for (`play`): holding chooses the
+    /// song (and starts choosing); a tap while choosing chooses or leaves it, else plays `list`
+    /// (the queue `name`) from it.
+    pub(crate) fn phone_row_taps(&mut self, list: &[String], name: &str, held: Option<String>, play: Option<String>) {
+        let choosing = self.phone_choosing();
         if let Some(p) = held {
             if !choosing {
                 self.selected_songs.clear();
                 self.phone.choosing = true;
             }
             if !self.selected_songs.contains(&p) {
+                if self.selected_songs.is_empty() {
+                    // the song tapped (played) last is not chosen with it: `click_song()` would
+                    // take it in, and holding that same song would leave it out again
+                    self.selected_song = None;
+                }
                 self.click_song(&p, list, true, false);
             }
         } else if let Some(p) = play {
@@ -820,7 +827,7 @@ impl Player {
 
     /// The bar over a song list while songs are chosen: how many, All, the menu of the songs
     /// chosen (⋮) and Done.
-    fn choosing_bar(&mut self, ui: &mut Ui, pal: &Palette, list: &[String]) {
+    pub(crate) fn choosing_bar(&mut self, ui: &mut Ui, pal: &Palette, list: &[String]) {
         let chosen = self.chosen_in(list);
         let n = self.selected_songs.len();
         ui.horizontal(|ui| {

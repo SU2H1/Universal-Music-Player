@@ -130,7 +130,7 @@ pub struct PageSearch {
     /// the text of each page's box, kept until the app is closed
     pub texts: HashMap<Page, String>,
     /// Ctrl/Cmd+F: the page's box takes the keyboard in this frame
-    focus: bool,
+    pub(crate) focus: bool,
     /// the folded fields of each song (`song_text()`) of the library and language `hay_gen`
     hay_gen: (u64, &'static str),
     hay: HashMap<String, String>,
