@@ -44,6 +44,8 @@ export CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER="$CC_aarch64_linux_android"
 export CARGO_TARGET_AARCH64_LINUX_ANDROID_RUSTFLAGS="-C link-arg=-Wl,-z,max-page-size=16384"
 (cd rust && cargo build --release --locked -p universal-music-player-android --target aarch64-linux-android)
 LIB=rust/target/aarch64-linux-android/release/libuniversal_music_player.so
+# APK 1.1: the add-on check's own program (crates/android/src/addonprobe.rs)
+PROBE=rust/target/aarch64-linux-android/release/addon-probe
 
 # 2. FFmpeg
 FFMPEG_DIR=${FFMPEG_DIR:-build/android-ffmpeg}
@@ -56,6 +58,8 @@ STAGE=build/android-apk
 rm -rf "$STAGE"
 mkdir -p "$STAGE/res/mipmap" "$STAGE/apk/lib/arm64-v8a" "$STAGE/apk/assets"
 cp assets/icon.png "$STAGE/res/mipmap/ic_launcher.png"
+# APK 1.1: Android Auto's note that this is a media app (res/xml/automotive_app_desc.xml)
+cp -r packaging/android/res/. "$STAGE/res/"
 "$BT/aapt2" compile --dir "$STAGE/res" -o "$STAGE/res.zip"
 "$BT/aapt2" link -o "$STAGE/base.apk" -I "$PLATFORM/android.jar" \
   --manifest packaging/android/AndroidManifest.xml \
@@ -63,6 +67,7 @@ cp assets/icon.png "$STAGE/res/mipmap/ic_launcher.png"
   --version-code "$CODE" --version-name "$VERSION" \
   "$STAGE/res.zip"
 cp "$LIB" "$STAGE/apk/lib/arm64-v8a/"
+cp "$PROBE" "$STAGE/apk/lib/arm64-v8a/libaddonprobe.so"
 cp "$FFMPEG_DIR/ffmpeg" "$STAGE/apk/lib/arm64-v8a/libffmpeg.so"
 cp "$FFMPEG_DIR/ffprobe" "$STAGE/apk/lib/arm64-v8a/libffprobe.so"
 chmod 755 "$STAGE"/apk/lib/arm64-v8a/*.so

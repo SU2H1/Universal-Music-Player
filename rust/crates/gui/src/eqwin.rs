@@ -234,28 +234,49 @@ pub fn info_sections(
     vec![(tr!("Track"), track), (tr!("Decoder"), decoder), (tr!("Output"), output), (tr!("Quality check"), check)]
 }
 
+/// What Copy copies: every section with its rows.
+pub fn copy_text(sections: &[(&'static str, Vec<(&'static str, String)>)]) -> String {
+    sections
+        .iter()
+        .map(|(t, rows)| format!("{t}\n{}", rows.iter().map(|(k, v)| format!("  {k}: {v}")).collect::<Vec<_>>().join("\n")))
+        .collect::<Vec<_>>()
+        .join("\n\n")
+}
+
+/// Playback info's sections for Copy, with the DSP score under the fidelity score (the phone's
+/// card copies the same text as the window).
+pub fn info_copy_sections(p: &Player, path: &str, verdict: Option<&(realhires::verdict::Verdict, String)>) -> Vec<(&'static str, Vec<(&'static str, String)>)> {
+    let t = p.lib.track(path).cloned().unwrap_or_else(|| Track { path: path.to_string(), ..Default::default() });
+    let n_album = p.lib.album_of(path).map(|a| a.tracks.len()).unwrap_or(0);
+    let out = p.engine.info();
+    let measured = p.measured_processing();
+    let mut sections = info_sections(&t, n_album, out.as_ref(), &p.state, &p.scanner.cfg, verdict, measured.as_ref());
+    if let Some((_, rows)) = sections.iter_mut().find(|(title, _)| *title == tr!("Output")) {
+        rows.insert(1.min(rows.len()), (tr!("DSP score"), p.dsp_score_text()));
+    }
+    sections
+}
+
 pub fn info_window(p: &mut Player, ctx: &egui::Context, pal: &Palette) {
     let Some(info) = &p.info else { return };
-    // issue #13 item 9: a phone shows a card over the player first (its gear opens all of it)
-    if crate::phone::is_phone(ctx) && !info.full {
+    // issue #13 item 9: a phone shows only its card over the player (the user's report of
+    // 2026-12-14 on this window as a sheet: "What's this UI, why is it on the bottom"); the
+    // card's gear opens Settings → Playback, which holds the output's settings
+    if crate::phone::is_phone(ctx) {
         crate::phoneinfo::card(p, ctx, pal);
         return;
     }
     let path = info.path.clone();
     let t = p.lib.track(&path).cloned().unwrap_or_else(|| Track { path: path.clone(), ..Default::default() });
-    let n_album = p.lib.album_of(&path).map(|a| a.tracks.len()).unwrap_or(0);
     let out = p.engine.info();
     let verdict = info.verdict.clone();
     // 2.28: the fidelity score takes the equalizer, the DSP chain and the VST plugins off by
     // how much the DSP score measured them to change the sound
     let measured = p.measured_processing();
-    let mut sections = info_sections(&t, n_album, out.as_ref(), &p.state, &p.scanner.cfg, verdict.as_ref(), measured.as_ref());
     // 2.15 (item 14): the DSP score under the fidelity score, at the top of the Output column
     // (2.28: both are drawn as cards above the sections; the rows stay for Copy)
+    let sections = info_copy_sections(p, &path, verdict.as_ref());
     let (fidelity_label, dsp_label) = (tr!("Fidelity"), tr!("DSP score"));
-    if let Some((_, rows)) = sections.iter_mut().find(|(title, _)| *title == tr!("Output")) {
-        rows.insert(1.min(rows.len()), (dsp_label, p.dsp_score_text()));
-    }
     // 2.28 (the user: "improve on playback info UI"): the song, the signal path and the two
     // scores as cards at the top (`infowin.rs`)
     let cfg = p.scanner.cfg.clone();
@@ -337,21 +358,9 @@ pub fn info_window(p: &mut Player, ctx: &egui::Context, pal: &Palette) {
                     // 2.28: the two scores as cards at the top of the left column, so the Output
                     // section's controls keep the top of the right one
                     use crate::infowin::{score_card, Card};
-                    let card = match &fidelity {
-                        Ok(s) => Card::Score(s),
-                        Err(why) => Card::Note(i18n::tr(why).to_string()),
-                    };
-                    score_card(&mut cols[0], pal, fidelity_label, card);
+                    score_card(&mut cols[0], pal, fidelity_label, Card::fidelity(&fidelity));
                     cols[0].add_space(8.0);
-                    let card = match &dsp {
-                        None => Card::Note(i18n::tr(realhires::fidelity::NOT_PLAYING).to_string()),
-                        Some(Ok(s)) => Card::Score(s),
-                        Some(Err(why)) if why == realhires::fidelity::MEASURING || why == realhires::fidelity::NETWORK => {
-                            Card::Note(i18n::tr(why).to_string())
-                        }
-                        Some(Err(why)) => Card::Note(tr!("Could not be measured: {why}", why = tr_text(why))),
-                    };
-                    score_card(&mut cols[0], pal, dsp_label, card);
+                    score_card(&mut cols[0], pal, dsp_label, Card::dsp(&dsp));
                     cols[0].add_space(12.0);
                     // the decoder under the cards; the Output section, the Quality check and the
                     // track (whose title, artist and album the header shows) at the right
@@ -365,14 +374,7 @@ pub fn info_window(p: &mut Player, ctx: &egui::Context, pal: &Palette) {
             });
             ui.separator();
             if ui.button(tr!("Copy")).clicked() {
-                let text: String = sections
-                    .iter()
-                    .map(|(t, rows)| {
-                        format!("{t}\n{}", rows.iter().map(|(k, v)| format!("  {k}: {v}")).collect::<Vec<_>>().join("\n"))
-                    })
-                    .collect::<Vec<_>>()
-                    .join("\n\n");
-                ui.ctx().copy_text(text);
+                ui.ctx().copy_text(copy_text(&sections));
             }
         });
     p.audio.rects = rects;

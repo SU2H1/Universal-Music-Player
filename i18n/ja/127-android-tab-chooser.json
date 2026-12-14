@@ -1,0 +1,13 @@
+{
+  "strings": {
+    "Tabs at the foot": "下部のタブ",
+    "Up to five, from left to right. Home, Library or More stays among them, so every page can be reached.": "左から右へ最大5つまで並べられます。すべてのページを開けるように、「ホーム」「ライブラリ」「その他」のいずれかは必ず残ります。",
+    "Other pages": "ほかのページ",
+    "Five tabs at most: take one off the foot to add another.": "タブは最大5つです。追加するには、まず下部からタブを1つ外してください。",
+    "Back to the Default": "デフォルトに戻す",
+    "Move left": "左へ移動",
+    "Move right": "右へ移動",
+    "Take off the foot": "下部から外す",
+    "Add to the foot": "下部に追加"
+  }
+}

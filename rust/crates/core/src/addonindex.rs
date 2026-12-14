@@ -92,6 +92,8 @@ pub fn platform_of(os: &str, arch: &str) -> Option<&'static str> {
         ("macos", "x86_64") => "macos-x86_64",
         ("linux", "x86_64") => "linux-x64",
         ("linux", "aarch64") => "linux-arm64",
+        // the phone app (APK 1.1: its updates, add-ons built for Android)
+        ("android", "aarch64") => "android-arm64",
         _ => return None,
     })
 }

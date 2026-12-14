@@ -17,6 +17,10 @@
 //! * **Update now** downloads the package in a thread (shown in the window and at the foot of
 //!   the sidebar, with a bar; × or Stop stops it), checks and unpacks it beside the running
 //!   copy, starts the helper and closes the app, which the helper starts again.
+//! * The phone app (APK 1.1) checks its own releases (tags `android-vX.Y.Z`, `up::Line`) against
+//!   its own version (`crate::APP_VERSION`), downloads the `.apk` into `update/` in its data
+//!   folder, checks its size and SHA-256 the same way and hands it to Android's installer
+//!   (`androidupdate`), which asks the user to confirm and installs it over this copy.
 
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{channel, Receiver};
@@ -26,7 +30,7 @@ use std::time::{Duration, Instant};
 use egui::{Align2, RichText};
 use realhires::i18n::tr_text;
 use realhires::tr;
-use realhires::update::{self as up, CheckError, Plan, Release};
+use realhires::update::{self as up, Asset, CheckError, Plan, Release};
 
 use crate::look::Palette;
 use crate::player::Player;
@@ -36,6 +40,8 @@ use crate::phone::PhoneSheet;
 enum Step {
     Progress(u64, u64),
     Ready(Plan),
+    /// the phone app: the `.apk`, downloaded and checked, for Android's installer
+    Apk(std::path::PathBuf),
     Failed(String),
 }
 
@@ -64,6 +70,9 @@ pub struct UpdatesUi {
     stop: Arc<AtomicBool>,
     /// the plan handed to the helper (the tests stop here instead of quitting)
     pub ready: Option<Plan>,
+    /// the phone app: the version and the `.apk` handed to Android's installer (kept, so that
+    /// Update now after allowing the app to install apps does not download it again)
+    pub apk: Option<(String, std::path::PathBuf)>,
     /// how many checks were started (the tests count them)
     pub checks: usize,
 }
@@ -118,16 +127,17 @@ fn downloading(version: &str, done: u64, total: u64) -> String {
 /// Where the release is asked for.  The tests never ask GitHub: without
 /// `$REALHIRES_UPDATE_URL` nothing is asked.
 fn source() -> Option<String> {
-    // the phone app's updates are not checked here (they are on its own release page; in-app
-    // updates for the phone come with APK 1.1): the desktop's releases are not for it
-    if cfg!(target_os = "android") {
-        return None;
-    }
     #[cfg(test)]
     if std::env::var_os(up::URL_ENV).is_none() {
         return None;
     }
     Some(up::source())
+}
+
+/// The phone app (APK 1.1): where the new version's `.apk` is downloaded, in the data folder
+/// (beside player.json); emptied at each start.
+fn phone_update_dir() -> std::path::PathBuf {
+    realhires::playerstate::default_path().with_file_name("update")
 }
 
 fn check_failed(why: &str) -> String {
@@ -145,6 +155,10 @@ impl Player {
         if !self.updates.started {
             self.updates.started = true;
             up::clean_up();
+            if cfg!(target_os = "android") {
+                // the phone app: the .apk of an update that was installed or given up
+                let _ = std::fs::remove_dir_all(phone_update_dir());
+            }
             if let Some((version, outcome)) = up::take_result() {
                 self.updates.done = Some(match outcome {
                     Ok(()) => tr!("Updated to version {version}.", version = version),
@@ -161,6 +175,7 @@ impl Player {
         }
         self.poll_update_check();
         self.poll_update_steps();
+        self.poll_phone_install();
     }
 
     /// Asks for the latest release in a thread (`by_hand`: Check for Updates…, which shows
@@ -212,7 +227,8 @@ impl Player {
         self.updates.checking = None;
         match answer {
             Ok(releases) => {
-                let missed = up::missed(&releases);
+                // the phone app's own version line (APK 1.1); the desktop's is the same as the core's
+                let missed = up::missed_since(&releases, crate::APP_VERSION);
                 if let Some(newest) = missed.first() {
                     if !by_hand && up::skipped() == newest.version {
                         realhires::applog::info("update", &format!("Version {} is out (skipped).", newest.version));
@@ -274,6 +290,9 @@ impl Player {
             self.updates.message = fail(up::NO_PACKAGE);
             return;
         };
+        if cfg!(target_os = "android") {
+            return self.update_phone(release, asset);
+        }
         let target = match up::target() {
             Ok(t) => t,
             Err(why) => {
@@ -344,6 +363,97 @@ impl Player {
         self.updates.steps = Some(rx);
     }
 
+    /// The phone app (APK 1.1): download the `.apk` of `release` and check it in a thread, then
+    /// hand it to Android's installer (`install_apk()`).  An `.apk` downloaded before for the
+    /// same version (the user was sent to allow the app to install apps) is handed over at once.
+    fn update_phone(&mut self, release: Release, asset: Asset) {
+        if let Some((version, path)) = &self.updates.apk {
+            if *version == release.version && path.is_file() {
+                let path = path.clone();
+                return self.install_apk(&release.version, path);
+            }
+        }
+        let dir = phone_update_dir();
+        let _ = std::fs::remove_dir_all(&dir);
+        if let Err(e) = std::fs::create_dir_all(&dir) {
+            self.updates.message = Some((tr!("The update could not be installed: {why}.", why = e.to_string()), true));
+            return;
+        }
+        self.updates.message = None;
+        self.updates.notice = false;
+        self.updates.apk = None;
+        self.updates.installing = release.version.clone();
+        self.updates.stop = Arc::new(AtomicBool::new(false));
+        self.updates.progress = Some((0, asset.size));
+        let stop = self.updates.stop.clone();
+        let (tx, rx) = channel();
+        let ctx = self.ctx.clone();
+        std::thread::spawn(move || {
+            let apk = dir.join(&asset.name);
+            let mut last = Instant::now() - Duration::from_secs(1);
+            let got = up::download(&asset, &apk, &stop, &mut |done, total| {
+                if last.elapsed() >= Duration::from_millis(100) || done == total {
+                    last = Instant::now();
+                    let _ = tx.send(Step::Progress(done, total));
+                    ctx.request_repaint();
+                }
+            });
+            let _ = tx.send(match got {
+                Ok(()) => Step::Apk(apk),
+                Err(why) => {
+                    let _ = std::fs::remove_dir_all(&dir);
+                    Step::Failed(tr!("Version {version} could not be downloaded: {why}.", version = release.version, why = tr_text(&why)))
+                }
+            });
+            ctx.request_repaint();
+        });
+        self.updates.steps = Some(rx);
+    }
+
+    /// The phone app: hand the checked `.apk` to Android's installer, which asks the user to
+    /// confirm (or first to allow this app to install apps).
+    fn install_apk(&mut self, version: &str, path: std::path::PathBuf) {
+        realhires::applog::info("update", &format!("Version {version} is downloaded; Android's installer gets it."));
+        self.updates.window = true;
+        self.updates.apk = Some((version.to_string(), path.clone()));
+        #[cfg(target_os = "android")]
+        {
+            use crate::androidupdate::Started;
+            self.updates.message = match crate::androidupdate::start(&path) {
+                Started::Asked => Some((tr!("Android asks you to confirm the update.").to_string(), false)),
+                Started::Allow => Some((
+                    tr!("Allow this app to install apps on the page Android opened, then come back and press Update now again.").to_string(),
+                    false,
+                )),
+                Started::Failed(why) => {
+                    realhires::applog::warning("update", &format!("Android's installer refused the update: {why}"));
+                    self.updates.apk = None;
+                    Some((tr!("The update could not be installed: {why}.", why = why), true))
+                }
+            };
+        }
+    }
+
+    /// The phone app: what Android said about the update it was given, when it did not install it.
+    fn poll_phone_install(&mut self) {
+        #[cfg(target_os = "android")]
+        if self.updates.apk.is_some() {
+            use crate::androidupdate::State;
+            match crate::androidupdate::state() {
+                State::Waiting => {}
+                State::Cancelled => {
+                    self.updates.apk = None;
+                    self.updates.message = Some((tr!("The update was cancelled.").to_string(), false));
+                }
+                State::Failed(why) => {
+                    realhires::applog::warning("update", &format!("Android did not install the update: {why}"));
+                    self.updates.apk = None;
+                    self.updates.message = Some((tr!("The update could not be installed: {why}.", why = why), true));
+                }
+            }
+        }
+    }
+
     /// Stop on the download (× at the foot of the sidebar, or Stop in the window).
     pub fn stop_update(&mut self) {
         self.updates.stop.store(true, Ordering::Relaxed);
@@ -379,6 +489,10 @@ impl Player {
                     }
                 }
                 self.updates.ready = Some(plan);
+            }
+            Step::Apk(path) => {
+                let version = self.updates.installing.clone();
+                self.install_apk(&version, path);
             }
             Step::Failed(text) => {
                 let stopped = self.updates.stop.load(Ordering::Relaxed);
@@ -418,10 +532,17 @@ pub fn update_window(p: &mut Player, ctx: &egui::Context, pal: &Palette) -> bool
                 ui.label(RichText::new(tr!("Checking for updates…")).color(pal.secondary));
             }
             let busy = u.downloading() || u.ready.is_some();
+            let phone = cfg!(target_os = "android");
             if let (Some(out), Some(r)) = (u.out_text(), u.chosen()) {
                 let several = u.missed.len() > 1;
                 ui.label(RichText::new(out).font(crate::look::title(18.0)).color(pal.text));
                 ui.label(RichText::new(tr!("You have version {version}.", version = crate::APP_VERSION)).color(pal.secondary));
+                if phone {
+                    ui.label(
+                        RichText::new(tr!("Android installs it over this copy; your library, playlists, settings and other data are kept."))
+                            .color(pal.secondary),
+                    );
+                }
                 ui.add_space(6.0);
                 if several {
                     // 2.25: every missed version, to choose the one to update to

@@ -85,6 +85,12 @@ pub struct Jacket {
     /// screen behind the square (`phoneplayer::backdrop()`), so its face is not painted again
     /// (the square still takes the pointer; its back and its turns are painted as anywhere)
     pub seamless: bool,
+    /// with `seamless`, the cover across the screen (`phoneplayer::seamless_rect()`), the place
+    /// for the back's texts in it (below the header, inside the screen) and the player's colour:
+    /// the user's report on 1.0 of 2026-12-14 ("when you flip it the back shrinks and the
+    /// original image (front) is still displayed"), so the turn and the back fill the cover's
+    /// place and the front is no longer painted behind them
+    pub seamless_at: Option<(Rect, Rect, Color32)>,
     /// frames of turns painted (the tests count them)
     pub frames: usize,
     pub last_frame: Option<TurnFrame>,
@@ -119,6 +125,7 @@ impl Default for Jacket {
             rx,
             held: false,
             seamless: false,
+            seamless_at: None,
             frames: 0,
             last_frame: None,
             shows: "cover",
@@ -146,6 +153,11 @@ impl Jacket {
     /// How far the turn going on has come (0..1), for the tests.
     pub fn progress(&self) -> Option<f64> {
         self.turn.as_ref().map(|t| t.p)
+    }
+
+    /// The back's picture of the album `key`, once it has been made.
+    pub fn back_texture(&self, key: &str) -> Option<egui::TextureHandle> {
+        self.backs.get(key).map(|b| b.tex.clone())
     }
 
     fn fade_alpha(&self) -> f32 {
@@ -455,13 +467,26 @@ impl Player {
         if let Some(t) = &self.jacket.turn {
             let frame = core::turn_frame(t.p, t.dir);
             let songs_face = if frame.other { !t.from_songs } else { t.from_songs };
+            // (on a phone's seamless cover the turn fills the cover's place across the screen,
+            // fading into the player's colour at its foot as the cover does)
+            let across = self.jacket.seamless.then_some(self.jacket.seamless_at).flatten();
+            let place = across.map_or(rect, |(r, _, _)| r);
             let mesh = if songs_face {
-                turn_mesh(rect, &frame, back_tex.as_ref().map(|b| b.id()), flat_back)
+                turn_mesh(place, &frame, back_tex.as_ref().map(|b| b.id()), flat_back)
             } else {
-                turn_mesh(rect, &frame, tex.map(|x| x.id()), pal.placeholder)
+                turn_mesh(place, &frame, tex.map(|x| x.id()), pal.placeholder)
             };
             self.jacket.painted = Some(Rect::from_points(&mesh.vertices.iter().map(|v| v.pos).collect::<Vec<_>>()));
-            ui.painter().add(egui::Shape::mesh(mesh));
+            match across {
+                Some((r, _, tint)) => {
+                    let p = crate::phone::painter_in(ui, ui.ctx().viewport_rect());
+                    p.add(egui::Shape::mesh(mesh));
+                    crate::phoneplayer::cover_fade(&p, r, tint);
+                }
+                None => {
+                    ui.painter().add(egui::Shape::mesh(mesh));
+                }
+            }
             self.jacket.frames += 1;
             self.jacket.last_frame = Some(frame);
             self.jacket.shows = "turn";
@@ -470,7 +495,11 @@ impl Player {
         } else if self.np_songs {
             self.jacket.shows = "songs";
             self.jacket.painted = Some(rect);
+            // (on a phone's seamless cover the back's picture is painted across the screen
+            // instead of the front, `fullscreen.rs`, and its texts fill the cover's place)
+            let across = self.jacket.seamless.then_some(self.jacket.seamless_at).flatten();
             match &back_tex {
+                _ if across.is_some() => {}
                 Some(b) => {
                     let shape = egui::epaint::RectShape::filled(rect, CornerRadius::same(RADIUS), Color32::WHITE)
                         .with_texture(b.id(), Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)));
@@ -482,7 +511,8 @@ impl Player {
             }
             let resp = ui.interact(rect, ui.scope_id().with("np-cover"), Sense::click());
             self.jacket_hold(&resp, path);
-            match self.jacket_back(ui, rect, path, album, back_tex.as_ref().map(|b| b.id()), flat_back) {
+            let texts = across.map_or(rect, |(_, t, _)| t);
+            match self.jacket_back(ui, texts, path, album, back_tex.as_ref().map(|b| b.id()), flat_back) {
                 Some(crate::pages::Link::Album) => action = Action::OpenAlbum,
                 Some(crate::pages::Link::Artist(name)) => action = Action::OpenArtist(name),
                 None => {}
@@ -755,7 +785,9 @@ impl Player {
     /// the jacket opens.
     fn jacket_hold(&mut self, resp: &egui::Response, path: &str) {
         if crate::phone::is_phone(&resp.ctx) {
-            if resp.long_touched() {
+            // a held finger, or a right click where the phone layout has a mouse (as the other
+            // holds of the phone layout)
+            if resp.secondary_clicked() {
                 self.jacket.held = true;
             }
         } else {

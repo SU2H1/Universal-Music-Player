@@ -64,6 +64,88 @@ pub fn safe_area_insets(ctx: &egui::Context, raw: &egui::RawInput) -> Option<egu
     }))
 }
 
+/// A light tick when a finger taps something that takes taps, and the long-press buzz when it
+/// holds something (the user's report on 1.0 of 2026-12-14: "no haptic feedback"), from egui's
+/// record of the frame (`InteractionSnapshot`: the widget clicked, the one long-touched), through
+/// `UmpActivity.haptic()`, which leaves it out when the phone's touch feedback is off.
+pub fn haptics(ctx: &egui::Context) {
+    let (clicked, held) = ctx.interaction_snapshot(|s| (s.clicked.is_some(), s.long_touched.is_some()));
+    let kind = if held {
+        1
+    } else if clicked {
+        0
+    } else {
+        return;
+    };
+    let result = with_activity(|env, activity| {
+        env.call_method(activity, jni::jni_str!("haptic"), jni::jni_sig!("(I)V"), &[jni::objects::JValue::Int(kind)]).map(|_| ())
+    });
+    if let Err(e) = result {
+        static LOGGED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+        if !LOGGED.swap(true, std::sync::atomic::Ordering::Relaxed) {
+            realhires::applog::warning("android", &format!("Could not give haptic feedback: {e}"));
+        }
+    }
+}
+
+/// What the app copied in this frame (`Context::copy_text()`: Copy in the log and in Playback
+/// info, Copy Diagnostic Information…) put on Android's clipboard (`UmpActivity.copyText()`):
+/// egui-winit has no clipboard on Android, so Copy did nothing there (the user's report of
+/// 2026-12-14, "Copy button for log doesn't work").
+pub fn clipboard(ctx: &egui::Context) {
+    let text = ctx.output(|o| {
+        o.commands.iter().rev().find_map(|c| match c {
+            egui::OutputCommand::CopyText(t) => Some(t.clone()),
+            _ => None,
+        })
+    });
+    let Some(text) = text else { return };
+    let result = with_activity(|env, activity| {
+        let text = jni::objects::JString::new(env, text.as_str())?;
+        env.call_method(activity, jni::jni_str!("copyText"), jni::jni_sig!("(Ljava/lang/String;)V"), &[jni::objects::JValue::Object(&text)])
+            .map(|_| ())
+    });
+    if let Err(e) = result {
+        realhires::applog::warning("android", &format!("Could not copy to the clipboard: {e}"));
+    }
+}
+
+/// Show Log's Share Log… (the phone's Open Log Folder): Android's share sheet with the log's day
+/// files (`UmpActivity.shareLogs()`, served by LogProvider.java from the app's own log folder,
+/// which no file manager can open: the user's report of 2026-12-14, "Open log folder doesn't
+/// work"). Returns what went wrong.
+pub fn share_logs(dir: &std::path::Path) -> Result<(), String> {
+    if dir != realhires::applog::folder() {
+        return Err(format!("only the log in {} can be shared", realhires::applog::folder().display()));
+    }
+    let names = realhires::applog::log_files(dir);
+    if names.is_empty() {
+        return Err("the log has no files yet".into());
+    }
+    let answer = with_activity(|env, activity| {
+        use jni::objects::{JObjectArray, JString};
+        let first = JString::new(env, names[0].as_str())?;
+        let array = JObjectArray::<JString>::new(env, names.len(), &first)?;
+        for (i, name) in names.iter().enumerate().skip(1) {
+            let name = JString::new(env, name.as_str())?;
+            array.set_element(env, i, &name)?;
+        }
+        let value = env
+            .call_method(activity, jni::jni_str!("shareLogs"), jni::jni_sig!("([Ljava/lang/String;)Ljava/lang/String;"), &[jni::objects::JValue::Object(&array)])?
+            .l()?;
+        let text = env.cast_local::<JString>(value)?;
+        if text.is_null() {
+            return Ok(String::new());
+        }
+        text.try_to_string(env)
+    })?;
+    if answer.is_empty() {
+        Ok(())
+    } else {
+        Err(answer)
+    }
+}
+
 /// egui lets a finger drag a scrolled list only once it has seen a touch screen, which it learns
 /// from the first touch, so that first swipe did nothing (the user's report of 2026-12-11). A
 /// phone has one from the start: the first frame tells egui so with a touch that is already over.
@@ -74,18 +156,29 @@ pub fn touch_screen_known(raw: &mut egui::RawInput) {
     }
 }
 
-/// Runs `f` with the JNI environment and the activity (`UmpActivity`; ndk_context holds it).
+/// The activity (`UmpActivity`), a global reference that `AndroidApp` holds for as long as the
+/// app runs; None before `main()`. (ndk_context's context is the Application, not the activity:
+/// starting an activity from it failed without FLAG_ACTIVITY_NEW_TASK, the user's report on 1.0
+/// of 2026-12-14, and it has none of `UmpActivity`'s methods.)
+pub fn activity_ptr() -> Option<*mut std::ffi::c_void> {
+    APP.get().map(|a| a.activity_as_ptr()).filter(|p| !p.is_null())
+}
+
+/// Runs `f` with the JNI environment and the activity (`UmpActivity`, `activity_ptr()`).
 pub fn with_activity<T>(
     f: impl FnOnce(&mut jni::Env, &jni::objects::JObject) -> Result<T, jni::errors::Error>,
 ) -> Result<T, String> {
     let ctx = ndk_context::android_context();
-    if ctx.vm().is_null() || ctx.context().is_null() {
+    let Some(activity) = activity_ptr() else {
+        return Err("no Android activity".into());
+    };
+    if ctx.vm().is_null() {
         return Err("no Android context".into());
     }
-    // Safety: checked for null above; ndk_context holds a global reference to the activity
+    // Safety: checked for null above; AndroidApp holds a global reference to the activity
     let vm = unsafe { jni::JavaVM::from_raw(ctx.vm() as _) };
     vm.attach_current_thread(|env| -> Result<T, jni::errors::Error> {
-        let activity: jni::sys::jobject = ctx.context() as _;
+        let activity: jni::sys::jobject = activity as _;
         let activity = unsafe { env.as_cast_raw::<jni::refs::Global<jni::objects::JObject>>(&activity) }?;
         f(env, &activity)
     })

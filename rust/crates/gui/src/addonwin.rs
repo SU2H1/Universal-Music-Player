@@ -39,11 +39,21 @@ use crate::player::{ConfirmAction, Player};
 #[cfg(test)]
 pub const CHILD_ENV: &str = "REALHIRES_ADDON_PROBE_CHILD";
 
+/// The program that checks an add-on: the app's own executable on the desktop; on Android
+/// (APK 1.1) `libaddonprobe.so` in the APK's native library folder (`crates/android`'s
+/// `addon-probe`), since there the app is a library that Android's own process loaded.
+fn probe_program() -> std::path::PathBuf {
+    #[cfg(target_os = "android")]
+    if let Some(dir) = crate::androidpaths::native_library_dir() {
+        return dir.join(crate::androidpaths::ADDON_PROBE_FILE);
+    }
+    std::env::current_exe().unwrap_or_else(|_| "universal-music-player".into())
+}
+
 /// How the check's process is started: the app's own executable with `PROBE_ARG` (main.rs
-/// runs `addons::probe_main()` then).
+/// runs `addons::probe_main()` then), or the phone's check program (`probe_program()`).
 pub fn probe_command(addon: &str, answer: &str) -> Command {
-    let exe = std::env::current_exe().unwrap_or_else(|_| "universal-music-player".into());
-    let mut c = realhires::probe::command(exe);
+    let mut c = realhires::probe::command(probe_program());
     #[cfg(not(test))]
     c.args([a::PROBE_ARG, addon, answer]);
     #[cfg(test)]
@@ -303,7 +313,9 @@ impl Player {
                 self.install_addon_dialog();
             }
             let dir = self.addons.list.dir.clone();
-            if ui.button(tr!("Open add-ons folder")).on_hover_text(dir.to_string_lossy()).clicked() {
+            // APK 1.1: a phone's add-ons folder is the app's own, which no file manager opens
+            let can_open = !cfg!(target_os = "android");
+            if can_open && ui.button(tr!("Open add-ons folder")).on_hover_text(dir.to_string_lossy()).clicked() {
                 match std::fs::create_dir_all(&dir) {
                     Ok(()) => crate::style::open_with_default_app(&dir.to_string_lossy()),
                     Err(e) => self.addons.notices.push_back((
@@ -313,7 +325,7 @@ impl Player {
                 }
             }
         });
-        ui.label(RichText::new(tr_text(a::NOTE)).color(pal.secondary));
+        ui.label(RichText::new(tr_text(a::note())).color(pal.secondary));
         if let Some(file) = &self.addons.checking {
             ui.label(RichText::new(tr!("Checking {file}…", file = a::file_name(file))).color(pal.secondary));
         }

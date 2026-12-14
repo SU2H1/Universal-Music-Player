@@ -224,6 +224,20 @@ your files; install only add-ons you trust. An add-on can
 **Settings → Add-ons → Browse add-ons…** lists the add-ons of the list in this repository and installs, updates and
 removes them; see "The add-on list" below for how to list yours.
 
+### On Android (APK 1.1)
+
+The phone app takes add-ons too: a `.so` file built for Android on 64-bit ARM (Rust's target `aarch64-linux-android`,
+or the NDK's clang for C/C++), linked only against the libraries every phone has (libc, libm, libdl, liblog; link
+the C++ runtime statically). An add-on built for Linux is refused by the check, since it needs Linux's own C library.
+On a phone an add-on follows what is played, controls playback, has its settings in Settings → Add-ons and can
+process the sound, as on a computer; the commands it adds to the songs' menus are offered by the desktop version
+only, because the phone's menus leave out the desktop tools (the user's rule of 2026-12-14). **Install from file…**
+opens the app's own file browser on the phone's storage, Browse add-ons… installs the list's `android-arm64` file,
+and there is no Open add-ons folder button, because the add-ons folder is the app's own storage, which other apps
+cannot open. The check runs in `libaddonprobe.so`, a small program of its own in the APK (Android starts no second
+copy of an app), and the copy is made read-only before it is written, because Android 14 loads code an app loads
+itself only from files the app can no longer change.
+
 ### Installing, switching off and removing
 
 Settings → Add-ons → **Install from file…** asks first, then checks the file in a process of its own (the app's own
@@ -399,8 +413,8 @@ and Remove…, or why it cannot be installed on this computer. To list an add-on
 
 `id` must be the id the add-on gives in its own description, `api` the version of the add-on interface it is made
 for (an add-on for another version is shown but cannot be installed), and `files` has one file per computer:
-`windows-x64`, `windows-arm64`, `macos-arm64`, `macos-x86_64`, `linux-x64` or `linux-arm64` (the names of the player's
-packages), each an https address with the file's exact `size` (at most 64 MB) and its SHA-256. `name`, `version`,
+`windows-x64`, `windows-arm64`, `macos-arm64`, `macos-x86_64`, `linux-x64`, `linux-arm64` or `android-arm64` (the
+names of the player's packages; `android-arm64` is the phone app's, APK 1.1), each an https address with the file's exact `size` (at most 64 MB) and its SHA-256. `name`, `version`,
 `author`, `description` and `homepage` are shown in the browser; a higher `version` than the installed one (numbers
 compared as numbers) offers an update. An entry that breaks these rules is left out and counted, so one bad entry
 never hides the others.

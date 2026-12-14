@@ -1,0 +1,9 @@
+{
+  "strings": {
+    "Android installs an update over this copy after you confirm it; your library, playlists, settings and other data are kept.": "アップデートは確認したあとAndroidがこのアプリに上書きしてインストールします。ライブラリ、プレイリスト、設定などのデータはそのまま残ります。",
+    "Android asks you to confirm the update.": "Androidがアップデートの確認を求めています。",
+    "Allow this app to install apps on the page Android opened, then come back and press Update now again.": "Androidが開いた画面でこのアプリにアプリのインストールを許可してから戻り、もう一度「今すぐアップデート」を押してください。",
+    "The update was cancelled.": "アップデートはキャンセルされました。",
+    "Android installs it over this copy; your library, playlists, settings and other data are kept.": "Androidがこのアプリに上書きしてインストールします。ライブラリ、プレイリスト、設定などのデータはそのまま残ります。"
+  }
+}

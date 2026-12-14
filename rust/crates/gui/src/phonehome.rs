@@ -47,7 +47,9 @@ pub struct HomeTile {
 
 impl Player {
     /// The profile picture at the top right of a tab's page: a tap opens Settings, holding it
-    /// switches the profile (Use Profiles… while profiles are off).
+    /// switches the profile (Use Profiles… while profiles are off). In the Mainstream layout (APK
+    /// 1.1, the user's answer of 2026-12-14) a tap opens the side drawer instead, which holds
+    /// every page and Settings.
     pub(crate) fn phone_avatar(&mut self, ui: &mut Ui, pal: &Palette) {
         let size = crate::phone::AVATAR;
         let (rect, resp) = ui.allocate_exact_size(vec2(size, size), Sense::click());
@@ -67,6 +69,9 @@ impl Player {
         let resp = resp.on_hover_text(prof.as_ref().map(|p| p.name.clone()).unwrap_or_else(|| tr!("Settings").to_string()));
         if resp.long_touched() {
             self.phone_switch_profile();
+        } else if resp.clicked() && self.main_phone() {
+            self.phone.main.create = false;
+            self.phone.drawer = true;
         } else if resp.clicked() {
             self.phone.more = false;
             self.phone.settings_tab = false;

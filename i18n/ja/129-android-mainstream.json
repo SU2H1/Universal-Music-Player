@@ -1,0 +1,20 @@
+{
+  "strings": {
+    "My Library": "マイライブラリ",
+    "Top Playlists": "よく聴くプレイリスト",
+    "Recent Songs": "最近の曲",
+    "Recent Artists": "最近のアーティスト",
+    "Songs you play and your playlists show here.": "再生した曲とプレイリストがここに表示されます。",
+    "No audiobooks yet. A song's menu has Add to Audiobooks under More.": "オーディオブックはまだありません。曲のメニューの「その他」にある「オーディオブックに追加」で追加できます。",
+    "Search in My Library": "マイライブラリを検索",
+    "Recently Played Artists": "最近再生したアーティスト",
+    "Recently Played Songs": "最近再生した曲",
+    "Nothing in your library matches.": "ライブラリに一致するものはありません。",
+    "Make a playlist of your songs": "曲を集めてプレイリストを作ります",
+    "Open the moods and add songs to them": "ムードを開いて曲を追加します",
+    "Full-screen lyrics": "フルスクリーンの歌詞",
+    "No lyrics for this song yet. Open the lyrics to look for them.": "この曲の歌詞はまだありません。歌詞を開くと探せます。",
+    "Back to the player": "プレーヤーに戻る",
+    "The Mainstream layout keeps its own tabs: Home, Search, My Library, EQ and Create. These are for the other layouts.": "メインストリームのレイアウトには専用のタブ（ホーム、検索、マイライブラリ、EQ、作成）があります。ここで選んだタブはほかのレイアウトで使われます。"
+  }
+}

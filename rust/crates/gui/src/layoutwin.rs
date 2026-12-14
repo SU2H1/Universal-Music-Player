@@ -512,6 +512,10 @@ impl Player {
                 ui.end_row();
             }
         });
+        // APK 1.1: a phone's tabs at the foot (`phonetabs.rs`)
+        if crate::phone::is_phone(ui.ctx()) {
+            self.phone_tabs_chooser(ui, pal);
+        }
         ui.add_space(4.0);
         ui.label(
             RichText::new(tr!("The sidebar is {n} pixels wide; drag its edge to change it.", n = self.state.layout.sidebar_width))

@@ -1365,6 +1365,9 @@ enum Output {
     },
     #[cfg(windows)]
     Wasapi { _out: crate::audio_wasapi::Exclusive, info: OutputInfo, key: OutKey, bp: BpDevice },
+    /// APK 1.1: a USB device's bit-perfect mixer (`androidbitperfect`)
+    #[cfg(target_os = "android")]
+    Android { _out: crate::androidbitperfect::Stream, info: OutputInfo, key: OutKey, bp: BpDevice },
     Null { stop: Arc<AtomicBool>, info: OutputInfo, key: OutKey, bp: Option<BpDevice> },
     /// Tests pull the samples themselves (`Engine::pull`).
     Manual { state: RenderState, info: OutputInfo, key: OutKey, bp: Option<BpDevice> },
@@ -1376,6 +1379,8 @@ impl Output {
             Output::Cpal { info, .. } | Output::Null { info, .. } | Output::Manual { info, .. } => Some(info),
             #[cfg(windows)]
             Output::Wasapi { info, .. } => Some(info),
+            #[cfg(target_os = "android")]
+            Output::Android { info, .. } => Some(info),
             Output::None => None,
         }
     }
@@ -1385,6 +1390,8 @@ impl Output {
             Output::Cpal { key, .. } | Output::Null { key, .. } | Output::Manual { key, .. } => Some(*key),
             #[cfg(windows)]
             Output::Wasapi { key, .. } => Some(*key),
+            #[cfg(target_os = "android")]
+            Output::Android { key, .. } => Some(*key),
             Output::None => None,
         }
     }
@@ -1394,6 +1401,8 @@ impl Output {
             Output::Cpal { bp, .. } | Output::Null { bp, .. } | Output::Manual { bp, .. } => bp.as_ref(),
             #[cfg(windows)]
             Output::Wasapi { bp, .. } => Some(bp),
+            #[cfg(target_os = "android")]
+            Output::Android { bp, .. } => Some(bp),
             Output::None => None,
         }
     }
@@ -2738,7 +2747,15 @@ impl Engine {
             }
             Ok(BpDevice { chosen: chosen.clone(), access: Some(Access::CoreAudio), label, modes, ..Default::default() })
         }
-        #[cfg(not(any(windows, target_os = "linux", target_os = "macos")))]
+        // APK 1.1: Android 14 and later, a USB device's bit-perfect mixer
+        #[cfg(target_os = "android")]
+        {
+            match crate::androidbitperfect::probe(&chosen) {
+                Ok((label, modes)) => Ok(BpDevice { chosen, access: Some(Access::Android), label, modes, ..Default::default() }),
+                Err((label, failure)) => Err(BpDevice { chosen, access: Some(Access::Android), label, failure, ..Default::default() }),
+            }
+        }
+        #[cfg(not(any(windows, target_os = "linux", target_os = "macos", target_os = "android")))]
         {
             Err(BpDevice { chosen, failure: bitperfect::failure_reason(n_!("this system has no way to do that")), ..Default::default() })
         }
@@ -2789,7 +2806,13 @@ impl Engine {
             self.output = Output::Wasapi { _out: out, info, key, bp: found.clone() };
             Ok(())
         }
-        #[cfg(not(windows))]
+        #[cfg(target_os = "android")]
+        {
+            let out = crate::androidbitperfect::open(&found.label, plan.rate, plan.format, plan.channels, self.shared.clone())?;
+            self.output = Output::Android { _out: out, info, key, bp: found.clone() };
+            Ok(())
+        }
+        #[cfg(not(any(windows, target_os = "android")))]
         {
             #[cfg(target_os = "linux")]
             let device = self.alsa_hw_device().1;

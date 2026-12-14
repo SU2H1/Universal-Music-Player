@@ -203,6 +203,26 @@ pub enum Card<'a> {
     Note(String),
 }
 
+impl<'a> Card<'a> {
+    /// The fidelity score's card (`audioinfo::fidelity_score()`).
+    pub fn fidelity(score: &'a Result<Score, &'static str>) -> Card<'a> {
+        match score {
+            Ok(s) => Card::Score(s),
+            Err(why) => Card::Note(i18n::tr(why).to_string()),
+        }
+    }
+
+    /// The DSP score's card (`Player::dsp_score()`; None: nothing plays here).
+    pub fn dsp(score: &'a Option<Result<Score, String>>) -> Card<'a> {
+        match score {
+            None => Card::Note(i18n::tr(fidelity::NOT_PLAYING).to_string()),
+            Some(Ok(s)) => Card::Score(s),
+            Some(Err(why)) if why == fidelity::MEASURING || why == fidelity::NETWORK => Card::Note(i18n::tr(why).to_string()),
+            Some(Err(why)) => Card::Note(tr!("Could not be measured: {why}", why = tr_text(why))),
+        }
+    }
+}
+
 /// The colour of a score's word: good (the two best words), middling, or poor.
 fn word_colour(pal: &Palette, word: &str) -> Color32 {
     let rank = fidelity::WORDS.iter().position(|w| *w == word).or_else(|| fidelity::DSP_WORDS.iter().position(|w| *w == word));

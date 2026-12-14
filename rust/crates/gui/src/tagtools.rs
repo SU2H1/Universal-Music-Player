@@ -1122,7 +1122,7 @@ impl AllTagsWin {
             .default_pos(ctx.content_rect().center())
             .phone_sheet(ctx)
             .show(ctx, |ui| {
-                ui.set_max_width(420.0);
+                crate::phone::max_width(ui, 420.0);
                 egui::Grid::new("all-tags-field").num_columns(2).spacing([12.0, 6.0]).show(ui, |ui| {
                     ui.label(tr!("Name"));
                     let r = ui.add(egui::TextEdit::singleline(&mut d.name).desired_width(300.0));

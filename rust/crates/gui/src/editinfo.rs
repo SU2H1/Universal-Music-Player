@@ -21,6 +21,10 @@
 //! first: Save and Go On (steps once the save has finished cleanly), Discard Changes, or
 //! Stay Here.
 //!
+//! APK 1.1: on a phone the window is the tag sheet of `phonetags.rs` (the user's ask of
+//! 2026-12-13, "Be able to edit tags like this"): the fields stacked, the file's path and format
+//! at the top, the comment too, Cancel and Save at the foot, over the dimmed cover.
+//!
 //! 2.5: the title bar's X does what Cancel does (Close once saving has finished,
 //! nothing while a save runs, as the window's buttons then); the rename window's X
 //! closes it once its files are written.  While the clipboard is watched, the note
@@ -40,8 +44,16 @@ use crate::icons::{self, Icon};
 use crate::look::Palette;
 use crate::phone::PhoneSheet;
 
+// (beside the other modules, so the translation checks read it; a child of this one, so it
+// reaches the window's fields)
+#[path = "phonetags.rs"]
+pub mod phonetags;
+
 enum Msg {
     Read(Vec<Tags>),
+    /// APK 1.1: the songs' comment when they all hold the same one (the phone's tag sheet), and
+    /// whether it was read again after another window wrote into the songs
+    Comment(Option<String>, bool),
     /// the songs read again after another window wrote into them
     Reread(Vec<Tags>),
     Progress(usize, usize),
@@ -116,6 +128,17 @@ pub struct EditInfo {
     pub genre_help: crate::genretyping::GenreHelp,
     pub map_only: bool,
     pub set_map_only: Option<bool>,
+    /// APK 1.1, the phone's tag sheet (`phonetags.rs`): whether the comment is read and shown,
+    /// its value when the songs share one, and the field
+    with_comment: bool,
+    comment_initial: Option<String>,
+    pub comment: String,
+    /// the file's path and its format, as the sheet's first lines show them (set by the player)
+    pub facts: (String, String),
+    /// the library's genres, for the Genre field's list (set by the player)
+    pub genres: Vec<String>,
+    /// where the sheet's parts were drawn last (the tests tap them)
+    pub sheet: phonetags::SheetHits,
     ctx: egui::Context,
 }
 
@@ -167,7 +190,8 @@ const MIN_FIELD: f32 = 220.0;
 impl EditInfo {
     pub fn new(ctx: &egui::Context, paths: Vec<String>, heading: String, subheading: String, album: bool) -> Self {
         let (tx, rx) = mpsc::channel();
-        read_tags(ctx, paths.clone(), tx, false);
+        let with_comment = crate::phone::is_phone(ctx);
+        read_tags(ctx, paths.clone(), tx, false, with_comment);
         EditInfo {
             paths,
             heading,
@@ -198,6 +222,12 @@ impl EditInfo {
             genre_help: Default::default(),
             map_only: false,
             set_map_only: None,
+            with_comment,
+            comment_initial: Some(String::new()),
+            comment: String::new(),
+            facts: Default::default(),
+            genres: vec![],
+            sheet: Default::default(),
             ctx: ctx.clone(),
         }
     }
@@ -232,6 +262,11 @@ impl EditInfo {
         self.stage == Stage::Editing
     }
 
+    /// APK 1.1: the tag sheet is up (not the summary after saving).
+    pub fn editing_or_reading(&self) -> bool {
+        !matches!(self.stage, Stage::Done(..))
+    }
+
     /// Other windows (MusicBrainz) wrote into these files: read the songs again and
     /// show the new values in the fields nothing was typed into.
     pub fn files_changed(&mut self, paths: &[String]) {
@@ -240,7 +275,7 @@ impl EditInfo {
         }
         let (tx, rx) = mpsc::channel();
         self.rx = rx;
-        read_tags(&self.ctx, self.paths.clone(), tx, true);
+        read_tags(&self.ctx, self.paths.clone(), tx, true, self.with_comment);
     }
 
     /// What the Search buttons search with: the fields as they are now (several
@@ -338,7 +373,24 @@ impl EditInfo {
     /// The fields whose text differs from what they started with (compared as
     /// `clean_value()`s; a "several values" field when anything was typed).
     pub fn changes(&self) -> Changes {
-        FIELDS.iter().enumerate().filter(|(i, _)| self.changed(*i)).map(|(i, f)| (f.to_string(), self.text[i].clone())).collect()
+        let mut out: Changes =
+            FIELDS.iter().enumerate().filter(|(i, _)| self.changed(*i)).map(|(i, f)| (f.to_string(), self.text[i].clone())).collect();
+        if self.comment_changed() {
+            out.push((tagedit::COMMENT.to_string(), self.comment.clone()));
+        }
+        out
+    }
+
+    /// APK 1.1: the comment was changed on the phone's tag sheet.
+    fn comment_changed(&self) -> bool {
+        if !self.with_comment {
+            return false;
+        }
+        let now = tagedit::clean_value(&self.comment);
+        match &self.comment_initial {
+            Some(v) => now != tagedit::clean_value(v),
+            None => !now.is_empty(),
+        }
     }
 
     fn changed(&self, i: usize) -> bool {
@@ -352,6 +404,8 @@ impl EditInfo {
     pub fn set(&mut self, field: &str, value: &str) {
         if let Some(i) = FIELDS.iter().position(|f| *f == field) {
             self.text[i] = value.to_string();
+        } else if field == tagedit::COMMENT {
+            self.comment = value.to_string();
         }
     }
 
@@ -418,6 +472,12 @@ impl EditInfo {
                         self.initial[i] = v;
                     }
                 }
+                Msg::Comment(v, again) => {
+                    if !again || !self.comment_changed() {
+                        self.comment = v.clone().unwrap_or_default();
+                    }
+                    self.comment_initial = v;
+                }
                 Msg::Progress(i, n) => self.stage = Stage::Saving(i, n),
                 Msg::Saved(out) => {
                     let (head, lines) = tagedit::save_summary(&out);
@@ -463,8 +523,11 @@ impl EditInfo {
         let n = self.paths.len();
         // the tab's content scrolls when it is taller than the screen allows
         let body_max = (ctx.content_rect().height() - 250.0).max(200.0);
-        egui::Window::new(i18n::tr(TITLE))
+        // APK 1.1: on a phone, the tag sheet (`phonetags.rs`), without the title bar
+        let phone = crate::phone::is_phone(ctx);
+        let mut window = egui::Window::new(i18n::tr(TITLE))
             .id(egui::Id::new(WINDOW_ID))
+            .title_bar(!phone)
             .open(&mut open)
             .collapsible(false)
             .resizable([true, true])
@@ -472,9 +535,16 @@ impl EditInfo {
             .min_width(540.0) // 2.5: room for All Tags… and Tag Tools… beside Acquire Metadata…
             .pivot(Align2::CENTER_CENTER)
             .default_pos(ctx.content_rect().center())
-            .phone_sheet(ctx)
-            .show(ctx, |ui| {
+            .phone_sheet(ctx);
+        if phone {
+            window = window.frame(phonetags::frame(pal)).vscroll(false);
+        }
+        window.show(ctx, |ui| {
                 let editing = self.stage == Stage::Editing;
+                if phone && !matches!(self.stage, Stage::Done(..)) {
+                    close |= self.phone_sheet_ui(ui, pal, cfg, extra);
+                    return;
+                }
                 ui.label(RichText::new(&self.heading).font(crate::look::title(18.0)).color(pal.text));
                 if !self.subheading.is_empty() {
                     ui.label(RichText::new(&self.subheading).color(pal.secondary));
@@ -720,10 +790,22 @@ impl EditInfo {
     }
 }
 
-/// Read the songs' tags with ffprobe in a thread (`again`: after another window wrote them).
-fn read_tags(ctx: &egui::Context, paths: Vec<String>, tx: mpsc::Sender<Msg>, again: bool) {
+/// Read the songs' tags with ffprobe in a thread (`again`: after another window wrote them;
+/// `comment`: APK 1.1's tag sheet shows the comment, read first).
+fn read_tags(ctx: &egui::Context, paths: Vec<String>, tx: mpsc::Sender<Msg>, again: bool, comment: bool) {
     let ctx = ctx.clone();
     let _ = std::thread::Builder::new().name("edit-info-read".into()).spawn(move || {
+        if comment {
+            let mut values: Vec<String> = paths.iter().map(|p| tagedit::clean_value(&tagedit::read_comment(p))).collect();
+            values.sort();
+            values.dedup();
+            let common = match values.len() {
+                0 => Some(String::new()),
+                1 => values.pop(),
+                _ => None,
+            };
+            let _ = tx.send(Msg::Comment(common, again));
+        }
         let tags = paths.iter().map(|p| realhires::probe::probe(p).map(|i| i.tags).unwrap_or_default()).collect();
         let _ = tx.send(if again { Msg::Reread(tags) } else { Msg::Read(tags) });
         ctx.request_repaint();
@@ -838,7 +920,7 @@ impl RenameJob {
             .default_pos(ctx.content_rect().center())
             .phone_sheet(ctx)
             .show(ctx, |ui| {
-                ui.set_max_width(460.0);
+                crate::phone::max_width(ui, 460.0);
                 ui.label(RichText::new(heading).strong());
                 ui.add_space(6.0);
                 match &self.outcomes {

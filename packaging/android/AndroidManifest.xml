@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- Universal Music Player for Android (issue #13 item 9). build_apk.sh fills in the version.
      UmpActivity (java/…/UmpActivity.java, a NativeActivity with a view the keyboard types into)
-     starts libuniversal_music_player.so (rust/crates/android); extractNativeLibs puts libffmpeg.so
-     and libffprobe.so where the app may run them. -->
+     starts libuniversal_music_player.so (rust/crates/android); extractNativeLibs puts libffmpeg.so,
+     libffprobe.so and libaddonprobe.so (the add-on check, APK 1.1) where the app may run them. -->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     package="io.github.su2h1.universalmusicplayer">
 
@@ -18,6 +18,10 @@
     <uses-permission android:name="android.permission.READ_MEDIA_AUDIO" />
     <uses-permission android:name="android.permission.MANAGE_EXTERNAL_STORAGE" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
+    <!-- bit-perfect playback on a USB DAC (BitPerfect.java: AudioManager.setPreferredMixerAttributes) -->
+    <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
+    <!-- updates inside the app: the new version's .apk is handed to Android's installer (Installer.java) -->
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
     <!-- playing with the screen off or another app in front (PlaybackService) -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
@@ -34,6 +38,7 @@
             android:name=".UmpActivity"
             android:exported="true"
             android:launchMode="singleTask"
+            android:theme="@android:style/Theme.DeviceDefault.NoActionBar"
             android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboard|keyboardHidden|navigation|uiMode|density|fontScale"
             android:windowSoftInputMode="adjustResize">
             <meta-data android:name="android.app.lib_name" android:value="universal_music_player" />
@@ -47,5 +52,30 @@
             android:name=".PlaybackService"
             android:exported="false"
             android:foregroundServiceType="mediaPlayback" />
+        <!-- APK 1.1, Android Auto (issue #13 item 38): the library for the car's screen
+             (AutoService.java, which lets only Android Auto, the Google app and the system browse
+             it), the albums' covers for it (ArtProvider.java, the covers folder only, read-only),
+             and the note that the app is a media app for cars (res/xml/automotive_app_desc.xml) -->
+        <service
+            android:name=".AutoService"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.media.browse.MediaBrowserService" />
+            </intent-filter>
+        </service>
+        <provider
+            android:name=".ArtProvider"
+            android:authorities="io.github.su2h1.universalmusicplayer.art"
+            android:exported="true" />
+        <!-- the log's day files for Android's share sheet (Show Log's Share Log..., LogProvider.java),
+             read-only, only to the app chosen there (not exported: each share grants its files) -->
+        <provider
+            android:name=".LogProvider"
+            android:authorities="io.github.su2h1.universalmusicplayer.logs"
+            android:exported="false"
+            android:grantUriPermissions="true" />
+        <meta-data
+            android:name="com.google.android.gms.car.application"
+            android:resource="@xml/automotive_app_desc" />
     </application>
 </manifest>

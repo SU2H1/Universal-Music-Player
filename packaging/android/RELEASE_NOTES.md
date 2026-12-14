@@ -1,18 +1,25 @@
 ## What's new in <version>
 
-This is the first release of Universal Music Player for Android: the desktop app's own code in a layout made for a phone. The phone app has its own version numbers, separate from the desktop's 2.x releases.
+- **Bit-perfect output to USB DACs.** On Android 14 and later, a USB DAC or headset can get each song exactly as it is in the file, at the song's own sample rate, in Android's bit-perfect USB mode (**Settings → Playback**). The equalizer, the volume control and ReplayGain are left out while it is on, and Playback info says when Android could not open the device that way.
+- **Updates inside the app.** **Settings → Updates → Update now** downloads the new `.apk` and Android installs it over this copy after you confirm it. Your library, playlists, settings and other data are kept. The first time, Android asks you to allow the app to install apps.
+- **Mainstream's own phone layout.** With the Mainstream theme, the tabs are Home, Search, My Library, EQ and Create. Home has All, Music and Audiobooks, with your most played playlists, recent songs and recent artists. Search has a box and the Songs and Audiobooks buttons. My Library shows Liked Songs, Recently Added, Recently Played Artists and Recently Played Songs, with Playlists, Albums and Artists at the top. **+** makes a playlist or opens the moods, and your picture at the top left opens the side drawer with every page. Its player shows the picture behind the controls and the line being sung; tap the picture to see only it, and scroll down for the Lyrics card and full-screen lyrics.
+- **A tag sheet.** **Properties…** opens a sheet over the song's cover: Title, Track, Disc, Year, Genre (with the library's genres), Artist, Album, Album Artist, Composer and Comment, with Previous and Next for the songs around it.
+- **Choosing the tabs.** **Settings → Appearance → Layout → Tabs at the foot** sets up to five tabs and their order. Home, Library or More always stays among them, so every page can be reached.
+- **Android Auto.** Recently Played, Playlists, Albums and Artists appear on the car's screen with their covers, and voice search plays what you ask for. The app has to be open on the phone to play. A copy installed from an `.apk` shows in Android Auto only after **Unknown sources** is turned on in Android Auto's developer settings.
+- **Add-ons.** An add-on for the phone is a `.so` file built for Android on a 64-bit ARM processor. Add-ons follow what is played, have their settings and can process the sound; their song commands stay on the desktop.
+- **Smoother to use.** Pages slide in and out, the player slides up from the mini player and down again, and taps and holds give a short vibration.
+- **Playback info as a card.** Holding the quality shows only the card over the player, now with the fidelity and DSP scores, the quality check and **Copy** at its foot. Its gear opens **Settings → Playback**.
 
-- **A layout for a phone.** Tabs at the foot (Home, Song Map, EQ and Search by default) with a mini player above them, and a side drawer (☰ beside Home's title) with every library page, the playlists, Quality Check and Settings. Home shows the albums played last, Made for You, Forgotten Favourites and Your Stats.
-- **A full-screen player.** The cover fills the top of the screen and fades into its colour (or shows as a square jacket, in Settings → Appearance → Layout). Under the song there is one row: **+** (playlists and moods), the sleep timer, the song's quality (hold it for the Playback info card), Shuffle and Repeat. **Play On** and **Up Next** are at the foot. Tap the cover to open the album, hold it to turn it over to the album's songs, swipe up for the lyrics, swipe down to close, and swipe sideways to skip.
-- **Album and artist pages.** The cover runs across the top, followed by Shuffle, Play and +, and then the numbered songs.
-- **Menus that pop out.** Every ⋯, ⋮ and + opens a short menu beside its button, with an icon per option. The rarer options are under **More**. Tools made for computers (Burn to CD, Convert, Check its quality, the add-ons), music videos, colour labels and Pin to Top are left out; **Pin to Home** puts a song or an album on Home.
-- **An EQ tab made for a finger.** It has graphic and parametric bands, the response curve, presets and a lock. There is a preset per output device, so your headphones' preset comes back when you plug them in.
-- **Playing in the background.** A notification and the lock screen show the song with its controls, and the buttons of headphones, Bluetooth devices and cars work too. Unplugging headphones pauses the music.
-- **Choosing songs and merging.** Hold a song or a card to choose it. Merge albums, artists and genres by choosing them and tapping **Merge…**; nothing is dragged.
-- **Typing in Japanese** and every other language through the phone's keyboard.
-- **The quality check, ReplayGain and the converter**, with FFmpeg built into the app.
+### Fixed since 1.0
 
-Planned for 1.1: bit-perfect output to USB DACs, updates inside the app, add-ons, the themes' own phone layouts, a tag editor sheet, choosing the tabs in Settings, and Android Auto. Until then, new versions of the phone app are on the release pages: **Settings → Updates → Open the Release Page**.
+- The empty band at the top of every page is gone, and the player's cover reaches up under the status bar.
+- **Allow Access** opens Android's storage setting again instead of showing an error.
+- About and the other sheets fit the phone's screen instead of running off its right edge.
+- A turned jacket (hold the cover) shows its song list across the whole cover, without the front behind it.
+- Album and artist pages start their cover at the top edge of the screen, without the empty band above it, and the cover is no longer cut off as the page scrolls.
+- **Copy** (in the log, Playback info and Settings) puts the text on Android's clipboard, so other apps can paste it.
+- The log is a full-screen page whose lines wrap to the screen. **Share Log…** takes the place of **Open Log Folder** and sends the log's files through Android's share sheet, to Files, Drive or an email.
+- The lock screen's controls, the notification and the wake lock that keeps the music going with the screen off now start. 1.0 could not start them and filled the log with "mediaState" errors.
 
 ## Download and install
 

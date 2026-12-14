@@ -338,9 +338,9 @@ settings! {
     bit_perfect: bool = false, "Playback", "Bit-perfect playback",
         s("Send each song's samples to the sound device exactly as they are in the file: at the song's own sample \
            rate, without the equalizer, the volume control or resampling, and with the device to this app alone \
-           where the system allows it (exclusive mode on Windows, the ALSA hardware device on Linux; on macOS the \
-           device is switched to the song's rate). Set the volume on your amplifier or DAC. While a song plays \
-           this way, other programs may not be heard."), Bool, None, None, NUMS;
+           where the system allows it (exclusive mode on Windows, the ALSA hardware device on Linux, a USB DAC's \
+           bit-perfect mode on Android 14 and later; on macOS the device is switched to the song's rate). Set the \
+           volume on your amplifier or DAC. While a song plays this way, other programs may not be heard."), Bool, None, None, NUMS;
     // 2.5: ReplayGain, resampling, the output format and dither (`replaygain`, `audioout`, `dither`)
     replaygain: String = s("Off"), "Playback", "ReplayGain",
         s("Play every song (Track) or every album (Album) about as loud as the others. The gain comes from the \

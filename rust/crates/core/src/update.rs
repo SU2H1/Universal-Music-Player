@@ -30,6 +30,22 @@ use std::time::{Duration, Instant};
 use crate::json::{self, Obj, Value};
 use crate::lyrics::{Transport, TransportError};
 
+/// Which app's releases are offered: the desktop's (tags `vX.Y.Z`) or the phone app's (APK 1.1,
+/// tags `android-vX.Y.Z`, `build.yml`'s `android-release` job); each app sees only its own.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Line {
+    Desktop,
+    Android,
+}
+
+impl Line {
+    /// The app this is built as.
+    pub const THIS: Line = if cfg!(target_os = "android") { Line::Android } else { Line::Desktop };
+}
+
+/// The tag of a phone app release, before its version.
+pub const ANDROID_TAG: &str = "android-v";
+
 /// The releases of this repository, newest first (GitHub's REST API; 2.25: the list instead
 /// of only the latest, so every missed version can be offered; the 50 newest reach back
 /// further than 2.8.0, the first version that could update itself).
@@ -140,9 +156,12 @@ impl Release {
 }
 
 /// The package's file name for a computer, as `packaging/build.sh` names it: a `.zip` for
-/// Windows and macOS (not the `.dmg`), a `.tar.gz` for Linux.
+/// Windows and macOS (not the `.dmg`), a `.tar.gz` for Linux; for a phone the `.apk`
+/// (`packaging/android/build_apk.sh`).
 pub fn package_name(version: &str, platform: &str) -> Option<String> {
-    let ext = if platform.starts_with("linux-") {
+    let ext = if platform.starts_with("android-") {
+        "apk"
+    } else if platform.starts_with("linux-") {
         "tar.gz"
     } else if platform.starts_with("windows-") || platform.starts_with("macos-") {
         "zip"
@@ -163,21 +182,26 @@ fn is_https(s: &str) -> bool {
 /// Reads GitHub's answer for one release (Err: `NOT_A_RELEASE`).
 pub fn parse_release(text: &str) -> Result<Release, String> {
     let v = json::parse(text).map_err(|_| NOT_A_RELEASE.to_string())?;
-    release_from(&v)
+    release_from(&v, Line::THIS)
 }
 
 /// Reads GitHub's list of releases (or one release, as `/releases/latest` answers), newest
-/// version first; drafts, pre-releases and entries that are not a release are left out
-/// (Err: `NOT_A_RELEASE` when the answer is neither).
+/// version first; drafts, pre-releases, the other app's releases and entries that are not a
+/// release are left out (Err: `NOT_A_RELEASE` when the answer is neither).
 pub fn parse_releases(text: &str) -> Result<Vec<Release>, String> {
+    parse_releases_of(text, Line::THIS)
+}
+
+/// `parse_releases()` for the releases of `line`.
+pub fn parse_releases_of(text: &str, line: Line) -> Result<Vec<Release>, String> {
     let v = json::parse(text).map_err(|_| NOT_A_RELEASE.to_string())?;
     let mut out: Vec<Release> = match v.as_array() {
         Some(list) => list
             .iter()
             .filter(|r| !matches!(r.get("draft"), Some(Value::Bool(true))) && !matches!(r.get("prerelease"), Some(Value::Bool(true))))
-            .filter_map(|r| release_from(r).ok())
+            .filter_map(|r| release_from(r, line).ok())
             .collect(),
-        None => vec![release_from(&v)?],
+        None => vec![release_from(&v, line)?],
     };
     out.sort_by(|a, b| {
         if crate::addonindex::newer(&a.version, &b.version) {
@@ -195,7 +219,13 @@ pub fn parse_releases(text: &str) -> Result<Vec<Release>, String> {
 /// The releases newer than the running version, newest first (`releases` as
 /// `parse_releases()` gives them).
 pub fn missed(releases: &[Release]) -> Vec<Release> {
-    releases.iter().filter(|r| r.is_newer()).cloned().collect()
+    missed_since(releases, crate::VERSION)
+}
+
+/// The releases newer than `current`, newest first: the phone app (APK 1.1) has a version line
+/// of its own (`rust/crates/android/Cargo.toml`), which the app passes here.
+pub fn missed_since(releases: &[Release], current: &str) -> Vec<Release> {
+    releases.iter().filter(|r| crate::addonindex::newer(&r.version, current)).cloned().collect()
 }
 
 /// What updating to `version` brings: that release and every missed one before it, newest
@@ -207,10 +237,14 @@ pub fn brought_by<'a>(missed: &'a [Release], version: &str) -> &'a [Release] {
     }
 }
 
-fn release_from(v: &Value) -> Result<Release, String> {
+fn release_from(v: &Value, line: Line) -> Result<Release, String> {
     let bad = || NOT_A_RELEASE.to_string();
     let tag = v.get("tag_name").and_then(Value::as_str).ok_or_else(bad)?;
-    let version = tag.trim().trim_start_matches(['v', 'V']).to_string();
+    // a desktop tag never starts with "android-", so `is_version()` refuses it for the desktop
+    let version = match line {
+        Line::Desktop => tag.trim().trim_start_matches(['v', 'V']).to_string(),
+        Line::Android => tag.trim().strip_prefix(ANDROID_TAG).ok_or_else(bad)?.to_string(),
+    };
     if !is_version(&version) {
         return Err(bad());
     }
@@ -899,6 +933,33 @@ mod tests {
         assert_eq!(check(&mut answer(200, vec![], "[]")), Err(CheckError::Failed(NO_RELEASE.into())));
         let mut failing: Transport = Box::new(|_, _, _| Err(TransportError::Network("no answer in time".into())));
         assert_eq!(check(&mut failing), Err(CheckError::Failed("no answer in time".into())));
+    }
+
+    /// APK 1.1: the phone app's releases (tags android-vX.Y.Z) and the desktop's are in the same
+    /// list; each app offers only its own, against its own version line, with its own package.
+    #[test]
+    fn the_phone_app_and_the_desktop_each_see_only_their_own_releases() {
+        let list = r###"[
+          {"tag_name": "android-v1.1.0", "html_url": "https://github.com/SU2H1/Universal-Music-Player/releases/tag/android-v1.1.0",
+           "body": "## What's new in 1.1.0\r\n\r\nBit-perfect **USB** playback.\r\n\r\n## Download\r\nThe apk.",
+           "assets": [{"name": "UniversalMusicPlayer-1.1.0-android-arm64.apk", "size": 30, "digest": "sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+                       "browser_download_url": "https://github.com/x/releases/download/android-v1.1.0/UniversalMusicPlayer-1.1.0-android-arm64.apk"}]},
+          {"tag_name": "v2.35.0", "body": "## What's new in 2.35.0\nDesktop.", "assets": []},
+          {"tag_name": "android-v1.0.0", "body": "", "assets": []},
+          {"tag_name": "android-vnext", "body": "", "assets": []}
+        ]"###;
+        let phone = parse_releases_of(list, Line::Android).unwrap();
+        assert_eq!(phone.iter().map(|r| r.version.as_str()).collect::<Vec<_>>(), ["1.1.0", "1.0.0"]);
+        assert_eq!(phone[0].whats_new, "Bit-perfect USB playback.");
+        let apk = phone[0].package(crate::addonindex::platform_of("android", "aarch64")).unwrap();
+        assert_eq!(apk.name, "UniversalMusicPlayer-1.1.0-android-arm64.apk");
+        assert_eq!(package_name("1.1.0", "android-arm64").unwrap(), "UniversalMusicPlayer-1.1.0-android-arm64.apk");
+        assert_eq!(missed_since(&phone, "1.0.0").iter().map(|r| r.version.as_str()).collect::<Vec<_>>(), ["1.1.0"]);
+        assert!(missed_since(&phone, "1.1.0").is_empty());
+        let desktop = parse_releases_of(list, Line::Desktop).unwrap();
+        assert_eq!(desktop.iter().map(|r| r.version.as_str()).collect::<Vec<_>>(), ["2.35.0"]);
+        assert_eq!(Line::THIS, Line::Desktop);
+        assert_eq!(parse_releases(list).unwrap(), desktop);
     }
 
     /// GitHub's list (2.25, item 29): every missed version, newest first, and what updating

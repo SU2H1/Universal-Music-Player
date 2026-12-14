@@ -67,6 +67,42 @@ fn fade(p: &egui::Painter, rect: Rect, to: Color32) {
     p.add(m);
 }
 
+/// Where an album's or an artist's page is drawn and clipped: `panel` reaching up under the
+/// status bar when nothing but the status bar is above it, so the cover starts at the screen's
+/// top edge and scrolls on under the status bar, as the full-screen player's does (the user's
+/// report on 1.0 of 2026-12-14, "Weird cut off": the cover started under a band and was cut
+/// there as the page scrolled). Back and ⋯ stay below the status bar (`hero_buttons()`).
+fn under_status_bar(ui: &Ui, panel: Rect) -> (Rect, Rect) {
+    let screen = ui.ctx().viewport_rect();
+    let clip = ui.clip_rect();
+    let safe_top = ui.ctx().content_rect().top();
+    if (panel.top() - safe_top).abs() > 0.5 || screen.top() >= panel.top() - 0.5 {
+        return (panel, clip);
+    }
+    (
+        Rect::from_min_max(pos2(panel.left(), screen.top()), panel.max),
+        Rect::from_min_max(pos2(clip.left(), screen.top()), clip.max),
+    )
+}
+
+/// The page's background and its scrolled content in `area` (`under_status_bar()`), then a
+/// light shade of `bg` under the status bar, so that its icons read on a bright cover.
+fn hero_page<R>(ui: &mut Ui, panel: Rect, bg: Color32, add: impl FnOnce(&mut Ui) -> R) -> R {
+    let (area, clip) = under_status_bar(ui, panel);
+    crate::phone::painter_in(ui, clip).rect_filled(clip, CornerRadius::ZERO, bg);
+    let inner = ui
+        .scope_builder(egui::UiBuilder::new().max_rect(area).id_salt("phone-hero-page"), |ui| {
+            ui.set_clip_rect(clip);
+            add(ui)
+        })
+        .inner;
+    if area.top() < panel.top() {
+        let shade = Rect::from_min_max(clip.min, pos2(clip.right(), panel.top() + 8.0));
+        crate::phoneplayer::gradient(&crate::phone::painter_in(ui, clip), shade, &[(0.0, bg.gamma_multiply(0.45)), (1.0, bg.gamma_multiply(0.0))]);
+    }
+    inner
+}
+
 /// A round button over the cover: a dark ring of glass with a white icon.
 fn over_button(ui: &mut Ui, at: Rect, icon: Icon, id: &str, tip: &str) -> egui::Response {
     let resp = ui.interact(at, ui.id().with(("phone-hero", id)), Sense::click());
@@ -225,7 +261,6 @@ impl Player {
         let key = a.key.clone();
         let panel = ui.max_rect();
         let bg = tint(self, &key, pal);
-        ui.painter().rect_filled(ui.clip_rect(), CornerRadius::ZERO, bg);
         let picture = self.covers.get_large(&key, &self.lib.album_paths[idx]);
         let paths: Vec<String> = a.tracks.iter().map(|t| t.path.clone()).collect();
         let names = {
@@ -235,7 +270,7 @@ impl Player {
         let genre = if a.genre.trim().is_empty() { String::new() } else { tr_name(&a.genre).to_string() };
         let small: Vec<String> = [genre, a.year.clone(), format_line(&a)].into_iter().filter(|s| !s.is_empty()).collect();
         let title = tr_name(&a.title).to_string();
-        egui::ScrollArea::vertical().id_salt(("phone-album", &key)).auto_shrink([false, false]).show(ui, |ui| {
+        hero_page(ui, panel, bg, |ui| egui::ScrollArea::vertical().id_salt(("phone-album", &key)).auto_shrink([false, false]).show(ui, |ui| {
             ui.spacing_mut().item_spacing.y = 6.0;
             let line = Some((tr_name(&a.artist).to_string(), names.clone()));
             let (tapped, add) = self.hero_top(ui, pal, picture.as_ref(), bg, &title, line, &small.join(" · "));
@@ -257,7 +292,7 @@ impl Player {
                 ui.label(RichText::new(crate::pages::minutes(&refs)).color(pal.secondary));
                 ui.add_space(24.0);
             });
-        });
+        }));
         self.hero_buttons(ui, pal, panel, HeroMenu::Album(key));
     }
 
@@ -340,10 +375,9 @@ impl Player {
             }
             None => (pal.bg, None),
         };
-        ui.painter().rect_filled(ui.clip_rect(), CornerRadius::ZERO, bg);
         let counts = tr!("{a} · {b}", a = crate::player::plural(albums.len(), "album"), b = crate::player::plural(songs, "song"));
         let title = crate::player::group_label(kind, &name);
-        egui::ScrollArea::vertical().id_salt(("phone-artist", kind, &name)).auto_shrink([false, false]).show(ui, |ui| {
+        hero_page(ui, panel, bg, |ui| egui::ScrollArea::vertical().id_salt(("phone-artist", kind, &name)).auto_shrink([false, false]).show(ui, |ui| {
             ui.spacing_mut().item_spacing.y = 6.0;
             let (tapped, add) = self.hero_top(ui, pal, picture.as_ref(), bg, &title, None, &counts);
             if tapped.is_some() {
@@ -373,7 +407,7 @@ impl Player {
                 }
                 ui.add_space(24.0);
             });
-        });
+        }));
         self.hero_buttons(ui, pal, panel, HeroMenu::Group(kind, name));
     }
 
@@ -960,7 +994,7 @@ fn menu_row(ui: &mut Ui, pal: &Palette, icon: Icon, label: &str, enabled: bool, 
     menu_row_n(ui, pal, icon, label, enabled, (id, 0))
 }
 
-fn menu_row_n(ui: &mut Ui, pal: &Palette, icon: Icon, label: &str, enabled: bool, id: (&'static str, usize)) -> bool {
+pub(crate) fn menu_row_n(ui: &mut Ui, pal: &Palette, icon: Icon, label: &str, enabled: bool, id: (&'static str, usize)) -> bool {
     let (r, _) = ui.allocate_exact_size(vec2(ui.available_width(), MENU_ROW), Sense::hover());
     let resp = ui.interact(r, ui.id().with(id), if enabled { Sense::click() } else { Sense::hover() });
     if enabled && (resp.is_pointer_button_down_on() || resp.hovered()) {

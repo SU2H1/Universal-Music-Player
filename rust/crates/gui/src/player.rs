@@ -686,9 +686,6 @@ pub struct InfoWindow {
     /// 2.6 (1d): the shown part of each genre link of the Track section (for tests; a link
     /// scrolled out of the window's list has an empty rectangle)
     pub genre_links: Vec<(Rect, String)>,
-    /// issue #13 item 9: on a phone, the whole of Playback info (its card's gear) instead of
-    /// the card (`phoneinfo.rs`)
-    pub full: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -1165,6 +1162,8 @@ pub struct Player {
     pub connlib: crate::connlib::ConnLib,
     /// 2.17: what plays, told to the system's media controls (`mediacontrols.rs`)
     pub media: crate::mediacontrols::MediaControls,
+    /// APK 1.1: Android Auto's tree and messages (`androidauto.rs`)
+    pub auto: crate::androidauto::AutoState,
     /// 2.5: ReplayGain's measurements and job (`audioinfo.rs`)
     pub audio: crate::audioinfo::AudioState,
     /// 2.5: the DSP chain's components, FFmpeg's filters and the DSP Manager (`dspwin.rs`)
@@ -1468,6 +1467,7 @@ impl Player {
             remote: Default::default(),
             connlib: Default::default(),
             media: Default::default(),
+            auto: Default::default(),
             device_eq: Default::default(),
             dsp_score: Default::default(),
             audio: Default::default(),
@@ -3021,7 +3021,14 @@ impl Player {
         if self.edit_info.is_some() || paths.is_empty() {
             return false;
         }
-        self.edit_info = Some(crate::editinfo::EditInfo::new(&self.ctx, paths, heading, subheading, false));
+        let mut e = crate::editinfo::EditInfo::new(&self.ctx, paths, heading, subheading, false);
+        // APK 1.1: the phone's tag sheet shows the file and its format, and lists the genres
+        if crate::phone::is_phone(&self.ctx) {
+            let tracks: Vec<&Track> = e.paths.iter().filter_map(|p| self.lib.track(p)).collect();
+            e.facts = crate::editinfo::phonetags::facts(&tracks, &e.paths);
+            e.genres = self.lib.genres.iter().map(|g| g.name.clone()).filter(|g| !g.trim().is_empty()).collect();
+        }
+        self.edit_info = Some(e);
         true
     }
 
@@ -3625,7 +3632,7 @@ impl Player {
             .cloned()
             .or_else(|| self.scanner.store.as_ref().and_then(|s| s.lookup(&path, &skey, None)))
             .map(|r| (r.verdict, r.summary.clone()));
-        self.info = Some(InfoWindow { path, verdict, genre_links: vec![], full: false });
+        self.info = Some(InfoWindow { path, verdict, genre_links: vec![] });
         // issue #13 item 9: a phone's outputs come and go (Bluetooth, USB), so its menu of
         // output devices is listed again whenever the Playback info opens
         #[cfg(target_os = "android")]
@@ -3738,9 +3745,20 @@ impl Player {
         let lay = self.state.layout.clone();
         // 2.11 (issue #13 item 16): the full-screen player covers the window, in every layout
         self.full_screen_tick(&ctx);
-        if self.full_screen.is_some() {
+        // APK 1.1 (the user's report on 1.0: "No animations"): on a phone the full-screen player
+        // slides up over the page when it opens and down when it is left (`phoneanim.rs`)
+        let slide = if crate::phone::is_phone(&ctx) { self.player_slide(&ctx) } else { None };
+        if self.full_screen.is_some() && slide.is_none() {
             let bg = self.full_screen_background(&pal);
             egui::CentralPanel::default().frame(Frame::new().fill(bg)).show(ui, |ui| self.full_screen_ui(ui, &pal));
+        } else if let Some(hidden) = slide {
+            self.profiles.button = None;
+            self.rail.rect = None;
+            self.now_panel.rect = None;
+            self.layout_ui.sidebar_rect = None;
+            self.layout_ui.force_width = true;
+            self.phone_ui(ui, &pal);
+            self.player_over(&ctx, &pal, hidden);
         } else if crate::phone::is_phone(&ctx) {
             // issue #13 item 9: a phone held upright gets the phone layout in every theme (`phone.rs`)
             self.profiles.button = None;
@@ -4794,8 +4812,17 @@ impl Player {
             let keys = self.mb_win.is_none() && !tools_open && !searching;
             // 2.6 (1e): the player draws the Cover, File and Lyrics tabs and Song info's equalizer
             let (paths, heading, sub, album) = (w.paths.clone(), w.heading.clone(), w.subheading.clone(), w.album);
+            // APK 1.1: the phone's tag sheet rises over the song's cover (not while a window it
+            // opened is up, which would go under the backdrop when it is tapped)
+            let backdrop = crate::phone::is_phone(ctx) && w.editing_or_reading() && keys;
+            if backdrop {
+                self.tag_sheet_backdrop(ctx, pal, &paths);
+            }
             let outcome = w.show(ctx, pal, &cfg, keys, &mut |ui, tab| self.prop_tab(ui, pal, tab, &paths, &heading, &sub, album));
             // 2.3: Acquire Metadata… at the bottom left: the MusicBrainz window for the same songs
+            if backdrop {
+                ctx.move_to_top(crate::editinfo::phonetags::sheet_layer());
+            }
             let acquire = std::mem::take(&mut w.acquire).then(|| (w.paths.clone(), w.album, w.heading.clone(), w.subheading.clone()));
             let all_tags = std::mem::take(&mut w.all_tags);
             // 2.9 (item 11): the checkbox under the Genre field is the setting itself
@@ -4904,7 +4931,8 @@ impl Player {
                 self.esc_clears_page_search(); // 2.6 (1ac): the page's search box (pagesearch.rs)
             }
         }
-        self.phone_info = Default::default(); // (the card's places are this frame's, phoneinfo.rs)
+        // (the card's places are this frame's, phoneinfo.rs; when Copy was tapped is kept)
+        self.phone_info = crate::phoneinfo::CardHits { copied: self.phone_info.copied, ..Default::default() };
         if self.info.is_some() {
             crate::eqwin::info_window(self, ctx, pal);
         }
@@ -4936,7 +4964,7 @@ impl Player {
                 .default_pos(ctx.content_rect().center())
                 .phone_sheet(ctx)
                 .show(ctx, |ui| {
-                    ui.set_max_width(420.0);
+                    crate::phone::max_width(ui, 420.0);
                     ui.label(if d.prompt.is_empty() { tr!("Name") } else { d.prompt.as_str() });
                     // 2.6 (1n): Up and Down move through the list, not the field's cursor
                     let keys = crate::mergelist::take_keys(ui, &d);
@@ -5095,7 +5123,7 @@ impl Player {
                 .default_pos(ctx.content_rect().center())
                 .phone_sheet(ctx)
                 .show(ctx, |ui| {
-                    ui.set_max_width(380.0);
+                    crate::phone::max_width(ui, 380.0);
                     ui.label(text);
                     if let Some(on) = permanent.as_mut() {
                         ui.add_space(8.0);
@@ -5286,7 +5314,7 @@ pub fn read_comment(path: &str) -> String {
     for src in sources {
         if let Some(realhires::json::Value::Object(tags)) = src.get("tags") {
             for (k, v) in tags {
-                if casefold(k.trim()) == "comment" {
+                if realhires::tagedit::is_comment_key(k) {
                     if let Some(v) = v.as_str().map(str::trim).filter(|v| !v.is_empty()) {
                         return v.to_string();
                     }

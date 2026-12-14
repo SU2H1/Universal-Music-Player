@@ -18,6 +18,13 @@ use crate::probe::{self, Tags};
 use crate::settings::Settings;
 
 pub const FIELDS: [&str; 9] = ["title", "artist", "album", "album_artist", "genre", "date", "track", "disc", "composer"];
+/// APK 1.1 (the phone's tag sheet, the user's ask of 2026-12-13): the comment, which
+/// `check_changes()` and the writers take after FIELDS but which stays out of them, so the
+/// desktop's windows, conversions, MusicBrainz and the library go on as before.  It is not
+/// one of the tags `probe` normalises: `read_comment()` reads it.
+pub const COMMENT: &str = "comment";
+/// Every field `check_changes()` and the writers take: FIELDS, then the comment.
+pub const WRITABLE: [&str; 10] = ["title", "artist", "album", "album_artist", "genre", "date", "track", "disc", "composer", COMMENT];
 pub const MAX_VALUE: usize = 1000;
 pub const NATIVE: [&str; 5] = [".flac", ".mp3", ".ogg", ".oga", ".opus"];
 pub const STREAM_TAGS: [&str; 4] = [".ogg", ".oga", ".opus", ".spx"];
@@ -34,6 +41,7 @@ pub fn label(field: &str) -> &'static str {
         "date" => "Release date",
         "track" => "Track",
         "disc" => "Disc",
+        COMMENT => "Comment",
         _ => "Composer",
     }
 }
@@ -47,7 +55,7 @@ pub fn hint(field: &str) -> &'static str {
     }
 }
 
-/// The changes to write: (field, value) in any order; only FIELDS count.
+/// The changes to write: (field, value) in any order; only WRITABLE fields count.
 pub type Changes = Vec<(String, String)>;
 
 fn get<'a>(changes: &'a Changes, field: &str) -> Option<&'a str> {
@@ -105,10 +113,10 @@ fn starts_with_year(v: &str) -> bool {
     v.len() >= 4 && v.as_bytes()[..4].iter().all(u8::is_ascii_digit)
 }
 
-/// The changes, cleaned, in FIELDS order (Python `check_changes`).
+/// The changes, cleaned, in WRITABLE order (Python `check_changes`; the comment is APK 1.1's).
 pub fn check_changes(changes: &Changes) -> Result<Changes, TagError> {
     let mut out = vec![];
-    for f in FIELDS {
+    for f in WRITABLE {
         let Some(v) = get(changes, f) else { continue };
         let mut v = clean_value(v);
         if v.chars().count() > MAX_VALUE {
@@ -133,6 +141,20 @@ pub fn check_changes(changes: &Changes) -> Result<Changes, TagError> {
         out.push((f.to_string(), v));
     }
     Ok(out)
+}
+
+/// The comment a song holds ("" without one), as FFmpeg reads it (APK 1.1's tag sheet).
+pub fn read_comment(path: &str) -> String {
+    let tags = crate::tagformat::raw_tags(path).unwrap_or_default();
+    let exact = tags.iter().find(|(k, _)| k.trim().eq_ignore_ascii_case(COMMENT));
+    exact.or_else(|| tags.iter().find(|(k, _)| is_comment_key(k))).map(|(_, v)| v.clone()).unwrap_or_default()
+}
+
+/// Whether a tag name from FFmpeg is the song's comment: "comment", or "comment-eng", which
+/// newer FFmpeg makes of an MP3's comment (a COMM frame) in any language but "und".
+pub fn is_comment_key(key: &str) -> bool {
+    let k = key.trim().to_ascii_lowercase();
+    k == COMMENT || k.strip_prefix("comment-").is_some_and(|l| l.len() == 3 && l.bytes().all(|b| b.is_ascii_alphabetic()))
 }
 
 /// Each field's value when every song has the same one, None where they differ.
@@ -184,6 +206,8 @@ fn flac_keys(field: &str) -> (&'static str, &'static [&'static str]) {
         "date" => ("DATE", &["DATE", "YEAR"]),
         "track" => ("TRACKNUMBER", &["TRACKNUMBER", "TRACK"]),
         "disc" => ("DISCNUMBER", &["DISCNUMBER", "DISC"]),
+        // (FFmpeg writes and reads a comment as DESCRIPTION, so both are replaced)
+        COMMENT => ("COMMENT", &["COMMENT", "DESCRIPTION"]),
         _ => ("COMPOSER", &["COMPOSER"]),
     }
 }
@@ -206,7 +230,7 @@ fn put_comments(comments: Vec<Vec<u8>>, removes: &[&str], new: Vec<Vec<u8>>) -> 
 
 /// Vorbis comments with the (checked) changes (Python `edit_comments`).
 pub fn edit_comments(mut comments: Vec<Vec<u8>>, changes: &Changes) -> Vec<Vec<u8>> {
-    for f in FIELDS {
+    for f in WRITABLE {
         let Some(value) = get(changes, f) else { continue };
         let (key, removes) = flac_keys(f);
         if let Some((tkey, tremoves)) = flac_total(f) {
@@ -471,12 +495,70 @@ fn full_date(v: &str) -> Option<(&str, &str)> {
     ok.then(|| (&v[5..7], &v[8..10]))
 }
 
+/// A COMM frame (the comment, APK 1.1) with an empty description, in any language: the one
+/// players show as the comment.  Frames with a description (iTunNORM, iTunSMPB…) are other
+/// programs' data and stay.
+fn is_plain_comment(frame: &Frame) -> bool {
+    if &frame.0 != b"COMM" {
+        return false;
+    }
+    let b = &frame.2;
+    let desc = b.get(4..).unwrap_or(&[]);
+    match b.first() {
+        Some(1) => desc.starts_with(&[0, 0]) || desc.starts_with(&[0xFF, 0xFE, 0, 0]) || desc.starts_with(&[0xFE, 0xFF, 0, 0]),
+        Some(2) => desc.starts_with(&[0, 0]),
+        Some(_) => desc.first() == Some(&0),
+        None => false,
+    }
+}
+
+/// A TXXX frame described "comment": FFmpeg writes a song's comment to an MP3 that way and
+/// reads it back as the comment, so writing the comment replaces it with the COMM frame.
+fn is_comment_txxx(frame: &Frame) -> bool {
+    if &frame.0 != b"TXXX" {
+        return false;
+    }
+    let Some((&enc, rest)) = frame.2.split_first() else { return false };
+    let desc = match enc {
+        1 | 2 => {
+            let (big, body) = match rest {
+                [0xFE, 0xFF, body @ ..] => (true, body),
+                [0xFF, 0xFE, body @ ..] => (false, body),
+                body => (enc == 2, body),
+            };
+            let units: Vec<u16> = body
+                .chunks_exact(2)
+                .map(|c| if big { u16::from_be_bytes([c[0], c[1]]) } else { u16::from_le_bytes([c[0], c[1]]) })
+                .take_while(|u| *u != 0)
+                .collect();
+            String::from_utf16_lossy(&units)
+        }
+        _ => String::from_utf8_lossy(rest.split(|b| *b == 0).next().unwrap_or(&[])).into_owned(),
+    };
+    desc.eq_ignore_ascii_case("comment")
+}
+
+/// The comment's COMM frame: no description, the language "eng", as `embed`'s lyrics frames.
+fn comment_frame(text: &str, major: u8) -> Frame {
+    let (e, raw, term) = embed::enc(text, major);
+    let (_, desc, _) = embed::enc("", major);
+    let mut body = vec![e];
+    body.extend_from_slice(b"eng");
+    body.extend_from_slice(&desc);
+    body.extend_from_slice(term);
+    body.extend_from_slice(&raw);
+    (*b"COMM", [0, 0], body)
+}
+
 /// The MP3 file with the (checked) changes in its ID3v2 tag (Python `mp3_with_tags`).
 pub fn mp3_with_tags(data: &[u8], changes: &Changes) -> Result<Vec<u8>, TagError> {
     let edit = |major: u8, mut frames: Vec<Frame>| {
-        for f in FIELDS {
+        for f in WRITABLE {
             let Some(value) = get(changes, f) else { continue };
-            if f == "date" {
+            if f == COMMENT {
+                let new = if value.is_empty() { vec![] } else { vec![comment_frame(value, major)] };
+                frames = put(frames, |f| is_plain_comment(f) || is_comment_txxx(f), new);
+            } else if f == "date" {
                 let mut new = vec![];
                 if major == 4 {
                     if !value.is_empty() {
@@ -517,7 +599,7 @@ pub fn ffmpeg_args(src: &str, dst: &str, changes: &Changes) -> Vec<String> {
     .iter()
     .map(|s| s.to_string())
     .collect();
-    for f in FIELDS {
+    for f in WRITABLE {
         if let Some(v) = get(changes, f) {
             args.push(spec.into());
             args.push(format!("{f}={v}"));
@@ -1595,5 +1677,36 @@ mod music_video_tests {
         assert_eq!(music_video_query(" The  Band\n", "", "  Long\tSong "), "The Band Long Song music video");
         assert_eq!(music_video_query("A; B ;;C", "", "Duet"), "A, B, C Duet music video");
         assert_eq!(music_video_url("Earth, Wind & Fire", "", "September").unwrap(), format!("{YT}Earth%2C+Wind+%26+Fire+September+music+video"));
+    }
+}
+
+#[cfg(test)]
+mod comment_tests {
+    use super::*;
+
+    /// APK 1.1: only the plain comment is replaced; COMM frames other programs keep their
+    /// data in (iTunNORM, iTunSMPB…) stay.
+    #[test]
+    fn only_the_plain_comment_frame_is_the_comment() {
+        for major in [3u8, 4] {
+            let plain = comment_frame("Remastered", major);
+            assert!(is_plain_comment(&plain), "ID3v2.{major}");
+            assert_eq!(&plain.2[1..4], b"eng");
+            let (e, desc, term) = embed::enc("iTunNORM", major);
+            let mut body = vec![e];
+            body.extend_from_slice(b"eng");
+            body.extend_from_slice(&desc);
+            body.extend_from_slice(term);
+            body.extend_from_slice(&embed::enc(" 0000", major).1);
+            assert!(!is_plain_comment(&(*b"COMM", [0, 0], body)), "ID3v2.{major}");
+        }
+        assert!(is_plain_comment(&(*b"COMM", [0, 0], b"\x00XXX\x00text".to_vec())));
+        assert!(is_plain_comment(&(*b"COMM", [0, 0], b"\x01eng\x00\x00\xff\xfet\x00".to_vec())));
+        assert!(!is_plain_comment(&(*b"TCOM", [0, 0], b"\x00\x00".to_vec())));
+        let checked = check_changes(&vec![(COMMENT.to_string(), "  A   new\nline ".to_string())]).unwrap();
+        assert_eq!(checked, vec![(COMMENT.to_string(), "A new line".to_string())]);
+        assert_eq!(label(COMMENT), "Comment");
+        assert!(is_comment_key("comment") && is_comment_key("COMMENT") && is_comment_key("comment-eng") && is_comment_key(" Comment-jpn "));
+        assert!(!is_comment_key("comment-x") && !is_comment_key("comments") && !is_comment_key("iTunNORM") && !is_comment_key("comment-e1g"));
     }
 }

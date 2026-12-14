@@ -74,3 +74,46 @@ fn flac_and_m4a_keep_their_audio_and_saved_results() {
     }
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// APK 1.1 (the phone's tag sheet): the comment is written next to the other fields, read
+/// back as FFmpeg reads it, and emptied again; the other fields stay.
+#[test]
+fn the_comment_is_written_read_and_emptied() {
+    if !have_ffmpeg() {
+        eprintln!("ffmpeg not installed; skipped");
+        return;
+    }
+    let dir = std::env::temp_dir().join(format!("realhires-tagedit-comment-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let encoders = ffmpeg().args(["-hide_banner", "-encoders"]).output().map(|o| o.stdout).unwrap_or_default();
+    let encoders = String::from_utf8_lossy(&encoders).to_string();
+    let mut formats = vec![("a.flac", "flac"), ("b.m4a", "aac")];
+    for (name, codec) in [("c.mp3", "libmp3lame"), ("d.ogg", "libvorbis"), ("e.opus", "libopus")] {
+        if encoders.contains(codec) {
+            formats.push((name, codec));
+        }
+    }
+    for (name, codec) in formats {
+        let song = dir.join(name).to_string_lossy().into_owned();
+        let ok = ffmpeg()
+            .args(["-v", "error", "-y", "-f", "lavfi", "-i", "sine=frequency=440:duration=1", "-ac", "2"])
+            .args(["-metadata", "title=Old", "-metadata", "comment=First words"])
+            .args(["-c:a", codec, &song])
+            .status()
+            .unwrap()
+            .success();
+        assert!(ok, "{name}");
+        assert_eq!(tagedit::read_comment(&song), "First words", "{name}");
+        let changes = vec![("comment".to_string(), "Remastered in 2022 日本".to_string()), ("title".to_string(), "New".to_string())];
+        tagedit::write_tags(&song, &tagedit::check_changes(&changes).unwrap()).unwrap();
+        assert_eq!(tagedit::read_comment(&song), "Remastered in 2022 日本", "{name}");
+        let tags = probe::probe(&song).unwrap().tags;
+        assert_eq!(probe::tag(&tags, "title"), Some("New"), "{name}");
+        tagedit::write_tags(&song, &vec![("comment".to_string(), String::new())]).unwrap();
+        assert_eq!(tagedit::read_comment(&song), "", "{name}: emptied");
+        let tags = probe::probe(&song).unwrap().tags;
+        assert_eq!(probe::tag(&tags, "title"), Some("New"), "{name}");
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}

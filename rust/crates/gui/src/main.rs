@@ -14,16 +14,21 @@ pub const APP_VERSION: &str = env!("CARGO_PKG_VERSION");
 #[cfg(target_os = "android")]
 mod android; // issue #13 item 9: the Android version's start
 mod androidaudio; // issue #13 item 9: the phone's output devices and the one music plays on
+mod androidauto; // APK 1.1: Android Auto (the library for a car's screen)
+mod androidbitperfect; // APK 1.1: bit-perfect playback on a USB DAC (Android 14 and later)
 mod androidime; // issue #13 item 9: the keyboard types into the app (Japanese too)
 mod androidmedia; // issue #13 item 9: the phone's media controls and playing in the background
 mod androidpaths;
 #[cfg(target_os = "android")]
 mod androidstorage;
+mod androidupdate; // APK 1.1: updates inside the phone app (Android's package installer)
 mod addonbrowser;
 mod addonwin;
 #[cfg(test)]
 mod addons27;
 mod app;
+#[cfg(test)]
+mod auto38;
 mod audio;
 mod audioinfo;
 mod burnwin;
@@ -182,6 +187,10 @@ mod phoneeq;
 mod phoneinfo;
 mod phoneplayer;
 mod phonehome; // issue #13 item 9: a phone's Home and profile picture
+mod phonemain; // APK 1.1: the Mainstream layout's own phone pages
+mod phonemainplayer; // APK 1.1: the Mainstream layout's player on a phone
+mod phoneanim; // APK 1.1: a phone's animations (pages sliding, the player sliding up and down)
+mod phonetabs; // APK 1.1: choosing the tabs at a phone's foot
 #[cfg(test)]
 mod phonelayout9;
 #[cfg(test)]
@@ -247,6 +256,12 @@ impl eframe::App for GuiApp {
         if let Some(p) = self.0.as_mut() {
             p.ui(ui);
         }
+        // a tick for a tap and a buzz for a hold, as Android's own buttons give them
+        #[cfg(target_os = "android")]
+        android::haptics(ui.ctx());
+        // what was copied goes on Android's clipboard (egui-winit has none there)
+        #[cfg(target_os = "android")]
+        android::clipboard(ui.ctx());
     }
 
     /// issue #13 item 9: on Android, the parts of the window under the status bar, the camera

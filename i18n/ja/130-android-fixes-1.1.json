@@ -1,0 +1,9 @@
+{
+  "strings": {
+    "Playback settings": "再生の設定",
+    "Share Log…": "ログを共有…",
+    "Nothing has been written to the log yet.": "ログにはまだ何も書き込まれていません。",
+    "{shown} of the last {total} entries are shown. The log is kept for {days} days.": "最近の {total} 件のうち {shown} 件を表示しています。ログは {days} 日間保存されます。",
+    "The log could not be shared: {error}": "ログを共有できませんでした：{error}"
+  }
+}
