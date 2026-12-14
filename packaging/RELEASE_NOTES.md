@@ -4,6 +4,8 @@
 
 **Shown at the bottom of the sidebar.** While it runs, the bottom of the sidebar says "Getting artist photos and album information: 12 of 340" with a thin progress bar. Its **×** stops it until the next library update, and so does turning off **Settings → Library → Artist and album information from the internet**. Without the internet it stops by itself after a few failed lookups and tries again after the next update.
 
+**No package for Intel Macs any more.** Apple no longer makes Intel Macs, so from this version on the app is built for Macs with Apple silicon (M1 and later) only. The packages of earlier versions stay on their release pages.
+
 ## Download
 
 Pick the package for your computer, unpack it and run it. FFmpeg is bundled, so nothing else has to be installed.
@@ -12,7 +14,6 @@ Pick the package for your computer, unpack it and run it. FFmpeg is bundled, so 
 | --- | --- | --- |
 | Windows 10/11, 64-bit | `UniversalMusicPlayer-<version>-windows-x64.zip` | `UniversalMusicPlayer\universal-music-player.exe` |
 | macOS 12+ on Apple Silicon (M1 and later) | `UniversalMusicPlayer-<version>-macos-arm64.dmg` | drag `UniversalMusicPlayer` to Applications |
-| macOS 10.15+ on Intel | `UniversalMusicPlayer-<version>-macos-x86_64.dmg` | drag `UniversalMusicPlayer` to Applications |
 | Linux x86-64 | `UniversalMusicPlayer-<version>-linux-x64.tar.gz` | `UniversalMusicPlayer/universal-music-player` (optional: `UniversalMusicPlayer/install.sh` adds a menu entry) |
 | Linux ARM64 (e.g. Raspberry Pi 4/5 with 64-bit OS) | `UniversalMusicPlayer-<version>-linux-arm64.tar.gz` | `UniversalMusicPlayer/universal-music-player` (optional: `UniversalMusicPlayer/install.sh`) |
 
