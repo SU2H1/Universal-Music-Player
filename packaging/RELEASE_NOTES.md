@@ -1,10 +1,10 @@
 **Desktop version.** This release is the desktop app for Windows, macOS and Linux. The Android app is separate and is not part of this release.
 
-## What's new in 2.34.0
+## What's new in 2.34.1
 
-**The cover and the lyrics together in full screen.** In the full-screen player, the microphone button now keeps the cover and shows the synced lyrics beside it, with the line being sung level with the middle of the cover. The cover still turns over to the album's songs and still opens the Cover window when you click it, and when your layout puts Now Playing's cover on the right, the two sides swap.
+**Playback info's Equalizer row matches the Equalizer window.** The row now names the same preset as the window's Preset menu. Before, it called any equalizer with parametric bands "Custom" while the window named its preset, and one of your own presets read "Graphic: Custom".
 
-**Lyrics only is still there.** The button next to A− / A+ hides the cover so that the lyrics fill the middle, as before; press it again to bring the cover back. A window too narrow for both shows the lyrics alone.
+**Bit-perfect playback explained on 32-bit-only devices.** Some DACs take samples only in 32-bit words. The FiiO BTR7 is one of them. A 16-bit song still reaches them bit-perfectly as its own 16-bit samples with the extra bits set to zero, and the DAC's own display shows 32-bit. Playback info's Output line now says so, and the Device tile of the signal path shows the format the device gets. On Windows the app also asks the device for plain 16- and 24-bit formats, which some drivers accept only that way.
 
 ## Download
 
