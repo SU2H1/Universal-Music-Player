@@ -25,10 +25,13 @@ NDK=${ANDROID_NDK_HOME:?ANDROID_NDK_HOME is not set}
 TC="$NDK/toolchains/llvm/prebuilt/linux-x86_64"
 BT=$(ls -d "$SDK"/build-tools/* | sort -V | tail -1)
 PLATFORM=$(ls -d "$SDK"/platforms/android-* | sort -V | tail -1)
-VERSION=$(sed -n '/^\[workspace.package\]/,/^\[/s/^version = "\(.*\)"/\1/p' rust/Cargo.toml)
-# versionCode: 2.29.0 -> 2029000 (it must grow with every release)
+# the Android version's own version line (1.0.0 and on, rust/crates/android/Cargo.toml)
+VERSION=$(sed -n '/^\[package\]/,/^\[/s/^version = "\(.*\)"/\1/p' rust/crates/android/Cargo.toml)
+[ -n "$VERSION" ] || { echo "rust/crates/android/Cargo.toml has no version" >&2; exit 1; }
+# versionCode: 1.0.0 -> 10010000, 1.2.3 -> 10010203 (it must grow with every release, and stay
+# above the preview builds' 2.x codes such as 2033000, so 1.0 installs over a preview)
 IFS=. read -r MAJ MIN PAT <<< "$VERSION"
-CODE=$((MAJ * 1000000 + MIN * 1000 + PAT))
+CODE=$((10000000 + MAJ * 10000 + MIN * 100 + PAT))
 echo "Universal Music Player $VERSION ($CODE) for Android, build-tools $(basename "$BT"), $(basename "$PLATFORM"), NDK $(basename "$NDK")"
 
 # 1. the app

@@ -215,6 +215,10 @@ pub fn rows(
                 action = Some(UpNextAction::Remove(i));
                 ui.close();
             }
+            // (not on a phone, the user's word of 2026-12-14: "remove music video related stuff")
+            if crate::phone::is_phone(ui.ctx()) {
+                return;
+            }
             let can = titled.get(i).copied().unwrap_or(false);
             let watch = ui.add_enabled(can, egui::Button::new(tr!("Watch Music Video")));
             if watch.on_disabled_hover_text(crate::musicvideo::no_title()).clicked() {

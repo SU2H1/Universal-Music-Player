@@ -6,6 +6,11 @@
 // icon, the display modes) and what only it uses are not built into anything there
 #![cfg_attr(target_os = "android", allow(dead_code))]
 
+/// The version this app shows (About, Settings → Updates): the desktop's (`realhires::VERSION`)
+/// on a computer, and on Android the phone app's own version line (APK 1.0 and on,
+/// `rust/crates/android/Cargo.toml`), since the APK is built as that crate.
+pub const APP_VERSION: &str = env!("CARGO_PKG_VERSION");
+
 #[cfg(target_os = "android")]
 mod android; // issue #13 item 9: the Android version's start
 mod androidaudio; // issue #13 item 9: the phone's output devices and the one music plays on
@@ -172,6 +177,8 @@ mod ripwin;
 mod layouts228; // 2.28: profile pictures, stats, the profile button, Mainstream's Now Playing view (tests)
 mod phone; // issue #13 item 9: the phone layout
 mod phonealbum;
+mod phoneeq;
+mod phoneinfo;
 mod phoneplayer;
 mod phonehome; // issue #13 item 9: a phone's Home and profile picture
 #[cfg(test)]

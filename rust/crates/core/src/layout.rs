@@ -201,6 +201,13 @@ pub const PHONE_TABS_DEFAULT: [&str; 4] = ["home", "songmap", "eq", "search"];
 /// The most tabs a phone's foot has.
 pub const PHONE_TABS_MOST: usize = 5;
 
+/// How a phone's full-screen player shows the cover (the user's asks of 2026-12-14): "across"
+/// fills the top of the screen from edge to edge and fades into the cover's colour (the
+/// default, "I want the jacket to be seamless"), "square" is the square jacket of before ("Have
+/// whatever you have right now as a option").  Written to the layout only when "square".
+pub const PHONE_COVERS: [&str; 2] = ["across", "square"];
+pub const PHONE_COVER_LABELS: [(&str, &str); 2] = [("across", "Across the screen"), ("square", "Square")];
+
 /// The phone's tabs of `value`: known keys, each once, at most `PHONE_TABS_MOST`; none gives the
 /// default.
 pub fn clean_phone_tabs(value: Option<&Value>) -> Vec<String> {
@@ -313,6 +320,8 @@ pub struct Layout {
     pub style: String,
     /// issue #13 item 9: a phone's tabs at the foot, left to right (`PHONE_TABS`)
     pub phone_tabs: Vec<String>,
+    /// issue #13 item 9: one of `PHONE_COVERS`
+    pub phone_cover: String,
 }
 
 impl Default for Layout {
@@ -330,6 +339,7 @@ impl Default for Layout {
             start: START_LIBRARY.into(),
             style: STYLES[0].into(),
             phone_tabs: PHONE_TABS_DEFAULT.iter().map(|k| k.to_string()).collect(),
+            phone_cover: PHONE_COVERS[0].into(),
         }
     }
 }
@@ -463,6 +473,7 @@ impl Layout {
             start: clean_start(d("start")),
             style: choice(d("style"), &STYLES),
             phone_tabs: clean_phone_tabs(d("phone_tabs")),
+            phone_cover: choice(d("phone_cover"), &PHONE_COVERS),
         }
     }
 
@@ -480,6 +491,7 @@ impl Layout {
             .put("start", self.start.as_str())
             .put_if("style", self.style != STYLES[0], || Value::Str(self.style.clone()))
             .put_if("phone_tabs", self.phone_tabs.iter().map(String::as_str).ne(PHONE_TABS_DEFAULT), || strings(&self.phone_tabs))
+            .put_if("phone_cover", self.phone_cover != PHONE_COVERS[0], || Value::Str(self.phone_cover.clone()))
             .build()
     }
 
@@ -490,6 +502,11 @@ impl Layout {
 
     pub fn is_default(&self) -> bool {
         self.cleaned() == Layout::default()
+    }
+
+    /// A phone's full-screen player shows the square jacket instead of the cover across the screen.
+    pub fn square_cover(&self) -> bool {
+        self.phone_cover == "square"
     }
 
     pub fn sidebar_right(&self) -> bool {
@@ -635,10 +652,14 @@ pub fn set_shown(layout: &Layout, part: Part, key: &str, shown: bool) -> Layout 
 
 /// One of the choices: sidebar_side, sidebar_width, bar, cover, rows or start (None for another name).
 pub fn set_value(layout: &Layout, name: &str, value: &Value) -> Option<Layout> {
-    if !["sidebar_side", "sidebar_width", "bar", "cover", "rows", "start"].contains(&name) {
+    if !["sidebar_side", "sidebar_width", "bar", "cover", "rows", "start", "phone_cover"].contains(&name) {
         return None;
     }
     let Value::Object(mut items) = layout.to_json() else { unreachable!() };
+    if !items.iter().any(|(k, _)| k == name) {
+        // (a value written only when it is not the default)
+        items.push((name.to_string(), value.clone()));
+    }
     for (k, v) in items.iter_mut() {
         if k == name {
             *v = value.clone();
@@ -760,6 +781,16 @@ mod tests {
         assert_eq!(mine.phone_tabs, ["library", "eq", "home", "search", "more"], "known, once, five at most");
         assert_eq!(Layout::from_json(&mine.to_json()).phone_tabs, mine.phone_tabs);
         assert!(!mine.is_default());
+        // the full-screen cover: across the screen unless the square one was chosen
+        assert_eq!(l.phone_cover, "across");
+        assert!(!l.square_cover() && l.to_json().get("phone_cover").is_none());
+        let square = set_value(&l, "phone_cover", &Value::Str("square".into())).unwrap();
+        assert!(square.square_cover() && square.to_json().get("phone_cover").is_some());
+        assert!(Layout::from_json(&square.to_json()).square_cover());
+        let back = set_value(&square, "phone_cover", &Value::Str("across".into())).unwrap();
+        assert!(!back.square_cover() && back.to_json().get("phone_cover").is_none());
+        let odd = crate::json::parse(r#"{"phone_cover": "round"}"#).unwrap();
+        assert_eq!(Layout::from_json(&odd).phone_cover, "across", "an unknown value: the default");
         let none = crate::json::parse(r#"{"phone_tabs": []}"#).unwrap();
         assert_eq!(Layout::from_json(&none).phone_tabs, PHONE_TABS_DEFAULT, "no tab at all: the default");
     }

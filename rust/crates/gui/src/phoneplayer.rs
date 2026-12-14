@@ -1,11 +1,17 @@
 //! Issue #13 item 9, the phone's full-screen player (the user's asks of 2026-12-13, with another
-//! app's player as a layout idea only): under the song a row of + (add the song to a playlist or
-//! a mood; a check mark once it is in a playlist), the sleep timer, Shuffle and Repeat, where a
-//! tap moves Shuffle or Repeat to its next mode (said for a moment in the row) and holding one
-//! opens its menu of modes; at the foot Play On at the left, the song's quality in the middle
-//! ("24 BIT 48 KHZ 1541 KBPS FLAC"; a tap switches to the short word, "Hi-Res Lossless", and
-//! back, kept in `PlayerState::quality_short`; holding it opens Playback info, with the signal
-//! path) and the queue at the right.  `fullscreen.rs` lays the player out and calls these.
+//! app's player as a layout idea only; corrected 2026-12-14): under the song one row of + (add the
+//! song to a playlist or a mood; a check mark once it is in a playlist), the sleep timer, the
+//! song's quality in the middle ("24 BIT 48 KHZ 1541 KBPS FLAC"; a tap switches to the short word,
+//! "Hi-Res Lossless", and back, kept in `PlayerState::quality_short`; holding it opens Playback
+//! info, `phoneinfo.rs`), Shuffle and Repeat, where a tap moves Shuffle or Repeat to its next
+//! mode (said for a moment in the quality's place) and holding one opens its menu of modes; at
+//! the foot Play On at the left and the queue at the right.  `fullscreen.rs` lays the player out
+//! and calls these.
+//!
+//! The user's ask of 2026-12-14 ("I want the jacket to be seamless ... not a square image"):
+//! the player takes the colour of the cover (`jacketcolour::backdrop()`), and held upright its
+//! cover fills the top of the screen from edge to edge, under the status bar, fading into that
+//! colour above the song's title (`backdrop()`).
 
 use egui::{pos2, vec2, Color32, CornerRadius, Rect, Sense, Ui};
 use realhires::i18n;
@@ -26,6 +32,61 @@ pub const REPEAT_CYCLE: [&str; 4] = ["off", "album", "song", "stop"];
 
 /// How long a mode chosen by a tap is said in the row (seconds).
 const FLASH_S: f64 = 1.6;
+
+/// How tall the cover may be against the screen's width: a taller room crops its sides no
+/// more than this (a cover cut by a quarter of its width already loses its edges' text).
+pub const SEAMLESS_MAX: f32 = 1.3;
+
+/// Where the cover lies across the screen `screen` when its fade must end at `bottom`: as
+/// wide as the screen at least, as tall as the room down to `bottom` up to `SEAMLESS_MAX`
+/// times the width, centred (its sides cropped by the screen), from the screen's top.
+pub fn seamless_rect(screen: Rect, bottom: f32) -> Rect {
+    let w = screen.width();
+    let side = (bottom - screen.top()).clamp(w, w * SEAMLESS_MAX);
+    Rect::from_min_size(pos2(screen.center().x - side / 2.0, screen.top()), vec2(side, side))
+}
+
+/// A vertical gradient over `rect`: `stops` are (fraction of the height, colour), top first.
+fn gradient(p: &egui::Painter, rect: Rect, stops: &[(f32, Color32)]) {
+    let mut m = egui::Mesh::default();
+    for (f, c) in stops {
+        let y = rect.top() + rect.height() * f;
+        m.colored_vertex(pos2(rect.left(), y), *c);
+        m.colored_vertex(pos2(rect.right(), y), *c);
+    }
+    for i in 0..stops.len().saturating_sub(1) as u32 {
+        let a = 2 * i;
+        m.add_triangle(a, a + 1, a + 2);
+        m.add_triangle(a + 2, a + 1, a + 3);
+    }
+    p.add(m);
+}
+
+/// The full-screen player's background on a phone, over the whole screen (the status bar
+/// and the navigation bar included): the cover's colour, `top` fading to `bottom` below the
+/// cover, and with `cover` the cover itself across the top (`seamless_rect()`), its lower part
+/// fading into `top` so that no edge of it shows, and a light shade of `top` under the status
+/// bar, so that the button and the texts over it can be read.  Returns where the cover lies.
+pub fn backdrop(ui: &Ui, top: Color32, bottom: Color32, cover: Option<&egui::TextureHandle>, fade_end: f32) -> Option<Rect> {
+    let screen = ui.ctx().viewport_rect();
+    let p = ui.painter().clone().with_clip_rect(screen);
+    let rect = seamless_rect(screen, fade_end);
+    let from = cover.map_or(screen.top(), |_| rect.bottom().min(screen.bottom()));
+    p.rect_filled(Rect::from_min_max(screen.min, pos2(screen.right(), from)), 0.0, top);
+    gradient(&p, Rect::from_min_max(pos2(screen.left(), from), screen.max), &[(0.0, top), (1.0, bottom)]);
+    let tex = cover?;
+    let shape = egui::epaint::RectShape::filled(rect, CornerRadius::ZERO, Color32::WHITE)
+        .with_texture(tex.id(), Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)));
+    p.add(shape);
+    let clear = top.gamma_multiply(0.0);
+    // the cover stays clear for most of its height and melts into the tint over its last third
+    let fade = Rect::from_min_max(pos2(screen.left(), rect.top() + rect.height() * 0.62), pos2(screen.right(), rect.bottom()));
+    gradient(&p, fade, &[(0.0, clear), (0.4, top.gamma_multiply(0.35)), (0.75, top.gamma_multiply(0.85)), (1.0, top)]);
+    // (a light shade under the status bar and ⌄, so they read on a bright cover)
+    let shade = Rect::from_min_max(screen.min, pos2(screen.right(), ui.max_rect().top() + 72.0));
+    gradient(&p, shade, &[(0.0, top.gamma_multiply(0.45)), (1.0, clear)]);
+    Some(rect)
+}
 
 /// The shuffle mode after `mode`, for a tap on Shuffle (back to Off after the last).
 pub fn next_shuffle(mode: &str) -> &'static str {
@@ -81,7 +142,7 @@ fn held_menu(r: &egui::Response) -> egui::Popup<'static> {
 impl Player {
     /// The row under the song (`row`, one finger high): +, the sleep timer, then Shuffle and
     /// Repeat at the right.  `song` is the song playing and its title.
-    pub(crate) fn phone_fs_row(&mut self, ui: &mut Ui, pal: &Palette, row: Rect, song: Option<(&str, &str)>, hits: &mut Vec<(&'static str, Rect)>) {
+    pub(crate) fn phone_fs_row(&mut self, ui: &mut Ui, pal: &Palette, row: Rect, song: Option<(&str, &str)>, track: Option<&Track>, hits: &mut Vec<(&'static str, Rect)>) {
         let at = |x: f32| Rect::from_min_size(pos2(x, row.center().y - BUTTON / 2.0), vec2(BUTTON, BUTTON));
         let gap = 8.0;
         let add = at(row.left());
@@ -91,14 +152,13 @@ impl Player {
         // + : the playlists and moods; a check mark once the song is in a playlist
         let in_list = song.is_some_and(|(p, _)| self.state.playlists.iter().any(|l| l.songs.iter().any(|s| s == p)));
         let icon = if in_list { Icon::Check } else { Icon::Plus };
-        let tip = if in_list { tr!("In a playlist: add it to another, or to a mood") } else { tr!("Add to a Playlist…") };
+        let tip = if in_list { tr!("In a playlist: add it to another, or to a mood") } else { tr!("Add to Playlist or Mood…") };
         let r = icon_at(ui, add, icon, in_list, song.is_some(), tip, "fs-add");
         hits.push(("add", add));
-        if r.clicked() {
-            if let Some((path, title)) = song {
-                self.phone.card_sheet = Some(crate::phonealbum::CardSheet::AddTo(vec![path.to_string()], title.to_string()));
-                self.phone.sheet_more = false;
-            }
+        // the playlists and moods pop out of it (the user's word of 2026-12-14)
+        if let Some((path, _)) = song {
+            let one = vec![path.to_string()];
+            self.phone_add_popup(&r, pal, |_| one);
         }
         // the sleep timer (its menu opens on a tap, as everywhere)
         ui.scope_builder(egui::UiBuilder::new().max_rect(sleep).layout(egui::Layout::left_to_right(egui::Align::Center)).id_salt("fs-sleep"), |ui| {
@@ -133,24 +193,50 @@ impl Player {
             flash(ui, tr!("Repeat: {mode}", mode = i18n::tr(repeat_label(next))));
         }
         held_menu(&r).show(|ui| self.repeat_menu(ui));
-        // the mode a tap chose, between the buttons, fading away
+        // the song's quality between the buttons (the user's words of 2026-12-13: "queue, timer
+        // (in between playback or Audio quality) then shuffle repeat buttons"; 2026-12-14: "Why is
+        // audio quality pill not in-between the 4 buttons?"); a mode a tap chose is said in its
+        // place for a moment
+        let room = Rect::from_min_max(pos2(sleep.right() + 6.0, row.top()), pos2(shuffle.left() - 6.0, row.bottom()));
         let said: Option<(String, f64)> = ui.data(|d| d.get_temp(egui::Id::new("phone-fs-flash")));
-        if let Some((text, when)) = said {
+        let said = said.and_then(|(text, when)| {
             let age = ui.input(|i| i.time) - when;
-            if (0.0..FLASH_S).contains(&age) {
-                let fade = (((FLASH_S - age) / 0.4).min(1.0)) as f32;
-                let room = shuffle.left() - sleep.right() - 12.0;
-                let g = crate::pages::elided(ui, &text, look::text(13.0), pal.text, room);
-                let pos = pos2((sleep.right() + shuffle.left()) / 2.0 - g.size().x / 2.0, row.center().y - g.size().y / 2.0);
-                ui.painter().galley(pos, g, pal.text.gamma_multiply(fade));
-                ui.ctx().request_repaint();
+            (0.0..FLASH_S).contains(&age).then(|| (text, (((FLASH_S - age) / 0.4).min(1.0)) as f32))
+        });
+        if let Some((text, fade)) = &said {
+            let g = crate::pages::elided(ui, text, look::text(13.0), pal.text, room.width());
+            ui.painter().galley(room.center() - g.size() / 2.0, g, pal.text.gamma_multiply(*fade));
+            ui.ctx().request_repaint();
+        } else if let Some(t) = track {
+            let short = self.state.quality_short;
+            let text = if short { crate::player::quality_label(t) } else { quality_details(t) };
+            let colour = pal.quality_of(t);
+            // the whole quality in one line: a smaller letter before cutting it short
+            let inside = room.width() - 16.0;
+            let mut g = crate::pages::elided(ui, &text, look::title(11.0), colour, f32::INFINITY);
+            if g.size().x > inside {
+                g = crate::pages::elided(ui, &text, look::title(9.5), colour, inside);
+            }
+            let pill = Rect::from_center_size(room.center(), vec2((g.size().x + 16.0).min(room.width()), 28.0));
+            let r = ui.interact(pill, ui.scope_id().with("fs-quality"), Sense::click());
+            let fill = if r.is_pointer_button_down_on() || r.hovered() { pal.hover } else { Color32::from_black_alpha(60) };
+            ui.painter().rect_filled(pill, CornerRadius::same(14), fill);
+            ui.painter().galley(pill.center() - g.size() / 2.0, g, colour);
+            hits.push(("quality", pill));
+            let r = r.on_hover_text(tr!("Tap for the short or the full quality, hold for Playback info"));
+            if r.secondary_clicked() {
+                self.open_info();
+            } else if r.clicked() {
+                self.state.quality_short = !short;
+                self.save_state();
             }
         }
     }
 
-    /// The foot line (`foot`): Play On at the left, the song's quality in the middle, the queue
-    /// at the right.  True when the queue button was tapped.
-    pub(crate) fn phone_fs_foot(&mut self, ui: &mut Ui, pal: &Palette, foot: Rect, track: Option<&Track>, up_next_on: bool, hits: &mut Vec<(&'static str, Rect)>) -> bool {
+    /// The foot line (`foot`): Play On at the left, the queue at the right (the user's words of
+    /// 2026-12-13: "on left should be remote control or internet play thingy and right should be
+    /// queue").  True when the queue button was tapped.
+    pub(crate) fn phone_fs_foot(&mut self, ui: &mut Ui, pal: &Palette, foot: Rect, up_next_on: bool, hits: &mut Vec<(&'static str, Rect)>) -> bool {
         let side = 40.0;
         let cy = foot.center().y;
         let play_on = Rect::from_center_size(pos2(foot.left() + side / 2.0, cy), vec2(side, side));
@@ -161,26 +247,6 @@ impl Player {
         let queue = Rect::from_center_size(pos2(foot.right() - side / 2.0, cy), vec2(side, side));
         let tapped = icon_at(ui, queue, Icon::UpNext, up_next_on, true, tr!("Up Next"), "fs-queue").clicked();
         hits.push(("up_next", queue));
-        if let Some(t) = track {
-            let short = self.state.quality_short;
-            let text = if short { crate::player::quality_label(t) } else { quality_details(t) };
-            let colour = pal.quality_of(t);
-            let room = foot.width() - 2.0 * (side + 12.0) - 24.0;
-            let g = crate::pages::elided(ui, &text, look::title(11.5), colour, room);
-            let pill = Rect::from_center_size(pos2(foot.center().x, cy), vec2(g.size().x + 24.0, 28.0));
-            let r = ui.interact(pill, ui.scope_id().with("fs-quality"), Sense::click());
-            let fill = if r.is_pointer_button_down_on() || r.hovered() { pal.hover } else { Color32::from_black_alpha(60) };
-            ui.painter().rect_filled(pill, CornerRadius::same(14), fill);
-            ui.painter().galley(pos2(pill.center().x - g.size().x / 2.0, pill.center().y - g.size().y / 2.0), g, colour);
-            hits.push(("quality", pill));
-            let r = r.on_hover_text(tr!("Tap for the short or the full quality, hold for Playback info"));
-            if r.secondary_clicked() {
-                self.open_info();
-            } else if r.clicked() {
-                self.state.quality_short = !short;
-                self.save_state();
-            }
-        }
         tapped
     }
 }
@@ -188,6 +254,22 @@ impl Player {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_cover_fills_the_screen_from_edge_to_edge() {
+        let screen = Rect::from_min_size(pos2(0.0, 0.0), vec2(412.0, 915.0));
+        // a tall room: as tall as allowed, its sides cropped evenly
+        let r = seamless_rect(screen, 629.0);
+        assert_eq!(r.top(), 0.0);
+        assert!((r.width() - 412.0 * SEAMLESS_MAX).abs() < 0.01 && (r.width() - r.height()).abs() < 0.01, "{r:?}");
+        assert!((r.center().x - 206.0).abs() < 0.01 && r.left() < 0.0 && r.right() > 412.0, "{r:?}");
+        // a room just taller than the screen is wide: the cover reaches the room's foot
+        let r = seamless_rect(screen, 480.0);
+        assert!((r.height() - 480.0).abs() < 0.01, "{r:?}");
+        // a short room: never narrower than the screen
+        let r = seamless_rect(screen, 200.0);
+        assert!((r.width() - 412.0).abs() < 0.01 && r.left() == 0.0, "{r:?}");
+    }
 
     #[test]
     fn a_tap_goes_through_every_mode_and_back_to_off() {

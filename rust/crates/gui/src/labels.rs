@@ -71,6 +71,10 @@ impl Player {
     /// "album_artist", "genre", "year", "composer", "playlist", "tab") and `key` what it is
     /// kept under (a path, an album key, a name, a playlist id, a tab name).
     pub fn label_menu(&mut self, ui: &mut Ui, kind: &str, key: &str) {
+        // not on a phone (the user's word of 2026-12-14: "Remove colour label")
+        if crate::phone::is_phone(ui.ctx()) {
+            return;
+        }
         ui.menu_button(tr!("Colour Label"), |ui| {
             let current = self.state.label_of(kind, key).map(str::to_string);
             for (name, hex) in LABEL_COLORS {

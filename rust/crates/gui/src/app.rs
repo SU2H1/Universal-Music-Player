@@ -2197,7 +2197,7 @@ impl App {
                 .show(&ctx, |ui| {
                     ui.set_max_width(460.0);
                     ui.label(
-                        RichText::new(format!("{} {}", realhires::APP_NAME, realhires::VERSION))
+                        RichText::new(format!("{} {}", realhires::APP_NAME, crate::APP_VERSION))
                             .font(look::title(20.0))
                             .color(pal.text),
                     );

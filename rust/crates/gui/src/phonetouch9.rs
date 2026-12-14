@@ -201,6 +201,10 @@ fn touch_scrolls_the_phone_pages_9() {
     tap(&ctx, &mut p, more);
     let t = settle(&ctx, &mut p);
     assert!(text_rect(&t, "Delete 2 Songs…").is_some(), "the ⋮ of a chosen song opens the menu of the songs chosen");
+    assert!(egui::Popup::is_any_open(&ctx), "it pops out as a song's menu does");
+    for gone in ["Colour Label", "Tag Tools…", "Convert…", "Burn to CD…", "Check their quality", "Show in folder"] {
+        assert!(text_rect(&t, gone).is_none(), "no {gone} in a phone's menu of chosen songs");
+    }
     tap(&ctx, &mut p, more);
     settle(&ctx, &mut p);
     let row = p.phone.rows.iter().find(|(s, _, _)| *s == second).unwrap().1;
@@ -364,8 +368,9 @@ fn touch_scrolls_the_phone_pages_9() {
     assert!(p.info.is_none());
     hold(&ctx, &mut p, at);
     assert!(p.info.is_some() && p.state.quality_short, "holding the quality opens Playback info, and switches nothing");
-    p.info = None;
-    settle(&ctx, &mut p);
+    assert!(p.phone_info.card.is_some(), "Playback info is a card over the player");
+    back_gesture(&ctx, &mut p);
+    assert!(p.info.is_none() && p.full_screen.is_some(), "the back gesture closes the card, not the player");
     tap(&ctx, &mut p, at);
     assert!(!p.state.quality_short, "a tap shows the details again");
     // +: the playlists and moods for the song; a check mark once it is in a playlist
@@ -373,19 +378,20 @@ fn touch_scrolls_the_phone_pages_9() {
     let at = fsb(&p, "add");
     tap(&ctx, &mut p, at);
     let t = settle(&ctx, &mut p);
-    assert!(matches!(&p.phone.card_sheet, Some(crate::phonealbum::CardSheet::AddTo(paths, _)) if *paths == vec![playing.clone()]), "+ opens the song's card");
+    // they pop out of + (the user's word of 2026-12-14: "+ button option should pop out as well")
+    assert!(egui::Popup::is_any_open(&ctx), "+ pops out its menu");
     assert!(text_rect(&t, "New Playlist…").is_some() && text_rect(&t, "Happy").is_some(), "playlists and moods: {t:?}");
     back_gesture(&ctx, &mut p);
-    assert!(p.phone.card_sheet.is_none() && p.full_screen.is_some(), "the back gesture closes the card first");
+    assert!(!egui::Popup::is_any_open(&ctx) && p.full_screen.is_some(), "the back gesture closes the menu first");
     p.state.create_playlist("Road", &[playing.clone()], 0.0);
     settle(&ctx, &mut p);
     let at = fsb(&p, "add");
     tap(&ctx, &mut p, at);
     let t = settle(&ctx, &mut p);
     assert!(text_rect(&t, "Road").is_some(), "the playlist is listed, ticked: {t:?}");
-    let shade = pos2(W / 2.0, 30.0);
-    tap(&ctx, &mut p, shade);
-    assert!(p.phone.card_sheet.is_none(), "a tap beside the card closes it");
+    let beside = pos2(W / 2.0, fsb(&p, "add").y - 30.0); // (between the song and the row)
+    tap(&ctx, &mut p, beside);
+    assert!(!egui::Popup::is_any_open(&ctx) && p.full_screen.is_some(), "a tap beside the menu closes it");
     // the queue at the foot takes the cover's place, and the back gesture brings the cover back
     let at = fsb(&p, "up_next");
     tap(&ctx, &mut p, at);
@@ -484,28 +490,32 @@ fn touch_scrolls_the_phone_pages_9() {
     let at = p.phone.hit("hero_more").unwrap().center();
     tap(&ctx, &mut p, at);
     let t = settle(&ctx, &mut p);
-    assert!(matches!(p.phone.card_sheet, Some(crate::phonealbum::CardSheet::Album(_))), "⋯ opens the album's card");
+    // its options pop out of ⋯ (the user's word of 2026-12-14: "How about .. buttons popping")
+    assert!(egui::Popup::is_any_open(&ctx), "⋯ pops out the album's options");
     for want in ["Album Properties…", "Acquire Metadata…", "Like", "Dislike", "Pin to Home", "More"] {
-        assert!(text_rect(&t, want).is_some(), "{want} on the album's card");
+        assert!(text_rect(&t, want).is_some(), "{want} in the album's menu");
+    }
+    // (the page's + adds to a playlist; no Pin to Top or colour label on a phone)
+    for gone in ["Add to Playlist or Mood…", "Pin to Top", "Colour Label"] {
+        assert!(text_rect(&t, gone).is_none(), "{gone} in the album's menu");
     }
     assert!(text_rect(&t, "Tag Tools…").is_none() && text_rect(&t, "Burn to CD…").is_none(), "no desktop tools on a phone");
     tap(&ctx, &mut p, text_rect(&t, "Like").unwrap().center());
     assert!(tracks.iter().all(|x| p.state.is_liked(x)), "Like likes every song of the album");
-    assert!(p.phone.card_sheet.is_none(), "a choice closes the card");
+    assert!(!egui::Popup::is_any_open(&ctx), "a choice closes the menu");
     let at = p.phone.hit("hero_more").unwrap().center();
     tap(&ctx, &mut p, at);
     let t = settle(&ctx, &mut p);
     assert!(text_rect(&t, "Unlike").is_some(), "the album is liked");
     tap(&ctx, &mut p, text_rect(&t, "More").unwrap().center());
     let t = settle(&ctx, &mut p);
-    assert!(text_rect(&t, "Get lyrics…").is_some() && p.phone.card_sheet.is_some(), "More shows the rest of the album's options");
-    let card = p.phone.hit("card_sheet").unwrap();
-    tap(&ctx, &mut p, pos2(W / 2.0, (card.top() - 12.0).max(2.0)));
-    assert!(p.phone.card_sheet.is_none(), "a tap beside the card closes it");
+    assert!(text_rect(&t, "Get lyrics…").is_some() && egui::Popup::is_any_open(&ctx), "More shows the rest of the album's options in place");
+    tap(&ctx, &mut p, pos2(30.0, 200.0)); // (the cover, beside the menu)
+    assert!(!egui::Popup::is_any_open(&ctx), "a tap beside the menu closes it");
     let at = p.phone.hit("hero_add").unwrap().center();
     tap(&ctx, &mut p, at);
     let t = settle(&ctx, &mut p);
-    assert!(matches!(p.phone.card_sheet, Some(crate::phonealbum::CardSheet::AddTo(..))), "+ opens the card of playlists and moods");
+    assert!(egui::Popup::is_any_open(&ctx), "+ pops out the playlists and moods");
     assert!(text_rect(&t, "Happy").is_some(), "the moods");
     tap(&ctx, &mut p, text_rect(&t, "New Playlist…").unwrap().center());
     assert!(p.name_dialog.is_some(), "New Playlist… asks for its name");
@@ -519,10 +529,9 @@ fn touch_scrolls_the_phone_pages_9() {
     let at = p.phone.hit("hero_more").unwrap().center();
     tap(&ctx, &mut p, at);
     let t = settle(&ctx, &mut p);
-    assert!(text_rect(&t, "Rename artist…").is_some() || text_rect(&t, "Rename album artist…").is_some(), "the artist's card");
-    let at = p.phone.hit("back").unwrap().center();
-    tap(&ctx, &mut p, at); // closes the card
-    assert!(p.phone.card_sheet.is_none());
+    assert!(text_rect(&t, "Rename artist…").is_some() || text_rect(&t, "Rename album artist…").is_some(), "the artist's menu");
+    back_gesture(&ctx, &mut p); // closes the menu, and stays
+    assert!(!egui::Popup::is_any_open(&ctx) && p.phone_hero());
     let at = p.phone.hit("back").unwrap().center();
     tap(&ctx, &mut p, at);
     assert_eq!(p.page, Page::Album(album.key.clone()), "Back goes back to the album");

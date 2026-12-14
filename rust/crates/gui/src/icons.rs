@@ -91,6 +91,9 @@ pub enum Icon {
     SidePanel,
     /// issue #13 item 9: three bars (a phone's ☰, which opens the side drawer)
     Menu,
+    /// issue #13 item 9: a padlock, shut (the equalizer is locked) or open
+    Lock,
+    Unlock,
 }
 
 fn heart_points(c: Pos2, s: f32) -> Vec<Pos2> {
@@ -615,6 +618,21 @@ pub fn paint(p: &Painter, rect: Rect, icon: Icon, color: Color32) {
                 let y = c.y + dy * s;
                 p.line_segment([pos2(c.x - 0.36 * s, y), pos2(c.x + 0.36 * s, y)], stroke);
             }
+        }
+        Icon::Lock | Icon::Unlock => {
+            // a padlock: its body, and the shackle over it (open: lifted, its right leg free)
+            let body = Rect::from_center_size(pos2(c.x, c.y + s * 0.13), vec2(s * 0.54, s * 0.38));
+            p.rect_filled(body, s * 0.06, color);
+            let r = s * 0.16;
+            let open = icon == Icon::Unlock;
+            let base = body.top() - s * 0.06 - if open { s * 0.1 } else { 0.0 };
+            let mut pts = vec![pos2(c.x - r, body.top())];
+            for i in 0..=16 {
+                let a = std::f32::consts::PI * i as f32 / 16.0;
+                pts.push(pos2(c.x - r * a.cos(), base - r * a.sin()));
+            }
+            pts.push(pos2(c.x + r, if open { base + s * 0.05 } else { body.top() }));
+            poly(p, &pts, Stroke::new(w * 1.2, color), false);
         }
         Icon::SidePanel => {
             // a window, its right third filled

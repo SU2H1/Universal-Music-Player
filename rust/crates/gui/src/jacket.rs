@@ -81,6 +81,10 @@ pub struct Jacket {
     rx: Receiver<Made>,
     /// a phone's finger held on the jacket this frame: it turns over once the jacket is painted
     held: bool,
+    /// set by a phone's full-screen player for one call: the cover is painted across the
+    /// screen behind the square (`phoneplayer::backdrop()`), so its face is not painted again
+    /// (the square still takes the pointer; its back and its turns are painted as anywhere)
+    pub seamless: bool,
     /// frames of turns painted (the tests count them)
     pub frames: usize,
     pub last_frame: Option<TurnFrame>,
@@ -114,6 +118,7 @@ impl Default for Jacket {
             tx,
             rx,
             held: false,
+            seamless: false,
             frames: 0,
             last_frame: None,
             shows: "cover",
@@ -332,7 +337,9 @@ impl Player {
             // a song without an album: the cover only
             self.jacket.turn = None;
             self.jacket.shows = "cover";
-            crate::player::cover(ui.painter(), rect, tex, title, RADIUS);
+            if !self.jacket.seamless {
+                crate::player::cover(ui.painter(), rect, tex, title, RADIUS);
+            }
             self.jacket.painted = Some(rect);
             let resp = ui.interact(rect, ui.scope_id().with("np-cover"), Sense::click());
             let path2 = path.to_string();
@@ -483,7 +490,9 @@ impl Player {
         } else {
             self.jacket.shows = "cover";
             self.jacket.painted = Some(rect);
-            crate::player::cover(ui.painter(), rect, tex, title, RADIUS);
+            if !self.jacket.seamless {
+                crate::player::cover(ui.painter(), rect, tex, title, RADIUS);
+            }
             let resp = ui.interact(rect, ui.scope_id().with("np-cover"), Sense::click());
             if resp.hovered() {
                 ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);

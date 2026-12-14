@@ -686,6 +686,9 @@ pub struct InfoWindow {
     /// 2.6 (1d): the shown part of each genre link of the Track section (for tests; a link
     /// scrolled out of the window's list has an empty rectangle)
     pub genre_links: Vec<(Rect, String)>,
+    /// issue #13 item 9: on a phone, the whole of Playback info (its card's gear) instead of
+    /// the card (`phoneinfo.rs`)
+    pub full: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -1205,6 +1208,8 @@ pub struct Player {
     pub now_panel: crate::nowpanel::NowPanel,
     /// issue #13 item 9: the phone layout (`phone.rs`)
     pub phone: crate::phone::Phone,
+    /// issue #13 item 9: where a phone's Playback info card was drawn (tests)
+    pub phone_info: crate::phoneinfo::CardHits,
     /// issue #13 item 9: Choose a Folder, the Android version's folder browser (`folderbrowse.rs`)
     pub folder_browser: Option<crate::folderbrowse::FolderBrowser>,
 }
@@ -1239,7 +1244,8 @@ pub fn engine_gain(state: &PlayerState, bit_perfect: bool) -> f32 {
 pub(crate) fn shuffle_setting_rows(ui: &mut Ui, keep: &mut Vec<String>, gap: &mut usize) {
     let note = tr!("While shuffling, the next songs share every ticked trait with the song the shuffle starts from, and a song played within the last N comes again only when no other is left.");
     ui.label(tr!("Shuffle: keep to the same")).on_hover_text(note);
-    ui.horizontal(|ui| {
+    // (wrapped, for a phone's width)
+    ui.horizontal_wrapped(|ui| {
         for k in realhires::playqueue::KEEP_OPTIONS {
             let mut on = keep.iter().any(|x| x == k);
             if ui.checkbox(&mut on, i18n::tr(realhires::playqueue::keep_label(k))).changed() {
@@ -1252,7 +1258,7 @@ pub(crate) fn shuffle_setting_rows(ui: &mut Ui, keep: &mut Vec<String>, gap: &mu
     });
     ui.end_row();
     ui.label(tr!("Shuffle: no repeats within")).on_hover_text(note);
-    ui.horizontal(|ui| {
+    ui.horizontal_wrapped(|ui| {
         for n in realhires::playqueue::GAP_CHOICES {
             let text = if n == 0 { tr!("Off").to_string() } else { plural(n, "song") };
             if ui.radio(*gap == n, text).clicked() {
@@ -1483,6 +1489,7 @@ impl Player {
             skinhead: Default::default(),
             now_panel: Default::default(),
             phone: Default::default(),
+            phone_info: Default::default(),
             folder_browser: None,
             seed: seed_now(),
             state,
@@ -3612,7 +3619,7 @@ impl Player {
             .cloned()
             .or_else(|| self.scanner.store.as_ref().and_then(|s| s.lookup(&path, &skey, None)))
             .map(|r| (r.verdict, r.summary.clone()));
-        self.info = Some(InfoWindow { path, verdict, genre_links: vec![] });
+        self.info = Some(InfoWindow { path, verdict, genre_links: vec![], full: false });
         // issue #13 item 9: a phone's outputs come and go (Bluetooth, USB), so its menu of
         // output devices is listed again whenever the Playback info opens
         #[cfg(target_os = "android")]
@@ -4891,6 +4898,7 @@ impl Player {
                 self.esc_clears_page_search(); // 2.6 (1ac): the page's search box (pagesearch.rs)
             }
         }
+        self.phone_info = Default::default(); // (the card's places are this frame's, phoneinfo.rs)
         if self.info.is_some() {
             crate::eqwin::info_window(self, ctx, pal);
         }

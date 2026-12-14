@@ -70,11 +70,10 @@ pub struct Phone {
     pub forgotten: Option<((u64, u64), Vec<String>)>,
     /// the first frame of the phone layout was drawn (the app then opened the first tab)
     pub started: bool,
-    /// a card floating over the page: an album's or an artist's options, or adding songs to a
-    /// playlist or a mood (`phonealbum.rs`)
-    pub card_sheet: Option<crate::phonealbum::CardSheet>,
-    /// the album's card shows the rest of its options (its More was tapped)
+    /// a pop-out menu shows the rest of its options (its More was tapped; `phonealbum.rs`)
     pub sheet_more: bool,
+    /// a song's pop-out menu shows its playlists and moods in place (`phone_song_popup()`)
+    pub sheet_add: bool,
     /// where a sideways swipe moves the finger's own control, not to the next tab (the Song Map,
     /// the equalizer's controls), as drawn last
     pub no_swipe: Vec<Rect>,
@@ -271,7 +270,12 @@ impl Player {
         // (a window open over the page takes the back gesture itself)
         let back_key = ui.ctx().input(|i| i.key_pressed(egui::Key::BrowserBack));
         if back_key && self.folder_browser.is_none() {
-            self.phone_back();
+            // an open pop-out menu first
+            if egui::Popup::is_any_open(ui.ctx()) {
+                egui::Popup::close_all(ui.ctx());
+            } else {
+                self.phone_back();
+            }
         }
         // the user's word of 2026-12-13 on the first phone layout, "There's so much clutter": the
         // tabs' own pages have no bar at the top, only the profile picture beside their title (a
@@ -335,7 +339,6 @@ impl Player {
             }
         });
         self.home_menu(ui.ctx(), pal);
-        self.phone_card_sheet(ui.ctx(), pal);
         if self.phone.drawer {
             self.phone_drawer(ui.ctx(), pal);
         } else {
@@ -414,8 +417,8 @@ impl Player {
 
     /// Back (the bar's button, Android's back gesture): closes More, else the page goes back.
     pub(crate) fn phone_back(&mut self) {
-        if self.phone.card_sheet.is_some() {
-            self.phone.card_sheet = None;
+        if self.info.is_some() {
+            self.info = None; // Playback info (its card, or all of it)
         } else if self.phone.drawer {
             self.phone.drawer = false;
         } else if self.phone_choosing() {
@@ -730,13 +733,11 @@ impl Player {
                 let p2 = path.clone();
                 // ⋮ on one of several chosen songs: their menu, as a right click does on a desktop
                 let several = self.chosen_in(list);
-                egui::Popup::menu(&more).show(|ui| {
-                    if several.len() > 1 && several.contains(&p2) {
-                        self.songs_menu(ui, &several, list);
-                    } else {
-                        self.song_menu_in(ui, &p2, list);
-                    }
-                });
+                if several.len() > 1 && several.contains(&p2) {
+                    self.phone_songs_popup(&more, pal, &several);
+                } else {
+                    self.phone_song_popup(&more, pal, &p2, list, false);
+                }
                 // holding a row chooses it (the user's report of 2026-12-11: choosing several
                 // songs by holding one); its menu is the ⋮
                 if resp.long_touched() {
@@ -841,13 +842,11 @@ impl Player {
                 self.phone.hits.push(("choose_more", more.rect));
                 let all = ui.add(egui::Button::new(tr!("All")).min_size(vec2(48.0, 36.0)));
                 self.phone.hits.push(("choose_all", all.rect));
-                egui::Popup::menu(&more).show(|ui| {
-                    if chosen.len() > 1 {
-                        self.songs_menu(ui, &chosen, list);
-                    } else if let Some(one) = chosen.first() {
-                        self.song_menu_in(ui, one, list);
-                    }
-                });
+                if chosen.len() > 1 {
+                    self.phone_songs_popup(&more, pal, &chosen);
+                } else if let Some(one) = chosen.first().cloned() {
+                    self.phone_song_popup(&more, pal, &one, list, false);
+                }
                 if all.clicked() {
                     self.choose_all_songs(list);
                 }

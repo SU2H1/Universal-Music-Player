@@ -46,7 +46,7 @@ pub struct DeviceEq {
 
 /// What the Equalizer window's rows show (taken before it is drawn).
 pub struct DeviceView {
-    device: Option<String>,
+    pub(crate) device: Option<String>,
     kind: Option<&'static str>,
     /// the choices of the device's and the kind's pairing ("" not paired)
     own: String,

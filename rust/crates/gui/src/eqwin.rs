@@ -72,7 +72,7 @@ pub(crate) fn channels_lower(n: i64) -> String {
 }
 
 /// A user's preset keeps its name; a built-in one ("Rock", "Custom") is shown translated.
-fn preset_shown(name: &str) -> &str {
+pub(crate) fn preset_shown(name: &str) -> &str {
     if name == eq::CUSTOM || PRESETS.iter().any(|(n, _)| *n == name) {
         i18n::tr(name)
     } else {
@@ -213,6 +213,11 @@ pub fn info_sections(
 
 pub fn info_window(p: &mut Player, ctx: &egui::Context, pal: &Palette) {
     let Some(info) = &p.info else { return };
+    // issue #13 item 9: a phone shows a card over the player first (its gear opens all of it)
+    if crate::phone::is_phone(ctx) && !info.full {
+        crate::phoneinfo::card(p, ctx, pal);
+        return;
+    }
     let path = info.path.clone();
     let t = p.lib.track(&path).cloned().unwrap_or_else(|| Track { path: path.clone(), ..Default::default() });
     let n_album = p.lib.album_of(&path).map(|a| a.tracks.len()).unwrap_or(0);
@@ -390,7 +395,7 @@ fn response_plot(ui: &mut egui::Ui, pal: &Palette, state: &eq::EqState) {
 /// content).  The Tk window wraps the row at 720 px too (`EqualizerWindow.PRESET_ROW_MAX`).
 pub const EQ_WIDTH: f32 = 720.0;
 
-enum EqAction {
+pub(crate) enum EqAction {
     SaveAs,
     Rename(String),
     Delete(String),
@@ -424,7 +429,46 @@ fn eq_ui(p: &mut Player, ctx: &egui::Context, pal: &Palette, page: Option<&mut U
     let device_view = p.device_view();
     let mut device_rects = vec![];
     let mut pairing: Option<(String, String)> = None;
+    // issue #13 item 9: the lock (both layouts), and on a phone its own Equalizer (`phoneeq.rs`)
+    let mut locked = p.state.eq_locked;
+    let phone = crate::phone::is_phone(ctx);
+    let output = p.engine.info();
+    let mut phone_hits: Vec<(&'static str, egui::Rect)> = vec![];
+    let mut no_swipe: Vec<egui::Rect> = vec![];
     let mut body = |ui: &mut Ui| {
+            if phone {
+                // the song's own equalizer and bit-perfect playback first, as in the window
+                if !own_note.is_empty() {
+                    ui.add(egui::Label::new(RichText::new(&own_note).color(pal.accent)).wrap());
+                    ui.add_space(4.0);
+                }
+                if bit_perfect {
+                    ui.add(egui::Label::new(RichText::new(i18n::tr(realhires::bitperfect::EQ_NOTE)).strong().color(pal.accent)).wrap());
+                    ui.add_space(4.0);
+                }
+                let mut view = crate::phoneeq::EqView {
+                    state: &mut state,
+                    tab: &mut tab,
+                    action: &mut action,
+                    locked: &mut locked,
+                    mine: &mine,
+                    presets: &presets,
+                    output: output.as_ref(),
+                    device: device_view.device.as_deref(),
+                    hits: &mut phone_hits,
+                    no_swipe: &mut no_swipe,
+                };
+                crate::phoneeq::phone_eq(ui, pal, &mut view);
+                for n in &notes {
+                    ui.label(RichText::new(tr_text(n)).small().color(pal.secondary));
+                }
+                ui.add_space(12.0);
+                ui.label(RichText::new(tr!("This device")).font(crate::look::title(16.0)).color(pal.text));
+                ui.add_space(4.0);
+                pairing = crate::deviceeq::device_rows(ui, pal, &device_view, &mut device_rects);
+                ui.add_space(16.0);
+                return ui.min_rect();
+            }
             // 2.6 (1e): the song playing has an equalizer of its own
             if !own_note.is_empty() {
                 ui.add(egui::Label::new(RichText::new(&own_note).color(pal.accent)).wrap());
@@ -435,27 +479,29 @@ fn eq_ui(p: &mut Player, ctx: &egui::Context, pal: &Palette, page: Option<&mut U
             ui.horizontal_wrapped(|ui| {
                 ui.label(tr!("Preset"));
                 let shown = if !mine.is_empty() { mine.clone() } else { preset_shown(&state.preset).to_string() };
-                egui::ComboBox::from_id_salt("eq-all-presets").selected_text(shown).width(170.0).height(440.0).show_ui(ui, |ui| {
-                    ui.label(RichText::new(tr!("Built-in")).small().color(pal.secondary));
-                    for (name, _) in PRESETS.iter() {
-                        if ui.selectable_label(mine.is_empty() && state.preset == *name, i18n::tr(name)).clicked() {
-                            state.apply_preset(name);
-                            state.graphic_enabled = true;
-                            state.enabled = true;
-                        }
-                    }
-                    if !presets.is_empty() {
-                        ui.separator();
-                        ui.label(RichText::new(tr!("My presets")).small().color(pal.secondary));
-                        for (name, st) in &presets {
-                            if ui.selectable_label(mine == *name, name).clicked() {
-                                // a preset keeps the equalizer on when it was on
-                                let on = state.enabled;
-                                state = st.clone();
-                                state.enabled = state.enabled || on;
+                ui.add_enabled_ui(!locked, |ui| {
+                    egui::ComboBox::from_id_salt("eq-all-presets").selected_text(shown).width(170.0).height(440.0).show_ui(ui, |ui| {
+                        ui.label(RichText::new(tr!("Built-in")).small().color(pal.secondary));
+                        for (name, _) in PRESETS.iter() {
+                            if ui.selectable_label(mine.is_empty() && state.preset == *name, i18n::tr(name)).clicked() {
+                                state.apply_preset(name);
+                                state.graphic_enabled = true;
+                                state.enabled = true;
                             }
                         }
-                    }
+                        if !presets.is_empty() {
+                            ui.separator();
+                            ui.label(RichText::new(tr!("My presets")).small().color(pal.secondary));
+                            for (name, st) in &presets {
+                                if ui.selectable_label(mine == *name, name).clicked() {
+                                    // a preset keeps the equalizer on when it was on
+                                    let on = state.enabled;
+                                    state = st.clone();
+                                    state.enabled = state.enabled || on;
+                                }
+                            }
+                        }
+                    });
                 });
                 if ui.button(tr!("Save as preset…")).clicked() {
                     action = Some(EqAction::SaveAs);
@@ -486,7 +532,7 @@ fn eq_ui(p: &mut Player, ctx: &egui::Context, pal: &Palette, page: Option<&mut U
                     });
                 }
                 if ui
-                    .button(tr!("Import…"))
+                    .add_enabled(!locked, egui::Button::new(tr!("Import…")))
                     .on_hover_text(tr!("Presets of this app (.json) and Equalizer APO or AutoEQ files (.txt)"))
                     .clicked()
                 {
@@ -516,9 +562,15 @@ fn eq_ui(p: &mut Player, ctx: &egui::Context, pal: &Palette, page: Option<&mut U
             ui.horizontal_wrapped(|ui| {
                 ui.checkbox(&mut state.enabled, RichText::new(tr!("Equalizer on")).strong());
                 ui.add_space(12.0);
-                ui.checkbox(&mut state.prevent_clipping, tr!("Prevent clipping")).on_hover_text(tr!(
-                    "Lowers the level by as much as the equalizer raises it at its highest point, so loud passages never clip."
-                ));
+                ui.add_enabled_ui(!locked, |ui| {
+                    ui.checkbox(&mut state.prevent_clipping, tr!("Prevent clipping")).on_hover_text(tr!(
+                        "Lowers the level by as much as the equalizer raises it at its highest point, so loud passages never clip."
+                    ));
+                });
+                ui.add_space(12.0);
+                // issue #13 item 9 (asked for the phone, here too): nothing that changes the sound moves while locked
+                ui.checkbox(&mut locked, tr!("Lock the equalizer"))
+                    .on_hover_text(tr!("While it is locked, the bands, the pre-amps, the presets and Reset cannot be changed; the equalizer can still be turned on or off."));
             });
             ui.add_space(6.0);
             response_plot(ui, pal, &state);
@@ -531,7 +583,7 @@ fn eq_ui(p: &mut Player, ctx: &egui::Context, pal: &Palette, page: Option<&mut U
                 }
             });
             ui.separator();
-            ui.add_enabled_ui(state.enabled, |ui| {
+            ui.add_enabled_ui(state.enabled && !locked, |ui| {
                 if tab == 0 {
                     graphic(ui, pal, &mut state);
                 } else {
@@ -566,6 +618,12 @@ fn eq_ui(p: &mut Player, ctx: &egui::Context, pal: &Palette, page: Option<&mut U
     };
     p.eq_rects = shown;
     p.eq_tab = tab;
+    if locked != p.state.eq_locked {
+        p.state.eq_locked = locked;
+        p.save_state();
+    }
+    p.phone.hits.extend(phone_hits);
+    p.phone.no_swipe.extend(no_swipe);
     p.device_eq.rects = device_rects;
     if let Some((key, choice)) = pairing {
         // the device in use takes its new pairing at once (what the window had is replaced)

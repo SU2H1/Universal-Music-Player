@@ -507,7 +507,7 @@ impl Player {
         ui.add_space(6.0);
         let mut combos = HashMap::new();
         egui::Grid::new("layout-settings").num_columns(2).spacing([16.0, 8.0]).show(ui, |ui| {
-            for row in 0..6 {
+            for row in 0..CHOICES {
                 self.choice_cell(ui, pal, row, &mut combos);
                 ui.end_row();
             }
@@ -538,8 +538,8 @@ impl Player {
         }
     }
 
-    /// One choice: its label and its menu (row 0..6: 2.11's style, sidebar, playback bar,
-    /// cover, rows, start page).
+    /// One choice: its label and its menu (row 0..CHOICES: 2.11's style, sidebar, playback bar,
+    /// cover, rows, start page, and a phone's full-screen cover).
     fn choice_cell(&mut self, ui: &mut Ui, pal: &Palette, row: usize, combos: &mut HashMap<&'static str, Rect>) {
         let lay = self.state.layout.clone();
         let (name, label, options): (&'static str, &str, Vec<(String, String)>) = match row {
@@ -548,6 +548,7 @@ impl Player {
             2 => ("bar", tr!("Playback bar"), pairs(&layout::BAR_LABELS)),
             3 => ("cover", tr!("Now Playing cover"), pairs(&layout::COVER_LABELS)),
             4 => ("rows", tr!("Song lists"), pairs(&layout::ROW_LABELS)),
+            6 => ("phone_cover", tr!("Full-screen cover on a phone"), pairs(&layout::PHONE_COVER_LABELS)),
             _ => {
                 let opts = layout::start_choices(&self.sidebar_available())
                     .into_iter()
@@ -569,6 +570,7 @@ impl Player {
             "bar" => lay.bar.clone(),
             "cover" => lay.cover.clone(),
             "rows" => lay.rows.clone(),
+            "phone_cover" => lay.phone_cover.clone(),
             _ => lay.start.clone(),
         };
         ui.label(RichText::new(label).color(pal.secondary));
@@ -593,6 +595,9 @@ impl Player {
         }
     }
 }
+
+/// The rows of choices in Settings → Appearance → Layout and in Customize Layout.
+const CHOICES: usize = 7;
 
 fn pairs(list: &[(&str, &str)]) -> Vec<(String, String)> {
     list.iter().map(|(v, s)| (v.to_string(), i18n::tr(s).to_string())).collect()
@@ -749,9 +754,9 @@ pub fn layout_window(p: &mut Player, ctx: &egui::Context, pal: &Palette) -> bool
             ui.set_width(width - 20.0);
             let mut combos = HashMap::new();
             egui::Grid::new("layout-window-choices").num_columns(4).spacing([12.0, 8.0]).show(ui, |ui| {
-                for row in 0..6 {
+                for row in 0..CHOICES {
                     p.choice_cell(ui, pal, row, &mut combos);
-                    if row % 2 == 1 || row == 4 {
+                    if row % 2 == 1 || row >= 4 {
                         ui.end_row();
                     }
                 }

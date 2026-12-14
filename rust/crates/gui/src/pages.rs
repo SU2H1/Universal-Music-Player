@@ -1079,8 +1079,12 @@ impl Player {
     }
 
     /// The right-click menu of a song that stands in the list `rows` (2.5: Tag Tools… can
-    /// work on the whole list).
+    /// work on the whole list).  On a phone it leaves out the computer's tools (the user's choice
+    /// of 2026-12-13: Check its quality, Convert, Burn to CD and the add-ons' commands; Tag Tools
+    /// is not in it), and the rarer entries are under More (ReplayGain Scan stays, as the user
+    /// asked); a phone's ⋯ of one song is `phone_song_popup()` instead.
     pub fn song_menu_in(&mut self, ui: &mut Ui, path: &str, rows: &[String]) {
+        let phone = crate::phone::is_phone(ui.ctx());
         if ui.button(tr!("Play Next")).clicked() {
             self.queue_songs(&[path.to_string()], true);
             ui.close();
@@ -1127,12 +1131,15 @@ impl Player {
         let elsewhere = self.connlib.is_connected();
         if !elsewhere {
             self.pin_entry(ui, "song", path); // 2.10
-            if crate::phone::is_phone(ui.ctx()) {
+            if phone {
                 self.home_pin_entry(ui, path); // issue #13 item 9: a phone's Home grid
+            } else {
+                self.label_menu(ui, "song", path); // 2.3 (none on a phone)
             }
-            self.label_menu(ui, "song", path); // 2.3
             self.mood_menu(ui, &[path.to_string()]); // 2.6 (1am): Add to Mood, Remove from this mood
-            self.addon_menu(ui, &[path.to_string()]); // 2.7 (item 6): the add-ons' commands
+            if !phone {
+                self.addon_menu(ui, &[path.to_string()]); // 2.7 (item 6): the add-ons' commands
+            }
         }
         if let Some(id) = self.table_playlist.clone() {
             ui.separator();
@@ -1153,8 +1160,8 @@ impl Player {
             }
             ui.separator();
         }
-        if let Some(a) = self.lib.album_of(path) {
-            let key = a.key.clone();
+        // (on a phone not on that album's own page, which is already open)
+        if let Some(key) = self.lib.album_of(path).map(|a| a.key.clone()).filter(|k| !phone || self.page != Page::Album(k.clone())) {
             if ui.button(tr!("Go to the album")).clicked() {
                 self.go(Page::Album(key));
                 ui.close();
@@ -1163,28 +1170,47 @@ impl Player {
         if self.menu_elsewhere(ui) {
             return;
         }
+        let title = self.lib.track(path).map(|t| t.display_title()).unwrap_or_else(|| realhires::paths::file_name(path));
         // 2.6 (1e): Get lyrics…, Paste Lyrics…, Edit Lyrics…, Acquire Metadata…, Change Cover…,
         // Search Cover Online, Tag Tools… and Show in folder are in the tabs of Properties…
-        // 2.6 (1m): LRCGET's instrumental mark, by hand
-        if ui.button(tr!("Mark as Instrumental")).clicked() {
-            self.mark_instrumental(path);
-            ui.close();
+        if phone {
+            // issue #13 item 9 (the user's choice of 2026-12-13): Properties…, then the rarer
+            // entries under More, and none of the computer's tools (Check its quality, Convert,
+            // Burn, the add-ons); ReplayGain Scan stays
+            if ui.add_enabled(self.edit_info.is_none(), egui::Button::new(tr!("Properties…"))).clicked() {
+                self.edit_song_info_in(path, rows);
+                ui.close();
+            }
+            ui.menu_button(tr!("More"), |ui| {
+                if ui.button(tr!("Mark as Instrumental")).clicked() {
+                    self.mark_instrumental(path);
+                    ui.close();
+                }
+                self.audiobook_item(ui, &[path.to_string()]);
+                // (no music video or colour label on a phone, the user's words of 2026-12-14)
+                self.replaygain_entry(ui, &[path.to_string()], &title);
+            });
+        } else {
+            // 2.6 (1m): LRCGET's instrumental mark, by hand
+            if ui.button(tr!("Mark as Instrumental")).clicked() {
+                self.mark_instrumental(path);
+                ui.close();
+            }
+            self.audiobook_item(ui, &[path.to_string()]); // 2.28: Add to / Remove from Audiobooks
+            self.music_video_item(ui, path); // 2.6 (1q): a YouTube search in the browser
+            if ui.add_enabled(self.edit_info.is_none(), egui::Button::new(tr!("Properties…"))).clicked() {
+                self.edit_song_info_in(path, rows); // 2.6 (1as): Previous and Next through `rows`
+                ui.close();
+            }
+            if ui.button(tr!("Check its quality")).clicked() {
+                self.check_quality(&[path.to_string()]);
+                ui.close();
+            }
+            // 2.18 (item 5): the song's track gain and peak written into it
+            self.replaygain_entry(ui, &[path.to_string()], &title);
+            self.convert_entry(ui, &[path.to_string()], &title); // 2.19 (item 4)
+            self.burn_entry(ui, &[path.to_string()], &title); // 2.27 (item 3b)
         }
-        self.audiobook_item(ui, &[path.to_string()]); // 2.28: Add to / Remove from Audiobooks
-        self.music_video_item(ui, path); // 2.6 (1q): a YouTube search in the browser
-        if ui.add_enabled(self.edit_info.is_none(), egui::Button::new(tr!("Properties…"))).clicked() {
-            self.edit_song_info_in(path, rows); // 2.6 (1as): Previous and Next through `rows`
-            ui.close();
-        }
-        if ui.button(tr!("Check its quality")).clicked() {
-            self.check_quality(&[path.to_string()]);
-            ui.close();
-        }
-        // 2.18 (item 5): the song's track gain and peak written into it
-        let title = self.lib.track(path).map(|t| t.display_title()).unwrap_or_else(|| realhires::paths::file_name(path));
-        self.replaygain_entry(ui, &[path.to_string()], &title);
-        self.convert_entry(ui, &[path.to_string()], &title); // 2.19 (item 4)
-        self.burn_entry(ui, &[path.to_string()], &title); // 2.27 (item 3b)
         // 2.6 (1ab): hide the song, or move it to the Recycle Bin / Trash
         let known = self.lib.track(path).is_some();
         let there = std::fs::symlink_metadata(path).is_ok();
@@ -3020,7 +3046,8 @@ impl Player {
         let phone = crate::phone::is_phone(ui.ctx());
         let choices = &self.scanner.choices;
         let mut rows = |ui: &mut Ui| {
-            for info in Settings::field_info().into_iter().filter(|i| i.group == group) {
+            // (the phone app checks no desktop updates, so it has no switch for that)
+            for info in Settings::field_info().into_iter().filter(|i| i.group == group && !(cfg!(target_os = "android") && i.name == "check_updates")) {
                 if let Some(e) = crate::dialogs::setting_row(ui, &info, &mut draft, choices) {
                     error = Some(e);
                 }
@@ -3158,7 +3185,9 @@ impl Player {
                 ui.label(RichText::new(text).color(pal.secondary));
             }
             "Playback" => {
-                ui.horizontal(|ui| {
+                // (wrapped: a row wider than a phone's screen widens the whole page, and the
+                // texts under it then run off the screen's edge)
+                ui.horizontal_wrapped(|ui| {
                     if ui.button(tr!("Equalizer…")).clicked() {
                         self.eq_open = true;
                     }
@@ -3209,9 +3238,18 @@ impl Player {
                     }
                 });
             }
+            "Updates" if cfg!(target_os = "android") => {
+                // the phone app (APK 1.0): its own version, and its new versions on the release
+                // pages (in-app updates for the phone come with 1.1)
+                ui.label(RichText::new(tr!("You have version {version}.", version = crate::APP_VERSION)).color(pal.text));
+                ui.label(RichText::new(tr!("New versions of the phone app are on the release page.")).color(pal.secondary));
+                if ui.button(tr!("Open the Release Page")).clicked() {
+                    let _ = crate::web::open_url(&format!("{}/releases", realhires::PROJECT_URL));
+                }
+            }
             "Updates" => {
                 // 2.8 (item 15): the version in use and Check for Updates…
-                ui.label(RichText::new(tr!("You have version {version}.", version = realhires::VERSION)).color(pal.text));
+                ui.label(RichText::new(tr!("You have version {version}.", version = crate::APP_VERSION)).color(pal.text));
                 if ui.add_enabled(!self.updates.checking(), egui::Button::new(tr!("Check for Updates…"))).clicked() {
                     self.check_updates_now();
                 }
