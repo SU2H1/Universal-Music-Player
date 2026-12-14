@@ -79,7 +79,7 @@ jobs:
         with:
           tag_name: ${{ steps.tag.outputs.tag }}
           target_commitish: ${{ steps.check.outputs.sha }}
-          name: Universal Music Player ${{ steps.tag.outputs.tag }}
+          name: Universal Music Player ${{ steps.tag.outputs.tag }} (Desktop)
           body_path: notes.md
           generate_release_notes: true
           make_latest: "true"

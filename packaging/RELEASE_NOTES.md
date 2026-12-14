@@ -1,3 +1,5 @@
+**Desktop version.** This release is the desktop app for Windows, macOS and Linux. The Android app is separate and is not part of this release.
+
 ## What's new in 2.32.0
 
 **Album pages with a description.** The top of an album page now stands on the colour of its cover, the line under the artist also says the album's quality (such as Hi-Res Lossless), and under the buttons is a short description of the album from its Wikipedia article: three lines, **Read more** for the rest, and a link to the article.
