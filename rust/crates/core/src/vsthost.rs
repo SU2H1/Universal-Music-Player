@@ -179,6 +179,7 @@ pub fn system_name(system: &str) -> &str {
         "windows" => "Windows",
         "macos" => "macOS",
         "linux" => "Linux",
+        "android" => "Android",
         other => other,
     }
 }

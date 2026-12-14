@@ -77,6 +77,11 @@ pub struct Phone {
     /// where a sideways swipe moves the finger's own control, not to the next tab (the Song Map,
     /// the equalizer's controls), as drawn last
     pub no_swipe: Vec<Rect>,
+    /// APK 1.1: the tab chooser's buttons drawn last (tests): "tabs_up:<key>", "tabs_down:<key>",
+    /// "tabs_remove:<key>", "tabs_add:<key>", "tabs_default"
+    pub tab_rows: Vec<(String, Rect)>,
+    /// APK 1.1: the Mainstream layout's own phone pages (`phonemain.rs`)
+    pub main: crate::phonemain::MainUi,
 }
 
 impl Phone {
@@ -258,7 +263,7 @@ impl Player {
         self.phone.hits.clear();
         // the app starts on the first tab (the user's tabs of 2026-12-13: Home first)
         if !std::mem::replace(&mut self.phone.started, true) {
-            if let Some(first) = self.state.layout.phone_tabs.first().cloned() {
+            if let Some(first) = self.phone_tabs().first().cloned() {
                 self.phone_open_tab(&first);
                 self.back.clear();
             }
@@ -325,7 +330,7 @@ impl Player {
                 let top = if root { 8 } else { 0 };
                 let margin = if hero { Margin::ZERO } else { Margin { left: 12, right: 12, top, bottom: 10 } };
                 Frame::new().inner_margin(margin).show(ui, |ui| {
-                    if self.page == Page::Search {
+                    if self.page == Page::Search && !self.main_phone() {
                         self.phone_search_box(ui);
                         ui.add_space(8.0);
                     }
@@ -333,12 +338,17 @@ impl Player {
                 });
             }
             // the profile picture at the right of a tab's title (drawn last, so it is on top)
-            if root {
+            // (the Mainstream layout's Home, Search and My Library have it at their left)
+            let main_page = self.main_phone() && matches!(self.page, Page::Home | Page::Search | Page::Library) && !self.phone.more;
+            if root && !main_page {
                 let at = Rect::from_min_size(pos2(panel.right() - 12.0 - AVATAR, panel.top() + 8.0), vec2(AVATAR, AVATAR));
                 ui.scope_builder(egui::UiBuilder::new().max_rect(at), |ui| self.phone_avatar(ui, pal));
             }
         });
         self.home_menu(ui.ctx(), pal);
+        if self.main_phone() {
+            self.main_create_card(ui.ctx(), pal);
+        }
         if self.phone.drawer {
             self.phone_drawer(ui.ctx(), pal);
         } else {
@@ -419,6 +429,8 @@ impl Player {
     pub(crate) fn phone_back(&mut self) {
         if self.info.is_some() {
             self.info = None; // Playback info (its card, or all of it)
+        } else if self.phone.main.create {
+            self.phone.main.create = false;
         } else if self.phone.drawer {
             self.phone.drawer = false;
         } else if self.phone_choosing() {
@@ -436,7 +448,7 @@ impl Player {
 
     /// Whether the page is a tab's own page (More included), which has no Back.
     pub(crate) fn phone_root(&self) -> bool {
-        self.phone.more || self.state.layout.phone_tabs.iter().any(|k| phone_tab_page(k).is_some_and(|p| p == self.page))
+        self.phone.more || self.phone_tabs().iter().any(|k| phone_tab_page(k).is_some_and(|p| p == self.page))
     }
 
     /// The bar at the top of a page opened from a tab: only Back (the page shows its own name).
@@ -513,6 +525,11 @@ impl Player {
         let text = ui.visuals().strong_text_color();
         ui.label(RichText::new(tr!("Search")).font(look::title(28.0)).color(text));
         ui.add_space(8.0);
+        self.phone_search_field(ui);
+    }
+
+    /// The search box itself (the sidebar's), which takes the keyboard when Search was asked for.
+    pub(crate) fn phone_search_field(&mut self, ui: &mut Ui) {
         let search = egui::TextEdit::singleline(&mut self.search)
             .id(egui::Id::new("player-search"))
             .hint_text(tr!("Search"))
@@ -609,17 +626,20 @@ impl Player {
     /// Search unless chosen otherwise).
     fn phone_nav(&mut self, ui: &mut Ui, pal: &Palette) {
         let rect = ui.available_rect_before_wrap();
-        let tabs = self.state.layout.phone_tabs.clone();
+        let tabs = self.phone_tabs();
+        let main = self.main_phone();
         let w = rect.width() / tabs.len().max(1) as f32;
         for (i, key) in tabs.iter().enumerate() {
-            let Some(hit) = realhires::layout::PHONE_TABS.iter().map(|(k, _)| *k).find(|k| k == key) else { continue };
+            let known = realhires::layout::PHONE_TABS.iter().map(|(k, _)| *k).chain(crate::phonemain::MAIN_TABS);
+            let Some(hit) = known.into_iter().find(|k| k == key) else { continue };
             let r = Rect::from_min_size(pos2(rect.left() + w * i as f32, rect.top()), vec2(w, rect.height()));
             let resp = ui.interact(r, ui.id().with(("phone-nav", hit)), Sense::click());
             let on = self.phone_tab_on(key);
             let colour = if on { pal.accent } else if resp.hovered() { pal.text } else { pal.secondary };
             let icon_rect = Rect::from_center_size(pos2(r.center().x, r.top() + 20.0), vec2(26.0, 26.0));
             icons::paint(ui.painter(), icon_rect, phone_tab_icon(key), colour);
-            let label = crate::pages::elided(ui, &phone_tab_label(key), look::text(12.0), colour, w - 4.0);
+            let name = if main { crate::phonemain::main_tab_label(key) } else { phone_tab_label(key) };
+            let label = crate::pages::elided(ui, &name, look::text(12.0), colour, w - 4.0);
             ui.painter().galley(pos2(r.center().x - label.size().x / 2.0, r.bottom() - 12.0 - label.size().y / 2.0), label, colour);
             self.phone.hits.push((hit, r));
             if resp.clicked() {
@@ -633,13 +653,29 @@ impl Player {
         if key == "more" {
             return self.phone.more;
         }
+        if key == "create" {
+            return self.phone.main.create;
+        }
         !self.phone.more && phone_tab_page(key).is_some_and(|p| p == self.page)
     }
 
     /// Opens the tab `key`: its page (Search with the keyboard), or More.
     pub(crate) fn phone_open_tab(&mut self, key: &str) {
+        if key != "create" {
+            self.phone.main.create = false;
+        }
         match key {
             "more" => self.phone.more = !self.phone.more,
+            // the Mainstream layout's Create: its card (`phonemain.rs`)
+            "create" => self.phone.main.create = !self.phone.main.create,
+            // (the Mainstream layout's Search shows its buttons first, the keyboard on a tap)
+            "search" if self.main_phone() => {
+                self.phone.more = false;
+                if self.page != Page::Search {
+                    self.search_from = Some(self.page.clone());
+                    self.go(Page::Search);
+                }
+            }
             "search" => self.phone_search(),
             k => {
                 self.phone.more = false;
@@ -676,7 +712,8 @@ impl Player {
         if d.x.abs() < (page.width() * TAB_SWIPE).max(SWIPE) || d.x.abs() < 2.5 * d.y.abs() {
             return;
         }
-        let tabs = self.state.layout.phone_tabs.clone();
+        // (Create's card is no page to swipe to)
+        let tabs: Vec<String> = self.phone_tabs().into_iter().filter(|k| k != "create").collect();
         let Some(at) = tabs.iter().position(|k| self.phone_tab_on(k)) else { return };
         let to = match swipe_way(d) {
             Some(Swipe::Left) if at + 1 < tabs.len() => at + 1,
@@ -918,6 +955,7 @@ pub fn phone_tab_icon(key: &str) -> Icon {
         "eq" => Icon::Equalizer,
         "search" => Icon::Search,
         "more" => Icon::More,
+        "create" => Icon::Plus,
         "library" => Icon::Library,
         "foryou" => Icon::Sparkle,
         "songmap" => Icon::Map,

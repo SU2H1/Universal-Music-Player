@@ -1,0 +1,6 @@
+{
+  "strings": {
+    "Add-ons are programs made for this player; on Android an add-on is a .so file made for Android on a 64-bit ARM processor. They follow what is played or change the sound, and each one can be switched off or removed here. The commands an add-on adds to the songs' menus are offered by the desktop version only.": "アドオンはこのプレーヤー用に作られたプログラムです。Androidでは、64ビットARMプロセッサのAndroid用に作られた.soファイルがアドオンです。再生中の曲に合わせて動いたり、音を加工したりします。それぞれここでオフにしたり削除したりできます。アドオンが曲のメニューに追加するコマンドは、デスクトップ版でのみ使えます。",
+    "This is not an add-on file: on Android an add-on is a .so file.": "これはアドオンのファイルではありません。Androidのアドオンは.soファイルです。"
+  }
+}

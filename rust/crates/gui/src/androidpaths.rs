@@ -6,6 +6,8 @@ use std::path::{Path, PathBuf};
 
 /// The shared library's file name in the APK (`crates/android`'s `[lib] name`).
 pub const LIB_FILE: &str = "libuniversal_music_player.so";
+/// APK 1.1: the add-on check's program in the same folder (`addonwin::probe_command()`).
+pub const ADDON_PROBE_FILE: &str = "libaddonprobe.so";
 
 /// The folder of this app's shared library, where Android also put `libffmpeg.so` and
 /// `libffprobe.so` (the only place an app may run programs from), read from `/proc/self/maps`.

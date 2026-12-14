@@ -960,7 +960,7 @@ fn menu_row(ui: &mut Ui, pal: &Palette, icon: Icon, label: &str, enabled: bool, 
     menu_row_n(ui, pal, icon, label, enabled, (id, 0))
 }
 
-fn menu_row_n(ui: &mut Ui, pal: &Palette, icon: Icon, label: &str, enabled: bool, id: (&'static str, usize)) -> bool {
+pub(crate) fn menu_row_n(ui: &mut Ui, pal: &Palette, icon: Icon, label: &str, enabled: bool, id: (&'static str, usize)) -> bool {
     let (r, _) = ui.allocate_exact_size(vec2(ui.available_width(), MENU_ROW), Sense::hover());
     let resp = ui.interact(r, ui.id().with(id), if enabled { Sense::click() } else { Sense::hover() });
     if enabled && (resp.is_pointer_button_down_on() || resp.hovered()) {

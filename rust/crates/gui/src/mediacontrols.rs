@@ -71,6 +71,10 @@ pub enum Asked {
     SetPosition(f64),
     SetVolume(f64),
     Raise,
+    /// APK 1.1, Android Auto: an item chosen in the car (`androidauto.rs`)
+    PlayItem(String),
+    /// APK 1.1, Android Auto: a voice command's words
+    Search(String),
 }
 
 /// How far a seek button of the system moves.
@@ -349,8 +353,18 @@ impl Player {
                     self.ctx.send_viewport_cmd(egui::ViewportCommand::Minimized(false));
                     self.ctx.send_viewport_cmd(egui::ViewportCommand::Focus);
                 }
+                Asked::PlayItem(id) => {
+                    self.auto_play(&id);
+                }
+                Asked::Search(words) => {
+                    self.auto_search(&words);
+                }
                 _ => {}
             }
+        }
+        // APK 1.1: the library for Android Auto follows the app's
+        if cfg!(target_os = "android") {
+            self.auto_tick();
         }
         let shown = self.media_shown();
         self.media.show(shown);

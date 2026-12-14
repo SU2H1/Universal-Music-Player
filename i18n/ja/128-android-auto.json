@@ -1,0 +1,9 @@
+{
+  "strings": {
+    "Open Universal Music Player on your phone, then choose the music here again.": "スマートフォンで Universal Music Player を開いてから、ここでもう一度音楽を選んでください。",
+    "Open Universal Music Player on your phone once, so that its library can be listed here.": "ここにライブラリを表示するには、スマートフォンで Universal Music Player を一度開いてください。",
+    "This is no longer in the library. Open the list again to see what is.": "この項目はライブラリにもうありません。リストを開き直すと、今ある項目が表示されます。",
+    "There is nothing to play yet.": "再生できるものがまだありません。",
+    "Nothing in the library matches “{words}”.": "ライブラリに「{words}」に一致するものはありません。"
+  }
+}

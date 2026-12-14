@@ -47,7 +47,7 @@ pub fn seamless_rect(screen: Rect, bottom: f32) -> Rect {
 }
 
 /// A vertical gradient over `rect`: `stops` are (fraction of the height, colour), top first.
-fn gradient(p: &egui::Painter, rect: Rect, stops: &[(f32, Color32)]) {
+pub(crate) fn gradient(p: &egui::Painter, rect: Rect, stops: &[(f32, Color32)]) {
     let mut m = egui::Mesh::default();
     for (f, c) in stops {
         let y = rect.top() + rect.height() * f;
@@ -149,23 +149,42 @@ impl Player {
         let sleep = at(add.right() + gap);
         let repeat = at(row.right() - BUTTON);
         let shuffle = at(repeat.left() - gap - BUTTON);
-        // + : the playlists and moods; a check mark once the song is in a playlist
-        let in_list = song.is_some_and(|(p, _)| self.state.playlists.iter().any(|l| l.songs.iter().any(|s| s == p)));
+        self.fs_add(ui, pal, add, song.map(|(p, _)| p), hits);
+        self.fs_sleep(ui, sleep, hits);
+        self.fs_shuffle(ui, shuffle, hits);
+        self.fs_repeat(ui, repeat, hits);
+        // the song's quality between the buttons (the user's words of 2026-12-13: "queue, timer
+        // (in between playback or Audio quality) then shuffle repeat buttons"; 2026-12-14: "Why is
+        // audio quality pill not in-between the 4 buttons?")
+        let room = Rect::from_min_max(pos2(sleep.right() + 6.0, row.top()), pos2(shuffle.left() - 6.0, row.bottom()));
+        self.fs_quality(ui, pal, room, track, hits);
+    }
+
+    /// + : the playlists and moods pop out of it (the user's word of 2026-12-14); a check mark
+    /// once the song is in a playlist.
+    pub(crate) fn fs_add(&mut self, ui: &mut Ui, pal: &Palette, add: Rect, song: Option<&str>, hits: &mut Vec<(&'static str, Rect)>) {
+        let in_list = song.is_some_and(|p| self.state.playlists.iter().any(|l| l.songs.iter().any(|s| s == p)));
         let icon = if in_list { Icon::Check } else { Icon::Plus };
         let tip = if in_list { tr!("In a playlist: add it to another, or to a mood") } else { tr!("Add to Playlist or Mood…") };
         let r = icon_at(ui, add, icon, in_list, song.is_some(), tip, "fs-add");
         hits.push(("add", add));
-        // the playlists and moods pop out of it (the user's word of 2026-12-14)
-        if let Some((path, _)) = song {
+        if let Some(path) = song {
             let one = vec![path.to_string()];
             self.phone_add_popup(&r, pal, |_| one);
         }
-        // the sleep timer (its menu opens on a tap, as everywhere)
+    }
+
+    /// The sleep timer (its menu opens on a tap, as everywhere).
+    pub(crate) fn fs_sleep(&mut self, ui: &mut Ui, sleep: Rect, hits: &mut Vec<(&'static str, Rect)>) {
         ui.scope_builder(egui::UiBuilder::new().max_rect(sleep).layout(egui::Layout::left_to_right(egui::Align::Center)).id_salt("fs-sleep"), |ui| {
             self.sleep_timer_button(ui, BUTTON / 26.0 * 0.82);
         });
         hits.push(("sleep", sleep));
-        // Shuffle: a tap moves to the next mode, holding opens the modes (and the moods)
+    }
+
+    /// Shuffle: a tap moves to the next mode (said for a moment in the quality's place), holding
+    /// opens the modes (and the moods).
+    pub(crate) fn fs_shuffle(&mut self, ui: &mut Ui, shuffle: Rect, hits: &mut Vec<(&'static str, Rect)>) {
         let mode = self.state.shuffle.clone();
         let tip = tr!("Shuffle: {mode}", mode = i18n::tr(shuffle_label(&mode)));
         let r = icon_at(ui, shuffle, Icon::Shuffle, mode != "off", true, &tip, "fs-shuffle");
@@ -177,7 +196,10 @@ impl Player {
             flash(ui, tr!("Shuffle: {mode}", mode = i18n::tr(shuffle_label(next))));
         }
         held_menu(&r).show(|ui| self.shuffle_menu(ui));
-        // Repeat, the same way
+    }
+
+    /// Repeat, the same way.
+    pub(crate) fn fs_repeat(&mut self, ui: &mut Ui, repeat: Rect, hits: &mut Vec<(&'static str, Rect)>) {
         let mode = self.state.repeat.clone();
         let icon = match mode.as_str() {
             "song" => Icon::RepeatOne,
@@ -193,11 +215,12 @@ impl Player {
             flash(ui, tr!("Repeat: {mode}", mode = i18n::tr(repeat_label(next))));
         }
         held_menu(&r).show(|ui| self.repeat_menu(ui));
-        // the song's quality between the buttons (the user's words of 2026-12-13: "queue, timer
-        // (in between playback or Audio quality) then shuffle repeat buttons"; 2026-12-14: "Why is
-        // audio quality pill not in-between the 4 buttons?"); a mode a tap chose is said in its
-        // place for a moment
-        let room = Rect::from_min_max(pos2(sleep.right() + 6.0, row.top()), pos2(shuffle.left() - 6.0, row.bottom()));
+    }
+
+    /// The song's quality as a pill in the middle of `room` (a tap: the short word or the whole
+    /// quality; holding it: Playback info); a mode a tap on Shuffle or Repeat chose is said in its
+    /// place for a moment.
+    pub(crate) fn fs_quality(&mut self, ui: &mut Ui, pal: &Palette, room: Rect, track: Option<&Track>, hits: &mut Vec<(&'static str, Rect)>) {
         let said: Option<(String, f64)> = ui.data(|d| d.get_temp(egui::Id::new("phone-fs-flash")));
         let said = said.and_then(|(text, when)| {
             let age = ui.input(|i| i.time) - when;

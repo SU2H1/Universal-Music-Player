@@ -65,10 +65,14 @@ pub const CALLS: [&str; 9] = ["version", "now_playing", "settings", "play_pause"
 // ----------------------------------------------------------------------- the texts ---
 pub const QUESTION: &str = "An add-on is a program that runs inside the player with the player's rights: it can read and change your files. Install only add-ons you trust.";
 pub const NOTE: &str = "Add-ons are programs made for this player (a .dll file on Windows, a .dylib file on macOS, a .so file on Linux). They add commands to the songs' menus, follow what is played or change the sound; each one can be switched off or removed here.";
+/// APK 1.1: the note on a phone, where an add-on's song commands are not offered (the user's
+/// rule of 2026-12-14: no add-ons in any phone menu).
+pub const NOTE_ANDROID: &str = "Add-ons are programs made for this player; on Android an add-on is a .so file made for Android on a 64-bit ARM processor. They follow what is played or change the sound, and each one can be switched off or removed here. The commands an add-on adds to the songs' menus are offered by the desktop version only.";
 pub const NONE_YET: &str = "No add-on is installed.";
 pub const WRONG_FILE_WINDOWS: &str = "This is not an add-on file: on Windows an add-on is a .dll file.";
 pub const WRONG_FILE_MACOS: &str = "This is not an add-on file: on macOS an add-on is a .dylib file.";
 pub const WRONG_FILE_LINUX: &str = "This is not an add-on file: on Linux an add-on is a .so file.";
+pub const WRONG_FILE_ANDROID: &str = "This is not an add-on file: on Android an add-on is a .so file.";
 pub const NO_ENTRY: &str = "This file is not an add-on for this player: it has no ump_addon_main entry point.";
 pub const NO_ADDON: &str = "The add-on did not start: its entry point gave nothing back.";
 pub const CRASHED: &str = "The add-on crashed while it was being checked, so it was not installed.";
@@ -136,14 +140,16 @@ pub fn remove_question(name: &str) -> String {
 }
 
 /// Every fixed text (the translation checks).
-pub const FIXED_MESSAGES: [&str; 19] = [
+pub const FIXED_MESSAGES: [&str; 21] = [
     QUESTION,
     FOUND_NOTE,
     NOTE,
+    NOTE_ANDROID,
     NONE_YET,
     WRONG_FILE_WINDOWS,
     WRONG_FILE_MACOS,
     WRONG_FILE_LINUX,
+    WRONG_FILE_ANDROID,
     NO_ENTRY,
     NO_ADDON,
     CRASHED,
@@ -181,8 +187,50 @@ fn wrong_file(system: &str) -> &'static str {
     match system {
         "windows" => WRONG_FILE_WINDOWS,
         "macos" => WRONG_FILE_MACOS,
+        "android" => WRONG_FILE_ANDROID,
         _ => WRONG_FILE_LINUX,
     }
+}
+
+/// The system the user is told about (APK 1.1): Android on a phone, whose libraries are ELF
+/// files as Linux's are (so `app_system()`, which decides the file's kind, says "linux" there).
+pub fn shown_system() -> &'static str {
+    if cfg!(target_os = "android") {
+        "android"
+    } else {
+        app_system()
+    }
+}
+
+/// The note of Settings → Add-ons on this system.
+pub fn note() -> &'static str {
+    if cfg!(target_os = "android") {
+        NOTE_ANDROID
+    } else {
+        NOTE
+    }
+}
+
+/// Writes the add-on's copy made read-only before anything is written (APK 1.1): Android 14
+/// refuses code an app loads itself from a file the app could still change.  Only the phone
+/// uses it; the desktop's copies stay as they were.
+#[cfg(unix)]
+#[cfg_attr(not(target_os = "android"), allow(dead_code))]
+fn write_read_only(path: &Path, data: &[u8]) -> std::io::Result<()> {
+    use std::io::Write;
+    use std::os::unix::fs::PermissionsExt;
+    let _ = std::fs::remove_file(path); // a read-only one left by a failed copy cannot be opened again
+    let mut f = std::fs::File::create(path)?;
+    std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o444))?;
+    f.write_all(data)?;
+    f.sync_all()
+}
+
+fn write_copy(path: &Path, data: &[u8]) -> std::io::Result<()> {
+    #[cfg(target_os = "android")]
+    return write_read_only(path, data);
+    #[cfg(not(target_os = "android"))]
+    std::fs::write(path, data)
 }
 
 pub fn file_name(path: &str) -> String {
@@ -198,7 +246,7 @@ pub fn check_file(path: &str) -> String {
     }
     let system = app_system();
     if !path.to_lowercase().ends_with(suffix(system)) {
-        return wrong_file(system).into();
+        return wrong_file(shown_system()).into();
     }
     let head = match std::fs::File::open(p) {
         Ok(f) => {
@@ -211,7 +259,7 @@ pub fn check_file(path: &str) -> String {
     };
     let (kind, cpus) = binary_kind(&head);
     if kind != Some(system) {
-        return not_a_library(system_name(system));
+        return not_a_library(system_name(shown_system()));
     }
     if cpus.contains(&app_machine()) {
         return String::new();
@@ -1286,7 +1334,7 @@ impl Addons {
         let target = self.dir.join(&file);
         if !target.exists() {
             let tmp = self.dir.join(format!(".{file}.tmp"));
-            std::fs::write(&tmp, &data).map_err(|e| load_failed(&e.to_string()))?;
+            write_copy(&tmp, &data).map_err(|e| load_failed(&e.to_string()))?;
             if let Err(e) = std::fs::rename(&tmp, &target) {
                 let _ = std::fs::remove_file(&tmp);
                 return Err(load_failed(&e.to_string()));
@@ -1612,5 +1660,26 @@ pub mod test_addons {
             out.insert(kind.to_string(), file.to_string_lossy().into_owned());
         }
         Some(out)
+    }
+}
+
+#[cfg(all(test, unix))]
+mod tests {
+    /// APK 1.1: Android 14 loads an add-on only from a file the app cannot change any more.
+    #[test]
+    fn a_phone_copy_is_read_only_before_it_is_written() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = std::env::temp_dir().join(format!("rhr-addon-read-only-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("x-0123abcd.so");
+        super::write_read_only(&file, b"one").unwrap();
+        assert_eq!(std::fs::read(&file).unwrap(), b"one");
+        assert_eq!(std::fs::metadata(&file).unwrap().permissions().mode() & 0o777, 0o444);
+        // a copy left behind by a failed install is replaced, not refused
+        super::write_read_only(&file, b"two").unwrap();
+        assert_eq!(std::fs::read(&file).unwrap(), b"two");
+        std::fs::remove_file(&file).unwrap(); // Remove… still deletes it
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

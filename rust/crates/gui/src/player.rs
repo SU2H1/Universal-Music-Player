@@ -1165,6 +1165,8 @@ pub struct Player {
     pub connlib: crate::connlib::ConnLib,
     /// 2.17: what plays, told to the system's media controls (`mediacontrols.rs`)
     pub media: crate::mediacontrols::MediaControls,
+    /// APK 1.1: Android Auto's tree and messages (`androidauto.rs`)
+    pub auto: crate::androidauto::AutoState,
     /// 2.5: ReplayGain's measurements and job (`audioinfo.rs`)
     pub audio: crate::audioinfo::AudioState,
     /// 2.5: the DSP chain's components, FFmpeg's filters and the DSP Manager (`dspwin.rs`)
@@ -1468,6 +1470,7 @@ impl Player {
             remote: Default::default(),
             connlib: Default::default(),
             media: Default::default(),
+            auto: Default::default(),
             device_eq: Default::default(),
             dsp_score: Default::default(),
             audio: Default::default(),
@@ -3021,7 +3024,14 @@ impl Player {
         if self.edit_info.is_some() || paths.is_empty() {
             return false;
         }
-        self.edit_info = Some(crate::editinfo::EditInfo::new(&self.ctx, paths, heading, subheading, false));
+        let mut e = crate::editinfo::EditInfo::new(&self.ctx, paths, heading, subheading, false);
+        // APK 1.1: the phone's tag sheet shows the file and its format, and lists the genres
+        if crate::phone::is_phone(&self.ctx) {
+            let tracks: Vec<&Track> = e.paths.iter().filter_map(|p| self.lib.track(p)).collect();
+            e.facts = crate::editinfo::phonetags::facts(&tracks, &e.paths);
+            e.genres = self.lib.genres.iter().map(|g| g.name.clone()).filter(|g| !g.trim().is_empty()).collect();
+        }
+        self.edit_info = Some(e);
         true
     }
 
@@ -4794,8 +4804,17 @@ impl Player {
             let keys = self.mb_win.is_none() && !tools_open && !searching;
             // 2.6 (1e): the player draws the Cover, File and Lyrics tabs and Song info's equalizer
             let (paths, heading, sub, album) = (w.paths.clone(), w.heading.clone(), w.subheading.clone(), w.album);
+            // APK 1.1: the phone's tag sheet rises over the song's cover (not while a window it
+            // opened is up, which would go under the backdrop when it is tapped)
+            let backdrop = crate::phone::is_phone(ctx) && w.editing_or_reading() && keys;
+            if backdrop {
+                self.tag_sheet_backdrop(ctx, pal, &paths);
+            }
             let outcome = w.show(ctx, pal, &cfg, keys, &mut |ui, tab| self.prop_tab(ui, pal, tab, &paths, &heading, &sub, album));
             // 2.3: Acquire Metadata… at the bottom left: the MusicBrainz window for the same songs
+            if backdrop {
+                ctx.move_to_top(crate::editinfo::phonetags::sheet_layer());
+            }
             let acquire = std::mem::take(&mut w.acquire).then(|| (w.paths.clone(), w.album, w.heading.clone(), w.subheading.clone()));
             let all_tags = std::mem::take(&mut w.all_tags);
             // 2.9 (item 11): the checkbox under the Genre field is the setting itself

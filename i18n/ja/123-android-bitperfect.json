@@ -1,0 +1,14 @@
+{
+  "strings": {
+    "Android 14 or later is needed for it": "Android 14以降が必要です",
+    "the device does not offer that format bit-perfect": "デバイスはその形式をビットパーフェクトで受け付けません",
+    "Android refused it": "Androidが許可しませんでした",
+    "Android could not be asked": "Androidに問い合わせできませんでした",
+    "the USB device offers no bit-perfect format on this phone": "このスマートフォンではUSBデバイスがビットパーフェクトの形式を提供していません",
+    "Android offers it only for USB DACs and headsets": "AndroidではUSB DACとUSBヘッドセットでのみ使えます",
+    "Android opened it at another rate or format": "Androidが別のサンプリング周波数または形式で開きました",
+    "bit-perfect USB mode (Android)": "ビットパーフェクトUSBモード（Android）",
+    "The device still runs at {rate:num} kHz in Android's bit-perfect USB mode.": "デバイスは引き続きAndroidのビットパーフェクトUSBモードの{rate} kHzで動作します。",
+    "Send each song's samples to the sound device exactly as they are in the file: at the song's own sample rate, without the equalizer, the volume control or resampling, and with the device to this app alone where the system allows it (exclusive mode on Windows, the ALSA hardware device on Linux, a USB DAC's bit-perfect mode on Android 14 and later; on macOS the device is switched to the song's rate). Set the volume on your amplifier or DAC. While a song plays this way, other programs may not be heard.": "各曲のサンプルを、ファイルにあるとおりそのままサウンドデバイスに送ります：曲自身のサンプリング周波数で、イコライザ、音量調節、リサンプリングを通さず、システムが許す場合はデバイスをこのアプリ専用にします（Windowsでは排他モード、LinuxではALSAのハードウェアデバイス、Android 14以降ではUSB DACのビットパーフェクトモード。macOSではデバイスを曲のサンプリング周波数に切り替えます）。音量はアンプやDACで調節してください。この方法で再生している間は、ほかのプログラムの音が聞こえないことがあります。"
+  }
+}

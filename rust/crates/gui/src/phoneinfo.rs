@@ -121,7 +121,7 @@ pub fn steps(f: &Facts, t: &Track, out: &OutputInfo, state: &PlayerState, decode
 }
 
 /// The card's own colours: a dark card in a dark theme, a light one in a light theme.
-fn card_fill(pal: &Palette) -> Color32 {
+pub(crate) fn card_fill(pal: &Palette) -> Color32 {
     if pal.dark {
         Color32::from_rgb(34, 34, 37)
     } else {

@@ -71,6 +71,9 @@ pub enum Access {
     Alsa,
     /// macOS: the device's nominal sample rate set to the song's.
     CoreAudio,
+    /// Android 14 and later (APK 1.1): a USB device's mixer set to pass the app's music through
+    /// unchanged (AudioMixerAttributes' bit-perfect behaviour).
+    Android,
     /// The test and null outputs (no system mixer in between).
     Direct,
 }
@@ -81,12 +84,13 @@ impl Access {
             Access::Wasapi => "wasapi",
             Access::Alsa => "alsa",
             Access::CoreAudio => "coreaudio",
+            Access::Android => "android",
             Access::Direct => "direct",
         }
     }
 
     pub fn from_name(name: &str) -> Option<Access> {
-        [Access::Wasapi, Access::Alsa, Access::CoreAudio, Access::Direct].into_iter().find(|a| a.name() == name)
+        [Access::Wasapi, Access::Alsa, Access::CoreAudio, Access::Android, Access::Direct].into_iter().find(|a| a.name() == name)
     }
 }
 
@@ -206,6 +210,7 @@ pub fn access_label(access: Access, rate: u32, device: &str) -> String {
         Access::Wasapi => "exclusive mode (WASAPI)".into(),
         Access::Alsa => format!("ALSA hardware device {device}").trim_end().to_string(),
         Access::CoreAudio => format!("the device runs at {} (CoreAudio)", fmt_khz(rate)),
+        Access::Android => "bit-perfect USB mode (Android)".into(),
         Access::Direct => {
             if device.is_empty() {
                 "the output device".into()
@@ -239,6 +244,7 @@ pub fn still_runs(rate: u32, access: Access, device: &str) -> String {
         Access::Alsa if !device.trim().is_empty() => format!("The ALSA hardware device {device} still runs at {khz}."),
         Access::Alsa => format!("The ALSA hardware device still runs at {khz}."),
         Access::CoreAudio => format!("The device still runs at {khz} (CoreAudio)."),
+        Access::Android => format!("The device still runs at {khz} in Android's bit-perfect USB mode."),
         Access::Direct => format!("The device still runs at {khz}."),
     }
 }

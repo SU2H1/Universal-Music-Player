@@ -106,7 +106,7 @@ pub fn icon_at(ui: &mut Ui, rect: Rect, icon: Icon, active: bool, enabled: bool,
 }
 
 /// A line of text that is a link: hovered, it is underlined and the pointer is a hand.
-fn link_text(ui: &mut Ui, pos: egui::Pos2, text: &str, font: egui::FontId, color: Color32, width: f32, id: &str) -> (Rect, bool) {
+pub(crate) fn link_text(ui: &mut Ui, pos: egui::Pos2, text: &str, font: egui::FontId, color: Color32, width: f32, id: &str) -> (Rect, bool) {
     let g = crate::pages::elided(ui, text, font, color, width);
     let rect = Rect::from_min_size(pos, g.size());
     ui.painter().galley(rect.min, g, color);
@@ -242,7 +242,13 @@ impl Player {
         self.np_hits.album_songs.clear();
         // issue #13 item 9: a phone's player, one part under the other
         if crate::phone::is_phone(ui.ctx()) {
-            self.full_screen_phone_ui(ui, pal);
+            // APK 1.1: the Mainstream layout's own player, held upright (`phonemainplayer.rs`)
+            let r = ui.max_rect();
+            if self.main_phone() && r.height() >= r.width() * 1.15 {
+                self.full_screen_main_ui(ui, pal);
+            } else {
+                self.full_screen_phone_ui(ui, pal);
+            }
             return;
         }
         let area = ui.max_rect();

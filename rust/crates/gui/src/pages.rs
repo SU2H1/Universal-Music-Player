@@ -531,6 +531,10 @@ impl Player {
         self.table_playlist = None;
         match page {
             // 2.11: the Mainstream layout's chips other than All (`rail.rs`)
+            // APK 1.1: the Mainstream layout's own phone pages (`phonemain.rs`)
+            Page::Home if self.main_phone() && crate::phone::is_phone(ui.ctx()) => self.main_home(ui, pal),
+            Page::Library if self.main_phone() && crate::phone::is_phone(ui.ctx()) => self.main_library(ui, pal),
+            Page::Search if self.main_phone() && crate::phone::is_phone(ui.ctx()) => self.main_search(ui, pal),
             Page::Library if self.state.layout.mainstream() && self.rail.chip != "all" => self.library_chip_page(ui, pal),
             Page::Library => self.library_home(ui, pal),
             Page::Home => self.phone_home(ui, pal), // issue #13 item 9
@@ -2198,7 +2202,7 @@ impl Player {
     /// typed (case, accents and punctuation ignored: `textmatch`), each opening its page,
     /// then the songs whose title, artist, album, album artist, genre or composer do, as one
     /// list.  Worked out once per words, library and language (`search_hits()`).
-    fn search_page(&mut self, ui: &mut Ui, pal: &Palette) {
+    pub(crate) fn search_page(&mut self, ui: &mut Ui, pal: &Palette) {
         // 2.30 (issue #13 1bq): the whole page scrolls (Artists, Albums, Genres, Composers
         // and Songs together); the songs' table has no scrolling list of its own here
         egui::ScrollArea::vertical().id_salt("search-page").auto_shrink([false, false]).show(ui, |ui| self.search_results(ui, pal));
@@ -3049,7 +3053,7 @@ impl Player {
         let choices = &self.scanner.choices;
         let mut rows = |ui: &mut Ui| {
             // (the phone app checks no desktop updates, so it has no switch for that)
-            for info in Settings::field_info().into_iter().filter(|i| i.group == group && !(cfg!(target_os = "android") && i.name == "check_updates")) {
+            for info in Settings::field_info().into_iter().filter(|i| i.group == group) {
                 if let Some(e) = crate::dialogs::setting_row(ui, &info, &mut draft, choices) {
                     error = Some(e);
                 }
@@ -3241,13 +3245,21 @@ impl Player {
                 });
             }
             "Updates" if cfg!(target_os = "android") => {
-                // the phone app (APK 1.0): its own version, and its new versions on the release
-                // pages (in-app updates for the phone come with 1.1)
+                // the phone app (APK 1.1): its own version and releases, installed by Android's
+                // installer (`updatewin`, `androidupdate`)
                 ui.label(RichText::new(tr!("You have version {version}.", version = crate::APP_VERSION)).color(pal.text));
-                ui.label(RichText::new(tr!("New versions of the phone app are on the release page.")).color(pal.secondary));
-                if ui.button(tr!("Open the Release Page")).clicked() {
-                    let _ = crate::web::open_url(&format!("{}/releases", realhires::PROJECT_URL));
-                }
+                ui.horizontal_wrapped(|ui| {
+                    if ui.add_enabled(!self.updates.checking(), egui::Button::new(tr!("Check for Updates…"))).clicked() {
+                        self.check_updates_now();
+                    }
+                    if ui.button(tr!("Open the Release Page")).clicked() {
+                        let _ = crate::web::open_url(&format!("{}/releases", realhires::PROJECT_URL));
+                    }
+                });
+                ui.label(
+                    RichText::new(tr!("Android installs an update over this copy after you confirm it; your library, playlists, settings and other data are kept."))
+                        .color(pal.secondary),
+                );
             }
             "Updates" => {
                 // 2.8 (item 15): the version in use and Check for Updates…

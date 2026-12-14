@@ -56,7 +56,7 @@ pub fn state_of(shown: &Shown) -> (String, String, String, i64, Option<String>, 
 }
 
 #[cfg(target_os = "android")]
-pub use android::{listen, register, show, stopped};
+pub use android::{auto_error, listen, register, show, stopped};
 
 #[cfg(target_os = "android")]
 mod android {
@@ -92,14 +92,54 @@ mod android {
         .resolve::<jni::errors::LogErrorAndDefault>()
     }
 
-    /// Hands `UmpActivity.mediaAction` its function.
+    /// Hands what was asked to the player; false when it is not there to take it.
+    fn send(asked: Asked) -> bool {
+        let Ok(listener) = LISTENER.lock() else { return false };
+        match listener.as_ref() {
+            Some((tx, ctx)) if tx.send(asked).is_ok() => {
+                ctx.request_repaint();
+                true
+            }
+            _ => false,
+        }
+    }
+
+    /// APK 1.1, Android Auto: `UmpActivity.autoPlay(id)`, an item chosen in the car.
+    extern "system" fn auto_play<'local>(mut env: EnvUnowned<'local>, _class: JClass<'local>, id: JString<'local>) -> jni::sys::jboolean {
+        env.with_env(|env| -> jni::errors::Result<jni::sys::jboolean> { Ok(jni::sys::jboolean::from(send(Asked::PlayItem(id.try_to_string(env)?)))) })
+            .resolve::<jni::errors::LogErrorAndDefault>()
+    }
+
+    /// APK 1.1, Android Auto: `UmpActivity.autoSearch(words)`, a voice command.
+    extern "system" fn auto_search<'local>(mut env: EnvUnowned<'local>, _class: JClass<'local>, words: JString<'local>) -> jni::sys::jboolean {
+        env.with_env(|env| -> jni::errors::Result<jni::sys::jboolean> { Ok(jni::sys::jboolean::from(send(Asked::Search(words.try_to_string(env)?)))) })
+            .resolve::<jni::errors::LogErrorAndDefault>()
+    }
+
+    /// APK 1.1: a message for the car's screen (`UmpActivity.autoError` → `Media.error`).
+    pub fn auto_error(text: &str) {
+        let result = with_activity(|env, activity| {
+            let text = JString::new(env, text)?;
+            env.call_method(activity, jni_str!("autoError"), jni_sig!("(Ljava/lang/String;)V"), &[JValue::Object(&text)])?;
+            Ok(())
+        });
+        if let Err(e) = result {
+            let _ = realhires::applog::warning("android", &format!("Android Auto could not be told: {e}"));
+        }
+    }
+
+    /// Hands `UmpActivity.mediaAction` (and APK 1.1's `autoPlay` and `autoSearch`) their functions.
     pub fn register() {
         let result = with_activity(|env, activity| {
             let class = env.get_object_class(activity)?;
-            // Safety: the function takes the JNI environment, the class (a static method), an int
-            // and a long, as the signature says
+            // Safety: each function takes the JNI environment, the class (a static method) and
+            // the arguments its signature names, and returns what it says
             let methods = unsafe {
-                [NativeMethod::from_raw_parts(jni_str!("mediaAction"), jni_str!("(IJ)V"), media_action as *mut c_void)]
+                [
+                    NativeMethod::from_raw_parts(jni_str!("mediaAction"), jni_str!("(IJ)V"), media_action as *mut c_void),
+                    NativeMethod::from_raw_parts(jni_str!("autoPlay"), jni_str!("(Ljava/lang/String;)Z"), auto_play as *mut c_void),
+                    NativeMethod::from_raw_parts(jni_str!("autoSearch"), jni_str!("(Ljava/lang/String;)Z"), auto_search as *mut c_void),
+                ]
             };
             unsafe { env.register_native_methods(&class, &methods) }
         });

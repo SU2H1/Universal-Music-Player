@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- APK 1.1, Android Auto (issue #13 item 38): the app is a media app for the car's screen
+     (AutoService.java). AndroidManifest.xml points at this file. -->
+<automotiveApp>
+    <uses name="media" />
+</automotiveApp>

@@ -200,6 +200,9 @@ pub const PHONE_TABS: [(&str, &str); 16] = [
 pub const PHONE_TABS_DEFAULT: [&str; 4] = ["home", "songmap", "eq", "search"];
 /// The most tabs a phone's foot has.
 pub const PHONE_TABS_MOST: usize = 5;
+/// APK 1.1: the tabs that lead to every page (Home's ☰, the Library page, More); one of them is
+/// always among a phone's tabs, so no page is out of reach (`clean_phone_tabs()`).
+pub const PHONE_TABS_ROOT: [&str; 3] = ["home", "library", "more"];
 
 /// How a phone's full-screen player shows the cover (the user's asks of 2026-12-14): "across"
 /// fills the top of the screen from edge to edge and fades into the cover's colour (the
@@ -209,15 +212,26 @@ pub const PHONE_COVERS: [&str; 2] = ["across", "square"];
 pub const PHONE_COVER_LABELS: [(&str, &str); 2] = [("across", "Across the screen"), ("square", "Square")];
 
 /// The phone's tabs of `value`: known keys, each once, at most `PHONE_TABS_MOST`; none gives the
-/// default.
+/// default.  APK 1.1: without Home, Library or More (`PHONE_TABS_ROOT`) Home comes first.
 pub fn clean_phone_tabs(value: Option<&Value>) -> Vec<String> {
     let mut out = keys_of(value, |k| PHONE_TABS.iter().any(|(x, _)| *x == k));
-    out.truncate(PHONE_TABS_MOST);
     if out.is_empty() {
-        PHONE_TABS_DEFAULT.iter().map(|k| k.to_string()).collect()
-    } else {
-        out
+        return PHONE_TABS_DEFAULT.iter().map(|k| k.to_string()).collect();
     }
+    if !out.iter().any(|k| PHONE_TABS_ROOT.contains(&k.as_str())) {
+        out.insert(0, PHONE_TABS_ROOT[0].to_string());
+    }
+    out.truncate(PHONE_TABS_MOST);
+    out
+}
+
+/// APK 1.1 (the tab chooser): the layout with these tabs at a phone's foot, cleaned as
+/// `clean_phone_tabs()` cleans them.
+pub fn set_phone_tabs<A: AsRef<str>>(layout: &Layout, tabs: &[A]) -> Layout {
+    let mut lay = layout.clone();
+    let keys: Vec<String> = tabs.iter().map(|t| t.as_ref().to_string()).collect();
+    lay.phone_tabs = clean_phone_tabs(Some(&strings(&keys)));
+    lay.cleaned()
 }
 
 /// At the bottom of the sidebar, always in this order.
@@ -793,6 +807,14 @@ mod tests {
         assert_eq!(Layout::from_json(&odd).phone_cover, "across", "an unknown value: the default");
         let none = crate::json::parse(r#"{"phone_tabs": []}"#).unwrap();
         assert_eq!(Layout::from_json(&none).phone_tabs, PHONE_TABS_DEFAULT, "no tab at all: the default");
+        // APK 1.1: Home, Library or More stays, so every page can be reached
+        let lost = crate::json::parse(r#"{"phone_tabs": ["eq", "search", "songs", "albums", "artists"]}"#).unwrap();
+        assert_eq!(Layout::from_json(&lost).phone_tabs, ["home", "eq", "search", "songs", "albums"], "Home first, five at most");
+        let chosen = set_phone_tabs(&l, &["search", "library", "eq"]);
+        assert_eq!(chosen.phone_tabs, ["search", "library", "eq"]);
+        assert_eq!(Layout::from_json(&chosen.to_json()).phone_tabs, chosen.phone_tabs, "kept in the layout file");
+        assert_eq!(set_phone_tabs(&chosen, &["eq"]).phone_tabs, ["home", "eq"]);
+        assert!(set_phone_tabs(&chosen, &PHONE_TABS_DEFAULT).to_json().get("phone_tabs").is_none(), "the default is not written");
     }
 
     /// 2.11 (issue #13 item 16: "provide it to github"): `docs/layouts/mainstream.json` is the

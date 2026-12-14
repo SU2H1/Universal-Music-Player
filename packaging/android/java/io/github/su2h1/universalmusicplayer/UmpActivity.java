@@ -2,6 +2,7 @@ package io.github.su2h1.universalmusicplayer;
 
 import android.app.NativeActivity;
 import android.content.Context;
+import android.content.Intent;
 import android.os.Bundle;
 import android.text.InputType;
 import android.view.KeyEvent;
@@ -46,6 +47,13 @@ public class UmpActivity extends NativeActivity {
     /** A button of the phone's media controls ({@link Media#PLAY}…; for SEEK_TO the position in ms). */
     static native void mediaAction(int action, long arg);
 
+    /** APK 1.1, Android Auto: an item chosen in the car (androidmedia.rs); false when the app's
+     *  player is not there to take it. */
+    static native boolean autoPlay(String id);
+
+    /** APK 1.1, Android Auto: a voice command's words ("" = play something). */
+    static native boolean autoSearch(String query);
+
     /**
      * Called by the app from its own thread: what plays now ({@link Media#update}; state
      * {@link Media#STOPPED}, PAUSED or PLAYING; cover: a picture file, or null).
@@ -57,6 +65,17 @@ public class UmpActivity extends NativeActivity {
             @Override
             public void run() {
                 Media.update(app, title, artist, album, lengthMs, cover, state, positionMs);
+            }
+        });
+    }
+
+    /** APK 1.1, Android Auto: a message for the car's screen (from the app's own thread). */
+    public void autoError(final String text) {
+        final Context app = getApplicationContext();
+        runOnUiThread(new Runnable() {
+            @Override
+            public void run() {
+                Media.error(app, text);
             }
         });
     }
@@ -79,6 +98,39 @@ public class UmpActivity extends NativeActivity {
     /** Called by the app from its own threads: the output devices ({@link Outputs#list}). */
     public String audioOutputs() {
         return Outputs.list(getApplicationContext());
+    }
+
+    /** Called by the app from its own threads: a USB device's bit-perfect formats ({@link BitPerfect#modes}). */
+    public String bitPerfectModes(int id) {
+        return BitPerfect.modes(getApplicationContext(), id);
+    }
+
+    /** Called by the app from its own threads: the device's mixer passes this format through ({@link BitPerfect#prefer}). */
+    public String bitPerfectPrefer(int id, int encoding, int rate, int channels) {
+        return BitPerfect.prefer(getApplicationContext(), id, encoding, rate, channels);
+    }
+
+    /** Called by the app from its own threads: mixed playback on the device again ({@link BitPerfect#clear}). */
+    public void bitPerfectClear(int id) {
+        BitPerfect.clear(getApplicationContext(), id);
+    }
+
+    /** Called by the app from its own thread: install the downloaded update ({@link Installer#start}). */
+    public String installUpdate(String path) {
+        return Installer.start(this, path);
+    }
+
+    /** Called by the app while it waits for Android to install the update ({@link Installer#state}). */
+    public String installState() {
+        return Installer.state;
+    }
+
+    @Override
+    protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        if (intent != null && Installer.ACTION.equals(intent.getAction())) {
+            Installer.answer(this, intent);
+        }
     }
 
     @Override
