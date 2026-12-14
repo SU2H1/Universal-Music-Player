@@ -405,7 +405,23 @@ impl Player {
     /// player, the equalizer and the volume. Every control of the desktop's playback bar is here.
     fn full_screen_phone_ui(&mut self, ui: &mut Ui, pal: &Palette) {
         let area = ui.max_rect();
+        self.phone.hits.clear();
         let (mut lyrics_on, mut up_next_on) = self.full_screen.as_ref().map(|f| (f.lyrics, f.up_next)).unwrap_or_default();
+        // Android's back gesture: an open menu first, then a card, then the lyrics or Up Next
+        // (back to the cover), then the player itself (a window open over it takes the gesture)
+        if ui.ctx().input(|i| i.key_pressed(egui::Key::BrowserBack)) && self.folder_browser.is_none() {
+            if egui::Popup::is_any_open(ui.ctx()) {
+                egui::Popup::close_all(ui.ctx());
+            } else if self.phone.card_sheet.is_some() {
+                self.phone.card_sheet = None;
+            } else if lyrics_on || up_next_on {
+                lyrics_on = false;
+                up_next_on = false;
+            } else {
+                self.leave_full_screen();
+                return;
+            }
+        }
         let mut hits = FsHits::default();
         let now = self.now.as_ref().map(|n| (n.path.clone(), n.active));
         let track = now.as_ref().map(|(p, _)| self.lib.track(p).cloned().unwrap_or_else(|| realhires::musiclib::Track { path: p.clone(), ..Default::default() }));
@@ -450,62 +466,32 @@ impl Player {
                 }
             }
         }
-        // ---- the foot first, from the bottom up: the buttons, the transport, the position, the song
-        let foot_buttons = Rect::from_min_max(pos2(col.left() + m, col.bottom() - 64.0), pos2(col.right() - m, col.bottom() - 16.0));
-        let transport = Rect::from_center_size(pos2(col.center().x, foot_buttons.top() - 44.0), vec2(col.width() - 2.0 * m, 64.0));
-        let bar = Rect::from_center_size(pos2(col.center().x, transport.top() - 26.0), vec2(col.width() - 2.0 * m - 84.0, 4.0));
-        let song_top = bar.top() - 82.0;
-        let has = now.is_some();
-        ui.scope_builder(egui::UiBuilder::new().max_rect(foot_buttons).layout(egui::Layout::left_to_right(Align::Center)).id_salt("fs-phone-foot"), |ui| {
-            ui.spacing_mut().item_spacing.x = 6.0;
-            let tip = if has_lyrics { tr!("Lyrics") } else { tr!("This song has no lyrics") };
-            let mic = icons::button(ui, Icon::Microphone, 36.0, lyrics_shown, has_lyrics, tip);
-            hits.buttons.push(("lyrics", mic.rect));
-            if mic.clicked() {
-                lyrics_on = !lyrics_on;
-                up_next_on = false;
-            }
-            let q = icons::button(ui, Icon::UpNext, 36.0, up_next_on && !lyrics_shown, true, tr!("Up Next"));
-            hits.buttons.push(("up_next", q.rect));
-            if q.clicked() {
-                up_next_on = !up_next_on;
-                lyrics_on = false;
-            }
-            let info = icons::button(ui, Icon::Info, 36.0, self.info.is_some(), has, tr!("Playback info"));
-            hits.buttons.push(("info", info.rect));
-            if info.clicked() {
-                self.open_info();
-            }
-            let eq = icons::button(ui, Icon::Equalizer, 36.0, self.state.eq.enabled, true, tr!("Equalizer"));
-            hits.buttons.push(("equalizer", eq.rect));
-            if eq.clicked() {
-                self.eq_open = !self.eq_open;
-            }
-            // 2.13 (item 10, batch 2): play on a network player
-            self.play_on_button(ui, pal, 36.0);
-            // 2.30 (item 30): the sleep timer, here on a phone, so Play stays in the middle above
-            self.sleep_timer_button(ui, 36.0 / 26.0);
-            ui.with_layout(egui::Layout::right_to_left(Align::Center), |ui| {
-                ui.spacing_mut().item_spacing.x = 6.0;
-                let w = ui.available_width() - 40.0;
-                self.volume_controls(ui, w.clamp(60.0, 140.0));
-            });
-        });
+        // ---- the foot first, from the bottom up (the user's asks of 2026-12-13, `phoneplayer.rs`):
+        // Play On, the quality and the queue; Previous, Play and Next; the position; the row of
+        // +, the sleep timer, Shuffle and Repeat; the song
+        let foot = Rect::from_min_max(pos2(col.left() + m, col.bottom() - 58.0), pos2(col.right() - m, col.bottom() - 12.0));
+        let transport = Rect::from_center_size(pos2(col.center().x, foot.top() - 40.0), vec2(col.width() - 2.0 * m, 64.0));
+        let bar = Rect::from_center_size(pos2(col.center().x, transport.top() - 20.0), vec2(col.width() - 2.0 * m - 84.0, 4.0));
+        let row = Rect::from_min_max(pos2(col.left() + m - 8.0, bar.top() - 62.0), pos2(col.right() - m + 8.0, bar.top() - 18.0));
+        let song_top = row.top() - 72.0;
+        if self.phone_fs_foot(ui, pal, foot, track.as_ref(), up_next_on && !lyrics_shown, &mut hits.buttons) {
+            up_next_on = !(up_next_on && !lyrics_shown);
+            lyrics_on = false;
+        }
+        let title = track.as_ref().map(|t| t.display_title()).unwrap_or_default();
+        let song = now.as_ref().map(|(p, _)| (p.as_str(), title.as_str()));
+        self.phone_fs_row(ui, pal, row, song, &mut hits.buttons);
         hits.transport = Some(transport);
-        // Play / Pause in the middle of the screen, Previous and Shuffle to its left, Next and
-        // Repeat to its right (the user's report of 2026-12-11: the row sat left of the middle;
-        // the sleep timer is in the row of buttons below)
-        let scale = 1.15;
-        let gap = 14.0;
+        // Play / Pause in the middle of the screen, Previous to its left and Next to its right
+        // (the user's report of 2026-12-11: the row sat left of the middle; Shuffle and Repeat
+        // are in the row above since 2026-12-14)
+        let scale = 1.25;
+        let gap = 28.0;
         let play = Rect::from_center_size(transport.center(), egui::Vec2::splat(42.0 * scale));
         let side = |from: f32, to: f32| Rect::from_min_max(pos2(from, transport.top()), pos2(to, transport.bottom()));
         ui.scope_builder(
             egui::UiBuilder::new().max_rect(side(transport.left(), play.left() - gap)).layout(egui::Layout::right_to_left(Align::Center)).id_salt("fs-transport-left"),
-            |ui| {
-                ui.spacing_mut().item_spacing.x = gap;
-                self.previous_button(ui, scale);
-                self.shuffle_button(ui, scale);
-            },
+            |ui| self.previous_button(ui, scale),
         );
         ui.scope_builder(egui::UiBuilder::new().max_rect(play).layout(egui::Layout::left_to_right(Align::Center)).id_salt("fs-transport"), |ui| {
             self.play_button(ui, scale);
@@ -513,11 +499,7 @@ impl Player {
         hits.buttons.push(("play", play));
         ui.scope_builder(
             egui::UiBuilder::new().max_rect(side(play.right() + gap, transport.right())).layout(egui::Layout::left_to_right(Align::Center)).id_salt("fs-transport-right"),
-            |ui| {
-                ui.spacing_mut().item_spacing.x = gap;
-                self.next_button(ui, scale);
-                self.repeat_button(ui, scale);
-            },
+            |ui| self.next_button(ui, scale),
         );
         if let (Some((_, active)), Some(t)) = (&now, &track) {
             let p = ui.painter().clone();
@@ -560,7 +542,36 @@ impl Player {
             let r = icon_at(ui, more, Icon::More, false, true, tr!("More"), "fs-more");
             hits.buttons.push(("more", more));
             let p2 = path.clone();
-            egui::Popup::menu(&r).show(|ui| self.song_menu(ui, &p2));
+            let mut go_eq = false;
+            // the player's own options first (they have no buttons of their own on a phone), then
+            // the song's menu
+            egui::Popup::menu(&r).show(|ui| {
+                let tip = if has_lyrics { tr!("Lyrics") } else { tr!("This song has no lyrics") };
+                if ui.add_enabled(has_lyrics, egui::Button::selectable(lyrics_shown, tr!("Lyrics"))).on_disabled_hover_text(tip).clicked() {
+                    lyrics_on = !lyrics_shown;
+                    up_next_on = false;
+                    ui.close();
+                }
+                if ui.add(egui::Button::selectable(self.info.is_some(), tr!("Playback info"))).clicked() {
+                    self.open_info();
+                    ui.close();
+                }
+                // (the phone's Equalizer is a page, a tab of its own by default)
+                if ui.button(tr!("Equalizer")).clicked() {
+                    go_eq = true;
+                    ui.close();
+                }
+                ui.horizontal(|ui| {
+                    ui.label(tr!("Volume"));
+                    self.volume_controls(ui, 150.0);
+                });
+                ui.separator();
+                self.song_menu(ui, &p2);
+            });
+            if go_eq {
+                self.full_screen_go(Page::Equalizer);
+                return;
+            }
             let liked = self.state.is_liked(path);
             let like = more.translate(vec2(-44.0, 0.0));
             let r = icon_at(ui, like, if liked { Icon::HeartFilled } else { Icon::Heart }, liked, true, if liked { tr!("Unlike") } else { tr!("Like") }, "fs-like");
@@ -638,5 +649,7 @@ impl Player {
             fs.up_next = up_next_on;
             fs.hits = hits;
         }
+        // + (and anything else that opens a card) shows its card over the player
+        self.phone_card_sheet(ui.ctx(), pal);
     }
 }

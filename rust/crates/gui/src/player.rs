@@ -4129,38 +4129,43 @@ impl Player {
         let tip = tr!("Shuffle: {mode}", mode = i18n::tr(shuffle_label(&self.state.shuffle)));
         let r = icons::button(ui, Icon::Shuffle, 30.0 * scale, shuffle_on, true, &tip);
         self.shuffle_button = r.rect;
-        egui::Popup::menu(&r).show(|ui| {
-            ui.label(RichText::new(tr!("Shuffle")).strong());
-            for m in SHUFFLE_MODES {
-                if ui.radio(self.state.shuffle == m, i18n::tr(shuffle_label(m))).clicked() {
-                    self.set_shuffle(m);
+        egui::Popup::menu(&r).show(|ui| self.shuffle_menu(ui));
+    }
+
+    /// Shuffle's menu: its modes, and keeping to one of the playing song's moods (the
+    /// transport's Shuffle on a click, the phone's full-screen Shuffle when held).
+    pub(crate) fn shuffle_menu(&mut self, ui: &mut Ui) {
+        let shuffle_on = self.state.shuffle != "off";
+        ui.label(RichText::new(tr!("Shuffle")).strong());
+        for m in SHUFFLE_MODES {
+            if ui.radio(self.state.shuffle == m, i18n::tr(shuffle_label(m))).clicked() {
+                self.set_shuffle(m);
+                ui.close();
+            }
+        }
+        // 2.23 (issue #13 item 25): one of the playing song's moods alone, when it has several
+        let picked = self.shuffle_mood_only().map(str::to_string);
+        let mut choices = self.shuffle_mood_choices();
+        if let Some(p) = picked.as_ref().filter(|p| !choices.contains(p)) {
+            choices.push(p.clone()); // still kept to it, so it can be turned off here
+        }
+        if !choices.is_empty() {
+            ui.separator();
+            ui.label(RichText::new(tr!("Keep to one mood")).strong());
+            for m in &choices {
+                let selected = picked.as_deref() == Some(m.as_str());
+                let r = ui.add_enabled(shuffle_on, egui::Button::selectable(selected, tr!("Only {mood}", mood = i18n::tr(m))));
+                let r = if shuffle_on {
+                    r.on_hover_text(tr!("While shuffling, only songs in this mood come next. Click it again to go back."))
+                } else {
+                    r.on_disabled_hover_text(tr!("Turn shuffle on to keep to one mood."))
+                };
+                if r.clicked() {
+                    self.set_shuffle_mood(if selected { None } else { Some(m) });
                     ui.close();
                 }
             }
-            // 2.23 (issue #13 item 25): one of the playing song's moods alone, when it has several
-            let picked = self.shuffle_mood_only().map(str::to_string);
-            let mut choices = self.shuffle_mood_choices();
-            if let Some(p) = picked.as_ref().filter(|p| !choices.contains(p)) {
-                choices.push(p.clone()); // still kept to it, so it can be turned off here
-            }
-            if !choices.is_empty() {
-                ui.separator();
-                ui.label(RichText::new(tr!("Keep to one mood")).strong());
-                for m in &choices {
-                    let selected = picked.as_deref() == Some(m.as_str());
-                    let r = ui.add_enabled(shuffle_on, egui::Button::selectable(selected, tr!("Only {mood}", mood = i18n::tr(m))));
-                    let r = if shuffle_on {
-                        r.on_hover_text(tr!("While shuffling, only songs in this mood come next. Click it again to go back."))
-                    } else {
-                        r.on_disabled_hover_text(tr!("Turn shuffle on to keep to one mood."))
-                    };
-                    if r.clicked() {
-                        self.set_shuffle_mood(if selected { None } else { Some(m) });
-                        ui.close();
-                    }
-                }
-            }
-        });
+        }
     }
 
     pub(crate) fn previous_button(&mut self, ui: &mut Ui, scale: f32) {
@@ -4194,15 +4199,19 @@ impl Player {
         };
         let tip = tr!("Repeat: {mode}", mode = i18n::tr(repeat_label(rep)));
         let r = icons::button(ui, rep_icon, 30.0 * scale, rep != "off", true, &tip);
-        egui::Popup::menu(&r).show(|ui| {
-            ui.label(RichText::new(tr!("Repeat")).strong());
-            for m in REPEAT_MODES {
-                if ui.radio(self.state.repeat == m, i18n::tr(repeat_label(m))).clicked() {
-                    self.set_repeat(m);
-                    ui.close();
-                }
+        egui::Popup::menu(&r).show(|ui| self.repeat_menu(ui));
+    }
+
+    /// Repeat's menu of modes (the transport's Repeat on a click, the phone's full-screen
+    /// Repeat when held).
+    pub(crate) fn repeat_menu(&mut self, ui: &mut Ui) {
+        ui.label(RichText::new(tr!("Repeat")).strong());
+        for m in REPEAT_MODES {
+            if ui.radio(self.state.repeat == m, i18n::tr(repeat_label(m))).clicked() {
+                self.set_repeat(m);
+                ui.close();
             }
-        });
+        }
     }
 
     pub(crate) fn sleep_timer_button(&mut self, ui: &mut Ui, scale: f32) {

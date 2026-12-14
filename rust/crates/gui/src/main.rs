@@ -172,6 +172,7 @@ mod ripwin;
 mod layouts228; // 2.28: profile pictures, stats, the profile button, Mainstream's Now Playing view (tests)
 mod phone; // issue #13 item 9: the phone layout
 mod phonealbum;
+mod phoneplayer;
 mod phonehome; // issue #13 item 9: a phone's Home and profile picture
 #[cfg(test)]
 mod phonelayout9;

@@ -11,7 +11,11 @@
 //! * the small player: a swipe left plays the next song, right the previous one, up opens the
 //!   full-screen player; on its cover (the user's asks of 2026-12-13), left and right do the same,
 //!   a swipe up shows the lyrics, a swipe down leaves it, a tap opens the album and holding the
-//!   jacket turns it over to the album's songs (and holding it again turns it back).
+//!   jacket turns it over to the album's songs (and holding it again turns it back);
+//! * the full-screen player's row: a tap on Shuffle or Repeat moves it to its next mode, holding
+//!   one opens its modes; + opens the song's playlists and moods, a check mark once it is in a
+//!   playlist; a tap on the quality shows the short word, holding it opens Playback info; the
+//!   back gesture closes a menu, then a card, then the lyrics or the queue, then the player.
 
 use egui::{pos2, vec2, Event, PointerButton, Pos2, Rect, TouchDeviceId, TouchId, TouchPhase};
 use realhires::settings::Settings;
@@ -120,6 +124,14 @@ fn hold(ctx: &egui::Context, p: &mut Player, at: Pos2) {
         run(ctx, p, vec![]);
     }
     run(ctx, p, vec![touch(TouchPhase::End, at), press(false), Event::PointerGone]);
+    settle(ctx, p);
+}
+
+/// Android's back gesture (egui-winit sends it as the BrowserBack key).
+fn back_gesture(ctx: &egui::Context, p: &mut Player) {
+    for pressed in [true, false] {
+        run(ctx, p, vec![Event::Key { key: egui::Key::BrowserBack, physical_key: None, pressed, repeat: false, modifiers: Default::default() }]);
+    }
     settle(ctx, p);
 }
 
@@ -295,13 +307,91 @@ fn touch_scrolls_the_phone_pages_9() {
     hold(&ctx, &mut p, cover);
     assert!(!p.np_songs && p.jacket.shows == "cover", "holding the back turns the jacket back");
 
-    // a swipe up shows the lyrics; the lyrics button hides them again
+    // a swipe up shows the lyrics; Android's back gesture brings the cover back (the player stays)
     swipe(&ctx, &mut p, cover, cover - vec2(0.0, 250.0), 8);
     let fs = p.full_screen.as_ref().expect("still in the full-screen player");
     assert!(fs.lyrics && fs.hits.lyrics.is_some(), "a swipe up on the cover shows the lyrics");
-    let mic = fs.hits.buttons.iter().find(|(k, _)| *k == "lyrics").unwrap().1.center();
-    tap(&ctx, &mut p, mic);
+    back_gesture(&ctx, &mut p);
     assert!(p.full_screen.as_ref().is_some_and(|f| !f.lyrics && f.hits.cover.is_some()), "the cover is back");
+
+    // ---- the row under the song and the foot (the user's asks of 2026-12-13): a tap on Shuffle
+    // or Repeat moves it to its next mode, holding one opens its modes; + adds the song to a
+    // playlist or a mood and is a check mark once the song is in a playlist; a tap on the quality
+    // switches between the details and the short word, holding it opens Playback info
+    let fsb = |p: &Player, k: &str| p.full_screen.as_ref().unwrap().hits.button(k).unwrap_or_else(|| panic!("no {k}")).center();
+    p.set_shuffle("off");
+    p.set_repeat("off");
+    settle(&ctx, &mut p);
+    let at = fsb(&p, "shuffle");
+    tap(&ctx, &mut p, at);
+    assert_eq!(p.state.shuffle, "songs", "a tap on Shuffle turns it on");
+    tap(&ctx, &mut p, at);
+    let t = settle(&ctx, &mut p);
+    assert_eq!(p.state.shuffle, "library", "the next tap, the next mode");
+    assert!(t.iter().any(|(x, _)| x == "Shuffle: All songs in the library"), "the mode is said in the row: {t:?}");
+    hold(&ctx, &mut p, at);
+    let t = settle(&ctx, &mut p);
+    assert_eq!(p.state.shuffle, "library", "holding changes nothing by itself");
+    let pick = text_rect(&t, "Same album").unwrap_or_else(|| panic!("holding Shuffle opens its modes: {t:?}"));
+    tap(&ctx, &mut p, pick.center());
+    assert_eq!(p.state.shuffle, "album", "a mode chosen in the menu");
+    let at = fsb(&p, "repeat");
+    tap(&ctx, &mut p, at);
+    assert_eq!(p.state.repeat, "album", "a tap on Repeat repeats the album");
+    tap(&ctx, &mut p, at);
+    assert_eq!(p.state.repeat, "song", "then the song");
+    hold(&ctx, &mut p, at);
+    let t = settle(&ctx, &mut p);
+    assert!(text_rect(&t, "Stop after this song").is_some(), "holding Repeat opens its modes: {t:?}");
+    back_gesture(&ctx, &mut p);
+    let t = settle(&ctx, &mut p);
+    assert!(text_rect(&t, "Stop after this song").is_none() && p.full_screen.is_some(), "the back gesture closes the menu first, and the player stays");
+    hold(&ctx, &mut p, at);
+    let t = settle(&ctx, &mut p);
+    let pick = text_rect(&t, "Off").unwrap_or_else(|| panic!("holding Repeat opens its modes: {t:?}"));
+    tap(&ctx, &mut p, pick.center());
+    assert_eq!(p.state.repeat, "off");
+    p.set_shuffle("off");
+    settle(&ctx, &mut p);
+    // the quality: "24 BIT …" first, the short word after a tap (kept), Playback info when held
+    let t = settle(&ctx, &mut p);
+    assert!(t.iter().any(|(x, _)| x.contains(" BIT ") && x.ends_with("FLAC")), "the quality in full: {t:?}");
+    assert!(!p.state.quality_short);
+    let at = fsb(&p, "quality");
+    tap(&ctx, &mut p, at);
+    let t = settle(&ctx, &mut p);
+    assert!(p.state.quality_short && t.iter().any(|(x, _)| x == "Lossless"), "a tap shows the short word: {t:?}");
+    assert!(p.info.is_none());
+    hold(&ctx, &mut p, at);
+    assert!(p.info.is_some() && p.state.quality_short, "holding the quality opens Playback info, and switches nothing");
+    p.info = None;
+    settle(&ctx, &mut p);
+    tap(&ctx, &mut p, at);
+    assert!(!p.state.quality_short, "a tap shows the details again");
+    // +: the playlists and moods for the song; a check mark once it is in a playlist
+    let playing = now(&p).unwrap();
+    let at = fsb(&p, "add");
+    tap(&ctx, &mut p, at);
+    let t = settle(&ctx, &mut p);
+    assert!(matches!(&p.phone.card_sheet, Some(crate::phonealbum::CardSheet::AddTo(paths, _)) if *paths == vec![playing.clone()]), "+ opens the song's card");
+    assert!(text_rect(&t, "New Playlist…").is_some() && text_rect(&t, "Happy").is_some(), "playlists and moods: {t:?}");
+    back_gesture(&ctx, &mut p);
+    assert!(p.phone.card_sheet.is_none() && p.full_screen.is_some(), "the back gesture closes the card first");
+    p.state.create_playlist("Road", &[playing.clone()], 0.0);
+    settle(&ctx, &mut p);
+    let at = fsb(&p, "add");
+    tap(&ctx, &mut p, at);
+    let t = settle(&ctx, &mut p);
+    assert!(text_rect(&t, "Road").is_some(), "the playlist is listed, ticked: {t:?}");
+    let shade = pos2(W / 2.0, 30.0);
+    tap(&ctx, &mut p, shade);
+    assert!(p.phone.card_sheet.is_none(), "a tap beside the card closes it");
+    // the queue at the foot takes the cover's place, and the back gesture brings the cover back
+    let at = fsb(&p, "up_next");
+    tap(&ctx, &mut p, at);
+    assert!(p.full_screen.as_ref().is_some_and(|f| f.up_next && f.hits.up_next_panel.is_some()), "the queue button shows Up Next");
+    back_gesture(&ctx, &mut p);
+    assert!(p.full_screen.as_ref().is_some_and(|f| !f.up_next && f.hits.cover.is_some()), "the cover is back");
 
     // a tap on the jacket opens the album
     tap(&ctx, &mut p, cover);

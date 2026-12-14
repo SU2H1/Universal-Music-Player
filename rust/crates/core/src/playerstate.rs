@@ -227,6 +227,10 @@ pub struct PlayerState {
     /// ([[item, time], ...]) in player.json, written only when there is one
     pub home_pins: Vec<String>,
     pub home_removed: Vec<(String, f64)>,
+    /// issue #13 item 9 (the user's ask of 2026-12-13): a phone's full-screen player shows the
+    /// song's quality as a short word ("Hi-Res") instead of its details ("24 BIT 48 KHZ …"); a
+    /// tap on it switches; "quality_short" in player.json, written only when true
+    pub quality_short: bool,
     /// 2.10 (the user's ask of 2026-12-09, "a For You playlist for every month"): the month
     /// ("YYYY-MM", `recommend::month_of()`) whose For You playlist was made last, so each
     /// month gets one (and not again after its playlist was deleted); "monthly_mix" in
@@ -335,6 +339,7 @@ impl Default for PlayerState {
             shuffle_gap: 0,
             pins: vec![],
             home_pins: vec![],
+            quality_short: false,
             home_removed: vec![],
             monthly_mix: String::new(),
             previous_theme: String::new(),
@@ -1119,6 +1124,7 @@ impl PlayerState {
             .put_if("home_removed", !self.home_removed.is_empty(), || {
                 Value::Array(self.home_removed.iter().map(|(i, t)| Value::Array(vec![Value::Str(i.clone()), Value::Float(*t)])).collect())
             })
+            .put_if("quality_short", self.quality_short, || Value::Bool(true))
             .put_if("monthly_mix", !self.monthly_mix.is_empty(), || Value::Str(self.monthly_mix.clone()))
             .put_if("previous_theme", !self.previous_theme.is_empty(), || Value::Str(self.previous_theme.clone()))
             .put_if("network_places", !self.network_places.is_empty(), || {
@@ -1327,6 +1333,7 @@ impl PlayerState {
                 st.set_home_pinned(item, true);
             }
         }
+        st.quality_short = matches!(data.get("quality_short"), Some(Value::Bool(true)));
         if let Some(Value::Array(given)) = data.get("home_removed") {
             for pair in given {
                 if let Value::Array(pair) = pair {
@@ -1523,6 +1530,9 @@ mod tests {
         assert_eq!((back.home_pins, back.home_removed), (st.home_pins.clone(), st.home_removed.clone()));
         let empty = crate::json::dumps(&PlayerState::default().to_json(), crate::json::Style::COMPACT);
         assert!(!empty.contains("home_pins") && !empty.contains("home_removed"), "written only when there is one");
+        st.quality_short = true;
+        let back = PlayerState::from_json(&st.to_json());
+        assert!(back.quality_short && !empty.contains("quality_short"), "the short quality word is kept, written only when on");
     }
 
     #[test]

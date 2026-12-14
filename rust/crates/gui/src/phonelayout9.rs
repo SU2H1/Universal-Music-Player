@@ -357,13 +357,20 @@ fn the_phone_layout_9() {
     let t = settle(&ctx, &mut p);
     assert!(too_wide(&t).is_empty(), "the full-screen player runs past the phone's edge: {:?}", too_wide(&t));
     // the phone's full-screen player: every control of the playback bar, one part under the other
+    // (the user's asks of 2026-12-13: a row of +, the sleep timer, Shuffle and Repeat; Play On,
+    // the quality and the queue at the foot; the rest in ⋯)
     let fs = p.full_screen.as_ref().unwrap().hits.clone();
-    for b in ["exit", "lyrics", "up_next", "info", "equalizer", "like", "more"] {
+    for b in ["exit", "add", "sleep", "shuffle", "repeat", "play_on", "quality", "up_next", "like", "more"] {
         let r = fs.button(b).unwrap_or_else(|| panic!("{b} is not in the phone's full-screen player: {:?}", fs.buttons));
         assert!(r.left() >= 0.0 && r.right() <= W, "{b} at {r:?}");
     }
     let (cover, title, seek, transport) = (fs.cover.unwrap(), fs.title.unwrap(), fs.seek.unwrap(), fs.transport.unwrap());
     assert!(cover.bottom() < title.top() && title.bottom() < seek.top() && seek.bottom() < transport.top(), "{fs:?}");
+    let (add, shuffle, quality) = (fs.button("add").unwrap(), fs.button("shuffle").unwrap(), fs.button("quality").unwrap());
+    assert!(title.bottom() < add.top() && add.bottom() < seek.top() && (shuffle.center().y - add.center().y).abs() < 1.0, "the row lies between the song and the position: {fs:?}");
+    assert!(add.center().x < W / 2.0 && shuffle.center().x > W / 2.0 && fs.button("repeat").unwrap().left() > shuffle.right(), "+ and the timer at the left, Shuffle then Repeat at the right");
+    assert!(transport.bottom() < quality.top() && (quality.center().x - W / 2.0).abs() < 1.0, "the quality in the middle of the foot: {quality:?}");
+    assert!(fs.button("play_on").unwrap().right() < quality.left() && fs.button("up_next").unwrap().left() > quality.right(), "Play On left of it, the queue right of it");
     // the user's report of 2026-12-11: Play / Pause in the middle of the screen
     let play = fs.button("play").expect("Play");
     assert!((play.center().x - W / 2.0).abs() < 1.0, "Play / Pause at {play:?}, not in the middle of {W}");
@@ -371,12 +378,17 @@ fn the_phone_layout_9() {
     assert!(p.full_screen.as_ref().unwrap().hits.up_next_panel.is_some(), "Up Next takes the cover's place");
     // the user's report of 2026-12-11: Playback info and the Equalizer ran off the phone's left
     // edge, cutting their labels and values off; on a phone every window is a sheet across the
-    // screen, standing on its foot (one opened later lies over the one before)
+    // screen, standing on its foot
     assert!(windows(&ctx).is_empty(), "no window is open yet: {:?}", windows(&ctx));
-    for (b, title) in [("info", "Playback info"), ("equalizer", "Equalizer")] {
-        tap(&ctx, &mut p, fs.button(b).unwrap().center());
+    {
+        // Playback info in the player's ⋯, above the song's own options (and when the quality is held)
+        tap(&ctx, &mut p, fs.button("more").unwrap().center());
         let t = settle(&ctx, &mut p);
-        assert!(shows(&t, title), "{b} opened no {title} window");
+        assert!(shows(&t, "Lyrics") && shows(&t, "Volume") && shows(&t, "Play Next"), "⋯ holds the player's options and the song's: {t:?}");
+        tap(&ctx, &mut p, text_at(&t, "Playback info"));
+        let t = settle(&ctx, &mut p);
+        let title = "Playback info";
+        assert!(shows(&t, title) && p.info.is_some(), "⋯ {title} opened no window");
         let shown = windows(&ctx);
         assert!(!shown.is_empty(), "{title} is no window");
         for r in &shown {
@@ -385,6 +397,14 @@ fn the_phone_layout_9() {
         }
         assert!(too_left(&t).is_empty() && too_wide(&t).is_empty(), "{title} runs past the phone's edges: {:?} {:?}", too_left(&t), too_wide(&t));
     }
+    p.info = None;
+    settle(&ctx, &mut p);
+    // the Equalizer in ⋯ opens the phone's Equalizer page
+    tap(&ctx, &mut p, fs.button("more").unwrap().center());
+    let t = settle(&ctx, &mut p);
+    tap(&ctx, &mut p, text_at(&t, "Equalizer"));
+    assert!(p.full_screen.is_none() && p.page == Page::Equalizer, "⋯ Equalizer opens the Equalizer page");
+    p.toggle_full_screen();
     p.info = None;
     p.eq_open = false;
     settle(&ctx, &mut p);
@@ -405,7 +425,7 @@ fn the_phone_layout_9() {
     assert!(cover.right() <= title.left() && cover.right() <= seek.left() && cover.right() <= transport.left(), "the cover is not left of the rest: {side:?}");
     assert!(cover.top() >= 0.0 && cover.bottom() <= W && cover.width() >= W * 0.7, "the cover at {cover:?} does not fill the screen's height");
     assert!(title.bottom() < seek.top() && seek.bottom() < transport.top(), "{side:?}");
-    for b in ["exit", "lyrics", "up_next", "info", "equalizer", "like", "more", "play"] {
+    for b in ["exit", "add", "sleep", "shuffle", "repeat", "play_on", "quality", "up_next", "like", "more", "play"] {
         let r = side.button(b).unwrap_or_else(|| panic!("{b} is not in the sideways full-screen player"));
         assert!(r.left() >= 0.0 && r.right() <= H && r.top() >= 0.0 && r.bottom() <= W, "{b} at {r:?}");
         assert!(!r.intersects(cover), "{b} at {r:?} lies on the cover {cover:?}");
