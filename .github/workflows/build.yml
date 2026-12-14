@@ -86,9 +86,7 @@ jobs:
           - arch: arm64          # Apple Silicon (M1 and later)
             runner: macos-latest
             macos_min: "12.0"    # bundled FFmpeg (martin-riedl.de) needs 12
-          - arch: x86_64         # Intel Macs
-            runner: macos-15-intel
-            macos_min: "10.15"
+          # Intel Macs (x86_64) are no longer built or released: the user's decision of 2026-12-14
     runs-on: ${{ matrix.runner }}
     steps:
       - uses: actions/checkout@v5
@@ -243,7 +241,7 @@ jobs:
         with:
           tag_name: ${{ needs.prepare.outputs.tag }}
           target_commitish: ${{ github.sha }}
-          name: Universal Music Player ${{ needs.prepare.outputs.tag }}
+          name: Universal Music Player ${{ needs.prepare.outputs.tag }} (Desktop)
           body_path: notes.md
           generate_release_notes: true
           make_latest: "true"

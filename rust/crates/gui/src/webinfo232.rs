@@ -1,0 +1,516 @@
+//! 2.32 (the user's asks of 2026-12-13; the tests, Rust app only), headlessly in a 1024 × 768
+//! window like the CI runners' screens, against a fake MusicBrainz, Wikidata, Wikipedia and
+//! Commons on 127.0.0.1 (`$REALHIRES_WEBINFO`), so no real service is ever contacted:
+//!
+//! * an album page stands on the colour of its cover, says the quality most of its songs
+//!   have, and shows the album's description from Wikipedia under its buttons: three lines
+//!   with Read more, which shows the rest, and the article's link;
+//! * an artist page shows the artist's photo from Commons, round, which opens the photo's
+//!   page, and the artist's description as the album page does; an artist without a photo
+//!   shows the cover of its latest album, which opens that album;
+//! * only the names are sent, with the app's User-Agent; what was found is kept, so a page
+//!   is looked up once (also after a restart); the setting turns it all off; in Japanese the
+//!   Japanese article is asked for first;
+//! * a photo the user chooses comes first, also with the setting off, and Use the Automatic
+//!   Photo goes back.
+
+use std::io::{Read, Write};
+use std::process::Command;
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
+
+use egui::{pos2, vec2, Event, Rect};
+use realhires::settings::Settings;
+use realhires::{i18n, musiclib, playerstate};
+
+use crate::player::{Page, Player};
+
+const W: f32 = 1024.0;
+const H: f32 = 768.0;
+
+type Texts = Vec<(String, Rect)>;
+
+fn texts_of(out: &egui::FullOutput) -> (Texts, usize) {
+    fn walk(shape: &egui::Shape, out: &mut Texts, meshes: &mut usize) {
+        match shape {
+            egui::Shape::Text(t) => {
+                out.push((t.galley.text().to_string(), Rect::from_min_size(t.pos, t.galley.size())))
+            }
+            egui::Shape::Mesh(m) if m.texture_id == egui::TextureId::default() && m.vertices.len() == 4 => {
+                // the header's backdrop: four vertices, the top two of one colour
+                let v = &m.vertices;
+                let wide = v[1].pos.x - v[0].pos.x > 500.0;
+                if wide && v[0].color == v[1].color && v[2].color == v[3].color && v[0].color != v[2].color {
+                    *meshes += 1;
+                }
+            }
+            egui::Shape::Vec(v) => v.iter().for_each(|s| walk(s, out, meshes)),
+            _ => {}
+        }
+    }
+    let (mut v, mut meshes) = (vec![], 0);
+    out.shapes.iter().for_each(|s| walk(&s.shape, &mut v, &mut meshes));
+    (v, meshes)
+}
+
+fn isolate(tmp: &std::path::Path) {
+    let _ = std::fs::remove_dir_all(tmp);
+    std::fs::create_dir_all(tmp).unwrap();
+    std::env::set_var("REALHIRES_NO_ANIMATION", "1");
+    std::env::set_var("REALHIRES_RESULTS", tmp.join("results.sqlite"));
+    std::env::set_var("REALHIRES_SETTINGS", tmp.join("settings.json"));
+    std::env::set_var(musiclib::LIBRARY_ENV, tmp.join("library.sqlite"));
+    std::env::set_var(playerstate::PLAYER_ENV, tmp.join("player.json"));
+    std::env::set_var(crate::audio::BACKEND_ENV, "null");
+    std::env::set_var(realhires::themes::THEMES_ENV, tmp.join("themes.json"));
+    std::env::set_var(realhires::smarttabs::TABS_ENV, tmp.join("tabs"));
+    std::env::set_var(realhires::covers::COVERS_ENV, tmp.join("covers"));
+    std::env::set_var(realhires::trash::TRASH_ENV, tmp.join("trash"));
+    std::env::set_var(realhires::librarydata::LOCAL_ENV, tmp.join("library-data.json"));
+    std::env::set_var(realhires::applog::LOGS_ENV, tmp.join("logs"));
+    std::env::set_var(realhires::musicbrainz::INTERVAL_ENV, "0");
+}
+
+/// `$REALHIRES_WEBINFO` while the test runs (taken away again, also when it fails).
+struct Server;
+
+impl Drop for Server {
+    fn drop(&mut self) {
+        std::env::remove_var(realhires::webinfo::SERVER_ENV);
+        std::env::remove_var(realhires::musicbrainz::INTERVAL_ENV);
+    }
+}
+
+fn run(ctx: &egui::Context, p: &mut Player, events: Vec<Event>) -> (Texts, usize) {
+    let raw = egui::RawInput {
+        screen_rect: Some(Rect::from_min_size(pos2(0.0, 0.0), vec2(W, H))),
+        events,
+        ..Default::default()
+    };
+    let out = ctx.run_ui(raw, |ui| p.ui(ui));
+    let t = texts_of(&out);
+    out.drop_without_applying_deltas();
+    t
+}
+
+fn settle(ctx: &egui::Context, p: &mut Player, frames: usize) -> (Texts, usize) {
+    for _ in 0..frames {
+        run(ctx, p, vec![]);
+    }
+    run(ctx, p, vec![])
+}
+
+fn run_until(ctx: &egui::Context, p: &mut Player, what: &str, done: impl Fn(&Player) -> bool) {
+    let t0 = Instant::now();
+    while !done(p) {
+        assert!(t0.elapsed() < Duration::from_secs(60), "timed out waiting for {what}");
+        run(ctx, p, vec![]);
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    settle(ctx, p, 3);
+}
+
+fn press(at: egui::Pos2, pressed: bool) -> Event {
+    Event::PointerButton { pos: at, button: egui::PointerButton::Primary, pressed, modifiers: Default::default() }
+}
+
+fn click(ctx: &egui::Context, p: &mut Player, at: egui::Pos2) {
+    run(ctx, p, vec![Event::PointerMoved(at)]);
+    run(ctx, p, vec![press(at, true)]);
+    run(ctx, p, vec![press(at, false)]);
+    settle(ctx, p, 2);
+}
+
+fn has(texts: &Texts, part: &str) -> bool {
+    texts.iter().any(|(t, _)| t.contains(part))
+}
+
+/// A picture of `w` × `h` pixels in one strong colour, as a PNG.
+fn picture(w: u32, h: u32, rgb: [u8; 3]) -> Vec<u8> {
+    let img = image::RgbaImage::from_fn(w, h, |x, y| {
+        let shade = ((x + y) % 7) as u8;
+        image::Rgba([rgb[0].saturating_sub(shade), rgb[1], rgb[2], 255])
+    });
+    let mut out = std::io::Cursor::new(Vec::new());
+    img.write_to(&mut out, image::ImageFormat::Png).unwrap();
+    out.into_inner()
+}
+
+const NIGHT_DRIVE_EN: &str = "Night Drive is the second studio album by the English band The Example Band, released in 2024 \
+     on Example Records. Recorded over two winters in a converted garage, it moves from the guitar pop of their first \
+     record towards long, slow songs built on synthesisers and a drum machine. The album was praised for its warmth and \
+     its sense of space, and its single Headlights became the band's first hit. It reached the top ten in four countries \
+     and was named one of the albums of the year by several magazines, which singled out its closing song.\n\nA second \
+     paragraph that the page never shows.";
+const NIGHT_DRIVE_JA: &str = "『ナイト・ドライブ』は、イギリスのバンド、ジ・イグザンプル・バンドが2024年に発表した2作目のスタジオ・アルバムである。\
+     改装したガレージで二度の冬をかけて録音され、デビュー作のギター・ポップから、シンセサイザーとドラムマシンによるゆったりとした長い曲へと移った。\
+     その温かさと広がりのある音が評価され、シングル「ヘッドライツ」はバンド初のヒットとなった。四か国でトップ10に入り、多くの音楽誌が年間ベスト・アルバムに選んだ。";
+
+const BAND_EN: &str = "The Example Band is an English band formed in Leeds in 2015. Its four members met at art \
+     school and began by playing covers of old soul records in pubs, before their own songs, slow and built on \
+     synthesisers, found a following online. Their first album, Early Days, came out in 2019, and their second, \
+     Night Drive, reached the top ten in four countries.";
+const BAND_JA: &str = "ジ・イグザンプル・バンドは、2015年にリーズで結成されたイギリスのバンドである。\
+     美術学校で出会った4人が、パブで古いソウルのカバーを演奏することから始めた。";
+
+struct Fake {
+    url: String,
+    /// (path with its query, User-Agent)
+    seen: Arc<Mutex<Vec<(String, String)>>>,
+}
+
+fn fake_services() -> Fake {
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let url = format!("http://{}", listener.local_addr().unwrap());
+    let seen = Arc::new(Mutex::new(Vec::<(String, String)>::new()));
+    let (seen2, base) = (seen.clone(), url.clone());
+    let photo = picture(300, 400, [210, 30, 40]);
+    std::thread::spawn(move || {
+        for stream in listener.incoming() {
+            let Ok(mut stream) = stream else { continue };
+            let (seen, base, photo) = (seen2.clone(), base.clone(), photo.clone());
+            std::thread::spawn(move || {
+                let mut buf = [0u8; 16384];
+                let n = stream.read(&mut buf).unwrap_or(0);
+                let request = String::from_utf8_lossy(&buf[..n]).to_string();
+                let path = request.split_whitespace().nth(1).unwrap_or("").to_string();
+                let agent = request
+                    .lines()
+                    .find(|l| l.to_lowercase().starts_with("user-agent:"))
+                    .map(|l| l[11..].trim().to_string())
+                    .unwrap_or_default();
+                seen.lock().unwrap().push((path.clone(), agent));
+                let json = |body: String| (200, "application/json", body.into_bytes());
+                let rg = |id: &str, title: &str, artist: &str, aid: &str| {
+                    format!(
+                        r#"{{"release-groups":[{{"id":"{id}","score":100,"title":"{title}","primary-type":"Album","artist-credit":[{{"name":"{artist}","artist":{{"id":"{aid}","name":"{artist}"}}}}]}}]}}"#
+                    )
+                };
+                let (status, ctype, body) = if path.starts_with("/ws/2/release-group?") {
+                    if path.contains("Night+Drive") {
+                        json(rg("rg1", "Night Drive", "The Example Band", "a1"))
+                    } else if path.contains("Early+Days") {
+                        json(rg("rg3", "Early Days", "The Example Band", "a1"))
+                    } else if path.contains("Quiet+Hours") {
+                        json(rg("rg2", "Quiet Hours", "Lone Fiddler", "a2"))
+                    } else {
+                        json(r#"{"release-groups":[]}"#.into())
+                    }
+                } else if path.starts_with("/ws/2/release-group/rg1?") {
+                    json(r#"{"id":"rg1","relations":[{"type":"wikidata","url":{"resource":"https://www.wikidata.org/wiki/Q101"}}]}"#.into())
+                } else if path.starts_with("/ws/2/release-group/") || path.starts_with("/ws/2/artist/a2?") {
+                    json(r#"{"id":"x","relations":[]}"#.into())
+                } else if path.starts_with("/ws/2/artist/a1?") {
+                    json(r#"{"id":"a1","relations":[{"type":"wikidata","url":{"resource":"https://www.wikidata.org/wiki/Q201"}}]}"#.into())
+                } else if path.starts_with("/ws/2/artist?") {
+                    json(r#"{"artists":[]}"#.into())
+                } else if path.starts_with("/wikidata/w/api.php")
+                    && path.contains("wbgetentities")
+                    && path.contains("Q101")
+                {
+                    json(r#"{"entities":{"Q101":{"id":"Q101","sitelinks":{"enwiki":{"title":"Night Drive (album)"},"jawiki":{"title":"ナイト・ドライブ"}}}}}"#.into())
+                } else if path.starts_with("/wikidata/w/api.php")
+                    && path.contains("wbgetentities")
+                    && path.contains("Q201")
+                {
+                    json(r#"{"entities":{"Q201":{"id":"Q201","sitelinks":{"enwiki":{"title":"The Example Band"},"jawiki":{"title":"ジ・イグザンプル・バンド"}}}}}"#.into())
+                } else if path.starts_with("/wikidata/w/api.php")
+                    && path.contains("wbgetclaims")
+                    && path.contains("Q201")
+                {
+                    json(r#"{"claims":{"P18":[{"mainsnak":{"snaktype":"value","datavalue":{"value":"Example Band 2024.jpg","type":"string"}},"rank":"normal"}]}}"#.into())
+                } else if path.starts_with("/enwiki/w/api.php") || path.starts_with("/jawiki/w/api.php") {
+                    // the band's article (its English title, or its Japanese one, which starts with ジ)
+                    let band = path.contains("titles=The+Example+Band") || path.contains("titles=%E3%82%B8");
+                    let (title, text) = match (path.starts_with("/enwiki/"), band) {
+                        (true, false) => ("Night Drive (album)", NIGHT_DRIVE_EN),
+                        (true, true) => ("The Example Band", BAND_EN),
+                        (false, false) => ("ナイト・ドライブ", NIGHT_DRIVE_JA),
+                        (false, true) => ("ジ・イグザンプル・バンド", BAND_JA),
+                    };
+                    let str_of = |t: &str| {
+                        realhires::json::dumps(&realhires::json::Value::Str(t.into()), realhires::json::Style::COMPACT)
+                    };
+                    let (title, page) = (str_of(title), str_of(text));
+                    json(format!(r#"{{"query":{{"pages":[{{"pageid":1,"ns":0,"title":{title},"extract":{page}}}]}}}}"#))
+                } else if path.starts_with("/commons/w/api.php") {
+                    json(format!(
+                        r#"{{"query":{{"pages":[{{"ns":6,"title":"File:Example Band 2024.jpg","imageinfo":[{{"thumburl":"{base}/upload/band.png","url":"{base}/upload/band-full.png","descriptionurl":"https://commons.wikimedia.org/wiki/File:Example_Band_2024.jpg","extmetadata":{{"Artist":{{"value":"<a href=\"//commons.wikimedia.org/wiki/User:Jane\">Jane Photographer</a>"}},"LicenseShortName":{{"value":"CC BY-SA 4.0"}}}}}}]}}]}}}}"#
+                    ))
+                } else if path == "/upload/band.png" {
+                    (200, "image/png", photo)
+                } else {
+                    (404, "text/plain", b"not found".to_vec())
+                };
+                let mut out = format!(
+                    "HTTP/1.1 {status} {}\r\nContent-Type: {ctype}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                    if status == 200 { "OK" } else { "Not Found" },
+                    body.len()
+                )
+                .into_bytes();
+                out.extend_from_slice(&body);
+                let _ = stream.write_all(&out);
+            });
+        }
+    });
+    Fake { url, seen }
+}
+
+/// A player whose library holds `songs` (title, artist, album, year), each a short tone; a
+/// red cover.png beside the songs of `covered`.
+fn player(ctx: &egui::Context, tmp: &std::path::Path, songs: &[(&str, &str, &str, &str)], covered: &str) -> Player {
+    let music = tmp.join("Music");
+    for (i, (title, artist, album, year)) in songs.iter().enumerate() {
+        let dir = music.join(album);
+        std::fs::create_dir_all(&dir).unwrap();
+        if *album == covered {
+            std::fs::write(dir.join("cover.png"), picture(64, 64, [200, 20, 30])).unwrap();
+        }
+        let out = realhires::paths::abspath(&dir.join(format!("{:02}.flac", i + 1)).to_string_lossy());
+        let src = format!("sine=frequency={}:sample_rate=8000:duration=20", 220 + 20 * i);
+        let meta = [
+            format!("title={title}"),
+            format!("artist={artist}"),
+            format!("album={album}"),
+            format!("date={year}"),
+            format!("track={}", i + 1),
+        ];
+        let mut args: Vec<&str> = vec!["-v", "error", "-y", "-f", "lavfi", "-i", &src];
+        for m in &meta {
+            args.extend(["-metadata", m.as_str()]);
+        }
+        args.push(&out);
+        assert!(Command::new(realhires::probe::tool("ffmpeg")).args(&args).status().unwrap().success());
+    }
+    let mut cfg = Settings::default();
+    cfg.library_folders = vec![music.to_string_lossy().into_owned()];
+    cfg.analyse_moods = false;
+    cfg.theme = "Light".into();
+    realhires::settings::save(&cfg, None).unwrap();
+    restart(ctx, songs.len(), cfg)
+}
+
+fn restart(ctx: &egui::Context, songs: usize, cfg: Settings) -> Player {
+    let mut p = Player::new(ctx, cfg, vec![]);
+    let t0 = Instant::now();
+    while !(p.lib.tracks.len() == songs && !p.library_updating()) {
+        assert!(t0.elapsed() < Duration::from_secs(90), "timed out waiting for the library");
+        run(ctx, &mut p, vec![]);
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    p
+}
+
+fn album_key(p: &Player, title: &str) -> String {
+    p.lib.albums.iter().find(|a| a.title == title).unwrap_or_else(|| panic!("the album {title}")).key.clone()
+}
+
+#[test]
+fn album_descriptions_and_artist_photos_232() {
+    let en: &[&str] = &["en"];
+    let _env = crate::TEST_ENV.lock().unwrap_or_else(|e| e.into_inner());
+    i18n::set_thread_language("English");
+    let tmp = std::env::temp_dir().join(format!("rhr-webinfo232-{}", std::process::id()));
+    isolate(&tmp);
+    let fake = fake_services();
+    let _server = Server;
+    std::env::set_var(realhires::webinfo::SERVER_ENV, &fake.url);
+    let ctx = egui::Context::default();
+    let songs = [
+        ("Headlights", "The Example Band", "Night Drive", "2024"),
+        ("Overpass", "The Example Band", "Night Drive", "2024"),
+        ("First Light", "The Example Band", "Early Days", "2019"),
+        ("Reel", "Lone Fiddler", "Quiet Hours", "2010"),
+        ("Untold", "Lone Fiddler", "Unknown Shores", "2021"),
+    ];
+    let mut p = player(&ctx, &tmp, &songs, "Night Drive");
+    let night = album_key(&p, "Night Drive");
+
+    // the album page: the description, three lines with Read more, and the article's link
+    p.go(Page::Album(night.clone()));
+    run_until(&ctx, &mut p, "the description", |p| p.webinfo.about_rect.is_some() && p.covers.colour(&night).is_some());
+    let (texts, backdrops) = settle(&ctx, &mut p, 2);
+    assert!(has(&texts, "Night Drive is the second studio album"), "the description is shown");
+    assert!(!has(&texts, "A second paragraph"), "only its first paragraph");
+    assert!(
+        texts.iter().any(|(t, _)| t.contains("2024") && t.contains("Lossless")),
+        "the year and the quality: {texts:?}"
+    );
+    assert_eq!(backdrops, 1, "the header stands on the cover's colour");
+    let about = p.webinfo.about_rect.unwrap();
+    // the body text's lines are about 18 points high
+    let line = 15.0;
+    assert!(about.height() > 2.0 * line && about.height() < 80.0, "three lines: {about:?}");
+    assert!(about.right() <= W && about.bottom() < H - 100.0, "on the screen: {about:?}");
+    let more = p.webinfo.more_rect.expect("Read more");
+    assert!(has(&texts, "Read more"));
+    let song = texts.iter().find(|(t, _)| t == "Headlights").map(|(_, r)| *r).expect("the album's songs");
+    assert!(song.bottom() < H, "the songs stay on the screen below it: {song:?}");
+    click(&ctx, &mut p, more.center());
+    let (texts, _) = settle(&ctx, &mut p, 2);
+    assert!(p.webinfo.about_rect.unwrap().height() > about.height() + line, "Read more shows the rest");
+    assert!(has(&texts, "Show less"));
+    let source = p.webinfo.source_rect.expect("the article's link");
+    click(&ctx, &mut p, source.center());
+    assert!(
+        crate::web::fake::opened().iter().any(|u| u == "https://en.wikipedia.org/wiki/Night_Drive_(album)"),
+        "{:?}",
+        crate::web::fake::opened()
+    );
+
+    // an album the services do not know: no description, asked once
+    let shores = album_key(&p, "Unknown Shores");
+    p.go(Page::Album(shores));
+    let asked = p.webinfo.answers;
+    run_until(&ctx, &mut p, "the answer about Unknown Shores", |p| p.webinfo.answers > asked);
+    assert!(p.webinfo.about_rect.is_none() && p.webinfo.more_rect.is_none(), "no description");
+
+    // the artist page: the photo from Commons, round, which opens its page, and the
+    // artist's description with Read more and its link
+    p.go(Page::Group("artists", "The Example Band".into()));
+    run_until(&ctx, &mut p, "the photo", |p| p.webinfo.artists.values().any(Option::is_some));
+    let (texts, backdrops) = settle(&ctx, &mut p, 2);
+    assert!(has(&texts, "The Example Band"), "the name");
+    assert_eq!(backdrops, 1, "the header stands on the photo's colour");
+    assert!(has(&texts, "The Example Band is an English band"), "the artist's description: {texts:?}");
+    let about = p.webinfo.about_rect.expect("the artist's description");
+    assert!(about.height() > 2.0 * line && about.height() < 80.0, "three lines: {about:?}");
+    assert!(has(&texts, "Read more"), "Read more");
+    let card = texts.iter().find(|(t, _)| t == "Early Days").map(|(_, r)| *r).expect("the artist's albums");
+    assert!(card.top() > about.bottom() && card.bottom() < H, "the albums below it, on the screen: {card:?}");
+    let source = p.webinfo.source_rect.expect("the article's link");
+    click(&ctx, &mut p, source.center());
+    assert!(
+        crate::web::fake::opened().iter().any(|u| u == "https://en.wikipedia.org/wiki/The_Example_Band"),
+        "{:?}",
+        crate::web::fake::opened()
+    );
+    let photo =
+        p.webinfo.artists.get(&realhires::webinfo::artist_key("The Example Band", en)).unwrap().as_ref().unwrap();
+    assert_eq!(photo.entry.author, "Jane Photographer");
+    assert_eq!(
+        realhires::webinfo::photo_credit(&photo.entry.author, &photo.entry.licence),
+        "Jane Photographer · CC BY-SA 4.0 · Wikimedia Commons"
+    );
+    assert_eq!(photo.tex.as_ref().unwrap().size(), [realhires::webinfo::PHOTO_PX as usize; 2], "a square photo");
+    let c = photo.colour.expect("its colour");
+    assert!(c[0] > 150 && c[1] < 80, "the photo's red: {c:?}");
+    let pic = p.webinfo.picture_rect.expect("the picture");
+    assert!(pic.width() > 200.0 && pic.right() < W && pic.bottom() < H, "{pic:?}");
+    let play = p.group_play_rect.expect("Play");
+    assert!(play.left() > pic.right() && play.bottom() < H, "Play beside the picture: {play:?}");
+    click(&ctx, &mut p, pic.center());
+    assert!(
+        crate::web::fake::opened()
+            .iter()
+            .any(|u| u.starts_with("https://commons.wikimedia.org/wiki/File:Example_Band_2024")),
+        "the photo's page"
+    );
+    assert!(tmp.join("artist-photos").read_dir().unwrap().count() == 1, "the photo is kept");
+
+    // an artist without a photo: the cover of its latest album, which opens it
+    p.go(Page::Group("artists", "Lone Fiddler".into()));
+    run_until(&ctx, &mut p, "the answer about Lone Fiddler", |p| {
+        p.webinfo.artists.contains_key(&realhires::webinfo::artist_key("Lone Fiddler", en))
+    });
+    let pic = p.webinfo.picture_rect.expect("the picture");
+    click(&ctx, &mut p, pic.center());
+    assert_eq!(p.page, Page::Album(album_key(&p, "Unknown Shores")), "the latest album (2021)");
+
+    // a photo the user chooses: made square, kept, shown instead, and not a link
+    let chosen = tmp.join("my fiddler.png");
+    std::fs::write(&chosen, picture(200, 100, [20, 40, 220])).unwrap();
+    p.set_artist_photo("Lone Fiddler", &chosen);
+    assert!(p.message.is_none(), "{:?}", p.message);
+    let kept = realhires::webinfo::chosen_path(&tmp.join("artist-photos"), "lone fiddler");
+    assert!(kept.is_file(), "kept beside the library");
+    p.go(Page::Group("artists", "Lone Fiddler".into()));
+    let (_, backdrops) = settle(&ctx, &mut p, 2);
+    assert_eq!(backdrops, 1, "on the chosen photo's colour");
+    let (tex, colour) = p.artist_chosen("Lone Fiddler").expect("the chosen photo");
+    assert_eq!(tex.size(), [realhires::webinfo::PHOTO_PX as usize; 2]);
+    assert!(colour.is_some_and(|c| c[2] > 150 && c[0] < 80), "its blue: {colour:?}");
+    assert!(p.webinfo.menu_rect.is_some(), "the page's … menu");
+    let pic = p.webinfo.picture_rect.expect("the picture");
+    click(&ctx, &mut p, pic.center());
+    assert_eq!(p.page, Page::Group("artists", "Lone Fiddler".into()), "the chosen photo is no link");
+    // a file that is not a picture: said so, nothing changes
+    let text = tmp.join("notes.txt");
+    std::fs::write(&text, "not a picture").unwrap();
+    p.set_artist_photo("Lone Fiddler", &text);
+    assert!(p.message.take().is_some(), "said why");
+    assert!(p.artist_chosen("Lone Fiddler").is_some(), "the chosen photo stays");
+
+    // only the names were sent, with the app's User-Agent; Wikipedia once per page
+    let seen = fake.seen.lock().unwrap().clone();
+    let tmp_text = tmp.to_string_lossy().to_string();
+    for (path, agent) in &seen {
+        assert!(agent.starts_with("UniversalMusicPlayer/"), "{agent}");
+        assert!(!path.contains(&tmp_text) && !path.contains(".flac"), "no paths: {path}");
+    }
+    assert_eq!(
+        seen.iter().filter(|(x, _)| x.starts_with("/enwiki/")).count(),
+        2,
+        "the album's and the artist's: {seen:?}"
+    );
+    assert_eq!(seen.iter().filter(|(x, _)| x == "/upload/band.png").count(), 1);
+
+    // after a restart, everything comes from the store: nothing is asked again
+    let n = seen.len();
+    let cfg = p.scanner.cfg.clone();
+    drop(p);
+    let mut p = restart(&ctx, songs.len(), cfg.clone());
+    p.go(Page::Album(night.clone()));
+    run_until(&ctx, &mut p, "the kept description", |p| p.webinfo.about_rect.is_some());
+    p.go(Page::Group("artists", "The Example Band".into()));
+    run_until(&ctx, &mut p, "the kept photo", |p| p.webinfo.artists.values().any(Option::is_some));
+    let (texts, _) = settle(&ctx, &mut p, 2);
+    assert!(has(&texts, "The Example Band is an English band"), "the kept description");
+    assert_eq!(fake.seen.lock().unwrap().len(), n, "answered from the store");
+
+    // turned off: no description, the latest album's cover, nothing asked
+    let mut off = cfg.clone();
+    off.online_info = false;
+    let mut p = restart(&ctx, songs.len(), off);
+    p.go(Page::Album(night.clone()));
+    settle(&ctx, &mut p, 5);
+    assert!(p.webinfo.about_rect.is_none(), "no description");
+    p.go(Page::Group("artists", "The Example Band".into()));
+    settle(&ctx, &mut p, 5);
+    let pic = p.webinfo.picture_rect.expect("the picture");
+    click(&ctx, &mut p, pic.center());
+    assert_eq!(p.page, Page::Album(night.clone()), "the latest album's cover opens it (2024)");
+    // the chosen photo is shown also with the setting off, until Use the Automatic Photo
+    p.go(Page::Group("artists", "Lone Fiddler".into()));
+    settle(&ctx, &mut p, 2);
+    assert!(p.artist_chosen("Lone Fiddler").is_some(), "the chosen photo, offline");
+    p.reset_artist_photo("Lone Fiddler");
+    assert!(!kept.exists() && p.artist_chosen("Lone Fiddler").is_none(), "back to the automatic one");
+    settle(&ctx, &mut p, 2);
+    let pic = p.webinfo.picture_rect.expect("the picture");
+    click(&ctx, &mut p, pic.center());
+    assert_eq!(p.page, Page::Album(album_key(&p, "Unknown Shores")), "the latest album's cover again");
+    assert_eq!(fake.seen.lock().unwrap().len(), n, "nothing asked");
+    drop(p);
+
+    // in Japanese: the Japanese article first, and the links in Japanese
+    let mut ja = cfg.clone();
+    ja.language = "日本語".into();
+    i18n::set_thread_language("日本語");
+    let mut p = restart(&ctx, songs.len(), ja);
+    p.go(Page::Album(night.clone()));
+    run_until(&ctx, &mut p, "the Japanese description", |p| p.webinfo.about_rect.is_some());
+    let (texts, _) = settle(&ctx, &mut p, 2);
+    assert!(has(&texts, "『ナイト・ドライブ』は"), "the Japanese article");
+    assert!(has(&texts, "続きを読む"), "Read more in Japanese");
+    let seen = fake.seen.lock().unwrap().clone();
+    assert!(seen.iter().any(|(x, _)| x.contains("sitefilter=jawiki%7Cenwiki")), "Japanese first");
+    p.go(Page::Group("artists", "The Example Band".into()));
+    let ja_key = realhires::webinfo::artist_key("The Example Band", &["ja", "en"]);
+    run_until(&ctx, &mut p, "the Japanese artist", |p| p.webinfo.artists.get(&ja_key).is_some_and(Option::is_some));
+    let (texts, _) = settle(&ctx, &mut p, 2);
+    assert!(has(&texts, "ジ・イグザンプル・バンドは"), "the artist's Japanese article: {texts:?}");
+    i18n::set_thread_language("English");
+    drop(p);
+    let _ = std::fs::remove_dir_all(&tmp);
+}

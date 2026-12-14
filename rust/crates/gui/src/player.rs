@@ -934,6 +934,8 @@ pub struct Player {
     /// were drawn last (2.6, 1ag, for tests).
     pub group_title_rect: Option<Rect>,
     pub group_play_rect: Option<Rect>,
+    /// 2.32: artist photos and album descriptions (`webinfo.rs`)
+    pub(crate) webinfo: crate::webinfo::WebInfo,
     /// where the album page drew its "…" (the album's menu; 2.6, 1r: for the tests)
     pub album_more_rect: Option<Rect>,
     /// Details: per song its comment tag (None while ffprobe reads it) and saved verdict
@@ -1336,6 +1338,7 @@ impl Player {
             album_cover_rect: None,
             group_title_rect: None,
             group_play_rect: None,
+            webinfo: Default::default(),
             album_more_rect: None,
             details_extra: HashMap::new(),
             details_song: String::new(),
@@ -3678,6 +3681,7 @@ impl Player {
         self.connlib_tick(); // 2.16: another computer's library in use
         self.device_eq_tick(); // 2.14 (item 7): the equalizer paired with the output device
         self.dsp_score_tick(); // 2.15 (item 14): the DSP score of Playback info, measured
+        self.webinfo_tick(); // 2.32: artist photos and album descriptions found
         if let Some(at) = self.search_due {
             if Instant::now() >= at {
                 self.search_due = None;

@@ -3032,7 +3032,20 @@
   "Era (decade)": "年代",
   "While shuffling, the next songs share every ticked trait with the song the shuffle starts from, and a song played within the last N comes again only when no other is left.": "シャッフル中は、チェックした項目がすべてシャッフルを始めた曲と同じ曲だけが続きます。また、直近N曲以内に再生した曲は、ほかの曲がなくなるまで流れません。",
   "Shuffle: keep to the same": "シャッフル：同じにする項目",
-  "Shuffle: no repeats within": "シャッフル：繰り返さない間隔"
+  "Shuffle: no repeats within": "シャッフル：繰り返さない間隔",
+  "Read more": "続きを読む",
+  "Show less": "折りたたむ",
+  "Photo: {credit}": "写真：{credit}",
+  "Latest album: {album}": "最新アルバム：{album}",
+  "Artist and album information from the internet": "インターネットからアーティストとアルバムの情報を表示",
+  "Show a photo and a short description of the artist on artist pages and a short description of the album on album pages, from Wikipedia and Wikimedia Commons, found through MusicBrainz. Only the artist's and the album's names are sent, one request at a time, when a page is first shown, and what is found is kept, so each page is looked up once. Off: artist pages show the cover of the artist's latest album (or the photo you chose), and neither page shows a description.": "アーティストのページにアーティストの写真と短い紹介文を、アルバムのページにアルバムの短い紹介文を表示します。MusicBrainzを通じて見つけたWikipediaとWikimedia Commonsの情報を使います。送信するのはアーティスト名とアルバム名だけで、ページを初めて表示したときに1件ずつ問い合わせます。見つかった情報は保存されるため、各ページの問い合わせは一度だけです。オフにすると、アーティストのページにはそのアーティストの最新アルバムのジャケット（または選んだ写真）が表示され、どちらのページにも紹介文は表示されません。",
+  "The picture could not be opened: {error}": "画像を開けませんでした：{error}",
+  "This file is not a picture the app can read.": "このファイルは、アプリが読み込める画像ではありません。",
+  "The photo could not be saved: {error}": "写真を保存できませんでした：{error}",
+  "Choose a photo of {artist}": "{artist}の写真を選択",
+  "Choose Photo…": "写真を選択…",
+  "Use the Automatic Photo": "自動の写真に戻す",
+  "The photo you chose. Right-click it to choose another.": "選んだ写真です。右クリックで別の写真を選べます。"
  },
  "patterns": {
   "How many files are analysed at the same time. 0 uses one job per CPU core ({n} on this computer), which is the fastest setting: more jobs than cores do not scan faster, they only use more memory. Up to 512 are allowed. (Python on Windows limits one process pool to 61 workers; Real-Hi-Res uses several pools to go beyond that.)": "同時に解析するファイルの数です。0はCPUコア1つにつき1ジョブ（このコンピュータでは{n}）で、最も速い設定です。コアより多いジョブにしても速くはならず、メモリを多く使うだけです。最大512まで設定できます。（WindowsのPythonは1つのプロセスプールを61ワーカーに制限しますが、Real-Hi-Resは複数のプールを使ってそれを超えます。）",

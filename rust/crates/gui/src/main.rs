@@ -202,9 +202,12 @@ mod songmap29;
 mod fixes230;
 #[cfg(test)]
 mod fixes231;
+#[cfg(test)]
+mod webinfo232;
 mod upnext;
 mod vstwin;
 mod web;
+mod webinfo; // 2.32: artist photos and album descriptions
 mod work;
 
 /// The headless app tests set process-wide variables (where results, settings,
