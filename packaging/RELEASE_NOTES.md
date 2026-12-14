@@ -1,3 +1,5 @@
+**Desktop version.** This release is the desktop app for Windows, macOS and Linux. The Android app is separate and is not part of this release.
+
 ## What's new in 2.33.0
 
 **Artist photos and album information, ready before you open a page.** After each library update (at start, after an update or a Refresh), the app now looks up the photos and descriptions of all your albums and artists in the background, so most album and artist pages already show them when you open them. It still sends only the album's or artist's name, one request at a time, and a page you open is looked up first. Each album and artist is looked up once; what is found is kept, so later starts ask nothing again.
