@@ -998,7 +998,8 @@ impl App {
     /// Lyrics while scanning: hand a scanned song to the app's one lyrics worker, which
     /// takes it after any songs the user asked for (2.6).
     fn feed_scan_lyrics(&mut self, r: &FileResult) {
-        if !self.cfg.lyrics_while_scanning || r.verdict == Verdict::Error {
+        // (Android 1.3.0: only when the internet may be used, `netpolicy.rs`)
+        if !self.cfg.lyrics_while_scanning || r.verdict == Verdict::Error || !crate::netpolicy::allowed(&self.cfg) {
             return;
         }
         // 2.5.9: a song answered from its saved result goes only when its lyrics were never

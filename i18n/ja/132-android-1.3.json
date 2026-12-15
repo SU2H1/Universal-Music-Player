@@ -1,0 +1,17 @@
+{
+ "strings": {
+  "MORE": "もっと見る",
+  "Download from the internet": "インターネットからのダウンロード",
+  "When the app may fetch what it looks up by itself: artist and album information and photos, song information from MusicBrainz and lyrics while scanning. On Wi-Fi only, it waits while the phone uses mobile data and goes on once it is on Wi-Fi again; Never stops it. What was found before is still shown, and what you start yourself (Acquire Metadata…, Get lyrics…) is not held back.": "アプリが自動で調べるもの（アーティストとアルバムの情報や写真、MusicBrainzの曲情報、スキャン中の歌詞）をいつ取得するかです。「Wi-Fiのみ」では、スマートフォンがモバイルデータ通信を使っている間は待ち、Wi-Fiに戻ると再開します。「なし」では取得しません。以前に見つかったものは引き続き表示され、自分で始めたもの（メタデータを取得…、歌詞を取得…）は止められません。",
+  "On Wi-Fi and mobile data": "Wi-Fiとモバイルデータ通信",
+  "On Wi-Fi only": "Wi-Fiのみ",
+  "Full-screen seek bar on a phone": "スマートフォンのフルスクリーンのシークバー",
+  "Waveform": "波形",
+  "Thin bar": "細いバー",
+  "The phone's media volume": "スマートフォンのメディア音量",
+  "The app's own volume: {n}%": "アプリ自体の音量：{n}%",
+  "Move the cover when the phone tilts": "スマートフォンを傾けるとジャケットを動かす",
+  "On a phone: the full-screen player's cover moves a little as you tilt the phone, as if it lay under the glass. The phone's motion sensor is used only while the full-screen player shows. Off: the cover stays still.": "スマートフォンでは、フルスクリーンのプレーヤーのジャケットが、ガラスの下にあるかのように、スマートフォンを傾けると少し動きます。スマートフォンのモーションセンサーはフルスクリーンのプレーヤーを表示している間だけ使います。オフにするとジャケットは動きません。"
+ },
+ "patterns": {}
+}

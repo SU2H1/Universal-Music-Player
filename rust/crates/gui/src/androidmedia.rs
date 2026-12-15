@@ -26,6 +26,9 @@ pub fn asked_of_action(action: i32, arg: i64) -> Option<Asked> {
         5 => Asked::Previous,
         6 => Asked::Stop,
         7 => Asked::SetPosition(arg.max(0) as f64 / 1000.0),
+        // Android 1.3.0: the home-screen widget's Like and Dislike (Widget.java)
+        8 => Asked::Like,
+        9 => Asked::Dislike,
         _ => return None,
     })
 }
@@ -40,8 +43,10 @@ pub fn state_code(state: State) -> i32 {
 }
 
 /// What `UmpActivity.mediaState()` is given: title, artist, album, length (ms), cover file,
-/// state, position (ms). Nothing loaded is the stopped state with empty texts.
-pub fn state_of(shown: &Shown) -> (String, String, String, i64, Option<String>, i32, i64) {
+/// state, position (ms), and (Android 1.3.0, the widget) liked 1, disliked -1 or neither 0.
+/// Nothing loaded is the stopped state with empty texts.
+#[allow(clippy::type_complexity)]
+pub fn state_of(shown: &Shown) -> (String, String, String, i64, Option<String>, i32, i64, i32) {
     let song = shown.song.clone().unwrap_or_default();
     let state = if shown.song.is_none() { 0 } else { state_code(shown.state) };
     (
@@ -52,6 +57,7 @@ pub fn state_of(shown: &Shown) -> (String, String, String, i64, Option<String>, 
         song.cover.map(|p| p.to_string_lossy().into_owned()),
         state,
         (shown.position.max(0.0) * 1000.0) as i64,
+        if shown.song.is_none() { 0 } else { shown.opinion as i32 },
     )
 }
 
@@ -159,6 +165,9 @@ mod android {
             realhires::tr!("Pause"),
             realhires::tr!("Next"),
             realhires::tr!("Previous"),
+            // (Android 1.3.0: the home-screen widget's buttons)
+            realhires::tr!("Like"),
+            realhires::tr!("Dislike"),
         ];
         let result = with_activity(|env, activity| {
             let mut strings = Vec::new();
@@ -169,7 +178,7 @@ mod android {
             env.call_method(
                 activity,
                 jni_str!("mediaTexts"),
-                jni_sig!("(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)V"),
+                jni_sig!("(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)V"),
                 &args,
             )?;
             Ok(())
@@ -181,7 +190,7 @@ mod android {
 
     /// Tells the phone what plays now (only when it changed: `MediaControls::show()`).
     pub fn show(shown: &Shown) {
-        let (title, artist, album, length, cover, state, position) = super::state_of(shown);
+        let (title, artist, album, length, cover, state, position, opinion) = super::state_of(shown);
         let result = with_activity(|env, activity| {
             let title = JString::new(env, title.as_str())?;
             let artist = JString::new(env, artist.as_str())?;
@@ -198,7 +207,7 @@ mod android {
             env.call_method(
                 activity,
                 jni_str!("mediaState"),
-                jni_sig!("(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;JLjava/lang/String;IJ)V"),
+                jni_sig!("(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;JLjava/lang/String;IJI)V"),
                 &[
                     JValue::Object(&title),
                     JValue::Object(&artist),
@@ -207,6 +216,7 @@ mod android {
                     cover_arg,
                     JValue::Int(state),
                     JValue::Long(position),
+                    JValue::Int(opinion),
                 ],
             )?;
             Ok(())
@@ -245,14 +255,17 @@ mod tests {
         assert_eq!(asked_of_action(4, 0), Some(Asked::Next));
         assert_eq!(asked_of_action(5, 0), Some(Asked::Previous));
         assert_eq!(asked_of_action(7, 61_500), Some(Asked::SetPosition(61.5)));
+        assert_eq!(asked_of_action(8, 0), Some(Asked::Like), "the widget's Like");
+        assert_eq!(asked_of_action(9, 0), Some(Asked::Dislike), "the widget's Dislike");
         assert_eq!(asked_of_action(99, 0), None);
         assert_eq!(state_of(&Shown::default()).5, 0, "nothing loaded is stopped");
         let shown = Shown {
             song: Some(Song { title: "Song".into(), artist: "Artist".into(), album: "Album".into(), length: 200.25, cover: None }),
             state: State::Playing,
             position: 12.5,
+            opinion: -1,
         };
-        let (title, _, _, length, cover, state, position) = state_of(&shown);
-        assert_eq!((title.as_str(), length, cover, state, position), ("Song", 200_250, None, 2, 12_500));
+        let (title, _, _, length, cover, state, position, opinion) = state_of(&shown);
+        assert_eq!((title.as_str(), length, cover, state, position, opinion), ("Song", 200_250, None, 2, 12_500, -1));
     }
 }

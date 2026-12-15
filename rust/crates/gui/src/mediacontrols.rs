@@ -54,6 +54,8 @@ pub struct Shown {
     pub state: State,
     /// seconds into the song
     pub position: f64,
+    /// Android 1.3.0, the home-screen widget's Like and Dislike: 1 liked, -1 disliked, 0 neither
+    pub opinion: i8,
 }
 
 /// What the system's controls asked for.
@@ -75,6 +77,9 @@ pub enum Asked {
     PlayItem(String),
     /// APK 1.1, Android Auto: a voice command's words
     Search(String),
+    /// Android 1.3.0, the home-screen widget: Like or Dislike the song playing (again: take it back)
+    Like,
+    Dislike,
 }
 
 /// How far a seek button of the system moves.
@@ -227,7 +232,7 @@ impl MediaControls {
                 let expected = if last.state == State::Playing { last.position + at.elapsed().as_secs_f64() } else { last.position };
                 let jumped = (now.position - expected).abs() > JUMP;
                 let due = now.state == State::Playing && at.elapsed() >= REFRESH;
-                (last.song != now.song, last.state != now.state || jumped || due)
+                (last.song != now.song, last.state != now.state || last.opinion != now.opinion || jumped || due)
             }
         };
         if !song_changed && !state_changed {
@@ -326,7 +331,14 @@ impl Player {
             State::Playing
         };
         let position = if active { self.engine.position().unwrap_or(0.0) } else { 0.0 };
-        Shown { song: Some(song), state, position }
+        let opinion = if self.state.is_liked(&path) {
+            1
+        } else if self.state.is_disliked(&path) {
+            -1
+        } else {
+            0
+        };
+        Shown { song: Some(song), state, position, opinion }
     }
 
     /// Each frame (and while the window is hidden): the buttons pressed in the system's
@@ -359,6 +371,14 @@ impl Player {
                 Asked::Search(words) => {
                     self.auto_search(&words);
                 }
+                Asked::Like | Asked::Dislike if has => {
+                    let path = self.now.as_ref().map(|n| n.path.clone()).unwrap_or_default();
+                    if a == Asked::Like {
+                        self.toggle_like(&path);
+                    } else {
+                        self.toggle_dislike(&path);
+                    }
+                }
                 _ => {}
             }
         }
@@ -389,7 +409,7 @@ mod tests {
     fn the_system_is_told_only_what_changed_217() {
         let mut m = MediaControls::default();
         let song = Song { title: "One".into(), artist: "Desk Band".into(), album: "Desk Album".into(), length: 200.0, cover: None };
-        let shown = |state, position| Shown { song: Some(song.clone()), state, position };
+        let shown = |state, position| Shown { song: Some(song.clone()), state, position, opinion: 0 };
         m.show(Shown::default());
         assert_eq!(m.told, (1, 1), "nothing plays");
         m.show(shown(State::Playing, 0.0));
@@ -404,7 +424,7 @@ mod tests {
         assert_eq!(m.told, (2, 4));
         let mut two = song.clone();
         two.title = "Two".into();
-        m.show(Shown { song: Some(two), state: State::Playing, position: 0.0 });
+        m.show(Shown { song: Some(two), state: State::Playing, position: 0.0, opinion: 0 });
         assert_eq!(m.told, (3, 5), "the next song");
         assert!(asked_of(souvlaki::MediaControlEvent::Quit).is_none(), "the system cannot quit the app");
         assert_eq!(asked_of(souvlaki::MediaControlEvent::Seek(souvlaki::SeekDirection::Backward)), Some(Asked::SeekBy(-SEEK_STEP)));

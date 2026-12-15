@@ -29,6 +29,8 @@ import android.os.SystemClock;
 final class Media {
     // what the controls ask for (androidmedia.rs reads the same numbers)
     static final int PLAY = 1, PAUSE = 2, TOGGLE = 3, NEXT = 4, PREVIOUS = 5, STOP = 6, SEEK_TO = 7;
+    // Android 1.3.0: the home-screen widget's ({@link Widget})
+    static final int LIKE = 8, DISLIKE = 9;
     // what the app says it does
     static final int STOPPED = 0, PAUSED = 1, PLAYING = 2;
     // what the controls may ask for (APK 1.1: also an item or a search from Android Auto)
@@ -45,11 +47,15 @@ final class Media {
     static long length;
     static Bitmap art;
     static int state = STOPPED;
+    // Android 1.3.0, for the widget: 1 liked, -1 disliked, 0 neither
+    static int opinion;
+    // whether the app's player takes the buttons (it gave its texts: UmpActivity.mediaTexts)
+    static volatile boolean listening;
     // where the song was when the app said so last (ms, and when), and how often it said so
     static long position, positionAt, stateTold;
     // the texts the app gives in its language (UmpActivity.mediaTexts)
     static String channelName = "Playback", playText = "Play", pauseText = "Pause", nextText = "Next",
-            previousText = "Previous";
+            previousText = "Previous", likeText = "Like", dislikeText = "Dislike";
 
     private Media() {}
 
@@ -116,10 +122,12 @@ final class Media {
     }
 
     /** What plays now (on the UI thread). */
-    static void update(Context c, String t, String ar, String al, long len, String cov, int st, long position) {
+    static void update(Context c, String t, String ar, String al, long len, String cov, int st, long position, int op) {
         MediaSession s = session(c);
         boolean songChanged = !same(t, title) || !same(ar, artist) || !same(al, album) || len != length || !same(cov, cover);
         boolean stateChanged = st != state;
+        boolean opinionChanged = op != opinion;
+        opinion = op;
         if (songChanged) {
             title = t == null ? "" : t;
             artist = ar == null ? "" : ar;
@@ -138,6 +146,8 @@ final class Media {
             s.setMetadata(m.build());
         }
         state = st;
+        // Android 1.3.0: the audio focus follows (another app that starts playing pauses the music)
+        Focus.update(c, st);
         Media.position = position;
         positionAt = SystemClock.elapsedRealtime();
         stateTold++;
@@ -147,6 +157,9 @@ final class Media {
             PlaybackService.stop();
         } else if (songChanged || stateChanged || !PlaybackService.isRunning()) {
             PlaybackService.show(c);
+        }
+        if (songChanged || stateChanged || opinionChanged) {
+            Widget.refresh(c);
         }
     }
 

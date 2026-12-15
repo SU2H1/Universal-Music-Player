@@ -210,6 +210,11 @@ pub const PHONE_TABS_ROOT: [&str; 3] = ["home", "library", "more"];
 /// whatever you have right now as a option").  Written to the layout only when "square".
 pub const PHONE_COVERS: [&str; 2] = ["across", "square"];
 pub const PHONE_COVER_LABELS: [(&str, &str); 2] = [("across", "Across the screen"), ("square", "Square")];
+/// Android 1.3.0 (the user's ask of 2026-12-15, "Implement this to default"): the phone's
+/// full-screen player shows the song's waveform with Play in its middle, or the thin bar of
+/// before
+pub const PHONE_SEEKS: [&str; 2] = ["waveform", "bar"];
+pub const PHONE_SEEK_LABELS: [(&str, &str); 2] = [("waveform", "Waveform"), ("bar", "Thin bar")];
 
 /// The phone's tabs of `value`: known keys, each once, at most `PHONE_TABS_MOST`; none gives the
 /// default.  APK 1.1: without Home, Library or More (`PHONE_TABS_ROOT`) Home comes first.
@@ -336,6 +341,8 @@ pub struct Layout {
     pub phone_tabs: Vec<String>,
     /// issue #13 item 9: one of `PHONE_COVERS`
     pub phone_cover: String,
+    /// Android 1.3.0: one of `PHONE_SEEKS`
+    pub phone_seek: String,
 }
 
 impl Default for Layout {
@@ -354,6 +361,7 @@ impl Default for Layout {
             style: STYLES[0].into(),
             phone_tabs: PHONE_TABS_DEFAULT.iter().map(|k| k.to_string()).collect(),
             phone_cover: PHONE_COVERS[0].into(),
+            phone_seek: PHONE_SEEKS[0].into(),
         }
     }
 }
@@ -488,6 +496,7 @@ impl Layout {
             style: choice(d("style"), &STYLES),
             phone_tabs: clean_phone_tabs(d("phone_tabs")),
             phone_cover: choice(d("phone_cover"), &PHONE_COVERS),
+            phone_seek: choice(d("phone_seek"), &PHONE_SEEKS),
         }
     }
 
@@ -506,6 +515,7 @@ impl Layout {
             .put_if("style", self.style != STYLES[0], || Value::Str(self.style.clone()))
             .put_if("phone_tabs", self.phone_tabs.iter().map(String::as_str).ne(PHONE_TABS_DEFAULT), || strings(&self.phone_tabs))
             .put_if("phone_cover", self.phone_cover != PHONE_COVERS[0], || Value::Str(self.phone_cover.clone()))
+            .put_if("phone_seek", self.phone_seek != PHONE_SEEKS[0], || Value::Str(self.phone_seek.clone()))
             .build()
     }
 
@@ -521,6 +531,11 @@ impl Layout {
     /// A phone's full-screen player shows the square jacket instead of the cover across the screen.
     pub fn square_cover(&self) -> bool {
         self.phone_cover == "square"
+    }
+
+    /// A phone's full-screen player shows the thin position bar instead of the song's waveform.
+    pub fn thin_seek_bar(&self) -> bool {
+        self.phone_seek == "bar"
     }
 
     pub fn sidebar_right(&self) -> bool {
@@ -666,7 +681,7 @@ pub fn set_shown(layout: &Layout, part: Part, key: &str, shown: bool) -> Layout 
 
 /// One of the choices: sidebar_side, sidebar_width, bar, cover, rows or start (None for another name).
 pub fn set_value(layout: &Layout, name: &str, value: &Value) -> Option<Layout> {
-    if !["sidebar_side", "sidebar_width", "bar", "cover", "rows", "start", "phone_cover"].contains(&name) {
+    if !["sidebar_side", "sidebar_width", "bar", "cover", "rows", "start", "phone_cover", "phone_seek"].contains(&name) {
         return None;
     }
     let Value::Object(mut items) = layout.to_json() else { unreachable!() };
@@ -805,6 +820,14 @@ mod tests {
         assert!(!back.square_cover() && back.to_json().get("phone_cover").is_none());
         let odd = crate::json::parse(r#"{"phone_cover": "round"}"#).unwrap();
         assert_eq!(Layout::from_json(&odd).phone_cover, "across", "an unknown value: the default");
+        // Android 1.3.0: the waveform by default, the thin bar as a choice
+        assert!(!l.thin_seek_bar() && l.to_json().get("phone_seek").is_none());
+        let bar = set_value(&l, "phone_seek", &Value::Str("bar".into())).unwrap();
+        assert!(bar.thin_seek_bar() && Layout::from_json(&bar.to_json()).thin_seek_bar());
+        let back = set_value(&bar, "phone_seek", &Value::Str("waveform".into())).unwrap();
+        assert!(!back.thin_seek_bar() && back.to_json().get("phone_seek").is_none());
+        let odd = crate::json::parse(r#"{"phone_seek": "dots"}"#).unwrap();
+        assert_eq!(Layout::from_json(&odd).phone_seek, "waveform", "an unknown value: the default");
         let none = crate::json::parse(r#"{"phone_tabs": []}"#).unwrap();
         assert_eq!(Layout::from_json(&none).phone_tabs, PHONE_TABS_DEFAULT, "no tab at all: the default");
         // APK 1.1: Home, Library or More stays, so every page can be reached

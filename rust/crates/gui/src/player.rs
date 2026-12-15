@@ -1762,7 +1762,8 @@ impl Player {
     /// hand (`force`, Settings → Library).  False when it did not start.
     pub fn lookup_library(&mut self, force: bool) -> bool {
         let cfg = self.scanner.cfg.clone();
-        if self.mb_rx.is_some() || self.lib.tracks.is_empty() || (!force && !cfg.musicbrainz_auto) {
+        // (Android 1.3.0: by itself only when the internet may be used, `netpolicy.rs`)
+        if self.mb_rx.is_some() || self.lib.tracks.is_empty() || (!force && (!cfg.musicbrainz_auto || !crate::netpolicy::allowed(&cfg))) {
             return false;
         }
         use realhires::musicbrainz as mb;
@@ -3706,6 +3707,7 @@ impl Player {
         } else {
             self.ui_in_safe_area(ui);
         }
+        self.tilt_tick(); // Android 1.3.0: the motion sensor only while the player wants it
     }
 
     fn ui_in_safe_area(&mut self, ui: &mut Ui) {
@@ -5000,8 +5002,9 @@ impl Player {
                 self.esc_clears_page_search(); // 2.6 (1ac): the page's search box (pagesearch.rs)
             }
         }
-        // (the card's places are this frame's, phoneinfo.rs; when Copy was tapped is kept)
-        self.phone_info = crate::phoneinfo::CardHits { copied: self.phone_info.copied, ..Default::default() };
+        // (the card's places are this frame's, phoneinfo.rs; when Copy was tapped and how often the
+        // volume panel was asked for are kept)
+        self.phone_info = crate::phoneinfo::CardHits { copied: self.phone_info.copied, volume_panels: self.phone_info.volume_panels, ..Default::default() };
         if self.info.is_some() {
             crate::eqwin::info_window(self, ctx, pal);
         }

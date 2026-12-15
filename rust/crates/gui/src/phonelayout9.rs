@@ -20,7 +20,9 @@
 //! * (APK 1.1, the user's report of 2026-12-14) an album's page starts its cover at the screen's
 //!   top edge, under the status bar, with Back below the status bar, and the Log is a page over
 //!   the whole screen whose entries wrap to the phone's width, with Back, its filter, Copy and
-//!   Share Log… in view (`the_album_page_and_the_log_11`).
+//!   Share Log… in view (`the_album_page_and_the_log_11`);
+//! * (Android 1.3.0) the full-screen player's row of Previous, the song's waveform with Play and
+//!   the two times, and Next (`the_waveform_seek_bar_13`).
 
 use egui::{pos2, vec2, Event, Key, PointerButton, Pos2, Rect};
 use realhires::settings::Settings;
@@ -408,7 +410,8 @@ fn the_phone_layout_9() {
         assert!(r.left() >= 0.0 && r.right() <= W, "{b} at {r:?}");
     }
     let (cover, title, seek, transport) = (fs.cover.unwrap(), fs.title.unwrap(), fs.seek.unwrap(), fs.transport.unwrap());
-    assert!(cover.bottom() < title.top() && title.bottom() < seek.top() && seek.bottom() < transport.top(), "{fs:?}");
+    // (Android 1.3.0: the waveform with Play in its middle is the row of Previous, Play and Next)
+    assert!(cover.bottom() < title.top() && title.bottom() < seek.top() && transport.contains_rect(seek), "{fs:?}");
     let b = |k: &str| fs.button(k).unwrap();
     let (add, sleep, quality, shuffle, repeat) = (b("add"), b("sleep"), b("quality"), b("shuffle"), b("repeat"));
     assert!(title.bottom() < add.top() && add.bottom() < seek.top(), "the row lies between the song and the position: {fs:?}");
@@ -538,7 +541,7 @@ fn the_phone_layout_9() {
         (side.cover.expect("the cover is shown sideways"), side.title.unwrap(), side.seek.unwrap(), side.transport.unwrap());
     assert!(cover.right() <= title.left() && cover.right() <= seek.left() && cover.right() <= transport.left(), "the cover is not left of the rest: {side:?}");
     assert!(cover.top() >= 0.0 && cover.bottom() <= W && cover.width() >= W * 0.7, "the cover at {cover:?} does not fill the screen's height");
-    assert!(title.bottom() < seek.top() && seek.bottom() < transport.top(), "{side:?}");
+    assert!(title.bottom() < seek.top() && transport.contains_rect(seek), "{side:?}");
     for b in ["exit", "add", "sleep", "quality", "shuffle", "repeat", "play_on", "up_next", "dislike", "like", "more", "play"] {
         let r = side.button(b).unwrap_or_else(|| panic!("{b} is not in the sideways full-screen player"));
         assert!(r.left() >= 0.0 && r.right() <= H && r.top() >= 0.0 && r.bottom() <= W, "{b} at {r:?}");
@@ -794,6 +797,22 @@ fn pictures(ctx: &egui::Context, p: &mut Player) -> Vec<Rect> {
     v
 }
 
+/// Every shape a frame paints, the nested ones taken out of their lists.
+fn shapes(ctx: &egui::Context, p: &mut Player) -> Vec<egui::Shape> {
+    fn walk(shape: &egui::Shape, out: &mut Vec<egui::Shape>) {
+        match shape {
+            egui::Shape::Vec(v) => v.iter().for_each(|s| walk(s, out)),
+            s => out.push(s.clone()),
+        }
+    }
+    let raw = egui::RawInput { screen_rect: Some(Rect::from_min_size(pos2(0.0, 0.0), vec2(W, H))), ..Default::default() };
+    let out = ctx.run_ui(raw, |ui| p.ui(ui));
+    let mut v = vec![];
+    out.shapes.iter().for_each(|s| walk(&s.shape, &mut v));
+    out.drop_without_applying_deltas();
+    v
+}
+
 /// The user's asks of 2026-12-14 ("I want the jacket to be seamless like these not a square
 /// image", "Have whatever you have right now as a option but what I'm proposing should be
 /// default"): held upright, the full-screen player's cover fills the top of the screen from edge
@@ -836,6 +855,61 @@ fn the_cover_across_the_screen_9() {
     assert!(shown.iter().any(|r| (r.min - across.min).length() < 0.5 && (r.max - across.max).length() < 0.5), "the cover is not painted across the screen: {shown:?}");
     assert!(!shown.contains(&square), "the square jacket is painted over the cover: {shown:?}");
     assert!(p.covers.colour(&p.lib.tracks[0].song().album_key()).is_some(), "the cover's colour is known");
+    // ---- Android 1.3.0 (the user's report of 2026-12-15, "Weird artifact during rotation of
+    // jacket"): while the jacket turns over the cover across the screen, the player's colour
+    // under the cover's place begins at its foot (it began at the screen's top, so the turn's
+    // fade ended on a darker colour: a hard edge across the screen), and the back's picture
+    // stays across the screen while its songs fade in after the turn (it was left out then)
+    let key = p.lib.tracks[0].song().album_key();
+    run_until(&ctx, &mut p, "the back of the cover", |p| p.jacket.ready(&key));
+    struct Animation;
+    impl Drop for Animation {
+        fn drop(&mut self) {
+            std::env::set_var(realhires::jacket::NO_ANIMATION_ENV, "1");
+        }
+    }
+    let animation = Animation;
+    std::env::set_var(realhires::jacket::NO_ANIMATION_ENV, "0"); // (the songs fade in)
+    // (where the colours' gradient down to the screen's foot begins)
+    let colours_from = |shapes: &[egui::Shape]| -> Vec<f32> {
+        shapes
+            .iter()
+            .filter_map(|s| match s {
+                egui::Shape::Mesh(m)
+                    if m.texture_id == egui::TextureId::default()
+                        && m.vertices.len() == 4
+                        && m.vertices[0].pos.x <= 0.5
+                        && m.vertices[1].pos.x >= W - 0.5
+                        && (m.vertices[3].pos.y - H).abs() < 0.5 =>
+                {
+                    Some(m.vertices[0].pos.y)
+                }
+                _ => None,
+            })
+            .collect()
+    };
+    for at in [0.25, 0.5, 0.9] {
+        p.jacket.hold_turn(false, at);
+        let s = shapes(&ctx, &mut p);
+        assert_eq!(p.jacket.shows, "turn", "the jacket turns");
+        let from = colours_from(&s);
+        assert!(!from.is_empty() && from.iter().all(|y| (y - across.bottom()).abs() < 0.5), "at {at} the colours begin at {from:?}, not at the cover's foot {}", across.bottom());
+    }
+    p.np_songs = true;
+    p.jacket.hold_fade(true);
+    let back = p.jacket.back_texture(&key).expect("the back's picture").id();
+    let s = shapes(&ctx, &mut p);
+    assert!(p.jacket.turning() && p.jacket.shows == "songs", "the songs fade in");
+    let backs: Vec<Rect> = s.iter().filter_map(|s| match s { egui::Shape::Rect(r) if r.fill_texture_id() == back => Some(r.rect), _ => None }).collect();
+    assert!(
+        backs.iter().any(|r| (r.min - across.min).length() < 0.5 && (r.max - across.max).length() < 0.5),
+        "the back's picture is not across the screen while its songs fade in: {backs:?}"
+    );
+    assert_eq!(colours_from(&s).len(), 1);
+    p.jacket.hold_fade(false);
+    p.np_songs = false;
+    drop(animation);
+    settle(&ctx, &mut p);
     // the square still takes a tap: the album's page
     tap(&ctx, &mut p, square.center());
     assert!(p.full_screen.is_none() && matches!(p.page, Page::Album(_)), "a tap on the cover opens its album");
@@ -1484,5 +1558,370 @@ fn the_album_page_and_the_log_11() {
     realhires::applog::stop();
     p.on_exit();
     drop(p);
+    let _ = std::fs::remove_dir_all(&tmp);
+}
+
+/// Android 1.3.0 (the user's ask of 2026-12-15, "Implement this to default", a picture of a
+/// waveform seek bar, and their choice "At the waveform's two ends"): the phone's full-screen
+/// player has one row of Previous at its left end, Next at its right end and between them the
+/// song's waveform with Play in its middle and the time played and the time left beside it. The
+/// waveform moves under Play: what has played is dim on the left, what is to come bright on the
+/// right, the bars as tall as the song is loud there. A finger dragging it moves in the song, a
+/// tap goes to the time under the finger; the shape is kept in library.sqlite; Layout's Thin bar
+/// brings back the row of before.
+#[test]
+fn the_waveform_seek_bar_13() {
+    let _env = crate::TEST_ENV.lock().unwrap_or_else(|e| e.into_inner());
+    i18n::set_thread_language("English");
+    let tmp = std::env::temp_dir().join(format!("rhr-phone13-wave-{}", std::process::id()));
+    isolate(&tmp);
+    let music = tmp.join("music");
+    std::fs::create_dir_all(&music).unwrap();
+    // six seconds: loud for three, then 24 dB quieter
+    let loud = music.join("00.flac");
+    let made = Command::new(realhires::probe::tool("ffmpeg"))
+        .args(["-v", "error", "-y", "-f", "lavfi", "-i", "sine=frequency=440:sample_rate=8000:duration=6", "-af", "volume='if(lt(t,3),0.9,0.057)':eval=frame"])
+        .args(["-metadata", "title=Loud Then Quiet", "-metadata", "artist=Band", "-metadata", "album=Album", "-metadata", "track=1"])
+        .arg(&loud)
+        .status()
+        .unwrap();
+    assert!(made.success());
+    let first = realhires::paths::abspath(&loud.to_string_lossy());
+    let second = song(&music, 1, "Second");
+    let mut cfg = Settings::default();
+    cfg.library_folders = vec![music.to_string_lossy().into_owned()];
+    cfg.analyse_moods = false;
+    cfg.monthly_mix = false;
+    realhires::settings::save(&cfg, None).unwrap();
+    let ctx = egui::Context::default();
+    let mut p = Player::new(&ctx, cfg, vec![]);
+    run_until(&ctx, &mut p, "the library index", |p| p.lib.tracks.len() == 2 && !p.library_updating());
+    assert_eq!(p.state.layout.phone_seek, "waveform", "the waveform is the default");
+    p.play_list(vec![first.clone(), second.clone()], None, "Songs");
+    p.toggle_full_screen();
+    run_until(&ctx, &mut p, "the song's shape", |p| p.phone.wave.known(&first).is_some_and(|s| s.is_some()));
+    p.toggle_play(); // (paused, so the song stays where the test puts it)
+    p.seek(3.0);
+    let t = settle(&ctx, &mut p);
+    // ---- one row: Previous at its left end, Next at its right end, the waveform between them with
+    // Play in its middle and the two times beside Play
+    let fs = p.full_screen.as_ref().unwrap().hits.clone();
+    let b = |k: &str| fs.button(k).unwrap_or_else(|| panic!("no {k}: {:?}", fs.buttons));
+    let (prev, next, play, wave, row) = (b("previous"), b("next"), b("play"), fs.seek.unwrap(), fs.transport.unwrap());
+    assert!(prev.left() >= 0.0 && prev.center().x < W * 0.15 && next.right() <= W && next.center().x > W * 0.85, "{prev:?} {next:?}");
+    assert!(prev.right() <= wave.left() && wave.right() <= next.left() && row.contains_rect(wave), "{prev:?} {wave:?} {next:?}");
+    for r in [prev, next, wave] {
+        assert!((r.center().y - play.center().y).abs() < 1.0, "one row: {r:?} {play:?}");
+    }
+    assert!((play.center().x - W / 2.0).abs() < 1.0 && (play.center().x - wave.center().x).abs() < 1.0, "Play in the middle: {play:?}");
+    assert!(b("add").bottom() < row.top() && row.bottom() < b("play_on").top(), "between the row of + and the foot: {fs:?}");
+    let h = p.phone.wave.hits.clone();
+    const PLAY_W: f32 = crate::phonewave::PLAY;
+    let (played_pill, left_pill) = (h.played.unwrap(), h.left.unwrap());
+    assert!(played_pill.right() <= play.left() && left_pill.left() >= play.right(), "the times beside Play: {played_pill:?} {left_pill:?}");
+    assert!(text_at(&t, "0:03").x < play.center().x && text_at(&t, "-0:03").x > play.center().x, "the time played and the time left: {t:?}");
+    // the bars: played on the left of Play and dim, to come on its right; the first half loud, the
+    // second quiet
+    assert!(h.bars.len() > 30, "{:?}", h.bars);
+    assert!(h.bars.iter().all(|(r, played)| *played == (r.center().x < play.center().x)), "played on the left only: {:?}", h.bars);
+    // (away from the bar under Play, which holds a little of both halves)
+    let tallest = |played: bool| h.bars.iter().filter(|(r, p)| *p == played && (r.center().x - play.center().x).abs() > PLAY_W).map(|(r, _)| r.height()).fold(0.0, f32::max);
+    assert!(tallest(true) > 2.0 * tallest(false) && tallest(true) > 40.0, "loud, then 24 dB quieter: {} {}", tallest(true), tallest(false));
+    let colours: Vec<egui::Color32> = shapes(&ctx, &mut p)
+        .iter()
+        .filter_map(|s| match s {
+            egui::Shape::Rect(r) if (r.rect.width() - crate::phonewave::BAR_W).abs() < 0.01 && wave.contains_rect(r.rect) => Some((r.rect.center().x < play.center().x, r.fill)),
+            _ => None,
+        })
+        .fold(vec![egui::Color32::TRANSPARENT; 2], |mut v, (left, c)| {
+            if c.a() > v[left as usize].a() {
+                v[left as usize] = c;
+            }
+            v
+        });
+    assert!(colours[1].a() > 0 && colours[1].a() * 2 < colours[0].a(), "dim on the left, bright on the right: {colours:?}");
+    // ---- a finger drags the waveform to the right by a quarter of it: a quarter of the song back
+    // (the finger lifted and gone in one frame, as on Android)
+    let at = |p: &Player| p.engine.position().unwrap_or(0.0);
+    let (from, to) = (pos2(wave.left() + 30.0, wave.center().y), pos2(wave.left() + 30.0 + wave.width() / 4.0, wave.center().y));
+    run(&ctx, &mut p, vec![Event::PointerMoved(from)]);
+    run(&ctx, &mut p, vec![Event::PointerButton { pos: from, button: PointerButton::Primary, pressed: true, modifiers: Default::default() }]);
+    for i in 1..=8 {
+        run(&ctx, &mut p, vec![Event::PointerMoved(from + (to - from) * (i as f32 / 8.0))]);
+    }
+    assert!((p.phone.wave.hits.shown - 1.5).abs() < 0.2, "the times follow the finger: {}", p.phone.wave.hits.shown);
+    assert!((at(&p) - 3.0).abs() < 0.2, "the song moves only when the finger lets go: {}", at(&p));
+    run(&ctx, &mut p, vec![Event::PointerButton { pos: to, button: PointerButton::Primary, pressed: false, modifiers: Default::default() }, Event::PointerGone]);
+    settle(&ctx, &mut p);
+    assert!((at(&p) - 1.5).abs() < 0.2, "let go, the song is a quarter back: {}", at(&p));
+    assert!(p.full_screen.is_some() && p.now.as_ref().is_some_and(|n| n.path == first), "still the same song, in full screen");
+    // ---- a tap on the waveform's right end: the time under the finger
+    let x = wave.right() - 12.0;
+    tap(&ctx, &mut p, pos2(x, wave.center().y));
+    let want = 1.5 + ((x - wave.center().x) / wave.width()) as f64 * 6.0;
+    assert!((at(&p) - want).abs() < 0.2, "a tap goes to {want}: {}", at(&p));
+    // ---- Play, Next and Previous
+    tap(&ctx, &mut p, play.center());
+    assert!(p.is_playing(), "Play plays");
+    tap(&ctx, &mut p, play.center());
+    assert!(!p.is_playing(), "and pauses");
+    tap(&ctx, &mut p, next.center());
+    assert_eq!(p.now.as_ref().map(|n| n.path.clone()), Some(second.clone()), "Next");
+    p.seek(0.0);
+    tap(&ctx, &mut p, prev.center());
+    assert_eq!(p.now.as_ref().map(|n| n.path.clone()), Some(first.clone()), "Previous");
+    // the shape is kept with the library, for the next time the song plays
+    let kept = realhires::waveform::WaveStore::open(None).unwrap().get(&first).expect("the shape is kept");
+    assert_eq!(kept.len(), realhires::waveform::POINTS);
+    // ---- Layout's Thin bar: the row of before
+    p.change_layout("phone_seek", realhires::json::Value::Str("bar".into()));
+    settle(&ctx, &mut p);
+    let fs = p.full_screen.as_ref().unwrap().hits.clone();
+    let (seek, transport) = (fs.seek.unwrap(), fs.transport.unwrap());
+    assert!(seek.height() < 10.0 && seek.bottom() < transport.top() && fs.button("previous").is_none(), "the thin bar above Previous, Play and Next: {fs:?}");
+    assert!(playerstate::load(None).layout.thin_seek_bar(), "the choice is kept");
+    p.on_exit();
+    drop(p);
+    let _ = std::fs::remove_dir_all(&tmp);
+}
+
+/// Every text of a frame with its colour.
+fn coloured(ctx: &egui::Context, p: &mut Player) -> Vec<(String, egui::Color32)> {
+    fn walk(shape: &egui::Shape, out: &mut Vec<(String, egui::Color32)>) {
+        match shape {
+            egui::Shape::Text(t) => {
+                let c = t.galley.job.sections.first().map(|s| s.format.color).filter(|c| *c != egui::Color32::PLACEHOLDER).unwrap_or(t.fallback_color);
+                out.push((t.galley.text().to_string(), c));
+            }
+            egui::Shape::Vec(v) => v.iter().for_each(|s| walk(s, out)),
+            _ => {}
+        }
+    }
+    let raw = egui::RawInput { screen_rect: Some(Rect::from_min_size(pos2(0.0, 0.0), vec2(W, H))), ..Default::default() };
+    let out = ctx.run_ui(raw, |ui| p.ui(ui));
+    let mut v = vec![];
+    out.shapes.iter().for_each(|s| walk(&s.shape, &mut v));
+    out.drop_without_applying_deltas();
+    v
+}
+
+/// Android 1.3.0, the user's asks of 2026-12-15 on the full-screen player:
+///
+/// * "move playing from to the bottom dead space and then make the letters move like name of
+///   artist track name": "Playing from" and its name sit between Play On and Up Next at the foot
+///   (moving when too long; cut with "…" with the animations off), and a tap opens its page;
+/// * "Make these clickable and redirect to respectable pages" (Playback info's stages): Track
+///   opens the song's Properties, ReplayGain Settings → Playback at the ReplayGain setting (lit up
+///   for a moment), DSP the Equalizer, Volume the phone's volume panel;
+/// * "it's difficult to tell what's added at a glance, colour the ones that are added": the +
+///   menu's playlists and moods that have the song already are in the accent colour.
+#[test]
+fn the_player_links_13() {
+    let _env = crate::TEST_ENV.lock().unwrap_or_else(|e| e.into_inner());
+    i18n::set_thread_language("English");
+    let tmp = std::env::temp_dir().join(format!("rhr-phone13-links-{}", std::process::id()));
+    isolate(&tmp);
+    let music = tmp.join("music");
+    let songs = vec![song(&music, 0, "First"), song(&music, 1, "Second")];
+    let mut cfg = Settings::default();
+    cfg.library_folders = vec![music.to_string_lossy().into_owned()];
+    cfg.analyse_moods = false;
+    cfg.monthly_mix = false;
+    realhires::settings::save(&cfg, None).unwrap();
+    let ctx = egui::Context::default();
+    let mut p = Player::new(&ctx, cfg, vec![]);
+    run_until(&ctx, &mut p, "the library index", |p| p.lib.tracks.len() == 2 && !p.library_updating());
+    settle(&ctx, &mut p);
+    let long = "A Playlist With A Name Far Too Long For The Foot Of The Player, Which Goes On And On And Still Has More Words To Show";
+    let id = p.new_playlist(long, &songs);
+    // (as its page plays it: by the playlist's name as kept)
+    let name = p.state.playlists.iter().find(|x| x.id == id).unwrap().name.clone();
+    assert!(name.starts_with("A Playlist With"), "{name}");
+    p.play_list(songs.clone(), None, &name);
+    p.toggle_play(); // (paused: nothing moves under the test)
+    p.toggle_full_screen();
+    let t = settle(&ctx, &mut p);
+    // ---- "Playing from" between Play On and Up Next, at the foot
+    let fs = p.full_screen.as_ref().unwrap().hits.clone();
+    let (play_on, up_next) = (fs.button("play_on").unwrap(), fs.button("up_next").unwrap());
+    let source = fs.source.expect("Playing from");
+    assert!(source.left() >= play_on.right() && source.right() <= up_next.left(), "between Play On and Up Next: {source:?} {play_on:?} {up_next:?}");
+    assert!((source.center().y - play_on.center().y).abs() < 12.0, "at the foot: {source:?} {play_on:?}");
+    assert!(text_at(&t, "Playing from").y > H * 0.85, "no longer at the top: {t:?}");
+    // (a galley cut with "…" keeps its whole text)
+    assert!(t.iter().any(|(s, r)| s.starts_with("A Playlist With") && source.contains_rect(r.shrink(1.0)) && r.width() < W - 120.0), "the long name cut to its room (it moves on a phone that animates): {t:?}");
+    tap(&ctx, &mut p, source.center());
+    assert!(p.full_screen.is_none() && p.page == Page::Playlist(id.clone()), "a tap opens where the songs play from: {:?}", p.page);
+    p.toggle_full_screen();
+    settle(&ctx, &mut p);
+
+    // ---- Playback info's stages open their pages
+    let open_card = |ctx: &egui::Context, p: &mut Player| {
+        if p.full_screen.is_none() {
+            p.toggle_full_screen();
+        }
+        p.open_info();
+        settle(ctx, p);
+        p.phone_info.rows.clone()
+    };
+    let rows = open_card(&ctx, &mut p);
+    let names: Vec<&str> = rows.iter().map(|(n, _)| *n).collect();
+    assert_eq!(names, p.phone_info.steps.iter().map(|(n, _)| *n).collect::<Vec<_>>(), "every stage is a row to tap");
+    let t = run(&ctx, &mut p, vec![]);
+    assert!(t.iter().filter(|(s, _)| s == "›").count() >= rows.len().min(4), "each row shows it opens a page: {t:?}");
+    let row = |rows: &[(&'static str, Rect)], name: &str| rows.iter().find(|(n, _)| *n == name).unwrap_or_else(|| panic!("no {name}: {rows:?}")).1;
+    // Volume: the phone's volume panel, and the card stays
+    tap(&ctx, &mut p, row(&rows, "Volume").center());
+    assert!(p.info.is_some() && p.phone_info.volume_panels == 1, "Volume asks for the phone's volume panel: {:?} {} {rows:?} {:?}", p.info.is_some(), p.phone_info.volume_panels, p.phone_info.card);
+    // ReplayGain: Settings → Playback, scrolled to ReplayGain, lit up for a moment
+    tap(&ctx, &mut p, row(&rows, "ReplayGain").center());
+    assert!(p.info.is_none() && p.full_screen.is_none() && p.page == Page::Settings && p.phone.settings_tab, "Settings");
+    assert_eq!(p.settings_group, crate::pages::settings_tab_of("Playback"));
+    assert!(matches!(p.phone.setting_focus, Some(("replaygain", Some(_)))), "{:?}", p.phone.setting_focus);
+    let t = run(&ctx, &mut p, vec![]);
+    let at = text_at(&t, "ReplayGain");
+    assert!(at.y > 0.0 && at.y < H - 60.0, "scrolled to ReplayGain: {at:?}");
+    for _ in 0..(crate::phoneinfo::LIT_S * 70.0) as usize {
+        run(&ctx, &mut p, vec![]);
+    }
+    assert!(p.phone.setting_focus.is_none(), "the light goes out: {:?}", p.phone.setting_focus);
+    p.go_back();
+    // DSP: the Equalizer
+    let rows = open_card(&ctx, &mut p);
+    tap(&ctx, &mut p, row(&rows, "DSP").center());
+    assert!(p.info.is_none() && p.full_screen.is_none() && p.page == Page::Equalizer, "DSP opens the Equalizer: {:?}", p.page);
+    // Track: the song's Properties
+    let rows = open_card(&ctx, &mut p);
+    tap(&ctx, &mut p, row(&rows, "Track").center());
+    assert!(p.info.is_none() && p.edit_info.is_some(), "Track opens the song's Properties");
+    p.edit_info = None;
+    settle(&ctx, &mut p);
+
+    // ---- the + menu: what has the song already in the accent colour
+    if p.full_screen.is_none() {
+        p.toggle_full_screen();
+    }
+    settle(&ctx, &mut p);
+    let add = p.full_screen.as_ref().unwrap().hits.button("add").expect("+");
+    tap(&ctx, &mut p, add.center());
+    let t = settle(&ctx, &mut p);
+    tap(&ctx, &mut p, text_at(&t, "Happy"));
+    assert!(p.moods.map.get(&songs[0]).is_some_and(|m| m.in_mood("Happy")), "the song went into Happy");
+    tap(&ctx, &mut p, add.center());
+    settle(&ctx, &mut p);
+    let c = coloured(&ctx, &mut p);
+    let colour = |s: &str| c.iter().rev().find(|(x, _)| x == s).unwrap_or_else(|| panic!("no {s}: {c:?}")).1;
+    let plain = colour("New Playlist…");
+    assert_ne!(colour("Happy"), plain, "a mood with the song stands out");
+    assert_eq!(colour("Sad"), plain, "the others do not");
+    assert!(c.iter().any(|(x, col)| x.starts_with("A Playlist With") && *col == colour("Happy")), "a playlist with the song in the same colour: {c:?}");
+
+    // ---- the home-screen widget's Like and Dislike (Widget.java → androidmedia 8 and 9): the
+    // song playing is liked or disliked, and the widget is told which
+    use crate::mediacontrols::Asked;
+    let now = p.now.as_ref().unwrap().path.clone();
+    assert_eq!(crate::androidmedia::asked_of_action(8, 0), Some(Asked::Like));
+    p.media.press(Asked::Like);
+    run(&ctx, &mut p, vec![]);
+    assert!(p.state.is_liked(&now) && p.media_shown().opinion == 1, "Like");
+    p.media.press(Asked::Dislike);
+    run(&ctx, &mut p, vec![]);
+    assert!(p.state.is_disliked(&now) && !p.state.is_liked(&now) && p.media_shown().opinion == -1, "Dislike");
+    p.media.press(Asked::Dislike);
+    run(&ctx, &mut p, vec![]);
+    assert!(!p.state.is_disliked(&now) && p.media_shown().opinion == 0, "Dislike again takes it back");
+}
+
+/// Android 1.3.0 (the user's ask of 2026-12-15, "Is it possible for a feature where I tilt my
+/// phone, the jacket also looks like moving", then "Yes please" to a tilt with a switch in
+/// Settings): the full-screen player's cover follows the phone's tilt (`phonetilt.rs`, here a
+/// reading given by the test in place of the sensor), drawn larger so no edge shows and kept to
+/// the cover's place; the sensor listens only while the player shows; Settings → Appearance →
+/// "Move the cover when the phone tilts" (a phone's setting only) off keeps the cover still.
+#[test]
+fn the_cover_follows_the_tilt_13() {
+    use crate::phonetilt::MAX;
+    let _env = crate::TEST_ENV.lock().unwrap_or_else(|e| e.into_inner());
+    i18n::set_thread_language("English");
+    let tmp = std::env::temp_dir().join(format!("rhr-phone13-tilt-{}", std::process::id()));
+    isolate(&tmp);
+    let music = tmp.join("music");
+    let songs: Vec<String> = ["Alpha", "Bravo"].iter().enumerate().map(|(i, t)| song(&music, i, t)).collect();
+    let made = Command::new(realhires::probe::tool("ffmpeg"))
+        .args(["-v", "error", "-y", "-f", "lavfi", "-i", "color=c=0x2850c8:s=64x64", "-frames:v", "1"])
+        .arg(music.join("cover.png"))
+        .status()
+        .unwrap();
+    assert!(made.success());
+    let mut cfg = Settings::default();
+    cfg.library_folders = vec![music.to_string_lossy().into_owned()];
+    cfg.analyse_moods = false;
+    cfg.monthly_mix = false;
+    realhires::settings::save(&cfg, None).unwrap();
+    assert!(cfg.tilt_cover, "on by default");
+    let info = Settings::field_info().into_iter().find(|f| f.name == "tilt_cover").expect("the setting");
+    assert_eq!(info.group, "Appearance");
+    assert!(realhires::settings::PHONE_ONLY.contains(&"tilt_cover"), "a phone's setting only");
+    let ctx = egui::Context::default();
+    let mut p = Player::new(&ctx, cfg, vec![]);
+    run_until(&ctx, &mut p, "the library index", |p| p.lib.tracks.len() == 2 && !p.library_updating());
+    p.phone.tilt.test_reading = Some(vec2(0.0, 1.0)); // (held upright)
+    p.play_list(songs.clone(), None, "Songs");
+    p.toggle_play(); // (paused: nothing else moves under the test)
+    p.toggle_full_screen();
+    run_until(&ctx, &mut p, "the cover across the screen", |p| p.full_screen.as_ref().is_some_and(|f| f.hits.seamless.is_some()));
+    settle(&ctx, &mut p);
+    let across = p.full_screen.as_ref().unwrap().hits.seamless.unwrap();
+    assert!(p.phone.tilt.listening, "the sensor listens while the player shows");
+    // (the cover's picture: its rectangle and the rectangle it is kept to)
+    let drawn = |ctx: &egui::Context, p: &mut Player| -> Vec<(Rect, Rect)> {
+        fn walk(shape: &egui::Shape, clip: Rect, out: &mut Vec<(Rect, Rect)>) {
+            match shape {
+                egui::Shape::Rect(r) if r.fill_texture_id() != egui::TextureId::default() => out.push((r.rect, clip)),
+                egui::Shape::Vec(v) => v.iter().for_each(|s| walk(s, clip, out)),
+                _ => {}
+            }
+        }
+        let raw = egui::RawInput { screen_rect: Some(Rect::from_min_size(pos2(0.0, 0.0), vec2(W, H))), ..Default::default() };
+        let out = ctx.run_ui(raw, |ui| p.ui(ui));
+        let mut v = vec![];
+        out.shapes.iter().for_each(|s| walk(&s.shape, s.clip_rect, &mut v));
+        out.drop_without_applying_deltas();
+        v
+    };
+    let big = across.expand(MAX);
+    let same_size = |r: &Rect| (r.width() - big.width()).abs() < 0.5 && (r.height() - big.height()).abs() < 0.5;
+    let still = drawn(&ctx, &mut p);
+    assert!(still.iter().any(|(r, _)| (r.min - big.min).length() < 0.5 && (r.max - big.max).length() < 0.5), "held still: the cover a little larger, in its place: {still:?} {across:?}");
+    assert_eq!(p.phone.tilt.shown, egui::Vec2::ZERO);
+    // the right side tips down: the cover slides right, at most MAX, and never shows under its fade
+    p.phone.tilt.test_reading = Some(vec2(-0.25, 0.97));
+    for _ in 0..6 {
+        run(&ctx, &mut p, vec![]);
+    }
+    let s = p.phone.tilt.shown;
+    assert!(s.x > 4.0 && s.x <= MAX && s.y.abs() <= MAX, "the cover moves with the turn: {s:?}");
+    let moved = drawn(&ctx, &mut p);
+    let (r, clip) = moved.iter().find(|(r, _)| same_size(r)).copied().unwrap_or_else(|| panic!("the cover: {moved:?}"));
+    assert!(r.center().x > across.center().x + 4.0, "the cover moved right: {r:?} {across:?}");
+    assert!(r.left() <= 0.0 && r.right() >= W && r.top() <= 0.0, "no edge shows: {r:?}");
+    assert!(clip.bottom() <= across.bottom() + 0.5, "kept to the cover's place: {clip:?} {across:?}");
+    // held at the new angle, it goes back to its place
+    for _ in 0..360 {
+        run(&ctx, &mut p, vec![]);
+    }
+    assert!(p.phone.tilt.shown.length() < 0.5, "settled back: {:?}", p.phone.tilt.shown);
+    // the player left: the sensor stops
+    p.leave_full_screen();
+    settle(&ctx, &mut p);
+    assert!(!p.phone.tilt.listening, "the sensor stops when the player is left");
+    // the setting off: the cover stays still, and the sensor off
+    p.scanner.cfg.tilt_cover = false;
+    p.toggle_full_screen();
+    settle(&ctx, &mut p);
+    let off = drawn(&ctx, &mut p);
+    let across = p.full_screen.as_ref().unwrap().hits.seamless.unwrap();
+    assert!(off.iter().any(|(r, _)| *r == across) && !off.iter().any(|(r, _)| same_size(r)), "the cover in its place, not larger: {off:?}");
+    assert!(!p.phone.tilt.listening && p.phone.tilt.shown == egui::Vec2::ZERO, "the sensor off");
     let _ = std::fs::remove_dir_all(&tmp);
 }

@@ -100,6 +100,13 @@ pub struct Phone {
     /// where the Search tab's cards were drawn last (tests), by the page's English name
     /// (`phonebrowse.rs`)
     pub browse: Vec<(String, Rect)>,
+    /// Android 1.3.0: the full-screen player's waveform (`phonewave.rs`)
+    pub wave: crate::phonewave::Waves,
+    /// Android 1.3.0: the setting a stage of Playback info opened Settings at, and when it was
+    /// first shown there (scrolled to and lit up for a moment, `phoneinfo::goes()`)
+    pub setting_focus: Option<(&'static str, Option<f64>)>,
+    /// Android 1.3.0: the motion sensor and the cover's shift (`phonetilt.rs`)
+    pub tilt: crate::phonetilt::Tilts,
 }
 
 /// APK 1.2: a finger moving the page sideways, to the next or the previous tab on a tab's own
@@ -572,16 +579,25 @@ pub fn sideways(ui: &Ui, id: egui::Id, rect: Rect, content: f32, page: Option<f3
                 }
                 if row.across == Some(true) {
                     row.offset = (from - d.x).clamp(0.0, most);
+                    // (the finger's speed, kept: the frame it lifts in may know none)
+                    if vx != 0.0 {
+                        row.vel = -vx;
+                    }
                     ui.ctx().request_repaint();
                 }
             }
         }
-    } else if let Some((o, from)) = row.start.take() {
+    } else if let Some((_, from)) = row.start.take() {
         if row.across == Some(true) {
+            let vx = if vx != 0.0 { vx } else { -row.vel };
             match page {
                 Some(w) => {
-                    // a page further on a short way with a flick, else past a fifth of a page
-                    let d = at.map(|p| p.x - o.x).unwrap_or(0.0);
+                    // a page further on a short way with a flick, else past a fifth of a page.
+                    // How far the finger went is how far the row moved: Android lifts a finger
+                    // and loses the pointer in one frame, which then has no position (Android
+                    // 1.3.0, the user's report of 2026-12-15, "I can't swipe recently played's
+                    // 2nd page": that frame read as no move, so the page sprang back)
+                    let d = from - row.offset;
                     let now = (from / w).round();
                     let flick = vx.abs() > FLICK * 0.5;
                     let to = if d < -w * 0.2 || (flick && vx < 0.0 && d < 0.0) {
@@ -592,6 +608,7 @@ pub fn sideways(ui: &Ui, id: egui::Id, rect: Rect, content: f32, page: Option<f3
                         now
                     };
                     row.settle = Some((to * w).clamp(0.0, most));
+                    row.vel = 0.0;
                 }
                 // a row let go of while moving goes on, slowing down (as a list does)
                 None => row.vel = -vx,

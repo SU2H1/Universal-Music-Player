@@ -202,6 +202,9 @@ mod phonelayout9;
 mod phonetouch9;
 #[cfg(test)]
 mod phone12; // APK 1.2 (issue #96): the queue page, swipes, full-screen pages, scrolling cost
+mod netpolicy; // Android 1.3.0: downloads on Wi-Fi only, on any network, or never
+mod phonewave; // Android 1.3.0: the full-screen player's waveform seek bar
+mod phonetilt; // Android 1.3.0: the full-screen player's cover follows the phone's tilt
 mod nowpanel; // 2.28: the Mainstream layout's Now Playing view
 mod profilepic; // 2.28: a picture per profile, the Profile Picture window
 mod profilestats; // 2.28: each profile's stats, the profile button

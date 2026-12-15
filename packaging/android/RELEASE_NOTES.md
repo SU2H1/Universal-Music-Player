@@ -1,21 +1,23 @@
 ## What's new in <version>
 
-- **Every window is a page.** Everything that opened as a window or a sheet from the bottom (ReplayGain Scan, Updates, Who's Listening?, the equalizer's windows, About and the rest) now opens over the whole screen with **Back** and its title at the top. Back, Android's back gesture and a swipe to the right from the screen's left edge close it.
-- **Menus that pop out.** Every **⋯**, every hold and the EQ page's menu pop out of their button as icon rows, and they hold only what a phone uses: no Burn to CD, Convert, Check quality, Tag Tools, add-on commands, Pin to Top, colour labels, music videos or Merge into…. Albums are no longer dragged by touch.
-- **The player.** The title has "artist - album" under it, and a line too long for the screen scrolls. Swipe the cover to change songs: the picture follows your finger, the next one slides in, and a short swipe springs back. In the lyrics, **A−** and **A+** sit at the left and **✕** at the right goes back to the cover.
-- **The queue under the player.** **Queue** scrolls the player up to the Up Next page, and the arrow at its top scrolls back to the cover. Swipe a song to the left to take it out of the queue, and hold its handle to move it, with a tick at each new place.
-- **Smoother to touch.** Rows that move sideways (Recently Played, Made for You, Forgotten Favourites, the EQ pages and the rest) follow your finger and keep the page still while they move. Pages no longer stretch at the top when you pull them down, and the thin scroll bars no longer catch taps meant for the buttons beside them. Swipe from the left edge to go back.
-- **Home.** Recently Played's jackets show their names at the bottom left, and a turned jacket's song list reaches down to its title, with a button to turn it back.
-- **The Search tab.** With nothing typed, it shows a card for every page, Songs and Audiobooks first. Tap the search box for your recent searches and what you opened from them, with **Clear all**. **✕** in a search box empties it, and the keyboard comes up only when you tap a box.
-- **Song Map and EQ.** Pinch the Song Map to zoom in and out. The parametric equalizer starts with ten flat bands from 32 Hz to 16 kHz.
-- **Quality Check for a phone.** One page that scrolls, with the files as rows; a tap opens a file's details as their own page.
-- **Settings for a phone.** Buttons are rows a finger can hit and settings that are on or off have a switch at their right. The CD ripper and the tabs folder are left out. A library folder that could not be written to before **All files access** was turned on is written to again once it is on.
-- **Log.** **Save to Downloads** puts the log into the phone's Downloads folder as one text file. **Settings → Log → Debug mode** makes the log record each song played, how the sound output opens, every hiccup of the output, what the media controls are told and each question to a service on the internet.
+- **A widget for the home screen.** Hold an empty place on the home screen, choose **Widgets** and add Universal Music Player's: a wide bar in the colour of the cover with the cover at its left, the song and its artist, and **Dislike**, **Previous**, **Play** / **Pause**, **Next** and **Like**. A tap on the cover or the title opens the app.
+- **Other apps' sound comes first.** When another app starts to play (a YouTube video, a call, a voice message), the music pauses. After a short interruption, such as a notification or a navigation prompt, it goes on by itself.
+- **The cover moves as you tilt the phone.** The full-screen player's cover shifts a little with the phone's angle, as if it lay under the glass. **Settings → Appearance → Move the cover when the phone tilts** turns it off. The motion sensor is used only while the full-screen player shows.
+- **A waveform to seek with.** The full-screen player's progress is now the song's waveform, the part already played dimmed, with **Play** in its middle, the time played and the time left beside it, and **Previous** and **Next** at its two ends. **Settings → Appearance → Layout → Full-screen seek bar on a phone → Thin bar** brings back the old line.
+- **Playing from** moved from the top of the full-screen player to the space between **Play On** and **Up Next** at its foot. A long name scrolls, and a tap opens the playlist, mood or page the songs play from.
+- **Playback info leads somewhere.** Each stage of the card opens its page: the song opens its Properties, the decoder, ReplayGain, the resampling and the output open their settings (the setting lights up for a moment), the DSP opens the equalizer, and the volume shows the phone's volume control.
+- **What a song is in, at a glance.** In the **+** menu, the playlists and moods a song is already in have a tick and are drawn in the theme's colour.
+- **Artist pages.** An artist's page shows a photo of the artist from the internet and two lines about the artist under **Shuffle**, **Play** and **+**; **MORE** shows the rest.
+- **When to download.** **Settings → Library → Download from the internet** decides when the app fetches what it looks up by itself (artist and album information and photos, song information and lyrics): **On Wi-Fi only**, **On Wi-Fi and mobile data** or **Never**.
+- **Recently Played** on Home shows the songs played last, and a tap plays them from that song.
 
-### Fixed since 1.1
+### Fixed since 1.2
 
-- The media controls showed a pause sign as the app's icon while the music was paused. They now show the app's music note.
-- The app's own volume stays at 100 %, since the phone's buttons set the volume and the app has no slider.
+- The Playback info's volume said 100 % while the phone's volume was at 50 %. It now shows the phone's media volume.
+- The keyboard did not come up on some phones when a field of the tag sheet was tapped.
+- Turning a jacket over left a hard line across the cover's colour, and the turned picture disappeared for a moment.
+- The status bar stayed bright over the dimmed player while Playback info was open.
+- Recently Played's second page sprang back instead of turning.
 
 ## Download and install
 

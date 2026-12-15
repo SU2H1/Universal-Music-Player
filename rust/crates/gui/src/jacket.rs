@@ -154,6 +154,26 @@ impl Jacket {
         self.turn.is_some() || self.fade.is_some()
     }
 
+    /// The jacket is in the middle of a turn (not only fading its songs in after one).
+    pub fn in_turn(&self) -> bool {
+        self.turn.is_some()
+    }
+
+    /// Tests: the jacket held still in the middle of a turn from the cover (`songs` false) or
+    /// from its songs, at `p` (0 to 1), until a test takes it away.
+    #[cfg(test)]
+    pub(crate) fn hold_turn(&mut self, songs: bool, p: f64) {
+        self.turn = Some(Turn { from_songs: songs, dir: -1, p, anim: None, drag: false });
+    }
+
+    /// Tests: the turn over, and the back's songs fading in for an hour (with the animations on),
+    /// or (`false`) done.
+    #[cfg(test)]
+    pub(crate) fn hold_fade(&mut self, on: bool) {
+        self.turn = None;
+        self.fade = on.then(|| Instant::now() + std::time::Duration::from_secs(3600));
+    }
+
     /// The back of this album's cover is made.
     pub fn ready(&self, key: &str) -> bool {
         self.backs.contains_key(key)
