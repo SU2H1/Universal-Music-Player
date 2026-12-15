@@ -21,7 +21,7 @@ use realhires::{n_, tr};
 
 use crate::look::Palette;
 use crate::player::Player;
-use crate::phone::PhoneSheet;
+use crate::phone::PhonePage;
 
 /// How often the window looks for new entries.
 pub const POLL: Duration = Duration::from_millis(500);
@@ -321,6 +321,23 @@ impl Player {
     }
 }
 
+/// Save to Downloads on the phone: the log in one text file in the Downloads folder, and the
+/// sentence that says where it went (or why it could not be saved).
+fn save_to_downloads(dir: &std::path::Path) -> String {
+    let name = format!("Universal Music Player log {}.txt", chrono::Local::now().format("%Y-%m-%d %H-%M"));
+    #[cfg(target_os = "android")]
+    let saved = crate::android::save_logs(dir, &name);
+    #[cfg(not(target_os = "android"))]
+    let saved: Result<String, String> = {
+        let _ = (dir, &name);
+        Err("only the phone saves to Downloads".into())
+    };
+    match saved {
+        Ok(place) => tr!("Saved to {place}", place = place),
+        Err(e) => tr!("The log could not be saved: {error}", error = e),
+    }
+}
+
 /// The Show Log window, when it is open.
 pub fn log_window(p: &mut Player, ctx: &egui::Context, pal: &Palette) {
     let Some(mut w) = p.log_win.take() else { return };
@@ -339,7 +356,7 @@ pub fn log_window(p: &mut Player, ctx: &egui::Context, pal: &Palette) {
     w.buttons.clear();
     egui::Window::new(tr!("Log"))
         .id(egui::Id::unique("player-log-window"))
-        .open(&mut open)
+        
         .collapsible(false)
         .resizable(true)
         .default_size([width, height])
@@ -347,7 +364,7 @@ pub fn log_window(p: &mut Player, ctx: &egui::Context, pal: &Palette) {
         .max_height(screen.height() - 20.0)
         .pivot(Align2::CENTER_CENTER)
         .default_pos(screen.center())
-        .phone_sheet(ctx)
+        .phone_page(ctx, &mut open, tr!("Log"))
         .show(ctx, |ui| {
             ui.horizontal_wrapped(|ui| {
                 let labels: Vec<&str> = FILTER_LABELS.iter().map(|l| realhires::i18n::tr(l)).collect();
@@ -432,6 +449,7 @@ pub fn log_window(p: &mut Player, ctx: &egui::Context, pal: &Palette) {
 fn phone_log_window(p: &mut Player, ctx: &egui::Context, pal: &Palette, mut w: LogWindow) {
     let mut open = true;
     let mut open_folder = false;
+    let mut save = false;
     let screen = ctx.viewport_rect();
     let safe = ctx.content_rect();
     w.buttons.clear();
@@ -479,10 +497,16 @@ fn phone_log_window(p: &mut Player, ctx: &egui::Context, pal: &Palette, mut w: L
                     let r = crate::style::flat_button(ui, label, true);
                     w.buttons.push(("Open Log Folder", r.rect));
                     open_folder = r.clicked();
+                    if cfg!(target_os = "android") {
+                        let r = crate::style::flat_button(ui, tr!("Save to Downloads"), true);
+                        w.buttons.push(("Save", r.rect));
+                        save = r.clicked();
+                    }
                 });
                 ui.add_space(10.0);
                 let text = match &w.copied {
-                    // an error of Share Log… stays (its time lies ahead)
+                    // an error of Share Log… and the answer of Save to Downloads stay (their time
+                    // lies ahead)
                     Some((t, at)) if *at > Instant::now() => t.clone(),
                     _ => phone_note(&w),
                 };
@@ -523,6 +547,9 @@ fn phone_log_window(p: &mut Player, ctx: &egui::Context, pal: &Palette, mut w: L
                 ui.add(egui::Label::new(RichText::new(text).size(12.0).color(pal.secondary)).wrap());
             });
         });
+    if save {
+        w.copied = Some((save_to_downloads(&w.follower.folder()), Instant::now() + Duration::from_secs(3600)));
+    }
     if open_folder {
         p.log_win = Some(w);
         p.open_log_folder();

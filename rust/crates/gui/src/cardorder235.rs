@@ -16,7 +16,7 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 
-use egui::{RichText, Ui};
+use egui::Ui;
 use realhires::i18n;
 use realhires::playerstate::{clean_card_order, CARD_ORDERS};
 use realhires::pyunicode::casefold;
@@ -215,20 +215,22 @@ impl Player {
         let r = crate::pages::pill_button(ui, pal, Some(icon), &text, false, true);
         let r = r.on_hover_text(tr!("Choose the order of the cards (pinned ones stay on top)"));
         let mut chosen = None;
-        egui::Popup::menu(&r).show(|ui| {
-            ui.label(RichText::new(tr!("Sort by")).color(pal.secondary));
+        // (on a phone popping out as its other menus do, APK 1.2)
+        crate::popmenu::menu(&r, false, |ui| {
+            use crate::popmenu::{caption, choice, sep};
+            caption(ui, tr!("Sort by"));
             for o in orders {
-                if ui.radio(by == *o, i18n::tr(order_label(o))).clicked() {
+                if choice(ui, Icon::Filter, i18n::tr(order_label(o)), by == *o, true) {
                     chosen = Some((*o, if by == *o { desc } else { starts_descending(o) }));
                     ui.close();
                 }
             }
-            ui.separator();
-            if ui.radio(!desc, tr!("Ascending")).clicked() {
+            sep(ui);
+            if choice(ui, Icon::ChevronUp, tr!("Ascending"), !desc, true) {
                 chosen = Some((by, false));
                 ui.close();
             }
-            if ui.radio(desc, tr!("Descending")).clicked() {
+            if choice(ui, Icon::ChevronDown, tr!("Descending"), desc, true) {
                 chosen = Some((by, true));
                 ui.close();
             }

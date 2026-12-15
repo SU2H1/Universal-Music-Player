@@ -38,7 +38,7 @@ use realhires::{n_, tr};
 use crate::look::{self, Palette};
 use crate::pages::{elided, pill_button};
 use crate::player::Player;
-use crate::phone::PhoneSheet;
+use crate::phone::PhonePage;
 
 pub const OPS: [&str; 6] = ["names", "set", "replace", "case", "numbers", "rename"];
 pub const NAME_PRESETS: [&str; 6] = [
@@ -656,7 +656,7 @@ impl TagTools {
         let mut open = true;
         let shown = egui::Window::new(tr!("Tag Tools"))
             .id(egui::Id::new(WINDOW_ID))
-            .open(&mut open)
+            
             .collapsible(false)
             .resizable([true, true])
             .default_size(size)
@@ -666,7 +666,7 @@ impl TagTools {
             .constrain_to(screen)
             .pivot(Align2::CENTER_CENTER)
             .default_pos(screen.center())
-            .phone_sheet(ctx)
+            .phone_page(ctx, &mut open, tr!("Tag Tools"))
             .show(ctx, |ui| {
                 ui.horizontal_wrapped(|ui| {
                     let heading = if self.heading.is_empty() { tr!("Tag Tools").to_string() } else { tr_name(&self.heading).to_string() };
@@ -1113,14 +1113,14 @@ impl AllTagsWin {
         let mut done: Option<bool> = None;
         let title = if d.index.is_some() { tr!("Edit the field") } else { tr!("Add a field") };
         let mut open = true;
-        egui::Window::new(title)
+        egui::Window::new(title.clone())
             .id(egui::Id::new("player-all-tags-field"))
-            .open(&mut open)
+            
             .collapsible(false)
             .resizable(false)
             .pivot(Align2::CENTER_CENTER)
             .default_pos(ctx.content_rect().center())
-            .phone_sheet(ctx)
+            .phone_page(ctx, &mut open, title)
             .show(ctx, |ui| {
                 crate::phone::max_width(ui, 420.0);
                 egui::Grid::new("all-tags-field").num_columns(2).spacing([12.0, 6.0]).show(ui, |ui| {
@@ -1200,7 +1200,7 @@ impl AllTagsWin {
         let mut open = true;
         let shown = egui::Window::new(tr!("All Tags"))
             .id(egui::Id::new(ALL_TAGS_ID))
-            .open(&mut open)
+            
             .collapsible(false)
             .resizable([true, true])
             .default_size(size)
@@ -1210,7 +1210,7 @@ impl AllTagsWin {
             .constrain_to(screen)
             .pivot(Align2::CENTER_CENTER)
             .default_pos(screen.center())
-            .phone_sheet(ctx)
+            .phone_page(ctx, &mut open, tr!("All Tags"))
             .show(ctx, |ui| {
                 ui.label(RichText::new(tr_name(&self.title)).font(look::title(18.0)).color(pal.text));
                 ui.label(RichText::new(file_name(&self.path)).small().color(pal.secondary));

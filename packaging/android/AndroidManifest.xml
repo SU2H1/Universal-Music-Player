@@ -40,7 +40,7 @@
             android:launchMode="singleTask"
             android:theme="@android:style/Theme.DeviceDefault.NoActionBar"
             android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboard|keyboardHidden|navigation|uiMode|density|fontScale"
-            android:windowSoftInputMode="adjustResize">
+            android:windowSoftInputMode="adjustResize|stateAlwaysHidden">
             <meta-data android:name="android.app.lib_name" android:value="universal_music_player" />
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />

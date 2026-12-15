@@ -30,6 +30,8 @@ pub enum HeroMenu {
     Album(String),
     /// an artist's or album artist's options (the kind, the name)
     Group(&'static str, String),
+    /// a playlist's options (its id; APK 1.2)
+    Playlist(String),
 }
 
 /// The height of a song's row on an album page.
@@ -188,9 +190,9 @@ impl Player {
                     self.phone.hits.push(("hero_artist", r.rect));
                     if names.len() > 1 {
                         // several artists: which one's page
-                        egui::Popup::menu(&r).show(|ui| {
+                        crate::popmenu::menu(&r, false, |ui| {
                             for n in &names {
-                                if ui.button(tr_name(n)).clicked() {
+                                if crate::popmenu::item(ui, Icon::Person, tr_name(n), true) {
                                     self.open_artist(n);
                                     ui.close();
                                 }
@@ -243,15 +245,48 @@ impl Player {
         // buttons popping")
         let tall = popup_height(&m);
         egui::Popup::menu(&m).close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside).width(HERO_POPUP_W).show(|ui| {
-            ui.set_width(HERO_POPUP_W);
-            ui.spacing_mut().item_spacing.y = 0.0;
-            let inner = egui::ScrollArea::vertical().id_salt("phone-hero-popup").max_height(tall).min_scrolled_height(tall).show(ui, |ui| match &menu {
-                HeroMenu::Album(key) => self.album_sheet(ui, pal, key),
-                HeroMenu::Group(kind, name) => self.group_sheet(ui, pal, kind, name),
-            });
-            if inner.inner {
-                ui.close();
-            }
+            self.hero_popup(ui, pal, &menu, false, tall);
+        });
+    }
+
+    /// The options of an album or an artist (genre, composer, year) in a pop-out menu `tall` high
+    /// at most; `card`: of a card, which has no Play and Shuffle of its own (they come first).
+    fn hero_popup(&mut self, ui: &mut Ui, pal: &Palette, menu: &HeroMenu, card: bool, tall: f32) {
+        ui.set_width(HERO_POPUP_W);
+        ui.spacing_mut().item_spacing.y = 0.0;
+        let inner = egui::ScrollArea::vertical().id_salt("phone-hero-popup").max_height(tall).min_scrolled_height(tall).show(ui, |ui| match menu {
+            HeroMenu::Album(key) => self.album_sheet(ui, pal, key, card),
+            HeroMenu::Group(kind, name) => self.group_sheet(ui, pal, kind, name, card),
+            HeroMenu::Playlist(id) => self.playlist_sheet(ui, pal, id),
+        });
+        if inner.inner {
+            ui.close();
+        }
+    }
+
+    /// APK 1.2 (the user's report of 2026-12-14: holding an album on an artist's page opened the
+    /// desktop's menu, with Merge into…, Tag Tools…, Convert… and Burn to CD…; "Make sure
+    /// everything is consistent"): holding a card on a phone (an album's, an artist's, a
+    /// genre's…, or a genre's link on Search) pops its options out of it, as its page's ⋯ does.
+    pub(crate) fn phone_card_popup(&mut self, resp: &egui::Response, pal: &Palette, menu: HeroMenu) {
+        if resp.long_touched() || resp.secondary_clicked() {
+            self.phone.sheet_more = false;
+        }
+        let tall = popup_height(resp);
+        egui::Popup::context_menu(resp).close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside).width(HERO_POPUP_W).show(|ui| {
+            self.hero_popup(ui, pal, &menu, true, tall);
+        });
+    }
+
+    /// The same options popping out of a ⋯ button (a genre's, composer's or year's page).
+    /// `card`: with Play and Shuffle first (of chosen cards, which have none of their own).
+    pub(crate) fn phone_more_popup(&mut self, button: &egui::Response, pal: &Palette, menu: HeroMenu, card: bool) {
+        if button.clicked() {
+            self.phone.sheet_more = false;
+        }
+        let tall = popup_height(button);
+        egui::Popup::menu(button).close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside).width(HERO_POPUP_W).show(|ui| {
+            self.hero_popup(ui, pal, &menu, card, tall);
         });
     }
 
@@ -424,10 +459,16 @@ impl Player {
     /// The head of an album's or artist's pop-out menu: the picture, the title, the line under
     /// it, the small line.
     fn sheet_head(&mut self, ui: &mut Ui, pal: &Palette, picture: Option<egui::TextureHandle>, round: bool, title: &str, line: &str, small: &str) {
+        self.sheet_head_with(ui, pal, |_, p, r| crate::player::cover(p, r, picture.as_ref(), title, if round { 32 } else { 6 }), title, line, small);
+    }
+
+    /// `sheet_head()` with a picture `draw` paints into its square.
+    fn sheet_head_with(&mut self, ui: &mut Ui, pal: &Palette, draw: impl FnOnce(&mut Self, &egui::Painter, Rect), title: &str, line: &str, small: &str) {
         ui.horizontal(|ui| {
             let side = 64.0;
             let (r, _) = ui.allocate_exact_size(vec2(side, side), Sense::hover());
-            crate::player::cover(ui.painter(), r, picture.as_ref(), title, if round { 32 } else { 6 });
+            let painter = ui.painter().clone();
+            draw(self, &painter, r);
             ui.add_space(8.0);
             ui.vertical(|ui| {
                 ui.set_max_width(ui.available_width());
@@ -447,8 +488,95 @@ impl Player {
         ui.add_space(6.0);
     }
 
-    /// The options of an album on a phone. True when one was chosen (the sheet closes).
-    fn album_sheet(&mut self, ui: &mut Ui, pal: &Palette, key: &str) -> bool {
+    /// The top of a playlist's page on a phone (APK 1.2, the user's ask of 2026-12-14 for no
+    /// computer buttons left over: the page had the computer's Rename… and Delete… buttons beside
+    /// a small cover): the cover in the middle (a tap: Playlist Cover…), the name, the songs and
+    /// length, then Shuffle, Play and ⋯ (its options popping out). `songs`: the songs shown.
+    pub(crate) fn phone_playlist_head(&mut self, ui: &mut Ui, pal: &Palette, id: &str, name: &str, all: &[String], songs: &[String], meta: &str) {
+        let w = ui.available_width();
+        ui.vertical_centered(|ui| {
+            let side = (w * 0.62).clamp(160.0, 260.0);
+            let (crect, cresp) = ui.allocate_exact_size(vec2(side, side), Sense::click());
+            let painter = ui.painter().clone();
+            self.playlist_cover(&painter, crect, id, all, name, 10);
+            if cresp.clicked() {
+                self.open_playlist_cover(Some(id));
+            }
+            ui.add_space(12.0);
+            ui.add(egui::Label::new(RichText::new(name).font(look::title(22.0)).color(pal.text)).wrap());
+            ui.add(egui::Label::new(RichText::new(meta).font(look::text(13.0)).color(pal.secondary)).wrap());
+            ui.add_space(14.0);
+            let (side, play_w, gap) = (46.0, (w * 0.42).clamp(120.0, 200.0), 18.0);
+            let row = side * 2.0 + play_w + gap * 2.0;
+            ui.allocate_ui_with_layout(vec2(row, side), egui::Layout::left_to_right(egui::Align::Center), |ui| {
+                ui.spacing_mut().item_spacing.x = gap;
+                let s = round_button(ui, pal, Icon::Shuffle, side, tr!("Shuffle"));
+                self.phone.hits.push(("playlist_shuffle", s.rect));
+                let p = play_pill(ui, pal, play_w, side);
+                self.phone.hits.push(("playlist_play", p.rect));
+                let m = round_button(ui, pal, Icon::More, side, tr!("More"));
+                self.phone.hits.push(("playlist_more", m.rect));
+                if !songs.is_empty() && s.clicked() {
+                    self.shuffle_list(songs.to_vec(), name);
+                }
+                if !songs.is_empty() && p.clicked() {
+                    self.play_in_order(songs.to_vec(), name);
+                }
+                self.phone_more_popup(&m, pal, HeroMenu::Playlist(id.to_string()), false);
+            });
+            ui.add_space(14.0);
+        });
+    }
+
+    /// A playlist's options on a phone (holding its card; APK 1.2): Play, Shuffle, Rename…,
+    /// Playlist Cover…, Delete…, and Unpin for one pinned already; no Burn to CD, no Pin to Top
+    /// and no colour label (the user's words of 2026-12-14). True when one was chosen.
+    fn playlist_sheet(&mut self, ui: &mut Ui, pal: &Palette, id: &str) -> bool {
+        let Some(pl) = self.state.playlist(id).cloned() else { return true };
+        let songs: Vec<String> = self.playlist_songs(id).into_iter().filter(|s| self.lib.track(s).is_some()).collect();
+        let small = crate::player::plural(songs.len(), "song");
+        let (name, all) = (pl.name.clone(), pl.songs.clone());
+        self.sheet_head_with(ui, pal, |p, painter, r| p.playlist_cover(painter, r, id, &all, &name, 6), &pl.name, tr!("Playlist"), &small);
+        let mut done = false;
+        if sheet_row(ui, pal, Icon::Play, tr!("Play"), !songs.is_empty(), "sheet_play") {
+            self.play_list(songs.clone(), songs.first().map(String::as_str), &pl.name);
+            done = true;
+        }
+        if sheet_row(ui, pal, Icon::Shuffle, tr!("Shuffle"), !songs.is_empty(), "sheet_shuffle") {
+            self.shuffle_list(songs.clone(), &pl.name);
+            done = true;
+        }
+        if sheet_row(ui, pal, Icon::UpNext, tr!("Play Next"), !songs.is_empty(), "sheet_play_next") {
+            self.queue_songs(&songs, true);
+            done = true;
+        }
+        if sheet_row(ui, pal, Icon::Playlist, tr!("Add to Queue"), !songs.is_empty(), "sheet_queue") {
+            self.queue_songs(&songs, false);
+            done = true;
+        }
+        menu_line(ui, pal);
+        if sheet_row(ui, pal, Icon::Note, tr!("Rename…"), true, "sheet_rename") {
+            self.ask_name(tr!("Rename Playlist"), &pl.name, crate::player::NameAction::RenamePlaylist(id.to_string()));
+            done = true;
+        }
+        if sheet_row(ui, pal, Icon::Albums, tr!("Playlist Cover…"), true, "sheet_playlist_cover") {
+            self.open_playlist_cover(Some(id));
+            done = true;
+        }
+        if self.is_pinned("playlist", id) && sheet_row(ui, pal, Icon::Pin, tr!("Unpin"), true, "sheet_pin") {
+            self.set_pinned("playlist", id, false);
+            done = true;
+        }
+        if sheet_row(ui, pal, Icon::Trash, tr!("Delete…"), true, "sheet_delete") {
+            self.confirm = Some(crate::player::ConfirmAction::DeletePlaylist(id.to_string()));
+            done = true;
+        }
+        done
+    }
+
+    /// The options of an album on a phone (`card`: of its card, with Play and Shuffle). True when
+    /// one was chosen (the menu closes).
+    fn album_sheet(&mut self, ui: &mut Ui, pal: &Palette, key: &str, card: bool) -> bool {
         let Some(&idx) = self.lib.album_index.get(key) else { return true };
         let a = self.lib.albums[idx].clone();
         let paths: Vec<String> = a.tracks.iter().map(|t| t.path.clone()).collect();
@@ -460,6 +588,14 @@ impl Player {
         self.sheet_head(ui, pal, picture, false, &tr_name(&a.title), &tr_name(&a.artist), &small.join(" | "));
         let title = a.title.clone();
         let mut done = false;
+        if card && sheet_row(ui, pal, Icon::Play, tr!("Play"), true, "sheet_play") {
+            self.play_list(paths.clone(), None, &title);
+            done = true;
+        }
+        if card && sheet_row(ui, pal, Icon::Shuffle, tr!("Shuffle"), true, "sheet_shuffle") {
+            self.shuffle_list(paths.clone(), &title);
+            done = true;
+        }
         if sheet_row(ui, pal, Icon::UpNext, tr!("Play Next"), true, "sheet_play_next") {
             self.queue_songs(&paths, true);
             done = true;
@@ -526,25 +662,28 @@ impl Player {
             self.replaygain_scan(&paths, title.clone());
             done = true;
         }
-        let free = self.tag_job.as_ref().is_none_or(|j| j.done());
-        if sheet_row(ui, pal, Icon::Genres, tr!("Merge into…"), free, "sheet_merge") {
-            self.ask_merge_albums(vec![key.to_string()]);
-            done = true;
-        }
+        // (no Merge into… on a phone: albums are merged by choosing them on the Albums page, then
+        // Merge; the user's asks of 2026-12-13 and 2026-12-14)
         // no Pin to Top on a phone (the user's word of 2026-12-14); Unpin for one pinned already
         if self.is_pinned("album", key) && sheet_row(ui, pal, Icon::Pin, tr!("Unpin"), true, "sheet_pin") {
             self.set_pinned("album", key, false);
             done = true;
         }
-        // the cover searched online (its own small menu; no colour label on a phone, the user's
-        // word of 2026-12-14)
-        ui.add_space(4.0);
-        ui.horizontal_wrapped(|ui| {
-            if let Some(first) = paths.first().cloned() {
-                self.search_cover_menu(ui, &first);
+        // the cover searched online: its two places as rows under a small heading, not a menu
+        // beside the menu (no colour label on a phone, the user's word of 2026-12-14)
+        if let Some(first) = paths.first().cloned() {
+            menu_line(ui, pal);
+            menu_caption(ui, pal, tr!("Search Cover Online"));
+            if sheet_row(ui, pal, Icon::Search, tr!("MusicBrainz…"), true, "sheet_cover_mb") {
+                self.open_cover_search(&first);
+                done = true;
             }
-        });
-        ui.add_space(4.0);
+            if sheet_row(ui, pal, Icon::Network, tr!("Google Images"), true, "sheet_cover_google") {
+                self.search_cover_google(&first);
+                done = true;
+            }
+            menu_line(ui, pal);
+        }
         if sheet_row(ui, pal, Icon::Close, tr!("Remove from Library"), true, "sheet_remove") {
             self.remove_from_library(&paths);
             done = true;
@@ -577,6 +716,38 @@ impl Player {
                     self.phone_add_menu(ui, pal, &[path.to_string()])
                 } else {
                     self.phone_song_menu(ui, pal, path, rows, in_player, playlist.as_deref())
+                };
+                if chose {
+                    ui.close();
+                }
+            });
+        });
+    }
+
+    /// A song's menu where a computer opens it with a right click (a row of Your Stats, a day of
+    /// the calendar, a card): on a phone a held finger pops the phone's menu out of it (APK 1.2:
+    /// egui opens a right click's menu on a long touch too, which showed the computer's menu on
+    /// the phone, the user's report of 2026-12-14).
+    pub(crate) fn song_context(&mut self, resp: &egui::Response, path: &str) {
+        if !crate::phone::is_phone(&resp.ctx) {
+            resp.context_menu(|ui| self.song_menu(ui, path));
+            return;
+        }
+        if resp.long_touched() || resp.secondary_clicked() {
+            self.phone.sheet_more = false;
+            self.phone.sheet_add = false;
+        }
+        let pal = look::current(&resp.ctx);
+        let tall = popup_height(resp);
+        let rows = [path.to_string()];
+        egui::Popup::context_menu(resp).close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside).width(POPUP_W).show(|ui| {
+            ui.set_width(POPUP_W);
+            ui.spacing_mut().item_spacing.y = 0.0;
+            egui::ScrollArea::vertical().id_salt("phone-song-hold").max_height(tall).min_scrolled_height(tall).show(ui, |ui| {
+                let chose = if self.phone.sheet_add {
+                    self.phone_add_menu(ui, &pal, &rows)
+                } else {
+                    self.phone_song_menu(ui, &pal, path, &rows, false, None)
                 };
                 if chose {
                     ui.close();
@@ -905,15 +1076,31 @@ impl Player {
     }
 
     /// The options of an artist (album artist) on a phone.
-    fn group_sheet(&mut self, ui: &mut Ui, pal: &Palette, kind: &'static str, name: &str) -> bool {
+    fn group_sheet(&mut self, ui: &mut Ui, pal: &Palette, kind: &'static str, name: &str, card: bool) -> bool {
         let Some(gi) = self.lib.find_group(kind, name) else { return true };
         let albums = self.lib.group_albums.get(kind).and_then(|v| v.get(gi)).cloned().unwrap_or_default();
         let picture = self.latest_album(&albums).and_then(|i| self.covers.get(&self.lib.albums[i].key, &self.lib.album_paths[i]));
         let paths = self.group_songs(kind, name);
         let small = format!("{} | {}", crate::player::plural(albums.len(), "album"), crate::player::plural(paths.len(), "song"));
-        let word = if kind == "artists" { tr!("Artist") } else { tr!("Album artist") };
-        self.sheet_head(ui, pal, picture, true, &crate::player::group_label(kind, name), word, &small);
+        let word = match kind {
+            "artists" => tr!("Artist"),
+            "album_artists" => tr!("Album artist"),
+            "genres" => tr!("Genre"),
+            "composers" => tr!("Composer"),
+            _ => tr!("Year"),
+        };
+        let round = matches!(kind, "artists" | "album_artists");
+        let label = crate::player::group_label(kind, name);
+        self.sheet_head(ui, pal, picture, round, &label, word, &small);
         let mut done = false;
+        if card && sheet_row(ui, pal, Icon::Play, tr!("Play"), !paths.is_empty(), "sheet_play") {
+            self.play_in_order(paths.clone(), name);
+            done = true;
+        }
+        if card && sheet_row(ui, pal, Icon::Shuffle, tr!("Shuffle"), !paths.is_empty(), "sheet_shuffle") {
+            self.shuffle_list(paths.clone(), name);
+            done = true;
+        }
         if sheet_row(ui, pal, Icon::UpNext, tr!("Play Next"), true, "sheet_play_next") {
             self.queue_songs(&paths, true);
             done = true;
@@ -938,9 +1125,17 @@ impl Player {
             self.ask_rename_group(kind, name);
             done = true;
         }
-        if sheet_row(ui, pal, Icon::Genres, tr!("Merge into…"), free, "sheet_merge") {
-            self.ask_merge_groups(kind, vec![name.to_string()]);
-            done = true;
+        // (no Merge into… on a phone: they are merged by choosing them on their page, then Merge)
+        // 2.9 (item 11): the Properties of the map genre a genre counts as
+        if kind == "genres" && !crate::player::is_folder_group(kind, name) {
+            let map = realhires::genremap::map();
+            for (k, i) in map.positions_of(name).into_iter().enumerate() {
+                let g = map.genres[i].name.clone();
+                if sheet_row_n(ui, pal, Icon::Info, &tr!("Genre Map Properties of “{name}”…", name = g), true, ("sheet_map_genre", k)) {
+                    self.open_map_genre_properties(&g);
+                    done = true;
+                }
+            }
         }
         if sheet_row(ui, pal, Icon::Speaker, tr!("ReplayGain Scan…"), self.rg_scan.is_none(), "sheet_replaygain") {
             self.replaygain_scan(&paths, name.to_string());
@@ -983,20 +1178,26 @@ const HERO_POPUP_W: f32 = 300.0;
 
 /// How tall a pop-out menu may be: the room above or below its button. (An Area's ScrollArea
 /// keeps last frame's height unless told its least height, so the menu grows when More opens.)
-fn popup_height(button: &egui::Response) -> f32 {
+pub(crate) fn popup_height(button: &egui::Response) -> f32 {
     let screen = button.ctx.content_rect();
     let room = (button.rect.top() - screen.top()).max(screen.bottom() - button.rect.bottom()) - 24.0;
     room.min(screen.height() * 0.75).max(MENU_ROW * 3.0)
 }
-const POPUP_W: f32 = 264.0;
+pub(crate) const POPUP_W: f32 = 264.0;
 
-fn menu_row(ui: &mut Ui, pal: &Palette, icon: Icon, label: &str, enabled: bool, id: &'static str) -> bool {
+pub(crate) fn menu_row(ui: &mut Ui, pal: &Palette, icon: Icon, label: &str, enabled: bool, id: &'static str) -> bool {
     menu_row_n(ui, pal, icon, label, enabled, (id, 0))
 }
 
 pub(crate) fn menu_row_n(ui: &mut Ui, pal: &Palette, icon: Icon, label: &str, enabled: bool, id: (&'static str, usize)) -> bool {
+    let id = ui.scope_id().with(id);
+    menu_row_id(ui, pal, icon, label, enabled, id)
+}
+
+/// `menu_row_n()` with the row's own id.
+pub(crate) fn menu_row_id(ui: &mut Ui, pal: &Palette, icon: Icon, label: &str, enabled: bool, id: egui::Id) -> bool {
     let (r, _) = ui.allocate_exact_size(vec2(ui.available_width(), MENU_ROW), Sense::hover());
-    let resp = ui.interact(r, ui.id().with(id), if enabled { Sense::click() } else { Sense::hover() });
+    let resp = ui.interact(r, id, if enabled { Sense::click() } else { Sense::hover() });
     if enabled && (resp.is_pointer_button_down_on() || resp.hovered()) {
         ui.painter().rect_filled(r, CornerRadius::same(8), pal.row_hover);
     }
@@ -1008,9 +1209,33 @@ pub(crate) fn menu_row_n(ui: &mut Ui, pal: &Palette, icon: Icon, label: &str, en
 }
 
 /// A thin line between a menu's groups of rows.
-fn menu_line(ui: &mut Ui, pal: &Palette) {
+pub(crate) fn menu_line(ui: &mut Ui, pal: &Palette) {
     let (r, _) = ui.allocate_exact_size(vec2(ui.available_width(), 9.0), Sense::hover());
     ui.painter().line_segment([pos2(r.left() + 4.0, r.center().y), pos2(r.right() - 4.0, r.center().y)], Stroke::new(1.0, pal.secondary.gamma_multiply(0.3)));
+}
+
+/// A small grey heading over a group of a pop-out menu's rows.
+pub(crate) fn menu_caption(ui: &mut Ui, pal: &Palette, text: &str) {
+    let (r, _) = ui.allocate_exact_size(vec2(ui.available_width(), 24.0), Sense::hover());
+    ui.painter().text(pos2(r.left() + 12.0, r.center().y), Align2::LEFT_CENTER, text, look::title(12.5), pal.secondary);
+}
+
+/// A pop-out menu's row that is on or off (a choice among several, or a setting), with a tick
+/// at its right while on. True when tapped.
+pub(crate) fn menu_tick_row(ui: &mut Ui, pal: &Palette, icon: Icon, label: &str, on: bool, enabled: bool, id: (&'static str, usize)) -> bool {
+    let id = ui.scope_id().with(id);
+    menu_tick_row_id(ui, pal, icon, label, on, enabled, id)
+}
+
+/// `menu_tick_row()` with the row's own id.
+pub(crate) fn menu_tick_row_id(ui: &mut Ui, pal: &Palette, icon: Icon, label: &str, on: bool, enabled: bool, id: egui::Id) -> bool {
+    let (top, right) = (ui.cursor().top(), ui.cursor().left() + ui.available_width());
+    let tapped = menu_row_id(ui, pal, icon, label, enabled, id);
+    if on {
+        let r = Rect::from_min_size(pos2(right - 30.0, top + (MENU_ROW - 18.0) / 2.0), vec2(18.0, 18.0));
+        icons::paint(ui.painter(), r, Icon::Check, if enabled { pal.accent } else { pal.secondary });
+    }
+    tapped
 }
 
 /// A row of an album's or artist's pop-out menu (as `menu_row()`).

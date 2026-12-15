@@ -6,6 +6,7 @@ import android.content.ClipboardManager;
 import android.content.Context;
 import android.content.Intent;
 import android.net.Uri;
+import android.os.Build;
 import android.os.Bundle;
 import android.text.InputType;
 import android.view.KeyEvent;
@@ -156,15 +157,32 @@ public class UmpActivity extends NativeActivity {
     /**
      * Called by the app from its own thread: a light tick for a tap on a button (kind 0), or the
      * long-press buzz for a hold (kind 1), as Android's own buttons give them (the user's report
-     * on 1.0 of 2026-12-14: no haptic feedback). Android leaves it out when the phone's touch
-     * feedback is turned off.
+     * on 1.0 of 2026-12-14: no haptic feedback); since 1.2 also a clock tick (kind 2: a song of
+     * Up Next passing a new place while it is moved) and a confirmation (kind 3: it is dropped
+     * there, or swiped away), the user's ask of 2026-12-14. Android leaves it out when the
+     * phone's touch feedback is turned off.
      */
     public void haptic(final int kind) {
         runOnUiThread(new Runnable() {
             @Override
             public void run() {
                 View view = getWindow().getDecorView();
-                view.performHapticFeedback(kind == 1 ? HapticFeedbackConstants.LONG_PRESS : HapticFeedbackConstants.VIRTUAL_KEY);
+                int constant;
+                switch (kind) {
+                    case 1:
+                        constant = HapticFeedbackConstants.LONG_PRESS;
+                        break;
+                    case 2:
+                        constant = HapticFeedbackConstants.CLOCK_TICK;
+                        break;
+                    case 3:
+                        // (CONFIRM is Android 11's; before it, the tap's)
+                        constant = Build.VERSION.SDK_INT >= 30 ? HapticFeedbackConstants.CONFIRM : HapticFeedbackConstants.VIRTUAL_KEY;
+                        break;
+                    default:
+                        constant = HapticFeedbackConstants.VIRTUAL_KEY;
+                }
+                view.performHapticFeedback(constant);
             }
         });
     }
@@ -228,6 +246,86 @@ public class UmpActivity extends NativeActivity {
         }
     }
 
+    /**
+     * APK 1.2 (issue #96): Show Log's Save to Downloads. The log's day files (named as
+     * `shareLogs()` takes them, oldest first) are written one after the other, each under a line
+     * with its name, into one text file in the phone's Download folder: through MediaStore on
+     * Android 10 and later (no permission needed), straight into the folder before that. Returns
+     * "OK:" and where it went, or what went wrong.
+     */
+    public String saveLogs(String[] names, String fileName) {
+        try {
+            java.io.File dir = new java.io.File(getFilesDir(), LogProvider.LOGS);
+            String safe = fileName.replaceAll("[^A-Za-z0-9 ._-]", "_");
+            java.io.OutputStream out;
+            String where;
+            if (Build.VERSION.SDK_INT >= 29) {
+                android.content.ContentValues v = new android.content.ContentValues();
+                v.put(android.provider.MediaStore.MediaColumns.DISPLAY_NAME, safe);
+                v.put(android.provider.MediaStore.MediaColumns.MIME_TYPE, "text/plain");
+                v.put(android.provider.MediaStore.MediaColumns.RELATIVE_PATH, android.os.Environment.DIRECTORY_DOWNLOADS);
+                Uri item = getContentResolver().insert(android.provider.MediaStore.Downloads.EXTERNAL_CONTENT_URI, v);
+                if (item == null) {
+                    return "the Download folder could not be written to";
+                }
+                out = getContentResolver().openOutputStream(item);
+                where = android.os.Environment.DIRECTORY_DOWNLOADS + "/" + safe;
+            } else {
+                java.io.File downloads = android.os.Environment.getExternalStoragePublicDirectory(android.os.Environment.DIRECTORY_DOWNLOADS);
+                downloads.mkdirs();
+                java.io.File f = new java.io.File(downloads, safe);
+                out = new java.io.FileOutputStream(f);
+                where = f.getPath();
+            }
+            if (out == null) {
+                return "the Download folder could not be written to";
+            }
+            try {
+                byte[] buf = new byte[65536];
+                for (String name : names) {
+                    if (!LogProvider.isLogName(name)) {
+                        continue;
+                    }
+                    java.io.File f = new java.io.File(dir, name);
+                    if (!f.isFile()) {
+                        continue;
+                    }
+                    out.write(("==== " + name + " ====\n").getBytes("UTF-8"));
+                    java.io.InputStream in = new java.io.FileInputStream(f);
+                    try {
+                        int n;
+                        while ((n = in.read(buf)) > 0) {
+                            out.write(buf, 0, n);
+                        }
+                    } finally {
+                        in.close();
+                    }
+                    out.write('\n');
+                }
+            } finally {
+                out.close();
+            }
+            return "OK:" + where;
+        } catch (Exception e) {
+            return e.toString();
+        }
+    }
+
+    /**
+     * Coming back to the app with no text box in use puts away a keyboard that Android brought
+     * back by itself (it restores the keyboard of the last time the window had the focus).
+     */
+    @Override
+    public void onWindowFocusChanged(boolean hasFocus) {
+        super.onWindowFocusChanged(hasFocus);
+        if (hasFocus && typing != null && !typing.wanted) {
+            InputMethodManager imm = (InputMethodManager) getSystemService(Context.INPUT_METHOD_SERVICE);
+            if (imm != null) {
+                imm.hideSoftInputFromWindow(typing.getWindowToken(), 0);
+            }
+        }
+    }
+
     /** Called by the app from its own thread: show the keyboard for its text box, or hide it. */
     public void showKeyboard(final boolean show) {
         runOnUiThread(new Runnable() {
@@ -237,6 +335,7 @@ public class UmpActivity extends NativeActivity {
                 if (imm == null || typing == null) {
                     return;
                 }
+                typing.wanted = show;
                 if (show) {
                     typing.composing = "";
                     typing.requestFocus();
@@ -250,9 +349,17 @@ public class UmpActivity extends NativeActivity {
         });
     }
 
-    /** The view the keyboard is connected to: one pixel, never drawn into. */
+    /**
+     * The view the keyboard is connected to: one pixel, never drawn into. It counts as a text box
+     * only while the app has asked for the keyboard (the user's report of 2026-12-14: the keyboard
+     * came up on the Settings page with no text box in use): with adjustResize, Android shows the
+     * keyboard by itself when a window gains the focus with a text box focused in it (opening the
+     * app, coming back from the installer or the share sheet), and this view keeps the focus.
+     */
     static class Typing extends View {
         String composing = "";
+        /** whether the app has a text box in use (showKeyboard(true) and not false since) */
+        boolean wanted = false;
 
         Typing(Context context) {
             super(context);
@@ -262,7 +369,7 @@ public class UmpActivity extends NativeActivity {
 
         @Override
         public boolean onCheckIsTextEditor() {
-            return true;
+            return wanted;
         }
 
         @Override

@@ -15,7 +15,7 @@ use std::path::{Path, PathBuf};
 
 use crate::json::{self, Value};
 
-pub const GROUPS: [&str; 12] = [
+pub const GROUPS: [&str; 13] = [
     "Library",
     "Playback",
     "Appearance",
@@ -27,6 +27,7 @@ pub const GROUPS: [&str; 12] = [
     "Saved results",
     "Display",
     "Fixing",
+    "Log",     // APK 1.2: Debug mode
     "Updates", // 2.8 (item 15)
 ];
 pub const LYRICS_SAVE_CHOICES: [&str; 4] = [
@@ -607,6 +608,13 @@ settings! {
            volume, change Up Next and play songs of this library, from its Network page. A computer must first be \
            paired with the code this one shows under Pair a Computer…, and a pairing can be removed here at any time. \
            Only computers on your local network are answered."), Bool, None, None, NUMS;
+
+    // ---- Log (APK 1.2) ---------------------------------------------------------
+    debug_log: bool = false, "Log", "Debug mode",
+        s("The log also records what the app does step by step: each song it plays and how the sound \
+           output is opened, every hiccup of the output, what it tells the phone's media controls, and each \
+           question it asks a service on the internet. This helps to find a problem; the log grows much \
+           faster, so turn it off again afterwards."), Bool, None, None, NUMS;
 
     // ---- Updates (2.8, issue #13 item 15) ------------------------------------
     check_updates: bool = true, "Updates", "Check for updates when the app starts",

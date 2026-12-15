@@ -32,7 +32,7 @@ use realhires::tr;
 
 use crate::look::Palette;
 use crate::player::Player;
-use crate::phone::PhoneSheet;
+use crate::phone::PhonePage;
 
 /// The heights of the two lists and of the parameters' area (which scroll) for a screen of
 /// this height: the window never grows taller than the screen (the CI runners' are 768 px).
@@ -729,7 +729,7 @@ pub fn dsp_window(p: &mut Player, ctx: &egui::Context, pal: &Palette) {
     w.buttons.clear();
     egui::Window::new(tr!("DSP Manager"))
         .id(egui::Id::unique("player-dsp-manager"))
-        .open(&mut open)
+        
         .collapsible(false)
         .resizable(false)
         .min_width(width)
@@ -737,7 +737,7 @@ pub fn dsp_window(p: &mut Player, ctx: &egui::Context, pal: &Palette) {
         .max_height(max_height)
         .pivot(Align2::CENTER_CENTER)
         .default_pos(screen.center())
-        .phone_sheet(ctx)
+        .phone_page(ctx, &mut open, tr!("DSP Manager"))
         .show(ctx, |ui| {
             {
                 ui.set_width(width - 20.0);

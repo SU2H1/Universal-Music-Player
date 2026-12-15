@@ -933,7 +933,12 @@ mod tests {
         realhires::settings::save(&cfg, None).unwrap();
         let ctx = egui::Context::default();
         let mut p = Player::new(&ctx, cfg, vec![]);
-        run_until(&ctx, &mut p, "the library", |_| {}, |p| p.lib.tracks.len() == 3 && p.lib_progress.is_none());
+        // (and the check of the library folders' data after it, whose end starts the update's
+        // analyses: ending during the loudness job below, it asked for a second run, which
+        // found nothing left and left (0, 0, 0) as the job's result: PR #97's CI on Linux)
+        run_until(&ctx, &mut p, "the library", |_| {}, |p| {
+            p.lib.tracks.len() == 3 && p.lib_progress.is_none() && !p.libdata.checking() && !p.libdata.analyses_wait
+        });
 
         // ---- ReplayGain is off: nothing is measured
         for _ in 0..5 {

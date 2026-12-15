@@ -42,7 +42,7 @@ use realhires::{n_, tr};
 
 use crate::icons::{self, Icon};
 use crate::look::Palette;
-use crate::phone::PhoneSheet;
+use crate::phone::{PhonePage, PhoneSheet};
 
 // (beside the other modules, so the translation checks read it; a child of this one, so it
 // reaches the window's fields)
@@ -528,13 +528,13 @@ impl EditInfo {
         let mut window = egui::Window::new(i18n::tr(TITLE))
             .id(egui::Id::new(WINDOW_ID))
             .title_bar(!phone)
-            .open(&mut open)
             .collapsible(false)
             .resizable([true, true])
             .default_width(620.0)
             .min_width(540.0) // 2.5: room for All Tags… and Tag Tools… beside Acquire Metadata…
             .pivot(Align2::CENTER_CENTER)
             .default_pos(ctx.content_rect().center())
+            .open(&mut open)
             .phone_sheet(ctx);
         if phone {
             window = window.frame(phonetags::frame(pal)).vscroll(false);
@@ -783,7 +783,8 @@ impl EditInfo {
             if n == 1 && crate::style::flat_button(ui, tr!("All Tags…"), !saving).clicked() {
                 self.all_tags = true;
             }
-            if crate::style::flat_button(ui, tr!("Tag Tools…"), !saving).clicked() {
+            // (not on a phone: Tag Tools is the desktop's, APK 1.2)
+            if !crate::phone::is_phone(ui.ctx()) && crate::style::flat_button(ui, tr!("Tag Tools…"), !saving).clicked() {
                 self.tag_tools = true;
             }
         });
@@ -913,12 +914,12 @@ impl RenameJob {
         );
         egui::Window::new(self.title.clone())
             .id(egui::Id::new("player-rename-job"))
-            .open(&mut open)
+            
             .collapsible(false)
             .resizable(false)
             .pivot(Align2::CENTER_CENTER)
             .default_pos(ctx.content_rect().center())
-            .phone_sheet(ctx)
+            .phone_page(ctx, &mut open, self.title.clone())
             .show(ctx, |ui| {
                 crate::phone::max_width(ui, 460.0);
                 ui.label(RichText::new(heading).strong());

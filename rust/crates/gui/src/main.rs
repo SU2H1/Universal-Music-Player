@@ -70,6 +70,7 @@ mod layoutwin;
 mod leaderboard;
 mod logwin;
 mod look;
+mod marquee; // APK 1.2: long lines of the phone's player move from right to left
 mod library_pages;
 mod librarydatawin;
 mod scrobblewin;
@@ -85,6 +86,7 @@ mod musicvideo;
 mod pages;
 mod pagesearch;
 mod pins;
+mod popmenu; // APK 1.2: menus in the phone's style on a phone
 mod cardorder235; // 2.35: the Sort button of the Albums and Artists pages
 mod plcover;
 #[cfg(test)]
@@ -191,10 +193,15 @@ mod phonemain; // APK 1.1: the Mainstream layout's own phone pages
 mod phonemainplayer; // APK 1.1: the Mainstream layout's player on a phone
 mod phoneanim; // APK 1.1: a phone's animations (pages sliding, the player sliding up and down)
 mod phonetabs; // APK 1.1: choosing the tabs at a phone's foot
+mod phonequeue; // APK 1.2: Up Next as a page a finger edits (swipe to remove, hold to move)
+mod phonerecent; // APK 1.2: recent searches under a phone's search box
+mod phonebrowse; // APK 1.2: a card for every page on a phone's idle Search
 #[cfg(test)]
 mod phonelayout9;
 #[cfg(test)]
 mod phonetouch9;
+#[cfg(test)]
+mod phone12; // APK 1.2 (issue #96): the queue page, swipes, full-screen pages, scrolling cost
 mod nowpanel; // 2.28: the Mainstream layout's Now Playing view
 mod profilepic; // 2.28: a picture per profile, the Profile Picture window
 mod profilestats; // 2.28: each profile's stats, the profile button

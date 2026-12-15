@@ -13,7 +13,7 @@ use egui::{pos2, vec2, Align, Align2, Color32, CornerRadius, Frame, Layout, Marg
 use realhires::i18n::{self, tr_name, tr_text};
 use realhires::musiclib::{self, Album, Group, Library, Track};
 use realhires::playerstate::PlayerState;
-use crate::phone::PhoneSheet;
+use crate::phone::PhonePage;
 #[cfg(test)]
 use realhires::playerstate;
 use realhires::playqueue::{repeat_label, shuffle_label, PlayQueue, Song, REPEAT_MODES, SHUFFLE_MODES};
@@ -609,6 +609,8 @@ pub struct NpHits {
     pub get_lyrics: Option<Rect>,
     /// A− and A+
     pub size_buttons: Vec<Rect>,
+    /// APK 1.2: the ✕ over the phone's full-screen lyrics (back to the cover)
+    pub lyrics_close: Option<Rect>,
     /// "Back to the current line"
     pub back: Option<Rect>,
     pub up_next: Vec<String>,
@@ -1229,6 +1231,17 @@ pub fn gain_of(state: &PlayerState) -> f32 {
     }
 }
 
+/// APK 1.2 (issue #96, the user's report of 2026-12-14: "Volume is constantly 80%"): the phone
+/// app has no volume of its own (the phone's buttons set Android's, the user's ask of
+/// 2026-12-14 on 1.0: no volume slider), so its volume stays at 100% instead of the 80% a new
+/// player.json starts at, which nothing on the phone could change and which turned every song
+/// down by 2 dB (and kept it from being bit-perfect).
+pub fn phone_volume(state: &mut PlayerState) {
+    if cfg!(target_os = "android") {
+        state.volume = 1.0;
+    }
+}
+
 /// The gain the engine gets: exactly 1 (0 when muted) with bit-perfect playback,
 /// which keeps the saved volume for when it is turned off.
 pub fn engine_gain(state: &PlayerState, bit_perfect: bool) -> f32 {
@@ -1288,6 +1301,7 @@ pub fn song_of(t: Option<&Track>) -> realhires::bitperfect::Song {
 impl Player {
     pub fn new(ctx: &egui::Context, cfg: Settings, initial: Vec<String>) -> Player {
         realhires::i18n::set_language(&cfg.language);
+        realhires::applog::set_debug(cfg.debug_log); // APK 1.2: Debug mode
         // 2.6 (1ae): the user's artist names that are never split, before the library is grouped
         musiclib::set_whole_artist_names(&cfg.artist_whole_names);
         musiclib::set_whole_genre_names(&cfg.genre_whole_names); // 2.6.1 (1bc)
@@ -1297,7 +1311,8 @@ impl Player {
         // 2.24 (item 8): the profile in use: its player.json, plays, recaps and services
         let profile_list = realhires::profiles::Profiles::load(None);
         realhires::profiles::set_active(profile_list.in_use());
-        let state = realhires::profiles::load_state();
+        let mut state = realhires::profiles::load_state();
+        phone_volume(&mut state);
         let tracks = Library::open(None).map(|l| l.tracks()).unwrap_or_default();
         let mut engine = Engine::new();
         let (details_tx, details_rx) = mpsc::channel();
@@ -1903,6 +1918,7 @@ impl Player {
     }
 
     pub(crate) fn play_path(&mut self, path: &str) {
+        realhires::applog::debug("playback", &format!("Playing {path} (from \"{}\").", self.queue_name));
         if let Some(q) = self.queue.as_mut() {
             q.played(path); // 2.6 (1ar): No repeats within N songs
         }
@@ -2010,6 +2026,16 @@ impl Player {
         }
     }
 
+    /// APK 1.2: the song before this one, however far this one has played (the phone's
+    /// picture swiped to the right shows that song's picture); the start of this one when
+    /// there is none.
+    pub(crate) fn previous_song_now(&mut self) {
+        match self.queue.as_mut().and_then(|q| q.previous()) {
+            Some(p) => self.play_path(&p),
+            None => self.engine.seek(0.0),
+        }
+    }
+
     pub(crate) fn stop_at_end(&mut self) {
         self.engine.stop();
         if let Some(n) = self.now.as_mut() {
@@ -2058,12 +2084,21 @@ impl Player {
     /// 2.30 (item 30): the sleep timer's menu (its button beside Repeat, in the playback bar
     /// and the full-screen player, so in every theme and layout).
     pub(crate) fn sleep_menu(&mut self, ui: &mut Ui) {
-        ui.label(RichText::new(tr!("Sleep timer")).strong());
+        // (on a phone the rows of its other menus, APK 1.2)
+        use crate::popmenu::{choice, heading, item, note, sep};
+        let phone = crate::phone::is_phone(ui.ctx());
+        heading(ui, tr!("Sleep timer"));
         match self.sleep_text() {
-            Some(t) => ui.label(t),
-            None => ui.label(tr!("Stop the music after a while.")),
+            Some(t) if phone => note(ui, &t),
+            None if phone => note(ui, tr!("Stop the music after a while.")),
+            Some(t) => {
+                ui.label(t);
+            }
+            None => {
+                ui.label(tr!("Stop the music after a while."));
+            }
         };
-        ui.separator();
+        sep(ui);
         for m in SLEEP_MINUTES {
             let label = match m {
                 15 => tr!("Pause in 15 minutes"),
@@ -2073,12 +2108,13 @@ impl Player {
                 90 => tr!("Pause in 1 hour 30 minutes"),
                 _ => tr!("Pause in 2 hours"),
             };
-            if ui.button(label).clicked() {
+            if item(ui, Icon::Clock, label, true) {
                 self.set_sleep(Some(SleepTimer::At(Instant::now() + Duration::from_secs(m * 60))));
                 ui.close();
             }
         }
-        ui.horizontal(|ui| {
+        let margin = if phone { egui::Margin { left: 12, right: 12, top: 6, bottom: 6 } } else { egui::Margin::ZERO };
+        egui::Frame::new().inner_margin(margin).show(ui, |ui| ui.horizontal(|ui| {
             ui.label(tr!("Pause in"));
             ui.add(egui::DragValue::new(&mut self.sleep_minutes).range(1..=720).speed(1.0));
             ui.label(tr!("minutes"));
@@ -2087,16 +2123,22 @@ impl Player {
                 self.set_sleep(Some(SleepTimer::At(Instant::now() + Duration::from_secs(m * 60))));
                 ui.close();
             }
-        });
+        }));
         let playing = self.now.as_ref().is_some_and(|n| n.active);
-        let end = ui.add_enabled(playing, egui::Button::selectable(self.sleep == Some(SleepTimer::EndOfSong), tr!("At the end of this song")));
-        if end.on_disabled_hover_text(tr!("Nothing is playing.")).clicked() {
+        let at_end = self.sleep == Some(SleepTimer::EndOfSong);
+        let end = if phone {
+            choice(ui, Icon::Note, tr!("At the end of this song"), at_end, playing)
+        } else {
+            let end = ui.add_enabled(playing, egui::Button::selectable(at_end, tr!("At the end of this song")));
+            end.on_disabled_hover_text(tr!("Nothing is playing.")).clicked()
+        };
+        if end {
             self.set_sleep(Some(SleepTimer::EndOfSong));
             ui.close();
         }
         if self.sleep.is_some() {
-            ui.separator();
-            if ui.button(tr!("Turn the sleep timer off")).clicked() {
+            sep(ui);
+            if item(ui, Icon::Close, tr!("Turn the sleep timer off"), true) {
                 self.set_sleep(None);
                 ui.close();
             }
@@ -2208,6 +2250,7 @@ impl Player {
             return; // the volume is not used then: it is set on the amplifier or DAC
         }
         self.state.volume = v.clamp(0.0, 1.0);
+        phone_volume(&mut self.state);
         self.engine.set_gain(engine_gain(&self.state, false));
         self.state_dirty = true;
     }
@@ -3456,6 +3499,11 @@ impl Player {
             i18n::set_language(&new.language);
             ctx.request_repaint();
         }
+        if new.debug_log != old.debug_log {
+            // APK 1.2: Debug mode, said in the log either way
+            realhires::applog::info("app", if new.debug_log { "Debug mode is on: the log records more detail." } else { "Debug mode is off." });
+            realhires::applog::set_debug(new.debug_log);
+        }
         if new.gapless != old.gapless {
             self.engine.set_gapless(new.gapless);
         }
@@ -3718,7 +3766,8 @@ impl Player {
                     // the results are gone: Back no longer returns to them (2.3)
                     self.back.retain(|p| *p != Page::Search);
                     self.forward.retain(|p| *p != Page::Search);
-                    if self.page == Page::Search {
+                    // (a phone's Search tab stays, showing the recent searches, APK 1.2)
+                    if self.page == Page::Search && !crate::phone::is_phone(&ctx) {
                         let back = self.search_from.take().unwrap_or(Page::Albums);
                         self.page = back;
                     }
@@ -3747,7 +3796,13 @@ impl Player {
         self.full_screen_tick(&ctx);
         // APK 1.1 (the user's report on 1.0: "No animations"): on a phone the full-screen player
         // slides up over the page when it opens and down when it is left (`phoneanim.rs`)
+        // APK 1.2: a finger pulling it down moves it along over the page (`player_pull()`)
+        crate::phone::phone_scrolling(&ctx, crate::phone::is_phone(&ctx)); // APK 1.2: stiff ends, thin bars
+        // (APK 1.2: the full-screen player in place, unless Up Next moves it this frame, `phonequeue.rs`)
+        ctx.set_transform_layer(egui::LayerId::background(), egui::emath::TSTransform::IDENTITY);
+        let pull = if crate::phone::is_phone(&ctx) && self.full_screen.is_some() { self.player_pull(&ctx) } else { 0.0 };
         let slide = if crate::phone::is_phone(&ctx) { self.player_slide(&ctx) } else { None };
+        let slide = slide.or_else(|| (pull > 0.0).then(|| pull / ctx.viewport_rect().height().max(1.0)));
         if self.full_screen.is_some() && slide.is_none() {
             let bg = self.full_screen_background(&pal);
             egui::CentralPanel::default().frame(Frame::new().fill(bg)).show(ui, |ui| self.full_screen_ui(ui, &pal));
@@ -4178,10 +4233,12 @@ impl Player {
     /// Shuffle's menu: its modes, and keeping to one of the playing song's moods (the
     /// transport's Shuffle on a click, the phone's full-screen Shuffle when held).
     pub(crate) fn shuffle_menu(&mut self, ui: &mut Ui) {
+        // (on a phone the rows of its other menus, APK 1.2)
+        use crate::popmenu::{choice, heading, sep};
         let shuffle_on = self.state.shuffle != "off";
-        ui.label(RichText::new(tr!("Shuffle")).strong());
+        heading(ui, tr!("Shuffle"));
         for m in SHUFFLE_MODES {
-            if ui.radio(self.state.shuffle == m, i18n::tr(shuffle_label(m))).clicked() {
+            if choice(ui, Icon::Shuffle, i18n::tr(shuffle_label(m)), self.state.shuffle == m, true) {
                 self.set_shuffle(m);
                 ui.close();
             }
@@ -4193,10 +4250,17 @@ impl Player {
             choices.push(p.clone()); // still kept to it, so it can be turned off here
         }
         if !choices.is_empty() {
-            ui.separator();
-            ui.label(RichText::new(tr!("Keep to one mood")).strong());
+            sep(ui);
+            heading(ui, tr!("Keep to one mood"));
             for m in &choices {
                 let selected = picked.as_deref() == Some(m.as_str());
+                if crate::phone::is_phone(ui.ctx()) {
+                    if choice(ui, Icon::Mood, &tr!("Only {mood}", mood = i18n::tr(m)), selected, shuffle_on) {
+                        self.set_shuffle_mood(if selected { None } else { Some(m) });
+                        ui.close();
+                    }
+                    continue;
+                }
                 let r = ui.add_enabled(shuffle_on, egui::Button::selectable(selected, tr!("Only {mood}", mood = i18n::tr(m))));
                 let r = if shuffle_on {
                     r.on_hover_text(tr!("While shuffling, only songs in this mood come next. Click it again to go back."))
@@ -4248,9 +4312,14 @@ impl Player {
     /// Repeat's menu of modes (the transport's Repeat on a click, the phone's full-screen
     /// Repeat when held).
     pub(crate) fn repeat_menu(&mut self, ui: &mut Ui) {
-        ui.label(RichText::new(tr!("Repeat")).strong());
+        crate::popmenu::heading(ui, tr!("Repeat"));
         for m in REPEAT_MODES {
-            if ui.radio(self.state.repeat == m, i18n::tr(repeat_label(m))).clicked() {
+            let icon = match m {
+                "song" => Icon::RepeatOne,
+                "stop" => Icon::RepeatStop,
+                _ => Icon::Repeat,
+            };
+            if crate::popmenu::choice(ui, icon, i18n::tr(repeat_label(m)), self.state.repeat == m, true) {
                 self.set_repeat(m);
                 ui.close();
             }
@@ -4271,7 +4340,7 @@ impl Player {
         let r = icons::button(ui, Icon::Clock, 26.0 * scale, self.sleep.is_some(), true, &tip);
         self.sleep_button = r.rect;
         // its minutes can be typed in, so a click inside it leaves it open
-        egui::Popup::menu(&r).close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside).show(|ui| self.sleep_menu(ui));
+        crate::popmenu::show(&r, egui::Popup::menu(&r).close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside), |ui| self.sleep_menu(ui));
     }
 
     /// The volume slider (`width` pixels) and the mute button, laid out from the right (the
@@ -4957,12 +5026,12 @@ impl Player {
             let mut map_only = self.scanner.cfg.genre_map_only;
             egui::Window::new(d.title.clone())
                 .id(egui::Id::new("player-name-dialog"))
-                .open(&mut open)
+                
                 .collapsible(false)
                 .resizable(false)
                 .pivot(Align2::CENTER_CENTER)
                 .default_pos(ctx.content_rect().center())
-                .phone_sheet(ctx)
+                .phone_page(ctx, &mut open, d.title.clone())
                 .show(ctx, |ui| {
                     crate::phone::max_width(ui, 420.0);
                     ui.label(if d.prompt.is_empty() { tr!("Name") } else { d.prompt.as_str() });
@@ -5114,14 +5183,14 @@ impl Player {
             };
             let mut open = true;
             let mut done: Option<bool> = None;
-            egui::Window::new(title)
+            egui::Window::new(title.clone())
                 .id(egui::Id::new("player-confirm"))
-                .open(&mut open)
+                
                 .collapsible(false)
                 .resizable(false)
                 .pivot(Align2::CENTER_CENTER)
                 .default_pos(ctx.content_rect().center())
-                .phone_sheet(ctx)
+                .phone_page(ctx, &mut open, title)
                 .show(ctx, |ui| {
                     crate::phone::max_width(ui, 380.0);
                     ui.label(text);

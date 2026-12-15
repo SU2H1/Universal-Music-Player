@@ -234,7 +234,14 @@ fn the_phone_layout_9() {
     };
     swipe(&ctx, &mut p, pos2(W - 60.0, 300.0), pos2(60.0, 310.0));
     assert_eq!(p.page, Page::SongMap, "a swipe to the left: the next tab");
-    swipe(&ctx, &mut p, pos2(60.0, 300.0), pos2(W - 60.0, 310.0));
+    // (APK 1.2: a finger moving the Song Map sideways moves around the map, never to a tab)
+    let map = *p.phone.no_swipe.first().expect("the Song Map takes sideways drags");
+    let y = map.center().y.min(map.top() + 200.0);
+    swipe(&ctx, &mut p, pos2(60.0, y), pos2(W - 60.0, y + 10.0));
+    assert_eq!(p.page, Page::SongMap, "a swipe on the map moves the map");
+    let y = map.top() - 16.0;
+    assert!(y > 40.0, "room above the map: {map:?}");
+    swipe(&ctx, &mut p, pos2(60.0, y), pos2(W - 60.0, y + 10.0));
     assert_eq!(p.page, Page::Home, "a swipe to the right: the tab before");
     // the profile picture opens Settings, whose list starts with the profile and Switch Profile…
     let at = hit(&p, "profile");
@@ -335,11 +342,16 @@ fn the_phone_layout_9() {
     }
     assert_eq!(p.page, Page::Library);
 
-    // ---- Search: the page with its box, which takes the keyboard and finds a song
+    // ---- Search: the page with its box and a card for every page (APK 1.2); a tap on the box
+    // takes the keyboard, and the words find a song
     let at = hit(&p, "search");
     tap(&ctx, &mut p, at);
     assert_eq!(p.page, Page::Search);
     settle(&ctx, &mut p);
+    assert!(!ctx.memory(|m| m.has_focus(egui::Id::new("player-search"))), "the cards first, without the keyboard");
+    assert!(p.phone.browse.first().is_some_and(|(n, _)| n == "Songs"), "{:?}", p.phone.browse);
+    let at = hit(&p, "search_box");
+    tap(&ctx, &mut p, at);
     assert!(ctx.memory(|m| m.has_focus(egui::Id::new("player-search"))), "the search box takes the keyboard");
     run(&ctx, &mut p, vec![Event::Text("Bravo".into())]);
     std::thread::sleep(Duration::from_millis(250));
@@ -424,7 +436,10 @@ fn the_phone_layout_9() {
     let play = fs.button("play").expect("Play");
     assert!((play.center().x - W / 2.0).abs() < 1.0, "Play / Pause at {play:?}, not in the middle of {W}");
     tap(&ctx, &mut p, up_next.center());
-    assert!(p.full_screen.as_ref().unwrap().hits.up_next_panel.is_some(), "Up Next takes the cover's place");
+    assert!(p.full_screen.as_ref().unwrap().hits.up_next_panel.is_some(), "Up Next is a page over the player");
+    let close = p.phone.queue.hit("close").unwrap().center();
+    tap(&ctx, &mut p, close);
+    assert!(p.full_screen.as_ref().is_some_and(|f| !f.up_next), "⌄ takes it down");
     // ⋯ holds only what has no control of its own (the user's words of 2026-12-14: "If something is
     // already accessable via the UI, why also add it for the three dot button"), and on a phone
     // none of the computer's tools ("Bruh to cd etc is still implemented?")
@@ -636,6 +651,46 @@ fn the_phone_layout_9() {
     }
     assert!(p.folder_browser.is_none());
     run_until(&ctx, &mut p, "the folder of Settings", |p| p.scanner.cfg.library_folders.iter().any(|f| f.ends_with("Live")));
+    // APK 1.2 (the user's screenshot of 2026-12-14): the buttons as rows, without the desktop's
+    // CD ripper and tabs folder, and a switch at the right of each setting that is on or off
+    let t = run_clipped(&ctx, &mut p, vec2(W, 5000.0));
+    for gone in ["Rip an Audio CD…", "Import tab…", "Open tabs folder"] {
+        assert!(!shows(&t, gone), "{gone} belongs to the desktop");
+    }
+    assert!(!t.iter().any(|(s, _)| s.starts_with("Tab files (.json)")), "{:?}", t);
+    let rows = ["Update the library now", "Scan library", "Clear the play history…", "Export My Data…"];
+    assert!(rows.iter().all(|r| shows(&t, r)), "{:?}", t);
+    let left = |s: &str| t.iter().find(|(x, _)| x == s).map(|(_, r)| r.left()).unwrap();
+    // (a glyph's own side bearing moves its text by a point)
+    assert!(rows.iter().all(|r| (left(r) - left(rows[0])).abs() < 3.0), "one under the other at the left: {:?}", rows.map(|r| t.iter().filter(|(x, _)| x == r).map(|(_, b)| *b).collect::<Vec<_>>()));
+    let y = text_at(&t, "Analyse moods and tempo").y;
+    assert!(text_at(&t, "Update the library now").y < y);
+    settle(&ctx, &mut p);
+    let before = p.settings_draft().analyse_moods;
+    let mut seen = settle(&ctx, &mut p);
+    for _ in 0..40 {
+        if seen.iter().any(|(s, r)| s == "Analyse moods and tempo" && r.bottom() < H - 200.0) {
+            break;
+        }
+        // the tab scrolled up to the switch
+        let over = pos2(W / 2.0, H / 2.0);
+        run(&ctx, &mut p, vec![Event::PointerMoved(over)]);
+        let wheel = Event::MouseWheel {
+            unit: egui::MouseWheelUnit::Point,
+            delta: vec2(0.0, -120.0),
+            phase: egui::TouchPhase::Move,
+            source: egui::MouseWheelSource::Unknown,
+            modifiers: Default::default(),
+        };
+        run(&ctx, &mut p, vec![wheel]);
+        for _ in 0..20 {
+            run(&ctx, &mut p, vec![]);
+        }
+        seen = settle(&ctx, &mut p);
+    }
+    let at = text_at(&seen, "Analyse moods and tempo");
+    tap(&ctx, &mut p, pos2(W - 40.0, at.y));
+    assert_eq!(p.settings_draft().analyse_moods, !before, "a tap at the row's switch flips the setting");
     let at = hit(&p, "back");
     tap(&ctx, &mut p, at);
     settle(&ctx, &mut p);
@@ -654,6 +709,20 @@ fn the_phone_layout_9() {
     p.phone.settings_tab = false;
     settle(&ctx, &mut p);
     std::env::remove_var("REALHIRES_FOLDER_ROOTS");
+    // APK 1.2 ("Add debug mode in option"): Settings → Log → Debug mode, a switch, makes the log
+    // record more
+    let at = p.phone.setting_rows.iter().find(|(g, _)| g == "Log").expect("a Log tab").1.center();
+    tap(&ctx, &mut p, at);
+    let t = settle(&ctx, &mut p);
+    let at = text_at(&t, "Debug mode");
+    tap(&ctx, &mut p, pos2(W - 40.0, at.y));
+    run_until(&ctx, &mut p, "Debug mode on", |p| p.scanner.cfg.debug_log);
+    assert!(realhires::applog::debug_on());
+    tap(&ctx, &mut p, pos2(W - 40.0, at.y));
+    run_until(&ctx, &mut p, "Debug mode off", |p| !p.scanner.cfg.debug_log);
+    assert!(!realhires::applog::debug_on());
+    p.phone.settings_tab = false;
+    settle(&ctx, &mut p);
 
     // ---- without access to the phone's storage (Android's "All files access"), a card asks for it
     let gate = tmp.join("access-granted");
@@ -680,6 +749,11 @@ fn the_phone_layout_9() {
     let t = settle(&ctx, &mut p);
     assert_eq!(p.phone.access.map(|a| (a.read, a.write)), Some((true, false)));
     assert!(p.phone.access_error.is_none(), "the old failure goes when the access changes");
+    // a library folder that refused its data while the app could not write (the 1.1 log's
+    // EPERM before "All files access") is written again once it may (APK 1.2)
+    let root = p.scanner.cfg.library_folders[0].clone();
+    p.libdata.read_only.insert(root.clone(), "Operation not permitted (os error 1)".into());
+    settle(&ctx, &mut p);
     assert!(shows(&t, "Let the app save beside your songs") && !shows(&t, "Let the app reach your music"), "{:?}", t);
     // Not Now hides it until the next start
     let at = hit(&p, "access_later");
@@ -692,6 +766,7 @@ fn the_phone_layout_9() {
     let t = settle(&ctx, &mut p);
     assert_eq!(p.phone.access.map(|a| (a.read, a.write)), Some((true, true)));
     assert!(!shows(&t, "Let the app reach your music") && !shows(&t, "Let the app save beside your songs"), "the card goes once access is given");
+    run_until(&ctx, &mut p, "the read-only folder tried again", |p| p.libdata.read_only.is_empty());
     std::env::remove_var("REALHIRES_PHONE_ACCESS");
 
     // ---- a desktop-sized window keeps the theme's layout
@@ -844,9 +919,15 @@ fn the_equalizer_tab_9() {
     let at = hit(&p, "eq_more");
     tap(&ctx, &mut p, at);
     let t = settle(&ctx, &mut p);
-    for s in ["Save as preset…", "Rename…", "Delete…", "Import…", "Export…", "Reset to Flat", "Lock the equalizer"] {
+    for s in ["Save as preset…", "Rename…", "Delete…", "Import…", "Export…", "Prevent clipping", "Reset to Flat", "Lock the equalizer"] {
         assert!(shows(&t, s), "⋮ has no {s}: {t:?}");
     }
+    // (APK 1.2: rows popping out as the phone's other menus do; a setting's row stays open)
+    let clipping = p.state.eq.prevent_clipping;
+    tap(&ctx, &mut p, text_at(&t, "Prevent clipping"));
+    let t = settle(&ctx, &mut p);
+    assert_ne!(p.state.eq.prevent_clipping, clipping, "Prevent clipping");
+    assert!(shows(&t, "Reset to Flat"), "the menu closed after Prevent clipping: {t:?}");
     tap(&ctx, &mut p, text_at(&t, "Reset to Flat"));
     assert_eq!(p.state.eq.gains, [0.0; 10], "Reset to Flat");
     let t = settle(&ctx, &mut p);
@@ -869,6 +950,10 @@ fn the_equalizer_tab_9() {
     assert!(shows(&t, "Gain") && t.iter().any(|(s, _)| s.starts_with("Q ")) && too_left(&t).is_empty(), "{t:?}");
     let first = p.phone.hit("eq_band_0").expect("the first band's card");
     assert!(first.left() >= 0.0, "{first:?}");
+    // APK 1.2: every band is there from the start, flat (the user's word of 2026-12-14)
+    let freqs: Vec<f64> = p.state.eq.bands.iter().map(|b| b.freq).collect();
+    assert_eq!(freqs, realhires::eq::GRAPHIC_FREQS.to_vec(), "ten bands an octave apart");
+    assert!(p.state.eq.bands.iter().all(|b| b.gain == 0.0 && b.on) && p.phone.hit("eq_add_band").is_none(), "{:?}", p.state.eq.bands);
     let _ = std::fs::remove_dir_all(&tmp);
 }
 
@@ -1252,11 +1337,12 @@ fn the_mainstream_layout_9() {
     assert!(h.button("line").is_some() && h.button("add").is_some() && h.seek.is_some(), "{:?}", h.buttons);
     tap(&ctx, &mut p, pos2(W / 2.0, 300.0));
     assert!(!p.phone.main.clean && fs(&p).button("play").is_some());
-    // Up Next over the picture
+    // Up Next as a page over the player (APK 1.2, `phonequeue.rs`), and ⌄ takes it down
     let at = fs(&p).button("up_next").unwrap().center();
     tap(&ctx, &mut p, at);
-    assert!(fs(&p).up_next_panel.is_some());
-    tap(&ctx, &mut p, at);
+    assert_eq!(fs(&p).up_next_panel, Some(Rect::from_min_size(pos2(0.0, 0.0), vec2(W, H))));
+    let close = p.phone.queue.hit("close").unwrap().center();
+    tap(&ctx, &mut p, close);
     assert!(fs(&p).up_next_panel.is_none());
     // the Lyrics card's button opens the lyrics page: ⌄, the song, the lyrics, the position and Play
     let at = fs(&p).button("lyrics_open").unwrap().center();

@@ -283,11 +283,17 @@ pub fn http_transport_limited(limit: u64) -> Transport {
                 a
             }
         };
-        let (status, hdrs, resp) = call(&agent, url, headers)?;
+        // (Debug mode, APK 1.2: every question asked and how it was answered)
+        let started = std::time::Instant::now();
+        let (status, hdrs, resp) = call(&agent, url, headers).inspect_err(|e| {
+            crate::applog::debug("internet", &format!("GET {url} failed after {} ms: {e:?}", started.elapsed().as_millis()));
+        })?;
         let mut body = vec![];
         if let Err(e) = resp.into_reader().take(limit).read_to_end(&mut body) {
+            crate::applog::debug("internet", &format!("GET {url}: reading the answer failed: {e}"));
             return Err(TransportError::Network(io_reason(&e)));
         }
+        crate::applog::debug("internet", &format!("GET {url}: {status}, {} bytes in {} ms.", body.len(), started.elapsed().as_millis()));
         Ok((status, hdrs, body))
     })
 }

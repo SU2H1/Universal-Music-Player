@@ -14,7 +14,7 @@ use realhires::tr;
 
 use crate::look::{self, Palette};
 use crate::player::Player;
-use crate::phone::PhoneSheet;
+use crate::phone::PhonePage;
 
 /// The width of a label's dot, in pixels.
 pub const DOT: f32 = 8.0;
@@ -106,9 +106,9 @@ impl Player {
             .id(egui::Id::new("label-picker"))
             .collapsible(false)
             .resizable(false)
-            .open(&mut open)
+            
             .anchor(egui::Align2::CENTER_CENTER, vec2(0.0, 0.0))
-            .phone_sheet(ctx)
+            .phone_page(ctx, &mut open, tr!("Colour Label"))
             .show(ctx, |ui| {
                 ui.label(RichText::new(tr!("Choose the colour of the label.")).color(pal.secondary));
                 ui.add_space(6.0);

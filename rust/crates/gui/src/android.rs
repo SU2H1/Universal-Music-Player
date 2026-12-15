@@ -66,16 +66,20 @@ pub fn safe_area_insets(ctx: &egui::Context, raw: &egui::RawInput) -> Option<egu
 
 /// A light tick when a finger taps something that takes taps, and the long-press buzz when it
 /// holds something (the user's report on 1.0 of 2026-12-14: "no haptic feedback"), from egui's
-/// record of the frame (`InteractionSnapshot`: the widget clicked, the one long-touched), through
-/// `UmpActivity.haptic()`, which leaves it out when the phone's touch feedback is off.
+/// record of the frame (`InteractionSnapshot`: the widget clicked, the one long-touched), or the
+/// one the app asked for (APK 1.2, `phone::haptic()`: Up Next's rows lifted, moved, dropped and
+/// swiped away), through `UmpActivity.haptic()`, which leaves it out when the phone's touch
+/// feedback is off. Its kinds: 0 a tap, 1 a hold, 2 a tick, 3 a confirmation.
 pub fn haptics(ctx: &egui::Context) {
+    let asked = crate::phone::take_haptic(ctx);
     let (clicked, held) = ctx.interaction_snapshot(|s| (s.clicked.is_some(), s.long_touched.is_some()));
-    let kind = if held {
-        1
-    } else if clicked {
-        0
-    } else {
-        return;
+    let kind = match asked {
+        Some(crate::phone::Haptic::Hold) => 1,
+        Some(crate::phone::Haptic::Tick) => 2,
+        Some(crate::phone::Haptic::Confirm) => 3,
+        None if held => 1,
+        None if clicked => 0,
+        None => return,
     };
     let result = with_activity(|env, activity| {
         env.call_method(activity, jni::jni_str!("haptic"), jni::jni_sig!("(I)V"), &[jni::objects::JValue::Int(kind)]).map(|_| ())
@@ -143,6 +147,47 @@ pub fn share_logs(dir: &std::path::Path) -> Result<(), String> {
         Ok(())
     } else {
         Err(answer)
+    }
+}
+
+/// Log's Save to Downloads on the phone (the user's ask of 2026-12-14): the log's day files
+/// joined into one text file in the phone's Downloads folder (`UmpActivity.saveLogs()`), where a
+/// file manager and other apps find it. Returns where it went, or what went wrong.
+pub fn save_logs(dir: &std::path::Path, file_name: &str) -> Result<String, String> {
+    if dir != realhires::applog::folder() {
+        return Err(format!("only the log in {} can be saved", realhires::applog::folder().display()));
+    }
+    let names = realhires::applog::log_files(dir);
+    if names.is_empty() {
+        return Err("the log has no files yet".into());
+    }
+    let answer = with_activity(|env, activity| {
+        use jni::objects::{JObjectArray, JString};
+        let first = JString::new(env, names[0].as_str())?;
+        let array = JObjectArray::<JString>::new(env, names.len(), &first)?;
+        for (i, name) in names.iter().enumerate().skip(1) {
+            let name = JString::new(env, name.as_str())?;
+            array.set_element(env, i, &name)?;
+        }
+        let file = JString::new(env, file_name)?;
+        let value = env
+            .call_method(
+                activity,
+                jni::jni_str!("saveLogs"),
+                jni::jni_sig!("([Ljava/lang/String;Ljava/lang/String;)Ljava/lang/String;"),
+                &[jni::objects::JValue::Object(&array), jni::objects::JValue::Object(&file)],
+            )?
+            .l()?;
+        let text = env.cast_local::<JString>(value)?;
+        if text.is_null() {
+            return Ok(String::new());
+        }
+        text.try_to_string(env)
+    })?;
+    match answer.strip_prefix("OK:") {
+        Some(place) => Ok(place.to_string()),
+        None if answer.is_empty() => Err("the phone gave no answer".into()),
+        None => Err(answer),
     }
 }
 

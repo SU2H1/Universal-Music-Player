@@ -533,6 +533,11 @@ impl PlayQueue {
         None
     }
 
+    /// The song before the current one, which `previous()` goes back to (None at the start).
+    pub fn previous_song(&self) -> Option<&str> {
+        self.pos.checked_sub(1).and_then(|i| self.order.get(i)).map(|s| s.as_str())
+    }
+
     /// The songs to come: the queued ones first, then the rest of the order.
     pub fn up_next(&self, count: usize) -> Vec<String> {
         let top = self.top.max(self.pos);

@@ -30,7 +30,7 @@ use std::collections::HashMap;
 use std::path::Path;
 use std::sync::Arc;
 
-use egui::{pos2, vec2, Color32, CornerRadius, Rect, RichText, Sense, Stroke, Ui, Vec2};
+use egui::{pos2, vec2, Color32, CornerRadius, Pos2, Rect, RichText, Sense, Stroke, Ui, Vec2};
 use realhires::genremap::{self, GenreMap};
 use realhires::i18n::{self, tr_text};
 use realhires::{n_, tr};
@@ -39,11 +39,11 @@ use crate::icons::{self, Icon};
 use crate::library_pages::LibraryEntry;
 use crate::look::{self, Palette};
 use crate::player::{NameAction, Page, Player};
-use crate::phone::PhoneSheet;
+use crate::phone::PhonePage;
 
-/// The zoom steps of − and +; the page starts at 100 %.
+/// The zoom steps of − and +; the page starts at 100 %. Two fingers zoom anywhere between the
+/// first and the last (APK 1.2).
 pub const ZOOMS: [f32; 6] = [0.5, 0.75, 1.0, 1.25, 1.5, 2.0];
-const ZOOM_START: usize = 2;
 /// The names' size at 100 %.
 const NAME_PX: f32 = 13.0;
 /// Room right of the map's last places for their names, and around the map.
@@ -52,12 +52,25 @@ const MARGIN: f32 = 16.0;
 
 pub const NOTE: &str = n_!("Every genre of the Every Noise at Once genre map, where the map puts it: up is more mechanical and electric, down more organic; left is denser and more atmospheric, right spikier and bouncier. The genres of your library are in colour: click one to open it. Right-click a genre to rename it on the map, or an empty place to add a genre of your own there.");
 
+/// The room left of the map when it is narrower than its view (it stands in the middle).
+fn map_pad(view: Vec2, zoom: f32) -> f32 {
+    let width = (genremap::WIDTH as f32 + NAME_ROOM) * zoom + 2.0 * MARGIN;
+    ((view.x - width) / 2.0).max(0.0).floor()
+}
+
 pub struct SongMapState {
     /// the search box's text and the map's help for it
     pub search: String,
     pub help: crate::genretyping::GenreHelp,
-    /// the zoom, as an index into `ZOOMS`
-    pub zoom: usize,
+    /// the zoom (1.0 = 100 %): a step of `ZOOMS`, or anything between the first and the last
+    /// after two fingers pinched the map (APK 1.2, the user's ask of 2026-12-14: "Song map should
+    /// be pinchable to zoom in or out")
+    pub scale: f32,
+    /// the map's scroll offset and view last drawn, and the offset to put it at next (to keep the
+    /// place under the fingers, or the view's middle, where it was when the zoom changes)
+    offset: Vec2,
+    pub(crate) rect: Rect,
+    jump: Option<Vec2>,
     /// the genre found by the search (its name on the map): ringed, and scrolled to once
     pub found: Option<String>,
     pub scroll_to: bool,
@@ -91,7 +104,10 @@ impl Default for SongMapState {
         SongMapState {
             search: String::new(),
             help: Default::default(),
-            zoom: ZOOM_START,
+            scale: 1.0,
+            offset: Vec2::ZERO,
+            rect: Rect::NOTHING,
+            jump: None,
             found: None,
             scroll_to: false,
             placed: false,
@@ -369,39 +385,47 @@ impl Player {
         let mut search_now = false;
         let box_width = if phone { ui.available_width() } else { 260.0 };
         ui.horizontal_wrapped(|ui| {
-            let edit = egui::TextEdit::singleline(&mut self.song_map.search)
+            let mut edit = egui::TextEdit::singleline(&mut self.song_map.search)
                 .hint_text(tr!("Find a genre on the map"))
                 .desired_width(box_width)
                 .id_salt("song-map-search");
+            if phone {
+                edit = edit.margin(egui::Margin { left: 10, right: crate::phone::CLEAR_ROOM, top: 9, bottom: 9 });
+            }
             let r = ui.add(edit);
+            if phone {
+                crate::phone::clear_button(ui, &r, &mut self.song_map.search);
+            }
             self.song_map.search_rect = Some(r.rect);
             if r.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)) {
                 search_now = true;
             }
             let mut on = only_mine;
-            if ui.checkbox(&mut on, tr!("Only genres in my library")).changed() {
+            // (a phone's switch, not a computer's checkbox, APK 1.2)
+            let changed = if phone { crate::style::switch(ui, &mut on, tr!("Only genres in my library")) } else { ui.checkbox(&mut on, tr!("Only genres in my library")).changed() };
+            if changed {
                 self.change_settings(|c| c.song_map_mine_only = on);
             }
             ui.add_space(12.0);
-            if crate::style::flat_button(ui, "−", self.song_map.zoom > 0).on_hover_text(tr!("Zoom out")).clicked() {
+            if crate::style::flat_button(ui, "−", self.song_map.scale > ZOOMS[0] + 0.001).on_hover_text(tr!("Zoom out")).clicked() {
                 self.zoom_map(-1);
             }
-            ui.label(RichText::new(format!("{} %", (ZOOMS[self.song_map.zoom] * 100.0).round())).color(pal.secondary));
-            if crate::style::flat_button(ui, "+", self.song_map.zoom + 1 < ZOOMS.len()).on_hover_text(tr!("Zoom in")).clicked() {
+            ui.label(RichText::new(format!("{} %", (self.song_map.scale * 100.0).round())).color(pal.secondary));
+            if crate::style::flat_button(ui, "+", self.song_map.scale < ZOOMS[ZOOMS.len() - 1] - 0.001).on_hover_text(tr!("Zoom in")).clicked() {
                 self.zoom_map(1);
             }
             let more = icons::button(ui, Icon::More, 26.0, false, true, tr!("More"));
-            egui::Popup::menu(&more).show(|ui| {
+            // (on a phone popping out as its other menus do, APK 1.2)
+            crate::popmenu::menu(&more, false, |ui| {
                 if phone {
-                    ui.set_max_width(300.0);
-                    ui.label(RichText::new(i18n::tr(NOTE)).color(pal.secondary));
-                    ui.separator();
+                    crate::popmenu::note(ui, i18n::tr(NOTE));
+                    crate::popmenu::sep(ui);
                 }
-                if ui.button(tr!("Export My Genre Map…")).clicked() {
+                if crate::popmenu::item(ui, Icon::Folder, tr!("Export My Genre Map…"), true) {
                     self.export_genre_map_dialog();
                     ui.close();
                 }
-                if ui.button(tr!("Import a Genre Map…")).clicked() {
+                if crate::popmenu::item(ui, Icon::Folder, tr!("Import a Genre Map…"), true) {
                     self.import_genre_map_dialog();
                     ui.close();
                 }
@@ -454,19 +478,44 @@ impl Player {
         self.map_view(ui, pal, &mine, only_mine);
     }
 
+    /// − and +: the next step of `ZOOMS` below or above the zoom, around the view's middle (or
+    /// on the genre found, if any).
     fn zoom_map(&mut self, by: i32) {
-        let z = (self.song_map.zoom as i32 + by).clamp(0, ZOOMS.len() as i32 - 1) as usize;
-        if z != self.song_map.zoom {
-            self.song_map.zoom = z;
+        let now = self.song_map.scale;
+        let z = if by > 0 { ZOOMS.iter().copied().find(|&z| z > now + 0.001) } else { ZOOMS.iter().rev().copied().find(|&z| z < now - 0.001) };
+        if let Some(z) = z {
+            let middle = if self.song_map.rect.is_positive() { self.song_map.rect.center() } else { pos2(self.song_map.view.x / 2.0, self.song_map.view.y / 2.0) };
+            self.zoom_map_about(z, middle, Vec2::ZERO);
             // stay on the genre found, if any
             self.song_map.scroll_to = self.song_map.found.is_some();
         }
     }
 
+    /// Zoom the map to `to`, keeping the place at `at` (on the screen) under it, moved by `pan`.
+    fn zoom_map_about(&mut self, to: f32, at: Pos2, pan: Vec2) {
+        let sm = &mut self.song_map;
+        let (from, view) = (sm.scale, sm.view);
+        let to = to.clamp(ZOOMS[0], ZOOMS[ZOOMS.len() - 1]);
+        let corner = if sm.rect.is_positive() { sm.rect.min } else { Pos2::ZERO };
+        // the map's own pixels under `at`, then where they are at the new zoom
+        let edge = |z: f32| vec2(map_pad(view, z) + MARGIN, MARGIN);
+        let place = (at - corner + sm.offset - edge(from)) / from;
+        let offset = place * to + edge(to) - (at - corner) - pan;
+        sm.scale = to;
+        sm.jump = Some(offset.max(Vec2::ZERO));
+    }
+
     /// The map itself: the names in view, a click opens a genre of the library, a right-click
     /// the genre's menu or (elsewhere) Add a Genre Here….
     fn map_view(&mut self, ui: &mut Ui, pal: &Palette, mine: &HashMap<usize, Vec<String>>, only_mine: bool) {
-        let zoom = ZOOMS[self.song_map.zoom];
+        // APK 1.2: two fingers zoom the map around the place between them and move it with them
+        let pinch = ui.input(|i| i.multi_touch()).filter(|m| self.song_map.rect.contains(m.center_pos));
+        if let Some(m) = pinch {
+            if m.zoom_delta != 1.0 || m.translation_delta != Vec2::ZERO {
+                self.zoom_map_about(self.song_map.scale * m.zoom_delta, m.center_pos, m.translation_delta);
+            }
+        }
+        let zoom = self.song_map.scale;
         let (map, order) = self.map_order();
         let order = order.to_vec();
         let found = self.song_map.found.as_ref().and_then(|f| map.position(f));
@@ -484,8 +533,11 @@ impl Player {
         // stands in the middle instead of at the left
         let avail = ui.available_size();
         let view = if self.song_map.view.x > 1.0 { self.song_map.view } else { avail };
-        let pad_x = ((view.x - size.x) / 2.0).max(0.0).floor();
-        let mut area = egui::ScrollArea::both().id_salt(("song-map", self.song_map.zoom)).auto_shrink([false, false]);
+        let pad_x = map_pad(view, zoom);
+        let mut area = egui::ScrollArea::both().id_salt("song-map").auto_shrink([false, false]);
+        if let Some(offset) = self.song_map.jump.take() {
+            area = area.scroll_offset(offset);
+        }
         if let Some(g) = target.map(|i| &map.genres[i]) {
             let x = pad_x + MARGIN + g.left as f32 * zoom + 60.0 * zoom - view.x / 2.0;
             let y = MARGIN + g.top as f32 * zoom - view.y / 2.0;
@@ -501,15 +553,17 @@ impl Player {
             let origin = rect.min + vec2(MARGIN + pad_x, MARGIN);
             // drag the map to move around it: at once, without the scroll animation (2.9.1,
             // the user: dragging was sluggish, the map trailed behind the pointer)
-            if bg.dragged() {
+            // (not while two fingers pinch it: they move it themselves)
+            if bg.dragged() && pinch.is_none() {
                 ui.scroll_with_delta_animation(bg.drag_delta(), egui::style::ScrollAnimation::none());
             }
             let view = viewport.translate(rect.min.to_vec2());
             let top = ((viewport.top() - MARGIN) / zoom - 24.0) as i64;
             let bottom = ((viewport.bottom() - MARGIN) / zoom + 2.0) as i64;
             let from = order.partition_point(|&i| map.genres[i].top < top);
-            let font = look::text((NAME_PX * zoom).max(8.0));
-            let bold = look::title((NAME_PX * zoom).max(8.0));
+            // (in whole points, so a pinch does not lay the letters out at every size between)
+            let font = look::text((NAME_PX * zoom).round().max(8.0));
+            let bold = look::title((NAME_PX * zoom).round().max(8.0));
             let painter = ui.painter().clone();
             for &i in order[from..].iter().take_while(|&&i| map.genres[i].top <= bottom) {
                 let g = &map.genres[i];
@@ -545,17 +599,17 @@ impl Player {
                         _ => props = Some(g.name.clone()),
                     }
                 }
-                egui::Popup::context_menu(&resp).show(|ui| self.map_genre_menu(ui, &map, i, mine.get(&i).map(Vec::as_slice).unwrap_or(&[])));
+                crate::popmenu::menu(&resp, true, |ui| self.map_genre_menu(ui, &map, i, mine.get(&i).map(Vec::as_slice).unwrap_or(&[])));
                 drawn.push((g.name.clone(), r, have));
             }
-            if bg.secondary_clicked() {
+            if bg.secondary_clicked() || bg.long_touched() {
                 if let Some(p) = bg.interact_pointer_pos() {
                     let at = (p - origin) / zoom;
                     self.song_map.menu_at = Some((at.x.round() as i64, at.y.round() as i64));
                 }
             }
-            egui::Popup::context_menu(&bg).show(|ui| {
-                if ui.button(tr!("Add a Genre Here…")).clicked() {
+            crate::popmenu::menu(&bg, true, |ui| {
+                if crate::popmenu::item(ui, Icon::Plus, tr!("Add a Genre Here…"), true) {
                     if let Some((left, top)) = self.song_map.menu_at {
                         self.ask_add_map_genre(left, top);
                     }
@@ -564,6 +618,10 @@ impl Player {
             });
         });
         self.song_map.view = out.inner_rect.size();
+        self.song_map.rect = out.inner_rect;
+        self.song_map.offset = out.state.offset();
+        // APK 1.2: a finger moving the map sideways moves around the map, never to another tab
+        self.phone.no_swipe.push(out.inner_rect);
         self.song_map.drawn = drawn;
         if let Some(name) = open {
             self.go(Page::Group("genres", name));
@@ -576,23 +634,24 @@ impl Player {
     /// A genre's right-click menu on the map.
     fn map_genre_menu(&mut self, ui: &mut Ui, map: &GenreMap, i: usize, mine: &[String]) {
         let g = &map.genres[i];
+        use crate::popmenu::{item, sep};
         if let [name] = mine {
-            if ui.button(tr!("Open")).clicked() {
+            if item(ui, Icon::Genres, tr!("Open"), true) {
                 self.go(Page::Group("genres", name.clone()));
                 ui.close();
             }
         }
-        if ui.button(tr!("Properties…")).clicked() {
+        if item(ui, Icon::Info, tr!("Properties…"), true) {
             self.open_map_genre_properties(&g.name);
             ui.close();
         }
-        ui.separator();
-        if ui.button(tr!("Rename on the Map…")).clicked() {
+        sep(ui);
+        if item(ui, Icon::Note, tr!("Rename on the Map…"), true) {
             self.ask_rename_map_genre(&g.name);
             ui.close();
         }
         if let Some(own) = &g.original {
-            if ui.button(tr!("Use the Map’s Name “{name}”", name = own)).clicked() {
+            if item(ui, Icon::Map, &tr!("Use the Map’s Name “{name}”", name = own), true) {
                 let mut user = genremap::user_map();
                 let r = user.rename(&g.name, own).and_then(|_| self.save_user_map(user));
                 if let Err(e) = r {
@@ -601,7 +660,7 @@ impl Player {
                 ui.close();
             }
         }
-        if g.added && ui.button(tr!("Remove from the Map")).clicked() {
+        if g.added && item(ui, Icon::Close, tr!("Remove from the Map"), true) {
             let mut user = genremap::user_map();
             let r = user.remove(&g.name).and_then(|_| self.save_user_map(user));
             if let Err(e) = r {
@@ -634,13 +693,13 @@ pub fn props_window(p: &mut Player, ctx: &egui::Context, pal: &Palette) {
     let body_max = (ctx.content_rect().height() - 220.0).max(160.0);
     egui::Window::new(tr!("Genre Properties"))
         .id(egui::Id::new("song-map-properties"))
-        .open(&mut open)
+        
         .collapsible(false)
         .resizable(false)
         .default_width(4.0 * (JACKET + 12.0) + 20.0)
         .pivot(egui::Align2::CENTER_CENTER)
         .default_pos(ctx.content_rect().center())
-        .phone_sheet(ctx)
+        .phone_page(ctx, &mut open, tr!("Genre Properties"))
         .show(ctx, |ui| {
             ui.set_width(4.0 * (JACKET + 12.0));
             ui.label(RichText::new(&g.name).font(look::title(20.0)).color(pal.text));

@@ -29,7 +29,7 @@ use realhires::tr;
 
 use crate::look::Palette;
 use crate::player::{Page, Player};
-use crate::phone::PhoneSheet;
+use crate::phone::PhonePage;
 
 /// How long a service is left alone after its first failure (doubled each time, at most
 /// `BACKOFF_MAX_S`).
@@ -802,13 +802,13 @@ pub fn add_service_window(p: &mut Player, ctx: &egui::Context, pal: &Palette) ->
     let busy_now = p.scrobble.busy();
     egui::Window::new(tr!("Add a Listening Service"))
         .id(egui::Id::unique("player-add-service"))
-        .open(&mut open)
+        
         .collapsible(false)
         .resizable(false)
         .pivot(Align2::CENTER_CENTER)
         .default_pos(screen.center())
         .max_height(screen.height() - 40.0)
-        .phone_sheet(ctx)
+        .phone_page(ctx, &mut open, tr!("Add a Listening Service"))
         .show(ctx, |ui| {
             let width = 520.0f32.min(screen.width() - 80.0);
             ui.set_width(width);
@@ -957,13 +957,13 @@ pub fn history_window(p: &mut Player, ctx: &egui::Context, pal: &Palette) -> boo
     let artists_here: std::collections::HashSet<String> = p.lib.groups("artists").iter().map(|g| realhires::textmatch::fold(&g.name)).collect();
     egui::Window::new(tr!("Listening History"))
         .id(egui::Id::unique("player-listening-history"))
-        .open(&mut open)
+        
         .collapsible(false)
         .resizable(false)
         .pivot(Align2::CENTER_CENTER)
         .default_pos(screen.center())
         .max_height(screen.height() - 40.0)
-        .phone_sheet(ctx)
+        .phone_page(ctx, &mut open, tr!("Listening History"))
         .show(ctx, |ui| {
             let width = 700.0f32.min(screen.width() - 80.0);
             ui.set_width(width);

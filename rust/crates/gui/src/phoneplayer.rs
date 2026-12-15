@@ -68,6 +68,13 @@ pub(crate) fn gradient(p: &egui::Painter, rect: Rect, stops: &[(f32, Color32)]) 
 /// fading into `top` so that no edge of it shows, and a light shade of `top` under the status
 /// bar, so that the button and the texts over it can be read.  Returns where the cover lies.
 pub fn backdrop(ui: &Ui, top: Color32, bottom: Color32, cover: Option<&egui::TextureHandle>, fade_end: f32) -> Option<Rect> {
+    backdrop_sliding(ui, top, bottom, cover, fade_end, 0.0, None)
+}
+
+/// `backdrop()` with the cover moved `dx` sideways by a finger (APK 1.2, `Player::cover_slide()`)
+/// and `beside` (the next song's cover when it moves left, the previous one's when it moves
+/// right, None while it is on its way) coming in after it, a cover's width away.
+pub fn backdrop_sliding(ui: &Ui, top: Color32, bottom: Color32, cover: Option<&egui::TextureHandle>, fade_end: f32, dx: f32, beside: Option<&egui::TextureHandle>) -> Option<Rect> {
     let screen = ui.ctx().viewport_rect();
     let p = crate::phone::painter_in(ui, screen);
     let rect = seamless_rect(screen, fade_end);
@@ -75,9 +82,16 @@ pub fn backdrop(ui: &Ui, top: Color32, bottom: Color32, cover: Option<&egui::Tex
     p.rect_filled(Rect::from_min_max(screen.min, pos2(screen.right(), from)), 0.0, top);
     gradient(&p, Rect::from_min_max(pos2(screen.left(), from), screen.max), &[(0.0, top), (1.0, bottom)]);
     let tex = cover?;
-    let shape = egui::epaint::RectShape::filled(rect, CornerRadius::ZERO, Color32::WHITE)
-        .with_texture(tex.id(), Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)));
-    p.add(shape);
+    let paint = |t: &egui::TextureHandle, r: Rect| {
+        p.add(egui::epaint::RectShape::filled(r, CornerRadius::ZERO, Color32::WHITE).with_texture(t.id(), Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0))));
+    };
+    paint(tex, rect.translate(vec2(dx, 0.0)));
+    if dx != 0.0 {
+        if let Some(b) = beside {
+            let away = if dx < 0.0 { rect.width() } else { -rect.width() };
+            paint(b, rect.translate(vec2(dx + away, 0.0)));
+        }
+    }
     cover_fade(&p, rect, top);
     let clear = top.gamma_multiply(0.0);
     // (a light shade under the status bar and ⌄, so they read on a bright cover)
@@ -202,7 +216,7 @@ impl Player {
             self.set_shuffle(next);
             flash(ui, tr!("Shuffle: {mode}", mode = i18n::tr(shuffle_label(next))));
         }
-        held_menu(&r).show(|ui| self.shuffle_menu(ui));
+        crate::popmenu::show(&r, held_menu(&r), |ui| self.shuffle_menu(ui));
     }
 
     /// Repeat, the same way.
@@ -221,7 +235,7 @@ impl Player {
             self.set_repeat(next);
             flash(ui, tr!("Repeat: {mode}", mode = i18n::tr(repeat_label(next))));
         }
-        held_menu(&r).show(|ui| self.repeat_menu(ui));
+        crate::popmenu::show(&r, held_menu(&r), |ui| self.repeat_menu(ui));
     }
 
     /// The song's quality as a pill in the middle of `room` (a tap: the short word or the whole

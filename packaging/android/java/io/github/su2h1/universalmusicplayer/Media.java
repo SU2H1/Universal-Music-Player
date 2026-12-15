@@ -185,6 +185,18 @@ final class Media {
                 .build();
     }
 
+    /**
+     * The notification's small icon: the app's white music note (res/drawable/ic_stat_music.xml).
+     * APK 1.2: it was Android's Play or Pause glyph showing the state, which the media controls
+     * draw at their top left, so a paused song showed Pause there beside the big Play button (the
+     * user's report of 2026-12-14). The APK is linked without an R class, so it is looked up by
+     * name; the app's own icon stands in if it were ever missing.
+     */
+    static int smallIcon(Context c) {
+        int id = c.getResources().getIdentifier("ic_stat_music", "drawable", c.getPackageName());
+        return id != 0 ? id : c.getApplicationInfo().icon;
+    }
+
     /** The notification: the song, its cover, Previous, Play or Pause, Next. */
     static Notification notification(Context c) {
         NotificationManager nm = (NotificationManager) c.getSystemService(Context.NOTIFICATION_SERVICE);
@@ -195,7 +207,7 @@ final class Media {
         }
         boolean playing = state == PLAYING;
         Notification.Builder b = new Notification.Builder(c, CHANNEL)
-                .setSmallIcon(playing ? android.R.drawable.ic_media_play : android.R.drawable.ic_media_pause)
+                .setSmallIcon(smallIcon(c))
                 .setContentTitle(title)
                 .setContentText(artist)
                 .setSubText(album)

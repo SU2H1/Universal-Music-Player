@@ -27,7 +27,7 @@ use realhires::tr;
 use crate::look::{self, Palette};
 use crate::pages::{elided, pill_button};
 use crate::player::Player;
-use crate::phone::PhoneSheet;
+use crate::phone::PhonePage;
 
 pub const WINDOW_ID: &str = "player-rip";
 
@@ -658,7 +658,7 @@ impl RipWin {
         let mut read = false;
         egui::Window::new(tr!("Rip Audio CD"))
             .id(egui::Id::new(WINDOW_ID))
-            .open(&mut open)
+            
             .collapsible(false)
             .resizable([true, true])
             .default_size(size)
@@ -668,7 +668,7 @@ impl RipWin {
             .constrain_to(screen)
             .pivot(Align2::CENTER_CENTER)
             .default_pos(screen.center())
-            .phone_sheet(ctx)
+            .phone_page(ctx, &mut open, tr!("Rip Audio CD"))
             .show(ctx, |ui| {
                 ui.add_enabled_ui(!ripping, |ui| {
                     ui.horizontal_wrapped(|ui| {

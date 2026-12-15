@@ -86,11 +86,18 @@ pub struct Jacket {
     /// (the square still takes the pointer; its back and its turns are painted as anywhere)
     pub seamless: bool,
     /// with `seamless`, the cover across the screen (`phoneplayer::seamless_rect()`), the place
-    /// for the back's texts in it (below the header, inside the screen) and the player's colour:
+    /// for the back's texts in it (below the header, inside the screen) and the player's colours
+    /// (at the top, and at the screen's foot):
     /// the user's report on 1.0 of 2026-12-14 ("when you flip it the back shrinks and the
     /// original image (front) is still displayed"), so the turn and the back fill the cover's
     /// place and the front is no longer painted behind them
-    pub seamless_at: Option<(Rect, Rect, Color32)>,
+    pub seamless_at: Option<(Rect, Rect, Color32, Color32)>,
+    /// APK 1.2: where the back's button that turns the jacket back to its cover was (a phone)
+    pub flip: Option<Rect>,
+    /// APK 1.2, set by a phone's full-screen player for one call: the square cover moved
+    /// sideways by a finger (`Player::cover_slide()`), the cover coming in after it (the next
+    /// song's when it moves left, the previous one's when it moves right) and where they show
+    pub slide: Option<(f32, Option<egui::TextureHandle>, Rect)>,
     /// frames of turns painted (the tests count them)
     pub frames: usize,
     pub last_frame: Option<TurnFrame>,
@@ -126,6 +133,8 @@ impl Default for Jacket {
             held: false,
             seamless: false,
             seamless_at: None,
+            flip: None,
+            slide: None,
             frames: 0,
             last_frame: None,
             shows: "cover",
@@ -198,6 +207,10 @@ pub fn darker(c: Color32, keep: f32) -> Color32 {
     let k = |v: u8| (v as f32 * keep.clamp(0.0, 1.0)).round() as u8;
     Color32::from_rgb(k(c.r()), k(c.g()), k(c.b()))
 }
+
+/// APK 1.2: the gap between the square cover and the one coming in after it while a finger
+/// slides it on a phone (points).
+pub const SLIDE_GAP: f32 = 24.0;
 
 /// The back's own picture painted again over the top and bottom `fade` pixels of its list
 /// (2.6, 1), opaque at the list's edge and clear `fade` pixels inside it, `top` and `bottom`
@@ -336,6 +349,21 @@ impl Player {
         }
     }
 
+    /// The cover's face in `rect`, moved sideways with the cover coming in after it while a
+    /// finger slides it on a phone (`Jacket::slide`, APK 1.2).
+    fn paint_cover_sliding(&mut self, ui: &Ui, rect: Rect, tex: Option<&egui::TextureHandle>, title: &str) {
+        match self.jacket.slide.take() {
+            Some((dx, beside, clip)) if dx != 0.0 => {
+                let p = crate::phone::painter_in(ui, clip);
+                crate::player::cover(&p, rect.translate(vec2(dx, 0.0)), tex, title, RADIUS);
+                let step = rect.width() + SLIDE_GAP;
+                let away = if dx < 0.0 { step } else { -step };
+                crate::player::cover(&p, rect.translate(vec2(dx + away, 0.0)), beside.as_ref(), "", RADIUS);
+            }
+            _ => crate::player::cover(ui.painter(), rect, tex, title, RADIUS),
+        }
+    }
+
     /// The square of Now Playing's cover (`rect`), in the block of `left`: the cover, its
     /// back or a frame of the turn, and what the pointer and the keys do to it.
     #[allow(clippy::too_many_arguments)]
@@ -350,12 +378,12 @@ impl Player {
             self.jacket.turn = None;
             self.jacket.shows = "cover";
             if !self.jacket.seamless {
-                crate::player::cover(ui.painter(), rect, tex, title, RADIUS);
+                self.paint_cover_sliding(ui, rect, tex, title);
             }
             self.jacket.painted = Some(rect);
             let resp = ui.interact(rect, ui.scope_id().with("np-cover"), Sense::click());
             let path2 = path.to_string();
-            resp.context_menu(|ui| self.cover_menu(ui, &path2, true));
+            crate::popmenu::menu(&resp, true, |ui| self.cover_menu(ui, &path2, true));
             return Action::Nothing;
         };
         let paths: Vec<String> = album.tracks.iter().map(|t| t.path.clone()).collect();
@@ -470,7 +498,7 @@ impl Player {
             // (on a phone's seamless cover the turn fills the cover's place across the screen,
             // fading into the player's colour at its foot as the cover does)
             let across = self.jacket.seamless.then_some(self.jacket.seamless_at).flatten();
-            let place = across.map_or(rect, |(r, _, _)| r);
+            let place = across.map_or(rect, |(r, _, _, _)| r);
             let mesh = if songs_face {
                 turn_mesh(place, &frame, back_tex.as_ref().map(|b| b.id()), flat_back)
             } else {
@@ -478,7 +506,7 @@ impl Player {
             };
             self.jacket.painted = Some(Rect::from_points(&mesh.vertices.iter().map(|v| v.pos).collect::<Vec<_>>()));
             match across {
-                Some((r, _, tint)) => {
+                Some((r, _, tint, _)) => {
                     let p = crate::phone::painter_in(ui, ui.ctx().viewport_rect());
                     p.add(egui::Shape::mesh(mesh));
                     crate::phoneplayer::cover_fade(&p, r, tint);
@@ -511,7 +539,7 @@ impl Player {
             }
             let resp = ui.interact(rect, ui.scope_id().with("np-cover"), Sense::click());
             self.jacket_hold(&resp, path);
-            let texts = across.map_or(rect, |(_, t, _)| t);
+            let texts = across.map_or(rect, |(_, t, _, _)| t);
             match self.jacket_back(ui, texts, path, album, back_tex.as_ref().map(|b| b.id()), flat_back) {
                 Some(crate::pages::Link::Album) => action = Action::OpenAlbum,
                 Some(crate::pages::Link::Artist(name)) => action = Action::OpenArtist(name),
@@ -521,7 +549,7 @@ impl Player {
             self.jacket.shows = "cover";
             self.jacket.painted = Some(rect);
             if !self.jacket.seamless {
-                crate::player::cover(ui.painter(), rect, tex, title, RADIUS);
+                self.paint_cover_sliding(ui, rect, tex, title);
             }
             let resp = ui.interact(rect, ui.scope_id().with("np-cover"), Sense::click());
             if resp.hovered() {
@@ -583,6 +611,12 @@ impl Player {
         };
         let disc_label = (disc > 0).then(|| ui.painter().layout_no_wrap(tr!("Disc {n}", n = disc), look::text(l.small_px as f32), grey));
         let disc_room = disc_label.as_ref().map_or(0.0, |g| g.size().x + DISC_GAP);
+        // APK 1.2 (the user's ask of 2026-12-14: "add reverse button so user can go back to
+        // jacket being displayed"): on a phone a button at the top right turns the jacket back
+        // to its cover (holding it does too)
+        let flip = crate::phone::is_phone(ui.ctx())
+            .then(|| Rect::from_center_size(pos2(rect.right() - pad - 18.0, o.y + (l.title_y + l.artist_y) as f32 / 2.0), vec2(40.0, 40.0)));
+        let room = room - flip.map_or(0.0, |_| 48.0);
         // the album's name and its artists, each a link (several artists: each its own)
         let title = elided(ui, tr_name(&album.title), look::title(l.title_px as f32), white, room - disc_room);
         let title_end = o.x + pad + title.size().x;
@@ -616,6 +650,16 @@ impl Player {
                 self.jacket.links.push((r, link));
             }
         }
+        self.jacket.flip = flip;
+        if let Some(at) = flip {
+            let resp = ui.interact(at, ui.scope_id().with("np-back-flip"), Sense::click());
+            let shade = if resp.is_pointer_button_down_on() { 0.3 } else { 0.18 };
+            painter.circle_filled(at.center(), 18.0, Color32::BLACK.gamma_multiply(shade * a));
+            icons::paint(&painter, Rect::from_center_size(at.center(), vec2(24.0, 24.0)), Icon::Flip, white);
+            if resp.clicked() {
+                self.turn_jacket(false, 0);
+            }
+        }
         if let Some(g) = disc_label {
             let r = Rect::from_min_size(pos2(title_end + DISC_GAP, o.y + l.title_y as f32 - g.size().y / 2.0), g.size());
             painter.galley(r.min, g, grey);
@@ -624,9 +668,15 @@ impl Player {
                 crate::pages::link_hover(ui, &painter, r, grey);
             }
             let mut chosen = None;
-            egui::Popup::menu(&resp).show(|ui| {
+            crate::popmenu::menu(&resp, false, |ui| {
                 for d in &discs {
-                    if ui.selectable_label(*d == disc, tr!("Disc {n}", n = d)).clicked() {
+                    let label = tr!("Disc {n}", n = d);
+                    let tapped = if crate::phone::is_phone(ui.ctx()) {
+                        crate::popmenu::choice(ui, Icon::Albums, &label, *d == disc, true)
+                    } else {
+                        ui.selectable_label(*d == disc, label).clicked()
+                    };
+                    if tapped {
                         chosen = Some(*d);
                     }
                 }
@@ -637,7 +687,14 @@ impl Player {
             self.jacket.disc = Some((r, disc, discs.clone()));
         }
         let inset = (pad / 2.0).max(3.0);
-        let list = Rect::from_min_size(pos2(o.x + inset, o.y + l.list_top as f32), vec2(rect.width() - 2.0 * inset, (l.rows * l.row_h) as f32));
+        // (on a phone's seamless cover the texts' place is no square: the songs go down to its
+        // foot, above the song's title, APK 1.2)
+        let across = self.jacket.seamless.then_some(self.jacket.seamless_at).flatten();
+        let rows_h = match across {
+            Some(_) => (rect.bottom() - inset - (o.y + l.list_top as f32)).max(l.row_h as f32),
+            None => (l.rows * l.row_h) as f32,
+        };
+        let list = Rect::from_min_size(pos2(o.x + inset, o.y + l.list_top as f32), vec2(rect.width() - 2.0 * inset, rows_h));
         self.jacket.list = Some(list);
         let new_album = self.np_songs_album != album.key;
         self.np_songs_album = album.key.clone();
@@ -696,7 +753,20 @@ impl Player {
         // the songs scrolled under the album's title (or past the bottom) fade into the cover
         let fade = l.row_h as f32 * EDGE_FADE_ROWS;
         let below = (content - view - offset).max(0.0);
-        edge_fade(&painter, rect, list, back, flat, fade, (offset / fade).clamp(0.0, 1.0), (below / fade).clamp(0.0, 1.0));
+        let (top, bottom) = ((offset / fade).clamp(0.0, 1.0), (below / fade).clamp(0.0, 1.0));
+        match across {
+            // the picture lies across the screen (`place`): the songs fade into it at the top,
+            // and into the player's colour at the foot, where the picture has faded into it
+            Some((place, _, tint, foot)) => {
+                edge_fade(&painter, place, list, back, flat, fade, top, 0.0);
+                // (the colour `phoneplayer::backdrop()` paints at the list's foot)
+                let screen = ui.ctx().viewport_rect();
+                let from = place.bottom().min(screen.bottom());
+                let t = ((list.bottom() - from) / (screen.bottom() - from).max(1.0)).clamp(0.0, 1.0);
+                edge_fade(&painter, place, list, None, tint.lerp_to_gamma(foot, t), fade, 0.0, bottom);
+            }
+            None => edge_fade(&painter, rect, list, back, flat, fade, top, bottom),
+        }
         if content > view + 0.5 {
             let length = (view * view / content).max(12.0).min(view);
             let off = (view - length) * (offset / (content - view)).clamp(0.0, 1.0);
@@ -714,12 +784,13 @@ impl Player {
     /// Search Cover Online ▸ (2.5): MusicBrainz… (the cover search window) and Google
     /// Images (the browser), for the album of this song.
     pub(crate) fn search_cover_menu(&mut self, ui: &mut Ui, path: &str) {
-        ui.menu_button(tr!("Search Cover Online"), |ui| {
-            if ui.button(tr!("MusicBrainz…")).clicked() {
+        // (on a phone in place under its row, APK 1.2)
+        crate::popmenu::sub(ui, Icon::Search, tr!("Search Cover Online"), |ui| {
+            if crate::popmenu::item(ui, Icon::Search, tr!("MusicBrainz…"), true) {
                 self.open_cover_search(path);
                 ui.close();
             }
-            if ui.button(tr!("Google Images")).clicked() {
+            if crate::popmenu::item(ui, Icon::Network, tr!("Google Images"), true) {
                 self.search_cover_google(path);
                 ui.close();
             }
@@ -747,10 +818,12 @@ impl Player {
     /// The right-click menu of a cover (2.5): Cover… (the Cover window), Change Cover…,
     /// Search Cover Online ▸ and, on Now Playing, Go to Album.
     pub(crate) fn cover_menu(&mut self, ui: &mut Ui, path: &str, go_album: bool) {
+        // (on a phone the rows of its other menus, APK 1.2)
+        use crate::popmenu::{item, sep};
         if self.connlib.is_connected() {
             // 2.16: another computer's library in use: its covers are changed there
             if let Some(key) = self.lib.album_of(path).map(|a| a.key.clone()).filter(|_| go_album) {
-                if ui.button(tr!("Go to Album")).clicked() {
+                if item(ui, Icon::Albums, tr!("Go to Album"), true) {
                     self.go(Page::Album(key));
                     ui.close();
                 }
@@ -758,19 +831,19 @@ impl Player {
             self.menu_elsewhere(ui);
             return;
         }
-        if ui.button(tr!("Cover…")).clicked() {
+        if item(ui, Icon::Albums, tr!("Cover…"), true) {
             self.open_cover_window(path);
             ui.close();
         }
-        if ui.button(tr!("Change Cover…")).clicked() {
+        if item(ui, Icon::Folder, tr!("Change Cover…"), true) {
             self.change_cover(path);
             ui.close();
         }
         self.search_cover_menu(ui, path);
         if go_album {
             if let Some(key) = self.lib.album_of(path).map(|a| a.key.clone()) {
-                ui.separator();
-                if ui.button(tr!("Go to Album")).clicked() {
+                sep(ui);
+                if item(ui, Icon::Albums, tr!("Go to Album"), true) {
                     self.go(Page::Album(key));
                     ui.close();
                 }

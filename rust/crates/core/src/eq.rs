@@ -74,6 +74,15 @@ impl Default for Band {
     }
 }
 
+/// APK 1.2 (the user's word of 2026-12-14: "Parametric EQ should already have all bands
+/// default"): the parametric equalizer's full set of bands, all flat, one at each of the graphic
+/// equalizer's frequencies an octave apart. A phone shows these in place of the one band of an
+/// equalizer nobody has touched yet (`EqState::parametric_untouched()`); a flat band changes no
+/// sound and costs nothing (`biquad()` gives `IDENTITY`).
+pub fn full_bands() -> Vec<Band> {
+    GRAPHIC_FREQS.iter().map(|&freq| Band { freq, q: 1.41, ..Band::default() }).collect()
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct EqState {
     pub enabled: bool,
@@ -100,6 +109,13 @@ impl Default for EqState {
             parametric_preamp: 0.0,
             bands: vec![Band::default()],
         }
+    }
+}
+
+impl EqState {
+    /// The parametric equalizer is as it starts: its one band as it is added, no pre-amp.
+    pub fn parametric_untouched(&self) -> bool {
+        self.bands == [Band::default()] && self.parametric_preamp == 0.0
     }
 }
 

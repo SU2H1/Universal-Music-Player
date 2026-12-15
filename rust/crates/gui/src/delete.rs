@@ -373,7 +373,7 @@ impl Player {
             let more = realhires::stats::thousands((self.hidden_songs.len() - HIDDEN_SHOWN) as i64);
             ui.label(RichText::new(tr!("and {n} more", n = more)).color(pal.secondary));
         }
-        if self.hidden_songs.len() > 1 && ui.button(tr!("Bring All Back")).clicked() {
+        if self.hidden_songs.len() > 1 && crate::pages::setting_actions(ui, |ui| crate::pages::setting_button(ui, tr!("Bring All Back"), true)).clicked() {
             back = self.hidden_songs.iter().map(|t| t.path.clone()).collect();
         }
         if !back.is_empty() {

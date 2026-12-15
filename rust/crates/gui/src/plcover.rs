@@ -18,7 +18,7 @@ use realhires::tr;
 
 use crate::look::Palette;
 use crate::player::{Page, Player};
-use crate::phone::PhoneSheet;
+use crate::phone::PhonePage;
 
 /// The playlists' own covers as textures, and the window.
 #[derive(Default)]
@@ -150,15 +150,15 @@ pub fn plcover_window(p: &mut Player, ctx: &egui::Context, pal: &Palette) -> boo
     let title = if w.playlist.is_some() { tr!("Playlist Cover") } else { tr!("New Playlist") };
     let songs: Vec<String> = w.playlist.as_ref().map(|id| p.playlist_songs(id)).unwrap_or_default();
     let own = w.playlist.as_ref().and_then(|id| if w.picture.is_none() { p.playlist_own_cover(id) } else { None });
-    egui::Window::new(title)
+    egui::Window::new(title.clone())
         .id(egui::Id::new("player-playlist-cover"))
-        .open(&mut open)
+        
         .collapsible(false)
         .resizable(false)
         .pivot(Align2::CENTER_CENTER)
         .default_pos(screen.center())
         .max_height(screen.height() - 40.0)
-        .phone_sheet(ctx)
+        .phone_page(ctx, &mut open, title)
         .show(ctx, |ui| {
             egui::ScrollArea::vertical().id_salt("playlist-cover-body").max_height(screen.height() - 140.0).show(ui, |ui| {
                 ui.set_width(360.0f32.min(screen.width() - 80.0));

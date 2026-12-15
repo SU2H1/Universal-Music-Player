@@ -18,7 +18,6 @@ use realhires::tr;
 
 use crate::look::{self, Palette};
 use crate::player::{ConfirmAction, NameAction, Player};
-use crate::phone::PhoneSheet;
 
 pub const PICKER_ID: &str = "profiles-picker";
 
@@ -291,7 +290,59 @@ impl Player {
     }
 }
 
-/// Who's Listening?: the profiles to choose from, and Add Profile.  Returns whether it is open.
+/// What was tapped on Who's Listening?.
+#[derive(Default)]
+struct PickerTaps {
+    chosen: Option<String>,
+    add: bool,
+    manage: bool,
+    tiles: Vec<(String, Rect)>,
+}
+
+/// Who's Listening?'s tiles, `per_row` in a row: each profile's picture (`radius` across) and
+/// name, then Add Profile while there is room for one more.
+#[allow(clippy::too_many_arguments)]
+fn picker_tiles(ui: &mut Ui, pal: &Palette, list: &[profiles::Profile], own: &[Option<egui::TextureHandle>], in_use: &str, room: bool, per_row: usize, tile: egui::Vec2, radius: f32, t: &mut PickerTaps) {
+    let count = list.len() + usize::from(room);
+    for row in 0..count.div_ceil(per_row) {
+        ui.horizontal(|ui| {
+            for i in row * per_row..((row + 1) * per_row).min(count) {
+                let (rect, resp) = ui.allocate_exact_size(tile, Sense::click());
+                if resp.hovered() {
+                    ui.painter().rect_filled(rect, CornerRadius::same(10), pal.row_hover);
+                }
+                let center = pos2(rect.center().x, rect.top() + 12.0 + radius);
+                let label_at = pos2(rect.center().x, center.y + radius + 18.0);
+                match list.get(i) {
+                    Some(prof) => {
+                        let ring = (prof.id == in_use).then_some(pal.accent);
+                        crate::profilepic::paint_avatar(ui.painter(), center, radius, prof, ring, own[i].as_ref());
+                        let name = crate::pages::elided(ui, &prof.name, look::text(14.0 * radius / 40.0), pal.text, rect.width() - 8.0);
+                        ui.painter().galley(label_at - name.size() / 2.0, name, pal.text);
+                        if resp.clicked() {
+                            t.chosen = Some(prof.id.clone());
+                        }
+                        t.tiles.push((prof.id.clone(), rect));
+                    }
+                    None => {
+                        ui.painter().circle_stroke(center, radius, Stroke::new(2.0, pal.secondary));
+                        ui.painter().text(center, Align2::CENTER_CENTER, "+", FontId::proportional(radius), pal.secondary);
+                        let name = crate::pages::elided(ui, tr!("Add Profile"), look::text(14.0 * radius / 40.0), pal.secondary, rect.width() - 8.0);
+                        ui.painter().galley(label_at - name.size() / 2.0, name, pal.secondary);
+                        if resp.clicked() {
+                            t.add = true;
+                        }
+                        t.tiles.push((String::new(), rect));
+                    }
+                }
+            }
+        });
+    }
+}
+
+/// Who's Listening?: the profiles to choose from, and Add Profile; on a phone a page of its own
+/// over the whole screen (the user's ask of 2026-12-14, issue #96: it popped up as a sheet at
+/// the start), with two big pictures in a row.  Returns whether it is open.
 pub fn picker_window(p: &mut Player, ctx: &egui::Context, pal: &Palette) -> bool {
     if !p.profiles.picker || !p.profiles.list.enabled {
         p.profiles.picker = false;
@@ -304,67 +355,54 @@ pub fn picker_window(p: &mut Player, ctx: &egui::Context, pal: &Palette) -> bool
     let room = list.len() < profiles::MAX_PROFILES;
     let screen = ctx.content_rect();
     let mut open = true;
-    let mut chosen: Option<String> = None;
-    let mut add = false;
-    let mut manage = false;
-    let mut tiles = vec![];
-    egui::Window::new(tr!("Who's Listening?"))
-        .id(egui::Id::new(PICKER_ID))
-        .open(&mut open)
-        .collapsible(false)
-        .resizable(false)
-        .max_size(screen.size() - vec2(20.0, 40.0))
-        .constrain_to(screen)
-        .pivot(Align2::CENTER_CENTER)
-        .default_pos(screen.center())
-        .phone_sheet(ctx)
-        .show(ctx, |ui| {
-            egui::ScrollArea::vertical().max_height(screen.height() - 160.0).show(ui, |ui| {
-                let per_row = (((screen.width() - 80.0) / 124.0).floor() as usize).clamp(2, 5);
-                let count = list.len() + usize::from(room);
-                ui.set_width(per_row.min(count) as f32 * 124.0);
-                for row in 0..count.div_ceil(per_row) {
-                    ui.horizontal(|ui| {
-                        for i in row * per_row..((row + 1) * per_row).min(count) {
-                            let (rect, resp) = ui.allocate_exact_size(vec2(116.0, 132.0), Sense::click());
-                            if resp.hovered() {
-                                ui.painter().rect_filled(rect, CornerRadius::same(10), pal.row_hover);
-                            }
-                            let center = pos2(rect.center().x, rect.top() + 52.0);
-                            let label_at = pos2(rect.center().x, rect.top() + 110.0);
-                            match list.get(i) {
-                                Some(prof) => {
-                                    let ring = (prof.id == in_use).then_some(pal.accent);
-                                    crate::profilepic::paint_avatar(ui.painter(), center, 40.0, prof, ring, own[i].as_ref());
-                                    let name = crate::pages::elided(ui, &prof.name, look::text(14.0), pal.text, rect.width() - 8.0);
-                                    ui.painter().galley(label_at - name.size() / 2.0, name, pal.text);
-                                    if resp.clicked() {
-                                        chosen = Some(prof.id.clone());
-                                    }
-                                    tiles.push((prof.id.clone(), rect));
-                                }
-                                None => {
-                                    ui.painter().circle_stroke(center, 40.0, Stroke::new(2.0, pal.secondary));
-                                    ui.painter().text(center, Align2::CENTER_CENTER, "+", FontId::proportional(40.0), pal.secondary);
-                                    let name = crate::pages::elided(ui, tr!("Add Profile"), look::text(14.0), pal.secondary, rect.width() - 8.0);
-                                    ui.painter().galley(label_at - name.size() / 2.0, name, pal.secondary);
-                                    if resp.clicked() {
-                                        add = true;
-                                    }
-                                    tiles.push((String::new(), rect));
-                                }
-                            }
-                        }
-                    });
-                }
+    let mut t = PickerTaps::default();
+    if crate::phone::is_phone(ctx) {
+        let page = crate::phone::full_page(ctx, pal, "profiles", tr!("Who's Listening?"), !keys, |ui| {
+            ui.add_space(12.0);
+            let width = ui.available_width();
+            let per_row = if width > 470.0 { 3 } else { 2 };
+            let tile = vec2(((width - 8.0 * per_row as f32) / per_row as f32).min(180.0), 190.0);
+            let used = (tile.x + ui.spacing().item_spacing.x) * per_row.min(list.len() + usize::from(room)) as f32;
+            ui.horizontal(|ui| {
+                ui.add_space(((width - used) / 2.0).max(0.0));
+                ui.vertical(|ui| picker_tiles(ui, pal, &list, &own, &in_use, room, per_row, tile, 56.0, &mut t));
             });
-            ui.add_space(8.0);
+            ui.add_space(16.0);
             ui.vertical_centered(|ui| {
-                if ui.link(tr!("Manage Profiles")).clicked() {
-                    manage = true;
+                let r = ui.add(egui::Button::new(RichText::new(tr!("Manage Profiles")).size(15.0)).frame(false).min_size(vec2(0.0, 44.0)));
+                if r.clicked() {
+                    t.manage = true;
                 }
             });
         });
+        p.phone.page_hits = vec![("back", page.back_rect), ("title", page.title_rect)];
+        open = !page.back;
+    } else {
+        egui::Window::new(tr!("Who's Listening?"))
+            .id(egui::Id::new(PICKER_ID))
+            .open(&mut open)
+            .collapsible(false)
+            .resizable(false)
+            .max_size(screen.size() - vec2(20.0, 40.0))
+            .constrain_to(screen)
+            .pivot(Align2::CENTER_CENTER)
+            .default_pos(screen.center())
+            .show(ctx, |ui| {
+                egui::ScrollArea::vertical().max_height(screen.height() - 160.0).show(ui, |ui| {
+                    let per_row = (((screen.width() - 80.0) / 124.0).floor() as usize).clamp(2, 5);
+                    let count = list.len() + usize::from(room);
+                    ui.set_width(per_row.min(count) as f32 * 124.0);
+                    picker_tiles(ui, pal, &list, &own, &in_use, room, per_row, vec2(116.0, 132.0), 40.0, &mut t);
+                });
+                ui.add_space(8.0);
+                ui.vertical_centered(|ui| {
+                    if ui.link(tr!("Manage Profiles")).clicked() {
+                        t.manage = true;
+                    }
+                });
+            });
+    }
+    let PickerTaps { chosen, add, manage, tiles } = t;
     p.profiles.tiles = tiles;
     if keys && ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
         open = false;

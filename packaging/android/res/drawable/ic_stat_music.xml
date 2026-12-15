@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- APK 1.2: the notification's small icon, a white music note (the app's own drawing). It used to
+     be Android's Play or Pause glyph showing the state, which the media controls put at their top
+     left beside the opposite button (the user's report of 2026-12-14). -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:fillType="nonZero"
+        android:pathData="M7.5,17 a3.5,3.5 0 1,1 7,0 a3.5,3.5 0 1,1 -7,0 Z M13,3 h2 v14 h-2 Z M15,3 L20,5.5 L20,9 L15,6.5 Z" />
+</vector>

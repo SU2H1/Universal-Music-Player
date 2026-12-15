@@ -22,7 +22,7 @@ use realhires::tr;
 use crate::look::{self, Palette};
 use crate::pages::{elided, pill_button};
 use crate::player::{plural, Player};
-use crate::phone::PhoneSheet;
+use crate::phone::PhonePage;
 
 pub const WINDOW_ID: &str = "player-burn";
 
@@ -333,7 +333,7 @@ impl BurnWin {
         let mut drive_changed = false;
         egui::Window::new(tr!("Burn Audio CD"))
             .id(egui::Id::new(WINDOW_ID))
-            .open(&mut open)
+            
             .collapsible(false)
             .resizable([true, true])
             .default_size(size)
@@ -343,7 +343,7 @@ impl BurnWin {
             .constrain_to(screen)
             .pivot(Align2::CENTER_CENTER)
             .default_pos(screen.center())
-            .phone_sheet(ctx)
+            .phone_page(ctx, &mut open, tr!("Burn Audio CD"))
             .show(ctx, |ui| {
                 ui.label(RichText::new(&self.heading).strong().color(pal.text));
                 ui.add_enabled_ui(!busy, |ui| {

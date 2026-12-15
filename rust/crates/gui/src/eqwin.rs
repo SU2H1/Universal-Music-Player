@@ -10,7 +10,7 @@ use realhires::{n_, tr};
 use crate::audio::OutputInfo;
 use crate::look::{self, Palette};
 use crate::player::{NameAction, Player};
-use crate::phone::PhoneSheet;
+use crate::phone::PhonePage;
 
 /// "44.1 kHz", "96 kHz".
 pub fn khz(rate: i64) -> String {
@@ -303,13 +303,13 @@ pub fn info_window(p: &mut Player, ctx: &egui::Context, pal: &Palette) {
     let mut rects: Vec<(crate::audioinfo::Control, egui::Rect)> = vec![];
     egui::Window::new(tr!("Playback info"))
         .id(egui::Id::unique("player-playback-info"))
-        .open(&mut open)
+        
         .collapsible(false)
         .resizable(true)
         .default_width(860.0)
         .pivot(Align2::CENTER_CENTER)
         .default_pos(ctx.content_rect().center())
-        .phone_sheet(ctx)
+        .phone_page(ctx, &mut open, tr!("Playback info"))
         .show(ctx, |ui| {
             crate::infowin::header(p, ui, pal, &t);
             if !stages.is_empty() {
@@ -627,7 +627,7 @@ fn eq_ui(p: &mut Player, ctx: &egui::Context, pal: &Palette, page: Option<&mut U
         }
         None => egui::Window::new(tr!("Equalizer"))
             .id(egui::Id::unique("player-equalizer"))
-            .open(&mut open)
+            
             .collapsible(false)
             .resizable(false)
             // as wide as its content (EQ_WIDTH, the rows wrap within it) and as tall: the title bar
@@ -637,7 +637,7 @@ fn eq_ui(p: &mut Player, ctx: &egui::Context, pal: &Palette, page: Option<&mut U
             .min_height(520.0)
             .pivot(Align2::CENTER_CENTER)
             .default_pos(ctx.content_rect().center())
-            .phone_sheet(ctx)
+            .phone_page(ctx, &mut open, tr!("Equalizer"))
             .show(ctx, |ui| body(ui))
             .and_then(|r| r.inner.map(|content| (r.response.rect, content))),
     };

@@ -24,7 +24,7 @@ use realhires::tr;
 use crate::look::{self, Palette};
 use crate::pages::{elided, pill_button};
 use crate::player::Player;
-use crate::phone::PhoneSheet;
+use crate::phone::PhonePage;
 
 pub const WINDOW_ID: &str = "player-replaygain-scan";
 const ROW_H: f32 = 24.0;
@@ -350,7 +350,7 @@ impl RgScan {
         let mut write = None;
         egui::Window::new(tr!("ReplayGain Scan"))
             .id(egui::Id::new(WINDOW_ID))
-            .open(&mut open)
+            
             .collapsible(false)
             .resizable([true, true])
             .default_size(size)
@@ -360,7 +360,7 @@ impl RgScan {
             .constrain_to(screen)
             .pivot(Align2::CENTER_CENTER)
             .default_pos(screen.center())
-            .phone_sheet(ctx)
+            .phone_page(ctx, &mut open, tr!("ReplayGain Scan"))
             .show(ctx, |ui| {
                 ui.label(RichText::new(tr_name(&self.heading)).font(look::title(18.0)).color(pal.text));
                 ui.add_space(6.0);

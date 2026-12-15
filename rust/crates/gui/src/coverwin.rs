@@ -21,7 +21,7 @@ use realhires::tagedit::{self, TagOutcome};
 use realhires::tr;
 
 use crate::look::Palette;
-use crate::phone::PhoneSheet;
+use crate::phone::PhonePage;
 
 /// The largest picture made for the window (egui scales it to fit).
 const SHOW_MAX: u32 = 2048;
@@ -431,14 +431,14 @@ impl CoverWin {
         let row = button_row_width(ctx);
         egui::Window::new(tr!("Cover"))
             .id(egui::Id::new("player-cover"))
-            .open(&mut open)
+            
             .collapsible(false)
             .resizable(true)
             .default_size(vec2(row.max(620.0), 760.0))
             .min_size(vec2(row.max(560.0), 560.0))
             .pivot(Align2::CENTER_CENTER)
             .default_pos(ctx.content_rect().center())
-            .phone_sheet(ctx)
+            .phone_page(ctx, &mut open, tr!("Cover"))
             .show(ctx, |ui| {
                 result = self.ui(ui, pal, esc, false);
             });
@@ -592,12 +592,15 @@ impl CoverWin {
             if ui.add_enabled(idle && me.source.is_some(), egui::Button::new(tr!("Save image as…"))).clicked() {
                 *save = true;
             }
-            // 2.6 (1e): re-save the picture as JPEG or PNG at a chosen size
-            let convert = ui.add_enabled(idle && me.source.is_some(), egui::Button::new(tr!("Convert…")));
-            me.convert_button = Some(convert.rect);
-            if convert.clicked() {
-                me.converting = true;
-                me.convert_scroll = true;
+            // 2.6 (1e): re-save the picture as JPEG or PNG at a chosen size (not on a phone, whose
+            // menus have no Convert: the user's rule of 2026-12-14)
+            if !crate::phone::is_phone(ui.ctx()) {
+                let convert = ui.add_enabled(idle && me.source.is_some(), egui::Button::new(tr!("Convert…")));
+                me.convert_button = Some(convert.rect);
+                if convert.clicked() {
+                    me.converting = true;
+                    me.convert_scroll = true;
+                }
             }
             if ui.add_enabled(idle, egui::Button::new(tr!("Remove cover"))).clicked() {
                 me.confirm_remove = true;

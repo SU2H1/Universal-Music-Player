@@ -169,8 +169,10 @@ impl Player {
     }
 
     /// The number of audiobooks, for the Library page.
-    pub fn audiobook_count(&self) -> usize {
-        self.lib.tracks.iter().filter(|t| self.is_audiobook(t)).count()
+    /// (from `music_tracks()`, worked out once per library and change of the audiobooks: the
+    /// phone's Library page counted them in every frame, 3 ms each for 5,000 songs, issue #96)
+    pub fn audiobook_count(&mut self) -> usize {
+        self.music_tracks().map_or(0, |m| self.lib.tracks.len().saturating_sub(m.len()))
     }
 
     /// Add to Audiobooks / Remove from Audiobooks for `paths` (one song or several): Remove

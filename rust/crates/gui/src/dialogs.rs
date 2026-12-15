@@ -20,7 +20,7 @@ use crate::style::{
     count, error_color, flat_button, heading_text, hex, ok_color, on_page, pal, panel_button, primary_button,
     progress, reveal_in_file_manager, secondary, verdict_label, verdict_style, verdict_text, warn_color, window_heading,
 };
-use crate::phone::PhoneSheet;
+use crate::phone::PhonePage;
 
 pub enum ConfirmAction {
     ForgetSaved,
@@ -175,11 +175,11 @@ impl SummaryWindow {
         let mut close: Option<Option<Vec<Verdict>>> = None;
         egui::Window::new(tr!("Scan summary"))
             .id(egui::Id::unique("scan-summary"))
-            .open(&mut open)
+            
             .collapsible(false)
             .resizable(false)
             .anchor(Align2::CENTER_CENTER, Vec2::ZERO)
-            .phone_sheet(ctx)
+            .phone_page(ctx, &mut open, tr!("Scan summary"))
             .show(ctx, |ui| {
                 let pal = pal(ui);
                 let n = self.total;
@@ -363,7 +363,7 @@ impl SettingsWindow {
         let screen = ctx.content_rect();
         egui::Window::new(tr!("Settings"))
             .id(egui::Id::unique("scanner-settings"))
-            .open(&mut open)
+            
             .collapsible(false)
             .default_width(780.0_f32.min(screen.width() - 32.0))
             .max_width(screen.width() - 32.0)
@@ -371,7 +371,7 @@ impl SettingsWindow {
             .resizable(true)
             .pivot(Align2::CENTER_CENTER)
             .default_pos(ctx.content_rect().center())
-            .phone_sheet(ctx)
+            .phone_page(ctx, &mut open, tr!("Settings"))
             .show(ctx, |ui| {
                 let pal = pal(ui);
                 ui.horizontal_top(|ui| {
@@ -484,6 +484,21 @@ pub fn setting_row(
     choices: &std::collections::HashMap<&'static str, Vec<String>>,
 ) -> Option<String> {
     let help = i18n::tr_text(&info.help);
+    if crate::phone::is_phone(ui.ctx()) {
+        // APK 1.2: on a phone a setting that is on or off is a row with a switch at its right
+        if let Some(SValue::Bool(was)) = draft.get(info.name) {
+            let mut on = was;
+            crate::style::switch_row(ui, i18n::tr(info.label), &mut on);
+            let mut error = None;
+            if on != was {
+                if let Err(e) = draft.set(info.name, SValue::Bool(on)) {
+                    error = Some(tr_text(&e));
+                }
+            }
+            ui.end_row();
+            return error;
+        }
+    }
     ui.label(i18n::tr(info.label)).on_hover_text(help.clone());
     // a choice as shown: translated, except the languages and the user's own names
     let shown = |c: &str| -> String {
@@ -1048,7 +1063,7 @@ impl FixWindow {
             self.format.clone(),
             self.bits.clone(),
         );
-        egui::Window::new(tr!("Fix to real resolution")).id(egui::Id::unique("fix-window")).open(&mut open).collapsible(false).default_width(900.0).resizable(true).pivot(Align2::CENTER_CENTER).default_pos(ctx.content_rect().center()).phone_sheet(ctx).show(ctx, |ui| {
+        egui::Window::new(tr!("Fix to real resolution")).id(egui::Id::unique("fix-window")).collapsible(false).default_width(900.0).resizable(true).pivot(Align2::CENTER_CENTER).default_pos(ctx.content_rect().center()).phone_page(ctx, &mut open, tr!("Fix to real resolution")).show(ctx, |ui| {
             let pal = pal(ui);
             ui.label(window_heading(&self.head, &pal));
             ui.add_space(2.0);
@@ -1164,7 +1179,8 @@ impl FixWindow {
                     if primary_button(ui, tr!("Fix files"), !self.plans.is_empty() && !self.started).clicked() {
                         self.ask_start(app);
                     }
-                    if flat_button(ui, tr!("Show in folder"), !self.done_paths.is_empty()).clicked() {
+                    // (a phone has no file manager to show it in, APK 1.2)
+                    if !crate::phone::is_phone(ui.ctx()) && flat_button(ui, tr!("Show in folder"), !self.done_paths.is_empty()).clicked() {
                         reveal_in_file_manager(&self.done_paths[0]);
                     }
                 });
@@ -1246,11 +1262,11 @@ impl FixDoneWindow {
         let mut close = false;
         egui::Window::new(tr!("Fixing finished"))
             .id(egui::Id::unique("fixing-finished"))
-            .open(&mut open)
+            
             .collapsible(false)
             .resizable(false)
             .anchor(Align2::CENTER_CENTER, Vec2::new(0.0, -60.0))
-            .phone_sheet(ctx)
+            .phone_page(ctx, &mut open, tr!("Fixing finished"))
             .show(ctx, |ui| {
                 let pal = pal(ui);
                 crate::phone::max_width(ui, 460.0);
@@ -1278,7 +1294,7 @@ impl FixDoneWindow {
                     if primary_button(ui, tr!("Close"), true).clicked() {
                         close = true;
                     }
-                    if flat_button(ui, tr!("Show in folder"), !self.outputs.is_empty()).clicked() {
+                    if !crate::phone::is_phone(ui.ctx()) && flat_button(ui, tr!("Show in folder"), !self.outputs.is_empty()).clicked() {
                         reveal_in_file_manager(&self.outputs[0]);
                     }
                 });

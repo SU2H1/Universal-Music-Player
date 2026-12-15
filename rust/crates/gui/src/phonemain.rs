@@ -18,7 +18,7 @@
 
 use std::collections::{HashMap, HashSet};
 
-use egui::{pos2, vec2, Align2, Color32, CornerRadius, Rect, RichText, Sense, Stroke, Ui};
+use egui::{pos2, vec2, Color32, CornerRadius, Rect, RichText, Sense, Stroke, Ui};
 use realhires::{i18n, tr};
 
 use crate::icons::{self, Icon};
@@ -274,7 +274,7 @@ impl Player {
     }
 
     /// Search in the Mainstream layout: its title, the search box and, before anything is typed,
-    /// a button for the songs and one for the audiobooks; then the results.
+    /// a card for every page, Songs and Audiobooks first (APK 1.2); then the results.
     pub(crate) fn main_search(&mut self, ui: &mut Ui, pal: &Palette) {
         self.phone.main.hits.clear();
         self.main_head(ui, pal, |_, ui| {
@@ -286,46 +286,9 @@ impl Player {
             self.search_page(ui, pal);
             return;
         }
-        let width = ui.available_width();
-        let w = (width - GAP) / 2.0;
-        let (row, _) = ui.allocate_exact_size(vec2(width, 92.0), Sense::hover());
-        let books = self.audiobook_songs();
-        let songs = {
-            let book: HashSet<&str> = books.iter().map(String::as_str).collect();
-            self.lib.tracks.iter().find(|t| !book.contains(t.path.as_str())).map(|t| vec![t.path.clone()]).unwrap_or_default()
-        };
-        let books: Vec<String> = books.into_iter().take(1).collect();
-        let tiles = [
-            ("songs", tr!("Songs"), pal.accent, Page::AllSongs, songs),
-            ("audiobooks", tr!("Audiobooks"), Color32::from_rgb(0x3a, 0x4f, 0xb0), Page::Audiobooks, books),
-        ];
-        let mut go = None;
-        for (i, (key, label, colour, page, paths)) in tiles.into_iter().enumerate() {
-            let r = Rect::from_min_size(pos2(row.left() + i as f32 * (w + GAP), row.top()), vec2(w, row.height()));
-            let resp = ui.interact(r, ui.scope_id().with(("main-tile", key)), Sense::click());
-            let painter = ui.painter_at(r);
-            painter.rect_filled(r, CornerRadius::same(10), colour);
-            // a tilted jacket at the bottom right, as a hint of what is inside
-            if let Some(first) = paths.first() {
-                if let Some(a) = self.lib.album_of(first).map(|a| a.key.clone()).and_then(|k| self.lib.album_index.get(&k).copied()) {
-                    let tex = self.covers.get(&self.lib.albums[a].key, &self.lib.album_paths[a]);
-                    let side = r.height() * 0.62;
-                    let jr = Rect::from_min_size(pos2(r.right() - side + 6.0, r.bottom() - side + 8.0), vec2(side, side));
-                    crate::player::cover(&painter, jr, tex.as_ref(), label, 6);
-                }
-            }
-            painter.text(r.left_top() + vec2(12.0, 12.0), Align2::LEFT_TOP, label, look::title(18.0), Color32::WHITE);
-            if resp.is_pointer_button_down_on() {
-                painter.rect_filled(r, CornerRadius::same(10), Color32::from_black_alpha(50));
-            }
-            self.phone.main.hits.push((format!("tile:{key}"), r));
-            if resp.clicked() {
-                go = Some(page);
-            }
-        }
-        if let Some(page) = go {
-            self.go(page);
-        }
+        // APK 1.2: a card for every page (Songs and Audiobooks first), or the recent searches
+        // while the box has the keyboard (`phonebrowse.rs`, `phonerecent.rs`)
+        egui::ScrollArea::vertical().id_salt("main-search-idle").auto_shrink([false, false]).show(ui, |ui| self.phone_search_idle(ui, pal));
     }
 
     /// My Library in the Mainstream layout: its title, a search box and chips for the playlists,
@@ -341,8 +304,9 @@ impl Player {
             .hint_text(tr!("Search in My Library"))
             .desired_width(f32::INFINITY)
             .font(look::text(16.0))
-            .margin(egui::Margin::symmetric(10, 9));
+            .margin(egui::Margin { left: 10, right: crate::phone::CLEAR_ROOM, top: 9, bottom: 9 });
         let r = ui.add(search);
+        crate::phone::clear_button(ui, &r, &mut self.phone.main.lib_query);
         self.phone.main.hits.push(("library_search".into(), r.rect));
         ui.add_space(10.0);
         let chip = self.phone.main.lib_chip;
