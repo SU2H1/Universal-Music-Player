@@ -6,7 +6,8 @@
 //! The cover is large in the middle over the page's background (`background()`), and:
 //!
 //! * top left: "Playing from" and the album or playlist playing, a link to its page
-//!   (`Player::queue_page`, worked out when the queue is made: `queue_source()`);
+//!   (`Player::queue_page`, worked out when the queue is made: `queue_source()`; on a phone
+//!   since Android 1.3.0 in the middle of the foot, between Play On and Up Next);
 //! * bottom left: the song's title (a link to its album) and its artists (each a link);
 //! * bottom centre: Shuffle, Previous, Play/Pause, Next, Repeat and the position bar;
 //! * bottom right: Up Next (the queue at the right), the lyrics (a microphone: the jacket
@@ -181,6 +182,27 @@ impl Player {
     /// 2026-12-14: "why is the album name on top").
     pub(crate) fn playing_from_album(&self) -> bool {
         matches!(self.queue_page, Some(Page::Album(_)))
+    }
+
+    /// Android 1.3.0: "Playing from" and the queue's name in the middle of the phone player's
+    /// foot (`foot`, between Play On and Up Next), the name moving from right to left when it is
+    /// too long (`marquee.rs`); the page to open when it was tapped.
+    fn phone_playing_from(&mut self, ui: &mut Ui, pal: &Palette, foot: Rect, hits: &mut FsHits) -> Option<Page> {
+        let name = crate::player::shown_queue_name(&self.queue_name);
+        // (clear of the two buttons at the foot's ends, 40 points each)
+        let room = (foot.width() - 2.0 * 52.0).max(60.0);
+        let caption = ui.painter().text(pos2(foot.center().x, foot.center().y - 2.0), Align2::CENTER_BOTTOM, tr!("Playing from"), look::text(11.5), pal.secondary);
+        let font = look::title(14.5);
+        let g = ui.ctx().fonts_mut(|f| f.layout_no_wrap(name.clone(), font.clone(), pal.text));
+        let left = foot.center().x - g.size().x.min(room) / 2.0;
+        let mid = foot.center().y + 1.0 + g.size().y / 2.0;
+        let short = || vec![(crate::pages::elided(ui, &name, font.clone(), pal.text, room), None)];
+        let (line, _, _) = crate::marquee::line(ui, vec![(g, None)], short, pos2(left, mid), room, pal.text, ui.scope_id().with("fs-source-line"));
+        let r = line.union(caption);
+        hits.source = Some(r);
+        let page = self.queue_page.clone()?;
+        let resp = ui.interact(r.expand2(vec2(8.0, 4.0)), ui.scope_id().with("fs-source"), Sense::click());
+        resp.clicked().then_some(page)
     }
 
     /// The full-screen player's background: the page's background, or in the Ethical layout
@@ -583,6 +605,11 @@ impl Player {
         let foot = Rect::from_min_max(pos2(col.left() + m, col.bottom() - 58.0), pos2(col.right() - m, col.bottom() - 12.0));
         let transport = Rect::from_center_size(pos2(col.center().x, foot.top() - 40.0), vec2(col.width() - 2.0 * m, 64.0));
         let bar = Rect::from_center_size(pos2(col.center().x, transport.top() - 20.0), vec2(col.width() - 2.0 * m - 84.0, 4.0));
+        // Android 1.3.0 (the user's ask of 2026-12-15, "Implement this to default"): by default one
+        // row of Previous, the song's waveform with Play and the times, and Next takes the place of
+        // the position bar and the row under it (`phonewave.rs`); Layout's Thin bar keeps them
+        let thin = self.state.layout.thin_seek_bar();
+        let wave_row = Rect::from_center_size(pos2(col.center().x, foot.top() - 56.0), vec2(col.width() - 2.0 * (m - 6.0), 72.0));
         let row = Rect::from_min_max(pos2(col.left() + m - 8.0, bar.top() - 62.0), pos2(col.right() - m + 8.0, bar.top() - 18.0));
         let song_top = row.top() - 72.0;
         // the user's ask of 2026-12-14 ("I want the jacket to be seamless ... not a square
@@ -617,11 +644,14 @@ impl Player {
         // the user's report on 1.0 of 2026-12-14 ("when you flip it the back shrinks and the
         // original image (front) is still displayed"): turned over, the back's picture fills the
         // cover's place instead of the front, and while it turns the jacket paints the turn there
+        // (Android 1.3.0, the user's report of 2026-12-15, "Weird artifact during rotation of
+        // jacket": the back's picture stays while its songs fade in after the turn; it was left
+        // out then, so the screen showed only the colour for a moment)
         let turned = seamless && album_now.is_some() && (self.np_songs || self.jacket.turning());
         let back_tex = album_now.as_ref().and_then(|a| self.jacket.back_texture(&a.key));
         let face = match (seamless, turned) {
             (true, false) => cover_tex.clone(),
-            (true, true) if self.np_songs && !self.jacket.turning() => back_tex,
+            (true, true) if self.np_songs && !self.jacket.in_turn() => back_tex,
             _ => None,
         };
         // ---- APK 1.2 (the user's ask of 2026-12-14, "Are you going to add swiping song
@@ -669,10 +699,23 @@ impl Player {
             Some(-1) => self.previous_song_now(),
             _ => {}
         }
+        // Android 1.3.0 (the user's ask of 2026-12-15, "where I tilt my phone, the jacket also
+        // looks like moving"): the cover's front follows the phone's tilt (`phonetilt.rs`; the
+        // sensor listens only while the player shows with the setting on)
+        let tilt = if crate::phonetilt::on(self) {
+            self.phone.tilt.want();
+            let s = self.phone.tilt.shift(ui.ctx());
+            (!self.np_songs && !self.jacket.turning()).then_some(s)
+        } else {
+            None
+        };
         if across {
             let dx = if face.is_some() && !self.np_songs { shown_dx } else { 0.0 };
-            hits.seamless = crate::phoneplayer::backdrop_sliding(ui, tint_top, tint_bottom, face.as_ref(), song_top - 8.0, dx, beside.as_ref());
+            // (while the jacket turns, it paints the turn across the cover's place)
+            let picture = face.is_some() || (turned && self.jacket.in_turn());
+            hits.seamless = crate::phoneplayer::backdrop_sliding(ui, tint_top, tint_bottom, face.as_ref(), song_top - 8.0, dx, beside.as_ref(), picture, tilt.filter(|_| face.is_some()));
         }
+        self.phone.tilt.shown = tilt.unwrap_or_default();
         self.jacket.slide = (!seamless && shown_dx != 0.0).then(|| (shown_dx, beside.clone(), side_stage.unwrap_or(ui.ctx().viewport_rect())));
         // (its colour and cover, for its slide down when it is left: `phoneanim.rs`)
         self.phone.anim.ghost = Some(match across {
@@ -696,31 +739,27 @@ impl Player {
             self.leave_full_screen();
             return;
         }
-        if now.is_some() && !self.queue_name.is_empty() && !self.playing_from_album() {
-            let name = crate::player::shown_queue_name(&self.queue_name);
-            let width = col.width() - 2.0 * (m + 44.0);
-            let at = pos2(col.center().x, col.top() + 14.0);
-            ui.painter().text(at, Align2::CENTER_TOP, tr!("Playing from"), look::text(12.0), pal.secondary);
-            let g = crate::pages::elided(ui, &name, look::title(15.0), pal.text, width);
-            let pos = pos2(col.center().x - g.size().x / 2.0, at.y + 17.0);
-            let r = Rect::from_min_size(pos, g.size());
-            ui.painter().galley(pos, g, pal.text);
-            hits.source = Some(r);
-            if let Some(page) = self.queue_page.clone() {
-                if ui.interact(r.expand(6.0), ui.scope_id().with("fs-source"), Sense::click()).clicked() {
-                    self.full_screen_go(page);
-                    return;
-                }
-            }
-        }
-        // ---- the foot (drawn first, below)
+        // ---- the foot (drawn first, below): Play On, where the songs play from, Up Next
         if self.phone_fs_foot(ui, pal, foot, up_next_on && !lyrics_shown, &mut hits.buttons) {
             up_next_on = !(up_next_on && !lyrics_shown);
             lyrics_on = false;
         }
+        // Android 1.3.0 (the user's ask of 2026-12-15, "move playing from to the bottom dead space
+        // and then make the letters move like name of artist track name"): "Playing from" and its
+        // name between Play On and Up Next, the name moving when too long; a tap opens its page
+        if now.is_some() && !self.queue_name.is_empty() && !self.playing_from_album() {
+            if let Some(page) = self.phone_playing_from(ui, pal, foot, &mut hits) {
+                self.full_screen_go(page);
+                return;
+            }
+        }
         let title = track.as_ref().map(|t| t.display_title()).unwrap_or_default();
         let song = now.as_ref().map(|(p, _)| (p.as_str(), title.as_str()));
         self.phone_fs_row(ui, pal, row, song, track.as_ref(), &mut hits.buttons);
+        if !thin {
+            let playing = now.as_ref().zip(track.as_ref()).map(|((p, active), t)| (p.as_str(), t.duration, *active));
+            self.phone_wave_row(ui, pal, wave_row, playing, &mut hits);
+        } else {
         hits.transport = Some(transport);
         // Play / Pause in the middle of the screen, Previous to its left and Next to its right
         // (the user's report of 2026-12-11: the row sat left of the middle; Shuffle and Repeat
@@ -745,6 +784,7 @@ impl Player {
             let p = ui.painter().clone();
             self.position_bar(ui, &p, pal, bar, ui.scope_id().with("fs-seek"), t.duration, *active, 12.0);
             hits.seek = Some(bar);
+        }
         }
         if let (Some((path, _)), Some(t)) = (&now, &track) {
             // the song (its album), its artists (each their page), Dislike, Like and ⋯
@@ -836,7 +876,9 @@ impl Player {
                 let back = self.np_songs && album.is_some();
                 // (the cover itself is painted across the screen above when `seamless`)
                 self.jacket.seamless = seamless;
-                let action = self.np_jacket(ui, pal, r, stage, tex.as_ref(), path, album.as_ref(), &t.display_album());
+                // (the square jacket leans with the phone's tilt a little, Android 1.3.0)
+                let lean = if seamless { egui::Vec2::ZERO } else { tilt.unwrap_or_default() * 0.6 };
+                let action = self.np_jacket(ui, pal, r.translate(lean), stage, tex.as_ref(), path, album.as_ref(), &t.display_album());
                 self.jacket.seamless = false;
                 match action {
                     crate::jacket::Action::OpenAlbum => {

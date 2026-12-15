@@ -64,15 +64,16 @@ public class UmpActivity extends NativeActivity {
 
     /**
      * Called by the app from its own thread: what plays now ({@link Media#update}; state
-     * {@link Media#STOPPED}, PAUSED or PLAYING; cover: a picture file, or null).
+     * {@link Media#STOPPED}, PAUSED or PLAYING; cover: a picture file, or null; opinion, Android
+     * 1.3.0 for the home-screen widget: 1 liked, -1 disliked, 0 neither).
      */
     public void mediaState(final String title, final String artist, final String album, final long lengthMs,
-            final String cover, final int state, final long positionMs) {
+            final String cover, final int state, final long positionMs, final int opinion) {
         final Context app = getApplicationContext();
         runOnUiThread(new Runnable() {
             @Override
             public void run() {
-                Media.update(app, title, artist, album, lengthMs, cover, state, positionMs);
+                Media.update(app, title, artist, album, lengthMs, cover, state, positionMs, opinion);
             }
         });
     }
@@ -88,9 +89,13 @@ public class UmpActivity extends NativeActivity {
         });
     }
 
-    /** Called by the app once: the notification's texts in the app's language. */
+    /**
+     * Called by the app once its player takes the buttons: the notification's (and Android 1.3.0,
+     * the home-screen widget's) texts in the app's language.
+     */
     public void mediaTexts(final String channel, final String play, final String pause, final String next,
-            final String previous) {
+            final String previous, final String like, final String dislike) {
+        final Context app = getApplicationContext();
         runOnUiThread(new Runnable() {
             @Override
             public void run() {
@@ -99,6 +104,10 @@ public class UmpActivity extends NativeActivity {
                 Media.pauseText = pause;
                 Media.nextText = next;
                 Media.previousText = previous;
+                Media.likeText = like;
+                Media.dislikeText = dislike;
+                Media.listening = true;
+                Widget.refresh(app);
             }
         });
     }
@@ -247,6 +256,97 @@ public class UmpActivity extends NativeActivity {
     }
 
     /**
+     * Android 1.3.0: whether the network in use costs nothing by the byte (Wi-Fi, Ethernet), for
+     * Settings, Library, Download from the internet, On Wi-Fi only. No network counts as not.
+     */
+    public boolean onUnmeteredNetwork() {
+        try {
+            android.net.ConnectivityManager cm = (android.net.ConnectivityManager) getSystemService(Context.CONNECTIVITY_SERVICE);
+            if (cm == null) {
+                return false;
+            }
+            android.net.Network network = cm.getActiveNetwork();
+            if (network == null) {
+                return false;
+            }
+            android.net.NetworkCapabilities caps = cm.getNetworkCapabilities(network);
+            return caps != null && caps.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_NOT_METERED);
+        } catch (RuntimeException e) {
+            return false;
+        }
+    }
+
+    /**
+     * Android 1.3.0 (the user's report of 2026-12-15, "Volume is always 100% while actual volume
+     * is 50%"): the phone's media volume in percent, for Playback info's Volume, or -1.
+     */
+    public int mediaVolume() {
+        try {
+            android.media.AudioManager am = (android.media.AudioManager) getSystemService(Context.AUDIO_SERVICE);
+            if (am == null) {
+                return -1;
+            }
+            int max = am.getStreamMaxVolume(android.media.AudioManager.STREAM_MUSIC);
+            int now = am.getStreamVolume(android.media.AudioManager.STREAM_MUSIC);
+            return max > 0 ? Math.round(100f * now / max) : -1;
+        } catch (RuntimeException e) {
+            return -1;
+        }
+    }
+
+    /**
+     * Called by the app from its own thread (Android 1.3.0): the motion sensor for the full-screen
+     * player's tilting cover starts or stops ({@link Tilt}).
+     */
+    public void tiltListen(final boolean on) {
+        runOnUiThread(new Runnable() {
+            @Override
+            public void run() {
+                Tilt.listen(UmpActivity.this, on);
+            }
+        });
+    }
+
+    /** Called by the app from its own thread each frame it wants it: the sensor's last reading ({@link Tilt#now}). */
+    public long tiltNow() {
+        return Tilt.now();
+    }
+
+    @Override
+    protected void onPause() {
+        Tilt.pause(); // (no motion sensor while the app is in the background)
+        super.onPause();
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        Tilt.resume();
+    }
+
+    /**
+     * Called by the app from its own thread (Android 1.3.0, a tap on Playback info's Volume): the
+     * phone's own volume panel for the music, as its volume buttons show it.
+     */
+    public void showVolumePanel() {
+        final Context app = getApplicationContext();
+        runOnUiThread(new Runnable() {
+            @Override
+            public void run() {
+                try {
+                    android.media.AudioManager am = (android.media.AudioManager) app.getSystemService(Context.AUDIO_SERVICE);
+                    if (am != null) {
+                        am.adjustStreamVolume(android.media.AudioManager.STREAM_MUSIC, android.media.AudioManager.ADJUST_SAME,
+                                android.media.AudioManager.FLAG_SHOW_UI);
+                    }
+                } catch (RuntimeException e) {
+                    android.util.Log.w("UniversalMusicPlayer", "The volume panel could not be shown: " + e);
+                }
+            }
+        });
+    }
+
+    /**
      * APK 1.2 (issue #96): Show Log's Save to Downloads. The log's day files (named as
      * `shareLogs()` takes them, oldest first) are written one after the other, each under a line
      * with its name, into one text file in the phone's Download folder: through MediaStore on
@@ -331,16 +431,42 @@ public class UmpActivity extends NativeActivity {
         runOnUiThread(new Runnable() {
             @Override
             public void run() {
-                InputMethodManager imm = (InputMethodManager) getSystemService(Context.INPUT_METHOD_SERVICE);
+                final InputMethodManager imm = (InputMethodManager) getSystemService(Context.INPUT_METHOD_SERVICE);
                 if (imm == null || typing == null) {
                     return;
                 }
                 typing.wanted = show;
                 if (show) {
                     typing.composing = "";
+                    // Android 1.3.0 (the user's report of 2026-12-15, "Keyboard not showing up
+                    // when editing tags"): the view kept the focus while no text box was in use,
+                    // so Android connected no typing to it (it was no text box then); it gives up
+                    // the focus and takes it again, now as a text box, so Android connects the
+                    // keyboard to it before it is asked to show
+                    if (typing.hasFocus() && !imm.isActive(typing)) {
+                        typing.clearFocus();
+                    }
                     typing.requestFocus();
                     imm.restartInput(typing);
-                    imm.showSoftInput(typing, 0);
+                    if (!imm.showSoftInput(typing, 0)) {
+                        // (not connected yet: once more when Android has caught up)
+                        typing.postDelayed(new Runnable() {
+                            @Override
+                            public void run() {
+                                if (typing.wanted) {
+                                    typing.requestFocus();
+                                    imm.restartInput(typing);
+                                    imm.showSoftInput(typing, 0);
+                                }
+                            }
+                        }, 120);
+                    }
+                    if (Build.VERSION.SDK_INT >= 30) {
+                        android.view.WindowInsetsController insets = getWindow().getInsetsController();
+                        if (insets != null) {
+                            insets.show(android.view.WindowInsets.Type.ime());
+                        }
+                    }
                 } else {
                     typing.composing = "";
                     imm.hideSoftInputFromWindow(typing.getWindowToken(), 0);

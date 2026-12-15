@@ -622,9 +622,10 @@ impl Player {
         egui::Area::new(egui::Id::new("main-create")).order(egui::Order::Foreground).fixed_pos(screen.min).show(ctx, |ui| {
             ui.set_min_size(screen.size());
             // the shade over the page, not over the tabs (Create's tab closes it again)
-            let shade_rect = Rect::from_min_max(screen.min, pos2(screen.right(), screen.bottom() - crate::phone::NAV_BAR));
+            // (from the screen's top, the status bar's place included)
+            let shade_rect = Rect::from_min_max(ctx.viewport_rect().min, pos2(ctx.viewport_rect().right(), screen.bottom() - crate::phone::NAV_BAR));
             let shade = ui.interact(shade_rect, ui.scope_id().with("shade"), Sense::click());
-            ui.painter().rect_filled(shade_rect, CornerRadius::ZERO, Color32::from_black_alpha(150));
+            crate::phone::painter_in(ui, shade_rect).rect_filled(shade_rect, CornerRadius::ZERO, Color32::from_black_alpha(150));
             ui.painter().rect_filled(card, CornerRadius::same(18), pal.sidebar);
             // (the card takes the taps between its rows, not the shade under it)
             ui.interact(card, ui.scope_id().with("card"), Sense::click());

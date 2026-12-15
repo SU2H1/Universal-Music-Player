@@ -284,6 +284,11 @@ fn fake_services() -> Fake {
 /// A player whose library holds `songs` (title, artist, album, year), each a short tone; a
 /// red cover.png beside the songs of `covered`.
 fn player(ctx: &egui::Context, tmp: &std::path::Path, songs: &[(&str, &str, &str, &str)], covered: &str) -> Player {
+    player_with(ctx, tmp, songs, covered, |_| {})
+}
+
+/// `player()` with settings of the test's own (`set`).
+fn player_with(ctx: &egui::Context, tmp: &std::path::Path, songs: &[(&str, &str, &str, &str)], covered: &str, set: impl FnOnce(&mut Settings)) -> Player {
     let music = tmp.join("Music");
     for (i, (title, artist, album, year)) in songs.iter().enumerate() {
         let dir = music.join(album);
@@ -311,6 +316,7 @@ fn player(ctx: &egui::Context, tmp: &std::path::Path, songs: &[(&str, &str, &str
     cfg.library_folders = vec![music.to_string_lossy().into_owned()];
     cfg.analyse_moods = false;
     cfg.theme = "Light".into();
+    set(&mut cfg);
     realhires::settings::save(&cfg, None).unwrap();
     restart(ctx, songs.len(), cfg)
 }
@@ -653,5 +659,147 @@ fn looked_up_in_the_background_233() {
     settle(&ctx, &mut p, 3);
     assert_eq!(p.webinfo_pages(), [key("Early Days"), key("Night Drive")], "the page shown again next");
     drop(p);
+    let _ = std::fs::remove_dir_all(&tmp);
+}
+
+/// A frame on a phone's screen (412 × 915 points): what it writes, and its pictures (each its
+/// texture and where).
+fn phone_frame(ctx: &egui::Context, p: &mut Player, events: Vec<Event>) -> (Texts, Vec<(egui::TextureId, Rect)>) {
+    fn walk(shape: &egui::Shape, texts: &mut Texts, pictures: &mut Vec<(egui::TextureId, Rect)>) {
+        match shape {
+            egui::Shape::Text(t) => texts.push((t.galley.text().to_string(), Rect::from_min_size(t.pos, t.galley.size()))),
+            egui::Shape::Rect(r) if r.fill_texture_id() != egui::TextureId::default() => pictures.push((r.fill_texture_id(), r.rect)),
+            egui::Shape::Vec(v) => v.iter().for_each(|s| walk(s, texts, pictures)),
+            _ => {}
+        }
+    }
+    let raw = egui::RawInput { screen_rect: Some(Rect::from_min_size(pos2(0.0, 0.0), vec2(412.0, 915.0))), events, ..Default::default() };
+    let out = ctx.run_ui(raw, |ui| p.ui(ui));
+    let (mut texts, mut pictures) = (vec![], vec![]);
+    out.shapes.iter().for_each(|s| walk(&s.shape, &mut texts, &mut pictures));
+    out.drop_without_applying_deltas();
+    (texts, pictures)
+}
+
+/// A tap on a phone's screen: down, and up a frame later.
+fn phone_tap(ctx: &egui::Context, p: &mut Player, at: egui::Pos2) {
+    phone_frame(ctx, p, vec![Event::PointerMoved(at)]);
+    phone_frame(ctx, p, vec![press(at, true)]);
+    phone_frame(ctx, p, vec![press(at, false), Event::PointerGone]);
+    for _ in 0..2 {
+        phone_frame(ctx, p, vec![]);
+    }
+}
+
+/// The network the tests' phone is on is mobile data while this lives (`netpolicy::TEST_METERED`).
+struct Metered;
+
+impl Metered {
+    fn on(on: bool) {
+        crate::netpolicy::TEST_METERED.store(on, Ordering::Relaxed);
+    }
+}
+
+impl Drop for Metered {
+    fn drop(&mut self) {
+        Metered::on(false);
+    }
+}
+
+/// Android 1.3.0 (the user's asks of 2026-12-15: "Add concise artist description on artist page"
+/// with another app's page as the idea, "Also get artist picture", and "Add option to download
+/// metadata/properties when on WiFi only, etc" with the three ways): a phone's artist page shows
+/// the artist's photo from the internet at its top and two lines of the description under Shuffle,
+/// Play and +, with MORE; a tap shows it all with its Wikipedia link. Settings → Library → Download
+/// from the internet: On Wi-Fi only looks nothing up on mobile data (what is known is still shown),
+/// and goes on on Wi-Fi; Never looks nothing up, the background run included.
+#[test]
+fn the_phone_artist_page_and_wifi_only_13() {
+    let _env = crate::TEST_ENV.lock().unwrap_or_else(|e| e.into_inner());
+    i18n::set_thread_language("English");
+    let tmp = std::env::temp_dir().join(format!("rhr-webinfo13-{}", std::process::id()));
+    isolate(&tmp);
+    let fake = fake_services();
+    let _server = Server;
+    let _metered = Metered;
+    std::env::set_var(realhires::webinfo::SERVER_ENV, &fake.url);
+    let ctx = egui::Context::default();
+    let songs = [
+        ("Headlights", "The Example Band", "Night Drive", "2024"),
+        ("First Light", "The Example Band", "Early Days", "2019"),
+        ("Reel", "Lone Fiddler", "Quiet Hours", "2010"),
+    ];
+    // ---- Never: nothing is looked up, by the library's background run or by the artist's page,
+    // on Wi-Fi too
+    let mut p = player_with(&ctx, &tmp, &songs, "Night Drive", |cfg| cfg.internet_downloads = realhires::settings::DOWNLOAD_CHOICES[2].into());
+    let wait = |ctx: &egui::Context, p: &mut Player, frames: usize| {
+        for _ in 0..frames {
+            phone_frame(ctx, p, vec![]);
+            std::thread::sleep(Duration::from_millis(10));
+        }
+    };
+    let asked = |fake: &Fake| fake.seen.lock().unwrap().len();
+    wait(&ctx, &mut p, 3);
+    p.go(Page::Group("artists", "The Example Band".into()));
+    wait(&ctx, &mut p, 40);
+    assert!(p.phone.hit("hero_play").is_some(), "the artist's page: {:?}", p.page);
+    assert_eq!(asked(&fake), 0, "Never looks nothing up: {:?}", fake.seen.lock().unwrap());
+    assert!(p.phone.hit("artist_about").is_none(), "no description known yet");
+    assert!(p.webinfo_progress().is_none(), "no row for a run that waits");
+    // ---- On Wi-Fi only, on mobile data: still nothing
+    Metered::on(true);
+    p.scanner.cfg.internet_downloads = realhires::settings::DOWNLOAD_CHOICES[1].into();
+    wait(&ctx, &mut p, 40);
+    assert_eq!(asked(&fake), 0, "nothing is looked up on mobile data: {:?}", fake.seen.lock().unwrap());
+    assert!(p.webinfo_progress().is_none());
+    // ... and on Wi-Fi it is
+    Metered::on(false);
+    let t0 = Instant::now();
+    while !p.webinfo.artists.values().any(Option::is_some) {
+        assert!(t0.elapsed() < Duration::from_secs(20), "timed out waiting for the artist on Wi-Fi: {:?}", fake.seen.lock().unwrap());
+        phone_frame(&ctx, &mut p, vec![]);
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    wait(&ctx, &mut p, 3);
+    let (texts, pictures) = phone_frame(&ctx, &mut p, vec![]);
+    // the photo across the top of the page
+    let photo = p.webinfo.artists.values().find_map(|a| a.as_ref().and_then(|a| a.tex.as_ref().map(|t| t.id()))).expect("the photo");
+    assert!(pictures.iter().any(|(id, r)| *id == photo && r.width() >= 411.0 && r.top() <= 0.5), "the photo is not at the page's top: {pictures:?}");
+    // two lines of the description under Shuffle, Play and +, with MORE
+    let about = p.phone.hit("artist_about").expect("the description");
+    let play = p.phone.hit("hero_play").expect("Play");
+    assert!(about.top() > play.bottom(), "the description under Play: {about:?} {play:?}");
+    assert!(has(&texts, "The Example Band is an English band"), "{texts:?}");
+    assert!(about.height() > 25.0 && about.height() < 50.0, "two lines: {about:?}");
+    let more = p.phone.hit("artist_more").expect("MORE");
+    assert!(has(&texts, "MORE") && more.right() <= 412.0 && (more.bottom() - about.bottom()).abs() < 6.0, "MORE at the end of the second line: {more:?} {about:?}");
+    assert!(p.phone.hit("artist_wikipedia").is_none());
+    phone_tap(&ctx, &mut p, more.center());
+    let (texts, _) = phone_frame(&ctx, &mut p, vec![]);
+    let all = p.phone.hit("artist_about").unwrap();
+    assert!(all.height() > about.height() + 15.0 && !has(&texts, "MORE"), "a tap shows it all: {all:?}");
+    let link = p.phone.hit("artist_wikipedia").expect("the article's link");
+    phone_tap(&ctx, &mut p, link.center());
+    assert!(crate::web::fake::opened().iter().any(|u| u.contains("wikipedia.org/wiki/The_Example_Band")), "{:?}", crate::web::fake::opened());
+    let at = p.phone.hit("artist_about").unwrap().center();
+    phone_tap(&ctx, &mut p, at);
+    assert!(p.phone.hit("artist_about").unwrap().height() < all.height(), "another tap folds it");
+
+    // ---- On Wi-Fi only, on mobile data, what is known is still shown
+    Metered::on(true);
+    p.go(Page::Home);
+    wait(&ctx, &mut p, 3);
+    p.go(Page::Group("artists", "The Example Band".into()));
+    wait(&ctx, &mut p, 3);
+    assert!(p.phone.hit("artist_about").is_some(), "the description known is shown on mobile data too");
+
+    // ---- On Wi-Fi and mobile data: mobile data holds nothing back
+    let mut cfg = p.scanner.cfg.clone();
+    cfg.internet_downloads = realhires::settings::DOWNLOAD_CHOICES[0].into();
+    assert!(crate::netpolicy::allowed(&cfg));
+    cfg.internet_downloads = realhires::settings::DOWNLOAD_CHOICES[1].into();
+    assert!(!crate::netpolicy::allowed(&cfg));
+    Metered::on(false);
+    assert!(crate::netpolicy::allowed(&cfg));
     let _ = std::fs::remove_dir_all(&tmp);
 }

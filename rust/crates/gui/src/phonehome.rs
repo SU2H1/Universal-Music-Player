@@ -4,8 +4,9 @@
 //! switch accounts").
 //!
 //! Home is the first of a phone's tabs unless the user chose others (`layout::PHONE_TABS`,
-//! Settings → Appearance).  It shows the albums played last as a 3 × 3 grid of jackets (a tap
-//! opens the album), the mixes made for you, then Your Stats of the year; ☰ beside its title
+//! Settings → Appearance).  It shows the songs played last as a 3 × 3 grid of jackets (a tap
+//! plays them from that song; Android 1.3.0, the user's report of 2026-12-15: "Recently played
+//! are all albums instead of songs"), the mixes made for you, then Your Stats of the year; ☰ beside its title
 //! opens the side drawer with the Library page's entries and what only the sidebar has
 //! (`phone_more_rows()`), so that no page is out of reach when Library and More are not tabs.  The profile picture stands at the top right of every
 //! tab's page: a tap opens Settings, whose list starts with the profile in use and Switch
@@ -120,7 +121,7 @@ impl Player {
         ui.add_space(12.0);
     }
 
-    /// A phone's Home: ☰ (the side drawer with the library's pages) beside its title, the albums
+    /// A phone's Home: ☰ (the side drawer with the library's pages) beside its title, the songs
     /// played last as 3 × 3 jackets, the mixes made for you, then Your Stats of the year (the
     /// user's word of 2026-12-13: "No banner on top for your stats, scroll down for stats under
     /// the playlist").
@@ -258,8 +259,10 @@ impl Player {
             .fixed_pos(screen.min)
             .show(ctx, |ui| {
                 ui.set_min_size(screen.size());
-                let shade = ui.interact(screen, ui.id().with("shade"), Sense::click());
-                ui.painter().rect_filled(screen, CornerRadius::ZERO, Color32::from_black_alpha(140));
+                // (the shade over the whole screen, the status bar's place included)
+                let whole = ctx.viewport_rect();
+                let shade = ui.interact(whole, ui.id().with("shade"), Sense::click());
+                crate::phone::painter_in(ui, whole).rect_filled(whole, CornerRadius::ZERO, Color32::from_black_alpha(140));
                 if shade.clicked() {
                     self.phone.drawer = false;
                 }
@@ -286,7 +289,8 @@ impl Player {
         }
     }
     /// Home's jackets: pages of 3 × 3 side by side, a sideways swipe turns the page, dots under
-    /// them say which; a tap opens the album (or plays the song), holding one opens its sheet.
+    /// them say which; a tap on a song plays the grid's songs from it (a pinned album opens),
+    /// holding one opens its sheet.
     fn home_jackets(&mut self, ui: &mut Ui, pal: &Palette, played: &[HomeTile], width: f32) {
         let side = ((width - 2.0 * GAP) / 3.0).floor();
         let rows = played.len().min(9).div_ceil(3) as f32;
@@ -346,7 +350,10 @@ impl Player {
             }
         }
         match open {
-            Some(HomeTile { song: Some(path), .. }) => self.play_list(vec![path.clone()], Some(&path), "Home"),
+            Some(HomeTile { song: Some(path), .. }) => {
+                let songs: Vec<String> = played.iter().filter_map(|t| t.song.clone()).collect();
+                self.play_list(songs, Some(&path), "Recently Played");
+            }
             Some(HomeTile { album: Some(a), .. }) => {
                 let key = self.lib.albums[a].key.clone();
                 self.go(Page::Album(key));
@@ -423,8 +430,9 @@ impl Player {
     }
 
     /// Home's 3 × 3 grid: the albums and songs pinned to it first, in the order pinned, then the
-    /// albums of the songs played last, newest first, each once, without the ones taken off Home
-    /// (until a song of theirs is played again).
+    /// songs played last, newest first, each once, without the ones taken off Home (until they
+    /// are played again). Android 1.3.0: songs, not their albums (the user's report of
+    /// 2026-12-15, "Recently played are all albums instead of songs").
     pub(crate) fn home_grid(&mut self) -> Vec<HomeTile> {
         let mut out: Vec<HomeTile> = vec![];
         for item in self.state.home_pins.clone() {
@@ -443,13 +451,13 @@ impl Player {
             if out.len() >= HOME_GRID {
                 break;
             }
-            let Some(key) = self.lib.album_of(&path).map(|a| a.key.clone()) else { continue };
-            let Some(&a) = self.lib.album_index.get(&key) else { continue };
-            let item = format!("album:{key}");
+            let Some(t) = self.lib.track(&path) else { continue };
+            let item = format!("song:{path}");
             if out.iter().any(|t| t.item == item) || self.state.home_removed_at(&item).is_some_and(|t| t >= last) {
                 continue;
             }
-            out.push(HomeTile { item, album: Some(a), song: None, title: self.lib.albums[a].title.clone(), pinned: false });
+            let album = self.lib.album_index.get(&t.song().album_key()).copied();
+            out.push(HomeTile { item, album, song: Some(path), title: t.display_title(), pinned: false });
         }
         out.truncate(HOME_GRID);
         out

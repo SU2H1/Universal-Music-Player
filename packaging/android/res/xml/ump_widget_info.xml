@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Android 1.3.0, the home-screen widget (Widget.java): four cells wide and one high by default,
+     wider or narrower as the launcher allows. AndroidManifest.xml points at this file. -->
+<appwidget-provider xmlns:android="http://schemas.android.com/apk/res/android"
+    android:minWidth="250dp"
+    android:minHeight="56dp"
+    android:minResizeWidth="180dp"
+    android:minResizeHeight="48dp"
+    android:targetCellWidth="4"
+    android:targetCellHeight="1"
+    android:resizeMode="horizontal|vertical"
+    android:updatePeriodMillis="0"
+    android:initialLayout="@layout/ump_widget"
+    android:previewLayout="@layout/ump_widget"
+    android:widgetCategory="home_screen" />

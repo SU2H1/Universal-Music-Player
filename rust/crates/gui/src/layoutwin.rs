@@ -543,7 +543,7 @@ impl Player {
     }
 
     /// One choice: its label and its menu (row 0..CHOICES: 2.11's style, sidebar, playback bar,
-    /// cover, rows, start page, and a phone's full-screen cover).
+    /// cover, rows, start page, a phone's full-screen cover and its seek bar).
     fn choice_cell(&mut self, ui: &mut Ui, pal: &Palette, row: usize, combos: &mut HashMap<&'static str, Rect>) {
         let lay = self.state.layout.clone();
         let (name, label, options): (&'static str, &str, Vec<(String, String)>) = match row {
@@ -553,6 +553,8 @@ impl Player {
             3 => ("cover", tr!("Now Playing cover"), pairs(&layout::COVER_LABELS)),
             4 => ("rows", tr!("Song lists"), pairs(&layout::ROW_LABELS)),
             6 => ("phone_cover", tr!("Full-screen cover on a phone"), pairs(&layout::PHONE_COVER_LABELS)),
+            // (Android 1.3.0: the waveform with Play in its middle, or the thin bar of before)
+            7 => ("phone_seek", tr!("Full-screen seek bar on a phone"), pairs(&layout::PHONE_SEEK_LABELS)),
             _ => {
                 let opts = layout::start_choices(&self.sidebar_available())
                     .into_iter()
@@ -575,6 +577,7 @@ impl Player {
             "cover" => lay.cover.clone(),
             "rows" => lay.rows.clone(),
             "phone_cover" => lay.phone_cover.clone(),
+            "phone_seek" => lay.phone_seek.clone(),
             _ => lay.start.clone(),
         };
         ui.label(RichText::new(label).color(pal.secondary));
@@ -601,7 +604,7 @@ impl Player {
 }
 
 /// The rows of choices in Settings → Appearance → Layout and in Customize Layout.
-const CHOICES: usize = 7;
+const CHOICES: usize = 8;
 
 fn pairs(list: &[(&str, &str)]) -> Vec<(String, String)> {
     list.iter().map(|(v, s)| (v.to_string(), i18n::tr(s).to_string())).collect()
@@ -1159,8 +1162,20 @@ mod tests {
         // ---- Settings → Appearance → Layout
         p.settings_group = crate::pages::settings_tab_of("Appearance");
         p.go(Page::Settings);
-        let texts = settle(&ctx, &mut p);
-        assert!(find(&texts, "Layout").is_some() && find(&texts, "Customize Layout…").is_some());
+        let mut texts = settle(&ctx, &mut p);
+        assert!(find(&texts, "Layout").is_some());
+        // (its buttons come after the layout's choices: scrolled to on a 1024 x 768 screen,
+        // since Android 1.3.0 added the phone's seek bar to them)
+        for _ in 0..20 {
+            if find(&texts, "Customize Layout…").is_some() {
+                break;
+            }
+            run(&ctx, &mut p, vec![Event::PointerMoved(pos2(600.0, 400.0))]);
+            let wheel = Event::MouseWheel { unit: egui::MouseWheelUnit::Point, delta: vec2(0.0, -120.0), phase: egui::TouchPhase::Move, source: egui::MouseWheelSource::Unknown, modifiers: Default::default() };
+            run(&ctx, &mut p, vec![wheel]);
+            texts = settle(&ctx, &mut p);
+        }
+        assert!(find(&texts, "Customize Layout…").is_some(), "Customize Layout… under the layout's choices");
 
         // ---- started again: everything as it was left, on the page open last
         p.go(Page::Genres);

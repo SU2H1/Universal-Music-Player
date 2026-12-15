@@ -150,6 +150,52 @@ pub fn share_logs(dir: &std::path::Path) -> Result<(), String> {
     }
 }
 
+/// Android 1.3.0: the network in use costs nothing by the byte (Wi-Fi, Ethernet), for
+/// Settings → Library → Download from the internet → On Wi-Fi only (`netpolicy.rs`;
+/// `UmpActivity.onUnmeteredNetwork()`).
+pub fn unmetered() -> Result<bool, String> {
+    with_activity(|env, activity| env.call_method(activity, jni::jni_str!("onUnmeteredNetwork"), jni::jni_sig!("()Z"), &[])?.z())
+}
+
+/// The phone's media volume in percent (`UmpActivity.mediaVolume()`), for Playback info's
+/// Volume (the user's report of 2026-12-15, "Volume is always 100% while actual volume is 50%").
+pub fn media_volume() -> Result<Option<u32>, String> {
+    let v = with_activity(|env, activity| env.call_method(activity, jni::jni_str!("mediaVolume"), jni::jni_sig!("()I"), &[])?.i())?;
+    Ok((v >= 0).then_some(v as u32))
+}
+
+/// Android 1.3.0: the motion sensor for the full-screen player's tilting cover
+/// (`UmpActivity.tiltListen()`, `Tilt.java`) starts or stops.
+pub fn tilt_listen(on: bool) {
+    let told = with_activity(|env, activity| {
+        env.call_method(activity, jni::jni_str!("tiltListen"), jni::jni_sig!("(Z)V"), &[jni::objects::JValue::Bool(on)])?;
+        Ok(())
+    });
+    if let Err(e) = told {
+        let _ = realhires::applog::warning("android", &format!("The motion sensor could not be used: {e}"));
+    }
+}
+
+/// Android 1.3.0: the sensor's last reading, gravity along the screen's x (right) and y (up) in g
+/// (`UmpActivity.tiltNow()`, both packed into one long); None before the first one.
+pub fn tilt_now() -> Option<egui::Vec2> {
+    let packed = with_activity(|env, activity| env.call_method(activity, jni::jni_str!("tiltNow"), jni::jni_sig!("()J"), &[])?.j()).ok()?;
+    let (x, y) = (f32::from_bits((packed >> 32) as u32), f32::from_bits(packed as u32));
+    (x.is_finite() && y.is_finite()).then(|| egui::vec2(x, y))
+}
+
+/// Android 1.3.0: the phone's own volume panel (`UmpActivity.showVolumePanel()`), for a tap on
+/// Playback info's Volume (the app has no volume slider on a phone).
+pub fn show_volume_panel() {
+    let shown = with_activity(|env, activity| {
+        env.call_method(activity, jni::jni_str!("showVolumePanel"), jni::jni_sig!("()V"), &[])?;
+        Ok(())
+    });
+    if let Err(e) = shown {
+        let _ = realhires::applog::warning("android", &format!("The phone's volume panel could not be shown: {e}"));
+    }
+}
+
 /// Log's Save to Downloads on the phone (the user's ask of 2026-12-14): the log's day files
 /// joined into one text file in the phone's Downloads folder (`UmpActivity.saveLogs()`), where a
 /// file manager and other apps find it. Returns where it went, or what went wrong.

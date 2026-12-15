@@ -36,6 +36,13 @@ pub const LYRICS_SAVE_CHOICES: [&str; 4] = [
     "Both: .lrc file and inside the audio file",
     "Plain lyrics inside the audio file (no timing)",
 ];
+/// When the app may fetch from the internet what it looks up by itself (Android 1.3.0, the
+/// user's ask of 2026-12-15: "Add option to download metadata/properties when on WiFi only, etc",
+/// then their choice of the three ways). Shown on a phone only; a computer counts as on Wi-Fi.
+pub const DOWNLOAD_CHOICES: [&str; 3] = ["On Wi-Fi and mobile data", "On Wi-Fi only", "Never"];
+/// Settings shown on a phone only (Android 1.3.0): what the app downloads by itself, and the
+/// cover moving as the phone tilts.
+pub const PHONE_ONLY: [&str; 2] = ["internet_downloads", "tilt_cover"];
 /// The built-in theme names (2.0); with the user's own themes: `themes::names()`.
 pub const THEMES: [&str; 12] = [
     "Match the system",
@@ -322,6 +329,12 @@ settings! {
     musicbrainz_server: String = s("https://musicbrainz.org"), "Library", "MusicBrainz server",
         s("Address of the MusicBrainz server the song information comes from. Change it only for a mirror of your \
            own."), Str, None, None, NUMS;
+    // Android 1.3.0 (the user's ask of 2026-12-15, then their choice of three ways); a phone's only
+    internet_downloads: String = s(DOWNLOAD_CHOICES[0]), "Library", "Download from the internet",
+        s("When the app may fetch what it looks up by itself: artist and album information and photos, song \
+           information from MusicBrainz and lyrics while scanning. On Wi-Fi only, it waits while the phone uses \
+           mobile data and goes on once it is on Wi-Fi again; Never stops it. What was found before is still shown, \
+           and what you start yourself (Acquire Metadata…, Get lyrics…) is not held back."), Choice, None, None, &DOWNLOAD_CHOICES;
 
     // ---- Playback (2.0) ---------------------------------------------------
     output_device: String = s(""), "Playback", "Output device",
@@ -410,6 +423,12 @@ settings! {
         s("A flame at the top right of the songs, albums and artists you have played on 3 or more days in a row, up \
            to today or yesterday, and on the days of your listening streaks in Your Stats' calendar. Off hides them \
            everywhere."), Bool, None, None, NUMS;
+    // Android 1.3.0 (the user's ask of 2026-12-15, "where I tilt my phone, the jacket also looks
+    // like moving"): the full-screen player's cover follows the phone's tilt (phone only)
+    tilt_cover: bool = true, "Appearance", "Move the cover when the phone tilts",
+        s("On a phone: the full-screen player's cover moves a little as you tilt the phone, as if it lay under the \
+           glass. The phone's motion sensor is used only while the full-screen player shows. Off: the cover stays \
+           still."), Bool, None, None, NUMS;
     library_layout: String = s("Tiles"), "Appearance", "Library page",
         s("How the Library page shows All Songs, Folders, Albums and its other entries: as tiles, several side by \
            side, or as a list with one entry per row. The two buttons at the right of the Library page's title \

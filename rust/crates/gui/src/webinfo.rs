@@ -79,6 +79,8 @@ enum Answer {
     Album(String, Option<Entry>),
     Artist(String, Option<(Entry, Option<(egui::ColorImage, Option<[u8; 3]>)>)>),
     Failed(&'static str, String),
+    /// Android 1.3.0: not in the store, and the internet may not be used now (`netpolicy.rs`)
+    Waiting(&'static str, String),
 }
 
 /// What an artist page shows of what was found: the photo's texture and colour (when there is
@@ -105,6 +107,9 @@ struct Queue {
     /// counted in the next)
     run: u64,
     quit: bool,
+    /// Android 1.3.0: the internet may not be used now (Settings → Library → Download from the
+    /// internet): the store still answers, lookups wait
+    offline: bool,
 }
 
 impl Queue {
@@ -154,6 +159,10 @@ pub(crate) struct WebInfo {
     background: bool,
     /// 2.33: the ask put first last (the page shown)
     front: Option<(&'static str, String)>,
+    /// Android 1.3.0: whether the internet may be used (as the worker was told last), and the
+    /// asks that wait for it
+    online: Option<bool>,
+    waiting: HashSet<(&'static str, String)>,
 }
 
 impl WebInfo {
@@ -188,8 +197,8 @@ fn decode(png: &[u8]) -> Option<(egui::ColorImage, Option<[u8; 3]>)> {
 
 /// What the worker does next.
 enum Next {
-    /// a page's ask
-    Page(Job),
+    /// a page's ask, and whether the internet may be used for it
+    Page(Job, bool),
     /// 2.33: a background ask to check against the store, and one to look up (of run `u64`)
     Check(Job, u64),
     Look(Job, u64),
@@ -203,7 +212,8 @@ fn work(jobs: Shared, tx: Sender<Answer>, stop: Arc<AtomicBool>, ctx: egui::Cont
         let next = {
             let (lock, cv) = &*jobs;
             let mut q = lock.lock().unwrap_or_else(|e| e.into_inner());
-            while q.page.is_empty() && q.background_idle() && !q.quit {
+            // (Android 1.3.0: offline, the background run's lookups wait; the store is still asked)
+            while q.page.is_empty() && (q.background_idle() || (q.offline && q.unchecked.is_empty())) && !q.quit {
                 q = cv.wait(q).unwrap_or_else(|e| e.into_inner());
             }
             if q.quit {
@@ -215,9 +225,10 @@ fn work(jobs: Shared, tx: Sender<Answer>, stop: Arc<AtomicBool>, ctx: egui::Cont
             }
             let run = q.run;
             match q.page.pop() {
-                Some(job) => Next::Page(job),
+                Some(job) => Next::Page(job, !q.offline),
                 None => match q.unchecked.pop_front() {
                     Some(job) => Next::Check(job, run),
+                    None if q.offline => continue,
                     None => match q.todo.pop_front() {
                         Some(job) => Next::Look(job, run),
                         None => continue,
@@ -226,8 +237,8 @@ fn work(jobs: Shared, tx: Sender<Answer>, stop: Arc<AtomicBool>, ctx: egui::Cont
             }
         };
         match next {
-            Next::Page(job) => {
-                let answer = match answer(&job, store.as_ref(), &mut wiki, &stop, true) {
+            Next::Page(job, online) => {
+                let answer = match answer(&job, store.as_ref(), &mut wiki, &stop, true, online) {
                     Ok(a) => a,
                     Err(WebError::Stopped) => return,
                     Err(WebError::Failed(_)) => {
@@ -255,7 +266,7 @@ fn work(jobs: Shared, tx: Sender<Answer>, stop: Arc<AtomicBool>, ctx: egui::Cont
             }
             Next::Look(job, run) => {
                 // the store is asked first again: a page may have looked it up meanwhile
-                match answer(&job, store.as_ref(), &mut wiki, &stop, false) {
+                match answer(&job, store.as_ref(), &mut wiki, &stop, false, true) {
                     Ok(_) => fails = 0,
                     Err(WebError::Stopped) => return,
                     Err(WebError::Failed(_)) => fails += 1,
@@ -279,18 +290,23 @@ fn work(jobs: Shared, tx: Sender<Answer>, stop: Arc<AtomicBool>, ctx: egui::Cont
 
 /// One ask answered: from the store, else looked up (and kept).  `pictures`: the artist's
 /// photo is decoded for the page (not for the background run, which only keeps it).
+/// `online`: the internet may be used (Android 1.3.0); else what the store does not know waits.
 fn answer(
     job: &Job,
     store: Option<&InfoStore>,
     wiki: &mut wi::WikiClient,
     stop: &Arc<AtomicBool>,
     pictures: bool,
+    online: bool,
 ) -> Result<Answer, WebError> {
     let now = wi::now();
     match job {
         Job::Album { key, title, artist, langs, server } => {
             if let Some(e) = store.and_then(|s| s.get(wi::ALBUM, key, now)) {
                 return Ok(Answer::Album(key.clone(), e.found.then_some(e)));
+            }
+            if !online {
+                return Ok(Answer::Waiting(wi::ALBUM, key.clone()));
             }
             let src = Sources::new(server);
             let mut mb = MusicBrainzClient::new(&src.musicbrainz).with_stop(stop.clone());
@@ -320,6 +336,9 @@ fn answer(
                     }
                     // a photo file that cannot be read: looked up again
                 }
+            }
+            if !online {
+                return Ok(Answer::Waiting(wi::ARTIST, key.clone()));
             }
             let src = Sources::new(server);
             let mut mb = MusicBrainzClient::new(&src.musicbrainz).with_stop(stop.clone());
@@ -409,6 +428,7 @@ impl Player {
             if started.is_err() {
                 return None;
             }
+            jobs.0.lock().unwrap_or_else(|e| e.into_inner()).offline = !crate::netpolicy::allowed(&self.scanner.cfg);
             self.webinfo.jobs = Some(jobs);
             self.webinfo.rx = Some(rx);
         }
@@ -417,7 +437,7 @@ impl Player {
 
     fn webinfo_ask(&mut self, job: Job) {
         let id = job.id();
-        if self.webinfo.failed.get(&id).is_some_and(|t| t.elapsed() < RETRY_AFTER) {
+        if self.webinfo.failed.get(&id).is_some_and(|t| t.elapsed() < RETRY_AFTER) || self.webinfo.waiting.contains(&id) {
             return;
         }
         if self.webinfo.asked.contains(&id) {
@@ -505,7 +525,8 @@ impl Player {
 
     /// 2.33: the background run's lookups (done, in all), while it looks albums or artists up.
     pub(crate) fn webinfo_progress(&self) -> Option<(usize, usize)> {
-        if !self.webinfo.background {
+        // (Android 1.3.0: not while its lookups wait for the internet)
+        if !self.webinfo.background || self.webinfo.online == Some(false) {
             return None;
         }
         let q = self.webinfo.jobs.as_ref()?.0.lock().unwrap_or_else(|e| e.into_inner());
@@ -578,6 +599,19 @@ impl Player {
         if self.webinfo.background && !self.online_info_on() {
             self.webinfo_stop_background(); // 2.33: turned off (in Settings, or by another profile)
         }
+        // Android 1.3.0: the worker is told when the internet may be used and when not (on
+        // mobile data with "On Wi-Fi only", or "Never"); the asks that waited are asked again
+        let online = crate::netpolicy::allowed(&self.scanner.cfg);
+        if self.webinfo.online != Some(online) {
+            self.webinfo.online = Some(online);
+            if online {
+                self.webinfo.waiting.clear();
+            }
+            if let Some(jobs) = &self.webinfo.jobs {
+                jobs.0.lock().unwrap_or_else(|e| e.into_inner()).offline = !online;
+                jobs.1.notify_all();
+            }
+        }
         let Some(rx) = &self.webinfo.rx else { return };
         let answers: Vec<Answer> = rx.try_iter().collect();
         for a in answers {
@@ -602,6 +636,12 @@ impl Player {
                 Answer::Failed(kind, key) => {
                     self.webinfo.asked.remove(&(kind, key.clone()));
                     self.webinfo.failed.insert((kind, key), Instant::now());
+                }
+                Answer::Waiting(kind, key) => {
+                    self.webinfo.asked.remove(&(kind, key.clone()));
+                    if self.webinfo.online == Some(false) {
+                        self.webinfo.waiting.insert((kind, key));
+                    }
                 }
             }
         }
@@ -763,7 +803,7 @@ impl Player {
     }
 
     /// Open an address in the browser, saying so on the LCD when that fails.
-    fn open_link(&mut self, url: &str) {
+    pub(crate) fn open_link(&mut self, url: &str) {
         if let Err(why) = crate::web::open_url(url) {
             self.message = Some((tr!("The browser could not be opened: {error}", error = why), None));
         }

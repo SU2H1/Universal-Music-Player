@@ -176,13 +176,25 @@ impl Player {
                     None
                 }
             };
+            // (Android 1.3.0: the picture follows the phone's tilt, drawn a little larger so no
+            // edge shows, `phonetilt.rs`)
+            let (drawn, shift) = if crate::phonetilt::on(self) {
+                self.phone.tilt.want();
+                let s = self.phone.tilt.shift(ui.ctx());
+                self.phone.tilt.shown = s;
+                (pic.expand(crate::phonetilt::MAX), s)
+            } else {
+                (pic, egui::Vec2::ZERO)
+            };
+            // (kept to the picture's place, so a moved picture never shows below it)
+            let pictures = painter.with_clip_rect(painter.clip_rect().intersect(pic));
             if let Some(tex) = &cover_tex {
-                let at = pic.translate(vec2(dx, 0.0));
-                painter.add(egui::epaint::RectShape::filled(at, CornerRadius::ZERO, Color32::WHITE).with_texture(tex.id(), fill_uv(at)));
+                let at = drawn.translate(vec2(dx, 0.0) + shift);
+                pictures.add(egui::epaint::RectShape::filled(at, CornerRadius::ZERO, Color32::WHITE).with_texture(tex.id(), fill_uv(at)));
             }
             if let (Some(tex), true) = (&beside, dx != 0.0) {
-                let at = pic.translate(vec2(dx + if dx < 0.0 { pic.width() } else { -pic.width() }, 0.0));
-                painter.add(egui::epaint::RectShape::filled(at, CornerRadius::ZERO, Color32::WHITE).with_texture(tex.id(), fill_uv(at)));
+                let at = drawn.translate(vec2(dx + if dx < 0.0 { pic.width() } else { -pic.width() }, 0.0) + shift);
+                pictures.add(egui::epaint::RectShape::filled(at, CornerRadius::ZERO, Color32::WHITE).with_texture(tex.id(), fill_uv(at)));
             }
             match slide_to {
                 Some(1) => self.next(),

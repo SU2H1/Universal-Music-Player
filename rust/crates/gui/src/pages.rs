@@ -3166,11 +3166,31 @@ impl Player {
         // columns do not fit its width
         let phone = crate::phone::is_phone(ui.ctx());
         let choices = &self.scanner.choices;
+        // (Android 1.3.0: the setting a stage of Playback info opened, scrolled to and lit up,
+        // `phoneinfo::goes()`)
+        let focus = self.phone.setting_focus.filter(|_| phone);
+        let mut focus_now = focus;
         let mut rows = |ui: &mut Ui| {
             // (the phone app checks no desktop updates, so it has no switch for that)
-            for info in Settings::field_info().into_iter().filter(|i| i.group == group) {
+            // (Android 1.3.0: Download from the internet, `netpolicy.rs`, and the tilting cover,
+            // `phonetilt.rs`, only on a phone)
+            for info in Settings::field_info().into_iter().filter(|i| i.group == group && (phone || !realhires::settings::PHONE_ONLY.contains(&i.name))) {
+                let lit = focus.filter(|(name, _)| *name == info.name);
+                let under = lit.map(|_| (ui.painter().add(egui::Shape::Noop), ui.cursor().top()));
                 if let Some(e) = crate::dialogs::setting_row(ui, &info, &mut draft, choices) {
                     error = Some(e);
+                }
+                if let (Some((_, since)), Some((shape, top))) = (lit, under) {
+                    let r = Rect::from_x_y_ranges(ui.max_rect().x_range(), top..=ui.min_rect().bottom()).expand2(vec2(6.0, 5.0));
+                    let now = ui.input(|i| i.time);
+                    if since.is_none() {
+                        ui.scroll_to_rect(r, Some(Align::Center));
+                    }
+                    let age = since.map_or(0.0, |t| now - t);
+                    let left = (1.0 - age / crate::phoneinfo::LIT_S).clamp(0.0, 1.0) as f32;
+                    ui.painter().set(shape, egui::Shape::rect_filled(r, CornerRadius::same(10), pal.accent.gamma_multiply(0.22 * left)));
+                    focus_now = (left > 0.0).then_some((info.name, Some(since.unwrap_or(now))));
+                    ui.ctx().request_repaint();
                 }
                 if phone {
                     ui.add_space(10.0);
@@ -3191,6 +3211,9 @@ impl Player {
             });
         } else {
             egui::Grid::new(("settings-grid", group)).num_columns(2).spacing([16.0, 10.0]).show(ui, rows);
+        }
+        if focus.is_some() {
+            self.phone.setting_focus = focus_now;
         }
         if keep != self.state.shuffle_keep || gap != self.state.shuffle_gap {
             self.state.shuffle_keep = realhires::playqueue::clean_keep(&keep);

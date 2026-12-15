@@ -6,8 +6,9 @@
 //! output's settings, the Equalizer… and DSP Manager… are), then the signal path from the top
 //! down, each stage with its icon, its name and what it does there, joined by arrows, then the
 //! fidelity and DSP scores, the quality check's verdict, and Copy (the same text as the desktop
-//! window's).  A stage that changes the sound has its name in the accent colour.  A tap outside
-//! the card closes it, and so does Android's back gesture (`fullscreen.rs`, `phone.rs`).  The
+//! window's).  Since Android 1.3.0 a tap on a stage opens its page (`goes()`).  A stage that
+//! changes the sound has its name in the accent colour.  A tap outside the card closes it, and
+//! so does Android's back gesture (`fullscreen.rs`, `phone.rs`).  The
 //! desktop's Playback info window is never shown on a phone (the user's report of 2026-12-14 on
 //! it as a sheet: "What's this UI, why is it on the bottom, what is this?").
 
@@ -59,7 +60,8 @@ fn on_off(on: bool) -> &'static str {
 /// The stages of the path `f` (`audioinfo::path_facts()`) of the song `t` on the device of `out`:
 /// the song, the decoder, ReplayGain, resampling, the processing (the equalizer, the DSP chain,
 /// the plugins and add-ons), the volume, a mixdown, and the output.
-pub fn steps(f: &Facts, t: &Track, out: &OutputInfo, state: &PlayerState, decoder: &str) -> Vec<Step> {
+/// `phone`: the phone's media volume in percent (`media_volume()`), which Volume shows.
+pub fn steps(f: &Facts, t: &Track, out: &OutputInfo, state: &PlayerState, decoder: &str, phone: Option<u32>) -> Vec<Step> {
     let mut v = vec![];
     // the song: its format, channels and bit rate, its rate, its bits
     let codec = t.codec.trim().to_uppercase();
@@ -110,8 +112,21 @@ pub fn steps(f: &Facts, t: &Track, out: &OutputInfo, state: &PlayerState, decode
         lines.push(tr!("Add-ons: {names}", names = f.addons.join(", ")));
     }
     v.push(step(Icon::Equalizer, n_!("DSP"), lines, f.eq || f.dsp > 0 || !f.vst.is_empty() || !f.addons.is_empty()));
-    let volume = if f.volume <= 0.0 { tr!("Muted").to_string() } else { format!("{}%", (f.volume * 100.0).round() as u32) };
-    v.push(step(if f.volume <= 0.0 { Icon::SpeakerMuted } else { Icon::Speaker }, n_!("Volume"), vec![volume], f.volume < 0.9995));
+    // (Android 1.3.0, the user's report of 2026-12-15, "Volume is always 100% while actual volume
+    // is 50%": on a phone, which has no volume slider of the app's own, the phone's media volume,
+    // and the app's own only when it is not full)
+    let app = (f.volume * 100.0).round() as u32;
+    let (volume, muted, changes) = match phone {
+        Some(pv) => {
+            let mut lines = vec![if f.volume <= 0.0 || pv == 0 { tr!("Muted").to_string() } else { format!("{pv}%") }, tr!("The phone's media volume").to_string()];
+            if f.volume > 0.0 && f.volume < 0.9995 {
+                lines.push(tr!("The app's own volume: {n}%", n = app));
+            }
+            (lines, f.volume <= 0.0 || pv == 0, pv < 100 || f.volume < 0.9995)
+        }
+        None => (vec![if f.volume <= 0.0 { tr!("Muted").to_string() } else { format!("{app}%") }], f.volume <= 0.0, f.volume < 0.9995),
+    };
+    v.push(step(if muted { Icon::SpeakerMuted } else { Icon::Speaker }, n_!("Volume"), volume, changes));
     if f.song_channels > f.out_channels.max(1) {
         let line = tr!("{from} mixed down to {to}", from = f.song_channels, to = f.out_channels.max(1));
         v.push(step(Icon::People, n_!("Channels"), vec![line], true));
@@ -122,6 +137,37 @@ pub fn steps(f: &Facts, t: &Track, out: &OutputInfo, state: &PlayerState, decode
     v.push(step(Icon::PlayOn, n_!("Output"), vec![i18n::tr(&out.device).to_string(), format, mode.to_string()], !f.exclusive));
     v
 }
+
+/// Where a tap on a stage of the card goes (Android 1.3.0, the user's ask of 2026-12-15, "Make
+/// these clickable and redirect to respectable pages").
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Goes {
+    /// the song's Properties (its tags)
+    Properties,
+    /// Settings → Playback, scrolled to this setting, which lights up for a moment
+    Setting(&'static str),
+    /// the Equalizer (and the DSP chain from it)
+    Equalizer,
+    /// the phone's own volume panel (the app has no volume slider on a phone)
+    Volume,
+}
+
+/// Where the stage `name` (`Step::name`) goes.
+pub fn goes(name: &str) -> Goes {
+    match name {
+        "Track" => Goes::Properties,
+        "Decoder" => Goes::Setting("gapless"),
+        "ReplayGain" => Goes::Setting("replaygain"),
+        "Resampling" => Goes::Setting("resampler_quality"),
+        "DSP" => Goes::Equalizer,
+        "Volume" => Goes::Volume,
+        // Channels (a mixdown) and Output
+        _ => Goes::Setting("output_device"),
+    }
+}
+
+/// How long a setting opened from the card stays lit up, in seconds.
+pub const LIT_S: f64 = 2.0;
 
 /// The card's own colours: a dark card in a dark theme, a light one in a light theme.
 pub(crate) fn card_fill(pal: &Palette) -> Color32 {
@@ -139,6 +185,10 @@ pub struct CardHits {
     pub gear: Option<Rect>,
     /// each stage's name and the rectangle of its icon
     pub steps: Vec<(&'static str, Rect)>,
+    /// each stage's whole row, which a tap opens (`goes()`)
+    pub rows: Vec<(&'static str, Rect)>,
+    /// how many times the phone's volume panel was asked for (tests)
+    pub volume_panels: usize,
     /// the fidelity and DSP score cards
     pub scores: Vec<Rect>,
     pub copy: Option<Rect>,
@@ -153,6 +203,28 @@ fn card_button(ui: &mut egui::Ui, pal: &Palette, text: &str) -> egui::Response {
     ui.painter().rect(rect, CornerRadius::same(22), fill, Stroke::new(1.0, pal.separator), egui::StrokeKind::Inside);
     ui.painter().text(rect.center(), Align2::CENTER_CENTER, text, look::title(15.0), pal.text);
     resp
+}
+
+/// The phone's media volume in percent (on Android, asked at most every half second; elsewhere
+/// None, so Volume shows the app's own).
+pub fn media_volume() -> Option<u32> {
+    #[cfg(target_os = "android")]
+    {
+        use std::sync::Mutex;
+        use std::time::{Duration, Instant};
+        static LAST: Mutex<Option<(Instant, Option<u32>)>> = Mutex::new(None);
+        let mut last = LAST.lock().unwrap_or_else(|e| e.into_inner());
+        match *last {
+            Some((at, v)) if at.elapsed() < Duration::from_millis(500) => v,
+            _ => {
+                let v = crate::android::media_volume().unwrap_or(None);
+                *last = Some((Instant::now(), v));
+                v
+            }
+        }
+    }
+    #[cfg(not(target_os = "android"))]
+    None
 }
 
 /// Playback info on a phone: the card over the dimmed screen (`steps()`, the scores, the
@@ -174,7 +246,7 @@ pub fn card(p: &mut Player, ctx: &egui::Context, pal: &Palette) {
         None => tr!("FFmpeg decoder").to_string(),
     };
     let steps = match (&facts, out.as_ref()) {
-        (Some(f), Some(o)) => steps(f, &t, o, &p.state, &decoder),
+        (Some(f), Some(o)) => steps(f, &t, o, &p.state, &decoder, media_volume()),
         _ => vec![],
     };
     // the two scores of the desktop window (2.15, 2.28) and the quality check's verdict
@@ -182,13 +254,17 @@ pub fn card(p: &mut Player, ctx: &egui::Context, pal: &Palette) {
     let dsp = if p.engine.remote().is_some() { Some(Err(realhires::fidelity::NETWORK.to_string())) } else { p.dsp_score() };
     let screen = ctx.content_rect();
     let copied = p.phone_info.copied.filter(|at| at.elapsed() < crate::logwin::COPIED);
-    let mut hits = CardHits { copied, ..Default::default() };
+    let mut hits = CardHits { copied, volume_panels: p.phone_info.volume_panels, ..Default::default() };
     let mut close = false;
     let mut settings = false;
     let mut copy = false;
-    // the player under the card, dimmed; a tap on it closes the card
-    egui::Area::new(egui::Id::unique("phone-info-dim")).order(Order::Middle).fixed_pos(screen.min).show(ctx, |ui| {
-        let (r, resp) = ui.allocate_exact_size(screen.size(), Sense::click());
+    let mut tapped: Option<Goes> = None;
+    // the player under the card, dimmed; a tap on it closes the card. The whole screen, the
+    // status bar's place included (Android 1.2.x, the user's report of 2026-12-15, "Weird
+    // artifact here also": the dim stopped under the status bar, a lighter strip at the top)
+    let whole = ctx.viewport_rect();
+    egui::Area::new(egui::Id::unique("phone-info-dim")).order(Order::Middle).fixed_pos(whole.min).constrain(false).show(ctx, |ui| {
+        let (r, resp) = ui.allocate_exact_size(whole.size(), Sense::click());
         ui.painter().rect_filled(r, 0.0, Color32::from_black_alpha(130));
         close |= resp.clicked();
     });
@@ -245,6 +321,17 @@ pub fn card(p: &mut Player, ctx: &egui::Context, pal: &Palette) {
                             });
                             let icon_rect = row.inner;
                             hits.steps.push((s.name, icon_rect));
+                            // the whole row opens its page, a "›" at its right (Android 1.3.0)
+                            let whole = row.response.rect.expand2(vec2(6.0, 4.0)).with_max_x(ui.max_rect().right());
+                            let resp = ui.interact(whole, ui.id().with(("phone-info-step", i)), Sense::click());
+                            if resp.is_pointer_button_down_on() {
+                                ui.painter().rect_filled(whole, CornerRadius::same(10), pal.row_hover.gamma_multiply(0.7));
+                            }
+                            ui.painter().text(pos2(whole.right() - 6.0, icon_rect.center().y), Align2::RIGHT_CENTER, "›", look::text(20.0), pal.secondary);
+                            hits.rows.push((s.name, whole));
+                            if resp.clicked() {
+                                tapped = Some(goes(s.name));
+                            }
                             let gap = 14.0;
                             if i + 1 < steps.len() {
                                 // the arrow down to the next stage
@@ -301,6 +388,33 @@ pub fn card(p: &mut Player, ctx: &egui::Context, pal: &Palette) {
         ctx.request_repaint_after(crate::logwin::COPIED);
     }
     p.phone_info = hits;
+    if let Some(to) = tapped {
+        match to {
+            Goes::Properties => {
+                p.info = None;
+                p.edit_song_info(&path);
+            }
+            Goes::Setting(name) => {
+                p.info = None;
+                p.leave_full_screen();
+                p.settings_group = crate::pages::settings_tab_of("Playback");
+                p.go(crate::player::Page::Settings);
+                p.phone.settings_tab = true;
+                p.phone.setting_focus = Some((name, None));
+            }
+            Goes::Equalizer => {
+                p.info = None;
+                p.full_screen_go(crate::player::Page::Equalizer);
+            }
+            Goes::Volume => {
+                // (the card stays, so the new volume shows on it)
+                p.phone_info.volume_panels += 1;
+                #[cfg(target_os = "android")]
+                crate::android::show_volume_panel();
+            }
+        }
+        return;
+    }
     if settings {
         // Settings → Playback: the output's settings, Equalizer… and DSP Manager…
         p.info = None;
@@ -348,7 +462,7 @@ mod tests {
         let t = Track { codec: "flac".into(), channels: 2, bit_rate: 1_541_000, sample_rate: 48_000, bits: 24, ..Default::default() };
         let out = OutputInfo { device: "USB DAC".into(), rate: 88_200, format: "32-bit float".into(), soxr: true, ..Default::default() };
         let st = PlayerState::default();
-        let v = steps(&facts(), &t, &out, &st, "FFmpeg decoder");
+        let v = steps(&facts(), &t, &out, &st, "FFmpeg decoder", None);
         let names: Vec<&str> = v.iter().map(|s| s.name).collect();
         assert_eq!(names, ["Track", "Decoder", "ReplayGain", "Resampling", "DSP", "Volume", "Output"]);
         assert_eq!(v[0].lines, ["FLAC · Stereo · 1541 kbps", "48 kHz", "24-bit"]);
@@ -357,5 +471,19 @@ mod tests {
         assert!(v[3].changes && !v[2].changes && !v[4].changes, "only the resampling changes the sound here");
         assert_eq!(v[6].lines[0], "USB DAC");
         assert!(v[6].lines[1] == "88.2 kHz · 32-bit float" && v[6].lines[2] == "Shared mode", "{:?}", v[6].lines);
+        assert_eq!(v[5].lines, ["100%"], "the app's own volume where the phone's is not known");
+        // Android 1.3.0 (the user's report of 2026-12-15, "Volume is always 100% while actual
+        // volume is 50%"): the phone's media volume, and the app's own only when it is not full
+        let v = steps(&facts(), &t, &out, &st, "FFmpeg decoder", Some(50));
+        assert_eq!(v[5].lines, ["50%", "The phone's media volume"]);
+        assert!(v[5].changes, "a lower volume changes the sound");
+        let v = steps(&facts(), &t, &out, &st, "FFmpeg decoder", Some(100));
+        assert!(!v[5].changes && v[5].lines[0] == "100%");
+        let mut quiet = facts();
+        quiet.volume = 0.5;
+        let v = steps(&quiet, &t, &out, &st, "FFmpeg decoder", Some(80));
+        assert_eq!(v[5].lines, ["80%", "The phone's media volume", "The app's own volume: 50%"]);
+        let v = steps(&facts(), &t, &out, &st, "FFmpeg decoder", Some(0));
+        assert_eq!(v[5].lines[0], "Muted");
     }
 }

@@ -408,7 +408,8 @@ impl SettingsWindow {
                         // so) scrolls instead of widening the window past the screen
                         egui::ScrollArea::both().max_height(430.0).show(ui, |ui| {
                             egui::Grid::new("settings").num_columns(2).spacing([14.0, 8.0]).show(ui, |ui| {
-                                for info in Settings::field_info().into_iter().filter(|i| i.group == group) {
+                                // (Download from the internet is a phone's, `netpolicy.rs`)
+                                for info in Settings::field_info().into_iter().filter(|i| i.group == group && !realhires::settings::PHONE_ONLY.contains(&i.name)) {
                                     if let Some(e) = setting_row(ui, &info, &mut self.draft, &app.choices) {
                                         self.error = Some(e);
                                     }

@@ -51,6 +51,20 @@ fn tint(p: &Player, key: &str, pal: &Palette) -> Color32 {
     }
 }
 
+/// The lines of an artist's description on a phone before MORE (Android 1.3.0).
+const ABOUT_LINES: usize = 2;
+
+/// The page's colour for a picture of the colour `c` (as `tint()` for a cover).
+fn colour_tint(c: Option<[u8; 3]>, pal: &Palette) -> Color32 {
+    match c {
+        Some(c) => {
+            let ([r, g, b], _) = realhires::jacketcolour::backdrop(c, pal.dark);
+            Color32::from_rgb(r, g, b)
+        }
+        None => pal.bg,
+    }
+}
+
 /// `rect` fading from clear at its top to `to` at its bottom.
 fn fade(p: &egui::Painter, rect: Rect, to: Color32) {
     let mut m = egui::Mesh::default();
@@ -394,21 +408,30 @@ impl Player {
         self.phone_row_taps(paths, &a.title, held, play);
     }
 
-    /// A phone's artist (album artist) page (`group_item_page()` on a phone): the cover of the
-    /// artist's latest album at the top, "N albums · M songs", Shuffle, Play and +, then the
-    /// artist's albums, two across.
+    /// A phone's artist (album artist) page (`group_item_page()` on a phone): the artist's
+    /// picture at the top, "N albums · M songs", Shuffle, Play and +, the artist's description,
+    /// then the artist's albums, two across. The picture is the photo the user chose, else the
+    /// artist's photo from the internet, else the cover of the artist's latest album (Android
+    /// 1.3.0, the user's ask of 2026-12-15: "Also get artist picture", as the desktop's pages
+    /// have had since 2.32).
     pub(crate) fn phone_artist_page(&mut self, ui: &mut Ui, pal: &Palette, kind: &'static str, gi: usize) {
         let name = self.lib.groups(kind)[gi].name.clone();
         let albums = self.lib.group_albums.get(kind).and_then(|v| v.get(gi)).cloned().unwrap_or_default();
         let songs = self.lib.groups(kind)[gi].tracks.len();
         let panel = ui.max_rect();
-        let latest = self.latest_album(&albums);
-        let (bg, picture) = match latest {
-            Some(i) => {
+        let known = self.artist_known(&name, &albums).map(|k| (k.tex.clone(), k.colour, k.entry.clone()));
+        let about = known.as_ref().map(|k| k.2.clone()).filter(|e| !e.text.trim().is_empty());
+        let photo = match self.artist_chosen(&name) {
+            Some((tex, colour)) => Some((tex, colour)),
+            None => known.and_then(|(tex, colour, _)| tex.map(|t| (t, colour))),
+        };
+        let (bg, picture) = match (photo, self.latest_album(&albums)) {
+            (Some((tex, colour)), _) => (colour_tint(colour, pal), Some(tex)),
+            (None, Some(i)) => {
                 let key = self.lib.albums[i].key.clone();
                 (tint(self, &key, pal), self.covers.get_large(&key, &self.lib.album_paths[i]))
             }
-            None => (pal.bg, None),
+            (None, None) => (pal.bg, None),
         };
         let counts = tr!("{a} · {b}", a = crate::player::plural(albums.len(), "album"), b = crate::player::plural(songs, "song"));
         let title = crate::player::group_label(kind, &name);
@@ -425,6 +448,12 @@ impl Player {
             if let Some(add) = add {
                 // (the songs are gathered only while the menu is open)
                 self.phone_add_popup(&add, pal, |p: &Player| p.group_songs(kind, &name));
+            }
+            if let Some(e) = &about {
+                Frame::new().inner_margin(Margin::symmetric(20, 0)).show(ui, |ui| {
+                    self.phone_about(ui, pal, bg, &format!("phone-artist:{kind}:{name}"), e);
+                });
+                ui.add_space(16.0);
             }
             Frame::new().inner_margin(Margin::symmetric(12, 0)).show(ui, |ui| {
                 ui.label(RichText::new(tr!("Albums")).font(look::title(20.0)).color(pal.text));
@@ -444,6 +473,61 @@ impl Player {
             });
         }));
         self.hero_buttons(ui, pal, panel, HeroMenu::Group(kind, name));
+    }
+
+    /// An artist's description on a phone (Android 1.3.0, the user's ask of 2026-12-15: "Add
+    /// concise artist description on artist page", another app's page as the idea): two lines
+    /// under Shuffle, Play and +, fading out before MORE at the end of the second; a tap shows it
+    /// all with its Wikipedia link (the article it comes from), and another tap folds it again.
+    /// `bg`: the page's colour, which the text fades into. `id`: what the unfolding is kept by.
+    fn phone_about(&mut self, ui: &mut Ui, pal: &Palette, bg: Color32, id: &str, e: &realhires::webinfo::Entry) {
+        let open = self.webinfo.expanded.contains(id);
+        let width = ui.available_width();
+        let mut job = egui::text::LayoutJob::single_section(e.text.trim().to_string(), egui::TextFormat::simple(look::text(14.0), pal.text));
+        job.wrap.max_width = width;
+        if !open {
+            job.wrap.max_rows = ABOUT_LINES;
+            job.wrap.overflow_character = None;
+        }
+        let galley = ui.ctx().fonts_mut(|f| f.layout_job(job));
+        let cut = !open && galley.elided;
+        let (rect, resp) = ui.allocate_exact_size(vec2(width, galley.size().y), Sense::click());
+        ui.painter().galley(rect.min, galley.clone(), pal.text);
+        self.phone.hits.push(("artist_about", rect));
+        if cut {
+            // MORE at the end of the last line, the text fading into the page before it
+            let more = ui.painter().layout_no_wrap(tr!("MORE").to_string(), look::title(12.5), pal.text);
+            let row = galley.rows.last().map_or(rect, |r| r.rect().translate(rect.min.to_vec2()));
+            let at = Rect::from_min_size(pos2(rect.right() - more.size().x, row.center().y - more.size().y / 2.0), more.size());
+            let solid = Rect::from_min_max(pos2(at.left() - 6.0, row.top()), pos2(rect.right(), row.bottom()));
+            let fade_w = 36.0;
+            let mut m = egui::Mesh::default();
+            for (x, c) in [(solid.left() - fade_w, bg.gamma_multiply(0.0)), (solid.left(), bg)] {
+                m.colored_vertex(pos2(x, solid.top()), c);
+                m.colored_vertex(pos2(x, solid.bottom()), c);
+            }
+            m.add_triangle(0, 1, 2);
+            m.add_triangle(2, 1, 3);
+            ui.painter().add(m);
+            ui.painter().rect_filled(solid, CornerRadius::ZERO, bg);
+            ui.painter().galley(at.min, more, pal.text);
+            self.phone.hits.push(("artist_more", at));
+        }
+        if resp.clicked() && (cut || open) {
+            if open {
+                self.webinfo.expanded.remove(id);
+            } else {
+                self.webinfo.expanded.insert(id.to_string());
+            }
+        }
+        if open {
+            ui.add_space(6.0);
+            let w = ui.add(egui::Label::new(RichText::new("Wikipedia").font(look::text(13.0)).color(pal.accent).underline()).sense(Sense::click()));
+            self.phone.hits.push(("artist_wikipedia", w.rect));
+            if w.clicked() {
+                self.open_link(&e.url);
+            }
+        }
     }
 
     /// The songs of an artist (genre…), album after album.
@@ -905,8 +989,7 @@ impl Player {
             })
             .collect();
         for (i, (id, name, all_in)) in lists.iter().enumerate() {
-            let icon = if *all_in { Icon::Check } else { Icon::Playlist };
-            if menu_row_n(ui, pal, icon, name, !*all_in, ("add_playlist", i)) {
+            if menu_added_row(ui, pal, Icon::Playlist, name, *all_in, !*all_in, ("add_playlist", i)) {
                 self.add_to_playlist(id, paths);
                 done = true;
             }
@@ -922,7 +1005,7 @@ impl Player {
         head(ui, tr!("Moods"));
         for (i, m) in realhires::moods::MOODS.iter().enumerate() {
             let on = !paths.is_empty() && paths.iter().all(|x| self.moods.map.get(x).is_some_and(|s| s.in_mood(m)));
-            if menu_row_n(ui, pal, if on { Icon::Check } else { Icon::Mood }, &i18n::tr(m), true, ("add_mood", i)) {
+            if menu_added_row(ui, pal, Icon::Mood, &i18n::tr(m), on, true, ("add_mood", i)) {
                 if on {
                     self.set_song_mood(paths, &format!("{}{m}", realhires::moods::NOT));
                 } else {
@@ -1196,12 +1279,26 @@ pub(crate) fn menu_row_n(ui: &mut Ui, pal: &Palette, icon: Icon, label: &str, en
 
 /// `menu_row_n()` with the row's own id.
 pub(crate) fn menu_row_id(ui: &mut Ui, pal: &Palette, icon: Icon, label: &str, enabled: bool, id: egui::Id) -> bool {
+    menu_row_in(ui, pal, icon, label, enabled, id, None)
+}
+
+/// Android 1.3.0 (the user's ask of 2026-12-15, "it's difficult to tell what's added at a glance,
+/// colour the ones that are added"): a row of the + menu for a playlist or a mood, a tick and its
+/// name in the accent colour once the songs are in it, else `icon` in the text's colour.
+pub(crate) fn menu_added_row(ui: &mut Ui, pal: &Palette, icon: Icon, label: &str, added: bool, enabled: bool, id: (&'static str, usize)) -> bool {
+    let id = ui.scope_id().with(id);
+    let (icon, colour) = if added { (Icon::Check, Some(pal.accent)) } else { (icon, None) };
+    menu_row_in(ui, pal, icon, label, enabled, id, colour)
+}
+
+/// A menu row; `colour` in place of the text's colour (the + menu's rows already added).
+fn menu_row_in(ui: &mut Ui, pal: &Palette, icon: Icon, label: &str, enabled: bool, id: egui::Id, colour: Option<Color32>) -> bool {
     let (r, _) = ui.allocate_exact_size(vec2(ui.available_width(), MENU_ROW), Sense::hover());
     let resp = ui.interact(r, id, if enabled { Sense::click() } else { Sense::hover() });
     if enabled && (resp.is_pointer_button_down_on() || resp.hovered()) {
         ui.painter().rect_filled(r, CornerRadius::same(8), pal.row_hover);
     }
-    let colour = if enabled { pal.text } else { pal.secondary.gamma_multiply(0.6) };
+    let colour = colour.unwrap_or(if enabled { pal.text } else { pal.secondary.gamma_multiply(0.6) });
     icons::paint(ui.painter(), Rect::from_center_size(pos2(r.left() + 17.0, r.center().y), vec2(20.0, 20.0)), icon, colour);
     let g = crate::pages::elided(ui, label, look::text(15.0), colour, r.width() - 52.0);
     ui.painter().galley(pos2(r.left() + 42.0, r.center().y - g.size().y / 2.0), g, colour);

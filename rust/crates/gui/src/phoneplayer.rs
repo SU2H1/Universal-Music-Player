@@ -68,28 +68,44 @@ pub(crate) fn gradient(p: &egui::Painter, rect: Rect, stops: &[(f32, Color32)]) 
 /// fading into `top` so that no edge of it shows, and a light shade of `top` under the status
 /// bar, so that the button and the texts over it can be read.  Returns where the cover lies.
 pub fn backdrop(ui: &Ui, top: Color32, bottom: Color32, cover: Option<&egui::TextureHandle>, fade_end: f32) -> Option<Rect> {
-    backdrop_sliding(ui, top, bottom, cover, fade_end, 0.0, None)
+    backdrop_sliding(ui, top, bottom, cover, fade_end, 0.0, None, cover.is_some(), None)
 }
 
 /// `backdrop()` with the cover moved `dx` sideways by a finger (APK 1.2, `Player::cover_slide()`)
 /// and `beside` (the next song's cover when it moves left, the previous one's when it moves
-/// right, None while it is on its way) coming in after it, a cover's width away.
-pub fn backdrop_sliding(ui: &Ui, top: Color32, bottom: Color32, cover: Option<&egui::TextureHandle>, fade_end: f32, dx: f32, beside: Option<&egui::TextureHandle>) -> Option<Rect> {
+/// right, None while it is on its way) coming in after it, a cover's width away. `across`: a
+/// picture lies across the top, `cover` or the jacket turning there (`jacket.rs`), so `top`
+/// alone reaches down to its foot and `bottom` begins only below it (Android 1.3.0, the
+/// user's report of 2026-12-15, "Weird artifact during rotation of jacket": while the jacket
+/// turned, the colours began at the screen's top, so the turn's fade into `top` ended on a
+/// darker colour, a hard edge across the screen).
+#[allow(clippy::too_many_arguments)]
+#[allow(clippy::too_many_arguments)]
+pub fn backdrop_sliding(ui: &Ui, top: Color32, bottom: Color32, cover: Option<&egui::TextureHandle>, fade_end: f32, dx: f32, beside: Option<&egui::TextureHandle>, across: bool, tilt: Option<egui::Vec2>) -> Option<Rect> {
     let screen = ui.ctx().viewport_rect();
     let p = crate::phone::painter_in(ui, screen);
     let rect = seamless_rect(screen, fade_end);
-    let from = cover.map_or(screen.top(), |_| rect.bottom().min(screen.bottom()));
+    let from = if across { rect.bottom().min(screen.bottom()) } else { screen.top() };
     p.rect_filled(Rect::from_min_max(screen.min, pos2(screen.right(), from)), 0.0, top);
     gradient(&p, Rect::from_min_max(pos2(screen.left(), from), screen.max), &[(0.0, top), (1.0, bottom)]);
     let tex = cover?;
+    // (the picture stays in the cover's place: moved with the phone's tilt, it never shows under
+    // the fade)
+    let p = p.with_clip_rect(p.clip_rect().intersect(Rect::from_min_max(pos2(screen.left(), screen.top().min(rect.top())), pos2(screen.right(), rect.bottom()))));
     let paint = |t: &egui::TextureHandle, r: Rect| {
         p.add(egui::epaint::RectShape::filled(r, CornerRadius::ZERO, Color32::WHITE).with_texture(t.id(), Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0))));
     };
-    paint(tex, rect.translate(vec2(dx, 0.0)));
+    // (Android 1.3.0: following the phone's tilt, the picture is drawn `phonetilt::MAX` larger on
+    // each side and moved, so no edge shows, `phonetilt.rs`)
+    let (picture, shift) = match tilt {
+        Some(t) => (rect.expand(crate::phonetilt::MAX), t),
+        None => (rect, vec2(0.0, 0.0)),
+    };
+    paint(tex, picture.translate(vec2(dx, 0.0) + shift));
     if dx != 0.0 {
         if let Some(b) = beside {
             let away = if dx < 0.0 { rect.width() } else { -rect.width() };
-            paint(b, rect.translate(vec2(dx + away, 0.0)));
+            paint(b, picture.translate(vec2(dx + away, 0.0) + shift));
         }
     }
     cover_fade(&p, rect, top);

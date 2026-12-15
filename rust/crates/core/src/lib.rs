@@ -86,6 +86,8 @@ pub mod scrobble;
 // 2.8 (issue #13 item 13): likes, playlists and history travel with the library
 pub mod librarydata;
 pub mod verdict;
+// Android 1.3.0: the shape of a song for the phone's waveform seek bar
+pub mod waveform;
 pub mod webinfo;
 pub mod vsthost;
 
