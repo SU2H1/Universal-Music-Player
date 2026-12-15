@@ -753,6 +753,21 @@ impl Player {
         }
     }
 
+    /// A phone's picture of an artist in a list, a card or a menu (Android 1.3.1, the user's
+    /// report of 2026-12-15, "Artist icon still uses latest album jacket"): the photo the user
+    /// chose, else the artist's photo from the internet (asked for the first time it is shown),
+    /// else the cover of the artist's latest album, as on the artist's own page.
+    pub(crate) fn artist_icon(&mut self, name: &str, albums: &[usize]) -> Option<egui::TextureHandle> {
+        if let Some((tex, _)) = self.artist_chosen(name) {
+            return Some(tex);
+        }
+        if let Some(tex) = self.artist_known(name, albums).and_then(|k| k.tex.clone()) {
+            return Some(tex);
+        }
+        let a = self.latest_album(albums)?;
+        self.covers.get(&self.lib.albums[a].key, &self.lib.album_paths[a])
+    }
+
     /// The artist's latest album (the latest year, else the last of the list): its index.
     pub(crate) fn latest_album(&self, albums: &[usize]) -> Option<usize> {
         albums

@@ -52,6 +52,19 @@ public class UmpActivity extends NativeActivity {
     /** Characters to delete before and after the cursor. */
     static native void imeDelete(int before, int after);
 
+    /** Android 1.3.1: a line for the app's log (a warning, or an entry of Debug mode), such as
+     *  why the keyboard did not come up or what another app's sound did to the music. */
+    static native void logLine(boolean warning, String line);
+
+    /** {@link #logLine}, left out when the app's library has not registered it yet. */
+    static void log(boolean warning, String line) {
+        try {
+            logLine(warning, line);
+        } catch (Throwable e) {
+            // (the app's library is not running yet: nothing to write to)
+        }
+    }
+
     /** A button of the phone's media controls ({@link Media#PLAY}…; for SEEK_TO the position in ms). */
     static native void mediaAction(int action, long arg);
 
@@ -431,71 +444,126 @@ public class UmpActivity extends NativeActivity {
         runOnUiThread(new Runnable() {
             @Override
             public void run() {
-                final InputMethodManager imm = (InputMethodManager) getSystemService(Context.INPUT_METHOD_SERVICE);
+                InputMethodManager imm = (InputMethodManager) getSystemService(Context.INPUT_METHOD_SERVICE);
                 if (imm == null || typing == null) {
                     return;
                 }
                 typing.wanted = show;
+                typing.composing = "";
+                typing.removeCallbacks(typing.retry);
+                typing.removeCallbacks(typing.check);
                 if (show) {
-                    typing.composing = "";
-                    // Android 1.3.0 (the user's report of 2026-12-15, "Keyboard not showing up
-                    // when editing tags"): the view kept the focus while no text box was in use,
-                    // so Android connected no typing to it (it was no text box then); it gives up
-                    // the focus and takes it again, now as a text box, so Android connects the
-                    // keyboard to it before it is asked to show
-                    if (typing.hasFocus() && !imm.isActive(typing)) {
-                        typing.clearFocus();
-                    }
-                    typing.requestFocus();
-                    imm.restartInput(typing);
-                    if (!imm.showSoftInput(typing, 0)) {
-                        // (not connected yet: once more when Android has caught up)
-                        typing.postDelayed(new Runnable() {
-                            @Override
-                            public void run() {
-                                if (typing.wanted) {
-                                    typing.requestFocus();
-                                    imm.restartInput(typing);
-                                    imm.showSoftInput(typing, 0);
-                                }
-                            }
-                        }, 120);
-                    }
-                    if (Build.VERSION.SDK_INT >= 30) {
-                        android.view.WindowInsetsController insets = getWindow().getInsetsController();
-                        if (insets != null) {
-                            insets.show(android.view.WindowInsets.Type.ime());
-                        }
-                    }
+                    typing.take(imm);
+                    // (once more when Android has caught up with the focus, and a line in the
+                    // app's log if the keyboard is still not up after that)
+                    typing.postDelayed(typing.retry, 150);
+                    typing.postDelayed(typing.check, 800);
                 } else {
-                    typing.composing = "";
                     imm.hideSoftInputFromWindow(typing.getWindowToken(), 0);
+                    typing.release();
                 }
             }
         });
     }
 
     /**
-     * The view the keyboard is connected to: one pixel, never drawn into. It counts as a text box
-     * only while the app has asked for the keyboard (the user's report of 2026-12-14: the keyboard
-     * came up on the Settings page with no text box in use): with adjustResize, Android shows the
-     * keyboard by itself when a window gains the focus with a text box focused in it (opening the
-     * app, coming back from the installer or the share sheet), and this view keeps the focus.
+     * The view the keyboard is connected to: one pixel, never drawn into.
+     *
+     * Android 1.3.1 (the user's report of 2026-12-15, "Keyboard not appearing", on the Rename
+     * page; 1.2 and 1.3.0 had the same with the tag sheet): it is always a text box for Android,
+     * as in 1.1, whose keyboard came up; 1.2 made it one only while the app had asked for the
+     * keyboard, and since then the keyboard never came up. What 1.2 wanted (the user's report of
+     * 2026-12-14: the keyboard came up on the Settings page with no text box in use, because
+     * Android brings the keyboard back by itself when the window gains the focus with a text box
+     * focused in it) is kept another way: while no text box of the app is in use, this view
+     * cannot take the focus at all, so no text box has it.
      */
-    static class Typing extends View {
+    final class Typing extends View {
         String composing = "";
         /** whether the app has a text box in use (showKeyboard(true) and not false since) */
         boolean wanted = false;
 
+        /** the keyboard is asked for again if it has not come up (Android was still catching up) */
+        final Runnable retry = new Runnable() {
+            @Override
+            public void run() {
+                InputMethodManager imm = (InputMethodManager) UmpActivity.this.getSystemService(Context.INPUT_METHOD_SERVICE);
+                if (wanted && imm != null && !keyboardUp(imm)) {
+                    take(imm);
+                }
+            }
+        };
+
+        /** what stopped the keyboard goes into the app's log, to find out why on that phone */
+        final Runnable check = new Runnable() {
+            @Override
+            public void run() {
+                InputMethodManager imm = (InputMethodManager) UmpActivity.this.getSystemService(Context.INPUT_METHOD_SERVICE);
+                if (wanted && imm != null && !keyboardUp(imm)) {
+                    log(true, "The keyboard did not come up: Android " + Build.VERSION.SDK_INT
+                            + ", " + Build.MANUFACTURER + " " + Build.MODEL
+                            + ", focused " + hasFocus() + ", window focused " + hasWindowFocus()
+                            + ", connected " + imm.isActive(Typing.this) + ", accepting text "
+                            + imm.isAcceptingText() + ", keyboard " + currentKeyboard() + ".");
+                }
+            }
+        };
+
         Typing(Context context) {
             super(context);
-            setFocusable(true);
-            setFocusableInTouchMode(true);
+            setFocusable(false);
+            setFocusableInTouchMode(false);
         }
 
         @Override
         public boolean onCheckIsTextEditor() {
-            return wanted;
+            return true;
+        }
+
+        /** Takes the focus as a text box, connects the keyboard to it and asks for it. */
+        void take(InputMethodManager imm) {
+            setFocusable(true);
+            setFocusableInTouchMode(true);
+            requestFocus();
+            imm.restartInput(this);
+            imm.showSoftInput(this, 0);
+            if (Build.VERSION.SDK_INT >= 30) {
+                android.view.WindowInsetsController insets = UmpActivity.this.getWindow().getInsetsController();
+                if (insets != null) {
+                    insets.show(android.view.WindowInsets.Type.ime());
+                }
+            }
+        }
+
+        /** Gives the focus up and cannot take it again until the next {@link #take}. */
+        void release() {
+            // (not focusable first: giving the focus up while still focusable can hand it
+            // straight back to this view, the only one that can take it)
+            setFocusableInTouchMode(false);
+            setFocusable(false);
+            if (hasFocus()) {
+                clearFocus();
+            }
+        }
+
+        /** Whether the keyboard is up (before Android 11: connected to this view). */
+        boolean keyboardUp(InputMethodManager imm) {
+            if (Build.VERSION.SDK_INT >= 30) {
+                android.view.WindowInsets insets = getRootWindowInsets();
+                return insets != null && insets.isVisible(android.view.WindowInsets.Type.ime());
+            }
+            return imm.isActive(this) && imm.isAcceptingText();
+        }
+
+        /** The keyboard app the phone uses, for the log line. */
+        String currentKeyboard() {
+            try {
+                String id = android.provider.Settings.Secure.getString(UmpActivity.this.getContentResolver(),
+                        android.provider.Settings.Secure.DEFAULT_INPUT_METHOD);
+                return id == null ? "unknown" : id;
+            } catch (Exception e) {
+                return "unknown";
+            }
         }
 
         @Override

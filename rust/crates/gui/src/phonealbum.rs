@@ -1162,7 +1162,9 @@ impl Player {
     fn group_sheet(&mut self, ui: &mut Ui, pal: &Palette, kind: &'static str, name: &str, card: bool) -> bool {
         let Some(gi) = self.lib.find_group(kind, name) else { return true };
         let albums = self.lib.group_albums.get(kind).and_then(|v| v.get(gi)).cloned().unwrap_or_default();
-        let picture = self.latest_album(&albums).and_then(|i| self.covers.get(&self.lib.albums[i].key, &self.lib.album_paths[i]));
+        let round = matches!(kind, "artists" | "album_artists");
+        // (an artist's photo, Android 1.3.1)
+        let picture = if round { self.artist_icon(name, &albums) } else { self.latest_album(&albums).and_then(|i| self.covers.get(&self.lib.albums[i].key, &self.lib.album_paths[i])) };
         let paths = self.group_songs(kind, name);
         let small = format!("{} | {}", crate::player::plural(albums.len(), "album"), crate::player::plural(paths.len(), "song"));
         let word = match kind {
@@ -1172,7 +1174,6 @@ impl Player {
             "composers" => tr!("Composer"),
             _ => tr!("Year"),
         };
-        let round = matches!(kind, "artists" | "album_artists");
         let label = crate::player::group_label(kind, name);
         self.sheet_head(ui, pal, picture, round, &label, word, &small);
         let mut done = false;

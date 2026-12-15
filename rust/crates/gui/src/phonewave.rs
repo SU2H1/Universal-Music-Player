@@ -36,6 +36,48 @@ const PILL_PAD: f32 = 7.0;
 const PILL_GAP: f32 = 4.0;
 /// The bars fade out over this much at the waveform's two ends.
 const EDGE_FADE: f32 = 18.0;
+/// Android 1.3.1: the bars' scale is this many times the distance (dB) from the song's loudest
+/// bar to the bar a quarter of the way up from its quietest, so that bar stands at three fifths
+/// of the height in every song ...
+const SPREAD_SCALE: f64 = 2.5;
+/// ... but never less than this (a song as loud all through stays even) nor more than the
+/// shape's own range (`waveform::RANGE_DB`).
+const MIN_SCALE_DB: f64 = 6.0;
+
+/// Android 1.3.1 (the user's question of 2026-12-15, "Why is the sound wave not as dynamic as
+/// reference", with the two waveforms side by side): the heights (0..=1) of `count` bars drawn
+/// from a song's shape. Until 1.3.0 a bar was the loudest step it covered on the shape's fixed
+/// 36 dB scale, and a loud modern master moves only 2 to 5 dB over the song, so every bar stood
+/// at about nine tenths of the height. Now a bar is the average power of the steps it covers, and
+/// the scale follows the song's own range: the loudest bar is full height, the bar a quarter of
+/// the way up from the quietest three fifths (`SPREAD_SCALE`), quieter parts lower in proportion,
+/// silence nothing. The shapes kept
+/// in library.sqlite are unchanged, so no song is measured again.
+pub fn bar_heights(shape: &[u8], count: usize) -> Vec<f32> {
+    let n = shape.len();
+    if n == 0 || count == 0 {
+        return vec![0.0; count];
+    }
+    // a step's level (dB below the song's loudest step), None for silence
+    let db_of = |v: u8| (v > 0).then(|| (v as f64 / 255.0 - 1.0) * waveform::RANGE_DB);
+    let bars: Vec<Option<f64>> = (0..count)
+        .map(|k| {
+            let a = (k * n / count).min(n - 1);
+            let b = ((k + 1) * n / count).max(a + 1).min(n);
+            let power: f64 = shape[a..b].iter().filter_map(|&v| db_of(v)).map(|db| 10f64.powf(db / 10.0)).sum();
+            (power > 0.0).then(|| 10.0 * (power / (b - a) as f64).log10())
+        })
+        .collect();
+    let mut loud: Vec<f64> = bars.iter().flatten().copied().collect();
+    if loud.is_empty() {
+        return vec![0.0; count];
+    }
+    loud.sort_by(|a, b| a.total_cmp(b));
+    let top = loud[loud.len() - 1];
+    let quarter = loud[loud.len() / 4];
+    let scale = ((top - quarter) * SPREAD_SCALE).clamp(MIN_SCALE_DB, waveform::RANGE_DB);
+    bars.iter().map(|b| b.map_or(0.0, |db| (1.0 + (db - top) / scale).clamp(0.0, 1.0) as f32)).collect()
+}
 
 /// The songs' shapes asked for (None: it could not be measured), and the waveform's drag.
 #[derive(Default)]
@@ -47,6 +89,9 @@ pub struct Waves {
     /// while a finger drags the waveform: the song's position when it started, where the finger
     /// went down, and how far it has gone
     drag: Option<(f64, f32, f32)>,
+    /// the bars' heights for the shape and the number of bars drawn last (`bar_heights()`,
+    /// worked out again only when either changes)
+    heights: Option<(Arc<Vec<u8>>, usize, Vec<f32>)>,
     /// (tests) the parts drawn last
     pub hits: WaveHits,
 }
@@ -191,19 +236,23 @@ impl Player {
         let painter = ui.painter().with_clip_rect(wave);
         let (dim, bright) = (pal.text.gamma_multiply(0.32), pal.text.gamma_multiply(0.88));
         let tallest = wave.height();
+        let heights = match &shape {
+            Some(s) if !s.is_empty() => {
+                let memo = &mut self.phone.wave.heights;
+                if !memo.as_ref().is_some_and(|(m, c, _)| Arc::ptr_eq(m, s) && *c == count) {
+                    *memo = Some((s.clone(), count, bar_heights(s, count)));
+                }
+                memo.as_ref().map(|(_, _, h)| h.clone()).unwrap_or_default()
+            }
+            _ => vec![],
+        };
         let mut bars = vec![];
         for k in 0..count {
             let x = wave.center().x + ((k as f32 + 0.5) / count as f32 - frac) * w;
             if x < wave.left() - BAR_W || x > wave.right() + BAR_W {
                 continue;
             }
-            let v = match &shape {
-                Some(s) if !s.is_empty() => {
-                    let (a, b) = (k * s.len() / count, ((k + 1) * s.len() / count).max(k * s.len() / count + 1).min(s.len()));
-                    s[a..b].iter().copied().max().unwrap_or(0) as f32 / 255.0
-                }
-                _ => 0.0,
-            };
+            let v = heights.get(k).copied().unwrap_or(0.0);
             let h = (v * tallest).max(BAR_W);
             let r = Rect::from_center_size(pos2(x, cy), vec2(BAR_W, h));
             let played = (k as f32 + 0.5) / (count as f32) < frac;
@@ -238,5 +287,54 @@ impl Player {
         let left_pill = pill(ui, format!("-{}", fmt_time((dur - shown).max(0.0))), None, Some(play.right() + PILL_GAP));
         hits.transport = Some(row);
         self.phone.wave.hits = WaveHits { wave: Some(wave), played: Some(played_pill), left: Some(left_pill), bars, shown };
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A shape step for a level `db` below the song's loudest step.
+    fn step(db: f64) -> u8 {
+        ((1.0 + db / waveform::RANGE_DB) * 255.0).round() as u8
+    }
+
+    /// Android 1.3.1: a loud master that moves only a few dB over the song (verses 4 dB below
+    /// the choruses, a quieter bridge) gets bars of clearly different heights, not all about nine
+    /// tenths as in 1.3.0; a short loud moment does not lift its whole bar to the top.
+    #[test]
+    fn a_loud_master_gets_varied_bars_131() {
+        let mut shape = vec![];
+        for part in [-4.0, 0.0, -4.0, 0.0, -9.0, 0.0] {
+            shape.extend(std::iter::repeat(step(part)).take(40));
+        }
+        let h = bar_heights(&shape, 60);
+        assert_eq!(h.len(), 60);
+        let (chorus, verse, bridge) = (h[15], h[5], h[45]);
+        assert!((chorus - 1.0).abs() < 0.01, "the choruses at full height: {h:?}");
+        assert!(verse < 0.65 && verse > 0.4, "the verses clearly lower: {verse}");
+        assert!(bridge < verse, "the bridge lower still: {bridge} {verse}");
+        // 1.3.0's bars stood at 0.89, 1.0, 0.75 for the same song
+        assert!(chorus - verse > 0.3);
+        // a quarter-second spike in a verse's bar
+        let mut spiked = shape.clone();
+        spiked[1] = step(0.0);
+        let s = bar_heights(&spiked, 60);
+        assert!(s[0] < 0.95, "one loud step does not make its bar full height: {}", s[0]);
+    }
+
+    /// A song as loud all through stays even, a dynamic one keeps its range, silence is nothing.
+    #[test]
+    fn even_dynamic_and_silent_songs_131() {
+        let even: Vec<u8> = (0..240).map(|i| step(-((i % 3) as f64) * 0.3)).collect();
+        assert!(bar_heights(&even, 60).iter().all(|&h| h > 0.85), "an even song stays even");
+        let mut dynamic: Vec<u8> = (0..240).map(|i| step(-30.0 * (1.0 - i as f64 / 239.0))).collect();
+        dynamic[..20].iter_mut().for_each(|v| *v = 0);
+        let h = bar_heights(&dynamic, 60);
+        assert!(h[..5].iter().all(|&v| v == 0.0), "silence: {:?}", &h[..5]);
+        assert!(h[59] > 0.99 && h[30] > 0.2 && h[30] < 0.8, "a crescendo rises across the bars: {h:?}");
+        assert!(h.windows(2).skip(5).all(|w| w[1] >= w[0]));
+        assert_eq!(bar_heights(&[], 10), vec![0.0; 10]);
+        assert_eq!(bar_heights(&[0; 240], 4), vec![0.0; 4]);
     }
 }

@@ -603,15 +603,23 @@ impl Player {
         // Play On, the quality and the queue; Previous, Play and Next; the position; the row of
         // +, the sleep timer, Shuffle and Repeat; the song
         let foot = Rect::from_min_max(pos2(col.left() + m, col.bottom() - 58.0), pos2(col.right() - m, col.bottom() - 12.0));
-        let transport = Rect::from_center_size(pos2(col.center().x, foot.top() - 40.0), vec2(col.width() - 2.0 * m, 64.0));
-        let bar = Rect::from_center_size(pos2(col.center().x, transport.top() - 20.0), vec2(col.width() - 2.0 * m - 84.0, 4.0));
         // Android 1.3.0 (the user's ask of 2026-12-15, "Implement this to default"): by default one
         // row of Previous, the song's waveform with Play and the times, and Next takes the place of
         // the position bar and the row under it (`phonewave.rs`); Layout's Thin bar keeps them
         let thin = self.state.layout.thin_seek_bar();
-        let wave_row = Rect::from_center_size(pos2(col.center().x, foot.top() - 56.0), vec2(col.width() - 2.0 * (m - 6.0), 72.0));
-        let row = Rect::from_min_max(pos2(col.left() + m - 8.0, bar.top() - 62.0), pos2(col.right() - m + 8.0, bar.top() - 18.0));
-        let song_top = row.top() - 72.0;
+        // Android 1.3.1 (the user's report of 2026-12-15, "A lot of dead space on top, and since
+        // it's squeezed in, use the space"): held upright on a tall phone, the room between the
+        // picture (`SEAMLESS_MAX` times the screen's width tall at most, or the square jacket) and
+        // the song stayed empty while the rows under it sat close together; that room is shared
+        // out between the rows (`spread_rows()`), so the song starts where the picture ends
+        let square_cover = self.state.layout.square_cover();
+        let spare = if side_stage.is_none() { spare_room(ui.ctx().viewport_rect(), col, m, square_cover) } else { 0.0 };
+        let lift = spread_rows(spare, thin);
+        let transport = Rect::from_center_size(pos2(col.center().x, foot.top() - 40.0 - lift.transport), vec2(col.width() - 2.0 * m, 64.0));
+        let bar = Rect::from_center_size(pos2(col.center().x, foot.top() - 92.0 - lift.bar), vec2(col.width() - 2.0 * m - 84.0, 4.0));
+        let wave_row = Rect::from_center_size(pos2(col.center().x, foot.top() - 56.0 - lift.wave), vec2(col.width() - 2.0 * (m - 6.0), 72.0));
+        let row = Rect::from_min_max(pos2(col.left() + m - 8.0, foot.top() - 156.0 - lift.row), pos2(col.right() - m + 8.0, foot.top() - 112.0 - lift.row));
+        let song_top = row.top() - 72.0 - (lift.song - lift.row);
         // the user's ask of 2026-12-14 ("I want the jacket to be seamless ... not a square
         // image"): the player takes the cover's colour, and held upright the cover fills the top
         // of the screen from edge to edge, under the status bar, fading into that colour above
@@ -922,5 +930,73 @@ impl Player {
             fs.up_next = up_next_on;
             fs.hits = hits;
         }
+    }
+}
+
+/// Android 1.3.1: how far the rows of the phone's full-screen player, held upright, may move up
+/// (points): the room between where the song started before (58 + 228 points above the
+/// column's foot) and the end of the picture above it, the seamless picture's most
+/// (`phoneplayer::SEAMLESS_MAX` times the screen's width, and the 8 points of its fade) or the
+/// square jacket's place (64 points from the column's top, its width less the margins, and 16
+/// points under it); nothing on a screen with no such room, at most `SPREAD_MOST`.
+pub(crate) fn spare_room(screen: Rect, col: Rect, margin: f32, square: bool) -> f32 {
+    let song_top = col.bottom() - 58.0 - 228.0;
+    let picture_end = if square {
+        col.top() + 64.0 + (col.width() - 2.0 * margin) + 16.0
+    } else {
+        screen.top() + screen.width() * crate::phoneplayer::SEAMLESS_MAX + 8.0
+    };
+    (song_top - picture_end).clamp(0.0, SPREAD_MOST)
+}
+
+/// The most the rows move up (a tablet held upright keeps them where they were).
+const SPREAD_MOST: f32 = 140.0;
+
+/// How far each row moves up for `spare` points of room: shared out evenly between the gaps
+/// above the foot (Play On and Up Next), so with the waveform (three gaps: the foot and the
+/// waveform, the waveform and the row of +, the row of + and the song) each gap grows by a
+/// third, and with the thin bar (four: the foot and Previous, Play and Next, the bar, the row of
+/// +, the song) by a quarter.
+#[derive(Debug, Default, Clone, Copy, PartialEq)]
+pub(crate) struct Lift {
+    pub transport: f32,
+    pub bar: f32,
+    pub wave: f32,
+    pub row: f32,
+    pub song: f32,
+}
+
+pub(crate) fn spread_rows(spare: f32, thin: bool) -> Lift {
+    if thin {
+        let g = spare / 4.0;
+        Lift { transport: g, bar: 2.0 * g, wave: 0.0, row: 3.0 * g, song: spare }
+    } else {
+        let g = spare / 3.0;
+        Lift { transport: 0.0, bar: 0.0, wave: g, row: 2.0 * g, song: spare }
+    }
+}
+
+#[cfg(test)]
+mod spread_tests {
+    use super::*;
+
+    /// Android 1.3.1: the room under the picture of a tall phone goes to the rows, none on a
+    /// short screen or a tablet held upright, and every gap grows alike.
+    #[test]
+    fn the_rows_share_the_room_under_the_picture_131() {
+        let screen = |w: f32, h: f32| Rect::from_min_size(pos2(0.0, 0.0), vec2(w, h));
+        let tall = screen(412.0, 915.0);
+        let room = spare_room(tall, tall, 20.0, false);
+        assert!((room - (915.0 - 286.0 - (412.0 * crate::phoneplayer::SEAMLESS_MAX + 8.0))).abs() < 0.01, "{room}");
+        assert_eq!(spare_room(screen(412.0, 700.0), screen(412.0, 700.0), 20.0, false), 0.0, "a short screen");
+        assert_eq!(spare_room(screen(800.0, 1280.0), screen(800.0, 1280.0), 20.0, false), 0.0, "a tablet");
+        assert_eq!(spare_room(screen(412.0, 2400.0), screen(412.0, 2400.0), 20.0, false), SPREAD_MOST);
+        let square = spare_room(tall, tall, 20.0, true);
+        assert_eq!(square, (629.0f32 - (64.0 + 372.0 + 16.0)).min(SPREAD_MOST), "the square jacket's place");
+        let w = spread_rows(90.0, false);
+        assert_eq!((w.wave, w.row, w.song), (30.0, 60.0, 90.0));
+        let t = spread_rows(80.0, true);
+        assert_eq!((t.transport, t.bar, t.row, t.song), (20.0, 40.0, 60.0, 80.0));
+        assert_eq!(spread_rows(0.0, false), Lift::default());
     }
 }

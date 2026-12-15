@@ -187,6 +187,22 @@ mod android {
         .resolve::<jni::errors::LogErrorAndDefault>()
     }
 
+    /// Android 1.3.1: a line for the app's log from the Java side (`UmpActivity.log()`): a
+    /// warning (the keyboard was asked for and did not come up, with what stopped it), or an
+    /// entry of Debug mode (what another app's sound did: the audio focus, `Focus.java`).
+    extern "system" fn log_line<'local>(mut env: EnvUnowned<'local>, _class: JClass<'local>, warning: jni::sys::jboolean, line: JString<'local>) {
+        env.with_env(|env| -> jni::errors::Result<()> {
+            let line = line.try_to_string(env)?;
+            if warning == jni::sys::jboolean::from(true) {
+                let _ = realhires::applog::warning("android", &line);
+            } else {
+                let _ = realhires::applog::debug("android", &line);
+            }
+            Ok(())
+        })
+        .resolve::<jni::errors::LogErrorAndDefault>()
+    }
+
     /// Hands `UmpActivity`'s native methods the functions above. Without them (an activity that
     /// is not `UmpActivity`) the keyboard types nothing, and the reason is logged.
     pub fn register() {
@@ -200,6 +216,7 @@ mod android {
                     NativeMethod::from_raw_parts(jni_str!("imeCommit"), jni_str!("(Ljava/lang/String;)V"), ime_commit as *mut c_void),
                     NativeMethod::from_raw_parts(jni_str!("imeKey"), jni_str!("(I)V"), ime_key as *mut c_void),
                     NativeMethod::from_raw_parts(jni_str!("imeDelete"), jni_str!("(II)V"), ime_delete as *mut c_void),
+                    NativeMethod::from_raw_parts(jni_str!("logLine"), jni_str!("(ZLjava/lang/String;)V"), log_line as *mut c_void),
                 ]
             };
             unsafe { env.register_native_methods(&class, &methods) }

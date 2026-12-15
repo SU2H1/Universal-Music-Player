@@ -851,6 +851,15 @@ fn the_cover_across_the_screen_9() {
     let (across, square, title) = (fs.seamless.unwrap(), fs.cover.unwrap(), fs.title.unwrap());
     assert!(across.left() <= 0.0 && across.right() >= W && across.top() <= 0.0, "the cover does not fill the top from edge to edge: {across:?}");
     assert!(across.bottom() > square.center().y && across.bottom() < title.top(), "the cover fades out above the song: {across:?} {title:?}");
+    // Android 1.3.1 (the user's report of 2026-12-15, "A lot of dead space on top, and since it's
+    // squeezed in, use the space"): the song starts right under the picture (it began 94 points
+    // lower, under an empty band), and that room went to the gaps between the rows under it
+    assert!(title.top() - across.bottom() < 16.0, "an empty band between the picture and the song: {across:?} {title:?}");
+    let b = |k: &str| fs.button(k).unwrap_or_else(|| panic!("no {k}: {:?}", fs.buttons));
+    let (add, play_on, wave) = (b("add"), b("play_on"), fs.transport.unwrap());
+    assert!(add.top() - title.bottom() > 40.0, "the song and the row of +: {title:?} {add:?}");
+    assert!(wave.top() - add.bottom() > 40.0 && play_on.top() - wave.bottom() > 40.0, "the rows spread out: {add:?} {wave:?} {play_on:?}");
+    assert!(play_on.bottom() <= H && wave.top() > across.bottom(), "{wave:?} {play_on:?}");
     let shown = pictures(&ctx, &mut p);
     assert!(shown.iter().any(|r| (r.min - across.min).length() < 0.5 && (r.max - across.max).length() < 0.5), "the cover is not painted across the screen: {shown:?}");
     assert!(!shown.contains(&square), "the square jacket is painted over the cover: {shown:?}");
@@ -907,8 +916,16 @@ fn the_cover_across_the_screen_9() {
     );
     assert_eq!(colours_from(&s).len(), 1);
     p.jacket.hold_fade(false);
-    p.np_songs = false;
     drop(animation);
+    settle(&ctx, &mut p);
+    // Android 1.3.1 (the user's report of 2026-12-15, "Responsiveness of pressing song behind
+    // song is slow"): one tap on a song on the jacket's back plays it (it took a double tap)
+    let rows = p.np_hits.album_songs.clone();
+    let bravo = rows.iter().find(|r| r.1 == songs[1]).unwrap_or_else(|| panic!("Bravo on the back: {rows:?}")).0;
+    tap(&ctx, &mut p, bravo.center());
+    assert_eq!(p.now.as_ref().map(|n| n.path.clone()), Some(songs[1].clone()), "one tap plays the song");
+    assert!(p.np_songs, "the back stays");
+    p.np_songs = false;
     settle(&ctx, &mut p);
     // the square still takes a tap: the album's page
     tap(&ctx, &mut p, square.center());

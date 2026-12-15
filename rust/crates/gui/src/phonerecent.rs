@@ -45,6 +45,8 @@ struct Found {
     /// the album whose cover it shows
     album: Option<usize>,
     round: bool,
+    /// an artist's albums (its photo is shown, Android 1.3.1)
+    albums: Vec<usize>,
 }
 
 impl Player {
@@ -86,7 +88,7 @@ impl Player {
                 if !card.intersects(row) {
                     continue;
                 }
-                let tex = f.album.and_then(|a| self.covers.get(&self.lib.albums[a].key, &self.lib.album_paths[a]));
+                let tex = if f.round { self.artist_icon(&f.name, &f.albums) } else { f.album.and_then(|a| self.covers.get(&self.lib.albums[a].key, &self.lib.album_paths[a])) };
                 let radius = if f.round { (JACKET / 2.0) as u8 } else { 8 };
                 crate::player::cover(&painter, r, tex.as_ref(), &f.name, radius);
                 let g = crate::pages::elided(ui, &f.name, look::title(13.5), pal.text, JACKET);
@@ -184,18 +186,19 @@ impl Player {
     fn recent_found_shown(&self, item: &str) -> Option<Found> {
         if let Some(key) = item.strip_prefix("album:") {
             let a = *self.lib.album_index.get(key)?;
-            return Some(Found { item: item.to_string(), name: tr_name(&self.lib.albums[a].title).to_string(), album: Some(a), round: false });
+            return Some(Found { item: item.to_string(), name: tr_name(&self.lib.albums[a].title).to_string(), album: Some(a), round: false, albums: vec![] });
         }
         if let Some(name) = item.strip_prefix("artist:") {
             let (kind, i) = ["artists", "album_artists"].iter().find_map(|k| self.lib.find_group(k, name).map(|i| (*k, i)))?;
             let g = &self.lib.groups(kind)[i];
             let album = g.tracks.iter().find_map(|t| self.lib.album_index.get(&t.song().album_key()).copied());
-            return Some(Found { item: item.to_string(), name: g.name.clone(), album, round: true });
+            let albums = self.lib.group_albums.get(kind).and_then(|v| v.get(i)).cloned().unwrap_or_default();
+            return Some(Found { item: item.to_string(), name: g.name.clone(), album, round: true, albums });
         }
         let path = item.strip_prefix("song:")?;
         let t = self.lib.track(path)?;
         let album = self.lib.album_index.get(&t.song().album_key()).copied();
-        Some(Found { item: item.to_string(), name: t.display_title(), album, round: false })
+        Some(Found { item: item.to_string(), name: t.display_title(), album, round: false, albums: vec![] })
     }
 
     /// After the search page was drawn with words in its box: what it opened (an album's or an

@@ -1,23 +1,13 @@
 ## What's new in <version>
 
-- **A widget for the home screen.** Hold an empty place on the home screen, choose **Widgets** and add Universal Music Player's: a wide bar in the colour of the cover with the cover at its left, the song and its artist, and **Dislike**, **Previous**, **Play** / **Pause**, **Next** and **Like**. A tap on the cover or the title opens the app.
-- **Other apps' sound comes first.** When another app starts to play (a YouTube video, a call, a voice message), the music pauses. After a short interruption, such as a notification or a navigation prompt, it goes on by itself.
-- **The cover moves as you tilt the phone.** The full-screen player's cover shifts a little with the phone's angle, as if it lay under the glass. **Settings → Appearance → Move the cover when the phone tilts** turns it off. The motion sensor is used only while the full-screen player shows.
-- **A waveform to seek with.** The full-screen player's progress is now the song's waveform, the part already played dimmed, with **Play** in its middle, the time played and the time left beside it, and **Previous** and **Next** at its two ends. **Settings → Appearance → Layout → Full-screen seek bar on a phone → Thin bar** brings back the old line.
-- **Playing from** moved from the top of the full-screen player to the space between **Play On** and **Up Next** at its foot. A long name scrolls, and a tap opens the playlist, mood or page the songs play from.
-- **Playback info leads somewhere.** Each stage of the card opens its page: the song opens its Properties, the decoder, ReplayGain, the resampling and the output open their settings (the setting lights up for a moment), the DSP opens the equalizer, and the volume shows the phone's volume control.
-- **What a song is in, at a glance.** In the **+** menu, the playlists and moods a song is already in have a tick and are drawn in the theme's colour.
-- **Artist pages.** An artist's page shows a photo of the artist from the internet and two lines about the artist under **Shuffle**, **Play** and **+**; **MORE** shows the rest.
-- **When to download.** **Settings → Library → Download from the internet** decides when the app fetches what it looks up by itself (artist and album information and photos, song information and lyrics): **On Wi-Fi only**, **On Wi-Fi and mobile data** or **Never**.
-- **Recently Played** on Home shows the songs played last, and a tap plays them from that song.
+This update fixes what was reported on 1.3.0.
 
-### Fixed since 1.2
-
-- The Playback info's volume said 100 % while the phone's volume was at 50 %. It now shows the phone's media volume.
-- The keyboard did not come up on some phones when a field of the tag sheet was tapped.
-- Turning a jacket over left a hard line across the cover's colour, and the turned picture disappeared for a moment.
-- The status bar stayed bright over the dimmed player while Playback info was open.
-- Recently Played's second page sprang back instead of turning.
+- **The keyboard comes up again** when a text box is tapped, such as on the Rename page and in the tag sheet. On some phones it had not come up since 1.2.
+- **Songs on the back of the jacket play with one tap.** They needed a double tap.
+- **The full-screen player uses its room.** On a tall phone the song now starts right where the cover ends, and the rows under it are spread over the space that stayed empty above the song.
+- **A livelier waveform.** Each bar shows the average loudness of its part of the song, on the song's own scale, so verses, choruses and quiet parts look different, also in loud recordings whose bars were nearly all the same height. Songs already measured are drawn the new way without being measured again.
+- **Artist pictures.** The round pictures of artists on the Artists page, in the **⋯** menu, in Mainstream's library and in the recent searches show the artist's photo from the internet, as the artist's page does, instead of the latest album's cover.
+- **Finding the cause of louder music.** With **Settings → Log → Debug mode** on, the log now also records when another app takes or gives back the sound and which equalizer the output device uses, to find why the music became louder on Bluetooth when a video app was opened. If the keyboard still stays down, the log says what Android reported.
 
 ## Download and install
 
