@@ -87,7 +87,15 @@ impl Player {
         }
         self.device_eq.applied = want;
         self.device_eq.device = Some(device.clone());
-        if self.state.use_device_eq(&device) {
+        let used = self.state.use_device_eq(&device);
+        // (Debug mode, Android 1.3.1: the user's report of 2026-12-15 that the music became
+        // louder on Bluetooth when a video app was opened; a change of device or pairing changes
+        // the equalizer, and with it how loud the songs are)
+        realhires::applog::debug(
+            "equalizer",
+            &format!("The output device is {device}; {}.", if used { "its paired equalizer is used" } else { "no equalizer is paired with it" }),
+        );
+        if used {
             self.set_eq();
         }
         self.sync_song_eq(); // a pairing in use silences the songs' own equalizers

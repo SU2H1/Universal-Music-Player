@@ -561,11 +561,11 @@ impl Player {
         resp.clicked()
     }
 
-    /// An artist's round picture: the cover of their latest album.
+    /// An artist's round picture: the artist's photo, else the cover of their latest album
+    /// (`artist_icon()`, Android 1.3.1).
     fn main_artist_picture(&mut self, painter: &egui::Painter, r: Rect, name: &str) {
         let albums = self.lib.find_group("artists", name).and_then(|i| self.lib.group_albums.get("artists").and_then(|v| v.get(i)).cloned()).unwrap_or_default();
-        let one = self.latest_album(&albums);
-        let tex = one.and_then(|a| self.covers.get(&self.lib.albums[a].key, &self.lib.album_paths[a]));
+        let tex = self.artist_icon(name, &albums);
         crate::player::cover(painter, r, tex.as_ref(), name, (r.width() / 2.0).min(255.0) as u8);
     }
 

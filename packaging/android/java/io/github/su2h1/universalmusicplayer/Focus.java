@@ -37,6 +37,11 @@ final class Focus {
     private static final AudioManager.OnAudioFocusChangeListener LISTENER = new AudioManager.OnAudioFocusChangeListener() {
         @Override
         public void onAudioFocusChange(int change) {
+            // Android 1.3.1 (the user's report of 2026-12-15: the music became louder on
+            // Bluetooth when a video app was opened): what another app's sound did, in the log
+            // of Debug mode, with the music's state then
+            UmpActivity.log(false, "Audio focus: " + name(change) + " while "
+                    + (state == Media.PLAYING ? "playing" : state == Media.PAUSED ? "paused" : "stopped") + ".");
             switch (change) {
                 case AudioManager.AUDIOFOCUS_LOSS:
                     held = false;
@@ -68,6 +73,22 @@ final class Focus {
             }
         }
     };
+
+    /** A focus change's name for the log. */
+    static String name(int change) {
+        switch (change) {
+            case AudioManager.AUDIOFOCUS_GAIN:
+                return "back to the app (AUDIOFOCUS_GAIN)";
+            case AudioManager.AUDIOFOCUS_LOSS:
+                return "another app took it (AUDIOFOCUS_LOSS)";
+            case AudioManager.AUDIOFOCUS_LOSS_TRANSIENT:
+                return "another app took it for a while (AUDIOFOCUS_LOSS_TRANSIENT)";
+            case AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK:
+                return "another app plays over the music, which Android turns down (AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK)";
+            default:
+                return "change " + change;
+        }
+    }
 
     private static AudioFocusRequest request() {
         if (request == null) {

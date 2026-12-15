@@ -758,7 +758,12 @@ impl Player {
                             let font = if playing { bold_font.clone() } else { text_font.clone() };
                             let name = elided(ui, &t.display_title(), font, white, time.left() - 10.0 - x);
                             p.galley(pos2(x, mid - name.size().y / 2.0), name, white);
-                            if resp.double_clicked() {
+                            // Android 1.3.1 (the user's report of 2026-12-15, "Responsiveness of
+                            // pressing song behind song is slow"): on a phone one tap plays the
+                            // song, as in the phone's other lists (it took a double tap, as a
+                            // double click on the desktop, which the phone often missed)
+                            let tapped = if crate::phone::is_phone(ui.ctx()) { resp.clicked() } else { resp.double_clicked() };
+                            if tapped {
                                 play = Some(t.path.clone());
                             }
                             self.jacket_hold(&resp, path);

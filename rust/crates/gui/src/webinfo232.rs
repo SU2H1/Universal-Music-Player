@@ -803,3 +803,68 @@ fn the_phone_artist_page_and_wifi_only_13() {
     assert!(crate::netpolicy::allowed(&cfg));
     let _ = std::fs::remove_dir_all(&tmp);
 }
+
+/// Android 1.3.1 (the user's report of 2026-12-15, "Artist icon still uses latest album jacket"):
+/// on a phone the Artists page's round cards show the artist's photo from the internet once it
+/// is known (as the artist's own page does since 1.3.0), and the cover of the artist's latest
+/// album only until then; the ⋯ sheet's head, Mainstream's library and the recent searches use
+/// the same picture (`webinfo::artist_icon()`).
+#[test]
+fn the_artist_cards_show_the_photo_131() {
+    let _env = crate::TEST_ENV.lock().unwrap_or_else(|e| e.into_inner());
+    i18n::set_thread_language("English");
+    let tmp = std::env::temp_dir().join(format!("rhr-webinfo131-{}", std::process::id()));
+    isolate(&tmp);
+    let fake = fake_services();
+    let _server = Server;
+    let _metered = Metered;
+    Metered::on(false);
+    std::env::set_var(realhires::webinfo::SERVER_ENV, &fake.url);
+    let ctx = egui::Context::default();
+    let songs = [
+        ("Headlights", "The Example Band", "Night Drive", "2024"),
+        ("First Light", "The Example Band", "Early Days", "2019"),
+        ("Reel", "Lone Fiddler", "Quiet Hours", "2010"),
+    ];
+    let mut p = player(&ctx, &tmp, &songs, "Night Drive");
+    let cover_of = |p: &mut Player, title: &str| {
+        let a = p.lib.albums.iter().position(|a| a.title == title).unwrap();
+        let (key, paths) = (p.lib.albums[a].key.clone(), p.lib.album_paths[a].clone());
+        p.covers.get(&key, &paths).map(|t| t.id())
+    };
+    for _ in 0..3 {
+        phone_frame(&ctx, &mut p, vec![]);
+    }
+    p.go(Page::Artists);
+    // the latest album's cover until the photo is known
+    let t0 = Instant::now();
+    let latest = loop {
+        let (texts, pictures) = phone_frame(&ctx, &mut p, vec![]);
+        if let Some(c) = cover_of(&mut p, "Night Drive").filter(|c| pictures.iter().any(|(id, _)| id == c)) {
+            break c;
+        }
+        if p.webinfo.artists.values().any(|a| a.as_ref().is_some_and(|a| a.tex.is_some())) {
+            break egui::TextureId::default();
+        }
+        assert!(t0.elapsed() < Duration::from_secs(20), "timed out waiting for the Artists page's cards: {pictures:?} {:?} {texts:?}", p.page);
+        std::thread::sleep(Duration::from_millis(10));
+    };
+    // ... then the artist's photo, in the same round card
+    let t0 = Instant::now();
+    let (photo, pictures) = loop {
+        let (_, pictures) = phone_frame(&ctx, &mut p, vec![]);
+        let photo = p.webinfo.artists.values().find_map(|a| a.as_ref().and_then(|a| a.tex.as_ref().map(|t| t.id())));
+        if let Some(photo) = photo.filter(|ph| pictures.iter().any(|(id, _)| id == ph)) {
+            break (photo, pictures);
+        }
+        assert!(t0.elapsed() < Duration::from_secs(20), "timed out waiting for the photo on the card: {:?} {pictures:?}", fake.seen.lock().unwrap());
+        std::thread::sleep(Duration::from_millis(10));
+    };
+    let card = pictures.iter().find(|(id, _)| *id == photo).unwrap().1;
+    assert!((card.width() - card.height()).abs() < 1.0 && card.width() > 80.0, "a card: {card:?}");
+    if latest != egui::TextureId::default() {
+        assert!(!pictures.iter().any(|(id, _)| *id == latest), "the album's cover is gone from the Artists page: {pictures:?}");
+    }
+    drop(p);
+    let _ = std::fs::remove_dir_all(&tmp);
+}

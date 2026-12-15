@@ -1904,7 +1904,8 @@ impl Player {
         let folder = crate::player::is_folder_group(kind, &name);
         self.group_cards.push((name.clone(), rect.intersect(ui.clip_rect()), folder));
         let crect = Rect::from_min_size(rect.min, vec2(size, size));
-        // issue #13 item 9: a phone's artists are round too, with their latest album's cover
+        // issue #13 item 9: a phone's artists are round too, with the artist's photo (Android
+        // 1.3.1; before, their latest album's cover)
         let phone = crate::phone::is_phone(ui.ctx());
         let round = (self.state.layout.skinhead() || phone) && matches!(kind, "artists" | "album_artists") && !folder;
         let radius = if round { (size / 2.0).min(255.0) as u8 } else { 8 };
@@ -1920,9 +1921,12 @@ impl Player {
             folder_cover(ui.painter(), crect, pal);
         } else if round {
             // 2.11: the Skin Head layout's artists are round, with one cover (a phone's: the
-            // cover of the artist's latest album)
-            let one = if phone { self.latest_album(&albums) } else { albums.first().copied() };
-            let tex = one.and_then(|a| self.covers.get(&self.lib.albums[a].key, &self.lib.album_paths[a]));
+            // artist's photo, else the cover of the artist's latest album, `artist_icon()`)
+            let tex = if phone {
+                self.artist_icon(&name, &albums)
+            } else {
+                albums.first().copied().and_then(|a| self.covers.get(&self.lib.albums[a].key, &self.lib.album_paths[a]))
+            };
             cover(ui.painter(), crect, tex.as_ref(), &name, radius);
         } else {
             self.group_mosaic(ui.painter(), crect, &albums, &name);
