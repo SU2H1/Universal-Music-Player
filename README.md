@@ -6,6 +6,12 @@ Universal Music Player (formerly Real-Hi-Res) is a desktop music player that als
 
 ![Universal Music Player: Now Playing with the album cover on the left and synced lyrics on the right, the current line in bold](docs/player-nowplaying.png)
 
+## Watch the ad
+
+A 74-second look at the desktop app and the Android app: the library, synced lyrics, Quality Check catching a fake hi-res file, the equalizer, the Song Map, Your Stats, the four looks, and the phone's player, Playback info and Home. Click the picture to open the video. It has no sound; it was cut to a 100 BPM song.
+
+[![The ad: the desktop app and the Android phone app side by side, both showing synced lyrics](docs/ad/ad-poster.jpg)](docs/ad/universal-music-player-ad.mp4)
+
 ## Four looks
 
 The app comes with four looks, each a theme with its own layout, and every function is reachable in all of them. Choose one under **Settings → Appearance** (a theme brings its layout along). **Default** is the Standard layout with a sidebar, the other three are **Mainstream** (an icon rail, chips above the Library and a side panel for the song playing), **Ethical** (a sidebar in sections, with Home and Explore) and **Skin Head** (a bar at the top, with the Library's tabs under it). You can make themes and layouts of your own as well, see [Files that extend the app](#music-player).
