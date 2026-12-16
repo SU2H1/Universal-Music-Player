@@ -15,7 +15,9 @@ import android.util.Log;
  * <ul>
  * <li>Another app takes the focus for good (it plays): the music pauses, and stays paused.</li>
  * <li>For a moment (a call, a voice message, a navigation prompt that pauses others): the music
- * pauses and plays on when the focus comes back, unless it was paused by hand meanwhile.</li>
+ * pauses, and stays paused too. Until Android 1.4.0 it played on when the focus came back, which
+ * also started it again when a YouTube video was paused; the user asked on 2026-12-16 to remove
+ * that ("Song automatically resume after pausing YouTube, remove that").</li>
  * <li>"May duck" (a notification sound): Android lowers the music by itself for the moment.</li>
  * <li>Android refuses the focus (a call is going on): the music pauses at once.</li>
  * </ul>
@@ -27,8 +29,6 @@ final class Focus {
     private static AudioFocusRequest request;
     /** whether the app holds the focus */
     private static boolean held;
-    /** whether the music was paused by a passing loss, to play on when the focus comes back */
-    private static boolean resume;
     /** what the app said it does last (Media.STOPPED, PAUSED, PLAYING) */
     private static int state = Media.STOPPED;
 
@@ -45,7 +45,6 @@ final class Focus {
             switch (change) {
                 case AudioManager.AUDIOFOCUS_LOSS:
                     held = false;
-                    resume = false;
                     abandon();
                     if (state == Media.PLAYING) {
                         UmpActivity.mediaAction(Media.PAUSE, 0);
@@ -56,16 +55,12 @@ final class Focus {
                     // during a call)
                     held = false;
                     if (state == Media.PLAYING) {
-                        resume = true;
                         UmpActivity.mediaAction(Media.PAUSE, 0);
                     }
                     break;
                 case AudioManager.AUDIOFOCUS_GAIN:
+                    // (the focus back: the music stays as it is, Android 1.4.1)
                     held = true;
-                    if (resume && state == Media.PAUSED) {
-                        UmpActivity.mediaAction(Media.PLAY, 0);
-                    }
-                    resume = false;
                     break;
                 default:
                     // AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK: Android lowers the music itself
@@ -131,8 +126,6 @@ final class Focus {
             SoundWatch.start(audio, c);
         }
         if (now == Media.PLAYING && before != Media.PLAYING) {
-            // (playing again by hand while a passing loss lasted: nothing to play on later)
-            resume = false;
             if (!held) {
                 int answer;
                 try {
@@ -148,7 +141,6 @@ final class Focus {
             }
         } else if (now == Media.STOPPED) {
             held = false;
-            resume = false;
             abandon();
         }
     }
