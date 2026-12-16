@@ -3624,3 +3624,7 @@ was busy: its gateway turned away about every second request for everyone, whate
 widens the app's spacing; the request is asked again after its Retry-After (1 s, then doubling up to 8 s), up to eight
 times, and the log says once in ten minutes that MusicBrainz is busy instead of a warning per refusal. A 503 or 429
 about this address still slows the app down as in 2.33.0.
+
+## 2.36 (built on 2026-12-16)
+
+The user asked (2026-12-16, desktop): "allow user to choose which lyrics and its content", and confirmed the reading: see each lyrics result's words before choosing it. **Settled while building:** each result of Choose Lyrics and of the lyrics window's search results has **Show lyrics** beside **Use these lyrics**; one result's lyrics at a time open under its row (synced lyrics with their timestamps in grey, else the plain lyrics, else "instrumental"), in a box that scrolls; **Hide lyrics** closes it, and a new lookup closes it too. Showing saves nothing.

@@ -24,6 +24,7 @@ Everything learned while building the app, moved out of `CLAUDE.md` on 2026-12-0
 - Executable names must not differ only by case (`UniversalMusicPlayer` vs `realhires`), because Windows and macOS file systems are case-insensitive. That is why the CLI in packages is `realhires-cli`.
 - On Linux the GUI uses the `clam` ttk theme, whose progress bar is invisible by default, so `main()` sets an explicit bar colour.
 - You can test the GUI headlessly with `xvfb-run` and take screenshots with ImageMagick `import -window root out.png`. Without a display, `gui.main()` prints a clear message and returns 1.
+- The Linux jobs' container is `quay.io/almalinuxorg/almalinux:8`, AlmaLinux's own copy of the image, not Docker Hub's `almalinux:8`: on 2026-12-16 Docker Hub refused GitHub's runners ("toomanyrequests: too many failed login attempts for username or IP address") again after a re-run.
 - Local Linux package builds: inside the cloud dev container, dockerd can be started and `almalinux:8` run with `--network host`, with the proxy CA mounted and the repo `baseurl` used instead of `mirrorlist`.
 - The tests must stay self-contained. Generate audio in fixtures instead of committing audio files. They must pass with both the distro FFmpeg and the bundled BtbN/Riedl builds used in CI.
 - Always use full, specific sentences in user-facing reasons, because they are printed verbatim in the CLI and the GUI. Keep each `summary` to one short line (under about 70 characters), because it fills the "Why" column.

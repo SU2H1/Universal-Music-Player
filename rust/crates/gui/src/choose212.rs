@@ -194,7 +194,23 @@ fn choose_lyrics_212_from_properties_and_the_lyrics_window() {
     let win = ctx.memory(|m| m.area_rect(egui::Id::unique("lyrics-window"))).expect("the window");
     assert!(Rect::from_min_size(pos2(0.0, 0.0), vec2(W, H)).contains_rect(win), "the window fits 1024 x 768: {win:?}");
     assert!(w.picks.len() == 2 && w.picks.iter().all(|r| win.contains_rect(*r)), "{:?}", w.picks);
-    let pick_live = w.picks[1];
+
+    // ---- 2.36: the live version's lyrics read before picking it, then hidden again
+    assert_eq!(w.previews.len(), 2, "a Show lyrics button for each result");
+    assert!(!texts.iter().any(|(s, _)| s.contains("Live rain")), "no lyrics shown before asked");
+    let show_live = w.previews[1];
+    click(&ctx, &mut p, show_live.center());
+    let texts = settle(&ctx, &mut p);
+    assert!(texts.iter().any(|(s, _)| s.contains("00:02.00") && s.contains("Live rain")), "the live lyrics with their timing: {:?}", names(&texts));
+    assert!(!texts.iter().any(|(s, _)| s.contains("Rain falls")), "only the result asked for");
+    assert!(texts.iter().any(|(s, _)| s == "Hide lyrics"));
+    assert_eq!(p.scanner.lyrics_win.as_ref().unwrap().preview.get(&path), Some(&1));
+    assert!(read(&path).contains("First words"), "showing lyrics saves nothing");
+    let hide = p.scanner.lyrics_win.as_ref().unwrap().previews[1];
+    click(&ctx, &mut p, hide.center());
+    let texts = settle(&ctx, &mut p);
+    assert!(!texts.iter().any(|(s, _)| s.contains("Live rain")), "hidden again");
+    let pick_live = p.scanner.lyrics_win.as_ref().unwrap().picks[1];
 
     // ---- the live version picked: it replaces the song's lyrics
     let gen = p.scanner.lyrics_gen;
@@ -222,6 +238,7 @@ fn choose_lyrics_212_from_properties_and_the_lyrics_window() {
     // ---- in Japanese
     i18n::set_thread_language("日本語");
     assert_eq!(i18n::tr("Choose Lyrics…"), "歌詞を選ぶ…");
+    assert_eq!(i18n::tr("Show lyrics"), "歌詞を表示");
     i18n::set_thread_language("English");
     drop(p);
     std::env::remove_var(realhires::lyrics::INTERVAL_ENV);

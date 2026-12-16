@@ -1,10 +1,8 @@
 **Desktop version.** This release is the desktop app for Windows, macOS and Linux. The Android app is separate and is not part of this release.
 
-## What's new in 2.35.0
+## What's new in 2.36.0
 
-**Sort the Albums and Artists pages.** Next to **Select** at the top of the Albums page there is now a **Sort** button. It puts the album cards in order by **Title** (A to Z, as before), **Artist**, **Year**, **Number of Songs**, **Date Added** or **Times played**, and you can switch between **Ascending** and **Descending**. The Artists page has the same button, with **Name**, **Number of Songs**, **Number of Albums** and **Times played**. A newly chosen order starts the natural way round: names from A, the others newest or most first. Albums without a year stay at the end either way.
-
-**Remembered, with pins on top.** Each page keeps its order until you change it, also after closing the app. Albums and artists you pinned to the top stay first whatever the order. The button is there in every layout, including the Mainstream layout's Albums and Artists chips and the Skin Head layout's tabs.
+**Read the lyrics before you choose them.** In **Choose Lyrics…** (on the Lyrics tab of a song's Properties) and in the Download synced lyrics window's results, every result now has a **Show lyrics** button next to **Use these lyrics**. It opens that result's words right under it, synced lyrics with their timing in grey, so you can see which version is the right one (studio or live, the full words or a cut) before you pick it. **Hide lyrics** closes them again, and nothing is saved until you click **Use these lyrics**.
 
 ## Download
 
