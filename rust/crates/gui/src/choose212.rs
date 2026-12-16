@@ -194,7 +194,6 @@ fn choose_lyrics_212_from_properties_and_the_lyrics_window() {
     let win = ctx.memory(|m| m.area_rect(egui::Id::unique("lyrics-window"))).expect("the window");
     assert!(Rect::from_min_size(pos2(0.0, 0.0), vec2(W, H)).contains_rect(win), "the window fits 1024 x 768: {win:?}");
     assert!(w.picks.len() == 2 && w.picks.iter().all(|r| win.contains_rect(*r)), "{:?}", w.picks);
-    let pick_live = w.picks[1];
 
     // ---- 2.36: the live version's lyrics read before picking it, then hidden again
     assert_eq!(w.previews.len(), 2, "a Show lyrics button for each result");
