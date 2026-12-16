@@ -8,8 +8,8 @@
 //!
 //! The output device is the one chosen in Settings → Playback → Output device, or with "the
 //! system's default" the system's default device, asked for by a short thread every few
-//! seconds while it matters (a pairing exists and a song plays, or the Equalizer window is
-//! open).  Every frame (`ui()` and `logic()`), `device_eq_tick()` applies the device's pairing
+//! seconds while it matters (a pairing exists and a song plays, or the Equalizer window or
+//! page is open).  Every frame (`ui()` and `logic()`), `device_eq_tick()` applies the device's pairing
 //! when the device or its pairing changed, and only then, so a change by hand stays until then.
 //! The Equalizer window pairs the device in use, or every device of its kind, with Off, a
 //! built-in preset or one of the user's own, and lists the other pairings to remove them.
@@ -127,7 +127,11 @@ impl Player {
                 Err(TryRecvError::Empty) => return,
             }
         }
+        // (Android 1.4.0, the user's report of 2026-12-16, "Why output unknown?": the EQ tab is
+        // the Equalizer page, not the window, so its "Output device" said "Not known yet" while
+        // nothing was paired, though the output line above it named the earphones)
         let matters = self.eq_open
+            || self.page == crate::player::Page::Equalizer
             || (!self.state.device_eq.is_empty() && (self.is_playing() || self.device_eq.default_asked.is_none()));
         if !self.scanner.cfg.output_device.trim().is_empty() || !matters {
             return;
@@ -145,6 +149,12 @@ impl Player {
         if spawned.is_ok() {
             self.device_eq.default_rx = Some(rx);
         }
+    }
+
+    /// Tests: whether the system's default output device was asked for.
+    #[cfg(test)]
+    pub fn default_device_asked(&self) -> bool {
+        self.device_eq.default_asked.is_some()
     }
 
     /// Pair a device or a kind of device with a choice ("" unpairs it); the device in use

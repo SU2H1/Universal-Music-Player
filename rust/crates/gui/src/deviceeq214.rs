@@ -269,3 +269,25 @@ fn the_equalizer_follows_the_output_device_and_its_kind_214() {
     i18n::set_thread_language("en");
     let _ = std::fs::remove_dir_all(&tmp);
 }
+
+/// Android 1.4.0 (the user's report of 2026-12-16, "Why output unknown?"): with nothing paired,
+/// the Equalizer page (a phone's EQ tab) asks for the system's output device as the window does,
+/// so its "Output device" row names it instead of "Not known yet".
+#[test]
+fn the_equalizer_page_asks_for_the_output_device_140() {
+    let _env = crate::TEST_ENV.lock().unwrap_or_else(|e| e.into_inner());
+    i18n::set_thread_language("English");
+    let tmp = std::env::temp_dir().join(format!("rhr-deviceeq132-{}", std::process::id()));
+    isolate(&tmp);
+    let ctx = egui::Context::default();
+    let mut p = Player::new(&ctx, Settings::default(), vec![]);
+    settle(&ctx, &mut p);
+    assert!(p.state.device_eq.is_empty() && p.scanner.cfg.output_device.is_empty());
+    assert!(!p.default_device_asked(), "nothing paired and no Equalizer shown: nothing to ask");
+    p.go(crate::player::Page::Equalizer);
+    let texts = settle(&ctx, &mut p);
+    assert!(p.default_device_asked(), "the Equalizer page asks for the output device");
+    assert!(texts.iter().any(|(t, _)| t == "Output device"), "{:?}", texts.iter().map(|(t, _)| t.as_str()).collect::<Vec<_>>());
+    drop(p);
+    let _ = std::fs::remove_dir_all(&tmp);
+}

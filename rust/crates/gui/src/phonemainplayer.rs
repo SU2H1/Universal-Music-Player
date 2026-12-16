@@ -179,10 +179,11 @@ impl Player {
             // (Android 1.3.0: the picture follows the phone's tilt, drawn a little larger so no
             // edge shows, `phonetilt.rs`)
             let (drawn, shift) = if crate::phonetilt::on(self) {
+                let k = crate::phonetilt::strength(&self.scanner.cfg);
                 self.phone.tilt.want();
-                let s = self.phone.tilt.shift(ui.ctx());
+                let s = self.phone.tilt.shift(ui.ctx(), k);
                 self.phone.tilt.shown = s;
-                (pic.expand(crate::phonetilt::MAX), s)
+                (pic.expand(k.max), s)
             } else {
                 (pic, egui::Vec2::ZERO)
             };

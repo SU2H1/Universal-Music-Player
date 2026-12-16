@@ -81,7 +81,7 @@ pub fn backdrop(ui: &Ui, top: Color32, bottom: Color32, cover: Option<&egui::Tex
 /// darker colour, a hard edge across the screen).
 #[allow(clippy::too_many_arguments)]
 #[allow(clippy::too_many_arguments)]
-pub fn backdrop_sliding(ui: &Ui, top: Color32, bottom: Color32, cover: Option<&egui::TextureHandle>, fade_end: f32, dx: f32, beside: Option<&egui::TextureHandle>, across: bool, tilt: Option<egui::Vec2>) -> Option<Rect> {
+pub fn backdrop_sliding(ui: &Ui, top: Color32, bottom: Color32, cover: Option<&egui::TextureHandle>, fade_end: f32, dx: f32, beside: Option<&egui::TextureHandle>, across: bool, tilt: Option<(egui::Vec2, f32)>) -> Option<Rect> {
     let screen = ui.ctx().viewport_rect();
     let p = crate::phone::painter_in(ui, screen);
     let rect = seamless_rect(screen, fade_end);
@@ -95,10 +95,10 @@ pub fn backdrop_sliding(ui: &Ui, top: Color32, bottom: Color32, cover: Option<&e
     let paint = |t: &egui::TextureHandle, r: Rect| {
         p.add(egui::epaint::RectShape::filled(r, CornerRadius::ZERO, Color32::WHITE).with_texture(t.id(), Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0))));
     };
-    // (Android 1.3.0: following the phone's tilt, the picture is drawn `phonetilt::MAX` larger on
-    // each side and moved, so no edge shows, `phonetilt.rs`)
+    // (Android 1.3.0: following the phone's tilt, the picture is drawn as much larger on each
+    // side as the tilt's strength moves it at most, and moved, so no edge shows, `phonetilt.rs`)
     let (picture, shift) = match tilt {
-        Some(t) => (rect.expand(crate::phonetilt::MAX), t),
+        Some((t, max)) => (rect.expand(max), t),
         None => (rect, vec2(0.0, 0.0)),
     };
     paint(tex, picture.translate(vec2(dx, 0.0) + shift));

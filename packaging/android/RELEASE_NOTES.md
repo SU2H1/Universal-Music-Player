@@ -1,13 +1,13 @@
 ## What's new in <version>
 
-This update fixes what was reported on 1.3.0.
+This update follows the reports on 1.3.1.
 
-- **The keyboard comes up again** when a text box is tapped, such as on the Rename page and in the tag sheet. On some phones it had not come up since 1.2.
-- **Songs on the back of the jacket play with one tap.** They needed a double tap.
-- **The full-screen player uses its room.** On a tall phone the song now starts right where the cover ends, and the rows under it are spread over the space that stayed empty above the song.
-- **A livelier waveform.** Each bar shows the average loudness of its part of the song, on the song's own scale, so verses, choruses and quiet parts look different, also in loud recordings whose bars were nearly all the same height. Songs already measured are drawn the new way without being measured again.
-- **Artist pictures.** The round pictures of artists on the Artists page, in the **⋯** menu, in Mainstream's library and in the recent searches show the artist's photo from the internet, as the artist's page does, instead of the latest album's cover.
-- **Finding the cause of louder music.** With **Settings → Log → Debug mode** on, the log now also records when another app takes or gives back the sound and which equalizer the output device uses, to find why the music became louder on Bluetooth when a video app was opened. If the keyboard still stays down, the log says what Android reported.
+- **Pulling the full-screen player down follows your finger.** The pull can start anywhere on the player except the seek bar, also on a slant, and a quick short pull closes the player as well as a long one. Held still before you let go, it goes back up.
+- **The swipe up for the lyrics answers at once.** The lyrics open while your finger is still going up, anywhere on the picture, instead of after you lift it.
+- **No square outline around the lyrics.** The darker strips at the top and bottom of the full-screen lyrics are gone.
+- **A livelier tilting cover, and your choice of how lively.** **Settings → Appearance → How strongly the cover moves** offers **Gentle** (as in 1.3), **Lively** (the new default: about twice as far for the same turn, and it stays moved longer) and **Strong**.
+- **The EQ tab names the output device.** Its **This device → Output device** line said "Not known yet" while the line above named your headphones; it now asks the phone which output plays, as the Equalizer window did.
+- **Finding the cause of louder music.** With **Settings → Log → Debug mode** on, the log now also records the phone's media volume each time it changes, which other apps are playing sound and of what kind, and whether the phone's spatial audio is on, to find why the music became louder on Bluetooth when Reddit's videos were opened.
 
 ## Download and install
 
