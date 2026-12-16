@@ -112,6 +112,9 @@ pub struct LyricsWindow {
     /// 2.12 (Choose Lyrics): the songs whose `candidates` are all of LRCLIB's lyrics for
     /// them, listed for the user to choose from; a pick replaces the song's lyrics
     pub choosing: HashSet<String>,
+    /// 2.36 (the user's "allow user to choose which lyrics and its content"): the result
+    /// whose lyrics are shown under its row, so its words can be read before it is picked
+    pub preview: HashMap<String, usize>,
     tracks: HashMap<String, Track>,
     /// the songs of the run under way (all to do, or the one looked up with other names)
     run_len: usize,
@@ -119,6 +122,8 @@ pub struct LyricsWindow {
     pub search_again: Option<egui::Rect>,
     pub show_all: Option<egui::Rect>,
     pub picks: Vec<egui::Rect>,
+    /// where each result's Show lyrics / Hide lyrics was drawn (tests, 2.36)
+    pub previews: Vec<egui::Rect>,
     /// 2.6 (1s): closed while it downloads, the window is hidden and goes on; the row at
     /// the bottom left of the sidebar shows its progress, stops it, and shows it again.
     pub hidden: bool,
@@ -173,11 +178,13 @@ impl LyricsWindow {
             names: HashMap::new(),
             candidates: HashMap::new(),
             choosing: HashSet::new(),
+            preview: HashMap::new(),
             tracks: HashMap::new(),
             run_len: 0,
             search_again: None,
             show_all: None,
             picks: vec![],
+            previews: vec![],
             hidden: false,
             ended: None,
         };
@@ -325,6 +332,7 @@ impl LyricsWindow {
         self.outcomes.clear();
         self.failed_at.remove(path);
         self.candidates.remove(path);
+        self.preview.remove(path);
         self.run = RUNS.fetch_add(1, Ordering::SeqCst);
         self.run_len = 1;
         if let Some(r) = self.rows.iter_mut().find(|r| r.path == path) {
@@ -412,6 +420,7 @@ impl LyricsWindow {
         if let Some(t) = &o.track {
             self.tracks.insert(o.path.clone(), t.clone());
         }
+        self.preview.remove(&o.path);
         if o.candidates.is_empty() {
             self.candidates.remove(&o.path);
             self.choosing.remove(&o.path);
@@ -624,6 +633,7 @@ impl LyricsWindow {
                 // 2.6 (1ak): the selected song looked up with other names than its tags
                 self.search_again = None;
                 self.picks.clear();
+                self.previews.clear();
                 if let Some(path) = self.selected.clone() {
                     ui.add_space(6.0);
                     self.other_names(ui, app, &pal, &path);
@@ -754,13 +764,25 @@ impl LyricsWindow {
                     })
                     .color(pal.text),
                 );
-                egui::ScrollArea::vertical().max_height(120.0).id_salt("lyrics-candidates").show(ui, |ui| {
+                let open = self.preview.get(path).copied().filter(|i| *i < found.len());
+                let mut toggle: Option<usize> = None;
+                // 2.36: taller while one result's lyrics are shown under its row
+                let height = if open.is_some() { 330.0 } else { 120.0 };
+                egui::ScrollArea::vertical().max_height(height).id_salt("lyrics-candidates").show(ui, |ui| {
                     for (i, c) in found.iter().enumerate() {
                         ui.horizontal(|ui| {
                             let b = flat_button(ui, tr!("Use these lyrics"), !self.running);
                             self.picks.push(b.rect);
                             if b.clicked() {
                                 picked = Some(c.clone());
+                            }
+                            // 2.36: read the words before picking them
+                            let shown = open == Some(i);
+                            let b = flat_button(ui, if shown { tr!("Hide lyrics") } else { tr!("Show lyrics") }, true)
+                                .on_hover_text(tr!("Shows these lyrics here, with their timing, before you pick them."));
+                            self.previews.push(b.rect);
+                            if b.clicked() {
+                                toggle = Some(i);
                             }
                             let kind = if !c.synced.is_empty() {
                                 tr!("Synced lyrics")
@@ -779,8 +801,28 @@ impl LyricsWindow {
                             ui.add(egui::Label::new(RichText::new(parts.join("  ·  ")).color(pal.text)).truncate())
                                 .on_hover_text(format!("#{}", i + 1));
                         });
+                        if open == Some(i) {
+                            egui::Frame::new()
+                                .fill(pal.bg)
+                                .corner_radius(8)
+                                .inner_margin(egui::Margin::same(8))
+                                .show(ui, |ui| {
+                                    ui.set_width(ui.available_width());
+                                    egui::ScrollArea::vertical().max_height(200.0).id_salt(("lyrics-preview", i)).show(ui, |ui| {
+                                        ui.add(egui::Label::new(preview_job(c, pal)).wrap());
+                                    });
+                                });
+                            ui.add_space(4.0);
+                        }
                     }
                 });
+                if let Some(i) = toggle {
+                    if open == Some(i) {
+                        self.preview.remove(path);
+                    } else {
+                        self.preview.insert(path.to_string(), i);
+                    }
+                }
             }
         });
         self.names.insert(path.to_string(), names);
@@ -798,9 +840,6 @@ impl LyricsWindow {
 pub fn lyrics_job(path: Option<&str>, pal: &Palette) -> LayoutJob {
     let mut job = LayoutJob::default();
     let muted = TextFormat { font_id: look::text(12.5), color: pal.secondary, ..Default::default() };
-    let time =
-        TextFormat { font_id: FontId::monospace(11.5), color: mix(pal.secondary, pal.bg, 0.25), ..Default::default() };
-    let plain = TextFormat { font_id: look::text(14.0), color: pal.text, ..Default::default() };
     let Some(path) = path else { return job };
     match read_lyrics_file(path) {
         None => {
@@ -827,19 +866,44 @@ pub fn lyrics_job(path: Option<&str>, pal: &Palette) -> LayoutJob {
                 job.append(tr!("LRCLIB lists this song as instrumental: it has no lyrics."), 0.0, muted);
                 return job;
             }
-            for line in splitlines(&text) {
-                let split = if kind == Status::Synced { bracket_prefix(line) } else { None };
-                match split {
-                    Some((stamps, rest)) if is_time(stamps) => {
-                        job.append(&format!("{}  ", stamps.trim()), 0.0, time.clone());
-                        job.append(&format!("{rest}\n"), 0.0, plain.clone());
-                    }
-                    // plain text, or an LRC header such as [ar: ...]
-                    Some(_) => job.append(&format!("{line}\n"), 0.0, muted.clone()),
-                    None => job.append(&format!("{line}\n"), 0.0, plain.clone()),
-                }
-            }
+            append_lines(&mut job, &text, kind == Status::Synced, pal);
         }
+    }
+    job
+}
+
+/// The lines of lyrics, with the timestamps of synced ones in grey.
+fn append_lines(job: &mut LayoutJob, text: &str, synced: bool, pal: &Palette) {
+    let muted = TextFormat { font_id: look::text(12.5), color: pal.secondary, ..Default::default() };
+    let time =
+        TextFormat { font_id: FontId::monospace(11.5), color: mix(pal.secondary, pal.bg, 0.25), ..Default::default() };
+    let plain = TextFormat { font_id: look::text(14.0), color: pal.text, ..Default::default() };
+    for line in splitlines(text) {
+        let split = if synced { bracket_prefix(line) } else { None };
+        match split {
+            Some((stamps, rest)) if is_time(stamps) => {
+                job.append(&format!("{}  ", stamps.trim()), 0.0, time.clone());
+                job.append(&format!("{rest}\n"), 0.0, plain.clone());
+            }
+            // plain text, or an LRC header such as [ar: ...]
+            Some(_) => job.append(&format!("{line}\n"), 0.0, muted.clone()),
+            None => job.append(&format!("{line}\n"), 0.0, plain.clone()),
+        }
+    }
+}
+
+/// 2.36: what a result of Choose Lyrics or of a search holds, shown under its row before it
+/// is picked: the synced lyrics that would be saved (else the plain ones), or that LRCLIB
+/// lists the song as instrumental.
+pub fn preview_job(c: &Lyrics, pal: &Palette) -> LayoutJob {
+    let mut job = LayoutJob::default();
+    let muted = TextFormat { font_id: look::text(12.5), color: pal.secondary, ..Default::default() };
+    if !c.synced.is_empty() {
+        append_lines(&mut job, &c.synced, true, pal);
+    } else if !c.plain.is_empty() {
+        append_lines(&mut job, &c.plain, false, pal);
+    } else {
+        job.append(tr!("LRCLIB lists this song as instrumental: it has no lyrics."), 0.0, muted);
     }
     job
 }
