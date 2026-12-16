@@ -68,7 +68,25 @@ pub struct Anim {
     leave_from: Option<f32>,
     /// APK 1.2: a finger moving the full-screen player's picture sideways (`cover_slide()`)
     slide: Slide,
+    /// Android 1.4.0: a finger swiping up on the picture for the lyrics (`lyrics_swipe()`)
+    lift: Lift,
 }
+
+/// Android 1.4.0: a finger swiping up on the full-screen player's picture.
+#[derive(Clone, Copy, Default, Debug)]
+struct Lift {
+    /// where the finger came down (while it is down)
+    start: Option<egui::Pos2>,
+    /// whether the finger goes up (decided once it has moved `phone::DRAG_DECIDE` points), or
+    /// the drag was left to what is under it
+    up: Option<bool>,
+    /// the lyrics were opened by this finger
+    done: bool,
+}
+
+/// How far up a finger goes on the picture before the lyrics open (points), while it is still
+/// down.
+pub const LIFT_OPENS: f32 = 36.0;
 
 /// APK 1.2 (issue #96, the user's ask of 2026-12-14: "Are you going to add swiping song
 /// animation?"): the full-screen player's picture following a finger sideways.
@@ -102,7 +120,16 @@ struct Pull {
     dy: f32,
     /// the player going back up after a pull that was not enough: when that began, from where
     settle: Option<(Instant, f32)>,
+    /// Android 1.4.0: where the finger was last seen moving (egui's time, y) and how fast it went
+    /// down (points a second), kept while it moves: Android lifts a finger and loses the pointer
+    /// in one frame, and egui knows no speed when frames come slower than 20 a second
+    last: Option<(f64, f32)>,
+    speed: f32,
 }
+
+/// Android 1.4.0: how close above or below the seek bar (or the waveform) a finger takes the bar
+/// instead of pulling the player down.
+const SEEK_MARGIN: f32 = 10.0;
 
 impl Player {
     /// The page's sideways shift (points) and its opacity in this frame, starting a slide when
@@ -171,16 +198,24 @@ impl Player {
 
     /// How far down (points) a finger pulls the full-screen player in this frame (the user's
     /// report of 2026-12-14: swiping "feels sluggish/laggy aka not responsive"): a drag down
-    /// that starts on the cover moves the player along with the finger, over the page. Let go a
-    /// fifth of the screen down, or thrown down (`phone::FLICK`), and the player is left (the
+    /// that starts on the player moves it along with the finger, over the page. Let go a fifth
+    /// of the screen down, or thrown down (`phone::FLICK` / 2), and the player is left (the
     /// user's ask of 2026-12-13, "swipe down is close"), sliding on down from there; otherwise
-    /// it goes back up. Not on the back of the jacket (its songs scroll), over the lyrics or Up
-    /// Next, a menu or Playback info, held sideways, or in the Mainstream layout's own player.
+    /// it goes back up. Android 1.4.0 (the user's report of 2026-12-16, "When I try to pull down
+    /// when full screen, its not as responsive"): the finger may start anywhere on the player
+    /// but the seek bar (it took only the square of the cover, which 1.3.1 made smaller), a
+    /// drag counts as a pull whenever it goes more down than sideways (no longer only straight
+    /// down: a thumb pulls on a slant), and the finger's speed is measured here, so a quick
+    /// short pull leaves the player also when egui knows no speed in the frame the finger lifts.
+    /// Not on the back of the jacket (its songs scroll), over the lyrics or Up Next, a menu or
+    /// Playback info, held sideways, or in the Mainstream layout's own player.
     pub(crate) fn player_pull(&mut self, ctx: &egui::Context) -> f32 {
         use crate::phone::{DRAG_DECIDE, FLICK, SWIPE};
         let screen = ctx.viewport_rect();
-        let (origin, at, down, vel) = ctx.input(|i| (i.pointer.press_origin(), i.pointer.latest_pos(), i.pointer.primary_down(), i.pointer.velocity()));
-        let cover = self.full_screen.as_ref().filter(|f| !f.lyrics && !f.up_next).and_then(|f| f.hits.cover);
+        let (origin, at, down, vel, time) =
+            ctx.input(|i| (i.pointer.press_origin(), i.pointer.latest_pos(), i.pointer.primary_down(), i.pointer.velocity(), i.time));
+        // the player showing its picture (not the lyrics or Up Next), and where its seek bar is
+        let shown = self.full_screen.as_ref().filter(|f| !f.lyrics && !f.up_next && f.hits.cover.is_some()).map(|f| f.hits.seek);
         let upright = screen.width() <= screen.height() * 1.15;
         let mut pl = self.phone.anim.pull;
         if down {
@@ -191,24 +226,48 @@ impl Player {
                         && !self.main_phone()
                         && self.info.is_none()
                         && !egui::Popup::is_any_open(ctx)
-                        && cover.is_some_and(|r| r.contains(o))
+                        && shown.is_some_and(|seek| !seek.is_some_and(|s| s.expand2(vec2(0.0, SEEK_MARGIN)).contains(o)))
                         && ctx.layer_id_at(o).is_none_or(|l| l == egui::LayerId::background());
                     pl.start = Some(o);
                     pl.down = (!ours).then_some(false);
                     pl.settle = None;
+                    pl.last = None;
+                    pl.speed = 0.0;
                 }
                 let moved = p - o;
                 if pl.down.is_none() && moved.length() > DRAG_DECIDE {
-                    pl.down = Some(moved.y > 2.0 * moved.x.abs());
+                    // (more down than sideways: what the picture's own slide leaves, as it takes
+                    // a finger going 1.5 times as far sideways as up or down, `cover_slide()`)
+                    let pulls = moved.y > 0.0 && moved.y * 1.5 >= moved.x.abs();
+                    pl.down = Some(pulls);
+                    // (a button or a moving name under the finger lets go of it)
+                    if pulls {
+                        ctx.set_dragged_id(egui::Id::NULL.with("phone-player-pull"));
+                    }
                 }
                 if pl.down == Some(true) {
                     pl.dy = (moved.y - DRAG_DECIDE).max(0.0);
+                    match pl.last {
+                        Some((t0, y0)) if p.y != y0 && time > t0 => {
+                            let v = (p.y - y0) / (time - t0) as f32;
+                            pl.speed = if pl.speed == 0.0 { v } else { 0.5 * (v + pl.speed) };
+                            pl.last = Some((time, p.y));
+                        }
+                        // (held still: no speed)
+                        Some((t0, _)) if time - t0 > 0.1 => pl.speed = 0.0,
+                        Some(_) => {}
+                        None => pl.last = Some((time, p.y)),
+                    }
                     ctx.request_repaint();
                 }
             }
         } else if pl.start.take().is_some() && pl.down.take() == Some(true) {
+            let held = pl.last.is_some_and(|(t, _)| time - t > 0.15);
+            let speed = if held { 0.0 } else { vel.y.max(pl.speed) };
+            pl.last = None;
+            pl.speed = 0.0;
             let far = pl.dy >= (screen.height() * 0.2).max(2.0 * SWIPE);
-            let thrown = vel.y > FLICK && pl.dy > SWIPE * 0.5;
+            let thrown = speed > FLICK * 0.5 && pl.dy > SWIPE * 0.5;
             if far || thrown {
                 let from = pl.dy / screen.height().max(1.0);
                 pl.dy = 0.0;
@@ -326,6 +385,49 @@ impl Player {
         }
         self.phone.anim.slide = sl;
         (dx, change)
+    }
+
+    /// Whether a finger swiping up on the full-screen player's picture (`stage`: the space the
+    /// picture has, above the song's name) opens the lyrics in this frame (Android 1.4.0, the
+    /// user's report of 2026-12-16 that the swipe up for the lyrics was as unresponsive as the
+    /// pull down): as soon as the finger has gone `LIFT_OPENS` points up, more up than sideways,
+    /// without waiting for it to lift. Before, only a finger that started on the square of the
+    /// cover and was lifted after 60 points nearly straight up opened them. Not while `enabled`
+    /// is false (the back of the jacket, a song without lyrics), over a menu or Playback info,
+    /// or when the picture's own slide took the finger sideways.
+    pub(crate) fn lyrics_swipe(&mut self, ctx: &egui::Context, stage: Rect, enabled: bool) -> bool {
+        use crate::phone::DRAG_DECIDE;
+        let (origin, at, down) = ctx.input(|i| (i.pointer.press_origin(), i.pointer.latest_pos(), i.pointer.primary_down()));
+        let mut lf = self.phone.anim.lift;
+        let mut open = false;
+        if down {
+            if let (Some(o), Some(p)) = (origin, at) {
+                if lf.start.is_none() {
+                    let ours = enabled
+                        && self.info.is_none()
+                        && !egui::Popup::is_any_open(ctx)
+                        && stage.contains(o)
+                        && ctx.layer_id_at(o).is_none_or(|l| l == egui::LayerId::background());
+                    lf.start = Some(o);
+                    lf.up = (!ours).then_some(false);
+                    lf.done = false;
+                }
+                let moved = p - o;
+                if lf.up.is_none() && moved.length() > DRAG_DECIDE {
+                    // (what the picture's slide leaves: it takes a finger going 1.5 times as far
+                    // sideways as up or down, `cover_slide()`)
+                    lf.up = Some(moved.y < 0.0 && -moved.y * 1.5 >= moved.x.abs() && self.phone.anim.slide.across != Some(true));
+                }
+                if lf.up == Some(true) && !lf.done && -moved.y >= LIFT_OPENS {
+                    lf.done = true;
+                    open = true;
+                }
+            }
+        } else {
+            lf = Lift::default();
+        }
+        self.phone.anim.lift = lf;
+        open
     }
 
     /// Tests: how far a finger pulls the full-screen player down now (points).

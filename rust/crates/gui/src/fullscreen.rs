@@ -710,9 +710,10 @@ impl Player {
         // Android 1.3.0 (the user's ask of 2026-12-15, "where I tilt my phone, the jacket also
         // looks like moving"): the cover's front follows the phone's tilt (`phonetilt.rs`; the
         // sensor listens only while the player shows with the setting on)
+        let strength = crate::phonetilt::strength(&self.scanner.cfg);
         let tilt = if crate::phonetilt::on(self) {
             self.phone.tilt.want();
-            let s = self.phone.tilt.shift(ui.ctx());
+            let s = self.phone.tilt.shift(ui.ctx(), strength);
             (!self.np_songs && !self.jacket.turning()).then_some(s)
         } else {
             None
@@ -721,7 +722,7 @@ impl Player {
             let dx = if face.is_some() && !self.np_songs { shown_dx } else { 0.0 };
             // (while the jacket turns, it paints the turn across the cover's place)
             let picture = face.is_some() || (turned && self.jacket.in_turn());
-            hits.seamless = crate::phoneplayer::backdrop_sliding(ui, tint_top, tint_bottom, face.as_ref(), song_top - 8.0, dx, beside.as_ref(), picture, tilt.filter(|_| face.is_some()));
+            hits.seamless = crate::phoneplayer::backdrop_sliding(ui, tint_top, tint_bottom, face.as_ref(), song_top - 8.0, dx, beside.as_ref(), picture, tilt.filter(|_| face.is_some()).map(|t| (t, strength.max)));
         }
         self.phone.tilt.shown = tilt.unwrap_or_default();
         self.jacket.slide = (!seamless && shown_dx != 0.0).then(|| (shown_dx, beside.clone(), side_stage.unwrap_or(ui.ctx().viewport_rect())));
@@ -880,8 +881,10 @@ impl Player {
                 // lyrics and a swipe down leaves the full-screen player, which follows the finger
                 // down (APK 1.2, `phoneanim::player_pull()`); on the back, up and down scroll its
                 // songs instead
-                let swipe = crate::phone::swipe_over(ui, r, "fs-cover");
                 let back = self.np_songs && album.is_some();
+                // (Android 1.4.0: anywhere on the picture, which reaches the screen's sides, while
+                // the finger is still down)
+                let lift = crate::phone::is_phone(ui.ctx()) && self.lyrics_swipe(ui.ctx(), stage.expand2(vec2(m, 0.0)), !back && has_lyrics);
                 // (the cover itself is painted across the screen above when `seamless`)
                 self.jacket.seamless = seamless;
                 // (the square jacket leans with the phone's tilt a little, Android 1.3.0)
@@ -903,12 +906,9 @@ impl Player {
                     crate::jacket::Action::Nothing => {}
                 }
                 // (a swipe sideways is the picture's own slide, above)
-                match swipe {
-                    Some(crate::phone::Swipe::Up) if !back && has_lyrics => {
-                        lyrics_on = true;
-                        up_next_on = false;
-                    }
-                    _ => {}
+                if lift {
+                    lyrics_on = true;
+                    up_next_on = false;
                 }
             }
             _ => {

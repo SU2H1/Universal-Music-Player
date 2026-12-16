@@ -1,0 +1,10 @@
+{
+ "strings": {
+  "How strongly the cover moves": "ジャケットの動きの強さ",
+  "On a phone, with \"Move the cover when the phone tilts\" on: how far the full-screen player's cover moves for a turn of the phone and how long it stays moved. Gentle moves it a little; Lively moves it about twice as far; Strong moves it the farthest, so a little more of the picture's edges is cut off.": "スマートフォンで「スマートフォンを傾けるとジャケットを動かす」がオンのとき、スマートフォンを傾けたときにフルスクリーンのプレーヤーのジャケットがどれだけ動き、どれだけ長く動いたままになるかです。「控えめ」は少しだけ動き、「生き生き」はその約2倍動きます。「強め」は最も大きく動くため、画像の端が少し多めに切れます。",
+  "Gentle": "控えめ",
+  "Lively": "生き生き",
+  "Strong": "強め"
+ },
+ "patterns": {}
+}

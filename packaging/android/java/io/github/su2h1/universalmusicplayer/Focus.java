@@ -127,6 +127,8 @@ final class Focus {
             if (audio == null) {
                 return;
             }
+            // (Android 1.4.0: the media volume and the phone's players in Debug mode's log)
+            SoundWatch.start(audio, c);
         }
         if (now == Media.PLAYING && before != Media.PLAYING) {
             // (playing again by hand while a passing loss lasted: nothing to play on later)

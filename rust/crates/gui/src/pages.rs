@@ -2786,6 +2786,11 @@ impl Player {
             self.lyrics_line = None;
         }
         let area = egui::ScrollArea::vertical().id_salt("lyrics").auto_shrink([false, false]);
+        // (Android 1.4.0, the user's report of 2026-12-16, "Weird square outline artifact for
+        // lyrics": egui's own fades at the top and bottom of a scrolling area are painted in the
+        // page's colour, which the full-screen player's backdrop in the picture's colours is not,
+        // so they showed as darker boxes around the lines: off, as on the jacket's back)
+        let fade = std::mem::replace(&mut ui.spacing_mut().scroll.fade.strength, 0.0);
         area.show(ui, |ui| {
             // Lyrics only: each line centred on the page
             ui.with_layout(Layout::top_down(halign), |ui| {
@@ -2831,6 +2836,7 @@ impl Player {
                 ui.add_space(if synced { (h - mid).max(0.0) } else { h * 0.5 });
             });
         });
+        ui.spacing_mut().scroll.fade.strength = fade;
         if matches!(lyrics, ShownLyrics::Synced(_)) {
             if seek_to.is_some() || back {
                 self.lyrics_away = false; // follow the line clicked, or the current one again

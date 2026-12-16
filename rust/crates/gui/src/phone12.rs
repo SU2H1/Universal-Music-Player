@@ -316,6 +316,136 @@ fn swipes_move_with_the_finger_12() {
     let _ = std::fs::remove_dir_all(&tmp);
 }
 
+/// One frame `secs` after the last one (a phone's frames come further apart while it is busy).
+fn run_after(ctx: &egui::Context, p: &mut Player, secs: f64, events: Vec<Event>) {
+    let time = ctx.input(|i| i.time) + secs;
+    let raw = egui::RawInput { screen_rect: Some(Rect::from_min_size(pos2(0.0, 0.0), vec2(W, H))), events, time: Some(time), ..Default::default() };
+    let out = ctx.run_ui(raw, |ui| p.ui(ui));
+    out.drop_without_applying_deltas();
+}
+
+/// A finger pulling from `from` to `to` in `steps` frames `secs` apart, held still `hold`
+/// seconds before it lifts.
+fn pull(ctx: &egui::Context, p: &mut Player, from: Pos2, to: Pos2, steps: usize, secs: f64, hold: f64) {
+    let down = Event::PointerButton { pos: from, button: egui::PointerButton::Primary, pressed: true, modifiers: Default::default() };
+    run_after(ctx, p, secs, vec![touch(2, egui::TouchPhase::Start, from), Event::PointerMoved(from), down]);
+    for i in 1..=steps {
+        let at = from + (to - from) * (i as f32 / steps as f32);
+        run_after(ctx, p, secs, vec![touch(2, egui::TouchPhase::Move, at), Event::PointerMoved(at)]);
+    }
+    let mut waited = 0.0;
+    while waited < hold {
+        run_after(ctx, p, 0.05, vec![]);
+        waited += 0.05;
+    }
+    let up = Event::PointerButton { pos: to, button: egui::PointerButton::Primary, pressed: false, modifiers: Default::default() };
+    run_after(ctx, p, secs, vec![touch(2, egui::TouchPhase::End, to), up, Event::PointerGone]);
+    settle(ctx, p);
+}
+
+/// Android 1.4.0 (the user's report of 2026-12-16, "When I try to pull down when full screen,
+/// its not as responsive"): a finger pulls the full-screen player down from anywhere on it but
+/// the seek bar, also on a slant, and a quick short pull leaves it, also when the phone's frames
+/// come too far apart for egui to know the finger's speed; a slow short pull, or one held still
+/// before the finger lifts, puts it back.
+#[test]
+fn pulling_the_player_down_140() {
+    let _env = crate::TEST_ENV.lock().unwrap_or_else(|e| e.into_inner());
+    realhires::i18n::set_thread_language("English");
+    let tmp = std::env::temp_dir().join(format!("rhr-phone12-pull-{}", std::process::id()));
+    let (ctx, mut p, songs) = phone_with_songs(&tmp, 4);
+    p.play_list(songs.clone(), None, "Songs");
+    let open = |ctx: &egui::Context, p: &mut Player| {
+        if p.full_screen.is_none() {
+            p.toggle_full_screen();
+        }
+        settle(ctx, p);
+        p.full_screen.as_ref().map(|f| f.hits.clone()).expect("the full-screen player")
+    };
+    let hits = open(&ctx, &mut p);
+    let cover = hits.cover.expect("the cover");
+    let title = hits.title.expect("the title");
+    let seek = hits.seek.expect("the seek bar");
+
+    // the song's name, below the picture, takes the finger too; a slow short pull goes back up
+    let from = title.center();
+    press(&ctx, &mut p, from);
+    move_to(&ctx, &mut p, from, from + vec2(0.0, 100.0), 40);
+    assert!(p.pulled() > 60.0, "the player follows the finger from the song's name: {}", p.pulled());
+    lift(&ctx, &mut p, from + vec2(0.0, 100.0));
+    assert!(p.full_screen.is_some() && p.pulled() == 0.0, "a slow short pull goes back up");
+
+    // a pull on a slant from the top of the screen, beside the picture's square
+    let from = pos2(W - 30.0, cover.top() - 20.0);
+    pull(&ctx, &mut p, from, from + vec2(-130.0, 230.0), 20, 1.0 / 60.0, 0.0);
+    assert!(p.full_screen.is_none(), "a long pull on a slant leaves the player");
+
+    // a quick short pull, its frames 60 ms apart (egui then knows no speed when the finger lifts)
+    open(&ctx, &mut p);
+    let from = cover.center();
+    pull(&ctx, &mut p, from, from + vec2(0.0, 120.0), 4, 0.06, 0.0);
+    assert!(p.full_screen.is_none(), "a quick short pull leaves the player");
+
+    // the same pull held still before the finger lifts goes back up
+    open(&ctx, &mut p);
+    pull(&ctx, &mut p, from, from + vec2(0.0, 120.0), 4, 0.06, 0.3);
+    assert!(p.full_screen.is_some() && p.pulled() == 0.0, "a pull held still goes back up");
+
+    // the seek bar keeps its finger
+    let from = seek.center();
+    press(&ctx, &mut p, from);
+    move_to(&ctx, &mut p, from, from + vec2(0.0, 120.0), 12);
+    assert_eq!(p.pulled(), 0.0, "the seek bar's finger does not pull the player");
+    lift(&ctx, &mut p, from + vec2(0.0, 120.0));
+    assert!(p.full_screen.is_some());
+    drop(p);
+    let _ = std::fs::remove_dir_all(&tmp);
+}
+
+/// Android 1.4.0 (the user's reports of 2026-12-16, "So is jacket down to up swipe for lyrics"
+/// [as unresponsive as the pull down] and "Weird square outline artifact for lyrics"): a finger
+/// going up anywhere on the picture opens the lyrics while it is still down, and the lyrics have
+/// no fades in the page's colour at their top and bottom.
+#[test]
+fn swiping_up_for_the_lyrics_140() {
+    let _env = crate::TEST_ENV.lock().unwrap_or_else(|e| e.into_inner());
+    realhires::i18n::set_thread_language("English");
+    let tmp = std::env::temp_dir().join(format!("rhr-phone12-lyrics-{}", std::process::id()));
+    let (ctx, mut p, songs) = phone_with_songs(&tmp, 4);
+    let lines: String = (0..40).map(|i| format!("[00:{:02}.00]Line number {i}\n", i)).collect();
+    std::fs::write(std::path::Path::new(&songs[0]).with_extension("lrc"), lines).unwrap();
+    p.play_list(songs.clone(), None, "Songs");
+    p.toggle_full_screen();
+    settle(&ctx, &mut p);
+    let cover = p.full_screen.as_ref().and_then(|f| f.hits.cover).expect("the cover");
+    // beside the square of the cover, a little to the side: the lyrics open before the finger lifts
+    let from = pos2(W - 16.0, cover.center().y);
+    press(&ctx, &mut p, from);
+    move_to(&ctx, &mut p, from, from + vec2(-12.0, -50.0), 5);
+    assert!(p.full_screen.as_ref().is_some_and(|f| f.lyrics), "a finger going up opens the lyrics while it is down");
+    lift(&ctx, &mut p, from + vec2(-12.0, -50.0));
+    assert!(p.full_screen.as_ref().is_some_and(|f| f.lyrics && f.hits.lyrics.is_some()), "the lyrics stay");
+    // no strip in the page's colour at the lyrics' top or bottom (egui's fades: a gradient mesh
+    // as wide as the lines and `scroll.fade.size` high)
+    let fade = egui::style::ScrollFadeStyle::default().size;
+    let lyrics = p.np_hits.lyrics_rect.expect("the lyrics");
+    let raw = egui::RawInput { screen_rect: Some(Rect::from_min_size(pos2(0.0, 0.0), vec2(W, H))), ..Default::default() };
+    let out = ctx.run_ui(raw, |ui| p.ui(ui));
+    let strips: Vec<Rect> = out
+        .shapes
+        .iter()
+        .filter_map(|c| match &c.shape {
+            egui::Shape::Mesh(m) => Some(m.calc_bounds()),
+            _ => None,
+        })
+        .filter(|r| (r.height() - fade).abs() < 0.5 && r.width() > lyrics.width() * 0.8 && lyrics.expand(2.0).contains_rect(*r))
+        .collect();
+    out.drop_without_applying_deltas();
+    assert!(strips.is_empty(), "fades over the lyrics: {strips:?}");
+    drop(p);
+    let _ = std::fs::remove_dir_all(&tmp);
+}
+
 fn tap(ctx: &egui::Context, p: &mut Player, at: Pos2) {
     press(ctx, p, at);
     lift(ctx, p, at);

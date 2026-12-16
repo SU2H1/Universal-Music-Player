@@ -40,9 +40,13 @@ pub const LYRICS_SAVE_CHOICES: [&str; 4] = [
 /// user's ask of 2026-12-15: "Add option to download metadata/properties when on WiFi only, etc",
 /// then their choice of the three ways). Shown on a phone only; a computer counts as on Wi-Fi.
 pub const DOWNLOAD_CHOICES: [&str; 3] = ["On Wi-Fi and mobile data", "On Wi-Fi only", "Never"];
+/// How strongly the full-screen player's cover follows the phone's tilt (Android 1.4.0, the
+/// user's ask of 2026-12-16: "Make jacket with gyro dynamic or allow user to choose how reactive
+/// it is"); Lively is the default, Gentle is Android 1.3.0's movement.
+pub const TILT_CHOICES: [&str; 3] = ["Gentle", "Lively", "Strong"];
 /// Settings shown on a phone only (Android 1.3.0): what the app downloads by itself, and the
-/// cover moving as the phone tilts.
-pub const PHONE_ONLY: [&str; 2] = ["internet_downloads", "tilt_cover"];
+/// cover moving as the phone tilts (and how strongly, 1.4.0).
+pub const PHONE_ONLY: [&str; 3] = ["internet_downloads", "tilt_cover", "tilt_strength"];
 /// The built-in theme names (2.0); with the user's own themes: `themes::names()`.
 pub const THEMES: [&str; 12] = [
     "Match the system",
@@ -429,6 +433,12 @@ settings! {
         s("On a phone: the full-screen player's cover moves a little as you tilt the phone, as if it lay under the \
            glass. The phone's motion sensor is used only while the full-screen player shows. Off: the cover stays \
            still."), Bool, None, None, NUMS;
+    // Android 1.4.0 (the user's ask of 2026-12-16, "Make jacket with gyro dynamic or allow user
+    // to choose how reactive it is"): how strongly it moves (phone only)
+    tilt_strength: String = s(TILT_CHOICES[1]), "Appearance", "How strongly the cover moves",
+        s("On a phone, with \"Move the cover when the phone tilts\" on: how far the full-screen player's cover moves \
+           for a turn of the phone and how long it stays moved. Gentle moves it a little; Lively moves it about \
+           twice as far; Strong moves it the farthest, so a little more of the picture's edges is cut off."), Choice, None, None, &TILT_CHOICES;
     library_layout: String = s("Tiles"), "Appearance", "Library page",
         s("How the Library page shows All Songs, Folders, Albums and its other entries: as tiles, several side by \
            side, or as a list with one entry per row. The two buttons at the right of the Library page's title \

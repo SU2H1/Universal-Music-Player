@@ -1855,9 +1855,12 @@ fn the_player_links_13() {
 /// reading given by the test in place of the sensor), drawn larger so no edge shows and kept to
 /// the cover's place; the sensor listens only while the player shows; Settings → Appearance →
 /// "Move the cover when the phone tilts" (a phone's setting only) off keeps the cover still.
+/// Android 1.4.0: "How strongly the cover moves" (Lively by default) sets how far it moves at
+/// most, and the picture is drawn that much larger.
 #[test]
 fn the_cover_follows_the_tilt_13() {
-    use crate::phonetilt::MAX;
+    use crate::phonetilt::{GENTLE, LIVELY, STRONG};
+    const MAX: f32 = LIVELY.max;
     let _env = crate::TEST_ENV.lock().unwrap_or_else(|e| e.into_inner());
     i18n::set_thread_language("English");
     let tmp = std::env::temp_dir().join(format!("rhr-phone13-tilt-{}", std::process::id()));
@@ -1879,6 +1882,10 @@ fn the_cover_follows_the_tilt_13() {
     let info = Settings::field_info().into_iter().find(|f| f.name == "tilt_cover").expect("the setting");
     assert_eq!(info.group, "Appearance");
     assert!(realhires::settings::PHONE_ONLY.contains(&"tilt_cover"), "a phone's setting only");
+    assert_eq!(cfg.tilt_strength, "Lively", "lively by default (Android 1.4.0)");
+    let info = Settings::field_info().into_iter().find(|f| f.name == "tilt_strength").expect("the strength");
+    assert_eq!(info.group, "Appearance");
+    assert!(realhires::settings::PHONE_ONLY.contains(&"tilt_strength"), "a phone's setting only");
     let ctx = egui::Context::default();
     let mut p = Player::new(&ctx, cfg, vec![]);
     run_until(&ctx, &mut p, "the library index", |p| p.lib.tracks.len() == 2 && !p.library_updating());
@@ -1924,10 +1931,18 @@ fn the_cover_follows_the_tilt_13() {
     assert!(r.left() <= 0.0 && r.right() >= W && r.top() <= 0.0, "no edge shows: {r:?}");
     assert!(clip.bottom() <= across.bottom() + 0.5, "kept to the cover's place: {clip:?} {across:?}");
     // held at the new angle, it goes back to its place
-    for _ in 0..360 {
+    for _ in 0..800 {
         run(&ctx, &mut p, vec![]);
     }
     assert!(p.phone.tilt.shown.length() < 0.5, "settled back: {:?}", p.phone.tilt.shown);
+    // the other strengths: the picture as much larger as each moves it at most
+    for k in [GENTLE, STRONG] {
+        p.scanner.cfg.tilt_strength = if k == GENTLE { "Gentle" } else { "Strong" }.into();
+        let big = across.expand(k.max);
+        let now = drawn(&ctx, &mut p);
+        assert!(now.iter().any(|(r, _)| (r.min - big.min).length() < 0.5 && (r.max - big.max).length() < 0.5), "{k:?}: {now:?}");
+    }
+    p.scanner.cfg.tilt_strength = "Lively".into();
     // the player left: the sensor stops
     p.leave_full_screen();
     settle(&ctx, &mut p);
