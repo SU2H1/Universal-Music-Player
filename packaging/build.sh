@@ -64,9 +64,12 @@ if [ -n "$EXE" ]; then
   # the SDK of October 2025 (2.3.4) includes "host/pc/asiolist.h" relative to its root, which asio-sys
   # 0.4.0 does not put on the include path of its C++ build (cc) or of its bindings (bindgen)
   export CXXFLAGS="${CXXFLAGS:+$CXXFLAGS }-I$CPAL_ASIO_DIR"
-  export BINDGEN_EXTRA_CLANG_ARGS="${BINDGEN_EXTRA_CLANG_ARGS:+$BINDGEN_EXTRA_CLANG_ARGS }-I$CPAL_ASIO_DIR"
+  # (bindgen splits these like a shell, so the path has forward slashes; and the runner's LLVM may be
+  # older than the Clang the MSVC headers ask for, which bindgen does not need)
+  export BINDGEN_EXTRA_CLANG_ARGS="${BINDGEN_EXTRA_CLANG_ARGS:+$BINDGEN_EXTRA_CLANG_ARGS }-I$(cygpath -m "$CPAL_ASIO_DIR") -D_ALLOW_COMPILER_AND_STL_VERSION_MISMATCH"
   echo "CPAL_ASIO_DIR=$CPAL_ASIO_DIR"
   echo "CXXFLAGS=$CXXFLAGS"
+  echo "BINDGEN_EXTRA_CLANG_ARGS=$BINDGEN_EXTRA_CLANG_ARGS"
   ls "$(cygpath -u "$CPAL_ASIO_DIR")" "$(cygpath -u "$CPAL_ASIO_DIR")/host" "$(cygpath -u "$CPAL_ASIO_DIR")/host/pc" || true
   if [ -z "${LIBCLANG_PATH:-}" ] && [ -f "/c/Program Files/LLVM/bin/libclang.dll" ]; then
     export LIBCLANG_PATH='C:\Program Files\LLVM\bin'
@@ -157,7 +160,7 @@ EOF
     # 2.38: the ASIO SDK built into the app, under the GPLv3 the app is under too
     if [ -d build/asiosdk ]; then
       mkdir -p "$DIR/ASIO-SDK-licence"
-      find build/asiosdk -maxdepth 3 -type f \( -iname '*licen*' -o -iname '*gpl*' -o -iname 'copying*' \) \
+      find build/asiosdk -maxdepth 3 -type f \( -iname 'license*' -o -iname 'copying*' \) \
         -exec cp {} "$DIR/ASIO-SDK-licence/" \;
       ls "$DIR/ASIO-SDK-licence"
     fi
