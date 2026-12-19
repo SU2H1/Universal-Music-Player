@@ -1,16 +1,17 @@
 **Desktop version.** This release is the desktop app for Windows, macOS and Linux. The Android app is separate and is not part of this release.
 
-## What's new in 2.36.0
+## What's new in 2.37.0
 
-**Read the lyrics before you choose them.** In **Choose Lyrics…** (on the Lyrics tab of a song's Properties) and in the Download synced lyrics window's results, every result now has a **Show lyrics** button next to **Use these lyrics**. It opens that result's words right under it, synced lyrics with their timing in grey, so you can see which version is the right one (studio or live, the full words or a cut) before you pick it. **Hide lyrics** closes them again, and nothing is saved until you click **Use these lyrics**.
+**A Windows installer.** Windows now has an installer next to the portable zip: `UniversalMusicPlayer-<version>-windows-x64-setup.exe`. It installs the app into Program Files (`C:\Program Files\Universal Music Player`), adds **Universal Music Player** to the Start menu and, if you tick it, a shortcut on the desktop, and it can be removed again under **Settings → Apps** (or **Control Panel → Programs**) like any other program. You can delete the installer from your Downloads folder afterwards, and the app keeps working. Your library, likes, playlists, play history, settings and saved results are kept in your own data folder, not in Program Files, so installing, updating and uninstalling the app never touch them, and a copy you used from the zip before finds them all at once. When an installed copy updates itself (**Update now**), it downloads the newer installer, checks it the same way as before, and runs it: Windows asks once for permission, the installer closes the app, replaces it and starts the new version. If the installer is cancelled or not allowed, the app says so at its next start, and the old version stays as it was. The zip is still there for those who prefer to run the app from a folder of their own.
 
 ## Download
 
-Pick the package for your computer, unpack it and run it. FFmpeg is bundled, so nothing else has to be installed.
+Pick the package for your computer, unpack it and run it (on Windows, or run the installer). FFmpeg is bundled, so nothing else has to be installed.
 
 | System | Download | Start the app |
 | --- | --- | --- |
-| Windows 10/11, 64-bit | `UniversalMusicPlayer-<version>-windows-x64.zip` | `UniversalMusicPlayer\universal-music-player.exe` |
+| Windows 10/11, 64-bit (installer) | `UniversalMusicPlayer-<version>-windows-x64-setup.exe` | run it, then **Universal Music Player** in the Start menu |
+| Windows 10/11, 64-bit (portable) | `UniversalMusicPlayer-<version>-windows-x64.zip` | `UniversalMusicPlayer\universal-music-player.exe` |
 | macOS 12+ on Apple Silicon (M1 and later) | `UniversalMusicPlayer-<version>-macos-arm64.dmg` | drag `UniversalMusicPlayer` to Applications |
 | Linux x86-64 | `UniversalMusicPlayer-<version>-linux-x64.tar.gz` | `UniversalMusicPlayer/universal-music-player` (optional: `UniversalMusicPlayer/install.sh` adds a menu entry) |
 | Linux ARM64 (e.g. Raspberry Pi 4/5 with 64-bit OS) | `UniversalMusicPlayer-<version>-linux-arm64.tar.gz` | `UniversalMusicPlayer/universal-music-player` (optional: `UniversalMusicPlayer/install.sh`) |
