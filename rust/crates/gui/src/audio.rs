@@ -16,7 +16,9 @@
 //! mode (`audio_wasapi.rs`) on Windows, the ALSA hardware device through cpal on
 //! Linux, and on macOS the device at the song's rate (cpal's CoreAudio backend
 //! sets the device's nominal rate).  The floats become the device's integers
-//! exactly (`bitperfect::int_sample`, in `render_ints()`).  Since 2.3 the
+//! exactly (`bitperfect::int_sample`, in `render_ints()`).  On Windows (2.38) an
+//! ASIO driver chosen as the output device ("ASIO: <driver>", `audio_asio`) is used
+//! instead of WASAPI, for the normal path and for bit-perfect playback alike.  Since 2.3 the
 //! equalizer is not bypassed: when it is on, `render_ints()` runs it in 64-bit
 //! float and turns the result into the device's integers with TPDF dither of
 //! ±1 LSB (`bitperfect::dithered_int_sample`), clamped; with the equalizer off
@@ -1356,6 +1358,8 @@ enum Output {
     None,
     Cpal {
         _stream: cpal::Stream,
+        /// the device the stream plays on (2.38: an ASIO driver open now is found again by it)
+        handle: cpal::Device,
         info: OutputInfo,
         device: String,
         rates: Vec<(u32, u32)>,
@@ -1405,6 +1409,16 @@ impl Output {
             Output::Android { bp, .. } => Some(bp),
             Output::None => None,
         }
+    }
+
+    /// 2.38: whether the output is an ASIO driver (no Windows mixer in between, also on the
+    /// normal path).
+    fn is_asio(&self) -> bool {
+        #[cfg(windows)]
+        if let Output::Cpal { handle, .. } = self {
+            return crate::audio_asio::is_asio(handle);
+        }
+        false
     }
 }
 
@@ -1550,12 +1564,30 @@ pub fn output_devices() -> Vec<String> {
         .map(|it| it.filter_map(|d| d.description().ok().map(|x| x.name().to_string())).collect())
         .unwrap_or_default();
     names.dedup();
+    // 2.38: the ASIO drivers installed, after the WASAPI devices
+    #[cfg(windows)]
+    names.extend(crate::audio_asio::drivers().into_iter().map(|d| format!("{ASIO_PREFIX}{d}")));
     names
+}
+
+/// 2.38: how an ASIO driver is named in the list of output devices ("ASIO: FiiO ASIO Driver").
+pub const ASIO_PREFIX: &str = "ASIO: ";
+
+/// 2.38: the ASIO driver an output device's name stands for (None: a WASAPI device, or "" for the
+/// system's default).  Only Windows lists ASIO drivers.
+#[cfg_attr(not(windows), allow(dead_code))]
+pub fn asio_driver(device: &str) -> Option<&str> {
+    device.strip_prefix(ASIO_PREFIX).filter(|d| !d.trim().is_empty())
 }
 
 /// The name the app gives `device` (the Playback info shows it).  Android (issue #13 item 9): the
 /// phone's own name for it (`androidaudio`), and for cpal's default the output music plays on now.
 fn device_name(device: &cpal::Device) -> Option<String> {
+    // 2.38: an ASIO driver by the name the list of output devices gives it
+    #[cfg(windows)]
+    if crate::audio_asio::is_asio(device) {
+        return device.id().ok().map(|i| format!("{ASIO_PREFIX}{}", i.id()));
+    }
     #[cfg(target_os = "android")]
     {
         let listed = crate::androidaudio::list();
@@ -1606,7 +1638,6 @@ fn format_of(f: cpal::SampleFormat) -> Option<Format> {
 }
 
 /// Why opening a device for this app alone failed, as the reason the Playback info gives.
-#[cfg_attr(windows, allow(dead_code))]
 fn cpal_failure(e: &cpal::Error) -> String {
     if e.kind() == cpal::ErrorKind::DeviceBusy {
         bitperfect::BUSY.into()
@@ -2264,7 +2295,8 @@ impl Engine {
         info.dither = self.shared.dither().name().into();
         info.dsp_error = self.shared.dsp.lock().unwrap().refused.clone();
         info.path = seg.as_ref().map(|s| s.path.clone()).unwrap_or_default();
-        info.facts = self.fidelity_facts(playing, &info, key.3, gain.as_ref());
+        // 2.38: an ASIO driver has no system mixer in between, also on the normal path
+        info.facts = self.fidelity_facts(playing, &info, key.3 || self.output.is_asio(), gain.as_ref());
         Some(info)
     }
 
@@ -2545,6 +2577,24 @@ impl Engine {
         }
     }
 
+    /// The device the normal path opens: `cpal_device()`, or (Windows, 2.38) the ASIO driver chosen.
+    /// ASIO loads one driver at a time, so the driver open now is kept when it is the one chosen,
+    /// and any other output is closed before the driver is looked up (else it could not be loaded).
+    /// A driver that cannot be had leaves the system's default device.
+    fn output_device(&mut self) -> Option<cpal::Device> {
+        #[cfg(windows)]
+        if let Some(driver) = asio_driver(&self.device).map(str::to_string) {
+            if let Output::Cpal { handle, .. } = &self.output {
+                if crate::audio_asio::is_asio(handle) && handle.id().is_ok_and(|i| i.id() == driver) {
+                    return Some(handle.clone());
+                }
+            }
+            self.output = Output::None;
+            return crate::audio_asio::device(&driver).or_else(|| self.cpal_device());
+        }
+        self.cpal_device()
+    }
+
     /// Windows (2.6.1): the system's default output is opened as the endpoint it is now
     /// (`default_output()`), which cpal does not move to another device; so when the user
     /// makes another device the default (headphones plugged in), the song playing on the
@@ -2602,7 +2652,7 @@ impl Engine {
     /// have the device (gain 1 even so; the Playback info says why).
     fn open_shared(&mut self, song: &Song, bp: Option<BpDevice>) -> Result<Opened, String> {
         let song_rate = song.rate;
-        let Some(device) = self.cpal_device() else {
+        let Some(device) = self.output_device() else {
             self.output = Output::None;
             // (English: it goes to the log, and `playerror::classify()` reads it, 2.6 1z)
             return Err(n_!("No audio output device was found.").into());
@@ -2654,7 +2704,7 @@ impl Engine {
         };
         debug_opened(&info);
         let key: OutKey = (rate, ours, channels, false);
-        self.output = Output::Cpal { _stream: stream, info, device: name, rates, default_rate, key, bp };
+        self.output = Output::Cpal { _stream: stream, handle: device, info, device: name, rates, default_rate, key, bp };
         #[cfg(windows)]
         {
             self.default_id = if self.device.is_empty() {
@@ -2717,6 +2767,19 @@ impl Engine {
         let chosen = self.device.clone();
         #[cfg(windows)]
         {
+            // 2.38: an ASIO driver takes the samples without the Windows mixer at every rate it accepts
+            if let Some(driver) = asio_driver(&chosen) {
+                let label = format!("{ASIO_PREFIX}{driver}");
+                let fail = |failure: String| BpDevice { chosen: chosen.clone(), access: Some(Access::Asio), label: label.clone(), failure, ..Default::default() };
+                let Some(device) = crate::audio_asio::device(driver) else {
+                    return Err(fail(bitperfect::failure_reason(n_!("its ASIO driver could not be loaded"))));
+                };
+                let modes = supported_modes(&device).map_err(|e| fail(cpal_failure(&e)))?;
+                if modes.is_empty() {
+                    return Err(fail(bitperfect::failure_reason(n_!("its ASIO driver takes no format this player writes"))));
+                }
+                return Ok(BpDevice { chosen: chosen.clone(), access: Some(Access::Asio), label, modes, ..Default::default() });
+            }
             match crate::audio_wasapi::probe(&chosen) {
                 Ok((label, modes)) => Ok(BpDevice { chosen, access: Some(Access::Wasapi), label, modes, ..Default::default() }),
                 Err(e) => Err(BpDevice { chosen, access: Some(Access::Wasapi), label: e.device.clone(), failure: e.reason(), ..Default::default() }),
@@ -2804,6 +2867,13 @@ impl Engine {
         debug_opened(&info);
         #[cfg(windows)]
         {
+            // 2.38: an ASIO driver through cpal, in the format and at the rate the plan says
+            if found.access == Some(Access::Asio) {
+                let device = asio_driver(&found.chosen)
+                    .and_then(crate::audio_asio::device)
+                    .ok_or_else(|| bitperfect::failure_reason(n_!("its ASIO driver could not be loaded")))?;
+                return self.open_exact(device, found, plan, info, key);
+            }
             let out = crate::audio_wasapi::open(&found.chosen, plan.rate, plan.format, plan.channels, self.shared.clone())
                 .map_err(|e| e.reason())?;
             self.output = Output::Wasapi { _out: out, info, key, bp: found.clone() };
@@ -2824,25 +2894,33 @@ impl Engine {
             let Some(device) = device else {
                 return Err(bitperfect::failure_reason(n_!("the device is gone")));
             };
-            let config = cpal::StreamConfig {
-                channels: plan.channels as u16,
-                sample_rate: plan.rate,
-                buffer_size: cpal::BufferSize::Default,
-            };
-            let stream = build_exact_stream(&device, &config, plan.format, self.shared.clone()).map_err(|e| cpal_failure(&e))?;
-            stream.play().map_err(|e| bitperfect::failure_reason(&e.to_string()))?;
-            let rates = vec![(plan.rate, plan.rate)];
-            self.output = Output::Cpal {
-                _stream: stream,
-                info,
-                device: found.label.clone(),
-                rates,
-                default_rate: plan.rate,
-                key,
-                bp: Some(found.clone()),
-            };
-            Ok(())
+            self.open_exact(device, found, plan, info, key)
         }
+    }
+
+    /// Bit-perfect playback through cpal (Linux, macOS, and ASIO on Windows): `device` opened at the
+    /// plan's rate in its format, the floats written as the device's integers exactly.
+    #[cfg_attr(target_os = "android", allow(dead_code))]
+    fn open_exact(&mut self, device: cpal::Device, found: &BpDevice, plan: &Plan, info: OutputInfo, key: OutKey) -> Result<(), String> {
+        let config = cpal::StreamConfig {
+            channels: plan.channels as u16,
+            sample_rate: plan.rate,
+            buffer_size: cpal::BufferSize::Default,
+        };
+        let stream = build_exact_stream(&device, &config, plan.format, self.shared.clone()).map_err(|e| cpal_failure(&e))?;
+        stream.play().map_err(|e| bitperfect::failure_reason(&e.to_string()))?;
+        let rates = vec![(plan.rate, plan.rate)];
+        self.output = Output::Cpal {
+            _stream: stream,
+            handle: device,
+            info,
+            device: found.label.clone(),
+            rates,
+            default_rate: plan.rate,
+            key,
+            bp: Some(found.clone()),
+        };
+        Ok(())
     }
 
     pub fn pause(&self) {
@@ -3008,7 +3086,7 @@ fn spawn_null(shared: Arc<Shared>, rate: u32, stop: Arc<AtomicBool>, format: For
 
 /// What a cpal device offers bit-perfect playback: every format the engine
 /// writes, with its channels and rates.
-#[cfg(not(windows))]
+#[cfg_attr(target_os = "android", allow(dead_code))]
 fn supported_modes(device: &cpal::Device) -> Result<Vec<Mode>, cpal::Error> {
     Ok(device
         .supported_output_configs()?
@@ -3078,7 +3156,7 @@ fn build_stream(
 
 /// A stream that writes the floats as the device's integers exactly
 /// (`render_ints()`: round(x * 2^(bits - 1)), clamped; with the equalizer on, dithered).
-#[cfg(not(windows))]
+#[cfg_attr(target_os = "android", allow(dead_code))]
 fn build_exact_stream(
     device: &cpal::Device,
     config: &cpal::StreamConfig,
@@ -3231,6 +3309,30 @@ pub(crate) mod tests {
         assert!(!default_changed("{a}", Some("{a}")));
         assert!(default_changed("{a}", Some("{b}")));
         assert!(!default_changed("{a}", None));
+    }
+
+    /// 2.38: "ASIO: <driver>" in the list of output devices names that ASIO driver; every other
+    /// name (a WASAPI device, "" for the default) names none.
+    #[test]
+    fn asio_driver_names() {
+        assert_eq!(asio_driver("ASIO: FiiO ASIO Driver"), Some("FiiO ASIO Driver"));
+        assert_eq!(asio_driver("ASIO: "), None);
+        assert_eq!(asio_driver("Speakers (Realtek(R) Audio)"), None);
+        assert_eq!(asio_driver(""), None);
+        assert_eq!(realhires::bitperfect::Access::from_name("asio"), Some(realhires::bitperfect::Access::Asio));
+    }
+
+    /// 2.38: the Windows ASIO drivers installed are listed after the WASAPI devices, and a stream
+    /// opens on the first one at a rate it takes.  Skipped without an ASIO driver (as on CI).
+    #[cfg(windows)]
+    #[test]
+    fn asio_driver_opens() {
+        let Some(driver) = crate::audio_asio::drivers().into_iter().next() else { return };
+        let Some(device) = crate::audio_asio::device(&driver) else { return };
+        assert!(output_devices().contains(&format!("{ASIO_PREFIX}{driver}")));
+        assert_eq!(device_name(&device), Some(format!("{ASIO_PREFIX}{driver}")));
+        let modes = supported_modes(&device).unwrap_or_default();
+        assert!(modes.iter().all(|m| m.max_rate > 0), "{modes:?}");
     }
 
     /// 2.6.1, as the user's Windows hit it (cpal issue #1402): while the process has a

@@ -33,6 +33,8 @@ mod audio;
 mod audioinfo;
 mod burnwin;
 #[cfg(windows)]
+mod audio_asio;
+#[cfg(windows)]
 mod audio_wasapi;
 #[cfg(test)]
 mod closebuttons;

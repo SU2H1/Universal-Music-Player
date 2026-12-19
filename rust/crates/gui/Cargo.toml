@@ -42,6 +42,9 @@ souvlaki = { version = "0.9.3", default-features = false, features = ["use_zbus"
 # bit-perfect playback on Windows (2.1): a WASAPI exclusive-mode output beside cpal (whose WASAPI is shared-mode
 # only), with the windows crate cpal already uses
 [target.'cfg(windows)'.dependencies]
+# 2.38: ASIO drivers as outputs beside WASAPI (cpal's ASIO host; the Steinberg ASIO SDK, GPLv3 since
+# October 2025, is fetched and compiled at build time by asio-sys, which also needs LLVM's libclang)
+cpal = { version = "0.18.2", features = ["asio"] }
 windows = { version = "0.62", features = [
     "Win32_Foundation",
     "Win32_Devices_Properties",

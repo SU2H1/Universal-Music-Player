@@ -342,7 +342,8 @@ settings! {
 
     // ---- Playback (2.0) ---------------------------------------------------
     output_device: String = s(""), "Playback", "Output device",
-        s("The sound device the player plays through. Empty = the system's default device."), Str, None, None, NUMS;
+        s("The sound device the player plays through. Empty = the system's default device. On Windows the \
+           ASIO drivers installed are listed too, as \"ASIO: …\": they take the sound without the Windows mixer."), Str, None, None, NUMS;
     // 2.14 (issue #13 item 7): which equalizer a song with one of its own plays with while the
     // output device has a paired preset (`deviceeq::WINS`)
     device_eq_wins: String = s(crate::deviceeq::WINS[0]), "Playback", "When a song has its own equalizer",
@@ -356,7 +357,7 @@ settings! {
     bit_perfect: bool = false, "Playback", "Bit-perfect playback",
         s("Send each song's samples to the sound device exactly as they are in the file: at the song's own sample \
            rate, without the equalizer, the volume control or resampling, and with the device to this app alone \
-           where the system allows it (exclusive mode on Windows, the ALSA hardware device on Linux, a USB DAC's \
+           where the system allows it (exclusive mode or an ASIO driver on Windows, the ALSA hardware device on Linux, a USB DAC's \
            bit-perfect mode on Android 14 and later; on macOS the device is switched to the song's rate). Set the \
            volume on your amplifier or DAC. While a song plays this way, other programs may not be heard."), Bool, None, None, NUMS;
     // 2.5: ReplayGain, resampling, the output format and dither (`replaygain`, `audioout`, `dither`)

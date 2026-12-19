@@ -1,0 +1,13 @@
+{
+ "strings": {
+  "its ASIO driver could not be loaded": "ASIOドライバを読み込めませんでした",
+  "its ASIO driver takes no format this player writes": "ASIOドライバがこのプレーヤーの出力できる形式を受け付けません",
+  "ASIO driver": "ASIOドライバ",
+  "The sound device the player plays through. Empty = the system's default device. On Windows the ASIO drivers installed are listed too, as \"ASIO: …\": they take the sound without the Windows mixer.": "プレーヤーが音を出すサウンドデバイスです。空欄＝システムの既定のデバイス。Windowsでは、インストールされているASIOドライバも「ASIO: …」として表示されます：ASIOドライバはWindowsのミキサーを通さずに音を受け取ります。",
+  "Send each song's samples to the sound device exactly as they are in the file: at the song's own sample rate, without the equalizer, the volume control or resampling, and with the device to this app alone where the system allows it (exclusive mode or an ASIO driver on Windows, the ALSA hardware device on Linux, a USB DAC's bit-perfect mode on Android 14 and later; on macOS the device is switched to the song's rate). Set the volume on your amplifier or DAC. While a song plays this way, other programs may not be heard.": "各曲のサンプルを、ファイルにあるとおりそのままサウンドデバイスに送ります：曲自身のサンプリング周波数で、イコライザ、音量調節、リサンプリングを通さず、システムが許す場合はデバイスをこのアプリ専用にします（Windowsでは排他モードまたはASIOドライバ、LinuxではALSAのハードウェアデバイス、Android 14以降ではUSB DACのビットパーフェクトモード。macOSではデバイスを曲のサンプリング周波数に切り替えます）。音量はアンプやDACで調節してください。この方法で再生している間は、ほかのプログラムの音が聞こえないことがあります。",
+  "ASIO is a trademark of Steinberg Media Technologies GmbH. On Windows the ASIO outputs use Steinberg's ASIO SDK under the GNU General Public License version 3.": "ASIOはSteinberg Media Technologies GmbHの商標です。WindowsのASIO出力は、SteinbergのASIO SDKをGNU一般公衆利用許諾書第3版のもとで使用しています。"
+ },
+ "patterns": {
+  "The ASIO driver still runs at {rate:num} kHz.": "ASIOドライバは引き続き{rate} kHzで動作します。"
+ }
+}
