@@ -16,7 +16,9 @@
 //!   installs it, and **Skip these versions** skips up to the newest.
 //! * **Update now** downloads the package in a thread (shown in the window and at the foot of
 //!   the sidebar, with a bar; × or Stop stops it), checks and unpacks it beside the running
-//!   copy, starts the helper and closes the app, which the helper starts again.
+//!   copy, starts the helper and closes the app, which the helper starts again.  2.37: a copy
+//!   the Windows installer installed downloads the newer installer instead, starts it silently
+//!   and closes; the installer starts the new version.
 //! * The phone app (APK 1.1) checks its own releases (tags `android-vX.Y.Z`, `up::Line`) against
 //!   its own version (`crate::APP_VERSION`), downloads the `.apk` into `update/` in its data
 //!   folder, checks its size and SHA-256 the same way and hands it to Android's installer
@@ -158,7 +160,7 @@ impl Player {
                 // the phone app: the .apk of an update that was installed or given up
                 let _ = std::fs::remove_dir_all(phone_update_dir());
             }
-            if let Some((version, outcome)) = up::take_result() {
+            if let Some((version, outcome)) = up::take_result(crate::APP_VERSION) {
                 self.updates.done = Some(match outcome {
                     Ok(()) => tr!("Updated to version {version}.", version = version),
                     Err(why) => tr!(
@@ -285,11 +287,11 @@ impl Player {
         }
         let Some(release) = self.updates.chosen().cloned() else { return };
         let fail = |why: &str| Some((tr!("The update could not be installed: {why}.", why = tr_text(why)), true));
-        let Some(asset) = release.package(realhires::addonindex::platform()).cloned() else {
-            self.updates.message = fail(up::NO_PACKAGE);
-            return;
-        };
         if cfg!(target_os = "android") {
+            let Some(asset) = release.package(realhires::addonindex::platform()).cloned() else {
+                self.updates.message = fail(up::NO_PACKAGE);
+                return;
+            };
             return self.update_phone(release, asset);
         }
         let target = match up::target() {
@@ -298,6 +300,11 @@ impl Player {
                 self.updates.message = fail(&why);
                 return;
             }
+        };
+        // 2.37: an installed copy (Windows) is updated by the newer release's installer
+        let Some(asset) = release.package_for(realhires::addonindex::platform(), target.kind).cloned() else {
+            self.updates.message = fail(up::NO_PACKAGE);
+            return;
         };
         let staging = match up::prepare_staging(&target) {
             Ok(s) => s,
@@ -336,9 +343,14 @@ impl Player {
                 })
                 .map_err(|why| tr!("Version {version} could not be downloaded: {why}.", version = release.version, why = tr_text(&why)))?;
                 let failed = |why: String| tr!("The update could not be installed: {why}.", why = tr_text(&why));
-                let top = up::unpack(&archive, &staging.join("unpacked")).map_err(failed)?;
-                let _ = std::fs::remove_file(&archive);
-                let new = up::new_copy(&top, target.kind).map_err(failed)?;
+                let new = if target.kind == up::Kind::Installer {
+                    // the installer itself, run by start_helper()
+                    archive.clone()
+                } else {
+                    let top = up::unpack(&archive, &staging.join("unpacked")).map_err(failed)?;
+                    let _ = std::fs::remove_file(&archive);
+                    up::new_copy(&top, target.kind).map_err(failed)?
+                };
                 Ok(Plan {
                     target: target.path.clone(),
                     kind: target.kind,

@@ -13,7 +13,12 @@ command-line tool as both realhires and realhires-cli.
 
 Start the app
 -------------
-  Windows : double-click universal-music-player.exe
+  Windows : double-click universal-music-player.exe (this zip is the
+            portable copy: keep this folder, it is the app).  Since 2.37.0
+            UniversalMusicPlayer-<version>-windows-x64-setup.exe on the
+            release page installs the app into Program Files with a Start
+            menu entry and an uninstaller instead; your library and
+            settings are kept either way.
   macOS   : drag UniversalMusicPlayer.app into Applications, then open it
             (see "First launch on macOS" below)
   Linux   : run ./universal-music-player
@@ -27,7 +32,9 @@ Updating (2.8): the app asks GitHub at each start whether a newer version is
 out (Settings > Updates turns this off; "Check for Updates..." asks at any
 time).  Update now downloads and checks the new version and replaces this
 copy where it is, so no second copy appears; your library, playlists and
-settings are kept.  Keep the app in a folder you can change.
+settings are kept.  Keep the app in a folder you can change.  A copy
+installed with the Windows installer updates by running the newer installer
+(Windows asks for permission once).
 
 Another computer (2.8): likes, playlists, colour labels and play history
 also go into a hidden folder .universal-music-player inside each library
