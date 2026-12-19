@@ -45,6 +45,39 @@ export PATH="$PWD/build/ffmpeg:$PATH"
 ffmpeg -hide_banner -version | sed -n 1p || true
 echo "::endgroup::"
 
+if [ -n "$EXE" ]; then
+  # Windows (2.38): the ASIO outputs need Steinberg's ASIO SDK (GPLv3 since October 2025) and
+  # LLVM's libclang, which asio-sys uses to compile and bind it.  CPAL_ASIO_DIR set: that SDK.
+  echo "::group::ASIO SDK"
+  if [ -z "${CPAL_ASIO_DIR:-}" ]; then
+    rm -rf build/asiosdk && mkdir -p build/asiosdk
+    for i in 1 2 3; do
+      curl -fsSL -o build/asiosdk.zip https://www.steinberg.net/asiosdk && break
+      echo "download failed, retrying ($i)"; sleep $((i * 10))
+    done
+    (cd build/asiosdk && 7z x -y ../asiosdk.zip > /dev/null)
+    SDK_HEADER="$(find build/asiosdk -path '*common/asio.h' | head -n 1)"
+    [ -n "$SDK_HEADER" ] || { echo "ERROR: the ASIO SDK has no common/asio.h" >&2; exit 1; }
+    CPAL_ASIO_DIR="$(cygpath -w "$PWD/$(dirname "$(dirname "$SDK_HEADER")")")"
+    export CPAL_ASIO_DIR
+  fi
+  # the SDK of October 2025 (2.3.4) includes "host/pc/asiolist.h" relative to its root, which asio-sys
+  # 0.4.0 does not put on the include path of its C++ build (cc) or of its bindings (bindgen)
+  export CXXFLAGS="${CXXFLAGS:+$CXXFLAGS }-I$CPAL_ASIO_DIR"
+  # (bindgen splits these like a shell, so the path has forward slashes; and the runner's LLVM may be
+  # older than the Clang the MSVC headers ask for, which bindgen does not need)
+  export BINDGEN_EXTRA_CLANG_ARGS="${BINDGEN_EXTRA_CLANG_ARGS:+$BINDGEN_EXTRA_CLANG_ARGS }-I$(cygpath -m "$CPAL_ASIO_DIR") -D_ALLOW_COMPILER_AND_STL_VERSION_MISMATCH"
+  echo "CPAL_ASIO_DIR=$CPAL_ASIO_DIR"
+  echo "CXXFLAGS=$CXXFLAGS"
+  echo "BINDGEN_EXTRA_CLANG_ARGS=$BINDGEN_EXTRA_CLANG_ARGS"
+  ls "$(cygpath -u "$CPAL_ASIO_DIR")" "$(cygpath -u "$CPAL_ASIO_DIR")/host" "$(cygpath -u "$CPAL_ASIO_DIR")/host/pc" || true
+  if [ -z "${LIBCLANG_PATH:-}" ] && [ -f "/c/Program Files/LLVM/bin/libclang.dll" ]; then
+    export LIBCLANG_PATH='C:\Program Files\LLVM\bin'
+  fi
+  echo "LIBCLANG_PATH=${LIBCLANG_PATH:-}"
+  echo "::endgroup::"
+fi
+
 echo "::group::Build"
 (cd rust && cargo build --release --locked)
 BIN="rust/target/release"
@@ -124,6 +157,13 @@ EOF
     cp "$BIN/universal-music-player.exe" "$BIN/realhires.exe" "$DIR/"
     cp build/ffmpeg/ffmpeg.exe build/ffmpeg/ffprobe.exe build/ffmpeg/FFMPEG-*.txt "$DIR/ffmpeg/"
     cp assets/fonts/LICENSE-Inter.txt "$DIR/"
+    # 2.38: the ASIO SDK built into the app, under the GPLv3 the app is under too
+    if [ -d build/asiosdk ]; then
+      mkdir -p "$DIR/ASIO-SDK-licence"
+      find build/asiosdk -maxdepth 3 -type f \( -iname 'license*' -o -iname 'copying*' \) \
+        -exec cp {} "$DIR/ASIO-SDK-licence/" \;
+      ls "$DIR/ASIO-SDK-licence"
+    fi
     CLI="$DIR/realhires.exe"
     for f in "$DIR/universal-music-player.exe" "$DIR/realhires.exe"; do
       echo "$(basename "$f"): $(wc -c < "$f") bytes, sha256 $(sha256sum "$f" | cut -d' ' -f1)"

@@ -2223,6 +2223,7 @@ impl App {
                         (tr_text(realhires::genremap::CREDIT), pal.secondary), // 2.9 (item 11)
                         (tr!("Windows and Linux use the Inter typeface by The Inter Project Authors (SIL Open Font License 1.1).").to_string(), pal.secondary),
                         (tr_text(realhires::vsthost::TRADEMARK), pal.secondary), // 2.5 (11c)
+                        (tr!("ASIO is a trademark of Steinberg Media Technologies GmbH. On Windows the ASIO outputs use Steinberg's ASIO SDK under the GNU General Public License version 3.").to_string(), pal.secondary), // 2.38
                     ] {
                         ui.add(egui::Label::new(RichText::new(text).color(color)).wrap());
                         ui.add_space(4.0);

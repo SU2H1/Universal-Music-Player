@@ -237,6 +237,11 @@ VST is a trademark of Steinberg Media Technologies GmbH.  The app's VST
 host is its own code, written against the VST 2.4 plugin interface without
 Steinberg's SDK; no plugin is bundled.
 
+ASIO is a trademark of Steinberg Media Technologies GmbH.  On Windows the
+ASIO outputs (Settings -> Playback -> Output device, "ASIO: ...") use
+Steinberg's ASIO SDK under the GNU General Public License version 3; its
+licence texts are in the ASIO-SDK-licence folder of the Windows package.
+
 On Windows and Linux the app uses the Inter typeface
 (https://rsms.me/inter/, Copyright (c) 2016 The Inter Project Authors),
 released under the SIL Open Font License 1.1; see LICENSE-Inter.txt.
