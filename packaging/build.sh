@@ -61,7 +61,13 @@ if [ -n "$EXE" ]; then
     CPAL_ASIO_DIR="$(cygpath -w "$PWD/$(dirname "$(dirname "$SDK_HEADER")")")"
     export CPAL_ASIO_DIR
   fi
+  # the SDK of October 2025 (2.3.4) includes "host/pc/asiolist.h" relative to its root, which asio-sys
+  # 0.4.0 does not put on the include path of its C++ build (cc) or of its bindings (bindgen)
+  export CXXFLAGS="${CXXFLAGS:+$CXXFLAGS }-I$CPAL_ASIO_DIR"
+  export BINDGEN_EXTRA_CLANG_ARGS="${BINDGEN_EXTRA_CLANG_ARGS:+$BINDGEN_EXTRA_CLANG_ARGS }-I$CPAL_ASIO_DIR"
   echo "CPAL_ASIO_DIR=$CPAL_ASIO_DIR"
+  echo "CXXFLAGS=$CXXFLAGS"
+  ls "$(cygpath -u "$CPAL_ASIO_DIR")" "$(cygpath -u "$CPAL_ASIO_DIR")/host" "$(cygpath -u "$CPAL_ASIO_DIR")/host/pc" || true
   if [ -z "${LIBCLANG_PATH:-}" ] && [ -f "/c/Program Files/LLVM/bin/libclang.dll" ]; then
     export LIBCLANG_PATH='C:\Program Files\LLVM\bin'
   fi
