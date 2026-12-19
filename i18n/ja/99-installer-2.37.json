@@ -1,0 +1,5 @@
+{
+  "strings": {
+    "the installer did not finish (it was cancelled, or Windows did not allow it)": "インストーラーが最後まで完了しませんでした（キャンセルされたか、Windows に許可されませんでした）"
+  }
+}

@@ -19,6 +19,15 @@
 //! fails), writes what happened (`RESULT_FILE`, read by the new version at its start) and starts
 //! the app again.  The user's data (settings, library, likes, playlists, logs) lives in the data
 //! folder and is never touched.
+//!
+//! 2.37: a copy installed on Windows by the installer (`packaging/windows/installer.iss`, which
+//! puts `UNINSTALLER` next to the app, in Program Files where the app cannot write) is updated
+//! with the newer release's installer instead (`Kind::Installer`, `installer_name()`): it is
+//! downloaded into the temporary folder and checked the same way, the app writes the result
+//! (`RESULT_FILE`), starts it silently (`INSTALLER_ARGS`; Windows asks for the administrator's
+//! permission) and quits, and the installer replaces the files and starts the new version.  If
+//! the installer did not finish, the version that starts is not the one in the result, and the
+//! app says so (`NOT_INSTALLED`).
 
 use std::fs::File;
 use std::io::Write;
@@ -91,9 +100,18 @@ pub const TRANSLOCATED: &str = "macOS runs this copy from a temporary, read-only
 pub const BROKEN_PACKAGE: &str = "the package does not hold the app";
 pub const NO_UNPACKER: &str = "no program to unpack it was found";
 pub const DID_NOT_CLOSE: &str = "the app did not close";
+pub const NOT_INSTALLED: &str = "the installer did not finish (it was cancelled, or Windows did not allow it)";
+/// The installer's uninstaller, next to an installed copy (Inno Setup's name): it marks a copy
+/// that the installer put into Program Files.
+pub const UNINSTALLER: &str = "unins000.exe";
+/// Where an installed copy's update downloads the installer, in the temporary folder.
+pub const STAGING_INSTALLER: &str = "UniversalMusicPlayer-update";
+/// How the app runs the newer installer: a progress window but no questions, closing the app
+/// if it still runs, without restarting Windows; the installer starts the new version.
+pub const INSTALLER_ARGS: [&str; 4] = ["/SILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/CLOSEAPPLICATIONS"];
 
 /// Every fixed reason (checked for a translation by `i18n_catalog.rs`).
-pub const FIXED_MESSAGES: [&str; 13] = [
+pub const FIXED_MESSAGES: [&str; 14] = [
     NOT_A_RELEASE,
     NO_RELEASE,
     NO_PACKAGE,
@@ -106,6 +124,7 @@ pub const FIXED_MESSAGES: [&str; 13] = [
     BROKEN_PACKAGE,
     NO_UNPACKER,
     DID_NOT_CLOSE,
+    NOT_INSTALLED,
     crate::addonindex::NOT_FOR_HERE,
 ];
 
@@ -153,6 +172,20 @@ impl Release {
         let name = package_name(&self.version, platform?)?;
         self.assets.iter().find(|a| a.name == name)
     }
+
+    /// The file that updates `kind`: the installer for an installed copy, else the package.
+    pub fn package_for(&self, platform: Option<&str>, kind: Kind) -> Option<&Asset> {
+        if kind != Kind::Installer {
+            return self.package(platform);
+        }
+        let name = installer_name(&self.version, platform?)?;
+        self.assets.iter().find(|a| a.name == name)
+    }
+}
+
+/// The installer's file name (2.37, Windows only), as `packaging/build.sh` names it.
+pub fn installer_name(version: &str, platform: &str) -> Option<String> {
+    platform.starts_with("windows-").then(|| format!("UniversalMusicPlayer-{version}-{platform}-setup.exe"))
 }
 
 /// The package's file name for a computer, as `packaging/build.sh` names it: a `.zip` for
@@ -404,6 +437,9 @@ pub enum Kind {
     Folder,
     /// macOS: the `.app`, replaced as a whole
     Bundle,
+    /// Windows (2.37): a copy the installer put into Program Files, updated by the newer
+    /// installer
+    Installer,
 }
 
 /// The copy of the app to update.
@@ -418,7 +454,13 @@ pub struct Target {
 pub fn target() -> Result<Target, String> {
     if let Some(p) = std::env::var_os(TARGET_ENV).filter(|v| !v.is_empty()) {
         let path = PathBuf::from(p);
-        let kind = if path.extension().is_some_and(|e| e == "app") { Kind::Bundle } else { Kind::Folder };
+        let kind = if path.extension().is_some_and(|e| e == "app") {
+            Kind::Bundle
+        } else if path.join(UNINSTALLER).is_file() {
+            Kind::Installer
+        } else {
+            Kind::Folder
+        };
         return Ok(Target { path, kind });
     }
     let exe = std::env::current_exe().map_err(|e| e.to_string())?;
@@ -437,7 +479,8 @@ pub fn target() -> Result<Target, String> {
     if !dir.join("ffmpeg").is_dir() {
         return Err(NOT_A_PACKAGE.into());
     }
-    Ok(Target { path: dir, kind: Kind::Folder })
+    let kind = if cfg!(windows) && dir.join(UNINSTALLER).is_file() { Kind::Installer } else { Kind::Folder };
+    Ok(Target { path: dir, kind })
 }
 
 /// Where the new version is unpacked: inside the folder, or beside the `.app`.
@@ -445,6 +488,7 @@ pub fn staging(t: &Target) -> PathBuf {
     match t.kind {
         Kind::Folder => t.path.join(STAGING),
         Kind::Bundle => t.path.parent().map(|p| p.join(STAGING_BUNDLE)).unwrap_or_else(|| PathBuf::from(STAGING_BUNDLE)),
+        Kind::Installer => std::env::temp_dir().join(STAGING_INSTALLER),
     }
 }
 
@@ -592,7 +636,7 @@ fn unzip(archive: &Path, into: &Path) -> Result<(), String> {
 /// What replaces the copy: the package's folder, or the `.app` inside it.  Err: `BROKEN_PACKAGE`.
 pub fn new_copy(top: &Path, kind: Kind) -> Result<PathBuf, String> {
     let (copy, exe) = match kind {
-        Kind::Folder => (top.to_path_buf(), top.join(APP_EXE)),
+        Kind::Folder | Kind::Installer => (top.to_path_buf(), top.join(APP_EXE)),
         Kind::Bundle => {
             let app = top.join(PACKAGE_APP);
             let exe = app.join("Contents").join("MacOS").join(APP_EXE);
@@ -652,7 +696,14 @@ impl Plan {
         let p = |x: &Path| Value::Str(x.to_string_lossy().into_owned());
         let data = Obj::new()
             .put("target", p(&self.target))
-            .put("kind", if self.kind == Kind::Bundle { "bundle" } else { "folder" })
+            .put(
+                "kind",
+                match self.kind {
+                    Kind::Bundle => "bundle",
+                    Kind::Folder => "folder",
+                    Kind::Installer => "installer",
+                },
+            )
             .put("new", p(&self.new))
             .put("staging", p(&self.staging))
             .put("version", self.version.as_str())
@@ -669,7 +720,11 @@ impl Plan {
         let p = |k: &str| s(k).map(PathBuf::from);
         Some(Plan {
             target: p("target")?,
-            kind: if s("kind")? == "bundle" { Kind::Bundle } else { Kind::Folder },
+            kind: match s("kind")?.as_str() {
+                "bundle" => Kind::Bundle,
+                "installer" => Kind::Installer,
+                _ => Kind::Folder,
+            },
             new: p("new")?,
             staging: p("staging")?,
             version: s("version")?,
@@ -696,6 +751,8 @@ pub fn rename_retrying(from: &Path, to: &Path) -> std::io::Result<()> {
 /// and if anything fails, what was moved is put back, so the old version stays as it was.
 pub fn swap(plan: &Plan, mv: &mut dyn FnMut(&Path, &Path) -> std::io::Result<()>) -> Result<(), String> {
     match plan.kind {
+        // the installer replaces the files itself
+        Kind::Installer => Err(BROKEN_PACKAGE.into()),
         Kind::Bundle => {
             let old = plan.staging.join("old.app");
             let _ = std::fs::remove_dir_all(&old);
@@ -758,9 +815,37 @@ pub fn write_result(path: &Path, version: &str, outcome: &Result<(), String>) {
     let _ = write_file(path, &json::dumps(&data, json::Style::PRETTY));
 }
 
-/// The result an update left for this start, read once (the file is deleted).
-pub fn take_result() -> Option<(String, Result<(), String>)> {
-    take_result_from(&beside_player(RESULT_FILE))
+/// The result an update left for this start, read once (the file is deleted).  2.37: the
+/// result an installed copy writes before it runs the installer is pending (`write_pending()`):
+/// it is a success when this is the version it was meant to install (`running`), else the
+/// installer did not finish (`NOT_INSTALLED`).
+pub fn take_result(running: &str) -> Option<(String, Result<(), String>)> {
+    take_result_from(&beside_player(RESULT_FILE)).map(|(version, outcome)| checked_result(version, outcome, running))
+}
+
+fn checked_result(version: String, outcome: Result<(), String>, running: &str) -> (String, Result<(), String>) {
+    match outcome {
+        Err(why) if why == PENDING => {
+            let outcome = if version == running { Ok(()) } else { Err(NOT_INSTALLED.into()) };
+            (version, outcome)
+        }
+        other => (version, other),
+    }
+}
+
+/// What `write_pending()` writes as the reason, until the next start decides.
+const PENDING: &str = "pending";
+
+/// The result of an installed copy's update before the installer runs (2.37).
+pub fn write_pending(path: &Path, version: &str) {
+    write_result(path, version, &Err(PENDING.into()));
+}
+
+/// The command that runs the installer of an installed copy's update (`INSTALLER_ARGS`).
+pub fn installer_command(setup: &Path) -> std::process::Command {
+    let mut c = crate::probe::command(setup);
+    c.args(INSTALLER_ARGS);
+    c
 }
 
 fn take_result_from(path: &Path) -> Option<(String, Result<(), String>)> {
@@ -781,7 +866,7 @@ pub fn start_app(target: &Path, kind: Kind) -> std::io::Result<()> {
             c.arg(target);
             c
         }
-        Kind::Folder => std::process::Command::new(target.join(APP_EXE)),
+        Kind::Folder | Kind::Installer => std::process::Command::new(target.join(APP_EXE)),
     };
     cmd.stdin(std::process::Stdio::null()).stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null()).spawn().map(|_| ())
 }
@@ -841,6 +926,22 @@ static HELD: Mutex<Option<File>> = Mutex::new(None);
 /// Writes the plan, locks the lock file for the rest of this process, and starts the helper (on
 /// Windows a copy of this program in the staging folder).  The app quits after this.
 pub fn start_helper(plan: &Plan) -> Result<(), String> {
+    if plan.kind == Kind::Installer {
+        // the installer: the result first (the new version reads it at its start), then the
+        // installer, which waits for Windows to allow it, closes this app if it still runs,
+        // replaces the files and starts the new version
+        write_pending(&plan.result, &plan.version);
+        return installer_command(&plan.new)
+            .stdin(std::process::Stdio::null())
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .spawn()
+            .map(|_| ())
+            .map_err(|e| {
+                let _ = std::fs::remove_file(&plan.result);
+                e.to_string()
+            });
+    }
     let plan_file = plan.staging.join("update.json");
     write_file(&plan_file, &plan.to_json()).map_err(|e| e.to_string())?;
     let lock = File::options().create(true).truncate(false).read(true).write(true).open(&plan.lock).map_err(|e| e.to_string())?;
@@ -998,7 +1099,7 @@ mod tests {
     fn fake_package(root: &Path, version: &str, kind: Kind) -> PathBuf {
         let top = root.join(PACKAGE_DIR);
         let files: Vec<PathBuf> = match kind {
-            Kind::Folder => vec![top.join(APP_EXE), top.join("ffmpeg").join("ffmpeg"), top.join("README.txt")],
+            Kind::Folder | Kind::Installer => vec![top.join(APP_EXE), top.join("ffmpeg").join("ffmpeg"), top.join("README.txt")],
             Kind::Bundle => vec![
                 top.join(PACKAGE_APP).join("Contents").join("MacOS").join(APP_EXE),
                 top.join(PACKAGE_APP).join("Contents").join("MacOS").join("ffmpeg"),
@@ -1014,7 +1115,7 @@ mod tests {
 
     fn install_old(target: &Path, kind: Kind) {
         let files: Vec<PathBuf> = match kind {
-            Kind::Folder => vec![target.join(APP_EXE), target.join("ffmpeg").join("ffmpeg"), target.join("README.txt"), target.join("mine.txt")],
+            Kind::Folder | Kind::Installer => vec![target.join(APP_EXE), target.join("ffmpeg").join("ffmpeg"), target.join("README.txt"), target.join("mine.txt")],
             Kind::Bundle => vec![target.join("Contents").join("MacOS").join(APP_EXE), target.join("Contents").join("MacOS").join("ffmpeg")],
         };
         for f in files {
@@ -1025,7 +1126,7 @@ mod tests {
 
     fn exe_of(target: &Path, kind: Kind) -> PathBuf {
         match kind {
-            Kind::Folder => target.join(APP_EXE),
+            Kind::Folder | Kind::Installer => target.join(APP_EXE),
             Kind::Bundle => target.join("Contents").join("MacOS").join(APP_EXE),
         }
     }
@@ -1198,6 +1299,61 @@ mod tests {
         write_result(&result, "2.9.0", &Err("refused".into()));
         assert_eq!(take_result_from(&result), Some(("2.9.0".into(), Err("refused".into()))));
         assert_eq!(take_result_from(&result), None, "read once");
+        let _ = std::fs::remove_dir_all(&tmp);
+    }
+
+    /// 2.37: a copy the Windows installer installed is updated by the newer installer.
+    #[test]
+    fn an_installed_copy_is_updated_by_the_installer_237() {
+        let text = r###"{"tag_name": "v2.37.0", "body": "", "assets": [
+            {"name": "UniversalMusicPlayer-2.37.0-windows-x64.zip", "size": 12,
+             "browser_download_url": "https://github.com/x/releases/download/v2.37.0/UniversalMusicPlayer-2.37.0-windows-x64.zip"},
+            {"name": "UniversalMusicPlayer-2.37.0-windows-x64-setup.exe", "size": 34,
+             "browser_download_url": "https://github.com/x/releases/download/v2.37.0/UniversalMusicPlayer-2.37.0-windows-x64-setup.exe"}]}"###;
+        let r = parse_release(text).unwrap();
+        let w = Some("windows-x64");
+        assert_eq!(r.package_for(w, Kind::Folder).unwrap().name, "UniversalMusicPlayer-2.37.0-windows-x64.zip");
+        assert_eq!(r.package_for(w, Kind::Installer).unwrap().name, "UniversalMusicPlayer-2.37.0-windows-x64-setup.exe");
+        assert_eq!(installer_name("2.37.0", "linux-x64"), None, "only Windows has an installer");
+
+        // the copy: the uninstaller next to it marks it (here through the tests' target)
+        let tmp = std::env::temp_dir().join(format!("ump-update-installed-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&tmp);
+        std::fs::create_dir_all(&tmp).unwrap();
+        std::fs::write(tmp.join(UNINSTALLER), b"").unwrap();
+        let old = std::env::var_os(TARGET_ENV);
+        std::env::set_var(TARGET_ENV, &tmp);
+        let t = target();
+        match old {
+            Some(v) => std::env::set_var(TARGET_ENV, v),
+            None => std::env::remove_var(TARGET_ENV),
+        }
+        let t = t.unwrap();
+        assert_eq!(t.kind, Kind::Installer);
+        assert!(staging(&t).starts_with(std::env::temp_dir()), "the installer is downloaded into the temporary folder");
+
+        // the plan keeps its kind
+        let plan = Plan {
+            target: tmp.clone(),
+            kind: Kind::Installer,
+            new: tmp.join("setup.exe"),
+            staging: staging(&t),
+            version: "2.37.0".into(),
+            lock: tmp.join("app.lock"),
+            result: tmp.join(RESULT_FILE),
+            start: true,
+        };
+        assert_eq!(Plan::from_json(&plan.to_json()), Some(plan.clone()));
+        assert_eq!(INSTALLER_ARGS, ["/SILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/CLOSEAPPLICATIONS"]);
+
+        // the next start: the version it was meant to install, or the installer did not finish
+        write_pending(&plan.result, "2.37.0");
+        let (version, outcome) = take_result_from(&plan.result).unwrap();
+        assert_eq!(checked_result(version.clone(), outcome.clone(), "2.37.0"), ("2.37.0".into(), Ok(())));
+        assert_eq!(checked_result(version, outcome, "2.36.0"), ("2.37.0".into(), Err(NOT_INSTALLED.into())));
+        // a portable copy's result is as the helper wrote it
+        assert_eq!(checked_result("99.0.0".into(), Ok(()), "2.37.0"), ("99.0.0".into(), Ok(())));
+        assert_eq!(checked_result("2.37.0".into(), Err("refused".into()), "2.36.0"), ("2.37.0".into(), Err("refused".into())));
         let _ = std::fs::remove_dir_all(&tmp);
     }
 }

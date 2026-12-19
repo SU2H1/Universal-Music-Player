@@ -166,7 +166,7 @@ fn copies(tmp: &std::path::Path) -> (up::Target, std::path::PathBuf) {
     let kind = if cfg!(target_os = "macos") { up::Kind::Bundle } else { up::Kind::Folder };
     let target = match kind {
         up::Kind::Bundle => tmp.join("Applications").join("Universal Music Player.app"),
-        up::Kind::Folder => tmp.join("UniversalMusicPlayer"),
+        up::Kind::Folder | up::Kind::Installer => tmp.join("UniversalMusicPlayer"),
     };
     let exe_dir = if kind == up::Kind::Bundle { target.join("Contents").join("MacOS") } else { target.clone() };
     std::fs::create_dir_all(exe_dir.join("ffmpeg")).unwrap();
@@ -302,7 +302,7 @@ fn updates_28_notice_window_check_skip_and_update_now() {
     assert!(p.updates.ready.is_none() && !up::staging(&target).exists(), "nothing is left");
     let exe = |t: &up::Target| match t.kind {
         up::Kind::Bundle => t.path.join("Contents").join("MacOS").join(up::APP_EXE),
-        up::Kind::Folder => t.path.join(up::APP_EXE),
+        up::Kind::Folder | up::Kind::Installer => t.path.join(up::APP_EXE),
     };
     assert_eq!(std::fs::read_to_string(exe(&target)).unwrap(), "old app");
 

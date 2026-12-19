@@ -15,8 +15,11 @@
 #   MACOS_MIN      macOS only: minimum macOS the package must support (default 12.0)
 #   MAX_GLIBC      Linux only: newest glibc the package may require (default 2.28)
 #   SKIP_FETCH=1   use an FFmpeg already in build/ffmpeg
-#   SKIP_TESTS=1   skip cargo test
-# Output: out/<ASSET>.{zip,dmg,tar.gz}
+#   SKIP_TESTS=1   skip cargo test (and on Windows the installer's test)
+#   SKIP_INSTALLER=1  Windows: no installer
+#   ISCC_EXE       Windows: Inno Setup's ISCC.exe (default: its usual place; installed with
+#                  Chocolatey when missing)
+# Output: out/<ASSET>.{zip,dmg,tar.gz}; on Windows also out/<ASSET>-setup.exe
 set -euo pipefail
 : "${ASSET:?set ASSET}"
 PY="${PYTHON:-python}"
@@ -155,3 +158,63 @@ case "$OS" in
 esac
 ls -la out
 echo "::endgroup::"
+
+if [ -z "$EXE" ] || [ "${SKIP_INSTALLER:-0}" = 1 ]; then exit 0; fi
+
+# Windows (2.37.0): also the installer, out/<ASSET>-setup.exe (Inno Setup 6,
+# packaging/windows/installer.iss), with the same files as the zip.  Git Bash turns
+# arguments that start with "/" into paths, which MSYS2_ARG_CONV_EXCL stops.
+echo "::group::Installer"
+ISCC=""
+for c in "${ISCC_EXE:-}" "/c/Program Files (x86)/Inno Setup 6/ISCC.exe" "/c/Program Files/Inno Setup 6/ISCC.exe"; do
+  [ -n "$c" ] && [ -f "$c" ] && { ISCC="$c"; break; }
+done
+if [ -z "$ISCC" ]; then
+  choco install innosetup -y --no-progress > /dev/null
+  ISCC="/c/Program Files (x86)/Inno Setup 6/ISCC.exe"
+fi
+ICO="$(ls rust/target/release/build/*/out/realhires.ico 2>/dev/null | head -n 1 || true)"
+ICON_ARG=()
+[ -z "$ICO" ] || ICON_ARG=("/DIconFile=$(cygpath -w "$PWD/$ICO")")
+MSYS2_ARG_CONV_EXCL='*' "$ISCC" /Q "/DAppVersion=$VERSION" \
+  "/DSourceDir=$(cygpath -w "$PWD/pkg/UniversalMusicPlayer")" "/DOutputDir=$(cygpath -w "$PWD/out")" \
+  "/DOutputName=$ASSET-setup" "${ICON_ARG[@]}" "$(cygpath -w "$PWD/packaging/windows/installer.iss")"
+SETUP="out/$ASSET-setup.exe"
+[ -f "$SETUP" ] || { echo "ERROR: no $SETUP" >&2; exit 1; }
+echo "$(basename "$SETUP"): $(wc -c < "$SETUP") bytes, sha256 $(sha256sum "$SETUP" | cut -d' ' -f1)"
+echo "::endgroup::"
+
+if [ "${SKIP_TESTS:-0}" != 1 ]; then
+  # Install silently into a temporary folder, smoke-test the installed CLI, check the files the
+  # in-app update relies on (unins000.exe marks an installed copy), then uninstall and check
+  # that a file in the data folder was left alone.
+  echo "::group::Installer test"
+  T="$(mktemp -d)"
+  DEST="$T/Universal Music Player"
+  DATA="$(cygpath -u "$LOCALAPPDATA")/RealHiRes"
+  KEEP="$DATA/installer-test-$$.json"
+  mkdir -p "$DATA" && echo '{}' > "$KEEP"
+  MSYS2_ARG_CONV_EXCL='*' "./$SETUP" /VERYSILENT /SUPPRESSMSGBOXES /NORESTART \
+    "/DIR=$(cygpath -w "$DEST")" "/LOG=$(cygpath -w "$T/setup.log")" || { cat "$T/setup.log"; exit 1; }
+  # the [Run] entry starts the app after a silent install too (that is how an update brings
+  # it back): close it again
+  for i in 1 2 3 4 5; do
+    sleep 2
+    taskkill //F //IM universal-music-player.exe > /dev/null 2>&1 || true
+  done
+  for f in universal-music-player.exe realhires.exe ffmpeg/ffmpeg.exe ffmpeg/ffprobe.exe README.txt unins000.exe; do
+    [ -f "$DEST/$f" ] || { echo "ERROR: the installer did not install $f" >&2; ls -laR "$DEST"; exit 1; }
+  done
+  "$PY" packaging/smoke_test.py "$DEST/realhires.exe"
+  MSYS2_ARG_CONV_EXCL='*' "$DEST/unins000.exe" /VERYSILENT /SUPPRESSMSGBOXES /NORESTART
+  # the uninstaller runs from a copy in the temp folder and returns at once: wait for it
+  for i in $(seq 1 60); do [ -f "$DEST/universal-music-player.exe" ] || break; sleep 1; done
+  if [ -f "$DEST/universal-music-player.exe" ] || [ -f "$DEST/ffmpeg/ffmpeg.exe" ]; then
+    echo "ERROR: the uninstaller left the app's files" >&2; ls -laR "$DEST"; exit 1
+  fi
+  [ -f "$KEEP" ] || { echo "ERROR: the uninstaller touched the data folder" >&2; exit 1; }
+  rm -f "$KEEP"
+  rm -rf "$T"
+  echo "::endgroup::"
+fi
+ls -la out
