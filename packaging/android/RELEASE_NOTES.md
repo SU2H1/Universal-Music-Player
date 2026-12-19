@@ -1,13 +1,8 @@
 ## What's new in <version>
 
-This update follows the reports on 1.3.1.
+This update follows a report on 1.4.0.
 
-- **Pulling the full-screen player down follows your finger.** The pull can start anywhere on the player except the seek bar, also on a slant, and a quick short pull closes the player as well as a long one. Held still before you let go, it goes back up.
-- **The swipe up for the lyrics answers at once.** The lyrics open while your finger is still going up, anywhere on the picture, instead of after you lift it.
-- **No square outline around the lyrics.** The darker strips at the top and bottom of the full-screen lyrics are gone.
-- **A livelier tilting cover, and your choice of how lively.** **Settings → Appearance → How strongly the cover moves** offers **Gentle** (as in 1.3), **Lively** (the new default: about twice as far for the same turn, and it stays moved longer) and **Strong**.
-- **The EQ tab names the output device.** Its **This device → Output device** line said "Not known yet" while the line above named your headphones; it now asks the phone which output plays, as the Equalizer window did.
-- **Finding the cause of louder music.** With **Settings → Log → Debug mode** on, the log now also records the phone's media volume each time it changes, which other apps are playing sound and of what kind, and whether the phone's spatial audio is on, to find why the music became louder on Bluetooth when Reddit's videos were opened.
+- **The music no longer starts again by itself.** When another app's sound pauses the music, such as a YouTube video, a call or a voice message, the music now stays paused afterwards until you play it again. Until now it played on when the other sound stopped, also when you only paused a YouTube video.
 
 ## Download and install
 
