@@ -2,13 +2,16 @@
 //! `realhires/tagedit.py`: title, artist, album, album artist, genre, release
 //! date, track, disc and composer.  FLAC, MP3, Ogg Vorbis and Opus are written
 //! natively with the same bytes as the Python version (only the Vorbis comments,
-//! the ID3v2 tag or the Ogg comment header pages change); other formats are
-//! copied by FFmpeg with `-c copy` and the same arguments, and the copy must
-//! decode to exactly the original's samples before it replaces the file.  The saved results move to the new size and time with the new
-//! tags, and the library reads the file again.  The cover (2.1, `set_cover()`,
-//! `remove_cover()`, at the end) is written the same way: a FLAC PICTURE block,
-//! an ID3v2 APIC frame or an Ogg METADATA_BLOCK_PICTURE comment natively, an
-//! attached picture through FFmpeg's stream copy for M4A and AIFF.
+//! the ID3v2 tag or the Ogg comment header pages change); M4A and WAV files are
+//! written by `tagchunks` since 2.38.1 (FFmpeg's copy loses the tags it does not
+//! know); other formats, and an M4A or WAV file `tagchunks` cannot read, are
+//! copied by FFmpeg with `-c copy` and the same arguments.  Such a copy must
+//! decode to exactly the original's samples before it replaces the file.  The
+//! saved results move to the new size and time with the new tags, and the library
+//! reads the file again.  The cover (2.1, `set_cover()`, `remove_cover()`, at the
+//! end) is written the same way: a FLAC PICTURE block, an ID3v2 APIC frame, an Ogg
+//! METADATA_BLOCK_PICTURE comment or (2.38.1) an MP4 `covr` item natively, an
+//! attached picture through FFmpeg's stream copy for AIFF.
 
 use std::path::Path;
 
@@ -16,6 +19,7 @@ use crate::embed::{self, comment_key, EmbedError, Frame};
 use crate::paths::{extension, file_name};
 use crate::probe::{self, Tags};
 use crate::settings::Settings;
+use crate::tagchunks;
 
 pub const FIELDS: [&str; 9] = ["title", "artist", "album", "album_artist", "genre", "date", "track", "disc", "composer"];
 /// APK 1.1 (the phone's tag sheet, the user's ask of 2026-12-13): the comment, which
@@ -58,7 +62,7 @@ pub fn hint(field: &str) -> &'static str {
 /// The changes to write: (field, value) in any order; only WRITABLE fields count.
 pub type Changes = Vec<(String, String)>;
 
-fn get<'a>(changes: &'a Changes, field: &str) -> Option<&'a str> {
+pub(crate) fn get<'a>(changes: &'a Changes, field: &str) -> Option<&'a str> {
     changes.iter().find(|(k, _)| k == field).map(|(_, v)| v.as_str())
 }
 
@@ -178,7 +182,7 @@ pub fn common_values(tags: &[Tags]) -> Vec<(String, Option<String>)> {
 
 // ------------------------------------------------------------------- FLAC ---
 
-fn put<T>(items: Vec<T>, key_of: impl Fn(&T) -> bool, new: Vec<T>) -> Vec<T> {
+pub(crate) fn put<T>(items: Vec<T>, key_of: impl Fn(&T) -> bool, new: Vec<T>) -> Vec<T> {
     let mut out = Vec::with_capacity(items.len() + new.len());
     let mut new = Some(new);
     for it in items {
@@ -707,6 +711,7 @@ pub(crate) fn ffmpeg_replace_checked(
             ));
         }
         check(&tmp)?;
+        crate::keepfile::sync_path(Path::new(&tmp)).map_err(|e| TagError(e.to_string()))?;
         if let Ok(meta) = std::fs::metadata(path) {
             let _ = std::fs::set_permissions(&tmp, meta.permissions());
         }
@@ -743,8 +748,45 @@ pub fn write_tags(path: &str, changes: &Changes) -> Result<&'static str, TagErro
         embed::replace_file(path, &new).map_err(|e| TagError(e.to_string()))?;
         return Ok("native");
     }
+    // 2.38.1: MP4 and WAV files directly, so that every other tag stays; FFmpeg's copy (which
+    // keeps only the tags FFmpeg knows) is for the files that cannot be written so
+    if (crate::rgscan::MP4.contains(&ext.as_str()) || tagchunks::WAV.contains(&ext.as_str())) && write_chunks(path, &ext, changes).is_ok() {
+        return Ok("native");
+    }
     ffmpeg_copy(path, changes)?;
     Ok("ffmpeg")
+}
+
+/// The (checked) changes written into an MP4 or WAV file directly (`tagchunks`); an error, and
+/// the file as it was, when that cannot be done or the copy does not hold what was written.
+fn write_chunks(path: &str, ext: &str, changes: &Changes) -> Result<(), TagError> {
+    let data = std::fs::read(path).map_err(|e| TagError(e.to_string()))?;
+    let (new, holds): (Vec<u8>, Box<dyn Fn(&str) -> bool>) = if tagchunks::WAV.contains(&ext) {
+        let (new, id3) = tagchunks::wav_with_tags(&data, changes)?;
+        (new, Box::new(move |f| tagchunks::wav_holds(f, id3)))
+    } else {
+        (tagchunks::mp4_with_tags(&data, changes)?, Box::new(|_| true))
+    };
+    drop(data);
+    crate::rgscan::replace_checked(path, &new, |copy| {
+        let tags = probe::probe(copy).map_err(|e| TagError(e.to_string()))?.tags;
+        let kept = changes.iter().filter(|(f, _)| holds(f)).all(|(f, wanted)| {
+            if f == COMMENT { read_comment(copy) == *wanted } else { same_value(f, wanted, probe::tag(&tags, f).unwrap_or("")) }
+        });
+        if !kept {
+            return Err(TagError("The copy does not give the new values back.".into()));
+        }
+        same_audio(copy, path)
+    })
+}
+
+/// An error unless both files decode to exactly the same samples.
+fn same_audio(copy: &str, path: &str) -> Result<(), TagError> {
+    if pcm_digest(copy)? == pcm_digest(path)? {
+        Ok(())
+    } else {
+        Err(TagError(crate::rgscan::AUDIO_CHANGED.into()))
+    }
 }
 
 // ----------------------------------------------------------- saving songs ---
@@ -1373,7 +1415,31 @@ pub fn write_cover(path: &str, image: Option<&[u8]>) -> Result<&'static str, Tag
         embed::replace_file(path, &new).map_err(|e| TagError(e.to_string()))?;
         return Ok("native");
     }
+    if crate::rgscan::MP4.contains(&ext.as_str()) {
+        if let Ok(how) = mp4_cover(path, image) {
+            return Ok(how); // 2.38.1: directly, so that every other tag stays
+        }
+    }
     ffmpeg_cover(path, image)
+}
+
+/// The cover of an MP4 file written directly (`tagchunks`); an error, and the file as it was,
+/// when that cannot be done.
+fn mp4_cover(path: &str, image: Option<&[u8]>) -> Result<&'static str, TagError> {
+    let data = std::fs::read(path).map_err(|e| TagError(e.to_string()))?;
+    let (new, had) = tagchunks::mp4_with_cover(&data, image)?;
+    if image.is_none() && !had {
+        // (a cover FFmpeg finds elsewhere in the file is left to it)
+        return if picture_streams(path)?.iter().any(|(_, cover)| *cover) { Err(TagError(String::new())) } else { Ok("none") };
+    }
+    drop(data);
+    crate::rgscan::replace_checked(path, &new, |copy| {
+        if picture_streams(copy)?.iter().any(|(_, cover)| *cover) != image.is_some() {
+            return Err(TagError("The copy does not give the cover back.".into()));
+        }
+        same_audio(copy, path)
+    })?;
+    Ok("native")
 }
 
 fn cover_files(

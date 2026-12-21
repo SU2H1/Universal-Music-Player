@@ -374,7 +374,7 @@ pub fn normalize(v: &Value) -> Option<Theme> {
 
 pub fn load_custom(path: Option<&Path>) -> Vec<Theme> {
     let p = path.map(Path::to_path_buf).unwrap_or_else(default_path);
-    let Some(data) = std::fs::read_to_string(&p).ok().and_then(|t| json::parse(&t).ok()) else { return vec![] };
+    let Some(data) = crate::keepfile::load(&p).value() else { return vec![] };
     let mut seen: Vec<String> = BUILTIN.iter().map(|(n, _, _)| casefold(n)).collect();
     seen.push(casefold(SYSTEM));
     let mut out = vec![];
@@ -393,19 +393,12 @@ pub fn load_custom(path: Option<&Path>) -> Vec<Theme> {
 
 pub fn save_custom(themes: &[Theme], path: Option<&Path>) -> std::io::Result<PathBuf> {
     let p = path.map(Path::to_path_buf).unwrap_or_else(default_path);
-    if let Some(dir) = p.parent() {
-        std::fs::create_dir_all(dir)?;
-    }
     let data = ObjectBuilder::new()
         .put("_version", 1i64)
         .put("themes", Value::Array(themes.iter().map(Theme::to_json).collect()))
         .build();
     let style = json::Style { indent: Some(2), compact: false, ensure_ascii: false, sort_keys: true };
-    let mut tmp = p.clone().into_os_string();
-    tmp.push(".tmp");
-    let tmp = PathBuf::from(tmp);
-    std::fs::write(&tmp, json::dumps(&data, style) + "\n")?;
-    std::fs::rename(&tmp, &p)?;
+    crate::keepfile::save(&p, &(json::dumps(&data, style) + "\n"))?;
     Ok(p)
 }
 

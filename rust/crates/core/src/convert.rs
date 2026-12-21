@@ -477,6 +477,7 @@ pub fn convert_one(e: &Encoder, src: &str, dst: &Path) -> Result<String, String>
         if dst.exists() {
             return Err(TAKEN.into());
         }
+        crate::keepfile::sync_path(Path::new(&tmp)).map_err(|err| err.to_string())?;
         std::fs::rename(&tmp, dst).map_err(|err| err.to_string())?;
         Ok(note)
     })();

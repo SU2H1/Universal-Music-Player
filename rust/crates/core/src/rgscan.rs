@@ -395,7 +395,7 @@ fn atoms_in(data: &[u8], from: usize, to: usize) -> Result<Vec<Atom>, TagError> 
     Ok(out)
 }
 
-fn atom(kind: &[u8; 4], body: &[u8]) -> Result<Vec<u8>, TagError> {
+pub(crate) fn atom(kind: &[u8; 4], body: &[u8]) -> Result<Vec<u8>, TagError> {
     let size = u32::try_from(8 + body.len()).map_err(|_| TagError(TOO_BIG.into()))?;
     let mut out = size.to_be_bytes().to_vec();
     out.extend_from_slice(kind);
@@ -521,10 +521,38 @@ fn shift_offsets(buf: &mut [u8], from: u64, delta: i64) -> Result<(), TagError> 
     Ok(())
 }
 
-/// The MP4 file with the ReplayGain tags as iTunes freeform items in moov/udta/meta/ilst
-/// (made when missing); the media data stays where it is and every chunk offset after
-/// the moov atom moves with its new size.
+/// The MP4 file with the ReplayGain tags as iTunes freeform items.
 pub fn mp4_with_tags(data: &[u8], pairs: &[(&str, String)]) -> Result<Vec<u8>, TagError> {
+    mp4_edit(data, false, |mut items| {
+        items.retain(|(kind, bytes)| {
+            let whole = Atom { start: 0, body: 8, end: bytes.len(), kind: *kind };
+            !(kind == b"----" && freeform_name(bytes, &whole).is_some_and(|n| is_key(&n)))
+        });
+        for (k, v) in pairs.iter().filter(|(_, v)| !v.is_empty()) {
+            items.push((*b"----", freeform(&k.to_ascii_lowercase(), v)?));
+        }
+        Ok(items)
+    })
+}
+
+/// An item of an ilst atom: its kind and all its bytes.
+pub(crate) type Item = ([u8; 4], Vec<u8>);
+
+/// The kind of metadata a meta atom holds ("mdir" iTunes', "mdta" QuickTime's keys).
+fn meta_handler(data: &[u8], m: &Atom) -> Option<[u8; 4]> {
+    let h = atoms_in(data, m.body + meta_skip(data, m), m.end).ok()?.into_iter().find(|a| &a.kind == b"hdlr")?;
+    data.get(h.body + 8..h.body + 12).filter(|_| h.body + 12 <= h.end).map(|b| [b[0], b[1], b[2], b[3]])
+}
+
+/// The MP4 file with the items of its moov/udta/meta/ilst (made when missing) replaced by
+/// `edit(items)`; the media data stays where it is and every chunk offset after the moov atom
+/// moves with its new size.  `itunes`: only in a file whose metadata is iTunes' kind, as an
+/// item called by its name means nothing in another (2.38.1).
+pub(crate) fn mp4_edit(
+    data: &[u8],
+    itunes: bool,
+    edit: impl FnOnce(Vec<Item>) -> Result<Vec<Item>, TagError>,
+) -> Result<Vec<u8>, TagError> {
     let top = atoms_in(data, 0, data.len())?;
     if top.iter().any(|a| &a.kind == b"moof") {
         return Err(TagError(FRAGMENTED.into()));
@@ -532,22 +560,15 @@ pub fn mp4_with_tags(data: &[u8], pairs: &[(&str, String)]) -> Result<Vec<u8>, T
     let moovs: Vec<&Atom> = top.iter().filter(|a| &a.kind == b"moov").collect();
     let [moov] = moovs[..] else { return Err(TagError(BAD_MP4.into())) };
     let ilst = |old: Option<Atom>| -> Result<Vec<u8>, TagError> {
-        let mut body = vec![];
-        if let Some(a) = old {
-            for item in atoms_in(data, a.body, a.end)? {
-                if &item.kind == b"----" && freeform_name(data, &item).is_some_and(|n| is_key(&n)) {
-                    continue;
-                }
-                body.extend_from_slice(&data[item.start..item.end]);
-            }
-        }
-        for (k, v) in pairs.iter().filter(|(_, v)| !v.is_empty()) {
-            body.extend(freeform(&k.to_ascii_lowercase(), v)?);
-        }
-        atom(b"ilst", &body)
+        let items = match old {
+            Some(a) => atoms_in(data, a.body, a.end)?.iter().map(|i| (i.kind, data[i.start..i.end].to_vec())).collect(),
+            None => vec![],
+        };
+        atom(b"ilst", &edit(items)?.into_iter().flat_map(|(_, bytes)| bytes).collect::<Vec<u8>>())
     };
     let meta = |old: Option<Atom>| -> Result<Vec<u8>, TagError> {
         match old {
+            Some(m) if itunes && meta_handler(data, &m).is_some_and(|h| &h != b"mdir") => Err(TagError(BAD_MP4.into())),
             Some(m) => atom(b"meta", &edit_child(data, m.body, m.end, meta_skip(data, &m), b"ilst", ilst)?),
             None => {
                 let mut b = vec![0u8; 4];
@@ -579,8 +600,7 @@ pub fn mp4_with_tags(data: &[u8], pairs: &[(&str, String)]) -> Result<Vec<u8>, T
 
 /// Write `data` next to the file, let `check(copy)` look at it, and put it in the file's
 /// place (keeping the file's permissions); the copy is removed on any failure.
-fn replace_checked(path: &str, data: &[u8], check: impl FnOnce(&str) -> Result<(), TagError>) -> Result<(), TagError> {
-    use std::io::Write;
+pub(crate) fn replace_checked(path: &str, data: &[u8], check: impl FnOnce(&str) -> Result<(), TagError>) -> Result<(), TagError> {
     let folder = crate::paths::parent(&crate::paths::abspath(path));
     static N: AtomicUsize = AtomicUsize::new(0);
     let tmp = Path::new(&folder)
@@ -588,9 +608,7 @@ fn replace_checked(path: &str, data: &[u8], check: impl FnOnce(&str) -> Result<(
         .to_string_lossy()
         .into_owned();
     let res = (|| -> Result<(), TagError> {
-        let mut f = std::fs::OpenOptions::new().write(true).create_new(true).open(&tmp).map_err(|e| TagError(e.to_string()))?;
-        f.write_all(data).map_err(|e| TagError(e.to_string()))?;
-        drop(f);
+        crate::keepfile::create(Path::new(&tmp), data).map_err(|e| TagError(e.to_string()))?;
         if let Ok(meta) = std::fs::metadata(path) {
             let _ = std::fs::set_permissions(&tmp, meta.permissions());
         }

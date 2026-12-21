@@ -197,7 +197,7 @@ fn the_library_is_offered_only_while_shared_and_only_to_paired_computers_216() {
     // ---- changes from the other computer, in order
     let changes = vec![
         Change::Like { code: netshare::song_hash(&tracks[0].path), on: true },
-        Change::Playlist { id: pl.clone(), name: "Morning".into(), created: 1.0, songs: vec![netshare::song_hash(&tracks[0].path)] },
+        Change::Playlist { id: pl.clone(), name: "Morning".into(), created: 1.0, songs: vec![netshare::song_hash(&tracks[0].path)], before: None },
     ];
     remote::send_changes(&base, &token, &changes).unwrap();
     let t0 = std::time::Instant::now();
@@ -222,10 +222,61 @@ fn the_library_is_offered_only_while_shared_and_only_to_paired_computers_216() {
 fn a_playlist_made_from_codes_keeps_its_id_and_a_name_of_its_own_216() {
     let mut pc = PlayerState::default();
     pc.playlists.push(Playlist { id: "a".into(), name: "Mix".into(), created: 1.0, songs: vec![] });
-    let changes = [Change::Playlist { id: "b".into(), name: "Mix".into(), created: 2.0, songs: vec!["c0de".into()] }];
+    let changes = [Change::Playlist { id: "b".into(), name: "Mix".into(), created: 2.0, songs: vec!["c0de".into()], before: None }];
     let applied = connlib::apply(&changes, &mut pc, &|c: &str| (c == "c0de").then(|| "/music/a.flac".to_string()));
     assert!(applied.changed);
     let b = pc.playlist("b").unwrap();
     assert_ne!(b.name, "Mix", "names stay unique");
     assert_eq!(b.songs, vec!["/music/a.flac".to_string()]);
+}
+
+/// 2.38.1: a playlist changed on the other computer keeps the songs that computer was not shown.
+#[test]
+fn songs_the_other_computer_was_not_shown_stay_in_the_playlist_2381() {
+    let track = |n: usize| Track { path: format!("/music/{n}.flac"), title: format!("Song {n}"), ..Default::default() };
+    let all: Vec<Track> = (1..=5).map(track).collect();
+    let paths = |ns: &[usize]| ns.iter().map(|n| all[n - 1].path.clone()).collect::<Vec<_>>();
+    let url = |n: usize| connlib::media_url("192.168.1.5", 52100, &netshare::song_hash(&all[n - 1].path), "flac");
+    // 2 and 5 are on a drive that is not connected, and one song is another computer's
+    let elsewhere = "http://192.168.1.9:52100/media/abc.flac".to_string();
+    let shown: Vec<Track> = [1, 3, 4].map(track).to_vec();
+    let mut pc = PlayerState::default();
+    let mut songs = paths(&[1, 2, 3, 4, 5]);
+    songs.insert(3, elsewhere.clone());
+    let id = pc.create_playlist("Mix", &songs, 1.0);
+    let local = Snapshot::of("Office PC", 1, 52100, &shown, &Data::of(&pc), &[]).for_host("192.168.1.5");
+    assert_eq!(local.data.playlists[0].songs, [url(1), url(3), url(4)]);
+
+    // there: the first song goes, the others change places
+    let mut mac = PlayerState::default();
+    local.data.put_into(&mut mac);
+    mac.playlists[0].songs = vec![url(4), url(3)];
+    let changes = connlib::changes_from_json(&connlib::changes_to_json(&connlib::diff(&local.data, &Data::of(&mac)))).unwrap();
+    let old_version: Vec<Change> = changes
+        .iter()
+        .map(|c| match c.clone() {
+            Change::Playlist { id, name, created, songs, .. } => Change::Playlist { id, name, created, songs, before: None },
+            c => c,
+        })
+        .collect();
+    assert_ne!(changes, old_version, "what was shown is sent along");
+    let want = [paths(&[2, 4, 5, 3]), vec![elsewhere.clone()]].concat();
+    for (sent, connected) in [(&changes, false), (&changes, true), (&old_version, false)] {
+        // (the drive may be connected again by the time the change comes)
+        let songs = remote::Songs::new(if connected { &all } else { &shown });
+        let path_of = |code: &str| songs.path_of(code).map(str::to_string);
+        let mut st = pc.clone();
+        assert!(connlib::apply(sent, &mut st, &path_of).changed);
+        assert_eq!(st.playlist(&id).unwrap().songs, want, "connected: {connected}");
+        assert!(!connlib::apply(sent, &mut st, &path_of).changed, "sent twice: nothing more");
+    }
+    // a song shown there whose drive has gone since stays too
+    let songs = remote::Songs::new(&[]);
+    let mut st = pc.clone();
+    connlib::apply(&changes, &mut st, &|code: &str| songs.path_of(code).map(str::to_string));
+    assert_eq!(st.playlist(&id).unwrap().songs, want);
+    // emptied there: only what was not shown is left
+    mac.playlists[0].songs.clear();
+    connlib::apply(&connlib::diff(&local.data, &Data::of(&mac)), &mut pc, &|_: &str| None);
+    assert_eq!(pc.playlist(&id).unwrap().songs, [paths(&[2]), vec![elsewhere], paths(&[5])].concat());
 }

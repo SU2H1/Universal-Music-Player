@@ -658,11 +658,14 @@ pub fn open(d: &Drive) -> Result<Box<dyn Disc>, String> {
 
 /// A simulated disc (tests): `disc.toc` (a CDTOC text), `disc.pcm` (the audio area as the
 /// drive gives it, from the first audio sector), `bad.txt` (lines "sector times": a read
-/// including the sector fails that many times; "never" for always).
+/// including the sector fails that many times; "never" for always), `out.txt` (a sector: the
+/// disc is taken out when a read comes to it).
 pub struct SimDisc {
     toc: Toc,
     pcm: File,
     bad: Vec<(u32, u32)>,
+    out_at: Option<u32>,
+    gone: bool,
     /// sectors read (tests)
     pub reads: u32,
 }
@@ -685,16 +688,21 @@ impl SimDisc {
                 Some((s, n))
             })
             .collect();
-        Ok(SimDisc { toc, pcm, bad, reads: 0 })
+        let out_at = std::fs::read_to_string(dir.join("out.txt")).ok().and_then(|t| t.trim().parse().ok());
+        Ok(SimDisc { toc, pcm, bad, out_at, gone: false, reads: 0 })
     }
 }
 
 impl Disc for SimDisc {
     fn toc(&mut self) -> Result<Toc, String> {
-        Ok(self.toc.clone())
+        if self.gone { Err(NO_DISC.into()) } else { Ok(self.toc.clone()) }
     }
 
     fn read(&mut self, lba: u32, count: u32, out: &mut [u8]) -> Result<(), String> {
+        self.gone |= self.out_at.is_some_and(|s| lba + count > s);
+        if self.gone {
+            return Err("there is no medium".into());
+        }
         let (first, end) = self.toc.audio_area();
         if lba < first || lba + count > end {
             return Err("the sectors are outside the audio".into());
@@ -732,29 +740,63 @@ pub struct ReadStats {
     pub bad_sectors: u32,
 }
 
-/// Read sectors, trying again on errors, then one at a time; a sector that still fails is
-/// silence.  Returns the number of such sectors.
-fn read_sectors(disc: &mut dyn Disc, lba: u32, count: u32, out: &mut [u8], stop: &AtomicBool) -> Result<u32, String> {
-    let n = count as usize * SECTOR_BYTES;
+/// 2.38.1: an error unless the disc of `toc` is still in the drive.  Asked again for two
+/// seconds, because a drive that struggles with a scratch may not answer at once.
+pub fn still_there(disc: &mut dyn Disc, toc: &Toc, stop: &AtomicBool) -> Result<(), String> {
+    let mut tries = 5;
+    loop {
+        let why = match disc.toc() {
+            Ok(t) if t == *toc => return Ok(()),
+            Ok(_) => DISC_CHANGED.to_string(),
+            Err(why) => why,
+        };
+        tries -= 1;
+        if stop.load(Ordering::Relaxed) {
+            return Err(STOPPED.into());
+        }
+        if tries == 0 {
+            return Err(why);
+        }
+        std::thread::sleep(std::time::Duration::from_millis(500));
+    }
+}
+
+/// Read sectors, trying again on errors.
+fn try_sectors(disc: &mut dyn Disc, lba: u32, out: &mut [u8], stop: &AtomicBool) -> Result<Option<String>, String> {
     let mut last = String::new();
     for _ in 0..=RETRIES {
         if stop.load(Ordering::Relaxed) {
             return Err(STOPPED.into());
         }
-        match disc.read(lba, count, &mut out[..n]) {
-            Ok(()) => return Ok(0),
+        match disc.read(lba, (out.len() / SECTOR_BYTES) as u32, out) {
+            Ok(()) => return Ok(None),
             Err(e) => last = e,
         }
     }
-    if count == 1 {
-        crate::applog::warning("cdrip", &format!("sector {lba} could not be read: {last}"));
-        out[..n].fill(0);
-        return Ok(1);
+    Ok(Some(last))
+}
+
+/// Read sectors, trying again on errors, then one at a time; a sector that still fails is
+/// silence.  Returns the number of such sectors.  2.38.1: only while the disc of `toc` is in
+/// the drive; without it (it was taken out in the middle) this is an error, where the rest of
+/// the disc became silent files.
+fn read_sectors(disc: &mut dyn Disc, toc: &Toc, lba: u32, count: u32, out: &mut [u8], stop: &AtomicBool) -> Result<u32, String> {
+    let out = &mut out[..count as usize * SECTOR_BYTES];
+    if try_sectors(disc, lba, out, stop)?.is_none() {
+        return Ok(0);
     }
+    still_there(disc, toc, stop)?;
     let mut bad = 0;
-    for k in 0..count {
-        let s = k as usize * SECTOR_BYTES;
-        bad += read_sectors(disc, lba + k, 1, &mut out[s..s + SECTOR_BYTES], stop)?;
+    for (k, one) in out.chunks_exact_mut(SECTOR_BYTES).enumerate() {
+        let sector = lba + k as u32;
+        if let Some(why) = try_sectors(disc, sector, one, stop)? {
+            crate::applog::warning("cdrip", &format!("sector {sector} could not be read: {why}"));
+            one.fill(0);
+            bad += 1;
+        }
+    }
+    if bad > 0 {
+        still_there(disc, toc, stop)?;
     }
     Ok(bad)
 }
@@ -799,7 +841,7 @@ pub fn read_track(
             let first_sector = rlo.div_euclid(SECTOR_SAMPLES as i64);
             let end_sector = (rhi + SECTOR_SAMPLES as i64 - 1).div_euclid(SECTOR_SAMPLES as i64);
             let count = (end_sector - first_sector) as u32;
-            bad += read_sectors(disc, first_sector as u32, count, &mut buf, stop)?;
+            bad += read_sectors(disc, toc, first_sector as u32, count, &mut buf, stop)?;
             let skip = (rlo - first_sector * SECTOR_SAMPLES as i64) as usize * 4;
             let into = (rlo - lo) as usize * 4;
             let n = (rhi - rlo) as usize * 4;

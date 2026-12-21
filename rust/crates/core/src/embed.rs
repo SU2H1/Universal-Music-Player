@@ -5,7 +5,7 @@
 //! rewritten; the audio frames are copied byte for byte, through a temporary
 //! file that replaces the original.
 
-use std::io::{Read, Seek, SeekFrom, Write};
+use std::io::{Read, Seek, SeekFrom};
 use std::path::Path;
 
 use crate::paths::{extension, file_name};
@@ -312,9 +312,47 @@ fn be32(b: &[u8]) -> usize {
     u32::from_be_bytes([b[0], b[1], b[2], b[3]]) as usize
 }
 
+/// (version, frames, length of the whole tag) of the ID3v2 tag `data` starts with.
 pub(crate) fn id3_frames(data: &[u8]) -> Result<(u8, Vec<Frame>, usize), EmbedError> {
+    let t = id3_parse(data)?;
+    Ok((t.major, t.frames, t.total))
+}
+
+/// An ID3v2 tag taken apart.
+struct Id3 {
+    major: u8,
+    frames: Vec<Frame>,
+    /// 2.38.1: what follows the last frame that could be read, without its padding.  It is
+    /// written back after the frames, so nothing of an odd tag is lost.
+    tail: Vec<u8>,
+    total: usize,
+}
+
+/// The id of a frame.  2.38.1: iTunes writes ID3v2.2's three-letter ids into ID3v2.3 tags
+/// ("TCP" and a space or a zero byte), and some programs write small letters.
+fn is_frame_id(id: &[u8]) -> bool {
+    id[..3].iter().all(u8::is_ascii_alphanumeric) && (id[3].is_ascii_alphanumeric() || id[3] == b' ' || id[3] == 0)
+}
+
+/// The frames from `pos` on whose sizes are read by `size`, and where they end.
+fn id3_walk(data: &[u8], mut pos: usize, end: usize, size: fn(&[u8]) -> Option<usize>) -> (Vec<Frame>, usize) {
+    let mut frames = vec![];
+    while pos + 10 <= end && is_frame_id(&data[pos..pos + 4]) {
+        let Some(n) = size(&data[pos + 4..pos + 8]).filter(|n| pos + 10 + n <= end) else { break };
+        let fid = &data[pos..pos + 4];
+        frames.push((
+            [fid[0], fid[1], fid[2], fid[3]],
+            [data[pos + 8], data[pos + 9]],
+            data[pos + 10..pos + 10 + n].to_vec(),
+        ));
+        pos += 10 + n;
+    }
+    (frames, pos)
+}
+
+fn id3_parse(data: &[u8]) -> Result<Id3, EmbedError> {
     if data.len() < 10 || &data[..3] != b"ID3" {
-        return Ok((4, vec![], 0));
+        return Ok(Id3 { major: 4, frames: vec![], tail: vec![], total: 0 });
     }
     let (major, flags) = (data[3], data[5]);
     if major != 3 && major != 4 {
@@ -330,24 +368,30 @@ pub(crate) fn id3_frames(data: &[u8]) -> Result<(u8, Vec<Frame>, usize), EmbedEr
     if flags & 0x40 != 0 && data.len() >= 14 {
         pos += if major == 4 { syncsafe(&data[10..14]) } else { be32(&data[10..14]) + 4 };
     }
-    let mut frames = vec![];
-    while pos + 10 <= end {
-        let fid = &data[pos..pos + 4];
-        if fid == [0, 0, 0, 0] || !fid.iter().all(|c| c.is_ascii_uppercase() || c.is_ascii_digit()) {
-            break;
+    pos = pos.min(end);
+    let plain = |b: &[u8]| Some(be32(b));
+    let (frames, stop) = if major == 3 {
+        id3_walk(data, pos, end, plain)
+    } else {
+        // 2.38.1: ID3v2.4 keeps the sizes with seven bits a byte; old versions of iTunes (and
+        // others) wrote plain numbers, which differ for a frame over 127 bytes.  Taken the wrong
+        // way the frames end early, and the rest of the tag was lost at the next edit.
+        let proper = id3_walk(data, pos, end, |b| b.iter().all(|x| x & 0x80 == 0).then(|| syncsafe(b)));
+        let whole = |at: usize| data[at..end].iter().all(|b| *b == 0);
+        if whole(proper.1) {
+            proper
+        } else {
+            let other = id3_walk(data, pos, end, plain);
+            if whole(other.1) || other.0.len() > proper.0.len() {
+                other
+            } else {
+                proper
+            }
         }
-        let n = if major == 4 { syncsafe(&data[pos + 4..pos + 8]) } else { be32(&data[pos + 4..pos + 8]) };
-        if pos + 10 + n > data.len() {
-            return err("The MP3 file's ID3 tag is damaged.");
-        }
-        frames.push((
-            [fid[0], fid[1], fid[2], fid[3]],
-            [data[pos + 8], data[pos + 9]],
-            data[pos + 10..pos + 10 + n].to_vec(),
-        ));
-        pos += 10 + n;
-    }
-    Ok((major, frames, total))
+    };
+    let rest = &data[stop..end];
+    let tail = rest[..rest.iter().rposition(|b| *b != 0).map_or(0, |i| i + 1)].to_vec();
+    Ok(Id3 { major, frames, tail, total })
 }
 
 /// (encoding byte, encoded text, terminator)
@@ -396,7 +440,7 @@ pub fn mp3_rewrite(
     edit: impl FnOnce(u8, Vec<Frame>) -> Vec<Frame>,
     too_long: &str,
 ) -> Result<Vec<u8>, EmbedError> {
-    let (major, frames, total) = id3_frames(data)?;
+    let Id3 { major, frames, tail, total } = id3_parse(data)?;
     let mut body = vec![];
     for (id, flags, fb) in &edit(major, frames) {
         body.extend_from_slice(id);
@@ -408,6 +452,7 @@ pub fn mp3_rewrite(
         body.extend_from_slice(flags);
         body.extend_from_slice(fb);
     }
+    body.extend_from_slice(&tail);
     let old_body = if total > 0 { total - 10 } else { 0 };
     let pad = if total == 0 || old_body < body.len() { NEW_PADDING } else { old_body - body.len() };
     body.resize(body.len() + pad, 0);
@@ -765,9 +810,8 @@ pub fn replace_file(path: &str, data: &[u8]) -> std::io::Result<()> {
         N.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
     ));
     let res = (|| -> std::io::Result<()> {
-        let mut f = std::fs::OpenOptions::new().write(true).create_new(true).open(&tmp)?;
-        f.write_all(data)?;
-        drop(f);
+        // 2.38.1: on the disk before it takes the song's place, or a power cut leaves half a song
+        crate::keepfile::create(&tmp, data)?;
         if let Ok(meta) = std::fs::metadata(path) {
             let _ = std::fs::set_permissions(&tmp, meta.permissions());
         }

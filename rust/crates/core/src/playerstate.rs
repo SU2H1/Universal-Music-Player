@@ -1586,23 +1586,21 @@ fn as_num(v: &Value) -> Option<f64> {
 
 pub fn load(path: Option<&Path>) -> PlayerState {
     let p = path.map(Path::to_path_buf).unwrap_or_else(default_path);
-    match std::fs::read_to_string(&p).ok().and_then(|t| json::parse(&t).ok()) {
-        Some(v) => PlayerState::from_json(&v),
-        None => PlayerState::default(),
-    }
+    // 2.38.1: a damaged file is kept beside it and the copy of the last start is used
+    crate::keepfile::load(&p).value().map(|v| PlayerState::from_json(&v)).unwrap_or_default()
+}
+
+/// The file as it is, without keeping a copy or telling anything (2.38.1): Ok(None) when there
+/// is none, Err when it is damaged or cannot be opened, which is no empty state.
+pub fn peek(path: Option<&Path>) -> Result<Option<PlayerState>, ()> {
+    let p = path.map(Path::to_path_buf).unwrap_or_else(default_path);
+    Ok(crate::keepfile::peek(&p)?.map(|v| PlayerState::from_json(&v)))
 }
 
 pub fn save(state: &PlayerState, path: Option<&Path>) -> std::io::Result<PathBuf> {
     let p = path.map(Path::to_path_buf).unwrap_or_else(default_path);
-    if let Some(dir) = p.parent() {
-        std::fs::create_dir_all(dir)?;
-    }
-    let mut tmp = p.clone().into_os_string();
-    tmp.push(".tmp");
-    let tmp = PathBuf::from(tmp);
     let style = json::Style { indent: Some(2), compact: false, ensure_ascii: false, sort_keys: true };
-    std::fs::write(&tmp, json::dumps(&state.to_json(), style) + "\n")?;
-    std::fs::rename(&tmp, &p)?;
+    crate::keepfile::save(&p, &(json::dumps(&state.to_json(), style) + "\n"))?;
     Ok(p)
 }
 

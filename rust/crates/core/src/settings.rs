@@ -860,25 +860,13 @@ pub fn default_path() -> PathBuf {
 
 pub fn load(path: Option<&Path>) -> Settings {
     let path = path.map(Path::to_path_buf).unwrap_or_else(default_path);
-    match std::fs::read_to_string(&path) {
-        Ok(text) => match json::parse(&text) {
-            Ok(v) => Settings::from_json(&v),
-            Err(_) => Settings::default(),
-        },
-        Err(_) => Settings::default(),
-    }
+    // 2.38.1: a damaged file is kept beside it and the copy of the last start is used
+    crate::keepfile::load(&path).value().map(|v| Settings::from_json(&v)).unwrap_or_default()
 }
 
 pub fn save(settings: &Settings, path: Option<&Path>) -> std::io::Result<PathBuf> {
     let path = path.map(Path::to_path_buf).unwrap_or_else(default_path);
-    if let Some(dir) = path.parent() {
-        std::fs::create_dir_all(dir)?;
-    }
-    let mut tmp = path.clone().into_os_string();
-    tmp.push(".tmp");
-    let tmp = PathBuf::from(tmp);
-    std::fs::write(&tmp, json::dumps(&settings.to_json(), json::Style { ensure_ascii: true, ..json::Style::PRETTY }))?;
-    std::fs::rename(&tmp, &path)?;
+    crate::keepfile::save(&path, &json::dumps(&settings.to_json(), json::Style { ensure_ascii: true, ..json::Style::PRETTY }))?;
     Ok(path)
 }
 

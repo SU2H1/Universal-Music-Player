@@ -769,7 +769,7 @@ static TEMP_COUNT: AtomicU64 = AtomicU64::new(0);
 fn write(path: &Path, text: &str) -> std::io::Result<()> {
     let dir = path.parent().filter(|d| !d.as_os_str().is_empty()).unwrap_or(Path::new("."));
     let tmp = dir.join(format!(".tab-{}-{}.tmp", std::process::id(), TEMP_COUNT.fetch_add(1, Ordering::Relaxed)));
-    if let Err(e) = std::fs::write(&tmp, text.as_bytes()).and_then(|_| std::fs::rename(&tmp, path)) {
+    if let Err(e) = crate::keepfile::create(&tmp, text.as_bytes()).and_then(|_| std::fs::rename(&tmp, path)) {
         let _ = std::fs::remove_file(&tmp);
         return Err(e);
     }

@@ -415,6 +415,8 @@ enum MbMsg {
 enum LibMsg {
     Progress(usize, usize),
     Done(Vec<Track>),
+    /// 2.38.1: the library's index could not be opened, and why
+    Failed(String),
 }
 
 /// The library, grouped for the pages.
@@ -1587,16 +1589,20 @@ impl Player {
             .name("library-update".into())
             .spawn(move || {
                 realhires::background_thread(); // issue #13 item 9: below the screen on a phone
-                let files = musiclib::library_files(&cfg);
-                let _ = tx.send(LibMsg::Progress(0, files.len()));
-                let Ok(mut lib) = Library::open(None) else {
-                    let _ = tx.send(LibMsg::Done(vec![]));
-                    return;
+                let found = musiclib::library_files(&cfg);
+                let _ = tx.send(LibMsg::Progress(0, found.files.len()));
+                let mut lib = match Library::open(None) {
+                    Ok(lib) => lib,
+                    Err(e) => {
+                        let _ = tx.send(LibMsg::Failed(e.to_string())); // 2.38.1: the songs shown stay
+                        ctx.request_repaint();
+                        return;
+                    }
                 };
                 let jobs = realhires::effective_jobs(cfg.jobs).min(8);
                 let mut last = Instant::now();
                 let tracks = lib.refresh(
-                    &files,
+                    &found,
                     jobs,
                     &mut |done, total| {
                         if last.elapsed() > Duration::from_millis(200) || done == total {
@@ -1629,11 +1635,22 @@ impl Player {
     fn poll_library(&mut self) {
         let Some(rx) = &self.lib_rx else { return };
         let mut done = None;
+        let mut failed = None;
         while let Ok(m) = rx.try_recv() {
             match m {
                 LibMsg::Progress(d, t) => self.lib_progress = Some((d, t)),
                 LibMsg::Done(tracks) => done = Some(tracks),
+                LibMsg::Failed(why) => failed = Some(why),
             }
+        }
+        if let Some(why) = failed {
+            // 2.38.1: the library stays as it is shown (it was replaced by an empty one)
+            self.lib_rx = None;
+            self.lib_progress = None;
+            self.lib_again = false;
+            realhires::applog::warning("library", &format!("The library's index could not be opened: {why}"));
+            self.message = Some((tr!("The library could not be updated: {why}", why = why), Some(Instant::now() + Duration::from_secs(8))));
+            return;
         }
         if let Some(tracks) = done {
             self.lib_rx = None;
@@ -2284,6 +2301,7 @@ impl Player {
         // dislikes and playlists are kept, and the changes go to the other computer
         if let Err(e) = realhires::profiles::save_state(&self.state_to_save()) {
             eprintln!("Real-Hi-Res: cannot save the player state: {e}");
+            realhires::applog::warning("files", &format!("The playlists, likes and layout could not be saved: {e}"));
         }
         if self.connlib.is_connected() {
             self.connlib_changed();
@@ -3739,6 +3757,7 @@ impl Player {
         self.track_listening();
         self.places_tick(); // 2.4: the place the plays are stored with
         self.dsp_tick(); // 2.5: FFmpeg's filters for the DSP chain, once known
+        self.kept_files_tick(); // 2.38.1: a damaged player.json and the like, told once
         self.addons_tick(); // 2.7 (item 6): the add-ons start, hear what plays, are answered
         self.updates_tick(); // 2.8 (item 15): the check for a newer version, Update now
         // 2.16: neither the library folders' own data nor the month's playlist while another

@@ -396,12 +396,7 @@ fn beside_player(name: &str) -> PathBuf {
 }
 
 fn write_file(path: &Path, text: &str) -> std::io::Result<()> {
-    if let Some(dir) = path.parent() {
-        std::fs::create_dir_all(dir)?;
-    }
-    let tmp = path.with_extension("json.tmp");
-    std::fs::write(&tmp, text)?;
-    std::fs::rename(&tmp, path)
+    crate::keepfile::write(path, text)
 }
 
 /// The version the user chose to skip ("" when none).
