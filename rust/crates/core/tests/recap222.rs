@@ -114,8 +114,12 @@ fn due_once_newest_unseen_and_kept() {
     assert!(recap::due(&back, &[], &local, stats::local_midnight(2026, 12, 10)).is_empty());
     kept[1].set_shown("genres", true);
     assert!(kept[1].hidden.is_empty());
-    // a damaged file: no recaps; bad colours and years are left out
+    // a damaged file: the recaps of the last good read (2.38.1), none without its backup; bad
+    // colours and years are left out
     std::fs::write(&path, "{not json").unwrap();
+    assert_eq!(recap::load(Some(&path)), back);
+    std::fs::write(&path, "{not json").unwrap();
+    std::fs::remove_file(dir.join("recaps.json.bak")).unwrap();
     assert!(recap::load(Some(&path)).is_empty());
     std::fs::write(&path, r##"{"recaps": [{"year": 2025, "minutes": 7, "look": {"background": "red"}, "hidden": ["songs", "x"]}, {"year": 12}, {"year": 2025}]}"##).unwrap();
     let back = recap::load(Some(&path));

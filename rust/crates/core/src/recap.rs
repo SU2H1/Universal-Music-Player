@@ -272,7 +272,8 @@ pub fn from_json(v: &Value) -> Option<Recap> {
     })
 }
 
-/// The saved recaps, oldest first (one per year); none when the file is missing or damaged.
+/// The saved recaps, oldest first (one per year); none when the file is missing, or damaged
+/// without a backup (`keepfile`).
 pub fn load(path: Option<&Path>) -> Vec<Recap> {
     let p = path.map(Path::to_path_buf).unwrap_or_else(default_path);
     let Some(v) = crate::keepfile::load(&p).value() else { return vec![] };
