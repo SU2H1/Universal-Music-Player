@@ -4,7 +4,7 @@
 //! refused), one like Last.fm (the browser page, asked again until the user allowed the app) and
 //! Pleroma (the code from the server's page); a song that starts is "now playing" and counted
 //! plays reach every service, without paths or file names; a busy service keeps its plays and
-//! gets them later, one that refuses the sign-in says so at the foot of the sidebar and gets
+//! gets them later, one that refuses a play loses only that play, one that refuses the sign-in says so at the foot of the sidebar and gets
 //! them after Sign In Again; Listening History shows the latest plays, top artists and top
 //! songs, plays a song of the library and opens an artist; a service can be removed, the file
 //! keeps everything, and with sending off nothing is queued.
@@ -29,6 +29,8 @@ const H: f32 = 768.0;
 #[derive(Default)]
 struct Fake {
     lb_status: u16,
+    /// 2.38.2: a song whose plays the ListenBrainz-like server refuses, with all sent beside them
+    lb_refuses: String,
     sessions: usize,
     asked: Vec<(String, String, String, String)>,
 }
@@ -39,6 +41,9 @@ fn answer(f: &mut Fake, method: &str, path: &str, body: &str, auth: &str) -> (u1
         return match (method, rest.split('?').next().unwrap_or("")) {
             ("GET", "/1/validate-token") if auth == "Token GOOD" => ok(r#"{"code": 200, "valid": true, "user_name": "lb user"}"#),
             ("GET", "/1/validate-token") => ok(r#"{"code": 200, "message": "Token invalid.", "valid": false}"#),
+            ("POST", "/1/submit-listens") if !f.lb_refuses.is_empty() && body.contains(&f.lb_refuses) => {
+                (400, vec![], r#"{"code": 400, "error": "track_name is not valid"}"#.into())
+            }
             ("POST", "/1/submit-listens") => match f.lb_status {
                 200 => ok(r#"{"status": "ok"}"#),
                 503 => (503, vec![("Retry-After".into(), "1".into())], "{}".into()),
@@ -324,6 +329,21 @@ fn scrobbling_28_signs_in_sends_waits_and_shows_history() {
     wait(&ctx, &mut p, "the play sent later", |p| p.scrobble.book.accounts[0].queue.is_empty());
     assert_eq!(p.scrobble.book.accounts[0].sent, 3);
 
+    // ---- 2.38.2: a play the service refuses is dropped alone, not with all it is sent with
+    fake.lock().unwrap().lb_status = 503;
+    p.scrobble_play(&one, t0 + 450.0);
+    wait(&ctx, &mut p, "the busy answer again", |p| !p.scrobble.book.accounts[0].last_error.is_empty());
+    for (k, song) in [&one, &one, &two, &one, &one].into_iter().enumerate() {
+        p.scrobble_play(song, t0 + 460.0 + k as f64);
+    }
+    {
+        let mut f = fake.lock().unwrap();
+        (f.lb_status, f.lb_refuses) = (200, "Song 2".into());
+    }
+    wait(&ctx, &mut p, "the plays around the refused one", |p| p.scrobble.book.accounts[0].queue.is_empty() && !p.scrobble.busy());
+    assert_eq!(p.scrobble.book.accounts[0].sent, 8, "five of the six plays arrived");
+    fake.lock().unwrap().lb_refuses.clear();
+
     // ---- a refused sign-in: the foot of the sidebar asks to sign in again; the plays wait
     fake.lock().unwrap().lb_status = 401;
     p.scrobble_play(&two, t0 + 600.0);
@@ -339,7 +359,7 @@ fn scrobbling_28_signs_in_sends_waits_and_shows_history() {
     click_text(&ctx, &mut p, "Sign In");
     wait(&ctx, &mut p, "the play after signing in again", |p| !p.scrobble.book.accounts[0].signed_out && p.scrobble.book.accounts[0].queue.is_empty());
     assert_eq!(p.scrobble.book.accounts.len(), 3, "signing in again keeps one account");
-    assert_eq!(p.scrobble.book.accounts[0].sent, 4);
+    assert_eq!(p.scrobble.book.accounts[0].sent, 9);
 
     // ---- Listening History from Your Stats: the latest plays, top artists and songs
     p.go(Page::Stats);

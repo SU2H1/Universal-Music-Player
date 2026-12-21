@@ -100,14 +100,35 @@ pub const BACKEND_ENV: &str = "REALHIRES_AUDIO_BACKEND";
 pub enum Event {
     /// The first sample of a song (not of a seek within it) was heard.
     Started { token: u64, path: String },
-    /// Its last sample was heard; `chained` when the next song follows gaplessly.
-    Ended { token: u64, path: String, chained: bool },
+    /// Its last sample was heard; `chained` when the next song follows gaplessly.  `end`
+    /// (2.38.2): how its decoder ended, for a song that may have ended early.
+    Ended { token: u64, path: String, chained: bool, end: End },
     /// The song could not be played (2.6, 1z): `message` is one of `playerror::SENTENCES`
     /// (English; the LCD translates it), `entry` the time of its log entry ("" when nothing
     /// was logged), which a click on the message opens.
     Failed { token: u64, path: String, message: String, entry: String },
     /// The output device failed (unplugged, taken away).
     OutputError(String),
+}
+
+/// 2.38.2: how a song's decoder ended (the player knows the song's length and says so when it
+/// ended early, which was silent).
+#[derive(Clone, Debug, PartialEq)]
+pub struct End {
+    /// the second of the song its last sample is at
+    pub at: f64,
+    /// FFmpeg ended without an error
+    pub ok: bool,
+    /// what FFmpeg said
+    pub errors: String,
+    /// sound effects ran in FFmpeg, which may change a song's length
+    pub effects: bool,
+}
+
+impl Default for End {
+    fn default() -> End {
+        End { at: f64::INFINITY, ok: true, errors: String::new(), effects: false }
+    }
 }
 
 /// What the Playback info window shows about the output.
@@ -211,7 +232,7 @@ impl Default for AudioSettings {
 pub(crate) enum Item {
     Begin(u64),
     Audio(Vec<f32>, usize),
-    Finish(u64, bool),
+    Finish(u64, bool, End),
     /// a song that could not be played: its sentence and the time of its log entry (1z)
     Fail(u64, String, String),
 }
@@ -292,7 +313,7 @@ pub(crate) struct Shared {
     heard_seg: AtomicU64,
     heard_frames: AtomicU64,
     segments: Mutex<Vec<Segment>>,
-    pub(crate) events: Mutex<Vec<Event>>,
+    events: Mutex<Vec<Event>>,
     next: Mutex<Option<Next>>,
     gapless: AtomicBool,
     ids: AtomicU64,
@@ -340,6 +361,9 @@ pub(crate) struct Shared {
     /// when the output reported that its device went away (`Engine::poll()` reroutes after
     /// `REROUTE_AFTER`)
     lost: Mutex<Option<Instant>>,
+    /// 2.38.2: the open output has failed (`output_failed()`), so it takes no more audio and the
+    /// next song opens a new one (`Engine::open_for()`)
+    dead: AtomicBool,
 }
 
 /// Android (issue #13 item 9): how long the engine waits before it opens an output that went
@@ -502,6 +526,19 @@ fn release_file(shared: &Arc<Shared>, path: &str) -> Option<realhires::embed::Fi
 impl Shared {
     fn new_id(&self) -> u64 {
         self.ids.fetch_add(1, Ordering::Relaxed) + 1
+    }
+
+    /// The open output has failed (`e`: its words): the window stops the song and says so
+    /// (`Event::OutputError`), and the next song opens the output again.
+    pub(crate) fn output_failed(&self, e: &str) {
+        self.dead.store(true, Ordering::Relaxed);
+        self.events.lock().unwrap().push(Event::OutputError(tr!("The audio output failed: {e}.", e = e.trim().trim_end_matches('.'))));
+    }
+
+    /// Whether the song is paused (the output then plays silence).
+    #[cfg(windows)]
+    pub(crate) fn is_paused(&self) -> bool {
+        self.paused.load(Ordering::Relaxed)
     }
 
     fn dither(&self) -> dither::Mode {
@@ -807,8 +844,8 @@ fn marker(shared: &Shared, item: Item) {
                 _ => None,
             }
         }
-        Item::Finish(id, chained) => {
-            shared.segment(id).map(|s| Event::Ended { token: s.token, path: s.path, chained })
+        Item::Finish(id, chained, end) => {
+            shared.segment(id).map(|s| Event::Ended { token: s.token, path: s.path, chained, end })
         }
         Item::Fail(id, message, entry) => {
             shared.segment(id).map(|s| Event::Failed { token: s.token, path: s.path, message, entry })
@@ -1267,7 +1304,8 @@ fn decode_loop(shared: Arc<Shared>, mut job: Job) {
         } else {
             None
         };
-        buf.items.push_back(Item::Finish(job.seg.id, next.is_some()));
+        let end = End { at: job.seg.start + decoded as f64 / job.seg.rate.max(1) as f64, ok, errors, effects: stages.dsp.is_some() };
+        buf.items.push_back(Item::Finish(job.seg.id, next.is_some(), end));
         let Some(n) = next else { return };
         let seg = Segment {
             id: shared.new_id(),
@@ -1699,6 +1737,7 @@ impl Engine {
             glitches: Mutex::new(Glitches::default()),
             reroute: AtomicBool::new(cfg!(target_os = "android")),
             lost: Mutex::new(None),
+            dead: AtomicBool::new(false),
         });
         let weak = Arc::downgrade(&shared);
         let release_hook = realhires::embed::add_release_hook(Arc::new(move |path: &str| {
@@ -2478,6 +2517,13 @@ impl Engine {
 
     /// Make sure an output runs the right way for `song`.
     fn open_for(&mut self, song: &Song) -> Result<Opened, String> {
+        // 2.38.2: an output that failed is closed first.  It was kept when it had the format and
+        // rate this song needs, so after a device had been unplugged and plugged in again the
+        // song "played" in silence
+        if self.shared.dead.load(Ordering::Relaxed) {
+            self.output = Output::None;
+            self.shared.dead.store(false, Ordering::Relaxed);
+        }
         if self.manual || null_backend() {
             return Ok(self.open_test_output(song));
         }
@@ -2639,7 +2685,7 @@ impl Engine {
             self.rerouted.clear();
             let e: cpal::Error = cpal::ErrorKind::DeviceNotAvailable.into();
             let words = e.to_string();
-            self.shared.events.lock().unwrap().push(Event::OutputError(tr!("The audio output failed: {e}.", e = words.trim().trim_end_matches('.'))));
+            self.shared.output_failed(&words);
             return;
         }
         self.rerouted.push(Instant::now());
@@ -3015,7 +3061,7 @@ impl Engine {
     /// Whether `frames` frames are buffered, or the decoder has reached the end.
     pub fn ready(&self, frames: usize) -> bool {
         let buf = self.shared.buf.lock().unwrap();
-        buf.frames >= frames || matches!(buf.items.back(), Some(Item::Finish(_, false)) | Some(Item::Fail(..)))
+        buf.frames >= frames || matches!(buf.items.back(), Some(Item::Finish(_, false, _)) | Some(Item::Fail(..)))
     }
 
     /// Seconds of audio decoded but not heard yet.
@@ -3285,9 +3331,7 @@ pub(crate) fn stream_error(shared: &Shared, e: &cpal::Error) {
                 });
             }
         }
-        _ => {
-            shared.events.lock().unwrap().push(Event::OutputError(tr!("The audio output failed: {e}.", e = words)));
-        }
+        _ => shared.output_failed(words),
     }
 }
 
@@ -4844,6 +4888,17 @@ pub(crate) mod tests {
         e.shared.reroute.store(false, Ordering::Relaxed);
         stream_error(&e.shared, &cpal::ErrorKind::DeviceNotAvailable.into());
         assert!(matches!(&e.take_events()[..], [Event::OutputError(_)]));
+        // 2.38.2: the next song opens the output again, although the old one had what it needs
+        let used = |e: &Engine| matches!(&e.output, Output::Manual { state, .. } if !state.scratch.is_empty());
+        e.pull(441);
+        e.stop();
+        assert!(used(&e));
+        e.play(&a, 0.0, rate(44_100));
+        assert!(!used(&e), "a new output");
+        e.pull(441);
+        e.stop();
+        e.play(&a, 0.0, rate(44_100));
+        assert!(used(&e), "one that works stays open");
         drop(e);
         let _ = std::fs::remove_dir_all(&dir);
     }

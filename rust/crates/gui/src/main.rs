@@ -160,6 +160,8 @@ mod convert219;
 #[cfg(test)]
 mod customize220;
 #[cfg(test)]
+mod cutsong2382;
+#[cfg(test)]
 mod streaks221;
 #[cfg(test)]
 mod recap222;

@@ -909,9 +909,15 @@ pub fn parse_record(rec: &Value, how: &str) -> Option<Lyrics> {
     })
 }
 
+/// Whether the text holds LRCGET's mark `[au: instrumental]`.  2.38.2: the word has to be the
+/// tag's whole value; sung lyrics with an `[au:]` tag (their writer) and an "(Instrumental)"
+/// line for a break were taken for an instrumental song.
 pub fn is_instrumental_lrc(text: &str) -> bool {
     let low = text.to_lowercase();
-    low.contains("[au:") && low.contains("instrumental")
+    low.split("[au:")
+        .skip(1)
+        .filter_map(|rest| rest.split([']', '\n']).next())
+        .any(|value| value.trim_matches(|c: char| !c.is_alphanumeric()) == "instrumental")
 }
 
 /// Python's `str.splitlines()`.
@@ -1792,6 +1798,21 @@ mod tests {
     /// 2.6 (1ak): names typed instead of the tags are what LRCLIB is asked for, with the
     /// song's length; a search without an exact match offers its records to pick from (synced
     /// first), nothing is saved until one is picked, and the song's own tags are not needed.
+    #[test]
+    fn only_the_mark_makes_a_song_instrumental_2382() {
+        for mark in [INSTRUMENTAL_LRC, "[au: instrumental]\n", "[AU:Instrumental]", "[ti: Song]\n[au:  (instrumental) ]\n", "\u{feff}[au: instrumental"] {
+            assert!(is_instrumental_lrc(mark), "{mark:?}");
+        }
+        for sung in [
+            "[ar: Aurora Fields]\n[au: Jane Doe]\n[00:01.00] Words\n[01:10.00] (Instrumental)\n[01:40.00] More words",
+            "[au: Instrumental Kings]\n[00:01.00] Words",
+            "[00:01.00] Instrumental",
+            "",
+        ] {
+            assert!(!is_instrumental_lrc(sung), "{sung:?}");
+        }
+    }
+
     #[test]
     fn lookups_with_names_typed_by_the_rule_of_1ak() {
         let tmp = std::env::temp_dir().join(format!("rhr-lyrics-1ak-{}", std::process::id()));
