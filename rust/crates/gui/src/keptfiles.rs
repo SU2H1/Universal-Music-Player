@@ -162,7 +162,8 @@ mod tests {
             frame(&ctx, &mut p);
         }
         assert_eq!(p.lib.tracks.len(), 1, "the songs shown stay");
-        assert!(p.message.as_ref().is_some_and(|m| m.0.starts_with("The library could not be updated: ")), "{:?}", p.message.as_ref().map(|m| &m.0));
+        assert!(p.lcd_note.as_ref().is_some_and(|n| n.0.starts_with("The library could not be updated: ")), "{:?}", p.lcd_note);
+        assert!(p.message.is_none(), "a message with a time would skip the song playing");
         let _ = std::fs::remove_dir_all(&tmp);
     }
 }

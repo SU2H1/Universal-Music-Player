@@ -12,6 +12,8 @@ This update fixes seven ways in which the app could lose something of yours. Not
 - **A CD taken out while it is being ripped** no longer leaves silent files marked as ripped: the track and the ones after it fail, and the window says why.
 - **Files are written fully to the disk before they replace the old ones,** so a crash or a power cut cannot leave an empty or half-written song, playlist file or settings file.
 
+Also fixed: while another computer's library was in use, trying to change a song's tags or lyrics skipped the song playing five seconds later.
+
 ## Download
 
 Pick the package for your computer, unpack it and run it (on Windows, or run the installer). FFmpeg is bundled, so nothing else has to be installed.

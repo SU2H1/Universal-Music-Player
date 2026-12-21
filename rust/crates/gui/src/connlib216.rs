@@ -273,8 +273,9 @@ fn another_computers_library_is_used_here_and_changed_there_216() {
     // its songs' files are changed only there
     p.ask_delete(&[urls[0].clone()], None);
     assert!(p.confirm.is_none(), "no Delete Song question");
-    assert!(p.message.as_ref().is_some_and(|m| m.0.starts_with("The songs' tags, lyrics, covers and files are changed on Office PC itself.")), "{:?}", p.message);
-    p.message = None;
+    assert!(p.lcd_note.as_ref().is_some_and(|n| n.0.starts_with("The songs' tags, lyrics, covers and files are changed on Office PC itself.")), "{:?}", p.lcd_note);
+    assert!(p.message.is_none(), "2.38.1: a message with a time moves playback on to the next song");
+    p.lcd_note = None;
 
     // ---- a song heard here goes into its history
     p.play_list(urls.clone(), Some(&urls[2]), "Desk Album");
