@@ -204,6 +204,7 @@ fn home_layer(img: &image::RgbaImage) -> image::RgbaImage {
     };
     let at = i64::from((LAYER - side) / 2);
     overlay(&mut out, &resize(img, side, side, Lanczos3), at, at);
+    out.pixels_mut().for_each(|p| p.0[3] = 255); // blending rounds some down to 254
     out
 }
 
