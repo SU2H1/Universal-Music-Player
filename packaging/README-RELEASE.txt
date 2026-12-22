@@ -49,6 +49,11 @@ that work like them), and Listening History... shows their latest plays and
 top artists and songs.  Only the song's tags and length are sent, and plays
 made offline are sent later.
 
+Discord: Settings > Scrobbling > Show what I'm playing on Discord (off by
+default) shows the song that plays on your Discord profile, with its cover
+from the Cover Art Archive.  The Discord app must be running on this
+computer.
+
 The music player (2.0)
 ----------------------
 The app opens on your Library.  The first time, choose your music folder

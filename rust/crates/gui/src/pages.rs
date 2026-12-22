@@ -3186,7 +3186,11 @@ impl Player {
             // (the phone app checks no desktop updates, so it has no switch for that)
             // (Android 1.3.0: Download from the internet, `netpolicy.rs`, and the tilting cover,
             // `phonetilt.rs`, only on a phone)
-            for info in Settings::field_info().into_iter().filter(|i| i.group == group && (phone || !realhires::settings::PHONE_ONLY.contains(&i.name))) {
+            for info in Settings::field_info().into_iter().filter(|i| {
+                i.group == group
+                    && (phone || !realhires::settings::PHONE_ONLY.contains(&i.name))
+                    && !(cfg!(target_os = "android") && realhires::settings::COMPUTER_ONLY.contains(&i.name))
+            }) {
                 let lit = focus.filter(|(name, _)| *name == info.name);
                 let under = lit.map(|_| (ui.painter().add(egui::Shape::Noop), ui.cursor().top()));
                 if let Some(e) = crate::dialogs::setting_row(ui, &info, &mut draft, choices) {
@@ -3242,6 +3246,7 @@ impl Player {
             self.places_settings_ui(ui, pal); // 2.4: what is sent, the lookup, Forget play locations…
         }
         if group == "Scrobbling" {
+            self.discord_settings(ui, pal); // whether Discord shows what plays
             self.scrobbling_settings(ui, pal); // 2.8 (item 18): the services, Add a Service…
         }
         if group == "Appearance" {

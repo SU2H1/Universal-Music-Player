@@ -3709,3 +3709,21 @@ home screen shortcut on Android" (Android changes an app's icon only to others b
   asked for unless the user presses **Change Them Too…**.
 - On a phone, a picture without gaps fills the icon's shape and one with transparent parts stands on white. The app can
   give a shortcut another picture later but cannot remove it: the user does that on the home screen.
+
+The user asked (2026-12-22): "Discord status: shows what you're playing on your profile", for the desktop app. They
+registered the application "Universal Music Player" on Discord's developer site for it, and chose where the pictures come
+from: "Covers from Cover Art Archive".
+
+### Settled while building
+
+- It tells other people what the user listens to, so **Settings → Scrobbling → Show what I'm playing on Discord** is off
+  until the user turns it on. Each profile has its own switch, and a new profile starts with it off even when the profile
+  it was made from has it on.
+- The profile shows the song as "Listening to", with the title, the artist, the album (over the cover) and the time, and
+  the list of members shows the title. A paused or stopped song is taken away rather than shown as paused.
+- A song without a title tag is not shown, because only its file name is known.
+- Discord takes only web addresses as pictures. The album is looked up on MusicBrainz once, strictly (the same title and
+  artist), and the archive's address of its cover is given when the archive has one; otherwise the app's icon is shown.
+  The user's own covers are not uploaded anywhere.
+- The app speaks to the Discord app on the same computer and to nothing else of Discord's. When Discord is not running it
+  looks again every 15 seconds; the line under the setting says how it stands.
