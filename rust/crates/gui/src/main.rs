@@ -45,6 +45,9 @@ mod coversearch;
 mod coverwin;
 mod delete;
 mod dialogs;
+mod discordstatus;
+#[cfg(all(test, unix))]
+mod discordtests;
 mod dspwin;
 mod editinfo;
 mod editlyrics;

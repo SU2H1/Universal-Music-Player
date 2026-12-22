@@ -1,0 +1,11 @@
+{
+  "strings": {
+    "Show what I'm playing on Discord": "再生中の曲をDiscordに表示する",
+    "While a song plays, your Discord profile shows its title, artist, album, cover and how far it is, to everyone who can see your profile. It goes away when you pause or close the app. The Discord app must be running on this computer; Discord in a browser cannot show it. A song without a title tag is not shown. Covers come from the Cover Art Archive: each album is looked up once on MusicBrainz by its artist and title, and your own pictures and files are never sent.": "曲の再生中、Discordのプロフィールに曲名、アーティスト、アルバム、カバー、再生位置を表示します。プロフィールを見られる人全員に表示されます。一時停止するかアプリを閉じると消えます。このコンピュータでDiscordアプリが起動している必要があり、ブラウザ版のDiscordでは表示できません。タイトルのタグがない曲は表示しません。カバーはCover Art Archiveのものです。各アルバムをアーティスト名とアルバム名でMusicBrainzに一度だけ問い合わせ、手元の画像やファイルを送ることはありません。",
+    "Looking for the Discord app…": "Discordアプリを探しています…",
+    "The Discord app is not running on this computer. Once it is, your songs show there by themselves.": "このコンピュータでDiscordアプリが起動していません。起動すると、曲が自動的に表示されます。",
+    "Connected to Discord as {user}.": "{user}としてDiscordに接続しています。",
+    "Discord refused the connection: {why}.": "Discordに接続を拒否されました：{why}。",
+    "Discord gave no reason": "理由は示されませんでした"
+  }
+}

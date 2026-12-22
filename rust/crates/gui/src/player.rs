@@ -1172,6 +1172,8 @@ pub struct Player {
     pub connlib: crate::connlib::ConnLib,
     /// 2.17: what plays, told to the system's media controls (`mediacontrols.rs`)
     pub media: crate::mediacontrols::MediaControls,
+    /// what plays, shown on the user's Discord profile (`discordstatus.rs`)
+    pub discord: crate::discordstatus::DiscordStatus,
     /// APK 1.1: Android Auto's tree and messages (`androidauto.rs`)
     pub auto: crate::androidauto::AutoState,
     /// 2.5: ReplayGain's measurements and job (`audioinfo.rs`)
@@ -1501,6 +1503,7 @@ impl Player {
             updates: Default::default(),
             libdata: Default::default(),
             scrobble: Default::default(),
+            discord: Default::default(),
             eq_button: None,
             layout_ui: Default::default(),
             log_win: None,
@@ -3809,6 +3812,7 @@ impl Player {
         self.poll_engine();
         self.taskbar_tick(); // 2.5: the Windows taskbar's state and clicks
         self.media_controls_tick(); // 2.17: the system's media controls
+        self.discord_tick(); // what plays, on the user's Discord profile
         self.track_listening();
         self.places_tick(); // 2.4: the place the plays are stored with
         self.dsp_tick(); // 2.5: FFmpeg's filters for the DSP chain, once known
@@ -4033,6 +4037,7 @@ impl Player {
         self.poll_engine();
         self.taskbar_tick();
         self.media_controls_tick();
+        self.discord_tick();
         self.track_listening();
         self.places_tick();
         self.dsp_tick();

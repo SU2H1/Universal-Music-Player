@@ -28,6 +28,7 @@ pub mod coverart;
 pub mod convert;
 pub mod covers;
 pub mod deviceeq;
+pub mod discord;
 pub mod dither;
 pub mod dsp;
 pub mod dspchain;

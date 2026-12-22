@@ -42,6 +42,7 @@ fn turned_on_names_settings_and_off_again() {
     let mut cfg = Settings::default();
     cfg.theme = "Dark".into();
     cfg.text_size = 120;
+    cfg.discord_status = true;
     cfg.library_folders = vec!["/music".into()];
     let mika = list.add("Mika", &cfg, 200.0).unwrap();
     assert_ne!(mika, FIRST);
@@ -57,6 +58,7 @@ fn turned_on_names_settings_and_off_again() {
     // a new profile starts with the look of the one in use; then each keeps its own
     let theirs = list.settings_for(&mika, &Settings::default());
     assert_eq!((theirs.theme.as_str(), theirs.text_size), ("Dark", 120));
+    assert!(!theirs.discord_status, "nobody's songs are shown on Discord until they turn it on");
     assert!(theirs.library_folders.is_empty(), "only the personal settings come from the profile");
     cfg.theme = "Light".into();
     list.keep_settings(FIRST, &cfg);
