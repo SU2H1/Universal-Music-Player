@@ -7,6 +7,7 @@ Songs can now blend into each other, on their own or exactly where you choose.
 - **Crossfade.** Settings → Playback → **Crossfade (seconds)** blends the end of each song into the start of the next one, over up to 12 seconds. It is off until you turn it on. Songs that follow each other on their album are never blended, so gapless albums stay as they are, and nothing is blended while bit-perfect playback is on, because a blend is not the samples of the file.
 - **Ready for the DJ transition add-on.** The add-on lets you pick the song to go to, the second at which the song playing is left and the second at which the next one comes in, on the waveforms of both songs, and how long they blend. Your queue goes on after it. It is a separate download for this version or a newer one.
 - **Add-ons can have a window of their own**, drawn by the player in your theme, with songs, waveforms, sliders and buttons. Open it with **Open…** in Settings → Add-ons. [How to write an add-on](https://github.com/SU2H1/Universal-Music-Player/blob/main/docs/components.md) describes it.
+- **The mini player's window shows the app's logo**, your own if you chose one.
 - **Fixed:** after you moved to another place in a song, the next song of a gapless album started with a short pause. It now follows without a gap again.
 
 ## Download
