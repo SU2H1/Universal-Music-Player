@@ -1,4 +1,4 @@
-//! 2.41: songs, playlists, lyrics files, likes and dislikes copied to a phone, on 127.0.0.1.
+//! 2.43: songs, playlists, lyrics files, likes and dislikes copied to a phone, on 127.0.0.1.
 //! A `remote::Server` whose hub's inbox is open stands for the phone.  It is found as one that
 //! receives songs, refuses everything unpaired or while it does not receive, says what it has,
 //! saves the songs that were missing (byte for byte, below its folder, never over a file), and
@@ -42,7 +42,7 @@ fn song(dir: &Path, rel: &str, title: &str, n: i64, bytes: usize) -> Track {
 }
 
 fn phone(name: &str) -> Phone {
-    let root = std::env::temp_dir().join(format!("rhr-transfer241-{name}-{}", std::process::id()));
+    let root = std::env::temp_dir().join(format!("rhr-transfer243-{name}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&root);
     let music = root.join("phone").join("Music");
     let hub = Hub::new("Pixel", vec![]);
@@ -79,7 +79,10 @@ fn only_missing_songs_are_copied_with_playlists_lyrics_and_marks() {
     let p = phone("copy");
     let place = format!("{}/description.xml", p.base);
     let nowhere = Some(std::net::SocketAddr::from(([127, 0, 0, 1], 9)));
-    let find = || transfer::find_phones(&[place.clone()], Duration::from_millis(100), nowhere);
+    let find = || {
+        let players = remote::find_players(&[place.clone()], Duration::from_millis(100), nowhere).0;
+        players.into_iter().filter(|p| p.receives).collect::<Vec<_>>()
+    };
 
     // ---- it does not receive yet; unpaired computers are told nothing
     assert!(find().is_empty());

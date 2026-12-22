@@ -45,8 +45,8 @@ pub const DOWNLOAD_CHOICES: [&str; 3] = ["On Wi-Fi and mobile data", "On Wi-Fi o
 /// it is"); Lively is the default, Gentle is Android 1.3.0's movement.
 pub const TILT_CHOICES: [&str; 3] = ["Gentle", "Lively", "Strong"];
 /// Settings shown on a phone only (Android 1.3.0): what the app downloads by itself, and the
-/// cover moving as the phone tilts (and how strongly, 1.4.0).
-pub const PHONE_ONLY: [&str; 3] = ["internet_downloads", "tilt_cover", "tilt_strength"];
+/// cover moving as the phone tilts (and how strongly, 1.4.0); 2.43: receiving songs from a computer.
+pub const PHONE_ONLY: [&str; 4] = ["internet_downloads", "tilt_cover", "tilt_strength", "receive_songs"];
 /// The built-in theme names (2.0); with the user's own themes: `themes::names()`.
 pub const THEMES: [&str; 12] = [
     "Match the system",
@@ -638,6 +638,11 @@ settings! {
            volume, change Up Next and play songs of this library, from its Network page. A computer must first be \
            paired with the code this one shows under Pair a Computer…, and a pairing can be removed here at any time. \
            Only computers on your local network are answered."), Bool, None, None, NUMS;
+    receive_songs: bool = false, "Network", "Receive songs from a computer",
+        s("Let the desktop app copy songs, their lyrics files, playlists, likes and dislikes to this phone, from its \
+           Network page. A computer must first be paired with the code shown under Pair a Computer…, and it adds only \
+           what is not here: nothing on this phone is changed or deleted. Only computers on the same network (this \
+           phone's hotspot and USB tethering count too) are answered."), Bool, None, None, NUMS;
 
     // ---- Log (APK 1.2) ---------------------------------------------------------
     debug_log: bool = false, "Log", "Debug mode",

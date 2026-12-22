@@ -38,7 +38,7 @@ use crate::upnp::{self, SSDP_ADDR, SSDP_PORT};
 
 /// The device type the controlled player is found by.
 pub const REMOTE_PLAYER: &str = "urn:schemas-su2h1:device:RemotePlayer:1";
-/// 2.41: the words of the description's `modelDescription`: whether paired computers may control
+/// 2.43: the words of the description's `modelDescription`: whether paired computers may control
 /// the player or use its library now, and whether it receives songs from them (`transfer`).
 const CONTROLLED: &str = "controlled";
 const RECEIVES: &str = "receives-songs";
@@ -482,6 +482,8 @@ pub struct Link {
     pub location: String,
     pub udn: String,
     pub token: String,
+    /// 2.43: a phone that receives songs (listed under Phones on the Network page)
+    pub phone: bool,
 }
 
 impl Link {
@@ -500,12 +502,14 @@ impl Link {
             .put("location", self.location.as_str())
             .put("udn", self.udn.as_str())
             .put("token", self.token.as_str())
+            .put_if("phone", self.phone, || Value::Bool(true))
             .build()
     }
 
     pub fn from_json(v: &Value) -> Option<Link> {
         let s = |k: &str| v.get(k).and_then(Value::as_str).unwrap_or("").to_string();
-        let l = Link { name: s("name"), location: s("location"), udn: s("udn"), token: s("token") };
+        let phone = v.get("phone").and_then(Value::as_bool).unwrap_or(false);
+        let l = Link { name: s("name"), location: s("location"), udn: s("udn"), token: s("token"), phone };
         (upnp::is_local_url(&l.location) && l.token.len() == 64).then_some(l)
     }
 }
@@ -543,7 +547,7 @@ pub struct Hub {
     changes: Mutex<Vec<crate::connlib::Change>>,
     /// 2.29: the phone's page, made by `page_html()` with the app's texts
     page: RwLock<String>,
-    /// 2.41: songs, playlists and marks a paired computer sends (`receive_songs`)
+    /// 2.43: songs, playlists and marks a paired computer sends (`receive_songs`)
     inbox: crate::transfer::Inbox,
 }
 
@@ -578,7 +582,7 @@ impl Hub {
         })
     }
 
-    /// 2.41: what paired computers send to this device.
+    /// 2.43: what paired computers send to this device.
     pub fn inbox(&self) -> &crate::transfer::Inbox {
         &self.inbox
     }
@@ -767,7 +771,7 @@ impl Hub {
         self.paired.read().unwrap_or_else(|e| e.into_inner()).iter().find(|p| p.token_hash == h).cloned()
     }
 
-    /// 2.41: the path of a song named by its code: one of the library, or one that arrived in
+    /// 2.43: the path of a song named by its code: one of the library, or one that arrived in
     /// this run and is not in the library yet.
     fn path_here(&self, code: &str) -> Option<String> {
         self.songs().path_of(code).map(str::to_string).or_else(|| self.inbox.path_of(code))
@@ -1016,7 +1020,7 @@ fn handle(mut stream: TcpStream, shared: &Shared) -> std::io::Result<()> {
     if (needs_token || transfer) && sender.is_none() {
         return send_json(&mut stream, 401, &error_json(NOT_PAIRED));
     }
-    // 2.41: a song is read piece by piece, so it goes on before the body is read
+    // 2.43: a song is read piece by piece, so it goes on before the body is read
     if let Some(from) = sender.filter(|_| transfer) {
         return handle_transfer(stream, hub, &from.name, req, len, body);
     }
@@ -1115,7 +1119,7 @@ fn handle(mut stream: TcpStream, shared: &Shared) -> std::io::Result<()> {
     }
 }
 
-/// 2.41: what a paired computer sends to this device (`transfer`).
+/// 2.43: what a paired computer sends to this device (`transfer`).
 fn handle_transfer(mut stream: TcpStream, hub: &Hub, from: &str, mut req: Request, len: u64, mut body: std::io::BufReader<TcpStream>) -> std::io::Result<()> {
     use crate::transfer::{self, Arrival};
     let inbox = &hub.inbox;
@@ -1176,9 +1180,9 @@ pub struct Player {
     pub base: String,
     pub name: String,
     pub udn: String,
-    /// 2.41: whether it receives songs from paired computers now (a phone)
+    /// 2.43: whether it receives songs from paired computers now (a phone)
     pub receives: bool,
-    /// 2.41: whether it can be controlled or its library used (false: it only receives songs)
+    /// 2.43: whether it can be controlled or its library used (false: it only receives songs)
     pub plays: bool,
 }
 
@@ -1192,7 +1196,7 @@ pub fn parse_player(location: &str, xml: &str) -> Option<Player> {
     }
     let words = text("modelDescription");
     let receives = words.split_whitespace().any(|w| w == RECEIVES);
-    // (a version before 2.41 says nothing: it runs only to be controlled or for its library)
+    // (a version before 2.43 says nothing: it runs only to be controlled or for its library)
     let plays = !receives || words.split_whitespace().any(|w| w == CONTROLLED);
     let (host, port, _) = upnp::split_url(location)?;
     let host = if host.contains(':') { format!("[{host}]") } else { host };

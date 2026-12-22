@@ -35,7 +35,7 @@ ring = { version = "0.17.14", default-features = false }
 roxmltree = "0.21"
 socket2 = { version = "0.6", features = ["all"] }
 
-# 2.41: the free space of the folder received songs go to and the device's own addresses
+# 2.43: the free space of the folder received songs go to and the device's own addresses
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"
 

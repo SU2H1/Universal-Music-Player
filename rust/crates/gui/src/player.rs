@@ -401,7 +401,7 @@ struct Listening {
     announced: bool,
 }
 
-fn wall_clock() -> f64 {
+pub(crate) fn wall_clock() -> f64 {
     std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs_f64()).unwrap_or(0.0)
 }
 
@@ -1164,6 +1164,10 @@ pub struct Player {
     pub play_on: crate::playon::PlayOn,
     /// 2.13 (item 10, batch 3): the paired remote, controlled and controlling
     pub remote: crate::remotectl::RemoteCtl,
+    /// 2.43: a phone's receiving of songs from a computer (`phonereceive.rs`), and the computer's
+    /// pages of the phones it copies songs to (`phonesend.rs`)
+    pub receiving: crate::phonereceive::Receiving,
+    pub phones: crate::phonesend::Phones,
     /// 2.14 (item 7): the equalizer chosen by the output device (`deviceeq.rs`)
     pub device_eq: crate::deviceeq::DeviceEq,
     /// 2.15 (item 14): the DSP score's measurement (`scores.rs`)
@@ -1490,6 +1494,8 @@ impl Player {
             net: Default::default(),
             play_on: Default::default(),
             remote: Default::default(),
+            receiving: Default::default(),
+            phones: Default::default(),
             connlib: Default::default(),
             media: Default::default(),
             auto: Default::default(),
@@ -4578,6 +4584,9 @@ impl Player {
             Page::Network(key) => {
                 if let Some(location) = crate::remotectl::is_remote_key(key) {
                     return self.remote_name(location); // 2.13 (batch 3): a player to control
+                }
+                if let Some(location) = crate::phonesend::is_phone_key(key) {
+                    return self.remote_name(location); // 2.43
                 }
                 if let Some((_, _, title)) = crate::netpage::parse_key(key) {
                     if !title.is_empty() {

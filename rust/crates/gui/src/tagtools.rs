@@ -788,6 +788,7 @@ pub fn paths_renamed(p: &mut Player, pairs: &[(String, String)]) {
             p.selected_songs.insert(new.clone()); // 2.6 (1k)
         }
         p.phone.wave.rename(old, new); // (Android 1.3.0)
+        p.phones.rename(old, new); // 2.43
     }
     if changed {
         p.likes_gen += 1;

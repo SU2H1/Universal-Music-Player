@@ -281,6 +281,14 @@ pub fn computer_name() -> String {
     if cfg!(windows) {
         return std::env::var("COMPUTERNAME").unwrap_or_default().trim().to_string();
     }
+    if cfg!(target_os = "android") {
+        // (a phone's host name is "localhost"; its model is what its owner calls it)
+        let model = crate::probe::command("getprop").arg("ro.product.model").output();
+        let name = model.map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string()).unwrap_or_default();
+        if !name.is_empty() {
+            return name;
+        }
+    }
     if cfg!(target_os = "macos") {
         if let Ok(out) = crate::probe::command("scutil").args(["--get", "ComputerName"]).output() {
             let name = String::from_utf8_lossy(&out.stdout).trim().to_string();
@@ -488,7 +496,7 @@ pub fn local_ip_towards(to: SocketAddr) -> Option<IpAddr> {
     sock.local_addr().ok().map(|a| a.ip()).filter(|ip| !ip.is_unspecified())
 }
 
-/// 2.41: the addresses of the routers this computer sends to when nothing nearer is known (its
+/// 2.43: the addresses of the routers this computer sends to when nothing nearer is known (its
 /// default routes), those on the local network only.  A phone whose hotspot or USB tethering this
 /// computer uses is the router of that network, so it is found without a search
 /// (`transfer::find_phones()`).
@@ -541,7 +549,7 @@ fn gateways_of_netstat(text: &str) -> Vec<Ipv4Addr> {
         .collect()
 }
 
-/// 2.41: every address of this device on a local network (a phone with its hotspot on has two or
+/// 2.43: every address of this device on a local network (a phone with its hotspot on has two or
 /// more: Wi-Fi's or the hotspot's, and the cable's), for the user to type elsewhere.
 pub fn local_addresses() -> Vec<Ipv4Addr> {
     let mut out: Vec<Ipv4Addr> = vec![];
@@ -718,7 +726,7 @@ pub(crate) struct Request {
 const MAX_HEAD: u64 = 32 * 1024;
 
 /// A request's first line and headers, read up to its body: the request (its body empty), the
-/// body's length and the reader that stands at its start (2.41: a song sent to a phone is read
+/// body's length and the reader that stands at its start (2.43: a song sent to a phone is read
 /// from it piece by piece, `transfer`).
 pub(crate) fn read_head(stream: &TcpStream) -> std::io::Result<Option<(Request, u64, BufReader<TcpStream>)>> {
     let mut reader = BufReader::new(stream.try_clone()?);
@@ -1191,7 +1199,7 @@ mod tests {
 }
 
 #[cfg(test)]
-mod tests241 {
+mod tests243 {
     use super::*;
 
     #[test]

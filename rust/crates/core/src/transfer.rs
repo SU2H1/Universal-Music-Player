@@ -1,4 +1,4 @@
-//! Songs, playlists, lyrics files, likes and dislikes copied from a computer to a phone (2.41,
+//! Songs, playlists, lyrics files, likes and dislikes copied from a computer to a phone (2.43,
 //! the user's asks of 2026-12-22: "seamless file transfer via app to apk (as an example, what
 //! songs are not transferred, only transfer songs that aren't there, transfer playlist etc)",
 //! the lyrics files, and "likes and dislikes too, so like merge the ones on pc to apk").
@@ -8,7 +8,8 @@
 //!   on, its hub's [`Inbox`] is open: `/transfer` says what the phone has ([`Inventory`]),
 //!   `/transfer/song` and `/transfer/lyrics` take files, `/transfer/playlist` and
 //!   `/transfer/marks` take playlists, likes and dislikes for the app to add ([`Arrival`]).
-//! * The computer sends.  It finds the phone ([`find_phones`]), compares its library with the
+//! * The computer sends.  It finds the phone (`remote::find_players()`, asking
+//!   the [`gateway_places`] too), compares its library with the
 //!   phone's ([`compare`]: the same file name and size, or the same title, artist, album and
 //!   length) and copies what the user chose ([`send`]).
 //!
@@ -24,7 +25,6 @@
 
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::io::{Read, Write};
-use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Mutex, RwLock};
@@ -33,7 +33,7 @@ use std::time::{Duration, Instant};
 use crate::json::{self, Obj, Value};
 use crate::musiclib::Track;
 use crate::netshare::song_hash;
-use crate::remote::{self, Player};
+use crate::remote;
 use crate::{lyrics, paths, tagformat, upnp};
 
 pub const FORMAT: &str = "universal-music-player-transfer";
@@ -394,7 +394,8 @@ impl Inbox {
         if !can_write(&r.folder) {
             return Err((507, NO_FOLDER));
         }
-        *lock(&self.progress) = Progress { from: from.to_string(), ..Default::default() };
+        // (how the last copying ended stays: the computer compares again right after it)
+        lock(&self.progress).from = from.to_string();
         let mut songs: Vec<Have> = library.iter().filter(|t| !upnp::is_network_path(&t.path)).map(Have::of).collect();
         let listed: HashSet<String> = songs.iter().map(|h| h.code.clone()).collect();
         songs.extend(lock(&self.got).iter().filter(|h| !listed.contains(&h.code)).cloned());
@@ -416,6 +417,9 @@ impl Inbox {
         {
             let mut p = lock(&self.progress);
             p.from = from.to_string();
+            if asked.song <= 1 {
+                p.saved = 0; // (another run)
+            }
             (p.song, p.of) = (asked.song, asked.of);
             p.file = paths::file_name(&asked.have.file);
             p.error.clear();
@@ -492,12 +496,31 @@ impl Inbox {
         Ok(())
     }
 
+    /// Takes a playlist or marks for the app.  What the phone has (`/transfer`) says so at once,
+    /// not only when the app has added them.
     pub(crate) fn push(&self, a: Arrival) -> Result<(), Refused> {
         self.touch();
-        self.receive()?;
+        let mut now = self.receive.write().unwrap_or_else(|e| e.into_inner());
+        let r = now.as_mut().ok_or((403, NOT_RECEIVING))?;
+        match &a {
+            Arrival::Playlist(name, songs) => match r.playlists.iter_mut().find(|(n, _)| same_name(n, name)) {
+                Some((_, has)) => *has = merged_playlist(has, songs),
+                None => r.playlists.push((name.clone(), songs.clone())),
+            },
+            Arrival::Marks(liked, disliked) => {
+                let (l, d) = new_marks(liked, disliked, &r.liked, &r.disliked);
+                r.liked.extend(l);
+                r.disliked.extend(d);
+            }
+        }
         lock(&self.arrivals).push(a);
         Ok(())
     }
+}
+
+/// Whether two playlists are the same one: the same name, whatever its case.
+pub fn same_name(a: &str, b: &str) -> bool {
+    folded(a) == folded(b)
 }
 
 /// Which song a `/transfer/song` request brings.
@@ -690,18 +713,10 @@ pub fn free_space(folder: &Path) -> Option<u64> {
 
 // --------------------------------------------------------------- the computer ---
 
-/// The phones that receive songs now: found by a search (`target`: where the tests' answers),
-/// at `places` (addresses that answered before or were typed), and as the router of a network
-/// this computer is on (the phone's hotspot or USB tethering).
-pub fn find_phones(places: &[String], wait: Duration, target: Option<SocketAddr>) -> Vec<Player> {
-    let mut places = places.to_vec();
-    for ip in crate::netshare::gateways() {
-        let l = format!("http://{ip}:{}/description.xml", remote::DEFAULT_PORT);
-        if !places.contains(&l) {
-            places.push(l);
-        }
-    }
-    remote::find_players(&places, wait, target).0.into_iter().filter(|p| p.receives).collect()
+/// Where a phone is asked for besides the addresses a search finds: the router of each network
+/// this computer is on (the phone, when the computer uses its hotspot or USB tethering).
+pub fn gateway_places() -> Vec<String> {
+    crate::netshare::gateways().iter().map(|ip| format!("http://{ip}:{}/description.xml", remote::DEFAULT_PORT)).collect()
 }
 
 /// What the phone at `base` has.  A long list may take a while.
@@ -801,6 +816,8 @@ pub struct Summary {
     pub failed: Vec<(String, String)>,
     pub lyrics: usize,
     pub playlists: usize,
+    pub likes: usize,
+    pub dislikes: usize,
     /// songs of the playlists that are not on the phone (they failed)
     pub left_out: usize,
 }
@@ -939,6 +956,7 @@ fn send_all(base: &str, token: &str, order: &Order, stop: &AtomicBool, report: &
     if !liked.is_empty() || !disliked.is_empty() {
         let v = Obj::new().put("liked", codes_json(&liked)).put("disliked", codes_json(&disliked)).build();
         link.post("/transfer/marks", &json::dumps(&v, json::Style::COMPACT))?;
+        (done.likes, done.dislikes) = (liked.len(), disliked.len());
     }
     Ok(())
 }

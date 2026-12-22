@@ -66,6 +66,12 @@ pub fn monthly_name(month: &str) -> String {
     tr!("For You · {month} {year}", month = i18n::tr(realhires::stats::FULL_MONTHS[m - 1]), year = year)
 }
 
+/// Whether a playlist's name is that of some month's For You playlist (`monthly_name()`).
+pub fn is_monthly_name(name: &str) -> bool {
+    let year: String = name.chars().filter(char::is_ascii_digit).take(4).collect();
+    year.len() == 4 && (1..=12).any(|m| monthly_name(&format!("{year}-{m:02}")) == name)
+}
+
 impl Player {
     /// The mixes now (`recommend::mixes()`), made again only after the library, the play
     /// history, a like or a dislike changed, or on another day.
