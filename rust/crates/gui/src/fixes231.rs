@@ -378,7 +378,8 @@ fn synced_lyrics_start_at_the_top_after_a_song_change_231() {
     if let Some(fs) = p.full_screen.as_mut() {
         fs.lyrics = true;
     }
-    no_lyrics_label(&p, &settle(&ctx, &mut p, 10));
+    let texts = settle(&ctx, &mut p, 10);
+    no_lyrics_label(&p, &texts);
     p.play_list(list.clone(), Some(&a), "Trees");
     run_until(&ctx, &mut p, "Ash again", |p| p.now.as_ref().is_some_and(|n| n.path == a));
     pause(&mut p);
