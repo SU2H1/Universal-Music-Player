@@ -1,18 +1,15 @@
 **Desktop version.** This release is the desktop app for Windows, macOS and Linux. The Android app is separate and is not part of this release.
 
-## What's new in 2.38.1
+## What's new in 2.38.2
 
-This update fixes seven ways in which the app could lose something of yours. Nothing looks different, and your library and settings stay as they are.
+This update fixes the smaller findings of the same code review that led to 2.38.1.
 
-- **Playlists, likes and settings survive a damaged file.** When one of the app's own files (such as `player.json`, which holds your playlists and likes) was damaged or could not be read, for example after a power cut, the app started with an empty one and then saved over the old file. It now uses the copy it made when it last started, keeps the damaged file next to it, and tells you.
-- **Songs on a drive that is not connected are remembered.** Starting the app without the drive that holds your music removed its songs from the library's index, so all of them were "Recently Added" again once the drive was back. They now return with their dates, moods and loudness.
-- **Editing an MP3 keeps all its tags.** In some MP3 files, for example ones tagged by old versions of iTunes, changing one field could remove the artist, the album or the cover.
-- **Editing an M4A or WAV file keeps ReplayGain and other tags.** Saving one field used to remove every tag that FFmpeg does not know.
-- **Playlists edited from another computer keep all their songs.** When you changed a playlist of a PC from another computer that uses its library, songs that the other computer had not been shown were removed from it.
-- **A CD taken out while it is being ripped** no longer leaves silent files marked as ripped: the track and the ones after it fail, and the window says why.
-- **Files are written fully to the disk before they replace the old ones,** so a crash or a power cut cannot leave an empty or half-written song, playlist file or settings file.
-
-Also fixed: while another computer's library was in use, trying to change a song's tags or lyrics skipped the song playing five seconds later.
+- **A song that stops early says so.** When a file is damaged or cut off, its drive is taken out, or the other computer goes away in the middle of a song, playback goes on with the next song as before, and the display now says that the last one ended early and why. A click on the message opens the log.
+- **Sound after unplugging a device.** When a sound device was unplugged and plugged in again, songs could run without any sound afterwards. Play now opens the device again.
+- **Exclusive mode on Windows** (bit-perfect playback) asks Windows for the priority it keeps for audio, so a busy computer is less likely to make the sound click. When the device stops taking audio, the song stops with a message instead of running on in silence.
+- **Scrobbling keeps your plays.** When Last.fm, Libre.fm or ListenBrainz refused one play, up to 50 plays sent with it were lost. Now only the refused one is dropped, and the log names it.
+- **Sharing on the local network** refuses oversized requests, which could fill the memory of the computer that shares its library.
+- Small fixes: songs with lyrics are no longer taken for instrumentals because of an "(Instrumental)" line, and an odd web address in the add-on list or an update can no longer close the app.
 
 ## Download
 

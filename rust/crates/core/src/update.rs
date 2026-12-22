@@ -36,6 +36,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
+use crate::addonindex::is_https;
 use crate::json::{self, Obj, Value};
 use crate::lyrics::{Transport, TransportError};
 
@@ -206,10 +207,6 @@ pub fn package_name(version: &str, platform: &str) -> Option<String> {
 
 fn is_version(v: &str) -> bool {
     !v.is_empty() && v.len() <= 40 && v.starts_with(|c: char| c.is_ascii_digit()) && v.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '+'))
-}
-
-fn is_https(s: &str) -> bool {
-    s.len() > 8 && s[..8].eq_ignore_ascii_case("https://")
 }
 
 /// Reads GitHub's answer for one release (Err: `NOT_A_RELEASE`).

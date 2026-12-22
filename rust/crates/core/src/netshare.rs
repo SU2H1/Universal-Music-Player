@@ -631,25 +631,30 @@ pub(crate) struct Request {
     pub body: Vec<u8>,
 }
 
+/// The most a request's first line and headers may take together.
+const MAX_HEAD: u64 = 32 * 1024;
+
 pub(crate) fn read_request(stream: &TcpStream) -> std::io::Result<Option<Request>> {
     let mut reader = BufReader::new(stream.try_clone()?);
+    // 2.38.2: the head is read up to its limit and no further; a line without an end was taken
+    // into the memory whole, before anything asked who sends it
+    let mut top = (&mut reader).take(MAX_HEAD);
     let mut line = String::new();
-    if reader.read_line(&mut line)? == 0 {
+    if top.read_line(&mut line)? == 0 {
         return Ok(None);
     }
     let mut parts = line.split_whitespace();
     let (Some(method), Some(target)) = (parts.next(), parts.next()) else { return Ok(None) };
     let (method, target) = (method.to_string(), target.to_string());
     let mut headers = HashMap::new();
-    let mut total = line.len();
     loop {
         let mut h = String::new();
-        if reader.read_line(&mut h)? == 0 {
-            break;
-        }
-        total += h.len();
-        if total > 32 * 1024 {
+        let n = top.read_line(&mut h)?;
+        if top.limit() == 0 {
             return Ok(None);
+        }
+        if n == 0 {
+            break;
         }
         let h = h.trim_end();
         if h.is_empty() {
@@ -999,6 +1004,45 @@ mod tests {
         assert_eq!(parse_range("bytes=100-", 100), None);
         assert_eq!(parse_range("bytes=5-1", 100), None);
         assert_eq!(parse_range("items=0-1", 100), None);
+    }
+
+    /// What `read_request()` makes of `text` followed by `endless` more bytes without a line's
+    /// end, and how many bytes the sender got rid of.
+    fn asked(text: &str, endless: usize) -> (Option<Request>, usize) {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let (addr, text) = (listener.local_addr().unwrap(), text.to_string());
+        let sender = std::thread::spawn(move || {
+            let mut s = TcpStream::connect(addr).unwrap();
+            s.write_all(text.as_bytes()).unwrap();
+            let block = vec![b'a'; 1 << 16];
+            let mut sent = 0;
+            while sent < endless && s.write_all(&block).is_ok() {
+                sent += block.len();
+            }
+            sent
+        });
+        let (stream, _) = listener.accept().unwrap();
+        let req = read_request(&stream).unwrap();
+        drop(stream);
+        (req, sender.join().unwrap())
+    }
+
+    #[test]
+    fn a_request_without_an_end_is_not_read_into_the_memory_2382() {
+        let (req, _) = asked("POST /x HTTP/1.1\r\nHost: a\r\nContent-Length: 2\r\n\r\nok", 0);
+        let req = req.unwrap();
+        assert_eq!((req.method.as_str(), req.target.as_str(), req.body.as_slice()), ("POST", "/x", &b"ok"[..]));
+        assert_eq!(req.headers.get("host").map(String::as_str), Some("a"));
+        const LOT: usize = 256 << 20;
+        for start in ["", "GET /", "GET / HTTP/1.1\r\nX: "] {
+            let (req, sent) = asked(start, LOT);
+            assert!(req.is_none(), "{start:?}");
+            assert!(sent < LOT, "{start:?}: the connection is closed, not read to its end ({sent} bytes)");
+        }
+        // many short headers are too much as well, and a head up to the limit is not
+        let many = |n: usize| format!("GET / HTTP/1.1\r\n{}\r\n", "A: 23456\r\n".repeat(n));
+        assert!(asked(&many(4000), 0).0.is_none());
+        assert!(asked(&many(3000), 0).0.is_some());
     }
 
     #[test]

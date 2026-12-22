@@ -169,6 +169,8 @@ pub struct ScrobbleUi {
     now_playing: Vec<(String, Scrobble)>,
     not_before: HashMap<String, Instant>,
     fails: HashMap<String, u32>,
+    /// 2.38.2: after a refusal, how the refused play is looked for
+    sieves: HashMap<String, sc::Sieve>,
     pub add: Option<AddWindow>,
     pub history: Option<HistoryWindow>,
     /// Settings: the account whose Remove asks first
@@ -333,7 +335,8 @@ impl Player {
             }
         }
         let a = ui.book.accounts.iter().find(|a| !a.queue.is_empty() && ready(a))?;
-        let n = a.queue.len().min(sc::batch_size(a.kind()));
+        let full = sc::batch_size(a.kind());
+        let n = a.queue.len().min(ui.sieves.get(&a.id).map_or(full, |s| s.size(full)));
         Some(Job::Send(a.clone(), a.queue[..n].to_vec()))
     }
 
@@ -508,11 +511,25 @@ impl Player {
                 }
                 self.scrobble.fails.remove(id);
                 self.scrobble.not_before.remove(id);
+                if let Some(s) = self.scrobble.sieves.get_mut(id) {
+                    s.taken(batch.len());
+                }
             }
             Err(Failure::Refused(why)) => {
+                // 2.38.2: only the play the service does not take is dropped, not all it came with
+                let next = self.scrobble.sieves.entry(id.to_string()).or_default().refused(batch.len());
+                if next == sc::Refused::Split {
+                    realhires::applog::info("scrobbling", &format!("{service} refused {} plays together, so they are sent again in smaller parts: {why}", batch.len()));
+                    return;
+                }
                 drop_batch(a);
                 a.last_error = why.clone();
-                realhires::applog::warning("scrobbling", &format!("{service} refused {} plays, so they were dropped: {why}", batch.len()));
+                let which = batch.first().map(|s| format!("“{}” by {}", s.title, s.artist)).unwrap_or_default();
+                realhires::applog::warning("scrobbling", &format!("{service} refused the play of {which}, so it was dropped: {why}"));
+                if next == sc::Refused::DropAndWait {
+                    self.scrobble_failed(id, Failure::Later { reason: why, wait: None });
+                    return;
+                }
             }
             Err(f) => {
                 self.scrobble_failed(id, f);

@@ -1,0 +1,9 @@
+{
+ "strings": {
+  "The last song ended early: its file is damaged or cut off.": "前の曲が途中で終わりました：ファイルが壊れているか、途中で切れています。",
+  "The last song ended early: its file can no longer be read.": "前の曲が途中で終わりました：ファイルを読み込めなくなりました。",
+  "The last song ended early: the other device stopped sending it.": "前の曲が途中で終わりました：相手のデバイスからの送信が止まりました。",
+  "The last song ended early.": "前の曲が途中で終わりました。",
+  "the device stopped taking audio": "デバイスが音声を受け取らなくなりました"
+ }
+}

@@ -943,6 +943,53 @@ pub fn batch_size(kind: Kind) -> usize {
     }
 }
 
+/// 2.38.2: how many plays the next request takes after a refusal.  A service refuses a whole
+/// batch for one play it does not take, so the batch is halved until that play is found, and
+/// only it is dropped (all of them were, up to `BATCH`).
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Sieve {
+    /// one of the first `within` plays of the queue is refused (0: none known)
+    within: usize,
+    /// single plays refused one after another, with none taken in between
+    in_a_row: u32,
+}
+
+/// What to do with a refused batch.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Refused {
+    /// send fewer of its plays next time
+    Split,
+    /// it was one play: leave it out and go on
+    Drop,
+    /// as `Drop`, but the service refuses everything it is sent, which may be its own trouble:
+    /// wait before the next one
+    DropAndWait,
+}
+
+impl Sieve {
+    /// Plays for the next request, of at most `full` ones.
+    pub fn size(&self, full: usize) -> usize {
+        if self.within == 0 { full } else { (self.within / 2).clamp(1, full.max(1)) }
+    }
+
+    /// The service took `n` plays.
+    pub fn taken(&mut self, n: usize) {
+        self.within = self.within.saturating_sub(n);
+        self.in_a_row = 0;
+    }
+
+    /// The service refused a request with `n` plays.
+    pub fn refused(&mut self, n: usize) -> Refused {
+        if n > 1 {
+            self.within = n;
+            return Refused::Split;
+        }
+        self.within = 0;
+        self.in_a_row += 1;
+        if self.in_a_row < 3 { Refused::Drop } else { Refused::DropAndWait }
+    }
+}
+
 /// "Now playing" (Pleroma has none: Ok without a request).
 pub fn now_playing(http: &mut Http, a: &Account, s: &Scrobble) -> Result<(), Failure> {
     match a.kind() {
@@ -957,7 +1004,7 @@ pub fn now_playing(http: &mut Http, a: &Account, s: &Scrobble) -> Result<(), Fai
 }
 
 /// Sends the first `batch_size()` plays of `batch` (the caller removes them from the queue when
-/// this is Ok, or Refused).
+/// this is Ok; when it is Refused, `Sieve` says what to do).
 pub fn send(http: &mut Http, a: &Account, batch: &[Scrobble]) -> Result<Sent, Failure> {
     let batch = &batch[..batch.len().min(batch_size(a.kind()))];
     if batch.is_empty() {
@@ -1173,6 +1220,36 @@ pub fn unsent<'a>(queue: &'a [Scrobble], sent: &[Scrobble]) -> Vec<&'a Scrobble>
 mod tests {
     use super::*;
     use std::sync::{Arc, Mutex as StdMutex};
+
+    #[test]
+    fn a_refused_play_is_found_and_only_it_is_dropped_2382() {
+        for (plays, bad) in [(50usize, vec![30usize]), (50, vec![0]), (50, vec![49]), (120, vec![3, 4, 77]), (1, vec![0]), (7, vec![])] {
+            let mut queue: Vec<usize> = (0..plays).collect();
+            let (mut sieve, mut sent, mut dropped, mut requests) = (Sieve::default(), vec![], vec![], 0);
+            while !queue.is_empty() {
+                requests += 1;
+                assert!(requests < 100);
+                let n = queue.len().min(sieve.size(BATCH));
+                if queue[..n].iter().any(|p| bad.contains(p)) {
+                    match sieve.refused(n) {
+                        Refused::Split => assert!(n > 1),
+                        _ => dropped.push(queue.remove(0)),
+                    }
+                } else {
+                    sieve.taken(n);
+                    sent.extend(queue.drain(..n));
+                }
+            }
+            assert_eq!(dropped, bad);
+            assert_eq!(sent, (0..plays).filter(|p| !bad.contains(p)).collect::<Vec<_>>(), "in order, each once");
+            assert!(requests <= 3 + 11 * bad.len() + plays / BATCH, "{requests} requests for {plays} plays, {bad:?} refused");
+        }
+        // a service that refuses everything is left alone from the third play on
+        let mut sieve = Sieve::default();
+        assert_eq!([(); 4].map(|_| sieve.refused(1)), [Refused::Drop, Refused::Drop, Refused::DropAndWait, Refused::DropAndWait]);
+        sieve.taken(1);
+        assert_eq!(sieve.refused(1), Refused::Drop);
+    }
 
     #[test]
     fn md5_and_last_fm_signatures() {

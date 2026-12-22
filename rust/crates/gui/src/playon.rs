@@ -388,7 +388,7 @@ fn worker(player: NetPlayer, media: netshare::Server, rx: Receiver<Cmd>, state: 
                     s.since = None;
                     if duration <= 0.0 || heard >= duration - 3.0 {
                         // the song ended there: the queue goes on
-                        s.events.push(Event::Ended { token, path: path.clone(), chained: false });
+                        s.events.push(Event::Ended { token, path: path.clone(), chained: false, end: Default::default() });
                         loaded = None;
                     } else {
                         // stopped on the player itself: paused here, where it was

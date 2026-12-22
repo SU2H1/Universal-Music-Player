@@ -2357,8 +2357,12 @@ impl Player {
                         self.stop_at_end();
                     }
                 }
-                Event::Ended { token, chained, .. } => {
-                    if chained || !self.now.as_ref().is_some_and(|n| n.token == token) {
+                Event::Ended { token, path, chained, end } => {
+                    if !self.now.as_ref().is_some_and(|n| n.token == token) {
+                        continue;
+                    }
+                    self.tell_cut(&path, &end);
+                    if chained {
                         continue;
                     }
                     self.fail_streak = 0;
@@ -2411,6 +2415,29 @@ impl Player {
                 }
             }
         }
+    }
+
+    /// 2.38.2: a song that ended before its end (a damaged or cut off file, a drive taken out,
+    /// another computer that went away) says so on the LCD while the queue goes on, with what
+    /// FFmpeg said in the log.
+    fn tell_cut(&mut self, path: &str, end: &crate::audio::End) {
+        use realhires::playerror as pe;
+        let (length, lossy) = self.lib.track(path).map_or((0.0, false), |t| (t.duration, t.is_lossy));
+        if !pe::cut_short(end.at, length, lossy, end.ok, &end.errors, end.effects) {
+            return;
+        }
+        let sentence = if realhires::upnp::is_network_path(path) {
+            pe::CUT_NETWORK_SENTENCE
+        } else if std::fs::File::open(path).is_ok() {
+            pe::CUT_SENTENCE
+        } else {
+            pe::CUT_GONE_SENTENCE
+        };
+        let said = end.errors.trim();
+        let said = if said.is_empty() { String::new() } else { format!("\n{}\n{said}", pe::said(pe::DECODE)) };
+        let text = format!("{path}: {sentence} It played up to {:.1} s of {length:.1} s.{said}", end.at);
+        let entry = realhires::applog::log_entry(realhires::applog::WARNING, "playback", &text);
+        self.show_note(sentence.to_string(), entry);
     }
 
     /// The songs of the page shown (for Play with nothing playing): those its search box

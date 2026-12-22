@@ -11,13 +11,18 @@
 //! holding the device, or Windows not allowing exclusive use of it
 //! ("Allow applications to take exclusive control of this device"), is
 //! reported so that the engine plays the song through the normal path.
+//!
+//! 2.38.2: the stream's thread asks Windows for its audio priority (`Priority`), as cpal's
+//! shared-mode threads do, so a busy computer does not make it miss the device's next period;
+//! and a device that stops asking for audio (unplugged, its driver hung) ends playback with a
+//! message instead of leaving the song standing in silence.
 
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{mpsc, Arc};
 use std::thread::JoinHandle;
 
 use realhires::bitperfect::{self, Format, Mode};
-use windows::core::HRESULT;
+use windows::core::{w, HRESULT};
 use windows::Win32::Devices::Properties;
 use windows::Win32::Foundation::{CloseHandle, HANDLE, PROPERTYKEY, RPC_E_CHANGED_MODE, WAIT_OBJECT_0};
 use windows::Win32::Media::Audio::{
@@ -32,10 +37,13 @@ use windows::Win32::System::Com::StructuredStorage::PropVariantClear;
 use windows::Win32::System::Com::{
     CoCreateInstance, CoInitializeEx, CoUninitialize, CLSCTX_ALL, COINIT_MULTITHREADED, STGM_READ,
 };
-use windows::Win32::System::Threading::{CreateEventW, WaitForSingleObject};
+use windows::Win32::System::Threading::{
+    AvRevertMmThreadCharacteristics, AvSetMmThreadCharacteristicsW, CreateEventW, GetCurrentThread, SetThreadPriority,
+    WaitForSingleObject, THREAD_PRIORITY_TIME_CRITICAL,
+};
 use windows::Win32::System::Variant::VT_LPWSTR;
 
-use crate::audio::{render, render_ints, Event, RenderState, Shared};
+use crate::audio::{render, render_ints, RenderState, Shared};
 
 /// Why the device could not be had for this app alone.
 #[derive(Debug)]
@@ -82,6 +90,49 @@ impl Drop for Com {
     fn drop(&mut self) {
         if self.0 {
             unsafe { CoUninitialize() };
+        }
+    }
+}
+
+/// How long the thread waits for the device to ask for audio before it looks whether the device is
+/// still there, and after how many such waits in a row a playing stream has failed (5 seconds: a
+/// DAC that wakes up with the computer gets the time it needs).
+const WAIT_MS: u32 = 500;
+const WAITS: u32 = 10;
+
+/// Windows' audio priority ("Pro Audio", the multimedia scheduler's class for exclusive streams)
+/// for the thread that calls it, given back when dropped; without that service the highest
+/// priority of the thread itself.  An exclusive stream has a single period of a few milliseconds
+/// to fill, so at the normal priority a busy computer is heard as clicks.
+struct Priority(Option<HANDLE>);
+
+impl Priority {
+    fn raise() -> Priority {
+        let mut task = 0u32;
+        unsafe {
+            match AvSetMmThreadCharacteristicsW(w!("Pro Audio"), &mut task) {
+                Ok(h) => Priority(Some(h)),
+                Err(e) => {
+                    let own = SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_TIME_CRITICAL);
+                    realhires::applog::debug(
+                        "playback",
+                        &format!(
+                            "Windows' audio priority was refused ({}); {}.",
+                            e.message().trim().trim_end_matches('.'),
+                            if own.is_ok() { "the thread's own priority was raised instead" } else { "the thread keeps its normal priority" }
+                        ),
+                    );
+                    Priority(None)
+                }
+            }
+        }
+    }
+}
+
+impl Drop for Priority {
+    fn drop(&mut self) {
+        if let Some(h) = self.0.take() {
+            let _ = unsafe { AvRevertMmThreadCharacteristics(h) };
         }
     }
 }
@@ -353,6 +404,7 @@ pub fn open(name: &str, rate: u32, format: Format, channels: u32, shared: Arc<Sh
                     }
                     stream.render.ReleaseBuffer(stream.frames, 0)
                 };
+                let _priority = Priority::raise();
                 let ok = fill(&stream, &mut st, &mut tmp, &mut ints).and_then(|_| stream.client.Start());
                 if let Err(e) = ok {
                     let _ = tx.send(Err(WasapiError::from_win(&e, &name)));
@@ -360,15 +412,25 @@ pub fn open(name: &str, rate: u32, format: Format, channels: u32, shared: Arc<Sh
                     return;
                 }
                 let _ = tx.send(Ok(()));
+                let mut waits = 0u32;
                 while !flag.load(Ordering::Relaxed) {
-                    if WaitForSingleObject(stream.event, 500) != WAIT_OBJECT_0 {
+                    if WaitForSingleObject(stream.event, WAIT_MS) != WAIT_OBJECT_0 {
+                        // 2.38.2: a device that is gone says so when it is asked
+                        if let Err(e) = stream.client.GetCurrentPadding() {
+                            shared.output_failed(&e.message());
+                            break;
+                        }
+                        // ... and one that hangs does not (a paused song may wait for it)
+                        waits = if shared.is_paused() { 0 } else { waits + 1 };
+                        if waits >= WAITS {
+                            shared.output_failed(&realhires::tr!("the device stopped taking audio"));
+                            break;
+                        }
                         continue;
                     }
+                    waits = 0;
                     if let Err(e) = fill(&stream, &mut st, &mut tmp, &mut ints) {
-                        shared.events.lock().unwrap().push(Event::OutputError(realhires::tr!(
-                            "The audio output failed: {e}.",
-                            e = e.message().trim().trim_end_matches('.')
-                        )));
+                        shared.output_failed(&e.message());
                         break;
                     }
                 }

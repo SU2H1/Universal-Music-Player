@@ -41,7 +41,8 @@ pub const MAX_FILE_BYTES: u64 = 64 << 20;
 pub const MAX_LISTED: usize = 500;
 pub const TIMEOUT_S: f64 = 30.0;
 /// The computers a list can have files for (the names of the player's own packages).
-pub const PLATFORMS: [&str; 6] = ["windows-x64", "windows-arm64", "macos-arm64", "macos-x86_64", "linux-x64", "linux-arm64"];
+pub const PLATFORMS: [&str; 7] =
+    ["windows-x64", "windows-arm64", "macos-arm64", "macos-x86_64", "linux-x64", "linux-arm64", "android-arm64"];
 
 pub const NOT_A_LIST: &str = "The list of add-ons could not be read: it is not a list of add-ons for this player.";
 pub const NEWER_LIST: &str = "The list of add-ons is made for a newer version of the player. Update the player to see it.";
@@ -103,8 +104,10 @@ pub fn source() -> String {
     std::env::var(INDEX_ENV).ok().filter(|v| !v.trim().is_empty()).unwrap_or_else(|| INDEX_URL.to_string())
 }
 
-fn is_https(s: &str) -> bool {
-    s.len() > 8 && s[..8].eq_ignore_ascii_case("https://")
+/// Whether `s` is an https address (2.38.2: asked with `get()`, as `s[..8]` ended the app where
+/// the eighth byte is in the middle of a character of a damaged or foreign list).
+pub(crate) fn is_https(s: &str) -> bool {
+    s.len() > 8 && s.get(..8).is_some_and(|p| p.eq_ignore_ascii_case("https://"))
 }
 
 /// One add-on's file for one computer.
@@ -415,6 +418,15 @@ mod tests {
         assert_eq!(platform_of("linux", "aarch64"), Some("linux-arm64"));
         assert_eq!(platform_of("freebsd", "x86_64"), None);
         assert!(PLATFORMS.contains(&platform().unwrap_or("linux-x64")));
+        // 2.38.2: every computer `platform_of()` names can have files in a list (the phone was left out)
+        for (os, arch) in [("windows", "x86_64"), ("windows", "aarch64"), ("macos", "aarch64"), ("macos", "x86_64"), ("linux", "x86_64"), ("linux", "aarch64"), ("android", "aarch64")] {
+            let here = platform_of(os, arch).unwrap();
+            let files = format!(r#"{{"{here}": {{"url": "https://x.invalid/a.so", "sha256": "{HASH}", "size": 10}}}}"#);
+            let list = format!(r#"{{"format": "{FORMAT}", "version": 1, "addons": [{}]}}"#, entry("a.one", &files));
+            assert_eq!(offer(&parse_index(&list, false).unwrap().addons[0], None, Some(here)), Offer::Install, "{here}");
+        }
+        assert!(is_https("HTTPS://x.invalid") && !is_https("https://") && !is_https("http://x.invalid"));
+        assert!(!is_https("httpsの配信先") && !is_https("音楽音楽"), "an address that is no address is refused, not a crash");
         assert!(newer("1.10", "1.9") && newer("2", "1.9.9") && newer("1.0", "1.0-beta") && newer("v1.2.1", "1.2"));
         assert!(!newer("1.0", "1.0") && !newer("1.0", "1.0.0") && !newer("1.0-beta", "1.0") && !newer("0.9", "1.0"));
         let text = format!(

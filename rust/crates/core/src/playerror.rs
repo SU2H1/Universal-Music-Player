@@ -154,6 +154,31 @@ pub const NETWORK_CAUSE: &str = "The other device did not send it.";
 pub const PLAYER_SENTENCE: &str = "This song could not be played: the network player did not take it.";
 pub const PLAYER_CAUSE: &str = "The network player did not take it.";
 
+/// 2.38.2: a song that ended before its end, said while the next one plays: its file, a file
+/// that is gone (its drive was taken out), and a song of another computer.
+pub const CUT_SENTENCE: &str = "The last song ended early: its file is damaged or cut off.";
+pub const CUT_GONE_SENTENCE: &str = "The last song ended early: its file can no longer be read.";
+pub const CUT_NETWORK_SENTENCE: &str = "The last song ended early: the other device stopped sending it.";
+pub const CUTS: [&str; 3] = [CUT_SENTENCE, CUT_GONE_SENTENCE, CUT_NETWORK_SENTENCE];
+/// All three for an LCD too narrow for them.
+pub const CUT_CAUSE: &str = "The last song ended early.";
+
+/// The most a song may end before the length its file gives, in seconds: encoders and
+/// decoders do not agree to the last frame.
+const CUT_SECONDS: f64 = 2.0;
+
+/// Whether a song that was decoded up to `at` seconds of its `length` (0: not known) ended
+/// before its end.  `ok`: FFmpeg ended without an error, which it nearly always does there, so
+/// the length decides.  A lossy file's length may be an estimate (an MP3 without a Xing
+/// header), so for one FFmpeg must have complained (`errors`) too.  `effects`: sound effects
+/// may have changed the length, so it says nothing.
+pub fn cut_short(at: f64, length: f64, lossy: bool, ok: bool, errors: &str, effects: bool) -> bool {
+    if length > 0.0 && at + CUT_SECONDS >= length {
+        return false;
+    }
+    !ok || (length > 0.0 && !effects && (!lossy || !errors.trim().is_empty()))
+}
+
 /// Whether a failure of a song of another computer is the other device's (it did not
 /// answer or refused), rather than the song's own (`kind` from `classify()`).
 pub fn is_network_failure(kind: &str) -> bool {
@@ -167,6 +192,9 @@ pub fn cause_of(message: &str) -> &str {
     }
     if message == PLAYER_SENTENCE {
         return PLAYER_CAUSE;
+    }
+    if CUTS.contains(&message) {
+        return CUT_CAUSE;
     }
     SENTENCES.iter().position(|s| *s == message).map(|i| CAUSES[i]).unwrap_or(message)
 }
@@ -194,6 +222,19 @@ pub fn log_text(path: &str, kind: &str, output: &str, stage: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn songs_that_end_before_their_end_2382() {
+        let cut = |at, length, lossy, ok, said| cut_short(at, length, lossy, ok, said, false);
+        assert!(cut(100.0, 200.0, false, true, ""), "a FLAC file cut off at a frame: FFmpeg says nothing");
+        assert!(cut(100.0, 200.0, true, true, "Header missing") && !cut(100.0, 200.0, true, true, " \n"), "an MP3's length may be an estimate");
+        assert!(cut(150.0, 200.0, true, false, "") && cut(5.0, 0.0, true, false, ""), "FFmpeg gave up");
+        assert!(!cut(198.5, 200.0, false, true, "invalid residual") && !cut(200.4, 200.0, false, false, "x"), "to its end");
+        assert!(!cut(100.0, 0.0, false, true, "invalid residual"), "a length nobody knows");
+        assert!(!cut_short(100.0, 200.0, false, true, "", true), "played faster by an effect");
+        assert!(cut_short(100.0, 200.0, false, false, "", true));
+        assert!(CUTS.iter().all(|s| cause_of(s) == CUT_CAUSE));
+    }
 
     #[test]
     fn the_users_ffmpeg_8_line_alone_names_no_cause() {
