@@ -189,6 +189,15 @@ fn properties_26_tabs_equalizer_cover_file_and_lyrics() {
         assert!(shown.iter().any(|s| s == t), "no {t} in Properties: {shown:?}");
     }
     assert!(!shown.iter().any(|s| s == "Save"), "OK replaced Save");
+    // 2.39.1: a field's name and its Search button stand on the field's own line, also where a
+    // hint or a checkbox is under the field (Genre, Release date, Track, Disc)
+    let e = p.edit_info.as_ref().unwrap();
+    for (i, f) in realhires::tagedit::FIELDS.iter().enumerate() {
+        let ((name, field), search) = (e.field_rects[i], e.search_rects[i]);
+        assert!(name.right() < field.left(), "{f}: {name:?} {field:?}");
+        assert!((name.center().y - field.center().y).abs() <= 1.0, "{f}: its name is beside its field: {name:?} {field:?}");
+        assert!((search.center().y - field.center().y).abs() <= 1.0, "{f}: so is its Search button: {search:?} {field:?}");
+    }
     assert_eq!(p.edit_info.as_ref().unwrap().tab, PropTab::Info);
     assert_eq!(p.state.song_eq_of(&first), "");
     assert!(p.engine.song_eq_of(&first).is_none(), "the player's equalizer");

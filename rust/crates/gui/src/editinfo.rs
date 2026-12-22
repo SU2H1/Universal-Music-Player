@@ -105,6 +105,8 @@ pub struct EditInfo {
     pub filled: Option<(usize, Instant)>,
     /// where each field's Search button was drawn last (tests click them)
     pub search_rects: Vec<egui::Rect>,
+    /// Where each field's name and the field itself were drawn (2.39.1, for the tests).
+    pub field_rects: Vec<(egui::Rect, egui::Rect)>,
     /// where the X of the clipboard-watch note was drawn last (2.5; None without a watch)
     pub watch_x: Option<egui::Rect>,
     /// 2.6 (1as): the songs of the list Properties was opened from, and this song's place
@@ -186,6 +188,8 @@ pub const TITLE: &str = n_!("Properties");
 pub const WINDOW_ID: &str = "player-edit-info";
 /// The narrowest a field gets.
 const MIN_FIELD: f32 = 220.0;
+/// The side of a field's Search button.
+const SEARCH_BUTTON: f32 = 24.0;
 
 impl EditInfo {
     pub fn new(ctx: &egui::Context, paths: Vec<String>, heading: String, subheading: String, album: bool) -> Self {
@@ -210,6 +214,7 @@ impl EditInfo {
             note: String::new(),
             filled: None,
             search_rects: vec![egui::Rect::NOTHING; FIELDS.len()],
+            field_rects: vec![(egui::Rect::NOTHING, egui::Rect::NOTHING); FIELDS.len()],
             watch_x: None,
             list: vec![],
             at: 0,
@@ -676,10 +681,21 @@ impl EditInfo {
         let watching = self.watch.as_ref().map(|w| w.field);
         let flash = self.filled.filter(|(_, t)| t.elapsed() < FLASH);
         egui::Grid::new("edit-info-fields").num_columns(2).spacing([14.0, 6.0]).show(ui, |ui| {
+            // 2.39.1: the name, the field and its Search button are centred on one line of this
+            // height, at the top of the row: the grid centred the name on the whole row, so with
+            // a hint or a checkbox under the field it stood between two fields
+            let line = ui.spacing().interact_size.y.max(SEARCH_BUTTON).max(ui.text_style_height(&egui::TextStyle::Body) + 4.0);
+            let middle = egui::Layout::left_to_right(egui::Align::Center);
             for (i, f) in FIELDS.iter().enumerate() {
-                ui.label(i18n::tr(tagedit::label(f)));
                 ui.vertical(|ui| {
-                    let field = ui.horizontal(|ui| {
+                    ui.allocate_ui_with_layout(egui::vec2(0.0, line), middle, |ui| {
+                        ui.set_min_height(line);
+                        self.field_rects[i].0 = ui.add(egui::Label::new(i18n::tr(tagedit::label(f))).extend()).rect;
+                    });
+                });
+                ui.vertical(|ui| {
+                    let field = ui.allocate_ui_with_layout(egui::vec2(ui.available_width(), line), middle, |ui| {
+                        ui.set_min_height(line);
                         // the fields grow with the window (the grid's last column takes the rest),
                         // with room for the Search button at their right end
                         let width = (ui.available_width() - 32.0).max(MIN_FIELD);
@@ -688,6 +704,7 @@ impl EditInfo {
                             edit = edit.hint_text(i18n::tr(SEVERAL));
                         }
                         let r = ui.add_enabled(editing, edit);
+                        self.field_rects[i].1 = r.rect;
                         // the cursor starts in Title for one song, in Album for an album
                         let first = if n == 1 { "title" } else { "album" };
                         if editing && !self.focus_done && *f == first {
@@ -704,7 +721,7 @@ impl EditInfo {
                         }
                         // 2.3: search the web for this field ("Search the web for the composer")
                         let tip = tr!("Search the web for the {field}", field = tagedit::search_name(f, i18n::language()));
-                        let b = icons::button(ui, Icon::Search, 24.0, watching == Some(i), editing, &tip);
+                        let b = icons::button(ui, Icon::Search, SEARCH_BUTTON, watching == Some(i), editing, &tip);
                         self.search_rects[i] = b.rect;
                         if b.clicked() {
                             search = Some(i);
@@ -740,6 +757,10 @@ impl EditInfo {
                             self.map_only = on;
                             self.set_map_only = Some(on);
                         }
+                    }
+                    // what is under a field stands nearer to it than to the next one
+                    if !h.is_empty() || *f == "genre" {
+                        ui.add_space(4.0);
                     }
                 });
                 ui.end_row();
