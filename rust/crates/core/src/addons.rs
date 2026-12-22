@@ -1136,7 +1136,10 @@ impl Addons {
             audio_version: 0,
             asked: HashSet::new(),
         };
-        let data = std::fs::read_to_string(dir.join(STATE_FILE)).ok().and_then(|t| json::parse(&t).ok());
+        let read = crate::keepfile::load(&dir.join(STATE_FILE));
+        // 2.38.1: without a list that can be read, the folder's files are not leftovers
+        let lost = read == crate::keepfile::Loaded::Lost;
+        let data = read.value();
         if let Some(keys) = data.as_ref().and_then(|d| d.get("asked")).and_then(Value::as_array) {
             a.asked = keys.iter().filter_map(Value::as_str).map(str::to_string).collect();
         }
@@ -1164,7 +1167,9 @@ impl Addons {
         for e in &a.entries {
             a.bridge.set_settings(e.id(), e.settings.clone());
         }
-        a.clean_folder();
+        if !lost {
+            a.clean_folder();
+        }
         a
     }
 
@@ -1186,11 +1191,8 @@ impl Addons {
             })
             .build();
         let text = json::dumps(&data, json::Style::PRETTY);
-        if std::fs::create_dir_all(&self.dir).is_ok() {
-            let tmp = self.dir.join(format!(".{STATE_FILE}.tmp"));
-            if std::fs::write(&tmp, text).is_ok() {
-                let _ = std::fs::rename(&tmp, self.dir.join(STATE_FILE));
-            }
+        if let Err(e) = crate::keepfile::save(&self.dir.join(STATE_FILE), &text) {
+            crate::applog::warning("addon", &format!("The list of add-ons could not be saved: {e}"));
         }
     }
 

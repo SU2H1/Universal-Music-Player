@@ -240,10 +240,7 @@ pub fn profile_dir(id: &str) -> PathBuf {
 impl Profiles {
     pub fn load(path: Option<&Path>) -> Profiles {
         let p = path.map(Path::to_path_buf).unwrap_or_else(self::path);
-        let Some(v) = std::fs::read_to_string(&p).ok().and_then(|t| json::parse(&t).ok()) else {
-            return Profiles::default();
-        };
-        Profiles::from_json(&v)
+        crate::keepfile::load(&p).value().map(|v| Profiles::from_json(&v)).unwrap_or_default()
     }
 
     pub fn from_json(v: &Value) -> Profiles {
@@ -287,15 +284,8 @@ impl Profiles {
 
     pub fn save(&self, path: Option<&Path>) -> std::io::Result<PathBuf> {
         let p = path.map(Path::to_path_buf).unwrap_or_else(self::path);
-        if let Some(dir) = p.parent() {
-            std::fs::create_dir_all(dir)?;
-        }
-        let mut tmp = p.clone().into_os_string();
-        tmp.push(".tmp");
-        let tmp = PathBuf::from(tmp);
         let style = json::Style { indent: Some(2), compact: false, ensure_ascii: false, sort_keys: false };
-        std::fs::write(&tmp, json::dumps(&self.to_json(), style) + "\n")?;
-        std::fs::rename(&tmp, &p)?;
+        crate::keepfile::save(&p, &(json::dumps(&self.to_json(), style) + "\n"))?;
         Ok(p)
     }
 
@@ -486,11 +476,8 @@ pub fn save_picture(id: &str, data: &[u8]) -> Result<PathBuf, String> {
 /// 2.28: the player state of profile `id` (any profile, not only the one in use), for its
 /// stats in Settings → Profiles.
 pub fn state_of(id: &str) -> PlayerState {
-    if id == FIRST || id.is_empty() {
-        playerstate::load(None)
-    } else {
-        playerstate::load(Some(&profile_dir(id).join(playerstate::FILE_NAME)))
-    }
+    let file = if id == FIRST || id.is_empty() { playerstate::default_path() } else { profile_dir(id).join(playerstate::FILE_NAME) };
+    playerstate::peek(Some(&file)).ok().flatten().unwrap_or_default()
 }
 
 /// 2.28: the key the play history keeps for profile `id` ("" for the first).
@@ -564,7 +551,11 @@ pub fn load_state() -> PlayerState {
         None => playerstate::load(None),
         Some(dir) => {
             let mut st = playerstate::load(Some(&dir.join(playerstate::FILE_NAME)));
-            copy_shared(&playerstate::load(None), &mut st);
+            match crate::keepfile::load(&playerstate::default_path()) {
+                // 2.38.1: the profile's own copy of the shared parts, rather than none
+                crate::keepfile::Loaded::Lost => {}
+                first => copy_shared(&first.value().map(|v| PlayerState::from_json(&v)).unwrap_or_default(), &mut st),
+            }
             st
         }
     }
@@ -577,7 +568,14 @@ pub fn save_state(st: &PlayerState) -> std::io::Result<PathBuf> {
         None => playerstate::save(st, None),
         Some(dir) => {
             let saved = playerstate::save(st, Some(&dir.join(playerstate::FILE_NAME)))?;
-            let mut base = playerstate::load(None);
+            // 2.38.1: the first profile's file is another person's.  When it cannot be read now
+            // it is left alone (reading it as empty put an empty one in its place), and the
+            // shared parts go into it with a later save.
+            let Ok(base) = playerstate::peek(None) else {
+                crate::applog::warning("profiles", "The first profile's player.json could not be read now; it was left as it is.");
+                return Ok(saved);
+            };
+            let mut base = base.unwrap_or_default();
             let before = base.clone();
             copy_shared(st, &mut base);
             if base != before {

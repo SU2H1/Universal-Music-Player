@@ -240,8 +240,11 @@ impl Snapshot {
 pub enum Change {
     Like { code: String, on: bool },
     Dislike { code: String, on: bool },
-    /// a new playlist, or one whose name or songs changed (its whole list of songs)
-    Playlist { id: String, name: String, created: f64, songs: Vec<String> },
+    /// a new playlist, or one whose name or songs changed (its whole list of songs).
+    /// `before` (2.38.1; None from an older version, and for a new playlist): the songs it had
+    /// on the computer that changed it, so that a song not shown there is not taken for a
+    /// removed one.
+    Playlist { id: String, name: String, created: f64, songs: Vec<String>, before: Option<Vec<String>> },
     DeletePlaylist { id: String },
     /// plays, each with `path` = the song's code
     Plays(Vec<Play>),
@@ -270,8 +273,9 @@ pub fn diff(before: &Data, after: &Data) -> Vec<Change> {
         if before.playlists.iter().any(|q| q == p) {
             continue;
         }
-        let songs = p.songs.iter().filter_map(|u| code_of_url(u)).collect();
-        out.push(Change::Playlist { id: p.id.clone(), name: p.name.clone(), created: p.created, songs });
+        let codes = |p: &Playlist| p.songs.iter().filter_map(|u| code_of_url(u)).collect::<Vec<String>>();
+        let seen = before.playlists.iter().find(|q| q.id == p.id).map(codes);
+        out.push(Change::Playlist { id: p.id.clone(), name: p.name.clone(), created: p.created, songs: codes(p), before: seen });
     }
     for p in &before.playlists {
         if !after.playlists.iter().any(|q| q.id == p.id) {
@@ -294,13 +298,18 @@ pub fn changes_to_json(changes: &[Change]) -> String {
         .map(|c| match c {
             Change::Like { code, on } => Obj::new().put("kind", "like").put("code", code.as_str()).put("on", *on).build(),
             Change::Dislike { code, on } => Obj::new().put("kind", "dislike").put("code", code.as_str()).put("on", *on).build(),
-            Change::Playlist { id, name, created, songs } => Obj::new()
-                .put("kind", "playlist")
-                .put("id", id.as_str())
-                .put("name", name.as_str())
-                .put("created", *created)
-                .put("songs", strs(songs))
-                .build(),
+            Change::Playlist { id, name, created, songs, before } => {
+                let o = Obj::new()
+                    .put("kind", "playlist")
+                    .put("id", id.as_str())
+                    .put("name", name.as_str())
+                    .put("created", *created)
+                    .put("songs", strs(songs));
+                match before {
+                    Some(b) => o.put("before", strs(b)).build(),
+                    None => o.build(),
+                }
+            }
             Change::DeletePlaylist { id } => Obj::new().put("kind", "delete_playlist").put("id", id.as_str()).build(),
             Change::Plays(plays) => Obj::new().put("kind", "plays").put("plays", plays_json(plays, true)).build(),
         })
@@ -315,6 +324,9 @@ pub fn changes_from_json(text: &str) -> Option<Vec<Change>> {
         return None;
     }
     let s = |c: &Value, k: &str| c.get(k).and_then(Value::as_str).unwrap_or("").to_string();
+    let strs = |c: &Value, k: &str| -> Option<Vec<String>> {
+        c.get(k).and_then(Value::as_array).map(|a| a.iter().filter_map(Value::as_str).map(str::to_string).collect())
+    };
     let mut out = vec![];
     for c in list {
         let on = c.get("on").is_some_and(Value::truthy);
@@ -325,7 +337,8 @@ pub fn changes_from_json(text: &str) -> Option<Vec<Change>> {
                 id: s(c, "id"),
                 name: s(c, "name"),
                 created: c.get("created").and_then(Value::as_f64).unwrap_or(0.0),
-                songs: c.get("songs").and_then(Value::as_array).map(|a| a.iter().filter_map(Value::as_str).map(str::to_string).collect()).unwrap_or_default(),
+                songs: strs(c, "songs").unwrap_or_default(),
+                before: strs(c, "before"),
             },
             "delete_playlist" => Change::DeletePlaylist { id: s(c, "id") },
             "plays" => Change::Plays(plays_from(c.get("plays"))),
@@ -343,6 +356,33 @@ pub struct Applied {
     pub changed: bool,
     /// plays for the history, by path
     pub plays: Vec<Play>,
+}
+
+/// The songs of a playlist (`current`) after the other computer changed it to `songs` (codes)
+/// from `before`.  2.38.1: the songs it was not shown (of a drive that is not connected, of
+/// another computer, or added here since it read the library) stay, each after the song it
+/// follows now; they were lost.
+fn merged_songs(current: &[String], songs: &[String], before: Option<&[String]>, path_of: &dyn Fn(&str) -> Option<String>) -> Vec<String> {
+    let own: Vec<(String, &String)> = current.iter().map(|p| (song_hash(p), p)).collect();
+    let by_code: HashMap<&str, &String> = own.iter().map(|(c, p)| (c.as_str(), *p)).collect();
+    let mut out: Vec<String> =
+        songs.iter().filter_map(|c| path_of(c).or_else(|| by_code.get(c.as_str()).map(|p| p.to_string()))).collect();
+    let here: HashSet<String> = out.iter().cloned().collect();
+    let seen: Option<HashSet<&str>> = before.map(|b| b.iter().map(String::as_str).collect());
+    let not_shown = |code: &str| seen.as_ref().map_or_else(|| path_of(code).is_none(), |s| !s.contains(code));
+    if !own.iter().any(|(code, p)| !here.contains(*p) && not_shown(code)) {
+        return out;
+    }
+    let mut at = 0;
+    for (code, p) in &own {
+        if here.contains(*p) {
+            at = out.iter().position(|q| q == *p).map_or(at, |i| i + 1);
+        } else if not_shown(code) {
+            out.insert(at, p.to_string());
+            at += 1;
+        }
+    }
+    out
 }
 
 /// Applies changes from the other computer to this computer's state, turning codes into
@@ -367,12 +407,12 @@ pub fn apply(changes: &[Change], state: &mut PlayerState, path_of: &dyn Fn(&str)
                     }
                 }
             }
-            Change::Playlist { id, name, created, songs } => {
+            Change::Playlist { id, name, created, songs, before } => {
                 if id.is_empty() {
                     continue;
                 }
-                let paths: Vec<String> = songs.iter().filter_map(|c| path_of(c)).collect();
                 if let Some(current) = state.playlist(id).cloned() {
+                    let paths = merged_songs(&current.songs, songs, before.as_deref(), path_of);
                     if current.name != *name && !name.trim().is_empty() && state.rename_playlist(id, name).is_ok() {
                         out.changed = true;
                     }
@@ -383,6 +423,7 @@ pub fn apply(changes: &[Change], state: &mut PlayerState, path_of: &dyn Fn(&str)
                         out.changed = true;
                     }
                 } else {
+                    let paths = songs.iter().filter_map(|c| path_of(c)).collect();
                     let name = state.unique_playlist_name(if name.trim().is_empty() { "Playlist" } else { name }, "");
                     state.playlists.push(Playlist { id: id.clone(), name, created: *created, songs: paths });
                     out.changed = true;

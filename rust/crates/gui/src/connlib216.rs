@@ -266,15 +266,16 @@ fn another_computers_library_is_used_here_and_changed_there_216() {
     p.save_state();
     let got = changes_until(&ctx, &mut p, &hub, "the playlist", |c| c.iter().any(|c| matches!(c, Change::Playlist { id, .. } if *id == new_list)));
     assert!(
-        got.contains(&Change::Playlist { id: new_list.clone(), name: "From the Mac".into(), created: 2000.0, songs: vec![netshare::song_hash(&pc_songs[2].path)] }),
+        got.contains(&Change::Playlist { id: new_list.clone(), name: "From the Mac".into(), created: 2000.0, songs: vec![netshare::song_hash(&pc_songs[2].path)], before: None }),
         "{got:?}"
     );
     assert_eq!(playerstate::load(None).liked, [my_song.path.clone()], "still this computer's own in player.json");
     // its songs' files are changed only there
     p.ask_delete(&[urls[0].clone()], None);
     assert!(p.confirm.is_none(), "no Delete Song question");
-    assert!(p.message.as_ref().is_some_and(|m| m.0.starts_with("The songs' tags, lyrics, covers and files are changed on Office PC itself.")), "{:?}", p.message);
-    p.message = None;
+    assert!(p.lcd_note.as_ref().is_some_and(|n| n.0.starts_with("The songs' tags, lyrics, covers and files are changed on Office PC itself.")), "{:?}", p.lcd_note);
+    assert!(p.message.is_none(), "2.38.1: a message with a time moves playback on to the next song");
+    p.lcd_note = None;
 
     // ---- a song heard here goes into its history
     p.play_list(urls.clone(), Some(&urls[2]), "Desk Album");
@@ -372,7 +373,7 @@ fn this_library_is_used_by_a_paired_computer_216() {
     let code2 = netshare::song_hash(&songs[1].path);
     let changes = vec![
         Change::Like { code: code2.clone(), on: true },
-        Change::Playlist { id: "mac-list".into(), name: "From the Mac".into(), created: 5.0, songs: vec![code2.clone(), code1.clone()] },
+        Change::Playlist { id: "mac-list".into(), name: "From the Mac".into(), created: 5.0, songs: vec![code2.clone(), code1.clone()], before: None },
         Change::Plays(vec![Play { path: code1.clone(), started: 1_700_000_100.0, seconds: 2.5, duration: 3.0, title: "One".into(), ..Default::default() }]),
     ];
     remote::send_changes(&base, &token, &changes).unwrap();

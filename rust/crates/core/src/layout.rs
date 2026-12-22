@@ -783,7 +783,7 @@ pub fn export_layout(layout: &Layout, path: &Path) -> Result<PathBuf, LayoutErro
     let folder = path.parent().map(Path::to_path_buf).filter(|p| !p.as_os_str().is_empty()).unwrap_or_else(|| PathBuf::from("."));
     let stamp = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(0);
     let tmp = folder.join(format!(".layout-{}-{stamp}.tmp", std::process::id()));
-    let res = std::fs::write(&tmp, text.as_bytes()).and_then(|_| std::fs::rename(&tmp, path));
+    let res = crate::keepfile::create(&tmp, text.as_bytes()).and_then(|_| std::fs::rename(&tmp, path));
     match res {
         Ok(()) => Ok(path.to_path_buf()),
         Err(e) => {

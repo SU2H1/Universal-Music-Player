@@ -319,7 +319,9 @@ fn the_folder_keeps_only_the_files_of_installed_add_ons() {
     assert_eq!(addons.entries.len(), 1);
     let mut left: Vec<String> = std::fs::read_dir(&dir).unwrap().map(|e| e.unwrap().file_name().to_string_lossy().into_owned()).collect();
     left.sort();
-    let mut want = vec![kept, format!("mine{ext}"), "notes.txt".to_string(), format!("x-123{ext}"), a::STATE_FILE.to_string()];
+    // (2.38.1: and the list's backup, made as it was read)
+    let backup = format!("{}.bak", a::STATE_FILE);
+    let mut want = vec![kept, format!("mine{ext}"), "notes.txt".to_string(), format!("x-123{ext}"), a::STATE_FILE.to_string(), backup];
     want.sort();
     assert_eq!(left, want, "only an old add-on file of this list's own naming is deleted");
     // a damaged list or entry is left out

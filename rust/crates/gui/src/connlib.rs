@@ -479,7 +479,7 @@ impl Player {
     pub(crate) fn files_elsewhere(&mut self) -> bool {
         let Some(c) = &self.connlib.connected else { return false };
         let text = tr!("The songs' tags, lyrics, covers and files are changed on {name} itself.", name = c.name).to_string();
-        self.message = Some((text, Some(Instant::now() + Duration::from_secs(5))));
+        self.show_note(text, String::new()); // 2.38.1: it was a message with a time, which skipped the song playing
         true
     }
 

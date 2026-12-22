@@ -183,7 +183,7 @@ fn times(v: Option<&Value>) -> BTreeMap<String, f64> {
 impl Local {
     /// The file, or a new id (saved at once) when there is none.
     pub fn load(path: &Path) -> Local {
-        let v = std::fs::read_to_string(path).ok().and_then(|t| json::parse(&t).ok());
+        let v = crate::keepfile::load(path).value();
         let mut local = Local {
             computer: v.as_ref().and_then(|v| v.get("computer")).and_then(Value::as_str).unwrap_or("").to_string(),
             seen: times(v.as_ref().and_then(|v| v.get("seen"))),
@@ -210,7 +210,7 @@ impl Local {
             .put("analysis", map(&self.analysis))
             .put("kept", Value::Object(self.kept.iter().map(|(k, l)| (k.clone(), str_array(l))).collect()))
             .build();
-        write_file(path, &(json::dumps(&v, Style::PRETTY) + "\n"))
+        crate::keepfile::save(path, &(json::dumps(&v, Style::PRETTY) + "\n"))
     }
 
     /// Whether this file holds data of another computer that this computer has not merged
@@ -222,24 +222,7 @@ impl Local {
 
 /// Write a file through a temporary one beside it, so it is never left half written.
 pub fn write_file(path: &Path, text: &str) -> std::io::Result<()> {
-    if let Some(dir) = path.parent() {
-        std::fs::create_dir_all(dir)?;
-    }
-    let mut tmp = path.as_os_str().to_owned();
-    tmp.push(format!(".{}.tmp", std::process::id()));
-    let tmp = PathBuf::from(tmp);
-    let res = std::fs::write(&tmp, text).and_then(|_| {
-        // a rename over an existing file fails on some network and FAT drives
-        if std::fs::rename(&tmp, path).is_err() {
-            let _ = std::fs::remove_file(path);
-            std::fs::rename(&tmp, path)?;
-        }
-        Ok(())
-    });
-    if res.is_err() {
-        let _ = std::fs::remove_file(&tmp);
-    }
-    res
+    crate::keepfile::write(path, text)
 }
 
 /// Create the hidden folder of a library (hidden on Windows too, where a leading dot does
@@ -552,7 +535,14 @@ impl LibraryData {
 /// The library data in a library folder: None when there is none, an error when it cannot
 /// be used.
 pub fn read(root: &str) -> Option<Result<LibraryData, String>> {
-    let text = std::fs::read_to_string(data_path(root)).ok()?;
+    let text = match std::fs::read_to_string(data_path(root)) {
+        Ok(t) => t,
+        Err(e) if matches!(e.kind(), std::io::ErrorKind::NotFound | std::io::ErrorKind::NotADirectory) => return None,
+        // 2.38.1: a file that cannot be read now is not "none", which would be written over
+        // (it may be another computer's data)
+        Err(e) if e.kind() == std::io::ErrorKind::InvalidData => return Some(Err(NOT_LIBRARY_DATA.into())),
+        Err(e) => return Some(Err(e.to_string())),
+    };
     Some(json::parse(&text).map_err(|_| NOT_LIBRARY_DATA.to_string()).and_then(|v| LibraryData::from_json(&v)))
 }
 

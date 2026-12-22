@@ -429,11 +429,11 @@ impl UserMap {
 
     /// The user's map from its file (an empty one when there is none or it cannot be read).
     pub fn load(path: &Path) -> UserMap {
-        std::fs::read_to_string(path).ok().and_then(|t| json::parse(&t).ok()).and_then(|v| UserMap::from_json(&v).ok()).unwrap_or_default()
+        crate::keepfile::load(path).value().and_then(|v| UserMap::from_json(&v).ok()).unwrap_or_default()
     }
 
     pub fn save(&self, path: &Path) -> std::io::Result<()> {
-        crate::librarydata::write_file(path, &json::dumps(&self.to_json(), json::Style::PRETTY))
+        crate::keepfile::save(path, &json::dumps(&self.to_json(), json::Style::PRETTY))
     }
 
     /// Gives the map genre now called `current` the name `new` (back to the map's own name

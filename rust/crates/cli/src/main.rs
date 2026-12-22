@@ -11,6 +11,7 @@ use std::sync::Arc;
 use clap::{ArgAction, Parser, ValueEnum};
 use realhires::eta::{file_sizes, ScanEta};
 use realhires::fix::{plan_fixes, prepare_gapless, run_fix, run_parallel, skip_summary, Backup};
+use realhires::keepfile;
 use realhires::lyrics::{
     check_server, lyrics_summary, run_lyrics, skip_reason, LrclibClient, LyricsOutcome, Status, EXISTING_CLI,
 };
@@ -200,7 +201,26 @@ fn after_help() -> String {
 }
 
 fn load_settings(args: &Args) -> Result<Settings, String> {
-    let mut cfg = if args.no_settings { Settings::default() } else { settings::load(args.settings.as_deref()) };
+    let mut cfg = match &args.settings {
+        _ if args.no_settings => Settings::default(),
+        // a file of the user's own is only read: nothing is put beside it
+        Some(file) => match keepfile::peek(file) {
+            Ok(v) => v.map(|v| Settings::from_json(&v)).unwrap_or_default(),
+            Err(()) => {
+                eprintln!("The settings file {} could not be read; the default settings are used.", file.display());
+                Settings::default()
+            }
+        },
+        None => settings::load(None),
+    };
+    for n in keepfile::take_notices() {
+        eprintln!(
+            "The settings file {} could not be read; {} are used.{}",
+            n.file.display(),
+            if n.restored { "the settings of the last good start" } else { "the default settings" },
+            n.kept_as.map(|p| format!(" It is kept as {}.", p.display())).unwrap_or_default()
+        );
+    }
     for item in &args.set {
         let Some((name, value)) = item.split_once('=') else {
             return Err(format!("--set expects NAME=VALUE, got '{item}'"));

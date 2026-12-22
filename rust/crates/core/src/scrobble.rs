@@ -438,11 +438,11 @@ impl Book {
 
     /// The file's accounts (none when it is missing or unreadable).
     pub fn load(path: &Path) -> Book {
-        std::fs::read_to_string(path).ok().and_then(|t| json::parse(&t).ok()).map(|v| Book::from_json(&v)).unwrap_or_default()
+        crate::keepfile::load(path).value().map(|v| Book::from_json(&v)).unwrap_or_default()
     }
 
     pub fn save(&self, path: &Path) -> std::io::Result<()> {
-        crate::librarydata::write_file(path, &json::dumps(&self.to_json(), json::Style::PRETTY))
+        crate::keepfile::save(path, &json::dumps(&self.to_json(), json::Style::PRETTY))
     }
 
     /// Queues a play for every account that is on; returns how many took it.

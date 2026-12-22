@@ -1,8 +1,18 @@
 **Desktop version.** This release is the desktop app for Windows, macOS and Linux. The Android app is separate and is not part of this release.
 
-## What's new in 2.38.0
+## What's new in 2.38.1
 
-**ASIO output on Windows.** Besides the usual Windows (WASAPI) devices, **Settings → Playback → Output device** now lists every ASIO driver installed on your computer, as "ASIO: " followed by the driver's name, for example your DAC maker's own ASIO driver or ASIO4ALL. Choose one and the music goes straight to the driver, without the Windows mixer, at the song's own sample rate whenever the driver supports it. With **Bit-perfect playback** on, Playback info's Bit-perfect line then reads "Yes: …, ASIO driver". ASIO lets only one program use a driver at a time, and the driver's own control panel sets its buffer size. If the driver cannot be loaded (because another program is using it, or it was uninstalled), the song plays on the system's default device instead, and the error log says why. Per-device equalizer presets work with ASIO drivers too.
+This update fixes seven ways in which the app could lose something of yours. Nothing looks different, and your library and settings stay as they are.
+
+- **Playlists, likes and settings survive a damaged file.** When one of the app's own files (such as `player.json`, which holds your playlists and likes) was damaged or could not be read, for example after a power cut, the app started with an empty one and then saved over the old file. It now uses the copy it made when it last started, keeps the damaged file next to it, and tells you.
+- **Songs on a drive that is not connected are remembered.** Starting the app without the drive that holds your music removed its songs from the library's index, so all of them were "Recently Added" again once the drive was back. They now return with their dates, moods and loudness.
+- **Editing an MP3 keeps all its tags.** In some MP3 files, for example ones tagged by old versions of iTunes, changing one field could remove the artist, the album or the cover.
+- **Editing an M4A or WAV file keeps ReplayGain and other tags.** Saving one field used to remove every tag that FFmpeg does not know.
+- **Playlists edited from another computer keep all their songs.** When you changed a playlist of a PC from another computer that uses its library, songs that the other computer had not been shown were removed from it.
+- **A CD taken out while it is being ripped** no longer leaves silent files marked as ripped: the track and the ones after it fail, and the window says why.
+- **Files are written fully to the disk before they replace the old ones,** so a crash or a power cut cannot leave an empty or half-written song, playlist file or settings file.
+
+Also fixed: while another computer's library was in use, trying to change a song's tags or lyrics skipped the song playing five seconds later.
 
 ## Download
 

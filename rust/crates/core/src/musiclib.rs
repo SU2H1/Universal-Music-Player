@@ -357,6 +357,10 @@ pub fn sync_tags(tags: &mut crate::probe::Tags, t: &Track) -> bool {
 /// Settings → Library (Python `_HIDDEN_TABLE`, the same text).
 const HIDDEN_TABLE: &str = "CREATE TABLE IF NOT EXISTS hidden (path TEXT PRIMARY KEY, since INTEGER);";
 
+/// 2.38.1: the songs whose library folder was not connected at the last reading.  Their rows
+/// stay (with the date added), and `tracks()` leaves them out until the folder is back.
+const UNSEEN_TABLE: &str = "CREATE TABLE IF NOT EXISTS unseen (path TEXT PRIMARY KEY);";
+
 const PLAYS_TABLE: &str = "CREATE TABLE IF NOT EXISTS plays (id INTEGER PRIMARY KEY AUTOINCREMENT, path TEXT, \
      started REAL, seconds REAL, duration REAL, title TEXT, artist TEXT, album TEXT, album_artist TEXT, genre TEXT, \
      year TEXT, composer TEXT);";
@@ -446,6 +450,7 @@ impl Library {
         )?;
         db.execute_batch(PLAYS_TABLE)?;
         db.execute_batch(HIDDEN_TABLE)?; // 2.6 (1ab): Remove from Library
+        db.execute_batch(UNSEEN_TABLE)?; // 2.38.1: a library folder that is not connected
         add_place_columns(&db)?; // 2.4
         add_column(&db, "tracks", "added", "INTEGER")?; // 2.6
         add_column(&db, "plays", "profile", "TEXT")?; // 2.24 (item 8): whose play it is (NULL: the first profile's)
@@ -761,11 +766,15 @@ impl Library {
         self.db.execute("DELETE FROM plays WHERE profile = ?1", params![id]).unwrap_or(0)
     }
 
-    /// Every song of the index but the hidden ones (2.6, Remove from Library).
+    /// Every song of the index but the hidden ones (2.6, Remove from Library) and those whose
+    /// library folder is not connected (2.38.1).
     pub fn tracks(&self) -> Vec<Track> {
         let Ok(mut st) = self
             .db
-            .prepare("SELECT data, added FROM tracks WHERE path NOT IN (SELECT path FROM hidden) ORDER BY path")
+            .prepare(
+                "SELECT data, added FROM tracks WHERE path NOT IN (SELECT path FROM hidden) \
+                 AND path NOT IN (SELECT path FROM unseen) ORDER BY path",
+            )
         else {
             return vec![];
         };
@@ -801,18 +810,21 @@ impl Library {
             "INSERT OR REPLACE INTO tracks (path, size, mtime_ns, data, added) VALUES (?1, ?2, ?3, ?4, ?5)",
             params![t.path, t.size, t.mtime_ns, track_json(&t), t.added],
         );
+        let _ = self.db.execute("DELETE FROM unseen WHERE path = ?1", params![t.path]);
         t
     }
 
-    /// Bring the library up to date with `files` (Python `Library.refresh`).
+    /// Bring the library up to date with `found` (Python `Library.refresh`).  2.38.1: the songs
+    /// of a folder that is not connected stay in the index, out of sight, instead of being
+    /// forgotten and returning with a new date added.
     pub fn refresh(
         &mut self,
-        files: &[String],
+        found: &LibraryFiles,
         jobs: usize,
         progress: &mut dyn FnMut(usize, usize),
         stop: Option<&AtomicBool>,
     ) -> Vec<Track> {
-        let files: Vec<String> = files.iter().map(|f| abspath(f)).collect();
+        let files: Vec<String> = found.files.iter().map(|f| abspath(f)).collect();
         let wanted: std::collections::HashSet<&String> = files.iter().collect();
         let mut known: HashMap<String, (i64, i64)> = HashMap::new();
         if let Ok(mut st) = self.db.prepare("SELECT path, size, mtime_ns FROM tracks") {
@@ -825,6 +837,8 @@ impl Library {
             }
         }
         let first = known.is_empty(); // 2.6: a library's first reading dates its songs by their files
+        let (unseen, gone): (Vec<&String>, Vec<&String>) =
+            known.keys().filter(|p| !wanted.contains(p)).partition(|p| found.out_of_reach(p));
         let now = now_ns();
         // a song the index has keeps its date added (put()); a new one is dated now
         let todo: Vec<(String, i64, i64, i64)> = files
@@ -848,8 +862,12 @@ impl Library {
         // (a Windows runner's library update missed two new songs while the library data check
         // opened the library).  The files are read before, so the lock is held only for the writes.
         let began = self.db.execute_batch("BEGIN IMMEDIATE").is_ok();
-        for p in known.keys().filter(|p| !wanted.contains(p)) {
+        for p in gone {
             let _ = self.db.execute("DELETE FROM tracks WHERE path = ?1", params![p]);
+        }
+        let _ = self.db.execute("DELETE FROM unseen", []);
+        for p in &unseen {
+            let _ = self.db.execute("INSERT OR IGNORE INTO unseen (path) VALUES (?1)", params![p]);
         }
         for (i, t) in results.into_iter().enumerate() {
             if let Some(t) = t {
@@ -859,6 +877,16 @@ impl Library {
         }
         if began && self.db.execute_batch("COMMIT").is_err() {
             let _ = self.db.execute_batch("ROLLBACK");
+        }
+        if !unseen.is_empty() {
+            crate::applog::info(
+                "library",
+                &format!(
+                    "{} songs are out of reach, because their folder is not connected; they return with it. Folders: {}",
+                    unseen.len(),
+                    if found.away.is_empty() { "a part of one".to_string() } else { found.away.join("; ") }
+                ),
+            );
         }
         self.tracks()
     }
@@ -996,14 +1024,47 @@ impl Library {
     }
 }
 
-/// Every audio file in the library folders.
-pub fn library_files(cfg: &Settings) -> Vec<String> {
-    let folders: Vec<String> =
-        cfg.library_folders.iter().filter(|f| !f.is_empty() && Path::new(f).is_dir()).cloned().collect();
-    if folders.is_empty() {
-        return vec![];
+/// What a reading of the library folders found.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct LibraryFiles {
+    /// every audio file in the library folders
+    pub files: Vec<String>,
+    /// the library folders of the settings
+    pub folders: Vec<String>,
+    /// 2.38.1: those of them whose songs cannot be seen now (a drive or network share that is
+    /// not connected)
+    pub away: Vec<String>,
+}
+
+impl LibraryFiles {
+    /// Whether a song of the index that was not found is only out of reach: its library folder
+    /// is away, or the file cannot be asked for (which is another answer than "no such file").
+    fn out_of_reach(&self, path: &str) -> bool {
+        let inside = |folders: &[String]| folders.iter().any(|f| crate::librarydata::rel_of(f, path).is_some());
+        if inside(&self.away) {
+            return true;
+        }
+        inside(&self.folders)
+            && std::fs::metadata(path)
+                .is_err_and(|e| !matches!(e.kind(), std::io::ErrorKind::NotFound | std::io::ErrorKind::NotADirectory))
     }
-    crate::paths::collect(&folders, true, &cfg.extension_set(), &mut |_| {})
+}
+
+/// Whether nothing of a library folder can be seen: it is missing or cannot be read, or it is
+/// empty, as the folder a drive is mounted at is without the drive.
+fn is_away(folder: &str) -> bool {
+    std::fs::read_dir(folder).map_or(true, |mut entries| !matches!(entries.next(), Some(Ok(_))))
+}
+
+/// Every audio file in the library folders, and the folders that are not connected.
+pub fn library_files(cfg: &Settings) -> LibraryFiles {
+    let folders: Vec<String> = cfg.library_folders.iter().filter(|f| !f.is_empty()).map(|f| abspath(f)).collect();
+    let before: Vec<&String> = folders.iter().filter(|f| is_away(f)).collect();
+    let here: Vec<String> = folders.iter().filter(|f| !before.contains(f)).cloned().collect();
+    let files = if here.is_empty() { vec![] } else { crate::paths::collect(&here, true, &cfg.extension_set(), &mut |_| {}) };
+    // asked again after the reading, for a drive taken out in the middle of it
+    let away = folders.iter().filter(|f| before.contains(f) || is_away(f)).cloned().collect();
+    LibraryFiles { files, folders, away }
 }
 
 // ---------------------------------------------------------------- browsing ---
@@ -2060,7 +2121,7 @@ mod tests {
             std::thread::sleep(std::time::Duration::from_millis(800));
             other.execute_batch("COMMIT").unwrap();
         });
-        let tracks = lib.refresh(&files, 2, &mut |_, _| {}, None);
+        let tracks = lib.refresh(&LibraryFiles { files: files.clone(), ..Default::default() }, 2, &mut |_, _| {}, None);
         writer.join().unwrap();
         let mut paths: Vec<String> = tracks.iter().map(|t| t.path.clone()).collect();
         paths.sort();
@@ -2068,6 +2129,59 @@ mod tests {
         want.sort();
         assert_eq!(paths, want, "the songs read are in the index");
         assert_eq!(Library::open(Some(&db)).unwrap().tracks().len(), 2, "and stay there");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn songs_of_a_folder_that_is_not_connected_keep_their_dates_2381() {
+        let dir = std::env::temp_dir().join(format!("rhr-musiclib-away-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let mut lib = Library::open(Some(&dir.join("library.sqlite"))).unwrap();
+        let (disk, drive) = (dir.join("Music"), dir.join("Drive"));
+        two_songs(&disk);
+        two_songs(&drive);
+        let cfg = Settings {
+            library_folders: vec![disk.to_string_lossy().into_owned(), drive.to_string_lossy().into_owned()],
+            ..Default::default()
+        };
+        let mut read = |cfg: &Settings| lib.refresh(&library_files(cfg), 2, &mut |_, _| {}, None);
+        let dates = |tracks: &[Track]| tracks.iter().map(|t| (t.path.clone(), t.added)).collect::<HashMap<_, _>>();
+        let all = dates(&read(&cfg));
+        assert_eq!(all.len(), 4);
+        let on_drive = |p: &str| Path::new(p).starts_with(&drive);
+
+        // the drive is taken out: its folder is gone, or the empty one it was mounted at is left
+        let unplugged = dir.join("unplugged");
+        for empty in [false, true] {
+            std::fs::rename(&drive, &unplugged).unwrap();
+            if empty {
+                std::fs::create_dir(&drive).unwrap();
+            }
+            assert_eq!(library_files(&cfg).away, [drive.to_string_lossy().into_owned()]);
+            for _ in 0..2 {
+                let shown = read(&cfg);
+                assert_eq!(shown.len(), 2, "only the songs that can be played are shown");
+                assert!(shown.iter().all(|t| !on_drive(&t.path)));
+            }
+            if empty {
+                std::fs::remove_dir(&drive).unwrap();
+            }
+            std::fs::rename(&unplugged, &drive).unwrap();
+            let back = read(&cfg);
+            assert_eq!(dates(&back), all, "the songs return with the dates they had");
+        }
+
+        // a song deleted from a folder that is there is forgotten, as before
+        let gone = all.keys().find(|p| on_drive(p)).unwrap();
+        std::fs::remove_file(gone).unwrap();
+        assert_eq!(read(&cfg).len(), 3);
+        // and so are the songs of a folder the user takes out of the library, there or not
+        std::fs::rename(&drive, &unplugged).unwrap();
+        assert_eq!(read(&cfg).len(), 2);
+        let only_disk = Settings { library_folders: cfg.library_folders[..1].to_vec(), ..Default::default() };
+        assert_eq!(read(&only_disk).len(), 2);
+        let rows = |table: &str| lib.db.query_row(&format!("SELECT COUNT(*) FROM {table}"), [], |r| r.get::<_, i64>(0)).unwrap();
+        assert_eq!((rows("tracks"), rows("unseen")), (2, 0));
         let _ = std::fs::remove_dir_all(&dir);
     }
 

@@ -682,6 +682,7 @@ impl Player {
             realhires::applog::info("scrobbling", &format!("{} ({}) was removed with {} plays that were not sent.", a.service_name(), a.user, a.queue.len()));
             self.scrobble.now_playing.retain(|(x, _)| x != id);
             self.scrobble.save();
+            realhires::keepfile::forget_backup(&self.scrobble.path); // 2.38.1: it holds this sign-in
             if self.scrobble.history.as_ref().is_some_and(|h| h.account == id) {
                 self.scrobble.history = None;
             }

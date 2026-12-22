@@ -893,9 +893,14 @@ fn rip_all(
     }
     let checksums = checksums.unwrap_or_else(|| cdrip::fetch_checksums(&toc.accuraterip()));
     let cover = cover_of.and_then(|id| realhires::coverart::CoverArtClient::new(None).with_stop(halt.clone()).front(&id, false).ok().flatten());
+    let mut gone: Option<String> = None; // 2.38.1: the disc was taken out
     for (k, dst, tags) in &jobs {
         if halt.load(Ordering::Relaxed) {
             send(Msg::Done(*k, Err(cdrip::STOPPED.into())));
+            continue;
+        }
+        if let Some(why) = &gone {
+            send(Msg::Done(*k, Err(why.clone())));
             continue;
         }
         send(Msg::Started(*k));
@@ -907,6 +912,9 @@ fn rip_all(
             }
         };
         let r = cdrip::rip_track(disc.as_mut(), &toc, *k, offset, &e, tags, cover.as_deref(), dst, &checksums, &halt, &mut progress);
+        if !r.message.is_empty() {
+            gone = cdrip::still_there(disc.as_mut(), &toc, &halt).err();
+        }
         send(Msg::Done(*k, Ok(r)));
     }
     send(Msg::Finished);

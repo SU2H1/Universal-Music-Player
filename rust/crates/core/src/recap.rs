@@ -272,10 +272,11 @@ pub fn from_json(v: &Value) -> Option<Recap> {
     })
 }
 
-/// The saved recaps, oldest first (one per year); none when the file is missing or damaged.
+/// The saved recaps, oldest first (one per year); none when the file is missing, or damaged
+/// without a backup (`keepfile`).
 pub fn load(path: Option<&Path>) -> Vec<Recap> {
     let p = path.map(Path::to_path_buf).unwrap_or_else(default_path);
-    let Some(v) = std::fs::read_to_string(&p).ok().and_then(|t| json::parse(&t).ok()) else { return vec![] };
+    let Some(v) = crate::keepfile::load(&p).value() else { return vec![] };
     let mut out: Vec<Recap> = vec![];
     for r in v.get("recaps").and_then(Value::as_array).into_iter().flatten().filter_map(from_json) {
         if !out.iter().any(|o| o.year == r.year) {
@@ -289,15 +290,8 @@ pub fn load(path: Option<&Path>) -> Vec<Recap> {
 /// Write the recaps (through a temporary file).
 pub fn save(recaps: &[Recap], path: Option<&Path>) -> std::io::Result<PathBuf> {
     let p = path.map(Path::to_path_buf).unwrap_or_else(default_path);
-    if let Some(dir) = p.parent() {
-        std::fs::create_dir_all(dir)?;
-    }
-    let mut tmp = p.clone().into_os_string();
-    tmp.push(".tmp");
-    let tmp = PathBuf::from(tmp);
     let v = Obj::new().put("recaps", Value::Array(recaps.iter().map(to_json).collect())).build();
     let style = json::Style { indent: Some(2), compact: false, ensure_ascii: false, sort_keys: false };
-    std::fs::write(&tmp, json::dumps(&v, style) + "\n")?;
-    std::fs::rename(&tmp, &p)?;
+    crate::keepfile::save(&p, &(json::dumps(&v, style) + "\n"))?;
     Ok(p)
 }

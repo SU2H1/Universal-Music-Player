@@ -1132,7 +1132,12 @@ fn move_file(src: &str, dst: &str) -> std::io::Result<()> {
     if std::fs::rename(src, dst).is_ok() {
         return Ok(());
     }
-    std::fs::copy(src, dst)?;
+    // 2.38.1: the original goes only once its copy is whole and on the disk
+    let done = std::fs::copy(src, dst).and_then(|_| crate::keepfile::sync_path(Path::new(dst)));
+    if let Err(e) = done {
+        let _ = std::fs::remove_file(dst);
+        return Err(e);
+    }
     std::fs::remove_file(src)
 }
 
@@ -1209,6 +1214,7 @@ pub fn run_fix(plan: &FixPlan, cfg: &Settings) -> FixOutcome {
         if !ok {
             return Ok(fail(format!("FFmpeg failed: {err}")));
         }
+        crate::keepfile::sync_path(Path::new(&tmp))?; // 2.38.1: before the original moves away
         let mut output = plan.output.clone();
         let note;
         if plan.replace_original {

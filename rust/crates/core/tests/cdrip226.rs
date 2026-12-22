@@ -399,6 +399,29 @@ fn read_errors_are_tried_again_or_become_silence() {
     assert_eq!(r, Err(cdrip::STOPPED.to_string()));
 }
 
+/// 2.38.1: a disc taken out in the middle of a track is no scratched disc: the track fails,
+/// and no silent file is made of it or of the tracks after it.
+#[test]
+fn a_disc_taken_out_makes_no_silent_files_2381() {
+    let (dir, toc, _) = sim_disc("out", &[60, 30, 30], 0, "5 never\n");
+    std::fs::write(dir.join("out.txt"), "40").unwrap();
+    let mut disc = SimDisc::open(&dir).unwrap();
+    let flac = convert::builtin(convert::ffmpeg_encoders()).into_iter().find(|e| e.name == "FLAC");
+    let Some(flac) = flac.filter(|_| probe::find_tool("ffmpeg").is_some()) else {
+        eprintln!("no FFmpeg: skipped");
+        return;
+    };
+    let out = dir.join("ripped");
+    let stop = AtomicBool::new(false);
+    for k in 0..3 {
+        let dst = out.join(format!("{k}.flac"));
+        let r = cdrip::rip_track(&mut disc, &toc, k, 0, &flac, &vec![], None, &dst, &Ok(None), &stop, &mut |_| {});
+        assert_eq!((r.message.as_str(), r.dst.as_str()), (cdrip::NO_DISC, ""), "track {k}");
+        assert_eq!(cdrip::still_there(&mut disc, &toc, &AtomicBool::new(true)), Err(cdrip::STOPPED.to_string()));
+    }
+    assert_eq!(std::fs::read_dir(&out).unwrap().count(), 0, "nothing is left behind");
+}
+
 #[test]
 fn accuraterip_server_gives_checksums_and_offsets() {
     let _l = env_lock();

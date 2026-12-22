@@ -67,6 +67,7 @@ mod genres26;
 mod icons;
 mod jacket;
 mod jobs;
+mod keptfiles; // 2.38.1: a damaged player.json and the like, told once
 mod labels;
 mod layoutwin;
 mod leaderboard;

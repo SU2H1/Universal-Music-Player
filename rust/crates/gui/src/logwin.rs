@@ -275,12 +275,11 @@ impl Player {
 
     /// A click on the playback error in the LCD (2.6, 1z): the log at its entry (at the end
     /// when it was not logged).
-    pub fn show_playback_error(&mut self) {
-        let entry = self.message_entry.clone();
+    pub fn show_playback_error(&mut self, entry: &str) {
         if entry.is_empty() {
             self.show_log();
         } else {
-            self.show_log_at(&entry, "playback");
+            self.show_log_at(entry, "playback");
         }
     }
 
