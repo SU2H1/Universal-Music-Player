@@ -6,7 +6,7 @@ This version makes room for the first add-on made for the player: the Vinyl play
 
 - **The Vinyl player add-on.** With it installed, clicking an album takes its record out: the jacket with the album's own cover appears, the record slides out of it onto a turntable, and the album starts to play when the needle comes down. The record stands still while the music is paused, and the tonearm moves inwards until the album ends.
 - **The track list is one click away.** **Show album** or Esc opens the album's page as before, also before the music starts.
-- **It is an add-on, so it is your choice.** It is not part of this download. It comes from the add-ons' own repository, [Universal-Music-Player-Addons](https://github.com/SU2H1/Universal-Music-Player-Addons), and needs this version or a later one. Install it with **Settings → Add-ons → Install from file…**, and switch it off there whenever you like.
+- **It is an add-on, so it is your choice.** It is not part of this download. It comes from the add-ons' own repository, [Universal-Music-Player-Addons](https://github.com/SU2H1/Universal-Music-Player-Addons), and needs this version or a later one. Install it with **Settings → Add-ons → Browse add-ons…** once it is listed there, and switch it off there whenever you like.
 - **For authors:** an add-on can now show an animated scene of its own when an album is clicked (see `docs/components.md`, "Scenes").
 
 ## Download
