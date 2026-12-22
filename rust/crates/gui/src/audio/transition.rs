@@ -1,4 +1,4 @@
-//! 2.41: a transition to another song, as on a DJ's two decks (the DJ transition add-on asks for
+//! 2.42: a transition to another song, as on a DJ's two decks (the DJ transition add-on asks for
 //! it, `Player::set_transition()`): the song playing hands over at the second chosen of it
 //! (`out_at`), and the other song comes in at the second chosen of it (`in_at`); over `fade`
 //! seconds the one fades out while the other fades in (equal power, so the loudness stays), with
@@ -316,7 +316,7 @@ pub(super) fn cross<'a>(shared: &'a Shared, job: &Job, gen: u64, source: &mut So
 }
 
 impl Engine {
-    /// 2.41: go over from the song playing, at its second `out_at`, to `path`, from its second
+    /// 2.42: go over from the song playing, at its second `out_at`, to `path`, from its second
     /// `in_at`, over `fade` seconds (0: a cut).  Returns the token the other song will have
     /// (None: nothing plays here, or it plays on a network player).  It replaces a transition
     /// set before; playing another song or stopping drops it.

@@ -314,6 +314,20 @@ pub struct PlayerState {
     /// page ("albums", "artists") -> an order of `CARD_ORDERS` with ":desc" for descending
     /// (`clean_card_order()`); "card_order" in player.json, written only once one was chosen
     pub card_order: std::collections::BTreeMap<String, String>,
+    /// 2.42 (the user's ask of 2026-12-22, "allow user to hide/remove albums from artist
+    /// discography since same artist may have the same name"): artist (its name as
+    /// `artist_name_key()` keeps it) -> the keys of the albums hidden from its page
+    /// (`Album::key`, which a renamed file keeps).  "hidden_albums" in player.json, written only
+    /// when there is one, kept for the computer (every profile)
+    pub hidden_albums: HiddenAlbums,
+}
+
+/// 2.42: artist -> the keys of the albums hidden from its page (`PlayerState::hidden_albums`).
+pub type HiddenAlbums = std::collections::BTreeMap<String, Vec<String>>;
+
+/// 2.42: an artist's name as `hidden_albums` keeps it (in any case, as pages are found).
+pub fn artist_name_key(name: &str) -> String {
+    casefold(name.trim())
 }
 
 /// 2.35: the orders of the card pages that can be sorted, (page, its orders), the first of
@@ -406,6 +420,7 @@ impl Default for PlayerState {
             audiobooks: Default::default(),
             video_urls: Default::default(),
             card_order: Default::default(),
+            hidden_albums: Default::default(),
         }
     }
 }
@@ -692,6 +707,53 @@ impl PlayerState {
     /// When it was taken off Home, if it was.
     pub fn home_removed_at(&self, item: &str) -> Option<f64> {
         self.home_removed.iter().find(|(i, _)| i == item).map(|(_, t)| *t)
+    }
+
+    // ------------------------------------- albums hidden from an artist's page (2.42) ---
+    /// Whether the album of this key is hidden from the artist's (album artist's) page.
+    pub fn is_album_hidden(&self, artist: &str, album: &str) -> bool {
+        !self.hidden_albums.is_empty() && self.hidden_albums.get(&artist_name_key(artist)).is_some_and(|v| v.iter().any(|k| k == album))
+    }
+
+    /// Hide an album from an artist's page, or show it there again; true when that changed
+    /// anything.
+    pub fn set_album_hidden(&mut self, artist: &str, album: &str, on: bool) -> bool {
+        let artist = artist_name_key(artist);
+        if artist.is_empty() || album.is_empty() || self.is_album_hidden(&artist, album) == on {
+            return false;
+        }
+        if on {
+            let v = self.hidden_albums.entry(artist).or_default();
+            v.push(album.to_string());
+            v.sort();
+        } else if let Some(v) = self.hidden_albums.get_mut(&artist) {
+            v.retain(|k| k != album);
+            if v.is_empty() {
+                self.hidden_albums.remove(&artist);
+            }
+        }
+        true
+    }
+
+    /// An album is now another one (its name or album artist was changed): it stays hidden
+    /// where it was.  True when it was hidden anywhere.
+    pub fn hidden_album_renamed(&mut self, old: &str, new: &str) -> bool {
+        if old.is_empty() || new.is_empty() || old == new {
+            return false;
+        }
+        let mut changed = false;
+        for v in self.hidden_albums.values_mut().filter(|v| v.iter().any(|k| k == old)) {
+            v.retain(|k| k != old && k != new);
+            v.push(new.to_string());
+            v.sort();
+            changed = true;
+        }
+        changed
+    }
+
+    /// Nothing is hidden from this artist's page any more; true when something was.
+    pub fn show_albums_of(&mut self, artist: &str) -> bool {
+        self.hidden_albums.remove(&artist_name_key(artist)).is_some()
     }
 
     // ------------------------------------------------------------- pins ---
@@ -1243,6 +1305,11 @@ impl PlayerState {
             .put_if("card_order", !self.card_order.is_empty(), || {
                 Value::Object(self.card_order.iter().map(|(k, v)| (k.clone(), Value::Str(v.clone()))).collect())
             })
+            // 2.42: only once an album was hidden
+            .put_if("hidden_albums", !self.hidden_albums.is_empty(), || {
+                let list = |v: &Vec<String>| Value::Array(v.iter().cloned().map(Value::Str).collect());
+                Value::Object(self.hidden_albums.iter().map(|(k, v)| (k.clone(), list(v))).collect())
+            })
             .put("dsp", self.dsp.to_json())
             .put("layout", self.layout.cleaned().to_json())
             .put("last_page", crate::layout::clean_last(Some(&Value::Str(self.last_page.clone()))))
@@ -1525,6 +1592,13 @@ impl PlayerState {
             for (page, v) in orders {
                 if let Some(order) = v.as_str().and_then(|o| clean_card_order(page, o)) {
                     st.card_order.insert(page.clone(), order);
+                }
+            }
+        }
+        if let Some(Value::Object(hidden)) = data.get("hidden_albums") {
+            for (artist, albums) in hidden {
+                for key in albums.as_array().into_iter().flatten().filter_map(Value::as_str) {
+                    st.set_album_hidden(artist, key, true);
                 }
             }
         }
@@ -1880,6 +1954,32 @@ mod tests {
         assert_eq!(st.video_urls.get("/m/b.flac").map(String::as_str), Some("https://youtu.be/abc"));
         assert!(st.forget_song("/m/b.flac"));
         assert!(st.video_urls.is_empty());
+    }
+
+    /// 2.42: albums hidden from an artist's page: per artist in any case, kept in player.json,
+    /// following an album to its new name.
+    #[test]
+    fn albums_hidden_from_an_artists_page_242() {
+        let mut st = PlayerState::default();
+        let (a, b) = ("echo\u{0}nova", "tides\u{0}nova");
+        assert!(!st.to_json().as_object().unwrap().iter().any(|(k, _)| k == "hidden_albums"), "written only once used");
+        assert!(st.set_album_hidden("Nova", b, true) && st.set_album_hidden("NOVA ", a, true));
+        assert!(!st.set_album_hidden("nova", a, true) && !st.set_album_hidden("", a, true) && !st.set_album_hidden("Nova", "", true));
+        assert!(st.is_album_hidden("nova", a) && st.is_album_hidden("Nova", b) && !st.is_album_hidden("Mira", a));
+        let back = PlayerState::from_json(&crate::json::parse(&crate::json::dumps(&st.to_json(), crate::json::Style::PRETTY)).unwrap());
+        assert_eq!(back.hidden_albums, st.hidden_albums);
+        assert_eq!(back.hidden_albums.get("nova").unwrap(), &[a.to_string(), b.to_string()]);
+        // the album was renamed; one never hidden changes nothing
+        assert!(st.hidden_album_renamed(a, "echoes\u{0}nova") && !st.hidden_album_renamed("x", "y"));
+        assert!(st.is_album_hidden("Nova", "echoes\u{0}nova") && !st.is_album_hidden("Nova", a));
+        // shown again: no empty entry is left
+        assert!(st.set_album_hidden("Nova", b, false) && !st.set_album_hidden("Nova", b, false));
+        assert!(st.show_albums_of("NOVA") && !st.show_albums_of("Nova"));
+        assert!(st.hidden_albums.is_empty());
+        let bad = crate::json::parse(r#"{"hidden_albums": {"nova": "x", "": ["y"], "mira": [1, "z", "z"]}}"#).unwrap();
+        let st = PlayerState::from_json(&bad);
+        assert_eq!(st.hidden_albums.len(), 1);
+        assert_eq!(st.hidden_albums.get("mira").unwrap(), &["z".to_string()]);
     }
 
     /// 2.35: the Albums and Artists pages' card orders are kept in player.json, only orders

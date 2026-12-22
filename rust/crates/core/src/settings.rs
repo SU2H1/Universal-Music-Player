@@ -356,7 +356,7 @@ settings! {
     gapless: bool = true, "Playback", "Gapless playback",
         s("Start the next song without a pause, so albums that flow from track to track play as one."), Bool, None,
         None, NUMS;
-    // 2.41 (the user's ask of 2026-12-22): `Player::crossfade()`
+    // 2.42 (the user's ask of 2026-12-22): `Player::blend()`
     crossfade_s: f64 = 0.0, "Playback", "Crossfade (seconds)",
         s("Blend the end of each song into the start of the next one over this many seconds; 0 turns it off. Songs \
            that follow each other on their album are not blended, so albums that flow from track to track stay as \

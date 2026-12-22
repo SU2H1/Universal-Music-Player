@@ -23,15 +23,16 @@ mod androidpaths;
 mod androidstorage;
 mod androidupdate; // APK 1.1: updates inside the phone app (Android's package installer)
 mod addonbrowser;
-mod addonpanel; // 2.41: an add-on's window
+mod addonpanel; // 2.42: an add-on's window
 mod addonscene; // 2026-12-22: what an add-on shows when an album is clicked
-mod addonstage; // an add-on's stage over the window (karaoke)
+mod addonstage; // 2.44: an add-on's stage over the window (karaoke)
 #[cfg(test)]
 mod addonstages;
 mod addonwin;
 #[cfg(test)]
 mod addons27;
 #[cfg(test)]
+mod decks242; // 2.42: an add-on's window, transitions and crossfade
 mod addonscenes;
 mod app;
 mod applogo; // 2.41: a picture of the user's own as the app's logo
@@ -111,6 +112,7 @@ mod pagesearch;
 mod pins;
 mod popmenu; // APK 1.2: menus in the phone's style on a phone
 mod cardorder235; // 2.35: the Sort button of the Albums and Artists pages
+mod hidealbums; // 2.42: albums hidden from an artist's page
 mod plcover;
 #[cfg(test)]
 mod pins210;
@@ -246,7 +248,7 @@ mod rip226;
 mod burn227;
 mod rgscanwin;
 mod tagtools;
-mod transitions; // 2.41: going over to another song at a chosen second, crossfade
+mod transitions; // 2.42: going over to another song at a chosen second, crossfade
 mod taskbar;
 mod shuffletaste; // 2.39: what shuffle knows about the listener
 #[cfg(test)]

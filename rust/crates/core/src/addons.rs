@@ -74,7 +74,7 @@ pub const CALLS: [&str; 17] = [
     "next",
     "previous",
     "notify",
-    // 2.41: going over to another song at a chosen second (`Player::addon_transition()`)
+    // 2.42: going over to another song at a chosen second (`Player::addon_transition()`)
     "transition",
     "cancel_transition",
     // for a stage and the sound that goes with it (`addonstage.rs`)
@@ -110,7 +110,7 @@ pub const NO_NAME: &str = "it has no name.";
 pub const BAD_COMMANDS: &str = "its commands must be a list of at most 16, each with its own id and a title.";
 pub const BAD_SETTINGS: &str = "its settings must be a list of at most 32, each with its own key, a label and a kind (text, number, toggle or choice).";
 
-/// 2.41: why a transition an add-on asks for cannot be set (`transition_json()`).
+/// 2.42: why a transition an add-on asks for cannot be set (`transition_json()`).
 pub const NOTHING_PLAYING: &str = "No song is playing, so there is nothing to go over from.";
 pub const ANOTHER_SONG: &str = "Another song is playing now, so the transition was not set.";
 pub const NOT_IN_LIBRARY: &str = "The next song is not in the library.";
@@ -374,11 +374,11 @@ pub struct Manifest {
     pub settings: Vec<SettingDef>,
     /// it processes audio (`UmpAddon::process`)
     pub dsp: bool,
-    /// 2.41: it has a window of its own (`addonwindow`), which Settings → Add-ons opens
-    pub window: bool,
     /// it shows a scene when an album is clicked (`addonscene.rs`)
     pub scene: bool,
-    /// it has a stage over the whole window (`addonstage.rs`)
+    /// 2.42: it has a window of its own (`addonwindow`), which Settings → Add-ons opens
+    pub window: bool,
+    /// 2.44: it has a stage over the whole window (`addonstage.rs`)
     pub stage: bool,
 }
 
@@ -493,8 +493,8 @@ impl Manifest {
             commands,
             settings,
             dsp: v.get("dsp").and_then(Value::as_bool).unwrap_or(false),
-            window: v.get("window").and_then(Value::as_bool).unwrap_or(false),
             scene: v.get("scene").and_then(Value::as_bool).unwrap_or(false),
+            window: v.get("window").and_then(Value::as_bool).unwrap_or(false),
             stage: v.get("stage").and_then(Value::as_bool).unwrap_or(false),
         })
     }
@@ -515,8 +515,8 @@ impl Manifest {
             )
             .put("settings", Value::Array(self.settings.iter().map(SettingDef::to_json).collect()))
             .put("dsp", self.dsp)
-            .put_if("window", self.window, || true.into())
             .put_if("scene", self.scene, || true.into())
+            .put_if("window", self.window, || true.into())
             .put_if("stage", self.stage, || true.into())
             .build()
     }
@@ -960,7 +960,7 @@ pub fn song_json(t: &crate::musiclib::Track) -> Value {
         .build()
 }
 
-/// 2.41: the message about a transition the add-on asked for: `state` set, started (the other
+/// 2.42: the message about a transition the add-on asked for: `state` set, started (the other
 /// song is heard now), cancelled, refused or failed, the last two with the reason (`error`, in
 /// the player's language).
 pub fn transition_json(state: &str, song: Value, error: &str) -> Value {
@@ -992,7 +992,7 @@ pub enum Want {
     Nothing,
     /// all it holds: the user did something in the add-on
     Everything,
-    /// 2.41: only a window that is open, brought up to date
+    /// 2.42: only a window that is open, brought up to date
     Update,
 }
 
@@ -1665,7 +1665,7 @@ impl Addons {
         }
     }
 
-    /// 2.41: tells the add-on how the transition it asked for goes (`transition_json()`).
+    /// 2.42: tells the add-on how the transition it asked for goes (`transition_json()`).
     pub fn tell_transition(&self, id: &str, state: &str, song: Value, error: &str) -> bool {
         self.send(id, &transition_json(state, song, error), self.follows(id))
     }
@@ -1809,8 +1809,19 @@ pub mod test_addons {
     use std::process::Command;
 
     /// The kinds the C file builds (its define KIND).
-    pub const KINDS: [(&str, u32); 9] =
-        [("good", 0), ("crash", 1), ("hang", 2), ("noentry", 3), ("badapi", 4), ("badinfo", 5), ("refuse", 6), ("gain", 7), ("scene", 8)];
+    pub const KINDS: [(&str, u32); 11] = [
+        ("good", 0),
+        ("crash", 1),
+        ("hang", 2),
+        ("noentry", 3),
+        ("badapi", 4),
+        ("badinfo", 5),
+        ("refuse", 6),
+        ("gain", 7),
+        ("scene", 8),
+        ("decks", 9),
+        ("stage", 10),
+    ];
     pub const NO_COMPILER: &str = "no C compiler (cc, gcc, clang or cl) on the PATH to build the test add-ons";
 
     pub fn suffix() -> &'static str {

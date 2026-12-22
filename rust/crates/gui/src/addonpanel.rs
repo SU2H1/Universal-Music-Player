@@ -1,4 +1,4 @@
-//! 2.41: an add-on's window (`realhires::addonwindow`), which the player draws from what the
+//! 2.42: an add-on's window (`realhires::addonwindow`), which the player draws from what the
 //! add-on's answers say: texts, a song with its cover and a button that opens the player's list
 //! of songs, a song's waveform with a marker to move (and its second to type), numbers and
 //! buttons.  What the user does goes to the add-on as an `input` message, whose answer brings the
@@ -8,7 +8,7 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 
-use egui::{pos2, vec2, Align2, Color32, CornerRadius, Rect, RichText, Sense, Stroke, Ui};
+use egui::{pos2, vec2, Align2, CornerRadius, Rect, RichText, Sense, Stroke, Ui};
 use realhires::addonwindow::{self as w, Control, Style, Window, Wish};
 use realhires::addons as a;
 use realhires::addons::Want;
@@ -161,8 +161,10 @@ pub fn addon_window(p: &mut Player, ctx: &egui::Context, pal: &Palette) {
                 }
                 return;
             }
-            egui::ScrollArea::vertical().id_salt("addon-window").max_height((screen.height() - 110.0).max(120.0)).show(ui, |ui| {
-                ui.set_width(width);
+            // (as high as it needs, up to the screen: egui gives a window 400 points at first)
+            let most = (screen.height() - 110.0).max(120.0);
+            egui::ScrollArea::vertical().id_salt("addon-window").max_height(most).min_scrolled_height(most).show(ui, |ui| {
+                ui.set_width(width - 12.0); // (the scroll bar's room)
                 let Panel { window, bench, .. } = &mut panel;
                 for c in window.controls.iter_mut() {
                     control_ui(p, ui, pal, c, bench, &mut told);
@@ -242,6 +244,7 @@ pub(crate) fn control_ui(p: &mut Player, ui: &mut Ui, pal: &Palette, c: &mut Con
         }
         Control::Waveform { key, song, label, value, length, out } => {
             let duration = p.lib.track(song).map(|t| t.duration).unwrap_or(0.0);
+            ui.add_space(2.0);
             let (r, resp) = ui.allocate_exact_size(vec2(ui.available_width(), WAVE_H), Sense::click_and_drag());
             rects.insert(key.clone(), r);
             if duration > 0.0 {
@@ -381,7 +384,8 @@ fn paint_wave(ui: &Ui, pal: &Palette, r: Rect, heights: Option<&[f32]>, count: u
     p.add(egui::Shape::convex_polygon(vec![pos2(from - 5.0, r.top()), pos2(from + 5.0, r.top()), pos2(from, r.top() + 7.0)], pal.text, Stroke::NONE));
     if let Some(at) = playing {
         let x = x_of(at);
-        p.line_segment([pos2(x, r.top()), pos2(x, r.bottom())], Stroke::new(1.0, Color32::from_rgb(230, 60, 60)));
+        p.line_segment([pos2(x, r.top()), pos2(x, r.bottom())], Stroke::new(1.0, pal.text));
+        p.circle_filled(pos2(x, r.bottom() - 3.0), 3.0, pal.text);
     }
 }
 

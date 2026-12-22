@@ -1,4 +1,4 @@
-//! 2.41: going over from one song to another while both are heard (the engine's side is
+//! 2.42: going over from one song to another while both are heard (the engine's side is
 //! `audio/transition.rs`).
 //!
 //! * A transition at a chosen second (`Player::set_transition()`), which an add-on asks for with

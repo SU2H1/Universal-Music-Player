@@ -216,6 +216,8 @@ your files; install only add-ons you trust. An add-on can
   the chosen songs and can answer with a notice, an error or text for the clipboard;
 * **follow what is played** (a message each time a song starts, pauses or stops) and ask what is playing now;
 * **control playback** (play/pause, play, pause, next, previous) and show a notice;
+* have **a window of its own** that the player draws (2.42): texts, songs, waveforms with a marker, numbers and buttons;
+* **go over from the song playing to another** at a chosen second while both are heard (2.42);
 * have **settings that the player draws** in Settings → Add-ons from the add-on's description (text, number, on/off
   switch or a choice), saved by the player and given to the add-on;
 * **show a scene when the user clicks an album** (the player draws and animates it): see "Scenes" below;
@@ -324,7 +326,8 @@ of the player's own tests.
     {"key": "loud", "label": "Log every song", "kind": "toggle"},
     {"key": "style", "label": "Style", "kind": "choice", "choices": ["Short", "Long"]}
   ],
-  "dsp": false
+  "dsp": false,
+  "window": false
 }
 ```
 
@@ -335,7 +338,8 @@ are required; `version`, `author`, `description` and `homepage` are shown in Set
 `choices`, `number` may have `min` and `max`, any may have `default` and `help`) are drawn by the player; a value that
 does not suit its setting falls back to the default. `dsp` (default `false`) set to `true` says that the add-on
 processes the sound, so the player calls its `process` (see below). `scene` (default `false`) set to `true` says that it
-answers the `album` message with a scene (see "Scenes"). A description that breaks these rules is refused
+answers the `album` message with a scene (see "Scenes"). `window` (2.42, default `false`) set to `true` says that it has a
+window of its own, which Settings → Add-ons opens with **Open…** (see below). A description that breaks these rules is refused
 at install with the reason.
 
 ### The player's messages (`handle`)
@@ -347,12 +351,15 @@ at install with the reason.
 | `playback` | when a song starts, pauses or stops, or another song starts | `state` (`playing`, `paused`, `stopped`), `song` (a song, or null), `position` (seconds) |
 | `command` | when the user chooses one of its commands | `id` (the command's id), `songs` (the chosen songs) |
 | `album` | when the user clicks an album's cover (only to the first running add-on with `"scene": true`, on the desktop) | `title`, `artist`, `songs` (the album's songs, in order) |
+| `window` (2.42) | when the user presses Open… in Settings → Add-ons, or closes the window | `event` (`open` or `closed`) |
+| `input` (2.42) | when the user does something in its window | `key` (the control's), `value` (below) |
+| `transition` (2.42) | when a transition it asked for is set, begins to be heard, is dropped or cannot be made | `state` (`set`, `started`, `cancelled`, `refused`, `failed`), `song` (the one gone over to), `error` (why, in the player's language, for the last two) |
 
 A song is `{"path", "title", "artist", "album", "album_artist", "genre", "composer", "year", "track", "disc",
-"duration"}` (a file that is not in the library has only `path` and `title`). Only the answers to `album` (see
-"Scenes") and `command` are read, the latter an
-object with `notice` or `error` (a sentence shown in a message box with the add-on's name) and/or `clipboard` (text
-put on the clipboard). Other answers can be NULL.
+"duration"}` (a file that is not in the library has only `path` and `title`). The answer to `album` is a scene (see
+"Scenes"). The answers to `command`, `window` and `input` are read too: an object with `notice` or `error` (a sentence shown in a message box with the add-on's name) and/or `clipboard` (text
+put on the clipboard) and/or `window` (below). Of an add-on with a window the answers to `playback`, `settings` and
+`transition` are read too, but only for `window`, and only while it is open. Other answers can be NULL.
 
 ### The add-on's requests (`UmpHost::call`)
 
@@ -364,7 +371,45 @@ A request is `{"call": "<name>", ...}`; the answer is JSON (an object with `erro
 | `now_playing` | `{"state", "song", "position"}`, as the `playback` message |
 | `settings` | the add-on's settings |
 | `play_pause`, `play`, `pause`, `next`, `previous` | `{"ok": true}`; the player carries it out at its next frame |
+| `transition` (2.42, with `path`, `at`, `from`, `fade` and `leaving`) | `{"ok": true}`; a `transition` message says whether it was set (below) |
+| `cancel_transition` (2.42) | `{"ok": true}`; the transition set is dropped |
 | `notify` (with `text`) | `{"ok": true}`; the text is shown in a message box with the add-on's name |
+
+### A window of its own (2.42)
+
+An answer may hold `"window"`: what the add-on's window shows now. The player opens the window (one add-on's at a
+time), draws it in the user's theme and keeps the rest of the app usable. `"window": false` closes it. The add-on keeps
+no window itself: it answers every `input` message with the whole window as it is then.
+
+```json
+{"window": {"title": "Decks", "controls": [
+  {"kind": "text", "text": "Next song", "style": "heading"},
+  {"kind": "song", "key": "next", "song": null, "empty": "No song chosen yet", "choose": "Choose a song…"},
+  {"kind": "waveform", "key": "leave", "song": "/music/a.flac", "label": "Leave it at", "value": 61.5, "length": 8, "fade": "out"},
+  {"kind": "number", "key": "fade", "label": "Blend over", "value": 8, "min": 0, "max": 30, "unit": "seconds"},
+  {"kind": "buttons", "buttons": [{"key": "set", "title": "Set transition"}, {"key": "cancel", "title": "Cancel", "on": false}]}
+]}}
+```
+
+| `kind` | What it is | The `value` of its `input` message |
+| --- | --- | --- |
+| `text` | `text`, with an optional `style`: `heading`, `weak` or `error` | none is sent |
+| `song` | the `song` (its path, or null) with its cover, title and artist; `empty` is shown without one. With `choose`, a button of that name opens the player's list of songs with a search box. | the song chosen |
+| `waveform` | the waveform of `song` with a marker at the second `value`, which the user clicks, drags or types; `length` seconds from the marker on are drawn as a fade that falls (`"fade": "out"`) or rises (`"in"`). While the song plays, a line shows where it is. | the second |
+| `number` | a slider from `min` to `max` | the number |
+| `buttons` | a row of at most 8 `buttons`, each with `key` and `title`; `"on": false` greys one out | `true`, with the button's key |
+
+A window holds at most 40 controls. A control of a kind the player does not know is left out, so an add-on can use kinds
+of newer players. A value the user drags is sent once they let go.
+
+### Going over to another song (2.42)
+
+`{"call": "transition", "path": "/music/b.flac", "at": 61.5, "from": 30, "fade": 8, "leaving": "/music/a.flac"}` makes the
+player go over from the song playing, at its second `at`, to `path` from its second `from`, while the one fades out and
+the other in over `fade` seconds (0: at once). `leaving` (may be left out) is the song meant to be left: the transition is refused when
+another one plays by then. A second request replaces the first, so a marker can still be moved. In the middle of the
+fade the other song becomes the current one, and the queue goes on after it. It is refused with the reason when nothing plays, the second
+has passed, the song is not in the library, or the music plays on a network player.
 
 ### Processing the sound (`process`)
 
