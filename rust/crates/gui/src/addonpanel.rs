@@ -294,7 +294,9 @@ pub(crate) fn control_ui(p: &mut Player, ui: &mut Ui, pal: &Palette, c: &mut Con
         Control::Number { key, label, value, min, max, unit } => {
             ui.horizontal(|ui| {
                 ui.label(RichText::new(label.as_str()).color(pal.text));
-                let r = ui.add(egui::Slider::new(value, *min..=*max).step_by(0.5).max_decimals(1));
+                // halves of a second or a decibel matter, half a percent does not
+                let step = if unit.as_str() == "%" { 1.0 } else { 0.5 };
+                let r = ui.add(egui::Slider::new(value, *min..=*max).step_by(step).max_decimals(if step < 1.0 { 1 } else { 0 }));
                 rects.insert(key.clone(), r.rect);
                 if r.changed() {
                     *changed = Some(key.clone());

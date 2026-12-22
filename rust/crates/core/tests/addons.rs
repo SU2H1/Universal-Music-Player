@@ -348,7 +348,7 @@ fn the_player_answers_the_add_ons_requests() {
     assert_eq!(reqs.iter().map(|r| (r.call.as_str(), r.text.as_str())).collect::<Vec<_>>(), [("notify", "Hello"), ("play_pause", "")]);
     assert!(b.take_requests().is_empty());
     for c in a::CALLS {
-        assert!(b.answer("x", &format!(r#"{{"call": "{c}", "text": "t"}}"#)).get("error").is_none(), "{c}");
+        assert!(b.answer("x", &format!(r#"{{"call": "{c}", "text": "t", "settings": {{}}}}"#)).get("error").is_none(), "{c}");
     }
 }
 
