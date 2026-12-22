@@ -109,6 +109,7 @@ mod pagesearch;
 mod pins;
 mod popmenu; // APK 1.2: menus in the phone's style on a phone
 mod cardorder235; // 2.35: the Sort button of the Albums and Artists pages
+mod hidealbums; // 2.42: albums hidden from an artist's page
 mod plcover;
 #[cfg(test)]
 mod pins210;

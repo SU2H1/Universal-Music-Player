@@ -266,7 +266,7 @@ impl Player {
                 }
             }
         }
-        self.lib = LibView::new(tracks).keeping(&mut self.lib);
+        self.lib = LibView::new(tracks).keeping(&mut self.lib).hiding(&self.state.hidden_albums);
         self.covers.library_changed(&self.lib.albums);
         self.covers.prefetch(&self.lib.albums);
         if let Some(q) = self.queue.as_mut() {
@@ -376,7 +376,7 @@ impl Player {
         drop(mirror_lib);
         let _ = std::fs::remove_file(&c.mirror);
         let tracks = Library::open(None).map(|l| l.tracks()).unwrap_or_default();
-        self.lib = LibView::new(tracks).keeping(&mut self.lib);
+        self.lib = LibView::new(tracks).keeping(&mut self.lib).hiding(&self.state.hidden_albums);
         self.covers.library_changed(&self.lib.albums);
         self.covers.prefetch(&self.lib.albums);
         self.history_gen += 1;

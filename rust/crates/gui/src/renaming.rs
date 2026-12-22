@@ -240,6 +240,8 @@ impl Player {
             .tracks
             .iter()
             .filter_map(|t| {
+                // 2.42: an album hidden from the artist's page is by another artist of that name
+                let from = self.not_hidden_from(t, &from);
                 let c = musiclib::artist_changes(t, &from, &new, &self.lib.known);
                 (!c.is_empty()).then(|| (t.path.clone(), c))
             })
@@ -380,6 +382,13 @@ impl Player {
                 self.page = Page::Group(k, follow.clone());
             }
             _ => {}
+        }
+        if matches!(kind, "artists" | "album_artists") {
+            // 2.42: what was hidden from the old name's page is all that is left on it
+            let hidden = from.iter().filter(|n| self.state.show_albums_of(n)).count();
+            if hidden > 0 {
+                self.save_state();
+            }
         }
         self.done_selecting();
         let cfg = self.scanner.cfg.clone();
