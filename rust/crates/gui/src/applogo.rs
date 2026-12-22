@@ -308,11 +308,12 @@ fn home_shortcut(ask: bool) -> Outcome {
         Some(Err(e)) => Err(e.to_string()),
         None => Err("the logo could not be read".into()),
     };
-    let message = match answer.as_deref() {
-        Ok("asked" | "none") => None, // Android's own question is on the screen, or there is nothing to do
-        Ok("updated") => Some(HOME_UPDATED),
-        Ok("unsupported") => Some(HOME_UNSUPPORTED),
-        Ok(e) | Err(e) => {
+    let answer = answer.unwrap_or_else(|e| e);
+    let message = match answer.as_str() {
+        "asked" | "none" => None, // Android's own question is on the screen, or there is nothing to do
+        "updated" => Some(HOME_UPDATED),
+        "unsupported" => Some(HOME_UNSUPPORTED),
+        e => {
             realhires::applog::warning("android", &format!("The home screen shortcut could not be made: {e}"));
             Some(HOME_FAILED)
         }
