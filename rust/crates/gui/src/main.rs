@@ -230,6 +230,8 @@ mod tagtools;
 mod transitions; // 2.41: going over to another song at a chosen second, crossfade
 mod taskbar;
 mod shuffletaste; // 2.39: what shuffle knows about the listener
+#[cfg(test)]
+mod learn240;
 mod updatewin;
 #[cfg(test)]
 mod updates28;

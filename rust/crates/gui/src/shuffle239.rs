@@ -14,7 +14,7 @@ use std::time::{Duration, Instant};
 
 use crate::player::Player;
 
-fn isolate(tmp: &Path) {
+pub(crate) fn isolate(tmp: &Path) {
     let _ = std::fs::remove_dir_all(tmp);
     std::env::set_var("REALHIRES_RESULTS", tmp.join("results.sqlite"));
     std::env::set_var("REALHIRES_SETTINGS", tmp.join("settings.json"));
@@ -29,14 +29,14 @@ fn isolate(tmp: &Path) {
     realhires::genremap::reload();
 }
 
-const SONGS: usize = 40;
+pub(crate) const SONGS: usize = 40;
 
-fn is_jazz(n: usize) -> bool {
+pub(crate) fn is_jazz(n: usize) -> bool {
     n % 2 == 0
 }
 
 /// 40 songs of 40 artists, every other one Jazz, the rest Techno.
-fn make_songs(dir: &Path) -> Vec<String> {
+pub(crate) fn make_songs(dir: &Path) -> Vec<String> {
     std::fs::create_dir_all(dir).unwrap();
     let first = dir.join("first.flac");
     let made = Command::new(realhires::probe::tool("ffmpeg"))
@@ -64,13 +64,13 @@ fn make_songs(dir: &Path) -> Vec<String> {
     out
 }
 
-fn frame(ctx: &egui::Context, p: &mut Player) {
+pub(crate) fn frame(ctx: &egui::Context, p: &mut Player) {
     let screen = egui::Rect::from_min_size(egui::pos2(0.0, 0.0), egui::vec2(1024.0, 768.0));
     let raw = egui::RawInput { screen_rect: Some(screen), ..Default::default() };
     ctx.run_ui(raw, |ui| p.ui(ui)).drop_without_applying_deltas();
 }
 
-fn start(ctx: &egui::Context, cfg: &Settings) -> Player {
+pub(crate) fn start(ctx: &egui::Context, cfg: &Settings) -> Player {
     let mut p = Player::new(ctx, cfg.clone(), vec![]);
     let t0 = Instant::now();
     while p.lib.tracks.len() != SONGS || p.library_updating() {

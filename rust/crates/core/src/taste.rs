@@ -28,6 +28,7 @@ use std::cmp::Reverse;
 use std::collections::{BTreeSet, BinaryHeap, HashMap, HashSet, VecDeque};
 use std::sync::Arc;
 
+use crate::learn::Strengths;
 use crate::moods::Mood;
 use crate::musiclib::{artist_pieces, genre_key, split_genres, Track};
 use crate::playqueue::{era_of, SplitMix64};
@@ -56,6 +57,8 @@ const W_MOOD: f64 = 0.15;
 const W_TEMPO: f64 = 0.1;
 const W_ERA: f64 = 0.1;
 const W_ALBUM: f64 = 0.05;
+/// how many parts `Session::parts()` has
+pub const SESSION_PARTS: usize = 6;
 
 /// two songs of an artist have up to this many others between them
 pub const SPREAD: usize = 6;
@@ -98,14 +101,14 @@ pub fn sitting(plays: &[Play], now: f64) -> &[Play] {
 
 /// What a song is made of, every name as a number.
 #[derive(Clone, Debug, Default)]
-struct Trait {
+pub(crate) struct Trait {
     /// its first artist, then the featured ones
-    artists: Vec<u32>,
-    album: Option<u32>,
-    genres: Arc<Vec<u32>>,
-    moods: Vec<u32>,
-    tempo: Option<u32>,
-    era: Option<u32>,
+    pub(crate) artists: Vec<u32>,
+    pub(crate) album: Option<u32>,
+    pub(crate) genres: Arc<Vec<u32>>,
+    pub(crate) moods: Vec<u32>,
+    pub(crate) tempo: Option<u32>,
+    pub(crate) era: Option<u32>,
 }
 
 /// What the songs of a library are made of, worked out once per library and moods.
@@ -190,8 +193,13 @@ impl Traits {
         *self.names.entry((kind, name)).or_insert(n)
     }
 
-    fn of(&self, path: &str) -> Option<&Trait> {
+    pub(crate) fn of(&self, path: &str) -> Option<&Trait> {
         self.index.get(path).map(|i| &self.songs[*i])
+    }
+
+    /// The genres near a genre on the map, itself among them, each with how near (0..1).
+    pub(crate) fn near(&self, genre: u32) -> &[(u32, f64)] {
+        self.near.get(&genre).map_or(&[], Vec::as_slice)
     }
 }
 
@@ -302,20 +310,23 @@ impl Session {
         }
     }
 
-    /// How well a song fits, -1..1 (0: nothing to go by).
-    fn fit(&self, t: &Trait) -> f64 {
+    /// How well a song fits by its artist, genres, moods, tempo, decade and album; together
+    /// -1..1 (0: nothing to go by).
+    pub(crate) fn parts(&self, t: &Trait) -> [f64; SESSION_PARTS] {
         if self.seen.is_empty() {
-            return 0.0;
+            return [0.0; SESSION_PARTS];
         }
         let of = |id: &u32| self.seen.get(id).map_or(0.0, Heard::get);
         let one = |id: &Option<u32>| id.as_ref().map_or(0.0, of);
         let mean = |ids: &[u32]| ids.iter().map(of).sum::<f64>() / ids.len().max(1) as f64;
-        W_ARTIST * t.artists.first().map_or(0.0, of)
-            + W_GENRE * mean(&t.genres)
-            + W_MOOD * mean(&t.moods)
-            + W_TEMPO * one(&t.tempo)
-            + W_ERA * one(&t.era)
-            + W_ALBUM * one(&t.album)
+        [
+            W_ARTIST * t.artists.first().map_or(0.0, of),
+            W_GENRE * mean(&t.genres),
+            W_MOOD * mean(&t.moods),
+            W_TEMPO * one(&t.tempo),
+            W_ERA * one(&t.era),
+            W_ALBUM * one(&t.album),
+        ]
     }
 }
 
@@ -328,13 +339,15 @@ pub struct Weigher {
     /// when each song was played last (Unix time)
     pub last_played: Arc<HashMap<String, f64>>,
     pub session: Session,
+    /// 2.40: how much each part of the sitting matters to this listener (`learn::learn()`)
+    pub strengths: Arc<Strengths>,
     pub now: f64,
 }
 
 impl Weigher {
     pub fn weight(&self, path: &str) -> f64 {
         let taste = (self.taste.get(path).copied().unwrap_or(0.0) / TASTE_FULL).clamp(-1.0, 1.0);
-        let fit = self.traits.of(path).map_or(0.0, |t| self.session.fit(t));
+        let fit = self.traits.of(path).map_or(0.0, |t| self.session.parts(t).iter().zip(&self.strengths.session).map(|(x, s)| x * s).sum());
         let fresh = self.last_played.get(path).map_or(0.0, |at| 0.5f64.powf((self.now - at).max(0.0) / 86400.0 / FRESH_DAYS));
         (TASTE * taste + SESSION * fit - FRESH * fresh).exp2()
     }

@@ -3655,3 +3655,23 @@ they play in one sitting) in place of the second. Nothing is sent anywhere.
 - **The Daily Mix** is made from what was known at midnight, so playing it does not change it; a song disliked meanwhile
   still leaves at once. The monthly playlist and the Moods pages use the same ranks.
 - The strengths were set with a simulated listener (the figures are in the changelog's 2.39.0 entry).
+
+## 2.40 (built on 2026-12-22)
+
+The user asked (2026-12-22): "could you try reverse engineering YT algorithm?" The model itself runs on Google's servers
+and cannot be read, and YouTube's terms forbid probing it with programs, so what its engineers have published was
+compared with 2.39. Two parts that work with one listener's data were missing, and the user chose "Build both": learning
+how much each signal matters, and lowering suggestions that were shown and ignored. Their YouTube Music history was
+offered as a test and not chosen, so none of it is used.
+
+### Settled while building
+
+- **What matters to the listener** is learned once a day from the plays before midnight, so the mixes stay the same all
+  day. With fewer than 100 plays, or fewer than 20 skipped or 20 heard ones, everything counts as in 2.39.
+- The learning moves strength between artist, album, genre, mood, tempo and decade, never between the whole history and
+  this sitting, and never touches how long a song just played waits: the first made long histories worse in the
+  simulation, the second would play the same favourites more and more.
+- **Seen and not played**: a song counts as seen on a day when it stays on the screen for two seconds on the page of New
+  For You, Rediscover or the Daily Mix. The first day costs nothing; each one after it costs half of the mix's weekly draw,
+  for six days at most. It changes only the order, so a mix never gets shorter. Today's days count from tomorrow.
+- Shuffle does not use what was seen: there a skip already says it.
