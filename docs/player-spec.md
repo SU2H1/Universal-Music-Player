@@ -3655,3 +3655,19 @@ they play in one sitting) in place of the second. Nothing is sent anywhere.
 - **The Daily Mix** is made from what was known at midnight, so playing it does not change it; a song disliked meanwhile
   still leaves at once. The monthly playlist and the Moods pages use the same ranks.
 - The strengths were set with a simulated listener (the figures are in the changelog's 2.39.0 entry).
+
+## 2.41 (built on 2026-12-22)
+
+The user asked (2026-12-22): "Allow user to change the app logo to anything they want", and chose, for the phone, "Also a
+home screen shortcut on Android" (Android changes an app's icon only to others built into it).
+
+### Settled while building
+
+- One logo for the whole app, not one per profile: the shortcuts, the Dock and the taskbar are not a profile's.
+- A picture is fitted whole into the square, never cropped, since a logo cut at its sides is not the logo chosen.
+- The logo shows wherever the system lets an app change its icon (README, "Your own app logo"). What an update makes
+  anew (the `.app`, the menu entry, the installer's shortcuts) gets it back at the next start; the installer keeps it.
+- The installer's shortcuts belong to every user, so changing them asks for an administrator's permission. That is never
+  asked for unless the user presses **Change Them Too…**.
+- On a phone, a picture without gaps fills the icon's shape and one with transparent parts stands on white. The app can
+  give a shortcut another picture later but cannot remove it: the user does that on the home screen.

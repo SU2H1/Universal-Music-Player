@@ -1018,6 +1018,8 @@ pub struct Player {
     pub group_cards: Vec<(String, Rect, bool)>,
     /// Previous, Play/Pause and Next on the Windows taskbar (2.5; main.rs attaches it)
     pub taskbar: crate::taskbar::Taskbar,
+    /// 2.41: the app's logo (Settings → Appearance; main.rs attaches it)
+    pub logo: crate::applogo::Logo,
     /// 2.6 (1w): the pointer hidden on Now Playing when the mouse rests (pointer.rs)
     pub pointer: crate::pointer::PointerIdle,
     /// 2.6 (1ac): the search box of every page that lists things (pagesearch.rs)
@@ -1410,6 +1412,7 @@ impl Player {
             genre_drag: Default::default(),
             group_cards: vec![],
             taskbar: Default::default(),
+            logo: Default::default(),
             pointer: Default::default(),
             page_search: Default::default(),
             search_memo: Default::default(),
