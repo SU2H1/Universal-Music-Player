@@ -658,6 +658,28 @@ impl PlayQueue {
         self.queued.splice(0..0, paths.iter().cloned());
     }
 
+    /// 2.41: the song playing went over to `path` (a transition): it becomes the current song.  When
+    /// it is not the one that follows anyway, it comes in between as a queued one does, and the
+    /// queue goes on after it.
+    pub fn cross_to(&mut self, path: &str) {
+        if self.current().is_none() {
+            return;
+        }
+        let top = self.top.max(self.pos);
+        if self.pos == top && self.queued.first().is_some_and(|q| q == path) {
+            self.queued.remove(0);
+            self.insert_order(self.pos + 1, path.to_string(), true);
+        } else if (self.pos < top || self.queued.is_empty()) && self.order.get(self.pos + 1).is_some_and(|p| p == path) {
+            self.pos += 1;
+            self.top = top.max(self.pos);
+            return;
+        } else {
+            self.insert_order(self.pos + 1, path.to_string(), true);
+        }
+        self.pos += 1;
+        self.top = top + 1;
+    }
+
     /// Add to Queue: these songs come after the songs queued earlier, then the list goes on.
     pub fn add_to_queue(&mut self, paths: &[String]) {
         self.queued.extend(paths.iter().cloned());

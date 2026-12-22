@@ -913,7 +913,7 @@ pub struct Player {
     pub lcd_note: Option<(String, Instant, String)>,
     /// where the LCD drew the message (tests)
     pub lcd_message: Option<Rect>,
-    fail_streak: usize,
+    pub(crate) fail_streak: usize,
     /// the lyrics of the song playing: (path, lyrics_gen, lyrics, (label, source))
     lyrics: Option<(String, u64, Option<ShownLyrics>, (String, String))>,
     pub covers: Covers,
@@ -1184,6 +1184,8 @@ pub struct Player {
     pub dsp: crate::dspwin::Dsp,
     /// 2.7 (item 6): the add-ons (`addonwin.rs`)
     pub addons: crate::addonwin::AddonsUi,
+    /// 2.41: the transition to another song that is set (`transitions.rs`)
+    pub transition: Option<crate::transitions::Planned>,
     /// 2.8 (item 15): the check for a newer version and Update now (`updatewin.rs`)
     pub updates: crate::updatewin::UpdatesUi,
     /// 2.8 (item 13): the library data kept with each library folder, Export/Import My Data (`librarydatawin.rs`)
@@ -1504,6 +1506,7 @@ impl Player {
             audio: Default::default(),
             dsp: crate::dspwin::Dsp::new(),
             addons: Default::default(),
+            transition: None,
             updates: Default::default(),
             libdata: Default::default(),
             scrobble: Default::default(),
@@ -2018,7 +2021,8 @@ impl Player {
         match next {
             Some(p) => {
                 let song = song_of(self.lib.track(&p));
-                self.engine.set_next(Some((&p, song)));
+                let blend = self.blend(&p); // 2.41: the setting Crossfade
+                self.engine.set_next_blended(Some((&p, song)), blend);
             }
             None => self.engine.set_next(None),
         }
@@ -2354,6 +2358,7 @@ impl Player {
             let on = self.scanner.cfg.bit_perfect;
             self.engine.set_gain(engine_gain(&self.state, on));
             self.engine.set_bit_perfect(on);
+            self.update_next();
         }
         for ev in self.engine.take_events() {
             match ev {
@@ -2361,7 +2366,10 @@ impl Player {
                     if self.now.as_ref().is_some_and(|n| n.token == token) {
                         continue;
                     }
-                    // a song that followed gaplessly
+                    if self.went_over(token) {
+                        continue; // 2.41: a transition to another song
+                    }
+                    // a song that followed gaplessly (or that the song before faded into)
                     let want = self.queue.as_mut().and_then(|q| q.next(true));
                     if want.as_deref() == Some(path.as_str()) {
                         self.now = Some(NowPlaying { token, path: path.clone(), active: true });
@@ -2411,6 +2419,7 @@ impl Player {
                         self.stop_at_end();
                     }
                 }
+                Event::TransitionFailed { token, message, entry } => self.transition_failed(token, message, entry),
                 Event::OutputError(m) => {
                     self.message = Some((m, None));
                     self.message_entry.clear();
@@ -2418,6 +2427,7 @@ impl Player {
                 }
             }
         }
+        self.transition_tick();
         if let Some((_, Some(at))) = &self.message {
             if Instant::now() >= *at {
                 self.message.as_mut().unwrap().1 = None;
@@ -3595,6 +3605,9 @@ impl Player {
             // the song playing restarts where it is, the device opened the new way
             self.engine.set_gain(engine_gain(&self.state, new.bit_perfect));
             self.engine.set_bit_perfect(new.bit_perfect);
+        }
+        if new.crossfade_s != old.crossfade_s || new.bit_perfect != old.bit_perfect {
+            self.update_next(); // 2.41: how the next song follows
         }
         if new.analyse_moods != old.analyse_moods {
             self.moods_setting_changed(new.analyse_moods); // 2.4
@@ -4915,6 +4928,7 @@ impl Player {
         let had_dialog = self.name_dialog.is_some() || self.confirm.is_some() || self.tag_job.is_some();
         // 2.7 (item 6, third batch): Browse add-ons, under its questions (drawn before them)
         let browser_open = crate::addonbrowser::addon_browser_window(self, ctx, pal);
+        crate::addonpanel::addon_window(self, ctx, pal); // 2.41: an add-on's window
         let updates_open = !browser_open && crate::updatewin::update_window(self, ctx, pal); // 2.8 (item 15)
         // 2.8 (item 13): data from another computer, Import My Data
         let data_open = !browser_open && !updates_open && crate::librarydatawin::library_data_window(self, ctx, pal);

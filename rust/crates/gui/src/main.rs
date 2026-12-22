@@ -23,6 +23,7 @@ mod androidpaths;
 mod androidstorage;
 mod androidupdate; // APK 1.1: updates inside the phone app (Android's package installer)
 mod addonbrowser;
+mod addonpanel; // 2.41: an add-on's window
 mod addonwin;
 #[cfg(test)]
 mod addons27;
@@ -226,6 +227,7 @@ mod rip226;
 mod burn227;
 mod rgscanwin;
 mod tagtools;
+mod transitions; // 2.41: going over to another song at a chosen second, crossfade
 mod taskbar;
 mod shuffletaste; // 2.39: what shuffle knows about the listener
 #[cfg(test)]
