@@ -316,6 +316,7 @@ fn addons_27_install_commands_playback_off_and_remove() {
             entry("test.broken", "Test Broken", "1.0", wrong_hash, 1),
             entry("test.elsewhere", "Test Elsewhere", "1.0", "{}".into(), 1),
             entry("test.future", "Test Future", "1.0", file("gain.bin", &gain), 2),
+            entry("test.newer", "Test Newer", "1.0", file("gain.bin", &gain), 1).replacen('{', r#"{"player": "999.0.0", "#, 1),
         ];
         let list = format!(r#"{{"format": "{}", "version": 1, "addons": [{}, 7]}}"#, ix::FORMAT, entries.join(", "));
         std::fs::write(list_dir.join("index.json"), list).unwrap();
@@ -337,6 +338,9 @@ fn addons_27_install_commands_playback_off_and_remove() {
     p.addons.browser.query = "future".into();
     let t = settle(&ctx, &mut p);
     assert!(has(&t, "Test Future 1.0") && has(&t, &a::wrong_api(2)) && !has(&t, "Install"));
+    p.addons.browser.query = "newer".into();
+    let t = settle(&ctx, &mut p);
+    assert!(has(&t, "Test Newer 1.0") && has(&t, &ix::needs_player("999.0.0")) && !has(&t, "Install"));
     p.addons.browser.query = "nothing like it".into();
     assert!(has(&settle(&ctx, &mut p), "No add-on matches your search."));
     // Install: the question, then the download, the check and the install
@@ -428,6 +432,7 @@ fn addons_27_install_commands_playback_off_and_remove() {
         i18n::tr_text(&ix::download_failed("Test Broken", ix::WRONG_HASH)),
         "Test Brokenをダウンロードできませんでした：届いたファイルが一覧に載っているものと違います（SHA-256が一致しません）。"
     );
+    assert_eq!(i18n::tr_text(&ix::needs_player("2.41.0")), "プレーヤーのバージョン2.41.0以降が必要です。");
     assert_ne!(i18n::tr_text(&ix::list_failed(&ix::http_status(404))), ix::list_failed(&ix::http_status(404)));
     let t = add_ons_page(&ctx, &mut p);
     assert!(has(&t, i18n::tr("Add-ons")) && has(&t, &i18n::tr_text(a::NONE_YET)));
