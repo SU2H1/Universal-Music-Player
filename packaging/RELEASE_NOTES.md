@@ -6,6 +6,7 @@ Shuffle and the playlists made for you now learn what matters to you. Two ideas 
 
 - **It learns what you go by.** Your plays and skips show whether the artist, the album, the genre, the mood, the tempo or the decade matters most to you, and shuffle, the For You mixes and the Moods pages weigh them accordingly instead of the same way for everyone. It learns once a day, and needs about a hundred plays with some skips to begin.
 - **Suggestions you keep passing over make room.** A song that your mixes have shown you on several days without your playing it slowly gives way to others in New For You and Rediscover, so you see more new songs. Clearing the play history clears this too.
+- **Properties is easier to read.** On the Song info tab every name (Title, Genre, Release date, Track, Disc and the others) now stands on the same line as its own field. The names sat a little too low, and where a hint or a checkbox is under a field they stood between two fields. A hint now also stands closer to its own field than to the next one.
 
 ## Download
 
