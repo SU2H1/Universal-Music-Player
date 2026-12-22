@@ -81,9 +81,11 @@ def test_explanation_isolated_vs_serious(tmp_path):
     vt = VirusTotal.parse(t, _report(t.sha256, flagged=[("Zillya", "Trojan.Stealer.Win64.2764")]))
     text = av_scan.explain(t, {"VirusTotal": vt}, "https://example.invalid/run/1")
     assert "Zillya (`Trojan.Stealer.Win64.2764`)" in text and "false positive" in text and t.sha256 in text
+    assert "PyInstaller" not in text and "Python" not in text       # the packages are Rust programs since 2.5.2
     vt = VirusTotal.parse(t, _report(t.sha256, kaspersky="malicious"))
     text = av_scan.explain(t, {"VirusTotal": vt}, "")
     assert "manual check" in text            # a major vendor flags it: no "false positive" claim
+    assert "PyInstaller" not in text
     vt = VirusTotal.parse(t, _report(t.sha256))
     assert av_scan.explain(t, {"VirusTotal": vt}, "") is None
 
