@@ -25,11 +25,9 @@ use crate::player::{Page, Player};
 const QUIET: Duration = Duration::from_secs(3);
 /// …and, in a long transfer, this often.
 const EVERY: Duration = Duration::from_secs(120);
-/// How long the app is kept running after a computer asked what is here: the user may still be
-/// choosing the songs on it.
+/// How long the app is kept running after a computer asked or sent something: the user may still
+/// be choosing songs on it.
 const CHOOSING: Duration = Duration::from_secs(600);
-/// The same after songs arrived.
-const AFTER_SONGS: Duration = Duration::from_secs(120);
 
 #[derive(Default)]
 pub struct Receiving {
@@ -169,9 +167,8 @@ impl Player {
     fn receive_background(&mut self, hub: &Arc<realhires::remote::Hub>, idle: Option<Duration>) {
         let on = self.remote.server.is_some() && hub.inbox().is_open();
         let p = hub.inbox().progress();
-        let hold = if p.song > 0 { AFTER_SONGS } else { CHOOSING };
-        let (title, text) = if on && idle.is_some_and(|i| i < hold) {
-            let copying = p.song > 0 && idle.is_some_and(|i| i < Duration::from_secs(20));
+        let (title, text) = if on && idle.is_some_and(|i| i < CHOOSING) {
+            let copying = p.running(idle);
             let title = tr!("Songs from a computer").to_string();
             let text = if copying {
                 tr!("Receiving song {i} of {n} from {name}", i = p.song, n = p.of, name = p.from).to_string()
@@ -248,7 +245,7 @@ impl Player {
         let hub = self.remote.hub.clone().unwrap();
         // ---- a computer is copying
         let p = hub.inbox().progress();
-        let busy = p.song > 0 && hub.inbox().idle().is_some_and(|i| i < Duration::from_secs(20));
+        let busy = p.running(hub.inbox().idle());
         if p.song > 0 {
             if busy {
                 ui.label(RichText::new(tr!("Receiving song {i} of {n} from {name}", i = p.song, n = p.of, name = p.from)).color(pal.text));

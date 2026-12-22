@@ -154,6 +154,7 @@ fn only_missing_songs_are_copied_with_playlists_lyrics_and_marks() {
     assert_eq!(p.hub.inbox().take_fresh(), 2);
     assert_eq!(p.hub.inbox().progress().saved, 2);
     assert_eq!(p.hub.inbox().progress().from, "Office PC");
+    assert!(!p.hub.inbox().progress().running(p.hub.inbox().idle()), "over with the last song");
 
     // ---- asked again before the library lists them: nothing is missing any more
     let inv = transfer::inventory(&p.base, &p.token).unwrap();

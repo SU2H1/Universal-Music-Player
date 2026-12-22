@@ -316,6 +316,16 @@ pub struct Progress {
     pub saved: usize,
     /// why the last one failed ("" when it did not)
     pub error: String,
+    /// a song's bytes arrive now
+    pub arriving: bool,
+}
+
+impl Progress {
+    /// Whether songs are being copied now: one arrives, or the next one is due (`idle`: the time
+    /// since the computer last wrote).
+    pub fn running(&self, idle: Option<Duration>) -> bool {
+        self.arriving || (self.song < self.of && idle.is_some_and(|i| i < Duration::from_secs(20)))
+    }
 }
 
 /// The phone's side, held by `remote::Hub`: the server's threads fill it, the app empties it.
@@ -423,6 +433,7 @@ impl Inbox {
             (p.song, p.of) = (asked.song, asked.of);
             p.file = paths::file_name(&asked.have.file);
             p.error.clear();
+            p.arriving = true;
         }
         let mut body = body.take(len);
         let result = self.receive().and_then(|r| self.save_song(&r, asked, &mut body));
@@ -430,6 +441,7 @@ impl Inbox {
         // writing, and a closed connection drops what it has not read)
         let _ = std::io::copy(&mut body, &mut std::io::sink());
         let mut p = lock(&self.progress);
+        p.arriving = false;
         match &result {
             Ok(_) => p.saved += 1,
             Err((_, why)) => {
