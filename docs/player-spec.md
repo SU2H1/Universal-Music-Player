@@ -3676,7 +3676,7 @@ offered as a test and not chosen, so none of it is used.
   for six days at most. It changes only the order, so a mix never gets shorter. Today's days count from tomorrow.
 - Shuffle does not use what was seen: there a skip already says it.
 
-## 2.41 (built on 2026-12-22)
+## 2.42 (built on 2026-12-22)
 
 The user asked (2026-12-22): "Create an addon where user can choose a song to transition and from which specifc second,
 like a dj rig", and "Crossfade: songs blend into each other automatically. It could share work with the DJ add-on."

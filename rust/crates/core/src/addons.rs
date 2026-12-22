@@ -70,7 +70,7 @@ pub const CALLS: [&str; 11] = [
     "next",
     "previous",
     "notify",
-    // 2.41: going over to another song at a chosen second (`Player::addon_transition()`)
+    // 2.42: going over to another song at a chosen second (`Player::addon_transition()`)
     "transition",
     "cancel_transition",
 ];
@@ -99,7 +99,7 @@ pub const NO_NAME: &str = "it has no name.";
 pub const BAD_COMMANDS: &str = "its commands must be a list of at most 16, each with its own id and a title.";
 pub const BAD_SETTINGS: &str = "its settings must be a list of at most 32, each with its own key, a label and a kind (text, number, toggle or choice).";
 
-/// 2.41: why a transition an add-on asks for cannot be set (`transition_json()`).
+/// 2.42: why a transition an add-on asks for cannot be set (`transition_json()`).
 pub const NOTHING_PLAYING: &str = "No song is playing, so there is nothing to go over from.";
 pub const ANOTHER_SONG: &str = "Another song is playing now, so the transition was not set.";
 pub const NOT_IN_LIBRARY: &str = "The next song is not in the library.";
@@ -363,7 +363,7 @@ pub struct Manifest {
     pub settings: Vec<SettingDef>,
     /// it processes audio (`UmpAddon::process`)
     pub dsp: bool,
-    /// 2.41: it has a window of its own (`addonwindow`), which Settings → Add-ons opens
+    /// 2.42: it has a window of its own (`addonwindow`), which Settings → Add-ons opens
     pub window: bool,
 }
 
@@ -883,7 +883,7 @@ pub fn song_json(t: &crate::musiclib::Track) -> Value {
         .build()
 }
 
-/// 2.41: the message about a transition the add-on asked for: `state` set, started (the other
+/// 2.42: the message about a transition the add-on asked for: `state` set, started (the other
 /// song is heard now), cancelled, refused or failed, the last two with the reason (`error`, in
 /// the player's language).
 pub fn transition_json(state: &str, song: Value, error: &str) -> Value {
@@ -913,7 +913,7 @@ pub enum Want {
     Nothing,
     /// all it holds: the user did something in the add-on
     Everything,
-    /// 2.41: only a window that is open, brought up to date
+    /// 2.42: only a window that is open, brought up to date
     Update,
 }
 
@@ -1544,7 +1544,7 @@ impl Addons {
         }
     }
 
-    /// 2.41: tells the add-on how the transition it asked for goes (`transition_json()`).
+    /// 2.42: tells the add-on how the transition it asked for goes (`transition_json()`).
     pub fn tell_transition(&self, id: &str, state: &str, song: Value, error: &str) -> bool {
         self.send(id, &transition_json(state, song, error), self.follows(id))
     }
@@ -1668,7 +1668,7 @@ pub mod test_addons {
         ("badinfo", 5),
         ("refuse", 6),
         ("gain", 7),
-        ("decks", 8),
+        ("decks", 9),
     ];
     pub const NO_COMPILER: &str = "no C compiler (cc, gcc, clang or cl) on the PATH to build the test add-ons";
 

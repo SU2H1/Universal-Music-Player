@@ -21,7 +21,7 @@
  *      every sample by its setting "level" (0 to 1, 0.5 at first), read from the "start"
  *      and "settings" messages, and counts its calls; its command "calls" answers
  *      {"notice": "<n> calls, <channels> channels at <rate> Hz"}.
- *   8  "Test Decks" (id "test.decks", "window": true, 2.41): its window shows the song playing
+ *   9  "Test Decks" (id "test.decks", "window": true, 2.42): its window shows the song playing
  *      with a waveform ("out"), the song chosen ("next"), a number ("fade"), what happened last,
  *      and the buttons Go (asks for the transition), Drop (cancels it) and Shut (closes it).
  *
@@ -59,7 +59,7 @@ static const char *INFO =
     " \"description\": \"Changes the volume, for the tests.\","
     " \"commands\": [{\"id\": \"calls\", \"title\": \"Count the calls\"}],"
     " \"settings\": [{\"key\": \"level\", \"label\": \"Level\", \"kind\": \"number\", \"default\": 0.5, \"min\": 0, \"max\": 1}]}";
-#elif KIND == 8
+#elif KIND == 9
 static const char *INFO =
     "{\"id\": \"test.decks\", \"name\": \"Test Decks\", \"version\": \"1.0\", \"window\": true,"
     " \"description\": \"Has a window, for the tests.\","
@@ -131,7 +131,7 @@ static char *copy_text(const char *s) {
     return t;
 }
 
-/* KIND 8: the song playing and the one chosen (paths as JSON text), the seconds, what happened */
+/* KIND 9: the song playing and the one chosen (paths as JSON text), the seconds, what happened */
 static char playing_path[4096], next_path[4096], happened[600] = "nothing yet";
 static double out_at = 2.0, fade = 1.0;
 
@@ -209,7 +209,7 @@ static char *handle(void *state, const char *message) {
         if (KIND == 7 && number_after(message, "level", &v)) level = (float)v;
         return NULL;
     }
-    if (KIND == 8) return decks(type, message);
+    if (KIND == 9) return decks(type, message);
     if (strcmp(type, "playback") == 0) {
         char st[32] = "";
         text_after(message, "state", st, sizeof st);

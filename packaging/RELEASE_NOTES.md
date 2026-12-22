@@ -1,6 +1,6 @@
 **Desktop version.** This release is the desktop app for Windows, macOS and Linux. The Android app is separate and is not part of this release.
 
-## What's new in 2.41.0
+## What's new in 2.42.0
 
 Songs can now blend into each other, on their own or exactly where you choose.
 

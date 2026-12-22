@@ -88,7 +88,7 @@ pub struct AddonsUi {
     pub found: Vec<a::Found>,
     found_at: Option<Instant>,
     ask: VecDeque<a::Found>,
-    /// 2.41: the add-on's window that is open (`addonpanel.rs`)
+    /// 2.42: the add-on's window that is open (`addonpanel.rs`)
     pub panel: Option<crate::addonpanel::Panel>,
 }
 
@@ -203,7 +203,7 @@ impl Player {
         for h in self.addons.list.poll() {
             match h {
                 Happening::Answer { id, name, answer, update } => {
-                    self.addon_window_says(&id, &answer, update); // 2.41
+                    self.addon_window_says(&id, &answer, update); // 2.42
                     if let Some(text) = answer.get("clipboard").and_then(Value::as_str) {
                         self.ctx.copy_text(text.to_string());
                         self.addons.copied = Some(text.to_string());
@@ -221,7 +221,7 @@ impl Player {
                     "next" => self.next(),
                     "previous" => self.previous(),
                     "notify" => self.addons.notices.push_back((name, request.text)),
-                    // 2.41: a transition to another song (`transitions.rs`)
+                    // 2.42: a transition to another song (`transitions.rs`)
                     "transition" => self.addon_transition(&request.addon, &request.data),
                     "cancel_transition" => self.cancel_transition(),
                     _ => {}
@@ -417,7 +417,7 @@ impl Player {
                     }
                     ui.add_space(6.0);
                     ui.horizontal_wrapped(|ui| {
-                        // 2.41: its window (the desktop's: a phone offers no add-on's commands either)
+                        // 2.42: its window (the desktop's: a phone offers no add-on's commands either)
                         let running = self.addons.list.status(&id) == Status::Running;
                         if m.window && !cfg!(target_os = "android") && ui.add_enabled(running, egui::Button::new(tr!("Open…"))).clicked() {
                             self.open_addon_window(&id);

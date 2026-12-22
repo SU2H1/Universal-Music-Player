@@ -447,7 +447,7 @@ fn add_on_files_put_into_the_folder_are_found() {
 }
 
 #[test]
-fn an_add_on_with_a_window_shows_it_and_asks_for_transitions_241() {
+fn an_add_on_with_a_window_shows_it_and_asks_for_transitions_242() {
     let Some(built) = built("decks") else { return };
     let mut addons = Addons::open(&tmp("decks"));
     let manifest = a::probe_here(&built["decks"]).unwrap();

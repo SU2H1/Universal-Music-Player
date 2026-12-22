@@ -1,4 +1,4 @@
-//! 2.41: an add-on's window (`realhires::addonwindow`), which the player draws from what the
+//! 2.42: an add-on's window (`realhires::addonwindow`), which the player draws from what the
 //! add-on's answers say: texts, a song with its cover and a button that opens the player's list
 //! of songs, a song's waveform with a marker to move (and its second to type), numbers and
 //! buttons.  What the user does goes to the add-on as an `input` message, whose answer brings the

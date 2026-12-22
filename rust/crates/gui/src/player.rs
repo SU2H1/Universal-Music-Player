@@ -1184,7 +1184,7 @@ pub struct Player {
     pub dsp: crate::dspwin::Dsp,
     /// 2.7 (item 6): the add-ons (`addonwin.rs`)
     pub addons: crate::addonwin::AddonsUi,
-    /// 2.41: the transition to another song that is set (`transitions.rs`)
+    /// 2.42: the transition to another song that is set (`transitions.rs`)
     pub transition: Option<crate::transitions::Planned>,
     /// 2.8 (item 15): the check for a newer version and Update now (`updatewin.rs`)
     pub updates: crate::updatewin::UpdatesUi,
@@ -2021,7 +2021,7 @@ impl Player {
         match next {
             Some(p) => {
                 let song = song_of(self.lib.track(&p));
-                let blend = self.blend(&p); // 2.41: the setting Crossfade
+                let blend = self.blend(&p); // 2.42: the setting Crossfade
                 self.engine.set_next_blended(Some((&p, song)), blend);
             }
             None => self.engine.set_next(None),
@@ -2367,7 +2367,7 @@ impl Player {
                         continue;
                     }
                     if self.went_over(token) {
-                        continue; // 2.41: a transition to another song
+                        continue; // 2.42: a transition to another song
                     }
                     // a song that followed gaplessly (or that the song before faded into)
                     let want = self.queue.as_mut().and_then(|q| q.next(true));
@@ -3607,7 +3607,7 @@ impl Player {
             self.engine.set_bit_perfect(new.bit_perfect);
         }
         if new.crossfade_s != old.crossfade_s || new.bit_perfect != old.bit_perfect {
-            self.update_next(); // 2.41: how the next song follows
+            self.update_next(); // 2.42: how the next song follows
         }
         if new.analyse_moods != old.analyse_moods {
             self.moods_setting_changed(new.analyse_moods); // 2.4
@@ -4928,7 +4928,7 @@ impl Player {
         let had_dialog = self.name_dialog.is_some() || self.confirm.is_some() || self.tag_job.is_some();
         // 2.7 (item 6, third batch): Browse add-ons, under its questions (drawn before them)
         let browser_open = crate::addonbrowser::addon_browser_window(self, ctx, pal);
-        crate::addonpanel::addon_window(self, ctx, pal); // 2.41: an add-on's window
+        crate::addonpanel::addon_window(self, ctx, pal); // 2.42: an add-on's window
         let updates_open = !browser_open && crate::updatewin::update_window(self, ctx, pal); // 2.8 (item 15)
         // 2.8 (item 13): data from another computer, Import My Data
         let data_open = !browser_open && !updates_open && crate::librarydatawin::library_data_window(self, ctx, pal);

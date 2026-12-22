@@ -658,7 +658,7 @@ impl PlayQueue {
         self.queued.splice(0..0, paths.iter().cloned());
     }
 
-    /// 2.41: the song playing went over to `path` (a transition): it becomes the current song.  When
+    /// 2.42: the song playing went over to `path` (a transition): it becomes the current song.  When
     /// it is not the one that follows anyway, it comes in between as a queued one does, and the
     /// queue goes on after it.
     pub fn cross_to(&mut self, path: &str) {

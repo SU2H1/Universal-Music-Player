@@ -425,7 +425,7 @@ fn every_window_has_a_close_button_that_closes_it() {
     assert!(!p.addons.browser.open);
     std::env::remove_var(realhires::addonindex::INDEX_ENV);
 
-    // ---- 2.41: an add-on's window
+    // ---- 2.42: an add-on's window
     if let Some(built) = realhires::addons::test_addons::build(&tmp.join("built-addons")) {
         let manifest = realhires::addons::probe_here(&built["decks"]).unwrap();
         p.addons.list.install(&built["decks"], manifest).unwrap();

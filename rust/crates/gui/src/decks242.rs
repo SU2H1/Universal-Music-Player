@@ -1,4 +1,4 @@
-//! 2.41 in the egui player (the test), headlessly in a 1024 x 768 window: an add-on's window
+//! 2.42 in the egui player (the test), headlessly in a 1024 x 768 window: an add-on's window
 //! (`addonpanel.rs`, with the test add-on "Test Decks") opened from a song's menu, a song chosen
 //! from its list, a second chosen on the waveform, the transition set, cancelled, refused and
 //! heard, with the queue going on after it; the window closed by the add-on, with Esc and opened
@@ -53,10 +53,10 @@ fn chosen(p: &Player) -> Option<String> {
 }
 
 #[test]
-fn an_add_on_window_sets_a_transition_and_crossfade_leaves_albums_alone_241() {
+fn an_add_on_window_sets_a_transition_and_crossfade_leaves_albums_alone_242() {
     let _env = crate::TEST_ENV.lock().unwrap_or_else(|e| e.into_inner());
     i18n::set_thread_language("en");
-    let tmp = std::env::temp_dir().join(format!("rhr-decks241-{}", std::process::id()));
+    let tmp = std::env::temp_dir().join(format!("rhr-decks242-{}", std::process::id()));
     isolate(&tmp);
     let Some(built) = a::test_addons::build(&tmp.join("built")) else { return };
     let music = tmp.join("Music");

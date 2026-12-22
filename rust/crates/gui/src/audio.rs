@@ -65,7 +65,7 @@
 //! heard, paused or playing as before, with the next song set to follow again (`Retake`;
 //! the window is woken for it through `set_waker()`).
 //!
-//! A transition to another song at a chosen second (2.41): `audio/transition.rs`.
+//! A transition to another song at a chosen second (2.42): `audio/transition.rs`.
 
 use std::collections::{HashMap, VecDeque};
 use std::io::{BufRead, Read};
@@ -86,7 +86,7 @@ use realhires::vsthost::{self, Rack};
 use realhires::probe::{command, tool};
 use realhires::{n_, tr};
 
-mod transition; // 2.41: going over to another song at a chosen second
+mod transition; // 2.42: going over to another song at a chosen second
 use transition::Transition;
 
 /// The engine always works in stereo.
@@ -114,7 +114,7 @@ pub enum Event {
     Failed { token: u64, path: String, message: String, entry: String },
     /// The output device failed (unplugged, taken away).
     OutputError(String),
-    /// 2.41: the song of a transition (its token) cannot be played, so the song playing goes on:
+    /// 2.42: the song of a transition (its token) cannot be played, so the song playing goes on:
     /// `message` and `entry` as for `Failed`.
     TransitionFailed { token: u64, message: String, entry: String },
 }
@@ -309,7 +309,7 @@ struct Next {
     key: OutKey,
     plan: Option<Plan>,
     native: bool,
-    /// 2.41: crossfade into it instead (`transition::Crossfade`; None: gaplessly)
+    /// 2.42: crossfade into it instead (`transition::Crossfade`; None: gaplessly)
     crossfade: Option<transition::Crossfade>,
 }
 
@@ -371,7 +371,7 @@ pub(crate) struct Shared {
     /// when the output reported that its device went away (`Engine::poll()` reroutes after
     /// `REROUTE_AFTER`)
     lost: Mutex<Option<Instant>>,
-    /// 2.41: the transition to another song asked for (None: none)
+    /// 2.42: the transition to another song asked for (None: none)
     transition: Mutex<Option<Transition>>,
     /// 2.38.2: the open output has failed (`output_failed()`), so it takes no more audio and the
     /// next song opens a new one (`Engine::open_for()`)
@@ -493,7 +493,7 @@ fn release_file(shared: &Arc<Shared>, path: &str) -> Option<realhires::embed::Fi
                     s.start
                 };
                 // (segments after the song heard were chained from it by its decoder)
-                // (2.41: not the song of a transition, which is still set and comes again)
+                // (2.42: not the song of a transition, which is still set and comes again)
                 let chained = segs[i + 1..].iter().find(|n| n.token != s.token).filter(|_| !crossing(s.token)).map(|n| (n.path.clone(), n.song));
                 Retake { gen: 0, path: s.path.clone(), pos, token: s.token, song: s.song, chained }
             })
@@ -1082,7 +1082,7 @@ enum Decoded<'a> {
     Cancelled,
     /// FFmpeg could not be started: why
     Failed(String),
-    /// 2.41: a transition went over to another song, whose decoder goes on from here
+    /// 2.42: a transition went over to another song, whose decoder goes on from here
     Crossed(Box<transition::Crossed<'a>>),
 }
 
@@ -1329,7 +1329,7 @@ fn decode_from<'a>(shared: &'a Shared, job: &Job, gen: u64, mut source: Source<'
 
 fn decode_loop(shared: Arc<Shared>, mut job: Job) {
     let shared: &Shared = &shared;
-    // 2.41: the song a transition went over to, already decoding
+    // 2.42: the song a transition went over to, already decoding
     let mut crossed: Option<(Source, Stages)> = None;
     loop {
         let gen = job.gen;
@@ -2006,7 +2006,7 @@ impl Engine {
             eq.1 = state.clone();
         }
         // 2.5: while the DSP chain or a VST plugin is on, FFmpeg runs the equalizer: heard at once (FFmpeg restarts)
-        // (2.41: also for a song a transition gave the player's equalizer in FFmpeg)
+        // (2.42: also for a song a transition gave the player's equalizer in FFmpeg)
         let crossed = self.live_segment().is_some_and(|s| s.eq_ffmpeg && self.song_eq_of(&s.path).is_none());
         if crossed || self.shared.dsp.lock().unwrap().used().is_some() || self.shared.outside_ffmpeg() {
             self.restart_soon();
@@ -2322,7 +2322,7 @@ impl Engine {
         self.set_next_blended(next, None);
     }
 
-    /// `set_next()`; `blend` (2.41, the setting Crossfade): over how many seconds the song playing
+    /// `set_next()`; `blend` (2.42, the setting Crossfade): over how many seconds the song playing
     /// goes over into it, and how long the song playing is.
     pub fn set_next_blended(&mut self, next: Option<(&str, Song)>, blend: Option<(f64, f64)>) {
         let next = next.map(|(p, song)| {
@@ -2573,14 +2573,14 @@ impl Engine {
         // waiting for them would replay a moment of the new song
         self.restart_due = None;
         if token.is_none() {
-            *self.shared.transition.lock().unwrap() = None; // 2.41: it was the song before's
+            *self.shared.transition.lock().unwrap() = None; // 2.42: it was the song before's
             // 2.6 (1z): what the songs before did no longer matters (as the Python engine's new
             // generation): a Started of the song replaced, not yet taken, was read as a gapless
             // follow and made the app ignore this song's failure
             self.shared.events.lock().unwrap().retain(|e| matches!(e, Event::OutputError(_)));
         }
         self.shared.paused.store(paused, Ordering::Relaxed);
-        // the same song from another second (2.41): the song after it still follows
+        // the same song from another second (2.42): the song after it still follows
         let follows = token.and_then(|t| self.following(t));
         *self.shared.next.lock().unwrap() = None;
         self.shared.heard_seg.store(0, Ordering::Relaxed);

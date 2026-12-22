@@ -216,8 +216,8 @@ your files; install only add-ons you trust. An add-on can
   the chosen songs and can answer with a notice, an error or text for the clipboard;
 * **follow what is played** (a message each time a song starts, pauses or stops) and ask what is playing now;
 * **control playback** (play/pause, play, pause, next, previous) and show a notice;
-* have **a window of its own** that the player draws (2.41): texts, songs, waveforms with a marker, numbers and buttons;
-* **go over from the song playing to another** at a chosen second while both are heard (2.41);
+* have **a window of its own** that the player draws (2.42): texts, songs, waveforms with a marker, numbers and buttons;
+* **go over from the song playing to another** at a chosen second while both are heard (2.42);
 * have **settings that the player draws** in Settings → Add-ons from the add-on's description (text, number, on/off
   switch or a choice), saved by the player and given to the add-on;
 * write lines into the player's log (Settings → Show Log…);
@@ -336,7 +336,7 @@ are required; `version`, `author`, `description` and `homepage` are shown in Set
 32, each with its own `key`, a `label` and a `kind` of `text`, `number`, `toggle` or `choice`; `choice` needs
 `choices`, `number` may have `min` and `max`, any may have `default` and `help`) are drawn by the player; a value that
 does not suit its setting falls back to the default. `dsp` (default `false`) set to `true` says that the add-on
-processes the sound, so the player calls its `process` (see below). `window` (2.41, default `false`) set to `true`
+processes the sound, so the player calls its `process` (see below). `window` (2.42, default `false`) set to `true`
 says that it has a window of its own, which Settings → Add-ons opens with **Open…** (see below). A description that breaks these rules is refused
 at install with the reason.
 
@@ -348,9 +348,9 @@ at install with the reason.
 | `settings` | when the user changes one of its settings | `settings` |
 | `playback` | when a song starts, pauses or stops, or another song starts | `state` (`playing`, `paused`, `stopped`), `song` (a song, or null), `position` (seconds) |
 | `command` | when the user chooses one of its commands | `id` (the command's id), `songs` (the chosen songs) |
-| `window` (2.41) | when the user presses Open… in Settings → Add-ons, or closes the window | `event` (`open` or `closed`) |
-| `input` (2.41) | when the user does something in its window | `key` (the control's), `value` (below) |
-| `transition` (2.41) | when a transition it asked for is set, begins to be heard, is dropped or cannot be made | `state` (`set`, `started`, `cancelled`, `refused`, `failed`), `song` (the one gone over to), `error` (why, in the player's language, for the last two) |
+| `window` (2.42) | when the user presses Open… in Settings → Add-ons, or closes the window | `event` (`open` or `closed`) |
+| `input` (2.42) | when the user does something in its window | `key` (the control's), `value` (below) |
+| `transition` (2.42) | when a transition it asked for is set, begins to be heard, is dropped or cannot be made | `state` (`set`, `started`, `cancelled`, `refused`, `failed`), `song` (the one gone over to), `error` (why, in the player's language, for the last two) |
 
 A song is `{"path", "title", "artist", "album", "album_artist", "genre", "composer", "year", "track", "disc",
 "duration"}` (a file that is not in the library has only `path` and `title`). The answers to `command`, `window` and `input` are
@@ -368,11 +368,11 @@ A request is `{"call": "<name>", ...}`; the answer is JSON (an object with `erro
 | `now_playing` | `{"state", "song", "position"}`, as the `playback` message |
 | `settings` | the add-on's settings |
 | `play_pause`, `play`, `pause`, `next`, `previous` | `{"ok": true}`; the player carries it out at its next frame |
-| `transition` (2.41, with `path`, `at`, `from`, `fade` and `leaving`) | `{"ok": true}`; a `transition` message says whether it was set (below) |
-| `cancel_transition` (2.41) | `{"ok": true}`; the transition set is dropped |
+| `transition` (2.42, with `path`, `at`, `from`, `fade` and `leaving`) | `{"ok": true}`; a `transition` message says whether it was set (below) |
+| `cancel_transition` (2.42) | `{"ok": true}`; the transition set is dropped |
 | `notify` (with `text`) | `{"ok": true}`; the text is shown in a message box with the add-on's name |
 
-### A window of its own (2.41)
+### A window of its own (2.42)
 
 An answer may hold `"window"`: what the add-on's window shows now. The player opens the window (one add-on's at a
 time), draws it in the user's theme and keeps the rest of the app usable. `"window": false` closes it. The add-on keeps
@@ -399,7 +399,7 @@ no window itself: it answers every `input` message with the whole window as it i
 A window holds at most 40 controls. A control of a kind the player does not know is left out, so an add-on can use kinds
 of newer players. A value the user drags is sent once they let go.
 
-### Going over to another song (2.41)
+### Going over to another song (2.42)
 
 `{"call": "transition", "path": "/music/b.flac", "at": 61.5, "from": 30, "fade": 8, "leaving": "/music/a.flac"}` makes the
 player go over from the song playing, at its second `at`, to `path` from its second `from`, while the one fades out and

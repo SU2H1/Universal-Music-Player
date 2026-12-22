@@ -1,4 +1,4 @@
-//! 2.41: an add-on's window.  An add-on's answer may hold `"window"`: a title and a list of
+//! 2.42: an add-on's window.  An add-on's answer may hold `"window"`: a title and a list of
 //! controls (`Control`), which the player draws (`gui/src/addonpanel.rs`); what the user does in
 //! it goes back to the add-on as an `input` message (`input_json()`), whose answer may hold the
 //! window as it is then, and so on.  `"window": false` closes it.  `docs/components.md`
