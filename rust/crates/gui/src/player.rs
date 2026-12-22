@@ -914,8 +914,8 @@ pub struct Player {
     /// where the LCD drew the message (tests)
     pub lcd_message: Option<Rect>,
     fail_streak: usize,
-    /// the lyrics of the song playing: (path, lyrics_gen, lyrics, (label, source))
-    lyrics: Option<(String, u64, Option<ShownLyrics>, (String, String))>,
+    /// the lyrics of the song playing: (path, lyrics_gen, lyrics)
+    lyrics: Option<(String, u64, Option<ShownLyrics>)>,
     pub covers: Covers,
     pub show_up_next: bool,
     /// Now Playing without its lyrics column (the Lyrics button on that page, 2.1)
@@ -1022,6 +1022,8 @@ pub struct Player {
     pub group_cards: Vec<(String, Rect, bool)>,
     /// Previous, Play/Pause and Next on the Windows taskbar (2.5; main.rs attaches it)
     pub taskbar: crate::taskbar::Taskbar,
+    /// 2.41: the app's logo (Settings → Appearance; main.rs attaches it)
+    pub logo: crate::applogo::Logo,
     /// 2.6 (1w): the pointer hidden on Now Playing when the mouse rests (pointer.rs)
     pub pointer: crate::pointer::PointerIdle,
     /// 2.6 (1ac): the search box of every page that lists things (pagesearch.rs)
@@ -1176,6 +1178,8 @@ pub struct Player {
     pub connlib: crate::connlib::ConnLib,
     /// 2.17: what plays, told to the system's media controls (`mediacontrols.rs`)
     pub media: crate::mediacontrols::MediaControls,
+    /// what plays, shown on the user's Discord profile (`discordstatus.rs`)
+    pub discord: crate::discordstatus::DiscordStatus,
     /// APK 1.1: Android Auto's tree and messages (`androidauto.rs`)
     pub auto: crate::androidauto::AutoState,
     /// 2.5: ReplayGain's measurements and job (`audioinfo.rs`)
@@ -1184,6 +1188,8 @@ pub struct Player {
     pub dsp: crate::dspwin::Dsp,
     /// 2.7 (item 6): the add-ons (`addonwin.rs`)
     pub addons: crate::addonwin::AddonsUi,
+    /// the scene an add-on shows for the album clicked (`addonscene.rs`)
+    pub scene: crate::addonscene::SceneUi,
     /// 2.8 (item 15): the check for a newer version and Update now (`updatewin.rs`)
     pub updates: crate::updatewin::UpdatesUi,
     /// 2.8 (item 13): the library data kept with each library folder, Export/Import My Data (`librarydatawin.rs`)
@@ -1211,6 +1217,8 @@ pub struct Player {
     /// its buttons on the playback bar and Now Playing were drawn last (tests)
     pub full_screen: Option<crate::fullscreen::FullScreen>,
     pub fs_buttons: crate::fullscreen::FsButtons,
+    /// 2.41: the mini player, a small window on top of the others (`miniplayer.rs`)
+    pub mini: crate::miniplayer::Mini,
     /// 2.11: the page the queue was started from (the full-screen player's "Playing from" opens it)
     pub queue_page: Option<Page>,
     /// 2.11: the Mainstream layout's icon rail, top bar and Library chips (`rail.rs`)
@@ -1414,6 +1422,7 @@ impl Player {
             genre_drag: Default::default(),
             group_cards: vec![],
             taskbar: Default::default(),
+            logo: Default::default(),
             pointer: Default::default(),
             page_search: Default::default(),
             search_memo: Default::default(),
@@ -1504,9 +1513,11 @@ impl Player {
             audio: Default::default(),
             dsp: crate::dspwin::Dsp::new(),
             addons: Default::default(),
+            scene: Default::default(),
             updates: Default::default(),
             libdata: Default::default(),
             scrobble: Default::default(),
+            discord: Default::default(),
             eq_button: None,
             layout_ui: Default::default(),
             log_win: None,
@@ -1519,6 +1530,7 @@ impl Player {
             hidden_rects: vec![],
             full_screen: None,
             fs_buttons: Default::default(),
+            mini: Default::default(),
             queue_page: None,
             rail: Default::default(),
             pl_covers: Default::default(),
@@ -2791,14 +2803,12 @@ impl Player {
         use realhires::lyrics::Status;
         let path = self.now.as_ref()?.path.clone();
         let gen = self.scanner.lyrics_gen;
-        if let Some((p, g, l, _)) = &self.lyrics {
+        if let Some((p, g, l)) = &self.lyrics {
             if *p == path && *g == gen {
                 return l.clone();
             }
         }
-        let mut file = String::new();
-        let shown = realhires::lyrics::read_lyrics_file(&path).and_then(|(kind, text, f)| {
-            file = f;
+        let shown = realhires::lyrics::read_lyrics_file(&path).and_then(|(kind, text, _)| {
             match kind {
                 Status::Instrumental => Some(ShownLyrics::Instrumental),
                 Status::Synced => {
@@ -2813,29 +2823,10 @@ impl Player {
                 _ => (!text.trim().is_empty()).then(|| ShownLyrics::Plain(text)),
             }
         });
-        // the label above them says what is shown (synced lyrics without a timed line show as plain)
-        let label = match &shown {
-            Some(l) => {
-                let kind = match l {
-                    ShownLyrics::Synced(_) => Status::Synced,
-                    ShownLyrics::Plain(_) => Status::Plain,
-                    ShownLyrics::Instrumental => Status::Instrumental,
-                };
-                let (a, b) = realhires::lyrics::shown_label(kind, &path, &file);
-                (a.to_string(), b)
-            }
-            None => (String::new(), String::new()),
-        };
-        self.lyrics = Some((path, gen, shown.clone(), label));
+        self.lyrics = Some((path, gen, shown.clone()));
         self.lyrics_line = None;
         self.lyrics_away = false;
         shown
-    }
-
-    /// What Now Playing writes above the lyrics: ("Synced lyrics", ".lrc file"), or empty.
-    pub fn lyrics_label_of_now(&mut self) -> (String, String) {
-        self.lyrics_of_now();
-        self.lyrics.as_ref().map(|l| l.3.clone()).unwrap_or_default()
     }
 
     /// A+ (+1) / A− (-1) on Now Playing: the lyrics larger or smaller, saved at once.
@@ -3775,6 +3766,11 @@ impl Player {
     // ----------------------------------------------------------------- UI ---
 
     pub fn ui(&mut self, ui: &mut Ui) {
+        // 2.41: this window is hidden and the mini player is not (`logic()` has done the rest)
+        if self.mini_alone(ui.ctx()) {
+            self.mini_show(&ui.ctx().clone());
+            return;
+        }
         // issue #13 item 9 (the user's report of 2026-12-11: the top clipped by the camera): on
         // a phone the status bar, the camera and the navigation bar lie over the window's edges;
         // egui's content rect leaves them out (`RawInput::safe_area_insets`, filled from
@@ -3816,11 +3812,13 @@ impl Player {
         self.poll_engine();
         self.taskbar_tick(); // 2.5: the Windows taskbar's state and clicks
         self.media_controls_tick(); // 2.17: the system's media controls
+        self.discord_tick(); // what plays, on the user's Discord profile
         self.track_listening();
         self.places_tick(); // 2.4: the place the plays are stored with
         self.dsp_tick(); // 2.5: FFmpeg's filters for the DSP chain, once known
         self.kept_files_tick(); // 2.38.1: a damaged player.json and the like, told once
         self.addons_tick(); // 2.7 (item 6): the add-ons start, hear what plays, are answered
+        self.scene_tick(); // the record of a clicked album (`addonscene.rs`)
         self.updates_tick(); // 2.8 (item 15): the check for a newer version, Update now
         // 2.16: neither the library folders' own data nor the month's playlist while another
         // computer's library is in use (that computer keeps its own)
@@ -4010,6 +4008,8 @@ impl Player {
         self.windows(&ctx, &pal);
         self.arrow_keys(&ctx); // 2.31 (issue #13 item 32)
         self.pointer_tick(&ctx); // 2.6 (1w): last, after everything that sets a cursor
+        self.mini_tick(&ctx); // 2.41: the mini player
+        self.mini_show(&ctx);
         self.ask_for_frames(&ctx);
     }
 
@@ -4040,6 +4040,7 @@ impl Player {
         self.poll_engine();
         self.taskbar_tick();
         self.media_controls_tick();
+        self.discord_tick();
         self.track_listening();
         self.places_tick();
         self.dsp_tick();
@@ -4050,6 +4051,10 @@ impl Player {
         self.remote_tick();
         self.connlib_tick();
         self.device_eq_tick();
+        if self.mini.open {
+            self.covers.poll(ctx); // 2.41: the next song's cover, for the mini player
+            self.mini_tick(ctx);
+        }
         if self.state_dirty && self.state_saved.elapsed() > Duration::from_secs(10) {
             self.save_state();
         }
@@ -4218,6 +4223,9 @@ impl Player {
             // up the pixels, down to 48)
             let fixed_key = ui.scope_id().with("bar-right-fixed");
             let fixed: f32 = ui.data(|d| d.get_temp(fixed_key)).unwrap_or(if mainstream { 330.0 } else { 300.0 });
+            // 2.41: the mini player's button, where the others leave room for it
+            let mini = crate::miniplayer::bar_has_room(ui.available_width(), fixed);
+            let fixed = if mini { fixed + 32.0 } else { fixed };
             let vol_w = (ui.available_width() - 16.0 - 180.0 - fixed).clamp(48.0, 96.0);
             let right_w = fixed + vol_w;
             let lcd_w = (ui.available_width() - right_w - 16.0).clamp(180.0, 720.0);
@@ -4235,6 +4243,14 @@ impl Player {
                 self.fs_buttons.bar = Some(fs.rect);
                 if fs.clicked() {
                     self.toggle_full_screen();
+                }
+                self.mini.bar = None;
+                if mini {
+                    let r = icons::button(ui, Icon::MiniPlayer, 28.0, self.mini.open, true, tr!("Mini player"));
+                    self.mini.bar = Some(r.rect);
+                    if r.clicked() {
+                        self.toggle_mini();
+                    }
                 }
                 // 2.28: the Mainstream layout's Now Playing view at the right of the page
                 if mainstream {
@@ -4281,7 +4297,7 @@ impl Player {
                 // (2.30) what the buttons took without the slider, for the next frame
                 let measured = right_edge - hb.rect.left() - vol_w;
                 if (measured - fixed).abs() > 0.5 {
-                    ui.data_mut(|d| d.insert_temp(fixed_key, measured));
+                    ui.data_mut(|d| d.insert_temp(fixed_key, if mini { measured - 32.0 } else { measured }));
                     ui.ctx().request_repaint();
                 }
                 if hb.clicked() {
@@ -5087,6 +5103,8 @@ impl Player {
                 self.done_selecting(); // as Done (2.3)
             } else if !had_dialog && self.page == Page::NowPlaying && self.lyrics_wide && self.np_mode() == NpMode::Wide {
                 self.lyrics_wide = false; // Lyrics only: Esc brings the cover back (2.3)
+            } else if !had_dialog && self.scene.close() {
+                // an add-on's scene: Esc shows the album's page (`addonscene.rs`)
             } else if !had_dialog && self.selected_songs.len() > 1 {
                 self.forget_chosen_songs(); // 2.6 (1k): several chosen songs
             } else if !had_dialog {
@@ -7801,8 +7819,6 @@ pub(crate) mod tests {
             frame(&ctx, &mut p);
         }
         assert_eq!((p.page.clone(), p.np_tab), (Page::NowPlaying, NpTab::Lyrics));
-        // the label says what the lyrics are and where they come from
-        assert_eq!(p.lyrics_label_of_now(), ("Synced lyrics".to_string(), ".lrc file".to_string()));
         // the cover with the title and "Artist — Album": one block in the middle of the left half
         let cover = p.np_hits.cover.expect("the cover");
         let links = p.np_hits.links.clone();

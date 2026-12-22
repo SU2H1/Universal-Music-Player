@@ -553,7 +553,8 @@ The user's words, then what both apps do:
    Composers and Years get Rename… the same way (Years: the date's year is replaced, the rest of the date kept).
 5. "The lyrics should display whether lyrics are synced or just a text": Now Playing shows a small label above the
    lyrics: "Synced lyrics" or "Lyrics (not synced)", plus where they come from in secondary text (".lrc file",
-   "inside the file", ".txt file").
+   "inside the file", ".txt file"). Removed from Now Playing and full screen in 2.41.0 (the user's ask of
+   2026-12-22); the Lyrics tab of Properties still shows it.
 6. "When user scrolls while lyrics are synced, a button should appear so they can go back to where the lyrics are
    synced": while the user has scrolled synced lyrics away from the current line (the 3-second pause of the
    automatic scrolling), a pill button "Back to the current line" floats at the bottom of the lyrics column; a click
@@ -3656,6 +3657,22 @@ they play in one sitting) in place of the second. Nothing is sent anywhere.
   still leaves at once. The monthly playlist and the Moods pages use the same ranks.
 - The strengths were set with a simulated listener (the figures are in the changelog's 2.39.0 entry).
 
+## 2.41: the mini player (built on 2026-12-22)
+
+The user's ask of 2026-12-22: "Desktop mini player: a small window that stays on top, with the cover, controls and the
+current lyric line."
+
+### Settled while building
+
+- It is a window beside the big one, not the big one made small: the big window stays as it is, and can be minimised.
+- The controls are Previous, Play/Pause, Next and the position; everything else is one click away in the big window
+  (the cover or the button with two arrows).
+- Its size is fixed (380 x 152 points, growing with the text size of Settings). It opens in the big window's bottom
+  right corner, so on the same screen, then where it was last; the place is not kept over a restart, since that screen
+  may be gone.
+- Without synced lyrics the line says so instead of showing a line that may be wrong.
+- The playback bar shows its button only where the volume slider keeps its full width; Now Playing always has it.
+
 ## 2.40 (built on 2026-12-22)
 
 The user asked (2026-12-22): "could you try reverse engineering YT algorithm?" The model itself runs on Google's servers
@@ -3675,3 +3692,58 @@ offered as a test and not chosen, so none of it is used.
   For You, Rediscover or the Daily Mix. The first day costs nothing; each one after it costs half of the mix's weekly draw,
   for six days at most. It changes only the order, so a mix never gets shorter. Today's days count from tomorrow.
 - Shuffle does not use what was seen: there a skip already says it.
+
+## 2.41: the Vinyl player add-on (built on 2026-12-22)
+
+The user asked (2026-12-22): "add addon where when user clicks on album, it plays an animation of a vinyl coming out of
+a vinyl jacket (with jacket picture and it plays on a vinyl player."
+
+### Settled while building
+
+- It is an add-on, as asked: without it (or with it switched off) a click on an album opens its page as before. It is for
+  the desktop version.
+- A click on an album's cover (the Albums page, an artist's page, Home's rows, the sidebar's covers) shows the jacket
+  with the album's cover; the record slides out, lands on the turntable and turns, and the album starts when the needle
+  comes down. The sidebar and the playback bar stay in reach.
+- **Show album** and Esc open the album's page with the track list; before the needle is down that starts nothing.
+- A song of the album that plays already goes on, and one that is paused is resumed.
+- The record turns only while a song of the album plays, and the tonearm stands where the album has got to.
+- With animations switched off, the record lies on the turntable at once.
+- Add-ons cannot draw, so the add-on describes the scene (shapes and key frames) and the player draws it. The add-on
+  stays small, looks right at every size and in every theme, and other add-ons can show scenes of their own.
+
+## 2.41: your own app logo (built on 2026-12-22)
+
+The user asked (2026-12-22): "Allow user to change the app logo to anything they want", and chose, for the phone, "Also a
+home screen shortcut on Android" (Android changes an app's icon only to others built into it).
+
+### Settled while building
+
+- One logo for the whole app, not one per profile: the shortcuts, the Dock and the taskbar are not a profile's.
+- A picture is fitted whole into the square, never cropped, since a logo cut at its sides is not the logo chosen.
+- The logo shows wherever the system lets an app change its icon (README, "Your own app logo"). What an update makes
+  anew (the `.app`, the menu entry, the installer's shortcuts) gets it back at the next start; the installer keeps it.
+- The installer's shortcuts belong to every user, so changing them asks for an administrator's permission. That is never
+  asked for unless the user presses **Change Them Too…**.
+- On a phone, a picture without gaps fills the icon's shape and one with transparent parts stands on white. The app can
+  give a shortcut another picture later but cannot remove it: the user does that on the home screen.
+
+## 2.41: the Discord status (built on 2026-12-22)
+
+The user asked (2026-12-22): "Discord status: shows what you're playing on your profile", for the desktop app. They
+registered the application "Universal Music Player" on Discord's developer site for it, and chose where the pictures come
+from: "Covers from Cover Art Archive".
+
+### Settled while building
+
+- It tells other people what the user listens to, so **Settings → Scrobbling → Show what I'm playing on Discord** is off
+  until the user turns it on. Each profile has its own switch, and a new profile starts with it off even when the profile
+  it was made from has it on.
+- The profile shows the song as "Listening to", with the title, the artist, the album (over the cover) and the time, and
+  the list of members shows the title. A paused or stopped song is taken away rather than shown as paused.
+- A song without a title tag is not shown, because only its file name is known.
+- Discord takes only web addresses as pictures. The album is looked up on MusicBrainz once, strictly (the same title and
+  artist), and the archive's address of its cover is given when the archive has one; otherwise the app's icon is shown.
+  The user's own covers are not uploaded anywhere.
+- The app speaks to the Discord app on the same computer and to nothing else of Discord's. When Discord is not running it
+  looks again every 15 seconds; the line under the setting says how it stands.

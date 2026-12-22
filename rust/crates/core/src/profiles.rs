@@ -57,7 +57,7 @@ pub const MAX_NAME: usize = 40;
 pub const MAX_PROFILES: usize = 12;
 
 /// The settings each profile has its own value of (the rest are the computer's).
-pub const PERSONAL_SETTINGS: [&str; 11] = [
+pub const PERSONAL_SETTINGS: [&str; 12] = [
     "language",
     "font_family",
     "text_size",
@@ -66,6 +66,7 @@ pub const PERSONAL_SETTINGS: [&str; 11] = [
     "theme",
     "scrobble",
     "scrobble_now_playing",
+    "discord_status",
     "monthly_mix",
     "play_location",
     "device_eq_wins",
@@ -334,7 +335,8 @@ impl Profiles {
     }
 
     /// A new profile called `name`, with the personal settings `cfg` has (so it starts in
-    /// the same language and look) and nothing else; its id.
+    /// the same language and look) and nothing else; its id.  What is shown to other people
+    /// (`discord_status`) starts off, whatever `cfg` has: each profile turns it on itself.
     pub fn add(&mut self, name: &str, cfg: &Settings, now: f64) -> Result<String, NameProblem> {
         if self.profiles.len() >= MAX_PROFILES {
             return Err(NameProblem::TooMany);
@@ -346,6 +348,7 @@ impl Profiles {
                 break id;
             }
         };
+        let cfg = Settings { discord_status: false, ..cfg.clone() };
         let used: Vec<&str> = self.profiles.iter().map(|p| p.colour.as_str()).collect();
         let colour = COLOURS.iter().find(|c| !used.contains(c)).unwrap_or(&COLOURS[self.profiles.len() % COLOURS.len()]);
         self.profiles.push(Profile {
@@ -354,7 +357,7 @@ impl Profiles {
             colour: colour.to_string(),
             picture: String::new(),
             created: now,
-            settings: personal_of(cfg),
+            settings: personal_of(&cfg),
         });
         Ok(id)
     }

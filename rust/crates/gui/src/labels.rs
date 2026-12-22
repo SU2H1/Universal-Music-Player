@@ -422,7 +422,7 @@ mod tests {
         let _ = p.apply_name(NameAction::NewTheme("Light".into()), "Gold Rush");
         p.go(Page::Settings);
         p.settings_group = crate::pages::settings_tab_of("Appearance");
-        HEIGHT.with(|h| h.set(2400.0)); // the whole Appearance page (2.12: with the theme tiles)
+        HEIGHT.with(|h| h.set(2800.0)); // the whole Appearance page (2.12: with the theme tiles; 2.41: the app logo)
         let d = frames(&ctx, &mut p);
         let shown: Vec<&str> = d.texts.iter().map(|(t, _, _)| t.as_str()).collect();
         for key in themes::EXTRA_COLOR_KEYS {

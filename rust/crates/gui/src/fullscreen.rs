@@ -409,6 +409,17 @@ impl Player {
             return;
         }
 
+        // 2.41: the mini player, left of it (opening it leaves full screen)
+        let mini = exit.translate(vec2(-40.0, 0.0));
+        hits.buttons.push(("mini", mini));
+        if icon_at(ui, mini, Icon::MiniPlayer, self.mini.open, true, tr!("Mini player"), "fs-mini-player").clicked() {
+            self.toggle_mini();
+            if self.mini.open {
+                self.leave_full_screen();
+                return;
+            }
+        }
+
         // ---- the middle: the cover, the lyrics, the queue ----
         let middle = Rect::from_min_max(pos2(area.left() + margin, area.top() + 96.0), pos2(area.right() - margin, area.bottom() - 156.0));
         let mut stage = middle;

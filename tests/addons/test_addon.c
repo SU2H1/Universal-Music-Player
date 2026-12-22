@@ -20,7 +20,10 @@
  *   7  "Test Gain" (id "test.gain", "dsp": true, 2.7 second batch): its process() multiplies
  *      every sample by its setting "level" (0 to 1, 0.5 at first), read from the "start"
  *      and "settings" messages, and counts its calls; its command "calls" answers
- *      {"notice": "<n> calls, <channels> channels at <rate> Hz"}.
+ *      {"notice": "<n> calls, <channels> channels at <rate> Hz"};
+ *   8  "Test Scene" (id "test.scene", "scene": true, 2026-12-22): answers the "album" message
+ *      with a small scene that writes the album's title and starts the album after 0.2 seconds;
+ *      for an album titled "Broken" with a scene that is not valid.
  *
  * Built by the tests with cc/gcc/clang (or cl), e.g.
  *   cc -shared -fPIC -O2 -DKIND=0 -I rust/crates/addon-api/include -o good.so test_addon.c
@@ -56,6 +59,8 @@ static const char *INFO =
     " \"description\": \"Changes the volume, for the tests.\","
     " \"commands\": [{\"id\": \"calls\", \"title\": \"Count the calls\"}],"
     " \"settings\": [{\"key\": \"level\", \"label\": \"Level\", \"kind\": \"number\", \"default\": 0.5, \"min\": 0, \"max\": 1}]}";
+#elif KIND == 8
+static const char *INFO = "{\"id\": \"test.scene\", \"name\": \"Test Scene\", \"version\": \"1.0\", \"scene\": true}";
 #else
 static const char *INFO =
     "{\"id\": \"test.echo\", \"name\": \"Test Echo\", \"version\": \"1.2\", \"author\": \"The tests\","
@@ -143,6 +148,15 @@ static char *handle(void *state, const char *message) {
             if (host && host->log) host->log(host->ctx, UMP_LOG_INFO, "a song started");
         }
         return NULL;
+    }
+    if (KIND == 8 && strcmp(type, "album") == 0) {
+        text_after(message, "title", title, sizeof title);
+        if (strcmp(title, "Broken") == 0) return copy_text("{\"scene\": {\"width\": 10}}");
+        snprintf(out, sizeof out,
+                 "{\"scene\": {\"width\": 400, \"height\": 200, \"play_at\": 0.2, \"groups\": [{\"x\": 200, \"y\": 100, \"items\": ["
+                 "{\"shape\": \"cover\", \"size\": 90}, {\"shape\": \"text\", \"text\": \"Scene of %s\", \"y\": 70}]}]}}",
+                 title);
+        return copy_text(out);
     }
     if (strcmp(type, "command") != 0) return NULL;
     text_after(message, "id", id, sizeof id);

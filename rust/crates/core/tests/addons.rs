@@ -46,12 +46,12 @@ fn the_description_is_checked() {
             "settings": [{"key": "n", "label": "N", "kind": "number", "default": 50, "min": 1, "max": 9},
                          {"key": "c", "label": "C", "kind": "choice", "choices": ["x", "y"], "default": "z"},
                          {"key": "t", "label": "T", "kind": "toggle", "default": true}],
-            "dsp": true}"#,
+            "dsp": true, "scene": true}"#,
     )
     .unwrap();
     assert_eq!((m.id.as_str(), m.name.as_str(), m.title()), ("maker.tool", "Tool", "Tool 2.0".to_string()));
     assert_eq!(m.commands.len(), 1);
-    assert!(m.dsp);
+    assert!(m.dsp && m.scene);
     // defaults out of range or not a choice are corrected
     assert_eq!(m.settings[0].default, Value::Float(9.0));
     assert_eq!(m.settings[1].default, Value::Str("x".into()));
