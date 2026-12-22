@@ -1,0 +1,9 @@
+{
+ "strings": {
+  "Mini player": "ミニプレーヤー",
+  "Show the player": "プレーヤーを表示",
+  "Close the mini player": "ミニプレーヤーを閉じる",
+  "This song's lyrics are not synced": "この曲の歌詞は同期されていません"
+ },
+ "patterns": {}
+}

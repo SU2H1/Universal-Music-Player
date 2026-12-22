@@ -3655,3 +3655,19 @@ they play in one sitting) in place of the second. Nothing is sent anywhere.
 - **The Daily Mix** is made from what was known at midnight, so playing it does not change it; a song disliked meanwhile
   still leaves at once. The monthly playlist and the Moods pages use the same ranks.
 - The strengths were set with a simulated listener (the figures are in the changelog's 2.39.0 entry).
+
+## 2.41 (built on 2026-12-22)
+
+The user's ask of 2026-12-22: "Desktop mini player: a small window that stays on top, with the cover, controls and the
+current lyric line."
+
+### Settled while building
+
+- It is a window beside the big one, not the big one made small: the big window stays as it is, and can be minimised.
+- The controls are Previous, Play/Pause, Next and the position; everything else is one click away in the big window
+  (the cover or the button with two arrows).
+- Its size is fixed (380 x 152 points, growing with the text size of Settings). It opens in the big window's bottom
+  right corner, so on the same screen, then where it was last; the place is not kept over a restart, since that screen
+  may be gone.
+- Without synced lyrics the line says so instead of showing a line that may be wrong.
+- The playback bar shows its button only where the volume slider keeps its full width; Now Playing always has it.

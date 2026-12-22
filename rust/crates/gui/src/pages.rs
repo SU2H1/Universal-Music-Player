@@ -2445,6 +2445,10 @@ impl Player {
         if fs.clicked() {
             self.toggle_full_screen();
         }
+        // 2.41: the mini player, left of it
+        let mini_rect = fs_rect.translate(vec2(-32.0, 0.0));
+        self.mini.now_playing = Some(mini_rect);
+        self.mini_button_at(ui, mini_rect, "np-mini-player");
         let Some(path) = self.now.as_ref().map(|n| n.path.clone()) else {
             ui.add_space(ui.available_height() * 0.35);
             ui.vertical_centered(|ui| {

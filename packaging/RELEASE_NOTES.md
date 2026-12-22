@@ -1,14 +1,13 @@
 **Desktop version.** This release is the desktop app for Windows, macOS and Linux. The Android app is separate and is not part of this release.
 
-## What's new in 2.39.0
+## What's new in 2.41.0
 
-Shuffle and the playlists made for you now learn from how you listen, after what is publicly known about YouTube Music, but on your computer only: nothing about your listening is sent anywhere.
+**Mini player.** A small window that stays on top of your other programs, with the cover, the title, Previous, Play/Pause and Next, the position and the lyric line being sung.
 
-- **Shuffle follows you.** Songs you like and hear to the end come sooner, songs you keep skipping later, and songs you just heard wait a while. Skip a few songs and similar ones move back in Up Next at once; hear one to the end or like it and similar ones move forward. Every song still comes once, and songs you queued or moved yourself stay where you put them.
-- **Artists and albums are kept apart** in a shuffle, so the same artist no longer plays twice in a row unless the list has little else.
-- **New For You picks better.** It also looks at the mood, the tempo and the decade of your favourites, and an artist you have loved for years counts for more than one lucky song. New For You and Rediscover change every Monday.
-- **The Daily Mix stays the same all day**, even while you play it. The monthly For You playlist and the Moods pages use the new ranking too.
-- **Fixes:** a shuffle no longer starts with a song you dislike, "no repeats within" remembers the songs played before the app was restarted, Same genre finds every song that shares one of the song's genres, and a shuffled Repeat album no longer starts again with the song that just ended.
+- Open it with the new button next to **Full screen**, on the playback bar, on Now Playing or in the full-screen player. It is there in every theme and uses its colours.
+- Drag it anywhere by an empty part. A click on the cover brings the big window back, and the big window can stay minimised meanwhile.
+- **Space** plays and pauses, and Ctrl/Cmd+← / → change the song, as in the big window.
+- On Linux with Wayland, programs cannot keep themselves on top; use your desktop's **Always on Top** for the window there.
 
 ## Download
 

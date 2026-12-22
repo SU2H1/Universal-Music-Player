@@ -73,6 +73,9 @@ mod layoutwin;
 mod leaderboard;
 mod logwin;
 mod look;
+mod miniplayer; // 2.41: the desktop mini player
+#[cfg(test)]
+mod mini241;
 mod marquee; // APK 1.2: long lines of the phone's player move from right to left
 mod library_pages;
 mod librarydatawin;
