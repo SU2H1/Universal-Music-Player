@@ -630,6 +630,10 @@ impl Player {
                     if pill(ui, pal, Icon::Shuffle, tr!("Shuffle")).clicked() {
                         self.shuffle_list(list.to_vec(), "All Songs");
                     }
+                    // Android 1.6.0: the Skin Head layout's Sort on a phone (`phonethemes.rs`)
+                    if self.state.layout.skinhead() && crate::phone::is_phone(ui.ctx()) {
+                        ui.with_layout(Layout::right_to_left(Align::Center), |ui| self.skinhead_song_sort(ui, pal));
+                    }
                 });
                 ui.add_space(10.0);
                 self.song_table(ui, pal, &list, "All Songs", true);

@@ -483,7 +483,9 @@ impl Player {
         let width = ui.available_width();
         ui.horizontal(|ui| {
             ui.set_min_width(width);
-            let room = (width - 48.0).max(80.0);
+            // (Android 1.6.0: the Skin Head layout has the cards' Sort beside the search icon)
+            let sort = self.state.layout.skinhead() && matches!(kind, "albums" | "artists");
+            let room = (width - if sort { 220.0 } else { 48.0 }).max(80.0);
             ui.scope(|ui| {
                 ui.set_max_width(room);
                 ui.add(egui::Label::new(RichText::new(title).font(look::title(26.0)).color(pal.text)).truncate());
@@ -501,6 +503,9 @@ impl Player {
                         self.page_search.focus = true;
                     }
                     ui.data_mut(|d| d.insert_temp(open_id, open));
+                }
+                if sort {
+                    self.card_sort_button(ui, pal, kind);
                 }
             });
         });

@@ -1,11 +1,28 @@
 ## What's new in <version>
 
-Songs from your computer. The desktop app (2.43.0 or later) now shows which of its songs are not on your phone and copies only those, with your playlists, lyrics files, likes and dislikes.
+### Songs from your computer
+
+The desktop app (2.43.0 or later) now shows which of its songs are not on your phone and copies only those, with your playlists, lyrics files, likes and dislikes.
 
 - **How to begin.** On the phone, open **Network** and turn on **Receive songs from a computer**, then choose **Pair a Computer…**. On the computer, open **Network**, choose your phone under **Phones** and type the code. You pair them only once.
 - **How to connect.** A USB cable with **USB tethering** turned on is the fastest. The phone's Wi-Fi hotspot or a shared Wi-Fi network works too.
 - **Nothing on the phone is changed or deleted.** A playlist you have already only gains the songs it lacks, and a song you marked on the phone keeps its mark.
 - **It goes on with the screen off.** A notification shows the song that is arriving, and copying again goes on where it stopped.
+
+### Ethical and Skin Head on the phone
+
+The **Ethical** and **Skin Head** themes now have phone layouts of their own. Until now they only changed the colours and the font. Choose them under **Settings → Appearance → Theme**.
+
+- **Ethical.** The tabs are Home, Explore (the Song Map), Collection, EQ and Search, with your profile picture at the top left. Home starts with shortcuts to your liked songs, most played playlists, Daily Mix and latest albums, then rows of cards with **View all**. Collection shows the library's pages as cards and your playlists with their covers and number of songs.
+- **Skin Head.** A bar at the top replaces the tabs: Home, Library, EQ, search, **⋯** for everything else, and your profile picture. Home has rows of songs that move sideways, with **See more**. Library has the tabs Recents, Playlists, Artists, Albums and Songs, and you can sort artists, albums and songs.
+- **Every page stays within reach** in both, and the tabs you choose while using Ethical are kept for Ethical alone.
+
+### Also new
+
+- **Moods that fit better.** The app now listens to the whole song instead of going by its key and loudness. After the update your library is analysed once more in the background, and each song keeps its old mood until then. The moods you chose yourself stay.
+- **Leave out instrumental songs.** Turn it on in **Settings → Playback**, and songs marked instrumental stay out of shuffle, Repeat album, the For You mixes and the month's playlist. It is off by default.
+- **Shuffle and the For You mixes follow your taste.** They look at what you like, play and skip, and at what you just listened to, and learn from your own plays. New For You and Rediscover are drawn anew every week.
+- **Fixed:** the Yearly Recap's text no longer runs past the edge of the screen.
 
 ## Download and install
 

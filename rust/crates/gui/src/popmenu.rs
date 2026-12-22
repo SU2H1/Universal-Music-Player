@@ -38,7 +38,7 @@ pub fn show(resp: &Response, popup: egui::Popup<'_>, add: impl FnOnce(&mut Ui)) 
     popup.close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside).width(POPUP_W).show(|ui| {
         ui.set_width(POPUP_W);
         ui.spacing_mut().item_spacing.y = 0.0;
-        egui::ScrollArea::vertical().id_salt("pop-menu").max_height(tall).show(ui, add);
+        egui::ScrollArea::vertical().id_salt("pop-menu").max_height(tall).min_scrolled_height(tall).show(ui, add);
     });
 }
 

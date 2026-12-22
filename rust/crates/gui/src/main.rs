@@ -201,6 +201,7 @@ mod phonehome; // issue #13 item 9: a phone's Home and profile picture
 mod phonemain; // APK 1.1: the Mainstream layout's own phone pages
 mod phonemainplayer; // APK 1.1: the Mainstream layout's player on a phone
 mod phoneanim; // APK 1.1: a phone's animations (pages sliding, the player sliding up and down)
+mod phonethemes; // Android 1.6.0: the Ethical and Skin Head layouts on a phone
 mod phonetabs; // APK 1.1: choosing the tabs at a phone's foot
 mod phonequeue; // APK 1.2: Up Next as a page a finger edits (swipe to remove, hold to move)
 mod phonerecent; // APK 1.2: recent searches under a phone's search box

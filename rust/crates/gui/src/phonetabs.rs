@@ -9,12 +9,12 @@
 //! kept in the layout at once (`layout::set_phone_tabs()`), and the foot follows it.
 
 use egui::{vec2, Align, Layout, RichText, Sense, Ui};
-use realhires::layout::{self, PHONE_TABS, PHONE_TABS_DEFAULT, PHONE_TABS_MOST, PHONE_TABS_ROOT};
+use realhires::layout::{self, PHONE_TABS, PHONE_TABS_MOST, PHONE_TABS_ROOT};
 use realhires::tr;
 
 use crate::icons::{self, Icon};
 use crate::look::{self, Palette};
-use crate::phone::{phone_tab_icon, phone_tab_label};
+use crate::phone::phone_tab_icon;
 use crate::player::Player;
 
 /// The height of a tab's row.
@@ -33,14 +33,14 @@ enum Ask {
 
 /// One row: the tab's icon and name, then its buttons at the right (`buttons`: the icon, whether
 /// it can be pressed, what it asks, its name for the tests). Returns what was pressed.
-fn tab_row(ui: &mut Ui, pal: &Palette, key: &str, buttons: &[(Icon, bool, Ask, &str)], hits: &mut Vec<(String, egui::Rect)>) -> Option<Ask> {
+fn tab_row(ui: &mut Ui, pal: &Palette, key: &str, name: &str, buttons: &[(Icon, bool, Ask, &str)], hits: &mut Vec<(String, egui::Rect)>) -> Option<Ask> {
     let width = ui.available_width();
     let (r, _) = ui.allocate_exact_size(vec2(width, ROW), Sense::hover());
     ui.painter().hline(r.x_range(), r.bottom(), egui::Stroke::new(1.0, pal.separator));
     let icon = egui::Rect::from_center_size(egui::pos2(r.left() + 16.0, r.center().y), vec2(24.0, 24.0));
     icons::paint(ui.painter(), icon, phone_tab_icon(key), pal.text);
     let room = width - 44.0 - buttons.len() as f32 * (BUTTON + 4.0);
-    let name = crate::pages::elided(ui, &phone_tab_label(key), look::text(16.0), pal.text, room.max(40.0));
+    let name = crate::pages::elided(ui, name, look::text(16.0), pal.text, room.max(40.0));
     ui.painter().galley(egui::pos2(r.left() + 44.0, r.center().y - name.size().y / 2.0), name, pal.text);
     let mut asked = None;
     let mut right = egui::Rect::from_min_max(egui::pos2(r.right() - buttons.len() as f32 * (BUTTON + 4.0), r.top()), r.max);
@@ -67,7 +67,8 @@ fn tab_row(ui: &mut Ui, pal: &Palette, key: &str, buttons: &[(Icon, bool, Ask, &
 impl Player {
     /// Settings → Appearance → Layout on a phone: the tabs at the foot.
     pub(crate) fn phone_tabs_chooser(&mut self, ui: &mut Ui, pal: &Palette) {
-        let tabs = self.state.layout.phone_tabs.clone();
+        let tabs = self.state.layout.chosen_phone_tabs().clone();
+        let default = layout::default_phone_tabs(&self.state.layout.style);
         let mut hits = vec![];
         let mut new: Option<Vec<String>> = None;
         ui.add_space(14.0);
@@ -81,15 +82,16 @@ impl Player {
             .wrap(),
         );
         // (the Mainstream layout's phone pages have their own tabs, `phonemain::MAIN_TABS`)
-        if self.main_phone() {
-            ui.add(
-                egui::Label::new(
-                    RichText::new(tr!("The Mainstream layout keeps its own tabs: Home, Search, My Library, EQ and Create. These are for the other layouts."))
-                        .size(13.0)
-                        .color(pal.accent),
-                )
-                .wrap(),
-            );
+        // (nor has the Skin Head layout tabs at the foot, `phonethemes.rs`)
+        let own = if self.main_phone() {
+            Some(tr!("The Mainstream layout keeps its own tabs: Home, Search, My Library, EQ and Create. These are for the other layouts."))
+        } else if self.state.layout.skinhead() {
+            Some(tr!("The Skin Head layout has its bar at the top instead of tabs: Home, Library, EQ, Search and More. These are for the other layouts."))
+        } else {
+            None
+        };
+        if let Some(text) = own {
+            ui.add(egui::Label::new(RichText::new(text).size(13.0).color(pal.accent)).wrap());
         }
         ui.add_space(4.0);
         let roots = tabs.iter().filter(|k| PHONE_TABS_ROOT.contains(&k.as_str())).count();
@@ -102,7 +104,7 @@ impl Player {
                 (Icon::Close, removable, Ask::Remove, "tabs_remove"),
             ];
             let mut v = tabs.clone();
-            match tab_row(ui, pal, key, &buttons, &mut hits) {
+            match tab_row(ui, pal, key, &self.phone_tab_name(key), &buttons, &mut hits) {
                 Some(Ask::Up) => v.swap(i, i - 1),
                 Some(Ask::Down) => v.swap(i, i + 1),
                 Some(Ask::Remove) => {
@@ -121,19 +123,19 @@ impl Player {
         }
         ui.add_space(2.0);
         for (key, _) in PHONE_TABS.iter().filter(|(k, _)| !tabs.iter().any(|t| t == k)) {
-            if let Some(Ask::Add) = tab_row(ui, pal, key, &[(Icon::Plus, !full, Ask::Add, "tabs_add")], &mut hits) {
+            if let Some(Ask::Add) = tab_row(ui, pal, key, &self.phone_tab_name(key), &[(Icon::Plus, !full, Ask::Add, "tabs_add")], &mut hits) {
                 let mut v = tabs.clone();
                 v.push(key.to_string());
                 new = Some(v);
             }
         }
         ui.spacing_mut().item_spacing.y = 4.0;
-        if tabs.iter().map(String::as_str).ne(PHONE_TABS_DEFAULT) {
+        if tabs.iter().map(String::as_str).ne(default.iter().copied()) {
             ui.add_space(8.0);
             let b = crate::style::flat_button(ui, tr!("Back to the Default"), true);
             hits.push(("tabs_default".to_string(), b.rect));
             if b.clicked() {
-                new = Some(PHONE_TABS_DEFAULT.iter().map(|k| k.to_string()).collect());
+                new = Some(default.iter().map(|k| k.to_string()).collect());
             }
         }
         self.phone.tab_rows = hits;
