@@ -103,8 +103,17 @@ fn shuffle_239_follows_what_the_user_skips_and_likes() {
 
     // ---- techno skipped again and again in this sitting, as the play history has it
     p.set_shuffle("library");
-    p.play_list(paths.clone(), Some(&paths[0]), "Library");
-    assert_eq!(up(&p).len(), SONGS - 1);
+    // (from an order that chance has not already put techno last in: there it could hardly fall)
+    let mut tries = 0;
+    loop {
+        p.play_list(paths.clone(), Some(&paths[0]), "Library");
+        assert_eq!(up(&p).len(), SONGS - 1);
+        tries += 1;
+        if techno(&p) <= 19.0 {
+            break;
+        }
+        assert!(tries < 60, "techno always comes late");
+    }
     let (before, order) = (techno(&p), up(&p));
     let skipped: Vec<Track> = [1, 3, 5, 7, 9].iter().map(|n| p.lib.track(&paths[*n]).unwrap().clone()).collect();
     let now = crate::foryou::now();
