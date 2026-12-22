@@ -1136,11 +1136,7 @@ mod tests {
         let there = compare(&mine, &phone);
         let mut found: Vec<&str> = there.keys().map(String::as_str).collect();
         found.sort();
-        let mut want = vec!["/m/Two.flac", "/m/other/01 One.flac"];
-        if cfg!(not(windows)) {
-            want.insert(0, "/m/AC:DC.flac");
-        }
-        assert_eq!(found, want);
+        assert_eq!(found, ["/m/AC:DC.flac", "/m/Two.flac", "/m/other/01 One.flac"]);
         assert_eq!(there["/m/Two.flac"], phone[1].code);
     }
 
