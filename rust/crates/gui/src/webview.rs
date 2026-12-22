@@ -76,7 +76,6 @@ mod native {
             let view = WebViewBuilder::new_with_web_context(&mut context)
                 .with_bounds(rect(place))
                 .with_url(url)
-                .with_background_color((0, 0, 0, 255))
                 .with_autoplay(true)
                 .with_accept_first_mouse(true)
                 .with_navigation_handler(|url| super::allowed(&url))
