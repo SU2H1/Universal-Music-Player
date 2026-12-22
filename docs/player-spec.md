@@ -3703,3 +3703,22 @@ The user chose (2026-12-13): inside the player on Windows and macOS, in the brow
   player overlaps it, and says so.
 - It goes to web pages only, saves no downloads, and is given no camera, microphone or place; a link that wants a window of
   its own opens in the browser. A view that cannot be made (no WebView2) opens the browser, with the reason in the log.
+
+## 2.43 and Android 1.6 (built on 2026-12-22)
+
+The user: "Also implement within program for seamless file transfer via app to apk (as an example, what songs are not
+trasnfered, only transfer songs that aren't there, transfer playlist etc)"; then, asked about lyrics, "Lyrics files too";
+then "likes and dislikes too, so like merge the ones on pc to apk".
+
+### Settled while building
+
+- **One direction**: from the computer to the phone. Nothing on the phone is changed or deleted, and nothing comes back.
+- **The same song**: the same file name and size, or the same title, artist, album and length (within two seconds), so a
+  song in another folder or format on the phone is not copied twice.
+- **Playlists**: one of the same name only gains the songs it lacks, in the computer's order. A month's For You playlist is
+  listed but not ticked, because the app on the phone makes one of its own songs.
+- **Likes and dislikes**: the computer's are added; a song marked on the phone keeps its mark, also the opposite one.
+- **Everything is ticked when it fits** (with 200 MB left free), else nothing, so the user chooses.
+- **Not copied**: picture files beside the songs, playlist pictures, play history, settings.
+- **The connection**: the paired remote's server on the phone; the computer connects to it. USB tethering is recommended
+  because Android gives an app no other way to use the cable, and it works where a Wi-Fi network keeps its devices apart.

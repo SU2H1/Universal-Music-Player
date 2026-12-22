@@ -35,6 +35,10 @@ ring = { version = "0.17.14", default-features = false }
 roxmltree = "0.21"
 socket2 = { version = "0.6", features = ["all"] }
 
+# 2.43: the free space of the folder received songs go to and the device's own addresses
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
+
 # 2.27 (item 3b): writing audio CDs on Windows through IMAPI2, with the windows crate the app already uses
 [target.'cfg(windows)'.dependencies]
 windows = { version = "0.62", features = [

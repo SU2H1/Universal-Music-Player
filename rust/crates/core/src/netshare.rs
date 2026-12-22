@@ -281,6 +281,14 @@ pub fn computer_name() -> String {
     if cfg!(windows) {
         return std::env::var("COMPUTERNAME").unwrap_or_default().trim().to_string();
     }
+    if cfg!(target_os = "android") {
+        // (a phone's host name is "localhost"; its model is what its owner calls it)
+        let model = crate::probe::command("getprop").arg("ro.product.model").output();
+        let name = model.map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string()).unwrap_or_default();
+        if !name.is_empty() {
+            return name;
+        }
+    }
     if cfg!(target_os = "macos") {
         if let Ok(out) = crate::probe::command("scutil").args(["--get", "ComputerName"]).output() {
             let name = String::from_utf8_lossy(&out.stdout).trim().to_string();
@@ -488,6 +496,89 @@ pub fn local_ip_towards(to: SocketAddr) -> Option<IpAddr> {
     sock.local_addr().ok().map(|a| a.ip()).filter(|ip| !ip.is_unspecified())
 }
 
+/// 2.43: the addresses of the routers this computer sends to when nothing nearer is known (its
+/// default routes), those on the local network only.  A phone whose hotspot or USB tethering this
+/// computer uses is the router of that network, so it is found without a search
+/// (`transfer::find_phones()`).
+pub fn gateways() -> Vec<Ipv4Addr> {
+    let text = |program: &str, args: &[&str]| {
+        crate::probe::command(program).args(args).output().map(|o| String::from_utf8_lossy(&o.stdout).into_owned()).unwrap_or_default()
+    };
+    let mut found = if cfg!(windows) {
+        gateways_of_route_print(&text("route", &["print", "-4", "0.0.0.0"]))
+    } else if cfg!(target_os = "macos") {
+        gateways_of_netstat(&text("netstat", &["-rn", "-f", "inet"]))
+    } else {
+        gateways_of_proc(&std::fs::read_to_string("/proc/net/route").unwrap_or_default())
+    };
+    found.retain(|ip| upnp::is_local(IpAddr::V4(*ip)) && !ip.is_loopback());
+    let mut seen = std::collections::HashSet::new();
+    found.retain(|ip| seen.insert(*ip));
+    found
+}
+
+/// Linux's /proc/net/route: the gateway is the third column, hexadecimal in the machine's order.
+fn gateways_of_proc(text: &str) -> Vec<Ipv4Addr> {
+    text.lines()
+        .filter_map(|l| {
+            let c: Vec<&str> = l.split_whitespace().collect();
+            let gateway = u32::from_str_radix(c.get(2)?, 16).ok()?;
+            (*c.get(1)? == "00000000" && gateway != 0).then(|| Ipv4Addr::from(gateway.to_ne_bytes()))
+        })
+        .collect()
+}
+
+/// Windows' `route print`: "0.0.0.0  0.0.0.0  <gateway>  <interface>  <metric>", the same in
+/// every language ("On-link", also translated, is no address).
+fn gateways_of_route_print(text: &str) -> Vec<Ipv4Addr> {
+    text.lines()
+        .filter_map(|l| {
+            let c: Vec<&str> = l.split_whitespace().collect();
+            (*c.first()? == "0.0.0.0" && *c.get(1)? == "0.0.0.0").then(|| c.get(2)?.parse().ok()).flatten()
+        })
+        .collect()
+}
+
+/// macOS's `netstat -rn`: "default  <gateway>  <flags>  <interface>" (a "link#12" is no address).
+fn gateways_of_netstat(text: &str) -> Vec<Ipv4Addr> {
+    text.lines()
+        .filter_map(|l| {
+            let c: Vec<&str> = l.split_whitespace().collect();
+            (*c.first()? == "default").then(|| c.get(1)?.parse().ok()).flatten()
+        })
+        .collect()
+}
+
+/// 2.43: every address of this device on a local network (a phone with its hotspot on has two or
+/// more: Wi-Fi's or the hotspot's, and the cable's), for the user to type elsewhere.
+pub fn local_addresses() -> Vec<Ipv4Addr> {
+    let mut out: Vec<Ipv4Addr> = vec![];
+    #[cfg(unix)]
+    unsafe {
+        let mut list: *mut libc::ifaddrs = std::ptr::null_mut();
+        if libc::getifaddrs(&mut list) == 0 {
+            let mut at = list;
+            while !at.is_null() {
+                let a = &*at;
+                if !a.ifa_addr.is_null() && i32::from((*a.ifa_addr).sa_family) == libc::AF_INET {
+                    let ip = (*(a.ifa_addr as *const libc::sockaddr_in)).sin_addr.s_addr;
+                    out.push(Ipv4Addr::from(ip.to_ne_bytes()));
+                }
+                at = a.ifa_next;
+            }
+            libc::freeifaddrs(list);
+        }
+    }
+    if out.is_empty() {
+        if let Some(IpAddr::V4(ip)) = local_ip_towards(SocketAddr::from((SSDP_ADDR, SSDP_PORT))) {
+            out.push(ip);
+        }
+    }
+    out.retain(|ip| upnp::is_local(IpAddr::V4(*ip)) && !ip.is_loopback());
+    out.dedup();
+    out
+}
+
 pub(crate) fn ssdp_socket(port: u16) -> std::io::Result<UdpSocket> {
     use socket2::{Domain, Protocol, Socket, Type};
     let sock = Socket::new(Domain::IPV4, Type::DGRAM, Some(Protocol::UDP))?;
@@ -634,7 +725,10 @@ pub(crate) struct Request {
 /// The most a request's first line and headers may take together.
 const MAX_HEAD: u64 = 32 * 1024;
 
-pub(crate) fn read_request(stream: &TcpStream) -> std::io::Result<Option<Request>> {
+/// A request's first line and headers, read up to its body: the request (its body empty), the
+/// body's length and the reader that stands at its start (2.43: a song sent to a phone is read
+/// from it piece by piece, `transfer`).
+pub(crate) fn read_head(stream: &TcpStream) -> std::io::Result<Option<(Request, u64, BufReader<TcpStream>)>> {
     let mut reader = BufReader::new(stream.try_clone()?);
     // 2.38.2: the head is read up to its limit and no further; a line without an end was taken
     // into the memory whole, before anything asked who sends it
@@ -664,13 +758,23 @@ pub(crate) fn read_request(stream: &TcpStream) -> std::io::Result<Option<Request
             headers.insert(k.trim().to_ascii_lowercase(), v.trim().to_string());
         }
     }
-    let len: usize = headers.get("content-length").and_then(|l| l.parse().ok()).unwrap_or(0);
+    let len: u64 = headers.get("content-length").and_then(|l| l.parse().ok()).unwrap_or(0);
+    Ok(Some((Request { method, target, headers, body: vec![] }, len, reader)))
+}
+
+/// The body of a request read by `read_head()`; None when it is longer than a request may be.
+pub(crate) fn read_body(req: &mut Request, len: u64, reader: &mut BufReader<TcpStream>) -> std::io::Result<Option<()>> {
     if len > 4 * 1024 * 1024 { // 2.16: a connected library's changes (a long playlist)
         return Ok(None);
     }
-    let mut body = vec![0u8; len];
-    reader.read_exact(&mut body)?;
-    Ok(Some(Request { method, target, headers, body }))
+    req.body = vec![0u8; len as usize];
+    reader.read_exact(&mut req.body)?;
+    Ok(Some(()))
+}
+
+pub(crate) fn read_request(stream: &TcpStream) -> std::io::Result<Option<Request>> {
+    let Some((mut req, len, mut reader)) = read_head(stream)? else { return Ok(None) };
+    Ok(read_body(&mut req, len, &mut reader)?.map(|_| req))
 }
 
 pub(crate) fn respond(stream: &mut TcpStream, code: u16, reason: &str, headers: &[(&str, String)], body: &[u8], head: bool) -> std::io::Result<()> {
@@ -1091,5 +1195,27 @@ mod tests {
         assert_eq!(one[0].title, "Second");
         assert_eq!(lib.browse("nope", "BrowseDirectChildren", 0, 0, base), Err(701));
         assert_eq!(lib.browse("0", "Sideways", 0, 0, base), Err(402));
+    }
+}
+
+#[cfg(test)]
+mod tests243 {
+    use super::*;
+
+    #[test]
+    fn default_routes_of_every_system() {
+        let ip = |s: &str| s.parse::<Ipv4Addr>().unwrap();
+        let hex = |s: &str| format!("{:08X}", u32::from_ne_bytes(ip(s).octets()));
+        let proc = format!(
+            "Iface\tDestination\tGateway\tFlags\nusb0\t00000000\t{}\t0003\nusb0\t{}\t00000000\t0001\n",
+            hex("10.236.24.17"),
+            hex("10.236.24.0")
+        );
+        assert_eq!(gateways_of_proc(&proc), [ip("10.236.24.17")]);
+        let windows = "IPv4 ルート テーブル\r\nアクティブ ルート:\r\n          0.0.0.0          0.0.0.0       172.18.0.1      172.18.0.8     25\r\n          0.0.0.0          0.0.0.0    192.168.42.129   192.168.42.5     50\r\n          0.0.0.0          0.0.0.0         リンク上      10.0.0.2     50\r\n        127.0.0.0        255.0.0.0         On-link         127.0.0.1    331\r\n";
+        assert_eq!(gateways_of_route_print(windows), [ip("172.18.0.1"), ip("192.168.42.129")]);
+        let mac = "Routing tables\n\nInternet:\nDestination        Gateway            Flags               Netif Expire\ndefault            172.17.0.1         UGScg                 en0\ndefault            192.168.42.129     UGScIg                en7\ndefault            link#22            UCSIg           bridge100      !\n127                127.0.0.1          UCS                   lo0\n";
+        assert_eq!(gateways_of_netstat(mac), [ip("172.17.0.1"), ip("192.168.42.129")]);
+        assert!(gateways().iter().chain(&local_addresses()).all(|ip| upnp::is_local(IpAddr::V4(*ip)) && !ip.is_loopback()));
     }
 }

@@ -177,6 +177,8 @@ mod themes211;
 mod themeswitch;
 mod netpage;
 mod playon;
+mod phonereceive;
+mod phonesend;
 mod remotectl;
 mod connlib;
 mod mediacontrols;
@@ -247,6 +249,8 @@ mod fixes230;
 mod fixes231;
 #[cfg(test)]
 mod webinfo232;
+#[cfg(test)]
+mod transfer243;
 mod upnext;
 mod vstwin;
 mod web;
