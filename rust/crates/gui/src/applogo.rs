@@ -248,6 +248,14 @@ fn own_ico() -> Option<PathBuf> {
     Some(to)
 }
 
+/// Windows: whether the shortcuts of every user still show a logo that is no longer in use,
+/// because the permission to change them back was not given.
+fn left_beside_program() -> bool {
+    let home = std::env::current_exe().ok().filter(|_| cfg!(windows)).and_then(|e| Some(e.parent()?.to_path_buf()));
+    let names = home.and_then(|h| std::fs::read_dir(h).ok()).into_iter().flatten().flatten().map(|e| e.file_name());
+    names.into_iter().any(|n| n.to_string_lossy().starts_with(COPY_PREFIX))
+}
+
 /// Windows: the shortcuts to this program show the logo in use.
 #[cfg(windows)]
 fn outside() -> Outcome {
@@ -342,7 +350,7 @@ impl Logo {
         {
             self.window = crate::applogo_win::Icons::of(window);
         }
-        if own().is_some() {
+        if own().is_some() || left_beside_program() {
             self.change_outside(ctx, outside);
         }
     }
