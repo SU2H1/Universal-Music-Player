@@ -3288,6 +3288,7 @@ dependencies = [
  "chrono",
  "crc32fast",
  "flate2",
+ "libc",
  "libloading",
  "realfft",
  "ring",

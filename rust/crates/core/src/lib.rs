@@ -82,6 +82,7 @@ pub mod taskbar;
 pub mod taste;
 pub mod textmatch;
 pub mod themes;
+pub mod transfer;
 pub mod trash;
 pub mod update;
 pub mod upnp;

@@ -38,6 +38,10 @@ use crate::upnp::{self, SSDP_ADDR, SSDP_PORT};
 
 /// The device type the controlled player is found by.
 pub const REMOTE_PLAYER: &str = "urn:schemas-su2h1:device:RemotePlayer:1";
+/// 2.41: the words of the description's `modelDescription`: whether paired computers may control
+/// the player or use its library now, and whether it receives songs from them (`transfer`).
+const CONTROLLED: &str = "controlled";
+const RECEIVES: &str = "receives-songs";
 /// The TCP port asked for first (the library is shared on `netshare::DEFAULT_PORT`, one lower).
 pub const DEFAULT_PORT: u16 = 52101;
 /// How long a pairing code can be typed.
@@ -291,7 +295,7 @@ impl Command {
 }
 
 /// Whether `c` looks like a song code (`song_hash()`: hexadecimal digits).
-fn is_code(c: &str) -> bool {
+pub(crate) fn is_code(c: &str) -> bool {
     !c.is_empty() && c.len() <= 64 && c.bytes().all(|b| b.is_ascii_hexdigit())
 }
 
@@ -539,6 +543,8 @@ pub struct Hub {
     changes: Mutex<Vec<crate::connlib::Change>>,
     /// 2.29: the phone's page, made by `page_html()` with the app's texts
     page: RwLock<String>,
+    /// 2.41: songs, playlists and marks a paired computer sends (`receive_songs`)
+    inbox: crate::transfer::Inbox,
 }
 
 /// 2.16: what the player offers paired computers of its library (`share_library` on).
@@ -568,7 +574,13 @@ impl Hub {
             offer: RwLock::new(None),
             changes: Mutex::new(vec![]),
             page: RwLock::new(page_html("en", &[])),
+            inbox: Default::default(),
         })
+    }
+
+    /// 2.41: what paired computers send to this device.
+    pub fn inbox(&self) -> &crate::transfer::Inbox {
+        &self.inbox
     }
 
     /// 2.29: the texts of the phone's page in the app's language (`lang` as "en" or "ja"):
@@ -745,13 +757,20 @@ impl Hub {
         Ok(token)
     }
 
-    fn allowed(&self, req: &Request) -> bool {
-        let Some(token) = req.headers.get("authorization").and_then(|a| a.strip_prefix("Bearer ")).map(str::trim) else { return false };
+    /// The paired device a request comes from (its token), or None.
+    fn sender(&self, req: &Request) -> Option<Paired> {
+        let token = req.headers.get("authorization").and_then(|a| a.strip_prefix("Bearer ")).map(str::trim)?;
         if token.len() != 64 {
-            return false;
+            return None;
         }
         let h = token_hash(token);
-        self.paired.read().unwrap_or_else(|e| e.into_inner()).iter().any(|p| p.token_hash == h)
+        self.paired.read().unwrap_or_else(|e| e.into_inner()).iter().find(|p| p.token_hash == h).cloned()
+    }
+
+    /// 2.41: the path of a song named by its code: one of the library, or one that arrived in
+    /// this run and is not in the library yet.
+    fn path_here(&self, code: &str) -> Option<String> {
+        self.songs().path_of(code).map(str::to_string).or_else(|| self.inbox.path_of(code))
     }
 }
 
@@ -973,10 +992,11 @@ fn description(shared: &Shared) -> String {
         "<?xml version=\"1.0\" encoding=\"utf-8\"?>\r\n<root xmlns=\"urn:schemas-upnp-org:device-1-0\">\
          <specVersion><major>1</major><minor>0</minor></specVersion><device>\
          <deviceType>{REMOTE_PLAYER}</deviceType><friendlyName>{}</friendlyName><manufacturer>SU2H1</manufacturer>\
-         <manufacturerURL>{}</manufacturerURL><modelName>{}</modelName><modelNumber>{}</modelNumber><modelURL>{}</modelURL>\
+         <manufacturerURL>{}</manufacturerURL><modelDescription>{}</modelDescription><modelName>{}</modelName><modelNumber>{}</modelNumber><modelURL>{}</modelURL>\
          <UDN>{}</UDN><serviceList></serviceList></device></root>",
         upnp::xml_escape(&shared.hub.name()),
         crate::PROJECT_URL,
+        [(shared.hub.control() || shared.hub.offer().is_some(), CONTROLLED), (shared.hub.inbox.is_open(), RECEIVES)].iter().filter(|(on, _)| *on).map(|(_, w)| *w).collect::<Vec<_>>().join(" "),
         upnp::xml_escape(upnp::MODEL_NAME),
         crate::VERSION,
         crate::PROJECT_URL,
@@ -987,12 +1007,21 @@ fn description(shared: &Shared) -> String {
 fn handle(mut stream: TcpStream, shared: &Shared) -> std::io::Result<()> {
     stream.set_read_timeout(Some(Duration::from_secs(15)))?;
     stream.set_write_timeout(Some(Duration::from_secs(30)))?;
-    let Some(req) = netshare::read_request(&stream)? else { return Ok(()) };
+    let Some((mut req, len, mut body)) = netshare::read_head(&stream)? else { return Ok(()) };
     let path = req.target.split('?').next().unwrap_or("").to_string();
     let hub = &shared.hub;
     let needs_token = matches!(path.as_str(), "/status" | "/command" | "/search" | "/library" | "/changes") || path.starts_with("/cover/");
-    if needs_token && !hub.allowed(&req) {
+    let transfer = path == "/transfer" || path.starts_with("/transfer/");
+    let sender = if needs_token || transfer { hub.sender(&req) } else { None };
+    if (needs_token || transfer) && sender.is_none() {
         return send_json(&mut stream, 401, &error_json(NOT_PAIRED));
+    }
+    // 2.41: a song is read piece by piece, so it goes on before the body is read
+    if let Some(from) = sender.filter(|_| transfer) {
+        return handle_transfer(stream, hub, &from.name, req, len, body);
+    }
+    if netshare::read_body(&mut req, len, &mut body)?.is_none() {
+        return Ok(());
     }
     // 2.16: the control needs `remote_control`; the library is answered on its own
     if matches!(path.as_str(), "/status" | "/command" | "/search") && !hub.control() {
@@ -1086,6 +1115,56 @@ fn handle(mut stream: TcpStream, shared: &Shared) -> std::io::Result<()> {
     }
 }
 
+/// 2.41: what a paired computer sends to this device (`transfer`).
+fn handle_transfer(mut stream: TcpStream, hub: &Hub, from: &str, mut req: Request, len: u64, mut body: std::io::BufReader<TcpStream>) -> std::io::Result<()> {
+    use crate::transfer::{self, Arrival};
+    let inbox = &hub.inbox;
+    let refuse = |stream: &mut TcpStream, (code, why): (u16, &'static str)| send_json(stream, code, &error_json(why));
+    if (req.method.as_str(), req.target.split('?').next().unwrap_or("")) == ("POST", "/transfer/song") {
+        stream.set_read_timeout(Some(Duration::from_secs(30)))?;
+        let result = inbox.take_song(&transfer::Asked::of(&req.target), from, &mut body, len);
+        hub.wake();
+        return match result {
+            Ok(code) => send_json(&mut stream, 200, &json::dumps(&Obj::new().put("code", code).build(), json::Style::COMPACT)),
+            Err(e) => refuse(&mut stream, e),
+        };
+    }
+    if netshare::read_body(&mut req, len, &mut body)?.is_none() {
+        return Ok(());
+    }
+    let text = || String::from_utf8_lossy(&req.body).into_owned();
+    let paths = |codes: Vec<String>| codes.iter().filter_map(|c| hub.path_here(c)).collect::<Vec<_>>();
+    let result = match (req.method.as_str(), req.target.split('?').next().unwrap_or("")) {
+        ("GET", "/transfer") => {
+            let songs = hub.songs();
+            let found = inbox.inventory(&hub.name(), from, songs.tracks());
+            hub.wake();
+            return match found {
+                Ok(i) => send_json(&mut stream, 200, &i.to_json()),
+                Err(e) => refuse(&mut stream, e),
+            };
+        }
+        ("POST", "/transfer/lyrics") => match hub.path_here(&query_value(&req.target, "song")) {
+            Some(path) => inbox.take_lyrics(&path, &query_value(&req.target, "ext"), &req.body),
+            None => Err((404, transfer::NO_SUCH_SONG)),
+        },
+        ("POST", "/transfer/playlist") => match transfer::playlist_from_json(&text()) {
+            Some((name, codes)) => inbox.push(Arrival::Playlist(name, paths(codes))),
+            None => Err((400, BAD_REQUEST)),
+        },
+        ("POST", "/transfer/marks") => match transfer::marks_from_json(&text()) {
+            Some((liked, disliked)) => inbox.push(Arrival::Marks(paths(liked), paths(disliked))),
+            None => Err((400, BAD_REQUEST)),
+        },
+        _ => return netshare::respond(&mut stream, 404, "Not Found", &[], b"", false),
+    };
+    hub.wake();
+    match result {
+        Ok(()) => send_json(&mut stream, 200, "{}"),
+        Err(e) => refuse(&mut stream, e),
+    }
+}
+
 // ---------------------------------------------------------------- the client ---
 
 /// A player that can be controlled, as found on the network.
@@ -1097,6 +1176,10 @@ pub struct Player {
     pub base: String,
     pub name: String,
     pub udn: String,
+    /// 2.41: whether it receives songs from paired computers now (a phone)
+    pub receives: bool,
+    /// 2.41: whether it can be controlled or its library used (false: it only receives songs)
+    pub plays: bool,
 }
 
 /// A description document read, if it is a controllable player's.
@@ -1107,9 +1190,13 @@ pub fn parse_player(location: &str, xml: &str) -> Option<Player> {
     if text("deviceType") != REMOTE_PLAYER {
         return None;
     }
+    let words = text("modelDescription");
+    let receives = words.split_whitespace().any(|w| w == RECEIVES);
+    // (a version before 2.41 says nothing: it runs only to be controlled or for its library)
+    let plays = !receives || words.split_whitespace().any(|w| w == CONTROLLED);
     let (host, port, _) = upnp::split_url(location)?;
     let host = if host.contains(':') { format!("[{host}]") } else { host };
-    Some(Player { location: location.to_string(), base: format!("http://{host}:{port}"), name: text("friendlyName"), udn: text("UDN") })
+    Some(Player { location: location.to_string(), base: format!("http://{host}:{port}"), name: text("friendlyName"), udn: text("UDN"), receives, plays })
 }
 
 /// Reads the description at `location` (an address on the local network).
@@ -1172,7 +1259,7 @@ fn agent() -> ureq::Agent {
         .build()
 }
 
-fn local(base: &str) -> Result<(), String> {
+pub(crate) fn local(base: &str) -> Result<(), String> {
     if upnp::is_local_url(base) {
         Ok(())
     } else {
@@ -1181,7 +1268,7 @@ fn local(base: &str) -> Result<(), String> {
 }
 
 /// An answer's body, or the sentence of its failure (`NOT_PAIRED` for 401).
-fn answer(resp: Result<ureq::Response, ureq::Error>) -> Result<String, String> {
+pub(crate) fn answer(resp: Result<ureq::Response, ureq::Error>) -> Result<String, String> {
     match resp {
         Ok(r) => r.into_string().map_err(|e| format!("The other device's answer could not be read ({e}).")),
         Err(ureq::Error::Status(401, _)) => Err(NOT_PAIRED.to_string()),
