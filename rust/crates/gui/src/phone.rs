@@ -1278,6 +1278,7 @@ impl Player {
         let mut held = None;
         self.phone.rows.clear();
         egui::ScrollArea::vertical().auto_shrink([false, false]).id_salt(("songs", name)).show_rows(ui, rh, nf + list.len(), |ui, range| {
+            self.rows_on_screen = crate::pages::songs_on_screen(&range, nf, nf + list.len());
             for i in range {
                 if i < nf {
                     if let Some(p) = self.folder_row(ui, pal, &folders[i], i, w) {

@@ -896,6 +896,10 @@ pub struct Player {
     pub queue: Option<PlayQueue>,
     /// 2.39: what shuffle knows about the listener (`shuffletaste.rs`)
     pub(crate) shuffle_ranks: Option<crate::shuffletaste::Ranks>,
+    /// 2.40: how much each part of a song matters to the listener (`strengths()`)
+    pub(crate) learned: crate::shuffletaste::Learned,
+    /// 2.40: the songs of the list drawn last that are on the screen (indexes into it)
+    pub(crate) rows_on_screen: std::ops::Range<usize>,
     pub queue_name: String,
     pub now: Option<NowPlaying>,
     /// a message for the LCD's second line, and when playback moves on after it
@@ -1445,6 +1449,8 @@ impl Player {
             profiles: crate::profilewin::ProfileUi::new(profile_list),
             shuffle_button: egui::Rect::NOTHING,
             shuffle_ranks: None,
+            learned: Default::default(),
+            rows_on_screen: 0..0,
             alltags: None,
             cover_win: None,
             mb_win: None,
@@ -3297,6 +3303,7 @@ impl Player {
         }
         self.history_gen += 1;
         self.shuffle_ranks = None;
+        self.learned.forget();
     }
 
     // ------------------------------------------- playlists and dislikes ---

@@ -1,14 +1,14 @@
 **Desktop version.** This release is the desktop app for Windows, macOS and Linux. The Android app is separate and is not part of this release.
 
-## What's new in 2.39.0
+## What's new in 2.41.0
 
-Shuffle and the playlists made for you now learn from how you listen, after what is publicly known about YouTube Music, but on your computer only: nothing about your listening is sent anywhere.
+The app's logo can now be any picture you like. Open **Settings → Appearance → App logo**, press **Choose a Picture…** and pick a picture; **Use the Original Logo** goes back at any time.
 
-- **Shuffle follows you.** Songs you like and hear to the end come sooner, songs you keep skipping later, and songs you just heard wait a while. Skip a few songs and similar ones move back in Up Next at once; hear one to the end or like it and similar ones move forward. Every song still comes once, and songs you queued or moved yourself stay where you put them.
-- **Artists and albums are kept apart** in a shuffle, so the same artist no longer plays twice in a row unless the list has little else.
-- **New For You picks better.** It also looks at the mood, the tempo and the decade of your favourites, and an artist you have loved for years counts for more than one lucky song. New For You and Rediscover change every Monday.
-- **The Daily Mix stays the same all day**, even while you play it. The monthly For You playlist and the Moods pages use the new ranking too.
-- **Fixes:** a shuffle no longer starts with a song you dislike, "no repeats within" remembers the songs played before the app was restarted, Same genre finds every song that shares one of the song's genres, and a shuffled Repeat album no longer starts again with the song that just ended.
+- **Where it shows.** The window and the taskbar or Dock change at once, and so does what you start the app with: on Windows the app's shortcuts, on macOS the app in Finder and Launchpad, on Linux the entry in the applications menu that `install.sh` makes.
+- **Any picture works.** PNG, JPEG, WebP, BMP, GIF, TIFF and ICO files are fine. A picture that is not square is shown whole, with transparent edges, and the file you chose is never changed.
+- **Windows asks first for shared shortcuts.** The shortcuts the installer made belong to every user of the computer, so **Change Them Too…** asks for Windows' permission. The program file itself keeps the original icon in Explorer.
+- **macOS may keep its icon in Finder.** If macOS does not let the app change it, the page says so, and the Dock shows your logo while the app is open.
+- **Linux on Wayland.** The window now shows the app's icon there when `install.sh` was run. It showed none before.
 
 ## Download
 
