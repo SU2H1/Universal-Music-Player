@@ -450,6 +450,14 @@ mod tests {
         e.pull(frames).into_iter().step_by(2).collect()
     }
 
+    /// Until the decoder is as far ahead as it goes, as it is while the player plays.
+    fn wait_for_buffer(e: &Engine) {
+        let t0 = Instant::now();
+        while e.buffered() < AHEAD_SECONDS && t0.elapsed() < Duration::from_secs(20) {
+            std::thread::sleep(Duration::from_millis(5));
+        }
+    }
+
     /// How loud the tone of `hz` is in the 50 ms around second `at`.
     fn tone(samples: &[f32], at: f64, hz: f64) -> f64 {
         let n = RATE / 20;
@@ -577,7 +585,7 @@ mod tests {
     fn the_end_of_a_song_fades_into_the_next_one() {
         let dir = dir("crossfade");
         let a = song(&dir, "a.flac", "0.5*sin(2*PI*440*t)", 3.0, RATE);
-        let b = song(&dir, "b.flac", "0.5*sin(2*PI*1000*t)", 3.0, 48_000);
+        let b = song(&dir, "b.flac", "0.5*sin(2*PI*1000*t)", 4.0, 48_000);
         let c = song(&dir, "c.flac", "0.5*sin(2*PI*2000*t)", 3.0, RATE);
         let blend = Some((1.0, 3.0));
         let mut e = Engine::manual();
@@ -590,16 +598,18 @@ mod tests {
         }
         // the third song, blended into the second as the player sets it when it hears of the second
         assert!(e.next_path().is_none() && e.now().unwrap().1 == b);
-        e.set_next_blended(Some((&c, info(RATE))), blend);
+        // (the decoder may be two seconds ahead by then, which is still before that crossfade)
+        wait_for_buffer(&e);
+        e.set_next_blended(Some((&c, info(RATE))), Some((1.0, 4.0)));
         let (rest, more) = play_out(&mut e);
         all.extend(rest);
         events.extend(more);
         assert_eq!((started(&events).len(), started(&events)[0]), (3, ta));
-        assert!((length(&all) - 7.0).abs() < 0.02, "3 + 2 + 2 seconds: {}", length(&all));
-        for (at, on, off) in [(1.9, 440.0, 1000.0), (3.1, 1000.0, 440.0), (3.9, 1000.0, 2000.0), (5.1, 2000.0, 1000.0)] {
+        assert!((length(&all) - 8.0).abs() < 0.02, "3 + 3 + 2 seconds: {}", length(&all));
+        for (at, on, off) in [(1.9, 440.0, 1000.0), (3.1, 1000.0, 440.0), (4.9, 1000.0, 2000.0), (6.1, 2000.0, 1000.0)] {
             assert!(tone(&all, at, on) > 0.45 && tone(&all, at, off) < 0.01, "{at}");
         }
-        for (at, x, y) in [(2.5, 440.0, 1000.0), (4.5, 1000.0, 2000.0)] {
+        for (at, x, y) in [(2.5, 440.0, 1000.0), (5.5, 1000.0, 2000.0)] {
             assert!((tone(&all, at, x) - 0.35).abs() < 0.03 && (tone(&all, at, y) - 0.35).abs() < 0.03, "{at}");
         }
 
