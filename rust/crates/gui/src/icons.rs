@@ -67,7 +67,7 @@ pub enum Icon {
     Pin,
     /// 2.11: four corners pointing outwards (the full-screen player)
     FullScreen,
-    /// 2.41: a window with a small one filled in its corner (the mini player)
+    /// 2.42: a window with a small one filled in its corner (the mini player)
     MiniPlayer,
     /// 2.11: four corners pointing inwards (leave full screen)
     ExitFullScreen,

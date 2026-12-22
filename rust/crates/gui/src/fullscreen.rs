@@ -409,7 +409,7 @@ impl Player {
             return;
         }
 
-        // 2.41: the mini player, left of it (opening it leaves full screen)
+        // 2.42: the mini player, left of it (opening it leaves full screen)
         let mini = exit.translate(vec2(-40.0, 0.0));
         hits.buttons.push(("mini", mini));
         if icon_at(ui, mini, Icon::MiniPlayer, self.mini.open, true, tr!("Mini player"), "fs-mini-player").clicked() {

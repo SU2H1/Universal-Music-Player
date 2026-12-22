@@ -144,7 +144,7 @@ fn stats_candidates_and_mixes_equal_python() {
         }
 
         // ---- the candidates of every mix, best first
-        let known = Known { tracks, plays, liked: &liked, disliked: &disliked, moods: &HashMap::new() };
+        let known = Known { tracks, plays, liked: &liked, disliked: &disliked, moods: &HashMap::new(), strengths: None, ignored: None };
         let c = recommend::candidates(&known, now, WEEK);
         let w = sc.get("candidates").unwrap();
         let want = Candidates {

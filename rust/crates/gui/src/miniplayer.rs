@@ -1,4 +1,4 @@
-//! 2.41 (the user's ask of 2026-12-22, "Desktop mini player: a small window that stays on top,
+//! 2.42 (the user's ask of 2026-12-22, "Desktop mini player: a small window that stays on top,
 //! with the cover, controls and the current lyric line"): the mini player, in every theme and
 //! layout.
 //!

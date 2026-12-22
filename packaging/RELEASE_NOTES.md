@@ -1,6 +1,6 @@
 **Desktop version.** This release is the desktop app for Windows, macOS and Linux. The Android app is separate and is not part of this release.
 
-## What's new in 2.41.0
+## What's new in 2.42.0
 
 **Mini player.** A small window that stays on top of your other programs, with the cover, the title, Previous, Play/Pause and Next, the position and the lyric line being sung.
 

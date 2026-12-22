@@ -29,6 +29,15 @@
 //! played, and the Daily Mix is made from what was known when its day began
 //! (`When::midnight`), so it no longer changes while the user listens to it.
 //!
+//! 2.40 (the user's choice of 2026-12-22, after asking to "try reverse engineering YT algorithm"):
+//! each part of a rank counts as much as it matters to this listener (`Known::strengths`,
+//! `learn.rs`), and a song the user keeps seeing in a mix without playing it slowly gives way in
+//! New For You and Rediscover (`Known::ignored`, `IGNORED_SHARE`; what YouTube's ranking does
+//! with "previous impressions").  With 48 simulated listeners who look at ten songs of New For You
+//! a day for 40 days, that let them find 27.0 new songs they hear to the end instead of 23.9 when
+//! what they play has to do with their taste, and 31.4 instead of 32.0 (no real difference) when
+//! it is chance.
+//!
 //! The same answers in both languages: sums run over the plays as given (oldest first)
 //! and over the songs sorted by path, every tie is broken by the path, and nothing is
 //! ordered or compared on a value that went through `powf` or `log2` except as whole
@@ -40,6 +49,7 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 use sha1::{Digest, Sha1};
 
 use crate::json::{Obj, Value};
+use crate::learn::{self, Strengths};
 use crate::moods::Mood;
 use crate::musiclib::{artist_pieces, Track};
 use crate::pyunicode::{casefold, strip};
@@ -96,6 +106,13 @@ pub const ERA_WEIGHT: f64 = 0.25;
 pub const DISCOVER_DRAW: f64 = 0.1;
 /// ... and in Rediscover, whose songs are all loved ones
 pub const REDISCOVER_DRAW: f64 = 0.5;
+/// 2.40: what a suggestion loses for each day the user saw it in a mix and did not play it, from
+/// the second day on, as a share of the mix's draw (`DISCOVER_DRAW`, `REDISCOVER_DRAW`): 0.05
+/// points in New For You (0.1 and more brought worse songs in sooner than they found better
+/// ones) and 0.25 in Rediscover, whose songs are all loved ones ...
+pub const IGNORED_SHARE: f64 = 0.5;
+/// ... for at most this many days
+pub const IGNORED_MOST: u32 = 6;
 const DAY: f64 = 86400.0;
 
 /// id, name, description (English; the apps show them through `i18n::tr()`)
@@ -108,7 +125,8 @@ pub const MIXES: [(&str, &str, &str); 5] = [
 ];
 pub const HOW_NOTE: &str = "Made on this computer from your likes, how much of each song you listen to, the time you spend with it \
      and what your favourites have in common: artist, album, mood, tempo, decade and where their genres lie on the Every Noise at Once \
-     genre map.";
+     genre map. Your skips teach it which of these matter to you, and songs you keep seeing here without playing them slowly give way \
+     to others.";
 pub const EMPTY_NOTE: &str = "Play and like some songs, and your mixes will appear here.";
 
 /// What the app knows about the listener and the library: what every mix is made from.
@@ -121,6 +139,12 @@ pub struct Known<'a> {
     pub disliked: &'a [String],
     /// the songs' moods as the player shows them (a song not analysed yet has none)
     pub moods: &'a HashMap<String, Mood>,
+    /// 2.40: how much each part of a rank matters to this listener (`learn::learn()`; None: as
+    /// in 2.39)
+    pub strengths: Option<&'a Strengths>,
+    /// 2.40: on how many earlier days each song was on the screen in a mix without being played
+    /// (`musiclib::Library::ignored()`; None: not known)
+    pub ignored: Option<&'a HashMap<String, u32>>,
 }
 
 /// The moment the mixes are made for.
@@ -530,7 +554,8 @@ fn era_key(t: &Track) -> String {
 /// map, `genre_terms()`), plus what they think of songs in its mood, at its tempo and from its
 /// decade, compared with all the songs they know (`MOOD_WEIGHT` ...).  A missing tag, or a song
 /// whose mood is not analysed yet, counts 0.
-pub fn affinities<'a>(library: &[&'a Track], stats: &HashMap<String, SongStats>, moods: &HashMap<String, Mood>) -> HashMap<&'a str, f64> {
+pub fn affinities<'a>(library: &[&'a Track], stats: &HashMap<String, SongStats>, moods: &HashMap<String, Mood>, strengths: Option<&Strengths>) -> HashMap<&'a str, f64> {
+    let s = strengths.map_or([1.0; learn::TASTE_PARTS], |s| s.taste);
     let known = |t: &Track| stats.get(&t.path).filter(|s| s.plays > 0 || s.liked || s.disliked).map(|s| s.score);
     let labels = |t: &Track| -> (Vec<String>, String) {
         moods.get(&t.path).map(|m| (m.moods().map(str::to_string).collect(), m.tempo.clone())).unwrap_or_default()
@@ -570,8 +595,11 @@ pub fn affinities<'a>(library: &[&'a Track], stats: &HashMap<String, SongStats>,
             let genre = terms.get(t.genre.as_str()).copied().flatten().unwrap_or_else(|| mean(2));
             let (in_moods, at) = labels(t);
             let of_moods = in_moods.iter().map(|m| against(mood.get(m))).sum::<f64>() / in_moods.len().max(1) as f64;
-            let sound = MOOD_WEIGHT * of_moods + TEMPO_WEIGHT * against(tempo.get(&at)) + ERA_WEIGHT * against(means[3].get(&era_key(t)));
-            (t.path.as_str(), (2.0 * mean(0) + mean(1) + genre) / 4.0 + sound)
+            let sound = s[learn::MOOD] * MOOD_WEIGHT * of_moods
+                + s[learn::TEMPO] * TEMPO_WEIGHT * against(tempo.get(&at))
+                + s[learn::ERA] * ERA_WEIGHT * against(means[3].get(&era_key(t)));
+            let made_of = 2.0 * s[learn::ARTIST] * mean(0) + s[learn::ALBUM] * mean(1) + s[learn::GENRE] * genre;
+            (t.path.as_str(), made_of / 4.0 + sound)
         })
         .collect()
 }
@@ -586,8 +614,9 @@ fn by_path(tracks: &[Track]) -> Vec<&Track> {
 pub fn taste_scores(k: &Known, now: f64) -> HashMap<String, f64> {
     let stats = song_stats(k.plays, k.liked, k.disliked, now);
     let library = by_path(k.tracks);
-    let near = affinities(&library, &stats, k.moods);
-    near.into_iter().map(|(p, a)| (p.to_string(), a + stats.get(p).map_or(0.0, |s| s.score))).collect()
+    let near = affinities(&library, &stats, k.moods, k.strengths);
+    let own = k.strengths.map_or(1.0, |s| s.taste[learn::OWN]);
+    near.into_iter().map(|(p, a)| (p.to_string(), a + own * stats.get(p).map_or(0.0, |s| s.score))).collect()
 }
 
 /// `paths` with the best `scores` first (`taste_scores()`, compared through `key()`); songs of
@@ -607,6 +636,12 @@ pub fn candidates(k: &Known, now: f64, week: &str) -> Candidates {
     let songs: Vec<&Track> = library.iter().copied().filter(|t| !dis.contains(t.path.as_str())).collect();
     let blank = SongStats::new("");
     let st = |t: &Track| stats.get(&t.path).unwrap_or(&blank);
+    // 2.40: what the user keeps seeing and not playing gives way to the songs after it; it only
+    // changes the order, so a mix is never empty for it
+    let ignored = |path: &str| {
+        let days = k.ignored.and_then(|i| i.get(path)).copied().unwrap_or(0);
+        IGNORED_SHARE * days.saturating_sub(1).min(IGNORED_MOST) as f64
+    };
 
     let favourites = by_key(songs.iter().filter(|t| key(st(t).score) > 0).map(|t| (-key(st(t).score), 0, t.path.as_str())).collect());
     let on_repeat = by_key(
@@ -627,19 +662,20 @@ pub fn candidates(k: &Known, now: f64, week: &str) -> Candidates {
                     && key(s.plain_score) > 0
                     && (s.liked || (s.plays >= REDISCOVER_PLAYS && s.plain_retention >= REDISCOVER_RETENTION))
             })
-            .map(|t| (-key(st(t).plain_score + REDISCOVER_DRAW * weekly(week, &t.path)), 0, t.path.as_str()))
+            .map(|t| (-key(st(t).plain_score + REDISCOVER_DRAW * (weekly(week, &t.path) - ignored(&t.path))), 0, t.path.as_str()))
             .collect(),
     );
-    let near = affinities(&library, &stats, k.moods);
+    let near = affinities(&library, &stats, k.moods, k.strengths);
+    let own = k.strengths.map_or(1.0, |s| s.taste[learn::OWN]);
     let mut ranks = vec![];
     for t in &songs {
         let s = st(t);
         if s.plays > 0 || s.liked || s.skips > DISCOVER_SKIPS {
             continue;
         }
-        let rank = near[t.path.as_str()] + s.score;
+        let rank = near[t.path.as_str()] + own * s.score;
         if key(rank) > 0 {
-            ranks.push((-key(rank + DISCOVER_DRAW * weekly(week, &t.path)), 0, t.path.as_str()));
+            ranks.push((-key(rank + DISCOVER_DRAW * (weekly(week, &t.path) - ignored(&t.path))), 0, t.path.as_str()));
         }
     }
     Candidates { favourites, on_repeat, rediscover, discover: by_key(ranks) }

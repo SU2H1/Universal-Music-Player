@@ -755,6 +755,7 @@ impl Player {
         if plays > 0 {
             self.history_gen += 1;
             self.shuffle_ranks = None;
+            self.learned.forget(); // 2.40
         }
         if changed {
             self.likes_gen += 1;

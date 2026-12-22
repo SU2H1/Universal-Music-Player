@@ -1,4 +1,4 @@
-//! 2.41, the mini player (the tests; `miniplayer.rs`), headlessly and as eframe runs it: the big
+//! 2.42, the mini player (the tests; `miniplayer.rs`), headlessly and as eframe runs it: the big
 //! window's passes in 1024 x 768 or 1280 x 840, and the mini player's own passes through the
 //! callback the big window leaves for it.
 //!
@@ -161,7 +161,7 @@ fn mini_id() -> ViewportId {
 
 fn start(name: &str, size: egui::Vec2) -> (PathBuf, Vec<String>, App) {
     i18n::set_thread_language("English");
-    let tmp = std::env::temp_dir().join(format!("rhr-mini241-{name}-{}", std::process::id()));
+    let tmp = std::env::temp_dir().join(format!("rhr-mini242-{name}-{}", std::process::id()));
     isolate(&tmp);
     let dir = tmp.join("Music").join("Weather");
     std::fs::create_dir_all(&dir).unwrap();
@@ -198,7 +198,7 @@ fn has(texts: &[String], text: &str) -> bool {
 }
 
 #[test]
-fn the_line_of_now_241() {
+fn the_line_of_now_242() {
     i18n::set_thread_language("English");
     let l = MiniLyrics::Synced(vec![(2000, "One".into()), (4000, " ".into()), (6000, "Two".into())]);
     // before the first line: that line, not sung yet
@@ -214,7 +214,7 @@ fn the_line_of_now_241() {
 }
 
 #[test]
-fn the_mini_player_241() {
+fn the_mini_player_242() {
     let _env = crate::TEST_ENV.lock().unwrap_or_else(|e| e.into_inner());
     let (tmp, songs, mut a) = start("play", vec2(1280.0, 840.0));
     // the playback bar's button opens it, with nothing playing yet
@@ -305,7 +305,7 @@ fn the_mini_player_241() {
 /// Every layout has the button: on Now Playing also in a narrow window, where the playback bar
 /// has no room for it, and in the full-screen player, which it leaves.
 #[test]
-fn every_layout_opens_the_mini_player_241() {
+fn every_layout_opens_the_mini_player_242() {
     let _env = crate::TEST_ENV.lock().unwrap_or_else(|e| e.into_inner());
     let (tmp, songs, mut a) = start("layouts", vec2(1024.0, 768.0));
     a.p.play_list(songs.clone(), Some(&songs[0]), "Weather");

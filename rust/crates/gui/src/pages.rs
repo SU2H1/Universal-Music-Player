@@ -1580,6 +1580,7 @@ impl Player {
         let mut open_link: Option<(String, CellLink)> = None;
         let total = nf + list.len();
         let mut rows = |ui: &mut Ui, range: std::ops::Range<usize>| {
+            self.rows_on_screen = songs_on_screen(&range, nf, total);
             for i in range {
                 if i < nf {
                     if let Some(p) = self.folder_row(ui, pal, &folders[i], i, w) {
@@ -2445,7 +2446,7 @@ impl Player {
         if fs.clicked() {
             self.toggle_full_screen();
         }
-        // 2.41: the mini player, left of it
+        // 2.42: the mini player, left of it
         let mini_rect = fs_rect.translate(vec2(-32.0, 0.0));
         self.mini.now_playing = Some(mini_rect);
         self.mini_button_at(ui, mini_rect, "np-mini-player");
@@ -3619,6 +3620,13 @@ pub fn played_label(ts: f64) -> String {
         (Some(a), Some(b)) if a.pred_opt() == Some(b) => format!("{} {minute}", tr!("Yesterday")),
         _ => tr_text(&realhires::stats::day_label(&format!("{:04}-{:02}-{:02}", t.year, t.month, t.day))),
     }
+}
+
+/// 2.40: the songs of a list on the screen, of the rows `ScrollArea::show_rows()` draws (`folders`
+/// rows come before the songs; the last row it draws lies under the edge, but at the end).
+pub(crate) fn songs_on_screen(range: &std::ops::Range<usize>, folders: usize, total: usize) -> std::ops::Range<usize> {
+    let end = if range.end < total { range.end.saturating_sub(1) } else { range.end };
+    range.start.saturating_sub(folders)..end.saturating_sub(folders)
 }
 
 /// 2.30 (issue #13 1bq): the rows of a list that is part of a page scrolling as a whole: the

@@ -73,9 +73,9 @@ mod layoutwin;
 mod leaderboard;
 mod logwin;
 mod look;
-mod miniplayer; // 2.41: the desktop mini player
+mod miniplayer; // 2.42: the desktop mini player
 #[cfg(test)]
-mod mini241;
+mod mini242;
 mod marquee; // APK 1.2: long lines of the phone's player move from right to left
 mod library_pages;
 mod librarydatawin;
@@ -231,6 +231,8 @@ mod rgscanwin;
 mod tagtools;
 mod taskbar;
 mod shuffletaste; // 2.39: what shuffle knows about the listener
+#[cfg(test)]
+mod learn240;
 mod updatewin;
 #[cfg(test)]
 mod updates28;
