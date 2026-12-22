@@ -21,6 +21,9 @@
  *      every sample by its setting "level" (0 to 1, 0.5 at first), read from the "start"
  *      and "settings" messages, and counts its calls; its command "calls" answers
  *      {"notice": "<n> calls, <channels> channels at <rate> Hz"}.
+ *   8  "Test Decks" (id "test.decks", "window": true, 2.41): its window shows the song playing
+ *      with a waveform ("out"), the song chosen ("next"), a number ("fade"), what happened last,
+ *      and the buttons Go (asks for the transition), Drop (cancels it) and Shut (closes it).
  *
  * Built by the tests with cc/gcc/clang (or cl), e.g.
  *   cc -shared -fPIC -O2 -DKIND=0 -I rust/crates/addon-api/include -o good.so test_addon.c
@@ -56,6 +59,11 @@ static const char *INFO =
     " \"description\": \"Changes the volume, for the tests.\","
     " \"commands\": [{\"id\": \"calls\", \"title\": \"Count the calls\"}],"
     " \"settings\": [{\"key\": \"level\", \"label\": \"Level\", \"kind\": \"number\", \"default\": 0.5, \"min\": 0, \"max\": 1}]}";
+#elif KIND == 8
+static const char *INFO =
+    "{\"id\": \"test.decks\", \"name\": \"Test Decks\", \"version\": \"1.0\", \"window\": true,"
+    " \"description\": \"Has a window, for the tests.\","
+    " \"commands\": [{\"id\": \"open\", \"title\": \"Open the decks\"}]}";
 #else
 static const char *INFO =
     "{\"id\": \"test.echo\", \"name\": \"Test Echo\", \"version\": \"1.2\", \"author\": \"The tests\","
@@ -123,6 +131,72 @@ static char *copy_text(const char *s) {
     return t;
 }
 
+/* KIND 8: the song playing and the one chosen (paths as JSON text), the seconds, what happened */
+static char playing_path[4096], next_path[4096], happened[600] = "nothing yet";
+static double out_at = 2.0, fade = 1.0;
+
+/* A path as JSON text (Windows paths have backslashes). */
+static void path_of(const char *json, char *out, size_t size) {
+    char raw[4096] = "";
+    size_t n = 0;
+    text_after(json, "path", raw, sizeof raw);
+    for (const char *c = raw; *c && n + 2 < size; c++) {
+        if (*c == '\\' || *c == '"') out[n++] = '\\';
+        out[n++] = *c;
+    }
+    out[n] = 0;
+}
+
+static void ask(const char *request, char *answer, size_t size) {
+    char *said = host && host->call ? host->call(host->ctx, request) : NULL;
+    if (answer) snprintf(answer, size, "%s", said ? said : "");
+    if (said) host->free_string(host->ctx, said);
+}
+
+static char *decks(const char *type, const char *message) {
+    static char out[20000], now[9000];
+    char key[64] = "";
+    if (strcmp(type, "playback") == 0) return NULL;
+    text_after(message, "key", key, sizeof key);
+    if (strcmp(type, "input") == 0) {
+        snprintf(happened, sizeof happened, "changed %s", key);
+        if (strcmp(key, "next") == 0) path_of(message, next_path, sizeof next_path);
+        if (strcmp(key, "out") == 0) number_after(message, "value", &out_at);
+        if (strcmp(key, "fade") == 0) number_after(message, "value", &fade);
+        if (strcmp(key, "shut") == 0) return copy_text("{\"window\": false}");
+        if (strcmp(key, "drop") == 0) ask("{\"call\": \"cancel_transition\"}", NULL, 0);
+        if (strcmp(key, "go") == 0) {
+            snprintf(out, sizeof out,
+                     "{\"call\": \"transition\", \"path\": \"%s\", \"at\": %.2f, \"from\": 3, \"fade\": %.2f, \"leaving\": \"%s\"}",
+                     next_path, out_at, fade, playing_path);
+            ask(out, NULL, 0);
+        }
+    } else if (strcmp(type, "transition") == 0) {
+        char st[32] = "", why[400] = "";
+        text_after(message, "state", st, sizeof st);
+        text_after(message, "error", why, sizeof why);
+        snprintf(happened, sizeof happened, "it is %s %s", st, why);
+    } else {
+        char event[32] = "";
+        text_after(message, "event", event, sizeof event);
+        if (strcmp(event, "closed") == 0) return NULL;
+        ask("{\"call\": \"now_playing\"}", now, sizeof now);
+        path_of(now, playing_path, sizeof playing_path);
+    }
+    snprintf(out, sizeof out,
+             "{\"window\": {\"title\": \"The decks\", \"controls\": ["
+             "{\"kind\": \"song\", \"key\": \"now\", \"song\": \"%s\", \"empty\": \"Silence\"},"
+             "{\"kind\": \"waveform\", \"key\": \"out\", \"song\": \"%s\", \"label\": \"Out\", \"value\": %.2f, \"length\": %.2f},"
+             "{\"kind\": \"hologram\", \"key\": \"from a newer player\"},"
+             "{\"kind\": \"song\", \"key\": \"next\", \"song\": \"%s\", \"empty\": \"No song\", \"choose\": \"Pick\"},"
+             "{\"kind\": \"number\", \"key\": \"fade\", \"label\": \"Fade\", \"value\": %.2f, \"min\": 0, \"max\": 10, \"unit\": \"s\"},"
+             "{\"kind\": \"text\", \"text\": \"%s\"},"
+             "{\"kind\": \"buttons\", \"buttons\": [{\"key\": \"go\", \"title\": \"Go\"}, {\"key\": \"drop\", \"title\": \"Drop\"},"
+             " {\"key\": \"shut\", \"title\": \"Shut\"}]}]}}",
+             playing_path, playing_path, out_at, fade, next_path, fade, happened);
+    return copy_text(out);
+}
+
 static char *handle(void *state, const char *message) {
     (void)state;
     char type[64] = "", id[64] = "", title[256];
@@ -135,6 +209,7 @@ static char *handle(void *state, const char *message) {
         if (KIND == 7 && number_after(message, "level", &v)) level = (float)v;
         return NULL;
     }
+    if (KIND == 8) return decks(type, message);
     if (strcmp(type, "playback") == 0) {
         char st[32] = "";
         text_after(message, "state", st, sizeof st);

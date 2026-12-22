@@ -1659,8 +1659,17 @@ pub mod test_addons {
     use std::process::Command;
 
     /// The kinds the C file builds (its define KIND).
-    pub const KINDS: [(&str, u32); 8] =
-        [("good", 0), ("crash", 1), ("hang", 2), ("noentry", 3), ("badapi", 4), ("badinfo", 5), ("refuse", 6), ("gain", 7)];
+    pub const KINDS: [(&str, u32); 9] = [
+        ("good", 0),
+        ("crash", 1),
+        ("hang", 2),
+        ("noentry", 3),
+        ("badapi", 4),
+        ("badinfo", 5),
+        ("refuse", 6),
+        ("gain", 7),
+        ("decks", 8),
+    ];
     pub const NO_COMPILER: &str = "no C compiler (cc, gcc, clang or cl) on the PATH to build the test add-ons";
 
     pub fn suffix() -> &'static str {

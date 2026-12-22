@@ -3675,3 +3675,25 @@ offered as a test and not chosen, so none of it is used.
   For You, Rediscover or the Daily Mix. The first day costs nothing; each one after it costs half of the mix's weekly draw,
   for six days at most. It changes only the order, so a mix never gets shorter. Today's days count from tomorrow.
 - Shuffle does not use what was seen: there a skip already says it.
+
+## 2.41 (built on 2026-12-22)
+
+The user asked (2026-12-22): "Create an addon where user can choose a song to transition and from which specifc second,
+like a dj rig", and "Crossfade: songs blend into each other automatically. It could share work with the DJ add-on."
+Later the same day they agreed to a repository just for add-ons, so the add-on (DJ transition) lives there and the player
+has what it needs: windows for add-ons, and transitions.
+
+### Settled while building
+
+- **A transition** leaves the song playing at one second and comes into the other at another, over 0 to 30 seconds in the
+  add-on. The markers can be moved until it begins. The other song becomes the current one in the middle of the blend, and
+  the queue goes on after it. Seeking keeps the transition; another song or Stop drops it.
+- No tempo matching, scratching or effects: they were not asked for.
+- **The output keeps its sample rate** while two songs are blended, because reopening the device would be a gap. The song
+  that comes in is resampled when its rate differs, and Playback info says so; the next song that is not blended opens the
+  device at its own rate again. That holds for a transition with bit-perfect playback on too: the user asks for it song by
+  song, and it is the only way to hear both.
+- **Crossfade never blends with bit-perfect playback on**, since a mix is not the samples of a file, **nor songs that
+  follow each other on their album** (same album and album artist, the next track, or track 1 of the next disc), so
+  gapless albums stay gapless. Audiobooks are left alone, and a song the user skips to starts at once.
+- A blend is at most half of either song.

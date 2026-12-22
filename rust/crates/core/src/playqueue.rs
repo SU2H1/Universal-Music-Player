@@ -991,6 +991,40 @@ mod tests {
     }
 
     #[test]
+    fn a_transition_241_makes_its_song_the_current_one_and_the_queue_goes_on() {
+        let songs: Vec<Song> = (1..=6)
+            .map(|n| Song {
+                path: format!("/m/{n}.flac"),
+                title: format!("Song {n}"),
+                artist: "A".into(),
+                album: "X".into(),
+                album_artist: String::new(),
+                genre: String::new(),
+                disc: 1,
+                track: n,
+                year: String::new(),
+            })
+            .collect();
+        let p: Vec<String> = songs.iter().map(|s| s.path.clone()).collect();
+        let mut q = PlayQueue::new(songs, p.clone(), "off", "off", 1);
+        q.start(&p[0]);
+        // a song from further down the list: it comes in between, the list goes on
+        q.cross_to(&p[4]);
+        assert_eq!((q.current(), q.up_next(1).first().map(String::as_str)), (Some(p[4].as_str()), Some(p[1].as_str())));
+        // the one that follows anyway is just the next one
+        q.cross_to(&p[1]);
+        assert_eq!((q.current(), q.up_next(1).first().map(String::as_str)), (Some(p[1].as_str()), Some(p[2].as_str())));
+        // one that waits in the queue is taken from it; another goes ahead of those waiting
+        q.add_to_queue(&[p[5].clone(), p[3].clone()]);
+        q.cross_to(&p[5]);
+        assert_eq!((q.current(), q.up_next(1).first().map(String::as_str)), (Some(p[5].as_str()), Some(p[3].as_str())));
+        q.cross_to(&p[0]);
+        assert_eq!((q.current(), q.up_next(1).first().map(String::as_str)), (Some(p[0].as_str()), Some(p[3].as_str())));
+        // Previous goes back over what was heard
+        assert_eq!(q.previous().as_deref(), Some(p[5].as_str()));
+    }
+
+    #[test]
     fn clear_26_empties_up_next_and_keeps_the_song_playing() {
         let songs: Vec<Song> = (1..=6)
             .map(|n| Song {

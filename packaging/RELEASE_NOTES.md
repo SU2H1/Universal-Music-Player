@@ -1,12 +1,13 @@
 **Desktop version.** This release is the desktop app for Windows, macOS and Linux. The Android app is separate and is not part of this release.
 
-## What's new in 2.40.0
+## What's new in 2.41.0
 
-Shuffle and the playlists made for you now learn what matters to you. Two ideas from what YouTube's engineers have published about their recommendations were still missing, and both now work here with your own listening history, on your computer only: nothing about your listening is sent anywhere.
+Songs can now blend into each other, on their own or exactly where you choose.
 
-- **It learns what you go by.** Your plays and skips show whether the artist, the album, the genre, the mood, the tempo or the decade matters most to you, and shuffle, the For You mixes and the Moods pages weigh them accordingly instead of the same way for everyone. It learns once a day, and needs about a hundred plays with some skips to begin.
-- **Suggestions you keep passing over make room.** A song that your mixes have shown you on several days without your playing it slowly gives way to others in New For You and Rediscover, so you see more new songs. Clearing the play history clears this too.
-- **Properties is easier to read.** On the Song info tab every name (Title, Genre, Release date, Track, Disc and the others) now stands on the same line as its own field. The names sat a little too low, and where a hint or a checkbox is under a field they stood between two fields. A hint now also stands closer to its own field than to the next one.
+- **Crossfade.** Settings → Playback → **Crossfade (seconds)** blends the end of each song into the start of the next one, over up to 12 seconds. It is off until you turn it on. Songs that follow each other on their album are never blended, so gapless albums stay as they are, and nothing is blended while bit-perfect playback is on, because a blend is not the samples of the file.
+- **Ready for the DJ transition add-on.** The add-on lets you pick the song to go to, the second at which the song playing is left and the second at which the next one comes in, on the waveforms of both songs, and how long they blend. Your queue goes on after it. It is a separate download for this version or a newer one.
+- **Add-ons can have a window of their own**, drawn by the player in your theme, with songs, waveforms, sliders and buttons. Open it with **Open…** in Settings → Add-ons. [How to write an add-on](https://github.com/SU2H1/Universal-Music-Player/blob/main/docs/components.md) describes it.
+- **Fixed:** after you moved to another place in a song, the next song of a gapless album started with a short pause. It now follows without a gap again.
 
 ## Download
 

@@ -27,6 +27,8 @@ mod addonpanel; // 2.41: an add-on's window
 mod addonwin;
 #[cfg(test)]
 mod addons27;
+#[cfg(test)]
+mod decks241; // 2.41: an add-on's window, transitions and crossfade
 mod app;
 #[cfg(test)]
 mod auto38;

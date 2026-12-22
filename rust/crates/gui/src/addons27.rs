@@ -40,7 +40,7 @@ fn song(dir: &std::path::Path, n: usize, title: &str) -> String {
     realhires::paths::abspath(&out)
 }
 
-fn isolate(tmp: &std::path::Path) {
+pub(crate) fn isolate(tmp: &std::path::Path) {
     let _ = std::fs::remove_dir_all(tmp);
     std::env::set_var("REALHIRES_RESULTS", tmp.join("results.sqlite"));
     std::env::set_var("REALHIRES_SETTINGS", tmp.join("settings.json"));
@@ -56,7 +56,7 @@ fn isolate(tmp: &std::path::Path) {
 }
 
 /// One frame: the texts drawn and where.
-fn run(ctx: &egui::Context, p: &mut Player, events: Vec<Event>) -> Vec<(String, Rect)> {
+pub(crate) fn run(ctx: &egui::Context, p: &mut Player, events: Vec<Event>) -> Vec<(String, Rect)> {
     fn walk(shape: &egui::Shape, out: &mut Vec<(String, Rect)>) {
         match shape {
             egui::Shape::Text(t) => out.push((t.galley.text().to_string(), t.visual_bounding_rect())),
@@ -72,39 +72,39 @@ fn run(ctx: &egui::Context, p: &mut Player, events: Vec<Event>) -> Vec<(String, 
     texts
 }
 
-fn settle(ctx: &egui::Context, p: &mut Player) -> Vec<(String, Rect)> {
+pub(crate) fn settle(ctx: &egui::Context, p: &mut Player) -> Vec<(String, Rect)> {
     for _ in 0..4 {
         run(ctx, p, vec![]);
     }
     run(ctx, p, vec![])
 }
 
-fn press(ctx: &egui::Context, p: &mut Player, at: Pos2, button: PointerButton) {
+pub(crate) fn press(ctx: &egui::Context, p: &mut Player, at: Pos2, button: PointerButton) {
     run(ctx, p, vec![Event::PointerMoved(at)]);
     run(ctx, p, vec![Event::PointerButton { pos: at, button, pressed: true, modifiers: Default::default() }]);
     run(ctx, p, vec![Event::PointerButton { pos: at, button, pressed: false, modifiers: Default::default() }]);
 }
 
-fn click(ctx: &egui::Context, p: &mut Player, at: Pos2) {
+pub(crate) fn click(ctx: &egui::Context, p: &mut Player, at: Pos2) {
     press(ctx, p, at, PointerButton::Primary);
     run(ctx, p, vec![Event::PointerMoved(pos2(W - 5.0, H - 5.0))]);
 }
 
-fn last(texts: &[(String, Rect)], text: &str) -> Pos2 {
+pub(crate) fn last(texts: &[(String, Rect)], text: &str) -> Pos2 {
     let found = texts.iter().rev().find(|(t, _)| t == text).map(|(_, r)| r.center());
     found.unwrap_or_else(|| panic!("no {text:?} in {:?}", texts.iter().map(|t| &t.0).collect::<Vec<_>>()))
 }
 
-fn has(texts: &[(String, Rect)], text: &str) -> bool {
+pub(crate) fn has(texts: &[(String, Rect)], text: &str) -> bool {
     texts.iter().any(|(t, _)| t == text)
 }
 
-fn button(ctx: &egui::Context, p: &mut Player, text: &str) {
+pub(crate) fn button(ctx: &egui::Context, p: &mut Player, text: &str) {
     let t = settle(ctx, p);
     click(ctx, p, last(&t, text));
 }
 
-fn run_until(ctx: &egui::Context, p: &mut Player, what: &str, done: impl Fn(&Player) -> bool) {
+pub(crate) fn run_until(ctx: &egui::Context, p: &mut Player, what: &str, done: impl Fn(&Player) -> bool) {
     let t0 = Instant::now();
     while !done(p) {
         assert!(t0.elapsed() < Duration::from_secs(60), "timed out waiting for {what}");
@@ -114,7 +114,7 @@ fn run_until(ctx: &egui::Context, p: &mut Player, what: &str, done: impl Fn(&Pla
 }
 
 /// The message box shown (title, text); OK closes it.
-fn notice(ctx: &egui::Context, p: &mut Player, what: &str) -> (String, String) {
+pub(crate) fn notice(ctx: &egui::Context, p: &mut Player, what: &str) -> (String, String) {
     run_until(ctx, p, what, |p| matches!(p.confirm, Some(ConfirmAction::Notice { .. })));
     let Some(ConfirmAction::Notice { title, text }) = p.confirm.clone() else { unreachable!() };
     let t = settle(ctx, p);
@@ -125,7 +125,7 @@ fn notice(ctx: &egui::Context, p: &mut Player, what: &str) -> (String, String) {
 }
 
 /// Right-clicks the song `title` on the page and clicks `item` in the Add-ons submenu.
-fn addon_command(ctx: &egui::Context, p: &mut Player, title: &str, item: &str) {
+pub(crate) fn addon_command(ctx: &egui::Context, p: &mut Player, title: &str, item: &str) {
     let t = settle(ctx, p);
     let row = t.iter().rev().find(|(s, r)| s == title && r.left() > 200.0).map(|(_, r)| r.center()).expect("the song's row");
     press(ctx, p, row, PointerButton::Secondary);
@@ -155,7 +155,7 @@ fn menu_of(ctx: &egui::Context, p: &mut Player, title: &str) -> Vec<String> {
     items
 }
 
-fn add_ons_page(ctx: &egui::Context, p: &mut Player) -> Vec<(String, Rect)> {
+pub(crate) fn add_ons_page(ctx: &egui::Context, p: &mut Player) -> Vec<(String, Rect)> {
     p.go(Page::Settings);
     p.settings_group = crate::pages::settings_tab_of(crate::pages::ADDONS_GROUP);
     settle(ctx, p)

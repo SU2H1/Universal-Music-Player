@@ -445,3 +445,40 @@ fn add_on_files_put_into_the_folder_are_found() {
     wait(&mut addons, "the start", |a, _| a.status("test.echo") == Status::Running);
     addons.shutdown(Duration::from_secs(2));
 }
+
+#[test]
+fn an_add_on_with_a_window_shows_it_and_asks_for_transitions_241() {
+    let Some(built) = built("decks") else { return };
+    let mut addons = Addons::open(&tmp("decks"));
+    let manifest = a::probe_here(&built["decks"]).unwrap();
+    assert!(manifest.window && Manifest::from_json(&manifest.to_json()).unwrap().window, "it is kept with the add-on");
+    addons.install(&built["decks"], manifest).unwrap();
+    wait(&mut addons, "the start", |a, _| a.status("test.decks") == Status::Running);
+    let answers = |h: &[Happening]| -> Vec<(Value, bool)> {
+        h.iter().filter_map(|x| match x { Happening::Answer { answer, update, .. } => Some((answer.clone(), *update)), _ => None }).collect()
+    };
+    addons.playback("playing", song("Dawn"), 1.0);
+    assert!(addons.send("test.decks", &realhires::addonwindow::window_json("open"), a::Want::Everything));
+    let got = wait(&mut addons, "the window", |_, h| !answers(h).is_empty());
+    let (answer, update) = answers(&got).remove(0);
+    let Some(realhires::addonwindow::Wish::Show(w)) = realhires::addonwindow::wish(&answer) else { panic!("{answer:?}") };
+    assert_eq!((w.title.as_str(), w.controls.len(), update), ("The decks", 6, false), "the control of a newer player is left out");
+
+    // what the user does there, and the request that follows
+    addons.send("test.decks", &realhires::addonwindow::input_json("next", song("Noon")), a::Want::Everything);
+    addons.send("test.decks", &realhires::addonwindow::input_json("go", Value::Bool(true)), a::Want::Everything);
+    let got = wait(&mut addons, "the request", |_, h| h.iter().any(|x| matches!(x, Happening::Request { .. })));
+    let request = got.iter().find_map(|x| match x { Happening::Request { request, .. } => Some(request.clone()), _ => None }).unwrap();
+    assert_eq!(request.call, "transition");
+    let text = |key: &str| request.data.get(key).and_then(Value::as_str).unwrap_or("").to_string();
+    assert_eq!((text("path"), text("leaving")), ("/music/Noon.flac".into(), "/music/Dawn.flac".into()));
+    assert_eq!(request.data.get("at").and_then(Value::as_f64), Some(2.0));
+
+    // how it goes is told, and that answer only brings an open window up to date
+    addons.poll();
+    addons.tell_transition("test.decks", "refused", song("Noon"), a::SECOND_PASSED);
+    let got = wait(&mut addons, "the answer", |_, h| answers(h).iter().any(|(_, update)| *update));
+    let (answer, _) = answers(&got).into_iter().find(|(_, update)| *update).unwrap();
+    assert!(json::dumps(&answer, json::Style::COMPACT).contains(&format!("it is refused {}", a::SECOND_PASSED)));
+    assert_eq!(a::transition_json("set", Value::Null, "").get("error"), None);
+}
