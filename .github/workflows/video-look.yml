@@ -41,7 +41,7 @@ jobs:
                       static STEP: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
                       let t = T.get_or_init(std::time::Instant::now).elapsed().as_secs();
                       let step = STEP.load(std::sync::atomic::Ordering::Relaxed);
-                      let next = match (step, t) { (0, 5..) => 1, (1, 45..) => 2, (2, 60..) => 3, (3, 75..) => 4, _ => step };
+                      let next = match (step, t) { (0, 5..) => 1, (1, 80..) => 2, (2, 140..) => 3, (3, 200..) => 4, _ => step };
                       if next != step {
                           STEP.store(next, std::sync::atomic::Ordering::Relaxed);
                           match next {
@@ -73,7 +73,6 @@ jobs:
           mkdir -p look data
           export REALHIRES_AUDIO_BACKEND=null GALLIUM_DRIVER=llvmpipe
           export LOOK_URL='https://www.youtube.com/results?search_query=Big+Buck+Bunny+music+video'
-          rust/target/release/universal-music-player > look/out.txt 2>&1 &
           shot() {
             if [ "$RUNNER_OS" = Windows ]; then
               powershell -Command "Add-Type -AssemblyName System.Windows.Forms,System.Drawing; \$b=[System.Windows.Forms.Screen]::PrimaryScreen.Bounds; \$i=New-Object System.Drawing.Bitmap \$b.Width,\$b.Height; \$g=[System.Drawing.Graphics]::FromImage(\$i); \$g.CopyFromScreen(\$b.Location,[System.Drawing.Point]::Empty,\$b.Size); \$i.Save('look/$1.png')"
@@ -81,10 +80,11 @@ jobs:
               screencapture -x "look/$1.png" || true
             fi
           }
-          sleep 38; shot 1-video
-          sleep 14; shot 2-log-over-it
-          sleep 14; shot 3-video-again
-          sleep 14; shot 4-closed
+          shot 0-warm-up; rm -f look/0-*
+          rust/target/release/universal-music-player > look/out.txt 2>&1 &
+          T0=$SECONDS
+          at() { while [ $((SECONDS - T0)) -lt $1 ]; do sleep 1; done; shot $2; echo "$2 taken by $((SECONDS - T0)) s"; }
+          at 45 1-video; at 100 2-log-over-it; at 160 3-video-again; at 220 4-closed
           find ~/Library/Application\ Support/RealHiRes "$LOCALAPPDATA/RealHiRes" -name '*.log' -exec cp {} look/ \; 2>/dev/null || true
           kill %1 || true
           # the pictures, small, as text: this log is where they are read
