@@ -2674,7 +2674,6 @@ impl Player {
             });
             return;
         };
-        let (label, source) = self.lyrics_label_of_now();
         let size = self.state.lyrics_size.clamp(playerstate::LYRICS_SIZE_MIN, playerstate::LYRICS_SIZE_MAX);
         // APK 1.2 (issue #96, the user's ask of 2026-12-14: "Remove 'Synced lyrics .lrc file' text
         // and move the increase/decrease font size to where it was. And where increase/decrease
@@ -2702,10 +2701,9 @@ impl Player {
                 });
             });
         } else {
+        // 2.40.1: only the buttons; "Synced lyrics  .lrc file" stood at the left of them until
+        // the user asked to remove it (Properties' Lyrics tab still says where lyrics come from)
         ui.horizontal(|ui| {
-            // `lyrics::shown_label()`'s English texts, in the language in use
-            ui.label(RichText::new(i18n::tr(&label)).font(look::title(13.0)).color(pal.text));
-            ui.label(RichText::new(i18n::tr(&source)).font(look::text(11.5)).color(pal.secondary));
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 ui.add_space(12.0);
                 // Lyrics only (2.3): the cover goes and the lyrics fill the page; on while they do

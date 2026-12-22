@@ -914,8 +914,8 @@ pub struct Player {
     /// where the LCD drew the message (tests)
     pub lcd_message: Option<Rect>,
     fail_streak: usize,
-    /// the lyrics of the song playing: (path, lyrics_gen, lyrics, (label, source))
-    lyrics: Option<(String, u64, Option<ShownLyrics>, (String, String))>,
+    /// the lyrics of the song playing: (path, lyrics_gen, lyrics)
+    lyrics: Option<(String, u64, Option<ShownLyrics>)>,
     pub covers: Covers,
     pub show_up_next: bool,
     /// Now Playing without its lyrics column (the Lyrics button on that page, 2.1)
@@ -2794,14 +2794,12 @@ impl Player {
         use realhires::lyrics::Status;
         let path = self.now.as_ref()?.path.clone();
         let gen = self.scanner.lyrics_gen;
-        if let Some((p, g, l, _)) = &self.lyrics {
+        if let Some((p, g, l)) = &self.lyrics {
             if *p == path && *g == gen {
                 return l.clone();
             }
         }
-        let mut file = String::new();
-        let shown = realhires::lyrics::read_lyrics_file(&path).and_then(|(kind, text, f)| {
-            file = f;
+        let shown = realhires::lyrics::read_lyrics_file(&path).and_then(|(kind, text, _)| {
             match kind {
                 Status::Instrumental => Some(ShownLyrics::Instrumental),
                 Status::Synced => {
@@ -2816,29 +2814,10 @@ impl Player {
                 _ => (!text.trim().is_empty()).then(|| ShownLyrics::Plain(text)),
             }
         });
-        // the label above them says what is shown (synced lyrics without a timed line show as plain)
-        let label = match &shown {
-            Some(l) => {
-                let kind = match l {
-                    ShownLyrics::Synced(_) => Status::Synced,
-                    ShownLyrics::Plain(_) => Status::Plain,
-                    ShownLyrics::Instrumental => Status::Instrumental,
-                };
-                let (a, b) = realhires::lyrics::shown_label(kind, &path, &file);
-                (a.to_string(), b)
-            }
-            None => (String::new(), String::new()),
-        };
-        self.lyrics = Some((path, gen, shown.clone(), label));
+        self.lyrics = Some((path, gen, shown.clone()));
         self.lyrics_line = None;
         self.lyrics_away = false;
         shown
-    }
-
-    /// What Now Playing writes above the lyrics: ("Synced lyrics", ".lrc file"), or empty.
-    pub fn lyrics_label_of_now(&mut self) -> (String, String) {
-        self.lyrics_of_now();
-        self.lyrics.as_ref().map(|l| l.3.clone()).unwrap_or_default()
     }
 
     /// A+ (+1) / A− (-1) on Now Playing: the lyrics larger or smaller, saved at once.
@@ -7807,8 +7786,6 @@ pub(crate) mod tests {
             frame(&ctx, &mut p);
         }
         assert_eq!((p.page.clone(), p.np_tab), (Page::NowPlaying, NpTab::Lyrics));
-        // the label says what the lyrics are and where they come from
-        assert_eq!(p.lyrics_label_of_now(), ("Synced lyrics".to_string(), ".lrc file".to_string()));
         // the cover with the title and "Artist — Album": one block in the middle of the left half
         let cover = p.np_hits.cover.expect("the cover");
         let links = p.np_hits.links.clone();
