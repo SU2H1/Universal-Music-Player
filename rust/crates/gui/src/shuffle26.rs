@@ -180,6 +180,7 @@ fn shuffle_26_keeps_to_mood_and_era_and_spaces_repeats() {
     p.settings_group = crate::pages::settings_tab_of("Playback");
     p.go(crate::player::Page::Settings);
     scroll_to(&ctx, &mut p, "Shuffle: keep to the same");
+    scroll_to(&ctx, &mut p, "Shuffle: no repeats within"); // (the row under it)
     let t = settle(&ctx, &mut p);
     for s in ["Mood", "Era (decade)", "Shuffle: no repeats within", "10 songs", "100 songs"] {
         assert!(t.iter().any(|(x, _)| x == s), "{s:?} in Settings → Playback");

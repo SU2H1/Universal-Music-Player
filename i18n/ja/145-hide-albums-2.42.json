@@ -1,0 +1,12 @@
+{
+ "strings": {
+  "Hide from This Artist's Page": "このアーティストのページから隠す",
+  "Show on This Artist's Page": "このアーティストのページに表示",
+  "The album stays in your library, and its files are not changed.": "アルバムはライブラリに残り、ファイルは変更されません。",
+  "Hidden": "非表示",
+  "Show 1 hidden album": "非表示のアルバム1枚を表示",
+  "Show {n} hidden albums": "非表示のアルバム{n}枚を表示",
+  "Stop showing hidden albums": "非表示のアルバムを隠す",
+  "Every album is hidden from this page.": "このページのアルバムはすべて非表示です。"
+ }
+}

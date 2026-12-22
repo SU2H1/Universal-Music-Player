@@ -63,7 +63,20 @@ pub const MAX_INFO_BYTES: usize = 256 * 1024;
 /// The kinds of settings the player draws for an add-on.
 pub const SETTING_KINDS: [&str; 4] = ["text", "number", "toggle", "choice"];
 /// The player's requests an add-on can make (`UmpHost::call`).
-pub const CALLS: [&str; 9] = ["version", "now_playing", "settings", "play_pause", "play", "pause", "next", "previous", "notify"];
+pub const CALLS: [&str; 11] = [
+    "version",
+    "now_playing",
+    "settings",
+    "play_pause",
+    "play",
+    "pause",
+    "next",
+    "previous",
+    "notify",
+    // 2.42: going over to another song at a chosen second (`Player::addon_transition()`)
+    "transition",
+    "cancel_transition",
+];
 
 // ----------------------------------------------------------------------- the texts ---
 pub const QUESTION: &str = "An add-on is a program that runs inside the player with the player's rights: it can read and change your files. Install only add-ons you trust.";
@@ -88,6 +101,13 @@ pub const BAD_ID: &str = "its id must be 1 to 64 lower-case letters, digits, dot
 pub const NO_NAME: &str = "it has no name.";
 pub const BAD_COMMANDS: &str = "its commands must be a list of at most 16, each with its own id and a title.";
 pub const BAD_SETTINGS: &str = "its settings must be a list of at most 32, each with its own key, a label and a kind (text, number, toggle or choice).";
+
+/// 2.42: why a transition an add-on asks for cannot be set (`transition_json()`).
+pub const NOTHING_PLAYING: &str = "No song is playing, so there is nothing to go over from.";
+pub const ANOTHER_SONG: &str = "Another song is playing now, so the transition was not set.";
+pub const NOT_IN_LIBRARY: &str = "The next song is not in the library.";
+pub const SECOND_PASSED: &str = "The song has already played past that second. Choose a later one.";
+pub const NOT_ON_NETWORK_PLAYER: &str = "Transitions work only while the songs play on this computer, not on a network player.";
 
 pub fn not_found(file: &str) -> String {
     format!("The add-on file {file} could not be found.")
@@ -143,7 +163,12 @@ pub fn remove_question(name: &str) -> String {
 }
 
 /// Every fixed text (the translation checks).
-pub const FIXED_MESSAGES: [&str; 21] = [
+pub const FIXED_MESSAGES: [&str; 26] = [
+    NOTHING_PLAYING,
+    ANOTHER_SONG,
+    NOT_IN_LIBRARY,
+    SECOND_PASSED,
+    NOT_ON_NETWORK_PLAYER,
     QUESTION,
     FOUND_NOTE,
     NOTE,
@@ -343,6 +368,8 @@ pub struct Manifest {
     pub dsp: bool,
     /// it shows a scene when an album is clicked (`addonscene.rs`)
     pub scene: bool,
+    /// 2.42: it has a window of its own (`addonwindow`), which Settings → Add-ons opens
+    pub window: bool,
 }
 
 /// A text without control characters, at most `limit` characters.
@@ -457,6 +484,7 @@ impl Manifest {
             settings,
             dsp: v.get("dsp").and_then(Value::as_bool).unwrap_or(false),
             scene: v.get("scene").and_then(Value::as_bool).unwrap_or(false),
+            window: v.get("window").and_then(Value::as_bool).unwrap_or(false),
         })
     }
 
@@ -477,6 +505,7 @@ impl Manifest {
             .put("settings", Value::Array(self.settings.iter().map(SettingDef::to_json).collect()))
             .put("dsp", self.dsp)
             .put_if("scene", self.scene, || true.into())
+            .put_if("window", self.window, || true.into())
             .build()
     }
 
@@ -746,10 +775,13 @@ fn probe_unlogged(path: &str, command: impl FnOnce(&str, &str) -> Command, timeo
 #[derive(Clone, Debug, PartialEq)]
 pub struct Request {
     pub addon: String,
-    /// one of `CALLS` that needs the app: play_pause, play, pause, next, previous, notify
+    /// one of `CALLS` that needs the app: play_pause, play, pause, next, previous, notify,
+    /// transition, cancel_transition
     pub call: String,
     /// notify: the text
     pub text: String,
+    /// the whole request (transition: `path`, `at`, `from`, `fade` and `leaving`)
+    pub data: Value,
 }
 
 /// The player's side of the add-ons' requests, shared with their threads.
@@ -819,14 +851,14 @@ impl Bridge {
                 }
             }
             "settings" => self.settings.lock().ok().and_then(|s| s.get(addon).cloned()).unwrap_or_else(|| Obj::new().build()),
-            "play_pause" | "play" | "pause" | "next" | "previous" | "notify" => {
+            "play_pause" | "play" | "pause" | "next" | "previous" | "notify" | "transition" | "cancel_transition" => {
                 let text = clip(req.get("text").and_then(Value::as_str).unwrap_or(""), MAX_DESCRIPTION);
                 if call == "notify" && text.is_empty() {
                     return Obj::new().put("error", "notify needs a text.").build();
                 }
                 if let Ok(mut r) = self.requests.lock() {
                     if r.len() < 100 {
-                        r.push(Request { addon: addon.to_string(), call: call.to_string(), text });
+                        r.push(Request { addon: addon.to_string(), call: call.to_string(), text, data: req.clone() });
                     }
                 }
                 if let Ok(w) = self.wake.lock() {
@@ -858,6 +890,18 @@ pub fn song_json(t: &crate::musiclib::Track) -> Value {
         .build()
 }
 
+/// 2.42: the message about a transition the add-on asked for: `state` set, started (the other
+/// song is heard now), cancelled, refused or failed, the last two with the reason (`error`, in
+/// the player's language).
+pub fn transition_json(state: &str, song: Value, error: &str) -> Value {
+    Obj::new()
+        .put("type", "transition")
+        .put("state", state)
+        .put("song", song)
+        .put_if("error", !error.is_empty(), || error.into())
+        .build()
+}
+
 /// A song that is not in the library: its path and file name only.
 pub fn path_json(path: &str) -> Value {
     Obj::new().put("path", path).put("title", crate::paths::stem(path)).build()
@@ -865,18 +909,28 @@ pub fn path_json(path: &str) -> Value {
 
 // --------------------------------------------------------------------- the workers ---
 enum Job {
-    /// a message, and whether its answer is wanted
-    Message(String, bool),
+    /// a message, and what its answer is for
+    Message(String, Want),
     /// an album was clicked (its message, and the click's number)
     Album(String, u64),
     Close,
+}
+
+/// What the answer to a message is for.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Want {
+    Nothing,
+    /// all it holds: the user did something in the add-on
+    Everything,
+    /// 2.42: only a window that is open, brought up to date
+    Update,
 }
 
 /// What comes back from the add-ons' threads.
 enum Event {
     /// it started (with its audio slot when it processes the sound) or did not
     Started(String, Result<(Manifest, Option<Arc<AudioSlot>>), String>),
-    Answer(String, String),
+    Answer(String, String, Want),
     /// the answer to an album's click, with the click's number
     Scene(String, u64, String),
 }
@@ -1007,8 +1061,8 @@ fn spawn_worker(path: String, id: String, start: Value, bridge: Arc<Bridge>, eve
                 match job {
                     Job::Message(text, want) => {
                         let answer = started.handle(&text);
-                        if want {
-                            let _ = events.send(Event::Answer(id.clone(), answer.unwrap_or_default()));
+                        if want != Want::Nothing {
+                            let _ = events.send(Event::Answer(id.clone(), answer.unwrap_or_default(), want));
                             wake();
                         }
                     }
@@ -1082,8 +1136,9 @@ pub enum Status {
 /// What the app is told by `Addons::poll()`.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Happening {
-    /// an add-on's answer to a command (`{"notice", "clipboard", "error"}`), with its name
-    Answer { name: String, answer: Value },
+    /// an add-on's answer (`{"notice", "clipboard", "error", "window"}`), with its id and name;
+    /// `update`: to a message of the player's own, so only an open window follows it
+    Answer { id: String, name: String, answer: Value, update: bool },
     /// a request that needs the app, with the add-on's name
     Request { name: String, request: Request },
     /// an add-on did not start (the sentence, already with its name)
@@ -1422,7 +1477,7 @@ impl Addons {
         self.bridge.set_settings(id, settings.clone());
         self.save();
         let msg = Obj::new().put("type", "settings").put("settings", settings).build();
-        self.send(id, &msg, false);
+        self.send(id, &msg, self.follows(id));
         // batch 2: the song restarts at its position, so a sound add-on's change is heard at once
         // (the message is sent first: the add-on has it before the samples decoded again)
         if self.slots.contains_key(id) {
@@ -1468,7 +1523,8 @@ impl Addons {
         }
     }
 
-    fn send(&self, id: &str, message: &Value, want: bool) -> bool {
+    /// A message to an add-on that runs (`want`: what its answer, which comes through `poll()`, is for).
+    pub fn send(&self, id: &str, message: &Value, want: Want) -> bool {
         let Some(w) = self.workers.get(id) else { return false };
         if self.status(id) != Status::Running && self.status(id) != Status::Starting {
             return false;
@@ -1494,7 +1550,21 @@ impl Addons {
     /// through `poll()`.
     pub fn command(&self, id: &str, command: &str, songs: Vec<Value>) -> bool {
         let msg = Obj::new().put("type", "command").put("id", command).put("songs", Value::Array(songs)).build();
-        self.send(id, &msg, true)
+        self.send(id, &msg, Want::Everything)
+    }
+
+    /// An add-on with a window keeps it up to date with its answers to the player's own messages.
+    fn follows(&self, id: &str) -> Want {
+        if self.entry(id).is_some_and(|e| e.manifest.window) {
+            Want::Update
+        } else {
+            Want::Nothing
+        }
+    }
+
+    /// 2.42: tells the add-on how the transition it asked for goes (`transition_json()`).
+    pub fn tell_transition(&self, id: &str, state: &str, song: Value, error: &str) -> bool {
+        self.send(id, &transition_json(state, song, error), self.follows(id))
     }
 
     /// The user clicked an album: the first running add-on that shows scenes is told (`songs`:
@@ -1521,7 +1591,7 @@ impl Addons {
         let ids: Vec<String> = self.workers.keys().cloned().collect();
         for id in ids {
             if self.status(&id) == Status::Running {
-                self.send(&id, &msg, false);
+                self.send(&id, &msg, self.follows(&id));
             }
         }
     }
@@ -1560,11 +1630,11 @@ impl Addons {
                     self.status.insert(id.clone(), Status::Failed(why));
                     out.push(Happening::Failed(text));
                 }
-                Event::Answer(id, text) => {
+                Event::Answer(id, text, want) => {
                     let name = self.entry(&id).map(|e| e.manifest.name.clone()).unwrap_or_else(|| id.clone());
                     let answer = json::parse(&text).ok().filter(|v| v.as_object().is_some());
                     if let Some(answer) = answer {
-                        out.push(Happening::Answer { name, answer });
+                        out.push(Happening::Answer { id, name, answer, update: want == Want::Update });
                     }
                 }
                 Event::Scene(id, click, text) => {
@@ -1629,8 +1699,18 @@ pub mod test_addons {
     use std::process::Command;
 
     /// The kinds the C file builds (its define KIND).
-    pub const KINDS: [(&str, u32); 9] =
-        [("good", 0), ("crash", 1), ("hang", 2), ("noentry", 3), ("badapi", 4), ("badinfo", 5), ("refuse", 6), ("gain", 7), ("scene", 8)];
+    pub const KINDS: [(&str, u32); 10] = [
+        ("good", 0),
+        ("crash", 1),
+        ("hang", 2),
+        ("noentry", 3),
+        ("badapi", 4),
+        ("badinfo", 5),
+        ("refuse", 6),
+        ("gain", 7),
+        ("scene", 8),
+        ("decks", 9),
+    ];
     pub const NO_COMPILER: &str = "no C compiler (cc, gcc, clang or cl) on the PATH to build the test add-ons";
 
     pub fn suffix() -> &'static str {

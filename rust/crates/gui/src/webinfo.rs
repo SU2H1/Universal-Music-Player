@@ -63,7 +63,8 @@ pub const MAX_FAILS: usize = 3;
 #[derive(Clone, Debug)]
 enum Job {
     Album { key: String, title: String, artist: String, langs: Vec<&'static str>, server: String },
-    Artist { key: String, name: String, albums: Vec<String>, langs: Vec<&'static str>, server: String },
+    /// (`again`, 2.42: looked up although the store knows it, `artist_again()`)
+    Artist { key: String, name: String, albums: Vec<String>, langs: Vec<&'static str>, server: String, again: bool },
 }
 
 impl Job {
@@ -163,6 +164,8 @@ pub(crate) struct WebInfo {
     /// asks that wait for it
     online: Option<bool>,
     waiting: HashSet<(&'static str, String)>,
+    /// 2.42: the artists (their keys) to look up again although the store knows them
+    again: HashSet<String>,
 }
 
 impl WebInfo {
@@ -320,8 +323,8 @@ fn answer(
             }
             Ok(Answer::Album(key.clone(), found.map(|_| e)))
         }
-        Job::Artist { key, name, albums, langs, server } => {
-            if let Some(s) = store {
+        Job::Artist { key, name, albums, langs, server, again } => {
+            if let Some(s) = store.filter(|_| !again) {
                 if let Some(e) = s.get(wi::ARTIST, key, now) {
                     if !e.found {
                         return Ok(Answer::Artist(key.clone(), None));
@@ -585,8 +588,10 @@ impl Player {
             .filter(|t| looked_up(t))
             .take(wi::ARTIST_ALBUMS)
             .collect();
+        let key = wi::artist_key(name, langs);
         Some(Job::Artist {
-            key: wi::artist_key(name, langs),
+            again: self.webinfo.again.contains(&key),
+            key,
             name: name.to_string(),
             albums: titles,
             langs: langs.to_vec(),
@@ -631,6 +636,7 @@ impl Player {
                         };
                         ArtistShown { tex, colour, entry }
                     });
+                    self.webinfo.again.remove(&key);
                     self.webinfo.artists.insert(key, shown);
                 }
                 Answer::Failed(kind, key) => {
@@ -674,6 +680,32 @@ impl Player {
             return None;
         }
         self.webinfo.artists.get(&key).and_then(Option::as_ref)
+    }
+
+    /// 2.42: the albums that find the artist `name` changed (one was hidden from their page, or
+    /// is shown again): what was found may be another artist of that name, so it goes and is
+    /// looked up again when it is next asked for.  `before`, `after`: the artist's albums.
+    pub(crate) fn artist_again(&mut self, name: &str, before: &[String], after: &[String]) {
+        if !self.online_info_on() || !looked_up(name) || before == after {
+            return;
+        }
+        let key = wi::artist_key(name, &wi::languages(&self.scanner.cfg.language));
+        let id = (wi::ARTIST, key.clone());
+        if let Some(jobs) = &self.webinfo.jobs {
+            jobs.0.lock().unwrap_or_else(|e| e.into_inner()).page.retain(|j| j.id() != id); // asked with the albums before
+        }
+        self.webinfo.artists.remove(&key);
+        self.webinfo.asked.remove(&id);
+        self.webinfo.failed.remove(&id);
+        self.webinfo.again.insert(key);
+    }
+
+    /// The titles of an artist's albums that find the artist on MusicBrainz.
+    pub(crate) fn artist_titles(&self, name: &str, albums: &[usize]) -> Vec<String> {
+        match self.artist_job(name, albums, &[]) {
+            Some(Job::Artist { albums, .. }) => albums,
+            _ => vec![],
+        }
     }
 
     /// The folder of the artists' photos (beside library.sqlite).
@@ -896,6 +928,7 @@ impl Player {
                     ui.add(egui::Label::new(RichText::new(title).font(look::title(28.0)).color(pal.text)).truncate());
                 self.group_title_rect = Some(t.rect);
                 ui.add(egui::Label::new(RichText::new(sub).color(pal.secondary)).truncate());
+                self.hidden_albums_link(ui, pal, kind, name); // 2.42
                 ui.add_space(14.0);
                 ui.horizontal_wrapped(|ui| {
                     let play_btn = crate::pages::pill(ui, pal, crate::icons::Icon::Play, &tr!("Play"));

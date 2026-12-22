@@ -457,10 +457,13 @@ impl Player {
             }
             Frame::new().inner_margin(Margin::symmetric(12, 0)).show(ui, |ui| {
                 ui.label(RichText::new(tr!("Albums")).font(look::title(20.0)).color(pal.text));
+                self.hidden_albums_link(ui, pal, kind, &name); // 2.42, and the hidden ones last
                 ui.add_space(4.0);
                 let gap = 14.0;
                 let size = ((ui.available_width() - gap) / 2.0).floor();
-                for pair in albums.chunks(2) {
+                let mut grid = albums.clone();
+                grid.extend(self.hidden_albums_shown(kind, gi));
+                for pair in grid.chunks(2) {
                     ui.horizontal(|ui| {
                         ui.spacing_mut().item_spacing.x = gap;
                         for &a in pair {
@@ -699,6 +702,14 @@ impl Player {
         if sheet_row(ui, pal, Icon::ThumbDown, if disliked { tr!("Remove dislike") } else { tr!("Dislike") }, true, "sheet_dislike") {
             self.dislike_songs(&paths, !disliked);
             done = true;
+        }
+        // 2.42: on an artist's page, the album hidden from it or shown there again
+        if let Some((artist, hidden)) = self.hide_album_offer(idx) {
+            let label = if hidden { tr!("Show on This Artist's Page") } else { tr!("Hide from This Artist's Page") };
+            if sheet_row(ui, pal, Icon::Person, label, true, "sheet_hide_album") {
+                self.set_album_hidden(&artist, key, !hidden);
+                done = true;
+            }
         }
         if self.connlib.is_connected() {
             // 2.16: another computer's library: its songs' tags, covers and files are changed there

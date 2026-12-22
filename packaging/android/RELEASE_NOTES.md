@@ -21,6 +21,8 @@ The **Ethical** and **Skin Head** themes now have phone layouts of their own. Un
 
 - **Moods that fit better.** The app now listens to the whole song instead of going by its key and loudness. After the update your library is analysed once more in the background, and each song keeps its old mood until then. The moods you chose yourself stay.
 - **Leave out instrumental songs.** Turn it on in **Settings → Playback**, and songs marked instrumental stay out of shuffle, Repeat album, the For You mixes and the month's playlist. It is off by default.
+- **Crossfade.** **Settings → Playback → Crossfade (seconds)** blends the end of each song into the start of the next one, over up to 12 seconds. It is off until you turn it on, and songs that follow each other on their album are never blended.
+- **Hide an album from an artist's page**, for artists who share a name. Choose **Hide from This Artist's Page** in the album's menu there. The album stays in your library, and **Show on This Artist's Page** brings it back.
 - **Fixed:** the Yearly Recap's text no longer runs past the edge of the screen.
 
 ## Download and install

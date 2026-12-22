@@ -3817,3 +3817,40 @@ from: "Covers from Cover Art Archive".
   The user's own covers are not uploaded anywhere.
 - The app speaks to the Discord app on the same computer and to nothing else of Discord's. When Discord is not running it
   looks again every 15 seconds; the line under the setting says how it stands.
+
+## 2.42: transitions and crossfade (built on 2026-12-22)
+
+The user asked (2026-12-22): "Create an addon where user can choose a song to transition and from which specifc second,
+like a dj rig", and "Crossfade: songs blend into each other automatically. It could share work with the DJ add-on."
+Later the same day they agreed to a repository just for add-ons, so the add-on (DJ transition) lives there and the player
+has what it needs: windows for add-ons, and transitions.
+
+### Settled while building
+
+- **A transition** leaves the song playing at one second and comes into the other at another, over 0 to 30 seconds in the
+  add-on. The markers can be moved until it begins. The other song becomes the current one in the middle of the blend, and
+  the queue goes on after it. Seeking keeps the transition; another song or Stop drops it.
+- No tempo matching, scratching or effects: they were not asked for.
+- **The output keeps its sample rate** while two songs are blended, because reopening the device would be a gap. The song
+  that comes in is resampled when its rate differs, and Playback info says so; the next song that is not blended opens the
+  device at its own rate again. That holds for a transition with bit-perfect playback on too: the user asks for it song by
+  song, and it is the only way to hear both.
+- **Crossfade never blends with bit-perfect playback on**, since a mix is not the samples of a file, **nor songs that
+  follow each other on their album** (same album and album artist, the next track, or track 1 of the next disc), so
+  gapless albums stay gapless. Audiobooks are left alone, and a song the user skips to starts at once.
+- A blend is at most half of either song.
+
+## 2.42: albums hidden from an artist's page (built on 2026-12-22)
+
+The user asked (2026-12-22): "also allow user to hide/remove albums from artist discography since same artist may have the
+same name but credited a song they haven't worked on."
+
+### Settled while building
+
+- Hiding is per artist and by hand. Artists of the same name are not split into two, and nothing is guessed.
+- A hidden album stays in the library and everywhere else; no tag is changed. Its songs stop being the artist's on the
+  artist's page and card, so counts, Play, Shuffle and the picture are right too. History, stats and mixes are unchanged.
+- An artist is one name: hidden on the Artists page is hidden on the Album Artists page as well, and for every profile.
+- Renaming or merging an artist leaves the hidden albums' files alone, since they are by someone else. What remains under
+  the old name then shows on that name's page again.
+- An artist whose albums are all hidden keeps an empty card, because that page is where they are brought back.

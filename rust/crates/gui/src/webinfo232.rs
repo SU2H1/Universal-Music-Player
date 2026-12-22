@@ -546,6 +546,53 @@ fn album_descriptions_and_artist_photos_232() {
     let _ = std::fs::remove_dir_all(&tmp);
 }
 
+/// 2.42: an album hidden from an artist's page no longer finds the artist's photo and
+/// description: the artist is looked up again by the albums that are left, once.
+#[test]
+fn a_hidden_album_looks_the_artist_up_again_242() {
+    let _env = crate::TEST_ENV.lock().unwrap_or_else(|e| e.into_inner());
+    i18n::set_thread_language("English");
+    let tmp = std::env::temp_dir().join(format!("rhr-webinfo242-{}", std::process::id()));
+    isolate(&tmp);
+    let fake = fake_services();
+    let _server = Server;
+    std::env::set_var(realhires::webinfo::SERVER_ENV, &fake.url);
+    let ctx = egui::Context::default();
+    let songs =
+        [("Headlights", "The Example Band", "Night Drive", "2024"), ("First Light", "The Example Band", "Early Days", "2019")];
+    let mut p = player(&ctx, &tmp, &songs, "");
+    let night = album_key(&p, "Night Drive");
+    let key = realhires::webinfo::artist_key("The Example Band", &["en"]);
+    p.go(Page::Group("artists", "The Example Band".into()));
+    run_until(&ctx, &mut p, "the artist", |p| p.webinfo.artists.contains_key(&key));
+    run_until(&ctx, &mut p, "the end of every lookup", |p| p.webinfo_idle());
+
+    // the artist asked with the titles given (the album's own lookups ask for its title too)
+    let lookups = |from: usize| -> Vec<String> {
+        let seen = fake.seen.lock().unwrap();
+        seen[from..].iter().map(|(p, _)| p.clone()).filter(|p| p.starts_with("/ws/2/release-group?")).collect()
+    };
+    let before = fake.seen.lock().unwrap().len();
+    p.set_album_hidden("The Example Band", &night, true);
+    assert!(!p.webinfo.artists.contains_key(&key), "what was found may be another artist's");
+    run_until(&ctx, &mut p, "the artist again", |p| p.webinfo.artists.contains_key(&key));
+    let asked = lookups(before);
+    assert!(asked.iter().any(|q| q.contains("Early+Days")), "found by the album that is left: {asked:?}");
+    assert!(!asked.iter().any(|q| q.contains("Night+Drive")), "not by the hidden one: {asked:?}");
+
+    // the page shown again asks nothing more
+    let before = fake.seen.lock().unwrap().len();
+    p.go(Page::Artists);
+    settle(&ctx, &mut p, 3);
+    p.go(Page::Group("artists", "The Example Band".into()));
+    settle(&ctx, &mut p, 10);
+    std::thread::sleep(Duration::from_millis(200));
+    settle(&ctx, &mut p, 3);
+    assert_eq!(lookups(before), Vec::<String>::new());
+    drop(p);
+    let _ = std::fs::remove_dir_all(&tmp);
+}
+
 #[test]
 fn looked_up_in_the_background_233() {
     use crate::jobs::JobKind;
