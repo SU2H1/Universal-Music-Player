@@ -2,9 +2,10 @@
 //! 1024 x 768 window: without the add-on a click on an album opens its page; with it the scene
 //! stands there and the album plays from its first song; Show album, Esc and Back leave it,
 //! links to the album open the page alone, a song of the album that plays goes on, a scene
-//! that is not valid leaves the page, and so does the add-on switched off.  Then the scene of
-//! the Vinyl player add-on (`crates/addon-vinyl`) is drawn: the record turns while the album
-//! plays and stands still while it is paused, and the needle follows the album.
+//! that is not valid leaves the page, and so does the add-on switched off.  Then a scene with
+//! every kind of shape (a record on a turntable, as the Vinyl player add-on's) is drawn: the
+//! record turns while the album plays and stands still while it is paused, and the needle
+//! follows the album.
 
 use egui::{pos2, vec2, Event, Key, PointerButton, Pos2, Rect};
 use realhires::addons::{self as a, Status};
@@ -97,6 +98,27 @@ fn playing(p: &Player) -> Option<&str> {
     p.now.as_ref().filter(|n| n.active).map(|n| n.path.as_str())
 }
 
+/// A record that slides out of its jacket onto a turntable and turns; every kind of shape.
+const TURNTABLE: &str = r##"{"width": 1000, "height": 540, "play_at": 0.8, "groups": [
+    {"x": 705, "y": 262, "items": [
+        {"shape": "shadow", "w": 550, "h": 440, "blur": 40, "alpha": 0.4},
+        {"shape": "rect", "w": 550, "h": 440, "corner": 16, "color": "#8a5a36", "color2": "#5b3820"}]},
+    {"keys": [{"t": 0, "x": 500, "y": 262, "alpha": 0}, {"t": 0.2, "alpha": 1}, {"t": 0.6, "x": 655}],
+     "spin": {"rpm": 33.3, "from": 0.6},
+     "items": [
+        {"shape": "shadow", "r": 148, "blur": 18, "alpha": 0.4, "still": true},
+        {"shape": "circle", "r": 148, "color": "#1b1b1d", "color2": "#0c0c0d"},
+        {"shape": "rings", "r": 143, "inner": 64, "count": 30, "width": 0.8, "color": "#ffffff12"},
+        {"shape": "sheen", "r": 145, "inner": 52, "angle": -52, "width": 60, "color": "#ffffff3c", "still": true},
+        {"shape": "cover", "size": 104, "round": true},
+        {"shape": "ring", "r": 52, "width": 1.4, "color": "#00000080"}]},
+    {"keys": [{"t": 0, "x": 500, "y": 262}, {"t": 0.6, "x": 205}], "items": [
+        {"shape": "cover", "size": 300, "corner": 3},
+        {"shape": "text", "text": "Morning", "y": 180, "size": 22, "width": 340, "bold": true, "color": "text"}]},
+    {"x": 898, "y": 118, "needle": {"at": 0.7, "from": 30, "to": 46}, "items": [
+        {"shape": "line", "points": [[0, -30], [0, 240]], "width": 7, "color": "accent"}]}
+]}"##;
+
 #[test]
 fn an_album_clicked_shows_the_add_ons_scene_and_plays() {
     let _env = crate::TEST_ENV.lock().unwrap_or_else(|e| e.into_inner());
@@ -181,10 +203,8 @@ fn an_album_clicked_shows_the_add_ons_scene_and_plays() {
     assert!(p.scene.shown.is_none() && has(&settle(&ctx, &mut p), "Album Properties…"));
     assert_ne!(playing(&p), Some(dusk.as_str()));
 
-    // ---- the Vinyl player's own scene, moving
-    let vinyl = ump_vinyl_player::scene("Morning", "Lark").to_string();
-    let scene = Scene::parse(json::parse(&vinyl).as_ref().unwrap()).expect("the Vinyl player's scene");
-    assert!(scene.end() > 2.0 && scene.groups.iter().any(|g| g.spin.is_some()) && scene.groups.iter().any(|g| g.needle.is_some()));
+    // ---- a record on a turntable, moving
+    let scene = Scene::parse(json::parse(TURNTABLE).as_ref().unwrap()).expect("the scene");
     p.scene.animate = true;
     p.engine.pause();
     p.go(Page::Album(morning.clone()));

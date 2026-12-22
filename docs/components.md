@@ -391,8 +391,8 @@ volume and dither; the add-ons that process the sound run in the order they were
 A scene stands where the album's page would, so the sidebar and the playback bar stay in reach; **Show album** and Esc
 show the page, and another page ends the scene. The add-on answers the `album` message with `{"scene": {…}}` within
 0.4 seconds (else, or without a scene, the page is shown). It draws nothing itself: a scene is made of groups of simple
-shapes with key frames, and the player draws and moves them. [`rust/crates/addon-vinyl`](../rust/crates/addon-vinyl) (the
-Vinyl player) is a complete example.
+shapes with key frames, and the player draws and moves them. The Vinyl player in the
+[add-ons' own repository](https://github.com/SU2H1/Universal-Music-Player-Addons) is a complete example.
 
 ```json
 {"scene": {

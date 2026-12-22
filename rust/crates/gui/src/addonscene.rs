@@ -1,6 +1,6 @@
 //! The scene an add-on shows when an album is clicked (the user's ask of 2026-12-22: a record
 //! that comes out of its jacket and plays on a turntable; Rust desktop app).  The core's
-//! `addonscene.rs` reads the scene; `rust/crates/addon-vinyl` is the add-on that makes the record.
+//! `addonscene.rs` reads the scene; the Vinyl player (in the add-ons' own repository) is the add-on it was made for.
 //!
 //! * A click on an album's card (`Player::open_album_card()`; the covers of the Mainstream
 //!   layout's rail too) opens the album's page as always and, when an add-on that shows scenes
