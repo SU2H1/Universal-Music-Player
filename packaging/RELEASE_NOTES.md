@@ -1,14 +1,13 @@
 **Desktop version.** This release is the desktop app for Windows, macOS and Linux. The Android app is separate and is not part of this release.
 
-## What's new in 2.39.0
+## What's new in 2.41.0
 
-Shuffle and the playlists made for you now learn from how you listen, after what is publicly known about YouTube Music, but on your computer only: nothing about your listening is sent anywhere.
+Your Discord profile can show what you are playing. It is off until you turn it on, under **Settings → Scrobbling → Show what I'm playing on Discord**.
 
-- **Shuffle follows you.** Songs you like and hear to the end come sooner, songs you keep skipping later, and songs you just heard wait a while. Skip a few songs and similar ones move back in Up Next at once; hear one to the end or like it and similar ones move forward. Every song still comes once, and songs you queued or moved yourself stay where you put them.
-- **Artists and albums are kept apart** in a shuffle, so the same artist no longer plays twice in a row unless the list has little else.
-- **New For You picks better.** It also looks at the mood, the tempo and the decade of your favourites, and an artist you have loved for years counts for more than one lucky song. New For You and Rediscover change every Monday.
-- **The Daily Mix stays the same all day**, even while you play it. The monthly For You playlist and the Moods pages use the new ranking too.
-- **Fixes:** a shuffle no longer starts with a song you dislike, "no repeats within" remembers the songs played before the app was restarted, Same genre finds every song that shares one of the song's genres, and a shuffled Repeat album no longer starts again with the song that just ended.
+- **The song on your profile.** While a song plays, people who can see your Discord activity see its title, artist and album and how far it is, as "Listening to". When you pause or stop, it goes away again. A song without a title tag is not shown.
+- **The album's cover.** The app looks the album up on MusicBrainz by its title and artist and gives Discord the address of its picture at the Cover Art Archive. When there is none, the app's icon is shown. Your own cover pictures are never uploaded.
+- **What it needs.** The Discord app has to run on the same computer (the website does not work for this), and sharing your activity has to be on in Discord's own settings. The line under the setting tells you whether Discord was found.
+- **Each profile decides for itself.** The setting belongs to the profile that turned it on, and a new profile starts with it off.
 
 ## Download
 

@@ -52,7 +52,7 @@ impl Listener {
     }
 
     fn known(&self) -> Known<'_> {
-        Known { tracks: &self.tracks, plays: &self.plays, liked: &self.liked, disliked: &self.disliked, moods: &self.moods }
+        Known { tracks: &self.tracks, plays: &self.plays, liked: &self.liked, disliked: &self.disliked, moods: &self.moods, strengths: None, ignored: None }
     }
 
     fn weigher(&self, now: f64) -> Arc<Weigher> {
@@ -67,6 +67,7 @@ impl Listener {
             traits,
             taste: Arc::new(recommend::taste_scores(&self.known(), now)),
             last_played: Arc::new(self.plays.iter().map(|p| (p.path.clone(), p.started)).collect()),
+            strengths: Default::default(),
             now,
         })
     }

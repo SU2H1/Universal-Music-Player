@@ -54,30 +54,31 @@ mod pipe {
 #[cfg(windows)]
 mod pipe {
     use super::*;
-    use std::os::windows::io::FromRawHandle;
+    use std::fs::File;
+    use std::os::windows::io::{AsRawHandle, FromRawHandle};
     use windows::core::HSTRING;
     use windows::Win32::Foundation::HANDLE;
     use windows::Win32::Storage::FileSystem::PIPE_ACCESS_DUPLEX;
     use windows::Win32::System::Pipes::{ConnectNamedPipe, CreateNamedPipeW, PIPE_READMODE_BYTE, PIPE_TYPE_BYTE, PIPE_WAIT};
-    pub struct Server(PathBuf, Option<HANDLE>);
+    pub struct Server(PathBuf, Option<File>);
     pub fn name(n: &str) -> PathBuf {
         PathBuf::from(format!(r"\\.\pipe\umpd-{}-{n}", std::process::id()))
     }
-    fn make(path: &Path) -> HANDLE {
+    fn make(path: &Path) -> File {
         let name = HSTRING::from(path.as_os_str());
         let h = unsafe { CreateNamedPipeW(&name, PIPE_ACCESS_DUPLEX, PIPE_TYPE_BYTE | PIPE_READMODE_BYTE | PIPE_WAIT, 4, 65536, 65536, 0, None) };
         assert!(!h.is_invalid(), "{}", std::io::Error::last_os_error());
-        h
+        unsafe { File::from_raw_handle(h.0 as _) }
     }
     impl Server {
         pub fn new(path: &Path) -> Server {
             Server(path.into(), Some(make(path)))
         }
         pub fn accept(&mut self) -> Box<dyn Both> {
-            let h = self.1.take().unwrap_or_else(|| make(&self.0));
+            let f = self.1.take().unwrap_or_else(|| make(&self.0));
             // (an error when the program came before this: it is connected then)
-            let _ = unsafe { ConnectNamedPipe(h, None) };
-            Box::new(unsafe { std::fs::File::from_raw_handle(h.0 as _) })
+            let _ = unsafe { ConnectNamedPipe(HANDLE(f.as_raw_handle() as _), None) };
+            Box::new(f)
         }
     }
 }
