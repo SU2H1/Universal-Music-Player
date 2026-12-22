@@ -1,14 +1,15 @@
 **Desktop version.** This release is the desktop app for Windows, macOS and Linux. The Android app is separate and is not part of this release.
 
-## What's new in 2.39.0
+## What's new in 2.43.0
 
-Shuffle and the playlists made for you now learn from how you listen, after what is publicly known about YouTube Music, but on your computer only: nothing about your listening is sent anywhere.
+Copy your songs to your phone from inside the app. The computer shows which songs are not on your Android phone yet and copies only those. It needs Universal Music Player for Android 1.6.0 or later on the phone.
 
-- **Shuffle follows you.** Songs you like and hear to the end come sooner, songs you keep skipping later, and songs you just heard wait a while. Skip a few songs and similar ones move back in Up Next at once; hear one to the end or like it and similar ones move forward. Every song still comes once, and songs you queued or moved yourself stay where you put them.
-- **Artists and albums are kept apart** in a shuffle, so the same artist no longer plays twice in a row unless the list has little else.
-- **New For You picks better.** It also looks at the mood, the tempo and the decade of your favourites, and an artist you have loved for years counts for more than one lucky song. New For You and Rediscover change every Monday.
-- **The Daily Mix stays the same all day**, even while you play it. The monthly For You playlist and the Moods pages use the new ranking too.
-- **Fixes:** a shuffle no longer starts with a song you dislike, "no repeats within" remembers the songs played before the app was restarted, Same genre finds every song that shares one of the song's genres, and a shuffled Repeat album no longer starts again with the song that just ended.
+- **See what is missing.** Open **Network** and choose your phone under **Phones**. Its page says how many of your songs are there and how much room the others take, lists them by album, and lets you choose. **Copy to Phone** then copies what is ticked, and copying again later takes only what is new.
+- **Playlists, lyrics files, likes and dislikes go along.** A playlist brings its missing songs with it, and one that the phone has already gains the songs it lacks. Your likes and dislikes are added to the phone's, and a song you marked on the phone keeps its mark.
+- **Nothing on the phone is changed or deleted.** Songs go from the computer to the phone only. A song that lies in another folder there, or in another format, is recognised and not copied twice.
+- **A USB cable is the fastest way.** Turn on **USB tethering** on the phone, and the computer finds it by itself. The phone's Wi-Fi hotspot or a shared Wi-Fi network works too.
+
+To begin, open **Network** on the phone, turn on **Receive songs from a computer**, choose **Pair a Computer…**, and type the code on the computer once.
 
 ## Download
 

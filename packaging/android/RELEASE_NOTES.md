@@ -1,13 +1,11 @@
 ## What's new in <version>
 
-This update brings the fixes of a review of the whole code. Nothing looks different, and your library and settings stay as they are.
+Songs from your computer. The desktop app (2.43.0 or later) now shows which of its songs are not on your phone and copies only those, with your playlists, lyrics files, likes and dislikes.
 
-- **Safer updates.** Another app on the phone could have used this app's updater to open screens it should not reach. The updater now only follows the answer of Android's own installer.
-- **Playlists, likes and settings survive a damaged file.** When one of the app's own files could not be read, the app started with an empty one and saved over it. It now uses the copy it made when it last started, keeps the damaged file, and tells you.
-- **Songs on a memory card that is not there are remembered.** They return with the dates they were added, their moods and their loudness.
-- **Editing tags keeps the other tags** of MP3 files made by old programs, and ReplayGain and other tags in M4A and WAV files.
-- **A song that stops early says so,** when its file is damaged or cut off or the other device stopped sending it.
-- **Scrobbling keeps your plays.** When a service refused one play, up to 50 plays sent with it were lost. Now only the refused one is dropped.
+- **How to begin.** On the phone, open **Network** and turn on **Receive songs from a computer**, then choose **Pair a Computer…**. On the computer, open **Network**, choose your phone under **Phones** and type the code. You pair them only once.
+- **How to connect.** A USB cable with **USB tethering** turned on is the fastest. The phone's Wi-Fi hotspot or a shared Wi-Fi network works too.
+- **Nothing on the phone is changed or deleted.** A playlist you have already only gains the songs it lacks, and a song you marked on the phone keeps its mark.
+- **It goes on with the screen off.** A notification shows the song that is arriving, and copying again goes on where it stopped.
 
 ## Download and install
 

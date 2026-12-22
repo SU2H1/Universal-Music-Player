@@ -484,12 +484,15 @@ impl Player {
         }
         let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs_f64()).unwrap_or(0.0);
         let plays = self.history.as_ref().map(|h| h.plays(0.0, None)).unwrap_or_default();
+        let strengths = self.strengths(now); // 2.40
         let known = realhires::recommend::Known {
             tracks: &self.lib.tracks,
             plays: &plays,
             liked: &self.state.liked,
             disliked: &self.state.disliked,
             moods: &self.moods.map,
+            strengths: Some(&strengths),
+            ignored: None,
         };
         let v = Arc::new(realhires::recommend::taste_scores(&known, now));
         self.moods.scores = Some((key, v.clone()));

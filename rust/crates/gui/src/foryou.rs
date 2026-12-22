@@ -39,7 +39,15 @@ pub struct ForYouState {
     /// out for last when it had too few songs
     month_now: Option<(std::time::Instant, String)>,
     monthly_tried: Option<(u64, u64, u64, String)>,
+    /// 2.40: the songs of a mix on the screen, since when, and whether they are written down
+    looking: Option<(Vec<String>, std::time::Instant, bool)>,
 }
+
+/// 2.40: the mixes whose songs give way when they are seen again and again and not played: the
+/// two that suggest, and the Daily Mix, which takes songs from them.
+const SUGGESTING: [&str; 3] = ["discover", "rediscover", "daily"];
+/// ... seen: on the screen for this long without the list being scrolled
+const SEEN_AFTER: std::time::Duration = std::time::Duration::from_secs(2);
 
 pub fn now() -> f64 {
     clock()
@@ -86,9 +94,18 @@ impl Player {
             }
         }
         let plays = self.history.as_ref().map(|h| h.plays(0.0, None)).unwrap_or_default();
+        let (strengths, ignored) = self.learned_for_mixes(now);
         let music = self.music_tracks();
         let tracks = music.as_deref().map(Vec::as_slice).unwrap_or(&self.lib.tracks);
-        let known = Known { tracks, plays: &plays, liked: &self.state.liked, disliked: &self.state.disliked, moods: &self.moods.map };
+        let known = Known {
+            tracks,
+            plays: &plays,
+            liked: &self.state.liked,
+            disliked: &self.state.disliked,
+            moods: &self.moods.map,
+            strengths: Some(&strengths),
+            ignored: Some(&ignored),
+        };
         let mixes = Arc::new(recommend::mixes(&known, &When::at(now)));
         self.foryou.cache = Some((key, mixes.clone()));
         mixes
@@ -124,15 +141,54 @@ impl Player {
         }
         self.foryou.monthly_tried = Some(key);
         let plays = self.history.as_ref().map(|h| h.plays(0.0, None)).unwrap_or_default();
+        let (strengths, ignored) = self.learned_for_mixes(now);
         let music = self.music_tracks(); // 2.28: never an audiobook
         let tracks = music.as_deref().map(Vec::as_slice).unwrap_or(&self.lib.tracks);
-        let known = Known { tracks, plays: &plays, liked: &self.state.liked, disliked: &self.state.disliked, moods: &self.moods.map };
+        let known = Known {
+            tracks,
+            plays: &plays,
+            liked: &self.state.liked,
+            disliked: &self.state.disliked,
+            moods: &self.moods.map,
+            strengths: Some(&strengths),
+            ignored: Some(&ignored),
+        };
         let songs = recommend::monthly_mix(&known, &When::at(now), &month);
         if songs.is_empty() {
             return;
         }
         self.state.monthly_mix = month.clone();
         self.new_playlist(&monthly_name(&month), &songs); // (saves player.json)
+    }
+
+    /// 2.40: what the mixes are made with besides the history: how much each part of a song
+    /// matters to this listener, and on how many days before today each song was seen in a mix
+    /// (today's only count from tomorrow, so a mix does not change while the user looks at it).
+    fn learned_for_mixes(&mut self, now: f64) -> (Arc<realhires::learn::Strengths>, std::collections::HashMap<String, u32>) {
+        (self.strengths(now), self.history.as_ref().map(|h| h.ignored(now)).unwrap_or_default())
+    }
+
+    /// 2.40: `songs` of a mix are on the screen in this frame; after `SEEN_AFTER` they count as
+    /// seen today.
+    fn mix_songs_seen(&mut self, ctx: &egui::Context, id: &str, songs: &[String]) {
+        if !SUGGESTING.contains(&id) || songs.is_empty() {
+            return;
+        }
+        match &mut self.foryou.looking {
+            Some((seen, _, true)) if seen == songs => {}
+            Some((seen, since, done)) if seen == songs => {
+                if since.elapsed() >= SEEN_AFTER {
+                    *done = true;
+                    if let Some(h) = &self.history {
+                        h.add_shown(songs, clock());
+                    }
+                }
+            }
+            _ => {
+                self.foryou.looking = Some((songs.to_vec(), std::time::Instant::now(), false));
+                ctx.request_repaint_after(SEEN_AFTER + std::time::Duration::from_millis(50));
+            }
+        }
     }
 
     /// The songs of a mix in its order (empty when the mix is not there now).
@@ -320,7 +376,10 @@ impl Player {
             self.nothing_matches(ui, pal);
             return;
         }
+        self.rows_on_screen = 0..0;
         self.song_table(ui, pal, &list, &shown, false);
+        let on_screen = list.get(self.rows_on_screen.clone()).unwrap_or_default();
+        self.mix_songs_seen(ui.ctx(), id, on_screen);
     }
 }
 
@@ -338,7 +397,7 @@ mod tests {
     use realhires::{musiclib, playerstate};
 
     fn known<'a>(p: &'a Player, plays: &'a [realhires::stats::Play]) -> Known<'a> {
-        Known { tracks: &p.lib.tracks, plays, liked: &p.state.liked, disliked: &p.state.disliked, moods: &p.moods.map }
+        Known { tracks: &p.lib.tracks, plays, liked: &p.state.liked, disliked: &p.state.disliked, moods: &p.moods.map, strengths: None, ignored: None }
     }
     use std::collections::HashMap;
     use std::process::Command;

@@ -230,6 +230,8 @@ mod rgscanwin;
 mod tagtools;
 mod taskbar;
 mod shuffletaste; // 2.39: what shuffle knows about the listener
+#[cfg(test)]
+mod learn240;
 mod updatewin;
 #[cfg(test)]
 mod updates28;

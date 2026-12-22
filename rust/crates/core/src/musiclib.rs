@@ -361,6 +361,13 @@ const HIDDEN_TABLE: &str = "CREATE TABLE IF NOT EXISTS hidden (path TEXT PRIMARY
 /// stay (with the date added), and `tracks()` leaves them out until the folder is back.
 const UNSEEN_TABLE: &str = "CREATE TABLE IF NOT EXISTS unseen (path TEXT PRIMARY KEY);";
 
+/// 2.40: the days on which a song was on the screen in a For You mix (`recommend::day_of()`), per
+/// profile ("": the first one), for `ignored()`.
+const SHOWN_TABLE: &str = "CREATE TABLE IF NOT EXISTS shown (path TEXT, day TEXT, profile TEXT NOT NULL DEFAULT '', \
+     PRIMARY KEY (path, day, profile));";
+/// ... kept for this many days
+pub const SHOWN_DAYS: f64 = 60.0;
+
 const PLAYS_TABLE: &str = "CREATE TABLE IF NOT EXISTS plays (id INTEGER PRIMARY KEY AUTOINCREMENT, path TEXT, \
      started REAL, seconds REAL, duration REAL, title TEXT, artist TEXT, album TEXT, album_artist TEXT, genre TEXT, \
      year TEXT, composer TEXT);";
@@ -451,6 +458,7 @@ impl Library {
         db.execute_batch(PLAYS_TABLE)?;
         db.execute_batch(HIDDEN_TABLE)?; // 2.6 (1ab): Remove from Library
         db.execute_batch(UNSEEN_TABLE)?; // 2.38.1: a library folder that is not connected
+        db.execute_batch(SHOWN_TABLE)?; // 2.40: what the mixes showed
         add_place_columns(&db)?; // 2.4
         add_column(&db, "tracks", "added", "INTEGER")?; // 2.6
         add_column(&db, "plays", "profile", "TEXT")?; // 2.24 (item 8): whose play it is (NULL: the first profile's)
@@ -766,8 +774,39 @@ impl Library {
         out
     }
 
-    /// Forget the plays of the profile in use (2.24: the other profiles keep theirs).
+    /// 2.40: these songs were on the screen in a For You mix today (once a day each); what is
+    /// older than `SHOWN_DAYS` goes.
+    pub fn add_shown(&self, paths: &[String], now: f64) {
+        let (day, who) = (crate::recommend::day_of(now), crate::profiles::plays_profile());
+        if self.db.execute_batch("BEGIN IMMEDIATE").is_err() {
+            return;
+        }
+        for p in paths {
+            let _ = self.db.execute("INSERT OR IGNORE INTO shown (path, day, profile) VALUES (?1, ?2, ?3)", params![p, day, who]);
+        }
+        let _ = self.db.execute("DELETE FROM shown WHERE day < ?1", params![crate::recommend::day_of(now - SHOWN_DAYS * 86400.0)]);
+        if self.db.execute_batch("COMMIT").is_err() {
+            let _ = self.db.execute_batch("ROLLBACK");
+        }
+    }
+
+    /// 2.40: on how many of the last `SHOWN_DAYS` days, today not among them, the profile in use
+    /// saw each song in a mix (`recommend::Known::ignored`).  A song that was played leaves New
+    /// For You, and Rediscover for `recommend::REDISCOVER_DAYS` days, so the ones still suggested
+    /// were not.
+    pub fn ignored(&self, now: f64) -> std::collections::HashMap<String, u32> {
+        let q = "SELECT path, COUNT(*) FROM shown WHERE profile = ?1 AND day < ?2 AND day >= ?3 GROUP BY path";
+        let Ok(mut st) = self.db.prepare(q) else { return Default::default() };
+        let day = crate::recommend::day_of;
+        st.query_map(params![crate::profiles::plays_profile(), day(now), day(now - SHOWN_DAYS * 86400.0)], |r| Ok((r.get(0)?, r.get(1)?)))
+            .map(|rows| rows.flatten().collect())
+            .unwrap_or_default()
+    }
+
+    /// Forget the plays of the profile in use (2.24: the other profiles keep theirs), and what
+    /// the mixes showed it (2.40).
     pub fn clear_history(&self) -> usize {
+        let _ = self.db.execute("DELETE FROM shown WHERE profile = ?1", params![crate::profiles::plays_profile()]);
         self.db.execute(&format!("DELETE FROM plays WHERE {}", whose(1)), params![crate::profiles::plays_profile()]).unwrap_or(0)
     }
 
@@ -776,6 +815,7 @@ impl Library {
         if id.is_empty() || id == crate::profiles::FIRST {
             return 0;
         }
+        let _ = self.db.execute("DELETE FROM shown WHERE profile = ?1", params![id]); // 2.40
         self.db.execute("DELETE FROM plays WHERE profile = ?1", params![id]).unwrap_or(0)
     }
 

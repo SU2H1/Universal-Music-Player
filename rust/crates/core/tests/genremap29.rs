@@ -128,7 +128,7 @@ fn library() -> (Vec<Track>, Vec<Play>, Vec<String>, Vec<String>) {
 
 fn known<'a>(tracks: &'a [Track], plays: &'a [Play], liked: &'a [String], disliked: &'a [String]) -> Known<'a> {
     static NONE: std::sync::OnceLock<std::collections::HashMap<String, realhires::moods::Mood>> = std::sync::OnceLock::new();
-    Known { tracks, plays, liked, disliked, moods: NONE.get_or_init(Default::default) }
+    Known { tracks, plays, liked, disliked, moods: NONE.get_or_init(Default::default), strengths: None, ignored: None }
 }
 
 fn candidates(tracks: &[Track], plays: &[Play], liked: &[String], disliked: &[String]) -> Candidates {
