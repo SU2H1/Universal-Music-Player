@@ -1,10 +1,12 @@
 **Desktop version.** This release is the desktop app for Windows, macOS and Linux. The Android app is separate and is not part of this release.
 
-## What's new in 2.40.1
+## What's new in 2.40.0
 
-A small change to the lyrics you see while a song plays.
+Shuffle and the playlists made for you now learn what matters to you. Two ideas from what YouTube's engineers have published about their recommendations were still missing, and both now work here with your own listening history, on your computer only: nothing about your listening is sent anywhere.
 
-- **Nothing but the lyrics.** The line "Synced lyrics .lrc file" above the lyrics is gone from Now Playing and full screen, in every layout. The buttons beside it (smaller, larger, Lyrics only) stay where they were. If you want to know whether a song's lyrics are synced and where they are saved, the **Lyrics** tab of its **Properties** still says so.
+- **It learns what you go by.** Your plays and skips show whether the artist, the album, the genre, the mood, the tempo or the decade matters most to you, and shuffle, the For You mixes and the Moods pages weigh them accordingly instead of the same way for everyone. It learns once a day, and needs about a hundred plays with some skips to begin.
+- **Suggestions you keep passing over make room.** A song that your mixes have shown you on several days without your playing it slowly gives way to others in New For You and Rediscover, so you see more new songs. Clearing the play history clears this too.
+- **Properties is easier to read.** On the Song info tab every name (Title, Genre, Release date, Track, Disc and the others) now stands on the same line as its own field. The names sat a little too low, and where a hint or a checkbox is under a field they stood between two fields. A hint now also stands closer to its own field than to the next one.
 
 ## Download
 

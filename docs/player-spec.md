@@ -553,7 +553,7 @@ The user's words, then what both apps do:
    Composers and Years get Rename… the same way (Years: the date's year is replaced, the rest of the date kept).
 5. "The lyrics should display whether lyrics are synced or just a text": Now Playing shows a small label above the
    lyrics: "Synced lyrics" or "Lyrics (not synced)", plus where they come from in secondary text (".lrc file",
-   "inside the file", ".txt file"). Removed from Now Playing and full screen in 2.40.1 (the user's ask of
+   "inside the file", ".txt file"). Removed from Now Playing and full screen in 2.41.0 (the user's ask of
    2026-12-22); the Lyrics tab of Properties still shows it.
 6. "When user scrolls while lyrics are synced, a button should appear so they can go back to where the lyrics are
    synced": while the user has scrolled synced lyrics away from the current line (the 3-second pause of the
