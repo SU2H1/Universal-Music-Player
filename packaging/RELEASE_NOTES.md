@@ -1,14 +1,13 @@
 **Desktop version.** This release is the desktop app for Windows, macOS and Linux. The Android app is separate and is not part of this release.
 
-## What's new in 2.39.0
+## What's new in 2.41.0
 
-Shuffle and the playlists made for you now learn from how you listen, after what is publicly known about YouTube Music, but on your computer only: nothing about your listening is sent anywhere.
+This version makes room for the first add-on made for the player: the Vinyl player.
 
-- **Shuffle follows you.** Songs you like and hear to the end come sooner, songs you keep skipping later, and songs you just heard wait a while. Skip a few songs and similar ones move back in Up Next at once; hear one to the end or like it and similar ones move forward. Every song still comes once, and songs you queued or moved yourself stay where you put them.
-- **Artists and albums are kept apart** in a shuffle, so the same artist no longer plays twice in a row unless the list has little else.
-- **New For You picks better.** It also looks at the mood, the tempo and the decade of your favourites, and an artist you have loved for years counts for more than one lucky song. New For You and Rediscover change every Monday.
-- **The Daily Mix stays the same all day**, even while you play it. The monthly For You playlist and the Moods pages use the new ranking too.
-- **Fixes:** a shuffle no longer starts with a song you dislike, "no repeats within" remembers the songs played before the app was restarted, Same genre finds every song that shares one of the song's genres, and a shuffled Repeat album no longer starts again with the song that just ended.
+- **The Vinyl player add-on.** With it installed, clicking an album takes its record out: the jacket with the album's own cover appears, the record slides out of it onto a turntable, and the album starts to play when the needle comes down. The record stands still while the music is paused, and the tonearm moves inwards until the album ends.
+- **The track list is one click away.** **Show album** or Esc opens the album's page as before, also before the music starts.
+- **It is an add-on, so it is your choice.** It is not part of this download. It comes from the add-ons' own repository, [Universal-Music-Player-Addons](https://github.com/SU2H1/Universal-Music-Player-Addons), and needs this version or a later one. Install it with **Settings → Add-ons → Install from file…**, and switch it off there whenever you like.
+- **For authors:** an add-on can now show an animated scene of its own when an album is clicked (see `docs/components.md`, "Scenes").
 
 ## Download
 
