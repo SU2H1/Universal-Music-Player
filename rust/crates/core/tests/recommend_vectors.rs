@@ -3,12 +3,16 @@
 //! statistics of every song of the invented histories (numbers within rounding), the
 //! candidates of every mix and the mixes on several dates (orders exactly), the limits
 //! per artist, the spreading of artists, the day's order and the keys.
+//!
+//! 2.39: New For You, Rediscover, the Daily Mix and the note are not Python's any more: their
+//! answers in the file are the Rust app's own since then (smoothed means, the week's draw, the
+//! Daily Mix from midnight's knowledge); everything else in it is still what Python said.
 
 use std::collections::HashMap;
 
 use realhires::json::{self, Value};
 use realhires::musiclib::Track;
-use realhires::recommend::{self, Candidates, Mix};
+use realhires::recommend::{self, Candidates, Known, Mix, When};
 use realhires::stats::Play;
 
 fn load() -> Value {
@@ -56,6 +60,13 @@ fn play(v: &Value) -> Play {
 fn mixes_json(mixes: &[Mix]) -> Vec<(String, String, String, Vec<String>)> {
     mixes.iter().map(|m| (m.id.to_string(), m.name.to_string(), m.description.to_string(), m.paths.clone())).collect()
 }
+
+/// The vectors' moment: the day in UTC and one week, so they hold in every time zone.
+fn when(now: f64, day: &str) -> When {
+    When { now, midnight: (now / 86400.0).floor() * 86400.0, day: day.to_string(), week: WEEK.to_string() }
+}
+
+const WEEK: &str = "2026-11-23";
 
 #[test]
 fn constants_and_texts_equal_python() {
@@ -133,7 +144,8 @@ fn stats_candidates_and_mixes_equal_python() {
         }
 
         // ---- the candidates of every mix, best first
-        let c = recommend::candidates(tracks, plays, &liked, &disliked, now);
+        let known = Known { tracks, plays, liked: &liked, disliked: &disliked, moods: &HashMap::new() };
+        let c = recommend::candidates(&known, now, WEEK);
         let w = sc.get("candidates").unwrap();
         let want = Candidates {
             favourites: strings(w.get("favourites").unwrap()),
@@ -145,7 +157,7 @@ fn stats_candidates_and_mixes_equal_python() {
 
         // ---- the mixes of each day
         for (day, ms) in sc.get("days").unwrap().as_object().unwrap() {
-            let got = mixes_json(&recommend::mixes(tracks, plays, &liked, &disliked, now, day));
+            let got = mixes_json(&recommend::mixes(&known, &when(now, day)));
             let want: Vec<(String, String, String, Vec<String>)> = ms
                 .as_array()
                 .unwrap()

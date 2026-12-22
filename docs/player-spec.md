@@ -2683,7 +2683,7 @@ Hop only when the library also has plain Rap or Hip Hop, and "Hip Hop/Rap" (`COM
   more song of score 0 at full weight in the mean (so more and nearer songs count more, and disliked ones pull it
   down); a genre off the map keeps the exact genre's mean. The Daily Mix draws from it as before.
 - **Moods** (the owner's card: "Rank by your nearby genres"): a mood or tempo card's page lists its songs by the same
-  term (`map_scores()`, `map_order()`) until a column heading is clicked.
+  term (`map_scores()`, `map_order()`; since 2.39 by `taste_scores()`) until a column heading is clicked.
 - **Shuffle**: the keep option **Nearby genres (genre map)** (`nearby`, Settings → Playback) keeps to the songs with
   a place within 500 pixels of one of the starting song's; a song off the map keeps nothing out.
 - **Song Map** (a page after Genres, key `songmap`): every map genre at its place, the library's in its map colour
@@ -3628,3 +3628,30 @@ about this address still slows the app down as in 2.33.0.
 ## 2.36 (built on 2026-12-16)
 
 The user asked (2026-12-16, desktop): "allow user to choose which lyrics and its content", and confirmed the reading: see each lyrics result's words before choosing it. **Settled while building:** each result of Choose Lyrics and of the lyrics window's search results has **Show lyrics** beside **Use these lyrics**; one result's lyrics at a time open under its row (synced lyrics with their timestamps in grey, else the plain lyrics, else "instrumental"), in a box that scrolls; **Hide lyrics** closes it, and a new lookup closes it too. Showing saves nothing.
+
+## 2.39 (built on 2026-12-22)
+
+The user asked (2026-12-22): "Could you improve on the shuffle or playlist algorithm?", "Could you make it like YouTube
+Music's algorithm? It's like super good.", "Also the curated playlists too". No new mode, mix or setting was asked for,
+and none was added.
+
+What Google has published about YouTube Music's ranking ("Transformers in music recommendation", 2024) is that it reads
+the sequence of what a listener did (plays, skips, likes) in the light of what they are doing now, and ranks what comes
+next by it; a person who usually skips fast music gets it in the gym. Its second source, what millions of others play, is
+not there for a library on one computer. So the app takes the first half, and the listener's own history (which artists
+they play in one sitting) in place of the second. Nothing is sent anywhere.
+
+### Settled while building
+
+- **Shuffle** draws every song's place from its weight: what the user thinks of it and of songs like it, how well it
+  fits this sitting, and how long ago it was played. A sitting ends after 30 minutes without music. Each song heard,
+  skipped, liked or disliked weighs the songs to come again; only songs whose weight changed move. Every song still comes
+  once. Songs the user queued stay, and once the user moves a song in Up Next the order is theirs until the next shuffle.
+- Two songs of an artist have up to six others between them, fewer when the list has many of theirs, and an artist's
+  albums take turns. In order, Same album and Repeat album are as they were.
+- **New For You** also counts mood, tempo and decade, each compared with what the user thinks of all songs, and is drawn
+  anew every Monday, as Rediscover is. About half of its songs stay from one week to the next when there are many to
+  choose from: a stronger draw brought in clearly worse songs.
+- **The Daily Mix** is made from what was known at midnight, so playing it does not change it; a song disliked meanwhile
+  still leaves at once. The monthly playlist and the Moods pages use the same ranks.
+- The strengths were set with a simulated listener (the figures are in the changelog's 2.39.0 entry).

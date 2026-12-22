@@ -894,6 +894,8 @@ pub struct Player {
     pub(crate) search_from: Option<Page>,
     pub engine: Engine,
     pub queue: Option<PlayQueue>,
+    /// 2.39: what shuffle knows about the listener (`shuffletaste.rs`)
+    pub(crate) shuffle_ranks: Option<crate::shuffletaste::Ranks>,
     pub queue_name: String,
     pub now: Option<NowPlaying>,
     /// a message for the LCD's second line, and when playback moves on after it
@@ -1439,6 +1441,7 @@ impl Player {
             recap_win: None,
             profiles: crate::profilewin::ProfileUi::new(profile_list),
             shuffle_button: egui::Rect::NOTHING,
+            shuffle_ranks: None,
             alltags: None,
             cover_win: None,
             mb_win: None,
@@ -1548,7 +1551,7 @@ impl Player {
                 Some(a) => (a.tracks.iter().map(|t| t.path.clone()).collect(), a.title.clone()),
                 None => (vec![last.clone()], "Songs".to_string()),
             };
-            p.make_queue(list, &name);
+            p.make_queue(list, Some(&last), &name);
             if let Some(q) = p.queue.as_mut() {
                 q.start(&last);
             }
@@ -1878,7 +1881,7 @@ impl Player {
 
     // ---------------------------------------------------------- playback ---
 
-    fn make_queue(&mut self, list: Vec<String>, name: &str) {
+    fn make_queue(&mut self, list: Vec<String>, start: Option<&str>, name: &str) {
         let list_first = list.first().cloned().unwrap_or_default();
         self.seed = self.seed.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
         let mut q = PlayQueue::new(self.lib.songs.clone(), list, &self.state.shuffle, &self.state.repeat, self.seed);
@@ -1887,7 +1890,14 @@ impl Player {
         q.keep = realhires::playqueue::clean_keep(&self.state.shuffle_keep);
         q.gap = self.state.shuffle_gap;
         q.moods = self.queue_moods();
-        q.recent = self.queue.take().map(|old| old.recent).unwrap_or_default();
+        q.recent = match self.queue.take() {
+            Some(old) => old.recent,
+            None => self.recent_from_history(), // 2.39: what was played before the app started
+        };
+        q.known_genres = Some(self.lib.known_genres.clone());
+        if self.state.shuffle != "off" {
+            q.taste = Some(self.weigher(start.map(|p| (p, realhires::taste::CHOSEN)))); // 2.39
+        }
         self.queue = Some(q);
         self.queue_name = name.to_string();
         self.queue_page = self.queue_source(name, &list_first);
@@ -1902,13 +1912,11 @@ impl Player {
         if list.is_empty() {
             return;
         }
-        self.make_queue(list.clone(), name);
+        self.make_queue(list.clone(), start, name);
         let first = match start {
             Some(p) => p.to_string(),
-            None if self.state.shuffle != "off" => {
-                let i = (self.seed >> 33) as usize % list.len();
-                list[i].clone()
-            }
+            // 2.39: drawn as the songs after it are, never a disliked one unless all are
+            None if self.state.shuffle != "off" => self.queue.as_mut().unwrap().pick_first(&list).unwrap_or_else(|| list[0].clone()),
             None => list[0].clone(),
         };
         let path = self.queue.as_mut().unwrap().start(&first);
@@ -2184,7 +2192,12 @@ impl Player {
 
     pub fn set_shuffle(&mut self, mode: &str) {
         self.state.shuffle = mode.to_string();
+        // 2.39: it goes on from the song playing
+        let from = self.queue.as_ref().and_then(|q| q.current()).map(str::to_string);
+        let taste = (mode != "off" && from.is_some()).then(|| self.weigher(from.as_deref().map(|p| (p, realhires::taste::CHOSEN))));
         if let Some(q) = self.queue.as_mut() {
+            q.taste = taste;
+            q.known_genres = Some(self.lib.known_genres.clone());
             q.set_shuffle(mode);
         }
         self.update_next();
@@ -2272,6 +2285,7 @@ impl Player {
         self.state.set_liked(path, !liked);
         self.likes_gen += 1;
         self.save_state();
+        self.shuffle_adapts((!liked).then_some((path, 1.0)));
     }
 
     pub fn set_volume(&mut self, v: f64) {
@@ -3231,6 +3245,7 @@ impl Player {
         }
         if logged {
             self.connected_play(&track, l.started, l.seconds); // 2.16: to the other computer too
+            self.shuffle_adapts(None); // 2.39: heard or skipped, the songs to come follow
         }
     }
 
@@ -3278,6 +3293,7 @@ impl Player {
             h.clear_history();
         }
         self.history_gen += 1;
+        self.shuffle_ranks = None;
     }
 
     // ------------------------------------------- playlists and dislikes ---
@@ -3319,6 +3335,7 @@ impl Player {
         if let Some(q) = self.queue.as_mut() {
             q.disliked = self.state.disliked.iter().cloned().collect();
         }
+        self.shuffle_adapts((!d).then_some((path, -1.0)));
         self.update_next();
     }
 

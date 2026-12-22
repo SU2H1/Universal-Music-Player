@@ -1,15 +1,14 @@
 **Desktop version.** This release is the desktop app for Windows, macOS and Linux. The Android app is separate and is not part of this release.
 
-## What's new in 2.38.2
+## What's new in 2.39.0
 
-This update fixes the smaller findings of the same code review that led to 2.38.1.
+Shuffle and the playlists made for you now learn from how you listen, after what is publicly known about YouTube Music, but on your computer only: nothing about your listening is sent anywhere.
 
-- **A song that stops early says so.** When a file is damaged or cut off, its drive is taken out, or the other computer goes away in the middle of a song, playback goes on with the next song as before, and the display now says that the last one ended early and why. A click on the message opens the log.
-- **Sound after unplugging a device.** When a sound device was unplugged and plugged in again, songs could run without any sound afterwards. Play now opens the device again.
-- **Exclusive mode on Windows** (bit-perfect playback) asks Windows for the priority it keeps for audio, so a busy computer is less likely to make the sound click. When the device stops taking audio, the song stops with a message instead of running on in silence.
-- **Scrobbling keeps your plays.** When Last.fm, Libre.fm or ListenBrainz refused one play, up to 50 plays sent with it were lost. Now only the refused one is dropped, and the log names it.
-- **Sharing on the local network** refuses oversized requests, which could fill the memory of the computer that shares its library.
-- Small fixes: songs with lyrics are no longer taken for instrumentals because of an "(Instrumental)" line, and an odd web address in the add-on list or an update can no longer close the app.
+- **Shuffle follows you.** Songs you like and hear to the end come sooner, songs you keep skipping later, and songs you just heard wait a while. Skip a few songs and similar ones move back in Up Next at once; hear one to the end or like it and similar ones move forward. Every song still comes once, and songs you queued or moved yourself stay where you put them.
+- **Artists and albums are kept apart** in a shuffle, so the same artist no longer plays twice in a row unless the list has little else.
+- **New For You picks better.** It also looks at the mood, the tempo and the decade of your favourites, and an artist you have loved for years counts for more than one lucky song. New For You and Rediscover change every Monday.
+- **The Daily Mix stays the same all day**, even while you play it. The monthly For You playlist and the Moods pages use the new ranking too.
+- **Fixes:** a shuffle no longer starts with a song you dislike, "no repeats within" remembers the songs played before the app was restarted, Same genre finds every song that shares one of the song's genres, and a shuffled Repeat album no longer starts again with the song that just ended.
 
 ## Download
 

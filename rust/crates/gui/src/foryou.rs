@@ -8,7 +8,7 @@
 use std::sync::Arc;
 
 use egui::{pos2, vec2, Align2, Color32, CornerRadius, Rect, RichText, Sense, Ui};
-use realhires::recommend::{self, Mix};
+use realhires::recommend::{self, Known, Mix, When};
 use realhires::{i18n, tr};
 
 use crate::icons::Icon;
@@ -26,7 +26,7 @@ const TEXT_H: f32 = 92.0;
 #[derive(Default)]
 pub struct ForYouState {
     /// (library, likes, history, day) the mixes were made for
-    cache: Option<((u64, u64, u64, u64, String, u64), Arc<Vec<Mix>>)>,
+    cache: Option<((u64, u64, u64, u64, String, u64, u64), Arc<Vec<Mix>>)>,
     /// what Save as Playlist made last, and on which mix's page
     pub message: String,
     message_mix: String,
@@ -73,7 +73,7 @@ impl Player {
         let now = clock();
         // (2.9, item 11: and after the genre map changed)
         // (2.28: and after the audiobooks changed, which the mixes leave out)
-        let key = (self.lib.gen, self.likes_gen, self.history_gen, realhires::genremap::generation(), recommend::day_of(now), self.autolists.gen);
+        let key = (self.lib.gen, self.likes_gen, self.history_gen, realhires::genremap::generation(), recommend::day_of(now), self.autolists.gen, self.moods_key());
         if let Some((k, v)) = &self.foryou.cache {
             if *k == key {
                 return v.clone();
@@ -82,7 +82,8 @@ impl Player {
         let plays = self.history.as_ref().map(|h| h.plays(0.0, None)).unwrap_or_default();
         let music = self.music_tracks();
         let tracks = music.as_deref().map(Vec::as_slice).unwrap_or(&self.lib.tracks);
-        let mixes = Arc::new(recommend::mixes(tracks, &plays, &self.state.liked, &self.state.disliked, now, &key.4));
+        let known = Known { tracks, plays: &plays, liked: &self.state.liked, disliked: &self.state.disliked, moods: &self.moods.map };
+        let mixes = Arc::new(recommend::mixes(&known, &When::at(now)));
         self.foryou.cache = Some((key, mixes.clone()));
         mixes
     }
@@ -119,7 +120,8 @@ impl Player {
         let plays = self.history.as_ref().map(|h| h.plays(0.0, None)).unwrap_or_default();
         let music = self.music_tracks(); // 2.28: never an audiobook
         let tracks = music.as_deref().map(Vec::as_slice).unwrap_or(&self.lib.tracks);
-        let songs = recommend::monthly_mix(tracks, &plays, &self.state.liked, &self.state.disliked, now, &month);
+        let known = Known { tracks, plays: &plays, liked: &self.state.liked, disliked: &self.state.disliked, moods: &self.moods.map };
+        let songs = recommend::monthly_mix(&known, &When::at(now), &month);
         if songs.is_empty() {
             return;
         }
@@ -328,6 +330,10 @@ mod tests {
     use egui::{Event, PointerButton, Pos2};
     use realhires::settings::Settings;
     use realhires::{musiclib, playerstate};
+
+    fn known<'a>(p: &'a Player, plays: &'a [realhires::stats::Play]) -> Known<'a> {
+        Known { tracks: &p.lib.tracks, plays, liked: &p.state.liked, disliked: &p.state.disliked, moods: &p.moods.map }
+    }
     use std::collections::HashMap;
     use std::process::Command;
     use std::time::{Duration, Instant};
@@ -500,7 +506,7 @@ mod tests {
         assert!(mixes[2].paths.contains(&s["Last Train Home"]), "never played, by an artist the user listens to");
         // the same mixes as the Tk player makes from this history (the core's vectors hold both to it)
         let plays = p.history.as_ref().unwrap().plays(0.0, None);
-        let again = recommend::mixes(&p.lib.tracks, &plays, &p.state.liked, &p.state.disliked, clock(), &recommend::day_of(clock()));
+        let again = recommend::mixes(&known(&p, &plays), &When::at(clock()));
         assert_eq!(*mixes, again);
 
         // ---- the For You page: a card per mix, inside the 1024 px window
@@ -675,7 +681,7 @@ mod tests {
         let name = format!("For You · {} {}", realhires::stats::FULL_MONTHS[t.month as usize - 1], t.year);
         assert_eq!(p.state.playlists.iter().map(|x| x.name.as_str()).collect::<Vec<_>>(), [name.as_str()]);
         let plays = p.history.as_ref().unwrap().plays(0.0, None);
-        let want = recommend::monthly_mix(&p.lib.tracks, &plays, &p.state.liked, &p.state.disliked, clock(), &month);
+        let want = recommend::monthly_mix(&known(&p, &plays), &When::at(clock()), &month);
         let made = p.state.playlists[0].songs.clone();
         assert_eq!(made, want);
         assert!(made.len() >= recommend::MIN_SONGS && made.len() <= recommend::MONTHLY_SIZE, "{made:?}");
