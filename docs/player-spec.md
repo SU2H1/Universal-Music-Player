@@ -3675,3 +3675,31 @@ offered as a test and not chosen, so none of it is used.
   For You, Rediscover or the Daily Mix. The first day costs nothing; each one after it costs half of the mix's weekly draw,
   for six days at most. It changes only the order, so a mix never gets shorter. Today's days count from tomorrow.
 - Shuffle does not use what was seen: there a skip already says it.
+
+## 2.43 (built on 2026-12-22): the last items of the 2.6 to-do list
+
+The user asked (2026-12-22): "make sure 2.6 to-do list and APK to-dos (phone app) are done, if not work on them, after
+tick it off and label it as completed." Items 35 and 31 of issue #13 were open.
+
+### Leave out instrumental songs (item 35)
+
+"add option to skip/not include instrumental songs in shuffle/replay or automatically made playlists" (2026-12-13).
+
+- "Replay" is read as Repeat: with the setting on, Repeat album passes over the marked songs, as shuffle does. The
+  automatically made playlists are the For You mixes and the month's playlist. The Moods pages and the Instrumental
+  playlist show songs rather than choose them, so they stay whole.
+- A choice of the user's wins: a song clicked or queued plays, a list played in its order is played whole, and a list with
+  nothing but instrumental songs is played as it is.
+- Off by default, one choice per profile. Only marked songs count (Mark as Instrumental, or LRCLIB's answer).
+
+### The music video inside the player (item 31)
+
+The user chose (2026-12-13): inside the player on Windows and macOS, in the browser on Linux; not on the phone.
+
+- The page is YouTube's own (the search, or the address given with Music Video Address…), not its small player for other
+  sites, which many official videos refuse to play in.
+- The song playing pauses when the window opens and stays paused when it closes; the user presses Play.
+- The system's web view lies over everything the player draws, so it hides while a menu, a tooltip or another window of the
+  player overlaps it, and says so.
+- It goes to web pages only, saves no downloads, and is given no camera, microphone or place; a link that wants a window of
+  its own opens in the browser. A view that cannot be made (no WebView2) opens the browser, with the reason in the log.

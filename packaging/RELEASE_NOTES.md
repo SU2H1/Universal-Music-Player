@@ -1,12 +1,9 @@
 **Desktop version.** This release is the desktop app for Windows, macOS and Linux. The Android app is separate and is not part of this release.
 
-## What's new in 2.40.0
+## What's new in 2.43.0
 
-Shuffle and the playlists made for you now learn what matters to you. Two ideas from what YouTube's engineers have published about their recommendations were still missing, and both now work here with your own listening history, on your computer only: nothing about your listening is sent anywhere.
-
-- **It learns what you go by.** Your plays and skips show whether the artist, the album, the genre, the mood, the tempo or the decade matters most to you, and shuffle, the For You mixes and the Moods pages weigh them accordingly instead of the same way for everyone. It learns once a day, and needs about a hundred plays with some skips to begin.
-- **Suggestions you keep passing over make room.** A song that your mixes have shown you on several days without your playing it slowly gives way to others in New For You and Rediscover, so you see more new songs. Clearing the play history clears this too.
-- **Properties is easier to read.** On the Song info tab every name (Title, Genre, Release date, Track, Disc and the others) now stands on the same line as its own field. The names sat a little too low, and where a hint or a checkbox is under a field they stood between two fields. A hint now also stands closer to its own field than to the next one.
+- **Music videos play inside the player** on Windows and macOS. **Watch Music Video** (the button beside the title on Now Playing, or a song's menu) opens a Music Video window with YouTube's search for the song, or with the address you gave the song. The song pauses, you can move and resize the window, and **Open in Browser** hands the page over to your browser. On Linux it opens in your browser as before.
+- **Leave out instrumental songs**, a new setting under Settings → Playback (off until you turn it on). Songs marked as instrumental then stay out of shuffle, Repeat album, the For You mixes and the month's playlist. A song you choose or queue yourself still plays, and so does the Instrumental playlist.
 
 ## Download
 

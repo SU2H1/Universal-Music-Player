@@ -50,6 +50,12 @@ pub struct AutoLists {
     wanted: bool,
     /// the library the songs to check were taken from last
     seen: Option<u64>,
+    /// issue #13 item 35: the songs marked instrumental while Leave out instrumental songs is on
+    /// (else none), and the (setting, `gen`) they are from: the queue passes over them
+    left_out: Arc<HashSet<String>>,
+    left_out_for: Option<(bool, u64)>,
+    /// the library without its audiobooks and those songs, for (library, `gen`)
+    mixable: Option<((u64, u64), Arc<Vec<Track>>)>,
     /// 2.30 (issue #13 1bm): the albums of the audiobooks, for (library, `gen`)
     book_albums: Option<((u64, u64), Vec<usize>)>,
 }
@@ -109,9 +115,36 @@ impl Player {
         v
     }
 
+    /// What the For You mixes and the month's playlist are made from: `music_tracks()`, and
+    /// (issue #13 item 35) without the songs marked instrumental while Leave out instrumental
+    /// songs is on.
+    pub fn mix_tracks(&mut self) -> Option<Arc<Vec<Track>>> {
+        if self.autolists.left_out.is_empty() {
+            return self.music_tracks();
+        }
+        let key = (self.lib.gen, self.autolists.gen);
+        if let Some((k, v)) = &self.autolists.mixable {
+            if *k == key {
+                return Some(v.clone());
+            }
+        }
+        let music = self.music_tracks();
+        let all = music.as_deref().map(Vec::as_slice).unwrap_or(&self.lib.tracks);
+        let v: Arc<Vec<Track>> = Arc::new(all.iter().filter(|t| !self.autolists.left_out.contains(&t.path)).cloned().collect());
+        self.autolists.mixable = Some((key, v.clone()));
+        Some(v)
+    }
+
+    /// The songs the queue passes over now (`PlayQueue::set_left_out()`).
+    pub(crate) fn songs_left_out(&self) -> Arc<HashSet<String>> {
+        self.autolists.left_out.clone()
+    }
+
     /// The marks of the songs marked instrumental, read once wanted (`AutoLists`): the
     /// thread's answers, the songs whose lyrics changed, and the songs added to the library.
     pub fn autolists_tick(&mut self) {
+        let leave_out = self.scanner.cfg.leave_out_instrumental; // issue #13 item 35
+        self.autolists.wanted |= leave_out;
         let touched = std::mem::take(&mut self.scanner.lyrics_touched);
         let mut changed = false;
         for path in touched {
@@ -154,6 +187,18 @@ impl Player {
         }
         if changed {
             self.autolists.gen += 1;
+        }
+        if self.autolists.left_out_for != Some((leave_out, self.autolists.gen)) {
+            let songs = if leave_out { Arc::new(self.autolists.instrumental.clone()) } else { Arc::default() };
+            if *songs != *self.autolists.left_out {
+                self.autolists.left_out = songs.clone();
+                self.autolists.gen += 1; // (the mixes are made again)
+                if let Some(q) = self.queue.as_mut() {
+                    q.set_left_out(songs);
+                    self.update_next();
+                }
+            }
+            self.autolists.left_out_for = Some((leave_out, self.autolists.gen));
         }
     }
 

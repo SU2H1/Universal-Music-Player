@@ -202,6 +202,10 @@ pub struct PlayQueue {
     /// 2.39: the known genres (`musiclib::known_genres()`), so Same genre finds the songs that
     /// share one of the song's genres; None: the whole genre fields must be equal
     pub known_genres: Option<Arc<HashSet<String>>>,
+    /// The songs marked instrumental while the setting Leave out instrumental songs is on (issue
+    /// #13 item 35), else none: shuffle and Repeat album pass over them (`passed_over()`), but not
+    /// over a song the user chose or queued.
+    left_out: Arc<HashSet<String>>,
     /// the luck of the order shuffled last (`taste::Weigher::arrange()`)
     draw: u64,
     /// the user moved a song in Up Next: the order is theirs now, and `adapt()` leaves it alone
@@ -232,6 +236,7 @@ impl PlayQueue {
             mood_only: None,
             taste: None,
             known_genres: None,
+            left_out: Arc::default(),
             draw: 0,
             arranged: false,
         }
@@ -241,14 +246,57 @@ impl PlayQueue {
     /// last `gap` songs, only when there is no other.
     pub fn pick_first(&mut self, list: &[String]) -> Option<String> {
         let recent = self.recently();
-        let fits: [&dyn Fn(&&String) -> bool; 3] =
-            [&|p| !self.disliked.contains(*p) && !recent.contains(*p), &|p| !self.disliked.contains(*p), &|_| true];
+        let out = self.passed_over(list);
+        let fits: [&dyn Fn(&&String) -> bool; 4] = [
+            &|p| !out.contains(*p) && !self.disliked.contains(*p) && !recent.contains(*p),
+            &|p| !out.contains(*p) && !self.disliked.contains(*p),
+            &|p| !out.contains(*p),
+            &|_| true,
+        ];
         let pool: Vec<&String> = fits.iter().map(|f| list.iter().filter(f).collect::<Vec<_>>()).find(|v| !v.is_empty())?;
         let seed = self.rng.clone().next();
         self.rng.next();
         match &self.taste {
             Some(t) => t.first(pool, seed),
             None => Some(pool[(seed % pool.len() as u64) as usize].clone()),
+        }
+    }
+
+    /// The songs shuffle and Repeat album pass over in `list` (item 35): none when it holds
+    /// nothing else, so the Instrumental playlist and an instrumental album still play.
+    fn passed_over(&self, list: &[String]) -> Arc<HashSet<String>> {
+        if list.iter().all(|p| self.left_out.contains(p)) {
+            return Arc::default();
+        }
+        self.left_out.clone()
+    }
+
+    /// The songs marked instrumental, or none while the setting is off (item 35).  The songs
+    /// to come follow at once: those marked leave, the rest keep their order; only when the
+    /// setting is turned off is the order drawn again, so they can come back (not when the user
+    /// has arranged Up Next).
+    pub fn set_left_out(&mut self, songs: Arc<HashSet<String>>) {
+        if *songs == *self.left_out {
+            return;
+        }
+        let off = songs.is_empty();
+        self.left_out = songs;
+        if self.shuffle == "off" && self.repeat != "album" {
+            return;
+        }
+        if off {
+            if !self.arranged {
+                self.rebuild();
+            }
+            return;
+        }
+        let Some(cur) = self.current().map(str::to_string) else { return };
+        let out = self.passed_over(&self.pool(&cur));
+        for i in (self.top.max(self.pos) + 1..self.order.len()).rev() {
+            // (never a song the user queued)
+            if out.contains(&self.order[i]) && !self.inserted.contains(&i) {
+                self.pop_order(i);
+            }
         }
     }
 
@@ -514,12 +562,15 @@ impl PlayQueue {
         let pool = self.pool(path);
         if self.shuffle == "off" {
             let from = pool.iter().position(|p| p == path).map_or(0, |i| i + 1);
-            return pool[from..].iter().filter(|p| !self.removed.contains(*p)).cloned().collect();
+            // (item 35: a list played in its order is played whole; Repeat album is not)
+            let out = if self.repeat == "album" { self.passed_over(&pool) } else { Arc::default() };
+            return pool[from..].iter().filter(|p| !self.removed.contains(*p) && !out.contains(*p)).cloned().collect();
         }
+        let out = self.passed_over(&pool); // item 35
         let pool = self.kept(path, pool); // 2.6 (1ar)
         let rest: Vec<String> = pool
             .into_iter()
-            .filter(|p| p != path && !self.disliked.contains(p) && !self.removed.contains(p))
+            .filter(|p| p != path && !self.disliked.contains(p) && !self.removed.contains(p) && !out.contains(p))
             .collect();
         self.arranged = false;
         if self.taste.is_some() {
@@ -614,8 +665,13 @@ impl PlayQueue {
 
     fn restart_album(&mut self, cur: &str) -> Option<String> {
         let key = self.song(cur)?.album_key();
+        let album = self.album_paths(&key);
+        let out = self.passed_over(&album); // item 35
         let mut tracks: Vec<String> =
-            self.album_paths(&key).into_iter().filter(|p| p == cur || !self.removed.contains(p)).collect();
+            album.into_iter().filter(|p| (p == cur || !self.removed.contains(p)) && !out.contains(p)).collect();
+        if tracks.is_empty() {
+            tracks.push(cur.to_string()); // (the album's other songs were taken out of Up Next)
+        }
         if self.shuffle != "off" {
             tracks = shuffled(&tracks, &mut self.rng);
             // 2.39: the song that just ended is not the first one again
@@ -1049,6 +1105,77 @@ mod tests {
         assert_eq!(q.mood_only, None);
         q.set_shuffle("library");
         assert_eq!(q.up_next(20).len(), 8);
+    }
+
+    /// Issue #13 item 35: the songs marked instrumental stay out of shuffle and Repeat album.
+    #[test]
+    fn shuffle_35_and_repeat_album_leave_out_instrumental_songs() {
+        let song = |n: usize, album: &str| Song {
+            path: format!("{n}"),
+            title: format!("{n}"),
+            artist: "A".into(),
+            album: album.into(),
+            track: n as i64 + 1,
+            ..Default::default()
+        };
+        // songs 0 to 5 are one album, 6 and 7 another with nothing but instrumental songs
+        let library: Vec<Song> = (0..8).map(|n| song(n, if n < 6 { "One" } else { "Two" })).collect();
+        let paths = |v: &[usize]| v.iter().map(|n| n.to_string()).collect::<Vec<String>>();
+        let marked: Arc<HashSet<String>> = Arc::new(paths(&[1, 4, 6, 7]).into_iter().collect());
+        let sorted = |mut v: Vec<String>| {
+            v.sort();
+            v
+        };
+        let queue = |shuffle: &str, repeat: &str, list: &[usize]| {
+            let mut q = PlayQueue::new(library.clone(), paths(list), shuffle, repeat, 7);
+            q.set_left_out(marked.clone());
+            q
+        };
+        for mode in ["songs", "library", "artist"] {
+            let mut q = queue(mode, "off", &[0, 1, 2, 3, 4, 5, 6, 7]);
+            q.start("0");
+            assert_eq!(sorted(q.up_next(99)), paths(&[2, 3, 5]), "{mode}");
+            // a song chosen or queued plays all the same
+            q.start("4");
+            assert_eq!(q.current(), Some("4"));
+            assert_eq!(sorted(q.up_next(99)), paths(&[0, 2, 3, 5]), "{mode}");
+        }
+        let mut q = queue("songs", "off", &[0, 1, 2, 3, 4, 5, 6, 7]);
+        for _ in 0..50 {
+            let first = q.pick_first(&paths(&[0, 1, 2, 3, 4, 5, 6, 7])).unwrap();
+            assert!(!marked.contains(&first), "started with {first}");
+        }
+        // a list with nothing else plays as it is
+        let mut q = queue("songs", "off", &[1, 4, 6, 7]);
+        assert!(q.pick_first(&paths(&[1, 4, 6, 7])).is_some());
+        q.start("1");
+        assert_eq!(sorted(q.up_next(99)), paths(&[4, 6, 7]));
+        // a list in its order is played whole; Repeat album is not, in no round
+        let mut q = queue("off", "off", &[0, 1, 2, 3, 4, 5]);
+        q.start("0");
+        assert_eq!(q.up_next(99), paths(&[1, 2, 3, 4, 5]));
+        q.set_repeat("album");
+        assert_eq!(q.up_next(99), paths(&[2, 3, 5]));
+        let heard: Vec<String> = (0..7).map(|_| q.next(true).unwrap()).collect();
+        assert_eq!(heard, paths(&[2, 3, 5, 0, 2, 3, 5]));
+        let mut q = queue("off", "album", &[6, 7]);
+        q.start("6");
+        let heard: Vec<String> = (0..3).map(|_| q.next(true).unwrap()).collect();
+        assert_eq!(heard, paths(&[7, 6, 7]), "an instrumental album still repeats");
+
+        // turned on and off while playing: the marked songs leave and the rest keep their
+        // order, the song queued stays, and they come back
+        let mut q = PlayQueue::new(library.clone(), paths(&[0, 1, 2, 3, 4, 5]), "songs", "off", 7);
+        q.start("0");
+        let before = q.up_next(99);
+        assert_eq!(before.len(), 5);
+        q.play_next(&["7".to_string()]);
+        q.set_left_out(marked.clone());
+        let mut want: Vec<String> = before.iter().filter(|p| !marked.contains(*p)).cloned().collect();
+        want.insert(0, "7".into());
+        assert_eq!(q.up_next(99), want);
+        q.set_left_out(Arc::default());
+        assert_eq!(sorted(q.up_next(99)), paths(&[1, 2, 3, 4, 5, 7]));
     }
 
     #[test]

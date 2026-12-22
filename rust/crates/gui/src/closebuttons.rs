@@ -7,7 +7,7 @@
 //! and the X on Properties' clipboard-watch note ends the watch alone.  Tag Tools,
 //! All Tags and its field dialog (whose X is Cancel) have it too, as do ReplayGain
 //! Scan (2.18), Convert (2.19), Rip Audio CD (2.26), Burn Audio CD (2.27), Profile Picture
-//! and Profile Stats (2.28), Choose a Folder (the Android version's, issue #13 item 9), and so do the
+//! and Profile Stats (2.28), Music Video (issue #13 item 31), Choose a Folder (the Android version's, issue #13 item 9), and so do the
 //! Quality check page's questions and messages, egui `Modal`s without a title bar,
 //! at the right end of their heading (`dialogs::modal_heading()`: No, and OK).
 
@@ -411,6 +411,11 @@ fn every_window_has_a_close_button_that_closes_it() {
     assert!(p.alltags.as_ref().is_some_and(|w| w.dialog.is_none() && !w.dirty()), "the X is Cancel; All Tags stays");
     close_with_x(&ctx, &mut p, "All Tags");
     assert!(p.alltags.is_none());
+
+    // ---- issue #13 item 31: Music Video (its place for the page; no page is opened here)
+    p.open_video(&a, "https://example.com/video");
+    close_with_x(&ctx, &mut p, "Music Video");
+    assert!(p.video_win.is_none());
 
     // ---- 2.6 (12): Show Log…
     p.show_log();

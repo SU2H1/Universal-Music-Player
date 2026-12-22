@@ -1196,6 +1196,8 @@ pub struct Player {
     pub layout_ui: crate::layoutwin::LayoutUi,
     /// 2.6 (12): the Show Log window (`logwin.rs`), and when Copy Diagnostic Information was clicked
     pub log_win: Option<crate::logwin::LogWindow>,
+    /// issue #13 item 31: the Music Video window (Windows and macOS)
+    pub video_win: Option<crate::videowin::VideoWindow>,
     pub diag_copied: Option<Instant>,
     /// where Settings' About, Show Log… and Copy Diagnostic Information were drawn (tests)
     pub about_buttons: Vec<(&'static str, egui::Rect)>,
@@ -1510,6 +1512,7 @@ impl Player {
             eq_button: None,
             layout_ui: Default::default(),
             log_win: None,
+            video_win: None,
             diag_copied: None,
             about_buttons: Vec::new(),
             delete_job: None,
@@ -1901,6 +1904,7 @@ impl Player {
             None => self.recent_from_history(), // 2.39: what was played before the app started
         };
         q.known_genres = Some(self.lib.known_genres.clone());
+        q.set_left_out(self.songs_left_out()); // issue #13 item 35
         if self.state.shuffle != "off" {
             q.taste = Some(self.weigher(start.map(|p| (p, realhires::taste::CHOSEN)))); // 2.39
         }
@@ -4903,6 +4907,7 @@ impl Player {
             self.dialogs(ctx, pal);
             return;
         }
+        self.video_window(ctx, pal); // issue #13 item 31: the page plays on under every other window
         // issue #13 item 9: what a file dialog that Android lacks did instead
         if let Some(n) = crate::filepick::take_notice() {
             self.scanner.info = Some(n);
@@ -5072,6 +5077,8 @@ impl Player {
         if ctx.input(|i| i.key_pressed(egui::Key::Escape)) && !ctx.egui_wants_keyboard_input() && !cover_open && !tools_open && !dsp_open {
             if self.log_win.is_some() {
                 self.log_win = None; // 2.6 (12): the log window is the newest of them
+            } else if self.video_win.is_some() {
+                self.close_video(); // issue #13 item 31
             } else if self.eq_open {
                 self.eq_open = false;
                 self.save_state();

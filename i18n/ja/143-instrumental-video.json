@@ -1,0 +1,9 @@
+{
+ "strings": {
+  "Leave out instrumental songs": "インストゥルメンタル曲を除外",
+  "Songs marked as instrumental are left out of shuffle, of Repeat album, of the For You mixes and of the month's For You playlist. A list with nothing but instrumental songs, such as the Instrumental playlist, still plays as it is, and so does a song you choose or queue yourself. Mark a song with Mark as Instrumental in its menu; songs LRCLIB lists as instrumental are marked by the lyrics download.": "インストゥルメンタルとして印を付けた曲を、シャッフル、「アルバムをリピート」、「おすすめ」のミックス、今月の「おすすめ」プレイリストから除外します。「インストゥルメンタル」プレイリストのように、インストゥルメンタル曲しかないリストはそのまま再生され、自分で選んだ曲や「次に再生」に追加した曲も再生されます。印は曲のメニューの「インストゥルメンタルとして印を付ける」で付けられ、LRCLIBでインストゥルメンタルとされている曲には歌詞のダウンロード時に付きます。",
+  "Music Video": "ミュージックビデオ",
+  "Open in Browser": "ブラウザーで開く",
+  "The video is shown again once nothing lies over it.": "上に重なっているものがなくなると、ビデオがもう一度表示されます。"
+ }
+}

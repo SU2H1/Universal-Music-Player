@@ -395,6 +395,14 @@ settings! {
            hiss) or Noise shaping (the same, with the hiss moved to the highest frequencies, where the ear hardly \
            hears it). A song that already fits the format and is not changed is never \
            dithered."), Choice, None, None, &crate::dither::MODES;
+    // issue #13 item 35 (the user's ask of 2026-12-13): "add option to skip/not include instrumental
+    // songs in shuffle/replay or automatically made playlists"
+    leave_out_instrumental: bool = false, "Playback", "Leave out instrumental songs",
+        s("Songs marked as instrumental are left out of shuffle, of Repeat album, of the For You mixes and of the \
+           month's For You playlist. A list with nothing but instrumental songs, such as the Instrumental playlist, \
+           still plays as it is, and so does a song you choose or queue yourself. Mark a song with Mark as \
+           Instrumental in its menu; songs LRCLIB lists as instrumental are marked by the lyrics download."), Bool,
+        None, None, NUMS;
     // 2.4: where songs were played (`places`); off until the user turns it on
     play_location: bool = false, "Playback", "Remember where songs were played",
         s("Store the approximate place (city, region and country) with each song in the play history, for Your \
