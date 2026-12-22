@@ -220,10 +220,11 @@ your files; install only add-ons you trust. An add-on can
 * **go over from the song playing to another** at a chosen second while both are heard (2.42);
 * have **settings that the player draws** in Settings → Add-ons from the add-on's description (text, number, on/off
   switch or a choice), saved by the player and given to the add-on;
+* **show a scene when the user clicks an album** (the player draws and animates it): see "Scenes" below;
 * write lines into the player's log (Settings → Show Log…);
 * **process the sound** like a VST plugin (an equalizer, a crossfeed, a meter...): see "Processing the sound" below.
 
-**Settings → Add-ons → Browse add-ons…** lists the add-ons of the list in this repository and installs, updates and
+**Settings → Add-ons → Browse add-ons…** lists the add-ons of their own repository and installs, updates and
 removes them; see "The add-on list" below for how to list yours.
 
 ### On Android (APK 1.1)
@@ -336,8 +337,9 @@ are required; `version`, `author`, `description` and `homepage` are shown in Set
 32, each with its own `key`, a `label` and a `kind` of `text`, `number`, `toggle` or `choice`; `choice` needs
 `choices`, `number` may have `min` and `max`, any may have `default` and `help`) are drawn by the player; a value that
 does not suit its setting falls back to the default. `dsp` (default `false`) set to `true` says that the add-on
-processes the sound, so the player calls its `process` (see below). `window` (2.42, default `false`) set to `true`
-says that it has a window of its own, which Settings → Add-ons opens with **Open…** (see below). A description that breaks these rules is refused
+processes the sound, so the player calls its `process` (see below). `scene` (default `false`) set to `true` says that it
+answers the `album` message with a scene (see "Scenes"). `window` (2.42, default `false`) set to `true` says that it has a
+window of its own, which Settings → Add-ons opens with **Open…** (see below). A description that breaks these rules is refused
 at install with the reason.
 
 ### The player's messages (`handle`)
@@ -348,13 +350,14 @@ at install with the reason.
 | `settings` | when the user changes one of its settings | `settings` |
 | `playback` | when a song starts, pauses or stops, or another song starts | `state` (`playing`, `paused`, `stopped`), `song` (a song, or null), `position` (seconds) |
 | `command` | when the user chooses one of its commands | `id` (the command's id), `songs` (the chosen songs) |
+| `album` | when the user clicks an album's cover (only to the first running add-on with `"scene": true`, on the desktop) | `title`, `artist`, `songs` (the album's songs, in order) |
 | `window` (2.42) | when the user presses Open… in Settings → Add-ons, or closes the window | `event` (`open` or `closed`) |
 | `input` (2.42) | when the user does something in its window | `key` (the control's), `value` (below) |
 | `transition` (2.42) | when a transition it asked for is set, begins to be heard, is dropped or cannot be made | `state` (`set`, `started`, `cancelled`, `refused`, `failed`), `song` (the one gone over to), `error` (why, in the player's language, for the last two) |
 
 A song is `{"path", "title", "artist", "album", "album_artist", "genre", "composer", "year", "track", "disc",
-"duration"}` (a file that is not in the library has only `path` and `title`). The answers to `command`, `window` and `input` are
-read: an object with `notice` or `error` (a sentence shown in a message box with the add-on's name) and/or `clipboard` (text
+"duration"}` (a file that is not in the library has only `path` and `title`). The answer to `album` is a scene (see
+"Scenes"). The answers to `command`, `window` and `input` are read too: an object with `notice` or `error` (a sentence shown in a message box with the add-on's name) and/or `clipboard` (text
 put on the clipboard) and/or `window` (below). Of an add-on with a window the answers to `playback`, `settings` and
 `transition` are read too, but only for `window`, and only while it is open. Other answers can be NULL.
 
@@ -428,12 +431,67 @@ volume and dither; the add-ons that process the sound run in the order they were
   its position, so the change is heard at once. Switched off or removed, the player stops calling `process` before
   `close`, and it never calls `process` before the `start` message.
 
-### The add-on list (`addons/index.json`)
+### Scenes (`"scene": true`)
 
-Browse add-ons… (Settings → Add-ons) reads [`addons/index.json`](../addons/index.json) from this repository on GitHub
-(`https://raw.githubusercontent.com/SU2H1/Universal-Music-Player/main/addons/index.json`), only when the window opens
+A scene stands where the album's page would, so the sidebar and the playback bar stay in reach; **Show album** and Esc
+show the page, and another page ends the scene. The add-on answers the `album` message with `{"scene": {…}}` within
+0.4 seconds (else, or without a scene, the page is shown). It draws nothing itself: a scene is made of groups of simple
+shapes with key frames, and the player draws and moves them. The Vinyl player in the
+[add-ons' own repository](https://github.com/SU2H1/Universal-Music-Player-Addons) is a complete example.
+
+```json
+{"scene": {
+  "width": 1000, "height": 540, "play_at": 3.1,
+  "groups": [
+    {"keys": [{"t": 0, "x": 500, "y": 262, "alpha": 0}, {"t": 0.4, "alpha": 1}, {"t": 2.2, "x": 655}],
+     "spin": {"rpm": 33.3, "from": 2.2},
+     "items": [
+       {"shape": "circle", "r": 148, "color": "#1b1b1d", "color2": "#0c0c0d"},
+       {"shape": "cover", "size": 104, "round": true}
+     ]}
+  ]
+}}
+```
+
+`width` and `height` are the scene's own measures, which the player fits into the room it has. `play_at` is the second at
+which the player starts the album from its first song (a song of the album that plays or is paused goes on instead; left
+out, nothing is played). `groups` (at most 32, drawn in their order) each have
+
+* `keys` (at most 32, in the order of their time `t`, up to 20 seconds): where the group's origin is (`x`, `y`), its
+  `scale`, `rotate` (degrees, clockwise) and `alpha` (0 to 1). A key keeps what it leaves out from the key before; between
+  two keys the group moves slowly at both ends. A group that does not move can have these fields itself, without `keys`;
+* `spin` (optional): the group turns with `rpm` from second `from` on, and once the album has started only while a song
+  of it plays;
+* `needle` (optional): from second `at` on the group turns to `from` degrees and moves on to `to` by the album's end, as a
+  tonearm does; it goes back when the album is no longer played;
+* `items` (at most 256 in the whole scene, drawn in their order), each a `shape` with `x` and `y` from the group's
+  origin (0 when left out); `"still": true` keeps it from turning with the `spin`.
+
+| `shape` | Fields |
+| --- | --- |
+| `rect` | `w`, `h`, `corner`, `color` (top), `color2` (bottom; `color` when left out) |
+| `circle` | `r`, `color` (middle), `color2` (edge) |
+| `ring` | `r`, `width`, `color` |
+| `rings` | `r`, `inner`, `count` (at most 80), `width`, `color`: rings from `inner` to `r` |
+| `sheen` | `r`, `inner`, `angle`, `width` (degrees), `color`: two opposite beams of light that fade out to their sides |
+| `line` | `points` (2 to 64 pairs `[x, y]`), `width`, `color` |
+| `cover` | `size`, `corner`, `round`: the album's cover, a square or a disc |
+| `text` | `text`, `size`, `width` (cut off with … there), `bold`, `color`: one centred line |
+| `shadow` | `w` and `h`, or `r` for a disc, `blur`, `alpha` |
+
+A colour is `#rrggbb`, `#rrggbbaa` or one of the theme's: `text`, `secondary`, `accent`, `background`. A scene that breaks
+these rules is not shown, and the log says why; numbers beyond their limits are brought back into them.
+
+### The add-on list
+
+Browse add-ons… (Settings → Add-ons) reads `index.json` of the repository just for add-ons,
+[Universal-Music-Player-Addons](https://github.com/SU2H1/Universal-Music-Player-Addons)
+(`https://raw.githubusercontent.com/SU2H1/Universal-Music-Player-Addons/main/index.json`; players up to 2.40 read
+`addons/index.json` here, which stays empty), only when the window opens
 or Refresh is pressed, and shows each add-on with Install, Update to … (when an older version is installed), Installed
-and Remove…, or why it cannot be installed on this computer. To list an add-on, open a pull request that adds its entry:
+and Remove…, or why it cannot be installed on this computer. To list an add-on, add its
+source to that repository, whose README says how: its workflow builds the files and writes the entry, which looks like
+this:
 
 ```json
 {
@@ -448,6 +506,7 @@ and Remove…, or why it cannot be installed on this computer. To list an add-on
       "description": "Copies the title and artist of songs, and counts the songs played.",
       "homepage": "https://github.com/SU2H1/Universal-Music-Player",
       "api": 1,
+      "player": "2.41.0",
       "files": {
         "windows-x64": {"url": "https://…/ump_song_info.dll", "sha256": "<64 hex digits>", "size": 123456},
         "linux-x64": {"url": "https://…/libump_song_info.so", "sha256": "<64 hex digits>", "size": 123456}
@@ -458,7 +517,8 @@ and Remove…, or why it cannot be installed on this computer. To list an add-on
 ```
 
 `id` must be the id the add-on gives in its own description, `api` the version of the add-on interface it is made
-for (an add-on for another version is shown but cannot be installed), and `files` has one file per computer:
+for (an add-on for another version is shown but cannot be installed), `player` the oldest version of the player it works in
+(optional; an older player shows it with "Needs version …" and does not install it), and `files` has one file per computer:
 `windows-x64`, `windows-arm64`, `macos-arm64`, `macos-x86_64`, `linux-x64`, `linux-arm64` or `android-arm64` (the
 names of the player's packages; `android-arm64` is the phone app's, APK 1.1), each an https address with the file's exact `size` (at most 64 MB) and its SHA-256. `name`, `version`,
 `author`, `description` and `homepage` are shown in the browser; a higher `version` than the installed one (numbers

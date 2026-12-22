@@ -1330,7 +1330,8 @@ pub fn read_lyrics_file(path: &str) -> Option<(Status, String, String)> {
     inside.map(|(kind, text)| (kind, text, path.to_string()))
 }
 
-/// The label above the lyrics on Now Playing (Python `shown_label`), for lyrics of `kind`
+/// The label above the lyrics on Properties' Lyrics tab (above Now Playing's too until 2.41.0;
+/// Python `shown_label`), for lyrics of `kind`
 /// (as shown: synced lyrics without a single timed line are shown as plain) that
 /// `read_lyrics_file(path)` found in `file`: ("Synced lyrics" / "Lyrics (not synced)" /
 /// "Instrumental", where they come from: ".lrc file", "inside the file" or ".txt file").

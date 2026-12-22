@@ -77,8 +77,9 @@ Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{
 Source: "{#SourceDir}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
 
 [Icons]
-Name: "{autoprograms}\{#AppName}"; Filename: "{app}\{#AppExe}"
-Name: "{autodesktop}\{#AppName}"; Filename: "{app}\{#AppExe}"; Tasks: desktopicon
+; with the user's own logo when these shortcuts had it (2.41: the app keeps its .ico in {app})
+Name: "{autoprograms}\{#AppName}"; Filename: "{app}\{#AppExe}"; IconFilename: "{code:ShortcutIcon}"
+Name: "{autodesktop}\{#AppName}"; Filename: "{app}\{#AppExe}"; IconFilename: "{code:ShortcutIcon}"; Tasks: desktopicon
 
 [InstallDelete]
 ; what a portable copy's in-app update leaves inside its folder (never made in Program Files)
@@ -86,9 +87,23 @@ Type: filesandordirs; Name: "{app}\.update-new"
 Type: filesandordirs; Name: "{app}\.update-old"
 
 [UninstallDelete]
+Type: files; Name: "{app}\app-logo-*.ico"
 Type: filesandordirs; Name: "{app}\.update-new"
 Type: filesandordirs; Name: "{app}\.update-old"
 
 [Run]
 ; also when run silently by the app's own update: the new version starts again afterwards
 Filename: "{app}\{#AppExe}"; Description: "{cm:LaunchProgram,{#AppName}}"; Flags: nowait postinstall
+
+[Code]
+function ShortcutIcon(Param: String): String;
+var
+  Found: TFindRec;
+begin
+  Result := ExpandConstant('{app}\{#AppExe}');
+  if FindFirst(ExpandConstant('{app}\app-logo-*.ico'), Found) then
+  begin
+    Result := ExpandConstant('{app}\') + Found.Name;
+    FindClose(Found);
+  end;
+end;

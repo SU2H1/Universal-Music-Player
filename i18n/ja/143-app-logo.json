@@ -1,0 +1,20 @@
+{
+ "strings": {
+  "App logo": "アプリのロゴ",
+  "Use the Original Logo": "元のロゴに戻す",
+  "Add to Home Screen…": "ホーム画面に追加…",
+  "Change Them Too…": "これらも変更…",
+  "1 shortcut": "ショートカット1個",
+  "{n} shortcuts": "ショートカット{n}個",
+  "Not changed yet: {shortcuts} for every user of this computer. Windows asks for permission first.": "まだ変更されていません：このコンピュータの全ユーザー用の{shortcuts}。変更の前にWindowsが許可を求めます。",
+  "Those shortcuts were not changed.": "これらのショートカットは変更されませんでした。",
+  "Your logo shows on the window, in the taskbar and on the app's shortcuts. The program file in Explorer keeps the original icon.": "選んだロゴは、ウインドウ、タスクバー、アプリのショートカットに表示されます。エクスプローラーのプログラムファイルは元のアイコンのままです。",
+  "Your logo shows in the Dock, Finder and Launchpad.": "選んだロゴは、Dock、Finder、Launchpadに表示されます。",
+  "Your logo shows on the window, in the taskbar and in the applications menu, if install.sh added the app there.": "選んだロゴは、ウインドウとタスクバーに表示されます。install.shでアプリを追加した場合は、アプリケーションメニューにも表示されます。",
+  "macOS did not let the app change its icon in Finder. The Dock shows your logo while the app is open.": "macOSがFinderでのアイコンの変更を許可しませんでした。アプリを開いている間は、Dockに選んだロゴが表示されます。",
+  "Android keeps the app's own icon in the list of apps. A shortcut on the home screen can show your logo.": "アプリ一覧のアイコンは、Androidの仕組みにより元のままです。ホーム画面のショートカットには選んだロゴを表示できます。",
+  "The shortcut on the home screen shows this logo now.": "ホーム画面のショートカットにこのロゴが表示されるようになりました。",
+  "This phone's home screen takes no shortcuts from apps.": "このスマートフォンのホーム画面では、アプリからショートカットを追加できません。",
+  "The shortcut could not be made. The log says why.": "ショートカットを作成できませんでした。理由はログに記録されています。"
+ }
+}

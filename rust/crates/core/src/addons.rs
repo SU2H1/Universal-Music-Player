@@ -29,6 +29,9 @@
 //!   running while `process` does, and a change of the chain or of a sound add-on's settings
 //!   gives a new chain (`AudioChain::version`), so the song restarts at its position and the
 //!   change is heard at once.
+//! * Scenes (2026-12-22): an add-on whose description says `"scene": true` is told when the
+//!   user clicks an album (`Addons::album()`, the first such add-on that runs) and answers with
+//!   what the player shows then (`addonscene.rs`; `Happening::Scene`).
 
 use std::collections::{HashMap, HashSet};
 use std::ffi::{c_char, c_void, CStr, CString};
@@ -363,6 +366,8 @@ pub struct Manifest {
     pub settings: Vec<SettingDef>,
     /// it processes audio (`UmpAddon::process`)
     pub dsp: bool,
+    /// it shows a scene when an album is clicked (`addonscene.rs`)
+    pub scene: bool,
     /// 2.42: it has a window of its own (`addonwindow`), which Settings → Add-ons opens
     pub window: bool,
 }
@@ -478,6 +483,7 @@ impl Manifest {
             commands,
             settings,
             dsp: v.get("dsp").and_then(Value::as_bool).unwrap_or(false),
+            scene: v.get("scene").and_then(Value::as_bool).unwrap_or(false),
             window: v.get("window").and_then(Value::as_bool).unwrap_or(false),
         })
     }
@@ -498,6 +504,7 @@ impl Manifest {
             )
             .put("settings", Value::Array(self.settings.iter().map(SettingDef::to_json).collect()))
             .put("dsp", self.dsp)
+            .put_if("scene", self.scene, || true.into())
             .put_if("window", self.window, || true.into())
             .build()
     }
@@ -904,6 +911,8 @@ pub fn path_json(path: &str) -> Value {
 enum Job {
     /// a message, and what its answer is for
     Message(String, Want),
+    /// an album was clicked (its message, and the click's number)
+    Album(String, u64),
     Close,
 }
 
@@ -922,6 +931,8 @@ enum Event {
     /// it started (with its audio slot when it processes the sound) or did not
     Started(String, Result<(Manifest, Option<Arc<AudioSlot>>), String>),
     Answer(String, String, Want),
+    /// the answer to an album's click, with the click's number
+    Scene(String, u64, String),
 }
 
 // ------------------------------------------------------------------ the audio (batch 2) ---
@@ -1055,6 +1066,11 @@ fn spawn_worker(path: String, id: String, start: Value, bridge: Arc<Bridge>, eve
                             wake();
                         }
                     }
+                    Job::Album(text, click) => {
+                        let answer = started.handle(&text).unwrap_or_default();
+                        let _ = events.send(Event::Scene(id.clone(), click, answer));
+                        wake();
+                    }
                     Job::Close => break,
                 }
             }
@@ -1127,6 +1143,8 @@ pub enum Happening {
     Request { name: String, request: Request },
     /// an add-on did not start (the sentence, already with its name)
     Failed(String),
+    /// what to show for the album click with this number (None: nothing)
+    Scene { click: u64, scene: Option<crate::addonscene::Scene> },
 }
 
 /// The installed add-ons and those running.
@@ -1549,6 +1567,16 @@ impl Addons {
         self.send(id, &transition_json(state, song, error), self.follows(id))
     }
 
+    /// The user clicked an album: the first running add-on that shows scenes is told (`songs`:
+    /// `song_json()` each); its answer comes through `poll()` with the number `click`.  False
+    /// when no add-on shows one.
+    pub fn album(&self, click: u64, title: &str, artist: &str, songs: Vec<Value>) -> bool {
+        let Some(e) = self.entries.iter().find(|e| e.manifest.scene && self.status(e.id()) == Status::Running) else { return false };
+        let msg = Obj::new().put("type", "album").put("title", title).put("artist", artist).put("songs", Value::Array(songs)).build();
+        let text = json::dumps(&msg, json::Style { ensure_ascii: false, ..json::Style::COMPACT });
+        self.workers.get(e.id()).is_some_and(|w| w.tx.send(Job::Album(text, click)).is_ok())
+    }
+
     /// Tells every add-on that runs what is playing now, when it changed (`state` playing,
     /// paused or stopped; `song` from `song_json()` or Null).  `position` in seconds.
     pub fn playback(&mut self, state: &str, song: Value, position: f64) {
@@ -1609,6 +1637,18 @@ impl Addons {
                         out.push(Happening::Answer { id, name, answer, update: want == Want::Update });
                     }
                 }
+                Event::Scene(id, click, text) => {
+                    let answer = json::parse(&text).ok();
+                    let scene = answer.as_ref().and_then(|v| v.get("scene")).filter(|v| v.as_object().is_some());
+                    let scene = scene.and_then(|v| match crate::addonscene::Scene::parse(v) {
+                        Ok(s) => Some(s),
+                        Err(why) => {
+                            crate::applog::warning("addon", &format!("{id}: its scene cannot be shown: {why}."));
+                            None
+                        }
+                    });
+                    out.push(Happening::Scene { click, scene });
+                }
             }
         }
         for r in self.bridge.take_requests() {
@@ -1659,7 +1699,7 @@ pub mod test_addons {
     use std::process::Command;
 
     /// The kinds the C file builds (its define KIND).
-    pub const KINDS: [(&str, u32); 9] = [
+    pub const KINDS: [(&str, u32); 10] = [
         ("good", 0),
         ("crash", 1),
         ("hang", 2),
@@ -1668,6 +1708,7 @@ pub mod test_addons {
         ("badinfo", 5),
         ("refuse", 6),
         ("gain", 7),
+        ("scene", 8),
         ("decks", 9),
     ];
     pub const NO_COMPILER: &str = "no C compiler (cc, gcc, clang or cl) on the PATH to build the test add-ons";

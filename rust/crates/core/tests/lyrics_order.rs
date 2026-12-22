@@ -26,7 +26,7 @@ fn synced_lyrics_win_wherever_they_are() {
         .status()
         .unwrap();
     assert!(st.success());
-    // what Now Playing writes above them
+    // what Properties' Lyrics tab writes above them
     let label = || {
         let (kind, _, file) = read_lyrics_file(&song).unwrap();
         let (l, s) = shown_label(kind, &song, &file);
