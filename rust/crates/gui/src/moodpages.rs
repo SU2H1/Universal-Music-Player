@@ -192,13 +192,13 @@ pub struct MoodState {
     pub card_rects: Vec<(String, Rect)>,
     pub create_rect: Option<Rect>,
     counts: Option<((u64, u64), Vec<(&'static str, usize)>)>,
-    /// 2.9 (item 11): a card page's own sort: None (at first) puts the songs whose genres lie
-    /// near the ones the user plays and likes first (`recommend::map_order()`); a column
+    /// 2.9 (item 11): a card page's own sort: None (at first) puts the songs the user most
+    /// likely wants to hear first (2.39; before, by their genres alone) (`recommend::taste_order()`); a column
     /// heading sorts by it until another card's page is shown (`sort_for`)
     pub sort: Option<(crate::player::SongCol, bool)>,
     pub sort_for: String,
-    /// every song's genre-map score (`recommend::map_scores()`) for (library, likes, history)
-    pub(crate) scores: Option<((u64, u64, u64, u64), Arc<HashMap<String, f64>>)>,
+    /// every song's rank (`recommend::taste_scores()`) for (library, likes, history, genre map, moods)
+    pub(crate) scores: Option<((u64, u64, u64, u64, u64), Arc<HashMap<String, f64>>)>,
 }
 
 impl Default for MoodState {
@@ -463,10 +463,20 @@ impl Player {
         v
     }
 
-    /// 2.9 (item 11): every song's genre-map score for the play history and likes
-    /// (`recommend::map_scores()`), worked out once per library, likes and history.
-    pub fn mood_map_scores(&mut self) -> Arc<HashMap<String, f64>> {
-        let key = (self.lib.gen, self.likes_gen, self.history_gen, realhires::genremap::generation());
+    /// The moods' generation for what is worked out from the whole library: the same all the
+    /// while songs are being analysed (new results come every few seconds then).
+    pub(crate) fn moods_key(&self) -> u64 {
+        if self.moods.progress.is_some() {
+            u64::MAX
+        } else {
+            self.moods.gen
+        }
+    }
+
+    /// Every song's rank for this listener (`recommend::taste_scores()`; 2.9, item 11: by the
+    /// genre map alone), worked out once per library, moods, likes and history.
+    pub fn mood_scores(&mut self) -> Arc<HashMap<String, f64>> {
+        let key = (self.lib.gen, self.likes_gen, self.history_gen, realhires::genremap::generation(), self.moods_key());
         if let Some((k, v)) = &self.moods.scores {
             if *k == key {
                 return v.clone();
@@ -474,18 +484,25 @@ impl Player {
         }
         let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs_f64()).unwrap_or(0.0);
         let plays = self.history.as_ref().map(|h| h.plays(0.0, None)).unwrap_or_default();
-        let v = Arc::new(realhires::recommend::map_scores(&self.lib.tracks, &plays, &self.state.liked, &self.state.disliked, now));
+        let known = realhires::recommend::Known {
+            tracks: &self.lib.tracks,
+            plays: &plays,
+            liked: &self.state.liked,
+            disliked: &self.state.disliked,
+            moods: &self.moods.map,
+        };
+        let v = Arc::new(realhires::recommend::taste_scores(&known, now));
         self.moods.scores = Some((key, v.clone()));
         v
     }
 
-    /// A card's songs: at first (2.9, item 11) the songs whose genres lie near the ones the
-    /// user plays and likes first, the rest in title order (`recommend::map_order()`), or in
+    /// A card's songs: at first (2.39; since 2.9 by the genre map alone) the ones that rank
+    /// highest for this listener, equal ones in title order (`recommend::taste_order()`), or in
     /// the sort of a column heading clicked on the card's page (worked out once per library,
     /// results, likes, history and sort, never per frame).
     pub fn mood_list(&mut self, kind: &str, label: &str) -> Arc<Vec<String>> {
         let sort = self.moods.sort;
-        let scores = if sort.is_none() { Some(self.mood_map_scores()) } else { None };
+        let scores = if sort.is_none() { Some(self.mood_scores()) } else { None };
         let id = if sort.is_none() {
             format!("mood:{}:{kind}:{label}:{}:{}", self.moods.gen, self.history_gen, realhires::genremap::generation())
         } else {
@@ -496,7 +513,7 @@ impl Player {
         self.cached_list(&id, sort, move |p| {
             let paths = moods::card_songs(&kind, &label, music.as_deref().map(Vec::as_slice).unwrap_or(&p.lib.tracks), &p.moods.map);
             match (sort, scores) {
-                (None, Some(scores)) => realhires::recommend::map_order(&paths, &scores),
+                (None, Some(scores)) => realhires::recommend::taste_order(&paths, &scores),
                 _ => {
                     let songs: Vec<&realhires::musiclib::Track> = paths.iter().filter_map(|x| p.lib.track(x)).collect();
                     crate::player::sort_tracks(songs, sort).iter().map(|t| t.path.clone()).collect()
@@ -511,7 +528,7 @@ impl Player {
         let mut paths = moods::card_songs(kind, label, &self.lib.tracks, &self.moods.map);
         paths.retain(|p| !self.lib.track(p).is_some_and(|t| self.is_audiobook(t))); // 2.28
         match (&self.moods.sort, &self.moods.scores) {
-            (None, Some((_, scores))) => realhires::recommend::map_order(&paths, scores),
+            (None, Some((_, scores))) => realhires::recommend::taste_order(&paths, scores),
             (Some(sort), _) => {
                 let songs: Vec<&realhires::musiclib::Track> = paths.iter().filter_map(|x| self.lib.track(x)).collect();
                 crate::player::sort_tracks(songs, Some(*sort)).iter().map(|t| t.path.clone()).collect()

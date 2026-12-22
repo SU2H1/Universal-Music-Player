@@ -122,6 +122,8 @@ mod moods26;
 #[cfg(test)]
 mod shuffle26;
 #[cfg(test)]
+mod shuffle239;
+#[cfg(test)]
 mod colwidths26;
 #[cfg(test)]
 mod renaming26;
@@ -225,6 +227,7 @@ mod burn227;
 mod rgscanwin;
 mod tagtools;
 mod taskbar;
+mod shuffletaste; // 2.39: what shuffle knows about the listener
 mod updatewin;
 #[cfg(test)]
 mod updates28;

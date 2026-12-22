@@ -754,6 +754,7 @@ impl Player {
         let plays = self.history.as_ref().map(|h| h.add_plays(&w.plan.plays)).unwrap_or(0);
         if plays > 0 {
             self.history_gen += 1;
+            self.shuffle_ranks = None;
         }
         if changed {
             self.likes_gen += 1;

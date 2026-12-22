@@ -753,6 +753,19 @@ impl Library {
             .unwrap_or_default()
     }
 
+    /// 2.39: the songs of the last `limit` plays, newest last (shuffle's No repeats within N
+    /// songs after a start of the app).
+    pub fn last_plays(&self, limit: usize) -> Vec<String> {
+        let q = format!("SELECT path FROM plays WHERE {} ORDER BY started DESC, id DESC LIMIT ?1", whose(2));
+        let Ok(mut st) = self.db.prepare(&q) else { return vec![] };
+        let mut out: Vec<String> = st
+            .query_map(params![limit as i64, crate::profiles::plays_profile()], |r| r.get::<_, String>(0))
+            .map(|it| it.filter_map(Result::ok).collect())
+            .unwrap_or_default();
+        out.reverse();
+        out
+    }
+
     /// Forget the plays of the profile in use (2.24: the other profiles keep theirs).
     pub fn clear_history(&self) -> usize {
         self.db.execute(&format!("DELETE FROM plays WHERE {}", whose(1)), params![crate::profiles::plays_profile()]).unwrap_or(0)

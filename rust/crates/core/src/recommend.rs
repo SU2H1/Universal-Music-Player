@@ -16,8 +16,18 @@
 //! Noise at Once map (`genremap`): the genre term of its rank is the mean score of the known
 //! songs whose genres lie near it, each weighed by how near (`genremap::nearness()`), with one
 //! more song of score 0 at full weight in the mean (`genre_terms()`).  A song whose
-//! genre is not on the map keeps the exact genre's mean.  The Moods pages rank their songs by
-//! the same term (`map_scores()`).
+//! genre is not on the map keeps the exact genre's mean.
+//!
+//! 2.39 (the user's ask of 2026-12-22: "make it like YouTube Music's algorithm", "also the
+//! curated playlists"): one rank of every song for this listener, `taste_scores()`: its own
+//! score plus how much the user likes what it is made of (`affinities()`: artist, album and
+//! genre as before, and since 2.39 its mood, tempo and decade).  New For You, the Moods pages
+//! and shuffle (`taste.rs`) all use it.  Its means are smoothed (`Mean`): one more song of
+//! score 0 counts in each, so one lucky song no longer beats an artist the user has loved for
+//! years.  New For You and Rediscover are drawn anew every week (`week_of()`,
+//! `DISCOVER_DRAW`, `REDISCOVER_DRAW`), so they do not show the same songs until those are
+//! played, and the Daily Mix is made from what was known when its day began
+//! (`When::midnight`), so it no longer changes while the user listens to it.
 //!
 //! The same answers in both languages: sums run over the plays as given (oldest first)
 //! and over the songs sorted by path, every tie is broken by the path, and nothing is
@@ -30,6 +40,7 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 use sha1::{Digest, Sha1};
 
 use crate::json::{Obj, Value};
+use crate::moods::Mood;
 use crate::musiclib::{artist_pieces, Track};
 use crate::pyunicode::{casefold, strip};
 use crate::stats::{counted, local_parts, Play};
@@ -73,6 +84,18 @@ pub const DAILY_POOL: usize = 3;
 pub const MONTHLY_SIZE: usize = 50;
 pub const MONTHLY_REDISCOVER: usize = 10;
 pub const MONTHLY_DISCOVER: usize = 10;
+/// 2.39: how much a song's mood, tempo and decade count beside its artist, album and genre
+/// (`affinities()`): each is the difference between what the user thinks of songs like that and
+/// of all the songs they know, so a trait they have no opinion on changes nothing.
+pub const MOOD_WEIGHT: f64 = 0.5;
+pub const TEMPO_WEIGHT: f64 = 0.25;
+pub const ERA_WEIGHT: f64 = 0.25;
+/// 2.39: how much the week's draw (`weekly()`, times points of score) counts in New For You,
+/// where more of it would let worse songs in for better ones (about half of the mix stays from
+/// one week to the next in a library with many songs to choose from) ...
+pub const DISCOVER_DRAW: f64 = 0.1;
+/// ... and in Rediscover, whose songs are all loved ones
+pub const REDISCOVER_DRAW: f64 = 0.5;
 const DAY: f64 = 86400.0;
 
 /// id, name, description (English; the apps show them through `i18n::tr()`)
@@ -84,8 +107,41 @@ pub const MIXES: [(&str, &str, &str); 5] = [
     ("daily", "Daily Mix", "A different mix every day: favourites, old loves and new songs."),
 ];
 pub const HOW_NOTE: &str = "Made on this computer from your likes, how much of each song you listen to, the time you spend with it \
-     and where its genre lies on the Every Noise at Once genre map.";
+     and what your favourites have in common: artist, album, mood, tempo, decade and where their genres lie on the Every Noise at Once \
+     genre map.";
 pub const EMPTY_NOTE: &str = "Play and like some songs, and your mixes will appear here.";
+
+/// What the app knows about the listener and the library: what every mix is made from.
+#[derive(Clone, Copy)]
+pub struct Known<'a> {
+    pub tracks: &'a [Track],
+    /// oldest first, as `Library::plays()` gives them
+    pub plays: &'a [Play],
+    pub liked: &'a [String],
+    pub disliked: &'a [String],
+    /// the songs' moods as the player shows them (a song not analysed yet has none)
+    pub moods: &'a HashMap<String, Mood>,
+}
+
+/// The moment the mixes are made for.
+#[derive(Clone, Debug, PartialEq)]
+pub struct When {
+    pub now: f64,
+    /// when the local day of `now` began: the Daily Mix is made from what was known then
+    pub midnight: f64,
+    /// `day_of(now)`, the Daily Mix's
+    pub day: String,
+    /// `week_of(now)`, the draw of New For You and Rediscover
+    pub week: String,
+}
+
+impl When {
+    pub fn at(now: f64) -> When {
+        let t = local_parts(now);
+        let minutes = (now / 60.0).floor() - (t.hour * 60 + t.minute) as f64;
+        When { now, midnight: minutes * 60.0, day: day_of(now), week: week_of(now) }
+    }
+}
 
 /// What the history says about one song.
 #[derive(Clone, Debug, PartialEq)]
@@ -333,6 +389,25 @@ pub fn day_of(now: f64) -> String {
     format!("{:04}-{:02}-{:02}", t.year, t.month, t.day)
 }
 
+/// 2.39: the local week of `now` for the draw of New For You and Rediscover: the date of its
+/// Monday, "2026-12-21".
+pub fn week_of(now: f64) -> String {
+    let t = local_parts(now);
+    // from noon, so an hour of summer time never reaches another day
+    let noon = now - (t.hour as f64 - 12.0) * 3600.0;
+    day_of(noon - t.wday as f64 * DAY)
+}
+
+/// 2.39: `path`'s luck in the week's draw: a Gumbel number made from SHA-1(week + path).
+/// Sorting by score plus a share of it is a draw in which a better song has the better chance,
+/// not a certainty.
+pub fn weekly(week: &str, path: &str) -> f64 {
+    let hex = day_hash(week, path);
+    let n = u64::from_str_radix(&hex[..12], 16).unwrap_or(0) as f64;
+    let u = (n + 0.5) / (1u64 << 48) as f64;
+    -(-u.ln()).ln()
+}
+
 pub fn day_hash(day: &str, path: &str) -> String {
     let mut h = Sha1::new();
     h.update(day.as_bytes());
@@ -422,31 +497,113 @@ pub fn genre_terms<'a>(library: &[&'a Track], known: &dyn Fn(&Track) -> Option<f
         .collect()
 }
 
-/// 2.9 (item 11): what the genre map says of every song of `tracks` for the user's history
-/// and likes (`genre_terms()`; 0 for a song whose genre is off the map), by path: the Moods
-/// pages put the songs whose genres lie near the ones the user plays and likes first.
-pub fn map_scores(tracks: &[Track], plays: &[Play], liked: &[String], disliked: &[String], now: f64) -> HashMap<String, f64> {
-    let stats = song_stats(plays, liked, disliked, now);
-    let library: Vec<&Track> = tracks.iter().map(|t| (t.path.as_str(), t)).collect::<BTreeMap<_, _>>().into_values().collect();
-    let known = |t: &Track| stats.get(&t.path).filter(|s| s.plays > 0 || s.liked || s.disliked).map(|s| s.score);
-    let terms = genre_terms(&library, &known);
-    library.iter().map(|t| (t.path.clone(), terms.get(t.genre.as_str()).copied().flatten().unwrap_or(0.0))).collect()
+/// The mean score of the known songs that share something, with one more song of score 0 in it
+/// (2.39): a single song says less than ten.
+#[derive(Clone, Copy, Debug, Default)]
+struct Mean {
+    sum: f64,
+    n: f64,
 }
 
-/// 2.9 (item 11): `paths` with the songs whose genres lie near the ones the user plays and
-/// likes first (`map_scores()`, compared through `key()`, higher first); songs of equal score
-/// keep their order.
-pub fn map_order(paths: &[String], scores: &HashMap<String, f64>) -> Vec<String> {
+impl Mean {
+    fn add(&mut self, score: f64, share: f64) {
+        self.sum += score * share;
+        self.n += share;
+    }
+
+    fn get(&self) -> f64 {
+        self.sum / (self.n + 1.0)
+    }
+}
+
+/// The decade of a song ("1990"), "" without a year.
+fn era_key(t: &Track) -> String {
+    match crate::playqueue::era_of(&t.year) {
+        0 => String::new(),
+        y => y.to_string(),
+    }
+}
+
+/// 2.39: how much the user likes what each song of `library` (sorted by path) is made of, from
+/// the scores of the songs they know (played, liked or disliked): (2 × its artist + its album +
+/// its genre) / 4, each the smoothed mean of the known songs that share it (the genre by the
+/// map, `genre_terms()`), plus what they think of songs in its mood, at its tempo and from its
+/// decade, compared with all the songs they know (`MOOD_WEIGHT` ...).  A missing tag, or a song
+/// whose mood is not analysed yet, counts 0.
+pub fn affinities<'a>(library: &[&'a Track], stats: &HashMap<String, SongStats>, moods: &HashMap<String, Mood>) -> HashMap<&'a str, f64> {
+    let known = |t: &Track| stats.get(&t.path).filter(|s| s.plays > 0 || s.liked || s.disliked).map(|s| s.score);
+    let labels = |t: &Track| -> (Vec<String>, String) {
+        moods.get(&t.path).map(|m| (m.moods().map(str::to_string).collect(), m.tempo.clone())).unwrap_or_default()
+    };
+    let keys_of: [fn(&Track) -> String; 4] = [artist_key, album_key, genre_key, era_key];
+    let mut means: [HashMap<String, Mean>; 4] = Default::default();
+    let mut mood: HashMap<String, Mean> = HashMap::new();
+    let mut tempo: HashMap<String, Mean> = HashMap::new();
+    let mut all = Mean::default();
+    for t in library {
+        let Some(score) = known(t) else { continue };
+        all.add(score, 1.0);
+        for (table, key_of) in means.iter_mut().zip(keys_of) {
+            let k = key_of(t);
+            if !k.is_empty() {
+                table.entry(k).or_default().add(score, 1.0);
+            }
+        }
+        let (in_moods, at) = labels(t);
+        let share = 1.0 / in_moods.len().max(1) as f64;
+        for m in in_moods {
+            mood.entry(m).or_default().add(score, share);
+        }
+        if !at.is_empty() {
+            tempo.entry(at).or_default().add(score, 1.0);
+        }
+    }
+    // against the mean of everything known: songs with the trait pull it from there, not from 0
+    let usual = if all.n > 0.0 { all.sum / all.n } else { 0.0 };
+    let against = |m: Option<&Mean>| m.map_or(0.0, |m| (m.sum - usual * m.n) / (m.n + 1.0));
+    let terms = genre_terms(library, &known);
+    library
+        .iter()
+        .map(|t| {
+            let mean = |i: usize| means[i].get(&keys_of[i](t)).map_or(0.0, Mean::get);
+            // 2.9 (item 11): the genre term from the map, the exact genre's mean for a genre off it
+            let genre = terms.get(t.genre.as_str()).copied().flatten().unwrap_or_else(|| mean(2));
+            let (in_moods, at) = labels(t);
+            let of_moods = in_moods.iter().map(|m| against(mood.get(m))).sum::<f64>() / in_moods.len().max(1) as f64;
+            let sound = MOOD_WEIGHT * of_moods + TEMPO_WEIGHT * against(tempo.get(&at)) + ERA_WEIGHT * against(means[3].get(&era_key(t)));
+            (t.path.as_str(), (2.0 * mean(0) + mean(1) + genre) / 4.0 + sound)
+        })
+        .collect()
+}
+
+/// Each path of `tracks` once (the last track of a path), by path.
+fn by_path(tracks: &[Track]) -> Vec<&Track> {
+    tracks.iter().map(|t| (t.path.as_str(), t)).collect::<BTreeMap<_, _>>().into_values().collect()
+}
+
+/// 2.39: every song of the library ranked for this listener: its own score plus its affinity
+/// (`affinities()`).  0 for a song nothing is known about; a disliked or skipped song sinks.
+pub fn taste_scores(k: &Known, now: f64) -> HashMap<String, f64> {
+    let stats = song_stats(k.plays, k.liked, k.disliked, now);
+    let library = by_path(k.tracks);
+    let near = affinities(&library, &stats, k.moods);
+    near.into_iter().map(|(p, a)| (p.to_string(), a + stats.get(p).map_or(0.0, |s| s.score))).collect()
+}
+
+/// `paths` with the best `scores` first (`taste_scores()`, compared through `key()`); songs of
+/// equal score keep their order.  The Moods pages' order.
+pub fn taste_order(paths: &[String], scores: &HashMap<String, f64>) -> Vec<String> {
     let mut out = paths.to_vec();
     out.sort_by_key(|p| -key(scores.get(p).copied().unwrap_or(0.0)));
     out
 }
 
-pub fn candidates(tracks: &[Track], plays: &[Play], liked: &[String], disliked: &[String], now: f64) -> Candidates {
-    let stats = song_stats(plays, liked, disliked, now);
-    let dis: HashSet<&str> = disliked.iter().map(String::as_str).collect();
-    // each path once (the last track of a path), by path
-    let library: Vec<&Track> = tracks.iter().map(|t| (t.path.as_str(), t)).collect::<BTreeMap<_, _>>().into_values().collect();
+/// The songs each mix chooses from at `now`, best first; `week` (`week_of()`) draws New For You
+/// and Rediscover.
+pub fn candidates(k: &Known, now: f64, week: &str) -> Candidates {
+    let stats = song_stats(k.plays, k.liked, k.disliked, now);
+    let dis: HashSet<&str> = k.disliked.iter().map(String::as_str).collect();
+    let library = by_path(k.tracks);
     let songs: Vec<&Track> = library.iter().copied().filter(|t| !dis.contains(t.path.as_str())).collect();
     let blank = SongStats::new("");
     let st = |t: &Track| stats.get(&t.path).unwrap_or(&blank);
@@ -470,40 +627,19 @@ pub fn candidates(tracks: &[Track], plays: &[Play], liked: &[String], disliked: 
                     && key(s.plain_score) > 0
                     && (s.liked || (s.plays >= REDISCOVER_PLAYS && s.plain_retention >= REDISCOVER_RETENTION))
             })
-            .map(|t| (-key(st(t).plain_score), 0, t.path.as_str()))
+            .map(|t| (-key(st(t).plain_score + REDISCOVER_DRAW * weekly(week, &t.path)), 0, t.path.as_str()))
             .collect(),
     );
-    // New For You: the mean score of the songs the user knows, per artist, album and genre
-    let keys_of: [fn(&Track) -> String; 3] = [artist_key, album_key, genre_key];
-    let mut means: [HashMap<String, (f64, f64)>; 3] = Default::default();
-    for t in &library {
-        let Some(s) = stats.get(&t.path) else { continue };
-        if !(s.plays > 0 || s.liked || s.disliked) {
-            continue;
-        }
-        for (table, key_of) in means.iter_mut().zip(keys_of) {
-            let k = key_of(t);
-            if !k.is_empty() {
-                let a = table.entry(k).or_insert((0.0, 0.0));
-                a.0 += s.score;
-                a.1 += 1.0;
-            }
-        }
-    }
-    let mean = |i: usize, t: &Track| means[i].get(&keys_of[i](t)).map_or(0.0, |a| a.0 / a.1);
-    // 2.9 (item 11): the genre term from the map, the exact genre's mean for a genre off it
-    let known = |t: &Track| stats.get(&t.path).filter(|s| s.plays > 0 || s.liked || s.disliked).map(|s| s.score);
-    let terms = genre_terms(&library, &known);
-    let genre_term = |t: &Track| terms.get(t.genre.as_str()).copied().flatten().unwrap_or_else(|| mean(2, t));
+    let near = affinities(&library, &stats, k.moods);
     let mut ranks = vec![];
     for t in &songs {
         let s = st(t);
         if s.plays > 0 || s.liked || s.skips > DISCOVER_SKIPS {
             continue;
         }
-        let rank = key((2.0 * mean(0, t) + mean(1, t) + genre_term(t)) / 4.0 + s.score);
-        if rank > 0 {
-            ranks.push((-rank, 0, t.path.as_str()));
+        let rank = near[t.path.as_str()] + s.score;
+        if key(rank) > 0 {
+            ranks.push((-key(rank + DISCOVER_DRAW * weekly(week, &t.path)), 0, t.path.as_str()));
         }
     }
     Candidates { favourites, on_repeat, rediscover, discover: by_key(ranks) }
@@ -578,9 +714,9 @@ pub fn month_of(now: f64) -> String {
 /// of `month`'s ("YYYY-MM", `month_of(now)`) For You playlist, up to `MONTHLY_SIZE`: drawn
 /// as the Daily Mix is (favourites, songs to rediscover and new songs close to what the
 /// user likes), in the month's order; empty when it would have fewer than `MIN_SONGS`.
-pub fn monthly_mix(tracks: &[Track], plays: &[Play], liked: &[String], disliked: &[String], now: f64, month: &str) -> Vec<String> {
-    let pools = candidates(tracks, plays, liked, disliked, now);
-    let artists: HashMap<&str, String> = tracks.iter().map(|t| (t.path.as_str(), artist_key(t))).collect();
+pub fn monthly_mix(k: &Known, when: &When, month: &str) -> Vec<String> {
+    let pools = candidates(k, when.now, &when.week);
+    let artists: HashMap<&str, String> = k.tracks.iter().map(|t| (t.path.as_str(), artist_key(t))).collect();
     let artist_of = |path: &str| artists.get(path).cloned().unwrap_or_default();
     let mix = drawn_mix(month, &pools, &artist_of, (MONTHLY_SIZE, MONTHLY_REDISCOVER, MONTHLY_DISCOVER, MAX_PER_ARTIST));
     if mix.len() < MIN_SONGS {
@@ -589,19 +725,27 @@ pub fn monthly_mix(tracks: &[Track], plays: &[Play], liked: &[String], disliked:
     mix
 }
 
-/// The mixes, in `MIXES`' order, those with fewer than `MIN_SONGS` songs left out.
-/// `day` ("YYYY-MM-DD", `day_of(now)`) is the Daily Mix's day.
-pub fn mixes(tracks: &[Track], plays: &[Play], liked: &[String], disliked: &[String], now: f64, day: &str) -> Vec<Mix> {
-    let pools = candidates(tracks, plays, liked, disliked, now);
-    let artists: HashMap<&str, String> = tracks.iter().map(|t| (t.path.as_str(), artist_key(t))).collect();
+/// The mixes at `when`, in `MIXES`' order, those with fewer than `MIN_SONGS` songs left out.
+/// The Daily Mix is drawn from what was known at midnight (2.39), so listening to it does not
+/// change it; a song disliked today leaves it all the same.
+pub fn mixes(k: &Known, when: &When) -> Vec<Mix> {
+    let pools = candidates(k, when.now, &when.week);
+    let earlier = &k.plays[..k.plays.partition_point(|p| p.started < when.midnight)];
+    let morning = candidates(&Known { plays: earlier, ..*k }, when.midnight, &when.week);
+    let artists: HashMap<&str, String> = k.tracks.iter().map(|t| (t.path.as_str(), artist_key(t))).collect();
     let artist_of = |path: &str| artists.get(path).cloned().unwrap_or_default();
+    // (all of it is from today for someone who only just started: then from what is known now)
+    let mut daily = daily_mix(&when.day, &morning, &artist_of);
+    if daily.len() < MIN_SONGS {
+        daily = daily_mix(&when.day, &pools, &artist_of);
+    }
     let limited = |pool: &[String], size: usize| spread_artists(&limit_artists(pool, &artist_of, size, MAX_PER_ARTIST), &artist_of);
     let mut paths = [
         limited(&pools.favourites, FAVOURITES_SIZE),
         limited(&pools.on_repeat, ON_REPEAT_SIZE),
         limited(&pools.rediscover, REDISCOVER_SIZE),
         limited(&pools.discover, DISCOVER_SIZE),
-        daily_mix(day, &pools, &artist_of),
+        daily,
     ];
     MIXES
         .iter()

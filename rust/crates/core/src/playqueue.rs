@@ -7,8 +7,14 @@
 //! three parts (the songs stepped back over, the queued songs, the rest of the
 //! order); removed songs stay out when the order is built again, until the next
 //! `start()`.
+//!
+//! 2.39: the player gives the queue what it knows about the listener (`taste`), and shuffle
+//! then draws its order with it (`taste::Weigher::arrange()`) and weighs the songs to come
+//! again after each song (`adapt()`); without it (Python's vectors) the order stays the plain
+//! one of `shuffled()`.
 
 use std::collections::{HashMap, HashSet};
+use std::sync::Arc;
 
 use crate::pyunicode::{casefold, strip};
 
@@ -190,6 +196,16 @@ pub struct PlayQueue {
     /// (when it has two or more): shuffle then keeps to songs of that mood only, whether or
     /// not the Mood option is ticked; the queue's own, so a new list played starts without it
     pub mood_only: Option<String>,
+    /// 2.39: what the player knows about the listener, for the order shuffle draws; None: every
+    /// song the same
+    pub taste: Option<Arc<crate::taste::Weigher>>,
+    /// 2.39: the known genres (`musiclib::known_genres()`), so Same genre finds the songs that
+    /// share one of the song's genres; None: the whole genre fields must be equal
+    pub known_genres: Option<Arc<HashSet<String>>>,
+    /// the luck of the order shuffled last (`taste::Weigher::arrange()`)
+    draw: u64,
+    /// the user moved a song in Up Next: the order is theirs now, and `adapt()` leaves it alone
+    arranged: bool,
 }
 
 impl PlayQueue {
@@ -214,7 +230,68 @@ impl PlayQueue {
             moods: HashMap::new(),
             recent: vec![],
             mood_only: None,
+            taste: None,
+            known_genres: None,
+            draw: 0,
+            arranged: false,
         }
+    }
+
+    /// 2.39: the song a shuffle of `list` starts with: a disliked song, or one played within the
+    /// last `gap` songs, only when there is no other.
+    pub fn pick_first(&mut self, list: &[String]) -> Option<String> {
+        let recent = self.recently();
+        let fits: [&dyn Fn(&&String) -> bool; 3] =
+            [&|p| !self.disliked.contains(*p) && !recent.contains(*p), &|p| !self.disliked.contains(*p), &|_| true];
+        let pool: Vec<&String> = fits.iter().map(|f| list.iter().filter(f).collect::<Vec<_>>()).find(|v| !v.is_empty())?;
+        let seed = self.rng.clone().next();
+        self.rng.next();
+        match &self.taste {
+            Some(t) => t.first(pool, seed),
+            None => Some(pool[(seed % pool.len() as u64) as usize].clone()),
+        }
+    }
+
+    /// The songs played within the last `gap` ones (No repeats within N songs).
+    fn recently(&self) -> HashSet<String> {
+        self.recent.iter().rev().take(self.gap).cloned().collect()
+    }
+
+    /// 2.39: the listener reacted to a song (heard it, skipped it, liked or disliked one):
+    /// the songs still to come are weighed again with `taste`.  Only the shuffled order
+    /// changes: songs queued by the user stay where they are, and so does everything once the
+    /// user has moved a song in Up Next.  False when nothing is to be done.
+    pub fn adapt(&mut self, taste: Arc<crate::taste::Weigher>) -> bool {
+        self.taste = Some(taste);
+        if self.arranged || self.repeat == "album" || matches!(self.shuffle.as_str(), "off" | "album") {
+            return false;
+        }
+        let from = self.top.max(self.pos) + 1;
+        if from >= self.order.len() {
+            return false;
+        }
+        let rest: Vec<String> = self.order.split_off(from).into_iter().filter(|p| !self.disliked.contains(p)).collect();
+        let rest = self.drawn(rest);
+        self.order.extend(rest);
+        true
+    }
+
+    /// `rest` in the order of this draw, the songs played within the last `gap` songs at the
+    /// end (2.6, 1ar), so they come again only when nothing else is left.
+    fn drawn(&self, rest: Vec<String>) -> Vec<String> {
+        let Some(taste) = &self.taste else { return rest };
+        let recent = self.recently();
+        let (late, early): (Vec<String>, Vec<String>) = rest.into_iter().partition(|p| recent.contains(p));
+        let mut out: Vec<String> = self.recent.iter().rev().take(crate::taste::SPREAD).rev().cloned().collect();
+        if let Some(cur) = self.current().filter(|c| out.last().map(String::as_str) != Some(*c)) {
+            out.push(cur.to_string());
+        }
+        let before = out.len();
+        for part in [early, late] {
+            let part = taste.arrange(part, &out, self.draw);
+            out.extend(part);
+        }
+        out.split_off(before)
     }
 
     /// 2.6 (1ar): shuffle's options changed: the songs to come follow them.
@@ -298,6 +375,8 @@ impl PlayQueue {
 
     pub fn start(&mut self, path: &str) -> String {
         self.removed.clear();
+        self.order = vec![path.to_string()]; // (the current song, for `drawn()`)
+        self.pos = 0;
         let up = self.upcoming(path);
         self.order = std::iter::once(path.to_string()).chain(up).collect();
         self.pos = 0;
@@ -405,6 +484,25 @@ impl PlayQueue {
             "artist" => s.artist_key(),
             _ => s.album_key(),
         };
+        if let ("genre", Some(known)) = (mode, &self.known_genres) {
+            // 2.39: any of the song's genres ("Rock; Pop" and "Rock" share one)
+            let of = |s: &Song| -> Vec<String> {
+                crate::musiclib::split_genres(&s.genre, known).iter().map(|g| crate::musiclib::genre_key(g)).collect()
+            };
+            let want = of(cur);
+            let mut shares: HashMap<&str, bool> = HashMap::new();
+            return self
+                .library
+                .iter()
+                .filter(|s| {
+                    *shares.entry(s.genre.as_str()).or_insert_with(|| {
+                        let g = of(s);
+                        g.iter().any(|x| want.contains(x)) || (g.is_empty() && want.is_empty())
+                    })
+                })
+                .map(|s| s.path.clone())
+                .collect();
+        }
         let want = key(cur);
         if mode == "album" {
             return self.album_paths(&want);
@@ -423,6 +521,11 @@ impl PlayQueue {
             .into_iter()
             .filter(|p| p != path && !self.disliked.contains(p) && !self.removed.contains(p))
             .collect();
+        self.arranged = false;
+        if self.taste.is_some() {
+            self.draw = self.rng.next();
+            return self.drawn(rest);
+        }
         let order = shuffled(&rest, &mut self.rng);
         if self.gap == 0 {
             return order;
@@ -515,6 +618,11 @@ impl PlayQueue {
             self.album_paths(&key).into_iter().filter(|p| p == cur || !self.removed.contains(p)).collect();
         if self.shuffle != "off" {
             tracks = shuffled(&tracks, &mut self.rng);
+            // 2.39: the song that just ended is not the first one again
+            if self.taste.is_some() && tracks.len() > 1 && tracks[0] == cur {
+                let j = 1 + self.rng.below(tracks.len() - 1);
+                tracks.swap(0, j);
+            }
         }
         self.order.truncate(self.pos + 1);
         self.order.extend(tracks);
@@ -649,6 +757,7 @@ impl PlayQueue {
         } else {
             self.insert_order(self.top + 1 + dst - back - n, path, mark);
         }
+        self.arranged = true;
         true
     }
 

@@ -79,6 +79,7 @@ pub mod tagchunks;
 pub mod tagedit;
 pub mod tagformat;
 pub mod taskbar;
+pub mod taste;
 pub mod textmatch;
 pub mod themes;
 pub mod trash;

@@ -144,6 +144,7 @@ impl Player {
             }
             self.likes_gen += 1;
             self.save_state();
+            self.shuffle_adapts(None); // 2.39
             ui.close();
         }
         ui.menu_button(tr!("Add to playlist"), |ui| {

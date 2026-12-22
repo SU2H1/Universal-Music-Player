@@ -1237,6 +1237,7 @@ impl Player {
         }
         self.likes_gen += 1;
         self.save_state();
+        self.shuffle_adapts(None);
     }
 
     /// Dislike (or stop disliking) every song of `paths`.
@@ -1251,6 +1252,7 @@ impl Player {
         if let Some(q) = self.queue.as_mut() {
             q.disliked = self.state.disliked.iter().cloned().collect();
         }
+        self.shuffle_adapts(None);
         self.update_next();
     }
 }

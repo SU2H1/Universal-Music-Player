@@ -1,10 +1,10 @@
 //! 2.9 (issue #13 item 11): playlists with the Every Noise at Once genre map: where tags land
 //! on the map (`genremap`), New For You weighing a song's genre by where it lies near the
-//! genres the user knows, and the order of the Moods pages (`map_scores()`, `map_order()`).
+//! genres the user knows, and the order of the Moods pages (`taste_scores()`, `taste_order()`).
 
 use realhires::genremap;
 use realhires::musiclib::Track;
-use realhires::recommend;
+use realhires::recommend::{self, Candidates, Known};
 use realhires::stats::Play;
 
 const NOW: f64 = 1_764_000_000.0;
@@ -126,11 +126,20 @@ fn library() -> (Vec<Track>, Vec<Play>, Vec<String>, Vec<String>) {
     (tracks, history, liked, vec![])
 }
 
+fn known<'a>(tracks: &'a [Track], plays: &'a [Play], liked: &'a [String], disliked: &'a [String]) -> Known<'a> {
+    static NONE: std::sync::OnceLock<std::collections::HashMap<String, realhires::moods::Mood>> = std::sync::OnceLock::new();
+    Known { tracks, plays, liked, disliked, moods: NONE.get_or_init(Default::default) }
+}
+
+fn candidates(tracks: &[Track], plays: &[Play], liked: &[String], disliked: &[String]) -> Candidates {
+    recommend::candidates(&known(tracks, plays, liked, disliked), NOW, "2025-11-24")
+}
+
 #[test]
 fn new_for_you_follows_the_map() {
     setup();
     let (tracks, history, liked, disliked) = library();
-    let c = recommend::candidates(&tracks, &history, &liked, &disliked, NOW);
+    let c = candidates(&tracks, &history, &liked, &disliked);
     let has = |list: &[String], p: &str| list.iter().any(|x| x == p);
     // songs of the genres next to jazz count as close to what the user likes, although no
     // song of exactly their genre was ever played
@@ -143,9 +152,14 @@ fn new_for_you_follows_the_map() {
     }
     // a genre that is not on the map still counts by its exact name, as before 2.9
     assert!(has(&c.discover, "/m/qwerty2.flac"), "{:?}", c.discover);
-    // the exact genre itself ranks first among the jazz family: it is nearest to every known song
-    let at = |p: &str| c.discover.iter().position(|x| x == p).unwrap();
-    assert!(at("/m/jazz4.flac") < at("/m/piano1.flac"), "{:?}", c.discover);
+    // since 2.39 the order is drawn every week (how the genres rank without the draw:
+    // moods_put_the_nearby_genres_first), but which songs may be in it does not depend on it
+    let sorted = |c: &Candidates| c.discover.iter().cloned().collect::<std::collections::BTreeSet<_>>();
+    for week in ["2025-12-01", "2025-12-08", "2025-12-15"] {
+        let w = recommend::candidates(&known(&tracks, &history, &liked, &disliked), NOW, week);
+        assert_ne!(w.discover, c.discover, "{week}");
+        assert_eq!(sorted(&w), sorted(&c), "{week}");
+    }
 }
 
 #[test]
@@ -154,23 +168,25 @@ fn moods_put_the_nearby_genres_first() {
     let (tracks, history, liked, _) = library();
     // the user also dislikes a metal song
     let disliked = vec!["/m/metal1.flac".to_string()];
-    let scores = recommend::map_scores(&tracks, &history, &liked, &disliked, NOW);
+    let scores = recommend::taste_scores(&known(&tracks, &history, &liked, &disliked), NOW);
     assert_eq!(scores.len(), tracks.len());
     let s = |p: &str| recommend::key(scores[p]);
     // the genre the user loves and its neighbours score above 0, the loved genre itself most
     assert!(s("/m/jazz4.flac") > s("/m/cool1.flac") && s("/m/cool1.flac") > 0, "{scores:?}");
     assert!(s("/m/cool1.flac") > s("/m/piano1.flac") && s("/m/piano1.flac") > 0, "nearer first: {scores:?}");
-    // far away, or off the map: 0; near the disliked metal song: below 0
-    assert_eq!((s("/m/techno1.flac"), s("/m/qwerty2.flac")), (0, 0));
+    // far away: 0; off the map: by its exact name (2.39, as New For You; the user loves
+    // qwerty1); near the disliked metal song: below 0
+    assert_eq!(s("/m/techno1.flac"), 0);
+    assert!(s("/m/qwerty2.flac") > 0, "{scores:?}");
     assert!(s("/m/metal2.flac") < 0, "{scores:?}");
     // a mood's songs (here in title order) with the nearby genres first, the rest as they were
     let mood: Vec<String> =
         ["/m/metal2.flac", "/m/piano2.flac", "/m/qwerty2.flac", "/m/techno1.flac", "/m/cool2.flac", "/m/jazz4.flac"].map(String::from).to_vec();
-    let got = recommend::map_order(&mood, &scores);
-    assert_eq!(got, ["/m/jazz4.flac", "/m/cool2.flac", "/m/piano2.flac", "/m/qwerty2.flac", "/m/techno1.flac", "/m/metal2.flac"]);
+    let got = recommend::taste_order(&mood, &scores);
+    assert_eq!(got, ["/m/jazz4.flac", "/m/cool2.flac", "/m/qwerty2.flac", "/m/piano2.flac", "/m/techno1.flac", "/m/metal2.flac"]);
     // nothing known yet: the order stays
-    let none = recommend::map_scores(&tracks, &[], &[], &[], NOW);
-    assert_eq!(recommend::map_order(&mood, &none), mood);
+    let none = recommend::taste_scores(&known(&tracks, &[], &[], &[]), NOW);
+    assert_eq!(recommend::taste_order(&mood, &none), mood);
 }
 
 #[test]
@@ -184,6 +200,6 @@ fn a_genre_off_the_map_counts_by_its_exact_name() {
         song("/m/b2.flac", "D", "Bebop"),
     ];
     let history = plays("/m/q1.flac", 5);
-    let c = recommend::candidates(&tracks, &history, &["/m/q1.flac".to_string()], &[], NOW);
+    let c = candidates(&tracks, &history, &["/m/q1.flac".to_string()], &[]);
     assert_eq!(c.discover, vec!["/m/q2.flac".to_string()]);
 }
