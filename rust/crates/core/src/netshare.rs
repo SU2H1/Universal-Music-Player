@@ -561,8 +561,9 @@ pub fn local_addresses() -> Vec<Ipv4Addr> {
             // (the list ends with a null pointer, and an address can be missing)
             while let Some(a) = at.as_ref() {
                 if a.ifa_addr.as_ref().is_some_and(|x| i32::from(x.sa_family) == libc::AF_INET) {
-                    let ip = (*(a.ifa_addr as *const libc::sockaddr_in)).sin_addr.s_addr;
-                    out.push(Ipv4Addr::from(ip.to_ne_bytes()));
+                    if let Some(v4) = a.ifa_addr.cast::<libc::sockaddr_in>().as_ref() {
+                        out.push(Ipv4Addr::from(v4.sin_addr.s_addr.to_ne_bytes()));
+                    }
                 }
                 at = a.ifa_next;
             }
