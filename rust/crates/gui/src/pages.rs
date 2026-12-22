@@ -751,6 +751,9 @@ impl Player {
         } else {
             cover(ui.painter(), crect, tex.as_ref(), &title, 8);
         }
+        if self.album_hidden_here(&key) {
+            crate::hidealbums::paint_hidden(ui, crect, pal); // 2.42
+        }
         if let Some(c) = self.label_of("album", &key) {
             crate::labels::paint_cover_dot(ui.painter(), crect, c, pal); // 2.3: its colour label
         }
@@ -867,6 +870,7 @@ impl Player {
             self.queue_songs(&paths, false);
             ui.close();
         }
+        self.hide_album_entry(ui, album); // 2.42
         if self.menu_elsewhere(ui) {
             return; // 2.16
         }
@@ -2218,10 +2222,16 @@ impl Player {
             let colour = self.artist_header(ui, pal, kind, &gname, &albums, &title_text, &sub, qname, &play);
             crate::webinfo::paint_backdrop(ui, pal, backdrop, colour, ui.cursor().top() + 40.0);
             ui.add_space(18.0);
-            if list.is_empty() || shown_albums.is_empty() {
+            // 2.42: the albums hidden from this page, after the others while they are shown
+            let hidden = self.hidden_albums_shown(kind, gi);
+            let mut grid = shown_albums;
+            grid.extend(self.filter_albums(&format!("{id}:hidden"), &hidden));
+            if grid.is_empty() && !filtering {
+                ui.label(RichText::new(tr!("Every album is hidden from this page.")).color(pal.secondary));
+            } else if grid.is_empty() {
                 self.nothing_matches(ui, pal);
             } else {
-                self.album_grid(ui, pal, &shown_albums);
+                self.album_grid(ui, pal, &grid);
             }
             return;
         }

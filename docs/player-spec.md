@@ -3675,3 +3675,18 @@ offered as a test and not chosen, so none of it is used.
   For You, Rediscover or the Daily Mix. The first day costs nothing; each one after it costs half of the mix's weekly draw,
   for six days at most. It changes only the order, so a mix never gets shorter. Today's days count from tomorrow.
 - Shuffle does not use what was seen: there a skip already says it.
+
+## 2.42 (built on 2026-12-22)
+
+The user asked (2026-12-22): "also allow user to hide/remove albums from artist discography since same artist may have the
+same name but credited a song they haven't worked on."
+
+### Settled while building
+
+- Hiding is per artist and by hand. Artists of the same name are not split into two, and nothing is guessed.
+- A hidden album stays in the library and everywhere else; no tag is changed. Its songs stop being the artist's on the
+  artist's page and card, so counts, Play, Shuffle and the picture are right too. History, stats and mixes are unchanged.
+- An artist is one name: hidden on the Artists page is hidden on the Album Artists page as well, and for every profile.
+- Renaming or merging an artist leaves the hidden albums' files alone, since they are by someone else. What remains under
+  the old name then shows on that name's page again.
+- An artist whose albums are all hidden keeps an empty card, because that page is where they are brought back.

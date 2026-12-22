@@ -438,6 +438,9 @@ pub struct LibView {
     pub album_paths: Vec<Vec<String>>,
     /// per grouping ("artists"...), each group's albums (indices, in album order), made once
     pub group_albums: HashMap<&'static str, Vec<Vec<usize>>>,
+    /// 2.42: the albums hidden from the artists' and album artists' pages, as `group_albums`
+    /// lists the others (no entry while none is hidden); their songs are not in the groups
+    pub hidden_albums: HashMap<&'static str, Vec<Vec<usize>>>,
     /// the artists that stand on their own (`musiclib::known_artists`), for split artist fields
     pub known: std::collections::HashSet<String>,
     /// the known genres (`musiclib::known_genres`), for split genre fields (2.6, 1d)
@@ -494,6 +497,7 @@ impl LibView {
             recent,
             album_paths,
             group_albums: HashMap::new(),
+            hidden_albums: HashMap::new(),
             gen: LIB_GEN.fetch_add(1, Ordering::Relaxed),
             remote: HashMap::new(),
         };
@@ -1041,6 +1045,8 @@ pub struct Player {
     pub pins_gen: u64,
     /// 2.10: each page's items in their order with the pinned first, by page id:
     /// ((library, pins, number of items), the order)
+    /// 2.42: the artist whose hidden albums their page shows now ("" none; `hidealbums.rs`)
+    pub hidden_shown: String,
     pub pin_memo: HashMap<String, ((u64, u64, usize), Arc<Vec<usize>>)>,
     /// 2.35: the Albums and Artists pages' cards in the order chosen (`cardorder235.rs`), by page
     pub card_memo: HashMap<String, (crate::cardorder235::CardKey, Arc<Vec<usize>>)>,
@@ -1339,7 +1345,7 @@ impl Player {
         let mut p = Player {
             covers: Covers::new(ctx),
             ctx: ctx.clone(),
-            lib: LibView::new(tracks),
+            lib: LibView::new(tracks).hiding(&state.hidden_albums),
             lib_rx: None,
             lib_progress: None,
             lib_stop: Arc::new(AtomicBool::new(false)),
@@ -1423,6 +1429,7 @@ impl Player {
             autolists: Default::default(),
             likes_gen: 0,
             pins_gen: 0,
+            hidden_shown: String::new(),
             pin_memo: HashMap::new(),
             card_memo: HashMap::new(),
             card_plays: None,
@@ -1639,7 +1646,7 @@ impl Player {
     /// never split changed): artists, albums and every page's lists follow.
     pub fn regroup_library(&mut self) {
         let tracks = self.lib.tracks.clone();
-        self.lib = LibView::new(tracks).keeping(&mut self.lib);
+        self.lib = LibView::new(tracks).keeping(&mut self.lib).hiding(&self.state.hidden_albums);
         self.covers.library_changed(&self.lib.albums);
         if let Some(q) = self.queue.as_mut() {
             q.set_library(self.lib.songs.clone());
@@ -1681,7 +1688,9 @@ impl Player {
             }
             // 2.6.1: the quality check's results (and the lyrics window) take the names edited here
             self.scanner.library_tags(&tracks);
-            self.lib = LibView::new(tracks).keeping(&mut self.lib);
+            let read = LibView::new(tracks);
+            self.hidden_albums_follow(&read); // 2.42
+            self.lib = read.keeping(&mut self.lib).hiding(&self.state.hidden_albums);
             self.follow_album_page();
             // covers stay unless an album's songs changed; then the grid covers not on disk yet
             self.covers.library_changed(&self.lib.albums);
