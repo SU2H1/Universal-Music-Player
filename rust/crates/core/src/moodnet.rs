@@ -29,6 +29,11 @@ const DATA: &[u8] = include_bytes!("../../../../assets/moodnet/yamnet.bin");
 /// The linear model of `feeling()`: for pleasant, then lively, an offset and a weight per
 /// number (little-endian f32), made by `rust/tools/train_moods.py`.
 const HEAD: &[u8] = include_bytes!("../../../../assets/moodnet/feeling.bin");
+/// The linear model of `sound()`: for each of its numbers an offset and a weight per number
+/// heard, made by the same script.
+const DIRECTIONS: &[u8] = include_bytes!("../../../../assets/moodnet/sound.bin");
+/// Numbers of `sound()`.
+pub const SOUND: usize = 32;
 /// Numbers of `measured()`.
 pub const MEASURED: usize = 4;
 const MAGIC: &[u8] = b"UMPMOOD1";
@@ -250,10 +255,26 @@ pub fn feeling(x: &[f64]) -> Option<(f64, f64)> {
     if x.len() != SIZE + MEASURED {
         return None;
     }
-    let head: Vec<f64> = HEAD.chunks_exact(4).map(|c| f32::from_le_bytes([c[0], c[1], c[2], c[3]]) as f64).collect();
-    let of = |w: &[f64]| w[0] + w[1..].iter().zip(x).map(|(w, x)| w * x).sum::<f64>();
-    let (pleasant, lively) = head.split_at(1 + SIZE + MEASURED);
-    Some((of(pleasant), of(lively)))
+    let of = linear(HEAD, 1 + SIZE + MEASURED, x);
+    Some((of[0], of[1]))
+}
+
+/// How a song sounds in a few numbers, from its `describe()`: two songs sound alike when
+/// theirs point the same way (their products add up to nearly 127²).  Empty for a song the
+/// network did not hear.
+pub fn sound(x: &[f64]) -> Vec<i8> {
+    if x.len() != SIZE + MEASURED {
+        return vec![];
+    }
+    let of = linear(DIRECTIONS, 1 + SIZE, &x[..SIZE]);
+    let length = of.iter().map(|v| v * v).sum::<f64>().sqrt().max(1e-9);
+    of.iter().map(|v| (v / length * 127.0).round() as i8).collect()
+}
+
+/// Each row (an offset, then a weight per number) of `rows` applied to `x`.
+fn linear(rows: &[u8], width: usize, x: &[f64]) -> Vec<f64> {
+    let rows: Vec<f64> = rows.chunks_exact(4).map(|c| f32::from_le_bytes([c[0], c[1], c[2], c[3]]) as f64).collect();
+    rows.chunks_exact(width).map(|w| w[0] + w[1..].iter().zip(x).map(|(w, x)| w * x).sum::<f64>()).collect()
 }
 
 /// A song's loudness, brightness, tempo and key as the linear model takes them.

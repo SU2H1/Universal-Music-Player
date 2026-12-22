@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
-"""Makes assets/moodnet/feeling.bin, the linear model of `moodnet::feeling()`.
+"""Makes assets/moodnet/feeling.bin and sound.bin, the linear models of `moodnet::feeling()`
+and `moodnet::sound()`.
 
     cargo run --release -p realhires-core --example mood_features < songs.tsv > features.tsv
-    python3 rust/tools/train_moods.py song_describer.csv features.tsv assets/moodnet/feeling.bin
+    python3 rust/tools/train_moods.py song_describer.csv features.tsv assets/moodnet/
 
 A developer's tool (needs NumPy), not part of the build.  song_describer.csv is the caption
 file of the Song Describer Dataset (https://zenodo.org/records/10072001, CC BY-SA 4.0): what
@@ -10,8 +11,11 @@ people wrote about songs they listened to.  songs.tsv lists the dataset's songs 
 path, seconds, separated by tabs).  The words of `WORDS` in a song's captions say how pleasant
 and how lively people found it; ridge regression then learns both from what the network hears.
 It prints how often the four moods come out right for artists the model did not learn from.
+sound.bin holds the directions in which what the network hears differs most between the songs
+(principal components), which say in few numbers how alike two songs sound.
 """
 import csv
+import os
 import re
 import sys
 
@@ -22,6 +26,8 @@ MEASURED = 4
 # the four measured numbers stand beside 1,024 heard ones: this much more weight
 MEASURED_WEIGHT = 8**0.5
 STRENGTHS = np.logspace(1, 5, 17)
+# numbers of a song's sound
+SOUND = 32
 
 # (pleasant, lively), our own scores; None: the word says nothing about it
 WORDS = {
@@ -159,12 +165,23 @@ def guess(x, y, groups, strength, folds=5):
     return out
 
 
-def main(captions, features, dst):
+def directions(x):
+    """An offset and a weight per number for each of the SOUND principal components."""
+    mean, scale = x.mean(0), x.std(0)
+    scale[scale < 1e-9] = np.inf
+    v = np.linalg.svd((x - mean) / scale, full_matrices=False)[2][:SOUND]
+    v *= np.sign(v[np.arange(SOUND), np.abs(v).argmax(1)])[:, None]
+    w = v / scale
+    return np.hstack([-(w @ mean)[:, None], w])
+
+
+def main(captions, features, folder):
     said, artist = labels(captions)
-    ids, x = [], []
+    ids, x, heard = [], [], []
     with open(features, encoding="utf-8") as f:
         for line in f:
             p = line.rstrip("\n").split("\t")
+            heard.append([float(v) for v in p[2 : 2 + SIZE]])
             if p[0] in said:
                 ids.append(p[0])
                 x.append([float(v) for v in p[2:]])
@@ -182,7 +199,8 @@ def main(captions, features, dst):
         print(f"{('pleasant', 'lively')[j]}: strength {s:.0f}, correlation {np.corrcoef(seen[:, j], y[:, j])[0, 1]:.2f}, "
               f"right side {((seen[:, j] >= 0) == (y[:, j] >= 0)).mean():.1%}")
     print(f"{len(ids)} songs, {len(set(groups))} artists: the mood is right for {((seen >= 0) == (y >= 0)).all(1).mean():.1%}")
-    np.concatenate(models).astype("<f4").tofile(dst)
+    np.concatenate(models).astype("<f4").tofile(os.path.join(folder, "feeling.bin"))
+    directions(np.array(heard)).astype("<f4").tofile(os.path.join(folder, "sound.bin"))
 
 
 if __name__ == "__main__":

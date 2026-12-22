@@ -3761,6 +3761,10 @@ The user asked (2026-12-22): "Is there anyway to improve the detection accuracy 
   (45 % instead of 43 %), and its licence forbids commercial use, so it was only measured with.
 - **What stays**: the moods the user chose, what the app learns from them and how, Up-tempo to Slow, the BPM and the key.
   Every song is analysed once more in the background, and shows its old mood until its turn.
+- **An edited song stays as it is** (the user's ask of 2026-12-22, "Could you make it so those won't change?"): once a
+  mood of a song is ticked or unticked in Add to Mood, all four stay as they stand at that moment, those left alone too,
+  until Back to the Analysis. Only what the user ticked or unticked teaches the analysis, so a kept mood never spreads to
+  other songs. Songs edited before 2.43 keep what they show at the first start. Songs never edited follow as before.
 - Nothing is downloaded or sent: the network's 3.3 MB are part of the app, and a song takes about a second.
 
 ## 2.41: the Vinyl player add-on (built on 2026-12-22)

@@ -3186,7 +3186,7 @@
   "{text}. It learns from your choice for 1 song.": "{text}。1曲についてのあなたの選択から学習しています。",
   "{text}. It learns from your choices for {n} songs.": "{text}。{n}曲についてのあなたの選択から学習しています。",
   "Forget your choices: the analysis decides the moods again.": "あなたの選択を取り消し、ムードをもう一度解析で決めます。",
-  "Put a song into this mood with Add to Mood in its menu (a song can be in several moods), or take one out with Remove from this mood; songs that sound like the ones you choose follow your choices.": "曲のメニューの「ムードに追加」で曲をこのムードに入れ（1曲を複数のムードに入れられます）、「このムードから取り除く」で外せます。選んだ曲と似た響きの曲も、あなたの選択に従います。",
+  "Put a song into this mood with Add to Mood in its menu (a song can be in several moods), or take one out with Remove from this mood; songs that sound like the ones you choose follow your choices. A song you changed yourself keeps its moods until you choose Back to the Analysis.": "曲のメニューの「ムードに追加」で曲をこのムードに入れ（1曲を複数のムードに入れられます）、「このムードから取り除く」で外せます。選んだ曲と似た響きの曲も、あなたの選択に従います。自分で変更した曲のムードは、「解析の結果に戻す」を選ぶまで変わりません。",
   "Pin to Top": "トップに固定",
   "Unpin": "固定を解除",
   "For You · {month} {year}": "おすすめ · {year}年{month}",

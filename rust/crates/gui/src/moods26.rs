@@ -155,7 +155,8 @@ fn moods_26_add_remove_and_learn() {
     // ---- Add to Mood → Chill for Dusk: Dusk is in Sad (the analysis's) and Chill (2.6.1, 1bd:
     // Add to Mood adds), and Ember, just like it, follows
     menu_item(&ctx, &mut p, "Dusk", Some("Add to Mood"), "Chill");
-    assert_eq!(p.state.song_moods_of(&paths[0]), ["Chill"]);
+    // (2.43: and what it was in, or not, is kept with the choice)
+    assert_eq!(p.state.song_moods_of(&paths[0]), ["keep:Sad", "keep:not:Happy", "keep:not:Intense", "Chill"]);
     assert_eq!((moods_of(&p, 0), p.moods.map[&paths[0]].by), (sad_chill.clone(), moods::BY_YOU));
     assert_eq!((moods_of(&p, 1), p.moods.map[&paths[1]].by), (sad_chill.clone(), moods::BY_LEARNING));
     assert_eq!(moods_of(&p, 2), ["Intense"], "nothing like it");
@@ -174,7 +175,7 @@ fn moods_26_add_remove_and_learn() {
 
     // ---- Remove from this mood for Ember: it leaves Chill and keeps what the analysis says
     menu_item(&ctx, &mut p, "Ember", None, "Remove from this mood");
-    assert_eq!(p.state.song_moods_of(&paths[1]), ["not:Chill"]);
+    assert_eq!(p.state.song_moods_of(&paths[1]), ["keep:Sad", "keep:not:Happy", "keep:not:Intense", "not:Chill"]);
     assert_eq!(moods_of(&p, 1), ["Sad"]);
     assert_eq!(listed(&ctx, &mut p, &titles), ["Dusk"]);
     // the Moods page says what the analysis learns from
@@ -183,24 +184,36 @@ fn moods_26_add_remove_and_learn() {
     assert!(texts.iter().any(|t| t.ends_with("It learns from your choices for 2 songs.")), "{texts:?}");
     // kept in player.json
     let saved = playerstate::load(None);
-    assert_eq!((saved.song_moods_of(&paths[0]), saved.song_moods_of(&paths[1])), (&["Chill".to_string()][..], &["not:Chill".to_string()][..]));
+    assert_eq!(saved.song_moods, p.state.song_moods);
 
     // ---- Happy, not ticked, puts Ember into Happy as well
     p.go(Page::Mood("mood", "Sad".into()));
     assert_eq!(listed(&ctx, &mut p, &titles), ["Dusk", "Ember"]);
     menu_item(&ctx, &mut p, "Ember", Some("Add to Mood"), "Happy");
-    assert_eq!(p.state.song_moods_of(&paths[1]), ["not:Chill", "Happy"]);
+    assert_eq!(p.state.song_moods_of(&paths[1]), ["keep:Sad", "keep:not:Intense", "not:Chill", "Happy"]);
     assert_eq!(moods_of(&p, 1), ["Sad", "Happy"]);
     assert_eq!(listed(&ctx, &mut p, &titles), ["Dusk", "Ember"]);
-    assert_eq!(playerstate::load(None).song_moods_of(&paths[1]), ["not:Chill", "Happy"], "several kept in player.json");
-    // ---- the menu ticks every mood Dusk is in: Sad, ticked, takes it out of Sad, and
-    // Ember, just like it, follows (Happy, its own choice, stays)
+    assert_eq!(playerstate::load(None).song_moods, p.state.song_moods, "several kept in player.json");
+    // (Dusk, just like it, was edited before: it does not follow into Happy)
+    assert_eq!(moods_of(&p, 0), sad_chill);
+    // ---- the menu ticks every mood Dusk is in: Sad, ticked, takes it out of Sad; Ember, just
+    // like it, keeps the Sad the analysis gave it, since the user edited it (2.43)
     menu_item(&ctx, &mut p, "Dusk", Some("Add to Mood"), "Sad");
-    assert_eq!(p.state.song_moods_of(&paths[0]), ["Chill", "not:Sad"]);
-    // (Happy, which Dusk has no choice about, learned from Ember)
-    assert_eq!((moods_of(&p, 0), p.moods.map[&paths[0]].by), (vec!["Happy".to_string(), "Chill".into()], moods::BY_YOU));
-    assert_eq!(moods_of(&p, 1), ["Happy"]);
-    assert!(listed(&ctx, &mut p, &titles).is_empty());
+    assert_eq!((moods_of(&p, 0), p.moods.map[&paths[0]].by), (vec!["Chill".to_string()], moods::BY_YOU));
+    assert_eq!(moods_of(&p, 1), ["Sad", "Happy"]);
+    assert_eq!(listed(&ctx, &mut p, &titles), ["Ember"]);
+    // nor does a new analysis change an edited song
+    let heard = p.moods.analysed.clone();
+    Arc::make_mut(&mut p.moods.analysed).values_mut().for_each(|m| m.mood = "Intense".into());
+    p.moods_changed();
+    assert_eq!((moods_of(&p, 0), moods_of(&p, 1)), (vec!["Chill".to_string()], vec!["Sad".to_string(), "Happy".into()]));
+    p.moods.analysed = heard;
+    // a song edited before 2.43 keeps from now on what it is shown with
+    p.state.song_moods.insert(paths[2].clone(), vec!["Happy".into()]);
+    p.moods_changed();
+    assert_eq!(p.state.song_moods_of(&paths[2]), ["Happy", "keep:Intense", "keep:not:Sad", "keep:not:Chill"]);
+    assert_eq!(playerstate::load(None).song_moods, p.state.song_moods);
+    p.set_song_mood(&paths[2..], "");
 
     // ---- taken out of the mood the analysis gave: in no mood
     p.go(Page::Mood("mood", "Intense".into()));
@@ -214,7 +227,7 @@ fn moods_26_add_remove_and_learn() {
     assert_eq!(listed(&ctx, &mut p, &titles), ["Dusk"]);
     menu_item(&ctx, &mut p, "Dusk", Some("Add to Mood"), "Back to the Analysis");
     assert!(p.state.song_moods_of(&paths[0]).is_empty());
-    // (the analysis's Sad again, and Happy learned from Ember's choice)
+    // (the analysis's Sad again, and Happy learned from Ember's choice: it follows again)
     assert_eq!((moods_of(&p, 0), p.moods.map[&paths[0]].by), (vec!["Sad".to_string(), "Happy".into()], moods::BY_LEARNING));
     assert!(listed(&ctx, &mut p, &titles).is_empty());
 

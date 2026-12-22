@@ -234,7 +234,17 @@ impl Player {
             self.moods.analysed = Arc::new(store.all());
         }
         self.moods.map = self.shown_moods();
+        self.keep_edited_moods();
         publish(self.moods.map.clone());
+    }
+
+    /// 2.43: a song edited before (or on another computer) whose choices do not name every
+    /// mood keeps the others as they are shown now, as `set_song_mood()` does.
+    fn keep_edited_moods(&mut self) {
+        let edited: Vec<String> = self.state.song_moods.keys().filter(|p| self.moods.analysed.contains_key(*p)).cloned().collect();
+        if self.state.keep_song_moods(&edited, &self.moods.map) {
+            self.save_state();
+        }
     }
 
     /// The moods as shown: the analysis with the user's choices (2.6, 1am).
@@ -249,9 +259,11 @@ impl Player {
     /// 2.6 (1am): put these songs into a mood ("Happy"; 2.6.1, 1bd: as well as the moods
     /// they are in), take them out of one ("not:Happy"), or leave them to the analysis again
     /// (""); every page and list follows at once, and the songs like them follow the choice
-    /// (`moods::with_choices()`).
+    /// (`moods::with_choices()`).  2.43: the songs' other moods stay as they are shown now,
+    /// ticked or not, until they are left to the analysis again.
     pub fn set_song_mood(&mut self, paths: &[String], choice: &str) {
-        if self.state.set_song_mood(paths, choice) {
+        let kept = !choice.is_empty() && self.state.keep_song_moods(paths, &self.moods.map);
+        if self.state.set_song_mood(paths, choice) || kept {
             self.save_state();
             self.moods_changed();
         }
@@ -423,6 +435,7 @@ impl Player {
     /// New results: the pages, the song lists, the tabs and Details show them.
     pub(crate) fn moods_changed(&mut self) {
         self.moods.map = self.shown_moods();
+        self.keep_edited_moods();
         // (2.23, item 25: and while shuffle keeps to one mood picked in its menu)
         if self.queue.as_ref().is_some_and(|q| q.mood_only.is_some()) || self.queue.is_some() && self.state.shuffle_keep.iter().any(|k| k == "mood") {
             let moods = self.queue_moods(); // 2.6 (1ar): for the next order shuffle builds
@@ -674,7 +687,7 @@ impl Player {
     /// line saying the labels are estimates, and the songs.
     pub fn mood_page(&mut self, ui: &mut Ui, pal: &Palette, kind: &'static str, label: &str) {
         let how = (kind == "mood").then(|| {
-            tr!("Put a song into this mood with Add to Mood in its menu (a song can be in several moods), or take one out with Remove from this mood; songs that sound like the ones you choose follow your choices.")
+            tr!("Put a song into this mood with Add to Mood in its menu (a song can be in several moods), or take one out with Remove from this mood; songs that sound like the ones you choose follow your choices. A song you changed yourself keeps its moods until you choose Back to the Analysis.")
         });
         // 2.9 (item 11): another card's page starts with the genre map's order again
         let key = format!("{kind}:{label}");

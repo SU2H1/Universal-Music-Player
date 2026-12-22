@@ -100,6 +100,9 @@ pub struct Mood {
     /// how pleasant (above 0) or dark (below) and how lively (above 0) or calm (below) the
     /// song sounds, about -1 to 1; None before `ANALYSER_VERSION` 2
     pub feeling: Option<(f64, f64)>,
+    /// how the song sounds, to compare songs with each other (`moodnet::sound()`); empty
+    /// before `ANALYSER_VERSION` 2
+    pub sound: Vec<i8>,
     pub tempo: String,
     pub energy_label: String,
     pub mood: String,
@@ -124,6 +127,7 @@ impl Default for Mood {
             mode: String::new(),
             key_strength: 0.0,
             feeling: None,
+            sound: vec![],
             tempo: String::new(),
             energy_label: String::new(),
             mood: String::new(),
@@ -573,6 +577,7 @@ pub fn analyse_file(path: &str, duration: f64) -> Result<Mood, MoodError> {
         m.mood = mood_of_feeling(f).to_string();
         m.energy_label = ENERGIES[usize::from(f.1 < 0.0)].to_string();
         m.feeling = Some(f);
+        m.sound = moodnet::sound(&heard);
     }
     Ok(m)
 }
@@ -591,14 +596,23 @@ pub fn key_name(key: &str, mode: &str) -> String {
 const TABLE: &str = "CREATE TABLE IF NOT EXISTS moods (path TEXT PRIMARY KEY, size INTEGER, mtime_ns INTEGER, bpm INTEGER, \
                      energy REAL, brightness REAL, key TEXT, mode TEXT, labels TEXT, version INTEGER)";
 
-/// The labels as the table keeps them (Python `labels_text`), with the feeling: a column of
-/// its own would break the Python version's inserts.
+/// The labels as the table keeps them (Python `labels_text`), with the feeling and
+/// the sound (two hexadecimal digits a number): a column of its own would break the Python version's inserts.
 pub fn labels_text(m: &Mood) -> String {
     let mut v = Obj::new().put("tempo", m.tempo.as_str()).put("energy", m.energy_label.as_str()).put("mood", m.mood.as_str());
     if let Some((pleasant, lively)) = m.feeling {
         v = v.put("pleasant", pleasant).put("lively", lively);
     }
+    if !m.sound.is_empty() {
+        v = v.put("sound", m.sound.iter().map(|b| format!("{:02x}", *b as u8)).collect::<String>());
+    }
     json::dumps(&v.build(), Style { indent: None, compact: false, ensure_ascii: false, sort_keys: true })
+}
+
+/// The numbers of a sound as `labels_text()` wrote them; empty for anything else.
+fn sound_of(text: &str) -> Vec<i8> {
+    let read: Option<Vec<i8>> = (0..moodnet::SOUND).map(|i| text.get(2 * i..2 * i + 2).and_then(|t| u8::from_str_radix(t, 16).ok()).map(|b| b as i8)).collect();
+    read.filter(|_| text.len() == 2 * moodnet::SOUND).unwrap_or_default()
 }
 
 fn pick(labels: &Option<Value>, name: &str, allowed: &[&str]) -> String {
@@ -624,6 +638,7 @@ fn mood_of_row(bpm: Option<i64>, energy: Option<f64>, brightness: Option<f64>, k
         mode: if MODES.contains(&mode.as_str()) { mode } else { String::new() },
         key_strength: 0.0,
         feeling: felt("pleasant").zip(felt("lively")),
+        sound: lab.as_ref().and_then(|v| v.get("sound")).and_then(Value::as_str).map(sound_of).unwrap_or_default(),
         tempo: pick(&lab, "tempo", &TEMPOS),
         energy_label: pick(&lab, "energy", &ENERGIES),
         mood: pick(&lab, "mood", &MOODS),
@@ -850,6 +865,17 @@ pub const BY_LEARNING: &str = "learned";
 /// The prefix of a song taken out of a mood in the user's choices ("not:Sad").
 pub const NOT: &str = "not:";
 
+/// The prefix of what a song the user edited keeps ("keep:Sad", "keep:not:Happy"): how the
+/// moods the user did not touch stood at that moment (2.43).  They stay so, but only what
+/// the user chose teaches the analysis about other songs.
+pub const KEEP: &str = "keep:";
+
+/// (mood, whether the song is in it, whether it is only kept) of a cleaned choice.
+fn said(choice: &str) -> (&str, bool, bool) {
+    let (c, kept) = choice.strip_prefix(KEEP).map_or((choice, false), |c| (c, true));
+    c.strip_prefix(NOT).map_or((c, true, kept), |m| (m, false, kept))
+}
+
 /// The learning: how many of the user's choices nearest to a song count, how far away
 /// one may be (in `features()` units: 1 is a clear difference in tempo, loudness or
 /// brightness), and how much the analysis's own mood weighs against them (one choice
@@ -859,10 +885,10 @@ pub const LEARN_RADIUS: f64 = 1.0;
 pub const LEARN_PRIOR: f64 = 0.75;
 
 /// A user's choice as player.json keeps it: one of `MOODS` (the song was put into that
-/// mood) or "not:" and one of them (taken out of it); "" for anything else.
+/// mood) or "not:" and one of them (taken out of it), or either after "keep:"; "" for
+/// anything else.
 pub fn clean_choice(choice: &str) -> String {
-    let mood = choice.strip_prefix(NOT).unwrap_or(choice);
-    if MOODS.contains(&mood) {
+    if MOODS.contains(&said(choice).0) {
         choice.to_string()
     } else {
         String::new()
@@ -879,10 +905,21 @@ pub fn clean_choices<'a>(choices: impl IntoIterator<Item = &'a str>) -> Vec<Stri
         if c.is_empty() {
             continue;
         }
-        let mood = c.strip_prefix(NOT).unwrap_or(&c).to_string();
-        out.retain(|o| o.strip_prefix(NOT).unwrap_or(o) != mood);
+        out.retain(|o| said(o).0 != said(&c).0);
         out.push(c);
     }
+    out
+}
+
+/// The choices of an edited song with every mood they do not name kept as `shown` has it
+/// (2.43), so that neither the user's choices for other songs nor a new analysis change it:
+/// the moods it is in first, as they are listed, then those it is not in.
+pub fn keep_shown(choices: &[String], shown: Option<&Mood>) -> Vec<String> {
+    let named = |m: &str| choices.iter().any(|c| said(c).0 == m);
+    let is_in: Vec<&str> = shown.map(|s| s.moods().collect()).unwrap_or_default();
+    let mut out = choices.to_vec();
+    out.extend(is_in.iter().filter(|m| !named(m)).map(|m| format!("{KEEP}{m}")));
+    out.extend(MOODS.iter().filter(|m| !named(m) && !is_in.contains(m)).map(|m| format!("{KEEP}{NOT}{m}")));
     out
 }
 
@@ -948,7 +985,8 @@ fn learned(at: &[f64; 4], analysed: &'static str, examples: &[Example]) -> Vec<&
 /// mood is in it as well, a song taken out of a mood is not; the analysis decides the
 /// moods the choices do not name), and for every analysed song what those choices teach
 /// about the moods its own choices do not name (`learned()`), so songs like the ones the
-/// user put into a mood go there too.  Songs the user put into a mood before they were
+/// user put into a mood go there too.  A song the user edited names every mood (2.43,
+/// `keep_shown()`), so nothing but the user changes it.  Songs the user put into a mood before they were
 /// analysed are in it as well (with no other measurement).  The analysis's mood comes
 /// first, `Mood::by` says which of the three decided.
 pub fn with_choices(analysed: &HashMap<String, Mood>, choices: &std::collections::BTreeMap<String, Vec<String>>) -> HashMap<String, Mood> {
@@ -959,9 +997,10 @@ pub fn with_choices(analysed: &HashMap<String, Mood>, choices: &std::collections
     for (path, list) in choices {
         let Some(at) = analysed.get(path).and_then(features) else { continue };
         for c in list {
-            let mood = mood_name(c.strip_prefix(NOT).unwrap_or(c));
-            if !mood.is_empty() {
-                examples.push(Example { at, mood, added: !c.starts_with(NOT) });
+            let (mood, added, kept) = said(c);
+            let mood = mood_name(mood);
+            if !mood.is_empty() && !kept {
+                examples.push(Example { at, mood, added });
             }
         }
     }
@@ -979,14 +1018,13 @@ pub fn with_choices(analysed: &HashMap<String, Mood>, choices: &std::collections
             .copied()
             .filter(|x| {
                 // the song's own choice about a mood wins
-                let chosen = mine.iter().find_map(|c| match c.strip_prefix(NOT) {
-                    Some(gone) => (gone == *x).then_some(false),
-                    None => (c == x).then_some(true),
-                });
+                let chosen = mine.iter().map(|c| said(c)).find(|(mood, ..)| mood == x).map(|(_, is_in, _)| is_in);
                 chosen.unwrap_or_else(|| taught.contains(x))
             })
             .collect();
-        set.sort_by_key(|x| *x != own);
+        // the moods an edited song kept come first, in their order, else the analysis's
+        let kept = |x: &str| mine.iter().position(|c| said(c) == (x, true, true));
+        set.sort_by_key(|x| kept(x).unwrap_or(mine.len() + usize::from(*x != own)));
         let mut shown = m.clone();
         shown.mood = set.first().map(|x| x.to_string()).unwrap_or_default();
         shown.also = set.iter().skip(1).map(|x| x.to_string()).collect();
@@ -1000,7 +1038,9 @@ pub fn with_choices(analysed: &HashMap<String, Mood>, choices: &std::collections
         out.insert(path.clone(), shown);
     }
     for (path, list) in choices {
-        let added: Vec<String> = list.iter().filter(|c| MOODS.contains(&c.as_str())).cloned().collect();
+        let mut added: Vec<(bool, String)> = list.iter().map(|c| said(c)).filter(|(_, is_in, _)| *is_in).map(|(m, _, kept)| (!kept, m.to_string())).collect();
+        added.sort_by_key(|(chosen, _)| *chosen);
+        let added: Vec<String> = added.into_iter().map(|(_, m)| m).collect();
         if !out.contains_key(path) && !added.is_empty() {
             out.insert(path.clone(), Mood { mood: added[0].clone(), also: added[1..].to_vec(), by: BY_YOU, ..Default::default() });
         }
@@ -1089,6 +1129,43 @@ mod learning_tests {
         assert_eq!((moods(&shown["/m/new.flac"]), shown["/m/new.flac"].bpm), (vec!["Happy".to_string(), "Intense".into()], 0));
         assert_eq!(features(&shown["/m/new.flac"]), None, "it teaches nothing");
         assert_eq!(choices_count(&[], &out), 0);
+    }
+
+    /// 2.43: an edited song keeps all its moods, whatever the user chooses for songs like it
+    /// and whatever a new analysis says; what it only kept teaches nothing.
+    #[test]
+    fn an_edited_song_stays_as_the_user_left_it() {
+        let mut analysed: HashMap<String, Mood> = ["a", "b", "c", "d"].iter().map(|n| (n.to_string(), song(80, -22.0, "minor", 1200.0))).collect();
+        let moods = |m: &Mood| m.moods().map(str::to_string).collect::<Vec<_>>();
+        // b is in Sad (the analysis's) and Chill (learned from a); the user takes it out of
+        // Chill and puts it into Happy: two moods, one of them the analysis's
+        let mut choices: BTreeMap<String, Vec<String>> = [("a".to_string(), vec!["Chill".to_string()])].into_iter().collect();
+        let shown = with_choices(&analysed, &choices);
+        assert_eq!(moods(&shown["b"]), ["Sad", "Chill"]);
+        let kept = keep_shown(&[], shown.get("b"));
+        assert_eq!(kept, ["keep:Sad", "keep:Chill", "keep:not:Happy", "keep:not:Intense"]);
+        let b = clean_choices(kept.iter().map(String::as_str).chain(["not:Chill", "Happy"]));
+        assert_eq!(b, ["keep:Sad", "keep:not:Intense", "not:Chill", "Happy"]);
+        assert_eq!(keep_shown(&b, shown.get("b")), b, "every mood is named: nothing to add");
+        choices.insert("b".into(), b);
+        assert_eq!(moods(&with_choices(&analysed, &choices)["b"]), ["Sad", "Happy"]);
+        // what b only kept (Sad, not Intense) teaches c nothing: a and b cancel out on Chill
+        assert_eq!(moods(&with_choices(&analysed, &choices)["c"]), ["Sad", "Happy"]);
+        // songs just like it go out of Sad and into Intense: c follows, b does not
+        for n in ["a", "d"] {
+            choices.insert(n.into(), vec!["not:Sad".into(), "Intense".into()]);
+        }
+        let shown = with_choices(&analysed, &choices);
+        assert_eq!((moods(&shown["b"]), shown["b"].by), (vec!["Sad".to_string(), "Happy".into()], BY_YOU));
+        assert!(shown["c"].in_mood("Intense") && !shown["c"].in_mood("Sad"));
+        // a new analysis hears b differently: the same moods in the same order
+        analysed.get_mut("b").unwrap().mood = "Happy".into();
+        assert_eq!(moods(&with_choices(&analysed, &choices)["b"]), ["Sad", "Happy"]);
+        // and so while it is not analysed at all
+        analysed.remove("b");
+        assert_eq!(moods(&with_choices(&analysed, &choices)["b"]), ["Sad", "Happy"]);
+        // unknown kept values are refused, as others are
+        assert_eq!((clean_choice("keep:Slow"), clean_choice("keep:"), clean_choice("keep:not:Sad").as_str()), (String::new(), String::new(), "keep:not:Sad"));
     }
 
     #[test]
