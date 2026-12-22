@@ -137,7 +137,7 @@ fn wait(addons: &mut Addons, what: &str, mut done: impl FnMut(&mut Addons, &[Hap
 
 fn answer_of(h: &[Happening]) -> Option<(String, Value)> {
     h.iter().find_map(|x| match x {
-        Happening::Answer { name, answer } => Some((name.clone(), answer.clone())),
+        Happening::Answer { name, answer, .. } => Some((name.clone(), answer.clone())),
         _ => None,
     })
 }

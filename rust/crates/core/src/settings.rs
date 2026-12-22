@@ -354,6 +354,12 @@ settings! {
     gapless: bool = true, "Playback", "Gapless playback",
         s("Start the next song without a pause, so albums that flow from track to track play as one."), Bool, None,
         None, NUMS;
+    // 2.41 (the user's ask of 2026-12-22): `Player::crossfade()`
+    crossfade_s: f64 = 0.0, "Playback", "Crossfade (seconds)",
+        s("Blend the end of each song into the start of the next one over this many seconds; 0 turns it off. Songs \
+           that follow each other on their album are not blended, so albums that flow from track to track stay as \
+           they are. The sound device keeps its sample rate while songs are blended, so a song of another rate is \
+           converted to it. With bit-perfect playback on, songs are never blended."), Float, Some(0.0), Some(12.0), NUMS;
     bit_perfect: bool = false, "Playback", "Bit-perfect playback",
         s("Send each song's samples to the sound device exactly as they are in the file: at the song's own sample \
            rate, without the equalizer, the volume control or resampling, and with the device to this app alone \
