@@ -1,6 +1,16 @@
-# Universal Music Player
+# Universal Music Player: a free hi-res music player with a fake FLAC and fake hi-res checker
 
-Universal Music Player (formerly Real-Hi-Res) is a desktop music player that also checks your music. It plays your library in an Apple Music-like window with synced lyrics, a graphic and a parametric equalizer, ReplayGain, a chain of sound effects and VST plugins, For You mixes, Your Stats, tools for tags and covers, themes and layouts you can change, and English and Japanese (日本語). Its **Quality Check** page, the old Real-Hi-Res, decodes your files and tells you which ones are genuine: it finds **fake hi-res** (files that claim 24-bit/96 kHz or more but were made from a CD-quality or 48 kHz master, or a 16-bit master padded with zeros) and **fake lossless** ("fake FLAC": FLAC, ALAC, WAV or AIFF files made from an MP3 or AAC file), never trusting tags or headers, and it can fix fake files to their real resolution. It also downloads synced lyrics from [LRCLIB](https://lrclib.net) and has a command-line tool, `realhires`. An [Android version](#android) is released on its own version line (1.0 and on).
+**Universal Music Player** is a free, open-source music player for Windows, macOS, Linux and Android (an [Android version](#android) has its own release line) that plays your own lossless and hi-res files, shows their synced lyrics, and checks whether they are what they claim to be. It was called Real-Hi-Res until version 2.0, and the old checker is still in it as the **Quality Check** page and the `realhires` command-line tool.
+
+- **Plays your library like Apple Music**: albums, artists, genres, playlists, For You mixes, Your Stats, a Song Map of your genres, and a full-screen Now Playing page with the album cover and synced lyrics.
+- **Finds fake FLAC and fake hi-res files**: it decodes every file with FFmpeg and inspects the samples, never the tags or headers. It tells **fake lossless** (a FLAC, ALAC, WAV or AIFF file made from an MP3 or AAC file) from **fake hi-res** (a 24-bit/96 kHz or higher file that was upsampled from CD quality or 48 kHz, or is a 16-bit master padded with zeros) and from genuine hi-res, and it can fix fake files to their real resolution. See [Quality check](#quality-check-finding-fakes) and [How detection works](#how-detection-works).
+- **Downloads synced lyrics (.lrc)** from [LRCLIB](https://lrclib.net) for your songs, shows them line by line while you listen, and lets you choose among several matches. See [Synced lyrics](#synced-lyrics-lrclib).
+- **Sound controls for people who care about the signal**: bit-perfect playback, WASAPI exclusive mode and ASIO drivers on Windows, the ALSA hardware device on Linux, a graphic and a parametric equalizer (also per output device), ReplayGain, a chain of sound effects and VST 2.4 plugins.
+- **Looks the way you want**: four built-in looks (themes with their own layouts) and your own themes, layouts and tabs; English and Japanese (日本語).
+- **Free and private**: GPL-3.0 licensed, no account, no ads, nothing about you or your music is sent anywhere unless you turn on a feature that needs the internet (synced lyrics, cover and artist information, updates, scrobbling), as the sections below describe.
+- **Other tools**: tag and cover editing, ReplayGain scanning, an audio converter, CD ripping and burning, playing music from other computers on your network (DLNA/UPnP), and a command-line tool for scanning libraries and servers.
+
+Download it from the [Releases page](https://github.com/SU2H1/Universal-Music-Player/releases/latest); no installation is needed apart from unpacking (Windows also has an installer), and FFmpeg is included. See [Download and run](#download-and-run-no-installation-needed).
 
 [![Buy Me a Coffee](https://img.shields.io/badge/Buy%20Me%20a%20Coffee-SU2H1-FFDD00?logo=buymeacoffee&logoColor=black)](https://buymeacoffee.com/SU2H1) If you enjoy the app, you can support its development there.
 
@@ -755,6 +765,24 @@ ASSET=UniversalMusicPlayer-local bash packaging/build.sh
 On Linux, run it inside AlmaLinux 8 for the widest compatibility (`bash packaging/linux/setup_almalinux8.sh` and `bash packaging/install_rust.sh` prepare such a container, after which you set `PYTHON=/opt/venv/bin/python`). A build made directly on a newer distribution only runs on that distribution's glibc or newer, and `check_compat.py` will say so.
 
 Contributor notes are in [CLAUDE.md](CLAUDE.md) (the rules for every change); the project layout is in [docs/code-map.md](docs/code-map.md), the lessons learned in [docs/gotchas.md](docs/gotchas.md) and the history in [docs/changelog.md](docs/changelog.md).
+
+## Frequently asked questions
+
+**How can I tell whether a FLAC file is a fake FLAC?** A fake FLAC is an MP3 or AAC file that was converted to FLAC, which makes it bigger but not better. The MP3 or AAC encoder leaves a low-pass cut-off in the spectrum that conversion cannot undo. Open the folder in Universal Music Player's **Quality Check** page (or run `realhires "D:\Music"`): files with such a cut-off are marked **Fake lossless**, at any sample rate and bit depth, including 16-bit/44.1 kHz.
+
+**How can I tell whether a 24-bit/96 kHz or 192 kHz file is real hi-res?** The same check looks for a sharp drop in the spectrum at half of a lower sample rate (an upsample from 44.1 or 48 kHz), for bit positions that are never used (a 16-bit master padded to 24 bits) and for a comb in the sample values that a scaled 16-bit master leaves. Files that fail are **Fake hi-res**, files that pass are **Real hi-res**, and genuine CD-quality files are **CD quality**. It is a measurement of the audio, so it can be uncertain, and the result then says **Suspicious** instead of guessing; see [Limitations](#limitations).
+
+**Does it play hi-res and lossless files bit-perfect?** Yes, with **Settings → Playback → Bit-perfect playback** (off by default) each song goes to the sound device at its own sample rate and with its samples unchanged. On Windows you can choose WASAPI exclusive mode or an ASIO driver as the output, on Linux the ALSA hardware device. See the Music player section.
+
+**Which formats does it play?** Whatever FFmpeg can decode, including FLAC, ALAC, WAV, AIFF, MP3, AAC, Ogg Vorbis, Opus, WavPack, APE and DSD files. Some formats can be played but not edited, because FFmpeg cannot write them.
+
+**How do I get synced lyrics (.lrc files) for my songs?** Use **Get lyrics…** on a song, an album or the whole library, or `realhires --lyrics-only "D:\Music"` from a terminal. The app asks LRCLIB with each song's title, artist, album and length (never its path or file name) and saves `<song>.lrc` next to the song. Existing lyrics files are kept unless you choose to replace them.
+
+**Which systems does it run on?** Windows 10/11 (64-bit), macOS 12 or later on Apple Silicon, and Linux on x86-64 and ARM64 (glibc 2.28 or later), plus an Android app for 64-bit ARM phones with Android 8.0 or later. Intel Macs are no longer supported.
+
+**Is it free?** Yes. It is free software under the GNU General Public License version 3, and the source code is in this repository. If you enjoy it you can [buy the developer a coffee](https://buymeacoffee.com/SU2H1).
+
+**Is it the same as Real-Hi-Res?** Real-Hi-Res was the name of the quality checker before version 2.0, when it became a music player. The checker lives on as the Quality Check page and the `realhires` command-line tool, and its saved results and settings carry over.
 
 ## Acknowledgements
 
