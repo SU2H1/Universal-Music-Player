@@ -451,6 +451,7 @@ pub fn switched(mut old: Player, ctx: &egui::Context) -> Player {
     let taskbar = std::mem::take(&mut old.taskbar);
     let logo = std::mem::take(&mut old.logo); // 2.41
     let media = std::mem::take(&mut old.media);
+    let mini = std::mem::take(&mut old.mini); // 2.41: the mini player stays open
     // the song, the servers and the plugins of the player in use end before the new one starts
     drop(old);
     ctx.set_zoom_factor(1.0); // the new player sets its own text size
@@ -458,6 +459,7 @@ pub fn switched(mut old: Player, ctx: &egui::Context) -> Player {
     p.taskbar = taskbar;
     p.logo = logo;
     p.media = media;
+    p.mini = mini;
     p.profiles.picker = false;
     ctx.request_repaint();
     p

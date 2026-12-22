@@ -67,6 +67,8 @@ pub enum Icon {
     Pin,
     /// 2.11: four corners pointing outwards (the full-screen player)
     FullScreen,
+    /// 2.41: a window with a small one filled in its corner (the mini player)
+    MiniPlayer,
     /// 2.11: four corners pointing inwards (leave full screen)
     ExitFullScreen,
     /// 2.11: a plus (the rail's new playlist)
@@ -714,6 +716,12 @@ pub fn paint(p: &Painter, rect: Rect, icon: Icon, color: Color32) {
                 let (sx, sy) = if inward { (dx, dy) } else { (-dx, -dy) };
                 poly(p, &[pos2(corner.x + sx * k, corner.y), corner, pos2(corner.x, corner.y + sy * k)], stroke, false);
             }
+        }
+        Icon::MiniPlayer => {
+            let window = Rect::from_center_size(c, vec2(s * 0.66, s * 0.5));
+            p.rect_stroke(window, s * 0.07, stroke, egui::StrokeKind::Middle);
+            let small = Rect::from_min_max(pos2(c.x + s * 0.01, c.y + s * 0.02), pos2(window.right() - s * 0.07, window.bottom() - s * 0.07));
+            p.rect_filled(small, s * 0.03, color);
         }
         Icon::Plus => {
             let h = s * 0.3;
