@@ -449,12 +449,14 @@ pub fn switched(mut old: Player, ctx: &egui::Context) -> Player {
     }
     realhires::applog::info("Profiles", "Another profile is in use.");
     let taskbar = std::mem::take(&mut old.taskbar);
+    let logo = std::mem::take(&mut old.logo); // 2.41
     let media = std::mem::take(&mut old.media);
     // the song, the servers and the plugins of the player in use end before the new one starts
     drop(old);
     ctx.set_zoom_factor(1.0); // the new player sets its own text size
     let mut p = Player::new(ctx, cfg, vec![]);
     p.taskbar = taskbar;
+    p.logo = logo;
     p.media = media;
     p.profiles.picker = false;
     ctx.request_repaint();

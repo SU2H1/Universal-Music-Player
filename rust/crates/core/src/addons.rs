@@ -29,11 +29,15 @@
 //!   running while `process` does, and a change of the chain or of a sound add-on's settings
 //!   gives a new chain (`AudioChain::version`), so the song restarts at its position and the
 //!   change is heard at once.
+//! * Scenes (2026-12-22): an add-on whose description says `"scene": true` is told when the
+//!   user clicks an album (`Addons::album()`, the first such add-on that runs) and answers with
+//!   what the player shows then (`addonscene.rs`; `Happening::Scene`).
 
 use std::collections::{HashMap, HashSet};
 use std::ffi::{c_char, c_void, CStr, CString};
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{channel, Receiver, Sender};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -60,7 +64,7 @@ pub const MAX_INFO_BYTES: usize = 256 * 1024;
 /// The kinds of settings the player draws for an add-on.
 pub const SETTING_KINDS: [&str; 4] = ["text", "number", "toggle", "choice"];
 /// The player's requests an add-on can make (`UmpHost::call`).
-pub const CALLS: [&str; 11] = [
+pub const CALLS: [&str; 17] = [
     "version",
     "now_playing",
     "settings",
@@ -73,6 +77,13 @@ pub const CALLS: [&str; 11] = [
     // 2.41: going over to another song at a chosen second (`Player::addon_transition()`)
     "transition",
     "cancel_transition",
+    // for a stage and the sound that goes with it (`addonstage.rs`)
+    "play_song",
+    "restart_sound",
+    "song_data",
+    "sound_position",
+    "sound_active",
+    "save_settings",
 ];
 
 // ----------------------------------------------------------------------- the texts ---
@@ -365,6 +376,10 @@ pub struct Manifest {
     pub dsp: bool,
     /// 2.41: it has a window of its own (`addonwindow`), which Settings → Add-ons opens
     pub window: bool,
+    /// it shows a scene when an album is clicked (`addonscene.rs`)
+    pub scene: bool,
+    /// it has a stage over the whole window (`addonstage.rs`)
+    pub stage: bool,
 }
 
 /// A text without control characters, at most `limit` characters.
@@ -479,6 +494,8 @@ impl Manifest {
             settings,
             dsp: v.get("dsp").and_then(Value::as_bool).unwrap_or(false),
             window: v.get("window").and_then(Value::as_bool).unwrap_or(false),
+            scene: v.get("scene").and_then(Value::as_bool).unwrap_or(false),
+            stage: v.get("stage").and_then(Value::as_bool).unwrap_or(false),
         })
     }
 
@@ -499,6 +516,8 @@ impl Manifest {
             .put("settings", Value::Array(self.settings.iter().map(SettingDef::to_json).collect()))
             .put("dsp", self.dsp)
             .put_if("window", self.window, || true.into())
+            .put_if("scene", self.scene, || true.into())
+            .put_if("stage", self.stage, || true.into())
             .build()
     }
 
@@ -769,11 +788,12 @@ fn probe_unlogged(path: &str, command: impl FnOnce(&str, &str) -> Command, timeo
 pub struct Request {
     pub addon: String,
     /// one of `CALLS` that needs the app: play_pause, play, pause, next, previous, notify,
-    /// transition, cancel_transition
+    /// transition, cancel_transition, play_song, restart_sound
     pub call: String,
     /// notify: the text
     pub text: String,
-    /// the whole request (transition: `path`, `at`, `from`, `fade` and `leaving`)
+    /// the whole request (transition: `path`, `at`, `from`, `fade` and `leaving`; play_song:
+    /// `path` and `position`)
     pub data: Value,
 }
 
@@ -784,6 +804,13 @@ pub struct Bridge {
     /// each add-on's settings
     settings: Mutex<HashMap<String, Value>>,
     requests: Mutex<Vec<Request>>,
+    /// the song whose sound the add-ons process now, and the second its block begins at
+    sound: Mutex<(String, f64)>,
+    /// the add-ons that leave the sound alone for now (`sound_active`), and the settings they
+    /// saved (`save_settings`), until `Addons::poll()` takes them over
+    idle: Mutex<HashSet<String>>,
+    idle_changed: AtomicBool,
+    saved: Mutex<Vec<(String, Value)>>,
     /// called after a request was queued (the app repaints)
     wake: Mutex<Option<Box<dyn Fn() + Send>>>,
 }
@@ -794,6 +821,10 @@ impl Default for Bridge {
             now: Mutex::new(Value::Null),
             settings: Mutex::new(HashMap::new()),
             requests: Mutex::new(vec![]),
+            sound: Mutex::default(),
+            idle: Mutex::default(),
+            idle_changed: AtomicBool::new(false),
+            saved: Mutex::default(),
             wake: Mutex::new(None),
         }
     }
@@ -815,6 +846,27 @@ impl Bridge {
     fn set_settings(&self, id: &str, settings: Value) {
         if let Ok(mut s) = self.settings.lock() {
             s.insert(id.to_string(), settings);
+        }
+    }
+
+    fn wake(&self) {
+        if let Ok(w) = self.wake.lock() {
+            if let Some(w) = w.as_ref() {
+                w();
+            }
+        }
+    }
+
+    fn is_idle(&self, id: &str) -> bool {
+        self.idle.lock().is_ok_and(|i| i.contains(id))
+    }
+
+    /// Whether the add-on takes part in the sound from now on.
+    fn set_idle(&self, id: &str, idle: bool) {
+        let changed = self.idle.lock().is_ok_and(|mut i| if idle { i.insert(id.to_string()) } else { i.remove(id) });
+        if changed {
+            self.idle_changed.store(true, Ordering::Relaxed);
+            self.wake();
         }
     }
 
@@ -844,7 +896,36 @@ impl Bridge {
                 }
             }
             "settings" => self.settings.lock().ok().and_then(|s| s.get(addon).cloned()).unwrap_or_else(|| Obj::new().build()),
-            "play_pause" | "play" | "pause" | "next" | "previous" | "notify" | "transition" | "cancel_transition" => {
+            // a song's synced lyrics (its .lrc file, else those inside it) and the player's FFmpeg
+            "song_data" => {
+                let path = req.get("path").and_then(Value::as_str).unwrap_or("");
+                let lyrics = match crate::lyrics::read_lyrics_file(path) {
+                    Some((crate::lyrics::Status::Synced, text, _)) => text,
+                    _ => String::new(),
+                };
+                let ffmpeg = crate::probe::tool("ffmpeg").to_string_lossy().into_owned();
+                Obj::new().put("lyrics", lyrics).put("ffmpeg", ffmpeg).build()
+            }
+            "sound_position" => {
+                let (path, at) = self.sound.lock().map(|s| s.clone()).unwrap_or_default();
+                Obj::new().put("path", path).put("position", at).build()
+            }
+            "sound_active" => {
+                self.set_idle(addon, req.get("active").and_then(Value::as_bool) == Some(false));
+                Obj::new().put("ok", true).build()
+            }
+            "save_settings" => {
+                let Some(settings) = req.get("settings").filter(|s| s.as_object().is_some()) else {
+                    return Obj::new().put("error", "save_settings needs settings.").build();
+                };
+                if let Ok(mut s) = self.saved.lock() {
+                    s.retain(|s| s.0 != addon);
+                    s.push((addon.to_string(), settings.clone()));
+                }
+                self.wake();
+                Obj::new().put("ok", true).build()
+            }
+            "play_pause" | "play" | "pause" | "next" | "previous" | "notify" | "transition" | "cancel_transition" | "play_song" | "restart_sound" => {
                 let text = clip(req.get("text").and_then(Value::as_str).unwrap_or(""), MAX_DESCRIPTION);
                 if call == "notify" && text.is_empty() {
                     return Obj::new().put("error", "notify needs a text.").build();
@@ -854,11 +935,7 @@ impl Bridge {
                         r.push(Request { addon: addon.to_string(), call: call.to_string(), text, data: req.clone() });
                     }
                 }
-                if let Ok(w) = self.wake.lock() {
-                    if let Some(w) = w.as_ref() {
-                        w();
-                    }
-                }
+                self.wake();
                 Obj::new().put("ok", true).build()
             }
             _ => Obj::new().put("error", format!("Unknown call {call:?}.")).build(),
@@ -904,6 +981,8 @@ pub fn path_json(path: &str) -> Value {
 enum Job {
     /// a message, and what its answer is for
     Message(String, Want),
+    /// an album was clicked (its message, and the click's number)
+    Album(String, u64),
     Close,
 }
 
@@ -922,6 +1001,8 @@ enum Event {
     /// it started (with its audio slot when it processes the sound) or did not
     Started(String, Result<(Manifest, Option<Arc<AudioSlot>>), String>),
     Answer(String, String, Want),
+    /// the answer to an album's click, with the click's number
+    Scene(String, u64, String),
 }
 
 // ------------------------------------------------------------------ the audio (batch 2) ---
@@ -973,6 +1054,7 @@ impl AudioSlot {
 /// the player's decoder runs after the VST plugins.
 pub struct AudioChain {
     slots: Vec<Arc<AudioSlot>>,
+    bridge: Arc<Bridge>,
     /// a new number for every change of the chain or of its add-ons' settings
     pub version: u64,
 }
@@ -981,6 +1063,16 @@ impl AudioChain {
     /// The add-ons' names, for Playback info.
     pub fn names(&self) -> Vec<String> {
         self.slots.iter().filter(|s| s.is_open()).map(|s| s.name.clone()).collect()
+    }
+
+    /// Which song and second the next block `process()` gets begins at (`sound_position`).
+    pub fn at(&self, path: &str, second: f64) {
+        if let Ok(mut s) = self.bridge.sound.lock() {
+            if s.0 != path {
+                s.0 = path.to_string();
+            }
+            s.1 = second;
+        }
     }
 
     /// Runs every add-on on `samples` (interleaved, `channels` per frame, at `rate` Hz), then
@@ -1055,6 +1147,11 @@ fn spawn_worker(path: String, id: String, start: Value, bridge: Arc<Bridge>, eve
                             wake();
                         }
                     }
+                    Job::Album(text, click) => {
+                        let answer = started.handle(&text).unwrap_or_default();
+                        let _ = events.send(Event::Scene(id.clone(), click, answer));
+                        wake();
+                    }
                     Job::Close => break,
                 }
             }
@@ -1127,6 +1224,8 @@ pub enum Happening {
     Request { name: String, request: Request },
     /// an add-on did not start (the sentence, already with its name)
     Failed(String),
+    /// what to show for the album click with this number (None: nothing)
+    Scene { click: u64, scene: Option<crate::addonscene::Scene> },
 }
 
 /// The installed add-ons and those running.
@@ -1347,6 +1446,7 @@ impl Addons {
     fn stop_one(&mut self, id: &str, wait: Duration) {
         self.started(id);
         self.forget_slot(id);
+        self.bridge.set_idle(id, false);
         if let Some(mut w) = self.workers.remove(id) {
             let _ = w.tx.send(Job::Close);
             if let Some(t) = w.thread.take() {
@@ -1467,6 +1567,25 @@ impl Addons {
         }
     }
 
+    /// The settings an add-on changed itself (`save_settings`; the ones left out stay): kept,
+    /// and not told to it again.
+    fn keep_settings(&mut self, id: &str, changed: &Value) {
+        let Some(e) = self.entries.iter_mut().find(|e| e.id() == id) else { return };
+        let mut all: Vec<(String, Value)> = e.settings.as_object().cloned().unwrap_or_default().into_iter().collect();
+        for (k, v) in changed.as_object().cloned().unwrap_or_default() {
+            match all.iter_mut().find(|a| a.0 == k) {
+                Some(a) => a.1 = v,
+                None => all.push((k, v)),
+            }
+        }
+        let settings = e.manifest.clean_settings(Some(&Value::Object(all)));
+        if settings != e.settings {
+            e.settings = settings.clone();
+            self.bridge.set_settings(id, settings);
+            self.save();
+        }
+    }
+
     /// The add-ons that process the sound now, in the order of the list (None: none does).
     /// The same chain until one starts, stops or changes a setting.
     pub fn audio(&mut self) -> Option<Arc<AudioChain>> {
@@ -1474,10 +1593,12 @@ impl Addons {
             return None;
         }
         if self.chain.as_ref().is_none_or(|c| c.version != self.audio_version) {
-            let slots: Vec<Arc<AudioSlot>> = self.entries.iter().filter_map(|e| self.slots.get(e.id()).cloned()).collect();
-            self.chain = Some(Arc::new(AudioChain { slots, version: self.audio_version }));
+            let on = |id: &str| self.slots.get(id).filter(|_| !self.bridge.is_idle(id)).cloned();
+            let slots: Vec<Arc<AudioSlot>> = self.entries.iter().filter_map(|e| on(e.id())).collect();
+            self.chain = Some(Arc::new(AudioChain { slots, bridge: self.bridge.clone(), version: self.audio_version }));
         }
-        self.chain.clone()
+        // (one whose add-ons all leave the sound alone is none: the samples stay as they are)
+        self.chain.clone().filter(|c| !c.slots.is_empty())
     }
 
     /// Whether this add-on processes the sound now.
@@ -1549,6 +1670,16 @@ impl Addons {
         self.send(id, &transition_json(state, song, error), self.follows(id))
     }
 
+    /// The user clicked an album: the first running add-on that shows scenes is told (`songs`:
+    /// `song_json()` each); its answer comes through `poll()` with the number `click`.  False
+    /// when no add-on shows one.
+    pub fn album(&self, click: u64, title: &str, artist: &str, songs: Vec<Value>) -> bool {
+        let Some(e) = self.entries.iter().find(|e| e.manifest.scene && self.status(e.id()) == Status::Running) else { return false };
+        let msg = Obj::new().put("type", "album").put("title", title).put("artist", artist).put("songs", Value::Array(songs)).build();
+        let text = json::dumps(&msg, json::Style { ensure_ascii: false, ..json::Style::COMPACT });
+        self.workers.get(e.id()).is_some_and(|w| w.tx.send(Job::Album(text, click)).is_ok())
+    }
+
     /// Tells every add-on that runs what is playing now, when it changed (`state` playing,
     /// paused or stopped; `song` from `song_json()` or Null).  `position` in seconds.
     pub fn playback(&mut self, state: &str, song: Value, position: f64) {
@@ -1609,7 +1740,26 @@ impl Addons {
                         out.push(Happening::Answer { id, name, answer, update: want == Want::Update });
                     }
                 }
+                Event::Scene(id, click, text) => {
+                    let answer = json::parse(&text).ok();
+                    let scene = answer.as_ref().and_then(|v| v.get("scene")).filter(|v| v.as_object().is_some());
+                    let scene = scene.and_then(|v| match crate::addonscene::Scene::parse(v) {
+                        Ok(s) => Some(s),
+                        Err(why) => {
+                            crate::applog::warning("addon", &format!("{id}: its scene cannot be shown: {why}."));
+                            None
+                        }
+                    });
+                    out.push(Happening::Scene { click, scene });
+                }
             }
+        }
+        if self.bridge.idle_changed.swap(false, Ordering::Relaxed) {
+            self.audio_changed();
+        }
+        let saved = self.bridge.saved.lock().map(|mut s| std::mem::take(&mut *s)).unwrap_or_default();
+        for (id, settings) in saved {
+            self.keep_settings(&id, &settings);
         }
         for r in self.bridge.take_requests() {
             if self.status(&r.addon) == Status::Running {
@@ -1659,8 +1809,8 @@ pub mod test_addons {
     use std::process::Command;
 
     /// The kinds the C file builds (its define KIND).
-    pub const KINDS: [(&str, u32); 8] =
-        [("good", 0), ("crash", 1), ("hang", 2), ("noentry", 3), ("badapi", 4), ("badinfo", 5), ("refuse", 6), ("gain", 7)];
+    pub const KINDS: [(&str, u32); 9] =
+        [("good", 0), ("crash", 1), ("hang", 2), ("noentry", 3), ("badapi", 4), ("badinfo", 5), ("refuse", 6), ("gain", 7), ("scene", 8)];
     pub const NO_COMPILER: &str = "no C compiler (cc, gcc, clang or cl) on the PATH to build the test add-ons";
 
     pub fn suffix() -> &'static str {

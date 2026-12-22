@@ -1,13 +1,9 @@
 ## What's new in <version>
 
-This update brings the fixes of a review of the whole code. Nothing looks different, and your library and settings stay as they are.
-
-- **Safer updates.** Another app on the phone could have used this app's updater to open screens it should not reach. The updater now only follows the answer of Android's own installer.
-- **Playlists, likes and settings survive a damaged file.** When one of the app's own files could not be read, the app started with an empty one and saved over it. It now uses the copy it made when it last started, keeps the damaged file, and tells you.
-- **Songs on a memory card that is not there are remembered.** They return with the dates they were added, their moods and their loudness.
-- **Editing tags keeps the other tags** of MP3 files made by old programs, and ReplayGain and other tags in M4A and WAV files.
-- **A song that stops early says so,** when its file is damaged or cut off or the other device stopped sending it.
-- **Scrobbling keeps your plays.** When a service refused one play, up to 50 plays sent with it were lost. Now only the refused one is dropped.
+- **Your own app logo on the home screen.** **Settings → Appearance → App logo → Choose a Picture…** takes any picture, and **Add to Home Screen…** makes a shortcut that shows it. Android does not let an app replace its icon in the list of apps with a picture of your own, so the original one stays there.
+- **Shuffle and the playlists made for you follow your taste.** Songs like the ones you play, like and finish come more often, and the ones you skip come less often. The app learns from your plays whether the artist, the album, the genre, the mood, the tempo or the decade matters most to you. All of it stays on the phone.
+- **Suggestions you keep passing over make room** for others in New For You and Rediscover.
+- **Properties is easier to read.** Every name on the Song info tab stands on the same line as its own field.
 
 ## Download and install
 

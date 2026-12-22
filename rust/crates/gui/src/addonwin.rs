@@ -90,6 +90,8 @@ pub struct AddonsUi {
     ask: VecDeque<a::Found>,
     /// 2.41: the add-on's window that is open (`addonpanel.rs`)
     pub panel: Option<crate::addonpanel::Panel>,
+    /// an add-on's stage over the window (`addonstage.rs`)
+    pub stage: Option<crate::addonstage::StageUi>,
 }
 
 impl AddonsUi {
@@ -116,6 +118,7 @@ impl Default for AddonsUi {
             found_at: None,
             ask: VecDeque::new(),
             panel: None,
+            stage: None,
         }
     }
 }
@@ -204,6 +207,7 @@ impl Player {
             match h {
                 Happening::Answer { id, name, answer, update } => {
                     self.addon_window_says(&id, &answer, update); // 2.41
+                    self.addon_stage_says(&id, &name, &answer);
                     if let Some(text) = answer.get("clipboard").and_then(Value::as_str) {
                         self.ctx.copy_text(text.to_string());
                         self.addons.copied = Some(text.to_string());
@@ -220,12 +224,15 @@ impl Player {
                     "pause" if self.is_playing() => self.toggle_play(),
                     "next" => self.next(),
                     "previous" => self.previous(),
+                    "play_song" => self.addon_plays(&name, &request.data),
+                    "restart_sound" => self.engine.restart_sound(),
                     "notify" => self.addons.notices.push_back((name, request.text)),
                     // 2.41: a transition to another song (`transitions.rs`)
                     "transition" => self.addon_transition(&request.addon, &request.data),
                     "cancel_transition" => self.cancel_transition(),
                     _ => {}
                 },
+                Happening::Scene { click, scene } => self.scene_answer(click, scene),
                 Happening::Failed(text) => self.addons.notices.push_back((tr!("Add-ons").to_string(), tr_text(&text))),
             }
         }
@@ -395,6 +402,12 @@ impl Player {
                         // second batch: what it does to the sound
                         ui.label(RichText::new(tr!("Processes the sound, after the VST plugins.")).color(pal.secondary));
                     }
+                    if m.scene {
+                        ui.label(RichText::new(tr!("Shows an animation when you click an album.")).color(pal.secondary));
+                    }
+                    if m.stage && !cfg!(target_os = "android") {
+                        ui.label(RichText::new(tr!("Shows a screen of its own over the player while a song plays.")).color(pal.secondary));
+                    }
                     if !m.commands.is_empty() {
                         let titles: Vec<&str> = m.commands.iter().map(|c| c.title.as_str()).collect();
                         ui.label(RichText::new(tr!("In the songs' menus: {commands}", commands = titles.join(", "))).color(pal.secondary));
@@ -421,6 +434,9 @@ impl Player {
                         let running = self.addons.list.status(&id) == Status::Running;
                         if m.window && !cfg!(target_os = "android") && ui.add_enabled(running, egui::Button::new(tr!("Open…"))).clicked() {
                             self.open_addon_window(&id);
+                        }
+                        if m.stage && !cfg!(target_os = "android") && ui.add_enabled(running, egui::Button::new(tr!("Open its screen"))).clicked() {
+                            self.open_addon_stage(&id, &m.name);
                         }
                         if !m.settings.is_empty() && ui.button(tr!("Restore its settings")).clicked() {
                             self.addons.list.reset_settings(&id);

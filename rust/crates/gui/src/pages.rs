@@ -804,7 +804,7 @@ impl Player {
                 self.play_list(paths, None, &title);
             } else {
                 self.group_selected.clear();
-                self.go(Page::Album(key.clone()));
+                self.open_album_card(&key); // with an add-on's scene when one shows them
             }
         }
         if phone_multi {
@@ -993,6 +993,9 @@ impl Player {
         };
         if crate::phone::is_phone(ui.ctx()) {
             return self.phone_album_page(ui, pal, idx); // issue #13 item 9
+        }
+        if self.scene_ui(ui, pal, key, idx) {
+            return; // an add-on's scene stands in the page's place (`addonscene.rs`)
         }
         // 2.32: the header stands on the colour of the cover, painted here once its height is known
         let backdrop = ui.painter().add(egui::Shape::Noop);
@@ -2671,7 +2674,6 @@ impl Player {
             });
             return;
         };
-        let (label, source) = self.lyrics_label_of_now();
         let size = self.state.lyrics_size.clamp(playerstate::LYRICS_SIZE_MIN, playerstate::LYRICS_SIZE_MAX);
         // APK 1.2 (issue #96, the user's ask of 2026-12-14: "Remove 'Synced lyrics .lrc file' text
         // and move the increase/decrease font size to where it was. And where increase/decrease
@@ -2699,10 +2701,9 @@ impl Player {
                 });
             });
         } else {
+        // 2.41.0: only the buttons; "Synced lyrics  .lrc file" stood at the left of them until
+        // the user asked to remove it (Properties' Lyrics tab still says where lyrics come from)
         ui.horizontal(|ui| {
-            // `lyrics::shown_label()`'s English texts, in the language in use
-            ui.label(RichText::new(i18n::tr(&label)).font(look::title(13.0)).color(pal.text));
-            ui.label(RichText::new(i18n::tr(&source)).font(look::text(11.5)).color(pal.secondary));
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 ui.add_space(12.0);
                 // Lyrics only (2.3): the cover goes and the lyrics fill the page; on while they do
@@ -3185,7 +3186,11 @@ impl Player {
             // (the phone app checks no desktop updates, so it has no switch for that)
             // (Android 1.3.0: Download from the internet, `netpolicy.rs`, and the tilting cover,
             // `phonetilt.rs`, only on a phone)
-            for info in Settings::field_info().into_iter().filter(|i| i.group == group && (phone || !realhires::settings::PHONE_ONLY.contains(&i.name))) {
+            for info in Settings::field_info().into_iter().filter(|i| {
+                i.group == group
+                    && (phone || !realhires::settings::PHONE_ONLY.contains(&i.name))
+                    && !(cfg!(target_os = "android") && realhires::settings::COMPUTER_ONLY.contains(&i.name))
+            }) {
                 let lit = focus.filter(|(name, _)| *name == info.name);
                 let under = lit.map(|_| (ui.painter().add(egui::Shape::Noop), ui.cursor().top()));
                 if let Some(e) = crate::dialogs::setting_row(ui, &info, &mut draft, choices) {
@@ -3241,6 +3246,7 @@ impl Player {
             self.places_settings_ui(ui, pal); // 2.4: what is sent, the lookup, Forget play locations…
         }
         if group == "Scrobbling" {
+            self.discord_settings(ui, pal); // whether Discord shows what plays
             self.scrobbling_settings(ui, pal); // 2.8 (item 18): the services, Add a Service…
         }
         if group == "Appearance" {
@@ -3250,6 +3256,7 @@ impl Player {
             }
             self.layout_settings_ui(ui, pal); // 2.5: Settings → Appearance → Layout
             self.customize_ui(ui, pal); // 2.20 (item 17): colours and panels in one place
+            self.logo_settings_ui(ui, pal); // 2.41: a picture of the user's own as the app's logo
             ui.add_space(14.0);
             ui.label(RichText::new(tr!("Themes")).font(look::title(15.0)).color(pal.text));
             ui.add_space(4.0);

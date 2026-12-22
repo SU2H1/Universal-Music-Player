@@ -24,6 +24,15 @@ use crate::player::{NpTab, Page, Player};
 const W: f32 = 1024.0;
 const H: f32 = 768.0;
 
+/// 2.41.0 (the user's ask of 2026-12-22): the lyrics have their A− and A+ buttons, but no
+/// "Synced lyrics  .lrc file" beside them.
+fn no_lyrics_label(p: &Player, texts: &Texts) {
+    assert!(p.np_hits.size_buttons.len() == 2 && texts.iter().any(|(t, ..)| t == "A+"), "the lyrics are shown");
+    for label in ["Synced lyrics", ".lrc file"] {
+        assert!(!texts.iter().any(|(t, ..)| t == label), "{label:?} is shown");
+    }
+}
+
 /// Every text of a frame: (text, where it was drawn, the part of it shown).
 type Texts = Vec<(String, Rect, Rect)>;
 
@@ -363,12 +372,14 @@ fn synced_lyrics_start_at_the_top_after_a_song_change_231() {
     // ---- a song that changed while the view was not drawn (in the full-screen player)
     p.seek(80.0);
     let texts = settle(&ctx, &mut p, 40);
+    no_lyrics_label(&p, &texts);
     assert!(view(&p, &texts, "Birch").0.contains(&80), "line 80 followed");
     p.toggle_full_screen();
     if let Some(fs) = p.full_screen.as_mut() {
         fs.lyrics = true;
     }
-    settle(&ctx, &mut p, 10);
+    let texts = settle(&ctx, &mut p, 10);
+    no_lyrics_label(&p, &texts);
     p.play_list(list.clone(), Some(&a), "Trees");
     run_until(&ctx, &mut p, "Ash again", |p| p.now.as_ref().is_some_and(|n| n.path == a));
     pause(&mut p);

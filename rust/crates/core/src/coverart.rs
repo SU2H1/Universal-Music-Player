@@ -86,6 +86,13 @@ pub fn front_url(mbid: &str, thumb: bool, base: Option<&str>) -> String {
     format!("{base}/release/{}/{what}", musicbrainz::quote_segment(mbid))
 }
 
+/// Where the front cover of an album (a release group, whichever of its releases it comes
+/// from) is, 500 pixels wide: the picture Discord shows beside a song (`discord.rs`).
+pub fn group_front_url(mbid: &str, base: Option<&str>) -> String {
+    let base = base.map(normalize_server).unwrap_or_else(server);
+    format!("{base}/release-group/{}/front-500", musicbrainz::quote_segment(mbid))
+}
+
 /// (release, artist) that MusicBrainz is asked for: the album and its artist (the
 /// album artist, else the artist); a song without an album: its title and artist.
 pub fn search_terms(album_artist: &str, artist: &str, album: &str, title: &str) -> (String, String) {
@@ -192,15 +199,25 @@ impl CoverArtClient {
     /// The front cover of a release (JPEG, PNG...), or None when the archive has none
     /// (2.6, 12: every failure goes into the log).
     pub fn front(&mut self, mbid: &str, thumb: bool) -> Result<Option<Vec<u8>>, CoverArtError> {
-        let got = self.ask(mbid, thumb);
+        let url = front_url(mbid, thumb, Some(&self.server));
+        self.logged(&url)
+    }
+
+    /// Whether the archive has the picture at `group_front_url()` of an album.
+    pub fn has_group_front(&mut self, mbid: &str) -> Result<bool, CoverArtError> {
+        let url = group_front_url(mbid, Some(&self.server));
+        Ok(self.logged(&url)?.is_some())
+    }
+
+    fn logged(&mut self, url: &str) -> Result<Option<Vec<u8>>, CoverArtError> {
+        let got = self.ask(url);
         if let Err(e @ (CoverArtError::Failed(_) | CoverArtError::Busy(_))) = &got {
             crate::applog::error("coverart", &e.to_string());
         }
         got
     }
 
-    fn ask(&mut self, mbid: &str, thumb: bool) -> Result<Option<Vec<u8>>, CoverArtError> {
-        let url = front_url(mbid, thumb, Some(&self.server));
+    fn ask(&mut self, url: &str) -> Result<Option<Vec<u8>>, CoverArtError> {
         let ua = musicbrainz::user_agent();
         let headers = [("User-Agent", ua.as_str()), ("Accept", "image/*")];
         let host = self.host();
@@ -210,7 +227,7 @@ impl CoverArtClient {
                 return Err(CoverArtError::Stopped);
             }
             self.requests += 1;
-            (self.transport)(&url, &headers, self.timeout)
+            (self.transport)(url, &headers, self.timeout)
         };
         let (status, _, body) = match answer {
             Ok(a) => a,

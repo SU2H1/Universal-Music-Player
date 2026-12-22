@@ -47,6 +47,8 @@ pub const TILT_CHOICES: [&str; 3] = ["Gentle", "Lively", "Strong"];
 /// Settings shown on a phone only (Android 1.3.0): what the app downloads by itself, and the
 /// cover moving as the phone tilts (and how strongly, 1.4.0).
 pub const PHONE_ONLY: [&str; 3] = ["internet_downloads", "tilt_cover", "tilt_strength"];
+/// Settings the Android app does not show: Discord's own app on the same computer is asked.
+pub const COMPUTER_ONLY: [&str; 1] = ["discord_status"];
 /// The built-in theme names (2.0); with the user's own themes: `themes::names()`.
 pub const THEMES: [&str; 12] = [
     "Match the system",
@@ -628,6 +630,13 @@ settings! {
     scrobble_now_playing: bool = true, "Scrobbling", "Show the song playing now on my services",
         s("Tell the services which song is playing as soon as it starts, for their \"now playing\" line (Pleroma \
            has none)."), Bool, None, None, NUMS;
+
+    discord_status: bool = false, "Scrobbling", "Show what I'm playing on Discord",
+        s("While a song plays, your Discord profile shows its title, artist, album, cover and how far it is, to \
+           everyone who can see your profile. It goes away when you pause or close the app. The Discord app must be \
+           running on this computer; Discord in a browser cannot show it. A song without a title tag is not shown. \
+           Covers come from the Cover Art Archive: each album is looked up once on MusicBrainz by its artist and \
+           title, and your own pictures and files are never sent."), Bool, None, None, NUMS;
 
     // ---- Network (2.13, issue #13 item 10): music on the local network -------------
     share_library: bool = false, "Network", "Share my library on the local network",

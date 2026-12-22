@@ -1238,7 +1238,8 @@ fn wait_room(shared: &Shared, gen: u64, rate: u32) -> bool {
 }
 
 /// Decoded samples on their way into the buffer (false: the generation is no longer wanted).
-fn emit(shared: &Shared, gen: u64, rate: u32, mut samples: Vec<f32>) -> bool {
+/// `at`: the song and the second of it the samples begin at.
+fn emit(shared: &Shared, gen: u64, rate: u32, at: (&str, f64), mut samples: Vec<f32>) -> bool {
     let frames = samples.len() / CHANNELS;
     if frames == 0 {
         return true;
@@ -1251,6 +1252,7 @@ fn emit(shared: &Shared, gen: u64, rate: u32, mut samples: Vec<f32>) -> bool {
     // 2.7 (item 6, second batch): then the add-ons that process the sound
     let chain = shared.addon_audio.lock().unwrap().clone();
     if let Some(chain) = chain.filter(|_| shared.buf.lock().unwrap().gen == gen) {
+        chain.at(at.0, at.1);
         chain.process(&mut samples, CHANNELS as u32, rate);
     }
     let mut buf = shared.buf.lock().unwrap();
@@ -1297,7 +1299,7 @@ fn decode_from<'a>(shared: &'a Shared, job: &Job, gen: u64, mut source: Source<'
             if frames > 0 {
                 last.clone_from(&samples);
             }
-            if !emit(shared, gen, rate, samples) {
+            if !emit(shared, gen, rate, (&job.seg.path, (begin + decoded) as f64 / rate as f64), samples) {
                 return Decoded::Cancelled;
             }
             decoded += frames;
@@ -1314,7 +1316,7 @@ fn decode_from<'a>(shared: &'a Shared, job: &Job, gen: u64, mut source: Source<'
         }
         if frames > 0 {
             last.clone_from(&samples);
-            if !emit(shared, gen, rate, samples) {
+            if !emit(shared, gen, rate, (&job.seg.path, (begin + decoded) as f64 / rate as f64), samples) {
                 return Decoded::Cancelled;
             }
             decoded += frames;
@@ -2114,6 +2116,11 @@ impl Engine {
     #[cfg(test)]
     pub fn refuse_dsp_for_test(&self, why: &str) {
         self.shared.dsp.lock().unwrap().refused = why.to_string();
+    }
+
+    /// An add-on asks that a change of the sound it makes is heard at once.
+    pub fn restart_sound(&mut self) {
+        self.restart_soon();
     }
 
     fn restart_soon(&mut self) {
