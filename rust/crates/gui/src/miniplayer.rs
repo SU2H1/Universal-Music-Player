@@ -21,7 +21,7 @@
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
-use egui::{pos2, vec2, Align2, CornerRadius, Pos2, Rect, Sense, Stroke, Ui, Vec2, ViewportBuilder, ViewportClass, ViewportCommand, ViewportId};
+use egui::{pos2, vec2, Align2, CornerRadius, IconData, Pos2, Rect, Sense, Stroke, Ui, Vec2, ViewportBuilder, ViewportClass, ViewportCommand, ViewportId};
 use realhires::tr;
 
 use crate::fullscreen::icon_at;
@@ -175,6 +175,9 @@ pub struct Mini {
     zoom: f32,
     /// it was shown in a pass before (a viewport not made yet cannot be asked to repaint)
     shown: bool,
+    /// the app's logo as it was when the window opened: egui compares the `Arc`, so it is one
+    /// for as long as the window is open
+    icon: Option<Arc<IconData>>,
     shared: Arc<Mutex<Shared>>,
     /// where the buttons that open it were drawn last (tests)
     pub bar: Option<Rect>,
@@ -366,6 +369,8 @@ impl Player {
             // (above the playback bar, whose button closes it again)
             let up = if self.state.layout.bar_bottom() { BAR } else { 0.0 };
             self.mini.at = s.at.or_else(|| window.map(|w| (w.max - SIZE - vec2(INSET, INSET + up)).max(w.min)));
+            drop(s);
+            self.mini.icon = crate::applogo::icon().map(Arc::new);
         }
         self.ctx.request_repaint();
     }
@@ -465,6 +470,14 @@ impl Player {
             .with_drag_and_drop(false);
         if let Some(at) = self.mini.at {
             window = window.with_position(at);
+        }
+        if let Some(i) = &self.mini.icon {
+            window = window.with_icon(i.clone());
+        }
+        // Wayland shows the icon of the menu entry with this name (`main.rs` does the same)
+        #[cfg(target_os = "linux")]
+        {
+            window = window.with_app_id(crate::applogo::DESKTOP_ID);
         }
         let shared = self.mini.shared.clone();
         ctx.show_viewport_deferred(id(zoom), window, move |ui, class| show(ui, class, &shared));
