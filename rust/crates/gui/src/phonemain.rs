@@ -128,13 +128,26 @@ impl Player {
     pub(crate) fn phone_tabs(&self) -> Vec<String> {
         if self.main_phone() {
             MAIN_TABS.iter().map(|k| k.to_string()).collect()
+        } else if self.state.layout.skinhead() {
+            // (no tabs at the foot: the pages of its bar at the top, which a swipe goes through)
+            realhires::layout::PHONE_PAGES_SKINHEAD.iter().map(|k| k.to_string()).collect()
         } else {
-            self.state.layout.phone_tabs.clone()
+            self.state.layout.chosen_phone_tabs().clone()
         }
     }
 
+    /// A tab's name in the layout in use (the Mainstream layout's My Library, the Ethical
+    /// layout's Explore and Collection).
+    pub(crate) fn phone_tab_name(&self, key: &str) -> String {
+        if self.main_phone() {
+            return main_tab_label(key);
+        }
+        let own = realhires::layout::PHONE_NAMES_ETHICAL.iter().find(|(k, _)| *k == key && self.state.layout.ethical());
+        own.map(|(_, n)| i18n::tr(n).to_string()).unwrap_or_else(|| crate::phone::phone_tab_label(key))
+    }
+
     /// Home's and My Library's lists (see `MainLists`).
-    fn main_lists(&mut self) -> MainLists {
+    pub(crate) fn main_lists(&mut self) -> MainLists {
         let key = (self.history_gen, self.lib.gen, self.autolists.gen, self.state.playlists.iter().map(|p| p.songs.len() + 1).sum());
         if let Some((k, v)) = &self.phone.main.lists {
             if *k == key {
@@ -563,7 +576,7 @@ impl Player {
 
     /// An artist's round picture: the artist's photo, else the cover of their latest album
     /// (`artist_icon()`, Android 1.3.1).
-    fn main_artist_picture(&mut self, painter: &egui::Painter, r: Rect, name: &str) {
+    pub(crate) fn main_artist_picture(&mut self, painter: &egui::Painter, r: Rect, name: &str) {
         let albums = self.lib.find_group("artists", name).and_then(|i| self.lib.group_albums.get("artists").and_then(|v| v.get(i)).cloned()).unwrap_or_default();
         let tex = self.artist_icon(name, &albums);
         crate::player::cover(painter, r, tex.as_ref(), name, (r.width() / 2.0).min(255.0) as u8);
@@ -678,7 +691,7 @@ fn section(ui: &mut Ui, pal: &Palette, title: &str) {
 }
 
 /// Favourite Songs' jacket: a heart on the accent colour, lighter towards its foot.
-fn liked_jacket(painter: &egui::Painter, r: Rect, pal: &Palette) {
+pub(crate) fn liked_jacket(painter: &egui::Painter, r: Rect, pal: &Palette) {
     painter.rect_filled(r, CornerRadius::same(6), pal.accent);
     let foot = Rect::from_min_max(pos2(r.left(), r.center().y), r.max);
     painter.rect_filled(foot, CornerRadius { nw: 0, ne: 0, sw: 6, se: 6 }, Color32::from_white_alpha(40));

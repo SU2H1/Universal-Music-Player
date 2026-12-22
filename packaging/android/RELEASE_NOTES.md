@@ -1,13 +1,12 @@
 ## What's new in <version>
 
-This update brings the fixes of a review of the whole code. Nothing looks different, and your library and settings stay as they are.
+The **Ethical** and **Skin Head** themes now have phone layouts of their own. Until now they only changed the colours and the font. Choose them under **Settings → Appearance → Theme**.
 
-- **Safer updates.** Another app on the phone could have used this app's updater to open screens it should not reach. The updater now only follows the answer of Android's own installer.
-- **Playlists, likes and settings survive a damaged file.** When one of the app's own files could not be read, the app started with an empty one and saved over it. It now uses the copy it made when it last started, keeps the damaged file, and tells you.
-- **Songs on a memory card that is not there are remembered.** They return with the dates they were added, their moods and their loudness.
-- **Editing tags keeps the other tags** of MP3 files made by old programs, and ReplayGain and other tags in M4A and WAV files.
-- **A song that stops early says so,** when its file is damaged or cut off or the other device stopped sending it.
-- **Scrobbling keeps your plays.** When a service refused one play, up to 50 plays sent with it were lost. Now only the refused one is dropped.
+- **Ethical.** The tabs are Home, Explore (the Song Map), Collection, EQ and Search, with your profile picture at the top left. Home starts with shortcuts to your liked songs, most played playlists, Daily Mix and latest albums, then rows of cards with **View all**. Collection shows the library's pages as cards and your playlists with their covers and number of songs.
+- **Skin Head.** A bar at the top replaces the tabs: Home, Library, EQ, search, **⋯** for everything else, and your profile picture. Home has rows of songs that move sideways, with **See more**. Library has the tabs Recents, Playlists, Artists, Albums and Songs, and you can sort artists, albums and songs.
+- **Every page stays within reach** in both, and the tabs you choose while using Ethical are kept for Ethical alone.
+- **Shuffle and the For You mixes follow your taste.** They look at what you like, play and skip, and at what you just listened to, and learn from your own plays. New For You and Rediscover are drawn anew every week.
+- **Fixed:** the Yearly Recap's text no longer runs past the edge of the screen.
 
 ## Download and install
 

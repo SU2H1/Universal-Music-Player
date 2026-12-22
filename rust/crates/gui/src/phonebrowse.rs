@@ -59,7 +59,12 @@ impl Player {
         let mut cards: Vec<(Icon, String, Page, Color32)> =
             vec![(Icon::Note, tr!("Songs").to_string(), Page::AllSongs, SONGS), (Icon::Book, tr!("Audiobooks").to_string(), Page::Audiobooks, BOOKS)];
         let more = self.library_entries().into_iter().filter(|e| e.page != Page::AllSongs && e.page != Page::Audiobooks);
-        cards.extend(more.enumerate().map(|(i, e)| (e.icon, e.name, e.page, COLOURS[i % COLOURS.len()])));
+        // (Android 1.6.0: the Song Map is Explore in the Ethical layout, as at its foot)
+        let explore = self.state.layout.ethical();
+        cards.extend(more.enumerate().map(|(i, e)| {
+            let name = if explore && e.page == Page::SongMap { tr!("Explore").to_string() } else { e.name };
+            (e.icon, name, e.page, COLOURS[i % COLOURS.len()])
+        }));
         ui.add_space(14.0);
         let width = ui.available_width();
         let w = ((width - GAP) / 2.0).floor();

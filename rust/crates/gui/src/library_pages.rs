@@ -576,6 +576,11 @@ impl Player {
     }
 
     pub fn library_home(&mut self, ui: &mut Ui, pal: &Palette) {
+        // Android 1.6.0: the Ethical layout's Collection on a phone (`phonethemes.rs`; Skin Head has
+        // no Library page there, `phone_ui()`)
+        if self.state.layout.ethical() && crate::phone::is_phone(ui.ctx()) {
+            return self.ethical_collection(ui, pal);
+        }
         if self.state.layout.ethical() || self.state.layout.skinhead() {
             return self.ethical_home(ui, pal); // 2.11: Home of rows (`ethical.rs`; Skin Head's with See more)
         }
@@ -961,7 +966,13 @@ impl Player {
         let total = all.len();
         let list = self.filter_songs("recently-played", std::sync::Arc::new(all));
         let count = self.page_filtering().then(|| of_count(list.len(), total, "song"));
-        self.search_title(ui, pal, tr!("Recently Played"), count);
+        // Android 1.6.0: the Skin Head layout's Recents on a phone (`phonethemes.rs`)
+        let recents = self.state.layout.skinhead() && crate::phone::is_phone(ui.ctx());
+        self.search_title(ui, pal, if recents { tr!("Recents") } else { tr!("Recently Played") }, count);
+        if recents && !list.is_empty() && !self.page_filtering() {
+            let played: HashMap<String, f64> = rows.into_iter().collect();
+            return self.phone_song_rows_under(ui, pal, &list, "Recently Played", &[], Some(&played), Some(&|me, ui| me.skinhead_recents(ui, pal, &list)));
+        }
         if rows.is_empty() {
             ui.label(RichText::new(tr!("Songs you play appear here.")).color(pal.secondary));
             return;

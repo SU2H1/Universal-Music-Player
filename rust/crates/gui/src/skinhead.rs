@@ -28,7 +28,7 @@ use crate::look::{self, Palette};
 use crate::player::{Page, Player, SongCol};
 
 /// The Sort menu's choices on the Songs tab.
-const SORTS: [SongCol; 7] = [SongCol::Title, SongCol::Artist, SongCol::Album, SongCol::Added, SongCol::Year, SongCol::Time, SongCol::Quality];
+pub(crate) const SORTS: [SongCol; 7] = [SongCol::Title, SongCol::Artist, SongCol::Album, SongCol::Added, SongCol::Year, SongCol::Time, SongCol::Quality];
 
 /// What the Skin Head layout keeps (`Player::skinhead`).
 pub struct SkinHeadState {
@@ -54,7 +54,7 @@ impl SkinHeadState {
 
 /// A word of the top bar (Home, Library), underlined in the accent colour when it is the
 /// part shown.
-fn nav_word(ui: &mut Ui, pal: &Palette, text: &str, on: bool) -> egui::Response {
+pub(crate) fn nav_word(ui: &mut Ui, pal: &Palette, text: &str, on: bool) -> egui::Response {
     let font = look::title(15.0);
     let w = ui.ctx().fonts_mut(|f| f.layout_no_wrap(text.to_string(), font.clone(), pal.text).size().x) + 22.0;
     let (rect, resp) = ui.allocate_exact_size(vec2(w, 36.0), Sense::click());
@@ -67,10 +67,10 @@ fn nav_word(ui: &mut Ui, pal: &Palette, text: &str, on: bool) -> egui::Response 
     resp.on_hover_cursor(egui::CursorIcon::PointingHand)
 }
 
-/// A chip of Library's tabs.
-fn chip(ui: &mut Ui, pal: &Palette, text: &str, on: bool) -> egui::Response {
+/// A chip of Library's tabs, `pad` wider than its word.
+pub(crate) fn chip(ui: &mut Ui, pal: &Palette, text: &str, on: bool, pad: f32) -> egui::Response {
     let font = look::title(13.0);
-    let w = ui.ctx().fonts_mut(|f| f.layout_no_wrap(text.to_string(), font.clone(), pal.text).size().x) + 28.0;
+    let w = ui.ctx().fonts_mut(|f| f.layout_no_wrap(text.to_string(), font.clone(), pal.text).size().x) + pad;
     let (rect, resp) = ui.allocate_exact_size(vec2(w, 30.0), Sense::click());
     let fill = if on {
         pal.accent
@@ -204,12 +204,16 @@ impl Player {
         self.skinhead.hits.retain(|(k, _)| !k.starts_with("tab:") && k != "sort");
         let Some(current) = self.skinhead_tab() else { return };
         self.skinhead.tab = current;
+        // Android 1.6.0: a phone's, which move sideways (`phonethemes.rs`)
+        if crate::phone::is_phone(ui.ctx()) {
+            return self.skinhead_phone_tabs(ui, pal, current);
+        }
         let mut hits = vec![];
         let mut go = None;
         ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = 8.0;
             for (key, name) in layout::SKINHEAD_TABS {
-                let r = chip(ui, pal, i18n::tr(name), key == current);
+                let r = chip(ui, pal, i18n::tr(name), key == current, 28.0);
                 hits.push((format!("tab:{key}"), r.rect));
                 if r.clicked() && key != current {
                     go = entry_page(key);

@@ -620,7 +620,7 @@ fn eq_ui(p: &mut Player, ctx: &egui::Context, pal: &Palette, page: Option<&mut U
     let shown = match page {
         Some(ui) => {
             let outer = ui.max_rect();
-            ui.label(RichText::new(tr!("Equalizer")).font(crate::look::title(28.0)).color(pal.text));
+            p.phone_title(ui, pal, tr!("Equalizer"));
             ui.add_space(8.0);
             let content = egui::ScrollArea::vertical().id_salt("eq-page").auto_shrink([false, false]).show(ui, |ui| body(ui)).inner;
             Some((outer, content))
