@@ -253,6 +253,10 @@ With bit-perfect playback these follow the equalizer's rule: what is switched on
 
 ![Full screen in the Ethical layout: the cover in the middle over a background in its colour, Playing from at the top left, the song at the bottom left, the controls in the middle and Up Next, lyrics, Playback info and the volume at the bottom right](docs/gui-player-fullscreen.png)
 
+**Mini player** (since 2.41.0, in every theme and layout). The **mini player** button (a window with a small one in its corner), next to **Full screen** on the playback bar, at the top right of Now Playing and in the full-screen player, opens a small window that stays on top of your other programs: the cover, the title and the artists, **Previous**, **Play/Pause** and **Next**, the position (click or drag it) and under it the lyric line being sung. Drag it by any empty part to put it where you like; it opens there again until you close the app. The cover or the button with two arrows brings the big window back, the ✕ or the same button closes the mini player, and **Space** and Ctrl/Cmd+← / → work in it as in the big window. Minimise the big window and the mini player goes on by itself. In a narrow window (about 1,024 pixels) the playback bar has no room for the button, so use the one on Now Playing. On Linux with Wayland a program cannot keep its own window on top; use your desktop's **Always on Top** for it.
+
+![The mini player over the big window: the cover, the title and the artist, the controls, the position and the current lyric line](docs/gui-player-mini.png)
+
 **A playlist's own cover** (2.11, in every layout). **Playlist Cover…** in a playlist's menu, or a click on the cover at the top of its page, chooses a picture of its own (made square from its middle) or goes back to the covers of its songs; the + of the Mainstream rail asks for both a name and a cover. The pictures are kept in the folder `playlist-covers` next to `player.json`.
 
 **Files that extend the app.** Themes (the themes folder), custom tabs (the tabs folder), DSP components (the components folder), DSP chain presets (Export… and Import… in the DSP Manager) and layouts (Export layout… and Import layout…) are small JSON files that you can write, share and put into place yourself. None of them can run a program: each holds only values the app checks before it uses them. VST plugins and add-ons are the kinds of addition that are programs, so the app asks before it adds one and tests it first. [`docs/components.md`](docs/components.md) describes all of them for authors.
@@ -357,6 +361,7 @@ The Android version was released as 1.0 on 2026-12-14 (see [Android](#android) u
 | Playback bar: shuffle options, repeat, volume, sleep timer | Yes | Yes | Mini player at the foot, phone full-screen player; the phone's own buttons set the volume |
 | Now Playing page, turning jacket | Yes | Yes | The phone's full-screen player is its Now Playing |
 | Full-screen player | Yes | Yes | Tap the jacket for the album, hold it for its songs (across the whole cover since 1.1), swipe up for lyrics, down to close, sideways to skip; since 1.1 it slides up from the mini player, pages slide in, and taps and holds give a short vibration |
+| Mini player in a window of its own, on top of the others | Yes | No | The phone's notification has the controls |
 | Synced lyrics, Choose Lyrics, edit and paste lyrics | Yes | Yes | |
 | Up Next, Playback info, fidelity and DSP score | Yes | Yes | Playback info as a card over the player, with the signal path, both scores, the quality check and **Copy**; its gear opens **Settings → Playback** (since 1.1); other windows open as sheets |
 | Playing while another app is in front or the screen is off | Yes | Untested | A notification keeps it playing |

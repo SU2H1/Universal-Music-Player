@@ -1219,6 +1219,8 @@ pub struct Player {
     /// its buttons on the playback bar and Now Playing were drawn last (tests)
     pub full_screen: Option<crate::fullscreen::FullScreen>,
     pub fs_buttons: crate::fullscreen::FsButtons,
+    /// 2.41: the mini player, a small window on top of the others (`miniplayer.rs`)
+    pub mini: crate::miniplayer::Mini,
     /// 2.11: the page the queue was started from (the full-screen player's "Playing from" opens it)
     pub queue_page: Option<Page>,
     /// 2.11: the Mainstream layout's icon rail, top bar and Library chips (`rail.rs`)
@@ -1531,6 +1533,7 @@ impl Player {
             hidden_rects: vec![],
             full_screen: None,
             fs_buttons: Default::default(),
+            mini: Default::default(),
             queue_page: None,
             rail: Default::default(),
             pl_covers: Default::default(),
@@ -3782,6 +3785,11 @@ impl Player {
     // ----------------------------------------------------------------- UI ---
 
     pub fn ui(&mut self, ui: &mut Ui) {
+        // 2.41: this window is hidden and the mini player is not (`logic()` has done the rest)
+        if self.mini_alone(ui.ctx()) {
+            self.mini_show(&ui.ctx().clone());
+            return;
+        }
         // issue #13 item 9 (the user's report of 2026-12-11: the top clipped by the camera): on
         // a phone the status bar, the camera and the navigation bar lie over the window's edges;
         // egui's content rect leaves them out (`RawInput::safe_area_insets`, filled from
@@ -4021,6 +4029,8 @@ impl Player {
         self.windows(&ctx, &pal);
         self.arrow_keys(&ctx); // 2.31 (issue #13 item 32)
         self.pointer_tick(&ctx); // 2.6 (1w): last, after everything that sets a cursor
+        self.mini_tick(&ctx); // 2.41: the mini player
+        self.mini_show(&ctx);
         self.ask_for_frames(&ctx);
     }
 
@@ -4062,6 +4072,10 @@ impl Player {
         self.remote_tick();
         self.connlib_tick();
         self.device_eq_tick();
+        if self.mini.open {
+            self.covers.poll(ctx); // 2.41: the next song's cover, for the mini player
+            self.mini_tick(ctx);
+        }
         if self.state_dirty && self.state_saved.elapsed() > Duration::from_secs(10) {
             self.save_state();
         }
@@ -4230,6 +4244,9 @@ impl Player {
             // up the pixels, down to 48)
             let fixed_key = ui.scope_id().with("bar-right-fixed");
             let fixed: f32 = ui.data(|d| d.get_temp(fixed_key)).unwrap_or(if mainstream { 330.0 } else { 300.0 });
+            // 2.41: the mini player's button, where the others leave room for it
+            let mini = crate::miniplayer::bar_has_room(ui.available_width(), fixed);
+            let fixed = if mini { fixed + 32.0 } else { fixed };
             let vol_w = (ui.available_width() - 16.0 - 180.0 - fixed).clamp(48.0, 96.0);
             let right_w = fixed + vol_w;
             let lcd_w = (ui.available_width() - right_w - 16.0).clamp(180.0, 720.0);
@@ -4247,6 +4264,14 @@ impl Player {
                 self.fs_buttons.bar = Some(fs.rect);
                 if fs.clicked() {
                     self.toggle_full_screen();
+                }
+                self.mini.bar = None;
+                if mini {
+                    let r = icons::button(ui, Icon::MiniPlayer, 28.0, self.mini.open, true, tr!("Mini player"));
+                    self.mini.bar = Some(r.rect);
+                    if r.clicked() {
+                        self.toggle_mini();
+                    }
                 }
                 // 2.28: the Mainstream layout's Now Playing view at the right of the page
                 if mainstream {
@@ -4293,7 +4318,7 @@ impl Player {
                 // (2.30) what the buttons took without the slider, for the next frame
                 let measured = right_edge - hb.rect.left() - vol_w;
                 if (measured - fixed).abs() > 0.5 {
-                    ui.data_mut(|d| d.insert_temp(fixed_key, measured));
+                    ui.data_mut(|d| d.insert_temp(fixed_key, if mini { measured - 32.0 } else { measured }));
                     ui.ctx().request_repaint();
                 }
                 if hb.clicked() {
