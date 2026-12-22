@@ -48,6 +48,7 @@ pub mod learn;
 pub mod library;
 pub mod lyrics;
 pub mod lyricsqueue;
+pub mod moodnet;
 pub mod moods;
 pub mod musicbrainz;
 pub mod musiclib;

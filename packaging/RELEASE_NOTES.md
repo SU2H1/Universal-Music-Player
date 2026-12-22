@@ -15,6 +15,7 @@ To begin, open **Network** on the phone, turn on **Receive songs from a computer
 
 ### Also new
 
+- **Moods that fit better.** The app now listens to the whole song instead of going by its key and loudness, so far fewer songs land in the wrong mood. After the update your library is analysed once more in the background, about a second per song, and each song keeps its old mood until then. The moods you chose yourself stay. The moods are still estimates, and sad songs are the hardest to find.
 - **Music videos play inside the player** on Windows and macOS. **Watch Music Video** (the button beside the title on Now Playing, or a song's menu) opens a Music Video window with YouTube's search for the song, or with the address you gave the song. The song pauses, you can move and resize the window, and **Open in Browser** hands the page over to your browser. On Linux it opens in your browser as before.
 - **Leave out instrumental songs**, a new setting under Settings → Playback (off until you turn it on). Songs marked as instrumental then stay out of shuffle, Repeat album, the For You mixes and the month's playlist. A song you choose or queue yourself still plays, and so does the Instrumental playlist.
 

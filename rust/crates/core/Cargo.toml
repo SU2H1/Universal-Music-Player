@@ -13,6 +13,8 @@ path = "src/lib.rs"
 
 [dependencies]
 realfft = "3"
+# the mood analysis's network (moodnet.rs): matrix products (MIT/Apache, no dependencies outside Rust)
+matrixmultiply = "0.3"
 rusqlite = { version = "0.32", features = ["bundled"] }
 sha1 = "0.10"
 flate2 = "1"

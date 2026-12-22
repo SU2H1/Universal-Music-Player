@@ -1,11 +1,11 @@
-//! Moods, tempo and key (2.4), as `realhires/moods.py` does them: each song of the
-//! library is analysed once, from its audio, and gets a tempo (BPM), an energy
-//! (loudness), a brightness (spectral centroid) and a key with its mode, and from these
-//! the labels Up-tempo / Mid-tempo / Slow, Energetic / Calm and a mood among Happy,
-//! Sad, Chill and Intense.  The labels are estimates.  See the Python module's
-//! docstring for the method and the thresholds; every step here is the same, so both
-//! versions give the same labels and BPM (vectors `python_moods.json`).  Results are
-//! kept in the table `moods` of `library.sqlite` (`MoodStore`).
+//! Moods, tempo and key (2.4): each song of the library is analysed once, from its audio,
+//! and gets a tempo (BPM), an energy (loudness), a brightness (spectral centroid) and a key
+//! with its mode as `realhires/moods.py` does them (its docstring has the method and the
+//! thresholds; vectors `python_moods.json`), and from these the labels Up-tempo / Mid-tempo
+//! / Slow.  The mood among Happy, Sad, Chill and Intense, and Energetic / Calm, come since
+//! `ANALYSER_VERSION` 2 from what a small network hears all through the song (`moodnet`,
+//! `feeling()`): how pleasant and how lively people would call it.  The labels are
+//! estimates.  Results are kept in the table `moods` of `library.sqlite` (`MoodStore`).
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -16,9 +16,12 @@ use realfft::RealFftPlanner;
 
 use crate::dsp::{hanning, median, moving_average_same};
 use crate::json::{self, Obj, Style, Value};
+use crate::moodnet;
 use crate::musiclib::Track;
 
-pub const ANALYSER_VERSION: i64 = 1;
+/// 2: the mood is what the network hears all through the song; 1 went by the key's mode and
+/// the loudness of 90 seconds.
+pub const ANALYSER_VERSION: i64 = 2;
 
 // ---- the stretch that is analysed
 pub const RATE: u32 = 22050;
@@ -26,6 +29,12 @@ pub const START_S: i64 = 30;
 pub const LENGTH_S: i64 = 90;
 pub const MIN_SECONDS: f64 = 1.0;
 pub const SILENCE_DB: f64 = -60.0;
+
+// ---- the mood
+/// How many seconds of the song the network hears, spread evenly over it.
+pub const HEARD: usize = 60;
+/// Of a longer recording (a mix, an audiobook), the network hears this much of its middle.
+pub const HEARD_WITHIN_S: i64 = 600;
 
 // ---- tempo
 pub const ONSET_FFT: usize = 1024;
@@ -88,6 +97,9 @@ pub struct Mood {
     /// "major" / "minor"
     pub mode: String,
     pub key_strength: f64,
+    /// how pleasant (above 0) or dark (below) and how lively (above 0) or calm (below) the
+    /// song sounds, about -1 to 1; None before `ANALYSER_VERSION` 2
+    pub feeling: Option<(f64, f64)>,
     pub tempo: String,
     pub energy_label: String,
     pub mood: String,
@@ -111,6 +123,7 @@ impl Default for Mood {
             key: String::new(),
             mode: String::new(),
             key_strength: 0.0,
+            feeling: None,
             tempo: String::new(),
             energy_label: String::new(),
             mood: String::new(),
@@ -216,10 +229,30 @@ pub fn samples_of(data: &[u8]) -> Vec<f64> {
         .collect()
 }
 
+/// (start, length) in whole seconds of the part of a song the network hears.
+pub fn heard_stretch(duration: f64) -> (i64, i64) {
+    let d = if duration > 0.0 { duration as i64 } else { 0 };
+    ((d - HEARD_WITHIN_S).max(0) / 2, HEARD_WITHIN_S)
+}
+
+/// The FFmpeg arguments for the network: mono at its rate.
+fn heard_args(path: &str, start: i64, length: i64) -> Vec<String> {
+    let mut a = decode_args(path, start, length);
+    for (option, value) in [("-ac", "1".to_string()), ("-ar", moodnet::RATE.to_string())] {
+        let at = a.iter().rposition(|x| x == option).expect("decode_args() names it");
+        a[at + 1] = value;
+    }
+    a
+}
+
 /// The analysed stretch of a song as mono samples at RATE Hz.
 pub fn decode(path: &str, duration: f64) -> Result<Vec<f64>, MoodError> {
     let (start, length) = stretch(duration);
-    let out = low_priority_command(&decode_args(path, start, length))
+    Ok(samples_of(&run_ffmpeg(&decode_args(path, start, length))?))
+}
+
+fn run_ffmpeg(args: &[String]) -> Result<Vec<u8>, MoodError> {
+    let out = low_priority_command(args)
         .stdin(std::process::Stdio::null())
         .output()
         .map_err(|e| MoodError(format!("FFmpeg could not be started: {e}")))?;
@@ -228,7 +261,7 @@ pub fn decode(path: &str, duration: f64) -> Result<Vec<f64>, MoodError> {
         let code = out.status.code().map(|c| format!("exit code {c}")).unwrap_or_else(|| "killed".into());
         return Err(MoodError(format!("The song could not be decoded: {}", if msg.is_empty() { code } else { msg })));
     }
-    Ok(samples_of(&out.stdout))
+    Ok(out.stdout)
 }
 
 // ------------------------------------------------------------------ analysis ---
@@ -509,9 +542,39 @@ pub fn analyse_samples(x: &[f64]) -> Mood {
     out
 }
 
+/// The mood of a song that feels like this: how pleasant and how lively it is.
+pub fn mood_of_feeling((pleasant, lively): (f64, f64)) -> &'static str {
+    match (pleasant >= 0.0, lively >= 0.0) {
+        (true, true) => "Happy",
+        (true, false) => "Chill",
+        (false, true) => "Intense",
+        (false, false) => "Sad",
+    }
+}
+
+/// Decode one song, measure it (`analyse_samples()`) and let the network hear it
+/// (`moodnet::describe()`; empty for a silent or very short song).
+pub fn hear_file(path: &str, duration: f64) -> Result<(Mood, Vec<f64>), MoodError> {
+    let m = analyse_samples(&decode(path, duration)?);
+    if m.mood.is_empty() {
+        return Ok((m, vec![]));
+    }
+    let (start, length) = heard_stretch(duration);
+    let bytes = run_ffmpeg(&heard_args(path, start, length))?;
+    let x: Vec<f32> = bytes.chunks_exact(4).map(|c| f32::from_le_bytes([c[0], c[1], c[2], c[3]])).collect();
+    let heard = moodnet::describe(&moodnet::listen(&x, HEARD), &m);
+    Ok((m, heard))
+}
+
 /// Decode and analyse one song.
 pub fn analyse_file(path: &str, duration: f64) -> Result<Mood, MoodError> {
-    Ok(analyse_samples(&decode(path, duration)?))
+    let (mut m, heard) = hear_file(path, duration)?;
+    if let Some(f) = moodnet::feeling(&heard) {
+        m.mood = mood_of_feeling(f).to_string();
+        m.energy_label = ENERGIES[usize::from(f.1 < 0.0)].to_string();
+        m.feeling = Some(f);
+    }
+    Ok(m)
 }
 
 /// "A minor", "Eb major" ("" when unknown; the apps translate it).
@@ -528,10 +591,14 @@ pub fn key_name(key: &str, mode: &str) -> String {
 const TABLE: &str = "CREATE TABLE IF NOT EXISTS moods (path TEXT PRIMARY KEY, size INTEGER, mtime_ns INTEGER, bpm INTEGER, \
                      energy REAL, brightness REAL, key TEXT, mode TEXT, labels TEXT, version INTEGER)";
 
-/// The labels as the table keeps them (Python `labels_text`).
+/// The labels as the table keeps them (Python `labels_text`), with the feeling: a column of
+/// its own would break the Python version's inserts.
 pub fn labels_text(m: &Mood) -> String {
-    let v = Obj::new().put("tempo", m.tempo.as_str()).put("energy", m.energy_label.as_str()).put("mood", m.mood.as_str()).build();
-    json::dumps(&v, Style { indent: None, compact: false, ensure_ascii: false, sort_keys: true })
+    let mut v = Obj::new().put("tempo", m.tempo.as_str()).put("energy", m.energy_label.as_str()).put("mood", m.mood.as_str());
+    if let Some((pleasant, lively)) = m.feeling {
+        v = v.put("pleasant", pleasant).put("lively", lively);
+    }
+    json::dumps(&v.build(), Style { indent: None, compact: false, ensure_ascii: false, sort_keys: true })
 }
 
 fn pick(labels: &Option<Value>, name: &str, allowed: &[&str]) -> String {
@@ -548,6 +615,7 @@ fn mood_of_row(bpm: Option<i64>, energy: Option<f64>, brightness: Option<f64>, k
     let lab = labels.and_then(|t| json::parse(&t).ok()).filter(|v| v.as_object().is_some());
     let key = key.unwrap_or_default();
     let mode = mode.unwrap_or_default();
+    let felt = |name: &str| lab.as_ref().and_then(|v| v.get(name)).and_then(Value::as_f64);
     Mood {
         bpm: bpm.unwrap_or(0),
         energy: energy.unwrap_or(0.0),
@@ -555,6 +623,7 @@ fn mood_of_row(bpm: Option<i64>, energy: Option<f64>, brightness: Option<f64>, k
         key: if PITCH_NAMES.contains(&key.as_str()) { key } else { String::new() },
         mode: if MODES.contains(&mode.as_str()) { mode } else { String::new() },
         key_strength: 0.0,
+        feeling: felt("pleasant").zip(felt("lively")),
         tempo: pick(&lab, "tempo", &TEMPOS),
         energy_label: pick(&lab, "energy", &ENERGIES),
         mood: pick(&lab, "mood", &MOODS),
@@ -691,10 +760,10 @@ pub const CARDS: [(&str, &str); 7] = [
 /// What each card says under its name (English; the apps translate it).
 pub fn card_note(label: &str) -> &'static str {
     match label {
-        "Happy" => "Major key, lively",
-        "Sad" => "Minor key, calm",
-        "Chill" => "Major key, calm",
-        "Intense" => "Minor key, lively",
+        "Happy" => "Cheerful and lively",
+        "Sad" => "Sad or gloomy, calm",
+        "Chill" => "Pleasant and calm",
+        "Intense" => "Dark or tense, lively",
         "Up-tempo" => "120 BPM and faster",
         "Mid-tempo" => "90 to 119 BPM",
         "Slow" => "Slower than 90 BPM",

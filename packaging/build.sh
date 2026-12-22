@@ -103,6 +103,8 @@ case "$OS" in
     cp build/ffmpeg/FFMPEG-*.txt "$APP/Contents/Resources/"
     # the player's font on Windows and Linux is built in; its licence goes along (SIL OFL)
     cp assets/fonts/LICENSE-Inter.txt "$APP/Contents/Resources/"
+    # the network of the mood analysis is built in too (Apache-2.0)
+    cp assets/moodnet/LICENSE-YAMNet.txt "$APP/Contents/Resources/"
     ICONSET=build/UniversalMusicPlayer.iconset
     rm -rf "$ICONSET" && mkdir -p "$ICONSET"
     for s in 16 32 128 256 512; do
@@ -145,6 +147,7 @@ EOF
     cp build/ffmpeg/ffmpeg build/ffmpeg/ffprobe build/ffmpeg/FFMPEG-*.txt "$DIR/ffmpeg/"
     cp assets/icon.png "$DIR/realhires.png"
     cp assets/fonts/LICENSE-Inter.txt "$DIR/"
+    cp assets/moodnet/LICENSE-YAMNet.txt "$DIR/"
     cp packaging/linux/install.sh "$DIR/install.sh"
     cp packaging/linux/uninstall.sh "$DIR/uninstall.sh"
     chmod +x "$DIR/install.sh" "$DIR/uninstall.sh"
@@ -157,6 +160,7 @@ EOF
     cp "$BIN/universal-music-player.exe" "$BIN/realhires.exe" "$DIR/"
     cp build/ffmpeg/ffmpeg.exe build/ffmpeg/ffprobe.exe build/ffmpeg/FFMPEG-*.txt "$DIR/ffmpeg/"
     cp assets/fonts/LICENSE-Inter.txt "$DIR/"
+    cp assets/moodnet/LICENSE-YAMNet.txt "$DIR/"
     # 2.38: the ASIO SDK built into the app, under the GPLv3 the app is under too
     if [ -d build/asiosdk ]; then
       mkdir -p "$DIR/ASIO-SDK-licence"

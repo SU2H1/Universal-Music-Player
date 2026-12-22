@@ -1059,6 +1059,7 @@ it says is dropped.
   makes the tempo twice as fast; the lag is refined by parabolas through its peaks at 1–4 times the lag. *Energy*:
   the RMS level in dBFS. *Brightness*: the spectral centroid of the average power spectrum. *Key*: a chroma vector
   (8,192-point frames, 65–2,100 Hz, each bin to its nearest pitch class) against the 24 Krumhansl–Kessler profiles.
+- (Since 2026-12-22 the mood and Energetic/Calm come from a small network instead: "Better moods" at the end.)
 - **Labels and thresholds**: Up-tempo from 120 BPM, Slow below 90, else Mid-tempo; Energetic from −16 dBFS, else
   Calm. The mood: the valence is the mode (major positive), or the brightness (from 1,500 Hz positive) when the best
   major and minor correlations lie less than 0.05 apart; the arousal is high when Energetic (+1), Up-tempo (+1) and
@@ -3722,3 +3723,25 @@ then "likes and dislikes too, so like merge the ones on pc to apk".
 - **Not copied**: picture files beside the songs, playlist pictures, play history, settings.
 - **The connection**: the paired remote's server on the phone; the computer connects to it. USB tethering is recommended
   because Android gives an app no other way to use the cable, and it works where a Wi-Fi network keeps its devices apart.
+
+## Better moods (built on 2026-12-22)
+
+The user asked (2026-12-22): "Is there anyway to improve the detection accuracy for moods, some songs are like way off".
+
+### Settled while building
+
+- **What was wrong**: major or minor stood for pleasant or not, and loudness with tempo for lively or not. On songs whose
+  moods listeners had given, that found the right mood for 30 % (DEAM) and 42 % (PMEmo), and called one song in five and
+  one in eight the opposite of what it is. Modern masters are nearly all loud, and many cheerful songs are in minor.
+- **What listens now**: a small network that knows sounds (YAMNet) hears up to 60 seconds spread from the song's beginning
+  to its end, and a linear model turns that, the loudness, the brightness, the tempo and the key into two numbers: how
+  pleasant and how lively. Their signs give the four moods, which stay as they are. The figures are in
+  `assets/moodnet/README.md`.
+- **The genre was left out**: added to what the network hears it made the guesses slightly worse, so the genre map is not
+  used either, and a wrong genre tag cannot give a wrong mood.
+- **Only data whose licence allows it is in the app**: the model learned from captions under CC BY-SA 4.0. Learning from
+  DEAM as well would have put more pop songs right (70 % instead of 54 %) but the moods taken one by one hardly better
+  (45 % instead of 43 %), and its licence forbids commercial use, so it was only measured with.
+- **What stays**: the moods the user chose, what the app learns from them and how, Up-tempo to Slow, the BPM and the key.
+  Every song is analysed once more in the background, and shows its old mood until its turn.
+- Nothing is downloaded or sent: the network's 3.3 MB are part of the app, and a song takes about a second.
