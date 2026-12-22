@@ -24,7 +24,7 @@ use crate::player::{NpTab, Page, Player};
 const W: f32 = 1024.0;
 const H: f32 = 768.0;
 
-/// 2.40.1 (the user's ask of 2026-12-22): the lyrics have their A− and A+ buttons, but no
+/// 2.41.0 (the user's ask of 2026-12-22): the lyrics have their A− and A+ buttons, but no
 /// "Synced lyrics  .lrc file" beside them.
 fn no_lyrics_label(p: &Player, texts: &Texts) {
     assert!(p.np_hits.size_buttons.len() == 2 && texts.iter().any(|(t, ..)| t == "A+"), "the lyrics are shown");

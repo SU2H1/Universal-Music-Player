@@ -553,7 +553,7 @@ The user's words, then what both apps do:
    Composers and Years get Rename… the same way (Years: the date's year is replaced, the rest of the date kept).
 5. "The lyrics should display whether lyrics are synced or just a text": Now Playing shows a small label above the
    lyrics: "Synced lyrics" or "Lyrics (not synced)", plus where they come from in secondary text (".lrc file",
-   "inside the file", ".txt file"). Removed from Now Playing and full screen in 2.40.1 (the user's ask of
+   "inside the file", ".txt file"). Removed from Now Playing and full screen in 2.41.0 (the user's ask of
    2026-12-22); the Lyrics tab of Properties still shows it.
 6. "When user scrolls while lyrics are synced, a button should appear so they can go back to where the lyrics are
    synced": while the user has scrolled synced lyrics away from the current line (the 3-second pause of the
@@ -3677,7 +3677,7 @@ offered as a test and not chosen, so none of it is used.
   for six days at most. It changes only the order, so a mix never gets shorter. Today's days count from tomorrow.
 - Shuffle does not use what was seen: there a skip already says it.
 
-## 2.41 (built on 2026-12-22)
+## 2.41: the Vinyl player add-on (built on 2026-12-22)
 
 The user asked (2026-12-22): "add addon where when user clicks on album, it plays an animation of a vinyl coming out of
 a vinyl jacket (with jacket picture and it plays on a vinyl player."
@@ -3696,6 +3696,8 @@ a vinyl jacket (with jacket picture and it plays on a vinyl player."
 - Add-ons cannot draw, so the add-on describes the scene (shapes and key frames) and the player draws it. The add-on
   stays small, looks right at every size and in every theme, and other add-ons can show scenes of their own.
 
+## 2.41: your own app logo (built on 2026-12-22)
+
 The user asked (2026-12-22): "Allow user to change the app logo to anything they want", and chose, for the phone, "Also a
 home screen shortcut on Android" (Android changes an app's icon only to others built into it).
 
@@ -3709,6 +3711,8 @@ home screen shortcut on Android" (Android changes an app's icon only to others b
   asked for unless the user presses **Change Them Too…**.
 - On a phone, a picture without gaps fills the icon's shape and one with transparent parts stands on white. The app can
   give a shortcut another picture later but cannot remove it: the user does that on the home screen.
+
+## 2.41: the Discord status (built on 2026-12-22)
 
 The user asked (2026-12-22): "Discord status: shows what you're playing on your profile", for the desktop app. They
 registered the application "Universal Music Player" on Discord's developer site for it, and chose where the pictures come

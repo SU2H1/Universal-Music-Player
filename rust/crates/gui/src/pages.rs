@@ -2701,7 +2701,7 @@ impl Player {
                 });
             });
         } else {
-        // 2.40.1: only the buttons; "Synced lyrics  .lrc file" stood at the left of them until
+        // 2.41.0: only the buttons; "Synced lyrics  .lrc file" stood at the left of them until
         // the user asked to remove it (Properties' Lyrics tab still says where lyrics come from)
         ui.horizontal(|ui| {
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
