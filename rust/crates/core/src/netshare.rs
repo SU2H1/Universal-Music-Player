@@ -555,8 +555,9 @@ pub fn local_addresses() -> Vec<Ipv4Addr> {
     let mut out: Vec<Ipv4Addr> = vec![];
     #[cfg(unix)]
     unsafe {
-        let mut list: *mut libc::ifaddrs = std::ptr::null_mut();
-        if libc::getifaddrs(&mut list) == 0 {
+        let mut list = std::mem::MaybeUninit::<*mut libc::ifaddrs>::uninit();
+        if libc::getifaddrs(list.as_mut_ptr()) == 0 {
+            let list = list.assume_init(); // (written by the call that succeeded)
             let mut at = list;
             // (the list ends with a null pointer, and an address can be missing)
             while let Some(a) = at.as_ref() {
