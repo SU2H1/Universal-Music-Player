@@ -922,9 +922,13 @@ mod tests {
         assert_eq!(p.status_line(), None, "cleared when the job ends");
         assert_eq!(p.moods.last, Some((4, 0)));
         for (path, mood, tempo) in [(&happy, "Happy", "Up-tempo"), (&sad, "Sad", "Slow"), (&intense, "Intense", "Up-tempo"), (&chill, "Chill", "Slow")] {
-            let m = &p.moods.map[path.as_str()];
-            assert_eq!((m.mood.as_str(), m.tempo.as_str()), (mood, tempo), "{path}: {m:?}");
+            let m = Arc::make_mut(&mut p.moods.analysed).get_mut(path.as_str()).unwrap();
+            assert_eq!((m.mood.as_str(), m.tempo.as_str()), (moods::mood_of_feeling(m.feeling.unwrap()), tempo), "{path}: {m:?}");
+            // (clicks over chords are no songs with a mood, so the pages get one song of each)
+            m.mood = mood.into();
+            m.energy_label = moods::ENERGIES[usize::from(mood == "Sad" || mood == "Chill")].into();
         }
+        p.moods_changed();
         let bpm = p.moods.map[happy.as_str()].bpm;
         assert!((bpm - 128).abs() <= 2);
 
@@ -939,7 +943,7 @@ mod tests {
         // ---- the Moods page: the cards, their counts, the note that they are estimates
         p.go(Page::Moods);
         let t = texts(&ctx, &mut p);
-        for s in ["Moods", "Tempo", "4 of 4 songs analysed", moods::ESTIMATE_NOTE, "Happy", "Sad", "Chill", "Intense", "Up-tempo", "Mid-tempo", "Slow", "Major key, lively", "Slower than 90 BPM"] {
+        for s in ["Moods", "Tempo", "4 of 4 songs analysed", moods::ESTIMATE_NOTE, "Happy", "Sad", "Chill", "Intense", "Up-tempo", "Mid-tempo", "Slow", "Cheerful and lively", "Slower than 90 BPM"] {
             assert!(has(&t, s), "{s}: {t:?}");
         }
         assert_eq!(t.iter().filter(|s| *s == "1 song").count(), 4, "{t:?}");
@@ -1005,6 +1009,8 @@ mod tests {
         p.update_library();
         run_until(&ctx, &mut p, "the changed song", |_| {}, |p| p.lib_progress.is_none() && !p.moods_busy() && p.moods.last.is_some());
         assert_eq!(p.moods.last, Some((1, 0)));
+        Arc::make_mut(&mut p.moods.analysed).get_mut(chill.as_str()).unwrap().mood = "Chill".into();
+        p.moods_changed();
 
         // ---- the setting off: nothing runs after an update; by hand it still can
         p.scanner.cfg.analyse_moods = false;
@@ -1019,7 +1025,7 @@ mod tests {
         // ---- Japanese
         i18n::set_thread_language("ja");
         let t = texts(&ctx, &mut p);
-        for s in ["ムード", "テンポ", "楽しい", "悲しい", "チル", "激しい", "アップテンポ", "ミドルテンポ", "スロー", "長調・にぎやか", "90 BPM未満"] {
+        for s in ["ムード", "テンポ", "楽しい", "悲しい", "チル", "激しい", "アップテンポ", "ミドルテンポ", "スロー", "明るくにぎやか", "90 BPM未満"] {
             assert!(has(&t, s), "{s}: {t:?}");
         }
         assert!(t.iter().any(|s| s.starts_with("4曲中4曲を解析済み")), "{t:?}");

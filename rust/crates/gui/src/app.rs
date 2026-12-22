@@ -2221,6 +2221,7 @@ impl App {
                         (tr_text(realhires::coverart::ABOUT_CREDIT), pal.secondary),
                         (tr_text(realhires::cdrip::ABOUT_CREDIT), pal.secondary), // 2.26 (item 3)
                         (tr_text(realhires::genremap::CREDIT), pal.secondary), // 2.9 (item 11)
+                        (tr!("The mood analysis listens with YAMNet by Google (Apache License 2.0) and learned from the captions of the Song Describer Dataset (CC BY-SA 4.0).").to_string(), pal.secondary),
                         (tr!("Windows and Linux use the Inter typeface by The Inter Project Authors (SIL Open Font License 1.1).").to_string(), pal.secondary),
                         (tr_text(realhires::vsthost::TRADEMARK), pal.secondary), // 2.5 (11c)
                         (tr!("ASIO is a trademark of Steinberg Media Technologies GmbH. On Windows the ASIO outputs use Steinberg's ASIO SDK under the GNU General Public License version 3.").to_string(), pal.secondary), // 2.38
