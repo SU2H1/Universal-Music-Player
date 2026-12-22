@@ -477,15 +477,15 @@ def explain(t: Target, rows: Dict[str, Result], build_url: str,
         text.append(
             "Only a few engines flag it, none of them a major vendor, and the names are heuristic or "
             "machine-learning verdicts rather than a known malware family. This is the typical false "
-            "positive for programs packaged with PyInstaller, which ship a small launcher and compressed "
-            "Python code that such heuristics mistake for a packed program. Universal Music Player contains no "
+            "positive for a new program without a publisher's signature, which few people have downloaded "
+            "yet, so such heuristics have little to go by. Universal Music Player contains no "
             f"malware: this file was built by {built} from the public source code of this tag, and its "
             f"SHA-256 is `{t.sha256}`, so you can check that your download is the same file. Such "
-            "detections are reported to the vendor as false positives and usually disappear within "
-            "days; this table is updated every day.")
+            "detections often disappear when the vendor updates its signatures; this table is updated "
+            "every day while this is the latest release.")
     else:
         text.append(
-            "Several engines, or a major vendor, flag it. That is more than the usual PyInstaller false "
+            "Several engines, or a major vendor, flag it. That is more than the usual isolated false "
             "positive and needs a careful manual check by the maintainer. The file was built by "
             f"{built} from the public source code of this tag (SHA-256 `{t.sha256}`). Until this "
             "section says otherwise, prefer to wait for that check, or build the program from source.")
