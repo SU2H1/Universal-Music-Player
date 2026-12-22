@@ -150,6 +150,20 @@ pub fn share_logs(dir: &std::path::Path) -> Result<(), String> {
     }
 }
 
+/// The user's logo on the home screen (`applogo.rs`): a shortcut with the picture in `png`, asked
+/// for with `ask`, else only given to one that is there (`UmpActivity.homeShortcut()`, which names
+/// the answers).
+pub fn home_shortcut(png: &std::path::Path, ask: bool) -> Result<String, String> {
+    with_activity(|env, activity| {
+        use jni::objects::{JString, JValue};
+        let png = JString::new(env, png.to_string_lossy().as_ref())?;
+        let value = env
+            .call_method(activity, jni::jni_str!("homeShortcut"), jni::jni_sig!("(Ljava/lang/String;Z)Ljava/lang/String;"), &[JValue::Object(&png), JValue::Bool(ask)])?
+            .l()?;
+        env.cast_local::<JString>(value)?.try_to_string(env)
+    })
+}
+
 /// Android 1.3.0: the network in use costs nothing by the byte (Wi-Fi, Ethernet), for
 /// Settings → Library → Download from the internet → On Wi-Fi only (`netpolicy.rs`;
 /// `UmpActivity.onUnmeteredNetwork()`).

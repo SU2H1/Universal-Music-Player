@@ -3251,6 +3251,7 @@ impl Player {
             }
             self.layout_settings_ui(ui, pal); // 2.5: Settings → Appearance → Layout
             self.customize_ui(ui, pal); // 2.20 (item 17): colours and panels in one place
+            self.logo_settings_ui(ui, pal); // 2.41: a picture of the user's own as the app's logo
             ui.add_space(14.0);
             ui.label(RichText::new(tr!("Themes")).font(look::title(15.0)).color(pal.text));
             ui.add_space(4.0);
