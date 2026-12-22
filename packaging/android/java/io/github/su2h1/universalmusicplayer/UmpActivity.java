@@ -269,6 +269,52 @@ public class UmpActivity extends NativeActivity {
     }
 
     /**
+     * The user's own logo on the home screen (Settings, Appearance, App logo). Android changes an
+     * app's icon only to others built into it, so a picture of the user's own can only be the icon
+     * of a shortcut the home screen pins: this asks for it with `ask` (Android shows its own
+     * question), or gives one that is pinned already the picture in `png` (an adaptive icon's
+     * layer). Returns "asked", "updated", "none" (not pinned, not asked), "unsupported" or what
+     * went wrong.
+     */
+    public String homeShortcut(String png, boolean ask) {
+        try {
+            android.content.pm.ShortcutManager sm = getSystemService(android.content.pm.ShortcutManager.class);
+            if (sm == null) {
+                return "unsupported";
+            }
+            boolean pinned = false;
+            for (android.content.pm.ShortcutInfo i : sm.getPinnedShortcuts()) {
+                pinned |= HOME_SHORTCUT.equals(i.getId());
+            }
+            if (!pinned && !ask) {
+                return "none";
+            }
+            android.graphics.Bitmap picture = android.graphics.BitmapFactory.decodeFile(png);
+            if (picture == null) {
+                return "the picture could not be read";
+            }
+            android.content.pm.ShortcutInfo info = new android.content.pm.ShortcutInfo.Builder(this, HOME_SHORTCUT)
+                    .setShortLabel("Universal Music Player")
+                    .setIcon(android.graphics.drawable.Icon.createWithAdaptiveBitmap(picture))
+                    .setIntent(new Intent(Intent.ACTION_MAIN).setClass(this, UmpActivity.class))
+                    .build();
+            if (pinned) {
+                java.util.List<android.content.pm.ShortcutInfo> one = java.util.Collections.singletonList(info);
+                return sm.updateShortcuts(one) ? "updated" : "Android did not take the picture now";
+            }
+            if (!sm.isRequestPinShortcutSupported()) {
+                return "unsupported";
+            }
+            return sm.requestPinShortcut(info, null) ? "asked" : "unsupported";
+        } catch (RuntimeException e) {
+            return e.toString();
+        }
+    }
+
+    /** The name Android knows that shortcut by. */
+    private static final String HOME_SHORTCUT = "own-logo";
+
+    /**
      * Android 1.3.0: whether the network in use costs nothing by the byte (Wi-Fi, Ethernet), for
      * Settings, Library, Download from the internet, On Wi-Fi only. No network counts as not.
      */

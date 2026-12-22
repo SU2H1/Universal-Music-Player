@@ -187,6 +187,7 @@ fn core_texts() -> Vec<String> {
     out.extend(realhires::update::FIXED_MESSAGES.iter().map(|s| s.to_string()));
     // 2.8 (item 13): the library data's reasons
     out.extend(realhires::scrobble::FIXED_MESSAGES.iter().map(|s| s.to_string()));
+    out.extend(realhires::discord::FIXED_MESSAGES.iter().map(|s| s.to_string()));
     out.extend(realhires::librarydata::FIXED_MESSAGES.iter().map(|s| s.to_string()));
     // 2.9 (item 11): the genre map's credit in About and the messages of the Song Map's changes
     out.push(realhires::genremap::CREDIT.into());

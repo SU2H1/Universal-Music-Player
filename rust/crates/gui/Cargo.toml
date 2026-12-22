@@ -53,6 +53,8 @@ windows = { version = "0.62", features = [
     "Win32_Media_KernelStreaming",
     "Win32_Media_Multimedia",
     "Win32_Security",
+    # 2.41: the app's logo on the shortcuts to it (IShellLinkW)
+    "Win32_Storage_FileSystem",
     "Win32_System_Com",
     "Win32_System_Com_StructuredStorage",
     "Win32_System_Threading",
@@ -70,6 +72,12 @@ windows = { version = "0.62", features = [
 # would link WebKitGTK.
 [target.'cfg(any(windows, target_os = "macos"))'.dependencies]
 wry = { version = "0.58", default-features = false }
+
+# 2.41: the app's logo in the Dock and on the .app (eframe already uses these for the Dock)
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2 = "0.6.5"
+objc2-app-kit = { version = "0.3.2", default-features = false, features = ["std", "NSApplication", "NSBitmapImageRep", "NSGraphics", "NSImage", "NSImageRep", "NSResponder", "NSWorkspace"] }
+objc2-foundation = { version = "0.3.2", default-features = false, features = ["std", "NSGeometry", "NSString"] }
 
 # file dialogs and the message box when the window cannot open (not on Android, which has none of
 # its own: `filepick.rs`)

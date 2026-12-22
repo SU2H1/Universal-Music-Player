@@ -23,10 +23,20 @@ mod androidpaths;
 mod androidstorage;
 mod androidupdate; // APK 1.1: updates inside the phone app (Android's package installer)
 mod addonbrowser;
+mod addonscene; // 2026-12-22: what an add-on shows when an album is clicked
 mod addonwin;
 #[cfg(test)]
 mod addons27;
+#[cfg(test)]
+mod addonscenes;
 mod app;
+mod applogo; // 2.41: a picture of the user's own as the app's logo
+#[cfg(test)]
+mod applogo241;
+#[cfg(target_os = "macos")]
+mod applogo_mac;
+#[cfg(windows)]
+mod applogo_win;
 #[cfg(test)]
 mod auto38;
 mod audio;
@@ -45,6 +55,9 @@ mod coversearch;
 mod coverwin;
 mod delete;
 mod dialogs;
+mod discordstatus;
+#[cfg(all(test, unix))]
+mod discordtests;
 mod dspwin;
 mod editinfo;
 mod editlyrics;
@@ -73,6 +86,9 @@ mod layoutwin;
 mod leaderboard;
 mod logwin;
 mod look;
+mod miniplayer; // 2.41: the desktop mini player
+#[cfg(test)]
+mod mini241;
 mod marquee; // APK 1.2: long lines of the phone's player move from right to left
 mod library_pages;
 mod librarydatawin;
@@ -263,8 +279,6 @@ mod work;
 #[cfg(test)]
 pub static TEST_ENV: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
-const ICON: &[u8] = include_bytes!("../../../../assets/icon.png");
-
 /// The player (2.24: in an Option, so that choosing another profile can close it before the
 /// new one is made, `profilewin::switched()`).
 struct GuiApp(Option<player::Player>);
@@ -319,11 +333,6 @@ impl eframe::App for GuiApp {
     }
 }
 
-fn icon() -> Option<egui::IconData> {
-    let img = image::load_from_memory(ICON).ok()?.to_rgba8();
-    Some(egui::IconData { width: img.width(), height: img.height(), rgba: img.into_raw() })
-}
-
 /// issue #13 item 9: where Android's NativeActivity starts the app (`crates/android` builds this
 /// file as the library it loads).
 #[cfg(target_os = "android")]
@@ -346,6 +355,11 @@ fn main() {
     if args.first().map(String::as_str) == Some(realhires::update::APPLY_ARG) {
         let plan = args.get(1).map(std::path::PathBuf::from).unwrap_or_default();
         std::process::exit(realhires::update::apply_from(&plan));
+    }
+    // 2.41: the app's logo on the shortcuts of every user, with an administrator's permission
+    #[cfg(windows)]
+    if args.first().map(String::as_str) == Some(applogo::SHARED_ARG) {
+        std::process::exit(applogo_win::shared_main(args.get(1).map(String::as_str).unwrap_or_default()));
     }
     if args.iter().any(|a| a == "--version") {
         println!("universal-music-player {}", realhires::VERSION);
@@ -373,8 +387,14 @@ fn main() {
     {
         viewport = viewport.with_inner_size([w, h]).with_min_inner_size([w.min(320.0), h.min(480.0)]);
     }
-    if let Some(i) = icon() {
+    // 2.41: the user's logo, or the original
+    if let Some(i) = applogo::icon() {
         viewport = viewport.with_icon(i);
+    }
+    // Wayland shows the icon of the menu entry with this name for the window
+    #[cfg(target_os = "linux")]
+    {
+        viewport = viewport.with_app_id(applogo::DESKTOP_ID);
     }
     let options = eframe::NativeOptions { viewport, ..Default::default() };
     let res = eframe::run_native(
@@ -384,6 +404,7 @@ fn main() {
             let mut player = player::Player::new(&cc.egui_ctx, cfg, args);
             player.taskbar.attach(cc, &cc.egui_ctx); // 2.5: the Windows taskbar's buttons (nothing elsewhere)
             player.media.attach(cc, &cc.egui_ctx); // 2.17: the system's media controls
+            player.logo.attach(cc, &cc.egui_ctx); // 2.41: the user's logo on the shortcuts, the Dock's app or the menu entry
             Ok(Box::new(GuiApp(Some(player))))
         }),
     );

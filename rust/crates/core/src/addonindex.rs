@@ -1,6 +1,7 @@
 //! The add-on browser's list (2.7, issue #13 item 6, third batch; Rust app only).
 //!
-//! The add-ons anyone can install are listed in `addons/index.json` of this repository.  The
+//! The add-ons anyone can install are listed in `index.json` of the add-ons' own repository
+//! (SU2H1/Universal-Music-Player-Addons; until 2.40 `addons/index.json` of this one).  The
 //! player reads it from GitHub only when the user opens Settings → Add-ons → Browse add-ons…
 //! or presses Refresh there (`$REALHIRES_ADDON_INDEX` names another list instead: an https
 //! address, or a file on this computer, for the tests and for authors trying their entry),
@@ -14,7 +15,7 @@
 //! ```json
 //! {"format": "universal-music-player-addons", "version": 1, "addons": [
 //!   {"id": "example.song-info", "name": "Song info (example)", "version": "1.0",
-//!    "author": "…", "description": "…", "homepage": "https://…", "api": 1,
+//!    "author": "…", "description": "…", "homepage": "https://…", "api": 1, "player": "2.41.0",
 //!    "files": {"windows-x64": {"url": "https://…", "sha256": "<64 hex digits>", "size": 123456}}}]}
 //! ```
 //!
@@ -31,8 +32,8 @@ use crate::lyrics::{Transport, TransportError};
 pub const FORMAT: &str = "universal-music-player-addons";
 /// The version of the list's format this player reads.
 pub const FORMAT_VERSION: i64 = 1;
-/// The list in this repository.
-pub const INDEX_URL: &str = "https://raw.githubusercontent.com/SU2H1/Universal-Music-Player/main/addons/index.json";
+/// The list in the add-ons' repository.
+pub const INDEX_URL: &str = "https://raw.githubusercontent.com/SU2H1/Universal-Music-Player-Addons/main/index.json";
 /// Another list (an https address or a file), for the tests and for authors.
 pub const INDEX_ENV: &str = "REALHIRES_ADDON_INDEX";
 pub const MAX_INDEX_BYTES: u64 = 1 << 20;
@@ -51,7 +52,7 @@ pub const NOT_FOR_HERE: &str = "Not available for this computer.";
 pub const WRONG_HASH: &str = "the file that arrived is not the one the list names (its SHA-256 differs)";
 pub const WRONG_SIZE: &str = "the file that arrived does not have the size the list gives";
 pub const LOADING: &str = "Loading the list of add-ons…";
-pub const ABOUT: &str = "The add-ons listed here come from the list in the player's repository on GitHub. Each one is downloaded only when you install it, checked against the list, and then checked like any other add-on before it is installed.";
+pub const ABOUT: &str = "The add-ons listed here come from the list in the add-ons' repository on GitHub. Each one is downloaded only when you install it, checked against the list, and then checked like any other add-on before it is installed.";
 
 pub fn list_failed(why: &str) -> String {
     format!("The list of add-ons could not be loaded: {why}.")
@@ -69,6 +70,10 @@ pub fn skipped(n: usize) -> String {
     } else {
         format!("{n} entries of the list could not be read and are left out.")
     }
+}
+/// An add-on that uses something this player does not have yet.
+pub fn needs_player(version: &str) -> String {
+    format!("Needs version {version} of the player or a newer one.")
 }
 pub fn http_status(code: u16) -> String {
     format!("the server answered with HTTP status {code}")
@@ -99,7 +104,7 @@ pub fn platform_of(os: &str, arch: &str) -> Option<&'static str> {
     })
 }
 
-/// Where the list is read from: `$REALHIRES_ADDON_INDEX`, else this repository's.
+/// Where the list is read from: `$REALHIRES_ADDON_INDEX`, else the add-ons' repository's.
 pub fn source() -> String {
     std::env::var(INDEX_ENV).ok().filter(|v| !v.trim().is_empty()).unwrap_or_else(|| INDEX_URL.to_string())
 }
@@ -131,6 +136,8 @@ pub struct Listed {
     pub homepage: String,
     /// the version of the add-on interface it is made for
     pub api: u32,
+    /// the oldest version of the player it works in (empty: any)
+    pub player: String,
     /// platform → file
     pub files: Vec<(String, Download)>,
 }
@@ -203,6 +210,7 @@ fn listed_from(v: &Value, local: bool) -> Option<Listed> {
         description: text(v, "description", addons::MAX_DESCRIPTION),
         homepage,
         api,
+        player: text(v, "player", 40),
         files,
     })
 }
@@ -311,6 +319,8 @@ pub enum Offer {
     NotHere,
     /// made for another version of the add-on interface
     OtherInterface(u32),
+    /// needs this version of the player or a newer one
+    NeedsPlayer(String),
 }
 
 /// Whether version `a` is newer than `b` (numbers compared as numbers, the rest as text).
@@ -347,6 +357,8 @@ pub fn offer(listed: &Listed, installed: Option<&Manifest>, platform: Option<&st
             Some(Offer::OtherInterface(listed.api))
         } else if listed.file_for(platform).is_none() {
             Some(Offer::NotHere)
+        } else if newer(&listed.player, crate::VERSION) {
+            Some(Offer::NeedsPlayer(listed.player.clone()))
         } else {
             None
         }
@@ -404,11 +416,11 @@ mod tests {
 
     #[test]
     fn the_list_in_this_repository_can_be_read() {
-        // what the player reads from GitHub (`INDEX_URL`): a list, and no entry left out
+        // what players up to 2.40 read from GitHub: it must stay a list they can read
         let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../addons/index.json");
         let index = parse_index(&std::fs::read_to_string(&path).unwrap(), false).unwrap();
         assert_eq!(index.skipped, 0, "every entry of addons/index.json can be read");
-        assert!(INDEX_URL.ends_with("/main/addons/index.json"));
+        assert!(INDEX_URL.ends_with("/Universal-Music-Player-Addons/main/index.json"));
     }
 
     #[test]
@@ -447,6 +459,16 @@ mod tests {
         assert_eq!(offer(&l, Some(&m), Some("macos-arm64")), Offer::NotHere);
         l.api = 2;
         assert_eq!(offer(&l, None, here), Offer::OtherInterface(2));
+        // an add-on for a newer player is shown, but installed and updated only from that version on
+        l.api = 1;
+        l.player = "999.0.0".into();
+        assert_eq!(offer(&l, None, here), Offer::NeedsPlayer("999.0.0".into()));
+        assert_eq!(offer(&l, Some(&m), here), Offer::NeedsPlayer("999.0.0".into()));
+        assert_eq!(offer(&l, None, Some("macos-arm64")), Offer::NotHere);
+        for fine in [crate::VERSION, "2.7.0", ""] {
+            l.player = fine.into();
+            assert_eq!(offer(&l, None, here), Offer::Install, "{fine}");
+        }
         assert!(matches(&l, "") && matches(&l, "n A.ONE") && !matches(&l, "zzz"));
     }
 

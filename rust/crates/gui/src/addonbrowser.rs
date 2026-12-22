@@ -2,10 +2,10 @@
 //! the list and the download are `realhires::addonindex`).
 //!
 //! Settings → Add-ons → **Browse add-ons…** opens a window with the add-ons of the list in
-//! this repository (`addons/index.json`, read in a thread when the window opens and on
+//! the add-ons' repository (`index.json`, read in a thread when the window opens and on
 //! Refresh), with a search box.  Each add-on shows what can be done: **Install**, **Update to
 //! …** (an older version is installed; with **Remove…**), **Installed** with **Remove…**, or why it cannot be
-//! installed here (no file for this computer, another version of the add-on interface).
+//! installed here (no file for this computer, another version of the add-on interface, a newer player needed).
 //! Install and Update ask the add-on question first (`ConfirmAction::InstallListed`), then
 //! download the file for this computer in a thread (checked against the list's size and
 //! SHA-256), and check and install it as Install from file… does
@@ -241,6 +241,9 @@ pub fn addon_browser_window(p: &mut Player, ctx: &egui::Context, pal: &Palette) 
                                     }
                                     Offer::OtherInterface(api) => {
                                         ui.label(RichText::new(tr_text(&a::wrong_api(*api))).color(pal.secondary));
+                                    }
+                                    Offer::NeedsPlayer(version) => {
+                                        ui.label(RichText::new(tr_text(&ix::needs_player(version))).color(pal.secondary));
                                     }
                                 }
                                 if !l.homepage.is_empty() && ui.button(tr!("Web page")).on_hover_text(&l.homepage).clicked() {
