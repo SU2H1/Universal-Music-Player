@@ -23,9 +23,12 @@ mod androidpaths;
 mod androidstorage;
 mod androidupdate; // APK 1.1: updates inside the phone app (Android's package installer)
 mod addonbrowser;
+mod addonscene; // 2026-12-22: what an add-on shows when an album is clicked
 mod addonwin;
 #[cfg(test)]
 mod addons27;
+#[cfg(test)]
+mod addonscenes;
 mod app;
 #[cfg(test)]
 mod auto38;

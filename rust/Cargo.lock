@@ -3322,6 +3322,7 @@ dependencies = [
  "rfd",
  "skrifa",
  "souvlaki",
+ "ump-addon-vinyl",
  "webbrowser",
  "windows",
  "winit",
@@ -4244,6 +4245,13 @@ version = "2.39.0"
 [[package]]
 name = "ump-addon-example"
 version = "2.39.0"
+dependencies = [
+ "ump-addon",
+]
+
+[[package]]
+name = "ump-addon-vinyl"
+version = "1.0.0"
 dependencies = [
  "ump-addon",
 ]

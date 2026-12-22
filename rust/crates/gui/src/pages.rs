@@ -804,7 +804,7 @@ impl Player {
                 self.play_list(paths, None, &title);
             } else {
                 self.group_selected.clear();
-                self.go(Page::Album(key.clone()));
+                self.open_album_card(&key); // with an add-on's scene when one shows them
             }
         }
         if phone_multi {
@@ -993,6 +993,9 @@ impl Player {
         };
         if crate::phone::is_phone(ui.ctx()) {
             return self.phone_album_page(ui, pal, idx); // issue #13 item 9
+        }
+        if self.scene_ui(ui, pal, key, idx) {
+            return; // an add-on's scene stands in the page's place (`addonscene.rs`)
         }
         // 2.32: the header stands on the colour of the cover, painted here once its height is known
         let backdrop = ui.painter().add(egui::Shape::Noop);

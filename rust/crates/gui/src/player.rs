@@ -1180,6 +1180,8 @@ pub struct Player {
     pub dsp: crate::dspwin::Dsp,
     /// 2.7 (item 6): the add-ons (`addonwin.rs`)
     pub addons: crate::addonwin::AddonsUi,
+    /// the scene an add-on shows for the album clicked (`addonscene.rs`)
+    pub scene: crate::addonscene::SceneUi,
     /// 2.8 (item 15): the check for a newer version and Update now (`updatewin.rs`)
     pub updates: crate::updatewin::UpdatesUi,
     /// 2.8 (item 13): the library data kept with each library folder, Export/Import My Data (`librarydatawin.rs`)
@@ -1498,6 +1500,7 @@ impl Player {
             audio: Default::default(),
             dsp: crate::dspwin::Dsp::new(),
             addons: Default::default(),
+            scene: Default::default(),
             updates: Default::default(),
             libdata: Default::default(),
             scrobble: Default::default(),
@@ -3814,6 +3817,7 @@ impl Player {
         self.dsp_tick(); // 2.5: FFmpeg's filters for the DSP chain, once known
         self.kept_files_tick(); // 2.38.1: a damaged player.json and the like, told once
         self.addons_tick(); // 2.7 (item 6): the add-ons start, hear what plays, are answered
+        self.scene_tick(); // the record of a clicked album (`addonscene.rs`)
         self.updates_tick(); // 2.8 (item 15): the check for a newer version, Update now
         // 2.16: neither the library folders' own data nor the month's playlist while another
         // computer's library is in use (that computer keeps its own)
@@ -5080,6 +5084,8 @@ impl Player {
                 self.done_selecting(); // as Done (2.3)
             } else if !had_dialog && self.page == Page::NowPlaying && self.lyrics_wide && self.np_mode() == NpMode::Wide {
                 self.lyrics_wide = false; // Lyrics only: Esc brings the cover back (2.3)
+            } else if !had_dialog && self.scene.close() {
+                // an add-on's scene: Esc shows the album's page (`addonscene.rs`)
             } else if !had_dialog && self.selected_songs.len() > 1 {
                 self.forget_chosen_songs(); // 2.6 (1k): several chosen songs
             } else if !had_dialog {

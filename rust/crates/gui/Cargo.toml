@@ -80,6 +80,10 @@ winit = { version = "0.30.13", features = ["android-native-activity"] }
 jni = "0.22.4"
 ndk-context = "0.1.1"
 
+[dev-dependencies]
+# the Vinyl player add-on's scene, shown by the app's tests (`addonscenes.rs`)
+ump-addon-vinyl = { path = "../addon-vinyl" }
+
 [build-dependencies]
 winresource = "0.1"
 image = { version = "0.25", default-features = false, features = ["png"] }

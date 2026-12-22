@@ -191,3 +191,5 @@ Everything learned while building the app, moved out of `CLAUDE.md` on 2026-12-0
 - An exported Android activity (the launcher's must be) gets intents from every app on the phone: never start, open or trust what such an intent carries unless it holds a secret this app put into its own `PendingIntent` (`Installer.SECRET`, Android 1.4.2).
 - A service that refuses a batch refuses it for one bad entry: halve it until the entry is alone, never drop the batch (`scrobble::Sieve`, 2.38.2).
 - `s[..8]` on text from outside panics when byte 8 is inside a character: use `s.get(..8)` (2.38.2, `addonindex::is_https()`).
+- An add-on's scene (2.41, `addonscene.rs`) moves by rotating its shapes, and a filled rectangle thinner than about two pixels comes out as broken pieces: draw thin edges as `line` shapes. A shape that waits behind another one that fades in shows through it: keep it at `alpha` 0 until the one in front is opaque.
+- With animations off (`phoneanim::on()` false: the tests, `REALHIRES_NO_ANIMATION`) a scene stands at its end at once, so a test never waits for it (2.41).

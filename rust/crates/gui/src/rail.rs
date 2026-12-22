@@ -272,7 +272,10 @@ impl Player {
         let tip = if item.pinned { format!("{}\n{}", item.label, tr!("Pinned")) } else { item.label.clone() };
         let resp = resp.on_hover_cursor(egui::CursorIcon::PointingHand).on_hover_text(tip);
         if resp.clicked() {
-            self.go(item.page.clone());
+            match &item.page {
+                Page::Album(key) => self.open_album_card(key),
+                page => self.go(page.clone()),
+            }
         }
         let (kind, key) = (item.kind.clone(), item.key.clone());
         resp.context_menu(|ui| {

@@ -3655,3 +3655,22 @@ they play in one sitting) in place of the second. Nothing is sent anywhere.
 - **The Daily Mix** is made from what was known at midnight, so playing it does not change it; a song disliked meanwhile
   still leaves at once. The monthly playlist and the Moods pages use the same ranks.
 - The strengths were set with a simulated listener (the figures are in the changelog's 2.39.0 entry).
+
+## 2.41 (built on 2026-12-22)
+
+The user asked (2026-12-22): "add addon where when user clicks on album, it plays an animation of a vinyl coming out of
+a vinyl jacket (with jacket picture and it plays on a vinyl player."
+
+### Settled while building
+
+- It is an add-on, as asked: without it (or with it switched off) a click on an album opens its page as before. It is for
+  the desktop version.
+- A click on an album's cover (the Albums page, an artist's page, Home's rows, the sidebar's covers) shows the jacket
+  with the album's cover; the record slides out, lands on the turntable and turns, and the album starts when the needle
+  comes down. The sidebar and the playback bar stay in reach.
+- **Show album** and Esc open the album's page with the track list; before the needle is down that starts nothing.
+- A song of the album that plays already goes on, and one that is paused is resumed.
+- The record turns only while a song of the album plays, and the tonearm stands where the album has got to.
+- With animations switched off, the record lies on the turntable at once.
+- Add-ons cannot draw, so the add-on describes the scene (shapes and key frames) and the player draws it. The add-on
+  stays small, looks right at every size and in every theme, and other add-ons can show scenes of their own.

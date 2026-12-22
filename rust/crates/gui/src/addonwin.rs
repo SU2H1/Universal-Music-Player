@@ -219,6 +219,7 @@ impl Player {
                     "notify" => self.addons.notices.push_back((name, request.text)),
                     _ => {}
                 },
+                Happening::Scene { click, scene } => self.scene_answer(click, scene),
                 Happening::Failed(text) => self.addons.notices.push_back((tr!("Add-ons").to_string(), tr_text(&text))),
             }
         }
@@ -387,6 +388,9 @@ impl Player {
                     if m.dsp {
                         // second batch: what it does to the sound
                         ui.label(RichText::new(tr!("Processes the sound, after the VST plugins.")).color(pal.secondary));
+                    }
+                    if m.scene {
+                        ui.label(RichText::new(tr!("Shows an animation when you click an album.")).color(pal.secondary));
                     }
                     if !m.commands.is_empty() {
                         let titles: Vec<&str> = m.commands.iter().map(|c| c.title.as_str()).collect();
