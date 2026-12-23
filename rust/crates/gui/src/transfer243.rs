@@ -281,7 +281,7 @@ fn the_phone_receives_songs_playlists_and_marks_243() {
     p.go(Page::Network(String::new()));
     screen.wait(&mut p, "Songs from a computer");
     assert!(!p.remote_serves() && p.remote.server.is_none());
-    screen.press(&mut p, "Receive songs from a computer");
+    screen.press(&mut p, "Receive songs over Wi-Fi");
     assert!(p.scanner.cfg.receive_songs && realhires::settings::load(None).receive_songs);
     screen.until(&mut p, "the phone to receive", |p| p.remote.server.is_some() && p.remote.hub.as_ref().is_some_and(|h| h.inbox().is_open()));
     screen.wait(&mut p, "Songs are saved in");

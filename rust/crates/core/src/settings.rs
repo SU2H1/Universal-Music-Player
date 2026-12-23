@@ -661,7 +661,7 @@ settings! {
            volume, change Up Next and play songs of this library, from its Network page. A computer must first be \
            paired with the code this one shows under Pair a Computer…, and a pairing can be removed here at any time. \
            Only computers on your local network are answered."), Bool, None, None, NUMS;
-    receive_songs: bool = false, "Network", "Receive songs from a computer",
+    receive_songs: bool = false, "Network", "Receive songs over Wi-Fi",
         s("Let the desktop app copy songs, their lyrics files, playlists, likes and dislikes to this phone, from its \
            Network page. A computer must first be paired with the code shown under Pair a Computer…, and it adds only \
            what is not here: nothing on this phone is changed or deleted. Only computers on the same network (this \

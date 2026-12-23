@@ -198,6 +198,16 @@ pub fn tilt_now() -> Option<egui::Vec2> {
     (x.is_finite() && y.is_finite()).then(|| egui::vec2(x, y))
 }
 
+/// Android 1.7: this app's public folder on each of the phone's storages (`Android/media/<package>`,
+/// `UmpActivity.mediaDirs()`), which a computer sees over USB and Android makes on asking.
+pub fn media_dirs() -> Result<Vec<std::path::PathBuf>, String> {
+    let text = with_activity(|env, activity| {
+        let value = env.call_method(activity, jni::jni_str!("mediaDirs"), jni::jni_sig!("()Ljava/lang/String;"), &[])?.l()?;
+        env.cast_local::<jni::objects::JString>(value)?.try_to_string(env)
+    })?;
+    Ok(text.lines().filter(|l| !l.is_empty()).map(std::path::PathBuf::from).collect())
+}
+
 /// 2.43, receiving songs from a computer (`UmpActivity.receiving()`, `Receiving.java`): `on` while
 /// the phone receives (it then answers a computer's search on Wi-Fi), and `title` and `text` of
 /// the notification that keeps the app running while a computer is connected (both empty: none).

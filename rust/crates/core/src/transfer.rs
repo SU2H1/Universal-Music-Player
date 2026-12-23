@@ -43,7 +43,7 @@ const DIGEST: u64 = 32;
 /// A lyrics file is a text of a few kilobytes; more than this is not one.
 pub const MAX_LYRICS: u64 = 2 * 1024 * 1024;
 /// Room left on the phone after a song.
-const KEEP_FREE: u64 = 200 * 1024 * 1024;
+pub(crate) const KEEP_FREE: u64 = 200 * 1024 * 1024;
 /// The start of the name of a song that is still arriving (the library's folders skip it).
 const PART: &str = ".realhires-recv-";
 /// How far two lengths of the same song may differ, in seconds.
@@ -52,7 +52,7 @@ const SAME_LENGTH: f64 = 2.0;
 const MAX_DEPTH: usize = 8;
 
 pub const NOT_RECEIVING: &str =
-    "The phone does not receive songs now. On it, open Network and turn on Receive songs from a computer.";
+    "The phone does not receive songs now. On it, open Network and turn on Receive songs over Wi-Fi.";
 pub const NO_FOLDER: &str = "The phone could not save songs in its music folder. On it, allow the app to manage all files.";
 pub const FULL: &str = "The phone has no room left for more songs.";
 pub const DAMAGED: &str = "The song did not arrive as it was sent.";
@@ -82,6 +82,8 @@ pub struct Have {
     pub file: String,
     /// whether a lyrics file (.lrc or .txt) lies beside it
     pub lyrics: bool,
+    /// its path there, only over USB (`phoneusb.rs`), where the computer writes beside it itself
+    pub path: String,
 }
 
 impl Have {
@@ -98,11 +100,12 @@ impl Have {
             size: t.size,
             file: paths::file_name(&t.path),
             lyrics: lrc.is_some() || txt.is_some(),
+            path: String::new(),
         }
     }
 
-    fn to_json(&self) -> Value {
-        Obj::new()
+    pub(crate) fn to_json(&self) -> Value {
+        let o = Obj::new()
             .put("code", self.code.as_str())
             .put("title", self.title.as_str())
             .put("artist", self.artist.as_str())
@@ -112,11 +115,11 @@ impl Have {
             .put("duration", self.duration)
             .put("size", self.size)
             .put("file", self.file.as_str())
-            .put("lyrics", self.lyrics)
-            .build()
+            .put("lyrics", self.lyrics);
+        if self.path.is_empty() { o } else { o.put("path", self.path.as_str()) }.build()
     }
 
-    fn from_json(v: &Value) -> Option<Have> {
+    pub(crate) fn from_json(v: &Value) -> Option<Have> {
         let s = |k: &str| v.get(k).and_then(Value::as_str).unwrap_or("").to_string();
         let n = |k: &str| v.get(k).and_then(Value::as_i64).unwrap_or(0);
         let code = s("code");
@@ -131,6 +134,7 @@ impl Have {
             size: n("size"),
             file: s("file"),
             lyrics: v.get("lyrics").and_then(Value::as_bool).unwrap_or(false),
+            path: s("path"),
         })
     }
 }
@@ -148,23 +152,27 @@ pub struct Inventory {
     pub disliked: Vec<String>,
 }
 
-fn codes_json(codes: &[String]) -> Value {
+pub(crate) fn codes_json(codes: &[String]) -> Value {
     Value::Array(codes.iter().map(|c| Value::Str(c.clone())).collect())
 }
 
-fn codes_of(v: Option<&Value>) -> Vec<String> {
+pub(crate) fn codes_of(v: Option<&Value>) -> Vec<String> {
     v.and_then(Value::as_array)
         .map(|a| a.iter().filter_map(Value::as_str).filter(|c| remote::is_code(c)).map(str::to_string).collect())
         .unwrap_or_default()
 }
 
-fn playlist_json(name: &str, codes: &[String]) -> Value {
+pub(crate) fn playlist_json(name: &str, codes: &[String]) -> Value {
     Obj::new().put("name", name).put("songs", codes_json(codes)).build()
 }
 
 impl Inventory {
     pub fn to_json(&self) -> String {
-        let v = Obj::new()
+        json::dumps(&self.value(), json::Style::COMPACT)
+    }
+
+    pub(crate) fn value(&self) -> Value {
+        Obj::new()
             .put("format", FORMAT)
             .put("version", VERSION)
             .put("name", self.name.as_str())
@@ -173,12 +181,14 @@ impl Inventory {
             .put("playlists", Value::Array(self.playlists.iter().map(|(n, c)| playlist_json(n, c)).collect()))
             .put("liked", codes_json(&self.liked))
             .put("disliked", codes_json(&self.disliked))
-            .build();
-        json::dumps(&v, json::Style::COMPACT)
+            .build()
     }
 
     pub fn from_json(text: &str) -> Option<Inventory> {
-        let v = json::parse(text).ok()?;
+        Inventory::from_value(&json::parse(text).ok()?)
+    }
+
+    pub(crate) fn from_value(v: &Value) -> Option<Inventory> {
         if v.get("format").and_then(Value::as_str) != Some(FORMAT) {
             return None;
         }
@@ -200,7 +210,7 @@ impl Inventory {
 // ------------------------------------------------------------------ comparing ---
 
 /// The artist a song is compared and filed by.
-fn artist_of(t: &Track) -> &str {
+pub(crate) fn artist_of(t: &Track) -> &str {
     if t.artist.trim().is_empty() {
         &t.album_artist
     } else {
@@ -210,7 +220,7 @@ fn artist_of(t: &Track) -> &str {
 
 /// A name as it is compared: compatibility forms joined, case folded, white space as one space.
 /// (Brackets stay: "Song (Remix)" is another song than "Song".)
-fn folded(text: &str) -> String {
+pub(crate) fn folded(text: &str) -> String {
     use unicode_normalization::UnicodeNormalization;
     let t: String = text.nfkc().collect();
     crate::pyunicode::casefold(&t).split_whitespace().collect::<Vec<_>>().join(" ")
@@ -579,7 +589,7 @@ fn refusal(e: &std::io::Error) -> Refused {
 }
 
 /// A file name a phone's storage takes, its extension kept.
-fn clean_file(name: &str) -> String {
+pub(crate) fn clean_file(name: &str) -> String {
     let ext = paths::extension(name);
     let stem = tagformat::safe_file_name(&name[..name.len() - ext.len()]);
     format!("{}{ext}", if stem.is_empty() { "Song" } else { &stem })
@@ -588,7 +598,7 @@ fn clean_file(name: &str) -> String {
 /// `place` ("Artist/Album/01 Song.flac", as another computer named it) as a path below the
 /// receiving folder: every part cleaned, none of them "..", at most `MAX_DEPTH` folders.  None
 /// when the library does not read such files.
-fn clean_place(place: &str, extensions: &BTreeSet<String>) -> Option<PathBuf> {
+pub(crate) fn clean_place(place: &str, extensions: &BTreeSet<String>) -> Option<PathBuf> {
     let mut parts: Vec<&str> = place.split(['/', '\\']).filter(|p| !p.trim().is_empty() && !matches!(*p, "." | "..")).collect();
     let file = parts.pop()?;
     let ext = paths::extension(file);
@@ -797,7 +807,7 @@ pub struct Order {
 impl Order {
     /// The songs already on the phone whose lyrics file here is missing there: (path here, code
     /// there).
-    fn missing_lyrics(&self) -> Vec<(String, String)> {
+    pub(crate) fn missing_lyrics(&self) -> Vec<(String, String)> {
         let mut v: Vec<(String, String)> =
             self.there.iter().filter(|(_, c)| self.no_lyrics.contains(*c)).map(|(p, c)| (p.clone(), c.clone())).collect();
         v.sort();
@@ -902,7 +912,7 @@ fn failure(e: ureq::Error) -> Failure {
 }
 
 /// Waits before the next try of a connection that was lost; false when the user stopped it.
-fn pause(seconds: u64, stop: &AtomicBool) -> bool {
+pub(crate) fn pause(seconds: u64, stop: &AtomicBool) -> bool {
     for _ in 0..seconds * 10 {
         if stop.load(Ordering::Relaxed) {
             return false;

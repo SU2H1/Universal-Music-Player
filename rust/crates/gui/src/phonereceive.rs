@@ -2,7 +2,7 @@
 //! 2026-12-22, "seamless file transfer via app to apk"); the computer's page is `phonesend.rs`,
 //! the shared part and its rules are `realhires::transfer`.
 //!
-//! * The switch is "Receive songs from a computer" (`receive_songs`, a phone's setting only), at
+//! * The switch is "Receive songs over Wi-Fi" (`receive_songs`, a phone's setting only), at
 //!   the top of the phone's Network page and in Settings → Network.  While it is on, the paired
 //!   remote's server runs (`remotectl.rs`) and its inbox is open (`receive_open()`).
 //! * `receive_tick()` (every frame, also while the app is hidden) adds the playlists, likes and
@@ -62,7 +62,7 @@ impl Player {
         self.scanner.cfg.library_folders.iter().find(|f| !f.trim().is_empty()).cloned()
     }
 
-    fn receive_signature(&self) -> u64 {
+    pub(crate) fn receive_signature(&self) -> u64 {
         use std::hash::{Hash, Hasher};
         let mut h = std::collections::hash_map::DefaultHasher::new();
         self.scanner.cfg.library_folders.hash(&mut h);
@@ -128,7 +128,7 @@ impl Player {
         self.receive_background(&hub, idle);
     }
 
-    fn receive_arrivals(&mut self, arrivals: Vec<Arrival>) {
+    pub(crate) fn receive_arrivals(&mut self, arrivals: Vec<Arrival>) {
         let now = crate::player::wall_clock();
         for a in arrivals {
             match a {
@@ -211,8 +211,9 @@ impl Player {
     pub fn receive_part(&mut self, ui: &mut Ui, pal: &Palette) {
         ui.label(RichText::new(tr!("Songs from a computer")).font(look::title(17.0)).color(pal.text));
         ui.add_space(4.0);
+        self.tray_part(ui, pal); // Android 1.7: over a plain USB cable, with nothing to turn on
         let mut on = self.scanner.cfg.receive_songs;
-        if ui.checkbox(&mut on, tr!("Receive songs from a computer")).changed() {
+        if ui.checkbox(&mut on, tr!("Receive songs over Wi-Fi")).changed() {
             self.set_receive(on);
         }
         ui.add_space(4.0);
@@ -220,7 +221,7 @@ impl Player {
         if !on {
             secondary(
                 ui,
-                tr!("The desktop app then sees which of its songs are not on this phone and copies those, with their lyrics files, your playlists, likes and dislikes. Nothing on this phone is deleted."),
+                tr!("For copying without a cable, on the same Wi-Fi network or this phone's own hotspot."),
             );
             ui.add_space(16.0);
             return;
@@ -266,7 +267,7 @@ impl Player {
         ui.add_space(6.0);
         secondary(
             ui,
-            tr!("Fastest is a USB cable: connect it, then turn on USB tethering in the phone's settings (Hotspot & tethering). The same Wi-Fi network, or this phone's own Wi-Fi hotspot, works too."),
+            tr!("Both must be on the same Wi-Fi network, or the computer on this phone's own hotspot."),
         );
         let addresses = self.receive_addresses();
         if !addresses.is_empty() {

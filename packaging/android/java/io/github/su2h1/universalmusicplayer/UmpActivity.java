@@ -372,6 +372,21 @@ public class UmpActivity extends NativeActivity {
     }
 
     /**
+     * Called by the app from its own thread (Android 1.7, songs copied from a computer over USB):
+     * the app's public folder on each storage, one path a line. Android makes them on asking.
+     */
+    @SuppressWarnings("deprecation") // (the only way to these folders; nothing in them is for MediaStore)
+    public String mediaDirs() {
+        StringBuilder all = new StringBuilder();
+        for (java.io.File dir : getExternalMediaDirs()) {
+            if (dir != null) { // (a storage that is not there now)
+                all.append(dir.getAbsolutePath()).append('\n');
+            }
+        }
+        return all.toString();
+    }
+
+    /**
      * Called by the app from its own thread when it changed (Android 1.6, songs copied from a
      * computer): whether the phone receives songs, and the notification's title and text while a
      * computer is connected (empty: none is) ({@link Receiving}).

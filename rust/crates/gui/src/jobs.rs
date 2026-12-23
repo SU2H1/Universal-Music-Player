@@ -40,6 +40,8 @@ pub enum JobKind {
     Rip,
     /// 2.43: songs being copied to a phone (`phonesend.rs`)
     Transfer,
+    /// 2.45: a phone was connected by USB (`phonesend.rs`)
+    Phone,
 }
 
 /// One row of the area.
@@ -81,6 +83,7 @@ impl Job {
             JobKind::LibraryData => tr!("Hide this (Settings → Library shows the data from another computer again)").into(),
             JobKind::Scrobbling => tr!("Hide this (Settings → Scrobbling shows your services)").into(),
             JobKind::Rip => tr!("Close the Rip Audio CD window").into(),
+            JobKind::Phone => tr!("Hide this until the phone is connected again (Network shows it too)").into(),
             JobKind::Transfer if self.fraction.is_none() => tr!("Hide this").into(),
             JobKind::Transfer => tr!("Stop copying (the songs copied so far stay on the phone)").into(),
         }
@@ -174,6 +177,7 @@ impl Player {
             jobs.push(Job { kind: JobKind::Rip, text, fraction, stop: fraction.is_none() });
         }
         jobs.extend(self.phone_job()); // 2.43
+        jobs.extend(self.plugged_job()); // 2.45
         // the jobs that run before the notes, each group in the order above
         jobs.sort_by_key(|j| j.is_note());
         jobs
@@ -218,6 +222,7 @@ impl Player {
                 }
             }
             JobKind::Transfer => self.phone_job_stop(),
+            JobKind::Phone => self.plugged_seen(false),
         }
     }
 
@@ -256,6 +261,7 @@ impl Player {
                     self.go(Page::Network(key));
                 }
             }
+            JobKind::Phone => self.plugged_seen(true),
             JobKind::Library | JobKind::MusicBrainz | JobKind::Loudness | JobKind::WebInfo => {}
         }
     }

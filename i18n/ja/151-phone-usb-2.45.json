@@ -1,0 +1,25 @@
+{
+  "strings": {
+    "Hide this until the phone is connected again (Network shows it too)": "スマートフォンをつなぎ直すまで非表示にする（「ネットワーク」にも表示されます）",
+    "Receive songs over Wi-Fi": "Wi-Fi で曲を受け取る",
+    "For copying without a cable, on the same Wi-Fi network or this phone's own hotspot.": "ケーブルを使わずに、同じ Wi-Fi ネットワークまたはこのスマートフォンのアクセス ポイントでコピーするための設定です。",
+    "Both must be on the same Wi-Fi network, or the computer on this phone's own hotspot.": "両方を同じ Wi-Fi ネットワークにつなぐか、コンピュータをこのスマートフォンのアクセス ポイントにつないでください。",
+    "Copy songs to {name}": "「{name}」に曲をコピー",
+    "To copy songs, playlists, likes and dislikes to your Android phone, connect it with a USB cable, tap the USB notification on the phone and choose File transfer. Universal Music Player 1.7 or later must be on the phone and must have been opened once.": "曲、プレイリスト、「お気に入り」と「好きじゃない」を Android スマートフォンにコピーするには、USB ケーブルでつなぎ、スマートフォンの USB の通知をタップして「ファイル転送」を選んでください。スマートフォンに Universal Music Player 1.7 以降が必要で、一度開いておく必要があります。",
+    "Without a cable: on the phone, open Network and turn on Receive songs over Wi-Fi, then choose Look for Phones here. Both need the same Wi-Fi network, or the phone's hotspot.": "ケーブルを使わない場合: スマートフォンで「ネットワーク」を開いて「Wi-Fi で曲を受け取る」をオンにし、ここで「スマートフォンを探す」を選んでください。両方が同じ Wi-Fi ネットワークか、スマートフォンのアクセス ポイントにつながっている必要があります。",
+    "Connected by USB": "USB で接続中",
+    "Connect the phone with its USB cable, tap the USB notification on it and choose File transfer.": "スマートフォンを USB ケーブルでつなぎ、スマートフォンの USB の通知をタップして「ファイル転送」を選んでください。",
+    "Now open Universal Music Player on the phone: it adds them to its library by itself.": "次に、スマートフォンで Universal Music Player を開いてください。自動でライブラリに追加されます。",
+    "The phone has not answered for a while. This can take a few minutes after files changed on it; keep it connected and unlocked.": "スマートフォンからしばらく応答がありません。スマートフォンのファイルが変わった後は、数分かかることがあります。つないだまま、ロックを解除しておいてください。",
+    "Connect this phone to the computer with a USB cable, tap the USB notification and choose File transfer. Then open Universal Music Player on the computer: this phone is on its Network page.": "このスマートフォンを USB ケーブルでコンピュータにつなぎ、USB の通知をタップして「ファイル転送」を選んでください。次に、コンピュータで Universal Music Player を開くと、「ネットワーク」ページにこのスマートフォンが表示されます。",
+    "The desktop app sees which of its songs are not on this phone and copies those, with their lyrics files, your playlists, likes and dislikes. Nothing on this phone is deleted.": "デスクトップ版のアプリが、このスマートフォンにない曲を調べ、歌詞ファイル、プレイリスト、「お気に入り」と「好きじゃない」と一緒にコピーします。このスマートフォンにあるものは削除されません。",
+    "The phone is not connected by USB now, or its USB mode is not File transfer.": "スマートフォンが USB で接続されていないか、USB の使用モードが「ファイル転送」になっていません。",
+    "The phone does not show its files yet. Unlock it, tap the USB notification on it and choose File transfer.": "スマートフォンのファイルがまだ見えません。ロックを解除し、スマートフォンの USB の通知をタップして「ファイル転送」を選んでください。",
+    "Universal Music Player 1.7 or later was not found on the phone. Install it there, open it once and let it manage all files.": "スマートフォンに Universal Music Player 1.7 以降が見つかりませんでした。インストールして一度開き、「すべてのファイルの管理」を許可してください。",
+    "The phone's app has no music folder. On the phone, add one in Settings → Library.": "スマートフォンのアプリに音楽フォルダがありません。スマートフォンの「設定 → ライブラリ」で追加してください。",
+    "Another program on this computer is using the phone. Close it (in a Linux file manager, eject the phone), then try again.": "このコンピュータの別のプログラムがスマートフォンを使っています。そのプログラムを閉じて（Linux のファイル マネージャでは、スマートフォンを取り出して）、もう一度お試しください。",
+    "This computer does not let programs use the phone's USB connection. On Linux, install your system's MTP support (libmtp) and connect the phone again.": "このコンピュータでは、プログラムがスマートフォンの USB 接続を使うことを許可されていません。Linux では、システムの MTP サポート（libmtp）をインストールして、スマートフォンをつなぎ直してください。",
+    "The phone did not take this file.": "スマートフォンがこのファイルを受け付けませんでした。",
+    "The USB connection to the phone was lost. Connect it again and choose File transfer on it.": "スマートフォンとの USB 接続が切れました。もう一度つなぎ、スマートフォンで「ファイル転送」を選んでください。"
+  }
+}

@@ -37,6 +37,17 @@ ring = { version = "0.17.14", default-features = false }
 roxmltree = "0.21"
 socket2 = { version = "0.6", features = ["all"] }
 
+# 2.45: phones connected by a plain USB cable (MTP; MIT/Apache, Rust only: Windows' own driver for
+# phones, the USB device itself on macOS and Linux); not for the phone's app
+[target.'cfg(not(target_os = "android"))'.dependencies]
+mtp-rs = "0.43.1"
+futures = { version = "0.3", default-features = false, features = ["std", "executor"] }
+bytes = "1"
+
+# (a phone made of a folder, for the tests)
+[target.'cfg(not(target_os = "android"))'.dev-dependencies]
+mtp-rs = { version = "0.43.1", features = ["virtual-device"] }
+
 # 2.43: the free space of the folder received songs go to and the device's own addresses
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"
