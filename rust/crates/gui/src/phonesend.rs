@@ -8,8 +8,9 @@
 //!   tethering), and those paired before.
 //! * A phone's page (`phone_page()`, key [`phone_key`]) pairs with the code the phone shows, then
 //!   asks what it has and compares it with the library in a thread ([`plan`]): the songs that are
-//!   not there, by album, and the playlists, each with a tick box.  Everything is ticked when it
-//!   fits on the phone, else nothing.
+//!   not there and the playlists, each with a tick box.  Everything is ticked when it fits on
+//!   the phone, else nothing.  How they are shown (2.48: artists, albums, songs or playlists,
+//!   filtered by what is on the phone) is `phoneviews.rs`.
 //! * 2.45 (the user's ask of 2026-12-23, "Make it work via just normal usb connection instead of
 //!   using network stuff"): a phone in its USB mode "File transfer" is found when it is plugged in
 //!   (`phones_watch()`), is listed first, needs no pairing and has a row at the foot of the sidebar
@@ -27,6 +28,7 @@ use egui::{pos2, vec2, Align2, CornerRadius, Rect, RichText, Sense, Ui};
 use realhires::fix::fmt_bytes;
 use realhires::i18n::tr_text;
 use realhires::musiclib::Track;
+use realhires::playerstate::PHONE_VIEWS;
 use realhires::phoneusb::{self, cable, Plugged};
 use realhires::remote::{self, Link};
 use realhires::transfer::{self, Inventory, Order, Step, Summary};
@@ -36,16 +38,14 @@ use crate::icons::{self, Icon};
 use crate::jobs::{Job, JobKind};
 use crate::library_pages::back_link;
 use crate::look::{self, Palette};
-use crate::pages::{elided, pill};
-use crate::player::{count, plural, Page, Player};
+use crate::player::{count, Page, Player};
 
 /// The start of a Network page key that is a phone.
 pub const PHONE_PREFIX: &str = "phone\u{1f}";
 /// The room left on the phone after everything is copied (`transfer` refuses a song sooner).
-const KEEP_FREE: u64 = 200 * 1024 * 1024;
+pub(crate) const KEEP_FREE: u64 = 200 * 1024 * 1024;
 /// How often a shown page looks whether the library, playlists or marks changed.
 const CHECK: Duration = Duration::from_secs(1);
-const ROW: f32 = 34.0;
 
 /// The Network page key of the phone whose description is at `location`.
 pub fn phone_key(location: &str) -> String {
@@ -99,7 +99,7 @@ impl Way {
     }
 }
 
-fn number(n: usize) -> String {
+pub(crate) fn number(n: usize) -> String {
     realhires::stats::thousands(n as i64)
 }
 
@@ -109,14 +109,15 @@ fn size(t: &Track) -> u64 {
 
 // --------------------------------------------------------------- what to copy ---
 
-/// Songs of one album that are not on the phone.
+/// An artist or album of the library.
 #[derive(Clone, Debug, PartialEq)]
-pub struct AlbumRow {
+pub struct Set {
     pub title: String,
+    /// an album's artist
     pub artist: String,
-    pub songs: Vec<Track>,
-    pub bytes: u64,
-    /// title, artist and song titles in lower case, for the search
+    /// its songs (indexes of `Plan::songs`), in order
+    pub songs: Vec<usize>,
+    /// its names and those of its songs in lower case, for the search
     text: String,
 }
 
@@ -139,10 +140,15 @@ pub struct ListRow {
 /// This computer's library beside a phone's.
 #[derive(Clone, Debug, Default)]
 pub struct Plan {
-    /// the songs compared, and how many of them are on the phone
-    pub mine: usize,
+    /// the songs compared, album after album, and those of them on the phone
+    pub songs: Vec<Track>,
     pub there: HashMap<String, String>,
-    pub albums: Vec<AlbumRow>,
+    pub albums: Vec<Set>,
+    /// 2.48: the performing artists, as on the Artists page (a song of two is under both)
+    pub artists: Vec<Set>,
+    /// each song's album, and what the search looks through
+    album_of: Vec<usize>,
+    text: Vec<String>,
     /// the missing songs' sizes, by path
     pub missing: HashMap<String, u64>,
     pub lists: Vec<ListRow>,
@@ -157,31 +163,44 @@ pub struct Plan {
 pub fn plan(tracks: &[Track], playlists: &[(String, String, Vec<String>)], liked: &[String], disliked: &[String], phone: &Inventory) -> Plan {
     let mine: Vec<Track> = tracks.iter().filter(|t| !upnp::is_network_path(&t.path)).cloned().collect();
     let there = transfer::compare(&mine, &phone.songs);
-    let mut albums: Vec<AlbumRow> = vec![];
+    let missing: HashMap<String, u64> = mine.iter().filter(|t| !there.contains_key(&t.path)).map(|t| (t.path.clone(), size(t))).collect();
+    // ---- the albums, and the songs in their order
+    let mut found: Vec<(String, String, Vec<Track>)> = vec![];
     let mut index: HashMap<(String, String), usize> = HashMap::new();
-    let mut missing = HashMap::new();
-    for t in mine.iter().filter(|t| !there.contains_key(&t.path)) {
-        missing.insert(t.path.clone(), size(t));
+    for t in mine {
         let artist = if t.album_artist.trim().is_empty() { &t.artist } else { &t.album_artist };
         // (songs without an album are together, whoever sings them)
-        let key = if t.album.trim().is_empty() { (String::new(), String::new()) } else { (t.album.to_lowercase(), artist.to_lowercase()) };
+        let none = t.album.trim().is_empty();
+        let key = if none { Default::default() } else { (t.album.to_lowercase(), artist.to_lowercase()) };
         let i = *index.entry(key).or_insert_with(|| {
-            let artist = if t.album.trim().is_empty() { String::new() } else { artist.clone() };
-            albums.push(AlbumRow { title: t.album.clone(), artist, songs: vec![], bytes: 0, text: String::new() });
-            albums.len() - 1
+            found.push((t.album.clone(), if none { String::new() } else { artist.clone() }, vec![]));
+            found.len() - 1
         });
-        albums[i].bytes += size(t);
-        albums[i].songs.push(t.clone());
+        found[i].2.push(t);
     }
-    for a in &mut albums {
-        a.songs.sort_by_cached_key(|t| (t.disc, t.track, t.title.to_lowercase(), t.path.clone()));
-        a.text = format!("{}\n{}", a.title, a.artist).to_lowercase();
-        for t in &a.songs {
-            a.text.push('\n');
-            a.text.push_str(&format!("{}\n{}", t.title, t.artist).to_lowercase());
-        }
+    found.sort_by_cached_key(|(title, artist, _)| (title.trim().is_empty(), artist.to_lowercase(), title.to_lowercase()));
+    let (mut mine, mut albums, mut album_of) = (vec![], vec![], vec![]);
+    for (title, artist, mut songs) in found {
+        songs.sort_by_cached_key(|t| (t.disc, t.track, t.title.to_lowercase(), t.path.clone()));
+        album_of.resize(mine.len() + songs.len(), albums.len());
+        albums.push(Set { title, artist, songs: (mine.len()..mine.len() + songs.len()).collect(), text: String::new() });
+        mine.append(&mut songs);
     }
-    albums.sort_by_cached_key(|a| (a.title.trim().is_empty(), a.artist.to_lowercase(), a.title.to_lowercase()));
+    let text: Vec<String> = mine.iter().map(|t| format!("{}\n{}\n{}", shown_name(t), t.artist, t.album).to_lowercase()).collect();
+    // ---- the artists
+    let at: HashMap<&str, usize> = mine.iter().enumerate().map(|(i, t)| (t.path.as_str(), i)).collect();
+    let mut artists: Vec<Set> = realhires::musiclib::artists(&mine)
+        .into_iter()
+        .map(|g| {
+            let mut songs: Vec<usize> = g.tracks.iter().filter_map(|t| at.get(t.path.as_str()).copied()).collect();
+            songs.sort_unstable();
+            Set { title: g.name, artist: String::new(), songs, text: String::new() }
+        })
+        .collect();
+    for s in albums.iter_mut().chain(&mut artists) {
+        let names = std::iter::once(format!("{}\n{}", s.title, s.artist).to_lowercase());
+        s.text = names.chain(s.songs.iter().map(|i| text[*i].clone())).collect::<Vec<_>>().join("\n");
+    }
     let known: HashSet<&str> = mine.iter().map(|t| t.path.as_str()).collect();
     let lists = playlists
         .iter()
@@ -213,7 +232,8 @@ pub fn plan(tracks: &[Track], playlists: &[(String, String, Vec<String>)], liked
             lrc.is_some() || txt.is_some()
         })
         .count();
-    Plan { mine: mine.len(), albums, missing, lists, likes: new(liked), dislikes: new(disliked), lyrics, there }
+    let (likes, dislikes) = (new(liked), new(disliked));
+    Plan { songs: mine, albums, artists, album_of, text, missing, lists, likes, dislikes, lyrics, there }
 }
 
 /// What the ticks add up to.
@@ -226,11 +246,68 @@ pub struct Totals {
     pub dislikes: usize,
 }
 
-/// One row of the songs' list.
+/// 2.48: what the page of a phone shows (kept in player.json, `PlayerState::phone_view`).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum View {
+    #[default]
+    Artists,
+    Albums,
+    Songs,
+    Lists,
+}
+
+impl View {
+    pub const ALL: [View; 4] = [View::Artists, View::Albums, View::Songs, View::Lists];
+
+    pub fn of(code: &str) -> View {
+        PHONE_VIEWS.iter().position(|c| *c == code).map_or(View::Artists, |i| View::ALL[i])
+    }
+
+    pub fn code(self) -> &'static str {
+        PHONE_VIEWS[self as usize]
+    }
+}
+
+/// 2.48: which songs show ("filter all songs instead of non transferred songs").
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Show {
+    /// not on the phone
+    #[default]
+    Missing,
+    All,
+    There,
+}
+
+/// An artist or album as its card shows it.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Card {
+    /// its index in `Plan::artists` or `Plan::albums`
+    pub set: usize,
+    /// its songs that the filter lets through, those of them not on the phone, and their size
+    pub songs: usize,
+    pub missing: Vec<usize>,
+    pub bytes: u64,
+}
+
+/// One row of an opened artist or album.
 #[derive(Clone, Copy, Debug, PartialEq)]
-enum Row {
+pub enum Row {
+    /// the head of an album of the opened artist: its index in `Shown::cards`
     Album(usize),
-    Song(usize, usize),
+    Song(usize),
+}
+
+/// What the view, the filter and the search leave.
+#[derive(Debug, Default)]
+pub struct Shown {
+    /// the artists or albums (of an opened artist: its albums with this artist's songs)
+    pub cards: Vec<Card>,
+    /// an opened artist's or album's rows
+    pub rows: Vec<Row>,
+    /// the songs, or those of `rows`
+    pub songs: Vec<usize>,
+    /// the playlists
+    pub lists: Vec<usize>,
 }
 
 /// The page of one phone.
@@ -248,9 +325,12 @@ pub struct PhoneView {
     /// when the thread began, or its last answer came
     since: Option<Instant>,
     pub error: String,
-    /// the playlists show instead of the songs
-    pub lists: bool,
+    pub view: View,
+    pub show: Show,
     pub query: String,
+    /// 2.48: the artist or album that is open (its title and artist), and the search before
+    pub open: Option<(String, String)>,
+    pub(crate) query_before: String,
     /// the songs and playlists ticked
     pub picked: HashSet<String>,
     pub picked_lists: HashSet<String>,
@@ -258,11 +338,14 @@ pub struct PhoneView {
     known: HashSet<String>,
     /// whether new ones are ticked (everything fitted when the page was first shown)
     all: Option<bool>,
-    open: HashSet<(String, String)>,
-    /// counts every change of the ticks, the plan, the search and the opened albums
-    version: u64,
+    /// counts every change of the ticks, the plan, the view, the filter and the search
+    pub(crate) version: u64,
     totals: Option<(u64, Totals)>,
-    rows: Option<(u64, Arc<Vec<Row>>)>,
+    shown: Option<(u64, Arc<Shown>)>,
+    /// the albums (`LibView::albums`) of the artists drawn so far, of the library `art.0`
+    pub(crate) art: (u64, HashMap<usize, Vec<usize>>),
+    /// where the cards' tick circles are (for the tests)
+    pub ticks: Vec<(String, Rect)>,
 }
 
 impl PhoneView {
@@ -284,6 +367,7 @@ impl PhoneView {
         // (a playlist that is on the phone already has nothing to tick)
         self.picked_lists.retain(|id| plan.lists.iter().any(|l| l.id == *id && l.gains > 0));
         self.plan = Some(Arc::new(plan));
+        self.art.1.clear();
         self.version += 1;
     }
 
@@ -313,47 +397,119 @@ impl PhoneView {
         t
     }
 
-    fn rows(&mut self) -> Arc<Vec<Row>> {
-        if let Some((v, r)) = &self.rows {
+    /// The opened artist or album.
+    pub fn opened<'a>(&self, plan: &'a Plan) -> Option<&'a Set> {
+        let (title, artist) = self.open.as_ref()?;
+        let sets = if self.view == View::Artists { &plan.artists } else { &plan.albums };
+        sets.iter().find(|s| s.title == *title && s.artist == *artist)
+    }
+
+    /// What shows now, made once per change.
+    pub fn shown(&mut self) -> Arc<Shown> {
+        if let Some((v, r)) = &self.shown {
             if *v == self.version {
                 return r.clone();
             }
         }
-        let mut rows = vec![];
-        if let Some(plan) = &self.plan {
-            let words: Vec<String> = self.query.to_lowercase().split_whitespace().map(str::to_string).collect();
-            for (i, a) in plan.albums.iter().enumerate().filter(|(_, a)| words.iter().all(|w| a.text.contains(w.as_str()))) {
-                rows.push(Row::Album(i));
-                if self.open.contains(&(a.title.clone(), a.artist.clone())) {
-                    rows.extend((0..a.songs.len()).map(|s| Row::Song(i, s)));
-                }
-            }
-        }
-        let rows = Arc::new(rows);
-        self.rows = Some((self.version, rows.clone()));
-        rows
+        let shown = Arc::new(self.plan.as_ref().map(|p| self.make_shown(p)).unwrap_or_default());
+        self.shown = Some((self.version, shown.clone()));
+        shown
     }
 
-    /// Ticks or unticks every song the search shows (all of them without one).
-    pub fn pick_shown(&mut self, on: bool) {
-        let Some(plan) = self.plan.clone() else { return };
-        if self.lists {
-            self.picked_lists.clear();
-            if on {
-                self.picked_lists.extend(plan.lists.iter().filter(|l| l.gains > 0).map(|l| l.id.clone()));
+    fn make_shown(&self, plan: &Plan) -> Shown {
+        let words: Vec<String> = self.query.to_lowercase().split_whitespace().map(str::to_string).collect();
+        let has = |text: &str| words.iter().all(|w| text.contains(w.as_str()));
+        let there = |i: usize| plan.there.contains_key(&plan.songs[i].path);
+        let passes = |i: usize| match self.show {
+            Show::All => true,
+            Show::Missing => !there(i),
+            Show::There => there(i),
+        };
+        let card = |set: usize, songs: &[usize]| {
+            let missing: Vec<usize> = songs.iter().copied().filter(|i| !there(*i)).collect();
+            Card { set, songs: songs.len(), bytes: missing.iter().map(|i| size(&plan.songs[*i])).sum(), missing }
+        };
+        let mut out = Shown::default();
+        if let Some(set) = self.opened(plan).filter(|_| matches!(self.view, View::Artists | View::Albums)) {
+            out.songs = set.songs.iter().copied().filter(|i| passes(*i) && has(&plan.text[*i])).collect();
+            // (the songs are in the albums' order)
+            for songs in out.songs.chunk_by(|a, b| plan.album_of[*a] == plan.album_of[*b]) {
+                if self.view == View::Artists {
+                    out.rows.push(Row::Album(out.cards.len()));
+                    out.cards.push(card(plan.album_of[songs[0]], songs));
+                }
+                out.rows.extend(songs.iter().map(|i| Row::Song(*i)));
             }
-        } else {
-            for r in self.rows().iter() {
-                if let Row::Album(i) = r {
-                    self.pick(plan.albums[*i].songs.iter().map(|t| &t.path), on);
+            return out;
+        }
+        match self.view {
+            View::Artists | View::Albums => {
+                let sets = if self.view == View::Artists { &plan.artists } else { &plan.albums };
+                for (i, s) in sets.iter().enumerate().filter(|(_, s)| has(&s.text)) {
+                    let songs: Vec<usize> = s.songs.iter().copied().filter(|i| passes(*i)).collect();
+                    if !songs.is_empty() {
+                        out.cards.push(card(i, &songs));
+                    }
                 }
             }
+            View::Songs => out.songs = (0..plan.songs.len()).filter(|i| passes(*i) && has(&plan.text[*i])).collect(),
+            View::Lists => {
+                let passes = |l: &ListRow| match self.show {
+                    Show::All => true,
+                    Show::Missing => l.gains > 0,
+                    Show::There => l.there,
+                };
+                out.lists = (0..plan.lists.len()).filter(|i| passes(&plan.lists[*i]) && has(&plan.lists[*i].name.to_lowercase())).collect();
+            }
         }
+        out
+    }
+
+    #[cfg(test)]
+    pub fn type_query(&mut self, text: &str) {
+        self.query = text.into();
         self.version += 1;
     }
 
-    fn pick<'a>(&mut self, songs: impl Iterator<Item = &'a String>, on: bool) {
-        for p in songs {
+    /// Another view: nothing stays open.
+    pub fn set_view(&mut self, view: View) {
+        self.close();
+        self.view = view;
+        self.version += 1;
+    }
+
+    /// Opens an artist or album; the search starts again in it.
+    pub fn open(&mut self, set: &Set) {
+        self.open = Some((set.title.clone(), set.artist.clone()));
+        self.query_before = std::mem::take(&mut self.query);
+        self.version += 1;
+    }
+
+    /// Back to the cards, with the search that was there.
+    pub fn close(&mut self) {
+        if self.open.take().is_some() {
+            self.query = std::mem::take(&mut self.query_before);
+            self.version += 1;
+        }
+    }
+
+    /// Ticks or unticks everything that shows.
+    pub fn pick_shown(&mut self, on: bool) {
+        let Some(plan) = self.plan.clone() else { return };
+        let shown = self.shown();
+        for l in shown.lists.iter().map(|i| &plan.lists[*i]).filter(|l| l.gains > 0) {
+            if on {
+                self.picked_lists.insert(l.id.clone());
+            } else {
+                self.picked_lists.remove(&l.id);
+            }
+        }
+        self.pick(&plan, shown.cards.iter().flat_map(|c| &c.missing).chain(&shown.songs), on);
+    }
+
+    /// Ticks or unticks songs (indexes of `Plan::songs`); those on the phone have no tick.
+    pub fn pick<'a>(&mut self, plan: &Plan, songs: impl Iterator<Item = &'a usize>, on: bool) {
+        for p in songs.map(|i| &plan.songs[*i].path).filter(|p| plan.missing.contains_key(*p)) {
             if on {
                 self.picked.insert(p.clone());
             } else {
@@ -361,6 +517,16 @@ impl PhoneView {
             }
         }
         self.version += 1;
+    }
+
+    /// Whether these songs are ticked; None: some of them.
+    pub fn ticked(&self, plan: &Plan, songs: &[usize]) -> Option<bool> {
+        let n = songs.iter().filter(|i| self.picked.contains(&plan.songs[**i].path)).count();
+        match n {
+            0 => Some(false),
+            n if n == songs.len() => Some(true),
+            _ => None,
+        }
     }
 }
 
@@ -390,6 +556,8 @@ pub struct Sending {
     pub ended: Option<(Summary, Result<(), String>)>,
     /// the titles of the songs that failed are looked up here
     titles: HashMap<String, String>,
+    /// the songs' paths, in order (the cover of the one that is copied)
+    paths: Vec<String>,
 }
 
 impl Drop for Sending {
@@ -550,7 +718,7 @@ impl Player {
     }
 
     /// Asks the phone what it has (`ask`) or compares again with what it said last.
-    fn phone_compare(&mut self, location: &str, ask: bool) {
+    pub(crate) fn phone_compare(&mut self, location: &str, ask: bool) {
         let Some(way) = self.phone_way(location) else { return };
         let sig = self.phone_signature();
         let v = self.phones.views.entry(location.to_string()).or_default();
@@ -662,7 +830,7 @@ impl Player {
         let Some(v) = self.phones.views.get(location) else { return };
         let (Some(plan), Some(inv)) = (v.plan.clone(), v.inv.clone()) else { return };
         let going = v.going(&plan);
-        let songs: Vec<Track> = plan.albums.iter().flat_map(|a| a.songs.iter()).filter(|t| going.contains(&t.path)).cloned().collect();
+        let songs: Vec<Track> = plan.songs.iter().filter(|t| going.contains(&t.path)).cloned().collect();
         let on_phone = |p: &&String| plan.there.contains_key(*p) || going.contains(*p);
         let order = Order {
             playlists: plan
@@ -675,6 +843,7 @@ impl Player {
             disliked: plan.dislikes.iter().filter(on_phone).cloned().collect(),
             there: plan.there.clone(),
             no_lyrics: inv.songs.iter().filter(|h| !h.lyrics).map(|h| h.code.clone()).collect(),
+            songs_only: self.state.phone_songs_only,
             folders: self.scanner.cfg.library_folders.iter().map(|f| realhires::paths::abspath(f)).collect(),
             songs,
         };
@@ -690,6 +859,7 @@ impl Player {
             stop: stop.clone(),
             ended: None,
             titles: order.songs.iter().map(|t| (t.path.clone(), shown_title(t))).collect(),
+            paths: order.songs.iter().map(|t| t.path.clone()).collect(),
         });
         let (tx, ctx) = (self.phones.tx.clone(), self.ctx.clone());
         let _ = std::thread::Builder::new().name("phone-send".into()).spawn(move || {
@@ -852,9 +1022,26 @@ impl Player {
             self.go(Page::Network(String::new()));
             return;
         }
-        ui.label(RichText::new(&name).font(look::title(28.0)).color(pal.text));
-        ui.add_space(6.0);
         let usb = usb_of(location).map(str::to_string);
+        // 2.48: the phone, its name and how it is reached
+        ui.horizontal(|ui| {
+            let (tile, _) = ui.allocate_exact_size(vec2(46.0, 46.0), Sense::hover());
+            ui.painter().rect_filled(tile, CornerRadius::same(11), pal.accent);
+            icons::paint(ui.painter(), tile.shrink(10.0), Icon::Phone, pal.on_accent);
+            ui.add_space(6.0);
+            ui.vertical(|ui| {
+                ui.spacing_mut().item_spacing.y = 1.0;
+                ui.add(egui::Label::new(RichText::new(&name).font(look::title(24.0)).color(pal.text)).truncate());
+                let how = match &usb {
+                    Some(k) if self.phones.is_plugged(k) => tr!("Connected by USB"),
+                    Some(_) => tr!("Not connected"),
+                    None if self.remote_link(location).is_some() => tr!("Over the network"),
+                    None => tr!("Not paired yet"),
+                };
+                ui.label(RichText::new(how).font(look::text(12.0)).color(pal.secondary));
+            });
+        });
+        ui.add_space(8.0);
         if let Some(key) = &usb {
             self.phones.seen.insert(key.clone());
         } else if self.remote_link(location).is_none() {
@@ -967,120 +1154,21 @@ impl Player {
         }
     }
 
-    /// The songs that are not there and the playlists, with their tick boxes.
-    fn phone_choice(&mut self, ui: &mut Ui, pal: &Palette, location: &str, plan: &Arc<Plan>, inv: &Inventory) {
-        let missing: u64 = plan.missing.values().sum();
-        let mut line = if plan.missing.is_empty() {
-            tr!("All {n} songs of your library are on the phone.", n = number(plan.mine)).to_string()
-        } else {
-            tr!(
-                "{there} of your {all} songs are on the phone. {n} are not ({size}).",
-                there = number(plan.there.len()),
-                all = number(plan.mine),
-                n = number(plan.missing.len()),
-                size = fmt_bytes(missing as f64)
-            )
-            .to_string()
-        };
-        if let Some(f) = inv.free {
-            line.push(' ');
-            line.push_str(&tr!("The phone has {size} free.", size = fmt_bytes(f as f64)));
-        }
-        ui.label(RichText::new(line).color(pal.text));
-        ui.label(
-            RichText::new(tr!("Lyrics files beside the songs go along, and so do your likes and dislikes; a song you marked on the phone keeps its mark. Nothing on the phone is deleted."))
-                .color(pal.secondary)
-                .small(),
-        );
-        ui.add_space(8.0);
-        let mut again = false;
-        let v = self.phones.views.get_mut(location).unwrap();
-        ui.horizontal(|ui| {
-            for (lists, text) in [
-                (false, tr!("Songs ({n})", n = number(plan.missing.len()))),
-                (true, tr!("Playlists ({n})", n = number(plan.lists.len()))),
-            ] {
-                if ui.selectable_label(v.lists == lists, text).clicked() {
-                    v.lists = lists;
-                }
-            }
-            ui.add_space(10.0);
-            if ui.button(tr!("Select All")).clicked() {
-                v.pick_shown(true);
-            }
-            if ui.button(tr!("Select None")).clicked() {
-                v.pick_shown(false);
-            }
-            again = ui.add_enabled(!v.working, egui::Button::new(if v.working { tr!("Looking…") } else { tr!("Look Again") })).clicked();
-            if !v.lists {
-                let search = egui::TextEdit::singleline(&mut v.query).hint_text(tr!("Songs, albums, artists")).desired_width(ui.available_width().min(220.0));
-                if ui.add(search).changed() {
-                    v.version += 1;
-                }
-            }
-        });
-        ui.add_space(6.0);
-        // ---- the list, above the foot with the button
-        let foot = 58.0;
-        let height = (ui.available_height() - foot).max(ROW * 2.0);
-        if v.lists {
-            playlist_rows(ui, pal, v, plan, height);
-        } else {
-            song_rows(ui, pal, v, plan, height);
-        }
-        // ---- the foot
-        let t = v.totals();
-        let fits = inv.free.is_none_or(|f| t.bytes == 0 || t.bytes + KEEP_FREE <= f);
-        let some = t != Totals::default() || plan.lyrics > 0;
-        let mut send = false;
-        ui.separator();
-        ui.horizontal(|ui| {
-            let busy = self.phones.running();
-            ui.add_enabled_ui(some && fits && !busy, |ui| send = pill(ui, pal, Icon::Phone, tr!("Copy to Phone")).clicked());
-            ui.add_space(8.0);
-            ui.vertical(|ui| {
-                ui.add_space(6.0);
-                let mut parts = vec![format!("{} ({})", plural(t.songs, "song"), fmt_bytes(t.bytes as f64))];
-                if t.lists > 0 {
-                    parts.push(count(t.lists, n_!("1 playlist"), n_!("{n} playlists")));
-                }
-                if t.likes > 0 {
-                    parts.push(count(t.likes, n_!("1 like"), n_!("{n} likes")));
-                }
-                if t.dislikes > 0 {
-                    parts.push(count(t.dislikes, n_!("1 dislike"), n_!("{n} dislikes")));
-                }
-                if plan.lyrics > 0 {
-                    parts.push(count(plan.lyrics, n_!("the lyrics of 1 song that is there"), n_!("the lyrics of {n} songs that are there")));
-                }
-                ui.label(RichText::new(parts.join(" · ")).color(pal.text));
-                let note = if !fits {
-                    Some(tr!("There is not enough room on the phone. Select fewer songs."))
-                } else if busy {
-                    Some(tr!("Songs are being copied to another phone now."))
-                } else {
-                    None
-                };
-                if let Some(n) = note {
-                    ui.label(RichText::new(n).color(pal.accent).small());
-                }
-            });
-        });
-        if again {
-            self.phone_compare(location, true);
-        }
-        if send {
-            self.phone_send(location);
-        }
-    }
-
     /// The transfer that runs, or how it ended.
     fn phone_progress(&mut self, ui: &mut Ui, pal: &Palette) {
+        // 2.48: the cover of the song that is copied
+        let at = self.phones.sending.as_ref().filter(|s| s.running()).and_then(|s| s.paths.get(s.now().song.saturating_sub(1)).cloned());
+        let art = at.as_ref().and_then(|p| self.song_cover(p));
         let Some(s) = self.phones.sending.as_ref() else { return };
         let (mut stop, mut done) = (false, false);
         match &s.ended {
             None => {
                 let l = s.now();
+                if at.is_some() {
+                    let (r, _) = ui.allocate_exact_size(vec2(148.0, 148.0), Sense::hover());
+                    crate::player::cover(ui.painter(), r, art.as_ref(), &l.title, 10);
+                    ui.add_space(10.0);
+                }
                 let stopping = s.stop.load(Ordering::Relaxed);
                 let head = if stopping {
                     tr!("Stopping…").to_string()
@@ -1172,126 +1260,20 @@ fn copied_text(n: usize, name: &str) -> String {
     songs.replace("{name}", name)
 }
 
+/// A song's title, else its file name.
+pub(crate) fn shown_name(t: &Track) -> String {
+    if t.title.trim().is_empty() {
+        realhires::paths::file_name(&t.path)
+    } else {
+        t.title.clone()
+    }
+}
+
 fn shown_title(t: &Track) -> String {
-    let title = if t.title.trim().is_empty() { realhires::paths::file_name(&t.path) } else { t.title.clone() };
+    let title = shown_name(t);
     if t.artist.trim().is_empty() {
         title
     } else {
         format!("{title} — {}", t.artist)
     }
-}
-
-/// A tick box at the left of `rect`: Some(its new state) when it, or the row, was clicked.
-/// `on` None: some of the album's songs are ticked.
-fn tick(ui: &mut Ui, rect: Rect, id: impl std::hash::Hash + std::fmt::Debug, on: Option<bool>, enabled: bool) -> Option<bool> {
-    let mut now = on.unwrap_or(false);
-    let area = Rect::from_min_size(rect.min, vec2(28.0, rect.height()));
-    let r = ui
-        .scope_builder(egui::UiBuilder::new().max_rect(area).id_salt(id).layout(egui::Layout::left_to_right(egui::Align::Center)), |ui| {
-            ui.add_enabled(enabled, egui::Checkbox::without_text(&mut now).indeterminate(on.is_none()))
-        })
-        .inner;
-    r.changed().then(|| on != Some(true))
-}
-
-fn row_back(ui: &Ui, pal: &Palette, rect: Rect, i: usize) {
-    if ui.rect_contains_pointer(rect) {
-        ui.painter().rect_filled(rect, CornerRadius::same(6), pal.row_hover);
-    } else if i % 2 == 1 {
-        ui.painter().rect_filled(rect, CornerRadius::same(6), pal.zebra);
-    }
-}
-
-fn song_rows(ui: &mut Ui, pal: &Palette, v: &mut PhoneView, plan: &Plan, height: f32) {
-    let rows = v.rows();
-    ui.spacing_mut().item_spacing.y = 0.0;
-    egui::ScrollArea::vertical().id_salt("phone-songs").max_height(height).min_scrolled_height(height).auto_shrink([false, false]).show_rows(ui, ROW, rows.len(), |ui, range| {
-        for i in range {
-            let (rect, resp) = ui.allocate_exact_size(vec2(ui.available_width(), ROW), Sense::click());
-            row_back(ui, pal, rect, i);
-            let right = rect.right() - 8.0;
-            match rows[i] {
-                Row::Album(a) => {
-                    let album = &plan.albums[a];
-                    let key = (album.title.clone(), album.artist.clone());
-                    let open = v.open.contains(&key);
-                    let n = album.songs.iter().filter(|t| v.picked.contains(&t.path)).count();
-                    let on = if n == 0 { Some(false) } else if n == album.songs.len() { Some(true) } else { None };
-                    if let Some(on) = tick(ui, rect.with_min_x(rect.left() + 6.0), ("phone-album", &key), on, true) {
-                        v.pick(album.songs.iter().map(|t| &t.path), on);
-                    } else if resp.clicked() {
-                        if !v.open.remove(&key) {
-                            v.open.insert(key);
-                        }
-                        v.version += 1;
-                    }
-                    icons::paint(
-                        ui.painter(),
-                        Rect::from_center_size(pos2(rect.left() + 44.0, rect.center().y), vec2(14.0, 14.0)),
-                        if open { Icon::ChevronUp } else { Icon::ChevronDown },
-                        pal.secondary,
-                    );
-                    let what = format!("{} · {}", plural(album.songs.len(), "song"), fmt_bytes(album.bytes as f64));
-                    let end = ui.painter().text(pos2(right, rect.center().y), Align2::RIGHT_CENTER, what, look::text(12.0), pal.secondary);
-                    let title = if album.title.trim().is_empty() { tr!("Songs without an album").to_string() } else { album.title.clone() };
-                    let shown = if album.artist.is_empty() { title } else { format!("{title} — {}", album.artist) };
-                    let g = elided(ui, &shown, look::title(13.0), pal.text, end.left() - rect.left() - 74.0);
-                    ui.painter().galley(pos2(rect.left() + 60.0, rect.center().y - g.size().y / 2.0), g, pal.text);
-                }
-                Row::Song(a, s) => {
-                    let t = &plan.albums[a].songs[s];
-                    let on = v.picked.contains(&t.path);
-                    let changed = tick(ui, rect.with_min_x(rect.left() + 34.0), ("phone-song", &t.path), Some(on), true);
-                    if changed.is_some() || resp.clicked() {
-                        v.pick(std::iter::once(&t.path), !on);
-                    }
-                    let end = ui.painter().text(pos2(right, rect.center().y), Align2::RIGHT_CENTER, fmt_bytes(t.size as f64), look::text(12.0), pal.secondary);
-                    let g = elided(ui, &shown_title(t), look::text(13.0), pal.text, end.left() - rect.left() - 80.0);
-                    ui.painter().galley(pos2(rect.left() + 66.0, rect.center().y - g.size().y / 2.0), g, pal.text);
-                }
-            }
-        }
-    });
-}
-
-fn playlist_rows(ui: &mut Ui, pal: &Palette, v: &mut PhoneView, plan: &Plan, height: f32) {
-    if plan.lists.is_empty() {
-        ui.allocate_ui(vec2(ui.available_width(), height), |ui| {
-            ui.set_min_height(height);
-            ui.label(RichText::new(tr!("You have no playlists with songs yet.")).color(pal.secondary));
-        });
-        return;
-    }
-    ui.spacing_mut().item_spacing.y = 0.0;
-    egui::ScrollArea::vertical().id_salt("phone-lists").max_height(height).min_scrolled_height(height).auto_shrink([false, false]).show_rows(ui, ROW, plan.lists.len(), |ui, range| {
-        for i in range {
-            let l = &plan.lists[i];
-            let (rect, resp) = ui.allocate_exact_size(vec2(ui.available_width(), ROW), Sense::click());
-            row_back(ui, pal, rect, i);
-            let on = v.picked_lists.contains(&l.id);
-            let can = l.gains > 0;
-            let changed = tick(ui, rect.with_min_x(rect.left() + 6.0), ("phone-list", &l.id), Some(on), can);
-            if can && (changed.is_some() || resp.clicked()) {
-                if !v.picked_lists.remove(&l.id) {
-                    v.picked_lists.insert(l.id.clone());
-                }
-                v.version += 1;
-            }
-            let mut what = if !can {
-                tr!("On the phone").to_string()
-            } else if l.there {
-                count(l.gains, n_!("On the phone, gains 1 song"), n_!("On the phone, gains {n} songs"))
-            } else {
-                tr!("New on the phone, {songs}", songs = plural(l.songs.len(), "song")).to_string()
-            };
-            if !l.missing.is_empty() {
-                let bytes: u64 = l.missing.iter().filter_map(|p| plan.missing.get(p)).sum();
-                what = format!("{what} · {}", tr!("{size} to copy", size = fmt_bytes(bytes as f64)));
-            }
-            let end = ui.painter().text(pos2(rect.right() - 8.0, rect.center().y), Align2::RIGHT_CENTER, what, look::text(12.0), pal.secondary);
-            let color = if can { pal.text } else { pal.secondary };
-            let g = elided(ui, &l.name, look::title(13.0), color, end.left() - rect.left() - 50.0);
-            ui.painter().galley(pos2(rect.left() + 38.0, rect.center().y - g.size().y / 2.0), g, color);
-        }
-    });
 }

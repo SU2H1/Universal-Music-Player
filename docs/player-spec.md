@@ -3937,6 +3937,21 @@ The user: "provide karake with its own UI", then "add option to not make song in
 - **The microphone, your own voice and the background** are used less while singing, so they are behind **Mic and background**.
 - Any add-on can have such a screen; what the player gives it is in `docs/components.md`.
 
+## 2.48: the page of a phone (built on 2026-12-23)
+
+The user, after copying to a real phone over USB: "it worked, could you improve on UI and options to display artists
+instead of rows of songs, albums etc" and "option to filter and also add songs only no lrc, filter all songs instead of non
+transfered songs etc".
+
+### Settled while building
+
+- **Four views**: Artists (first), Albums, Songs, Playlists. The view is remembered, the filter starts at what is not on the
+  phone each time the app starts.
+- **Artists are those of the Artists page**, so a song of two artists is under both and ticked in both at once.
+- **Songs on the phone show with "All songs" and "On the phone" but have no tick**: a song is still never copied twice.
+- **"Songs only"** is about the lyrics files (`.lrc`, `.txt`) beside the songs. Likes, dislikes and ticked playlists go along
+  as before, and lyrics inside a song's own file stay in it, because the file is copied as it is.
+
 ## 2.49: genres the map does not have (built on 2026-12-23)
 
 The user: "auto place genre on map that doesn't exist based on analysis", "so genres that aren't recognized by app but

@@ -27,7 +27,7 @@
     "Pair this computer with {name} once: on the phone, open Network, choose Pair a Computer… and type here the code that appears.": "一度だけこのコンピュータを「{name}」とペアリングしてください。スマートフォンで「ネットワーク」を開いて「コンピュータとペアリング…」を選び、表示されたコードをここに入力します。",
     "All {n} songs of your library are on the phone.": "ライブラリの {n}曲すべてがスマートフォンにあります。",
     "{there} of your {all} songs are on the phone. {n} are not ({size}).": "{all}曲のうち {there}曲がスマートフォンにあります。{n}曲はまだありません（{size}）。",
-    "The phone has {size} free.": "スマートフォンの空き容量は {size} です。",
+    "The phone has {size} free.": "空き容量は {size} です。",
     "Lyrics files beside the songs go along, and so do your likes and dislikes; a song you marked on the phone keeps its mark. Nothing on the phone is deleted.": "曲の横にある歌詞ファイルと、「お気に入り」と「好きじゃない」も一緒にコピーされます。スマートフォンですでに印を付けた曲は、その印のままです。スマートフォンにあるものは削除されません。",
     "Songs ({n})": "曲（{n}）",
     "Playlists ({n})": "プレイリスト（{n}）",

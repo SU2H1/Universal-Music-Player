@@ -201,6 +201,7 @@ mod netpage;
 mod playon;
 mod phonereceive;
 mod phonesend;
+mod phoneviews;
 mod phonetray; // Android 1.7: songs from a computer over a plain USB cable, the phone's side
 mod remotectl;
 mod connlib;

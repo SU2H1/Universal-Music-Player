@@ -800,6 +800,8 @@ pub struct Order {
     pub there: HashMap<String, String>,
     /// the songs on the phone (codes there) that have no lyrics file yet
     pub no_lyrics: HashSet<String>,
+    /// 2.48: the songs only, without the lyrics files beside them
+    pub songs_only: bool,
     /// this computer's library folders
     pub folders: Vec<String>,
 }
@@ -808,6 +810,9 @@ impl Order {
     /// The songs already on the phone whose lyrics file here is missing there: (path here, code
     /// there).
     pub(crate) fn missing_lyrics(&self) -> Vec<(String, String)> {
+        if self.songs_only {
+            return vec![];
+        }
         let mut v: Vec<(String, String)> =
             self.there.iter().filter(|(_, c)| self.no_lyrics.contains(*c)).map(|(p, c)| (p.clone(), c.clone())).collect();
         v.sort();
@@ -953,7 +958,9 @@ fn send_all(base: &str, token: &str, order: &Order, stop: &AtomicBool, report: &
         match sent {
             Ok(code) => {
                 done.songs += 1;
-                done.lyrics += link.lyrics(&t.path, &code)?;
+                if !order.songs_only {
+                    done.lyrics += link.lyrics(&t.path, &code)?;
+                }
                 there.insert(t.path.clone(), code.clone());
                 report(Step::Sent(t.path.clone(), code));
             }

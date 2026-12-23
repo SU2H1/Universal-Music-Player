@@ -405,7 +405,7 @@ impl Run<'_> {
             match sent {
                 Ok(mut have) => {
                     self.done.songs += 1;
-                    let n = self.lyrics(&t.path, &have.path).await?;
+                    let n = if order.songs_only { 0 } else { self.lyrics(&t.path, &have.path).await? };
                     self.done.lyrics += n;
                     have.lyrics = n > 0;
                     let code = have.code.clone();
