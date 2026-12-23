@@ -49,9 +49,10 @@ fn name_of(start: &str, after: i64) -> (String, i64) {
     (format!("{start}{n}{EXT}"), n)
 }
 
-/// Whether `path` is a plain absolute path (nothing in it goes up).
+/// Whether `path` is a plain absolute path (nothing in it goes up): a phone's, also when a
+/// Windows computer reads it, or one of this system.
 fn plain(path: &str) -> bool {
-    path.starts_with('/') && Path::new(path).components().all(|c| matches!(c, Component::RootDir | Component::Normal(_)))
+    (path.starts_with('/') || Path::new(path).is_absolute()) && !Path::new(path).components().any(|c| matches!(c, Component::ParentDir | Component::CurDir))
 }
 
 // ------------------------------------------------------------- the phone's list ---

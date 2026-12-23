@@ -9,6 +9,7 @@
 
 use egui::{pos2, vec2, Event, Pos2, Rect, Vec2};
 use mtp_rs::virtual_device::{register_virtual_device, unregister_virtual_device, VirtualDeviceConfig, VirtualStorageConfig};
+use realhires::netshare::song_hash;
 use realhires::phoneusb::{self, Plugged, Tray};
 use realhires::settings::Settings;
 use realhires::{i18n, musiclib, playerstate};
@@ -129,6 +130,28 @@ fn song(dir: &Path, n: usize, title: &str, album: &str) -> String {
     path
 }
 
+/// Android's name of the storage.
+const STORAGE: &str = "/storage/emulated/0";
+
+/// Rewrites the files `<start>*.json` in `dir`, which name songs of the folder `storage`, as if
+/// that were a phone's storage, or back from there.  (The phone's app runs on this system here,
+/// and a computer must get along with a phone's paths, on Windows above all.)
+fn renamed(dir: &Path, start: &str, storage: &Path, songs: &[&str], to_phone: bool) {
+    let storage = storage.to_string_lossy();
+    let there = |p: &str| format!("{STORAGE}{}", p[storage.len()..].replace('\\', "/"));
+    let quoted = |p: &str| p.replace('\\', "\\\\");
+    let mut pairs: Vec<(String, String)> = songs.iter().map(|p| (song_hash(p), song_hash(&there(p)))).collect();
+    let music = format!("{storage}{}Music", std::path::MAIN_SEPARATOR);
+    pairs.extend(songs.iter().copied().chain([music.as_str(), &*storage]).map(|p| (quoted(p), there(p))));
+    for e in std::fs::read_dir(dir).unwrap().flatten().filter(|e| e.file_name().to_string_lossy().starts_with(start)) {
+        let mut text = std::fs::read_to_string(e.path()).unwrap();
+        for (here, there) in &pairs {
+            text = if to_phone { text.replace(here, there) } else { text.replace(there, here) };
+        }
+        std::fs::write(e.path(), text).unwrap();
+    }
+}
+
 fn settings(folder: &Path) -> Settings {
     let mut cfg = Settings::default();
     cfg.library_folders = vec![folder.to_string_lossy().into_owned()];
@@ -175,6 +198,10 @@ fn songs_go_to_the_phone_over_a_usb_cable_245() {
     let list = || std::fs::read_dir(&tray.dir).unwrap().flatten().map(|e| std::fs::read_to_string(e.path()).unwrap_or_default()).collect::<String>();
     phone.until(&mut p, "the playlist in the list", |_| list().contains("Evening"));
     drop(p);
+    let at = |place: &[&str]| realhires::paths::abspath(&place.iter().fold(phone_music.clone(), |d, n| d.join(n)).to_string_lossy());
+    let (two_there, three_there) = (at(&["Desk Album", "02 Two.flac"]), at(&["Other", "01 Three.flac"]));
+    renamed(&tray.dir, "library-", &storage, &[&one_there], true);
+    assert!(list().contains("\"/storage/emulated/0/Music/Desk Album/01 One.flac\""), "{}", list());
 
     // ---- the computer
     let serial = "usb245-gui".to_string();
@@ -227,14 +254,13 @@ fn songs_go_to_the_phone_over_a_usb_cable_245() {
     pc.wait(&mut p, "All 3 songs of your library are on the phone.");
     drop(p);
     unregister_virtual_device(device.location_id);
+    renamed(&tray.dir, "", &storage, &[&one_there, &two_there, &three_there], false);
 
     // ---- the phone's app, opened again
     app_in(&tmp.join("phone-app"));
     let mut p = Player::new(&phone.ctx, settings(&phone_music), vec![]);
     p.tray.trays = Some(vec![tray.clone()]);
     p.net.search_target = Some(([127, 0, 0, 1], 9).into());
-    let at = |place: &[&str]| realhires::paths::abspath(&place.iter().fold(phone_music.clone(), |d, n| d.join(n)).to_string_lossy());
-    let (two_there, three_there) = (at(&["Desk Album", "02 Two.flac"]), at(&["Other", "01 Three.flac"]));
     phone.until(&mut p, "the songs", |p| p.lib.tracks.len() == 3 && !p.reading_library() && !p.state.liked.is_empty());
     let list: Vec<(String, Vec<String>)> = p.state.playlists.iter().map(|l| (l.name.clone(), l.songs.clone())).collect();
     assert_eq!(list, [("Evening".to_string(), vec![two_there.clone(), one_there.clone()])], "the computer's order, its own name");

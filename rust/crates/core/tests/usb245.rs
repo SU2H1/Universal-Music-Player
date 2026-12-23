@@ -1,6 +1,7 @@
 //! 2.45: songs, playlists, lyrics files, likes and dislikes copied to a phone over a plain USB
 //! cable.  The phone is `mtp-rs`'s virtual one, a folder that answers as Android does; the
-//! phone's app is the `Tray` half of `phoneusb.rs`.
+//! phone's app is the `Tray` half of `phoneusb.rs`.  Its paths are written as a phone writes them
+//! ("/a/b.flac") also on Windows, where they mean the drive the tests run on.
 
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
@@ -15,18 +16,20 @@ use realhires::transfer::{Arrival, Have, Inventory, Order, Step};
 struct Fake {
     serial: String,
     location: u64,
-    root: PathBuf,
+    /// the phone's storage, as the phone names it
+    root: String,
+    top: PathBuf,
 }
 
 impl Drop for Fake {
     fn drop(&mut self) {
         unregister_virtual_device(self.location);
-        let _ = std::fs::remove_dir_all(self.root.parent().unwrap());
+        let _ = std::fs::remove_dir_all(&self.top);
     }
 }
 
 fn fake(name: &str) -> Fake {
-    let top = std::env::temp_dir().join(format!("ump-usb245-{name}-{}", std::process::id()));
+    let top = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("ump-usb245-{name}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&top);
     let root = top.join("phone");
     std::fs::create_dir_all(root.join("Music")).unwrap();
@@ -35,24 +38,40 @@ fn fake(name: &str) -> Fake {
     let info = register_virtual_device(&VirtualDeviceConfig {
         model: "Pixel_Test".into(),
         serial: serial.clone(),
-        storages: vec![VirtualStorageConfig { description: "Internal shared storage".into(), capacity: 8 << 30, backing_dir: root.clone(), read_only: false }],
+        storages: vec![VirtualStorageConfig { description: "Internal shared storage".into(), capacity: 8 << 30, backing_dir: root, read_only: false }],
         ..Default::default()
     });
-    Fake { serial, location: info.location_id, root }
+    let named = top.join("phone").to_string_lossy().into_owned();
+    let named = if cfg!(windows) { named.split_once(':').unwrap().1.replace('\\', "/") } else { named };
+    Fake { serial, location: info.location_id, root: named, top }
 }
 
 impl Fake {
     fn tray(&self) -> Tray {
-        Tray::of(&self.root.join("Android/media").join(PACKAGE)).unwrap()
+        Tray::of(Path::new(&self.at(&format!("Android/media/{PACKAGE}")))).unwrap()
+    }
+
+    /// `place` on the phone, as the phone names it.
+    fn at(&self, place: &str) -> String {
+        format!("{}/{place}", self.root)
+    }
+
+    fn on_phone(&self, place: &str, title: &str, data: &[u8]) -> Track {
+        song(&self.at(place), title, data)
+    }
+
+    /// A song of the computer, its path as this system writes it.
+    fn on_pc(&self, place: &str, title: &str, data: &[u8]) -> Track {
+        song(&place.split('/').fold(self.pc(), |d, n| d.join(n)).to_string_lossy(), title, data)
     }
 
     fn pc(&self) -> PathBuf {
-        self.root.parent().unwrap().join("pc")
+        self.top.join("pc")
     }
 
     /// The phone's app writes its list: `songs` lie below Music.
     fn list(&self, songs: &[Track], playlists: Vec<(String, Vec<String>)>, liked: &[&str], disliked: &[&str]) {
-        let music = self.root.join("Music").to_string_lossy().into_owned();
+        let music = self.at("Music");
         let inv = Inventory {
             name: "My phone".into(),
             free: None,
@@ -66,11 +85,11 @@ impl Fake {
     }
 }
 
-fn song(path: &Path, title: &str, data: &[u8]) -> Track {
-    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+fn song(path: &str, title: &str, data: &[u8]) -> Track {
+    std::fs::create_dir_all(Path::new(path).parent().unwrap()).unwrap();
     std::fs::write(path, data).unwrap();
     Track {
-        path: path.to_string_lossy().into_owned(),
+        path: path.to_string(),
         title: title.into(),
         artist: "Band".into(),
         album: "Album".into(),
@@ -85,8 +104,8 @@ fn songs_playlists_and_marks_go_over_the_cable() {
     let f = fake("all");
     assert_eq!(cable::inventory(&f.serial).unwrap_err(), phoneusb::NO_LIST);
     // on the phone: one song in a folder named in another case, without lyrics
-    let old = song(&f.root.join("Music/band/Album/01 One.flac"), "One", b"one");
-    let own = song(&f.root.join("Music/own.mp3"), "Own", b"own");
+    let old = f.on_phone("Music/band/Album/01 One.flac", "One", b"one");
+    let own = f.on_phone("Music/own.mp3", "Own", b"own");
     f.list(&[old.clone(), own.clone()], vec![("Mix".into(), vec![own.path.clone()])], &[], &[&old.path]);
 
     // (a container without a USB bus lists nothing at all)
@@ -99,12 +118,12 @@ fn songs_playlists_and_marks_go_over_the_cable() {
 
     // the computer: One with lyrics, and three songs that are not there
     let pc = f.pc();
-    let one = song(&pc.join("Band/Album/01 One.flac"), "One", b"one");
+    let one = f.on_pc("Band/Album/01 One.flac", "One", b"one");
     std::fs::write(pc.join("Band/Album/01 One.lrc"), "[00:01.00]one").unwrap();
-    let two = song(&pc.join("Band/Album/02 Two.flac"), "Two", &vec![7u8; 700_000]);
+    let two = f.on_pc("Band/Album/02 Two.flac", "Two", &vec![7u8; 700_000]);
     std::fs::write(pc.join("Band/Album/02 Two.txt"), "two").unwrap();
-    let three = song(&pc.join("歌手/アルバム/03 三.mp3"), "三", b"three");
-    let odd = song(&pc.join("Band/Album/x.wma"), "Odd", b"odd");
+    let three = f.on_pc("歌手/アルバム/03 三.mp3", "三", b"three");
+    let odd = f.on_pc("Band/Album/x.wma", "Odd", b"odd");
     let there = realhires::transfer::compare(&[one.clone(), two.clone(), three.clone()], &inv.songs);
     assert_eq!(there, HashMap::from([(one.path.clone(), song_hash(&old.path))]));
     let order = Order {
@@ -124,11 +143,12 @@ fn songs_playlists_and_marks_go_over_the_cable() {
     assert!(steps.contains(&Step::Bytes(two.size as u64)) && steps.contains(&Step::Rest));
 
     // the files, in the folder that was there
-    assert_eq!(std::fs::read(f.root.join("Music/band/Album/02 Two.flac")).unwrap(), vec![7u8; 700_000]);
-    assert_eq!(std::fs::read_to_string(f.root.join("Music/band/Album/02 Two.txt")).unwrap(), "two");
-    assert_eq!(std::fs::read_to_string(f.root.join("Music/band/Album/01 One.lrc")).unwrap(), "[00:01.00]one");
-    assert_eq!(std::fs::read(f.root.join("Music/歌手/アルバム/03 三.mp3")).unwrap(), b"three");
-    assert!(!f.root.join("Music/Band").exists() || same_folder(&f.root.join("Music/Band"), &f.root.join("Music/band")));
+    assert_eq!(std::fs::read(f.at("Music/band/Album/02 Two.flac")).unwrap(), vec![7u8; 700_000]);
+    assert_eq!(std::fs::read_to_string(f.at("Music/band/Album/02 Two.txt")).unwrap(), "two");
+    assert_eq!(std::fs::read_to_string(f.at("Music/band/Album/01 One.lrc")).unwrap(), "[00:01.00]one");
+    assert_eq!(std::fs::read(f.at("Music/歌手/アルバム/03 三.mp3")).unwrap(), b"three");
+    let (made, there) = (f.at("Music/Band"), f.at("Music/band"));
+    assert!(!Path::new(&made).exists() || same_folder(Path::new(&made), Path::new(&there)));
 
     // before the phone's app has read the note, the songs count as there, and nothing is sent twice
     let inv = cable::inventory(&f.serial).unwrap();
@@ -139,8 +159,8 @@ fn songs_playlists_and_marks_go_over_the_cable() {
     // the phone's app
     let gifts = f.tray().gifts();
     assert_eq!(gifts.len(), 1);
-    let two_there = f.root.join("Music/band/Album/02 Two.flac").to_string_lossy().into_owned();
-    let three_there = f.root.join("Music/歌手/アルバム/03 三.mp3").to_string_lossy().into_owned();
+    let two_there = f.at("Music/band/Album/02 Two.flac");
+    let three_there = f.at("Music/歌手/アルバム/03 三.mp3");
     let mut got = gifts[0].1.arrivals([old.path.as_str(), own.path.as_str()].into_iter());
     if let Some(Arrival::Marks(l, _)) = got.last_mut() {
         l.sort();
@@ -157,11 +177,11 @@ fn same_folder(a: &Path, b: &Path) -> bool {
 #[test]
 fn another_file_of_the_name_stays_and_a_stop_is_told() {
     let f = fake("stop");
-    let mine = song(&f.root.join("Music/A/1.flac"), "Mine", b"the phone's own");
+    let mine = f.on_phone("Music/A/1.flac", "Mine", b"the phone's own");
     f.list(std::slice::from_ref(&mine), vec![], &[], &[]);
     let pc = f.pc();
-    let first = song(&pc.join("A/1.flac"), "First", b"another song");
-    let second = song(&pc.join("A/2.flac"), "Second", &vec![1u8; 3_000_000]);
+    let first = f.on_pc("A/1.flac", "First", b"another song");
+    let second = f.on_pc("A/2.flac", "Second", &vec![1u8; 3_000_000]);
     let order = Order {
         songs: vec![first.clone(), second.clone()],
         playlists: vec![("P".into(), vec![first.path.clone()])],
@@ -178,16 +198,16 @@ fn another_file_of_the_name_stays_and_a_stop_is_told() {
     assert_eq!(result.unwrap_err(), realhires::transfer::STOPPED);
     assert_eq!((sum.songs, sum.playlists), (1, 0));
     assert_eq!(std::fs::read(&mine.path).unwrap(), b"the phone's own");
-    assert_eq!(std::fs::read(f.root.join("Music/A/1 (2).flac")).unwrap(), b"another song");
-    assert!(!f.root.join("Music/A/2.flac").exists(), "nothing of a song that was cut off stays");
+    assert_eq!(std::fs::read(f.at("Music/A/1 (2).flac")).unwrap(), b"another song");
+    assert!(!Path::new(&f.at("Music/A/2.flac")).exists(), "nothing of a song that was cut off stays");
     let gifts = f.tray().gifts();
     assert_eq!(gifts.iter().map(|g| (g.1.songs.len(), g.1.playlists.len())).collect::<Vec<_>>(), [(1, 0)]);
 
     // again: the first is there already (the phone's list does not know it yet, the note does)
     let (sum, result) = cable::send(&f.serial, "PC", &order, &AtomicBool::new(false), &mut |_| {});
     assert_eq!((sum.songs, result), (2, Ok(())));
-    assert!(!f.root.join("Music/A/1 (3).flac").exists());
-    assert_eq!(std::fs::metadata(f.root.join("Music/A/2.flac")).unwrap().len(), 3_000_000);
+    assert!(!Path::new(&f.at("Music/A/1 (3).flac")).exists());
+    assert_eq!(std::fs::metadata(f.at("Music/A/2.flac")).unwrap().len(), 3_000_000);
     // the app writes a new list: only that one is left
     f.list(&[], vec![], &[], &[]);
     f.list(std::slice::from_ref(&mine), vec![], &[], &[]);
