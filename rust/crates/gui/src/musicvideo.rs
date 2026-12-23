@@ -2,9 +2,9 @@
 //! 2026-12-03): a button beside the song's title on Now Playing (`pages.rs np_block()`)
 //! and an entry in every song menu (`song_menu_in()`, which the playback bar's "…", the
 //! song lists, Your Stats and Most Played use, and Up Next's rows, `upnext.rs`) open a
-//! YouTube search for the song's artist and title in the browser
-//! (`tagedit::music_video_url()`, through `crate::web`, whose fake records the address in
-//! the tests).  A song without a title has nothing to look for: the button and the entry
+//! YouTube search for the song's artist and title (`tagedit::music_video_url()`), inside the
+//! player on Windows and macOS (issue #13 item 31, `videowin.rs`) and in the browser elsewhere
+//! (through `crate::web`, whose fake records the address in the tests).  A song without a title has nothing to look for: the button and the entry
 //! are greyed out then, with a tooltip that says why.
 
 use egui::Ui;
@@ -55,11 +55,21 @@ impl Player {
         Ok(())
     }
 
-    /// Open the song's YouTube search in the browser; a browser that cannot be opened is
-    /// said in a message (and written to the log).
+    /// Show the song's own video or YouTube search inside the player (issue #13 item 31: on
+    /// Windows and macOS, `videowin.rs`), else open it in the browser.
     pub fn watch_music_video(&mut self, path: &str) {
         let Some(url) = self.music_video_url(path) else { return };
-        if let Err(e) = crate::web::open_url(&url) {
+        if crate::webview::available() {
+            self.open_video(path, &url);
+        } else {
+            self.open_in_browser(&url);
+        }
+    }
+
+    /// Open `url` in the browser; a browser that cannot be opened is said in a message (and
+    /// written to the log).
+    pub fn open_in_browser(&mut self, url: &str) {
+        if let Err(e) = crate::web::open_url(url) {
             realhires::applog::warning("browser", &format!("{url}: the browser could not be opened: {e}"));
             let text = tr!("The browser could not be opened: {error}", error = e);
             self.confirm = Some(ConfirmAction::Notice { title: tr!("Watch Music Video").to_string(), text });

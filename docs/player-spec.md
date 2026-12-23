@@ -1060,6 +1060,7 @@ it says is dropped.
   makes the tempo twice as fast; the lag is refined by parabolas through its peaks at 1–4 times the lag. *Energy*:
   the RMS level in dBFS. *Brightness*: the spectral centroid of the average power spectrum. *Key*: a chroma vector
   (8,192-point frames, 65–2,100 Hz, each bin to its nearest pitch class) against the 24 Krumhansl–Kessler profiles.
+- (Since 2026-12-22 the mood and Energetic/Calm come from a small network instead: "Better moods" at the end.)
 - **Labels and thresholds**: Up-tempo from 120 BPM, Slow below 90, else Mid-tempo; Energetic from −16 dBFS, else
   Calm. The mood: the valence is the mode (major positive), or the brightness (from 1,500 Hz positive) when the best
   major and minor correlations lie less than 0.05 apart; the arousal is high when Energetic (+1), Up-tempo (+1) and
@@ -3692,6 +3693,79 @@ offered as a test and not chosen, so none of it is used.
   For You, Rediscover or the Daily Mix. The first day costs nothing; each one after it costs half of the mix's weekly draw,
   for six days at most. It changes only the order, so a mix never gets shorter. Today's days count from tomorrow.
 - Shuffle does not use what was seen: there a skip already says it.
+
+## 2.43 (built on 2026-12-22): the last items of the 2.6 to-do list
+
+The user asked (2026-12-22): "make sure 2.6 to-do list and APK to-dos (phone app) are done, if not work on them, after
+tick it off and label it as completed." Items 35 and 31 of issue #13 were open.
+
+### Leave out instrumental songs (item 35)
+
+"add option to skip/not include instrumental songs in shuffle/replay or automatically made playlists" (2026-12-13).
+
+- "Replay" is read as Repeat: with the setting on, Repeat album passes over the marked songs, as shuffle does. The
+  automatically made playlists are the For You mixes and the month's playlist. The Moods pages and the Instrumental
+  playlist show songs rather than choose them, so they stay whole.
+- A choice of the user's wins: a song clicked or queued plays, a list played in its order is played whole, and a list with
+  nothing but instrumental songs is played as it is.
+- Off by default, one choice per profile. Only marked songs count (Mark as Instrumental, or LRCLIB's answer).
+
+### The music video inside the player (item 31)
+
+The user chose (2026-12-13): inside the player on Windows and macOS, in the browser on Linux; not on the phone.
+
+- The page is YouTube's own (the search, or the address given with Music Video Address…), not its small player for other
+  sites, which many official videos refuse to play in.
+- The song playing pauses when the window opens and stays paused when it closes; the user presses Play.
+- The system's web view lies over everything the player draws, so it hides while a menu, a tooltip or another window of the
+  player overlaps it, and says so.
+- It goes to web pages only, saves no downloads, and is given no camera, microphone or place; a link that wants a window of
+  its own opens in the browser. A view that cannot be made (no WebView2) opens the browser, with the reason in the log.
+
+## 2.43 and Android 1.6 (built on 2026-12-22)
+
+The user: "Also implement within program for seamless file transfer via app to apk (as an example, what songs are not
+trasnfered, only transfer songs that aren't there, transfer playlist etc)"; then, asked about lyrics, "Lyrics files too";
+then "likes and dislikes too, so like merge the ones on pc to apk".
+
+### Settled while building
+
+- **One direction**: from the computer to the phone. Nothing on the phone is changed or deleted, and nothing comes back.
+- **The same song**: the same file name and size, or the same title, artist, album and length (within two seconds), so a
+  song in another folder or format on the phone is not copied twice.
+- **Playlists**: one of the same name only gains the songs it lacks, in the computer's order. A month's For You playlist is
+  listed but not ticked, because the app on the phone makes one of its own songs.
+- **Likes and dislikes**: the computer's are added; a song marked on the phone keeps its mark, also the opposite one.
+- **Everything is ticked when it fits** (with 200 MB left free), else nothing, so the user chooses.
+- **Not copied**: picture files beside the songs, playlist pictures, play history, settings.
+- **The connection**: the paired remote's server on the phone; the computer connects to it. USB tethering is recommended
+  because Android gives an app no other way to use the cable, and it works where a Wi-Fi network keeps its devices apart.
+
+## Better moods (built on 2026-12-22)
+
+The user asked (2026-12-22): "Is there anyway to improve the detection accuracy for moods, some songs are like way off".
+
+### Settled while building
+
+- **What was wrong**: major or minor stood for pleasant or not, and loudness with tempo for lively or not. On songs whose
+  moods listeners had given, that found the right mood for 30 % (DEAM) and 42 % (PMEmo), and called one song in five and
+  one in eight the opposite of what it is. Modern masters are nearly all loud, and many cheerful songs are in minor.
+- **What listens now**: a small network that knows sounds (YAMNet) hears up to 60 seconds spread from the song's beginning
+  to its end, and a linear model turns that, the loudness, the brightness, the tempo and the key into two numbers: how
+  pleasant and how lively. Their signs give the four moods, which stay as they are. The figures are in
+  `assets/moodnet/README.md`.
+- **The genre was left out**: added to what the network hears it made the guesses slightly worse, so the genre map is not
+  used either, and a wrong genre tag cannot give a wrong mood.
+- **Only data whose licence allows it is in the app**: the model learned from captions under CC BY-SA 4.0. Learning from
+  DEAM as well would have put more pop songs right (70 % instead of 54 %) but the moods taken one by one hardly better
+  (45 % instead of 43 %), and its licence forbids commercial use, so it was only measured with.
+- **What stays**: the moods the user chose, what the app learns from them and how, Up-tempo to Slow, the BPM and the key.
+  Every song is analysed once more in the background, and shows its old mood until its turn.
+- **An edited song stays as it is** (the user's ask of 2026-12-22, "Could you make it so those won't change?"): once a
+  mood of a song is ticked or unticked in Add to Mood, all four stay as they stand at that moment, those left alone too,
+  until Back to the Analysis. Only what the user ticked or unticked teaches the analysis, so a kept mood never spreads to
+  other songs. Songs edited before 2.43 keep what they show at the first start. Songs never edited follow as before.
+- Nothing is downloaded or sent: the network's 3.3 MB are part of the app, and a song takes about a second.
 
 ## 2.41: the Vinyl player add-on (built on 2026-12-22)
 

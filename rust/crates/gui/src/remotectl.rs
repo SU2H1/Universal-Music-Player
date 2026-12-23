@@ -215,7 +215,7 @@ impl Player {
         upnp::split_url(location).map(|(h, _, _)| h).unwrap_or_default()
     }
 
-    fn remote_view(&mut self, location: &str) -> &mut View {
+    pub(crate) fn remote_view(&mut self, location: &str) -> &mut View {
         if !self.remote.views.contains_key(location) {
             let (jobs, rx) = mpsc::channel();
             let base = Link { location: location.to_string(), ..Default::default() }.base();
@@ -322,12 +322,17 @@ impl Player {
         if !changes.is_empty() {
             self.apply_library_changes(&changes);
         }
+        self.phones_tick(); // 2.43: the phones songs are copied to
+        self.receive_tick(); // 2.43: songs, playlists, likes and dislikes from a computer
         let events = self.remote.hub.as_ref().map(|h| h.take_events()).unwrap_or_default();
         for e in events {
             match e {
                 remote::Event::Paired(p) => {
                     self.remote.notice = if self.scanner.cfg.remote_control {
                         tr!("{name} is paired and can control this player now.", name = p.name).to_string()
+                    } else if self.scanner.cfg.receive_songs && !self.scanner.cfg.share_library {
+                        // 2.43: a phone that only receives songs
+                        tr!("{name} is paired and can copy songs to this phone now.", name = p.name).to_string()
                     } else {
                         // 2.16: paired while only the library is shared
                         tr!("{name} is paired and can use this library now.", name = p.name).to_string()
@@ -361,7 +366,9 @@ impl Player {
             }
             if let Some(h) = &self.remote.hub {
                 h.cancel_code();
+                h.inbox().set(None);
             }
+            self.receiving.closed();
             return;
         }
         let name = self.share_name();
@@ -384,6 +391,7 @@ impl Player {
         if hub.offer() != offer {
             hub.set_offer(offer);
         }
+        self.receive_open(&hub); // 2.43
         // the library's songs, made again in a thread when it changed
         let gen = self.lib.gen;
         if self.remote.songs_gen != Some(gen) && self.remote.building != Some(gen) && self.lib_progress.is_none() {
@@ -444,7 +452,10 @@ impl Player {
                         v.asked = None;
                         let name = if name.is_empty() { found_name } else { name };
                         self.state.remote_links.retain(|l| l.location != location && (udn.is_empty() || l.udn != udn));
-                        self.state.remote_links.insert(0, Link { name, location, udn, token });
+                        // 2.43: a phone (it receives songs) is asked what it has right away
+                        let phone = self.remote.players.iter().any(|p| p.location == location && p.receives);
+                        self.phones.forget_answer(&location);
+                        self.state.remote_links.insert(0, Link { name, location, udn, token, phone });
                         self.state.remote_links.truncate(MAX_LINKS);
                         self.save_state();
                     }
@@ -505,7 +516,7 @@ impl Player {
         }
     }
 
-    fn remote_failed(&mut self, location: &str, e: String) {
+    pub(crate) fn remote_failed(&mut self, location: &str, e: String) {
         if e == remote::NOT_PAIRED {
             // the pairing was removed there: pair again
             self.state.remote_links.retain(|l| l.location != location);
@@ -582,13 +593,24 @@ impl Player {
     /// The sentence about being controlled, for Settings → Network.
     /// 2.16: whether the paired server runs (to be controlled, or for the connected library).
     pub fn remote_serves(&self) -> bool {
-        self.scanner.cfg.remote_control || (self.scanner.cfg.share_library && self.connlib.connected.is_none())
+        self.scanner.cfg.remote_control || self.offers_library() || self.scanner.cfg.receive_songs
+    }
+
+    /// 2.16: whether paired computers may use this library as their own.
+    fn offers_library(&self) -> bool {
+        self.scanner.cfg.share_library && self.connlib.connected.is_none()
+    }
+
+    /// 2.43: another address was typed or a phone's Receive songs turned on: `remote_tick()`
+    /// starts or stops the server at the next frame.
+    pub fn remote_check_now(&mut self) {
+        self.remote.next_check = Instant::now();
     }
 
     pub fn remote_state_text(&self) -> String {
         if !self.scanner.cfg.remote_control {
             let mut text = tr!("Other computers cannot control this player.").to_string();
-            if self.remote_serves() {
+            if self.offers_library() {
                 text.push(' ');
                 text.push_str(tr!("Computers paired here can use this library as their own: on them, choose Use This Library on the Network page."));
             }
@@ -613,7 +635,6 @@ impl Player {
         ui.label(RichText::new(tr!("Control from another computer")).font(look::title(15.0)).color(pal.text));
         ui.add_space(4.0);
         ui.label(RichText::new(self.remote_state_text()).color(pal.secondary));
-        let hub = self.remote.hub.clone().filter(|_| self.remote.server.is_some());
         // 2.29 (issue #13 item 26): a phone's browser is a remote too, at this address
         if let Some(address) = self.remote.server.as_ref().filter(|_| self.scanner.cfg.remote_control).map(|s| format!("http://{}/", s.address())) {
             ui.add_space(6.0);
@@ -633,6 +654,13 @@ impl Player {
         } else {
             self.remote.phone_address = None;
         }
+        self.pairing_part(ui, pal);
+    }
+
+    /// The pairing code (Pair a Computer…), the last news of pairing and the paired computers,
+    /// for Settings → Network and (2.43) a phone's Network page.
+    pub fn pairing_part(&mut self, ui: &mut Ui, pal: &Palette) {
+        let hub = self.remote.hub.clone().filter(|_| self.remote.server.is_some());
         if let Some(h) = &hub {
             ui.add_space(6.0);
             match h.code() {
@@ -640,14 +668,22 @@ impl Player {
                     let shown = format!("{} {}", &code[..3], &code[3..]);
                     ui.label(RichText::new(shown).font(look::title(30.0)).color(pal.accent));
                     let minutes = left.as_secs().div_ceil(60).max(1);
-                    ui.label(
-                        RichText::new(tr!(
+                    // 2.43: a phone that only receives songs is listed under Phones
+                    let only_receives = self.scanner.cfg.receive_songs && !self.scanner.cfg.remote_control && !self.offers_library();
+                    let how = if only_receives {
+                        tr!(
+                            "On the computer, open Network, choose “{name}” under Phones, and type this code. It works for {minutes} more minutes, once.",
+                            name = h.name(),
+                            minutes = minutes
+                        )
+                    } else {
+                        tr!(
                             "On the other computer, open Network, choose “{name}” under Players to control, and type this code. It works for {minutes} more minutes, once.",
                             name = h.name(),
                             minutes = minutes
-                        ))
-                        .color(pal.secondary),
-                    );
+                        )
+                    };
+                    ui.label(RichText::new(how).color(pal.secondary));
                     if ui.button(tr!("Cancel")).clicked() {
                         h.cancel_code();
                     }
@@ -695,7 +731,8 @@ impl Player {
         let own = self.remote.server.as_ref().map(|s| s.udn().to_string()).unwrap_or_default();
         let mut rows: Vec<(String, String, bool)> = vec![];
         for p in &self.remote.players {
-            if !own.is_empty() && p.udn == own {
+            // (2.43: a phone that only receives songs is under Phones, `phonesend.rs`)
+            if (!own.is_empty() && p.udn == own) || !p.plays {
                 continue;
             }
             let paired = self.state.remote_links.iter().any(|l| l.location == p.location || (!p.udn.is_empty() && l.udn == p.udn));
@@ -703,7 +740,7 @@ impl Player {
         }
         for l in &self.state.remote_links {
             let found = self.remote.players.iter().any(|p| p.location == l.location || (!l.udn.is_empty() && p.udn == l.udn));
-            if !found && !rows.iter().any(|(loc, _, _)| *loc == l.location) {
+            if !found && !l.phone && !rows.iter().any(|(loc, _, _)| *loc == l.location) {
                 rows.push((l.location.clone(), l.name.clone(), true));
             }
         }

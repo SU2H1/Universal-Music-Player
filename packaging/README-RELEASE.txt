@@ -238,6 +238,11 @@ genres and the Song Map is the map of Every Noise at Once
 map page, with their places and colours, as the page stood on 2026-12-08.
 Thank you to Glenn McDonald for mapping the world's genres.
 
+The mood analysis listens with YAMNet, a small network by Google (Copyright
+Google LLC, Apache License 2.0; see LICENSE-YAMNet.txt), and learned how
+songs feel from the captions of the Song Describer Dataset
+(https://zenodo.org/records/10072001, CC BY-SA 4.0).
+
 VST is a trademark of Steinberg Media Technologies GmbH.  The app's VST
 host is its own code, written against the VST 2.4 plugin interface without
 Steinberg's SDK; no plugin is bundled.

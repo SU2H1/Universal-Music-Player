@@ -1,15 +1,24 @@
 **Desktop version.** This release is the desktop app for Windows, macOS and Linux. The Android app is separate and is not part of this release.
 
-## What's new in 2.42.0
+## What's new in 2.43.0
 
-Songs can now blend into each other, on their own or exactly where you choose, and an album that isn't really by an artist can be hidden from their page.
+### Copy your songs to your phone
 
-- **Crossfade.** Settings → Playback → **Crossfade (seconds)** blends the end of each song into the start of the next one, over up to 12 seconds. It is off until you turn it on. Songs that follow each other on their album are never blended, so gapless albums stay as they are, and nothing is blended while bit-perfect playback is on, because a blend is not the samples of the file.
-- **Ready for the DJ transition add-on.** The add-on lets you pick the song to go to, the second at which the song playing is left and the second at which the next one comes in, on the waveforms of both songs, and how long they blend. Your queue goes on after it. It is a separate download for this version or a newer one.
-- **Add-ons can have a window of their own**, drawn by the player in your theme, with songs, waveforms, sliders and buttons. Open it with **Open…** in Settings → Add-ons. [How to write an add-on](https://github.com/SU2H1/Universal-Music-Player/blob/main/docs/components.md) describes it.
-- **Hide an album from an artist's page**, for artists who share a name and for songs credited to the wrong artist. Right-click the album on the artist's page and choose **Hide from This Artist's Page**. It stays in your library and everywhere else, and your files are not changed. The page's numbers, Play, Shuffle, picture and description then follow the albums that are left. **Show 1 hidden album** under the numbers lists what is hidden, and **Show on This Artist's Page** in its menu brings it back.
-- **The mini player's window shows the app's logo**, your own if you chose one.
-- **Fixed:** after you moved to another place in a song, the next song of a gapless album started with a short pause. It now follows without a gap again.
+Copy your songs to your phone from inside the app. The computer shows which songs are not on your Android phone yet and copies only those. It needs Universal Music Player for Android 1.6.0 or later on the phone.
+
+- **See what is missing.** Open **Network** and choose your phone under **Phones**. Its page says how many of your songs are there and how much room the others take, lists them by album, and lets you choose. **Copy to Phone** then copies what is ticked, and copying again later takes only what is new.
+- **Playlists, lyrics files, likes and dislikes go along.** A playlist brings its missing songs with it, and one that the phone has already gains the songs it lacks. Your likes and dislikes are added to the phone's, and a song you marked on the phone keeps its mark.
+- **Nothing on the phone is changed or deleted.** Songs go from the computer to the phone only. A song that lies in another folder there, or in another format, is recognised and not copied twice.
+- **A USB cable is the fastest way.** Turn on **USB tethering** on the phone, and the computer finds it by itself. The phone's Wi-Fi hotspot or a shared Wi-Fi network works too.
+
+To begin, open **Network** on the phone, turn on **Receive songs from a computer**, choose **Pair a Computer…**, and type the code on the computer once.
+
+### Also new
+
+- **Moods that fit better.** The app now listens to the whole song instead of going by its key and loudness, so far fewer songs land in the wrong mood. After the update your library is analysed once more in the background, about a second per song, and each song keeps its old mood until then. The moods you chose yourself stay. The moods are still estimates, and sad songs are the hardest to find.
+- **Your own mood changes stay.** Once you tick or untick a mood for a song, all its moods stay as you left them, the automatic ones too, until you choose **Back to the Analysis**. Songs you never changed still follow the songs like them.
+- **Music videos play inside the player** on Windows and macOS. **Watch Music Video** (the button beside the title on Now Playing, or a song's menu) opens a Music Video window with YouTube's search for the song, or with the address you gave the song. The song pauses, you can move and resize the window, and **Open in Browser** hands the page over to your browser. On Linux it opens in your browser as before.
+- **Leave out instrumental songs**, a new setting under Settings → Playback (off until you turn it on). Songs marked as instrumental then stay out of shuffle, Repeat album, the For You mixes and the month's playlist. A song you choose or queue yourself still plays, and so does the Instrumental playlist.
 
 ## Download
 

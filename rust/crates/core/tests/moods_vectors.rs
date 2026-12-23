@@ -336,14 +336,19 @@ fn songs_decoded_through_ffmpeg_get_their_labels() {
         return;
     }
     let d = temp_dir("files");
-    for (name, bpm, prog, gain, mood, tempo) in
-        [("happy", 128, "major", 100, "Happy", "Up-tempo"), ("sad", 72, "minor", 12, "Sad", "Slow"), ("intense", 150, "minor", 100, "Intense", "Up-tempo")]
+    for (name, bpm, prog, gain, tempo) in [("fast", 128, "major", 100, "Up-tempo"), ("slow", 72, "minor", 12, "Slow"), ("faster", 150, "minor", 100, "Up-tempo")]
     {
         let p = d.join(format!("{name}.wav"));
         write_wav(&p, &song(bpm, prog, 20, 44100, 6000, 9000, gain), 44100, 2);
         let m = moods::analyse_file(&p.to_string_lossy(), 20.0).unwrap();
         assert!((m.bpm - bpm).abs() <= 2, "{name}: {m:?}");
-        assert_eq!((m.mood.as_str(), m.tempo.as_str(), m.mode.as_str()), (mood, tempo, prog), "{name}: {m:?}");
+        assert_eq!((m.tempo.as_str(), m.mode.as_str()), (tempo, prog), "{name}: {m:?}");
+        // the mood is what the network heard (these are no songs people would call happy or sad)
+        let felt = m.feeling.unwrap();
+        let length = m.sound.iter().map(|v| (*v as f64).powi(2)).sum::<f64>().sqrt();
+        assert!(m.sound.len() == realhires::moodnet::SOUND && (length - 127.0).abs() < 4.0, "{name}: {length}");
+        assert_eq!((m.mood.as_str(), m.energy_label == "Energetic"), (moods::mood_of_feeling(felt), felt.1 >= 0.0), "{name}: {m:?}");
+        assert!(felt.0.abs() < 3.0 && felt.1.abs() < 3.0, "{name}: {m:?}");
         assert!((m.seconds - 20.0).abs() < 0.01, "{m:?}");
     }
     // a song longer than 120 s is analysed from 30 s in, for 90 s
@@ -372,7 +377,7 @@ fn the_moods_table_keeps_results_until_a_song_changes() {
         if p == "/c.flac" {
             return Err(moods::MoodError("The song could not be decoded: no".into()));
         }
-        Ok(Mood { bpm: 128, key: "A".into(), mode: "minor".into(), tempo: "Up-tempo".into(), energy_label: "Energetic".into(), mood: "Intense".into(), energy: -9.5, ..Default::default() })
+        Ok(Mood { bpm: 128, key: "A".into(), mode: "minor".into(), tempo: "Up-tempo".into(), energy_label: "Energetic".into(), mood: "Intense".into(), energy: -9.5, feeling: Some((-0.25, 0.5)), sound: (-16..16).map(|i| i * 7).collect(), ..Default::default() })
     };
     let mut seen = vec![];
     let (done, failed) = moods::run_analysis(&tracks, &store, None, &mut |i, n, p, m| seen.push((i, n, p.to_string(), m.is_some())), std::time::Duration::ZERO, &analyse);
@@ -382,7 +387,8 @@ fn the_moods_table_keeps_results_until_a_song_changes() {
     assert_eq!(all.len(), 2);
     let a = &all["/a.flac"];
     assert_eq!((a.bpm, a.key.as_str(), a.mode.as_str(), a.mood.as_str(), a.tempo.as_str(), a.energy_label.as_str()), (128, "A", "minor", "Intense", "Up-tempo", "Energetic"));
-    assert_eq!(a.energy, -9.5);
+    assert_eq!((a.energy, a.feeling), (-9.5, Some((-0.25, 0.5))));
+    assert_eq!(a.sound, (-16..16).map(|i| i * 7).collect::<Vec<i8>>());
     // the failed song is tried again; a changed song too, an unchanged one is not
     let changed = vec![t("/a.flac", 1, 10), t("/b.flac", 2, 21), t("/c.flac", 3, 30)];
     let again: Vec<String> = store.todo(&changed).into_iter().map(|t| t.path).collect();
@@ -403,4 +409,17 @@ fn the_moods_table_keeps_results_until_a_song_changes() {
     assert_eq!(store.forget(), 2);
     assert!(store.all().is_empty());
     let _ = std::fs::remove_dir_all(&d);
+}
+
+#[test]
+fn how_a_song_feels_makes_its_mood_and_long_recordings_are_heard_in_the_middle() {
+    let feels = [((0.3, 0.2), "Happy"), ((0.3, -0.2), "Chill"), ((-0.3, 0.2), "Intense"), ((-0.3, -0.2), "Sad")];
+    for (felt, mood) in feels {
+        assert_eq!(moods::mood_of_feeling(felt), mood);
+    }
+    assert_eq!(moods::heard_stretch(240.0), (0, 600));
+    assert_eq!(moods::heard_stretch(0.0), (0, 600));
+    assert_eq!(moods::heard_stretch(3600.0), (1500, 600));
+    assert_eq!(realhires::moodnet::feeling(&[]), None, "nothing heard");
+    assert!(realhires::moodnet::sound(&[]).is_empty());
 }

@@ -301,7 +301,13 @@ impl Player {
         let ctx = self.ctx.clone();
         let _ = std::thread::Builder::new().name("net-search".into()).spawn(move || {
             // 2.13 (batch 3): the players to control, looked for at the same time
-            let remote_places = places.clone();
+            let mut remote_places = places.clone();
+            // 2.43: a phone whose hotspot or USB tethering this computer uses
+            for p in realhires::transfer::gateway_places().into_iter().filter(|_| target.is_none()) {
+                if !remote_places.contains(&p) {
+                    remote_places.push(p);
+                }
+            }
             let players = std::thread::spawn(move || realhires::remote::find_players(&remote_places, SEARCH_WAIT, target));
             let mut locations: Vec<String> =
                 upnp::discover(upnp::MEDIA_SERVER, SEARCH_WAIT, target).unwrap_or_default().into_iter().map(|f| f.location).collect();
@@ -431,12 +437,19 @@ impl Player {
             let location = location.to_string();
             return self.remote_page(ui, pal, &location); // 2.13 (batch 3): a player to control
         }
+        if let Some(location) = crate::phonesend::is_phone_key(key) {
+            let location = location.to_string();
+            return self.phone_page(ui, pal, &location); // 2.43: a phone songs are copied to
+        }
         match parse_key(key) {
             Some((location, id, title)) => {
                 let (location, id, title) = (location.to_string(), id.to_string(), title.to_string());
                 self.network_folder(ui, pal, &location, &id, &title);
             }
-            None => self.network_devices(ui, pal),
+            // (2.43: it scrolls, as a phone's screen is too low for it)
+            None => {
+                egui::ScrollArea::vertical().id_salt("network-page").auto_shrink([false, false]).show(ui, |ui| self.network_devices(ui, pal));
+            }
         }
     }
 
@@ -446,6 +459,18 @@ impl Player {
         }
         ui.label(RichText::new(tr!("Network")).font(look::title(28.0)).color(pal.text));
         ui.add_space(8.0);
+        // 2.43: songs copied from a computer to a phone, on each of them
+        if crate::phone::is_phone(ui.ctx()) {
+            self.receive_part(ui, pal);
+        } else {
+            self.phones_list(ui, pal);
+            ui.add_space(16.0);
+            ui.label(RichText::new(tr!("This computer's library")).font(look::title(17.0)).color(pal.text));
+            ui.add_space(4.0);
+        }
+        if !matches!(&self.page, Page::Network(k) if k.is_empty()) {
+            return;
+        }
         // this computer's library
         let status = self.share_status();
         ui.label(RichText::new(status).color(pal.secondary));

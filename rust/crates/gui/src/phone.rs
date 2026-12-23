@@ -704,6 +704,17 @@ impl Player {
                 self.back.clear();
             }
         }
+        // Android 1.6.0: the Skin Head layout has a bar at the top instead of the tabs at the foot
+        // (`phonethemes.rs`); its Home is the phone's, and More is the side drawer
+        let skinhead = self.state.layout.skinhead();
+        if skinhead {
+            if self.page == Page::Library {
+                self.page = Page::Home;
+            }
+            if std::mem::take(&mut self.phone.more) {
+                self.phone.drawer = true;
+            }
+        }
         // a Settings tab opened earlier is closed when Settings is left
         if self.page != Page::Settings {
             self.phone.settings_tab = false;
@@ -727,19 +738,21 @@ impl Player {
         let root = self.phone_root();
         // an album's or an artist's page has its Back over the cover at its top
         let hero = self.phone_hero();
-        if !root && !hero {
+        if (!root || skinhead) && !hero {
             egui::Panel::top("phone-top")
                 .exact_size(TOP_BAR)
                 .resizable(false)
                 .show_separator_line(false)
                 .frame(Frame::new().fill(pal.bg).inner_margin(Margin::symmetric(8, 4)))
-                .show(ui, |ui| self.phone_top_bar(ui, pal));
+                .show(ui, |ui| if skinhead { self.skinhead_phone_bar(ui, pal) } else { self.phone_top_bar(ui, pal) });
         }
-        egui::Panel::bottom("phone-nav")
-            .exact_size(NAV_BAR)
-            .resizable(false)
-            .frame(Frame::new().fill(pal.sidebar).inner_margin(Margin::symmetric(4, 4)))
-            .show(ui, |ui| self.phone_nav(ui, pal));
+        if !skinhead {
+            egui::Panel::bottom("phone-nav")
+                .exact_size(NAV_BAR)
+                .resizable(false)
+                .frame(Frame::new().fill(pal.sidebar).inner_margin(Margin::symmetric(4, 4)))
+                .show(ui, |ui| self.phone_nav(ui, pal));
+        }
         if self.now.is_some() {
             egui::Panel::bottom("phone-mini")
                 .exact_size(MINI_PLAYER)
@@ -785,7 +798,7 @@ impl Player {
                 let margin = if hero { Margin::ZERO } else { Margin { left: 12, right: 12, top, bottom: 10 } };
                 Frame::new().inner_margin(margin).show(ui, |ui| {
                     if self.page == Page::Search && !self.main_phone() {
-                        self.phone_search_box(ui);
+                        self.phone_search_box(ui, pal);
                         ui.add_space(8.0);
                     }
                     self.content(ui, pal)
@@ -793,9 +806,8 @@ impl Player {
             }
             });
             // the profile picture at the right of a tab's title (drawn last, so it is on top)
-            // (the Mainstream layout's Home, Search and My Library have it at their left)
-            let main_page = self.main_phone() && matches!(self.page, Page::Home | Page::Search | Page::Library) && !self.phone.more;
-            if root && !main_page {
+            // (the Mainstream and the Ethical layout have it at their left, Skin Head in its bar)
+            if root && !skinhead && !self.phone_left_avatar() {
                 let at = Rect::from_min_size(pos2(panel.right() - 12.0 - AVATAR + drag, panel.top() + 8.0), vec2(AVATAR, AVATAR));
                 ui.scope_builder(egui::UiBuilder::new().max_rect(at), |ui| self.phone_avatar(ui, pal));
             }
@@ -985,9 +997,8 @@ impl Player {
 
     /// The search box above the search page (the sidebar's, as the desktop has it), under the
     /// page's title.
-    fn phone_search_box(&mut self, ui: &mut Ui) {
-        let text = ui.visuals().strong_text_color();
-        ui.label(RichText::new(tr!("Search")).font(look::title(28.0)).color(text));
+    fn phone_search_box(&mut self, ui: &mut Ui, pal: &Palette) {
+        self.phone_title(ui, pal, tr!("Search"));
         ui.add_space(8.0);
         self.phone_search_field(ui);
     }
@@ -1102,7 +1113,6 @@ impl Player {
     fn phone_nav(&mut self, ui: &mut Ui, pal: &Palette) {
         let rect = ui.available_rect_before_wrap();
         let tabs = self.phone_tabs();
-        let main = self.main_phone();
         let w = rect.width() / tabs.len().max(1) as f32;
         for (i, key) in tabs.iter().enumerate() {
             let known = realhires::layout::PHONE_TABS.iter().map(|(k, _)| *k).chain(crate::phonemain::MAIN_TABS);
@@ -1113,7 +1123,7 @@ impl Player {
             let colour = if on { pal.accent } else if resp.hovered() { pal.text } else { pal.secondary };
             let icon_rect = Rect::from_center_size(pos2(r.center().x, r.top() + 20.0), vec2(26.0, 26.0));
             icons::paint(ui.painter(), icon_rect, phone_tab_icon(key), colour);
-            let name = if main { crate::phonemain::main_tab_label(key) } else { phone_tab_label(key) };
+            let name = self.phone_tab_name(key);
             let label = crate::pages::elided(ui, &name, look::text(12.0), colour, w - 4.0);
             ui.painter().galley(pos2(r.center().x - label.size().x / 2.0, r.bottom() - 12.0 - label.size().y / 2.0), label, colour);
             self.phone.hits.push((hit, r));
@@ -1266,6 +1276,22 @@ impl Player {
         folders: &[(String, String, usize)],
         played: Option<&HashMap<String, f64>>,
     ) {
+        self.phone_song_rows_under(ui, pal, list, name, folders, played, None);
+    }
+
+    /// `phone_song_rows()` with `head` drawn over the first row, scrolling with the list (the Skin
+    /// Head layout's Recents).
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn phone_song_rows_under(
+        &mut self,
+        ui: &mut Ui,
+        pal: &Palette,
+        list: &[String],
+        name: &str,
+        folders: &[(String, String, usize)],
+        played: Option<&HashMap<String, f64>>,
+        head: Option<&dyn Fn(&mut Self, &mut Ui)>,
+    ) {
         if self.phone_choosing() {
             self.choosing_bar(ui, pal, list);
         }
@@ -1277,11 +1303,13 @@ impl Player {
         let mut open = None;
         let mut held = None;
         self.phone.rows.clear();
-        egui::ScrollArea::vertical().auto_shrink([false, false]).id_salt(("songs", name)).show_rows(ui, rh, nf + list.len(), |ui, range| {
-            self.rows_on_screen = crate::pages::songs_on_screen(&range, nf, nf + list.len());
+        let area = egui::ScrollArea::vertical().auto_shrink([false, false]).id_salt(("songs", name));
+        let rows = nf + list.len();
+        let mut draw = |me: &mut Self, ui: &mut Ui, range: std::ops::Range<usize>| {
+            me.rows_on_screen = crate::pages::songs_on_screen(&range, nf, rows);
             for i in range {
                 if i < nf {
-                    if let Some(p) = self.folder_row(ui, pal, &folders[i], i, w) {
+                    if let Some(p) = me.folder_row(ui, pal, &folders[i], i, w) {
                         open = Some(p);
                     }
                     continue;
@@ -1291,25 +1319,25 @@ impl Player {
                 let p = ui.painter_at(rect);
                 let more_rect = Rect::from_center_size(pos2(rect.right() - 22.0, rect.center().y), vec2(40.0, 44.0));
                 let more = ui.interact(more_rect, ui.id().with(("phone-song-more", name, i)), Sense::click());
-                if resp.is_pointer_button_down_on() || self.song_chosen(path) {
+                if resp.is_pointer_button_down_on() || me.song_chosen(path) {
                     p.rect_filled(rect, CornerRadius::same(8), pal.selection);
                 }
                 icons::paint(&p, Rect::from_center_size(more_rect.center(), vec2(22.0, 22.0)), Icon::More, pal.secondary);
                 let p2 = path.clone();
                 // ⋮ on one of several chosen songs: their menu, as a right click does on a desktop
-                let several = self.chosen_in(list);
+                let several = me.chosen_in(list);
                 if several.len() > 1 && several.contains(&p2) {
-                    self.phone_songs_popup(&more, pal, &several);
+                    me.phone_songs_popup(&more, pal, &several);
                 } else {
-                    self.phone_song_popup(&more, pal, &p2, list, false);
+                    me.phone_song_popup(&more, pal, &p2, list, false);
                 }
                 // holding a row chooses it (the user's report of 2026-12-11: choosing several
                 // songs by holding one); its menu is the ⋮
                 if resp.long_touched() {
                     held = Some(path.clone());
                 }
-                self.phone.rows.push((path.clone(), rect, more_rect));
-                let Some(t) = self.lib.track(path).cloned() else {
+                me.phone.rows.push((path.clone(), rect, more_rect));
+                let Some(t) = me.lib.track(path).cloned() else {
                     // a playlist's song whose file is gone
                     let g = crate::pages::elided(ui, &realhires::paths::file_name(path), look::text(15.0), pal.secondary, more_rect.left() - rect.left() - 16.0);
                     p.galley(pos2(rect.left() + 8.0, rect.top() + 10.0), g, pal.secondary);
@@ -1318,8 +1346,8 @@ impl Player {
                 };
                 let side = rh - 14.0;
                 let cover_rect = Rect::from_min_size(pos2(rect.left() + 4.0, rect.center().y - side / 2.0), vec2(side, side));
-                let album = self.lib.album_index.get(&t.song().album_key()).copied();
-                let tex = album.and_then(|a| self.covers.get(&self.lib.albums[a].key, &self.lib.album_paths[a]));
+                let album = me.lib.album_index.get(&t.song().album_key()).copied();
+                let tex = album.and_then(|a| me.covers.get(&me.lib.albums[a].key, &me.lib.album_paths[a]));
                 crate::player::cover(&p, cover_rect, tex.as_ref(), &t.display_album(), 5);
                 // the time (or, on Recently Played, when it was played) left of ⋮
                 let right_text = match played {
@@ -1342,7 +1370,29 @@ impl Player {
                     play = Some(path.clone());
                 }
             }
-        });
+        };
+        match head {
+            None => {
+                area.show_rows(ui, rh, rows, |ui, range| draw(self, ui, range));
+            }
+            Some(head) => {
+                // the head scrolls away with the rows, of which only those on the screen are drawn
+                area.show(ui, |ui| {
+                    head(self, ui);
+                    let step = rh + ui.spacing().item_spacing.y;
+                    let top = ui.cursor().top();
+                    let clip = ui.clip_rect();
+                    let at = |y: f32| ((y - top) / step).max(0.0) as usize;
+                    let (first, last) = (at(clip.top()).min(rows), (at(clip.bottom()) + 1).min(rows));
+                    let (rect, _) = ui.allocate_exact_size(vec2(w, (rows as f32 * step - ui.spacing().item_spacing.y).max(0.0)), Sense::hover());
+                    let shown = Rect::from_min_max(pos2(rect.left(), rect.top() + first as f32 * step), rect.max);
+                    ui.scope_builder(egui::UiBuilder::new().max_rect(shown).id_salt("rows"), |ui| {
+                        ui.skip_ahead_auto_ids(first); // (a row keeps its id while the list scrolls)
+                        draw(self, ui, first..last);
+                    });
+                });
+            }
+        }
         if let Some(p) = open {
             self.open_folder_row(p);
         }

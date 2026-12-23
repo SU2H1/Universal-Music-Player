@@ -875,7 +875,8 @@ impl PlayerState {
 
     // ---------------------------------- 2.6 (1am): the user's moods for songs ---
     /// The user's choices for a song (2.6.1, 1bd: several): "Happy" (put into that mood),
-    /// "not:Happy" (taken out of it); none: the analysis decides.
+    /// "not:Happy" (taken out of it), "keep:Sad" or "keep:not:Sad" (2.43: left as it was when
+    /// the user edited the song); none: the analysis decides.
     pub fn song_moods_of(&self, path: &str) -> &[String] {
         self.song_moods.get(path).map(Vec::as_slice).unwrap_or(&[])
     }
@@ -896,6 +897,20 @@ impl PlayerState {
             let had = self.song_moods_of(p).to_vec();
             let now = crate::moods::clean_choices(had.iter().map(String::as_str).chain([clean.as_str()]));
             if now != had {
+                self.song_moods.insert(p.clone(), now);
+                changed = true;
+            }
+        }
+        changed
+    }
+
+    /// Keep every mood these songs' choices do not name as `shown` has it (2.43,
+    /// `moods::keep_shown()`).  True when anything changed.
+    pub fn keep_song_moods(&mut self, paths: &[String], shown: &std::collections::HashMap<String, crate::moods::Mood>) -> bool {
+        let mut changed = false;
+        for p in paths.iter().filter(|p| !p.is_empty()) {
+            let now = crate::moods::keep_shown(self.song_moods_of(p), shown.get(p));
+            if now.len() != self.song_moods_of(p).len() {
                 self.song_moods.insert(p.clone(), now);
                 changed = true;
             }

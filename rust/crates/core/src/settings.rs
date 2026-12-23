@@ -45,8 +45,8 @@ pub const DOWNLOAD_CHOICES: [&str; 3] = ["On Wi-Fi and mobile data", "On Wi-Fi o
 /// it is"); Lively is the default, Gentle is Android 1.3.0's movement.
 pub const TILT_CHOICES: [&str; 3] = ["Gentle", "Lively", "Strong"];
 /// Settings shown on a phone only (Android 1.3.0): what the app downloads by itself, and the
-/// cover moving as the phone tilts (and how strongly, 1.4.0).
-pub const PHONE_ONLY: [&str; 3] = ["internet_downloads", "tilt_cover", "tilt_strength"];
+/// cover moving as the phone tilts (and how strongly, 1.4.0); 2.43: receiving songs from a computer.
+pub const PHONE_ONLY: [&str; 4] = ["internet_downloads", "tilt_cover", "tilt_strength", "receive_songs"];
 /// Settings the Android app does not show: Discord's own app on the same computer is asked.
 pub const COMPUTER_ONLY: [&str; 1] = ["discord_status"];
 /// The built-in theme names (2.0); with the user's own themes: `themes::names()`.
@@ -403,6 +403,14 @@ settings! {
            hiss) or Noise shaping (the same, with the hiss moved to the highest frequencies, where the ear hardly \
            hears it). A song that already fits the format and is not changed is never \
            dithered."), Choice, None, None, &crate::dither::MODES;
+    // issue #13 item 35 (the user's ask of 2026-12-13): "add option to skip/not include instrumental
+    // songs in shuffle/replay or automatically made playlists"
+    leave_out_instrumental: bool = false, "Playback", "Leave out instrumental songs",
+        s("Songs marked as instrumental are left out of shuffle, of Repeat album, of the For You mixes and of the \
+           month's For You playlist. A list with nothing but instrumental songs, such as the Instrumental playlist, \
+           still plays as it is, and so does a song you choose or queue yourself. Mark a song with Mark as \
+           Instrumental in its menu; songs LRCLIB lists as instrumental are marked by the lyrics download."), Bool,
+        None, None, NUMS;
     // 2.4: where songs were played (`places`); off until the user turns it on
     play_location: bool = false, "Playback", "Remember where songs were played",
         s("Store the approximate place (city, region and country) with each song in the play history, for Your \
@@ -653,6 +661,11 @@ settings! {
            volume, change Up Next and play songs of this library, from its Network page. A computer must first be \
            paired with the code this one shows under Pair a Computer…, and a pairing can be removed here at any time. \
            Only computers on your local network are answered."), Bool, None, None, NUMS;
+    receive_songs: bool = false, "Network", "Receive songs from a computer",
+        s("Let the desktop app copy songs, their lyrics files, playlists, likes and dislikes to this phone, from its \
+           Network page. A computer must first be paired with the code shown under Pair a Computer…, and it adds only \
+           what is not here: nothing on this phone is changed or deleted. Only computers on the same network (this \
+           phone's hotspot and USB tethering count too) are answered."), Bool, None, None, NUMS;
 
     // ---- Log (APK 1.2) ---------------------------------------------------------
     debug_log: bool = false, "Log", "Debug mode",

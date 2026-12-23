@@ -196,6 +196,8 @@ mod themes211;
 mod themeswitch;
 mod netpage;
 mod playon;
+mod phonereceive;
+mod phonesend;
 mod remotectl;
 mod connlib;
 mod mediacontrols;
@@ -218,6 +220,7 @@ mod phonehome; // issue #13 item 9: a phone's Home and profile picture
 mod phonemain; // APK 1.1: the Mainstream layout's own phone pages
 mod phonemainplayer; // APK 1.1: the Mainstream layout's player on a phone
 mod phoneanim; // APK 1.1: a phone's animations (pages sliding, the player sliding up and down)
+mod phonethemes; // Android 1.6.0: the Ethical and Skin Head layouts on a phone
 mod phonetabs; // APK 1.1: choosing the tabs at a phone's foot
 mod phonequeue; // APK 1.2: Up Next as a page a finger edits (swipe to remove, hold to move)
 mod phonerecent; // APK 1.2: recent searches under a phone's search box
@@ -251,6 +254,12 @@ mod shuffletaste; // 2.39: what shuffle knows about the listener
 #[cfg(test)]
 mod learn240;
 mod updatewin;
+mod videowin; // issue #13 item 31: the music video inside the player
+mod webview;
+#[cfg(test)]
+mod video31;
+#[cfg(test)]
+mod instrumental35;
 #[cfg(test)]
 mod updates28;
 #[cfg(test)]
@@ -261,6 +270,8 @@ mod fixes230;
 mod fixes231;
 #[cfg(test)]
 mod webinfo232;
+#[cfg(test)]
+mod transfer243;
 mod upnext;
 mod vstwin;
 mod web;
@@ -284,7 +295,7 @@ impl eframe::App for GuiApp {
         }
     }
 
-    fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
+    fn ui(&mut self, ui: &mut egui::Ui, frame: &mut eframe::Frame) {
         // 2.24 (item 8): another profile was chosen: the player starts again for it
         if self.0.as_ref().is_some_and(|p| p.profiles.switch_to.is_some()) {
             if let Some(old) = self.0.take() {
@@ -293,6 +304,7 @@ impl eframe::App for GuiApp {
         }
         if let Some(p) = self.0.as_mut() {
             p.ui(ui);
+            p.place_video(ui.ctx(), Some(frame)); // issue #13 item 31
         }
         // a tick for a tap and a buzz for a hold, as Android's own buttons give them
         #[cfg(target_os = "android")]

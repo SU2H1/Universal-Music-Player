@@ -1041,7 +1041,7 @@ impl Player {
         if in_player {
             // the Equalizer when it is not one of the tabs (no volume: the phone's own buttons
             // set it, the user's word of 2026-12-14 "no need for volume slider")
-            if !self.state.layout.phone_tabs.iter().any(|t| t == "eq") && sheet_row(ui, pal, Icon::Equalizer, tr!("Equalizer"), true, "sheet_eq") {
+            if !self.phone_tabs().iter().any(|t| t == "eq") && sheet_row(ui, pal, Icon::Equalizer, tr!("Equalizer"), true, "sheet_eq") {
                 self.full_screen_go(Page::Equalizer);
                 return true;
             }

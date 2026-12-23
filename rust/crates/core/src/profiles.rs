@@ -57,7 +57,7 @@ pub const MAX_NAME: usize = 40;
 pub const MAX_PROFILES: usize = 12;
 
 /// The settings each profile has its own value of (the rest are the computer's).
-pub const PERSONAL_SETTINGS: [&str; 12] = [
+pub const PERSONAL_SETTINGS: [&str; 13] = [
     "language",
     "font_family",
     "text_size",
@@ -70,6 +70,7 @@ pub const PERSONAL_SETTINGS: [&str; 12] = [
     "monthly_mix",
     "play_location",
     "device_eq_wins",
+    "leave_out_instrumental",
 ];
 
 /// 2.28: the premade pictures a profile can have (key, English name), drawn by the app in the

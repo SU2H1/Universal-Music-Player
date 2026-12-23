@@ -25,6 +25,8 @@
     <!-- playing with the screen off or another app in front (PlaybackService) -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
+    <!-- Android 1.6: songs copied from a computer with the screen off (Receiving.java) -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
 
     <application
         android:label="Universal Music Player"
@@ -52,6 +54,11 @@
             android:name=".PlaybackService"
             android:exported="false"
             android:foregroundServiceType="mediaPlayback" />
+        <!-- Android 1.6: keeps the app running while a computer copies songs to it -->
+        <service
+            android:name=".Receiving"
+            android:exported="false"
+            android:foregroundServiceType="dataSync" />
         <!-- APK 1.1, Android Auto (issue #13 item 38): the library for the car's screen
              (AutoService.java, which lets only Android Auto, the Google app and the system browse
              it), the albums' covers for it (ArtProvider.java, the covers folder only, read-only),
