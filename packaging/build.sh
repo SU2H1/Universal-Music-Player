@@ -129,6 +129,7 @@ case "$OS" in
   <key>CFBundleVersion</key><string>$VERSION</string>
   <key>LSMinimumSystemVersion</key><string>$MACOS_MIN</string>
   <key>NSHighResolutionCapable</key><true/>
+  <key>NSMicrophoneUsageDescription</key><string>An add-on you installed, such as Karaoke, listens to your singing. The sound stays on this computer.</string>
 </dict>
 </plist>
 EOF

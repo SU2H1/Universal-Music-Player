@@ -445,6 +445,20 @@ fn every_window_has_a_close_button_that_closes_it() {
         p.addons.list.remove("test.decks");
     }
 
+    // ---- 2.44: an add-on's stage covers the window: the X of its bar
+    if let Some(built) = realhires::addons::test_addons::build(&tmp.join("built-addons")) {
+        let manifest = realhires::addons::probe_here(&built["stage"]).unwrap();
+        p.addons.list.install(&built["stage"], manifest).unwrap();
+        run_until(&ctx, &mut p, "the add-on", |p| p.addons.list.status("test.stage") == realhires::addons::Status::Running);
+        p.open_addon_stage("test.stage", "Test Stage");
+        run_until(&ctx, &mut p, "its picture", |p| p.addons.stage.as_ref().is_some_and(|s| s.shown.is_some()));
+        settle(&ctx, &mut p);
+        let x = p.addons.stage.as_ref().unwrap().close_rect.expect("the X").center();
+        click(&ctx, &mut p, x);
+        assert!(p.addons.stage.is_none());
+        p.addons.list.remove("test.stage");
+    }
+
     // ---- 2.8 (item 15): Updates (Check for Updates… without an address to ask: the window opens)
     std::env::remove_var(realhires::update::URL_ENV);
     p.check_updates_now();

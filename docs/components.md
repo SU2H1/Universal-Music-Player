@@ -218,6 +218,8 @@ your files; install only add-ons you trust. An add-on can
 * **control playback** (play/pause, play, pause, next, previous) and show a notice;
 * have **a window of its own** that the player draws (2.42): texts, songs, waveforms with a marker, numbers and buttons;
 * **go over from the song playing to another** at a chosen second while both are heard (2.42);
+* have **a screen of its own over the whole player** while a song plays (2.44), as the Karaoke add-on does: see "A stage"
+  below;
 * have **settings that the player draws** in Settings → Add-ons from the add-on's description (text, number, on/off
   switch or a choice), saved by the player and given to the add-on;
 * **show a scene when the user clicks an album** (the player draws and animates it): see "Scenes" below;
@@ -327,7 +329,8 @@ of the player's own tests.
     {"key": "style", "label": "Style", "kind": "choice", "choices": ["Short", "Long"]}
   ],
   "dsp": false,
-  "window": false
+  "window": false,
+  "stage": false
 }
 ```
 
@@ -339,7 +342,8 @@ are required; `version`, `author`, `description` and `homepage` are shown in Set
 does not suit its setting falls back to the default. `dsp` (default `false`) set to `true` says that the add-on
 processes the sound, so the player calls its `process` (see below). `scene` (default `false`) set to `true` says that it
 answers the `album` message with a scene (see "Scenes"). `window` (2.42, default `false`) set to `true` says that it has a
-window of its own, which Settings → Add-ons opens with **Open…** (see below). A description that breaks these rules is refused
+window of its own, which Settings → Add-ons opens with **Open…** (see below). `stage` (2.44, default `false`) set to
+`true` says that it has a screen of its own, which Settings → Add-ons opens with **Open its screen** (see "A stage"). A description that breaks these rules is refused
 at install with the reason.
 
 ### The player's messages (`handle`)
@@ -352,14 +356,17 @@ at install with the reason.
 | `command` | when the user chooses one of its commands | `id` (the command's id), `songs` (the chosen songs) |
 | `album` | when the user clicks an album's cover (only to the first running add-on with `"scene": true`, on the desktop) | `title`, `artist`, `songs` (the album's songs, in order) |
 | `window` (2.42) | when the user presses Open… in Settings → Add-ons, or closes the window | `event` (`open` or `closed`) |
-| `input` (2.42) | when the user does something in its window | `key` (the control's), `value` (below) |
+| `stage` (2.44) | for every picture of its screen while that is open, and when the user closes it | `event` (`frame` or `closed`) and the fields under "A stage" |
+| `input` (2.42) | when the user does something in its window or in the bar of its screen | `key` (the control's), `value` (below) |
 | `transition` (2.42) | when a transition it asked for is set, begins to be heard, is dropped or cannot be made | `state` (`set`, `started`, `cancelled`, `refused`, `failed`), `song` (the one gone over to), `error` (why, in the player's language, for the last two) |
 
 A song is `{"path", "title", "artist", "album", "album_artist", "genre", "composer", "year", "track", "disc",
 "duration"}` (a file that is not in the library has only `path` and `title`). The answer to `album` is a scene (see
 "Scenes"). The answers to `command`, `window` and `input` are read too: an object with `notice` or `error` (a sentence shown in a message box with the add-on's name) and/or `clipboard` (text
 put on the clipboard) and/or `window` (below). Of an add-on with a window the answers to `playback`, `settings` and
-`transition` are read too, but only for `window`, and only while it is open. Other answers can be NULL.
+`transition` are read too, but only for `window`, and only while it is open. The answers to `command` and `input` may also
+hold `stage` (see "A stage") and `play`: a song's path or a list of them, which the player plays from the first on.
+Other answers can be NULL.
 
 ### The add-on's requests (`UmpHost::call`)
 
@@ -373,6 +380,12 @@ A request is `{"call": "<name>", ...}`; the answer is JSON (an object with `erro
 | `play_pause`, `play`, `pause`, `next`, `previous` | `{"ok": true}`; the player carries it out at its next frame |
 | `transition` (2.42, with `path`, `at`, `from`, `fade` and `leaving`) | `{"ok": true}`; a `transition` message says whether it was set (below) |
 | `cancel_transition` (2.42) | `{"ok": true}`; the transition set is dropped |
+| `play_song` (2.44, with `path`) | `{"ok": true}`; the song is played from its beginning |
+| `song_data` (2.44, with `path`) | `{"lyrics", "ffmpeg"}`: the song's synced lyrics as LRC text (from its `.lrc` file, else from inside it; empty without any) and the path of the player's FFmpeg, for an add-on that reads the sound itself |
+| `sound_position` (2.44) | `{"path", "position"}`: the song and the second of the first sample given to `process` in the call going on |
+| `sound_active` (2.44, with `active`) | `{"ok": true}`; `false` leaves the add-on out of the sound until it says `true` (see "Processing the sound") |
+| `restart_sound` (2.44) | `{"ok": true}`; the song goes on at its second with the sound processed anew, so that a change is heard at once instead of after the two seconds decoded ahead |
+| `save_settings` (2.44, with `settings`) | `{"ok": true}`; the add-on's settings are saved as if the user had changed them |
 | `notify` (with `text`) | `{"ok": true}`; the text is shown in a message box with the add-on's name |
 
 ### A window of its own (2.42)
@@ -397,10 +410,50 @@ no window itself: it answers every `input` message with the whole window as it i
 | `song` | the `song` (its path, or null) with its cover, title and artist; `empty` is shown without one. With `choose`, a button of that name opens the player's list of songs with a search box. | the song chosen |
 | `waveform` | the waveform of `song` with a marker at the second `value`, which the user clicks, drags or types; `length` seconds from the marker on are drawn as a fade that falls (`"fade": "out"`) or rises (`"in"`). While the song plays, a line shows where it is. | the second |
 | `number` | a slider from `min` to `max` | the number |
+| `choice` (2.44) | a list to choose from: `choices` and the chosen `value` | the text chosen |
+| `file` (2.44) | a file on the computer: `value` (its path, or empty), a button named `choose` for the system's dialog, `types` (the endings it offers, such as `["jpg", "mp4"]`) and `none`, the name of no file | the path, or an empty text |
 | `buttons` | a row of at most 8 `buttons`, each with `key` and `title`; `"on": false` greys one out | `true`, with the button's key |
 
 A window holds at most 40 controls. A control of a kind the player does not know is left out, so an add-on can use kinds
 of newer players. A value the user drags is sent once they let go.
+
+### A stage (2.44)
+
+A stage is a picture over the whole player that the add-on composes while a song plays, with a bar below that the player
+draws: play and pause, the position, the song, full screen, ✕ and the add-on's own controls. The Karaoke add-on's screen
+is one. It is for the desktop; a phone does not offer it.
+
+`"stage": true` in the answer to a `command` or an `input` opens it, `"stage": false` closes it, and so do Esc and ✕.
+Until then the player asks for one picture after the other, at most one at a time, with the message
+
+`{"type": "stage", "event": "frame", "width": 1280, "height": 702, "song": {…}, "state": "playing", "position": 61.52, "duration": 243.1, "ended": false}`
+
+(sizes in points, `position` the second that is heard now) and draws the `stage` of the answer:
+
+```json
+{"stage": {"hold": true, "background": {"file": "/videos/sea.mp4", "dim": 0.3}, "shapes": [
+  {"kind": "rect", "x": 40, "y": 30, "w": 1200, "h": 190, "round": 10, "fill": "#101226c0"},
+  {"kind": "path", "points": [60, 120, 90, 118, 120, 96], "line": "#4fd8ff", "thick": 3},
+  {"kind": "text", "x": 640, "y": 60, "w": 400, "size": 20, "align": "center", "fill": "#ffffff", "text": "Section 1"},
+  {"kind": "lyric", "x": 80, "y": 420, "w": 1100, "size": 60, "from": "#ffffff", "to": "#2f9bff", "edge": "#101226", "runs": [
+    {"text": "空", "ruby": "そら", "fill": 1}, {"text": "に", "fill": 0.4}]}
+], "controls": [{"kind": "number", "key": "vocals", "label": "Vocals", "value": 0, "min": 0, "max": 100, "unit": "%"}]}}
+```
+
+| `kind` | Fields |
+| --- | --- |
+| `rect` | `x`, `y`, `w`, `h`, `round` (the corners), `fill` and/or `line` with `thick` |
+| `circle` | `x`, `y` (its middle), `r`, `fill` and/or `line` with `thick` |
+| `path` | `points` (x and y in turn, at least two points), `line`, `thick` |
+| `text` | one line of `text`: `x` (where it begins, its middle or its end, as `align` says: `left`, `center` or `right`), `y` (its middle), `w` (it is made smaller to fit), `size`, `fill` |
+| `lyric` | a line with outlined letters, placed as `text`: `runs`, each with its `text`, the small reading above it (`ruby`) and how much of it is filled (`fill`, 0 to 1), from the colour `from` to `to`, outlined in `edge` |
+
+Positions are points from the top left corner, colours `#rrggbb` or `#rrggbbaa`, and later shapes lie over earlier ones
+(at most 2,000, a path at most 4,000 points). `background` is a picture or a video (played without its sound, over and
+over), made darker by `dim`; without a `file` it is the song's cover out of focus. `controls` are those of a window (at
+most 40), without `song` and `waveform`, and what the user does with them comes as `input`. `hold` keeps the stage at the
+end of a song (`ended` is then `true`) instead of going on to the next. Shapes of a kind the player does not know are left
+out. Answer quickly: the picture is as smooth as the answers.
 
 ### Going over to another song (2.42)
 
@@ -426,6 +479,10 @@ volume and dither; the add-ons that process the sound run in the order they were
   thread. The player decodes about two seconds ahead of what is heard, so `process` must be quick and must not wait
   for long. The Rust kit makes `handle` and `process` take turns, so an add-on made with it should answer `handle`
   quickly.
+* `sound_position`, asked from within `process`, says which second of which song the block is (2.44), for an add-on that
+  works with a song's own data. It is ahead of what is heard.
+* An add-on that only processes the sound at times (2.44) says `sound_active` `false` while it does not: the player then
+  leaves it out, and Playback info's Bit-perfect line no longer names it. Every start of the player begins with `true`.
 * A NaN that `process` leaves becomes silence and an infinity full scale, as for the VST plugins.
 * When the user changes one of its settings, switches it on or off, or installs or removes one, the song restarts at
   its position, so the change is heard at once. Switched off or removed, the player stops calling `process` before

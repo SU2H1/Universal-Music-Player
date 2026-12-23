@@ -9,6 +9,7 @@ use crate::json::{Obj, Value};
 
 pub const MAX_CONTROLS: usize = 40;
 pub const MAX_BUTTONS: usize = 8;
+pub const MAX_CHOICES: usize = 64;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Style {
@@ -36,6 +37,11 @@ pub enum Control {
     /// the marker on are tinted, falling (`out`) or rising
     Waveform { key: String, song: String, label: String, value: f64, length: f64, out: bool },
     Number { key: String, label: String, value: f64, min: f64, max: f64, unit: String },
+    /// one of several texts, chosen from a list
+    Choice { key: String, label: String, value: String, choices: Vec<String> },
+    /// a file on the computer ("": none); `choose`: the button that opens the system's dialog
+    /// for files that end with one of `types`, `none`: the text shown and offered for no file
+    File { key: String, label: String, value: String, choose: String, none: String, types: Vec<String> },
     Buttons(Vec<Button>),
 }
 
@@ -63,7 +69,7 @@ fn number(v: &Value, key: &str, fallback: f64) -> f64 {
 
 impl Control {
     /// One control as the add-on gives it (None: a kind this player does not know, or not whole).
-    fn from_json(v: &Value) -> Option<Control> {
+    pub(crate) fn from_json(v: &Value) -> Option<Control> {
         // (the path as it is: it may hold any character)
         let song = || {
             let s = v.get("song")?;
@@ -97,6 +103,23 @@ impl Control {
                 let max = number(v, "max", 100.0).max(min);
                 Some(Control::Number { key, label, value: number(v, "value", min).clamp(min, max), min, max, unit: text(v, "unit", 20) })
             }
+            "choice" if !key.is_empty() => {
+                let of = |v: &Value| v.as_str().map(|s| s.chars().take(MAX_TEXT).collect::<String>()).filter(|s| !s.is_empty());
+                let choices: Vec<String> = v.get("choices").and_then(Value::as_array)?.iter().filter_map(of).take(MAX_CHOICES).collect();
+                let value = v.get("value").and_then(of).unwrap_or_default();
+                Some(Control::Choice { key, label, value, choices })
+            }
+            "file" if !key.is_empty() => {
+                let of = |v: &Value| v.as_str().map(|s| s.trim_start_matches('.').to_lowercase()).filter(|s| !s.is_empty() && s.chars().all(char::is_alphanumeric));
+                Some(Control::File {
+                    key,
+                    label,
+                    value: v.get("value").and_then(Value::as_str).unwrap_or("").to_string(),
+                    choose: text(v, "choose", 80),
+                    none: text(v, "none", 80),
+                    types: v.get("types").and_then(Value::as_array).map(|t| t.iter().filter_map(of).take(MAX_CHOICES).collect()).unwrap_or_default(),
+                })
+            }
             "buttons" => {
                 let of = |b: &Value| {
                     let (key, title) = (text(b, "key", 64), text(b, "title", 80));
@@ -122,7 +145,7 @@ pub fn wish(answer: &Value) -> Option<Wish> {
 }
 
 /// The message for what the user did in the window: the control's key and its new value (the
-/// second of a waveform, a number, a song as `addons::song_json()`, true for a button).
+/// second of a waveform, a number, a choice's text, a file's path, a song as `addons::song_json()`, true for a button).
 pub fn input_json(key: &str, value: Value) -> Value {
     Obj::new().put("type", "input").put("key", key).put("value", value).build()
 }
@@ -136,6 +159,27 @@ pub fn window_json(event: &str) -> Value {
 mod tests {
     use super::*;
     use crate::json;
+
+    #[test]
+    fn choices_and_files_are_read() {
+        let of = |t: &str| Control::from_json(&json::parse(t).unwrap());
+        assert_eq!(
+            of(r#"{"kind": "choice", "key": "mic", "label": "Microphone", "value": "USB", "choices": ["USB", 3, ""]}"#),
+            Some(Control::Choice { key: "mic".into(), label: "Microphone".into(), value: "USB".into(), choices: vec!["USB".into()] })
+        );
+        assert_eq!(
+            of(r#"{"kind": "file", "key": "b", "value": "/v/a b.MP4", "choose": "Video…", "none": "Cover", "types": [".MP4", "a/b", "png"]}"#),
+            Some(Control::File {
+                key: "b".into(),
+                label: String::new(),
+                value: "/v/a b.MP4".into(),
+                choose: "Video…".into(),
+                none: "Cover".into(),
+                types: vec!["mp4".into(), "png".into()]
+            })
+        );
+        assert_eq!(of(r#"{"kind": "choice", "label": "?", "choices": []}"#), None);
+    }
 
     #[test]
     fn a_window_is_read_and_what_is_wrong_left_out() {

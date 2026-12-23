@@ -302,7 +302,8 @@ pub(super) fn cross<'a>(shared: &'a Shared, job: &Job, gen: u64, source: &mut So
             }
             limiter.frame(x);
         }
-        if !emit(shared, gen, rate, a) {
+        let heard = if over { (t.path.as_str(), t.in_at + secs(p)) } else { (job.seg.path.as_str(), secs(at + p)) };
+        if !emit(shared, gen, rate, heard, a) {
             return Crossing::Cancelled;
         }
         p += n;

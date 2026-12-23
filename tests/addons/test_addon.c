@@ -27,6 +27,12 @@
  *   9  "Test Decks" (id "test.decks", "window": true, 2.42): its window shows the song playing
  *      with a waveform ("out"), the song chosen ("next"), a number ("fade"), what happened last,
  *      and the buttons Go (asks for the transition), Drop (cancels it) and Shut (closes it).
+ *  10  "Test Stage" (id "test.stage", "stage": true, "dsp": true, 2.44): its command "open"
+ *      opens its stage and plays the songs given; the stage holds the music at a song's end and
+ *      shows what it was told last, a line of lyrics, a choice ("mic"), a file ("back"), a number
+ *      ("level") and the buttons Again (plays the song from its 5th second) and Leave (closes it);
+ *      its process(), which runs only while the stage is open, multiplies by 0.25 and keeps the
+ *      song and second it was given; "level" is saved as its setting.
  *
  * Built by the tests with cc/gcc/clang (or cl), e.g.
  *   cc -shared -fPIC -O2 -DKIND=0 -I rust/crates/addon-api/include -o good.so test_addon.c
@@ -67,6 +73,11 @@ static const char *INFO =
     "{\"id\": \"test.decks\", \"name\": \"Test Decks\", \"version\": \"1.0\", \"window\": true,"
     " \"description\": \"Has a window, for the tests.\","
     " \"commands\": [{\"id\": \"open\", \"title\": \"Open the decks\"}]}";
+#elif KIND == 10
+static const char *INFO =
+    "{\"id\": \"test.stage\", \"name\": \"Test Stage\", \"version\": \"1.0\", \"stage\": true, \"dsp\": true,"
+    " \"commands\": [{\"id\": \"open\", \"title\": \"Open the stage\"}, {\"id\": \"heard\", \"title\": \"Tell the sound\"}],"
+    " \"settings\": [{\"key\": \"level\", \"label\": \"Level\", \"kind\": \"number\", \"default\": 1, \"min\": 0, \"max\": 10}]}";
 #elif KIND == 8
 static const char *INFO = "{\"id\": \"test.scene\", \"name\": \"Test Scene\", \"version\": \"1.0\", \"scene\": true}";
 #else
@@ -202,6 +213,69 @@ static char *decks(const char *type, const char *message) {
     return copy_text(out);
 }
 
+/* KIND 10: the song on the stage, what the user did last, the sound's song and second */
+static char on_stage[4096], mic[64] = "Left", heard_path[4096];
+static double heard_at = -1, stage_level = 1;
+static int stage_open;
+
+static void sound_on(int on) {
+    if (stage_open == on) return;
+    stage_open = on;
+    ask(on ? "{\"call\": \"sound_active\", \"active\": true}" : "{\"call\": \"sound_active\", \"active\": false}", NULL, 0);
+}
+
+static char *stage(const char *type, const char *message) {
+    static char out[20000];
+    char key[64] = "", state[32] = "", title[256] = "";
+    if (strcmp(type, "command") == 0) {
+        text_after(message, "id", key, sizeof key);
+        if (strcmp(key, "heard") == 0) {
+            snprintf(out, sizeof out, "{\"notice\": \"%.3f of %s\"}", heard_at, heard_path);
+            return copy_text(out);
+        }
+        path_of(message, on_stage, sizeof on_stage);
+        snprintf(out, sizeof out, "{\"stage\": true, \"play\": [\"%s\"]}", on_stage);
+        return copy_text(out);
+    }
+    if (strcmp(type, "input") == 0) {
+        text_after(message, "key", key, sizeof key);
+        snprintf(happened, sizeof happened, "changed %s", key);
+        if (strcmp(key, "mic") == 0) text_after(message, "value", mic, sizeof mic);
+        if (strcmp(key, "level") == 0 && number_after(message, "value", &stage_level)) {
+            snprintf(out, sizeof out, "{\"call\": \"save_settings\", \"settings\": {\"level\": %.2f}}", stage_level);
+            ask(out, NULL, 0);
+        }
+        if (strcmp(key, "again") == 0) {
+            snprintf(out, sizeof out, "{\"call\": \"play_song\", \"path\": \"%s\", \"position\": 5}", on_stage);
+            ask(out, NULL, 0);
+        }
+        return strcmp(key, "leave") == 0 ? copy_text("{\"stage\": false}") : NULL;
+    }
+    if (strcmp(type, "stage") != 0) return NULL;
+    text_after(message, "event", key, sizeof key);
+    sound_on(strcmp(key, "closed") != 0);
+    if (!stage_open) return NULL;
+    text_after(message, "state", state, sizeof state);
+    text_after(message, "title", title, sizeof title);
+    path_of(message, on_stage, sizeof on_stage);
+    snprintf(out, sizeof out,
+             "{\"stage\": {\"hold\": true, \"background\": {\"dim\": 0.3}, \"shapes\": ["
+             "{\"kind\": \"rect\", \"x\": 20, \"y\": 20, \"w\": 300, \"h\": 60, \"round\": 8, \"fill\": \"#10203080\"},"
+             "{\"kind\": \"circle\", \"x\": 40, \"y\": 40, \"r\": 8, \"line\": \"#ffffff\", \"thick\": 2},"
+             "{\"kind\": \"path\", \"points\": [0, 0, 50, 50, 90, 20], \"line\": \"#00ffff\", \"thick\": 3},"
+             "{\"kind\": \"text\", \"x\": 500, \"y\": 120, \"w\": 900, \"size\": 24, \"align\": \"center\", \"fill\": \"#ffffff\","
+             " \"text\": \"%s is %s, %s, mic %s%s\"},"
+             "{\"kind\": \"lyric\", \"x\": 980, \"y\": 400, \"w\": 900, \"size\": 50, \"align\": \"right\", \"from\": \"#ffffff\","
+             " \"to\": \"#3090ff\", \"edge\": \"#101010\", \"runs\": [{\"text\": \"sing\", \"ruby\": \"voice\", \"fill\": 1},"
+             " {\"text\": \" along\", \"fill\": 0.5}]}],"
+             "\"controls\": [{\"kind\": \"choice\", \"key\": \"mic\", \"label\": \"Mic\", \"value\": \"%s\", \"choices\": [\"Left\", \"Right\"]},"
+             "{\"kind\": \"file\", \"key\": \"back\", \"label\": \"Back\", \"value\": \"\", \"choose\": \"Find\", \"none\": \"The cover\", \"types\": [\"png\"]},"
+             "{\"kind\": \"number\", \"key\": \"level\", \"label\": \"Level\", \"value\": %.2f, \"min\": 0, \"max\": 10, \"unit\": \"%%\"},"
+             "{\"kind\": \"buttons\", \"buttons\": [{\"key\": \"again\", \"title\": \"Again\"}, {\"key\": \"leave\", \"title\": \"Leave\"}]}]}}",
+             title, state, happened, mic, strstr(message, "\"ended\":true") ? ", over" : "", mic, stage_level);
+    return copy_text(out);
+}
+
 static char *handle(void *state, const char *message) {
     (void)state;
     char type[64] = "", id[64] = "", title[256];
@@ -212,9 +286,12 @@ static char *handle(void *state, const char *message) {
         double v;
         if (text_after(message, "prefix", p, sizeof p)) strcpy(prefix, p);
         if (KIND == 7 && number_after(message, "level", &v)) level = (float)v;
+        if (KIND == 10 && number_after(message, "level", &v)) stage_level = v;
+        if (KIND == 10 && strcmp(type, "start") == 0) ask("{\"call\": \"sound_active\", \"active\": false}", NULL, 0);
         return NULL;
     }
     if (KIND == 9) return decks(type, message);
+    if (KIND == 10) return stage(type, message);
     if (strcmp(type, "playback") == 0) {
         char st[32] = "";
         text_after(message, "state", st, sizeof st);
@@ -297,6 +374,13 @@ static void free_string(void *state, char *text) {
 
 static void process(void *state, float *samples, uint32_t frames, uint32_t channels, uint32_t rate) {
     (void)state;
+    if (KIND == 10) {
+        static char at[9000];
+        ask("{\"call\": \"sound_position\"}", at, sizeof at);
+        path_of(at, heard_path, sizeof heard_path);
+        number_after(at, "position", &heard_at);
+        for (uint32_t i = 0; i < frames * channels; i++) samples[i] *= 0.25f;
+    }
     if (KIND != 7) return;
     calls++;
     last_channels = channels;

@@ -348,7 +348,7 @@ fn the_player_answers_the_add_ons_requests() {
     assert_eq!(reqs.iter().map(|r| (r.call.as_str(), r.text.as_str())).collect::<Vec<_>>(), [("notify", "Hello"), ("play_pause", "")]);
     assert!(b.take_requests().is_empty());
     for c in a::CALLS {
-        assert!(b.answer("x", &format!(r#"{{"call": "{c}", "text": "t"}}"#)).get("error").is_none(), "{c}");
+        assert!(b.answer("x", &format!(r#"{{"call": "{c}", "text": "t", "settings": {{}}}}"#)).get("error").is_none(), "{c}");
     }
 }
 
@@ -410,6 +410,53 @@ fn add_ons_that_process_the_sound() {
     assert!(addons.audio().is_some_and(|c| c.version > again.version));
     addons.shutdown(Duration::from_secs(2));
     assert!(addons.audio().is_none());
+}
+
+/// 2.44: an add-on with a stage: opened by its command with the songs to play, asked for each
+/// picture; its sound is processed only while it says so, and it knows the song and the second
+/// of the samples it gets; what it saves becomes its settings.
+#[test]
+fn an_add_on_with_a_stage() {
+    use realhires::addonstage::{self as s, Moment, Shape, Wish};
+    let Some(built) = built("stage") else { return };
+    let dir = tmp("stage");
+    let mut addons = Addons::open(&dir);
+    let m = a::probe(&built["stage"], child_command, Duration::from_secs(60)).unwrap();
+    assert!(m.stage && m.dsp && !m.window);
+    addons.install(&built["stage"], m).unwrap();
+    wait(&mut addons, "the start", |a, _| a.status("test.stage") == Status::Running);
+    // (the sound goes by it, bit-perfect, until its stage opens)
+    wait(&mut addons, "no sound", |a, _| a.audio().is_none());
+
+    let song = a::path_json("/music/one.flac");
+    assert!(addons.command("test.stage", "open", vec![song.clone()]));
+    let got = wait(&mut addons, "the stage's opening", |_, h| answer_of(h).is_some());
+    let answer = answer_of(&got).unwrap().1;
+    assert_eq!((s::wish(&answer), s::songs_to_play(&answer)), (Some(Wish::Open), vec!["/music/one.flac".to_string()]));
+
+    let frame = Moment { width: 1000.0, height: 600.0, song, state: "playing", position: 3.0, duration: 60.0, ended: false };
+    assert!(addons.send("test.stage", &s::frame_json(&frame), a::Want::Everything));
+    let got = wait(&mut addons, "the picture", |a, h| answer_of(h).is_some() && a.audio().is_some());
+    let Some(Wish::Show(stage)) = s::wish(&answer_of(&got).unwrap().1) else { panic!("{got:?}") };
+    assert!(stage.hold && stage.controls.len() == 4 && stage.shapes.len() == 5);
+    assert!(stage.shapes.iter().any(|x| matches!(x, Shape::Text { text, .. } if text.contains("is playing, nothing yet, mic Left"))), "{stage:?}");
+
+    let chain = addons.audio().unwrap();
+    chain.at("/music/one.flac", 12.5);
+    let mut x = vec![1.0f32; 8];
+    chain.process(&mut x, 2, 44_100);
+    assert_eq!(x, [0.25; 8]);
+    assert!(addons.command("test.stage", "heard", vec![]));
+    let got = wait(&mut addons, "what it heard", |_, h| answer_of(h).is_some());
+    assert_eq!(answer_of(&got).unwrap().1.get("notice").and_then(Value::as_str), Some("12.500 of /music/one.flac"));
+
+    addons.send("test.stage", &realhires::addonwindow::input_json("level", Value::Float(4.0)), a::Want::Nothing);
+    wait(&mut addons, "the setting", |a, _| a.entry("test.stage").unwrap().settings.get("level") == Some(&Value::Float(4.0)));
+    addons.send("test.stage", &s::closed_json(), a::Want::Nothing);
+    wait(&mut addons, "no sound again", |a, _| a.audio().is_none());
+    addons.shutdown(Duration::from_secs(2));
+    // (kept for the next start)
+    assert_eq!(Addons::open(&dir).entry("test.stage").unwrap().settings.get("level"), Some(&Value::Float(4.0)));
 }
 
 /// 2.7.0: an add-on file the user puts into the add-ons folder (as themes go into theirs) is

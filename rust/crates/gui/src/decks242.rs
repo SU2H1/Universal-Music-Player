@@ -16,7 +16,7 @@ use crate::addons27::{add_ons_page, addon_command, button, click, has, isolate, 
 use crate::player::{Page, Player};
 
 /// A tone of 20 seconds as track `n` of `album`.
-fn song(dir: &std::path::Path, album: &str, n: usize, title: &str) -> String {
+pub(crate) fn song(dir: &std::path::Path, album: &str, n: usize, title: &str) -> String {
     let d = dir.join(album);
     std::fs::create_dir_all(&d).unwrap();
     let out = d.join(format!("{n:02} {title}.flac")).to_string_lossy().into_owned();
@@ -103,7 +103,7 @@ fn an_add_on_window_sets_a_transition_and_crossfade_leaves_albums_alone_242() {
 
     // ---- the second: a click on the waveform
     settle(&ctx, &mut p); // (the window has another height than the list had)
-    let wave = p.addons.panel.as_ref().unwrap().rects["out"];
+    let wave = p.addons.panel.as_ref().unwrap().bench.rects["out"];
     click(&ctx, &mut p, pos2(wave.left() + wave.width() * 0.2, wave.center().y));
     run_until(&ctx, &mut p, "the second", |p| says(p, "changed out"));
     assert!((value(&p, "out") - 4.0).abs() < 0.11, "a fifth of 20 seconds: {}", value(&p, "out"));

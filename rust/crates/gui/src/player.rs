@@ -2048,7 +2048,8 @@ impl Player {
             return;
         };
         // 2.30 (item 30): the sleep timer stops the playback at the end of this song
-        if self.sleep == Some(SleepTimer::EndOfSong) {
+        // (and an add-on's stage shows the song's result there, `addonstage.rs`)
+        if self.sleep == Some(SleepTimer::EndOfSong) || self.stage_holds() {
             self.engine.set_next(None);
             return;
         }
@@ -2433,6 +2434,11 @@ impl Player {
                     self.fail_streak = 0;
                     if self.sleep == Some(SleepTimer::EndOfSong) {
                         self.sleep = None; // 2.30 (item 30): the sleep timer's end of the song
+                        self.stop_at_end();
+                        continue;
+                    }
+                    if self.stage_holds() {
+                        self.stage_song_ended();
                         self.stop_at_end();
                         continue;
                     }
@@ -3925,7 +3931,9 @@ impl Player {
         let pull = if crate::phone::is_phone(&ctx) && self.full_screen.is_some() { self.player_pull(&ctx) } else { 0.0 };
         let slide = if crate::phone::is_phone(&ctx) { self.player_slide(&ctx) } else { None };
         let slide = slide.or_else(|| (pull > 0.0).then(|| pull / ctx.viewport_rect().height().max(1.0)));
-        if self.full_screen.is_some() && slide.is_none() {
+        if self.addons.stage.is_some() {
+            crate::addonstage::stage_ui(self, ui, &pal); // an add-on's stage covers the window
+        } else if self.full_screen.is_some() && slide.is_none() {
             let bg = self.full_screen_background(&pal);
             egui::CentralPanel::default().frame(Frame::new().fill(bg)).show(ui, |ui| self.full_screen_ui(ui, &pal));
         } else if let Some(hidden) = slide {
@@ -4132,7 +4140,7 @@ impl Player {
         let tabbed = ctx.memory(|m| m.focused().is_some());
         self.arrows_free =
             !typing && !tabbed && !self.page_search.popup_open && (self.page != Page::Quality || self.full_screen.is_some());
-        if self.page == Page::Quality || typing {
+        if (self.page == Page::Quality && self.addons.stage.is_none()) || typing {
             return;
         }
         let (space, right, left, cmd_f, cmd_l) = ctx.input(|i| {
