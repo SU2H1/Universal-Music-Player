@@ -38,13 +38,6 @@ const HEAD: f32 = 64.0;
 const LIST: f32 = 56.0;
 
 impl Player {
-    /// The cover of the album of the song at `path`.
-    pub(crate) fn song_cover(&mut self, path: &str) -> Option<egui::TextureHandle> {
-        let key = self.lib.album_of(path)?.key.clone();
-        let i = *self.lib.album_index.get(&key)?;
-        self.covers.get(&key, &self.lib.album_paths[i])
-    }
-
     /// The picture of an artist or album of the plan.
     fn set_picture(&mut self, v: &mut PhoneView, plan: &Plan, artists: bool, i: usize) -> Option<egui::TextureHandle> {
         let set = if artists { &plan.artists[i] } else { &plan.albums[i] };
