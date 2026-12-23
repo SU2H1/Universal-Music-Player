@@ -1,6 +1,6 @@
 **Desktop version.** This release is the desktop app for Windows, macOS and Linux. The Android app is separate and is not part of this release.
 
-## What's new in 2.48.0
+## What's new in 2.49.0
 
 ### Every genre of yours on the Song Map
 

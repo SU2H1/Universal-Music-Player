@@ -3922,7 +3922,7 @@ The user: "Make karaoke UI so user can choose song not needing to play then open
 - **While singing**, Choose a song pauses the song and shows the list; Back goes on where it was. The score has the button too.
 - A song's menu still starts karaoke with the songs chosen, one after the other.
 
-## 2.48: genres the map does not have (built on 2026-12-23)
+## 2.49: genres the map does not have (built on 2026-12-23)
 
 The user: "auto place genre on map that doesn't exist based on analysis", "so genres that aren't recognized by app but
 labeled in library are placed automatically", "the non official ones still have ⚠ and add option to hide ⚠", "map should
