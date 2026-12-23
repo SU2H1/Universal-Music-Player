@@ -187,5 +187,14 @@
     ],
     "detection": "Filseclab UDS:Trojan.Generic.jyce (via Hybrid Analysis MetaDefender)",
     "note": "Hybrid Analysis rates this installer Suspicious (threat score 80/100) and the only antivirus engine in its report that flags it is Filseclab (`UDS:Trojan.Generic.jyce`, 1 of 24). The report lists the uninstaller that Inno Setup writes next to the app, `unins000.exe` (SHA-256 `d38e449042b37b3d22e039c34c54545a6c110df1cd6eba8d66e3070d4d211269`), among the files the installer unpacks. After a silent install on a GitHub Windows runner, the installed `unins000.exe` has exactly this SHA-256, and compared with Inno Setup's own `Setup.e32` (4,425,728 bytes) only 1005 bytes differ (the PE header, a resource block and a few small patches), and it is 25,346 bytes longer, which is the uninstall data Inno appends. The installer's other suspicious behaviours in the report (dropping executables, writing to the registry, checking api.github.com for updates) are what an installer does. This points to a false positive; why Filseclab flags the installer was not found out."
+  },
+  "71fc84cebc4bc6e1505a52d2dbab51ef1fe09f76204a824db86033b142ce32b7": {
+    "file": "universal-music-player.exe (in UniversalMusicPlayer-2.45.0-windows-x64.zip)",
+    "date": "2026-12-23",
+    "engines": [
+      "Microsoft"
+    ],
+    "detection": "Trojan:Win32/Wacatac.C!ml",
+    "note": "this is the app exactly as the Windows job of the release run built it from this tag's public source: its SHA-256 equals the one that job printed ([run 51313332179](https://github.com/SU2H1/Universal-Music-Player/actions/runs/51313332179)). Compared with the `universal-music-player.exe` of 2.44.0, which no engine flags, it imports 20 more Windows functions, all from `winusb.dll` (USB access) and `cfgmgr32.dll` (device enumeration) plus one from `ole32.dll`, which fits the USB connection to a phone that 2.45.0 added; every other import is the same, no web address differs, and the program grew by about 1.4 MB of code, as a new feature does. Only Microsoft's machine-learning heuristic (the `!ml` in the name) flags it (1 of 67 engines), and no engine flags the .zip that holds it. This points to a false positive; how the heuristic decided is not public, so it could not be checked further, and I did not trace each import to the source. If you prefer, build the program from source."
   }
 }
