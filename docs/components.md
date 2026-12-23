@@ -357,7 +357,7 @@ at install with the reason.
 | `album` | when the user clicks an album's cover (only to the first running add-on with `"scene": true`, on the desktop) | `title`, `artist`, `songs` (the album's songs, in order) |
 | `window` (2.42) | when the user presses Open… in Settings → Add-ons, or closes the window | `event` (`open` or `closed`) |
 | `stage` (2.44) | for every picture of its screen while that is open, and when the user closes it | `event` (`frame` or `closed`) and the fields under "A stage" |
-| `input` (2.42) | when the user does something in its window or in the bar of its screen | `key` (the control's), `value` (below) |
+| `input` (2.42) | when the user does something in its window or on its screen | `key` (the control's), `value` (below), `moving` (2.47, only of a `slider` in a picture: `true` while it is dragged) |
 | `transition` (2.42) | when a transition it asked for is set, begins to be heard, is dropped or cannot be made | `state` (`set`, `started`, `cancelled`, `refused`, `failed`), `song` (the one gone over to), `error` (why, in the player's language, for the last two) |
 
 A song is `{"path", "title", "artist", "album", "album_artist", "genre", "composer", "year", "track", "disc",
@@ -384,6 +384,8 @@ A request is `{"call": "<name>", ...}`; the answer is JSON (an object with `erro
 | `song_data` (2.44, with `path`) | `{"lyrics", "ffmpeg"}`: the song's synced lyrics as LRC text (from its `.lrc` file, else from inside it; empty without any) and the path of the player's FFmpeg, for an add-on that reads the sound itself |
 | `sound_position` (2.44) | `{"path", "position"}`: the song and the second of the first sample given to `process` in the call going on |
 | `sound_active` (2.44, with `active`) | `{"ok": true}`; `false` leaves the add-on out of the sound until it says `true` (see "Processing the sound") |
+| `seek` (2.47, with `position`) | `{"ok": true}`; the song that plays or is paused goes to that second |
+| `full_screen` (2.47, with `on`) | `{"ok": true}`; the window fills the screen, or is a window again (only while the add-on's screen is open) |
 | `restart_sound` (2.44) | `{"ok": true}`; the song goes on at its second with the sound processed anew, so that a change is heard at once instead of after the two seconds decoded ahead |
 | `save_settings` (2.44, with `settings`) | `{"ok": true}`; the add-on's settings are saved as if the user had changed them |
 | `notify` (with `text`) | `{"ok": true}`; the text is shown in a message box with the add-on's name |
@@ -459,6 +461,32 @@ out. `"songs": {"key": "song", "title": "Choose a song to sing"}` (2.46) shows t
 with its search box over the picture, under that title; the song clicked comes as `input` with that key and the song as
 its value (as a window's `song` control sends it), and the add-on plays it with `play_song` when it is ready. A player
 before 2.46 leaves it out. Answer quickly: the picture is as smooth as the answers.
+
+#### A screen that is all the add-on's own (2.47)
+
+With `"bar": false` in the `stage` the player draws neither the bar nor the `controls`: the picture fills the window, and the
+add-on puts in it what the user works with, in its own look. The Karaoke add-on does this. These shapes are for it
+(they also work above a bar):
+
+| `kind` | Fields | Its `input` message |
+| --- | --- | --- |
+| `button` | `key`, `x`, `y`, `w`, `h`, `round`, `fill`, `over` (the colour laid on it under the pointer), `tip` (what it does, shown there and read by screen readers). Draw its text or sign after it. With `files` (endings such as `["jpg", "mp4"]`) it opens the system's dialog for a file | `value` `true`, or the file's path |
+| `slider` | `key`, `x`, `y`, `w`, `h` (the line's), `value` (0 to 1), `fill` (up to the value), `back` (after it), `tip` | `value` (0 to 1) and `moving` |
+| `field` | a line to type in: `key`, `x`, `y`, `w`, `h`, `size`, `fill` (the letters), `value`, `hint` (shown while it is empty), `focus` (ready to type in when it appears) | the text as it is typed |
+| `scroll` | a part that scrolls: `key`, `x`, `y`, `w`, `h`, `long` (how high all of it is) and its own `shapes`, measured from its top left corner; not inside another `scroll` | none; the next picture's message says how far it was moved |
+| `cover` | `x`, `y`, `w`, `h`, `round` and `song` (a path): the song's cover | none |
+
+A `path` with `fill` is a filled shape (without dents), and `text` with `"cut": true` ends with … instead of becoming smaller.
+Every `key` may stand only once in a picture. The message for each picture then also holds `full_screen` and, for the parts
+that scroll, `"scroll": {"songs": 320}`.
+
+A list of songs in the add-on's own look: `"find": {"query": "sea", "from": 30, "count": 40}` in the `stage` asks for the
+library's songs that match the words, by title (all of them without words), and the next message brings them as
+`"songs": {"query": "sea", "from": 30, "total": 96, "list": […]}`, at most 200 at a time. Ask only for those in sight and
+make the `scroll` as long as `total` needs.
+
+Esc always closes the screen. Give it a button that closes it too (answer its `input` with `"stage": false`); if the add-on
+stays silent for five seconds, the player shows a button of its own.
 
 ### Going over to another song (2.42)
 

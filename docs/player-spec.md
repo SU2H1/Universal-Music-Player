@@ -3922,6 +3922,21 @@ The user: "Make karaoke UI so user can choose song not needing to play then open
 - **While singing**, Choose a song pauses the song and shows the list; Back goes on where it was. The score has the button too.
 - A song's menu still starts karaoke with the songs chosen, one after the other.
 
+## 2.47: Karaoke's own screen (built on 2026-12-23)
+
+The user: "provide karake with its own UI", then "add option to not make song insutemtal" and "release as a batch 1.2".
+
+### Settled while building
+
+- **Karaoke fills the window** with its own look; none of the player's bars or lists are on it. Choosing the song, singing and
+  the score are three pictures of the same screen, each with its own buttons, and **Back to the player** is at the top right
+  of all of them. Esc does the same.
+- **The look is an original one**: dark, with stage lights and yellow for what is to be pressed, in every theme of the player.
+- **Original singer** switches between the song as it is and the song without its singer; the notes, the lyrics and the score
+  work in both. The slider beside it, for how much of the singer stays, is as before.
+- **The microphone, your own voice and the background** are used less while singing, so they are behind **Mic and background**.
+- Any add-on can have such a screen; what the player gives it is in `docs/components.md`.
+
 ## 2.49: genres the map does not have (built on 2026-12-23)
 
 The user: "auto place genre on map that doesn't exist based on analysis", "so genres that aren't recognized by app but
