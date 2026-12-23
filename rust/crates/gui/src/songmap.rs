@@ -22,6 +22,13 @@
 //! its jacket marked "By its parts" and without an ×.  A map genre that
 //! several of the library's genres count as opens Properties with a click.
 //!
+//! The user's asks of 2026-12-23: a genre of the library that the map does not have stands
+//! where its songs sound like it belongs (core `genreplace.rs`, `place_genres()`), with the
+//! warning sign of the Genres page before its name (the setting `genre_map_warning`, also in
+//! ⋯) and what it is about on hover; adding it at another place, or counting it as a genre of
+//! the map, wins.  "Only the map's own genres" (`song_map_original`) shows the map as it came:
+//! no genres added or placed, and the map's own names for those the user renamed.
+//!
 //! Only the names in view are drawn: the map's genres are kept in order of their place from
 //! the top (`SongMapState::order`, made again only when the map changes), and the library's
 //! genres on the map are worked out only when the library or the map changes.
@@ -82,6 +89,8 @@ pub struct SongMapState {
     /// for (library, map) generations: the map's genres the library has, by their index on
     /// the map, each with the library's genres that count as it
     mine: Option<((u64, u64), Arc<HashMap<usize, Vec<String>>>)>,
+    /// for (library, moods, the user's map): the library's genres were placed by their sound
+    auto_key: Option<(u64, u64, u64)>,
     /// the size of the map's view last drawn (to put a found genre in its middle)
     pub view: Vec2,
     /// the names drawn last, where, and whether the library has them (the tests)
@@ -113,6 +122,7 @@ impl Default for SongMapState {
             placed: false,
             order: None,
             mine: None,
+            auto_key: None,
             view: vec2(800.0, 600.0),
             drawn: vec![],
             search_rect: None,
@@ -164,13 +174,39 @@ impl Player {
             if crate::player::is_folder_group("genres", &g.name) {
                 continue;
             }
-            for i in map.positions_of(&g.name) {
+            for i in map.shown_at(&g.name) {
                 out.entry(i).or_default().push(g.name.clone());
             }
         }
         let out = Arc::new(out);
         self.song_map.mine = Some((key, out.clone()));
         out
+    }
+
+    /// Places the library's genres that the map does not have by how their songs sound
+    /// (`genreplace::place()`), again only when the library, the analysis of its songs or the
+    /// user's map changed, and not while songs are being analysed.
+    pub fn place_genres(&mut self) {
+        let key = (self.lib.gen, self.moods_key(), genremap::user_generation());
+        if self.song_map.auto_key == Some(key) || self.moods.progress.is_some() {
+            return;
+        }
+        self.song_map.auto_key = Some(key);
+        let genres: Vec<realhires::genreplace::Songs> = self
+            .lib
+            .genres
+            .iter()
+            .filter(|g| !crate::player::is_folder_group("genres", &g.name))
+            .map(|g| (g.name.as_str(), g.tracks.iter().filter_map(|t| self.moods.map.get(&t.path)).map(|m| m.sound.as_slice()).filter(|s| !s.is_empty()).collect()))
+            .collect();
+        genremap::set_auto(realhires::genreplace::place(&genres));
+    }
+
+    /// How many of the library's genres are genres of the map, and how many the app placed.
+    fn on_map_and_placed(&self, mine: &HashMap<usize, Vec<String>>) -> (usize, usize) {
+        let map = genremap::map();
+        let placed = mine.keys().filter(|&&i| map.genres[i].auto).count();
+        (mine.len() - placed, placed)
     }
 
     /// The library's genres without an exact match on the map (the names the Genres page
@@ -372,6 +408,7 @@ impl Player {
     pub fn songmap_page(&mut self, ui: &mut Ui, pal: &Palette) {
         let only_mine = self.scanner.cfg.song_map_mine_only;
         let mine = self.mine_on_map();
+        let (on_map, placed) = self.on_map_and_placed(&mine);
         let total = self.lib.genres.iter().filter(|g| !crate::player::is_folder_group("genres", &g.name)).count();
         // a phone (issue #13 item 9): the note goes into ⋯, the controls wrap under the box
         let phone = crate::phone::is_phone(ui.ctx());
@@ -412,6 +449,11 @@ impl Player {
             if changed {
                 self.change_settings(|c| c.song_map_mine_only = on);
             }
+            let mut on = self.scanner.cfg.song_map_original;
+            let changed = if phone { crate::style::switch(ui, &mut on, tr!("Only the map’s own genres")) } else { ui.checkbox(&mut on, tr!("Only the map’s own genres")).changed() };
+            if changed {
+                self.change_settings(|c| c.song_map_original = on);
+            }
             ui.add_space(12.0);
             if crate::style::flat_button(ui, "−", self.song_map.scale > ZOOMS[0] + 0.001).on_hover_text(tr!("Zoom out")).clicked() {
                 self.zoom_map(-1);
@@ -427,6 +469,11 @@ impl Player {
                     crate::popmenu::note(ui, i18n::tr(NOTE));
                     crate::popmenu::sep(ui);
                 }
+                let mut marks = self.scanner.cfg.genre_map_warning;
+                if crate::popmenu::tick(ui, Icon::Map, tr!("Mark Genres Not on the Map"), &mut marks, true) {
+                    self.change_settings(|c| c.genre_map_warning = marks);
+                }
+                crate::popmenu::sep(ui);
                 if crate::popmenu::item(ui, Icon::Folder, tr!("Export My Genre Map…"), true) {
                     self.export_genre_map_dialog();
                     ui.close();
@@ -456,24 +503,32 @@ impl Player {
         } else if !self.scanner.cfg.genre_map_warning {
             // 2.9.1: the warning signs are hidden, so the line does not mention them
             if total == 1 {
-                tr!("{n} of your 1 genre is on the map.", n = mine.len())
+                tr!("{n} of your 1 genre is on the map.", n = on_map)
             } else {
                 tr!(
                     "{n} of your {total} genres are on the map.",
-                    n = realhires::stats::thousands(mine.len() as i64),
+                    n = realhires::stats::thousands(on_map as i64),
                     total = realhires::stats::thousands(total as i64)
                 )
             }
         } else if total == 1 {
-            tr!("{n} of your 1 genre is on the map; the Genres page marks the others with a warning sign.", n = mine.len())
+            tr!("{n} of your 1 genre is on the map; the Genres page marks the others with a warning sign.", n = on_map)
         } else {
             tr!(
                 "{n} of your {total} genres are on the map; the Genres page marks the others with a warning sign.",
-                n = realhires::stats::thousands(mine.len() as i64),
+                n = realhires::stats::thousands(on_map as i64),
                 total = realhires::stats::thousands(total as i64)
             )
         };
         if !line.is_empty() {
+            ui.label(RichText::new(line).color(pal.secondary));
+        }
+        if placed > 0 && !self.scanner.cfg.song_map_original {
+            let line = if placed == 1 {
+                tr!("1 genre the map does not have is placed by how its songs sound.").to_string()
+            } else {
+                tr!("{n} genres the map does not have are placed by how their songs sound.", n = realhires::stats::thousands(placed as i64))
+            };
             ui.label(RichText::new(line).color(pal.secondary));
         }
         if !self.song_map.message.is_empty() {
@@ -551,6 +606,7 @@ impl Player {
         }
         self.song_map.scroll_to = false;
         let dark = ui.visuals().dark_mode;
+        let (original, marks) = (self.scanner.cfg.song_map_original, self.scanner.cfg.genre_map_warning);
         let mut open: Option<String> = None;
         let mut props: Option<String> = None;
         let mut drawn = vec![];
@@ -578,14 +634,24 @@ impl Player {
                     continue;
                 }
                 let have = mine.contains_key(&i);
-                if only_mine && !have && found != Some(i) {
+                if (only_mine && !have || original && (g.added || g.auto)) && found != Some(i) {
                     continue;
                 }
+                let shown = if original { g.own_name() } else { &g.name };
                 let colour = if have { readable(look::parse_hex(&g.colour), dark) } else { pal.secondary.gamma_multiply(0.55) };
-                let galley = painter.layout_no_wrap(g.name.clone(), if have { bold.clone() } else { font.clone() }, colour);
+                let galley = painter.layout_no_wrap(shown.to_string(), if have { bold.clone() } else { font.clone() }, colour);
                 let pos = pos2(x, origin.y + g.top as f32 * zoom);
                 let r = Rect::from_min_size(pos, galley.size());
                 let resp = ui.interact(r, ui.id().with(("song-map-genre", i)), Sense::click());
+                if g.auto {
+                    // over the map's own names, which leave no room for it
+                    let mark = if marks { 1.3 * r.height() } else { 0.0 };
+                    let back = Rect::from_min_max(r.min - vec2(mark, 0.0), r.max).expand2(vec2(3.0, 1.0));
+                    painter.rect_filled(back, CornerRadius::same(4), pal.bg);
+                    if marks {
+                        icons::paint_warning(&painter, pos2(r.left() - 0.65 * r.height(), r.center().y), r.height(), pal.bg);
+                    }
+                }
                 painter.galley(pos, galley, colour);
                 if found == Some(i) {
                     painter.rect_stroke(r.expand(4.0), CornerRadius::same(6), Stroke::new(2.0, pal.accent), egui::StrokeKind::Outside);
@@ -594,7 +660,12 @@ impl Player {
                     if resp.hovered() {
                         painter.line_segment([r.left_bottom(), r.right_bottom()], Stroke::new(1.0, colour));
                     }
-                    resp.on_hover_cursor(egui::CursorIcon::PointingHand)
+                    let resp = resp.on_hover_cursor(egui::CursorIcon::PointingHand);
+                    if g.auto {
+                        resp.on_hover_text(tr!("The genre map does not have this genre, so it is placed by how its songs sound. To put it somewhere else, right-click an empty place there and choose Add a Genre Here…"))
+                    } else {
+                        resp
+                    }
                 } else {
                     resp.on_hover_text(tr!("Your library has no songs of this genre."))
                 };
@@ -606,7 +677,7 @@ impl Player {
                     }
                 }
                 crate::popmenu::menu(&resp, true, |ui| self.map_genre_menu(ui, &map, i, mine.get(&i).map(Vec::as_slice).unwrap_or(&[])));
-                drawn.push((g.name.clone(), r, have));
+                drawn.push((shown.to_string(), r, have));
             }
             if bg.secondary_clicked() || bg.long_touched() {
                 if let Some(p) = bg.interact_pointer_pos() {
@@ -646,6 +717,9 @@ impl Player {
                 self.go(Page::Group("genres", name.clone()));
                 ui.close();
             }
+        }
+        if g.auto {
+            return; // no genre of the map: nothing to rename or to count as it
         }
         if item(ui, Icon::Info, tr!("Properties…"), true) {
             self.open_map_genre_properties(&g.name);

@@ -305,11 +305,17 @@ settings! {
     // 2.9.1: the user asked to be able to hide or show the warning sign of genres not on the map
     genre_map_warning: bool = true, "Library", "Mark genres that are not on the genre map",
         s("Show a warning sign at the top right of each genre on the Genres page whose name the Every Noise at \
-           Once genre map does not have (hover over the sign to see why). Turn this off to hide the signs; the \
-           genre map's playlists and the Song Map work the same either way."), Bool, None, None, NUMS;
+           Once genre map does not have (hover over the sign to see why), and before \
+           such a genre on the Song Map. Turn this off to hide the signs; the genre map's playlists and the \
+           Song Map work the same either way."), Bool, None, None, NUMS;
     song_map_mine_only: bool = false, "Library", "Song Map shows only the genres of my library",
         s("Show only the genres your library has on the Song Map page, instead of the whole genre map with the \
            others in grey."), Bool, None, None, NUMS;
+    // the user's ask of 2026-12-23: "map should have option to only display default labelings too"
+    song_map_original: bool = false, "Library", "Song Map shows only the map's own genres",
+        s("Show the genre map as Every Noise at Once made it: without the genres you added and those placed by \
+           how their songs sound, and with the map's own names for genres you renamed. Nothing of yours is \
+           lost; turn this off to see it again."), Bool, None, None, NUMS;
     // 2.10: the user asked for a For You playlist every month, with an option to turn it off
     monthly_mix: bool = true, "Library", "Make a For You playlist every month",
         s("Once a month, save a mix of up to 50 songs as a playlist named after the month, such as For You · \

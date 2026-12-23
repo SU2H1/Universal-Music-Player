@@ -17,6 +17,12 @@
 //! count as rap); `map()` is the bundled map with those changes.  `suggest()` and
 //! `did_you_mean()` help typing a genre.
 //!
+//! A library genre the map does not have is placed by how its songs sound (the user's ask of
+//! 2026-12-23, "auto place genre on map that doesn't exist based on analysis"): `genreplace.rs`
+//! works the places out and `set_auto()` puts them on `map()`.  Such a genre is only shown
+//! there (`shown_at()`); it is still not a genre of the map: `counts()` is false, it has no
+//! `positions_of()`, it keeps its warning sign, and it is never suggested.  A place the user gives it wins.
+//!
 //! Everything here is integer arithmetic on whole pixels, so the answers are the same on
 //! every computer: distances are rounded square roots (`distance()`).
 
@@ -73,6 +79,8 @@ pub struct Genre {
     pub original: Option<String>,
     /// a genre the user added
     pub added: bool,
+    /// a library genre the app placed by how its songs sound (`set_auto()`)
+    pub auto: bool,
     /// the library's genres the user counts as this one (Properties' +, 2.9), as typed
     pub included: Vec<String>,
 }
@@ -86,17 +94,29 @@ impl Genre {
 }
 
 pub struct GenreMap {
-    /// sorted by name
+    /// sorted by name, then the ones placed by the app (`Genre::auto`)
     pub genres: Vec<Genre>,
     /// `genre_key()` of a name → its index
     by_key: HashMap<String, usize>,
     /// `genre_key()` of a library genre the user included → the genres it counts as
     by_alias: HashMap<String, Vec<usize>>,
+    /// `genre_key()` of a genre the app placed → its index
+    by_auto: HashMap<String, usize>,
     /// every `genre_key()` above: the known genres when a name is split into its parts
     /// (`parts()`)
     keys: std::collections::HashSet<String>,
-    /// the names case-folded, for `suggest()` and `did_you_mean()`
+    /// the names case-folded (without those the app placed), for `suggest()` and `did_you_mean()`
     folded: Vec<String>,
+}
+
+/// A library genre the map does not have, where the app places it (`genreplace.rs`).
+#[derive(Clone, Debug, PartialEq)]
+pub struct AutoPlace {
+    pub name: String,
+    pub left: i64,
+    pub top: i64,
+    /// "#rrggbb"
+    pub colour: String,
 }
 
 /// The user's changes to the map (`genremap.json`): map genres renamed (the map's own name →
@@ -143,6 +163,11 @@ fn bundled() -> &'static [Genre] {
     BUNDLED.get_or_init(|| parse(DATA))
 }
 
+/// Where the bundled map has the genre of exactly this name of its own.
+pub fn bundled_place(name: &str) -> Option<(i64, i64)> {
+    bundled().iter().find(|g| g.name == name).map(|g| (g.left, g.top))
+}
+
 /// The genres of a map file in the bundled format (name, left, top, colour per line).
 pub fn parse(data: &str) -> Vec<Genre> {
     let mut genres = vec![];
@@ -155,7 +180,7 @@ pub fn parse(data: &str) -> Vec<Genre> {
             continue;
         }
         let (Ok(left), Ok(top)) = (f[1].trim().parse::<i64>(), f[2].trim().parse::<i64>()) else { continue };
-        genres.push(Genre { name: f[0].to_string(), left, top, colour: f[3].trim().to_string(), original: None, added: false, included: vec![] });
+        genres.push(Genre { name: f[0].to_string(), left, top, colour: f[3].trim().to_string(), original: None, added: false, auto: false, included: vec![] });
     }
     genres
 }
@@ -210,17 +235,42 @@ impl GenreMap {
         }
         let folded = kept.iter().map(|g| casefold(&g.name)).collect();
         let keys = by_key.keys().chain(by_alias.keys()).cloned().collect();
-        GenreMap { genres: kept, by_key, by_alias, keys, folded }
+        GenreMap { genres: kept, by_key, by_alias, by_auto: HashMap::new(), keys, folded }
     }
 
-    /// The genre of exactly this name (case and the spaces around "/" and "&" do not count).
+    /// This map with the genres the app placed; one that already counts as a genre of the map
+    /// is left out.
+    fn with_auto(mut self, auto: &[AutoPlace]) -> GenreMap {
+        for a in auto {
+            let key = genre_key(&a.name);
+            if key.is_empty() || self.counts(&a.name) || self.by_auto.contains_key(&key) {
+                continue;
+            }
+            self.by_auto.insert(key, self.genres.len());
+            self.genres.push(Genre {
+                name: a.name.clone(),
+                left: a.left.clamp(0, WIDTH),
+                top: a.top.clamp(0, HEIGHT),
+                colour: a.colour.clone(),
+                original: None,
+                added: false,
+                auto: true,
+                included: vec![],
+            });
+        }
+        self
+    }
+
+    /// The genre of exactly this name (case and the spaces around "/" and "&" do not count),
+    /// also one the app placed.
     pub fn find(&self, name: &str) -> Option<&Genre> {
-        self.by_key.get(&genre_key(name)).map(|i| &self.genres[*i])
+        self.position(name).map(|i| &self.genres[i])
     }
 
     /// Where `find()`'s genre is in `genres`.
     pub fn position(&self, name: &str) -> Option<usize> {
-        self.by_key.get(&genre_key(name)).copied()
+        let key = genre_key(name);
+        self.by_key.get(&key).or_else(|| self.by_auto.get(&key)).copied()
     }
 
     /// The genre of exactly this name and those the user included it in, without repeats.
@@ -253,7 +303,7 @@ impl GenreMap {
 
     /// Where the genres are that a library genre counts as: the one of exactly its name, and
     /// those the user included it in (Properties' +), without repeats; for a name made of
-    /// genres of the map (`parts()`), those of each part.
+    /// genres of the map (`parts()`), those of each part.  Not where the app placed a genre (`shown_at()`).
     pub fn positions_of(&self, name: &str) -> Vec<usize> {
         let mut out = vec![];
         self.own_positions(&genre_key(name), &mut out);
@@ -265,8 +315,19 @@ impl GenreMap {
         out
     }
 
+    /// Where the Song Map shows a library genre: its `positions_of()`, or where the app placed
+    /// it.  The mixes and shuffle do not go by such a place: it is a few thousand pixels off
+    /// (`genreplace.rs` has the figures), and they look only `NEAR_PX` around.
+    pub fn shown_at(&self, name: &str) -> Vec<usize> {
+        let mut out = self.positions_of(name);
+        if out.is_empty() {
+            out.extend(self.by_auto.get(&genre_key(name)));
+        }
+        out
+    }
+
     /// Whether a library genre counts as some genre of the map (by its exact name, as the
-    /// user included it, or by its parts).
+    /// user included it, or by its parts); one the app placed does not.
     pub fn counts(&self, name: &str) -> bool {
         let key = genre_key(name);
         self.by_key.contains_key(&key) || self.by_alias.contains_key(&key) || self.parts(name).is_some()
@@ -411,6 +472,7 @@ impl UserMap {
                     colour: colour.to_lowercase(),
                     original: None,
                     added: true,
+                    auto: false,
                     included: vec![],
                 });
             }
@@ -485,6 +547,7 @@ impl UserMap {
             colour: ADDED_COLOUR.into(),
             original: None,
             added: true,
+            auto: false,
             included: vec![],
         });
         Ok(())
@@ -544,21 +607,48 @@ fn is_colour(c: &str) -> bool {
 
 static MAP: RwLock<Option<Arc<GenreMap>>> = RwLock::new(None);
 static USER: RwLock<Option<UserMap>> = RwLock::new(None);
+static AUTO: RwLock<Vec<AutoPlace>> = RwLock::new(vec![]);
 static GENERATION: AtomicU64 = AtomicU64::new(1);
+static USER_GENERATION: AtomicU64 = AtomicU64::new(1);
 
-/// Goes up whenever the map changes (`set_user_map()`, `reload()`), for the apps' memos.
+/// Goes up whenever the map changes (`set_user_map()`, `set_auto()`, `reload()`), for the
+/// apps' memos.
 pub fn generation() -> u64 {
     GENERATION.load(Ordering::Relaxed)
 }
 
+/// Goes up whenever the user's map changes, but not with `set_auto()`: what the places the app
+/// works out depend on.
+pub fn user_generation() -> u64 {
+    USER_GENERATION.load(Ordering::Relaxed)
+}
+
+fn build_now(user: &UserMap) -> Arc<GenreMap> {
+    Arc::new(GenreMap::build(bundled(), user).with_auto(&AUTO.read().unwrap_or_else(|e| e.into_inner())))
+}
+
+/// The library's genres the map does not have, where the app places them; they replace the
+/// ones placed before.
+pub fn set_auto(places: Vec<AutoPlace>) {
+    {
+        let mut auto = AUTO.write().unwrap_or_else(|e| e.into_inner());
+        if *auto == places {
+            return;
+        }
+        *auto = places;
+    }
+    *MAP.write().unwrap_or_else(|e| e.into_inner()) = Some(build_now(&user_map()));
+    GENERATION.fetch_add(1, Ordering::Relaxed);
+}
+
 /// The map as the player uses it: the bundled map with the user's changes (read from
-/// `path()` the first time).
+/// `path()` the first time) and the genres the app placed.
 pub fn map() -> Arc<GenreMap> {
     if let Some(m) = MAP.read().unwrap_or_else(|e| e.into_inner()).as_ref() {
         return m.clone();
     }
     let user = user_map();
-    let m = Arc::new(GenreMap::build(bundled(), &user));
+    let m = build_now(&user);
     *MAP.write().unwrap_or_else(|e| e.into_inner()) = Some(m.clone());
     m
 }
@@ -576,16 +666,19 @@ pub fn user_map() -> UserMap {
 /// The user changed the map: `map()` follows from now on, and the file is written.
 pub fn set_user_map(user: UserMap) -> std::io::Result<()> {
     let r = user.save(&path());
-    *MAP.write().unwrap_or_else(|e| e.into_inner()) = Some(Arc::new(GenreMap::build(bundled(), &user)));
+    *MAP.write().unwrap_or_else(|e| e.into_inner()) = Some(build_now(&user));
     *USER.write().unwrap_or_else(|e| e.into_inner()) = Some(user);
+    USER_GENERATION.fetch_add(1, Ordering::Relaxed);
     GENERATION.fetch_add(1, Ordering::Relaxed);
     r
 }
 
 /// Reads the user's map from its file again (another `REALHIRES_GENREMAP` in the tests).
 pub fn reload() {
+    AUTO.write().unwrap_or_else(|e| e.into_inner()).clear();
     *USER.write().unwrap_or_else(|e| e.into_inner()) = None;
     *MAP.write().unwrap_or_else(|e| e.into_inner()) = None;
+    USER_GENERATION.fetch_add(1, Ordering::Relaxed);
     GENERATION.fetch_add(1, Ordering::Relaxed);
 }
 

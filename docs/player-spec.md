@@ -3921,3 +3921,23 @@ The user: "Make karaoke UI so user can choose song not needing to play then open
   Music that plays goes on until a song is chosen.
 - **While singing**, Choose a song pauses the song and shows the list; Back goes on where it was. The score has the button too.
 - A song's menu still starts karaoke with the songs chosen, one after the other.
+
+## 2.48: genres the map does not have (built on 2026-12-23)
+
+The user: "auto place genre on map that doesn't exist based on analysis", "so genres that aren't recognized by app but
+labeled in library are placed automatically", "the non official ones still have ⚠ and add option to hide ⚠", "map should
+have option to only display default labelings too".
+
+### Settled while building
+
+- **By sound only.** The user's rule of 2.9 stays: a name is never matched. A genre is placed by the average sound of its
+  analysed songs against the library's genres on the map and 55 genres heard in the Free Music Archive.
+- **A rough place, only shown.** The figures are in `assets/genremap/README.md`: half of the test genres came within
+  about 2,100 pixels with 30 songs. Nearby genres are 500 pixels apart for the mixes and shuffle, so these go on as if the
+  genre were not on the map, and the sign ⚠ stays.
+- **The option to hide ⚠** existed (2.9.1, Settings → Library); the user had not found it, so the Song Map's ⋯ has it too.
+- **From one song on.** One song says little but more than nothing; the place improves as songs are analysed. While a
+  library is being analysed the places stay, so names do not jump about.
+- **The user's own place wins**: Add a Genre Here…, or counting the genre as one of the map. Both take the ⚠ away, as before.
+- **Only the map's own genres** (`song_map_original`, off by default) hides added and placed genres and shows the map's
+  names of renamed ones. The library's genres keep their colour. It is a view: nothing is changed.

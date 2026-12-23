@@ -1,0 +1,12 @@
+{
+  "strings": {
+    "1 genre the map does not have is placed by how its songs sound.": "マップにないジャンル1個を、曲の響きをもとに配置しています。",
+    "{n} genres the map does not have are placed by how their songs sound.": "マップにないジャンル{n}個を、曲の響きをもとに配置しています。",
+    "Only the map’s own genres": "マップ本来のジャンルだけ",
+    "Mark Genres Not on the Map": "マップにないジャンルに警告マークを付ける",
+    "The genre map does not have this genre, so it is placed by how its songs sound. To put it somewhere else, right-click an empty place there and choose Add a Genre Here…": "ジャンルマップにないジャンルのため、曲の響きをもとに配置しています。別の場所に置くには、その場所の何もないところを右クリックして「ここにジャンルを追加…」を選んでください。",
+    "No exact match on the genre map, so the Song Map places this genre by how its songs sound. Rename it to a name the map has, or on the Song Map page count it as a genre of the map (right-click that genre, then Properties) or add it at another place.": "ジャンルマップに完全に一致する名前がないため、ソングマップでは曲の響きをもとに配置しています。マップにある名前に変更するか、ソングマップのページでマップのジャンルとして数える（そのジャンルを右クリックして「プロパティ」）か、別の場所に追加してください。",
+    "Song Map shows only the map's own genres": "ソングマップにマップ本来のジャンルだけを表示",
+    "Show the genre map as Every Noise at Once made it: without the genres you added and those placed by how their songs sound, and with the map's own names for genres you renamed. Nothing of yours is lost; turn this off to see it again.": "ジャンルマップをEvery Noise at Onceが作ったままの姿で表示します。追加したジャンルと曲の響きをもとに配置されたジャンルは表示されず、名前を変更したジャンルはマップ本来の名前で表示されます。自分で加えた変更は失われず、オフにするとまた表示されます。"
+  }
+}

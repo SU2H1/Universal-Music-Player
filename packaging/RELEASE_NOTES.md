@@ -1,16 +1,17 @@
 **Desktop version.** This release is the desktop app for Windows, macOS and Linux. The Android app is separate and is not part of this release.
 
-## What's new in 2.46.0
+## What's new in 2.48.0
 
-### Open Karaoke and choose the song there
+### Every genre of yours on the Song Map
 
-You no longer need to play a song or open its menu before you sing. With the Karaoke add-on installed, click **Karaoke** in the sidebar or on the Library page and choose a song from the list, which has a search box. In the Skin Head look, Karaoke is in the **•••** menu at the top; in Mainstream, it is on the Library page.
+Genres in your library that the genre map does not have are now placed on the **Song Map** automatically, by how their songs sound. The app compares their songs with those of genres whose place is known.
 
-This needs **Karaoke 1.1.0**, which comes out right after this version: open **Settings → Add-ons → Browse add-ons…** and click **Update** next to Karaoke.
+- The place is an estimate: usually the right part of the map, not the exact spot, and better the more songs a genre has. So these genres keep their ⚠, also on the map, and your mixes and shuffle do not go by it.
+- To move one, right-click an empty place and choose **Add a Genre Here…**. Your own places always win.
+- To hide every ⚠, turn off **Mark Genres Not on the Map** in the Song Map's **⋯** menu (or in **Settings → Library**).
+- **Only the map's own genres**, above the map, shows the map as it came: without added and automatically placed genres, and with its original names. Nothing of yours is lost.
 
-- **Choose a song** in the bar below brings the list back while you sing and from the score.
-- Music that is playing goes on until you have chosen a song.
-- **Add-ons ▸ Sing (karaoke)** in a song's menu still works, also for several songs in a row.
+A genre appears once the app has analysed one of its songs for moods and tempo, which it does in the background.
 
 ## Download
 

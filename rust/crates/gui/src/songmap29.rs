@@ -321,3 +321,73 @@ fn genre_map_29_marks_song_map_properties_and_typing() {
     settle(&ctx, &mut p);
     let _ = std::fs::remove_dir_all(&tmp);
 }
+
+/// The user's asks of 2026-12-23: a genre the map does not have is placed by how its songs
+/// sound, with its warning sign; "Only the map's own genres" leaves it out, as it does a genre
+/// the user added, and shows the map's own name of a renamed one.
+#[test]
+fn genres_the_map_does_not_have_are_placed_by_their_songs() {
+    let _env = crate::TEST_ENV.lock().unwrap_or_else(|e| e.into_inner());
+    let tmp = std::env::temp_dir().join(format!("rhr-songmap248-{}", std::process::id()));
+    isolate(&tmp);
+    let music = tmp.join("Music");
+    let files: Vec<String> = SONGS.iter().enumerate().map(|(n, s)| song(&music, n, *s)).collect();
+    let mut cfg = Settings::default();
+    cfg.library_folders = vec![music.to_string_lossy().into_owned()];
+    cfg.analyse_moods = false;
+    cfg.theme = "Light".into();
+    realhires::settings::save(&cfg, None).unwrap();
+    let ctx = egui::Context::default();
+    let mut p = Player::new(&ctx, cfg, vec![]);
+    let t0 = Instant::now();
+    while !(p.lib.tracks.len() == SONGS.len() && !p.library_updating()) {
+        assert!(t0.elapsed() < Duration::from_secs(90), "timed out waiting for the library");
+        run(&ctx, &mut p, vec![]);
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    p.go(Page::SongMap);
+    settle(&ctx, &mut p);
+    assert!(!p.find_on_map("Qwertyuiop"), "no song of it was analysed");
+
+    // ---- once a song of it was analysed: placed, marked, found, and a click opens its page
+    let heard: Vec<i8> = (0..realhires::moodnet::SOUND as i8).map(|i| if i % 2 == 0 { 30 } else { -14 }).collect();
+    let mood = realhires::moods::Mood { sound: heard, ..Default::default() };
+    p.moods.map = std::sync::Arc::new([(files[4].clone(), mood)].into());
+    p.moods.gen += 1;
+    let d = settle(&ctx, &mut p);
+    last(&d, "3 of your 5 genres are on the map; the Genres page marks the others with a warning sign.");
+    last(&d, "1 genre the map does not have is placed by how its songs sound.");
+    assert!(p.find_on_map("Qwertyuiop"));
+    let d = settle(&ctx, &mut p);
+    let on_map = |p: &Player, name: &str| p.song_map.drawn.iter().find(|x| x.0 == name).map(|x| x.1);
+    let at = on_map(&p, "Qwertyuiop").expect("shown on the map");
+    let mark = |d: &Drawn| d.warnings.iter().any(|w| w.right() <= at.left() + 1.0 && w.right() > at.left() - 20.0 && w.y_range().contains(at.center().y));
+    assert!(mark(&d), "its warning sign: {:?} {at:?}", d.warnings);
+    p.change_settings(|c| c.genre_map_warning = false);
+    assert!(!mark(&settle(&ctx, &mut p)), "hidden with the setting");
+    p.change_settings(|c| c.genre_map_warning = true);
+    assert_eq!(marked(&ctx, &mut p), ["Hip-Hop/Rap", "Qwertyuiop"], "still no genre of the map");
+    p.go(Page::SongMap);
+    settle(&ctx, &mut p);
+    click(&ctx, &mut p, at.center());
+    assert_eq!(p.page, Page::Group("genres", "Qwertyuiop".into()));
+
+    // ---- only the map's own genres, under its own names
+    p.rename_map_genre("jazz", "My Jazz").unwrap();
+    let jazz = genremap::bundled_place("jazz").unwrap();
+    p.add_map_genre("Hip-Hop/Rap", jazz.0, jazz.1 + 60).unwrap();
+    p.go(Page::SongMap);
+    p.song_map.found = None;
+    settle(&ctx, &mut p);
+    assert!(p.find_on_map("My Jazz"));
+    settle(&ctx, &mut p);
+    assert!(on_map(&p, "My Jazz").is_some() && on_map(&p, "Hip-Hop/Rap").is_some() && on_map(&p, "jazz").is_none());
+    p.change_settings(|c| c.song_map_original = true);
+    let d = settle(&ctx, &mut p);
+    assert!(on_map(&p, "My Jazz").is_none() && on_map(&p, "Hip-Hop/Rap").is_none() && on_map(&p, "jazz").is_some());
+    assert!(!d.texts.iter().any(|t| t.0.contains("placed by how")), "nothing is said of what is not shown");
+    p.change_settings(|c| c.song_map_original = false);
+    settle(&ctx, &mut p);
+    assert!(on_map(&p, "My Jazz").is_some() && on_map(&p, "Hip-Hop/Rap").is_some(), "nothing was lost");
+    let _ = std::fs::remove_dir_all(&tmp);
+}
