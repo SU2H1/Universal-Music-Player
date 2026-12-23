@@ -4,7 +4,7 @@
 
 ### Add-ons can choose where the sound comes out
 
-An add-on with a screen of its own can now show your output devices and switch between them. Karaoke 1.5.0 uses it: its panel **Input, output and background** (「入力・出力・背景」) lists the microphones and the speakers side by side, so you can change both while you sing. It changes the same setting as **Settings → Playback → Output device**.
+An add-on with a screen of its own can now show your output devices and switch between them. Karaoke 1.5.0 uses it: its panel **Audio and background** (「入力・出力・背景」) lists the microphones and the speakers side by side, so you can change both while you sing. It changes the same setting as **Settings → Playback → Output device**.
 
 ## Download
 
