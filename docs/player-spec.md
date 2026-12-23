@@ -3765,6 +3765,15 @@ The user asked (2026-12-22): "Is there anyway to improve the detection accuracy 
   mood of a song is ticked or unticked in Add to Mood, all four stay as they stand at that moment, those left alone too,
   until Back to the Analysis. Only what the user ticked or unticked teaches the analysis, so a kept mood never spreads to
   other songs. Songs edited before 2.43 keep what they show at the first start. Songs never edited follow as before.
+- **Moods of your own** (2.44, the user's ask of 2026-12-22, "If user creates new mood, have option to have the app
+  automatically label or only allow songs to be labeled as that mood by user."): a mood has a name and is either filled
+  by the app too or only by the user. The app compares `Mood::sound`. Measured on the words of the Song Describer
+  captions with the examples' artists left out: a song whose mean likeness to the three nearest examples is at least 0.6
+  is added, which adds 0.6 %, 4.4 % and 13.6 % of a library with 3, 6 and 12 examples, named so 3.8, 3.1 and 2.3 times
+  as often as chance. So it needs three songs, and a song taken out keeps away the ones nearer to it than to any put in.
+  An edited song is in an own mood only by the user's choice. The names are never translated and never equal to one of
+  the four moods, in English or in the language in use. Not built, since nobody asked: icons or colours to choose, and
+  rules by tempo or genre (a custom tab does that).
 - Nothing is downloaded or sent: the network's 3.3 MB are part of the app, and a song takes about a second.
 
 ## 2.41: the Vinyl player add-on (built on 2026-12-22)
@@ -3858,3 +3867,27 @@ same name but credited a song they haven't worked on."
 - Renaming or merging an artist leaves the hidden albums' files alone, since they are by someone else. What remains under
   the old name then shows on that name's page again.
 - An artist whose albums are all hidden keeps an empty card, because that page is where they are brought back.
+
+## 2.44: screens for add-ons, for the Karaoke add-on (built on 2026-12-22)
+
+The user asked (2026-12-22): "Create a addon where it allows app to become a functional karaoke machine with scoring
+mechanics", and "karaoke should function similar to this" with a picture of a Japanese karaoke machine's scoring screen: the
+notes to sing with the sung line over them, counters for しゃくり, こぶし, フォール and ビブラート, an expression gauge, six
+sections, and two large lines of lyrics with readings that fill with colour over a video. The add-on lives in the add-ons'
+own repository; the player has what it needs.
+
+### Settled while building
+
+- It works like the picture and looks its own way: no name, logo or artwork of a karaoke company is used.
+- **The player draws, the add-on composes.** The add-on says for every frame where which shape lies, so that another add-on
+  can have a wholly different screen without a new version of the player. The bar below is the player's, so play, pause, the
+  position, full screen and closing work the same in all of them.
+- **The original singer** is taken out by a network inside the add-on (about 46 MB); nothing is downloaded or sent when a
+  song is sung. How much of the singer stays can be chosen.
+- **The notes to sing** are read from the singer's separated voice, because no source of notes for any song exists. An
+  octave higher or lower counts as right.
+- **The words** within a line are timed by the singer's voice, as synced lyrics only give each line's start.
+- At the end of a song the score stays on the screen, and the next song waits for a click.
+- The microphone's sound stays on the computer and is not saved. It can be heard along with the song, off at first, because
+  it whistles through speakers.
+- With no song playing or the screen closed the add-on leaves the sound alone, so playback is bit-perfect again.

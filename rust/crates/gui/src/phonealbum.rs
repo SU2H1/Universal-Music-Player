@@ -1014,9 +1014,9 @@ impl Player {
         }
         menu_line(ui, pal);
         head(ui, tr!("Moods"));
-        for (i, m) in realhires::moods::MOODS.iter().enumerate() {
+        for (i, m) in self.mood_choices().iter().enumerate() {
             let on = !paths.is_empty() && paths.iter().all(|x| self.moods.map.get(x).is_some_and(|s| s.in_mood(m)));
-            if menu_added_row(ui, pal, Icon::Mood, &i18n::tr(m), on, true, ("add_mood", i)) {
+            if menu_added_row(ui, pal, Icon::Mood, crate::moodpages::label_name("mood", m), on, true, ("add_mood", i)) {
                 if on {
                     self.set_song_mood(paths, &format!("{}{m}", realhires::moods::NOT));
                 } else {
@@ -1024,6 +1024,10 @@ impl Player {
                 }
                 done = true;
             }
+        }
+        if menu_row(ui, pal, Icon::Plus, tr!("New Mood…"), true, "add_new_mood") {
+            self.ask_new_mood(paths);
+            done = true;
         }
         done
     }

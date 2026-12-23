@@ -436,6 +436,7 @@ pub fn tab_window(p: &mut Player, ctx: &egui::Context, pal: &Palette) -> bool {
     let mut open = true;
     let mut save = false;
     let mut cancel = false;
+    let own_moods: Vec<String> = p.state.own_moods.iter().map(|o| o.name.clone()).collect(); // 2.44
     let title = if w.old.is_some() { tr!("Edit Tab") } else { tr!("New Tab") };
     let shown = egui::Window::new(title.clone())
         .id(egui::Id::new("player-tab-window"))
@@ -515,11 +516,17 @@ pub fn tab_window(p: &mut Player, ctx: &egui::Context, pal: &Palette) -> bool {
                                         .unwrap_or(&[])
                                         .iter()
                                         .map(|c| (i18n::tr(c).to_string(), Value::Str(c.to_string())))
+                                        .chain(own_moods.iter().filter(|_| f == "mood").map(|m| (m.clone(), Value::Str(m.clone()))))
                                         .collect()
                                 };
                                 let keys: Vec<String> = (0..choices.len()).map(|k| k.to_string()).collect();
                                 let items: Vec<(String, &str)> = choices.iter().zip(&keys).map(|((l, _), k)| (l.clone(), k.as_str())).collect();
-                                let shown = choices.iter().find(|(_, v)| *v == row.rule.value).map(|(l, _)| l.clone()).unwrap_or_default();
+                                // (a mood deleted since then keeps its name here until another is chosen)
+                                let shown = choices
+                                    .iter()
+                                    .find(|(_, v)| *v == row.rule.value)
+                                    .map(|(l, _)| l.clone())
+                                    .unwrap_or_else(|| row.rule.value.as_str().unwrap_or_default().to_string());
                                 let width = text_width(ui, &items);
                                 if let Some(k) = combo(ui, ("tab-choice", i), &shown, width, &items) {
                                     row.rule.value = choices[k.parse::<usize>().unwrap_or(0)].1.clone();

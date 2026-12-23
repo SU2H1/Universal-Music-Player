@@ -389,7 +389,7 @@ fn touch_scrolls_the_phone_pages_9() {
     tap(&ctx, &mut p, at);
     let t = settle(&ctx, &mut p);
     assert!(text_rect(&t, "Road").is_some(), "the playlist is listed, ticked: {t:?}");
-    let beside = pos2(W / 2.0, fsb(&p, "add").y - 30.0); // (between the song and the row)
+    let beside = pos2(W - 20.0, fsb(&p, "add").y - 30.0); // (right of the menu, between the song and the row)
     tap(&ctx, &mut p, beside);
     assert!(!egui::Popup::is_any_open(&ctx) && p.full_screen.is_some(), "a tap beside the menu closes it");
     // the queue at the foot takes the cover's place, and the back gesture brings the cover back

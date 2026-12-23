@@ -271,7 +271,9 @@ pub fn change_field(rule: &Rule, field: &str) -> Rule {
         _ => false,
     };
     if let Some(c) = value_choices(field) {
-        if !v.as_str().is_some_and(|s| c.contains(&s)) {
+        // (2.44: a mood can be one of the user's own, which the tab window offers)
+        let own = field == "mood" && v.as_str().is_some_and(|s| !strip(s).is_empty());
+        if !own && !v.as_str().is_some_and(|s| c.contains(&s)) {
             fits = false;
         }
     }

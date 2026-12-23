@@ -25,6 +25,9 @@ mod androidupdate; // APK 1.1: updates inside the phone app (Android's package i
 mod addonbrowser;
 mod addonpanel; // 2.42: an add-on's window
 mod addonscene; // 2026-12-22: what an add-on shows when an album is clicked
+mod addonstage; // 2.44: an add-on's stage over the window (karaoke)
+#[cfg(test)]
+mod addonstages;
 mod addonwin;
 #[cfg(test)]
 mod addons27;

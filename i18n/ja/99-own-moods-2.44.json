@@ -1,0 +1,28 @@
+{
+  "strings": {
+    "Your Moods": "自分のムード",
+    "New Mood…": "新規ムード…",
+    "New Mood": "新規ムード",
+    "Edit Mood…": "ムードを編集…",
+    "Edit Mood": "ムードを編集",
+    "Delete Mood…": "ムードを削除…",
+    "Delete Mood": "ムードを削除",
+    "Delete the mood “{name}”? Its songs stay in your library, with their other moods.": "ムード「{name}」を削除しますか？曲とそのほかのムードはライブラリに残ります。",
+    "The app adds songs that sound like the ones I put in": "自分が入れた曲と似た響きの曲をアプリが追加する",
+    "Only songs I add": "自分で追加した曲だけにする",
+    "It starts once three songs are in the mood. A song whose moods you changed yourself is never added.": "ムードに3曲入ると始まります。自分でムードを変更した曲が追加されることはありません。",
+    "Add songs with Add to Mood in their menu.": "曲のメニューの「ムードに追加」で曲を追加します。",
+    "Your songs and ones like them": "あなたの曲と似た響きの曲",
+    "Only songs you add": "あなたが追加した曲だけ",
+    "No song is in this mood yet.": "このムードにはまだ曲がありません。",
+    "The app adds songs that sound like the ones you put in, once three songs are in it. Put a song in with Add to Mood in its menu, or take one out with Remove from this mood. A song you changed yourself keeps its moods until you choose Back to the Analysis.": "3曲入ると、あなたが入れた曲と似た響きの曲をアプリが追加します。曲のメニューの「ムードに追加」で曲を入れ、「このムードから取り除く」で外せます。自分で変更した曲のムードは、「解析の結果に戻す」を選ぶまで変わりません。",
+    "Only songs you add are in this mood. Put a song in with Add to Mood in its menu, or take one out with Remove from this mood.": "このムードには、あなたが追加した曲だけが入ります。曲のメニューの「ムードに追加」で曲を入れ、「このムードから取り除く」で外せます。",
+    "There is already a mood called “{name}”.": "「{name}」という名前のムードはすでにあります。",
+    "Type a name for the mood.": "ムードの名前を入力してください。",
+    "The name of a mood cannot contain a semicolon or start with “not:” or “keep:”.": "ムードの名前にセミコロンは使えません。また「not:」や「keep:」で始めることはできません。"
+  },
+  "patterns": {
+    "There is already a mood called “{name}”.": "「{name}」という名前のムードはすでにあります。",
+    "The name can have at most {n} characters.": "名前は{n}文字以内にしてください。"
+  }
+}

@@ -1,24 +1,19 @@
 **Desktop version.** This release is the desktop app for Windows, macOS and Linux. The Android app is separate and is not part of this release.
 
-## What's new in 2.43.0
+## What's new in 2.44.0
 
-### Copy your songs to your phone
+### Karaoke with scoring
 
-Copy your songs to your phone from inside the app. The computer shows which songs are not on your Android phone yet and copies only those. It needs Universal Music Player for Android 1.6.0 or later on the phone.
+The **Karaoke add-on** turns the player into a karaoke machine. It takes the singer out of a song, shows the lyrics with their readings and the notes to sing, and scores your singing through a microphone. It is a separate download: install it with **Settings → Add-ons → Browse add-ons…**. For this, add-ons can now have a screen of their own over the player.
 
-- **See what is missing.** Open **Network** and choose your phone under **Phones**. Its page says how many of your songs are there and how much room the others take, lists them by album, and lets you choose. **Copy to Phone** then copies what is ticked, and copying again later takes only what is new.
-- **Playlists, lyrics files, likes and dislikes go along.** A playlist brings its missing songs with it, and one that the phone has already gains the songs it lacks. Your likes and dislikes are added to the phone's, and a song you marked on the phone keeps its mark.
-- **Nothing on the phone is changed or deleted.** Songs go from the computer to the phone only. A song that lies in another folder there, or in another format, is recognised and not copied twice.
-- **A USB cable is the fastest way.** Turn on **USB tethering** on the phone, and the computer finds it by itself. The phone's Wi-Fi hotspot or a shared Wi-Fi network works too.
+### Moods of your own
 
-To begin, open **Network** on the phone, turn on **Receive songs from a computer**, choose **Pair a Computer…**, and type the code on the computer once.
+Make a mood such as "Night Drive" with **New Mood…**, on the Moods page or in a song's **Add to Mood**, and choose who fills it:
 
-### Also new
+- **The app adds songs that sound like the ones you put in.** It starts once three songs are in the mood, and adds more the more songs you put in. If one does not fit, take it out, and songs like it stay away too.
+- **Only songs you add.** Nothing goes in by itself.
 
-- **Moods that fit better.** The app now listens to the whole song instead of going by its key and loudness, so far fewer songs land in the wrong mood. After the update your library is analysed once more in the background, about a second per song, and each song keeps its old mood until then. The moods you chose yourself stay. The moods are still estimates, and sad songs are the hardest to find.
-- **Your own mood changes stay.** Once you tick or untick a mood for a song, all its moods stay as you left them, the automatic ones too, until you choose **Back to the Analysis**. Songs you never changed still follow the songs like them.
-- **Music videos play inside the player** on Windows and macOS. **Watch Music Video** (the button beside the title on Now Playing, or a song's menu) opens a Music Video window with YouTube's search for the song, or with the address you gave the song. The song pauses, you can move and resize the window, and **Open in Browser** hands the page over to your browser. On Linux it opens in your browser as before.
-- **Leave out instrumental songs**, a new setting under Settings → Playback (off until you turn it on). Songs marked as instrumental then stay out of shuffle, Repeat album, the For You mixes and the month's playlist. A song you choose or queue yourself still plays, and so does the Instrumental playlist.
+A song whose moods you changed yourself is never added or removed by the app. Your moods have cards of their own on the Moods page, and work in custom tabs, shuffle and **Create Playlist** like the other four. **Edit Mood…** on a mood's page changes its name or who fills it. Everything happens on your computer.
 
 ## Download
 

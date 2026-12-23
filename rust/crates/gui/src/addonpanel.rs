@@ -34,6 +34,20 @@ struct Picker {
     shown: Option<(Vec<String>, u64, Arc<Vec<String>>)>,
 }
 
+/// What the controls of a window or a stage (`addonstage.rs`) keep between frames.
+#[derive(Default)]
+pub struct Bench {
+    /// the control changed and not told to the add-on yet
+    pub changed: Option<String>,
+    picker: Option<Picker>,
+    /// the bars of the waveforms drawn last, by song
+    bars: HashMap<String, (Arc<Vec<u8>>, usize, Vec<f32>)>,
+    /// (tests) where the controls were drawn last, by key
+    pub rects: HashMap<String, Rect>,
+    /// a file chosen for the background of a stage that FFmpeg cannot read
+    pub unreadable: Option<String>,
+}
+
 /// An add-on's open window.
 #[derive(Default)]
 pub struct Panel {
@@ -41,13 +55,7 @@ pub struct Panel {
     pub window: Window,
     /// a newer window, shown once nothing is being moved
     newer: Option<Window>,
-    /// the control changed and not told to the add-on yet
-    changed: Option<String>,
-    picker: Option<Picker>,
-    /// the bars of the waveforms drawn last, by song
-    bars: HashMap<String, (Arc<Vec<u8>>, usize, Vec<f32>)>,
-    /// (tests) where the controls were drawn last, by key
-    pub rects: HashMap<String, Rect>,
+    pub bench: Bench,
 }
 
 /// A second of a song as the window shows it: 1:23.4.
@@ -122,7 +130,7 @@ pub fn addon_window(p: &mut Player, ctx: &egui::Context, pal: &Palette) {
         return; // switched off or removed
     }
     let moving = ctx.input(|i| i.pointer.any_down());
-    if !moving && panel.changed.is_none() {
+    if !moving && panel.bench.changed.is_none() {
         if let Some(newer) = panel.newer.take() {
             panel.window = newer;
         }
@@ -142,14 +150,14 @@ pub fn addon_window(p: &mut Player, ctx: &egui::Context, pal: &Palette) {
         .show(ctx, |ui| {
             let width = 620.0f32.min(screen.width() - 80.0);
             ui.set_width(width);
-            if let Some(mut picker) = panel.picker.take() {
+            if let Some(mut picker) = panel.bench.picker.take() {
                 match picker_ui(p, ui, pal, &mut picker, screen.height() - 220.0) {
                     Picked::Song(path) => {
                         let song = p.lib.track(&path).map(a::song_json).unwrap_or_else(|| a::path_json(&path));
                         told = Some((picker.key.clone(), song));
                     }
                     Picked::Back => {}
-                    Picked::Nothing => panel.picker = Some(picker),
+                    Picked::Nothing => panel.bench.picker = Some(picker),
                 }
                 return;
             }
@@ -157,15 +165,15 @@ pub fn addon_window(p: &mut Player, ctx: &egui::Context, pal: &Palette) {
             let most = (screen.height() - 110.0).max(120.0);
             egui::ScrollArea::vertical().id_salt("addon-window").max_height(most).min_scrolled_height(most).show(ui, |ui| {
                 ui.set_width(width - 12.0); // (the scroll bar's room)
-                let Panel { window, changed, picker, bars, rects, .. } = &mut panel;
+                let Panel { window, bench, .. } = &mut panel;
                 for c in window.controls.iter_mut() {
-                    control_ui(p, ui, pal, c, changed, picker, bars, rects, &mut told);
+                    control_ui(p, ui, pal, c, bench, &mut told);
                 }
             });
         });
     if told.is_none() && !ctx.input(|i| i.pointer.any_down()) {
         // a value that was moved or typed, once it is let go of
-        if let Some(key) = panel.changed.take() {
+        if let Some(key) = panel.bench.changed.take() {
             told = panel.window.controls.iter().find_map(|c| match c {
                 Control::Waveform { key: k, value, .. } | Control::Number { key: k, value, .. } if *k == key => Some((k.clone(), Value::Float(*value))),
                 _ => None,
@@ -176,8 +184,8 @@ pub fn addon_window(p: &mut Player, ctx: &egui::Context, pal: &Palette) {
         p.addons.list.send(&panel.addon, &w::input_json(&key, value), Want::Everything);
     }
     let esc = p.confirm.is_none() && ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape));
-    if esc && panel.picker.is_some() {
-        panel.picker = None;
+    if esc && panel.bench.picker.is_some() {
+        panel.bench.picker = None;
     } else if esc {
         open = false;
     }
@@ -187,18 +195,9 @@ pub fn addon_window(p: &mut Player, ctx: &egui::Context, pal: &Palette) {
     }
 }
 
-#[allow(clippy::too_many_arguments)]
-fn control_ui(
-    p: &mut Player,
-    ui: &mut Ui,
-    pal: &Palette,
-    c: &mut Control,
-    changed: &mut Option<String>,
-    picker: &mut Option<Picker>,
-    bars: &mut HashMap<String, (Arc<Vec<u8>>, usize, Vec<f32>)>,
-    rects: &mut HashMap<String, Rect>,
-    told: &mut Option<(String, Value)>,
-) {
+/// One control (`told`: what the user did with it, for the add-on).
+pub(crate) fn control_ui(p: &mut Player, ui: &mut Ui, pal: &Palette, c: &mut Control, bench: &mut Bench, told: &mut Option<(String, Value)>) {
+    let Bench { changed, picker, bars, rects, .. } = bench;
     match c {
         Control::Text { text, style } => {
             let t = RichText::new(text.as_str());
@@ -295,12 +294,55 @@ fn control_ui(
         Control::Number { key, label, value, min, max, unit } => {
             ui.horizontal(|ui| {
                 ui.label(RichText::new(label.as_str()).color(pal.text));
-                let r = ui.add(egui::Slider::new(value, *min..=*max).step_by(0.5).max_decimals(1));
+                // halves of a second or a decibel matter, half a percent does not
+                let step = if unit.as_str() == "%" { 1.0 } else { 0.5 };
+                let r = ui.add(egui::Slider::new(value, *min..=*max).step_by(step).max_decimals(if step < 1.0 { 1 } else { 0 }));
                 rects.insert(key.clone(), r.rect);
                 if r.changed() {
                     *changed = Some(key.clone());
                 }
                 ui.label(RichText::new(unit.as_str()).color(pal.secondary));
+            });
+        }
+        Control::Choice { key, label, value, choices } => {
+            ui.horizontal(|ui| {
+                ui.label(RichText::new(label.as_str()).color(pal.text));
+                let mut chosen = value.clone();
+                let r = egui::ComboBox::from_id_salt(("addon-choice", key.as_str())).width(150.0).truncate().selected_text(value.as_str()).show_ui(ui, |ui| {
+                    for c in choices.iter() {
+                        ui.selectable_value(&mut chosen, c.clone(), c.as_str());
+                    }
+                });
+                rects.insert(key.clone(), r.response.rect);
+                if chosen != *value {
+                    *value = chosen;
+                    *told = Some((key.clone(), Value::Str(value.clone())));
+                }
+            });
+        }
+        Control::File { key, label, value, choose, none, types } => {
+            ui.horizontal(|ui| {
+                ui.label(RichText::new(label.as_str()).color(pal.text));
+                let name = if value.is_empty() { none.clone() } else { std::path::Path::new(value.as_str()).file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default() };
+                let short: String = if name.chars().count() > 22 { name.chars().take(21).chain(['…']).collect() } else { name.clone() };
+                ui.label(RichText::new(short).color(pal.secondary)).on_hover_text(name);
+                let r = ui.button(choose.as_str());
+                rects.insert(key.clone(), r.rect);
+                if r.clicked() {
+                    let types: Vec<&str> = types.iter().map(String::as_str).collect();
+                    let mut dialog = crate::filepick::FileDialog::new().set_title(label.as_str());
+                    if !types.is_empty() {
+                        dialog = dialog.add_filter(label.as_str(), &types);
+                    }
+                    if let Some(f) = dialog.pick_file() {
+                        *value = f.to_string_lossy().into_owned();
+                        *told = Some((key.clone(), Value::Str(value.clone())));
+                    }
+                }
+                if !value.is_empty() && !none.is_empty() && ui.button(none.as_str()).clicked() {
+                    value.clear();
+                    *told = Some((key.clone(), Value::Str(String::new())));
+                }
             });
         }
         Control::Buttons(buttons) => {
