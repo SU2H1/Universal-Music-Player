@@ -64,7 +64,7 @@ pub const MAX_INFO_BYTES: usize = 256 * 1024;
 /// The kinds of settings the player draws for an add-on.
 pub const SETTING_KINDS: [&str; 4] = ["text", "number", "toggle", "choice"];
 /// The player's requests an add-on can make (`UmpHost::call`).
-pub const CALLS: [&str; 17] = [
+pub const CALLS: [&str; 19] = [
     "version",
     "now_playing",
     "settings",
@@ -80,6 +80,9 @@ pub const CALLS: [&str; 17] = [
     // for a stage and the sound that goes with it (`addonstage.rs`)
     "play_song",
     "restart_sound",
+    // 2.47: a stage that is the whole screen moves in the song and fills the screen itself
+    "seek",
+    "full_screen",
     "song_data",
     "sound_position",
     "sound_active",
@@ -788,12 +791,12 @@ fn probe_unlogged(path: &str, command: impl FnOnce(&str, &str) -> Command, timeo
 pub struct Request {
     pub addon: String,
     /// one of `CALLS` that needs the app: play_pause, play, pause, next, previous, notify,
-    /// transition, cancel_transition, play_song, restart_sound
+    /// transition, cancel_transition, play_song, restart_sound, seek, full_screen
     pub call: String,
     /// notify: the text
     pub text: String,
     /// the whole request (transition: `path`, `at`, `from`, `fade` and `leaving`; play_song:
-    /// `path` and `position`)
+    /// `path` and `position`; seek: `position`; full_screen: `on`)
     pub data: Value,
 }
 
@@ -925,7 +928,8 @@ impl Bridge {
                 self.wake();
                 Obj::new().put("ok", true).build()
             }
-            "play_pause" | "play" | "pause" | "next" | "previous" | "notify" | "transition" | "cancel_transition" | "play_song" | "restart_sound" => {
+            "play_pause" | "play" | "pause" | "next" | "previous" | "notify" | "transition" | "cancel_transition" | "play_song" | "restart_sound" | "seek"
+            | "full_screen" => {
                 let text = clip(req.get("text").and_then(Value::as_str).unwrap_or(""), MAX_DESCRIPTION);
                 if call == "notify" && text.is_empty() {
                     return Obj::new().put("error", "notify needs a text.").build();
