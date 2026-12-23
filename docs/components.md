@@ -612,7 +612,7 @@ this:
 for (an add-on for another version is shown but cannot be installed), `player` the oldest version of the player it works in
 (optional; an older player shows it with "Needs version …" and does not install it), and `files` has one file per computer:
 `windows-x64`, `windows-arm64`, `macos-arm64`, `macos-x86_64`, `linux-x64`, `linux-arm64` or `android-arm64` (the
-names of the player's packages; `android-arm64` is the phone app's, APK 1.1), each an https address with the file's exact `size` (at most 64 MB) and its SHA-256. `name`, `version`,
+names of the player's packages; `android-arm64` is the phone app's, APK 1.1), each an https address with the file's exact `size` (at most 192 MB; before 2.50 at most 64 MB, and those players leave out an add-on with a larger file) and its SHA-256. `name`, `version`,
 `author`, `description` and `homepage` are shown in the browser; a higher `version` than the installed one (numbers
 compared as numbers) offers an update. An entry that breaks these rules is left out and counted, so one bad entry
 never hides the others.
