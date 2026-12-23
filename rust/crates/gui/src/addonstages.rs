@@ -5,7 +5,7 @@
 //! because the add-on was switched off; Settings → Add-ons opens it too. 2.46: the sidebar opens it
 //! without a song, and the song is chosen on the stage, from the player's list with its search box.
 //! 2.47: a stage that is the whole screen: no bar, the add-on's own search field, list that
-//! scrolls, slider and buttons.
+//! scrolls, slider and buttons. 2.50: the add-on chooses the output device.
 
 use egui::{pos2, Event, Key};
 use realhires::addons::{self as a, Status};
@@ -175,6 +175,18 @@ fn an_add_on_stage_covers_the_window_and_holds_the_music_244() {
     let leave = placed(&p, "leave");
     click(&ctx, &mut p, leave.center());
     run_until(&ctx, &mut p, "the stage closed", |p| p.addons.stage.is_none());
+
+    // ---- 2.50: an add-on lists the outputs and chooses one: the setting Output device
+    let bridge = p.addons.list.bridge.clone();
+    bridge.set_outputs(std::sync::Arc::new(|| vec!["Living Room".to_string()]));
+    for name in ["Living Room", ""] {
+        let request = format!(r#"{{"call": "sound_output", "output": "{name}"}}"#);
+        assert!(bridge.answer("test.stage", &request).get("error").is_none());
+        run_until(&ctx, &mut p, "the output", |p| p.scanner.cfg.output_device == name);
+        assert_eq!(realhires::settings::load(None).output_device, name);
+        settle(&ctx, &mut p);
+        assert_eq!(bridge.answer("test.stage", r#"{"call": "sound_outputs"}"#).get("output").and_then(|v| v.as_str()), Some(name));
+    }
 
     // ---- Settings → Add-ons; Esc; and an add-on switched off takes its stage with it
     add_ons_page(&ctx, &mut p);

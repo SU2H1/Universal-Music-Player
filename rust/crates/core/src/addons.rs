@@ -64,7 +64,7 @@ pub const MAX_INFO_BYTES: usize = 256 * 1024;
 /// The kinds of settings the player draws for an add-on.
 pub const SETTING_KINDS: [&str; 4] = ["text", "number", "toggle", "choice"];
 /// The player's requests an add-on can make (`UmpHost::call`).
-pub const CALLS: [&str; 19] = [
+pub const CALLS: [&str; 21] = [
     "version",
     "now_playing",
     "settings",
@@ -83,6 +83,9 @@ pub const CALLS: [&str; 19] = [
     // 2.47: a stage that is the whole screen moves in the song and fills the screen itself
     "seek",
     "full_screen",
+    // 2.50: the output devices, and the one the sound comes out of
+    "sound_outputs",
+    "sound_output",
     "song_data",
     "sound_position",
     "sound_active",
@@ -791,7 +794,7 @@ fn probe_unlogged(path: &str, command: impl FnOnce(&str, &str) -> Command, timeo
 pub struct Request {
     pub addon: String,
     /// one of `CALLS` that needs the app: play_pause, play, pause, next, previous, notify,
-    /// transition, cancel_transition, play_song, restart_sound, seek, full_screen
+    /// transition, cancel_transition, play_song, restart_sound, seek, full_screen, sound_output
     pub call: String,
     /// notify: the text
     pub text: String,
@@ -814,9 +817,16 @@ pub struct Bridge {
     idle: Mutex<HashSet<String>>,
     idle_changed: AtomicBool,
     saved: Mutex<Vec<(String, Value)>>,
+    /// 2.50: what lists the output devices (`sound_outputs`), and the one chosen ("": the
+    /// system's default)
+    outputs: Mutex<Option<Outputs>>,
+    output: Mutex<String>,
     /// called after a request was queued (the app repaints)
     wake: Mutex<Option<Box<dyn Fn() + Send>>>,
 }
+
+/// Lists the names of the output devices, on the thread of the add-on that asks.
+pub type Outputs = Arc<dyn Fn() -> Vec<String> + Send + Sync>;
 
 impl Default for Bridge {
     fn default() -> Self {
@@ -828,6 +838,8 @@ impl Default for Bridge {
             idle: Mutex::default(),
             idle_changed: AtomicBool::new(false),
             saved: Mutex::default(),
+            outputs: Mutex::default(),
+            output: Mutex::default(),
             wake: Mutex::new(None),
         }
     }
@@ -844,6 +856,30 @@ impl Bridge {
         if let Ok(mut w) = self.wake.lock() {
             *w = Some(wake);
         }
+    }
+
+    /// 2.50: what lists the output devices for the add-ons that ask (`sound_outputs`).
+    pub fn set_outputs(&self, list: Outputs) {
+        if let Ok(mut o) = self.outputs.lock() {
+            *o = Some(list);
+        }
+    }
+
+    /// 2.50: the output device chosen now ("": the system's default).
+    pub fn set_output(&self, name: &str) {
+        if let Ok(mut o) = self.output.lock() {
+            if *o != name {
+                *o = name.to_string();
+            }
+        }
+    }
+
+    /// The names an output can be chosen by: the system's default ("") and the devices there are.
+    fn output_names(&self) -> Vec<String> {
+        let list = self.outputs.lock().ok().and_then(|o| o.clone());
+        let mut names = vec![String::new()];
+        names.extend(list.map(|l| l()).unwrap_or_default());
+        names
     }
 
     fn set_settings(&self, id: &str, settings: Value) {
@@ -917,6 +953,11 @@ impl Bridge {
                 self.set_idle(addon, req.get("active").and_then(Value::as_bool) == Some(false));
                 Obj::new().put("ok", true).build()
             }
+            "sound_outputs" => {
+                let names = self.output_names().into_iter().map(Value::Str).collect();
+                let chosen = self.output.lock().map(|o| o.clone()).unwrap_or_default();
+                Obj::new().put("outputs", Value::Array(names)).put("output", chosen).build()
+            }
             "save_settings" => {
                 let Some(settings) = req.get("settings").filter(|s| s.as_object().is_some()) else {
                     return Obj::new().put("error", "save_settings needs settings.").build();
@@ -929,10 +970,16 @@ impl Bridge {
                 Obj::new().put("ok", true).build()
             }
             "play_pause" | "play" | "pause" | "next" | "previous" | "notify" | "transition" | "cancel_transition" | "play_song" | "restart_sound" | "seek"
-            | "full_screen" => {
+            | "full_screen" | "sound_output" => {
                 let text = clip(req.get("text").and_then(Value::as_str).unwrap_or(""), MAX_DESCRIPTION);
                 if call == "notify" && text.is_empty() {
                     return Obj::new().put("error", "notify needs a text.").build();
+                }
+                if call == "sound_output" {
+                    let name = req.get("output").and_then(Value::as_str);
+                    if !name.is_some_and(|n| self.output_names().iter().any(|o| o == n)) {
+                        return Obj::new().put("error", "sound_output needs an output of sound_outputs.").build();
+                    }
                 }
                 if let Ok(mut r) = self.requests.lock() {
                     if r.len() < 100 {

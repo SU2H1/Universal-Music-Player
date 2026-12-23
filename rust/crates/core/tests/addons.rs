@@ -348,8 +348,30 @@ fn the_player_answers_the_add_ons_requests() {
     assert_eq!(reqs.iter().map(|r| (r.call.as_str(), r.text.as_str())).collect::<Vec<_>>(), [("notify", "Hello"), ("play_pause", "")]);
     assert!(b.take_requests().is_empty());
     for c in a::CALLS {
-        assert!(b.answer("x", &format!(r#"{{"call": "{c}", "text": "t", "settings": {{}}}}"#)).get("error").is_none(), "{c}");
+        assert!(b.answer("x", &format!(r#"{{"call": "{c}", "text": "t", "settings": {{}}, "output": ""}}"#)).get("error").is_none(), "{c}");
     }
+}
+
+/// 2.50: an add-on lists the output devices and chooses one of them.
+#[test]
+fn the_player_tells_its_outputs_and_takes_one() {
+    let b = a::Bridge::default();
+    let outputs = || {
+        let v = b.answer("x", r#"{"call": "sound_outputs"}"#);
+        let names: Vec<String> = v.get("outputs").and_then(Value::as_array).unwrap().iter().filter_map(Value::as_str).map(str::to_string).collect();
+        (names, v.get("output").and_then(Value::as_str).unwrap().to_string())
+    };
+    assert_eq!(outputs(), (vec![String::new()], String::new()), "the system's default is always there");
+    b.set_outputs(std::sync::Arc::new(|| vec!["Speakers".into(), "Headphones".into()]));
+    b.set_output("Speakers");
+    assert_eq!(outputs(), (vec![String::new(), "Speakers".into(), "Headphones".into()], "Speakers".to_string()));
+    for wrong in [r#"{"call": "sound_output"}"#, r#"{"call": "sound_output", "output": "Kitchen"}"#] {
+        assert!(b.answer("x", wrong).get("error").is_some(), "{wrong}");
+    }
+    assert!(b.take_requests().is_empty());
+    assert_eq!(b.answer("x", r#"{"call": "sound_output", "output": "Headphones"}"#).get("ok"), Some(&Value::Bool(true)));
+    let r = b.take_requests();
+    assert_eq!((r.len(), r[0].call.as_str(), r[0].data.get("output").and_then(Value::as_str)), (1, "sound_output", Some("Headphones")));
 }
 
 /// Second batch: an add-on that says `"dsp": true` processes the samples the player gives
