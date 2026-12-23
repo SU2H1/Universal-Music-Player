@@ -246,3 +246,106 @@ fn moods_26_add_remove_and_learn() {
     drop(p);
     let _ = std::fs::remove_dir_all(&tmp);
 }
+
+/// 2.44: moods of the user's own: New Mood… in Add to Mood and on the Moods page, filled by
+/// the app too or only by the user, renamed and deleted.
+#[test]
+fn moods_of_the_users_own_244() {
+    let _env = crate::TEST_ENV.lock().unwrap_or_else(|e| e.into_inner());
+    let tmp = std::env::temp_dir().join(format!("rhr-moods244-{}", std::process::id()));
+    isolate(&tmp);
+    let music = tmp.join("Music");
+    let titles = ["Dusk", "Ember", "Glow", "Haze", "Rush"];
+    let paths: Vec<String> = titles.iter().enumerate().map(|(i, t)| song(&music, i, t)).collect();
+    let mut cfg = Settings::default();
+    cfg.library_folders = vec![music.to_string_lossy().into_owned()];
+    cfg.analyse_moods = false;
+    realhires::settings::save(&cfg, None).unwrap();
+    let ctx = egui::Context::default();
+    let mut p = Player::new(&ctx, cfg, vec![]);
+    let t0 = Instant::now();
+    while !(p.lib.tracks.len() == titles.len() && !p.library_updating()) {
+        assert!(t0.elapsed() < Duration::from_secs(60), "timed out waiting for the library");
+        run(&ctx, &mut p, vec![]);
+        std::thread::sleep(Duration::from_millis(15));
+    }
+    // four songs that sound alike, and Rush, which does not
+    let mut found = HashMap::new();
+    for (i, path) in paths.iter().enumerate() {
+        let (sound, m) = if i < 4 { (vec![127, 0], analysed(80, -22.0, "minor", 1200.0)) } else { (vec![0, 127], analysed(150, -8.0, "minor", 3000.0)) };
+        found.insert(path.clone(), Mood { sound, ..m });
+    }
+    p.moods.analysed = Arc::new(found);
+    p.moods_changed();
+
+    // ---- New Mood… in a song's Add to Mood: the song goes into it
+    p.go(Page::Mood("mood", "Sad".into()));
+    menu_item(&ctx, &mut p, "Dusk", Some("Add to Mood"), "New Mood…");
+    let t = settle(&ctx, &mut p);
+    for text in ["New Mood", "The app adds songs that sound like the ones I put in", "Only songs I add"] {
+        last(&t, text);
+    }
+    // (a name that is taken is refused, and the dialog stays)
+    p.name_dialog.as_mut().unwrap().text = "sad".into();
+    let ok = last(&settle(&ctx, &mut p), "OK");
+    press(&ctx, &mut p, ok, PointerButton::Primary);
+    last(&settle(&ctx, &mut p), "There is already a mood called “sad”.");
+    p.name_dialog.as_mut().unwrap().text = "Night Drive".into();
+    let ok = last(&settle(&ctx, &mut p), "OK");
+    press(&ctx, &mut p, ok, PointerButton::Primary);
+    assert!(p.name_dialog.is_none());
+    assert_eq!(p.moods.map[&paths[0]].moods().collect::<Vec<_>>(), ["Sad", "Night Drive"], "with the mood it had");
+
+    // ---- the third song in it: the app adds the one that sounds like them
+    menu_item(&ctx, &mut p, "Ember", Some("Add to Mood"), "Night Drive");
+    p.go(Page::Mood("mood", "Night Drive".into()));
+    assert_eq!(listed(&ctx, &mut p, &titles), ["Dusk", "Ember"]);
+    p.set_song_mood(&paths[2..3], "Night Drive");
+    assert_eq!(listed(&ctx, &mut p, &titles), ["Dusk", "Ember", "Glow", "Haze"]);
+
+    // ---- Edit Mood…: another name, and only the user's songs; a tab's rule follows the name
+    let rule = realhires::smarttabs::Rule { field: "mood".into(), op: "is".into(), value: realhires::json::Value::Str("Night Drive".into()) };
+    p.save_tab(&realhires::smarttabs::Tab { rules: vec![rule], ..realhires::smarttabs::Tab::new("Driving") }, None).unwrap();
+    settle(&ctx, &mut p);
+    let edit = p.moods.own_rects.iter().find(|(k, _)| *k == "edit").unwrap().1.center();
+    press(&ctx, &mut p, edit, PointerButton::Primary);
+    let t = settle(&ctx, &mut p);
+    press(&ctx, &mut p, last(&t, "Only songs I add"), PointerButton::Primary);
+    p.name_dialog.as_mut().unwrap().text = "Late Night".into();
+    let ok = last(&settle(&ctx, &mut p), "OK");
+    press(&ctx, &mut p, ok, PointerButton::Primary);
+    assert_eq!(p.page, Page::Mood("mood", "Late Night".into()));
+    assert_eq!(listed(&ctx, &mut p, &titles), ["Dusk", "Ember", "Glow"]);
+    assert_eq!(p.tabs[0].rules[0].value.as_str(), Some("Late Night"));
+
+    // ---- the Moods page: its card with the number of songs, and New Mood…
+    p.go(Page::Moods);
+    let t = settle(&ctx, &mut p);
+    for text in ["Your Moods", "New Mood…", "Late Night", "Only songs you add"] {
+        last(&t, text);
+    }
+    assert_eq!(p.own_mood_counts(), [3]);
+    let new = p.moods.own_rects[0].1.center();
+    press(&ctx, &mut p, new, PointerButton::Primary);
+    p.name_dialog.as_mut().unwrap().text = "Slow".into(); // (a tempo's name is free)
+    let ok = last(&settle(&ctx, &mut p), "OK");
+    press(&ctx, &mut p, ok, PointerButton::Primary);
+    assert_eq!(p.page, Page::Mood("mood", "Slow".into()));
+    last(&settle(&ctx, &mut p), "No song is in this mood yet.");
+
+    // ---- kept on disk, and Delete Mood…: the songs keep their other moods
+    let saved = playerstate::load(None);
+    assert_eq!(saved.own_moods.iter().map(|o| (o.name.as_str(), o.auto)).collect::<Vec<_>>(), [("Late Night", false), ("Slow", true)]);
+    p.go(Page::Mood("mood", "Late Night".into()));
+    settle(&ctx, &mut p);
+    let delete = p.moods.own_rects.iter().find(|(k, _)| *k == "delete").unwrap().1.center();
+    press(&ctx, &mut p, delete, PointerButton::Primary);
+    let yes = last(&settle(&ctx, &mut p), "Delete");
+    press(&ctx, &mut p, yes, PointerButton::Primary);
+    assert_eq!(p.page, Page::Moods);
+    assert_eq!(p.moods.map[&paths[0]].moods().collect::<Vec<_>>(), ["Sad"]);
+    assert_eq!(playerstate::load(None).own_moods.len(), 1);
+    p.on_exit();
+    drop(p);
+    let _ = std::fs::remove_dir_all(&tmp);
+}

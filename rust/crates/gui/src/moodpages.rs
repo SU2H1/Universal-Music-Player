@@ -23,15 +23,17 @@ use realhires::{i18n, n_, tr};
 use crate::icons::{self, Icon};
 use crate::library_pages::LibraryEntry;
 use crate::look::{self, Palette};
-use crate::player::{plural, Page, Player};
+use crate::player::{plural, ConfirmAction, NameAction, Page, Player};
 
 /// The pages show new results at most this often while the job runs.
 pub const REDRAW: Duration = Duration::from_secs(2);
 const CARD_W: f32 = 190.0;
 const CARD_H: f32 = 104.0;
 const GAP: f32 = 14.0;
-/// The two parts of the Moods page: its heading and the cards' kind.
-pub const SECTIONS: [(&str, &str); 2] = [(n_!("Moods"), "mood"), (n_!("Tempo"), "tempo")];
+/// The parts of the Moods page: its heading and the cards' kind.
+pub const SECTIONS: [(&str, &str); 3] = [(n_!("Moods"), "mood"), (n_!("Your Moods"), OWN), (n_!("Tempo"), "tempo")];
+/// 2.44: the kind of the cards of the user's own moods (their pages are "mood" ones).
+const OWN: &str = "own";
 
 /// The colour of each card (white text stays readable on all of them; as the Tk app's).
 pub fn card_color(label: &str) -> Color32 {
@@ -44,6 +46,41 @@ pub fn card_color(label: &str) -> Color32 {
         "Mid-tempo" => "#5856d6",
         _ => "#3f51b5",
     })
+}
+
+/// The colours of the user's own moods (2.44), one after another (white text stays readable).
+const OWN_COLORS: [&str; 6] = ["#00796b", "#ad1457", "#5d4037", "#2e7d32", "#6a1b9a", "#37567a"];
+
+/// A mood's or tempo's name as shown: the app's own in the language in use, the user's own
+/// moods (2.44) as the user typed them.
+pub fn label_name<'a>(kind: &str, label: &'a str) -> &'a str {
+    if kind == "mood" && !moods::MOODS.contains(&label) {
+        label
+    } else {
+        i18n::tr(label)
+    }
+}
+
+/// Who puts songs into a mood of the user's own (2.44, in New Mood and Edit Mood).
+pub fn who_adds(ui: &mut Ui, pal: &Palette, auto: &mut bool) {
+    ui.add_space(6.0);
+    ui.radio_value(auto, true, tr!("The app adds songs that sound like the ones I put in"));
+    ui.radio_value(auto, false, tr!("Only songs I add"));
+    let note = if *auto {
+        tr!("It starts once three songs are in the mood. A song whose moods you changed yourself is never added.")
+    } else {
+        tr!("Add songs with Add to Mood in their menu.")
+    };
+    ui.label(RichText::new(note).small().color(pal.secondary));
+}
+
+/// A card of the Moods page.
+struct MoodCard {
+    kind: &'static str,
+    label: String,
+    note: String,
+    songs: usize,
+    color: Color32,
 }
 
 /// The icon of a card: a smiling or a frowning face, or a metronome for the tempos.
@@ -72,7 +109,8 @@ fn publish(map: Arc<HashMap<String, Mood>>) {
 pub fn mood_names(m: &Mood) -> String {
     let mut out = String::new();
     for x in m.moods() {
-        out = if out.is_empty() { i18n::tr(x).to_string() } else { tr!("{a}, {b}", a = out, b = i18n::tr(x)) };
+        let x = label_name("mood", x);
+        out = if out.is_empty() { x.to_string() } else { tr!("{a}, {b}", a = out, b = x) };
     }
     out
 }
@@ -191,7 +229,10 @@ pub struct MoodState {
     /// where the Moods page drew each card, and the card page's Create Playlist (for the tests)
     pub card_rects: Vec<(String, Rect)>,
     pub create_rect: Option<Rect>,
+    /// 2.44: New Mood…, and an own mood's Edit Mood… and Delete Mood…, as drawn last (tests)
+    pub own_rects: Vec<(&'static str, Rect)>,
     counts: Option<((u64, u64), Vec<(&'static str, usize)>)>,
+    own_counts: Option<((u64, u64), Vec<usize>)>,
     /// 2.9 (item 11): a card page's own sort: None (at first) puts the songs the user most
     /// likely wants to hear first (2.39; before, by their genres alone) (`recommend::taste_order()`); a column
     /// heading sorts by it until another card's page is shown (`sort_for`)
@@ -217,7 +258,9 @@ impl Default for MoodState {
             message: String::new(),
             card_rects: vec![],
             create_rect: None,
+            own_rects: vec![],
             counts: None,
+            own_counts: None,
             sort: None,
             sort_for: String::new(),
             scores: None,
@@ -252,7 +295,7 @@ impl Player {
         if self.state.song_moods.is_empty() {
             self.moods.analysed.clone()
         } else {
-            Arc::new(moods::with_choices(&self.moods.analysed, &self.state.song_moods))
+            Arc::new(moods::with_choices(&self.moods.analysed, &self.state.song_moods, &self.state.own_moods))
         }
     }
 
@@ -269,24 +312,120 @@ impl Player {
         }
     }
 
-    /// The several-songs and song menus' Add to Mood: the four moods, each ticked when
+    // ------------------------------------------- 2.44: moods of the user's own ---
+
+    /// Every mood a song can be put into: the four, then the user's own.
+    pub fn mood_choices(&self) -> Vec<String> {
+        moods::MOODS.iter().map(|m| m.to_string()).chain(self.state.own_moods.iter().map(|o| o.name.clone())).collect()
+    }
+
+    /// New Mood…: asks for its name and who adds songs to it; `songs` go into it.
+    pub fn ask_new_mood(&mut self, songs: &[String]) {
+        self.ask_name(tr!("New Mood"), "", NameAction::NewMood { songs: songs.to_vec(), auto: true });
+    }
+
+    /// A name for an own mood that the four moods do not have in the language in use either.
+    fn free_mood_name(&self, name: &str) -> Result<(), String> {
+        let low = name.trim().to_lowercase();
+        if moods::MOODS.iter().any(|m| i18n::tr(m).to_lowercase() == low) {
+            return Err(tr!("There is already a mood called “{name}”.", name = name.trim()));
+        }
+        Ok(())
+    }
+
+    pub fn new_mood(&mut self, name: &str, auto: bool, songs: &[String]) -> Result<(), String> {
+        self.free_mood_name(name)?;
+        let name = self.state.save_own_mood(None, name, auto)?;
+        self.save_state();
+        if songs.is_empty() {
+            self.moods_changed();
+            self.go(Page::Mood("mood", name));
+        } else {
+            self.set_song_mood(songs, &name);
+        }
+        Ok(())
+    }
+
+    /// Edit Mood…: another name, or who adds songs to it; the songs, the tabs whose rules name
+    /// the mood, shuffle's menu and the pages follow.
+    pub fn edit_mood(&mut self, old: &str, name: &str, auto: bool) -> Result<(), String> {
+        self.free_mood_name(name)?;
+        let name = self.state.save_own_mood(Some(old), name, auto)?;
+        self.save_state();
+        if name != old {
+            let named = |r: &realhires::smarttabs::Rule| r.field == "mood" && r.value.as_str() == Some(old);
+            for tab in self.tabs.iter().filter(|t| t.rules.iter().any(named)).cloned().collect::<Vec<_>>() {
+                let mut new = tab.clone();
+                for r in new.rules.iter_mut().filter(|r| named(r)) {
+                    r.value = realhires::json::Value::Str(name.clone());
+                }
+                if let Err(e) = self.save_tab(&new, Some(&tab)) {
+                    realhires::applog::warning("Moods", &format!("The tab {} still has the mood's old name: {e}", tab.name));
+                }
+            }
+            if self.shuffle_mood_only() == Some(old) {
+                self.set_shuffle_mood(Some(&name));
+            }
+            let (from, to) = (Page::Mood("mood", old.to_string()), Page::Mood("mood", name));
+            for p in self.back.iter_mut().chain(self.forward.iter_mut()).chain([&mut self.page]) {
+                if *p == from {
+                    *p = to.clone();
+                }
+            }
+        }
+        self.moods_changed();
+        Ok(())
+    }
+
+    /// Delete Mood… was confirmed: its songs leave it and keep their other moods.
+    pub fn delete_mood(&mut self, name: &str) {
+        self.state.delete_own_mood(name);
+        self.save_state();
+        if self.shuffle_mood_only() == Some(name) {
+            self.set_shuffle_mood(None);
+        }
+        let gone = Page::Mood("mood", name.to_string());
+        self.back.retain(|p| *p != gone);
+        self.forward.retain(|p| *p != gone);
+        if self.page == gone {
+            self.page = Page::Moods;
+        }
+        self.moods_changed();
+    }
+
+    /// The number of songs of every own mood, worked out once per library and results.
+    pub fn own_mood_counts(&mut self) -> Vec<usize> {
+        let key = (self.lib.gen, self.moods.gen + (self.autolists.gen << 32));
+        if let Some((k, v)) = &self.moods.own_counts {
+            if *k == key {
+                return v.clone();
+            }
+        }
+        let music = self.music_tracks();
+        let v = moods::own_counts(music.as_deref().map(Vec::as_slice).unwrap_or(&self.lib.tracks), &self.moods.map, &self.state.own_moods);
+        self.moods.own_counts = Some((key, v.clone()));
+        v
+    }
+
+    /// The several-songs and song menus' Add to Mood: the four moods and the user's own, each ticked when
     /// every one of the songs is in it (2.6.1, 1bd: a song can be in several; a ticked one
     /// takes them out of it) and, once they have a choice, Back to the Analysis; on a mood's
     /// page, Remove from this mood.
     pub fn mood_menu(&mut self, ui: &mut Ui, paths: &[String]) {
         let all_in = |p: &Self, m: &str| !paths.is_empty() && paths.iter().all(|x| p.moods.map.get(x).is_some_and(|s| s.in_mood(m)));
-        let ticked: Vec<bool> = moods::MOODS.iter().map(|m| all_in(self, m)).collect();
+        let names = self.mood_choices();
+        let ticked: Vec<bool> = names.iter().map(|m| all_in(self, m)).collect();
         let chosen = paths.iter().any(|p| !self.state.song_moods_of(p).is_empty());
         let here = match &self.page {
             crate::player::Page::Mood("mood", label) => Some(label.clone()),
             _ => None,
         };
         ui.menu_button(tr!("Add to Mood"), |ui| {
-            for (m, on) in moods::MOODS.iter().zip(&ticked) {
-                if ui.add(egui::Button::selectable(*on, i18n::tr(m))).clicked() {
+            for (m, on) in names.iter().zip(&ticked) {
+                if ui.add(egui::Button::selectable(*on, label_name("mood", m))).clicked() {
                     if *on {
                         self.set_song_mood(paths, &format!("{}{m}", moods::NOT));
-                        if here.as_deref() == Some(*m) {
+                        if here.as_ref() == Some(m) {
                             self.forget_chosen_songs(); // they leave the page
                         }
                     } else {
@@ -294,6 +433,10 @@ impl Player {
                     }
                     ui.close();
                 }
+            }
+            if ui.button(tr!("New Mood…")).clicked() {
+                self.ask_new_mood(paths);
+                ui.close();
             }
             ui.separator();
             if ui.add_enabled(chosen, egui::Button::new(tr!("Back to the Analysis"))).on_hover_text(tr!("Forget your choices: the analysis decides the moods again.")).clicked() {
@@ -595,7 +738,9 @@ impl Player {
         if paths.is_empty() {
             return None;
         }
-        let id = self.new_playlist(i18n::tr(&moods::playlist_name(label)), &paths);
+        let name = moods::playlist_name(label);
+        let own = kind == "mood" && !moods::MOODS.contains(&label);
+        let id = self.new_playlist(if own { label } else { i18n::tr(&name) }, &paths); // (an own mood's: its name)
         let p = self.state.playlist(&id)?;
         let n = p.songs.len();
         self.moods.message = if n == 1 {
@@ -614,14 +759,22 @@ impl Player {
         let counts = self.mood_counts();
         let status = self.moods_status_text();
         self.moods.card_rects.clear();
+        self.moods.own_rects.clear();
         let mut open = None;
+        let mut new = false;
+        let mut cards: Vec<MoodCard> = vec![];
+        for ((kind, label), (_, songs)) in moods::CARDS.iter().zip(&counts) {
+            cards.push(MoodCard { kind: *kind, label: label.to_string(), note: i18n::tr(moods::card_note(label)).to_string(), songs: *songs, color: card_color(label) });
+        }
+        // 2.44: the user's own moods
+        let own = self.own_mood_counts();
+        for (i, (o, songs)) in self.state.own_moods.iter().zip(own).enumerate() {
+            let note = if o.auto { tr!("Your songs and ones like them") } else { tr!("Only songs you add") };
+            cards.push(MoodCard { kind: OWN, label: o.name.clone(), note: note.to_string(), songs, color: look::parse_hex(OWN_COLORS[i % OWN_COLORS.len()]) });
+        }
         // 2.6 (1ac): the cards the page's search box keeps, by name (as shown and in English)
-        let labels: Vec<&'static str> = moods::CARDS.iter().map(|(_, l)| *l).collect();
-        let kept = self.filter_items("moods", &labels, |_, l| vec![l.to_string(), i18n::tr(l).to_string()]);
-        let shown: Vec<&'static str> = match &kept {
-            Some(k) => k.iter().map(|i| labels[*i]).collect(),
-            None => labels.clone(),
-        };
+        let labels: Vec<(&'static str, String)> = cards.iter().map(|c| (c.kind, c.label.clone())).collect();
+        let kept = self.filter_items("moods", &labels, |_, (kind, l)| if *kind == OWN { vec![l.clone()] } else { vec![l.clone(), i18n::tr(l).to_string()] });
         // the title and the box stay above the cards, which scroll
         let count = kept.as_ref().map(|k| crate::pagesearch::of_count(k.len(), labels.len(), "card"));
         self.search_row(ui, pal, |_, ui| {
@@ -635,42 +788,47 @@ impl Player {
             ui.label(RichText::new(status).color(pal.secondary));
             ui.add_space(2.0);
             ui.label(RichText::new(i18n::tr(moods::ESTIMATE_NOTE)).small().color(pal.secondary));
-            if shown.is_empty() {
+            if kept.as_ref().is_some_and(|k| k.is_empty()) {
                 self.nothing_matches(ui, pal);
             }
             for (title, kind) in SECTIONS {
-                let cards: Vec<&str> =
-                    moods::CARDS.iter().filter(|(k, l)| *k == kind && shown.contains(l)).map(|(_, l)| *l).collect();
-                if cards.is_empty() {
+                let shown: Vec<&MoodCard> =
+                    cards.iter().enumerate().filter(|(i, c)| c.kind == kind && kept.as_ref().is_none_or(|k| k.contains(i))).map(|(_, c)| c).collect();
+                if shown.is_empty() && (kind != OWN || kept.is_some()) {
                     continue;
                 }
                 ui.add_space(14.0);
                 ui.label(RichText::new(i18n::tr(title)).font(look::title(18.0)).color(pal.text));
                 ui.add_space(8.0);
+                if kind == OWN && kept.is_none() {
+                    let r = pill(ui, pal, Icon::Plus, tr!("New Mood…"), false);
+                    self.moods.own_rects.push(("new", r.rect));
+                    new |= r.clicked();
+                    ui.add_space(8.0);
+                }
                 let w = ui.available_width();
                 let cols = (((w + GAP) / (CARD_W + GAP)).floor() as usize).max(1);
                 let cw = (w - (cols - 1) as f32 * GAP) / cols as f32;
-                for row in cards.chunks(cols) {
+                for row in shown.chunks(cols) {
                     ui.horizontal(|ui| {
                         ui.spacing_mut().item_spacing.x = GAP;
-                        for label in row {
-                            let n = counts.iter().find(|(l, _)| l == label).map_or(0, |(_, n)| *n);
+                        for c in row {
                             let (rect, resp) = ui.allocate_exact_size(vec2(cw, CARD_H), Sense::click());
-                            let color = card_color(label);
-                            let fill = if resp.hovered() { color.gamma_multiply(0.85) } else { color };
+                            let fill = if resp.hovered() { c.color.gamma_multiply(0.85) } else { c.color };
                             let p = ui.painter();
                             p.rect_filled(rect, CornerRadius::same(14), fill);
-                            icons::paint(p, Rect::from_center_size(pos2(rect.right() - 26.0, rect.top() + 26.0), vec2(22.0, 22.0)), card_icon(kind, label), Color32::WHITE);
-                            let name = crate::pages::elided(ui, i18n::tr(label), look::title(18.0), Color32::WHITE, cw - 56.0);
+                            icons::paint(p, Rect::from_center_size(pos2(rect.right() - 26.0, rect.top() + 26.0), vec2(22.0, 22.0)), card_icon(c.kind, &c.label), Color32::WHITE);
+                            let shown = if c.kind == OWN { c.label.as_str() } else { i18n::tr(&c.label) };
+                            let name = crate::pages::elided(ui, shown, look::title(18.0), Color32::WHITE, cw - 56.0);
                             ui.painter().galley(pos2(rect.left() + 16.0, rect.top() + 26.0 - name.size().y / 2.0), name, Color32::WHITE);
-                            ui.painter().text(pos2(rect.left() + 16.0, rect.top() + 54.0), Align2::LEFT_CENTER, plural(n, "song"), look::title(13.0), Color32::WHITE);
-                            let note = crate::pages::elided(ui, i18n::tr(moods::card_note(label)), look::text(12.0), Color32::WHITE, cw - 28.0);
+                            ui.painter().text(pos2(rect.left() + 16.0, rect.top() + 54.0), Align2::LEFT_CENTER, plural(c.songs, "song"), look::title(13.0), Color32::WHITE);
+                            let note = crate::pages::elided(ui, &c.note, look::text(12.0), Color32::WHITE, cw - 28.0);
                             ui.painter().galley(pos2(rect.left() + 16.0, rect.top() + 78.0 - note.size().y / 2.0), note, Color32::WHITE);
                             let resp = resp.on_hover_cursor(egui::CursorIcon::PointingHand);
                             if resp.clicked() {
-                                open = Some((kind, label.to_string()));
+                                open = Some((if c.kind == OWN { "mood" } else { c.kind }, c.label.clone()));
                             }
-                            self.moods.card_rects.push((label.to_string(), rect));
+                            self.moods.card_rects.push((c.label.clone(), rect));
                         }
                     });
                     ui.add_space(GAP - ui.spacing().item_spacing.y);
@@ -678,6 +836,9 @@ impl Player {
             }
             ui.add_space(20.0);
         });
+        if new {
+            self.ask_new_mood(&[]);
+        }
         if let Some((kind, label)) = open {
             self.go(Page::Mood(kind, label));
         }
@@ -686,8 +847,12 @@ impl Player {
     /// A card's page: its name, "N songs, M minutes", Play, Shuffle, Create Playlist, a
     /// line saying the labels are estimates, and the songs.
     pub fn mood_page(&mut self, ui: &mut Ui, pal: &Palette, kind: &'static str, label: &str) {
-        let how = (kind == "mood").then(|| {
-            tr!("Put a song into this mood with Add to Mood in its menu (a song can be in several moods), or take one out with Remove from this mood; songs that sound like the ones you choose follow your choices. A song you changed yourself keeps its moods until you choose Back to the Analysis.")
+        // 2.44: whether it is one of the user's own, and whether the app adds songs to it
+        let own = if kind == "mood" { self.state.own_moods.iter().find(|o| o.name == label).map(|o| o.auto) } else { None };
+        let how = (kind == "mood").then(|| match own {
+            Some(true) => tr!("The app adds songs that sound like the ones you put in, once three songs are in it. Put a song in with Add to Mood in its menu, or take one out with Remove from this mood. A song you changed yourself keeps its moods until you choose Back to the Analysis."),
+            Some(false) => tr!("Only songs you add are in this mood. Put a song in with Add to Mood in its menu, or take one out with Remove from this mood."),
+            None => tr!("Put a song into this mood with Add to Mood in its menu (a song can be in several moods), or take one out with Remove from this mood; songs that sound like the ones you choose follow your choices. A song you changed yourself keeps its moods until you choose Back to the Analysis."),
         });
         // 2.9 (item 11): another card's page starts with the genre map's order again
         let key = format!("{kind}:{label}");
@@ -698,7 +863,7 @@ impl Player {
         let all = self.mood_list(kind, label);
         // 2.6 (1ac): the songs the page's search box keeps; Play and Shuffle play them
         let list = self.filter_songs(&format!("mood:{kind}:{label}"), all.clone());
-        let shown = i18n::tr(label).to_string();
+        let shown = label_name(kind, label).to_string();
         self.search_row(ui, pal, |_, ui| {
             ui.add(egui::Label::new(RichText::new(&shown).font(look::title(28.0)).color(pal.text)).truncate());
         });
@@ -727,12 +892,28 @@ impl Player {
             } else {
                 self.moods.create_rect = None;
             }
+            // 2.44: an own mood's name and who adds songs to it, and Delete
+            self.moods.own_rects.clear();
+            if let Some(auto) = own {
+                let r = pill(ui, pal, Icon::Gear, tr!("Edit Mood…"), false);
+                self.moods.own_rects.push(("edit", r.rect));
+                if r.clicked() {
+                    self.ask_name(tr!("Edit Mood"), label, NameAction::EditMood { name: label.to_string(), auto });
+                }
+                let r = pill(ui, pal, Icon::Trash, tr!("Delete Mood…"), false);
+                self.moods.own_rects.push(("delete", r.rect));
+                if r.clicked() {
+                    self.confirm = Some(ConfirmAction::DeleteMood(label.to_string()));
+                }
+            }
         });
         if create {
             self.create_mood_playlist(kind, label);
         }
         ui.add_space(6.0);
-        ui.label(RichText::new(i18n::tr(moods::ESTIMATE_NOTE)).small().color(pal.secondary));
+        if own != Some(false) {
+            ui.label(RichText::new(i18n::tr(moods::ESTIMATE_NOTE)).small().color(pal.secondary));
+        }
         if self.moods.sort.is_none() {
             ui.label(RichText::new(tr!("Songs whose genres lie near the ones you play and like come first, by the Every Noise at Once genre map; click a column heading to sort by it.")).small().color(pal.secondary));
         }
@@ -744,7 +925,8 @@ impl Player {
         }
         ui.add_space(8.0);
         if all.is_empty() {
-            ui.label(RichText::new(tr!("No song has this label yet. Songs get their labels while they are analysed.")).color(pal.secondary));
+            let text = if own.is_some() { tr!("No song is in this mood yet.") } else { tr!("No song has this label yet. Songs get their labels while they are analysed.") };
+            ui.label(RichText::new(text).color(pal.secondary));
             return;
         }
         if list.is_empty() {

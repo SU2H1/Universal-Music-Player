@@ -278,6 +278,8 @@ pub struct LibraryData {
     pub labels: Vec<(String, String, String)>,
     pub song_eq: Vec<(String, String)>,
     pub song_moods: Vec<(String, Vec<String>)>,
+    /// 2.44: the user's own moods, which `song_moods` may name
+    pub own_moods: Vec<crate::moods::OwnMood>,
     /// `path` relative; `place` only in an export
     pub plays: Vec<Play>,
     /// 2.30 (issue #13 1bn): the layout of the computer that wrote it (Customize Layout), so a
@@ -430,6 +432,7 @@ impl LibraryData {
             .put("labels", Value::Array(labels))
             .put("song_eq", Value::Object(self.song_eq.iter().map(|(k, c)| (k.clone(), Value::Str(c.clone()))).collect()))
             .put("song_moods", Value::Object(self.song_moods.iter().map(|(k, m)| (k.clone(), str_array(m))).collect()))
+            .put_if("own_moods", !self.own_moods.is_empty(), || crate::moods::own_moods_json(&self.own_moods))
             .put("plays", plays)
             .put_if("layout", self.layout.is_some(), || self.layout.as_ref().map(crate::layout::Layout::to_json).unwrap_or(Value::Null))
             .build()
@@ -504,6 +507,7 @@ impl LibraryData {
             labels,
             song_eq: pairs("song_eq").into_iter().filter_map(|(k, c)| c.as_str().map(|c| (k, c.to_string()))).collect(),
             song_moods: pairs("song_moods").into_iter().map(|(k, m)| (k, strs(Some(&m)))).filter(|(_, m)| !m.is_empty()).collect(),
+            own_moods: crate::moods::own_moods_from(v.get("own_moods")),
             plays: plays_from(v.get("plays")),
             layout: v.get("layout").filter(|l| l.as_object().is_some()).map(crate::layout::Layout::from_json),
         })
@@ -644,6 +648,7 @@ pub fn collect(
         labels,
         song_eq,
         song_moods,
+        own_moods: st.own_moods.clone(),
         plays,
         ..Default::default()
     }
@@ -744,6 +749,8 @@ pub struct Plan {
     pub labels: Vec<(String, String, String)>,
     pub song_eq: Vec<(String, String)>,
     pub song_moods: Vec<(String, Vec<String>)>,
+    /// 2.44: the other computer's own moods; those a song of `song_moods` is in come along
+    pub own_moods: Vec<crate::moods::OwnMood>,
     pub plays: Vec<Play>,
     /// songs it speaks of that are not on this computer
     pub missing: usize,
@@ -778,6 +785,7 @@ impl Plan {
         self.labels.extend(other.labels.into_iter().filter(|(k, key, _)| !labels.contains(&(k.clone(), key.clone()))));
         self.song_eq.extend(other.song_eq);
         self.song_moods.extend(other.song_moods);
+        self.own_moods.extend(other.own_moods);
         let plays: HashSet<(i64, String)> = self.plays.iter().map(play_key).collect();
         self.plays.extend(other.plays.into_iter().filter(|p| !plays.contains(&play_key(p))));
         self.missing += other.missing;
@@ -892,6 +900,7 @@ pub fn plan(data: &LibraryData, state: &PlayerState, plays: &[Play], m: &mut Mat
             }
         }
     }
+    plan.own_moods = data.own_moods.clone();
     for (rel, moods) in &data.song_moods {
         if let Some(p) = local(rel) {
             if state.song_moods_of(&p).is_empty() {
@@ -1002,7 +1011,21 @@ pub fn apply(plan: &Plan, state: &mut PlayerState, conflicts: Keep, playlists: &
     }
     for (p, moods) in &plan.song_moods {
         if state.song_moods_of(p).is_empty() {
-            let clean = crate::moods::clean_choices(moods.iter().map(String::as_str));
+            // 2.44: an own mood the song is in is made here too, unless there is one of that
+            // name (however it is written) already, which the song then goes into
+            let mut moods = moods.clone();
+            for o in &plan.own_moods {
+                if moods.iter().map(|c| crate::moods::said(c)).any(|(m, on, _)| on && m == o.name) {
+                    let _ = state.save_own_mood(None, &o.name, o.auto);
+                }
+                let low = o.name.to_lowercase();
+                if let Some(here) = state.own_moods.iter().find(|h| h.name.to_lowercase() == low) {
+                    for c in moods.iter_mut() {
+                        *c = crate::moods::renamed_choice(c, &o.name, &here.name);
+                    }
+                }
+            }
+            let clean = crate::moods::clean_choices(moods.iter().map(String::as_str), &state.own_moods);
             if !clean.is_empty() {
                 state.song_moods.insert(p.clone(), clean);
             }
@@ -1408,6 +1431,12 @@ mod tests {
         sa.set_label("artist", "Somebody", Some("#007aff"));
         sa.set_song_eq(&[ja("X/02 two.flac")], "builtin:Rock");
         sa.set_song_mood(&[ja("X/01 one.flac")], "Happy");
+        // 2.44: two moods of A's own; B has one of them, written another way
+        for (name, auto) in [("Night Drive", true), ("Focus", false), ("Unused", true)] {
+            sa.save_own_mood(None, name, auto).unwrap();
+        }
+        sa.set_song_mood(&[ja("X/02 two.flac")], "Night Drive");
+        sa.set_song_mood(&[ja("X/02 two.flac")], "Focus");
         let plays_a = vec![play(&ja("X/01 one.flac"), 100.0, "One"), play(&ja("Y/03 three.flac"), 200.0, "Three"), play("/elsewhere/z.flac", 300.0, "Z")];
         let mut info = |p: &str| {
             let size = std::fs::metadata(p).ok()?.len() as i64;
@@ -1430,6 +1459,7 @@ mod tests {
         let mut sb = PlayerState::default();
         sb.set_disliked(&jb("X/01 one.flac"), true);
         sb.create_playlist("road", &[jb("X/02 two.flac")], 2000.0);
+        sb.save_own_mood(None, "FOCUS", true).unwrap();
         let plays_b = vec![play(&jb("X/01 one.flac"), 100.0, "One")];
         let tracks: Vec<(String, i64)> = ["X/01 one.flac", "X/02 two.flac", "Y/03 Three (renamed).flac"]
             .iter()
@@ -1458,6 +1488,8 @@ mod tests {
         // keep this computer's choice in the conflict, merge the playlist
         let mut merged = sb.clone();
         assert!(apply(&plan, &mut merged, Keep::Mine, &[PlaylistChoice::Merge], 3000.0));
+        assert_eq!(merged.own_moods.iter().map(|o| (o.name.as_str(), o.auto)).collect::<Vec<_>>(), [("FOCUS", true), ("Night Drive", true)]);
+        assert_eq!(merged.song_moods_of(&jb("X/02 two.flac")), ["Night Drive", "FOCUS"]);
         assert!(merged.is_disliked(&jb("X/01 one.flac")));
         assert!(merged.is_liked(&renamed));
         assert!(merged.is_disliked(&jb("X/02 two.flac")));

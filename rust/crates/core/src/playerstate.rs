@@ -219,6 +219,8 @@ pub struct PlayerState {
     /// 2.6.1 (1bd): several per song, one per mood (`moods::clean_choices()`); player.json
     /// holds one as a string, as 2.6.0 did, and several as a list
     pub song_moods: std::collections::BTreeMap<String, Vec<String>>,
+    /// 2.44: the moods the user made, in their order ("own_moods" in player.json)
+    pub own_moods: Vec<crate::moods::OwnMood>,
     /// 2.6 (1ar): what shuffle keeps to besides its mode (`playqueue::KEEP_OPTIONS`) and
     /// No repeats within N songs (`playqueue::GAP_CHOICES`, 0 off); "shuffle_keep" and
     /// "shuffle_gap" in player.json, written only when set
@@ -393,6 +395,7 @@ impl Default for PlayerState {
             last_page: String::new(),
             song_eq: Default::default(),
             song_moods: Default::default(),
+            own_moods: vec![],
             shuffle_keep: vec![],
             shuffle_gap: 0,
             pins: vec![],
@@ -887,7 +890,7 @@ impl PlayerState {
     /// about the same mood and keeps those about the others (2.6.1, 1bd).  True when
     /// anything changed.
     pub fn set_song_mood(&mut self, paths: &[String], choice: &str) -> bool {
-        let clean = crate::moods::clean_choice(choice);
+        let clean = crate::moods::clean_choice(choice, &self.own_moods);
         let mut changed = false;
         for p in paths.iter().filter(|p| !p.is_empty()) {
             if clean.is_empty() {
@@ -895,7 +898,7 @@ impl PlayerState {
                 continue;
             }
             let had = self.song_moods_of(p).to_vec();
-            let now = crate::moods::clean_choices(had.iter().map(String::as_str).chain([clean.as_str()]));
+            let now = crate::moods::clean_choices(had.iter().map(String::as_str).chain([clean.as_str()]), &self.own_moods);
             if now != had {
                 self.song_moods.insert(p.clone(), now);
                 changed = true;
@@ -916,6 +919,41 @@ impl PlayerState {
             }
         }
         changed
+    }
+
+    // ---------------------------------------- 2.44: moods of the user's own ---
+    /// Add a mood of the user's own, or change the one called `old`: its name (the songs
+    /// follow it) and whether the app adds songs to it.  The name as it is kept, or why it
+    /// is refused (English).
+    pub fn save_own_mood(&mut self, old: Option<&str>, name: &str, auto: bool) -> Result<String, String> {
+        let others: Vec<_> = self.own_moods.iter().filter(|o| Some(o.name.as_str()) != old).cloned().collect();
+        let name = crate::moods::own_mood_name(name, &others)?;
+        let mood = crate::moods::OwnMood { name: name.clone(), auto };
+        match old.and_then(|old| self.own_moods.iter_mut().find(|o| o.name == old)) {
+            Some(o) => {
+                let from = std::mem::replace(o, mood).name;
+                if from != name {
+                    for list in self.song_moods.values_mut() {
+                        for c in list.iter_mut() {
+                            *c = crate::moods::renamed_choice(c, &from, &name);
+                        }
+                    }
+                }
+            }
+            None => self.own_moods.push(mood),
+        }
+        Ok(name)
+    }
+
+    /// Delete a mood of the user's own: its songs leave it, and a song the user edited only
+    /// for it follows the analysis again.
+    pub fn delete_own_mood(&mut self, name: &str) {
+        self.own_moods.retain(|o| o.name != name);
+        let own = &self.own_moods;
+        self.song_moods.retain(|_, list| {
+            *list = crate::moods::clean_choices(list.iter().map(String::as_str), own);
+            crate::moods::has_choice(list)
+        });
     }
 
     // ------------------------------------------- 2.6 (1e): a song's own EQ ---
@@ -1365,6 +1403,8 @@ impl PlayerState {
             // 2.6 (1ar): only once set
             .put_if("shuffle_keep", !self.shuffle_keep.is_empty(), || Value::Array(self.shuffle_keep.iter().map(|k| Value::from(k.as_str())).collect()))
             .put_if("shuffle_gap", self.shuffle_gap > 0, || Value::from(self.shuffle_gap as i64))
+            // 2.44: only once the user has made a mood
+            .put_if("own_moods", !self.own_moods.is_empty(), || crate::moods::own_moods_json(&self.own_moods))
             // 2.6 (1am): only once the user has put a song into a mood or taken one out
             .put_if("song_moods", !self.song_moods.is_empty(), || {
                 let mut of = ObjectBuilder::new();
@@ -1641,11 +1681,12 @@ impl PlayerState {
             st.shuffle_keep = crate::playqueue::clean_keep(&given);
         }
         st.shuffle_gap = crate::playqueue::clean_gap(data.get("shuffle_gap").and_then(Value::as_i64).unwrap_or(0));
+        st.own_moods = crate::moods::own_moods_from(data.get("own_moods")); // (before the songs' choices, which may name them)
         if let Some(Value::Object(given)) = data.get("song_moods") {
             for (p, c) in given {
                 let clean = match c {
-                    Value::Array(list) => crate::moods::clean_choices(list.iter().filter_map(Value::as_str)),
-                    other => crate::moods::clean_choices(other.as_str()),
+                    Value::Array(list) => crate::moods::clean_choices(list.iter().filter_map(Value::as_str), &st.own_moods),
+                    other => crate::moods::clean_choices(other.as_str(), &st.own_moods),
                 };
                 if !p.is_empty() && !clean.is_empty() {
                     st.song_moods.insert(p.clone(), clean);
@@ -1848,6 +1889,29 @@ mod tests {
         // the player's equalizer again ("" or anything unknown)
         assert!(st.set_song_eq(&["/m/a2.flac".to_string()], ""));
         assert!(st.song_eq.is_empty());
+    }
+
+    #[test]
+    fn own_moods_are_kept_renamed_and_deleted_with_their_songs() {
+        let mut st = PlayerState::default();
+        assert_eq!(st.save_own_mood(None, " Night  Drive ", true).as_deref(), Ok("Night Drive"));
+        assert_eq!(st.save_own_mood(None, "Focus", false).as_deref(), Ok("Focus"));
+        assert!(st.save_own_mood(None, "focus", false).is_err() && st.save_own_mood(Some("Focus"), "night drive", false).is_err());
+        let (a, b) = ("/m/a.flac".to_string(), "/m/b.flac".to_string());
+        assert!(st.set_song_mood(&[a.clone(), b.clone()], "Night Drive"));
+        assert!(st.set_song_mood(&[b.clone()], "not:Sad"));
+        assert!(st.keep_song_moods(&[a.clone(), b.clone()], &Default::default()));
+        let back = PlayerState::from_json(&st.to_json());
+        assert_eq!((&back.own_moods, &back.song_moods), (&st.own_moods, &st.song_moods));
+        // another name, and the songs stay in it; the same name with another case is no clash
+        assert_eq!(st.save_own_mood(Some("Night Drive"), "NIGHT DRIVE", false).as_deref(), Ok("NIGHT DRIVE"));
+        assert_eq!(st.song_moods_of(&a)[0], "NIGHT DRIVE");
+        assert_eq!(st.own_moods.iter().map(|o| (o.name.as_str(), o.auto)).collect::<Vec<_>>(), [("NIGHT DRIVE", false), ("Focus", false)]);
+        // deleted: a was edited for it alone, b for Sad too
+        st.delete_own_mood("NIGHT DRIVE");
+        assert!(st.song_moods_of(&a).is_empty());
+        assert_eq!(st.song_moods_of(&b)[0], "not:Sad");
+        assert!(!st.set_song_mood(&[a.clone()], "NIGHT DRIVE"), "no such mood");
     }
 
     #[test]

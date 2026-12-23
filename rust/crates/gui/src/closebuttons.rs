@@ -285,6 +285,9 @@ fn every_window_has_a_close_button_that_closes_it() {
     p.ask_name_with("New Playlist", "", "Evening", NameAction::NewPlaylist(vec![]), vec![]);
     close_with_x(&ctx, &mut p, "New Playlist");
     assert!(p.name_dialog.is_none() && p.state.playlists.is_empty(), "the X is Cancel");
+    p.ask_new_mood(&[]); // 2.44: a mood of the user's own
+    close_with_x(&ctx, &mut p, "New Mood");
+    assert!(p.name_dialog.is_none() && p.state.own_moods.is_empty(), "the X is Cancel");
     // 2.11: New Playlist with a cover (the Mainstream rail's +); its X is Cancel too
     p.open_playlist_cover(None);
     close_with_x(&ctx, &mut p, "New Playlist");

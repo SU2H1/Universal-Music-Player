@@ -334,6 +334,10 @@ pub enum NameAction {
     RenameProfile(String),
     /// 2.30 (issue #13 item 31): the address of this song's music video
     VideoUrl(String),
+    /// 2.44: New Mood… (these songs go into it) and Edit Mood… (its name), and whether the app
+    /// adds songs to it, which the dialog asks too
+    NewMood { songs: Vec<String>, auto: bool },
+    EditMood { name: String, auto: bool },
 }
 
 /// A question before something is deleted.
@@ -344,6 +348,8 @@ pub enum ConfirmAction {
     DeleteProfile(String),
     /// Delete Tab… (2.3), by its name
     DeleteTab(String),
+    /// 2.44: Delete Mood…, by its name
+    DeleteMood(String),
     DeleteEqPreset(String),
     DeleteTheme(String),
     ClearHistory,
@@ -3410,6 +3416,8 @@ impl Player {
             }
             NameAction::RenameProfile(id) => self.rename_profile(&id, text)?,
             NameAction::VideoUrl(path) => self.set_video_url(&path, text)?,
+            NameAction::NewMood { songs, auto } => self.new_mood(text, auto, &songs)?, // 2.44
+            NameAction::EditMood { name, auto } => self.edit_mood(&name, text, auto)?,
             NameAction::RenameTheme(old) => {
                 let name = realhires::themes::check_name(text, &self.all_themes(), &old).map_err(|e| e.0)?;
                 if let Some(t) = self.custom_themes.iter_mut().find(|t| t.name == old) {
@@ -3427,6 +3435,7 @@ impl Player {
     pub fn confirmed(&mut self, action: ConfirmAction) {
         match action {
             ConfirmAction::DeleteTab(name) => self.delete_tab(&name),
+            ConfirmAction::DeleteMood(name) => self.delete_mood(&name), // 2.44
             ConfirmAction::DeleteProfile(id) => self.delete_profile(&id), // 2.24 (item 8)
             ConfirmAction::DeletePlaylist(id) => {
                 self.state.delete_playlist(&id);
@@ -4386,13 +4395,13 @@ impl Player {
             for m in &choices {
                 let selected = picked.as_deref() == Some(m.as_str());
                 if crate::phone::is_phone(ui.ctx()) {
-                    if choice(ui, Icon::Mood, &tr!("Only {mood}", mood = i18n::tr(m)), selected, shuffle_on) {
+                    if choice(ui, Icon::Mood, &tr!("Only {mood}", mood = crate::moodpages::label_name("mood", m)), selected, shuffle_on) {
                         self.set_shuffle_mood(if selected { None } else { Some(m) });
                         ui.close();
                     }
                     continue;
                 }
-                let r = ui.add_enabled(shuffle_on, egui::Button::selectable(selected, tr!("Only {mood}", mood = i18n::tr(m))));
+                let r = ui.add_enabled(shuffle_on, egui::Button::selectable(selected, tr!("Only {mood}", mood = crate::moodpages::label_name("mood", m))));
                 let r = if shuffle_on {
                     r.on_hover_text(tr!("While shuffling, only songs in this mood come next. Click it again to go back."))
                 } else {
@@ -4627,7 +4636,7 @@ impl Player {
                     return name;
                 }
             }
-            Page::Mood(_, label) => return i18n::tr(label).to_string(), // 2.4
+            Page::Mood(kind, label) => return crate::moodpages::label_name(kind, label).to_string(), // 2.4
             Page::GenrePlays(genre) => return tr_name(genre).to_string(), // 2.6.2 (1bf)
             Page::Mix(id) => return i18n::tr(crate::foryou::mix_name(id)).to_string(), // 2.5
             Page::Network(key) => {
@@ -5216,6 +5225,10 @@ impl Player {
                             map_only = on;
                         }
                     }
+                    // 2.44: who puts songs into a mood of the user's own
+                    if let NameAction::NewMood { auto, .. } | NameAction::EditMood { auto, .. } = &mut d.action {
+                        crate::moodpages::who_adds(ui, pal, auto);
+                    }
                     if !d.error.is_empty() {
                         // the core's messages (a taken name...) are English: translated here
                         ui.label(RichText::new(tr_text(&d.error)).color(pal.accent));
@@ -5285,6 +5298,11 @@ impl Player {
                 ConfirmAction::DeleteTab(n) => (
                     tr!("Delete Tab"),
                     tr!("Delete the tab “{name}”? Its file is deleted from the tabs folder; the songs are not.", name = n),
+                    tr!("Delete"),
+                ),
+                ConfirmAction::DeleteMood(n) => (
+                    tr!("Delete Mood"),
+                    tr!("Delete the mood “{name}”? Its songs stay in your library, with their other moods.", name = n),
                     tr!("Delete"),
                 ),
                 ConfirmAction::DeleteEqPreset(n) => (

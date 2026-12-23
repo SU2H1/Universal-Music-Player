@@ -3765,6 +3765,15 @@ The user asked (2026-12-22): "Is there anyway to improve the detection accuracy 
   mood of a song is ticked or unticked in Add to Mood, all four stay as they stand at that moment, those left alone too,
   until Back to the Analysis. Only what the user ticked or unticked teaches the analysis, so a kept mood never spreads to
   other songs. Songs edited before 2.43 keep what they show at the first start. Songs never edited follow as before.
+- **Moods of your own** (2.44, the user's ask of 2026-12-22, "If user creates new mood, have option to have the app
+  automatically label or only allow songs to be labeled as that mood by user."): a mood has a name and is either filled
+  by the app too or only by the user. The app compares `Mood::sound`. Measured on the words of the Song Describer
+  captions with the examples' artists left out: a song whose mean likeness to the three nearest examples is at least 0.6
+  is added, which adds 0.6 %, 4.4 % and 13.6 % of a library with 3, 6 and 12 examples, named so 3.8, 3.1 and 2.3 times
+  as often as chance. So it needs three songs, and a song taken out keeps away the ones nearer to it than to any put in.
+  An edited song is in an own mood only by the user's choice. The names are never translated and never equal to one of
+  the four moods, in English or in the language in use. Not built, since nobody asked: icons or colours to choose, and
+  rules by tempo or genre (a custom tab does that).
 - Nothing is downloaded or sent: the network's 3.3 MB are part of the app, and a song takes about a second.
 
 ## 2.41: the Vinyl player add-on (built on 2026-12-22)
