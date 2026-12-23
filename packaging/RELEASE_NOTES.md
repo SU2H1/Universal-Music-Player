@@ -1,23 +1,16 @@
 **Desktop version.** This release is the desktop app for Windows, macOS and Linux. The Android app is separate and is not part of this release.
 
-## What's new in 2.45.0
+## What's new in 2.46.0
 
-### Copy songs to your phone with a normal USB cable
+### Open Karaoke and choose the song there
 
-The app now copies songs, playlists, lyrics files, likes and dislikes to your Android phone over a plain USB cable. No Wi-Fi, USB tethering or pairing code is needed.
+You no longer need to play a song or open its menu before you sing. With the Karaoke add-on installed, click **Karaoke** in the sidebar or on the Library page and choose a song from the list, which has a search box. In the Skin Head look, Karaoke is in the **•••** menu at the top; in Mainstream, it is on the Library page.
 
-1. Install **Universal Music Player 1.7.0 or later** on the phone and open it once.
-2. Connect the phone with a USB cable, tap the USB notification on the phone and choose **File transfer**.
-3. In the desktop app, click **Copy songs to** your phone at the bottom of the sidebar, or open **Network** and choose the phone.
-4. Choose what to copy and click **Copy to Phone**. Only songs that are not on the phone are listed.
+This needs **Karaoke 1.1.0**, which comes out right after this version: open **Settings → Add-ons → Browse add-ons…** and click **Update** next to Karaoke.
 
-When you next open the app on the phone, it adds the songs, playlists, likes and dislikes by itself. As before, nothing on the phone is changed or deleted.
-
-- **Without a cable,** copying over Wi-Fi still works. On the phone, the switch is now called **Receive songs over Wi-Fi**.
-- **On a Mac,** the app stops the system's own photo import when you open the phone's page, because it would keep the phone to itself. macOS starts it again when needed.
-- **On Linux,** eject the phone in the file manager first if it is open there.
-
-This has been tested with a simulated phone, not yet with a real one.
+- **Choose a song** in the bar below brings the list back while you sing and from the score.
+- Music that is playing goes on until you have chosen a song.
+- **Add-ons ▸ Sing (karaoke)** in a song's menu still works, also for several songs in a row.
 
 ## Download
 

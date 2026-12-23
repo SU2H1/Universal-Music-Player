@@ -71,6 +71,10 @@ fn main() {
         fn window_event(&mut self, _: &ActiveEventLoop, _: WindowId, _: WindowEvent) {}
 
         fn about_to_wait(&mut self, el: &ActiveEventLoop) {
+            if self.done {
+                // (Windows asks once more after exit(), when the view is gone)
+                return;
+            }
             assert!(self.started.elapsed() < Duration::from_secs(150), "the page did not answer in time (moved: {})", self.moved);
             el.set_control_flow(ControlFlow::WaitUntil(Instant::now() + Duration::from_millis(30)));
             let view = self.view.as_mut().expect("the view");

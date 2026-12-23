@@ -56,11 +56,20 @@ pub struct Background {
     pub dim: f32,
 }
 
+/// 2.46: the player's list of songs with its search box, drawn over the shapes for the user to
+/// choose from; the song chosen is told as an `input` message with this `key`.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Songs {
+    pub key: String,
+    pub title: String,
+}
+
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Stage {
     pub background: Background,
     pub shapes: Vec<Shape>,
     pub controls: Vec<Control>,
+    pub songs: Option<Songs>,
     /// at the end of a song the music stops and the stage stays, instead of the next song
     pub hold: bool,
 }
@@ -142,6 +151,7 @@ pub fn wish(answer: &Value) -> Option<Wish> {
     v.as_object()?;
     let list = |key: &str| v.get(key).and_then(Value::as_array).cloned().unwrap_or_default();
     let back = v.get("background");
+    let songs = v.get("songs").map(|s| Songs { key: text(s, "key"), title: text(s, "title") });
     Some(Wish::Show(Box::new(Stage {
         background: Background {
             file: back.and_then(|b| b.get("file")).and_then(Value::as_str).filter(|f| !f.is_empty()).map(str::to_string),
@@ -149,6 +159,7 @@ pub fn wish(answer: &Value) -> Option<Wish> {
         },
         shapes: list("shapes").iter().take(MAX_SHAPES).filter_map(Shape::from_json).collect(),
         controls: list("controls").iter().take(MAX_CONTROLS).filter_map(Control::from_json).collect(),
+        songs: songs.filter(|s| !s.key.is_empty()),
         hold: v.get("hold").and_then(Value::as_bool).unwrap_or(false),
     })))
 }
@@ -220,13 +231,16 @@ mod tests {
                 {"kind": "text", "x": 5, "y": 6, "w": 100, "size": 20, "align": "right", "fill": "#ff0000", "text": "Hi\n"},
                 {"kind": "lyric", "x": 5, "y": 6, "w": 100, "size": 20, "from": "#ffffff", "to": "#0000ff", "runs": [
                     {"text": "桜", "ruby": "さくら", "fill": 0.5}, {"text": ""}, {"text": "が", "fill": 7}]}
-            ], "controls": [{"kind": "choice", "key": "m", "label": "Mic", "value": "B", "choices": ["A", "B"]}]}}"##,
+            ], "controls": [{"kind": "choice", "key": "m", "label": "Mic", "value": "B", "choices": ["A", "B"]}], "songs": {"key": "sing", "title": "Which one?"}}}"##,
         ) else {
             panic!()
         };
         assert!(s.hold);
         assert_eq!(s.background, Background { file: Some("/v/sea.mp4".into()), dim: 0.4 });
         assert_eq!(s.controls.len(), 1);
+        assert_eq!(s.songs, Some(Songs { key: "sing".into(), title: "Which one?".into() }));
+        let Some(Wish::Show(none)) = says(r#"{"stage": {"songs": {"title": "Which one?"}}}"#) else { panic!() };
+        assert_eq!(none.songs, None);
         let run = |t: &str, r: &str, fill| Run { text: t.into(), ruby: r.into(), fill };
         assert_eq!(
             s.shapes,

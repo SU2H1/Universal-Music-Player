@@ -343,7 +343,7 @@ does not suit its setting falls back to the default. `dsp` (default `false`) set
 processes the sound, so the player calls its `process` (see below). `scene` (default `false`) set to `true` says that it
 answers the `album` message with a scene (see "Scenes"). `window` (2.42, default `false`) set to `true` says that it has a
 window of its own, which Settings → Add-ons opens with **Open…** (see below). `stage` (2.44, default `false`) set to
-`true` says that it has a screen of its own, which Settings → Add-ons opens with **Open its screen** (see "A stage"). A description that breaks these rules is refused
+`true` says that it has a screen of its own, which its own entry in the sidebar and on the Library page (2.46, named as the add-on) and Settings → Add-ons ▸ **Open its screen** open (see "A stage"). A description that breaks these rules is refused
 at install with the reason.
 
 ### The player's messages (`handle`)
@@ -423,7 +423,9 @@ A stage is a picture over the whole player that the add-on composes while a song
 draws: play and pause, the position, the song, full screen, ✕ and the add-on's own controls. The Karaoke add-on's screen
 is one. It is for the desktop; a phone does not offer it.
 
-`"stage": true` in the answer to a `command` or an `input` opens it, `"stage": false` closes it, and so do Esc and ✕.
+`"stage": true` in the answer to a `command` or an `input` opens it, `"stage": false` closes it, and so do Esc and ✕. The
+user can also open it from the sidebar or the Library page (2.46), with or without a song playing: without one the
+message below has no `song`.
 Until then the player asks for one picture after the other, at most one at a time, with the message
 
 `{"type": "stage", "event": "frame", "width": 1280, "height": 702, "song": {…}, "state": "playing", "position": 61.52, "duration": 243.1, "ended": false}`
@@ -453,7 +455,10 @@ Positions are points from the top left corner, colours `#rrggbb` or `#rrggbbaa`,
 over), made darker by `dim`; without a `file` it is the song's cover out of focus. `controls` are those of a window (at
 most 40), without `song` and `waveform`, and what the user does with them comes as `input`. `hold` keeps the stage at the
 end of a song (`ended` is then `true`) instead of going on to the next. Shapes of a kind the player does not know are left
-out. Answer quickly: the picture is as smooth as the answers.
+out. `"songs": {"key": "song", "title": "Choose a song to sing"}` (2.46) shows the player's own list of the library's songs
+with its search box over the picture, under that title; the song clicked comes as `input` with that key and the song as
+its value (as a window's `song` control sends it), and the add-on plays it with `play_song` when it is ready. A player
+before 2.46 leaves it out. Answer quickly: the picture is as smooth as the answers.
 
 ### Going over to another song (2.42)
 

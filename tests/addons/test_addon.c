@@ -224,6 +224,8 @@ static void sound_on(int on) {
     ask(on ? "{\"call\": \"sound_active\", \"active\": true}" : "{\"call\": \"sound_active\", \"active\": false}", NULL, 0);
 }
 
+static int choosing = 0;
+
 static char *stage(const char *type, const char *message) {
     static char out[20000];
     char key[64] = "", state[32] = "", title[256] = "";
@@ -249,6 +251,12 @@ static char *stage(const char *type, const char *message) {
             snprintf(out, sizeof out, "{\"call\": \"play_song\", \"path\": \"%s\", \"position\": 5}", on_stage);
             ask(out, NULL, 0);
         }
+        choosing = strcmp(key, "other") == 0;
+        if (strcmp(key, "song") == 0) {
+            path_of(message, on_stage, sizeof on_stage);
+            snprintf(out, sizeof out, "{\"call\": \"play_song\", \"path\": \"%s\"}", on_stage);
+            ask(out, NULL, 0);
+        }
         return strcmp(key, "leave") == 0 ? copy_text("{\"stage\": false}") : NULL;
     }
     if (strcmp(type, "stage") != 0) return NULL;
@@ -258,6 +266,8 @@ static char *stage(const char *type, const char *message) {
     text_after(message, "state", state, sizeof state);
     text_after(message, "title", title, sizeof title);
     path_of(message, on_stage, sizeof on_stage);
+    if (choosing || !on_stage[0])
+        return copy_text("{\"stage\": {\"songs\": {\"key\": \"song\", \"title\": \"Pick one\"}}}");
     snprintf(out, sizeof out,
              "{\"stage\": {\"hold\": true, \"background\": {\"dim\": 0.3}, \"shapes\": ["
              "{\"kind\": \"rect\", \"x\": 20, \"y\": 20, \"w\": 300, \"h\": 60, \"round\": 8, \"fill\": \"#10203080\"},"
@@ -271,7 +281,7 @@ static char *stage(const char *type, const char *message) {
              "\"controls\": [{\"kind\": \"choice\", \"key\": \"mic\", \"label\": \"Mic\", \"value\": \"%s\", \"choices\": [\"Left\", \"Right\"]},"
              "{\"kind\": \"file\", \"key\": \"back\", \"label\": \"Back\", \"value\": \"\", \"choose\": \"Find\", \"none\": \"The cover\", \"types\": [\"png\"]},"
              "{\"kind\": \"number\", \"key\": \"level\", \"label\": \"Level\", \"value\": %.2f, \"min\": 0, \"max\": 10, \"unit\": \"%%\"},"
-             "{\"kind\": \"buttons\", \"buttons\": [{\"key\": \"again\", \"title\": \"Again\"}, {\"key\": \"leave\", \"title\": \"Leave\"}]}]}}",
+             "{\"kind\": \"buttons\", \"buttons\": [{\"key\": \"again\", \"title\": \"Again\"}, {\"key\": \"other\", \"title\": \"Another\"}, {\"key\": \"leave\", \"title\": \"Leave\"}]}]}}",
              title, state, happened, mic, strstr(message, "\"ended\":true") ? ", over" : "", mic, stage_level);
     return copy_text(out);
 }

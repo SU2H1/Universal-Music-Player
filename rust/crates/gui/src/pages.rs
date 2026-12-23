@@ -601,6 +601,7 @@ impl Player {
                 self.album_cards_page(ui, pal, tr!("Albums"), "albums", &all);
             }
             Page::Album(key) => self.album_page(ui, pal, &key),
+            Page::Addon(_) => {} // (never a page: `go` opens the add-on's stage, `addonstage.rs`)
             Page::Artists => self.group_grid(ui, pal, "artists"),
             Page::AlbumArtists => self.group_grid(ui, pal, "album_artists"),
             Page::Genres => self.group_grid(ui, pal, "genres"),
