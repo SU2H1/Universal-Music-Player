@@ -322,7 +322,16 @@ pub struct PlayerState {
     /// (`Album::key`, which a renamed file keeps).  "hidden_albums" in player.json, written only
     /// when there is one, kept for the computer (every profile)
     pub hidden_albums: HiddenAlbums,
+    /// 2.48 (the user's asks of 2026-12-23, "options to display artists instead of rows of songs,
+    /// albums" and "add songs only no lrc"): what the page of a phone shows (one of
+    /// `PHONE_VIEWS`) and whether songs are copied without their lyrics files; "phone_view",
+    /// "phone_songs_only" in player.json, written only once changed
+    pub phone_view: String,
+    pub phone_songs_only: bool,
 }
+
+/// 2.48: the views of a phone's page; the first is the one before a choice.
+pub const PHONE_VIEWS: [&str; 4] = ["artists", "albums", "songs", "playlists"];
 
 /// 2.42: artist -> the keys of the albums hidden from its page (`PlayerState::hidden_albums`).
 pub type HiddenAlbums = std::collections::BTreeMap<String, Vec<String>>;
@@ -424,6 +433,8 @@ impl Default for PlayerState {
             video_urls: Default::default(),
             card_order: Default::default(),
             hidden_albums: Default::default(),
+            phone_view: PHONE_VIEWS[0].into(),
+            phone_songs_only: false,
         }
     }
 }
@@ -1363,6 +1374,9 @@ impl PlayerState {
                 let list = |v: &Vec<String>| Value::Array(v.iter().cloned().map(Value::Str).collect());
                 Value::Object(self.hidden_albums.iter().map(|(k, v)| (k.clone(), list(v))).collect())
             })
+            // 2.48: only once changed
+            .put_if("phone_view", self.phone_view != PHONE_VIEWS[0], || Value::Str(self.phone_view.clone()))
+            .put_if("phone_songs_only", self.phone_songs_only, || Value::Bool(true))
             .put("dsp", self.dsp.to_json())
             .put("layout", self.layout.cleaned().to_json())
             .put("last_page", crate::layout::clean_last(Some(&Value::Str(self.last_page.clone()))))
@@ -1657,6 +1671,10 @@ impl PlayerState {
                 }
             }
         }
+        if let Some(v) = data.get("phone_view").and_then(Value::as_str).filter(|v| PHONE_VIEWS.contains(v)) {
+            st.phone_view = v.into();
+        }
+        st.phone_songs_only = matches!(data.get("phone_songs_only"), Some(Value::Bool(true)));
         if let Some(t) = data.get("previous_theme").and_then(Value::as_str) {
             let t = crate::themes::clean_name(t);
             if !t.is_empty() {
@@ -2059,6 +2077,21 @@ mod tests {
         let st = PlayerState::from_json(&bad);
         assert_eq!(st.hidden_albums.len(), 1);
         assert_eq!(st.hidden_albums.get("mira").unwrap(), &["z".to_string()]);
+    }
+
+    /// 2.48: a phone's page keeps its view and "songs only"; nothing is written before a change,
+    /// and a view that is none is not taken.
+    #[test]
+    fn the_phone_page_248() {
+        let mut st = PlayerState::default();
+        assert_eq!((st.phone_view.as_str(), st.phone_songs_only), ("artists", false));
+        assert!(!st.to_json().as_object().unwrap().iter().any(|(k, _)| k.starts_with("phone_")));
+        (st.phone_view, st.phone_songs_only) = ("albums".into(), true);
+        let back = PlayerState::from_json(&st.to_json());
+        assert_eq!((back.phone_view.as_str(), back.phone_songs_only), ("albums", true));
+        let bad = crate::json::parse(r#"{"phone_view": "genres", "phone_songs_only": 1}"#).unwrap();
+        let st = PlayerState::from_json(&bad);
+        assert_eq!((st.phone_view.as_str(), st.phone_songs_only), ("artists", false));
     }
 
     /// 2.35: the Albums and Artists pages' card orders are kept in player.json, only orders

@@ -3921,3 +3921,18 @@ The user: "Make karaoke UI so user can choose song not needing to play then open
   Music that plays goes on until a song is chosen.
 - **While singing**, Choose a song pauses the song and shows the list; Back goes on where it was. The score has the button too.
 - A song's menu still starts karaoke with the songs chosen, one after the other.
+
+## 2.48: the page of a phone (built on 2026-12-23)
+
+The user, after copying to a real phone over USB: "it worked, could you improve on UI and options to display artists
+instead of rows of songs, albums etc" and "option to filter and also add songs only no lrc, filter all songs instead of non
+transfered songs etc".
+
+### Settled while building
+
+- **Four views**: Artists (first), Albums, Songs, Playlists. The view is remembered, the filter starts at what is not on the
+  phone each time the app starts.
+- **Artists are those of the Artists page**, so a song of two artists is under both and ticked in both at once.
+- **Songs on the phone show with "All songs" and "On the phone" but have no tick**: a song is still never copied twice.
+- **"Songs only"** is about the lyrics files (`.lrc`, `.txt`) beside the songs. Likes, dislikes and ticked playlists go along
+  as before, and lyrics inside a song's own file stay in it, because the file is copied as it is.

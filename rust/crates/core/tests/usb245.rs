@@ -132,6 +132,7 @@ fn songs_playlists_and_marks_go_over_the_cable() {
         liked: vec![one.path.clone(), two.path.clone()],
         disliked: vec![three.path.clone()],
         no_lyrics: inv.songs.iter().filter(|h| !h.lyrics).map(|h| h.code.clone()).collect::<HashSet<_>>(),
+        songs_only: false,
         there,
         folders: vec![pc.to_string_lossy().into_owned()],
     };
@@ -208,6 +209,13 @@ fn another_file_of_the_name_stays_and_a_stop_is_told() {
     assert_eq!((sum.songs, result), (2, Ok(())));
     assert!(!Path::new(&f.at("Music/A/1 (3).flac")).exists());
     assert_eq!(std::fs::metadata(f.at("Music/A/2.flac")).unwrap().len(), 3_000_000);
+    // 2.48: the songs only, without the lyrics file beside them
+    let third = f.on_pc("A/3.flac", "Third", b"third");
+    std::fs::write(pc.join("A/3.lrc"), "[00:01.00]three").unwrap();
+    let bare = Order { songs: vec![third], folders: order.folders.clone(), songs_only: true, ..Default::default() };
+    let (sum, result) = cable::send(&f.serial, "PC", &bare, &AtomicBool::new(false), &mut |_| {});
+    assert_eq!((sum.songs, sum.lyrics, result), (1, 0, Ok(())));
+    assert!(Path::new(&f.at("Music/A/3.flac")).exists() && !Path::new(&f.at("Music/A/3.lrc")).exists());
     // the app writes a new list: only that one is left
     f.list(&[], vec![], &[], &[]);
     f.list(std::slice::from_ref(&mine), vec![], &[], &[]);

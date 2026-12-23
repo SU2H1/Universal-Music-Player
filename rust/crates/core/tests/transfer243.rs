@@ -126,6 +126,7 @@ fn only_missing_songs_are_copied_with_playlists_lyrics_and_marks() {
         disliked: vec![three.path.clone()],
         there: known,
         no_lyrics: inv.songs.iter().filter(|h| !h.lyrics).map(|h| h.code.clone()).collect(),
+        songs_only: false,
         folders: vec![pc.to_string_lossy().into_owned()],
     };
     let mut steps = vec![];
@@ -171,6 +172,13 @@ fn only_missing_songs_are_copied_with_playlists_lyrics_and_marks() {
     assert_eq!(again(vec![one.clone()]).0.songs, 1);
     assert_eq!(std::fs::read(&one_there).unwrap().len(), 700_000);
     assert_eq!(std::fs::read(here(format!("{dir}/01 One (2).flac"))).unwrap(), b"another recording");
+    // 2.48: the songs only, without the lyrics files beside them, also of songs that were there
+    let bare = song(&pc, "04 Bare.flac", "Bare", 4, 5_000);
+    std::fs::write(pc.join("04 Bare.lrc"), "[00:01.00]bare").unwrap();
+    let order_bare = Order { songs: vec![bare], songs_only: true, ..order.clone() };
+    let (done, result) = transfer::send(&p.base, &p.token, &order_bare, &AtomicBool::new(false), &mut |_| {});
+    assert_eq!((done.songs, done.lyrics, result), (1, 0, Ok(())));
+    assert!(files(&p.music).iter().any(|f| f.ends_with("04 Bare.flac")) && !files(&p.music).iter().any(|f| f.ends_with("04 Bare.lrc")));
     // a song that is gone, and a kind of file the phone does not read, are left out
     let gone = Track { path: s(&pc.join("gone.flac")), ..one.clone() };
     let program = song(&pc, "x.exe", "X", 1, 10);

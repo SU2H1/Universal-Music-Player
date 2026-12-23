@@ -1,16 +1,17 @@
 **Desktop version.** This release is the desktop app for Windows, macOS and Linux. The Android app is separate and is not part of this release.
 
-## What's new in 2.46.0
+## What's new in 2.48.0
 
-### Open Karaoke and choose the song there
+### Choose what goes to your phone by artist, album, song or playlist
 
-You no longer need to play a song or open its menu before you sing. With the Karaoke add-on installed, click **Karaoke** in the sidebar or on the Library page and choose a song from the list, which has a search box. In the Skin Head look, Karaoke is in the **•••** menu at the top; in Mainstream, it is on the Library page.
+The page of your phone (sidebar row **Copy songs to** your phone, or **Network → Phones**) has a new look.
 
-This needs **Karaoke 1.1.0**, which comes out right after this version: open **Settings → Add-ons → Browse add-ons…** and click **Update** next to Karaoke.
+- **Artists**, **Albums**, **Songs** and **Playlists**: artists have their photo and albums their cover. Tick a whole artist or album on its card, or click the card to choose single songs. The app remembers the view you used last.
+- **Filter**: show what is **Not on the phone**, **All songs**, or what is **On the phone** already. The search box and **Select All** work with whatever is shown.
+- **Copy lyrics files too**: untick it to copy only the songs, without their `.lrc` and `.txt` files.
+- A bar shows how much of your library is on the phone, and the cover of the song being copied is shown while it runs.
 
-- **Choose a song** in the bar below brings the list back while you sing and from the score.
-- Music that is playing goes on until you have chosen a song.
-- **Add-ons ▸ Sing (karaoke)** in a song's menu still works, also for several songs in a row.
+Songs that are on the phone are still never copied twice, and nothing on the phone is deleted. The Android app needs no update for this; 1.7.0 or later works.
 
 ## Download
 

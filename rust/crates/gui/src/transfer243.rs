@@ -18,6 +18,7 @@ use std::path::Path;
 use std::process::Command;
 use std::time::{Duration, Instant};
 
+use crate::phonesend::View;
 use crate::player::{Page, Player};
 
 const DESKTOP: Vec2 = vec2(1024.0, 768.0);
@@ -109,6 +110,13 @@ impl Screen {
         self.run(p, vec![Event::PointerMoved(pos2(2.0, self.size.y - 2.0))]);
     }
 
+    /// `press()` of exactly this text (a hint may begin with it too).
+    fn press_exact(&self, p: &mut Player, text: &str) {
+        self.wait(p, text);
+        let r = self.run(p, vec![]).into_iter().find(|(t, r)| t == text && r.left() > 240.0).unwrap().1;
+        self.click(p, r.center());
+    }
+
     fn press(&self, p: &mut Player, text: &str) {
         let r = self.wait(p, text);
         self.click(p, r.center());
@@ -198,23 +206,88 @@ fn the_computer_copies_what_is_not_on_the_phone_243() {
     screen.wait(&mut p, "1 of your 3 songs are on the phone. 2 are not (");
     assert!(p.state.remote_links[0].phone);
     assert!(screen.shows(&mut p, "2 songs (") && screen.shows(&mut p, "1 playlist · 1 like · 1 dislike"), "everything is ticked: {:?}", p.phones.views[&location].picked);
-    // an album opens to its songs, and a song is ticked off and on again
-    screen.press(&mut p, "Desk Album");
-    let two_row = screen.wait(&mut p, "Two — Desk Band");
+    // 2.48: the artists come first; the tick on a card is about all of its missing songs
+    assert_eq!(p.phones.views[&location].view, View::Artists);
+    screen.wait(&mut p, "2 songs · ");
+    let ticked = |p: &Player| {
+        let mut v: Vec<&str> = p.phones.views[&location].picked.iter().map(|s| if *s == two { "Two" } else { "Three" }).collect();
+        v.sort_unstable();
+        v.join(" ")
+    };
+    let circle = |p: &mut Player, name: &str| {
+        screen.run(p, vec![]);
+        let at = p.phones.views[&location].ticks.iter().find(|(n, _)| n == name).unwrap_or_else(|| panic!("no tick on {name}")).1.center();
+        screen.click(p, at);
+    };
+    circle(&mut p, "Desk Band");
+    assert_eq!(ticked(&p), "");
+    circle(&mut p, "Desk Band");
+    assert_eq!(ticked(&p), "Three Two");
+    // the artist opens to the albums with their songs, and a song is ticked off and on again
+    screen.press(&mut p, "Desk Band");
+    screen.wait(&mut p, "1 of 3 songs on the phone");
+    assert!(screen.shows(&mut p, "Other") && screen.shows(&mut p, "Desk Album") && !screen.shows(&mut p, "One"));
     // (its playlist still brings it, so it goes all the same)
-    screen.click(&mut p, two_row.center());
-    assert!(!p.phones.views[&location].picked.contains(&two));
-    screen.click(&mut p, two_row.center());
-    assert!(p.phones.views[&location].picked.contains(&two));
+    screen.press(&mut p, "Two");
+    assert_eq!(ticked(&p), "Three");
+    screen.press(&mut p, "Two");
+    screen.press(&mut p, "Other"); // (an album's row is its tick box)
+    assert_eq!(ticked(&p), "Two");
+    // the search in it, and Select All of what shows
+    p.phones.views.get_mut(&location).unwrap().type_query("three");
+    screen.run(&mut p, vec![]);
+    assert!(!screen.shows(&mut p, "Two") && screen.shows(&mut p, "Three"));
+    screen.press(&mut p, "Select All");
+    assert_eq!(ticked(&p), "Three Two");
+    // all songs: those on the phone say so and have no tick; opening left the filter alone
+    p.phones.views.get_mut(&location).unwrap().type_query("");
+    screen.press(&mut p, "All songs (3)");
+    screen.press(&mut p, "One");
+    assert_eq!(ticked(&p), "Three Two");
+    screen.wait(&mut p, "On the phone");
+    // the albums; the view is remembered
+    screen.press_exact(&mut p, "Albums");
+    assert_eq!(p.state.phone_view, "albums");
+    assert!(p.phones.views[&location].open.is_none());
+    screen.wait(&mut p, "Desk Band · 1 of 2 songs on the phone");
+    screen.press(&mut p, "On the phone (1)");
+    assert!(!screen.shows(&mut p, "Other") && screen.shows(&mut p, "Desk Album"));
+    assert!({ screen.run(&mut p, vec![]); p.phones.views[&location].ticks.is_empty() }, "nothing to tick on what is there");
+    screen.press(&mut p, "Not on the phone (2)");
+    circle(&mut p, "Other");
+    assert_eq!(ticked(&p), "Two");
+    p.phones.views.get_mut(&location).unwrap().type_query("two"); // (a song's title finds its album)
+    screen.run(&mut p, vec![]);
+    assert!(!screen.shows(&mut p, "Other"));
+    screen.press(&mut p, "Desk Album");
+    assert!(p.phones.views[&location].query.is_empty());
+    screen.press(&mut p, "Two");
+    assert_eq!(ticked(&p), "");
+    p.phones.views.get_mut(&location).unwrap().close();
+    assert_eq!(p.phones.views[&location].query, "two", "the search is there again");
+    p.phones.views.get_mut(&location).unwrap().type_query("no such song");
+    screen.wait(&mut p, "Nothing matches the search.");
+    p.phones.views.get_mut(&location).unwrap().type_query("");
+    // the songs
+    screen.press_exact(&mut p, "Songs");
+    screen.wait(&mut p, "Desk Band · Desk Album");
+    screen.press(&mut p, "Three");
+    assert_eq!(ticked(&p), "Three");
     screen.press(&mut p, "Select None");
-    screen.press(&mut p, "Playlists (1)");
+    // the playlists
+    screen.press_exact(&mut p, "Playlists");
     screen.wait(&mut p, "On the phone, gains 1 song");
     screen.press(&mut p, "Select None");
     assert_eq!(p.phones.views.get_mut(&location).unwrap().totals().songs, 0);
     screen.press(&mut p, "evening");
     assert_eq!(p.phones.views.get_mut(&location).unwrap().totals().songs, 1, "a playlist brings its missing songs");
-    screen.press(&mut p, "Songs (2)");
+    screen.press_exact(&mut p, "Artists");
     screen.press(&mut p, "Select All");
+    // the songs without their lyrics files, and with them again
+    screen.press(&mut p, "Copy lyrics files too (.lrc, .txt)");
+    assert!(p.state.phone_songs_only && playerstate::load(None).phone_songs_only);
+    screen.press(&mut p, "Copy lyrics files too (.lrc, .txt)");
+    assert!(!p.state.phone_songs_only);
 
     // ---- copied
     screen.press(&mut p, "Copy to Phone");
@@ -239,13 +312,13 @@ fn the_computer_copies_what_is_not_on_the_phone_243() {
 
     // ---- a playlist made since is offered at once; the pairing removed there asks for a new one
     p.new_playlist("Morning", &[three.clone()]);
-    screen.press(&mut p, "Playlists (2)");
+    screen.press_exact(&mut p, "Playlists");
+    screen.wait(&mut p, "Not on the phone (1)");
     screen.wait(&mut p, "New on the phone, 1 song");
     // (a month's For You playlist is there to choose, but the phone's app makes its own)
     let t = |p: &mut Player| p.phones.views.get_mut(&location).unwrap().totals().lists;
     assert_eq!(t(&mut p), 1);
     p.new_playlist(&crate::foryou::monthly_name("2026-12"), &[three.clone()]);
-    screen.press(&mut p, "Playlists (3)");
     screen.wait(&mut p, "For You · December 2026");
     assert_eq!(t(&mut p), 1);
     screen.press(&mut p, "For You · December 2026");
