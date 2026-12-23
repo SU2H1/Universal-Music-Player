@@ -794,7 +794,12 @@ impl LyricsWindow {
                             let length = c.duration.map(|d| format!("{}:{:02}", (d.round() as i64) / 60, (d.round() as i64) % 60)).unwrap_or_default();
                             // 2.12: LRCLIB's answer for exactly these names and the song's length
                             let exact = if choosing && c.how == "exact" { tr!("Exact match").to_string() } else { String::new() };
-                            let parts: Vec<String> = [format!("{} — {}", c.title, c.artist), c.album.clone(), length, kind.to_string(), exact]
+                            // 2.49.1: a verse squeezed into a few seconds, so the current line would race
+                            // (said first, because a long row is cut at its end)
+                            let wrong = realhires::lyrics::squeezed_from(&c.synced)
+                                .map(|ms| tr!("Wrong times from {time} on", time = format!("{}:{:02}", ms / 60_000, ms / 1000 % 60)))
+                                .unwrap_or_default();
+                            let parts: Vec<String> = [wrong, format!("{} — {}", c.title, c.artist), c.album.clone(), length, kind.to_string(), exact]
                                 .into_iter()
                                 .filter(|p| !p.is_empty())
                                 .collect();
