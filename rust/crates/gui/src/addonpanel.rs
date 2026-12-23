@@ -29,7 +29,7 @@ const COVER: f32 = 48.0;
 #[derive(Default)]
 pub(crate) struct Picker {
     key: String,
-    query: String,
+    pub(crate) query: String,
     /// the songs shown, for the words and the library they were worked out for
     pub(crate) shown: Option<(Vec<String>, u64, Arc<Vec<String>>)>,
 }
@@ -101,8 +101,16 @@ impl Player {
         }
     }
 
+    /// The cover of a song of the library, once it is there.
+    pub(crate) fn song_cover(&mut self, path: &str) -> Option<egui::TextureHandle> {
+        let track = self.lib.track(path)?;
+        let key = track.song().album_key();
+        let paths = self.lib.album_of(path).map(|a| a.tracks.iter().map(|t| t.path.clone()).collect()).unwrap_or_else(|| vec![path.to_string()]);
+        self.covers.get(&key, &paths)
+    }
+
     /// The songs the picker shows for the words typed, sorted by title.
-    fn picker_songs(&self, picker: &mut Picker) -> Arc<Vec<String>> {
+    pub(crate) fn picker_songs(&self, picker: &mut Picker) -> Arc<Vec<String>> {
         let q = Query::new(&picker.query);
         if let Some((words, gen, songs)) = &picker.shown {
             if *gen == self.lib.gen && words.as_slice() == q.words() {
@@ -216,10 +224,7 @@ pub(crate) fn control_ui(p: &mut Player, ui: &mut Ui, pal: &Palette, c: &mut Con
             ui.horizontal(|ui| {
                 let (r, _) = ui.allocate_exact_size(vec2(COVER, COVER), Sense::hover());
                 let track = song.as_ref().and_then(|s| p.lib.track(s)).cloned();
-                let tex = track.as_ref().and_then(|t| {
-                    let paths = p.lib.album_of(&t.path).map(|a| a.tracks.iter().map(|t| t.path.clone()).collect()).unwrap_or_else(|| vec![t.path.clone()]);
-                    p.covers.get(&t.song().album_key(), &paths)
-                });
+                let tex = track.as_ref().and_then(|t| p.song_cover(&t.path));
                 cover(ui.painter(), r, tex.as_ref(), "", 6);
                 let button = if choose.is_empty() { 0.0 } else { 150.0 };
                 ui.allocate_ui_with_layout(vec2((ui.available_width() - button).max(80.0), COVER), egui::Layout::top_down(egui::Align::Min), |ui| {
@@ -424,8 +429,7 @@ pub(crate) fn picker_ui(p: &mut Player, ui: &mut Ui, pal: &Palette, picker: &mut
                 ui.painter().rect_filled(r, CornerRadius::same(6), pal.zebra);
             }
             let c = Rect::from_min_size(r.min + vec2(4.0, 4.0), vec2(ROW_H - 8.0, ROW_H - 8.0));
-            let paths = p.lib.album_of(&t.path).map(|a| a.tracks.iter().map(|t| t.path.clone()).collect()).unwrap_or_else(|| vec![t.path.clone()]);
-            let tex = p.covers.get(&t.song().album_key(), &paths);
+            let tex = p.song_cover(&t.path);
             cover(ui.painter(), c, tex.as_ref(), "", 4);
             let text = Rect::from_min_max(pos2(c.right() + 10.0, r.top() + 4.0), pos2(r.right() - 60.0, r.bottom() - 4.0));
             let mut inner = ui.new_child(egui::UiBuilder::new().max_rect(text).layout(egui::Layout::top_down(egui::Align::Min)));

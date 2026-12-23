@@ -4,6 +4,8 @@
 //! and the stage stays; the next song follows again once it is closed, by the add-on, with Esc or
 //! because the add-on was switched off; Settings → Add-ons opens it too. 2.46: the sidebar opens it
 //! without a song, and the song is chosen on the stage, from the player's list with its search box.
+//! 2.47: a stage that is the whole screen: no bar, the add-on's own search field, list that
+//! scrolls, slider and buttons.
 
 use egui::{pos2, Event, Key};
 use realhires::addons::{self as a, Status};
@@ -130,6 +132,49 @@ fn an_add_on_stage_covers_the_window_and_holds_the_music_244() {
     p.engine.seek(19.0);
     run_until(&ctx, &mut p, "Noon after it", |p| playing(p).as_ref() == Some(&noon));
     p.engine.pause();
+
+    // ---- 2.47: the stage is the whole screen, without a bar of the player's: words typed into
+    // its field bring the songs that match, the list scrolls, its button plays the song found
+    p.open_addon_stage("test.stage");
+    run_until(&ctx, &mut p, "the stage with its bar", |p| says(p, "Noon is paused"));
+    settle(&ctx, &mut p);
+    button(&ctx, &mut p, "Whole");
+    run_until(&ctx, &mut p, "the whole screen", |p| says(p, "2 found"));
+    let t = settle(&ctx, &mut p);
+    for text in ["Again", "Leave", "Level", "All Songs"] {
+        assert!(!has(&t, text), "{text:?} is gone: {:?}", t.iter().map(|x| &x.0).collect::<Vec<_>>());
+    }
+    assert!(has(&t, "Take Dawn"));
+    let placed = |p: &Player, key: &str| p.addons.stage.as_ref().unwrap().placed()[key];
+    run(&ctx, &mut p, vec![Event::Text("noo".into())]);
+    run_until(&ctx, &mut p, "Noon found", |p| says(p, "changed words") && says(p, "1 found"));
+    let t = settle(&ctx, &mut p);
+    assert!(has(&t, "Take Noon"));
+    let list = placed(&p, "found");
+    let before = placed(&p, "pick");
+    run(&ctx, &mut p, vec![Event::PointerMoved(list.center())]);
+    let wheel = egui::Event::MouseWheel { unit: egui::MouseWheelUnit::Point, delta: egui::vec2(0.0, -40.0), phase: egui::TouchPhase::Move, modifiers: Default::default(), source: egui::MouseWheelSource::Unknown };
+    run(&ctx, &mut p, vec![wheel]);
+    run_until(&ctx, &mut p, "the list moved", |p| says(p, "moved 40"));
+    settle(&ctx, &mut p);
+    let pick = placed(&p, "pick");
+    assert!((before.top() - pick.top() - 40.0).abs() < 1.0, "{before:?} {pick:?}");
+    click(&ctx, &mut p, pick.center());
+    run_until(&ctx, &mut p, "Noon from its beginning", |p| p.is_playing() && says(p, "changed pick"));
+    p.engine.pause();
+    settle(&ctx, &mut p);
+    let seek = placed(&p, "seek");
+    click(&ctx, &mut p, seek.center());
+    run_until(&ctx, &mut p, "the middle of the song", |p| p.engine.position().is_some_and(|s| (9.0..11.5).contains(&s)));
+    settle(&ctx, &mut p);
+    let full = placed(&p, "full");
+    click(&ctx, &mut p, full.center());
+    run_until(&ctx, &mut p, "full screen", |p| says(p, ", full"));
+    click(&ctx, &mut p, full.center());
+    run_until(&ctx, &mut p, "a window again", |p| says(p, "moved 40") && !says(p, ", full"));
+    let leave = placed(&p, "leave");
+    click(&ctx, &mut p, leave.center());
+    run_until(&ctx, &mut p, "the stage closed", |p| p.addons.stage.is_none());
 
     // ---- Settings → Add-ons; Esc; and an add-on switched off takes its stage with it
     add_ons_page(&ctx, &mut p);
