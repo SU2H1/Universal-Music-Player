@@ -3865,6 +3865,7 @@ impl Player {
         self.poll_instrumental(); // 2.6.1 (1bb)
         self.autolists_tick(); // 2.28: the songs marked instrumental
         self.poll_moods(); // 2.4
+        self.place_genres();
         self.poll_loudness(); // 2.5
         self.poll_engine();
         self.taskbar_tick(); // 2.5: the Windows taskbar's state and clicks

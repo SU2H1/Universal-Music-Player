@@ -1977,7 +1977,12 @@ impl Player {
             crate::icons::paint_warning(ui.painter(), c, 22.0, pal.bg);
             let hit = Rect::from_center_size(c, vec2(26.0, 26.0));
             let tip = ui.interact(hit, ui.id().with(("genre-off-map", &name)), Sense::hover());
-            tip.on_hover_text(tr!("No exact match on the genre map. Rename this genre to a name the map has, or on the Song Map page count it as a genre of the map (right-click that genre, then Properties) or add it to the map."));
+            let placed = realhires::genremap::map().find(&name).is_some_and(|g| g.auto);
+            tip.on_hover_text(if placed {
+                tr!("No exact match on the genre map, so the Song Map places this genre by how its songs sound. Rename it to a name the map has, or on the Song Map page count it as a genre of the map (right-click that genre, then Properties) or add it at another place.")
+            } else {
+                tr!("No exact match on the genre map. Rename this genre to a name the map has, or on the Song Map page count it as a genre of the map (right-click that genre, then Properties) or add it to the map.")
+            });
         }
         // "Unknown Year" and the like in the language in use; the folder "Songs without a
         // composer" (genre) with only its number of songs (2.6, 1t)
@@ -2088,7 +2093,7 @@ impl Player {
         // it counts as several)
         if kind == "genres" && !crate::player::is_folder_group(kind, name) {
             let map = realhires::genremap::map();
-            for i in map.positions_of(name) {
+            for i in map.positions_of(name).into_iter() {
                 let g = map.genres[i].name.clone();
                 if ui.button(tr!("Genre Map Properties of “{name}”…", name = g)).clicked() {
                     self.open_map_genre_properties(&g);

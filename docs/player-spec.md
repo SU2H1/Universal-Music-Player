@@ -3951,3 +3951,23 @@ transfered songs etc".
 - **Songs on the phone show with "All songs" and "On the phone" but have no tick**: a song is still never copied twice.
 - **"Songs only"** is about the lyrics files (`.lrc`, `.txt`) beside the songs. Likes, dislikes and ticked playlists go along
   as before, and lyrics inside a song's own file stay in it, because the file is copied as it is.
+
+## 2.49: genres the map does not have (built on 2026-12-23)
+
+The user: "auto place genre on map that doesn't exist based on analysis", "so genres that aren't recognized by app but
+labeled in library are placed automatically", "the non official ones still have ⚠ and add option to hide ⚠", "map should
+have option to only display default labelings too".
+
+### Settled while building
+
+- **By sound only.** The user's rule of 2.9 stays: a name is never matched. A genre is placed by the average sound of its
+  analysed songs against the library's genres on the map and 55 genres heard in the Free Music Archive.
+- **A rough place, only shown.** The figures are in `assets/genremap/README.md`: half of the test genres came within
+  about 2,100 pixels with 30 songs. Nearby genres are 500 pixels apart for the mixes and shuffle, so these go on as if the
+  genre were not on the map, and the sign ⚠ stays.
+- **The option to hide ⚠** existed (2.9.1, Settings → Library); the user had not found it, so the Song Map's ⋯ has it too.
+- **From one song on.** One song says little but more than nothing; the place improves as songs are analysed. While a
+  library is being analysed the places stay, so names do not jump about.
+- **The user's own place wins**: Add a Genre Here…, or counting the genre as one of the map. Both take the ⚠ away, as before.
+- **Only the map's own genres** (`song_map_original`, off by default) hides added and placed genres and shows the map's
+  names of renamed ones. The library's genres keep their colour. It is a view: nothing is changed.

@@ -1,17 +1,17 @@
 **Desktop version.** This release is the desktop app for Windows, macOS and Linux. The Android app is separate and is not part of this release.
 
-## What's new in 2.48.0
+## What's new in 2.49.0
 
-### Choose what goes to your phone by artist, album, song or playlist
+### Every genre of yours on the Song Map
 
-The page of your phone (sidebar row **Copy songs to** your phone, or **Network → Phones**) has a new look.
+Genres in your library that the genre map does not have are now placed on the **Song Map** automatically, by how their songs sound. The app compares their songs with those of genres whose place is known.
 
-- **Artists**, **Albums**, **Songs** and **Playlists**: artists have their photo and albums their cover. Tick a whole artist or album on its card, or click the card to choose single songs. The app remembers the view you used last.
-- **Filter**: show what is **Not on the phone**, **All songs**, or what is **On the phone** already. The search box and **Select All** work with whatever is shown.
-- **Copy lyrics files too**: untick it to copy only the songs, without their `.lrc` and `.txt` files.
-- A bar shows how much of your library is on the phone, and the cover of the song being copied is shown while it runs.
+- The place is an estimate: usually the right part of the map, not the exact spot, and better the more songs a genre has. So these genres keep their ⚠, also on the map, and your mixes and shuffle do not go by it.
+- To move one, right-click an empty place and choose **Add a Genre Here…**. Your own places always win.
+- To hide every ⚠, turn off **Mark Genres Not on the Map** in the Song Map's **⋯** menu (or in **Settings → Library**).
+- **Only the map's own genres**, above the map, shows the map as it came: without added and automatically placed genres, and with its original names. Nothing of yours is lost.
 
-Songs that are on the phone are still never copied twice, and nothing on the phone is deleted. The Android app needs no update for this; 1.7.0 or later works.
+A genre appears once the app has analysed one of its songs for moods and tempo, which it does in the background.
 
 ## Download
 
