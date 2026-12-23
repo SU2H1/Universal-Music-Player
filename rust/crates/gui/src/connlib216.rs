@@ -220,7 +220,7 @@ fn another_computers_library_is_used_here_and_changed_there_216() {
     // ---- paired (as the Network page pairs): its page has Use This Library
     let code = hub.new_code();
     let (token, name, udn) = remote::pair(&base, &code, "Studio Mac", "uuid:studio-mac").unwrap();
-    p.state.remote_links.push(Link { name, location: location.clone(), udn, token });
+    p.state.remote_links.push(Link { name, location: location.clone(), udn, token, phone: false });
     p.go(Page::Network(crate::remotectl::remote_key(&location)));
     wait_text(&ctx, &mut p, "Its library");
     wait_text(&ctx, &mut p, "Shows its songs, playlists and likes on every page here");

@@ -401,7 +401,7 @@ struct Listening {
     announced: bool,
 }
 
-fn wall_clock() -> f64 {
+pub(crate) fn wall_clock() -> f64 {
     std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs_f64()).unwrap_or(0.0)
 }
 
@@ -1176,6 +1176,10 @@ pub struct Player {
     pub play_on: crate::playon::PlayOn,
     /// 2.13 (item 10, batch 3): the paired remote, controlled and controlling
     pub remote: crate::remotectl::RemoteCtl,
+    /// 2.43: a phone's receiving of songs from a computer (`phonereceive.rs`), and the computer's
+    /// pages of the phones it copies songs to (`phonesend.rs`)
+    pub receiving: crate::phonereceive::Receiving,
+    pub phones: crate::phonesend::Phones,
     /// 2.14 (item 7): the equalizer chosen by the output device (`deviceeq.rs`)
     pub device_eq: crate::deviceeq::DeviceEq,
     /// 2.15 (item 14): the DSP score's measurement (`scores.rs`)
@@ -1210,6 +1214,8 @@ pub struct Player {
     pub layout_ui: crate::layoutwin::LayoutUi,
     /// 2.6 (12): the Show Log window (`logwin.rs`), and when Copy Diagnostic Information was clicked
     pub log_win: Option<crate::logwin::LogWindow>,
+    /// issue #13 item 31: the Music Video window (Windows and macOS)
+    pub video_win: Option<crate::videowin::VideoWindow>,
     pub diag_copied: Option<Instant>,
     /// where Settings' About, Show Log… and Copy Diagnostic Information were drawn (tests)
     pub about_buttons: Vec<(&'static str, egui::Rect)>,
@@ -1514,6 +1520,8 @@ impl Player {
             net: Default::default(),
             play_on: Default::default(),
             remote: Default::default(),
+            receiving: Default::default(),
+            phones: Default::default(),
             connlib: Default::default(),
             media: Default::default(),
             auto: Default::default(),
@@ -1531,6 +1539,7 @@ impl Player {
             eq_button: None,
             layout_ui: Default::default(),
             log_win: None,
+            video_win: None,
             diag_copied: None,
             about_buttons: Vec::new(),
             delete_job: None,
@@ -1925,6 +1934,7 @@ impl Player {
             None => self.recent_from_history(), // 2.39: what was played before the app started
         };
         q.known_genres = Some(self.lib.known_genres.clone());
+        q.set_left_out(self.songs_left_out()); // issue #13 item 35
         if self.state.shuffle != "off" {
             q.taste = Some(self.weigher(start.map(|p| (p, realhires::taste::CHOSEN)))); // 2.39
         }
@@ -4632,6 +4642,9 @@ impl Player {
                 if let Some(location) = crate::remotectl::is_remote_key(key) {
                     return self.remote_name(location); // 2.13 (batch 3): a player to control
                 }
+                if let Some(location) = crate::phonesend::is_phone_key(key) {
+                    return self.remote_name(location); // 2.43
+                }
                 if let Some((_, _, title)) = crate::netpage::parse_key(key) {
                     if !title.is_empty() {
                         return title.to_string();
@@ -4949,6 +4962,7 @@ impl Player {
             self.dialogs(ctx, pal);
             return;
         }
+        self.video_window(ctx, pal); // issue #13 item 31: the page plays on under every other window
         // issue #13 item 9: what a file dialog that Android lacks did instead
         if let Some(n) = crate::filepick::take_notice() {
             self.scanner.info = Some(n);
@@ -5119,6 +5133,8 @@ impl Player {
         if ctx.input(|i| i.key_pressed(egui::Key::Escape)) && !ctx.egui_wants_keyboard_input() && !cover_open && !tools_open && !dsp_open {
             if self.log_win.is_some() {
                 self.log_win = None; // 2.6 (12): the log window is the newest of them
+            } else if self.video_win.is_some() {
+                self.close_video(); // issue #13 item 31
             } else if self.eq_open {
                 self.eq_open = false;
                 self.save_state();

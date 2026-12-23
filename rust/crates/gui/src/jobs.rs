@@ -38,6 +38,8 @@ pub enum JobKind {
     Scrobbling,
     /// 2.30 (issue #13 1bk): the Rip Audio CD window, minimized (a click opens it again)
     Rip,
+    /// 2.43: songs being copied to a phone (`phonesend.rs`)
+    Transfer,
 }
 
 /// One row of the area.
@@ -79,6 +81,8 @@ impl Job {
             JobKind::LibraryData => tr!("Hide this (Settings → Library shows the data from another computer again)").into(),
             JobKind::Scrobbling => tr!("Hide this (Settings → Scrobbling shows your services)").into(),
             JobKind::Rip => tr!("Close the Rip Audio CD window").into(),
+            JobKind::Transfer if self.fraction.is_none() => tr!("Hide this").into(),
+            JobKind::Transfer => tr!("Stop copying (the songs copied so far stay on the phone)").into(),
         }
     }
 }
@@ -169,6 +173,7 @@ impl Player {
             // while it rips: its bar, and no × (Stop is in the window); after: × closes it
             jobs.push(Job { kind: JobKind::Rip, text, fraction, stop: fraction.is_none() });
         }
+        jobs.extend(self.phone_job()); // 2.43
         // the jobs that run before the notes, each group in the order above
         jobs.sort_by_key(|j| j.is_note());
         jobs
@@ -212,6 +217,7 @@ impl Player {
                     self.rip_win = None;
                 }
             }
+            JobKind::Transfer => self.phone_job_stop(),
         }
     }
 
@@ -242,6 +248,12 @@ impl Player {
             JobKind::Rip => {
                 if let Some(w) = self.rip_win.as_mut() {
                     w.minimized = false;
+                }
+            }
+            JobKind::Transfer => {
+                if let Some(s) = &self.phones.sending {
+                    let key = crate::phonesend::phone_key(&s.location);
+                    self.go(Page::Network(key));
                 }
             }
             JobKind::Library | JobKind::MusicBrainz | JobKind::Loudness | JobKind::WebInfo => {}

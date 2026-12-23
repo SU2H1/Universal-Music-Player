@@ -77,6 +77,8 @@ pub enum Icon {
     Microphone,
     /// 2.13 (item 10): the Network page
     Network,
+    /// 2.43: a phone (the Network page's Phones)
+    Phone,
     /// 2.13 (item 10, batch 2): a speaker with waves going out (Play On a network player)
     PlayOn,
     /// 2.11: an "i" in a ring (Playback info)
@@ -752,6 +754,12 @@ pub fn paint(p: &Painter, rect: Rect, icon: Icon, color: Color32) {
             for q in [top, left, right] {
                 p.circle_filled(q, s * 0.11, color);
             }
+        }
+        Icon::Phone => {
+            // a phone standing up, with a line for its home bar
+            let body = Rect::from_center_size(c, vec2(s * 0.46, s * 0.78));
+            p.rect_stroke(body, s * 0.09, stroke, egui::StrokeKind::Middle);
+            p.line_segment([pos2(c.x - s * 0.08, body.bottom() - s * 0.11), pos2(c.x + s * 0.08, body.bottom() - s * 0.11)], stroke);
         }
         Icon::PlayOn => {
             // a speaker cabinet with its cone, and two waves going out to its right

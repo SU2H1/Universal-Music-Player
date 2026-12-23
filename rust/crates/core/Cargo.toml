@@ -13,6 +13,8 @@ path = "src/lib.rs"
 
 [dependencies]
 realfft = "3"
+# the mood analysis's network (moodnet.rs): matrix products (MIT/Apache, no dependencies outside Rust)
+matrixmultiply = "0.3"
 rusqlite = { version = "0.32", features = ["bundled"] }
 sha1 = "0.10"
 flate2 = "1"
@@ -34,6 +36,10 @@ ring = { version = "0.17.14", default-features = false }
 # the lock file through fontique); socket2 opens the SSDP port shared with other programs (SO_REUSEADDR)
 roxmltree = "0.21"
 socket2 = { version = "0.6", features = ["all"] }
+
+# 2.43: the free space of the folder received songs go to and the device's own addresses
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
 
 # 2.27 (item 3b): writing audio CDs on Windows through IMAPI2, with the windows crate the app already uses
 [target.'cfg(windows)'.dependencies]

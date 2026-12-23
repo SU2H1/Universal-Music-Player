@@ -198,6 +198,26 @@ pub fn tilt_now() -> Option<egui::Vec2> {
     (x.is_finite() && y.is_finite()).then(|| egui::vec2(x, y))
 }
 
+/// 2.43, receiving songs from a computer (`UmpActivity.receiving()`, `Receiving.java`): `on` while
+/// the phone receives (it then answers a computer's search on Wi-Fi), and `title` and `text` of
+/// the notification that keeps the app running while a computer is connected (both empty: none).
+pub fn receiving(on: bool, title: &str, text: &str) {
+    let told = with_activity(|env, activity| {
+        let title = jni::objects::JString::new(env, title)?;
+        let text = jni::objects::JString::new(env, text)?;
+        env.call_method(
+            activity,
+            jni::jni_str!("receiving"),
+            jni::jni_sig!("(ZLjava/lang/String;Ljava/lang/String;)V"),
+            &[jni::objects::JValue::Bool(on), jni::objects::JValue::Object(&title), jni::objects::JValue::Object(&text)],
+        )?;
+        Ok(())
+    });
+    if let Err(e) = told {
+        let _ = realhires::applog::warning("android", &format!("Receiving songs could not be kept running in the background: {e}"));
+    }
+}
+
 /// Android 1.3.0: the phone's own volume panel (`UmpActivity.showVolumePanel()`), for a tap on
 /// Playback info's Volume (the app has no volume slider on a phone).
 pub fn show_volume_panel() {

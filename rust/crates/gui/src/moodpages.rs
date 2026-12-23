@@ -234,7 +234,17 @@ impl Player {
             self.moods.analysed = Arc::new(store.all());
         }
         self.moods.map = self.shown_moods();
+        self.keep_edited_moods();
         publish(self.moods.map.clone());
+    }
+
+    /// 2.43: a song edited before (or on another computer) whose choices do not name every
+    /// mood keeps the others as they are shown now, as `set_song_mood()` does.
+    fn keep_edited_moods(&mut self) {
+        let edited: Vec<String> = self.state.song_moods.keys().filter(|p| self.moods.analysed.contains_key(*p)).cloned().collect();
+        if self.state.keep_song_moods(&edited, &self.moods.map) {
+            self.save_state();
+        }
     }
 
     /// The moods as shown: the analysis with the user's choices (2.6, 1am).
@@ -249,9 +259,11 @@ impl Player {
     /// 2.6 (1am): put these songs into a mood ("Happy"; 2.6.1, 1bd: as well as the moods
     /// they are in), take them out of one ("not:Happy"), or leave them to the analysis again
     /// (""); every page and list follows at once, and the songs like them follow the choice
-    /// (`moods::with_choices()`).
+    /// (`moods::with_choices()`).  2.43: the songs' other moods stay as they are shown now,
+    /// ticked or not, until they are left to the analysis again.
     pub fn set_song_mood(&mut self, paths: &[String], choice: &str) {
-        if self.state.set_song_mood(paths, choice) {
+        let kept = !choice.is_empty() && self.state.keep_song_moods(paths, &self.moods.map);
+        if self.state.set_song_mood(paths, choice) || kept {
             self.save_state();
             self.moods_changed();
         }
@@ -423,6 +435,7 @@ impl Player {
     /// New results: the pages, the song lists, the tabs and Details show them.
     pub(crate) fn moods_changed(&mut self) {
         self.moods.map = self.shown_moods();
+        self.keep_edited_moods();
         // (2.23, item 25: and while shuffle keeps to one mood picked in its menu)
         if self.queue.as_ref().is_some_and(|q| q.mood_only.is_some()) || self.queue.is_some() && self.state.shuffle_keep.iter().any(|k| k == "mood") {
             let moods = self.queue_moods(); // 2.6 (1ar): for the next order shuffle builds
@@ -674,7 +687,7 @@ impl Player {
     /// line saying the labels are estimates, and the songs.
     pub fn mood_page(&mut self, ui: &mut Ui, pal: &Palette, kind: &'static str, label: &str) {
         let how = (kind == "mood").then(|| {
-            tr!("Put a song into this mood with Add to Mood in its menu (a song can be in several moods), or take one out with Remove from this mood; songs that sound like the ones you choose follow your choices.")
+            tr!("Put a song into this mood with Add to Mood in its menu (a song can be in several moods), or take one out with Remove from this mood; songs that sound like the ones you choose follow your choices. A song you changed yourself keeps its moods until you choose Back to the Analysis.")
         });
         // 2.9 (item 11): another card's page starts with the genre map's order again
         let key = format!("{kind}:{label}");
@@ -922,9 +935,13 @@ mod tests {
         assert_eq!(p.status_line(), None, "cleared when the job ends");
         assert_eq!(p.moods.last, Some((4, 0)));
         for (path, mood, tempo) in [(&happy, "Happy", "Up-tempo"), (&sad, "Sad", "Slow"), (&intense, "Intense", "Up-tempo"), (&chill, "Chill", "Slow")] {
-            let m = &p.moods.map[path.as_str()];
-            assert_eq!((m.mood.as_str(), m.tempo.as_str()), (mood, tempo), "{path}: {m:?}");
+            let m = Arc::make_mut(&mut p.moods.analysed).get_mut(path.as_str()).unwrap();
+            assert_eq!((m.mood.as_str(), m.tempo.as_str()), (moods::mood_of_feeling(m.feeling.unwrap()), tempo), "{path}: {m:?}");
+            // (clicks over chords are no songs with a mood, so the pages get one song of each)
+            m.mood = mood.into();
+            m.energy_label = moods::ENERGIES[usize::from(mood == "Sad" || mood == "Chill")].into();
         }
+        p.moods_changed();
         let bpm = p.moods.map[happy.as_str()].bpm;
         assert!((bpm - 128).abs() <= 2);
 
@@ -939,7 +956,7 @@ mod tests {
         // ---- the Moods page: the cards, their counts, the note that they are estimates
         p.go(Page::Moods);
         let t = texts(&ctx, &mut p);
-        for s in ["Moods", "Tempo", "4 of 4 songs analysed", moods::ESTIMATE_NOTE, "Happy", "Sad", "Chill", "Intense", "Up-tempo", "Mid-tempo", "Slow", "Major key, lively", "Slower than 90 BPM"] {
+        for s in ["Moods", "Tempo", "4 of 4 songs analysed", moods::ESTIMATE_NOTE, "Happy", "Sad", "Chill", "Intense", "Up-tempo", "Mid-tempo", "Slow", "Cheerful and lively", "Slower than 90 BPM"] {
             assert!(has(&t, s), "{s}: {t:?}");
         }
         assert_eq!(t.iter().filter(|s| *s == "1 song").count(), 4, "{t:?}");
@@ -1005,6 +1022,8 @@ mod tests {
         p.update_library();
         run_until(&ctx, &mut p, "the changed song", |_| {}, |p| p.lib_progress.is_none() && !p.moods_busy() && p.moods.last.is_some());
         assert_eq!(p.moods.last, Some((1, 0)));
+        Arc::make_mut(&mut p.moods.analysed).get_mut(chill.as_str()).unwrap().mood = "Chill".into();
+        p.moods_changed();
 
         // ---- the setting off: nothing runs after an update; by hand it still can
         p.scanner.cfg.analyse_moods = false;
@@ -1019,7 +1038,7 @@ mod tests {
         // ---- Japanese
         i18n::set_thread_language("ja");
         let t = texts(&ctx, &mut p);
-        for s in ["ムード", "テンポ", "楽しい", "悲しい", "チル", "激しい", "アップテンポ", "ミドルテンポ", "スロー", "長調・にぎやか", "90 BPM未満"] {
+        for s in ["ムード", "テンポ", "楽しい", "悲しい", "チル", "激しい", "アップテンポ", "ミドルテンポ", "スロー", "明るくにぎやか", "90 BPM未満"] {
             assert!(has(&t, s), "{s}: {t:?}");
         }
         assert!(t.iter().any(|s| s.starts_with("4曲中4曲を解析済み")), "{t:?}");

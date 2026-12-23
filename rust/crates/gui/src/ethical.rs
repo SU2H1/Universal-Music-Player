@@ -163,7 +163,7 @@ impl Player {
 
     /// The albums of the songs played lately, the latest first (made once per change of the
     /// history or the library).
-    fn played_albums(&mut self) -> Vec<usize> {
+    pub(crate) fn played_albums(&mut self) -> Vec<usize> {
         if let Some((h, l, v)) = &self.ethical.played {
             if *h == self.history_gen && *l == self.lib.gen {
                 return v.clone();

@@ -126,6 +126,13 @@ impl Player {
     /// user's word of 2026-12-13: "No banner on top for your stats, scroll down for stats under
     /// the playlist").
     pub(crate) fn phone_home(&mut self, ui: &mut Ui, pal: &Palette) {
+        // Android 1.6.0: the Ethical and Skin Head layouts' own (`phonethemes.rs`)
+        if self.state.layout.ethical() {
+            return self.ethical_phone_home(ui, pal);
+        }
+        if self.state.layout.skinhead() {
+            return self.skinhead_phone_home(ui, pal);
+        }
         let year = self.year_stats();
         let played = self.home_grid();
         let mixes: Vec<_> = self.foryou_mixes().iter().filter(|m| !m.paths.is_empty()).cloned().collect();
@@ -194,7 +201,7 @@ impl Player {
 
     /// Home's Your Stats: the year's minutes, songs, artists and days with music as four tiles
     /// and its top artists; a tap opens Your Stats.
-    fn home_stats(&mut self, ui: &mut Ui, pal: &Palette, year: &realhires::stats::Stats) {
+    pub(crate) fn home_stats(&mut self, ui: &mut Ui, pal: &Palette, year: &realhires::stats::Stats) {
         use realhires::stats::thousands;
         ui.add_space(18.0);
         let (head, resp) = ui.allocate_exact_size(vec2(ui.available_width(), 28.0), Sense::click());
@@ -266,14 +273,25 @@ impl Player {
                 if shade.clicked() {
                     self.phone.drawer = false;
                 }
-                let panel = Rect::from_min_size(screen.min, vec2(width, screen.height()));
-                ui.painter().rect_filled(panel, CornerRadius { nw: 0, sw: 0, ne: 16, se: 16 }, pal.sidebar);
+                // (Android 1.6.0: from the right in the Skin Head layout, under its More)
+                let right = self.state.layout.skinhead();
+                let left = if right { screen.right() - width } else { screen.left() };
+                let panel = Rect::from_min_size(pos2(left, screen.top()), vec2(width, screen.height()));
+                let corners = if right { CornerRadius { nw: 16, sw: 16, ne: 0, se: 0 } } else { CornerRadius { nw: 0, sw: 0, ne: 16, se: 16 } };
+                ui.painter().rect_filled(panel, corners, pal.sidebar);
                 self.phone.hits.push(("drawer", panel));
                 let inner = panel.shrink2(vec2(14.0, 16.0));
                 ui.scope_builder(egui::UiBuilder::new().max_rect(inner), |ui| {
                     // (the panel takes the clicks that fall on it, not the shade under it)
                     ui.interact(panel, ui.id().with("panel"), Sense::click());
-                    ui.label(RichText::new(tr!("Library")).font(look::title(26.0)).color(pal.text));
+                    let title = if right {
+                        tr!("More")
+                    } else if self.state.layout.ethical() {
+                        tr!("Collection")
+                    } else {
+                        tr!("Library")
+                    };
+                    ui.label(RichText::new(title).font(look::title(26.0)).color(pal.text));
                     ui.add_space(8.0);
                     let entries = self.library_entries();
                     egui::ScrollArea::vertical().id_salt("phone-drawer-list").auto_shrink([false, false]).show(ui, |ui| {

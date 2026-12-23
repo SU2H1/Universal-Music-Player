@@ -198,6 +198,16 @@ pub const PHONE_TABS: [(&str, &str); 16] = [
 /// The phone's tabs unless the user chose others, left to right (the user's words: "Home …, song
 /// map, EQ, search").
 pub const PHONE_TABS_DEFAULT: [&str; 4] = ["home", "songmap", "eq", "search"];
+/// Android's Ethical layout (the user's ask of 2026-12-22, to finish the themes on the phone): its
+/// own tabs unless the user chose others there: Home, Explore (the Song Map), Collection (the
+/// Library page), EQ and Search.
+pub const PHONE_TABS_ETHICAL: [&str; 5] = ["home", "songmap", "library", "eq", "search"];
+/// The names of a phone's tabs that the Ethical layout calls its own way.
+pub const PHONE_NAMES_ETHICAL: [(&str, &str); 2] = [("songmap", "Explore"), ("library", "Collection")];
+/// Android's Skin Head layout has no tabs at the foot but a bar at the top; these are its pages
+/// in the order a sideways swipe goes through them: Home, Library's five (`SKINHEAD_TABS`), EQ
+/// and Search.
+pub const PHONE_PAGES_SKINHEAD: [&str; 8] = ["home", "played", "playlists", "artists", "albums", "songs", "eq", "search"];
 /// The most tabs a phone's foot has.
 pub const PHONE_TABS_MOST: usize = 5;
 /// APK 1.1: the tabs that lead to every page (Home's ☰, the Library page, More); one of them is
@@ -219,9 +229,14 @@ pub const PHONE_SEEK_LABELS: [(&str, &str); 2] = [("waveform", "Waveform"), ("ba
 /// The phone's tabs of `value`: known keys, each once, at most `PHONE_TABS_MOST`; none gives the
 /// default.  APK 1.1: without Home, Library or More (`PHONE_TABS_ROOT`) Home comes first.
 pub fn clean_phone_tabs(value: Option<&Value>) -> Vec<String> {
+    clean_tabs_or(value, &PHONE_TABS_DEFAULT)
+}
+
+/// `clean_phone_tabs()` with another default (the Ethical layout's).
+fn clean_tabs_or(value: Option<&Value>, default: &[&str]) -> Vec<String> {
     let mut out = keys_of(value, |k| PHONE_TABS.iter().any(|(x, _)| *x == k));
     if out.is_empty() {
-        return PHONE_TABS_DEFAULT.iter().map(|k| k.to_string()).collect();
+        return default.iter().map(|k| k.to_string()).collect();
     }
     if !out.iter().any(|k| PHONE_TABS_ROOT.contains(&k.as_str())) {
         out.insert(0, PHONE_TABS_ROOT[0].to_string());
@@ -230,12 +245,27 @@ pub fn clean_phone_tabs(value: Option<&Value>) -> Vec<String> {
     out
 }
 
+/// The tabs a phone's foot has in a style unless the user chose others.
+pub fn default_phone_tabs(style: &str) -> &'static [&'static str] {
+    if style == "ethical" {
+        &PHONE_TABS_ETHICAL
+    } else {
+        &PHONE_TABS_DEFAULT
+    }
+}
+
 /// APK 1.1 (the tab chooser): the layout with these tabs at a phone's foot, cleaned as
-/// `clean_phone_tabs()` cleans them.
+/// `clean_phone_tabs()` cleans them.  The Ethical layout keeps its own (`Layout::ethical_tabs`),
+/// so choosing a theme brings its tabs and going back brings back the ones chosen there.
 pub fn set_phone_tabs<A: AsRef<str>>(layout: &Layout, tabs: &[A]) -> Layout {
     let mut lay = layout.clone();
     let keys: Vec<String> = tabs.iter().map(|t| t.as_ref().to_string()).collect();
-    lay.phone_tabs = clean_phone_tabs(Some(&strings(&keys)));
+    let tabs = clean_phone_tabs(Some(&strings(&keys)));
+    if lay.ethical() {
+        lay.ethical_tabs = tabs;
+    } else {
+        lay.phone_tabs = tabs;
+    }
     lay.cleaned()
 }
 
@@ -339,6 +369,8 @@ pub struct Layout {
     pub style: String,
     /// issue #13 item 9: a phone's tabs at the foot, left to right (`PHONE_TABS`)
     pub phone_tabs: Vec<String>,
+    /// Android: the same in the Ethical layout (`PHONE_TABS_ETHICAL` unless chosen)
+    pub ethical_tabs: Vec<String>,
     /// issue #13 item 9: one of `PHONE_COVERS`
     pub phone_cover: String,
     /// Android 1.3.0: one of `PHONE_SEEKS`
@@ -360,6 +392,7 @@ impl Default for Layout {
             start: START_LIBRARY.into(),
             style: STYLES[0].into(),
             phone_tabs: PHONE_TABS_DEFAULT.iter().map(|k| k.to_string()).collect(),
+            ethical_tabs: PHONE_TABS_ETHICAL.iter().map(|k| k.to_string()).collect(),
             phone_cover: PHONE_COVERS[0].into(),
             phone_seek: PHONE_SEEKS[0].into(),
         }
@@ -495,6 +528,7 @@ impl Layout {
             start: clean_start(d("start")),
             style: choice(d("style"), &STYLES),
             phone_tabs: clean_phone_tabs(d("phone_tabs")),
+            ethical_tabs: clean_tabs_or(d("ethical_tabs"), &PHONE_TABS_ETHICAL),
             phone_cover: choice(d("phone_cover"), &PHONE_COVERS),
             phone_seek: choice(d("phone_seek"), &PHONE_SEEKS),
         }
@@ -514,6 +548,7 @@ impl Layout {
             .put("start", self.start.as_str())
             .put_if("style", self.style != STYLES[0], || Value::Str(self.style.clone()))
             .put_if("phone_tabs", self.phone_tabs.iter().map(String::as_str).ne(PHONE_TABS_DEFAULT), || strings(&self.phone_tabs))
+            .put_if("ethical_tabs", self.ethical_tabs.iter().map(String::as_str).ne(PHONE_TABS_ETHICAL), || strings(&self.ethical_tabs))
             .put_if("phone_cover", self.phone_cover != PHONE_COVERS[0], || Value::Str(self.phone_cover.clone()))
             .put_if("phone_seek", self.phone_seek != PHONE_SEEKS[0], || Value::Str(self.phone_seek.clone()))
             .build()
@@ -526,6 +561,15 @@ impl Layout {
 
     pub fn is_default(&self) -> bool {
         self.cleaned() == Layout::default()
+    }
+
+    /// The tabs chosen for a phone's foot in this layout's style.
+    pub fn chosen_phone_tabs(&self) -> &Vec<String> {
+        if self.ethical() {
+            &self.ethical_tabs
+        } else {
+            &self.phone_tabs
+        }
     }
 
     /// A phone's full-screen player shows the square jacket instead of the cover across the screen.
@@ -838,6 +882,18 @@ mod tests {
         assert_eq!(Layout::from_json(&chosen.to_json()).phone_tabs, chosen.phone_tabs, "kept in the layout file");
         assert_eq!(set_phone_tabs(&chosen, &["eq"]).phone_tabs, ["home", "eq"]);
         assert!(set_phone_tabs(&chosen, &PHONE_TABS_DEFAULT).to_json().get("phone_tabs").is_none(), "the default is not written");
+        // the Ethical layout's tabs are its own: its default, a choice there, and the standard
+        // layout's choice left as it was
+        let ethical = with_style(&chosen, "ethical");
+        assert_eq!(*ethical.chosen_phone_tabs(), PHONE_TABS_ETHICAL);
+        assert!(ethical.to_json().get("ethical_tabs").is_none(), "the default is not written");
+        let four = set_phone_tabs(&ethical, &["home", "songmap", "eq", "search"]);
+        assert_eq!(*Layout::from_json(&four.to_json()).chosen_phone_tabs(), ["home", "songmap", "eq", "search"], "Collection taken off stays off");
+        assert_eq!(*with_style(&four, "standard").chosen_phone_tabs(), chosen.phone_tabs);
+        assert_eq!(default_phone_tabs("ethical"), PHONE_TABS_ETHICAL);
+        assert_eq!(default_phone_tabs("skinhead"), PHONE_TABS_DEFAULT);
+        assert!(PHONE_PAGES_SKINHEAD.iter().all(|k| PHONE_TABS.iter().any(|(x, _)| x == k)));
+        assert!(SKINHEAD_TABS.iter().all(|(k, _)| PHONE_PAGES_SKINHEAD.contains(k)));
     }
 
     /// 2.11 (issue #13 item 16: "provide it to github"): `docs/layouts/mainstream.json` is the

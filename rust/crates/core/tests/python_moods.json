@@ -4,7 +4,7 @@
 "lag_max": 103,
 "trend_frames": 43,
 "fps": 86.1328125,
-"analyser_version": 1
+"analyser_version": 2
 },
 "chroma_bins": [
 -1,
@@ -7422,10 +7422,10 @@
 ]
 ],
 "notes": {
-"Happy": "Major key, lively",
-"Sad": "Minor key, calm",
-"Chill": "Major key, calm",
-"Intense": "Minor key, lively",
+"Happy": "Cheerful and lively",
+"Sad": "Sad or gloomy, calm",
+"Chill": "Pleasant and calm",
+"Intense": "Dark or tense, lively",
 "Up-tempo": "120 BPM and faster",
 "Mid-tempo": "90 to 119 BPM",
 "Slow": "Slower than 90 BPM"

@@ -371,6 +371,20 @@ public class UmpActivity extends NativeActivity {
         return Tilt.now();
     }
 
+    /**
+     * Called by the app from its own thread when it changed (Android 1.6, songs copied from a
+     * computer): whether the phone receives songs, and the notification's title and text while a
+     * computer is connected (empty: none is) ({@link Receiving}).
+     */
+    public void receiving(final boolean on, final String title, final String text) {
+        runOnUiThread(new Runnable() {
+            @Override
+            public void run() {
+                Receiving.show(UmpActivity.this, on, title, text);
+            }
+        });
+    }
+
     @Override
     protected void onPause() {
         Tilt.pause(); // (no motion sensor while the app is in the background)

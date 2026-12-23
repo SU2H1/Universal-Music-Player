@@ -159,7 +159,10 @@ impl RecapWin {
                     self.card = Some(rect);
                     ui.add_space(16.0);
                     ui.vertical(|ui| {
-                        ui.set_width(230.0);
+                        // (Android 1.6.0: no wider than a phone has room for; the note under the
+                        // sections ran past its edge)
+                        let room = if crate::phone::is_phone(ctx) { screen.right() - 12.0 - ui.cursor().left() } else { 230.0 };
+                        ui.set_width(room.min(230.0));
                         if years.len() > 1 {
                             egui::ComboBox::from_id_salt("recap-year").selected_text(self.year.to_string()).show_ui(ui, |ui| {
                                 for y in &years {

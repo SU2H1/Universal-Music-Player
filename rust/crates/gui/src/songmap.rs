@@ -375,7 +375,13 @@ impl Player {
         let total = self.lib.genres.iter().filter(|g| !crate::player::is_folder_group("genres", &g.name)).count();
         // a phone (issue #13 item 9): the note goes into ⋯, the controls wrap under the box
         let phone = crate::phone::is_phone(ui.ctx());
-        ui.label(RichText::new(tr!("Song Map")).font(look::title(28.0)).color(pal.text));
+        if phone {
+            // (Explore in the Ethical layout, with the profile picture before it)
+            let title = if self.state.layout.ethical() { tr!("Explore") } else { tr!("Song Map") };
+            self.phone_title(ui, pal, title);
+        } else {
+            ui.label(RichText::new(tr!("Song Map")).font(look::title(28.0)).color(pal.text));
+        }
         ui.add_space(4.0);
         if !phone {
             ui.label(RichText::new(i18n::tr(NOTE)).color(pal.secondary));

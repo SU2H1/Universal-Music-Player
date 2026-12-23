@@ -201,6 +201,8 @@ fn core_texts() -> Vec<String> {
     out.extend(realhires::rail::CHIPS.iter().map(|(_, s)| s.to_string()));
     // 2.14: the kinds of output device the equalizer is paired with
     out.extend(realhires::deviceeq::KINDS.iter().map(|s| s.to_string()));
+    // 2.43: the sentences of copying songs to a phone
+    out.extend(realhires::transfer::SENTENCES.iter().map(|s| s.to_string()));
     // 2.16: the connected library's sentences
     out.extend(realhires::connlib::SENTENCES.iter().map(|s| s.to_string()));
     // 2.18: the ReplayGain scanner's sentences

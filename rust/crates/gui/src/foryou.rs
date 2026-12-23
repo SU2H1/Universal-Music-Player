@@ -74,6 +74,12 @@ pub fn monthly_name(month: &str) -> String {
     tr!("For You · {month} {year}", month = i18n::tr(realhires::stats::FULL_MONTHS[m - 1]), year = year)
 }
 
+/// Whether a playlist's name is that of some month's For You playlist (`monthly_name()`).
+pub fn is_monthly_name(name: &str) -> bool {
+    let year: String = name.chars().filter(char::is_ascii_digit).take(4).collect();
+    year.len() == 4 && (1..=12).any(|m| monthly_name(&format!("{year}-{m:02}")) == name)
+}
+
 impl Player {
     /// The mixes now (`recommend::mixes()`), made again only after the library, the play
     /// history, a like or a dislike changed, or on another day.
@@ -89,7 +95,7 @@ impl Player {
         }
         let plays = self.history.as_ref().map(|h| h.plays(0.0, None)).unwrap_or_default();
         let (strengths, ignored) = self.learned_for_mixes(now);
-        let music = self.music_tracks();
+        let music = self.mix_tracks();
         let tracks = music.as_deref().map(Vec::as_slice).unwrap_or(&self.lib.tracks);
         let known = Known {
             tracks,
@@ -129,14 +135,18 @@ impl Player {
         if self.state.monthly_mix == month {
             return;
         }
-        let key = (self.lib.gen, self.history_gen, self.likes_gen, month.clone());
+        // issue #13 item 35: not before the songs to leave out are known
+        if self.scanner.cfg.leave_out_instrumental && self.instrumental_reading() {
+            return;
+        }
+        let key = (self.lib.gen, self.history_gen, self.likes_gen.wrapping_add(self.autolists.gen << 32), month.clone());
         if self.foryou.monthly_tried.as_ref() == Some(&key) {
             return;
         }
         self.foryou.monthly_tried = Some(key);
         let plays = self.history.as_ref().map(|h| h.plays(0.0, None)).unwrap_or_default();
         let (strengths, ignored) = self.learned_for_mixes(now);
-        let music = self.music_tracks(); // 2.28: never an audiobook
+        let music = self.mix_tracks(); // 2.28: never an audiobook
         let tracks = music.as_deref().map(Vec::as_slice).unwrap_or(&self.lib.tracks);
         let known = Known {
             tracks,

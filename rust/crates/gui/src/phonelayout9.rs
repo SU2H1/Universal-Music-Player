@@ -1957,3 +1957,258 @@ fn the_cover_follows_the_tilt_13() {
     assert!(!p.phone.tilt.listening && p.phone.tilt.shown == egui::Vec2::ZERO, "the sensor off");
     let _ = std::fs::remove_dir_all(&tmp);
 }
+
+/// A library of 14 songs (four albums by three artists) with likes, two playlists and plays, in
+/// the layout `style`, on its Home (Android 1.6.0).
+fn themed(tmp: &std::path::Path, style: &str) -> (egui::Context, Player, Vec<String>) {
+    isolate(tmp);
+    let music = tmp.join("music");
+    let mut songs = vec![];
+    for (d, artist, n) in [("a", "Ada", 4), ("b", "Ada", 4), ("c", "Ben", 3), ("d", "Cy", 3)] {
+        for i in 0..n {
+            let (artist, album) = (format!("artist={artist}"), format!("album=Album {d}"));
+            songs.push(song_tagged(&music.join(d), i, &format!("Song {d}{i}"), &[&artist, &album]));
+        }
+    }
+    let mut cfg = Settings::default();
+    cfg.library_folders = vec![music.to_string_lossy().into_owned()];
+    cfg.analyse_moods = false;
+    cfg.monthly_mix = false;
+    realhires::settings::save(&cfg, None).unwrap();
+    let ctx = egui::Context::default();
+    let mut p = Player::new(&ctx, cfg, vec![]);
+    let n = songs.len();
+    run_until(&ctx, &mut p, "the library index", |p| p.lib.tracks.len() == n && !p.library_updating());
+    p.state.layout.style = style.into();
+    for s in &songs[..3] {
+        p.state.set_liked(s, true);
+    }
+    p.new_playlist("Road Trip", &songs[2..6]);
+    p.new_playlist("Quiet", &songs[..2]);
+    let clock = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_secs_f64();
+    p.flush_listening();
+    p.history.as_ref().unwrap().clear_history();
+    for (i, path) in songs.iter().take(12).enumerate() {
+        let track = p.lib.track(path).unwrap().clone();
+        assert!(p.history.as_ref().unwrap().add_play(&track, clock - 5000.0 + i as f64 * 10.0, 30.0));
+    }
+    p.history_gen += 1;
+    p.phone.started = false; // (the first tab is opened again, by the layout's own tabs)
+    settle(&ctx, &mut p);
+    (ctx, p, songs)
+}
+
+/// Where Home, Collection or Recents drew `key`.
+fn home_at(p: &Player, key: &str) -> Rect {
+    p.phone.home.iter().find(|(k, _)| k == key).unwrap_or_else(|| panic!("{key} was not drawn: {:?}", p.phone.home)).1
+}
+
+/// The texts of the page that run past the phone's edges, cut as they are seen.
+fn past_the_edges(ctx: &egui::Context, p: &mut Player) -> Vec<String> {
+    let t = run_clipped(ctx, p, vec2(W, H));
+    too_wide(&t).into_iter().chain(too_left(&t)).collect()
+}
+
+/// Android 1.6.0, the Ethical layout on a phone (the user's ask of 2026-12-22): the tabs Home,
+/// Explore, Collection, EQ and Search with the profile picture at their top left; Home's
+/// shortcuts and rows with View all; Collection's cards and playlists, which with the tabs reach
+/// every page; and its own choice of tabs.
+#[test]
+fn the_ethical_layout_16() {
+    let _env = crate::TEST_ENV.lock().unwrap_or_else(|e| e.into_inner());
+    i18n::set_thread_language("English");
+    let tmp = std::env::temp_dir().join(format!("rhr-phone16-ethical-{}", std::process::id()));
+    let (ctx, mut p, songs) = themed(&tmp, "ethical");
+    let t = settle(&ctx, &mut p);
+    assert_eq!(p.page, Page::Home);
+    let xs: Vec<f32> = ["home", "songmap", "library", "eq", "search"].iter().map(|k| hit(&p, k).x).collect();
+    assert!(xs.windows(2).all(|w| w[0] < w[1]), "the tabs' order: {xs:?}");
+    for name in ["Home", "Explore", "Collection", "EQ", "Search", "Liked Songs", "Made for You", "Recently Played", "View all"] {
+        assert!(shows(&t, name), "{name}: {t:?}");
+    }
+    assert_eq!(past_the_edges(&ctx, &mut p), Vec::<String>::new());
+    assert!(p.phone.hit("menu").is_none(), "Collection leads to every page, so Home has no menu button");
+    // the shortcuts stand two across, Liked Songs first
+    let shorts: Vec<Rect> = p.phone.home.iter().filter(|(k, _)| k.starts_with("short/")).map(|(_, r)| *r).collect();
+    assert!(shorts.len() >= 4 && shorts.len() % 2 == 0, "{:?}", p.phone.home);
+    assert!(shorts[0] == home_at(&p, "short/liked") && shorts[1].left() > shorts[0].right() && shorts[1].top() == shorts[0].top());
+    // the profile picture at the top left of every tab
+    for (key, page) in [("songmap", Page::SongMap), ("library", Page::Library), ("eq", Page::Equalizer), ("search", Page::Search), ("home", Page::Home)] {
+        let at = hit(&p, key);
+        tap(&ctx, &mut p, at);
+        assert_eq!(p.page, page);
+        let av = hit(&p, "profile");
+        assert!(av.x < 60.0 && av.y < 80.0, "the profile picture on {page:?}: {av:?}");
+        assert_eq!(past_the_edges(&ctx, &mut p), Vec::<String>::new(), "{page:?}");
+    }
+    // a shortcut and a heading open their pages; a song of a row plays the row from it
+    let at = home_at(&p, "short/liked").center();
+    tap(&ctx, &mut p, at);
+    assert_eq!(p.page, Page::Liked);
+    let at = hit(&p, "home");
+    tap(&ctx, &mut p, at);
+    let at = home_at(&p, "more:mixes").center();
+    tap(&ctx, &mut p, at);
+    assert_eq!(p.page, Page::ForYou);
+    let at = hit(&p, "home");
+    tap(&ctx, &mut p, at);
+    let at = home_at(&p, &format!("played/song:{}", songs[11])).center();
+    tap(&ctx, &mut p, at);
+    assert_eq!(p.now.as_ref().map(|n| n.path.clone()), Some(songs[11].clone()));
+    assert_eq!(p.queue_name, "Recently Played");
+    if p.is_playing() {
+        p.toggle_play();
+    }
+    // Collection: a card opens its page, a playlist shows its count and opens
+    let at = hit(&p, "library");
+    tap(&ctx, &mut p, at);
+    let at = home_at(&p, "collection:albums").center();
+    tap(&ctx, &mut p, at);
+    assert_eq!(p.page, Page::Albums);
+    p.go(Page::Library);
+    // (a screen tall enough for all of it)
+    let tall = vec2(W, 2600.0);
+    let mut t = vec![];
+    for _ in 0..4 {
+        t = run_clipped(&ctx, &mut p, tall);
+    }
+    for name in ["Road Trip", "4 songs", "Quiet", "New Playlist…", "Quality Check", "Settings"] {
+        assert!(shows(&t, name), "{name}: {t:?}");
+    }
+    // every page of the sidebar and of the Library page is a tab or here
+    let drawn: Vec<String> = t.iter().map(|(s, _)| s.clone()).collect();
+    for e in p.library_entries() {
+        let name = if e.page == Page::SongMap { "Explore".to_string() } else { e.name };
+        let other = if name == "All Songs" { "Songs".to_string() } else { name.clone() };
+        assert!(drawn.contains(&name) || drawn.contains(&other), "{name} is out of reach: {drawn:?}");
+    }
+    for key in realhires::layout::shown_sidebar(&p.state.layout, &p.sidebar_available()) {
+        if realhires::layout::is_heading(&key) || matches!(key.as_str(), "library" | "new_playlist") || key.starts_with(realhires::layout::PLAYLIST_PREFIX) {
+            continue;
+        }
+        let tab = matches!(key.as_str(), "home" | "songmap" | "search");
+        assert!(tab || p.phone.home.iter().any(|(k, _)| *k == format!("collection:{key}")), "{key} is out of reach: {:?}", p.phone.home);
+    }
+    // the tabs are the layout's own: another layout keeps the user's
+    p.state.layout = realhires::layout::set_phone_tabs(&p.state.layout, &["home", "library", "albums"]);
+    settle(&ctx, &mut p);
+    assert!(p.phone.hit("albums").is_some() && p.phone.hit("eq").is_none());
+    p.state.layout.style = "standard".into();
+    settle(&ctx, &mut p);
+    assert!(p.phone.hit("eq").is_some() && p.phone.hit("albums").is_none(), "the standard layout's tabs changed: {:?}", p.phone.hits);
+    let _ = std::fs::remove_dir_all(&tmp);
+}
+
+/// Android 1.6.0, the Skin Head layout on a phone: the bar at the top (Home, Library, EQ, search,
+/// More, the profile picture) and no tabs at the foot; Home's rows of songs with See more;
+/// Library's tabs with Sort; Recents; and More, which reaches every page.
+#[test]
+fn the_skin_head_layout_16() {
+    let _env = crate::TEST_ENV.lock().unwrap_or_else(|e| e.into_inner());
+    i18n::set_thread_language("English");
+    let tmp = std::env::temp_dir().join(format!("rhr-phone16-skinhead-{}", std::process::id()));
+    let (ctx, mut p, songs) = themed(&tmp, "skinhead");
+    let t = settle(&ctx, &mut p);
+    assert_eq!(p.page, Page::Home);
+    let bar: Vec<Pos2> = ["home", "library", "eq", "search", "more", "profile"].iter().map(|k| hit(&p, k)).collect();
+    assert!(bar.windows(2).all(|w| w[0].x < w[1].x) && bar.iter().all(|b| b.y < 60.0), "the bar at the top: {bar:?}");
+    for name in ["Songs for You", "Recently Played", "See more"] {
+        assert!(shows(&t, name), "{name}: {t:?}");
+    }
+    assert_eq!(past_the_edges(&ctx, &mut p), Vec::<String>::new());
+    // songs stand three over each other, the next three beside them
+    let row: Vec<Rect> = p.phone.home.iter().filter(|(k, _)| k.starts_with("songs/")).map(|(_, r)| *r).collect();
+    assert!(row.len() > 3 && row[1].top() > row[0].top() && row[2].left() == row[0].left() && row[3].left() > row[0].right() - 1.0, "{row:?}");
+    let first = p.phone.home.iter().find_map(|(k, r)| k.strip_prefix("songs/song:").map(|s| (s.to_string(), r.center()))).unwrap();
+    tap(&ctx, &mut p, first.1);
+    assert_eq!(p.now.as_ref().map(|n| n.path.clone()), Some(first.0), "a tap plays the song");
+    if p.is_playing() {
+        p.toggle_play();
+    }
+    let at = home_at(&p, "more:songs").center();
+    tap(&ctx, &mut p, at);
+    assert_eq!(p.page, Page::Mix("daily".into()));
+    // a page opened from another has Back, Home and Library
+    let at = hit(&p, "back");
+    assert!(at.x < hit(&p, "home").x && p.phone.hit("eq").is_none());
+    tap(&ctx, &mut p, at);
+    assert_eq!(p.page, Page::Home);
+    // Library: its five tabs, Recents first
+    let at = hit(&p, "library");
+    tap(&ctx, &mut p, at);
+    let t = settle(&ctx, &mut p);
+    assert_eq!(p.page, Page::RecentlyPlayed);
+    for name in ["Recents", "Albums and Artists", "Song History", "Play", "Clear history…"] {
+        assert!(shows(&t, name), "{name}: {t:?}");
+    }
+    assert!(p.phone.home.iter().any(|(k, _)| k.starts_with("recents/album:")) && p.phone.home.iter().any(|(k, _)| k.starts_with("recents/artist:")), "{:?}", p.phone.home);
+    assert_eq!(p.phone.rows.first().map(|r| r.0.clone()), Some(songs[11].clone()), "the songs played last, newest first");
+    let at = p.phone.rows[1].1.center();
+    tap(&ctx, &mut p, at);
+    assert_eq!(p.now.as_ref().map(|n| n.path.clone()), Some(songs[10].clone()));
+    if p.is_playing() {
+        p.toggle_play();
+    }
+    let chip = |p: &Player, key: &str| p.skinhead.hits.iter().find(|(k, _)| k == key).unwrap_or_else(|| panic!("{key}: {:?}", p.skinhead.hits)).1;
+    for (key, page, sort) in [
+        ("playlists", Page::Playlists, false),
+        ("artists", Page::Artists, true),
+        ("albums", Page::Albums, true),
+        ("songs", Page::AllSongs, true),
+    ] {
+        let at = chip(&p, &format!("tab:{key}")).center();
+        tap(&ctx, &mut p, at);
+        assert_eq!(p.page, page);
+        let t = settle(&ctx, &mut p);
+        assert_eq!(t.iter().any(|(s, _)| s.starts_with("Sort:")), sort, "Sort on {page:?}: {t:?}");
+        assert_eq!(past_the_edges(&ctx, &mut p), Vec::<String>::new(), "{page:?}");
+    }
+    // Sort on Songs: by title, then the other way round
+    let at = chip(&p, "sort").center();
+    tap(&ctx, &mut p, at);
+    let t = settle(&ctx, &mut p);
+    let at = text_at(&t, "Title");
+    tap(&ctx, &mut p, at);
+    assert_eq!(p.phone.rows.first().map(|r| r.0.clone()), Some(songs[0].clone()));
+    let at = chip(&p, "sort").center();
+    tap(&ctx, &mut p, at);
+    let t = settle(&ctx, &mut p);
+    // (the whole menu shows: its last row was cut off, and a tap on it did nothing)
+    let last = run_clipped(&ctx, &mut p, vec2(W, H)).into_iter().find(|(s, _)| s == "Descending").expect("Descending").1;
+    assert!(last.height() > 8.0, "Descending is cut off: {last:?}");
+    let at = text_at(&t, "Descending");
+    tap(&ctx, &mut p, at);
+    assert_eq!(p.phone.rows.first().map(|r| r.0.clone()), Some(songs[13].clone()), "Descending");
+    // Library comes back to its tab shown last, from another page too
+    let at = hit(&p, "eq");
+    tap(&ctx, &mut p, at);
+    assert_eq!(p.page, Page::Equalizer);
+    let at = hit(&p, "library");
+    tap(&ctx, &mut p, at);
+    assert_eq!(p.page, Page::AllSongs);
+    // More: the drawer from the right, with every page of the Library page, Settings among them
+    let at = hit(&p, "more");
+    tap(&ctx, &mut p, at);
+    assert!(p.phone.drawer);
+    let mut t = vec![];
+    for _ in 0..4 {
+        t = run_clipped(&ctx, &mut p, vec2(W, 2600.0));
+    }
+    let title = t.iter().find(|(s, _)| s == "More").expect("the drawer's title").1;
+    assert!(title.left() > 60.0, "the drawer stands at the right: {title:?}");
+    for name in p.library_entries().into_iter().map(|e| e.name).chain(["Settings".into(), "Quality Check".into(), "Your Stats".into()]) {
+        assert!(shows(&t, &name), "{name} is out of reach: {t:?}");
+    }
+    settle(&ctx, &mut p);
+    tap(&ctx, &mut p, pos2(20.0, H / 2.0));
+    assert!(!p.phone.drawer);
+    // the Library page is no page of its own here, and an album still fills the screen
+    p.go(Page::Library);
+    settle(&ctx, &mut p);
+    assert_eq!(p.page, Page::Home);
+    let key = p.lib.album_of(&songs[0]).unwrap().key.clone();
+    p.go(Page::Album(key));
+    settle(&ctx, &mut p);
+    assert!(p.phone.hit("library").is_none() && p.phone.hit("back").is_some());
+    let _ = std::fs::remove_dir_all(&tmp);
+}

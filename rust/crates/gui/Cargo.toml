@@ -67,6 +67,12 @@ windows = { version = "0.62", features = [
     "Win32_System_Registry",
 ] }
 
+# issue #13 item 31: the music video inside the player: the system's own web view (WebView2 on
+# Windows, WKWebView on macOS) as a view of the window (MIT/Apache-2.0). Not on Linux, where it
+# would link WebKitGTK.
+[target.'cfg(any(windows, target_os = "macos"))'.dependencies]
+wry = { version = "0.58", default-features = false }
+
 # 2.41: the app's logo in the Dock and on the .app (eframe already uses these for the Dock)
 [target.'cfg(target_os = "macos")'.dependencies]
 objc2 = "0.6.5"
@@ -87,6 +93,12 @@ winit = { version = "0.30.13", features = ["android-native-activity"] }
 # android-activity hands to ndk-context (both already used by winit and webbrowser on Android)
 jni = "0.22.4"
 ndk-context = "0.1.1"
+
+# the real web view in a real window, on CI's Windows and macOS runners
+[[test]]
+name = "webview_window"
+path = "tests/webview_window.rs"
+harness = false
 
 [build-dependencies]
 winresource = "0.1"
