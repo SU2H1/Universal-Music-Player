@@ -113,6 +113,7 @@ class Result:
     detections: List[Tuple[str, str]] = field(default_factory=list)  # (engine, label)
     total: int = 0
     note: str = ""
+    analysed: str = ""               # VirusTotal: date (UTC) of the analysis the result comes from
 
 
 @dataclass
@@ -224,7 +225,9 @@ class VirusTotal:
         mal, sus = int(stats.get("malicious", 0)), int(stats.get("suspicious", 0))
         status = "detected" if mal else "suspicious" if sus else "clean"
         summary = f"{mal + sus} / {total}" if total else "no verdicts yet"
-        return Result(status if total else "pending", summary, link, dets, total)
+        when = attrs.get("last_analysis_date")
+        analysed = dt.datetime.fromtimestamp(when, dt.timezone.utc).strftime("%Y-%m-%d") if when else ""
+        return Result(status if total else "pending", summary, link, dets, total, analysed=analysed)
 
 
 # --------------------------------------------------------------- OpenTIP ---
@@ -506,7 +509,7 @@ def cell(r: Optional[Result]) -> str:
 
 def render(tag: str, targets: List[Target], table: Dict[str, Dict[str, Result]], build_url: str,
            now: Optional[dt.datetime] = None, configured: Optional[Dict[str, bool]] = None,
-           reviews: Optional[Dict[str, dict]] = None) -> str:
+           reviews: Optional[Dict[str, dict]] = None, keep_vt: bool = False) -> str:
     now = now or dt.datetime.now(dt.timezone.utc)
     configured = configured or {}
     lines = [START, "## Antivirus scan results", "",
@@ -520,6 +523,12 @@ def render(tag: str, targets: List[Target], table: Dict[str, Dict[str, Result]],
         name = f"`{t.name}`" + (f" ({t.note})" if t.note else "")
         lines.append(f"| {name} | `{t.sha256[:12]}…` | {cell(row.get('VirusTotal'))} | "
                      f"{cell(row.get('Kaspersky'))} | {cell(row.get('Hybrid Analysis'))} |")
+    if keep_vt:
+        days = sorted({r.analysed for row in table.values() for r in [row.get("VirusTotal")] if r and r.analysed})
+        span = (days[0] if len(days) == 1 else f"{days[0]} to {days[-1]}") if days else "an unknown date"
+        lines += ["", f"The VirusTotal column shows VirusTotal's latest existing analysis of each file (analysed "
+                  f"{span}); this refresh did not ask VirusTotal to analyse the files again. Kaspersky and "
+                  "Hybrid Analysis were checked now."]
     missing = [s for s, ok in configured.items() if not ok]
     if missing:
         lines += ["", f"Not scanned automatically yet: {', '.join(missing)} (no API key configured); the links "
@@ -612,6 +621,9 @@ def main(argv=None) -> int:
     ap.add_argument("--whats-new", help="RELEASE_NOTES.md: this version's \"What's new\" section is taken from it")
     ap.add_argument("--notes-only", action="store_true",
                     help="only make the notes describe this version alone; scan nothing, keep the antivirus section")
+    ap.add_argument("--keep-virustotal", action="store_true",
+                    help="do not ask VirusTotal to analyse files it already knows again: use its latest report "
+                         "(fast; for old releases) and say on the page when it was made")
     ap.add_argument("--require-results", action="store_true",
                     help="exit 1 unless VirusTotal has a finished result for every file (used before a release)")
     args = ap.parse_args(argv)
@@ -664,6 +676,8 @@ def main(argv=None) -> int:
         known = {t.sha256: vt.report(t.sha256) for t in targets}
         ids = {}
         for t in targets:
+            if args.keep_virustotal and known[t.sha256] and "error" not in known[t.sha256]:
+                continue
             aid = vt.submit(t, known[t.sha256])
             if aid:
                 ids[t.sha256] = aid
@@ -698,7 +712,8 @@ def main(argv=None) -> int:
         except Exception as exc:  # noqa: BLE001
             table[t.sha256]["Hybrid Analysis"] = Result("error", f"error: {exc}", HybridAnalysis.gui(t.sha256))
 
-    section = render(args.tag, targets, table, args.build_url, configured=configured)
+    section = render(args.tag, targets, table, args.build_url, configured=configured,
+                     keep_vt=args.keep_virustotal)
     with open(args.notes_out, "w", encoding="utf-8") as f:
         f.write(merge_notes(body, section))
     if args.json:

@@ -329,3 +329,15 @@ def test_shipped_release_notes_describe_only_the_current_version():
     version = re.search(r'\[workspace\.package\][^\[]*?\nversion = "([^"]+)"', cargo).group(1)
     text = (root / "packaging" / "RELEASE_NOTES.md").read_text(encoding="utf-8")
     assert av_scan.WHATS_NEW.findall(text) == [version]
+
+
+def test_keep_virustotal_page_says_when_virustotal_last_analysed(tmp_path):
+    t = _target(tmp_path)
+    js = _report(t.sha256)
+    js["data"]["attributes"]["last_analysis_date"] = 1766448000   # 2025-12-23 00:00 UTC
+    vt = VirusTotal.parse(t, js)
+    assert vt.analysed == "2025-12-23"
+    table = {t.sha256: {"VirusTotal": vt}}
+    sec = av_scan.render("v1", [t], table, "", now=dt.datetime(2026, 12, 23, 15, 0), keep_vt=True)
+    assert "latest existing analysis" in sec and "2025-12-23" in sec and "did not ask VirusTotal" in sec
+    assert "latest existing analysis" not in av_scan.render("v1", [t], table, "", now=dt.datetime(2026, 12, 23, 15, 0))
