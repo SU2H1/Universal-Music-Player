@@ -151,5 +151,14 @@
     ],
     "detection": "Trojan:Win32/Wacatac.B!ml",
     "note": "this is the command-line tool exactly as the Windows job of the release run built it from this tag's public source: its SHA-256 equals the one that job printed ([run 50946247920](https://github.com/SU2H1/Universal-Music-Player/actions/runs/50946247920)). It calls the same 202 Windows functions and names the same internet addresses as the `realhires.exe` of 2.38.0, which no engine flags. Only Microsoft's machine-learning heuristic (the `!ml` in the name) flags it; no other VirusTotal engine does, and Microsoft does not flag the .zip that holds it. So this is a false positive. The app itself (`universal-music-player.exe`) is clean and does not need this tool. If you prefer, build the program from source."
+  },
+  "26cea4e2df3cb0cff22cde68a699fc300e0220ce6c76bf572cb5b028bf1c41c8": {
+    "file": "universal-music-player.exe (in UniversalMusicPlayer-2.40.0-windows-x64.zip)",
+    "date": "2026-12-23",
+    "engines": [
+      "Microsoft"
+    ],
+    "detection": "Trojan:Win32/Wacatac.C!ml",
+    "note": "this is the app exactly as the Windows job of the release run built it from this tag's public source: its SHA-256 equals the one that job printed ([run 51158990199](https://github.com/SU2H1/Universal-Music-Player/actions/runs/51158990199)). It imports the same 174 Windows functions from the same libraries, and contains the same web addresses, as the `universal-music-player.exe` of 2.39.0, which no engine flags. Only Microsoft's machine-learning heuristic (the `!ml` in the name) flags it (1 of 65 engines), and Microsoft does not flag the .zip that holds it. This points to a false positive; how the heuristic decided is not public, so it could not be checked further. If you prefer, build the program from source."
   }
 }
