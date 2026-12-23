@@ -3891,3 +3891,20 @@ own repository; the player has what it needs.
 - The microphone's sound stays on the computer and is not saved. It can be heard along with the song, off at first, because
   it whistles through speakers.
 - With no song playing or the screen closed the add-on leaves the sound alone, so playback is bit-perfect again.
+
+## 2.45 and Android 1.7 (built on 2026-12-23)
+
+The user, about copying songs to the phone: "Make it work via just normal usb connection instead of using network stuff".
+
+### Settled while building
+
+- **The phone's own "File transfer" mode** (MTP), the one Windows Explorer uses: a cable, a tap on the phone's USB
+  notification, nothing to pair and no switch in the app.
+- **What is copied and the rules** are those of 2.43: only what is missing, from the computer to the phone, nothing there
+  changed or deleted, the phone's own marks kept.
+- **The phone's app need not be open while copying**, but must have been opened once (1.7 or later), because its list of
+  songs is what the computer compares with. It adds playlists, likes and dislikes when it is next opened.
+- **A phone that is plugged in** has a row at the foot of the sidebar until its page was opened or × clicked, in every
+  theme, and is listed first on the Network page.
+- **Wi-Fi stays as the second way**, for copying without a cable; its switch says so now. USB tethering still works but is
+  no longer recommended.

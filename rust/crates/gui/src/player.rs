@@ -1186,6 +1186,8 @@ pub struct Player {
     /// pages of the phones it copies songs to (`phonesend.rs`)
     pub receiving: crate::phonereceive::Receiving,
     pub phones: crate::phonesend::Phones,
+    /// Android 1.7: what a computer reads and leaves over a USB cable (`phonetray.rs`)
+    pub tray: crate::phonetray::PhoneTray,
     /// 2.14 (item 7): the equalizer chosen by the output device (`deviceeq.rs`)
     pub device_eq: crate::deviceeq::DeviceEq,
     /// 2.15 (item 14): the DSP score's measurement (`scores.rs`)
@@ -1528,6 +1530,7 @@ impl Player {
             remote: Default::default(),
             receiving: Default::default(),
             phones: Default::default(),
+            tray: Default::default(),
             connlib: Default::default(),
             media: Default::default(),
             auto: Default::default(),

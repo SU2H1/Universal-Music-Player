@@ -61,6 +61,7 @@ pub mod netshare;
 pub mod remote;
 pub mod connlib;
 pub mod paths;
+pub mod phoneusb;
 pub mod places;
 pub mod playerror;
 pub mod playerstate;

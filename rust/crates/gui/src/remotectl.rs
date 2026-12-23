@@ -202,6 +202,9 @@ impl Player {
 
     /// The name of the player at `location`, for its page's title.
     pub fn remote_name(&self, location: &str) -> String {
+        if let Some(key) = crate::phonesend::usb_of(location) {
+            return self.phones.usb_name(key); // 2.45: a phone on a USB cable
+        }
         if let Some(p) = self.remote.players.iter().find(|p| p.location == location) {
             if !p.name.is_empty() {
                 return p.name.clone();
@@ -323,6 +326,7 @@ impl Player {
             self.apply_library_changes(&changes);
         }
         self.phones_tick(); // 2.43: the phones songs are copied to
+        self.tray_tick(); // Android 1.7: the same over a USB cable
         self.receive_tick(); // 2.43: songs, playlists, likes and dislikes from a computer
         let events = self.remote.hub.as_ref().map(|h| h.take_events()).unwrap_or_default();
         for e in events {

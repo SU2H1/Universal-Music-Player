@@ -1,19 +1,23 @@
 **Desktop version.** This release is the desktop app for Windows, macOS and Linux. The Android app is separate and is not part of this release.
 
-## What's new in 2.44.0
+## What's new in 2.45.0
 
-### Karaoke with scoring
+### Copy songs to your phone with a normal USB cable
 
-The **Karaoke add-on** turns the player into a karaoke machine. It takes the singer out of a song, shows the lyrics with their readings and the notes to sing, and scores your singing through a microphone. It is a separate download: install it with **Settings → Add-ons → Browse add-ons…**. For this, add-ons can now have a screen of their own over the player.
+The app now copies songs, playlists, lyrics files, likes and dislikes to your Android phone over a plain USB cable. No Wi-Fi, USB tethering or pairing code is needed.
 
-### Moods of your own
+1. Install **Universal Music Player 1.7.0 or later** on the phone and open it once.
+2. Connect the phone with a USB cable, tap the USB notification on the phone and choose **File transfer**.
+3. In the desktop app, click **Copy songs to** your phone at the bottom of the sidebar, or open **Network** and choose the phone.
+4. Choose what to copy and click **Copy to Phone**. Only songs that are not on the phone are listed.
 
-Make a mood such as "Night Drive" with **New Mood…**, on the Moods page or in a song's **Add to Mood**, and choose who fills it:
+When you next open the app on the phone, it adds the songs, playlists, likes and dislikes by itself. As before, nothing on the phone is changed or deleted.
 
-- **The app adds songs that sound like the ones you put in.** It starts once three songs are in the mood, and adds more the more songs you put in. If one does not fit, take it out, and songs like it stay away too.
-- **Only songs you add.** Nothing goes in by itself.
+- **Without a cable,** copying over Wi-Fi still works. On the phone, the switch is now called **Receive songs over Wi-Fi**.
+- **On a Mac,** the app stops the system's own photo import when you open the phone's page, because it would keep the phone to itself. macOS starts it again when needed.
+- **On Linux,** eject the phone in the file manager first if it is open there.
 
-A song whose moods you changed yourself is never added or removed by the app. Your moods have cards of their own on the Moods page, and work in custom tabs, shuffle and **Create Playlist** like the other four. **Edit Mood…** on a mood's page changes its name or who fills it. Everything happens on your computer.
+This has been tested with a simulated phone, not yet with a real one.
 
 ## Download
 

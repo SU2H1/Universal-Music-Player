@@ -71,6 +71,7 @@ translation yet.
 | Network / Share my library on the local network (2.13) | ネットワーク / ローカルネットワークでライブラリを共有 |
 | Play On / This Computer / network player (2.13) | 再生先 / このコンピュータ / ネットワークプレーヤー |
 | Players to control / Pair a Computer… / Paired (2.13) | 操作できるプレーヤー / コンピュータとペアリング… / ペアリング済み |
-| Phones / Copy to Phone / Receive songs from a computer (2.43) | スマートフォン / スマートフォンにコピー / コンピュータから曲を受け取る |
+| Phones / Copy to Phone (2.43) / Receive songs over Wi-Fi (2.45) | スマートフォン / スマートフォンにコピー / Wi-Fi で曲を受け取る |
+| File transfer (2.45; Android's own word for that USB mode) | ファイル転送 |
 | Use This Library / Disconnect / Its library (2.16, another computer's library used here) | このライブラリを使う / 接続を解除 / 相手のライブラリ |
 | Paired preset / Preset for this device / Not paired / a song's own equalizer (2.14; a preset is "組み合わせ", never "ペアリング", which is the remote's) | 組み合わせたプリセット / このデバイスのプリセット / 組み合わせなし / 曲独自のイコライザ |

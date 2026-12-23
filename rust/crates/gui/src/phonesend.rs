@@ -10,6 +10,11 @@
 //!   asks what it has and compares it with the library in a thread ([`plan`]): the songs that are
 //!   not there, by album, and the playlists, each with a tick box.  Everything is ticked when it
 //!   fits on the phone, else nothing.
+//! * 2.45 (the user's ask of 2026-12-23, "Make it work via just normal usb connection instead of
+//!   using network stuff"): a phone in its USB mode "File transfer" is found when it is plugged in
+//!   (`phones_watch()`), is listed first, needs no pairing and has a row at the foot of the sidebar
+//!   until its page was opened.  Its location is [`usb_location`]; what is behind it is
+//!   `realhires::phoneusb`.
 //! * Copy to Phone sends them in a thread (`phone_send()`), one transfer at a time; it goes on
 //!   while other pages are used, with a row at the foot of the sidebar (`jobs.rs`).
 
@@ -22,6 +27,7 @@ use egui::{pos2, vec2, Align2, CornerRadius, Rect, RichText, Sense, Ui};
 use realhires::fix::fmt_bytes;
 use realhires::i18n::tr_text;
 use realhires::musiclib::Track;
+use realhires::phoneusb::{self, cable, Plugged};
 use realhires::remote::{self, Link};
 use realhires::transfer::{self, Inventory, Order, Step, Summary};
 use realhires::{n_, tr, upnp};
@@ -46,9 +52,51 @@ pub fn phone_key(location: &str) -> String {
     format!("{PHONE_PREFIX}{location}")
 }
 
-/// Only addresses on the local network.
+/// Only addresses on the local network and phones on a USB cable.
 pub fn is_phone_key(key: &str) -> Option<&str> {
-    key.strip_prefix(PHONE_PREFIX).filter(|l| upnp::is_local_url(l))
+    key.strip_prefix(PHONE_PREFIX).filter(|l| upnp::is_local_url(l) || usb_of(l).is_some())
+}
+
+const USB: &str = "usb:";
+/// How often a phone that is locked, or whose app has not made its list yet, is asked again while
+/// its page shows.
+const ASK_AGAIN: Duration = Duration::from_secs(4);
+/// Without an answer for this long the page says that it may take a while (Windows' driver stops
+/// for minutes when files changed on the phone).
+const SLOW: Duration = Duration::from_secs(20);
+
+/// The location of a phone on a USB cable.
+pub fn usb_location(key: &str) -> String {
+    format!("{USB}{key}")
+}
+
+/// The phone's key when `location` is one on a USB cable.
+pub fn usb_of(location: &str) -> Option<&str> {
+    location.strip_prefix(USB).filter(|k| !k.is_empty())
+}
+
+/// How a phone is reached.
+enum Way {
+    /// its address and the token of the pairing
+    Net(String, String),
+    /// its key, and this computer's name
+    Usb(String, String),
+}
+
+impl Way {
+    fn inventory(&self) -> Result<Inventory, String> {
+        match self {
+            Way::Net(base, token) => transfer::inventory(base, token),
+            Way::Usb(key, _) => cable::inventory(key),
+        }
+    }
+
+    fn send(&self, order: &Order, stop: &AtomicBool, report: &mut (dyn FnMut(Step) + Send)) -> (Summary, Result<(), String>) {
+        match self {
+            Way::Net(base, token) => transfer::send(base, token, order, stop, report),
+            Way::Usb(key, name) => cable::send(key, name, order, stop, report),
+        }
+    }
 }
 
 fn number(n: usize) -> String {
@@ -197,6 +245,8 @@ pub struct PhoneView {
     /// a thread asks or compares now
     pub working: bool,
     asked: bool,
+    /// when the thread began, or its last answer came
+    since: Option<Instant>,
     pub error: String,
     /// the playlists show instead of the songs
     pub lists: bool,
@@ -324,6 +374,8 @@ pub struct Live {
     pub bytes: u64,
     /// the songs are done, the rest follows
     pub rest: bool,
+    /// when the phone last took something
+    pub moved: Option<Instant>,
 }
 
 pub struct Sending {
@@ -373,12 +425,20 @@ impl Sending {
 enum Msg {
     Asked(String, u64, Result<(Arc<Inventory>, Plan), String>),
     Planned(String, u64, Plan),
+    /// the phones on a USB cable now
+    Plugged(Vec<Plugged>),
     Ended(Summary, Result<(), String>),
 }
 
 pub struct Phones {
     pub views: HashMap<String, PhoneView>,
     pub sending: Option<Sending>,
+    /// the phones on a USB cable now, and those of them whose row in the sidebar is hidden
+    pub plugged: Vec<Plugged>,
+    seen: HashSet<String>,
+    /// the names of phones whose USB name says nothing, as their app gives them
+    names: HashMap<String, String>,
+    watching: bool,
     tx: mpsc::Sender<Msg>,
     rx: mpsc::Receiver<Msg>,
 }
@@ -386,7 +446,16 @@ pub struct Phones {
 impl Default for Phones {
     fn default() -> Phones {
         let (tx, rx) = mpsc::channel();
-        Phones { views: HashMap::new(), sending: None, tx, rx }
+        Phones {
+            views: HashMap::new(),
+            sending: None,
+            plugged: vec![],
+            seen: HashSet::new(),
+            names: HashMap::new(),
+            watching: false,
+            tx,
+            rx,
+        }
     }
 }
 
@@ -397,6 +466,26 @@ impl Phones {
             (v.asked, v.inv, v.plan) = (false, None, None);
             v.error.clear();
         }
+    }
+
+    /// The phones on a USB cable changed.
+    pub fn set_plugged(&mut self, now: Vec<Plugged>) {
+        let new: Vec<Plugged> = now.iter().filter(|p| !self.plugged.contains(p)).cloned().collect();
+        for p in &new {
+            self.forget_answer(&usb_location(&p.key)); // (what it has may have changed)
+        }
+        self.seen.retain(|k| now.iter().any(|p| p.key == *k));
+        self.plugged = now;
+    }
+
+    pub fn is_plugged(&self, key: &str) -> bool {
+        self.plugged.iter().any(|p| p.key == key)
+    }
+
+    /// The name of the phone on a USB cable.
+    pub fn usb_name(&self, key: &str) -> String {
+        let given = self.names.get(key).cloned();
+        given.or_else(|| self.plugged.iter().find(|p| p.key == key).map(|p| p.name.clone())).unwrap_or_else(|| tr!("Phone").to_string())
     }
 
     pub fn running(&self) -> bool {
@@ -435,9 +524,34 @@ impl Player {
         h.finish()
     }
 
+    /// Looks for phones on a USB cable from now on (once, in a thread; not on a phone, and in the
+    /// tests only when they say what is there).
+    fn phones_watch(&mut self) {
+        if self.phones.watching || cfg!(test) || cfg!(target_os = "android") {
+            return;
+        }
+        self.phones.watching = true;
+        let (tx, ctx) = (self.phones.tx.clone(), self.ctx.clone());
+        let _ = std::thread::Builder::new().name("phones-usb".into()).spawn(move || {
+            cable::watch(|now| {
+                let there = tx.send(Msg::Plugged(now)).is_ok();
+                ctx.request_repaint();
+                there
+            })
+        });
+    }
+
+    fn phone_way(&mut self, location: &str) -> Option<Way> {
+        if let Some(key) = usb_of(location) {
+            return Some(Way::Usb(key.to_string(), self.share_name()));
+        }
+        let link = self.remote_link(location)?;
+        Some(Way::Net(Link { location: location.to_string(), ..Default::default() }.base(), link.token.clone()))
+    }
+
     /// Asks the phone what it has (`ask`) or compares again with what it said last.
     fn phone_compare(&mut self, location: &str, ask: bool) {
-        let Some(link) = self.remote_link(location).cloned() else { return };
+        let Some(way) = self.phone_way(location) else { return };
         let sig = self.phone_signature();
         let v = self.phones.views.entry(location.to_string()).or_default();
         if v.working {
@@ -446,8 +560,7 @@ impl Player {
         let known = v.inv.clone().filter(|_| !ask);
         v.working = true;
         v.asked = true;
-        v.error.clear();
-        let base = Link { location: location.to_string(), ..Default::default() }.base();
+        v.since = Some(Instant::now());
         let tracks = self.lib.tracks.clone();
         let playlists: Vec<(String, String, Vec<String>)> = self.state.playlists.iter().map(|p| (p.id.clone(), p.name.clone(), p.songs.clone())).collect();
         let (liked, disliked) = (self.state.liked.clone(), self.state.disliked.clone());
@@ -458,7 +571,7 @@ impl Player {
                 None => Msg::Asked(
                     loc,
                     sig,
-                    transfer::inventory(&base, &link.token).map(|inv| {
+                    way.inventory().map(|inv| {
                         let p = plan(&tracks, &playlists, &liked, &disliked, &inv);
                         (Arc::new(inv), p)
                     }),
@@ -471,16 +584,28 @@ impl Player {
 
     /// Every frame: the answers of the phones' threads.
     pub fn phones_tick(&mut self) {
+        self.phones_watch();
         while let Ok(msg) = self.phones.rx.try_recv() {
             match msg {
+                Msg::Plugged(now) => self.phones.set_plugged(now),
                 Msg::Asked(location, sig, result) => {
                     let v = self.phones.views.entry(location.clone()).or_default();
                     v.working = false;
+                    v.since = Some(Instant::now());
                     match result {
                         Ok((inv, plan)) => {
+                            v.error.clear();
                             v.inv = Some(inv.clone());
                             v.planned = sig;
                             v.planned(plan);
+                            if let Some(key) = usb_of(&location) {
+                                // (some makers call every phone "Android" there)
+                                let own = inv.name.trim_end_matches(&format!(" ({})", realhires::APP_NAME));
+                                let says_nothing = self.phones.plugged.iter().any(|p| p.key == key && p.name.to_lowercase().contains("android"));
+                                if says_nothing && !own.is_empty() {
+                                    self.phones.names.insert(key.to_string(), own.to_string());
+                                }
+                            }
                             // the name it has now, and that it is a phone
                             if let Some(l) = self.state.remote_links.iter_mut().find(|l| l.location == location) {
                                 if !l.phone || (!inv.name.is_empty() && l.name != inv.name) {
@@ -532,7 +657,7 @@ impl Player {
         if self.phones.running() {
             return;
         }
-        let Some(link) = self.remote_link(location).cloned() else { return };
+        let Some(way) = self.phone_way(location) else { return };
         let name = self.remote_name(location);
         let Some(v) = self.phones.views.get(location) else { return };
         let (Some(plan), Some(inv)) = (v.plan.clone(), v.inv.clone()) else { return };
@@ -566,13 +691,13 @@ impl Player {
             ended: None,
             titles: order.songs.iter().map(|t| (t.path.clone(), shown_title(t))).collect(),
         });
-        let base = Link { location: location.to_string(), ..Default::default() }.base();
         let (tx, ctx) = (self.phones.tx.clone(), self.ctx.clone());
         let _ = std::thread::Builder::new().name("phone-send".into()).spawn(move || {
             let titles: Vec<String> = order.songs.iter().map(shown_title).collect();
             let mut drawn = Instant::now();
-            let (summary, result) = transfer::send(&base, &link.token, &order, &stop, &mut |step| {
+            let (summary, result) = way.send(&order, &stop, &mut |step| {
                 let mut l = live.lock().unwrap_or_else(|e| e.into_inner());
+                l.moved = Some(Instant::now());
                 match step {
                     Step::Song(i) => (l.song, l.title) = (i + 1, titles[i].clone()),
                     Step::Bytes(n) => l.bytes = n,
@@ -617,7 +742,23 @@ impl Player {
         })
     }
 
-    /// × on that row: the transfer stops, or its news goes.
+    /// 2.45: the row of a phone that was just plugged in, until its page was opened or × clicked.
+    pub fn plugged_job(&self) -> Option<Job> {
+        let p = self.phones.plugged.iter().find(|p| !self.phones.seen.contains(&p.key))?;
+        let text = tr!("Copy songs to {name}", name = self.phones.usb_name(&p.key)).to_string();
+        Some(Job { kind: JobKind::Phone, text, fraction: None, stop: true })
+    }
+
+    /// A click on that row (`open`), or its ×.
+    pub fn plugged_seen(&mut self, open: bool) {
+        let Some(key) = self.phones.plugged.iter().map(|p| p.key.clone()).find(|k| !self.phones.seen.contains(k)) else { return };
+        if open {
+            self.go(Page::Network(phone_key(&usb_location(&key))));
+        }
+        self.phones.seen.insert(key);
+    }
+
+    /// × on the transfer's row: the transfer stops, or its news goes.
     pub fn phone_job_stop(&mut self) {
         if self.phones.running() {
             self.phone_stop();
@@ -641,7 +782,8 @@ impl Player {
             self.net_search();
         }
         // (location, name, paired, answered)
-        let mut rows: Vec<(String, String, bool, bool)> = vec![];
+        let mut rows: Vec<(String, String, bool, bool)> =
+            self.phones.plugged.iter().map(|p| (usb_location(&p.key), self.phones.usb_name(&p.key), true, true)).collect();
         for p in self.remote.players.iter().filter(|p| p.receives) {
             let paired = self.state.remote_links.iter().any(|l| l.location == p.location || (!p.udn.is_empty() && l.udn == p.udn));
             rows.push((p.location.clone(), p.name.clone(), paired, true));
@@ -656,9 +798,13 @@ impl Player {
             let text = if self.net.searching {
                 tr!("Looking for phones…")
             } else {
-                tr!("To copy songs, playlists, likes and dislikes to your Android phone, open Universal Music Player on it, choose Network and turn on Receive songs from a computer. Connect the phone with a USB cable and turn on its USB tethering, or use the same Wi-Fi or the phone's hotspot. Then choose Look for Phones.")
+                tr!("To copy songs, playlists, likes and dislikes to your Android phone, connect it with a USB cable, tap the USB notification on the phone and choose File transfer. Universal Music Player 1.7 or later must be on the phone and must have been opened once.")
             };
             ui.label(RichText::new(text).color(pal.secondary));
+            if !self.net.searching {
+                ui.add_space(4.0);
+                ui.label(RichText::new(tr!("Without a cable: on the phone, open Network and turn on Receive songs over Wi-Fi, then choose Look for Phones here. Both need the same Wi-Fi network, or the phone's hotspot.")).color(pal.secondary));
+            }
             ui.add_space(6.0);
         }
         let mut open = None;
@@ -676,6 +822,13 @@ impl Player {
             icons::paint(&p, Rect::from_center_size(pos2(rect.left() + 20.0, rect.center().y), vec2(22.0, 22.0)), Icon::Phone, pal.accent);
             let shown = if name.is_empty() { host.clone() } else { name.clone() };
             p.text(pos2(rect.left() + 42.0, rect.top() + 13.0), Align2::LEFT_CENTER, &shown, look::text(13.5), pal.text);
+            if usb_of(location).is_some() {
+                p.text(pos2(rect.left() + 42.0, rect.top() + 31.0), Align2::LEFT_CENTER, tr!("Connected by USB"), look::text(11.5), pal.secondary);
+                if resp.clicked() {
+                    open = Some(location.clone());
+                }
+                continue;
+            }
             let what = match (paired, answered) {
                 (true, true) => tr!("Paired"),
                 (true, false) => tr!("Paired, not receiving songs now"),
@@ -701,7 +854,10 @@ impl Player {
         }
         ui.label(RichText::new(&name).font(look::title(28.0)).color(pal.text));
         ui.add_space(6.0);
-        if self.remote_link(location).is_none() {
+        let usb = usb_of(location).map(str::to_string);
+        if let Some(key) = &usb {
+            self.phones.seen.insert(key.clone());
+        } else if self.remote_link(location).is_none() {
             self.phone_pairing(ui, pal, location, &name);
             return;
         }
@@ -714,6 +870,12 @@ impl Player {
             self.phone_progress(ui, pal);
             return;
         }
+        if usb.as_ref().is_some_and(|k| !self.phones.is_plugged(k)) {
+            // (the watcher says when it is back)
+            ui.label(RichText::new(tr_text(phoneusb::NOT_CONNECTED)).color(pal.accent));
+            ui.label(RichText::new(tr!("Connect the phone with its USB cable, tap the USB notification on it and choose File transfer.")).color(pal.secondary));
+            return;
+        }
         // asked when the page opens, compared again when something changed here
         let sig = self.phone_signature_now(location);
         let v = self.phones.views.entry(location.to_string()).or_default();
@@ -724,6 +886,19 @@ impl Player {
         }
         ui.ctx().request_repaint_after(CHECK);
         let v = &self.phones.views[location];
+        let slow = usb.is_some() && v.working && v.since.is_some_and(|t| t.elapsed() >= SLOW);
+        if usb.is_some() && !v.error.is_empty() {
+            let waits = [phoneusb::LOCKED, phoneusb::NO_LIST, phoneusb::NO_MUSIC_FOLDER].contains(&v.error.as_str());
+            let again = waits && !v.working && v.since.is_none_or(|t| t.elapsed() >= ASK_AGAIN);
+            let e = tr_text(&v.error);
+            ui.label(RichText::new(e).color(pal.accent));
+            ui.add_space(6.0);
+            let clicked = ui.add_enabled(!v.working || waits, egui::Button::new(tr!("Try Again"))).clicked();
+            if again || clicked {
+                self.phone_compare(location, true);
+            }
+            return;
+        }
         if !v.error.is_empty() {
             let e = tr_text(&v.error);
             ui.label(RichText::new(tr!("{name} does not answer. Is the app open there, on the same network?", name = name)).color(pal.accent));
@@ -731,7 +906,7 @@ impl Player {
             ui.add_space(6.0);
             ui.horizontal(|ui| {
                 if ui.button(tr!("Try Again")).clicked() {
-                    self.phone_compare(location, true);
+                    self.phones.forget_answer(location); // (asked again in the next frame)
                 }
                 if ui.button(tr!("Forget This Phone")).clicked() {
                     self.phones.views.remove(location);
@@ -743,6 +918,9 @@ impl Player {
         }
         let (Some(plan), Some(inv)) = (v.plan.clone(), v.inv.clone()) else {
             ui.label(RichText::new(tr!("Asking {name} which songs it has…", name = name)).color(pal.secondary));
+            if slow {
+                slow_note(ui, pal);
+            }
             return;
         };
         self.phone_choice(ui, pal, location, &plan, &inv);
@@ -924,6 +1102,9 @@ impl Player {
                 ui.label(RichText::new(line).color(pal.secondary));
                 ui.add_space(4.0);
                 ui.label(RichText::new(tr!("You can go on using the app. Keep the phone connected.")).color(pal.secondary));
+                if usb_of(&s.location).is_some() && l.moved.unwrap_or(s.started).elapsed() >= SLOW {
+                    slow_note(ui, pal);
+                }
                 ui.add_space(10.0);
                 stop = ui.add_enabled(!stopping, egui::Button::new(tr!("Stop"))).on_hover_text(tr!("The songs copied so far stay on the phone")).clicked();
                 ui.ctx().request_repaint_after(Duration::from_millis(250));
@@ -946,6 +1127,9 @@ impl Player {
                 }
                 if !parts.is_empty() {
                     ui.label(RichText::new(parts.join(" · ")).color(pal.secondary));
+                }
+                if usb_of(&s.location).is_some() && (sum.songs > 0 || !parts.is_empty()) {
+                    ui.label(RichText::new(tr!("Now open Universal Music Player on the phone: it adds them to its library by itself.")).color(pal.text));
                 }
                 if let Err(e) = result {
                     let e = if e == transfer::STOPPED {
@@ -977,6 +1161,10 @@ impl Player {
             self.phones.sending = None;
         }
     }
+}
+
+fn slow_note(ui: &mut Ui, pal: &Palette) {
+    ui.label(RichText::new(tr!("The phone has not answered for a while. This can take a few minutes after files changed on it; keep it connected and unlocked.")).color(pal.secondary));
 }
 
 fn copied_text(n: usize, name: &str) -> String {

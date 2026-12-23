@@ -100,6 +100,10 @@ name = "webview_window"
 path = "tests/webview_window.rs"
 harness = false
 
+# 2.45: a phone on a USB cable made of a folder (`usb245.rs`)
+[target.'cfg(not(target_os = "android"))'.dev-dependencies]
+mtp-rs = { version = "0.43.1", features = ["virtual-device"] }
+
 [build-dependencies]
 winresource = "0.1"
 image = { version = "0.25", default-features = false, features = ["png"] }
