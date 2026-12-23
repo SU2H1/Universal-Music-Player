@@ -32,7 +32,10 @@
  *      shows what it was told last, a line of lyrics, a choice ("mic"), a file ("back"), a number
  *      ("level") and the buttons Again (plays the song from its 5th second) and Leave (closes it);
  *      its process(), which runs only while the stage is open, multiplies by 0.25 and keeps the
- *      song and second it was given; "level" is saved as its setting.
+ *      song and second it was given; "level" is saved as its setting. Its button Whole (2.47)
+ *      makes the stage the whole screen: a field ("words"), the songs that match it in a part
+ *      that scrolls (a button "pick" on the first), a slider ("seek") and the buttons "full",
+ *      "bar" (the first picture again) and "leave".
  *
  * Built by the tests with cc/gcc/clang (or cl), e.g.
  *   cc -shared -fPIC -O2 -DKIND=0 -I rust/crates/addon-api/include -o good.so test_addon.c
@@ -226,6 +229,47 @@ static void sound_on(int on) {
 
 static int choosing = 0;
 
+/* 2.47: the stage as the whole screen; the words typed, and the second the slider is at */
+static int whole = 0, full = 0;
+static char words[256] = "";
+static double seek_at = 0;
+
+static char *whole_stage(const char *message) {
+    static char out[20000];
+    char first[4096] = "", title[256] = "none", state[32] = "";
+    double total = 0, scrolled = 0, duration = 1, position = 0;
+    const char *songs = strstr(message, "\"songs\":"), *scroll = strstr(message, "\"scroll\":");
+    text_after(message, "state", state, sizeof state);
+    number_after(message, "duration", &duration);
+    number_after(message, "position", &position);
+    full = strstr(message, "\"full_screen\":true") != NULL;
+    if (scroll) number_after(scroll, "found", &scrolled);
+    if (songs) {
+        number_after(songs, "total", &total);
+        if (total > 0) {
+            path_of(songs, first, sizeof first);
+            text_after(songs, "title", title, sizeof title);
+        }
+    }
+    snprintf(out, sizeof out,
+             "{\"stage\": {\"bar\": false, \"find\": {\"query\": \"%s\", \"from\": 0, \"count\": 1}, \"shapes\": ["
+             "{\"kind\": \"text\", \"x\": 20, \"y\": 30, \"w\": 900, \"size\": 20, \"text\": \"whole, %s, %s, %.0f found, moved %.0f%s\"},"
+             "{\"kind\": \"field\", \"key\": \"words\", \"x\": 20, \"y\": 60, \"w\": 300, \"h\": 30, \"size\": 16, \"hint\": \"Type here\", \"focus\": true},"
+             "{\"kind\": \"scroll\", \"key\": \"found\", \"x\": 20, \"y\": 100, \"w\": 400, \"h\": 200, \"long\": 1000, \"shapes\": ["
+             "{\"kind\": \"button\", \"key\": \"pick\", \"x\": 0, \"y\": 100, \"w\": 300, \"h\": 40, \"round\": 6, \"fill\": \"#ffffff30\"},"
+             "{\"kind\": \"cover\", \"x\": 4, \"y\": 104, \"w\": 32, \"h\": 32, \"song\": \"%s\"},"
+             "{\"kind\": \"text\", \"x\": 50, \"y\": 120, \"w\": 200, \"size\": 14, \"cut\": true, \"text\": \"Take %s\"}]},"
+             "{\"kind\": \"slider\", \"key\": \"seek\", \"x\": 100, \"y\": 500, \"w\": 400, \"h\": 6, \"value\": %.4f},"
+             "{\"kind\": \"button\", \"key\": \"full\", \"x\": 100, \"y\": 540, \"w\": 80, \"h\": 40, \"tip\": \"Fill the screen\"},"
+             "{\"kind\": \"button\", \"key\": \"bar\", \"x\": 200, \"y\": 540, \"w\": 80, \"h\": 40},"
+             "{\"kind\": \"button\", \"key\": \"leave\", \"x\": 300, \"y\": 540, \"w\": 80, \"h\": 40},"
+             "{\"kind\": \"path\", \"points\": [310, 550, 330, 560, 310, 570], \"fill\": \"#ffffff\"}]}}",
+             words, happened, state, total, scrolled, full ? ", full" : "", first, title, position / (duration > 0 ? duration : 1));
+    snprintf(on_stage, sizeof on_stage, "%s", first);
+    seek_at = duration;
+    return copy_text(out);
+}
+
 static char *stage(const char *type, const char *message) {
     static char out[20000];
     char key[64] = "", state[32] = "", title[256] = "";
@@ -252,6 +296,21 @@ static char *stage(const char *type, const char *message) {
             ask(out, NULL, 0);
         }
         choosing = strcmp(key, "other") == 0;
+        if (strcmp(key, "whole") == 0 || strcmp(key, "bar") == 0) whole = strcmp(key, "whole") == 0;
+        if (strcmp(key, "words") == 0) text_after(message, "value", words, sizeof words);
+        if (strcmp(key, "full") == 0)
+            ask(full ? "{\"call\": \"full_screen\", \"on\": false}" : "{\"call\": \"full_screen\", \"on\": true}", NULL, 0);
+        if (strcmp(key, "seek") == 0) {
+            double to = 0;
+            number_after(message, "value", &to);
+            if (strstr(message, "\"moving\":true")) return NULL;
+            snprintf(out, sizeof out, "{\"call\": \"seek\", \"position\": %.3f}", to * seek_at);
+            ask(out, NULL, 0);
+        }
+        if (strcmp(key, "pick") == 0) {
+            snprintf(out, sizeof out, "{\"call\": \"play_song\", \"path\": \"%s\"}", on_stage);
+            ask(out, NULL, 0);
+        }
         if (strcmp(key, "song") == 0) {
             path_of(message, on_stage, sizeof on_stage);
             snprintf(out, sizeof out, "{\"call\": \"play_song\", \"path\": \"%s\"}", on_stage);
@@ -262,7 +321,12 @@ static char *stage(const char *type, const char *message) {
     if (strcmp(type, "stage") != 0) return NULL;
     text_after(message, "event", key, sizeof key);
     sound_on(strcmp(key, "closed") != 0);
-    if (!stage_open) return NULL;
+    if (!stage_open) {
+        whole = 0;
+        words[0] = 0;
+        return NULL;
+    }
+    if (whole) return whole_stage(message);
     text_after(message, "state", state, sizeof state);
     text_after(message, "title", title, sizeof title);
     path_of(message, on_stage, sizeof on_stage);
@@ -281,7 +345,7 @@ static char *stage(const char *type, const char *message) {
              "\"controls\": [{\"kind\": \"choice\", \"key\": \"mic\", \"label\": \"Mic\", \"value\": \"%s\", \"choices\": [\"Left\", \"Right\"]},"
              "{\"kind\": \"file\", \"key\": \"back\", \"label\": \"Back\", \"value\": \"\", \"choose\": \"Find\", \"none\": \"The cover\", \"types\": [\"png\"]},"
              "{\"kind\": \"number\", \"key\": \"level\", \"label\": \"Level\", \"value\": %.2f, \"min\": 0, \"max\": 10, \"unit\": \"%%\"},"
-             "{\"kind\": \"buttons\", \"buttons\": [{\"key\": \"again\", \"title\": \"Again\"}, {\"key\": \"other\", \"title\": \"Another\"}, {\"key\": \"leave\", \"title\": \"Leave\"}]}]}}",
+             "{\"kind\": \"buttons\", \"buttons\": [{\"key\": \"again\", \"title\": \"Again\"}, {\"key\": \"other\", \"title\": \"Another\"}, {\"key\": \"whole\", \"title\": \"Whole\"}, {\"key\": \"leave\", \"title\": \"Leave\"}]}]}}",
              title, state, happened, mic, strstr(message, "\"ended\":true") ? ", over" : "", mic, stage_level);
     return copy_text(out);
 }

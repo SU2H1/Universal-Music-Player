@@ -1,16 +1,14 @@
 **Desktop version.** This release is the desktop app for Windows, macOS and Linux. The Android app is separate and is not part of this release.
 
-## What's new in 2.46.0
+## What's new in 2.47.0
 
-### Open Karaoke and choose the song there
+### Karaoke gets a screen of its own
 
-You no longer need to play a song or open its menu before you sing. With the Karaoke add-on installed, click **Karaoke** in the sidebar or on the Library page and choose a song from the list, which has a search box. In the Skin Head look, Karaoke is in the **•••** menu at the top; in Mainstream, it is on the Library page.
+Add-ons can now fill the window with a screen that is entirely their own. **Karaoke 1.2.0**, which comes out right after this version, uses it: choosing a song, singing and the score each have their own look and buttons, without the player's bar, and **Back to the player** (or Esc) closes it.
 
-This needs **Karaoke 1.1.0**, which comes out right after this version: open **Settings → Add-ons → Browse add-ons…** and click **Update** next to Karaoke.
+Karaoke 1.2.0 also has an **Original singer** button: switch it on to sing along with the song as it is, still with the notes, the lyrics and your score.
 
-- **Choose a song** in the bar below brings the list back while you sing and from the score.
-- Music that is playing goes on until you have chosen a song.
-- **Add-ons ▸ Sing (karaoke)** in a song's menu still works, also for several songs in a row.
+To get it, update the app, then open **Settings → Add-ons → Browse add-ons…** and click **Update** next to Karaoke. Until then, Karaoke works as before.
 
 ## Download
 

@@ -434,7 +434,18 @@ fn an_add_on_with_a_stage() {
     let answer = answer_of(&got).unwrap().1;
     assert_eq!((s::wish(&answer), s::songs_to_play(&answer)), (Some(Wish::Open), vec!["/music/one.flac".to_string()]));
 
-    let frame = Moment { width: 1000.0, height: 600.0, song, state: "playing", position: 3.0, duration: 60.0, ended: false };
+    let frame = Moment {
+        width: 1000.0,
+        height: 600.0,
+        song,
+        state: "playing",
+        position: 3.0,
+        duration: 60.0,
+        ended: false,
+        full_screen: false,
+        scroll: vec![],
+        songs: Value::Null,
+    };
     assert!(addons.send("test.stage", &s::frame_json(&frame), a::Want::Everything));
     let got = wait(&mut addons, "the picture", |a, h| answer_of(h).is_some() && a.audio().is_some());
     let Some(Wish::Show(stage)) = s::wish(&answer_of(&got).unwrap().1) else { panic!("{got:?}") };

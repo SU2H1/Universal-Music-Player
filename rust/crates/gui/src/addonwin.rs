@@ -226,6 +226,8 @@ impl Player {
                     "previous" => self.previous(),
                     "play_song" => self.addon_plays(&name, &request.data),
                     "restart_sound" => self.engine.restart_sound(),
+                    "seek" => self.addon_seeks(&request.data), // 2.47
+                    "full_screen" => self.stage_full_screen(&request.addon, &request.data),
                     "notify" => self.addons.notices.push_back((name, request.text)),
                     // 2.42: a transition to another song (`transitions.rs`)
                     "transition" => self.addon_transition(&request.addon, &request.data),
