@@ -357,6 +357,7 @@ fn genres_the_map_does_not_have_are_placed_by_their_songs() {
     let d = settle(&ctx, &mut p);
     last(&d, "3 of your 5 genres are on the map; the Genres page marks the others with a warning sign.");
     last(&d, "1 genre the map does not have is placed by how its songs sound.");
+    assert_eq!(p.songmap_library_entry().count, "3 of your genres on the map", "the Library page counts only those the map has");
     assert!(p.find_on_map("Qwertyuiop"));
     let d = settle(&ctx, &mut p);
     let on_map = |p: &Player, name: &str| p.song_map.drawn.iter().find(|x| x.0 == name).map(|x| x.1);

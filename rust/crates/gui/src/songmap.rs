@@ -223,7 +223,8 @@ impl Player {
 
     /// The Library page's Song Map entry.
     pub fn songmap_library_entry(&mut self) -> LibraryEntry {
-        let mine = self.mine_on_map().values().map(Vec::len).sum::<usize>();
+        let map = genremap::map();
+        let mine = self.mine_on_map().iter().filter(|(&i, _)| !map.genres[i].auto).map(|(_, names)| names.len()).sum::<usize>();
         let count = match mine {
             1 => tr!("1 of your genres on the map").to_string(),
             n => tr!("{n} of your genres on the map", n = realhires::stats::thousands(n as i64)),
@@ -627,7 +628,10 @@ impl Player {
             let font = look::text((NAME_PX * zoom).round().max(8.0));
             let bold = look::title((NAME_PX * zoom).round().max(8.0));
             let painter = ui.painter().clone();
-            for &i in order[from..].iter().take_while(|&&i| map.genres[i].top <= bottom) {
+            let near = order[from..].iter().take_while(|&&i| map.genres[i].top <= bottom).copied();
+            // (the genres placed by their sound last, on top of the map's own names around them)
+            let (own, placed): (Vec<usize>, Vec<usize>) = near.partition(|&i| !map.genres[i].auto);
+            for i in own.into_iter().chain(placed) {
                 let g = &map.genres[i];
                 let x = origin.x + g.left as f32 * zoom;
                 if x > view.right() || x + NAME_ROOM * zoom < view.left() {
@@ -643,9 +647,9 @@ impl Player {
                 let pos = pos2(x, origin.y + g.top as f32 * zoom);
                 let r = Rect::from_min_size(pos, galley.size());
                 let resp = ui.interact(r, ui.id().with(("song-map-genre", i)), Sense::click());
+                let mark = if g.auto && marks { 1.3 * r.height() } else { 0.0 };
                 if g.auto {
                     // over the map's own names, which leave no room for it
-                    let mark = if marks { 1.3 * r.height() } else { 0.0 };
                     let back = Rect::from_min_max(r.min - vec2(mark, 0.0), r.max).expand2(vec2(3.0, 1.0));
                     painter.rect_filled(back, CornerRadius::same(4), pal.bg);
                     if marks {
@@ -654,7 +658,8 @@ impl Player {
                 }
                 painter.galley(pos, galley, colour);
                 if found == Some(i) {
-                    painter.rect_stroke(r.expand(4.0), CornerRadius::same(6), Stroke::new(2.0, pal.accent), egui::StrokeKind::Outside);
+                    let ring = Rect::from_min_max(r.min - vec2(mark, 0.0), r.max).expand(4.0);
+                    painter.rect_stroke(ring, CornerRadius::same(6), Stroke::new(2.0, pal.accent), egui::StrokeKind::Outside);
                 }
                 let resp = if have {
                     if resp.hovered() {
