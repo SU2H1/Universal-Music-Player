@@ -438,6 +438,9 @@ pub struct LibView {
     pub album_paths: Vec<Vec<String>>,
     /// per grouping ("artists"...), each group's albums (indices, in album order), made once
     pub group_albums: HashMap<&'static str, Vec<Vec<usize>>>,
+    /// 2.42: the albums hidden from the artists' and album artists' pages, as `group_albums`
+    /// lists the others (no entry while none is hidden); their songs are not in the groups
+    pub hidden_albums: HashMap<&'static str, Vec<Vec<usize>>>,
     /// the artists that stand on their own (`musiclib::known_artists`), for split artist fields
     pub known: std::collections::HashSet<String>,
     /// the known genres (`musiclib::known_genres`), for split genre fields (2.6, 1d)
@@ -494,6 +497,7 @@ impl LibView {
             recent,
             album_paths,
             group_albums: HashMap::new(),
+            hidden_albums: HashMap::new(),
             gen: LIB_GEN.fetch_add(1, Ordering::Relaxed),
             remote: HashMap::new(),
         };
@@ -913,7 +917,7 @@ pub struct Player {
     pub lcd_note: Option<(String, Instant, String)>,
     /// where the LCD drew the message (tests)
     pub lcd_message: Option<Rect>,
-    fail_streak: usize,
+    pub(crate) fail_streak: usize,
     /// the lyrics of the song playing: (path, lyrics_gen, lyrics)
     lyrics: Option<(String, u64, Option<ShownLyrics>)>,
     pub covers: Covers,
@@ -1043,6 +1047,8 @@ pub struct Player {
     pub pins_gen: u64,
     /// 2.10: each page's items in their order with the pinned first, by page id:
     /// ((library, pins, number of items), the order)
+    /// 2.42: the artist whose hidden albums their page shows now ("" none; `hidealbums.rs`)
+    pub hidden_shown: String,
     pub pin_memo: HashMap<String, ((u64, u64, usize), Arc<Vec<usize>>)>,
     /// 2.35: the Albums and Artists pages' cards in the order chosen (`cardorder235.rs`), by page
     pub card_memo: HashMap<String, (crate::cardorder235::CardKey, Arc<Vec<usize>>)>,
@@ -1190,6 +1196,8 @@ pub struct Player {
     pub addons: crate::addonwin::AddonsUi,
     /// the scene an add-on shows for the album clicked (`addonscene.rs`)
     pub scene: crate::addonscene::SceneUi,
+    /// 2.42: the transition to another song that is set (`transitions.rs`)
+    pub transition: Option<crate::transitions::Planned>,
     /// 2.8 (item 15): the check for a newer version and Update now (`updatewin.rs`)
     pub updates: crate::updatewin::UpdatesUi,
     /// 2.8 (item 13): the library data kept with each library folder, Export/Import My Data (`librarydatawin.rs`)
@@ -1347,7 +1355,7 @@ impl Player {
         let mut p = Player {
             covers: Covers::new(ctx),
             ctx: ctx.clone(),
-            lib: LibView::new(tracks),
+            lib: LibView::new(tracks).hiding(&state.hidden_albums),
             lib_rx: None,
             lib_progress: None,
             lib_stop: Arc::new(AtomicBool::new(false)),
@@ -1432,6 +1440,7 @@ impl Player {
             autolists: Default::default(),
             likes_gen: 0,
             pins_gen: 0,
+            hidden_shown: String::new(),
             pin_memo: HashMap::new(),
             card_memo: HashMap::new(),
             card_plays: None,
@@ -1514,6 +1523,7 @@ impl Player {
             dsp: crate::dspwin::Dsp::new(),
             addons: Default::default(),
             scene: Default::default(),
+            transition: None,
             updates: Default::default(),
             libdata: Default::default(),
             scrobble: Default::default(),
@@ -1651,7 +1661,7 @@ impl Player {
     /// never split changed): artists, albums and every page's lists follow.
     pub fn regroup_library(&mut self) {
         let tracks = self.lib.tracks.clone();
-        self.lib = LibView::new(tracks).keeping(&mut self.lib);
+        self.lib = LibView::new(tracks).keeping(&mut self.lib).hiding(&self.state.hidden_albums);
         self.covers.library_changed(&self.lib.albums);
         if let Some(q) = self.queue.as_mut() {
             q.set_library(self.lib.songs.clone());
@@ -1693,7 +1703,9 @@ impl Player {
             }
             // 2.6.1: the quality check's results (and the lyrics window) take the names edited here
             self.scanner.library_tags(&tracks);
-            self.lib = LibView::new(tracks).keeping(&mut self.lib);
+            let read = LibView::new(tracks);
+            self.hidden_albums_follow(&read); // 2.42
+            self.lib = read.keeping(&mut self.lib).hiding(&self.state.hidden_albums);
             self.follow_album_page();
             // covers stay unless an album's songs changed; then the grid covers not on disk yet
             self.covers.library_changed(&self.lib.albums);
@@ -2030,7 +2042,8 @@ impl Player {
         match next {
             Some(p) => {
                 let song = song_of(self.lib.track(&p));
-                self.engine.set_next(Some((&p, song)));
+                let blend = self.blend(&p); // 2.42: the setting Crossfade
+                self.engine.set_next_blended(Some((&p, song)), blend);
             }
             None => self.engine.set_next(None),
         }
@@ -2366,6 +2379,7 @@ impl Player {
             let on = self.scanner.cfg.bit_perfect;
             self.engine.set_gain(engine_gain(&self.state, on));
             self.engine.set_bit_perfect(on);
+            self.update_next();
         }
         for ev in self.engine.take_events() {
             match ev {
@@ -2373,7 +2387,10 @@ impl Player {
                     if self.now.as_ref().is_some_and(|n| n.token == token) {
                         continue;
                     }
-                    // a song that followed gaplessly
+                    if self.went_over(token) {
+                        continue; // 2.42: a transition to another song
+                    }
+                    // a song that followed gaplessly (or that the song before faded into)
                     let want = self.queue.as_mut().and_then(|q| q.next(true));
                     if want.as_deref() == Some(path.as_str()) {
                         self.now = Some(NowPlaying { token, path: path.clone(), active: true });
@@ -2423,6 +2440,7 @@ impl Player {
                         self.stop_at_end();
                     }
                 }
+                Event::TransitionFailed { token, message, entry } => self.transition_failed(token, message, entry),
                 Event::OutputError(m) => {
                     self.message = Some((m, None));
                     self.message_entry.clear();
@@ -2430,6 +2448,7 @@ impl Player {
                 }
             }
         }
+        self.transition_tick();
         if let Some((_, Some(at))) = &self.message {
             if Instant::now() >= *at {
                 self.message.as_mut().unwrap().1 = None;
@@ -3586,6 +3605,9 @@ impl Player {
             // the song playing restarts where it is, the device opened the new way
             self.engine.set_gain(engine_gain(&self.state, new.bit_perfect));
             self.engine.set_bit_perfect(new.bit_perfect);
+        }
+        if new.crossfade_s != old.crossfade_s || new.bit_perfect != old.bit_perfect {
+            self.update_next(); // 2.42: how the next song follows
         }
         if new.analyse_moods != old.analyse_moods {
             self.moods_setting_changed(new.analyse_moods); // 2.4
@@ -4931,6 +4953,7 @@ impl Player {
         let had_dialog = self.name_dialog.is_some() || self.confirm.is_some() || self.tag_job.is_some();
         // 2.7 (item 6, third batch): Browse add-ons, under its questions (drawn before them)
         let browser_open = crate::addonbrowser::addon_browser_window(self, ctx, pal);
+        crate::addonpanel::addon_window(self, ctx, pal); // 2.42: an add-on's window
         let updates_open = !browser_open && crate::updatewin::update_window(self, ctx, pal); // 2.8 (item 15)
         // 2.8 (item 13): data from another computer, Import My Data
         let data_open = !browser_open && !updates_open && crate::librarydatawin::library_data_window(self, ctx, pal);

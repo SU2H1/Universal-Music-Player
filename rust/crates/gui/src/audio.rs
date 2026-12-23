@@ -64,6 +64,8 @@
 //! and then takes it up again: `Engine::poll()` starts the song heard at the position
 //! heard, paused or playing as before, with the next song set to follow again (`Retake`;
 //! the window is woken for it through `set_waker()`).
+//!
+//! A transition to another song at a chosen second (2.42): `audio/transition.rs`.
 
 use std::collections::{HashMap, VecDeque};
 use std::io::{BufRead, Read};
@@ -83,6 +85,9 @@ use realhires::playerror;
 use realhires::vsthost::{self, Rack};
 use realhires::probe::{command, tool};
 use realhires::{n_, tr};
+
+mod transition; // 2.42: going over to another song at a chosen second
+use transition::Transition;
 
 /// The engine always works in stereo.
 pub const CHANNELS: usize = 2;
@@ -109,6 +114,9 @@ pub enum Event {
     Failed { token: u64, path: String, message: String, entry: String },
     /// The output device failed (unplugged, taken away).
     OutputError(String),
+    /// 2.42: the song of a transition (its token) cannot be played, so the song playing goes on:
+    /// `message` and `entry` as for `Failed`.
+    TransitionFailed { token: u64, message: String, entry: String },
 }
 
 /// 2.38.2: how a song's decoder ended (the player knows the song's length and says so when it
@@ -301,6 +309,8 @@ struct Next {
     key: OutKey,
     plan: Option<Plan>,
     native: bool,
+    /// 2.42: crossfade into it instead (`transition::Crossfade`; None: gaplessly)
+    crossfade: Option<transition::Crossfade>,
 }
 
 pub(crate) struct Shared {
@@ -361,6 +371,8 @@ pub(crate) struct Shared {
     /// when the output reported that its device went away (`Engine::poll()` reroutes after
     /// `REROUTE_AFTER`)
     lost: Mutex<Option<Instant>>,
+    /// 2.42: the transition to another song asked for (None: none)
+    transition: Mutex<Option<Transition>>,
     /// 2.38.2: the open output has failed (`output_failed()`), so it takes no more audio and the
     /// next song opens a new one (`Engine::open_for()`)
     dead: AtomicBool,
@@ -470,6 +482,7 @@ fn release_file(shared: &Arc<Shared>, path: &str) -> Option<realhires::embed::Fi
         let mut buf = shared.buf.lock().unwrap();
         let heard = shared.heard_seg.load(Ordering::Relaxed);
         let base = if heard != 0 { heard } else { shared.started_seg.load(Ordering::Relaxed) };
+        let crossing = |token: u64| shared.transition.lock().unwrap().as_ref().is_some_and(|t| t.token == token);
         let retake = {
             let segs = shared.segments.lock().unwrap();
             segs.iter().position(|s| s.id == base && base != 0).map(|i| {
@@ -480,7 +493,8 @@ fn release_file(shared: &Arc<Shared>, path: &str) -> Option<realhires::embed::Fi
                     s.start
                 };
                 // (segments after the song heard were chained from it by its decoder)
-                let chained = segs.get(i + 1).map(|n| (n.path.clone(), n.song));
+                // (2.42: not the song of a transition, which is still set and comes again)
+                let chained = segs[i + 1..].iter().find(|n| n.token != s.token).filter(|_| !crossing(s.token)).map(|n| (n.path.clone(), n.song));
                 Retake { gen: 0, path: s.path.clone(), pos, token: s.token, song: s.song, chained }
             })
         };
@@ -1062,12 +1076,14 @@ fn spawn_decoder(shared: Arc<Shared>, job: Job) {
         .expect("decoder thread");
 }
 
-enum Decoded {
+enum Decoded<'a> {
     /// frames pushed, whether FFmpeg ended well, its error text
     Done(usize, bool, String),
     Cancelled,
     /// FFmpeg could not be started: why
     Failed(String),
+    /// 2.42: a transition went over to another song, whose decoder goes on from here
+    Crossed(Box<transition::Crossed<'a>>),
 }
 
 /// A song cannot be played (2.6, 1z): its sentence (`playerror::classify()` of what FFmpeg
@@ -1088,25 +1104,47 @@ fn failure(path: &str, output: &str, stage: &str) -> (String, String) {
     (sentence.to_string(), entry)
 }
 
-/// Run FFmpeg for `job` from `start` seconds, dropping the first `skip`
-/// frames, and push its audio into the buffer while it is not cancelled.
-fn run_decoder(shared: &Shared, job: &Job, stages: &Stages, gen: u64, start: f64, skip: usize) -> Decoded {
-    let args = decode_args_for(&job.seg.path, start, stages);
-    let key = file_key(&job.seg.path);
-    let alive = || shared.buf.lock().unwrap().gen == gen;
-    // 2.5: listed in `Files` while it runs; while a write has asked the engine to let go of the
-    // file, it waits until the write is over (so the file is free when it is replaced)
-    let (child, id, err, mut out) = {
+/// An FFmpeg process decoding a song, and its samples (interleaved stereo floats at the
+/// output's rate).  It is listed in `Files` while it lives and stopped when it is dropped.
+struct Source<'a> {
+    shared: &'a Shared,
+    id: u64,
+    child: Arc<Mutex<Child>>,
+    out: std::process::ChildStdout,
+    stderr: Option<std::thread::JoinHandle<String>>,
+    /// frames still to drop at the start
+    skip: usize,
+    /// samples read from FFmpeg and not taken yet
+    left: Vec<f32>,
+    /// FFmpeg gave its last sample
+    ended: bool,
+}
+
+enum Opening<'a> {
+    Running(Source<'a>),
+    Cancelled,
+    /// FFmpeg could not be started: why
+    Failed(String),
+}
+
+impl<'a> Source<'a> {
+    /// Run FFmpeg for the song of `seg` from `start` seconds, dropping the first `skip` frames.
+    fn open(shared: &'a Shared, path: &str, stages: &Stages, gen: u64, start: f64, skip: usize) -> Opening<'a> {
+        let args = decode_args_for(path, start, stages);
+        let key = file_key(path);
+        let alive = || shared.buf.lock().unwrap().gen == gen;
+        // 2.5: listed in `Files` while it runs; while a write has asked the engine to let go of the
+        // file, it waits until the write is over (so the file is free when it is replaced)
         let mut files = shared.files.lock().unwrap();
         let end = Instant::now() + HOLD_MAX;
         while files.held.contains_key(&key) && Instant::now() < end {
             if !alive() {
-                return Decoded::Cancelled;
+                return Opening::Cancelled;
             }
             files = shared.files_changed.wait_timeout(files, Duration::from_millis(50)).unwrap().0;
         }
         if !alive() {
-            return Decoded::Cancelled;
+            return Opening::Cancelled;
         }
         let spawned = command(tool("ffmpeg"))
             .args(&args)
@@ -1116,121 +1154,194 @@ fn run_decoder(shared: &Shared, job: &Job, stages: &Stages, gen: u64, start: f64
             .spawn();
         let mut child: Child = match spawned {
             Ok(c) => c,
-            Err(e) => return Decoded::Failed(e.to_string()),
+            Err(e) => return Opening::Failed(e.to_string()),
         };
-        let err = child.stderr.take();
+        let stderr = child.stderr.take().map(|err| {
+            std::thread::spawn(move || {
+                std::io::BufReader::new(err).lines().map_while(Result::ok).collect::<Vec<String>>().join("\n")
+            })
+        });
         let out = child.stdout.take().unwrap();
         let child = Arc::new(Mutex::new(child));
         let id = shared.new_id();
-        files.decoding.push(Decoding { id, key, path: job.seg.path.clone(), child: child.clone() });
-        (child, id, err, out)
-    };
-    let result = decode_from(shared, job, gen, &child, err, &mut out, skip);
-    shared.files.lock().unwrap().decoding.retain(|d| d.id != id);
-    result
+        files.decoding.push(Decoding { id, key, path: path.to_string(), child: child.clone() });
+        drop(files);
+        Opening::Running(Source { shared, id, child, out, stderr, skip, left: vec![], ended: false })
+    }
+
+    /// The next `frames` frames; fewer only at the end of the song.
+    fn read(&mut self, frames: usize) -> Vec<f32> {
+        let want = frames * CHANNELS;
+        while !self.ended && self.left.len() < want {
+            let need = (want - self.left.len()).max(self.skip.min(BLOCK_FRAMES) * CHANNELS) * 4;
+            let mut bytes = vec![0u8; need];
+            let mut have = 0;
+            while have < need {
+                match self.out.read(&mut bytes[have..]) {
+                    Ok(0) | Err(_) => {
+                        self.ended = true;
+                        break;
+                    }
+                    Ok(n) => have += n,
+                }
+            }
+            let whole = have - have % (CHANNELS * 4);
+            let drop = self.skip.min(whole / (CHANNELS * 4));
+            self.skip -= drop;
+            let new = bytes[drop * CHANNELS * 4..whole].chunks_exact(4).map(|b| f32::from_le_bytes([b[0], b[1], b[2], b[3]]));
+            self.left.extend(new);
+        }
+        let rest = self.left.split_off(want.min(self.left.len()));
+        std::mem::replace(&mut self.left, rest)
+    }
+
+    /// Samples `read()` gave that were not used after all: the next `read()` gives them again.
+    fn unread(&mut self, mut samples: Vec<f32>) {
+        samples.append(&mut self.left);
+        self.left = samples;
+    }
+
+    /// After the last sample: whether FFmpeg ended well, and what it said.
+    fn finish(mut self) -> (bool, String) {
+        let ok = self.child.lock().unwrap().wait().map(|s| s.success()).unwrap_or(false);
+        (ok, self.stderr.take().and_then(|h| h.join().ok()).unwrap_or_default())
+    }
 }
 
-/// `run_decoder()` once FFmpeg runs: push its audio while the generation lives.
-fn decode_from(
-    shared: &Shared,
-    job: &Job,
-    gen: u64,
-    child: &Mutex<Child>,
-    err: Option<std::process::ChildStderr>,
-    out: &mut std::process::ChildStdout,
-    mut skip: usize,
-) -> Decoded {
-    let stderr = err.map(|err| {
-        std::thread::spawn(move || {
-            std::io::BufReader::new(err).lines().map_while(Result::ok).collect::<Vec<String>>().join("\n")
-        })
-    });
-    let ahead = (AHEAD_SECONDS * job.seg.rate as f64) as usize;
-    let mut bytes = vec![0u8; BLOCK_FRAMES * CHANNELS * 4];
-    let mut have = 0usize;
-    let mut decoded = 0usize;
-    let mut cancelled = false;
+impl Drop for Source<'_> {
+    fn drop(&mut self) {
+        {
+            let mut c = self.child.lock().unwrap();
+            let _ = c.kill();
+            let _ = c.wait();
+        }
+        self.shared.files.lock().unwrap().decoding.retain(|d| d.id != self.id);
+    }
+}
+
+/// Wait while enough is buffered (false: the generation is no longer wanted).
+fn wait_room(shared: &Shared, gen: u64, rate: u32) -> bool {
+    let ahead = (AHEAD_SECONDS * rate as f64) as usize;
     loop {
-        // wait while enough is buffered
-        loop {
-            let (frames, g) = {
-                let b = shared.buf.lock().unwrap();
-                (b.frames, b.gen)
-            };
-            if g != gen {
-                cancelled = true;
-                break;
-            }
-            if frames < ahead {
-                break;
-            }
-            std::thread::sleep(Duration::from_millis(5));
-        }
-        if cancelled {
-            break;
-        }
-        let n = match out.read(&mut bytes[have..]) {
-            Ok(0) | Err(_) => 0,
-            Ok(n) => n,
+        let (frames, g) = {
+            let b = shared.buf.lock().unwrap();
+            (b.frames, b.gen)
         };
-        have += n;
-        let whole = have - have % (CHANNELS * 4);
-        if whole > 0 && (n == 0 || have == bytes.len()) {
-            let mut samples: Vec<f32> =
-                bytes[..whole].chunks_exact(4).map(|b| f32::from_le_bytes([b[0], b[1], b[2], b[3]])).collect();
-            bytes.copy_within(whole..have, 0);
-            have -= whole;
-            if skip > 0 {
-                let drop = skip.min(samples.len() / CHANNELS);
-                samples.drain(..drop * CHANNELS);
-                skip -= drop;
-            }
-            let frames = samples.len() / CHANNELS;
-            // 2.5 (11c): the VST plugins, after FFmpeg's chain (never for a generation no longer wanted)
-            let rack = shared.vst.lock().unwrap().clone();
-            if let Some(rack) = rack.filter(|_| frames > 0 && shared.buf.lock().unwrap().gen == gen) {
-                rack.process(&mut samples, job.seg.rate as f64);
-            }
-            // 2.7 (item 6, second batch): then the add-ons that process the sound
-            let chain = shared.addon_audio.lock().unwrap().clone();
-            if let Some(chain) = chain.filter(|_| frames > 0 && shared.buf.lock().unwrap().gen == gen) {
-                chain.process(&mut samples, CHANNELS as u32, job.seg.rate);
-            }
+        if g != gen {
+            return false;
+        }
+        if frames < ahead {
+            return true;
+        }
+        std::thread::sleep(Duration::from_millis(5));
+    }
+}
+
+/// Decoded samples on their way into the buffer (false: the generation is no longer wanted).
+fn emit(shared: &Shared, gen: u64, rate: u32, mut samples: Vec<f32>) -> bool {
+    let frames = samples.len() / CHANNELS;
+    if frames == 0 {
+        return true;
+    }
+    // 2.5 (11c): the VST plugins, after FFmpeg's chain (never for a generation no longer wanted)
+    let rack = shared.vst.lock().unwrap().clone();
+    if let Some(rack) = rack.filter(|_| shared.buf.lock().unwrap().gen == gen) {
+        rack.process(&mut samples, rate as f64);
+    }
+    // 2.7 (item 6, second batch): then the add-ons that process the sound
+    let chain = shared.addon_audio.lock().unwrap().clone();
+    if let Some(chain) = chain.filter(|_| shared.buf.lock().unwrap().gen == gen) {
+        chain.process(&mut samples, CHANNELS as u32, rate);
+    }
+    let mut buf = shared.buf.lock().unwrap();
+    if buf.gen != gen {
+        return false;
+    }
+    buf.frames += frames;
+    buf.items.push_back(Item::Audio(samples, 0));
+    true
+}
+
+/// Run FFmpeg for `job` from `start` seconds, dropping the first `skip`
+/// frames, and push its audio into the buffer while it is not cancelled.
+fn run_decoder<'a>(shared: &'a Shared, job: &Job, stages: &Stages, gen: u64, start: f64, skip: usize) -> Decoded<'a> {
+    match Source::open(shared, &job.seg.path, stages, gen, start, skip) {
+        Opening::Running(source) => decode_from(shared, job, gen, source),
+        Opening::Cancelled => Decoded::Cancelled,
+        Opening::Failed(why) => Decoded::Failed(why),
+    }
+}
+
+/// `run_decoder()` once FFmpeg runs: push its audio while the generation lives, up to the
+/// second a transition to another song begins (`transition::cross()`).
+fn decode_from<'a>(shared: &'a Shared, job: &Job, gen: u64, mut source: Source<'a>) -> Decoded<'a> {
+    let rate = job.seg.rate;
+    // the frame of the song the next sample is at
+    let begin = (job.seg.start * rate as f64).round() as usize;
+    let mut decoded = 0usize;
+    // the last samples pushed (`transition::cross()` warms up an equalizer with them)
+    let mut last: Vec<f32> = vec![];
+    loop {
+        if !wait_room(shared, gen, rate) {
+            return Decoded::Cancelled;
+        }
+        let at = begin + decoded;
+        let mut samples = source.read(BLOCK_FRAMES);
+        let ended = source.ended && source.left.is_empty();
+        let mut frames = samples.len() / CHANNELS;
+        // a song FFmpeg gave nothing of is decoded again from its start, or has failed
+        if let Some(t) = transition::due(shared, job, at, frames, ended && at + frames > begin) {
+            let before = t.first.saturating_sub(at).min(frames);
+            source.unread(samples.split_off(before * CHANNELS));
+            frames = before;
             if frames > 0 {
-                decoded += frames;
-                let mut buf = shared.buf.lock().unwrap();
-                if buf.gen != gen {
-                    cancelled = true;
-                    break;
+                last.clone_from(&samples);
+            }
+            if !emit(shared, gen, rate, samples) {
+                return Decoded::Cancelled;
+            }
+            decoded += frames;
+            match transition::cross(shared, job, gen, &mut source, begin + decoded, &last, t) {
+                transition::Crossing::Crossed(c) => return Decoded::Crossed(c),
+                transition::Crossing::Cancelled => return Decoded::Cancelled,
+                transition::Crossing::Left => {
+                    if source.ended && source.left.is_empty() {
+                        break;
+                    }
+                    continue; // the other song cannot be played: this one goes on
                 }
-                buf.frames += frames;
-                buf.items.push_back(Item::Audio(samples, 0));
             }
         }
-        if n == 0 {
+        if frames > 0 {
+            last.clone_from(&samples);
+            if !emit(shared, gen, rate, samples) {
+                return Decoded::Cancelled;
+            }
+            decoded += frames;
+        }
+        if ended {
             break;
         }
     }
-    if cancelled {
-        let mut c = child.lock().unwrap();
-        let _ = c.kill();
-        let _ = c.wait();
-        return Decoded::Cancelled;
-    }
-    let ok = child.lock().unwrap().wait().map(|s| s.success()).unwrap_or(false);
-    let errors = stderr.and_then(|h| h.join().ok()).unwrap_or_default();
+    let (ok, errors) = source.finish();
     Decoded::Done(decoded, ok, errors)
 }
 
 fn decode_loop(shared: Arc<Shared>, mut job: Job) {
+    let shared: &Shared = &shared;
+    // 2.42: the song a transition went over to, already decoding
+    let mut crossed: Option<(Source, Stages)> = None;
     loop {
         let gen = job.gen;
         let alive = |s: &Shared| s.buf.lock().unwrap().gen == gen;
-        if !alive(&shared) {
+        if !alive(shared) {
             return;
         }
-        let mut stages = job.stages(&shared); // before Begin: the callback reads the segment's `changed` there
-        {
+        let (going, mut stages) = match crossed.take() {
+            Some((source, stages)) => (Some(source), stages), // `transition::cross()` began it
+            None => (None, job.stages(shared)), // before Begin: the callback reads the segment's `changed` there
+        };
+        if going.is_none() {
             let mut buf = shared.buf.lock().unwrap();
             if buf.gen != gen {
                 return;
@@ -1238,21 +1349,24 @@ fn decode_loop(shared: Arc<Shared>, mut job: Job) {
             buf.items.push_back(Item::Begin(job.seg.id));
         }
         let decode = |job: &Job, stages: &Stages| {
-            let mut result = run_decoder(&shared, job, stages, gen, job.seg.start, 0);
+            let mut result = run_decoder(shared, job, stages, gen, job.seg.start, 0);
             // FFmpeg cannot seek in some short files (FLAC without a seek table) and
             // then gives nothing: decode from the start and drop the audio before
             if matches!(result, Decoded::Done(0, true, _)) && job.seg.start > 0.0 {
                 let skip = (job.seg.start * job.seg.rate as f64).round() as usize;
-                result = run_decoder(&shared, job, stages, gen, 0.0, skip);
+                result = run_decoder(shared, job, stages, gen, 0.0, skip);
             }
             result
         };
-        let mut result = decode(&job, &stages);
+        let mut result = match going {
+            Some(source) => decode_from(shared, &job, gen, source),
+            None => decode(&job, &stages),
+        };
         // 2.5: FFmpeg refused the DSP chain: the song plays without it, and the engine says why
         // (a decoder stopped by a write or a song change is no refused chain: 2.6, 1z)
         if let Decoded::Done(0, false, errors) = &result {
-            if stages.dsp.is_some() && alive(&shared) && refuse_dsp(&shared, errors) {
-                stages = job.stages(&shared);
+            if stages.dsp.is_some() && alive(shared) && refuse_dsp(shared, errors) {
+                stages = job.stages(shared);
                 result = decode(&job, &stages);
                 if matches!(result, Decoded::Done(0, false, _)) {
                     shared.dsp.lock().unwrap().refused.clear(); // not the chain's fault: the song cannot be played
@@ -1262,8 +1376,13 @@ fn decode_loop(shared: Arc<Shared>, mut job: Job) {
         let (decoded, ok, errors) = match result {
             Decoded::Done(d, ok, e) => (d, ok, e),
             Decoded::Cancelled => return,
+            Decoded::Crossed(c) => {
+                job = c.job;
+                crossed = Some((c.source, c.stages));
+                continue;
+            }
             Decoded::Failed(why) => {
-                if alive(&shared) {
+                if alive(shared) {
                     let (message, entry) = failure(&job.seg.path, &why, playerror::START);
                     let mut buf = shared.buf.lock().unwrap();
                     if buf.gen == gen {
@@ -1277,7 +1396,7 @@ fn decode_loop(shared: Arc<Shared>, mut job: Job) {
         if failed {
             // 2.6 (1z): one sentence for the LCD, FFmpeg's whole output in the log (12); nothing
             // for a song that was stopped meanwhile (a seek, a skip, another song, quit)
-            if !alive(&shared) {
+            if !alive(shared) {
                 return;
             }
             let (message, entry) = failure(&job.seg.path, &errors, playerror::DECODE);
@@ -1327,7 +1446,7 @@ fn decode_loop(shared: Arc<Shared>, mut job: Job) {
         drop(buf);
         let mono = if n.song.channels > 0 { n.song.channels == 1 } else { song_channels(&n.path) == 1 };
         job = Job { seg, gen, mono, key: job.key };
-        if !alive(&shared) {
+        if !alive(shared) {
             return;
         }
     }
@@ -1737,6 +1856,7 @@ impl Engine {
             glitches: Mutex::new(Glitches::default()),
             reroute: AtomicBool::new(cfg!(target_os = "android")),
             lost: Mutex::new(None),
+            transition: Mutex::new(None),
             dead: AtomicBool::new(false),
         });
         let weak = Arc::downgrade(&shared);
@@ -1886,7 +2006,9 @@ impl Engine {
             eq.1 = state.clone();
         }
         // 2.5: while the DSP chain or a VST plugin is on, FFmpeg runs the equalizer: heard at once (FFmpeg restarts)
-        if self.shared.dsp.lock().unwrap().used().is_some() || self.shared.outside_ffmpeg() {
+        // (2.42: also for a song a transition gave the player's equalizer in FFmpeg)
+        let crossed = self.live_segment().is_some_and(|s| s.eq_ffmpeg && self.song_eq_of(&s.path).is_none());
+        if crossed || self.shared.dsp.lock().unwrap().used().is_some() || self.shared.outside_ffmpeg() {
             self.restart_soon();
         }
     }
@@ -2075,10 +2197,10 @@ impl Engine {
         let retake = self.shared.retake.lock().unwrap().take();
         if let Some(r) = retake {
             if self.shared.buf.lock().unwrap().gen == r.gen {
-                let next = self.shared.next.lock().unwrap().take().map(|n| (n.path, n.song)).or(r.chained);
                 let paused = self.is_paused();
                 self.start(&r.path, r.pos, r.song, Some(r.token), paused);
-                if let Some((path, song)) = next {
+                let waiting = self.shared.next.lock().unwrap().is_some();
+                if let (Some((path, song)), false) = (r.chained, waiting) {
                     self.set_next(Some((&path, song)));
                 }
             }
@@ -2196,12 +2318,20 @@ impl Engine {
     }
 
     /// The song to go on with gaplessly when this one ends (None = stop there).
-    pub fn set_next(&self, next: Option<(&str, Song)>) {
+    pub fn set_next(&mut self, next: Option<(&str, Song)>) {
+        self.set_next_blended(next, None);
+    }
+
+    /// `set_next()`; `blend` (2.42, the setting Crossfade): over how many seconds the song playing
+    /// goes over into it, and how long the song playing is.
+    pub fn set_next_blended(&mut self, next: Option<(&str, Song)>, blend: Option<(f64, f64)>) {
         let next = next.map(|(p, song)| {
             let song = if song.rate == 0 { song_of_file(p) } else { song };
             let o = self.plan_on_open_output(&song);
-            Next { path: p.to_string(), song, key: o.key, plan: o.plan, native: o.native }
+            let crossfade = blend.and_then(|b| self.crossfade_plan(&song, b));
+            Next { path: p.to_string(), song, key: o.key, plan: o.plan, native: o.native, crossfade }
         });
+        self.next_replaced(next.as_ref());
         *self.shared.next.lock().unwrap() = next;
     }
 
@@ -2443,12 +2573,15 @@ impl Engine {
         // waiting for them would replay a moment of the new song
         self.restart_due = None;
         if token.is_none() {
+            *self.shared.transition.lock().unwrap() = None; // 2.42: it was the song before's
             // 2.6 (1z): what the songs before did no longer matters (as the Python engine's new
             // generation): a Started of the song replaced, not yet taken, was read as a gapless
             // follow and made the app ignore this song's failure
             self.shared.events.lock().unwrap().retain(|e| matches!(e, Event::OutputError(_)));
         }
         self.shared.paused.store(paused, Ordering::Relaxed);
+        // the same song from another second (2.42): the song after it still follows
+        let follows = token.and_then(|t| self.following(t));
         *self.shared.next.lock().unwrap() = None;
         self.shared.heard_seg.store(0, Ordering::Relaxed);
         self.shared.heard_frames.store(0, Ordering::Relaxed);
@@ -2510,6 +2643,9 @@ impl Engine {
         }
         self.shared.started_seg.store(seg.id, Ordering::Relaxed);
         self.current = Some(seg.clone());
+        if let Some((path, song, blend)) = follows {
+            self.set_next_blended(Some((&path, song)), blend);
+        }
         let mono = song.channels == 1;
         spawn_decoder(self.shared.clone(), Job { seg, gen, mono, key: opened.key });
         token
@@ -3015,6 +3151,7 @@ impl Engine {
         buf.frames = 0;
         drop(buf);
         *self.shared.next.lock().unwrap() = None;
+        *self.shared.transition.lock().unwrap() = None;
         self.shared.heard_seg.store(0, Ordering::Relaxed);
         self.shared.started_seg.store(0, Ordering::Relaxed);
         self.current = None;

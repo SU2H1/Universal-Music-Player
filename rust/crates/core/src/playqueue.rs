@@ -658,6 +658,28 @@ impl PlayQueue {
         self.queued.splice(0..0, paths.iter().cloned());
     }
 
+    /// 2.42: the song playing went over to `path` (a transition): it becomes the current song.  When
+    /// it is not the one that follows anyway, it comes in between as a queued one does, and the
+    /// queue goes on after it.
+    pub fn cross_to(&mut self, path: &str) {
+        if self.current().is_none() {
+            return;
+        }
+        let top = self.top.max(self.pos);
+        if self.pos == top && self.queued.first().is_some_and(|q| q == path) {
+            self.queued.remove(0);
+            self.insert_order(self.pos + 1, path.to_string(), true);
+        } else if (self.pos < top || self.queued.is_empty()) && self.order.get(self.pos + 1).is_some_and(|p| p == path) {
+            self.pos += 1;
+            self.top = top.max(self.pos);
+            return;
+        } else {
+            self.insert_order(self.pos + 1, path.to_string(), true);
+        }
+        self.pos += 1;
+        self.top = top + 1;
+    }
+
     /// Add to Queue: these songs come after the songs queued earlier, then the list goes on.
     pub fn add_to_queue(&mut self, paths: &[String]) {
         self.queued.extend(paths.iter().cloned());
@@ -966,6 +988,40 @@ mod tests {
         let want: Vec<String> = strs(data.get("shuffled_9").unwrap()).into_iter().flatten().collect();
         assert_eq!(shuffled(&items, &mut SplitMix64::new(9)), want);
         assert_eq!((number("3/12"), number(" 07 "), number("x"), number("")), (3, 7, 0, 0));
+    }
+
+    #[test]
+    fn a_transition_241_makes_its_song_the_current_one_and_the_queue_goes_on() {
+        let songs: Vec<Song> = (1..=6)
+            .map(|n| Song {
+                path: format!("/m/{n}.flac"),
+                title: format!("Song {n}"),
+                artist: "A".into(),
+                album: "X".into(),
+                album_artist: String::new(),
+                genre: String::new(),
+                disc: 1,
+                track: n,
+                year: String::new(),
+            })
+            .collect();
+        let p: Vec<String> = songs.iter().map(|s| s.path.clone()).collect();
+        let mut q = PlayQueue::new(songs, p.clone(), "off", "off", 1);
+        q.start(&p[0]);
+        // a song from further down the list: it comes in between, the list goes on
+        q.cross_to(&p[4]);
+        assert_eq!((q.current(), q.up_next(1).first().map(String::as_str)), (Some(p[4].as_str()), Some(p[1].as_str())));
+        // the one that follows anyway is just the next one
+        q.cross_to(&p[1]);
+        assert_eq!((q.current(), q.up_next(1).first().map(String::as_str)), (Some(p[1].as_str()), Some(p[2].as_str())));
+        // one that waits in the queue is taken from it; another goes ahead of those waiting
+        q.add_to_queue(&[p[5].clone(), p[3].clone()]);
+        q.cross_to(&p[5]);
+        assert_eq!((q.current(), q.up_next(1).first().map(String::as_str)), (Some(p[5].as_str()), Some(p[3].as_str())));
+        q.cross_to(&p[0]);
+        assert_eq!((q.current(), q.up_next(1).first().map(String::as_str)), (Some(p[0].as_str()), Some(p[3].as_str())));
+        // Previous goes back over what was heard
+        assert_eq!(q.previous().as_deref(), Some(p[5].as_str()));
     }
 
     #[test]

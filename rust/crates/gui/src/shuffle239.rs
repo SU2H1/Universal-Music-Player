@@ -95,10 +95,17 @@ fn shuffle_239_follows_what_the_user_skips_and_likes() {
     let ctx = egui::Context::default();
     let mut p = start(&ctx, &cfg);
     let up = |p: &Player| p.queue.as_ref().unwrap().up_next(100);
-    // how early the techno songs come: their mean place in Up Next
-    let techno = |p: &Player| {
-        let places: Vec<usize> = up(p).iter().enumerate().filter(|(_, x)| !is_jazz(number(x))).map(|(i, _)| i).collect();
+    // how early the techno songs come: their mean place in an order, and in Up Next
+    let place = |order: Vec<String>| {
+        let places: Vec<usize> = order.iter().enumerate().filter(|(_, x)| !is_jazz(number(x))).map(|(i, _)| i).collect();
         places.iter().sum::<usize>() as f64 / places.len() as f64
+    };
+    let techno = |p: &Player| place(up(p));
+    // ... and on average over 100 draws, since how far one draw's songs move is up to chance
+    // (a draw that has them late already moves them little)
+    let on_average = |p: &mut Player| {
+        let w = p.weigher(None);
+        (0..100).map(|seed| place(w.arrange(paths[1..].to_vec(), &[], seed))).sum::<f64>() / 100.0
     };
 
     // ---- techno skipped again and again in this sitting, as the play history has it
@@ -106,6 +113,7 @@ fn shuffle_239_follows_what_the_user_skips_and_likes() {
     p.play_list(paths.clone(), Some(&paths[0]), "Library");
     assert_eq!(up(&p).len(), SONGS - 1);
     let (before, order) = (techno(&p), up(&p));
+    let average = on_average(&mut p);
     let skipped: Vec<Track> = [1, 3, 5, 7, 9].iter().map(|n| p.lib.track(&paths[*n]).unwrap().clone()).collect();
     let now = crate::foryou::now();
     for (i, t) in skipped.iter().enumerate() {
@@ -113,7 +121,9 @@ fn shuffle_239_follows_what_the_user_skips_and_likes() {
     }
     p.history_gen += 1;
     p.shuffle_adapts(None);
-    assert!(techno(&p) > before + 2.0, "techno at {before} before, at {} after the skips", techno(&p));
+    assert!(techno(&p) > before, "techno at {before} before, at {} after the skips", techno(&p));
+    let average_skipped = on_average(&mut p);
+    assert!(average_skipped > average + 2.0, "techno at {average} before, at {average_skipped} after the skips, on average");
     assert_eq!(p.queue.as_ref().unwrap().current(), Some(paths[0].as_str()), "the song playing plays on");
     let sorted = |mut v: Vec<String>| {
         v.sort();
@@ -126,7 +136,9 @@ fn shuffle_239_follows_what_the_user_skips_and_likes() {
     // ---- a techno song liked: they come nearer again
     let skips = techno(&p);
     p.toggle_like(&paths[11]);
-    assert!(techno(&p) < skips, "{skips} -> {}", techno(&p));
+    assert!(techno(&p) <= skips, "{skips} -> {}", techno(&p));
+    let liked = on_average(&mut p);
+    assert!(liked < average_skipped, "{average_skipped} -> {liked} on average");
 
     // ---- disliked: gone from Up Next at once
     let next = up(&p)[0].clone();

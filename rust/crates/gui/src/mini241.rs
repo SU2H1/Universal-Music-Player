@@ -240,6 +240,9 @@ fn the_mini_player_242() {
     }
     // the window keeps its place while it is open
     assert_eq!(a.mini.as_ref().unwrap().0.position, window.position);
+    // and the logo it opened with (another `Arc` would be set again in every pass)
+    let logo = |b: &egui::ViewportBuilder| b.icon.clone().expect("the app's logo");
+    assert!(std::sync::Arc::ptr_eq(&logo(&a.mini.as_ref().unwrap().0), &logo(&window)));
 
     // a click on the position: the other line
     let seek = a.p.mini_hits().seek.unwrap();
