@@ -42,6 +42,10 @@ on:
         description: "Only clean up the release notes (no scan)"
         type: boolean
         default: false
+      keep_virustotal:
+        description: "Keep VirusTotal's latest existing report (no new analysis; minutes instead of an hour, for old releases)"
+        type: boolean
+        default: false
   schedule:
     - cron: "41 4 * * *"
 
@@ -137,6 +141,7 @@ jobs:
             EXTRA=(--require-results --minutes 75)
           else
             EXTRA=(--opentip-upload-all)     # refreshes have time to send the archives to Kaspersky too
+            if [ "${{ inputs.keep_virustotal }}" = true ]; then EXTRA+=(--keep-virustotal); fi
           fi
           python3 packaging/av_scan.py "${NOTES[@]}" --json av-results.json \
             --build-url "${{ steps.rel.outputs.build_url }}" "${EXTRA[@]}" "${INNER[@]}" inner/*.exe release-files/*
