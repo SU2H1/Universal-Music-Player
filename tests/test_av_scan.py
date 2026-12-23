@@ -279,15 +279,15 @@ def test_kaspersky_column_shows_only_kaspersky_own_verdict(tmp_path, monkeypatch
     monkeypatch.setenv("KASPERSKY_OPENTIP_API_KEY", "o")
     real_check = av_scan.OpenTIP.check
 
-    def check(self, target, upload, zone="Grey"):
+    def check(self, target, upload, zone="Grey", reupload_grey=False):
         reply = {"Zone": zone, "FileGeneralInfo": {"FileStatus": "NotCategorized"}}
         self.transport = lambda method, url, headers=None, data=None, timeout=0: (200, json.dumps(reply).encode())
-        return real_check(self, target, upload)
+        return real_check(self, target, upload, reupload_grey)
 
     monkeypatch.setattr(av_scan.OpenTIP, "check", check)
     assert av_scan.main(args) == 0                     # not judged by Kaspersky: says so, no VirusTotal stand-in
     assert kaspersky_cell() == f"[not categorized by Kaspersky yet (Grey zone)]({opentip})"
-    monkeypatch.setattr(av_scan.OpenTIP, "check", lambda self, target, upload: check(self, target, upload, "Green"))
+    monkeypatch.setattr(av_scan.OpenTIP, "check", lambda self, target, upload, **kw: check(self, target, upload, "Green"))
     assert av_scan.main(args) == 0
     assert kaspersky_cell() == f"[Clean (Green zone)]({opentip})"
     assert "on VirusTotal" not in notes_out.read_text(encoding="utf-8")
@@ -341,3 +341,20 @@ def test_keep_virustotal_page_says_when_virustotal_last_analysed(tmp_path):
     sec = av_scan.render("v1", [t], table, "", now=dt.datetime(2026, 12, 23, 15, 0), keep_vt=True)
     assert "latest existing analysis" in sec and "2025-12-23" in sec and "did not ask VirusTotal" in sec
     assert "latest existing analysis" not in av_scan.render("v1", [t], table, "", now=dt.datetime(2026, 12, 23, 15, 0))
+
+
+def test_grey_file_is_sent_to_kaspersky_again_only_when_asked(tmp_path):
+    t = _target(tmp_path)
+    calls = []
+
+    def transport(method, url, headers=None, data=None, timeout=0):
+        calls.append(method)
+        zone = "Green" if "POST" in calls else "Grey"
+        return 200, json.dumps({"Zone": zone}).encode()
+
+    tip = av_scan.OpenTIP("k", transport=transport)
+    assert tip.check(t, upload=False).summary.startswith("not categorized")
+    assert calls == ["GET"]                                   # default: a Grey file is not sent again
+    calls.clear()
+    r = tip.check(t, upload=False, reupload_grey=True)
+    assert calls == ["GET", "POST", "GET"] and r.status == "clean"   # sent again; Kaspersky's new answer is shown

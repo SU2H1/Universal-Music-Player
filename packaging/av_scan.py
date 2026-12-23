@@ -245,17 +245,30 @@ class OpenTIP:
         # The portal's own report links use the upper-case hash.
         return f"https://opentip.kaspersky.com/{sha.upper()}/results?tab=upload"
 
-    def check(self, t: Target, upload: bool) -> Result:
+    @staticmethod
+    def _grey(js) -> bool:
+        return isinstance(js, dict) and str(js.get("Zone") or js.get("zone") or "").strip().lower() == "grey"
+
+    def check(self, t: Target, upload: bool, reupload_grey: bool = False) -> Result:
         headers = {"x-api-key": self.key, "accept": "application/json"}
         status, body = self.transport("GET", f"{self.base}/search/hash?request={t.sha256}", headers=headers)
         js = _json(body) if status == 200 else None
-        if (js is None or not js) and upload and t.size <= 256 * 1024 * 1024:
+        # A file Kaspersky knows but has not judged (Grey zone) is sent again when asked to, and then
+        # looked up once more; whatever it answers is what the page shows.
+        again = reupload_grey and self._grey(js)
+        if ((js is None or not js) or again) and (upload or again) and t.size <= 256 * 1024 * 1024:
             with open(t.path, "rb") as f:
                 data = f.read()
             status, body = self.transport(
                 "POST", f"{self.base}/scan/file?filename={urllib.parse.quote(t.name)}",
                 headers={**headers, "content-type": "application/octet-stream"}, data=data, timeout=1800)
-            js = _json(body) if status == 200 else None
+            new = _json(body) if status == 200 else None
+            print(f"OpenTIP {t.name}: uploaded again, HTTP {status}")
+            if again:   # look the file up again: the upload's own reply may not carry the verdict
+                status, body = self.transport("GET", f"{self.base}/search/hash?request={t.sha256}", headers=headers)
+                new = _json(body) if status == 200 else new
+            if new is not None or not again:
+                js = new
         print(f"OpenTIP {t.name}: HTTP {status} {json.dumps(js)[:600] if js is not None else body[:200]!r}")
         if js is None:
             return Result("error" if status not in (0, 404) else "pending",
@@ -618,6 +631,9 @@ def main(argv=None) -> int:
     ap.add_argument("--opentip-upload-all", action="store_true",
                     help="also upload the release archives to Kaspersky OpenTIP when it does not know them "
                          "(slow, so only the daily refresh does it; the .exe files are always uploaded)")
+    ap.add_argument("--opentip-reupload-grey", action="store_true",
+                    help="send a file to Kaspersky OpenTIP again when it answers Grey zone (not judged yet), "
+                         "then look it up again")
     ap.add_argument("--whats-new", help="RELEASE_NOTES.md: this version's \"What's new\" section is taken from it")
     ap.add_argument("--notes-only", action="store_true",
                     help="only make the notes describe this version alone; scan nothing, keep the antivirus section")
@@ -694,7 +710,8 @@ def main(argv=None) -> int:
         tip = OpenTIP(kas_key)
         for t in targets:
             try:
-                r = tip.check(t, upload=t.is_exe or args.opentip_upload_all)
+                r = tip.check(t, upload=t.is_exe or args.opentip_upload_all,
+                               reupload_grey=args.opentip_reupload_grey)
             except Exception as exc:  # noqa: BLE001 - one service must not break the report
                 print(f"OpenTIP {t.name}: {exc!r}")
                 r = Result("error", "no result", OpenTIP.gui(t.sha256))
