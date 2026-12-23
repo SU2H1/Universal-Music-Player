@@ -25,13 +25,13 @@ const WAVE_H: f32 = 58.0;
 const ROW_H: f32 = 44.0;
 const COVER: f32 = 48.0;
 
-/// The list of songs a song control's button opened.
+/// The list of songs a song control's button opened, or a stage shows (2.46).
 #[derive(Default)]
-struct Picker {
+pub(crate) struct Picker {
     key: String,
     query: String,
     /// the songs shown, for the words and the library they were worked out for
-    shown: Option<(Vec<String>, u64, Arc<Vec<String>>)>,
+    pub(crate) shown: Option<(Vec<String>, u64, Arc<Vec<String>>)>,
 }
 
 /// What the controls of a window or a stage (`addonstage.rs`) keep between frames.
@@ -151,7 +151,7 @@ pub fn addon_window(p: &mut Player, ctx: &egui::Context, pal: &Palette) {
             let width = 620.0f32.min(screen.width() - 80.0);
             ui.set_width(width);
             if let Some(mut picker) = panel.bench.picker.take() {
-                match picker_ui(p, ui, pal, &mut picker, screen.height() - 220.0) {
+                match picker_ui(p, ui, pal, &mut picker, screen.height() - 220.0, true) {
                     Picked::Song(path) => {
                         let song = p.lib.track(&path).map(a::song_json).unwrap_or_else(|| a::path_json(&path));
                         told = Some((picker.key.clone(), song));
@@ -391,17 +391,17 @@ fn paint_wave(ui: &Ui, pal: &Palette, r: Rect, heights: Option<&[f32]>, count: u
     }
 }
 
-enum Picked {
+pub(crate) enum Picked {
     Song(String),
     Back,
     Nothing,
 }
 
-/// The library's songs with a search box; a click chooses one.
-fn picker_ui(p: &mut Player, ui: &mut Ui, pal: &Palette, picker: &mut Picker, height: f32) -> Picked {
+/// The library's songs with a search box; a click chooses one (`back`: with a Back button).
+pub(crate) fn picker_ui(p: &mut Player, ui: &mut Ui, pal: &Palette, picker: &mut Picker, height: f32, back: bool) -> Picked {
     let mut picked = Picked::Nothing;
     ui.horizontal(|ui| {
-        if ui.button(tr!("Back")).clicked() {
+        if back && ui.button(tr!("Back")).clicked() {
             picked = Picked::Back;
         }
         let first = picker.shown.is_none();

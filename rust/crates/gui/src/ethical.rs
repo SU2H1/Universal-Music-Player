@@ -110,7 +110,10 @@ impl Player {
                     let label = self.entry_label(key);
                     self.sidebar_entry(ui, pal, key, &label);
                 } else {
-                    let label = i18n::tr(layout::ethical_name(key)).to_string();
+                    let label = match layout::ethical_name(key) {
+                        "" => self.entry_label(key), // (an add-on)
+                        name => i18n::tr(name).to_string(),
+                    };
                     let before = self.layout_ui.sidebar_rows.len();
                     self.sidebar_entry(ui, pal, key, &label);
                     // Explore is the Song Map: its tooltip says so

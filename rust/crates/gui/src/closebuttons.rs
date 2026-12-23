@@ -450,7 +450,7 @@ fn every_window_has_a_close_button_that_closes_it() {
         let manifest = realhires::addons::probe_here(&built["stage"]).unwrap();
         p.addons.list.install(&built["stage"], manifest).unwrap();
         run_until(&ctx, &mut p, "the add-on", |p| p.addons.list.status("test.stage") == realhires::addons::Status::Running);
-        p.open_addon_stage("test.stage", "Test Stage");
+        p.open_addon_stage("test.stage");
         run_until(&ctx, &mut p, "its picture", |p| p.addons.stage.as_ref().is_some_and(|s| s.shown.is_some()));
         settle(&ctx, &mut p);
         let x = p.addons.stage.as_ref().unwrap().close_rect.expect("the X").center();

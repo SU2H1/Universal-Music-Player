@@ -87,6 +87,9 @@ pub enum Page {
     Home,
     /// issue #13 item 9: the Equalizer as a page, for a phone's EQ tab (`eqwin::eq_page()`)
     Equalizer,
+    /// 2.46: the screen of an add-on (its id), which covers the window: `go()` opens it over the
+    /// page shown (`addonstage.rs`), so it is never the page itself
+    Addon(String),
 }
 
 impl Page {
@@ -125,6 +128,7 @@ impl Page {
             Page::Instrumental => n_!("Instrumental"),
             Page::Home => n_!("Home"),
             Page::Equalizer => n_!("Equalizer"),
+            Page::Addon(_) => n_!("Add-ons"),
         }
     }
 
@@ -3727,6 +3731,9 @@ impl Player {
 
     /// Open a page (a new page clears the Forward list, as in a browser).
     pub fn go(&mut self, page: Page) {
+        if let Page::Addon(id) = &page {
+            return self.open_addon_stage(id);
+        }
         if self.page != page {
             self.forward.clear();
             self.enter(page);

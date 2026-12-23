@@ -3908,3 +3908,16 @@ The user, about copying songs to the phone: "Make it work via just normal usb co
   theme, and is listed first on the Network page.
 - **Wi-Fi stays as the second way**, for copying without a cable; its switch says so now. USB tethering still works but is
   no longer recommended.
+
+## 2.46: choosing the song on the karaoke screen (built on 2026-12-23)
+
+The user: "Make karaoke UI so user can choose song not needing to play then open karaoke page".
+
+### Settled while building
+
+- **Karaoke has its own entry** in the sidebar and on the Library page while the add-on is installed and on, and so has any
+  other add-on with a screen of its own. It opens the screen over the page that is open, and closing it returns there.
+- **The list of songs is the player's own** (search box, covers, lengths), so it looks the same in every add-on and theme.
+  Music that plays goes on until a song is chosen.
+- **While singing**, Choose a song pauses the song and shows the list; Back goes on where it was. The score has the button too.
+- A song's menu still starts karaoke with the songs chosen, one after the other.

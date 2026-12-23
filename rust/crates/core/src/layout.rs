@@ -298,6 +298,9 @@ pub const LIBRARY: [(&str, &str); 20] = [
 ];
 pub const PLAYLIST_PREFIX: &str = "playlist:";
 pub const TAB_PREFIX: &str = "tab:";
+/// 2.46: an add-on with a screen of its own (its id), such as Karaoke, after Audiobooks: it is
+/// opened there, without a song playing.  It is no page the app can start on.
+pub const ADDON_PREFIX: &str = "addon:";
 pub const HEAD_PREFIX: &str = "head:";
 const ACTIONS: [&str; 2] = ["new_playlist", "new_tab"];
 
@@ -402,7 +405,7 @@ impl Default for Layout {
 // ------------------------------------------------------------------ keys ---
 
 fn dynamic(key: &str) -> bool {
-    [PLAYLIST_PREFIX, TAB_PREFIX].iter().any(|p| key.starts_with(p) && key.len() > p.len())
+    [PLAYLIST_PREFIX, TAB_PREFIX, ADDON_PREFIX].iter().any(|p| key.starts_with(p) && key.len() > p.len())
 }
 
 fn sized(key: &str) -> bool {
@@ -421,16 +424,16 @@ pub fn sidebar_key(key: &str) -> bool {
 
 /// A key of the Library page's list.
 pub fn library_key(key: &str) -> bool {
-    sized(key) && (LIBRARY.iter().any(|(k, _)| *k == key) || (key.starts_with(TAB_PREFIX) && key.len() > TAB_PREFIX.len()))
+    sized(key) && (LIBRARY.iter().any(|(k, _)| *k == key) || (dynamic(key) && !key.starts_with(PLAYLIST_PREFIX)))
 }
 
 /// An entry that is a page (one the app can start on): the sidebar's entries but the
 /// headings and New Playlist… / New Tab…, and Quality Check (not Settings).
 pub fn page_key(key: &str) -> bool {
-    (sidebar_key(key) && !is_heading(key) && !ACTIONS.contains(&key)) || key == "quality"
+    (sidebar_key(key) && !is_heading(key) && !ACTIONS.contains(&key) && !key.starts_with(ADDON_PREFIX)) || key == "quality"
 }
 
-/// The English name of a fixed entry or heading ("" for a playlist or a tab).
+/// The English name of a fixed entry or heading ("" for a playlist, a tab or an add-on).
 pub fn entry_name(key: &str) -> &'static str {
     LIBRARY.iter().chain(SIDEBAR.iter()).chain(FOOT.iter()).rev().find(|(k, _)| *k == key).map(|(_, n)| *n).unwrap_or("")
 }
@@ -463,6 +466,14 @@ pub fn library_entries<T: AsRef<str>>(tabs: &[T]) -> Vec<String> {
         .map(|(k, _)| k.to_string())
         .chain(tabs.iter().map(|t| t.as_ref()).filter(|t| !t.is_empty()).map(|t| format!("{TAB_PREFIX}{t}")));
     dedup(out)
+}
+
+/// `entries` (the sidebar's or the Library page's) with the add-ons that have a screen of their
+/// own (their ids) after Audiobooks.
+pub fn with_addons<A: AsRef<str>>(mut entries: Vec<String>, addons: &[A]) -> Vec<String> {
+    let at = entries.iter().position(|k| k == "audiobooks").map_or(entries.len(), |i| i + 1);
+    entries.splice(at..at, addons.iter().map(|a| format!("{ADDON_PREFIX}{}", a.as_ref())));
+    entries
 }
 
 // ---------------------------------------------------------------- values ---
@@ -894,6 +905,23 @@ mod tests {
         assert_eq!(default_phone_tabs("skinhead"), PHONE_TABS_DEFAULT);
         assert!(PHONE_PAGES_SKINHEAD.iter().all(|k| PHONE_TABS.iter().any(|(x, _)| x == k)));
         assert!(SKINHEAD_TABS.iter().all(|(k, _)| PHONE_PAGES_SKINHEAD.contains(k)));
+    }
+
+    /// 2.46: an add-on's screen is an entry of the sidebar and of the Library page, after
+    /// Audiobooks; it can be moved and hidden as the others, and the app cannot start on it.
+    #[test]
+    fn an_add_ons_screen_is_an_entry() {
+        let none: [&str; 0] = [];
+        let key = "addon:ump.karaoke";
+        for entries in [sidebar_entries(&none, &none), library_entries(&none)] {
+            let with = with_addons(entries.clone(), &["ump.karaoke"]);
+            assert_eq!(with.len(), entries.len() + 1);
+            let at = with.iter().position(|k| k == key).unwrap();
+            assert_eq!(with[at - 1], "audiobooks");
+            assert_eq!(with_addons(entries.clone(), &none), entries);
+        }
+        assert!(sidebar_key(key) && library_key(key) && !page_key(key));
+        assert!(!sidebar_key("addon:") && !library_key("addon:"));
     }
 
     /// 2.11 (issue #13 item 16: "provide it to github"): `docs/layouts/mainstream.json` is the

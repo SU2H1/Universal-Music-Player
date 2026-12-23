@@ -19,7 +19,7 @@ use realhires::addons::{self as a, Want};
 use realhires::json::Value;
 use realhires::tr;
 
-use crate::addonpanel::{control_ui, Bench};
+use crate::addonpanel::{control_ui, picker_ui, Bench, Picked, Picker};
 use crate::icons::{self, Icon};
 use crate::look::{self, Palette};
 use crate::player::{fmt_time, Player};
@@ -47,6 +47,8 @@ pub struct StageUi {
     backdrop: Option<Backdrop>,
     /// what the controls keep between frames, and how wide each was drawn last
     bench: Bench,
+    /// 2.46: the list of songs to choose from (its search is kept while the stage is open)
+    picker: Picker,
     widths: Vec<f32>,
     /// answers whose controls are older than what the user just did
     stale: u8,
@@ -171,6 +173,7 @@ impl Player {
                     st.stale = st.stale.saturating_sub(1);
                     if let Some(old) = &mut st.shown {
                         stage.controls = std::mem::take(&mut old.controls);
+                        stage.songs = old.songs.take();
                     }
                 }
                 let holds = stage.hold;
@@ -199,15 +202,30 @@ impl Player {
             full: self.full_screen.is_some(),
             backdrop: None,
             bench: Bench::default(),
+            picker: Picker::default(),
             widths: vec![],
             stale: 0,
             close_rect: None,
         });
     }
 
-    /// Open its screen in Settings → Add-ons: with the song that plays.
-    pub fn open_addon_stage(&mut self, addon: &str, name: &str) {
-        self.start_stage(addon, name);
+    /// Open its screen in Settings → Add-ons, or its entry in the sidebar and on the Library
+    /// page (2.46): no song has to play.
+    pub fn open_addon_stage(&mut self, addon: &str) {
+        if !self.stage_addons().iter().any(|a| a == addon) {
+            return;
+        }
+        let name = self.addons.list.entry(addon).map(|e| e.manifest.name.clone()).unwrap_or_default();
+        self.start_stage(addon, &name);
+    }
+
+    /// 2.46: the ids of the running add-ons with a screen of their own (the desktop's only).
+    pub(crate) fn stage_addons(&self) -> Vec<String> {
+        if cfg!(target_os = "android") {
+            return vec![];
+        }
+        let runs = |id: &str| matches!(self.addons.list.status(id), a::Status::Running | a::Status::Starting);
+        self.addons.list.entries.iter().filter(|e| e.manifest.stage && runs(&e.manifest.id)).map(|e| e.manifest.id.clone()).collect()
     }
 
     /// The user closed the stage: the add-on is told, and the next song follows again.
@@ -298,6 +316,7 @@ pub fn stage_ui(p: &mut Player, ui: &mut Ui, pal: &Palette) {
                 painter.text(r.center(), egui::Align2::CENTER_CENTER, &st.name, look::title(28.0), Color32::WHITE);
             }
         }
+        songs_ui(p, ui, pal, &mut st, r);
     });
     let esc = p.confirm.is_none() && !p.page_search.popup_open && ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape));
     // (a new picture whenever the last one was drawn: the add-on follows the voice)
@@ -305,6 +324,34 @@ pub fn stage_ui(p: &mut Player, ui: &mut Ui, pal: &Palette) {
     p.addons.stage = Some(st);
     if esc || !open {
         p.close_addon_stage();
+    }
+}
+
+/// 2.46: the player's songs over the stage, when the add-on asks for one to be chosen.
+fn songs_ui(p: &mut Player, ui: &mut Ui, pal: &Palette, st: &mut StageUi, r: Rect) {
+    let Some(songs) = st.shown.as_ref().and_then(|s| s.songs.clone()) else {
+        // (the next list begins anew, with the search box ready to type in)
+        if st.picker.shown.is_some() {
+            st.picker = Picker::default();
+        }
+        return;
+    };
+    let area = Rect::from_center_size(r.center(), vec2((r.width() - 48.0).min(820.0), r.height() - 48.0));
+    ui.painter().rect_filled(area, CornerRadius::same(12), pal.bg);
+    let mut inner = ui.new_child(egui::UiBuilder::new().max_rect(area.shrink(18.0)).layout(egui::Layout::top_down(egui::Align::Min)));
+    let ui = &mut inner;
+    ui.set_clip_rect(area);
+    ui.add(egui::Label::new(RichText::new(songs.title.as_str()).font(look::title(22.0)).color(pal.text)).truncate());
+    ui.add_space(8.0);
+    let height = area.bottom() - 18.0 - ui.cursor().top() - 40.0;
+    if let Picked::Song(path) = picker_ui(p, ui, pal, &mut st.picker, height, false) {
+        let song = p.lib.track(&path).map(a::song_json).unwrap_or_else(|| a::path_json(&path));
+        p.addons.list.send(&st.addon, &addonwindow::input_json(&songs.key, song), Want::Everything);
+        st.stale = u8::from(st.asked.is_some());
+        // (gone at once: the add-on's next picture says what comes)
+        if let Some(stage) = &mut st.shown {
+            stage.songs = None;
+        }
     }
 }
 

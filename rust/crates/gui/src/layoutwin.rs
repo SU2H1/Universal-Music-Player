@@ -110,6 +110,7 @@ pub fn page_entry(page: &Page) -> Option<String> {
         Page::Moods | Page::Mood(..) => "moods",
         Page::SongMap => "songmap", // 2.9 (item 11)
         Page::Network(_) => "network", // 2.13 (item 10)
+        Page::Addon(id) => return Some(format!("{}{id}", layout::ADDON_PREFIX)), // 2.46
         Page::ForYou | Page::Mix(_) => "foryou",
         Page::Quality => "quality",
         Page::Search | Page::NowPlaying | Page::Settings | Page::Home | Page::Equalizer => return None,
@@ -148,6 +149,8 @@ pub fn entry_page(key: &str) -> Option<Page> {
                 Page::Playlist(id.to_string())
             } else if let Some(name) = k.strip_prefix(layout::TAB_PREFIX).filter(|s| !s.is_empty()) {
                 Page::Tab(name.to_string())
+            } else if let Some(id) = k.strip_prefix(layout::ADDON_PREFIX).filter(|s| !s.is_empty()) {
+                Page::Addon(id.to_string()) // 2.46
             } else {
                 return None;
             }
@@ -182,6 +185,7 @@ pub fn entry_icon(key: &str) -> Icon {
         "settings" => Icon::Gear,
         "new_tab" => Icon::Filter,
         k if k.starts_with(layout::TAB_PREFIX) => Icon::Filter,
+        k if k.starts_with(layout::ADDON_PREFIX) => Icon::Microphone, // 2.46
         _ => Icon::Note,
     }
 }
@@ -190,11 +194,11 @@ impl Player {
     // ---- what there is -------------------------------------------------------------
     pub fn sidebar_available(&self) -> Vec<String> {
         let ids: Vec<&str> = self.state.playlists.iter().map(|p| p.id.as_str()).collect();
-        layout::sidebar_entries(&ids, &self.tab_names())
+        layout::with_addons(layout::sidebar_entries(&ids, &self.tab_names()), &self.stage_addons())
     }
 
     pub fn library_available(&self) -> Vec<String> {
-        layout::library_entries(&self.tab_names())
+        layout::with_addons(layout::library_entries(&self.tab_names()), &self.stage_addons())
     }
 
     /// The rows of song lists: comfortable or compact (Settings → Appearance → Layout).
@@ -217,6 +221,9 @@ impl Player {
         }
         if let Some(name) = key.strip_prefix(layout::TAB_PREFIX) {
             return name.to_string();
+        }
+        if let Some(id) = key.strip_prefix(layout::ADDON_PREFIX) {
+            return self.addons.list.entry(id).map(|e| e.manifest.name.clone()).unwrap_or_else(|| id.to_string());
         }
         match layout::entry_name(key) {
             "" => key.to_string(),

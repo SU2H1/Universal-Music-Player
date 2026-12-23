@@ -2,7 +2,8 @@
 //! test add-on "Test Stage": opened from a song's menu it covers the window and plays the song;
 //! its controls (a choice, a number, buttons) reach the add-on; at the song's end the music stops
 //! and the stage stays; the next song follows again once it is closed, by the add-on, with Esc or
-//! because the add-on was switched off; Settings → Add-ons opens it too.
+//! because the add-on was switched off; Settings → Add-ons opens it too. 2.46: the sidebar opens it
+//! without a song, and the song is chosen on the stage, from the player's list with its search box.
 
 use egui::{pos2, Event, Key};
 use realhires::addons::{self as a, Status};
@@ -18,6 +19,11 @@ use crate::player::{Page, Player};
 fn says(p: &Player, what: &str) -> bool {
     let Some(stage) = p.addons.stage.as_ref().and_then(|s| s.shown.as_ref()) else { return false };
     stage.shapes.iter().any(|s| matches!(s, Shape::Text { text, .. } if text.contains(what)))
+}
+
+/// The list of songs is on the stage.
+fn lists(p: &Player) -> bool {
+    p.addons.stage.as_ref().and_then(|s| s.shown.as_ref()).is_some_and(|s| s.songs.is_some())
 }
 
 #[test]
@@ -41,6 +47,39 @@ fn an_add_on_stage_covers_the_window_and_holds_the_music_244() {
     p.addons.list.install(&built["stage"], manifest).unwrap();
     run_until(&ctx, &mut p, "the start", |p| p.addons.list.status("test.stage") == Status::Running);
     let playing = |p: &Player| p.now.as_ref().filter(|n| n.active).map(|n| n.path.clone());
+
+    // ---- 2.46: from the sidebar with nothing playing: the list of songs with its search box,
+    // ready to type in; the song clicked plays on the stage; another one is chosen from there
+    let key = "addon:test.stage".to_string();
+    assert!(p.sidebar_available().contains(&key) && p.library_available().contains(&key));
+    p.go(Page::AllSongs);
+    settle(&ctx, &mut p);
+    assert!(p.now.is_none());
+    button(&ctx, &mut p, "Test Stage");
+    run_until(&ctx, &mut p, "the list", |p| lists(p));
+    let t = settle(&ctx, &mut p);
+    for text in ["Pick one", "Search your songs", "Dawn", "Noon"] {
+        assert!(has(&t, text), "{text:?} is shown: {:?}", t.iter().map(|x| &x.0).collect::<Vec<_>>());
+    }
+    assert!(!has(&t, "All Songs") && p.page == Page::AllSongs, "the page behind it stays");
+    run(&ctx, &mut p, vec![Event::Text("noo".into())]);
+    let t = settle(&ctx, &mut p);
+    assert!(has(&t, "Noon") && !has(&t, "Dawn"));
+    button(&ctx, &mut p, "Noon");
+    run_until(&ctx, &mut p, "Noon chosen", |p| says(p, "Noon is playing") && !lists(p));
+    assert_eq!(playing(&p), Some(noon.clone()));
+    p.engine.pause();
+    settle(&ctx, &mut p);
+    button(&ctx, &mut p, "Another");
+    run_until(&ctx, &mut p, "the list again", |p| lists(p));
+    let t = settle(&ctx, &mut p);
+    assert!(has(&t, "Dawn") && has(&t, "Noon"), "the search box is empty again");
+    button(&ctx, &mut p, "Dawn");
+    run_until(&ctx, &mut p, "Dawn chosen", |p| says(p, "Dawn is playing") && !lists(p));
+    p.engine.pause();
+    settle(&ctx, &mut p);
+    button(&ctx, &mut p, "Leave");
+    run_until(&ctx, &mut p, "the stage closed", |p| p.addons.stage.is_none());
 
     // ---- from a song's menu: the stage in place of the whole window, and the song plays
     p.go(Page::AllSongs);
@@ -100,7 +139,7 @@ fn an_add_on_stage_covers_the_window_and_holds_the_music_244() {
     run_until(&ctx, &mut p, "the stage again", |p| says(p, "Noon is paused"));
     run(&ctx, &mut p, vec![Event::Key { key: Key::Escape, physical_key: None, pressed: true, repeat: false, modifiers: Default::default() }]);
     assert!(p.addons.stage.is_none());
-    p.open_addon_stage("test.stage", "Test Stage");
+    p.open_addon_stage("test.stage");
     run_until(&ctx, &mut p, "the stage once more", |p| says(p, "Noon is paused"));
     p.addons.list.set_on("test.stage", false);
     settle(&ctx, &mut p);

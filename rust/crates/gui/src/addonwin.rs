@@ -436,7 +436,7 @@ impl Player {
                             self.open_addon_window(&id);
                         }
                         if m.stage && !cfg!(target_os = "android") && ui.add_enabled(running, egui::Button::new(tr!("Open its screen"))).clicked() {
-                            self.open_addon_stage(&id, &m.name);
+                            self.open_addon_stage(&id);
                         }
                         if !m.settings.is_empty() && ui.button(tr!("Restore its settings")).clicked() {
                             self.addons.list.reset_settings(&id);
