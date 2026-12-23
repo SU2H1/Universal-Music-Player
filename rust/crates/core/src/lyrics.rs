@@ -1110,9 +1110,38 @@ pub(crate) fn same_artist(a: &str, b: &str) -> bool {
     na == nb || format!(" {nb} ").contains(&format!(" {na} ")) || format!(" {na} ").contains(&format!(" {nb} "))
 }
 
+/// How many lines in a row `squeezed_from()` looks at.
+const SQUEEZED_LINES: usize = 6;
+/// More letters a second than anyone sings over that many lines.  Measured on LRCLIB's lyrics:
+/// the fastest real ones ("Rap God", 初音ミクの消失) stay below 29, squeezed ones are above 47.
+const SQUEEZED_LETTERS_PER_S: f64 = 36.0;
+
+/// 2.49.1: the milliseconds at which synced lyrics begin to run faster than anyone sings, None
+/// when their times can be right.  Some of LRCLIB's lyrics repeat a verse that is not sung
+/// there and squeeze it into a few seconds (most copies of "City of Stars" do), so the current
+/// line races.  A Japanese, Chinese or Korean character counts as two letters, and lines that
+/// come together (a line and its translation) count as the longer one.
+pub fn squeezed_from(synced: &str) -> Option<u32> {
+    let mut lines: Vec<(u32, usize)> = vec![];
+    for (ms, text) in crate::embed::lrc_entries(synced) {
+        let letters = text.chars().filter(|c| is_alnum(*c)).map(|c| if c > '\u{2e80}' { 2 } else { 1 }).sum();
+        match lines.last_mut() {
+            Some(last) if ms - last.0 < 100 => last.1 = last.1.max(letters),
+            _ => lines.push((ms, letters)),
+        }
+    }
+    lines.windows(SQUEEZED_LINES + 1).find_map(|w| {
+        let sung = &w[..SQUEEZED_LINES];
+        let letters: usize = sung.iter().map(|l| l.1).sum();
+        let seconds = (w[SQUEEZED_LINES].0 - w[0].0) as f64 / 1000.0;
+        (sung.iter().all(|l| l.1 > 0) && letters as f64 > SQUEEZED_LETTERS_PER_S * seconds).then_some(w[0].0)
+    })
+}
+
 /// The search result that is this song: same title and artist and, when the
 /// song's length is known, a length within ±2 s (as /api/get requires).
-/// Synced lyrics win, then the closest length, then the same album.
+/// Synced lyrics win (those whose times cannot be right after the others, `squeezed_from()`),
+/// then the closest length, then the same album.
 pub fn best_match(records: &[Value], track: &Track) -> Option<Lyrics> {
     let want_title = normalize_name(&track.title);
     let mut best: Option<(Lyrics, (u8, f64, u8))> = None;
@@ -1137,11 +1166,11 @@ pub fn best_match(records: &[Value], track: &Track) -> Option<Lyrics> {
             }
         };
         let kind = if !lyr.synced.is_empty() {
-            0
+            u8::from(squeezed_from(&lyr.synced).is_some())
         } else if !lyr.plain.is_empty() {
-            1
-        } else {
             2
+        } else {
+            3
         };
         let key = (kind, diff, if album_ok { 0 } else { 1 });
         let better = match &best {
@@ -1155,19 +1184,26 @@ pub fn best_match(records: &[Value], track: &Track) -> Option<Lyrics> {
     best.map(|(l, _)| l)
 }
 
+/// Synced lyrics whose times can be right.
+fn well_timed(l: &Lyrics) -> bool {
+    !l.synced.is_empty() && squeezed_from(&l.synced).is_none()
+}
+
 /// /api/get (exact title, artist, album and length), then optionally /api/search.
 pub fn find_lyrics(client: &mut LrclibClient, track: &Track, search: bool) -> Result<Option<Lyrics>, LyricsError> {
     let lyr = client.get(track)?.and_then(|r| parse_record(&r, "exact"));
     if let Some(l) = &lyr {
-        if !l.synced.is_empty() || l.instrumental || !search {
-            return Ok(lyr); // only plain lyrics: a search may still find a synced copy of the same song
+        if well_timed(l) || l.instrumental || !search {
+            // only plain lyrics, or synced ones with impossible times (2.49.1): a search may still
+            // find a good synced copy of the same song
+            return Ok(lyr);
         }
     }
     if search {
         if let Some(found) = best_match(&client.search(track)?, track) {
             let better = match &lyr {
                 None => true,
-                Some(l) => !found.synced.is_empty() && l.synced.is_empty(),
+                Some(l) => well_timed(&found) || (!found.synced.is_empty() && l.synced.is_empty()),
             };
             if better {
                 return Ok(Some(found));
@@ -1545,9 +1581,34 @@ pub fn save_lyrics(path: &str, lyr: &Lyrics, cfg: &Settings, track: Option<Track
             st.retag(path, size, mtime);
         }
     }
+    // (only LRCLIB's lyrics: pasted ones and the user's own instrumental mark have no record)
+    if let Some(record) = record_text(lyr) {
+        crate::applog::info("lyrics", &format!("{path}: {msg} {record}"));
+    }
     let mut o = LyricsOutcome::new(path, status, msg).with(track, how);
     o.written = written;
     o
+}
+
+/// 2.49.1 (the user's "Does log display lyric download?"): which of LRCLIB's lyrics were
+/// saved, for the log; None for lyrics that are not LRCLIB's.
+fn record_text(lyr: &Lyrics) -> Option<String> {
+    let id = lyr.lrclib_id?;
+    let mut t = format!("Chosen: LRCLIB no. {id}, {} – {}", lyr.artist, lyr.title);
+    if !lyr.album.is_empty() {
+        t += &format!(", album {}", lyr.album);
+    }
+    if let Some(d) = lyr.duration {
+        t += &format!(", {}:{:02}", d.round() as i64 / 60, d.round() as i64 % 60);
+    }
+    if !lyr.synced.is_empty() {
+        t += &format!(", {} synced lines", crate::embed::lrc_entries(&lyr.synced).len());
+    }
+    t.push('.');
+    if let Some(ms) = squeezed_from(&lyr.synced) {
+        t += &format!(" Their times look wrong from {}:{:02} on: the lines come faster than anyone sings.", ms / 60_000, ms / 1000 % 60);
+    }
+    Some(t)
 }
 
 /// Look one song up and save its lyrics.  Never fails, except with
@@ -1638,7 +1699,7 @@ pub fn named_track(path: &str, result: Option<&FileResult>, names: &LookupNames)
 /// tags: /api/get with them and the song's length, then /api/search, whatever the search
 /// setting.  When the search answers but no record has the same title, artist and length,
 /// the outcome is NotFound with LRCLIB's records as `candidates` (synced first, then the
-/// closest length), so the user can pick one (`save_lyrics()`); nothing is saved then.
+/// closest length, the ones with impossible times last), so the user can pick one (`save_lyrics()`); nothing is saved then.
 /// 2.12 (Choose Lyrics): with `names.choose` the song is looked up whatever lyrics it has,
 /// nothing is saved, and every record is offered (how "choose", the exact match first).
 pub fn fetch_with_names(
@@ -1664,7 +1725,7 @@ pub fn fetch_with_names(
         Err(LyricsError::Stopped) => return Err(LyricsError::Stopped),
         Err(LyricsError::Failed(m)) => return failed(m, &track),
     };
-    if let Some(l) = exact.as_ref().filter(|l| (!l.synced.is_empty() || l.instrumental) && !names.choose) {
+    if let Some(l) = exact.as_ref().filter(|l| (well_timed(l) || l.instrumental) && !names.choose) {
         return Ok(save_lyrics(path, l, cfg, Some(track), false));
     }
     let records = match client.search(&track) {
@@ -1673,7 +1734,9 @@ pub fn fetch_with_names(
         Err(LyricsError::Failed(m)) => return failed(m, &track),
     };
     let found = if names.choose { None } else { best_match(&records, &track) };
-    if let Some(l) = found.as_ref().filter(|f| !f.synced.is_empty() || exact.is_none()).or(exact.as_ref().filter(|_| !names.choose)) {
+    let synced_exact = exact.as_ref().is_some_and(|l| !l.synced.is_empty());
+    let better = |f: &&Lyrics| exact.is_none() || well_timed(f) || (!f.synced.is_empty() && !synced_exact);
+    if let Some(l) = found.as_ref().filter(better).or(exact.as_ref().filter(|_| !names.choose)) {
         return Ok(save_lyrics(path, l, cfg, Some(track), false));
     }
     let mut candidates: Vec<Lyrics> = vec![];
@@ -1693,7 +1756,9 @@ pub fn fetch_with_names(
     let exact_first = |l: &Lyrics| if names.choose && l.how == "exact" { 0 } else { 1 };
     candidates.sort_by(|a, b| {
         let gap = |l: &Lyrics| l.duration.map_or(f64::MAX, |d| (d - length).abs());
-        exact_first(a).cmp(&exact_first(b)).then(kind(a).cmp(&kind(b))).then(gap(a).total_cmp(&gap(b)))
+        // 2.49.1: synced lyrics whose times cannot be right come after the good ones
+        let wrong = |l: &Lyrics| squeezed_from(&l.synced).is_some();
+        wrong(a).cmp(&wrong(b)).then(exact_first(a).cmp(&exact_first(b))).then(kind(a).cmp(&kind(b))).then(gap(a).total_cmp(&gap(b)))
     });
     candidates.truncate(MAX_CANDIDATES);
     let message = match (candidates.is_empty(), names.choose) {
@@ -1924,6 +1989,73 @@ mod tests {
         // without choose, the same names save the exact match at once
         let o = fetch_with_names(&path, &mut c, &replace, Some(&result), &LookupNames { choose: false, ..names }).unwrap();
         assert!(o.saved() && o.how == "exact" && o.candidates.is_empty(), "{o:?}");
+        let _ = std::fs::remove_dir_all(&tmp);
+    }
+
+    /// 2.49.1: LRCLIB's lyrics that squeeze a verse nobody sings there into a few seconds are
+    /// noticed; a good copy of the song is downloaded instead, and Choose Lyrics lists them
+    /// after the good ones.
+    #[test]
+    fn squeezed_lyrics_come_after_good_ones_2491() {
+        let verse = |from: f64, step: f64, n: usize| -> String {
+            (0..n)
+                .map(|i| {
+                    let t = from + step * i as f64;
+                    format!("[{:02}:{:05.2}]Line {i} of a verse with quite a few words\n", (t / 60.0) as u32, t % 60.0)
+                })
+                .collect()
+        };
+        let good = verse(10.0, 4.0, 20);
+        let bad = format!("{}{}", verse(10.0, 4.0, 20), verse(119.0, 0.45, 12));
+        assert_eq!(squeezed_from(&good), None);
+        assert_eq!(squeezed_from(&bad), Some(119_000));
+        // the fastest real singing, a line with its translation at the same time, breaks, and
+        // lines not timed yet are no mistake
+        assert_eq!(squeezed_from(&verse(10.0, 1.2, 40)), None);
+        let twice: String = (0..20).map(|i| format!("[00:{0:02}.00]A line with quite a few words\n[00:{0:02}.05]その行の日本語の訳\n", i * 2)).collect();
+        assert_eq!(squeezed_from(&twice), None);
+        assert_eq!(squeezed_from(&"[00:00.00]A line that has no time yet\n".repeat(30)), None);
+        assert_eq!(squeezed_from("[00:01.00]\n[00:01.20]\n[00:01.40]\n[00:01.60]\n[00:01.80]\n[00:02.00]\n[00:02.20]"), None);
+        assert_eq!(squeezed_from(""), None);
+
+        let tmp = std::env::temp_dir().join(format!("rhr-lyrics-2491-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&tmp);
+        std::fs::create_dir_all(&tmp).unwrap();
+        let path = tmp.join("09 City.flac").to_string_lossy().into_owned();
+        let mut result = crate::verdict::FileResult::new(&path, crate::verdict::Verdict::NotHires);
+        result.tags = vec![("title".into(), "City".into()), ("artist".into(), "Ann, Bob".into())];
+        result.duration = Some(149.7);
+        let exact = rec("City", "Ann, Bob", "Film", 150.0, &bad, "", false, 1);
+        let answers = |records: Vec<Value>| {
+            let (get, search) = (json::dumps(&exact, json::Style::COMPACT), json::dumps(&Value::Array(records), json::Style::COMPACT));
+            let transport: Transport =
+                Box::new(move |url, _, _| Ok((200, vec![], if url.contains("/api/search") { search.clone() } else { get.clone() }.into_bytes())));
+            LrclibClient::new("https://lrclib.net").with_transport(transport).with_clock(|| 0.0, |_| {}).with_seed(1)
+        };
+        let copies = vec![exact.clone(), rec("City", "Ann, Bob", "Other", 149.7, &bad, "", false, 2), rec("City", "Ann & Bob", "Single", 151.0, &good, "", false, 3)];
+        let cfg = Settings::default();
+        let track = Track::new(&path, "City", "Ann, Bob", "Film", Some(149.7));
+        let mut c = answers(copies.clone());
+        assert_eq!(find_lyrics(&mut c, &track, true).unwrap().unwrap().lrclib_id, Some(3), "the good copy");
+        assert_eq!(find_lyrics(&mut c, &track, false).unwrap().unwrap().lrclib_id, Some(1), "without searching, the exact one");
+        let names = LookupNames { title: "City".into(), artist: "Ann, Bob".into(), choose: true, ..Default::default() };
+        let o = fetch_with_names(&path, &mut c, &cfg, Some(&result), &names).unwrap();
+        assert_eq!(o.candidates.iter().map(|l| l.lrclib_id.unwrap()).collect::<Vec<_>>(), [3, 1, 2], "the good one first");
+        let o = fetch_with_names(&path, &mut c, &cfg, Some(&result), &LookupNames { choose: false, ..names.clone() }).unwrap();
+        assert!(o.saved() && std::fs::read_to_string(sidecar(&path, ".lrc")).unwrap().trim() == good.trim(), "{o:?}");
+        std::fs::remove_file(sidecar(&path, ".lrc")).unwrap();
+        // no good copy, or only plain lyrics besides: the exact match is still used
+        let mut c = answers(vec![exact.clone(), rec("City", "Ann, Bob", "Film", 150.0, "", "Words", false, 4)]);
+        assert_eq!(find_lyrics(&mut c, &track, true).unwrap().unwrap().lrclib_id, Some(1));
+        let o = fetch_with_names(&path, &mut c, &cfg, Some(&result), &LookupNames { choose: false, ..names }).unwrap();
+        assert!(o.saved() && o.status == Status::Synced, "{o:?}");
+
+        // what the log says of a download
+        let lyr = parse_record(&copies[2], "search").unwrap();
+        assert_eq!(record_text(&lyr).unwrap(), "Chosen: LRCLIB no. 3, Ann & Bob – City, album Single, 2:31, 20 synced lines.");
+        let wrong = record_text(&parse_record(&exact, "exact").unwrap()).unwrap();
+        assert!(wrong.contains("32 synced lines. Their times look wrong from 1:59 on"), "{wrong}");
+        assert_eq!(record_text(&Lyrics { instrumental: true, ..Default::default() }), None, "the user's own mark");
         let _ = std::fs::remove_dir_all(&tmp);
     }
 

@@ -1,17 +1,9 @@
 **Desktop version.** This release is the desktop app for Windows, macOS and Linux. The Android app is separate and is not part of this release.
 
-## What's new in 2.49.0
+## What's new in 2.49.1
 
-### Every genre of yours on the Song Map
-
-Genres in your library that the genre map does not have are now placed on the **Song Map** automatically, by how their songs sound. The app compares their songs with those of genres whose place is known.
-
-- The place is an estimate: usually the right part of the map, not the exact spot, and better the more songs a genre has. So these genres keep their ⚠, also on the map, and your mixes and shuffle do not go by it.
-- To move one, right-click an empty place and choose **Add a Genre Here…**. Your own places always win.
-- To hide every ⚠, turn off **Mark Genres Not on the Map** in the Song Map's **⋯** menu (or in **Settings → Library**).
-- **Only the map's own genres**, above the map, shows the map as it came: without added and automatically placed genres, and with its original names. Nothing of yours is lost.
-
-A genre appears once the app has analysed one of its songs for moods and tempo, which it does in the background.
+- **Lyrics that race ahead of the song.** Some lyrics on LRCLIB repeat a verse that isn't sung there, squeezed into a few seconds, so the highlighted line runs away from the singer. The app now recognises them and downloads a good copy of the song's lyrics instead when there is one. **Choose Lyrics…** lists them after the good ones, marked with where their times go wrong. Lyrics you already have are not changed: if a song's highlight races, open **Choose Lyrics…** and pick one of the first results.
+- **Lyrics downloads in the log.** Each lyrics download now has a line in the log (**Settings → Show Log…**) with the song and the lyrics that were chosen.
 
 ## Download
 

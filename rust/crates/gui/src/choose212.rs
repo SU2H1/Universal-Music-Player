@@ -231,6 +231,15 @@ fn choose_lyrics_212_from_properties_and_the_lyrics_window() {
     assert_eq!(asked.lock().unwrap().len(), 2);
     assert!(read(&path).contains("Live rain"), "still nothing saved before a pick");
     settle(&ctx, &mut p);
+    // ---- 2.49.1: lyrics that squeeze a verse into a few seconds are marked
+    let squeezed: String = (0..12).map(|i| format!("[02:0{}.{}0]Line {i} of a verse with quite a few words\n", i / 3, i % 3 * 3)).collect();
+    let bad = realhires::lyrics::Lyrics { synced: squeezed, title: "Rain Song".into(), artist: "The Band".into(), how: "search".into(), ..Default::default() };
+    p.scanner.lyrics_win.as_mut().unwrap().candidates.get_mut(&path).unwrap().push(bad);
+    let texts = settle(&ctx, &mut p);
+    assert!(names(&texts).contains(&"Wrong times from 2:00 on  ·  Rain Song — The Band  ·  Synced lyrics"), "{:?}", names(&texts));
+    assert_eq!(names(&texts).iter().filter(|t| t.starts_with("Wrong times")).count(), 1, "only that one");
+    p.scanner.lyrics_win.as_mut().unwrap().candidates.get_mut(&path).unwrap().pop();
+    settle(&ctx, &mut p);
     let pick_exact = p.scanner.lyrics_win.as_ref().unwrap().picks[0];
     click(&ctx, &mut p, pick_exact.center());
     assert!(read(&path).contains("Rain falls"), "{:?}", read(&path));
