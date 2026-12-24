@@ -696,8 +696,9 @@ impl MoodStore {
         out
     }
 
-    /// The tracks not analysed yet, changed since, or analysed by another
-    /// ANALYSER_VERSION, in the order given.
+    /// The tracks not analysed yet, changed since, or analysed by an older
+    /// ANALYSER_VERSION, in the order given.  A newer one (another computer's app, through
+    /// the library folder's analysis.json) is as good.
     pub fn todo(&self, tracks: &[Track]) -> Vec<Track> {
         let mut known: HashMap<String, (i64, i64, i64)> = HashMap::new();
         if let Ok(mut st) = self.db.prepare("SELECT path, size, mtime_ns, version FROM moods") {
@@ -709,7 +710,8 @@ impl MoodStore {
                 }
             }
         }
-        tracks.iter().filter(|t| known.get(&t.path) != Some(&(t.size, t.mtime_ns, ANALYSER_VERSION))).cloned().collect()
+        let done = |t: &Track| known.get(&t.path).is_some_and(|(size, mtime, version)| (*size, *mtime) == (t.size, t.mtime_ns) && *version >= ANALYSER_VERSION);
+        tracks.iter().filter(|t| !done(t)).cloned().collect()
     }
 
     pub fn forget(&self) -> usize {
