@@ -411,6 +411,39 @@ fn the_moods_table_keeps_results_until_a_song_changes() {
     let _ = std::fs::remove_dir_all(&d);
 }
 
+/// 2.50.3 (the user's report "Mac is rescanning the entire library for moods and such"): moods
+/// another computer left on the drive can come in while the analysis runs (the drive changed
+/// computers while the app stayed open); the songs still to come are then not analysed again.
+#[test]
+fn songs_whose_moods_came_in_meanwhile_are_not_analysed_2503() {
+    let d = temp_dir("meanwhile");
+    let db = d.join("library.sqlite");
+    let store = MoodStore::open(Some(&db)).unwrap();
+    let t = |p: &str, size: i64| Track { path: p.into(), size, mtime_ns: 10 * size, duration: 3.0, ..Default::default() };
+    let tracks = [t("/a.flac", 1), t("/b.flac", 2), t("/c.flac", 3), t("/d.flac", 4)];
+    let calls = std::cell::RefCell::new(Vec::new());
+    let analyse = |p: &str, _d: f64| -> Result<Mood, moods::MoodError> {
+        calls.borrow_mut().push(p.to_string());
+        if p == "/a.flac" {
+            // b as its file is now, c as it was before it changed, d by an older analysis
+            let other = MoodStore::open(Some(&db)).unwrap();
+            for (p, size, mtime) in [("/b.flac", 2, 20), ("/c.flac", 9, 30), ("/d.flac", 4, 40)] {
+                other.put(p, size, mtime, &Mood { bpm: 200, ..Default::default() }).unwrap();
+            }
+            rusqlite::Connection::open(&db).unwrap().execute("UPDATE moods SET version = version - 1 WHERE path = '/d.flac'", []).unwrap();
+        }
+        Ok(Mood { bpm: 100, ..Default::default() })
+    };
+    let mut seen = vec![];
+    let res = moods::run_analysis(&tracks, &store, None, &mut |i, n, p, m| seen.push((i, n, p.to_string(), m.is_some())), std::time::Duration::ZERO, &analyse);
+    assert_eq!(*calls.borrow(), ["/a.flac", "/c.flac", "/d.flac"]);
+    assert_eq!(res, (3, 0), "the song skipped is neither analysed nor failed");
+    assert_eq!(seen[1], (2, 4, "/b.flac".to_string(), false), "it still counts in the progress");
+    assert_eq!(["/a.flac", "/b.flac", "/c.flac", "/d.flac"].map(|p| store.get(p).unwrap().bpm), [100, 200, 100, 100]);
+    assert!(store.todo(&tracks).is_empty());
+    let _ = std::fs::remove_dir_all(&d);
+}
+
 #[test]
 fn how_a_song_feels_makes_its_mood_and_long_recordings_are_heard_in_the_middle() {
     let feels = [((0.3, 0.2), "Happy"), ((0.3, -0.2), "Chill"), ((-0.3, 0.2), "Intense"), ((-0.3, -0.2), "Sad")];

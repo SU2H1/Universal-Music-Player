@@ -17,7 +17,7 @@ use realhires::lyrics::LyricsOutcome;
 use realhires::lyricsqueue::{BatchPost, JobEvent, JobPost};
 use realhires::paths::{abspath, walk_audio_files};
 use realhires::settings::Settings;
-use realhires::store::{open_store, plot_from_blobs, plot_to_blobs, settings_key};
+use realhires::store::{open_store, plot_from_blobs, plot_to_blobs, settings_key, ResultStore};
 use realhires::verdict::{analyze_file, FileResult};
 
 pub enum Msg {
@@ -241,11 +241,9 @@ pub fn start_scan(
                 if stop2.load(Ordering::Relaxed) {
                     break;
                 }
-                match st.lookup(f, &skey, max_seconds) {
-                    Some(r) if !(r.saved.as_ref().is_some_and(|s| s.outdated) && cfg.rescan_outdated) => {
-                        post.send(Msg::Result { scan: id, result: Box::new(r) })
-                    }
-                    _ => todo.push(f.clone()),
+                match saved_result(st, f, &skey, max_seconds, &cfg) {
+                    Some(r) => post.send(Msg::Result { scan: id, result: Box::new(r) }),
+                    None => todo.push(f.clone()),
                 }
             }
         }
@@ -260,16 +258,20 @@ pub fn start_scan(
         let cfg = Arc::new(cfg);
         let workers = jobs.min(todo.len()).max(1);
         for _ in 0..workers {
-            let (rtx, next, todo, cfg, stop) = (rtx.clone(), next.clone(), todo.clone(), cfg.clone(), stop2.clone());
+            let (rtx, next, todo, cfg, stop, skey) = (rtx.clone(), next.clone(), todo.clone(), cfg.clone(), stop2.clone(), skey.clone());
             std::thread::spawn(move || {
                 realhires::background_thread(); // issue #13 item 9: below the screen on a phone
+                let saved = if force { None } else { open_store(&cfg) };
                 loop {
                     if stop.load(Ordering::Relaxed) {
                         break;
                     }
                     let i = next.fetch_add(1, Ordering::SeqCst);
                     let Some(f) = todo.get(i) else { break };
-                    let r = analyze_file(f, max_seconds, false, true, Some(&cfg));
+                    // 2.50.3: another computer's result may have been taken in since the scan
+                    // began (`librarydata`)
+                    let there = saved.as_ref().and_then(|st| saved_result(st, f, &skey, max_seconds, &cfg));
+                    let r = there.unwrap_or_else(|| analyze_file(f, max_seconds, false, true, Some(&cfg)));
                     realhires::applog::scan_failure(&r); // 2.6 (12): an analysis that failed, with FFmpeg's words
                     if rtx.send(r).is_err() {
                         break;
@@ -279,7 +281,7 @@ pub fn start_scan(
         }
         drop(rtx);
         for r in rrx {
-            if let Some(st) = store.as_mut() {
+            if let Some(st) = store.as_mut().filter(|_| r.saved.is_none()) {
                 st.put(&r, &skey, max_seconds, r.plot.as_ref());
             }
             post.send(Msg::Result { scan: id, result: Box::new(r) });
@@ -287,6 +289,12 @@ pub fn start_scan(
         post.send(Msg::ScanDone { scan: id, stopped: stop2.load(Ordering::Relaxed) });
     });
     ScanJob { stop }
+}
+
+/// The saved result a scan uses instead of analysing the file (one of older detection rules
+/// only while Settings does not ask to analyse those again).
+fn saved_result(st: &ResultStore, path: &str, skey: &str, max_seconds: Option<f64>, cfg: &Settings) -> Option<FileResult> {
+    st.lookup(path, skey, max_seconds).filter(|r| !(cfg.rescan_outdated && r.saved.as_ref().is_some_and(|s| s.outdated)))
 }
 
 // ------------------------------------------------------------------ graphs ---
@@ -450,5 +458,61 @@ impl PlotCache {
 impl Drop for PlotCache {
     fn drop(&mut self) {
         let _ = std::fs::remove_dir_all(&self.dir);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// 2.50.3 (the user's report "Mac is rescanning the entire library for moods and such"): a
+    /// result that comes in from another computer while a scan runs is used, and its song not
+    /// analysed again.  The scan is held at its first file, a pipe nothing is written into yet.
+    #[cfg(unix)]
+    #[test]
+    fn a_scan_uses_results_that_come_in_meanwhile_2503() {
+        let _env = crate::TEST_ENV.lock().unwrap_or_else(|e| e.into_inner());
+        let dir = std::env::temp_dir().join(format!("rhr-scan2503-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        std::env::set_var("REALHIRES_RESULTS", dir.join("results.sqlite"));
+        std::env::set_var(realhires::applog::LOGS_ENV, dir.join("logs"));
+        let path = |name: &str| abspath(&dir.join(name).to_string_lossy());
+        let (held, song) = (path("a.flac"), path("b.flac"));
+        assert!(std::process::Command::new("mkfifo").arg(&held).status().unwrap().success());
+        std::fs::write(&song, b"0123456789").unwrap();
+        let cfg = Settings::default();
+        let (post, rx) = Post::new(egui::Context::default());
+        let _job = start_scan(7, vec![held.clone(), song.clone()], cfg.clone(), None, false, 1, post);
+        let next = || rx.recv_timeout(Duration::from_secs(60)).expect("the scan goes on");
+        while !matches!(next(), Msg::Analysing { .. }) {}
+        // the other computer's result (no analysis would call these ten bytes CD quality)
+        let there = FileResult { summary: "From the PC".into(), ..FileResult::new(&song, realhires::verdict::Verdict::NotHires) };
+        assert!(open_store(&cfg).unwrap().put(&there, &settings_key(&cfg), None, None));
+        // the first file ends: every reader of the pipe finds nothing in it
+        let (over, pipe) = (Arc::new(AtomicBool::new(false)), held.clone());
+        let ended = over.clone();
+        let feeder = std::thread::spawn(move || {
+            use std::os::unix::fs::OpenOptionsExt;
+            const O_NONBLOCK: i32 = if cfg!(target_os = "macos") { 0x4 } else { 0x800 };
+            while !ended.load(Ordering::Relaxed) {
+                // (opened without waiting: it fails while nobody reads)
+                let _ = std::fs::OpenOptions::new().write(true).custom_flags(O_NONBLOCK).open(&pipe);
+                std::thread::sleep(Duration::from_millis(20));
+            }
+        });
+        let mut results = vec![];
+        loop {
+            match next() {
+                Msg::Result { result, .. } => results.push(*result),
+                Msg::ScanDone { stopped, .. } => break assert!(!stopped),
+                _ => {}
+            }
+        }
+        over.store(true, Ordering::Relaxed);
+        feeder.join().unwrap();
+        assert_eq!(results.iter().map(|r| &r.path).collect::<Vec<_>>(), [&held, &song]);
+        assert_eq!((results[1].summary.as_str(), results[1].saved.is_some()), ("From the PC", true));
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

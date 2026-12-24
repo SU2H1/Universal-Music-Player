@@ -455,6 +455,33 @@ fn the_loudness_table_keeps_measurements_and_the_job_fills_it() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// 2.50.3: loudness another computer left on the drive can come in while the measurement runs;
+/// the songs still to come are then not measured again.
+#[test]
+fn songs_measured_elsewhere_meanwhile_are_not_measured_2503() {
+    let dir = std::env::temp_dir().join(format!("rhr-loudness-meanwhile-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let db = dir.join("library.sqlite");
+    let store = LoudnessStore::open(Some(&db)).unwrap();
+    let tracks = [track("/m/a.flac", 10, 1, 200.0, 2), track("/m/b.flac", 20, 2, 100.0, 2), track("/m/c.flac", 30, 3, 50.0, 2)];
+    let calls = std::cell::RefCell::new(Vec::new());
+    let measure = |path: &str, duration: f64, _: u32| {
+        calls.borrow_mut().push(path.to_string());
+        if path.ends_with("a.flac") {
+            let other = LoudnessStore::open(Some(&db)).unwrap();
+            other.put("/m/b.flac", 20, 2, Some(&Measured { lufs: -20.0, peak_db: None, duration })).unwrap();
+            other.put("/m/c.flac", 31, 3, Some(&Measured { lufs: -20.0, peak_db: None, duration })).unwrap(); // before it changed
+        }
+        Ok(Measured { lufs: -10.0, peak_db: None, duration })
+    };
+    let mut steps = 0;
+    let res = rg::run_measurement(&tracks, &store, None, &mut |_, _, _, _| steps += 1, std::time::Duration::ZERO, &measure, &|_| TagGain::default());
+    assert_eq!(*calls.borrow(), ["/m/a.flac", "/m/c.flac"]);
+    assert_eq!((res, steps), ((2, 0, 0), 3));
+    assert_eq!(store.get("/m/b.flac").unwrap().lufs, -20.0);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 #[test]
 fn ffmpeg_measures_a_tone_and_its_tags_are_read() {
     let m = rg::meter();

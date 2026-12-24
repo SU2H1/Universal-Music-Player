@@ -1669,6 +1669,7 @@ pub fn write_all_tags(path: &str, new: &[Free], seen: usize, cfg: Option<&Settin
         st.retag_with(path, size, mtime, Some(&tags));
     }
     if let Ok(lib) = crate::musiclib::Library::open(None) {
+        lib.retag(path, size, mtime);
         lib.update_file(path);
     }
     TagOutcome { path: path.to_string(), ok: true, message: String::new(), tags }

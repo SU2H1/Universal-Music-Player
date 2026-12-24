@@ -1137,22 +1137,32 @@ fn table_rows(db: &Connection, table: &str, root: &str) -> Vec<Vec<(String, Valu
         .collect()
 }
 
-/// What the analysis tables hold for the songs inside `root`, cheaply: the count and the
-/// newest row of each, so a changed table writes the file again.
+/// What the analysis tables hold for the songs inside `root`, cheaply: the count, the newest
+/// row and a sum over the files' sizes and times and the rows' versions of each, so a changed
+/// table writes the file again (the sum since 2.50.3: a row whose file got new tags or lyrics,
+/// `Library::retag()`, or that another computer's took the place of, keeps its row number).
 pub fn signature(results: Option<&Connection>, library: Option<&Connection>, root: &str) -> String {
     let root = clean_root(root);
     let mut parts = vec![];
     for table in ANALYSIS_TABLES {
         let db = if table == "results" { results } else { library };
         let Some(db) = db else { continue };
-        if columns(db, table).is_empty() {
+        let have = columns(db, table);
+        if have.is_empty() {
             continue;
         }
+        let by = made_by(table);
+        let sum = if ["size", "mtime_ns", by].iter().all(|n| have.iter().any(|c| c == n)) {
+            // (each part is kept small, because SQLite's sum() fails when it overflows)
+            format!("coalesce(sum(size % 1000003 + mtime_ns / 1000000 % 1000000007 + 7 * coalesce(\"{by}\", 0)), 0)")
+        } else {
+            "0".to_string()
+        };
         // a cheap range over the paths that start with the folder (exact case)
         let (lo, hi) = (format!("{root}{}", std::path::MAIN_SEPARATOR), format!("{root}{}", (std::path::MAIN_SEPARATOR as u8 + 1) as char));
-        let q = format!("SELECT count(*), coalesce(max(rowid), 0) FROM \"{table}\" WHERE path >= ?1 AND path < ?2");
-        if let Ok((n, max)) = db.query_row(&q, [&lo, &hi], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, i64>(1)?))) {
-            parts.push(format!("{table}:{n}:{max}"));
+        let q = format!("SELECT count(*), coalesce(max(rowid), 0), {sum} FROM \"{table}\" WHERE path >= ?1 AND path < ?2");
+        if let Ok((n, max, sum)) = db.query_row(&q, [&lo, &hi], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, i64>(1)?, r.get::<_, i64>(2)?))) {
+            parts.push(format!("{table}:{n}:{max}:{sum}"));
         }
     }
     parts.join(" ")
@@ -1224,9 +1234,45 @@ pub fn read_analysis(root: &str) -> Option<Analysis> {
     Analysis::from_json(&json::parse(&text).ok()?)
 }
 
+/// The size and time of a folder's analysis file (None: there is none), to see without reading
+/// it whether another computer has written it since.
+pub fn analysis_stamp(root: &str) -> Option<(i64, i64)> {
+    crate::store::stat(&analysis_path(root).to_string_lossy()).ok()
+}
+
 pub fn write_analysis(root: &str, a: &Analysis) -> std::io::Result<()> {
     make_dir(root)?;
     write_file(&analysis_path(root), &a.file_text())
+}
+
+/// Whether `ours` (`collect_analysis()` of `root`) holds something for the other computers that
+/// the file `there` does not: a song whose file is here as it was analysed, and which `there`
+/// lacks, has by an older version of the analysis or as its file was before.  Songs that are
+/// gone do not count, or two computers that keep different ones would write in turns for ever.
+pub fn adds(ours: &Analysis, there: &Analysis, root: &str) -> bool {
+    fn row_of(table: &str, row: &[(String, Value)]) -> Option<((String, String), i64, i64)> {
+        let get = |k: &str| row.iter().find(|(c, _)| c == k).map(|(_, v)| v);
+        let int = |k: &str| get(k).and_then(Value::as_i64).unwrap_or(0);
+        // (the Quality Check keeps a row for each set of detection settings)
+        let settings = get("skey").and_then(Value::as_str).unwrap_or("").to_string();
+        Some(((key_of(get("path")?.as_str()?), settings), int("size"), int(made_by(table))))
+    }
+    ours.tables.iter().any(|(table, rows)| {
+        let known: HashMap<(String, String), (i64, i64)> = there
+            .tables
+            .iter()
+            .filter(|(t, _)| t == table)
+            .flat_map(|(_, rows)| rows.iter().filter_map(|r| row_of(table, r)).map(|(k, size, version)| (k, (size, version))))
+            .collect();
+        rows.iter().any(|row| {
+            let Some((key, size, version)) = row_of(table, row) else { return false };
+            if known.get(&key).is_some_and(|(s, v)| *s == size && *v >= version) {
+                return false;
+            }
+            let rel = row.iter().find(|(c, _)| c == "path").and_then(|(_, v)| v.as_str()).unwrap_or("");
+            join(root, rel).and_then(|p| crate::store::stat(&p).ok()).is_some_and(|(s, _)| s == size)
+        })
+    })
 }
 
 /// The column of an analysis table that says which version of the analysis made a row.
@@ -1660,6 +1706,33 @@ mod tests {
         assert_eq!(take_in(&mac_con, &mac_root, &pc_con, &pc_root, &at_pc), 1);
         assert_eq!(names.map(|(n, _)| bpm(&pc_moods, &pc, n)), [200, 200, 200, 100, 200]);
         assert_eq!(take_in(&mac_con, &mac_root, &pc_con, &pc_root, &at_pc), 0);
+    }
+
+    /// 2.50.3: what a computer writes over another's analysis for, and what it leaves alone.
+    #[test]
+    fn a_file_that_lacks_nothing_is_not_written_over_2503() {
+        let root = tmp("adds");
+        // the song as Windows spells it; the other computer (a Mac) spells it its way
+        std::fs::write(root.join("\u{30ac}.flac"), b"0123456789").unwrap();
+        let root = clean_root(&root.to_string_lossy());
+        let row = |path: &str, size: i64, version: i64| {
+            vec![("path".to_string(), Value::Str(path.into())), ("size".to_string(), Value::Int(size)), ("version".to_string(), Value::Int(version))]
+        };
+        let of = |rows: Vec<Vec<(String, Value)>>| Analysis { tables: vec![("moods".into(), rows)], ..Default::default() };
+        let ours = of(vec![row("\u{30ac}.flac", 10, 2), row("gone.flac", 10, 2)]);
+        for (rows, adds_to) in [
+            (vec![row("\u{30ab}\u{3099}.flac", 10, 2)], false), // (the song that is gone does not count)
+            (vec![row("\u{30ab}\u{3099}.flac", 10, 3)], false),
+            (vec![row("\u{30ab}\u{3099}.flac", 10, 1)], true),
+            (vec![row("\u{30ab}\u{3099}.flac", 9, 2)], true),
+            (vec![row("another.flac", 10, 2)], true),
+            (vec![], true),
+        ] {
+            assert_eq!(adds(&ours, &of(rows.clone()), &root), adds_to, "{rows:?}");
+        }
+        // a row of the file before it changed says nothing new; the same path in another table does
+        assert!(!adds(&of(vec![row("\u{30ac}.flac", 9, 2)]), &of(vec![]), &root));
+        assert!(adds(&ours, &Analysis { tables: vec![("loudness".into(), ours.tables[0].1.clone())], ..Default::default() }, &root));
     }
 
     /// The Quality Check results by the same rule; the graphs stay with the file they show.
