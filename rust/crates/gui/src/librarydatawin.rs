@@ -57,6 +57,9 @@ enum Msg {
     Moved(String, String),
     /// rows of another computer's analysis taken in
     Analysis(String, usize),
+    /// another computer's analysis is in a folder and must be taken in before this one's is
+    /// written there
+    Unread,
     Done,
 }
 
@@ -244,33 +247,31 @@ fn write_job(job: &WriteJob) -> Vec<Msg> {
         if job.analysis {
             let (rc, lc) = (results.as_ref().map(ResultStore::connection), lib.as_ref().map(Library::connection));
             let sig = ld::signature(rc, lc, root);
-            let before = match job.signatures.get(root) {
-                Some(s) => Some(s.clone()),
-                None => ld::read_analysis(root).map(|a| {
-                    // another computer's analysis not taken in yet is not written over
-                    let l = job.local.lock().unwrap();
-                    if a.computer != l.computer && l.analysis.get(&a.library) != Some(&a.written) {
-                        sig.clone()
-                    } else {
-                        library = library.clone().or(Some(a.library.clone()));
-                        a.signature
-                    }
-                }),
-            };
-            if before.as_deref() != Some(sig.as_str()) {
-                let mut a = ld::collect_analysis(rc, lc, root);
-                if before.is_none() && a.tables.iter().all(|(_, rows)| rows.is_empty()) {
-                    continue;
-                }
-                a.library = library.clone().unwrap_or_else(ld::new_id);
-                a.computer = computer.clone();
-                a.written = realhires::store::now();
-                match ld::write_analysis(root, &a) {
-                    Ok(()) => out.push(Msg::Signature(root.clone(), sig)),
-                    Err(e) => out.push(Msg::Wrote(root.clone(), Some(e.to_string()))),
-                }
-            } else if job.signatures.get(root).is_none() {
+            let known = job.signatures.get(root);
+            if known == Some(&sig) {
+                continue;
+            }
+            // looked at before every write, not only the first: the drive may have been at
+            // another computer meanwhile, whose analysis is never written over unread
+            let there = ld::read_analysis(root);
+            if there.as_ref().is_some_and(|a| job.local.lock().unwrap().analysis_waiting(a)) {
+                out.push(Msg::Unread);
+                continue;
+            }
+            if there.as_ref().is_some_and(|a| a.computer == computer && a.signature == sig) {
                 out.push(Msg::Signature(root.clone(), sig));
+                continue;
+            }
+            let mut a = ld::collect_analysis(rc, lc, root);
+            if known.is_none() && there.is_none() && a.tables.iter().all(|(_, rows)| rows.is_empty()) {
+                continue;
+            }
+            a.library = library.or(there.map(|t| t.library)).filter(|l| !l.is_empty()).unwrap_or_else(ld::new_id);
+            a.computer = computer.clone();
+            a.written = realhires::store::now();
+            match ld::write_analysis(root, &a) {
+                Ok(()) => out.push(Msg::Signature(root.clone(), sig)),
+                Err(e) => out.push(Msg::Wrote(root.clone(), Some(e.to_string()))),
             }
         }
     }
@@ -319,14 +320,18 @@ fn check_job(job: CheckJob, tx: &Sender<Msg>) {
             None => {}
         }
         if let Some(a) = ld::read_analysis(root) {
-            let fresh = {
-                let l = job.local.lock().unwrap();
-                a.computer != l.computer && l.analysis.get(&a.library) != Some(&a.written)
-            };
-            if fresh {
+            let waiting = job.local.lock().unwrap().analysis_waiting(&a);
+            if waiting {
                 let mut none = |_: &str| None;
                 let mut m = ld::Matcher::new(vec![root.clone()], &job.tracks, &mut none);
-                let n = ld::import_analysis(&a, results.as_ref().map(ResultStore::connection), lib.as_ref().map(Library::connection), &mut m);
+                let n = match ld::import_analysis(&a, results.as_ref().map(ResultStore::connection), lib.as_ref().map(Library::connection), &mut m) {
+                    Ok(n) => n,
+                    Err(e) => {
+                        // it stays waiting, so it is tried again (and not written over)
+                        realhires::applog::warning("library", &format!("{root}: another computer's analysis could not be taken in now ({e})."));
+                        continue;
+                    }
+                };
                 let mut l = job.local.lock().unwrap();
                 l.analysis.insert(a.library.clone(), a.written);
                 let _ = l.save(&ld::local_path());
@@ -678,6 +683,9 @@ impl Player {
                         self.measure_loudness(false);
                     }
                 }
+            }
+            Msg::Unread => {
+                self.libdata_check();
             }
             Msg::Done => {}
         }
