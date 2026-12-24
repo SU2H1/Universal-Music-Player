@@ -394,7 +394,8 @@ settings! {
         &crate::audioout::QUALITIES;
     resample_to: String = s("Only when the device needs it"), "Playback", "Resample to",
         s("Convert every song to one sample rate, when the device runs at it. \"Only when the device needs it\" \
-           plays each song at its own rate wherever the device can."), Choice, None, None,
+           plays each song at its own rate wherever the device can. A TV or monitor connected to a Mac stays at \
+           the rate it runs at instead, because changing it between songs can leave it without sound."), Choice, None, None,
         &crate::audioout::RESAMPLE_CHOICES;
     output_format: String = s("32-bit float"), "Playback", "Output format",
         s("The sample format the sound device is opened with: 32-bit float, or 16-, 24- or 32-bit integers. When \

@@ -61,6 +61,31 @@ pub fn fixed_usable(fixed: u32, device_rates: &[u32]) -> bool {
     fixed > 0 && (device_rates.is_empty() || device_rates.contains(&0) || device_rates.contains(&fixed))
 }
 
+/// 2.50.2: why a song is converted for a device that stays at one rate (`steady_rate()`).
+pub const STEADY: &str = "A TV or monitor stays at one sample rate, because changing it between songs can leave it without sound.";
+
+/// 2.50.2: the rate a TV or monitor stays at when it runs at `now`: that one, or 48 kHz when it
+/// is below CD quality.
+pub fn steady_rate(now: u32) -> u32 {
+    if now < 44_100 {
+        48_000
+    } else {
+        now
+    }
+}
+
+/// The rate of the normal path for a device that runs at the rates `has` says yes to: the one
+/// chosen in `resample_to` (`fixed`, 0: none), else the one the device stays at (`steady`, 0: it
+/// follows the songs), else the song's own.  None: the device has none of them.
+pub fn normal_rate(has: impl Fn(u32) -> bool, fixed: u32, steady: u32, song_rate: u32) -> Option<u32> {
+    [fixed, steady, song_rate].into_iter().find(|r| *r > 0 && has(*r))
+}
+
+/// `resampling_text()` of a song converted for a device that stays at one rate.
+pub fn steady_text(text: &str) -> String {
+    format!("{}. {STEADY}", text.trim_end_matches('.'))
+}
+
 pub fn resampler_label(soxr: bool) -> &'static str {
     if soxr {
         "soxr"
@@ -224,5 +249,31 @@ pub fn dither_control(output_format: &str, bit_perfect: bool, in_use: Option<For
         (true, "")
     } else {
         (false, DITHER_OFF)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// 2.50.2: a TV stays at the rate it runs at, unless Settings chooses another that it has; one
+    /// left at a rate below CD quality goes to 48 kHz; other devices follow the songs.
+    #[test]
+    fn the_rate_of_the_normal_path() {
+        let tv = |r: u32| [32_000, 44_100, 48_000].contains(&r);
+        for (now, fixed, song, rate) in [
+            (48_000, 0, 44_100, Some(48_000)),
+            (44_100, 0, 48_000, Some(44_100)),
+            (32_000, 0, 44_100, Some(48_000)),
+            (0, 0, 44_100, Some(48_000)),
+            (48_000, 44_100, 96_000, Some(44_100)),
+            (48_000, 192_000, 44_100, Some(48_000)),
+        ] {
+            assert_eq!(normal_rate(tv, fixed, steady_rate(now), song), rate, "{now} {fixed} {song}");
+        }
+        assert_eq!(normal_rate(tv, 0, 0, 44_100), Some(44_100), "not a TV: the song's own rate");
+        assert_eq!(normal_rate(tv, 0, 0, 96_000), None);
+        assert_eq!(steady_text("From 44.1 kHz to 48 kHz (soxr, High quality)"), format!("From 44.1 kHz to 48 kHz (soxr, High quality). {STEADY}"));
+        assert_eq!(steady_text("One. Two."), format!("One. Two. {STEADY}"));
     }
 }

@@ -114,6 +114,9 @@ pub enum Event {
     Failed { token: u64, path: String, message: String, entry: String },
     /// The output device failed (unplugged, taken away).
     OutputError(String),
+    /// 2.50.2: the output device chosen in Settings (`chosen`) isn't connected, so the sound goes
+    /// to `to` (`missing`); or it is there again and the sound goes to it.
+    OutputDevice { chosen: String, to: String, missing: bool },
     /// 2.42: the song of a transition (its token) cannot be played, so the song playing goes on:
     /// `message` and `entry` as for `Failed`.
     TransitionFailed { token: u64, message: String, entry: String },
@@ -143,6 +146,11 @@ impl Default for End {
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct OutputInfo {
     pub device: String,
+    /// 2.50.2: the device chosen in Settings when it isn't connected, so that the sound goes to
+    /// `device` instead ("": it does, or the system's default is chosen)
+    pub missing: String,
+    /// 2.50.2: a TV or monitor, which stays at one rate (`steady_rate_of()`)
+    pub steady: bool,
     pub rate: u32,
     pub channels: u16,
     /// what the device gets: "32-bit float", "24-bit integer in 32-bit"
@@ -376,7 +384,13 @@ pub(crate) struct Shared {
     /// 2.38.2: the open output has failed (`output_failed()`), so it takes no more audio and the
     /// next song opens a new one (`Engine::open_for()`)
     dead: AtomicBool,
+    /// 2.50.2: when the system moved the open output to another device (`Engine::follow_default()`)
+    moved: Mutex<Option<Instant>>,
 }
+
+/// 2.50.2: how long after the system moved the output to another device the song is opened again
+/// on it: a device plugged in or taken away makes several such changes in a row.
+const MOVED_AFTER: Duration = Duration::from_millis(500);
 
 /// Android (issue #13 item 9): how long the engine waits before it opens an output that went
 /// away again, so that the pause Android asks for when headphones are pulled out
@@ -1504,7 +1518,6 @@ const REPROBE: Duration = Duration::from_secs(10);
 
 /// Windows (2.6.1): how often the song playing on the system's default output checks
 /// that it is still the default (`Engine::follow_default()`).
-#[cfg(windows)]
 const DEFAULT_CHECK: Duration = Duration::from_secs(1);
 
 impl BpDevice {
@@ -1523,6 +1536,8 @@ enum Output {
         device: String,
         rates: Vec<(u32, u32)>,
         default_rate: u32,
+        /// 2.50.2: the rate a TV or monitor stays at (0: the device follows the songs' rates)
+        steady: u32,
         key: OutKey,
         bp: Option<BpDevice>,
     },
@@ -1602,6 +1617,12 @@ pub struct TestDevice {
     pub busy: bool,
     /// the formats it takes on the normal path (2.5, `output_format`; empty: any)
     pub shared_formats: Vec<Format>,
+    /// 2.50.2: the name of the system's default output ("": the test output, and any device
+    /// chosen counts as connected), and the other devices connected
+    pub name: String,
+    pub connected: Vec<String>,
+    /// 2.50.2: the rate it stays at, as a TV does (0: it follows the songs' rates)
+    pub steady: u32,
 }
 
 /// The song bit-perfect playback plans the device for: the song itself, or (2.5) the
@@ -1635,10 +1656,12 @@ pub struct Engine {
     vst_key: Option<(usize, u64)>,
     /// 2.7 (item 6, second batch): the add-ons' chain the engine was given and its version then
     addon_key: Option<(usize, u64)>,
-    /// Windows (2.6.1): the endpoint id of the system's default output the stream was opened
+    /// 2.6.1 (Windows), 2.50.2 (macOS): the id of the system's default output the stream was opened
     /// on, and when `follow_default()` last checked it (None: not playing on the default)
-    #[cfg(windows)]
     default_id: Option<(String, Instant)>,
+    /// 2.50.2: the device the player was told the sound goes to because the one chosen in
+    /// Settings isn't connected (`tell_device()`; None: it is, or nothing was opened yet)
+    told: Option<String>,
     /// Android (issue #13 item 9): when `reroute()` opened an output that went away again,
     /// within the last `REROUTE_WITHIN`
     rerouted: Vec<Instant>,
@@ -1673,17 +1696,31 @@ fn default_output(host: &cpal::Host) -> Option<cpal::Device> {
     Some(default)
 }
 
-/// Windows: the endpoint id of the system's default output now (no audio client is made).
-#[cfg(windows)]
+/// The id of the system's default output now (on Windows its endpoint id; no audio client is made).
+#[cfg_attr(target_os = "android", allow(dead_code))]
 fn default_endpoint_id(host: &cpal::Host) -> Option<String> {
     host.default_output_device().and_then(|d| d.id().ok()).map(|id| id.id().to_string())
 }
 
 /// Whether the default output is another device than `opened` (none at all: not a change, the
 /// stream then fails or goes on by itself).
-#[cfg_attr(not(windows), allow(dead_code))]
 fn default_changed(opened: &str, now: Option<&str>) -> bool {
     now.is_some_and(|now| now != opened)
+}
+
+/// 2.50.2 (the user's report of 2026-12-24): the rate a TV or monitor stays at on the normal path
+/// (0: the device follows the songs' rates).  macOS opens every song at the song's own rate, and
+/// for a TV on HDMI or DisplayPort each change of rate closes the sound connection and sets it up
+/// again; one that does not come back leaves the TV silent for every program until its cable is
+/// plugged in again.  So the songs are converted to the rate the TV runs at now, as the mixers of
+/// Windows and Linux do for every device.
+fn steady_rate_of(device: &cpal::Device) -> u32 {
+    #[cfg(target_os = "macos")]
+    if crate::audio_coreaudio::is_screen(device) {
+        return audioout::steady_rate(device.default_output_config().map(|c| c.sample_rate()).unwrap_or(0));
+    }
+    let _ = device;
+    0
 }
 
 /// 2.14 (issue #13 item 7): the name of the system's default output device now, as
@@ -1822,6 +1859,12 @@ impl Engine {
         e
     }
 
+    /// Tests: the devices connected from now on (2.50.2).
+    #[cfg(test)]
+    pub fn set_test_device(&mut self, device: TestDevice) {
+        self.test_device = device;
+    }
+
     fn with(manual: bool) -> Engine {
         let shared = Arc::new(Shared {
             buf: Mutex::new(Buffer::default()),
@@ -1860,6 +1903,7 @@ impl Engine {
             lost: Mutex::new(None),
             transition: Mutex::new(None),
             dead: AtomicBool::new(false),
+            moved: Mutex::new(None),
         });
         let weak = Arc::downgrade(&shared);
         let release_hook = realhires::embed::add_release_hook(Arc::new(move |path: &str| {
@@ -1879,8 +1923,8 @@ impl Engine {
             restart_due: None,
             vst_key: None,
             addon_key: None,
-            #[cfg(windows)]
             default_id: None,
+            told: None,
             rerouted: Vec::new(),
             remote: None,
             remote_track: None,
@@ -1918,6 +1962,7 @@ impl Engine {
     pub fn set_device(&mut self, name: &str) {
         if self.device != name {
             self.device = name.to_string();
+            self.told = None;
             self.restart_here();
         }
     }
@@ -2191,7 +2236,6 @@ impl Engine {
         if self.remote.is_some() {
             return; // 2.13: the network player's thread does the work
         }
-        #[cfg(windows)]
         self.follow_default();
         self.reroute();
         // 2.5: a change of the DSP chain (or of the equalizer while FFmpeg runs it) is heard at once
@@ -2374,15 +2418,10 @@ impl Engine {
     /// `rate_for()` with `fixed` as the rate chosen in Settings (0: none).
     fn rate_with(&self, song_rate: u32, fixed: u32) -> u32 {
         match &self.output {
-            Output::Cpal { rates, default_rate, key, .. } => {
-                let has = |r: u32| r > 0 && rates.iter().any(|(lo, hi)| *lo <= r && r <= *hi);
-                if !key.3 && has(fixed) {
-                    fixed // 2.5: the rate chosen in Settings, when the device runs at it
-                } else if has(song_rate) {
-                    song_rate
-                } else {
-                    *default_rate
-                }
+            Output::Cpal { rates, default_rate, steady, key, .. } => {
+                let has = |r: u32| rates.iter().any(|(lo, hi)| *lo <= r && r <= *hi);
+                let (fixed, steady) = if key.3 { (0, 0) } else { (fixed, *steady) };
+                audioout::normal_rate(has, fixed, steady, song_rate).unwrap_or(*default_rate)
             }
             _ => self.test_rate(song_rate, fixed),
         }
@@ -2392,16 +2431,9 @@ impl Engine {
     /// rate chosen in Settings, 0: none).
     fn test_rate(&self, song_rate: u32, fixed: u32) -> u32 {
         let rates = &self.test_device.rates;
-        if audioout::fixed_usable(fixed, rates) {
-            return fixed;
-        }
-        if song_rate == 0 {
-            rates.first().copied().unwrap_or(48_000)
-        } else if rates.is_empty() || rates.contains(&song_rate) {
-            song_rate
-        } else {
-            rates[0]
-        }
+        let has = |r: u32| audioout::fixed_usable(r, rates);
+        audioout::normal_rate(has, fixed, self.test_device.steady, song_rate)
+            .unwrap_or_else(|| rates.first().copied().unwrap_or(48_000))
     }
 
     pub fn info(&self) -> Option<OutputInfo> {
@@ -2465,6 +2497,10 @@ impl Engine {
         info.replaygain = replaygain::row_text(&mode, gain.as_ref(), playing.is_some());
         info.replaygain_db = gain.as_ref().map(|g| g.gain_db);
         info.resampling = match playing {
+            // 2.50.2: a TV or monitor stays at one rate, and the row says why the song is converted
+            Some(s) if info.steady && !key.3 && s.song.rate != info.rate && fixed != info.rate => {
+                audioout::steady_text(&audioout::resampling_text(s.song.rate, info.rate, info.soxr, &quality, fixed))
+            }
             Some(s) => audioout::resampling_text(s.song.rate, info.rate, info.soxr, &quality, fixed),
             None => "—".into(),
         };
@@ -2584,7 +2620,7 @@ impl Engine {
             // 2.6 (1z): what the songs before did no longer matters (as the Python engine's new
             // generation): a Started of the song replaced, not yet taken, was read as a gapless
             // follow and made the app ignore this song's failure
-            self.shared.events.lock().unwrap().retain(|e| matches!(e, Event::OutputError(_)));
+            self.shared.events.lock().unwrap().retain(|e| matches!(e, Event::OutputError(_) | Event::OutputDevice { .. }));
         }
         self.shared.paused.store(paused, Ordering::Relaxed);
         // the same song from another second (2.42): the song after it still follows
@@ -2623,6 +2659,7 @@ impl Engine {
             }
         };
         self.last_error.clear();
+        self.tell_device();
         let announce = token.is_none();
         let token = token.unwrap_or_else(|| self.shared.new_id());
         let seg = Segment {
@@ -2658,6 +2695,28 @@ impl Engine {
         token
     }
 
+    /// 2.50.2 (the user's report of 2026-12-24): the output just opened (or kept) is not the device
+    /// chosen in Settings, because that one isn't connected: the player says so, once for each
+    /// device the sound goes to, and once when the chosen one is there again.  (The phone's own
+    /// media output menu says where its sound goes.)
+    fn tell_device(&mut self) {
+        if cfg!(target_os = "android") {
+            return;
+        }
+        let Some(info) = self.output.info() else { return };
+        let (to, missing) = (info.device.clone(), !info.missing.is_empty());
+        if missing && self.told.as_ref() == Some(&to) || !missing && self.told.is_none() {
+            return;
+        }
+        self.told = missing.then(|| to.clone());
+        self.shared.events.lock().unwrap().push(Event::OutputDevice { chosen: self.device.clone(), to, missing });
+    }
+
+    /// 2.50.2: the device the sound goes to while the one chosen in Settings isn't connected.
+    pub fn instead(&self) -> Option<String> {
+        self.output.info().filter(|i| !i.missing.is_empty()).map(|i| i.device.clone())
+    }
+
     /// Make sure an output runs the right way for `song`.
     fn open_for(&mut self, song: &Song) -> Result<Opened, String> {
         // 2.38.2: an output that failed is closed first.  It was kept when it had the format and
@@ -2683,8 +2742,17 @@ impl Engine {
     /// bit-perfect playback the format `bitperfect::plan()` picks from the test device.
     fn open_test_output(&mut self, song: &Song) -> Opened {
         // English, shown with `i18n::tr()`
-        let name = if self.manual { n_!("Test output") } else { n_!("Null output (no sound)") };
+        let own = if self.manual { n_!("Test output") } else { n_!("Null output (no sound)") };
         let dev = self.test_device.clone();
+        // 2.50.2: a test device with a name is the system's default output
+        let missing = !dev.name.is_empty() && !self.device.is_empty() && self.device != dev.name && !dev.connected.contains(&self.device);
+        let name = if dev.name.is_empty() {
+            own.to_string()
+        } else if self.device.is_empty() || missing {
+            dev.name.clone()
+        } else {
+            self.device.clone()
+        };
         let (fixed, wanted) = self.wanted();
         let (rate, format, channels, plan, exclusive, bp) = if !self.bit_perfect {
             // 2.5: the format `output_format` asks for, or the nearest the device has
@@ -2693,7 +2761,7 @@ impl Engine {
             // the normal path in floats, without the rate chosen in Settings (as `open_shared()`)
             let normal = self.test_rate(song.rate, 0);
             let plan = bitperfect::plan(song, &[Mode::new(Format::F32, normal, normal, 2)], bitperfect::BUSY);
-            let bp = BpDevice { access: Some(Access::Direct), label: name.into(), failure: bitperfect::BUSY.into(), ..Default::default() };
+            let bp = BpDevice { access: Some(Access::Direct), label: name.clone(), failure: bitperfect::BUSY.into(), ..Default::default() };
             (normal, Format::F32, 2, Some(plan), false, Some(bp))
         } else {
             let modes: Vec<Mode> = if dev.rates.is_empty() && dev.formats.is_empty() {
@@ -2705,14 +2773,19 @@ impl Engine {
                 formats.iter().flat_map(|f| rates.iter().map(move |r| Mode::new(*f, *r, *r, 2))).collect()
             };
             let plan = bitperfect::plan(&bit_perfect_target(song, &modes, fixed), &modes, "");
-            let bp = BpDevice { access: Some(Access::Direct), label: name.into(), modes, ..Default::default() };
+            let bp = BpDevice { access: Some(Access::Direct), label: name.clone(), modes, ..Default::default() };
             (plan.rate, plan.format, plan.channels, Some(plan), true, Some(bp))
         };
         let rate = if rate == 0 { 48_000 } else { rate };
         let key: OutKey = (rate, format, channels as u16, exclusive);
-        if self.output.key() != Some(key) || !matches!(self.output, Output::Null { .. } | Output::Manual { .. }) {
+        let same = self.output.info().is_some_and(|i| i.device == name);
+        if self.output.key() != Some(key) || !same || !matches!(self.output, Output::Null { .. } | Output::Manual { .. }) {
+            self.default_id =
+                (!dev.name.is_empty() && (self.device.is_empty() || missing)).then(|| (dev.name.clone(), Instant::now()));
             let info = OutputInfo {
-                device: name.into(),
+                device: name,
+                missing: if missing { self.device.clone() } else { String::new() },
+                steady: dev.steady > 0 && !exclusive,
                 rate,
                 channels: channels as u16,
                 format: bitperfect::format_label(format, 0),
@@ -2749,61 +2822,85 @@ impl Engine {
         Opened { rate, plan, native, key, fixed }
     }
 
-    /// The device as the user chose it (or the system's default, `default_output()`).
-    fn cpal_device(&self) -> Option<cpal::Device> {
+    /// The device as the user chose it (or the system's default, `default_output()`), and whether
+    /// it is the default because the one chosen isn't connected.
+    fn cpal_device(&self) -> Option<(cpal::Device, bool)> {
         let host = cpal::default_host();
         if self.device.is_empty() {
-            default_output(&host)
-        } else {
-            #[cfg(target_os = "android")]
-            if let Some(d) = android_device(&host, &self.device) {
-                return Some(d);
-            }
-            host.output_devices()
-                .ok()
-                .and_then(|mut it| it.find(|d| d.description().map(|x| x.name() == self.device).unwrap_or(false)))
-                .or_else(|| default_output(&host))
+            return default_output(&host).map(|d| (d, false));
         }
+        #[cfg(target_os = "android")]
+        if let Some(d) = android_device(&host, &self.device) {
+            return Some((d, false));
+        }
+        host.output_devices()
+            .ok()
+            .and_then(|mut it| it.find(|d| d.description().map(|x| x.name() == self.device).unwrap_or(false)))
+            .map(|d| (d, false))
+            // (Android names its default device itself, and its media output menu shows where the sound goes)
+            .or_else(|| default_output(&host).map(|d| (d, !cfg!(target_os = "android"))))
     }
 
     /// The device the normal path opens: `cpal_device()`, or (Windows, 2.38) the ASIO driver chosen.
     /// ASIO loads one driver at a time, so the driver open now is kept when it is the one chosen,
     /// and any other output is closed before the driver is looked up (else it could not be loaded).
     /// A driver that cannot be had leaves the system's default device.
-    fn output_device(&mut self) -> Option<cpal::Device> {
+    fn output_device(&mut self) -> Option<(cpal::Device, bool)> {
         #[cfg(windows)]
         if let Some(driver) = asio_driver(&self.device).map(str::to_string) {
             if let Output::Cpal { handle, .. } = &self.output {
                 if crate::audio_asio::is_asio(handle) && handle.id().is_ok_and(|i| i.id() == driver) {
-                    return Some(handle.clone());
+                    return Some((handle.clone(), false));
                 }
             }
             self.output = Output::None;
-            return crate::audio_asio::device(&driver).or_else(|| self.cpal_device());
+            return crate::audio_asio::device(&driver).map(|d| (d, false)).or_else(|| self.cpal_device());
         }
         self.cpal_device()
     }
 
-    /// Windows (2.6.1): the system's default output is opened as the endpoint it is now
-    /// (`default_output()`), which cpal does not move to another device; so when the user
-    /// makes another device the default (headphones plugged in), the song playing on the
-    /// default moves there at its position, as cpal's own default device did.
-    #[cfg(windows)]
+    /// The song playing on the system's default output moves to the new default at its position
+    /// when the user makes another device the default (headphones plugged in).
+    ///
+    /// Windows (2.6.1): the default is opened as the endpoint it is now (`default_output()`), which
+    /// cpal does not move to another device, so it is asked for every `DEFAULT_CHECK`.  macOS
+    /// (2.50.2) moves the stream by itself, but it then plays there at the rate of the device
+    /// before, and the player went on naming that one; the stream says that it was moved
+    /// (`stream_error()`), and is opened again once the system has settled (`MOVED_AFTER`).
     fn follow_default(&mut self) {
         let Some((id, checked)) = &mut self.default_id else { return };
-        if checked.elapsed() < DEFAULT_CHECK {
-            return;
+        let test = matches!(self.output, Output::Null { .. } | Output::Manual { .. });
+        if cfg!(windows) && !test {
+            if checked.elapsed() < DEFAULT_CHECK {
+                return;
+            }
+            *checked = Instant::now();
+        } else {
+            let mut moved = self.shared.moved.lock().unwrap();
+            if moved.is_none_or(|t| t.elapsed() < MOVED_AFTER) {
+                return;
+            }
+            *moved = None;
         }
-        *checked = Instant::now();
         let id = id.clone();
-        if !self.device.is_empty() || !matches!(self.output, Output::Cpal { .. }) {
+        if matches!(self.output, Output::None) {
             self.default_id = None;
             return;
         }
-        if default_changed(&id, default_endpoint_id(&cpal::default_host()).as_deref()) {
+        let now = if test { Some(self.test_device.name.clone()) } else { default_endpoint_id(&cpal::default_host()) };
+        if default_changed(&id, now.as_deref()) {
             self.default_id = None;
             self.restart_here();
         }
+    }
+
+    /// The id of the system's default output when `device` was opened as it (`follow_default()`).
+    #[cfg_attr(target_os = "android", allow(dead_code))]
+    fn opened_default(&self, device: &cpal::Device, missing: bool) -> Option<(String, Instant)> {
+        if cfg!(target_os = "android") || !(self.device.is_empty() || missing) {
+            return None;
+        }
+        device.id().ok().map(|i| (i.id().to_string(), Instant::now()))
     }
 
     /// Android (issue #13 item 9): the phone's output went away (headphones pulled out or plugged
@@ -2841,7 +2938,7 @@ impl Engine {
     /// have the device (gain 1 even so; the Playback info says why).
     fn open_shared(&mut self, song: &Song, bp: Option<BpDevice>) -> Result<Opened, String> {
         let song_rate = song.rate;
-        let Some(device) = self.output_device() else {
+        let Some((device, missing)) = self.output_device() else {
             self.output = Output::None;
             // (English: it goes to the log, and `playerror::classify()` reads it, 2.6 1z)
             return Err(n_!("No audio output device was found.").into());
@@ -2850,16 +2947,19 @@ impl Engine {
         // 2.5: the rate chosen in Settings when the device runs at it, and the format asked for (or
         // the nearest the device has); bit-perfect playback that could not have the device plays floats
         let (fixed, wanted) = if bp.is_some() { (0, Format::F32) } else { self.wanted() };
-        let config = choose_config(&device, song_rate, fixed, wanted)?;
+        let steady = steady_rate_of(&device);
+        let config = choose_config(&device, song_rate, fixed, steady, wanted)?;
         let rate = config.sample_rate();
         let format = config.sample_format();
         let ours = format_of(format).unwrap_or(Format::F32);
         let note = if bp.is_some() { String::new() } else { audioout::format_note(wanted, ours) };
         let plan = bp.as_ref().map(|b| bitperfect::plan(song, &[Mode::new(Format::F32, rate, rate, 2)], &b.failure));
+        let missing_name = if missing { self.device.clone() } else { String::new() };
         if let Output::Cpal { info, device: dev, key, bp: old, .. } = &mut self.output {
             if info.rate == rate && *dev == name && !key.3 && key.1 == ours {
                 *old = bp;
                 info.format_note = note;
+                info.missing = missing_name;
                 let key = *key;
                 return Ok(Opened { rate, plan, native: false, key, fixed });
             }
@@ -2879,6 +2979,8 @@ impl Engine {
         stream.play().map_err(|e| tr!("The audio output could not start: {e}.", e = e))?;
         let info = OutputInfo {
             device: name.clone(),
+            missing: missing_name,
+            steady: steady > 0,
             rate,
             channels,
             format: match format_of(format) {
@@ -2893,15 +2995,8 @@ impl Engine {
         };
         debug_opened(&info);
         let key: OutKey = (rate, ours, channels, false);
-        self.output = Output::Cpal { _stream: stream, handle: device, info, device: name, rates, default_rate, key, bp };
-        #[cfg(windows)]
-        {
-            self.default_id = if self.device.is_empty() {
-                default_endpoint_id(&cpal::default_host()).map(|id| (id, Instant::now()))
-            } else {
-                None
-            };
-        }
+        self.default_id = self.opened_default(&device, missing);
+        self.output = Output::Cpal { _stream: stream, handle: device, info, device: name, rates, default_rate, steady: if steady > 0 { rate } else { 0 }, key, bp };
         Ok(Opened { rate, plan, native: false, key, fixed })
     }
 
@@ -2991,7 +3086,7 @@ impl Engine {
         #[cfg(target_os = "macos")]
         {
             let fail = |failure: String| BpDevice { chosen: chosen.clone(), access: Some(Access::CoreAudio), failure, ..Default::default() };
-            let Some(device) = self.cpal_device() else {
+            let Some((device, _)) = self.cpal_device() else {
                 return Err(fail(bitperfect::failure_reason(n_!("no output device was found"))));
             };
             let label = device.description().map(|d| d.name().to_string()).unwrap_or_else(|_| n_!("Output").into());
@@ -3043,8 +3138,15 @@ impl Engine {
     /// Open the device found by `probe_bit_perfect` as `plan` says.  Err: the reason.
     fn open_exclusive(&mut self, found: &BpDevice, plan: &Plan) -> Result<(), String> {
         let key: OutKey = (plan.rate, plan.format, plan.channels as u16, true);
-        let info = OutputInfo {
+        #[cfg_attr(not(target_os = "macos"), allow(unused_mut))]
+        let mut info = OutputInfo {
             device: found.label.clone(),
+            // (WASAPI opens the default device when the one chosen isn't there, and names it)
+            missing: if found.access == Some(Access::Wasapi) && !found.chosen.is_empty() && found.label != found.chosen {
+                found.chosen.clone()
+            } else {
+                String::new()
+            },
             rate: plan.rate,
             channels: plan.channels as u16,
             format: bitperfect::format_label(plan.format, 0),
@@ -3061,10 +3163,13 @@ impl Engine {
                 let device = asio_driver(&found.chosen)
                     .and_then(crate::audio_asio::device)
                     .ok_or_else(|| bitperfect::failure_reason(n_!("its ASIO driver could not be loaded")))?;
-                return self.open_exact(device, found, plan, info, key);
+                self.open_exact(device, found, plan, info, key)?;
+                self.default_id = None;
+                return Ok(());
             }
             let out = crate::audio_wasapi::open(&found.chosen, plan.rate, plan.format, plan.channels, self.shared.clone())
                 .map_err(|e| e.reason())?;
+            self.default_id = None;
             self.output = Output::Wasapi { _out: out, info, key, bp: found.clone() };
             Ok(())
         }
@@ -3079,11 +3184,23 @@ impl Engine {
             #[cfg(target_os = "linux")]
             let device = self.alsa_hw_device().1;
             #[cfg(not(target_os = "linux"))]
-            let device = self.cpal_device();
+            let device = self.cpal_device().map(|(d, missing)| {
+                if missing {
+                    info.missing = found.chosen.clone();
+                }
+                d
+            });
             let Some(device) = device else {
                 return Err(bitperfect::failure_reason(n_!("the device is gone")));
             };
-            self.open_exact(device, found, plan, info, key)
+            // macOS moves a stream on the system's default here too; ALSA's hardware device stays
+            #[cfg(target_os = "macos")]
+            let id = self.opened_default(&device, !info.missing.is_empty());
+            #[cfg(not(target_os = "macos"))]
+            let id = None;
+            self.open_exact(device, found, plan, info, key)?;
+            self.default_id = id;
+            Ok(())
         }
     }
 
@@ -3106,6 +3223,7 @@ impl Engine {
             device: found.label.clone(),
             rates,
             default_rate: plan.rate,
+            steady: 0,
             key,
             bp: Some(found.clone()),
         };
@@ -3287,10 +3405,11 @@ fn supported_modes(device: &cpal::Device) -> Result<Vec<Mode>, cpal::Error> {
 }
 
 /// The configuration of the normal path: the rate chosen in Settings (`fixed`, 0: none)
-/// when the device can run at it, else the song's own rate when it can, else the
-/// device's default rate; in the format asked for (`wanted`) or the nearest the device
-/// has at that rate (`audioout::pick_format`), stereo preferred.
-fn choose_config(device: &cpal::Device, song_rate: u32, fixed: u32, wanted: Format) -> Result<cpal::SupportedStreamConfig, String> {
+/// when the device can run at it, else the one a TV stays at (2.50.2: `steady`, 0: none), else
+/// the song's own rate when it can, else the device's default rate; in the format asked for
+/// (`wanted`) or the nearest the device has at that rate (`audioout::pick_format`), stereo
+/// preferred.
+fn choose_config(device: &cpal::Device, song_rate: u32, fixed: u32, steady: u32, wanted: Format) -> Result<cpal::SupportedStreamConfig, String> {
     use cpal::SampleFormat as F;
     let ranges: Vec<cpal::SupportedStreamConfigRange> =
         device.supported_output_configs().map(|it| it.collect()).unwrap_or_default();
@@ -3311,7 +3430,7 @@ fn choose_config(device: &cpal::Device, song_rate: u32, fixed: u32, wanted: Form
             .min_by_key(|r| if r.channels() == 2 { 0 } else { 1 })
             .map(|r| (*r).with_sample_rate(rate))
     };
-    if let Some(c) = at(fixed).or_else(|| at(song_rate)) {
+    if let Some(c) = audioout::normal_rate(|r| at(r).is_some(), fixed, steady, song_rate).and_then(at) {
         return Ok(c);
     }
     let def = device.default_output_config().map_err(|e| tr!("The audio device has no usable format: {e}.", e = e))?;
@@ -3459,6 +3578,11 @@ pub(crate) fn stream_error(shared: &Shared, e: &cpal::Error) {
                 drop(g);
                 realhires::applog::warning("playback", &text);
             }
+            if e.kind() == K::DeviceChanged {
+                // 2.50.2: `Engine::follow_default()` opens the song again on the new device
+                *shared.moved.lock().unwrap() = Some(Instant::now());
+                wake_after(shared, MOVED_AFTER);
+            }
         }
         K::DeviceNotAvailable if shared.reroute.load(Ordering::Relaxed) => {
             // Android: `Engine::reroute()` opens the output again on the device music plays on now
@@ -3467,15 +3591,20 @@ pub(crate) fn stream_error(shared: &Shared, e: &cpal::Error) {
                 *lost = Some(Instant::now());
             }
             drop(lost);
-            // the window may sleep meanwhile (paused): woken when the wait is over
-            if let Some(wake) = shared.waker.lock().unwrap().clone() {
-                let _ = std::thread::Builder::new().name("reroute".into()).spawn(move || {
-                    std::thread::sleep(REROUTE_AFTER + Duration::from_millis(20));
-                    wake();
-                });
-            }
+            wake_after(shared, REROUTE_AFTER);
         }
         _ => shared.output_failed(words),
+    }
+}
+
+/// Wakes the window, which may sleep meanwhile (paused), when `wait` is over, so that it calls
+/// `Engine::poll()`.
+fn wake_after(shared: &Shared, wait: Duration) {
+    if let Some(wake) = shared.waker.lock().unwrap().clone() {
+        let _ = std::thread::Builder::new().name("reroute".into()).spawn(move || {
+            std::thread::sleep(wait + Duration::from_millis(20));
+            wake();
+        });
     }
 }
 
@@ -4491,6 +4620,127 @@ pub(crate) mod tests {
             info.resampling,
             "None: the device runs at the song's rate. The device cannot run at 192 kHz, so the rate chosen in Settings is not used."
         );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// 2.50.2 (the user's report of 2026-12-24, "when I switched songs, this happened"): a TV stays
+    /// at the rate it runs at whatever the songs' rates are, unless Settings chooses another, and
+    /// the Resampling row says why; songs of different rates follow each other without a gap.
+    #[test]
+    fn a_tv_stays_at_one_rate_whatever_the_songs_have_2502() {
+        let dir = std::env::temp_dir().join(format!("rhr-tv-2502-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let songs: Vec<(u32, String)> =
+            [44_100, 48_000, 96_000].iter().map(|r| (*r, noise(&dir, &format!("{r}.flac"), 0.5, *r, 24, 2))).collect();
+        let tv = || TestDevice { rates: vec![32_000, 44_100, 48_000, 96_000], steady: 48_000, ..Default::default() };
+        let why = " A TV or monitor stays at one sample rate, because changing it between songs can leave it without sound.";
+        let mut e = Engine::manual_device(tv());
+        for (r, path) in &songs {
+            e.play(path, 0.0, rate(*r));
+            wait_ready(&e, 500);
+            let _ = e.pull(500);
+            let info = e.info().unwrap();
+            assert_eq!(info.rate, 48_000, "{r}");
+            if *r == 48_000 {
+                assert_eq!(info.resampling, "None: the device runs at the song's rate");
+            } else {
+                assert!(info.resampling.starts_with("From ") && info.resampling.ends_with(&format!("quality).{why}")), "{}", info.resampling);
+            }
+        }
+        // one after the other, through the same output
+        e.play(&songs[0].1, 0.0, rate(44_100));
+        e.set_next(Some((&songs[2].1, rate(96_000))));
+        let (got, events) = pull_until(&mut e, 480, |ev| {
+            ev.iter().filter(|x| matches!(x, Event::Started { .. })).count() == 2 && ev.iter().any(|x| matches!(x, Event::Ended { .. }))
+        });
+        let followed = events.iter().any(|x| matches!(x, Event::Ended { chained: true, .. }));
+        assert!(followed && got.len() >= 2 * 24_000, "{events:?}");
+        // a rate chosen in Settings that the TV has is used, and is kept once it is no longer chosen
+        e.set_resampling("High", "96 kHz");
+        e.play(&songs[0].1, 0.0, rate(44_100));
+        wait_ready(&e, 500);
+        let _ = e.pull(500);
+        let info = e.info().unwrap();
+        assert_eq!(info.rate, 96_000);
+        assert!(info.resampling.ends_with("This rate is chosen in Settings."), "{}", info.resampling);
+        // one it does not have is not, and the row gives both reasons
+        e.set_resampling("High", "192 kHz");
+        e.play(&songs[0].1, 0.0, rate(44_100));
+        wait_ready(&e, 500);
+        let _ = e.pull(500);
+        let info = e.info().unwrap();
+        assert_eq!(info.rate, 48_000);
+        let both = format!("The device cannot run at 192 kHz, so the rate chosen in Settings is not used.{why}");
+        assert!(info.resampling.ends_with(&both), "{}", info.resampling);
+        // bit-perfect playback gives the TV the song's own rate, as chosen
+        e.set_resampling("High", audioout::RESAMPLE_AUTO);
+        e.set_bit_perfect(true);
+        e.play(&songs[2].1, 0.0, song_of_file(&songs[2].1));
+        wait_ready(&e, 500);
+        assert_eq!(e.info().unwrap().rate, 96_000);
+        drop(e);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// 2.50.2 (the user's report of 2026-12-24): the device chosen in Settings isn't connected, so
+    /// the sound goes to the system's default: said once for each device it goes to, and once when
+    /// the chosen one is back; with the default itself chosen nothing is said.
+    #[test]
+    fn a_chosen_device_that_is_not_connected_is_told_2502() {
+        let dir = std::env::temp_dir().join(format!("rhr-missing-2502-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let a = tone(&dir, "a.flac", 4.0, 44_100, &[]);
+        let told = |e: &mut Engine| -> Vec<(String, String, bool)> {
+            let one = |x: Event| if let Event::OutputDevice { chosen, to, missing } = x { Some((chosen, to, missing)) } else { None };
+            e.take_events().into_iter().filter_map(one).collect()
+        };
+        let mut e = Engine::manual_device(TestDevice { name: "TV".into(), connected: vec!["Desk DAC".into()], ..Default::default() });
+        e.set_device("Bluetooth Speaker");
+        e.play(&a, 0.0, rate(44_100));
+        assert_eq!(told(&mut e), [("Bluetooth Speaker".to_string(), "TV".to_string(), true)]);
+        let info = e.info().unwrap();
+        assert_eq!((info.device.as_str(), info.missing.as_str()), ("TV", "Bluetooth Speaker"));
+        assert_eq!(e.instead().as_deref(), Some("TV"));
+        e.play(&a, 0.0, rate(44_100));
+        assert_eq!(told(&mut e), [], "once");
+        // the system moves the sound to another default: the song goes on there at its place
+        wait_ready(&e, 44_100);
+        let _ = e.pull(44_100);
+        e.test_device.name = "Laptop Speakers".into();
+        stream_error(&e.shared, &cpal::ErrorKind::DeviceChanged.into());
+        e.poll();
+        assert_eq!(e.info().unwrap().device, "TV", "not while the system is still at it");
+        *e.shared.moved.lock().unwrap() = Some(Instant::now() - MOVED_AFTER);
+        let before = e.position().unwrap();
+        e.poll();
+        assert_eq!(e.info().unwrap().device, "Laptop Speakers");
+        assert!((e.position().unwrap() - before).abs() < 0.2 && before > 0.5, "{before} then {:?}", e.position());
+        assert_eq!(told(&mut e), [("Bluetooth Speaker".to_string(), "Laptop Speakers".to_string(), true)]);
+        // the chosen one is connected again: the next song plays on it
+        e.test_device.connected.push("Bluetooth Speaker".into());
+        e.play(&a, 0.0, rate(44_100));
+        assert_eq!(told(&mut e), [("Bluetooth Speaker".to_string(), "Bluetooth Speaker".to_string(), false)]);
+        let info = e.info().unwrap();
+        assert_eq!((info.device.as_str(), info.missing.as_str()), ("Bluetooth Speaker", ""));
+        assert_eq!(e.instead(), None);
+        // it stays there whatever the system's default becomes
+        e.test_device.name = "TV".into();
+        stream_error(&e.shared, &cpal::ErrorKind::DeviceChanged.into());
+        *e.shared.moved.lock().unwrap() = Some(Instant::now() - MOVED_AFTER);
+        e.poll();
+        assert_eq!(e.info().unwrap().device, "Bluetooth Speaker");
+        // the system's default chosen: its changes are followed and nothing is said
+        e.set_device("");
+        assert_eq!(e.info().unwrap().device, "TV");
+        e.test_device.name = "Laptop Speakers".into();
+        stream_error(&e.shared, &cpal::ErrorKind::DeviceChanged.into());
+        *e.shared.moved.lock().unwrap() = Some(Instant::now() - MOVED_AFTER);
+        e.poll();
+        assert_eq!(e.info().unwrap().device, "Laptop Speakers");
+        e.set_device("Desk DAC");
+        assert_eq!(e.info().unwrap().device, "Desk DAC");
+        assert_eq!(told(&mut e), []);
+        drop(e);
         let _ = std::fs::remove_dir_all(&dir);
     }
 
