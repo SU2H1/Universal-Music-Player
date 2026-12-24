@@ -596,7 +596,7 @@ impl LoudnessStore {
         out
     }
 
-    /// The tracks not looked at yet, changed since, or looked at by another
+    /// The tracks not looked at yet, changed since, or looked at by an older
     /// MEASURE_VERSION, in the order given.
     pub fn todo(&self, tracks: &[Track]) -> Vec<Track> {
         let mut known: HashMap<String, (i64, i64, i64)> = HashMap::new();
@@ -612,7 +612,8 @@ impl LoudnessStore {
                 }
             }
         }
-        tracks.iter().filter(|t| known.get(&t.path) != Some(&(t.size, t.mtime_ns, MEASURE_VERSION))).cloned().collect()
+        let done = |t: &Track| known.get(&t.path).is_some_and(|(size, mtime, version)| (*size, *mtime) == (t.size, t.mtime_ns) && *version >= MEASURE_VERSION);
+        tracks.iter().filter(|t| !done(t)).cloned().collect()
     }
 
     /// (songs measured, songs left alone because their tags hold a gain).

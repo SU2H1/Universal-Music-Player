@@ -24,6 +24,7 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
 use rusqlite::{params_from_iter, types::Value as Sql, Connection};
+use unicode_normalization::UnicodeNormalization;
 
 use crate::json::{self, Obj, Style, Value};
 use crate::playerstate::PlayerState;
@@ -187,7 +188,9 @@ impl Local {
         let mut local = Local {
             computer: v.as_ref().and_then(|v| v.get("computer")).and_then(Value::as_str).unwrap_or("").to_string(),
             seen: times(v.as_ref().and_then(|v| v.get("seen"))),
-            analysis: times(v.as_ref().and_then(|v| v.get("analysis"))),
+            // 2.50.1: a new name, so that every file is looked at once more: until then a file
+            // counted as taken in although this computer's older rows had kept its rows out
+            analysis: times(v.as_ref().and_then(|v| v.get("analysis_taken"))),
             kept: v
                 .as_ref()
                 .and_then(|v| v.get("kept"))
@@ -207,7 +210,7 @@ impl Local {
         let v = Obj::new()
             .put("computer", self.computer.as_str())
             .put("seen", map(&self.seen))
-            .put("analysis", map(&self.analysis))
+            .put("analysis_taken", map(&self.analysis))
             .put("kept", Value::Object(self.kept.iter().map(|(k, l)| (k.clone(), str_array(l))).collect()))
             .build();
         crate::keepfile::save(path, &(json::dumps(&v, Style::PRETTY) + "\n"))
@@ -217,6 +220,11 @@ impl Local {
     /// (or found nothing new in) yet: then it must not be written over.
     pub fn waiting(&self, data: &LibraryData) -> bool {
         data.computer != self.computer && self.seen.get(&data.library) != Some(&data.written)
+    }
+
+    /// The same for an analysis file: another computer's, not taken in yet.
+    pub fn analysis_waiting(&self, a: &Analysis) -> bool {
+        a.computer != self.computer && self.analysis.get(&a.library) != Some(&a.written)
     }
 }
 
@@ -666,11 +674,15 @@ pub struct Matcher<'a> {
     fps: HashMap<String, Option<String>>,
 }
 
+/// A path as the matcher compares it: a letter with its mark is one letter however the
+/// computer spells it (on exFAT and FAT drives macOS lists "ガ" as "カ" and its mark,
+/// Windows as one letter).
 fn key_of(path: &str) -> String {
+    let path: String = path.nfc().collect();
     if cfg!(windows) {
         path.replace('/', "\\").to_lowercase()
     } else {
-        path.to_string()
+        path
     }
 }
 
@@ -1217,28 +1229,48 @@ pub fn write_analysis(root: &str, a: &Analysis) -> std::io::Result<()> {
     write_file(&analysis_path(root), &a.file_text())
 }
 
+/// The column of an analysis table that says which version of the analysis made a row.
+fn made_by(table: &str) -> &'static str {
+    if table == "results" {
+        "detector"
+    } else {
+        "version"
+    }
+}
+
 /// Take in the rows of the analysis whose songs this computer has (the same path inside
-/// the library and the same size) and has no row for; they get the file's modification
-/// time here.  Returns how many rows were added.
-pub fn import_analysis(a: &Analysis, results: Option<&Connection>, library: Option<&Connection>, m: &mut Matcher) -> usize {
-    let mut added = 0;
+/// the library and the same size); they get the file's modification time here.  A row this
+/// computer has already stays when it is as good: made by the same or a newer version of
+/// the analysis, for the file as it is now.  One of an older version, or of the file before
+/// it changed, gives way (until 2.50.1 it did not, and the song was analysed again).
+/// Returns how many rows were taken in; an error when the tables cannot be written now.
+pub fn import_analysis(a: &Analysis, results: Option<&Connection>, library: Option<&Connection>, m: &mut Matcher) -> rusqlite::Result<usize> {
+    let mut taken = 0;
     for (table, rows) in &a.tables {
         let db = if table == "results" { results } else { library };
         let Some(db) = db else { continue };
         let have = columns(db, table);
-        if have.is_empty() || !have.iter().any(|c| c == "mtime_ns") || !have.iter().any(|c| c == "size") {
+        let by = made_by(table);
+        if ["mtime_ns", "size", by].iter().any(|n| !have.iter().any(|c| c == n)) {
             continue;
         }
-        let _ = db.execute_batch("BEGIN");
+        // the files are looked at first, so the tables are locked only for the writes
+        let mut found = vec![];
         for row in rows {
             let get = |k: &str| row.iter().find(|(c, _)| c == k).map(|(_, v)| v);
             let Some(rel) = get("path").and_then(Value::as_str) else { continue };
             let Some(size) = get("size").and_then(Value::as_i64) else { continue };
             let Some(path) = m.find_rel(rel) else { continue };
             let Ok((here_size, mtime)) = crate::store::stat(&path) else { continue };
-            if here_size != size {
-                continue;
+            if here_size == size {
+                found.push((path, size, mtime, get(by).and_then(Value::as_i64).unwrap_or(0), row));
             }
+        }
+        db.execute_batch("BEGIN IMMEDIATE")?;
+        for (path, size, mtime, version, row) in found {
+            // a row of the file as it was before goes, unless a newer analysis made it
+            let gone = format!("DELETE FROM \"{table}\" WHERE path = ?1 AND (size IS NOT ?2 OR mtime_ns IS NOT ?3) AND coalesce(\"{by}\", 0) <= ?4");
+            let _ = db.prepare_cached(&gone).and_then(|mut st| st.execute(rusqlite::params![path, size, mtime, version]));
             let mut cols = vec!["path".to_string(), "mtime_ns".to_string()];
             let mut vals = vec![Sql::Text(path), Sql::Integer(mtime)];
             for (c, v) in row {
@@ -1249,12 +1281,19 @@ pub fn import_analysis(a: &Analysis, results: Option<&Connection>, library: Opti
             }
             let marks = (1..=cols.len()).map(|i| format!("?{i}")).collect::<Vec<_>>().join(", ");
             let names = cols.iter().map(|c| format!("\"{c}\"")).collect::<Vec<_>>().join(", ");
-            let sql = format!("INSERT OR IGNORE INTO \"{table}\" ({names}) VALUES ({marks})");
-            added += db.execute(&sql, params_from_iter(vals.iter())).unwrap_or(0);
+            let sets = cols.iter().map(|c| format!("\"{c}\" = excluded.\"{c}\"")).collect::<Vec<_>>().join(", ");
+            let sql = format!(
+                "INSERT INTO \"{table}\" ({names}) VALUES ({marks}) \
+                 ON CONFLICT DO UPDATE SET {sets} WHERE coalesce(\"{by}\", 0) < coalesce(excluded.\"{by}\", 0)"
+            );
+            taken += db.prepare_cached(&sql).and_then(|mut st| st.execute(params_from_iter(vals.iter()))).unwrap_or(0);
         }
-        let _ = db.execute_batch("COMMIT");
+        if let Err(e) = db.execute_batch("COMMIT") {
+            let _ = db.execute_batch("ROLLBACK");
+            return Err(e);
+        }
     }
-    added
+    Ok(taken)
 }
 
 // ------------------------------------------------------------------- export ---
@@ -1557,13 +1596,103 @@ mod tests {
         assert_eq!(back.tables, an.tables);
         let mut fp = |_: &str| None;
         let mut m = Matcher::new(vec![b.clone()], &[], &mut fp);
-        assert_eq!(import_analysis(&back, None, Some(&db_b), &mut m), 1, "only the song of the same size");
+        assert_eq!(import_analysis(&back, None, Some(&db_b), &mut m).unwrap(), 1, "only the song of the same size");
         let (bpm, mtime): (i64, i64) = db_b
             .query_row("SELECT bpm, mtime_ns FROM moods WHERE path = ?1", [join(&b, "X/s.flac").unwrap()], |r| Ok((r.get(0)?, r.get(1)?)))
             .unwrap();
         assert_eq!(bpm, 120);
         assert_eq!(mtime, crate::store::stat(&join(&b, "X/s.flac").unwrap()).unwrap().1, "this computer's time");
-        assert_eq!(import_analysis(&back, None, Some(&db_b), &mut m), 0, "never twice");
+        assert_eq!(import_analysis(&back, None, Some(&db_b), &mut m).unwrap(), 0, "never twice");
+    }
+
+    /// 2.50.1 (the user's report "Why is it reanalyzing songs when it already has on my windows
+    /// pc, same ssd"): rows this computer has already kept another computer's newer ones out.
+    #[test]
+    fn a_better_row_takes_the_place_of_the_one_here_2501() {
+        use crate::moods::{Mood, MoodStore, ANALYSER_VERSION};
+        let base = tmp("better-rows");
+        let (pc, mac) = (base.join("E/Music Center"), base.join("Volumes/Music Center"));
+        // as Windows writes "ガ" and "é", and as macOS lists them on an exFAT drive
+        let names = [("a.flac", "a.flac"), ("b.flac", "b.flac"), ("c.flac", "c.flac"), ("d.flac", "d.flac"), ("\u{30ac}\u{e9}.flac", "\u{30ab}\u{3099}e\u{301}.flac")];
+        for (there, here) in names {
+            for (root, name) in [(&pc, there), (&mac, here)] {
+                std::fs::create_dir_all(root).unwrap();
+                std::fs::write(root.join(name), b"0123456789").unwrap();
+            }
+        }
+        let song = |root: &Path, name: &str| crate::paths::abspath(&root.join(name).to_string_lossy());
+        let of = |path: &str| crate::store::stat(path).unwrap();
+        let mood = |bpm: i64| Mood { bpm, ..Default::default() };
+        let (pc_db, mac_db) = (base.join("pc.sqlite"), base.join("mac.sqlite"));
+        let (pc_moods, mac_moods) = (MoodStore::open(Some(&pc_db)).unwrap(), MoodStore::open(Some(&mac_db)).unwrap());
+        let (pc_con, mac_con) = (Connection::open(&pc_db).unwrap(), Connection::open(&mac_db).unwrap());
+        for (there, _) in names {
+            let p = song(&pc, there);
+            pc_moods.put(&p, of(&p).0, of(&p).1, &mood(200)).unwrap();
+        }
+        // the Mac: a and the last song by the analysis before, b before its file changed, c as good
+        // as the PC's, d by a newer analysis than the PC's
+        for (name, size, version) in [("a.flac", 10, 1), ("b.flac", 9, ANALYSER_VERSION), ("c.flac", 10, ANALYSER_VERSION), ("d.flac", 10, ANALYSER_VERSION + 1), (names[4].1, 10, 1)] {
+            let p = song(&mac, name);
+            mac_moods.put(&p, size, of(&p).1, &mood(100)).unwrap();
+            mac_con.execute("UPDATE moods SET version = ?1 WHERE path = ?2", rusqlite::params![version, p]).unwrap();
+        }
+        let tracks: Vec<crate::musiclib::Track> = names
+            .iter()
+            .map(|(_, n)| song(&mac, n))
+            .map(|p| crate::musiclib::Track { size: of(&p).0, mtime_ns: of(&p).1, path: p, ..Default::default() })
+            .collect();
+        assert_eq!(mac_moods.todo(&tracks).len(), 3, "a, b and the last one, before the PC's rows come in");
+        let known: Vec<(String, i64)> = tracks.iter().map(|t| (t.path.clone(), t.size)).collect();
+        let take_in = |from: &Connection, root: &str, into: &Connection, to: &str, known: &[(String, i64)]| {
+            let an = Analysis::from_json(&json::parse(&collect_analysis(None, Some(from), root).file_text()).unwrap()).unwrap();
+            let mut fp = |_: &str| None;
+            import_analysis(&an, None, Some(into), &mut Matcher::new(vec![to.to_string()], known, &mut fp)).unwrap()
+        };
+        let (pc_root, mac_root) = (clean_root(&pc.to_string_lossy()), clean_root(&mac.to_string_lossy()));
+        assert_eq!(take_in(&pc_con, &pc_root, &mac_con, &mac_root, &known), 3);
+        assert!(mac_moods.todo(&tracks).is_empty(), "nothing is analysed again: {:?}", mac_moods.todo(&tracks));
+        let bpm = |store: &MoodStore, root: &Path, name: &str| store.get(&song(root, name)).unwrap().bpm;
+        assert_eq!(names.map(|(_, n)| bpm(&mac_moods, &mac, n)), [200, 200, 100, 100, 200]);
+        assert_eq!(mac_moods.all().len(), 5, "one row a song, under the name the Mac lists");
+        // back to the PC: only the row of the newer analysis comes in, and it counts as done there
+        let at_pc: Vec<(String, i64)> = names.iter().map(|(n, _)| (song(&pc, n), 10)).collect();
+        assert_eq!(take_in(&mac_con, &mac_root, &pc_con, &pc_root, &at_pc), 1);
+        assert_eq!(names.map(|(n, _)| bpm(&pc_moods, &pc, n)), [200, 200, 200, 100, 200]);
+        assert_eq!(take_in(&mac_con, &mac_root, &pc_con, &pc_root, &at_pc), 0);
+    }
+
+    /// The Quality Check results by the same rule; the graphs stay with the file they show.
+    #[test]
+    fn results_of_a_newer_detector_come_in_2501() {
+        let root = tmp("newer-results");
+        std::fs::write(root.join("s.flac"), b"0123456789").unwrap();
+        let root = clean_root(&root.to_string_lossy());
+        let path = join(&root, "s.flac").unwrap();
+        let mtime = crate::store::stat(&path).unwrap().1;
+        let db = |detector: i64, mtime: i64| {
+            let db = Connection::open_in_memory().unwrap();
+            db.execute_batch(
+                "CREATE TABLE results (path TEXT NOT NULL, skey TEXT NOT NULL, size INTEGER NOT NULL, mtime_ns INTEGER NOT NULL, \
+                 detector INTEGER NOT NULL, graphs BLOB, PRIMARY KEY (path, skey))",
+            )
+            .unwrap();
+            db.execute("INSERT INTO results VALUES (?1, 'k', 10, ?2, ?3, x'01')", rusqlite::params![path, mtime, detector]).unwrap();
+            db
+        };
+        let of = |db: &Connection| db.query_row("SELECT detector, graphs IS NOT NULL FROM results", [], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, bool>(1)?))).unwrap();
+        let newer = collect_analysis(Some(&db(2, 5)), None, &root);
+        let mut fp = |_: &str| None;
+        let mut m = Matcher::new(vec![root.clone()], &[], &mut fp);
+        let here = db(1, mtime);
+        assert_eq!(import_analysis(&newer, Some(&here), None, &mut m).unwrap(), 1);
+        assert_eq!(of(&here), (2, true), "the same file: its graphs stay");
+        let here = db(2, mtime - 1);
+        assert_eq!(import_analysis(&newer, Some(&here), None, &mut m).unwrap(), 1);
+        assert_eq!(of(&here), (2, false), "the file changed since: its graphs go");
+        let here = db(3, mtime);
+        assert_eq!(import_analysis(&newer, Some(&here), None, &mut m).unwrap(), 0);
+        assert_eq!(of(&here), (3, true));
     }
 
     #[test]

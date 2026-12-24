@@ -1,10 +1,14 @@
 **Desktop version.** This release is the desktop app for Windows, macOS and Linux. The Android app is separate and is not part of this release.
 
-## What's new in 2.50.0
+## What's new in 2.50.1
 
-### Add-ons can choose where the sound comes out
+### Songs analysed on one computer are not analysed again on the other
 
-An add-on with a screen of its own can now show your output devices and switch between them. Karaoke 1.5.0 uses it: its panel **Audio and background** (「入力・出力・背景」) lists the microphones and the speakers side by side, so you can change both while you sing. It changes the same setting as **Settings → Playback → Output device**.
+When a library is on a drive you use with two computers, each one leaves its moods, loudness and quality results on the drive for the other. A computer that already had older results kept them and analysed those songs again, although the drive held newer ones. Now the newer results are taken in, and neither computer writes older ones over them.
+
+On a Mac this also failed for every song whose folder or file name has a letter with a mark, such as 「ガ」, 「ぱ」 or é, on an exFAT drive (the usual format of a portable drive): macOS spells these names differently from Windows. Their moods, likes, playlists and plays from the other computer now reach the right songs.
+
+Update the app on both computers. Then open it once on the computer that has finished the analysis, with the drive connected, and wait about a minute before you move the drive to the other one.
 
 ## Download
 

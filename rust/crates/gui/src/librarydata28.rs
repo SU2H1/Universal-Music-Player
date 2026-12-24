@@ -352,3 +352,91 @@ fn library_data_comes_in_by_itself_and_moods_are_not_redone_230() {
     drop(p);
     let _ = std::fs::remove_dir_all(&tmp);
 }
+
+/// 2.50.1 (the user's report "Why is it reanalyzing songs when it already has on my windows pc,
+/// same ssd"): a computer that has the songs' moods by an older analysis takes in the drive's
+/// newer ones instead of analysing every song again, and what it then writes to the drive holds
+/// them too.  A drive that was at another computer while the app stayed open is read before it
+/// is written.
+#[test]
+fn newer_moods_on_the_drive_replace_older_ones_2501() {
+    let _env = crate::TEST_ENV.lock().unwrap_or_else(|e| e.into_inner());
+    let tmp = std::env::temp_dir().join(format!("rhr-libdata2501-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&tmp);
+    let ctx = egui::Context::default();
+    i18n::set_thread_language("English");
+    let store = || realhires::moods::MoodStore::open(None).unwrap();
+    let put = |paths: &[String], bpm: i64| {
+        let store = store();
+        for x in paths {
+            let (size, mtime) = realhires::store::stat(x).unwrap();
+            store.put(x, size, mtime, &realhires::moods::Mood { bpm, mood: "Happy".into(), ..Default::default() }).unwrap();
+        }
+    };
+    let set_version = |version: i64| {
+        let lib = musiclib::Library::open(None).unwrap();
+        lib.connection().execute("UPDATE moods SET version = ?1", [version]).unwrap();
+    };
+    // (song, version) of the moods in a drive's file
+    let versions = |a: &ld::Analysis| -> Vec<(String, i64)> {
+        let rows = &a.tables.iter().find(|(t, _)| t == "moods").unwrap().1;
+        let of = |row: &[(String, realhires::json::Value)], c: &str| row.iter().find(|(n, _)| n == c).unwrap().1.clone();
+        rows.iter().map(|r| (of(r, "path").as_str().unwrap().to_string(), of(r, "version").as_i64().unwrap())).collect()
+    };
+    let now = realhires::moods::ANALYSER_VERSION;
+
+    // ---- the PC has analysed both songs
+    computer(&tmp, "pc");
+    let music_pc = tmp.join("PC").join("Music");
+    let titles = ["One", "Two"];
+    let pc: Vec<String> = titles.iter().enumerate().map(|(i, t)| song(&music_pc, i, t)).collect();
+    let mut p = player(&ctx, &music_pc, 2);
+    put(&pc, 101);
+    p.libdata_flush();
+    drop(p);
+
+    // ---- the Mac has both by the analysis before
+    computer(&tmp, "mac");
+    let music = tmp.join("Mac").join("Music");
+    copy_dir(&music_pc, &music);
+    let root = music.to_string_lossy().into_owned();
+    let from_pc = ld::read_analysis(&root).unwrap();
+    let mac: Vec<String> = titles.iter().enumerate().map(|(i, t)| realhires::paths::abspath(&music.join(format!("{:02} {t}.flac", i + 1)).to_string_lossy())).collect();
+    put(&mac, 55);
+    set_version(now - 1);
+    let mut p = player_with(&ctx, &music, 2, |cfg| cfg.analyse_moods = true);
+    wait(&ctx, &mut p, "the moods", |p| !p.moods_busy() && !p.libdata.checking() && !p.libdata.writing());
+    for x in &mac {
+        assert_eq!(store().get(x).map(|m| m.bpm), Some(101), "{x}: the PC's mood, not analysed again");
+        assert_eq!(p.moods.analysed.get(x).map(|m| m.bpm), Some(101), "{x}: and shown at once");
+    }
+    p.libdata_flush();
+    let from_mac = ld::read_analysis(&root).unwrap();
+    assert_ne!(from_mac.computer, from_pc.computer, "the Mac wrote its own");
+    assert_eq!(versions(&from_mac), [("01 One.flac".to_string(), now), ("02 Two.flac".to_string(), now)]);
+
+    // ---- the app stays open while the drive is at the PC, whose app is newer by then
+    let mut later = from_pc.clone();
+    later.written += 1000.0;
+    let rows = &mut later.tables.iter_mut().find(|(t, _)| t == "moods").unwrap().1;
+    for (column, value) in rows[1].iter_mut() {
+        match column.as_str() {
+            "version" => *value = realhires::json::Value::Int(now + 1),
+            "bpm" => *value = realhires::json::Value::Int(150),
+            _ => {}
+        }
+    }
+    ld::write_analysis(&root, &later).unwrap();
+    put(&mac[..1], 77); // something new here to write
+    p.libdata_flush();
+    assert_eq!(ld::read_analysis(&root).unwrap(), later, "the PC's file is not written over unread");
+    wait(&ctx, &mut p, "the PC's analysis", |p| !p.moods_busy() && !p.libdata.checking() && !p.libdata.writing());
+    assert_eq!(store().get(&mac[1]).map(|m| m.bpm), Some(150), "the newer row came in and is not analysed again");
+    assert_eq!(store().get(&mac[0]).map(|m| m.bpm), Some(77), "a row as good as this computer's does not");
+    p.libdata_flush();
+    let last = ld::read_analysis(&root).unwrap();
+    assert_eq!(last.computer, from_mac.computer);
+    assert_eq!(versions(&last), [("01 One.flac".to_string(), now), ("02 Two.flac".to_string(), now + 1)], "nothing newer is lost on the drive");
+    drop(p);
+    let _ = std::fs::remove_dir_all(&tmp);
+}
