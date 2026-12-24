@@ -196,5 +196,23 @@
     ],
     "detection": "Trojan:Win32/Wacatac.C!ml",
     "note": "this is the app exactly as the Windows job of the release run built it from this tag's public source: its SHA-256 equals the one that job printed ([run 51313332179](https://github.com/SU2H1/Universal-Music-Player/actions/runs/51313332179)). Compared with the `universal-music-player.exe` of 2.44.0, which no engine flags, it imports 34 more Windows functions and drops none: 8 from `winusb.dll` (USB access), 12 from `cfgmgr32.dll` (device enumeration), 13 from `kernel32.dll` and 1 from `ole32.dll`. The first two fit the USB connection to a phone that 2.45.0 added; the other 14 were not traced. Every other import is the same, no web address differs, and the program grew by about 1.4 MB of code, as a new feature does. Only Microsoft's machine-learning heuristic (the `!ml` in the name) flags it (1 of 67 engines), and no engine flags the .zip that holds it. This points to a false positive; how the heuristic decided is not public, so it could not be checked further, and I did not trace each import to the source. If you prefer, build the program from source."
+  },
+  "2c2e556d4c6ab47095cfdab59484a8334e5fb239dbed3a9f90cc837bbeb09e60": {
+    "file": "universal-music-player.exe (in UniversalMusicPlayer-2.50.0-windows-x64.zip)",
+    "date": "2026-12-24",
+    "engines": [
+      "Microsoft"
+    ],
+    "detection": "Trojan:Win32/Wacatac.B!ml",
+    "note": "this is the app exactly as the Windows job of the release run built it from this tag's public source: its SHA-256 equals the one that job printed ([run 51480899026](https://github.com/SU2H1/Universal-Music-Player/actions/runs/51480899026)). Compared with the `universal-music-player.exe` of 2.49.1, which no engine flags, it imports exactly the same 460 Windows functions and contains the same 31 web addresses, has the same sections with nothing appended, and is 6.5 KB larger. Between the two versions only four source files of the player and its core changed, for the add-ons' choice of sound output, and no library it is built with did. Only Microsoft's machine-learning heuristic (the `!ml` in the name) flags it (1 of 70 engines); no engine flags the .zip that holds it or the installer. This points to a false positive; how the heuristic decided is not public, so it could not be checked further. If you prefer, build the program from source."
+  },
+  "df4f4e6516420fb2bcc41720cdb6637b081743db4827d6c1c89ae430ce50f53f": {
+    "file": "UniversalMusicPlayer-2.50.0-macos-arm64.dmg",
+    "date": "2026-12-24",
+    "engines": [
+      "Microsoft"
+    ],
+    "detection": "Trojan:Script/Wacatac.C!ml",
+    "note": "this disk image holds exactly the same 11 files as `UniversalMusicPlayer-2.50.0-macos-arm64.zip` (the app's ten files and the README; every file has the same SHA-256), plus the usual shortcut to the Applications folder, and no engine flags that .zip. Only Microsoft's machine-learning heuristic (the `!ml` in the name) flags the disk image itself, so this is a false positive on the .dmg container, not on the program; the same happened to earlier disk images of Universal Music Player. If you prefer, download the .zip, which holds the same app."
   }
 }
