@@ -214,5 +214,23 @@
     ],
     "detection": "Trojan:Script/Wacatac.C!ml",
     "note": "this disk image holds exactly the same 11 files as `UniversalMusicPlayer-2.50.0-macos-arm64.zip` (the app's ten files and the README; every file has the same SHA-256), plus the usual shortcut to the Applications folder, and no engine flags that .zip. Only Microsoft's machine-learning heuristic (the `!ml` in the name) flags the disk image itself, so this is a false positive on the .dmg container, not on the program; the same happened to earlier disk images of Universal Music Player. If you prefer, download the .zip, which holds the same app."
+  },
+  "940aa5998e26a4d1c9fdb7b0f15e276a9997b52e325a63c32a00e8ebef6cca63": {
+    "file": "UniversalMusicPlayer-2.47.0-macos-arm64.dmg",
+    "date": "2026-12-24",
+    "engines": [
+      "Microsoft"
+    ],
+    "detection": "Trojan:Script/Wacatac.C!ml",
+    "note": "this disk image holds exactly the same 11 files as `UniversalMusicPlayer-2.47.0-macos-arm64.zip` (the app's ten files and the README; every file has the same SHA-256, compared after unpacking both with `7z`), plus the usual shortcut to the Applications folder, and no engine flags that .zip. Only Microsoft's machine-learning heuristic (the `!ml` in the name) flags the disk image itself, so this is a false positive on the .dmg container, not on the program. If you prefer, download the .zip, which holds the same app."
+  },
+  "89efac45c7ec98d01a9947d5f18ed5f5e6cc181c6e1d466ec1e2fe07f66fad18": {
+    "file": "UniversalMusicPlayer-2.33.1-macos-arm64.dmg",
+    "date": "2026-12-24",
+    "engines": [
+      "Microsoft"
+    ],
+    "detection": "Trojan:Script/Wacatac.B!ml",
+    "note": "this disk image holds exactly the same files as `UniversalMusicPlayer-2.33.1-macos-arm64.zip` (every file has the same SHA-256, compared after unpacking both with `7z`), plus the usual shortcut to the Applications folder, and no engine flags that .zip. Only Microsoft's machine-learning heuristic (the `!ml` in the name) flags the disk image itself, so this is a false positive on the .dmg container, not on the program. If you prefer, download the .zip, which holds the same app."
   }
 }
