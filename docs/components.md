@@ -386,6 +386,8 @@ A request is `{"call": "<name>", ...}`; the answer is JSON (an object with `erro
 | `sound_active` (2.44, with `active`) | `{"ok": true}`; `false` leaves the add-on out of the sound until it says `true` (see "Processing the sound") |
 | `seek` (2.47, with `position`) | `{"ok": true}`; the song that plays or is paused goes to that second |
 | `full_screen` (2.47, with `on`) | `{"ok": true}`; the window fills the screen, or is a window again (only while the add-on's screen is open) |
+| `sound_outputs` (2.50) | `{"outputs", "output"}`: the names of the output devices there are now, `""` (the system's default) first, and the one chosen (`""`: the system's default; one that is not in the list is not connected). Listing them can take a moment: ask from a thread of your own rather than for every picture |
+| `sound_output` (2.50, with `output`) | `{"ok": true}`; the sound comes out of that device from now on: one of `outputs`, as if the user had chosen it under Settings → Playback → Output device |
 | `restart_sound` (2.44) | `{"ok": true}`; the song goes on at its second with the sound processed anew, so that a change is heard at once instead of after the two seconds decoded ahead |
 | `save_settings` (2.44, with `settings`) | `{"ok": true}`; the add-on's settings are saved as if the user had changed them |
 | `notify` (with `text`) | `{"ok": true}`; the text is shown in a message box with the add-on's name |
@@ -610,7 +612,7 @@ this:
 for (an add-on for another version is shown but cannot be installed), `player` the oldest version of the player it works in
 (optional; an older player shows it with "Needs version …" and does not install it), and `files` has one file per computer:
 `windows-x64`, `windows-arm64`, `macos-arm64`, `macos-x86_64`, `linux-x64`, `linux-arm64` or `android-arm64` (the
-names of the player's packages; `android-arm64` is the phone app's, APK 1.1), each an https address with the file's exact `size` (at most 64 MB) and its SHA-256. `name`, `version`,
+names of the player's packages; `android-arm64` is the phone app's, APK 1.1), each an https address with the file's exact `size` (at most 192 MB; before 2.50 at most 64 MB, and those players leave out an add-on with a larger file) and its SHA-256. `name`, `version`,
 `author`, `description` and `homepage` are shown in the browser; a higher `version` than the installed one (numbers
 compared as numbers) offers an update. An entry that breaks these rules is left out and counted, so one bad entry
 never hides the others.

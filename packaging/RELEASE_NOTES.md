@@ -1,9 +1,10 @@
 **Desktop version.** This release is the desktop app for Windows, macOS and Linux. The Android app is separate and is not part of this release.
 
-## What's new in 2.49.1
+## What's new in 2.50.0
 
-- **Lyrics that race ahead of the song.** Some lyrics on LRCLIB repeat a verse that isn't sung there, squeezed into a few seconds, so the highlighted line runs away from the singer. The app now recognises them and downloads a good copy of the song's lyrics instead when there is one. **Choose Lyrics…** lists them after the good ones, marked with where their times go wrong. Lyrics you already have are not changed: if a song's highlight races, open **Choose Lyrics…** and pick one of the first results.
-- **Lyrics downloads in the log.** Each lyrics download now has a line in the log (**Settings → Show Log…**) with the song and the lyrics that were chosen.
+### Add-ons can choose where the sound comes out
+
+An add-on with a screen of its own can now show your output devices and switch between them. Karaoke 1.5.0 uses it: its panel **Audio and background** (「入力・出力・背景」) lists the microphones and the speakers side by side, so you can change both while you sing. It changes the same setting as **Settings → Playback → Output device**.
 
 ## Download
 

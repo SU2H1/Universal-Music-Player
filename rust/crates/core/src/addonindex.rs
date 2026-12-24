@@ -37,8 +37,9 @@ pub const INDEX_URL: &str = "https://raw.githubusercontent.com/SU2H1/Universal-M
 /// Another list (an https address or a file), for the tests and for authors.
 pub const INDEX_ENV: &str = "REALHIRES_ADDON_INDEX";
 pub const MAX_INDEX_BYTES: u64 = 1 << 20;
-/// The largest add-on file the browser downloads.
-pub const MAX_FILE_BYTES: u64 = 64 << 20;
+/// The largest add-on file the browser downloads (64 MB before 2.50: an add-on may carry a
+/// network that listens to speech).
+pub const MAX_FILE_BYTES: u64 = 192 << 20;
 pub const MAX_LISTED: usize = 500;
 pub const TIMEOUT_S: f64 = 30.0;
 /// The computers a list can have files for (the names of the player's own packages).

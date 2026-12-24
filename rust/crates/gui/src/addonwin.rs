@@ -144,6 +144,7 @@ impl Player {
             self.addons.started = true;
             let ctx = self.ctx.clone();
             self.addons.list.set_wake(Arc::new(move || ctx.request_repaint()));
+            self.addons.list.bridge.set_outputs(Arc::new(crate::audio::output_devices)); // 2.50
             self.addons.list.start();
             // 2.7.0: add-on files put into the add-ons folder are asked about once
             self.addons_found_scan(true);
@@ -203,6 +204,7 @@ impl Player {
             self.addons.list.playback(state, song, position);
             self.addons.told = (state.to_string(), path, Some(Instant::now()));
         }
+        self.addons.list.bridge.set_output(&self.scanner.cfg.output_device); // 2.50
         for h in self.addons.list.poll() {
             match h {
                 Happening::Answer { id, name, answer, update } => {
@@ -228,6 +230,11 @@ impl Player {
                     "restart_sound" => self.engine.restart_sound(),
                     "seek" => self.addon_seeks(&request.data), // 2.47
                     "full_screen" => self.stage_full_screen(&request.addon, &request.data),
+                    // 2.50: the setting Output device, as Settings and the Playback info change it
+                    "sound_output" => {
+                        let output = request.data.get("output").and_then(Value::as_str).unwrap_or("").to_string();
+                        self.change_settings(|s| s.output_device = output.clone());
+                    }
                     "notify" => self.addons.notices.push_back((name, request.text)),
                     // 2.42: a transition to another song (`transitions.rs`)
                     "transition" => self.addon_transition(&request.addon, &request.data),

@@ -3971,3 +3971,14 @@ have option to only display default labelings too".
 - **The user's own place wins**: Add a Genre Here…, or counting the genre as one of the map. Both take the ⚠ away, as before.
 - **Only the map's own genres** (`song_map_original`, off by default) hides added and placed genres and shows the map's
   names of renamed ones. The library's genres keep their colour. It is a view: nothing is changed.
+
+## 2.50: the output device for add-ons (built on 2026-12-23)
+
+The user, about Karaoke: "add options to select input and output".
+
+### Settled while building
+
+- **One output for everything.** The add-on changes the player's own setting Output device, so the song and the singer's own
+  voice come out of the same speakers, and the choice stays when the karaoke screen is closed. A second output only for
+  the add-on would leave the music where it was.
+- **The input** (the microphone) was the add-on's own setting before and stays so: the player records nothing.
