@@ -714,6 +714,31 @@ impl MoodStore {
         tracks.iter().filter(|t| !done(t)).cloned().collect()
     }
 
+    /// Whether the song is analysed as its file is now: what `todo()` leaves out, asked again
+    /// for one song.
+    pub fn is_done(&self, t: &Track) -> bool {
+        self.db
+            .prepare_cached("SELECT 1 FROM moods WHERE path = ?1 AND size = ?2 AND mtime_ns = ?3 AND version >= ?4")
+            .and_then(|mut st| st.exists(rusqlite::params![t.path, t.size, t.mtime_ns, ANALYSER_VERSION]))
+            .unwrap_or(false)
+    }
+
+    /// Why the songs of `todo()` are analysed, for the log (2.50.3: the user's reports of a
+    /// library analysed again could only be explained by guessing).
+    fn why(&self, todo: &[Track]) -> String {
+        let (mut older, mut changed) = (0, 0);
+        if let Ok(mut st) = self.db.prepare("SELECT version FROM moods WHERE path = ?1") {
+            for t in todo {
+                match st.query_row([&t.path], |r| r.get::<_, Option<i64>>(0)) {
+                    Ok(v) if v.unwrap_or(0) < ANALYSER_VERSION => older += 1,
+                    Ok(_) => changed += 1,
+                    Err(_) => {}
+                }
+            }
+        }
+        format!("{} not analysed before, {older} by an older version of the analysis, {changed} whose file changed", todo.len() - older - changed)
+    }
+
     pub fn forget(&self) -> usize {
         self.db.execute("DELETE FROM moods", []).unwrap_or(0)
     }
@@ -726,7 +751,8 @@ pub const PAUSE: Duration = Duration::from_millis(50);
 
 /// Analyse the tracks that need it, one at a time, saving each result at once;
 /// `progress(done, total, path, mood)` after each song (mood None when it could not
-/// be decoded: it is tried again next time).  Returns (analysed, failed).
+/// be decoded: it is tried again next time; and for a song whose result came in from another
+/// computer since the start, which is not analysed again).  Returns (analysed, failed).
 pub fn run_analysis(
     tracks: &[Track],
     store: &MoodStore,
@@ -738,9 +764,17 @@ pub fn run_analysis(
     let todo = store.todo(tracks);
     let (mut done, mut failed) = (0, 0);
     let stopped = || stop.is_some_and(|s| s.load(Ordering::Relaxed));
+    if !todo.is_empty() {
+        crate::applog::info("moods", &format!("Analysing the moods of {} of {} songs: {}.", todo.len(), tracks.len(), store.why(&todo)));
+    }
     for (i, t) in todo.iter().enumerate() {
         if stopped() {
             break;
+        }
+        // 2.50.3: another computer's analysis may have been taken in since (`librarydata`)
+        if store.is_done(t) {
+            progress(i + 1, todo.len(), &t.path, None);
+            continue;
         }
         let m = match analyse(&t.path, t.duration.max(0.0)) {
             Ok(m) => Some(m),

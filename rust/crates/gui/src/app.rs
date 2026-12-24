@@ -1335,10 +1335,9 @@ impl App {
                 Msg::Result { scan, result } if scan == self.scan_seq => {
                     let mut r = *result;
                     self.done += 1;
-                    if r.saved.is_none() {
-                        if let Some(e) = self.eta.as_mut() {
-                            e.add(&r.path);
-                        }
+                    // (it ignores the songs whose saved results came before the analysis began)
+                    if let Some(e) = self.eta.as_mut() {
+                        e.add(&r.path);
                     }
                     if let Some(p) = r.plot.take() {
                         self.cache.put(&r.path, &p);

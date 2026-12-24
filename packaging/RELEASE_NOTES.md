@@ -1,18 +1,18 @@
 **Desktop version.** This release is the desktop app for Windows, macOS and Linux. The Android app is separate and is not part of this release.
 
-## What's new in 2.50.2
+## What's new in 2.50.3
 
-### On a Mac, a TV no longer goes silent when the song changes
+### Songs your other computer has analysed are not analysed again
 
-Songs have different sample rates (44.1, 48, 96 kHz and so on), and until now the app switched a TV to each song's rate. On a Mac, every such switch sets up the HDMI sound connection again, and a TV could stay silent afterwards, for other programs too, until its cable was unplugged and plugged in again. Now a TV or monitor stays at the rate it runs at, and the app converts the songs to it. **Playback info** says so in its **Resampling** row. Only bit-perfect playback still switches the TV's rate, so leave it off for a TV that does this.
+Version 2.50.1 made a Mac and a PC that share a drive use each other's moods, loudness and Quality Check results. Three cases were still missing:
 
-If your TV is silent right now, unplug its HDMI cable and plug it in again once.
+- **An app left open.** When the app stayed open on one computer while the drive was at the other, it did not put its results back on the drive afterwards, so the other computer did not find them and analysed the library itself. Now it does, within about two minutes of the drive coming back.
+- **An analysis already running.** Results that come in while songs are being analysed are now used for the songs still to come.
+- **Lyrics, information and covers.** Writing them into a song (or ReplayGain tags) no longer has its moods and loudness analysed again, because its sound is the same.
 
-### The app says when your output device isn't connected
+Update both computers. If the drive was at the Mac last, open the app on the PC once with the drive connected and leave it open for a few minutes, so that its results are on the drive when it goes back to the Mac. Until the drive holds them, the Mac analyses those songs itself, one time.
 
-When the device chosen in **Settings → Playback → Output device** isn't connected, such as a Bluetooth speaker that is off, the songs play on the system's default device. The app did this without telling you. Now its display says which device is used instead, **Playback info** names both, and the equalizer preset paired with the device that really plays is used. The next song after your device is connected again plays on it.
-
-On a Mac, the song playing now also moves properly when you change the system's output device, and **Playback info** then names the right device and sample rate.
+The app's log now says how many songs' moods are analysed and why.
 
 ## Download
 

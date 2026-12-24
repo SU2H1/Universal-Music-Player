@@ -616,6 +616,15 @@ impl LoudnessStore {
         tracks.iter().filter(|t| !done(t)).cloned().collect()
     }
 
+    /// Whether the song was looked at as its file is now: what `todo()` leaves out, asked again
+    /// for one song.
+    pub fn is_done(&self, t: &Track) -> bool {
+        self.db
+            .prepare_cached("SELECT 1 FROM loudness WHERE path = ?1 AND size = ?2 AND mtime_ns = ?3 AND version >= ?4")
+            .and_then(|mut st| st.exists(rusqlite::params![t.path, t.size, t.mtime_ns, MEASURE_VERSION]))
+            .unwrap_or(false)
+    }
+
     /// (songs measured, songs left alone because their tags hold a gain).
     pub fn counts(&self) -> (usize, usize) {
         self.db
@@ -642,8 +651,9 @@ pub const PAUSE: Duration = Duration::from_millis(50);
 /// Look at the tracks that need it, one at a time: a song whose tags hold a gain is
 /// only noted, every other one is measured and its result saved at once.
 /// `progress(done, total, path, measured)` after each song (measured None for a
-/// tagged song and for one that could not be measured: that one is tried again next
-/// time).  Returns (measured, tagged, failed).
+/// tagged song, for one that could not be measured: that one is tried again next time, and for
+/// one whose loudness came in from another computer since the start, which is not measured
+/// again).  Returns (measured, tagged, failed).
 pub fn run_measurement(
     tracks: &[Track],
     store: &LoudnessStore,
@@ -665,6 +675,11 @@ pub fn run_measurement(
     for (i, t) in todo.iter().enumerate() {
         if stopped() {
             break;
+        }
+        // 2.50.3: another computer's loudness may have been taken in since (`librarydata`)
+        if store.is_done(t) {
+            progress(i + 1, todo.len(), &t.path, None);
+            continue;
         }
         let mut m: Option<Measured> = None;
         if tags_of(&t.path).any() {

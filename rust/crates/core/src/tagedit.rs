@@ -900,6 +900,7 @@ pub fn save_tags_each(
             st.retag_with(path, size, mtime, Some(&tags));
         }
         if let Some(lib) = &lib {
+            lib.retag(path, size, mtime);
             lib.update_file(path);
         }
         out.push(TagOutcome { path: path.clone(), ok: true, message: kept_note(&name, changes, &tags), tags });
@@ -1478,6 +1479,7 @@ fn cover_files(
             st.retag_with(path, size, mtime, Some(&tags));
         }
         if let Some(lib) = &lib {
+            lib.retag(path, size, mtime);
             lib.update_file(path);
         }
         out.push(TagOutcome { path: path.clone(), ok: true, message: String::new(), tags });

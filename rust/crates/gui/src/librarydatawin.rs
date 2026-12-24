@@ -45,12 +45,16 @@ const ACCESS_EVERY: Duration = Duration::from_secs(3);
 /// (path, size, modification time) -> fingerprint, for the session.
 type Fps = Arc<Mutex<HashMap<(String, i64, i64), String>>>;
 
+/// A folder's analysis as this computer last wrote it or found it written: its signature, and the
+/// file's size and time.
+type Known = (String, Option<(i64, i64)>);
+
 /// What the threads report.
 enum Msg {
     /// a library folder's file was written, or why it could not be
     Wrote(String, Option<String>),
-    /// the analysis of a folder as last written (its signature)
-    Signature(String, String),
+    /// the analysis of a folder as last written
+    Signature(String, Known),
     /// another computer's data in a folder, and what it adds here
     Found(String, Plan),
     /// this computer's data in a folder that was elsewhere before
@@ -103,7 +107,7 @@ pub struct LibDataUi {
     started: bool,
     last_write: Option<Instant>,
     last_analysis: Option<Instant>,
-    signatures: HashMap<String, String>,
+    signatures: HashMap<String, Known>,
     writing: Option<Receiver<Msg>>,
     checking: Option<Receiver<Msg>>,
     check_again: bool,
@@ -197,7 +201,7 @@ struct WriteJob {
     analysis: bool,
     local: Arc<Mutex<Local>>,
     fps: Fps,
-    signatures: HashMap<String, String>,
+    signatures: HashMap<String, Known>,
     read_only: HashSet<String>,
     /// fingerprints may be read now (not at the end, which must be quick)
     read: bool,
@@ -247,8 +251,11 @@ fn write_job(job: &WriteJob) -> Vec<Msg> {
         if job.analysis {
             let (rc, lc) = (results.as_ref().map(ResultStore::connection), lib.as_ref().map(Library::connection));
             let sig = ld::signature(rc, lc, root);
+            let stamp = ld::analysis_stamp(root);
             let known = job.signatures.get(root);
-            if known == Some(&sig) {
+            // 2.50.3: the file is looked at too.  While the app stayed open the drive may have been
+            // at another computer, which wrote its own analysis over this one's
+            if known.is_some_and(|(s, at)| *s == sig && *at == stamp) {
                 continue;
             }
             // looked at before every write, not only the first: the drive may have been at
@@ -259,18 +266,27 @@ fn write_job(job: &WriteJob) -> Vec<Msg> {
                 continue;
             }
             if there.as_ref().is_some_and(|a| a.computer == computer && a.signature == sig) {
-                out.push(Msg::Signature(root.clone(), sig));
+                out.push(Msg::Signature(root.clone(), (sig, stamp)));
                 continue;
             }
             let mut a = ld::collect_analysis(rc, lc, root);
             if known.is_none() && there.is_none() && a.tables.iter().all(|(_, rows)| rows.is_empty()) {
                 continue;
             }
+            // nothing changed here since the last write, and another computer's file holds it all:
+            // it stays (two computers that share a network folder would write in turns for ever)
+            if known.is_some_and(|(s, _)| *s == sig) && there.as_ref().is_some_and(|t| !ld::adds(&a, t, root)) {
+                out.push(Msg::Signature(root.clone(), (sig, stamp)));
+                continue;
+            }
+            if there.as_ref().is_some_and(|t| t.computer != computer) {
+                realhires::applog::info("library", &format!("{root}: this computer's analysis goes to the folder in place of another computer's, whose results it holds."));
+            }
             a.library = library.or(there.map(|t| t.library)).filter(|l| !l.is_empty()).unwrap_or_else(ld::new_id);
             a.computer = computer.clone();
             a.written = realhires::store::now();
             match ld::write_analysis(root, &a) {
-                Ok(()) => out.push(Msg::Signature(root.clone(), sig)),
+                Ok(()) => out.push(Msg::Signature(root.clone(), (sig, ld::analysis_stamp(root)))),
                 Err(e) => out.push(Msg::Wrote(root.clone(), Some(e.to_string()))),
             }
         }
@@ -475,6 +491,8 @@ impl Player {
             self.start_libdata_write(data, analysis);
         } else if self.libdata.dirty {
             self.ctx.request_repaint_after(WRITE_DELAY);
+        } else {
+            self.ctx.request_repaint_after(ANALYSIS_EVERY); // 2.50.3: also while nobody touches the app
         }
     }
 
@@ -645,8 +663,8 @@ impl Player {
                 );
                 self.libdata.read_only.insert(root, e);
             }
-            Msg::Signature(root, sig) => {
-                self.libdata.signatures.insert(root, sig);
+            Msg::Signature(root, known) => {
+                self.libdata.signatures.insert(root, known);
             }
             Msg::Found(root, mut plan) => {
                 let local = self.libdata_local();
@@ -682,6 +700,8 @@ impl Player {
                         self.analyse_moods(false);
                         self.measure_loudness(false);
                     }
+                } else {
+                    realhires::applog::info("library", &format!("{root}: the analysis from another computer has nothing this computer lacks."));
                 }
             }
             Msg::Unread => {

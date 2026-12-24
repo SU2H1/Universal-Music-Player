@@ -730,6 +730,7 @@ pub fn write_all(
                     st.retag_with(path, size, mtime, Some(&tags));
                 }
                 if let Some(lib) = &lib {
+                    lib.retag(path, size, mtime);
                     lib.update_file(path);
                 }
                 // the loudness stays known under the file's new size and time (a file whose

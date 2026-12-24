@@ -1576,9 +1576,8 @@ pub fn save_lyrics(path: &str, lyr: &Lyrics, cfg: &Settings, track: Option<Track
             return o;
         }
         written.push(path.to_string());
-        // the audio is unchanged, so its saved scan results stay valid
-        if let (Some((size, mtime)), Some(st)) = (before, crate::store::open_store(cfg)) {
-            st.retag(path, size, mtime);
+        if let Some((size, mtime)) = before {
+            keep_analyses(path, size, mtime, cfg);
         }
     }
     // (only LRCLIB's lyrics: pasted ones and the user's own instrumental mark have no record)
@@ -1588,6 +1587,17 @@ pub fn save_lyrics(path: &str, lyr: &Lyrics, cfg: &Settings, track: Option<Track
     let mut o = LyricsOutcome::new(path, status, msg).with(track, how);
     o.written = written;
     o
+}
+
+/// Lyrics were written into a song or taken out of it: its audio is unchanged, so its saved
+/// Quality Check results stay valid, and (2.50.3) its moods and loudness too.
+pub fn keep_analyses(path: &str, old_size: i64, old_mtime_ns: i64, cfg: &Settings) {
+    if let Some(st) = crate::store::open_store(cfg) {
+        st.retag(path, old_size, old_mtime_ns);
+    }
+    if let Ok(lib) = crate::musiclib::Library::open(None) {
+        lib.retag(path, old_size, old_mtime_ns);
+    }
 }
 
 /// 2.49.1 (the user's "Does log display lyric download?"): which of LRCLIB's lyrics were

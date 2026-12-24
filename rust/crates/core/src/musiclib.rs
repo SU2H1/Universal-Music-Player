@@ -1068,6 +1068,22 @@ impl Library {
         n
     }
 
+    /// The file's tags changed but its audio did not (2.50.3: its information, lyrics or cover
+    /// were written into it): its moods and measured loudness stay under its new size and time,
+    /// as `ResultStore::retag()` keeps its Quality Check results, so it is not analysed again
+    /// here or on the other computers of its library folder.  A song only noted for its
+    /// ReplayGain tags is looked at again, because those may be what changed.  Returns the
+    /// rows kept.
+    pub fn retag(&self, path: &str, old_size: i64, old_mtime_ns: i64) -> usize {
+        let path = abspath(path);
+        let Some((size, mtime)) = stat(&path) else { return 0 };
+        ["UPDATE moods SET size = ?1, mtime_ns = ?2 WHERE path = ?3 AND size = ?4 AND mtime_ns = ?5",
+         "UPDATE loudness SET size = ?1, mtime_ns = ?2 WHERE path = ?3 AND size = ?4 AND mtime_ns = ?5 AND tagged = 0"]
+            .iter()
+            .map(|sql| self.db.execute(sql, params![size, mtime, path, old_size, old_mtime_ns]).unwrap_or(0)) // (0: no such table yet)
+            .sum()
+    }
+
     /// A file was changed by Real-Hi-Res (lyrics embedded, fixed, tags written): read it
     /// again.  Its date added stays (`put()`).
     pub fn update_file(&self, path: &str) {

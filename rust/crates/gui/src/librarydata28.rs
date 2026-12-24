@@ -440,3 +440,60 @@ fn newer_moods_on_the_drive_replace_older_ones_2501() {
     drop(p);
     let _ = std::fs::remove_dir_all(&tmp);
 }
+
+/// 2.50.3 (the user's report "Mac is rescanning the entire library for moods and such"): the PC's
+/// app stays open while the drive is at the Mac, whose older app writes its own analysis over the
+/// PC's.  Back at the PC nothing has changed there, but its analysis goes to the drive again, so
+/// the Mac finds it; a file of the Mac's that lacks nothing is left alone.
+#[test]
+fn an_app_left_open_puts_its_analysis_back_on_the_drive_2503() {
+    let _env = crate::TEST_ENV.lock().unwrap_or_else(|e| e.into_inner());
+    let tmp = std::env::temp_dir().join(format!("rhr-libdata2503-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&tmp);
+    let ctx = egui::Context::default();
+    i18n::set_thread_language("English");
+    computer(&tmp, "pc");
+    let music = tmp.join("Drive").join("Music");
+    let songs: Vec<String> = ["One", "Two"].iter().enumerate().map(|(i, t)| song(&music, i, t)).collect();
+    let root = music.to_string_lossy().into_owned();
+    let mut p = player(&ctx, &music, 2);
+    let store = realhires::moods::MoodStore::open(None).unwrap();
+    for x in &songs {
+        let (size, mtime) = realhires::store::stat(x).unwrap();
+        store.put(x, size, mtime, &realhires::moods::Mood { bpm: 101, ..Default::default() }).unwrap();
+    }
+    p.libdata_flush();
+    let from_pc = ld::read_analysis(&root).unwrap();
+    // what the Mac leaves there: the PC's rows as `change` makes them
+    let from_mac = |minutes: f64, change: &dyn Fn(&mut Vec<Vec<(String, realhires::json::Value)>>)| {
+        let mut a = from_pc.clone();
+        a.computer = "the Mac's id".into();
+        a.written += 60.0 * minutes;
+        change(&mut a.tables.iter_mut().find(|(t, _)| t == "moods").unwrap().1);
+        ld::write_analysis(&root, &a).unwrap();
+        a
+    };
+    let older = |rows: &mut Vec<Vec<(String, realhires::json::Value)>>| {
+        for (column, value) in rows.iter_mut().flatten() {
+            if column == "version" {
+                *value = realhires::json::Value::Int(realhires::moods::ANALYSER_VERSION - 1);
+            }
+        }
+    };
+    let first = |rows: &mut Vec<Vec<(String, realhires::json::Value)>>| rows.truncate(1);
+    for (minutes, change) in [(1.0, &older as &dyn Fn(&mut Vec<_>)), (2.0, &first)] {
+        from_mac(minutes, change);
+        p.libdata_flush(); // the Mac's is read first ...
+        wait(&ctx, &mut p, "the Mac's analysis", |p| !p.libdata.checking() && !p.libdata.writing());
+        p.libdata_flush(); // ... and the PC's written again
+        let there = ld::read_analysis(&root).unwrap();
+        assert_eq!((&there.computer, &there.tables), (&from_pc.computer, &from_pc.tables), "after {minutes} min");
+    }
+    let same = from_mac(3.0, &|_| {});
+    p.libdata_flush();
+    wait(&ctx, &mut p, "the Mac's analysis", |p| !p.libdata.checking() && !p.libdata.writing());
+    p.libdata_flush();
+    assert_eq!(ld::read_analysis(&root).unwrap(), same, "it holds all the PC has: two computers do not write in turns");
+    drop(p);
+    let _ = std::fs::remove_dir_all(&tmp);
+}

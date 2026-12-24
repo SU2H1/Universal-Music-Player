@@ -5669,9 +5669,8 @@ pub(crate) fn unmark_one_instrumental(path: &str, cfg: &Settings) -> Marked {
             if let Err(e) = realhires::embed::embed_lyrics(path, &keep(&synced), &keep(&plain)) {
                 return Marked::Failed(format!("Could not take the mark out of {name}: {e}"));
             }
-            // the audio is unchanged, so its saved scan results stay valid
-            if let (Some((size, mtime)), Some(st)) = (before, realhires::store::open_store(cfg)) {
-                st.retag(path, size, mtime);
+            if let Some((size, mtime)) = before {
+                realhires::lyrics::keep_analyses(path, size, mtime, cfg);
             }
         } else if let Err(e) = realhires::trash::move_to_trash(&file) {
             return Marked::Failed(format!("Could not move {name} to the {}: {}", realhires::trash::bin_name(), realhires::trash::reason(&e)));
