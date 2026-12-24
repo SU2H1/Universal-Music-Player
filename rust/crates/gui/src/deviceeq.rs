@@ -101,16 +101,17 @@ impl Player {
         self.sync_song_eq(); // a pairing in use silences the songs' own equalizers
     }
 
-    /// The output device the equalizer follows now: the one chosen in Settings, else the
-    /// system's default as last asked; while the songs play on a network player, the one
-    /// before (that player is not an output device of this computer).
+    /// The output device the equalizer follows now: the one chosen in Settings (2.50.2: or the one
+    /// the sound goes to instead while it isn't connected), else the system's default as last
+    /// asked; while the songs play on a network player, the one before (that player is not an
+    /// output device of this computer).
     fn output_device_now(&self) -> Option<String> {
         if self.engine.remote().is_some() {
             return self.device_eq.device.clone();
         }
         let chosen = self.scanner.cfg.output_device.trim();
         if !chosen.is_empty() {
-            return Some(chosen.to_string());
+            return Some(self.engine.instead().unwrap_or_else(|| chosen.to_string()));
         }
         self.device_eq.default_name.clone()
     }

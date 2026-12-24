@@ -163,6 +163,16 @@ fn with_note(value: &str, note: &str) -> String {
     }
 }
 
+/// The device the sound goes to, and (2.50.2) that the one chosen in Settings isn't connected.
+fn device_text(o: &OutputInfo) -> String {
+    let device = i18n::tr(&o.device);
+    if o.missing.is_empty() {
+        return device.to_string();
+    }
+    let note = tr!("{device} isn't connected.", device = &o.missing);
+    tr!("{value}. {note}", value = device, note = note)
+}
+
 /// 2.34.1: with bit-perfect playback, when the device takes the song's integers only in wider
 /// words (a 16-bit song in 32-bit words, as the FiiO BTR7's driver does): they reach it
 /// unchanged, padded with zeros, and the device's own display shows the wider words.
@@ -190,7 +200,7 @@ pub fn output_rows(out: Option<&OutputInfo>, state: &PlayerState, cfg: &Settings
     let volume = if gain <= 0.0 { tr!("Muted").to_string() } else { crate::eqwin::db(20.0 * (gain as f64).log10()) };
     vec![
         // the null and test outputs' names and the sample formats are the engine's English words
-        (tr!("Device"), out.map(|o| i18n::tr(&o.device).to_string()).unwrap_or_else(|| tr!("Not open yet").into())),
+        (tr!("Device"), out.map(device_text).unwrap_or_else(|| tr!("Not open yet").into())),
         (
             tr!("Output"),
             match out {

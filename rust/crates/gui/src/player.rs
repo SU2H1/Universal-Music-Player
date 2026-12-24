@@ -2470,6 +2470,7 @@ impl Player {
                     }
                 }
                 Event::TransitionFailed { token, message, entry } => self.transition_failed(token, message, entry),
+                Event::OutputDevice { chosen, to, missing } => self.tell_device(&chosen, &to, missing),
                 Event::OutputError(m) => {
                     self.message = Some((m, None));
                     self.message_entry.clear();
@@ -2518,6 +2519,25 @@ impl Player {
         let text = format!("{path}: {sentence} It played up to {:.1} s of {length:.1} s.{said}", end.at);
         let entry = realhires::applog::log_entry(realhires::applog::WARNING, "playback", &text);
         self.show_note(sentence.to_string(), entry);
+    }
+
+    /// 2.50.2 (the user's report of 2026-12-24): the output device chosen in Settings isn't
+    /// connected, so the sound goes to the system's default (`to`), or is there again: said on the
+    /// LCD and in the log, because music that plays somewhere else looks like music that doesn't.
+    fn tell_device(&mut self, chosen: &str, to: &str, missing: bool) {
+        use realhires::applog::{log_entry, INFO, WARNING};
+        // (the log is English)
+        let entry = if missing {
+            log_entry(WARNING, "playback", &format!("The output device chosen in Settings, {chosen}, isn't connected, so the sound goes to {to}."))
+        } else {
+            log_entry(INFO, "playback", &format!("The output device chosen in Settings, {chosen}, is connected again, so the sound goes to it."))
+        };
+        let note = if missing {
+            tr!("{device} isn't connected, so {to} is used.", device = chosen, to = to)
+        } else {
+            tr!("The sound goes to {to} again.", to = to)
+        };
+        self.show_note(note, entry);
     }
 
     /// The songs of the page shown (for Play with nothing playing): those its search box

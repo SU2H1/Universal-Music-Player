@@ -1,0 +1,8 @@
+{
+  "strings": {
+    "{device} isn't connected, so {to} is used.": "{device}が接続されていないため、{to}を使います。",
+    "The sound goes to {to} again.": "音の出力先が{to}に戻りました。",
+    "{device} isn't connected.": "{device}が接続されていません。",
+    "A TV or monitor stays at one sample rate, because changing it between songs can leave it without sound.": "テレビやモニターは、曲の間でサンプリング周波数を変えると音が出なくなることがあるため、1つの周波数のままにします。"
+  }
+}

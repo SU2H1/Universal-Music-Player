@@ -12,7 +12,7 @@
   "High": "高",
   "Very high": "最高",
   "Resample to": "リサンプリング先",
-  "Convert every song to one sample rate, when the device runs at it. \"Only when the device needs it\" plays each song at its own rate wherever the device can.": "デバイスが対応していれば、すべての曲を1つのサンプリング周波数に変換します。「デバイスが必要とするときだけ」では、デバイスが対応する限り、各曲を自身のサンプリング周波数で再生します。",
+  "Convert every song to one sample rate, when the device runs at it. \"Only when the device needs it\" plays each song at its own rate wherever the device can. A TV or monitor connected to a Mac stays at the rate it runs at instead, because changing it between songs can leave it without sound.": "デバイスが対応していれば、すべての曲を1つのサンプリング周波数に変換します。「デバイスが必要とするときだけ」では、デバイスが対応する限り、各曲を自身のサンプリング周波数で再生します。ただし、Macにつないだテレビやモニターは、曲の間でサンプリング周波数を変えると音が出なくなることがあるため、そのとき動作している周波数のままにします。",
   "Only when the device needs it": "デバイスが必要とするときだけ",
   "44.1 kHz": "44.1 kHz",
   "48 kHz": "48 kHz",

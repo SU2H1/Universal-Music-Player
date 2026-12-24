@@ -49,6 +49,8 @@ mod audioinfo;
 mod burnwin;
 #[cfg(windows)]
 mod audio_asio;
+#[cfg(target_os = "macos")]
+mod audio_coreaudio; // 2.50.2: whether the output is a TV
 #[cfg(windows)]
 mod audio_wasapi;
 #[cfg(test)]
@@ -171,6 +173,8 @@ mod playon213;
 mod remote213;
 #[cfg(test)]
 mod deviceeq214;
+#[cfg(test)]
+mod outputdevice2502; // 2.50.2: a missing output device, a TV's rate
 #[cfg(test)]
 mod scores215;
 #[cfg(test)]
