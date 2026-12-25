@@ -696,6 +696,7 @@ impl Player {
                     // 2.30 (1bs): the moods and loudness taken in are shown and used at once
                     self.load_moods();
                     self.reload_loudness();
+                    self.scanner.load_fakes(); // 2.50.4: and what its Quality Check found, on the badges
                     if !self.libdata.analyses_wait {
                         self.analyse_moods(false);
                         self.measure_loudness(false);

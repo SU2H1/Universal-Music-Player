@@ -86,9 +86,13 @@ impl Palette {
         }
     }
 
-    /// The colour of a track's quality (the badge, the Quality column).
+    /// The colour of a track's quality (the badge, the Quality column): the verdict's for a
+    /// song Quality Check found to be fake (2.50.4, as `player::quality_label()` names it).
     pub fn quality_of(&self, t: &realhires::musiclib::Track) -> Color32 {
-        self.quality(realhires::themes::quality_kind(t))
+        match crate::checked::fake_of(t) {
+            Some(v) => crate::style::verdict_text(v, self),
+            None => self.quality(realhires::themes::quality_kind(t)),
+        }
     }
 
     /// A verdict's colour in this theme.

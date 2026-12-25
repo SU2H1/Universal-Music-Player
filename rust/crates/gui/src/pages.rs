@@ -250,12 +250,13 @@ pub(crate) fn minutes(tracks: &[&Track]) -> String {
     tr!("{a}, {b}", a = songs, b = time)
 }
 
-/// 2.32: an album's quality on its page ("Hi-Res Lossless", "Lossless", "MP3 320 kbps"): the one
-/// most of its songs have (the better one of a tie), in the language in use.
+/// 2.32: an album's quality on its page ("Hi-Res Lossless", "Lossless", "MP3 320 kbps", or since
+/// 2.50.4 "Fake lossless"): the one most of its songs have (the better one of a tie), in the
+/// language in use.
 fn album_quality(tracks: &[&Track]) -> String {
     let mut counts: Vec<(String, usize, (i64, i64, bool, i64))> = vec![];
     for t in tracks {
-        let q = musiclib::quality(t);
+        let q = crate::player::quality_label(t);
         let rank = musiclib::quality_sort(t);
         match counts.iter_mut().find(|c| c.0 == q) {
             Some(c) => {
@@ -265,7 +266,7 @@ fn album_quality(tracks: &[&Track]) -> String {
             None => counts.push((q, 1, rank)),
         }
     }
-    counts.into_iter().max_by(|a, b| (a.1, a.2).cmp(&(b.1, b.2))).map(|c| tr_text(&c.0)).unwrap_or_default()
+    counts.into_iter().max_by(|a, b| (a.1, a.2).cmp(&(b.1, b.2))).map(|c| c.0).unwrap_or_default()
 }
 
 /// What a piece of a link line opens (Now Playing, the LCD).

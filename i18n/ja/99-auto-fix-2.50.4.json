@@ -1,0 +1,9 @@
+{
+  "strings": {
+    "Fixing fake songs: {done} of {total}": "偽物の曲を修正中：{total}曲中{done}曲",
+    "Fake songs fixed: {n}": "修正した偽物の曲：{n}曲",
+    "Fake songs fixed: {n}, failed: {failed}": "修正した偽物の曲：{n}曲、失敗：{failed}曲",
+    "Stop fixing (the songs fixed so far stay fixed)": "修正を停止（ここまでに修正した曲は修正されたままです）"
+  },
+  "patterns": {}
+}

@@ -415,7 +415,7 @@ impl App {
         };
         let r = self.results.get(&cur).cloned();
         // a window opened from the page (Fix, lyrics, a question) stands over it
-        let under = self.fix_win.is_some()
+        let under = self.fix_win.as_ref().is_some_and(|w| !w.hidden)
             || self.lyrics_win.is_some()
             || self.confirm.is_some()
             || self.info.is_some()

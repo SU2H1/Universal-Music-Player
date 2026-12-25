@@ -3,10 +3,11 @@
 //! colours and the player's fonts and buttons (2.1).
 
 use std::collections::HashSet;
+use std::sync::Arc;
 use std::time::Instant;
 
 use egui::{pos2, vec2, Align2, Color32, CornerRadius, Pos2, RichText, Sense, Vec2};
-use realhires::fix::{done_summary, plan_fix, skip_summary, Backup, FixOutcome, FixPlan, FIXABLE_VERDICTS};
+use realhires::fix::{done_summary, plan_fix, skip_summary, Backup, FixGate, FixOutcome, FixPlan, FIXABLE_VERDICTS};
 use realhires::i18n::{self, tr_text};
 use realhires::paths::{abspath, file_name};
 use realhires::pyfmt::{f, pct};
@@ -791,6 +792,10 @@ pub struct FixWindow {
     pub skipped: usize,
     /// closed while fixing: finishes in the background
     pub hidden: bool,
+    /// 2.50.4: begun by the automatic check, so it ends with a note in the sidebar, not a pop-up
+    pub quiet: bool,
+    /// stops the run (the sidebar's ×, closing the app)
+    pub gate: Arc<FixGate>,
     /// 2.6 (12): when each failed file's failure was received (`applog::stamp()`), for
     /// Show in Log; and where the links were drawn (tests)
     pub failed_at: std::collections::HashMap<String, String>,
@@ -825,6 +830,8 @@ impl FixWindow {
             outcomes: vec![],
             skipped: 0,
             hidden: false,
+            quiet: false,
+            gate: Default::default(),
             failed_at: Default::default(),
             log_links: vec![],
         };
@@ -932,6 +939,11 @@ impl FixWindow {
         self.running
     }
 
+    /// How many files are done, of how many.
+    pub fn progress(&self) -> (usize, usize) {
+        (self.done, self.plans.len())
+    }
+
     pub fn set_status(&mut self, path: &str, text: String, kind: Option<RowKind>) {
         if let Some(r) = self.rows.iter_mut().find(|r| r.path == path) {
             r.status = text;
@@ -980,6 +992,11 @@ impl FixWindow {
 
     pub fn finished(&mut self) {
         self.running = false;
+        if self.gate.stopped() {
+            // 2.50.4: stopped in the sidebar; the files not begun are as they were
+            let left = |r: &&mut FixRow| matches!(r.kind, RowKind::Ready);
+            self.rows.iter_mut().filter(left).for_each(|r| r.status = tr!("Stopped").into());
+        }
         let ok = self.rows.iter().filter(|r| r.kind == RowKind::Ok).count();
         let bad = self.rows.iter().filter(|r| r.kind == RowKind::Fail).count();
         self.status = if bad > 0 {
@@ -1041,6 +1058,7 @@ impl FixWindow {
             cfg.clone(),
             realhires::effective_jobs(cfg.jobs),
             app.post.clone(),
+            self.gate.clone(),
         );
     }
 
