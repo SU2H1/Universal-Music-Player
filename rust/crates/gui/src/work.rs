@@ -12,7 +12,7 @@ use std::time::{Duration, Instant};
 
 use realhires::analysis::Plot;
 use realhires::eta::file_sizes;
-use realhires::fix::{prepare_gapless, run_fix, FixOutcome, FixPlan};
+use realhires::fix::{prepare_gapless, run_fix_in, FixGate, FixOutcome, FixPlan};
 use realhires::lyrics::LyricsOutcome;
 use realhires::lyricsqueue::{BatchPost, JobEvent, JobPost};
 use realhires::paths::{abspath, walk_audio_files};
@@ -38,6 +38,8 @@ pub enum Msg {
     FixStart(String),
     FixDone(Box<FixOutcome>),
     FixFinished,
+    /// 2.50.4: the fakes among the saved results (`start_fakes()`), and which reading of them it is
+    Fakes(u64, Vec<realhires::store::FakeFile>),
     LyricsStart { run: u64, path: String },
     LyricsDone { run: u64, outcome: Box<LyricsOutcome> },
     LyricsFinished { run: u64, stopped: bool },
@@ -351,8 +353,15 @@ pub fn start_covers(post: Post) -> Sender<(String, Vec<String>)> {
 // --------------------------------------------------------------------- fix ---
 
 /// Read the gapless joins first (before any file is replaced), then fix the
-/// files in up to 8 threads.
-pub fn start_fix(mut plans: Vec<FixPlan>, everything: Vec<FileResult>, cfg: Settings, jobs: usize, post: Post) {
+/// files in up to 8 threads.  `gate` stops it: the files not begun stay as they are.
+pub fn start_fix(
+    mut plans: Vec<FixPlan>,
+    everything: Vec<FileResult>,
+    cfg: Settings,
+    jobs: usize,
+    post: Post,
+    gate: Arc<FixGate>,
+) {
     std::thread::spawn(move || {
         let p2 = post.clone();
         let joins = prepare_gapless(&mut plans, &everything, &mut |m| p2.send(Msg::FixStatus(m.to_string())));
@@ -364,14 +373,24 @@ pub fn start_fix(mut plans: Vec<FixPlan>, everything: Vec<FileResult>, cfg: Sett
             for _ in 0..jobs.clamp(1, 8).min(plans.len().max(1)) {
                 s.spawn(|| loop {
                     let i = next.fetch_add(1, Ordering::SeqCst);
-                    let Some(p) = plans.get(i) else { break };
+                    let Some(p) = plans.get(i).filter(|_| !gate.stopped()) else { break };
                     post.send(Msg::FixStart(p.source.clone()));
-                    let o = run_fix(p, &cfg);
+                    let o = run_fix_in(p, &cfg, &gate);
                     post.send(Msg::FixDone(Box::new(o)));
                 });
             }
         });
         post.send(Msg::FixFinished);
+    });
+}
+
+/// 2.50.4: read the fakes among the saved results in `db`, for the player's quality badges.
+/// `graphs_mb`: the room for saved graphs in the settings, which closing the database keeps to.
+pub fn start_fakes(id: u64, db: PathBuf, graphs_mb: f64, skey: String, post: Post) {
+    std::thread::spawn(move || {
+        realhires::background_thread();
+        let fakes = ResultStore::open(Some(&db), graphs_mb).map(|s| s.fakes(&skey));
+        post.send(Msg::Fakes(id, fakes.unwrap_or_default()));
     });
 }
 

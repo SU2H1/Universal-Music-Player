@@ -2,7 +2,8 @@
 //!
 //! The most important job (the library update, then the lyrics window's download, the scan's
 //! lyrics, the MusicBrainz lookup, the mood analysis, the loudness measurement and, since
-//! 2.33, the artist photos and album information looked up in the background) is drawn as
+//! 2.33, the artist photos and album information looked up in the background, and since 2.50.4
+//! fake songs being fixed) is drawn as
 //! a line of text over a thin progress bar, with × to stop it; when more run, "+2 more" opens
 //! a small panel above it that lists every job with its own bar and Cancel button.  A job
 //! that just ended says what it did for a few seconds (a note: no bar, no ×).
@@ -42,6 +43,8 @@ pub enum JobKind {
     Transfer,
     /// 2.45: a phone was connected by USB (`phonesend.rs`)
     Phone,
+    /// 2.50.4: fake songs fixed in the background (`autofix.rs`)
+    Fix,
 }
 
 /// One row of the area.
@@ -84,7 +87,8 @@ impl Job {
             JobKind::Scrobbling => tr!("Hide this (Settings → Scrobbling shows your services)").into(),
             JobKind::Rip => tr!("Close the Rip Audio CD window").into(),
             JobKind::Phone => tr!("Hide this until the phone is connected again (Network shows it too)").into(),
-            JobKind::Transfer if self.fraction.is_none() => tr!("Hide this").into(),
+            JobKind::Transfer | JobKind::Fix if self.fraction.is_none() => tr!("Hide this").into(),
+            JobKind::Fix => tr!("Stop fixing (the songs fixed so far stay fixed)").into(),
             JobKind::Transfer => tr!("Stop copying (the songs copied so far stay on the phone)").into(),
         }
     }
@@ -176,6 +180,7 @@ impl Player {
             // while it rips: its bar, and no × (Stop is in the window); after: × closes it
             jobs.push(Job { kind: JobKind::Rip, text, fraction, stop: fraction.is_none() });
         }
+        jobs.extend(self.fix_job()); // 2.50.4
         jobs.extend(self.phone_job()); // 2.43
         jobs.extend(self.plugged_job()); // 2.45
         // the jobs that run before the notes, each group in the order above
@@ -223,6 +228,7 @@ impl Player {
             }
             JobKind::Transfer => self.phone_job_stop(),
             JobKind::Phone => self.plugged_seen(false),
+            JobKind::Fix => self.fix_job_stop(),
         }
     }
 
@@ -262,6 +268,7 @@ impl Player {
                 }
             }
             JobKind::Phone => self.plugged_seen(true),
+            JobKind::Fix => self.fix_job_open(),
             JobKind::Library | JobKind::MusicBrainz | JobKind::Loudness | JobKind::WebInfo => {}
         }
     }

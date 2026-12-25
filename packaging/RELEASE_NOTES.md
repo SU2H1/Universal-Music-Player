@@ -1,18 +1,17 @@
 **Desktop version.** This release is the desktop app for Windows, macOS and Linux. The Android app is separate and is not part of this release.
 
-## What's new in 2.50.3
+## What's new in 2.50.4
 
-### Songs your other computer has analysed are not analysed again
+### Fake songs are fixed by themselves, and called what they are
 
-Version 2.50.1 made a Mac and a PC that share a drive use each other's moods, loudness and Quality Check results. Three cases were still missing:
+- **The automatic check now fixes songs too.** With **Settings → Library → Check new songs automatically** and **Settings → Fixing → After a scan: Fix them automatically**, new songs are checked and the fake ones are fixed in the background. Until now the automatic check only found them, and only a scan you started yourself fixed them. The first check after this update also fixes the fake songs that earlier checks found. The bottom of the sidebar shows how far it is, and a click on "Fake songs fixed" shows what was done and where the originals are.
+- **You are still asked before anything is deleted.** If **Original file** is set to **Delete it (no backup)**, the Fix window opens and asks first, once for each song.
+- **The badge says Fake lossless.** A song that Quality Check found to be made from an MP3 or AAC no longer shows "Hi-Res Lossless" because its file is 24-bit. It says **Fake lossless** (or **Fake hi-res**) in the playback bar, in Playback info, in Properties, on its album's page and in the Quality column. This stays after a fix too, because nothing can bring back what the MP3 removed.
+- **The new quality shows at once.** After a fix the player reads the song again, so you see 16-bit where the file is now 16-bit.
+- **A clearer reason.** When **Target bit depth** is "As detected", a 24-bit file made from an MP3 stays 24-bit. The Fix window called it "already at CD resolution"; it now names the setting, and so does the status line of a scan that fixed nothing.
+- Closing the app while songs are being fixed no longer risks leaving one half finished.
 
-- **An app left open.** When the app stayed open on one computer while the drive was at the other, it did not put its results back on the drive afterwards, so the other computer did not find them and analysed the library itself. Now it does, within about two minutes of the drive coming back.
-- **An analysis already running.** Results that come in while songs are being analysed are now used for the songs still to come.
-- **Lyrics, information and covers.** Writing them into a song (or ReplayGain tags) no longer has its moods and loudness analysed again, because its sound is the same.
-
-Update both computers. If the drive was at the Mac last, open the app on the PC once with the drive connected and leave it open for a few minutes, so that its results are on the drive when it goes back to the Mac. Until the drive holds them, the Mac analyses those songs itself, one time.
-
-The app's log now says how many songs' moods are analysed and why.
+Your Stats and the Hi-Res tabs still sort songs by their file's format.
 
 ## Download
 

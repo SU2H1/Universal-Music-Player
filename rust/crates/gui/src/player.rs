@@ -274,9 +274,13 @@ pub fn rename_texts(kind: &str) -> RenameTexts {
 }
 
 /// The quality badge of a song ("Hi-Res Lossless", "Lossless" or the codec
-/// with its bit rate: the core's text) in the language in use.
+/// with its bit rate: the core's text) in the language in use; "Fake lossless" or
+/// "Fake hi-res" for a song Quality Check found to be that (2.50.4).
 pub fn quality_label(t: &Track) -> String {
-    tr_text(&musiclib::quality(t))
+    match crate::checked::fake_of(t) {
+        Some(v) => crate::style::verdict_label(v).to_string(),
+        None => tr_text(&musiclib::quality(t)),
+    }
 }
 
 /// "Artist — Album" under a song's title, with the names of missing tags translated.
@@ -968,7 +972,7 @@ pub struct Player {
     pub album_more_rect: Option<Rect>,
     /// Details: per song its comment tag (None while ffprobe reads it) and saved verdict
     details_extra: HashMap<String, (Option<String>, Option<(String, String)>)>,
-    details_song: String,
+    pub(crate) details_song: String,
     details_tx: Sender<(String, String)>,
     details_rx: Receiver<(String, String)>,
     pub eq_open: bool,
@@ -1014,7 +1018,7 @@ pub struct Player {
     /// 2.6 (1k): where a Shift-click's range starts
     pub song_anchor: Option<String>,
     /// "Check new songs when the app starts": scan once the library is read
-    check_after_update: bool,
+    pub(crate) check_after_update: bool,
     /// 2.30 (issue #13 1bi): a library update found new or changed songs, which "Check new
     /// songs automatically" checks (`App::check_library_again()`)
     pub(crate) check_again: bool,
@@ -1723,6 +1727,7 @@ impl Player {
             if fresh && self.scanner.cfg.scan_library_on_start && !self.check_after_update {
                 self.check_again = true;
             }
+            self.scanner.load_fakes(); // 2.50.4: the badges, for the files as they are now
             // 2.6.1: the quality check's results (and the lyrics window) take the names edited here
             self.scanner.library_tags(&tracks);
             let read = LibView::new(tracks);
@@ -3043,13 +3048,9 @@ impl Player {
             self.details_extra.remove(path);
         }
         if !self.details_extra.contains_key(path) {
-            let skey = realhires::store::settings_key(&self.scanner.cfg);
             let verdict = self
                 .scanner
-                .results
-                .get(path)
-                .cloned()
-                .or_else(|| self.scanner.store.as_ref().and_then(|s| s.lookup(path, &skey, None)))
+                .known_result(path)
                 .map(|r| (crate::style::verdict_style(r.verdict).0.to_string(), r.summary.clone()));
             self.details_extra.insert(path.to_string(), (None, verdict));
             let (tx, p, ctx) = (self.details_tx.clone(), path.to_string(), self.ctx.clone());
@@ -3820,15 +3821,7 @@ impl Player {
     pub fn open_info(&mut self) {
         let Some(n) = &self.now else { return };
         let path = n.path.clone();
-        let cfg = &self.scanner.cfg;
-        let skey = realhires::store::settings_key(cfg);
-        let verdict = self
-            .scanner
-            .results
-            .get(&path)
-            .cloned()
-            .or_else(|| self.scanner.store.as_ref().and_then(|s| s.lookup(&path, &skey, None)))
-            .map(|r| (r.verdict, r.summary.clone()));
+        let verdict = self.scanner.known_result(&path).map(|r| (r.verdict, r.summary.clone()));
         self.info = Some(InfoWindow { path, verdict, genre_links: vec![] });
         // issue #13 item 9: a phone's outputs come and go (Bluetooth, USB), so its menu of
         // output devices is listed again whenever the Playback info opens
@@ -3879,6 +3872,7 @@ impl Player {
         self.apply_look(&ctx);
         self.scanner.background(&ctx);
         self.covers.poll(&ctx);
+        self.fixes_tick(); // 2.50.4: the library reads the songs a fix has replaced
         self.poll_library();
         self.poll_delete(); // 2.6 (1ab): Delete Song… has moved the files
         self.poll_musicbrainz();
@@ -5444,6 +5438,7 @@ impl Player {
     }
 
     pub fn on_exit(&mut self) {
+        self.scanner.close_fixes(); // 2.50.4: no song is left half replaced
         self.flush_listening();
         self.save_state();
         self.libdata_exit(); // 2.8 (item 13): the library folders' own data, if anything changed

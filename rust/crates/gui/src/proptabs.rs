@@ -286,8 +286,7 @@ impl Player {
         if let Some(q) = self.prop_view.as_ref().and_then(|v| v.quality.get(path)) {
             return q.clone();
         }
-        let skey = realhires::store::settings_key(&self.scanner.cfg);
-        let r = self.scanner.results.get(path).cloned().or_else(|| self.scanner.store.as_ref().and_then(|s| s.lookup(path, &skey, None)));
+        let r = self.scanner.known_result(path);
         if let Some(v) = self.prop_view.as_mut() {
             v.quality.insert(path.to_string(), r.clone());
         }

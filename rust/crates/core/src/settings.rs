@@ -264,7 +264,8 @@ settings! {
     scan_library_on_start: bool = false, "Library", "Check new songs automatically",
         s("When the app starts, and whenever the library finds new or changed songs, analyse the library songs \
            that have not been checked for fake hi-res and fake lossless yet, in the background. Songs checked \
-           before are answered from the saved results at once."), Bool, None, None, NUMS;
+           before are answered from the saved results at once. What happens to the fakes it finds is set under \
+           Fixing → After a scan."), Bool, None, None, NUMS;
     lyrics_while_scanning: bool = false, "Library", "Download lyrics while scanning",
         s("While a scan runs, look each song up on LRCLIB as soon as it has been analysed and save its lyrics as \
            set on the Lyrics tab (one request at a time, as LRCLIB asks)."), Bool, None, None, NUMS;
@@ -604,7 +605,9 @@ settings! {
         s("What happens when a scan finds fake hi-res or fake lossless files that can be fixed. 'Ask whether to fix \
            them' asks once after the scan; 'Fix them automatically' opens the Fix window and starts at once, with the \
            options above (originals still go to the backup folder; if you chose to delete originals, you are still \
-           asked first). Only the desktop app does this; the command-line tool fixes with --fix."),
+           asked first). After the automatic check (Library → Check new songs automatically) the songs are fixed in \
+           the background, without the window, and you are asked only once about each song. Only the desktop app does \
+           this; the command-line tool fixes with --fix."),
         Choice, None, None, &["Do nothing", "Ask whether to fix them", "Fix them automatically"];
 
     // ---- Lyrics (synced lyrics from LRCLIB, as LRCGET) ------------------
