@@ -92,6 +92,9 @@ pub struct AddonsUi {
     pub panel: Option<crate::addonpanel::Panel>,
     /// an add-on's stage over the window (`addonstage.rs`)
     pub stage: Option<crate::addonstage::StageUi>,
+    /// 2.52: whether somebody uses the player (`addonidle.rs`), and the display kept on
+    pub(crate) idle: crate::addonidle::IdleWatch,
+    pub(crate) awake: crate::awake::Awake,
 }
 
 impl AddonsUi {
@@ -119,6 +122,8 @@ impl Default for AddonsUi {
             ask: VecDeque::new(),
             panel: None,
             stage: None,
+            idle: Default::default(),
+            awake: Default::default(),
         }
     }
 }
@@ -207,7 +212,8 @@ impl Player {
         self.addons.list.bridge.set_output(&self.scanner.cfg.output_device); // 2.50
         for h in self.addons.list.poll() {
             match h {
-                Happening::Answer { id, name, answer, update } => {
+                Happening::Answer { id, name, answer, idle: true, .. } => self.idle_stage_says(&id, &name, &answer), // 2.52
+                Happening::Answer { id, name, answer, update, .. } => {
                     self.addon_window_says(&id, &answer, update); // 2.42
                     self.addon_stage_says(&id, &name, &answer); // 2.44
                     if let Some(text) = answer.get("clipboard").and_then(Value::as_str) {

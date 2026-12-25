@@ -36,6 +36,11 @@
  *      makes the stage the whole screen: a field ("words"), the songs that match it in a part
  *      that scrolls (a button "pick" on the first), a slider ("seek") and the buttons "full",
  *      "bar" (the first picture again) and "leave".
+ *  11  "Test Idle" (id "test.idle", "stage": true, 2.52): asks to be told when nobody has used
+ *      the player for a second (its command "never" ends that) and opens its stage then: a
+ *      picture without a bar, wanted anew only every 20 seconds, that keeps the display on and
+ *      hides the pointer, and says how it came, how many pictures were asked for and whether the
+ *      window is full screen; its command "open" opens it by hand.
  *
  * Built by the tests with cc/gcc/clang (or cl), e.g.
  *   cc -shared -fPIC -O2 -DKIND=0 -I rust/crates/addon-api/include -o good.so test_addon.c
@@ -76,6 +81,10 @@ static const char *INFO =
     "{\"id\": \"test.decks\", \"name\": \"Test Decks\", \"version\": \"1.0\", \"window\": true,"
     " \"description\": \"Has a window, for the tests.\","
     " \"commands\": [{\"id\": \"open\", \"title\": \"Open the decks\"}]}";
+#elif KIND == 11
+static const char *INFO =
+    "{\"id\": \"test.idle\", \"name\": \"Test Idle\", \"version\": \"1.0\", \"stage\": true,"
+    " \"commands\": [{\"id\": \"open\", \"title\": \"Open by hand\"}, {\"id\": \"never\", \"title\": \"Stay away\"}]}";
 #elif KIND == 10
 static const char *INFO =
     "{\"id\": \"test.stage\", \"name\": \"Test Stage\", \"version\": \"1.0\", \"stage\": true, \"dsp\": true,"
@@ -350,6 +359,34 @@ static char *stage(const char *type, const char *message) {
     return copy_text(out);
 }
 
+/* KIND 11: the pictures asked for since its stage came */
+static int pictures;
+
+static char *at_rest(const char *type, const char *message) {
+    static char out[1024];
+    char id[64] = "";
+    if (strcmp(type, "idle") == 0) return copy_text("{\"stage\": true}");
+    if (strcmp(type, "command") == 0) {
+        text_after(message, "id", id, sizeof id);
+        if (strcmp(id, "open") == 0) return copy_text("{\"stage\": true}");
+        ask("{\"call\": \"idle_after\", \"seconds\": 0}", NULL, 0);
+        return NULL;
+    }
+    if (strcmp(type, "stage") != 0) return NULL;
+    if (strstr(message, "\"closed\"")) {
+        pictures = 0;
+        return NULL;
+    }
+    pictures++;
+    snprintf(out, sizeof out,
+             "{\"stage\": {\"bar\": false, \"every\": 20, \"awake\": true, \"pointer\": false, \"shapes\": ["
+             "{\"kind\": \"text\", \"x\": 500, \"y\": 200, \"w\": 900, \"size\": 30, \"align\": \"center\", \"fill\": \"#ffffff\","
+             " \"text\": \"At rest, %s, picture %d%s\"}]}}",
+             strstr(message, "\"by_idle\":true") ? "by itself" : "by hand", pictures,
+             strstr(message, "\"full_screen\":true") ? ", full" : "");
+    return copy_text(out);
+}
+
 static char *handle(void *state, const char *message) {
     (void)state;
     char type[64] = "", id[64] = "", title[256];
@@ -362,9 +399,11 @@ static char *handle(void *state, const char *message) {
         if (KIND == 7 && number_after(message, "level", &v)) level = (float)v;
         if (KIND == 10 && number_after(message, "level", &v)) stage_level = v;
         if (KIND == 10 && strcmp(type, "start") == 0) ask("{\"call\": \"sound_active\", \"active\": false}", NULL, 0);
+        if (KIND == 11 && strcmp(type, "start") == 0) ask("{\"call\": \"idle_after\", \"seconds\": 1}", NULL, 0);
         return NULL;
     }
     if (KIND == 9) return decks(type, message);
+    if (KIND == 11) return at_rest(type, message);
     if (KIND == 10) return stage(type, message);
     if (strcmp(type, "playback") == 0) {
         char st[32] = "";

@@ -64,7 +64,7 @@ pub const MAX_INFO_BYTES: usize = 256 * 1024;
 /// The kinds of settings the player draws for an add-on.
 pub const SETTING_KINDS: [&str; 4] = ["text", "number", "toggle", "choice"];
 /// The player's requests an add-on can make (`UmpHost::call`).
-pub const CALLS: [&str; 21] = [
+pub const CALLS: [&str; 22] = [
     "version",
     "now_playing",
     "settings",
@@ -90,6 +90,8 @@ pub const CALLS: [&str; 21] = [
     "sound_position",
     "sound_active",
     "save_settings",
+    // 2.52: to be told when nobody uses the player while a song plays (`gui/src/addonidle.rs`)
+    "idle_after",
 ];
 
 // ----------------------------------------------------------------------- the texts ---
@@ -816,6 +818,9 @@ pub struct Bridge {
     /// saved (`save_settings`), until `Addons::poll()` takes them over
     idle: Mutex<HashSet<String>>,
     idle_changed: AtomicBool,
+    /// 2.52: the add-ons that want to be told when nobody uses the player, and after how many
+    /// seconds (`idle_after`)
+    waiting: Mutex<HashMap<String, f64>>,
     saved: Mutex<Vec<(String, Value)>>,
     /// 2.50: what lists the output devices (`sound_outputs`), and the one chosen ("": the
     /// system's default)
@@ -837,6 +842,7 @@ impl Default for Bridge {
             sound: Mutex::default(),
             idle: Mutex::default(),
             idle_changed: AtomicBool::new(false),
+            waiting: Mutex::default(),
             saved: Mutex::default(),
             outputs: Mutex::default(),
             output: Mutex::default(),
@@ -909,6 +915,21 @@ impl Bridge {
         }
     }
 
+    /// 2.52: the seconds without a hand on the player after which the add-on wants to be told
+    /// (None: never).
+    pub fn idle_after(&self, id: &str) -> Option<f64> {
+        self.waiting.lock().ok().and_then(|w| w.get(id).copied())
+    }
+
+    fn set_idle_after(&self, id: &str, seconds: Option<f64>) {
+        if let Ok(mut w) = self.waiting.lock() {
+            match seconds {
+                Some(s) => w.insert(id.to_string(), s),
+                None => w.remove(id),
+            };
+        }
+    }
+
     pub fn take_requests(&self) -> Vec<Request> {
         self.requests.lock().map(|mut r| std::mem::take(&mut *r)).unwrap_or_default()
     }
@@ -951,6 +972,15 @@ impl Bridge {
             }
             "sound_active" => {
                 self.set_idle(addon, req.get("active").and_then(Value::as_bool) == Some(false));
+                Obj::new().put("ok", true).build()
+            }
+            // 2.52: 0 (or less) ends it
+            "idle_after" => {
+                let Some(seconds) = req.get("seconds").and_then(Value::as_f64).filter(|s| s.is_finite()) else {
+                    return Obj::new().put("error", "idle_after needs seconds.").build();
+                };
+                self.set_idle_after(addon, (seconds > 0.0).then(|| seconds.clamp(1.0, 86_400.0)));
+                self.wake();
                 Obj::new().put("ok", true).build()
             }
             "sound_outputs" => {
@@ -1045,6 +1075,8 @@ pub enum Want {
     Everything,
     /// 2.42: only a window that is open, brought up to date
     Update,
+    /// 2.52: whether its stage comes, now that nobody uses the player
+    Idle,
 }
 
 /// What comes back from the add-ons' threads.
@@ -1269,8 +1301,9 @@ pub enum Status {
 #[derive(Clone, Debug, PartialEq)]
 pub enum Happening {
     /// an add-on's answer (`{"notice", "clipboard", "error", "window"}`), with its id and name;
-    /// `update`: to a message of the player's own, so only an open window follows it
-    Answer { id: String, name: String, answer: Value, update: bool },
+    /// `update`: to a message of the player's own, so only an open window follows it; `idle`
+    /// (2.52): to `addonstage::idle_json()`, so only its stage may come
+    Answer { id: String, name: String, answer: Value, update: bool, idle: bool },
     /// a request that needs the app, with the add-on's name
     Request { name: String, request: Request },
     /// an add-on did not start (the sentence, already with its name)
@@ -1498,6 +1531,7 @@ impl Addons {
         self.started(id);
         self.forget_slot(id);
         self.bridge.set_idle(id, false);
+        self.bridge.set_idle_after(id, None);
         if let Some(mut w) = self.workers.remove(id) {
             let _ = w.tx.send(Job::Close);
             if let Some(t) = w.thread.take() {
@@ -1788,7 +1822,7 @@ impl Addons {
                     let name = self.entry(&id).map(|e| e.manifest.name.clone()).unwrap_or_else(|| id.clone());
                     let answer = json::parse(&text).ok().filter(|v| v.as_object().is_some());
                     if let Some(answer) = answer {
-                        out.push(Happening::Answer { id, name, answer, update: want == Want::Update });
+                        out.push(Happening::Answer { id, name, answer, update: want == Want::Update, idle: want == Want::Idle });
                     }
                 }
                 Event::Scene(id, click, text) => {
@@ -1860,7 +1894,7 @@ pub mod test_addons {
     use std::process::Command;
 
     /// The kinds the C file builds (its define KIND).
-    pub const KINDS: [(&str, u32); 11] = [
+    pub const KINDS: [(&str, u32); 12] = [
         ("good", 0),
         ("crash", 1),
         ("hang", 2),
@@ -1872,6 +1906,7 @@ pub mod test_addons {
         ("scene", 8),
         ("decks", 9),
         ("stage", 10),
+        ("idle", 11),
     ];
     pub const NO_COMPILER: &str = "no C compiler (cc, gcc, clang or cl) on the PATH to build the test add-ons";
 

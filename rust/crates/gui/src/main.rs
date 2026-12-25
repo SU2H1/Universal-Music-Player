@@ -23,6 +23,9 @@ mod androidpaths;
 mod androidstorage;
 mod androidupdate; // APK 1.1: updates inside the phone app (Android's package installer)
 mod addonbrowser;
+mod addonidle; // 2.52: an add-on's stage that comes when nobody uses the player
+#[cfg(test)]
+mod addonidles;
 mod addonpanel; // 2.42: an add-on's window
 mod addonscene; // 2026-12-22: what an add-on shows when an album is clicked
 mod addonstage; // 2.44: an add-on's stage over the window (karaoke)
@@ -35,6 +38,7 @@ mod addons27;
 mod decks242; // 2.42: an add-on's window, transitions and crossfade
 mod addonscenes;
 mod app;
+mod awake; // 2.52: the display kept on
 mod autofix; // 2.50.4: fixing fake songs after the automatic check
 #[cfg(test)]
 mod autofix2504;
