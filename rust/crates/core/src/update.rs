@@ -310,7 +310,7 @@ fn release_from(v: &Value, line: Line) -> Result<Release, String> {
 
 /// The "What's new in <version>" section of release notes (else the first "What's new"
 /// section), up to the next `## ` heading or the antivirus section, as plain text: the
-/// heading left out, `**` and backticks removed.
+/// heading left out, `**`, backticks and the `###` of its smaller headings removed.
 pub fn whats_new(body: &str, version: &str) -> String {
     let lines: Vec<&str> = body.lines().map(|l| l.trim_end_matches('\r')).collect();
     let heading = |l: &str| l.trim_start().starts_with("## ");
@@ -325,6 +325,7 @@ pub fn whats_new(body: &str, version: &str) -> String {
         if heading(l) || l.contains("<!-- av-scan:start -->") {
             break;
         }
+        let l = if l.starts_with('#') { l.trim_start_matches('#').trim_start() } else { l };
         out.push(l.replace("**", "").replace('`', ""));
     }
     out.join("\n").trim().to_string()
@@ -991,6 +992,7 @@ mod tests {
         // another version's section is used only when this version has none; the antivirus section ends it
         assert_eq!(whats_new("## What's new in 1.0\nOld.\n<!-- av-scan:start -->\nscan", "2.0"), "Old.");
         assert_eq!(whats_new("Nothing here", "2.0"), "");
+        assert_eq!(whats_new("## What's new in 2.0\n\n### A pop-up\n\n- **One** of `#1`.\n  - Two.", "2.0"), "A pop-up\n\n- One of #1.\n  - Two.");
     }
 
     #[test]

@@ -8,6 +8,8 @@
 //! 2.47: a stage that is the whole screen (`Stage::bare`) has no bar: the add-on's own buttons,
 //! sliders, text field and scrolling parts are placed in the picture (`place()`), and Esc still
 //! closes it, as does a Close button when the add-on stops answering.
+//! 2.52: a stage may come by itself when nobody uses the player (`addonidle.rs`), and says how
+//! often it needs a new picture, so that one that stands for hours costs next to nothing.
 
 use std::collections::HashMap;
 use std::io::Read;
@@ -28,9 +30,12 @@ use crate::icons::{self, Icon};
 use crate::look::{self, Palette};
 use crate::player::{cover, fmt_time, Player};
 
-/// The size a picture or video behind the stage is read at.
-const BACK_W: usize = 1280;
-const BACK_H: usize = 720;
+/// The size a video behind the stage is read at, and on a stage wider than `LARGE_PX` pixels
+/// (2.52).  A picture is read once, so it has more.
+const BACK: (usize, usize) = (1280, 720);
+const BACK_LARGE: (usize, usize) = (1920, 1080);
+const BACK_STILL: (usize, usize) = (2560, 1440);
+const LARGE_PX: f32 = 1400.0;
 /// The size the blurred cover is made at.
 const COVER_PX: usize = 96;
 /// An add-on that has not answered for this long is asked again.
@@ -50,6 +55,15 @@ pub struct StageUi {
     pub ended: bool,
     /// the window was made full screen from here (or was when the stage opened)
     full: bool,
+    /// 2.52: it was full screen before the stage opened, and stays so after it
+    was_full: bool,
+    /// 2.52: it came by itself, and any touch puts the player back (`addonidle.rs`)
+    pub by_idle: bool,
+    /// 2.52: what the last picture asked for was of (its size, the song and its state); another
+    /// one is asked for at once, else after `Stage::every`
+    of: (egui::Vec2, String, &'static str, bool),
+    /// 2.52: the user did something in the picture: the next one is asked for at once
+    soon: bool,
     backdrop: Option<Backdrop>,
     /// what the controls keep between frames, and how wide each was drawn last
     bench: Bench,
@@ -85,6 +99,8 @@ struct Hands {
 /// What lies behind the stage, read or made in a thread.
 struct Backdrop {
     source: Source,
+    /// 2.52: a video read at `BACK_LARGE`
+    large: bool,
     frames: Arc<Frames>,
     texture: Option<TextureHandle>,
 }
@@ -116,12 +132,12 @@ impl Drop for Backdrop {
 }
 
 impl Backdrop {
-    fn new(source: Source, ctx: &egui::Context, texture: Option<TextureHandle>) -> Backdrop {
+    fn new(source: Source, large: bool, ctx: &egui::Context, texture: Option<TextureHandle>) -> Backdrop {
         let frames = Arc::new(Frames::default());
         let (f, from, ctx) = (frames.clone(), source.clone(), ctx.clone());
         let _ = std::thread::Builder::new().name("addon-stage-back".into()).spawn(move || {
             let shown = match &from {
-                Source::File(path) => play_back(path, &f, &ctx),
+                Source::File(path) => play_back(path, large, &f, &ctx),
                 Source::Cover(song) => cover_back(song).map(|i| show(&f, &ctx, i)).is_some(),
             };
             if !shown {
@@ -129,7 +145,7 @@ impl Backdrop {
                 ctx.request_repaint();
             }
         });
-        Backdrop { source, frames, texture }
+        Backdrop { source, large, frames, texture }
     }
 }
 
@@ -140,9 +156,14 @@ fn show(f: &Frames, ctx: &egui::Context, image: ColorImage) {
 
 /// Reads a picture, or a video over and over at its own speed and without its sound (false: it
 /// gave no picture at all).
-fn play_back(path: &str, f: &Frames, ctx: &egui::Context) -> bool {
+fn play_back(path: &str, large: bool, f: &Frames, ctx: &egui::Context) -> bool {
     let still = matches!(realhires::paths::extension(path).to_ascii_lowercase().trim_start_matches('.'), "jpg" | "jpeg" | "png" | "webp" | "bmp");
-    let fill = format!("scale={BACK_W}:{BACK_H}:force_original_aspect_ratio=increase,crop={BACK_W}:{BACK_H}");
+    let (w, h) = match (still, large) {
+        (true, _) => BACK_STILL,
+        (_, true) => BACK_LARGE,
+        _ => BACK,
+    };
+    let fill = format!("scale={w}:{h}:force_original_aspect_ratio=increase,crop={w}:{h}");
     let mut cmd = realhires::probe::command(realhires::probe::tool("ffmpeg"));
     cmd.args(["-v", "error", "-nostdin"]);
     if !still {
@@ -160,10 +181,10 @@ fn play_back(path: &str, f: &Frames, ctx: &egui::Context) -> bool {
     *f.child.lock().unwrap() = Some(child);
     let mut any = false;
     if let Some(mut out) = out {
-        let mut bytes = vec![0u8; BACK_W * BACK_H * 4];
+        let mut bytes = vec![0u8; w * h * 4];
         while !f.stop.load(Ordering::Relaxed) && out.read_exact(&mut bytes).is_ok() {
             any = true;
-            show(f, ctx, ColorImage::from_rgba_unmultiplied([BACK_W, BACK_H], &bytes));
+            show(f, ctx, ColorImage::from_rgba_unmultiplied([w, h], &bytes));
         }
     }
     if let Some(mut c) = f.child.lock().unwrap().take() {
@@ -187,7 +208,7 @@ impl Player {
     pub(crate) fn addon_stage_says(&mut self, addon: &str, name: &str, answer: &Value) {
         let mine = self.addons.stage.as_ref().is_some_and(|s| s.addon == addon);
         match s::wish(answer) {
-            Some(Wish::Open) if !mine && !cfg!(target_os = "android") => self.start_stage(addon, name),
+            Some(Wish::Open) if !mine && !cfg!(target_os = "android") => self.start_stage(addon, name, false),
             Some(Wish::Close) if mine => self.close_addon_stage(),
             Some(Wish::Show(stage)) if mine => {
                 let st = self.addons.stage.as_mut().unwrap();
@@ -221,15 +242,30 @@ impl Player {
         }
     }
 
-    fn start_stage(&mut self, addon: &str, name: &str) {
+    /// 2.52: an add-on's answer now that nobody uses the player: its stage comes, unless
+    /// somebody has touched the player since, or the music has stopped.
+    pub(crate) fn idle_stage_says(&mut self, addon: &str, name: &str, answer: &Value) {
+        let asked = self.addons.idle.told.as_deref() == Some(addon);
+        if asked && s::wish(answer) == Some(Wish::Open) && self.addons.stage.is_none() && self.is_playing() {
+            self.start_stage(addon, name, true);
+        }
+    }
+
+    fn start_stage(&mut self, addon: &str, name: &str, by_idle: bool) {
         self.close_addon_stage(); // (another add-on's)
+        // (the system's own full screen too, such as macOS's green button)
+        let full = self.full_screen.is_some() || self.ctx.input(|i| i.viewport().fullscreen) == Some(true);
         self.addons.stage = Some(StageUi {
             addon: addon.to_string(),
             name: name.to_string(),
             shown: None,
             asked: None,
             ended: false,
-            full: self.full_screen.is_some(),
+            full,
+            was_full: full,
+            by_idle,
+            of: Default::default(),
+            soon: true,
             backdrop: None,
             bench: Bench::default(),
             picker: Picker::default(),
@@ -249,7 +285,7 @@ impl Player {
             return;
         }
         let name = self.addons.list.entry(addon).map(|e| e.manifest.name.clone()).unwrap_or_default();
-        self.start_stage(addon, &name);
+        self.start_stage(addon, &name, false);
     }
 
     /// 2.46: the ids of the running add-ons with a screen of their own (the desktop's only).
@@ -265,8 +301,9 @@ impl Player {
     pub fn close_addon_stage(&mut self) {
         let Some(st) = self.addons.stage.take() else { return };
         self.addons.list.send(&st.addon, &s::closed_json(), Want::Nothing);
-        if st.full && self.full_screen.is_none() {
+        if st.full && !st.was_full {
             self.ctx.send_viewport_cmd(egui::ViewportCommand::Fullscreen(false));
+            self.addons.idle.window_moves();
         }
         self.update_next();
     }
@@ -310,6 +347,7 @@ impl Player {
         if let Some(st) = self.addons.stage.as_mut().filter(|s| s.addon == addon && s.full != on) {
             st.full = on;
             self.ctx.send_viewport_cmd(egui::ViewportCommand::Fullscreen(on));
+            self.addons.idle.window_moves();
         }
     }
 
@@ -324,7 +362,8 @@ impl Player {
         s::found_json(&find, songs.len(), list)
     }
 
-    /// Asks the add-on for the next picture, once it has given the last one.
+    /// Asks the add-on for the next picture, once it has given the last one and that one is no
+    /// longer right (`Stage::every`, or something has changed).
     fn ask_for_picture(&mut self, st: &mut StageUi, size: egui::Vec2) {
         if st.asked.is_some_and(|t| t.elapsed() < PATIENCE) {
             return;
@@ -332,25 +371,36 @@ impl Player {
         let path = self.now.as_ref().map(|n| n.path.clone());
         let active = self.now.as_ref().is_some_and(|n| n.active);
         st.ended &= !active;
+        let state = match active {
+            true if self.engine.is_paused() => "paused",
+            true => "playing",
+            false => "stopped",
+        };
+        let of = (size, path.clone().unwrap_or_default(), state, st.full);
+        let every = st.shown.as_ref().map_or(0.0, |s| s.every);
+        let untouched = self.addons.idle.touched.elapsed().as_secs_f64();
+        if every > 0.0 && !st.soon && of == st.of && untouched > 0.1 && st.heard.elapsed().as_secs_f32() < every {
+            return;
+        }
         let duration = path.as_ref().and_then(|p| self.lib.track(p)).map_or(0.0, |t| t.duration);
         let moment = s::Moment {
             width: size.x,
             height: size.y,
             song: path.as_ref().map_or(Value::Null, |p| self.lib.track(p).map(a::song_json).unwrap_or_else(|| a::path_json(p))),
-            state: match active {
-                true if self.engine.is_paused() => "paused",
-                true => "playing",
-                false => "stopped",
-            },
+            state,
             position: if active { self.engine.position().unwrap_or(0.0) } else if st.ended { duration } else { 0.0 },
             duration,
             ended: st.ended,
             full_screen: st.full,
             scroll: st.hands.scroll.clone(),
             songs: self.found(st),
+            by_idle: st.by_idle,
+            untouched,
+            in_front: self.ctx.input(|i| i.focused),
         };
         if self.addons.list.send(&st.addon, &s::frame_json(&moment), Want::Everything) {
             st.asked = Some(Instant::now());
+            (st.of, st.soon) = (of, false);
         }
     }
 }
@@ -403,9 +453,11 @@ pub fn stage_ui(p: &mut Player, ui: &mut Ui, pal: &Palette) {
             }
             p.addons.list.send(&st.addon, &message, Want::Everything);
             st.stale = u8::from(st.asked.is_some());
+            st.soon = true;
         }
         songs_ui(p, ui, pal, &mut st, r);
-        if st.heard.elapsed() > SILENT && st.shown.as_ref().is_none_or(|s| s.bare) {
+        let every = Duration::from_secs_f32(st.shown.as_ref().map_or(0.0, |s| s.every));
+        if st.heard.elapsed() > SILENT + every && st.shown.as_ref().is_none_or(|s| s.bare) {
             let at = Rect::from_min_size(pos2(r.right() - 44.0, r.top() + 12.0), vec2(32.0, 32.0));
             ui.painter().rect_filled(at, CornerRadius::same(16), pal.sidebar);
             let mut corner = ui.new_child(egui::UiBuilder::new().max_rect(at.shrink(2.0)));
@@ -416,7 +468,12 @@ pub fn stage_ui(p: &mut Player, ui: &mut Ui, pal: &Palette) {
     });
     let esc = p.confirm.is_none() && !p.page_search.popup_open && ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape));
     // (a new picture whenever the last one was drawn: the add-on follows the voice)
-    ctx.request_repaint_after(if p.is_playing() { Duration::from_millis(8) } else { Duration::from_millis(60) });
+    let soon = if p.is_playing() { Duration::from_millis(8) } else { Duration::from_millis(60) };
+    let every = Duration::from_secs_f32(st.shown.as_ref().map_or(0.0, |s| s.every));
+    ctx.request_repaint_after(if st.soon { soon } else { every.saturating_sub(st.heard.elapsed()).max(soon) });
+    if st.shown.as_ref().is_some_and(|s| s.no_pointer) {
+        ctx.set_cursor_icon(egui::CursorIcon::None);
+    }
     p.addons.stage = Some(st);
     if esc || !open {
         p.close_addon_stage();
@@ -444,6 +501,7 @@ fn songs_ui(p: &mut Player, ui: &mut Ui, pal: &Palette, st: &mut StageUi, r: Rec
         let song = p.lib.track(&path).map(a::song_json).unwrap_or_else(|| a::path_json(&path));
         p.addons.list.send(&st.addon, &addonwindow::input_json(&songs.key, song), Want::Everything);
         st.stale = u8::from(st.asked.is_some());
+        st.soon = true;
         // (gone at once: the add-on's next picture says what comes)
         if let Some(stage) = &mut st.shown {
             stage.songs = None;
@@ -468,10 +526,14 @@ fn backdrop(p: &Player, painter: &Painter, r: Rect, st: &mut StageUi) {
         Some(f) => Some(f),
         None => song,
     };
-    if st.backdrop.as_ref().map(|b| &b.source) != want.as_ref() {
+    // (2.52: once large it stays so, since a video begins anew when it is read at another size)
+    let wide = r.width() * painter.ctx().pixels_per_point() > LARGE_PX;
+    let small = matches!(want, Some(Source::File(_))) && wide && st.backdrop.as_ref().is_some_and(|b| !b.large);
+    if st.backdrop.as_ref().map(|b| &b.source) != want.as_ref() || small {
         // (the last picture stays until the new one is there)
+        let large = wide || st.backdrop.as_ref().is_some_and(|b| b.large);
         let last = st.backdrop.take().and_then(|b| b.texture.clone());
-        st.backdrop = want.map(|w| Backdrop::new(w, painter.ctx(), last));
+        st.backdrop = want.map(|w| Backdrop::new(w, large, painter.ctx(), last));
     }
     let Some(b) = &mut st.backdrop else { return };
     if let Some(image) = b.frames.next.lock().unwrap().take() {
@@ -750,6 +812,7 @@ fn bar_ui(p: &mut Player, ui: &mut Ui, pal: &Palette, st: &mut StageUi, open: &m
             if icons::button(ui, icon, 28.0, false, true, tip).clicked() {
                 st.full = !st.full;
                 ui.ctx().send_viewport_cmd(egui::ViewportCommand::Fullscreen(st.full));
+                p.addons.idle.window_moves();
             }
             ui.add(egui::Label::new(RichText::new(title).color(pal.text)).truncate());
         });
@@ -802,6 +865,7 @@ fn bar_ui(p: &mut Player, ui: &mut Ui, pal: &Palette, st: &mut StageUi, open: &m
         p.addons.list.send(&st.addon, &addonwindow::input_json(&key, value), Want::Everything);
         // the picture asked for before this knows nothing of it
         st.stale = u8::from(st.asked.is_some());
+        st.soon = true;
     }
 }
 

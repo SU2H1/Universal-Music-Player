@@ -3938,6 +3938,7 @@ impl Player {
         // 2.6 (1ac): Esc closes a menu open when the frame began, and only then clears a page's search box
         self.page_search.popup_open = egui::Popup::is_any_open(&ctx);
         self.page_search.box_rect = None;
+        self.idle_tick(&ctx); // 2.52: an add-on's stage that comes when nobody uses the player
         self.keys(&ctx);
         let pal = look::current(&ctx);
 
@@ -4125,6 +4126,7 @@ impl Player {
         self.remote_tick();
         self.connlib_tick();
         self.device_eq_tick();
+        self.keep_awake(false); // 2.52
         if self.mini.open {
             self.covers.poll(ctx); // 2.41: the next song's cover, for the mini player
             self.mini_tick(ctx);

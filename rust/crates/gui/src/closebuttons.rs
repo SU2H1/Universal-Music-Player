@@ -464,6 +464,12 @@ fn every_window_has_a_close_button_that_closes_it() {
     p.check_updates_now();
     close_with_x(&ctx, &mut p, "Updates");
     assert!(!p.updates.window);
+    // 2.51: the pop-up that a newer version is out
+    p.updates.missed = vec![realhires::update::Release { version: "99.0.0".into(), page: String::new(), whats_new: String::new(), assets: vec![] }];
+    p.updates.notice = true;
+    close_box_with_x(&ctx, &mut p, "Version 99.0.0 is out");
+    assert!(!p.updates.notice && !p.updates.window);
+    p.updates.missed.clear();
 
     // ---- 2.8 (item 13): Library Data (data from another computer in a library folder)
     p.libdata.found = vec![("/music/usb".into(), realhires::librarydata::Plan { like: vec!["/music/usb/a.flac".into()], ..Default::default() })];
