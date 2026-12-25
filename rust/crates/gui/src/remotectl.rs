@@ -102,6 +102,9 @@ pub struct RemoteCtl {
     next_publish: Instant,
     /// the last news of pairing for Settings → Network ("… is paired.")
     pub notice: String,
+    /// 2.55: the code or that news is new, and the page scrolls to it: on a phone it can stand
+    /// below what shows
+    reveal: Option<Instant>,
     /// the tests: the server's ports
     pub config: Option<remote::Config>,
     /// 2.29: the language the phone's page was last given its texts in
@@ -132,6 +135,7 @@ impl Default for RemoteCtl {
             next_check: Instant::now(),
             next_publish: Instant::now(),
             notice: String::new(),
+            reveal: None,
             config: None,
             players: vec![],
             views: HashMap::new(),
@@ -358,6 +362,7 @@ impl Player {
         self.receive_tick(); // 2.43: songs, playlists, likes and dislikes from a computer
         let events = self.remote.hub.as_ref().map(|h| h.take_events()).unwrap_or_default();
         for e in events {
+            self.remote.reveal = Some(Instant::now());
             match e {
                 remote::Event::Paired(p) => {
                     self.remote.notice = if self.scanner.cfg.remote_control {
@@ -723,6 +728,9 @@ impl Player {
     /// for Settings → Network and (2.43) a phone's Network page.
     pub fn pairing_part(&mut self, ui: &mut Ui, pal: &Palette) {
         let hub = self.remote.hub.clone().filter(|_| self.remote.server.as_ref().is_some_and(|s| !s.is_private()));
+        // (news from while another page was open does not move this one)
+        let reveal = self.remote.reveal.take().is_some_and(|t| t.elapsed() < Duration::from_secs(5));
+        let top = ui.cursor().min;
         if let Some(h) = &hub {
             ui.add_space(6.0);
             match h.code() {
@@ -755,6 +763,7 @@ impl Player {
                     if ui.button(tr!("Pair a Computer…")).clicked() {
                         h.new_code();
                         self.remote.notice.clear();
+                        self.remote.reveal = Some(Instant::now());
                     }
                 }
             }
@@ -762,6 +771,9 @@ impl Player {
         if !self.remote.notice.is_empty() {
             ui.add_space(4.0);
             ui.label(RichText::new(self.remote.notice.clone()).color(pal.accent));
+        }
+        if reveal {
+            ui.scroll_to_rect(egui::Rect::from_min_max(top, egui::pos2(ui.max_rect().right(), ui.min_rect().bottom())), None);
         }
         // (2.55: those paired by a code stand with it, `link_part()`)
         if self.state.remote_paired.iter().any(|p| p.key.is_empty()) {
