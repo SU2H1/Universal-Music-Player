@@ -91,6 +91,10 @@ Type: files; Name: "{app}\app-logo-*.ico"
 Type: filesandordirs; Name: "{app}\.update-new"
 Type: filesandordirs; Name: "{app}\.update-old"
 
+[UninstallRun]
+; 2.55: the firewall's rule for paired devices (firewall_win.rs writes it when the user allows it)
+Filename: "{sys}\netsh.exe"; Parameters: "advfirewall firewall delete rule name=""Universal Music Player (paired devices)"" program=""{app}\{#AppExe}"""; Flags: runhidden; RunOnceId: "PairedDevicesRule"
+
 [Run]
 ; also when run silently by the app's own update: the new version starts again afterwards
 Filename: "{app}\{#AppExe}"; Description: "{cm:LaunchProgram,{#AppName}}"; Flags: nowait postinstall

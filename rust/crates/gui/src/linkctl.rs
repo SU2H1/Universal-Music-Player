@@ -29,6 +29,9 @@ use crate::player::{Page, Player};
 
 /// How often the devices let in are looked at again.
 const CHECK: Duration = Duration::from_secs(1);
+/// How long the router and the VPN may take to give this computer a port before it is said that
+/// they do not.
+const PORT_WAIT: Duration = Duration::from_secs(30);
 
 enum Msg {
     /// whether the firewall lets the app be reached (None: not known, or there is none to ask)
@@ -62,6 +65,8 @@ pub struct LinkCtl {
     pub notice: String,
     opened: bool,
     next_check: Instant,
+    /// since when this computer lets devices in without a port of its own
+    no_port: Option<Instant>,
     // ---- the device that types a code
     /// the box for it is shown although a computer is paired already
     pub adding: bool,
@@ -86,6 +91,7 @@ impl Default for LinkCtl {
             notice: String::new(),
             opened: false,
             next_check: Instant::now(),
+            no_port: None,
             adding: false,
             typed: String::new(),
             error: String::new(),
@@ -185,7 +191,12 @@ impl Player {
         if !keys.is_empty() || self.link.node.is_some() {
             let remote = self.remote.server.as_ref().map_or(0, |s| s.port);
             let media = self.net.server.as_ref().map_or(0, |s| s.port);
-            self.link.node().serve(&keys, remote, media);
+            let node = self.link.node();
+            node.serve(&keys, remote, media);
+            self.link.no_port = match node.has_port() {
+                Some(false) => self.link.no_port.or_else(|| Some(Instant::now())),
+                _ => None,
+            };
         }
         if !keys.is_empty() && !self.link.looked {
             self.look_at_firewall();
@@ -334,7 +345,7 @@ impl Player {
                 self.link.later(&self.ctx, move || Msg::Asked(ask()));
             }
         }
-        if self.link.node.as_ref().and_then(|n| n.has_port()) == Some(false) {
+        if self.link.no_port.is_some_and(|t| t.elapsed() > PORT_WAIT) {
             ui.add_space(4.0);
             ui.label(
                 RichText::new(tr!(

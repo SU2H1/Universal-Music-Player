@@ -1,32 +1,23 @@
 ## What's new in <version>
 
-### Your PC's library on your phone
+### Your PC's library, from anywhere
 
-Open **☰** (the side menu), tap **Network**, and tap your PC's library. That is all: every page, search and playlist then shows the PC's songs, and they play on the phone. **This phone's library** on the same page brings your phone's own back.
+Your phone now reaches your PC's library from any network, at home or on mobile data, whenever the PC is on and the app is open there. No VPN app is needed on the phone.
 
-- **Opening the app is enough.** The choice is kept, and the app connects by itself as soon as the PC can be reached. A line at the top says how it stands.
-- **The first time**, pair the two once: on the PC, turn on **Settings → Network → Share my library on the local network** and choose **Pair a Computer…**. On the phone, tap the PC on the Network page, or type the address the PC shows, and type the code.
-- Phone and PC must be on the same network, or joined by a VPN such as ZeroTier.
+1. On the PC (desktop app 2.55.0 or later), open **Network** and choose **Show a Code…**.
+2. On the phone, open **☰ → Network**, type the code and tap **Connect**.
 
-### Play songs on your PC
+The library opens, and from then on it is one tap away under **☰ → Network**.
 
-**Play On** in the full-screen player lists your PC beside **This Phone**. Choose it, and your songs come out of the PC's speakers, controlled from the phone. The PC plays its own copy of a song it has, and fetches one it does not have from the phone. When somebody plays something else on the PC, or it stops answering, your song is back on the phone, paused where it was.
+- **It connects only while you use it**, and ends by itself about a minute later.
+- **Hi-res plays too**, wherever phone and PC find a direct way to each other. In a test with Proton VPN on the PC it carried 64 Mbit/s on Wi-Fi and 38 Mbit/s on mobile data; a 24-bit/192 kHz FLAC needs up to about 9.
+- **When the music can't get through**, the app says so and what helps: Proton VPN with port forwarding on the PC, or UPnP in the PC's router.
+- **Play On** plays the phone's songs on the PC from anywhere too.
+- Everything is encrypted from device to device, and only devices you paired get in.
 
-The PC needs the desktop app 2.53.0 or later, with **Settings → Network → Let paired computers control this player** turned on.
+A PC paired before keeps working on the same network. To use it from anywhere, tap **Add a Computer…** on the Network page and type its new code.
 
-### Fixed
-
-- Text typed into **Play from its library**, the address box and the pairing code did not appear, although the keyboard came up.
-- The page of a paired PC ran off the right edge of the screen, and its Up Next was centred.
-- A PC that cannot be reached is described in words, with what to check.
-
-### Also new since 1.7.0
-
-- Genres the Song Map does not have are placed on it by how their songs sound, and names on the map no longer cover each other.
-- Synced lyrics that race ahead of the song are recognised, and a better version is preferred.
-- A song found to be made from an MP3 is called **Fake lossless** instead of "Hi-Res Lossless", and the automatic check can fix fake songs by itself (**After a scan** in Settings).
-
-This was tried with two running copies of the app, one in a phone's size, not yet on a real phone.
+The way of connecting was measured with a test app on a real phone and PC; the finished feature was tried with two running copies of the app.
 
 ## Download and install
 

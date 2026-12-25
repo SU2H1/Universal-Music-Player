@@ -28,14 +28,14 @@ use crate::androidime::{events_of, Typed};
 use crate::phonelibrary::Stand;
 use crate::player::{Page, Player};
 
-const W: f32 = 412.0;
+pub(crate) const W: f32 = 412.0;
 const H: f32 = 915.0;
 /// The window's height while the keyboard is up.
 const TYPING: f32 = 540.0;
 
-type Texts = Vec<(String, Rect)>;
+pub(crate) type Texts = Vec<(String, Rect)>;
 
-fn isolate(tmp: &std::path::Path) {
+pub(crate) fn isolate(tmp: &std::path::Path) {
     let _ = std::fs::remove_dir_all(tmp);
     std::fs::create_dir_all(tmp).unwrap();
     std::env::set_var("REALHIRES_NO_ANIMATION", "1");
@@ -74,11 +74,11 @@ fn run_high(ctx: &egui::Context, p: &mut Player, height: f32, events: Vec<Event>
     v
 }
 
-fn run(ctx: &egui::Context, p: &mut Player, events: Vec<Event>) -> Texts {
+pub(crate) fn run(ctx: &egui::Context, p: &mut Player, events: Vec<Event>) -> Texts {
     run_high(ctx, p, H, events)
 }
 
-fn run_until(ctx: &egui::Context, p: &mut Player, what: &str, done: impl Fn(&mut Player) -> bool) {
+pub(crate) fn run_until(ctx: &egui::Context, p: &mut Player, what: &str, done: impl Fn(&mut Player) -> bool) {
     let t0 = Instant::now();
     while !done(p) {
         assert!(t0.elapsed() < Duration::from_secs(90), "timed out waiting for {what}: {:?}", run(ctx, p, vec![]).iter().map(|(t, _)| t.clone()).collect::<Vec<_>>());
@@ -87,14 +87,14 @@ fn run_until(ctx: &egui::Context, p: &mut Player, what: &str, done: impl Fn(&mut
     }
 }
 
-fn settle(ctx: &egui::Context, p: &mut Player) -> Texts {
+pub(crate) fn settle(ctx: &egui::Context, p: &mut Player) -> Texts {
     for _ in 0..5 {
         run(ctx, p, vec![]);
     }
     run(ctx, p, vec![])
 }
 
-fn tap(ctx: &egui::Context, p: &mut Player, at: Pos2) {
+pub(crate) fn tap(ctx: &egui::Context, p: &mut Player, at: Pos2) {
     run(ctx, p, vec![Event::PointerMoved(at)]);
     for pressed in [true, false] {
         run(ctx, p, vec![Event::PointerButton { pos: at, button: PointerButton::Primary, pressed, modifiers: Default::default() }]);
@@ -102,33 +102,33 @@ fn tap(ctx: &egui::Context, p: &mut Player, at: Pos2) {
     run(ctx, p, vec![Event::PointerGone]);
 }
 
-fn shows(t: &Texts, s: &str) -> bool {
+pub(crate) fn shows(t: &Texts, s: &str) -> bool {
     t.iter().any(|(x, _)| x.starts_with(s))
 }
 
-fn at(t: &Texts, s: &str) -> Rect {
+pub(crate) fn at(t: &Texts, s: &str) -> Rect {
     t.iter().rev().find(|(x, _)| x == s).unwrap_or_else(|| panic!("{s:?} is not shown: {:?}", t.iter().map(|x| &x.0).collect::<Vec<_>>())).1
 }
 
-fn hit(p: &Player, key: &str) -> Rect {
+pub(crate) fn hit(p: &Player, key: &str) -> Rect {
     p.phone.hit(key).unwrap_or_else(|| panic!("{key} was not drawn: {:?}", p.phone.hits))
 }
 
-fn row(p: &Player, key: &str) -> Rect {
+pub(crate) fn row(p: &Player, key: &str) -> Rect {
     p.phone.home.iter().rev().find(|(k, _)| k == key).unwrap_or_else(|| panic!("{key} was not drawn: {:?}", p.phone.home)).1
 }
 
-fn tap_hit(ctx: &egui::Context, p: &mut Player, key: &str) {
+pub(crate) fn tap_hit(ctx: &egui::Context, p: &mut Player, key: &str) {
     let at = hit(p, key).center();
     tap(ctx, p, at);
 }
 
-fn tap_row(ctx: &egui::Context, p: &mut Player, key: &str) {
+pub(crate) fn tap_row(ctx: &egui::Context, p: &mut Player, key: &str) {
     let at = row(p, key).center();
     tap(ctx, p, at);
 }
 
-fn song(dir: &std::path::Path, n: usize, title: &str, album: &str, seconds: u32) -> Track {
+pub(crate) fn song(dir: &std::path::Path, n: usize, title: &str, album: &str, seconds: u32) -> Track {
     std::fs::create_dir_all(dir).unwrap();
     let path = realhires::paths::abspath(&dir.join(format!("0{n} {title}.flac")).to_string_lossy());
     let src = format!("sine=frequency={}:sample_rate=8000:duration={seconds}", 300 + 60 * n);
@@ -155,7 +155,7 @@ fn song(dir: &std::path::Path, n: usize, title: &str, album: &str, seconds: u32)
     }
 }
 
-fn free_udp_port() -> u16 {
+pub(crate) fn free_udp_port() -> u16 {
     std::net::UdpSocket::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port()
 }
 
@@ -181,7 +181,7 @@ fn pair(hub: &Hub, server: &remote::Server) -> Link {
     Link { name, location: format!("{base}/description.xml"), udn, token, phone: false, key: String::new() }
 }
 
-fn phone(ctx: &egui::Context, tmp: &std::path::Path) -> (Player, Track) {
+pub(crate) fn phone(ctx: &egui::Context, tmp: &std::path::Path) -> (Player, Track) {
     let own = song(&tmp.join("Music"), 1, "My Own", "Mine", 20);
     let mut cfg = Settings::default();
     cfg.library_folders = vec![tmp.join("Music").to_string_lossy().into_owned()];
@@ -333,7 +333,7 @@ fn a_computers_library_is_one_tap_away_on_a_phone_253() {
 
 /// Types `text` as the phone's keyboard does while it takes the lower part of the window, and
 /// checks that the box `id` has it and is seen above the keyboard.
-fn type_into(ctx: &egui::Context, p: &mut Player, id: egui::Id, text: &str) -> Texts {
+pub(crate) fn type_into(ctx: &egui::Context, p: &mut Player, id: egui::Id, text: &str) -> Texts {
     for _ in 0..12 {
         run_high(ctx, p, TYPING, vec![]);
     }

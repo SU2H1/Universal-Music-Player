@@ -259,6 +259,8 @@ mod phonelibrary253;
 #[cfg(test)]
 mod playthere253;
 #[cfg(test)]
+mod link255; // 2.55 / Android 1.9.0: a computer's library from any network, by a code
+#[cfg(test)]
 mod phone12; // APK 1.2 (issue #96): the queue page, swipes, full-screen pages, scrolling cost
 mod netpolicy; // Android 1.3.0: downloads on Wi-Fi only, on any network, or never
 mod phonewave; // Android 1.3.0: the full-screen player's waveform seek bar

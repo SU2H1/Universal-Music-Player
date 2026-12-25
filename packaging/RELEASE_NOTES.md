@@ -1,25 +1,23 @@
 **Desktop version.** This release is the desktop app for Windows, macOS and Linux. The Android app is separate and is not part of this release.
 
-## What's new in 2.53.0
+## What's new in 2.55.0
 
-### Play songs on your PC from your phone
+### Your library on your phone, from anywhere
 
-- **Play On lists your paired computers.** On your phone (Android app 1.8.0) or on another computer, open **Play On** and choose your PC: the songs you play there come out of the PC's speakers, with nothing to touch at the PC. Pause, Next, the seek bar and the volume work from where you are.
-- **Songs the PC has are played from the PC**, with its own equalizer, DSP chain and output, bit-perfect too. A song it does not have is fetched from the phone while it plays; nothing is copied.
-- **It plays on by itself.** The PC gets the song and up to 50 that follow, so it goes on when the phone sleeps. When somebody plays something else on the PC, the phone has its song back, paused where it was.
-- To allow it, turn on **Settings → Network → Let paired computers control this player** on the PC and pair the two once. The PC needs this version.
+Your phone can open this computer's library from any network, at home or on mobile data, whenever the computer is on and the app is open. No VPN app, no addresses and no settings.
 
-### Your PC's library, without connecting by hand
+1. On the computer, open **Network** and choose **Show a Code…**. The first time, Windows asks once whether the app may be reached; choose **Yes**.
+2. On the phone (Android app 1.9.0), open **☰ → Network**, type the code and tap **Connect**.
 
-- **It connects by itself.** When a computer whose library you use is off or not reachable yet, the app keeps asking for it and connects as soon as it answers. You no longer have to press **Try Again**. While a song plays it waits, or you choose **Open Now**.
-- **A PC that has just started answers at once.** Until now its library could stay unavailable to other devices until somebody moved the mouse in the app.
+That is all. From then on the library is one tap away under **☰ → Network**, with your playlists and likes, and **Play On** can play your phone's songs on the computer.
 
-### Fixed
+- **It connects only while you use it**, and ends by itself about a minute later.
+- **Hi-res plays too**, wherever the two find a direct way to each other. In a test with Proton VPN on the computer it carried 64 Mbit/s on Wi-Fi and 38 Mbit/s on mobile data; a 24-bit/192 kHz FLAC needs up to about 9.
+- **Some networks let no direct way through.** Then connect **Proton VPN with port forwarding** on the computer, or turn on **UPnP** in the router; the app finds the port by itself. Without either, the library opens but its songs cannot play, and the app says so and what helps.
+- **Only the devices you paired get in**, and everything is encrypted from device to device. Your library does not have to be shared on the local network for this. **Remove** on the Network page ends a pairing at once.
+- Another computer with this app can be paired the same way.
 
-- **Settings → Network** shows the complete address for a phone's browser, with its port (such as `http://192.168.1.20:52101/`). Without it the page did not open.
-- A computer that cannot be reached is described in words, with what to check, instead of an address and a system error.
-
-This was tried with two running copies of the app, not yet with a real phone and PC.
+The way of connecting was measured with a test program on a real PC and phone; the finished feature was tried with two running copies of the app.
 
 ## Download
 
