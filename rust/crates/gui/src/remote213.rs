@@ -194,7 +194,7 @@ fn this_player_is_paired_and_controlled_from_another_computer_213() {
     let code = p.remote.hub.as_ref().unwrap().code().expect("a code is shown").0;
     let shown = format!("{} {}", &code[..3], &code[3..]);
     wait_text(&ctx, &mut p, &shown);
-    assert!(has(&settle(&ctx, &mut p), "On the other computer, open Network, choose “Office PC” under Players to control"));
+    assert!(has(&settle(&ctx, &mut p), "On the other computer or phone, open Network, choose “Office PC” and type this code"));
     // ---- the other computer pairs with it
     assert_eq!(remote::status(&base, &"0".repeat(64)).unwrap_err(), remote::NOT_PAIRED, "nothing without pairing");
     let (token, name, _) = remote::pair(&base, &code, "Studio Mac", "uuid:studio-mac").unwrap();

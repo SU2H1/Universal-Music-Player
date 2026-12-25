@@ -1,23 +1,25 @@
 **Desktop version.** This release is the desktop app for Windows, macOS and Linux. The Android app is separate and is not part of this release.
 
-## What's new in 2.52.0
+## What's new in 2.53.0
 
-### A fireplace while your music plays
+### Play songs on your PC from your phone
 
-- **For the new add-on Idle screen.** When a song plays and nobody has touched the player for three minutes, a fireplace fills its window, with the time and the song. Move the mouse, click or press a key and the player is back as it was. Install it with **Settings → Add-ons → Browse add-ons…**; it needs this version and is listed there shortly after this release.
-- **Set it up as you like.** Click **Idle screen** in the sidebar: choose a picture or a video of your own or the song's cover instead of the fireplace, and where a clock, a timer, the song and its synced lyrics stand. You also choose after how many minutes it comes, and whether it fills the whole display.
-- **It stays out of the way.** It does not come while a window or a menu of the player is open, and it goes when the music ends. The display stays on while it is shown and a song plays.
-- **Add-ons have icons of their own** in the sidebar and on the Library page. Until now each of them had a microphone, which is Karaoke's.
+- **Play On lists your paired computers.** On your phone (Android app 1.8.0) or on another computer, open **Play On** and choose your PC: the songs you play there come out of the PC's speakers, with nothing to touch at the PC. Pause, Next, the seek bar and the volume work from where you are.
+- **Songs the PC has are played from the PC**, with its own equalizer, DSP chain and output, bit-perfect too. A song it does not have is fetched from the phone while it plays; nothing is copied.
+- **It plays on by itself.** The PC gets the song and up to 50 that follow, so it goes on when the phone sleeps. When somebody plays something else on the PC, the phone has its song back, paused where it was.
+- To allow it, turn on **Settings → Network → Let paired computers control this player** on the PC and pair the two once. The PC needs this version.
 
-For authors of add-ons: "A stage that comes by itself" in `docs/components.md` describes what is new.
+### Your PC's library, without connecting by hand
 
-### New versions are announced in a pop-up
+- **It connects by itself.** When a computer whose library you use is off or not reachable yet, the app keeps asking for it and connects as soon as it answers. You no longer have to press **Try Again**. While a song plays it waits, or you choose **Open Now**.
+- **A PC that has just started answers at once.** Until now its library could stay unavailable to other devices until somebody moved the mouse in the app.
 
-- **A pop-up instead of a line at the bottom left.** When the app starts and a newer version is out, a pop-up in the middle of the window says so. It shows what is new and has **Update now**, **Later** and **Skip this version**. If you missed several versions, it lists them all and you choose the one to update to.
-- **It does not interrupt you.** It waits while a window or a menu is open, while you type, and while the full-screen player or an add-on's screen is on.
-- **You can keep using the app while an update downloads.** Close the window and the bottom of the sidebar shows how far it is. If the download fails, the pop-up comes back and says why.
+### Fixed
 
-You will see the pop-up for the first time when the next version after this one comes out. To turn the check off, use **Settings → Updates → Check for updates when the app starts**.
+- **Settings → Network** shows the complete address for a phone's browser, with its port (such as `http://192.168.1.20:52101/`). Without it the page did not open.
+- A computer that cannot be reached is described in words, with what to check, instead of an address and a system error.
+
+This was tried with two running copies of the app, not yet with a real phone and PC.
 
 ## Download
 

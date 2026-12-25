@@ -318,6 +318,13 @@ pub fn default_name() -> String {
     }
 }
 
+/// 2.53: the name of a computer as a phone shows it: "Desk" for "Desk (Universal Music Player)".
+pub fn short_name(name: &str) -> &str {
+    let name = name.trim();
+    let short = name.strip_suffix(')').and_then(|n| n.strip_suffix(crate::APP_NAME)).and_then(|n| n.strip_suffix('(')).map(str::trim_end);
+    short.filter(|n| !n.is_empty()).unwrap_or(name)
+}
+
 fn default_seed() -> String {
     format!("{}|{}", computer_name(), crate::store::data_dir().display())
 }
@@ -1083,6 +1090,15 @@ const CMS_SCPD: &str = r#"<?xml version="1.0" encoding="utf-8"?>
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_phone_shows_a_computers_name_without_the_apps_253() {
+        assert_eq!(short_name("Desk (Universal Music Player)"), "Desk");
+        assert_eq!(short_name("Living room"), "Living room");
+        assert_eq!(short_name("Desk (upstairs)"), "Desk (upstairs)");
+        assert_eq!(short_name("Universal Music Player"), "Universal Music Player");
+        assert_eq!(short_name(" (Universal Music Player)"), "(Universal Music Player)");
+    }
 
     fn track(path: &str, title: &str, artist: &str, album: &str, n: i64) -> Track {
         Track {

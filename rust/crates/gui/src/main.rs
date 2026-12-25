@@ -210,12 +210,15 @@ mod style;
 mod themes211;
 mod themeswitch;
 mod netpage;
+mod playhere; // 2.53: the songs a paired phone plays on this computer
 mod playon;
+mod playthere; // 2.53: Play On a paired computer
 mod phonereceive;
 mod phonesend;
 mod phoneviews;
 mod phonetray; // Android 1.7: songs from a computer over a plain USB cable, the phone's side
 mod remotectl;
+mod remotepage; // 2.53: the page of a paired player
 mod connlib;
 mod mediacontrols;
 mod deviceeq;
@@ -241,11 +244,16 @@ mod phonethemes; // Android 1.6.0: the Ethical and Skin Head layouts on a phone
 mod phonetabs; // APK 1.1: choosing the tabs at a phone's foot
 mod phonequeue; // APK 1.2: Up Next as a page a finger edits (swipe to remove, hold to move)
 mod phonerecent; // APK 1.2: recent searches under a phone's search box
+mod phonelibrary; // Android 1.8.0: a computer's library on the phone
 mod phonebrowse; // APK 1.2: a card for every page on a phone's idle Search
 #[cfg(test)]
 mod phonelayout9;
 #[cfg(test)]
 mod phonetouch9;
+#[cfg(test)]
+mod phonelibrary253;
+#[cfg(test)]
+mod playthere253;
 #[cfg(test)]
 mod phone12; // APK 1.2 (issue #96): the queue page, swipes, full-screen pages, scrolling cost
 mod netpolicy; // Android 1.3.0: downloads on Wi-Fi only, on any network, or never

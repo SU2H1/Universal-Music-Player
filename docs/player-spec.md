@@ -4023,3 +4023,36 @@ idle during play. For starters have a fireplace video playing when songs playing
   (fireplace, a picture or video, the song's cover), its darkness, and where the clock, the timer, the song and the lyrics
   stand.
 - Phones have no stages, so none of this is there.
+
+## 2.53 and Android 1.8: the PC's library on the phone, and songs on the PC (built on 2026-12-25)
+
+The user: "I want it to be accessible via apk", "But I want to play songs on my pc via apk", "Like use the apk and just
+use it normally but the entire library is available", "I just want to connect it via smartphone not needing to open up
+other apps etc.", "Like press side bar press network, access x library. Something simple", and "play from its library
+search bar text doesn't work, keyboard just pops up". With them came a picture of the paired PC's page on the phone, cut
+off at its right edge.
+
+### Settled while building
+
+- **One tap.** ☰ → Network has a row for each library at its top: This phone's library and every paired computer's. A tap
+  uses that library and opens it. No address, port or further step once the two are paired; the first pairing is by
+  code, from the computers found below or by address.
+- **The choice stays while the PC is away.** The app asks for it again by itself (every 5 seconds for a minute, then every
+  15, after four minutes every 30; every 30 seconds while the app is hidden), and says so in one line above the tabs'
+  pages. The phone's own library is used meanwhile. It stops only when the PC no longer accepts the phone.
+- **A connection made by itself never interrupts**: the page in view stays, and while a song plays the library waits until
+  the music has stopped for a minute, or Open Now.
+- **Not to another address by itself.** A paired PC that the network search finds at another address is offered there, and
+  the pairing follows only once it answered there to the user's tap: its key is not sent to whoever claims its name.
+- **Play On lists the paired computers** first, after This Phone. The phone's queue stays the master: the song and up to 50
+  that follow go to the PC, so it plays on when the phone sleeps, and a change here is sent after it. The PC plays its
+  own file of a song it has (named by the song's code, or the same title, artist, album and length), and takes one it
+  lacks from the phone while it plays; nothing is copied and no path is sent.
+- **The PC sounds as the PC is set**: its equalizer, DSP chain, ReplayGain and bit-perfect output, not the phone's. Its own
+  queue is replaced, as when the user plays something else there. The phone counts the plays.
+- **Whoever plays something on the PC wins.** The phone then has its song back, paused where it was; so it does when the
+  PC has not answered for 45 seconds, or 4 seconds after its app was closed. It never starts to sound by itself.
+- **The PC must allow it**: Let paired computers control this player, as for the remote. An older version there says that it
+  needs an update.
+- **A paired computer's page on a phone** has everything within the screen's width, long names cut with "…", Up Next from
+  the left, "this phone" instead of "this computer", and says what to check instead of an address and a system error.

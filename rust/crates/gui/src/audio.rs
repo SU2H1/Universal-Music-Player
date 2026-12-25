@@ -1940,7 +1940,8 @@ impl Engine {
         self.stop();
         self.remote = remote;
         self.remote_track = None;
-        if let Some(r) = &self.remote {
+        // (2.53: a paired computer keeps the volume it has)
+        if let Some(r) = self.remote.as_ref().filter(|r| !r.is_computer()) {
             if !(self.bit_perfect && self.gain() >= 1.0) {
                 r.set_volume(realhires::netplay::volume_percent(self.gain()));
             }
@@ -1950,6 +1951,18 @@ impl Engine {
     /// The network player the songs play on (None: this computer).
     pub fn remote(&self) -> Option<&crate::playon::Remote> {
         self.remote.as_ref()
+    }
+
+    /// 2.53: the songs that follow the one of `after`, for the paired computer they play on.
+    pub fn set_following(&self, after: u64, songs: Vec<(String, Option<realhires::musiclib::Track>)>) {
+        if let Some(r) = &self.remote {
+            r.set_following(after, songs.into_iter().map(|(path, t)| (self.shared.new_id(), path, t)).collect());
+        }
+    }
+
+    /// 2.53: whether the songs play on a paired computer.
+    pub fn on_computer(&self) -> bool {
+        self.remote.as_ref().is_some_and(|r| r.is_computer())
     }
 
     /// The tags of the song `play()` or `cue()` gets next, which a network player shows.
@@ -2022,7 +2035,7 @@ impl Engine {
     pub fn set_gain(&self, gain: f32) {
         self.shared.gain_bits.store(gain.max(0.0).to_bits(), Ordering::Relaxed);
         // 2.13: a network player's own volume (bit-perfect: left as it is, as an amplifier's)
-        if let Some(r) = &self.remote {
+        if let Some(r) = self.remote.as_ref().filter(|r| !r.is_computer()) {
             if !(self.bit_perfect && gain >= 1.0) {
                 r.set_volume(realhires::netplay::volume_percent(gain));
             }
@@ -2438,9 +2451,14 @@ impl Engine {
 
     pub fn info(&self) -> Option<OutputInfo> {
         if let Some(r) = &self.remote {
+            let (device, bit_perfect) = if r.is_computer() {
+                (tr!("{computer} (paired computer)", computer = r.to.name()), tr!("Not known here: the songs play on a paired computer"))
+            } else {
+                (tr!("{player} (network player)", player = r.to.name()), tr!("No: the songs play on a network player"))
+            };
             return Some(OutputInfo {
-                device: tr!("{player} (network player)", player = r.player.name).to_string(),
-                bit_perfect: tr!("No: the songs play on a network player").to_string(),
+                device: device.to_string(),
+                bit_perfect: bit_perfect.to_string(),
                 path: r.now().map(|n| n.1).unwrap_or_default(),
                 facts: realhires::fidelity::Facts { playing: true, network: true, ..Default::default() },
                 ..Default::default()

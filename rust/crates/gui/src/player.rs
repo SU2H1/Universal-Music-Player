@@ -1251,6 +1251,11 @@ pub struct Player {
     pub mini: crate::miniplayer::Mini,
     /// 2.11: the page the queue was started from (the full-screen player's "Playing from" opens it)
     pub queue_page: Option<Page>,
+    /// 2.53: how many queues there were (whether the queue is still the one made for the songs a
+    /// paired computer sent, `playhere.rs`)
+    pub(crate) queue_gen: u64,
+    /// 2.53: the songs of a paired copy that play here
+    pub(crate) play_here: Option<crate::playhere::Here>,
     /// 2.11: the Mainstream layout's icon rail, top bar and Library chips (`rail.rs`)
     pub rail: crate::rail::RailState,
     /// 2.11: the playlists' own covers and the New Playlist / Playlist Cover window (`plcover.rs`)
@@ -1568,6 +1573,8 @@ impl Player {
             fs_buttons: Default::default(),
             mini: Default::default(),
             queue_page: None,
+            queue_gen: 0,
+            play_here: None,
             rail: Default::default(),
             pl_covers: Default::default(),
             ethical: Default::default(),
@@ -1957,6 +1964,7 @@ impl Player {
             q.taste = Some(self.weigher(start.map(|p| (p, realhires::taste::CHOSEN)))); // 2.39
         }
         self.queue = Some(q);
+        self.queue_gen += 1;
         self.queue_name = name.to_string();
         self.queue_page = self.queue_source(name, &list_first);
     }
@@ -2013,20 +2021,25 @@ impl Player {
     }
 
     pub(crate) fn play_path(&mut self, path: &str) {
+        self.play_path_at(path, 0.0, false);
+    }
+
+    /// `play_path()` from second `at`; `paused`: it waits there.
+    pub(crate) fn play_path_at(&mut self, path: &str, at: f64, paused: bool) {
         realhires::applog::debug("playback", &format!("Playing {path} (from \"{}\").", self.queue_name));
         if let Some(q) = self.queue.as_mut() {
             q.played(path); // 2.6 (1ar): No repeats within N songs
         }
         let song = song_of(self.lib.track(path));
         self.engine.tell_track(self.lib.track(path).cloned()); // 2.13: a network player shows them
-        let token = self.engine.play(path, 0.0, song);
+        let token = if paused { self.engine.cue(path, at, song) } else { self.engine.play(path, at, song) };
         self.now = Some(NowPlaying { token, path: path.to_string(), active: true });
         self.message = None;
         self.update_next();
         // 2.13 (item 10): a song of another computer is not the song to come back to
         if !realhires::upnp::is_network_path(path) {
             self.state.last_path = path.to_string();
-            self.state.last_position = 0.0;
+            self.state.last_position = at;
             self.state_dirty = true;
         }
     }
@@ -2055,6 +2068,14 @@ impl Player {
 
     /// Tell the engine which song follows gaplessly.
     pub fn update_next(&mut self) {
+        if self.engine.on_computer() {
+            // 2.53: a paired computer gets the songs that follow, so it goes on by itself
+            let stops = self.sleep == Some(SleepTimer::EndOfSong) || self.stage_holds();
+            if let Some(token) = self.now.as_ref().filter(|n| n.active).map(|n| n.token) {
+                self.engine.set_following(token, if stops { vec![] } else { self.following() });
+            }
+            return;
+        }
         let Some(q) = self.queue.as_ref() else {
             self.engine.set_next(None);
             return;
@@ -2349,6 +2370,10 @@ impl Player {
     }
 
     pub fn set_volume(&mut self, v: f64) {
+        if let Some(r) = self.engine.remote().filter(|r| r.is_computer()) {
+            r.set_volume_there(v.clamp(0.0, 1.0)); // 2.53: the volume of the computer that plays
+            return;
+        }
         if self.scanner.cfg.bit_perfect {
             return; // the volume is not used then: it is set on the amplifier or DAC
         }
@@ -2359,6 +2384,18 @@ impl Player {
     }
 
     pub fn toggle_mute(&mut self) {
+        if let Some(r) = self.engine.remote().filter(|r| r.is_computer()) {
+            // 2.53: the computer that plays, back to the volume it had
+            match r.volume() {
+                Some((v, false)) if v > 0.0 => {
+                    self.play_on.before_mute = v;
+                    r.set_volume_there(0.0);
+                }
+                Some((_, false)) => r.set_volume_there(if self.play_on.before_mute > 0.0 { self.play_on.before_mute } else { 0.5 }),
+                _ => {}
+            }
+            return;
+        }
         self.state.muted = !self.state.muted;
         self.engine.set_gain(engine_gain(&self.state, self.scanner.cfg.bit_perfect));
         self.state_dirty = true;
@@ -2419,6 +2456,10 @@ impl Player {
                     if self.went_over(token) {
                         continue; // 2.42: a transition to another song
                     }
+                    if self.engine.on_computer() {
+                        self.followed_there(token, path); // 2.53
+                        continue;
+                    }
                     // a song that followed gaplessly (or that the song before faded into)
                     let want = self.queue.as_mut().and_then(|q| q.next(true));
                     if want.as_deref() == Some(path.as_str()) {
@@ -2463,6 +2504,7 @@ impl Player {
                     if !self.now.as_ref().is_some_and(|n| n.token == token) {
                         continue;
                     }
+                    self.play_here_trouble(&message); // 2.53: the phone whose song it is hears it
                     self.fail_streak += 1;
                     let total = self.queue.as_ref().map(|q| q.order.len()).unwrap_or(1).max(1);
                     let go_on = self.fail_streak < total.min(50);
@@ -3251,7 +3293,7 @@ impl Player {
         let cur = self
             .now
             .as_ref()
-            .filter(|n| n.active && !self.foreign(&n.path))
+            .filter(|n| n.active && !self.foreign(&n.path) && !self.counted_there())
             .map(|n| (n.token, n.path.clone()));
         let pos = self.engine.position().unwrap_or(0.0);
         let same = match (&self.listening, &cur) {
@@ -4522,14 +4564,20 @@ impl Player {
     /// playback bar's, and the full-screen player's).
     pub(crate) fn volume_controls(&mut self, ui: &mut Ui, width: f32) {
         // bit-perfect playback: the gain is exactly 1, so the slider shows full volume and cannot move
-        let bit_perfect = self.scanner.cfg.bit_perfect;
-        let mut v = if bit_perfect { 1.0 } else { self.state.volume as f32 };
+        // 2.53: while the songs play on a paired computer, the volume is that computer's
+        let there = self.engine.remote().filter(|r| r.is_computer()).map(|r| r.volume().unwrap_or((1.0, true)));
+        let bit_perfect = there.map_or(self.scanner.cfg.bit_perfect, |t| t.1);
+        let volume = there.map_or(self.state.volume, |t| t.0);
+        let muted = if there.is_some() { volume <= 0.0 } else { self.state.muted };
+        let mut v = if bit_perfect { 1.0 } else { volume as f32 };
         let slider = ui
             .add_enabled_ui(!bit_perfect, |ui| {
                 ui.add_sized([width, 20.0], egui::Slider::new(&mut v, 0.0..=1.0).show_value(false))
             })
             .inner;
-        let slider = if bit_perfect {
+        let slider = if there.is_some() {
+            slider.on_disabled_hover_text(tr!("Its volume is set on its amplifier or DAC (bit-perfect playback)."))
+        } else if bit_perfect {
             slider.on_disabled_hover_text(tr!("Bit-perfect playback is on: set the volume on your amplifier or DAC"))
         } else {
             slider
@@ -4537,8 +4585,8 @@ impl Player {
         if slider.changed() {
             self.set_volume(v as f64);
         }
-        let vol_icon = if self.state.muted || self.state.volume <= 0.0 { Icon::SpeakerMuted } else { Icon::Speaker };
-        if icons::button(ui, vol_icon, 28.0, false, true, if self.state.muted { tr!("Unmute") } else { tr!("Mute") }).clicked() {
+        let vol_icon = if muted || volume <= 0.0 { Icon::SpeakerMuted } else { Icon::Speaker };
+        if icons::button(ui, vol_icon, 28.0, false, true, if muted { tr!("Unmute") } else { tr!("Mute") }).clicked() {
             self.toggle_mute();
         }
     }
