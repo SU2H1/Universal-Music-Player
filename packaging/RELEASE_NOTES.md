@@ -11,6 +11,14 @@
 
 For authors of add-ons: "A stage that comes by itself" in `docs/components.md` describes what is new.
 
+### New versions are announced in a pop-up
+
+- **A pop-up instead of a line at the bottom left.** When the app starts and a newer version is out, a pop-up in the middle of the window says so. It shows what is new and has **Update now**, **Later** and **Skip this version**. If you missed several versions, it lists them all and you choose the one to update to.
+- **It does not interrupt you.** It waits while a window or a menu is open, while you type, and while the full-screen player or an add-on's screen is on.
+- **You can keep using the app while an update downloads.** Close the window and the bottom of the sidebar shows how far it is. If the download fails, the pop-up comes back and says why.
+
+You will see the pop-up for the first time when the next version after this one comes out. To turn the check off, use **Settings → Updates → Check for updates when the app starts**.
+
 ## Download
 
 Pick the package for your computer, unpack it and run it (on Windows, or run the installer). FFmpeg is bundled, so nothing else has to be installed.
