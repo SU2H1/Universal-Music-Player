@@ -84,7 +84,7 @@ fn kind(addr: &TransportAddr) -> String {
     match addr {
         TransportAddr::Relay(url) => format!("relay {}", url.host_str().unwrap_or("?").split('.').next().unwrap_or("?")),
         TransportAddr::Ip(a) => match a.ip().to_canonical() {
-            IpAddr::V4(v4) if v4.octets()[0] == 10 && v4.octets()[1] == 12 => "direct, through ZEROTIER (turn it off for this test)".into(),
+            IpAddr::V4(v4) if v4.octets()[0] == 10 && v4.octets()[1] == 12 => "direct, through ZeroTier".into(),
             IpAddr::V4(v4) if v4.is_loopback() => "direct, this device itself".into(),
             IpAddr::V4(v4) if v4.is_private() => format!("direct, local address {}.x", v4.octets()[0]),
             IpAddr::V4(_) => "direct, public IPv4".into(),
@@ -141,9 +141,24 @@ async fn describe_network(e: &Endpoint, log: &Log) {
 
 // ------------------------------------------------------------------------------ the PC ---
 
+/// The PC's address on the network that leads to the internet.  Only this one is used, so the
+/// phone cannot come in through ZeroTier, and nobody has to turn ZeroTier off for the test.
+fn internet_address() -> Option<std::net::Ipv4Addr> {
+    let socket = std::net::UdpSocket::bind("0.0.0.0:0").ok()?;
+    socket.connect("1.1.1.1:53").ok()?; // (no packet is sent)
+    match socket.local_addr().ok()?.ip() {
+        IpAddr::V4(ip) if !ip.is_unspecified() && !ip.is_loopback() => Some(ip),
+        _ => None,
+    }
+}
+
 /// Serves until `hours` have passed.
 pub async fn serve(code: &str, hours: f64, log: Log) -> Result<(), Error> {
-    let e = Endpoint::builder(presets::N0).secret_key(key_of(code)).alpns(vec![ALPN.to_vec()]).bind().await?;
+    let mut builder = Endpoint::builder(presets::N0).secret_key(key_of(code)).alpns(vec![ALPN.to_vec()]);
+    if let Some(ip) = internet_address() {
+        builder = builder.clear_ip_transports().bind_addr((ip, 0))?;
+    }
+    let e = builder.bind().await?;
     log.line("Connecting to iroh's relays...");
     match tokio::time::timeout(Duration::from_secs(30), e.online()).await {
         Ok(()) => log.line("Ready."),

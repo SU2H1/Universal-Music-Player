@@ -8,7 +8,9 @@ import android.net.NetworkCapabilities;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
+import android.text.Editable;
 import android.text.InputType;
+import android.text.TextWatcher;
 import android.view.WindowManager;
 import android.view.inputmethod.InputMethodManager;
 import android.widget.Button;
@@ -17,7 +19,7 @@ import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
 
-/** One page: the code the PC shows, Start, and what the test finds. */
+/** One page: the code the PC shows, and what the test finds. */
 public class Main extends Activity {
     static {
         System.loadLibrary("linktest");
@@ -41,13 +43,13 @@ public class Main extends Activity {
         page.setPadding(pad, pad, pad, pad);
         page.setFitsSystemWindows(true);
         TextView help = new TextView(this);
-        help.setText("Turn ZeroTier and mobile data off, stay on the residence Wi-Fi, type the code from the PC and press Start. It takes about a minute.");
+        help.setText("On the residence Wi-Fi, type the code. The test starts by itself and takes about a minute.");
         EditText code = new EditText(this);
         code.setHint("Code, for example K7QF 92MD");
         code.setSingleLine(true);
         code.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_CAP_CHARACTERS | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
         Button go = new Button(this);
-        go.setText("Start");
+        go.setText("Test again");
         TextView result = new TextView(this);
         result.setTextIsSelectable(true);
         ScrollView scroll = new ScrollView(this);
@@ -69,6 +71,20 @@ public class Main extends Activity {
             running = true;
             go.setEnabled(false);
             start(getApplicationContext(), typed);
+        });
+        code.addTextChangedListener(new TextWatcher() {
+            @Override
+            public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
+
+            @Override
+            public void onTextChanged(CharSequence s, int start, int before, int count) {}
+
+            @Override
+            public void afterTextChanged(Editable s) {
+                if (!running && s.toString().replaceAll("[^A-Za-z0-9]", "").length() == 8) {
+                    go.performClick();
+                }
+            }
         });
         handler.post(new Runnable() {
             @Override
@@ -102,7 +118,7 @@ public class Main extends Activity {
             text += " mobile data";
         }
         if (can.hasTransport(NetworkCapabilities.TRANSPORT_VPN)) {
-            text += " VPN IS ON (turn it off and press Start again)";
+            text += " (ZeroTier or another VPN is on)";
         }
         return text;
     }
