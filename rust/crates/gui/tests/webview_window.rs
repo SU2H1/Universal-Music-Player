@@ -1,5 +1,5 @@
 //! Issue #13 item 31: the system's web view (`src/webview.rs`) in a real window, on Windows and
-//! macOS (CI's runners have a desktop).  2.52: first a page of the player's own, as the one around
+//! macOS (CI's runners have a desktop).  2.53: first a page of the player's own, as the one around
 //! YouTube's player is: it says where it is and that a video was refused.  Then a small server on
 //! this computer serves a page, which reports its size back: once when it has loaded and again
 //! after the view was moved.  A harness of its own, because a window needs the main thread on

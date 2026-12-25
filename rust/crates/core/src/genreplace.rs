@@ -12,8 +12,13 @@
 //! It is a rough place.  `assets/genremap/README.md` has the figures: genres of the map placed
 //! as if it did not have them.  So it is only shown (`GenreMap::shown_at()`); the mixes and
 //! shuffle, which look 500 pixels around a genre, do not go by it.
+//!
+//! The map is full of names, so such a place is seldom empty.  `free_places()` finds the
+//! nearest one that is, for every name that the map did not come with.
 
-use crate::genremap::{self, AutoPlace};
+use std::collections::HashMap;
+
+use crate::genremap::{self, AutoPlace, Genre, GenreMap};
 use crate::moodnet::SOUND;
 
 /// A genre of the library: its name and how each of its analysed songs sounds.
@@ -30,9 +35,12 @@ const LOOSE: f64 = 0.1;
 const LOOSE_SONGS: f64 = 10.0;
 /// References at most, those with the most songs first (the work grows with their cube).
 const MOST: usize = 400;
-/// Names nearer than this to each other would be drawn over one another.
-const NAME_WIDTH: i64 = 150;
-const NAME_HEIGHT: i64 = 20;
+/// The least distance between two names, one below the other (the map's own rows are this far
+/// apart) and one beside the other; a genre placed by the app, which is written in bold with a
+/// sign before it, gets a little more height.
+const ROW: i64 = 12;
+const PLACED_ROW: i64 = 14;
+const BESIDE: f64 = 6.0;
 
 struct Reference {
     sound: Vec<f64>,
@@ -140,17 +148,81 @@ pub fn place(genres: &[Songs]) -> Vec<AutoPlace> {
             let v = middle[c] + like.iter().zip(&weights).map(|(k, w)| k * w[c]).sum::<f64>();
             (v.round() as i64).clamp(0, most)
         };
-        let (left, mut top) = (at(0, genremap::WIDTH), at(1, genremap::HEIGHT));
-        // genres of the same songs get the same place: one below the other
-        while out.iter().any(|o| (o.left - left).abs() < NAME_WIDTH && (o.top - top).abs() < NAME_HEIGHT) {
-            top += NAME_HEIGHT;
-        }
+        let (left, top) = (at(0, genremap::WIDTH), at(1, genremap::HEIGHT));
         // the colour of the map around it
         let near = map.genres.iter().filter(|g| !g.auto && !g.added).min_by_key(|g| genremap::distance((g.left, g.top), (left, top)));
         let colour = near.map_or(genremap::ADDED_COLOUR.to_string(), |g| g.colour.clone());
         out.push(AutoPlace { name: name.to_string(), left, top, colour });
     }
     out
+}
+
+/// A name on the map: its top, and where it begins and ends.
+struct Name {
+    top: i64,
+    from: f64,
+    to: f64,
+}
+
+/// The place nearest to `at` for a name `width` wide, with `before` left of it, that keeps `row`
+/// and `BESIDE` from every one of `names` (in order of their tops).
+fn nearest_free(names: &[Name], at: (i64, i64), before: f64, width: f64, row: i64) -> Option<(i64, i64)> {
+    let first = before.ceil() as i64;
+    let last = genremap::WIDTH.min((genremap::WIDTH as f64 + genremap::NAME_ROOM as f64 - width) as i64).max(first);
+    let mut best: Option<(i64, (i64, i64))> = None;
+    for off in 0..=genremap::HEIGHT {
+        if best.is_some_and(|(d, _)| d <= off) {
+            break;
+        }
+        for top in [at.1 - off, at.1 + off] {
+            if !(0..=genremap::HEIGHT).contains(&top) {
+                continue;
+            }
+            let near = &names[names.partition_point(|n| n.top <= top - row)..names.partition_point(|n| n.top < top + row)];
+            // from where to where the name cannot begin because of each
+            let taken = |n: &Name| (n.from - BESIDE - width, n.to + BESIDE + before);
+            let beside = near.iter().map(taken).flat_map(|(from, to)| [from.floor() as i64, to.ceil() as i64]);
+            for left in beside.chain([at.0.clamp(first, last)]).filter(|l| (first..=last).contains(l)) {
+                let d = genremap::distance(at, (left, top));
+                if best.is_none_or(|(b, _)| d < b) && near.iter().map(taken).all(|(from, to)| left as f64 <= from || left as f64 >= to) {
+                    best = Some((d, (left, top)));
+                }
+            }
+        }
+    }
+    best.map(|(_, p)| p)
+}
+
+/// Where the Song Map writes the names the map did not come with (renamed or added by the user,
+/// or placed by the app) that would cover others at their own place: by their index on the map,
+/// the nearest place that is free.  The map's own names stay where they are.  `room` says how
+/// much a name needs in the map's pixels: before its beginning (its sign), and from there on.
+pub fn free_places(map: &GenreMap, mut room: impl FnMut(&Genre) -> (f64, f64)) -> HashMap<usize, (i64, i64)> {
+    let mut names: Vec<Name> = vec![];
+    let mut others: Vec<(usize, f64, f64)> = vec![];
+    for (i, g) in map.genres.iter().enumerate() {
+        let (before, width) = room(g);
+        if g.auto || g.added || g.original.is_some() {
+            others.push((i, before, width));
+        } else {
+            names.push(Name { top: g.top, from: g.left as f64 - before, to: g.left as f64 + width });
+        }
+    }
+    names.sort_by_key(|n| n.top);
+    // the user's own first (they know the place), then the app's (a guess)
+    others.sort_by_key(|&(i, ..)| map.genres[i].auto);
+    let mut moved = HashMap::new();
+    for (i, before, width) in others {
+        let g = &map.genres[i];
+        let at = (g.left, g.top);
+        let free = nearest_free(&names, at, before, width, if g.auto { PLACED_ROW } else { ROW }).unwrap_or(at);
+        if free != at {
+            moved.insert(i, free);
+        }
+        let name = Name { top: free.1, from: free.0 as f64 - before, to: free.0 as f64 + width };
+        names.insert(names.partition_point(|n| n.top <= name.top), name);
+    }
+    moved
 }
 
 #[cfg(test)]

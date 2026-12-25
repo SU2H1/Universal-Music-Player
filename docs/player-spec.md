@@ -3971,6 +3971,9 @@ have option to only display default labelings too".
 - **The user's own place wins**: Add a Genre Here…, or counting the genre as one of the map. Both take the ⚠ away, as before.
 - **Only the map's own genres** (`song_map_original`, off by default) hides added and placed genres and shows the map's
   names of renamed ones. The library's genres keep their colour. It is a view: nothing is changed.
+- **No name covers another** (2.50.5; the user on 2026-12-25: "bug where genres overlap each other"). A placed genre was
+  written over the map's own names. It now stands at the nearest place with room for its name, some tens of pixels away,
+  which is nothing next to how rough the place is. Genres added or renamed by the user do the same; the map's own stay.
 
 ## 2.50: the output device for add-ons (built on 2026-12-23)
 
@@ -3983,7 +3986,7 @@ The user, about Karaoke: "add options to select input and output".
   the add-on would leave the music where it was.
 - **The input** (the microphone) was the add-on's own setting before and stays so: the player records nothing.
 
-## 2.52: the music video in place of the jacket (built on 2026-12-25)
+## 2.53: the music video in place of the jacket (built on 2026-12-25)
 
 The user: "For music video, there's a issue where there's no audio from the music video, additionally what happened to the
 idea of pasting embeded music video, like allow user to watch music video within the player, it should replace jacket."

@@ -8,7 +8,7 @@
 //! `View::place()` puts it where the window's content is, in pixels, and it hides whenever
 //! something of the player lies over it (`videowin::covered()`).
 //!
-//! 2.52: it shows an address (`Show::Address`) or a page of the player's own (`Show::Page`,
+//! 2.53: it shows an address (`Show::Address`) or a page of the player's own (`Show::Page`,
 //! `videopage.html` around YouTube's player for other sites).  YouTube plays only for a page that
 //! says where it is (its error 153 otherwise), so the player's own page has the address `HOME`:
 //! on Windows through a protocol of its own, which WebView2 shows as an https address, and on
@@ -245,9 +245,9 @@ mod native {
 
 #[cfg(test)]
 mod tests {
-    /// 2.52: what the player listens to: an error only from its own page, full screen from any.
+    /// 2.53: what the player listens to: an error only from its own page, full screen from any.
     #[test]
-    fn a_page_says_only_what_the_player_knows_252() {
+    fn a_page_says_only_what_the_player_knows_253() {
         use super::{said, Said, HOME};
         assert_eq!(said(HOME, "error 150"), Some(Said::Refused(150)));
         assert_eq!(said("https://www.youtube.com/watch?v=x", "error 150"), None);

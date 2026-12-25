@@ -1585,7 +1585,7 @@ impl Output {
         }
     }
 
-    /// 2.52: whether the output has the device for this app alone, so that no other program is
+    /// 2.53: whether the output has the device for this app alone, so that no other program is
     /// heard on it while the output is open: bit-perfect playback's own way to the device
     /// (WASAPI's exclusive mode, ALSA's hw:, a USB DAC's mixer), and an ASIO driver.
     fn alone(&self) -> bool {
@@ -1679,7 +1679,7 @@ pub struct Engine {
     /// computer (`playon::Remote`; None: here), and the song's tags for its next load
     remote: Option<crate::playon::Remote>,
     remote_track: Option<realhires::musiclib::Track>,
-    /// 2.52: the paused song leaves the sound device to another program (`lend_device()`) until
+    /// 2.53: the paused song leaves the sound device to another program (`lend_device()`) until
     /// it plays on; `unsaid`: it was made ready while the device was lent (or never heard before),
     /// so `Event::Started` is still to come
     lent: bool,
@@ -2645,7 +2645,7 @@ impl Engine {
         *self.shared.next.lock().unwrap() = None;
         self.shared.heard_seg.store(0, Ordering::Relaxed);
         self.shared.heard_frames.store(0, Ordering::Relaxed);
-        // 2.52: a song paused while the device is lent waits at its place without one
+        // 2.53: a song paused while the device is lent waits at its place without one
         // (`resume()` starts it)
         self.lent &= paused;
         if self.lent {
@@ -2655,7 +2655,7 @@ impl Engine {
         }
     }
 
-    /// 2.52: the song `path` paused at `start` while the device is lent: nothing is opened or
+    /// 2.53: the song `path` paused at `start` while the device is lent: nothing is opened or
     /// decoded.
     fn wait_for_device(&mut self, path: &str, start: f64, song: Song, token: Option<u64>, follows: Following) -> u64 {
         self.unsaid |= token.is_none();
@@ -3303,12 +3303,12 @@ impl Engine {
         }
         self.shared.paused.store(false, Ordering::Relaxed);
         if std::mem::take(&mut self.lent) && (matches!(self.output, Output::None) || self.current.as_ref().is_some_and(|c| c.rate == 0)) {
-            // 2.52: the device was lent: the song takes it again and goes on where it was
+            // 2.53: the device was lent: the song takes it again and goes on where it was
             self.restart_here();
         }
     }
 
-    /// 2.52 (the user's report of 2026-12-25, "no audio from the music video"): pauses the song
+    /// 2.53 (the user's report of 2026-12-25, "no audio from the music video"): pauses the song
     /// and leaves the sound device to other programs until the song plays on.  A paused song kept
     /// its output open, which is silence for the system's mixer; but a device that this app has
     /// for itself (`Output::alone()`) stayed closed to everything else, so a music video shown in
@@ -4778,12 +4778,12 @@ pub(crate) mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
-    /// 2.52 (the user's report of 2026-12-25, "no audio from the music video"): a paused song that
+    /// 2.53 (the user's report of 2026-12-25, "no audio from the music video"): a paused song that
     /// has the device for itself gives it back when it is lent, goes on at its place when it plays
     /// again, and waits without the device while it is moved, or another song is made ready.
     #[test]
-    fn a_paused_song_lends_the_device_and_goes_on_where_it_was_252() {
-        let dir = std::env::temp_dir().join(format!("rhr-lent-252-{}", std::process::id()));
+    fn a_paused_song_lends_the_device_and_goes_on_where_it_was_253() {
+        let dir = std::env::temp_dir().join(format!("rhr-lent-253-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let (a, b) = (tone(&dir, "a.flac", 12.0, 44_100, &[]), tone(&dir, "b.flac", 6.0, 44_100, &[]));
         let started = |ev: &[Event], p: &str| ev.iter().filter(|x| matches!(x, Event::Started { path, .. } if path == p)).count();

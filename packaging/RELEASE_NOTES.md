@@ -1,6 +1,6 @@
 **Desktop version.** This release is the desktop app for Windows, macOS and Linux. The Android app is separate and is not part of this release.
 
-## What's new in 2.52.0
+## What's new in 2.53.0
 
 ### Music videos have sound, and play in place of the cover
 

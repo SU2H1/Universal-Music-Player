@@ -4,7 +4,7 @@
 //! song lists, Your Stats and Most Played use, and Up Next's rows, `upnext.rs`) open a
 //! YouTube search for the song's artist and title (`tagedit::music_video_url()`), or the video
 //! the user gave the song (Music Video Address…): inside the player on Windows and macOS (issue
-//! #13 item 31, `videowin.rs`; 2.52: the song's own video in place of its cover) and in the
+//! #13 item 31, `videowin.rs`; 2.53: the song's own video in place of its cover) and in the
 //! browser elsewhere (through `crate::web`, whose fake records the address in the tests).  A song
 //! without a title has nothing to look for: the button and the entry are greyed out then, with a
 //! tooltip that says why.
@@ -35,7 +35,7 @@ impl Player {
     /// the song menus): the address of this song's music video, typed or pasted.
     pub fn ask_video_url(&mut self, path: &str) {
         let now = self.state.video_urls.get(path).cloned().unwrap_or_default();
-        // (2.52: where the video is shown in the player, in place of the cover)
+        // (2.53: where the video is shown in the player, in place of the cover)
         let prompt = if crate::webview::available() {
             tr!("The address of this song's music video, or the embed code its site gives (on YouTube: Share, then Embed). Watch Music Video then shows it in place of the cover. Leave this empty to search YouTube again.")
         } else {
@@ -68,7 +68,7 @@ impl Player {
         Ok(())
     }
 
-    /// Show the song's own video (2.52: in place of its cover) or the YouTube search (in a
+    /// Show the song's own video (2.53: in place of its cover) or the YouTube search (in a
     /// window) inside the player (issue #13 item 31: on Windows and macOS, `videowin.rs`), else
     /// open it in the browser.
     pub fn watch_music_video(&mut self, path: &str) {

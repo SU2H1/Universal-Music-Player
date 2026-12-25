@@ -2594,7 +2594,7 @@ impl Player {
         let room = Rect::from_min_max(pos2(left.left(), left.top() + top), left.max);
         let size = (room.width() - 80.0).min(room.height() - 80.0 - text_h).clamp(120.0, 480.0);
         let crect = Rect::from_min_size(pos2(room.center().x - size / 2.0, room.center().y - (size + text_h) / 2.0), vec2(size, size));
-        // 2.52: the song's music video in the cover's place, larger than a cover and as wide as
+        // 2.53: the song's music video in the cover's place, larger than a cover and as wide as
         // the half allows, with the title and the artist under it as always
         let in_cover = self.video_in_cover(path);
         let crect = if in_cover {
@@ -2642,7 +2642,7 @@ impl Player {
         let tip = if can { tr!("Watch Music Video").to_string() } else { format!("{}\n{}", tr!("Watch Music Video"), crate::musicvideo::no_title()) };
         // 2.30 (issue #13 item 31): a right-click gives the song's own video address
         let tip = if can { format!("{tip}\n{}", tr!("Right-click: Music Video Address…")) } else { tip };
-        // 2.52: on while the video is in the cover's place; another click brings the cover back
+        // 2.53: on while the video is in the cover's place; another click brings the cover back
         let tip = if in_cover { tr!("Back to the Cover").to_string() } else { tip };
         let watch = ui.scope_builder(egui::UiBuilder::new().max_rect(video), |ui| icons::button(ui, Icon::Video, VIDEO_BUTTON, in_cover, can, &tip)).inner;
         self.np_hits.video = Some((watch.rect, can));

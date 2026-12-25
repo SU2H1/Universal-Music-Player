@@ -1983,7 +1983,7 @@ impl Player {
         self.play_path(&path);
     }
 
-    /// 2.52: a queue of this song alone, which does not play yet.
+    /// 2.53: a queue of this song alone, which does not play yet.
     pub(crate) fn start_queue(&mut self, path: &str) {
         self.make_queue(vec![path.to_string()], Some(path), "Queue");
         if let Some(q) = self.queue.as_mut() {
@@ -2023,7 +2023,7 @@ impl Player {
 
     pub(crate) fn play_path(&mut self, path: &str) {
         realhires::applog::debug("playback", &format!("Playing {path} (from \"{}\").", self.queue_name));
-        self.close_video(); // 2.52: the song takes the sound device back, and its cover's place
+        self.close_video(); // 2.53: the song takes the sound device back, and its cover's place
         if let Some(q) = self.queue.as_mut() {
             q.played(path); // 2.6 (1ar): No repeats within N songs
         }
@@ -2105,7 +2105,7 @@ impl Player {
             }
             Some(_) => {
                 if self.engine.is_paused() {
-                    self.close_video(); // 2.52: as above
+                    self.close_video(); // 2.53: as above
                     self.engine.resume();
                 } else {
                     self.engine.pause();
@@ -4648,7 +4648,7 @@ impl Player {
 
     /// Now Playing's Lyrics only (2.3): the cover goes and the lyrics fill the page, one step
     /// larger; pressed again (or Esc) the cover comes back.  Kept for the session.
-    /// 2.52: a music video in the cover's place goes with it.
+    /// 2.53: a music video in the cover's place goes with it.
     pub fn toggle_lyrics_wide(&mut self) {
         if self.video_win.as_ref().is_some_and(|w| w.place == Where::Cover) {
             self.close_video();
@@ -5192,7 +5192,7 @@ impl Player {
             } else if self.info.is_some() {
                 self.info = None;
             } else if !had_dialog && self.video_win.as_ref().is_some_and(|w| w.page.is_some()) {
-                self.close_video(); // 2.52: the cover comes back
+                self.close_video(); // 2.53: the cover comes back
             } else if !had_dialog && self.full_screen.is_some() {
                 self.leave_full_screen(); // 2.11: Esc leaves the full-screen player
             } else if crate::renaming::select_kind(&self.page).is_some()

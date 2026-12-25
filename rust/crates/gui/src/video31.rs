@@ -2,7 +2,7 @@
 //! (`webview::fake::AVAILABLE`), Watch Music Video opens the Music Video window instead of the
 //! browser and the song playing pauses; the window has a place for the page inside it, the page
 //! hides while another window lies over it, a second song's search takes the window over, Open
-//! in Browser hands the page to the browser and closes it, and Esc closes it too.  2.52: a song's
+//! in Browser hands the page to the browser and closes it, and Esc closes it too.  2.53: a song's
 //! own video takes the place of its cover instead, on Now Playing and in the full-screen player.
 //! The real view is tested by `tests/webview_window.rs`.
 
@@ -189,7 +189,7 @@ fn video_31_plays_inside_the_player_where_the_system_can() {
     assert!(p.video_win.is_none() && p.is_playing() && p.engine.has_output());
     assert_eq!(p.now.as_ref().unwrap().path, files[0], "the song that was playing");
 
-    // ---- 2.52: a video chosen in the search is shown in place of the cover, and stays the song's
+    // ---- 2.53: a video chosen in the search is shown in place of the cover, and stays the song's
     p.watch_music_video(&files[1]);
     let (t, _) = settle(&ctx, &mut p);
     click(&ctx, &mut p, at(&t, "Show in Place of the Cover").center());
@@ -208,12 +208,12 @@ fn video_31_plays_inside_the_player_where_the_system_can() {
     done(tmp, p);
 }
 
-/// 2.52 (the user's ask of 2026-12-25: "allow user to watch music video within the player, it
+/// 2.53 (the user's ask of 2026-12-25: "allow user to watch music video within the player, it
 /// should replace jacket").
 #[test]
-fn a_songs_own_video_takes_the_place_of_its_cover_252() {
+fn a_songs_own_video_takes_the_place_of_its_cover_253() {
     let _env = crate::TEST_ENV.lock().unwrap_or_else(|e| e.into_inner());
-    let (tmp, ctx, mut p, files) = player("video252", &["Alpha", "Bravo", "Charlie"]);
+    let (tmp, ctx, mut p, files) = player("video253", &["Alpha", "Bravo", "Charlie"]);
     crate::webview::fake::AVAILABLE.with(|a| a.set(true));
     let [alpha, _, charlie] = [&files[0], &files[1], &files[2]];
     let code = r#"<iframe width="560" height="315" src="https://www.youtube.com/embed/dQw4w9WgXcQ?si=a&amp;start=43" title="YouTube video player" allowfullscreen></iframe>"#;

@@ -302,11 +302,11 @@ impl Player {
         self.go(page);
     }
 
-    /// The full-screen player's jacket in the square `r` of `block` (2.52: or the song's music
+    /// The full-screen player's jacket in the square `r` of `block` (2.53: or the song's music
     /// video in the whole of it); true when it left full screen for another page.
     #[allow(clippy::too_many_arguments)]
     fn fs_cover(&mut self, ui: &mut Ui, pal: &Palette, r: Rect, block: Rect, path: &str, t: &realhires::musiclib::Track, hits: &mut FsHits) -> bool {
-        // 2.52: the song's music video in its place
+        // 2.53: the song's music video in its place
         if self.video_in_cover(path) {
             hits.cover = Some(self.video_in_place(ui, pal, block));
             return false;
