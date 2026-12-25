@@ -1,17 +1,25 @@
 **Desktop version.** This release is the desktop app for Windows, macOS and Linux. The Android app is separate and is not part of this release.
 
-## What's new in 2.50.4
+## What's new in 2.53.0
 
-### Fake songs are fixed by themselves, and called what they are
+### Play songs on your PC from your phone
 
-- **The automatic check now fixes songs too.** With **Settings → Library → Check new songs automatically** and **Settings → Fixing → After a scan: Fix them automatically**, new songs are checked and the fake ones are fixed in the background. Until now the automatic check only found them, and only a scan you started yourself fixed them. The first check after this update also fixes the fake songs that earlier checks found. The bottom of the sidebar shows how far it is, and a click on "Fake songs fixed" shows what was done and where the originals are.
-- **You are still asked before anything is deleted.** If **Original file** is set to **Delete it (no backup)**, the Fix window opens and asks first, once for each song.
-- **The badge says Fake lossless.** A song that Quality Check found to be made from an MP3 or AAC no longer shows "Hi-Res Lossless" because its file is 24-bit. It says **Fake lossless** (or **Fake hi-res**) in the playback bar, in Playback info, in Properties, on its album's page and in the Quality column. This stays after a fix too, because nothing can bring back what the MP3 removed.
-- **The new quality shows at once.** After a fix the player reads the song again, so you see 16-bit where the file is now 16-bit.
-- **A clearer reason.** When **Target bit depth** is "As detected", a 24-bit file made from an MP3 stays 24-bit. The Fix window called it "already at CD resolution"; it now names the setting, and so does the status line of a scan that fixed nothing.
-- Closing the app while songs are being fixed no longer risks leaving one half finished.
+- **Play On lists your paired computers.** On your phone (Android app 1.8.0) or on another computer, open **Play On** and choose your PC: the songs you play there come out of the PC's speakers, with nothing to touch at the PC. Pause, Next, the seek bar and the volume work from where you are.
+- **Songs the PC has are played from the PC**, with its own equalizer, DSP chain and output, bit-perfect too. A song it does not have is fetched from the phone while it plays; nothing is copied.
+- **It plays on by itself.** The PC gets the song and up to 50 that follow, so it goes on when the phone sleeps. When somebody plays something else on the PC, the phone has its song back, paused where it was.
+- To allow it, turn on **Settings → Network → Let paired computers control this player** on the PC and pair the two once. The PC needs this version.
 
-Your Stats and the Hi-Res tabs still sort songs by their file's format.
+### Your PC's library, without connecting by hand
+
+- **It connects by itself.** When a computer whose library you use is off or not reachable yet, the app keeps asking for it and connects as soon as it answers. You no longer have to press **Try Again**. While a song plays it waits, or you choose **Open Now**.
+- **A PC that has just started answers at once.** Until now its library could stay unavailable to other devices until somebody moved the mouse in the app.
+
+### Fixed
+
+- **Settings → Network** shows the complete address for a phone's browser, with its port (such as `http://192.168.1.20:52101/`). Without it the page did not open.
+- A computer that cannot be reached is described in words, with what to check, instead of an address and a system error.
+
+This was tried with two running copies of the app, not yet with a real phone and PC.
 
 ## Download
 

@@ -3971,6 +3971,9 @@ have option to only display default labelings too".
 - **The user's own place wins**: Add a Genre Here…, or counting the genre as one of the map. Both take the ⚠ away, as before.
 - **Only the map's own genres** (`song_map_original`, off by default) hides added and placed genres and shows the map's
   names of renamed ones. The library's genres keep their colour. It is a view: nothing is changed.
+- **No name covers another** (2.50.5; the user on 2026-12-25: "bug where genres overlap each other"). A placed genre was
+  written over the map's own names. It now stands at the nearest place with room for its name, some tens of pixels away,
+  which is nothing next to how rough the place is. Genres added or renamed by the user do the same; the map's own stay.
 
 ## 2.50: the output device for add-ons (built on 2026-12-23)
 
@@ -3982,3 +3985,74 @@ The user, about Karaoke: "add options to select input and output".
   voice come out of the same speakers, and the choice stays when the karaoke screen is closed. A second output only for
   the add-on would leave the music where it was.
 - **The input** (the microphone) was the add-on's own setting before and stays so: the player records nothing.
+
+## 2.51: the alert that an update is out is a pop-up (built on 2026-12-25)
+
+The user: "could you make new update alert to be a full pop-up instead of appearing on the bottom left?"
+
+### Settled while building
+
+- **The Updates window's content, over the dimmed app**, when the check at the start finds a newer version: what is new,
+  the missed versions to choose from, Update now, Later and Skip this version. × and Esc are Later. A click beside it
+  does nothing, so it cannot be lost by accident. The line at the bottom left no longer says that a version is out.
+- **It waits for the user.** It opens once no window, menu or question is open, nothing is typed, and the full-screen player
+  or an add-on's screen is left.
+- **Update now goes on in the ordinary Updates window**, so the app can be used while it downloads. How far the download
+  is, and "Updated to version X" after it, stay at the bottom of the sidebar: they are not the alert. A download that
+  fails with the window closed opens the pop-up with the reason, because the line that told of it is gone.
+- **The desktop only.** The phone app keeps its line in the menu; the user's ask was about the bottom left of the desktop.
+
+## 2.52: a screen for when nobody uses the player (built on 2026-12-25)
+
+The user: "create an addon where when you play songs/playlist etc, you can have a image/video/timer/widgets when player is
+idle during play. For starters have a fireplace video playing when songs playing."
+
+### Settled while building
+
+- **The add-on is Idle screen**, in the add-ons' repository. The player only learned to tell an add-on that a song plays and
+  nobody uses it; what is shown is the add-on's.
+- **Idle means that the player was not touched**: no pointer over it, no click, no key for three minutes (the add-on's own
+  setting) while a song plays. What the user does in another program does not count, so on a second display the
+  fireplace burns beside their work.
+- **Any touch puts the player back and does nothing else**: the first click or key only wakes it, as with a screen saver.
+- **It never comes over an open window or menu** (a half-typed tag, a question), over another add-on's screen, or while
+  nothing plays, and it goes when the music ends. While the song is paused it stays, but the display may switch off.
+- **It fills the player's window.** The whole display is a setting of the add-on, and only when the player is the window in
+  use, so it never covers another program.
+- **Opened by hand** (its entry in the sidebar and on the Library page) the same screen stays, and it is set up there: the background
+  (fireplace, a picture or video, the song's cover), its darkness, and where the clock, the timer, the song and the lyrics
+  stand.
+- Phones have no stages, so none of this is there.
+
+## 2.53 and Android 1.8: the PC's library on the phone, and songs on the PC (built on 2026-12-25)
+
+The user: "I want it to be accessible via apk", "But I want to play songs on my pc via apk", "Like use the apk and just
+use it normally but the entire library is available", "I just want to connect it via smartphone not needing to open up
+other apps etc.", "Like press side bar press network, access x library. Something simple", and "play from its library
+search bar text doesn't work, keyboard just pops up". With them came a picture of the paired PC's page on the phone, cut
+off at its right edge.
+
+### Settled while building
+
+- **One tap.** ☰ → Network has a row for each library at its top: This phone's library and every paired computer's. A tap
+  uses that library and opens it. No address, port or further step once the two are paired; the first pairing is by
+  code, from the computers found below or by address.
+- **The choice stays while the PC is away.** The app asks for it again by itself (every 5 seconds for a minute, then every
+  15, after four minutes every 30; every 30 seconds while the app is hidden), and says so in one line above the tabs'
+  pages. The phone's own library is used meanwhile. It stops only when the PC no longer accepts the phone.
+- **A connection made by itself never interrupts**: the page in view stays, and while a song plays the library waits until
+  the music has stopped for a minute, or Open Now.
+- **Not to another address by itself.** A paired PC that the network search finds at another address is offered there, and
+  the pairing follows only once it answered there to the user's tap: its key is not sent to whoever claims its name.
+- **Play On lists the paired computers** first, after This Phone. The phone's queue stays the master: the song and up to 50
+  that follow go to the PC, so it plays on when the phone sleeps, and a change here is sent after it. The PC plays its
+  own file of a song it has (named by the song's code, or the same title, artist, album and length), and takes one it
+  lacks from the phone while it plays; nothing is copied and no path is sent.
+- **The PC sounds as the PC is set**: its equalizer, DSP chain, ReplayGain and bit-perfect output, not the phone's. Its own
+  queue is replaced, as when the user plays something else there. The phone counts the plays.
+- **Whoever plays something on the PC wins.** The phone then has its song back, paused where it was; so it does when the
+  PC has not answered for 45 seconds, or 4 seconds after its app was closed. It never starts to sound by itself.
+- **The PC must allow it**: Let paired computers control this player, as for the remote. An older version there says that it
+  needs an update.
+- **A paired computer's page on a phone** has everything within the screen's width, long names cut with "…", Up Next from
+  the left, "this phone" instead of "this computer", and says what to check instead of an address and a system error.

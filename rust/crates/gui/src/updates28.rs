@@ -1,8 +1,8 @@
 //! 2.8 item 15 in the egui player (the test; Rust app only), headlessly in a 1024 x 768 window
 //! like the CI runners' screens, against a fake GitHub on 127.0.0.1: at the start the app asks
-//! once (not when the setting is off) and shows "Version X is out" at the foot of the sidebar; a
-//! click opens the Updates window with What's new, Later hides the notice until the next start,
-//! Skip this version until a newer one, × on the row is Later; Check for Updates… (on the Updates
+//! once (not when the setting is off) and says "Version X is out" in a pop-up over the app (2.51;
+//! a row at the foot of the sidebar until then) with What's new; Later, × and Esc close it until
+//! the next start, Skip this version until a newer one; Check for Updates… (on the Updates
 //! settings page, 2.9: no longer also under About) asks at once, says when this is the latest version and honours GitHub's Retry-After; Update now
 //! downloads the package for this computer, refuses one whose SHA-256 differs, unpacks it beside
 //! a copy of the app (`$REALHIRES_UPDATE_TARGET`) and hands the plan to the helper, whose swap
@@ -96,6 +96,10 @@ fn isolate(tmp: &std::path::Path, port: u16) {
 }
 
 fn run(ctx: &egui::Context, p: &mut Player, events: Vec<Event>) -> Vec<(String, Rect)> {
+    run_sized(ctx, p, vec2(W, H), events)
+}
+
+fn run_sized(ctx: &egui::Context, p: &mut Player, size: egui::Vec2, events: Vec<Event>) -> Vec<(String, Rect)> {
     fn walk(shape: &egui::Shape, out: &mut Vec<(String, Rect)>) {
         match shape {
             egui::Shape::Text(t) => out.push((t.galley.text().to_string(), t.visual_bounding_rect())),
@@ -103,7 +107,7 @@ fn run(ctx: &egui::Context, p: &mut Player, events: Vec<Event>) -> Vec<(String, 
             _ => {}
         }
     }
-    let raw = egui::RawInput { screen_rect: Some(Rect::from_min_size(pos2(0.0, 0.0), vec2(W, H))), events, ..Default::default() };
+    let raw = egui::RawInput { screen_rect: Some(Rect::from_min_size(pos2(0.0, 0.0), size)), events, ..Default::default() };
     let out = ctx.run_ui(raw, |ui| p.ui(ui));
     let mut texts = vec![];
     out.shapes.iter().for_each(|s| walk(&s.shape, &mut texts));
@@ -157,6 +161,17 @@ fn start(ctx: &egui::Context, cfg: &Settings) -> Player {
     p
 }
 
+fn key(ctx: &egui::Context, p: &mut Player, key: egui::Key) {
+    for pressed in [true, false] {
+        run(ctx, p, vec![Event::Key { key, physical_key: None, pressed, repeat: false, modifiers: Default::default() }]);
+    }
+}
+
+/// Whether the row at the foot of the sidebar is there.
+fn row(p: &Player) -> bool {
+    p.job_hits.rows.iter().any(|r| r.0 == crate::jobs::JobKind::Update)
+}
+
 fn asked(fake: &Arc<Mutex<Fake>>, path: &str) -> usize {
     fake.lock().unwrap().asked.iter().filter(|a| *a == path).count()
 }
@@ -202,16 +217,18 @@ fn updates_28_notice_window_check_skip_and_update_now() {
     let mut p = start(&ctx, &cfg);
     assert_eq!(asked(&fake, "/latest"), 1);
     let t = settle(&ctx, &mut p);
-    assert!(has(&t, "Version 99.0.0 is out"), "the notice at the foot of the sidebar");
-    assert!(!p.updates.window, "the window waits for a click");
-    // a click on it opens the window with What's new
-    click(&ctx, &mut p, last(&t, "Version 99.0.0 is out"));
-    let t = settle(&ctx, &mut p);
-    assert!(p.updates.window);
-    for text in ["Updates", "What's new", "Faster start, and a fix.", "Update now", "Later", "Skip this version", "Release page"] {
-        assert!(has(&t, text), "{text:?} in the window");
+    // 2.51: in a pop-up in the middle of the window, not in a row at the foot of the sidebar
+    for text in ["Version 99.0.0 is out", "What's new", "Faster start, and a fix.", "Update now", "Later", "Skip this version", "Release page"] {
+        assert!(has(&t, text), "{text:?} in the pop-up");
     }
     assert!(has(&t, &format!("You have version {}.", realhires::VERSION)));
+    assert!(!row(&p), "no row at the foot of the sidebar");
+    let heading = last(&t, "Version 99.0.0 is out");
+    assert!((W * 0.2..W * 0.6).contains(&heading.x) && (H * 0.1..H * 0.6).contains(&heading.y), "in the middle: {heading:?}");
+    // the app under it takes no clicks until it is answered
+    let page = p.page.clone();
+    click(&ctx, &mut p, last(&t, "Settings"));
+    assert!(p.page == page && has(&settle(&ctx, &mut p), "Update now"));
     assert!(!t.iter().any(|(s, _)| s.contains("Pick one")), "only the What's new section");
     // Later: gone until the next start
     button(&ctx, &mut p, "Later");
@@ -220,13 +237,34 @@ fn updates_28_notice_window_check_skip_and_update_now() {
     assert_eq!(up::skipped(), "");
     drop(p);
 
-    // ---- the next start says it again; × on the row is Later
+    // ---- the next start says it again; Esc is Later (closebuttons.rs clicks the ×)
     let mut p = start(&ctx, &cfg);
     assert_eq!(asked(&fake, "/latest"), 2);
+    assert!(has(&settle(&ctx, &mut p), "Version 99.0.0 is out"));
+    // it waits while a window is open, a text box is typed in, or the full-screen player is on
+    p.updates.notice = false;
     settle(&ctx, &mut p);
-    let x = p.job_hits.rows.iter().find(|r| r.0 == crate::jobs::JobKind::Update).and_then(|r| r.2).expect("the row's ×");
-    click(&ctx, &mut p, x.center());
-    assert!(!has(&settle(&ctx, &mut p), "Version 99.0.0 is out"));
+    p.eq_open = true;
+    settle(&ctx, &mut p);
+    p.updates.notice = true;
+    assert!(!has(&settle(&ctx, &mut p), "Version 99.0.0 is out"), "under the Equalizer window's nose");
+    p.eq_open = false;
+    ctx.memory_mut(|m| m.request_focus(egui::Id::new("player-search")));
+    assert!(!has(&settle(&ctx, &mut p), "Version 99.0.0 is out"), "while something is typed");
+    ctx.memory_mut(|m| m.surrender_focus(egui::Id::new("player-search")));
+    assert!(has(&settle(&ctx, &mut p), "Version 99.0.0 is out"), "once nothing is in the way");
+    key(&ctx, &mut p, egui::Key::Escape);
+    assert!(!has(&settle(&ctx, &mut p), "Version 99.0.0 is out") && !p.updates.notice);
+    // the phone layout keeps its row in the menu, and no pop-up covers it
+    p.updates.notice = true;
+    let phone = vec2(412.0, 915.0);
+    for _ in 0..4 {
+        run_sized(&ctx, &mut p, phone, vec![]);
+    }
+    assert!(!has(&run_sized(&ctx, &mut p, phone, vec![]), "Update now"));
+    assert!(p.jobs().iter().any(|j| j.kind == crate::jobs::JobKind::Update && j.text == "Version 99.0.0 is out"));
+    p.updates.notice = false;
+    settle(&ctx, &mut p);
 
     // ---- Check for Updates… on the Updates page asks at once; Skip this version
     // (2.9: the user asked to remove the second one under About)
@@ -306,6 +344,14 @@ fn updates_28_notice_window_check_skip_and_update_now() {
     };
     assert_eq!(std::fs::read_to_string(exe(&target)).unwrap(), "old app");
 
+    // ---- the same with the window closed meanwhile: the pop-up says why it failed (2.51)
+    button(&ctx, &mut p, "Update now");
+    p.update_later();
+    run_until(&ctx, &mut p, "the download", |p| !p.updates.downloading());
+    let t = settle(&ctx, &mut p);
+    assert!(!p.updates.window && has(&t, "Version 99.0.0 is out") && has(&t, &refused), "{:?}", p.updates.message);
+    button(&ctx, &mut p, "Later");
+
     // ---- the right package: downloaded, checked, unpacked beside the copy, the plan handed over
     fake.lock().unwrap().latest = (200, vec![], release(port, "99.0.0", Some((&name, data.len() as u64, &sha))));
     p.check_updates_now();
@@ -319,7 +365,7 @@ fn updates_28_notice_window_check_skip_and_update_now() {
     assert_eq!(plan.version, "99.0.0");
     assert!(plan.start, "the helper starts the app again");
     assert!(plan.new.starts_with(up::staging(&target)), "unpacked beside the copy");
-    assert_eq!(asked(&fake, &format!("/pkg/{name}")), 2);
+    assert_eq!(asked(&fake, &format!("/pkg/{name}")), 3);
     drop(p);
     // the helper's part (the app has closed): the copy is replaced where it is
     std::fs::write(&plan.lock, "").unwrap();
@@ -341,8 +387,8 @@ fn updates_28_notice_window_check_skip_and_update_now() {
     let _ = std::fs::remove_dir_all(&tmp);
 }
 
-/// 2.25 (issue #13 item 29): several versions came out since this one. The notice says how
-/// many, the window lists every missed version (the newest picked at first) with the What's
+/// 2.25 (issue #13 item 29): several versions came out since this one. The pop-up says how
+/// many and lists every missed version (the newest picked at first) with the What's
 /// new of each version the choice brings, and Update to X installs the one picked.
 #[test]
 fn updates_225_every_missed_version_to_choose_from() {
@@ -381,10 +427,6 @@ fn updates_225_every_missed_version_to_choose_from() {
 
     let mut p = start(&ctx, &cfg);
     let t = settle(&ctx, &mut p);
-    assert!(has(&t, "3 updates are out"), "the notice counts them");
-    click(&ctx, &mut p, last(&t, "3 updates are out"));
-    let t = settle(&ctx, &mut p);
-    assert!(p.updates.window);
     for text in [
         "3 updates are out",
         "Choose the version to update to:",
@@ -397,7 +439,7 @@ fn updates_225_every_missed_version_to_choose_from() {
         "Update to 99.0.0",
         "Skip these versions",
     ] {
-        assert!(has(&t, text), "{text:?} in the window");
+        assert!(has(&t, text), "{text:?} in the pop-up");
     }
     assert!(!has(&t, "0.1.0") && !has(&t, realhires::VERSION), "only the versions that were missed");
 
@@ -419,7 +461,6 @@ fn updates_225_every_missed_version_to_choose_from() {
 
     // ---- Skip these versions: no notice until a newer one than 99.0.0
     let mut p = start(&ctx, &cfg);
-    p.updates.window = true;
     button(&ctx, &mut p, "Skip these versions");
     assert_eq!(up::skipped(), "99.0.0");
     drop(p);

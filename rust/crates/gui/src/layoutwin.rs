@@ -185,12 +185,19 @@ pub fn entry_icon(key: &str) -> Icon {
         "settings" => Icon::Gear,
         "new_tab" => Icon::Filter,
         k if k.starts_with(layout::TAB_PREFIX) => Icon::Filter,
-        k if k.starts_with(layout::ADDON_PREFIX) => Icon::Microphone, // 2.46
         _ => Icon::Note,
     }
 }
 
 impl Player {
+    /// The icon of an entry, an add-on's own included (2.46; 2.52: the one it names).
+    pub(crate) fn icon_of(&self, key: &str) -> Icon {
+        match key.strip_prefix(layout::ADDON_PREFIX) {
+            Some(id) => icons::named(self.addons.list.entry(id).map_or("", |e| &e.manifest.icon)),
+            None => entry_icon(key),
+        }
+    }
+
     // ---- what there is -------------------------------------------------------------
     pub fn sidebar_available(&self) -> Vec<String> {
         let ids: Vec<&str> = self.state.playlists.iter().map(|p| p.id.as_str()).collect();
@@ -454,7 +461,7 @@ impl Player {
             });
             return;
         }
-        let resp = crate::player::sidebar_item_dot(ui, pal, entry_icon(&key), &label, selected, None);
+        let resp = crate::player::sidebar_item_dot(ui, pal, self.icon_of(&key), &label, selected, None);
         self.layout_ui.sidebar_rows.push((key.clone(), resp.rect));
         if key == "new_tab" {
             self.tab_hits.new_tab = Some(resp.rect);
@@ -678,7 +685,7 @@ fn entry_list(ui: &mut Ui, p: &mut Player, pal: &Palette, w: &mut LayoutWin, par
                 if i >= movable {
                     text = tr!("{name} (at the bottom)", name = text);
                 }
-                icons::paint(ui.painter(), Rect::from_center_size(pos2(rect.left() + 40.0, rect.center().y), vec2(15.0, 15.0)), entry_icon(key), if *on { pal.accent } else { pal.secondary });
+                icons::paint(ui.painter(), Rect::from_center_size(pos2(rect.left() + 40.0, rect.center().y), vec2(15.0, 15.0)), p.icon_of(key), if *on { pal.accent } else { pal.secondary });
                 let g = elided(ui, &text, look::text(13.0), color, width - 62.0);
                 ui.painter().galley(pos2(rect.left() + 54.0, rect.center().y - g.size().y / 2.0), g, color);
             }

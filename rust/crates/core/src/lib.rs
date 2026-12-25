@@ -68,6 +68,7 @@ pub mod phoneusb;
 pub mod places;
 pub mod playerror;
 pub mod playerstate;
+pub mod playthere;
 pub mod profiles;
 pub mod playqueue;
 pub mod plcover;
