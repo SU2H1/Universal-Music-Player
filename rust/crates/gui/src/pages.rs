@@ -2551,7 +2551,7 @@ impl Player {
         if opened {
             return true;
         }
-        if album.is_some() {
+        if album.is_some() && !self.video_in_cover(path) {
             // the dots: the cover, the album's songs
             let y = left.bottom() - 14.0;
             for (k, songs) in [false, true].into_iter().enumerate() {
@@ -2597,10 +2597,20 @@ impl Player {
         let room = Rect::from_min_max(pos2(left.left(), left.top() + top), left.max);
         let size = (room.width() - 80.0).min(room.height() - 80.0 - text_h).clamp(120.0, 480.0);
         let crect = Rect::from_min_size(pos2(room.center().x - size / 2.0, room.center().y - (size + text_h) / 2.0), vec2(size, size));
+        // 2.54: the song's music video in the cover's place, larger than a cover and as wide as
+        // the half allows, with the title and the artist under it as always
+        let in_cover = self.video_in_cover(path);
+        let crect = if in_cover {
+            let around = Rect::from_min_max(room.min + vec2(8.0, 4.0), room.max - vec2(8.0, 20.0 + text_h));
+            self.video_in_place(ui, pal, around)
+        } else {
+            crect
+        };
         // 2.5: the cover, its back or the turn; a click on the cover opens the album (the Cover
         // window is on its right-click menu)
         self.np_hits.cover = Some(crect);
-        match self.np_jacket(ui, pal, crect, left, tex.as_ref(), path, album, &track.display_album()) {
+        let action = if in_cover { crate::jacket::Action::Nothing } else { self.np_jacket(ui, pal, crect, left, tex.as_ref(), path, album, &track.display_album()) };
+        match action {
             crate::jacket::Action::OpenAlbum => {
                 self.open_album_of(path);
                 return true;
@@ -2613,7 +2623,7 @@ impl Player {
             crate::jacket::Action::Nothing => {}
         }
         // 2.21 (item 19): the playing song's listening streak, at the top right of its cover
-        if self.jacket.shows == "cover" && self.jacket.painted == Some(crect) {
+        if !in_cover && self.jacket.shows == "cover" && self.jacket.painted == Some(crect) {
             let streak = self.song_streak(path);
             if streak > 0 {
                 let r = crate::streaks::paint_cover_flame(ui.painter(), crect, false);
@@ -2635,10 +2645,16 @@ impl Player {
         let tip = if can { tr!("Watch Music Video").to_string() } else { format!("{}\n{}", tr!("Watch Music Video"), crate::musicvideo::no_title()) };
         // 2.30 (issue #13 item 31): a right-click gives the song's own video address
         let tip = if can { format!("{tip}\n{}", tr!("Right-click: Music Video Address…")) } else { tip };
-        let watch = ui.scope_builder(egui::UiBuilder::new().max_rect(video), |ui| icons::button(ui, Icon::Video, VIDEO_BUTTON, false, can, &tip)).inner;
+        // 2.54: on while the video is in the cover's place; another click brings the cover back
+        let tip = if in_cover { tr!("Back to the Cover").to_string() } else { tip };
+        let watch = ui.scope_builder(egui::UiBuilder::new().max_rect(video), |ui| icons::button(ui, Icon::Video, VIDEO_BUTTON, in_cover, can, &tip)).inner;
         self.np_hits.video = Some((watch.rect, can));
         if watch.clicked() {
-            self.watch_music_video(path);
+            if in_cover {
+                self.close_video();
+            } else {
+                self.watch_music_video(path);
+            }
         }
         // (greyed out, it takes no clicks: the song menus' Music Video Address… then)
         if watch.secondary_clicked() {

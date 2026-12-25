@@ -26,6 +26,7 @@ use crate::audio::{Engine, Event};
 use crate::cover_cache::Covers;
 use crate::icons::{self, Icon};
 use crate::look::{self, Palette};
+use crate::videowin::Where;
 
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub enum Page {
@@ -1992,6 +1993,14 @@ impl Player {
         self.play_path(&path);
     }
 
+    /// 2.54: a queue of this song alone, which does not play yet.
+    pub(crate) fn start_queue(&mut self, path: &str) {
+        self.make_queue(vec![path.to_string()], Some(path), "Queue");
+        if let Some(q) = self.queue.as_mut() {
+            q.start(path);
+        }
+    }
+
     /// The Play button of a page (2.6, 1at): the list in its order from its first song, with
     /// shuffle turned off (the shuffle button of the bar shows it); the page's Shuffle still
     /// shuffles.
@@ -2029,6 +2038,7 @@ impl Player {
     /// `play_path()` from second `at`; `paused`: it waits there.
     pub(crate) fn play_path_at(&mut self, path: &str, at: f64, paused: bool) {
         realhires::applog::debug("playback", &format!("Playing {path} (from \"{}\").", self.queue_name));
+        self.close_video(); // 2.54: the song takes the sound device back, and its cover's place
         if let Some(q) = self.queue.as_mut() {
             q.played(path); // 2.6 (1ar): No repeats within N songs
         }
@@ -2118,6 +2128,7 @@ impl Player {
             }
             Some(_) => {
                 if self.engine.is_paused() {
+                    self.close_video(); // 2.54: as above
                     self.engine.resume();
                 } else {
                     self.engine.pause();
@@ -2408,7 +2419,7 @@ impl Player {
         self.state_dirty = true;
     }
 
-    fn remember_position(&mut self) {
+    pub(crate) fn remember_position(&mut self) {
         if let (Some(n), Some(pos)) = (&self.now, self.engine.position()) {
             if realhires::upnp::is_network_path(&n.path) {
                 return;
@@ -4700,7 +4711,13 @@ impl Player {
 
     /// Now Playing's Lyrics only (2.3): the cover goes and the lyrics fill the page, one step
     /// larger; pressed again (or Esc) the cover comes back.  Kept for the session.
+    /// 2.54: a music video in the cover's place goes with it.
     pub fn toggle_lyrics_wide(&mut self) {
+        if self.video_win.as_ref().is_some_and(|w| w.place == Where::Cover) {
+            self.close_video();
+            self.lyrics_wide = true;
+            return;
+        }
         self.lyrics_wide = !self.lyrics_wide;
     }
 
@@ -5231,13 +5248,15 @@ impl Player {
         if ctx.input(|i| i.key_pressed(egui::Key::Escape)) && !ctx.egui_wants_keyboard_input() && !cover_open && !tools_open && !dsp_open {
             if self.log_win.is_some() {
                 self.log_win = None; // 2.6 (12): the log window is the newest of them
-            } else if self.video_win.is_some() {
+            } else if self.video_win.as_ref().is_some_and(|w| w.place == Where::Window) {
                 self.close_video(); // issue #13 item 31
             } else if self.eq_open {
                 self.eq_open = false;
                 self.save_state();
             } else if self.info.is_some() {
                 self.info = None;
+            } else if !had_dialog && self.video_win.as_ref().is_some_and(|w| w.page.is_some()) {
+                self.close_video(); // 2.54: the cover comes back
             } else if !had_dialog && self.full_screen.is_some() {
                 self.leave_full_screen(); // 2.11: Esc leaves the full-screen player
             } else if crate::renaming::select_kind(&self.page).is_some()

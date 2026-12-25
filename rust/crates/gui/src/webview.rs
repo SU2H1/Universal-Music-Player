@@ -8,6 +8,13 @@
 //! `View::place()` puts it where the window's content is, in pixels, and it hides whenever
 //! something of the player lies over it (`videowin::covered()`).
 //!
+//! 2.54: it shows an address (`Show::Address`) or a page of the player's own (`Show::Page`,
+//! `videopage.html` around YouTube's player for other sites).  YouTube plays only for a page that
+//! says where it is (its error 153 otherwise), so the player's own page has the address `HOME`:
+//! on Windows through a protocol of its own, which WebView2 shows as an https address, and on
+//! macOS as the page's base address.  What the page says (`window.ipc.postMessage()`) comes back
+//! as `Said`.
+//!
 //! `tests/webview_window.rs` opens a real one on CI's Windows and macOS runners.
 
 /// Whether a page can be shown inside the player on this system.
@@ -37,6 +44,41 @@ pub fn allowed(url: &str) -> bool {
     ["https://", "http://", "about:blank", "about:srcdoc", "blob:https://", "blob:http://"].iter().any(|x| u.starts_with(x))
 }
 
+/// The address of the player's own page around a video (nothing answers there: the page is given
+/// to the view, and the address is what YouTube's player is told of the page it is in).
+pub const HOME: &str = "https://ump-video.localhost/";
+
+/// What a view shows.
+#[derive(Clone, Debug, PartialEq)]
+#[cfg_attr(not(any(windows, target_os = "macos")), allow(dead_code))]
+pub enum Show {
+    Address(String),
+    /// a page of the player's own
+    Page(String),
+}
+
+/// What a page said to the player.
+#[derive(Clone, Debug, PartialEq)]
+#[cfg_attr(not(any(windows, target_os = "macos")), allow(dead_code))]
+pub enum Said {
+    /// the player's own page: YouTube's player will not play the video (its error's number)
+    Refused(i32),
+    /// the page went into full screen, or left it
+    Full(bool),
+}
+
+/// The message `text` of the page at `from` (None: nothing the player listens to; any page may
+/// say anything).
+#[cfg_attr(not(any(windows, target_os = "macos", test)), allow(dead_code))]
+pub fn said(from: &str, text: &str) -> Option<Said> {
+    match text {
+        "full" => Some(Said::Full(true)),
+        "unfull" => Some(Said::Full(false)),
+        _ if from.starts_with(HOME) => text.strip_prefix("error ").and_then(|n| n.trim().parse().ok()).map(Said::Refused),
+        _ => None,
+    }
+}
+
 #[cfg(any(windows, target_os = "macos"))]
 pub use native::View;
 
@@ -48,6 +90,8 @@ mod native {
     use wry::raw_window_handle::HasWindowHandle;
     use wry::{NewWindowResponse, PermissionResponse, Rect, WebContext, WebView, WebViewBuilder};
 
+    use super::{Said, Show};
+
     /// A place in the window, in its pixels: left, top, width, height.
     pub type Place = [i32; 4];
 
@@ -56,9 +100,21 @@ mod native {
         view: WebView,
         /// where the cookies are kept (Windows; the view must not outlive it)
         _context: WebContext,
+        /// the player's own page, as the view asks for it
+        #[cfg(windows)]
+        page: std::sync::Arc<std::sync::Mutex<String>>,
         place: Place,
         shown: bool,
+        zoom: f64,
     }
+
+    /// The player's own page has YouTube's `player`; any other page has its videos.
+    const PAUSE: &str = "if (typeof player == 'object' && player && player.pauseVideo) player.pauseVideo(); else document.querySelectorAll('video').forEach(v => v.pause());";
+
+    /// WebView2 keeps a page's full screen inside the view: the player is told, and gives the
+    /// view the whole screen (WKWebView has a full screen of its own).
+    #[cfg(windows)]
+    const TELL_FULL: &str = "document.addEventListener('fullscreenchange', () => window.ipc.postMessage(document.fullscreenElement ? 'full' : 'unfull'));";
 
     fn rect(p: Place) -> Rect {
         Rect {
@@ -68,14 +124,14 @@ mod native {
     }
 
     impl View {
-        /// Opens `url` in a view at `place` of the window `parent`.  Its cookies (a consent
+        /// Opens `show` in a view at `place` of the window `parent`.  Its cookies (a consent
         /// given once, say) are kept in `data` on Windows and by the system on macOS.
-        /// `open_link` gets the addresses that ask for a window of their own.
-        pub fn open(parent: &impl HasWindowHandle, url: &str, place: Place, data: &Path, open_link: fn(&str)) -> Result<View, String> {
+        /// `open_link` gets the addresses that ask for a window of their own, `tell` what the
+        /// page says.
+        pub fn open(parent: &impl HasWindowHandle, show: &Show, place: Place, data: &Path, open_link: fn(&str), tell: Box<dyn Fn(Said)>) -> Result<View, String> {
             let mut context = WebContext::new(Some(data.to_path_buf()));
-            let view = WebViewBuilder::new_with_web_context(&mut context)
+            let builder = WebViewBuilder::new_with_web_context(&mut context)
                 .with_bounds(rect(place))
-                .with_url(url)
                 .with_autoplay(true)
                 .with_accept_first_mouse(true)
                 .with_navigation_handler(|url| super::allowed(&url))
@@ -87,9 +143,67 @@ mod native {
                 })
                 .with_download_started_handler(|_, _| false)
                 .with_permission_handler(|_| PermissionResponse::Deny)
-                .build_as_child(parent)
-                .map_err(|e| e.to_string())?;
-            Ok(View { view, _context: context, place, shown: true })
+                .with_ipc_handler(move |r| {
+                    if let Some(said) = super::said(&r.uri().to_string(), r.body()) {
+                        tell(said);
+                    }
+                });
+            #[cfg(windows)]
+            let page = std::sync::Arc::new(std::sync::Mutex::new(String::new()));
+            #[cfg(windows)]
+            let builder = {
+                use wry::WebViewBuilderExtWindows;
+                let page = page.clone();
+                builder
+                    .with_https_scheme(true)
+                    .with_custom_protocol("ump-video".into(), move |_, _| {
+                        let html = page.lock().unwrap().clone().into_bytes();
+                        wry::http::Response::builder()
+                            .header("Content-Type", "text/html; charset=utf-8")
+                            .header("Cache-Control", "no-store")
+                            .body(std::borrow::Cow::Owned(html))
+                            .expect("a response")
+                    })
+                    .with_initialization_script_for_main_only(TELL_FULL, true)
+            };
+            let view = builder.build_as_child(parent).map_err(|e| e.to_string())?;
+            let view = View {
+                view,
+                _context: context,
+                #[cfg(windows)]
+                page,
+                place,
+                shown: true,
+                zoom: 1.0,
+            };
+            view.show(show);
+            Ok(view)
+        }
+
+        /// Shows another page.
+        pub fn show(&self, show: &Show) {
+            match show {
+                Show::Address(url) => {
+                    let _ = self.view.load_url(url);
+                }
+                #[cfg(windows)]
+                Show::Page(html) => {
+                    *self.page.lock().unwrap() = html.clone();
+                    let _ = self.view.load_url(super::HOME);
+                }
+                #[cfg(target_os = "macos")]
+                Show::Page(html) => {
+                    use objc2::rc::Retained;
+                    use objc2::runtime::AnyObject;
+                    use objc2_foundation::{NSString, NSURL};
+                    use wry::WebViewExtMacOS;
+                    let web = self.view.webview();
+                    let Some(home) = NSURL::URLWithString(&NSString::from_str(super::HOME)) else { return };
+                    // SAFETY: WKWebView's loadHTMLString:baseURL: takes a string and an address and
+                    // returns a WKNavigation or nil; the view lives on this (the main) thread
+                    let _: Option<Retained<AnyObject>> = unsafe { objc2::msg_send![&*web, loadHTMLString: &*NSString::from_str(html), baseURL: &*home] };
+                }
+            }
         }
 
         /// Shows the view at `place`, or hides it (None).
@@ -104,13 +218,22 @@ mod native {
             }
         }
 
-        pub fn go_to(&self, url: &str) {
-            let _ = self.view.load_url(url);
+        /// The address of the page it shows now (None: the player's own page).
+        pub fn address(&self) -> Option<String> {
+            self.view.url().ok().filter(|u| super::allowed(u) && !u.starts_with("about:") && !u.starts_with(super::HOME))
         }
 
-        /// The address of the page it shows now.
-        pub fn address(&self) -> Option<String> {
-            self.view.url().ok().filter(|u| super::allowed(u) && !u.starts_with("about:"))
+        /// Pauses the video of the page (it is out of sight).
+        pub fn pause(&self) {
+            let _ = self.view.evaluate_script(PAUSE);
+        }
+
+        /// Draws the page smaller (below 1.0): a page made for a whole browser window, in a place
+        /// that is much smaller.
+        pub fn zoom(&mut self, zoom: f64) {
+            if (zoom - self.zoom).abs() > 0.005 && self.view.zoom(zoom).is_ok() {
+                self.zoom = zoom;
+            }
         }
 
         /// The keyboard goes back to the player.
@@ -122,6 +245,19 @@ mod native {
 
 #[cfg(test)]
 mod tests {
+    /// 2.54: what the player listens to: an error only from its own page, full screen from any.
+    #[test]
+    fn a_page_says_only_what_the_player_knows_254() {
+        use super::{said, Said, HOME};
+        assert_eq!(said(HOME, "error 150"), Some(Said::Refused(150)));
+        assert_eq!(said("https://www.youtube.com/watch?v=x", "error 150"), None);
+        assert_eq!(said("https://www.youtube.com/watch?v=x", "full"), Some(Said::Full(true)));
+        assert_eq!(said(HOME, "unfull"), Some(Said::Full(false)));
+        for no in ["", "error", "error x", "play", "Full"] {
+            assert_eq!(said(HOME, no), None, "{no}");
+        }
+    }
+
     #[test]
     fn only_web_pages_are_allowed() {
         for ok in ["https://www.youtube.com/watch?v=x", "http://example.com", "about:blank", "blob:https://www.youtube.com/1", "HTTPS://A.B"] {
