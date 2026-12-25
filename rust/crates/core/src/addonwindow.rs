@@ -140,9 +140,10 @@ fn number(v: &Value, key: &str, fallback: f64) -> f64 {
     v.get(key).and_then(Value::as_f64).filter(|n| n.is_finite()).unwrap_or(fallback)
 }
 
-/// The keys an add-on names (`keys`), as egui names them ("Space", "ArrowLeft", "A").
+/// The keys an add-on names (`keys`), as egui names them ("Space", "ArrowLeft", "A").  Esc stays
+/// the player's: it closes what the add-on has open.
 pub(crate) fn keys(v: &Value) -> Vec<String> {
-    let of = |k: &Value| k.as_str().filter(|k| !k.is_empty() && k.len() <= 20 && *k != "Escape").map(str::to_string);
+    let of = |k: &Value| k.as_str().filter(|k| !k.is_empty() && k.len() <= 20 && !["Escape", "Esc"].contains(k)).map(str::to_string);
     v.get("keys").and_then(Value::as_array).map(|k| k.iter().filter_map(of).take(MAX_KEYS).collect()).unwrap_or_default()
 }
 
@@ -376,7 +377,7 @@ mod tests {
     #[test]
     fn a_page_holds_lists_fields_and_pictures_256() {
         let v = json::parse(
-            r##"{"page": {"title": "Radio", "every": 5, "keys": ["Space", "Escape", 3], "controls": [
+            r##"{"page": {"title": "Radio", "every": 5, "keys": ["Space", "Escape", "Esc", 3], "controls": [
                 {"kind": "field", "key": "find", "value": " jazz", "hint": "Search", "focus": true},
                 {"kind": "row", "shares": [2], "controls": [{"kind": "toggle", "key": "on", "label": "On", "value": true}, {"kind": "line"}, {"kind": "row", "controls": []}]},
                 {"kind": "list", "key": "stations", "rows": [{"key": "1", "title": "One", "song": {"path": "/m/a.flac"}, "selected": true}, {"title": "no key"}], "menu": [{"key": "drop", "title": "Remove"}]},

@@ -16,7 +16,7 @@ use realhires::addons::{self as a, Status};
 use realhires::i18n;
 use realhires::json::Value;
 use realhires::settings::Settings;
-use realhires::{musiclib, playerstate, tr};
+use realhires::{musiclib, playerstate};
 use std::process::Command;
 use std::time::{Duration, Instant};
 

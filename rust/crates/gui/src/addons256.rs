@@ -246,9 +246,12 @@ fn an_add_on_reaches_the_whole_player_and_the_users_files_only_after_a_question_
     }
     assert!(files(&bin) >= 1, "it is in the bin");
 
-    // ---- an add-on that is off is told nothing, and what it still asks is not shown
+    // ---- an add-on that was switched off asks nothing more: its next question never comes
+    done(ctx, p, r#"{"call": "ask", "key": "first", "text": "Still there?"}"#);
     done(ctx, p, r#"{"call": "ask", "key": "late", "text": "Too late?"}"#);
+    run_until(ctx, p, "the question", |p| p.confirm.is_some());
     p.addons.list.set_on(RELAY, false);
+    button(ctx, p, "Cancel");
     settle(ctx, p);
     assert!(p.confirm.is_none());
     p.engine.stop();
