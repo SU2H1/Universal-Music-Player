@@ -4,8 +4,9 @@
 //! be fake, and what the automatic check does with it.
 
 use egui::{pos2, vec2, Event, Rect};
+use realhires::fix::{plan_fix, run_fix_in, FixGate};
 use realhires::settings::Settings;
-use realhires::verdict::Verdict;
+use realhires::verdict::{analyze_file, Verdict};
 use realhires::{i18n, musiclib, playerstate};
 use std::path::Path;
 use std::process::Command;
@@ -224,8 +225,18 @@ fn the_automatic_check_asks_once_and_a_scan_says_why_nothing_was_fixed() {
     p.on_exit();
     drop(p);
 
-    // ---- originals would be deleted: the user is asked first, once for the song as it is
+    // ---- the app was closed while a song was being fixed: it stays as it was, with nothing left
+    // beside it
+    let fake = analyze_file(&song, None, false, false, Some(&cfg));
     cfg.fix_bits = "16-bit for CD-sourced files".into();
+    let gate = FixGate::default();
+    gate.close(Duration::ZERO);
+    let outcome = run_fix_in(&plan_fix(&fake, &cfg).unwrap(), &cfg, &gate);
+    assert!(!outcome.ok && outcome.message.contains("the app was closed"), "{}", outcome.message);
+    assert_eq!(std::fs::read(&song).unwrap(), before);
+    assert_eq!(std::fs::read_dir(&folder).unwrap().count(), 1);
+
+    // ---- originals would be deleted: the user is asked first, once for the song as it is
     cfg.fix_backup = "Delete it (no backup)".into();
     let (ctx, mut p) = start(&cfg);
     run_until(&ctx, &mut p, "the question", |p| p.scanner.confirm.is_some());
