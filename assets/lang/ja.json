@@ -1326,7 +1326,7 @@
   "Add a Computer…": "コンピュータを追加…",
   "Music from {name} can't get through": "「{name}」の音楽が届きません",
   "{name} no longer accepts this device. Pair them again.": "「{name}」はこのデバイスを受け付けなくなりました。もう一度ペアリングしてください。",
-  "{name} can't be reached. Check that it is on with this app open there, and that both devices are on the same network. To use it from any network, choose Show a Code… on the Network page there and type the code here.": "「{name}」に接続できません。電源が入っていてこのアプリが開いていること、両方のデバイスが同じネットワークにつながっていることを確認してください。どのネットワークからでも使うには、コードでペアリングしてください。「{name}」で「ネットワーク」を開き、「コードを表示…」を選びます。",
+  "{name} can't be reached. Check that it is on with this app open there, and that both devices are on the same network. To use it from any network, choose Show a Code… on the Network page there and type the code here.": "「{name}」に接続できません。電源が入っていてこのアプリが開いていること、両方のデバイスが同じネットワークにつながっていることを確認してください。どのネットワークからでも使うには、コードでペアリングしてください。相手のデバイスで「ネットワーク」を開いて「コードを表示…」を選び、そのコードをここに入力します。",
   "The other device did not answer. It may be turned off, asleep or offline, or the app is not open there.": "相手のデバイスから応答がありません。電源が切れている、スリープしている、オフラインになっている、またはアプリが開いていない可能性があります。",
   "This device could not reach the internet, which the connection to the other device needs.": "このデバイスはインターネットに接続できませんでした。相手のデバイスとの接続にはインターネットが必要です。",
   "No device answered to this code. Check that it is typed as shown, and that the other device still shows it.": "このコードに応答するデバイスがありません。表示どおりに入力されていること、相手のデバイスにまだコードが表示されていることを確認してください。",
