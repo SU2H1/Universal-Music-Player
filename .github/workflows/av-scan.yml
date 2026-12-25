@@ -132,8 +132,10 @@ jobs:
           shopt -s nullglob
           mapfile -t INNER < inner-args.txt
           # The page describes only this version; its section comes from RELEASE_NOTES.md.
-          NOTES=(--tag "${{ steps.rel.outputs.tag }}" --notes-in notes.md --notes-out release-notes.md
-                 --whats-new packaging/RELEASE_NOTES.md)
+          NOTES=(--tag "${{ steps.rel.outputs.tag }}" --notes-in notes.md --notes-out release-notes.md)
+          # Desktop releases carry their "What's new" from RELEASE_NOTES.md; an Android
+          # release (tag android-vX.Y.Z) keeps its own notes and only gets the scan section.
+          case "${{ steps.rel.outputs.tag }}" in android-*) ;; *) NOTES+=(--whats-new packaging/RELEASE_NOTES.md) ;; esac
           if [ "${{ inputs.notes_only }}" = true ]; then
             python3 packaging/av_scan.py "${NOTES[@]}" --notes-only
             exit 0
