@@ -1,0 +1,41 @@
+name: probe
+on:
+  push:
+    branches: ["claude/project-thread-tfcixs"]
+jobs:
+  probe:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v5
+      - shell: bash
+        run: |
+          mkdir -p /tmp/p && cp -r rust/crates/gui/tests rust/crates/gui/src /tmp/p/ 2>/dev/null || true
+          mkdir -p probe/tests probe/src && cp rust/crates/gui/tests/video_probe.rs probe/tests/ && cp rust/crates/gui/src/webview.rs rust/crates/gui/src/videopage.html probe/src/ && echo "fn main(){}" > probe/src/main.rs
+          cat > probe/Cargo.toml <<'T'
+          [package]
+          name = "probe"
+          version = "0.1.0"
+          edition = "2021"
+          [workspace]
+          [dependencies]
+          winit = "0.30"
+          wry = { version = "0.58", default-features = false }
+          [target.'cfg(target_os = "macos")'.dependencies]
+          objc2 = "0.6.5"
+          objc2-foundation = { version = "0.3.2", default-features = false, features = ["std", "NSGeometry", "NSString", "NSURL"] }
+          [[test]]
+          name = "video_probe"
+          harness = false
+          T
+          cd probe
+          cargo test --test video_probe -- jNQXAC9IVRw aqz-KE-bpKQ dQw4w9WgXcQ kJQP7kiw5Fk SX_ViT4Ra7k aaaaaaaaaaa "url:https://www.youtube.com/watch?v=jNQXAC9IVRw"
+      - if: always()
+        uses: actions/upload-artifact@v5
+        with:
+          name: shots-${{ matrix.os }}
+          path: probe/shot-*.png

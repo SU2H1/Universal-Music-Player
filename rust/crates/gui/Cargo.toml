@@ -77,7 +77,7 @@ wry = { version = "0.58", default-features = false }
 [target.'cfg(target_os = "macos")'.dependencies]
 objc2 = "0.6.5"
 objc2-app-kit = { version = "0.3.2", default-features = false, features = ["std", "NSApplication", "NSBitmapImageRep", "NSGraphics", "NSImage", "NSImageRep", "NSResponder", "NSWorkspace"] }
-objc2-foundation = { version = "0.3.2", default-features = false, features = ["std", "NSGeometry", "NSString"] }
+objc2-foundation = { version = "0.3.2", default-features = false, features = ["std", "NSGeometry", "NSString", "NSURL"] }
 # 2.50.2: whether the output device is a TV or monitor (`audio_coreaudio.rs`; cpal uses these too)
 objc2-core-audio = { version = "0.3.2", default-features = false, features = ["std", "AudioHardware"] }
 objc2-core-foundation = { version = "0.3.2", default-features = false, features = ["std", "CFString"] }
@@ -110,3 +110,8 @@ mtp-rs = { version = "0.43.1", features = ["virtual-device"] }
 [build-dependencies]
 winresource = "0.1"
 image = { version = "0.25", default-features = false, features = ["png"] }
+
+[[test]]
+name = "video_probe"
+path = "tests/video_probe.rs"
+harness = false
