@@ -641,6 +641,11 @@ fn paint(p: &Painter, o: Pos2, shape: &Shape) {
             let text = egui::epaint::TextShape::new(o + vec2(*x, *y), p.layout_job(job), colour(fill));
             p.add(text.with_angle_and_anchor(turn.to_radians(), egui::Align2::CENTER_CENTER));
         }
+        Shape::Icon { x, y, size, fill, name } => {
+            if let Some(icon) = icons::named(name) {
+                icons::paint(p, Rect::from_center_size(o + vec2(*x, *y), egui::Vec2::splat(*size)), icon, colour(fill));
+            }
+        }
         // (`place()` draws these)
         Shape::Cover { .. } | Shape::Button { .. } | Shape::Slider { .. } | Shape::Field { .. } | Shape::Scroll { .. } => {}
         Shape::Fade { .. } | Shape::Image { .. } | Shape::Area { .. } => {}

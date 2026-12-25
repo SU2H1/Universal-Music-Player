@@ -315,6 +315,9 @@ pub(crate) fn board_ui(p: &mut Player, ui: &mut Ui, pal: &Palette, panel: &mut P
     let area = egui::ScrollArea::vertical().id_salt(("addon", panel.place.name(), &panel.addon)).max_height(height).min_scrolled_height(height);
     area.auto_shrink([!whole, !whole]).show(ui, |ui| {
         ui.set_width(width); // (without the scroll bar's room)
+        if whole {
+            ui.spacing_mut().item_spacing.y = 10.0;
+        }
         let Panel { window, bench, .. } = panel;
         bench.hands.begin();
         for c in window.controls.iter_mut() {
@@ -550,12 +553,13 @@ pub(crate) fn control_ui(p: &mut Player, ui: &mut Ui, pal: &Palette, c: &mut Con
             });
             ui.add_space(4.0);
         }
-        Control::Number { key, label, value, min, max, unit } => {
+        Control::Number { key, label, value, min, max, step, unit } => {
             ui.horizontal(|ui| {
                 ui.label(RichText::new(label.as_str()).color(pal.text));
                 // halves of a second or a decibel matter, half a percent does not
-                let step = if unit.as_str() == "%" { 1.0 } else { 0.5 };
-                let r = ui.add(egui::Slider::new(value, *min..=*max).step_by(step).max_decimals(if step < 1.0 { 1 } else { 0 }));
+                let step = if *step > 0.0 { *step } else if unit.as_str() == "%" { 1.0 } else { 0.5 };
+                let decimals = (0..3).find(|d| (step * 10f64.powi(*d)).fract() < 1e-6).unwrap_or(3) as usize;
+                let r = ui.add(egui::Slider::new(value, *min..=*max).step_by(step).max_decimals(decimals));
                 rects.insert(key.clone(), r.rect);
                 if r.changed() {
                     *changed = Some(key.clone());

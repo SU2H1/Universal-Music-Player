@@ -109,7 +109,7 @@ const DATA_FOLDER: &str = "data";
 
 // ----------------------------------------------------------------------- the texts ---
 pub const QUESTION: &str = "An add-on is a program that runs inside the player with the player's rights: it can read and change your files. Install only add-ons you trust.";
-pub const NOTE: &str = "Add-ons are programs made for this player (a .dll file on Windows, a .dylib file on macOS, a .so file on Linux). They add commands to the songs' menus, follow what is played or change the sound; each one can be switched off or removed here.";
+pub const NOTE: &str = "Add-ons are programs made for this player (a .dll file on Windows, a .dylib file on macOS, a .so file on Linux). They add pages and commands in the menus, follow what is played or change the sound; each one can be switched off or removed here.";
 /// APK 1.1: the note on a phone, where an add-on's song commands are not offered (the user's
 /// rule of 2026-12-14: no add-ons in any phone menu).
 pub const NOTE_ANDROID: &str = "Add-ons are programs made for this player; on Android an add-on is a .so file made for Android on a 64-bit ARM processor. They follow what is played or change the sound, and each one can be switched off or removed here. The commands an add-on adds to the songs' menus are offered by the desktop version only.";

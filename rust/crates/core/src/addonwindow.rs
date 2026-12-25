@@ -59,7 +59,8 @@ pub enum Control {
     /// a song's waveform with a marker the user moves (`value`: its second); `length` seconds from
     /// the marker on are tinted, falling (`out`) or rising
     Waveform { key: String, song: String, label: String, value: f64, length: f64, out: bool },
-    Number { key: String, label: String, value: f64, min: f64, max: f64, unit: String },
+    /// (`step`, 2.56: what it moves by; 0: as the player finds fit)
+    Number { key: String, label: String, value: f64, min: f64, max: f64, step: f64, unit: String },
     /// one of several texts, chosen from a list
     Choice { key: String, label: String, value: String, choices: Vec<String> },
     /// a file on the computer ("": none); `choose`: the button that opens the system's dialog
@@ -224,7 +225,7 @@ impl Control {
             "number" if !key.is_empty() => {
                 let min = number(v, "min", 0.0);
                 let max = number(v, "max", 100.0).max(min);
-                Some(Control::Number { key, label, value: number(v, "value", min).clamp(min, max), min, max, unit: text(v, "unit", 20) })
+                Some(Control::Number { key, label, value: number(v, "value", min).clamp(min, max), min, max, step: number(v, "step", 0.0).max(0.0), unit: text(v, "unit", 20) })
             }
             "choice" if !key.is_empty() => {
                 let of = |v: &Value| v.as_str().map(|s| s.chars().take(MAX_TEXT).collect::<String>()).filter(|s| !s.is_empty());
@@ -434,7 +435,7 @@ mod tests {
                 Control::Song { key: "next".into(), song: None, empty: "None yet".into(), choose: "Choose…".into() },
                 Control::Waveform { key: "out".into(), song: "/m/a b.flac".into(), label: String::new(), value: 61.5, length: 8.0, out: true },
                 Control::Waveform { key: "in".into(), song: "/m/b.flac".into(), label: String::new(), value: 0.0, length: 0.0, out: false },
-                Control::Number { key: "fade".into(), label: "Blend".into(), value: 30.0, min: 0.0, max: 30.0, unit: "s".into() },
+                Control::Number { key: "fade".into(), label: "Blend".into(), value: 30.0, min: 0.0, max: 30.0, step: 0.0, unit: "s".into() },
                 Control::Buttons(vec![b("go", "Go", true), b("no", "No", false)]),
             ]
         );

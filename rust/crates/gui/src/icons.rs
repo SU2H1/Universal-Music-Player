@@ -123,20 +123,75 @@ fn heart_points(c: Pos2, s: f32) -> Vec<Pos2> {
         .collect()
 }
 
-/// A polyline with round joins (egui's miter joins spike at sharp corners).
-/// 2.52: the icon an add-on names for its entry in the sidebar and on the Library page
-/// (`docs/components.md`, "icon"); the microphone is Karaoke's, which names none.
-pub fn named(name: &str) -> Icon {
-    match name {
-        "clock" => Icon::Clock,
-        "flame" => Icon::Flame,
-        "note" => Icon::Note,
-        "sparkle" => Icon::Sparkle,
-        "video" => Icon::Video,
-        _ => Icon::Microphone,
-    }
+/// The icons add-ons can name (2.52 for their entry in the sidebar and on the Library page, 2.56
+/// also in their pictures; `docs/components.md`, "Icons").
+const NAMED: [(&str, Icon); 59] = [
+    ("play", Icon::Play),
+    ("pause", Icon::Pause),
+    ("next", Icon::Next),
+    ("previous", Icon::Previous),
+    ("shuffle", Icon::Shuffle),
+    ("repeat", Icon::Repeat),
+    ("repeat_one", Icon::RepeatOne),
+    ("heart", Icon::Heart),
+    ("heart_filled", Icon::HeartFilled),
+    ("thumb_down", Icon::ThumbDown),
+    ("speaker", Icon::Speaker),
+    ("speaker_muted", Icon::SpeakerMuted),
+    ("lyrics", Icon::Lyrics),
+    ("up_next", Icon::UpNext),
+    ("equalizer", Icon::Equalizer),
+    ("clock", Icon::Clock),
+    ("person", Icon::Person),
+    ("people", Icon::People),
+    ("albums", Icon::Albums),
+    ("note", Icon::Note),
+    ("genres", Icon::Genres),
+    ("gear", Icon::Gear),
+    ("check", Icon::Check),
+    ("search", Icon::Search),
+    ("back", Icon::Back),
+    ("more", Icon::More),
+    ("folder", Icon::Folder),
+    ("playlist", Icon::Playlist),
+    ("calendar", Icon::Calendar),
+    ("composer", Icon::Composer),
+    ("chart", Icon::Chart),
+    ("library", Icon::Library),
+    ("chevron_up", Icon::ChevronUp),
+    ("chevron_down", Icon::ChevronDown),
+    ("close", Icon::Close),
+    ("tiles", Icon::Tiles),
+    ("list_view", Icon::ListView),
+    ("filter", Icon::Filter),
+    ("mood", Icon::Mood),
+    ("tempo", Icon::Tempo),
+    ("sparkle", Icon::Sparkle),
+    ("video", Icon::Video),
+    ("refresh", Icon::Refresh),
+    ("map", Icon::Map),
+    ("pin", Icon::Pin),
+    ("full_screen", Icon::FullScreen),
+    ("exit_full_screen", Icon::ExitFullScreen),
+    ("plus", Icon::Plus),
+    ("microphone", Icon::Microphone),
+    ("network", Icon::Network),
+    ("phone", Icon::Phone),
+    ("computer", Icon::Computer),
+    ("info", Icon::Info),
+    ("book", Icon::Book),
+    ("home", Icon::Home),
+    ("lock", Icon::Lock),
+    ("unlock", Icon::Unlock),
+    ("trash", Icon::Trash),
+    ("flame", Icon::Flame),
+];
+
+pub fn named(name: &str) -> Option<Icon> {
+    NAMED.iter().find(|n| n.0 == name).map(|n| n.1)
 }
 
+/// A polyline with round joins (egui's miter joins spike at sharp corners).
 fn poly(p: &Painter, pts: &[Pos2], stroke: Stroke, closed: bool) {
     let n = pts.len();
     if n < 2 {

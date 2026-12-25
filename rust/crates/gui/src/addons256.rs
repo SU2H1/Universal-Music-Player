@@ -283,6 +283,7 @@ fn an_add_on_has_a_page_a_panel_menus_keys_and_pictures_256() {
           {{"kind": "fade", "x": 0, "y": 0, "w": 300, "h": 120, "from": "#000000", "to": "#ffffff"}},
           {{"kind": "image", "x": 0, "y": 0, "w": 100, "h": 100, "pixels": "dot"}},
           {{"kind": "words", "x": 110, "y": 4, "w": 80, "size": 14, "fill": "#ff0000", "text": "Words over a few lines"}},
+          {{"kind": "icon", "x": 150, "y": 100, "size": 20, "fill": "#ffffff", "name": "play"}},
           {{"kind": "area", "x": 200, "y": 0, "w": 100, "h": 100, "key": "pad"}}]}},
         {{"kind": "list", "key": "found", "menu": [{{"key": "drop", "title": "Drop it"}}], "rows": [
           {{"key": "a", "title": "Row A", "line": "below", "end": "1", "song": {0}}}, {{"key": "b", "title": "Row B", "selected": true}}]}},
@@ -394,6 +395,21 @@ fn an_add_on_has_a_page_a_panel_menus_keys_and_pictures_256() {
     let m = told(ctx, p, "the stage's key", of_type("key"));
     assert_eq!((text(&m, "key"), text(&m, "in")), ("Space", "stage"));
     assert!(!p.is_playing());
+    p.close_addon_stage();
+
+    // ---- in every layout: its entry, its page and its panel
+    for style in ["mainstream", "ethical", "skinhead"] {
+        p.set_style(style);
+        p.go(Page::Library);
+        let t = settle(ctx, p);
+        assert!(has(&t, "Test Relay"), "{style}: {:?}", t.iter().map(|x| &x.0).collect::<Vec<_>>());
+        p.go(Page::Addon(RELAY.into()));
+        says(ctx, p, &page);
+        says(ctx, p, r#"{"side": {"title": "Beside it", "controls": [{"kind": "text", "text": "Up next"}]}}"#);
+        let t = settle(ctx, p);
+        assert!(has(&t, "All of it") && has(&t, "Beside it"), "{style}: {:?}", t.iter().map(|x| &x.0).collect::<Vec<_>>());
+        p.close_addon_side();
+    }
     p.addons.list.set_on(RELAY, false);
     settle(ctx, p);
     assert!(p.addons.stage.is_none() && p.addons.page.is_none());

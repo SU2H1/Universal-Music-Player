@@ -79,6 +79,8 @@ pub enum Shape {
     Image { x: f32, y: f32, w: f32, h: f32, round: f32, fit: Fit, alpha: f32, turn: f32, file: String, pixels: String },
     /// 2.56: text over at most `lines` lines as wide as `w`, `y` its top
     Words { x: f32, y: f32, w: f32, size: f32, align: Align, fill: Colour, bold: bool, lines: usize, turn: f32, text: String },
+    /// 2.56: one of the player's own icons (`icons::named()` in the app) around `x`, `y`
+    Icon { x: f32, y: f32, size: f32, fill: Colour, name: String },
     /// 2.56: a part where the add-on follows the pointer itself (`wheel`: the wheel too, which
     /// then scrolls nothing else there)
     Area { x: f32, y: f32, w: f32, h: f32, key: String, hand: bool, wheel: bool },
@@ -242,6 +244,7 @@ impl Shape {
                 let lines = v.get("lines").map_or(100, |_| number(v, "lines").clamp(1.0, 1_000.0) as usize);
                 Some(Shape::Words { x, y, w, size, align, fill: fill.unwrap_or(WHITE), bold: yes("bold"), lines, turn: number(v, "turn"), text: long })
             }
+            "icon" => Some(Shape::Icon { x, y, size, fill: fill.unwrap_or(WHITE), name: text(v, "name") }),
             "area" => Some(Shape::Area { x, y, w, h, key: key()?, hand: yes("hand"), wheel: yes("wheel") }),
             "scroll" if parts => {
                 let long = v.get("long").and_then(Value::as_f64).filter(|n| n.is_finite()).unwrap_or(0.0).clamp(0.0, 10_000_000.0) as f32;
@@ -496,16 +499,18 @@ mod tests {
                 {"kind": "image", "w": 9, "h": 9, "pixels": "scope", "turn": 45},
                 {"kind": "image", "w": 9, "h": 9, "file": "/p/a.jpg", "fit": "cover", "alpha": 0},
                 {"kind": "words", "w": 90, "size": 14, "text": "One\nTwo", "lines": 2},
-                {"kind": "area", "key": "pad", "w": 9, "h": 9, "hand": true}, {"kind": "area", "w": 9, "h": 9}]}}"##,
+                {"kind": "area", "key": "pad", "w": 9, "h": 9, "hand": true}, {"kind": "area", "w": 9, "h": 9},
+                {"kind": "icon", "size": 20, "name": "play"}]}}"##,
         )
         .unwrap();
         let Some(Wish::Show(s)) = wish(&v) else { panic!() };
-        assert_eq!((s.shapes.len(), s.keys), (5, vec!["Space".to_string()]));
+        assert_eq!((s.shapes.len(), s.keys), (6, vec!["Space".to_string()]));
         assert!(matches!(s.shapes[0], Shape::Fade { from: [0, 0, 0, 255], to: [0, 0, 0, 0], across: true, .. }));
         assert!(matches!(&s.shapes[1], Shape::Image { fit: Fit::Contain, alpha: 1.0, turn: 45.0, pixels, .. } if pixels == "scope"));
         assert!(matches!(&s.shapes[2], Shape::Image { fit: Fit::Cover, alpha: 0.0, file, .. } if file == "/p/a.jpg"));
         assert!(matches!(&s.shapes[3], Shape::Words { lines: 2, bold: false, text, .. } if text == "One\nTwo"));
         assert!(matches!(&s.shapes[4], Shape::Area { hand: true, wheel: false, .. }));
+        assert!(matches!(&s.shapes[5], Shape::Icon { size: 20.0, name, .. } if name == "play"));
     }
 
     #[test]

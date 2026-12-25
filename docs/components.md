@@ -368,7 +368,7 @@ too. `dsp` (default `false`) set to `true` says that the add-on
 processes the sound, so the player calls its `process` (see below). `scene` (default `false`) set to `true` says that it
 answers the `album` message with a scene (see "Scenes"). `window` (2.42, default `false`) set to `true` says that it has a
 window of its own, which Settings → Add-ons opens with **Open…** (see below). `stage` (2.44, default `false`) set to
-`true` says that it has a screen of its own, which its own entry in the sidebar and on the Library page (2.46, named as the add-on) and Settings → Add-ons ▸ **Open its screen** open (see "A stage"). `icon` (2.52) names what that entry wears: `clock`, `flame`, `note`, `sparkle` or `video` (anything else: a microphone). `page` and `side` (2.56, default
+`true` says that it has a screen of its own, which its own entry in the sidebar and on the Library page (2.46, named as the add-on) and Settings → Add-ons ▸ **Open its screen** open (see "A stage"). `icon` (2.52) names what that entry wears, one of the icons listed under "Icons" (`clock`, `flame`, `note`, `sparkle` and `video` before 2.56; without one a microphone, or a note for an add-on that has a page and no screen). `page` and `side` (2.56, default
 `false`) set to `true` say that it has a page of its own, which its entry in the sidebar then opens instead of a stage,
 or a panel beside the pages (see "A page and a panel"). `follows` (2.56) lists what it is told changes of: `library`,
 `queue`, `likes`, `playlists`, `history`, `player`, `theme`, `page` and `seek` (see `changed` below). A description that breaks these rules is refused
@@ -521,7 +521,7 @@ no window itself: it answers every `input` message with the whole window as it i
 | `text` | `text`, with an optional `style`: `heading`, `weak` or `error` | none is sent |
 | `song` | the `song` (its path, or null) with its cover, title and artist; `empty` is shown without one. With `choose`, a button of that name opens the player's list of songs with a search box. | the song chosen |
 | `waveform` | the waveform of `song` with a marker at the second `value`, which the user clicks, drags or types; `length` seconds from the marker on are drawn as a fade that falls (`"fade": "out"`) or rises (`"in"`). While the song plays, a line shows where it is. | the second |
-| `number` | a slider from `min` to `max` | the number |
+| `number` | a slider from `min` to `max`, by `step` (2.56) at a time | the number |
 | `choice` (2.44) | a list to choose from: `choices` and the chosen `value` | the text chosen |
 | `file` (2.44) | a file on the computer: `value` (its path, or empty), a button named `choose` for the system's dialog, `types` (the endings it offers, such as `["jpg", "mp4"]`) and `none`, the name of no file | the path, or an empty text |
 | `buttons` | a row of at most 8 `buttons`, each with `key` and `title`; `"on": false` greys one out | `true`, with the button's key |
@@ -574,6 +574,7 @@ Until then the player asks for one picture after the other, at most one at a tim
 | `words` (2.56) | text over several lines: `x`, `y` (its top), `w`, `size`, `align`, `fill`, `bold`, `lines` (at most so many, the last one ends with …) and `turn` (degrees) |
 | `fade` (2.56) | a rectangle that goes from the colour `from` at its top to `to`; with `across` from its left |
 | `image` (2.56) | a picture in `x`, `y`, `w`, `h`, `round`: the `file`, or the `pixels` handed over under that name; `fit`: `contain` (whole, the default), `cover` (cut to fill) or `stretch`, `alpha` (0 to 1) and `turn` (degrees around its middle). A file is read once: give a changed one another name |
+| `icon` (2.56) | one of the player's icons around `x` and `y`: its `name` (see "Icons"), `size`, `fill`. Over a `button` it makes one that looks like the player's own |
 | `area` (2.56) | a part where the add-on follows the pointer itself: `key`, `x`, `y`, `w`, `h`, `hand` (the pointer is a hand there) and `wheel` (the wheel too). Its `input` is `{"do", "x", "y"}` from its top left corner: `down`, `move`, `up`, `leave`, or `wheel` with `by` |
 
 Positions are points from the top left corner, colours `#rrggbb` or `#rrggbbaa`, and later shapes lie over earlier ones
@@ -585,6 +586,10 @@ out. `"songs": {"key": "song", "title": "Choose a song to sing"}` (2.46) shows t
 with its search box over the picture, under that title; the song clicked comes as `input` with that key and the song as
 its value (as a window's `song` control sends it), and the add-on plays it with `play_song` when it is ready. A player
 before 2.46 leaves it out. Answer quickly: the picture is as smooth as the answers.
+
+#### Icons
+
+The names for an add-on's `icon` and for the shape `icon` (2.56): `play`, `pause`, `next`, `previous`, `shuffle`, `repeat`, `repeat_one`, `heart`, `heart_filled`, `thumb_down`, `speaker`, `speaker_muted`, `lyrics`, `up_next`, `equalizer`, `clock`, `person`, `people`, `albums`, `note`, `genres`, `gear`, `check`, `search`, `back`, `more`, `folder`, `playlist`, `calendar`, `composer`, `chart`, `library`, `chevron_up`, `chevron_down`, `close`, `tiles`, `list_view`, `filter`, `mood`, `tempo`, `sparkle`, `video`, `refresh`, `map`, `pin`, `full_screen`, `exit_full_screen`, `plus`, `microphone`, `network`, `phone`, `computer`, `info`, `book`, `home`, `lock`, `unlock`, `trash`, `flame`.
 
 #### A screen that is all the add-on's own (2.47)
 
