@@ -1,0 +1,11 @@
+{
+  "strings": {
+    "Show in Place of the Cover": "アートワークの代わりに表示",
+    "Choose a video on the page first.": "先にページで動画を選んでください。",
+    "Back to the Cover": "アートワークに戻る",
+    "This video plays only on YouTube's own page.": "この動画は YouTube のページでしか再生できません。",
+    "The video is heard on {device}, this computer's default output.": "動画の音は、このコンピューターの既定の出力「{device}」から出ます。",
+    "The address of this song's music video, or the embed code its site gives (on YouTube: Share, then Embed). Watch Music Video then shows it in place of the cover. Leave this empty to search YouTube again.": "この曲のミュージックビデオのアドレス、またはサイトの埋め込みコード（YouTube では「共有」→「埋め込む」）です。「ミュージックビデオを見る」で、アートワークの代わりに動画を表示します。空にすると、また YouTube で検索します。",
+    "Paste a web address that begins with https:// or http://, or the embed code of a video.": "https:// または http:// で始まるウェブアドレスか、動画の埋め込みコードを貼り付けてください。"
+  }
+}

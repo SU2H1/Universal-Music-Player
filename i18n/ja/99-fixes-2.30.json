@@ -5,7 +5,6 @@
     "Close the Rip Audio CD window": "「オーディオCDをリッピング」ウィンドウを閉じる",
     "The address of this song's music video, which Watch Music Video then opens instead of a YouTube search. Leave it empty to search again.": "この曲のミュージックビデオのアドレスです。「ミュージックビデオを見る」は、YouTube で検索する代わりにこのアドレスを開きます。空にすると、また検索します。",
     "Music Video Address": "ミュージックビデオのアドレス",
-    "Type a web address that begins with https:// or http://.": "https:// または http:// で始まるウェブアドレスを入力してください。",
     "Music Video Address…": "ミュージックビデオのアドレス…",
     "Right-click: Music Video Address…": "右クリック：ミュージックビデオのアドレス…",
     "Playback stops at the end of this song.": "この曲の終わりで再生を止めます。",

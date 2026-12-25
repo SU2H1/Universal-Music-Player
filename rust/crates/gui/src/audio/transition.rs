@@ -369,7 +369,7 @@ impl Engine {
 
     /// The song set to follow the one with this token (also when the decoder has begun the
     /// crossfade into it already), to set it again after the song is decoded again.
-    pub(super) fn following(&self, token: u64) -> Option<(String, Song, Option<(f64, f64)>)> {
+    pub(super) fn following(&self, token: u64) -> Following {
         if let Some(n) = self.shared.next.lock().unwrap().as_ref() {
             return Some((n.path.clone(), n.song, n.crossfade.as_ref().map(|c| (c.fade, c.length))));
         }
