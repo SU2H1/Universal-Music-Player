@@ -8,6 +8,8 @@
 //! 2.47: a stage that is the whole screen (`Stage::bare`) has no bar: the add-on's own buttons,
 //! sliders, text field and scrolling parts are placed in the picture (`place()`), and Esc still
 //! closes it, as does a Close button when the add-on stops answering.
+//! 2.56: the same shapes are drawn on an add-on's page (`addonpage.rs`), with pictures, colours that
+//! fade, texts over several lines and parts where the add-on follows the pointer itself.
 //! 2.52: a stage may come by itself when nobody uses the player (`addonidle.rs`), and says how
 //! often it needs a new picture, so that one that stands for hours costs next to nothing.
 
@@ -20,12 +22,12 @@ use std::time::{Duration, Instant};
 
 use egui::{pos2, vec2, Color32, ColorImage, CornerRadius, Frame, Galley, Margin, Painter, Pos2, Rect, RichText, Sense, Stroke, StrokeKind, TextureHandle, TextureOptions, Ui};
 use realhires::addonstage::{self as s, Align, Colour, Run, Shape, Stage, Wish};
-use realhires::addonwindow::{self, Control};
+use realhires::addonwindow;
 use realhires::addons::{self as a, Want};
 use realhires::json::Value;
 use realhires::tr;
 
-use crate::addonpanel::{control_ui, picker_ui, Bench, Picked, Picker};
+use crate::addonpanel::{control_ui, picker_ui, value_of, Bench, Picked, Picker};
 use crate::icons::{self, Icon};
 use crate::look::{self, Palette};
 use crate::player::{cover, fmt_time, Player};
@@ -83,7 +85,10 @@ pub struct StageUi {
 
 /// 2.47: what the user does with the buttons, sliders, fields and scrolling parts of a picture.
 #[derive(Default)]
-struct Hands {
+pub(crate) struct Hands {
+    /// 2.56: the add-on whose picture it is, and which of its pictures ("": the stage)
+    pub addon: String,
+    pub salt: String,
     /// the slider the user moves or just moved, where to, and whether it is still held
     slider: Option<(String, f32, bool)>,
     /// what is typed in each field shown
@@ -91,9 +96,40 @@ struct Hands {
     /// how far each part shown was scrolled
     scroll: Vec<(String, f32)>,
     /// messages for the add-on
-    told: Vec<Value>,
+    pub told: Vec<Value>,
     /// (tests) where each was drawn last, by key
-    rects: HashMap<String, Rect>,
+    pub rects: HashMap<String, Rect>,
+    /// 2.56: the areas the pointer is over
+    areas: HashMap<String, Pointer>,
+}
+
+/// 2.56: the pointer over an area, as the add-on was told of it last.
+#[derive(Clone, Copy)]
+struct Pointer {
+    at: Pos2,
+    down: bool,
+    told: Instant,
+}
+
+/// 2.56: the add-on is told of the pointer's movements at most this often.
+const MOVES: Duration = Duration::from_millis(30);
+
+impl Hands {
+    pub fn of(addon: &str) -> Hands {
+        Hands { addon: addon.to_string(), ..Default::default() }
+    }
+
+    /// 2.56: before a page's pictures are drawn, and after.
+    pub fn begin(&mut self) {
+        self.rects.clear();
+        self.scroll.clear();
+    }
+
+    /// (a field that is gone begins anew when it comes back)
+    pub fn end(&mut self) {
+        let rects = &self.rects;
+        self.fields.retain(|k, _| rects.contains_key(k));
+    }
 }
 
 /// What lies behind the stage, read or made in a thread.
@@ -267,14 +303,14 @@ impl Player {
             of: Default::default(),
             soon: true,
             backdrop: None,
-            bench: Bench::default(),
+            bench: Bench::of(addon, "stage"),
             picker: Picker::default(),
             widths: vec![],
             stale: 0,
             close_rect: None,
             heard: Instant::now(),
             finder: Picker::default(),
-            hands: Hands::default(),
+            hands: Hands::of(addon),
         });
     }
 
@@ -435,9 +471,7 @@ pub fn stage_ui(p: &mut Player, ui: &mut Ui, pal: &Palette) {
                 for shape in &stage.shapes {
                     place(p, ui, r.min, shape, &mut st.hands);
                 }
-                // (a field that is gone begins anew when it comes back)
-                let rects = &st.hands.rects;
-                st.hands.fields.retain(|k, _| rects.contains_key(k));
+                st.hands.end();
                 if st.hands.scroll != before {
                     ctx.request_repaint();
                 }
@@ -593,15 +627,31 @@ fn paint(p: &Painter, o: Pos2, shape: &Shape) {
             p.galley_with_override_text_color(o + vec2(left, y - g.size().y / 2.0), g, colour(fill));
         }
         Shape::Lyric { x, y, w, size, align, from, to, edge, runs } => lyric(p, o + vec2(*x, *y), *w, *size, *align, [from, to, edge], runs),
+        // 2.56
+        Shape::Words { x, y, w, size, align, fill, bold, lines, turn, text } => {
+            let font = if *bold { look::title(*size) } else { look::text(*size) };
+            let mut job = egui::text::LayoutJob::simple(text.clone(), font, colour(fill), if *w > 0.0 { *w } else { f32::INFINITY });
+            job.wrap.max_rows = *lines;
+            job.halign = match align {
+                Align::Left => egui::Align::LEFT,
+                Align::Centre => egui::Align::Center,
+                Align::Right => egui::Align::RIGHT,
+            };
+            // (egui lays the lines out around the place given, or up to it, as `align` says)
+            let text = egui::epaint::TextShape::new(o + vec2(*x, *y), p.layout_job(job), colour(fill));
+            p.add(text.with_angle_and_anchor(turn.to_radians(), egui::Align2::CENTER_CENTER));
+        }
         // (`place()` draws these)
         Shape::Cover { .. } | Shape::Button { .. } | Shape::Slider { .. } | Shape::Field { .. } | Shape::Scroll { .. } => {}
+        Shape::Fade { .. } | Shape::Image { .. } | Shape::Area { .. } => {}
     }
 }
 
 /// 2.47: draws a shape, and lets the user work with those that are made for it.
-fn place(player: &mut Player, ui: &mut Ui, o: Pos2, shape: &Shape, hands: &mut Hands) {
+pub(crate) fn place(player: &mut Player, ui: &mut Ui, o: Pos2, shape: &Shape, hands: &mut Hands) {
     let area = |x: &f32, y: &f32, w: &f32, h: &f32| Rect::from_min_size(o + vec2(*x, *y), vec2(*w, *h));
-    let id = |key: &str| egui::Id::unique(("addon-stage", key));
+    let salt = hands.salt.clone();
+    let id = |key: &str| egui::Id::unique(("addon-stage", &salt, key));
     let named = |r: &egui::Response, kind: egui::Role, tip: &str| r.widget_info(|| egui::WidgetInfo::labeled(kind, true, tip));
     match shape {
         Shape::Cover { x, y, w, h, round, song } => {
@@ -707,8 +757,103 @@ fn place(player: &mut Player, ui: &mut Ui, o: Pos2, shape: &Shape, hands: &mut H
             });
             hands.scroll.push((key.clone(), out.state.clamped_offset().y));
         }
+        // 2.56
+        Shape::Fade { x, y, w, h, round, from, to, across } => {
+            let r = area(x, y, w, h);
+            if ui.clip_rect().intersects(r) {
+                let texture = player.addons.pictures.fade(ui.ctx(), *from, *to, *across);
+                // (from the middle of the first of its two pixels to the middle of the second)
+                let uv = Rect::from_min_max(pos2(0.25, 0.25), pos2(0.75, 0.75));
+                let shape = egui::epaint::RectShape::filled(r, CornerRadius::same(round.min(255.0) as u8), Color32::WHITE);
+                ui.painter().add(shape.with_texture(texture.id(), uv));
+            }
+        }
+        Shape::Image { x, y, w, h, round, fit, alpha, turn, file, pixels } => {
+            let r = area(x, y, w, h);
+            // (a turned one reaches further than its rectangle)
+            if !ui.clip_rect().intersects(Rect::from_center_size(r.center(), egui::Vec2::splat(r.size().length()))) {
+                return;
+            }
+            let pictures = &mut player.addons.pictures;
+            let texture = match file.is_empty() {
+                true => pictures.pixels(ui.ctx(), &player.addons.list.bridge.pictures, &hands.addon, pixels),
+                false => pictures.file(ui.ctx(), file, r.size().max_elem() * ui.ctx().pixels_per_point() > 360.0),
+            };
+            let Some(texture) = texture else { return };
+            let (have, need) = (texture.aspect_ratio(), r.width() / r.height().max(1.0));
+            let whole = Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0));
+            let (r, uv) = match fit {
+                s::Fit::Stretch => (r, whole),
+                s::Fit::Contain if have > need => (Rect::from_center_size(r.center(), vec2(r.width(), r.width() / have)), whole),
+                s::Fit::Contain => (Rect::from_center_size(r.center(), vec2(r.height() * have, r.height())), whole),
+                s::Fit::Cover => {
+                    let part = if have > need { vec2(need / have, 1.0) } else { vec2(1.0, have / need) };
+                    (r, Rect::from_center_size(pos2(0.5, 0.5), part))
+                }
+            };
+            let tint = Color32::from_white_alpha((alpha * 255.0) as u8);
+            let shape = egui::epaint::RectShape::filled(r, CornerRadius::same(round.min(255.0) as u8), tint);
+            ui.painter().add(shape.with_texture(texture.id(), uv).with_angle(turn.to_radians()));
+        }
+        Shape::Area { x, y, w, h, key, hand, wheel } => {
+            let r = area(x, y, w, h);
+            let resp = ui.interact(r, id(key), Sense::click_and_drag());
+            hands.rects.insert(key.clone(), r);
+            named(&resp, egui::Role::Button, key);
+            follow_pointer(ui, r, &resp, key, *wheel, hands);
+            if resp.clicked() {
+                resp.surrender_focus(); // (Space plays and pauses again)
+            }
+            if *hand && resp.hovered() {
+                ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+            }
+        }
         _ => paint(ui.painter(), o, shape),
     }
+}
+
+/// 2.56: tells the add-on what the pointer does in the area `r`.
+fn follow_pointer(ui: &Ui, r: Rect, resp: &egui::Response, key: &str, wheel: bool, hands: &mut Hands) {
+    let was = hands.areas.get(key).copied();
+    let held = resp.is_pointer_button_down_on();
+    let at = resp.interact_pointer_pos().or(resp.hover_pos()).or(was.map(|w| w.at));
+    let Some(at) = at else { return };
+    let mut tell = |what: &str, by: f32| hands.told.push(s::pointer_json(key, what, at.x - r.left(), at.y - r.top(), by));
+    let down = was.is_some_and(|w| w.down);
+    if (held || resp.clicked()) && !down {
+        tell("down", 0.0);
+    }
+    if !held && (down || resp.clicked()) {
+        tell("up", 0.0);
+    }
+    let mut now = Pointer { at, down: held, told: Instant::now() };
+    if let Some(was) = was.filter(|w| w.down == held) {
+        if was.at != at && was.told.elapsed() >= MOVES {
+            tell("move", 0.0);
+        } else {
+            // (what was not told yet is told a moment later)
+            if was.at != at {
+                ui.ctx().request_repaint_after(MOVES);
+            }
+            now = was;
+        }
+    } else if was.is_none() && !held {
+        tell("move", 0.0);
+    }
+    if !held && !resp.contains_pointer() {
+        if was.is_some() || resp.clicked() {
+            tell("leave", 0.0);
+        }
+        hands.areas.remove(key);
+        return;
+    }
+    if wheel && resp.contains_pointer() {
+        let by = ui.input_mut(|i| std::mem::take(&mut i.smooth_scroll_delta)).y;
+        if by != 0.0 {
+            tell("wheel", by);
+        }
+    }
+    hands.areas.insert(key.to_string(), now);
 }
 
 /// Where a line `long` points wide begins that starts at `x`, has its middle or its end there.
@@ -824,7 +969,7 @@ fn bar_ui(p: &mut Player, ui: &mut Ui, pal: &Palette, st: &mut StageUi, open: &m
     ui.add_space(4.0);
     // the controls side by side, in as many rows as they need (as wide as they were drawn last)
     st.widths.resize(stage.controls.len(), 0.0);
-    let mut told: Option<(String, Value)> = None;
+    let mut told: Vec<Value> = vec![];
     let (gap, room) = (18.0, ui.available_width());
     let mut k = 0;
     ui.spacing_mut().slider_width = 90.0;
@@ -850,19 +995,17 @@ fn bar_ui(p: &mut Player, ui: &mut Ui, pal: &Palette, st: &mut StageUi, open: &m
         });
         k = end;
     }
-    if told.is_none() && !ui.ctx().input(|i| i.pointer.any_down()) {
+    if told.is_empty() && !ui.ctx().input(|i| i.pointer.any_down()) {
         if let Some(key) = st.bench.changed.take() {
-            told = stage.controls.iter().find_map(|c| match c {
-                Control::Number { key: k, value, .. } if *k == key => Some((k.clone(), Value::Float(*value))),
-                _ => None,
-            });
+            told.extend(value_of(&stage.controls, &key).map(|v| addonwindow::input_json(&key, v)));
         }
     }
-    if let Some((key, value)) = told {
-        if key == "background" {
+    told.append(&mut st.bench.hands.told);
+    for message in told {
+        if message.get("key").and_then(Value::as_str) == Some("background") {
             st.bench.unreadable = None;
         }
-        p.addons.list.send(&st.addon, &addonwindow::input_json(&key, value), Want::Everything);
+        p.addons.list.send(&st.addon, &message, Want::Everything);
         // the picture asked for before this knows nothing of it
         st.stale = u8::from(st.asked.is_some());
         st.soon = true;

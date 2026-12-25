@@ -182,6 +182,7 @@ impl Player {
             ui.close();
         }
         ui.separator();
+        self.addon_menu_of(ui, "playlists", id, &name, &songs); // 2.56
         self.pin_entry(ui, "playlist", id); // 2.10
         self.label_menu(ui, "playlist", id);
     }

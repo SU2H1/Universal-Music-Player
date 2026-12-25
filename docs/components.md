@@ -213,7 +213,14 @@ processor as the player (x64 or arm64). It runs inside the player with the playe
 your files; install only add-ons you trust. An add-on can
 
 * add **commands to the songs' menus** (Add-ons ▸ in a song's menu and in the menu of several chosen songs), which get
-  the chosen songs and can answer with a notice, an error or text for the clipboard;
+  the chosen songs and can answer with a notice, an error or text for the clipboard; and (2.56) to the menus of albums,
+  artists, genres, playlists, moods and so on and of the player itself, each with a shortcut key if it wants one;
+* have **a page of its own** in the sidebar and on the Library page, or **a panel beside the pages** (2.56): see "A page
+  and a panel" below;
+* **use the rest of the player** (2.56): read the library, the listening history and Up Next, play and queue songs, set
+  the volume, shuffle, equalizer, sleep timer and theme, like songs, make playlists, play a web radio, open a page, and
+  change tags or lyrics or delete songs once the user has said yes: see "The rest of the player" below;
+* **hear what is heard now** (2.56), for a spectrum or a level meter, and draw pictures of its own;
 * **follow what is played** (a message each time a song starts, pauses or stops) and ask what is playing now;
 * **control playback** (play/pause, play, pause, next, previous) and show a notice;
 * have **a window of its own** that the player draws (2.42): texts, songs, waveforms with a marker, numbers and buttons;
@@ -221,13 +228,19 @@ your files; install only add-ons you trust. An add-on can
 * have **a screen of its own over the whole player** while a song plays (2.44), as the Karaoke add-on does: see "A stage"
   below;
 * have **settings that the player draws** in Settings → Add-ons from the add-on's description (text, number, on/off
-  switch or a choice), saved by the player and given to the add-on;
+  switch, a choice, and since 2.56 a file, a folder, a colour, a password, a note or a button), saved by the player and
+  given to the add-on;
 * **show a scene when the user clicks an album** (the player draws and animates it): see "Scenes" below;
 * write lines into the player's log (Settings → Show Log…);
 * **process the sound** like a VST plugin (an equalizer, a crossfeed, a meter...): see "Processing the sound" below.
 
 **Settings → Add-ons → Browse add-ons…** lists the add-ons of their own repository and installs, updates and
 removes them; see "The add-on list" below for how to list yours.
+
+What each version of the player brought is marked with its number below. An add-on that needs one of these names the
+version in its list entry (`player`), or asks with `version`, whose `can` (2.56) lists every request the player knows.
+Kinds of controls, shapes and settings that a player does not know are left out by it, and requests it does not know are
+answered with an `error`, so an add-on can also work with older players and do less there.
 
 ### On Android (APK 1.1)
 
@@ -236,7 +249,8 @@ or the NDK's clang for C/C++), linked only against the libraries every phone has
 the C++ runtime statically). An add-on built for Linux is refused by the check, since it needs Linux's own C library.
 On a phone an add-on follows what is played, controls playback, has its settings in Settings → Add-ons and can
 process the sound, as on a computer; the commands it adds to the songs' menus are offered by the desktop version
-only, because the phone's menus leave out the desktop tools (the user's rule of 2026-12-14). **Install from file…**
+only, because the phone's menus leave out the desktop tools (the user's rule of 2026-12-14), and so are its windows,
+stages, pages and panels. **Install from file…**
 opens the app's own file browser on the phone's storage, Browse add-ons… installs the list's `android-arm64` file,
 and there is no Open add-ons folder button, because the add-ons folder is the app's own storage, which other apps
 cannot open. The check runs in `libaddonprobe.so`, a small program of its own in the APK (Android starts no second
@@ -303,7 +317,8 @@ For Rust, the crate `ump-addon` ([`rust/crates/addon-api`](../rust/crates/addon-
 implement the `Addon` trait (`info`, `handle`, and optionally `process` and `close`) and export it with
 `export_addon!(|host| MyAddon::new(host));` in a `cdylib` crate. The kit catches panics, so a panic in `handle` gives no
 answer instead of ending the player. [`rust/crates/addon-example`](../rust/crates/addon-example) is a complete add-on
-("Song info (example)": copies the title and artist of the chosen songs, and counts the songs played); build it with
+("Song info (example)": copies the title and artist of the chosen songs, counts the songs played, and has a page that
+finds songs in the library and plays them); build it with
 `cargo build --release -p ump-addon-example` and install `target/release/libump_song_info.so` (`.dylib` on macOS,
 `ump_song_info.dll` on Windows). [`tests/addons/test_addon.c`](../tests/addons/test_addon.c) is the same in C, the add-on
 of the player's own tests.
@@ -319,9 +334,12 @@ of the player's own tests.
   "description": "Copies the title and artist of songs, and counts the songs played.",
   "homepage": "https://github.com/SU2H1/Universal-Music-Player",
   "commands": [
-    {"id": "copy", "title": "Copy title and artist"},
-    {"id": "count", "title": "How many songs played?"}
+    {"id": "copy", "title": "Copy title and artist", "for": ["songs", "albums", "playlists"]},
+    {"id": "count", "title": "How many songs played?", "for": "player", "key": "N"}
   ],
+  "page": true,
+  "icon": "note",
+  "follows": ["library"],
   "settings": [
     {"key": "separator", "label": "Separator", "kind": "text", "default": " – "},
     {"key": "limit", "label": "At most", "kind": "number", "default": 10, "min": 1, "max": 100, "help": "Songs at most."},
@@ -336,14 +354,24 @@ of the player's own tests.
 
 `id` (1 to 64 lower-case letters, digits, dots, hyphens or underscores, starting with a letter or digit) and `name`
 are required; `version`, `author`, `description` and `homepage` are shown in Settings → Add-ons. `commands` (at most
-16, each with its own `id` of the same form and a `title`) are the entries of the Add-ons ▸ menu. `settings` (at most
-32, each with its own `key`, a `label` and a `kind` of `text`, `number`, `toggle` or `choice`; `choice` needs
+16, each with its own `id` of the same form and a `title`) are the entries of the Add-ons ▸ menu. `for` (2.56, a text or
+a list) says whose menus: `songs` (the default), `albums`, `artists`, `album_artists`, `genres`, `years`, `composers`,
+`playlists`, `moods` or `player`, the last of which are in the playback bar's **More** and are offered without a song
+too. `key` (2.56, a letter, a digit or `F1` to `F12`) runs the command with Ctrl+Alt and that key (Cmd+Option on a Mac)
+for the songs selected, else for the song playing; Settings → Add-ons names it. `settings` (at most
+32, each with its own `key`, a `label` and a `kind` of `text`, `number`, `toggle`, `choice` or, since 2.56, `file`,
+`folder`, `colour` (`#rrggbb`), `secret` (a password, whose letters are not shown), `note` (its `label` is a text to
+read) or `button` (its message is an `input` with `"in": "settings"`); `choice` needs
 `choices`, `number` may have `min` and `max`, any may have `default` and `help`) are drawn by the player; a value that
-does not suit its setting falls back to the default. `dsp` (default `false`) set to `true` says that the add-on
+does not suit its setting falls back to the default. The settings are kept as they are in `addons.json`, passwords
+too. `dsp` (default `false`) set to `true` says that the add-on
 processes the sound, so the player calls its `process` (see below). `scene` (default `false`) set to `true` says that it
 answers the `album` message with a scene (see "Scenes"). `window` (2.42, default `false`) set to `true` says that it has a
 window of its own, which Settings → Add-ons opens with **Open…** (see below). `stage` (2.44, default `false`) set to
-`true` says that it has a screen of its own, which its own entry in the sidebar and on the Library page (2.46, named as the add-on) and Settings → Add-ons ▸ **Open its screen** open (see "A stage"). `icon` (2.52) names what that entry wears: `clock`, `flame`, `note`, `sparkle` or `video` (anything else: a microphone). A description that breaks these rules is refused
+`true` says that it has a screen of its own, which its own entry in the sidebar and on the Library page (2.46, named as the add-on) and Settings → Add-ons ▸ **Open its screen** open (see "A stage"). `icon` (2.52) names what that entry wears: `clock`, `flame`, `note`, `sparkle` or `video` (anything else: a microphone). `page` and `side` (2.56, default
+`false`) set to `true` say that it has a page of its own, which its entry in the sidebar then opens instead of a stage,
+or a panel beside the pages (see "A page and a panel"). `follows` (2.56) lists what it is told changes of: `library`,
+`queue`, `likes`, `playlists`, `history`, `player`, `theme`, `page` and `seek` (see `changed` below). A description that breaks these rules is refused
 at install with the reason.
 
 ### The player's messages (`handle`)
@@ -353,11 +381,15 @@ at install with the reason.
 | `start` | once, first | `settings` (the add-on's settings), `player` (the player's version), `language` (the player's language: `en` or `ja`) |
 | `settings` | when the user changes one of its settings | `settings` |
 | `playback` | when a song starts, pauses or stops, or another song starts | `state` (`playing`, `paused`, `stopped`), `song` (a song, or null), `position` (seconds) |
-| `command` | when the user chooses one of its commands | `id` (the command's id), `songs` (the chosen songs) |
+| `command` | when the user chooses one of its commands | `id` (the command's id), `songs` (the chosen songs), and in the menu of an album and so on (2.56) `of`: `{"of": "albums", "id", "name"}`, as `library` names them |
+| `page`, `side` (2.56) | when its page or panel opens, gets another size, wants to be told (`every`) or is closed | `event` (`open`, `size`, `tick`, `closed`), `width` and `height` (the room it has, in points) |
+| `changed` (2.56) | when something it `follows` has changed, at most four times a second | `what`: a list of the names; `position` (the new second) for `seek`, when the user moved in the song |
+| `key` (2.56) | when a key is pressed or let go of that its stage, page, panel or window asked for (`keys`) | `key` (its name), `in` (`stage`, `page`, `side` or `window`), `down` (`false`: let go of), `again` (it is held) |
+| `done` (2.56) | when the user has answered the player's question for `change_tags` or `save_lyrics`, and it is carried out | `call`, `saved` and `failed` (how many songs; both 0: the user said no) |
 | `album` | when the user clicks an album's cover (only to the first running add-on with `"scene": true`, on the desktop) | `title`, `artist`, `songs` (the album's songs, in order) |
-| `window` (2.42) | when the user presses Open… in Settings → Add-ons, or closes the window | `event` (`open` or `closed`) |
+| `window` (2.42) | when the user presses Open… in Settings → Add-ons, or closes the window | `event` (`open` or `closed`; 2.56, only for a window with `every` or a `picture`: also `size` and `tick`, with `width` and `height`) |
 | `stage` (2.44) | for every picture of its screen while that is open, and when the user closes it | `event` (`frame` or `closed`) and the fields under "A stage" |
-| `input` (2.42) | when the user does something in its window or on its screen | `key` (the control's), `value` (below), `moving` (2.47, only of a `slider` in a picture: `true` while it is dragged) |
+| `input` (2.42) | when the user does something in its window or on its screen | `key` (the control's), `value` (below), `moving` (2.47, only of a `slider` in a picture: `true` while it is dragged), `in` (2.56: `page`, `side` or `settings`, when it was not in the window or on the stage) |
 | `idle` (2.52) | when a song has played for as long as the add-on asked with `idle_after` and nobody has touched the player (see "A stage that comes by itself") | `seconds` (those it asked for) |
 | `transition` (2.42) | when a transition it asked for is set, begins to be heard, is dropped or cannot be made | `state` (`set`, `started`, `cancelled`, `refused`, `failed`), `song` (the one gone over to), `error` (why, in the player's language, for the last two) |
 
@@ -369,13 +401,20 @@ put on the clipboard) and/or `window` (below). Of an add-on with a window the an
 hold `stage` (see "A stage") and `play`: a song's path or a list of them, which the player plays from the first on.
 Other answers can be NULL.
 
+Since 2.56 the answer to any message may hold `page` and `side` (below), `note` (a short text at the top of the window
+that goes by itself) and `progress`: `{"text": "Fetching covers", "value": 0.3, "stop": "enough"}` puts a row into the
+list of what the player does in the background, with a × when there is a `stop` (an `input` with that key tells that it was
+clicked), and `false` takes it away. An answer to a message that the user did not cause (`changed`, `playback`, `tick`
+and so on) changes what is open, but opens nothing. To show something at another time, from a thread of its own for
+instance, an add-on makes the request `show`.
+
 ### The add-on's requests (`UmpHost::call`)
 
 A request is `{"call": "<name>", ...}`; the answer is JSON (an object with `error` when the request was wrong).
 
 | `call` | Answer |
 | --- | --- |
-| `version` | `{"api": 1, "player": "2.7.0", "language": "en" or "ja", "system": "windows", "macos" or "linux"}` |
+| `version` | `{"api": 1, "player": "2.7.0", "language": "en" or "ja", "system": "windows", "macos" or "linux", "can": […]}` (`can`, 2.56: every request this player knows) |
 | `now_playing` | `{"state", "song", "position"}`, as the `playback` message |
 | `settings` | the add-on's settings |
 | `play_pause`, `play`, `pause`, `next`, `previous` | `{"ok": true}`; the player carries it out at its next frame |
@@ -393,6 +432,73 @@ A request is `{"call": "<name>", ...}`; the answer is JSON (an object with `erro
 | `restart_sound` (2.44) | `{"ok": true}`; the song goes on at its second with the sound processed anew, so that a change is heard at once instead of after the two seconds decoded ahead |
 | `save_settings` (2.44, with `settings`) | `{"ok": true}`; the add-on's settings are saved as if the user had changed them |
 | `notify` (with `text`) | `{"ok": true}`; the text is shown in a message box with the add-on's name |
+| `folders` (2.56) | `{"data", "addons"}`: a folder for the add-on's own files, which stays when the add-on is updated or removed, and the add-ons folder |
+| `cover` (2.56, with `path` and `size`, 16 to 1,024) | `{"file"}`: a PNG picture of the song's cover (empty: it has none), in the add-on's own folder. It is read from the song each time: ask from a thread of your own for many |
+| `pixels` (2.56, with `name`, `width`, `height` and `address`) | `{"ok": true}`; hands over a picture for the shape `image`. `address` is that of `width` × `height` × 4 bytes in memory (red, green, blue, opacity), as a number; the player copies them before it answers. At most 4,096 points a side and 32 pictures; the same name again changes it, the width 0 takes it back. In Rust: `host.pixels(name, width, height, &bytes)` |
+| `sound_now` (2.56, with `bands`, at most 256, and/or `samples`, at most 8,192) | `{"path", "position", "rate", "peak", "rms", "bands", "left", "right"}`: what is heard at this moment, before the equalizer and the volume: how loud each side is (0 to 1), how loud each of the `bands` from 30 Hz to 18 kHz is (in dB, 0 to -100), and the last `samples` of each side. `rate` is 0 when nothing is heard |
+
+These answer at once. The following ones go through the player's window.
+
+#### The rest of the player (2.56)
+
+These requests are carried out by the player's window between two of its pictures, and the add-on waits for them, as a
+rule for some hundredths of a second. They are answered with an `error` when the window does not take them on within five
+seconds, when they are made while the player starts, and within `process`, which must not wait. An add-on that processes the
+sound makes them from a thread of its own, or from `handle` without holding what `process` needs: with the Rust kit
+`process` waits while `handle` runs.
+
+| `call` | What it does, and its answer |
+| --- | --- |
+| `library` | a part of the library. `of`: `songs` (the default), `albums`, `artists`, `album_artists`, `genres`, `years`, `composers`, `playlists` or `moods`; `query`: words that must occur in the names; `in`: `{"of": "albums", "id": …}`, only the songs (or albums) of that album, genre, playlist and so on, or of `liked` or `disliked` without an id; `sort` (songs): `title`, `artist`, `album`, `year`, `added`, `plays`, `duration` or `path` (else the library's own order), `down`: `true` for the other way round; `from` and `count` (100, at most 1,000). Answer: `{"of", "total", "from", "items", "revision"}`; `revision` is another number once the library has changed |
+| `songs` (with `songs`) | `{"items"}`: these songs with all the library knows of them |
+| `history` (with `since`, `until`, `from`, `count`) | `{"total", "from", "items"}`: what was played, the newest first: `path`, `title`, `artist`, `album`, `started` (seconds since 1970), `seconds` (how long it was heard), `duration` and `counted` (it counts as a play in Your Stats) |
+| `queue` (with `from`, `count`) | `{"name", "song", "total", "from", "up_next"}`: the song playing and those that follow |
+| `player` | how the player is set: `volume`, `muted`, `shuffle` (`off`, `songs`, `library`, `genre`, `artist` or `album`), `repeat` (`off`, `song`, `album` or `stop`), `sleep` (minutes, `"song"` for the end of this one, or null), `equalizer` (`on`, `preset`, `presets`), `output`, `bit_perfect`, `page`, `theme` (`name`, `names`, `colours`), `width` and `height` of the window, `songs` (how many) and the library's `folders` |
+| `play_songs` (with `songs`) | plays them in this order; `start`: from this one on, `shuffle`: `true` or `false` (else as the player is set), `name`: what Up Next calls the list |
+| `queue_songs` (with `songs`) | puts them at the end of Up Next, or with `"next": true` right after the song playing |
+| `change_queue` | `do`: `jump` or `remove` with `at` (a place in `up_next`), `move` with `at` and `to`, or `clear` |
+| `set_player` | any of `volume` (0 to 1), `muted`, `shuffle`, `repeat`, `sleep`, `equalizer` (`{"preset", "on"}`) and `theme`, as `player` gives them; the answer is how the player is set then |
+| `rate` (with `songs`) | `as`: `like`, `dislike` or `none` |
+| `playlist` | `do`: `create` (with `name` and `songs`; the answer has its `id`), `add` (with `id` and `songs`), and only for playlists the add-on made itself `remove`, `set` (these songs instead of the others), `rename` and `delete` |
+| `go_to` | opens a page: `of` and `id` as in `library` (`songs`: the song's album), or `page`: `now_playing`, `back` or a name `player` gives as `page`; or searches for `search` |
+| `play_address` (with `address`) | plays an `http(s)` address or a file outside the library, such as a web radio, with the `title`, `artist`, `album`, `cover` (an address or a file) and `duration` given; `"queue": true` puts it at the end of Up Next |
+| `address_info` (with `address`) | what is played from that address now: any of `title`, `artist`, `album`, `cover` and `duration` |
+| `show` | shows what an answer of the add-on can hold (`page`, `side`, `window`, `stage`, `note`, `progress`, `notice`, `clipboard`) |
+| `ask` (with `key`, `text`, `yes`, `no`) | asks the user in the player's own window; an `input` message with that key brings `true` or `false` |
+| `change_tags` (with `changes`: `[{"path", "tags": {"title": "…"}}]`) | asks the user, then writes the tags as Edit Info does, never the sound. The tags: `title`, `artist`, `album`, `album_artist`, `genre`, `date`, `track`, `disc`, `composer` and `comment` (an empty text removes one). A `done` message tells the end |
+| `save_lyrics` (with `path` and `text`, plain or LRC) | asks the user, then saves the lyrics as Paste Lyrics does. A `done` message tells the end |
+| `get_lyrics` (with `songs`) | puts the songs into the player's own queue for lyrics |
+| `delete_songs` (with `songs`) | asks the question of Delete Song…, whose answer moves the files to the bin |
+
+A song in these answers is what the messages hold, and from `library` and `songs` also `codec`, `sample_rate`, `bits`,
+`channels`, `bit_rate`, `lossy`, `size`, `added` (seconds since 1970), `album_id`, `liked`, `disliked`, `plays` and
+`moods`. An album is `{"id", "title", "artist", "year", "genre", "songs", "duration", "cover"}` and the others are `{"id",
+"name", "songs", "duration", "cover"}`, where `cover` is a song whose cover it wears. `songs` in a request are paths, or
+songs as the player gives them.
+
+The player's rules hold for add-ons too. It asks the user before it writes into a song's file or deletes one, in its own
+words and with its own buttons, and an add-on has at most three questions waiting. Songs of another computer's library
+are not changed. A web service that the player already asks must not be asked by an add-on as well, because their limits
+are for all of a user's requests together: **LRCLIB** through `get_lyrics`, and **MusicBrainz** and the Cover Art
+Archive not at all. For any other service an add-on keeps that service's rules, waits when it is told to, names itself in
+its `User-Agent`, and sends neither paths nor file names. Where a song was played (Settings → Privacy) is not given to add-ons.
+
+#### A page and a panel (2.56)
+
+A page stands where the player's own pages do, between the sidebar and the playback bar; a panel stands at the right of
+whatever page is open, as Up Next does. Both are made of the controls of a window (next section), in an answer's
+`page` or `side`: `{"page": {"title": "Radio", "controls": […]}}`. The add-on keeps neither: it is told `open` with the room
+there is, answers with all of it, and answers every `input` and `size` again with all of it as it is then.
+
+* `"page": true` in an answer to something the user did opens the page, `false` leaves it; `side` the same. A page that is
+  answered with at once is opened as it is. The user opens the page from the sidebar or the Library page, and the panel
+  from Settings → Add-ons ▸ **Show its panel** and closes it with its ✕.
+* `width` (of a panel or a window): how wide it would like to be, in points. The user can drag the panel's edge.
+* `every`: the seconds (up to 60) after which it is told `tick`, for something that moves; the next one waits for the answer. Leave it
+  out when nothing moves.
+* `keys`: the keys it is told of while it is open and nothing is being typed: `"Space"`, `"Enter"`, `"ArrowLeft"`, `"A"`, `"F5"` and
+  so on, without Ctrl, Alt, Shift or Cmd. The player does not act on them meanwhile. Esc stays the player's. A stage and
+  a window may have `keys` as well.
 
 ### A window of its own (2.42)
 
@@ -419,9 +525,19 @@ no window itself: it answers every `input` message with the whole window as it i
 | `choice` (2.44) | a list to choose from: `choices` and the chosen `value` | the text chosen |
 | `file` (2.44) | a file on the computer: `value` (its path, or empty), a button named `choose` for the system's dialog, `types` (the endings it offers, such as `["jpg", "mp4"]`) and `none`, the name of no file | the path, or an empty text |
 | `buttons` | a row of at most 8 `buttons`, each with `key` and `title`; `"on": false` greys one out | `true`, with the button's key |
+| `toggle` (2.56) | a switch that is on or off (`value`) | `true` or `false` |
+| `field` (2.56) | a text to type (`value`), `hint` while it is empty, `lines` high (1), `secret` (its letters are not shown), `focus` (ready to type in when it appears) | the text at every letter; Enter sends it once more with `"entered": true` |
+| `colour` (2.56) | a colour, `#rrggbb` | the colour |
+| `folder`, `save` (2.56) | as `file`: a folder, or a file to be written under a name (`name`: the one offered) | the path |
+| `list` (2.56) | rows, each with its `key`, a `title`, a `line` below it, an `end` at its right, the `song` or `image` file whose picture it shows, and `selected`; at most 10,000, of which only those in sight are drawn. `height` makes it scroll by itself; `menu` holds buttons for a row's right-click menu | `{"row": key, "do": "click"}`, `"open"` (a double click, after a `click`) or the key of the menu's button |
+| `cards` (2.56) | the same as cards with a large picture, `width` points wide (160) | as `list` |
+| `picture` (2.56) | a picture `height` points high and as wide as there is room, made of a stage's `shapes` (below); what they send comes as it does from a stage | none itself |
+| `progress` (2.56) | a `label` and how far it is: `value` from 0 to 1 (left out: it is not known) | none is sent |
+| `line`, `space` (2.56) | a line across, or `height` points of room | none is sent |
+| `row` (2.56) | at most 8 `controls` side by side (no further `row`); `shares`: how wide each is beside the others, such as `[1, 2]` | those of its controls |
 
-A window holds at most 40 controls. A control of a kind the player does not know is left out, so an add-on can use kinds
-of newer players. A value the user drags is sent once they let go.
+A window holds at most 200 controls (40 before 2.56). A control of a kind the player does not know is left out, so an add-on can use kinds
+of newer players. A value the user drags is sent once they let go. A window is 620 points wide or as wide as its `width` says (2.56).
 
 ### A stage (2.44)
 
@@ -455,11 +571,15 @@ Until then the player asks for one picture after the other, at most one at a tim
 | `path` | `points` (x and y in turn, at least two points), `line`, `thick` |
 | `text` | one line of `text`: `x` (where it begins, its middle or its end, as `align` says: `left`, `center` or `right`), `y` (its middle), `w` (it is made smaller to fit), `size`, `fill` |
 | `lyric` | a line with outlined letters, placed as `text`: `runs`, each with its `text`, the small reading above it (`ruby`) and how much of it is filled (`fill`, 0 to 1), from the colour `from` to `to`, outlined in `edge` |
+| `words` (2.56) | text over several lines: `x`, `y` (its top), `w`, `size`, `align`, `fill`, `bold`, `lines` (at most so many, the last one ends with …) and `turn` (degrees) |
+| `fade` (2.56) | a rectangle that goes from the colour `from` at its top to `to`; with `across` from its left |
+| `image` (2.56) | a picture in `x`, `y`, `w`, `h`, `round`: the `file`, or the `pixels` handed over under that name; `fit`: `contain` (whole, the default), `cover` (cut to fill) or `stretch`, `alpha` (0 to 1) and `turn` (degrees around its middle). A file is read once: give a changed one another name |
+| `area` (2.56) | a part where the add-on follows the pointer itself: `key`, `x`, `y`, `w`, `h`, `hand` (the pointer is a hand there) and `wheel` (the wheel too). Its `input` is `{"do", "x", "y"}` from its top left corner: `down`, `move`, `up`, `leave`, or `wheel` with `by` |
 
 Positions are points from the top left corner, colours `#rrggbb` or `#rrggbbaa`, and later shapes lie over earlier ones
-(at most 2,000, a path at most 4,000 points). `background` is a picture or a video (played without its sound, over and
+(at most 2,000, a path at most 4,000 points). A window's or page's `picture` (2.56) is made of the same shapes, those of the next section too. `background` is a picture or a video (played without its sound, over and
 over), made darker by `dim`; without a `file` it is the song's cover out of focus. `controls` are those of a window (at
-most 40), without `song` and `waveform`, and what the user does with them comes as `input`. `hold` keeps the stage at the
+most 200, 40 before 2.56), without `song` and `waveform`, and what the user does with them comes as `input`. `hold` keeps the stage at the
 end of a song (`ended` is then `true`) instead of going on to the next. Shapes of a kind the player does not know are left
 out. `"songs": {"key": "song", "title": "Choose a song to sing"}` (2.46) shows the player's own list of the library's songs
 with its search box over the picture, under that title; the song clicked comes as `input` with that key and the song as

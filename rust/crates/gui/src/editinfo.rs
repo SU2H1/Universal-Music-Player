@@ -927,6 +927,7 @@ impl RenameJob {
             // 2.6 (1o)
             "artists" | "album_artists" => (n_!("Giving 1 song the artist “{name}”"), n_!("Giving {n} songs the artist “{name}”")),
             "albums" => (n_!("Giving 1 song the album “{name}”"), n_!("Giving {n} songs the album “{name}”")),
+            "tags" => (n_!("Changing the tags of 1 song"), n_!("Changing the tags of {n} songs")), // 2.56
             _ => (n_!("Giving 1 song the year “{name}”"), n_!("Giving {n} songs the year “{name}”")),
         };
         let heading = i18n::fill(

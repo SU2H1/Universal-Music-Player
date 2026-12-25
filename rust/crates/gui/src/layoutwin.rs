@@ -201,11 +201,11 @@ impl Player {
     // ---- what there is -------------------------------------------------------------
     pub fn sidebar_available(&self) -> Vec<String> {
         let ids: Vec<&str> = self.state.playlists.iter().map(|p| p.id.as_str()).collect();
-        layout::with_addons(layout::sidebar_entries(&ids, &self.tab_names()), &self.stage_addons())
+        layout::with_addons(layout::sidebar_entries(&ids, &self.tab_names()), &self.entry_addons())
     }
 
     pub fn library_available(&self) -> Vec<String> {
-        layout::with_addons(layout::library_entries(&self.tab_names()), &self.stage_addons())
+        layout::with_addons(layout::library_entries(&self.tab_names()), &self.entry_addons())
     }
 
     /// The rows of song lists: comfortable or compact (Settings → Appearance → Layout).

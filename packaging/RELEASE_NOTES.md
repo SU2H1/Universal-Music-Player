@@ -1,25 +1,25 @@
 **Desktop version.** This release is the desktop app for Windows, macOS and Linux. The Android app is separate and is not part of this release.
 
-## What's new in 2.53.0
+## What's new in 2.56.0
 
-### Play songs on your PC from your phone
+### Add-ons can use nearly all of the player
 
-- **Play On lists your paired computers.** On your phone (Android app 1.8.0) or on another computer, open **Play On** and choose your PC: the songs you play there come out of the PC's speakers, with nothing to touch at the PC. Pause, Next, the seek bar and the volume work from where you are.
-- **Songs the PC has are played from the PC**, with its own equalizer, DSP chain and output, bit-perfect too. A song it does not have is fetched from the phone while it plays; nothing is copied.
-- **It plays on by itself.** The PC gets the song and up to 50 that follow, so it goes on when the phone sleeps. When somebody plays something else on the PC, the phone has its song back, paused where it was.
-- To allow it, turn on **Settings → Network → Let paired computers control this player** on the PC and pair the two once. The PC needs this version.
+Until now most new add-ons needed a new version of the app first. This version opens up as much of the player to them as makes sense in one go, so that a new add-on will rarely need another. The add-ons you have keep working as they are.
 
-### Your PC's library, without connecting by hand
+- **A page of their own.** An add-on can have a page in the sidebar and on the Library page, or a panel beside the pages, with lists, album cards, pictures, buttons, switches and fields. **Edit Layout** moves or hides it like any other page.
+- **More menus and a shortcut.** Add-ons can put their commands in the menus of albums, artists, genres, playlists and moods, and in **•••** in the playback bar, and give each a shortcut (Ctrl+Alt and a letter, on a Mac Cmd+Option and a letter). **Settings → Add-ons** names the shortcut.
+- **Your music.** They can read your library, listening history and Up Next, play and queue songs, make playlists, like songs, change the playback bar's settings and the theme, and play web radio.
+- **What you hear.** They can show the sound that plays: levels, spectrum and waveform, for visualizers. Bit-perfect output stays bit-perfect.
+- **Better screens and settings.** Pictures, longer texts and areas that follow the pointer on their screens, and settings with a file, folder, colour or password.
 
-- **It connects by itself.** When a computer whose library you use is off or not reachable yet, the app keeps asking for it and connects as soon as it answers. You no longer have to press **Try Again**. While a song plays it waits, or you choose **Open Now**.
-- **A PC that has just started answers at once.** Until now its library could stay unavailable to other devices until somebody moved the mouse in the app.
+### Your files stay protected
 
-### Fixed
+- Before an add-on changes tags or lyrics, or deletes songs, **the player itself asks you**, naming the add-on and the songs. Deleted songs go to the trash as always.
+- An add-on changes only the playlists it made. To yours it can only add songs.
+- Lyrics are fetched through the player's own queue, so the lyrics service is asked no faster than before.
+- An add-on that asks for your history is not told where songs were played.
 
-- **Settings → Network** shows the complete address for a phone's browser, with its port (such as `http://192.168.1.20:52101/`). Without it the page did not open.
-- A computer that cannot be reached is described in words, with what to check, instead of an address and a system error.
-
-This was tried with two running copies of the app, not yet with a real phone and PC.
+If you make add-ons: everything new is in [docs/components.md](https://github.com/SU2H1/Universal-Music-Player/blob/main/docs/components.md), and the example add-on has a page that finds and plays songs.
 
 ## Download
 

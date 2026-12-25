@@ -26,7 +26,12 @@ mod addonbrowser;
 mod addonidle; // 2.52: an add-on's stage that comes when nobody uses the player
 #[cfg(test)]
 mod addonidles;
+mod addoncalls; // 2.56: what add-ons ask the player for
+mod addonpage; // 2.56: an add-on's page and its panel beside the pages
 mod addonpanel; // 2.42: an add-on's window
+mod addonpictures; // 2.56: the pictures add-ons show
+#[cfg(test)]
+mod addons256;
 mod addonscene; // 2026-12-22: what an add-on shows when an album is clicked
 mod addonstage; // 2.44: an add-on's stage over the window (karaoke)
 #[cfg(test)]
@@ -85,6 +90,7 @@ mod fullscreen;
 mod genredrag;
 mod genretyping;
 mod skinhead;
+mod soundtap; // 2.56: the sound that is heard, for add-ons
 mod songmap;
 #[cfg(test)]
 mod artists26;

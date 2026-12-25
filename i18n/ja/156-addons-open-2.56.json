@@ -1,0 +1,17 @@
+{
+  "strings": {
+    "{name} asks for this.": "{name}からの依頼です。",
+    "{name} wants to change the tags of {songs}:": "{name}が{songs}のタグを変更しようとしています：",
+    "Change tags": "タグを変更",
+    "{name} wants to save these lyrics for {song}. They replace the lyrics the song has.": "{name}が{song}にこの歌詞を保存しようとしています。今ある歌詞と置き換わります。",
+    "Save lyrics": "歌詞を保存",
+    "This add-on is not running. Settings → Add-ons switches it on.": "このアドオンは動いていません。「設定」→「アドオン」でオンにできます。",
+    "In the menus: {commands}": "メニュー：{commands}",
+    "Open its page": "専用のページを開く",
+    "Show its panel": "専用のパネルを表示",
+    "Changing the tags of 1 song": "1曲のタグを変更しています",
+    "Changing the tags of {n} songs": "{n}曲のタグを変更しています",
+    "Stop this (the add-on ends it)": "停止（アドオンが終了させます）"
+  },
+  "patterns": {}
+}

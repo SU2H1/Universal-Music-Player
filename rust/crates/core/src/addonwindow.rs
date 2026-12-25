@@ -3,11 +3,20 @@
 //! it goes back to the add-on as an `input` message (`input_json()`), whose answer may hold the
 //! window as it is then, and so on.  `"window": false` closes it.  `docs/components.md`
 //! ("A window of its own") describes it for authors.
+//!
+//! 2.56: an add-on's page (`"page"`) and its panel beside the pages (`"side"`) are made of the
+//! same controls (`Place`), of which there are more: switches, text to type, lists and cards,
+//! pictures of `addonstage`'s shapes, colours, folders and controls side by side.
 
 use crate::addons::{MAX_DESCRIPTION, MAX_TEXT};
+use crate::addonstage::{Shape, MAX_EVERY, MAX_SHAPES};
 use crate::json::{Obj, Value};
 
-pub const MAX_CONTROLS: usize = 40;
+pub const MAX_CONTROLS: usize = 200;
+/// 2.56: the most rows of a list, the most letters a field holds and the most keys followed.
+pub const MAX_ROWS: usize = 10_000;
+pub const MAX_TYPED: usize = 100_000;
+pub const MAX_KEYS: usize = 64;
 pub const MAX_BUTTONS: usize = 8;
 pub const MAX_CHOICES: usize = 64;
 
@@ -27,6 +36,20 @@ pub struct Button {
     pub on: bool,
 }
 
+/// 2.56: a row of a list, or one of its cards.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Row {
+    pub key: String,
+    pub title: String,
+    pub line: String,
+    /// what stands at its right end
+    pub end: String,
+    /// the song whose cover it shows, or a picture file
+    pub song: String,
+    pub image: String,
+    pub selected: bool,
+}
+
 /// One part of an add-on's window, from the top down.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Control {
@@ -43,12 +66,60 @@ pub enum Control {
     /// for files that end with one of `types`, `none`: the text shown and offered for no file
     File { key: String, label: String, value: String, choose: String, none: String, types: Vec<String> },
     Buttons(Vec<Button>),
+    // 2.56
+    Toggle { key: String, label: String, value: bool },
+    /// text to type, `lines` lines high; `secret`: its letters are not shown
+    Field { key: String, label: String, value: String, hint: String, lines: usize, secret: bool, focus: bool },
+    /// how far something is, 0 to 1 (None: not known)
+    Progress { label: String, value: Option<f32> },
+    /// `#rrggbb`
+    Colour { key: String, label: String, value: String },
+    /// a folder, or a file to be written (`save`: the name offered for it), chosen as `File` is
+    Folder { key: String, label: String, value: String, choose: String, save: Option<String>, types: Vec<String> },
+    /// rows, or cards `card` points wide; `height`: it scrolls by itself (0: as high as it is
+    /// long); `menu`: a row's right-click menu
+    List { key: String, rows: Vec<Row>, card: f32, height: f32, menu: Vec<Button> },
+    /// a picture as wide as there is room, made of the shapes a stage is made of
+    Picture { key: String, height: f32, shapes: Vec<Shape> },
+    Line,
+    Space(f32),
+    /// controls side by side, each with its share of the width
+    Row { controls: Vec<Control>, shares: Vec<f32> },
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Window {
     pub title: String,
     pub controls: Vec<Control>,
+    /// 2.56: the width it would like (a window; 0: the usual one), the seconds after which it
+    /// wants to be told (0: never) and the keys it wants to be told
+    pub width: f32,
+    pub every: f32,
+    pub keys: Vec<String>,
+}
+
+/// 2.56: where an add-on's controls are.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub enum Place {
+    #[default]
+    Window,
+    /// a page of its own, between the sidebar and the playback bar
+    Page,
+    /// a panel at the right of the pages
+    Side,
+}
+
+impl Place {
+    pub const ALL: [Place; 3] = [Place::Window, Place::Page, Place::Side];
+
+    /// Its name in the messages and answers.
+    pub fn name(self) -> &'static str {
+        match self {
+            Place::Window => "window",
+            Place::Page => "page",
+            Place::Side => "side",
+        }
+    }
 }
 
 /// What an answer says about the add-on's window.
@@ -56,6 +127,8 @@ pub struct Window {
 pub enum Wish {
     Show(Window),
     Close,
+    /// 2.56: `true`: it should open (the add-on is then asked for it)
+    Open,
 }
 
 fn text(v: &Value, key: &str, limit: usize) -> String {
@@ -67,9 +140,57 @@ fn number(v: &Value, key: &str, fallback: f64) -> f64 {
     v.get(key).and_then(Value::as_f64).filter(|n| n.is_finite()).unwrap_or(fallback)
 }
 
+/// The keys an add-on names (`keys`), as egui names them ("Space", "ArrowLeft", "A").
+pub(crate) fn keys(v: &Value) -> Vec<String> {
+    let of = |k: &Value| k.as_str().filter(|k| !k.is_empty() && k.len() <= 20 && *k != "Escape").map(str::to_string);
+    v.get("keys").and_then(Value::as_array).map(|k| k.iter().filter_map(of).take(MAX_KEYS).collect()).unwrap_or_default()
+}
+
+/// A text as it is, up to `limit` letters.
+fn whole(v: &Value, key: &str, limit: usize) -> String {
+    v.get(key).and_then(Value::as_str).unwrap_or("").chars().take(limit).collect()
+}
+
+/// The buttons under `name`.
+fn buttons(v: &Value, name: &str) -> Option<Vec<Button>> {
+    let of = |b: &Value| {
+        let (key, title) = (text(b, "key", 64), text(b, "title", 80));
+        let on = b.get("on").and_then(Value::as_bool).unwrap_or(true);
+        (!key.is_empty() && !title.is_empty()).then_some(Button { key, title, on })
+    };
+    Some(v.get(name).and_then(Value::as_array)?.iter().filter_map(of).take(MAX_BUTTONS).collect())
+}
+
+/// The file endings under `types`, without their dots.
+fn endings(v: &Value) -> Vec<String> {
+    let of = |v: &Value| v.as_str().map(|s| s.trim_start_matches('.').to_lowercase()).filter(|s| !s.is_empty() && s.chars().all(char::is_alphanumeric));
+    v.get("types").and_then(Value::as_array).map(|t| t.iter().filter_map(of).take(MAX_CHOICES).collect()).unwrap_or_default()
+}
+
+impl Row {
+    fn from_json(v: &Value) -> Option<Row> {
+        let song = v.get("song").and_then(|s| s.as_str().or_else(|| s.get("path").and_then(Value::as_str))).unwrap_or("");
+        let row = Row {
+            key: whole(v, "key", MAX_DESCRIPTION),
+            title: text(v, "title", MAX_TEXT),
+            line: text(v, "line", MAX_TEXT),
+            end: text(v, "end", 40),
+            song: song.to_string(),
+            image: whole(v, "image", MAX_DESCRIPTION),
+            selected: v.get("selected").and_then(Value::as_bool).unwrap_or(false),
+        };
+        (!row.key.is_empty()).then_some(row)
+    }
+}
+
 impl Control {
     /// One control as the add-on gives it (None: a kind this player does not know, or not whole).
     pub(crate) fn from_json(v: &Value) -> Option<Control> {
+        Control::read(v, true)
+    }
+
+    /// `rows`: controls side by side may be here (not inside others).
+    fn read(v: &Value, rows: bool) -> Option<Control> {
         // (the path as it is: it may hold any character)
         let song = || {
             let s = v.get("song")?;
@@ -77,6 +198,7 @@ impl Control {
         };
         let key = text(v, "key", 64);
         let label = text(v, "label", 80);
+        let yes = |key: &str| v.get(key).and_then(Value::as_bool).unwrap_or(false);
         match v.get("kind").and_then(Value::as_str)? {
             "text" => {
                 let style = match v.get("style").and_then(Value::as_str) {
@@ -109,24 +231,60 @@ impl Control {
                 let value = v.get("value").and_then(of).unwrap_or_default();
                 Some(Control::Choice { key, label, value, choices })
             }
-            "file" if !key.is_empty() => {
-                let of = |v: &Value| v.as_str().map(|s| s.trim_start_matches('.').to_lowercase()).filter(|s| !s.is_empty() && s.chars().all(char::is_alphanumeric));
-                Some(Control::File {
-                    key,
-                    label,
-                    value: v.get("value").and_then(Value::as_str).unwrap_or("").to_string(),
-                    choose: text(v, "choose", 80),
-                    none: text(v, "none", 80),
-                    types: v.get("types").and_then(Value::as_array).map(|t| t.iter().filter_map(of).take(MAX_CHOICES).collect()).unwrap_or_default(),
-                })
+            "file" if !key.is_empty() => Some(Control::File {
+                key,
+                label,
+                value: v.get("value").and_then(Value::as_str).unwrap_or("").to_string(),
+                choose: text(v, "choose", 80),
+                none: text(v, "none", 80),
+                types: endings(v),
+            }),
+            "buttons" => Some(Control::Buttons(buttons(v, "buttons")?)),
+            "toggle" if !key.is_empty() => Some(Control::Toggle { key, label, value: yes("value") }),
+            "field" if !key.is_empty() => Some(Control::Field {
+                key,
+                label,
+                value: whole(v, "value", MAX_TYPED),
+                hint: text(v, "hint", 80),
+                lines: number(v, "lines", 1.0).clamp(1.0, 40.0) as usize,
+                secret: yes("secret"),
+                focus: yes("focus"),
+            }),
+            "progress" => {
+                let value = v.get("value").and_then(Value::as_f64).filter(|n| (0.0..=1.0).contains(n)).map(|n| n as f32);
+                Some(Control::Progress { label, value })
             }
-            "buttons" => {
-                let of = |b: &Value| {
-                    let (key, title) = (text(b, "key", 64), text(b, "title", 80));
-                    let on = b.get("on").and_then(Value::as_bool).unwrap_or(true);
-                    (!key.is_empty() && !title.is_empty()).then_some(Button { key, title, on })
-                };
-                Some(Control::Buttons(v.get("buttons").and_then(Value::as_array)?.iter().filter_map(of).take(MAX_BUTTONS).collect()))
+            "colour" if !key.is_empty() => {
+                let value = v.get("value").and_then(Value::as_str).filter(|c| crate::addons::is_colour(c)).unwrap_or("#808080").to_lowercase();
+                Some(Control::Colour { key, label, value })
+            }
+            kind @ ("folder" | "save") if !key.is_empty() => Some(Control::Folder {
+                key,
+                label,
+                value: v.get("value").and_then(Value::as_str).unwrap_or("").to_string(),
+                choose: text(v, "choose", 80),
+                save: (kind == "save").then(|| text(v, "name", MAX_TEXT)),
+                types: endings(v),
+            }),
+            kind @ ("list" | "cards") if !key.is_empty() => Some(Control::List {
+                key,
+                rows: v.get("rows").and_then(Value::as_array)?.iter().filter_map(Row::from_json).take(MAX_ROWS).collect(),
+                card: if kind == "cards" { number(v, "width", 160.0).clamp(60.0, 400.0) as f32 } else { 0.0 },
+                height: number(v, "height", 0.0).clamp(0.0, 4_000.0) as f32,
+                menu: buttons(v, "menu").unwrap_or_default(),
+            }),
+            "picture" if !key.is_empty() => Some(Control::Picture {
+                key,
+                height: number(v, "height", 100.0).clamp(1.0, 100_000.0) as f32,
+                shapes: v.get("shapes").and_then(Value::as_array)?.iter().filter_map(Shape::from_json).take(MAX_SHAPES).collect(),
+            }),
+            "line" => Some(Control::Line),
+            "space" => Some(Control::Space(number(v, "height", 8.0).clamp(0.0, 400.0) as f32)),
+            "row" if rows => {
+                let controls: Vec<Control> = v.get("controls").and_then(Value::as_array)?.iter().filter_map(|c| Control::read(c, false)).take(MAX_BUTTONS).collect();
+                let share = |k: usize| v.get("shares").and_then(Value::as_array).and_then(|s| s.get(k)).and_then(Value::as_f64).filter(|n| *n > 0.0 && n.is_finite());
+                let shares = (0..controls.len()).map(|k| share(k).unwrap_or(1.0) as f32).collect();
+                (!controls.is_empty()).then_some(Control::Row { controls, shares })
             }
             _ => None,
         }
@@ -136,12 +294,23 @@ impl Control {
 /// The window an answer holds (None: it says nothing about it).  Controls of a kind this player
 /// does not know are left out, so an add-on may use newer ones.
 pub fn wish(answer: &Value) -> Option<Wish> {
-    let v = answer.get("window")?;
+    wish_for(answer, Place::Window)
+}
+
+/// 2.56: ... or its page or panel.
+pub fn wish_for(answer: &Value, place: Place) -> Option<Wish> {
+    let v = answer.get(place.name())?;
     if v.as_object().is_none() {
-        return Some(Wish::Close);
+        return Some(if v.as_bool() == Some(true) { Wish::Open } else { Wish::Close });
     }
     let controls = v.get("controls").and_then(Value::as_array).map(|c| c.iter().filter_map(Control::from_json).take(MAX_CONTROLS).collect());
-    Some(Wish::Show(Window { title: text(v, "title", 80), controls: controls.unwrap_or_default() }))
+    Some(Wish::Show(Window {
+        title: text(v, "title", 80),
+        controls: controls.unwrap_or_default(),
+        width: number(v, "width", 0.0).clamp(0.0, 4_000.0) as f32,
+        every: number(v, "every", 0.0).clamp(0.0, MAX_EVERY as f64) as f32,
+        keys: keys(v),
+    }))
 }
 
 /// The message for what the user did in the window: the control's key and its new value (the
@@ -153,6 +322,29 @@ pub fn input_json(key: &str, value: Value) -> Value {
 /// The message that the window should open (Open… in Settings → Add-ons) or that the user closed it.
 pub fn window_json(event: &str) -> Value {
     Obj::new().put("type", "window").put("event", event).build()
+}
+
+/// 2.56: ... that a page or a panel opens, has another size, wants to be told (`every`) or was
+/// closed: `width` and `height` are the room it has.
+pub fn place_json(place: Place, event: &str, width: f32, height: f32) -> Value {
+    Obj::new().put("type", place.name()).put("event", event).put("width", width as f64).put("height", height as f64).build()
+}
+
+/// 2.56: says where the user did it, when that was not in the add-on's window (whose messages
+/// are as they were).
+pub fn input_in(place: Place, message: Value) -> Value {
+    match message {
+        Value::Object(mut m) if place != Place::Window => {
+            m.push(("in".into(), place.name().into()));
+            Value::Object(m)
+        }
+        m => m,
+    }
+}
+
+/// 2.56: what the user did with a row: `click`, `open` (a double click) or a key of its menu.
+pub fn row_json(row: &str, what: &str) -> Value {
+    Obj::new().put("row", row).put("do", what).build()
 }
 
 #[cfg(test)]
@@ -179,6 +371,39 @@ mod tests {
             })
         );
         assert_eq!(of(r#"{"kind": "choice", "label": "?", "choices": []}"#), None);
+    }
+
+    #[test]
+    fn a_page_holds_lists_fields_and_pictures_256() {
+        let v = json::parse(
+            r##"{"page": {"title": "Radio", "every": 5, "keys": ["Space", "Escape", 3], "controls": [
+                {"kind": "field", "key": "find", "value": " jazz", "hint": "Search", "focus": true},
+                {"kind": "row", "shares": [2], "controls": [{"kind": "toggle", "key": "on", "label": "On", "value": true}, {"kind": "line"}, {"kind": "row", "controls": []}]},
+                {"kind": "list", "key": "stations", "rows": [{"key": "1", "title": "One", "song": {"path": "/m/a.flac"}, "selected": true}, {"title": "no key"}], "menu": [{"key": "drop", "title": "Remove"}]},
+                {"kind": "cards", "key": "c", "rows": [], "width": 9},
+                {"kind": "colour", "key": "tint", "value": "red"},
+                {"kind": "save", "key": "out", "name": "list.txt", "types": ["txt"]},
+                {"kind": "progress", "value": 7},
+                {"kind": "picture", "key": "scope", "height": 90, "shapes": [{"kind": "circle", "r": 4, "fill": "#ff0000"}, {"kind": "?"}]}
+            ]}}"##,
+        )
+        .unwrap();
+        assert_eq!((wish(&v), wish_for(&v, Place::Side)), (None, None));
+        let Some(Wish::Show(w)) = wish_for(&v, Place::Page) else { panic!() };
+        assert_eq!((w.every, w.keys, w.controls.len()), (5.0, vec!["Space".to_string()], 8));
+        assert!(matches!(&w.controls[0], Control::Field { value, lines: 1, secret: false, focus: true, .. } if value == " jazz"));
+        assert!(matches!(&w.controls[1], Control::Row { controls, shares } if controls.len() == 2 && *shares == [2.0, 1.0]));
+        let Control::List { rows, menu, card, .. } = &w.controls[2] else { panic!() };
+        assert_eq!((rows.len(), rows[0].song.as_str(), rows[0].selected, menu.len(), *card), (1, "/m/a.flac", true, 1, 0.0));
+        assert!(matches!(&w.controls[3], Control::List { card: 60.0, .. }));
+        assert!(matches!(&w.controls[4], Control::Colour { value, .. } if value == "#808080"));
+        assert!(matches!(&w.controls[5], Control::Folder { save: Some(n), .. } if n == "list.txt"));
+        assert!(matches!(&w.controls[6], Control::Progress { value: None, .. }));
+        assert!(matches!(&w.controls[7], Control::Picture { shapes, .. } if shapes.len() == 1));
+        assert_eq!(wish_for(&json::parse(r#"{"side": true}"#).unwrap(), Place::Side), Some(Wish::Open));
+        let m = input_in(Place::Page, input_json("stations", row_json("1", "drop")));
+        assert_eq!((m.get("in").and_then(Value::as_str), m.get("value").and_then(|v| v.get("do")).and_then(Value::as_str)), (Some("page"), Some("drop")));
+        assert!(input_in(Place::Window, input_json("k", Value::Null)).get("in").is_none(), "as it was");
     }
 
     #[test]

@@ -28,9 +28,8 @@
     "its id must be 1 to 64 lower-case letters, digits, dots, hyphens or underscores.": "idは小文字の英字、数字、ピリオド、ハイフン、アンダースコアの1～64文字にしてください。",
     "it has no name.": "名前がありません。",
     "its commands must be a list of at most 16, each with its own id and a title.": "コマンドは16個までのリストにし、それぞれに固有のidとタイトルを付けてください。",
-    "its settings must be a list of at most 32, each with its own key, a label and a kind (text, number, toggle or choice).": "設定は32個までのリストにし、それぞれに固有のkey、label、kind（text、number、toggle、choice）を付けてください。",
+    "its settings must be a list of at most 32, each with its own key, a label and a kind (text, number, toggle, choice, file, folder, colour, secret, note or button).": "設定は32個までのリストにし、それぞれに固有のkey、label、kind（text、number、toggle、choice、file、folder、colour、secret、note、button）を付けてください。",
     "Did not start: {why}": "起動しませんでした：{why}",
-    "In the songs' menus: {commands}": "曲のメニュー：{commands}",
     "The add-ons folder {folder} could not be opened: {error}": "アドオンフォルダ{folder}を開けませんでした：{error}",
     "by {author}": "作者：{author}"
   },

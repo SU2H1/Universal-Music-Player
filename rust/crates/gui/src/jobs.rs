@@ -45,6 +45,8 @@ pub enum JobKind {
     Phone,
     /// 2.50.4: fake songs fixed in the background (`autofix.rs`)
     Fix,
+    /// 2.56: what an add-on is doing (`addoncalls.rs`), by its place among them
+    Addon(usize),
 }
 
 /// One row of the area.
@@ -67,7 +69,7 @@ impl Job {
 
     /// Whether a click on its text opens where it can be followed (`Player::open_job()`).
     fn opens(&self) -> bool {
-        !matches!(self.kind, JobKind::Library | JobKind::MusicBrainz | JobKind::Loudness | JobKind::WebInfo)
+        !matches!(self.kind, JobKind::Library | JobKind::MusicBrainz | JobKind::Loudness | JobKind::WebInfo | JobKind::Addon(_))
     }
 
     fn stop_tip(&self) -> String {
@@ -89,6 +91,7 @@ impl Job {
             JobKind::Phone => tr!("Hide this until the phone is connected again (Network shows it too)").into(),
             JobKind::Transfer | JobKind::Fix if self.fraction.is_none() => tr!("Hide this").into(),
             JobKind::Fix => tr!("Stop fixing (the songs fixed so far stay fixed)").into(),
+            JobKind::Addon(_) => tr!("Stop this (the add-on ends it)").into(),
             JobKind::Transfer => tr!("Stop copying (the songs copied so far stay on the phone)").into(),
         }
     }
@@ -183,6 +186,7 @@ impl Player {
         jobs.extend(self.fix_job()); // 2.50.4
         jobs.extend(self.phone_job()); // 2.43
         jobs.extend(self.plugged_job()); // 2.45
+        jobs.extend(self.addon_jobs()); // 2.56
         // the jobs that run before the notes, each group in the order above
         jobs.sort_by_key(|j| j.is_note());
         jobs
@@ -229,6 +233,7 @@ impl Player {
             JobKind::Transfer => self.phone_job_stop(),
             JobKind::Phone => self.plugged_seen(false),
             JobKind::Fix => self.fix_job_stop(),
+            JobKind::Addon(i) => self.stop_addon_job(i),
         }
     }
 
@@ -269,7 +274,7 @@ impl Player {
             }
             JobKind::Phone => self.plugged_seen(true),
             JobKind::Fix => self.fix_job_open(),
-            JobKind::Library | JobKind::MusicBrainz | JobKind::Loudness | JobKind::WebInfo => {}
+            JobKind::Library | JobKind::MusicBrainz | JobKind::Loudness | JobKind::WebInfo | JobKind::Addon(_) => {}
         }
     }
 

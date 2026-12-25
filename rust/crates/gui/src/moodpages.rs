@@ -906,6 +906,9 @@ impl Player {
                     self.confirm = Some(ConfirmAction::DeleteMood(label.to_string()));
                 }
             }
+            if kind == "mood" {
+                self.addon_menu_of(ui, "moods", label, &shown, &list); // 2.56
+            }
         });
         if create {
             self.create_mood_playlist(kind, label);

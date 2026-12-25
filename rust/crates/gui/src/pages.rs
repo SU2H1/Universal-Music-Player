@@ -572,7 +572,7 @@ impl Player {
             page,
             Page::Settings | Page::NowPlaying | Page::Quality | Page::Library | Page::Stats | Page::StatsDetails
                 | Page::MostPlayed | Page::GenrePlays(_) | Page::Playlists | Page::Playlist(_) | Page::RecentlyPlayed
-                | Page::Network(_) | Page::Home | Page::Equalizer
+                | Page::Network(_) | Page::Home | Page::Equalizer | Page::Addon(_)
         );
         if self.state.layout.skinhead() {
             self.skinhead_tabs(ui, pal); // 2.11: Library's tabs above their pages (`skinhead.rs`)
@@ -602,7 +602,7 @@ impl Player {
                 self.album_cards_page(ui, pal, tr!("Albums"), "albums", &all);
             }
             Page::Album(key) => self.album_page(ui, pal, &key),
-            Page::Addon(_) => {} // (never a page: `go` opens the add-on's stage, `addonstage.rs`)
+            Page::Addon(id) => self.addon_page(ui, pal, &id), // 2.56 (one without a page: `go` opens its stage)
             Page::Artists => self.group_grid(ui, pal, "artists"),
             Page::AlbumArtists => self.group_grid(ui, pal, "album_artists"),
             Page::Genres => self.group_grid(ui, pal, "genres"),
@@ -930,6 +930,7 @@ impl Player {
         let key = self.lib.albums[album].key.clone();
         self.pin_entry(ui, "album", &key); // 2.10
         self.label_menu(ui, "album", &key); // 2.3
+        self.addon_menu_of(ui, "albums", &key, &title, &paths); // 2.56
         // 2.6 (1ab): hide the album's songs, or move them to the Recycle Bin / Trash
         ui.separator();
         if ui.button(tr!("Remove from Library")).clicked() {
@@ -2103,6 +2104,8 @@ impl Player {
             }
         }
         ui.separator();
+        let list = songs(self);
+        self.addon_menu_of(ui, kind, name, &tr_name(name), &list); // 2.56
         if ui.add_enabled(self.tagtools.is_none(), egui::Button::new(tr!("Tag Tools…"))).clicked() {
             // 2.5: the group's songs, in album order
             let mut tracks = self.lib.find_group(kind, name).map(|i| self.lib.groups(kind)[i].tracks.clone()).unwrap_or_default();

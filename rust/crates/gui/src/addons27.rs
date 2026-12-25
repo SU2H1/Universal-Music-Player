@@ -218,7 +218,7 @@ fn addons_27_install_commands_playback_off_and_remove() {
         "by The tests",
         "Running",
         "Answers the player's messages, for the tests.",
-        "In the songs' menus: Count the songs, Copy with prefix, Tell the status, Play the next song",
+        "In the menus: Count the songs, Copy with prefix, Tell the status, Play the next song",
         "Prefix",
         "Loud",
         "Level",
