@@ -388,6 +388,8 @@ pub struct Manifest {
     pub window: bool,
     /// 2.44: it has a stage over the whole window (`addonstage.rs`)
     pub stage: bool,
+    /// 2.52: the name of the icon its entry in the sidebar wears (`icons::named()` in the app)
+    pub icon: String,
 }
 
 /// A text without control characters, at most `limit` characters.
@@ -504,6 +506,7 @@ impl Manifest {
             scene: v.get("scene").and_then(Value::as_bool).unwrap_or(false),
             window: v.get("window").and_then(Value::as_bool).unwrap_or(false),
             stage: v.get("stage").and_then(Value::as_bool).unwrap_or(false),
+            icon: text_of(v, "icon", 24),
         })
     }
 
@@ -526,6 +529,7 @@ impl Manifest {
             .put_if("scene", self.scene, || true.into())
             .put_if("window", self.window, || true.into())
             .put_if("stage", self.stage, || true.into())
+            .put_if("icon", !self.icon.is_empty(), || self.icon.as_str().into())
             .build()
     }
 

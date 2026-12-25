@@ -3982,3 +3982,25 @@ The user, about Karaoke: "add options to select input and output".
   voice come out of the same speakers, and the choice stays when the karaoke screen is closed. A second output only for
   the add-on would leave the music where it was.
 - **The input** (the microphone) was the add-on's own setting before and stays so: the player records nothing.
+
+## 2.52: a screen for when nobody uses the player (built on 2026-12-25)
+
+The user: "create an addon where when you play songs/playlist etc, you can have a image/video/timer/widgets when player is
+idle during play. For starters have a fireplace video playing when songs playing."
+
+### Settled while building
+
+- **The add-on is Idle screen**, in the add-ons' repository. The player only learned to tell an add-on that a song plays and
+  nobody uses it; what is shown is the add-on's.
+- **Idle means that the player was not touched**: no pointer over it, no click, no key for three minutes (the add-on's own
+  setting) while a song plays. What the user does in another program does not count, so on a second display the
+  fireplace burns beside their work.
+- **Any touch puts the player back and does nothing else**: the first click or key only wakes it, as with a screen saver.
+- **It never comes over an open window or menu** (a half-typed tag, a question), over another add-on's screen, or while
+  nothing plays, and it goes when the music ends. While the song is paused it stays, but the display may switch off.
+- **It fills the player's window.** The whole display is a setting of the add-on, and only when the player is the window in
+  use, so it never covers another program.
+- **Opened by hand** (its entry in the sidebar and on the Library page) the same screen stays, and it is set up there: the background
+  (fireplace, a picture or video, the song's cover), its darkness, and where the clock, the timer, the song and the lyrics
+  stand.
+- Phones have no stages, so none of this is there.

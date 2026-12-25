@@ -343,7 +343,7 @@ does not suit its setting falls back to the default. `dsp` (default `false`) set
 processes the sound, so the player calls its `process` (see below). `scene` (default `false`) set to `true` says that it
 answers the `album` message with a scene (see "Scenes"). `window` (2.42, default `false`) set to `true` says that it has a
 window of its own, which Settings → Add-ons opens with **Open…** (see below). `stage` (2.44, default `false`) set to
-`true` says that it has a screen of its own, which its own entry in the sidebar and on the Library page (2.46, named as the add-on) and Settings → Add-ons ▸ **Open its screen** open (see "A stage"). A description that breaks these rules is refused
+`true` says that it has a screen of its own, which its own entry in the sidebar and on the Library page (2.46, named as the add-on) and Settings → Add-ons ▸ **Open its screen** open (see "A stage"). `icon` (2.52) names what that entry wears: `clock`, `flame`, `note`, `sparkle` or `video` (anything else: a microphone). A description that breaks these rules is refused
 at install with the reason.
 
 ### The player's messages (`handle`)
@@ -358,13 +358,14 @@ at install with the reason.
 | `window` (2.42) | when the user presses Open… in Settings → Add-ons, or closes the window | `event` (`open` or `closed`) |
 | `stage` (2.44) | for every picture of its screen while that is open, and when the user closes it | `event` (`frame` or `closed`) and the fields under "A stage" |
 | `input` (2.42) | when the user does something in its window or on its screen | `key` (the control's), `value` (below), `moving` (2.47, only of a `slider` in a picture: `true` while it is dragged) |
+| `idle` (2.52) | when a song has played for as long as the add-on asked with `idle_after` and nobody has touched the player (see "A stage that comes by itself") | `seconds` (those it asked for) |
 | `transition` (2.42) | when a transition it asked for is set, begins to be heard, is dropped or cannot be made | `state` (`set`, `started`, `cancelled`, `refused`, `failed`), `song` (the one gone over to), `error` (why, in the player's language, for the last two) |
 
 A song is `{"path", "title", "artist", "album", "album_artist", "genre", "composer", "year", "track", "disc",
 "duration"}` (a file that is not in the library has only `path` and `title`). The answer to `album` is a scene (see
 "Scenes"). The answers to `command`, `window` and `input` are read too: an object with `notice` or `error` (a sentence shown in a message box with the add-on's name) and/or `clipboard` (text
 put on the clipboard) and/or `window` (below). Of an add-on with a window the answers to `playback`, `settings` and
-`transition` are read too, but only for `window`, and only while it is open. The answers to `command` and `input` may also
+`transition` are read too, but only for `window`, and only while it is open. The answers to `command`, `input` and `idle` may also
 hold `stage` (see "A stage") and `play`: a song's path or a list of them, which the player plays from the first on.
 Other answers can be NULL.
 
@@ -386,6 +387,7 @@ A request is `{"call": "<name>", ...}`; the answer is JSON (an object with `erro
 | `sound_active` (2.44, with `active`) | `{"ok": true}`; `false` leaves the add-on out of the sound until it says `true` (see "Processing the sound") |
 | `seek` (2.47, with `position`) | `{"ok": true}`; the song that plays or is paused goes to that second |
 | `full_screen` (2.47, with `on`) | `{"ok": true}`; the window fills the screen, or is a window again (only while the add-on's screen is open) |
+| `idle_after` (2.52, with `seconds`) | `{"ok": true}`; an `idle` message comes when a song has played for so long (1 to 86,400) without a touch. 0 ends it, and so does the add-on's end; ask again at every `start` |
 | `sound_outputs` (2.50) | `{"outputs", "output"}`: the names of the output devices there are now, `""` (the system's default) first, and the one chosen (`""`: the system's default; one that is not in the list is not connected). Listing them can take a moment: ask from a thread of your own rather than for every picture |
 | `sound_output` (2.50, with `output`) | `{"ok": true}`; the sound comes out of that device from now on: one of `outputs`, as if the user had chosen it under Settings → Playback → Output device |
 | `restart_sound` (2.44) | `{"ok": true}`; the song goes on at its second with the sound processed anew, so that a change is heard at once instead of after the two seconds decoded ahead |
@@ -489,6 +491,34 @@ make the `scroll` as long as `total` needs.
 
 Esc always closes the screen. Give it a button that closes it too (answer its `input` with `"stage": false`); if the add-on
 stays silent for five seconds, the player shows a button of its own.
+
+#### A stage that comes by itself (2.52)
+
+An add-on with a stage can show it while a song plays and nobody uses the player, as the Idle screen add-on does. It asks
+with `{"call": "idle_after", "seconds": 180}` and is sent `{"type": "idle", "seconds": 180}` once nobody has moved the
+pointer over the player, clicked, scrolled or typed there for so long while a song played. `"stage": true` in its answer opens the
+stage; any other answer leaves the player as it is until it was touched again. The message does not come while one of
+the player's windows or menus or another stage is open, or while the player's window is hidden or minimised. When
+several add-ons ask, the one with the shortest time is told.
+
+Such a stage goes at any touch, which does nothing else in the player, and three seconds after the music has ended. It
+stays while the song is paused. Opened by the user, the same stage stays until it is closed, as every other.
+
+The message for each picture says how it came and what the user does:
+
+| Field | |
+| --- | --- |
+| `by_idle` | `true` when it came by itself |
+| `untouched` | the seconds since the user last moved the pointer, clicked, scrolled or typed. Show what can be clicked only while this is small |
+| `in_front` | whether the player's window is the one the user works in. Ask for `full_screen` only then, or the picture covers the window of another program they are looking at. The window is as before once the stage is closed |
+
+Three fields of the `stage` are for a picture that stays for a long time:
+
+| Field | |
+| --- | --- |
+| `every` | the seconds until the next picture is asked for (0 to 60; without it, at once). A touch, another song, a pause or another size of the window asks sooner. A video in the `background` goes on by itself in between |
+| `awake` | `true`: the display does not switch itself off, and the screen saver stays away, while a song plays |
+| `pointer` | `false`: the pointer is not shown over the picture |
 
 ### Going over to another song (2.42)
 
