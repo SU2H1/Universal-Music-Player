@@ -3971,6 +3971,9 @@ have option to only display default labelings too".
 - **The user's own place wins**: Add a Genre Here…, or counting the genre as one of the map. Both take the ⚠ away, as before.
 - **Only the map's own genres** (`song_map_original`, off by default) hides added and placed genres and shows the map's
   names of renamed ones. The library's genres keep their colour. It is a view: nothing is changed.
+- **No name covers another** (2.50.5; the user on 2026-12-25: "bug where genres overlap each other"). A placed genre was
+  written over the map's own names. It now stands at the nearest place with room for its name, some tens of pixels away,
+  which is nothing next to how rough the place is. Genres added or renamed by the user do the same; the map's own stay.
 
 ## 2.50: the output device for add-ons (built on 2026-12-23)
 
@@ -3982,6 +3985,22 @@ The user, about Karaoke: "add options to select input and output".
   voice come out of the same speakers, and the choice stays when the karaoke screen is closed. A second output only for
   the add-on would leave the music where it was.
 - **The input** (the microphone) was the add-on's own setting before and stays so: the player records nothing.
+
+## 2.51: the alert that an update is out is a pop-up (built on 2026-12-25)
+
+The user: "could you make new update alert to be a full pop-up instead of appearing on the bottom left?"
+
+### Settled while building
+
+- **The Updates window's content, over the dimmed app**, when the check at the start finds a newer version: what is new,
+  the missed versions to choose from, Update now, Later and Skip this version. × and Esc are Later. A click beside it
+  does nothing, so it cannot be lost by accident. The line at the bottom left no longer says that a version is out.
+- **It waits for the user.** It opens once no window, menu or question is open, nothing is typed, and the full-screen player
+  or an add-on's screen is left.
+- **Update now goes on in the ordinary Updates window**, so the app can be used while it downloads. How far the download
+  is, and "Updated to version X" after it, stay at the bottom of the sidebar: they are not the alert. A download that
+  fails with the window closed opens the pop-up with the reason, because the line that told of it is gone.
+- **The desktop only.** The phone app keeps its line in the menu; the user's ask was about the bottom left of the desktop.
 
 ## 2.52: a screen for when nobody uses the player (built on 2026-12-25)
 

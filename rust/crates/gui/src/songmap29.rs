@@ -392,3 +392,68 @@ fn genres_the_map_does_not_have_are_placed_by_their_songs() {
     assert!(on_map(&p, "My Jazz").is_some() && on_map(&p, "Hip-Hop/Rap").is_some(), "nothing was lost");
     let _ = std::fs::remove_dir_all(&tmp);
 }
+
+/// The user's report of 2026-12-25 ("bug where genres overlap each other"): genres placed by
+/// their sound were written over the map's own names, with a box behind them that cut those off.
+#[test]
+fn no_genre_name_on_the_map_covers_another() {
+    const GENRES: [&str; 5] = ["DJ", "Classic Hard Rock", "Music Video", "Post-Modern Electronic Pop", "Techno"];
+    let _env = crate::TEST_ENV.lock().unwrap_or_else(|e| e.into_inner());
+    let tmp = std::env::temp_dir().join(format!("rhr-songmap251-{}", std::process::id()));
+    isolate(&tmp);
+    let music = tmp.join("Music");
+    let files: Vec<String> = GENRES.iter().enumerate().map(|(n, g)| song(&music, n, ("Song", g))).collect();
+    let mut cfg = Settings::default();
+    cfg.library_folders = vec![music.to_string_lossy().into_owned()];
+    cfg.analyse_moods = false;
+    realhires::settings::save(&cfg, None).unwrap();
+    let ctx = egui::Context::default();
+    let mut p = Player::new(&ctx, cfg, vec![]);
+    let t0 = Instant::now();
+    while !(p.lib.tracks.len() == GENRES.len() && !p.library_updating()) {
+        assert!(t0.elapsed() < Duration::from_secs(90), "timed out waiting for the library");
+        run(&ctx, &mut p, vec![]);
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    // songs that sound nearly the same: the genres belong at the same place of the map
+    let heard = |n: usize| -> Vec<i8> { (0..realhires::moodnet::SOUND).map(|i| if i % 2 == 0 { 30 + (i == n) as i8 } else { -14 }).collect() };
+    let moods = files.iter().enumerate().take(4).map(|(n, f)| (f.clone(), realhires::moods::Mood { sound: heard(2 * n), ..Default::default() })).collect();
+    p.moods.map = std::sync::Arc::new(moods);
+    p.moods.gen += 1;
+    p.go(Page::SongMap);
+    settle(&ctx, &mut p);
+    // and two of the user's own, over names of the map
+    let techno = genremap::bundled_place("techno").unwrap();
+    p.add_map_genre("My Techno", techno.0, techno.1).unwrap();
+    p.rename_map_genre("jazz", "Jazz and Whatever Else They Play").unwrap();
+    settle(&ctx, &mut p);
+
+    let map = genremap::map();
+    let names = ["DJ", "Classic Hard Rock", "Music Video", "Post-Modern Electronic Pop", "My Techno", "Jazz and Whatever Else They Play"];
+    let mut full = 0;
+    for name in names {
+        let g = map.find(name).unwrap();
+        // the map's own names there, as the page draws them: most places have no room
+        let covers = |o: &genremap::Genre| (o.top - g.top).abs() < 10 && o.left < g.left + 40 && g.left < o.left + 40;
+        full += map.genres.iter().any(|o| o.name != g.name && covers(o)) as usize;
+        for zoom in crate::songmap::ZOOMS {
+            p.song_map.scale = zoom;
+            assert!(p.find_on_map(name));
+            let d = settle(&ctx, &mut p);
+            let rows = 11.5 * zoom;
+            let (_, at, mine) = p.song_map.drawn.iter().find(|x| x.0 == name).unwrap_or_else(|| panic!("at {zoom}, {name} is not in view: {:?}", p.song_map.drawn)).clone();
+            assert_eq!(mine, g.auto, "{name}");
+            let sign = d.warnings.iter().find(|w| w.right() <= at.left() + 1.0 && w.right() > at.left() - 20.0 * zoom && w.y_range().contains(at.center().y));
+            assert_eq!(sign.is_some(), g.auto, "{name}: {:?}", d.warnings);
+            let from = sign.map_or(at.left(), |s| s.left());
+            for (other, r, _) in p.song_map.drawn.iter().filter(|x| x.0 != name) {
+                let beside = r.right() <= from || at.right() <= r.left();
+                assert!(beside || (r.top() - at.top()).abs() >= rows, "at {zoom}, {name} {at:?} covers {other} {r:?}");
+            }
+        }
+    }
+    assert!(full >= 4, "only {full} would have covered another name: nothing was tested");
+    p.song_map.scale = 1.0;
+    p.song_map.found = None;
+    let _ = std::fs::remove_dir_all(&tmp);
+}

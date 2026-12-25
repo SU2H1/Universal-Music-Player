@@ -1,17 +1,15 @@
 **Desktop version.** This release is the desktop app for Windows, macOS and Linux. The Android app is separate and is not part of this release.
 
-## What's new in 2.50.4
+## What's new in 2.52.0
 
-### Fake songs are fixed by themselves, and called what they are
+### A fireplace while your music plays
 
-- **The automatic check now fixes songs too.** With **Settings → Library → Check new songs automatically** and **Settings → Fixing → After a scan: Fix them automatically**, new songs are checked and the fake ones are fixed in the background. Until now the automatic check only found them, and only a scan you started yourself fixed them. The first check after this update also fixes the fake songs that earlier checks found. The bottom of the sidebar shows how far it is, and a click on "Fake songs fixed" shows what was done and where the originals are.
-- **You are still asked before anything is deleted.** If **Original file** is set to **Delete it (no backup)**, the Fix window opens and asks first, once for each song.
-- **The badge says Fake lossless.** A song that Quality Check found to be made from an MP3 or AAC no longer shows "Hi-Res Lossless" because its file is 24-bit. It says **Fake lossless** (or **Fake hi-res**) in the playback bar, in Playback info, in Properties, on its album's page and in the Quality column. This stays after a fix too, because nothing can bring back what the MP3 removed.
-- **The new quality shows at once.** After a fix the player reads the song again, so you see 16-bit where the file is now 16-bit.
-- **A clearer reason.** When **Target bit depth** is "As detected", a 24-bit file made from an MP3 stays 24-bit. The Fix window called it "already at CD resolution"; it now names the setting, and so does the status line of a scan that fixed nothing.
-- Closing the app while songs are being fixed no longer risks leaving one half finished.
+- **For the new add-on Idle screen.** When a song plays and nobody has touched the player for three minutes, a fireplace fills its window, with the time and the song. Move the mouse, click or press a key and the player is back as it was. Install it with **Settings → Add-ons → Browse add-ons…**; it needs this version and is listed there shortly after this release.
+- **Set it up as you like.** Click **Idle screen** in the sidebar: choose a picture or a video of your own or the song's cover instead of the fireplace, and where a clock, a timer, the song and its synced lyrics stand. You also choose after how many minutes it comes, and whether it fills the whole display.
+- **It stays out of the way.** It does not come while a window or a menu of the player is open, and it goes when the music ends. The display stays on while it is shown and a song plays.
+- **Add-ons have icons of their own** in the sidebar and on the Library page. Until now each of them had a microphone, which is Karaoke's.
 
-Your Stats and the Hi-Res tabs still sort songs by their file's format.
+For authors of add-ons: "A stage that comes by itself" in `docs/components.md` describes what is new.
 
 ## Download
 
