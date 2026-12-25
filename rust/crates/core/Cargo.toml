@@ -36,6 +36,12 @@ ring = { version = "0.17.14", default-features = false }
 # the lock file through fontique); socket2 opens the SSDP port shared with other programs (SO_REUSEADDR)
 roxmltree = "0.21"
 socket2 = { version = "0.6", features = ["all"] }
+# (issue #140) paired devices reach each other from any network: iroh, QUIC between two public keys,
+# directly or through a relay (MIT/Apache, Rust only, with the ring that is here already)
+iroh = { version = "1.7", default-features = false, features = ["portmapper", "tls-ring"] }
+# (what iroh asks the router for a port with; used directly, because the port must be given back)
+portmapper = { version = "0.20", default-features = false }
+tokio = { version = "1", default-features = false, features = ["rt-multi-thread", "net", "time", "io-util", "sync", "macros"] }
 
 # 2.45: phones connected by a plain USB cable (MTP; MIT/Apache, Rust only: Windows' own driver for
 # phones, the USB device itself on macOS and Linux); not for the phone's app

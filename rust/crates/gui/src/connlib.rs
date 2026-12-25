@@ -82,6 +82,8 @@ enum Msg {
 pub struct Connected {
     /// the other player's description address (its pairing's key)
     pub location: String,
+    /// 2.55: its key when it is reached from any network (`linkctl.rs`), else ""
+    pub key: String,
     pub name: String,
     /// "http://host:port/media/": the start of its songs' addresses
     prefix: String,
@@ -213,10 +215,17 @@ fn mirror_path() -> PathBuf {
     std::env::temp_dir().join(format!("ump-connected-{}-{}.sqlite", std::process::id(), MIRRORS.fetch_add(1, Ordering::Relaxed)))
 }
 
-fn worker(base: String, token: String, location: String, jobs: Receiver<Job>, tx: Sender<Msg>, ctx: egui::Context) {
+/// `door`: the port its songs come through too, when it is reached from any network (2.55).
+fn worker(base: String, token: String, door: Option<u16>, location: String, jobs: Receiver<Job>, tx: Sender<Msg>, ctx: egui::Context) {
     while let Ok(job) = jobs.recv() {
         let msg = match job {
-            Job::Fetch(seq, since) => Msg::Fetched { location: location.clone(), seq, result: remote::library(&base, &token, since) },
+            Job::Fetch(seq, since) => {
+                let mut result = remote::library(&base, &token, since);
+                if let (Ok(Some(snap)), Some(port)) = (&mut result, door) {
+                    snap.media_port = port;
+                }
+                Msg::Fetched { location: location.clone(), seq, result }
+            }
             Job::Send(changes) => Msg::Sent { location: location.clone(), result: remote::send_changes(&base, &token, &changes), changes },
         };
         if tx.send(msg).is_err() {
@@ -271,11 +280,12 @@ impl Player {
     /// Uses the library of the paired player at `location` instead of this computer's own. The
     /// choice is kept (2.53), so it is made again by itself while that computer does not answer.
     pub fn connect_library(&mut self, location: &str) {
-        if self.connlib.connected.as_ref().is_some_and(|c| c.location == location) {
+        let location = &self.link_home(location);
+        if self.connlib.connected.as_ref().is_some_and(|c| c.location == *location) {
             return;
         }
         if let Some((at, snap, jobs)) = self.connlib.ready.take() {
-            if at == location {
+            if at == *location {
                 self.enter_connected(at, snap, jobs);
                 return;
             }
@@ -287,7 +297,7 @@ impl Player {
         }
         self.connlib.asked = true;
         // (a library in use is left only once the other one has answered)
-        if self.connlib.connected.is_none() && self.state.connected_library != location {
+        if self.connlib.connected.is_none() && self.state.connected_library != *location {
             self.state.connected_library = location.to_string();
             self.state_dirty = true;
         }
@@ -304,7 +314,8 @@ impl Player {
         let (tx, ctx, loc) = (self.connlib.tx.clone(), self.ctx.clone(), location.to_string());
         // (`location` may be a newer address of the paired player than the pairing's)
         let (base, token) = (remote::Link { location: location.to_string(), ..Default::default() }.base(), link.token);
-        if std::thread::Builder::new().name("connected-library".into()).spawn(move || worker(base, token, loc, jobs_rx, tx, ctx)).is_err() {
+        let door = upnp::split_url(location).map(|(_, port, _)| port).filter(|_| !link.key.is_empty());
+        if std::thread::Builder::new().name("connected-library".into()).spawn(move || worker(base, token, door, loc, jobs_rx, tx, ctx)).is_err() {
             return false;
         }
         let _ = jobs_tx.send(Job::Fetch(0, None));
@@ -410,6 +421,9 @@ impl Player {
             }
         }
         self.connlib_again();
+        // 2.55: a phone put away without music leaves the computer it reaches from any network alone,
+        // and the connection ends by itself
+        let resting = self.connlib.hidden && !self.is_playing();
         let Some(c) = self.connlib.connected.as_mut() else { return };
         if c.retry_at.is_some_and(|t| Instant::now() >= t) {
             c.retry_at = None;
@@ -417,6 +431,12 @@ impl Player {
             c.seq += 1;
             c.last_send = c.seq;
             let _ = c.jobs.send(Job::Send(changes));
+        }
+        if resting && !c.key.is_empty() {
+            if let Some(t) = c.retry_at {
+                self.ctx.request_repaint_after(t.saturating_duration_since(Instant::now()));
+            }
+            return;
         }
         if !c.fetching && Instant::now() >= c.next_poll {
             c.fetching = true;
@@ -499,6 +519,7 @@ impl Player {
         let local = snap.for_host(&host);
         let name = if snap.name.trim().is_empty() { self.remote_name(&location) } else { snap.name.clone() };
         let prefix = prefix_of(&host, snap.media_port);
+        let key = self.remote_link(&location).map(|l| l.key.clone()).unwrap_or_default();
         self.leave_playing();
         // 2.53: from one computer's library to another's: this computer's own lists first
         if let Some(c) = self.connlib.connected.take() {
@@ -520,6 +541,7 @@ impl Player {
         realhires::applog::info("Network", &format!("Using the library of {name} ({} songs).", self.lib.tracks.len()));
         self.connlib.connected = Some(Connected {
             location,
+            key,
             name,
             prefix,
             host,
@@ -673,7 +695,7 @@ impl Player {
     /// What the paired server offers of this library: while it is shared (and this computer
     /// uses its own library).
     pub(crate) fn library_offer(&self) -> Option<Offer> {
-        if !self.scanner.cfg.share_library || self.connlib.connected.is_some() {
+        if !self.offers_library() {
             return None;
         }
         let server = self.net.server.as_ref().filter(|s| !s.is_media_only())?;
@@ -764,6 +786,8 @@ impl Player {
         let text = if let Some(u) = &c.connected {
             if !u.error.is_empty() {
                 error = self.connected_error(&u.name, &u.error, true);
+            } else {
+                error = realhires::i18n::tr_text(self.link_trouble()); // 2.55: no song gets through
             }
             buttons.push((tr!("Disconnect"), Act::Leave));
             tr!("Using the library of {name}.", name = name).to_string()
@@ -814,7 +838,7 @@ impl Player {
         match act {
             Some(Act::Leave) => self.disconnect_library(),
             Some(Act::Connect(at)) => self.connect_library(&at),
-            Some(Act::Pair(at)) => self.go(Page::Network(crate::remotectl::remote_key(&at))),
+            Some(Act::Pair(at)) => self.pair_again(&at),
             None => {}
         }
     }
@@ -858,7 +882,9 @@ impl Player {
             return;
         }
         let same = |l: &str| upnp::split_url(l).is_some_and(|(h, _, _)| h == host);
-        let link = self.state.remote_links.iter().find(|l| same(&l.location)).map(|l| l.location.clone());
+        // (2.55: one paired by a code is known by the player found at the same address)
+        let found = self.remote.players.iter().find(|p| same(&p.location)).map(|p| p.udn.clone()).filter(|u| !u.is_empty());
+        let link = self.state.remote_links.iter().find(|l| (l.key.is_empty() && same(&l.location)) || found.as_ref() == Some(&l.udn)).map(|l| l.location.clone());
         match link {
             Some(player) => self.connect_button(ui, pal, &player),
             None => {

@@ -151,6 +151,17 @@ impl Player {
         self.net.default_name.get_or_insert_with(netshare::default_name).clone()
     }
 
+    /// 2.55: whether the songs are served: to the local network, or only to the devices paired by
+    /// a code (`linkctl.rs`).
+    fn serves_library(&self) -> bool {
+        self.scanner.cfg.share_library || self.linked()
+    }
+
+    /// The servers start or stop at the next frame.
+    pub(crate) fn net_check_now(&mut self) {
+        self.net.next_check = Instant::now();
+    }
+
     /// What tells the shared library to change: the library, the playlists, the language.
     fn share_signature(&self) -> u64 {
         use std::hash::{Hash, Hasher};
@@ -195,15 +206,17 @@ impl Player {
                     if let Some(s) = &self.net.server {
                         s.set_library(library);
                         self.net.shared_sig = sig;
-                    } else if self.scanner.cfg.share_library && !self.net.starting {
+                    } else if self.serves_library() && !self.net.starting {
                         self.net.starting = true;
                         self.net.shared_sig = sig;
                         let mut cfg = self.net.config.clone().unwrap_or_default();
                         cfg.name = self.share_name();
                         let tx = self.net.tx.clone();
                         let ctx = self.ctx.clone();
+                        let private = !self.scanner.cfg.share_library;
                         let _ = std::thread::Builder::new().name("share-start".into()).spawn(move || {
-                            let _ = tx.send(Msg::Started(netshare::Server::start(cfg, library)));
+                            let started = if private { netshare::Server::start_private(cfg, library) } else { netshare::Server::start(cfg, library) };
+                            let _ = tx.send(Msg::Started(started));
                             ctx.request_repaint();
                         });
                     }
@@ -211,8 +224,12 @@ impl Player {
                 Msg::Started(result) => {
                     self.net.starting = false;
                     match result {
-                        Ok(server) if self.scanner.cfg.share_library => {
-                            realhires::applog::info("Sharing", &format!("The library is shared on the local network as {:?} (port {}).", server.name(), server.port));
+                        Ok(server) if self.serves_library() && server.is_private() != self.scanner.cfg.share_library => {
+                            if server.is_private() {
+                                realhires::applog::info("Sharing", "The library is open to the devices paired by a code.");
+                            } else {
+                                realhires::applog::info("Sharing", &format!("The library is shared on the local network as {:?} (port {}).", server.name(), server.port));
+                            }
                             self.net.server = Some(server);
                             self.net.share_error.clear();
                             self.remote.next_check = Instant::now(); // (2.53: offered to paired computers at once)
@@ -230,8 +247,7 @@ impl Player {
             return;
         }
         self.net.next_check = Instant::now() + Duration::from_secs(2);
-        let want = self.scanner.cfg.share_library;
-        if !want {
+        if !self.serves_library() {
             self.net.share_error.clear();
             if let Some(s) = self.net.server.take() {
                 stop_later(s);
@@ -240,6 +256,11 @@ impl Player {
         }
         if !self.net.share_error.is_empty() || self.net.starting {
             return;
+        }
+        // 2.55: shared on the local network from now on, or with the devices paired by a code alone
+        let shared = self.scanner.cfg.share_library;
+        if let Some(s) = self.net.server.take_if(|s| s.is_private() == shared) {
+            stop_later(s);
         }
         let name = self.share_name();
         if let Some(s) = &self.net.server {
@@ -287,7 +308,7 @@ impl Player {
     pub fn network_library_entry(&self) -> LibraryEntry {
         let count = if self.net.searched {
             crate::player::count(self.net.devices.len(), n_!("1 device with music"), n_!("{n} devices with music"))
-        } else if self.net.server.is_some() {
+        } else if self.net.server.as_ref().is_some_and(|s| !s.is_private()) {
             tr!("Your library is shared").to_string()
         } else {
             tr!("Music of other computers").to_string()
@@ -434,6 +455,11 @@ impl Player {
         if ui.button(tr!("Open the Network Page")).clicked() {
             self.go(Page::Network(String::new()));
         }
+        // 2.55: the devices that use this library from anywhere (a phone has none of its own to give)
+        if !crate::phone::is_phone(ui.ctx()) {
+            ui.add_space(12.0);
+            self.link_part(ui, pal);
+        }
         self.remote_settings(ui, pal); // 2.13 (batch 3): being controlled from another computer
     }
 
@@ -485,6 +511,8 @@ impl Player {
             ui.add_space(16.0);
             self.receive_part(ui, pal);
         } else {
+            self.link_part(ui, pal); // 2.55: this library on the phone, from anywhere
+            ui.add_space(16.0);
             self.phones_list(ui, pal);
             ui.add_space(16.0);
             ui.label(RichText::new(tr!("This computer's library")).font(look::title(17.0)).color(pal.text));
@@ -570,6 +598,11 @@ impl Player {
             return;
         }
         self.network_address(ui, pal);
+        // 2.55: ...or a computer on any network, by its code
+        ui.add_space(14.0);
+        ui.label(RichText::new(tr!("Add a computer with a code")).font(look::title(15.0)).color(pal.text));
+        ui.add_space(4.0);
+        self.link_code(ui, pal);
     }
 
     /// The added addresses that did not answer.

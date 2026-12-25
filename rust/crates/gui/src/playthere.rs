@@ -20,7 +20,7 @@ use std::time::{Duration, Instant};
 use realhires::musiclib::Track;
 use realhires::playthere::{Doing, Item, Order, Report, Request, Trouble};
 use realhires::remote::{self, Link};
-use realhires::{applog, connlib, netshare, playthere, upnp};
+use realhires::{applog, connlib, link, netshare, playthere, upnp};
 
 use crate::audio::Event;
 use crate::player::{NowPlaying, Player};
@@ -43,6 +43,8 @@ pub struct Computer {
     pub location: String,
     pub udn: String,
     pub token: String,
+    /// 2.55: its key when it is reached from any network (`linkctl.rs`), else ""
+    pub key: String,
 }
 
 impl Computer {
@@ -53,6 +55,7 @@ impl Computer {
             location: link.location.clone(),
             udn: link.udn.clone(),
             token: link.token.clone(),
+            key: link.key.clone(),
         }
     }
 
@@ -63,10 +66,11 @@ impl Computer {
 
 /// `path` as it is sent: a song of the computer's own library by its code, any other by where
 /// it can be fetched from (`mine`: the start of the addresses of this copy's media server).
-fn item_of(id: u64, path: &str, track: Option<&Track>, media: &netshare::Server, mine: &str, host: &str) -> Item {
+fn item_of(id: u64, path: &str, track: Option<&Track>, media: &netshare::Server, mine: &str, theirs: &(String, u16), door: bool) -> Item {
     let track = track.cloned().unwrap_or_default();
     if upnp::is_network_path(path) {
-        let there = upnp::split_url(path).is_some_and(|(h, _, _)| h == host);
+        // (2.55: the doors of all computers reached from any network are on this device)
+        let there = upnp::split_url(path).is_some_and(|(h, port, _)| h == theirs.0 && (!door || port == theirs.1));
         return Item {
             id,
             code: if there { connlib::code_of_url(path).unwrap_or_default() } else { String::new() },
@@ -125,7 +129,8 @@ impl Pending {
 struct Session {
     to: Computer,
     base: String,
-    host: String,
+    /// the address of the computer
+    theirs: (String, u16),
     mine: String,
     media: netshare::Server,
     name: String,
@@ -147,7 +152,7 @@ impl Session {
     }
 
     fn items(&self, songs: &[(u64, String, Option<Track>)]) -> Vec<Item> {
-        songs.iter().map(|(id, path, track)| item_of(*id, path, track.as_ref(), &self.media, &self.mine, &self.host)).collect()
+        songs.iter().map(|(id, path, track)| item_of(*id, path, track.as_ref(), &self.media, &self.mine, &self.theirs, !self.to.key.is_empty())).collect()
     }
 
     fn index(&self, id: u64) -> Option<usize> {
@@ -285,13 +290,32 @@ impl Session {
     }
 }
 
+/// This device's songs, lent to the computers it is linked with for as long as this lives.
+struct Lent;
+
+impl Lent {
+    fn new(port: u16) -> Lent {
+        link::lend(port);
+        Lent
+    }
+}
+
+impl Drop for Lent {
+    fn drop(&mut self) {
+        link::lend(0);
+    }
+}
+
 pub(crate) fn worker(to: Computer, media: netshare::Server, rx: Receiver<Cmd>, state: Arc<Mutex<State>>, stop: Arc<AtomicBool>) {
     let base = to.base();
-    let host = upnp::split_url(&base).map(|(h, _, _)| h).unwrap_or_default();
+    let theirs = upnp::split_url(&base).map(|(h, port, _)| (h, port)).unwrap_or_default();
+    // 2.55: it fetches this device's songs through its own connection
+    let linked = !to.key.is_empty();
+    let _lent = linked.then(|| Lent::new(media.port));
     let mut me = Session {
         mine: base_for(&base, &media),
         base,
-        host,
+        theirs,
         media,
         name: remote::new_session(),
         seq: 0,
