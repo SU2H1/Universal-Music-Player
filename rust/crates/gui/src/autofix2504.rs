@@ -93,13 +93,14 @@ fn label(p: &Player, path: &str) -> String {
 }
 
 /// The library was read and the check at the start has ended, with what it does afterwards.
+/// `can_refresh()`: no scan, listing, look-up or fix runs.  A saved result can arrive while the
+/// folder is still being listed, before the scan has begun.
 fn checked(p: &Player, songs: usize) -> bool {
     !p.library_updating()
         && !p.check_after_update
-        && !p.scanner.scanning
+        && p.scanner.can_refresh()
         && p.scanner.results.len() == songs
         && p.scanner.fix_due.is_none()
-        && p.scanner.fix_win.as_ref().is_none_or(|w| !w.is_running())
         && !p.scanner.autofix.ended
 }
 
