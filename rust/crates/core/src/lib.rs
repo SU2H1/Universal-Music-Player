@@ -51,6 +51,7 @@ pub mod keepfile;
 pub mod layout;
 pub mod learn;
 pub mod library;
+pub mod link;
 pub mod lyrics;
 pub mod lyricsqueue;
 pub mod moodnet;

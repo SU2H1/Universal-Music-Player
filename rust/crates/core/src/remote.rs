@@ -24,7 +24,7 @@
 //!   page loads nothing from anywhere else.
 
 use std::collections::HashMap;
-use std::io::Read;
+use std::io::{Read, Write};
 use std::net::{IpAddr, Ipv4Addr, SocketAddr, TcpListener, TcpStream};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, RwLock};
@@ -56,6 +56,10 @@ pub const MAX_UP_NEXT: usize = 50;
 pub const MAX_CODES: usize = 2000;
 const MAX_CONNECTIONS: usize = 8;
 const TIMEOUT: Duration = Duration::from_secs(5);
+/// ... and by one behind a door of `link`: the connection to it may have to be made first.
+const TIMEOUT_LINK: Duration = Duration::from_secs(45);
+/// A library is never longer than this (unpacked).
+const MAX_LIBRARY: u64 = 1 << 30;
 
 /// The sentences of this module that the app shows (each has its Japanese).
 pub const NOT_PAIRED: &str = "This computer is not paired with that player, or the pairing was removed there.";
@@ -454,6 +458,8 @@ pub struct Paired {
     pub token_hash: String,
     /// the day it was paired (YYYY-MM-DD)
     pub since: String,
+    /// its public key (`link`), when it comes in from any network ("": only the local one)
+    pub key: String,
 }
 
 impl Paired {
@@ -463,12 +469,13 @@ impl Paired {
             .put("id", self.id.as_str())
             .put("token_hash", self.token_hash.as_str())
             .put("since", self.since.as_str())
+            .put_if("key", !self.key.is_empty(), || self.key.as_str().into())
             .build()
     }
 
     pub fn from_json(v: &Value) -> Option<Paired> {
         let s = |k: &str| v.get(k).and_then(Value::as_str).unwrap_or("").to_string();
-        let p = Paired { name: s("name"), id: s("id"), token_hash: s("token_hash"), since: s("since") };
+        let p = Paired { name: s("name"), id: s("id"), token_hash: s("token_hash"), since: s("since"), key: link_key(v) };
         (p.token_hash.len() == 64 && p.token_hash.bytes().all(|b| b.is_ascii_hexdigit()) && !p.id.is_empty()).then_some(p)
     }
 }
@@ -484,6 +491,14 @@ pub struct Link {
     pub token: String,
     /// 2.43: a phone that receives songs (listed under Phones on the Network page)
     pub phone: bool,
+    /// its public key (`link`), when it is reached from any network: `location` is then the door
+    /// to it on this device ("": it is reached on the local network)
+    pub key: String,
+}
+
+/// The key of a pairing, when it has one that can be used.
+fn link_key(v: &Value) -> String {
+    v.get("key").and_then(Value::as_str).filter(|k| crate::link::is_key(k)).unwrap_or("").to_string()
 }
 
 impl Link {
@@ -503,13 +518,14 @@ impl Link {
             .put("udn", self.udn.as_str())
             .put("token", self.token.as_str())
             .put_if("phone", self.phone, || Value::Bool(true))
+            .put_if("key", !self.key.is_empty(), || self.key.as_str().into())
             .build()
     }
 
     pub fn from_json(v: &Value) -> Option<Link> {
         let s = |k: &str| v.get(k).and_then(Value::as_str).unwrap_or("").to_string();
         let phone = v.get("phone").and_then(Value::as_bool).unwrap_or(false);
-        let l = Link { name: s("name"), location: s("location"), udn: s("udn"), token: s("token"), phone };
+        let l = Link { name: s("name"), location: s("location"), udn: s("udn"), token: s("token"), phone, key: link_key(v) };
         (upnp::is_local_url(&l.location) && l.token.len() == 64).then_some(l)
     }
 }
@@ -746,11 +762,17 @@ impl Hub {
         }
         *code = None;
         drop(code);
+        Ok(self.admit(name, id, ""))
+    }
+
+    /// Pairs the device with this name and id and returns its token.  `key`: its public key when
+    /// it was paired by a code of `link` ("" on the local network).
+    pub fn admit(&self, name: &str, id: &str, key: &str) -> String {
         let token = hex(&random::<32>());
         let name: String = name.trim().chars().filter(|c| !c.is_control()).take(80).collect();
         let id: String = id.trim().chars().filter(|c| !c.is_control()).take(120).collect();
         let id = if id.is_empty() { token_hash(&token)[..16].to_string() } else { id };
-        let p = Paired { name: if name.is_empty() { "?".into() } else { name }, id, token_hash: token_hash(&token), since: chrono::Local::now().format("%Y-%m-%d").to_string() };
+        let p = Paired { name: if name.is_empty() { "?".into() } else { name }, id, token_hash: token_hash(&token), since: chrono::Local::now().format("%Y-%m-%d").to_string(), key: key.to_string() };
         {
             let mut list = self.paired.write().unwrap_or_else(|e| e.into_inner());
             list.retain(|x| x.id != p.id);
@@ -758,7 +780,7 @@ impl Hub {
         }
         self.events.lock().unwrap_or_else(|e| e.into_inner()).push(Event::Paired(p));
         self.wake();
-        Ok(token)
+        token
     }
 
     /// The paired device a request comes from (its token), or None.
@@ -778,7 +800,7 @@ impl Hub {
     }
 }
 
-fn random<const N: usize>() -> [u8; N] {
+pub(crate) fn random<const N: usize>() -> [u8; N] {
     use ring::rand::SecureRandom;
     let mut b = [0u8; N];
     if ring::rand::SystemRandom::new().fill(&mut b).is_err() {
@@ -791,7 +813,7 @@ fn random<const N: usize>() -> [u8; N] {
     b
 }
 
-fn hex(bytes: &[u8]) -> String {
+pub(crate) fn hex(bytes: &[u8]) -> String {
     bytes.iter().map(|b| format!("{b:02x}")).collect()
 }
 
@@ -954,6 +976,13 @@ fn send_json(stream: &mut TcpStream, code: u16, body: &str) -> std::io::Result<(
     netshare::respond(stream, code, reason, &[("Content-Type", "application/json; charset=utf-8".into()), ("Cache-Control", "no-store".into())], body.as_bytes(), false)
 }
 
+/// A large answer, small enough for a slow connection.
+fn gzip(text: &str) -> std::io::Result<Vec<u8>> {
+    let mut z = flate2::write::GzEncoder::new(vec![], flate2::Compression::fast());
+    z.write_all(text.as_bytes())?;
+    z.finish()
+}
+
 fn error_json(sentence: &str) -> String {
     json::dumps(&Obj::new().put("error", sentence).build(), json::Style::COMPACT)
 }
@@ -1082,6 +1111,10 @@ fn handle(mut stream: TcpStream, shared: &Shared) -> std::io::Result<()> {
             match hub.library(since) {
                 None => send_json(&mut stream, 403, &error_json(crate::connlib::NOT_SHARED)),
                 Some(None) => send_json(&mut stream, 200, "{\"same\":true}"),
+                Some(Some(text)) if req.headers.get("accept-encoding").is_some_and(|a| a.contains("gzip")) => {
+                    let headers = [("Content-Type", "application/json; charset=utf-8".into()), ("Content-Encoding", "gzip".into()), ("Cache-Control", "no-store".into())];
+                    netshare::respond(&mut stream, 200, "OK", &headers, &gzip(&text)?, false)
+                }
                 Some(Some(text)) => send_json(&mut stream, 200, &text),
             }
         }
@@ -1253,11 +1286,12 @@ pub fn find_players(places: &[String], wait: Duration, target: Option<SocketAddr
     (players, answered)
 }
 
-fn agent() -> ureq::Agent {
+/// For the requests to `base`.
+fn agent(base: &str) -> ureq::Agent {
     ureq::AgentBuilder::new()
         .try_proxy_from_env(false)
         .timeout_connect(Duration::from_secs(3))
-        .timeout(TIMEOUT)
+        .timeout(if base.starts_with("http://127.0.0.1:") { TIMEOUT_LINK } else { TIMEOUT })
         .redirects(0)
         .user_agent(&upnp::server_header())
         .build()
@@ -1289,7 +1323,7 @@ pub(crate) fn answer(resp: Result<ureq::Response, ureq::Error>) -> Result<String
 pub fn pair(base: &str, code: &str, my_name: &str, my_id: &str) -> Result<(String, String, String), String> {
     local(base)?;
     let body = json::dumps(&Obj::new().put("code", code).put("name", my_name).put("id", my_id).build(), json::Style::COMPACT);
-    let text = answer(agent().post(&format!("{base}/pair")).set("Content-Type", "application/json").send_string(&body))?;
+    let text = answer(agent(base).post(&format!("{base}/pair")).set("Content-Type", "application/json").send_string(&body))?;
     let v = json::parse(&text).map_err(|_| "The other device's answer could not be read.".to_string())?;
     let s = |k: &str| v.get(k).and_then(Value::as_str).unwrap_or("").to_string();
     let token = s("token");
@@ -1300,7 +1334,7 @@ pub fn pair(base: &str, code: &str, my_name: &str, my_id: &str) -> Result<(Strin
 }
 
 fn get(base: &str, token: &str, path: &str) -> ureq::Request {
-    agent().get(&format!("{base}{path}")).set("Authorization", &format!("Bearer {token}"))
+    agent(base).get(&format!("{base}{path}")).set("Authorization", &format!("Bearer {token}"))
 }
 
 /// What the player at `base` is doing.
@@ -1313,7 +1347,7 @@ pub fn status(base: &str, token: &str) -> Result<Status, String> {
 /// Asks the player at `base` to do `c`.
 pub fn command(base: &str, token: &str, c: &Command) -> Result<(), String> {
     local(base)?;
-    let req = agent().post(&format!("{base}/command")).set("Authorization", &format!("Bearer {token}")).set("Content-Type", "application/json");
+    let req = agent(base).post(&format!("{base}/command")).set("Authorization", &format!("Bearer {token}")).set("Content-Type", "application/json");
     answer(req.send_string(&c.to_json())).map(|_| ())
 }
 
@@ -1328,11 +1362,19 @@ pub fn library(base: &str, token: &str, since: Option<u64>) -> Result<Option<cra
         .redirects(0)
         .user_agent(&upnp::server_header())
         .build();
-    let mut req = agent.get(&format!("{base}/library")).set("Authorization", &format!("Bearer {token}"));
+    let mut req = agent.get(&format!("{base}/library")).set("Authorization", &format!("Bearer {token}")).set("Accept-Encoding", "gzip");
     if let Some(g) = since {
         req = req.query("since", &g.to_string());
     }
-    let text = answer(req.call())?;
+    let text = match req.call() {
+        Ok(r) if r.header("content-encoding") == Some("gzip") => {
+            let mut text = String::new();
+            let read = flate2::read::GzDecoder::new(r.into_reader()).take(MAX_LIBRARY).read_to_string(&mut text);
+            read.map_err(|e| format!("The other device's answer could not be read ({e})."))?;
+            text
+        }
+        other => answer(other)?,
+    };
     if json::parse(&text).ok().is_some_and(|v| v.get("same").is_some_and(Value::truthy)) {
         return Ok(None);
     }
@@ -1343,7 +1385,7 @@ pub fn library(base: &str, token: &str, since: Option<u64>) -> Result<Option<cra
 pub fn send_changes(base: &str, token: &str, changes: &[crate::connlib::Change]) -> Result<(), String> {
     local(base)?;
     for chunk in changes.chunks(500) {
-        let req = agent().post(&format!("{base}/changes")).set("Authorization", &format!("Bearer {token}")).set("Content-Type", "application/json");
+        let req = agent(base).post(&format!("{base}/changes")).set("Authorization", &format!("Bearer {token}")).set("Content-Type", "application/json");
         answer(req.send_string(&crate::connlib::changes_to_json(chunk)))?;
     }
     Ok(())

@@ -7,6 +7,8 @@
 //! finds and then through the relay only.  The PC serves random bytes and nothing else, and no
 //! address is written into a report, only its kind.
 
+pub mod ports;
+
 use std::net::IpAddr;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -152,32 +154,114 @@ fn internet_address() -> Option<std::net::Ipv4Addr> {
     }
 }
 
-/// Serves until `hours` have passed.
+/// How the PC is on the internet now.
+#[derive(Clone, Copy, PartialEq)]
+enum Network {
+    Plain(Option<std::net::Ipv4Addr>),
+    /// Proton's address here, and the public address and port it forwards
+    Proton(std::net::Ipv4Addr, std::net::Ipv4Addr, u16),
+}
+
+async fn network(log: &Log, told: &mut String) -> Network {
+    let Some(inside) = ports::proton_address() else { return Network::Plain(internet_address()) };
+    let asked = tokio::task::spawn_blocking(ports::proton_port).await.unwrap_or_else(|e| Err(e.to_string()));
+    let (text, network) = match asked {
+        Ok((public, port)) => ("Proton VPN is connected and forwards a port to this PC.".to_string(), Network::Proton(inside, public, port)),
+        Err(why) => (format!("Proton VPN is connected, but forwards no port ({why})."), Network::Plain(internet_address())),
+    };
+    if *told != text {
+        log.line(&text);
+        *told = text;
+    }
+    network
+}
+
+/// Serves until `hours` have passed.  It follows the PC's network: when Proton VPN with port
+/// forwarding is switched on or off, or its port changes, it starts again with that.
 pub async fn serve(code: &str, hours: f64, log: Log) -> Result<(), Error> {
-    let mut builder = Endpoint::builder(presets::N0).secret_key(key_of(code)).alpns(vec![ALPN.to_vec()]);
-    if let Some(ip) = internet_address() {
-        builder = builder.clear_ip_transports().bind_addr((ip, 0))?;
+    let end = Instant::now() + Duration::from_secs_f64(hours * 3600.0);
+    let mut told = String::new();
+    let mut now = network(&log, &mut told).await;
+    while Instant::now() < end {
+        let mut builder = Endpoint::builder(presets::N0).secret_key(key_of(code)).alpns(vec![ALPN.to_vec()]);
+        builder = match now {
+            Network::Plain(Some(ip)) => builder.clear_ip_transports().bind_addr((ip, 0))?,
+            Network::Plain(None) => builder,
+            Network::Proton(inside, public, port) => builder.clear_ip_transports().bind_addr((inside, port))?.external_addr((public, port).into()),
+        };
+        let e = match builder.bind().await {
+            Ok(e) => e,
+            Err(e) => {
+                log.line(format!("Could not start: {e}. Trying again in 20 seconds."));
+                tokio::time::sleep(Duration::from_secs(20)).await;
+                now = network(&log, &mut told).await;
+                continue;
+            }
+        };
+        log.line(if matches!(now, Network::Proton(..)) { "Connecting to iroh's relays, with Proton's port..." } else { "Connecting to iroh's relays, without a VPN..." });
+        match tokio::time::timeout(Duration::from_secs(30), e.online()).await {
+            Ok(()) => log.line("Ready."),
+            Err(_) => log.line("No relay could be reached within 30 seconds. Still waiting for the phone."),
+        }
+        describe_network(&e, &log).await;
+        let changed = async {
+            // (Proton keeps the port for 60 seconds at a time)
+            let mut twice = now;
+            loop {
+                tokio::time::sleep(Duration::from_secs(20)).await;
+                if Instant::now() >= end {
+                    return now;
+                }
+                let next = network(&log, &mut told).await;
+                // (one lost answer is not a change)
+                if next != now && next == twice {
+                    return next;
+                }
+                twice = next;
+            }
+        };
+        now = tokio::select! {
+            next = changed => next,
+            _ = accept_all(&e, &log) => now,
+        };
+        if Instant::now() < end {
+            log.line("The PC's network changed: starting again.");
+        }
+        e.close().await;
     }
-    let e = builder.bind().await?;
-    log.line("Connecting to iroh's relays...");
-    match tokio::time::timeout(Duration::from_secs(30), e.online()).await {
-        Ok(()) => log.line("Ready."),
-        Err(_) => log.line("No relay could be reached within 30 seconds. Still waiting for the phone."),
-    }
-    describe_network(&e, &log).await;
-    let _ = tokio::time::timeout(Duration::from_secs_f64(hours * 3600.0), accept_all(&e, &log)).await;
     log.line("The time is over: the test program ends.");
-    e.close().await;
     Ok(())
 }
 
+const RELAY_QUESTIONS: u16 = 7842;
+
+/// The time of day (UTC).
+fn clock() -> String {
+    let s = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_secs() % 86400;
+    format!("{:02}:{:02}:{:02}", s / 3600, s / 60 % 60, s % 60)
+}
+
 async fn accept_all(e: &Endpoint, log: &Log) {
+    let late = Arc::new(std::sync::atomic::AtomicUsize::new(0));
     while let Some(incoming) = e.accept().await {
-        let log = log.clone();
+        let (log, late) = (log.clone(), late.clone());
         tokio::spawn(async move {
+            use iroh::endpoint::IncomingAddr;
+            // (iroh asks its relays for this device's address over port 7842 from the same socket; an
+            // answer that comes after the question was given up looks like a new connection)
+            let from = match incoming.remote_addr() {
+                IncomingAddr::Ip(a) if a.port() == RELAY_QUESTIONS => {
+                    let n = late.fetch_add(1, std::sync::atomic::Ordering::Relaxed) + 1;
+                    if n.is_power_of_two() {
+                        log.line(format!("{} {n} late answers of iroh's own servers so far (harmless).", clock()));
+                    }
+                    return;
+                }
+                addr => addr,
+            };
             let c = match incoming.await {
                 Ok(c) => c,
-                Err(e) => return log.line(format!("A connection failed: {e}")),
+                Err(e) => return log.line(format!("{} A connection failed, {}: {e}", clock(), kind(&from.into()))),
             };
             log.line(format!("Phone connected. Ways: {}", paths_text(&c)));
             while let Ok((send, recv)) = c.accept_bi().await {
@@ -335,5 +419,48 @@ mod tests {
         assert!(mbit > 1.0, "{mbit}");
         report(&c, "hello from the phone").await.unwrap();
         assert!(log.text().contains("hello from the phone"), "{}", log.text());
+    }
+
+    /// Where the first test's "authentication failed" lines came from: the late answers to a
+    /// connection this side had given up arrive as if they were new connections.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn late_answers_look_like_new_connections() {
+        let both = || Endpoint::builder(presets::Minimal).alpns(vec![ALPN.to_vec()]);
+        let (relay, pc) = (both().bind().await.unwrap(), both().bind().await.unwrap());
+        let port = |e: &Endpoint| e.bound_sockets().iter().find(|s| s.is_ipv4()).unwrap().port();
+        let addr = EndpointAddr { id: relay.id(), addrs: [TransportAddr::Ip((std::net::Ipv4Addr::LOCALHOST, port(&relay)).into())].into() };
+        let answering = relay.clone();
+        tokio::spawn(async move { while let Some(i) = answering.accept().await { let _ = tokio::spawn(async move { i.await.is_ok() }); } });
+        // a way between the two on which every answer takes five seconds
+        let slow = Arc::new(tokio::net::UdpSocket::bind("127.0.0.1:0").await.unwrap());
+        let way = slow.local_addr().unwrap();
+        let (relay_port, pc_port) = (port(&relay), port(&pc));
+        tokio::spawn(async move {
+            let mut buf = [0u8; 2048];
+            while let Ok((n, from)) = slow.recv_from(&mut buf).await {
+                let (slow, packet, back) = (slow.clone(), buf[..n].to_vec(), from.port() == relay_port);
+                tokio::spawn(async move {
+                    tokio::time::sleep(Duration::from_secs(if back { 5 } else { 0 })).await;
+                    let _ = slow.send_to(&packet, (std::net::Ipv4Addr::LOCALHOST, if back { pc_port } else { relay_port })).await;
+                });
+            }
+        });
+        let addr = EndpointAddr { id: addr.id, addrs: [TransportAddr::Ip(way)].into() };
+        // (only about one late answer in four gets this far: two of its scrambled bits must be zero)
+        let mut asked = tokio::task::JoinSet::new();
+        for _ in 0..40 {
+            let (pc, addr) = (pc.clone(), addr.clone());
+            asked.spawn(async move { tokio::time::timeout(Duration::from_millis(300), pc.connect(addr, ALPN)).await.is_err() });
+        }
+        assert!(asked.join_all().await.into_iter().all(|given_up| given_up), "given up before the answer");
+        let mut failed = 0;
+        while let Ok(Some(i)) = tokio::time::timeout(Duration::from_secs(8), pc.accept()).await {
+            if let Err(e) = i.await {
+                println!("{e}");
+                failed += 1;
+            }
+        }
+        println!("{failed} of 40");
+        assert!(failed > 0);
     }
 }

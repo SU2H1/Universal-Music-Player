@@ -22,6 +22,7 @@ iroh = { version = "1.7", default-features = false, features = ["portmapper", "t
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "time", "io-util", "sync"] }
 ring = "0.17"
 data-encoding = "2"
+portmapper = "0.20"
 
 [target.'cfg(target_os = "android")'.dependencies]
 jni = "0.22.4"

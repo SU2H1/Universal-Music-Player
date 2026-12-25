@@ -1,0 +1,229 @@
+//! Paired devices reach each other through `link` (issue #140), here two of them in one process
+//! on 127.0.0.1 and without iroh's servers (`Config::internet` false).  The computer with the
+//! songs has the app's own two servers; the phone pairs with it by the code it shows, and then
+//! uses its library, its songs and its covers through a door on 127.0.0.1 with the core's own
+//! client, exactly as it does on the local network.
+
+use std::io::Read;
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::time::{Duration, Instant};
+
+use realhires::connlib::{Change, Data};
+use realhires::link::{self, Admitted, Config, Node, Offered};
+use realhires::musiclib::Track;
+use realhires::playerstate::PlayerState;
+use realhires::remote::{self, Event, Hub, Link, Offer, Paired};
+use realhires::{netshare, upnp};
+
+const SONG: &[u8] = b"these bytes stand for a song, long enough to ask for a part of it";
+
+fn wait_for(what: &str, mut f: impl FnMut() -> bool) {
+    let start = Instant::now();
+    while !f() {
+        assert!(start.elapsed() < Duration::from_secs(20), "{what}");
+        std::thread::sleep(Duration::from_millis(20));
+    }
+}
+
+/// A computer that shares its library: its servers, its node, and what the app does between.
+struct Computer {
+    hub: Arc<Hub>,
+    remote: remote::Server,
+    media: netshare::Server,
+    node: Node,
+    tracks: Vec<Track>,
+}
+
+fn node(dir: &Path, name: &str, idle: Duration) -> Node {
+    Node::new(Config { key: dir.join(format!("{name}.key")), idle, internet: false })
+}
+
+fn computer(dir: &Path) -> Computer {
+    let album = dir.join("Desk Album");
+    std::fs::create_dir_all(&album).unwrap();
+    let tracks: Vec<Track> = (1..=3)
+        .map(|n| {
+            let path = album.join(format!("0{n}.flac"));
+            std::fs::write(&path, SONG).unwrap();
+            Track { path: realhires::paths::abspath(&path.to_string_lossy()), title: format!("Song {n}"), artist: "Desk Band".into(), duration: 2.0, ..Default::default() }
+        })
+        .collect();
+    let ssdp = std::net::UdpSocket::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
+    let hub = Hub::new("Office PC", vec![]);
+    hub.set_control(false);
+    hub.set_songs(remote::Songs::new(&tracks));
+    let covers = Some(dir.join("covers"));
+    let cfg = remote::Config { port: 0, ssdp_port: ssdp, announce: false, udn: netshare::udn_for("link-pc"), covers: covers.clone() };
+    let remote = remote::Server::start(cfg, hub.clone()).unwrap();
+    let cfg = netshare::Config { name: "Office PC".into(), port: 0, ssdp_port: ssdp, announce: false, udn: netshare::udn_for("link-pc-songs"), covers };
+    let media = netshare::Server::start(cfg, netshare::Library::new(&tracks, &[], &Default::default())).unwrap();
+    let mut state = PlayerState::default();
+    state.set_liked(&tracks[1].path, true);
+    hub.set_offer(Some(Offer { generation: 7, media_port: media.port, data: Data::of(&state), history: Some(dir.join("history.sqlite")) }));
+    Computer { hub, remote, media, node: node(dir, "pc", Duration::from_secs(60)), tracks }
+}
+
+impl Computer {
+    fn keys(&self) -> Vec<String> {
+        self.hub.paired().into_iter().map(|p| p.key).filter(|k| !k.is_empty()).collect()
+    }
+
+    fn let_in(&self) {
+        self.node.serve(&self.keys(), self.remote.port, self.media.port);
+    }
+
+    /// Shows a code and returns it.
+    fn code(&self) -> String {
+        let (hub, udn) = (self.hub.clone(), self.remote.udn().to_string());
+        self.node.offer(move |a| Admitted { token: hub.admit(&a.name, &a.id, &a.key), name: hub.name(), id: udn.clone(), key: String::new() });
+        let mut code = String::new();
+        wait_for("a code", || match self.node.offered() {
+            Offered::Code(c, left) => {
+                assert!(left > Duration::from_secs(590) && left <= remote::CODE_VALID);
+                code = c;
+                true
+            }
+            other => {
+                assert_eq!(other, Offered::Preparing);
+                false
+            }
+        });
+        code
+    }
+}
+
+fn get(url: &str, range: Option<&str>) -> (u16, Vec<u8>) {
+    let mut req = ureq::AgentBuilder::new().try_proxy_from_env(false).timeout(Duration::from_secs(60)).build().get(url);
+    if let Some(r) = range {
+        req = req.set("Range", r);
+    }
+    let r = match req.call() {
+        Ok(r) | Err(ureq::Error::Status(_, r)) => r,
+        Err(e) => panic!("{url}: {e}"),
+    };
+    let (code, mut body) = (r.status(), vec![]);
+    r.into_reader().read_to_end(&mut body).unwrap();
+    (code, body)
+}
+
+fn folder(name: &str) -> PathBuf {
+    let dir = std::env::temp_dir().join(format!("ump-link-{name}-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    dir
+}
+
+#[test]
+fn a_phone_pairs_by_code_and_uses_the_library_through_its_door() {
+    let dir = folder("library");
+    let pc = computer(&dir);
+    let phone = node(&dir, "phone", Duration::from_millis(1500));
+
+    // ---- the pairing
+    assert_eq!(phone.pair("12", "Phone", "uuid:phone").unwrap_err(), link::CODE_LENGTH);
+    let code = pc.code();
+    let typed = code.to_lowercase().replace(' ', "");
+    let got = phone.pair(&typed, "My Phone", "uuid:phone").unwrap();
+    assert_eq!((got.name.as_str(), got.id.as_str()), ("Office PC", pc.remote.udn()));
+    assert_eq!(got.key, pc.node.key(), "the computer's own key, not the code's");
+    let [Event::Paired(p)] = &pc.hub.take_events()[..] else { panic!("one pairing") };
+    assert_eq!((p.name.as_str(), p.id.as_str(), p.key.as_str()), ("My Phone", "uuid:phone", phone.key().as_str()));
+    assert_eq!(Paired::from_json(&p.to_json()).unwrap(), *p, "kept with its key");
+    wait_for("the code is over once it was used", || pc.node.offered() == Offered::Nothing);
+
+    // ---- its door: nothing is connected before it is used
+    let port = phone.reach(&got.key, 0).unwrap();
+    assert_eq!(phone.reach(&got.key, 0).unwrap(), port, "one door for a computer");
+    let door = Link { name: got.name, location: format!("http://127.0.0.1:{port}/description.xml"), udn: got.id, token: got.token.clone(), phone: false, key: got.key.clone() };
+    assert_eq!(Link::from_json(&door.to_json()).unwrap(), door);
+    assert_eq!(phone.way(&got.key), None);
+    pc.let_in();
+    assert_eq!(remote::describe(&door.location).unwrap().udn, pc.remote.udn());
+    let way = phone.way(&got.key).expect("connected");
+    assert!(way.direct, "{way:?}");
+
+    // ---- the library, its changes, the songs and the covers
+    let base = door.base();
+    let snap = remote::library(&base, &door.token, None).unwrap().expect("a snapshot");
+    assert_eq!((snap.name.as_str(), snap.generation, snap.songs.len()), ("Office PC", 7, 3));
+    assert_eq!(snap.liked, [netshare::song_hash(&pc.tracks[1].path)]);
+    assert_eq!(remote::library(&base, &door.token, Some(7)).unwrap(), None);
+    let change = Change::Like { code: netshare::song_hash(&pc.tracks[0].path), on: true };
+    remote::send_changes(&base, &door.token, &[change.clone()]).unwrap();
+    assert_eq!(pc.hub.take_changes(), [change]);
+    assert_eq!(remote::status(&base, &door.token).unwrap_err(), remote::NOT_CONTROLLED);
+    let song = format!("{base}/media/{}.flac", netshare::song_hash(&pc.tracks[2].path));
+    assert!(upnp::is_local_url(&song));
+    assert_eq!(get(&song, None), (200, SONG.to_vec()));
+    assert_eq!(get(&song, Some("bytes=6-10")), (206, SONG[6..=10].to_vec()));
+    let at_once: Vec<_> = (0..12).map(|_| (song.clone(), std::thread::spawn({ let s = song.clone(); move || get(&s, None).1 }))).collect();
+    assert!(at_once.into_iter().all(|(_, t)| t.join().unwrap() == SONG));
+    // what the library does not need is not carried, and the token still counts
+    assert_eq!(get(&format!("{base}/cds.xml"), None).0, 404);
+    assert_eq!(get(&format!("{base}/"), None).0, 404);
+    assert_eq!(remote::library(&base, &"0".repeat(64), None).unwrap_err(), remote::NOT_PAIRED);
+    assert!(remote::pair(&base, "123456", "x", "y").is_err());
+
+    // ---- not used for a while: closed, and made again by the next request
+    wait_for("closed when nothing uses it", || phone.way(&got.key).is_none());
+    assert_eq!(get(&song, None).0, 200);
+    assert!(phone.way(&got.key).is_some());
+
+    // ---- the app on the computer is closed and opened again
+    pc.node.stop_serving();
+    let start = Instant::now();
+    pc.let_in();
+    assert_eq!(get(&song, None), (200, SONG.to_vec()));
+    assert!(start.elapsed() < Duration::from_secs(12), "{:?}", start.elapsed());
+
+    // ---- the library is not shared now
+    pc.node.serve(&pc.keys(), 0, 0);
+    assert_eq!(remote::library(&base, &door.token, None).unwrap_err(), link::NOT_OFFERED);
+
+    // ---- the pairing is removed on the computer, while another device stays paired
+    let other = node(&dir, "other", Duration::from_secs(60));
+    pc.hub.forget("uuid:phone");
+    pc.hub.admit("Other", "uuid:other", &other.key());
+    pc.let_in();
+    assert_eq!(remote::library(&base, &door.token, None).unwrap_err(), remote::NOT_PAIRED);
+    phone.leave(&got.key);
+    assert!(std::net::TcpStream::connect(("127.0.0.1", port)).is_err() || phone.way(&got.key).is_none());
+
+    drop(phone);
+    pc.node.stop_serving();
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn a_code_works_once_and_only_while_it_is_shown() {
+    let dir = folder("codes");
+    let pc = computer(&dir);
+    let phone = node(&dir, "phone", Duration::from_secs(60));
+    let first = pc.code();
+    let second = pc.code();
+    assert_ne!(first, second);
+    // three wrong ones at once (each is tried for a while, because the right one may have been shown a moment ago)
+    std::thread::scope(|s| {
+        let wrong = [first.as_str(), "2222 2222", "ABCD EFGH"].map(|c| s.spawn(|| phone.pair(c, "Phone", "uuid:phone").unwrap_err()));
+        for w in wrong {
+            assert_eq!(w.join().unwrap(), link::NO_SUCH_CODE);
+        }
+    });
+    assert!(pc.hub.paired().is_empty());
+    phone.pair(&second, "Phone", "uuid:phone").unwrap();
+    assert_eq!(pc.keys(), [phone.key()]);
+    // pairing again replaces the old pairing
+    let third = pc.code();
+    phone.pair(&third, "Phone", "uuid:phone").unwrap();
+    assert_eq!(pc.keys(), [phone.key()]);
+    // taken back
+    pc.code();
+    pc.node.withdraw();
+    assert_eq!(pc.node.offered(), Offered::Nothing);
+    // nobody shares: the door says that the computer did not answer
+    let door = phone.reach(&pc.node.key(), 0).unwrap();
+    let why = remote::library(&format!("http://127.0.0.1:{door}"), &"0".repeat(64), None).unwrap_err();
+    assert_eq!(why, link::NO_ANSWER);
+    let _ = std::fs::remove_dir_all(&dir);
+}
