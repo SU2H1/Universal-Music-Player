@@ -288,6 +288,7 @@ impl Player {
                     ))
                     .color(pal.secondary),
                 );
+                ui.add_space(4.0);
                 if ui.button(tr!("Cancel")).clicked() {
                     self.link_withdraw();
                 }
@@ -436,9 +437,9 @@ impl Player {
     pub(crate) fn link_code(&mut self, ui: &mut Ui, pal: &Palette) {
         let phone = crate::phone::is_phone(ui.ctx());
         let how = if phone {
-            tr!("To use your computer's library on this phone, from anywhere: on the computer, open Network in this app and choose Show a Code…. Then type the code here.")
+            tr!("To use your computer's library on this phone, from anywhere: choose Show a Code… on the Network page of this app there, and type the code here.")
         } else {
-            tr!("To use another computer's library here, from anywhere: on that computer, open Network in this app and choose Show a Code…. Then type the code here.")
+            tr!("To use another computer's library here, from anywhere: choose Show a Code… on the Network page of this app there, and type the code here.")
         };
         ui.label(RichText::new(how).color(pal.secondary));
         ui.add_space(6.0);
