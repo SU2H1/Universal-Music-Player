@@ -306,6 +306,7 @@ class HybridAnalysis:
         self.state: Dict[str, str] = {}   # sha256 -> "known" | "submitted" | "quick" | why not submitted
         self.quick: Dict[str, str] = {}   # sha256 -> quick-scan id
         self._scan_type: Optional[str] = None
+        self.notes = load_ha_notes()      # sha256 -> why Hybrid Analysis has no report (maintainer-checked)
 
     @staticmethod
     def gui(sha: str) -> str:
@@ -394,7 +395,7 @@ class HybridAnalysis:
                 break
             self.sleep(30 if state == "quick" else 60)
         if res.status == "pending" and state not in ("known", "submitted", "quick"):
-            res.summary = state
+            res.summary = self.notes.get(t.sha256.lower()) or state
         return res
 
     @staticmethod
@@ -446,6 +447,18 @@ def classify(detections: List[Tuple[str, str]], total: int) -> str:
 
 
 REVIEWS_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "av_reviews.json")
+HA_NOTES_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "ha_notes.json")
+
+
+def load_ha_notes(path: str = HA_NOTES_PATH) -> Dict[str, str]:
+    """Files Hybrid Analysis cannot report on, checked by the maintainer:
+    {sha256: "text for the table cell"}.  A missing or broken file means none."""
+    try:
+        with open(path, encoding="utf-8") as f:
+            data = json.load(f)
+    except (OSError, ValueError):
+        return {}
+    return {k.lower(): v for k, v in data.items() if isinstance(data, dict) and isinstance(v, str) and v}
 
 
 def load_reviews(path: str = REVIEWS_PATH) -> Dict[str, dict]:
