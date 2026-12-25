@@ -266,6 +266,9 @@ impl Player {
         self.scanner.lyrics_missing.retain(|s| !gone.contains(s.as_str())); // 2.6 (1s)
         self.phone.wave.forget(&gone); // (Android 1.3.0)
         self.phones.forget(&gone); // 2.43
+        if deleted {
+            crate::checked::forget(&gone); // 2.50.4
+        }
         if deleted && gone.iter().any(|p| self.moods.analysed.contains_key(*p)) {
             // the songs' moods kept in memory (the index has forgotten them already)
             let mut map = (*self.moods.analysed).clone();

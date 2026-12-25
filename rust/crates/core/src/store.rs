@@ -14,7 +14,9 @@
 //! Since 2.5.9 the database also remembers which songs' lyrics were looked up
 //! on LRCLIB (table `lyrics_lookups`, which older versions ignore, so the
 //! schema stays 1), so that "Download lyrics while scanning" asks for a song
-//! answered from its saved result only once, not at every start.
+//! answered from its saved result only once, not at every start.  Since 2.50.4 the table
+//! `fix_offers` (ignored by older versions too) remembers which fake files the automatic
+//! check has offered to fix, so that it asks about each of them only once.
 
 use std::collections::HashSet;
 use std::io::{Read, Seek, SeekFrom, Write};
@@ -251,6 +253,15 @@ pub struct ResultStore {
     db: Connection,
 }
 
+/// A file whose saved result says it is fake (`ResultStore::fakes()`).
+#[derive(Clone, Debug, PartialEq)]
+pub struct FakeFile {
+    pub path: String,
+    pub size: i64,
+    pub mtime_ns: i64,
+    pub verdict: Verdict,
+}
+
 pub struct StoreStats {
     pub results: i64,
     pub files: i64,
@@ -317,6 +328,8 @@ impl ResultStore {
             PRIMARY KEY (path, skey));
             CREATE INDEX IF NOT EXISTS results_moved ON results (size, mtime_ns);
             CREATE TABLE IF NOT EXISTS lyrics_lookups (
+            path TEXT PRIMARY KEY, size INTEGER NOT NULL, mtime_ns INTEGER NOT NULL, time REAL NOT NULL);
+            CREATE TABLE IF NOT EXISTS fix_offers (
             path TEXT PRIMARY KEY, size INTEGER NOT NULL, mtime_ns INTEGER NOT NULL, time REAL NOT NULL);",
         )?;
         db.execute("INSERT OR REPLACE INTO meta VALUES ('schema', ?1)", params![SCHEMA_VERSION.to_string()])?;
@@ -574,6 +587,7 @@ impl ResultStore {
             return 0;
         }
         let _ = self.db.execute("UPDATE OR REPLACE lyrics_lookups SET path=?1 WHERE path=?2", params![new, old]);
+        let _ = self.db.execute("UPDATE OR REPLACE fix_offers SET path=?1 WHERE path=?2", params![new, old]);
         self.db.execute("UPDATE OR REPLACE results SET path=?1 WHERE path=?2", params![new, old]).unwrap_or(0)
     }
 
@@ -645,6 +659,48 @@ impl ResultStore {
         res.unwrap_or_default()
     }
 
+    /// 2.50.4: the files whose saved result under these settings says fake lossless or fake
+    /// hi-res, each with the size and modification time it was judged at: what the player's
+    /// quality badges say about songs checked before, without asking for each song.
+    pub fn fakes(&self, skey: &str) -> Vec<FakeFile> {
+        let res = (|| -> rusqlite::Result<Vec<FakeFile>> {
+            // the text narrows it down, the result itself decides
+            let mut stmt = self.db.prepare(
+                "SELECT path, size, mtime_ns, result FROM results WHERE skey=?1 \
+                 AND (instr(result, ?2) > 0 OR instr(result, ?3) > 0)",
+            )?;
+            let quoted = |v: Verdict| format!("\"{v}\"");
+            let rows = stmt.query_map(params![skey, quoted(Verdict::FakeLossless), quoted(Verdict::Fake)], |r| {
+                Ok((r.get::<_, String>(0)?, r.get(1)?, r.get(2)?, r.get::<_, String>(3)?))
+            })?;
+            let fake = |(path, size, mtime_ns, text): (String, i64, i64, String)| {
+                let v = json::parse(&text).ok()?;
+                let verdict = v.get("verdict").and_then(Value::as_str).and_then(Verdict::parse)?;
+                matches!(verdict, Verdict::FakeLossless | Verdict::Fake).then_some(FakeFile { path, size, mtime_ns, verdict })
+            };
+            Ok(rows.flatten().filter_map(fake).collect())
+        })();
+        res.unwrap_or_default()
+    }
+
+    /// 2.50.4: the automatic check has offered to fix these files, as they are now.
+    pub fn mark_fix_offered(&self, paths: &[String]) {
+        for p in paths {
+            let path = abspath(p);
+            let Ok((size, mtime)) = stat(&path) else { continue };
+            let row = params![path, size, mtime, now()];
+            let _ = self.db.execute("INSERT OR REPLACE INTO fix_offers VALUES (?1, ?2, ?3, ?4)", row);
+        }
+    }
+
+    /// 2.50.4: whether the automatic check has offered to fix this file as it is now.
+    pub fn fix_offered(&self, path: &str) -> bool {
+        let path = abspath(path);
+        let Ok((size, mtime)) = stat(&path) else { return false };
+        let sql = "SELECT count(*) FROM fix_offers WHERE path=?1 AND size=?2 AND mtime_ns=?3";
+        self.db.query_row(sql, params![path, size, mtime], |r| r.get::<_, i64>(0)).is_ok_and(|n| n > 0)
+    }
+
     /// Drop the least recently viewed graphs above the size limit.
     pub fn trim_graphs(&self) {
         let res = (|| -> rusqlite::Result<()> {
@@ -686,7 +742,7 @@ impl ResultStore {
             match paths {
                 None => {
                     let n: i64 = self.db.query_row("SELECT count(*) FROM results", [], |r| r.get(0))?;
-                    self.db.execute_batch("DELETE FROM results; DELETE FROM lyrics_lookups; VACUUM;")?;
+                    self.db.execute_batch("DELETE FROM results; DELETE FROM lyrics_lookups; DELETE FROM fix_offers; VACUUM;")?;
                     Ok(n as usize)
                 }
                 Some(ps) => {
@@ -695,6 +751,7 @@ impl ResultStore {
                     for p in ps {
                         n += self.db.execute("DELETE FROM results WHERE path=?1", params![abspath(p)])?;
                         self.db.execute("DELETE FROM lyrics_lookups WHERE path=?1", params![abspath(p)])?;
+                        self.db.execute("DELETE FROM fix_offers WHERE path=?1", params![abspath(p)])?;
                     }
                     self.db.execute_batch("COMMIT")?;
                     Ok(n)
@@ -842,6 +899,43 @@ mod tests {
         let st = ResultStore::open(Some(&dir.join("r.sqlite")), 500.0).unwrap();
         let schema: String = st.db.query_row("SELECT value FROM meta WHERE key='schema'", [], |r| r.get(0)).unwrap();
         assert_eq!(schema, "1");
+        drop(st);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// 2.50.4: the fakes among the saved results, for the player's badges, and the files the
+    /// automatic check has offered to fix, each while the file stays as it is.
+    #[test]
+    fn lists_fakes_and_remembers_offered_fixes() {
+        let dir = std::env::temp_dir().join(format!("rhr-store-fakes-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = |name: &str| abspath(&dir.join(name).to_string_lossy());
+        let (a, b, c) = (path("a.flac"), path("b.flac"), path("c.flac"));
+        let mut st = ResultStore::open(Some(&dir.join("r.sqlite")), 500.0).unwrap();
+        for (f, v) in [(&a, Verdict::FakeLossless), (&b, Verdict::Fake), (&c, Verdict::Real)] {
+            std::fs::write(f, vec![7u8; 1000]).unwrap();
+            let mut r = FileResult::new(f, v);
+            r.summary = "not \"FAKE LOSSLESS\", only named".into(); // (the verdict decides, not a text)
+            assert!(st.put(&r, "k", None, None));
+        }
+        let mut fakes = st.fakes("k");
+        fakes.sort_by(|x, y| x.path.cmp(&y.path));
+        let (size, mtime_ns) = stat(&a).unwrap();
+        assert_eq!(fakes[0], FakeFile { path: a.clone(), size, mtime_ns, verdict: Verdict::FakeLossless });
+        assert_eq!((fakes.len(), fakes[1].path.as_str(), fakes[1].verdict), (2, b.as_str(), Verdict::Fake));
+        assert!(st.fakes("other settings").is_empty());
+
+        st.mark_fix_offered(&[a.clone(), b.clone(), path("gone.flac")]);
+        assert!(st.fix_offered(&a) && st.fix_offered(&b) && !st.fix_offered(&c));
+        std::fs::write(&b, vec![8u8; 2000]).unwrap();
+        assert!(!st.fix_offered(&b), "a changed file is offered again");
+        let a2 = path("a2.flac");
+        std::fs::rename(&a, &a2).unwrap();
+        st.rename_path(&a, &a2);
+        assert!(st.fix_offered(&a2));
+        st.forget(None).unwrap();
+        assert!(!st.fix_offered(&a2) && st.fakes("k").is_empty());
         drop(st);
         let _ = std::fs::remove_dir_all(&dir);
     }

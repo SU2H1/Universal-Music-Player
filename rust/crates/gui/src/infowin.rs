@@ -42,20 +42,10 @@ pub fn header(p: &mut Player, ui: &mut egui::Ui, pal: &Palette, t: &Track) {
             ui.add(egui::Label::new(RichText::new(crate::player::artist_album(t)).color(pal.secondary)).truncate());
             let badge = quality_label(t);
             if !badge.is_empty() {
-                ui.label(RichText::new(badge).small().color(quality_colour(pal, t)));
+                ui.label(RichText::new(badge).small().color(pal.quality_of(t)));
             }
         });
     });
-}
-
-fn quality_colour(pal: &Palette, t: &Track) -> Color32 {
-    if t.is_lossy {
-        pal.quality_lossy
-    } else if t.sample_rate > 48_000 || t.bits > 16 {
-        pal.quality_hires
-    } else {
-        pal.quality_lossless
-    }
 }
 
 /// A stage of the signal path: its name (English, translated when drawn), what it does there,

@@ -35,6 +35,10 @@ mod addons27;
 mod decks242; // 2.42: an add-on's window, transitions and crossfade
 mod addonscenes;
 mod app;
+mod autofix; // 2.50.4: fixing fake songs after the automatic check
+#[cfg(test)]
+mod autofix2504;
+mod checked; // 2.50.4: the songs Quality Check found to be fake, for the quality badges
 mod applogo; // 2.41: a picture of the user's own as the app's logo
 #[cfg(test)]
 mod applogo241;

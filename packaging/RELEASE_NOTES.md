@@ -1,18 +1,12 @@
 **Desktop version.** This release is the desktop app for Windows, macOS and Linux. The Android app is separate and is not part of this release.
 
-## What's new in 2.50.3
+## What's new in 2.50.5
 
-### Songs your other computer has analysed are not analysed again
+### Genres on the Song Map no longer overlap
 
-Version 2.50.1 made a Mac and a PC that share a drive use each other's moods, loudness and Quality Check results. Three cases were still missing:
-
-- **An app left open.** When the app stayed open on one computer while the drive was at the other, it did not put its results back on the drive afterwards, so the other computer did not find them and analysed the library itself. Now it does, within about two minutes of the drive coming back.
-- **An analysis already running.** Results that come in while songs are being analysed are now used for the songs still to come.
-- **Lyrics, information and covers.** Writing them into a song (or ReplayGain tags) no longer has its moods and loudness analysed again, because its sound is the same.
-
-Update both computers. If the drive was at the Mac last, open the app on the PC once with the drive connected and leave it open for a few minutes, so that its results are on the drive when it goes back to the Mac. Until the drive holds them, the Mac analyses those songs itself, one time.
-
-The app's log now says how many songs' moods are analysed and why.
+- **Genres with ⚠ have a place of their own.** A genre that the map does not have was written on top of the map's own names and cut them off. It now stands at the nearest place where its name has room, and so do the genres you added or renamed on the map. The map's own genres stay where they are.
+- **Zoomed out to 50 %**, the names are small enough not to cover each other.
+- **Zooming in near the foot of the map**, where jazz and classical are, no longer moves the genre you found out of view.
 
 ## Download
 

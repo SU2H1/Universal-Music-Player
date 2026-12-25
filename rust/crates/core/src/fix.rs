@@ -11,8 +11,9 @@ use std::collections::{HashMap, HashSet};
 use std::io::{Read, Write};
 use std::path::Path;
 use std::process::{Child, ChildStdin, Stdio};
-use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::OnceLock;
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::{Mutex, MutexGuard, OnceLock, RwLock};
+use std::time::{Duration, Instant};
 
 use crate::analysis::{detection_params, imap_get};
 use crate::embed;
@@ -215,6 +216,12 @@ fn join(dir: &str, name: &str) -> String {
     Path::new(dir).join(name).to_string_lossy().into_owned()
 }
 
+/// A fake lossless file at a CD rate that keeps more than 16 bits only because Target bit depth is
+/// "As detected" (the other two choices make it 16-bit): the setting is the reason, not the file (2.50.4).
+fn left_by_bit_depth(r: &FileResult, bits: u32) -> bool {
+    r.verdict == Verdict::FakeLossless && bits > 16
+}
+
 /// A plan, or the reason the file cannot or need not be fixed.
 pub fn plan_fix(r: &FileResult, cfg: &Settings) -> Result<FixPlan, String> {
     if !FIXABLE_VERDICTS.contains(&r.verdict) {
@@ -225,6 +232,15 @@ pub fn plan_fix(r: &FileResult, cfg: &Settings) -> Result<FixPlan, String> {
     };
     let cur_bits = if r.is_float { 32 } else { r.claimed_bits.filter(|b| *b != 0).unwrap_or(16) };
     if rate == r.sample_rate && bits >= cur_bits {
+        if left_by_bit_depth(r, bits) {
+            return Err(format!(
+                "Left at {}, because Target bit depth (Settings → Fixing) is 'As detected' and all its {bits} bits \
+                 are used. With '16-bit for CD-sourced files' it becomes {}. It stays marked fake lossless either \
+                 way, because the damage of the lossy source cannot be repaired.",
+                fmt(bits, rate),
+                fmt(16, rate)
+            ));
+        }
         if r.verdict == Verdict::FakeLossless {
             return Err(format!(
                 "Already {}, the resolution it really has: there is nothing to convert, and the damage of the lossy \
@@ -324,10 +340,15 @@ pub fn plan_fix(r: &FileResult, cfg: &Settings) -> Result<FixPlan, String> {
     })
 }
 
-pub const SKIP_GROUPS: [(&str, &str); 5] = [
+pub const SKIP_GROUPS: [(&str, &str); 6] = [
     (
         "lossy",
         "made from MP3/AAC but already at CD resolution: nothing to convert, and the lossy damage cannot be repaired",
+    ),
+    (
+        "bits",
+        "made from MP3/AAC and left at 24-bit, because Target bit depth is 'As detected' (with '16-bit for CD-sourced \
+         files' they become 16-bit)",
     ),
     (
         "uncertain",
@@ -347,7 +368,7 @@ pub fn skip_group(r: &FileResult, why: &str) -> &'static str {
         return "unknown";
     }
     if r.verdict == Verdict::FakeLossless {
-        return "lossy";
+        return if why.starts_with("Left at") { "bits" } else { "lossy" };
     }
     if why.starts_with("Kept") {
         "uncertain"
@@ -378,7 +399,8 @@ pub fn skip_summary(skipped: &[(FileResult, String)]) -> String {
 }
 
 /// What Fix does with a fake file, without touching the disk: ("unknown" |
-/// "same" | "convert", "bits/rate" target, the "Kept ..." note or ""), the
+/// "same" | "bits" (the same, only because of the Target bit depth setting) |
+/// "convert", "bits/rate" target, the "Kept ..." note or ""), the
 /// same decision plan_fix() makes; None for other verdicts.
 fn prospect(r: &FileResult, cfg: &Settings) -> Option<(&'static str, String, String)> {
     if !FIXABLE_VERDICTS.contains(&r.verdict) {
@@ -390,7 +412,12 @@ fn prospect(r: &FileResult, cfg: &Settings) -> Option<(&'static str, String, Str
     let cur_bits = if r.is_float { 32 } else { r.claimed_bits.filter(|b| *b != 0).unwrap_or(16) };
     let kept = notes.iter().find(|n| n.starts_with("Kept")).cloned().unwrap_or_default();
     let same = rate == r.sample_rate && bits >= cur_bits;
-    Some((if same { "same" } else { "convert" }, fmt(bits, rate), kept))
+    let kind = match same {
+        true if left_by_bit_depth(r, bits) => "bits",
+        true => "same",
+        false => "convert",
+    };
+    Some((kind, fmt(bits, rate), kept))
 }
 
 /// A few words for the "After fix" column of the desktop app's list: what Fix
@@ -403,10 +430,10 @@ pub fn fix_outlook(r: &FileResult, cfg: &Settings) -> String {
         return "Not fixable: resolution unknown".into();
     }
     if r.verdict == Verdict::FakeLossless {
-        return if kind == "same" {
-            "Stays fake: MP3/AAC source".into()
-        } else {
-            format!("{target}, stays fake: MP3/AAC source")
+        return match kind {
+            "same" => "Stays fake: MP3/AAC source".into(),
+            "bits" => format!("Stays fake, left at {target} by the settings"),
+            _ => format!("{target}, stays fake: MP3/AAC source"),
         };
     }
     if !kept.is_empty() {
@@ -442,6 +469,12 @@ pub fn fix_advice(r: &FileResult, cfg: &Settings) -> Option<String> {
         "unknown" => {
             "Fix to real resolution leaves it unchanged, because its real resolution could not be determined.".into()
         }
+        "bits" => format!(
+            "Fix to real resolution leaves it at {target}, because Target bit depth (Settings → Fixing) is 'As \
+             detected' and all its bits are used; with '16-bit for CD-sourced files' it becomes {}. It stays marked \
+             fake lossless either way, {lossy}",
+            fmt(16, r.sample_rate)
+        ),
         "same" if fl => format!(
             "Fix to real resolution leaves it unchanged: it is already {target}, the resolution it really has. \
              It stays marked fake lossless, also after fixing and re-scanning, {lossy}"
@@ -1176,9 +1209,54 @@ fn ordinal(n: u32) -> String {
     }
 }
 
+/// Stops a run of fixes without leaving a file half replaced (2.50.4: the automatic check
+/// fixes songs in the background, so the app may well be closed while it does).
+#[derive(Default)]
+pub struct FixGate {
+    stop: AtomicBool,
+    /// true once the app closes: no original is touched any more
+    closed: RwLock<bool>,
+    /// the temporary files of the conversions under way
+    temps: Mutex<Vec<String>>,
+}
+
+impl FixGate {
+    /// No further file is begun; those under way are finished.
+    pub fn stop(&self) {
+        self.stop.store(true, Ordering::Relaxed);
+    }
+
+    pub fn stopped(&self) -> bool {
+        self.stop.load(Ordering::Relaxed)
+    }
+
+    fn temps(&self) -> MutexGuard<'_, Vec<String>> {
+        self.temps.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    /// The app closes: the files under way get `wait` to be finished; after that a file being
+    /// replaced is still waited for, the others stay as they were and leave no temporary file.
+    pub fn close(&self, wait: Duration) {
+        self.stop();
+        let end = Instant::now() + wait;
+        while Instant::now() < end && !self.temps().is_empty() {
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        *self.closed.write().unwrap_or_else(|e| e.into_inner()) = true;
+        for tmp in self.temps().iter() {
+            let _ = std::fs::remove_file(tmp);
+        }
+    }
+}
+
 /// Convert one file.  Writes to a temporary file first, so a failed or
 /// interrupted conversion never leaves a broken file behind.
 pub fn run_fix(plan: &FixPlan, cfg: &Settings) -> FixOutcome {
+    run_fix_in(plan, cfg, &FixGate::default())
+}
+
+/// `run_fix()` as one of a run that `gate` can stop.
+pub fn run_fix_in(plan: &FixPlan, cfg: &Settings, gate: &FixGate) -> FixOutcome {
     let fail = |msg: String| FixOutcome {
         plan: plan.clone(),
         ok: false,
@@ -1209,6 +1287,7 @@ pub fn run_fix(plan: &FixPlan, cfg: &Settings) -> FixOutcome {
             return fail(format!("Cannot write to {out_dir}: {e}"));
         }
     };
+    gate.temps().push(tmp.clone());
     let result = (|| -> std::io::Result<FixOutcome> {
         let (ok, err, how) = convert(plan, &tmp);
         if !ok {
@@ -1216,6 +1295,11 @@ pub fn run_fix(plan: &FixPlan, cfg: &Settings) -> FixOutcome {
         }
         crate::keepfile::sync_path(Path::new(&tmp))?; // 2.38.1: before the original moves away
         let mut output = plan.output.clone();
+        let old_stamp = crate::store::stat(&plan.source).ok();
+        let closed = gate.closed.read().unwrap_or_else(|e| e.into_inner()); // held while the file is replaced
+        if *closed {
+            return Err(std::io::Error::other("the app was closed"));
+        }
         let note;
         if plan.replace_original {
             if Path::new(&output).exists() && !same_file(&output, &plan.source) {
@@ -1257,6 +1341,15 @@ pub fn run_fix(plan: &FixPlan, cfg: &Settings) -> FixOutcome {
             std::fs::rename(&tmp, &output)?;
             note = "original left unchanged".to_string();
         }
+        drop(closed);
+        gate.temps().retain(|t| *t != tmp);
+        // 2.50.4: it sounds as before, so its moods and loudness stay, as after a change of its tags
+        let same = plan.replace_original && same_file(&output, &plan.source);
+        if let Some((size, mtime)) = old_stamp.filter(|_| same && crate::musiclib::default_path().is_file()) {
+            if let Ok(lib) = crate::musiclib::Library::open(None) {
+                lib.retag(&output, size, mtime);
+            }
+        }
         let after = size_of(&output);
         let new = cfg.fix_verify.then(|| analyze_file(&output, None, false, false, Some(cfg)));
         let verb = if plan.replace_original { "Fixed" } else { "Saved" };
@@ -1291,6 +1384,7 @@ pub fn run_fix(plan: &FixPlan, cfg: &Settings) -> FixOutcome {
     if Path::new(&tmp).exists() {
         let _ = std::fs::remove_file(&tmp);
     }
+    gate.temps().retain(|t| *t != tmp);
     match result {
         Ok(o) => o,
         Err(e) => {
@@ -1344,6 +1438,33 @@ mod tests {
             "1 file(s) are not changed: 1 made from MP3/AAC but already at CD resolution: nothing to convert, and the \
              lossy damage cannot be repaired."
         );
+    }
+
+    /// 2.50.4: a fake FLAC of 24/48 that uses all its bits was "already at CD resolution" and "at the
+    /// resolution it really has", while the Target bit depth setting was the reason it stayed 24-bit.
+    #[test]
+    fn a_fake_left_at_24_bit_names_the_setting() {
+        let mut r = fake(48000, 0, 24);
+        r.verdict = Verdict::FakeLossless;
+        r.upsampled_from = None;
+        let mut cfg = Settings { fix_bits: "As detected".into(), ..Default::default() };
+        let why = plan_fix(&r, &cfg).unwrap_err();
+        assert!(why.starts_with("Left at 24/48, because Target bit depth (Settings → Fixing) is 'As detected'"), "{why}");
+        assert!(why.contains("With '16-bit for CD-sourced files' it becomes 16/48."), "{why}");
+        let summary = skip_summary(&[(r.clone(), why)]);
+        assert!(summary.contains("left at 24-bit, because Target bit depth is 'As detected'"), "{summary}");
+        assert!(!summary.contains("CD resolution"), "{summary}");
+        assert_eq!(fix_outlook(&r, &cfg), "Stays fake, left at 24/48 by the settings");
+        let advice = fix_advice(&r, &cfg).unwrap();
+        assert!(advice.contains("it becomes 16/48") && !advice.contains("really has"), "{advice}");
+        // with the default it is converted, and one that is 16-bit already keeps the old words
+        cfg.fix_bits = "16-bit for CD-sourced files".into();
+        assert_eq!(plan_fix(&r, &cfg).unwrap().description, "24/48 → 16/48");
+        r.claimed_bits = Some(16);
+        r.effective_bits = Some(16);
+        cfg.fix_bits = "As detected".into();
+        assert!(plan_fix(&r, &cfg).unwrap_err().starts_with("Already 16/48"));
+        assert_eq!(fix_outlook(&r, &cfg), "Stays fake: MP3/AAC source");
     }
 
     #[test]

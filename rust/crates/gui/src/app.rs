@@ -14,7 +14,7 @@ use egui::{
 use egui_extras::{Column, TableBuilder};
 use realhires::analysis::imap_get;
 use realhires::eta::ScanEta;
-use realhires::fix::{fix_advice, fix_outlook, plan_fixes, FIXABLE_VERDICTS};
+use realhires::fix::{fix_advice, fix_outlook, FIXABLE_VERDICTS};
 use realhires::i18n::{self, tr_name, tr_text};
 use realhires::library::{group_results, sort_groups, Group, GroupMode};
 use realhires::paths::{abspath, file_name, parent};
@@ -309,10 +309,12 @@ pub struct App {
     eta: Option<ScanEta>,
     scan_started: Instant,
     pub last_elapsed: Option<f64>,
-    last_scan_files: Vec<String>,
+    pub(crate) last_scan_files: Vec<String>,
     quick: bool,
     summary_due: Option<Instant>,
-    fix_due: Option<Instant>,
+    pub(crate) fix_due: Option<Instant>,
+    /// 2.50.4: fixing after the automatic check, and what a fix replaced (`autofix.rs`)
+    pub autofix: crate::autofix::AutoFix,
     // the list
     pub show: [bool; 7],
     search: String,
@@ -452,6 +454,7 @@ impl App {
             quick: false,
             summary_due: None,
             fix_due: None,
+            autofix: Default::default(),
             show,
             search: String::new(),
             sort_col: Col::Verdict,
@@ -504,6 +507,8 @@ impl App {
             found_files: RefreshFiles::default(),
             phone_file: false,
         };
+        crate::checked::clear();
+        app.load_fakes(); // 2.50.4: the songs found to be fake before, for the quality badges
         let start = !initial.is_empty();
         for p in initial {
             app.add_source(&p);
@@ -737,7 +742,7 @@ impl App {
     }
 
     /// 2.30 (issue #13 1bi): the library was updated and has new or changed songs: check them
-    /// in the background, quietly (no summary, no fixing).  The library folders already in the
+    /// in the background, quietly (no summary; since 2.50.4 "After a scan" is followed, `autofix.rs`).  The library folders already in the
     /// list are listed again (Refresh), which scans only their new and changed files; those not
     /// in it yet are added and the list is scanned, saved results answering the files checked
     /// before.  Other folders and files in the list stay.  False when it has to wait (a scan, a
@@ -873,14 +878,24 @@ impl App {
         self.groups_dirty = true;
         self.refresh();
         self.anchor = self.current.as_ref().and_then(|c| self.rows.iter().position(|p| p == c));
+        let quiet = std::mem::take(&mut self.quiet_refresh);
         if std::mem::take(&mut self.scan_when_listed) {
             self.start_scan(None, false); // Scan was pressed while the Refresh looked
-        } else if !todo.is_empty() {
-            self.start_scan(Some(todo), false);
-        }
-        // 2.30 (1bi): the check after a library update neither pops up nor fixes
-        if std::mem::take(&mut self.quiet_refresh) && self.scanning {
-            self.quiet_scan = true;
+        } else {
+            if !todo.is_empty() {
+                self.start_scan(Some(todo), false);
+            }
+            // 2.30 (1bi): the check after a library update does not pop up.  2.50.4: the fakes
+            // among all its new and changed songs are fixed as "After a scan" says, also those a
+            // saved result answers (another computer checked them)
+            if quiet {
+                self.quiet_scan = self.scanning;
+                self.last_scan_files = changed.iter().chain(new.iter()).cloned().collect();
+                if !self.scanning && !self.last_scan_files.is_empty() {
+                    self.autofix.quiet = true;
+                    self.fix_due = Some(Instant::now());
+                }
+            }
         }
         let note = counts.text();
         if self.scanning {
@@ -961,6 +976,7 @@ impl App {
         self.scanning = true;
         self.summary_due = None;
         self.fix_due = None;
+        self.autofix.unfixed.clear();
         self.rows_dirty = true;
         self.refresh();
         self.scan_started = Instant::now();
@@ -1155,51 +1171,14 @@ impl App {
                 self.select_only(&first);
             }
         }
-        // the player's background scan at start-up (2.0) neither pops up nor fixes
+        // the player's background check (2.0) does not pop up
         let quiet = std::mem::take(&mut self.quiet_scan);
         if !self.results.is_empty() && self.cfg.show_summary_popup && !quiet {
             self.summary_due = Some(Instant::now());
         }
-        if !stopped && !quiet {
+        if !stopped {
+            self.autofix.quiet = quiet;
             self.fix_due = Some(Instant::now());
-        }
-    }
-
-    fn fix_after_scan(&mut self) {
-        let mode = self.cfg.fix_after_scan.clone();
-        if mode == "Do nothing" || self.scanning {
-            return;
-        }
-        let scanned: Vec<FileResult> =
-            self.last_scan_files.iter().filter_map(|f| self.results.get(f).cloned()).collect();
-        let (plans, skipped) = plan_fixes(&scanned, &self.cfg);
-        if plans.is_empty() {
-            return;
-        }
-        let fakes: Vec<FileResult> = scanned.into_iter().filter(|r| FIXABLE_VERDICTS.contains(&r.verdict)).collect();
-        if mode.starts_with("Ask") {
-            let extra = if skipped.is_empty() {
-                String::new()
-            } else {
-                format!(
-                    "\n\n{}",
-                    tr!("{n} other fake file(s) cannot be changed; the Fix window says why.", n = skipped.len())
-                )
-            };
-            self.confirm = Some(Confirm {
-                title: tr!("Fix to real resolution").into(),
-                text: format!(
-                    "{}{extra}\n\n{}",
-                    tr!(
-                        "{n} fake file(s) can be fixed to the resolution they really have. Fix them now?",
-                        n = plans.len()
-                    ),
-                    tr!("(Settings → Fixing → After a scan)")
-                ),
-                action: ConfirmAction::FixAfterScan(fakes),
-            });
-        } else {
-            self.open_fix(fakes, true);
         }
     }
 
@@ -1207,6 +1186,9 @@ impl App {
         if results.is_empty() {
             self.status = tr!("Select one or more fake files to fix.").into();
             return;
+        }
+        if self.show_running_fix() {
+            return; // 2.50.4: one run at a time; the window of the one in the background comes up
         }
         self.fix_win = Some(FixWindow::new(&self.cfg, results, autostart));
     }
@@ -1263,7 +1245,12 @@ impl App {
             } else {
                 tr!("{head}: {n} files", head = head, n = n)
             };
-            self.status = format!("{note}{head}  ·  {tail}{}", self.lyrics_status());
+            let unfixed = if self.autofix.unfixed.is_empty() {
+                String::new()
+            } else {
+                format!("  ·  {}", tr_text(&self.autofix.unfixed)) // 2.50.4: why nothing was fixed
+            };
+            self.status = format!("{note}{head}  ·  {tail}{}{unfixed}", self.lyrics_status());
         } else {
             let mut busy = if !self.scan_order.is_empty() {
                 tr!("analysing {n} ({workers} at a time)", n = self.scan_order.len(), workers = self.scan_workers)
@@ -1303,6 +1290,7 @@ impl App {
                     if gen == self.lookup_gen && !self.scanning {
                         let listed: HashSet<String> = self.all_files().into_iter().collect();
                         for r in results {
+                            self.note_fake(&r);
                             if listed.contains(&r.path) && !self.results.contains_key(&r.path) {
                                 self.results.insert(r.path.clone(), r);
                                 dirty = true;
@@ -1346,6 +1334,7 @@ impl App {
                         self.shown_plot = None;
                     }
                     self.feed_scan_lyrics(&r);
+                    self.note_fake(&r);
                     self.results.insert(r.path.clone(), r);
                     dirty = true;
                 }
@@ -1386,15 +1375,18 @@ impl App {
                         w.set_status(&p, tr!("Fixing…").into(), None);
                     }
                 }
+                Msg::Fakes(id, fakes) => self.fakes_loaded(id, fakes),
                 Msg::FixDone(o) => {
                     if o.ok {
                         self.add_fixed_result(&o);
+                        self.fixed(&o);
                     }
                     if let Some(w) = self.fix_win.as_mut() {
                         w.done(*o);
                     }
                 }
                 Msg::FixFinished => {
+                    let mut ended = None;
                     if let Some(w) = self.fix_win.as_mut() {
                         w.finished();
                         self.status = tr!("Fix: {status}", status = &w.status);
@@ -1402,11 +1394,20 @@ impl App {
                         let mut done = FixDoneWindow::new(&w.outcomes, w.skipped);
                         // 2.6 (12): Show in Log at the first failure
                         done.log_at = w.outcomes.iter().find(|o| !o.ok).and_then(|o| w.failed_at.get(&o.plan.source).cloned());
-                        self.fix_done = Some(done);
-                        if w.hidden {
+                        let ok = w.outcomes.iter().filter(|o| o.ok).count();
+                        ended = Some((done, w.quiet, w.hidden, ok, w.outcomes.len() - ok));
+                    }
+                    if let Some((done, quiet, hidden, ok, failed)) = ended {
+                        if hidden {
                             self.fix_win = None;
                         }
+                        if quiet {
+                            self.fixed_quietly(done, ok, failed); // 2.50.4: a note in the sidebar
+                        } else {
+                            self.fix_done = Some(done);
+                        }
                     }
+                    self.autofix.ended = true;
                     self.rows_dirty = true;
                 }
                 Msg::LyricsStart { run, path } => {
@@ -1788,6 +1789,7 @@ impl App {
                 for r in self.results.values_mut() {
                     r.saved = None;
                 }
+                crate::checked::clear(); // 2.50.4: the badges name the songs' formats again
                 self.status =
                     tr!("Deleted {n} saved result(s). The results on screen stay until you scan again.", n = n);
             }
@@ -1830,6 +1832,10 @@ impl App {
         self.graphs = GraphWorker::start(self.cfg.clone(), self.post.clone());
         if store_changed {
             self.store = open_store(&self.cfg);
+        }
+        if detection || store_changed {
+            crate::checked::clear(); // 2.50.4: the badges, by the results for these settings
+            self.load_fakes();
         }
         if relist && !self.scanning {
             let sources: Vec<String> = self.sources.iter().map(|s| s.path.clone()).collect();
