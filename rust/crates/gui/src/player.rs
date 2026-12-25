@@ -9887,8 +9887,9 @@ pub(crate) mod tests {
             let ctx = egui::Context::default();
             let mut p = Player::new(&ctx, cfg.clone(), vec![]);
             assert!(p.check_after_update, "the check follows the library update");
+            // (can_refresh(): saved results can arrive while the folder is still being listed)
             run_until(&ctx, &mut p, "the check at start-up", |p| {
-                p.lib_rx.is_none() && !p.check_after_update && !p.scanner.scanning && p.scanner.results.len() == songs
+                p.lib_rx.is_none() && !p.check_after_update && p.scanner.can_refresh() && p.scanner.results.len() == songs
             });
             run_until(&ctx, &mut p, "the check's lyrics", |p| {
                 p.scanner.scan_lyrics_counts().is_none_or(|c| c.left == 0)
