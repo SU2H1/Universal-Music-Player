@@ -1,25 +1,19 @@
 **Desktop version.** This release is the desktop app for Windows, macOS and Linux. The Android app is separate and is not part of this release.
 
-## What's new in 2.53.0
+## What's new in 2.54.0
 
-### Play songs on your PC from your phone
+### Music videos have sound, and play in place of the cover
 
-- **Play On lists your paired computers.** On your phone (Android app 1.8.0) or on another computer, open **Play On** and choose your PC: the songs you play there come out of the PC's speakers, with nothing to touch at the PC. Pause, Next, the seek bar and the volume work from where you are.
-- **Songs the PC has are played from the PC**, with its own equalizer, DSP chain and output, bit-perfect too. A song it does not have is fetched from the phone while it plays; nothing is copied.
-- **It plays on by itself.** The PC gets the song and up to 50 that follow, so it goes on when the phone sleeps. When somebody plays something else on the PC, the phone has its song back, paused where it was.
-- To allow it, turn on **Settings → Network → Let paired computers control this player** on the PC and pair the two once. The PC needs this version.
+On Windows and macOS. On Linux a video still opens in your web browser.
 
-### Your PC's library, without connecting by hand
+- **Videos have sound with bit-perfect playback.** With **Bit-perfect playback** (WASAPI's exclusive mode) or an ASIO driver the player had the sound device for itself, and a paused song kept it, so a music video played in silence. The song now gives the device back while a video is shown and takes it again when it plays on.
+- **The video replaces the cover.** For a song with a video of its own, **Watch Music Video** shows the video on Now Playing where the cover is, beside the lyrics, and in the full-screen player too. **Back to the Cover**, **Esc** or **Play** brings the cover back.
+- **Paste an address or an embed code.** Right-click the Watch Music Video button and choose the video: its web address, or the embed code that YouTube (**Share → Embed**), Vimeo, Niconico and other sites give.
+- **Or pick it from the search.** For a song without a video of its own, Watch Music Video opens the YouTube search as before. Choose a video there, then press **Show in Place of the Cover**: the song keeps it.
+- **Some videos play only on YouTube.** Their owners do not allow them in other apps. YouTube's own page of the video is then shown in the same place, smaller.
+- **Where the sound comes from.** A video is heard on your computer's default output. When your songs go to another device, a line above the video names the one the video uses.
 
-- **It connects by itself.** When a computer whose library you use is off or not reachable yet, the app keeps asking for it and connects as soon as it answers. You no longer have to press **Try Again**. While a song plays it waits, or you choose **Open Now**.
-- **A PC that has just started answers at once.** Until now its library could stay unavailable to other devices until somebody moved the mouse in the app.
-
-### Fixed
-
-- **Settings → Network** shows the complete address for a phone's browser, with its port (such as `http://192.168.1.20:52101/`). Without it the page did not open.
-- A computer that cannot be reached is described in words, with what to check, instead of an address and a system error.
-
-This was tried with two running copies of the app, not yet with a real phone and PC.
+A video pauses when you go to another page, and playing a song closes it.
 
 ## Download
 
