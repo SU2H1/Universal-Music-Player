@@ -46,9 +46,12 @@ fn the_description_is_checked() {
             "settings": [{"key": "n", "label": "N", "kind": "number", "default": 50, "min": 1, "max": 9},
                          {"key": "c", "label": "C", "kind": "choice", "choices": ["x", "y"], "default": "z"},
                          {"key": "t", "label": "T", "kind": "toggle", "default": true}],
-            "dsp": true, "scene": true}"#,
+            "dsp": true, "scene": true, "icon": "flame"}"#,
     )
     .unwrap();
+    // 2.52: the icon stays in the app's own list of add-ons
+    assert_eq!(m.icon, "flame");
+    assert_eq!(Manifest::from_json(&m.to_json()).unwrap(), m);
     assert_eq!((m.id.as_str(), m.name.as_str(), m.title()), ("maker.tool", "Tool", "Tool 2.0".to_string()));
     assert_eq!(m.commands.len(), 1);
     assert!(m.dsp && m.scene);
@@ -348,8 +351,22 @@ fn the_player_answers_the_add_ons_requests() {
     assert_eq!(reqs.iter().map(|r| (r.call.as_str(), r.text.as_str())).collect::<Vec<_>>(), [("notify", "Hello"), ("play_pause", "")]);
     assert!(b.take_requests().is_empty());
     for c in a::CALLS {
-        assert!(b.answer("x", &format!(r#"{{"call": "{c}", "text": "t", "settings": {{}}, "output": ""}}"#)).get("error").is_none(), "{c}");
+        assert!(b.answer("x", &format!(r#"{{"call": "{c}", "text": "t", "settings": {{}}, "output": "", "seconds": 5}}"#)).get("error").is_none(), "{c}");
     }
+}
+
+#[test]
+fn an_add_on_says_how_long_it_waits_for_a_touch_252() {
+    let b = a::Bridge::default();
+    let after = |seconds: &str| {
+        let v = b.answer("x", &format!(r#"{{"call": "idle_after"{seconds}}}"#));
+        (v.get("error").is_none(), b.idle_after("x"))
+    };
+    assert_eq!(after(""), (false, None), "it needs the seconds");
+    assert_eq!(after(r#", "seconds": 180"#), (true, Some(180.0)));
+    assert_eq!(after(r#", "seconds": 0.2"#), (true, Some(1.0)));
+    assert_eq!(after(r#", "seconds": 1e9"#), (true, Some(86_400.0)));
+    assert_eq!(after(r#", "seconds": 0"#), (true, None));
 }
 
 /// 2.50: an add-on lists the output devices and chooses one of them.
@@ -467,6 +484,9 @@ fn an_add_on_with_a_stage() {
         full_screen: false,
         scroll: vec![],
         songs: Value::Null,
+        by_idle: false,
+        untouched: 0.0,
+        in_front: true,
     };
     assert!(addons.send("test.stage", &s::frame_json(&frame), a::Want::Everything));
     let got = wait(&mut addons, "the picture", |a, h| answer_of(h).is_some() && a.audio().is_some());

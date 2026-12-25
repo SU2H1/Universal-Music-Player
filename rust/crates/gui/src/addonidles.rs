@@ -106,6 +106,9 @@ fn an_add_on_stage_comes_when_nobody_uses_the_player_252() {
     settle(&ctx, &mut p);
     assert!(p.addons.stage.is_some());
 
+    // ---- its entry in the sidebar wears the icon it names
+    assert_eq!(p.icon_of("addon:test.idle"), crate::icons::Icon::Flame);
+
     // ---- a key only wakes: Space does not pause
     run(&ctx, &mut p, vec![key(Key::Space, true)]);
     run(&ctx, &mut p, vec![key(Key::Space, false)]);

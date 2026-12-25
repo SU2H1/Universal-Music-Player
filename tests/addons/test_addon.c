@@ -83,7 +83,7 @@ static const char *INFO =
     " \"commands\": [{\"id\": \"open\", \"title\": \"Open the decks\"}]}";
 #elif KIND == 11
 static const char *INFO =
-    "{\"id\": \"test.idle\", \"name\": \"Test Idle\", \"version\": \"1.0\", \"stage\": true,"
+    "{\"id\": \"test.idle\", \"name\": \"Test Idle\", \"version\": \"1.0\", \"stage\": true, \"icon\": \"flame\","
     " \"commands\": [{\"id\": \"open\", \"title\": \"Open by hand\"}, {\"id\": \"never\", \"title\": \"Stay away\"}]}";
 #elif KIND == 10
 static const char *INFO =
