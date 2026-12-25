@@ -21,21 +21,22 @@
 //!   gives a token as the pairing on the local network does.  The code works once.
 
 use std::collections::{HashMap, HashSet};
-use std::net::Ipv4Addr;
+use std::net::{Ipv4Addr, Ipv6Addr};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
 use iroh::address_lookup::memory::MemoryLookup;
-use iroh::endpoint::{presets, Connection, ConnectionError, PortmapperConfig, RecvStream, SendStream};
-use iroh::{Endpoint, EndpointAddr, EndpointId, SecretKey, TransportAddr};
+use iroh::endpoint::{presets, BindOpts, Connection, ConnectionError, PortmapperConfig, RecvStream, SendStream};
+use iroh::{Endpoint, EndpointAddr, EndpointId, RelayMode, RelayUrl, SecretKey, TransportAddr};
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
 use tokio::sync::watch;
 use tokio::time::timeout;
 
 use crate::json::{self, Obj, Value};
+use crate::linkport::{self, Forwarded, RouterPort};
 use crate::remote;
 
 const ALPN: &[u8] = b"universal-music-player/link/1";
@@ -56,6 +57,8 @@ const CONNECT: Duration = Duration::from_secs(30);
 const NEW_THERE: Duration = Duration::from_secs(6);
 /// A connection that was quiet for longer is asked for a sign of life before it is used.
 const FRESH: Duration = Duration::from_secs(5);
+/// How long songs wait for the direct way; it is found within a second when there is one.
+const DIRECT_WAY: Duration = Duration::from_secs(8);
 /// How long that sign may take.
 const SIGN_OF_LIFE: Duration = Duration::from_secs(5);
 
@@ -65,7 +68,9 @@ pub const NO_INTERNET: &str = "This device could not reach the internet, which t
 pub const NO_SUCH_CODE: &str = "No device answered to this code. Check that it is typed as shown, and that the other device still shows it.";
 pub const CODE_LENGTH: &str = "The code has eight letters and digits.";
 pub const NOT_OFFERED: &str = "The other device does not let paired devices do that now.";
-pub const SENTENCES: [&str; 5] = [NO_ANSWER, NO_INTERNET, NO_SUCH_CODE, CODE_LENGTH, NOT_OFFERED];
+pub const NO_PORT: &str = "The computer can only be reached over a slow detour that cannot carry music. On the computer, connect Proton VPN with port forwarding turned on, or turn on UPnP in its router.";
+pub const BLOCKED: &str = "The computer can only be reached over a slow detour that cannot carry music. Its firewall probably blocks the app: on the computer, allow it in Settings → Network.";
+pub const SENTENCES: [&str; 7] = [NO_ANSWER, NO_INTERNET, NO_SUCH_CODE, CODE_LENGTH, NOT_OFFERED, NO_PORT, BLOCKED];
 
 type Failure = Box<dyn std::error::Error + Send + Sync>;
 
@@ -266,11 +271,17 @@ pub struct Config {
     /// false: only nodes of this process are found, on this computer (for the tests, which
     /// must not use iroh's servers)
     pub internet: bool,
+    /// where Proton VPN's server answers and how often it is asked (the tests have their own;
+    /// None: it is not asked)
+    pub proton: Option<(std::net::SocketAddr, Duration)>,
+    /// another relay than iroh's; without `internet`, then the only way between the devices
+    pub relay: Option<String>,
 }
 
 impl Default for Config {
     fn default() -> Config {
-        Config { key: key_file(), idle: Duration::from_secs(60), internet: std::env::var_os("REALHIRES_LINK_LOCAL").is_none() }
+        let internet = std::env::var_os("REALHIRES_LINK_LOCAL").is_none();
+        Config { key: key_file(), idle: Duration::from_secs(60), internet, proton: internet.then_some((linkport::PROTON, linkport::AGAIN)), relay: None }
     }
 }
 
@@ -281,6 +292,8 @@ pub struct Way {
     pub direct: bool,
     /// the time to the computer and back, in milliseconds
     pub delay_ms: u32,
+    /// why no song comes through (`NO_PORT` or `BLOCKED`), once no direct way was found
+    pub trouble: Option<&'static str>,
 }
 
 /// The pairing code of [`Node::offer`].
@@ -334,6 +347,10 @@ struct Inner {
     secret: SecretKey,
     /// open while devices may come in or a connection to a computer is used
     endpoint: tokio::sync::Mutex<Option<Endpoint>>,
+    /// the port forwarded to this computer, which the endpoint then uses
+    forwarded: Mutex<Option<Forwarded>>,
+    /// the port of the router, when it was asked for one
+    router: Mutex<Option<watch::Receiver<Option<Forwarded>>>>,
     /// how many connections to computers need the endpoint
     users: AtomicUsize,
     host: watch::Sender<Host>,
@@ -361,14 +378,32 @@ fn neighbours() -> &'static MemoryLookup {
     NEIGHBOURS.get_or_init(MemoryLookup::new)
 }
 
-async fn bind(cfg: &Config, secret: SecretKey, alpns: Vec<Vec<u8>>) -> Result<Endpoint, Failure> {
-    if cfg.internet {
+async fn bind(cfg: &Config, secret: SecretKey, alpns: Vec<Vec<u8>>, forwarded: Option<Forwarded>) -> Result<Endpoint, Failure> {
+    let mut builder = if cfg.internet {
         // (the router is asked for a port by `RouterPort`)
-        return Ok(Endpoint::builder(presets::N0).portmapper_config(PortmapperConfig::Disabled).secret_key(secret).alpns(alpns).bind().await?);
+        Endpoint::builder(presets::N0).portmapper_config(PortmapperConfig::Disabled)
+    } else {
+        Endpoint::builder(presets::Minimal).clear_ip_transports().bind_addr((Ipv4Addr::LOCALHOST, forwarded.map_or(0, |f| f.port())))?.address_lookup(neighbours().clone())
+    };
+    if let Some(relay) = &cfg.relay {
+        builder = builder.relay_mode(RelayMode::custom([relay.parse::<RelayUrl>()?]));
+        if !cfg.internet {
+            builder = builder.clear_ip_transports();
+        }
     }
-    let e = Endpoint::builder(presets::Minimal).clear_ip_transports().bind_addr((Ipv4Addr::LOCALHOST, 0))?.secret_key(secret).alpns(alpns).address_lookup(neighbours().clone()).bind().await?;
-    let addrs = e.bound_sockets().into_iter().map(TransportAddr::Ip).collect();
-    neighbours().set_endpoint_info(EndpointAddr { id: e.id(), addrs });
+    if let Some(f) = forwarded {
+        if cfg.internet {
+            let not_needed = BindOpts::default().set_is_required(false);
+            builder = builder.clear_ip_transports().bind_addr((Ipv4Addr::UNSPECIFIED, f.port()))?.bind_addr_with_opts((Ipv6Addr::UNSPECIFIED, 0), not_needed)?;
+        }
+        builder = builder.external_addr(f.into());
+    }
+    let e = builder.secret_key(secret).alpns(alpns).bind().await?;
+    if !cfg.internet {
+        let relay = cfg.relay.as_ref().and_then(|r| r.parse().ok()).map(TransportAddr::Relay);
+        let addrs = e.bound_sockets().into_iter().map(TransportAddr::Ip).chain(relay).collect();
+        neighbours().set_endpoint_info(EndpointAddr { id: e.id(), addrs });
+    }
     Ok(e)
 }
 
@@ -385,6 +420,8 @@ impl Node {
                 cfg,
                 secret,
                 endpoint: Default::default(),
+                forwarded: Default::default(),
+                router: Default::default(),
                 users: AtomicUsize::new(0),
                 host: watch::Sender::new(Host::default()),
                 hosting: AtomicBool::new(false),
@@ -442,7 +479,7 @@ impl Node {
             Ok((TcpListener::from_std(l)?, port))
         });
         let (listener, port) = opened.map_err(|e| format!("The connection to the other device could not be prepared: no port could be opened ({e})."))?;
-        let door = Arc::new(Door { id, port, connection: Default::default(), active: AtomicUsize::new(0), used: Mutex::new(Instant::now()), task: OnceLock::new() });
+        let door = Arc::new(Door { id, port, connection: Default::default(), active: AtomicUsize::new(0), used: Mutex::new(Instant::now()), task: OnceLock::new(), made: Mutex::new(Instant::now()), trouble: Mutex::new(None) });
         let task = runtime().spawn(door_loop(Arc::downgrade(&self.inner), door.clone(), listener)).abort_handle();
         let _ = door.task.set(task);
         doors.insert(id, door);
@@ -463,7 +500,15 @@ impl Node {
     pub fn way(&self, key: &str) -> Option<Way> {
         let door = self.inner.doors.lock().unwrap_or_else(|e| e.into_inner()).get(&id_of(key)?).cloned()?;
         let connection = door.connection.try_lock().ok()?.as_ref().map(|(c, _)| c.clone())?;
-        way_of(&connection)
+        let way = way_of(&connection)?;
+        let trouble = *door.trouble.lock().unwrap_or_else(|e| e.into_inner());
+        Some(Way { trouble: trouble.filter(|_| !way.direct), ..way })
+    }
+
+    /// Whether this computer has a port under which paired devices reach it directly from any
+    /// network (None: nobody is let in now).
+    pub fn has_port(&self) -> Option<bool> {
+        self.inner.letting_in.borrow().then(|| self.inner.has_port())
     }
 
     // ------------------------------------------------------------------------ pairing ---
@@ -585,11 +630,34 @@ impl Inner {
         if let Some(e) = slot.as_ref().filter(|e| !e.is_closed()) {
             return Ok(e.clone());
         }
-        match bind(&self.cfg, self.secret.clone(), vec![]).await {
+        let forwarded = *self.forwarded.lock().unwrap_or_else(|e| e.into_inner());
+        let mut bound = bind(&self.cfg, self.secret.clone(), vec![], forwarded).await;
+        if let (Err(e), Some(_)) = (&bound, forwarded) {
+            crate::applog::warning("Link", &format!("The forwarded port could not be used: {e}"));
+            bound = bind(&self.cfg, self.secret.clone(), vec![], None).await;
+        }
+        match bound {
             Ok(e) => Ok(slot.insert(e).clone()),
             Err(e) => {
                 crate::applog::warning("Link", &format!("The connection to paired devices could not be prepared: {e}"));
                 Err(NO_INTERNET.into())
+            }
+        }
+    }
+
+    fn has_port(&self) -> bool {
+        let router = self.router.lock().unwrap_or_else(|e| e.into_inner());
+        self.forwarded.lock().unwrap_or_else(|e| e.into_inner()).is_some() || router.as_ref().is_some_and(|r| r.borrow().is_some())
+    }
+
+    /// From now on the endpoint uses this forwarded port: one that is open with another is
+    /// closed.  (Its connections end; with the port, the way to the internet has changed.)
+    async fn use_port(&self, port: Option<Forwarded>) {
+        let mut slot = self.endpoint.lock().await;
+        let before = std::mem::replace(&mut *self.forwarded.lock().unwrap_or_else(|e| e.into_inner()), port);
+        if before != port {
+            if let Some(e) = slot.take() {
+                e.close().await;
             }
         }
     }
@@ -605,69 +673,18 @@ impl Inner {
 }
 
 fn way_of(c: &Connection) -> Option<Way> {
-    c.paths().iter().find(|p| p.is_selected()).map(|p| Way { direct: p.is_ip(), delay_ms: p.rtt().as_millis().min(u32::MAX as u128) as u32 })
+    c.paths().iter().find(|p| p.is_selected()).map(|p| Way { direct: p.is_ip(), delay_ms: p.rtt().as_millis().min(u32::MAX as u128) as u32, trouble: None })
 }
 
 fn way_text(way: Option<Way>) -> String {
     match way {
-        Some(Way { direct: true, delay_ms }) => format!("directly, {delay_ms} ms"),
-        Some(Way { direct: false, delay_ms }) => format!("through a relay, {delay_ms} ms"),
+        Some(Way { direct: true, delay_ms, .. }) => format!("directly, {delay_ms} ms"),
+        Some(Way { direct: false, delay_ms, .. }) => format!("through a relay, {delay_ms} ms"),
         None => "the way is not known yet".into(),
     }
 }
 
 // ----------------------------------------------------------- the computer with the songs ---
-
-/// A port of the router that leads to this computer, for as long as devices may come in (UPnP,
-/// NAT-PMP or PCP; many routers do not give one, and then nothing changes).
-struct RouterPort {
-    router: portmapper::Client,
-    task: tokio::task::JoinHandle<()>,
-}
-
-impl RouterPort {
-    fn ask(cfg: &Config, e: &Endpoint) -> Option<RouterPort> {
-        let port = e.bound_sockets().iter().find(|s| s.is_ipv4()).and_then(|s| std::num::NonZeroU16::new(s.port())).filter(|_| cfg.internet)?;
-        let router = portmapper::Client::default();
-        router.update_local_port(port);
-        let (e, its) = (e.clone(), router.clone());
-        let task = tokio::spawn(async move {
-            let mut given = its.watch_external_address();
-            let mut told: Option<std::net::SocketAddr> = None;
-            loop {
-                its.procure_mapping();
-                // (asked again now and then: the computer may be on another network)
-                let _ = timeout(Duration::from_secs(300), given.changed()).await;
-                let now = given.borrow_and_update().map(std::net::SocketAddr::V4);
-                if now == told {
-                    continue;
-                }
-                if let Some(old) = told {
-                    e.remove_external_addr(&old).await;
-                }
-                if let Some(new) = now {
-                    crate::applog::info("Link", "The router opened a port for the paired devices.");
-                    e.add_external_addr(new).await;
-                }
-                told = now;
-            }
-        });
-        Some(RouterPort { router, task })
-    }
-
-    /// Gives the port back.
-    async fn give_back(self) {
-        self.task.abort();
-        let mut given = self.router.watch_external_address();
-        let had_one = given.borrow().is_some();
-        self.router.deactivate();
-        if had_one {
-            let _ = timeout(Duration::from_secs(1), given.wait_for(|a| a.is_none())).await;
-            // (the router is told right after that; dropping the client would cut it off)
-            tokio::time::sleep(Duration::from_millis(700)).await;
-        }
-    }
-}
 
 /// Lets paired devices in for as long as there are any.
 async fn host_loop(inner: std::sync::Weak<Inner>, mut host: watch::Receiver<Host>) {
@@ -678,35 +695,47 @@ async fn host_loop(inner: std::sync::Weak<Inner>, mut host: watch::Receiver<Host
         }
         let Some(i) = inner.upgrade() else { return };
         i.letting_in.send_replace(true);
-        let Ok(endpoint) = i.open().await else {
-            i.letting_in.send_replace(false);
-            drop(i);
-            tokio::time::sleep(Duration::from_secs(15)).await;
-            continue;
-        };
-        endpoint.set_alpns(vec![ALPN.to_vec()]);
-        let router = RouterPort::ask(&i.cfg, &endpoint);
+        let (tell, mut forwarded) = watch::channel(None);
+        if let Some((server, again)) = i.cfg.proton {
+            tokio::spawn(linkport::follow(server, again, tell));
+            let _ = timeout(Duration::from_secs(12), forwarded.changed()).await;
+        }
         drop(i);
         let mut over = false;
-        loop {
-            tokio::select! {
-                incoming = endpoint.accept() => match incoming {
-                    Some(incoming) => {
-                        tokio::spawn(let_in(incoming, host.clone()));
+        while !over && !host.borrow().paired.is_empty() {
+            let Some(i) = inner.upgrade() else { return };
+            let port = *forwarded.borrow_and_update();
+            i.use_port(port).await;
+            let Ok(endpoint) = i.open().await else {
+                drop(i);
+                let _ = timeout(Duration::from_secs(15), host.changed()).await;
+                continue;
+            };
+            let router = if i.cfg.internet && port.is_none() { RouterPort::ask(&endpoint) } else { None };
+            *i.router.lock().unwrap_or_else(|e| e.into_inner()) = router.as_ref().map(RouterPort::given);
+            drop(i);
+            endpoint.set_alpns(vec![ALPN.to_vec()]);
+            loop {
+                tokio::select! {
+                    incoming = endpoint.accept() => match incoming {
+                        Some(incoming) => {
+                            tokio::spawn(let_in(inner.clone(), incoming, host.clone()));
+                        }
+                        None => break, // closed
+                    },
+                    changed = host.changed() => {
+                        over = changed.is_err();
+                        if over || host.borrow().paired.is_empty() {
+                            break;
+                        }
                     }
-                    None => break, // closed
-                },
-                changed = host.changed() => {
-                    over = changed.is_err();
-                    if over || host.borrow().paired.is_empty() {
-                        break;
-                    }
+                    Ok(()) = forwarded.changed() => break,
                 }
             }
-        }
-        endpoint.set_alpns(vec![]);
-        if let Some(r) = router {
-            r.give_back().await;
+            endpoint.set_alpns(vec![]);
+            if let Some(r) = router {
+                r.give_back().await;
+            }
         }
         match inner.upgrade() {
             Some(i) if !over => {
@@ -719,7 +748,7 @@ async fn host_loop(inner: std::sync::Weak<Inner>, mut host: watch::Receiver<Host
 }
 
 /// One connection of another device, until it ends or its pairing is removed.
-async fn let_in(incoming: iroh::endpoint::Incoming, mut host: watch::Receiver<Host>) {
+async fn let_in(inner: std::sync::Weak<Inner>, incoming: iroh::endpoint::Incoming, mut host: watch::Receiver<Host>) {
     let Ok(Ok(c)) = timeout(CONNECT, incoming).await else { return };
     let id = c.remote_id();
     while host.borrow_and_update().paired.contains(&id) {
@@ -727,7 +756,8 @@ async fn let_in(incoming: iroh::endpoint::Incoming, mut host: watch::Receiver<Ho
             stream = c.accept_bi() => match stream {
                 Ok((send, recv)) => {
                     let host = host.borrow().clone();
-                    tokio::spawn(answer(host, send, recv));
+                    let has_port = inner.upgrade().is_some_and(|i| i.has_port());
+                    tokio::spawn(answer(host, has_port, send, recv));
                 }
                 Err(_) => return,
             },
@@ -740,14 +770,15 @@ async fn let_in(incoming: iroh::endpoint::Incoming, mut host: watch::Receiver<Ho
     let _ = timeout(SIGN_OF_LIFE, c.closed()).await;
 }
 
-/// One stream of a paired device: a sign of life (a zero), or a request.
-async fn answer(host: Host, mut send: SendStream, mut recv: RecvStream) {
+/// One stream of a paired device: a sign of life (a zero; the answer says whether this computer
+/// has a port for direct connections), or a request.
+async fn answer(host: Host, has_port: bool, mut send: SendStream, mut recv: RecvStream) {
     let mut first = [0u8; 1];
     if recv.read_exact(&mut first).await.is_err() {
         return;
     }
     if first == [0] {
-        let _ = send.write_all(&[0]).await;
+        let _ = send.write_all(&[has_port as u8]).await;
         let _ = send.finish();
         return;
     }
@@ -774,7 +805,7 @@ async fn answer(host: Host, mut send: SendStream, mut recv: RecvStream) {
 async fn pairing_loop(inner: &std::sync::Weak<Inner>, cfg: &Config, code: &str, own: &str, admit: &(impl Fn(Asking) -> Admitted + Send + Sync)) -> Result<(), String> {
     let its_code = code.to_string();
     let secret = tokio::task::spawn_blocking(move || key_of_code(&its_code)).await.map_err(|e| e.to_string())?;
-    let e = bind(cfg, secret, vec![PAIR_ALPN.to_vec()]).await.map_err(|e| {
+    let e = bind(cfg, secret, vec![PAIR_ALPN.to_vec()], None).await.map_err(|e| {
         crate::applog::warning("Link", &format!("A pairing code could not be prepared: {e}"));
         NO_INTERNET.to_string()
     })?;
@@ -854,6 +885,10 @@ struct Door {
     /// when the last one ended
     used: Mutex<Instant>,
     task: OnceLock<tokio::task::AbortHandle>,
+    /// when the connection there is now was made
+    made: Mutex<Instant>,
+    /// why it carries no song
+    trouble: Mutex<Option<&'static str>>,
 }
 
 /// A request under way.
@@ -909,14 +944,21 @@ async fn door_loop(inner: std::sync::Weak<Inner>, door: Arc<Door>, listener: Tcp
 async fn request(inner: Arc<Inner>, active: Active, mut tcp: TcpStream) {
     let door = &active.0;
     let Ok(Ok(head)) = timeout(Duration::from_secs(15), read_head(&mut tcp, vec![])).await else { return };
-    if service(&head).is_none() {
-        return refuse(&mut tcp, 404, remote::BAD_REQUEST).await;
-    }
+    let Some(service) = service(&head) else { return refuse(&mut tcp, 404, remote::BAD_REQUEST).await };
     for last in [false, true] {
         let c = match door.connect(&inner).await {
             Ok(c) => c,
             Err(why) => return refuse(&mut tcp, if why == remote::NOT_PAIRED { 401 } else { 502 }, &why).await,
         };
+        // (the relay is far too slow for songs: they would only stutter)
+        if service == Service::Media {
+            let made = *door.made.lock().unwrap_or_else(|e| e.into_inner());
+            let trouble = no_direct_way(&c, made).await;
+            *door.trouble.lock().unwrap_or_else(|e| e.into_inner()) = trouble;
+            if let Some(why) = trouble {
+                return refuse(&mut tcp, 502, why).await;
+            }
+        }
         let sent = async {
             let (mut send, recv) = c.open_bi().await?;
             send.write_all(&head).await?;
@@ -956,7 +998,7 @@ impl Door {
         let mut slot = self.connection.lock().await;
         if let Some((c, _)) = slot.as_ref() {
             let in_use = self.quiet_for() < FRESH;
-            if c.close_reason().is_none() && (in_use || sign_of_life(c).await) {
+            if c.close_reason().is_none() && (in_use || sign_of_life(c).await.is_some()) {
                 return Ok(c.clone());
             }
             c.close(0u32.into(), b"");
@@ -968,6 +1010,7 @@ impl Door {
             Ok(c) => {
                 crate::applog::info("Link", &format!("Connected to the paired computer after {:.1} s ({}).", started.elapsed().as_secs_f64(), way_text(way_of(&c))));
                 *slot = Some((c.clone(), user));
+                *self.made.lock().unwrap_or_else(|e| e.into_inner()) = Instant::now();
                 // (counted from now, so that the next request does not ask for a sign of life)
                 *self.used.lock().unwrap_or_else(|e| e.into_inner()) = Instant::now();
                 Ok(c)
@@ -1006,7 +1049,7 @@ impl Door {
             }
         };
         // a computer that no longer knows this device says so now
-        if sign_of_life(&c).await {
+        if sign_of_life(&c).await.is_some() {
             return Ok(c);
         }
         Err(match c.close_reason() {
@@ -1017,17 +1060,33 @@ impl Door {
     }
 }
 
-/// Whether the other end still answers.
-async fn sign_of_life(c: &Connection) -> bool {
+/// Whether the other end still answers, and then whether it has a port for direct connections.
+async fn sign_of_life(c: &Connection) -> Option<bool> {
     let asked = async {
         let (mut send, mut recv) = c.open_bi().await?;
         send.write_all(&[0]).await?;
         send.finish()?;
-        let mut answer = [1u8; 1];
+        let mut answer = [0u8; 1];
         recv.read_exact(&mut answer).await?;
-        Ok::<_, Failure>(answer == [0])
+        Ok::<_, Failure>(answer == [1])
     };
-    matches!(timeout(SIGN_OF_LIFE, asked).await, Ok(Ok(true)))
+    timeout(SIGN_OF_LIFE, asked).await.ok()?.ok()
+}
+
+/// Waits for the direct way of a connection made at `made`.  None when there is one, else why
+/// there is none.
+async fn no_direct_way(c: &Connection, made: Instant) -> Option<&'static str> {
+    while !way_of(c).is_some_and(|w| w.direct) {
+        if made.elapsed() > DIRECT_WAY {
+            return Some(match sign_of_life(c).await {
+                Some(true) => BLOCKED,
+                Some(false) => NO_PORT,
+                None => NO_ANSWER,
+            });
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    None
 }
 
 #[cfg(test)]

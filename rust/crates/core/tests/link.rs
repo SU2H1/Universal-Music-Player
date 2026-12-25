@@ -36,7 +36,7 @@ struct Computer {
 }
 
 fn node(dir: &Path, name: &str, idle: Duration) -> Node {
-    Node::new(Config { key: dir.join(format!("{name}.key")), idle, internet: false })
+    Node::new(Config { key: dir.join(format!("{name}.key")), idle, internet: false, proton: None, relay: None })
 }
 
 fn computer(dir: &Path) -> Computer {
@@ -225,5 +225,58 @@ fn a_code_works_once_and_only_while_it_is_shown() {
     let door = phone.reach(&pc.node.key(), 0).unwrap();
     let why = remote::library(&format!("http://127.0.0.1:{door}"), &"0".repeat(64), None).unwrap_err();
     assert_eq!(why, link::NO_ANSWER);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// Stands for Proton VPN's server: it forwards the port of `given` (None: it refuses).
+fn proton(given: Arc<std::sync::Mutex<Option<u16>>>) -> std::net::SocketAddr {
+    let server = std::net::UdpSocket::bind("127.0.0.1:0").unwrap();
+    let addr = server.local_addr().unwrap();
+    std::thread::spawn(move || {
+        let mut buf = [0u8; 64];
+        while let Ok((_, from)) = server.recv_from(&mut buf) {
+            let port = *given.lock().unwrap();
+            let mut reply = vec![0, buf[1] + 128, 0, if port.is_some() { 0 } else { 2 }, 0, 0, 0, 9];
+            match buf[1] {
+                0 => reply.extend([127, 0, 0, 1]),
+                _ => {
+                    reply.extend([0, 0]);
+                    reply.extend(port.unwrap_or(0).to_be_bytes());
+                    reply.extend([0, 0, 0, 60]);
+                }
+            }
+            let _ = server.send_to(&reply, from);
+        }
+    });
+    addr
+}
+
+#[test]
+fn the_port_proton_vpn_forwards_is_used_and_followed() {
+    let dir = folder("proton");
+    let mut pc = computer(&dir);
+    let free = || std::net::UdpSocket::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
+    let (first, second) = (free(), free());
+    let given = Arc::new(std::sync::Mutex::new(Some(first)));
+    let cfg = Config { key: dir.join("pc.key"), idle: Duration::from_secs(60), internet: false, proton: Some((proton(given.clone()), Duration::from_millis(200))), relay: None };
+    pc.node = Node::new(cfg);
+    let phone = node(&dir, "phone", Duration::from_secs(60));
+    pc.hub.admit("Phone", "uuid:phone", &phone.key());
+    assert_eq!(pc.node.has_port(), None, "nobody is let in yet");
+    pc.let_in();
+    let song = format!("http://127.0.0.1:{}/media/{}.flac", phone.reach(&pc.node.key(), 0).unwrap(), netshare::song_hash(&pc.tracks[0].path));
+    let in_use = |port: u16| std::net::UdpSocket::bind(("127.0.0.1", port)).is_err();
+    assert_eq!(get(&song, None), (200, SONG.to_vec()));
+    assert!(in_use(first) && pc.node.has_port() == Some(true));
+    // another port, and then none: the phone still finds the computer
+    *given.lock().unwrap() = Some(second);
+    wait_for("the new port", || in_use(second));
+    assert!(!in_use(first));
+    assert_eq!(get(&song, None), (200, SONG.to_vec()));
+    *given.lock().unwrap() = None;
+    wait_for("no port any more", || !in_use(second) && pc.node.has_port() == Some(false));
+    assert_eq!(get(&song, None), (200, SONG.to_vec()));
+    pc.node.stop_serving();
+    assert_eq!(pc.node.has_port(), None);
     let _ = std::fs::remove_dir_all(&dir);
 }
