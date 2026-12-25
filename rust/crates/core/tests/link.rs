@@ -196,6 +196,72 @@ fn a_phone_pairs_by_code_and_uses_the_library_through_its_door() {
 }
 
 #[test]
+fn songs_of_the_phone_play_on_the_computer_and_only_linked_devices_get_an_unshared_library() {
+    use realhires::playthere::{Item, Order, Request};
+    let dir = folder("back");
+    let mut pc = computer(&dir);
+    pc.hub.set_control(true);
+    // the library is not shared: both servers answer this computer only
+    let ssdp = std::net::UdpSocket::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
+    let cfg = remote::Config { port: 0, ssdp_port: ssdp, announce: false, udn: netshare::udn_for("link-pc"), covers: None };
+    pc.remote = remote::Server::start_private(cfg, pc.hub.clone()).unwrap();
+    let cfg = netshare::Config { name: "Office PC".into(), port: 0, ssdp_port: ssdp, announce: false, udn: netshare::udn_for("link-pc-songs"), covers: None };
+    pc.media = netshare::Server::start_private(cfg, netshare::Library::new(&pc.tracks, &[], &Default::default())).unwrap();
+    assert!(pc.remote.is_private() && pc.media.is_private() && !pc.remote.discoverable && !pc.media.discoverable);
+    let outside = netshare::local_ip_towards("192.0.2.1:9".parse().unwrap()).filter(|ip| !ip.is_loopback());
+    for port in [pc.remote.port, pc.media.port] {
+        if let Some(ip) = outside {
+            assert!(std::net::TcpStream::connect_timeout(&(ip, port).into(), Duration::from_secs(1)).is_err(), "only on 127.0.0.1");
+        }
+    }
+    pc.hub.set_linked_only(true);
+    let nearby = pc.hub.admit("Laptop", "uuid:laptop", "");
+    let here = format!("http://127.0.0.1:{}", pc.remote.port);
+    assert_eq!(remote::library(&here, &nearby, None).unwrap_err(), realhires::connlib::NOT_SHARED);
+    assert!(remote::send_changes(&here, &nearby, &[]).is_ok());
+    let change = Change::Like { code: netshare::song_hash(&pc.tracks[0].path), on: true };
+    assert_eq!(remote::send_changes(&here, &nearby, &[change]).unwrap_err(), realhires::connlib::NOT_SHARED);
+
+    let phone = node(&dir, "phone", Duration::from_secs(60));
+    let got = phone.pair(&pc.code(), "My Phone", "uuid:phone").unwrap();
+    pc.let_in();
+    let base = format!("http://127.0.0.1:{}", phone.reach(&got.key, 0).unwrap());
+    assert!(remote::library(&base, &got.token, None).unwrap().is_some(), "a linked device gets it");
+
+    // ---- a song that only the phone has, and one of the computer's own library
+    let own = dir.join("of the phone.flac");
+    std::fs::write(&own, SONG).unwrap();
+    let media = netshare::Server::media_only(Some(dir.join("phone-covers"))).unwrap();
+    let (song, art) = media.offer(&own.to_string_lossy());
+    let at = |path: &str| format!("http://127.0.0.1:{}{path}", media.port);
+    let items = vec![
+        Item { id: 1, url: at(&song), art: at(&art), ..Default::default() },
+        Item { id: 2, code: netshare::song_hash(&pc.tracks[0].path), url: at("/media/none.flac"), ..Default::default() },
+    ];
+    let order = Request { session: "s1".into(), seq: 1, order: Order::Load { items, at: 0.0, paused: false } };
+    remote::play_on(&base, &got.token, &order).unwrap();
+    let received = pc.hub.take_play_on().pop().unwrap();
+    assert_eq!(received.songs[1].1, pc.tracks[0].path);
+    let url = received.songs[0].1.clone();
+    assert!(!url.contains(&format!(":{}/", media.port)), "{url}");
+    assert_eq!(get(&url, None).0, 404, "nothing is lent yet");
+    link::lend(media.port);
+    assert_eq!(get(&url, None), (200, SONG.to_vec()));
+    assert_eq!(get(&url, Some("bytes=6-10")), (206, SONG[6..=10].to_vec()));
+    let root = url.split("/media/").next().unwrap().to_string();
+    assert_eq!(get(&format!("{root}/media/{}.flac", "0".repeat(16)), None).0, 404, "only the songs that were sent");
+    assert_eq!(get(&format!("{root}/library"), None).0, 404);
+    assert_eq!(remote::play_on_report(&base, &got.token).unwrap().session, "");
+    link::lend(0);
+
+    // ---- the computer is gone: it may be back in a moment
+    pc.node.stop_serving();
+    let away = remote::play_on_report(&base, &got.token).unwrap_err();
+    assert!(matches!(&away, realhires::playthere::Trouble::Away(why, false) if why == link::NO_ANSWER), "{away:?}");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
 fn a_code_works_once_and_only_while_it_is_shown() {
     let dir = folder("codes");
     let pc = computer(&dir);

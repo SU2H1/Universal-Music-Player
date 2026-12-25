@@ -178,7 +178,7 @@ fn serve(hub: &Arc<Hub>, port: u16, tmp: &std::path::Path) -> remote::Server {
 fn pair(hub: &Hub, server: &remote::Server) -> Link {
     let base = format!("http://127.0.0.1:{}", server.port);
     let (token, name, udn) = remote::pair(&base, &hub.new_code(), "Phone", "phone-id").unwrap();
-    Link { name, location: format!("{base}/description.xml"), udn, token, phone: false }
+    Link { name, location: format!("{base}/description.xml"), udn, token, phone: false, key: String::new() }
 }
 
 fn phone(ctx: &egui::Context, tmp: &std::path::Path) -> (Player, Track) {

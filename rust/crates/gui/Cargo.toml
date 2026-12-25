@@ -67,6 +67,9 @@ windows = { version = "0.62", features = [
     # 2.52: the display kept on while an add-on's screen is shown (`awake.rs`)
     "Win32_System_Power",
     "Win32_System_Registry",
+    # 2.55: whether the firewall lets paired devices reach the app (`firewall_win.rs`)
+    "Win32_NetworkManagement_WindowsFirewall",
+    "Win32_System_Ole",
 ] }
 
 # issue #13 item 31: the music video inside the player: the system's own web view (WebView2 on

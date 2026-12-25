@@ -117,6 +117,20 @@ impl Request {
         json::dumps(&o.build(), json::Style::COMPACT)
     }
 
+    /// 2.55: the addresses of the songs lead to `port` of this computer: the link the request
+    /// came in by carries what is asked there to the device they are on (`link`). Those of other
+    /// computers on the network stay.
+    pub(crate) fn fetch_from(&mut self, port: u16) {
+        let (Order::Load { items, .. } | Order::Next { items, .. }) = &mut self.order else { return };
+        for i in items {
+            for url in [&mut i.url, &mut i.art] {
+                if let Some((_, _, path)) = upnp::split_url(url).filter(|(host, _, _)| host == "127.0.0.1") {
+                    *url = format!("http://127.0.0.1:{port}{path}");
+                }
+            }
+        }
+    }
+
     /// An order as the server received it; None for anything it does not know.
     pub fn from_json(text: &str) -> Option<Request> {
         let v = json::parse(text).ok()?;

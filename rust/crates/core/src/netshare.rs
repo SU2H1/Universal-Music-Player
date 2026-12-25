@@ -364,6 +364,7 @@ pub struct Server {
     /// Whether other devices can find it by themselves (false: UDP 1900 could not be opened,
     /// so it can only be added by its address).
     pub discoverable: bool,
+    private: bool,
     ssdp_port: u16,
     announce: bool,
     threads: Vec<JoinHandle<()>>,
@@ -372,7 +373,13 @@ pub struct Server {
 impl Server {
     /// Starts the server with `library`.  An error is a sentence for the user.
     pub fn start(cfg: Config, library: Library) -> Result<Server, String> {
-        Server::start_as(cfg, library, false)
+        Server::start_as(cfg, library, false, false)
+    }
+
+    /// 2.55: a server that answers only this computer itself and that nothing can find: for the
+    /// devices that come in through `link` while the library is not shared.
+    pub fn start_private(cfg: Config, library: Library) -> Result<Server, String> {
+        Server::start_as(cfg, library, false, true)
     }
 
     /// 2.13 (batch 2): a server that only serves the songs `offer()` names, for the network
@@ -380,12 +387,13 @@ impl Server {
     /// or a ContentDirectory, so other devices cannot find or browse it.
     pub fn media_only(covers: Option<std::path::PathBuf>) -> Result<Server, String> {
         let cfg = Config { name: String::new(), port: 0, ssdp_port: 0, announce: false, udn: udn_for("media-only"), covers };
-        Server::start_as(cfg, Library::default(), true)
+        Server::start_as(cfg, Library::default(), true, false)
     }
 
-    fn start_as(cfg: Config, library: Library, media_only: bool) -> Result<Server, String> {
-        let listener = TcpListener::bind((Ipv4Addr::UNSPECIFIED, cfg.port))
-            .or_else(|_| TcpListener::bind((Ipv4Addr::UNSPECIFIED, 0)))
+    fn start_as(cfg: Config, library: Library, media_only: bool, private: bool) -> Result<Server, String> {
+        let ip = if private { Ipv4Addr::LOCALHOST } else { Ipv4Addr::UNSPECIFIED };
+        let listener = TcpListener::bind((ip, cfg.port))
+            .or_else(|_| TcpListener::bind((ip, 0)))
             .map_err(|e| format!("Could not start sharing: no network port could be opened ({e})."))?;
         let port = listener.local_addr().map(|a| a.port()).unwrap_or(cfg.port);
         listener.set_nonblocking(true).map_err(|e| format!("Could not start sharing ({e})."))?;
@@ -404,7 +412,8 @@ impl Server {
         let mut threads = vec![];
         let s = shared.clone();
         threads.push(std::thread::Builder::new().name("share-http".into()).spawn(move || serve(listener, s, port)).map_err(|e| e.to_string())?);
-        let ssdp = if media_only { Err(std::io::Error::other("no SSDP")) } else { ssdp_socket(cfg.ssdp_port) };
+        let hidden = media_only || private;
+        let ssdp = if hidden { Err(std::io::Error::other("no SSDP")) } else { ssdp_socket(cfg.ssdp_port) };
         let discoverable = ssdp.is_ok();
         match ssdp {
             Ok(sock) => {
@@ -417,12 +426,12 @@ impl Server {
                         .map_err(|e| e.to_string())?,
                 );
             }
-            Err(_) if media_only => {}
+            Err(_) if hidden => {}
             Err(e) => {
                 crate::applog::warning("Sharing", &format!("Other devices cannot find this computer by themselves: UDP port {} could not be opened ({e}).", cfg.ssdp_port));
             }
         }
-        Ok(Server { shared, port, discoverable, ssdp_port: cfg.ssdp_port, announce: cfg.announce, threads })
+        Ok(Server { shared, port, discoverable, private, ssdp_port: cfg.ssdp_port, announce: cfg.announce, threads })
     }
 
     /// Shares another library (after the library or a playlist changed).
@@ -451,6 +460,11 @@ impl Server {
         let ext = ext_of(path);
         self.shared.extra.write().unwrap_or_else(|e| e.into_inner()).insert(hash.clone(), path.to_string());
         (format!("/media/{hash}.{}", if ext.is_empty() { "bin" } else { &ext }), format!("/cover/{hash}.png"))
+    }
+
+    /// 2.55: whether only this computer itself is answered ([`Server::start_private`]).
+    pub fn is_private(&self) -> bool {
+        self.private
     }
 
     /// Whether the server only serves offered songs (`media_only()`).

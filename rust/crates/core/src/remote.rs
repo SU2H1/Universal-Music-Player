@@ -565,6 +565,8 @@ pub struct Hub {
     opening: AtomicBool,
     /// 2.16: the library offered to paired computers (None: not offered)
     offer: RwLock<Option<Offer>>,
+    /// 2.55: ... only to those that come in through `link`
+    linked_only: AtomicBool,
     /// 2.16: the changes paired computers made to the library
     changes: Mutex<Vec<crate::connlib::Change>>,
     /// 2.29: the phone's page, made by `page_html()` with the app's texts
@@ -604,6 +606,7 @@ impl Hub {
             control: AtomicBool::new(true),
             opening: AtomicBool::new(false),
             offer: RwLock::new(None),
+            linked_only: AtomicBool::new(false),
             changes: Mutex::new(vec![]),
             page: RwLock::new(page_html("en", &[])),
             inbox: Default::default(),
@@ -692,10 +695,22 @@ impl Hub {
         std::mem::take(&mut *self.changes.lock().unwrap_or_else(|e| e.into_inner()))
     }
 
+    /// 2.55: the library is offered only to the devices paired by a code of `link` (it is not
+    /// shared on the local network).
+    pub fn set_linked_only(&self, on: bool) {
+        self.linked_only.store(on, Ordering::Relaxed);
+    }
+
+    /// The library offered to the paired device `to`.
+    fn offer_to(&self, to: Option<&Paired>) -> Option<Offer> {
+        let its = !self.linked_only.load(Ordering::Relaxed) || to.is_some_and(|p| !p.key.is_empty());
+        self.offer().filter(|_| its)
+    }
+
     /// 2.16: the snapshot of the library for a paired computer; None when nothing is offered;
     /// `Ok(None)` when it has generation `since` already.
-    fn library(&self, since: Option<u64>) -> Option<Option<String>> {
-        let offer = self.offer()?;
+    fn library(&self, to: Option<&Paired>, since: Option<u64>) -> Option<Option<String>> {
+        let offer = self.offer_to(to)?;
         if since == Some(offer.generation) {
             return Some(None);
         }
@@ -916,6 +931,7 @@ pub struct Server {
     pub port: u16,
     /// whether other copies find it by themselves (false: UDP 1900 could not be opened)
     pub discoverable: bool,
+    private: bool,
     ssdp_port: u16,
     announce: bool,
     threads: Vec<JoinHandle<()>>,
@@ -933,8 +949,19 @@ fn kinds(udn: &str) -> Vec<String> {
 impl Server {
     /// Starts the server for `hub`.  An error is a sentence for the user.
     pub fn start(cfg: Config, hub: Arc<Hub>) -> Result<Server, String> {
-        let listener = TcpListener::bind((Ipv4Addr::UNSPECIFIED, cfg.port))
-            .or_else(|_| TcpListener::bind((Ipv4Addr::UNSPECIFIED, 0)))
+        Server::start_as(cfg, hub, false)
+    }
+
+    /// 2.55: a server that answers only this computer itself and that nothing can find: for the
+    /// devices that come in through `link`.
+    pub fn start_private(cfg: Config, hub: Arc<Hub>) -> Result<Server, String> {
+        Server::start_as(cfg, hub, true)
+    }
+
+    fn start_as(cfg: Config, hub: Arc<Hub>, private: bool) -> Result<Server, String> {
+        let ip = if private { Ipv4Addr::LOCALHOST } else { Ipv4Addr::UNSPECIFIED };
+        let listener = TcpListener::bind((ip, cfg.port))
+            .or_else(|_| TcpListener::bind((ip, 0)))
             .map_err(|e| format!("Could not let other computers control this player: no network port could be opened ({e})."))?;
         let port = listener.local_addr().map(|a| a.port()).unwrap_or(cfg.port);
         listener.set_nonblocking(true).map_err(|e| format!("Could not let other computers control this player ({e})."))?;
@@ -942,7 +969,7 @@ impl Server {
         let mut threads = vec![];
         let s = shared.clone();
         threads.push(std::thread::Builder::new().name("remote-http".into()).spawn(move || serve(listener, s)).map_err(|e| e.to_string())?);
-        let ssdp = netshare::ssdp_socket(cfg.ssdp_port);
+        let ssdp = if private { Err(std::io::Error::other("private")) } else { netshare::ssdp_socket(cfg.ssdp_port) };
         let discoverable = ssdp.is_ok();
         match ssdp {
             Ok(sock) => {
@@ -955,15 +982,21 @@ impl Server {
                         .map_err(|e| e.to_string())?,
                 );
             }
+            Err(_) if private => {}
             Err(e) => {
                 crate::applog::warning("Remote", &format!("Other computers cannot find this player by themselves: UDP port {} could not be opened ({e}).", cfg.ssdp_port));
             }
         }
-        Ok(Server { shared, port, discoverable, ssdp_port: cfg.ssdp_port, announce: cfg.announce, threads })
+        Ok(Server { shared, port, discoverable, private, ssdp_port: cfg.ssdp_port, announce: cfg.announce, threads })
     }
 
     pub fn udn(&self) -> &str {
         &self.shared.udn
+    }
+
+    /// 2.55: whether only this computer itself is answered ([`Server::start_private`]).
+    pub fn is_private(&self) -> bool {
+        self.private
     }
 
     /// The address other computers reach it at, as the user can type it there (the port is
@@ -1124,7 +1157,7 @@ fn handle(mut stream: TcpStream, shared: &Shared) -> std::io::Result<()> {
     }
     // 2.43: a song is read piece by piece, so it goes on before the body is read
     let sender_name = sender.as_ref().map(|p| p.name.clone()).unwrap_or_default();
-    if let Some(from) = sender.filter(|_| transfer) {
+    if let Some(from) = sender.as_ref().filter(|_| transfer) {
         return handle_transfer(stream, hub, &from.name, req, len, body);
     }
     if netshare::read_body(&mut req, len, &mut body)?.is_none() {
@@ -1185,9 +1218,13 @@ fn handle(mut stream: TcpStream, shared: &Shared) -> std::io::Result<()> {
             send_json(&mut stream, 200, &hub.report().to_json())
         }
         ("POST", "/play-on") => {
-            let Some(request) = crate::playthere::Request::from_json(&String::from_utf8_lossy(&req.body)) else {
+            let Some(mut request) = crate::playthere::Request::from_json(&String::from_utf8_lossy(&req.body)) else {
                 return send_json(&mut stream, 400, &error_json(BAD_REQUEST));
             };
+            // 2.55: its own songs are fetched through the link it came in by
+            if let Some(port) = req.headers.get(crate::link::PORT_HEADER).and_then(|p| p.parse::<u16>().ok()) {
+                request.fetch_from(port);
+            }
             *hub.heard.lock().unwrap_or_else(|e| e.into_inner()) = Some(Instant::now());
             let first = match &request.order {
                 crate::playthere::Order::Load { items, .. } => items.first().map(|i| i.id),
@@ -1208,7 +1245,7 @@ fn handle(mut stream: TcpStream, shared: &Shared) -> std::io::Result<()> {
             let since = query_value(&req.target, "since").parse::<u64>().ok();
             // (2.53: an app that stands idle in the background looks at what it offers again)
             hub.wake();
-            match hub.library(since) {
+            match hub.library(sender.as_ref(), since) {
                 None => {
                     let (status, why) = hub.no_library();
                     send_json(&mut stream, status, &error_json(why))
@@ -1222,7 +1259,7 @@ fn handle(mut stream: TcpStream, shared: &Shared) -> std::io::Result<()> {
             }
         }
         ("POST", "/changes") => {
-            if hub.offer().is_none() {
+            if hub.offer_to(sender.as_ref()).is_none() {
                 let (status, why) = hub.no_library();
                 return send_json(&mut stream, status, &error_json(why));
             }
@@ -1430,7 +1467,7 @@ const NO_ANSWER: &str = "The other device did not answer";
 /// not open there, another network), not that it answered and refused. The app then says what to
 /// check instead of the error, which names an address and goes to the log.
 pub fn unreachable(error: &str) -> bool {
-    error.starts_with(NO_ANSWER)
+    error.starts_with(NO_ANSWER) || error == crate::link::NO_INTERNET
 }
 
 /// Pairs with the player at `base` with the code it shows: Ok((token, its name, its id)).
@@ -1470,6 +1507,8 @@ pub fn command(base: &str, token: &str, c: &Command) -> Result<(), String> {
 fn play_on_answer(resp: Result<ureq::Response, ureq::Error>) -> Result<String, Trouble> {
     match resp {
         Err(ureq::Error::Status(404, _)) => Err(Trouble::Refused(crate::playthere::TOO_OLD.to_string())),
+        // (2.55: the door of `link` to it, whose sentence says why it is not reached now)
+        Err(ureq::Error::Status(502, _)) => answer(resp).map_err(|e| Trouble::Away(e, false)),
         Err(ureq::Error::Status(..)) => answer(resp).map_err(Trouble::Refused),
         Err(ureq::Error::Transport(ref e)) => {
             // (nothing listens there: the app was closed, and the computer says so at once)
@@ -1488,7 +1527,7 @@ fn play_on_answer(resp: Result<ureq::Response, ureq::Error>) -> Result<String, T
 /// 2.53: asks the player at `base` to play songs of this copy, or what to do with them.
 pub fn play_on(base: &str, token: &str, request: &crate::playthere::Request) -> Result<(), Trouble> {
     local(base).map_err(Trouble::Refused)?;
-    let req = agent().post(&format!("{base}/play-on")).set("Authorization", &format!("Bearer {token}")).set("Content-Type", "application/json");
+    let req = agent(base).post(&format!("{base}/play-on")).set("Authorization", &format!("Bearer {token}")).set("Content-Type", "application/json");
     play_on_answer(req.send_string(&request.to_json())).map(|_| ())
 }
 

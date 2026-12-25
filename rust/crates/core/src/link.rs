@@ -15,6 +15,9 @@
 //!   network, so the rest of the app needs to know nothing about this.  The connection is made
 //!   by the first request and closed when nothing was asked for a while (`Config::idle`), so
 //!   it exists only while the library is used.
+//! * Songs of the device itself, played on the computer (`playthere`), go the other way through
+//!   the same connection: the computer fetches them at a port of its own ([`PORT_HEADER`]), and
+//!   the device gives only what its media server serves for that ([`lend`]).
 //! * Pairing: the computer shows a code of eight characters ([`Node::offer`]).  Both devices turn
 //!   it into the same key, under which the computer listens for ten minutes, so the code alone
 //!   finds it ([`Node::pair`]).  The two then tell each other their own keys, and the computer
@@ -23,7 +26,7 @@
 use std::collections::{HashMap, HashSet};
 use std::net::{Ipv4Addr, Ipv6Addr};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU16, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
@@ -72,7 +75,20 @@ pub const NO_PORT: &str = "The computer can only be reached over a slow detour t
 pub const BLOCKED: &str = "The computer can only be reached over a slow detour that cannot carry music. Its firewall probably blocks the app: on the computer, allow it in Settings → Network.";
 pub const SENTENCES: [&str; 7] = [NO_ANSWER, NO_INTERNET, NO_SUCH_CODE, CODE_LENGTH, NOT_OFFERED, NO_PORT, BLOCKED];
 
+/// Added to a paired device's `POST /play-on`: the port of 127.0.0.1 where this computer fetches
+/// that device's own songs.
+pub const PORT_HEADER: &str = "x-link-port";
+
 type Failure = Box<dyn std::error::Error + Send + Sync>;
+
+/// The port of the media server whose songs the paired computers may fetch (0: there is none).
+static LENT: AtomicU16 = AtomicU16::new(0);
+
+/// Lets the paired computers this device is connected to fetch what the media server on `port`
+/// serves (`netshare::Server::media_only`: the songs sent to them, and no other).
+pub fn lend(port: u16) {
+    LENT.store(port, Ordering::SeqCst);
+}
 
 // --------------------------------------------------------------------------------- keys ---
 
@@ -180,6 +196,7 @@ pub fn service(head: &[u8]) -> Option<Service> {
     match path {
         "/description.xml" | "/status" | "/search" | "/library" if reads => Some(Service::Remote),
         "/command" | "/changes" if method == "POST" => Some(Service::Remote),
+        "/play-on" if method == "GET" || method == "POST" => Some(Service::Remote),
         _ if reads && path.starts_with("/media/") => Some(Service::Media),
         // (both servers have covers; the one of the control asks for the token)
         _ if reads && path.starts_with("/cover/") => Some(if has_token() { Service::Remote } else { Service::Media }),
@@ -226,36 +243,54 @@ async fn copy(from: &mut (impl AsyncRead + Unpin), to: &mut (impl AsyncWrite + U
     }
 }
 
-/// Carries one request and its answer between a connection on this device and a stream of the
-/// link, until the answer has ended (or either side has gone away).
-async fn carry(tcp: TcpStream, mut send: SendStream, mut recv: RecvStream, answer_from_link: bool) {
-    let (mut tcp_read, mut tcp_write) = tcp.into_split();
-    if answer_from_link {
-        let body = async {
-            let _ = copy(&mut tcp_read, &mut send).await;
-            std::future::pending::<()>().await
+/// Carries one request, whose head was sent, and its answer from a connection on this device to a
+/// stream of the link, until the answer has ended (or either side has gone away).  False: the
+/// link was lost before anything was answered.
+async fn carry_out(tcp: &mut TcpStream, mut send: SendStream, mut recv: RecvStream) -> bool {
+    let (mut tcp_read, mut tcp_write) = tcp.split();
+    let body = async {
+        let _ = copy(&mut tcp_read, &mut send).await;
+        std::future::pending::<()>().await
+    };
+    let answered = async {
+        let mut first = [0u8; 2048];
+        let n = match recv.read(&mut first).await {
+            Ok(Some(n)) => n,
+            Ok(None) => 0,
+            Err(_) => return false,
         };
-        tokio::select! {
-            _ = body => {}
-            r = copy(&mut recv, &mut tcp_write) => match r {
-                Ok(()) => { let _ = tcp_write.shutdown().await; }
-                Err(_) => { let _ = recv.stop(0u32.into()); }
-            },
-        }
-        let _ = send.finish();
-    } else {
-        let body = async {
-            let _ = copy(&mut recv, &mut tcp_write).await;
-            std::future::pending::<()>().await
+        let rest = async {
+            tcp_write.write_all(&first[..n]).await?;
+            copy(&mut recv, &mut tcp_write).await?;
+            tcp_write.shutdown().await
         };
-        tokio::select! {
-            _ = body => {}
-            r = copy(&mut tcp_read, &mut send) => match r {
-                Ok(()) => { let _ = send.finish(); }
-                // (the answer was cut off: the other side must not take it for whole)
-                Err(_) => { let _ = send.reset(1u32.into()); }
-            },
+        if rest.await.is_err() {
+            let _ = recv.stop(0u32.into());
         }
+        true
+    };
+    let answered = tokio::select! {
+        () = body => true, // (it never ends)
+        done = answered => done,
+    };
+    let _ = send.finish();
+    answered
+}
+
+/// The same from a stream of the link to one of this device's servers.
+async fn carry_in(mut tcp: TcpStream, mut send: SendStream, mut recv: RecvStream) {
+    let (mut tcp_read, mut tcp_write) = tcp.split();
+    let body = async {
+        let _ = copy(&mut recv, &mut tcp_write).await;
+        std::future::pending::<()>().await
+    };
+    tokio::select! {
+        () = body => {}
+        r = copy(&mut tcp_read, &mut send) => match r {
+            Ok(()) => { let _ = send.finish(); }
+            // (the answer was cut off: the other side must not take it for whole)
+            Err(_) => { let _ = send.reset(1u32.into()); }
+        },
     }
 }
 
@@ -359,6 +394,15 @@ struct Inner {
     letting_in: watch::Sender<bool>,
     doors: Mutex<HashMap<EndpointId, Arc<Door>>>,
     offer: Mutex<Option<Offer>>,
+    /// the devices that came in, by whose connections their own songs are fetched
+    guests: Mutex<HashMap<EndpointId, Guest>>,
+}
+
+/// A paired device that is connected to this computer, or was.
+struct Guest {
+    connection: Option<Connection>,
+    /// where its songs are fetched (0: nothing was asked for yet)
+    port: u16,
 }
 
 /// This device's end of its connections.  Dropping it closes them.
@@ -428,6 +472,7 @@ impl Node {
                 letting_in: watch::Sender::new(false),
                 doors: Default::default(),
                 offer: Default::default(),
+                guests: Default::default(),
             }),
         }
     }
@@ -751,17 +796,27 @@ async fn host_loop(inner: std::sync::Weak<Inner>, mut host: watch::Receiver<Host
 async fn let_in(inner: std::sync::Weak<Inner>, incoming: iroh::endpoint::Incoming, mut host: watch::Receiver<Host>) {
     let Ok(Ok(c)) = timeout(CONNECT, incoming).await else { return };
     let id = c.remote_id();
-    while host.borrow_and_update().paired.contains(&id) {
+    if let Some(i) = inner.upgrade().filter(|_| host.borrow().paired.contains(&id)) {
+        let mut guests = i.guests.lock().unwrap_or_else(|e| e.into_inner());
+        let port = guests.get(&id).map_or(0, |g| g.port);
+        guests.insert(id, Guest { connection: Some(c.clone()), port });
+    }
+    'paired: while host.borrow_and_update().paired.contains(&id) {
         tokio::select! {
             stream = c.accept_bi() => match stream {
                 Ok((send, recv)) => {
                     let host = host.borrow().clone();
-                    let has_port = inner.upgrade().is_some_and(|i| i.has_port());
-                    tokio::spawn(answer(host, has_port, send, recv));
+                    tokio::spawn(answer(inner.clone(), id, host, send, recv));
                 }
-                Err(_) => return,
+                Err(_) => break 'paired,
             },
             changed = host.changed() => if changed.is_err() { break },
+        }
+    }
+    if let Some(i) = inner.upgrade() {
+        let mut guests = i.guests.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(g) = guests.get_mut(&id).filter(|g| g.connection.as_ref().is_some_and(|o| o.stable_id() == c.stable_id())) {
+            g.connection = None; // (kept, it would keep the endpoint's port open)
         }
     }
     // (nobody is let in any more: the app is being closed, and the pairing stays)
@@ -772,17 +827,23 @@ async fn let_in(inner: std::sync::Weak<Inner>, incoming: iroh::endpoint::Incomin
 
 /// One stream of a paired device: a sign of life (a zero; the answer says whether this computer
 /// has a port for direct connections), or a request.
-async fn answer(host: Host, has_port: bool, mut send: SendStream, mut recv: RecvStream) {
+async fn answer(inner: std::sync::Weak<Inner>, id: EndpointId, host: Host, mut send: SendStream, mut recv: RecvStream) {
     let mut first = [0u8; 1];
     if recv.read_exact(&mut first).await.is_err() {
         return;
     }
     if first == [0] {
+        let has_port = inner.upgrade().is_some_and(|i| i.has_port());
         let _ = send.write_all(&[has_port as u8]).await;
         let _ = send.finish();
         return;
     }
-    let Ok(Ok(head)) = timeout(Duration::from_secs(15), read_head(&mut recv, first.to_vec())).await else { return };
+    let Ok(Ok(mut head)) = timeout(Duration::from_secs(15), read_head(&mut recv, first.to_vec())).await else { return };
+    if head.starts_with(b"POST /play-on") {
+        if let (Some(port), Some(end)) = (fetching_port(&inner, id).await, head.windows(2).position(|w| w == b"\r\n")) {
+            head.splice(end..end, format!("\r\n{PORT_HEADER}: {port}").into_bytes());
+        }
+    }
     let port = match service(&head) {
         Some(Service::Remote) => host.remote_port,
         Some(Service::Media) => host.media_port,
@@ -794,10 +855,53 @@ async fn answer(host: Host, has_port: bool, mut send: SendStream, mut recv: Recv
     match TcpStream::connect((Ipv4Addr::LOCALHOST, port)).await {
         Ok(mut tcp) => {
             if tcp.write_all(&head).await.is_ok() {
-                carry(tcp, send, recv, false).await;
+                carry_in(tcp, send, recv).await;
             }
         }
         Err(_) => refuse(&mut send, 403, NOT_OFFERED).await,
+    }
+}
+
+/// The port of 127.0.0.1 where this computer fetches the songs of the device `id`.
+async fn fetching_port(inner: &std::sync::Weak<Inner>, id: EndpointId) -> Option<u16> {
+    let i = inner.upgrade()?;
+    let known = i.guests.lock().unwrap_or_else(|e| e.into_inner()).get(&id).map(|g| g.port)?;
+    if known != 0 {
+        return Some(known);
+    }
+    let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).await.ok()?;
+    let port = listener.local_addr().ok()?.port();
+    i.guests.lock().unwrap_or_else(|e| e.into_inner()).get_mut(&id)?.port = port;
+    let inner = inner.clone();
+    tokio::spawn(async move {
+        while let Ok((tcp, _)) = listener.accept().await {
+            let connection = inner.upgrade().and_then(|i| i.guests.lock().unwrap_or_else(|e| e.into_inner()).get(&id).map(|g| g.connection.clone()));
+            match connection {
+                Some(Some(c)) => {
+                    tokio::spawn(fetch(c, tcp));
+                }
+                Some(None) => {} // (it is not connected now)
+                None => return,
+            }
+        }
+    });
+    Some(port)
+}
+
+/// One request for a song of a paired device, through the connection it came in by.
+async fn fetch(connection: Connection, mut tcp: TcpStream) {
+    let Ok(Ok(head)) = timeout(Duration::from_secs(15), read_head(&mut tcp, vec![])).await else { return };
+    let sent = async {
+        let (mut send, recv) = connection.open_bi().await?;
+        send.write_all(&head).await?;
+        Ok::<_, Failure>((send, recv))
+    };
+    let done = match timeout(SIGN_OF_LIFE, sent).await {
+        Ok(Ok((send, recv))) => carry_out(&mut tcp, send, recv).await,
+        _ => false,
+    };
+    if !done {
+        refuse(&mut tcp, 502, NO_ANSWER).await;
     }
 }
 
@@ -964,10 +1068,20 @@ async fn request(inner: Arc<Inner>, active: Active, mut tcp: TcpStream) {
             send.write_all(&head).await?;
             Ok::<_, Failure>((send, recv))
         };
-        match sent.await {
-            Ok((send, recv)) => return carry(tcp, send, recv, true).await,
-            Err(_) if last => return refuse(&mut tcp, 502, NO_ANSWER).await,
-            Err(_) => {} // it was lost a moment ago: once more, on a new one
+        let sent = sent.await;
+        // (what a request brings with it is gone once it was sent)
+        let once = last || (sent.is_ok() && !(head.starts_with(b"GET ") || head.starts_with(b"HEAD ")));
+        if let Ok((send, recv)) = sent {
+            if carry_out(&mut tcp, send, recv).await {
+                return;
+            }
+        }
+        // it was lost a moment ago: once more, on a new one
+        if once {
+            return match closed_because(&c) {
+                remote::NOT_PAIRED => refuse(&mut tcp, 401, remote::NOT_PAIRED).await,
+                why => refuse(&mut tcp, 502, why).await,
+            };
         }
     }
 }
@@ -994,7 +1108,7 @@ impl Door {
     }
 
     /// The connection to the computer: the one there is when it still answers, else a new one.
-    async fn connect(&self, inner: &Arc<Inner>) -> Result<Connection, String> {
+    async fn connect(self: &Arc<Self>, inner: &Arc<Inner>) -> Result<Connection, String> {
         let mut slot = self.connection.lock().await;
         if let Some((c, _)) = slot.as_ref() {
             let in_use = self.quiet_for() < FRESH;
@@ -1010,6 +1124,7 @@ impl Door {
             Ok(c) => {
                 crate::applog::info("Link", &format!("Connected to the paired computer after {:.1} s ({}).", started.elapsed().as_secs_f64(), way_text(way_of(&c))));
                 *slot = Some((c.clone(), user));
+                tokio::spawn(give(self.clone(), c.clone()));
                 *self.made.lock().unwrap_or_else(|e| e.into_inner()) = Instant::now();
                 // (counted from now, so that the next request does not ask for a sign of life)
                 *self.used.lock().unwrap_or_else(|e| e.into_inner()) = Instant::now();
@@ -1052,11 +1167,41 @@ impl Door {
         if sign_of_life(&c).await.is_some() {
             return Ok(c);
         }
-        Err(match c.close_reason() {
-            Some(ConnectionError::ApplicationClosed(a)) if a.error_code == CLOSED_NOT_PAIRED.into() => remote::NOT_PAIRED,
-            _ => NO_ANSWER,
+        Err(closed_because(&c).into())
+    }
+}
+
+/// Why a connection that no longer answers was closed.
+fn closed_because(c: &Connection) -> &'static str {
+    match c.close_reason() {
+        Some(ConnectionError::ApplicationClosed(a)) if a.error_code == CLOSED_NOT_PAIRED.into() => remote::NOT_PAIRED,
+        _ => NO_ANSWER,
+    }
+}
+
+/// Gives the computer the songs it was sent (`lend`), for as long as the connection is there.
+async fn give(door: Arc<Door>, c: Connection) {
+    while let Ok((send, recv)) = c.accept_bi().await {
+        tokio::spawn(give_one(Active::new(&door), c.clone(), send, recv));
+    }
+}
+
+async fn give_one(_active: Active, c: Connection, mut send: SendStream, mut recv: RecvStream) {
+    let Ok(Ok(head)) = timeout(Duration::from_secs(15), read_head(&mut recv, vec![])).await else { return };
+    let port = LENT.load(Ordering::SeqCst);
+    if service(&head) != Some(Service::Media) || port == 0 {
+        return refuse(&mut send, 404, remote::BAD_REQUEST).await;
+    }
+    if !way_of(&c).is_some_and(|w| w.direct) {
+        return refuse(&mut send, 502, NO_PORT).await; // (as in `request()`)
+    }
+    match TcpStream::connect((Ipv4Addr::LOCALHOST, port)).await {
+        Ok(mut tcp) => {
+            if tcp.write_all(&head).await.is_ok() {
+                carry_in(tcp, send, recv).await;
+            }
         }
-        .into())
+        Err(_) => refuse(&mut send, 404, remote::BAD_REQUEST).await,
     }
 }
 
@@ -1110,6 +1255,7 @@ mod tests {
         assert_eq!(s("GET /library?since=5", ""), Some(Service::Remote));
         assert_eq!(s("GET /description.xml", ""), Some(Service::Remote));
         assert_eq!(s("POST /changes", ""), Some(Service::Remote));
+        assert_eq!(s("GET /play-on", ""), Some(Service::Remote));
         assert_eq!(s("GET /media/ab12.flac", "Range: bytes=0-\r\n"), Some(Service::Media));
         assert_eq!(s("HEAD /media/ab12.flac", ""), Some(Service::Media));
         assert_eq!(s("GET /cover/ab12.png", ""), Some(Service::Media));
