@@ -136,6 +136,11 @@ fn holds_songs(class: &str) -> bool {
     ["album", "playlist", "person", "genre"].iter().any(|k| class.contains(k))
 }
 
+/// The id of the box for a computer's address, whatever stands above it (2.52).
+pub fn address_id() -> egui::Id {
+    egui::Id::new("network-address")
+}
+
 impl Player {
     /// The name the shared library has on other devices.
     pub fn share_name(&mut self) -> String {
@@ -210,6 +215,7 @@ impl Player {
                             realhires::applog::info("Sharing", &format!("The library is shared on the local network as {:?} (port {}).", server.name(), server.port));
                             self.net.server = Some(server);
                             self.net.share_error.clear();
+                            self.remote.next_check = Instant::now(); // (2.52: offered to paired computers at once)
                         }
                         Ok(server) => stop_later(server),
                         Err(e) => {
@@ -460,7 +466,23 @@ impl Player {
         ui.label(RichText::new(tr!("Network")).font(look::title(28.0)).color(pal.text));
         ui.add_space(8.0);
         // 2.43: songs copied from a computer to a phone, on each of them
-        if crate::phone::is_phone(ui.ctx()) {
+        let phone = crate::phone::is_phone(ui.ctx());
+        if phone {
+            // 2.52: first the libraries this phone can use, then the computers to pair with
+            self.phone_libraries(ui, pal);
+            if matches!(&self.page, Page::Network(k) if k.is_empty()) {
+                self.remote_players_list(ui, pal);
+            }
+            if !matches!(&self.page, Page::Network(k) if k.is_empty()) {
+                return;
+            }
+            self.network_address(ui, pal);
+            ui.add_space(4.0);
+            if self.net.searching {
+                ui.label(RichText::new(tr!("Looking…")).color(pal.secondary));
+            }
+            self.network_silent(ui, pal); // (what became of the address typed, right under it)
+            ui.add_space(16.0);
             self.receive_part(ui, pal);
         } else {
             self.phones_list(ui, pal);
@@ -497,6 +519,9 @@ impl Player {
         ui.add_space(6.0);
         if self.net.searching && self.net.devices.is_empty() {
             ui.label(RichText::new(tr!("Looking for music on the network…")).color(pal.secondary));
+        } else if self.net.devices.is_empty() && phone {
+            // (how to share and add a computer is said above)
+            ui.label(RichText::new(tr!("No music was found on the network.")).color(pal.secondary));
         } else if self.net.devices.is_empty() {
             ui.label(
                 RichText::new(tr!(
@@ -535,7 +560,20 @@ impl Player {
             self.go(Page::Network(k));
             return;
         }
-        // the added addresses that did not answer
+        if phone {
+            return;
+        }
+        self.network_silent(ui, pal);
+        // 2.13 (batch 3): the players this one can control
+        self.remote_players_list(ui, pal);
+        if !matches!(&self.page, Page::Network(k) if k.is_empty()) {
+            return;
+        }
+        self.network_address(ui, pal);
+    }
+
+    /// The added addresses that did not answer.
+    fn network_silent(&mut self, ui: &mut Ui, pal: &Palette) {
         let mut forget = None;
         for loc in self.net.silent.clone() {
             ui.horizontal(|ui| {
@@ -551,16 +589,15 @@ impl Player {
             self.net.silent.retain(|p| *p != loc);
             self.state_dirty = true;
         }
-        // 2.13 (batch 3): the players this one can control
-        self.remote_players_list(ui, pal);
-        if !matches!(&self.page, Page::Network(k) if k.is_empty()) {
-            return;
-        }
+    }
+
+    /// Adding a computer the search does not find by its address.
+    fn network_address(&mut self, ui: &mut Ui, pal: &Palette) {
         ui.add_space(14.0);
         ui.label(RichText::new(tr!("Add a computer by its address")).font(look::title(15.0)).color(pal.text));
         ui.add_space(4.0);
         ui.horizontal(|ui| {
-            let edit = ui.add(egui::TextEdit::singleline(&mut self.net.typed).hint_text("192.168.1.5").desired_width(220.0));
+            let edit = crate::remotepage::text_box(ui, address_id(), &mut self.net.typed, "192.168.1.5", 220.0);
             let enter = edit.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
             if ui.button(tr!("Add")).clicked() || enter {
                 self.net_add_typed();

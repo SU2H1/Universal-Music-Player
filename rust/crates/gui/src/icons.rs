@@ -79,6 +79,8 @@ pub enum Icon {
     Network,
     /// 2.43: a phone (the Network page's Phones)
     Phone,
+    /// 2.52: a computer (Play On a paired computer, and its library on the phone)
+    Computer,
     /// 2.13 (item 10, batch 2): a speaker with waves going out (Play On a network player)
     PlayOn,
     /// 2.11: an "i" in a ring (Playback info)
@@ -760,6 +762,13 @@ pub fn paint(p: &Painter, rect: Rect, icon: Icon, color: Color32) {
             let body = Rect::from_center_size(c, vec2(s * 0.46, s * 0.78));
             p.rect_stroke(body, s * 0.09, stroke, egui::StrokeKind::Middle);
             p.line_segment([pos2(c.x - s * 0.08, body.bottom() - s * 0.11), pos2(c.x + s * 0.08, body.bottom() - s * 0.11)], stroke);
+        }
+        Icon::Computer => {
+            // a screen on its foot
+            let screen = Rect::from_center_size(pos2(c.x, c.y - s * 0.07), vec2(s * 0.78, s * 0.5));
+            p.rect_stroke(screen, s * 0.06, stroke, egui::StrokeKind::Middle);
+            p.line_segment([pos2(c.x, screen.bottom()), pos2(c.x, screen.bottom() + s * 0.14)], stroke);
+            p.line_segment([pos2(c.x - s * 0.17, screen.bottom() + s * 0.14), pos2(c.x + s * 0.17, screen.bottom() + s * 0.14)], stroke);
         }
         Icon::PlayOn => {
             // a speaker cabinet with its cone, and two waves going out to its right

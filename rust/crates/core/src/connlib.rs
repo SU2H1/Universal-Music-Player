@@ -31,7 +31,9 @@ pub const MAX_CHANGES: usize = 5000;
 pub const NOT_SHARED: &str =
     "That computer does not share its library now. On it, turn on Settings → Network → Share my library on the local network.";
 pub const BAD_LIBRARY: &str = "The other computer sent a library this app could not read.";
-pub const SENTENCES: [&str; 2] = [NOT_SHARED, BAD_LIBRARY];
+/// 2.52: said while the other computer's app has just started and reads its library.
+pub const OPENING: &str = "That computer is still opening its library.";
+pub const SENTENCES: [&str; 3] = [NOT_SHARED, BAD_LIBRARY, OPENING];
 
 /// The part of a player's state that belongs to its library and is shared: likes, dislikes
 /// and playlists (paths, or the song's addresses on the other computer).

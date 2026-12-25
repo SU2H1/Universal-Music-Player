@@ -12,9 +12,12 @@
 //! The equalizer, the DSP chain, ReplayGain and the add-ons' sound are this computer's, so
 //! they are not heard on a network player.
 //!
-//! The Play On button of the playback bar (and of the full-screen player) lists This Computer
-//! and the players found on the network (`Player::play_on_button()`); the choice lasts while
-//! the app runs.
+//! 2.52: `Remote` also holds a paired computer (`Target::Computer`), which plays the songs with
+//! its own copy of this app: `playthere.rs`.
+//!
+//! The Play On button of the playback bar (and of the full-screen player) lists This Computer,
+//! the paired computers and the players found on the network (`Player::play_on_button()`); the
+//! choice lasts while the app runs.
 
 use std::collections::HashMap;
 use std::net::SocketAddr;
@@ -33,6 +36,7 @@ use crate::audio::Event;
 use crate::icons::{self, Icon};
 use crate::player::{NowPlaying, Player};
 use crate::look::Palette;
+use crate::playthere::Computer;
 
 /// How often the player is asked what it does.
 pub const POLL: Duration = Duration::from_millis(700);
@@ -40,58 +44,136 @@ pub const POLL: Duration = Duration::from_millis(700);
 pub const MAX_MISSES: u32 = 6;
 /// How long a player may take to start a song before it counts as not taken.
 pub const START_WAIT: Duration = Duration::from_secs(20);
+/// 2.52: said under a paired computer in the Play On menu that cannot be reached now.
+pub const AWAY: &str = "It cannot be reached now. Is the app open there?";
 /// How long a search for players waits for answers.
 pub const SEARCH_WAIT: Duration = Duration::from_secs(3);
 
-enum Cmd {
+pub(crate) enum Cmd {
     Load { token: u64, path: String, track: Option<Track>, start: f64, paused: bool },
     Pause,
     Resume,
     Seek(f64),
     Stop,
     Volume(u32),
+    /// 2.52, a paired computer only: these songs follow the one of the token
+    Next(u64, Vec<(u64, String, Option<Track>)>),
+    /// 2.52, a paired computer only: its own volume (0..1)
+    VolumeTo(f64),
 }
 
 /// What the player is doing, as the engine reads it.
 #[derive(Default)]
-struct State {
-    token: u64,
-    path: String,
+pub(crate) struct State {
+    pub token: u64,
+    pub path: String,
     /// seconds into the song when `since` was taken (or when it was paused)
-    position: f64,
-    since: Option<Instant>,
-    paused: bool,
-    events: Vec<Event>,
+    pub position: f64,
+    pub since: Option<Instant>,
+    pub paused: bool,
+    pub events: Vec<Event>,
     /// why the player was given up ("" while it answers)
-    gone: String,
+    pub gone: String,
+    /// 2.52: how often the user did something with it (an answer from before does not count)
+    pub touched: u64,
+    /// 2.52: sentences for the LCD
+    pub notes: Vec<String>,
+    /// 2.52: a paired computer's own volume, and whether it is fixed there
+    pub volume: Option<(f64, bool)>,
 }
 
-/// The engine's network player: see the module.
+/// 2.52: what the songs play on instead of this computer.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Target {
+    Player(NetPlayer),
+    Computer(Computer),
+}
+
+impl Target {
+    pub fn name(&self) -> &str {
+        match self {
+            Target::Player(p) => &p.name,
+            Target::Computer(c) => &c.name,
+        }
+    }
+
+    pub fn location(&self) -> &str {
+        match self {
+            Target::Player(p) => &p.location,
+            Target::Computer(c) => &c.location,
+        }
+    }
+
+    fn udn(&self) -> &str {
+        match self {
+            Target::Player(p) => &p.udn,
+            Target::Computer(c) => &c.udn,
+        }
+    }
+}
+
+/// The engine's network player or paired computer: see the module.
 pub struct Remote {
-    pub player: NetPlayer,
+    pub to: Target,
     tx: Sender<Cmd>,
     state: Arc<Mutex<State>>,
     stop: Arc<AtomicBool>,
 }
 
 impl Remote {
-    /// Starts sending songs to `player` (its media server opens on a free port).  `covers`:
+    /// Starts sending songs to `to` (its media server opens on a free port).  `covers`:
     /// the folder of the covers' cache (None: the app's).
-    pub fn start(player: NetPlayer, covers: Option<PathBuf>) -> Result<Remote, String> {
+    pub fn start(to: Target, covers: Option<PathBuf>) -> Result<Remote, String> {
         let media = netshare::Server::media_only(covers)?;
         let (tx, rx) = mpsc::channel();
         let state = Arc::new(Mutex::new(State::default()));
         let stop = Arc::new(AtomicBool::new(false));
-        let (p, s, st) = (player.clone(), state.clone(), stop.clone());
-        std::thread::Builder::new().name("play-on".into()).spawn(move || worker(p, media, rx, s, st)).map_err(|e| e.to_string())?;
-        applog::info("Play On", &format!("Songs play on the network player {:?} ({}).", player.name, player.location));
-        Ok(Remote { player, tx, state, stop })
+        let (p, s, st) = (to.clone(), state.clone(), stop.clone());
+        let work = move || match p {
+            Target::Player(p) => worker(p, media, rx, s, st),
+            Target::Computer(c) => crate::playthere::worker(c, media, rx, s, st),
+        };
+        std::thread::Builder::new().name("play-on".into()).spawn(work).map_err(|e| e.to_string())?;
+        let kind = if matches!(to, Target::Player(_)) { "network player" } else { "paired computer" };
+        applog::info("Play On", &format!("Songs play on the {kind} {:?} ({}).", to.name(), to.location()));
+        Ok(Remote { to, tx, state, stop })
+    }
+
+    /// 2.52: whether it is a paired computer, which plays the songs with its own copy of this
+    /// app and gets the ones that follow in advance.
+    pub fn is_computer(&self) -> bool {
+        matches!(self.to, Target::Computer(_))
+    }
+
+    /// 2.52: the songs that follow the one of `after`, each with its own token (a computer only).
+    pub fn set_following(&self, after: u64, songs: Vec<(u64, String, Option<Track>)>) {
+        let _ = self.tx.send(Cmd::Next(after, songs));
+    }
+
+    /// 2.52: a paired computer's own volume (0..1) and whether it is fixed there, once known.
+    pub fn volume(&self) -> Option<(f64, bool)> {
+        self.state.lock().unwrap().volume
+    }
+
+    pub fn set_volume_there(&self, volume: f64) {
+        let mut s = self.state.lock().unwrap();
+        s.touched += 1;
+        if let Some(v) = s.volume.as_mut() {
+            v.0 = volume;
+        }
+        let _ = self.tx.send(Cmd::VolumeTo(volume));
+    }
+
+    /// 2.52: sentences to show since the last call.
+    pub fn take_notes(&self) -> Vec<String> {
+        std::mem::take(&mut self.state.lock().unwrap().notes)
     }
 
     /// Plays `path` from `start` (paused there when `paused`) as the song of `token`.
     pub fn load(&self, token: u64, path: &str, track: Option<Track>, start: f64, paused: bool) {
         {
             let mut s = self.state.lock().unwrap();
+            s.touched += 1;
             s.token = token;
             s.path = path.to_string();
             s.position = start;
@@ -107,18 +189,21 @@ impl Remote {
         if let Some(t) = s.since.take() {
             s.position += t.elapsed().as_secs_f64();
         }
+        s.touched += 1;
         s.paused = true;
         let _ = self.tx.send(Cmd::Pause);
     }
 
     pub fn resume(&self) {
         let mut s = self.state.lock().unwrap();
+        s.touched += 1;
         s.paused = false;
         let _ = self.tx.send(Cmd::Resume);
     }
 
     pub fn seek(&self, seconds: f64) {
         let mut s = self.state.lock().unwrap();
+        s.touched += 1;
         s.position = seconds.max(0.0);
         if s.since.is_some() {
             s.since = Some(Instant::now());
@@ -128,6 +213,7 @@ impl Remote {
 
     pub fn stop(&self) {
         let mut s = self.state.lock().unwrap();
+        s.touched += 1;
         s.token = 0;
         s.path.clear();
         s.since = None;
@@ -174,9 +260,9 @@ impl Drop for Remote {
     }
 }
 
-/// The base address of `media` as the player reaches it.
-fn base_towards(player: &NetPlayer, media: &netshare::Server) -> String {
-    let ip = upnp::split_url(&player.transport)
+/// The base address of `media` as the device at `url` reaches it.
+pub(crate) fn base_for(url: &str, media: &netshare::Server) -> String {
+    let ip = upnp::split_url(url)
         .and_then(|(h, p, _)| format!("{}:{p}", if h.contains(':') { format!("[{h}]") } else { h }).parse::<SocketAddr>().ok())
         .and_then(netshare::local_ip_towards)
         .unwrap_or(std::net::IpAddr::V4(std::net::Ipv4Addr::LOCALHOST));
@@ -248,7 +334,7 @@ fn prepare(path: &str, track: Option<&Track>, player_sink: &[String], media: &ne
 fn worker(player: NetPlayer, media: netshare::Server, rx: Receiver<Cmd>, state: Arc<Mutex<State>>, stop: Arc<AtomicBool>) {
     let _ = std::fs::remove_dir_all(converted_dir());
     let sink = player.sink();
-    let base = base_towards(&player, &media);
+    let base = base_for(&player.transport, &media);
     let mut converted: HashMap<String, String> = HashMap::new();
     // the song loaded (token, path, length), when, whether it was heard playing
     let mut loaded: Option<(u64, String, f64)> = None;
@@ -348,6 +434,7 @@ fn worker(player: NetPlayer, media: netshare::Server, rx: Receiver<Cmd>, state: 
                         let _ = player.set_volume(v);
                     }
                 }
+                Cmd::Next(..) | Cmd::VolumeTo(_) => {} // (a paired computer's, `playthere.rs`)
             }
         }
         let Some((token, path, length)) = loaded.clone() else { continue };
@@ -419,6 +506,14 @@ pub struct PlayOn {
     pub covers: Option<PathBuf>,
     /// the Play On button, for the tests
     pub button: Option<egui::Rect>,
+    /// 2.52: a paired computer's volume before it was muted here
+    pub(crate) before_mute: f64,
+    /// 2.52: the slider of the computer's volume in the menu, for the tests
+    pub volume: Option<egui::Rect>,
+    /// 2.52: whether each paired computer (by its address) can play songs now, or why not, asked
+    /// when the menu opens
+    pub ready: HashMap<String, Result<(), String>>,
+    ready_rx: Option<Receiver<(String, Result<(), String>)>>,
 }
 
 impl Player {
@@ -445,36 +540,74 @@ impl Player {
             self.play_on.searched = true;
             self.play_on.rx = None;
         }
-        if let Some(gone) = self.engine.remote().and_then(|r| r.gone()) {
-            // its OutputError has told the user; the songs play here again.  2.30: a player
-            // given up after this frame took the engine's events still holds its OutputError,
-            // which would go with it unread: it is shown here (a macOS CI run saw no sentence)
-            let unread = self.engine.remote().map(|r| r.take_events()).unwrap_or_default();
-            if unread.iter().any(|e| matches!(e, Event::OutputError(_))) {
-                self.message = Some((gone, None));
-                self.message_entry.clear();
-                self.stop_at_end();
-            }
-            self.engine.set_remote(None);
+        while let Some((location, answer)) = self.play_on.ready_rx.as_ref().and_then(|rx| rx.try_recv().ok()) {
+            self.play_on.ready.insert(location, answer);
         }
+        for note in self.engine.remote().map(|r| r.take_notes()).unwrap_or_default() {
+            self.show_note(note, String::new());
+        }
+        let Some((gone, computer)) = self.engine.remote().and_then(|r| r.gone().map(|g| (g, r.is_computer()))) else { return };
+        if computer {
+            // 2.52: the song goes on here, paused where it was (one of a library that cannot be
+            // reached now stops), and the LCD says why
+            let (at, playing) = (self.engine.position().unwrap_or(0.0), self.now.clone().filter(|n| n.active));
+            self.engine.set_remote(None);
+            self.engine.set_gain(crate::player::engine_gain(&self.state, self.scanner.cfg.bit_perfect));
+            match playing {
+                Some(n) if !upnp::is_network_path(&n.path) => self.play_path_at(&n.path, at, true),
+                Some(_) => self.stop_at_end(),
+                None => {}
+            }
+            self.message = Some((gone, None));
+            self.message_entry.clear();
+            return;
+        }
+        // its OutputError has told the user; the songs play here again.  2.30: a player
+        // given up after this frame took the engine's events still holds its OutputError,
+        // which would go with it unread: it is shown here (a macOS CI run saw no sentence)
+        let unread = self.engine.remote().map(|r| r.take_events()).unwrap_or_default();
+        if unread.iter().any(|e| matches!(e, Event::OutputError(_))) {
+            self.message = Some((gone, None));
+            self.message_entry.clear();
+            self.stop_at_end();
+        }
+        self.engine.set_remote(None);
     }
 
-    /// The name of the player the songs play on (None: this computer).
+    /// 2.52: asks the paired computers whether they can play songs now, for the Play On menu.
+    pub fn ask_computers(&mut self) {
+        let (tx, rx) = mpsc::channel();
+        for c in self.computers() {
+            let (tx, ctx) = (tx.clone(), self.ctx.clone());
+            let _ = std::thread::Builder::new().name("play-on-ready".into()).spawn(move || {
+                let answer = realhires::remote::play_on_report(&c.base(), &c.token).map(|_| ()).map_err(|e| match e {
+                    realhires::playthere::Trouble::Refused(why) => why,
+                    realhires::playthere::Trouble::Away(..) => AWAY.to_string(),
+                });
+                let _ = tx.send((c.location, answer));
+                ctx.request_repaint();
+            });
+        }
+        self.play_on.ready_rx = Some(rx);
+    }
+
+    /// The name of the player or computer the songs play on (None: this computer).
     pub fn playing_on(&self) -> Option<String> {
-        self.engine.remote().map(|r| r.player.name.clone())
+        self.engine.remote().map(|r| r.to.name().to_string())
     }
 
-    /// Plays on `player` (None: this computer) from where the song is.
-    pub fn set_play_on(&mut self, player: Option<NetPlayer>) {
-        if player.as_ref().map(|p| &p.udn) == self.engine.remote().map(|r| &r.player.udn) && player.as_ref().map(|p| &p.location) == self.engine.remote().map(|r| &r.player.location) {
+    /// Plays on `to` (None: this computer) from where the song is.
+    pub fn set_play_on(&mut self, to: Option<Target>) {
+        let key = |t: &Target| (t.udn().to_string(), t.location().to_string());
+        if to.as_ref().map(key) == self.engine.remote().map(|r| key(&r.to)) {
             return;
         }
         let at = self.engine.position().unwrap_or(0.0);
         let paused = self.engine.is_paused();
         let playing = self.now.clone();
         self.engine.stop();
-        match player {
-            Some(p) => match Remote::start(p, self.play_on.covers.clone()) {
+        match to {
+            Some(to) => match Remote::start(to, self.play_on.covers.clone()) {
                 Ok(r) => self.engine.set_remote(Some(r)),
                 Err(why) => {
                     self.message = Some((why, None));
@@ -503,8 +636,11 @@ impl Player {
         };
         let r = icons::button(ui, Icon::PlayOn, size, on.is_some(), true, &tip);
         self.play_on.button = Some(r.rect);
-        if r.clicked() && !self.play_on.searched {
-            self.find_players();
+        if r.clicked() {
+            if !self.play_on.searched {
+                self.find_players();
+            }
+            self.ask_computers();
         }
         // (2.15: the menu stays open when Look Again is pressed, so the players it finds are seen;
         // a click on a player or This Computer closes it, as does a click elsewhere)
@@ -517,17 +653,37 @@ impl Player {
                 ui.set_min_width(260.0);
             }
             heading(ui, tr!("Play On"));
-            let current = self.engine.remote().map(|r| r.player.location.clone());
+            let current = self.engine.remote().map(|r| r.to.location().to_string());
             let here = if phone { tr!("This Phone") } else { tr!("This Computer") };
             if choice(ui, Icon::Speaker, here, current.is_none(), true) {
                 self.set_play_on(None);
+                ui.close();
+            }
+            // 2.52: the paired computers, which play the songs with their own copy of this app
+            let computers = self.computers();
+            for c in &computers {
+                let chosen = current.as_deref() == Some(c.location.as_str());
+                if choice(ui, Icon::Computer, &c.name, chosen, true) {
+                    self.set_play_on(Some(Target::Computer(c.clone())));
+                    ui.close();
+                }
+                if let (false, Some(Err(why))) = (chosen, self.play_on.ready.get(&c.location)) {
+                    note(ui, realhires::i18n::tr_text(why).as_ref());
+                }
+                if chosen {
+                    self.volume_there(ui, pal);
+                }
+            }
+            if computers.is_empty() && item(ui, Icon::Computer, tr!("Pair a Computer…"), true) {
+                self.leave_full_screen();
+                self.go(crate::player::Page::Network(String::new()));
                 ui.close();
             }
             let players = self.play_on.players.clone();
             for p in players {
                 let label = if p.model.is_empty() || p.model == p.name { p.name.clone() } else { format!("{} · {}", p.name, p.model) };
                 if choice(ui, Icon::PlayOn, &label, current.as_deref() == Some(p.location.as_str()), true) {
-                    self.set_play_on(Some(p));
+                    self.set_play_on(Some(Target::Player(p)));
                     ui.close();
                 }
             }
@@ -539,6 +695,9 @@ impl Player {
             if item(ui, Icon::Refresh, tr!("Look Again"), !self.play_on.searching) {
                 self.find_players();
             }
+            if self.play_on.players.is_empty() {
+                return; // (it is about them alone: a paired computer plays with its own)
+            }
             let why = tr!("On a network player the equalizer, the DSP chain and ReplayGain are not applied, and songs do not follow each other gaplessly.");
             if phone {
                 note(ui, why);
@@ -546,6 +705,34 @@ impl Player {
                 ui.add_space(4.0);
                 ui.label(RichText::new(why).small().color(pal.secondary));
             }
+        });
+    }
+
+    /// 2.52: the volume of the paired computer the songs play on, in the Play On menu (a phone's
+    /// own buttons set the phone's volume, and its player has no slider).
+    fn volume_there(&mut self, ui: &mut Ui, pal: &Palette) {
+        let Some((volume, fixed)) = self.engine.remote().and_then(|r| r.volume()) else { return };
+        if fixed {
+            crate::popmenu::note(ui, tr!("Its volume is set on its amplifier or DAC (bit-perfect playback)."));
+            return;
+        }
+        let phone = crate::phone::is_phone(ui.ctx());
+        let margin = if phone { egui::Margin { left: 12, right: 16, top: 4, bottom: 8 } } else { egui::Margin::ZERO };
+        egui::Frame::new().inner_margin(margin).show(ui, |ui| {
+            ui.horizontal(|ui| {
+                let icon = if volume <= 0.0 { Icon::SpeakerMuted } else { Icon::Speaker };
+                let (r, _) = ui.allocate_exact_size(egui::vec2(22.0, 22.0), egui::Sense::hover());
+                icons::paint(ui.painter(), r, icon, pal.secondary);
+                let mut v = volume as f32;
+                ui.spacing_mut().slider_width = (ui.available_width() - 8.0).max(80.0);
+                let s = ui.add(egui::Slider::new(&mut v, 0.0..=1.0).show_value(false)).on_hover_text(tr!("Volume there"));
+                self.play_on.volume = Some(s.rect);
+                if s.changed() {
+                    if let Some(r) = self.engine.remote() {
+                        r.set_volume_there(v as f64);
+                    }
+                }
+            });
         });
     }
 }

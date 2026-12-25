@@ -22,6 +22,9 @@
 //!   and then uses the same requests as another copy: `/status`, `/command`, `/search` and
 //!   `/cover/`.  Its texts are the app's, in the app's language ([`Hub::set_page_texts`]); the
 //!   page loads nothing from anywhere else.
+//! * 2.52: `/play-on` takes the songs of a paired copy that plays them here (`playthere`): the
+//!   hub keeps the orders for the app ([`Hub::take_play_on`]) and what the app says about them
+//!   ([`Hub::set_report`]); [`play_on`] and [`play_on_report`] are the other copy's side.
 
 use std::collections::HashMap;
 use std::io::Read;
@@ -34,6 +37,7 @@ use std::time::{Duration, Instant};
 use crate::json::{self, Obj, Value};
 use crate::musiclib::Track;
 use crate::netshare::{self, Request};
+use crate::playthere::Trouble;
 use crate::upnp::{self, SSDP_ADDR, SSDP_PORT};
 
 /// The device type the controlled player is found by.
@@ -541,6 +545,8 @@ pub struct Hub {
     waker: Mutex<Option<Box<dyn Fn() + Send + Sync>>>,
     /// 2.16: whether paired computers may control the player (`remote_control`)
     control: AtomicBool,
+    /// 2.52: the library is shared, but not read yet
+    opening: AtomicBool,
     /// 2.16: the library offered to paired computers (None: not offered)
     offer: RwLock<Option<Offer>>,
     /// 2.16: the changes paired computers made to the library
@@ -549,6 +555,11 @@ pub struct Hub {
     page: RwLock<String>,
     /// 2.43: songs, playlists and marks a paired computer sends (`receive_songs`)
     inbox: crate::transfer::Inbox,
+    /// 2.52: songs of a paired copy to play here, and what the app says about them (`playthere`)
+    play_on: Mutex<Vec<crate::playthere::Received>>,
+    report: RwLock<(crate::playthere::Report, Option<Instant>)>,
+    /// 2.52: when that copy last asked or ordered something
+    heard: Mutex<Option<Instant>>,
 }
 
 /// 2.16: what the player offers paired computers of its library (`share_library` on).
@@ -575,11 +586,40 @@ impl Hub {
             events: Mutex::new(vec![]),
             waker: Mutex::new(None),
             control: AtomicBool::new(true),
+            opening: AtomicBool::new(false),
             offer: RwLock::new(None),
             changes: Mutex::new(vec![]),
             page: RwLock::new(page_html("en", &[])),
             inbox: Default::default(),
+            play_on: Mutex::new(vec![]),
+            report: RwLock::new((Default::default(), None)),
+            heard: Mutex::new(None),
         })
+    }
+
+    /// 2.52: what a paired copy that plays here asked for since the last call, in order.
+    pub fn take_play_on(&self) -> Vec<crate::playthere::Received> {
+        std::mem::take(&mut *self.play_on.lock().unwrap_or_else(|e| e.into_inner()))
+    }
+
+    /// 2.52: how the songs a paired copy sent are doing, for its next question.
+    pub fn set_report(&self, report: crate::playthere::Report) {
+        *self.report.write().unwrap_or_else(|e| e.into_inner()) = (report, Some(Instant::now()));
+    }
+
+    /// The last report, its position moved on by the time since while a song plays (the window
+    /// tells it a few times a second at most).
+    pub fn report(&self) -> crate::playthere::Report {
+        let (mut r, at) = self.report.read().unwrap_or_else(|e| e.into_inner()).clone();
+        if let (crate::playthere::Doing::Playing, Some(at)) = (r.doing, at) {
+            r.position += at.elapsed().as_secs_f64();
+        }
+        r
+    }
+
+    /// 2.52: how long ago the paired copy that plays here was heard (None: never).
+    pub fn heard(&self) -> Option<Duration> {
+        self.heard.lock().unwrap_or_else(|e| e.into_inner()).map(|t| t.elapsed())
     }
 
     /// 2.43: what paired computers send to this device.
@@ -605,6 +645,21 @@ impl Hub {
 
     pub fn control(&self) -> bool {
         self.control.load(Ordering::Relaxed)
+    }
+
+    /// 2.52: whether the library, not offered yet, is about to be (the app has just started):
+    /// a paired phone then asks again soon instead of saying that it is not shared.
+    pub fn set_opening(&self, on: bool) {
+        self.opening.store(on, Ordering::Relaxed);
+    }
+
+    /// Why no library is given to a paired computer now: its status and sentence.
+    fn no_library(&self) -> (u16, &'static str) {
+        if self.opening.load(Ordering::Relaxed) {
+            (503, crate::connlib::OPENING)
+        } else {
+            (403, crate::connlib::NOT_SHARED)
+        }
     }
 
     /// 2.16: the library offered to paired computers (None: not offered).
@@ -795,6 +850,11 @@ fn hex(bytes: &[u8]) -> String {
     bytes.iter().map(|b| format!("{b:02x}")).collect()
 }
 
+/// 2.52: the name of a new Play On a paired computer (`playthere`).
+pub fn new_session() -> String {
+    hex(&random::<12>())
+}
+
 /// SHA-256 (hex) of a token: what the controlled player keeps.
 pub fn token_hash(token: &str) -> String {
     hex(ring::digest::digest(&ring::digest::SHA256, token.as_bytes()).as_ref())
@@ -837,6 +897,11 @@ pub struct Server {
     ssdp_port: u16,
     announce: bool,
     threads: Vec<JoinHandle<()>>,
+}
+
+/// 2.52: where a phone's browser finds the page of the player at `ip`.
+pub fn page_address(ip: IpAddr, port: u16) -> String {
+    format!("http://{}/", SocketAddr::new(ip, port))
 }
 
 fn kinds(udn: &str) -> Vec<String> {
@@ -888,6 +953,13 @@ impl Server {
         } else {
             format!("{ip}:{}", self.port)
         }
+    }
+
+    /// 2.52: the address of the page for a phone's browser.  The port is always in it: a
+    /// browser asks port 80 when an address names none (the user's report of 2026-12-25).
+    pub fn page_address(&self) -> String {
+        let ip = netshare::local_ip_towards(SocketAddr::from((SSDP_ADDR, SSDP_PORT))).unwrap_or(IpAddr::V4(Ipv4Addr::LOCALHOST));
+        page_address(ip, self.port)
     }
 
     pub fn stop(mut self) {
@@ -948,6 +1020,7 @@ fn send_json(stream: &mut TcpStream, code: u16, body: &str) -> std::io::Result<(
         400 => "Bad Request",
         401 => "Unauthorized",
         403 => "Forbidden",
+        503 => "Service Unavailable",
         404 => "Not Found",
         _ => "Error",
     };
@@ -1014,13 +1087,14 @@ fn handle(mut stream: TcpStream, shared: &Shared) -> std::io::Result<()> {
     let Some((mut req, len, mut body)) = netshare::read_head(&stream)? else { return Ok(()) };
     let path = req.target.split('?').next().unwrap_or("").to_string();
     let hub = &shared.hub;
-    let needs_token = matches!(path.as_str(), "/status" | "/command" | "/search" | "/library" | "/changes") || path.starts_with("/cover/");
+    let needs_token = matches!(path.as_str(), "/status" | "/command" | "/search" | "/library" | "/changes" | "/play-on") || path.starts_with("/cover/");
     let transfer = path == "/transfer" || path.starts_with("/transfer/");
     let sender = if needs_token || transfer { hub.sender(&req) } else { None };
     if (needs_token || transfer) && sender.is_none() {
         return send_json(&mut stream, 401, &error_json(NOT_PAIRED));
     }
     // 2.43: a song is read piece by piece, so it goes on before the body is read
+    let sender_name = sender.as_ref().map(|p| p.name.clone()).unwrap_or_default();
     if let Some(from) = sender.filter(|_| transfer) {
         return handle_transfer(stream, hub, &from.name, req, len, body);
     }
@@ -1028,7 +1102,7 @@ fn handle(mut stream: TcpStream, shared: &Shared) -> std::io::Result<()> {
         return Ok(());
     }
     // 2.16: the control needs `remote_control`; the library is answered on its own
-    if matches!(path.as_str(), "/status" | "/command" | "/search") && !hub.control() {
+    if matches!(path.as_str(), "/status" | "/command" | "/search" | "/play-on") && !hub.control() {
         return send_json(&mut stream, 403, &error_json(NOT_CONTROLLED));
     }
     match (req.method.as_str(), path.as_str()) {
@@ -1076,18 +1150,48 @@ fn handle(mut stream: TcpStream, shared: &Shared) -> std::io::Result<()> {
             let q = query_value(&req.target, "q");
             send_json(&mut stream, 200, &hub.songs().search(&q).to_json())
         }
+        // 2.52: the songs of a paired copy that plays them here (`playthere`)
+        ("GET", "/play-on") => {
+            *hub.heard.lock().unwrap_or_else(|e| e.into_inner()) = Some(Instant::now());
+            send_json(&mut stream, 200, &hub.report().to_json())
+        }
+        ("POST", "/play-on") => {
+            let Some(request) = crate::playthere::Request::from_json(&String::from_utf8_lossy(&req.body)) else {
+                return send_json(&mut stream, 400, &error_json(BAD_REQUEST));
+            };
+            *hub.heard.lock().unwrap_or_else(|e| e.into_inner()) = Some(Instant::now());
+            let first = match &request.order {
+                crate::playthere::Order::Load { items, .. } => items.first().map(|i| i.id),
+                _ => None,
+            };
+            let songs = hub.songs();
+            let received = crate::playthere::resolve(&sender_name, request, songs.tracks(), &|c| songs.path_of(c).map(str::to_string));
+            // (the song to play now has to be playable; one that follows is only left out)
+            if first.is_some_and(|id| received.songs.first().map(|s| s.0) != Some(id)) {
+                return send_json(&mut stream, 422, &error_json(NO_SUCH_SONG));
+            }
+            hub.play_on.lock().unwrap_or_else(|e| e.into_inner()).push(received);
+            hub.wake();
+            send_json(&mut stream, 200, "{}")
+        }
         // 2.16: the connected library
         ("GET", "/library") => {
             let since = query_value(&req.target, "since").parse::<u64>().ok();
+            // (2.52: an app that stands idle in the background looks at what it offers again)
+            hub.wake();
             match hub.library(since) {
-                None => send_json(&mut stream, 403, &error_json(crate::connlib::NOT_SHARED)),
+                None => {
+                    let (status, why) = hub.no_library();
+                    send_json(&mut stream, status, &error_json(why))
+                }
                 Some(None) => send_json(&mut stream, 200, "{\"same\":true}"),
                 Some(Some(text)) => send_json(&mut stream, 200, &text),
             }
         }
         ("POST", "/changes") => {
             if hub.offer().is_none() {
-                return send_json(&mut stream, 403, &error_json(crate::connlib::NOT_SHARED));
+                let (status, why) = hub.no_library();
+                return send_json(&mut stream, status, &error_json(why));
             }
             match crate::connlib::changes_from_json(&String::from_utf8_lossy(&req.body)) {
                 Some(changes) => {
@@ -1281,8 +1385,18 @@ pub(crate) fn answer(resp: Result<ureq::Response, ureq::Error>) -> Result<String
             let why = json::parse(&text).ok().and_then(|v| v.get("error").and_then(Value::as_str).map(str::to_string)).unwrap_or_default();
             Err(if why.is_empty() { format!("The other device refused the request (HTTP {code}).") } else { why })
         }
-        Err(ureq::Error::Transport(t)) => Err(format!("The other device did not answer ({t}).")),
+        Err(ureq::Error::Transport(t)) => Err(format!("{NO_ANSWER} ({t}).")),
     }
+}
+
+/// The start of the error of a device that could not be reached at all.
+const NO_ANSWER: &str = "The other device did not answer";
+
+/// 2.52: whether `error` says that the other device could not be reached (it is off, the app is
+/// not open there, another network), not that it answered and refused. The app then says what to
+/// check instead of the error, which names an address and goes to the log.
+pub fn unreachable(error: &str) -> bool {
+    error.starts_with(NO_ANSWER)
 }
 
 /// Pairs with the player at `base` with the code it shows: Ok((token, its name, its id)).
@@ -1315,6 +1429,40 @@ pub fn command(base: &str, token: &str, c: &Command) -> Result<(), String> {
     local(base)?;
     let req = agent().post(&format!("{base}/command")).set("Authorization", &format!("Bearer {token}")).set("Content-Type", "application/json");
     answer(req.send_string(&c.to_json())).map(|_| ())
+}
+
+/// 2.52: an answer about `/play-on`: a version before it does not know the address, and a
+/// computer that cannot be reached now may answer in a moment.
+fn play_on_answer(resp: Result<ureq::Response, ureq::Error>) -> Result<String, Trouble> {
+    match resp {
+        Err(ureq::Error::Status(404, _)) => Err(Trouble::Refused(crate::playthere::TOO_OLD.to_string())),
+        Err(ureq::Error::Status(..)) => answer(resp).map_err(Trouble::Refused),
+        Err(ureq::Error::Transport(ref e)) => {
+            // (nothing listens there: the app was closed, and the computer says so at once)
+            let mut cause = std::error::Error::source(e);
+            let mut closed = false;
+            while let Some(c) = cause {
+                closed |= c.downcast_ref::<std::io::Error>().is_some_and(|e| e.kind() == std::io::ErrorKind::ConnectionRefused);
+                cause = c.source();
+            }
+            answer(resp).map_err(|e| Trouble::Away(e, closed))
+        }
+        Ok(_) => answer(resp).map_err(|e| Trouble::Away(e, false)),
+    }
+}
+
+/// 2.52: asks the player at `base` to play songs of this copy, or what to do with them.
+pub fn play_on(base: &str, token: &str, request: &crate::playthere::Request) -> Result<(), Trouble> {
+    local(base).map_err(Trouble::Refused)?;
+    let req = agent().post(&format!("{base}/play-on")).set("Authorization", &format!("Bearer {token}")).set("Content-Type", "application/json");
+    play_on_answer(req.send_string(&request.to_json())).map(|_| ())
+}
+
+/// 2.52: how the songs sent to the player at `base` are doing.
+pub fn play_on_report(base: &str, token: &str) -> Result<crate::playthere::Report, Trouble> {
+    local(base).map_err(Trouble::Refused)?;
+    let text = play_on_answer(get(base, token, "/play-on").call())?;
+    crate::playthere::Report::from_json(&text).ok_or_else(|| Trouble::Refused("The other device's answer could not be read.".to_string()))
 }
 
 /// 2.16: the library of the player at `base` (the connected library); `Ok(None)` when it
@@ -1376,6 +1524,27 @@ pub fn cover(base: &str, token: &str, code: &str) -> Result<Vec<u8>, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// 2.52: an address nobody answers at is told from a refusal.
+    #[test]
+    fn a_device_that_is_not_there_is_unreachable_252() {
+        let port = {
+            let free = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+            free.local_addr().unwrap().port()
+        };
+        let e = status(&format!("http://127.0.0.1:{port}"), &"a".repeat(64)).unwrap_err();
+        assert!(unreachable(&e), "{e}");
+        assert!(SENTENCES.iter().all(|s| !unreachable(s)) && crate::connlib::SENTENCES.iter().all(|s| !unreachable(s)));
+    }
+
+    /// 2.52 (the user's report of 2026-12-25): the page's address was shown without its port,
+    /// which a browser cannot open.
+    #[test]
+    fn the_phones_page_address_names_its_port_252() {
+        assert_eq!(page_address(IpAddr::from([10, 1, 2, 3]), DEFAULT_PORT), "http://10.1.2.3:52101/");
+        assert_eq!(page_address(IpAddr::from([10, 1, 2, 3]), 40000), "http://10.1.2.3:40000/");
+        assert_eq!(page_address("fd00::1".parse().unwrap(), DEFAULT_PORT), "http://[fd00::1]:52101/");
+    }
 
     #[test]
     fn commands_and_status_go_through_json() {

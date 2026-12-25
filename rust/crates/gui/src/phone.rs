@@ -490,6 +490,29 @@ pub fn is_phone(ctx: &egui::Context) -> bool {
     r.width() < PHONE_WIDTH || (r.height() < PHONE_WIDTH && r.width() < PHONE_SIDEWAYS)
 }
 
+/// 2.52: a text box with the keyboard stays in view on a phone: the keyboard takes the lower half
+/// of the window, and the page scrolls until the box stands over it (the user's report of
+/// 2026-12-25: a search box at the end of a page, "text doesn't work, keyboard just pops up").
+/// Called with the box's response each frame, inside the page's scroll area.
+pub(crate) fn keep_in_view(r: &egui::Response) {
+    let key = r.id.with("keep-in-view");
+    if !is_phone(&r.ctx) || !r.has_focus() {
+        r.ctx.data_mut(|d| d.remove_temp::<f32>(key));
+        return;
+    }
+    // (the keyboard slides in over several frames: each new height counts)
+    let height = r.ctx.content_rect().height();
+    let before = r.ctx.data_mut(|d| {
+        let before = d.get_temp::<f32>(key);
+        d.insert_temp(key, height);
+        before
+    });
+    if before != Some(height) {
+        r.scroll_to_me(None);
+        r.ctx.request_repaint();
+    }
+}
+
 /// APK 1.2: a phone's scrolling. A page never stretches past its ends (the user's report of
 /// 2026-12-14: holding and pulling down at the top of an artist's page showed an empty band above
 /// its picture, "make it stiff"), and its scroll bar is a thin mark a finger cannot grab, so it

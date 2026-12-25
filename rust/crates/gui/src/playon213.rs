@@ -189,7 +189,7 @@ fn songs_play_on_a_network_player_213() {
 
     // ---- a player that stops answering is given up with a sentence
     let row_player = p.play_on.players[0].clone();
-    p.set_play_on(Some(row_player));
+    p.set_play_on(Some(crate::playon::Target::Player(row_player)));
     run_until(&ctx, &mut p, "playing there again", |_| fake.state().state == "PLAYING");
     drop(fake);
     let t0 = Instant::now();

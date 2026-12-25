@@ -22,12 +22,10 @@ use std::time::{Duration, Instant};
 
 use egui::{RichText, Ui};
 use realhires::remote::{self, Command, Found, Hub, Link, Player as RemotePlayer, Status};
-use realhires::{tr, upnp};
+use realhires::{netshare, tr, upnp};
 
 use crate::icons::Icon;
-use crate::library_pages::back_link;
 use crate::look::{self, Palette};
-use crate::pages::pill;
 use crate::player::{Page, Player};
 
 /// 2.29: the texts of the phone's page (`remote::PAGE_TEXTS` and the server's sentences),
@@ -39,7 +37,7 @@ pub fn page_texts() -> Vec<(String, String)> {
 /// The start of a Network page key that is a player to control.
 pub const REMOTE_PREFIX: &str = "remote\u{1f}";
 /// How often a shown player is asked what it plays.
-const POLL: Duration = Duration::from_millis(1000);
+pub(crate) const POLL: Duration = Duration::from_millis(1000);
 /// How often the controlled player tells the hub what it plays.
 const PUBLISH: Duration = Duration::from_millis(500);
 /// At most this many players are kept.
@@ -50,7 +48,7 @@ pub fn remote_key(location: &str) -> String {
     format!("{REMOTE_PREFIX}{location}")
 }
 
-enum Job {
+pub(crate) enum Job {
     Pair(String, String, String),
     Status(String),
     Command(String, Command),
@@ -84,11 +82,11 @@ pub struct View {
     pub searching: bool,
     /// the cover of the song it plays: (code, picture)
     pub cover: Option<(String, Option<egui::TextureHandle>)>,
-    asking: bool,
-    asked: Option<Instant>,
+    pub(crate) asking: bool,
+    pub(crate) asked: Option<Instant>,
     /// the position while the slider is dragged
-    seeking: Option<f64>,
-    jobs: mpsc::Sender<Job>,
+    pub(crate) seeking: Option<f64>,
+    pub(crate) jobs: mpsc::Sender<Job>,
 }
 
 pub struct RemoteCtl {
@@ -100,7 +98,7 @@ pub struct RemoteCtl {
     starting: bool,
     pub(crate) songs_gen: Option<u64>,
     building: Option<u64>,
-    next_check: Instant,
+    pub(crate) next_check: Instant,
     next_publish: Instant,
     /// the last news of pairing for Settings → Network ("… is paired.")
     pub notice: String,
@@ -145,7 +143,7 @@ impl Default for RemoteCtl {
 }
 
 /// "1:05" for 65 seconds.
-fn clock(seconds: f64) -> String {
+pub(crate) fn clock(seconds: f64) -> String {
     let s = seconds.max(0.0).round() as u64;
     format!("{}:{:02}", s / 60, s % 60)
 }
@@ -174,15 +172,6 @@ fn worker(base: String, location: String, jobs: mpsc::Receiver<Job>, tx: mpsc::S
     }
 }
 
-/// Things a page asks for while it is drawn, done after.
-enum Act {
-    Send(Command),
-    Pair,
-    Search,
-    Forget,
-    Back,
-}
-
 impl Player {
     /// This copy's id when it pairs with a player (the same at every start).
     fn remote_id(&mut self) -> String {
@@ -198,6 +187,19 @@ impl Player {
     pub fn remote_link(&self, location: &str) -> Option<&Link> {
         let udn = self.remote.players.iter().find(|p| p.location == location).map(|p| p.udn.clone()).unwrap_or_default();
         self.state.remote_links.iter().find(|l| l.location == location || (!udn.is_empty() && l.udn == udn))
+    }
+
+    /// 2.52: the paired player answered at `location`: its pairing keeps that address from now on
+    /// (it was found again with another one).
+    pub(crate) fn link_moved(&mut self, location: &str) {
+        let Some(old) = self.remote_link(location).map(|l| l.location.clone()).filter(|l| l != location) else { return };
+        if let Some(l) = self.state.remote_links.iter_mut().find(|l| l.location == old) {
+            l.location = location.to_string();
+            self.state_dirty = true;
+        }
+        if self.state.connected_library == old {
+            self.state.connected_library = location.to_string();
+        }
     }
 
     /// The name of the player at `location`, for its page's title.
@@ -320,6 +322,7 @@ impl Player {
         for c in commands {
             self.remote_command(c);
         }
+        self.play_here_tick(); // 2.52: the songs of a paired phone that plays them here
         // 2.16: changes a connected computer made to this library
         let changes = self.remote.hub.as_ref().map(|h| h.take_changes()).unwrap_or_default();
         if !changes.is_empty() {
@@ -392,6 +395,7 @@ impl Player {
         }
         hub.set_control(self.scanner.cfg.remote_control);
         let offer = self.library_offer();
+        hub.set_opening(offer.is_none() && self.scanner.cfg.share_library && self.net.share_error.is_empty() && self.connlib.connected.is_none());
         if hub.offer() != offer {
             hub.set_offer(offer);
         }
@@ -484,6 +488,7 @@ impl Player {
                                 }
                             }
                         }
+                        self.link_moved(&location);
                         // the name it has now
                         if let Some(l) = self.state.remote_links.iter_mut().find(|l| l.location == location) {
                             if !s.name.is_empty() && l.name != s.name {
@@ -530,7 +535,12 @@ impl Player {
             v.status = None;
             return;
         }
-        self.remote_view(location).error = e;
+        let name = self.remote_name(location);
+        let v = self.remote_view(location);
+        if v.error != e {
+            let _ = realhires::applog::warning("Network", &format!("{name}: {e}")); // (2.52: the page says what to check)
+        }
+        v.error = e;
     }
 
     /// What this player plays, for the hub.
@@ -640,7 +650,7 @@ impl Player {
         ui.add_space(4.0);
         ui.label(RichText::new(self.remote_state_text()).color(pal.secondary));
         // 2.29 (issue #13 item 26): a phone's browser is a remote too, at this address
-        if let Some(address) = self.remote.server.as_ref().filter(|_| self.scanner.cfg.remote_control).map(|s| format!("http://{}/", s.address())) {
+        if let Some(address) = self.remote.server.as_ref().filter(|_| self.scanner.cfg.remote_control).map(|s| s.page_address()) {
             ui.add_space(6.0);
             ui.label(
                 RichText::new(tr!(
@@ -682,7 +692,7 @@ impl Player {
                         )
                     } else {
                         tr!(
-                            "On the other computer, open Network, choose “{name}” under Players to control, and type this code. It works for {minutes} more minutes, once.",
+                            "On the other computer or phone, open Network, choose “{name}” and type this code. It works for {minutes} more minutes, once.",
                             name = h.name(),
                             minutes = minutes
                         )
@@ -727,11 +737,10 @@ impl Player {
         }
     }
 
-    /// The Network page's list of the players to control (found, or paired before).
+    /// The Network page's list of the players to control (found, or paired before). On a phone
+    /// (2.52) only those to pair with: the paired ones stand above it (`phone_libraries()`).
     pub fn remote_players_list(&mut self, ui: &mut Ui, pal: &Palette) {
-        ui.add_space(16.0);
-        ui.label(RichText::new(tr!("Players to control")).font(look::title(17.0)).color(pal.text));
-        ui.add_space(6.0);
+        let phone = crate::phone::is_phone(ui.ctx());
         let own = self.remote.server.as_ref().map(|s| s.udn().to_string()).unwrap_or_default();
         let mut rows: Vec<(String, String, bool)> = vec![];
         for p in &self.remote.players {
@@ -747,6 +756,22 @@ impl Player {
             if !found && !l.phone && !rows.iter().any(|(loc, _, _)| *loc == l.location) {
                 rows.push((l.location.clone(), l.name.clone(), true));
             }
+        }
+        if phone {
+            let any = rows.iter().any(|(_, _, paired)| *paired);
+            rows.retain(|(_, _, paired)| !*paired);
+            if rows.is_empty() && any {
+                return;
+            }
+        }
+        ui.add_space(16.0);
+        let title = if phone { tr!("Computers to pair with") } else { tr!("Players to control") };
+        ui.label(RichText::new(title).font(look::title(17.0)).color(pal.text));
+        ui.add_space(6.0);
+        if rows.is_empty() && phone {
+            let text = if self.net.searching { tr!("Looking for computers…") } else { tr!("No computer was found. Add it by its address, which its Settings → Network shows.") };
+            ui.label(RichText::new(text).color(pal.secondary));
+            return;
         }
         if rows.is_empty() {
             ui.label(
@@ -769,8 +794,9 @@ impl Player {
                 ui.painter().rect_filled(rect, egui::CornerRadius::same(6), pal.zebra);
             }
             let p = ui.painter_at(rect);
-            crate::icons::paint(&p, egui::Rect::from_center_size(egui::pos2(rect.left() + 20.0, rect.center().y), egui::vec2(20.0, 20.0)), Icon::Speaker, pal.accent);
+            crate::icons::paint(&p, egui::Rect::from_center_size(egui::pos2(rect.left() + 20.0, rect.center().y), egui::vec2(20.0, 20.0)), if phone { Icon::Computer } else { Icon::Speaker }, pal.accent);
             let shown = if name.is_empty() { host.clone() } else { name.clone() };
+            let shown = if phone { netshare::short_name(&shown).to_string() } else { shown };
             p.text(egui::pos2(rect.left() + 42.0, rect.top() + 13.0), egui::Align2::LEFT_CENTER, &shown, look::text(13.5), pal.text);
             let what = if *paired { tr!("Paired") } else { tr!("Not paired yet") };
             p.text(egui::pos2(rect.left() + 42.0, rect.top() + 31.0), egui::Align2::LEFT_CENTER, format!("{what} · {host}"), look::text(11.5), pal.secondary);
@@ -780,267 +806,6 @@ impl Player {
         }
         if let Some(loc) = open {
             self.go(Page::Network(remote_key(&loc)));
-        }
-    }
-
-    /// The page of the player at `location`: pairing, or what it plays and its controls.
-    pub fn remote_page(&mut self, ui: &mut Ui, pal: &Palette, location: &str) {
-        let name = self.remote_name(location);
-        let mut act = None;
-        ui.horizontal(|ui| {
-            if back_link(ui, pal, tr!("Network")).clicked() {
-                act = Some(Act::Back);
-            }
-        });
-        ui.label(RichText::new(&name).font(look::title(28.0)).color(pal.text));
-        ui.add_space(8.0);
-        let token = self.remote_link(location).map(|l| l.token.clone());
-        let Some(token) = token else {
-            let v = self.remote_view(location);
-            let not_paired = v.not_paired;
-            if not_paired {
-                ui.label(RichText::new(tr!("{name} no longer accepts this computer. Pair them again.", name = name)).color(pal.accent));
-                ui.add_space(4.0);
-            }
-            ui.label(
-                RichText::new(tr!(
-                    "To control {name} or use its library from here, pair this computer with it once: on {name}, open Settings → Network, turn on Share my library on the local network or Let paired computers control this player, and choose Pair a Computer…. Then type the code it shows.",
-                    name = name
-                ))
-                .color(pal.secondary),
-            );
-            ui.add_space(8.0);
-            let v = self.remote_view(location);
-            let pairing = v.pairing;
-            ui.horizontal(|ui| {
-                let edit = ui.add(egui::TextEdit::singleline(&mut v.code).hint_text("123456").desired_width(120.0));
-                let enter = edit.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
-                let label = if pairing { tr!("Pairing…") } else { tr!("Pair") };
-                if (ui.add_enabled(!pairing, egui::Button::new(label)).clicked() || enter) && !pairing {
-                    act = Some(Act::Pair);
-                }
-            });
-            if !v.pair_error.is_empty() {
-                ui.label(RichText::new(v.pair_error.clone()).color(pal.accent));
-            }
-            self.remote_act(location, act);
-            return;
-        };
-        // 2.16: its library, used here as this computer's own
-        ui.label(RichText::new(tr!("Its library")).font(look::title(17.0)).color(pal.text));
-        ui.add_space(4.0);
-        self.connect_button(ui, pal, location);
-        // asked what it plays every second while the page is shown
-        {
-            let v = self.remote_view(location);
-            if !v.asking && v.asked.is_none_or(|t| t.elapsed() >= POLL) {
-                v.asking = true;
-                v.asked = Some(Instant::now());
-                let _ = v.jobs.send(Job::Status(token.clone()));
-            }
-            ui.ctx().request_repaint_after(Duration::from_millis(250));
-        }
-        let v = self.remote_view(location);
-        if v.error == remote::NOT_CONTROLLED {
-            // 2.16: it shares its library with this computer, but is not controlled from here
-            ui.label(RichText::new(tr!("What it plays")).font(look::title(17.0)).color(pal.text));
-            ui.add_space(4.0);
-            ui.label(
-                RichText::new(tr!(
-                    "{name} does not let paired computers control what it plays. To control it from here, turn on Settings → Network → Let paired computers control this player on {name}.",
-                    name = name
-                ))
-                .color(pal.secondary),
-            );
-            ui.add_space(18.0);
-            if ui.button(tr!("Forget This Player")).on_hover_text(tr!("This computer no longer controls it. To remove the pairing there too, use Remove in its Settings → Network.")).clicked() {
-                act = Some(Act::Forget);
-            }
-            self.remote_act(location, act);
-            return;
-        }
-        if !v.error.is_empty() {
-            ui.label(RichText::new(tr!("{name} does not answer. Is the app open there, on the same network?", name = name)).color(pal.accent));
-            ui.label(RichText::new(realhires::i18n::tr_text(&v.error)).color(pal.secondary).small());
-            ui.add_space(6.0);
-        }
-        let Some((status, heard)) = v.status.clone() else {
-            if v.error.is_empty() {
-                ui.label(RichText::new(tr!("Connecting to {name}…", name = name)).color(pal.secondary));
-            }
-            self.remote_act(location, act);
-            return;
-        };
-        let cover = v.cover.as_ref().and_then(|(_, t)| t.clone());
-        // ---- what it plays
-        ui.horizontal(|ui| {
-            let (rect, _) = ui.allocate_exact_size(egui::vec2(120.0, 120.0), egui::Sense::hover());
-            match &cover {
-                Some(t) => {
-                    ui.painter().image(t.id(), rect, egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0)), egui::Color32::WHITE);
-                }
-                None => {
-                    ui.painter().rect_filled(rect, egui::CornerRadius::same(8), pal.zebra);
-                    crate::icons::paint(ui.painter(), egui::Rect::from_center_size(rect.center(), egui::vec2(36.0, 36.0)), Icon::Note, pal.secondary);
-                }
-            }
-            ui.add_space(12.0);
-            ui.vertical(|ui| match &status.song {
-                Some(song) => {
-                    ui.label(RichText::new(&song.title).font(look::title(20.0)).color(pal.text));
-                    let line = [song.artist.as_str(), song.album.as_str()].iter().filter(|s| !s.is_empty()).copied().collect::<Vec<_>>().join(" — ");
-                    ui.label(RichText::new(line).color(pal.secondary));
-                    ui.add_space(6.0);
-                    // the position, moving on between answers while it plays
-                    let v = self.remote.views.get_mut(location).unwrap();
-                    let len = song.length.max(0.0);
-                    let at = if status.playing { status.position + heard.elapsed().as_secs_f64() } else { status.position };
-                    let mut pos = v.seeking.unwrap_or(at.min(len));
-                    ui.horizontal(|ui| {
-                        ui.label(RichText::new(clock(pos)).color(pal.secondary).small());
-                        ui.spacing_mut().slider_width = 280.0;
-                        let r = ui.add(egui::Slider::new(&mut pos, 0.0..=len.max(0.1)).show_value(false));
-                        if r.dragged() || r.has_focus() {
-                            v.seeking = Some(pos);
-                        }
-                        if r.drag_stopped() || (r.changed() && !r.dragged()) {
-                            v.seeking = None;
-                            act = Some(Act::Send(Command::Seek(pos)));
-                        }
-                        ui.label(RichText::new(clock(len)).color(pal.secondary).small());
-                    });
-                }
-                None => {
-                    ui.label(RichText::new(tr!("Nothing is playing on {name}.", name = name)).color(pal.secondary));
-                }
-            });
-        });
-        ui.add_space(8.0);
-        ui.horizontal(|ui| {
-            let some = status.song.is_some();
-            if ui.add_enabled_ui(some, |ui| pill(ui, pal, Icon::Previous, tr!("Previous"))).inner.clicked() {
-                act = Some(Act::Send(Command::Previous));
-            }
-            let (icon, label) = if status.playing { (Icon::Pause, tr!("Pause")) } else { (Icon::Play, tr!("Play")) };
-            if ui.add_enabled_ui(some, |ui| pill(ui, pal, icon, label)).inner.clicked() {
-                act = Some(Act::Send(Command::PlayPause));
-            }
-            if ui.add_enabled_ui(some, |ui| pill(ui, pal, Icon::Next, tr!("Next"))).inner.clicked() {
-                act = Some(Act::Send(Command::Next));
-            }
-            ui.add_space(16.0);
-            let mut vol = (status.volume * 100.0).round();
-            ui.add_enabled_ui(!status.volume_fixed, |ui| {
-                ui.label(RichText::new(tr!("Volume")).color(pal.secondary));
-                ui.spacing_mut().slider_width = 140.0;
-                let r = ui.add(egui::Slider::new(&mut vol, 0.0..=100.0).show_value(false));
-                if r.drag_stopped() || (r.changed() && !r.dragged()) {
-                    act = Some(Act::Send(Command::Volume(vol / 100.0)));
-                }
-            });
-        });
-        if status.volume_fixed {
-            ui.label(RichText::new(tr!("{name} plays bit-perfect, so its volume is set on its amplifier or DAC.", name = name)).color(pal.secondary).small());
-        }
-        // ---- its Up Next
-        ui.add_space(14.0);
-        ui.label(RichText::new(tr!("Up Next")).font(look::title(17.0)).color(pal.text));
-        ui.add_space(4.0);
-        if status.up_next.is_empty() {
-            ui.label(RichText::new(tr!("Nothing comes after this song.")).color(pal.secondary));
-        }
-        let w = ui.available_width().min(720.0);
-        for (i, s) in status.up_next.iter().enumerate() {
-            ui.horizontal(|ui| {
-                let line = if s.artist.is_empty() { s.title.clone() } else { format!("{} — {}", s.title, s.artist) };
-                let r = ui.add_sized(egui::vec2((w - 150.0).max(120.0), 22.0), egui::Button::new(RichText::new(line).color(pal.text)).frame(false));
-                if r.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
-                    act = Some(Act::Send(Command::Jump(i)));
-                }
-                ui.label(RichText::new(clock(s.length)).color(pal.secondary).small());
-                if ui.small_button(tr!("Remove")).on_hover_text(tr!("Remove from Up Next")).clicked() {
-                    act = Some(Act::Send(Command::Remove(i)));
-                }
-            });
-        }
-        if status.up_next_count > status.up_next.len() {
-            ui.label(RichText::new(tr!("and {n} more", n = status.up_next_count - status.up_next.len())).color(pal.secondary));
-        }
-        // ---- its library
-        ui.add_space(14.0);
-        ui.label(RichText::new(tr!("Play from its library")).font(look::title(17.0)).color(pal.text));
-        ui.add_space(4.0);
-        let v = self.remote.views.get_mut(location).unwrap();
-        ui.horizontal(|ui| {
-            let edit = ui.add(egui::TextEdit::singleline(&mut v.query).hint_text(tr!("Songs, albums, artists")).desired_width(260.0));
-            let enter = edit.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
-            if ui.button(tr!("Search")).clicked() || enter {
-                act = Some(Act::Search);
-            }
-        });
-        if v.searching {
-            ui.label(RichText::new(tr!("Searching…")).color(pal.secondary));
-        }
-        match v.found.clone() {
-            Some(Err(e)) => {
-                ui.label(RichText::new(realhires::i18n::tr_text(&e)).color(pal.accent));
-            }
-            Some(Ok(found)) => {
-                if found.songs.is_empty() && found.albums.is_empty() {
-                    ui.label(RichText::new(tr!("Nothing in its library matches.")).color(pal.secondary));
-                }
-                for a in &found.albums {
-                    ui.horizontal(|ui| {
-                        let what = crate::player::plural(a.codes.len(), "song");
-                        let line = if a.artist.is_empty() { format!("{} ({what})", a.title) } else { format!("{} — {} ({what})", a.title, a.artist) };
-                        ui.label(RichText::new(line).color(pal.text));
-                        if ui.small_button(tr!("Play")).clicked() {
-                            act = Some(Act::Send(Command::Play { codes: a.codes.clone(), start: 0, name: a.title.clone() }));
-                        }
-                        if ui.small_button(tr!("Add to Queue")).clicked() {
-                            act = Some(Act::Send(Command::AddToQueue(a.codes.clone())));
-                        }
-                    });
-                }
-                for (i, s) in found.songs.iter().enumerate() {
-                    ui.horizontal(|ui| {
-                        let rest = [s.artist.as_str(), s.album.as_str()].iter().filter(|x| !x.is_empty()).copied().collect::<Vec<_>>().join(" · ");
-                        let line = if rest.is_empty() { s.title.clone() } else { format!("{} — {rest}", s.title) };
-                        ui.label(RichText::new(line).color(pal.text));
-                        if ui.small_button(tr!("Play")).clicked() {
-                            let codes: Vec<String> = found.songs.iter().map(|x| x.code.clone()).collect();
-                            act = Some(Act::Send(Command::Play { codes, start: i, name: v.query.trim().to_string() }));
-                        }
-                        if ui.small_button(tr!("Play Next")).clicked() {
-                            act = Some(Act::Send(Command::PlayNext(vec![s.code.clone()])));
-                        }
-                        if ui.small_button(tr!("Add to Queue")).clicked() {
-                            act = Some(Act::Send(Command::AddToQueue(vec![s.code.clone()])));
-                        }
-                    });
-                }
-            }
-            None => {}
-        }
-        ui.add_space(18.0);
-        if ui.button(tr!("Forget This Player")).on_hover_text(tr!("This computer no longer controls it. To remove the pairing there too, use Remove in its Settings → Network.")).clicked() {
-            act = Some(Act::Forget);
-        }
-        let _ = token;
-        self.remote_act(location, act);
-    }
-
-    fn remote_act(&mut self, location: &str, act: Option<Act>) {
-        match act {
-            Some(Act::Send(c)) => self.remote_send(location, c),
-            Some(Act::Pair) => self.remote_pair(location),
-            Some(Act::Search) => self.remote_search(location),
-            Some(Act::Forget) => {
-                self.remote_forget(location);
-                self.go(Page::Network(String::new()));
-            }
-            Some(Act::Back) => self.go(Page::Network(String::new())),
-            None => {}
         }
     }
 }

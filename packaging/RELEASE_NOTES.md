@@ -1,12 +1,25 @@
 **Desktop version.** This release is the desktop app for Windows, macOS and Linux. The Android app is separate and is not part of this release.
 
-## What's new in 2.50.5
+## What's new in 2.52.0
 
-### Genres on the Song Map no longer overlap
+### Play songs on your PC from your phone
 
-- **Genres with ⚠ have a place of their own.** A genre that the map does not have was written on top of the map's own names and cut them off. It now stands at the nearest place where its name has room, and so do the genres you added or renamed on the map. The map's own genres stay where they are.
-- **Zoomed out to 50 %**, the names are small enough not to cover each other.
-- **Zooming in near the foot of the map**, where jazz and classical are, no longer moves the genre you found out of view.
+- **Play On lists your paired computers.** On your phone (Android app 1.8.0) or on another computer, open **Play On** and choose your PC: the songs you play there come out of the PC's speakers, with nothing to touch at the PC. Pause, Next, the seek bar and the volume work from where you are.
+- **Songs the PC has are played from the PC**, with its own equalizer, DSP chain and output, bit-perfect too. A song it does not have is fetched from the phone while it plays; nothing is copied.
+- **It plays on by itself.** The PC gets the song and up to 50 that follow, so it goes on when the phone sleeps. When somebody plays something else on the PC, the phone has its song back, paused where it was.
+- To allow it, turn on **Settings → Network → Let paired computers control this player** on the PC and pair the two once. The PC needs this version.
+
+### Your PC's library, without connecting by hand
+
+- **It connects by itself.** When a computer whose library you use is off or not reachable yet, the app keeps asking for it and connects as soon as it answers. You no longer have to press **Try Again**. While a song plays it waits, or you choose **Open Now**.
+- **A PC that has just started answers at once.** Until now its library could stay unavailable to other devices until somebody moved the mouse in the app.
+
+### Fixed
+
+- **Settings → Network** shows the complete address for a phone's browser, with its port (such as `http://192.168.1.20:52101/`). Without it the page did not open.
+- A computer that cannot be reached is described in words, with what to check, instead of an address and a system error.
+
+This was tried with two running copies of the app, not yet with a real phone and PC.
 
 ## Download
 
