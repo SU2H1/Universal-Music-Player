@@ -490,7 +490,7 @@ pub fn is_phone(ctx: &egui::Context) -> bool {
     r.width() < PHONE_WIDTH || (r.height() < PHONE_WIDTH && r.width() < PHONE_SIDEWAYS)
 }
 
-/// 2.52: a text box with the keyboard stays in view on a phone: the keyboard takes the lower half
+/// 2.53: a text box with the keyboard stays in view on a phone: the keyboard takes the lower half
 /// of the window, and the page scrolls until the box stands over it (the user's report of
 /// 2026-12-25: a search box at the end of a page, "text doesn't work, keyboard just pops up").
 /// Called with the box's response each frame, inside the page's scroll area.

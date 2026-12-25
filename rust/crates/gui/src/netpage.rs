@@ -136,7 +136,7 @@ fn holds_songs(class: &str) -> bool {
     ["album", "playlist", "person", "genre"].iter().any(|k| class.contains(k))
 }
 
-/// The id of the box for a computer's address, whatever stands above it (2.52).
+/// The id of the box for a computer's address, whatever stands above it (2.53).
 pub fn address_id() -> egui::Id {
     egui::Id::new("network-address")
 }
@@ -215,7 +215,7 @@ impl Player {
                             realhires::applog::info("Sharing", &format!("The library is shared on the local network as {:?} (port {}).", server.name(), server.port));
                             self.net.server = Some(server);
                             self.net.share_error.clear();
-                            self.remote.next_check = Instant::now(); // (2.52: offered to paired computers at once)
+                            self.remote.next_check = Instant::now(); // (2.53: offered to paired computers at once)
                         }
                         Ok(server) => stop_later(server),
                         Err(e) => {
@@ -468,7 +468,7 @@ impl Player {
         // 2.43: songs copied from a computer to a phone, on each of them
         let phone = crate::phone::is_phone(ui.ctx());
         if phone {
-            // 2.52: first the libraries this phone can use, then the computers to pair with
+            // 2.53: first the libraries this phone can use, then the computers to pair with
             self.phone_libraries(ui, pal);
             if matches!(&self.page, Page::Network(k) if k.is_empty()) {
                 self.remote_players_list(ui, pal);

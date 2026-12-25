@@ -1,4 +1,4 @@
-//! 2.52: Play On a paired computer, as the user asked on 2026-12-25 ("I want to play songs on my
+//! 2.53: Play On a paired computer, as the user asked on 2026-12-25 ("I want to play songs on my
 //! pc via apk"): the songs of this copy (the phone) play on another one (the PC) that lets paired
 //! computers control it.
 //!
@@ -31,7 +31,7 @@ pub const MAX_ITEMS: usize = 60;
 pub const FOLLOWING: usize = 50;
 
 /// The sentences of this module that the app shows (each has its Japanese).
-pub const TOO_OLD: &str = "The app on that computer is an older version, which cannot play songs sent to it. Update it there: this needs version 2.52 or later.";
+pub const TOO_OLD: &str = "The app on that computer is an older version, which cannot play songs sent to it. Update it there: this needs version 2.53 or later.";
 pub const SENTENCES: [&str; 1] = [TOO_OLD];
 
 /// A song sent to the other computer.

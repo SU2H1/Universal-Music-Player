@@ -22,7 +22,7 @@
 //!   and then uses the same requests as another copy: `/status`, `/command`, `/search` and
 //!   `/cover/`.  Its texts are the app's, in the app's language ([`Hub::set_page_texts`]); the
 //!   page loads nothing from anywhere else.
-//! * 2.52: `/play-on` takes the songs of a paired copy that plays them here (`playthere`): the
+//! * 2.53: `/play-on` takes the songs of a paired copy that plays them here (`playthere`): the
 //!   hub keeps the orders for the app ([`Hub::take_play_on`]) and what the app says about them
 //!   ([`Hub::set_report`]); [`play_on`] and [`play_on_report`] are the other copy's side.
 
@@ -545,7 +545,7 @@ pub struct Hub {
     waker: Mutex<Option<Box<dyn Fn() + Send + Sync>>>,
     /// 2.16: whether paired computers may control the player (`remote_control`)
     control: AtomicBool,
-    /// 2.52: the library is shared, but not read yet
+    /// 2.53: the library is shared, but not read yet
     opening: AtomicBool,
     /// 2.16: the library offered to paired computers (None: not offered)
     offer: RwLock<Option<Offer>>,
@@ -555,10 +555,10 @@ pub struct Hub {
     page: RwLock<String>,
     /// 2.43: songs, playlists and marks a paired computer sends (`receive_songs`)
     inbox: crate::transfer::Inbox,
-    /// 2.52: songs of a paired copy to play here, and what the app says about them (`playthere`)
+    /// 2.53: songs of a paired copy to play here, and what the app says about them (`playthere`)
     play_on: Mutex<Vec<crate::playthere::Received>>,
     report: RwLock<(crate::playthere::Report, Option<Instant>)>,
-    /// 2.52: when that copy last asked or ordered something
+    /// 2.53: when that copy last asked or ordered something
     heard: Mutex<Option<Instant>>,
 }
 
@@ -597,12 +597,12 @@ impl Hub {
         })
     }
 
-    /// 2.52: what a paired copy that plays here asked for since the last call, in order.
+    /// 2.53: what a paired copy that plays here asked for since the last call, in order.
     pub fn take_play_on(&self) -> Vec<crate::playthere::Received> {
         std::mem::take(&mut *self.play_on.lock().unwrap_or_else(|e| e.into_inner()))
     }
 
-    /// 2.52: how the songs a paired copy sent are doing, for its next question.
+    /// 2.53: how the songs a paired copy sent are doing, for its next question.
     pub fn set_report(&self, report: crate::playthere::Report) {
         *self.report.write().unwrap_or_else(|e| e.into_inner()) = (report, Some(Instant::now()));
     }
@@ -617,7 +617,7 @@ impl Hub {
         r
     }
 
-    /// 2.52: how long ago the paired copy that plays here was heard (None: never).
+    /// 2.53: how long ago the paired copy that plays here was heard (None: never).
     pub fn heard(&self) -> Option<Duration> {
         self.heard.lock().unwrap_or_else(|e| e.into_inner()).map(|t| t.elapsed())
     }
@@ -647,7 +647,7 @@ impl Hub {
         self.control.load(Ordering::Relaxed)
     }
 
-    /// 2.52: whether the library, not offered yet, is about to be (the app has just started):
+    /// 2.53: whether the library, not offered yet, is about to be (the app has just started):
     /// a paired phone then asks again soon instead of saying that it is not shared.
     pub fn set_opening(&self, on: bool) {
         self.opening.store(on, Ordering::Relaxed);
@@ -850,7 +850,7 @@ fn hex(bytes: &[u8]) -> String {
     bytes.iter().map(|b| format!("{b:02x}")).collect()
 }
 
-/// 2.52: the name of a new Play On a paired computer (`playthere`).
+/// 2.53: the name of a new Play On a paired computer (`playthere`).
 pub fn new_session() -> String {
     hex(&random::<12>())
 }
@@ -899,7 +899,7 @@ pub struct Server {
     threads: Vec<JoinHandle<()>>,
 }
 
-/// 2.52: where a phone's browser finds the page of the player at `ip`.
+/// 2.53: where a phone's browser finds the page of the player at `ip`.
 pub fn page_address(ip: IpAddr, port: u16) -> String {
     format!("http://{}/", SocketAddr::new(ip, port))
 }
@@ -955,7 +955,7 @@ impl Server {
         }
     }
 
-    /// 2.52: the address of the page for a phone's browser.  The port is always in it: a
+    /// 2.53: the address of the page for a phone's browser.  The port is always in it: a
     /// browser asks port 80 when an address names none (the user's report of 2026-12-25).
     pub fn page_address(&self) -> String {
         let ip = netshare::local_ip_towards(SocketAddr::from((SSDP_ADDR, SSDP_PORT))).unwrap_or(IpAddr::V4(Ipv4Addr::LOCALHOST));
@@ -1150,7 +1150,7 @@ fn handle(mut stream: TcpStream, shared: &Shared) -> std::io::Result<()> {
             let q = query_value(&req.target, "q");
             send_json(&mut stream, 200, &hub.songs().search(&q).to_json())
         }
-        // 2.52: the songs of a paired copy that plays them here (`playthere`)
+        // 2.53: the songs of a paired copy that plays them here (`playthere`)
         ("GET", "/play-on") => {
             *hub.heard.lock().unwrap_or_else(|e| e.into_inner()) = Some(Instant::now());
             send_json(&mut stream, 200, &hub.report().to_json())
@@ -1177,7 +1177,7 @@ fn handle(mut stream: TcpStream, shared: &Shared) -> std::io::Result<()> {
         // 2.16: the connected library
         ("GET", "/library") => {
             let since = query_value(&req.target, "since").parse::<u64>().ok();
-            // (2.52: an app that stands idle in the background looks at what it offers again)
+            // (2.53: an app that stands idle in the background looks at what it offers again)
             hub.wake();
             match hub.library(since) {
                 None => {
@@ -1392,7 +1392,7 @@ pub(crate) fn answer(resp: Result<ureq::Response, ureq::Error>) -> Result<String
 /// The start of the error of a device that could not be reached at all.
 const NO_ANSWER: &str = "The other device did not answer";
 
-/// 2.52: whether `error` says that the other device could not be reached (it is off, the app is
+/// 2.53: whether `error` says that the other device could not be reached (it is off, the app is
 /// not open there, another network), not that it answered and refused. The app then says what to
 /// check instead of the error, which names an address and goes to the log.
 pub fn unreachable(error: &str) -> bool {
@@ -1431,7 +1431,7 @@ pub fn command(base: &str, token: &str, c: &Command) -> Result<(), String> {
     answer(req.send_string(&c.to_json())).map(|_| ())
 }
 
-/// 2.52: an answer about `/play-on`: a version before it does not know the address, and a
+/// 2.53: an answer about `/play-on`: a version before it does not know the address, and a
 /// computer that cannot be reached now may answer in a moment.
 fn play_on_answer(resp: Result<ureq::Response, ureq::Error>) -> Result<String, Trouble> {
     match resp {
@@ -1451,14 +1451,14 @@ fn play_on_answer(resp: Result<ureq::Response, ureq::Error>) -> Result<String, T
     }
 }
 
-/// 2.52: asks the player at `base` to play songs of this copy, or what to do with them.
+/// 2.53: asks the player at `base` to play songs of this copy, or what to do with them.
 pub fn play_on(base: &str, token: &str, request: &crate::playthere::Request) -> Result<(), Trouble> {
     local(base).map_err(Trouble::Refused)?;
     let req = agent().post(&format!("{base}/play-on")).set("Authorization", &format!("Bearer {token}")).set("Content-Type", "application/json");
     play_on_answer(req.send_string(&request.to_json())).map(|_| ())
 }
 
-/// 2.52: how the songs sent to the player at `base` are doing.
+/// 2.53: how the songs sent to the player at `base` are doing.
 pub fn play_on_report(base: &str, token: &str) -> Result<crate::playthere::Report, Trouble> {
     local(base).map_err(Trouble::Refused)?;
     let text = play_on_answer(get(base, token, "/play-on").call())?;
@@ -1525,9 +1525,9 @@ pub fn cover(base: &str, token: &str, code: &str) -> Result<Vec<u8>, String> {
 mod tests {
     use super::*;
 
-    /// 2.52: an address nobody answers at is told from a refusal.
+    /// 2.53: an address nobody answers at is told from a refusal.
     #[test]
-    fn a_device_that_is_not_there_is_unreachable_252() {
+    fn a_device_that_is_not_there_is_unreachable_253() {
         let port = {
             let free = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
             free.local_addr().unwrap().port()
@@ -1537,10 +1537,10 @@ mod tests {
         assert!(SENTENCES.iter().all(|s| !unreachable(s)) && crate::connlib::SENTENCES.iter().all(|s| !unreachable(s)));
     }
 
-    /// 2.52 (the user's report of 2026-12-25): the page's address was shown without its port,
+    /// 2.53 (the user's report of 2026-12-25): the page's address was shown without its port,
     /// which a browser cannot open.
     #[test]
-    fn the_phones_page_address_names_its_port_252() {
+    fn the_phones_page_address_names_its_port_253() {
         assert_eq!(page_address(IpAddr::from([10, 1, 2, 3]), DEFAULT_PORT), "http://10.1.2.3:52101/");
         assert_eq!(page_address(IpAddr::from([10, 1, 2, 3]), 40000), "http://10.1.2.3:40000/");
         assert_eq!(page_address("fd00::1".parse().unwrap(), DEFAULT_PORT), "http://[fd00::1]:52101/");

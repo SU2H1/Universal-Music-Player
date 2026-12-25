@@ -1,6 +1,6 @@
 {
   "strings": {
-    "The app on that computer is an older version, which cannot play songs sent to it. Update it there: this needs version 2.52 or later.": "相手のコンピュータのアプリは古いバージョンのため、送られた曲を再生できません。相手のアプリを更新してください（2.52 以降が必要です）。",
+    "The app on that computer is an older version, which cannot play songs sent to it. Update it there: this needs version 2.53 or later.": "相手のコンピュータのアプリは古いバージョンのため、送られた曲を再生できません。相手のアプリを更新してください（2.53 以降が必要です）。",
     "{computer} (paired computer)": "{computer}（ペアリングしたコンピュータ）",
     "Not known here: the songs play on a paired computer": "ここではわかりません：曲はペアリングしたコンピュータで再生されています",
     "It cannot be reached now. Is the app open there?": "今は接続できません。相手のコンピュータでアプリが開いているか確認してください。",

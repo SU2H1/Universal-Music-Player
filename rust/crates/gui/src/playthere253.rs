@@ -1,4 +1,4 @@
-//! 2.52: Play On a paired computer (the tests, Rust app only), as the user asked on 2026-12-25:
+//! 2.53: Play On a paired computer (the tests, Rust app only), as the user asked on 2026-12-25:
 //! "I want to play songs on my pc via apk"; headlessly in a 1024 x 768 window like the CI
 //! runners' screens.  Everything runs on 127.0.0.1.
 //!
@@ -133,10 +133,10 @@ fn order_until(ctx: &egui::Context, p: &mut Player, hub: &Hub, what: &str, wante
 }
 
 #[test]
-fn songs_play_on_a_paired_computer_252() {
+fn songs_play_on_a_paired_computer_253() {
     let _env = crate::TEST_ENV.lock().unwrap_or_else(|e| e.into_inner());
     i18n::set_thread_language("English");
-    let tmp = std::env::temp_dir().join(format!("rhr-playthere252a-{}", std::process::id()));
+    let tmp = std::env::temp_dir().join(format!("rhr-playthere253a-{}", std::process::id()));
     isolate(&tmp);
     let music = tmp.join("Music");
     let songs: Vec<String> = ["One", "Two", "Three"].iter().enumerate().map(|(i, t)| song(&music, i + 1, t, 6.0)).collect();
@@ -240,10 +240,10 @@ fn songs_play_on_a_paired_computer_252() {
 }
 
 #[test]
-fn a_paired_phones_songs_play_here_252() {
+fn a_paired_phones_songs_play_here_253() {
     let _env = crate::TEST_ENV.lock().unwrap_or_else(|e| e.into_inner());
     i18n::set_thread_language("English");
-    let tmp = std::env::temp_dir().join(format!("rhr-playthere252b-{}", std::process::id()));
+    let tmp = std::env::temp_dir().join(format!("rhr-playthere253b-{}", std::process::id()));
     isolate(&tmp);
     let music = tmp.join("Music");
     let own: Vec<String> = ["One", "Two"].iter().enumerate().map(|(i, t)| song(&music, i + 1, t, 4.0)).collect();

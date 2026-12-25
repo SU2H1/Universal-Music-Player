@@ -12,7 +12,7 @@ Open **☰** (the side menu), tap **Network**, and tap your PC's library. That i
 
 **Play On** in the full-screen player lists your PC beside **This Phone**. Choose it, and your songs come out of the PC's speakers, controlled from the phone. The PC plays its own copy of a song it has, and fetches one it does not have from the phone. When somebody plays something else on the PC, or it stops answering, your song is back on the phone, paused where it was.
 
-The PC needs the desktop app 2.52.0 or later, with **Settings → Network → Let paired computers control this player** turned on.
+The PC needs the desktop app 2.53.0 or later, with **Settings → Network → Let paired computers control this player** turned on.
 
 ### Fixed
 

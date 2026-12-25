@@ -1,4 +1,4 @@
-//! 2.52 / Android 1.8.0: a computer's library on the phone (the tests, Rust app only), in the
+//! 2.53 / Android 1.8.0: a computer's library on the phone (the tests, Rust app only), in the
 //! user's words of 2026-12-25: "Like press side bar press network, access x library. Something
 //! simple"; headlessly in the window of a phone held upright (412 x 915 points).  The computer is
 //! a core `remote::Server` with its `Hub` and a `netshare` server for its songs, on 127.0.0.1.
@@ -198,10 +198,10 @@ fn phone(ctx: &egui::Context, tmp: &std::path::Path) -> (Player, Track) {
 }
 
 #[test]
-fn a_computers_library_is_one_tap_away_on_a_phone_252() {
+fn a_computers_library_is_one_tap_away_on_a_phone_253() {
     let _env = crate::TEST_ENV.lock().unwrap_or_else(|e| e.into_inner());
     i18n::set_thread_language("English");
-    let tmp = std::env::temp_dir().join(format!("rhr-phonelib252a-{}", std::process::id()));
+    let tmp = std::env::temp_dir().join(format!("rhr-phonelib253a-{}", std::process::id()));
     isolate(&tmp);
     let pc_songs: Vec<Track> = ["One", "Two", "Three"].iter().enumerate().map(|(i, t)| song(&tmp.join("PC"), i + 1, t, "Desk Album", 3)).collect();
     let media = netshare::Server::start(
@@ -352,10 +352,10 @@ fn type_into(ctx: &egui::Context, p: &mut Player, id: egui::Id, text: &str) -> T
 }
 
 #[test]
-fn a_computers_page_fits_a_phone_and_is_typed_into_252() {
+fn a_computers_page_fits_a_phone_and_is_typed_into_253() {
     let _env = crate::TEST_ENV.lock().unwrap_or_else(|e| e.into_inner());
     i18n::set_thread_language("English");
-    let tmp = std::env::temp_dir().join(format!("rhr-phonelib252b-{}", std::process::id()));
+    let tmp = std::env::temp_dir().join(format!("rhr-phonelib253b-{}", std::process::id()));
     isolate(&tmp);
     let long = "A Song Whose Name Is Much Longer Than The Screen Of Any Phone Is Wide (2026 Remaster)";
     let pc_songs: Vec<Track> = (1..=9)

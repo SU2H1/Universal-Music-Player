@@ -1940,7 +1940,7 @@ impl Engine {
         self.stop();
         self.remote = remote;
         self.remote_track = None;
-        // (2.52: a paired computer keeps the volume it has)
+        // (2.53: a paired computer keeps the volume it has)
         if let Some(r) = self.remote.as_ref().filter(|r| !r.is_computer()) {
             if !(self.bit_perfect && self.gain() >= 1.0) {
                 r.set_volume(realhires::netplay::volume_percent(self.gain()));
@@ -1953,14 +1953,14 @@ impl Engine {
         self.remote.as_ref()
     }
 
-    /// 2.52: the songs that follow the one of `after`, for the paired computer they play on.
+    /// 2.53: the songs that follow the one of `after`, for the paired computer they play on.
     pub fn set_following(&self, after: u64, songs: Vec<(String, Option<realhires::musiclib::Track>)>) {
         if let Some(r) = &self.remote {
             r.set_following(after, songs.into_iter().map(|(path, t)| (self.shared.new_id(), path, t)).collect());
         }
     }
 
-    /// 2.52: whether the songs play on a paired computer.
+    /// 2.53: whether the songs play on a paired computer.
     pub fn on_computer(&self) -> bool {
         self.remote.as_ref().is_some_and(|r| r.is_computer())
     }

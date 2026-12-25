@@ -1,4 +1,4 @@
-//! 2.52: Play On a paired computer, as the user asked on 2026-12-25 ("I want to play songs on my
+//! 2.53: Play On a paired computer, as the user asked on 2026-12-25 ("I want to play songs on my
 //! pc via apk"; core `playthere.rs`): this copy's side of it.
 //!
 //! `playon::Remote` holds either a network player or such a computer (`playon::Target`); this is

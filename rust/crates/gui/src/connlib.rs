@@ -15,7 +15,7 @@
 //!   above every page names the PC and has **Disconnect** (`connected_bar()`), which puts the
 //!   Mac's own library back (`disconnect_library()`).  The choice is kept in player.json
 //!   (`connected_library`) and made again at the next start.
-//! * 2.52 (the user's words of 2026-12-25, "I just want to connect it via smartphone not needing
+//! * 2.53 (the user's words of 2026-12-25, "I just want to connect it via smartphone not needing
 //!   to open up other apps"): the connection is made again by itself.  The choice is kept as soon
 //!   as it is made; while the PC cannot be reached it is tried again (`pause_after()`), at once
 //!   when the app is shown again, until it answers or another library is chosen.  A connection
@@ -43,14 +43,14 @@ use crate::player::{LibView, Page, Player};
 
 /// How often the other computer is asked whether its library changed.
 pub const POLL: Duration = Duration::from_secs(5);
-/// ...and while the app is hidden (2.52: a phone in a pocket).
+/// ...and while the app is hidden (2.53: a phone in a pocket).
 const POLL_HIDDEN: Duration = Duration::from_secs(30);
 /// How long after a failed send the changes are sent again.
 const RETRY: Duration = Duration::from_secs(10);
-/// 2.52: how long the music must have stopped before a library that connected by itself opens.
+/// 2.53: how long the music must have stopped before a library that connected by itself opens.
 const QUIET: Duration = Duration::from_secs(60);
 
-/// 2.52: how long after the failed attempt number `tries` (from 0) a computer that did not answer
+/// 2.53: how long after the failed attempt number `tries` (from 0) a computer that did not answer
 /// is asked again: soon at first (the network of a phone just switched on), then less often. One
 /// that answered and refused (its library is not shared now) is asked less often from the start.
 fn pause_after(tries: u32, error: &str) -> Duration {
@@ -62,7 +62,7 @@ fn pause_after(tries: u32, error: &str) -> Duration {
     })
 }
 
-/// 2.52: whether asking again can help: not when the pairing was removed there, or its answer is
+/// 2.53: whether asking again can help: not when the pairing was removed there, or its answer is
 /// of a version this one cannot read.
 fn worth_asking_again(error: &str) -> bool {
     error != remote::NOT_PAIRED && error != connlib::BAD_LIBRARY
@@ -106,12 +106,12 @@ pub struct Connected {
     retry_at: Option<Instant>,
     /// why the other computer did not answer ("" while it answers)
     pub error: String,
-    /// 2.52: the answers missed in a row: one alone is not shown (a phone's Wi-Fi waking up)
+    /// 2.53: the answers missed in a row: one alone is not shown (a phone's Wi-Fi waking up)
     misses: u32,
 }
 
 impl Connected {
-    /// 2.52: the other computer did not answer.
+    /// 2.53: the other computer did not answer.
     fn missed(&mut self, error: String) {
         if self.misses == 0 {
             realhires::applog::warning("Network", &format!("The library of {}: {error}", self.name));
@@ -136,18 +136,18 @@ pub struct ConnLib {
     pub error: String,
     /// the connection kept in player.json was tried at this start
     started: bool,
-    /// 2.52: how often the connection failed in a row, and when it is made again (None: not by
+    /// 2.53: how often the connection failed in a row, and when it is made again (None: not by
     /// itself)
     tries: u32,
     pub(crate) retry_at: Option<Instant>,
-    /// 2.52: the user chose this library just now, so it opens at once
+    /// 2.53: the user chose this library just now, so it opens at once
     asked: bool,
-    /// 2.52: a library that connected by itself while a song plays: it opens when nothing plays
+    /// 2.53: a library that connected by itself while a song plays: it opens when nothing plays
     ready: Option<(String, Snapshot, Sender<Job>)>,
-    /// 2.52: a song has played since the app started, and since when none plays
+    /// 2.53: a song has played since the app started, and since when none plays
     heard: bool,
     quiet: Option<Instant>,
-    /// 2.52: the window was hidden at the last tick
+    /// 2.53: the window was hidden at the last tick
     hidden: bool,
     tx: Sender<Msg>,
     rx: Receiver<Msg>,
@@ -195,12 +195,12 @@ impl ConnLib {
         self.tries
     }
 
-    /// 2.52: the player whose library waits for the music to stop.
+    /// 2.53: the player whose library waits for the music to stop.
     pub fn ready_at(&self) -> Option<&str> {
         self.ready.as_ref().map(|(l, _, _)| l.as_str())
     }
 
-    /// 2.52: the connection failed and is made again by itself.
+    /// 2.53: the connection failed and is made again by itself.
     pub fn waiting(&self) -> bool {
         self.connected.is_none() && self.retry_at.is_some()
     }
@@ -231,7 +231,7 @@ fn prefix_of(host: &str, media_port: u16) -> String {
     connlib::media_url(host, media_port, "", "").trim_end_matches('.').to_string()
 }
 
-/// 2.52: whether `page` shows something of the library in use that another library has not (an
+/// 2.53: whether `page` shows something of the library in use that another library has not (an
 /// album, a playlist, a folder…), so it cannot stay when the library changes; and the Network
 /// page, where the library was chosen.
 fn shows_a_library(page: &Page) -> bool {
@@ -269,7 +269,7 @@ impl Player {
     }
 
     /// Uses the library of the paired player at `location` instead of this computer's own. The
-    /// choice is kept (2.52), so it is made again by itself while that computer does not answer.
+    /// choice is kept (2.53), so it is made again by itself while that computer does not answer.
     pub fn connect_library(&mut self, location: &str) {
         if self.connlib.connected.as_ref().is_some_and(|c| c.location == location) {
             return;
@@ -312,7 +312,7 @@ impl Player {
         true
     }
 
-    /// 2.52: the connection could not be made: it is tried again after a while.
+    /// 2.53: the connection could not be made: it is tried again after a while.
     fn connecting_failed(&mut self, location: &str, error: String) {
         if self.connlib.error != error {
             // (once per reason: it may be tried for hours)
@@ -327,7 +327,7 @@ impl Player {
         self.connlib.error = error;
     }
 
-    /// 2.52: a song plays, or did until a moment ago: a library that connected by itself waits.
+    /// 2.53: a song plays, or did until a moment ago: a library that connected by itself waits.
     fn music_on(&mut self) -> bool {
         if self.is_playing() {
             self.connlib.heard = true;
@@ -338,7 +338,7 @@ impl Player {
         self.connlib.heard && self.now.is_some() && since.elapsed() < QUIET
     }
 
-    /// 2.52: each tick: the app shown again asks at once, a failed connection is made again when
+    /// 2.53: each tick: the app shown again asks at once, a failed connection is made again when
     /// its time has come (not while the app is hidden), and a library that waited opens.
     fn connlib_again(&mut self) {
         let hidden = self.ctx.input(|i| i.viewport().visible()) == Some(false);
@@ -437,7 +437,7 @@ impl Player {
                     if self.connlib.asked || !self.music_on() {
                         self.enter_connected(location, snap, jobs);
                     } else {
-                        self.connlib.ready = Some((location, snap, jobs)); // 2.52: not over the music
+                        self.connlib.ready = Some((location, snap, jobs)); // 2.53: not over the music
                     }
                 }
                 Ok(None) => self.connecting_failed(&location, connlib::BAD_LIBRARY.to_string()),
@@ -500,7 +500,7 @@ impl Player {
         let name = if snap.name.trim().is_empty() { self.remote_name(&location) } else { snap.name.clone() };
         let prefix = prefix_of(&host, snap.media_port);
         self.leave_playing();
-        // 2.52: from one computer's library to another's: this computer's own lists first
+        // 2.53: from one computer's library to another's: this computer's own lists first
         if let Some(c) = self.connlib.connected.take() {
             self.put_own_back(c);
         }
@@ -539,7 +539,7 @@ impl Player {
             misses: 0,
         });
         self.save_state();
-        // 2.52: a connection made by itself leaves the page that is shown, unless it shows
+        // 2.53: a connection made by itself leaves the page that is shown, unless it shows
         // something of the library left behind
         let asked = std::mem::take(&mut self.connlib.asked);
         if asked || shows_a_library(&self.page) {
@@ -552,7 +552,7 @@ impl Player {
     /// A newer snapshot of the library in use.
     fn refresh_connected(&mut self, snap: Snapshot) {
         let Some(c) = self.connlib.connected.as_mut() else { return };
-        // 2.52: the app there was started again and its songs have another port
+        // 2.53: the app there was started again and its songs have another port
         c.prefix = prefix_of(&c.host, snap.media_port);
         let local = snap.for_host(&c.host);
         let songs_changed = {
@@ -679,7 +679,7 @@ impl Player {
         let server = self.net.server.as_ref().filter(|s| !s.is_media_only())?;
         let data = Data::of(&self.state);
         let mut h = std::collections::hash_map::DefaultHasher::new();
-        server.port.hash(&mut h); // 2.52: the songs' addresses hold it
+        server.port.hash(&mut h); // 2.53: the songs' addresses hold it
         self.lib.gen.hash(&mut h);
         self.remote.songs_gen.hash(&mut h);
         self.history_gen.hash(&mut h);
@@ -819,7 +819,7 @@ impl Player {
         }
     }
 
-    /// 2.52: why the other computer's library cannot be used now, and that the app keeps trying.
+    /// 2.53: why the other computer's library cannot be used now, and that the app keeps trying.
     fn connected_error(&self, name: &str, error: &str, trying: bool) -> String {
         let mut text = self.reach_error(name, error);
         if trying {

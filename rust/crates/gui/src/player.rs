@@ -1251,10 +1251,10 @@ pub struct Player {
     pub mini: crate::miniplayer::Mini,
     /// 2.11: the page the queue was started from (the full-screen player's "Playing from" opens it)
     pub queue_page: Option<Page>,
-    /// 2.52: how many queues there were (whether the queue is still the one made for the songs a
+    /// 2.53: how many queues there were (whether the queue is still the one made for the songs a
     /// paired computer sent, `playhere.rs`)
     pub(crate) queue_gen: u64,
-    /// 2.52: the songs of a paired copy that play here
+    /// 2.53: the songs of a paired copy that play here
     pub(crate) play_here: Option<crate::playhere::Here>,
     /// 2.11: the Mainstream layout's icon rail, top bar and Library chips (`rail.rs`)
     pub rail: crate::rail::RailState,
@@ -2069,7 +2069,7 @@ impl Player {
     /// Tell the engine which song follows gaplessly.
     pub fn update_next(&mut self) {
         if self.engine.on_computer() {
-            // 2.52: a paired computer gets the songs that follow, so it goes on by itself
+            // 2.53: a paired computer gets the songs that follow, so it goes on by itself
             let stops = self.sleep == Some(SleepTimer::EndOfSong) || self.stage_holds();
             if let Some(token) = self.now.as_ref().filter(|n| n.active).map(|n| n.token) {
                 self.engine.set_following(token, if stops { vec![] } else { self.following() });
@@ -2371,7 +2371,7 @@ impl Player {
 
     pub fn set_volume(&mut self, v: f64) {
         if let Some(r) = self.engine.remote().filter(|r| r.is_computer()) {
-            r.set_volume_there(v.clamp(0.0, 1.0)); // 2.52: the volume of the computer that plays
+            r.set_volume_there(v.clamp(0.0, 1.0)); // 2.53: the volume of the computer that plays
             return;
         }
         if self.scanner.cfg.bit_perfect {
@@ -2385,7 +2385,7 @@ impl Player {
 
     pub fn toggle_mute(&mut self) {
         if let Some(r) = self.engine.remote().filter(|r| r.is_computer()) {
-            // 2.52: the computer that plays, back to the volume it had
+            // 2.53: the computer that plays, back to the volume it had
             match r.volume() {
                 Some((v, false)) if v > 0.0 => {
                     self.play_on.before_mute = v;
@@ -2457,7 +2457,7 @@ impl Player {
                         continue; // 2.42: a transition to another song
                     }
                     if self.engine.on_computer() {
-                        self.followed_there(token, path); // 2.52
+                        self.followed_there(token, path); // 2.53
                         continue;
                     }
                     // a song that followed gaplessly (or that the song before faded into)
@@ -2504,7 +2504,7 @@ impl Player {
                     if !self.now.as_ref().is_some_and(|n| n.token == token) {
                         continue;
                     }
-                    self.play_here_trouble(&message); // 2.52: the phone whose song it is hears it
+                    self.play_here_trouble(&message); // 2.53: the phone whose song it is hears it
                     self.fail_streak += 1;
                     let total = self.queue.as_ref().map(|q| q.order.len()).unwrap_or(1).max(1);
                     let go_on = self.fail_streak < total.min(50);
@@ -3980,6 +3980,7 @@ impl Player {
         // 2.6 (1ac): Esc closes a menu open when the frame began, and only then clears a page's search box
         self.page_search.popup_open = egui::Popup::is_any_open(&ctx);
         self.page_search.box_rect = None;
+        self.idle_tick(&ctx); // 2.52: an add-on's stage that comes when nobody uses the player
         self.keys(&ctx);
         let pal = look::current(&ctx);
 
@@ -4167,6 +4168,7 @@ impl Player {
         self.remote_tick();
         self.connlib_tick();
         self.device_eq_tick();
+        self.keep_awake(false); // 2.52
         if self.mini.open {
             self.covers.poll(ctx); // 2.41: the next song's cover, for the mini player
             self.mini_tick(ctx);
@@ -4562,7 +4564,7 @@ impl Player {
     /// playback bar's, and the full-screen player's).
     pub(crate) fn volume_controls(&mut self, ui: &mut Ui, width: f32) {
         // bit-perfect playback: the gain is exactly 1, so the slider shows full volume and cannot move
-        // 2.52: while the songs play on a paired computer, the volume is that computer's
+        // 2.53: while the songs play on a paired computer, the volume is that computer's
         let there = self.engine.remote().filter(|r| r.is_computer()).map(|r| r.volume().unwrap_or((1.0, true)));
         let bit_perfect = there.map_or(self.scanner.cfg.bit_perfect, |t| t.1);
         let volume = there.map_or(self.state.volume, |t| t.0);

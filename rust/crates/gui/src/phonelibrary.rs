@@ -1,4 +1,4 @@
-//! 2.52 (Android 1.8.0): a computer's library on the phone, in the user's words of 2026-12-25:
+//! 2.53 (Android 1.8.0): a computer's library on the phone, in the user's words of 2026-12-25:
 //! "just use it normally but the entire library is available", "Like press side bar press
 //! network, access x library. Something simple".
 //!

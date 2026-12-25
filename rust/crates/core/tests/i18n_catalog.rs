@@ -175,7 +175,7 @@ fn core_texts() -> Vec<String> {
     out.push(realhires::audioout::STEADY.into());
     // 2.13 (item 10, third batch): the paired remote's sentences
     out.extend(realhires::remote::SENTENCES.iter().map(|s| s.to_string()));
-    // 2.52: Play On a paired computer
+    // 2.53: Play On a paired computer
     out.extend(realhires::playthere::SENTENCES.iter().map(|s| s.to_string()));
     // 2.45: a phone on a USB cable
     out.extend(realhires::phoneusb::SENTENCES.iter().map(|s| s.to_string()));

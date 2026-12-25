@@ -12,7 +12,7 @@
 //! The equalizer, the DSP chain, ReplayGain and the add-ons' sound are this computer's, so
 //! they are not heard on a network player.
 //!
-//! 2.52: `Remote` also holds a paired computer (`Target::Computer`), which plays the songs with
+//! 2.53: `Remote` also holds a paired computer (`Target::Computer`), which plays the songs with
 //! its own copy of this app: `playthere.rs`.
 //!
 //! The Play On button of the playback bar (and of the full-screen player) lists This Computer,
@@ -44,7 +44,7 @@ pub const POLL: Duration = Duration::from_millis(700);
 pub const MAX_MISSES: u32 = 6;
 /// How long a player may take to start a song before it counts as not taken.
 pub const START_WAIT: Duration = Duration::from_secs(20);
-/// 2.52: said under a paired computer in the Play On menu that cannot be reached now.
+/// 2.53: said under a paired computer in the Play On menu that cannot be reached now.
 pub const AWAY: &str = "It cannot be reached now. Is the app open there?";
 /// How long a search for players waits for answers.
 pub const SEARCH_WAIT: Duration = Duration::from_secs(3);
@@ -56,9 +56,9 @@ pub(crate) enum Cmd {
     Seek(f64),
     Stop,
     Volume(u32),
-    /// 2.52, a paired computer only: these songs follow the one of the token
+    /// 2.53, a paired computer only: these songs follow the one of the token
     Next(u64, Vec<(u64, String, Option<Track>)>),
-    /// 2.52, a paired computer only: its own volume (0..1)
+    /// 2.53, a paired computer only: its own volume (0..1)
     VolumeTo(f64),
 }
 
@@ -74,15 +74,15 @@ pub(crate) struct State {
     pub events: Vec<Event>,
     /// why the player was given up ("" while it answers)
     pub gone: String,
-    /// 2.52: how often the user did something with it (an answer from before does not count)
+    /// 2.53: how often the user did something with it (an answer from before does not count)
     pub touched: u64,
-    /// 2.52: sentences for the LCD
+    /// 2.53: sentences for the LCD
     pub notes: Vec<String>,
-    /// 2.52: a paired computer's own volume, and whether it is fixed there
+    /// 2.53: a paired computer's own volume, and whether it is fixed there
     pub volume: Option<(f64, bool)>,
 }
 
-/// 2.52: what the songs play on instead of this computer.
+/// 2.53: what the songs play on instead of this computer.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Target {
     Player(NetPlayer),
@@ -139,18 +139,18 @@ impl Remote {
         Ok(Remote { to, tx, state, stop })
     }
 
-    /// 2.52: whether it is a paired computer, which plays the songs with its own copy of this
+    /// 2.53: whether it is a paired computer, which plays the songs with its own copy of this
     /// app and gets the ones that follow in advance.
     pub fn is_computer(&self) -> bool {
         matches!(self.to, Target::Computer(_))
     }
 
-    /// 2.52: the songs that follow the one of `after`, each with its own token (a computer only).
+    /// 2.53: the songs that follow the one of `after`, each with its own token (a computer only).
     pub fn set_following(&self, after: u64, songs: Vec<(u64, String, Option<Track>)>) {
         let _ = self.tx.send(Cmd::Next(after, songs));
     }
 
-    /// 2.52: a paired computer's own volume (0..1) and whether it is fixed there, once known.
+    /// 2.53: a paired computer's own volume (0..1) and whether it is fixed there, once known.
     pub fn volume(&self) -> Option<(f64, bool)> {
         self.state.lock().unwrap().volume
     }
@@ -164,7 +164,7 @@ impl Remote {
         let _ = self.tx.send(Cmd::VolumeTo(volume));
     }
 
-    /// 2.52: sentences to show since the last call.
+    /// 2.53: sentences to show since the last call.
     pub fn take_notes(&self) -> Vec<String> {
         std::mem::take(&mut self.state.lock().unwrap().notes)
     }
@@ -506,11 +506,11 @@ pub struct PlayOn {
     pub covers: Option<PathBuf>,
     /// the Play On button, for the tests
     pub button: Option<egui::Rect>,
-    /// 2.52: a paired computer's volume before it was muted here
+    /// 2.53: a paired computer's volume before it was muted here
     pub(crate) before_mute: f64,
-    /// 2.52: the slider of the computer's volume in the menu, for the tests
+    /// 2.53: the slider of the computer's volume in the menu, for the tests
     pub volume: Option<egui::Rect>,
-    /// 2.52: whether each paired computer (by its address) can play songs now, or why not, asked
+    /// 2.53: whether each paired computer (by its address) can play songs now, or why not, asked
     /// when the menu opens
     pub ready: HashMap<String, Result<(), String>>,
     ready_rx: Option<Receiver<(String, Result<(), String>)>>,
@@ -548,7 +548,7 @@ impl Player {
         }
         let Some((gone, computer)) = self.engine.remote().and_then(|r| r.gone().map(|g| (g, r.is_computer()))) else { return };
         if computer {
-            // 2.52: the song goes on here, paused where it was (one of a library that cannot be
+            // 2.53: the song goes on here, paused where it was (one of a library that cannot be
             // reached now stops), and the LCD says why
             let (at, playing) = (self.engine.position().unwrap_or(0.0), self.now.clone().filter(|n| n.active));
             self.engine.set_remote(None);
@@ -574,7 +574,7 @@ impl Player {
         self.engine.set_remote(None);
     }
 
-    /// 2.52: asks the paired computers whether they can play songs now, for the Play On menu.
+    /// 2.53: asks the paired computers whether they can play songs now, for the Play On menu.
     pub fn ask_computers(&mut self) {
         let (tx, rx) = mpsc::channel();
         for c in self.computers() {
@@ -659,7 +659,7 @@ impl Player {
                 self.set_play_on(None);
                 ui.close();
             }
-            // 2.52: the paired computers, which play the songs with their own copy of this app
+            // 2.53: the paired computers, which play the songs with their own copy of this app
             let computers = self.computers();
             for c in &computers {
                 let chosen = current.as_deref() == Some(c.location.as_str());
@@ -708,7 +708,7 @@ impl Player {
         });
     }
 
-    /// 2.52: the volume of the paired computer the songs play on, in the Play On menu (a phone's
+    /// 2.53: the volume of the paired computer the songs play on, in the Play On menu (a phone's
     /// own buttons set the phone's volume, and its player has no slider).
     fn volume_there(&mut self, ui: &mut Ui, pal: &Palette) {
         let Some((volume, fixed)) = self.engine.remote().and_then(|r| r.volume()) else { return };

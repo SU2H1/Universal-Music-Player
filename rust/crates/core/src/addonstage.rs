@@ -9,6 +9,11 @@
 //! 2.47: an add-on may be the whole screen (`"bar": false`): then the player draws no bar, and
 //! the picture holds what the user works with, buttons, sliders, a text field and parts that
 //! scroll, all in the add-on's own look.
+//!
+//! 2.52: a stage may also come by itself while a song plays and nobody uses the player: the
+//! add-on asks for it with `idle_after`, is told (`idle_json()`) and opens it with its answer.
+//! Such a stage says how often it needs a new picture (`every`), that the display must stay on
+//! (`awake`) and that the pointer is not shown (`"pointer": false`).
 
 use crate::addons::MAX_TEXT;
 use crate::addonwindow::{Control, MAX_CONTROLS};
@@ -104,7 +109,17 @@ pub struct Stage {
     pub bare: bool,
     /// at the end of a song the music stops and the stage stays, instead of the next song
     pub hold: bool,
+    /// 2.52: the seconds until the next picture is asked for, when nothing happens until then
+    /// (0: as soon as this one was drawn)
+    pub every: f32,
+    /// 2.52: the display is kept from switching itself off while a song plays
+    pub awake: bool,
+    /// 2.52: the pointer is not shown over the picture
+    pub no_pointer: bool,
 }
+
+/// 2.52: the longest a picture stays before the add-on is asked for the next one.
+pub const MAX_EVERY: f32 = 60.0;
 
 /// What an answer says about the stage.
 #[derive(Clone, Debug, PartialEq)]
@@ -226,6 +241,9 @@ pub fn wish(answer: &Value) -> Option<Wish> {
         find: find.map(|f| Find { query: text(f, "query"), from: whole(f, "from"), count: whole(f, "count").min(MAX_FOUND) }),
         bare: v.get("bar").and_then(Value::as_bool) == Some(false),
         hold: v.get("hold").and_then(Value::as_bool).unwrap_or(false),
+        every: number(v, "every").clamp(0.0, MAX_EVERY),
+        awake: v.get("awake").and_then(Value::as_bool).unwrap_or(false),
+        no_pointer: v.get("pointer").and_then(Value::as_bool) == Some(false),
     })))
 }
 
@@ -260,6 +278,12 @@ pub struct Moment {
     pub scroll: Vec<(String, f32)>,
     /// 2.47: the songs the last picture asked for (`found_json()`), or Null
     pub songs: Value,
+    /// 2.52: the stage came by itself because nobody used the player (`idle_json()`)
+    pub by_idle: bool,
+    /// 2.52: the seconds since the user last moved the pointer, clicked, scrolled or typed
+    pub untouched: f64,
+    /// 2.52: the player's window is the one the user works in
+    pub in_front: bool,
 }
 
 /// 2.47: the songs asked for: how many match in all, and those from `find.from` on.
@@ -284,9 +308,18 @@ pub fn frame_json(m: &Moment) -> Value {
         .put("duration", m.duration)
         .put("ended", m.ended)
         .put("full_screen", m.full_screen)
+        .put("by_idle", m.by_idle)
+        .put("untouched", m.untouched)
+        .put("in_front", m.in_front)
         .put_if("scroll", !m.scroll.is_empty(), || m.scroll.iter().fold(Obj::new(), |o, (key, at)| o.put(key.as_str(), *at as f64)).build())
         .put_if("songs", !m.songs.is_null(), || m.songs.clone())
         .build()
+}
+
+/// 2.52: a song plays and nobody has used the player for the seconds the add-on asked for
+/// (`idle_after`); it may open its stage with its answer.
+pub fn idle_json(seconds: f64) -> Value {
+    Obj::new().put("type", "idle").put("seconds", seconds).build()
 }
 
 /// The user closed the stage.
@@ -394,6 +427,9 @@ mod tests {
             full_screen: true,
             scroll: vec![("songs".into(), 320.0)],
             songs,
+            by_idle: false,
+            untouched: 2.5,
+            in_front: true,
         };
         let v = frame_json(&m);
         assert_eq!(v.get("scroll").and_then(|s| s.get("songs")).and_then(Value::as_f64), Some(320.0));
@@ -401,6 +437,21 @@ mod tests {
         assert_eq!(v.get("full_screen").and_then(Value::as_bool), Some(true));
         (m.scroll, m.songs) = (vec![], Value::Null);
         assert!(frame_json(&m).get("songs").is_none() && frame_json(&m).get("scroll").is_none());
+    }
+
+    #[test]
+    fn a_stage_for_when_nobody_uses_the_player_252() {
+        let says = |t: &str| match wish(&json::parse(t).unwrap()) {
+            Some(Wish::Show(s)) => (s.every, s.awake, s.no_pointer),
+            other => panic!("{other:?}"),
+        };
+        assert_eq!(says(r#"{"stage": {"every": 0.5, "awake": true, "pointer": false}}"#), (0.5, true, true));
+        assert_eq!(says(r#"{"stage": {"pointer": true}}"#), (0.0, false, false), "as before without them");
+        assert_eq!(says(r#"{"stage": {"every": -3}}"#).0, 0.0);
+        assert_eq!(says(r#"{"stage": {"every": 1e9}}"#).0, MAX_EVERY);
+        let told = idle_json(120.0);
+        assert_eq!(told.get("type").and_then(Value::as_str), Some("idle"));
+        assert_eq!(told.get("seconds").and_then(Value::as_f64), Some(120.0));
     }
 
     #[test]

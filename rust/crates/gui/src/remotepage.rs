@@ -3,7 +3,7 @@
 //! this device's own (2.16, `connlib.rs`), what it plays with its controls, its Up Next and a
 //! search in its library.
 //!
-//! 2.52 (the user's reports of 2026-12-25 from their phone: "play from its library search bar text
+//! 2.53 (the user's reports of 2026-12-25 from their phone: "play from its library search bar text
 //! doesn't work, keyboard just pops up", and a screenshot with the seek bar, the volume and the
 //! times cut off at the right edge): the page scrolls, its text boxes keep their id while the page
 //! above them changes and stay in view over the phone's keyboard (`phone::keep_in_view()`), and a
@@ -81,7 +81,7 @@ fn joined(parts: &[&str], between: &str) -> String {
 }
 
 impl Player {
-    /// 2.52: why the player named `name` did not do what it was asked, for the user: one that
+    /// 2.53: why the player named `name` did not do what it was asked, for the user: one that
     /// could not be reached says what to check.
     pub(crate) fn reach_error(&self, name: &str, error: &str) -> String {
         if remote::unreachable(error) {

@@ -4,8 +4,11 @@
 //! * At the start, `updates_tick()` deletes what an earlier update left, shows how it went (a
 //!   row at the foot of the sidebar, `jobs.rs`), and, while Settings → Updates → "Check for
 //!   updates when the app starts" is on, asks GitHub once in a thread.  A newer version that
-//!   was not skipped shows "Version X is out" there: a click opens the Updates window, × is
-//!   Later (until the next start).
+//!   was not skipped is told of in a pop-up over the dimmed app (2.51, the user's ask of
+//!   2026-12-25; a row at the foot of the sidebar until then): the Updates window's content,
+//!   where × and Esc are Later (until the next start).  It waits while a window, a menu, a text
+//!   box, the full-screen player or an add-on's stage is in use (`update_alert_due()`).  The
+//!   phone layout keeps the row, which opens its Updates page.
 //! * **Check for Updates…** (on the Updates settings page; 2.9: no longer also under About) asks
 //!   at once and opens the window, which says that this is the latest version, why the check
 //!   failed, or shows the new version with its What's new and **Update now**, **Later** and
@@ -55,7 +58,8 @@ pub struct UpdatesUi {
     pub chosen: Option<String>,
     /// the version Update now is downloading
     installing: String,
-    /// "Version X is out" at the foot of the sidebar (until Later or Skip)
+    /// a newer version is to be told of, until Later or Skip: the pop-up (2.51), on a phone
+    /// the row at the foot of the menu
     pub notice: bool,
     pub window: bool,
     /// what the window says instead of (or under) a release: the latest version, a failure
@@ -106,12 +110,13 @@ impl UpdatesUi {
         }
     }
 
-    /// The row at the foot of the sidebar: (text, share done).
-    pub fn row(&self) -> Option<(String, Option<f32>)> {
+    /// The row at the foot of the sidebar: (text, share done).  "Version X is out" is a row
+    /// only on a phone (2.51: a pop-up on the desktop).
+    pub fn row(&self, phone: bool) -> Option<(String, Option<f32>)> {
         if let Some((done, total)) = self.progress {
             return Some((downloading(&self.installing, done, total), Some(done as f32 / total.max(1) as f32)));
         }
-        if self.notice {
+        if phone && self.notice {
             if let Some(text) = self.out_text() {
                 return Some((text, None));
             }
@@ -262,6 +267,28 @@ impl Player {
                 }
             }
         }
+    }
+
+    /// Whether the pop-up that a newer version is out shows now (2.51; not on a phone).  It
+    /// covers nothing the user is busy with: it waits until the windows, menus and questions
+    /// are closed, no text box has the keyboard, and the full-screen player or an add-on's
+    /// stage is left.
+    fn update_alert_due(&self, ctx: &egui::Context) -> bool {
+        let u = &self.updates;
+        if !u.notice || u.newer().is_none() || u.downloading() || u.ready.is_some() || crate::phone::is_phone(ctx) {
+            return false;
+        }
+        if self.full_screen.is_some() || self.addons.stage.is_some() || self.video_win.is_some() {
+            return false;
+        }
+        if ctx.egui_wants_keyboard_input() || egui::Popup::is_any_open(ctx) {
+            return false;
+        }
+        // egui's windows are the areas of the middle order; a question is a modal
+        ctx.memory(|m| {
+            m.top_modal_layer().is_none_or(|l| l.id == egui::Id::unique(ALERT_ID))
+                && !m.areas().visible_layer_ids().iter().any(|l| l.order == egui::Order::Middle)
+        })
     }
 
     /// Later: the notice goes until the next start.
@@ -511,12 +538,18 @@ impl Player {
                     realhires::applog::warning("update", &text);
                 }
                 self.updates.message = (!stopped).then_some((text, true));
-                self.updates.notice = self.updates.newer().is_some();
+                // with the window closed, the pop-up says why it failed (2.51); a download the
+                // user stopped is not told of again
+                let phone = crate::phone::is_phone(&self.ctx);
+                self.updates.notice = self.updates.newer().is_some() && (phone || !stopped);
             }
             Step::Progress(..) => {}
         }
     }
 }
+
+/// The pop-up that a newer version is out (an egui `Modal`).
+const ALERT_ID: &str = "player-update-alert";
 
 /// What was tapped in the Updates window.
 #[derive(Default)]
@@ -532,8 +565,9 @@ struct Taps {
 
 /// The Updates window's content, `width` points wide. On a phone's page (`phone`) the lists
 /// are not boxes of their own that scroll (the page scrolls), and the buttons are as tall as a
-/// finger needs.
-fn update_body(ui: &mut egui::Ui, p: &Player, pal: &Palette, width: f32, phone: bool, screen: egui::Rect, t: &mut Taps) {
+/// finger needs.  The pop-up (`alert`) has "Version X is out" as its heading.
+#[allow(clippy::too_many_arguments)]
+fn update_body(ui: &mut egui::Ui, p: &Player, pal: &Palette, width: f32, phone: bool, alert: bool, screen: egui::Rect, t: &mut Taps) {
     let u = &p.updates;
     if u.checking() {
         ui.label(RichText::new(tr!("Checking for updates…")).color(pal.secondary));
@@ -550,7 +584,9 @@ fn update_body(ui: &mut egui::Ui, p: &Player, pal: &Palette, width: f32, phone: 
     };
     if let (Some(out), Some(r)) = (u.out_text(), u.chosen()) {
         let several = u.missed.len() > 1;
-        ui.label(RichText::new(out).font(crate::look::title(18.0)).color(pal.text));
+        if !alert {
+            ui.label(RichText::new(out).font(crate::look::title(18.0)).color(pal.text));
+        }
         ui.label(RichText::new(tr!("You have version {version}.", version = crate::APP_VERSION)).color(pal.secondary));
         if android {
             ui.label(
@@ -627,24 +663,36 @@ fn update_body(ui: &mut egui::Ui, p: &Player, pal: &Palette, width: f32, phone: 
     });
 }
 
-/// The Updates window (Check for Updates…, a click on the notice); on a phone a page of its own
-/// over the whole screen (the user's ask of 2026-12-14, issue #96: it opened as a sheet at the
-/// foot).  Returns whether it is open.
+/// The Updates window (Check for Updates…, a click on the download's row), or the pop-up that a
+/// newer version is out (2.51); on a phone a page of its own over the whole screen (the user's
+/// ask of 2026-12-14, issue #96: it opened as a sheet at the foot).  Returns whether it is open.
 pub fn update_window(p: &mut Player, ctx: &egui::Context, pal: &Palette) -> bool {
-    if !p.updates.window {
+    let alert = !p.updates.window && p.update_alert_due(ctx);
+    if !p.updates.window && !alert {
         return false;
     }
     let mut open = true;
     let screen = ctx.content_rect();
     let mut t = Taps::default();
-    if crate::phone::is_phone(ctx) {
+    let phone = crate::phone::is_phone(ctx);
+    let wide = 520.0f32.min(screen.width() - 80.0);
+    if phone {
         let under = p.confirm.is_some();
         let page = crate::phone::full_page(ctx, pal, "updates", tr!("Updates"), under, |ui| {
             let width = ui.available_width();
-            update_body(ui, p, pal, width, true, screen, &mut t);
+            update_body(ui, p, pal, width, true, false, screen, &mut t);
         });
         p.phone.page_hits = vec![("back", page.back_rect), ("title", page.title_rect)];
         open = !page.back;
+    } else if alert {
+        let frame = egui::Frame::popup(&ctx.global_style()).inner_margin(20);
+        egui::Modal::new(egui::Id::unique(ALERT_ID)).frame(frame).show(ctx, |ui| {
+            ui.set_width(wide);
+            let heading = p.updates.out_text().unwrap_or_default();
+            open = !crate::dialogs::modal_heading(ui, &heading, pal);
+            ui.add_space(4.0);
+            update_body(ui, p, pal, wide, false, true, screen, &mut t);
+        });
     } else {
         egui::Window::new(tr!("Updates"))
             .id(egui::Id::unique("player-updates"))
@@ -655,9 +703,8 @@ pub fn update_window(p: &mut Player, ctx: &egui::Context, pal: &Palette) -> bool
             .default_pos(screen.center())
             .max_height(screen.height() - 40.0)
             .show(ctx, |ui| {
-                let width = 520.0f32.min(screen.width() - 80.0);
-                ui.set_width(width);
-                update_body(ui, p, pal, width, false, screen, &mut t);
+                ui.set_width(wide);
+                update_body(ui, p, pal, wide, false, false, screen, &mut t);
             });
     }
     let Taps { now, later, skip, stop, again, page, pick } = t;
@@ -665,6 +712,7 @@ pub fn update_window(p: &mut Player, ctx: &egui::Context, pal: &Palette) -> bool
         p.updates.chosen = Some(v);
     }
     if now {
+        p.updates.window = true; // from the pop-up: the download goes on in the window
         p.update_now();
     }
     if later {
@@ -684,7 +732,11 @@ pub fn update_window(p: &mut Player, ctx: &egui::Context, pal: &Palette) -> bool
     }
     let esc = p.confirm.is_none() && ctx.input(|i| i.key_pressed(egui::Key::Escape));
     if !open || esc {
-        p.updates.window = false;
+        if phone {
+            p.updates.window = false; // its row stays
+        } else {
+            p.update_later();
+        }
     }
     true
 }

@@ -189,7 +189,7 @@ impl Player {
         self.state.remote_links.iter().find(|l| l.location == location || (!udn.is_empty() && l.udn == udn))
     }
 
-    /// 2.52: the paired player answered at `location`: its pairing keeps that address from now on
+    /// 2.53: the paired player answered at `location`: its pairing keeps that address from now on
     /// (it was found again with another one).
     pub(crate) fn link_moved(&mut self, location: &str) {
         let Some(old) = self.remote_link(location).map(|l| l.location.clone()).filter(|l| l != location) else { return };
@@ -322,7 +322,7 @@ impl Player {
         for c in commands {
             self.remote_command(c);
         }
-        self.play_here_tick(); // 2.52: the songs of a paired phone that plays them here
+        self.play_here_tick(); // 2.53: the songs of a paired phone that plays them here
         // 2.16: changes a connected computer made to this library
         let changes = self.remote.hub.as_ref().map(|h| h.take_changes()).unwrap_or_default();
         if !changes.is_empty() {
@@ -538,7 +538,7 @@ impl Player {
         let name = self.remote_name(location);
         let v = self.remote_view(location);
         if v.error != e {
-            let _ = realhires::applog::warning("Network", &format!("{name}: {e}")); // (2.52: the page says what to check)
+            let _ = realhires::applog::warning("Network", &format!("{name}: {e}")); // (2.53: the page says what to check)
         }
         v.error = e;
     }
@@ -738,7 +738,7 @@ impl Player {
     }
 
     /// The Network page's list of the players to control (found, or paired before). On a phone
-    /// (2.52) only those to pair with: the paired ones stand above it (`phone_libraries()`).
+    /// (2.53) only those to pair with: the paired ones stand above it (`phone_libraries()`).
     pub fn remote_players_list(&mut self, ui: &mut Ui, pal: &Palette) {
         let phone = crate::phone::is_phone(ui.ctx());
         let own = self.remote.server.as_ref().map(|s| s.udn().to_string()).unwrap_or_default();

@@ -1,4 +1,4 @@
-//! 2.52: songs a paired copy (the phone) plays on this computer (Play On, core `playthere.rs`):
+//! 2.53: songs a paired copy (the phone) plays on this computer (Play On, core `playthere.rs`):
 //! this computer's side of it.
 //!
 //! The paired server keeps the orders until the window takes them (`play_here_tick()`, every
