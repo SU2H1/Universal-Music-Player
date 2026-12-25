@@ -1,17 +1,12 @@
 **Desktop version.** This release is the desktop app for Windows, macOS and Linux. The Android app is separate and is not part of this release.
 
-## What's new in 2.50.4
+## What's new in 2.50.5
 
-### Fake songs are fixed by themselves, and called what they are
+### Genres on the Song Map no longer overlap
 
-- **The automatic check now fixes songs too.** With **Settings → Library → Check new songs automatically** and **Settings → Fixing → After a scan: Fix them automatically**, new songs are checked and the fake ones are fixed in the background. Until now the automatic check only found them, and only a scan you started yourself fixed them. The first check after this update also fixes the fake songs that earlier checks found. The bottom of the sidebar shows how far it is, and a click on "Fake songs fixed" shows what was done and where the originals are.
-- **You are still asked before anything is deleted.** If **Original file** is set to **Delete it (no backup)**, the Fix window opens and asks first, once for each song.
-- **The badge says Fake lossless.** A song that Quality Check found to be made from an MP3 or AAC no longer shows "Hi-Res Lossless" because its file is 24-bit. It says **Fake lossless** (or **Fake hi-res**) in the playback bar, in Playback info, in Properties, on its album's page and in the Quality column. This stays after a fix too, because nothing can bring back what the MP3 removed.
-- **The new quality shows at once.** After a fix the player reads the song again, so you see 16-bit where the file is now 16-bit.
-- **A clearer reason.** When **Target bit depth** is "As detected", a 24-bit file made from an MP3 stays 24-bit. The Fix window called it "already at CD resolution"; it now names the setting, and so does the status line of a scan that fixed nothing.
-- Closing the app while songs are being fixed no longer risks leaving one half finished.
-
-Your Stats and the Hi-Res tabs still sort songs by their file's format.
+- **Genres with ⚠ have a place of their own.** A genre that the map does not have was written on top of the map's own names and cut them off. It now stands at the nearest place where its name has room, and so do the genres you added or renamed on the map. The map's own genres stay where they are.
+- **Zoomed out to 50 %**, the names are small enough not to cover each other.
+- **Zooming in near the foot of the map**, where jazz and classical are, no longer moves the genre you found out of view.
 
 ## Download
 

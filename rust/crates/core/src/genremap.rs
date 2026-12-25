@@ -48,6 +48,8 @@ pub const NEAR_PX: i64 = 500;
 /// The map's size in pixels: places of the user's own genres are kept inside it.
 pub const WIDTH: i64 = 1500;
 pub const HEIGHT: i64 = 22700;
+/// Room right of the map's last places for the names that begin there.
+pub const NAME_ROOM: i64 = 240;
 
 /// The user's own map: the file, its format and the variable that moves it (tests).
 pub const FILE: &str = "genremap.json";

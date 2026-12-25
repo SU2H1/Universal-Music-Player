@@ -29,9 +29,13 @@
 //! the map, wins.  "Only the map's own genres" (`song_map_original`) shows the map as it came:
 //! no genres added or placed, and the map's own names for those the user renamed.
 //!
+//! No name covers another (the user's report of 2026-12-25, "bug where genres overlap each
+//! other"): a genre renamed, added or placed stands at the nearest place where its name has
+//! room (core `genreplace::free_places()`), measured with the fonts it is written in.
+//!
 //! Only the names in view are drawn: the map's genres are kept in order of their place from
-//! the top (`SongMapState::order`, made again only when the map changes), and the library's
-//! genres on the map are worked out only when the library or the map changes.
+//! the top (`SongMapState::laid`, made again only when the map or its fonts change), and the
+//! library's genres on the map are worked out only when the library or the map changes.
 
 use std::collections::HashMap;
 use std::path::Path;
@@ -54,8 +58,13 @@ pub const ZOOMS: [f32; 6] = [0.5, 0.75, 1.0, 1.25, 1.5, 2.0];
 /// The names' size at 100 %.
 const NAME_PX: f32 = 13.0;
 /// Room right of the map's last places for their names, and around the map.
-const NAME_ROOM: f32 = 240.0;
+const NAME_ROOM: f32 = genremap::NAME_ROOM as f32;
 const MARGIN: f32 = 16.0;
+/// The warning sign's room before a name, and the sign's middle, in heights of the name.
+const MARK: f32 = 1.3;
+const MARK_MIDDLE: f32 = 0.65;
+/// How much wider a name can be than its letters measured one by one at 100 %.
+const SPARE: f64 = 1.03;
 
 pub const NOTE: &str = n_!("Every genre of the Every Noise at Once genre map, where the map puts it: up is more mechanical and electric, down more organic; left is denser and more atmospheric, right spikier and bouncier. The genres of your library are in colour: click one to open it. Right-click a genre to rename it on the map, or an empty place to add a genre of your own there.");
 
@@ -63,6 +72,25 @@ pub const NOTE: &str = n_!("Every genre of the Every Noise at Once genre map, wh
 fn map_pad(view: Vec2, zoom: f32) -> f32 {
     let width = (genremap::WIDTH as f32 + NAME_ROOM) * zoom + 2.0 * MARGIN;
     ((view.x - width) / 2.0).max(0.0).floor()
+}
+
+/// The map as it is drawn.
+struct Laid {
+    /// the map's generation, how wide the bold font writes a text, and whether only the map's
+    /// own genres are shown
+    key: (u64, u32, bool),
+    map: Arc<GenreMap>,
+    /// the genres in order of their place from the top
+    order: Vec<usize>,
+    /// the genres whose names stand elsewhere, because they would cover others at their place
+    moved: HashMap<usize, (i64, i64)>,
+}
+
+impl Laid {
+    /// Where the name of the genre `i` is written, in the map's pixels.
+    fn place(&self, i: usize) -> (i64, i64) {
+        self.moved.get(&i).copied().unwrap_or((self.map.genres[i].left, self.map.genres[i].top))
+    }
 }
 
 pub struct SongMapState {
@@ -74,18 +102,20 @@ pub struct SongMapState {
     /// be pinchable to zoom in or out")
     pub scale: f32,
     /// the map's scroll offset and view last drawn, and the offset to put it at next (to keep the
-    /// place under the fingers, or the view's middle, where it was when the zoom changes)
+    /// place under the fingers, or the view's middle, where it was when the zoom changes); how
+    /// far the map last drawn could be scrolled
     offset: Vec2,
     pub(crate) rect: Rect,
     jump: Option<Vec2>,
+    end: Vec2,
     /// the genre found by the search (its name on the map): ringed, and scrolled to once
     pub found: Option<String>,
     pub scroll_to: bool,
     /// the map was shown once: the first time it opens at the library's biggest genre on it
     /// (the map's top is nearly empty)
     placed: bool,
-    /// the map's genres in order of their place from the top, for the map of this generation
-    order: Option<(u64, Arc<GenreMap>, Vec<usize>)>,
+    /// the map as it was drawn last (`laid_map()`)
+    laid: Option<Arc<Laid>>,
     /// for (library, map) generations: the map's genres the library has, by their index on
     /// the map, each with the library's genres that count as it
     mine: Option<((u64, u64), Arc<HashMap<usize, Vec<String>>>)>,
@@ -117,10 +147,11 @@ impl Default for SongMapState {
             offset: Vec2::ZERO,
             rect: Rect::NOTHING,
             jump: None,
+            end: Vec2::ZERO,
             found: None,
             scroll_to: false,
             placed: false,
-            order: None,
+            laid: None,
             mine: None,
             auto_key: None,
             view: vec2(800.0, 600.0),
@@ -146,17 +177,37 @@ fn readable(c: Color32, dark: bool) -> Color32 {
 }
 
 impl Player {
-    /// The map's genres by place from the top, made again only when the map changes.
-    fn map_order(&mut self) -> (Arc<GenreMap>, &[usize]) {
-        let gen = genremap::generation();
-        if self.song_map.order.as_ref().is_none_or(|o| o.0 != gen) {
-            let map = genremap::map();
-            let mut idx: Vec<usize> = (0..map.genres.len()).collect();
-            idx.sort_by_key(|&i| (map.genres[i].top, map.genres[i].left));
-            self.song_map.order = Some((gen, map, idx));
+    /// The map with a free place for every name, made again only when the map, its fonts or
+    /// "Only the map's own genres" change.
+    fn laid_map(&mut self, ctx: &egui::Context) -> Arc<Laid> {
+        let original = self.scanner.cfg.song_map_original;
+        // (in bold, the wider one: which genres the library has changes more often than the map)
+        let font = look::title(NAME_PX);
+        let sample = ctx.fonts_mut(|f| "Every Noise at Once".chars().map(|c| f.glyph_width(&font, c)).sum::<f32>());
+        let key = (genremap::generation(), sample.to_bits(), original);
+        if let Some(l) = self.song_map.laid.as_ref().filter(|l| l.key == key) {
+            return l.clone();
         }
-        let o = self.song_map.order.as_ref().unwrap();
-        (o.1.clone(), &o.2)
+        let map = genremap::map();
+        let mut moved = HashMap::new();
+        if !original {
+            let mut widths: HashMap<char, f32> = HashMap::new();
+            moved = ctx.fonts_mut(|f| {
+                // (the sign keeps its room when it is hidden, so the names stay where they are)
+                let mark = (MARK * f.row_height(&font)) as f64;
+                realhires::genreplace::free_places(&map, |g| {
+                    let width: f32 = g.name.chars().map(|c| *widths.entry(c).or_insert_with(|| f.glyph_width(&font, c))).sum();
+                    (if g.auto { mark * SPARE } else { 0.0 }, width as f64 * SPARE)
+                })
+            });
+        }
+        let mut laid = Laid { key, order: (0..map.genres.len()).collect(), map, moved };
+        let mut order = std::mem::take(&mut laid.order);
+        order.sort_by_key(|&i| (laid.place(i).1, laid.place(i).0));
+        laid.order = order;
+        let laid = Arc::new(laid);
+        self.song_map.laid = Some(laid.clone());
+        laid
     }
 
     /// The map's genres the library has, by their index on the map, each with the library's
@@ -578,8 +629,8 @@ impl Player {
             }
         }
         let zoom = self.song_map.scale;
-        let (map, order) = self.map_order();
-        let order = order.to_vec();
+        let laid = self.laid_map(ui.ctx());
+        let (map, order) = (&laid.map, &laid.order);
         let found = self.song_map.found.as_ref().and_then(|f| map.position(f));
         // the first time: the library's genre on the map with the most songs in the middle
         let mut target = found.filter(|_| self.song_map.scroll_to);
@@ -596,14 +647,18 @@ impl Player {
         let avail = ui.available_size();
         let view = if self.song_map.view.x > 1.0 { self.song_map.view } else { avail };
         let pad_x = map_pad(view, zoom);
-        let mut area = egui::ScrollArea::both().id_salt("song-map").auto_shrink([false, false]);
-        if let Some(offset) = self.song_map.jump.take() {
-            area = area.scroll_offset(offset);
+        let mut jump = self.song_map.jump.take();
+        if let Some((left, top)) = target.map(|i| laid.place(i)) {
+            let x = pad_x + MARGIN + left as f32 * zoom + 60.0 * zoom - view.x / 2.0;
+            let y = MARGIN + top as f32 * zoom - view.y / 2.0;
+            jump = Some(vec2(x.max(0.0), y.max(0.0)));
         }
-        if let Some(g) = target.map(|i| &map.genres[i]) {
-            let x = pad_x + MARGIN + g.left as f32 * zoom + 60.0 * zoom - view.x / 2.0;
-            let y = MARGIN + g.top as f32 * zoom - view.y / 2.0;
-            area = area.scroll_offset(vec2(x.max(0.0), y.max(0.0)));
+        let mut area = egui::ScrollArea::both().id_salt("song-map").auto_shrink([false, false]);
+        // (egui springs back from an offset beyond the end of the map as it was drawn last, and
+        // zooming in makes the map bigger: go as far as that now, and the rest of the way below)
+        let first = jump.map(|offset| offset.min(self.song_map.end));
+        if let Some(offset) = first {
+            area = area.scroll_offset(offset);
         }
         self.song_map.scroll_to = false;
         let dark = ui.visuals().dark_mode;
@@ -623,17 +678,17 @@ impl Player {
             let view = viewport.translate(rect.min.to_vec2());
             let top = ((viewport.top() - MARGIN) / zoom - 24.0) as i64;
             let bottom = ((viewport.bottom() - MARGIN) / zoom + 2.0) as i64;
-            let from = order.partition_point(|&i| map.genres[i].top < top);
-            // (in whole points, so a pinch does not lay the letters out at every size between)
-            let font = look::text((NAME_PX * zoom).round().max(8.0));
-            let bold = look::title((NAME_PX * zoom).round().max(8.0));
+            let from = order.partition_point(|&i| laid.place(i).1 < top);
+            // (in half points, so a pinch does not lay the letters out at every size between, and
+            // never bigger than the zoom asks for: names kept at 8 points at 50 % covered each
+            // other)
+            let font_px = (NAME_PX * zoom * 2.0).floor() / 2.0;
+            let (font, bold) = (look::text(font_px), look::title(font_px));
             let painter = ui.painter().clone();
-            let near = order[from..].iter().take_while(|&&i| map.genres[i].top <= bottom).copied();
-            // (the genres placed by their sound last, on top of the map's own names around them)
-            let (own, placed): (Vec<usize>, Vec<usize>) = near.partition(|&i| !map.genres[i].auto);
-            for i in own.into_iter().chain(placed) {
+            for i in order[from..].iter().copied().take_while(|&i| laid.place(i).1 <= bottom) {
                 let g = &map.genres[i];
-                let x = origin.x + g.left as f32 * zoom;
+                let (left, top) = laid.place(i);
+                let x = origin.x + left as f32 * zoom;
                 if x > view.right() || x + NAME_ROOM * zoom < view.left() {
                     continue;
                 }
@@ -644,17 +699,12 @@ impl Player {
                 let shown = if original { g.own_name() } else { &g.name };
                 let colour = if have { readable(look::parse_hex(&g.colour), dark) } else { pal.secondary.gamma_multiply(0.55) };
                 let galley = painter.layout_no_wrap(shown.to_string(), if have { bold.clone() } else { font.clone() }, colour);
-                let pos = pos2(x, origin.y + g.top as f32 * zoom);
+                let pos = pos2(x, origin.y + top as f32 * zoom);
                 let r = Rect::from_min_size(pos, galley.size());
                 let resp = ui.interact(r, ui.id().with(("song-map-genre", i)), Sense::click());
-                let mark = if g.auto && marks { 1.3 * r.height() } else { 0.0 };
-                if g.auto {
-                    // over the map's own names, which leave no room for it
-                    let back = Rect::from_min_max(r.min - vec2(mark, 0.0), r.max).expand2(vec2(3.0, 1.0));
-                    painter.rect_filled(back, CornerRadius::same(4), pal.bg);
-                    if marks {
-                        icons::paint_warning(&painter, pos2(r.left() - 0.65 * r.height(), r.center().y), r.height(), pal.bg);
-                    }
+                let mark = if g.auto && marks { MARK * r.height() } else { 0.0 };
+                if g.auto && marks {
+                    icons::paint_warning(&painter, pos2(r.left() - MARK_MIDDLE * r.height(), r.center().y), r.height(), pal.bg);
                 }
                 painter.galley(pos, galley, colour);
                 if found == Some(i) {
@@ -681,7 +731,7 @@ impl Player {
                         _ => props = Some(g.name.clone()),
                     }
                 }
-                crate::popmenu::menu(&resp, true, |ui| self.map_genre_menu(ui, &map, i, mine.get(&i).map(Vec::as_slice).unwrap_or(&[])));
+                crate::popmenu::menu(&resp, true, |ui| self.map_genre_menu(ui, map, i, mine.get(&i).map(Vec::as_slice).unwrap_or(&[])));
                 drawn.push((shown.to_string(), r, have));
             }
             if bg.secondary_clicked() || bg.long_touched() {
@@ -702,6 +752,12 @@ impl Player {
         self.song_map.view = out.inner_rect.size();
         self.song_map.rect = out.inner_rect;
         self.song_map.offset = out.state.offset();
+        self.song_map.end = (out.content_size - out.inner_rect.size()).max(Vec2::ZERO);
+        self.song_map.jump = jump.map(|offset| offset.min(self.song_map.end)).filter(|&offset| first.is_some_and(|f| (offset - f).max_elem() > 0.5));
+        if self.song_map.jump.is_some() {
+            // (in the next frame: `request_discard()` would handle the click on + twice)
+            ui.ctx().request_repaint();
+        }
         // APK 1.2: a finger moving the map sideways moves around the map, never to another tab
         self.phone.no_swipe.push(out.inner_rect);
         self.song_map.drawn = drawn;
