@@ -9575,6 +9575,7 @@ pub(crate) mod tests {
         std::fs::write(tabs.join("notes.json"), "{not a tab").unwrap();
         let mut cfg = Settings::default();
         cfg.library_folders = vec![music.to_string_lossy().into_owned()];
+        cfg.analyse_moods = false; // (as in the other tests: nothing changes the pages meanwhile)
         realhires::settings::save(&cfg, None).unwrap();
         let ctx = egui::Context::default();
         ctx.enable_accesskit();
@@ -9609,8 +9610,9 @@ pub(crate) mod tests {
         // a click on the sidebar's tab opens its page
         let row = p.tab_hits.sidebar.iter().find(|(n, _)| n == "Hi-Res").map(|(_, r)| r.center()).expect("the sidebar's tab");
         click_at(&ctx, &mut p, row, egui::PointerButton::Primary);
-        assert_eq!(p.page, Page::Tab("Hi-Res".into()));
         let shown = texts(&ctx, &mut p);
+        // (missed once on CI, on 2026-12-25, and never here: then this names what was in the way)
+        assert_eq!(p.page, Page::Tab("Hi-Res".into()), "a question open: {}, the row at {row:?}, now {:?}: {shown}", p.confirm.is_some(), p.tab_hits.sidebar);
         assert!(shown.contains("1 song, 0 minutes") && shown.contains("Tidewater"), "{shown}");
         assert!(!shown.contains("Paper in the Rain"));
         assert_eq!(p.page_songs(), vec![b1.clone()]);
