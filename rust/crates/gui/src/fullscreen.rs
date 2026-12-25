@@ -302,10 +302,15 @@ impl Player {
         self.go(page);
     }
 
-    /// The full-screen player's jacket in the square `r` of `block`; true when it left full
-    /// screen for another page.
+    /// The full-screen player's jacket in the square `r` of `block` (2.52: or the song's music
+    /// video in the whole of it); true when it left full screen for another page.
     #[allow(clippy::too_many_arguments)]
     fn fs_cover(&mut self, ui: &mut Ui, pal: &Palette, r: Rect, block: Rect, path: &str, t: &realhires::musiclib::Track, hits: &mut FsHits) -> bool {
+        // 2.52: the song's music video in its place
+        if self.video_in_cover(path) {
+            hits.cover = Some(self.video_in_place(ui, pal, block));
+            return false;
+        }
         let key = t.song().album_key();
         let album = self.lib.album_of(path).cloned();
         let paths: Vec<String> = album.as_ref().map(|a| a.tracks.iter().map(|t| t.path.clone()).collect()).unwrap_or_else(|| vec![path.to_string()]);
@@ -458,12 +463,12 @@ impl Player {
                 let lr = Rect::from_min_max(lyrics_half.min, pos2(lyrics_half.left() + lyrics_half.width().min(640.0), lyrics_half.bottom()));
                 hits.lyrics = Some(lr);
                 // np_lyrics() keeps the current line level with this cover's centre
-                self.np_hits.cover = Some(r);
+                self.np_hits.cover = hits.cover;
                 ui.scope_builder(egui::UiBuilder::new().max_rect(lr).id_salt("fs-lyrics"), |ui| {
                     self.np_lyrics(ui, pal, &path, lyrics.clone(), false, true);
                 });
             }
-            (Some((path, _)), Some(_)) if lyrics_shown => {
+            (Some((path, _)), Some(_)) if lyrics_shown && !self.video_in_cover(path) => {
                 let w = stage.width().min(820.0);
                 let r = Rect::from_center_size(stage.center(), vec2(w, stage.height()));
                 hits.lyrics = Some(r);

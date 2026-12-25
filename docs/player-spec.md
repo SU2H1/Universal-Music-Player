@@ -3982,3 +3982,27 @@ The user, about Karaoke: "add options to select input and output".
   voice come out of the same speakers, and the choice stays when the karaoke screen is closed. A second output only for
   the add-on would leave the music where it was.
 - **The input** (the microphone) was the add-on's own setting before and stays so: the player records nothing.
+
+## 2.52: the music video in place of the jacket (built on 2026-12-25)
+
+The user: "For music video, there's a issue where there's no audio from the music video, additionally what happened to the
+idea of pasting embeded music video, like allow user to watch music video within the player, it should replace jacket."
+
+### Settled while building
+
+- **No sound**: with bit-perfect playback (WASAPI's exclusive mode, an ASIO driver) the player had the device for itself, and
+  a paused song kept it, so Windows gave a video nothing to play on. A song now lends the device while a video is shown.
+  The two never sound together: a song that plays closes the video.
+- **In place of the jacket**: the video of a song with an address of its own, as wide as the cover's half allows (a video in
+  the jacket's square would be very small). The title, the artist, the lyrics and the buttons stay where they are. The
+  full-screen player does the same.
+- **An embed code can be pasted as it is**; the address in it is kept.
+- **Videos that may not be embedded**: YouTube's player for other sites says so, and YouTube's own page of the video takes
+  its place, drawn smaller, with a line that says why. This is why 2.43 used YouTube's page for everything. The page is not
+  changed or cut down to the video.
+- **The search stays in its window**, since a page of results needs the room. Show in Place of the Cover takes the video chosen
+  there over, because the window shows no address to copy.
+- **Another song's video**: that song comes into Now Playing, paused, because the jacket shown there is the current song's.
+- **Out of sight the video pauses**: YouTube does not allow its videos to play on unseen.
+- **The sound goes to the system's default output**: a web view cannot be sent to another one. A line names it when the songs go
+  elsewhere.

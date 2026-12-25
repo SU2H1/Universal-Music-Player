@@ -1585,6 +1585,13 @@ impl Output {
         }
     }
 
+    /// 2.52: whether the output has the device for this app alone, so that no other program is
+    /// heard on it while the output is open: bit-perfect playback's own way to the device
+    /// (WASAPI's exclusive mode, ALSA's hw:, a USB DAC's mixer), and an ASIO driver.
+    fn alone(&self) -> bool {
+        self.key().is_some_and(|k| k.3) || self.is_asio()
+    }
+
     /// 2.38: whether the output is an ASIO driver (no Windows mixer in between, also on the
     /// normal path).
     fn is_asio(&self) -> bool {
@@ -1637,6 +1644,9 @@ fn bit_perfect_target(song: &Song, modes: &[Mode], fixed: u32) -> Song {
     }
 }
 
+/// The song set to follow another: its path, its format and its crossfade (`Engine::following()`).
+type Following = Option<(String, Song, Option<(f64, f64)>)>;
+
 /// The engine the player window owns (one per app).
 pub struct Engine {
     shared: Arc<Shared>,
@@ -1669,6 +1679,11 @@ pub struct Engine {
     /// computer (`playon::Remote`; None: here), and the song's tags for its next load
     remote: Option<crate::playon::Remote>,
     remote_track: Option<realhires::musiclib::Track>,
+    /// 2.52: the paused song leaves the sound device to another program (`lend_device()`) until
+    /// it plays on; `unsaid`: it was made ready while the device was lent (or never heard before),
+    /// so `Event::Started` is still to come
+    lent: bool,
+    unsaid: bool,
 }
 
 fn null_backend() -> bool {
@@ -1928,6 +1943,8 @@ impl Engine {
             rerouted: Vec::new(),
             remote: None,
             remote_track: None,
+            lent: false,
+            unsaid: false,
         }
     }
 
@@ -2628,6 +2645,49 @@ impl Engine {
         *self.shared.next.lock().unwrap() = None;
         self.shared.heard_seg.store(0, Ordering::Relaxed);
         self.shared.heard_frames.store(0, Ordering::Relaxed);
+        // 2.52: a song paused while the device is lent waits at its place without one
+        // (`resume()` starts it)
+        self.lent &= paused;
+        if self.lent {
+            self.wait_for_device(path, start, song, token, follows)
+        } else {
+            self.start_on_device(path, start, song, token, follows, gen)
+        }
+    }
+
+    /// 2.52: the song `path` paused at `start` while the device is lent: nothing is opened or
+    /// decoded.
+    fn wait_for_device(&mut self, path: &str, start: f64, song: Song, token: Option<u64>, follows: Following) -> u64 {
+        self.unsaid |= token.is_none();
+        let token = token.unwrap_or_else(|| self.shared.new_id());
+        let seg = Segment {
+            id: self.shared.new_id(),
+            token,
+            path: path.into(),
+            start,
+            rate: 0,
+            song,
+            plan: None,
+            native: false,
+            announce: false,
+            gain: None,
+            changed: false,
+            fixed: 0,
+            rg_version: None,
+            eq_ffmpeg: false,
+        };
+        self.shared.segments.lock().unwrap().push(seg.clone());
+        self.shared.started_seg.store(seg.id, Ordering::Relaxed);
+        self.current = Some(seg);
+        if let Some((path, song, blend)) = follows {
+            self.set_next_blended(Some((&path, song)), blend);
+        }
+        token
+    }
+
+    /// `start()` once the song before is out of the way: the device opened for the song, and its
+    /// decoder.
+    fn start_on_device(&mut self, path: &str, start: f64, song: Song, token: Option<u64>, follows: Following, gen: u64) -> u64 {
         let opened = match self.open_for(&song) {
             Ok(o) => o,
             Err(e) => {
@@ -2660,7 +2720,7 @@ impl Engine {
         };
         self.last_error.clear();
         self.tell_device();
-        let announce = token.is_none();
+        let announce = std::mem::take(&mut self.unsaid) || token.is_none();
         let token = token.unwrap_or_else(|| self.shared.new_id());
         let seg = Segment {
             id: self.shared.new_id(),
@@ -3237,11 +3297,47 @@ impl Engine {
         self.shared.paused.store(true, Ordering::Relaxed);
     }
 
-    pub fn resume(&self) {
+    pub fn resume(&mut self) {
         if let Some(r) = &self.remote {
             return r.resume();
         }
         self.shared.paused.store(false, Ordering::Relaxed);
+        if std::mem::take(&mut self.lent) && (matches!(self.output, Output::None) || self.current.as_ref().is_some_and(|c| c.rate == 0)) {
+            // 2.52: the device was lent: the song takes it again and goes on where it was
+            self.restart_here();
+        }
+    }
+
+    /// 2.52 (the user's report of 2026-12-25, "no audio from the music video"): pauses the song
+    /// and leaves the sound device to other programs until the song plays on.  A paused song kept
+    /// its output open, which is silence for the system's mixer; but a device that this app has
+    /// for itself (`Output::alone()`) stayed closed to everything else, so a music video shown in
+    /// the player had no sound.
+    pub fn lend_device(&mut self) {
+        self.pause();
+        if self.remote.is_some() {
+            return; // (the songs play on another device)
+        }
+        self.lent = true;
+        if self.output.alone() {
+            self.unsaid |= self.heard_segment().is_none() && self.current.as_ref().is_some_and(|c| c.announce);
+            self.close_output();
+        }
+    }
+
+    /// Closes the output (the null output's thread is told to stop, as when the engine goes).
+    fn close_output(&mut self) {
+        if let Output::Null { stop, .. } = &self.output {
+            stop.store(true, Ordering::Relaxed);
+        }
+        self.output = Output::None;
+        self.default_id = None;
+    }
+
+    /// Tests: whether an output is open.
+    #[cfg(test)]
+    pub fn has_output(&self) -> bool {
+        !matches!(self.output, Output::None)
     }
 
     pub fn is_paused(&self) -> bool {
@@ -4678,6 +4774,74 @@ pub(crate) mod tests {
         e.play(&songs[2].1, 0.0, song_of_file(&songs[2].1));
         wait_ready(&e, 500);
         assert_eq!(e.info().unwrap().rate, 96_000);
+        drop(e);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// 2.52 (the user's report of 2026-12-25, "no audio from the music video"): a paused song that
+    /// has the device for itself gives it back when it is lent, goes on at its place when it plays
+    /// again, and waits without the device while it is moved, or another song is made ready.
+    #[test]
+    fn a_paused_song_lends_the_device_and_goes_on_where_it_was_252() {
+        let dir = std::env::temp_dir().join(format!("rhr-lent-252-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let (a, b) = (tone(&dir, "a.flac", 12.0, 44_100, &[]), tone(&dir, "b.flac", 6.0, 44_100, &[]));
+        let started = |ev: &[Event], p: &str| ev.iter().filter(|x| matches!(x, Event::Started { path, .. } if path == p)).count();
+        for exclusive in [true, false] {
+            let mut e = Engine::manual_device(TestDevice { rates: vec![44_100], formats: vec![Format::F32], ..Default::default() });
+            e.set_bit_perfect(exclusive);
+            let token = e.play(&a, 0.0, rate(44_100));
+            let _ = take(&mut e, 2 * 44_100);
+            assert_eq!(started(&e.take_events(), &a), 1);
+            let before = e.position().unwrap();
+            assert!(before > 1.9, "{before}");
+            // lent: closed when it was this app's alone; the mixer's stream may stay (it is silent)
+            e.lend_device();
+            assert!(e.is_paused());
+            assert_eq!(e.has_output(), !exclusive);
+            assert_eq!(e.now(), Some((token, a.clone())));
+            assert!((e.position().unwrap() - before).abs() < 0.01, "{before} then {:?}", e.position());
+            // it goes on where it was, the same song (nothing is said to have started again)
+            e.resume();
+            assert!(!e.is_paused() && e.has_output());
+            let _ = take(&mut e, 44_100);
+            let at = e.position().unwrap();
+            assert!((at - before - 1.0).abs() < 0.1, "{before} then {at}");
+            assert_eq!(e.now(), Some((token, a.clone())));
+            assert_eq!(started(&e.take_events(), &a), 0);
+            // moved, and a change in Settings, while it is lent: the device stays free
+            e.lend_device();
+            e.seek(8.0);
+            e.set_bit_perfect(!exclusive);
+            e.set_bit_perfect(exclusive);
+            assert!(!e.has_output() && e.is_paused() && e.position() == Some(8.0), "{:?}", e.position());
+            // another song made ready then, and played: it starts, once
+            let token = e.cue(&b, 1.0, rate(44_100));
+            assert!(!e.has_output() && e.now() == Some((token, b.clone())) && e.position() == Some(1.0));
+            e.set_next(Some((&a, rate(44_100))));
+            e.resume();
+            let _ = take(&mut e, 44_100);
+            assert!((e.position().unwrap() - 2.0).abs() < 0.1, "{:?}", e.position());
+            assert_eq!(started(&e.take_events(), &b), 1);
+            assert_eq!(e.next_path().as_deref(), Some(a.as_str()), "the song after it still follows");
+            // a song that plays takes the device back by itself
+            e.lend_device();
+            e.play(&a, 0.0, rate(44_100));
+            assert!(e.has_output() && !e.is_paused());
+            let _ = take(&mut e, 4_410);
+            assert_eq!(started(&e.take_events(), &a), 1);
+        }
+        // a song ready since the start (`cue()`) that never played: lent, then played
+        let mut e = Engine::manual_device(TestDevice { rates: vec![44_100], formats: vec![Format::F32], ..Default::default() });
+        e.set_bit_perfect(true);
+        e.cue(&a, 3.0, rate(44_100));
+        assert!(e.has_output());
+        e.lend_device();
+        assert!(!e.has_output());
+        e.resume();
+        let _ = take(&mut e, 4_410);
+        assert_eq!(started(&e.take_events(), &a), 1);
+        assert!((e.position().unwrap() - 3.1).abs() < 0.1);
         drop(e);
         let _ = std::fs::remove_dir_all(&dir);
     }

@@ -2,10 +2,12 @@
 //! 2026-12-03): a button beside the song's title on Now Playing (`pages.rs np_block()`)
 //! and an entry in every song menu (`song_menu_in()`, which the playback bar's "…", the
 //! song lists, Your Stats and Most Played use, and Up Next's rows, `upnext.rs`) open a
-//! YouTube search for the song's artist and title (`tagedit::music_video_url()`), inside the
-//! player on Windows and macOS (issue #13 item 31, `videowin.rs`) and in the browser elsewhere
-//! (through `crate::web`, whose fake records the address in the tests).  A song without a title has nothing to look for: the button and the entry
-//! are greyed out then, with a tooltip that says why.
+//! YouTube search for the song's artist and title (`tagedit::music_video_url()`), or the video
+//! the user gave the song (Music Video Address…): inside the player on Windows and macOS (issue
+//! #13 item 31, `videowin.rs`; 2.52: the song's own video in place of its cover) and in the
+//! browser elsewhere (through `crate::web`, whose fake records the address in the tests).  A song
+//! without a title has nothing to look for: the button and the entry are greyed out then, with a
+//! tooltip that says why.
 
 use egui::Ui;
 use realhires::{tagedit, tr};
@@ -33,7 +35,12 @@ impl Player {
     /// the song menus): the address of this song's music video, typed or pasted.
     pub fn ask_video_url(&mut self, path: &str) {
         let now = self.state.video_urls.get(path).cloned().unwrap_or_default();
-        let prompt = tr!("The address of this song's music video, which Watch Music Video then opens instead of a YouTube search. Leave it empty to search again.");
+        // (2.52: where the video is shown in the player, in place of the cover)
+        let prompt = if crate::webview::available() {
+            tr!("The address of this song's music video, or the embed code its site gives (on YouTube: Share, then Embed). Watch Music Video then shows it in place of the cover. Leave this empty to search YouTube again.")
+        } else {
+            tr!("The address of this song's music video, which Watch Music Video then opens instead of a YouTube search. Leave it empty to search again.")
+        };
         self.ask_name_with(&tr!("Music Video Address"), prompt, &now, crate::player::NameAction::VideoUrl(path.to_string()), vec![]);
     }
 
@@ -42,25 +49,36 @@ impl Player {
         if text.trim().is_empty() {
             if self.state.video_urls.remove(path).is_some() {
                 self.save_state();
+                if self.video_in_cover(path) {
+                    self.close_video();
+                }
             }
             return Ok(());
         }
         let Some(url) = realhires::playerstate::clean_video_url(text) else {
-            return Err(tr!("Type a web address that begins with https:// or http://.").to_string());
+            return Err(tr!("Paste a web address that begins with https:// or http://, or the embed code of a video.").to_string());
         };
         if self.state.video_urls.get(path) != Some(&url) {
-            self.state.video_urls.insert(path.to_string(), url);
+            self.state.video_urls.insert(path.to_string(), url.clone());
             self.save_state();
+            if self.video_in_cover(path) {
+                self.watch_in_cover(path, &url); // (another video for the song shown)
+            }
         }
         Ok(())
     }
 
-    /// Show the song's own video or YouTube search inside the player (issue #13 item 31: on
-    /// Windows and macOS, `videowin.rs`), else open it in the browser.
+    /// Show the song's own video (2.52: in place of its cover) or the YouTube search (in a
+    /// window) inside the player (issue #13 item 31: on Windows and macOS, `videowin.rs`), else
+    /// open it in the browser.
     pub fn watch_music_video(&mut self, path: &str) {
         let Some(url) = self.music_video_url(path) else { return };
         if crate::webview::available() {
-            self.open_video(path, &url);
+            if self.state.video_urls.contains_key(path) {
+                self.watch_in_cover(path, &url);
+            } else {
+                self.open_video(path, &url);
+            }
         } else {
             self.open_in_browser(&url);
         }
