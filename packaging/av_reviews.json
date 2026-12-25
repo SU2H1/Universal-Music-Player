@@ -232,5 +232,23 @@
     ],
     "detection": "Trojan:Script/Wacatac.B!ml",
     "note": "this disk image holds exactly the same files as `UniversalMusicPlayer-2.33.1-macos-arm64.zip` (every file has the same SHA-256, compared after unpacking both with `7z`), plus the usual shortcut to the Applications folder, and no engine flags that .zip. Only Microsoft's machine-learning heuristic (the `!ml` in the name) flags the disk image itself, so this is a false positive on the .dmg container, not on the program. If you prefer, download the .zip, which holds the same app."
+  },
+  "8d105a3f042bfee51414cc83d15fe92243b6036725967bc4f49453d0aed9cfa1": {
+    "file": "universal-music-player.exe (in UniversalMusicPlayer-2.50.2-windows-x64.zip)",
+    "date": "2026-12-25",
+    "engines": [
+      "Microsoft"
+    ],
+    "detection": "Trojan:Win32/Wacatac.B!ml",
+    "note": "this is the app exactly as the Windows job of the release run built it from this tag's public source: its SHA-256 equals the one that job printed ([run 51563808317](https://github.com/SU2H1/Universal-Music-Player/actions/runs/51563808317)). Compared with the `universal-music-player.exe` of 2.50.1, which no engine flags, it imports exactly the same 460 Windows functions from the same 29 DLLs and contains the same 45 web addresses, has the same sections, and is about 12 KB larger. Only Microsoft's machine-learning heuristic (the `!ml` in the name) flags it, no other engine does, and no web address was added."
+  },
+  "1d5719c6a6c660d54f65205200154e9af353294f8d7b28813bf0773dedd2d6a3": {
+    "file": "universal-music-player.exe (in UniversalMusicPlayer-2.50.3-windows-x64.zip)",
+    "date": "2026-12-25",
+    "engines": [
+      "Microsoft"
+    ],
+    "detection": "Trojan:Win32/Wacatac.B!ml",
+    "note": "this is the app exactly as the Windows job of the release run built it from this tag's public source: its SHA-256 equals the one that job printed ([run 51680617764](https://github.com/SU2H1/Universal-Music-Player/actions/runs/51680617764)). Compared with the `universal-music-player.exe` of 2.50.2 (flagged the same way), it imports the same Windows functions plus one more, `NtQueryVolumeInformationFile` from `ntdll.dll`, which was not traced to its source; it has the same 45 web addresses and the same sections, and is about 220 KB smaller. Only Microsoft's machine-learning heuristic (the `!ml` in the name) flags it, no other engine does, and no web address was added."
   }
 }
