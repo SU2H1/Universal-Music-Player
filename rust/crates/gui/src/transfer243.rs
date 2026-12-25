@@ -414,6 +414,13 @@ fn the_phone_receives_songs_playlists_and_marks_243() {
     assert_eq!((p.state.liked.clone(), p.state.disliked.clone()), (vec![got.clone()], vec![one.clone()]));
     assert_eq!(playerstate::load(None).liked, vec![got], "kept in player.json");
 
+    // ---- 2.55: on a low screen the page scrolls to the news of a pairing
+    let low = Screen { ctx: screen.ctx.clone(), size: vec2(PHONE.x, 520.0) };
+    assert!(!low.shows(&mut p, "Pair a Computer…"), "it stands below what shows");
+    let code = p.remote.hub.as_ref().unwrap().new_code();
+    remote::pair(&base, &code, "Laptop", "uuid:laptop").unwrap();
+    low.wait(&mut p, "Laptop is paired and can copy songs to this phone now.");
+
     // ---- turned off: the server stops and Android is told
     p.set_receive(false);
     screen.until(&mut p, "the server to stop", |p| p.remote.server.is_none() && p.receive_told().is_some_and(|t| !t.0));

@@ -251,6 +251,10 @@ mod phonetabs; // APK 1.1: choosing the tabs at a phone's foot
 mod phonequeue; // APK 1.2: Up Next as a page a finger edits (swipe to remove, hold to move)
 mod phonerecent; // APK 1.2: recent searches under a phone's search box
 mod phonelibrary; // Android 1.8.0: a computer's library on the phone
+mod linkctl; // 2.55: a computer's library from any network, by a code
+mod firewall;
+#[cfg(windows)]
+mod firewall_win;
 mod phonebrowse; // APK 1.2: a card for every page on a phone's idle Search
 #[cfg(test)]
 mod phonelayout9;
@@ -260,6 +264,8 @@ mod phonetouch9;
 mod phonelibrary253;
 #[cfg(test)]
 mod playthere253;
+#[cfg(test)]
+mod link255; // 2.55 / Android 1.9.0: a computer's library from any network, by a code
 #[cfg(test)]
 mod phone12; // APK 1.2 (issue #96): the queue page, swipes, full-screen pages, scrolling cost
 mod netpolicy; // Android 1.3.0: downloads on Wi-Fi only, on any network, or never
@@ -397,6 +403,11 @@ fn main() {
     #[cfg(windows)]
     if args.first().map(String::as_str) == Some(applogo::SHARED_ARG) {
         std::process::exit(applogo_win::shared_main(args.get(1).map(String::as_str).unwrap_or_default()));
+    }
+    // 2.55: the firewall lets paired devices reach the app, with an administrator's permission
+    #[cfg(windows)]
+    if args.first().map(String::as_str) == Some(firewall_win::ARG) {
+        std::process::exit(firewall_win::main());
     }
     if args.iter().any(|a| a == "--version") {
         println!("universal-music-player {}", realhires::VERSION);

@@ -34,6 +34,8 @@ pub(crate) enum Stand {
     Waiting,
     /// it is not shared now: asked again by itself
     NotShared,
+    /// 2.55: in use, but only over a slow detour that carries no songs
+    Detour,
     /// connected, and waiting for the music to stop
     Ready,
     /// it could not be used, and is not asked again
@@ -47,7 +49,11 @@ impl Player {
     pub(crate) fn library_stand(&self, location: &str) -> Stand {
         let c = &self.connlib;
         if let Some(u) = c.connected.as_ref().filter(|u| u.location == location) {
-            return if u.error.is_empty() { Stand::InUse } else { Stand::Away };
+            return match () {
+                _ if !u.error.is_empty() => Stand::Away,
+                _ if !self.link_trouble().is_empty() => Stand::Detour,
+                _ => Stand::InUse,
+            };
         }
         if c.ready_at() == Some(location) {
             return Stand::Ready;
@@ -77,7 +83,8 @@ impl Player {
         let mut out: Vec<(String, String)> = vec![];
         for l in self.state.remote_links.iter().filter(|l| !l.phone) {
             let known = self.remote.players.iter().any(|p| p.location == l.location);
-            let moved = self.remote.players.iter().find(|p| !known && !l.udn.is_empty() && p.udn == l.udn);
+            // (2.55: one reached from any network always through its door)
+            let moved = self.remote.players.iter().find(|p| !known && l.key.is_empty() && !l.udn.is_empty() && p.udn == l.udn);
             let at = moved.map(|p| p.location.clone()).unwrap_or_else(|| l.location.clone());
             let name = if l.name.trim().is_empty() { self.remote_name(&at) } else { l.name.clone() };
             if !out.iter().any(|(o, _)| *o == at) {
@@ -93,13 +100,8 @@ impl Player {
         ui.label(RichText::new(tr!("Library in use")).font(look::title(17.0)).color(pal.text));
         ui.add_space(4.0);
         if computers.is_empty() {
-            ui.label(
-                RichText::new(tr!(
-                    "To use your computer's library on this phone: on the computer, turn on Settings → Network → Share my library on the local network and choose Pair a Computer…. Then choose the computer below and type the code it shows."
-                ))
-                .color(pal.secondary),
-            );
-            ui.add_space(8.0);
+            self.link_code(ui, pal); // 2.55: one code, then a row here
+            ui.add_space(16.0);
             return;
         }
         let own = self.connlib.connected.is_none();
@@ -121,14 +123,16 @@ impl Player {
                 Stand::Connecting => tr!("Connecting…"),
                 Stand::Away | Stand::Waiting => tr!("Can't be reached now. The app keeps trying."),
                 Stand::NotShared => tr!("Not shared now. The app keeps trying."),
+                Stand::Detour => tr!("Connected, but the music can't get through."),
                 Stand::Ready => tr!("Ready. It opens when the music stops, or with a tap."),
                 Stand::Failed => tr!("Could not be used"),
             };
-            let used = matches!(stand, Stand::InUse | Stand::Away);
+            let used = matches!(stand, Stand::InUse | Stand::Away | Stand::Detour);
             let label = tr!("{name}'s library", name = name).to_string();
             let (row, more) = self.library_row(ui, pal, location, Icon::Computer, &label, under, used, true);
-            if matches!(stand, Stand::Away | Stand::Waiting | Stand::NotShared | Stand::Failed) {
+            if matches!(stand, Stand::Away | Stand::Waiting | Stand::NotShared | Stand::Failed | Stand::Detour) {
                 let error = match &self.connlib.connected {
+                    _ if stand == Stand::Detour => self.link_trouble().to_string(),
                     Some(c) if used => c.error.clone(),
                     _ => self.connlib.error.clone(),
                 };
@@ -167,11 +171,19 @@ impl Player {
             ui.add_space(4.0);
             if error == remote::NOT_PAIRED {
                 if ui.button(tr!("Pair Again…")).clicked() {
-                    self.go(Page::Network(remote_key(&location)));
+                    self.pair_again(&location);
                 }
             } else if !used && self.connlib.connecting().is_none() && ui.button(tr!("Try Now")).clicked() {
                 self.connect_library(&location);
             }
+        }
+        // 2.55: another computer, or this one anew, by the code it shows
+        ui.add_space(8.0);
+        if self.link.adding {
+            self.link_code(ui, pal);
+        } else if ui.button(tr!("Add a Computer…")).clicked() {
+            self.link.adding = true;
+            self.link.error.clear();
         }
         ui.add_space(16.0);
     }
@@ -241,7 +253,7 @@ impl Player {
         let stand = self.library_stand(&location);
         // (its rows say the same on the Network page)
         let network = matches!(&self.page, Page::Network(k) if k.is_empty());
-        if stand == Stand::Other || network || !(self.phone_root() || stand == Stand::Away) {
+        if stand == Stand::Other || network || !(self.phone_root() || matches!(stand, Stand::Away | Stand::Detour)) {
             return;
         }
         let full = self.connlib.connected.as_ref().map(|u| u.name.clone()).filter(|n| !n.trim().is_empty()).unwrap_or_else(|| self.remote_name(&location));
@@ -250,6 +262,7 @@ impl Player {
             Stand::Connecting => tr!("Connecting to {name}…", name = name).to_string(),
             Stand::Away | Stand::Waiting => tr!("{name} can't be reached", name = name).to_string(),
             Stand::NotShared => tr!("{name} does not share its library", name = name).to_string(),
+            Stand::Detour => tr!("Music from {name} can't get through", name = name).to_string(),
             Stand::Ready => tr!("{name}'s library is ready", name = name).to_string(),
             Stand::Failed => tr!("{name}'s library could not be used", name = name).to_string(),
             Stand::InUse | Stand::Other => tr!("{name}'s library", name = name).to_string(),
@@ -257,11 +270,11 @@ impl Player {
         let under = match stand {
             Stand::Away | Stand::Waiting | Stand::NotShared => tr!("The app keeps trying. Tap for more."),
             Stand::Ready => tr!("It opens when the music stops."),
-            Stand::Failed => tr!("Tap for more."),
+            Stand::Failed | Stand::Detour => tr!("Tap for more."),
             _ => "",
         };
         let button = match stand {
-            Stand::InUse | Stand::Away => tr!("Disconnect"),
+            Stand::InUse | Stand::Away | Stand::Detour => tr!("Disconnect"),
             Stand::Ready => tr!("Open Now"),
             _ => tr!("Cancel"),
         };

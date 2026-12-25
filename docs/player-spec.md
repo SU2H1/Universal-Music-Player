@@ -4081,6 +4081,32 @@ idea of pasting embeded music video, like allow user to watch music video within
 - **The sound goes to the system's default output**: a web view cannot be sent to another one. A line names it when the songs go
   elsewhere.
 
+## 2.55 and Android 1.9: a computer's library from any network
+
+The user on 2026-12-25: "I just want to connect it via smartphone not needing to open up other apps etc.", "I don't want
+the VPN on the entire time, just when I want to access my songs", "Like I mentioned, I don't wanna fidget with anything,
+just connect and play", "Like press side bar press network, access x library. Something simple", "I can't access it 24/7
+any where when my PC is online", "Should also work for High Res". Their own idea was their paid Proton VPN on the PC,
+which turned out to be what makes it fast enough on their residence's network.
+
+### Settled while building
+
+- **One pairing, by a code of eight characters**, valid for ten minutes and once. It is the whole setup: it turns on Let
+  paired computers control this player, opens the library to that device, and asks Windows once to let the app be reached.
+  No address, port or network setting is shown anywhere. The six-digit code stays for the local network.
+- **The library stays unshared.** With Share my library on the local network off, both servers answer only 127.0.0.1 and
+  only devices with a key get the library; a computer paired on the local network does not.
+- **Direct or not at all for music.** The public relay carried 0.1 to 0.4 Mbit/s in the user's test. The library itself
+  goes over it (compressed), songs never do; the app says what helps.
+- **What gives the computer a port** is asked for by itself: the router, and Proton VPN with port forwarding on (every
+  20 seconds, and followed when it changes). Nothing in Proton's or the router's settings is changed by the app.
+- **Connected only while in use**: about a minute after the last request the connection ends; a phone put away without
+  music asks nothing.
+- **Everything else is as on the local network**, since the other device talks to a door on 127.0.0.1 with the same
+  requests: the library, likes and playlists, plays, covers, the remote's page and Play On (the phone's own songs come
+  back the same way).
+- **Proton VPN itself is the user's to turn on**; the app does not start or configure it.
+
 ## 2.56: the rest of the player for add-ons (built on 2026-12-25)
 
 The user: "I thought the open artitecture wouldn't need us to constantly update the app". Every add-on so far had brought
