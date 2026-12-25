@@ -358,3 +358,15 @@ def test_grey_file_is_sent_to_kaspersky_again_only_when_asked(tmp_path):
     calls.clear()
     r = tip.check(t, upload=False, reupload_grey=True)
     assert calls == ["GET", "POST", "GET"] and r.status == "clean"   # sent again; Kaspersky's new answer is shown
+
+
+def test_hybrid_analysis_note_for_a_file_it_cannot_report_on(tmp_path):
+    t = _target(tmp_path)
+
+    def transport(method, url, headers=None, data=None, timeout=0):
+        return 404, b'{"message": "Not Found"}'
+
+    ha = HybridAnalysis("k", transport=transport, sleep=lambda s: None, clock=lambda: 0.0)
+    ha.notes = {t.sha256.lower(): "not analysed by Hybrid Analysis: checked"}
+    ha.start(t)
+    assert ha.check(t, deadline=3600).summary == "not analysed by Hybrid Analysis: checked"
