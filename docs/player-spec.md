@@ -3985,3 +3985,19 @@ The user, about Karaoke: "add options to select input and output".
   voice come out of the same speakers, and the choice stays when the karaoke screen is closed. A second output only for
   the add-on would leave the music where it was.
 - **The input** (the microphone) was the add-on's own setting before and stays so: the player records nothing.
+
+## 2.51: the alert that an update is out is a pop-up (built on 2026-12-25)
+
+The user: "could you make new update alert to be a full pop-up instead of appearing on the bottom left?"
+
+### Settled while building
+
+- **The Updates window's content, over the dimmed app**, when the check at the start finds a newer version: what is new,
+  the missed versions to choose from, Update now, Later and Skip this version. × and Esc are Later. A click beside it
+  does nothing, so it cannot be lost by accident. The line at the bottom left no longer says that a version is out.
+- **It waits for the user.** It opens once no window, menu or question is open, nothing is typed, and the full-screen player
+  or an add-on's screen is left.
+- **Update now goes on in the ordinary Updates window**, so the app can be used while it downloads. How far the download
+  is, and "Updated to version X" after it, stay at the bottom of the sidebar: they are not the alert. A download that
+  fails with the window closed opens the pop-up with the reason, because the line that told of it is gone.
+- **The desktop only.** The phone app keeps its line in the menu; the user's ask was about the bottom left of the desktop.

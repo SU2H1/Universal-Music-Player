@@ -2841,7 +2841,7 @@
   "The update could not be installed: the folder the app runs from ({folder}) cannot be changed ({why}). Download the new version from its release page instead.": "アップデートをインストールできませんでした：アプリのあるフォルダ（{folder}）を変更できません（{why}）。リリースページから新しいバージョンをダウンロードしてください。",
   "Version {version} could not be downloaded: {why}.": "バージョン{version}をダウンロードできませんでした：{why}。",
   "Check for updates when the app starts": "起動時にアップデートを確認する",
-  "When the app starts, ask GitHub once whether a newer version of the app is out, and say so at the bottom of the sidebar. Nothing is installed until you choose Update now, and nothing about you or your music is sent. Check for Updates… asks at any time.": "アプリの起動時にGitHubへ一度だけ新しいバージョンが公開されているかを問い合わせ、公開されていればサイドバーの下に表示します。「今すぐアップデート」を選ぶまで何もインストールされず、あなたや音楽についての情報は一切送信されません。「アップデートを確認…」でいつでも確認できます。",
+  "When the app starts, ask GitHub once whether a newer version of the app is out, and tell you if there is one. Nothing is installed until you choose Update now, and nothing about you or your music is sent. Check for Updates… asks at any time.": "アプリの起動時にGitHubへ一度だけ新しいバージョンが公開されているかを問い合わせ、公開されていればお知らせします。「今すぐアップデート」を選ぶまで何もインストールされず、あなたや音楽についての情報は一切送信されません。「アップデートを確認…」でいつでも確認できます。",
   "GitHub's answer is not a release of this app": "GitHubの応答がこのアプリのリリースではありません",
   "no release is published yet": "リリースがまだ公開されていません",
   "the release has no package for this computer": "このリリースにはこのコンピュータ用のパッケージがありません",
