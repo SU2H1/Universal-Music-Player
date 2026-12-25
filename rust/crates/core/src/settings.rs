@@ -686,9 +686,9 @@ settings! {
 
     // ---- Updates (2.8, issue #13 item 15) ------------------------------------
     check_updates: bool = true, "Updates", "Check for updates when the app starts",
-        s("When the app starts, ask GitHub once whether a newer version of the app is out, and say so at the \
-           bottom of the sidebar. Nothing is installed until you choose Update now, and nothing about you or your \
-           music is sent. Check for Updates… asks at any time."), Bool, None, None, NUMS;
+        s("When the app starts, ask GitHub once whether a newer version of the app is out, and tell you if \
+           there is one. Nothing is installed until you choose Update now, and nothing about you or your music is \
+           sent. Check for Updates… asks at any time."), Bool, None, None, NUMS;
 }
 
 /// Validate/convert a JSON value for a field (Python `_coerce`); None = invalid.

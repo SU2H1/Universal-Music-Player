@@ -1754,7 +1754,7 @@ pub fn save(state: &PlayerState, path: Option<&Path>) -> std::io::Result<PathBuf
 
 /// 2.30 (issue #13 item 31): a music video's address as kept: the text typed, trimmed, when it
 /// is a web address (http:// or https://, with something after it, no spaces inside); None
-/// otherwise.  2.53: a site's embed code gives the address it shows (`videolink::embedded()`).
+/// otherwise.  2.54: a site's embed code gives the address it shows (`videolink::embedded()`).
 pub fn clean_video_url(text: &str) -> Option<String> {
     let embedded = crate::videolink::embedded(text);
     let t = embedded.as_deref().unwrap_or(text).trim();
@@ -2040,7 +2040,7 @@ mod tests {
     fn music_video_addresses_230() {
         assert_eq!(clean_video_url("  https://www.youtube.com/watch?v=abc123 "), Some("https://www.youtube.com/watch?v=abc123".into()));
         assert_eq!(clean_video_url("HTTP://example.com/v.mp4"), Some("HTTP://example.com/v.mp4".into()));
-        // 2.53: a site's embed code gives the address in it
+        // 2.54: a site's embed code gives the address in it
         let code = r#"<iframe width="560" height="315" src="https://www.youtube.com/embed/dQw4w9WgXcQ?si=a&amp;start=4" allowfullscreen></iframe>"#;
         assert_eq!(clean_video_url(code), Some("https://www.youtube.com/embed/dQw4w9WgXcQ?si=a&start=4".into()));
         for bad in ["", "youtube.com/watch?v=1", "https://", "ftp://x/y", "https://a b", "javascript:alert(1)", "<iframe src=\"javascript:alert(1)\">", "<iframe></iframe>"] {

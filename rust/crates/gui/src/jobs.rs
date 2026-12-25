@@ -166,7 +166,7 @@ impl Player {
                 stop: true,
             });
         }
-        if let Some((text, fraction)) = self.updates.row() {
+        if let Some((text, fraction)) = self.updates.row(crate::phone::is_phone(&self.ctx)) {
             jobs.push(Job { kind: JobKind::Update, text, fraction, stop: true });
         }
         if let Some(text) = self.libdata.row() {
@@ -201,7 +201,7 @@ impl Player {
             JobKind::Update => {
                 if self.updates.downloading() {
                     self.stop_update();
-                } else if self.updates.notice {
+                } else if self.updates.notice && crate::phone::is_phone(&self.ctx) {
                     self.update_later();
                 } else {
                     self.updates.done = None;

@@ -1,0 +1,308 @@
+//! 2.53 (Android 1.8.0): a computer's library on the phone, in the user's words of 2026-12-25:
+//! "just use it normally but the entire library is available", "Like press side bar press
+//! network, access x library. Something simple".
+//!
+//! * The top of a phone's Network page (`phone_libraries()`): a row for this phone's library and
+//!   one for each paired computer; a tap uses that library on every page (`connlib.rs`), the one
+//!   in use has a tick, and a computer's ⋯ leads to what it plays there (`remotepage.rs`).
+//! * The line above the tabs' own pages while a computer's library is in use, or is being
+//!   connected to (`phone_connected_bar()`): its name, how it stands and one button. The pages
+//!   opened from them have it only while the computer in use does not answer.
+
+use egui::{pos2, vec2, CornerRadius, Frame, Margin, Rect, RichText, Sense, Ui};
+use realhires::{connlib, netshare, remote, tr};
+
+use crate::icons::{self, Icon};
+use crate::look::{self, Palette};
+use crate::pages::{elided, text_width};
+use crate::player::{Page, Player};
+use crate::remotectl::remote_key;
+
+/// A library's row on the Network page.
+const ROW: f32 = 56.0;
+
+/// How a library stands, for its row and the line above the pages.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub(crate) enum Stand {
+    /// this library is in use
+    InUse,
+    /// in use, but its computer does not answer now
+    Away,
+    /// being connected to for the first time
+    Connecting,
+    /// it could not be reached and is tried again by itself
+    Waiting,
+    /// it is not shared now: asked again by itself
+    NotShared,
+    /// connected, and waiting for the music to stop
+    Ready,
+    /// it could not be used, and is not asked again
+    Failed,
+    /// another library is in use
+    Other,
+}
+
+impl Player {
+    /// How the library of the paired computer at `location` stands.
+    pub(crate) fn library_stand(&self, location: &str) -> Stand {
+        let c = &self.connlib;
+        if let Some(u) = c.connected.as_ref().filter(|u| u.location == location) {
+            return if u.error.is_empty() { Stand::InUse } else { Stand::Away };
+        }
+        if c.ready_at() == Some(location) {
+            return Stand::Ready;
+        }
+        let mine = c.connecting() == Some(location) || (c.connected.is_none() && self.state.connected_library == location);
+        if !mine {
+            return Stand::Other;
+        }
+        if c.error.is_empty() {
+            return if c.connecting().is_some() { Stand::Connecting } else { Stand::Other };
+        }
+        if !(c.waiting() || c.connecting().is_some()) {
+            return Stand::Failed;
+        }
+        if c.error == connlib::NOT_SHARED {
+            Stand::NotShared
+        } else if c.error == connlib::OPENING {
+            Stand::Connecting // (its app has just started)
+        } else {
+            Stand::Waiting
+        }
+    }
+
+    /// The paired computers whose libraries can be used here: (address, name). One the network
+    /// search found at another address is asked there.
+    pub(crate) fn library_computers(&self) -> Vec<(String, String)> {
+        let mut out: Vec<(String, String)> = vec![];
+        for l in self.state.remote_links.iter().filter(|l| !l.phone) {
+            let known = self.remote.players.iter().any(|p| p.location == l.location);
+            let moved = self.remote.players.iter().find(|p| !known && !l.udn.is_empty() && p.udn == l.udn);
+            let at = moved.map(|p| p.location.clone()).unwrap_or_else(|| l.location.clone());
+            let name = if l.name.trim().is_empty() { self.remote_name(&at) } else { l.name.clone() };
+            if !out.iter().any(|(o, _)| *o == at) {
+                out.push((at, netshare::short_name(&name).to_string()));
+            }
+        }
+        out
+    }
+
+    /// The libraries to choose from, at the top of a phone's Network page.
+    pub(crate) fn phone_libraries(&mut self, ui: &mut Ui, pal: &Palette) {
+        let computers = self.library_computers();
+        ui.label(RichText::new(tr!("Library in use")).font(look::title(17.0)).color(pal.text));
+        ui.add_space(4.0);
+        if computers.is_empty() {
+            ui.label(
+                RichText::new(tr!(
+                    "To use your computer's library on this phone: on the computer, turn on Settings → Network → Share my library on the local network and choose Pair a Computer…. Then choose the computer below and type the code it shows."
+                ))
+                .color(pal.secondary),
+            );
+            ui.add_space(8.0);
+            return;
+        }
+        let own = self.connlib.connected.is_none();
+        let r = self.library_row(ui, pal, "own", Icon::Phone, tr!("This phone's library"), "", own, false);
+        if r.0.clicked() {
+            if own && self.state.connected_library.is_empty() {
+                self.go(Page::Library);
+            } else {
+                self.disconnect_library();
+                self.go(Page::Library);
+            }
+            return;
+        }
+        let mut note = None;
+        for (location, name) in &computers {
+            let stand = self.library_stand(location);
+            let under = match stand {
+                Stand::InUse | Stand::Other => "",
+                Stand::Connecting => tr!("Connecting…"),
+                Stand::Away | Stand::Waiting => tr!("Can't be reached now. The app keeps trying."),
+                Stand::NotShared => tr!("Not shared now. The app keeps trying."),
+                Stand::Ready => tr!("Ready. It opens when the music stops, or with a tap."),
+                Stand::Failed => tr!("Could not be used"),
+            };
+            let used = matches!(stand, Stand::InUse | Stand::Away);
+            let label = tr!("{name}'s library", name = name).to_string();
+            let (row, more) = self.library_row(ui, pal, location, Icon::Computer, &label, under, used, true);
+            if matches!(stand, Stand::Away | Stand::Waiting | Stand::NotShared | Stand::Failed) {
+                let error = match &self.connlib.connected {
+                    Some(c) if used => c.error.clone(),
+                    _ => self.connlib.error.clone(),
+                };
+                note = Some((location.clone(), name.clone(), error, used));
+            }
+            if row.clicked() {
+                if used {
+                    self.go(Page::Library);
+                } else {
+                    self.connect_library(location);
+                }
+                return;
+            }
+            if let Some(more) = more {
+                let mut act = None;
+                crate::popmenu::menu(&more, false, |ui| {
+                    if crate::popmenu::item(ui, Icon::PlayOn, tr!("What It Plays…"), true) {
+                        act = Some(false);
+                        ui.close();
+                    }
+                    if crate::popmenu::item(ui, Icon::Trash, tr!("Forget This Computer"), true) {
+                        act = Some(true);
+                        ui.close();
+                    }
+                });
+                match act {
+                    Some(true) => return self.remote_forget(location),
+                    Some(false) => return self.go(Page::Network(remote_key(location))),
+                    None => {}
+                }
+            }
+        }
+        if let Some((location, name, error, used)) = note {
+            ui.add_space(4.0);
+            ui.label(RichText::new(self.library_error(&name, &error)).color(pal.accent));
+            ui.add_space(4.0);
+            if error == remote::NOT_PAIRED {
+                if ui.button(tr!("Pair Again…")).clicked() {
+                    self.go(Page::Network(remote_key(&location)));
+                }
+            } else if !used && self.connlib.connecting().is_none() && ui.button(tr!("Try Now")).clicked() {
+                self.connect_library(&location);
+            }
+        }
+        ui.add_space(16.0);
+    }
+
+    /// Why the library of the computer `name` cannot be used now, for the user.
+    pub(crate) fn library_error(&self, name: &str, error: &str) -> String {
+        if error == remote::NOT_PAIRED {
+            return tr!("{name} no longer accepts this phone. Pair them again.", name = name).to_string();
+        }
+        if error == connlib::NOT_SHARED {
+            return tr!("{name} does not share its library now. On it, turn on Settings → Network → Share my library on the local network.", name = name).to_string();
+        }
+        self.reach_error(name, error)
+    }
+
+    /// A library's row: its icon and name, how it stands under it, a tick while it is in use and
+    /// ⋯ with `more`. Returns the row's tap and that of ⋯.
+    #[allow(clippy::too_many_arguments)]
+    fn library_row(&mut self, ui: &mut Ui, pal: &Palette, key: &str, icon: Icon, name: &str, under: &str, used: bool, more: bool) -> (egui::Response, Option<egui::Response>) {
+        let (rect, resp) = ui.allocate_exact_size(vec2(ui.available_width(), ROW), Sense::click());
+        let fill = if resp.is_pointer_button_down_on() { pal.row_hover } else { pal.lcd };
+        let card = rect.shrink2(vec2(0.0, 2.0));
+        ui.painter().rect_filled(card, CornerRadius::same(10), fill);
+        icons::paint(ui.painter(), Rect::from_center_size(pos2(card.left() + 24.0, card.center().y), vec2(22.0, 22.0)), icon, pal.accent);
+        let mut end = card.right() - 8.0;
+        let dots = more.then(|| {
+            let at = Rect::from_center_size(pos2(end - 18.0, card.center().y), vec2(36.0, 36.0));
+            let r = ui.interact(at, ui.scope_id().with(("library-more", key)), Sense::click());
+            icons::paint(ui.painter(), at.shrink(9.0), Icon::More, pal.secondary);
+            end = at.left() - 4.0;
+            r
+        });
+        if used {
+            let at = Rect::from_center_size(pos2(end - 12.0, card.center().y), vec2(18.0, 18.0));
+            icons::paint(ui.painter(), at, Icon::Check, pal.accent);
+            end = at.left() - 8.0;
+        }
+        let left = card.left() + 48.0;
+        let a = elided(ui, name, look::title(16.0), pal.text, end - left);
+        if under.is_empty() {
+            ui.painter().galley(pos2(left, card.center().y - a.size().y / 2.0), a, pal.text);
+        } else {
+            let b = elided(ui, under, look::text(12.0), pal.secondary, end - left);
+            let top = card.center().y - (a.size().y + 1.0 + b.size().y) / 2.0;
+            let below = top + a.size().y + 1.0;
+            ui.painter().galley(pos2(left, top), a, pal.text);
+            ui.painter().galley(pos2(left, below), b, pal.secondary);
+        }
+        self.phone.home.push((format!("library:{key}"), rect));
+        if let Some(d) = &dots {
+            self.phone.home.push((format!("library-more:{key}"), d.rect));
+        }
+        (resp, dots)
+    }
+
+    /// The line above a phone's pages while a computer's library is in use or being connected to.
+    pub(crate) fn phone_connected_bar(&mut self, ui: &mut Ui, pal: &Palette) {
+        let c = &self.connlib;
+        let location = match (&c.connected, c.ready_at(), c.connecting()) {
+            (Some(u), _, _) => u.location.clone(),
+            (None, Some(l), _) | (None, None, Some(l)) => l.to_string(),
+            _ => self.state.connected_library.clone(),
+        };
+        if location.is_empty() {
+            return;
+        }
+        let stand = self.library_stand(&location);
+        // (its rows say the same on the Network page)
+        let network = matches!(&self.page, Page::Network(k) if k.is_empty());
+        if stand == Stand::Other || network || !(self.phone_root() || stand == Stand::Away) {
+            return;
+        }
+        let full = self.connlib.connected.as_ref().map(|u| u.name.clone()).filter(|n| !n.trim().is_empty()).unwrap_or_else(|| self.remote_name(&location));
+        let name = netshare::short_name(&full).to_string();
+        let title = match stand {
+            Stand::Connecting => tr!("Connecting to {name}…", name = name).to_string(),
+            Stand::Away | Stand::Waiting => tr!("{name} can't be reached", name = name).to_string(),
+            Stand::NotShared => tr!("{name} does not share its library", name = name).to_string(),
+            Stand::Ready => tr!("{name}'s library is ready", name = name).to_string(),
+            Stand::Failed => tr!("{name}'s library could not be used", name = name).to_string(),
+            Stand::InUse | Stand::Other => tr!("{name}'s library", name = name).to_string(),
+        };
+        let under = match stand {
+            Stand::Away | Stand::Waiting | Stand::NotShared => tr!("The app keeps trying. Tap for more."),
+            Stand::Ready => tr!("It opens when the music stops."),
+            Stand::Failed => tr!("Tap for more."),
+            _ => "",
+        };
+        let button = match stand {
+            Stand::InUse | Stand::Away => tr!("Disconnect"),
+            Stand::Ready => tr!("Open Now"),
+            _ => tr!("Cancel"),
+        };
+        let height = if under.is_empty() { 40.0 } else { 52.0 };
+        egui::Panel::top("phone-connected")
+            .exact_size(height)
+            .resizable(false)
+            .show_separator_line(false)
+            .frame(Frame::new().fill(pal.sidebar).inner_margin(Margin::symmetric(12, 4)))
+            .show(ui, |ui| {
+                let rect = ui.available_rect_before_wrap();
+                let font = look::title(13.0);
+                let w = text_width(ui, button, &font) + 26.0;
+                let at = Rect::from_center_size(pos2(rect.right() - w / 2.0, rect.center().y), vec2(w, 30.0));
+                let rest = Rect::from_min_max(rect.min, pos2(at.left() - 8.0, rect.bottom()));
+                let more = ui.interact(rest, ui.scope_id().with("connected-more"), Sense::click());
+                icons::paint(ui.painter(), Rect::from_center_size(pos2(rect.left() + 10.0, rect.center().y), vec2(18.0, 18.0)), Icon::Computer, pal.accent);
+                let left = rect.left() + 28.0;
+                let a = elided(ui, &title, look::title(14.0), pal.text, rest.right() - left);
+                if under.is_empty() {
+                    ui.painter().galley(pos2(left, rect.center().y - a.size().y / 2.0), a, pal.text);
+                } else {
+                    let b = elided(ui, under, look::text(12.0), pal.secondary, rest.right() - left);
+                    let top = rect.center().y - (a.size().y + b.size().y) / 2.0;
+                    let below = top + a.size().y;
+                    ui.painter().galley(pos2(left, top), a, pal.text);
+                    ui.painter().galley(pos2(left, below), b, pal.secondary);
+                }
+                let r = ui.put(at, egui::Button::new(RichText::new(button).font(font).color(pal.text)).corner_radius(CornerRadius::same(15)));
+                self.phone.hits.push(("connected_button", r.rect));
+                self.phone.hits.push(("connected_bar", rest));
+                if r.clicked() {
+                    if stand == Stand::Ready {
+                        self.connect_library(&location);
+                    } else {
+                        self.disconnect_library();
+                    }
+                } else if more.clicked() {
+                    self.phone.more = false;
+                    self.go(Page::Network(String::new()));
+                }
+            });
+    }
+}

@@ -1,4 +1,4 @@
-//! 2.53: what the address of a music video leads to (`playerstate::PlayerState::video_urls`), so
+//! 2.54: what the address of a music video leads to (`playerstate::PlayerState::video_urls`), so
 //! that the player shows it as it should be shown (the desktop app's `videowin.rs`): a video of
 //! YouTube, in YouTube's player for other sites; a player that holds nothing but the video, as the
 //! embed codes of other sites have; or a page with a video somewhere on it.  A site's embed code
@@ -127,7 +127,7 @@ mod tests {
     }
 
     #[test]
-    fn addresses_of_youtube_videos_253() {
+    fn addresses_of_youtube_videos_254() {
         for url in [
             "https://www.youtube.com/watch?v=dQw4w9WgXcQ",
             "http://youtube.com/watch?list=PL1&v=dQw4w9WgXcQ&index=2",
@@ -149,7 +149,7 @@ mod tests {
     }
 
     #[test]
-    fn players_and_pages_of_other_sites_253() {
+    fn players_and_pages_of_other_sites_254() {
         for url in [
             "https://player.vimeo.com/video/76979871?h=8272103f6e",
             "https://embed.nicovideo.jp/watch/sm9",
@@ -176,7 +176,7 @@ mod tests {
     }
 
     #[test]
-    fn the_address_in_an_embed_code_253() {
+    fn the_address_in_an_embed_code_254() {
         let youtube = r#"<iframe width="560" height="315" src="https://www.youtube.com/embed/dQw4w9WgXcQ?si=ab&amp;start=43" title="YouTube video player" frameborder="0" allow="accelerometer; autoplay" allowfullscreen></iframe>"#;
         assert_eq!(embedded(youtube).as_deref(), Some("https://www.youtube.com/embed/dQw4w9WgXcQ?si=ab&start=43"));
         assert_eq!(video(&embedded(youtube).unwrap()), yt(43));

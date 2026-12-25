@@ -1585,7 +1585,7 @@ impl Output {
         }
     }
 
-    /// 2.53: whether the output has the device for this app alone, so that no other program is
+    /// 2.54: whether the output has the device for this app alone, so that no other program is
     /// heard on it while the output is open: bit-perfect playback's own way to the device
     /// (WASAPI's exclusive mode, ALSA's hw:, a USB DAC's mixer), and an ASIO driver.
     fn alone(&self) -> bool {
@@ -1679,7 +1679,7 @@ pub struct Engine {
     /// computer (`playon::Remote`; None: here), and the song's tags for its next load
     remote: Option<crate::playon::Remote>,
     remote_track: Option<realhires::musiclib::Track>,
-    /// 2.53: the paused song leaves the sound device to another program (`lend_device()`) until
+    /// 2.54: the paused song leaves the sound device to another program (`lend_device()`) until
     /// it plays on; `unsaid`: it was made ready while the device was lent (or never heard before),
     /// so `Event::Started` is still to come
     lent: bool,
@@ -1957,7 +1957,8 @@ impl Engine {
         self.stop();
         self.remote = remote;
         self.remote_track = None;
-        if let Some(r) = &self.remote {
+        // (2.53: a paired computer keeps the volume it has)
+        if let Some(r) = self.remote.as_ref().filter(|r| !r.is_computer()) {
             if !(self.bit_perfect && self.gain() >= 1.0) {
                 r.set_volume(realhires::netplay::volume_percent(self.gain()));
             }
@@ -1967,6 +1968,18 @@ impl Engine {
     /// The network player the songs play on (None: this computer).
     pub fn remote(&self) -> Option<&crate::playon::Remote> {
         self.remote.as_ref()
+    }
+
+    /// 2.53: the songs that follow the one of `after`, for the paired computer they play on.
+    pub fn set_following(&self, after: u64, songs: Vec<(String, Option<realhires::musiclib::Track>)>) {
+        if let Some(r) = &self.remote {
+            r.set_following(after, songs.into_iter().map(|(path, t)| (self.shared.new_id(), path, t)).collect());
+        }
+    }
+
+    /// 2.53: whether the songs play on a paired computer.
+    pub fn on_computer(&self) -> bool {
+        self.remote.as_ref().is_some_and(|r| r.is_computer())
     }
 
     /// The tags of the song `play()` or `cue()` gets next, which a network player shows.
@@ -2039,7 +2052,7 @@ impl Engine {
     pub fn set_gain(&self, gain: f32) {
         self.shared.gain_bits.store(gain.max(0.0).to_bits(), Ordering::Relaxed);
         // 2.13: a network player's own volume (bit-perfect: left as it is, as an amplifier's)
-        if let Some(r) = &self.remote {
+        if let Some(r) = self.remote.as_ref().filter(|r| !r.is_computer()) {
             if !(self.bit_perfect && gain >= 1.0) {
                 r.set_volume(realhires::netplay::volume_percent(gain));
             }
@@ -2455,9 +2468,14 @@ impl Engine {
 
     pub fn info(&self) -> Option<OutputInfo> {
         if let Some(r) = &self.remote {
+            let (device, bit_perfect) = if r.is_computer() {
+                (tr!("{computer} (paired computer)", computer = r.to.name()), tr!("Not known here: the songs play on a paired computer"))
+            } else {
+                (tr!("{player} (network player)", player = r.to.name()), tr!("No: the songs play on a network player"))
+            };
             return Some(OutputInfo {
-                device: tr!("{player} (network player)", player = r.player.name).to_string(),
-                bit_perfect: tr!("No: the songs play on a network player").to_string(),
+                device: device.to_string(),
+                bit_perfect: bit_perfect.to_string(),
                 path: r.now().map(|n| n.1).unwrap_or_default(),
                 facts: realhires::fidelity::Facts { playing: true, network: true, ..Default::default() },
                 ..Default::default()
@@ -2645,7 +2663,7 @@ impl Engine {
         *self.shared.next.lock().unwrap() = None;
         self.shared.heard_seg.store(0, Ordering::Relaxed);
         self.shared.heard_frames.store(0, Ordering::Relaxed);
-        // 2.53: a song paused while the device is lent waits at its place without one
+        // 2.54: a song paused while the device is lent waits at its place without one
         // (`resume()` starts it)
         self.lent &= paused;
         if self.lent {
@@ -2655,7 +2673,7 @@ impl Engine {
         }
     }
 
-    /// 2.53: the song `path` paused at `start` while the device is lent: nothing is opened or
+    /// 2.54: the song `path` paused at `start` while the device is lent: nothing is opened or
     /// decoded.
     fn wait_for_device(&mut self, path: &str, start: f64, song: Song, token: Option<u64>, follows: Following) -> u64 {
         self.unsaid |= token.is_none();
@@ -3303,12 +3321,12 @@ impl Engine {
         }
         self.shared.paused.store(false, Ordering::Relaxed);
         if std::mem::take(&mut self.lent) && (matches!(self.output, Output::None) || self.current.as_ref().is_some_and(|c| c.rate == 0)) {
-            // 2.53: the device was lent: the song takes it again and goes on where it was
+            // 2.54: the device was lent: the song takes it again and goes on where it was
             self.restart_here();
         }
     }
 
-    /// 2.53 (the user's report of 2026-12-25, "no audio from the music video"): pauses the song
+    /// 2.54 (the user's report of 2026-12-25, "no audio from the music video"): pauses the song
     /// and leaves the sound device to other programs until the song plays on.  A paused song kept
     /// its output open, which is silence for the system's mixer; but a device that this app has
     /// for itself (`Output::alone()`) stayed closed to everything else, so a music video shown in
@@ -4778,12 +4796,12 @@ pub(crate) mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
-    /// 2.53 (the user's report of 2026-12-25, "no audio from the music video"): a paused song that
+    /// 2.54 (the user's report of 2026-12-25, "no audio from the music video"): a paused song that
     /// has the device for itself gives it back when it is lent, goes on at its place when it plays
     /// again, and waits without the device while it is moved, or another song is made ready.
     #[test]
-    fn a_paused_song_lends_the_device_and_goes_on_where_it_was_253() {
-        let dir = std::env::temp_dir().join(format!("rhr-lent-253-{}", std::process::id()));
+    fn a_paused_song_lends_the_device_and_goes_on_where_it_was_254() {
+        let dir = std::env::temp_dir().join(format!("rhr-lent-254-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let (a, b) = (tone(&dir, "a.flac", 12.0, 44_100, &[]), tone(&dir, "b.flac", 6.0, 44_100, &[]));
         let started = |ev: &[Event], p: &str| ev.iter().filter(|x| matches!(x, Event::Started { path, .. } if path == p)).count();

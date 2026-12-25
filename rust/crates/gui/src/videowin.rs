@@ -1,7 +1,7 @@
 //! A song's music video inside the player (issue #13 item 31, the user's choice of 2026-12-13: on
 //! Windows and macOS; Linux opens the browser), in one of two places (`Where`):
 //!
-//! - in place of its cover, on Now Playing and in the full-screen player (2.53, the user's ask of
+//! - in place of its cover, on Now Playing and in the full-screen player (2.54, the user's ask of
 //!   2026-12-25: "allow user to watch music video within the player, it should replace jacket"),
 //!   for a song with an address of its own (`musicvideo.rs`): `watch_in_cover()`, drawn by
 //!   `video_in_place()`;
@@ -123,7 +123,7 @@ impl Player {
         self.show_video(path, url, Where::Window);
     }
 
-    /// 2.53: show `url`, the video of the song at `path`, in place of its cover: Now Playing (or
+    /// 2.54: show `url`, the video of the song at `path`, in place of its cover: Now Playing (or
     /// the full-screen player, when it is open) shows that song, paused.
     pub fn watch_in_cover(&mut self, path: &str, url: &str) {
         self.show_video(path, url, Where::Cover);
@@ -270,7 +270,7 @@ impl Player {
         }
     }
 
-    /// 2.53: the video in place of its song's cover, as large as `room` allows, with Open in
+    /// 2.54: the video in place of its song's cover, as large as `room` allows, with Open in
     /// Browser and Back to the Cover above it; returns the video's place.
     pub(crate) fn video_in_place(&mut self, ui: &mut Ui, pal: &Palette, room: Rect) -> Rect {
         let Some(w) = self.video_win.as_mut() else { return room };

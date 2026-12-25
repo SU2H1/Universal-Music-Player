@@ -79,6 +79,8 @@ pub enum Icon {
     Network,
     /// 2.43: a phone (the Network page's Phones)
     Phone,
+    /// 2.53: a computer (Play On a paired computer, and its library on the phone)
+    Computer,
     /// 2.13 (item 10, batch 2): a speaker with waves going out (Play On a network player)
     PlayOn,
     /// 2.11: an "i" in a ring (Playback info)
@@ -106,6 +108,8 @@ pub enum Icon {
     Flip,
     /// APK 1.2: an arrow pointing up and left (put a recent search back into the search box)
     FillIn,
+    /// 2.52: a fire (the Idle screen add-on)
+    Flame,
 }
 
 fn heart_points(c: Pos2, s: f32) -> Vec<Pos2> {
@@ -120,6 +124,19 @@ fn heart_points(c: Pos2, s: f32) -> Vec<Pos2> {
 }
 
 /// A polyline with round joins (egui's miter joins spike at sharp corners).
+/// 2.52: the icon an add-on names for its entry in the sidebar and on the Library page
+/// (`docs/components.md`, "icon"); the microphone is Karaoke's, which names none.
+pub fn named(name: &str) -> Icon {
+    match name {
+        "clock" => Icon::Clock,
+        "flame" => Icon::Flame,
+        "note" => Icon::Note,
+        "sparkle" => Icon::Sparkle,
+        "video" => Icon::Video,
+        _ => Icon::Microphone,
+    }
+}
+
 fn poly(p: &Painter, pts: &[Pos2], stroke: Stroke, closed: bool) {
     let n = pts.len();
     if n < 2 {
@@ -730,6 +747,27 @@ pub fn paint(p: &Painter, rect: Rect, icon: Icon, color: Color32) {
             p.line_segment([pos2(c.x - h, c.y), pos2(c.x + h, c.y)], Stroke::new(w * 1.2, color));
             p.line_segment([pos2(c.x, c.y - h), pos2(c.x, c.y + h)], Stroke::new(w * 1.2, color));
         }
+        Icon::Flame => {
+            // from its tip down the right side, up the left one and into the notch
+            let curves = [
+                [(0.10, -0.20), (0.30, -0.08), (0.30, 0.14)],
+                [(0.30, 0.31), (0.16, 0.42), (0.0, 0.42)],
+                [(-0.17, 0.42), (-0.30, 0.30), (-0.30, 0.12)],
+                [(-0.30, -0.02), (-0.22, -0.10), (-0.16, -0.18)],
+                [(-0.14, -0.08), (-0.10, -0.03), (-0.05, -0.04)],
+                [(0.03, -0.12), (-0.04, -0.28), (0.04, -0.42)],
+            ];
+            let (mut from, mut pts) = ((0.04, -0.42), vec![]);
+            for [a, b, to] in curves {
+                for i in 0..8 {
+                    let (t, u) = (i as f32 / 8.0, 1.0 - i as f32 / 8.0);
+                    let at = |f: f32, a: f32, b: f32, to: f32| u * u * u * f + 3.0 * u * u * t * a + 3.0 * u * t * t * b + t * t * t * to;
+                    pts.push(pos2(c.x + s * at(from.0, a.0, b.0, to.0), c.y + s * at(from.1, a.1, b.1, to.1)));
+                }
+                from = to;
+            }
+            poly(p, &pts, stroke, true);
+        }
         Icon::Microphone => {
             // a capsule head, the cradle under it, and the stand
             let head = Rect::from_center_size(pos2(c.x, c.y - s * 0.1), vec2(s * 0.22, s * 0.36));
@@ -760,6 +798,13 @@ pub fn paint(p: &Painter, rect: Rect, icon: Icon, color: Color32) {
             let body = Rect::from_center_size(c, vec2(s * 0.46, s * 0.78));
             p.rect_stroke(body, s * 0.09, stroke, egui::StrokeKind::Middle);
             p.line_segment([pos2(c.x - s * 0.08, body.bottom() - s * 0.11), pos2(c.x + s * 0.08, body.bottom() - s * 0.11)], stroke);
+        }
+        Icon::Computer => {
+            // a screen on its foot
+            let screen = Rect::from_center_size(pos2(c.x, c.y - s * 0.07), vec2(s * 0.78, s * 0.5));
+            p.rect_stroke(screen, s * 0.06, stroke, egui::StrokeKind::Middle);
+            p.line_segment([pos2(c.x, screen.bottom()), pos2(c.x, screen.bottom() + s * 0.14)], stroke);
+            p.line_segment([pos2(c.x - s * 0.17, screen.bottom() + s * 0.14), pos2(c.x + s * 0.17, screen.bottom() + s * 0.14)], stroke);
         }
         Icon::PlayOn => {
             // a speaker cabinet with its cone, and two waves going out to its right

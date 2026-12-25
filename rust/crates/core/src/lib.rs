@@ -66,6 +66,7 @@ pub mod phoneusb;
 pub mod places;
 pub mod playerror;
 pub mod playerstate;
+pub mod playthere;
 pub mod profiles;
 pub mod playqueue;
 pub mod plcover;
@@ -98,7 +99,7 @@ pub mod scrobble;
 // 2.8 (issue #13 item 13): likes, playlists and history travel with the library
 pub mod librarydata;
 pub mod verdict;
-// 2.53: what a music video's address leads to
+// 2.54: what a music video's address leads to
 pub mod videolink;
 // Android 1.3.0: the shape of a song for the phone's waveform seek bar
 pub mod waveform;

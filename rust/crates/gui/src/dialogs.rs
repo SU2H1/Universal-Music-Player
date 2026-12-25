@@ -132,7 +132,7 @@ pub fn show_all(app: &mut App, ctx: &egui::Context) {
 
 /// A question's or message's heading with the X at its right end, drawn as egui draws a
 /// window's (2.5: every window of the app has one); true when the X was clicked.
-fn modal_heading(ui: &mut egui::Ui, title: &str, pal: &Palette) -> bool {
+pub(crate) fn modal_heading(ui: &mut egui::Ui, title: &str, pal: &Palette) -> bool {
     let mut clicked = false;
     ui.horizontal(|ui| {
         ui.label(window_heading(title, pal));
