@@ -370,3 +370,13 @@ def test_hybrid_analysis_note_for_a_file_it_cannot_report_on(tmp_path):
     ha.notes = {t.sha256.lower(): "not analysed by Hybrid Analysis: checked"}
     ha.start(t)
     assert ha.check(t, deadline=3600).summary == "not analysed by Hybrid Analysis: checked"
+
+
+def test_android_release_keeps_its_own_notes_and_scans_the_apk(tmp_path):
+    notes = tmp_path / "in.md"
+    notes.write_text("## What's new in 1.6.0\n\nSongs.\n\n## Download and install\n\nThe apk.\n", encoding="utf-8")
+    t = _target(tmp_path)
+    t = av_scan.Target(t.path, "UniversalMusicPlayer-1.6.0-android-arm64.apk", t.sha256, t.size)
+    assert t.is_apk and not t.is_exe
+    body = av_scan.only_this_version(notes.read_text(encoding="utf-8"), "1.6.0", None)
+    assert "Songs." in body

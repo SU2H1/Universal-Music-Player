@@ -128,6 +128,10 @@ class Target:
     def is_exe(self) -> bool:
         return self.name.lower().endswith(".exe")
 
+    @property
+    def is_apk(self) -> bool:
+        return self.name.lower().endswith(".apk")
+
 
 def sha256_of(path: str) -> str:
     h = hashlib.sha256()
@@ -656,7 +660,9 @@ def main(argv=None) -> int:
     ap.add_argument("--require-results", action="store_true",
                     help="exit 1 unless VirusTotal has a finished result for every file (used before a release)")
     args = ap.parse_args(argv)
-    version = args.tag[1:] if args.tag.startswith("v") else args.tag
+    # desktop tags are vX.Y.Z, Android ones android-vX.Y.Z (the notes say "What's new in X.Y.Z")
+    version = args.tag[len("android-"):] if args.tag.startswith("android-") else args.tag
+    version = version[1:] if version.startswith("v") else version
     current = None
     if args.whats_new:
         with open(args.whats_new, encoding="utf-8") as f:
@@ -691,7 +697,7 @@ def main(argv=None) -> int:
     configured["Hybrid Analysis"] = bool(ha_key)
     ha = HybridAnalysis(ha_key, environment=int(os.environ.get("HYBRID_ANALYSIS_ENVIRONMENT", "160"))) \
         if ha_key else None
-    exes = [t for t in targets if t.is_exe]  # the sandbox runs Windows programs; archives go to VirusTotal
+    exes = [t for t in targets if t.is_exe or t.is_apk]  # the sandbox runs Windows and Android programs; archives go to VirusTotal
     for t in exes if ha else []:
         try:
             ha.start(t)
@@ -723,7 +729,7 @@ def main(argv=None) -> int:
         tip = OpenTIP(kas_key)
         for t in targets:
             try:
-                r = tip.check(t, upload=t.is_exe or args.opentip_upload_all,
+                r = tip.check(t, upload=t.is_exe or t.is_apk or args.opentip_upload_all,
                                reupload_grey=args.opentip_reupload_grey)
             except Exception as exc:  # noqa: BLE001 - one service must not break the report
                 print(f"OpenTIP {t.name}: {exc!r}")
