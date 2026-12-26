@@ -94,6 +94,8 @@ pub fn card_icon(kind: &str, label: &str) -> Icon {
 
 thread_local! {
     static SHOWN: RefCell<Arc<HashMap<String, Mood>>> = RefCell::new(Arc::default());
+    /// the computer whose library is in use, when it is too old to tell its songs' moods
+    static OLDER: RefCell<Option<String>> = const { RefCell::new(None) };
 }
 
 /// The analysis of a song as the window shows it now (for the song lists' cells).
@@ -101,8 +103,14 @@ pub fn shown_mood<R>(path: &str, f: impl FnOnce(Option<&Mood>) -> R) -> R {
     SHOWN.with(|s| f(s.borrow().get(path)))
 }
 
-fn publish(map: Arc<HashMap<String, Mood>>) {
-    SHOWN.with(|s| *s.borrow_mut() = map);
+/// What stands where nothing is known of a song's mood: it is not analysed yet, or the computer
+/// it belongs to has an older version (Android 1.12.1, the user's report of 2026-12-26: "Meta
+/// data view via smartphone displays mood not analysed yet").
+fn no_mood_yet() -> String {
+    OLDER.with(|o| match o.borrow().as_deref() {
+        Some(name) => tr!("{name} needs version {version} or newer", name = name, version = crate::connlib::MOODS_SINCE),
+        None => tr!("Not analysed yet").to_string(),
+    })
 }
 
 /// A song's moods as shown, in the language in use: "Sad, Chill" (2.6.1, 1bd: several).
@@ -134,7 +142,7 @@ pub fn bpm_sort(path: &str) -> String {
 /// The tooltip of the BPM and Mood columns: everything the analysis found, as an estimate.
 pub fn mood_tip(path: &str) -> String {
     shown_mood(path, |m| match m {
-        None => tr!("Not analysed yet").to_string(),
+        None => no_mood_yet(),
         Some(m) if m.mood.is_empty() && m.by == moods::BY_ANALYSIS => tr!("No mood: the song is silent or too short.").to_string(),
         Some(m) if m.mood.is_empty() => no_mood_text(m.by),
         Some(m) => {
@@ -172,7 +180,7 @@ fn no_mood_text(by: &str) -> String {
 pub fn detail_rows(m: Option<&Mood>) -> Vec<(&'static str, String)> {
     let dash = || "—".to_string();
     match m {
-        None => vec![(n_!("Mood (estimated)"), tr!("Not analysed yet").into())],
+        None => vec![(n_!("Mood (estimated)"), no_mood_yet())],
         Some(m) if m.mood.is_empty() && m.by == moods::BY_ANALYSIS => {
             vec![(n_!("Mood (estimated)"), tr!("No mood: the song is silent or too short.").into())]
         }
@@ -278,7 +286,14 @@ impl Player {
         }
         self.moods.map = self.shown_moods();
         self.keep_edited_moods();
-        publish(self.moods.map.clone());
+        self.publish_moods();
+    }
+
+    /// The moods as shown, for the song lists' cells.
+    fn publish_moods(&self) {
+        SHOWN.with(|s| *s.borrow_mut() = self.moods.map.clone());
+        let older = self.connlib.connected.as_ref().filter(|c| !c.tells_moods).map(|c| realhires::netshare::short_name(&c.name).to_string());
+        OLDER.with(|o| *o.borrow_mut() = older);
     }
 
     /// 2.43: a song edited before (or on another computer) whose choices do not name every
@@ -619,7 +634,7 @@ impl Player {
             }
         }
         self.moods.gen += 1;
-        publish(self.moods.map.clone());
+        self.publish_moods();
         self.forget_lists();
     }
 
@@ -732,7 +747,7 @@ impl Player {
     pub fn moods_library_entry(&self) -> LibraryEntry {
         let n = moods::analysed_count(&self.lib.tracks, &self.moods.analysed);
         let count = match n {
-            0 => tr!("Not analysed yet").to_string(),
+            0 => no_mood_yet(),
             1 => tr!("1 song analysed").to_string(),
             n => tr!("{n} songs analysed", n = realhires::stats::thousands(n as i64)),
         };
