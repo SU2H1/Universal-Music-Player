@@ -40,6 +40,8 @@ pub struct Receiving {
     told: Option<(bool, String, String)>,
     /// this phone's addresses, asked again every few seconds while the page shows
     addresses: Option<(Instant, Vec<String>)>,
+    /// 2.58: whether its part of the Network page is open (None: while receiving is on)
+    pub open: Option<bool>,
 }
 
 impl Receiving {
@@ -216,10 +218,8 @@ impl Player {
         self.receiving.addresses.as_ref().map(|(_, l)| l.clone()).unwrap_or_default()
     }
 
-    /// The top of a phone's Network page: receiving songs from a computer.
+    /// Copy songs from a computer, opened on a phone's Network page.
     pub fn receive_part(&mut self, ui: &mut Ui, pal: &Palette) {
-        ui.label(RichText::new(tr!("Songs from a computer")).font(look::title(17.0)).color(pal.text));
-        ui.add_space(4.0);
         self.tray_part(ui, pal); // Android 1.7: over a plain USB cable, with nothing to turn on
         let mut on = self.scanner.cfg.receive_songs;
         if ui.checkbox(&mut on, tr!("Receive songs over Wi-Fi")).changed() {
@@ -272,7 +272,7 @@ impl Player {
             ui.add_space(8.0);
         }
         // ---- how the computer finds this phone
-        secondary(ui, &tr!("On the computer, open Network in Universal Music Player. This phone is listed there under Phones as “{name}”.", name = hub.name()));
+        secondary(ui, &tr!("On the computer, open Network in Universal Music Player. This phone is listed there under Copy songs to a phone as “{name}”.", name = hub.name()));
         ui.add_space(6.0);
         secondary(
             ui,

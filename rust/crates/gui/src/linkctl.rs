@@ -17,13 +17,14 @@
 use std::sync::{mpsc, Arc};
 use std::time::{Duration, Instant};
 
-use egui::{RichText, Ui};
+use egui::{pos2, vec2, Rect, RichText, Ui};
 use realhires::i18n::tr_text;
 use realhires::link::{self, Admitted, Node, Offered};
 use realhires::remote::Link;
 use realhires::{applog, tr, upnp};
 
 use crate::firewall::Firewall;
+use crate::icons::Icon;
 use crate::look::{self, Palette};
 use crate::player::{Page, Player};
 
@@ -178,6 +179,21 @@ impl Player {
         self.remote_link(location).filter(|l| !l.key.is_empty()).map_or_else(|| location.to_string(), |l| l.location.clone())
     }
 
+    /// Android 1.11, the data saver: whether a paired computer's songs are asked for in their smaller
+    /// version now.  (Also asked before each next song, for the app that is in the background.)
+    pub(crate) fn save_mobile_data(&self) {
+        if let Some(n) = &self.link.node {
+            n.save_data(self.scanner.cfg.save_mobile_data && crate::netpolicy::on_mobile_data());
+        }
+    }
+
+    /// What the engine knows of its output (`Engine::info()`), and how the song came.
+    pub(crate) fn output_info(&self) -> Option<crate::audio::OutputInfo> {
+        let mut out = self.engine.info()?;
+        out.facts.smaller = self.link.node.as_ref().and_then(|n| n.is_small(&out.path)).unwrap_or(false);
+        Some(out)
+    }
+
     /// Every frame (also while the window is hidden), before the servers' ticks.
     pub fn link_tick(&mut self) {
         while let Ok(msg) = self.link.rx.try_recv() {
@@ -202,6 +218,7 @@ impl Player {
             self.link.opened = true;
             self.open_doors();
         }
+        self.save_mobile_data(); // (before a song that is chosen in this frame)
         if Instant::now() < self.link.next_check {
             return;
         }
@@ -277,9 +294,11 @@ impl Player {
         applog::info("Link", &format!("{name} was paired by a code."));
     }
 
-    /// The paired devices that come in from anywhere, and Show a Code….
-    pub fn link_part(&mut self, ui: &mut Ui, pal: &Palette) {
-        ui.label(RichText::new(tr!("Your library from anywhere")).font(look::title(17.0)).color(pal.text));
+    /// The paired devices that come in from anywhere, and Show a Code…; on the Network page
+    /// (`page`) also Add a Computer….
+    pub fn link_part(&mut self, ui: &mut Ui, pal: &Palette, page: bool) {
+        let title = if page { tr!("Your devices") } else { tr!("Your library from anywhere") };
+        ui.label(RichText::new(title).font(look::title(17.0)).color(pal.text));
         ui.add_space(4.0);
         ui.label(
             RichText::new(tr!(
@@ -318,8 +337,18 @@ impl Player {
                     ui.label(RichText::new(tr_text(why)).color(pal.accent));
                     ui.add_space(4.0);
                 }
-                if crate::style::primary_button(ui, tr!("Show a Code…"), true).clicked() {
-                    self.link_offer();
+                ui.horizontal(|ui| {
+                    if crate::style::primary_button(ui, tr!("Show a Code…"), true).clicked() {
+                        self.link_offer();
+                    }
+                    if page && ui.add(egui::Button::new(tr!("Add a Computer…")).selected(self.link.adding)).clicked() {
+                        self.link.adding = !self.link.adding;
+                        self.link.error.clear();
+                    }
+                });
+                if page && self.link.adding {
+                    ui.add_space(8.0);
+                    self.add_computer(ui, pal);
                 }
             }
         }
@@ -336,13 +365,13 @@ impl Player {
         }
         ui.add_space(8.0);
         let mut remove = None;
-        for p in self.state.remote_paired.iter().filter(|p| !p.key.is_empty()) {
-            ui.horizontal(|ui| {
-                ui.label(RichText::new(tr!("{name} · paired on {date}", name = p.name, date = p.since)).color(pal.text));
-                if ui.small_button(tr!("Remove")).clicked() {
-                    remove = Some(p.id.clone());
-                }
-            });
+        for (i, p) in self.state.remote_paired.iter().filter(|p| !p.key.is_empty()).enumerate() {
+            let under = tr!("Paired on {date}. It can open this library and control this player.", date = p.since);
+            let row = crate::networkpage::device_row(ui, pal, i, Icon::Network, &p.name, &under);
+            let at = Rect::from_center_size(pos2(row.rect.right() - 48.0, row.rect.center().y), vec2(80.0, 24.0));
+            if ui.put(at, egui::Button::new(tr!("Remove"))).clicked() {
+                remove = Some(p.id.clone());
+            }
         }
         if let Some(id) = remove {
             self.remote_unpair(&id);
@@ -441,8 +470,9 @@ impl Player {
         let c = self.connlib.connected.as_ref();
         let again = c.is_some_and(|c| c.location == location)
             || (c.is_none() && self.state.remote_links.iter().any(|l| !a.id.is_empty() && l.udn == a.id && l.location == self.state.connected_library));
+        let profile = self.chosen_profile(&location, &a.id);
         self.state.remote_links.retain(|l| l.location != location && l.key != a.key && (a.id.is_empty() || l.udn != a.id));
-        self.state.remote_links.insert(0, Link { name: a.name, location: location.clone(), udn: a.id, token: a.token, phone: false, key: a.key });
+        self.state.remote_links.insert(0, Link { name: a.name, location: location.clone(), udn: a.id, token: a.token, phone: false, key: a.key, profile });
         self.state.remote_links.truncate(crate::remotectl::MAX_LINKS);
         if again {
             self.disconnect_library();
@@ -450,6 +480,36 @@ impl Player {
         self.remote.views.remove(&location);
         self.save_state();
         self.connect_library(&location); // it was paired to be used
+    }
+
+    /// Add a Computer…: the box for a code, and behind a link the one for an address.
+    pub(crate) fn add_computer(&mut self, ui: &mut Ui, pal: &Palette) {
+        self.link_code(ui, pal);
+        self.add_by_address(ui, pal);
+    }
+
+    /// The box for the address of a computer on the same network, behind a link: a code is all
+    /// that is needed, and two boxes had people type the one into the other.
+    pub(crate) fn add_by_address(&mut self, ui: &mut Ui, pal: &Palette) {
+        ui.add_space(6.0);
+        if !self.net.by_address && self.net.silent.is_empty() && self.net.typed_error.is_empty() {
+            let link = egui::Label::new(RichText::new(tr!("Use its address instead…")).color(pal.accent)).sense(egui::Sense::click());
+            if ui.add(link).on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
+                self.net.by_address = true;
+            }
+            return;
+        }
+        ui.label(
+            RichText::new(tr!(
+                "A computer on the same network shows up on this page by itself once it shares its library (Settings → Network there). If it does not, type its address:"
+            ))
+            .color(pal.secondary),
+        );
+        ui.add_space(4.0);
+        self.network_address(ui, pal);
+        if self.net.searching {
+            ui.label(RichText::new(tr!("Looking…")).color(pal.secondary));
+        }
     }
 
     /// The box for a code, with how to get one.

@@ -161,6 +161,24 @@ impl Profile {
     }
 }
 
+/// 2.58: the profiles as a paired computer is told of them: their names, colours and premade
+/// pictures (one of its own stays here: the first letter stands for it).
+pub fn shared_json(list: &[Profile]) -> Value {
+    let one = |p: &Profile| {
+        let picture = if p.picture == OWN_PICTURE { "" } else { &p.picture };
+        Obj::new().put("id", p.id.as_str()).put("name", p.name.as_str()).put("colour", p.colour.as_str()).put("picture", picture).build()
+    };
+    Value::Array(list.iter().map(one).collect())
+}
+
+/// 2.58: what `shared_json()` of another computer says.
+pub fn shared_from(v: Option<&Value>) -> Vec<Profile> {
+    let mut list: Vec<Profile> = v.and_then(Value::as_array).into_iter().flatten().filter_map(Profile::from_json).take(MAX_PROFILES).collect();
+    // (a photo of their own is a file there: the first letter is shown)
+    list.iter_mut().filter(|p| p.picture == OWN_PICTURE).for_each(|p| p.picture.clear());
+    list
+}
+
 /// A picture as `profiles.json` may hold it: "" for anything unknown (the first letter).
 fn clean_picture(p: &str) -> String {
     if p == OWN_PICTURE || PREMADE.iter().any(|(k, _)| *k == p) {
@@ -480,8 +498,34 @@ pub fn save_picture(id: &str, data: &[u8]) -> Result<PathBuf, String> {
 /// 2.28: the player state of profile `id` (any profile, not only the one in use), for its
 /// stats in Settings → Profiles.
 pub fn state_of(id: &str) -> PlayerState {
-    let file = if id == FIRST || id.is_empty() { playerstate::default_path() } else { profile_dir(id).join(playerstate::FILE_NAME) };
-    playerstate::peek(Some(&file)).ok().flatten().unwrap_or_default()
+    peek_state(id).unwrap_or_default()
+}
+
+/// `state_of()`, or Err when its file cannot be read now (2.58).
+pub fn peek_state(id: &str) -> Result<PlayerState, ()> {
+    playerstate::peek(Some(&player_file(id))).map(Option::unwrap_or_default)
+}
+
+fn player_file(id: &str) -> PathBuf {
+    if id == FIRST || id.is_empty() {
+        playerstate::default_path()
+    } else {
+        profile_dir(id).join(playerstate::FILE_NAME)
+    }
+}
+
+/// 2.58: changes the lists of profile `id` while another one is in use (a paired phone has the
+/// lists of its own profile), and saves them when `change` says so.  A file that cannot be read
+/// now is left alone.
+pub fn change_state(id: &str, change: impl FnOnce(&mut PlayerState) -> bool) -> Result<(), String> {
+    if clean_id(id).is_none() {
+        return Err("There is no such profile.".into());
+    }
+    let mut st = peek_state(id).map_err(|()| "Its player.json could not be read now.".to_string())?;
+    if change(&mut st) {
+        playerstate::save(&st, Some(&player_file(id))).map_err(|e| e.to_string())?;
+    }
+    Ok(())
 }
 
 /// 2.28: the key the play history keeps for profile `id` ("" for the first).

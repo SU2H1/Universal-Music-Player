@@ -341,6 +341,8 @@ pub enum NameAction {
     /// 2.24 (item 8): Add Profile…, Rename… of a profile (its id)
     NewProfile,
     RenameProfile(String),
+    /// 2.58: Add Profile on the computer whose library is in use
+    NewConnectedProfile,
     /// 2.30 (issue #13 item 31): the address of this song's music video
     VideoUrl(String),
     /// 2.44: New Mood… (these songs go into it) and Edit Mood… (its name), and whether the app
@@ -2111,6 +2113,7 @@ impl Player {
                 let song = song_of(self.lib.track(&p));
                 let blend = self.blend(&p); // 2.42: the setting Crossfade
                 let plays = self.now.as_ref().is_some_and(|n| n.active);
+                self.save_mobile_data();
                 self.link.load_next(plays.then_some(&p)); // Android 1.9.2: ahead of the music
                 self.engine.set_next_blended(Some((&p, song)), blend);
             }
@@ -3520,6 +3523,7 @@ impl Player {
                 self.add_profile(text)?;
             }
             NameAction::RenameProfile(id) => self.rename_profile(&id, text)?,
+            NameAction::NewConnectedProfile => self.new_connected_profile(text)?,
             NameAction::VideoUrl(path) => self.set_video_url(&path, text)?,
             NameAction::NewMood { songs, auto } => self.new_mood(text, auto, &songs)?, // 2.44
             NameAction::EditMood { name, auto } => self.edit_mood(&name, text, auto)?,
@@ -4158,6 +4162,9 @@ impl Player {
             });
         }
         self.page_search.frame_end(); // 2.6 (1ac): Ctrl/Cmd+F for a page that drew no box is dropped
+        if crate::phone::is_phone(&ctx) {
+            self.phone_note(&ctx, &pal);
+        }
         self.windows(&ctx, &pal);
         self.arrow_keys(&ctx); // 2.31 (issue #13 item 32)
         self.pointer_tick(&ctx); // 2.6 (1w): last, after everything that sets a cursor
@@ -5090,7 +5097,7 @@ impl Player {
         }
         // 2.24 (item 8): Who's Listening?, at the start while profiles are on; its Add Profile
         // and the questions are drawn over it, and Esc is its own while they are closed
-        if crate::profilewin::picker_window(self, ctx, pal) {
+        if crate::profilewin::picker_window(self, ctx, pal) || crate::profilewin::connected_picker(self, ctx, pal) {
             self.dialogs(ctx, pal);
             return;
         }

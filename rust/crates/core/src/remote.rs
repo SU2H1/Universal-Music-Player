@@ -500,6 +500,8 @@ pub struct Link {
     /// its public key (`link`), when it is reached from any network: `location` is then the door
     /// to it on this device ("": it is reached on the local network)
     pub key: String,
+    /// 2.58: the profile of that computer chosen on this device ("": the one in use there)
+    pub profile: String,
 }
 
 /// The key of a pairing, when it has one that can be used.
@@ -525,13 +527,14 @@ impl Link {
             .put("token", self.token.as_str())
             .put_if("phone", self.phone, || Value::Bool(true))
             .put_if("key", !self.key.is_empty(), || self.key.as_str().into())
+            .put_if("profile", !self.profile.is_empty(), || self.profile.as_str().into())
             .build()
     }
 
     pub fn from_json(v: &Value) -> Option<Link> {
         let s = |k: &str| v.get(k).and_then(Value::as_str).unwrap_or("").to_string();
         let phone = v.get("phone").and_then(Value::as_bool).unwrap_or(false);
-        let l = Link { name: s("name"), location: s("location"), udn: s("udn"), token: s("token"), phone, key: link_key(v) };
+        let l = Link { name: s("name"), location: s("location"), udn: s("udn"), token: s("token"), phone, key: link_key(v), profile: s("profile") };
         (upnp::is_local_url(&l.location) && l.token.len() == 64).then_some(l)
     }
 }
@@ -569,8 +572,8 @@ pub struct Hub {
     offer: RwLock<Option<Offer>>,
     /// 2.55: ... only to those that come in through `link`
     linked_only: AtomicBool,
-    /// 2.16: the changes paired computers made to the library
-    changes: Mutex<Vec<crate::connlib::Change>>,
+    /// 2.16: the changes paired computers made to the library, and (2.58) to whose lists
+    changes: Mutex<Vec<(String, Vec<crate::connlib::Change>)>>,
     /// 2.29: the phone's page, made by `page_html()` with the app's texts
     page: RwLock<String>,
     /// 2.43: songs, playlists and marks a paired computer sends (`receive_songs`)
@@ -583,7 +586,7 @@ pub struct Hub {
 }
 
 /// 2.16: what the player offers paired computers of its library (`share_library` on).
-#[derive(Clone, Debug, Default, PartialEq)]
+#[derive(Clone, Debug, Default)]
 pub struct Offer {
     /// changes whenever the songs, the data or the history change
     pub generation: u64,
@@ -592,6 +595,31 @@ pub struct Offer {
     pub data: crate::connlib::Data,
     /// the play history's database (None: the app's)
     pub history: Option<std::path::PathBuf>,
+    /// 2.58: each song's mood as this player shows it, and as the analysis found it (None: they
+    /// are not told)
+    pub moods: Option<[Arc<HashMap<String, crate::moods::Mood>>; 2]>,
+    /// 2.58: this computer's profiles (none: they are off), and the one in use, whose `data` this is
+    pub profiles: Vec<crate::profiles::Profile>,
+    pub profile: String,
+    /// 2.58: changes whenever the songs or their analysis change
+    pub songs_generation: u64,
+}
+
+impl PartialEq for Offer {
+    fn eq(&self, o: &Offer) -> bool {
+        let moods = match (&self.moods, &o.moods) {
+            (Some(a), Some(b)) => a.iter().zip(b).all(|(a, b)| Arc::ptr_eq(a, b)),
+            (a, b) => a.is_none() && b.is_none(),
+        };
+        moods
+            && (self.generation, self.songs_generation, self.media_port) == (o.generation, o.songs_generation, o.media_port)
+            && (&self.data, &self.history, &self.profiles, &self.profile) == (&o.data, &o.history, &o.profiles, &o.profile)
+    }
+}
+
+/// A generation as JSON readers of every kind keep it exactly (below 2^53).
+pub fn generation(h: impl std::hash::Hasher) -> u64 {
+    h.finish() & ((1 << 53) - 1)
 }
 
 impl Hub {
@@ -692,8 +720,9 @@ impl Hub {
         self.offer.read().unwrap_or_else(|e| e.into_inner()).clone()
     }
 
-    /// 2.16: the library's changes paired computers sent since the last call, in order.
-    pub fn take_changes(&self) -> Vec<crate::connlib::Change> {
+    /// 2.16: the library's changes paired computers sent since the last call, in order, and (2.58)
+    /// the id of the profile whose lists they change ("": the one in use).
+    pub fn take_changes(&self) -> Vec<(String, Vec<crate::connlib::Change>)> {
         std::mem::take(&mut *self.changes.lock().unwrap_or_else(|e| e.into_inner()))
     }
 
@@ -710,16 +739,46 @@ impl Hub {
     }
 
     /// 2.16: the snapshot of the library for a paired computer; None when nothing is offered;
-    /// `Ok(None)` when it has generation `since` already.
-    fn library(&self, to: Option<&Paired>, since: Option<u64>) -> Option<Option<String>> {
-        let offer = self.offer_to(to)?;
-        if since == Some(offer.generation) {
+    /// `Ok(None)` when it has generation `since` already.  2.58: with the lists of the profile
+    /// `whose` of this computer ("", or one that is not there: of the one in use).
+    fn library(&self, to: Option<&Paired>, since: Option<u64>, whose: &str, have: &crate::connlib::Have) -> Option<Option<String>> {
+        use crate::{connlib, moods, musiclib, profiles};
+        let mut offer = self.offer_to(to)?;
+        let file = offer.history.clone();
+        let history = || musiclib::Library::open(file.as_deref()).ok();
+        let other = offer.profiles.iter().find(|p| p.id == whose && p.id != offer.profile).map(|p| p.id.clone());
+        let plays = if let Some(id) = other {
+            let (lib, key) = (history(), profiles::plays_key(&id));
+            let state = match profiles::peek_state(&id) {
+                Err(()) if since.is_some() => return Some(None), // (its file is being written: later)
+                state => state.unwrap_or_default(),
+            };
+            offer.data = connlib::Data::of(&state);
+            let mut h = std::collections::hash_map::DefaultHasher::new();
+            std::hash::Hash::hash(&(offer.songs_generation, &id, lib.as_ref().map(|l| l.plays_mark(&key))), &mut h);
+            offer.data.hash_into(&mut h);
+            offer.generation = generation(h);
+            if since == Some(offer.generation) {
+                return Some(None);
+            }
+            if let Some([shown, analysed]) = &mut offer.moods {
+                *shown = if state.song_moods.is_empty() { analysed.clone() } else { Arc::new(moods::with_choices(analysed, &state.song_moods, &state.own_moods)) };
+            }
+            offer.profile = id;
+            lib.map(|l| l.plays_of(&key, 0.0, None))
+        } else if since == Some(offer.generation) {
             return Some(None);
-        }
+        } else {
+            let whose = if offer.profile.is_empty() { profiles::plays_profile() } else { profiles::plays_key(&offer.profile) };
+            history().map(|l| l.plays_of(&whose, 0.0, None))
+        };
         let songs = self.songs();
-        let plays = crate::musiclib::Library::open(offer.history.as_deref()).map(|l| l.plays(0.0, None)).unwrap_or_default();
-        let snap = crate::connlib::Snapshot::of(&self.name(), offer.generation, offer.media_port, songs.tracks(), &offer.data, &plays);
-        Some(Some(snap.to_json()))
+        let mut snap = connlib::Snapshot::of(&self.name(), offer.generation, offer.media_port, songs.tracks(), &offer.data, &plays.unwrap_or_default());
+        if let Some([shown, _]) = &offer.moods {
+            snap = snap.with_moods(songs.tracks(), &offer.data, shown);
+        }
+        (snap.profiles, snap.profile) = (offer.profiles, offer.profile);
+        Some(Some(snap.to_json_without(have)))
     }
 
     /// Called when a command or an event arrives (the app asks for a frame).
@@ -1247,7 +1306,8 @@ fn handle(mut stream: TcpStream, shared: &Shared) -> std::io::Result<()> {
             let since = query_value(&req.target, "since").parse::<u64>().ok();
             // (2.53: an app that stands idle in the background looks at what it offers again)
             hub.wake();
-            match hub.library(sender.as_ref(), since) {
+            let have = crate::connlib::Have::from_query(&query_value(&req.target, "have"));
+            match hub.library(sender.as_ref(), since, &query_value(&req.target, "profile"), &have) {
                 None => {
                     let (status, why) = hub.no_library();
                     send_json(&mut stream, status, &error_json(why))
@@ -1266,9 +1326,9 @@ fn handle(mut stream: TcpStream, shared: &Shared) -> std::io::Result<()> {
                 return send_json(&mut stream, status, &error_json(why));
             }
             match crate::connlib::changes_from_json(&String::from_utf8_lossy(&req.body)) {
-                Some(changes) => {
+                Some((whose, changes)) => {
                     if !changes.is_empty() {
-                        hub.changes.lock().unwrap_or_else(|e| e.into_inner()).extend(changes);
+                        hub.changes.lock().unwrap_or_else(|e| e.into_inner()).push((whose, changes));
                         hub.wake();
                     }
                     send_json(&mut stream, 200, "{}")
@@ -1552,7 +1612,23 @@ pub fn play_on_report(base: &str, token: &str) -> Result<crate::playthere::Repor
 
 /// 2.16: the library of the player at `base` (the connected library); `Ok(None)` when it
 /// still has generation `since`.  A whole library can be large, so this may take a minute.
-pub fn library(base: &str, token: &str, since: Option<u64>) -> Result<Option<crate::connlib::Snapshot>, String> {
+/// `profile` (2.58): whose lists ("": of the profile in use there).
+pub fn library(base: &str, token: &str, since: Option<u64>, profile: &str) -> Result<Option<crate::connlib::Snapshot>, String> {
+    Ok(ask_library(base, token, since, profile, None)?.map(|(snap, _)| snap))
+}
+
+/// 2.58: the answer before, kept by a device that asks again and again.
+pub type Known = Option<(crate::connlib::Snapshot, crate::connlib::Have)>;
+
+/// 2.58: ... again: what is `known` from the answer before is not sent once more (from version
+/// 2.58.0 on).
+pub fn library_again(base: &str, token: &str, since: Option<u64>, profile: &str, known: &mut Known) -> Result<Option<crate::connlib::Snapshot>, String> {
+    let Some((snap, have)) = ask_library(base, token, since, profile, known.as_ref())? else { return Ok(None) };
+    *known = have.is_told().then(|| (snap.clone(), have));
+    Ok(Some(snap))
+}
+
+fn ask_library(base: &str, token: &str, since: Option<u64>, profile: &str, known: Option<&(crate::connlib::Snapshot, crate::connlib::Have)>) -> Result<Known, String> {
     local(base)?;
     let agent = ureq::AgentBuilder::new()
         .try_proxy_from_env(false)
@@ -1564,6 +1640,12 @@ pub fn library(base: &str, token: &str, since: Option<u64>) -> Result<Option<cra
     let mut req = agent.get(&format!("{base}/library")).set("Authorization", &format!("Bearer {token}")).set("Accept-Encoding", "gzip");
     if let Some(g) = since {
         req = req.query("since", &g.to_string());
+    }
+    if !profile.is_empty() {
+        req = req.query("profile", profile);
+    }
+    if let Some((_, have)) = known {
+        req = req.query("have", &have.to_query());
     }
     let text = match req.call() {
         Ok(r) if r.header("content-encoding") == Some("gzip") => {
@@ -1577,15 +1659,16 @@ pub fn library(base: &str, token: &str, since: Option<u64>) -> Result<Option<cra
     if json::parse(&text).ok().is_some_and(|v| v.get("same").is_some_and(Value::truthy)) {
         return Ok(None);
     }
-    crate::connlib::Snapshot::from_json(&text).map(Some)
+    crate::connlib::Snapshot::from_answer(&text, known.map(|(snap, _)| snap)).map(Some)
 }
 
-/// 2.16: sends changes made to the connected library to the player at `base`.
-pub fn send_changes(base: &str, token: &str, changes: &[crate::connlib::Change]) -> Result<(), String> {
+/// 2.16: sends changes made to the connected library to the player at `base` (2.58: to the
+/// lists of its profile `profile`, "": of the one in use there).
+pub fn send_changes(base: &str, token: &str, changes: &[crate::connlib::Change], profile: &str) -> Result<(), String> {
     local(base)?;
     for chunk in changes.chunks(500) {
         let req = agent(base).post(&format!("{base}/changes")).set("Authorization", &format!("Bearer {token}")).set("Content-Type", "application/json");
-        answer(req.send_string(&crate::connlib::changes_to_json(chunk)))?;
+        answer(req.send_string(&crate::connlib::changes_to_json(chunk, profile)))?;
     }
     Ok(())
 }

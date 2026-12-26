@@ -71,6 +71,8 @@ pub struct Facts {
     /// the song's format as shown ("MP3") and whether it is lossy
     pub codec: String,
     pub lossy: bool,
+    /// 2.58: another computer sent the song in its smaller version (`smaller.rs`)
+    pub smaller: bool,
     /// the song's Quality Check verdict, when it was checked
     pub verdict: Option<Verdict>,
     /// the device is this app's alone (exclusive mode, an ALSA `hw:` device, CoreAudio at the
@@ -111,6 +113,7 @@ impl Default for Facts {
             network: false,
             codec: String::new(),
             lossy: false,
+            smaller: false,
             verdict: None,
             exclusive: false,
             song_rate: 0,
@@ -163,10 +166,10 @@ fn off(points: u32) -> String {
     format!("(−{points})")
 }
 
-/// The bits a sample of the song holds (None: lossy or unknown); a float song as many as a
+/// The bits a sample of the song holds (None: lossy, or came so, or unknown); a float song as many as a
 /// 32-bit float holds exactly (24).
 fn song_precision(f: &Facts) -> Option<u32> {
-    if f.lossy {
+    if f.lossy || f.smaller {
         None
     } else if f.song_float {
         Some(24)
@@ -249,7 +252,9 @@ pub fn fidelity(f: &Facts) -> Option<Score> {
     }
     let mut lines: Vec<(u32, String)> = vec![];
     // the source
-    if f.lossy {
+    if f.smaller {
+        lines.push((SOURCE, format!("The song came in a smaller version (Opus, {} kbps), to save mobile data {}", crate::smaller::KBITS, off(SOURCE))));
+    } else if f.lossy {
         let codec = if f.codec.trim().is_empty() { "lossy".to_string() } else { f.codec.trim().to_string() };
         lines.push((SOURCE, format!("The song is in a lossy format ({codec}) {}", off(SOURCE))));
     } else if f.verdict == Some(Verdict::FakeLossless) {

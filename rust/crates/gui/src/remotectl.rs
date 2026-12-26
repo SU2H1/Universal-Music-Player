@@ -354,8 +354,8 @@ impl Player {
         self.play_here_tick(); // 2.53: the songs of a paired phone that plays them here
         // 2.16: changes a connected computer made to this library
         let changes = self.remote.hub.as_ref().map(|h| h.take_changes()).unwrap_or_default();
-        if !changes.is_empty() {
-            self.apply_library_changes(&changes);
+        for (whose, changes) in changes {
+            self.apply_library_changes(&whose, &changes);
         }
         self.phones_tick(); // 2.43: the phones songs are copied to
         self.tray_tick(); // Android 1.7: the same over a USB cable
@@ -490,11 +490,12 @@ impl Player {
                         v.error.clear();
                         v.asked = None;
                         let name = if name.is_empty() { found_name } else { name };
+                        let profile = self.chosen_profile(&location, &udn);
                         self.state.remote_links.retain(|l| l.location != location && (udn.is_empty() || l.udn != udn));
                         // 2.43: a phone (it receives songs) is asked what it has right away
                         let phone = self.remote.players.iter().any(|p| p.location == location && p.receives);
                         self.phones.forget_answer(&location);
-                        self.state.remote_links.insert(0, Link { name, location, udn, token, phone, key: String::new() });
+                        self.state.remote_links.insert(0, Link { name, location, udn, token, phone, key: String::new(), profile });
                         self.state.remote_links.truncate(MAX_LINKS);
                         self.save_state();
                     }
@@ -689,7 +690,7 @@ impl Player {
         match &self.remote.server {
             None => tr!("Getting ready to be controlled…").to_string(),
             Some(s) => tr!(
-                "Paired computers can control this player. On another computer with this app, open Network: this player is listed under Players to control, or add it there by this computer's address, {address}.",
+                "Paired computers can control this player. On another computer with this app, open Network: this player is listed under Your devices, or add it there with Add a Computer… by this computer's address, {address}.",
                 address = s.address()
             )
             .to_string(),
@@ -738,11 +739,11 @@ impl Player {
                     let shown = format!("{} {}", &code[..3], &code[3..]);
                     ui.label(RichText::new(shown).font(look::title(30.0)).color(pal.accent));
                     let minutes = left.as_secs().div_ceil(60).max(1);
-                    // 2.43: a phone that only receives songs is listed under Phones
+                    // 2.43: a phone that only receives songs is listed under Copy songs to a phone
                     let only_receives = self.scanner.cfg.receive_songs && !self.scanner.cfg.remote_control && !self.shares_library();
                     let how = if only_receives {
                         tr!(
-                            "On the computer, open Network, choose “{name}” under Phones, and type this code. It works for {minutes} more minutes, once.",
+                            "On the computer, open Network, choose “{name}” under Copy songs to a phone, and type this code. It works for {minutes} more minutes, once.",
                             name = h.name(),
                             minutes = minutes
                         )
@@ -794,14 +795,13 @@ impl Player {
         }
     }
 
-    /// The Network page's list of the players to control (found, or paired before). On a phone
-    /// (2.53) only those to pair with: the paired ones stand above it (`phone_libraries()`).
-    pub fn remote_players_list(&mut self, ui: &mut Ui, pal: &Palette) {
-        let phone = crate::phone::is_phone(ui.ctx());
+    /// The players that can be controlled, found on the network or paired before: (address, name,
+    /// whether it is paired).
+    pub fn other_players(&self) -> Vec<(String, String, bool)> {
         let own = self.remote.server.as_ref().map(|s| s.udn().to_string()).unwrap_or_default();
         let mut rows: Vec<(String, String, bool)> = vec![];
         for p in &self.remote.players {
-            // (2.43: a phone that only receives songs is under Phones, `phonesend.rs`)
+            // (2.43: a phone that only receives songs is under Copy songs to a phone, `phonesend.rs`)
             if (!own.is_empty() && p.udn == own) || !p.plays {
                 continue;
             }
@@ -816,53 +816,21 @@ impl Player {
                 rows.push((l.location.clone(), l.name.clone(), true));
             }
         }
-        if phone {
-            let any = rows.iter().any(|(_, _, paired)| *paired);
-            rows.retain(|(_, _, paired)| !*paired);
-            if rows.is_empty() && any {
-                return;
-            }
-        }
-        ui.add_space(16.0);
-        let title = if phone { tr!("Computers to pair with") } else { tr!("Players to control") };
-        ui.label(RichText::new(title).font(look::title(17.0)).color(pal.text));
-        ui.add_space(6.0);
-        if rows.is_empty() && phone {
-            let text = if self.net.searching { tr!("Looking for computers…") } else { tr!("No computer was found. Add it by its address, which its Settings → Network shows.") };
-            ui.label(RichText::new(text).color(pal.secondary));
-            return;
-        }
-        if rows.is_empty() {
-            ui.label(
-                RichText::new(tr!(
-                    "No player to control was found. On the other computer, turn on Settings → Network → Share my library on the local network (to use its library here) or Let paired computers control this player."
-                ))
-                .color(pal.secondary),
-            );
-            return;
-        }
+        rows
+    }
+
+    /// The Network page's rows of the players to control. (A phone lists those it is paired with
+    /// as libraries, `phone_libraries()`.)
+    pub fn remote_players_list(&mut self, ui: &mut Ui, pal: &Palette) {
         let mut open = None;
-        let w = ui.available_width().min(720.0);
-        for (i, (location, name, paired)) in rows.iter().enumerate() {
+        for (i, (location, name, paired)) in self.other_players().iter().enumerate() {
             let host = upnp::split_url(location).map(|(h, _, _)| h).unwrap_or_default();
-            let (rect, resp) = ui.allocate_exact_size(egui::vec2(w, 44.0), egui::Sense::click());
-            let resp = resp.on_hover_cursor(egui::CursorIcon::PointingHand);
-            if resp.hovered() {
-                ui.painter().rect_filled(rect, egui::CornerRadius::same(6), pal.row_hover);
-            } else if i % 2 == 1 {
-                ui.painter().rect_filled(rect, egui::CornerRadius::same(6), pal.zebra);
-            }
-            let p = ui.painter_at(rect);
-            crate::icons::paint(&p, egui::Rect::from_center_size(egui::pos2(rect.left() + 20.0, rect.center().y), egui::vec2(20.0, 20.0)), if phone { Icon::Computer } else { Icon::Speaker }, pal.accent);
-            let shown = if name.is_empty() { host.clone() } else { name.clone() };
-            let shown = if phone { netshare::short_name(&shown).to_string() } else { shown };
-            p.text(egui::pos2(rect.left() + 42.0, rect.top() + 13.0), egui::Align2::LEFT_CENTER, &shown, look::text(13.5), pal.text);
+            let shown = if name.is_empty() { &host } else { name };
             let what = if *paired { tr!("Paired") } else { tr!("Not paired yet") };
             // (2.55: no address for one that is reached from any network)
             let linked = self.state.remote_links.iter().any(|l| !l.key.is_empty() && l.location == *location);
             let under = if linked { what.to_string() } else { format!("{what} · {host}") };
-            p.text(egui::pos2(rect.left() + 42.0, rect.top() + 31.0), egui::Align2::LEFT_CENTER, under, look::text(11.5), pal.secondary);
-            if resp.clicked() {
+            if crate::networkpage::device_row(ui, pal, i, Icon::Speaker, shown, &under).clicked() {
                 open = Some(location.clone());
             }
         }

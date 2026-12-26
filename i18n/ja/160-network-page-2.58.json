@@ -1,0 +1,29 @@
+{
+ "strings": {
+  "To use this library as this computer's own, with its playlists and likes, pair this computer with it: choose it under Your devices on the Network page.": "このライブラリをプレイリストやお気に入りごとこのコンピュータのライブラリとして使うには、このコンピュータとペアリングしてください。「ネットワーク」ページの「自分のデバイス」から選べます。",
+  "Your devices": "自分のデバイス",
+  "Paired on {date}. It can open this library and control this player.": "{date}にペアリング。このライブラリを開き、このプレーヤーを操作できます。",
+  "Use its address instead…": "アドレスで追加…",
+  "A computer on the same network shows up on this page by itself once it shares its library (Settings → Network there). If it does not, type its address:": "同じネットワークのコンピュータは、ライブラリを共有すると（そのコンピュータの「設定 → ネットワーク」）、このページに自動で表示されます。表示されない場合は、アドレスを入力してください。",
+  "With a USB cable or over Wi-Fi": "USB ケーブルまたは Wi-Fi で",
+  "With a USB cable, or over Wi-Fi once it is turned on": "USB ケーブルで（Wi-Fi はオンにすると使えます）",
+  "Copy songs from a computer": "コンピュータから曲をコピー",
+  "Shared on the local network": "ローカルネットワークで共有中",
+  "Not shared": "共有していません",
+  "Share this phone's library": "このスマートフォンのライブラリを共有",
+  "None was found": "見つかりませんでした",
+  "1 device was found": "1台のデバイスが見つかりました",
+  "{n} devices were found": "{n}台のデバイスが見つかりました",
+  "Music on the local network": "ローカルネットワークの音楽",
+  "No music was found on the network. On the other computer, turn on Settings → Network → Share my library on the local network, and check that both are on the same network. If it still does not show up, add it with Add a Computer… above, by its address.": "ネットワーク上に音楽が見つかりませんでした。相手のコンピュータで「設定 → ネットワーク → ローカルネットワークでライブラリを共有」をオンにし、両方が同じネットワークにつながっているか確認してください。それでも表示されない場合は、上の「コンピュータを追加…」からアドレスで追加してください。",
+  "Your computer's library": "コンピュータのライブラリ",
+  "On this network. Tap to pair it.": "このネットワークにあります。タップしてペアリングします。",
+  "On the computer, open Network in Universal Music Player. This phone is listed there under Copy songs to a phone as “{name}”.": "コンピュータの Universal Music Player で「ネットワーク」を開いてください。このスマートフォンは「スマートフォンに曲をコピー」の下に「{name}」と表示されます。",
+  "Copy songs to a phone": "スマートフォンに曲をコピー",
+  "Paired computers can control this player. On another computer with this app, open Network: this player is listed under Your devices, or add it there with Add a Computer… by this computer's address, {address}.": "ペアリングしたコンピュータからこのプレーヤーを操作できます。このアプリを入れた別のコンピュータで「ネットワーク」を開いてください。このプレーヤーは「自分のデバイス」に表示されます。表示されない場合は、「コンピュータを追加…」からこのコンピュータのアドレス {address} で追加してください。",
+  "On the computer, open Network, choose “{name}” under Copy songs to a phone, and type this code. It works for {minutes} more minutes, once.": "コンピュータで「ネットワーク」を開き、「スマートフォンに曲をコピー」の下の「{name}」を選んで、このコードを入力してください。あと {minutes} 分間、1回だけ使えます。",
+  "Choose a Profile…": "プロフィールを選ぶ…",
+  "{name} did not make the profile “{profile}”. Try again when it can be reached.": "「{name}」でプロフィール「{profile}」を作成できませんでした。接続できるときにもう一度お試しください。"
+ },
+ "patterns": {}
+}

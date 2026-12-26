@@ -4130,6 +4130,25 @@ which turned out to be what makes it fast enough on their residence's network.
   nothing is overwritten. The songs only: a downloaded playlist does not become a playlist of the phone. The line above
   the pages shows it and stops it; Disconnect does not stop it. One song at a time, so that music that plays meanwhile
   keeps its share of the connection.
+- **Moods are shared like likes and playlists** (2.58 and Android 1.11, "I would like mood changes to be transferred to pc"):
+  the PC's songs show the PC's moods, the user's own ones too, and what is changed on the phone is saved on the PC. The
+  phone does not analyse the PC's songs itself. A song the PC has not analysed yet has no mood on the phone either.
+- **A profile of the PC is chosen on the phone** (2.58 and Android 1.11, "If there are profiles on PC, you should be able to
+  select them"): asked once, when the PC's library is first opened there and the PC has more than one profile, and kept with
+  the pairing; the picture beside Disconnect changes it. The phone's likes, playlists, moods and plays go to that profile,
+  and the one in use on the PC stays in use. Closing the question keeps the one that is shown. The phone's own profiles are
+  for its own library and stay as they are. **Add Profile** there makes a new one on the PC ("you should also be able to make
+  accounts on phone or Mac book etc"), which is then the phone's; on a PC without profiles it turns them on, and what the PC
+  has becomes its user's own profile. Renaming and deleting profiles stays on the PC.
+- **Mobile data is saved** (2.58 and Android 1.11, "Let's implement that", about 115 MB an hour): on mobile data the PC sends
+  Opus at 256 kbit/s, which it makes of the song in a second or two; on Wi-Fi, for downloads and for lossy songs the file
+  itself. It is on from the start and has a setting on the phone. The song that plays stays what it is when the network
+  changes; the next one follows the network. Bit-perfect playback is not possible with a smaller song, and Playback info
+  says why.
+- **One way to add a device** (2.58 and Android 1.11, "Current UI is kind of unintuitive"): the Network page begins with
+  the devices and the code that pairs them. The code is what everybody needs, so the box for an address is behind a link
+  under it. What is used now and then (copying songs, sharing, the music of other devices) is one row until it is opened on
+  the phone, and stands below the devices on a computer. Everything the page had is still on it.
 
 ## 2.56: the rest of the player for add-ons (built on 2026-12-25)
 

@@ -41,7 +41,7 @@ use tokio::time::timeout;
 use crate::ahead::{self, Answer, Asked, Refusal, Shelf};
 use crate::json::{self, Obj, Value};
 use crate::linkport::{self, Forwarded, RouterPort};
-use crate::remote;
+use crate::{remote, smaller};
 
 const ALPN: &[u8] = b"universal-music-player/link/1";
 const PAIR_ALPN: &[u8] = b"universal-music-player/link-pair/1";
@@ -70,6 +70,8 @@ const DIRECT_WAY: Duration = Duration::from_secs(8);
 const SIGN_OF_LIFE: Duration = Duration::from_secs(5);
 /// How long the computer may take to begin with a song (its disk may have to wake up first).
 const FIRST_BYTE: Duration = Duration::from_secs(30);
+/// ...and with its smaller version, which it may have to make first (Android 1.11, `smaller.rs`).
+const FIRST_SMALL_BYTE: Duration = Duration::from_secs(120);
 
 /// The sentences of this module that the app shows (each has its Japanese).
 pub const NO_ANSWER: &str = "The other device did not answer. It may be turned off, asleep or offline, or the app is not open there.";
@@ -400,6 +402,8 @@ struct Inner {
     /// whether something is open for the paired devices, the router's port included
     letting_in: watch::Sender<bool>,
     doors: Mutex<HashMap<EndpointId, Arc<Door>>>,
+    /// Android 1.11: songs are asked for in their smaller version
+    save_data: AtomicBool,
     offer: Mutex<Option<Offer>>,
     /// the devices that came in, by whose connections their own songs are fetched
     guests: Mutex<HashMap<EndpointId, Guest>>,
@@ -480,6 +484,7 @@ impl Node {
                 doors: Default::default(),
                 offer: Default::default(),
                 guests: Default::default(),
+                save_data: AtomicBool::new(false),
             }),
         }
     }
@@ -534,6 +539,7 @@ impl Node {
         let door = Arc::new_cyclic(|this: &std::sync::Weak<Door>| Door { id, port, connection: Default::default(), active: AtomicUsize::new(0), asked: AtomicUsize::new(0), used: Mutex::new(Instant::now()), task: OnceLock::new(), made: Mutex::new(Instant::now()), trouble: Mutex::new(None), leaving: AtomicBool::new(false), ahead: shelf(Arc::downgrade(&self.inner), this.clone()) });
         let task = runtime().spawn(door_loop(Arc::downgrade(&self.inner), door.clone(), listener)).abort_handle();
         let _ = door.task.set(task);
+        door.ahead.save_data(self.inner.save_data.load(Ordering::SeqCst));
         doors.insert(id, door);
         Ok(port)
     }
@@ -592,6 +598,24 @@ impl Node {
             let path = song.and_then(|s| s.strip_prefix(&format!("http://127.0.0.1:{}", d.port))).filter(|p| p.starts_with("/media/"));
             d.ahead.load_next(path);
         }
+    }
+
+    /// Android 1.11, the data saver: from now on the songs of the paired computers are asked for in
+    /// a smaller version (`smaller.rs`), or as they are.  A song that plays stays as it came.
+    pub fn save_data(&self, on: bool) {
+        if self.inner.save_data.swap(on, Ordering::SeqCst) == on {
+            return;
+        }
+        for d in self.inner.doors.lock().unwrap_or_else(|e| e.into_inner()).values() {
+            d.ahead.save_data(on);
+        }
+        crate::applog::info("Link", if on { "Data saver: songs of the paired computer come in a smaller version." } else { "Songs of the paired computer come as they are." });
+    }
+
+    /// Whether the song at this address came in its smaller version (None: it did not come yet, or
+    /// from somewhere else).
+    pub fn is_small(&self, song: &str) -> Option<bool> {
+        self.inner.doors.lock().unwrap_or_else(|e| e.into_inner()).values().find_map(|d| d.ahead.is_small(song.strip_prefix(&format!("http://127.0.0.1:{}", d.port))?))
     }
 
     fn door(&self, key: &str) -> Option<Arc<Door>> {
@@ -1158,24 +1182,25 @@ fn refusal(why: &str) -> Refusal {
 
 /// The songs of the computer behind a door.
 fn shelf(inner: std::sync::Weak<Inner>, door: std::sync::Weak<Door>) -> Arc<Shelf> {
-    Shelf::new(Box::new(move |path, from| Box::pin(song_from(inner.clone(), door.clone(), path, from))), ahead::WINDOW)
+    Shelf::new(Box::new(move |path, from, small| Box::pin(song_from(inner.clone(), door.clone(), path, from, small))), ahead::WINDOW)
 }
 
-/// Asks the computer for a song from byte `from` on.
-async fn song_from(inner: std::sync::Weak<Inner>, door: std::sync::Weak<Door>, path: String, from: u64) -> Result<Answer, Refusal> {
+/// Asks the computer for a song from byte `from` on (`small`: for its smaller version).
+async fn song_from(inner: std::sync::Weak<Inner>, door: std::sync::Weak<Door>, path: String, from: u64, small: bool) -> Result<Answer, Refusal> {
     let (Some(inner), Some(door)) = (inner.upgrade(), door.upgrade()) else { return Err(refusal(NO_ANSWER)) };
     let active = Active::quietly(&door);
     let mut why = NO_ANSWER;
+    let (saver, wait) = if small { (format!("{}: {}\r\n", smaller::ASKS, smaller::KBITS), FIRST_SMALL_BYTE) } else { (String::new(), FIRST_BYTE) };
     // (a connection that was lost a moment ago: once more, on a new one)
     for _ in 0..2 {
         let c = door.connect_for(&inner, Service::Media).await?;
         let asked = async {
             let (mut send, mut recv) = c.open_bi().await?;
-            send.write_all(format!("GET {path} HTTP/1.1\r\nHost: 127.0.0.1\r\nRange: bytes={from}-\r\nConnection: close\r\n\r\n").as_bytes()).await?;
+            send.write_all(format!("GET {path} HTTP/1.1\r\nHost: 127.0.0.1\r\nRange: bytes={from}-\r\n{saver}Connection: close\r\n\r\n").as_bytes()).await?;
             let head = read_head(&mut recv, vec![]).await?;
             Ok::<_, Failure>((head, send, recv))
         };
-        match timeout(FIRST_BYTE, asked).await {
+        match timeout(wait, asked).await {
             Ok(Ok((mut head, send, recv))) => {
                 let end = head.windows(4).position(|w| w == b"\r\n\r\n").map_or(head.len(), |p| p + 4);
                 let early = std::io::Cursor::new(head.split_off(end));

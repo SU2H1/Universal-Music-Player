@@ -42,6 +42,8 @@ const ALONE: Duration = Duration::from_secs(1);
 const STALLED: Duration = Duration::from_secs(10);
 /// How long a song is asked for again and again after its connection was lost.
 const AGAIN: Duration = Duration::from_secs(20);
+/// A song that was read so short a time ago is still the one that plays.
+const JUST_NOW: Duration = Duration::from_secs(10);
 /// How long whoever reads waits for the next byte before the song is cut off.
 const PATIENCE: Duration = Duration::from_secs(60);
 /// The next song is loaded once the network was left alone for so long.
@@ -64,21 +66,32 @@ pub(crate) struct Refusal {
 }
 
 type Opening = Pin<Box<dyn Future<Output = Result<Answer, Refusal>> + Send>>;
-/// Asks the computer for a song (`/media/…`) from a byte onwards.
-pub(crate) type Source = Box<dyn Fn(String, u64) -> Opening + Send + Sync>;
+/// Asks the computer for a song (`/media/…`) from a byte onwards; true: for its smaller version
+/// (Android 1.11, `smaller.rs`).
+pub(crate) type Source = Box<dyn Fn(String, u64, bool) -> Opening + Send + Sync>;
 
-/// What a head says of the song: the first byte that follows, the song's length and its type.
-fn song_in(head: &[u8]) -> Option<(u64, u64, String)> {
+/// What a head says of the song that follows.
+struct Said {
+    /// its first byte that follows
+    first: u64,
+    len: u64,
+    mime: String,
+    /// it is the smaller version
+    small: bool,
+}
+
+fn song_in(head: &[u8]) -> Option<Said> {
     let text = String::from_utf8_lossy(head);
     let mut lines = text.split("\r\n");
     let status = lines.next()?.split(' ').nth(1)?.to_string();
-    let (mut length, mut range, mut mime) = (None, None, String::from("application/octet-stream"));
+    let (mut length, mut range, mut mime, mut small) = (None, None, String::from("application/octet-stream"), false);
     for (name, value) in lines.filter_map(|l| l.split_once(':')) {
         let value = value.trim();
         match name.to_ascii_lowercase().as_str() {
             "content-length" => length = value.parse::<u64>().ok(),
             "content-range" => range = value.strip_prefix("bytes ").and_then(|r| r.split_once('/')).and_then(|(r, len)| Some((r.split_once('-')?.0.parse::<u64>().ok()?, len.parse::<u64>().ok()?))),
             "content-type" => mime = value.to_string(),
+            n if n.eq_ignore_ascii_case(crate::smaller::SENT) => small = true,
             _ => {}
         }
     }
@@ -87,7 +100,7 @@ fn song_in(head: &[u8]) -> Option<(u64, u64, String)> {
         "206" => range?,
         _ => return None,
     };
-    (first < len).then_some((first, len, mime))
+    (first < len).then_some(Said { first, len, mime, small })
 }
 
 /// What a request for a song asks for.
@@ -125,7 +138,7 @@ impl Asked {
 
 /// A temporary file without a name (on Windows: that goes when it is closed), so that nothing of
 /// a song stays when the app ends in whatever way.
-fn scratch() -> std::io::Result<File> {
+pub(crate) fn scratch() -> std::io::Result<File> {
     static NUMBER: AtomicU64 = AtomicU64::new(0);
     let dir = std::env::temp_dir();
     std::fs::create_dir_all(&dir)?;
@@ -143,7 +156,7 @@ fn scratch() -> std::io::Result<File> {
     Ok(file)
 }
 
-fn read_at(file: &File, buf: &mut [u8], at: u64) -> std::io::Result<usize> {
+pub(crate) fn read_at(file: &File, buf: &mut [u8], at: u64) -> std::io::Result<usize> {
     #[cfg(unix)]
     return std::os::unix::fs::FileExt::read_at(file, buf, at);
     #[cfg(windows)]
@@ -223,6 +236,8 @@ struct Song {
     path: String,
     len: u64,
     mime: String,
+    /// the smaller version came
+    small: bool,
     file: File,
     shelf: Weak<Shelf>,
     now: Mutex<Now>,
@@ -268,11 +283,11 @@ impl Song {
         while self.goes_on(id, at, &mut alone) {
             let Some(from) = body.as_mut() else {
                 let Some(shelf) = self.shelf.upgrade() else { break };
-                let opening = (shelf.source)(self.path.clone(), at);
+                let opening = (shelf.source)(self.path.clone(), at, self.small);
                 drop(shelf);
                 match opening.await {
                     Ok(a) => match song_in(&a.head) {
-                        Some((first, len, _)) if first == at && len == self.len => body = Some(a.body),
+                        Some(s) if s.first == at && s.len == self.len && s.small == self.small => body = Some(a.body),
                         _ => {
                             self.end(Over::Gone);
                             break;
@@ -398,6 +413,8 @@ pub(crate) struct Shelf {
     next: Mutex<Option<(String, tokio::task::AbortHandle)>>,
     /// there was no room for a song: they are only passed on
     no_room: AtomicBool,
+    /// Android 1.11: songs are asked for in their smaller version (the phone is on mobile data)
+    small: AtomicBool,
 }
 
 /// How a song is given to whoever asks for it.
@@ -409,7 +426,17 @@ enum Got {
 
 impl Shelf {
     pub(crate) fn new(source: Source, window: u64) -> Arc<Shelf> {
-        Arc::new(Shelf { source, window, places: Default::default(), songs: Default::default(), next: Default::default(), no_room: AtomicBool::new(false) })
+        Arc::new(Shelf { source, window, places: Default::default(), songs: Default::default(), next: Default::default(), no_room: AtomicBool::new(false), small: AtomicBool::new(false) })
+    }
+
+    /// Android 1.11: from now on the smaller versions of songs are asked for, or the files.
+    pub(crate) fn save_data(&self, on: bool) {
+        self.small.store(on, Ordering::Relaxed);
+    }
+
+    /// Whether the song at `path` came in its smaller version (None: it is not here).
+    pub(crate) fn is_small(&self, path: &str) -> Option<bool> {
+        self.songs().iter().rev().find(|s| s.path == path).map(|s| s.small)
     }
 
     fn songs(&self) -> Vec<Arc<Song>> {
@@ -433,11 +460,17 @@ impl Shelf {
             place
         };
         let mut slot = place.song.lock().await;
+        let small = self.small.load(Ordering::Relaxed);
         if let Some(s) = slot.as_ref().filter(|s| s.now().over.is_none()) {
-            return Ok(Got::Kept(s.clone()));
+            // (Android 1.11) a smaller version is not played again once there is no need for it; one
+            // that is being played, or was a moment ago (a jump), stays what it is
+            if !s.small || small || s.is_in_use() {
+                return Ok(Got::Kept(s.clone()));
+            }
+            s.end(Over::Gone);
         }
-        let answer = (self.source)(path.to_string(), from).await?;
-        let Some((first, len, mime)) = song_in(&answer.head).filter(|s| s.0 == from && s.1 <= LONGEST) else { return Ok(Got::Passed(answer)) };
+        let answer = (self.source)(path.to_string(), from, small).await?;
+        let Some(Said { first, len, mime, small }) = song_in(&answer.head).filter(|s| s.first == from && s.len <= LONGEST) else { return Ok(Got::Passed(answer)) };
         if self.no_room.load(Ordering::Relaxed) {
             return Ok(Got::Passed(answer));
         }
@@ -451,7 +484,7 @@ impl Shelf {
         };
         let id = number();
         let now = Now { parts: vec![], fetches: vec![(id, first)], readers: vec![], next: false, over: None, used: Instant::now() };
-        let song = Arc::new(Song { path: path.to_string(), len, mime, file, shelf: Arc::downgrade(self), now: Mutex::new(now), changed: Notify::new() });
+        let song = Arc::new(Song { path: path.to_string(), len, mime, small, file, shelf: Arc::downgrade(self), now: Mutex::new(now), changed: Notify::new() });
         self.songs.lock().unwrap_or_else(|e| e.into_inner()).push(song.clone());
         tokio::spawn(song.clone().fetch(id, first, Some(answer.body)));
         *slot = Some(song.clone());
@@ -504,8 +537,8 @@ impl Shelf {
             let over = song.now().over;
             if over == Some(Over::NoRoom) {
                 self.no_room.store(true, Ordering::Relaxed);
-                let Ok(mut rest) = (self.source)(song.path.clone(), at).await else { return Err(std::io::ErrorKind::BrokenPipe.into()) };
-                if song_in(&rest.head).is_none_or(|(f, l, _)| f != at || l != len) {
+                let Ok(mut rest) = (self.source)(song.path.clone(), at, song.small).await else { return Err(std::io::ErrorKind::BrokenPipe.into()) };
+                if song_in(&rest.head).is_none_or(|s| s.first != at || s.len != len || s.small != song.small) {
                     return Err(std::io::ErrorKind::BrokenPipe.into());
                 }
                 tokio::io::copy(&mut (&mut rest.body).take(last - at + 1), &mut to).await?;
@@ -583,6 +616,12 @@ impl Song {
         let now = self.now();
         !now.readers.is_empty() && !now.fetches.is_empty()
     }
+
+    /// Someone reads it, or did a moment ago, or it was loaded to be the next.
+    fn is_in_use(&self) -> bool {
+        let now = self.now();
+        !now.readers.is_empty() || now.next || now.used.elapsed() < JUST_NOW
+    }
 }
 
 async fn pass_on(answer: Answer, tcp: &mut TcpStream) -> std::io::Result<()> {
@@ -632,6 +671,8 @@ mod tests {
     /// A computer with one song, and what it was asked for.
     struct Pc {
         song: Mutex<Arc<Vec<u8>>>,
+        /// its smaller version (None: an older version of the app, which has none)
+        small: Mutex<Option<Arc<Vec<u8>>>>,
         /// the bytes at which it was asked to begin
         asked: Mutex<Vec<u64>>,
         /// how many bytes it sent
@@ -644,7 +685,7 @@ mod tests {
 
     impl Pc {
         fn new(len: usize) -> Arc<Pc> {
-            Arc::new(Pc { song: Mutex::new(Pc::file(len)), asked: Default::default(), sent: AtomicUsize::new(0), breaks: AtomicUsize::new(usize::MAX), slow: AtomicU64::new(0) })
+            Arc::new(Pc { song: Mutex::new(Pc::file(len)), small: Default::default(), asked: Default::default(), sent: AtomicUsize::new(0), breaks: AtomicUsize::new(usize::MAX), slow: AtomicU64::new(0) })
         }
 
         fn file(len: usize) -> Arc<Vec<u8>> {
@@ -658,15 +699,15 @@ mod tests {
         fn shelf(self: &Arc<Pc>, window: usize) -> Arc<Shelf> {
             let pc = self.clone();
             Shelf::new(
-                Box::new(move |path, from| {
+                Box::new(move |path, from, small| {
                     let pc = pc.clone();
-                    Box::pin(async move { pc.answer(&path, from) })
+                    Box::pin(async move { pc.answer(&path, from, small) })
                 }),
                 window as u64,
             )
         }
 
-        fn answer(self: &Arc<Pc>, path: &str, from: u64) -> Result<Answer, Refusal> {
+        fn answer(self: &Arc<Pc>, path: &str, from: u64, small: bool) -> Result<Answer, Refusal> {
             self.asked.lock().unwrap().push(from);
             let breaks = self.breaks.load(Ordering::SeqCst);
             if breaks == 0 {
@@ -675,9 +716,11 @@ mod tests {
             if !path.contains("song") {
                 return Ok(Answer { head: b"HTTP/1.1 404 Not Found\r\nContent-Length: 4\r\n\r\n".to_vec(), body: Box::new(std::io::Cursor::new(b"none".to_vec())) });
             }
-            let song = self.song.lock().unwrap().clone();
+            let small = self.small.lock().unwrap().clone().filter(|_| small);
+            let said = if small.is_some() { format!("{}: Opus 256\r\n", crate::smaller::SENT) } else { String::new() };
+            let song = small.unwrap_or_else(|| self.song.lock().unwrap().clone());
             let len = song.len();
-            let head = format!("HTTP/1.1 206 Partial Content\r\nContent-Type: audio/flac\r\nContent-Length: {}\r\nContent-Range: bytes {from}-{}/{len}\r\n\r\n", len as u64 - from, len - 1);
+            let head = format!("HTTP/1.1 206 Partial Content\r\n{said}Content-Type: audio/flac\r\nContent-Length: {}\r\nContent-Range: bytes {from}-{}/{len}\r\n\r\n", len as u64 - from, len - 1);
             let (body, mut to) = tokio::io::duplex(PIECE);
             let pc = self.clone();
             tokio::spawn(async move {
@@ -748,9 +791,10 @@ mod tests {
         assert_eq!(asked("HEAD /media/ab.flac HTTP/1.1\r\n\r\n"), None);
         assert_eq!(asked("GET /cover/ab.png HTTP/1.1\r\n\r\n"), None);
 
-        let song = |head: &str| song_in(head.as_bytes());
-        assert_eq!(song("HTTP/1.1 206 Partial Content\r\nContent-Type: audio/flac\r\nContent-Length: 90\r\nContent-Range: bytes 10-99/100\r\n\r\n"), Some((10, 100, "audio/flac".into())));
+        let song = |head: &str| song_in(head.as_bytes()).map(|s| (s.first, s.len, s.mime, s.small));
+        assert_eq!(song("HTTP/1.1 206 Partial Content\r\nContent-Type: audio/flac\r\nContent-Length: 90\r\nContent-Range: bytes 10-99/100\r\n\r\n"), Some((10, 100, "audio/flac".into(), false)));
         assert_eq!(song("HTTP/1.1 200 OK\r\nContent-Length: 100\r\n\r\n").map(|s| (s.0, s.1)), Some((0, 100)));
+        assert_eq!(song("HTTP/1.1 200 OK\r\nContent-Length: 9\r\nx-ump-data-saver: Opus 256\r\n\r\n").map(|s| (s.1, s.3)), Some((9, true)));
         assert_eq!(song("HTTP/1.1 200 OK\r\nContent-Length: 0\r\n\r\n"), None, "an empty file");
         assert_eq!(song("HTTP/1.1 404 Not Found\r\nContent-Length: 100\r\n\r\n"), None);
         assert_eq!(song("HTTP/1.1 416 Range Not Satisfiable\r\nContent-Range: bytes */100\r\n\r\n"), None);
@@ -954,6 +998,40 @@ mod tests {
             }
             shelf.tidy();
             assert!(shelf.songs().is_empty() && shelf.places.lock().unwrap().is_empty());
+        });
+    }
+
+    /// Android 1.11, the data saver: on mobile data the smaller version comes, a song that plays
+    /// stays what it is, and a smaller one is not played again on Wi-Fi.
+    #[test]
+    fn the_smaller_version_comes_while_data_is_saved() {
+        runtime().block_on(async {
+            let pc = Pc::new(3 * MB);
+            let shelf = pc.shelf(WINDOW as usize);
+            let read = |path: &'static str| {
+                let shelf = shelf.clone();
+                async move {
+                    let (_, mut player) = ask(&shelf, path, Some("0-")).await;
+                    let mut all = vec![];
+                    player.read_to_end(&mut all).await.unwrap();
+                    all.len()
+                }
+            };
+            shelf.save_data(true);
+            assert_eq!(read("/media/song1.flac").await, 3 * MB, "an older version sends the file");
+            assert_eq!(shelf.is_small("/media/song1.flac"), Some(false));
+            *pc.small.lock().unwrap() = Some(Pc::file(MB));
+            assert_eq!(read("/media/song2.flac").await, MB);
+            assert_eq!((shelf.is_small("/media/song2.flac"), shelf.is_small("/media/song3.flac")), (Some(true), None));
+            assert_eq!(read("/media/song1.flac").await, 3 * MB, "what is here is not loaded again");
+            // on Wi-Fi: the one that played a moment ago is still the same, later it is the file
+            shelf.save_data(false);
+            assert_eq!(read("/media/song2.flac").await, MB);
+            for s in shelf.songs() {
+                s.now().used = Instant::now() - JUST_NOW;
+            }
+            assert_eq!(read("/media/song2.flac").await, 3 * MB);
+            assert_eq!(shelf.is_small("/media/song2.flac"), Some(false));
         });
     }
 }

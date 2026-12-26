@@ -268,7 +268,7 @@ pub fn info_window(p: &mut Player, ctx: &egui::Context, pal: &Palette) {
     }
     let path = info.path.clone();
     let t = p.lib.track(&path).cloned().unwrap_or_else(|| Track { path: path.clone(), ..Default::default() });
-    let out = p.engine.info();
+    let out = p.output_info();
     let verdict = info.verdict.clone();
     // 2.28: the fidelity score takes the equalizer, the DSP chain and the VST plugins off by
     // how much the DSP score measured them to change the sound

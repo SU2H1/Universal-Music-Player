@@ -12,14 +12,22 @@
 //! * The other computer (the Mac) shows the snapshot instead of its own library while it is
 //!   connected ([`Snapshot::for_host()`] gives the songs their `http://` addresses on the PC)
 //!   and sends what changed ([`diff()`] of [`Data`]) after each change.
+//! * 2.58 (the user's ask of 2026-12-26, "I would like mood changes to be transferred to pc"):
+//!   the moods too ([`Moods`]): the other computer shows them as they are shown there, and the
+//!   user's choices and own moods made on it are changes like the others.
+//! * 2.58 (the same ask, "If there are profiles on PC, you should be able to select them"): the
+//!   snapshot names the profiles of the computer with the songs.  The other one may ask for the
+//!   lists of any of them, whichever is in use there, and its changes say whose they are.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 
 use crate::json::{self, Obj, Value};
 use crate::librarydata::{plays_from, plays_json};
+use crate::moods::{self, Mood, OwnMood};
 use crate::musiclib::Track;
 use crate::netshare::song_hash;
 use crate::playerstate::{PlayerState, Playlist};
+use crate::profiles::Profile;
 use crate::stats::Play;
 
 pub const FORMAT: &str = "universal-music-player-connected-library";
@@ -35,18 +43,27 @@ pub const BAD_LIBRARY: &str = "The other computer sent a library this app could 
 pub const OPENING: &str = "That computer is still opening its library.";
 pub const SENTENCES: [&str; 3] = [NOT_SHARED, BAD_LIBRARY, OPENING];
 
-/// The part of a player's state that belongs to its library and is shared: likes, dislikes
-/// and playlists (paths, or the song's addresses on the other computer).
+/// The part of a player's state that belongs to its library and is shared: likes, dislikes,
+/// playlists and (2.58) the user's choices for the songs' moods and own moods (paths, or the
+/// song's addresses on the other computer).
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Data {
     pub liked: Vec<String>,
     pub disliked: Vec<String>,
     pub playlists: Vec<Playlist>,
+    pub song_moods: BTreeMap<String, Vec<String>>,
+    pub own_moods: Vec<OwnMood>,
 }
 
 impl Data {
     pub fn of(state: &PlayerState) -> Data {
-        Data { liked: state.liked.clone(), disliked: state.disliked.clone(), playlists: state.playlists.clone() }
+        Data {
+            liked: state.liked.clone(),
+            disliked: state.disliked.clone(),
+            playlists: state.playlists.clone(),
+            song_moods: state.song_moods.clone(),
+            own_moods: state.own_moods.clone(),
+        }
     }
 
     /// Puts this data into `state` in place of its own.
@@ -54,6 +71,108 @@ impl Data {
         state.liked = self.liked.clone();
         state.disliked = self.disliked.clone();
         state.playlists = self.playlists.clone();
+        state.song_moods = self.song_moods.clone();
+        state.own_moods = self.own_moods.clone();
+    }
+
+    /// 2.58: its part of an offer's generation: another one when any of it changed.
+    pub fn hash_into(&self, h: &mut impl std::hash::Hasher) {
+        use std::hash::Hash;
+        (&self.liked, &self.disliked, &self.song_moods).hash(h);
+        for p in &self.playlists {
+            (&p.id, &p.name, &p.songs, p.created.to_bits()).hash(h);
+        }
+        for o in &self.own_moods {
+            (&o.name, o.auto).hash(h);
+        }
+    }
+}
+
+/// 2.58: the moods of a library's songs, by code.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Moods {
+    /// the moods of the user's own
+    pub own: Vec<OwnMood>,
+    /// the user's choices (`PlayerState::song_moods`)
+    pub choices: BTreeMap<String, Vec<String>>,
+    /// each analysed or edited song's mood as it is shown there (`moods::with_choices()`),
+    /// without its sound
+    pub shown: HashMap<String, Mood>,
+}
+
+impl Moods {
+    fn of(tracks: &[Track], data: &Data, shown: &HashMap<String, Mood>) -> Moods {
+        let mut out = Moods { own: data.own_moods.clone(), ..Default::default() };
+        for t in tracks.iter().filter(|t| !crate::upnp::is_network_path(&t.path)) {
+            let (choices, mood) = (data.song_moods.get(&t.path), shown.get(&t.path));
+            if choices.is_none() && mood.is_none() {
+                continue;
+            }
+            let code = song_hash(&t.path);
+            if let Some(c) = choices {
+                out.choices.insert(code.clone(), c.clone());
+            }
+            if let Some(m) = mood {
+                out.shown.insert(code, Mood { sound: vec![], ..m.clone() });
+            }
+        }
+        out
+    }
+
+    fn to_json(&self) -> Value {
+        let strs = |v: &[String]| Value::Array(v.iter().map(|s| Value::Str(s.clone())).collect());
+        let mut shown: Vec<(&String, &Mood)> = self.shown.iter().collect();
+        shown.sort_by_key(|(code, _)| *code);
+        let tenth = |x: f64| (x * 10.0).round() / 10.0;
+        Obj::new()
+            .put("own", moods::own_moods_json(&self.own))
+            .put("choices", Value::Object(self.choices.iter().map(|(c, v)| (c.clone(), strs(v))).collect()))
+            .put(
+                "shown",
+                Value::Object(
+                    shown
+                        .into_iter()
+                        .map(|(code, m)| {
+                            let row: Vec<Value> = vec![
+                                m.mood.as_str().into(),
+                                m.also.join(";").into(), // (the name of a mood has no semicolon)
+                                m.by.into(),
+                                m.bpm.into(),
+                                tenth(m.energy).into(),
+                                m.brightness.round().into(),
+                                m.tempo.as_str().into(),
+                                m.energy_label.as_str().into(),
+                                m.key.as_str().into(),
+                                m.mode.as_str().into(),
+                            ];
+                            (code.clone(), Value::Array(row))
+                        })
+                        .collect(),
+                ),
+            )
+            .build()
+    }
+
+    fn from_json(v: &Value) -> Moods {
+        let own = moods::own_moods_from(v.get("own"));
+        let entries = |k: &str| v.get(k).and_then(Value::as_object).into_iter().flatten();
+        let choices = entries("choices")
+            .map(|(code, c)| (code.clone(), moods::clean_choices(c.as_array().into_iter().flatten().filter_map(Value::as_str), &own)))
+            .filter(|(_, c)| !c.is_empty())
+            .collect();
+        let shown = entries("shown")
+            .filter_map(|(code, row)| {
+                let row = row.as_array()?;
+                let s = |i: usize| row.get(i).and_then(Value::as_str).unwrap_or("").to_string();
+                let n = |i: usize| row.get(i).and_then(Value::as_f64).filter(|x| x.is_finite()).unwrap_or(0.0);
+                let by = [moods::BY_YOU, moods::BY_LEARNING].into_iter().find(|b| *b == s(2)).unwrap_or(moods::BY_ANALYSIS);
+                let also = s(1).split(';').filter(|m| !m.is_empty()).map(str::to_string).collect();
+                let (bpm, energy, brightness) = (n(3) as i64, n(4), n(5));
+                let m = Mood { mood: s(0), also, by, bpm, energy, brightness, tempo: s(6), energy_label: s(7), key: s(8), mode: s(9), ..Default::default() };
+                Some((code.clone(), m))
+            })
+            .collect();
+        Moods { own, choices, shown }
     }
 }
 
@@ -79,6 +198,54 @@ pub fn code_of_url(url: &str) -> Option<String> {
     (!code.is_empty() && code.chars().all(|c| c.is_ascii_alphanumeric())).then(|| code.to_string())
 }
 
+/// 2.58: what a device has of the library from the answer before, told with its next question, so
+/// that a like or a play does not bring everything again.  (For 10,000 songs and 20,000 plays an
+/// answer is about 2 MB, also when it is packed, and one comes after every song that was played:
+/// too much where mobile data is saved.)  An older version sends everything.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Have {
+    /// the marks of its songs and moods (`mark_of()`; "": none, or an answer of an older version)
+    songs: String,
+    moods: String,
+    /// how many plays, and their mark: later ones are added to them
+    plays: usize,
+    heard: String,
+}
+
+impl Have {
+    /// Whether the answer came from a version that leaves out what is known.
+    pub fn is_told(&self) -> bool {
+        !self.songs.is_empty()
+    }
+
+    pub fn to_query(&self) -> String {
+        format!("{}-{}-{}-{}", self.songs, self.moods, self.plays, self.heard)
+    }
+
+    /// (anything else is a device that has nothing)
+    pub fn from_query(text: &str) -> Have {
+        let v: Vec<&str> = text.split('-').collect();
+        let [songs, moods, plays, heard] = v[..] else { return Have::default() };
+        let s = str::to_string;
+        plays.parse().map(|plays| Have { songs: s(songs), moods: s(moods), plays, heard: s(heard) }).unwrap_or_default()
+    }
+}
+
+/// A short mark of a part of the answer, another one whenever the part is.
+fn mark_of(part: &Value) -> String {
+    song_hash(&json::dumps(part, json::Style::COMPACT))
+}
+
+/// ... of the times of plays: one that was added in between or taken out changes it.
+fn heard_mark(plays: &[Play]) -> String {
+    use std::fmt::Write;
+    let mut times = String::with_capacity(16 * plays.len());
+    for p in plays {
+        let _ = write!(times, "{:016x}", p.started.to_bits());
+    }
+    song_hash(&times)
+}
+
 /// What the computer that has the songs sends.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Snapshot {
@@ -97,6 +264,12 @@ pub struct Snapshot {
     pub playlists: Vec<Playlist>,
     /// the play history, oldest first, each with `path` = "<code>.<ext>"
     pub plays: Vec<Play>,
+    /// 2.58: the moods (None: from an older version, which does not tell them)
+    pub moods: Option<Moods>,
+    /// 2.58: that computer's profiles (none: they are off there, or it is an older version), and
+    /// the id of the one whose likes, playlists, moods and plays these are
+    pub profiles: Vec<Profile>,
+    pub profile: String,
 }
 
 /// The snapshot in the terms of the computer that shows it: every path is the song's
@@ -108,6 +281,8 @@ pub struct Local {
     pub tracks: Vec<Track>,
     pub data: Data,
     pub plays: Vec<Play>,
+    /// 2.58: each song's mood as it is shown there (None: that computer does not tell them)
+    pub moods: Option<HashMap<String, Mood>>,
 }
 
 impl Snapshot {
@@ -140,40 +315,87 @@ impl Snapshot {
             disliked: codes(&data.disliked),
             playlists,
             plays,
+            moods: None,
+            profiles: vec![],
+            profile: String::new(),
         }
     }
 
+    /// 2.58: with the moods, `shown` being each song's as this computer shows it.
+    pub fn with_moods(mut self, tracks: &[Track], data: &Data, shown: &HashMap<String, Mood>) -> Snapshot {
+        self.moods = Some(Moods::of(tracks, data, shown));
+        self
+    }
+
     pub fn to_json(&self) -> String {
+        self.to_json_without(&Have::default())
+    }
+
+    /// 2.58: ... without what the device that asks has already.
+    pub fn to_json_without(&self, have: &Have) -> String {
         let strs = |v: &[String]| Value::Array(v.iter().map(|s| Value::Str(s.clone())).collect());
         let playlists = self
             .playlists
             .iter()
             .map(|p| Obj::new().put("id", p.id.as_str()).put("name", p.name.as_str()).put("created", p.created).put("songs", strs(&p.songs)).build())
             .collect();
+        let songs = Value::Array(self.songs.iter().map(Track::to_json).collect());
+        let songs_mark = mark_of(&songs);
+        let moods = self.moods.as_ref().map(Moods::to_json);
+        let moods_mark = moods.as_ref().map(mark_of).unwrap_or_default();
+        let (has_songs, has_moods) = (have.songs == songs_mark, moods.is_some() && have.moods == moods_mark);
+        let known = self.plays.get(..have.plays).filter(|p| !p.is_empty() && heard_mark(p) == have.heard).map_or(0, <[Play]>::len);
+        let left: Vec<Value> = [(has_songs, "songs"), (has_moods, "moods"), (known > 0, "plays")].into_iter().filter(|(has, _)| *has).map(|(_, what)| what.into()).collect();
         let body = Obj::new()
             .put("format", FORMAT)
             .put("version", VERSION)
             .put("name", self.name.as_str())
             .put("generation", self.generation as i64)
             .put("media_port", self.media_port as i64)
-            .put("songs", Value::Array(self.songs.iter().map(Track::to_json).collect()))
+            .put_if("left", !left.is_empty(), || Value::Array(left))
+            .put_if("songs", !has_songs, || songs)
+            .put("songs_mark", songs_mark.as_str())
             .put("liked", strs(&self.liked))
             .put("disliked", strs(&self.disliked))
             .put("playlists", Value::Array(playlists))
-            .put("plays", plays_json(&self.plays, true))
+            .put("plays", plays_json(&self.plays[known..], true))
+            .put_if("moods", moods.is_some() && !has_moods, || moods.unwrap_or(Value::Null))
+            .put_if("moods_mark", !moods_mark.is_empty(), || moods_mark.as_str().into())
+            .put_if("profiles", !self.profiles.is_empty(), || crate::profiles::shared_json(&self.profiles))
+            .put_if("profile", !self.profile.is_empty(), || self.profile.as_str().into())
             .build();
         json::dumps(&body, json::Style::COMPACT)
     }
 
     pub fn from_json(text: &str) -> Result<Snapshot, String> {
+        Snapshot::from_answer(text, None).map(|(snap, _)| snap)
+    }
+
+    /// 2.58: the snapshot of an answer, what it leaves out taken from the one `before`; and what to
+    /// say with the next question.
+    pub fn from_answer(text: &str, before: Option<&Snapshot>) -> Result<(Snapshot, Have), String> {
         let v = json::parse(text).map_err(|_| BAD_LIBRARY.to_string())?;
         if v.get("format").and_then(Value::as_str) != Some(FORMAT) {
             return Err(BAD_LIBRARY.into());
         }
+        let left = |what: &str| v.get("left").and_then(Value::as_array).is_some_and(|l| l.iter().any(|x| x.as_str() == Some(what)));
+        let mark = |k: &str| v.get(k).and_then(Value::as_str).unwrap_or("").to_string();
+        let before = match before {
+            Some(b) => b,
+            None if v.get("left").is_some() => return Err(BAD_LIBRARY.into()),
+            None => &Snapshot::default(),
+        };
         let strs = |v: Option<&Value>| -> Vec<String> {
             v.and_then(Value::as_array).map(|a| a.iter().filter_map(Value::as_str).map(str::to_string).collect()).unwrap_or_default()
         };
-        let songs = v.get("songs").and_then(Value::as_array).map(|a| a.iter().filter_map(Track::from_json).collect()).unwrap_or_default();
+        let songs = match v.get("songs").and_then(Value::as_array) {
+            _ if left("songs") => before.songs.clone(),
+            Some(a) => a.iter().filter_map(Track::from_json).collect(),
+            None => vec![],
+        };
+        let mut plays = if left("plays") { before.plays.clone() } else { vec![] };
+        plays.extend(plays_from(v.get("plays")));
+        let moods = if left("moods") { before.moods.clone() } else { v.get("moods").filter(|m| m.as_object().is_some()).map(Moods::from_json) };
         let playlists = v
             .get("playlists")
             .and_then(Value::as_array)
@@ -190,7 +412,8 @@ impl Snapshot {
                     .collect()
             })
             .unwrap_or_default();
-        Ok(Snapshot {
+        let have = Have { songs: mark("songs_mark"), moods: mark("moods_mark"), plays: plays.len(), heard: heard_mark(&plays) };
+        let snap = Snapshot {
             name: v.get("name").and_then(Value::as_str).unwrap_or("").to_string(),
             generation: v.get("generation").and_then(Value::as_i64).unwrap_or(0).max(0) as u64,
             media_port: v.get("media_port").and_then(Value::as_i64).filter(|p| (1..=65535).contains(p)).unwrap_or(0) as u16,
@@ -198,8 +421,12 @@ impl Snapshot {
             liked: strs(v.get("liked")),
             disliked: strs(v.get("disliked")),
             playlists,
-            plays: plays_from(v.get("plays")),
-        })
+            plays,
+            moods,
+            profiles: crate::profiles::shared_from(v.get("profiles")),
+            profile: v.get("profile").and_then(Value::as_str).unwrap_or("").to_string(),
+        };
+        Ok((snap, have))
     }
 
     /// The snapshot as the computer at `host` serves it: every song, like, playlist entry and
@@ -227,12 +454,21 @@ impl Snapshot {
         liked.sort();
         let mut disliked = urls(&self.disliked);
         disliked.sort();
+        let moods = self.moods.as_ref();
+        let song_moods = moods.map(|m| m.choices.iter().filter_map(|(c, v)| Some((of_code(c)?, v.clone()))).collect()).unwrap_or_default();
         Local {
             name: self.name.clone(),
             generation: self.generation,
             tracks,
-            data: Data { liked, disliked, playlists: self.playlists.iter().map(|p| Playlist { songs: urls(&p.songs), ..p.clone() }).collect() },
+            data: Data {
+                liked,
+                disliked,
+                playlists: self.playlists.iter().map(|p| Playlist { songs: urls(&p.songs), ..p.clone() }).collect(),
+                song_moods,
+                own_moods: moods.map(|m| m.own.clone()).unwrap_or_default(),
+            },
             plays: self.plays.iter().filter_map(|p| Some(Play { path: url(&p.path)?, ..p.clone() })).collect(),
+            moods: moods.map(|m| m.shown.iter().filter_map(|(c, v)| Some((of_code(c)?, v.clone()))).collect()),
         }
     }
 }
@@ -250,6 +486,44 @@ pub enum Change {
     DeletePlaylist { id: String },
     /// plays, each with `path` = the song's code
     Plays(Vec<Play>),
+    /// 2.58: a new mood of the user's own, or the one called `old` with another name or `auto`
+    OwnMood { old: Option<String>, name: String, auto: bool },
+    DeleteOwnMood { name: String },
+    /// 2.58: all the user's choices for a song's moods (none: the analysis decides again)
+    SongMoods { code: String, choices: Vec<String> },
+    /// 2.58: a new profile of that computer (its app makes it, `apply()` leaves it out)
+    NewProfile { name: String },
+}
+
+/// 2.58: what changed in the moods, the own moods first: the songs' choices name them.
+fn diff_moods(before: &Data, after: &Data, out: &mut Vec<Change>) {
+    // (the state as the other computer has it once it has applied what is sent so far, so that a
+    // new name is not also sent for every song in the mood)
+    let mut there = PlayerState { own_moods: before.own_moods.clone(), song_moods: before.song_moods.clone(), ..Default::default() };
+    let same_count = before.own_moods.len() == after.own_moods.len();
+    for o in before.own_moods.iter().filter(|o| !same_count && !after.own_moods.iter().any(|a| a.name == o.name)) {
+        there.delete_own_mood(&o.name);
+        out.push(Change::DeleteOwnMood { name: o.name.clone() });
+    }
+    for (i, a) in after.own_moods.iter().enumerate() {
+        // one mood is changed at a time, and it keeps its place
+        let was = if same_count { before.own_moods.get(i) } else { before.own_moods.iter().find(|o| o.name == a.name) };
+        if was == Some(a) {
+            continue;
+        }
+        let old = was.map(|o| o.name.clone());
+        let _ = there.save_own_mood(old.as_deref(), &a.name, a.auto);
+        out.push(Change::OwnMood { old, name: a.name.clone(), auto: a.auto });
+    }
+    let songs: std::collections::BTreeSet<&String> = there.song_moods.keys().chain(after.song_moods.keys()).collect();
+    for url in songs {
+        let now = after.song_moods.get(url).map(Vec::as_slice).unwrap_or(&[]);
+        if there.song_moods_of(url) != now {
+            if let Some(code) = code_of_url(url) {
+                out.push(Change::SongMoods { code, choices: now.to_vec() });
+            }
+        }
+    }
 }
 
 /// What changed from `before` to `after` (both by address), by code; addresses that are
@@ -284,6 +558,9 @@ pub fn diff(before: &Data, after: &Data) -> Vec<Change> {
             out.push(Change::DeletePlaylist { id: p.id.clone() });
         }
     }
+    if (&before.own_moods, &before.song_moods) != (&after.own_moods, &after.song_moods) {
+        diff_moods(before, after, &mut out);
+    }
     out
 }
 
@@ -293,7 +570,9 @@ pub fn plays_change(plays: &[Play]) -> Option<Change> {
     (!plays.is_empty()).then_some(Change::Plays(plays))
 }
 
-pub fn changes_to_json(changes: &[Change]) -> String {
+/// The body of a request with changes, to the lists of the profile `profile` ("": of whoever
+/// uses that computer now).
+pub fn changes_to_json(changes: &[Change], profile: &str) -> String {
     let strs = |v: &[String]| Value::Array(v.iter().map(|s| Value::Str(s.clone())).collect());
     let list = changes
         .iter()
@@ -314,12 +593,23 @@ pub fn changes_to_json(changes: &[Change]) -> String {
             }
             Change::DeletePlaylist { id } => Obj::new().put("kind", "delete_playlist").put("id", id.as_str()).build(),
             Change::Plays(plays) => Obj::new().put("kind", "plays").put("plays", plays_json(plays, true)).build(),
+            Change::OwnMood { old, name, auto } => Obj::new()
+                .put("kind", "own_mood")
+                .put_if("old", old.is_some(), || old.as_deref().unwrap_or("").into())
+                .put("name", name.as_str())
+                .put("auto", *auto)
+                .build(),
+            Change::DeleteOwnMood { name } => Obj::new().put("kind", "delete_own_mood").put("name", name.as_str()).build(),
+            Change::NewProfile { name } => Obj::new().put("kind", "new_profile").put("name", name.as_str()).build(),
+            Change::SongMoods { code, choices } => Obj::new().put("kind", "song_moods").put("code", code.as_str()).put("choices", strs(choices)).build(),
         })
         .collect();
-    json::dumps(&Obj::new().put("format", FORMAT).put("changes", Value::Array(list)).build(), json::Style::COMPACT)
+    let body = Obj::new().put("format", FORMAT).put_if("profile", !profile.is_empty(), || profile.into()).put("changes", Value::Array(list)).build();
+    json::dumps(&body, json::Style::COMPACT)
 }
 
-pub fn changes_from_json(text: &str) -> Option<Vec<Change>> {
+/// The changes of a request, and whose lists they are for.
+pub fn changes_from_json(text: &str) -> Option<(String, Vec<Change>)> {
     let v = json::parse(text).ok()?;
     let list = v.get("changes")?.as_array()?;
     if list.len() > MAX_CHANGES {
@@ -344,11 +634,15 @@ pub fn changes_from_json(text: &str) -> Option<Vec<Change>> {
             },
             "delete_playlist" => Change::DeletePlaylist { id: s(c, "id") },
             "plays" => Change::Plays(plays_from(c.get("plays"))),
+            "own_mood" => Change::OwnMood { old: Some(s(c, "old")).filter(|o| !o.is_empty()), name: s(c, "name"), auto: c.get("auto").is_some_and(Value::truthy) },
+            "delete_own_mood" => Change::DeleteOwnMood { name: s(c, "name") },
+            "new_profile" => Change::NewProfile { name: s(c, "name") },
+            "song_moods" => Change::SongMoods { code: s(c, "code"), choices: strs(c, "choices").unwrap_or_default() },
             _ => continue, // a kind of a newer version
         };
         out.push(change);
     }
-    Some(out)
+    Some((s(&v, "profile"), out))
 }
 
 /// What [`apply()`] did.
@@ -358,6 +652,11 @@ pub struct Applied {
     pub changed: bool,
     /// plays for the history, by path
     pub plays: Vec<Play>,
+    /// 2.58: the moods changed (they are among what is `changed`)
+    pub moods: bool,
+    /// 2.58: the own moods that have another name now (before, after), and the deleted ones
+    pub renamed_moods: Vec<(String, String)>,
+    pub deleted_moods: Vec<String>,
 }
 
 /// The songs of a playlist (`current`) after the other computer changed it to `songs` (codes)
@@ -440,14 +739,169 @@ pub fn apply(changes: &[Change], state: &mut PlayerState, path_of: &dyn Fn(&str)
             Change::Plays(plays) => {
                 out.plays.extend(plays.iter().filter_map(|p| Some(Play { path: path_of(&p.path)?, ..p.clone() })));
             }
+            Change::OwnMood { old, name, auto } => {
+                // (one that is not there any more, or was made here meanwhile: nothing to change;
+                // a name that is taken here is refused, and the next snapshot says so)
+                let old = old.as_deref().filter(|o| state.own_moods.iter().any(|m| m.name == *o));
+                let had = state.own_moods.clone();
+                if let Ok(now) = state.save_own_mood(old, name, *auto) {
+                    if let Some(old) = old.filter(|o| *o != now) {
+                        out.renamed_moods.push((old.to_string(), now));
+                    }
+                    out.moods |= state.own_moods != had;
+                }
+            }
+            Change::DeleteOwnMood { name } => {
+                if state.own_moods.iter().any(|m| m.name == *name) {
+                    state.delete_own_mood(name);
+                    out.deleted_moods.push(name.clone());
+                    out.moods = true;
+                }
+            }
+            Change::SongMoods { code, choices } => {
+                let Some(path) = path_of(code) else { continue };
+                let now = moods::clean_choices(choices.iter().map(String::as_str), &state.own_moods);
+                if state.song_moods_of(&path) != now {
+                    match now.is_empty() {
+                        true => state.song_moods.remove(&path),
+                        false => state.song_moods.insert(path, now),
+                    };
+                    out.moods = true;
+                }
+            }
+            Change::NewProfile { .. } => {}
         }
     }
+    out.changed |= out.moods;
     out
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// 2.58: the moods as the computer with the songs shows them, and the changes made on the
+    /// other one, which end the same on both.
+    /// 2.58: an answer leaves out what the device has from the one before.
+    #[test]
+    fn what_a_device_has_is_not_sent_again() {
+        let track = |n: usize| Track { path: format!("/m/{n}.flac"), title: format!("Song {n}"), ..Default::default() };
+        let mut tracks: Vec<Track> = (0..200).map(track).collect();
+        let play = |n: usize, at: f64| Play { path: format!("/m/{n}.flac"), started: at, seconds: 100.5, ..Default::default() };
+        let mut plays: Vec<Play> = (0..300).map(|i| play(i % 200, 1000.25 + i as f64)).collect();
+        let mut shown: HashMap<String, Mood> = tracks.iter().map(|t| (t.path.clone(), Mood { mood: "Sad".into(), bpm: 90, ..Default::default() })).collect();
+        let mut data = Data::default();
+        let answer = |tracks: &[Track], data: &Data, plays: &[Play], shown: &HashMap<String, Mood>, have: &Have| {
+            let snap = Snapshot::of("PC", 1, 7, tracks, data, plays).with_moods(tracks, data, shown);
+            (snap.to_json_without(have), snap)
+        };
+        let (text, whole) = answer(&tracks, &data, &plays, &shown, &Have::default());
+        let (mut snap, mut have) = Snapshot::from_answer(&text, None).unwrap();
+        assert_eq!(snap, whole);
+        assert!(have.is_told() && Have::from_query(&have.to_query()) == have);
+        let everything = text.len();
+
+        // a like and a play, as after every song: a small answer, and the same as a whole one
+        data.liked.push("/m/3.flac".into());
+        plays.push(play(3, 5000.0));
+        let (text, whole) = answer(&tracks, &data, &plays, &shown, &have);
+        assert!(text.len() * 40 < everything, "{} of {everything}", text.len());
+        (snap, have) = Snapshot::from_answer(&text, Some(&snap)).unwrap();
+        assert_eq!(snap, whole);
+
+        // a play in between, a play taken out, other moods, another song: that part comes whole
+        plays.insert(5, play(9, 1004.5));
+        let (text, whole) = answer(&tracks, &data, &plays, &shown, &have);
+        assert!(text.contains("\"left\":[\"songs\",\"moods\"]"));
+        (snap, have) = Snapshot::from_answer(&text, Some(&snap)).unwrap();
+        assert_eq!(snap, whole);
+        plays.remove(0);
+        shown.get_mut("/m/1.flac").unwrap().mood = "Happy".into();
+        tracks.push(track(200));
+        let (text, whole) = answer(&tracks, &data, &plays, &shown, &have);
+        assert!(!text.contains("\"left\""));
+        (snap, have) = Snapshot::from_answer(&text, Some(&snap)).unwrap();
+        assert_eq!(snap, whole);
+
+        // no plays yet; what is no answer to this device; an older version's
+        let (text, whole) = answer(&tracks, &data, &[], &shown, &have);
+        assert_eq!(Snapshot::from_answer(&text, Some(&snap)).unwrap().0, whole);
+        let (text, _) = answer(&tracks, &data, &plays, &shown, &have);
+        assert_eq!(Snapshot::from_answer(&text, None).unwrap_err(), BAD_LIBRARY);
+        assert_eq!(Have::from_query("what-ever"), Have::default());
+        assert_eq!(Have::from_query("a-b-many-c"), Have::default());
+        let old = "{\"format\": \"".to_string() + FORMAT + "\", \"songs\": []}";
+        assert!(!Snapshot::from_answer(&old, None).unwrap().1.is_told());
+    }
+
+    #[test]
+    fn moods_come_and_go_back() {
+        let track = |p: &str| Track { path: p.into(), title: p.into(), ..Default::default() };
+        let tracks = [track("/m/a.flac"), track("/m/b.flac"), track("/m/c.flac")];
+        let mut pc = PlayerState::default();
+        pc.save_own_mood(None, "Drive", true).unwrap();
+        pc.set_song_mood(&["/m/a.flac".to_string()], "Drive");
+        let shown: HashMap<String, Mood> = [
+            ("/m/a.flac", Mood { mood: "Sad".into(), also: vec!["Drive".into()], by: moods::BY_YOU, bpm: 80, energy: -20.04, ..Default::default() }),
+            ("/m/b.flac", Mood { mood: "Happy".into(), bpm: 128, tempo: "Up-tempo".into(), key: "A".into(), mode: "minor".into(), sound: vec![1, 2], ..Default::default() }),
+        ]
+        .map(|(p, m)| (p.to_string(), m))
+        .into();
+        let data = Data::of(&pc);
+        let snap = Snapshot::of("PC", 1, 52100, &tracks, &data, &[]).with_moods(&tracks, &data, &shown);
+        let snap = Snapshot::from_json(&snap.to_json()).unwrap();
+        let there = snap.for_host("192.168.1.5");
+        let url = |i: usize| there.tracks[i].path.clone();
+        let moods_there = there.moods.as_ref().unwrap();
+        assert_eq!(moods_there.len(), 2);
+        let a = &moods_there[&url(0)];
+        assert_eq!((a.mood.as_str(), &a.also[..], a.by, a.energy), ("Sad", &["Drive".to_string()][..], moods::BY_YOU, -20.0));
+        let b = &moods_there[&url(1)];
+        assert_eq!((b.bpm, b.tempo.as_str(), b.key.as_str(), b.mode.as_str(), b.by, b.sound.len()), (128, "Up-tempo", "A", "minor", moods::BY_ANALYSIS, 0));
+        assert_eq!(there.data.song_moods[&url(0)], ["Drive"]);
+
+        // on the phone: another name, a song put into it, one taken back to the analysis, a new
+        // mood, and one deleted
+        let mut phone = PlayerState::default();
+        there.data.put_into(&mut phone);
+        let path_of = |code: &str| tracks.iter().find(|t| song_hash(&t.path) == code).map(|t| t.path.clone());
+        let mut step = |phone: &mut PlayerState, change: &dyn Fn(&mut PlayerState)| {
+            let before = Data::of(phone);
+            change(phone);
+            let (whose, changes) = changes_from_json(&changes_to_json(&diff(&before, &Data::of(phone)), "ab12")).unwrap();
+            assert_eq!(whose, "ab12");
+            let applied = apply(&changes, &mut pc, &path_of);
+            assert!(applied.changed && applied.moods);
+            let same = Snapshot::of("PC", 2, 52100, &tracks, &Data::of(&pc), &[]).with_moods(&tracks, &Data::of(&pc), &shown).for_host("192.168.1.5").data;
+            assert_eq!((&same.song_moods, &same.own_moods), (&phone.song_moods, &phone.own_moods));
+            (changes, applied)
+        };
+        let (changes, applied) = step(&mut phone, &|p| {
+            p.save_own_mood(Some("Drive"), "Night Drive", false).unwrap();
+        });
+        assert_eq!(changes, [Change::OwnMood { old: Some("Drive".into()), name: "Night Drive".into(), auto: false }], "the songs are not sent again");
+        assert_eq!(applied.renamed_moods, [("Drive".to_string(), "Night Drive".to_string())]);
+        step(&mut phone, &|p| {
+            p.set_song_mood(&[url(1), url(2)], "Night Drive");
+            p.set_song_mood(&[url(1)], "not:Happy");
+        });
+        let (changes, _) = step(&mut phone, &|p| {
+            p.set_song_mood(&[url(1)], "");
+        });
+        assert_eq!(changes, [Change::SongMoods { code: song_hash("/m/b.flac"), choices: vec![] }]);
+        step(&mut phone, &|p| {
+            p.save_own_mood(None, "Focus", true).unwrap();
+            p.set_song_mood(&[url(0)], "Focus");
+        });
+        let (changes, applied) = step(&mut phone, &|p| p.delete_own_mood("Night Drive"));
+        assert_eq!((changes.len(), applied.deleted_moods), (1, vec!["Night Drive".to_string()]));
+        // a computer of an older version tells no moods, and skips what it does not know
+        assert_eq!(Snapshot::from_json(&Snapshot::of("PC", 1, 1, &tracks, &data, &[]).to_json()).unwrap().for_host("h").moods, None);
+        assert_eq!(changes_from_json(r#"{"changes":[{"kind":"of a newer version"}]}"#), Some((String::new(), vec![])));
+        // what is refused changes nothing
+        let refused = [Change::OwnMood { old: None, name: "Focus".into(), auto: false }, Change::DeleteOwnMood { name: "?".into() }, Change::SongMoods { code: "?".into(), choices: vec![] }];
+        assert_eq!(apply(&refused, &mut pc, &path_of), Applied::default());
+    }
 
     #[test]
     fn addresses_and_codes() {

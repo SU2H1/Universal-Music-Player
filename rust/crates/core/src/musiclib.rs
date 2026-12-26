@@ -555,6 +555,11 @@ impl Library {
     /// 2.8 (item 13): plays another computer logged (`librarydata::plan()`), each with the
     /// copy of the tags it was logged with and its place, if any; returns how many were added.
     pub fn add_plays(&self, plays: &[crate::stats::Play]) -> usize {
+        self.add_plays_of(&crate::profiles::plays_profile(), plays)
+    }
+
+    /// 2.58: `add_plays()` to the history of any profile (its `profiles::plays_key()`).
+    pub fn add_plays_of(&self, profile: &str, plays: &[crate::stats::Play]) -> usize {
         let Ok(tx) = self.db.unchecked_transaction() else { return 0 };
         let sql = format!(
             "INSERT INTO plays (path, started, seconds, duration, title, artist, album, album_artist, genre, year, \
@@ -588,7 +593,7 @@ impl Library {
                         text(|x| &x.country_code),
                         place.and_then(|x| x.latitude),
                         place.and_then(|x| x.longitude),
-                        profile_value()
+                        Some(profile).filter(|p| !p.is_empty())
                     ],
                 )
                 .unwrap_or(0);
@@ -714,6 +719,13 @@ impl Library {
             })
         });
         rows.map(|it| it.filter_map(Result::ok).collect()).unwrap_or_default()
+    }
+
+    /// 2.58: changes whenever a play of a profile (its `profiles::plays_key()`) is added or taken
+    /// away: how many there are, and the number of the newest.
+    pub fn plays_mark(&self, profile: &str) -> (i64, i64) {
+        let q = format!("SELECT COUNT(*), COALESCE(MAX(id), 0) FROM plays WHERE {}", whose(1));
+        self.db.query_row(&q, params![profile], |r| Ok((r.get(0)?, r.get(1)?))).unwrap_or_default()
     }
 
     /// When the oldest logged play started (None without plays): Most Played's

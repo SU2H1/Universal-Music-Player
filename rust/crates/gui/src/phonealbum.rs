@@ -1015,10 +1015,7 @@ impl Player {
             self.ask_name(tr!("New Playlist"), tr!("New Playlist"), crate::player::NameAction::NewPlaylist(paths.to_vec()));
             done = true;
         }
-        if self.connlib.is_connected() {
-            return done; // 2.16: moods are this computer's own
-        }
-        menu_line(ui, pal);
+        menu_line(ui, pal); // (2.58: of another computer's songs too, they are saved there)
         head(ui, tr!("Moods"));
         for (i, m) in self.mood_choices().iter().enumerate() {
             let on = !paths.is_empty() && paths.iter().all(|x| self.moods.map.get(x).is_some_and(|s| s.in_mood(m)));

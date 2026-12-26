@@ -178,7 +178,7 @@ pub(crate) fn serve(hub: &Arc<Hub>, port: u16, tmp: &std::path::Path) -> remote:
 pub(crate) fn pair(hub: &Hub, server: &remote::Server) -> Link {
     let base = format!("http://127.0.0.1:{}", server.port);
     let (token, name, udn) = remote::pair(&base, &hub.new_code(), "Phone", "phone-id").unwrap();
-    Link { name, location: format!("{base}/description.xml"), udn, token, phone: false, key: String::new() }
+    Link { name, location: format!("{base}/description.xml"), udn, token, phone: false, key: String::new(), ..Default::default() }
 }
 
 pub(crate) fn phone(ctx: &egui::Context, tmp: &std::path::Path) -> (Player, Track) {
@@ -213,7 +213,7 @@ fn a_computers_library_is_one_tap_away_on_a_phone_253() {
     pc.set_liked(&pc_songs[0].path, true);
     let hub = Hub::new("Office PC (Universal Music Player)", vec![]);
     hub.set_songs(remote::Songs::new(&pc_songs));
-    hub.set_offer(Some(Offer { generation: 1, media_port: media.port, data: Data::of(&pc), history: None }));
+    hub.set_offer(Some(Offer { generation: 1, media_port: media.port, data: Data::of(&pc), history: None, ..Default::default() }));
     let server = serve(&hub, 0, &tmp);
     let port = server.port;
     let link = pair(&hub, &server);
@@ -468,6 +468,10 @@ fn a_computers_page_fits_a_phone_and_is_typed_into_253() {
 
     // ---- the box for an address, and the one for a pairing code
     p.go(Page::Network(String::new()));
+    for link in ["Add a Computer…", "Use its address instead…"] {
+        let t = settle(&ctx, &mut p);
+        tap(&ctx, &mut p, at(&t, link).center());
+    }
     let t = settle(&ctx, &mut p);
     tap(&ctx, &mut p, at(&t, "192.168.1.5").center());
     type_into(&ctx, &mut p, crate::netpage::address_id(), "10.0.0.7");

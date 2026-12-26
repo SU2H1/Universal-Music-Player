@@ -23,8 +23,8 @@ const W: f32 = 1024.0;
 const H: f32 = 768.0;
 
 /// What a frame drew: the texts with their places, and the straight lines.
-struct Drawn {
-    texts: Vec<(String, Rect)>,
+pub(crate) struct Drawn {
+    pub(crate) texts: Vec<(String, Rect)>,
     lines: Vec<[Pos2; 2]>,
     /// the clip rectangle of each line (a line drawn behind a window is clipped to its page)
     clips: Vec<Rect>,
@@ -50,7 +50,7 @@ fn tag(path: &str, key: &str) -> Option<String> {
     realhires::probe::probe(path).ok()?.tags.iter().find(|(k, _)| k == key).map(|(_, v)| v.clone())
 }
 
-fn run(ctx: &egui::Context, p: &mut Player, events: Vec<Event>) -> Drawn {
+pub(crate) fn run(ctx: &egui::Context, p: &mut Player, events: Vec<Event>) -> Drawn {
     fn walk(shape: &egui::Shape, clip: Rect, out: &mut Drawn) {
         match shape {
             egui::Shape::Text(t) => out.texts.push((t.galley.text().to_string(), t.visual_bounding_rect())),
@@ -71,7 +71,7 @@ fn run(ctx: &egui::Context, p: &mut Player, events: Vec<Event>) -> Drawn {
 }
 
 /// A few frames (a new window takes some to reach its size and place), then what the last drew.
-fn settle(ctx: &egui::Context, p: &mut Player) -> Drawn {
+pub(crate) fn settle(ctx: &egui::Context, p: &mut Player) -> Drawn {
     for _ in 0..4 {
         run(ctx, p, vec![]);
     }
@@ -86,7 +86,7 @@ fn click(ctx: &egui::Context, p: &mut Player, at: Pos2) {
     run(ctx, p, vec![Event::PointerMoved(pos2(5.0, H - 5.0))]);
 }
 
-fn run_until(ctx: &egui::Context, p: &mut Player, what: &str, done: impl Fn(&Player) -> bool) {
+pub(crate) fn run_until(ctx: &egui::Context, p: &mut Player, what: &str, done: impl Fn(&Player) -> bool) {
     let t0 = Instant::now();
     while !done(p) {
         assert!(t0.elapsed() < Duration::from_secs(120), "timed out waiting for {what}");
@@ -138,7 +138,7 @@ fn close_button(ctx: &egui::Context, d: &Drawn, title: &str) -> Option<Pos2> {
 }
 
 /// The window `title` is open with an X in its title bar; a click on the X closes it.
-fn close_with_x(ctx: &egui::Context, p: &mut Player, title: &str) {
+pub(crate) fn close_with_x(ctx: &egui::Context, p: &mut Player, title: &str) {
     // a window that fills in rows in the background (Playback info) grows and, centred, moves
     // for a while; on the slower CI runners the X was found in one place and clicked after the
     // window had moved: look for it only once the window stands still in two settled frames

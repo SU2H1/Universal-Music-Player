@@ -6,7 +6,7 @@
     "Both must be on the same Wi-Fi network, or the computer on this phone's own hotspot.": "両方を同じ Wi-Fi ネットワークにつなぐか、コンピュータをこのスマートフォンのアクセス ポイントにつないでください。",
     "Copy songs to {name}": "「{name}」に曲をコピー",
     "To copy songs, playlists, likes and dislikes to your Android phone, connect it with a USB cable, tap the USB notification on the phone and choose File transfer. Universal Music Player 1.7 or later must be on the phone and must have been opened once.": "曲、プレイリスト、「お気に入り」と「好きじゃない」を Android スマートフォンにコピーするには、USB ケーブルでつなぎ、スマートフォンの USB の通知をタップして「ファイル転送」を選んでください。スマートフォンに Universal Music Player 1.7 以降が必要で、一度開いておく必要があります。",
-    "Without a cable: on the phone, open Network and turn on Receive songs over Wi-Fi, then choose Look for Phones here. Both need the same Wi-Fi network, or the phone's hotspot.": "ケーブルを使わない場合: スマートフォンで「ネットワーク」を開いて「Wi-Fi で曲を受け取る」をオンにし、ここで「スマートフォンを探す」を選んでください。両方が同じ Wi-Fi ネットワークか、スマートフォンのアクセス ポイントにつながっている必要があります。",
+    "Without a cable: on the phone, open Network, then Copy songs from a computer, and turn on Receive songs over Wi-Fi. Then choose Look for Phones here. Both need the same Wi-Fi network, or the phone's hotspot.": "ケーブルを使わない場合: スマートフォンで「ネットワーク」の「コンピュータから曲をコピー」を開いて「Wi-Fi で曲を受け取る」をオンにし、ここで「スマートフォンを探す」を選んでください。両方が同じ Wi-Fi ネットワークか、スマートフォンのアクセス ポイントにつながっている必要があります。",
     "Connected by USB": "USB で接続中",
     "Connect the phone with its USB cable, tap the USB notification on it and choose File transfer.": "スマートフォンを USB ケーブルでつなぎ、スマートフォンの USB の通知をタップして「ファイル転送」を選んでください。",
     "Now open Universal Music Player on the phone: it adds them to its library by itself.": "次に、スマートフォンで Universal Music Player を開いてください。自動でライブラリに追加されます。",

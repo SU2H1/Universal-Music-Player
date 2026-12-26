@@ -87,6 +87,10 @@ pub fn steps(f: &Facts, t: &Track, out: &OutputInfo, state: &PlayerState, decode
     }
     lines.retain(|l| !l.is_empty());
     v.push(Step { icon: Icon::Note, badge: codec.chars().take(5).collect(), name: n_!("Track"), lines, changes: false });
+    if f.smaller {
+        // Android 1.11: the computer sent it so, because the phone is on mobile data
+        v.push(step(Icon::Network, n_!("Data saver"), vec![crate::infowin::smaller_text(), tr!("A smaller version from the computer").to_string()], true));
+    }
     v.push(step(Icon::Chart, n_!("Decoder"), vec![decoder.to_string()], false));
     let gain = f.replaygain_db.filter(|db| db.abs() >= 0.005);
     v.push(step(Icon::Speaker, n_!("ReplayGain"), vec![gain.map(crate::eqwin::db).unwrap_or_else(|| tr!("Off").to_string())], gain.is_some()));
@@ -234,7 +238,7 @@ pub fn card(p: &mut Player, ctx: &egui::Context, pal: &Palette) {
     let path = info.path.clone();
     let checked = info.verdict.clone();
     let t = p.lib.track(&path).cloned().unwrap_or_else(|| Track { path: path.clone(), ..Default::default() });
-    let out = p.engine.info();
+    let out = p.output_info();
     let verdict = info.verdict.as_ref().map(|v| v.0);
     let measured = p.measured_processing();
     let cfg = p.scanner.cfg.clone();
@@ -437,6 +441,7 @@ mod tests {
             network: false,
             codec: "FLAC".into(),
             lossy: false,
+            smaller: false,
             verdict: None,
             exclusive: false,
             song_rate: 48_000,

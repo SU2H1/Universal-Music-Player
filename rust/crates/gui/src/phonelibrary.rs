@@ -4,7 +4,8 @@
 //!
 //! * The top of a phone's Network page (`phone_libraries()`): a row for this phone's library and
 //!   one for each paired computer; a tap uses that library on every page (`connlib.rs`), the one
-//!   in use has a tick, and a computer's ⋯ leads to what it plays there (`remotepage.rs`).
+//!   in use has a tick, and a computer's ⋯ leads to what it plays there (`remotepage.rs`). Under
+//!   them (2.58) the computers found to pair with, and Add a Computer….
 //! * The line above the tabs' own pages while a computer's library is in use, or is being
 //!   connected to (`phone_connected_bar()`): its name, how it stands and one button. The pages
 //!   opened from them have it only while the computer in use does not answer.
@@ -20,6 +21,23 @@ use crate::remotectl::remote_key;
 
 /// A library's row on the Network page.
 const ROW: f32 = 56.0;
+
+/// What stands at the end of a row of a phone's Network page.
+#[derive(Clone, Copy, Default)]
+pub(crate) struct End {
+    /// it is in use
+    pub tick: bool,
+    /// it has a menu (⋯)
+    pub more: bool,
+    /// it opens in place: whether it is open
+    pub fold: Option<bool>,
+}
+
+impl End {
+    pub fn fold(open: bool) -> End {
+        End { fold: Some(open), ..End::default() }
+    }
+}
 
 /// How a library stands, for its row and the line above the pages.
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -97,15 +115,22 @@ impl Player {
     /// The libraries to choose from, at the top of a phone's Network page.
     pub(crate) fn phone_libraries(&mut self, ui: &mut Ui, pal: &Palette) {
         let computers = self.library_computers();
-        ui.label(RichText::new(tr!("Library in use")).font(look::title(17.0)).color(pal.text));
+        // the computers found on this network that are not paired yet
+        let found: Vec<(String, String)> = self.other_players().into_iter().filter(|(_, _, paired)| !paired).map(|(at, name, _)| (at, name)).collect();
+        let title = if computers.is_empty() { tr!("Your computer's library") } else { tr!("Library in use") };
+        ui.label(RichText::new(title).font(look::title(17.0)).color(pal.text));
         ui.add_space(4.0);
         if computers.is_empty() {
             self.link_code(ui, pal); // 2.55: one code, then a row here
-            ui.add_space(16.0);
+            ui.add_space(8.0);
+            if !self.computers_found(ui, pal, &found) {
+                self.add_by_address(ui, pal);
+                ui.add_space(16.0);
+            }
             return;
         }
         let own = self.connlib.connected.is_none();
-        let r = self.library_row(ui, pal, "own", Icon::Phone, tr!("This phone's library"), "", own, false);
+        let r = self.net_row(ui, pal, "own", Icon::Phone, tr!("This phone's library"), "", End { tick: own, ..End::default() });
         if r.0.clicked() {
             if own && self.state.connected_library.is_empty() {
                 self.go(Page::Library);
@@ -129,7 +154,7 @@ impl Player {
             };
             let used = matches!(stand, Stand::InUse | Stand::Away | Stand::Detour);
             let label = tr!("{name}'s library", name = name).to_string();
-            let (row, more) = self.library_row(ui, pal, location, Icon::Computer, &label, under, used, true);
+            let (row, more) = self.net_row(ui, pal, location, Icon::Computer, &label, under, End { tick: used, more: true, fold: None });
             if matches!(stand, Stand::Away | Stand::Waiting | Stand::NotShared | Stand::Failed | Stand::Detour) {
                 let error = match &self.connlib.connected {
                     _ if stand == Stand::Detour => self.link_trouble().to_string(),
@@ -148,7 +173,15 @@ impl Player {
             }
             if let Some(more) = more {
                 let mut act = None;
+                // 2.58: whose lists of that computer are used here
+                let whose = stand == Stand::InUse && self.can_add_connected_profile();
+                let listed = self.connlib.connected.as_ref().is_some_and(|c| !c.profiles.is_empty());
                 crate::popmenu::menu(&more, false, |ui| {
+                    let label = if listed { tr!("Choose a Profile…") } else { tr!("Add Profile") };
+                    if whose && crate::popmenu::item(ui, Icon::Person, label, true) {
+                        self.connlib.picker = true;
+                        ui.close();
+                    }
                     if crate::popmenu::item(ui, Icon::PlayOn, tr!("What It Plays…"), true) {
                         act = Some(false);
                         ui.close();
@@ -193,17 +226,36 @@ impl Player {
                 self.connect_library(&location);
             }
         }
-        // 2.55: another computer, or this one anew, by the code it shows
-        ui.add_space(8.0);
-        if boxed {
-            // (the box above takes the code of any computer)
-        } else if self.link.adding {
-            self.link_code(ui, pal);
-        } else if ui.button(tr!("Add a Computer…")).clicked() {
-            self.link.adding = true;
-            self.link.error.clear();
+        if self.computers_found(ui, pal, &found) {
+            return;
+        }
+        // 2.55: another computer, or this one anew, by the code it shows (the box above takes the
+        // code of any computer)
+        if !boxed {
+            let open = self.link.adding;
+            if self.net_row(ui, pal, "add", Icon::Plus, tr!("Add a Computer…"), "", End::fold(open)).0.clicked() {
+                self.link.adding = !open;
+                self.link.error.clear();
+            }
+            if open {
+                ui.add_space(4.0);
+                self.add_computer(ui, pal);
+            }
         }
         ui.add_space(16.0);
+    }
+
+    /// The rows of the computers found that can be paired with; true when one was tapped.
+    fn computers_found(&mut self, ui: &mut Ui, pal: &Palette, found: &[(String, String)]) -> bool {
+        for (location, name) in found {
+            let name = if name.is_empty() { self.remote_name(location) } else { name.clone() };
+            let r = self.net_row(ui, pal, location, Icon::Computer, netshare::short_name(&name), tr!("On this network. Tap to pair it."), End::default());
+            if r.0.clicked() {
+                self.go(Page::Network(remote_key(location)));
+                return true;
+            }
+        }
+        false
     }
 
     /// Why the library of the computer `name` cannot be used now, for the user.
@@ -217,10 +269,11 @@ impl Player {
         self.reach_error(name, error)
     }
 
-    /// A library's row: its icon and name, how it stands under it, a tick while it is in use and
-    /// ⋯ with `more`. Returns the row's tap and that of ⋯.
+    /// A row of a phone's Network page: its icon and name, how it stands under it, and `end`.
+    /// Returns the row's tap and that of ⋯.
     #[allow(clippy::too_many_arguments)]
-    fn library_row(&mut self, ui: &mut Ui, pal: &Palette, key: &str, icon: Icon, name: &str, under: &str, used: bool, more: bool) -> (egui::Response, Option<egui::Response>) {
+    pub(crate) fn net_row(&mut self, ui: &mut Ui, pal: &Palette, key: &str, icon: Icon, name: &str, under: &str, end: End) -> (egui::Response, Option<egui::Response>) {
+        let End { tick, more, fold } = end;
         let (rect, resp) = ui.allocate_exact_size(vec2(ui.available_width(), ROW), Sense::click());
         let fill = if resp.is_pointer_button_down_on() { pal.row_hover } else { pal.lcd };
         let card = rect.shrink2(vec2(0.0, 2.0));
@@ -234,7 +287,12 @@ impl Player {
             end = at.left() - 4.0;
             r
         });
-        if used {
+        if let Some(open) = fold {
+            let at = Rect::from_center_size(pos2(end - 12.0, card.center().y), vec2(16.0, 16.0));
+            icons::paint(ui.painter(), at, if open { Icon::ChevronUp } else { Icon::ChevronDown }, pal.secondary);
+            end = at.left() - 8.0;
+        }
+        if tick {
             let at = Rect::from_center_size(pos2(end - 12.0, card.center().y), vec2(18.0, 18.0));
             icons::paint(ui.painter(), at, Icon::Check, pal.accent);
             end = at.left() - 8.0;
@@ -271,7 +329,8 @@ impl Player {
         let stand = self.library_stand(&location);
         // (its rows say the same on the Network page)
         let network = matches!(&self.page, Page::Network(k) if k.is_empty());
-        if stand == Stand::Other || network || !(self.phone_root() || matches!(stand, Stand::Away | Stand::Detour)) {
+        let library = self.page == Page::Library; // (a tap on its row leads there)
+        if stand == Stand::Other || network || !(self.phone_root() || library || matches!(stand, Stand::Away | Stand::Detour)) {
             return;
         }
         let full = self.connlib.connected.as_ref().map(|u| u.name.clone()).filter(|n| !n.trim().is_empty()).unwrap_or_else(|| self.remote_name(&location));
@@ -307,7 +366,19 @@ impl Player {
                 let font = look::title(13.0);
                 let w = text_width(ui, button, &font) + 26.0;
                 let at = Rect::from_center_size(pos2(rect.right() - w / 2.0, rect.center().y), vec2(w, 30.0));
-                let rest = Rect::from_min_max(rect.min, pos2(at.left() - 8.0, rect.bottom()));
+                // 2.58: whose lists of that computer these are; a tap chooses another profile
+                let who = self.connlib.connected.as_ref().filter(|_| stand == Stand::InUse).and_then(|u| u.profile().cloned());
+                let mut edge = at.left() - 8.0;
+                self.connlib.profile_button = None;
+                if let Some(p) = who {
+                    let pic = Rect::from_center_size(pos2(edge - 18.0, rect.center().y), vec2(36.0, rect.height()));
+                    let r = ui.interact(pic, ui.scope_id().with("connected-profile"), Sense::click());
+                    crate::profilepic::paint_avatar(ui.painter(), pic.center(), 14.0, &p, None, None);
+                    self.connlib.profile_button = Some(pic);
+                    self.connlib.picker |= r.clicked();
+                    edge = pic.left() - 6.0;
+                }
+                let rest = Rect::from_min_max(rect.min, pos2(edge, rect.bottom()));
                 let more = ui.interact(rest, ui.scope_id().with("connected-more"), Sense::click());
                 icons::paint(ui.painter(), Rect::from_center_size(pos2(rect.left() + 10.0, rect.center().y), vec2(18.0, 18.0)), Icon::Computer, pal.accent);
                 let left = rect.left() + 28.0;

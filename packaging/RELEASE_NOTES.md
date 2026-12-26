@@ -1,25 +1,20 @@
 **Desktop version.** This release is the desktop app for Windows, macOS and Linux. The Android app is separate and is not part of this release.
 
-## What's new in 2.56.0
+## What's new in 2.58.0
 
-### Add-ons can use nearly all of the player
+### For your phone, and other computers that use this library
 
-Until now most new add-ons needed a new version of the app first. This version opens up as much of the player to them as makes sense in one go, so that a new add-on will rarely need another. The add-ons you have keep working as they are.
+These need Android 1.11.0 on the phone (or 2.58.0 on the other computer).
 
-- **A page of their own.** An add-on can have a page in the sidebar and on the Library page, or a panel beside the pages, with lists, album cards, pictures, buttons, switches and fields. **Edit Layout** moves or hides it like any other page.
-- **More menus and a shortcut.** Add-ons can put their commands in the menus of albums, artists, genres, playlists and moods, and in **•••** in the playback bar, and give each a shortcut (Ctrl+Alt and a letter, on a Mac Cmd+Option and a letter). **Settings → Add-ons** names the shortcut.
-- **Your music.** They can read your library, listening history and Up Next, play and queue songs, make playlists, like songs, change the playback bar's settings and the theme, and play web radio.
-- **What you hear.** They can show the sound that plays: levels, spectrum and waveform, for visualizers. Bit-perfect output stays bit-perfect.
-- **Better screens and settings.** Pictures, longer texts and areas that follow the pointer on their screens, and settings with a file, folder, colour or password.
+- **Moods are shared.** This computer's songs show their moods there too. A mood that is changed there, or one of your own that is made, renamed or deleted, is saved here.
+- **Everyone has their own profile.** When this computer has several profiles, the phone asks whose likes, playlists, moods and history it should use. That can be a different profile from the one in use here, and both stay apart. **Add Profile** makes a new one here from the phone or the other computer.
+- **Less mobile data.** While the phone is on mobile data, this computer sends lossless songs in a smaller version (Opus, 256 kbps), about 115 MB an hour. On Wi-Fi the songs go out exactly as they are.
+- A like, or a song that was played, no longer sends the whole library list again.
 
-### Your files stay protected
+### A simpler Network page
 
-- Before an add-on changes tags or lyrics, or deletes songs, **the player itself asks you**, naming the add-on and the songs. Deleted songs go to the trash as always.
-- An add-on changes only the playlists it made. To yours it can only add songs.
-- Lyrics are fetched through the player's own queue, so the lyrics service is asked no faster than before.
-- An add-on that asks for your history is not told where songs were played.
-
-If you make add-ons: everything new is in [docs/components.md](https://github.com/SU2H1/Universal-Music-Player/blob/main/docs/components.md), and the example add-on has a page that finds and plays songs.
+- **Your devices** is at the top, with both ways to pair: **Show a Code…** for a phone or computer that should open this library, and **Add a Computer…** for one whose library you want here.
+- Under it are **Copy songs to a phone** and **Music on the local network**. Everything the page had before is still there.
 
 ## Download
 

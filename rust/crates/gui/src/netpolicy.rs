@@ -26,6 +26,12 @@ pub fn allowed(cfg: &Settings) -> bool {
     }
 }
 
+/// Whether the network in use costs by the byte (mobile data, or a hotspot of another phone).
+/// A computer never says so.
+pub fn on_mobile_data() -> bool {
+    !unmetered()
+}
+
 /// Tests: the network in use is metered (mobile data) while this is set.
 #[cfg(test)]
 pub static TEST_METERED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);

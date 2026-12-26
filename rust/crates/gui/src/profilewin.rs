@@ -2,7 +2,8 @@
 //!
 //! Settings → Profiles turns them on and off, lists them with their pictures, and adds,
 //! renames, deletes and switches; while they are on, "Who's Listening?" asks at every start
-//! (`picker_window()`), and Switch Profile… on the same page opens it again.
+//! (`picker_window()`), and Switch Profile… on the same page opens it again.  2.58: the same page
+//! with another computer's profiles, while its library is in use (`connected_picker()`).
 //!
 //! Choosing another profile starts the player again for it (`switched()`, called by the
 //! window's `GuiApp` before the next frame): the player in use is closed as at the end of
@@ -74,7 +75,7 @@ fn now() -> f64 {
 }
 
 /// A name problem in words.
-fn problem_text(p: NameProblem) -> String {
+pub(crate) fn problem_text(p: NameProblem) -> String {
     match p {
         NameProblem::Empty => tr!("Give the profile a name.").to_string(),
         NameProblem::Taken(name) => tr!("There is already a profile called “{name}”.", name = name),
@@ -340,24 +341,27 @@ fn picker_tiles(ui: &mut Ui, pal: &Palette, list: &[profiles::Profile], own: &[O
     }
 }
 
-/// Who's Listening?: the profiles to choose from, and Add Profile; on a phone a page of its own
-/// over the whole screen (the user's ask of 2026-12-14, issue #96: it popped up as a sheet at
-/// the start), with two big pictures in a row.  Returns whether it is open.
-pub fn picker_window(p: &mut Player, ctx: &egui::Context, pal: &Palette) -> bool {
-    if !p.profiles.picker || !p.profiles.list.enabled {
-        p.profiles.picker = false;
-        return false;
-    }
-    let keys = p.name_dialog.is_none() && p.confirm.is_none();
-    let in_use = p.profile_in_use();
-    let list = p.profiles.list.profiles.clone();
-    let own: Vec<Option<egui::TextureHandle>> = list.iter().map(|q| p.profile_texture(q)).collect();
-    let room = list.len() < profiles::MAX_PROFILES;
+/// The page of profiles to choose from: on a phone a page of its own over the whole screen (the
+/// user's ask of 2026-12-14, issue #96: it popped up as a sheet at the start), with two big
+/// pictures in a row, else a window.  `room`: Add Profile is there; `manage`: Manage Profiles;
+/// `keys`: nothing is open over it.  Whether it stays open, and what was tapped.
+struct Picker<'a> {
+    title: &'a str,
+    list: &'a [profiles::Profile],
+    own: &'a [Option<egui::TextureHandle>],
+    in_use: &'a str,
+    room: bool,
+    manage: bool,
+    keys: bool,
+}
+
+fn picker_page(p: &mut Player, ctx: &egui::Context, pal: &Palette, what: Picker) -> (bool, PickerTaps) {
+    let Picker { title, list, own, in_use, room, manage, keys } = what;
     let screen = ctx.content_rect();
     let mut open = true;
     let mut t = PickerTaps::default();
     if crate::phone::is_phone(ctx) {
-        let page = crate::phone::full_page(ctx, pal, "profiles", tr!("Who's Listening?"), !keys, |ui| {
+        let page = crate::phone::full_page(ctx, pal, "profiles", title, !keys, |ui| {
             ui.add_space(12.0);
             let width = ui.available_width();
             let per_row = if width > 470.0 { 3 } else { 2 };
@@ -365,12 +369,11 @@ pub fn picker_window(p: &mut Player, ctx: &egui::Context, pal: &Palette) -> bool
             let used = (tile.x + ui.spacing().item_spacing.x) * per_row.min(list.len() + usize::from(room)) as f32;
             ui.horizontal(|ui| {
                 ui.add_space(((width - used) / 2.0).max(0.0));
-                ui.vertical(|ui| picker_tiles(ui, pal, &list, &own, &in_use, room, per_row, tile, 56.0, &mut t));
+                ui.vertical(|ui| picker_tiles(ui, pal, list, own, in_use, room, per_row, tile, 56.0, &mut t));
             });
             ui.add_space(16.0);
             ui.vertical_centered(|ui| {
-                let r = ui.add(egui::Button::new(RichText::new(tr!("Manage Profiles")).size(15.0)).frame(false).min_size(vec2(0.0, 44.0)));
-                if r.clicked() {
+                if manage && ui.add(egui::Button::new(RichText::new(tr!("Manage Profiles")).size(15.0)).frame(false).min_size(vec2(0.0, 44.0))).clicked() {
                     t.manage = true;
                 }
             });
@@ -378,7 +381,7 @@ pub fn picker_window(p: &mut Player, ctx: &egui::Context, pal: &Palette) -> bool
         p.phone.page_hits = vec![("back", page.back_rect), ("title", page.title_rect)];
         open = !page.back;
     } else {
-        egui::Window::new(tr!("Who's Listening?"))
+        egui::Window::new(title)
             .id(egui::Id::new(PICKER_ID))
             .open(&mut open)
             .collapsible(false)
@@ -392,21 +395,64 @@ pub fn picker_window(p: &mut Player, ctx: &egui::Context, pal: &Palette) -> bool
                     let per_row = (((screen.width() - 80.0) / 124.0).floor() as usize).clamp(2, 5);
                     let count = list.len() + usize::from(room);
                     ui.set_width(per_row.min(count) as f32 * 124.0);
-                    picker_tiles(ui, pal, &list, &own, &in_use, room, per_row, vec2(116.0, 132.0), 40.0, &mut t);
+                    picker_tiles(ui, pal, list, own, in_use, room, per_row, vec2(116.0, 132.0), 40.0, &mut t);
                 });
-                ui.add_space(8.0);
-                ui.vertical_centered(|ui| {
-                    if ui.link(tr!("Manage Profiles")).clicked() {
-                        t.manage = true;
-                    }
-                });
+                if manage {
+                    ui.add_space(8.0);
+                    ui.vertical_centered(|ui| {
+                        if ui.link(tr!("Manage Profiles")).clicked() {
+                            t.manage = true;
+                        }
+                    });
+                }
             });
     }
-    let PickerTaps { chosen, add, manage, tiles } = t;
-    p.profiles.tiles = tiles;
     if keys && ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
         open = false;
     }
+    (open, t)
+}
+
+/// 2.58: Who's Listening? with the profiles of the computer whose library is in use: the one
+/// chosen gets this device's likes, playlists, moods and plays there.  Returns whether it is open.
+pub fn connected_picker(p: &mut Player, ctx: &egui::Context, pal: &Palette) -> bool {
+    let room = p.can_add_connected_profile();
+    let Some(c) = p.connlib.connected.as_ref().filter(|c| p.connlib.picker && (room || !c.profiles.is_empty())) else {
+        p.connlib.picker = false;
+        return false;
+    };
+    let (list, in_use) = (c.profiles.clone(), c.profile.clone());
+    let title = tr!("Who's Listening on {name}?", name = realhires::netshare::short_name(&c.name)).to_string();
+    let own = vec![None; list.len()];
+    let keys = p.name_dialog.is_none() && p.confirm.is_none();
+    let what = Picker { title: &title, list: &list, own: &own, in_use: &in_use, room, manage: false, keys };
+    let (open, t) = picker_page(p, ctx, pal, what);
+    p.connlib.tiles = t.tiles;
+    if t.add {
+        p.ask_name(tr!("Add Profile"), "", NameAction::NewConnectedProfile);
+    } else if let Some(id) = t.chosen {
+        p.choose_connected_profile(&id);
+    } else if !open {
+        p.keep_connected_profile();
+    }
+    true
+}
+
+/// Who's Listening?: the profiles to choose from, and Add Profile.  Returns whether it is open.
+pub fn picker_window(p: &mut Player, ctx: &egui::Context, pal: &Palette) -> bool {
+    if !p.profiles.picker || !p.profiles.list.enabled {
+        p.profiles.picker = false;
+        return false;
+    }
+    let keys = p.name_dialog.is_none() && p.confirm.is_none();
+    let in_use = p.profile_in_use();
+    let list = p.profiles.list.profiles.clone();
+    let own: Vec<Option<egui::TextureHandle>> = list.iter().map(|q| p.profile_texture(q)).collect();
+    let room = list.len() < profiles::MAX_PROFILES;
+    let what = Picker { title: tr!("Who's Listening?"), list: &list, own: &own, in_use: &in_use, room, manage: true, keys };
+    let (open, t) = picker_page(p, ctx, pal, what);
+    let PickerTaps { chosen, add, manage, tiles } = t;
+    p.profiles.tiles = tiles;
     if let Some(id) = chosen {
         p.switch_profile(&id);
         return true;

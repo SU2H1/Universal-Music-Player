@@ -785,8 +785,10 @@ impl Player {
                 .show(ui, |ui| self.phone_mini(ui, pal));
         }
         // 2.16: another computer's library in use: its name and Disconnect, above the page
+        let above = ui.available_rect_before_wrap().top();
         self.connected_panel(ui, pal);
         self.download_panel(ui, pal); // Android 1.10: songs of its library on their way to the phone
+        let under_line = ui.available_rect_before_wrap().top() > above;
         egui::CentralPanel::default().frame(Frame::new().fill(pal.bg)).show(ui, |ui| {
             let panel = ui.max_rect();
             // APK 1.2: a finger moving the page sideways (with the controls that take sideways
@@ -818,7 +820,7 @@ impl Player {
                 if !hero {
                     self.phone_access_card(ui, pal);
                 }
-                let top = if root { 8 } else { 0 };
+                let top = if root || under_line { 8 } else { 0 };
                 let margin = if hero { Margin::ZERO } else { Margin { left: 12, right: 12, top, bottom: 10 } };
                 Frame::new().inner_margin(margin).show(ui, |ui| {
                     if self.page == Page::Search && !self.main_phone() {
@@ -842,6 +844,34 @@ impl Player {
         }
         if self.phone.drawer {
             self.phone_drawer(ui.ctx(), pal);
+        }
+    }
+
+    /// Android 1.11: what a computer's playback bar says for a few seconds (`show_note()`), on a
+    /// card over the page: a phone showed none of it. A tap takes it away before its time.
+    pub(crate) fn phone_note(&mut self, ctx: &egui::Context, pal: &Palette) {
+        let Some((text, until, _)) = &self.lcd_note else { return };
+        if Instant::now() >= *until {
+            self.lcd_note = None;
+            return;
+        }
+        let text = i18n::tr_text(text).to_string();
+        let screen = ctx.content_rect();
+        let font = look::text(13.5);
+        let galley = ctx.fonts_mut(|f| f.layout(text, font, pal.text, screen.width() - 56.0));
+        let size = vec2(screen.width() - 24.0, galley.size().y + 24.0);
+        // above the small player and the tabs, or under the top of the full-screen player
+        let top = if self.full_screen.is_some() { screen.top() + TOP_BAR + 8.0 } else { screen.bottom() - NAV_BAR - MINI_PLAYER - 8.0 - size.y };
+        let mut seen = false;
+        egui::Area::new(egui::Id::new("phone-note")).order(egui::Order::Foreground).fixed_pos(pos2(screen.left() + 12.0, top)).show(ctx, |ui| {
+            let (rect, resp) = ui.allocate_exact_size(size, Sense::click());
+            ui.painter().rect_filled(rect, CornerRadius::same(12), pal.sidebar);
+            ui.painter().rect_stroke(rect, CornerRadius::same(12), egui::Stroke::new(1.0, pal.separator), egui::StrokeKind::Inside);
+            ui.painter().galley(pos2(rect.left() + 16.0, rect.top() + 12.0), galley, pal.text);
+            seen = resp.clicked();
+        });
+        if seen {
+            self.lcd_note = None;
         }
     }
 
@@ -920,6 +950,8 @@ impl Player {
             self.log_win = None; // the Log's page (APK 1.1)
         } else if self.updates.window && self.confirm.is_none() {
             self.updates.window = false; // the Updates page (APK 1.2)
+        } else if self.connlib.picker {
+            self.keep_connected_profile(); // 2.58: the same page, of the computer whose library is in use
         } else if self.profiles.picker && self.name_dialog.is_none() {
             self.profiles.picker = false; // Who's Listening? (APK 1.2): the profile in use goes on
         } else if self.page == Page::Quality && self.scanner.phone_file {

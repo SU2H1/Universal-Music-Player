@@ -1202,8 +1202,8 @@ impl Player {
                 ui.close();
             }
         });
-        // 2.16: a song of another computer's library in use is liked and put in playlists
-        // there; its pins, labels, moods and files stay that computer's
+        // 2.16: a song of another computer's library in use is liked and put in playlists (and
+        // 2.58, moods) there; its pins, labels and files stay that computer's
         let elsewhere = self.connlib.is_connected();
         if !elsewhere {
             self.pin_entry(ui, "song", path); // 2.10
@@ -1212,10 +1212,10 @@ impl Player {
             } else {
                 self.label_menu(ui, "song", path); // 2.3 (none on a phone)
             }
-            self.mood_menu(ui, &[path.to_string()]); // 2.6 (1am): Add to Mood, Remove from this mood
-            if !phone {
-                self.addon_menu(ui, &[path.to_string()]); // 2.7 (item 6): the add-ons' commands
-            }
+        }
+        self.mood_menu(ui, &[path.to_string()]); // 2.6 (1am): Add to Mood, Remove from this mood
+        if !elsewhere && !phone {
+            self.addon_menu(ui, &[path.to_string()]); // 2.7 (item 6): the add-ons' commands
         }
         if let Some(id) = self.table_playlist.clone() {
             ui.separator();

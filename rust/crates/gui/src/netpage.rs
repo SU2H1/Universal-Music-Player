@@ -5,8 +5,8 @@
 //! * Sharing: `Net::server` runs `netshare::Server` while the setting `share_library` is on;
 //!   `net_tick()` starts and stops it, gives it the library again after the library or a
 //!   playlist changed (made in a thread), and follows `share_name`.
-//! * The Network page (`Page::Network`): "" is the list of the media servers found on the
-//!   network (SSDP, `upnp::discover`) and of the addresses the user added
+//! * The Network page (`Page::Network`): "" is the page itself (`networkpage.rs`), with the media
+//!   servers found on the network (SSDP, `upnp::discover`) and of the addresses the user added
 //!   (`PlayerState::network_places`); a key made by `page_key()` is a folder of one of them,
 //!   browsed in a thread (`upnp::browse`) and drawn as the Folders page draws a folder: its
 //!   folders as rows, its songs as a song list.
@@ -86,6 +86,10 @@ pub struct Net {
     /// the Add by Address field
     pub typed: String,
     pub typed_error: String,
+    /// 2.58: the Network page's folds: the box for an address, and a phone's list of the music
+    /// of other devices
+    pub by_address: bool,
+    pub music_open: bool,
     tx: mpsc::Sender<Msg>,
     rx: mpsc::Receiver<Msg>,
     /// the tests: the server's ports, and where a search is sent
@@ -111,6 +115,8 @@ impl Default for Net {
             lists: HashMap::new(),
             typed: String::new(),
             typed_error: String::new(),
+            by_address: false,
+            music_open: false,
             tx,
             rx,
             config: None,
@@ -458,7 +464,7 @@ impl Player {
         // 2.55: the devices that use this library from anywhere (a phone has none of its own to give)
         if !crate::phone::is_phone(ui.ctx()) {
             ui.add_space(12.0);
-            self.link_part(ui, pal);
+            self.link_part(ui, pal, false);
         }
         self.remote_settings(ui, pal); // 2.13 (batch 3): being controlled from another computer
     }
@@ -485,126 +491,6 @@ impl Player {
         }
     }
 
-    fn network_devices(&mut self, ui: &mut Ui, pal: &Palette) {
-        if !self.net.searched && !self.net.searching {
-            self.net_search();
-        }
-        ui.label(RichText::new(tr!("Network")).font(look::title(28.0)).color(pal.text));
-        ui.add_space(8.0);
-        // 2.43: songs copied from a computer to a phone, on each of them
-        let phone = crate::phone::is_phone(ui.ctx());
-        if phone {
-            // 2.53: first the libraries this phone can use, then the computers to pair with
-            self.phone_libraries(ui, pal);
-            if matches!(&self.page, Page::Network(k) if k.is_empty()) {
-                self.remote_players_list(ui, pal);
-            }
-            if !matches!(&self.page, Page::Network(k) if k.is_empty()) {
-                return;
-            }
-            self.network_address(ui, pal);
-            ui.add_space(4.0);
-            if self.net.searching {
-                ui.label(RichText::new(tr!("Looking…")).color(pal.secondary));
-            }
-            self.network_silent(ui, pal); // (what became of the address typed, right under it)
-            ui.add_space(16.0);
-            self.receive_part(ui, pal);
-        } else {
-            self.link_part(ui, pal); // 2.55: this library on the phone, from anywhere
-            ui.add_space(16.0);
-            self.phones_list(ui, pal);
-            ui.add_space(16.0);
-            ui.label(RichText::new(tr!("This computer's library")).font(look::title(17.0)).color(pal.text));
-            ui.add_space(4.0);
-        }
-        if !matches!(&self.page, Page::Network(k) if k.is_empty()) {
-            return;
-        }
-        // this computer's library
-        let status = self.share_status();
-        ui.label(RichText::new(status).color(pal.secondary));
-        if !self.scanner.cfg.share_library {
-            ui.add_space(4.0);
-            ui.label(RichText::new(tr!("To play its songs on another computer or device, turn on Share my library on the local network.")).color(pal.secondary));
-            ui.add_space(4.0);
-            if ui.button(tr!("Share My Library…")).clicked() {
-                self.settings_group = crate::pages::settings_tab_of("Network");
-                self.go(Page::Settings);
-                return;
-            }
-        }
-        ui.add_space(16.0);
-        // the music of other devices
-        ui.horizontal(|ui| {
-            ui.label(RichText::new(tr!("Music on other devices")).font(look::title(17.0)).color(pal.text));
-            ui.add_space(8.0);
-            let label = if self.net.searching { tr!("Looking…") } else { tr!("Look Again") };
-            if ui.add_enabled(!self.net.searching, egui::Button::new(label)).clicked() {
-                self.net_search();
-            }
-        });
-        ui.add_space(6.0);
-        if self.net.searching && self.net.devices.is_empty() {
-            ui.label(RichText::new(tr!("Looking for music on the network…")).color(pal.secondary));
-        } else if self.net.devices.is_empty() && phone {
-            // (how to share and add a computer is said above)
-            ui.label(RichText::new(tr!("No music was found on the network.")).color(pal.secondary));
-        } else if self.net.devices.is_empty() {
-            ui.label(
-                RichText::new(tr!(
-                    "No music was found on the network. On the other computer, turn on Settings → Network → Share my library on the local network, and check that both are on the same network. If it still does not show up, add it by its address below."
-                ))
-                .color(pal.secondary),
-            );
-        }
-        let mut open = None;
-        let w = ui.available_width().min(720.0);
-        for (i, d) in self.net.devices.iter().enumerate() {
-            let what = if d.is_ours() {
-                tr!("Universal Music Player").to_string()
-            } else {
-                [d.manufacturer.as_str(), d.model.as_str()].iter().filter(|s| !s.is_empty()).copied().collect::<Vec<_>>().join(" · ")
-            };
-            let host = upnp::split_url(&d.location).map(|(h, _, _)| h).unwrap_or_default();
-            let (rect, resp) = ui.allocate_exact_size(egui::vec2(w, 44.0), egui::Sense::click());
-            let resp = resp.on_hover_cursor(egui::CursorIcon::PointingHand);
-            if resp.hovered() {
-                ui.painter().rect_filled(rect, egui::CornerRadius::same(6), pal.row_hover);
-            } else if i % 2 == 1 {
-                ui.painter().rect_filled(rect, egui::CornerRadius::same(6), pal.zebra);
-            }
-            let p = ui.painter_at(rect);
-            crate::icons::paint(&p, egui::Rect::from_center_size(egui::pos2(rect.left() + 20.0, rect.center().y), egui::vec2(20.0, 20.0)), Icon::Network, pal.accent);
-            let name = if d.name.is_empty() { host.clone() } else { d.name.clone() };
-            p.text(egui::pos2(rect.left() + 42.0, rect.top() + 13.0), egui::Align2::LEFT_CENTER, &name, look::text(13.5), pal.text);
-            let sub = if what.is_empty() { host } else { format!("{what} · {host}") };
-            p.text(egui::pos2(rect.left() + 42.0, rect.top() + 31.0), egui::Align2::LEFT_CENTER, sub, look::text(11.5), pal.secondary);
-            if resp.clicked() {
-                open = Some(page_key(&d.location, "0", &name));
-            }
-        }
-        if let Some(k) = open {
-            self.go(Page::Network(k));
-            return;
-        }
-        if phone {
-            return;
-        }
-        self.network_silent(ui, pal);
-        // 2.13 (batch 3): the players this one can control
-        self.remote_players_list(ui, pal);
-        if !matches!(&self.page, Page::Network(k) if k.is_empty()) {
-            return;
-        }
-        self.network_address(ui, pal);
-        // 2.55: ...or a computer on any network, by its code
-        ui.add_space(14.0);
-        ui.label(RichText::new(tr!("Add a computer with a code")).font(look::title(15.0)).color(pal.text));
-        ui.add_space(4.0);
-        self.link_code(ui, pal);
-    }
-
     /// The added addresses that did not answer.
     fn network_silent(&mut self, ui: &mut Ui, pal: &Palette) {
         let mut forget = None;
@@ -624,11 +510,8 @@ impl Player {
         }
     }
 
-    /// Adding a computer the search does not find by its address.
-    fn network_address(&mut self, ui: &mut Ui, pal: &Palette) {
-        ui.add_space(14.0);
-        ui.label(RichText::new(tr!("Add a computer by its address")).font(look::title(15.0)).color(pal.text));
-        ui.add_space(4.0);
+    /// The box for the address of a computer the search does not find.
+    pub(crate) fn network_address(&mut self, ui: &mut Ui, pal: &Palette) {
         ui.horizontal(|ui| {
             let edit = crate::remotepage::text_box(ui, address_id(), &mut self.net.typed, "192.168.1.5", 220.0);
             let enter = edit.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
@@ -639,6 +522,7 @@ impl Player {
         if !self.net.typed_error.is_empty() {
             ui.label(RichText::new(self.net.typed_error.clone()).color(pal.accent));
         }
+        self.network_silent(ui, pal); // (what became of the address, right under it)
     }
 
     fn network_folder(&mut self, ui: &mut Ui, pal: &Palette, location: &str, id: &str, title: &str) {

@@ -1,16 +1,29 @@
 ## What's new in <version>
 
-### Download your PC's songs to the phone
+### Less mobile data
 
-While the phone uses your PC's library, **⋯** on a song, an album, an artist or a playlist has **Download to This Phone** (hold a card for its menu; it is also there for songs you have chosen). The songs are saved in their original quality and play without the PC.
+While your phone is on mobile data, your PC sends its lossless songs in a smaller version (Opus, 256 kbps): about 115 MB an hour, where a CD-quality song collection takes about 300 to 450 MB and hi-res more than 1 GB.
 
-- A line at the top shows how far it is, with **Stop**. It goes on with the screen off and while you listen.
-- The songs go into the phone's music folder, sorted by artist and album, with their lyrics and cover.
-- Songs already on the phone are not downloaded again, and nothing is overwritten.
-- If the connection is lost, a song goes on from where it stopped. If the phone has too little room for what you chose, it says so before it begins.
-- After **Disconnect** the songs are in the phone's own library.
+- On Wi-Fi the songs come exactly as they are, and downloads always do.
+- **Playback info** says when a song came in its smaller version.
+- **Settings → Network → Save mobile data** turns it off.
+- A like, or a song you played, no longer makes the phone load the whole library list again.
 
-Your PC needs nothing new for this. Downloading on Wi-Fi saves mobile data later.
+### Your own profile of the PC
+
+If your PC has several profiles, the phone asks **Who's Listening on** your PC the first time you open its library. From then on it uses that profile's likes, playlists, moods and history, whichever profile is in use on the PC. The picture beside **Disconnect** changes it.
+
+**Add Profile** makes a new profile on the PC right from the phone, also when the PC has none yet (**⋯** beside the PC on the Network page).
+
+### Moods are saved on the PC
+
+The PC's songs show their moods on the phone. A mood you change there, or one of your own that you make, rename or delete, is saved on the PC.
+
+**Your PC needs 2.58.0 or newer** for these three.
+
+### A simpler Network page
+
+**☰ → Network** now shows your libraries and **Add a Computer…** first. Copying songs from a computer, sharing this phone's library and the music of other devices are one row each, which open with a tap.
 
 ## Download and install
 

@@ -110,16 +110,16 @@ fn a_snapshot_by_code_and_its_changes_come_back_as_paths_216() {
     heard.path = url(&tracks[2]);
     let mut all = changes.clone();
     all.push(connlib::plays_change(&[heard]).unwrap());
-    let sent = connlib::changes_to_json(&all);
+    let sent = connlib::changes_to_json(&all, "");
     assert!(!sent.contains("192.168.1.5"), "codes, never addresses: {sent}");
     let received = connlib::changes_from_json(&sent).unwrap();
-    assert_eq!(received, all);
-    assert!(connlib::changes_from_json("[{\"kind\":\"format c:\"}]").is_none_or(|c| c.is_empty()));
+    assert_eq!(received, (String::new(), all));
+    assert!(connlib::changes_from_json("[{\"kind\":\"format c:\"}]").is_none_or(|(_, c)| c.is_empty()));
 
     // ---- applied on the PC: the same data, by path
     let songs = remote::Songs::new(&tracks);
     let path_of = |code: &str| songs.path_of(code).map(str::to_string);
-    let applied = connlib::apply(&received, &mut pc, &path_of);
+    let applied = connlib::apply(&received.1, &mut pc, &path_of);
     assert!(applied.changed);
     assert_eq!(applied.plays.len(), 1);
     assert_eq!(applied.plays[0].path, tracks[2].path, "the play of the PC's own song");
@@ -164,13 +164,13 @@ fn the_library_is_offered_only_while_shared_and_only_to_paired_computers_216() {
     let base = format!("http://127.0.0.1:{}", server.port);
 
     // ---- nothing without pairing
-    assert_eq!(remote::library(&base, &"0".repeat(64), None).unwrap_err(), remote::NOT_PAIRED);
+    assert_eq!(remote::library(&base, &"0".repeat(64), None, "").unwrap_err(), remote::NOT_PAIRED);
     let code = hub.new_code();
     let (token, name, _) = remote::pair(&base, &code, "Studio Mac", "uuid:studio-mac").unwrap();
     assert_eq!(name, "Office PC");
 
     // ---- paired, but the library is not shared (yet)
-    assert_eq!(remote::library(&base, &token, None).unwrap_err(), connlib::NOT_SHARED);
+    assert_eq!(remote::library(&base, &token, None, "").unwrap_err(), connlib::NOT_SHARED);
     // not controlled: what it plays is not answered
     assert_eq!(remote::status(&base, &token).unwrap_err(), remote::NOT_CONTROLLED);
 
@@ -178,8 +178,8 @@ fn the_library_is_offered_only_while_shared_and_only_to_paired_computers_216() {
     let mut pc = PlayerState::default();
     pc.set_liked(&tracks[1].path, true);
     let pl = pc.create_playlist("Morning", &[tracks[1].path.clone(), tracks[0].path.clone()], 1.0);
-    hub.set_offer(Some(Offer { generation: 41, media_port: 52100, data: Data::of(&pc), history: Some(history.clone()) }));
-    let snap = remote::library(&base, &token, None).unwrap().expect("a snapshot");
+    hub.set_offer(Some(Offer { generation: 41, media_port: 52100, data: Data::of(&pc), history: Some(history.clone()), ..Default::default() }));
+    let snap = remote::library(&base, &token, None, "").unwrap().expect("a snapshot");
     assert_eq!(snap.name, "Office PC");
     assert_eq!(snap.generation, 41);
     assert_eq!(snap.media_port, 52100);
@@ -191,29 +191,29 @@ fn the_library_is_offered_only_while_shared_and_only_to_paired_computers_216() {
     let text = snap.to_json();
     assert!(!text.contains(&*tmp.to_string_lossy().replace('\\', "\\\\")) && !text.contains("Desk Album/0"), "never a path: {text}");
     // the same generation: only "the same"
-    assert_eq!(remote::library(&base, &token, Some(41)).unwrap(), None);
-    assert!(remote::library(&base, &token, Some(40)).unwrap().is_some());
+    assert_eq!(remote::library(&base, &token, Some(41), "").unwrap(), None);
+    assert!(remote::library(&base, &token, Some(40), "").unwrap().is_some());
 
     // ---- changes from the other computer, in order
     let changes = vec![
         Change::Like { code: netshare::song_hash(&tracks[0].path), on: true },
         Change::Playlist { id: pl.clone(), name: "Morning".into(), created: 1.0, songs: vec![netshare::song_hash(&tracks[0].path)], before: None },
     ];
-    remote::send_changes(&base, &token, &changes).unwrap();
+    remote::send_changes(&base, &token, &changes, "").unwrap();
     let t0 = std::time::Instant::now();
     let mut got = vec![];
     while got.len() < 2 {
-        got.extend(hub.take_changes());
+        got.extend(hub.take_changes().into_iter().flat_map(|(_, c)| c));
         assert!(t0.elapsed() < std::time::Duration::from_secs(10), "{got:?}");
         std::thread::sleep(std::time::Duration::from_millis(20));
     }
     assert_eq!(got, changes);
-    assert!(remote::send_changes("http://8.8.8.8:52101", &token, &changes).is_err(), "only addresses on the local network");
-    assert_eq!(remote::send_changes(&base, &"0".repeat(64), &changes).unwrap_err(), remote::NOT_PAIRED);
+    assert!(remote::send_changes("http://8.8.8.8:52101", &token, &changes, "").is_err(), "only addresses on the local network");
+    assert_eq!(remote::send_changes(&base, &"0".repeat(64), &changes, "").unwrap_err(), remote::NOT_PAIRED);
 
     // ---- no longer shared
     hub.set_offer(None);
-    assert_eq!(remote::library(&base, &token, None).unwrap_err(), connlib::NOT_SHARED);
+    assert_eq!(remote::library(&base, &token, None, "").unwrap_err(), connlib::NOT_SHARED);
     server.stop();
     let _ = std::fs::remove_dir_all(&tmp);
 }
@@ -242,7 +242,7 @@ fn a_paired_computer_gets_a_songs_lyrics_2551() {
     assert_eq!(remote::lyrics(&base, &"0".repeat(64), &code(0)).unwrap_err(), remote::NOT_PAIRED);
     let (token, _, _) = remote::pair(&base, &hub.new_code(), "Phone", "uuid:phone").unwrap();
     assert_eq!(remote::lyrics(&base, &token, &code(0)).unwrap_err(), connlib::NOT_SHARED);
-    hub.set_offer(Some(Offer { generation: 1, media_port: 52100, data: Data::of(&PlayerState::default()), history: None }));
+    hub.set_offer(Some(Offer { generation: 1, media_port: 52100, data: Data::of(&PlayerState::default()), history: None, ..Default::default() }));
     let of = |n: usize| remote::lyrics(&base, &token, &code(n)).unwrap();
     assert_eq!(of(0), Some((Status::Synced, "[00:01.00]夜に駆ける \"quoted\"\n".to_string())));
     assert_eq!(of(1), Some((Status::Plain, "No times here\n".to_string())));
@@ -302,7 +302,7 @@ fn songs_the_other_computer_was_not_shown_stay_in_the_playlist_2381() {
     let mut mac = PlayerState::default();
     local.data.put_into(&mut mac);
     mac.playlists[0].songs = vec![url(4), url(3)];
-    let changes = connlib::changes_from_json(&connlib::changes_to_json(&connlib::diff(&local.data, &Data::of(&mac)))).unwrap();
+    let changes = connlib::changes_from_json(&connlib::changes_to_json(&connlib::diff(&local.data, &Data::of(&mac)), "")).unwrap().1;
     let old_version: Vec<Change> = changes
         .iter()
         .map(|c| match c.clone() {
