@@ -226,12 +226,13 @@ fn a_song_cut_off_or_damaged_leaves_nothing() {
     post(&[7u8; 500], 100_000);
     assert_eq!(files(&p.music), ["a/mine.part"]);
 
-    // stopped in the middle
+    // stopped in the middle, once the phone has begun to write the song: what is sent before it
+    // reads waits in the connection's buffers (a slow Linux arm64 runner took 2 MB so)
     let big = song(&p.root.join("pc"), "big.flac", "Big", 1, 40_000_000);
     let stop = AtomicBool::new(false);
     let order = Order { songs: vec![big.clone(), big], ..Default::default() };
     let (done, result) = transfer::send(&p.base, &p.token, &order, &stop, &mut |s| {
-        if matches!(s, Step::Bytes(n) if n > 2_000_000) {
+        if matches!(s, Step::Bytes(n) if n > 2_000_000) && files(&p.music).len() > 1 {
             stop.store(true, Ordering::Relaxed);
         }
     });
