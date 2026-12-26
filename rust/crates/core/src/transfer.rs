@@ -89,6 +89,11 @@ pub struct Have {
 impl Have {
     pub fn of(t: &Track) -> Have {
         let (lrc, txt) = lyrics::existing_lyrics(&t.path);
+        Have { lyrics: lrc.is_some() || txt.is_some(), path: String::new(), ..Have::named(t) }
+    }
+
+    /// Its names, numbers and path only: no file is looked for.
+    pub(crate) fn named(t: &Track) -> Have {
         Have {
             code: song_hash(&t.path),
             title: t.title.clone(),
@@ -99,8 +104,8 @@ impl Have {
             duration: t.duration,
             size: t.size,
             file: paths::file_name(&t.path),
-            lyrics: lrc.is_some() || txt.is_some(),
-            path: String::new(),
+            lyrics: false,
+            path: t.path.clone(),
         }
     }
 
@@ -226,42 +231,55 @@ pub(crate) fn folded(text: &str) -> String {
     crate::pyunicode::casefold(&t).split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
-/// Which of `mine` (this computer's songs) the phone has already: path → its code there.
-/// The same song is the same file name and size, or the same title, artist, album and length
-/// (and disc and track number, where both have them), so a song whose tags were edited, that
-/// lies in another folder or that is in another format there is not copied twice.
-pub fn compare(mine: &[Track], phone: &[Have]) -> HashMap<String, String> {
-    let mut by_file: HashMap<(String, i64), usize> = HashMap::with_capacity(phone.len());
-    let mut by_name: HashMap<[String; 3], Vec<usize>> = HashMap::with_capacity(phone.len());
-    for (i, h) in phone.iter().enumerate() {
-        if h.size > 0 {
-            by_file.entry((folded(&h.file), h.size)).or_insert(i);
+/// Songs by what tells the same one again.  The same song is the same file name and size, or the
+/// same title, artist, album and length (and disc and track number, where both have them), so a
+/// song whose tags were edited, that lies in another folder or that is in another format there
+/// is not copied twice.
+pub(crate) struct Known<'a> {
+    songs: &'a [Have],
+    by_file: HashMap<(String, i64), usize>,
+    by_name: HashMap<[String; 3], Vec<usize>>,
+}
+
+impl<'a> Known<'a> {
+    pub fn of(songs: &'a [Have]) -> Known<'a> {
+        let mut by_file: HashMap<(String, i64), usize> = HashMap::with_capacity(songs.len());
+        let mut by_name: HashMap<[String; 3], Vec<usize>> = HashMap::with_capacity(songs.len());
+        for (i, h) in songs.iter().enumerate() {
+            if h.size > 0 {
+                by_file.entry((folded(&h.file), h.size)).or_insert(i);
+            }
+            if !h.title.trim().is_empty() {
+                by_name.entry([folded(&h.title), folded(&h.artist), folded(&h.album)]).or_default().push(i);
+            }
         }
-        if !h.title.trim().is_empty() {
-            by_name.entry([folded(&h.title), folded(&h.artist), folded(&h.album)]).or_default().push(i);
-        }
+        Known { songs, by_file, by_name }
     }
-    let numbers = |a: i64, b: i64| a == 0 || b == 0 || a == b;
-    let mut there = HashMap::new();
-    for t in mine.iter().filter(|t| !upnp::is_network_path(&t.path)) {
+
+    /// The song `t`, whose file is called `name` ("" when that is not known).
+    pub fn find(&self, name: &str, t: &Track) -> Option<&'a Have> {
         // (a name the phone cannot keep was changed when the song was sent)
-        let name = paths::file_name(&t.path);
-        let mut found = by_file.get(&(folded(&name), t.size)).or_else(|| by_file.get(&(folded(&clean_file(&name)), t.size))).copied();
-        if found.is_none() && !t.title.trim().is_empty() {
-            found = by_name.get(&[folded(&t.title), folded(artist_of(t)), folded(&t.album)]).and_then(|v| {
-                v.iter().copied().find(|i| {
-                    let h = &phone[*i];
-                    (h.duration <= 0.0 || t.duration <= 0.0 || (h.duration - t.duration).abs() <= SAME_LENGTH)
-                        && numbers(h.disc, t.disc)
-                        && numbers(h.track, t.track)
-                })
-            });
+        let file = |n: &str| self.by_file.get(&(folded(n), t.size)).copied();
+        if let Some(i) = Some(name).filter(|n| !n.is_empty()).and_then(|n| file(n).or_else(|| file(&clean_file(n)))) {
+            return Some(&self.songs[i]);
         }
-        if let Some(i) = found {
-            there.insert(t.path.clone(), phone[i].code.clone());
+        if t.title.trim().is_empty() {
+            return None;
         }
+        let numbers = |a: i64, b: i64| a == 0 || b == 0 || a == b;
+        self.by_name.get(&[folded(&t.title), folded(artist_of(t)), folded(&t.album)])?.iter().map(|i| &self.songs[*i]).find(|h| {
+            (h.duration <= 0.0 || t.duration <= 0.0 || (h.duration - t.duration).abs() <= SAME_LENGTH) && numbers(h.disc, t.disc) && numbers(h.track, t.track)
+        })
     }
-    there
+}
+
+/// Which of `mine` (this computer's songs) the phone has already: path → its code there.
+pub fn compare(mine: &[Track], phone: &[Have]) -> HashMap<String, String> {
+    let known = Known::of(phone);
+    mine.iter()
+        .filter(|t| !upnp::is_network_path(&t.path))
+        .filter_map(|t| Some((t.path.clone(), known.find(&paths::file_name(&t.path), t)?.code.clone())))
+        .collect()
 }
 
 /// A playlist of the phone after `wanted` (the computer's list of the same name) is added to it:
@@ -578,7 +596,7 @@ impl Asked {
     }
 }
 
-fn refusal(e: &std::io::Error) -> Refused {
+pub(crate) fn refusal(e: &std::io::Error) -> Refused {
     match e.kind() {
         std::io::ErrorKind::StorageFull | std::io::ErrorKind::QuotaExceeded => (507, FULL),
         _ => {
@@ -612,10 +630,10 @@ pub(crate) fn clean_place(place: &str, extensions: &BTreeSet<String>) -> Option<
 }
 
 /// A song that is arriving: a temporary file, removed when it is dropped before `keep()`.
-struct Part(PathBuf);
+pub(crate) struct Part(PathBuf);
 
 impl Part {
-    fn new(dir: &Path) -> Result<Part, Refused> {
+    pub fn new(dir: &Path) -> Result<Part, Refused> {
         static N: AtomicU64 = AtomicU64::new(0);
         let name = format!("{PART}{}-{}-{}.part", std::process::id(), chrono::Utc::now().timestamp_micros(), N.fetch_add(1, Ordering::Relaxed));
         let path = dir.join(name);
@@ -623,9 +641,14 @@ impl Part {
         Ok(Part(path))
     }
 
+    /// The file, to write into.
+    pub fn open(&self) -> Result<std::fs::File, Refused> {
+        std::fs::OpenOptions::new().write(true).open(&self.0).map_err(|e| refusal(&e))
+    }
+
     /// Writes `size` bytes of `body`; the SHA-256 of what is on the disk now.
     fn fill(&self, body: &mut dyn Read, size: u64, mut each: impl FnMut()) -> Result<[u8; 32], Refused> {
-        let mut f = std::fs::OpenOptions::new().write(true).open(&self.0).map_err(|e| refusal(&e))?;
+        let mut f = self.open()?;
         let mut hash = ring::digest::Context::new(&ring::digest::SHA256);
         let mut buf = vec![0u8; 256 * 1024];
         let mut left = size;
@@ -648,7 +671,7 @@ impl Part {
 
     /// Gives the file its name, or " (2)" and so on when another file has it.  The very same
     /// file already there (an answer that was lost on its way) is kept instead.
-    fn keep(self, target: &Path, size: u64, digest: &[u8; 32]) -> Result<PathBuf, Refused> {
+    pub fn keep(self, target: &Path, size: u64, digest: &[u8; 32]) -> Result<PathBuf, Refused> {
         let name = paths::file_name(&target.to_string_lossy());
         let ext = paths::extension(&name);
         let stem = &name[..name.len() - ext.len()];
@@ -672,7 +695,7 @@ impl Drop for Part {
     }
 }
 
-fn digest_of(hash: ring::digest::Context) -> [u8; 32] {
+pub(crate) fn digest_of(hash: ring::digest::Context) -> [u8; 32] {
     let mut d = [0u8; 32];
     d.copy_from_slice(hash.finish().as_ref());
     d
@@ -692,7 +715,7 @@ fn file_digest(path: &Path) -> Option<[u8; 32]> {
 
 /// Removes what a transfer that was cut off (the app closed, the phone turned off) left behind:
 /// only this module's temporary files, and none of this run.
-fn sweep(folder: &Path) {
+pub(crate) fn sweep(folder: &Path) {
     let own = format!("{PART}{}-", std::process::id());
     let mut dirs = vec![(folder.to_path_buf(), 0)];
     while let Some((dir, depth)) = dirs.pop() {
@@ -752,7 +775,7 @@ pub fn inventory(base: &str, token: &str) -> Result<Inventory, String> {
     Inventory::from_json(&text).ok_or_else(|| BAD_ANSWER.to_string())
 }
 
-fn agent(read: Duration) -> ureq::Agent {
+pub(crate) fn agent(read: Duration) -> ureq::Agent {
     ureq::AgentBuilder::new()
         .try_proxy_from_env(false)
         .timeout_connect(Duration::from_secs(5))
@@ -781,9 +804,14 @@ pub fn place_of(t: &Track, folders: &[String]) -> String {
     if let Some(f) = best {
         return path[f.len() + 1..].to_string();
     }
+    filed(t, &paths::file_name(&t.path))
+}
+
+/// "Artist/Album/`file`", for a song that has no folder of its own.
+pub(crate) fn filed(t: &Track, file: &str) -> String {
     let part = |s: &str, none: &str| if s.trim().is_empty() { none.to_string() } else { s.trim().replace(['/', '\\'], "_") };
     let artist = if t.album_artist.trim().is_empty() { &t.artist } else { &t.album_artist };
-    format!("{}/{}/{}", part(artist, "Unknown Artist"), part(&t.album, "Unknown Album"), paths::file_name(&t.path))
+    format!("{}/{}/{file}", part(artist, "Unknown Artist"), part(&t.album, "Unknown Album"))
 }
 
 /// What the user chose to send.

@@ -615,7 +615,8 @@ impl Player {
         // windows library"): the connection made for it ends too, unless songs play there (Play On)
         let key = self.remote_link(&self.state.connected_library).map(|l| l.key.clone()).unwrap_or_default();
         self.leave_library();
-        if !self.engine.on_computer() {
+        // (nor while songs are downloaded from there: it ends after the last one)
+        if !self.engine.on_computer() && !self.downloads_from(&key) {
             self.link.done_with(&key, true);
         }
     }

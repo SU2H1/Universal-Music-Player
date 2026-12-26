@@ -35,6 +35,7 @@ pub mod covers;
 pub mod deviceeq;
 pub mod discord;
 pub mod dither;
+pub mod download;
 pub mod dsp;
 pub mod dspchain;
 pub mod embed;
