@@ -4106,6 +4106,12 @@ which turned out to be what makes it fast enough on their residence's network.
   requests: the library, likes and playlists, plays, covers, the remote's page and Play On (the phone's own songs come
   back the same way).
 - **Proton VPN itself is the user's to turn on**; the app does not start or configure it.
+- **Disconnect ends the connection** (2.55.1 and Android 1.9.1, the user's ask "VPN auto disconnects when disconnecting from
+  windows library"): within seconds, after what was just sent (the play of the last song) is through. Songs that Play On
+  plays on that computer keep it. An app cannot switch off another app's VPN (ZeroTier, Proton), so the app does not try.
+- **Lyrics come with the songs** (2.55.1 and Android 1.9.1, the user's report "Cant swipe for lyrics though"). The PC sends
+  those beside or inside the song that plays and of the one after it; they are shown, not saved on the phone, and are
+  changed only on the PC.
 
 ## 2.56: the rest of the player for add-ons (built on 2026-12-25)
 

@@ -1,23 +1,21 @@
 ## What's new in <version>
 
-### Your PC's library, from anywhere
+### Disconnect ends the connection to your PC
 
-Your phone now reaches your PC's library from any network, at home or on mobile data, whenever the PC is on and the app is open there. No VPN app is needed on the phone.
+Tap **Disconnect** and the app's own connection to your PC ends within a few seconds. Before, it stayed open for about a minute after its last use. Tap the PC's library again and it is back.
 
-1. On the PC (desktop app 2.55.0 or later), open **Network** and choose **Show a Code…**.
-2. On the phone, open **☰ → Network**, type the code and tap **Connect**.
+This is the connection the app makes itself, after you paired with a code from the PC (**☰ → Network**). It needs no VPN app on the phone, and the app can't switch off a VPN app such as ZeroTier.
 
-The library opens, and from then on it is one tap away under **☰ → Network**.
+### Lyrics with your PC's songs
 
-- **It connects only while you use it**, and ends by itself about a minute later.
-- **Hi-res plays too**, wherever phone and PC find a direct way to each other. In a test with Proton VPN on the PC it carried 64 Mbit/s on Wi-Fi and 38 Mbit/s on mobile data; a 24-bit/192 kHz FLAC needs up to about 9.
-- **When the music can't get through**, the app says so and what helps: Proton VPN with port forwarding on the PC, or UPnP in the PC's router.
-- **Play On** plays the phone's songs on the PC from anywhere too.
-- Everything is encrypted from device to device, and only devices you paired get in.
+Swipe up on the full-screen player and the lyrics of a song from your PC's library are there, as for the songs on the phone. Until now the PC did not send them, so the swipe did nothing.
 
-A PC paired before keeps working on the same network. To use it from anywhere, tap **Add a Computer…** on the Network page and type its new code.
+- The lyrics are the PC's own: those beside the song (`.lrc`, `.txt`) or inside it.
+- The next song's lyrics are fetched ahead, so they are there when it begins.
+- **The PC needs desktop version 2.55.1 or later for this.**
+- The ⋯ menu of the full-screen player no longer begins with an empty line for these songs.
 
-The way of connecting was measured with a test app on a real phone and PC; the finished feature was tried with two running copies of the app.
+This version also brings everything of 1.9.0, whose page describes how to open your PC's library from any network.
 
 ## Download and install
 

@@ -60,6 +60,9 @@ const CONNECT: Duration = Duration::from_secs(30);
 const NEW_THERE: Duration = Duration::from_secs(6);
 /// A connection that was quiet for longer is asked for a sign of life before it is used.
 const FRESH: Duration = Duration::from_secs(5);
+/// How long a computer the user is done with has to be left alone before the connection ends
+/// (2.55.1): what the app still sends it at that moment has begun by then.
+const DONE: Duration = Duration::from_secs(2);
 /// How long songs wait for the direct way; it is found within a second when there is one.
 const DIRECT_WAY: Duration = Duration::from_secs(8);
 /// How long that sign may take.
@@ -197,6 +200,7 @@ pub fn service(head: &[u8]) -> Option<Service> {
         "/description.xml" | "/status" | "/search" | "/library" if reads => Some(Service::Remote),
         "/command" | "/changes" if method == "POST" => Some(Service::Remote),
         "/play-on" if method == "GET" || method == "POST" => Some(Service::Remote),
+        _ if reads && path.starts_with("/lyrics/") => Some(Service::Remote), // 2.55.1
         _ if reads && path.starts_with("/media/") => Some(Service::Media),
         // (both servers have covers; the one of the control asks for the token)
         _ if reads && path.starts_with("/cover/") => Some(if has_token() { Service::Remote } else { Service::Media }),
@@ -524,7 +528,7 @@ impl Node {
             Ok((TcpListener::from_std(l)?, port))
         });
         let (listener, port) = opened.map_err(|e| format!("The connection to the other device could not be prepared: no port could be opened ({e})."))?;
-        let door = Arc::new(Door { id, port, connection: Default::default(), active: AtomicUsize::new(0), used: Mutex::new(Instant::now()), task: OnceLock::new(), made: Mutex::new(Instant::now()), trouble: Mutex::new(None) });
+        let door = Arc::new(Door { id, port, connection: Default::default(), active: AtomicUsize::new(0), asked: AtomicUsize::new(0), used: Mutex::new(Instant::now()), task: OnceLock::new(), made: Mutex::new(Instant::now()), trouble: Mutex::new(None), leaving: AtomicBool::new(false) });
         let task = runtime().spawn(door_loop(Arc::downgrade(&self.inner), door.clone(), listener)).abort_handle();
         let _ = door.task.set(task);
         doors.insert(id, door);
@@ -541,9 +545,43 @@ impl Node {
         }
     }
 
+    /// 2.55.1: the user is done with this computer (Disconnect): the connection ends as soon as
+    /// what was just sent, such as the play of the last song, is through, not after
+    /// `Config::idle`.  [`Node::take_up`] keeps it after all, and so does whatever else asks that
+    /// computer for something from then on (Play On, its page).
+    pub fn done_with(&self, key: &str) {
+        let Some(door) = self.door(key) else { return };
+        door.leaving.store(true, Ordering::SeqCst);
+        let inner = self.inner.clone();
+        runtime().spawn(async move {
+            tokio::time::sleep(DONE).await;
+            let asked = door.asked.load(Ordering::SeqCst);
+            while door.active.load(Ordering::SeqCst) > 0 || door.quiet_for() < DONE {
+                tokio::time::sleep(DONE / 8).await;
+                if door.asked.load(Ordering::SeqCst) != asked {
+                    return; // (`door_loop()` closes it later)
+                }
+            }
+            if door.leaving.swap(false, Ordering::SeqCst) && door.hang_up(&inner).await {
+                crate::applog::info("Link", "The connection to the paired computer was closed.");
+            }
+        });
+    }
+
+    /// 2.55.1: this computer is used again.
+    pub fn take_up(&self, key: &str) {
+        if let Some(d) = self.door(key) {
+            d.leaving.store(false, Ordering::SeqCst);
+        }
+    }
+
+    fn door(&self, key: &str) -> Option<Arc<Door>> {
+        self.inner.doors.lock().unwrap_or_else(|e| e.into_inner()).get(&id_of(key)?).cloned()
+    }
+
     /// How the computer with this key is reached now (None: no connection is open).
     pub fn way(&self, key: &str) -> Option<Way> {
-        let door = self.inner.doors.lock().unwrap_or_else(|e| e.into_inner()).get(&id_of(key)?).cloned()?;
+        let door = self.door(key)?;
         let connection = door.connection.try_lock().ok()?.as_ref().map(|(c, _)| c.clone())?;
         let way = way_of(&connection)?;
         let trouble = *door.trouble.lock().unwrap_or_else(|e| e.into_inner());
@@ -986,6 +1024,8 @@ struct Door {
     connection: tokio::sync::Mutex<Option<(Connection, User)>>,
     /// requests under way
     active: AtomicUsize,
+    /// all the requests there were
+    asked: AtomicUsize,
     /// when the last one ended
     used: Mutex<Instant>,
     task: OnceLock<tokio::task::AbortHandle>,
@@ -993,6 +1033,8 @@ struct Door {
     made: Mutex<Instant>,
     /// why it carries no song
     trouble: Mutex<Option<&'static str>>,
+    /// the user is done with the computer (`Node::done_with()`)
+    leaving: AtomicBool,
 }
 
 /// A request under way.
@@ -1001,6 +1043,7 @@ struct Active(Arc<Door>);
 impl Active {
     fn new(door: &Arc<Door>) -> Active {
         door.active.fetch_add(1, Ordering::SeqCst);
+        door.asked.fetch_add(1, Ordering::SeqCst);
         Active(door.clone())
     }
 }
@@ -1256,6 +1299,7 @@ mod tests {
         assert_eq!(s("GET /description.xml", ""), Some(Service::Remote));
         assert_eq!(s("POST /changes", ""), Some(Service::Remote));
         assert_eq!(s("GET /play-on", ""), Some(Service::Remote));
+        assert_eq!(s("GET /lyrics/ab12", ""), Some(Service::Remote));
         assert_eq!(s("GET /media/ab12.flac", "Range: bytes=0-\r\n"), Some(Service::Media));
         assert_eq!(s("HEAD /media/ab12.flac", ""), Some(Service::Media));
         assert_eq!(s("GET /cover/ab12.png", ""), Some(Service::Media));

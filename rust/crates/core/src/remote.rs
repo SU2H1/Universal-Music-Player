@@ -25,6 +25,8 @@
 //! * 2.53: `/play-on` takes the songs of a paired copy that plays them here (`playthere`): the
 //!   hub keeps the orders for the app ([`Hub::take_play_on`]) and what the app says about them
 //!   ([`Hub::set_report`]); [`play_on`] and [`play_on_report`] are the other copy's side.
+//! * 2.55.1: `/lyrics/<code>` gives a song's lyrics to a paired copy ([`lyrics`]), which plays
+//!   the song but cannot read the files next to it.
 
 use std::collections::HashMap;
 use std::io::{Read, Write};
@@ -1149,7 +1151,7 @@ fn handle(mut stream: TcpStream, shared: &Shared) -> std::io::Result<()> {
     let Some((mut req, len, mut body)) = netshare::read_head(&stream)? else { return Ok(()) };
     let path = req.target.split('?').next().unwrap_or("").to_string();
     let hub = &shared.hub;
-    let needs_token = matches!(path.as_str(), "/status" | "/command" | "/search" | "/library" | "/changes" | "/play-on") || path.starts_with("/cover/");
+    let needs_token = matches!(path.as_str(), "/status" | "/command" | "/search" | "/library" | "/changes" | "/play-on") || path.starts_with("/cover/") || path.starts_with("/lyrics/");
     let transfer = path == "/transfer" || path.starts_with("/transfer/");
     let sender = if needs_token || transfer { hub.sender(&req) } else { None };
     if (needs_token || transfer) && sender.is_none() {
@@ -1288,6 +1290,16 @@ fn handle(mut stream: TcpStream, shared: &Shared) -> std::io::Result<()> {
                 _ => netshare::respond(&mut stream, 404, "Not Found", &[], b"", false),
             }
         }
+        // 2.55.1: a song's lyrics, as they are next to it or inside it now, for whoever the
+        // library is open to
+        ("GET", p) if p.starts_with("/lyrics/") && hub.offer_to(sender.as_ref()).is_none() => {
+            let (status, why) = hub.no_library();
+            send_json(&mut stream, status, &error_json(why))
+        }
+        ("GET", p) if p.starts_with("/lyrics/") => match hub.songs().path_of(&p["/lyrics/".len()..]).map(str::to_string) {
+            Some(file) => send_json(&mut stream, 200, &lyrics_json(crate::lyrics::read_lyrics_file(&file).map(|(kind, text, _)| (kind, text)))),
+            None => send_json(&mut stream, 404, &error_json(NO_SUCH_SONG)),
+        },
         ("GET" | "POST" | "HEAD", _) => netshare::respond(&mut stream, 404, "Not Found", &[], b"", req.method == "HEAD"),
         _ => netshare::respond(&mut stream, 405, "Method Not Allowed", &[], b"", false),
     }
@@ -1600,6 +1612,39 @@ pub fn cover(base: &str, token: &str, code: &str) -> Result<Vec<u8>, String> {
         Err(ureq::Error::Status(404, _)) => Ok(vec![]),
         Err(e) => answer(Err(e)).map(|_| vec![]),
     }
+}
+
+/// The kinds of lyrics in the answer to `/lyrics/<code>`.
+const LYRICS_KINDS: [(crate::lyrics::Status, &str); 3] =
+    [(crate::lyrics::Status::Synced, "synced"), (crate::lyrics::Status::Plain, "plain"), (crate::lyrics::Status::Instrumental, "instrumental")];
+
+/// A song's lyrics for the other copy ({}: it has none).
+fn lyrics_json(found: Option<(crate::lyrics::Status, String)>) -> String {
+    let kind = |k| LYRICS_KINDS.iter().find(|(s, _)| *s == k).map(|(_, name)| *name);
+    let body = match found.and_then(|(k, text)| Some((kind(k)?, text))) {
+        Some((kind, text)) => Obj::new().put("kind", kind).put("text", text).build(),
+        None => Obj::new().build(),
+    };
+    json::dumps(&body, json::Style::COMPACT)
+}
+
+/// 2.55.1: the error of a player older than 2.55.1, which sends no lyrics.
+pub const SENDS_NO_LYRICS: &str = "The other device's version sends no lyrics: 2.55.1 or later does.";
+
+/// 2.55.1: the lyrics of song `code` of the player at `base` (None: it has none).
+pub fn lyrics(base: &str, token: &str, code: &str) -> Result<Option<(crate::lyrics::Status, String)>, String> {
+    local(base)?;
+    if !is_code(code) {
+        return Ok(None);
+    }
+    let text = match get(base, token, &format!("/lyrics/{code}")).call() {
+        // (an older one does not know the address, nor does its side of `link` carry it)
+        r @ Err(ureq::Error::Status(404, _)) => return if answer(r).is_err_and(|e| e == NO_SUCH_SONG) { Ok(None) } else { Err(SENDS_NO_LYRICS.to_string()) },
+        r => answer(r)?,
+    };
+    let v = json::parse(&text).map_err(|_| "The other device's answer could not be read.".to_string())?;
+    let s = |k: &str| v.get(k).and_then(Value::as_str).unwrap_or("");
+    Ok(LYRICS_KINDS.iter().find(|(_, name)| *name == s("kind")).map(|(kind, _)| (*kind, s("text").to_string())))
 }
 
 #[cfg(test)]
