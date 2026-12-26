@@ -1198,6 +1198,7 @@ pub struct Player {
     /// 2.43: a phone's receiving of songs from a computer (`phonereceive.rs`), and the computer's
     /// pages of the phones it copies songs to (`phonesend.rs`)
     pub receiving: crate::phonereceive::Receiving,
+    pub downloading: crate::phonedownload::Downloading, // Android 1.10
     pub phones: crate::phonesend::Phones,
     /// Android 1.7: what a computer reads and leaves over a USB cable (`phonetray.rs`)
     pub tray: crate::phonetray::PhoneTray,
@@ -1550,6 +1551,7 @@ impl Player {
             remote: Default::default(),
             link: Default::default(),
             receiving: Default::default(),
+            downloading: Default::default(),
             phones: Default::default(),
             tray: Default::default(),
             connlib: Default::default(),

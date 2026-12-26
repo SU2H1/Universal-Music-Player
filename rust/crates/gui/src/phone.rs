@@ -786,6 +786,7 @@ impl Player {
         }
         // 2.16: another computer's library in use: its name and Disconnect, above the page
         self.connected_panel(ui, pal);
+        self.download_panel(ui, pal); // Android 1.10: songs of its library on their way to the phone
         egui::CentralPanel::default().frame(Frame::new().fill(pal.bg)).show(ui, |ui| {
             let panel = ui.max_rect();
             // APK 1.2: a finger moving the page sideways (with the controls that take sideways

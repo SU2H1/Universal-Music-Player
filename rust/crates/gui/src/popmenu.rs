@@ -115,7 +115,8 @@ pub fn note(ui: &mut Ui, text: &str) {
     let pal = crate::look::current(ui.ctx());
     if phone(ui) {
         egui::Frame::new().inner_margin(egui::Margin { left: 12, right: 12, top: 6, bottom: 6 }).show(ui, |ui| {
-            ui.label(egui::RichText::new(text).color(pal.secondary));
+            // (the menu's rows are justified: the words of a sentence would be drawn apart)
+            ui.with_layout(egui::Layout::top_down(egui::Align::Min), |ui| ui.label(egui::RichText::new(text).color(pal.secondary)));
         });
     } else {
         ui.label(egui::RichText::new(text).color(pal.secondary));

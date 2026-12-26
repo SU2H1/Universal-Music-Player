@@ -4123,6 +4123,13 @@ which turned out to be what makes it fast enough on their residence's network.
   user disconnects. The songs are not kept on the phone by this; downloading them is an item of its own (issue #140).
 - **⋯ on another computer's song in the full-screen player** (Android 1.9.2, "This is still a issue though"): Go to the album
   and Go to the artist, and one short line saying where its tags, lyrics and covers are edited.
+- **Songs downloaded onto the phone** (Android 1.10, "When user is connected to their PC via APK, user should be allowed to
+  download songs locally on their phone."): Download to This Phone in the menus of songs, albums, artists and playlists while
+  the PC's library is in use. The original files are saved in the phone's music folder by artist and album, with their
+  lyrics and cover, and are in the phone's own library after Disconnect. Songs that are there already are left out and
+  nothing is overwritten. The songs only: a downloaded playlist does not become a playlist of the phone. The line above
+  the pages shows it and stops it; Disconnect does not stop it. One song at a time, so that music that plays meanwhile
+  keeps its share of the connection.
 
 ## 2.56: the rest of the player for add-ons (built on 2026-12-25)
 
