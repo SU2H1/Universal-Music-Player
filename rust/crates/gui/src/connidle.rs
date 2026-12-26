@@ -11,6 +11,8 @@
 //!   the line above the pages has Connect.
 //! * The paused song is there again then, where it was (`back_to_paused()`): with its Up Next
 //!   while the app has kept running, else with its album (`remote::Link::paused` in player.json).
+//! * Settings → Network → "Disconnect when no song plays" turns it off (`idle_disconnect`, the
+//!   user's "Add option to disable auto disconnect" of 2026-12-27).
 //! * Only on Android: a computer's window stays open all day.
 
 use std::time::{Duration, Instant, SystemTime};
@@ -69,7 +71,10 @@ impl Rest {
 impl Player {
     /// Each tick while another computer's library is in use.
     pub(crate) fn rest_tick(&mut self, shown_again: bool) {
-        let Some(after) = self.connlib.rest.after else { return };
+        let Some(after) = self.connlib.rest.after.filter(|_| self.scanner.cfg.idle_disconnect) else {
+            self.connlib.rest.quiet = None; // (turned on again, the five minutes start then)
+            return;
+        };
         let Some(c) = &self.connlib.connected else {
             self.connlib.rest.quiet = None;
             return;

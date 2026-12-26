@@ -3,6 +3,8 @@
     "Disconnected from {name}": "{name}との接続を切断しました",
     "Disconnected from {name}.": "{name}との接続を切断しました。",
     "No song played for 5 minutes.": "5分間、曲が再生されませんでした。",
-    "Disconnected: no song played for 5 minutes.": "切断済み：5分間、曲が再生されませんでした。"
+    "Disconnected: no song played for 5 minutes.": "切断済み：5分間、曲が再生されませんでした。",
+    "Disconnect when no song plays": "曲を再生していないときは接続を切る",
+    "While this phone uses your computer's library and no song has played for 5 minutes, it disconnects, as with Disconnect. It connects again when you open the app, with the paused song where you left it. It stays connected while you use the app, while songs are being downloaded from the computer, and while the computer plays them. Turned off, only Disconnect goes back to this phone's library.": "このスマートフォンでコンピューターのライブラリを使っていて、5分間曲を再生しないと、「接続を解除」を押したときと同じように接続が切れます。アプリを開くともう一度つながり、一時停止した曲が元の位置に戻ります。アプリを操作している間、コンピューターから曲をダウンロードしている間、コンピューターで曲を再生している間は切れません。オフにすると、「接続を解除」を押すまでこのスマートフォンのライブラリには戻りません。"
   }
 }

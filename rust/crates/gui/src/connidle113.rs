@@ -8,6 +8,7 @@
 //!   and has Connect, and nothing connects while the app stays open.
 //! * The app opened again connects by itself, with the paused song, its place, its Up Next and the
 //!   full-screen player; so does the next start of the app, with the song's album.
+//! * With the setting off nothing of it happens.
 //! * Play on the widget brings the song back and plays it; Disconnect forgets it.
 
 use egui::{pos2, vec2, Rect};
@@ -85,6 +86,12 @@ fn a_phone_leaves_a_computers_library_when_no_song_plays_113() {
         tap(&ctx, &mut p, pos2(W / 2.0, 2.0));
     }
     assert!(p.connlib.is_connected(), "not under the user's finger");
+
+    // ---- nor while the setting is off
+    p.scanner.cfg.idle_disconnect = false;
+    wait(&ctx, &mut p, SOON * 2);
+    assert!(p.connlib.is_connected(), "Settings → Network → Disconnect when no song plays is off");
+    p.scanner.cfg.idle_disconnect = true;
 
     // ---- then it is left by itself: the phone's library, on the page that was open
     run_until(&ctx, &mut p, "the phone's library", |p| !p.connlib.is_connected() && p.lib.tracks.len() == 1);

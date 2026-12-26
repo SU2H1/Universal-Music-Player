@@ -46,8 +46,8 @@ pub const DOWNLOAD_CHOICES: [&str; 3] = ["On Wi-Fi and mobile data", "On Wi-Fi o
 pub const TILT_CHOICES: [&str; 3] = ["Gentle", "Lively", "Strong"];
 /// Settings shown on a phone only (Android 1.3.0): what the app downloads by itself, and the
 /// cover moving as the phone tilts (and how strongly, 1.4.0); 2.43: receiving songs from a computer;
-/// Android 1.11: smaller songs from it on mobile data.
-pub const PHONE_ONLY: [&str; 5] = ["internet_downloads", "tilt_cover", "tilt_strength", "receive_songs", "save_mobile_data"];
+/// Android 1.11: smaller songs from it on mobile data; 1.13: leaving its library by itself.
+pub const PHONE_ONLY: [&str; 6] = ["internet_downloads", "tilt_cover", "tilt_strength", "receive_songs", "save_mobile_data", "idle_disconnect"];
 /// Settings the Android app does not show: Discord's own app on the same computer is asked.
 pub const COMPUTER_ONLY: [&str; 1] = ["discord_status"];
 /// The built-in theme names (2.0); with the user's own themes: `themes::names()`.
@@ -684,6 +684,12 @@ settings! {
            the computer makes of them (Opus, 256 kbps: about 115 MB an hour, where lossless songs take 300 MB to more \
            than 1 GB). On Wi-Fi they come as they are, and songs you download always do. Songs in a lossy format \
            are sent as they are. The computer needs version 2.58.0 or newer."), Bool, None, None, NUMS;
+    // Android 1.13 (the user's asks of 2026-12-26 and 27: disconnect by itself, and an option)
+    idle_disconnect: bool = true, "Network", "Disconnect when no song plays",
+        s("While this phone uses your computer's library and no song has played for 5 minutes, it disconnects, as \
+           with Disconnect. It connects again when you open the app, with the paused song where you left it. It stays \
+           connected while you use the app, while songs are being downloaded from the computer, and while the computer \
+           plays them. Turned off, only Disconnect goes back to this phone's library."), Bool, None, None, NUMS;
 
     // ---- Log (APK 1.2) ---------------------------------------------------------
     debug_log: bool = false, "Log", "Debug mode",

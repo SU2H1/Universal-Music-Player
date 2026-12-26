@@ -4163,7 +4163,8 @@ which turned out to be what makes it fast enough on their residence's network.
   away while somebody looks through it, and so do downloads and Play On. The choice of the library stays: the app connects by
   itself when it is opened again, since the user wanted the PC's library by just opening the app, and the paused song waits
   where it was. While the app stays open, it says that it disconnected and has Connect. On the phone only: a computer's
-  window stays open all day.
+  window stays open all day. "Add option to disable auto disconnect" (2026-12-27): Settings → Network → "Disconnect when no
+  song plays", on from the start.
 - **One way to add a device** (2.58 and Android 1.11, "Current UI is kind of unintuitive"): the Network page begins with
   the devices and the code that pairs them. The code is what everybody needs, so the box for an address is behind a link
   under it. What is used now and then (copying songs, sharing, the music of other devices) is one row until it is opened on
