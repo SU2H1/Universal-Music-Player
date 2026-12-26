@@ -284,6 +284,9 @@ impl Player {
     /// 2.43: a song edited before (or on another computer) whose choices do not name every
     /// mood keeps the others as they are shown now, as `set_song_mood()` does.
     fn keep_edited_moods(&mut self) {
+        if self.connlib.connected.is_some() {
+            return; // 2.58: the computer whose library is in use does it
+        }
         let edited: Vec<String> = self.state.song_moods.keys().filter(|p| self.moods.analysed.contains_key(*p)).cloned().collect();
         if self.state.keep_song_moods(&edited, &self.moods.map) {
             self.save_state();
@@ -292,7 +295,9 @@ impl Player {
 
     /// The moods as shown: the analysis with the user's choices (2.6, 1am).
     fn shown_moods(&self) -> Arc<HashMap<String, Mood>> {
-        if self.state.song_moods.is_empty() {
+        if let Some(shown) = self.connected_moods() {
+            shown // 2.58
+        } else if self.state.song_moods.is_empty() {
             self.moods.analysed.clone()
         } else {
             Arc::new(moods::with_choices(&self.moods.analysed, &self.state.song_moods, &self.state.own_moods))
@@ -305,6 +310,9 @@ impl Player {
     /// (`moods::with_choices()`).  2.43: the songs' other moods stay as they are shown now,
     /// ticked or not, until they are left to the analysis again.
     pub fn set_song_mood(&mut self, paths: &[String], choice: &str) {
+        if self.moods_elsewhere() {
+            return;
+        }
         let kept = !choice.is_empty() && self.state.keep_song_moods(paths, &self.moods.map);
         if self.state.set_song_mood(paths, choice) || kept {
             self.save_state();
@@ -321,6 +329,9 @@ impl Player {
 
     /// New Mood…: asks for its name and who adds songs to it; `songs` go into it.
     pub fn ask_new_mood(&mut self, songs: &[String]) {
+        if self.moods_elsewhere() {
+            return;
+        }
         self.ask_name(tr!("New Mood"), "", NameAction::NewMood { songs: songs.to_vec(), auto: true });
     }
 
@@ -353,34 +364,45 @@ impl Player {
         let name = self.state.save_own_mood(Some(old), name, auto)?;
         self.save_state();
         if name != old {
-            let named = |r: &realhires::smarttabs::Rule| r.field == "mood" && r.value.as_str() == Some(old);
-            for tab in self.tabs.iter().filter(|t| t.rules.iter().any(named)).cloned().collect::<Vec<_>>() {
-                let mut new = tab.clone();
-                for r in new.rules.iter_mut().filter(|r| named(r)) {
-                    r.value = realhires::json::Value::Str(name.clone());
-                }
-                if let Err(e) = self.save_tab(&new, Some(&tab)) {
-                    realhires::applog::warning("Moods", &format!("The tab {} still has the mood's old name: {e}", tab.name));
-                }
-            }
-            if self.shuffle_mood_only() == Some(old) {
-                self.set_shuffle_mood(Some(&name));
-            }
-            let (from, to) = (Page::Mood("mood", old.to_string()), Page::Mood("mood", name));
-            for p in self.back.iter_mut().chain(self.forward.iter_mut()).chain([&mut self.page]) {
-                if *p == from {
-                    *p = to.clone();
-                }
-            }
+            self.mood_renamed(old, &name);
         }
         self.moods_changed();
         Ok(())
+    }
+
+    /// The tabs whose rules name the mood, shuffle's menu and the pages follow its new name.
+    pub(crate) fn mood_renamed(&mut self, old: &str, name: &str) {
+        let named = |r: &realhires::smarttabs::Rule| r.field == "mood" && r.value.as_str() == Some(old);
+        for tab in self.tabs.iter().filter(|t| t.rules.iter().any(named)).cloned().collect::<Vec<_>>() {
+            let mut new = tab.clone();
+            for r in new.rules.iter_mut().filter(|r| named(r)) {
+                r.value = realhires::json::Value::Str(name.to_string());
+            }
+            if let Err(e) = self.save_tab(&new, Some(&tab)) {
+                realhires::applog::warning("Moods", &format!("The tab {} still has the mood's old name: {e}", tab.name));
+            }
+        }
+        if self.shuffle_mood_only() == Some(old) {
+            self.set_shuffle_mood(Some(name));
+        }
+        let (from, to) = (Page::Mood("mood", old.to_string()), Page::Mood("mood", name.to_string()));
+        for p in self.back.iter_mut().chain(self.forward.iter_mut()).chain([&mut self.page]) {
+            if *p == from {
+                *p = to.clone();
+            }
+        }
     }
 
     /// Delete Mood… was confirmed: its songs leave it and keep their other moods.
     pub fn delete_mood(&mut self, name: &str) {
         self.state.delete_own_mood(name);
         self.save_state();
+        self.mood_deleted(name);
+        self.moods_changed();
+    }
+
+    /// Shuffle's menu and the pages leave a deleted mood.
+    pub(crate) fn mood_deleted(&mut self, name: &str) {
         if self.shuffle_mood_only() == Some(name) {
             self.set_shuffle_mood(None);
         }
@@ -390,7 +412,6 @@ impl Player {
         if self.page == gone {
             self.page = Page::Moods;
         }
-        self.moods_changed();
     }
 
     /// The number of songs of every own mood, worked out once per library and results.
@@ -463,6 +484,9 @@ impl Player {
         if !force && !self.scanner.cfg.analyse_moods {
             return false;
         }
+        if self.connlib.connected.is_some() {
+            return false; // 2.58: that computer analyses its songs
+        }
         if self.moods_busy() {
             self.moods.again = true;
             return false;
@@ -515,6 +539,14 @@ impl Player {
         } else {
             self.stop_moods();
         }
+    }
+
+    /// 2.58: the analysis ends after the song it is at; what it found is kept.
+    pub(crate) fn leave_moods(&mut self) {
+        self.stop_moods();
+        self.moods.rx = None;
+        self.moods.progress = None;
+        (self.moods.again, self.moods.pending) = (false, false);
     }
 
     /// Every frame: the job's results and progress.
@@ -715,7 +747,13 @@ impl Player {
             n = realhires::stats::thousands(n as i64),
             total = realhires::stats::thousands(self.lib.tracks.len() as i64)
         );
-        let text = if !self.scanner.cfg.analyse_moods {
+        let elsewhere = self.connlib.connected.as_ref();
+        if let Some(c) = elsewhere.filter(|c| !c.tells_moods) {
+            return tr!("The moods of {name}'s songs are shown here once it has version {version} or newer.", name = realhires::netshare::short_name(&c.name), version = crate::connlib::MOODS_SINCE);
+        }
+        let text = if elsewhere.is_some() {
+            text // 2.58: (whether this computer analyses its own songs does not matter)
+        } else if !self.scanner.cfg.analyse_moods {
             tr!("{text}. Analysing is turned off in Settings → Library.", text = text)
         } else if self.moods_busy() {
             tr!("{text}, analysing…", text = text)
@@ -725,8 +763,8 @@ impl Player {
         // 2.6 (1am): what the analysis learns from
         match moods::choices_count(&self.lib.tracks, &self.state.song_moods) {
             0 => text,
-            1 => tr!("{text}. It learns from your choice for 1 song.", text = text),
-            n => tr!("{text}. It learns from your choices for {n} songs.", text = text, n = realhires::stats::thousands(n as i64)),
+            1 => tr!("{text}. It learns from your choice for 1 song.", text = text.trim_end_matches(['.', '。'])),
+            n => tr!("{text}. It learns from your choices for {n} songs.", text = text.trim_end_matches(['.', '。']), n = realhires::stats::thousands(n as i64)),
         }
     }
 

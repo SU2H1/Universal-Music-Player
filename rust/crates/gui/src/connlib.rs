@@ -24,19 +24,26 @@
 //!   reaches the PC works.
 //! * The PC: `library_offer()` is what its paired server offers while the library is shared,
 //!   and `apply_library_changes()` saves the Mac's changes as its own.
+//! * 2.58: the moods are the PC's while its library is in use, and what is changed in them is
+//!   saved there; and the lists can be those of any of the PC's profiles
+//!   (`choose_connected_profile()`), whichever is in use there.
 
-use std::hash::{Hash, Hasher};
+use std::collections::{BTreeMap, HashMap};
+use std::hash::Hash;
 use std::path::PathBuf;
-use std::sync::mpsc::{self, Receiver, Sender};
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::mpsc::{self, Receiver, Sender};
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use egui::{Frame, Margin, RichText, Ui};
 use realhires::connlib::{self, Change, Data, Snapshot};
+use realhires::moods::Mood;
 use realhires::musiclib::{Library, Track};
+use realhires::profiles::{self, Profile};
 use realhires::remote::{self, Offer};
 use realhires::stats::Play;
-use realhires::{tr, upnp};
+use realhires::{netshare, tr, upnp};
 
 use crate::look::Palette;
 use crate::player::{LibView, Page, Player};
@@ -47,6 +54,13 @@ pub const POLL: Duration = Duration::from_secs(5);
 const POLL_HIDDEN: Duration = Duration::from_secs(30);
 /// How long after a failed send the changes are sent again.
 const RETRY: Duration = Duration::from_secs(10);
+/// 2.58: how long after a change of the moods that computer is asked for them.
+const MOODS_BACK: Duration = Duration::from_millis(1500);
+/// 2.58: how often that computer is asked for the profile it was asked to make, and how long.
+const MADE_SOON: Duration = Duration::from_millis(700);
+const MADE_LATE: Duration = Duration::from_secs(20);
+/// 2.58: the version from which on a computer tells its moods.
+pub(crate) const MOODS_SINCE: &str = "2.58.0";
 /// 2.53: how long the music must have stopped before a library that connected by itself opens.
 const QUIET: Duration = Duration::from_secs(60);
 
@@ -69,13 +83,15 @@ fn worth_asking_again(error: &str) -> bool {
 }
 
 enum Job {
-    Fetch(u64, Option<u64>),
-    Send(Vec<Change>),
+    /// (its number, the generation known, whose lists)
+    Fetch(u64, Option<u64>, String),
+    /// (whose lists they change, the changes)
+    Send(String, Vec<Change>),
 }
 
 enum Msg {
     Fetched { location: String, seq: u64, result: Result<Option<Snapshot>, String> },
-    Sent { location: String, result: Result<(), String>, changes: Vec<Change> },
+    Sent { location: String, result: Result<(), String>, whose: String, changes: Vec<Change> },
 }
 
 /// The library of another computer in use.
@@ -103,13 +119,25 @@ pub struct Connected {
     last_send: u64,
     fetching: bool,
     next_poll: Instant,
-    /// changes that could not be sent, sent again after `RETRY`
-    unsent: Vec<Change>,
+    /// changes that could not be sent, sent again after `RETRY`, and whose lists they change
+    unsent: Vec<(String, Vec<Change>)>,
     retry_at: Option<Instant>,
     /// why the other computer did not answer ("" while it answers)
     pub error: String,
     /// 2.53: the answers missed in a row: one alone is not shown (a phone's Wi-Fi waking up)
     misses: u32,
+    /// 2.58: the profiles of that computer (none: they are off there), the one whose lists these
+    /// are, and the one asked for ("": the one in use there)
+    pub profiles: Vec<Profile>,
+    pub profile: String,
+    wanted: String,
+    /// 2.58: that computer tells its moods and takes changes of them, and makes new profiles
+    /// (from version 2.58.0 on)
+    pub tells_moods: bool,
+    /// 2.58: the name of the profile it was asked to make, until its library tells it
+    making: Option<(String, Instant)>,
+    /// 2.58: the choices for the songs' moods that are in the moods it told
+    moods_with: BTreeMap<String, Vec<String>>,
 }
 
 impl Connected {
@@ -127,6 +155,37 @@ impl Connected {
     fn answered(&mut self) {
         self.misses = 0;
         self.error.clear();
+    }
+
+    fn fetch(&mut self, since: Option<u64>) {
+        self.fetching = true;
+        self.seq += 1;
+        let _ = self.jobs.send(Job::Fetch(self.seq, since, self.wanted.clone()));
+    }
+
+    /// Sends changes of the lists that are shown.
+    fn send(&mut self, changes: Vec<Change>) {
+        self.send_to(self.profile.clone(), changes);
+    }
+
+    fn send_to(&mut self, whose: String, changes: Vec<Change>) {
+        self.seq += 1;
+        self.last_send = self.seq;
+        let _ = self.jobs.send(Job::Send(whose, changes));
+    }
+
+    /// 2.58: the profile of that computer whose lists are used here (None: it has none).
+    pub fn profile(&self) -> Option<&Profile> {
+        self.profiles.iter().find(|p| p.id == self.profile)
+    }
+
+    /// 2.58: whose lists the snapshot has.  A profile that is not there any more is not asked for
+    /// again.
+    fn take_profiles(&mut self, profiles: Vec<Profile>, profile: String) {
+        if !profiles.iter().any(|p| p.id == self.wanted) {
+            self.wanted.clear();
+        }
+        (self.profiles, self.profile) = (profiles, profile);
     }
 }
 
@@ -153,6 +212,11 @@ pub struct ConnLib {
     hidden: bool,
     /// 2.55.1: the lyrics of its songs
     pub(crate) lyrics: crate::connlyrics::ConnLyrics,
+    /// 2.58: Who's Listening? with the profiles of the other computer is open
+    pub picker: bool,
+    /// 2.58: the button that opens it, and its profiles, as drawn last (tests)
+    pub profile_button: Option<egui::Rect>,
+    pub tiles: Vec<(String, egui::Rect)>,
     tx: Sender<Msg>,
     rx: Receiver<Msg>,
 }
@@ -173,6 +237,9 @@ impl Default for ConnLib {
             quiet: None,
             hidden: false,
             lyrics: Default::default(),
+            picker: false,
+            profile_button: None,
+            tiles: vec![],
             tx,
             rx,
         }
@@ -220,16 +287,17 @@ fn mirror_path() -> PathBuf {
 
 /// `door`: the port its songs come through too, when it is reached from any network (2.55).
 fn worker(base: String, token: String, door: Option<u16>, location: String, jobs: Receiver<Job>, tx: Sender<Msg>, ctx: egui::Context) {
+    let mut known = None; // 2.58: what it sent before is not sent again
     while let Ok(job) = jobs.recv() {
         let msg = match job {
-            Job::Fetch(seq, since) => {
-                let mut result = remote::library(&base, &token, since);
+            Job::Fetch(seq, since, whose) => {
+                let mut result = remote::library_again(&base, &token, since, &whose, &mut known);
                 if let (Ok(Some(snap)), Some(port)) = (&mut result, door) {
                     snap.media_port = port;
                 }
                 Msg::Fetched { location: location.clone(), seq, result }
             }
-            Job::Send(changes) => Msg::Sent { location: location.clone(), result: remote::send_changes(&base, &token, &changes), changes },
+            Job::Send(whose, changes) => Msg::Sent { location: location.clone(), result: remote::send_changes(&base, &token, &changes, &whose), whose, changes },
         };
         if tx.send(msg).is_err() {
             return;
@@ -322,7 +390,7 @@ impl Player {
         if std::thread::Builder::new().name("connected-library".into()).spawn(move || worker(base, token, door, loc, jobs_rx, tx, ctx)).is_err() {
             return false;
         }
-        let _ = jobs_tx.send(Job::Fetch(0, None));
+        let _ = jobs_tx.send(Job::Fetch(0, None, link.profile));
         self.connlib.connecting = Some((location.to_string(), jobs_tx));
         true
     }
@@ -405,7 +473,7 @@ impl Player {
         while let Ok(msg) = self.connlib.rx.try_recv() {
             match msg {
                 Msg::Fetched { location, seq, result } => self.connlib_fetched(location, seq, result),
-                Msg::Sent { location, result, changes } => {
+                Msg::Sent { location, result, whose, changes } => {
                     let Some(c) = self.connlib.connected.as_mut().filter(|c| c.location == location) else { continue };
                     match result {
                         Ok(()) => {
@@ -415,9 +483,7 @@ impl Player {
                         }
                         Err(e) => {
                             c.missed(e);
-                            let mut again = changes;
-                            again.append(&mut c.unsent);
-                            c.unsent = again;
+                            c.unsent.push((whose, changes)); // (they are tried one after the other)
                             c.retry_at = Some(Instant::now() + RETRY);
                         }
                     }
@@ -425,6 +491,7 @@ impl Player {
             }
         }
         self.connlib_again();
+        self.connected_profile_made();
         self.connected_lyrics_tick();
         // 2.55: a phone put away without music leaves the computer it reaches from any network alone,
         // and the connection ends by itself
@@ -432,10 +499,9 @@ impl Player {
         let Some(c) = self.connlib.connected.as_mut() else { return };
         if c.retry_at.is_some_and(|t| Instant::now() >= t) {
             c.retry_at = None;
-            let changes = std::mem::take(&mut c.unsent);
-            c.seq += 1;
-            c.last_send = c.seq;
-            let _ = c.jobs.send(Job::Send(changes));
+            for (whose, changes) in std::mem::take(&mut c.unsent) {
+                c.send_to(whose, changes);
+            }
         }
         if resting && !c.key.is_empty() {
             if let Some(t) = c.retry_at {
@@ -444,9 +510,7 @@ impl Player {
             return;
         }
         if !c.fetching && Instant::now() >= c.next_poll {
-            c.fetching = true;
-            c.seq += 1;
-            let _ = c.jobs.send(Job::Fetch(c.seq, Some(c.generation)));
+            c.fetch(Some(c.generation));
         }
         let wait = c.next_poll.saturating_duration_since(Instant::now()).max(Duration::from_millis(200));
         self.ctx.request_repaint_after(wait);
@@ -524,7 +588,7 @@ impl Player {
         let local = snap.for_host(&host);
         let name = if snap.name.trim().is_empty() { self.remote_name(&location) } else { snap.name.clone() };
         let prefix = prefix_of(&host, snap.media_port);
-        let key = self.remote_link(&location).map(|l| l.key.clone()).unwrap_or_default();
+        let (key, wanted) = self.remote_link(&location).map(|l| (l.key.clone(), l.profile.clone())).unwrap_or_default();
         self.leave_playing();
         // 2.53: from one computer's library to another's: this computer's own lists first
         if let Some(c) = self.connlib.connected.take() {
@@ -544,7 +608,7 @@ impl Player {
         self.history_gen += 1;
         self.likes_gen += 1;
         realhires::applog::info("Network", &format!("Using the library of {name} ({} songs).", self.lib.tracks.len()));
-        self.connlib.connected = Some(Connected {
+        let mut connected = Connected {
             location,
             key,
             name,
@@ -564,7 +628,19 @@ impl Player {
             retry_at: None,
             error: String::new(),
             misses: 0,
-        });
+            profiles: vec![],
+            profile: String::new(),
+            wanted,
+            tells_moods: local.moods.is_some(),
+            moods_with: self.state.song_moods.clone(),
+            making: None,
+        };
+        connected.take_profiles(snap.profiles, snap.profile);
+        // 2.58: the first time, whose library it is on this device
+        let ask = self.connlib.asked && connected.profiles.len() > 1 && connected.wanted.is_empty();
+        self.connlib.connected = Some(connected);
+        self.connlib.picker = ask;
+        self.show_connected_moods(local.moods.unwrap_or_default());
         self.save_state();
         // 2.53: a connection made by itself leaves the page that is shown, unless it shows
         // something of the library left behind
@@ -582,6 +658,8 @@ impl Player {
         // 2.53: the app there was started again and its songs have another port
         c.prefix = prefix_of(&c.host, snap.media_port);
         let local = snap.for_host(&c.host);
+        let another = c.profile != snap.profile;
+        c.take_profiles(snap.profiles, snap.profile);
         let songs_changed = {
             let mut now: Vec<&str> = self.lib.tracks.iter().map(|t| t.path.as_str()).collect();
             let mut new: Vec<&str> = local.tracks.iter().map(|t| t.path.as_str()).collect();
@@ -596,10 +674,21 @@ impl Player {
         if tags_changed {
             self.show_connected_tracks(local.tracks);
         }
+        let own_moods = std::mem::take(&mut self.state.own_moods);
         local.data.put_into(&mut self.state);
         let (mirror, history) = new_mirror(&local.plays);
         let old = std::mem::replace(&mut self.history, history);
         drop(old);
+        let c = self.connlib.connected.as_mut().unwrap();
+        c.tells_moods = local.moods.is_some();
+        c.moods_with = local.data.song_moods.clone();
+        let moods = local.moods.unwrap_or_default(); // (none any more: an older version was started there)
+        if own_moods != local.data.own_moods || moods != *self.moods.map {
+            self.show_connected_moods(moods);
+        } else {
+            // (what is shown already, but `moods_with` counts on it: the choices are in it now)
+            self.moods.analysed = Arc::new(moods);
+        }
         let c = self.connlib.connected.as_mut().unwrap();
         let _ = std::fs::remove_file(std::mem::replace(&mut c.mirror, mirror));
         c.synced = local.data;
@@ -607,6 +696,111 @@ impl Player {
         self.history_gen += 1;
         self.likes_gen += 1;
         self.state_dirty = true;
+        // 2.58: a playlist or mood of the other profile is not there any more
+        let gone = match &self.page {
+            Page::Playlist(id) => self.state.playlist(id).is_none(),
+            Page::Mood("mood", m) => !self.mood_choices().contains(m),
+            _ => false,
+        };
+        if another && gone {
+            self.go(Page::Library);
+        }
+    }
+
+    /// 2.58: the moods of the other computer's songs, as they are shown there (none when it does
+    /// not tell them), in place of what this computer's analysis found in its own.
+    fn show_connected_moods(&mut self, moods: HashMap<String, Mood>) {
+        self.leave_moods();
+        self.moods.analysed = Arc::new(moods);
+        self.moods_changed();
+    }
+
+    /// 2.58: the moods as they are shown while another computer's library is in use: as that
+    /// computer shows them, and the choices made here since it told them.
+    pub(crate) fn connected_moods(&self) -> Option<Arc<HashMap<String, Mood>>> {
+        let c = self.connlib.connected.as_ref()?;
+        let mut shown = self.moods.analysed.clone();
+        for (path, choices) in self.state.song_moods.iter().filter(|(p, now)| c.moods_with.get(*p) != Some(now)) {
+            let (path, choices) = (path.clone(), choices.clone());
+            let alone = shown.get(&path).map(|m| (path.clone(), m.clone())).into_iter().collect();
+            let one = realhires::moods::with_choices(&alone, &[(path, choices)].into(), &self.state.own_moods);
+            Arc::make_mut(&mut shown).extend(one);
+        }
+        Some(shown)
+    }
+
+    /// 2.58: whether the moods cannot be changed here, because the computer whose library is in
+    /// use has an older version; says so.
+    pub(crate) fn moods_elsewhere(&mut self) -> bool {
+        let Some(c) = self.connlib.connected.as_ref().filter(|c| !c.tells_moods) else { return false };
+        let text = tr!("The moods of {name}'s songs can be changed here once it has version {version} or newer.", name = netshare::short_name(&c.name), version = MOODS_SINCE);
+        self.show_note(text.to_string(), String::new());
+        true
+    }
+
+    /// 2.58: the profile chosen for the paired computer at `location` or with this `udn`, which a
+    /// new pairing with it keeps.
+    pub(crate) fn chosen_profile(&self, location: &str, udn: &str) -> String {
+        let link = self.state.remote_links.iter().find(|l| l.location == location || (!udn.is_empty() && l.udn == udn));
+        link.map(|l| l.profile.clone()).unwrap_or_default()
+    }
+
+    /// 2.58: shows the lists of the profile `id` of the other computer, now and whenever its
+    /// library is used on this device.
+    pub fn choose_connected_profile(&mut self, id: &str) {
+        self.connlib.picker = false;
+        let Some(c) = self.connlib.connected.as_mut() else { return };
+        c.wanted = id.to_string();
+        if c.profile != id {
+            c.fetch(None);
+        }
+        let location = c.location.clone();
+        if let Some(l) = self.state.remote_links.iter_mut().find(|l| l.location == location) {
+            l.profile = id.to_string();
+        }
+        self.state_dirty = true;
+    }
+
+    /// 2.58: Who's Listening? was closed without a choice: the lists shown now stay this device's,
+    /// whoever uses that computer later.
+    pub(crate) fn keep_connected_profile(&mut self) {
+        let now = self.connlib.connected.as_ref().map(|c| c.profile.clone()).unwrap_or_default();
+        self.choose_connected_profile(&now);
+    }
+
+    /// 2.58: whether the computer whose library is in use can be asked for another profile.
+    pub(crate) fn can_add_connected_profile(&self) -> bool {
+        self.connlib.connected.as_ref().is_some_and(|c| c.tells_moods && c.profiles.len() < profiles::MAX_PROFILES)
+    }
+
+    /// 2.58: a new profile on the computer whose library is in use; it is this device's as soon
+    /// as that computer tells it (`connected_profile_made()`).
+    pub fn new_connected_profile(&mut self, name: &str) -> Result<(), String> {
+        let Some(c) = self.connlib.connected.as_mut() else { return Ok(()) };
+        let there = profiles::Profiles { profiles: c.profiles.clone(), ..Default::default() };
+        let name = there.check_name(name, "").map_err(crate::profilewin::problem_text)?;
+        c.making = Some((name.clone(), Instant::now()));
+        c.send(vec![Change::NewProfile { name }]);
+        c.next_poll = Instant::now() + MADE_SOON;
+        Ok(())
+    }
+
+    /// 2.58: the profile that computer was asked to make is there: it is this device's now. Says so
+    /// when it does not come.
+    fn connected_profile_made(&mut self) {
+        let Some(c) = self.connlib.connected.as_mut() else { return };
+        let Some((name, since)) = &c.making else { return };
+        let same = |p: &&Profile| realhires::pyunicode::casefold(&p.name) == realhires::pyunicode::casefold(name);
+        if let Some(id) = c.profiles.iter().find(same).map(|p| p.id.clone()) {
+            c.making = None;
+            self.choose_connected_profile(&id);
+        } else if since.elapsed() > MADE_LATE {
+            let text = tr!("{name} did not make the profile “{profile}”. Try again when it can be reached.", name = netshare::short_name(&c.name), profile = name).to_string();
+            c.making = None;
+            self.show_note(text, String::new());
+        } else {
+            c.next_poll = c.next_poll.min(Instant::now() + MADE_SOON);
+        }
     }
 
     /// Back to this computer's own library.
@@ -652,11 +846,14 @@ impl Player {
     /// This computer's own likes, dislikes, playlists and play history, in place of those of the
     /// library left.
     fn put_own_back(&mut self, c: Connected) {
-        if !c.unsent.is_empty() {
+        for (whose, changes) in &c.unsent {
             // the last changes, if the other computer answers now
-            let _ = c.jobs.send(Job::Send(c.unsent.clone()));
+            let _ = c.jobs.send(Job::Send(whose.clone(), changes.clone()));
         }
+        self.connlib.picker = false;
         c.own.put_into(&mut self.state);
+        self.load_moods(); // 2.58
+        self.moods_changed();
         let mirror_lib = std::mem::replace(&mut self.history, c.own_history);
         drop(mirror_lib);
         let _ = std::fs::remove_file(&c.mirror);
@@ -674,9 +871,11 @@ impl Player {
         if changes.is_empty() {
             return;
         }
-        c.seq += 1;
-        c.last_send = c.seq;
-        let _ = c.jobs.send(Job::Send(changes));
+        if changes.iter().any(|c| matches!(c, Change::OwnMood { .. } | Change::DeleteOwnMood { .. } | Change::SongMoods { .. })) {
+            // 2.58: what the analysis there makes of it is worth seeing soon
+            c.next_poll = c.next_poll.min(Instant::now() + MOODS_BACK);
+        }
+        c.send(changes);
     }
 
     /// A play heard here of a song of the connected library (already in the mirror).
@@ -687,9 +886,7 @@ impl Player {
         let play = play_of(track, started, seconds, self.play_place());
         let Some(c) = self.connlib.connected.as_mut() else { return };
         if let Some(change) = connlib::plays_change(&[play]) {
-            c.seq += 1;
-            c.last_send = c.seq;
-            let _ = c.jobs.send(Job::Send(vec![change]));
+            c.send(vec![change]);
         }
     }
 
@@ -716,27 +913,48 @@ impl Player {
         }
         let server = self.net.server.as_ref().filter(|s| !s.is_media_only())?;
         let data = Data::of(&self.state);
+        let (list, in_use) = (&self.profiles.list, self.profile_in_use());
+        let (profiles, profile) = if list.enabled { (list.profiles.clone(), in_use) } else { (vec![], String::new()) };
         let mut h = std::collections::hash_map::DefaultHasher::new();
         server.port.hash(&mut h); // 2.53: the songs' addresses hold it
         self.lib.gen.hash(&mut h);
         self.remote.songs_gen.hash(&mut h);
-        self.history_gen.hash(&mut h);
-        data.liked.hash(&mut h);
-        data.disliked.hash(&mut h);
-        for p in &data.playlists {
-            (&p.id, &p.name, &p.songs, p.created.to_bits()).hash(&mut h);
+        self.moods_key().hash(&mut h); // 2.58 (while songs are analysed, once it is done)
+        for p in &profiles {
+            (&p.id, &p.name, &p.colour, &p.picture).hash(&mut h);
         }
-        // below 2^53, so JSON readers of every kind keep it exactly
-        Some(Offer { generation: h.finish() & ((1 << 53) - 1), media_port: server.port, data, history: self.history.as_ref().map(|l| l.path.clone()) })
+        let songs_generation = remote::generation(h.clone());
+        self.history_gen.hash(&mut h);
+        profile.hash(&mut h);
+        data.hash_into(&mut h);
+        Some(Offer {
+            generation: remote::generation(h),
+            media_port: server.port,
+            data,
+            history: self.history.as_ref().map(|l| l.path.clone()),
+            moods: Some([self.moods.map.clone(), self.moods.analysed.clone()]),
+            profiles,
+            profile,
+            songs_generation,
+        })
     }
 
-    /// Changes another computer made to this library (likes, dislikes, playlists, plays).
-    pub(crate) fn apply_library_changes(&mut self, changes: &[Change]) {
+    /// Changes another computer made to this library (likes, dislikes, playlists, moods, plays);
+    /// 2.58: to the lists of the profile `whose` ("": of the one in use).
+    pub(crate) fn apply_library_changes(&mut self, whose: &str, changes: &[Change]) {
         if self.connlib.connected.is_some() {
             return;
         }
+        for c in changes {
+            if let Change::NewProfile { name } = c {
+                self.add_profile_from_afar(name);
+            }
+        }
         let Some(songs) = self.remote.hub.as_ref().map(|h| h.songs()) else { return };
         let path_of = |code: &str| songs.path_of(code).map(str::to_string);
+        if !whose.is_empty() && whose != self.profile_in_use() {
+            return self.apply_to_profile(whose, changes, &path_of);
+        }
         let applied = connlib::apply(changes, &mut self.state, &path_of);
         if !applied.plays.is_empty() {
             if let Some(h) = &self.history {
@@ -747,6 +965,44 @@ impl Player {
         if applied.changed {
             self.likes_gen += 1;
             self.save_state();
+        }
+        if applied.moods {
+            for (old, new) in &applied.renamed_moods {
+                self.mood_renamed(old, new);
+            }
+            for name in &applied.deleted_moods {
+                self.mood_deleted(name);
+            }
+            self.moods_changed();
+        }
+    }
+
+    /// 2.58: a paired device made a profile here. Profiles are turned on for the first one: what
+    /// this computer has becomes its user's own profile, and stays in use.
+    fn add_profile_from_afar(&mut self, name: &str) {
+        self.set_profiles_on(true);
+        if let Err(e) = self.add_profile(name) {
+            realhires::applog::warning("Profiles", &format!("A paired device asked for a new profile: {e}"));
+        }
+    }
+
+    /// 2.58: ... of a profile that is not in use on this computer now.
+    fn apply_to_profile(&mut self, whose: &str, changes: &[Change], path_of: &dyn Fn(&str) -> Option<String>) {
+        if self.profiles.list.get(whose).is_none() {
+            realhires::applog::warning("Network", "A paired device changed the lists of a profile that is not there any more; nothing was changed.");
+            return;
+        }
+        let mut plays = vec![];
+        let changed = profiles::change_state(whose, |state| {
+            let applied = connlib::apply(changes, state, path_of);
+            plays = applied.plays;
+            applied.changed
+        });
+        if let Err(e) = changed {
+            realhires::applog::warning("Network", &format!("What a paired device changed in another profile's lists could not be saved: {e}"));
+        }
+        if let Some(h) = self.history.as_ref().filter(|_| !plays.is_empty()) {
+            h.add_plays_of(&profiles::plays_key(whose), &plays);
         }
     }
 
@@ -801,12 +1057,18 @@ impl Player {
         let trying = c.waiting() || (c.connecting().is_some() && c.connected.is_none() && !c.error.is_empty());
         let mut error = String::new();
         let mut buttons: Vec<(&str, Act)> = vec![];
+        let mut who = String::new();
         let own = tr!("Use This Computer's Library");
         let text = if let Some(u) = &c.connected {
             if !u.error.is_empty() {
                 error = self.connected_error(&u.name, &u.error, true);
             } else {
                 error = realhires::i18n::tr_text(self.link_trouble()); // 2.55: no song gets through
+            }
+            if let Some(p) = u.profile() {
+                who = tr!("Profile: {name}…", name = p.name).to_string();
+            } else if self.can_add_connected_profile() {
+                who = tr!("Add Profile").to_string();
             }
             buttons.push((tr!("Disconnect"), Act::Leave));
             tr!("Using the library of {name}.", name = name).to_string()
@@ -847,6 +1109,13 @@ impl Player {
             ui.label(RichText::new(text).color(pal.text).strong());
             if !error.is_empty() {
                 ui.label(RichText::new(error).color(pal.accent));
+            }
+            if !who.is_empty() {
+                let r = ui.button(who).on_hover_text(tr!("Whose likes, playlists, moods and history are used."));
+                self.connlib.profile_button = Some(r.rect);
+                if r.clicked() {
+                    self.connlib.picker = true; // 2.58
+                }
             }
             for (label, what) in buttons {
                 if ui.button(label).clicked() {
@@ -910,7 +1179,7 @@ impl Player {
                 let player = self.remote.players.iter().find(|p| same(&p.location)).map(|p| p.location.clone());
                 ui.label(
                     RichText::new(tr!(
-                        "To use this library as this computer's own, with its playlists and likes, pair this computer with it: choose it under Players to control on the Network page."
+                        "To use this library as this computer's own, with its playlists and likes, pair this computer with it: choose it under Your devices on the Network page."
                     ))
                     .color(pal.secondary),
                 );

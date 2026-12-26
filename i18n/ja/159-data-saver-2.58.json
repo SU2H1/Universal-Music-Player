@@ -1,0 +1,16 @@
+{
+  "strings": {
+    "Data saver": "データの節約",
+    "A smaller version from the computer": "コンピューターからの小さい版",
+    "Save mobile data": "モバイルデータを節約",
+    "While the phone uses mobile data, the songs of your computer's library come in a smaller version that the computer makes of them (Opus, 256 kbps: about 115 MB an hour, where lossless songs take 300 MB to more than 1 GB). On Wi-Fi they come as they are, and songs you download always do. Songs in a lossy format are sent as they are. The computer needs version 2.58.0 or newer.": "スマートフォンがモバイルデータを使っている間、コンピューターのライブラリの曲は、コンピューターが作る小さい版で届きます（Opus、256 kbps：1時間に約115 MB。可逆形式の曲は300 MBから1 GB以上になります）。Wi-Fiでは元のまま届き、ダウンロードする曲は常に元のままです。非可逆形式の曲は元のまま送られます。コンピューターにはバージョン2.58.0以降が必要です。",
+    "Profile: {name}…": "プロフィール：{name}…",
+    "Whose likes, playlists, moods and history are used.": "誰の「好き」、プレイリスト、ムード、再生履歴を使うかを選びます。",
+    "Who's Listening on {name}?": "{name}で誰が聴いていますか？",
+    "The moods of {name}'s songs can be changed here once it has version {version} or newer.": "{name}がバージョン{version}以降になると、その曲のムードをここで変更できます。",
+    "The moods of {name}'s songs are shown here once it has version {version} or newer.": "{name}がバージョン{version}以降になると、その曲のムードがここに表示されます。"
+  },
+  "patterns": {
+    "The song came in a smaller version (Opus, {kbps:num} kbps), to save mobile data ({n:num})": "モバイルデータを節約するため、曲は小さい版（Opus、{kbps} kbps）で届きました（{n}）"
+  }
+}

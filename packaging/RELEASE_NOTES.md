@@ -1,16 +1,20 @@
 **Desktop version.** This release is the desktop app for Windows, macOS and Linux. The Android app is separate and is not part of this release.
 
-## What's new in 2.57.0
+## What's new in 2.58.0
 
-**The song plays, and its music video goes with it (Windows and macOS).** Watch Music Video now leaves your song playing, and the video runs beside it without a sound: it starts where the song is, pauses, plays and moves with it, and begins again when it is shorter than the song. No captions, and the best quality the video has (YouTube may lower it on a slow connection).
+### For your phone, and other computers that use this library
 
-**Hear the Video.** The button above the video turns it around: the video is heard, and the song goes on in silence, so the seek bar, Play, the volume and the lyrics still work. **Hear the Song** turns it back. When the video is longer than the song, it plays to its end before the next song.
+These need Android 1.11.0 on the phone (or 2.58.0 on the other computer).
 
-**The video goes on while you look at other pages**, in a small window that you can move and close.
+- **Moods are shared.** This computer's songs show their moods there too. A mood that is changed there, or one of your own that is made, renamed or deleted, is saved here.
+- **Everyone has their own profile.** When this computer has several profiles, the phone asks whose likes, playlists, moods and history it should use. That can be a different profile from the one in use here, and both stay apart. **Add Profile** makes a new one here from the phone or the other computer.
+- **Less mobile data.** While the phone is on mobile data, this computer sends lossless songs in a smaller version (Opus, 256 kbps), about 115 MB an hour. On Wi-Fi the songs go out exactly as they are.
+- A like, or a song that was played, no longer sends the whole library list again.
 
-**Your own video files.** Right-click **Watch Music Video** on Now Playing and choose **Music Video File…** (or **Music Video Address…** for an address or an embed code). A video file works on Linux too.
+### A simpler Network page
 
-**For add-ons:** a stage can show the song's music video, which the Karaoke add-on will use.
+- **Your devices** is at the top, with both ways to pair: **Show a Code…** for a phone or computer that should open this library, and **Add a Computer…** for one whose library you want here.
+- Under it are **Copy songs to a phone** and **Music on the local network**. Everything the page had before is still there.
 
 ## Download
 

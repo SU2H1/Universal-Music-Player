@@ -60,7 +60,7 @@ fn computer(dir: &Path) -> Computer {
     let media = netshare::Server::start(cfg, netshare::Library::new(&tracks, &[], &Default::default())).unwrap();
     let mut state = PlayerState::default();
     state.set_liked(&tracks[1].path, true);
-    hub.set_offer(Some(Offer { generation: 7, media_port: media.port, data: Data::of(&state), history: Some(dir.join("history.sqlite")) }));
+    hub.set_offer(Some(Offer { generation: 7, media_port: media.port, data: Data::of(&state), history: Some(dir.join("history.sqlite")), ..Default::default() }));
     Computer { hub, remote, media, node: node(dir, "pc", Duration::from_secs(60)), tracks }
 }
 
@@ -135,7 +135,7 @@ fn a_phone_pairs_by_code_and_uses_the_library_through_its_door() {
     // ---- its door: nothing is connected before it is used
     let port = phone.reach(&got.key, 0).unwrap();
     assert_eq!(phone.reach(&got.key, 0).unwrap(), port, "one door for a computer");
-    let door = Link { name: got.name, location: format!("http://127.0.0.1:{port}/description.xml"), udn: got.id, token: got.token.clone(), phone: false, key: got.key.clone() };
+    let door = Link { name: got.name, location: format!("http://127.0.0.1:{port}/description.xml"), udn: got.id, token: got.token.clone(), phone: false, key: got.key.clone(), ..Default::default() };
     assert_eq!(Link::from_json(&door.to_json()).unwrap(), door);
     assert_eq!(phone.way(&got.key), None);
     pc.let_in();
@@ -145,13 +145,13 @@ fn a_phone_pairs_by_code_and_uses_the_library_through_its_door() {
 
     // ---- the library, its changes, the songs and the covers
     let base = door.base();
-    let snap = remote::library(&base, &door.token, None).unwrap().expect("a snapshot");
+    let snap = remote::library(&base, &door.token, None, "").unwrap().expect("a snapshot");
     assert_eq!((snap.name.as_str(), snap.generation, snap.songs.len()), ("Office PC", 7, 3));
     assert_eq!(snap.liked, [netshare::song_hash(&pc.tracks[1].path)]);
-    assert_eq!(remote::library(&base, &door.token, Some(7)).unwrap(), None);
+    assert_eq!(remote::library(&base, &door.token, Some(7), "").unwrap(), None);
     let change = Change::Like { code: netshare::song_hash(&pc.tracks[0].path), on: true };
-    remote::send_changes(&base, &door.token, &[change.clone()]).unwrap();
-    assert_eq!(pc.hub.take_changes(), [change]);
+    remote::send_changes(&base, &door.token, &[change.clone()], "").unwrap();
+    assert_eq!(pc.hub.take_changes(), [(String::new(), vec![change])]);
     assert_eq!(remote::status(&base, &door.token).unwrap_err(), remote::NOT_CONTROLLED);
     std::fs::write(realhires::lyrics::sidecar(&pc.tracks[2].path, ".lrc"), "[00:01.00]A line\n").unwrap();
     let lyrics = remote::lyrics(&base, &door.token, &netshare::song_hash(&pc.tracks[2].path)).unwrap();
@@ -165,7 +165,7 @@ fn a_phone_pairs_by_code_and_uses_the_library_through_its_door() {
     // what the library does not need is not carried, and the token still counts
     assert_eq!(get(&format!("{base}/cds.xml"), None).0, 404);
     assert_eq!(get(&format!("{base}/"), None).0, 404);
-    assert_eq!(remote::library(&base, &"0".repeat(64), None).unwrap_err(), remote::NOT_PAIRED);
+    assert_eq!(remote::library(&base, &"0".repeat(64), None, "").unwrap_err(), remote::NOT_PAIRED);
     assert!(remote::pair(&base, "123456", "x", "y").is_err());
 
     // ---- not used for a while: closed, and made again by the next request
@@ -185,14 +185,14 @@ fn a_phone_pairs_by_code_and_uses_the_library_through_its_door() {
 
     // ---- the library is not shared now
     pc.node.serve(&pc.keys(), 0, 0);
-    assert_eq!(remote::library(&base, &door.token, None).unwrap_err(), link::NOT_OFFERED);
+    assert_eq!(remote::library(&base, &door.token, None, "").unwrap_err(), link::NOT_OFFERED);
 
     // ---- the pairing is removed on the computer, while another device stays paired
     let other = node(&dir, "other", Duration::from_secs(60));
     pc.hub.forget("uuid:phone");
     pc.hub.admit("Other", "uuid:other", &other.key());
     pc.let_in();
-    assert_eq!(remote::library(&base, &door.token, None).unwrap_err(), remote::NOT_PAIRED);
+    assert_eq!(remote::library(&base, &door.token, None, "").unwrap_err(), remote::NOT_PAIRED);
     phone.leave(&got.key);
     assert!(std::net::TcpStream::connect(("127.0.0.1", port)).is_err() || phone.way(&got.key).is_none());
 
@@ -211,7 +211,7 @@ fn the_connection_ends_with_the_library_2551() {
     let got = phone.pair(&pc.code(), "My Phone", "uuid:phone").unwrap();
     pc.let_in();
     let base = format!("http://127.0.0.1:{}", phone.reach(&got.key, 0).unwrap());
-    let library = || remote::library(&base, &got.token, None).unwrap().expect("a snapshot").songs.len();
+    let library = || remote::library(&base, &got.token, None, "").unwrap().expect("a snapshot").songs.len();
     assert_eq!(library(), 3);
     assert!(phone.way(&got.key).is_some());
 
@@ -219,8 +219,8 @@ fn the_connection_ends_with_the_library_2551() {
     let start = Instant::now();
     phone.done_with(&got.key);
     let change = Change::Like { code: netshare::song_hash(&pc.tracks[0].path), on: true };
-    remote::send_changes(&base, &got.token, &[change.clone()]).unwrap();
-    assert_eq!(pc.hub.take_changes(), [change]);
+    remote::send_changes(&base, &got.token, &[change.clone()], "").unwrap();
+    assert_eq!(pc.hub.take_changes(), [(String::new(), vec![change])]);
     assert!(phone.way(&got.key).is_some(), "not before that");
     wait_for("the end of the connection", || phone.way(&got.key).is_none());
     assert!(start.elapsed() < Duration::from_secs(15), "{:?}", start.elapsed());
@@ -283,6 +283,54 @@ fn songs_are_loaded_ahead_of_the_music_192() {
     phone.load_next(None);
 }
 
+/// 2.58 / Android 1.11, the data saver: on mobile data a song comes as Opus, made by the computer,
+/// and as it is once the phone is on Wi-Fi; one that is lossy, or saved on the phone, always does.
+#[test]
+fn songs_come_smaller_while_data_is_saved_258() {
+    let dir = folder("saver");
+    let pc = computer(&dir);
+    let make = |args: &[&str], to: &str| {
+        let ok = realhires::probe::command(realhires::probe::tool("ffmpeg")).args(["-v", "error", "-y"]).args(args).arg(to).status().unwrap().success();
+        assert!(ok, "{to}");
+    };
+    make(&["-f", "lavfi", "-i", "anoisesrc=d=20:c=pink:r=96000:a=0.3", "-ac", "2", "-sample_fmt", "s32", "-metadata", "title=Loud", "-metadata", "REPLAYGAIN_TRACK_GAIN=-7.10 dB"], &pc.tracks[0].path);
+    let mp3 = format!("{}.aac.m4a", pc.tracks[1].path);
+    make(&["-f", "lavfi", "-i", "sine=d=2", "-c:a", "aac"], &mp3);
+    std::fs::rename(&mp3, &pc.tracks[1].path).unwrap();
+    let phone = node(&dir, "phone", Duration::from_secs(60));
+    let got = phone.pair(&pc.code(), "My Phone", "uuid:phone").unwrap();
+    pc.hub.take_events();
+    pc.let_in();
+    phone.save_data(true);
+    let port = phone.reach(&got.key, 0).unwrap();
+    let song = |n: usize| format!("http://127.0.0.1:{port}/media/{}.flac", netshare::song_hash(&pc.tracks[n].path));
+    let file = |n: usize| std::fs::read(&pc.tracks[n].path).unwrap();
+
+    let (code, small) = get(&song(0), None);
+    assert_eq!((code, &small[..4], phone.is_small(&song(0))), (200, &b"OggS"[..], Some(true)));
+    assert!(small.len() < 900_000 && small.len() * 4 < file(0).len(), "{} of {}", small.len(), file(0).len());
+    let (code, end) = get(&song(0), Some(&format!("bytes={}-", small.len() - 5000)));
+    assert!(code == 206 && end == small[small.len() - 5000..]);
+    // FFmpeg, as the player: the whole song, its length and its tags, under the address of a FLAC
+    let info = realhires::probe::probe(&song(0)).unwrap();
+    assert_eq!((info.codec.as_str(), info.channels, info.duration.map(|d| d.round())), ("opus", 2, Some(20.0)));
+    assert_eq!(realhires::probe::tag(&info.tags, "title"), Some("Loud"));
+    assert_eq!(realhires::replaygain::read_tags(&song(0)).track_gain, Some(-7.1), "as loud as the file with the volume adjustment on");
+
+    assert_eq!((get(&song(1), None).1 == file(1), phone.is_small(&song(1))), (true, Some(false)), "lossy already");
+    let agent = ureq::AgentBuilder::new().try_proxy_from_env(false).build();
+    let mut saved = vec![];
+    agent.get(&song(0)).set("Cache-Control", "no-store").call().unwrap().into_reader().read_to_end(&mut saved).unwrap();
+    assert!(saved == file(0), "what is saved on the phone is the file");
+
+    phone.save_data(false);
+    assert!(get(&song(0), None).1 == small, "the song that plays stays what it is");
+    assert!(get(&song(2), None).1 == file(2));
+    std::thread::sleep(Duration::from_secs(11));
+    assert!(get(&song(0), None).1 == file(0), "played again on Wi-Fi");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 #[test]
 fn songs_of_the_phone_play_on_the_computer_and_only_linked_devices_get_an_unshared_library() {
     use realhires::playthere::{Item, Order, Request};
@@ -305,16 +353,16 @@ fn songs_of_the_phone_play_on_the_computer_and_only_linked_devices_get_an_unshar
     pc.hub.set_linked_only(true);
     let nearby = pc.hub.admit("Laptop", "uuid:laptop", "");
     let here = format!("http://127.0.0.1:{}", pc.remote.port);
-    assert_eq!(remote::library(&here, &nearby, None).unwrap_err(), realhires::connlib::NOT_SHARED);
-    assert!(remote::send_changes(&here, &nearby, &[]).is_ok());
+    assert_eq!(remote::library(&here, &nearby, None, "").unwrap_err(), realhires::connlib::NOT_SHARED);
+    assert!(remote::send_changes(&here, &nearby, &[], "").is_ok());
     let change = Change::Like { code: netshare::song_hash(&pc.tracks[0].path), on: true };
-    assert_eq!(remote::send_changes(&here, &nearby, &[change]).unwrap_err(), realhires::connlib::NOT_SHARED);
+    assert_eq!(remote::send_changes(&here, &nearby, &[change], "").unwrap_err(), realhires::connlib::NOT_SHARED);
 
     let phone = node(&dir, "phone", Duration::from_secs(60));
     let got = phone.pair(&pc.code(), "My Phone", "uuid:phone").unwrap();
     pc.let_in();
     let base = format!("http://127.0.0.1:{}", phone.reach(&got.key, 0).unwrap());
-    assert!(remote::library(&base, &got.token, None).unwrap().is_some(), "a linked device gets it");
+    assert!(remote::library(&base, &got.token, None, "").unwrap().is_some(), "a linked device gets it");
 
     // ---- a song that only the phone has, and one of the computer's own library
     let own = dir.join("of the phone.flac");
@@ -377,7 +425,7 @@ fn a_code_works_once_and_only_while_it_is_shown() {
     assert_eq!(pc.node.offered(), Offered::Nothing);
     // nobody shares: the door says that the computer did not answer
     let door = phone.reach(&pc.node.key(), 0).unwrap();
-    let why = remote::library(&format!("http://127.0.0.1:{door}"), &"0".repeat(64), None).unwrap_err();
+    let why = remote::library(&format!("http://127.0.0.1:{door}"), &"0".repeat(64), None, "").unwrap_err();
     assert_eq!(why, link::NO_ANSWER);
     let _ = std::fs::remove_dir_all(&dir);
 }

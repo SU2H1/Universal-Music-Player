@@ -164,6 +164,7 @@ impl Player {
             }
         });
         if self.connlib.is_connected() {
+            self.mood_menu(ui, paths); // 2.58: saved there
             // 2.16: another computer's library in use: liked and put in playlists there
             if let Some(id) = self.table_playlist.clone() {
                 ui.separator();

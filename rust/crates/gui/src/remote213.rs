@@ -329,7 +329,7 @@ fn another_computers_player_is_paired_and_controlled_213() {
     p.go(Page::Network(String::new()));
     run_until(&ctx, &mut p, "the search", |p| p.net.searched && !p.net.searching);
     assert_eq!(p.remote.players.len(), 1, "{:?}", p.remote.players);
-    wait_text(&ctx, &mut p, "Players to control");
+    wait_text(&ctx, &mut p, "Your devices");
     let row = wait_text(&ctx, &mut p, "Office PC");
     let has = |texts: &[(String, Rect)], t: &str| texts.iter().any(|(s, _)| s.starts_with(t));
     assert!(has(&settle(&ctx, &mut p), "Not paired yet · 127.0.0.1"));

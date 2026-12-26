@@ -24,6 +24,7 @@ use std::time::{Duration, Instant};
 use sha1::{Digest, Sha1};
 
 use crate::musiclib::{self, Track};
+use crate::smaller::{self, Smaller};
 use crate::upnp::{self, Entry, CONNECTION_MANAGER, CONTENT_DIRECTORY, MEDIA_SERVER, SSDP_ADDR, SSDP_PORT};
 
 /// The port the server asks for first (another copy on the network can be added by its
@@ -355,6 +356,8 @@ struct Shared {
     /// 2.13 (batch 2): a server only for the network players (sharing off): no description,
     /// no ContentDirectory, no SSDP
     media_only: bool,
+    /// 2.58: the songs as a phone on mobile data asks for them
+    smaller: Smaller,
 }
 
 /// A running media server; dropping it (or `stop()`) says goodbye and ends its threads.
@@ -408,6 +411,7 @@ impl Server {
             served: AtomicUsize::new(0),
             extra: RwLock::new(HashMap::new()),
             media_only,
+            smaller: Smaller::default(),
         });
         let mut threads = vec![];
         let s = shared.clone();
@@ -710,7 +714,12 @@ pub(crate) fn ssdp_serve(sock: UdpSocket, stop: &AtomicBool, udn: &str, kinds: &
 }
 
 fn serve(listener: TcpListener, shared: Arc<Shared>, port: u16) {
+    let mut tidied = Instant::now();
     while !shared.stop.load(Ordering::Relaxed) {
+        if tidied.elapsed() > Duration::from_secs(60) {
+            tidied = Instant::now();
+            shared.smaller.tidy();
+        }
         match listener.accept() {
             Ok((stream, peer)) => {
                 if !upnp::is_local(peer.ip()) {
@@ -868,7 +877,15 @@ fn handle(mut stream: TcpStream, shared: &Shared, port: u16) -> std::io::Result<
         ("GET" | "HEAD", p) if p.starts_with("/media/") => {
             let hash = p["/media/".len()..].split('.').next().unwrap_or("");
             match find(hash) {
-                Some(f) => send_file(&mut stream, &f, req.headers.get("range").map(String::as_str), head),
+                Some(f) => {
+                    let range = req.headers.get("range").map(String::as_str);
+                    // 2.58: the data saver of a phone (`smaller.rs`)
+                    let small = req.headers.get(&smaller::ASKS.to_ascii_lowercase()).and_then(|_| shared.smaller.of(&f));
+                    match small {
+                        Some(s) => send_small(&mut stream, &s, range, head),
+                        None => send_file(&mut stream, &f, range, head),
+                    }
+                }
                 None => respond(&mut stream, 404, "Not Found", &[], b"", head),
             }
         }
@@ -923,11 +940,26 @@ fn send_file(stream: &mut TcpStream, path: &str, range: Option<&str>, head: bool
         ("transferMode.dlna.org", "Streaming".to_string()),
         ("contentFeatures.dlna.org", "DLNA.ORG_OP=01;DLNA.ORG_FLAGS=01700000000000000000000000000000".to_string()),
     ];
+    send_part(stream, &dlna, len, range, head, &mut |buf, at| {
+        file.seek(SeekFrom::Start(at))?;
+        file.read(buf)
+    })
+}
+
+/// 2.58: a song in its smaller version.
+fn send_small(stream: &mut TcpStream, small: &smaller::Small, range: Option<&str>, head: bool) -> std::io::Result<()> {
+    let headers = [("Content-Type", smaller::MIME.to_string()), ("Accept-Ranges", "bytes".to_string()), (smaller::SENT, smaller::label())];
+    send_part(stream, &headers, small.len, range, head, &mut |buf, at| small.read_at(buf, at))
+}
+
+/// Answers with `len` bytes, or the part of them that was asked for, from `read` (into the buffer,
+/// from a byte on).
+fn send_part(stream: &mut TcpStream, headers: &[(&str, String)], len: u64, range: Option<&str>, head: bool, read: &mut dyn FnMut(&mut [u8], u64) -> std::io::Result<usize>) -> std::io::Result<()> {
     let (first, last, code, reason) = match range {
         Some(r) => match parse_range(r, len) {
             Some((a, b)) => (a, b, 206, "Partial Content"),
             None if r.trim().starts_with("bytes=") && len > 0 => {
-                let mut h: Vec<(&str, String)> = dlna.to_vec();
+                let mut h: Vec<(&str, String)> = headers.to_vec();
                 h.push(("Content-Range", format!("bytes */{len}")));
                 return respond(stream, 416, "Range Not Satisfiable", &h, b"", head);
             }
@@ -936,7 +968,7 @@ fn send_file(stream: &mut TcpStream, path: &str, range: Option<&str>, head: bool
         None => (0, len.saturating_sub(1), 200, "OK"),
     };
     let count = if len == 0 { 0 } else { last - first + 1 };
-    let mut h: Vec<(&str, String)> = dlna.to_vec();
+    let mut h: Vec<(&str, String)> = headers.to_vec();
     h.push(("Content-Length", count.to_string()));
     if code == 206 {
         h.push(("Content-Range", format!("bytes {first}-{last}/{len}")));
@@ -945,17 +977,16 @@ fn send_file(stream: &mut TcpStream, path: &str, range: Option<&str>, head: bool
     if head || count == 0 {
         return Ok(());
     }
-    file.seek(SeekFrom::Start(first))?;
-    let mut left = count;
+    let mut at = first;
     let mut buf = vec![0u8; 64 * 1024];
-    while left > 0 {
-        let want = (left as usize).min(buf.len());
-        let n = file.read(&mut buf[..want])?;
+    while at <= last {
+        let want = ((last - at + 1) as usize).min(buf.len());
+        let n = read(&mut buf[..want], at)?;
         if n == 0 {
             break;
         }
         stream.write_all(&buf[..n])?;
-        left -= n as u64;
+        at += n as u64;
     }
     stream.flush()
 }

@@ -192,6 +192,7 @@ fn songs_go_to_the_phone_over_a_usb_cable_245() {
     phone.until(&mut p, "the list", |_| files("library-") == 1);
     p.net.search_target = Some(([127, 0, 0, 1], 9).into());
     p.go(Page::Network(String::new()));
+    phone.press(&mut p, "Copy songs from a computer");
     phone.wait(&mut p, "Connect this phone to the computer with a USB cable");
     assert!(!p.remote_serves(), "nothing of the network is needed");
     // (the list follows the playlists)
@@ -271,6 +272,7 @@ fn songs_go_to_the_phone_over_a_usb_cable_245() {
     phone.until(&mut p, "the note to go", |_| files("from-computer-") == 0);
     assert_eq!(files("library-"), 1);
     p.go(Page::Network(String::new()));
+    phone.press(&mut p, "Copy songs from a computer");
     phone.wait(&mut p, "From ");
     drop(p);
     let _ = std::fs::remove_dir_all(&tmp);

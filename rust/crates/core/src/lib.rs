@@ -85,6 +85,7 @@ pub mod recommend;
 pub mod report;
 pub mod settings;
 pub mod smarttabs;
+pub mod smaller;
 pub mod stats;
 pub mod streaks;
 pub mod recap;

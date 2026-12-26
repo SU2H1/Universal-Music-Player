@@ -2615,6 +2615,8 @@ impl Engine {
             network: false,
             codec: String::new(),
             lossy: s.song.is_lossy,
+            // (the app knows how a paired computer's song came, `Player::output_info()`)
+            smaller: false,
             verdict: None,
             exclusive,
             song_rate: s.song.rate,

@@ -216,6 +216,7 @@ mod style;
 mod themes211;
 mod themeswitch;
 mod netpage;
+mod networkpage;
 mod playhere; // 2.53: the songs a paired phone plays on this computer
 mod playon;
 mod playthere; // 2.53: Play On a paired computer
@@ -270,6 +271,10 @@ mod playthere253;
 mod connlyrics2551;
 #[cfg(test)]
 mod phonedownload110;
+#[cfg(test)]
+mod connmoods258; // 2.58 / Android 1.11.0: the moods and profiles of a computer whose library is in use
+#[cfg(test)]
+mod networkpage258; // 2.58 / Android 1.11: the simpler Network page
 #[cfg(test)]
 mod link255; // 2.55 / Android 1.9.0: a computer's library from any network, by a code
 #[cfg(test)]

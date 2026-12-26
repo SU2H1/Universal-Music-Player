@@ -139,7 +139,7 @@ fn changes_until(ctx: &egui::Context, p: &mut Player, hub: &Hub, what: &str, don
     let t0 = Instant::now();
     let mut got = vec![];
     loop {
-        got.extend(hub.take_changes());
+        got.extend(hub.take_changes().into_iter().flat_map(|(_, c)| c));
         if done(&got) {
             return got;
         }
@@ -182,7 +182,7 @@ fn another_computers_library_is_used_here_and_changed_there_216() {
     let hub = Hub::new("Office PC", vec![]);
     hub.set_songs(remote::Songs::new(&pc_songs));
     hub.set_control(false);
-    let offer = |generation: u64, pc: &PlayerState| Offer { generation, media_port: media.port, data: Data::of(pc), history: Some(pc_history.clone()) };
+    let offer = |generation: u64, pc: &PlayerState| Offer { generation, media_port: media.port, data: Data::of(pc), history: Some(pc_history.clone()), ..Default::default() };
     hub.set_offer(Some(offer(1, &pc)));
     let server = remote::Server::start(
         remote::Config { port: 0, ssdp_port: free_udp_port(), announce: false, udn: netshare::udn_for("office-remote"), covers: Some(tmp.join("pc-rc")) },
@@ -220,7 +220,7 @@ fn another_computers_library_is_used_here_and_changed_there_216() {
     // ---- paired (as the Network page pairs): its page has Use This Library
     let code = hub.new_code();
     let (token, name, udn) = remote::pair(&base, &code, "Studio Mac", "uuid:studio-mac").unwrap();
-    p.state.remote_links.push(Link { name, location: location.clone(), udn, token, phone: false, key: String::new() });
+    p.state.remote_links.push(Link { name, location: location.clone(), udn, token, phone: false, key: String::new(), ..Default::default() });
     p.go(Page::Network(crate::remotectl::remote_key(&location)));
     wait_text(&ctx, &mut p, "Its library");
     wait_text(&ctx, &mut p, "Shows its songs, playlists and likes on every page here");
@@ -359,14 +359,14 @@ fn this_library_is_used_by_a_paired_computer_216() {
     assert_eq!(remote::status(&base, &token).unwrap_err(), remote::NOT_CONTROLLED, "not controlled");
 
     // ---- its library, by code
-    let snap = remote::library(&base, &token, None).unwrap().expect("the library");
+    let snap = remote::library(&base, &token, None, "").unwrap().expect("the library");
     assert_eq!(snap.name, "Office PC");
     assert_eq!(snap.media_port, p.net.server.as_ref().unwrap().port);
     assert_eq!(snap.songs.len(), 2);
     assert!(snap.liked.is_empty());
     let text = snap.to_json();
     assert!(!text.contains("Desk Album/0") && !text.contains("Desk Album\\\\0"), "never a path: {text}");
-    assert_eq!(remote::library(&base, &token, Some(snap.generation)).unwrap(), None, "unchanged");
+    assert_eq!(remote::library(&base, &token, Some(snap.generation), "").unwrap(), None, "unchanged");
 
     // ---- its changes, saved here as this library's own
     let code1 = netshare::song_hash(&songs[0].path);
@@ -376,7 +376,7 @@ fn this_library_is_used_by_a_paired_computer_216() {
         Change::Playlist { id: "mac-list".into(), name: "From the Mac".into(), created: 5.0, songs: vec![code2.clone(), code1.clone()], before: None },
         Change::Plays(vec![Play { path: code1.clone(), started: 1_700_000_100.0, seconds: 2.5, duration: 3.0, title: "One".into(), ..Default::default() }]),
     ];
-    remote::send_changes(&base, &token, &changes).unwrap();
+    remote::send_changes(&base, &token, &changes, "").unwrap();
     run_until(&ctx, &mut p, "the changes", |p| p.state.is_liked(&songs[1].path) && p.state.playlist("mac-list").is_some());
     assert_eq!(p.state.playlist("mac-list").unwrap().songs, [songs[1].path.clone(), songs[0].path.clone()]);
     assert!(p.recently_played().iter().any(|(x, _)| *x == songs[0].path), "the play is in this library's history");
@@ -385,7 +385,7 @@ fn this_library_is_used_by_a_paired_computer_216() {
     // offered again with them
     let t0 = Instant::now();
     let again = loop {
-        if let Some(s) = remote::library(&base, &token, Some(snap.generation)).unwrap() {
+        if let Some(s) = remote::library(&base, &token, Some(snap.generation), "").unwrap() {
             break s;
         }
         assert!(t0.elapsed() < Duration::from_secs(20), "the library changed");

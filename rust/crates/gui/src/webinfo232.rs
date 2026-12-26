@@ -739,10 +739,10 @@ fn phone_tap(ctx: &egui::Context, p: &mut Player, at: egui::Pos2) {
 }
 
 /// The network the tests' phone is on is mobile data while this lives (`netpolicy::TEST_METERED`).
-struct Metered;
+pub(crate) struct Metered;
 
 impl Metered {
-    fn on(on: bool) {
+    pub(crate) fn on(on: bool) {
         crate::netpolicy::TEST_METERED.store(on, Ordering::Relaxed);
     }
 }

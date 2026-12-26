@@ -30,6 +30,7 @@ use crate::firewall::Firewall;
 use crate::phonelibrary::Stand;
 use crate::phonelibrary253::{at, free_udp_port, hit, isolate, phone, row, run, run_until, settle, shows, song, tap, tap_hit, tap_row, type_into, Texts, W};
 use crate::player::{Page, Player};
+use crate::webinfo232::Metered;
 
 fn config(dir: &Path, name: &str) -> Config {
     Config { key: dir.join(format!("{name}.key")), idle: Duration::from_secs(60), internet: false, proton: None, relay: None }
@@ -39,7 +40,7 @@ fn config(dir: &Path, name: &str) -> Config {
 
 const DESK: egui::Vec2 = vec2(1024.0, 768.0);
 
-fn desk(ctx: &egui::Context, p: &mut Player, events: Vec<Event>) -> Texts {
+pub(crate) fn desk(ctx: &egui::Context, p: &mut Player, events: Vec<Event>) -> Texts {
     fn walk(shape: &egui::Shape, out: &mut Texts) {
         match shape {
             egui::Shape::Text(t) => out.push((t.galley.text().to_string(), t.visual_bounding_rect())),
@@ -55,7 +56,7 @@ fn desk(ctx: &egui::Context, p: &mut Player, events: Vec<Event>) -> Texts {
     v
 }
 
-fn desk_until(ctx: &egui::Context, p: &mut Player, what: &str, mut done: impl FnMut(&mut Player, &Texts) -> bool) -> Texts {
+pub(crate) fn desk_until(ctx: &egui::Context, p: &mut Player, what: &str, mut done: impl FnMut(&mut Player, &Texts) -> bool) -> Texts {
     let t0 = Instant::now();
     loop {
         let t = desk(ctx, p, vec![]);
@@ -67,7 +68,7 @@ fn desk_until(ctx: &egui::Context, p: &mut Player, what: &str, mut done: impl Fn
     }
 }
 
-fn click(ctx: &egui::Context, p: &mut Player, text: &str) {
+pub(crate) fn click(ctx: &egui::Context, p: &mut Player, text: &str) {
     let seen = |t: &Texts| t.iter().rev().find(|(s, r)| s == text && r.top() > 60.0 && r.bottom() < DESK.y).map(|(_, r)| r.center());
     let mut place: Option<Pos2> = None;
     desk_until(ctx, p, text, |_, t| {
@@ -90,13 +91,13 @@ fn code_in(t: &Texts) -> Option<String> {
     t.iter().map(|(s, _)| s).find(|s| is(s) && *s != "ABCD EFGH").cloned() // (not the hint in the box for another computer's)
 }
 
-struct Asked {
+pub(crate) struct Asked {
     open: Arc<AtomicBool>,
     says_yes: Arc<AtomicBool>,
     times: Arc<AtomicUsize>,
 }
 
-fn firewall(open: bool, says_yes: bool) -> (Firewall, Asked) {
+pub(crate) fn firewall(open: bool, says_yes: bool) -> (Firewall, Asked) {
     let a = Asked { open: Arc::new(open.into()), says_yes: Arc::new(says_yes.into()), times: Default::default() };
     let (open, open2, yes, times) = (a.open.clone(), a.open.clone(), a.says_yes.clone(), a.times.clone());
     let ask = move || {
@@ -109,7 +110,7 @@ fn firewall(open: bool, says_yes: bool) -> (Firewall, Asked) {
     (Firewall { allowed: Arc::new(move || Some(open.load(Ordering::SeqCst))), ask: Arc::new(ask) }, a)
 }
 
-fn computer(ctx: &egui::Context, tmp: &Path, cfg: &Settings, wall: Firewall) -> Player {
+pub(crate) fn computer(ctx: &egui::Context, tmp: &Path, cfg: &Settings, wall: Firewall) -> Player {
     let mut p = Player::new(ctx, cfg.clone(), vec![]);
     p.net.search_target = Some(std::net::SocketAddr::from(([127, 0, 0, 1], free_udp_port())));
     p.play_on.target = p.net.search_target;
@@ -143,7 +144,7 @@ fn a_phone_is_let_in_by_a_code_from_any_network_255() {
 
     // ---- Show a Code…: one question of the firewall, then the code
     p.go(Page::Network(String::new()));
-    desk_until(&ctx, &mut p, "the page", |_, t| shows(t, "Your library from anywhere"));
+    desk_until(&ctx, &mut p, "the page", |_, t| shows(t, "Your devices"));
     click(&ctx, &mut p, "Show a Code…");
     let t = desk_until(&ctx, &mut p, "the code", |_, t| code_in(t).is_some());
     assert_eq!(asked.times.load(Ordering::SeqCst), 1);
@@ -158,7 +159,7 @@ fn a_phone_is_let_in_by_a_code_from_any_network_255() {
     let t = desk_until(&ctx, &mut p, "the pairing", |p, t| {
         shows(t, "My Phone is paired. It can use this library and control this player from anywhere while this app is open.") && p.net.server.is_some() && p.remote.server.is_some()
     });
-    assert!(code_in(&t).is_none() && shows(&t, "My Phone · paired on "), "{t:?}");
+    assert!(code_in(&t).is_none() && shows(&t, "My Phone") && shows(&t, "Paired on "), "{t:?}");
     let got = typing.join().unwrap().unwrap();
     assert_eq!((got.name.as_str(), got.id.as_str()), ("Office PC", netshare::udn_for("office-remote").as_str()));
     assert!(p.scanner.cfg.remote_control && realhires::settings::load(None).remote_control);
@@ -175,7 +176,7 @@ fn a_phone_is_let_in_by_a_code_from_any_network_255() {
         let ask = std::thread::spawn(move || {
             let t0 = Instant::now();
             loop {
-                match remote::library(&base, &token, None) {
+                match remote::library(&base, &token, None, "") {
                     Err(e) if (e == connlib::OPENING || remote::unreachable(&e) || e == realhires::link::NOT_OFFERED) && t0.elapsed() < Duration::from_secs(45) => {
                         *said.lock().unwrap() = e;
                         std::thread::sleep(Duration::from_millis(100));
@@ -204,13 +205,13 @@ fn a_phone_is_let_in_by_a_code_from_any_network_255() {
     // ---- a computer paired on the local network does not get the library: it is not shared there
     let near = format!("http://127.0.0.1:{}", p.remote.server.as_ref().unwrap().port);
     let (token, _, _) = remote::pair(&near, &p.remote.hub.clone().unwrap().new_code(), "Studio Mac", "uuid:mac").unwrap();
-    assert_eq!(remote::library(&near, &token, None).unwrap_err(), connlib::NOT_SHARED);
+    assert_eq!(remote::library(&near, &token, None, "").unwrap_err(), connlib::NOT_SHARED);
     assert!(remote::status(&near, &token).is_ok());
 
     // ---- Settings → Network has the same, and lists the Mac apart from the phone
     p.settings_group = crate::pages::settings_tab_of("Network");
     p.go(Page::Settings);
-    desk_until(&ctx, &mut p, "the settings", |_, t| t.iter().filter(|(s, _)| s.starts_with("My Phone · paired on ")).count() == 1);
+    desk_until(&ctx, &mut p, "the settings", |_, t| t.iter().filter(|(s, _)| s == "My Phone").count() == 1 && shows(t, "Paired on "));
 
     // ---- sharing it with the local network too, and not any more
     p.scanner.cfg.share_library = true;
@@ -248,7 +249,7 @@ fn a_phone_is_let_in_by_a_code_from_any_network_255() {
     assert_eq!(p.state.remote_paired.iter().map(|p| p.name.as_str()).collect::<Vec<_>>(), ["Studio Mac"]);
     let ask = std::thread::spawn({
         let (base, token) = (base.clone(), got.token.clone());
-        move || remote::library(&base, &token, None)
+        move || remote::library(&base, &token, None, "")
     });
     desk_until(&ctx, &mut p, "the refusal", |_, _| ask.is_finished());
     let e = ask.join().unwrap().unwrap_err();
@@ -277,7 +278,7 @@ impl Pc {
         let media = netshare::Server::start_private(cfg, Library::new(songs, &[], &Titles::default())).unwrap();
         let mut state = PlayerState::default();
         state.set_liked(&songs[0].path, true);
-        hub.set_offer(Some(Offer { generation: 1, media_port: media.port, data: Data::of(&state), history: None }));
+        hub.set_offer(Some(Offer { generation: 1, media_port: media.port, data: Data::of(&state), history: None, ..Default::default() }));
         let cfg = remote::Config { port: 0, ssdp_port: free_udp_port(), announce: false, udn: netshare::udn_for("office-remote"), covers: Some(tmp.join("pc-rc")) };
         Pc { remote: remote::Server::start_private(cfg, hub.clone()).unwrap(), hub, media, node: Node::new(config(tmp, "pc")) }
     }
@@ -435,6 +436,61 @@ fn a_code_brings_a_computers_library_to_the_phone_255() {
     p.go(Page::Network(String::new()));
     settle(&ctx, &mut p);
     assert!(p.phone.hit("link_code").is_some() && p.state.remote_links == Vec::<Link>::new());
+    p.on_exit();
+    run(&ctx, &mut p, vec![]);
+    drop(p);
+    pc.node.stop_serving();
+    let _ = std::fs::remove_dir_all(&tmp);
+}
+
+/// 2.58 / Android 1.11 (the user's "Let's implement that" to a data saver, 2026-12-26): on mobile
+/// data the computer's songs come smaller, and Playback info says so; with the setting off, or on
+/// Wi-Fi, they come as they are.
+#[test]
+fn a_computers_songs_come_smaller_on_mobile_data_258() {
+    let _env = crate::TEST_ENV.lock().unwrap_or_else(|e| e.into_inner());
+    i18n::set_thread_language("English");
+    let tmp = std::env::temp_dir().join(format!("rhr-link255c-{}", std::process::id()));
+    isolate(&tmp);
+    let songs: Vec<Track> = ["One", "Two", "Three"].iter().enumerate().map(|(i, t)| song(&tmp.join("PC"), i + 1, t, "Desk Album", 3)).collect();
+    for t in &songs {
+        // (noise, as large as music; the sine of `song()` is smaller than any Opus of it)
+        let args = ["-v", "error", "-y", "-f", "lavfi", "-i", "anoisesrc=d=8:c=pink:r=48000:a=0.05", "-ac", "2", "-sample_fmt", "s32", &t.path];
+        assert!(std::process::Command::new(realhires::probe::tool("ffmpeg")).args(args).status().unwrap().success());
+    }
+    let pc = Pc::new(&tmp, &songs);
+    let ctx = egui::Context::default();
+    let (mut p, _) = phone(&ctx, &tmp);
+    p.link.config = Some(config(&tmp, "phone"));
+    p.go(Page::Network(String::new()));
+    settle(&ctx, &mut p);
+    let code = pc.code();
+    typed(&ctx, &mut p, &code);
+    until(&ctx, &mut p, &pc, "the library", |p| p.connlib.is_connected());
+    let path = |p: &Player, title: &str| p.lib.tracks.iter().find(|t| t.title == title).unwrap().path.clone();
+    let mut came = |p: &mut Player, title: &str| -> bool {
+        let song = path(p, title);
+        settle(&ctx, p); // (the app looks at the network in every frame)
+        p.play_list(vec![song.clone()], None, "Desk Album");
+        until(&ctx, p, &pc, title, |p| p.engine.position().is_some_and(|x| x > 0.3) && p.output_info().is_some_and(|o| o.path == song));
+        assert!(p.engine.last_error.is_empty(), "{}", p.engine.last_error);
+        p.output_info().unwrap().facts.smaller
+    };
+
+    let _wifi_again = Metered;
+    Metered::on(true);
+    assert!(came(&mut p, "One"), "on mobile data");
+    p.open_info();
+    let t = settle(&ctx, &mut p);
+    assert!(shows(&t, "Data saver") && t.iter().any(|(s, _)| s.contains("Opus · 256 kbps")), "{t:?}");
+    p.info = None;
+    p.scanner.cfg.save_mobile_data = false;
+    assert!(!came(&mut p, "Two"), "turned off");
+    p.scanner.cfg.save_mobile_data = true;
+    Metered::on(false);
+    assert!(!came(&mut p, "Three"), "on Wi-Fi");
+    p.open_info();
+    assert!(!shows(&settle(&ctx, &mut p), "Data saver"));
     p.on_exit();
     run(&ctx, &mut p, vec![]);
     drop(p);

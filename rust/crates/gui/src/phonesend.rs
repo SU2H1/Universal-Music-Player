@@ -3,7 +3,7 @@
 //! transferred, only transfer songs that aren't there, transfer playlist etc)").  The phone's
 //! side is `phonereceive.rs`; comparing, sending and the rules are `realhires::transfer`.
 //!
-//! * The Network page lists the phones that receive songs under Phones (`phones_list()`): those
+//! * The Network page lists the phones that receive songs under Copy songs to a phone (`phones_list()`): those
 //!   its search found, also as the router of this computer's network (the phone's hotspot or USB
 //!   tethering), and those paired before.
 //! * A phone's page (`phone_page()`, key [`phone_key`]) pairs with the code the phone shows, then
@@ -24,7 +24,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{mpsc, Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use egui::{pos2, vec2, Align2, CornerRadius, Rect, RichText, Sense, Ui};
+use egui::{vec2, CornerRadius, Rect, RichText, Sense, Ui};
 use realhires::fix::fmt_bytes;
 use realhires::i18n::tr_text;
 use realhires::musiclib::Track;
@@ -943,7 +943,7 @@ impl Player {
     pub fn phones_list(&mut self, ui: &mut Ui, pal: &Palette) {
         let mut look = false;
         ui.horizontal(|ui| {
-            ui.label(RichText::new(tr!("Phones")).font(look::title(17.0)).color(pal.text));
+            ui.label(RichText::new(tr!("Copy songs to a phone")).font(look::title(17.0)).color(pal.text));
             ui.add_space(8.0);
             look = ui.add_enabled(!self.net.searching, egui::Button::new(tr!("Look for Phones"))).clicked();
         });
@@ -973,39 +973,21 @@ impl Player {
             ui.label(RichText::new(text).color(pal.secondary));
             if !self.net.searching {
                 ui.add_space(4.0);
-                ui.label(RichText::new(tr!("Without a cable: on the phone, open Network and turn on Receive songs over Wi-Fi, then choose Look for Phones here. Both need the same Wi-Fi network, or the phone's hotspot.")).color(pal.secondary));
+                ui.label(RichText::new(tr!("Without a cable: on the phone, open Network, then Copy songs from a computer, and turn on Receive songs over Wi-Fi. Then choose Look for Phones here. Both need the same Wi-Fi network, or the phone's hotspot.")).color(pal.secondary));
             }
             ui.add_space(6.0);
         }
         let mut open = None;
-        let w = ui.available_width().min(720.0);
         for (i, (location, name, paired, answered)) in rows.iter().enumerate() {
             let host = upnp::split_url(location).map(|(h, _, _)| h).unwrap_or_default();
-            let (rect, resp) = ui.allocate_exact_size(vec2(w, 44.0), Sense::click());
-            let resp = resp.on_hover_cursor(egui::CursorIcon::PointingHand);
-            if resp.hovered() {
-                ui.painter().rect_filled(rect, CornerRadius::same(6), pal.row_hover);
-            } else if i % 2 == 1 {
-                ui.painter().rect_filled(rect, CornerRadius::same(6), pal.zebra);
-            }
-            let p = ui.painter_at(rect);
-            icons::paint(&p, Rect::from_center_size(pos2(rect.left() + 20.0, rect.center().y), vec2(22.0, 22.0)), Icon::Phone, pal.accent);
-            let shown = if name.is_empty() { host.clone() } else { name.clone() };
-            p.text(pos2(rect.left() + 42.0, rect.top() + 13.0), Align2::LEFT_CENTER, &shown, look::text(13.5), pal.text);
-            if usb_of(location).is_some() {
-                p.text(pos2(rect.left() + 42.0, rect.top() + 31.0), Align2::LEFT_CENTER, tr!("Connected by USB"), look::text(11.5), pal.secondary);
-                if resp.clicked() {
-                    open = Some(location.clone());
-                }
-                continue;
-            }
+            let shown = if name.is_empty() { &host } else { name };
             let what = match (paired, answered) {
                 (true, true) => tr!("Paired"),
                 (true, false) => tr!("Paired, not receiving songs now"),
                 _ => tr!("Not paired yet"),
             };
-            p.text(pos2(rect.left() + 42.0, rect.top() + 31.0), Align2::LEFT_CENTER, format!("{what} · {host}"), look::text(11.5), pal.secondary);
-            if resp.clicked() {
+            let under = if usb_of(location).is_some() { tr!("Connected by USB").to_string() } else { format!("{what} · {host}") };
+            if crate::networkpage::device_row(ui, pal, i, Icon::Phone, shown, &under).clicked() {
                 open = Some(location.clone());
             }
         }

@@ -2,8 +2,8 @@
 //! tests of the app's two sides, headlessly; `transfer243.rs` of the core tests what they share).
 //! Everything runs on 127.0.0.1.
 //!
-//! * The computer (a 1024 x 768 window): the Network page lists the phone under Phones and not
-//!   under Players to control; its page pairs with the phone's code, says how many songs are not
+//! * The computer (a 1024 x 768 window): the Network page lists the phone under Copy songs to a
+//!   phone and not under Your devices; its page pairs with the phone's code, says how many songs are not
 //!   there, sends what is ticked with Copy to Phone, and then says that everything is there.
 //! * The phone (412 x 915): the switch on its Network page, the code, and what a computer sends
 //!   ends up in its library, playlists, likes and dislikes, its own kept.
@@ -189,7 +189,7 @@ fn the_computer_copies_what_is_not_on_the_phone_243() {
     p.state.network_places = vec![format!("http://127.0.0.1:{}/description.xml", server.port)];
     p.go(Page::Network(String::new()));
     screen.wait(&mut p, "Not paired yet");
-    assert!(screen.shows(&mut p, "No player to control was found"), "a phone that only receives songs is no player to control");
+    assert!(p.other_players().is_empty(), "a phone that only receives songs is no player to control");
     screen.press(&mut p, "Pixel");
     assert!(matches!(&p.page, Page::Network(k) if crate::phonesend::is_phone_key(k).is_some()));
 
@@ -352,7 +352,7 @@ fn the_phone_receives_songs_playlists_and_marks_243() {
 
     // ---- off until it is turned on, on the phone's Network page
     p.go(Page::Network(String::new()));
-    screen.wait(&mut p, "Songs from a computer");
+    screen.press(&mut p, "Copy songs from a computer");
     assert!(!p.remote_serves() && p.remote.server.is_none());
     screen.press(&mut p, "Receive songs over Wi-Fi");
     assert!(p.scanner.cfg.receive_songs && realhires::settings::load(None).receive_songs);

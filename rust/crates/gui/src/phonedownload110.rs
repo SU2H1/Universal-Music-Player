@@ -46,7 +46,7 @@ fn a_computers_songs_are_saved_on_the_phone_110() {
     .unwrap();
     let hub = Hub::new("Office PC (Universal Music Player)", vec![]);
     hub.set_songs(remote::Songs::new(&songs));
-    hub.set_offer(Some(Offer { generation: 1, media_port: media.port, data: Data::of(&PlayerState::default()), history: None }));
+    hub.set_offer(Some(Offer { generation: 1, media_port: media.port, data: Data::of(&PlayerState::default()), history: None, ..Default::default() }));
     let server = serve(&hub, 0, &tmp);
     let link = pair(&hub, &server);
     let location = link.location.clone();

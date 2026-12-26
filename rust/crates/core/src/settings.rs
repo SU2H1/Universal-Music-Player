@@ -45,8 +45,9 @@ pub const DOWNLOAD_CHOICES: [&str; 3] = ["On Wi-Fi and mobile data", "On Wi-Fi o
 /// it is"); Lively is the default, Gentle is Android 1.3.0's movement.
 pub const TILT_CHOICES: [&str; 3] = ["Gentle", "Lively", "Strong"];
 /// Settings shown on a phone only (Android 1.3.0): what the app downloads by itself, and the
-/// cover moving as the phone tilts (and how strongly, 1.4.0); 2.43: receiving songs from a computer.
-pub const PHONE_ONLY: [&str; 4] = ["internet_downloads", "tilt_cover", "tilt_strength", "receive_songs"];
+/// cover moving as the phone tilts (and how strongly, 1.4.0); 2.43: receiving songs from a computer;
+/// Android 1.11: smaller songs from it on mobile data.
+pub const PHONE_ONLY: [&str; 5] = ["internet_downloads", "tilt_cover", "tilt_strength", "receive_songs", "save_mobile_data"];
 /// Settings the Android app does not show: Discord's own app on the same computer is asked.
 pub const COMPUTER_ONLY: [&str; 1] = ["discord_status"];
 /// The built-in theme names (2.0); with the user's own themes: `themes::names()`.
@@ -676,6 +677,13 @@ settings! {
            Network page. A computer must first be paired with the code shown under Pair a Computer…, and it adds only \
            what is not here: nothing on this phone is changed or deleted. Only computers on the same network (this \
            phone's hotspot and USB tethering count too) are answered."), Bool, None, None, NUMS;
+
+    // Android 1.11 (the user's ask of 2026-12-26: a data saver); a phone's only
+    save_mobile_data: bool = true, "Network", "Save mobile data",
+        s("While the phone uses mobile data, the songs of your computer's library come in a smaller version that \
+           the computer makes of them (Opus, 256 kbps: about 115 MB an hour, where lossless songs take 300 MB to more \
+           than 1 GB). On Wi-Fi they come as they are, and songs you download always do. Songs in a lossy format \
+           are sent as they are. The computer needs version 2.58.0 or newer."), Bool, None, None, NUMS;
 
     // ---- Log (APK 1.2) ---------------------------------------------------------
     debug_log: bool = false, "Log", "Debug mode",

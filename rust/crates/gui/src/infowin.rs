@@ -71,6 +71,9 @@ pub fn stages(f: &Facts, out: &OutputInfo) -> Vec<Stage> {
     };
     let file = [f.codec.trim().to_string(), bits, fmt_khz(f.song_rate)].into_iter().filter(|x| !x.is_empty() && x != "—").collect::<Vec<_>>();
     v.push(Stage { name: n_!("File"), detail: file.join(" · "), changes: false });
+    if f.smaller {
+        v.push(Stage { name: n_!("Data saver"), detail: smaller_text(), changes: true });
+    }
     let gain = f.replaygain_db.filter(|db| db.abs() >= 0.005);
     v.push(Stage {
         name: n_!("ReplayGain"),
@@ -113,6 +116,11 @@ pub fn stages(f: &Facts, out: &OutputInfo) -> Vec<Stage> {
         changes: !f.exclusive,
     });
     v
+}
+
+/// 2.58: what a smaller version of a song is ("Opus · 256 kbps").
+pub fn smaller_text() -> String {
+    format!("Opus · {}", tr!("{n} kbps", n = realhires::smaller::KBITS))
 }
 
 fn on_off(on: bool) -> String {
