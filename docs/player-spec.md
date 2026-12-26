@@ -4158,6 +4158,12 @@ which turned out to be what makes it fast enough on their residence's network.
 - **The mood of a PC's song when the PC is older** (Android 1.12.1, "Meta data view via smartphone displays mood not
   analysed yet"): a PC older than 2.58 does not tell its moods, so the phone cannot know whether a song was analysed. It
   names the version the PC needs and does not say that the song was not analysed.
+- **The phone disconnects by itself** (Android 1.13, "After 5 minutes of not playing a song disconnect automatically"): five
+  minutes after the last song, as with Disconnect. A touch in the last minute holds it back, so that the library does not go
+  away while somebody looks through it, and so do downloads and Play On. The choice of the library stays: the app connects by
+  itself when it is opened again, since the user wanted the PC's library by just opening the app, and the paused song waits
+  where it was. While the app stays open, it says that it disconnected and has Connect. On the phone only: a computer's
+  window stays open all day.
 - **One way to add a device** (2.58 and Android 1.11, "Current UI is kind of unintuitive"): the Network page begins with
   the devices and the code that pairs them. The code is what everybody needs, so the box for an address is behind a link
   under it. What is used now and then (copying songs, sharing, the music of other devices) is one row until it is opened on

@@ -58,6 +58,8 @@ pub(crate) enum Stand {
     Ready,
     /// it could not be used, and is not asked again
     Failed,
+    /// Android 1.13: left by itself because no song played (`connidle.rs`)
+    Resting,
     /// another library is in use
     Other,
 }
@@ -81,7 +83,11 @@ impl Player {
             return Stand::Other;
         }
         if c.error.is_empty() {
-            return if c.connecting().is_some() { Stand::Connecting } else { Stand::Other };
+            return match () {
+                _ if c.connecting().is_some() => Stand::Connecting,
+                _ if c.rest.left => Stand::Resting,
+                _ => Stand::Other,
+            };
         }
         if !(c.waiting() || c.connecting().is_some()) {
             return Stand::Failed;
@@ -151,6 +157,7 @@ impl Player {
                 Stand::Detour => tr!("Connected, but the music can't get through."),
                 Stand::Ready => tr!("Ready. It opens when the music stops, or with a tap."),
                 Stand::Failed => tr!("Could not be used"),
+                Stand::Resting => tr!("Disconnected: no song played for 5 minutes."),
             };
             let used = matches!(stand, Stand::InUse | Stand::Away | Stand::Detour);
             let label = tr!("{name}'s library", name = name).to_string();
@@ -330,7 +337,9 @@ impl Player {
         // (its rows say the same on the Network page)
         let network = matches!(&self.page, Page::Network(k) if k.is_empty());
         let library = self.page == Page::Library; // (a tap on its row leads there)
-        if stand == Stand::Other || network || !(self.phone_root() || library || matches!(stand, Stand::Away | Stand::Detour)) {
+        // Android 1.13: on every page its songs have just gone from, until one of the phone's plays
+        let gone = stand == Stand::Resting && self.now.is_none();
+        if stand == Stand::Other || network || !(self.phone_root() || library || gone || matches!(stand, Stand::Away | Stand::Detour)) {
             return;
         }
         let full = self.connlib.connected.as_ref().map(|u| u.name.clone()).filter(|n| !n.trim().is_empty()).unwrap_or_else(|| self.remote_name(&location));
@@ -342,17 +351,20 @@ impl Player {
             Stand::Detour => tr!("Music from {name} can't get through", name = name).to_string(),
             Stand::Ready => tr!("{name}'s library is ready", name = name).to_string(),
             Stand::Failed => tr!("{name}'s library could not be used", name = name).to_string(),
+            Stand::Resting => tr!("Disconnected from {name}", name = name).to_string(),
             Stand::InUse | Stand::Other => tr!("{name}'s library", name = name).to_string(),
         };
         let under = match stand {
             Stand::Away | Stand::Waiting | Stand::NotShared => tr!("The app keeps trying. Tap for more."),
             Stand::Ready => tr!("It opens when the music stops."),
             Stand::Failed | Stand::Detour => tr!("Tap for more."),
+            Stand::Resting => tr!("No song played for 5 minutes."),
             _ => "",
         };
         let button = match stand {
             Stand::InUse | Stand::Away | Stand::Detour => tr!("Disconnect"),
             Stand::Ready => tr!("Open Now"),
+            Stand::Resting => tr!("Connect"),
             _ => tr!("Cancel"),
         };
         let height = if under.is_empty() { 40.0 } else { 52.0 };
@@ -396,7 +408,7 @@ impl Player {
                 self.phone.hits.push(("connected_button", r.rect));
                 self.phone.hits.push(("connected_bar", rest));
                 if r.clicked() {
-                    if stand == Stand::Ready {
+                    if matches!(stand, Stand::Ready | Stand::Resting) {
                         self.connect_library(&location);
                     } else {
                         self.disconnect_library();

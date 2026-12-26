@@ -1,0 +1,8 @@
+{
+  "strings": {
+    "Disconnected from {name}": "{name}との接続を切断しました",
+    "Disconnected from {name}.": "{name}との接続を切断しました。",
+    "No song played for 5 minutes.": "5分間、曲が再生されませんでした。",
+    "Disconnected: no song played for 5 minutes.": "切断済み：5分間、曲が再生されませんでした。"
+  }
+}

@@ -506,6 +506,9 @@ pub struct Link {
     /// Android 1.12: what a phone has pinned to Home, and taken off it, while it uses that
     /// computer's library
     pub home: Home,
+    /// Android 1.13: the song of that computer (its code) that was paused when a phone left its
+    /// library by itself, and at which second
+    pub paused: Option<(String, f64)>,
 }
 
 /// Android 1.12: the part of a phone's state that is Home's (`PlayerState::home_pins` and
@@ -590,15 +593,26 @@ impl Link {
             .put_if("key", !self.key.is_empty(), || self.key.as_str().into())
             .put_if("profile", !self.profile.is_empty(), || self.profile.as_str().into())
             .put_if("home", self.home != Home::default(), || self.home.to_json())
+            .put_if("paused", self.paused.is_some(), || {
+                let (song, at) = self.paused.clone().unwrap_or_default();
+                Obj::new().put("song", song).put("position", at).build()
+            })
             .build()
     }
 
     pub fn from_json(v: &Value) -> Option<Link> {
         let s = |k: &str| v.get(k).and_then(Value::as_str).unwrap_or("").to_string();
         let phone = v.get("phone").and_then(Value::as_bool).unwrap_or(false);
-        let l = Link { name: s("name"), location: s("location"), udn: s("udn"), token: s("token"), phone, key: link_key(v), profile: s("profile"), home: Home::from_json(v.get("home")) };
+        let l = Link { name: s("name"), location: s("location"), udn: s("udn"), token: s("token"), phone, key: link_key(v), profile: s("profile"), home: Home::from_json(v.get("home")), paused: paused_of(v.get("paused")) };
         (upnp::is_local_url(&l.location) && l.token.len() == 64).then_some(l)
     }
+}
+
+/// `Link::paused` in player.json.
+fn paused_of(v: Option<&Value>) -> Option<(String, f64)> {
+    let song = v?.get("song")?.as_str().filter(|s| !s.is_empty() && s.chars().all(|c| c.is_ascii_alphanumeric()))?;
+    let at = v?.get("position").and_then(Value::as_f64).filter(|p| p.is_finite()).unwrap_or(0.0).max(0.0);
+    Some((song.to_string(), at))
 }
 
 /// What happened on the server that the app shows.
@@ -1814,7 +1828,14 @@ mod tests {
         let now = kept.by_address(&[Track { path: at(8), ..Default::default() }]);
         assert_eq!((now.pins.clone(), now.removed), (vec![format!("song:{}", at(8)), "album:k".into(), "song:gone".into()], vec![("album:k2".to_string(), 5.0)]));
         // (without any, nothing is written)
-        assert!(Link { home: Home::default(), ..link }.to_json().get("home").is_none());
+        assert!(Link { home: Home::default(), ..link.clone() }.to_json().get("home").is_none());
+        // Android 1.13: the song that was paused when the phone left the library by itself
+        assert!(link.paused.is_none() && link.to_json().get("paused").is_none());
+        let link = Link { paused: Some(("0123456789abcdef".into(), 62.5)), ..link };
+        assert_eq!(Link::from_json(&link.to_json()), Some(link.clone()));
+        let odd = |v: &str| paused_of(json::parse(v).ok().as_ref());
+        assert_eq!(odd(r#"{"song": "ab12", "position": -3}"#), Some(("ab12".into(), 0.0)));
+        assert!(odd(r#"{"song": "../x", "position": 3}"#).is_none() && odd(r#"{"position": 3}"#).is_none() && odd("7").is_none());
     }
 
     #[test]

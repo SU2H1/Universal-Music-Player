@@ -1620,15 +1620,7 @@ impl Player {
         let last = p.state.last_path.clone();
         if !last.is_empty() && p.lib.by_path.contains_key(&last) && std::path::Path::new(&last).is_file() {
             let pos = p.state.last_position;
-            // go on with the song's album, as after playing it from there
-            let (list, name) = match p.lib.album_of(&last) {
-                Some(a) => (a.tracks.iter().map(|t| t.path.clone()).collect(), a.title.clone()),
-                None => (vec![last.clone()], "Songs".to_string()),
-            };
-            p.make_queue(list, Some(&last), &name);
-            if let Some(q) = p.queue.as_mut() {
-                q.start(&last);
-            }
+            p.queue_its_album(&last);
             let song = song_of(p.lib.track(&last));
             let token = p.engine.cue(&last, pos, song);
             p.now = Some(NowPlaying { token, path: last, active: true });
@@ -1982,6 +1974,19 @@ impl Player {
         self.queue_page = self.queue_source(name, &list_first);
     }
 
+    /// The queue of a song that was paused earlier: it goes on with the song's album, as after
+    /// playing it from there.
+    pub(crate) fn queue_its_album(&mut self, path: &str) {
+        let (list, name) = match self.lib.album_of(path) {
+            Some(a) => (a.tracks.iter().map(|t| t.path.clone()).collect(), a.title.clone()),
+            None => (vec![path.to_string()], "Songs".to_string()),
+        };
+        self.make_queue(list, Some(path), &name);
+        if let Some(q) = self.queue.as_mut() {
+            q.start(path);
+        }
+    }
+
     /// Play `list` (paths) from `start` (None: from the first song, or a random
     /// one when shuffle is on); `name` is shown as "Playing from …".
     pub fn play_list(&mut self, list: Vec<String>, start: Option<&str>, name: &str) {
@@ -2145,6 +2150,9 @@ impl Player {
     pub fn toggle_play(&mut self) {
         if self.video_apart_toggled() {
             return; // 2.57
+        }
+        if self.now.is_none() && self.play_paused_there() {
+            return; // Android 1.13: the song paused in the library that was left by itself
         }
         match &self.now {
             None => {
