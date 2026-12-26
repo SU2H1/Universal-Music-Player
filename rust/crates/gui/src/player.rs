@@ -1238,6 +1238,8 @@ pub struct Player {
     pub log_win: Option<crate::logwin::LogWindow>,
     /// issue #13 item 31: the Music Video window (Windows and macOS)
     pub video_win: Option<crate::videowin::VideoWindow>,
+    /// 2.57: the song whose video an add-on's stage could not show
+    pub video_failed: Option<String>,
     pub diag_copied: Option<Instant>,
     /// where Settings' About, Show Log… and Copy Diagnostic Information were drawn (tests)
     pub about_buttons: Vec<(&'static str, egui::Rect)>,
@@ -1570,6 +1572,7 @@ impl Player {
             layout_ui: Default::default(),
             log_win: None,
             video_win: None,
+            video_failed: None,
             diag_copied: None,
             about_buttons: Vec::new(),
             delete_job: None,
@@ -2043,7 +2046,14 @@ impl Player {
     /// `play_path()` from second `at`; `paused`: it waits there.
     pub(crate) fn play_path_at(&mut self, path: &str, at: f64, paused: bool) {
         realhires::applog::debug("playback", &format!("Playing {path} (from \"{}\").", self.queue_name));
-        self.close_video(); // 2.54: the song takes the sound device back, and its cover's place
+        // 2.54: another song has its cover's place (2.57: the video of this one begins again)
+        if self.video_win.as_ref().is_some_and(|w| w.path != path) {
+            if self.engine.is_silent() {
+                self.engine.stop(); // (it need not be heard again for a moment)
+            }
+            self.close_video();
+        }
+        self.video_song_goes_on();
         if let Some(q) = self.queue.as_mut() {
             q.played(path); // 2.6 (1ar): No repeats within N songs
         }
@@ -2099,7 +2109,8 @@ impl Player {
         };
         // 2.30 (item 30): the sleep timer stops the playback at the end of this song
         // (and an add-on's stage shows the song's result there, `addonstage.rs`)
-        if self.sleep == Some(SleepTimer::EndOfSong) || self.stage_holds() {
+        // (2.57: or its music video, which is heard, goes on to its own end, `videosound.rs`)
+        if self.sleep == Some(SleepTimer::EndOfSong) || self.stage_holds() || self.video_holds() {
             self.engine.set_next(None);
             return;
         }
@@ -2122,10 +2133,16 @@ impl Player {
     }
 
     pub fn is_playing(&self) -> bool {
+        if let Some(going) = self.video_apart() {
+            return going; // 2.57: its video is heard while the song waits on another device
+        }
         self.now.as_ref().is_some_and(|n| n.active) && !self.engine.is_paused()
     }
 
     pub fn toggle_play(&mut self) {
+        if self.video_apart_toggled() {
+            return; // 2.57
+        }
         match &self.now {
             None => {
                 let list = self.page_songs();
@@ -2138,7 +2155,6 @@ impl Player {
             }
             Some(_) => {
                 if self.engine.is_paused() {
-                    self.close_video(); // 2.54: as above
                     self.engine.resume();
                 } else {
                     self.engine.pause();
@@ -2291,6 +2307,7 @@ impl Player {
             let p = self.now.as_ref().unwrap().path.clone();
             self.play_path(&p);
         }
+        self.video_song_goes_on(); // 2.57
         self.engine.seek(seconds);
     }
 
@@ -2516,6 +2533,10 @@ impl Player {
                     if self.stage_holds() {
                         self.stage_song_ended();
                         self.stop_at_end();
+                        continue;
+                    }
+                    if self.video_holds() {
+                        self.video_goes_on(); // 2.57: its music video is heard to its end
                         continue;
                     }
                     match self.queue.as_mut().and_then(|q| q.next(true)) {
@@ -4205,6 +4226,7 @@ impl Player {
         self.remote_tick();
         self.connlib_tick();
         self.device_eq_tick();
+        self.video_tick(ctx); // 2.57
         self.keep_awake(false); // 2.52
         if self.mini.open {
             self.covers.poll(ctx); // 2.41: the next song's cover, for the mini player
@@ -5273,7 +5295,7 @@ impl Player {
                 self.save_state();
             } else if self.info.is_some() {
                 self.info = None;
-            } else if !had_dialog && self.video_win.as_ref().is_some_and(|w| w.page.is_some()) {
+            } else if !had_dialog && self.video_win.as_ref().is_some_and(|w| w.page.is_some() && !w.corner) {
                 self.close_video(); // 2.54: the cover comes back
             } else if !had_dialog && self.full_screen.is_some() {
                 self.leave_full_screen(); // 2.11: Esc leaves the full-screen player

@@ -1,0 +1,6 @@
+{
+  "strings": {
+    "The video file could not be read: {why}": "動画ファイルを読み込めませんでした：{why}",
+    "There is no video in this file.": "このファイルには映像がありません。"
+  }
+}

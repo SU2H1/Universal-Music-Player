@@ -297,10 +297,16 @@ mod shuffletaste; // 2.39: what shuffle knows about the listener
 #[cfg(test)]
 mod learn240;
 mod updatewin;
+#[cfg(test)]
+mod stagevideo257;
+mod videofile; // 2.57: a video file that goes along with a song
+mod videosound; // 2.57: what is heard while a video is shown
 mod videowin; // issue #13 item 31: the music video inside the player
 mod webview;
 #[cfg(test)]
 mod video31;
+#[cfg(test)]
+mod video257;
 #[cfg(test)]
 mod instrumental35;
 #[cfg(test)]

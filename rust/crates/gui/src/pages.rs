@@ -2644,7 +2644,8 @@ impl Player {
         // greyed out without a title, its tooltip then saying why
         let tip = if can { tr!("Watch Music Video").to_string() } else { format!("{}\n{}", tr!("Watch Music Video"), crate::musicvideo::no_title()) };
         // 2.30 (issue #13 item 31): a right-click gives the song's own video address
-        let tip = if can { format!("{tip}\n{}", tr!("Right-click: Music Video Address…")) } else { tip };
+        // (2.57: or a video file)
+        let tip = if can { format!("{tip}\n{}", tr!("Right-click: this song's own video")) } else { tip };
         // 2.54: on while the video is in the cover's place; another click brings the cover back
         let tip = if in_cover { tr!("Back to the Cover").to_string() } else { tip };
         let watch = ui.scope_builder(egui::UiBuilder::new().max_rect(video), |ui| icons::button(ui, Icon::Video, VIDEO_BUTTON, in_cover, can, &tip)).inner;
@@ -2656,10 +2657,8 @@ impl Player {
                 self.watch_music_video(path);
             }
         }
-        // (greyed out, it takes no clicks: the song menus' Music Video Address… then)
-        if watch.secondary_clicked() {
-            self.ask_video_url(path);
-        }
+        // (greyed out, it takes no clicks: the song menus have the same entries)
+        watch.context_menu(|ui| self.own_video_items(ui, path));
         let artists = self.lib.artists_of(track);
         let pieces = artist_line(ui, look::text(14.0), pal.secondary, &artists, &track.display_album(), has_album, left.width() - 60.0);
         let (rects, clicked) = paint_links(ui, ui.painter(), pieces, pos2(left.center().x, crect.bottom() + 58.0), pal.secondary, ui.scope_id().with("np-links"));

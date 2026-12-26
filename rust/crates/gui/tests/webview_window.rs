@@ -2,7 +2,8 @@
 //! macOS (CI's runners have a desktop).  2.54: first a page of the player's own, as the one around
 //! YouTube's player is: it says where it is and that a video was refused.  Then a small server on
 //! this computer serves a page, which reports its size back: once when it has loaded and again
-//! after the view was moved.  A harness of its own, because a window needs the main thread on
+//! after the view was moved.  2.57: last, the page's video follows a song (`src/videofollow.js`; the
+//! page has a player with the calls of YouTube's).  A harness of its own, because a window needs the main thread on
 //! macOS.
 
 #[cfg(any(windows, target_os = "macos"))]
@@ -32,7 +33,17 @@ fn main() {
     const PAGE: &str = "<!doctype html><title>Video</title><body style='margin:0;background:#264'><script>\
         const say = what => fetch('/' + what + '?' + Math.round(innerWidth * devicePixelRatio) + 'x' + Math.round(innerHeight * devicePixelRatio));\
         addEventListener('load', () => { say('loaded'); location.href = 'file:///'; });\
-        addEventListener('resize', () => say('resized'));</script>";
+        addEventListener('resize', () => say('resized'));\
+        var player = { at: 0, state: 2, muted: false, volume: 100,\
+            isMuted() { return this.muted }, mute() { this.muted = true }, unMute() { this.muted = false },\
+            setVolume(n) { this.volume = n }, getPlayerState() { return this.state }, getDuration() { return 60 },\
+            getCurrentTime() { return this.at }, seekTo(t) { this.at = t },\
+            playVideo() { this.state = 1 }, pauseVideo() { this.state = 2 } };\
+        let was = '';\
+        setInterval(() => {\
+            const p = player, is = [p.state == 1 ? 'plays' : 'paused', p.muted ? 'silent' : 'heard', p.volume, Math.floor(p.at)].join('-');\
+            if (is != was) fetch('/video-' + (was = is));\
+        }, 100);</script>";
 
     let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
     let address = format!("http://{}/", listener.local_addr().unwrap());
@@ -62,6 +73,8 @@ fn main() {
         window: Option<Window>,
         view: Option<webview::View>,
         moved: bool,
+        /// what the page's video was told, and has yet to do
+        follows: Vec<(webview::Follow, &'static str)>,
         done: bool,
         started: Instant,
     }
@@ -94,7 +107,7 @@ fn main() {
                     "Refused(7)" => {
                         println!("webview_window: the player's own page");
                         assert_eq!(view.address(), None, "it is no address to open in a browser");
-                        view.pause();
+                        view.follow(&webview::Follow { at: 0.0, playing: false, start: 0, follow: true, sound: false, volume: 1.0, over: false });
                         view.show(&webview::Show::Address(self.address.clone()));
                     }
                     "/loaded?640x360" => {
@@ -107,10 +120,24 @@ fn main() {
                         // (the page asked for a file of the computer, and stayed where it was)
                         assert_eq!(view.address().as_deref(), Some(self.address.as_str()));
                         view.give_back_keyboard();
-                        self.done = true;
-                        self.view = None;
-                        el.exit();
-                        return;
+                        // the song is at 75 seconds, so the video of 60 is at 15 the second time
+                        let song = webview::Follow { at: 75.2, playing: true, start: 0, follow: true, sound: false, volume: 0.5, over: false };
+                        let heard = webview::Follow { at: 20.2, sound: true, ..song };
+                        let paused = webview::Follow { at: 30.2, playing: false, ..song };
+                        self.follows = vec![(paused, "/video-paused-silent-50-30"), (heard, "/video-plays-heard-50-20"), (song, "/video-plays-silent-50-15")];
+                        view.follow(&song);
+                    }
+                    does if self.follows.last().is_some_and(|(_, wanted)| does == *wanted) => {
+                        self.follows.pop();
+                        match self.follows.last() {
+                            Some((next, _)) => view.follow(next),
+                            None => {
+                                self.done = true;
+                                self.view = None;
+                                el.exit();
+                                return;
+                            }
+                        }
                     }
                     other => assert!(!other.starts_with("/loaded") && !other.starts_with("Refused"), "the page has the wrong size or address: {other}"),
                 }
@@ -118,7 +145,7 @@ fn main() {
         }
     }
 
-    let mut app = App { address, reports, said, window: None, view: None, moved: false, done: false, started: Instant::now() };
+    let mut app = App { address, reports, said, window: None, view: None, moved: false, follows: vec![], done: false, started: Instant::now() };
     EventLoop::new().unwrap().run_app(&mut app).unwrap();
     assert!(app.done);
     println!("webview_window: ok");

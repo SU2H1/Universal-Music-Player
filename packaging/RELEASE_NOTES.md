@@ -1,25 +1,16 @@
 **Desktop version.** This release is the desktop app for Windows, macOS and Linux. The Android app is separate and is not part of this release.
 
-## What's new in 2.56.0
+## What's new in 2.57.0
 
-### Add-ons can use nearly all of the player
+**The song plays, and its music video goes with it (Windows and macOS).** Watch Music Video now leaves your song playing, and the video runs beside it without a sound: it starts where the song is, pauses, plays and moves with it, and begins again when it is shorter than the song. No captions, and the best quality the video has (YouTube may lower it on a slow connection).
 
-Until now most new add-ons needed a new version of the app first. This version opens up as much of the player to them as makes sense in one go, so that a new add-on will rarely need another. The add-ons you have keep working as they are.
+**Hear the Video.** The button above the video turns it around: the video is heard, and the song goes on in silence, so the seek bar, Play, the volume and the lyrics still work. **Hear the Song** turns it back. When the video is longer than the song, it plays to its end before the next song.
 
-- **A page of their own.** An add-on can have a page in the sidebar and on the Library page, or a panel beside the pages, with lists, album cards, pictures, buttons, switches and fields. **Edit Layout** moves or hides it like any other page.
-- **More menus and a shortcut.** Add-ons can put their commands in the menus of albums, artists, genres, playlists and moods, and in **•••** in the playback bar, and give each a shortcut (Ctrl+Alt and a letter, on a Mac Cmd+Option and a letter). **Settings → Add-ons** names the shortcut.
-- **Your music.** They can read your library, listening history and Up Next, play and queue songs, make playlists, like songs, change the playback bar's settings and the theme, and play web radio.
-- **What you hear.** They can show the sound that plays: levels, spectrum and waveform, for visualizers. Bit-perfect output stays bit-perfect.
-- **Better screens and settings.** Pictures, longer texts and areas that follow the pointer on their screens, and settings with a file, folder, colour or password.
+**The video goes on while you look at other pages**, in a small window that you can move and close.
 
-### Your files stay protected
+**Your own video files.** Right-click **Watch Music Video** on Now Playing and choose **Music Video File…** (or **Music Video Address…** for an address or an embed code). A video file works on Linux too.
 
-- Before an add-on changes tags or lyrics, or deletes songs, **the player itself asks you**, naming the add-on and the songs. Deleted songs go to the trash as always.
-- An add-on changes only the playlists it made. To yours it can only add songs.
-- Lyrics are fetched through the player's own queue, so the lyrics service is asked no faster than before.
-- An add-on that asks for your history is not told where songs were played.
-
-If you make add-ons: everything new is in [docs/components.md](https://github.com/SU2H1/Universal-Music-Player/blob/main/docs/components.md), and the example add-on has a page that finds and plays songs.
+**For add-ons:** a stage can show the song's music video, which the Karaoke add-on will use.
 
 ## Download
 

@@ -12,6 +12,8 @@
 //! fade, texts over several lines and parts where the add-on follows the pointer itself.
 //! 2.52: a stage may come by itself when nobody uses the player (`addonidle.rs`), and says how
 //! often it needs a new picture, so that one that stands for hours costs next to nothing.
+//! 2.57: a video that goes along with the song (`Background::follow`; `videofile.rs`) fills it
+//! behind the shapes, and the blurred cover until its first picture is there.
 
 use std::collections::HashMap;
 use std::io::Read;
@@ -20,7 +22,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use egui::{pos2, vec2, Color32, ColorImage, CornerRadius, Frame, Galley, Margin, Painter, Pos2, Rect, RichText, Sense, Stroke, StrokeKind, TextureHandle, TextureOptions, Ui};
+use egui::{pos2, vec2, Color32, ColorImage, CornerRadius, Frame, Galley, Margin, Painter, Pos2, Rect, RichText, Sense, Stroke, StrokeKind, TextureHandle, TextureId, TextureOptions, Ui};
 use realhires::addonstage::{self as s, Align, Colour, Run, Shape, Stage, Wish};
 use realhires::addonwindow;
 use realhires::addons::{self as a, Want};
@@ -31,6 +33,7 @@ use crate::addonpanel::{control_ui, picker_ui, value_of, Bench, Picked, Picker};
 use crate::icons::{self, Icon};
 use crate::look::{self, Palette};
 use crate::player::{cover, fmt_time, Player};
+use crate::videofile::VideoFile;
 
 /// The size a video behind the stage is read at, and on a stage wider than `LARGE_PX` pixels
 /// (2.52).  A picture is read once, so it has more.
@@ -67,6 +70,8 @@ pub struct StageUi {
     /// 2.52: the user did something in the picture: the next one is asked for at once
     soon: bool,
     backdrop: Option<Backdrop>,
+    /// 2.57: the video behind it that goes along with the song
+    pub film: Option<VideoFile>,
     /// what the controls keep between frames, and how wide each was drawn last
     bench: Bench,
     /// 2.46: the list of songs to choose from (its search is kept while the stage is open)
@@ -303,6 +308,7 @@ impl Player {
             of: Default::default(),
             soon: true,
             backdrop: None,
+            film: None,
             bench: Bench::of(addon, "stage"),
             picker: Picker::default(),
             widths: vec![],
@@ -337,6 +343,7 @@ impl Player {
     pub fn close_addon_stage(&mut self) {
         let Some(st) = self.addons.stage.take() else { return };
         self.addons.list.send(&st.addon, &s::closed_json(), Want::Nothing);
+        self.stage_video_over();
         if st.full && !st.was_full {
             self.ctx.send_viewport_cmd(egui::ViewportCommand::Fullscreen(false));
             self.addons.idle.window_moves();
@@ -398,6 +405,15 @@ impl Player {
         s::found_json(&find, songs.len(), list)
     }
 
+    /// The second of the song on the stage: the one heard, or its end once it was played.
+    fn stage_second(&self, ended: bool) -> f64 {
+        match &self.now {
+            Some(n) if n.active => self.engine.position().unwrap_or(0.0),
+            Some(n) if ended => self.lib.track(&n.path).map_or(0.0, |t| t.duration),
+            _ => 0.0,
+        }
+    }
+
     /// Asks the add-on for the next picture, once it has given the last one and that one is no
     /// longer right (`Stage::every`, or something has changed).
     fn ask_for_picture(&mut self, st: &mut StageUi, size: egui::Vec2) {
@@ -424,7 +440,7 @@ impl Player {
             height: size.y,
             song: path.as_ref().map_or(Value::Null, |p| self.lib.track(p).map(a::song_json).unwrap_or_else(|| a::path_json(p))),
             state,
-            position: if active { self.engine.position().unwrap_or(0.0) } else if st.ended { duration } else { 0.0 },
+            position: self.stage_second(st.ended),
             duration,
             ended: st.ended,
             full_screen: st.full,
@@ -433,6 +449,8 @@ impl Player {
             by_idle: st.by_idle,
             untouched,
             in_front: self.ctx.input(|i| i.focused),
+            video: self.stage_video_state(),
+            video_file: path.as_ref().and_then(|p| self.video_file(p)),
         };
         if self.addons.list.send(&st.addon, &s::frame_json(&moment), Want::Everything) {
             st.asked = Some(Instant::now());
@@ -543,10 +561,49 @@ fn songs_ui(p: &mut Player, ui: &mut Ui, pal: &Palette, st: &mut StageUi, r: Rec
     }
 }
 
-/// The picture or video the add-on names, else the song's cover out of focus.
+/// What lies behind the shapes, darker as the add-on asks for: the video that goes along with the
+/// song, once its first picture is there, else `still_back()`.
 fn backdrop(p: &Player, painter: &Painter, r: Rect, st: &mut StageUi) {
+    let (file, follow, dim) = st.shown.as_ref().map_or((None, false, 0.3), |s| (s.background.file.clone(), s.background.follow, s.background.dim));
+    match file.as_ref().filter(|_| follow).and_then(|f| film(p, painter, r, st, f)) {
+        Some((picture, size)) => fill(painter, r, picture, size.x / size.y),
+        None => still_back(p, painter, r, st, file.filter(|_| !follow)),
+    }
+    if !follow {
+        st.film = None;
+    }
+    painter.rect_filled(r, CornerRadius::ZERO, Color32::from_black_alpha((dim * 255.0) as u8));
+}
+
+/// 2.57: the picture of the video `file` for the second of the song that is heard, and its shape.
+fn film(p: &Player, painter: &Painter, r: Rect, st: &mut StageUi, file: &str) -> Option<(TextureId, egui::Vec2)> {
+    if st.bench.unreadable.as_deref() == Some(file) {
+        return None;
+    }
+    if st.film.as_ref().is_none_or(|f| f.path() != file) {
+        st.film = Some(VideoFile::open(painter.ctx(), file));
+    }
+    let film = st.film.as_mut()?;
+    if let Some(why) = film.failed() {
+        realhires::applog::warning("addon", &format!("{} shows the cover instead of the video {file}: {why}", st.name));
+        (st.film, st.bench.unreadable) = (None, Some(file.to_string()));
+        return None;
+    }
+    let room = r.size() * painter.ctx().pixels_per_point();
+    film.show(p.stage_second(st.ended), p.is_playing(), [room.x.min(BACK_STILL.0 as f32) as u32, room.y.min(BACK_STILL.1 as f32) as u32])
+}
+
+/// The middle of a picture fills the stage (`have`: how much wider than high it is).
+fn fill(painter: &Painter, r: Rect, picture: TextureId, have: f32) {
+    let need = r.width() / r.height().max(1.0);
+    let part = if have > need { vec2(need / have, 1.0) } else { vec2(1.0, have / need) };
+    painter.image(picture, r, Rect::from_center_size(pos2(0.5, 0.5), part), Color32::WHITE);
+}
+
+/// The picture or video the add-on names, else the song's cover out of focus.
+fn still_back(p: &Player, painter: &Painter, r: Rect, st: &mut StageUi, file: Option<String>) {
     let song = p.now.as_ref().map(|n| Source::Cover(n.path.clone()));
-    let file = st.shown.as_ref().and_then(|s| s.background.file.clone()).map(Source::File);
+    let file = file.map(Source::File);
     let failed = |b: &Option<Backdrop>, s: &Source| b.as_ref().is_some_and(|b| b.source == *s && b.frames.failed.load(Ordering::Relaxed));
     let unreadable = st.bench.unreadable.as_ref();
     let want = match file {
@@ -577,13 +634,8 @@ fn backdrop(p: &Player, painter: &Painter, r: Rect, st: &mut StageUi) {
         }
     }
     if let Some(t) = &b.texture {
-        // the middle of the picture fills the stage
-        let (have, need) = (t.aspect_ratio(), r.width() / r.height().max(1.0));
-        let part = if have > need { vec2(need / have, 1.0) } else { vec2(1.0, have / need) };
-        painter.image(t.id(), r, Rect::from_center_size(pos2(0.5, 0.5), part), Color32::WHITE);
+        fill(painter, r, t.id(), t.aspect_ratio());
     }
-    let dim = st.shown.as_ref().map_or(0.3, |s| s.background.dim);
-    painter.rect_filled(r, CornerRadius::ZERO, Color32::from_black_alpha((dim * 255.0) as u8));
 }
 
 fn colour(c: &Colour) -> Color32 {
@@ -648,7 +700,7 @@ fn paint(p: &Painter, o: Pos2, shape: &Shape) {
         }
         // (`place()` draws these)
         Shape::Cover { .. } | Shape::Button { .. } | Shape::Slider { .. } | Shape::Field { .. } | Shape::Scroll { .. } => {}
-        Shape::Fade { .. } | Shape::Image { .. } | Shape::Area { .. } => {}
+        Shape::Fade { .. } | Shape::Image { .. } | Shape::Area { .. } | Shape::Video { .. } => {}
     }
 }
 
@@ -659,6 +711,8 @@ pub(crate) fn place(player: &mut Player, ui: &mut Ui, o: Pos2, shape: &Shape, ha
     let id = |key: &str| egui::Id::unique(("addon-stage", &salt, key));
     let named = |r: &egui::Response, kind: egui::Role, tip: &str| r.widget_info(|| egui::WidgetInfo::labeled(kind, true, tip));
     match shape {
+        // (2.57: on a stage only, `salt`)
+        Shape::Video { x, y, w, h } if salt.is_empty() => player.stage_video(ui, area(x, y, w, h)),
         Shape::Cover { x, y, w, h, round, song } => {
             let r = area(x, y, w, h);
             if ui.clip_rect().intersects(r) {

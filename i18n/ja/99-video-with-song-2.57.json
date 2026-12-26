@@ -1,0 +1,15 @@
+{
+  "strings": {
+    "Hear the Video": "動画の音を聴く",
+    "Hear the Song": "曲の音を聴く",
+    "The video is heard in a few seconds.": "数秒後に動画の音が出ます。",
+    "None (the music video is heard)": "なし（ミュージックビデオの音を再生中）",
+    "Right-click: this song's own video": "右クリック：この曲の動画を指定",
+    "Music Video File…": "ミュージックビデオのファイル…",
+    "Music Video File": "ミュージックビデオのファイル",
+    "Remove the Video File": "動画ファイルの指定を解除",
+    "Video files": "動画ファイル",
+    "The video file of this song isn't there: {file}": "この曲の動画ファイルが見つかりません：{file}",
+    "This video file has no sound.": "この動画ファイルには音声がありません。"
+  }
+}

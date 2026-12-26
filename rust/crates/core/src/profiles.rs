@@ -547,6 +547,7 @@ pub fn copy_shared(from: &PlayerState, to: &mut PlayerState) {
     to.cd_offsets = from.cd_offsets.clone();
     to.audiobooks = from.audiobooks.clone(); // 2.28: a song is an audiobook for everyone
     to.video_urls = from.video_urls.clone(); // 2.30: and its music video's address
+    to.video_files = from.video_files.clone(); // 2.57: or its video file
     to.hidden_albums = from.hidden_albums.clone(); // 2.42: and whose albums are not whose
 }
 
