@@ -2392,8 +2392,7 @@ impl Engine {
         (audioout::fixed_rate(&s.resample_to), audioout::wanted_format(&s.output_format))
     }
 
-    /// Tests: the song set to follow gaplessly.
-    #[cfg(test)]
+    /// The song set to follow gaplessly.
     pub fn next_path(&self) -> Option<String> {
         self.shared.next.lock().unwrap().as_ref().map(|n| n.path.clone())
     }

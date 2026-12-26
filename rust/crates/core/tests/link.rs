@@ -153,6 +153,9 @@ fn a_phone_pairs_by_code_and_uses_the_library_through_its_door() {
     remote::send_changes(&base, &door.token, &[change.clone()]).unwrap();
     assert_eq!(pc.hub.take_changes(), [change]);
     assert_eq!(remote::status(&base, &door.token).unwrap_err(), remote::NOT_CONTROLLED);
+    std::fs::write(realhires::lyrics::sidecar(&pc.tracks[2].path, ".lrc"), "[00:01.00]A line\n").unwrap();
+    let lyrics = remote::lyrics(&base, &door.token, &netshare::song_hash(&pc.tracks[2].path)).unwrap();
+    assert_eq!(lyrics, Some((realhires::lyrics::Status::Synced, "[00:01.00]A line\n".into())), "2.55.1");
     let song = format!("{base}/media/{}.flac", netshare::song_hash(&pc.tracks[2].path));
     assert!(upnp::is_local_url(&song));
     assert_eq!(get(&song, None), (200, SONG.to_vec()));
@@ -189,6 +192,51 @@ fn a_phone_pairs_by_code_and_uses_the_library_through_its_door() {
     assert_eq!(remote::library(&base, &door.token, None).unwrap_err(), remote::NOT_PAIRED);
     phone.leave(&got.key);
     assert!(std::net::TcpStream::connect(("127.0.0.1", port)).is_err() || phone.way(&got.key).is_none());
+
+    drop(phone);
+    pc.node.stop_serving();
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// 2.55.1 (the user's ask of 2026-12-26, "VPN auto disconnects when disconnecting from windows
+/// library"): Disconnect ends the connection at once, not after the time without use.
+#[test]
+fn the_connection_ends_with_the_library_2551() {
+    let dir = folder("done");
+    let pc = computer(&dir);
+    let phone = node(&dir, "phone", Duration::from_secs(60));
+    let got = phone.pair(&pc.code(), "My Phone", "uuid:phone").unwrap();
+    pc.let_in();
+    let base = format!("http://127.0.0.1:{}", phone.reach(&got.key, 0).unwrap());
+    let library = || remote::library(&base, &got.token, None).unwrap().expect("a snapshot").songs.len();
+    assert_eq!(library(), 3);
+    assert!(phone.way(&got.key).is_some());
+
+    // ---- what is sent at that moment still arrives, and then it ends
+    let start = Instant::now();
+    phone.done_with(&got.key);
+    let change = Change::Like { code: netshare::song_hash(&pc.tracks[0].path), on: true };
+    remote::send_changes(&base, &got.token, &[change.clone()]).unwrap();
+    assert_eq!(pc.hub.take_changes(), [change]);
+    assert!(phone.way(&got.key).is_some(), "not before that");
+    wait_for("the end of the connection", || phone.way(&got.key).is_none());
+    assert!(start.elapsed() < Duration::from_secs(15), "{:?}", start.elapsed());
+
+    // ---- used again, by the same door; chosen again at once, it stays
+    assert_eq!(library(), 3);
+    phone.done_with(&got.key);
+    phone.take_up(&got.key);
+    std::thread::sleep(Duration::from_secs(4));
+    assert!(phone.way(&got.key).is_some());
+
+    // ---- something else goes on asking that computer (Play On): it stays
+    phone.done_with(&got.key);
+    for _ in 0..5 {
+        std::thread::sleep(Duration::from_secs(1));
+        assert_eq!(library(), 3);
+    }
+    std::thread::sleep(Duration::from_secs(3));
+    assert!(phone.way(&got.key).is_some());
 
     drop(phone);
     pc.node.stop_serving();

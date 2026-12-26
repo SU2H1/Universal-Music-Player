@@ -934,7 +934,7 @@ pub struct Player {
     pub lcd_message: Option<Rect>,
     pub(crate) fail_streak: usize,
     /// the lyrics of the song playing: (path, lyrics_gen, lyrics)
-    lyrics: Option<(String, u64, Option<ShownLyrics>)>,
+    pub(crate) lyrics: Option<(String, u64, Option<ShownLyrics>)>,
     pub covers: Covers,
     pub show_up_next: bool,
     /// Now Playing without its lyrics column (the Lyrics button on that page, 2.1)
@@ -2937,7 +2937,13 @@ impl Player {
                 return l.clone();
             }
         }
-        let shown = realhires::lyrics::read_lyrics_file(&path).and_then(|(kind, text, _)| {
+        // 2.55.1: a song of another computer's library: the lyrics that computer sent
+        let read = if self.connlib.owns(&path) {
+            self.connlib.lyrics.of(&path)
+        } else {
+            realhires::lyrics::read_lyrics_file(&path).map(|(kind, text, _)| (kind, text))
+        };
+        let shown = read.and_then(|(kind, text)| {
             match kind {
                 Status::Instrumental => Some(ShownLyrics::Instrumental),
                 Status::Synced => {

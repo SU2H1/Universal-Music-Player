@@ -218,6 +218,57 @@ fn the_library_is_offered_only_while_shared_and_only_to_paired_computers_216() {
     let _ = std::fs::remove_dir_all(&tmp);
 }
 
+/// 2.55.1 (the user's report of 2026-12-26, "Cant swipe for lyrics though"): a song's lyrics,
+/// from the file next to it, for a paired computer only.
+#[test]
+fn a_paired_computer_gets_a_songs_lyrics_2551() {
+    use realhires::lyrics::Status;
+    let tmp = std::env::temp_dir().join(format!("rhr-lyrics2551-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&tmp);
+    std::fs::create_dir_all(&tmp).unwrap();
+    let tracks = vec![song(&tmp, 1, "One"), song(&tmp, 2, "Two"), song(&tmp, 3, "Three"), song(&tmp, 4, "Four")];
+    let beside = |n: usize, ext: &str, text: &str| std::fs::write(realhires::lyrics::sidecar(&tracks[n].path, ext), text).unwrap();
+    beside(0, ".lrc", "[00:01.00]夜に駆ける \"quoted\"\n");
+    beside(1, ".txt", "No times here\n");
+    beside(2, ".lrc", realhires::lyrics::INSTRUMENTAL_LRC);
+    let hub = Hub::new("Office PC", vec![]);
+    hub.set_songs(remote::Songs::new(&tracks));
+    hub.set_control(false); // only the library is shared
+    let ssdp = std::net::UdpSocket::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
+    let cfg = remote::Config { port: 0, ssdp_port: ssdp, announce: false, udn: netshare::udn_for("lyrics-test"), covers: Some(tmp.join("covers")) };
+    let server = remote::Server::start(cfg, hub.clone()).unwrap();
+    let base = format!("http://127.0.0.1:{}", server.port);
+    let code = |n: usize| netshare::song_hash(&tracks[n].path);
+    assert_eq!(remote::lyrics(&base, &"0".repeat(64), &code(0)).unwrap_err(), remote::NOT_PAIRED);
+    let (token, _, _) = remote::pair(&base, &hub.new_code(), "Phone", "uuid:phone").unwrap();
+    assert_eq!(remote::lyrics(&base, &token, &code(0)).unwrap_err(), connlib::NOT_SHARED);
+    hub.set_offer(Some(Offer { generation: 1, media_port: 52100, data: Data::of(&PlayerState::default()), history: None }));
+    let of = |n: usize| remote::lyrics(&base, &token, &code(n)).unwrap();
+    assert_eq!(of(0), Some((Status::Synced, "[00:01.00]夜に駆ける \"quoted\"\n".to_string())));
+    assert_eq!(of(1), Some((Status::Plain, "No times here\n".to_string())));
+    assert_eq!(of(2).map(|l| l.0), Some(Status::Instrumental));
+    assert_eq!(of(3), None, "a song without lyrics");
+    assert_eq!(remote::lyrics(&base, &token, "abc123").unwrap(), None, "a song the library no longer has");
+    assert_eq!(remote::lyrics(&base, &token, "../secret").unwrap(), None, "never anything but a code");
+    // open only to devices paired by a code of eight characters (2.55), which this one is not
+    hub.set_linked_only(true);
+    assert_eq!(remote::lyrics(&base, &token, &code(0)).unwrap_err(), connlib::NOT_SHARED);
+    server.stop();
+
+    // ---- a player older than 2.55.1 does not know the address
+    let old = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let base = format!("http://{}", old.local_addr().unwrap());
+    let answers = std::thread::spawn(move || {
+        use std::io::{Read, Write};
+        let (mut s, _) = old.accept().unwrap();
+        let _ = s.read(&mut [0; 4096]);
+        s.write_all(b"HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n").unwrap();
+    });
+    assert_eq!(remote::lyrics(&base, &token, &code(0)).unwrap_err(), remote::SENDS_NO_LYRICS);
+    answers.join().unwrap();
+    let _ = std::fs::remove_dir_all(&tmp);
+}
+
 #[test]
 fn a_playlist_made_from_codes_keeps_its_id_and_a_name_of_its_own_216() {
     let mut pc = PlayerState::default();

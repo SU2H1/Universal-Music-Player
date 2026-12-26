@@ -220,6 +220,7 @@ mod phonetray; // Android 1.7: songs from a computer over a plain USB cable, the
 mod remotectl;
 mod remotepage; // 2.53: the page of a paired player
 mod connlib;
+mod connlyrics; // 2.55.1: the lyrics of the songs of another computer's library
 mod mediacontrols;
 mod deviceeq;
 mod scores;
@@ -258,6 +259,8 @@ mod phonetouch9;
 mod phonelibrary253;
 #[cfg(test)]
 mod playthere253;
+#[cfg(test)]
+mod connlyrics2551;
 #[cfg(test)]
 mod link255; // 2.55 / Android 1.9.0: a computer's library from any network, by a code
 #[cfg(test)]

@@ -160,7 +160,7 @@ pub(crate) fn free_udp_port() -> u16 {
 }
 
 /// The computer's paired server, on `port` (0: any).
-fn serve(hub: &Arc<Hub>, port: u16, tmp: &std::path::Path) -> remote::Server {
+pub(crate) fn serve(hub: &Arc<Hub>, port: u16, tmp: &std::path::Path) -> remote::Server {
     let t0 = Instant::now();
     loop {
         let config = remote::Config { port, ssdp_port: free_udp_port(), announce: false, udn: netshare::udn_for("office-remote"), covers: Some(tmp.join("pc-rc")) };
@@ -175,7 +175,7 @@ fn serve(hub: &Arc<Hub>, port: u16, tmp: &std::path::Path) -> remote::Server {
 }
 
 /// Pairs with the computer as the app does.
-fn pair(hub: &Hub, server: &remote::Server) -> Link {
+pub(crate) fn pair(hub: &Hub, server: &remote::Server) -> Link {
     let base = format!("http://127.0.0.1:{}", server.port);
     let (token, name, udn) = remote::pair(&base, &hub.new_code(), "Phone", "phone-id").unwrap();
     Link { name, location: format!("{base}/description.xml"), udn, token, phone: false, key: String::new() }

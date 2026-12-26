@@ -127,6 +127,18 @@ impl LinkCtl {
         }
     }
 
+    /// 2.55.1: the user is done with the computer with this key, or uses it again: the connection
+    /// to it ends at once, or stays.
+    pub(crate) fn done_with(&self, key: &str, done: bool) {
+        if let Some(n) = self.node.as_ref().filter(|_| !key.is_empty()) {
+            if done {
+                n.done_with(key);
+            } else {
+                n.take_up(key);
+            }
+        }
+    }
+
     /// Does `work` in a thread and gives its answer to the next tick.
     fn later(&self, ctx: &egui::Context, work: impl FnOnce() -> Msg + Send + 'static) {
         let (tx, ctx) = (self.tx.clone(), ctx.clone());
