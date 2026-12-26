@@ -1,5 +1,6 @@
 {
   "strings": {
+    "{name} needs version {version} or newer": "{name}にバージョン{version}以降が必要です",
     "The audiobooks of {name} can be changed here once it has version {version} or newer.": "{name}がバージョン{version}以降になると、そのオーディオブックをここで変更できます。"
   }
 }

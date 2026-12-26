@@ -216,7 +216,7 @@ fn a_phone_chooses_its_profile_and_changes_moods_of_a_computers_songs_258() {
     assert!(!p.connlib.picker && p.state.remote_links[0].profile == guest && p.state.liked.is_empty());
 
     // ---- a computer of an older version, without profiles and moods: said, and nothing changes
-    hub.set_offer(Some(Offer { generation: 9, moods: None, profiles: vec![], profile: String::new(), ..offer }));
+    hub.set_offer(Some(Offer { generation: 9, moods: None, profiles: vec![], profile: String::new(), ..offer.clone() }));
     run_until(&ctx, &mut p, "the older version", |p| p.connlib.connected.as_ref().is_some_and(|c| !c.tells_moods));
     settle(&ctx, &mut p);
     assert!(p.connlib.profile_button.is_none() && p.moods.map.is_empty());
@@ -228,6 +228,14 @@ fn a_phone_chooses_its_profile_and_changes_moods_of_a_computers_songs_258() {
     tap(&ctx, &mut p, note.center());
     assert!(p.lcd_note.is_none() && p.page == Page::Library, "a tap takes it away, and only that");
     assert!(p.state.song_moods.is_empty() && hub.take_changes().is_empty());
+    // (Android 1.12.1: Properties, the tooltip and the Library page say it too, instead of "Not
+    // analysed yet", until it is updated)
+    let older = "Office PC needs version 2.58.0 or newer";
+    let facts = |p: &Player| p.connected_song_facts(&one).iter().find(|(k, _)| *k == "Mood (estimated)").unwrap().1.clone();
+    assert_eq!((facts(&p), crate::moodpages::mood_tip(&one), p.moods_library_entry().count), (older.into(), older.into(), older.into()));
+    hub.set_offer(Some(Offer { generation: 10, moods: Some(Default::default()), profiles: vec![], profile: String::new(), ..offer }));
+    run_until(&ctx, &mut p, "the newer version", |p| p.connlib.connected.as_ref().is_some_and(|c| c.tells_moods));
+    assert_eq!((facts(&p), p.moods_library_entry().count), ("Not analysed yet".into(), "Not analysed yet".into()));
     p.disconnect_library();
     p.on_exit();
     drop(p);

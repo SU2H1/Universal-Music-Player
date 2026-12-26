@@ -4155,6 +4155,9 @@ which turned out to be what makes it fast enough on their residence's network.
   two of one album too, and stand for their album. Songs without an album are not one album together. Remove from Home
   takes the album off until one of its songs is played again, since another song of it has the same jacket. The rows of
   the Ethical and Skin Head layouts that show the same songs follow it; the Recently Played page keeps every song.
+- **The mood of a PC's song when the PC is older** (Android 1.12.1, "Meta data view via smartphone displays mood not
+  analysed yet"): a PC older than 2.58 does not tell its moods, so the phone cannot know whether a song was analysed. It
+  names the version the PC needs and does not say that the song was not analysed.
 - **One way to add a device** (2.58 and Android 1.11, "Current UI is kind of unintuitive"): the Network page begins with
   the devices and the code that pairs them. The code is what everybody needs, so the box for an address is behind a link
   under it. What is used now and then (copying songs, sharing, the music of other devices) is one row until it is opened on

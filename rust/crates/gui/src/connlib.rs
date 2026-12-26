@@ -699,11 +699,11 @@ impl Player {
         let old = std::mem::replace(&mut self.history, history);
         drop(old);
         let c = self.connlib.connected.as_mut().unwrap();
-        c.tells_moods = local.moods.is_some();
+        let updated = std::mem::replace(&mut c.tells_moods, local.moods.is_some()) != local.moods.is_some();
         c.tells_audiobooks = local.tells_audiobooks;
         c.moods_with = local.data.song_moods.clone();
         let moods = local.moods.unwrap_or_default(); // (none any more: an older version was started there)
-        if own_moods != local.data.own_moods || moods != *self.moods.map {
+        if updated || own_moods != local.data.own_moods || moods != *self.moods.map {
             self.show_connected_moods(moods);
         } else {
             // (what is shown already, but `moods_with` counts on it: the choices are in it now)
