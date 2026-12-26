@@ -487,6 +487,7 @@ fn an_add_on_with_a_stage() {
         by_idle: false,
         untouched: 0.0,
         in_front: true,
+        video: "none",
         video_file: None,
     };
     assert!(addons.send("test.stage", &s::frame_json(&frame), a::Want::Everything));

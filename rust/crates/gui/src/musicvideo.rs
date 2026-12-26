@@ -3,7 +3,7 @@
 //! and an entry in every song menu (`song_menu_in()`, which the playback bar's "…", the
 //! song lists, Your Stats and Most Played use, and Up Next's rows, `upnext.rs`) open a
 //! YouTube search for the song's artist and title (`tagedit::music_video_url()`), or the video
-//! the user gave the song (Music Video Address…): inside the player on Windows and macOS (issue
+//! the user gave the song (Music Video Address…, or since 2.57 a video file: Music Video File…): inside the player on Windows and macOS (issue
 //! #13 item 31, `videowin.rs`; 2.54: the song's own video in place of its cover) and in the
 //! browser elsewhere (through `crate::web`, whose fake records the address in the tests).  A song
 //! without a title has nothing to look for: the button and the entry are greyed out then, with a
@@ -13,6 +13,7 @@ use egui::Ui;
 use realhires::{tagedit, tr};
 
 use crate::player::{ConfirmAction, Player};
+use crate::videowin::Where;
 
 impl Player {
     /// The address of the song's own music video (2.30, issue #13 item 31: given with a
@@ -28,7 +29,58 @@ impl Player {
 
     /// Whether Watch Music Video can look for the song (it has a title, or an address of its own).
     pub fn can_watch_video(&self, path: &str) -> bool {
-        self.state.video_urls.contains_key(path) || self.lib.track(path).is_some_and(|t| !tagedit::clean_value(&t.title).is_empty())
+        self.state.video_files.contains_key(path) || self.state.video_urls.contains_key(path) || self.lib.track(path).is_some_and(|t| !tagedit::clean_value(&t.title).is_empty())
+    }
+
+    /// 2.57 (the user's ask of 2026-12-26: "you can add URL/Code or video file from your computer"):
+    /// the video file of the song at `path`, shown rather than an address.
+    pub fn video_file(&self, path: &str) -> Option<String> {
+        self.state.video_files.get(path).cloned()
+    }
+
+    /// Music Video File…: asks for the file, which is then the song's video.
+    pub fn choose_video_file(&mut self, path: &str) {
+        let now = self.video_file(path).or_else(|| Some(path.to_string()));
+        let folder = now.and_then(|f| std::path::Path::new(&f).parent().map(|p| p.to_path_buf())).filter(|p| p.is_dir());
+        // (as they are, and in capitals: some dialogs tell them apart)
+        let types: Vec<String> = VIDEO_TYPES.iter().flat_map(|t| [t.to_string(), t.to_uppercase()]).collect();
+        let mut dialog = crate::filepick::FileDialog::new().set_title(tr!("Music Video File")).add_filter(tr!("Video files"), &types).add_filter(tr!("All files"), &["*"]);
+        if let Some(folder) = folder {
+            dialog = dialog.set_directory(folder);
+        }
+        if let Some(file) = dialog.pick_file() {
+            self.set_video_file(path, Some(&file.to_string_lossy()));
+        }
+    }
+
+    /// `file` is the video of the song at `path` from now on; None: its address again, or the
+    /// YouTube search.
+    pub fn set_video_file(&mut self, path: &str, file: Option<&str>) {
+        let file = file.map(realhires::paths::abspath);
+        if self.video_file(path) == file {
+            return;
+        }
+        match file {
+            Some(f) => self.state.video_files.insert(path.to_string(), f),
+            None => self.state.video_files.remove(path),
+        };
+        self.save_state();
+        self.own_video_changed(path);
+    }
+
+    /// The song shown with its video gets the one it has now, or its cover back.
+    fn own_video_changed(&mut self, path: &str) {
+        if !self.video_in_cover(path) {
+            return;
+        }
+        if let Some(file) = self.video_file(path) {
+            let video = crate::videofile::VideoFile::open(&self.ctx, &file);
+            self.show_video(path, &file, Some(video), Where::Cover);
+        } else if let Some(url) = self.state.video_urls.get(path).cloned().filter(|_| crate::webview::available()) {
+            self.show_video(path, &url, None, Where::Cover);
+        } else {
+            self.close_video();
+        }
     }
 
     /// 2.30 (issue #13 item 31): Music Video Address… (a right-click on Watch Music Video, or
@@ -49,8 +101,8 @@ impl Player {
         if text.trim().is_empty() {
             if self.state.video_urls.remove(path).is_some() {
                 self.save_state();
-                if self.video_in_cover(path) {
-                    self.close_video();
+                if self.video_file(path).is_none() {
+                    self.own_video_changed(path);
                 }
             }
             return Ok(());
@@ -58,12 +110,11 @@ impl Player {
         let Some(url) = realhires::playerstate::clean_video_url(text) else {
             return Err(tr!("Paste a web address that begins with https:// or http://, or the embed code of a video.").to_string());
         };
-        if self.state.video_urls.get(path) != Some(&url) {
-            self.state.video_urls.insert(path.to_string(), url.clone());
+        // (2.57: the address given last is the one meant, not the file given before)
+        let file = self.state.video_files.remove(path).is_some();
+        if self.state.video_urls.insert(path.to_string(), url.clone()) != Some(url) || file {
             self.save_state();
-            if self.video_in_cover(path) {
-                self.watch_in_cover(path, &url); // (another video for the song shown)
-            }
+            self.own_video_changed(path);
         }
         Ok(())
     }
@@ -72,6 +123,16 @@ impl Player {
     /// window) inside the player (issue #13 item 31: on Windows and macOS, `videowin.rs`), else
     /// open it in the browser.
     pub fn watch_music_video(&mut self, path: &str) {
+        if let Some(file) = self.video_file(path) {
+            // 2.57: its video file, drawn by the player itself (on Linux too)
+            if std::path::Path::new(&file).is_file() {
+                self.watch_file(path, &file);
+            } else {
+                let text = tr!("The video file of this song isn't there: {file}", file = file);
+                self.confirm = Some(ConfirmAction::Notice { title: tr!("Watch Music Video").to_string(), text });
+            }
+            return;
+        }
         let Some(url) = self.music_video_url(path) else { return };
         if crate::webview::available() {
             if self.state.video_urls.contains_key(path) {
@@ -94,8 +155,8 @@ impl Player {
         }
     }
 
-    /// The song menus' Watch Music Video, greyed out for a song without a title, and (2.30)
-    /// Music Video Address….
+    /// The song menus' Watch Music Video, greyed out for a song without a title, and the entries
+    /// that give the song a video of its own.
     pub fn music_video_item(&mut self, ui: &mut Ui, path: &str) {
         let can = self.can_watch_video(path);
         let resp = ui.add_enabled(can, egui::Button::new(tr!("Watch Music Video"))).on_disabled_hover_text(no_title());
@@ -103,12 +164,33 @@ impl Player {
             self.watch_music_video(path);
             ui.close();
         }
+        self.own_video_items(ui, path);
+    }
+
+    /// The song's own video (also a right-click on Watch Music Video): Music Video Address… (2.30),
+    /// Music Video File… and, once it has one, Remove the Video File (2.57).
+    pub fn own_video_items(&mut self, ui: &mut Ui, path: &str) {
         if ui.button(tr!("Music Video Address…")).clicked() {
             self.ask_video_url(path);
             ui.close();
         }
+        // (a phone has no FFmpeg program to read one with)
+        if cfg!(target_os = "android") {
+            return;
+        }
+        if ui.button(tr!("Music Video File…")).clicked() {
+            ui.close();
+            self.choose_video_file(path);
+        }
+        if self.state.video_files.contains_key(path) && ui.button(tr!("Remove the Video File")).clicked() {
+            self.set_video_file(path, None);
+            ui.close();
+        }
     }
 }
+
+/// The video files that Music Video File… offers (All files offers the rest; FFmpeg reads them).
+const VIDEO_TYPES: [&str; 14] = ["mp4", "m4v", "mkv", "webm", "mov", "avi", "wmv", "flv", "ts", "m2ts", "mpg", "mpeg", "vob", "ogv"];
 
 /// The tooltip of the greyed-out button and entry.
 pub fn no_title() -> &'static str {
@@ -265,7 +347,8 @@ mod tests {
     }
 
     /// Right-click song `title` on All Songs: the menu's texts, with Watch Music Video
-    /// after Go to the album, Mark as Instrumental and Add to Audiobooks, and before Music Video Address… and Properties….
+    /// after Go to the album, Mark as Instrumental and Add to Audiobooks, and before Music Video
+    /// Address…, Music Video File… and Properties….
     fn song_menu(ctx: &egui::Context, p: &mut Player, title: &str) -> Vec<(String, Rect)> {
         p.go(Page::AllSongs);
         let t = texts(ctx, p);
@@ -274,9 +357,16 @@ mod tests {
         let watch = tr!("Watch Music Video");
         let i = t.iter().rposition(|(s, _)| s == watch).unwrap_or_else(|| panic!("no {watch:?} in {:?}", names(&t)));
         // (2.6, 1e: the lyrics items moved to the Lyrics tab of Properties; Mark as Instrumental stays)
-        // (2.28: Add to Audiobooks after Mark as Instrumental; 2.30: Music Video Address… after Watch Music Video)
-        let around =
-            (t[i - 3].0.as_str(), t[i - 2].0.as_str(), t[i - 1].0.as_str(), t[i + 1].0.as_str(), t[i + 2].0.as_str());
+        // (2.28: Add to Audiobooks after Mark as Instrumental; 2.30: Music Video Address… after Watch Music Video;
+        // 2.57: Music Video File… after it)
+        let around = (
+            t[i - 3].0.as_str(),
+            t[i - 2].0.as_str(),
+            t[i - 1].0.as_str(),
+            t[i + 1].0.as_str(),
+            t[i + 2].0.as_str(),
+            t[i + 3].0.as_str(),
+        );
         assert_eq!(
             around,
             (
@@ -284,6 +374,7 @@ mod tests {
                 tr!("Mark as Instrumental"),
                 tr!("Add to Audiobooks"),
                 tr!("Music Video Address…"),
+                tr!("Music Video File…"),
                 tr!("Properties…")
             ),
             "{:?}",
@@ -417,12 +508,13 @@ mod tests {
             assert_eq!(p.np_hits.up_next.len(), 4, "the songs stay in Up Next");
         }
 
-        // ---- 2.30 (issue #13 item 31): a right-click on the button gives the song a video
-        // address of its own, which Watch Music Video then opens instead of the search
+        // ---- 2.30 (issue #13 item 31): a right-click on the button (2.57: its menu) gives the song
+        // a video address of its own, which Watch Music Video then opens instead of the search
         now_playing(&ctx, &mut p, &all, &yoru, NpTab::Lyrics);
         let (video, _) = p.np_hits.video.unwrap();
         press(&ctx, &mut p, video.center(), PointerButton::Secondary);
-        run(&ctx, &mut p, vec![]);
+        let t = texts(&ctx, &mut p);
+        click(&ctx, &mut p, last(&t, "Music Video Address…").center());
         assert_eq!(p.name_dialog.as_ref().map(|d| d.action.clone()), Some(crate::player::NameAction::VideoUrl(yoru.clone())), "the address is asked for");
         assert!(p.set_video_url(&yoru, "www.example.com/video").is_err(), "only a web address");
         p.name_dialog = None;

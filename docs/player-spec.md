@@ -4142,10 +4142,35 @@ answer was "yes please".
 - **On the phone** the requests work, while pages, panels, windows, stages and menu entries are the desktop's (the user's rule of
   2026-12-14).
 
-## 2.57: a song's own video file, also behind Karaoke's lyrics
+## 2.57: the song plays, its music video goes with it (built on 2026-12-26)
 
-The user's words (2026-12-26): "For karaoke, if you have a music video registered, the music video should be playing/looping in the background.", and "besides URL and what not, you can add your own video file. So when you right click the current video button, you can add URL/Code or video file from your computer."
+The user on 2026-12-26, after 2.54: "Ok, what I was imagining was like the actual song file plays while the music video is
+muted as default but you could play the music video with sound but the song will be muted. If the Music Video is shorter than
+the song, it auto repeats.", "Song should not have captions and max video quality.", "Also, Music Video with or without audio
+should not pause when I'm accessing other tabs", "How about this, besides URL and what not, you can add your own video file. So
+when you right click the current video button, you can add URL/Code or video file from your computer." And for the Karaoke
+add-on: "if you have a music video registered, the music video should be playing/looping in the background."
 
 ### Settled while building
+
+- **The song is the clock**, heard or not. The video is told what the song does and follows it: it plays, pauses, moves and
+  repeats with it, and is moved when it is more than a second off. A video that starts at a second of its own
+  (`&t=43s`) keeps that distance.
+- **Hear the Video / Hear the Song** is one button, above the video and in its small window. The song goes on in silence, so
+  everything that shows or moves the song stays as it is, and the sound device is free for the video.
+- **The end of the song** while its video is heard: the video plays to its end, then the next song comes. A video that is
+  not heard never holds the next song back.
+- **Captions off, best quality**: there is no public way to ask YouTube's player for either any more. The player uses what
+  YouTube's own page uses, on the player's page and on YouTube's (tried on Windows and macOS: 2160p, no captions). When YouTube
+  changes that, the video still plays, in the quality YouTube chooses.
+- **Other pages**: a small window. YouTube's terms forbid a video that plays where it cannot be seen, and want 200 pixels
+  or more. While nothing of it can be seen (Who's Listening?), it pauses, and the song is heard.
+- **The page's own buttons** count: its sound button is Hear the Video, its Play and Pause those of the player while the video
+  is heard.
+- **A video file** goes before the song's address, and an address given later takes its place. The player draws it itself
+  (`videofile.rs`), so it works on Linux too, and its sound goes to the songs' own output. A file is never copied or changed.
+- **Play On** (a song on another device) cannot be made silent there, so it pauses while its video is heard.
+
+### Behind Karaoke's notes and lyrics
 
 A video file fills the screen behind Karaoke's notes and lyrics; a video of YouTube gets a place of its own between them, because YouTube forbids drawing anything over its player (the user chose this after both were explained). The player draws a file itself: FFmpeg reads its pictures in a thread, without the sound, no larger than they are shown and at most at 2560 × 1440 behind a stage, with the graphics card's help where it can give it. The picture shown is always the one of the song's second: it jumps with the song, stands while it is paused, and a video that is shorter goes on from its beginning without a gap. A music video that begins with a scene before the song is behind by that scene; nothing looks for where the song begins in it. An add-on asks for this with `"follow": true` in its stage's background, and learns the file from `video_file` in the message for each picture. Until the first picture is there, and when the file cannot be read (the log says why), the song's cover is there out of focus, as before.

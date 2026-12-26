@@ -343,6 +343,7 @@ impl Player {
     pub fn close_addon_stage(&mut self) {
         let Some(st) = self.addons.stage.take() else { return };
         self.addons.list.send(&st.addon, &s::closed_json(), Want::Nothing);
+        self.stage_video_over();
         if st.full && !st.was_full {
             self.ctx.send_viewport_cmd(egui::ViewportCommand::Fullscreen(false));
             self.addons.idle.window_moves();
@@ -448,7 +449,8 @@ impl Player {
             by_idle: st.by_idle,
             untouched,
             in_front: self.ctx.input(|i| i.focused),
-            video_file: None,
+            video: self.stage_video_state(),
+            video_file: path.as_ref().and_then(|p| self.video_file(p)),
         };
         if self.addons.list.send(&st.addon, &s::frame_json(&moment), Want::Everything) {
             st.asked = Some(Instant::now());
@@ -698,7 +700,7 @@ fn paint(p: &Painter, o: Pos2, shape: &Shape) {
         }
         // (`place()` draws these)
         Shape::Cover { .. } | Shape::Button { .. } | Shape::Slider { .. } | Shape::Field { .. } | Shape::Scroll { .. } => {}
-        Shape::Fade { .. } | Shape::Image { .. } | Shape::Area { .. } => {}
+        Shape::Fade { .. } | Shape::Image { .. } | Shape::Area { .. } | Shape::Video { .. } => {}
     }
 }
 
@@ -709,6 +711,8 @@ pub(crate) fn place(player: &mut Player, ui: &mut Ui, o: Pos2, shape: &Shape, ha
     let id = |key: &str| egui::Id::unique(("addon-stage", &salt, key));
     let named = |r: &egui::Response, kind: egui::Role, tip: &str| r.widget_info(|| egui::WidgetInfo::labeled(kind, true, tip));
     match shape {
+        // (2.57: on a stage only, `salt`)
+        Shape::Video { x, y, w, h } if salt.is_empty() => player.stage_video(ui, area(x, y, w, h)),
         Shape::Cover { x, y, w, h, round, song } => {
             let r = area(x, y, w, h);
             if ui.clip_rect().intersects(r) {

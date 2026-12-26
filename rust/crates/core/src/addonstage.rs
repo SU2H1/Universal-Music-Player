@@ -87,6 +87,9 @@ pub enum Shape {
     /// 2.56: a part where the add-on follows the pointer itself (`wheel`: the wheel too, which
     /// then scrolls nothing else there)
     Area { x: f32, y: f32, w: f32, h: f32, key: String, hand: bool, wheel: bool },
+    /// 2.57: the place of the song's own music video (`Moment::video`), which lies over every
+    /// other shape; 200 points high or more
+    Video { x: f32, y: f32, w: f32, h: f32 },
 }
 
 /// How a picture fills its rectangle: whole with room beside it, cut to fill it, or stretched.
@@ -250,6 +253,7 @@ impl Shape {
                 let lines = v.get("lines").map_or(100, |_| number(v, "lines").clamp(1.0, 1_000.0) as usize);
                 Some(Shape::Words { x, y, w, size, align, fill: fill.unwrap_or(WHITE), bold: yes("bold"), lines, turn: number(v, "turn"), text: long })
             }
+            "video" => Some(Shape::Video { x, y, w, h }),
             "icon" => Some(Shape::Icon { x, y, size, fill: fill.unwrap_or(WHITE), name: text(v, "name") }),
             "area" => Some(Shape::Area { x, y, w, h, key: key()?, hand: yes("hand"), wheel: yes("wheel") }),
             "scroll" if parts => {
@@ -336,6 +340,9 @@ pub struct Moment {
     pub untouched: f64,
     /// 2.52: the player's window is the one the user works in
     pub in_front: bool,
+    /// 2.57: the song's own music video from the internet (`Shape::Video`): none, ready (it has
+    /// one), loading, shown or failed
+    pub video: &'static str,
     /// 2.57: the song's music video, where it is a file on this computer
     pub video_file: Option<String>,
 }
@@ -372,6 +379,7 @@ pub fn frame_json(m: &Moment) -> Value {
         .put("by_idle", m.by_idle)
         .put("untouched", m.untouched)
         .put("in_front", m.in_front)
+        .put("video", m.video)
         .put_if("scroll", !m.scroll.is_empty(), || m.scroll.iter().fold(Obj::new(), |o, (key, at)| o.put(key.as_str(), *at as f64)).build())
         .put_if("songs", !m.songs.is_null(), || m.songs.clone())
         .put_if("video_file", m.video_file.is_some(), || m.video_file.as_deref().unwrap_or("").into())
@@ -492,9 +500,11 @@ mod tests {
             by_idle: false,
             untouched: 2.5,
             in_front: true,
+            video: "ready",
             video_file: None,
         };
         let v = frame_json(&m);
+        assert_eq!(v.get("video").and_then(Value::as_str), Some("ready"));
         assert_eq!(v.get("scroll").and_then(|s| s.get("songs")).and_then(Value::as_f64), Some(320.0));
         assert_eq!(v.get("songs").and_then(|s| s.get("total")).and_then(Value::as_f64), Some(31.0));
         assert_eq!(v.get("full_screen").and_then(Value::as_bool), Some(true));
@@ -518,11 +528,13 @@ mod tests {
                 {"kind": "image", "w": 9, "h": 9, "file": "/p/a.jpg", "fit": "cover", "alpha": 0},
                 {"kind": "words", "w": 90, "size": 14, "text": "One\nTwo", "lines": 2},
                 {"kind": "area", "key": "pad", "w": 9, "h": 9, "hand": true}, {"kind": "area", "w": 9, "h": 9},
-                {"kind": "icon", "size": 20, "name": "play"}]}}"##,
+                {"kind": "icon", "size": 20, "name": "play"},
+                {"kind": "video", "x": 5, "w": 640, "h": 360}]}}"##,
         )
         .unwrap();
         let Some(Wish::Show(s)) = wish(&v) else { panic!() };
-        assert_eq!((s.shapes.len(), s.keys), (6, vec!["Space".to_string()]));
+        assert_eq!((s.shapes.len(), s.keys), (7, vec!["Space".to_string()]));
+        assert_eq!(s.shapes[6], Shape::Video { x: 5.0, y: 0.0, w: 640.0, h: 360.0 });
         assert!(matches!(s.shapes[0], Shape::Fade { from: [0, 0, 0, 255], to: [0, 0, 0, 0], across: true, .. }));
         assert!(matches!(&s.shapes[1], Shape::Image { fit: Fit::Contain, alpha: 1.0, turn: 45.0, pixels, .. } if pixels == "scope"));
         assert!(matches!(&s.shapes[2], Shape::Image { fit: Fit::Cover, alpha: 0.0, file, .. } if file == "/p/a.jpg"));

@@ -311,6 +311,12 @@ pub struct PlayerState {
     /// (right-click on Watch Music Video), used instead of the YouTube search; "video_urls"
     /// in player.json, written only when there is one, kept for the computer (every profile)
     pub video_urls: std::collections::BTreeMap<String, String>,
+    /// 2.57 (the user's ask of 2026-12-26): path -> the video file on this computer that the user
+    /// gave the song, shown rather than an address of `video_urls` (which comes back when the file
+    /// is taken away); "video_files" in player.json, a list of its own because players before 2.57
+    /// and phones read `video_urls` as web addresses; written only when there is one, kept for the
+    /// computer (every profile)
+    pub video_files: std::collections::BTreeMap<String, String>,
     /// 2.35 (the user's ask of 2026-12-14, "albums, artist order can be arranged like by amount
     /// of songs, year, alphabet"): the order the Albums and Artists pages' cards are sorted in,
     /// page ("albums", "artists") -> an order of `CARD_ORDERS` with ":desc" for descending
@@ -431,6 +437,7 @@ impl Default for PlayerState {
             cd_offsets: vec![],
             audiobooks: Default::default(),
             video_urls: Default::default(),
+            video_files: Default::default(),
             card_order: Default::default(),
             hidden_albums: Default::default(),
             phone_view: PHONE_VIEWS[0].into(),
@@ -527,6 +534,9 @@ impl PlayerState {
         if self.video_urls.remove(path).is_some() {
             changed = true; // 2.30
         }
+        if self.video_files.remove(path).is_some() {
+            changed = true; // 2.57
+        }
         if self.last_path == path {
             self.last_path.clear();
             self.last_position = 0.0;
@@ -584,6 +594,11 @@ impl PlayerState {
         // 2.30: so does its music video's address
         if let Some(v) = self.video_urls.remove(old) {
             self.video_urls.insert(new.to_string(), v);
+            changed = true;
+        }
+        // 2.57: and its video file
+        if let Some(v) = self.video_files.remove(old) {
+            self.video_files.insert(new.to_string(), v);
             changed = true;
         }
         // issue #13 item 9: and on a phone's Home grid, at its place
@@ -1365,6 +1380,10 @@ impl PlayerState {
             .put_if("video_urls", !self.video_urls.is_empty(), || {
                 Value::Object(self.video_urls.iter().map(|(k, v)| (k.clone(), Value::Str(v.clone()))).collect())
             })
+            // 2.57: only once a song was given one
+            .put_if("video_files", !self.video_files.is_empty(), || {
+                Value::Object(self.video_files.iter().map(|(k, v)| (k.clone(), Value::Str(v.clone()))).collect())
+            })
             // 2.35: only once an order was chosen
             .put_if("card_order", !self.card_order.is_empty(), || {
                 Value::Object(self.card_order.iter().map(|(k, v)| (k.clone(), Value::Str(v.clone()))).collect())
@@ -1654,6 +1673,13 @@ impl PlayerState {
                     if !k.is_empty() {
                         st.video_urls.insert(k.clone(), url);
                     }
+                }
+            }
+        }
+        if let Some(Value::Object(files)) = data.get("video_files") {
+            for (k, v) in files {
+                if let Some(file) = v.as_str().filter(|f| !f.is_empty() && !k.is_empty()) {
+                    st.video_files.insert(k.clone(), file.to_string());
                 }
             }
         }
@@ -2055,6 +2081,25 @@ mod tests {
         assert_eq!(st.video_urls.get("/m/b.flac").map(String::as_str), Some("https://youtu.be/abc"));
         assert!(st.forget_song("/m/b.flac"));
         assert!(st.video_urls.is_empty());
+    }
+
+    /// 2.57: a song's video file is kept in player.json beside its address, follows a renamed
+    /// song and goes with a forgotten one; an address is no file and a file no address.
+    #[test]
+    fn music_video_files_257() {
+        let mut st = PlayerState::default();
+        assert!(!st.to_json().as_object().unwrap().iter().any(|(k, _)| k == "video_files"), "written only once used");
+        st.video_urls.insert("/m/a.flac".into(), "https://youtu.be/abc".into());
+        st.video_files.insert("/m/a.flac".into(), "/v/曲 (4K).mkv".into());
+        let json = st.to_json();
+        assert_eq!(json.as_object().unwrap().iter().filter(|(k, _)| k.starts_with("video_")).count(), 2);
+        let mut back = PlayerState::from_json(&json);
+        assert_eq!(back.video_files.get("/m/a.flac").map(String::as_str), Some("/v/曲 (4K).mkv"));
+        assert_eq!(back.video_urls.get("/m/a.flac").map(String::as_str), Some("https://youtu.be/abc"));
+        assert!(back.rename_path("/m/a.flac", "/m/b.flac"));
+        assert_eq!(back.video_files.keys().collect::<Vec<_>>(), ["/m/b.flac"]);
+        assert!(back.forget_song("/m/b.flac"));
+        assert!(back.video_files.is_empty() && back.video_urls.is_empty());
     }
 
     /// 2.42: albums hidden from an artist's page: per artist in any case, kept in player.json,
