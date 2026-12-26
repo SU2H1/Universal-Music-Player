@@ -6,7 +6,9 @@
 //! * A swipe up on the full-screen player shows the lyrics that stand next to the song on the
 //!   computer; those of the next song are there before it begins; lyrics saved on the computer
 //!   later are found when the song begins again.
-//! * The ⋯ menu of the full-screen player does not begin with a line over nothing.
+//! * The ⋯ menu of the full-screen player does not begin with a line over nothing; since Android
+//!   1.9.2 (the user's picture "This is still a issue though") it leads to the album and the
+//!   artist, before the sentence that was alone in it.
 
 use egui::vec2;
 use realhires::connlib::Data;
@@ -19,7 +21,7 @@ use realhires::remote::{self, Hub, Offer};
 
 use crate::phonelibrary253::{at, free_udp_port, isolate, pair, phone, run_until, serve, settle, shows, song, tap, W};
 use crate::phonetouch9::swipe;
-use crate::player::{Player, ShownLyrics};
+use crate::player::{Page, Player, ShownLyrics};
 
 /// How high the straight lines from left to right of a frame are.
 fn lines_across(ctx: &egui::Context, p: &mut Player) -> Vec<f32> {
@@ -95,17 +97,28 @@ fn a_computers_songs_show_their_lyrics_on_a_phone_2551() {
     run_until(&ctx, &mut p, "the new lyrics", |p| p.lyrics_of_now().is_some());
     assert_eq!(p.connlib.lyrics.of(&far[2]).map(|l| l.0), Some(Status::Synced));
 
-    // ---- the ⋯ menu: its sentence is the first thing in it, with no line above
+    // ---- the ⋯ menu: the song's album and artist, then where the rest is changed; no line at
+    //      its top
     p.full_screen.as_mut().unwrap().lyrics = false;
     settle(&ctx, &mut p);
     let more = p.full_screen.as_ref().and_then(|f| f.hits.buttons.iter().find(|b| b.0 == "more")).expect("⋯").1.center();
     tap(&ctx, &mut p, more);
     let (t, lines) = (settle(&ctx, &mut p), lines_across(&ctx, &mut p));
-    let said = "The songs' tags, lyrics, covers and files are changed on Office PC itself.";
-    assert!(shows(&t, said), "{t:?}");
-    let top = at(&t, said).top();
-    assert!(!lines.iter().any(|y| (top - 24.0..top).contains(y)), "a line above the menu's only sentence: {lines:?}, {top}");
+    let said = "Tags, lyrics and covers are edited on Office PC.";
+    assert!(shows(&t, said) && !shows(&t, "Properties…"), "{t:?}");
+    let (album, artist) = (at(&t, "Go to the album"), at(&t, "Go to the artist"));
+    assert!(album.bottom() <= artist.top() && artist.bottom() < at(&t, said).top(), "{t:?}");
+    assert!(!lines.iter().any(|y| (album.top() - 40.0..album.top()).contains(y)), "a line at the menu's top: {lines:?}, {album:?}");
+    tap(&ctx, &mut p, artist.center());
+    settle(&ctx, &mut p);
+    assert!(p.full_screen.is_none() && matches!(&p.page, Page::Group("artists", _)), "{:?}", p.page);
+    p.toggle_full_screen();
+    settle(&ctx, &mut p);
     tap(&ctx, &mut p, more);
+    let t = settle(&ctx, &mut p);
+    tap(&ctx, &mut p, at(&t, "Go to the album").center());
+    settle(&ctx, &mut p);
+    assert!(p.full_screen.is_none() && matches!(&p.page, Page::Album(_)), "{:?}", p.page);
 
     // ---- back in the phone's own library nothing of it is kept
     p.disconnect_library();

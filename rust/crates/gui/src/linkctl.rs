@@ -139,6 +139,13 @@ impl LinkCtl {
         }
     }
 
+    /// Android 1.9.2: the song that follows the one that plays; a paired computer's is loaded ahead.
+    pub(crate) fn load_next(&self, path: Option<&String>) {
+        if let Some(n) = &self.node {
+            n.load_next(path.map(String::as_str));
+        }
+    }
+
     /// Does `work` in a thread and gives its answer to the next tick.
     fn later(&self, ctx: &egui::Context, work: impl FnOnce() -> Msg + Send + 'static) {
         let (tx, ctx) = (self.tx.clone(), ctx.clone());
@@ -454,6 +461,11 @@ impl Player {
             tr!("To use another computer's library here, from anywhere: choose Show a Code… on the Network page of this app there, and type the code here.")
         };
         ui.label(RichText::new(how).color(pal.secondary));
+        self.link_box(ui, pal);
+    }
+
+    /// The box for a code by itself, under what says where the code comes from.
+    pub(crate) fn link_box(&mut self, ui: &mut Ui, pal: &Palette) {
         ui.add_space(6.0);
         let pairing = self.link.pairing;
         let mut go = false;

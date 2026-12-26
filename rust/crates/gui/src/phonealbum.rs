@@ -1118,6 +1118,23 @@ impl Player {
                 }
             }
         }
+        if in_player && elsewhere {
+            // (Android 1.9.2) nothing else is in this menu for a song of another computer's library
+            if let Some(key) = album {
+                if sheet_row(ui, pal, Icon::Albums, tr!("Go to the album"), true, "sheet_album") {
+                    self.full_screen_go(Page::Album(key));
+                    return true;
+                }
+            }
+            let artist = track.as_ref().map(|t| t.artist.trim()).filter(|a| !a.is_empty());
+            if let Some(name) = artist.and_then(|a| realhires::musiclib::split_artists(a, &self.lib.known).into_iter().next()) {
+                if sheet_row(ui, pal, Icon::Person, tr!("Go to the artist"), true, "sheet_artist") {
+                    self.leave_full_screen();
+                    self.open_artist(&name);
+                    return true;
+                }
+            }
+        }
         if self.menu_elsewhere(ui) {
             return done;
         }

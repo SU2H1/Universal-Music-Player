@@ -38,6 +38,7 @@ use tokio::net::{TcpListener, TcpStream};
 use tokio::sync::watch;
 use tokio::time::timeout;
 
+use crate::ahead::{self, Answer, Asked, Refusal, Shelf};
 use crate::json::{self, Obj, Value};
 use crate::linkport::{self, Forwarded, RouterPort};
 use crate::remote;
@@ -67,6 +68,8 @@ const DONE: Duration = Duration::from_secs(2);
 const DIRECT_WAY: Duration = Duration::from_secs(8);
 /// How long that sign may take.
 const SIGN_OF_LIFE: Duration = Duration::from_secs(5);
+/// How long the computer may take to begin with a song (its disk may have to wake up first).
+const FIRST_BYTE: Duration = Duration::from_secs(30);
 
 /// The sentences of this module that the app shows (each has its Japanese).
 pub const NO_ANSWER: &str = "The other device did not answer. It may be turned off, asleep or offline, or the app is not open there.";
@@ -415,7 +418,7 @@ pub struct Node {
 }
 
 /// The threads of every node.
-fn runtime() -> &'static tokio::runtime::Runtime {
+pub(crate) fn runtime() -> &'static tokio::runtime::Runtime {
     static RUNTIME: OnceLock<tokio::runtime::Runtime> = OnceLock::new();
     RUNTIME.get_or_init(|| tokio::runtime::Builder::new_multi_thread().worker_threads(2).thread_name("link").enable_all().build().expect("the threads of the link"))
 }
@@ -528,7 +531,7 @@ impl Node {
             Ok((TcpListener::from_std(l)?, port))
         });
         let (listener, port) = opened.map_err(|e| format!("The connection to the other device could not be prepared: no port could be opened ({e})."))?;
-        let door = Arc::new(Door { id, port, connection: Default::default(), active: AtomicUsize::new(0), asked: AtomicUsize::new(0), used: Mutex::new(Instant::now()), task: OnceLock::new(), made: Mutex::new(Instant::now()), trouble: Mutex::new(None), leaving: AtomicBool::new(false) });
+        let door = Arc::new_cyclic(|this: &std::sync::Weak<Door>| Door { id, port, connection: Default::default(), active: AtomicUsize::new(0), asked: AtomicUsize::new(0), used: Mutex::new(Instant::now()), task: OnceLock::new(), made: Mutex::new(Instant::now()), trouble: Mutex::new(None), leaving: AtomicBool::new(false), ahead: shelf(Arc::downgrade(&self.inner), this.clone()) });
         let task = runtime().spawn(door_loop(Arc::downgrade(&self.inner), door.clone(), listener)).abort_handle();
         let _ = door.task.set(task);
         doors.insert(id, door);
@@ -552,6 +555,7 @@ impl Node {
     pub fn done_with(&self, key: &str) {
         let Some(door) = self.door(key) else { return };
         door.leaving.store(true, Ordering::SeqCst);
+        door.ahead.load_next(None);
         let inner = self.inner.clone();
         runtime().spawn(async move {
             tokio::time::sleep(DONE).await;
@@ -562,8 +566,11 @@ impl Node {
                     return; // (`door_loop()` closes it later)
                 }
             }
-            if door.leaving.swap(false, Ordering::SeqCst) && door.hang_up(&inner).await {
-                crate::applog::info("Link", "The connection to the paired computer was closed.");
+            if door.leaving.swap(false, Ordering::SeqCst) {
+                door.ahead.clear();
+                if door.hang_up(&inner).await {
+                    crate::applog::info("Link", "The connection to the paired computer was closed.");
+                }
             }
         });
     }
@@ -572,6 +579,18 @@ impl Node {
     pub fn take_up(&self, key: &str) {
         if let Some(d) = self.door(key) {
             d.leaving.store(false, Ordering::SeqCst);
+        }
+    }
+
+    /// Android 1.9.2: the song that comes after the one that plays, by its address (None: there is
+    /// none).  When it is behind one of the doors, its beginning is loaded as soon as the song
+    /// that plays needs nothing, so that the change does not wait for the network.
+    pub fn load_next(&self, song: Option<&str>) {
+        let doors: Vec<Arc<Door>> = self.inner.doors.lock().unwrap_or_else(|e| e.into_inner()).values().cloned().collect();
+        let _threads = runtime().enter();
+        for d in doors {
+            let path = song.and_then(|s| s.strip_prefix(&format!("http://127.0.0.1:{}", d.port))).filter(|p| p.starts_with("/media/"));
+            d.ahead.load_next(path);
         }
     }
 
@@ -1035,6 +1054,8 @@ struct Door {
     trouble: Mutex<Option<&'static str>>,
     /// the user is done with the computer (`Node::done_with()`)
     leaving: AtomicBool,
+    /// its songs, loaded ahead of the music
+    ahead: Arc<Shelf>,
 }
 
 /// A request under way.
@@ -1044,6 +1065,12 @@ impl Active {
     fn new(door: &Arc<Door>) -> Active {
         door.active.fetch_add(1, Ordering::SeqCst);
         door.asked.fetch_add(1, Ordering::SeqCst);
+        Active(door.clone())
+    }
+
+    /// Something comes that nobody has to have asked for just now (a song is loaded ahead).
+    fn quietly(door: &Arc<Door>) -> Active {
+        door.active.fetch_add(1, Ordering::SeqCst);
         Active(door.clone())
     }
 }
@@ -1071,6 +1098,7 @@ async fn door_loop(inner: std::sync::Weak<Inner>, door: Arc<Door>, listener: Tcp
             },
             _ = tick.tick() => {
                 let Some(inner) = inner.upgrade() else { return };
+                door.ahead.tidy();
                 if door.active.load(Ordering::SeqCst) == 0 && door.quiet_for() > idle {
                     if door.hang_up(&inner).await {
                         crate::applog::info("Link", "The connection to the paired computer was closed: nothing used it.");
@@ -1092,20 +1120,17 @@ async fn request(inner: Arc<Inner>, active: Active, mut tcp: TcpStream) {
     let door = &active.0;
     let Ok(Ok(head)) = timeout(Duration::from_secs(15), read_head(&mut tcp, vec![])).await else { return };
     let Some(service) = service(&head) else { return refuse(&mut tcp, 404, remote::BAD_REQUEST).await };
-    for last in [false, true] {
-        let c = match door.connect(&inner).await {
-            Ok(c) => c,
-            Err(why) => return refuse(&mut tcp, if why == remote::NOT_PAIRED { 401 } else { 502 }, &why).await,
-        };
-        // (the relay is far too slow for songs: they would only stutter)
-        if service == Service::Media {
-            let made = *door.made.lock().unwrap_or_else(|e| e.into_inner());
-            let trouble = no_direct_way(&c, made).await;
-            *door.trouble.lock().unwrap_or_else(|e| e.into_inner()) = trouble;
-            if let Some(why) = trouble {
-                return refuse(&mut tcp, 502, why).await;
-            }
+    if let Some(asked) = Asked::read(&head) {
+        if let Err(r) = door.ahead.answer(&asked, &mut tcp).await {
+            refuse(&mut tcp, r.code, &r.why).await;
         }
+        return;
+    }
+    for last in [false, true] {
+        let c = match door.connect_for(&inner, service).await {
+            Ok(c) => c,
+            Err(r) => return refuse(&mut tcp, r.code, &r.why).await,
+        };
         let sent = async {
             let (mut send, recv) = c.open_bi().await?;
             send.write_all(&head).await?;
@@ -1121,11 +1146,64 @@ async fn request(inner: Arc<Inner>, active: Active, mut tcp: TcpStream) {
         }
         // it was lost a moment ago: once more, on a new one
         if once {
-            return match closed_because(&c) {
-                remote::NOT_PAIRED => refuse(&mut tcp, 401, remote::NOT_PAIRED).await,
-                why => refuse(&mut tcp, 502, why).await,
-            };
+            let r = refusal(closed_because(&c));
+            return refuse(&mut tcp, r.code, &r.why).await;
         }
+    }
+}
+
+fn refusal(why: &str) -> Refusal {
+    Refusal { code: if why == remote::NOT_PAIRED { 401 } else { 502 }, why: why.to_string() }
+}
+
+/// The songs of the computer behind a door.
+fn shelf(inner: std::sync::Weak<Inner>, door: std::sync::Weak<Door>) -> Arc<Shelf> {
+    Shelf::new(Box::new(move |path, from| Box::pin(song_from(inner.clone(), door.clone(), path, from))), ahead::WINDOW)
+}
+
+/// Asks the computer for a song from byte `from` on.
+async fn song_from(inner: std::sync::Weak<Inner>, door: std::sync::Weak<Door>, path: String, from: u64) -> Result<Answer, Refusal> {
+    let (Some(inner), Some(door)) = (inner.upgrade(), door.upgrade()) else { return Err(refusal(NO_ANSWER)) };
+    let active = Active::quietly(&door);
+    let mut why = NO_ANSWER;
+    // (a connection that was lost a moment ago: once more, on a new one)
+    for _ in 0..2 {
+        let c = door.connect_for(&inner, Service::Media).await?;
+        let asked = async {
+            let (mut send, mut recv) = c.open_bi().await?;
+            send.write_all(format!("GET {path} HTTP/1.1\r\nHost: 127.0.0.1\r\nRange: bytes={from}-\r\nConnection: close\r\n\r\n").as_bytes()).await?;
+            let head = read_head(&mut recv, vec![]).await?;
+            Ok::<_, Failure>((head, send, recv))
+        };
+        match timeout(FIRST_BYTE, asked).await {
+            Ok(Ok((mut head, send, recv))) => {
+                let end = head.windows(4).position(|w| w == b"\r\n\r\n").map_or(head.len(), |p| p + 4);
+                let early = std::io::Cursor::new(head.split_off(end));
+                return Ok(Answer { head, body: Box::new(early.chain(Coming { recv, _send: send, _active: active })) });
+            }
+            _ => why = closed_because(&c),
+        }
+    }
+    Err(refusal(why))
+}
+
+/// A song on its way.
+struct Coming {
+    recv: RecvStream,
+    /// (kept, so that the computer goes on)
+    _send: SendStream,
+    _active: Active,
+}
+
+impl AsyncRead for Coming {
+    fn poll_read(mut self: std::pin::Pin<&mut Self>, cx: &mut std::task::Context<'_>, buf: &mut tokio::io::ReadBuf<'_>) -> std::task::Poll<std::io::Result<()>> {
+        AsyncRead::poll_read(std::pin::Pin::new(&mut self.recv), cx, buf)
+    }
+}
+
+impl Drop for Coming {
+    fn drop(&mut self) {
+        let _ = self.recv.stop(0u32.into());
     }
 }
 
@@ -1139,6 +1217,7 @@ impl Door {
         if let Some(t) = self.task.get() {
             t.abort();
         }
+        self.ahead.clear();
     }
 
     /// Closes the connection, if there is one.
@@ -1181,6 +1260,21 @@ impl Door {
                 Err(why)
             }
         }
+    }
+
+    /// The connection for a request to that server.  (The relay is far too slow for songs: they
+    /// would only stutter.)
+    async fn connect_for(self: &Arc<Self>, inner: &Arc<Inner>, service: Service) -> Result<Connection, Refusal> {
+        let c = self.connect(inner).await.map_err(|why| refusal(&why))?;
+        if service == Service::Media {
+            let made = *self.made.lock().unwrap_or_else(|e| e.into_inner());
+            let trouble = no_direct_way(&c, made).await;
+            *self.trouble.lock().unwrap_or_else(|e| e.into_inner()) = trouble;
+            if let Some(why) = trouble {
+                return Err(refusal(why));
+            }
+        }
+        Ok(c)
     }
 
     async fn dial(&self, inner: &Arc<Inner>) -> Result<Connection, String> {

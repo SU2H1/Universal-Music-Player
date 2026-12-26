@@ -22,6 +22,7 @@ pub mod addons;
 pub mod addonscene;
 pub mod addonstage;
 pub mod addonwindow;
+mod ahead;
 pub mod analysis;
 pub mod applog;
 pub mod audioout;

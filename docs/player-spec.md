@@ -4112,6 +4112,17 @@ which turned out to be what makes it fast enough on their residence's network.
 - **Lyrics come with the songs** (2.55.1 and Android 1.9.1, the user's report "Cant swipe for lyrics though"). The PC sends
   those beside or inside the song that plays and of the one after it; they are shown, not saved on the phone, and are
   changed only on the PC.
+- **The box for the code is where the message asks for it** (Android 1.9.2, the user's question "Where do I type the code"):
+  a computer paired before without a code, that can't be reached, has it right under the message on the phone's Network page.
+- **A weak signal makes no gaps** (Android 1.9.2, the user's "The songs a little choppy though, like not a hinderacne, any
+  options?", on mobile data): a song of a paired computer is loaded ahead while it plays, up to 32 MB before the place that is
+  heard (a whole song in CD quality, a minute and a half of a high-resolution one), and the beginning of the next song once
+  this one needs nothing. When the connection is lost the music plays on with what is there, and the song goes on from the
+  same byte once the computer is back; after a minute without a byte it ends as a song that cannot be read. What was loaded
+  is a temporary file: at most four songs and 256 MB besides the ones in use, for a quarter of an hour, and nothing once the
+  user disconnects. The songs are not kept on the phone by this; downloading them is an item of its own (issue #140).
+- **⋯ on another computer's song in the full-screen player** (Android 1.9.2, "This is still a issue though"): Go to the album
+  and Go to the artist, and one short line saying where its tags, lyrics and covers are edited.
 
 ## 2.56: the rest of the player for add-ons (built on 2026-12-25)
 
