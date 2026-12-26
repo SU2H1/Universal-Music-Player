@@ -32,6 +32,9 @@
 //! * Scenes (2026-12-22): an add-on whose description says `"scene": true` is told when the
 //!   user clicks an album (`Addons::album()`, the first such add-on that runs) and answers with
 //!   what the player shows then (`addonscene.rs`; `Happening::Scene`).
+//! * 2.56: the calls that need an answer of the app (the library, Up Next, playlists and the
+//!   rest of the player) wait for it at `Bridge::desk` (`addonreach.rs`), and an add-on that
+//!   follows something of it (`Manifest::follows`) is told when it changes (`Addons::tell()`).
 
 use std::collections::{HashMap, HashSet};
 use std::ffi::{c_char, c_void, CStr, CString};
@@ -45,6 +48,7 @@ use std::time::{Duration, Instant};
 use sha1::{Digest, Sha1};
 pub use ump_addon::{EntryFn, UmpAddon, UmpHost, API_VERSION, ENTRY, LOG_ERROR, LOG_INFO, LOG_WARNING};
 
+use crate::addonreach::{self as reach, Desk, Listen, Pictures};
 use crate::json::{self, Obj, Value};
 use crate::vsthost::{app_machine, app_system, arch_name, binary_kind, system_name};
 
@@ -62,9 +66,10 @@ pub const MAX_TEXT: usize = 200;
 pub const MAX_DESCRIPTION: usize = 1000;
 pub const MAX_INFO_BYTES: usize = 256 * 1024;
 /// The kinds of settings the player draws for an add-on.
-pub const SETTING_KINDS: [&str; 4] = ["text", "number", "toggle", "choice"];
-/// The player's requests an add-on can make (`UmpHost::call`).
-pub const CALLS: [&str; 22] = [
+pub const SETTING_KINDS: [&str; 10] = ["text", "number", "toggle", "choice", "file", "folder", "colour", "secret", "note", "button"];
+/// The player's requests an add-on can make (`UmpHost::call`), besides those the app answers
+/// (`addonreach::ASKS`).
+pub const CALLS: [&str; 26] = [
     "version",
     "now_playing",
     "settings",
@@ -92,11 +97,19 @@ pub const CALLS: [&str; 22] = [
     "save_settings",
     // 2.52: to be told when nobody uses the player while a song plays (`gui/src/addonidle.rs`)
     "idle_after",
+    // 2.56: its own folder, covers, pictures it hands over and the sound heard now
+    "folders",
+    "cover",
+    "pixels",
+    "sound_now",
 ];
+
+/// The folder in the add-ons folder that holds each add-on's own files (`folders`).
+const DATA_FOLDER: &str = "data";
 
 // ----------------------------------------------------------------------- the texts ---
 pub const QUESTION: &str = "An add-on is a program that runs inside the player with the player's rights: it can read and change your files. Install only add-ons you trust.";
-pub const NOTE: &str = "Add-ons are programs made for this player (a .dll file on Windows, a .dylib file on macOS, a .so file on Linux). They add commands to the songs' menus, follow what is played or change the sound; each one can be switched off or removed here.";
+pub const NOTE: &str = "Add-ons are programs made for this player (a .dll file on Windows, a .dylib file on macOS, a .so file on Linux). They add pages and commands in the menus, follow what is played or change the sound; each one can be switched off or removed here.";
 /// APK 1.1: the note on a phone, where an add-on's song commands are not offered (the user's
 /// rule of 2026-12-14: no add-ons in any phone menu).
 pub const NOTE_ANDROID: &str = "Add-ons are programs made for this player; on Android an add-on is a .so file made for Android on a 64-bit ARM processor. They follow what is played or change the sound, and each one can be switched off or removed here. The commands an add-on adds to the songs' menus are offered by the desktop version only.";
@@ -116,7 +129,7 @@ pub const NOT_JSON: &str = "it is not JSON text.";
 pub const BAD_ID: &str = "its id must be 1 to 64 lower-case letters, digits, dots, hyphens or underscores.";
 pub const NO_NAME: &str = "it has no name.";
 pub const BAD_COMMANDS: &str = "its commands must be a list of at most 16, each with its own id and a title.";
-pub const BAD_SETTINGS: &str = "its settings must be a list of at most 32, each with its own key, a label and a kind (text, number, toggle or choice).";
+pub const BAD_SETTINGS: &str = "its settings must be a list of at most 32, each with its own key, a label and a kind (text, number, toggle, choice, file, folder, colour, secret, note or button).";
 
 /// 2.42: why a transition an add-on asks for cannot be set (`transition_json()`).
 pub const NOTHING_PLAYING: &str = "No song is playing, so there is nothing to go over from.";
@@ -312,11 +325,39 @@ pub fn check_file(path: &str) -> String {
 }
 
 // ---------------------------------------------------------------------- the manifest ---
-/// A command an add-on adds to the songs' menus.
+/// A command an add-on adds to the songs' menus, or to others (2.56).
 #[derive(Clone, Debug, PartialEq)]
 pub struct CommandDef {
     pub id: String,
     pub title: String,
+    /// 2.56: where it is offered (`addonreach::PLACES`)
+    pub places: Vec<String>,
+    /// 2.56: the letter, digit or F key that runs it with Ctrl+Alt (Cmd+Option on a Mac), or ""
+    pub key: String,
+}
+
+impl CommandDef {
+    fn from_json(v: &Value) -> Option<CommandDef> {
+        let id = v.get("id").and_then(Value::as_str).filter(|i| valid_id(i))?.to_string();
+        let title = Some(text_of(v, "title", 80)).filter(|t| !t.is_empty())?;
+        let places = match v.get("for") {
+            None => vec!["songs".to_string()],
+            Some(w) => named(&reach::PLACES, w),
+        };
+        let key = text_of(v, "key", 3).to_uppercase();
+        let f_key = key.strip_prefix('F').and_then(|n| n.parse::<u8>().ok()).is_some_and(|n| (1..=12).contains(&n));
+        let one = key.len() == 1 && key.chars().all(|c| c.is_ascii_alphanumeric());
+        Some(CommandDef { id, title, places, key: if one || f_key { key } else { String::new() } })
+    }
+
+    fn to_json(&self) -> Value {
+        Obj::new()
+            .put("id", self.id.as_str())
+            .put("title", self.title.as_str())
+            .put_if("for", self.places != ["songs"], || Value::Array(self.places.iter().map(|p| p.as_str().into()).collect()))
+            .put_if("key", !self.key.is_empty(), || self.key.as_str().into())
+            .build()
+    }
 }
 
 /// A setting the player draws for an add-on.
@@ -340,10 +381,11 @@ impl SettingDef {
     pub fn clean(&self, v: Option<&Value>) -> Value {
         let ok = match (self.kind.as_str(), v) {
             // (a text keeps its spaces: a separator or a prefix may be one)
-            ("text", Some(Value::Str(s))) => {
+            ("text" | "file" | "folder" | "secret", Some(Value::Str(s))) => {
                 Some(Value::Str(s.chars().filter(|c| !c.is_control() || *c == '\n').take(MAX_DESCRIPTION).collect()))
             }
             ("toggle", Some(Value::Bool(b))) => Some(Value::Bool(*b)),
+            ("colour", Some(Value::Str(s))) if is_colour(s) => Some(Value::Str(s.to_lowercase())),
             ("choice", Some(Value::Str(s))) if self.choices.contains(s) => Some(Value::Str(s.clone())),
             ("number", Some(n)) => n.as_f64().filter(|f| f.is_finite()).map(|f| {
                 let f = self.min.map_or(f, |m| f.max(m));
@@ -355,18 +397,28 @@ impl SettingDef {
         ok.unwrap_or_else(|| self.default.clone())
     }
 
+    /// 2.56: a note or a button holds no value.
+    pub fn holds_a_value(&self) -> bool {
+        !matches!(self.kind.as_str(), "note" | "button")
+    }
+
     fn to_json(&self) -> Value {
         Obj::new()
             .put("key", self.key.as_str())
             .put("label", self.label.as_str())
             .put("kind", self.kind.as_str())
             .put("default", self.default.clone())
-            .put_if("choices", self.kind == "choice", || Value::Array(self.choices.iter().map(|c| c.as_str().into()).collect()))
+            .put_if("choices", !self.choices.is_empty(), || Value::Array(self.choices.iter().map(|c| c.as_str().into()).collect()))
             .put_if("min", self.min.is_some(), || self.min.into())
             .put_if("max", self.max.is_some(), || self.max.into())
             .put_if("help", !self.help.is_empty(), || self.help.as_str().into())
             .build()
     }
+}
+
+/// `#rrggbb`.
+pub fn is_colour(s: &str) -> bool {
+    s.strip_prefix('#').is_some_and(|h| h.len() == 6 && h.chars().all(|c| c.is_ascii_hexdigit()))
 }
 
 /// What an add-on says of itself (its `info`).
@@ -390,6 +442,11 @@ pub struct Manifest {
     pub stage: bool,
     /// 2.52: the name of the icon its entry in the sidebar wears (`icons::named()` in the app)
     pub icon: String,
+    /// 2.56: it has a page of its own, or a panel beside the pages (`gui/src/addonpage.rs`)
+    pub page: bool,
+    pub side: bool,
+    /// 2.56: what it is told changes of (`addonreach::TOPICS`)
+    pub follows: Vec<String>,
 }
 
 /// A text without control characters, at most `limit` characters.
@@ -400,6 +457,12 @@ fn clip(s: &str, limit: usize) -> String {
 
 fn text_of(v: &Value, key: &str, limit: usize) -> String {
     v.get(key).and_then(Value::as_str).map(|s| clip(s, limit)).unwrap_or_default()
+}
+
+/// Those of `known` that `v`, a text or a list of them, names.
+fn named(known: &[&str], v: &Value) -> Vec<String> {
+    let has = |k: &str| v.as_str() == Some(k) || v.as_array().is_some_and(|a| a.iter().any(|x| x.as_str() == Some(k)));
+    known.iter().filter(|k| has(k)).map(|k| k.to_string()).collect()
 }
 
 pub fn valid_id(id: &str) -> bool {
@@ -437,11 +500,10 @@ impl Manifest {
             None | Some(Value::Null) => {}
             Some(Value::Array(items)) if items.len() <= MAX_COMMANDS => {
                 for c in items {
-                    let (cid, title) = (c.get("id").and_then(Value::as_str).unwrap_or(""), text_of(c, "title", 80));
-                    if !valid_id(cid) || title.is_empty() || commands.iter().any(|x: &CommandDef| x.id == cid) {
-                        return Err(BAD_COMMANDS.into());
+                    match CommandDef::from_json(c) {
+                        Some(c) if !commands.iter().any(|x: &CommandDef| x.id == c.id) => commands.push(c),
+                        _ => return Err(BAD_COMMANDS.into()),
                     }
-                    commands.push(CommandDef { id: cid.to_string(), title });
                 }
             }
             _ => return Err(BAD_COMMANDS.into()),
@@ -453,10 +515,13 @@ impl Manifest {
                 for s in items {
                     let key = s.get("key").and_then(Value::as_str).unwrap_or("");
                     let kind = s.get("kind").and_then(Value::as_str).unwrap_or("");
-                    let label = text_of(s, "label", 80);
-                    if !valid_id(key) || label.is_empty() || !SETTING_KINDS.contains(&kind) || settings.iter().any(|x: &SettingDef| x.key == key)
-                    {
+                    let label = text_of(s, "label", if kind == "note" { MAX_DESCRIPTION } else { 80 });
+                    if !valid_id(key) || label.is_empty() || kind.is_empty() || settings.iter().any(|x: &SettingDef| x.key == key) {
                         return Err(BAD_SETTINGS.into());
+                    }
+                    // 2.56: a kind of a newer player is left out, as it is in a window
+                    if !SETTING_KINDS.contains(&kind) {
+                        continue;
                     }
                     let choices: Vec<String> = s
                         .get("choices")
@@ -478,7 +543,9 @@ impl Manifest {
                         help: text_of(s, "help", MAX_TEXT),
                     };
                     let fallback = match kind {
-                        "text" => Value::Str(String::new()),
+                        "text" | "file" | "folder" | "secret" => Value::Str(String::new()),
+                        "colour" => Value::Str("#808080".into()),
+                        "note" | "button" => Value::Null,
                         "toggle" => Value::Bool(false),
                         "choice" => Value::Str(def.choices[0].clone()),
                         _ => {
@@ -507,6 +574,9 @@ impl Manifest {
             window: v.get("window").and_then(Value::as_bool).unwrap_or(false),
             stage: v.get("stage").and_then(Value::as_bool).unwrap_or(false),
             icon: text_of(v, "icon", 24),
+            page: v.get("page").and_then(Value::as_bool).unwrap_or(false),
+            side: v.get("side").and_then(Value::as_bool).unwrap_or(false),
+            follows: v.get("follows").map(|f| named(&reach::TOPICS, f)).unwrap_or_default(),
         })
     }
 
@@ -518,25 +588,23 @@ impl Manifest {
             .put("author", self.author.as_str())
             .put("description", self.description.as_str())
             .put("homepage", self.homepage.as_str())
-            .put(
-                "commands",
-                Value::Array(
-                    self.commands.iter().map(|c| Obj::new().put("id", c.id.as_str()).put("title", c.title.as_str()).build()).collect(),
-                ),
-            )
+            .put("commands", Value::Array(self.commands.iter().map(CommandDef::to_json).collect()))
             .put("settings", Value::Array(self.settings.iter().map(SettingDef::to_json).collect()))
             .put("dsp", self.dsp)
             .put_if("scene", self.scene, || true.into())
             .put_if("window", self.window, || true.into())
             .put_if("stage", self.stage, || true.into())
             .put_if("icon", !self.icon.is_empty(), || self.icon.as_str().into())
+            .put_if("page", self.page, || true.into())
+            .put_if("side", self.side, || true.into())
+            .put_if("follows", !self.follows.is_empty(), || Value::Array(self.follows.iter().map(|t| t.as_str().into()).collect()))
             .build()
     }
 
     /// The settings `saved` holds, each checked, with the defaults of the others.
     pub fn clean_settings(&self, saved: Option<&Value>) -> Value {
         let mut o = Obj::new();
-        for s in &self.settings {
+        for s in self.settings.iter().filter(|s| s.holds_a_value()) {
             o = o.put(&s.key, s.clean(saved.and_then(|v| v.get(&s.key))));
         }
         o.build()
@@ -830,6 +898,12 @@ pub struct Bridge {
     /// system's default)
     outputs: Mutex<Option<Outputs>>,
     output: Mutex<String>,
+    /// 2.56: the calls the app answers, the pictures handed over, what is heard now, and the
+    /// add-ons folder
+    pub desk: Desk,
+    pub pictures: Pictures,
+    listen: Mutex<Option<Listen>>,
+    dir: PathBuf,
     /// called after a request was queued (the app repaints)
     wake: Mutex<Option<Box<dyn Fn() + Send>>>,
 }
@@ -850,6 +924,10 @@ impl Default for Bridge {
             saved: Mutex::default(),
             outputs: Mutex::default(),
             output: Mutex::default(),
+            desk: Desk::default(),
+            pictures: Pictures::default(),
+            listen: Mutex::default(),
+            dir: folder(),
             wake: Mutex::new(None),
         }
     }
@@ -872,6 +950,13 @@ impl Bridge {
     pub fn set_outputs(&self, list: Outputs) {
         if let Ok(mut o) = self.outputs.lock() {
             *o = Some(list);
+        }
+    }
+
+    /// 2.56: what gives the sound that is heard now (`sound_now`).
+    pub fn set_listen(&self, listen: Listen) {
+        if let Ok(mut l) = self.listen.lock() {
+            *l = Some(listen);
         }
     }
 
@@ -950,6 +1035,8 @@ impl Bridge {
                 .put("player", crate::VERSION)
                 .put("language", crate::i18n::language())
                 .put("system", app_system())
+                // 2.56: every call this player answers, so that an add-on can ask before it needs one
+                .put("can", Value::Array(CALLS.iter().chain(&reach::ASKS).map(|c| (*c).into()).collect()))
                 .build(),
             "now_playing" => {
                 let now = self.now.lock().map(|n| n.clone()).unwrap_or(Value::Null);
@@ -992,6 +1079,40 @@ impl Bridge {
                 let chosen = self.output.lock().map(|o| o.clone()).unwrap_or_default();
                 Obj::new().put("outputs", Value::Array(names)).put("output", chosen).build()
             }
+            // 2.56: the folder the add-on keeps its own files in, made when it is asked for
+            "folders" => {
+                let data = self.dir.join(DATA_FOLDER).join(addon);
+                match std::fs::create_dir_all(&data) {
+                    Ok(()) => Obj::new().put("data", data.to_string_lossy().into_owned()).put("addons", self.dir.to_string_lossy().into_owned()).build(),
+                    Err(e) => reach::error(format!("The folder {} could not be made: {e}", data.display())),
+                }
+            }
+            "cover" => {
+                let path = req.get("path").and_then(Value::as_str).unwrap_or("");
+                let size = req.get("size").and_then(Value::as_f64).filter(|s| s.is_finite()).unwrap_or(256.0).clamp(16.0, 1024.0);
+                let png = (!path.is_empty()).then(|| crate::covers::cover_png(&[path.to_string()], size as u32)).flatten();
+                let file = png.and_then(|png| {
+                    let folder = self.dir.join(DATA_FOLDER).join(addon).join("covers");
+                    let name: String = Sha1::digest(&png).iter().take(10).map(|b| format!("{b:02x}")).collect();
+                    let file = folder.join(format!("{name}.png"));
+                    let there = file.is_file() || (std::fs::create_dir_all(&folder).is_ok() && std::fs::write(&file, &png).is_ok());
+                    there.then(|| file.to_string_lossy().into_owned())
+                });
+                Obj::new().put("file", file.unwrap_or_default()).build()
+            }
+            // (safe as far as the add-on keeps its word: `Pictures::take()`)
+            "pixels" => match unsafe { self.pictures.take(addon, &req) } {
+                Ok(()) => {
+                    self.wake();
+                    reach::done()
+                }
+                Err(why) => reach::error(why),
+            },
+            "sound_now" => {
+                let listen = self.listen.lock().ok().and_then(|l| l.clone());
+                reach::heard_json(listen.and_then(|l| l(reach::frames_for(&req))).as_ref(), &req)
+            }
+            call if reach::ASKS.contains(&call) => self.desk.ask(addon, call, &req, || self.wake()),
             "save_settings" => {
                 let Some(settings) = req.get("settings").filter(|s| s.as_object().is_some()) else {
                     return Obj::new().put("error", "save_settings needs settings.").build();
@@ -1109,11 +1230,13 @@ pub struct AudioSlot {
     pub id: String,
     pub name: String,
     gate: Mutex<Option<ProcessFn>>,
+    /// (asked without the lock: 2.56, `process` may wait for a `handle` that waits for the app)
+    open: AtomicBool,
 }
 
 impl AudioSlot {
     fn new(id: &str, name: &str, f: ProcessFn) -> AudioSlot {
-        AudioSlot { id: id.to_string(), name: name.to_string(), gate: Mutex::new(Some(f)) }
+        AudioSlot { id: id.to_string(), name: name.to_string(), gate: Mutex::new(Some(f)), open: AtomicBool::new(true) }
     }
 
     /// Whether the add-on processed `samples` (false once it is closed).
@@ -1121,19 +1244,20 @@ impl AudioSlot {
         let Ok(gate) = self.gate.lock() else { return false };
         let Some(p) = *gate else { return false };
         let frames = (samples.len() / channels as usize) as u32;
-        unsafe { (p.f)(p.state, samples.as_mut_ptr(), frames, channels, rate) };
+        reach::in_sound(|| unsafe { (p.f)(p.state, samples.as_mut_ptr(), frames, channels, rate) });
         true
     }
 
     /// No more `process` calls (waits for one that runs).
     fn shut(&self) {
+        self.open.store(false, Ordering::Release);
         if let Ok(mut gate) = self.gate.lock() {
             *gate = None;
         }
     }
 
     pub fn is_open(&self) -> bool {
-        self.gate.lock().map(|g| g.is_some()).unwrap_or(false)
+        self.open.load(Ordering::Acquire)
     }
 }
 
@@ -1260,6 +1384,8 @@ pub struct Entry {
     pub on: bool,
     pub settings: Value,
     pub manifest: Manifest,
+    /// 2.56: the ids of the playlists it made, which it may also change
+    pub playlists: Vec<String>,
 }
 
 impl Entry {
@@ -1273,6 +1399,7 @@ impl Entry {
             .put("on", self.on)
             .put("settings", self.settings.clone())
             .put("manifest", self.manifest.to_json())
+            .put_if("playlists", !self.playlists.is_empty(), || Value::Array(self.playlists.iter().map(|p| p.as_str().into()).collect()))
             .build()
     }
 
@@ -1287,6 +1414,7 @@ impl Entry {
             on: v.get("on").and_then(Value::as_bool).unwrap_or(false),
             settings: manifest.clean_settings(v.get("settings")),
             manifest,
+            playlists: v.get("playlists").and_then(Value::as_array).map(|p| p.iter().filter_map(Value::as_str).map(str::to_string).collect()).unwrap_or_default(),
         })
     }
 }
@@ -1364,7 +1492,7 @@ impl Addons {
         let mut a = Addons {
             dir: dir.to_path_buf(),
             entries: vec![],
-            bridge: Arc::new(Bridge::default()),
+            bridge: Arc::new(Bridge { dir: dir.to_path_buf(), ..Default::default() }),
             note: String::new(),
             status: HashMap::new(),
             workers: HashMap::new(),
@@ -1419,6 +1547,7 @@ impl Addons {
     pub fn set_wake(&mut self, wake: Arc<dyn Fn() + Send + Sync>) {
         let w = wake.clone();
         self.bridge.set_wake(Box::new(move || w()));
+        self.bridge.desk.open();
         self.wake = wake;
     }
 
@@ -1514,6 +1643,7 @@ impl Addons {
             let _ = std::fs::write(self.dir.join(GUARD_FILE), "starting add-ons\n");
         }
         self.starting.insert(id.to_string());
+        self.bridge.desk.reopen(id);
         let start = Obj::new()
             .put("type", "start")
             .put("settings", e.settings.clone())
@@ -1532,6 +1662,8 @@ impl Addons {
     }
 
     fn stop_one(&mut self, id: &str, wait: Duration) {
+        self.bridge.desk.close(id); // (it may be waiting for this very thread)
+        self.bridge.pictures.forget(id);
         self.started(id);
         self.forget_slot(id);
         self.bridge.set_idle(id, false);
@@ -1592,7 +1724,8 @@ impl Addons {
             self.stop_one(&id, Duration::from_secs(2));
         }
         let settings = manifest.clean_settings(old.as_ref().map(|o| &o.settings));
-        let entry = Entry { file: file.clone(), on: true, settings: settings.clone(), manifest };
+        let playlists = old.as_ref().map(|o| o.playlists.clone()).unwrap_or_default();
+        let entry = Entry { file: file.clone(), on: true, settings: settings.clone(), manifest, playlists };
         match self.entries.iter_mut().find(|e| e.id() == id) {
             Some(e) => *e = entry,
             None => self.entries.push(entry),
@@ -1725,12 +1858,43 @@ impl Addons {
         w.tx.send(Job::Message(text, want)).is_ok()
     }
 
-    /// The commands of the add-ons that run: (add-on id, add-on name, command id, title).
+    /// 2.56: the add-on `id` made the playlist, so it may change it too (kept in the list's file).
+    pub fn made_playlist(&mut self, id: &str, playlist: &str) {
+        if let Some(e) = self.entries.iter_mut().find(|e| e.id() == id) {
+            e.playlists.push(playlist.to_string());
+            self.save();
+        }
+    }
+
+    pub fn made(&self, id: &str, playlist: &str) -> bool {
+        self.entry(id).is_some_and(|e| e.playlists.iter().any(|p| p == playlist))
+    }
+
+    /// 2.56: tells the add-ons that follow `topic` (`Manifest::follows`).
+    pub fn tell(&self, topic: &str, message: &Value) {
+        for e in self.entries.iter().filter(|e| e.manifest.follows.iter().any(|t| t == topic)) {
+            self.send(e.id(), message, Want::Update);
+        }
+    }
+
+    /// 2.56: what the add-ons that run follow.
+    pub fn followed(&self) -> HashSet<&str> {
+        let runs = self.entries.iter().filter(|e| self.status(e.id()) == Status::Running);
+        runs.flat_map(|e| e.manifest.follows.iter().map(String::as_str)).collect()
+    }
+
+    /// The commands of the add-ons that run, for the songs' menus: (add-on id, add-on name,
+    /// command id, title).
     pub fn commands(&self) -> Vec<(String, String, String, String)> {
+        self.commands_for("songs")
+    }
+
+    /// 2.56: ... for the menus of `place` (`addonreach::PLACES`).
+    pub fn commands_for(&self, place: &str) -> Vec<(String, String, String, String)> {
         let mut out = vec![];
         for e in &self.entries {
             if self.status(e.id()) == Status::Running {
-                for c in &e.manifest.commands {
+                for c in e.manifest.commands.iter().filter(|c| c.places.iter().any(|p| p == place)) {
                     out.push((e.id().to_string(), e.manifest.name.clone(), c.id.clone(), c.title.clone()));
                 }
             }
@@ -1741,13 +1905,20 @@ impl Addons {
     /// Runs a command of an add-on on these songs (`song_json()` each); its answer comes
     /// through `poll()`.
     pub fn command(&self, id: &str, command: &str, songs: Vec<Value>) -> bool {
-        let msg = Obj::new().put("type", "command").put("id", command).put("songs", Value::Array(songs)).build();
+        self.command_of(id, command, Value::Null, songs)
+    }
+
+    /// 2.56: ... chosen for an album, a genre, a playlist and so on (`of`: its `of`, `id` and
+    /// `name`, as `addonreach::Query::within` takes them; Null for songs).
+    pub fn command_of(&self, id: &str, command: &str, of: Value, songs: Vec<Value>) -> bool {
+        let msg = Obj::new().put("type", "command").put("id", command).put("songs", Value::Array(songs)).put_if("of", !of.is_null(), || of.clone()).build();
         self.send(id, &msg, Want::Everything)
     }
 
-    /// An add-on with a window keeps it up to date with its answers to the player's own messages.
-    fn follows(&self, id: &str) -> Want {
-        if self.entry(id).is_some_and(|e| e.manifest.window) {
+    /// An add-on with a window (2.56: a page or a panel) keeps it up to date with its answers to
+    /// the player's own messages.
+    pub fn follows(&self, id: &str) -> Want {
+        if self.entry(id).is_some_and(|e| e.manifest.window || e.manifest.page || e.manifest.side) {
             Want::Update
         } else {
             Want::Nothing
@@ -1871,6 +2042,7 @@ impl Addons {
         self.audio_changed();
         let ids: Vec<String> = self.workers.keys().cloned().collect();
         for id in &ids {
+            self.bridge.desk.close(id);
             if let Some(w) = self.workers.get(id) {
                 let _ = w.tx.send(Job::Close);
             }
@@ -1898,7 +2070,7 @@ pub mod test_addons {
     use std::process::Command;
 
     /// The kinds the C file builds (its define KIND).
-    pub const KINDS: [(&str, u32); 12] = [
+    pub const KINDS: [(&str, u32); 13] = [
         ("good", 0),
         ("crash", 1),
         ("hang", 2),
@@ -1911,6 +2083,7 @@ pub mod test_addons {
         ("decks", 9),
         ("stage", 10),
         ("idle", 11),
+        ("relay", 12),
     ];
     pub const NO_COMPILER: &str = "no C compiler (cc, gcc, clang or cl) on the PATH to build the test add-ons";
 

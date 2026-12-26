@@ -29,6 +29,10 @@
 //! * `close` is the last call; the player never calls the add-on after it.  The library stays
 //!   loaded until the player quits, so threads the add-on started may still end.
 //! * The host's functions may be called from any thread between `ump_addon_main` and `close`.
+//! * Some requests (2.56: the library, Up Next, playlists and so on; `docs/components.md`,
+//!   "The rest of the player") wait for the player's window, for a moment as a rule and for 5
+//!   seconds at most until it takes them on.  They are refused within `process`, which must not
+//!   wait, and the lock an add-on holds meanwhile is best one that `process` does not need.
 
 use std::ffi::{c_char, c_void, CStr, CString};
 use std::sync::Mutex;
@@ -110,6 +114,24 @@ impl Host {
             unsafe { free(host.ctx, answer) };
         }
         Some(out)
+    }
+
+    /// Hands over a picture (2.56) for the shape `image` with `"pixels": name`: four bytes a
+    /// pixel (red, green, blue, opacity), row by row from the top.  The player keeps a copy; the
+    /// next one of the same name takes its place, and one with the width 0 takes it back.
+    /// Err: why the player did not take it.
+    pub fn pixels(&self, name: &str, width: u32, height: u32, rgba: &[u8]) -> Result<(), String> {
+        if rgba.len() as u64 != width as u64 * height as u64 * 4 {
+            return Err(format!("{width} x {height} pixels are not {} bytes.", rgba.len()));
+        }
+        // (the address of the bytes: a call carries text only, and the player reads them during it)
+        let request = json::obj(vec![("call", "pixels".into()), ("name", name.into())]).to_string();
+        let request = format!("{}, \"width\": {width}, \"height\": {height}, \"address\": {}}}", request.trim_end_matches('}'), rgba.as_ptr() as usize);
+        let answer = self.call(&request).and_then(|a| json::parse(&a)).ok_or("The player did not answer.")?;
+        match answer.str_of("error") {
+            "" => Ok(()),
+            why => Err(why.to_string()),
+        }
     }
 
     /// Writes a line to the player's log.

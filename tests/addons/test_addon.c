@@ -41,6 +41,11 @@
  *      picture without a bar, wanted anew only every 20 seconds, that keeps the display on and
  *      hides the pointer, and says how it came, how many pictures were asked for and whether the
  *      window is full screen; its command "open" opens it by hand.
+ *  12  "Test Relay" (id "test.relay", with everything of 2.56): does what the tests tell it with
+ *      messages of their own. "relay" passes the request in "relay" on to the player and answers
+ *      {"said": <the player's answer>}; "say" answers with what "say" holds; "paint" hands over a
+ *      picture "dot" of 2 x 2 pixels, red or ("blue": true) blue; "heard" answers {"heard": [...]}
+ *      with the messages of the player since it was asked last, all but these four.
  *
  * Built by the tests with cc/gcc/clang (or cl), e.g.
  *   cc -shared -fPIC -O2 -DKIND=0 -I rust/crates/addon-api/include -o good.so test_addon.c
@@ -90,6 +95,19 @@ static const char *INFO =
     "{\"id\": \"test.stage\", \"name\": \"Test Stage\", \"version\": \"1.0\", \"stage\": true, \"dsp\": true,"
     " \"commands\": [{\"id\": \"open\", \"title\": \"Open the stage\"}, {\"id\": \"heard\", \"title\": \"Tell the sound\"}],"
     " \"settings\": [{\"key\": \"level\", \"label\": \"Level\", \"kind\": \"number\", \"default\": 1, \"min\": 0, \"max\": 10}]}";
+#elif KIND == 12
+static const char *INFO =
+    "{\"id\": \"test.relay\", \"name\": \"Test Relay\", \"version\": \"1.0\", \"window\": true, \"stage\": true, \"page\": true,"
+    " \"side\": true, \"follows\": [\"library\", \"queue\", \"likes\", \"playlists\", \"player\", \"theme\", \"page\", \"seek\"],"
+    " \"commands\": [{\"id\": \"look\", \"title\": \"Look at it\", \"for\": [\"albums\", \"playlists\", \"moods\", \"artists\"]},"
+    " {\"id\": \"keyed\", \"title\": \"With a key\", \"key\": \"k\"},"
+    " {\"id\": \"whole\", \"title\": \"Ask the player\", \"for\": \"player\"}],"
+    " \"settings\": [{\"key\": \"about\", \"label\": \"A note of the add-on.\", \"kind\": \"note\"},"
+    " {\"key\": \"try\", \"label\": \"Try it\", \"kind\": \"button\"},"
+    " {\"key\": \"tint\", \"label\": \"Tint\", \"kind\": \"colour\", \"default\": \"#102030\"},"
+    " {\"key\": \"password\", \"label\": \"Password\", \"kind\": \"secret\"},"
+    " {\"key\": \"music\", \"label\": \"Music\", \"kind\": \"file\"},"
+    " {\"key\": \"where\", \"label\": \"Where\", \"kind\": \"folder\"}]}";
 #elif KIND == 8
 static const char *INFO = "{\"id\": \"test.scene\", \"name\": \"Test Scene\", \"version\": \"1.0\", \"scene\": true}";
 #else
@@ -387,11 +405,94 @@ static char *at_rest(const char *type, const char *message) {
     return copy_text(out);
 }
 
+/* KIND 12: the player's messages since they were asked for last, with commas between them */
+#define HEARD_SIZE (1 << 20)
+static char *said_to_me;
+
+/* The object after "key": in a JSON text, as a text of its own (NULL when there is none). */
+static char *object_after(const char *json, const char *key) {
+    char pattern[64];
+    snprintf(pattern, sizeof pattern, "\"%s\":", key);
+    const char *at = strstr(json, pattern);
+    if (!at) return NULL;
+    at += strlen(pattern);
+    while (*at == ' ') at++;
+    int deep = 0, in_text = 0;
+    const char *end = at;
+    for (; *end; end++) {
+        if (in_text) {
+            if (*end == '\\' && end[1]) end++;
+            else if (*end == '"') in_text = 0;
+        } else if (*end == '"') in_text = 1;
+        else if (*end == '{') deep++;
+        else if (*end == '}' && --deep == 0) break;
+    }
+    if (*at != '{' || !*end) return NULL;
+    size_t n = (size_t)(end - at) + 1;
+    char *t = (char *)malloc(n + 1);
+    memcpy(t, at, n);
+    t[n] = 0;
+    return t;
+}
+
+/* {"key": <json>} */
+static char *wrapped(const char *key, const char *json) {
+    size_t n = strlen(json) + strlen(key) + 16;
+    char *t = (char *)malloc(n);
+    snprintf(t, n, "{\"%s\": %s}", key, json);
+    return t;
+}
+
+static char *relay(const char *type, const char *message) {
+    if (!said_to_me) said_to_me = (char *)calloc(1, HEARD_SIZE);
+    if (strcmp(type, "say") == 0) return object_after(message, "say");
+    if (strcmp(type, "relay") == 0) {
+        char *request = object_after(message, "relay");
+        char *said = request ? host->call(host->ctx, request) : NULL;
+        char *out = wrapped("said", said ? said : "null");
+        if (said) host->free_string(host->ctx, said);
+        free(request);
+        return out;
+    }
+    if (strcmp(type, "paint") == 0) {
+        static unsigned char dot[16];
+        int blue = strstr(message, "\"blue\"") != NULL;
+        char request[200];
+        for (int i = 0; i < 4; i++) {
+            dot[i * 4] = blue ? 0 : 255;
+            dot[i * 4 + 2] = blue ? 255 : 0;
+            dot[i * 4 + 3] = 255;
+        }
+        snprintf(request, sizeof request, "{\"call\": \"pixels\", \"name\": \"dot\", \"width\": 2, \"height\": 2, \"address\": %lld}",
+                 (long long)(intptr_t)dot);
+        char *said = host->call(host->ctx, request);
+        char *out = wrapped("said", said ? said : "null");
+        if (said) host->free_string(host->ctx, said);
+        return out;
+    }
+    if (strcmp(type, "heard") == 0) {
+        size_t n = strlen(said_to_me) + 3;
+        char *list = (char *)malloc(n);
+        snprintf(list, n, "[%s]", said_to_me);
+        char *out = wrapped("heard", list);
+        free(list);
+        said_to_me[0] = 0;
+        return out;
+    }
+    size_t used = strlen(said_to_me), more = strlen(message);
+    if (used + more + 2 < HEARD_SIZE) {
+        if (used) said_to_me[used++] = ',';
+        memcpy(said_to_me + used, message, more + 1);
+    }
+    return NULL;
+}
+
 static char *handle(void *state, const char *message) {
     (void)state;
     char type[64] = "", id[64] = "", title[256];
     static char out[8192];
     text_after(message, "type", type, sizeof type);
+    if (KIND == 12) return relay(type, message);
     if (strcmp(type, "start") == 0 || strcmp(type, "settings") == 0) {
         char p[256];
         double v;

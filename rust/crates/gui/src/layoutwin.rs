@@ -193,7 +193,12 @@ impl Player {
     /// The icon of an entry, an add-on's own included (2.46; 2.52: the one it names).
     pub(crate) fn icon_of(&self, key: &str) -> Icon {
         match key.strip_prefix(layout::ADDON_PREFIX) {
-            Some(id) => icons::named(self.addons.list.entry(id).map_or("", |e| &e.manifest.icon)),
+            Some(id) => {
+                let of = self.addons.list.entry(id).map(|e| &e.manifest);
+                // (the microphone is Karaoke's, which names none)
+                let other = if of.is_none_or(|m| m.stage) { Icon::Microphone } else { Icon::Note };
+                of.and_then(|m| icons::named(&m.icon)).unwrap_or(other)
+            }
             None => entry_icon(key),
         }
     }
@@ -201,11 +206,11 @@ impl Player {
     // ---- what there is -------------------------------------------------------------
     pub fn sidebar_available(&self) -> Vec<String> {
         let ids: Vec<&str> = self.state.playlists.iter().map(|p| p.id.as_str()).collect();
-        layout::with_addons(layout::sidebar_entries(&ids, &self.tab_names()), &self.stage_addons())
+        layout::with_addons(layout::sidebar_entries(&ids, &self.tab_names()), &self.entry_addons())
     }
 
     pub fn library_available(&self) -> Vec<String> {
-        layout::with_addons(layout::library_entries(&self.tab_names()), &self.stage_addons())
+        layout::with_addons(layout::library_entries(&self.tab_names()), &self.entry_addons())
     }
 
     /// The rows of song lists: comfortable or compact (Settings → Appearance → Layout).

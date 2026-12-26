@@ -354,6 +354,8 @@ pub(crate) struct Shared {
     vst: Mutex<Option<Arc<Rack>>>,
     /// 2.7 (item 6, second batch): the add-ons that process the sound, after the VST plugins (None: none)
     addon_audio: Mutex<Option<Arc<realhires::addons::AudioChain>>>,
+    /// 2.56: the samples decoded last, for the add-ons that show the sound
+    tap: crate::soundtap::SoundTap,
     /// 2.6 (1e): the songs with an equalizer of their own: path -> None (Off) or the preset
     song_eq: Mutex<HashMap<String, Option<EqState>>>,
     /// bumped by every change of the ReplayGain settings
@@ -1269,6 +1271,7 @@ fn emit(shared: &Shared, gen: u64, rate: u32, at: (&str, f64), mut samples: Vec<
         chain.at(at.0, at.1);
         chain.process(&mut samples, CHANNELS as u32, rate);
     }
+    shared.tap.keep(at.0, at.1, rate, &samples); // 2.56
     let mut buf = shared.buf.lock().unwrap();
     if buf.gen != gen {
         return false;
@@ -1904,6 +1907,7 @@ impl Engine {
             dsp: Mutex::new(DspSlot::default()),
             vst: Mutex::new(None),
             addon_audio: Mutex::new(None),
+            tap: Default::default(),
             song_eq: Mutex::new(HashMap::new()),
             rg_version: AtomicU64::new(0),
             regains: Mutex::new(Regains::default()),
@@ -2162,6 +2166,18 @@ impl Engine {
         if was || self.addon_key.is_some() {
             self.restart_soon();
         }
+    }
+
+    /// 2.56: gives the add-ons the sound that is heard (`Bridge::set_listen()`), from any thread.
+    /// None while it plays on another device.
+    pub fn listener(&self) -> realhires::addonreach::Listen {
+        let shared = self.shared.clone();
+        Arc::new(move |frames| {
+            let s = shared.segment(shared.heard_seg.load(Ordering::Relaxed)).filter(|s| s.rate > 0)?;
+            let position = s.start + shared.heard_frames.load(Ordering::Relaxed) as f64 / s.rate as f64;
+            let (rate, samples) = shared.tap.last(&s.path, position, frames)?;
+            Some(realhires::addonreach::Heard { path: s.path, position, rate, samples })
+        })
     }
 
     /// Tests: the add-ons that process the sound in the engine now (2.7, second batch).

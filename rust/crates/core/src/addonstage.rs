@@ -22,6 +22,8 @@ use crate::json::{Obj, Value};
 pub const MAX_SHAPES: usize = 2_000;
 pub const MAX_POINTS: usize = 4_000;
 pub const MAX_RUNS: usize = 200;
+/// 2.56: the most letters of a text over several lines.
+pub const MAX_WORDS: usize = 10_000;
 /// 2.47: the most songs a picture is given (`Find::count`).
 pub const MAX_FOUND: usize = 200;
 
@@ -70,6 +72,26 @@ pub enum Shape {
     /// 2.47: a part that scrolls: `shapes` lie in a picture of the same width that is `long`
     /// points high, of which the user moves the part shown
     Scroll { x: f32, y: f32, w: f32, h: f32, key: String, long: f32, shapes: Vec<Shape> },
+    /// 2.56: a rectangle that goes from one colour at its top (`across`: its left) to another
+    Fade { x: f32, y: f32, w: f32, h: f32, round: f32, from: Colour, to: Colour, across: bool },
+    /// 2.56: a picture file, or pixels the add-on handed over (`addonreach::Pictures`), turned by
+    /// `turn` degrees around its middle
+    Image { x: f32, y: f32, w: f32, h: f32, round: f32, fit: Fit, alpha: f32, turn: f32, file: String, pixels: String },
+    /// 2.56: text over at most `lines` lines as wide as `w`, `y` its top
+    Words { x: f32, y: f32, w: f32, size: f32, align: Align, fill: Colour, bold: bool, lines: usize, turn: f32, text: String },
+    /// 2.56: one of the player's own icons (`icons::named()` in the app) around `x`, `y`
+    Icon { x: f32, y: f32, size: f32, fill: Colour, name: String },
+    /// 2.56: a part where the add-on follows the pointer itself (`wheel`: the wheel too, which
+    /// then scrolls nothing else there)
+    Area { x: f32, y: f32, w: f32, h: f32, key: String, hand: bool, wheel: bool },
+}
+
+/// How a picture fills its rectangle: whole with room beside it, cut to fill it, or stretched.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Fit {
+    Contain,
+    Cover,
+    Stretch,
 }
 
 /// What lies behind the shapes.
@@ -116,6 +138,8 @@ pub struct Stage {
     pub awake: bool,
     /// 2.52: the pointer is not shown over the picture
     pub no_pointer: bool,
+    /// 2.56: the keys the add-on is told of while the stage is open
+    pub keys: Vec<String>,
 }
 
 /// 2.52: the longest a picture stays before the add-on is asked for the next one.
@@ -151,7 +175,7 @@ const WHITE: Colour = [255; 4];
 
 impl Shape {
     /// One shape as the add-on gives it (None: a kind this player does not know, or not whole).
-    fn from_json(v: &Value) -> Option<Shape> {
+    pub(crate) fn from_json(v: &Value) -> Option<Shape> {
         Shape::read(v, true)
     }
 
@@ -202,6 +226,26 @@ impl Shape {
                 Some(Shape::Slider { x, y, w, h, fill: fill.unwrap_or(WHITE), back, key: key()?, tip: text(v, "tip"), value: number(v, "value").clamp(0.0, 1.0) })
             }
             "field" => Some(Shape::Field { x, y, w, h, size, fill: fill.unwrap_or(WHITE), key: key()?, value: text(v, "value"), hint: text(v, "hint"), focus: yes("focus") }),
+            "fade" => {
+                let clear = [0; 4];
+                Some(Shape::Fade { x, y, w, h, round, from: colour(v, "from").unwrap_or(clear), to: colour(v, "to").unwrap_or(clear), across: yes("across") })
+            }
+            "image" => {
+                let fit = match v.get("fit").and_then(Value::as_str) {
+                    Some("cover") => Fit::Cover,
+                    Some("stretch") => Fit::Stretch,
+                    _ => Fit::Contain,
+                };
+                let alpha = v.get("alpha").map_or(1.0, |_| number(v, "alpha").clamp(0.0, 1.0));
+                Some(Shape::Image { x, y, w, h, round, fit, alpha, turn: number(v, "turn"), file: path(v, "file"), pixels: text(v, "pixels") })
+            }
+            "words" => {
+                let long = v.get("text").and_then(Value::as_str).unwrap_or("").chars().filter(|c| !c.is_control() || *c == '\n').take(MAX_WORDS).collect();
+                let lines = v.get("lines").map_or(100, |_| number(v, "lines").clamp(1.0, 1_000.0) as usize);
+                Some(Shape::Words { x, y, w, size, align, fill: fill.unwrap_or(WHITE), bold: yes("bold"), lines, turn: number(v, "turn"), text: long })
+            }
+            "icon" => Some(Shape::Icon { x, y, size, fill: fill.unwrap_or(WHITE), name: text(v, "name") }),
+            "area" => Some(Shape::Area { x, y, w, h, key: key()?, hand: yes("hand"), wheel: yes("wheel") }),
             "scroll" if parts => {
                 let long = v.get("long").and_then(Value::as_f64).filter(|n| n.is_finite()).unwrap_or(0.0).clamp(0.0, 10_000_000.0) as f32;
                 let shapes = v.get("shapes").and_then(Value::as_array)?.iter().take(MAX_SHAPES).filter_map(|s| Shape::read(s, false)).collect();
@@ -244,6 +288,7 @@ pub fn wish(answer: &Value) -> Option<Wish> {
         every: number(v, "every").clamp(0.0, MAX_EVERY),
         awake: v.get("awake").and_then(Value::as_bool).unwrap_or(false),
         no_pointer: v.get("pointer").and_then(Value::as_bool) == Some(false),
+        keys: crate::addonwindow::keys(v),
     })))
 }
 
@@ -294,6 +339,13 @@ pub fn found_json(find: &Find, total: usize, songs: Vec<Value>) -> Value {
 /// 2.47: the message for a slider or a text field: `moving` while the user still drags it.
 pub fn moved_json(key: &str, value: f64, moving: bool) -> Value {
     Obj::new().put("type", "input").put("key", key).put("value", value).put("moving", moving).build()
+}
+
+/// 2.56: the message for the pointer in an `area`: `what` is down, move, up, wheel (`by` points)
+/// or leave, at `x` and `y` in points from the area's top left corner.
+pub fn pointer_json(key: &str, what: &str, x: f32, y: f32, by: f32) -> Value {
+    let value = Obj::new().put("do", what).put("x", x as f64).put("y", y as f64).put_if("by", by != 0.0, || (by as f64).into()).build();
+    Obj::new().put("type", "input").put("key", key).put("value", value).build()
 }
 
 pub fn frame_json(m: &Moment) -> Value {
@@ -437,6 +489,28 @@ mod tests {
         assert_eq!(v.get("full_screen").and_then(Value::as_bool), Some(true));
         (m.scroll, m.songs) = (vec![], Value::Null);
         assert!(frame_json(&m).get("songs").is_none() && frame_json(&m).get("scroll").is_none());
+    }
+
+    #[test]
+    fn a_picture_has_images_words_and_follows_the_pointer_256() {
+        let v = json::parse(
+            r##"{"stage": {"keys": ["Space"], "shapes": [
+                {"kind": "fade", "w": 9, "h": 9, "from": "#000000", "across": true},
+                {"kind": "image", "w": 9, "h": 9, "pixels": "scope", "turn": 45},
+                {"kind": "image", "w": 9, "h": 9, "file": "/p/a.jpg", "fit": "cover", "alpha": 0},
+                {"kind": "words", "w": 90, "size": 14, "text": "One\nTwo", "lines": 2},
+                {"kind": "area", "key": "pad", "w": 9, "h": 9, "hand": true}, {"kind": "area", "w": 9, "h": 9},
+                {"kind": "icon", "size": 20, "name": "play"}]}}"##,
+        )
+        .unwrap();
+        let Some(Wish::Show(s)) = wish(&v) else { panic!() };
+        assert_eq!((s.shapes.len(), s.keys), (6, vec!["Space".to_string()]));
+        assert!(matches!(s.shapes[0], Shape::Fade { from: [0, 0, 0, 255], to: [0, 0, 0, 0], across: true, .. }));
+        assert!(matches!(&s.shapes[1], Shape::Image { fit: Fit::Contain, alpha: 1.0, turn: 45.0, pixels, .. } if pixels == "scope"));
+        assert!(matches!(&s.shapes[2], Shape::Image { fit: Fit::Cover, alpha: 0.0, file, .. } if file == "/p/a.jpg"));
+        assert!(matches!(&s.shapes[3], Shape::Words { lines: 2, bold: false, text, .. } if text == "One\nTwo"));
+        assert!(matches!(&s.shapes[4], Shape::Area { hand: true, wheel: false, .. }));
+        assert!(matches!(&s.shapes[5], Shape::Icon { size: 20.0, name, .. } if name == "play"));
     }
 
     #[test]

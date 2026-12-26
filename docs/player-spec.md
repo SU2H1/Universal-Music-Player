@@ -4112,3 +4112,32 @@ which turned out to be what makes it fast enough on their residence's network.
 - **Lyrics come with the songs** (2.55.1 and Android 1.9.1, the user's report "Cant swipe for lyrics though"). The PC sends
   those beside or inside the song that plays and of the one after it; they are shown, not saved on the phone, and are
   changed only on the PC.
+
+## 2.56: the rest of the player for add-ons (built on 2026-12-25)
+
+The user: "I thought the open artitecture wouldn't need us to constantly update the app". Every add-on so far had brought
+an update of the player with it (scenes, windows, stages, output devices, the idle screen). To the offer "I can go through
+what add-ons still can't do and open up as much as possible in one release. New add-ons would then rarely need one" the
+answer was "yes please".
+
+### Settled while building
+
+- **What was opened.** The library with its likes, plays and moods, the listening history, Up Next, playing and queueing,
+  the settings of the playback bar and the theme, playlists, pages and search, web addresses, tags, lyrics and the deletion of
+  songs; what is heard now; a page and a panel; all menus of albums, artists, playlists, moods and the player; keys; and
+  the controls and shapes that go with it.
+- **What stays closed on purpose.** Another tempo or pitch of the player's own, decoders for further formats, columns in the
+  song lists, mixes in For You and languages: each would tie the inside of the player to a promise. An add-on can already
+  come close to most of them with a page of its own.
+- **The interface keeps its version 1**, and the messages keep their form: an add-on is sent nothing new unless its
+  description or its answers ask for it. The Vinyl player, DJ transition, Karaoke and Idle screen work as they did.
+- **The user's files.** An add-on is a program with the user's rights and could write files by itself; what it asks of the player
+  goes by the player's rules. Tags, lyrics and deleted songs are asked about by the player, naming the add-on and the songs.
+- **Playlists.** An add-on may add songs to any playlist (as the user does from a menu, without a question), and changes or
+  deletes only those it made; which those are is kept in `addons.json`.
+- **Web services.** LRCLIB is asked only by the player's one queue (`get_lyrics`), and add-ons are told not to ask it or
+  MusicBrainz themselves. There is no request that fetches any web page for an add-on.
+- **Where songs were played** is left out of `history`: it is private, and off at first.
+- **Another computer's library**: its songs can be read and played, not changed.
+- **On the phone** the requests work, while pages, panels, windows, stages and menu entries are the desktop's (the user's rule of
+  2026-12-14).

@@ -456,9 +456,9 @@ impl Player {
             ),
         ];
         out.extend(self.more_library_entries());
-        // 2.46: the add-ons with a screen of their own, after Audiobooks as in the sidebar
+        // 2.46: the add-ons with a screen (2.56: or a page) of their own, after Audiobooks as in the sidebar
         let at = out.iter().position(|e| matches!(e.page, Page::Audiobooks)).map_or(out.len(), |i| i + 1);
-        let addons: Vec<LibraryEntry> = self.stage_addons().into_iter().map(|id| {
+        let addons: Vec<LibraryEntry> = self.entry_addons().into_iter().map(|id| {
             let key = format!("{}{id}", realhires::layout::ADDON_PREFIX);
             let (icon, name) = (self.icon_of(&key), self.entry_label(&key));
             LibraryEntry { icon, name, count: tr!("Add-on").to_string(), page: Page::Addon(id) }

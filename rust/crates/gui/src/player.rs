@@ -400,6 +400,8 @@ pub enum ConfirmAction {
     InstallListed(String, String),
     /// 2.7.0: install the add-on file the user put into the add-ons folder (its path)
     InstallFound(String),
+    /// 2.56: an add-on's question, or what it wants to change (`addoncalls.rs`)
+    Addon(Box<crate::addoncalls::Question>),
 }
 
 /// The song being listened to, for the play history.
@@ -3567,6 +3569,7 @@ impl Player {
             ConfirmAction::RemoveAddon(id, _) => self.remove_addon(&id),
             ConfirmAction::InstallListed(id, _) => self.install_listed(&id),
             ConfirmAction::InstallFound(path) => self.install_addon(&path),
+            ConfirmAction::Addon(q) => self.addon_allowed(*q), // 2.56
             a @ ConfirmAction::RetagItems { .. } => self.retag_items_confirmed(a),
             ConfirmAction::RetagGroup { title, kind, paths, values, name, from, .. } => {
                 if self.tag_job.as_ref().is_none_or(|j| j.done()) {
@@ -3815,7 +3818,10 @@ impl Player {
     /// Open a page (a new page clears the Forward list, as in a browser).
     pub fn go(&mut self, page: Page) {
         if let Page::Addon(id) = &page {
-            return self.open_addon_stage(id);
+            // 2.56: its page when it has one, else its screen
+            if !self.addon_has_page(id) {
+                return self.open_addon_stage(id);
+            }
         }
         if self.page != page {
             self.forward.clear();
@@ -4002,6 +4008,7 @@ impl Player {
         self.page_search.popup_open = egui::Popup::is_any_open(&ctx);
         self.page_search.box_rect = None;
         self.idle_tick(&ctx); // 2.52: an add-on's stage that comes when nobody uses the player
+        self.addon_keys(&ctx); // 2.56
         self.keys(&ctx);
         let pal = look::current(&ctx);
 
@@ -4124,6 +4131,7 @@ impl Player {
                     .frame(Frame::new().fill(pal.sidebar).inner_margin(Margin::same(14)))
                     .show(ui, |ui| self.up_next(ui, &pal));
             }
+            self.addon_side_ui(ui, &pal); // 2.56
             if lay.mainstream() {
                 // 2.11: the search box and the background jobs above the page (`rail.rs`)
                 egui::Panel::top("player-topbar")
@@ -4421,10 +4429,15 @@ impl Player {
                     self.lyrics_button();
                 }
                 let now_path = self.now.as_ref().map(|n| n.path.clone());
-                let r = icons::button(ui, Icon::More, 28.0, false, has, tr!("More"));
-                if let Some(p) = now_path.clone() {
-                    egui::Popup::menu(&r).show(|ui| self.song_menu(ui, &p));
-                }
+                // (2.56: the add-ons' commands for the player are there without a song too)
+                let more = has || !self.addons.list.commands_for("player").is_empty();
+                let r = icons::button(ui, Icon::More, 28.0, false, more, tr!("More"));
+                egui::Popup::menu(&r).show(|ui| {
+                    if let Some(p) = now_path.clone() {
+                        self.song_menu(ui, &p);
+                    }
+                    self.addon_player_menu(ui);
+                });
                 let disliked = now_path.as_ref().is_some_and(|p| self.state.is_disliked(p));
                 if icons::button(ui, Icon::ThumbDown, 28.0, disliked, has, if disliked { tr!("Remove dislike") } else { tr!("Dislike") }).clicked() {
                     if let Some(p) = now_path.clone() {
@@ -5209,6 +5222,7 @@ impl Player {
         if let Some(mut job) = self.tag_job.take() {
             let (open, finished) = job.show(ctx, pal);
             if finished {
+                self.addon_tags_saved(&job); // 2.56
                 self.update_library();
                 // an open Properties window shows the new genre, composer or year (as in Python)
                 if let Some(e) = self.edit_info.as_mut() {
@@ -5441,6 +5455,7 @@ impl Player {
                     addon_texts = (t, b);
                     (addon_texts.0.as_str(), x, addon_texts.1.as_str())
                 }
+                ConfirmAction::Addon(q) => (q.title.as_str(), q.text.clone(), q.yes.as_str()), // 2.56
                 ConfirmAction::ForgetPlaces => (
                     tr!("Forget play locations"),
                     tr!("Forget where your songs were played? The plays stay in the play history and in Your Stats, only \
@@ -5489,7 +5504,11 @@ impl Player {
                             done = Some(true);
                         }
                         let notice = matches!(action, ConfirmAction::Notice { .. });
-                        if (!notice && ui.button(tr!("Cancel")).clicked()) || ui.input(|i| i.key_pressed(egui::Key::Escape)) {
+                        let no = match &action {
+                            ConfirmAction::Addon(q) if !q.no.is_empty() => q.no.as_str(), // 2.56
+                            _ => tr!("Cancel"),
+                        };
+                        if (!notice && ui.button(no).clicked()) || ui.input(|i| i.key_pressed(egui::Key::Escape)) {
                             done = Some(false);
                         }
                     });
@@ -5513,6 +5532,8 @@ impl Player {
             }
             if done == Some(true) {
                 self.confirmed(action);
+            } else if let (true, ConfirmAction::Addon(q)) = (!open || done.is_some(), &action) {
+                self.addon_refused(q); // 2.56
             }
         }
     }

@@ -75,7 +75,7 @@ fn the_description_is_checked() {
         (r#"{"id": "ok"}"#, a::NO_NAME),
         (r#"{"id": "ok", "name": "x", "commands": [{"id": "a", "title": "A"}, {"id": "a", "title": "B"}]}"#, a::BAD_COMMANDS),
         (r#"{"id": "ok", "name": "x", "commands": {"id": "a"}}"#, a::BAD_COMMANDS),
-        (r#"{"id": "ok", "name": "x", "settings": [{"key": "k", "label": "K", "kind": "colour"}]}"#, a::BAD_SETTINGS),
+        (r#"{"id": "ok", "name": "x", "settings": [{"key": "k", "label": "K", "kind": ""}]}"#, a::BAD_SETTINGS),
         (r#"{"id": "ok", "name": "x", "settings": [{"key": "k", "label": "K", "kind": "choice"}]}"#, a::BAD_SETTINGS),
     ] {
         assert_eq!(Manifest::parse(text).unwrap_err(), why, "{text}");
