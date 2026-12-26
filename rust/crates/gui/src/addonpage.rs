@@ -48,6 +48,11 @@ impl Player {
     pub(crate) fn addon_places_say(&mut self, addon: &str, answer: &Value, update: bool) {
         let here = self.page == Page::Addon(addon.to_string());
         let opens = !update && !here && self.addon_has_page(addon);
+        if here && self.addons.page.as_ref().is_none_or(|p| p.addon != addon) && self.addon_has_page(addon) {
+            // (it may answer between the click on its entry and the page's first frame)
+            self.close_addon_page(); // (another add-on's)
+            self.addons.page = Some(Panel::new(addon, Place::Page, Window::default()));
+        }
         let page = self.addons.page.as_mut().filter(|p| here && p.addon == addon);
         match (w::wish_for(answer, Place::Page), page) {
             (Some(Wish::Show(window)), Some(page)) => page.follow(window),
