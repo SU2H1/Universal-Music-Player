@@ -14,6 +14,9 @@
 //! * Add-ons ▸ in a song's menu and in the menu of several chosen songs
 //!   (`Player::addon_menu()`): the commands of the add-ons that run, given the songs; an
 //!   answer's "notice" (or "error") is shown in a message box, its "clipboard" is copied.
+//! * 2.56: what add-ons ask of the rest of the player is carried out in `addoncalls.rs`, their
+//!   pages, panels, other menus and keys are in `addonpage.rs`, their pictures in
+//!   `addonpictures.rs`.
 //! * `Player::addons_tick()`, every frame: starts the add-ons that are on (once), tells them
 //!   what is playing when it changes, and carries out their requests (play/pause, next,
 //!   previous, a notice); second batch: gives the engine the add-ons that process the sound
@@ -27,7 +30,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use egui::{RichText, Ui};
-use realhires::addons::{self as a, Addons, Happening, Manifest, Status};
+use realhires::addons::{self as a, Addons, Happening, Manifest, Status, Want};
 use realhires::i18n::tr_text;
 use realhires::json::Value;
 use realhires::tr;
@@ -92,6 +95,12 @@ pub struct AddonsUi {
     pub panel: Option<crate::addonpanel::Panel>,
     /// an add-on's stage over the window (`addonstage.rs`)
     pub stage: Option<crate::addonstage::StageUi>,
+    /// 2.56: its page and its panel beside the pages (`addonpage.rs`), the pictures shown, and
+    /// what add-ons ask of the rest of the player (`addoncalls.rs`)
+    pub page: Option<crate::addonpanel::Panel>,
+    pub side: Option<crate::addonpanel::Panel>,
+    pub(crate) pictures: crate::addonpictures::AddonPictures,
+    pub(crate) reach: crate::addoncalls::Reach,
     /// 2.52: whether somebody uses the player (`addonidle.rs`), and the display kept on
     pub(crate) idle: crate::addonidle::IdleWatch,
     pub(crate) awake: crate::awake::Awake,
@@ -122,6 +131,10 @@ impl Default for AddonsUi {
             ask: VecDeque::new(),
             panel: None,
             stage: None,
+            page: None,
+            side: None,
+            pictures: Default::default(),
+            reach: Default::default(),
             idle: Default::default(),
             awake: Default::default(),
         }
@@ -150,6 +163,7 @@ impl Player {
             let ctx = self.ctx.clone();
             self.addons.list.set_wake(Arc::new(move || ctx.request_repaint()));
             self.addons.list.bridge.set_outputs(Arc::new(crate::audio::output_devices)); // 2.50
+            self.addons.list.bridge.set_listen(self.engine.listener()); // 2.56
             self.addons.list.start();
             // 2.7.0: add-on files put into the add-ons folder are asked about once
             self.addons_found_scan(true);
@@ -171,6 +185,8 @@ impl Player {
         if self.confirm.is_none() {
             if let Some((title, text)) = self.addons.notices.pop_front() {
                 self.confirm = Some(ConfirmAction::Notice { title, text });
+            } else if let Some(question) = self.next_addon_question() {
+                self.confirm = Some(question); // 2.56
             } else if self.addons.checking.is_none() {
                 if let Some(f) = self.addons.ask.pop_front() {
                     self.addons.list.mark_asked(&f);
@@ -213,19 +229,7 @@ impl Player {
         for h in self.addons.list.poll() {
             match h {
                 Happening::Answer { id, name, answer, idle: true, .. } => self.idle_stage_says(&id, &name, &answer), // 2.52
-                Happening::Answer { id, name, answer, update, .. } => {
-                    self.addon_window_says(&id, &answer, update); // 2.42
-                    self.addon_stage_says(&id, &name, &answer); // 2.44
-                    if let Some(text) = answer.get("clipboard").and_then(Value::as_str) {
-                        self.ctx.copy_text(text.to_string());
-                        self.addons.copied = Some(text.to_string());
-                    }
-                    for key in ["error", "notice"] {
-                        if let Some(text) = answer.get(key).and_then(Value::as_str).filter(|t| !t.trim().is_empty()) {
-                            self.addons.notices.push_back((name.clone(), text.chars().take(a::MAX_DESCRIPTION).collect()));
-                        }
-                    }
-                }
+                Happening::Answer { id, name, answer, update, .. } => self.addon_says(&id, &name, &answer, update),
                 Happening::Request { name, request } => match request.call.as_str() {
                     "play_pause" => self.toggle_play(),
                     "play" if !self.is_playing() => self.toggle_play(),
@@ -251,6 +255,10 @@ impl Player {
                 Happening::Failed(text) => self.addons.notices.push_back((tr!("Add-ons").to_string(), tr_text(&text))),
             }
         }
+        // 2.56: what they ask of the rest of the player, and what has changed of it
+        self.addon_asks();
+        self.addon_places_tick();
+        self.addon_changes();
     }
 
     /// Install from file…: the file, then the question (`ConfirmAction::InstallAddon`).
@@ -306,28 +314,15 @@ impl Player {
     /// Add-ons ▸ in the menu of `paths`: the commands of the add-ons that run.
     pub fn addon_menu(&mut self, ui: &mut Ui, paths: &[String]) {
         let commands = self.addons.list.commands();
-        if commands.is_empty() {
-            return;
+        self.addon_commands(ui, commands, &Value::Null, paths);
+    }
+
+    /// 2.56: a button among an add-on's settings.
+    fn addon_setting_pressed(&mut self, id: &str, key: &str) {
+        if let Value::Object(mut m) = realhires::addonwindow::input_json(key, true.into()) {
+            m.push(("in".into(), "settings".into()));
+            self.addons.list.send(id, &Value::Object(m), Want::Everything);
         }
-        ui.menu_button(tr!("Add-ons"), |ui| {
-            let several = commands.iter().any(|c| c.0 != commands[0].0);
-            let mut last = String::new();
-            for (id, name, command, title) in &commands {
-                if several && *id != last {
-                    if !last.is_empty() {
-                        ui.separator();
-                    }
-                    ui.label(RichText::new(name).weak());
-                    last = id.clone();
-                }
-                if ui.button(title).clicked() {
-                    let songs: Vec<Value> =
-                        paths.iter().map(|p| self.lib.track(p).map(a::song_json).unwrap_or_else(|| a::path_json(p))).collect();
-                    self.addons.list.command(id, command, songs);
-                    ui.close();
-                }
-            }
-        });
     }
 
     /// Settings → Add-ons.
@@ -424,13 +419,40 @@ impl Player {
                         ui.label(RichText::new(tr!("Shows a screen of its own over the player while a song plays.")).color(pal.secondary));
                     }
                     if !m.commands.is_empty() {
-                        let titles: Vec<&str> = m.commands.iter().map(|c| c.title.as_str()).collect();
-                        ui.label(RichText::new(tr!("In the songs' menus: {commands}", commands = titles.join(", "))).color(pal.secondary));
+                        // 2.56: with the keys that run them
+                        let mac = cfg!(target_os = "macos");
+                        let titles: Vec<String> = m
+                            .commands
+                            .iter()
+                            .map(|c| match c.key.as_str() {
+                                "" => c.title.clone(),
+                                key if mac => format!("{} (⌥⌘{key})", c.title),
+                                key => format!("{} (Ctrl+Alt+{key})", c.title),
+                            })
+                            .collect();
+                        ui.label(RichText::new(tr!("In the menus: {commands}", commands = titles.join(", "))).color(pal.secondary));
                     }
                     if !m.settings.is_empty() {
                         ui.add_space(6.0);
                         egui::Grid::new(("addon-settings", &id)).num_columns(2).spacing([16.0, 8.0]).show(ui, |ui| {
                             for s in &m.settings {
+                                // 2.56: a note, and a button the add-on is told of
+                                if s.kind == "note" {
+                                    ui.label("");
+                                    ui.add(egui::Label::new(RichText::new(&s.label).color(pal.secondary)).wrap());
+                                    ui.end_row();
+                                    continue;
+                                }
+                                if s.kind == "button" {
+                                    ui.label("");
+                                    let running = self.addons.list.status(&id) == Status::Running;
+                                    let r = ui.add_enabled(running, egui::Button::new(&s.label));
+                                    if if s.help.is_empty() { r } else { r.on_hover_text(&s.help) }.clicked() {
+                                        self.addon_setting_pressed(&id, &s.key);
+                                    }
+                                    ui.end_row();
+                                    continue;
+                                }
                                 let label = ui.label(&s.label);
                                 if !s.help.is_empty() {
                                     label.on_hover_text(&s.help);
@@ -453,7 +475,14 @@ impl Player {
                         if m.stage && !cfg!(target_os = "android") && ui.add_enabled(running, egui::Button::new(tr!("Open its screen"))).clicked() {
                             self.open_addon_stage(&id);
                         }
-                        if !m.settings.is_empty() && ui.button(tr!("Restore its settings")).clicked() {
+                        // 2.56
+                        if m.page && !cfg!(target_os = "android") && ui.add_enabled(running, egui::Button::new(tr!("Open its page"))).clicked() {
+                            self.go(crate::player::Page::Addon(id.clone()));
+                        }
+                        if m.side && !cfg!(target_os = "android") && ui.add_enabled(running, egui::Button::new(tr!("Show its panel"))).clicked() {
+                            self.open_addon_side(&id);
+                        }
+                        if m.settings.iter().any(|s| s.holds_a_value()) && ui.button(tr!("Restore its settings")).clicked() {
                             self.addons.list.reset_settings(&id);
                         }
                         if m.homepage.starts_with("https://") || m.homepage.starts_with("http://") {
@@ -500,9 +529,27 @@ fn setting_widget(ui: &mut Ui, s: &a::SettingDef, now: &Value, id: &str) -> Opti
             });
             (pick != before).then_some(Value::Str(pick))
         }
-        _ => {
+        // 2.56
+        "colour" => {
+            let mut rgb = crate::addonpanel::rgb_of(now.as_str().unwrap_or(""));
+            let changed = ui.color_edit_button_srgb(&mut rgb).changed();
+            changed.then(|| Value::Str(format!("#{:02x}{:02x}{:02x}", rgb[0], rgb[1], rgb[2])))
+        }
+        "file" | "folder" => {
             let mut text = now.as_str().unwrap_or("").to_string();
-            let r = ui.add(egui::TextEdit::singleline(&mut text).desired_width(240.0));
+            ui.horizontal(|ui| {
+                let typed = ui.add(egui::TextEdit::singleline(&mut text).desired_width(240.0)).changed();
+                let chosen = ui.button(tr!("Choose…")).clicked().then(|| match s.kind.as_str() {
+                    "file" => crate::addonpanel::choose_file(&s.label, &s.choices),
+                    _ => crate::addonpanel::choose_folder(&s.label, None, &[]),
+                });
+                chosen.flatten().or(typed.then_some(text)).map(Value::Str)
+            })
+            .inner
+        }
+        kind => {
+            let mut text = now.as_str().unwrap_or("").to_string();
+            let r = ui.add(egui::TextEdit::singleline(&mut text).password(kind == "secret").desired_width(240.0));
             r.changed().then_some(Value::Str(text))
         }
     }

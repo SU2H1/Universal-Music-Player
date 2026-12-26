@@ -183,6 +183,11 @@ pub fn cache_key(paths: &[String], size: u32) -> String {
     for p in paths.iter().take(CACHE_PATHS) {
         let (n, mtime) = stat_or_none(p);
         lines.push(format!("{p}\t{n}\t{mtime}"));
+        // 2.56: an address whose picture an add-on gave
+        if let Some(file) = crate::upnp::art_of(p).filter(|a| crate::upnp::is_network_path(p) && !crate::upnp::is_network_path(a)) {
+            let (n, mtime) = stat_or_none(&file);
+            lines.push(format!("{file}\t{n}\t{mtime}"));
+        }
         let folder = parent(p);
         if !folders.contains(&folder) {
             folders.push(folder);

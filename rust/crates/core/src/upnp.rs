@@ -116,6 +116,16 @@ pub fn remember_art(url: &str, art: &str) {
     map.insert(url.to_string(), art.to_string());
 }
 
+/// 2.56: ... the picture file an add-on gives for the address it plays ("": none any more).
+pub fn remember_picture(url: &str, file: &str) {
+    let mut map = ART.get_or_init(Default::default).lock().unwrap_or_else(|e| e.into_inner());
+    if std::path::Path::new(file).is_file() {
+        map.insert(url.to_string(), file.to_string());
+    } else {
+        map.remove(url);
+    }
+}
+
 /// The cover address remembered for the song at `url`.
 pub fn art_of(url: &str) -> Option<String> {
     ART.get_or_init(Default::default).lock().unwrap_or_else(|e| e.into_inner()).get(url).cloned()

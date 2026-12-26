@@ -4,18 +4,24 @@
 //! buttons.  What the user does goes to the add-on as an `input` message, whose answer brings the
 //! window up to date.  One add-on's window is open at a time (`AddonsUi::panel`); it leaves the
 //! rest of the app usable, so the music can be steered while it is open.
+//!
+//! 2.56: an add-on's page and its panel beside the pages (`addonpage.rs`) are drawn from the
+//! same controls (`board_ui()`), which also are switches, text to type, lists and cards, colours,
+//! folders, pictures and controls side by side.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
+use std::time::{Duration, Instant};
 
-use egui::{pos2, vec2, Align2, CornerRadius, Rect, RichText, Sense, Stroke, Ui};
-use realhires::addonwindow::{self as w, Control, Style, Window, Wish};
+use egui::{pos2, vec2, Align2, CornerRadius, Rect, RichText, Sense, Stroke, Ui, Vec2};
+use realhires::addonwindow::{self as w, Control, Place, Style, Window, Wish};
 use realhires::addons as a;
 use realhires::addons::Want;
 use realhires::json::Value;
 use realhires::textmatch::Query;
 use realhires::tr;
 
+use crate::addonstage::Hands;
 use crate::look::{self, Palette};
 use crate::phone::PhonePage;
 use crate::phonewave::bar_heights;
@@ -24,6 +30,14 @@ use crate::player::{cover, fmt_time, Player};
 const WAVE_H: f32 = 58.0;
 const ROW_H: f32 = 44.0;
 const COVER: f32 = 48.0;
+/// 2.56: a list's row without a cover and a second line, and what a card has below its cover.
+const LINE_H: f32 = 28.0;
+const CARD_TEXT: f32 = 44.0;
+const CARD_GAP: f32 = 14.0;
+/// 2.56: a place is told its new size once it has not changed for this long, and one that
+/// wants to be told regularly is not told again before it has answered, or for `PATIENCE`.
+const SETTLED: Duration = Duration::from_millis(150);
+const PATIENCE: Duration = Duration::from_secs(5);
 
 /// The list of songs a song control's button opened, or a stage shows (2.46).
 #[derive(Default)]
@@ -46,16 +60,126 @@ pub struct Bench {
     pub rects: HashMap<String, Rect>,
     /// a file chosen for the background of a stage that FFmpeg cannot read
     pub unreadable: Option<String>,
+    /// 2.56: what is being typed in the fields, and those that had the keyboard given
+    typed: HashMap<String, String>,
+    given: HashSet<String>,
+    /// 2.56: the pictures' buttons, sliders and so on (`addonstage::place()`)
+    pub(crate) hands: Hands,
+    /// 2.56: the controls' place, for their ids
+    place: &'static str,
 }
 
-/// An add-on's open window.
+impl Bench {
+    pub(crate) fn of(addon: &str, place: &'static str) -> Bench {
+        Bench { hands: Hands::of(addon), place, ..Default::default() }
+    }
+}
+
+/// An add-on's open window (2.56: or its page or panel, `place`).
 #[derive(Default)]
 pub struct Panel {
     pub addon: String,
+    pub place: Place,
     pub window: Window,
     /// a newer window, shown once nothing is being moved
-    newer: Option<Window>,
+    pub(crate) newer: Option<Window>,
     pub bench: Bench,
+    /// 2.56: the room it has and since when, what the add-on was told of it, when it was told
+    /// something last (`Window::every`), and whether it has not answered that yet
+    room: Option<(Vec2, Instant)>,
+    told_room: Option<Vec2>,
+    ticked: Option<Instant>,
+    waits: bool,
+}
+
+impl Panel {
+    pub(crate) fn new(addon: &str, place: Place, window: Window) -> Panel {
+        Panel { addon: addon.to_string(), place, window, bench: Bench::of(addon, place.name()), ..Default::default() }
+    }
+
+    /// The add-on's answer: how it is now.
+    pub(crate) fn follow(&mut self, window: Window) {
+        self.newer = Some(window);
+        self.waits = false;
+    }
+
+    /// The newer one is shown once nothing is being moved.
+    pub(crate) fn catch_up(&mut self, ctx: &egui::Context) {
+        if self.bench.changed.is_none() && !ctx.input(|i| i.pointer.any_down()) {
+            if let Some(newer) = self.newer.take() {
+                self.window = newer;
+            }
+        }
+    }
+
+    /// 2.56: tells the add-on how much room its page or panel has and, regularly, that it is
+    /// shown (of its window only when it wants to be told: windows were not told before).
+    pub(crate) fn tell_room(&mut self, p: &Player, ctx: &egui::Context, room: Vec2) {
+        let wants = self.place != Place::Window || self.window.every > 0.0 || self.window.controls.iter().any(|c| matches!(c, Control::Picture { .. }));
+        if !wants {
+            return;
+        }
+        if self.room.is_none_or(|(r, _)| (r - room).abs().max_elem() >= 1.0) {
+            self.room = Some((room, Instant::now()));
+        }
+        let (room, since) = self.room.unwrap_or((room, Instant::now()));
+        let say = |event: &str, want: Want| p.addons.list.send(&self.addon, &w::place_json(self.place, event, room.x, room.y), want);
+        match self.told_room {
+            None => {
+                let first = if self.place == Place::Window { "size" } else { "open" };
+                if say(first, Want::Update) {
+                    (self.told_room, self.ticked, self.waits) = (Some(room), Some(Instant::now()), true);
+                }
+            }
+            Some(told) if told != room => {
+                if since.elapsed() < SETTLED {
+                    ctx.request_repaint_after(SETTLED);
+                } else if say("size", Want::Update) {
+                    self.told_room = Some(room);
+                }
+            }
+            _ => {}
+        }
+        if self.window.every > 0.0 {
+            let (every, since) = (Duration::from_secs_f32(self.window.every), self.ticked.map_or(PATIENCE, |t| t.elapsed()));
+            if since >= every && (!self.waits || since >= PATIENCE.max(every)) && say("tick", Want::Update) {
+                (self.ticked, self.waits) = (Some(Instant::now()), true);
+            }
+            ctx.request_repaint_after(every.saturating_sub(since).max(Duration::from_millis(8)));
+        }
+    }
+
+    /// Sends the add-on what the user did, besides a value that was moved, once it is let go of.
+    pub(crate) fn tell(&mut self, p: &Player, ctx: &egui::Context, mut told: Vec<Value>) {
+        told.append(&mut self.bench.hands.told);
+        if told.is_empty() && !ctx.input(|i| i.pointer.any_down()) {
+            if let Some(key) = self.bench.changed.take() {
+                told.extend(value_of(&self.window.controls, &key).map(|v| w::input_json(&key, v)));
+            }
+        }
+        for message in told {
+            p.addons.list.send(&self.addon, &w::input_in(self.place, message), Want::Everything);
+        }
+    }
+
+    /// The list of songs is shown instead of the controls (Esc then goes back to them).
+    pub(crate) fn picks(&self) -> bool {
+        self.bench.picker.is_some()
+    }
+
+    pub(crate) fn stop_picking(&mut self) {
+        self.bench.picker = None;
+    }
+}
+
+/// The value of the control `key`, wherever it is among them.
+pub(crate) fn value_of(controls: &[Control], key: &str) -> Option<Value> {
+    controls.iter().find_map(|c| match c {
+        Control::Waveform { key: k, value, .. } | Control::Number { key: k, value, .. } if k == key => Some(Value::Float(*value)),
+        Control::Colour { key: k, value, .. } if k == key => Some(Value::Str(value.clone())),
+        Control::Row { controls, .. } => value_of(controls, key),
+        _ => None,
+    })
 }
 
 /// A second of a song as the window shows it: 1:23.4.
@@ -80,10 +204,10 @@ impl Player {
         let open = self.addons.panel.as_ref().is_some_and(|p| p.addon == addon);
         match w::wish(answer) {
             Some(Wish::Close) if open => self.addons.panel = None,
-            Some(Wish::Show(window)) if open => self.addons.panel.as_mut().unwrap().newer = Some(window),
+            Some(Wish::Show(window)) if open => self.addons.panel.as_mut().unwrap().follow(window),
             Some(Wish::Show(window)) if !update => {
                 self.close_addon_window(); // (another add-on's)
-                self.addons.panel = Some(Panel { addon: addon.to_string(), window, ..Default::default() });
+                self.addons.panel = Some(Panel::new(addon, Place::Window, window));
             }
             _ => {}
         }
@@ -137,14 +261,9 @@ pub fn addon_window(p: &mut Player, ctx: &egui::Context, pal: &Palette) {
     if p.addons.list.status(&panel.addon) != a::Status::Running {
         return; // switched off or removed
     }
-    let moving = ctx.input(|i| i.pointer.any_down());
-    if !moving && panel.bench.changed.is_none() {
-        if let Some(newer) = panel.newer.take() {
-            panel.window = newer;
-        }
-    }
+    panel.catch_up(ctx);
     let mut open = true;
-    let mut told: Option<(String, Value)> = None;
+    let mut told: Vec<Value> = vec![];
     let screen = ctx.content_rect();
     let title = panel.window.title.clone();
     egui::Window::new(&title)
@@ -156,44 +275,18 @@ pub fn addon_window(p: &mut Player, ctx: &egui::Context, pal: &Palette) {
         .max_height(screen.height() - 40.0)
         .phone_page(ctx, &mut open, title.as_str())
         .show(ctx, |ui| {
-            let width = 620.0f32.min(screen.width() - 80.0);
+            let wide = if panel.window.width > 0.0 { panel.window.width.max(240.0) } else { 620.0 };
+            let width = wide.min(screen.width() - 80.0);
             ui.set_width(width);
-            if let Some(mut picker) = panel.bench.picker.take() {
-                match picker_ui(p, ui, pal, &mut picker, screen.height() - 220.0, true) {
-                    Picked::Song(path) => {
-                        let song = p.lib.track(&path).map(a::song_json).unwrap_or_else(|| a::path_json(&path));
-                        told = Some((picker.key.clone(), song));
-                    }
-                    Picked::Back => {}
-                    Picked::Nothing => panel.bench.picker = Some(picker),
-                }
-                return;
-            }
             // (as high as it needs, up to the screen: egui gives a window 400 points at first)
             let most = (screen.height() - 110.0).max(120.0);
-            egui::ScrollArea::vertical().id_salt("addon-window").max_height(most).min_scrolled_height(most).show(ui, |ui| {
-                ui.set_width(width - 12.0); // (the scroll bar's room)
-                let Panel { window, bench, .. } = &mut panel;
-                for c in window.controls.iter_mut() {
-                    control_ui(p, ui, pal, c, bench, &mut told);
-                }
-            });
+            panel.tell_room(p, ctx, vec2(width - 12.0, most));
+            board_ui(p, ui, pal, &mut panel, width - 12.0, most, screen.height() - 220.0, &mut told);
         });
-    if told.is_none() && !ctx.input(|i| i.pointer.any_down()) {
-        // a value that was moved or typed, once it is let go of
-        if let Some(key) = panel.bench.changed.take() {
-            told = panel.window.controls.iter().find_map(|c| match c {
-                Control::Waveform { key: k, value, .. } | Control::Number { key: k, value, .. } if *k == key => Some((k.clone(), Value::Float(*value))),
-                _ => None,
-            });
-        }
-    }
-    if let Some((key, value)) = told {
-        p.addons.list.send(&panel.addon, &w::input_json(&key, value), Want::Everything);
-    }
+    panel.tell(p, ctx, told);
     let esc = p.confirm.is_none() && ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape));
-    if esc && panel.bench.picker.is_some() {
-        panel.bench.picker = None;
+    if esc && panel.picks() {
+        panel.stop_picking();
     } else if esc {
         open = false;
     }
@@ -203,10 +296,174 @@ pub fn addon_window(p: &mut Player, ctx: &egui::Context, pal: &Palette) {
     }
 }
 
+/// The controls of an add-on's window, page or panel, `width` points wide in a part of `height`
+/// that scrolls (`list`: as high as the player's list of songs may be, which a song control opens).
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn board_ui(p: &mut Player, ui: &mut Ui, pal: &Palette, panel: &mut Panel, width: f32, height: f32, list: f32, told: &mut Vec<Value>) {
+    if let Some(mut picker) = panel.bench.picker.take() {
+        match picker_ui(p, ui, pal, &mut picker, list, true) {
+            Picked::Song(path) => {
+                let song = p.lib.track(&path).map(a::song_json).unwrap_or_else(|| a::path_json(&path));
+                told.push(w::input_json(&picker.key, song));
+            }
+            Picked::Back => {}
+            Picked::Nothing => panel.bench.picker = Some(picker),
+        }
+        return;
+    }
+    let whole = panel.place != Place::Window; // (a page is as high as it can be)
+    let area = egui::ScrollArea::vertical().id_salt(("addon", panel.place.name(), &panel.addon)).max_height(height).min_scrolled_height(height);
+    area.auto_shrink([!whole, !whole]).show(ui, |ui| {
+        ui.set_width(width); // (without the scroll bar's room)
+        if whole {
+            ui.spacing_mut().item_spacing.y = 10.0;
+        }
+        let Panel { window, bench, .. } = panel;
+        bench.hands.begin();
+        for c in window.controls.iter_mut() {
+            control_ui(p, ui, pal, c, bench, told);
+        }
+        bench.hands.end();
+    });
+}
+
 /// One control (`told`: what the user did with it, for the add-on).
-pub(crate) fn control_ui(p: &mut Player, ui: &mut Ui, pal: &Palette, c: &mut Control, bench: &mut Bench, told: &mut Option<(String, Value)>) {
+pub(crate) fn control_ui(p: &mut Player, ui: &mut Ui, pal: &Palette, c: &mut Control, bench: &mut Bench, told: &mut Vec<Value>) {
     let Bench { changed, picker, bars, rects, .. } = bench;
     match c {
+        Control::Row { controls, shares } => {
+            let gap = 14.0;
+            let room = ui.available_width() - gap * (controls.len() - 1) as f32;
+            let all: f32 = shares.iter().sum();
+            let spacing = ui.spacing().item_spacing;
+            ui.horizontal_top(|ui| {
+                ui.spacing_mut().item_spacing.x = gap;
+                for (c, share) in controls.iter_mut().zip(shares) {
+                    let width = room * *share / all;
+                    ui.allocate_ui_with_layout(vec2(width, 0.0), egui::Layout::top_down(egui::Align::Min), |ui| {
+                        ui.set_width(width);
+                        ui.spacing_mut().item_spacing = spacing;
+                        control_ui(p, ui, pal, c, bench, told);
+                    });
+                }
+            });
+        }
+        Control::List { key, rows, card, height, menu } => {
+            let salt = (bench.place, key.as_str());
+            if *height > 0.0 {
+                let area = egui::ScrollArea::vertical().id_salt(("addon-list", salt)).max_height(*height).min_scrolled_height(*height);
+                area.auto_shrink([false, true]).show(ui, |ui| list_ui(p, ui, pal, key, rows, *card, menu, bench, told));
+            } else {
+                list_ui(p, ui, pal, key, rows, *card, menu, bench, told);
+            }
+        }
+        Control::Picture { key, height, shapes } => {
+            let (r, _) = ui.allocate_exact_size(vec2(ui.available_width(), *height), Sense::hover());
+            rects.insert(key.clone(), r);
+            if ui.is_rect_visible(r) {
+                bench.hands.salt = format!("{}/{key}", bench.place);
+                let mut inner = ui.new_child(egui::UiBuilder::new().max_rect(r));
+                inner.set_clip_rect(r.intersect(ui.clip_rect()));
+                for shape in shapes.iter() {
+                    crate::addonstage::place(p, &mut inner, r.min, shape, &mut bench.hands);
+                }
+            }
+        }
+        Control::Field { key, label, value, hint, lines, secret, focus } => {
+            let mut text = bench.typed.get(key.as_str()).unwrap_or(value).clone();
+            let id = egui::Id::unique(("addon-field", bench.place, key.as_str()));
+            let mut field = |ui: &mut Ui| {
+                let edit = if *lines > 1 { egui::TextEdit::multiline(&mut text).desired_rows(*lines) } else { egui::TextEdit::singleline(&mut text) };
+                ui.add(edit.id(id).password(*secret && *lines == 1).hint_text(hint.as_str()).char_limit(w::MAX_TYPED).desired_width(ui.available_width()))
+            };
+            let title = RichText::new(label.as_str()).color(pal.text);
+            let r = if label.is_empty() {
+                field(ui)
+            } else if *lines > 1 {
+                ui.label(title);
+                field(ui)
+            } else {
+                ui.horizontal(|ui| {
+                    ui.label(title);
+                    field(ui)
+                })
+                .inner
+            };
+            bench.rects.insert(key.clone(), r.rect);
+            if *focus && bench.given.insert(key.clone()) {
+                r.request_focus();
+            }
+            if r.changed() {
+                bench.typed.insert(key.clone(), text.clone());
+                told.push(w::input_json(key, Value::Str(text.clone())));
+            }
+            if r.lost_focus() {
+                // (what the add-on says from here on counts, such as an emptied field)
+                bench.typed.remove(key.as_str());
+                *value = text;
+                if *lines == 1 && ui.input(|i| i.key_pressed(egui::Key::Enter)) {
+                    if let Value::Object(mut m) = w::input_json(key, Value::Str(value.clone())) {
+                        m.push(("entered".into(), true.into()));
+                        told.push(Value::Object(m));
+                    }
+                    if *focus {
+                        r.request_focus();
+                    }
+                }
+            }
+        }
+        Control::Toggle { key, label, value } => {
+            let r = ui.checkbox(value, RichText::new(label.as_str()).color(pal.text));
+            rects.insert(key.clone(), r.rect);
+            if r.changed() {
+                told.push(w::input_json(key, Value::Bool(*value)));
+            }
+        }
+        Control::Progress { label, value } => {
+            ui.horizontal(|ui| {
+                if value.is_none() {
+                    ui.spinner();
+                }
+                if !label.is_empty() {
+                    ui.add(egui::Label::new(RichText::new(label.as_str()).color(pal.secondary)).wrap());
+                }
+            });
+            if let Some(v) = value {
+                ui.add(egui::ProgressBar::new(*v).desired_height(6.0).fill(pal.accent));
+            }
+        }
+        Control::Colour { key, label, value } => {
+            ui.horizontal(|ui| {
+                ui.label(RichText::new(label.as_str()).color(pal.text));
+                let mut rgb = rgb_of(value);
+                let r = ui.color_edit_button_srgb(&mut rgb);
+                rects.insert(key.clone(), r.rect);
+                if r.changed() {
+                    *value = format!("#{:02x}{:02x}{:02x}", rgb[0], rgb[1], rgb[2]);
+                    *changed = Some(key.clone());
+                }
+            });
+        }
+        Control::Folder { key, label, value, choose, save, types } => {
+            ui.horizontal(|ui| {
+                ui.label(RichText::new(label.as_str()).color(pal.text));
+                ui.label(RichText::new(short_name(value)).color(pal.secondary)).on_hover_text(value.as_str());
+                let r = ui.button(choose.as_str());
+                rects.insert(key.clone(), r.rect);
+                if r.clicked() {
+                    if let Some(chosen) = choose_folder(label, save.as_deref(), types) {
+                        *value = chosen;
+                        told.push(w::input_json(key, Value::Str(value.clone())));
+                    }
+                }
+            });
+        }
+        Control::Line => {
+            ui.separator();
+        }
+        Control::Space(height) => {
+            ui.add_space(*height);
+        }
         Control::Text { text, style } => {
             let t = RichText::new(text.as_str());
             let t = match style {
@@ -296,12 +553,13 @@ pub(crate) fn control_ui(p: &mut Player, ui: &mut Ui, pal: &Palette, c: &mut Con
             });
             ui.add_space(4.0);
         }
-        Control::Number { key, label, value, min, max, unit } => {
+        Control::Number { key, label, value, min, max, step, unit } => {
             ui.horizontal(|ui| {
                 ui.label(RichText::new(label.as_str()).color(pal.text));
                 // halves of a second or a decibel matter, half a percent does not
-                let step = if unit.as_str() == "%" { 1.0 } else { 0.5 };
-                let r = ui.add(egui::Slider::new(value, *min..=*max).step_by(step).max_decimals(if step < 1.0 { 1 } else { 0 }));
+                let step = if *step > 0.0 { *step } else if unit.as_str() == "%" { 1.0 } else { 0.5 };
+                let decimals = (0..3).find(|d| (step * 10f64.powi(*d)).fract() < 1e-6).unwrap_or(3) as usize;
+                let r = ui.add(egui::Slider::new(value, *min..=*max).step_by(step).max_decimals(decimals));
                 rects.insert(key.clone(), r.rect);
                 if r.changed() {
                     *changed = Some(key.clone());
@@ -321,7 +579,7 @@ pub(crate) fn control_ui(p: &mut Player, ui: &mut Ui, pal: &Palette, c: &mut Con
                 rects.insert(key.clone(), r.response.rect);
                 if chosen != *value {
                     *value = chosen;
-                    *told = Some((key.clone(), Value::Str(value.clone())));
+                    told.push(w::input_json(key, Value::Str(value.clone())));
                 }
             });
         }
@@ -329,24 +587,18 @@ pub(crate) fn control_ui(p: &mut Player, ui: &mut Ui, pal: &Palette, c: &mut Con
             ui.horizontal(|ui| {
                 ui.label(RichText::new(label.as_str()).color(pal.text));
                 let name = if value.is_empty() { none.clone() } else { std::path::Path::new(value.as_str()).file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default() };
-                let short: String = if name.chars().count() > 22 { name.chars().take(21).chain(['…']).collect() } else { name.clone() };
-                ui.label(RichText::new(short).color(pal.secondary)).on_hover_text(name);
+                ui.label(RichText::new(short_name(&name)).color(pal.secondary)).on_hover_text(name);
                 let r = ui.button(choose.as_str());
                 rects.insert(key.clone(), r.rect);
                 if r.clicked() {
-                    let types: Vec<&str> = types.iter().map(String::as_str).collect();
-                    let mut dialog = crate::filepick::FileDialog::new().set_title(label.as_str());
-                    if !types.is_empty() {
-                        dialog = dialog.add_filter(label.as_str(), &types);
-                    }
-                    if let Some(f) = dialog.pick_file() {
-                        *value = f.to_string_lossy().into_owned();
-                        *told = Some((key.clone(), Value::Str(value.clone())));
+                    if let Some(f) = choose_file(label, types) {
+                        *value = f;
+                        told.push(w::input_json(key, Value::Str(value.clone())));
                     }
                 }
                 if !value.is_empty() && !none.is_empty() && ui.button(none.as_str()).clicked() {
                     value.clear();
-                    *told = Some((key.clone(), Value::Str(String::new())));
+                    told.push(w::input_json(key, Value::Str(String::new())));
                 }
             });
         }
@@ -355,7 +607,119 @@ pub(crate) fn control_ui(p: &mut Player, ui: &mut Ui, pal: &Palette, c: &mut Con
             ui.horizontal_wrapped(|ui| {
                 for b in buttons {
                     if ui.add_enabled(b.on, egui::Button::new(b.title.as_str())).clicked() {
-                        *told = Some((b.key.clone(), Value::Bool(true)));
+                        told.push(w::input_json(&b.key, Value::Bool(true)));
+                    }
+                }
+            });
+        }
+    }
+}
+
+/// The name of a file or folder, cut to the room beside a button.
+fn short_name(path: &str) -> String {
+    let name = std::path::Path::new(path).file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| path.to_string());
+    if name.chars().count() > 22 {
+        name.chars().take(21).chain(['…']).collect()
+    } else {
+        name
+    }
+}
+
+/// The colour `#rrggbb`.
+pub(crate) fn rgb_of(colour: &str) -> [u8; 3] {
+    let part = |k: usize| colour.get(k..k + 2).and_then(|h| u8::from_str_radix(h, 16).ok()).unwrap_or(0);
+    [part(1), part(3), part(5)]
+}
+
+/// The system's dialog for a file that ends with one of `types`.
+pub(crate) fn choose_file(title: &str, types: &[String]) -> Option<String> {
+    let mut dialog = crate::filepick::FileDialog::new().set_title(title);
+    if !types.is_empty() {
+        dialog = dialog.add_filter(title, types);
+    }
+    dialog.pick_file().map(|f| f.to_string_lossy().into_owned())
+}
+
+/// 2.56: ... for a folder, or for a file to be written (`save`: the name offered).
+pub(crate) fn choose_folder(title: &str, save: Option<&str>, types: &[String]) -> Option<String> {
+    let mut dialog = crate::filepick::FileDialog::new().set_title(title);
+    let chosen = match save {
+        None => dialog.pick_folder(),
+        Some(name) => {
+            if !types.is_empty() {
+                dialog = dialog.add_filter(title, types);
+            }
+            dialog.set_file_name(name).save_file()
+        }
+    };
+    chosen.map(|f| f.to_string_lossy().into_owned())
+}
+
+/// 2.56: the rows of a list, or its cards `card` points wide: only those on the screen are drawn.
+#[allow(clippy::too_many_arguments)]
+fn list_ui(p: &mut Player, ui: &mut Ui, pal: &Palette, key: &str, rows: &[w::Row], card: f32, menu: &[w::Button], bench: &mut Bench, told: &mut Vec<Value>) {
+    let covers = rows.iter().any(|r| !r.song.is_empty() || !r.image.is_empty());
+    let room = ui.available_width();
+    let (columns, high) = match card > 0.0 {
+        true => ((room / (card + CARD_GAP)).floor().max(1.0) as usize, card + CARD_TEXT + CARD_GAP),
+        false if covers || rows.iter().any(|r| !r.line.is_empty()) => (1, ROW_H),
+        false => (1, LINE_H),
+    };
+    let (all, _) = ui.allocate_exact_size(vec2(room, rows.len().div_ceil(columns) as f32 * high), Sense::hover());
+    bench.rects.insert(key.to_string(), all);
+    let clip = ui.clip_rect();
+    let line = |y: f32| ((y - all.top()) / high).max(0.0);
+    let (first, last) = (line(clip.top()).floor() as usize * columns, line(clip.bottom()).ceil() as usize * columns);
+    let small = egui::TextStyle::Small.resolve(ui.style());
+    let body = egui::TextStyle::Body.resolve(ui.style());
+    for (i, row) in rows.iter().enumerate().take(last).skip(first) {
+        let corner = all.min + vec2((i % columns) as f32 * room / columns as f32, (i / columns) as f32 * high);
+        let size = if card > 0.0 { vec2(card.min(room), card + CARD_TEXT) } else { vec2(room, high) };
+        let r = Rect::from_min_size(corner, size);
+        let resp = ui.interact(r, egui::Id::unique(("addon-row", bench.place, key, i)), Sense::click());
+        resp.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, row.selected, row.title.as_str()));
+        bench.rects.insert(format!("{key}/{}", row.key), r);
+        if row.selected || resp.hovered() {
+            let fill = if row.selected { pal.accent.gamma_multiply(0.2) } else { pal.zebra };
+            ui.painter().rect_filled(r, CornerRadius::same(6), fill);
+        }
+        let side = if card > 0.0 { r.width() } else { high - 8.0 };
+        let left = if covers && card <= 0.0 { side + 14.0 } else { 8.0 };
+        if covers || card > 0.0 {
+            let at = if card > 0.0 { r.min } else { r.min + vec2(4.0, 4.0) };
+            let picture = if row.image.is_empty() { p.song_cover(&row.song) } else { p.addons.pictures.file(ui.ctx(), &row.image, false) };
+            cover(ui.painter(), Rect::from_min_size(at, vec2(side, side)), picture.as_ref(), "", if card > 0.0 { 8 } else { 4 });
+        }
+        let painter = ui.painter();
+        let end = if row.end.is_empty() || card > 0.0 { 0.0 } else { painter.text(pos2(r.right() - 8.0, r.center().y), Align2::RIGHT_CENTER, &row.end, body.clone(), pal.secondary).width() + 12.0 };
+        let cut = |text: &str, font: &egui::FontId, colour| {
+            let mut job = egui::text::LayoutJob::simple_singleline(text.to_string(), font.clone(), colour);
+            job.wrap = egui::text::TextWrapping::truncate_at_width((r.width() - left - 8.0 - end).max(10.0));
+            painter.layout_job(job)
+        };
+        let (title, below) = (cut(&row.title, &body, pal.text), cut(&row.line, &small, pal.secondary));
+        let two = if row.line.is_empty() { 0.0 } else { below.size().y };
+        let top = if card > 0.0 { r.top() + side + 4.0 } else { r.center().y - (title.size().y + two) / 2.0 };
+        let under = top + title.size().y;
+        painter.galley(pos2(r.left() + left, top), title, pal.text);
+        if two > 0.0 {
+            painter.galley(pos2(r.left() + left, under), below, pal.secondary);
+        }
+        let mut say = |what: &str| told.push(w::input_json(key, w::row_json(&row.key, what)));
+        if resp.double_clicked() {
+            say("open");
+        } else if resp.clicked() {
+            say("click");
+        }
+        if resp.clicked() {
+            resp.surrender_focus(); // (Space plays and pauses, not this row)
+        }
+        if !menu.is_empty() {
+            resp.context_menu(|ui| {
+                for b in menu {
+                    if ui.add_enabled(b.on, egui::Button::new(b.title.as_str())).clicked() {
+                        say(&b.key);
+                        ui.close();
                     }
                 }
             });

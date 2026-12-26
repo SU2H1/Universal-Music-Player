@@ -24,6 +24,11 @@
  *  - close is the last call; the player never calls the add-on after it.  The library
  *    stays loaded until the player quits, so threads the add-on started may still end.
  *  - The host's functions may be called from any thread until close.
+ *  - Some requests (2.56: the library, Up Next, playlists and so on) wait for the player's
+ *    window, for a moment as a rule; they are refused within process.
+ *  - The request "pixels" (2.56) hands over a picture by the address of its bytes, as a number:
+ *    red, green, blue and opacity of each pixel, width x height x 4 bytes, which the player
+ *    copies before the call returns.  All other requests carry text only.
  */
 #ifndef UMP_ADDON_H
 #define UMP_ADDON_H

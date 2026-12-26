@@ -255,12 +255,22 @@ impl Covers {
         }
         self.generation += 1;
         for k in gone {
-            self.tex.remove(&k);
-            self.colours.remove(&k);
-            self.used.retain(|(key, _), _| *key != k);
-            self.pending.retain(|(key, _)| *key != k);
-            self.dropped.insert(k, self.generation);
+            self.drop_cover(k);
         }
+    }
+
+    fn drop_cover(&mut self, k: String) {
+        self.tex.remove(&k);
+        self.colours.remove(&k);
+        self.used.retain(|(key, _), _| *key != k);
+        self.pending.retain(|(key, _)| *key != k);
+        self.dropped.insert(k, self.generation);
+    }
+
+    /// 2.56: an add-on gave another picture for the address it plays.
+    pub fn forget(&mut self, key: &str) {
+        self.generation += 1;
+        self.drop_cover(key.to_string());
     }
 
     pub fn poll(&mut self, ctx: &egui::Context) {
