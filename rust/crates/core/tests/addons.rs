@@ -487,6 +487,7 @@ fn an_add_on_with_a_stage() {
         by_idle: false,
         untouched: 0.0,
         in_front: true,
+        video_file: None,
     };
     assert!(addons.send("test.stage", &s::frame_json(&frame), a::Want::Everything));
     let got = wait(&mut addons, "the picture", |a, h| answer_of(h).is_some() && a.audio().is_some());

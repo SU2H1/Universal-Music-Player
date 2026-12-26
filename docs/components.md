@@ -579,7 +579,10 @@ Until then the player asks for one picture after the other, at most one at a tim
 
 Positions are points from the top left corner, colours `#rrggbb` or `#rrggbbaa`, and later shapes lie over earlier ones
 (at most 2,000, a path at most 4,000 points). A window's or page's `picture` (2.56) is made of the same shapes, those of the next section too. `background` is a picture or a video (played without its sound, over and
-over), made darker by `dim`; without a `file` it is the song's cover out of focus. `controls` are those of a window (at
+over), made darker by `dim`; without a `file` it is the song's cover out of focus. With `"follow": true` (2.57) the video is where the
+song is: at the song's own second, also after a jump, standing while the song is paused, and from its beginning again where
+it is shorter than the song (the cover stays until its first picture is there). It is for the song's own music video: when the
+user has given the song a video file, the message for each picture names it as `video_file` (2.57). `controls` are those of a window (at
 most 200, 40 before 2.56), without `song` and `waveform`, and what the user does with them comes as `input`. `hold` keeps the stage at the
 end of a song (`ended` is then `true`) instead of going on to the next. Shapes of a kind the player does not know are left
 out. `"songs": {"key": "song", "title": "Choose a song to sing"}` (2.46) shows the player's own list of the library's songs

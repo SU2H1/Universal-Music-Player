@@ -15,7 +15,7 @@ use crate::addons27::{add_ons_page, button, click, has, isolate, last, press, ru
 use crate::decks242::song;
 use crate::player::{Page, Player};
 
-const RELAY: &str = "test.relay";
+pub const RELAY: &str = "test.relay";
 
 fn parse(text: &str) -> Value {
     json::parse(text).unwrap_or_else(|e| panic!("{text}: {e:?}"))
@@ -36,7 +36,7 @@ fn text<'v>(v: &'v Value, key: &str) -> &'v str {
     at(v, key).as_str().unwrap_or_else(|| panic!("{key} of {v:?}"))
 }
 
-fn quoted(text: &str) -> String {
+pub fn quoted(text: &str) -> String {
     json::dumps(&Value::Str(text.to_string()), json::Style::COMPACT)
 }
 
@@ -65,7 +65,7 @@ fn refused(ctx: &egui::Context, p: &mut Player, call: &str, why: &str) {
 }
 
 /// The add-on answers with this.
-fn says(ctx: &egui::Context, p: &mut Player, answer: &str) {
+pub fn says(ctx: &egui::Context, p: &mut Player, answer: &str) {
     p.addons.list.send(RELAY, &parse(&format!(r#"{{"type": "say", "say": {answer}}}"#)), Want::Everything);
     let n = p.addons.reach.answers.len();
     run_until(ctx, p, answer, |p| p.addons.reach.answers.len() > n);
@@ -99,7 +99,7 @@ fn key(ctx: &egui::Context, p: &mut Player, key: Key, modifiers: Modifiers) {
     }
 }
 
-fn player(tmp: &std::path::Path) -> Option<(egui::Context, Player, Vec<String>)> {
+pub fn player(tmp: &std::path::Path) -> Option<(egui::Context, Player, Vec<String>)> {
     i18n::set_thread_language("en");
     isolate(tmp);
     let built = a::test_addons::build(&tmp.join("built"))?;

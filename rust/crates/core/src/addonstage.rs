@@ -14,6 +14,9 @@
 //! add-on asks for it with `idle_after`, is told (`idle_json()`) and opens it with its answer.
 //! Such a stage says how often it needs a new picture (`every`), that the display must stay on
 //! (`awake`) and that the pointer is not shown (`"pointer": false`).
+//!
+//! 2.57: a video behind the shapes may be where the song is (`Background::follow`), as the music
+//! video of the song's own whose file each picture's message names (`Moment::video_file`).
 
 use crate::addons::MAX_TEXT;
 use crate::addonwindow::{Control, MAX_CONTROLS};
@@ -99,6 +102,9 @@ pub enum Fit {
 pub struct Background {
     /// a picture or a video (None: the playing song's cover, out of focus)
     pub file: Option<String>,
+    /// 2.57: the video is where the song is, and stands while the song does; else it plays over
+    /// and over at its own speed
+    pub follow: bool,
     /// how much darker it is made (0 to 1)
     pub dim: f32,
 }
@@ -277,6 +283,7 @@ pub fn wish(answer: &Value) -> Option<Wish> {
     Some(Wish::Show(Box::new(Stage {
         background: Background {
             file: back.and_then(|b| b.get("file")).and_then(Value::as_str).filter(|f| !f.is_empty()).map(str::to_string),
+            follow: back.and_then(|b| b.get("follow")).and_then(Value::as_bool).unwrap_or(false),
             dim: back.map_or(0.0, |b| number(b, "dim")).clamp(0.0, 1.0),
         },
         shapes: list("shapes").iter().take(MAX_SHAPES).filter_map(Shape::from_json).collect(),
@@ -329,6 +336,8 @@ pub struct Moment {
     pub untouched: f64,
     /// 2.52: the player's window is the one the user works in
     pub in_front: bool,
+    /// 2.57: the song's music video, where it is a file on this computer
+    pub video_file: Option<String>,
 }
 
 /// 2.47: the songs asked for: how many match in all, and those from `find.from` on.
@@ -365,6 +374,7 @@ pub fn frame_json(m: &Moment) -> Value {
         .put("in_front", m.in_front)
         .put_if("scroll", !m.scroll.is_empty(), || m.scroll.iter().fold(Obj::new(), |o, (key, at)| o.put(key.as_str(), *at as f64)).build())
         .put_if("songs", !m.songs.is_null(), || m.songs.clone())
+        .put_if("video_file", m.video_file.is_some(), || m.video_file.as_deref().unwrap_or("").into())
         .build()
 }
 
@@ -405,7 +415,7 @@ mod tests {
             panic!()
         };
         assert!(s.hold);
-        assert_eq!(s.background, Background { file: Some("/v/sea.mp4".into()), dim: 0.4 });
+        assert_eq!(s.background, Background { file: Some("/v/sea.mp4".into()), follow: false, dim: 0.4 });
         assert_eq!(s.controls.len(), 1);
         assert_eq!(s.songs, Some(Songs { key: "sing".into(), title: "Which one?".into() }));
         let Some(Wish::Show(none)) = says(r#"{"stage": {"songs": {"title": "Which one?"}}}"#) else { panic!() };
@@ -482,6 +492,7 @@ mod tests {
             by_idle: false,
             untouched: 2.5,
             in_front: true,
+            video_file: None,
         };
         let v = frame_json(&m);
         assert_eq!(v.get("scroll").and_then(|s| s.get("songs")).and_then(Value::as_f64), Some(320.0));
@@ -489,6 +500,13 @@ mod tests {
         assert_eq!(v.get("full_screen").and_then(Value::as_bool), Some(true));
         (m.scroll, m.songs) = (vec![], Value::Null);
         assert!(frame_json(&m).get("songs").is_none() && frame_json(&m).get("scroll").is_none());
+        // 2.57: the song's music video, and a background that is where the song is
+        assert!(frame_json(&m).get("video_file").is_none());
+        m.video_file = Some("/v/dawn.mp4".into());
+        assert_eq!(frame_json(&m).get("video_file").and_then(Value::as_str), Some("/v/dawn.mp4"));
+        let v = json::parse(r#"{"stage": {"background": {"file": "/v/dawn.mp4", "follow": true, "dim": 0.2}}}"#).unwrap();
+        let Some(Wish::Show(s)) = wish(&v) else { panic!() };
+        assert_eq!(s.background, Background { file: Some("/v/dawn.mp4".into()), follow: true, dim: 0.2 });
     }
 
     #[test]

@@ -4141,3 +4141,11 @@ answer was "yes please".
 - **Another computer's library**: its songs can be read and played, not changed.
 - **On the phone** the requests work, while pages, panels, windows, stages and menu entries are the desktop's (the user's rule of
   2026-12-14).
+
+## 2.57: a song's own video file, also behind Karaoke's lyrics
+
+The user's words (2026-12-26): "For karaoke, if you have a music video registered, the music video should be playing/looping in the background.", and "besides URL and what not, you can add your own video file. So when you right click the current video button, you can add URL/Code or video file from your computer."
+
+### Settled while building
+
+A video file fills the screen behind Karaoke's notes and lyrics; a video of YouTube gets a place of its own between them, because YouTube forbids drawing anything over its player (the user chose this after both were explained). The player draws a file itself: FFmpeg reads its pictures in a thread, without the sound, no larger than they are shown and at most at 2560 × 1440 behind a stage, with the graphics card's help where it can give it. The picture shown is always the one of the song's second: it jumps with the song, stands while it is paused, and a video that is shorter goes on from its beginning without a gap. A music video that begins with a scene before the song is behind by that scene; nothing looks for where the song begins in it. An add-on asks for this with `"follow": true` in its stage's background, and learns the file from `video_file` in the message for each picture. Until the first picture is there, and when the file cannot be read (the log says why), the song's cover is there out of focus, as before.

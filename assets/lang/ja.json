@@ -3460,6 +3460,8 @@
   "The next song is not in the library.": "次の曲がライブラリにありません。",
   "The song has already played past that second. Choose a later one.": "再生位置がすでにその秒数を過ぎています。もっと後の位置を選んでください。",
   "Transitions work only while the songs play on this computer, not on a network player.": "曲の切り替えは、このコンピュータで再生しているときだけ使えます。ネットワークプレーヤーでは使えません。",
+  "The video file could not be read: {why}": "動画ファイルを読み込めませんでした：{why}",
+  "There is no video in this file.": "このファイルには映像がありません。",
   "Show in Place of the Cover": "アートワークの代わりに表示",
   "Choose a video on the page first.": "先にページで動画を選んでください。",
   "Back to the Cover": "アートワークに戻る",
