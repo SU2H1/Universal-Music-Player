@@ -170,14 +170,17 @@ fn a_phone_pairs_by_code_and_uses_the_library_through_its_door() {
 
     // ---- not used for a while: closed, and made again by the next request
     wait_for("closed when nothing uses it", || phone.way(&got.key).is_none());
-    assert_eq!(get(&song, None).0, 200);
+    assert_eq!(get(&song, None), (200, SONG.to_vec()), "what was loaded needs no connection");
+    assert!(phone.way(&got.key).is_none());
+    let another = |n: usize| format!("{base}/media/{}.flac", netshare::song_hash(&pc.tracks[n].path));
+    assert_eq!(get(&another(0), None).0, 200);
     assert!(phone.way(&got.key).is_some());
 
     // ---- the app on the computer is closed and opened again
     pc.node.stop_serving();
     let start = Instant::now();
     pc.let_in();
-    assert_eq!(get(&song, None), (200, SONG.to_vec()));
+    assert_eq!(get(&another(1), None), (200, SONG.to_vec()));
     assert!(start.elapsed() < Duration::from_secs(12), "{:?}", start.elapsed());
 
     // ---- the library is not shared now
@@ -241,6 +244,43 @@ fn the_connection_ends_with_the_library_2551() {
     drop(phone);
     pc.node.stop_serving();
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// Android 1.9.2 (the user, 2026-12-26: "The songs a little choppy though"): a song is loaded ahead
+/// of the player, and the beginning of the next one too, so that they play on without the network.
+#[test]
+fn songs_are_loaded_ahead_of_the_music_192() {
+    let dir = folder("ahead");
+    let mut pc = computer(&dir);
+    let long: Vec<u8> = (0..12u32 << 20).map(|i| i.wrapping_mul(2_654_435_761).to_be_bytes()[0]).collect();
+    for t in &pc.tracks[..2] {
+        std::fs::write(&t.path, &long).unwrap();
+    }
+    let phone = node(&dir, "phone", Duration::from_secs(60));
+    let got = phone.pair(&pc.code(), "My Phone", "uuid:phone").unwrap();
+    pc.hub.take_events();
+    pc.let_in();
+    let port = phone.reach(&got.key, 0).unwrap();
+    let song = |n: usize| format!("http://127.0.0.1:{port}/media/{}.flac", netshare::song_hash(&pc.tracks[n].path));
+
+    // the player reads the beginning, and has enough for now
+    let agent = ureq::AgentBuilder::new().try_proxy_from_env(false).build();
+    let answer = agent.get(&song(0)).set("Range", "bytes=0-").call().unwrap();
+    assert_eq!((answer.status(), answer.header("Content-Length")), (206, Some(long.len().to_string().as_str())));
+    let mut player = answer.into_reader();
+    let mut heard = vec![0u8; 50_000];
+    player.read_exact(&mut heard).unwrap();
+    let next = song(1);
+    phone.load_next(Some(&next));
+    std::thread::sleep(Duration::from_secs(6));
+
+    // the computer is gone: this song plays to its end, and the next one follows
+    pc.node = node(&dir, "nobody", Duration::from_secs(60));
+    player.read_to_end(&mut heard).unwrap();
+    assert!(heard == long, "{} bytes", heard.len());
+    let (code, body) = get(&next, None);
+    assert!(code == 200 && body == long, "{code}, {} bytes", body.len());
+    phone.load_next(None);
 }
 
 #[test]

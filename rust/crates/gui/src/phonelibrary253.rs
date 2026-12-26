@@ -240,8 +240,21 @@ fn a_computers_library_is_one_tap_away_on_a_phone_253() {
     run_until(&ctx, &mut p, "the first attempt", |p| p.connlib.waiting());
     assert_eq!(p.state.connected_library, location, "the choice is kept");
     let t = settle(&ctx, &mut p);
-    assert!(shows(&t, "Can't be reached now. The app keeps trying.") && shows(&t, "Office PC can't be reached. Check that it is on"), "{t:?}");
+    assert!(shows(&t, "Can't be reached now. The app keeps trying.") && shows(&t, "Office PC can't be reached on this network."), "{t:?}");
+    // (Android 1.9.2: paired without a code, so the box for one is right under it, not behind
+    // Add a Computer…, and it keeps what is typed while the computer is asked again)
+    assert!(!shows(&t, "Add a Computer…") && shows(&t, "Try Now") && shows(&t, "Connect"), "{t:?}");
+    let code = p.phone.hit("link_code").expect("the box for the code");
+    assert!(code.top() > row(&p, &key).bottom() && code.bottom() < H * 0.55, "above the keyboard: {code:?}");
     assert!(!t.iter().any(|(s, _)| s.contains("http://") || s.contains("127.0.0.1:")), "no address: {t:?}");
+    tap(&ctx, &mut p, code.center());
+    type_into(&ctx, &mut p, crate::linkctl::code_id(), "ABCD");
+    p.connlib.retry_at = Some(Instant::now());
+    let tries = p.connlib.tries();
+    run_until(&ctx, &mut p, "another attempt", |p| p.connlib.tries() > tries);
+    settle(&ctx, &mut p);
+    assert!(p.link.typed == "ABCD" && p.phone.hit("link_code").is_some(), "{:?}", p.link.typed);
+    p.link.typed.clear();
     p.go(Page::Home);
     let t = settle(&ctx, &mut p);
     assert!(shows(&t, "Office PC can't be reached") && shows(&t, "Cancel"), "the line above the tabs' pages: {t:?}");
