@@ -1,0 +1,25 @@
+{
+  "strings": {
+    "Download to This Phone": "このスマートフォンにダウンロード",
+    "Downloading…": "ダウンロード中…",
+    "On This Phone": "このスマートフォンにあります",
+    "Downloading songs": "曲をダウンロード中",
+    "Song {i} of {n}": "{n}曲中{i}曲目",
+    "Downloading song {i} of {n}": "{n}曲中{i}曲目をダウンロード中",
+    "Waiting for {name}…": "{name}の応答を待っています…",
+    "The songs need {needs}, and this phone has room for {room}.": "曲には{needs}必要ですが、このスマートフォンの空きは{room}です。",
+    "1 song could not be saved.": "1曲を保存できませんでした。",
+    "{n} songs could not be saved.": "{n}曲を保存できませんでした。",
+    "They are in this phone's own library, which is back after Disconnect.": "このスマートフォンのライブラリに入りました。「接続を解除」すると表示されます。",
+    "The download stopped": "ダウンロードが止まりました",
+    "1 song is on this phone already": "1曲はすでにこのスマートフォンにあります",
+    "{n} songs are on this phone already": "{n}曲はすでにこのスマートフォンにあります",
+    "1 song was saved on this phone": "1曲をこのスマートフォンに保存しました",
+    "{n} songs were saved on this phone": "{n}曲をこのスマートフォンに保存しました",
+    "The songs could not be saved in this phone's music folder. Allow the app to manage all files in Android's settings.": "このスマートフォンの音楽フォルダに曲を保存できませんでした。Androidの設定で、アプリにすべてのファイルの管理を許可してください。",
+    "This phone has no room left for more songs.": "このスマートフォンには、これ以上曲を保存する空きがありません。",
+    "This phone's library does not hold this kind of file.": "このスマートフォンのライブラリは、この種類のファイルに対応していません。",
+    "The computer's library does not have this song any more.": "この曲はパソコンのライブラリにもうありません。",
+    "The song did not arrive whole.": "曲を最後まで受け取れませんでした。"
+  }
+}

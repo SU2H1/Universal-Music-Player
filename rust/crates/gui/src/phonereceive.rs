@@ -105,7 +105,14 @@ impl Player {
 
     /// Every frame: what arrived.
     pub fn receive_tick(&mut self) {
-        let Some(hub) = self.remote.hub.clone() else { return };
+        self.download_tick(); // Android 1.10: songs this phone takes from a computer's library
+        let hub = self.remote.hub.clone();
+        let idle = hub.as_ref().and_then(|h| self.receive_arrived(h));
+        self.receive_background(hub.as_ref(), idle);
+    }
+
+    /// What a computer sent; how long ago one last asked for anything.
+    fn receive_arrived(&mut self, hub: &Arc<realhires::remote::Hub>) -> Option<Duration> {
         let inbox = hub.inbox();
         let arrivals = inbox.take_arrivals();
         if !arrivals.is_empty() {
@@ -125,7 +132,7 @@ impl Player {
                 self.ctx.request_repaint_after(Duration::from_secs(1));
             }
         }
-        self.receive_background(&hub, idle);
+        idle
     }
 
     pub(crate) fn receive_arrivals(&mut self, arrivals: Vec<Arrival>) {
@@ -162,12 +169,14 @@ impl Player {
         }
     }
 
-    /// Android stops an app that is not in front after a while: while a computer is connected, a
-    /// notification keeps this one running.
-    fn receive_background(&mut self, hub: &Arc<realhires::remote::Hub>, idle: Option<Duration>) {
-        let on = self.remote.server.is_some() && hub.inbox().is_open();
-        let p = hub.inbox().progress();
-        let (title, text) = if on && idle.is_some_and(|i| i < CHOOSING) {
+    /// Android stops an app that is not in front after a while: while a computer is connected, or
+    /// songs are downloaded from one (Android 1.10), a notification keeps this one running.
+    fn receive_background(&mut self, hub: Option<&Arc<realhires::remote::Hub>>, idle: Option<Duration>) {
+        let on = self.remote.server.is_some() && hub.is_some_and(|h| h.inbox().is_open());
+        let p = hub.map(|h| h.inbox().progress()).unwrap_or_default();
+        let (title, text) = if let Some(told) = self.download_told() {
+            told
+        } else if on && idle.is_some_and(|i| i < CHOOSING) {
             let copying = p.running(idle);
             let title = tr!("Songs from a computer").to_string();
             let text = if copying {
@@ -182,7 +191,7 @@ impl Player {
             (String::new(), String::new())
         };
         let now = (on, title, text);
-        if self.receiving.told.as_ref() == Some(&now) || (self.receiving.told.is_none() && !on) {
+        if self.receiving.told.as_ref() == Some(&now) || (self.receiving.told.is_none() && !on && now.1.is_empty()) {
             return;
         }
         #[cfg(target_os = "android")]

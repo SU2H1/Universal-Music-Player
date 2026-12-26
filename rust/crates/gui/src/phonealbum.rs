@@ -641,6 +641,7 @@ impl Player {
             self.queue_songs(&songs, false);
             done = true;
         }
+        done |= self.download_row(ui, pal, "sheet_download", &songs); // Android 1.10
         menu_line(ui, pal);
         if sheet_row(ui, pal, Icon::Note, tr!("Rename…"), true, "sheet_rename") {
             self.ask_name(tr!("Rename Playlist"), &pl.name, crate::player::NameAction::RenamePlaylist(id.to_string()));
@@ -712,6 +713,7 @@ impl Player {
             }
         }
         if self.connlib.is_connected() {
+            done |= self.download_row(ui, pal, "sheet_download", &paths);
             // 2.16: another computer's library: its songs' tags, covers and files are changed there
             self.menu_elsewhere(ui);
             return done;
@@ -929,6 +931,10 @@ impl Player {
         }
         // 2.16: another computer's library in use: its songs are changed there
         if self.connlib.is_connected() {
+            if self.download_row(ui, pal, "songs_download", paths) {
+                self.forget_chosen_songs();
+                done = true;
+            }
             self.menu_elsewhere(ui);
             return done;
         }
@@ -1135,6 +1141,9 @@ impl Player {
                 }
             }
         }
+        // Android 1.10 (the full-screen player hides the line that says how far it is, so its
+        // menu stays open and says it)
+        done |= self.download_row(ui, pal, "sheet_download", &one) && !in_player;
         if self.menu_elsewhere(ui) {
             return done;
         }
@@ -1227,6 +1236,7 @@ impl Player {
         }
         // (no Add to a Playlist: the page's + does it)
         if self.connlib.is_connected() {
+            done |= self.download_row(ui, pal, "sheet_download", &paths);
             self.menu_elsewhere(ui);
             return done;
         }

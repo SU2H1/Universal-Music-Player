@@ -252,6 +252,7 @@ mod phonetabs; // APK 1.1: choosing the tabs at a phone's foot
 mod phonequeue; // APK 1.2: Up Next as a page a finger edits (swipe to remove, hold to move)
 mod phonerecent; // APK 1.2: recent searches under a phone's search box
 mod phonelibrary; // Android 1.8.0: a computer's library on the phone
+mod phonedownload; // Android 1.10: its songs saved on the phone
 mod linkctl; // 2.55: a computer's library from any network, by a code
 mod firewall;
 #[cfg(windows)]
@@ -267,6 +268,8 @@ mod phonelibrary253;
 mod playthere253;
 #[cfg(test)]
 mod connlyrics2551;
+#[cfg(test)]
+mod phonedownload110;
 #[cfg(test)]
 mod link255; // 2.55 / Android 1.9.0: a computer's library from any network, by a code
 #[cfg(test)]

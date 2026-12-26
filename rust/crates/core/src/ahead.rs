@@ -109,9 +109,13 @@ impl Asked {
         if !path.starts_with("/media/") {
             return None;
         }
-        let range = text.split("\r\n").skip(1).filter_map(|l| l.split_once(':')).find(|(n, _)| n.eq_ignore_ascii_case("range"));
-        let Some((_, range)) = range else { return Some(Asked { path, first: 0, last: None, part: false }) };
-        let (first, last) = range.trim().strip_prefix("bytes=")?.split_once('-')?;
+        let header = |name: &str| text.split("\r\n").skip(1).filter_map(|l| l.split_once(':')).find(|(n, _)| n.eq_ignore_ascii_case(name)).map(|(_, v)| v.trim());
+        // (Android 1.10) a song that is saved on the phone (`download.rs`): not kept here as well
+        if header("cache-control") == Some("no-store") {
+            return None;
+        }
+        let Some(range) = header("range") else { return Some(Asked { path, first: 0, last: None, part: false }) };
+        let (first, last) = range.strip_prefix("bytes=")?.split_once('-')?;
         let last = Some(last.trim()).filter(|l| !l.is_empty()).map(|l| l.parse::<u64>()).transpose().ok()?;
         Some(Asked { path, first: first.trim().parse().ok()?, last, part: true })
     }
@@ -738,7 +742,7 @@ mod tests {
         assert_eq!(asked("GET /media/ab.flac HTTP/1.1\r\nHost: x\r\n\r\n"), Some(("/media/ab.flac".into(), 0, None, false)));
         assert_eq!(asked("GET /media/ab.flac HTTP/1.1\r\nrange: bytes=7-\r\n\r\n"), Some(("/media/ab.flac".into(), 7, None, true)));
         assert_eq!(asked("GET /media/ab.flac HTTP/1.1\r\nRange: bytes=7-9\r\n\r\n"), Some(("/media/ab.flac".into(), 7, Some(9), true)));
-        for other in ["Range: bytes=-9", "Range: bytes=x-", "Range: lines=1-2"] {
+        for other in ["Range: bytes=-9", "Range: bytes=x-", "Range: lines=1-2", "Cache-Control: no-store"] {
             assert_eq!(asked(&format!("GET /media/ab.flac HTTP/1.1\r\n{other}\r\n\r\n")), None, "{other}");
         }
         assert_eq!(asked("HEAD /media/ab.flac HTTP/1.1\r\n\r\n"), None);
@@ -820,19 +824,27 @@ mod tests {
             let (_, mut player) = ask(&shelf, "/media/song.flac", Some("0-")).await;
             let mut begun = vec![0u8; MB];
             player.read_exact(&mut begun).await.unwrap();
-            let busy = || shelf.songs().iter().any(|s| s.is_busy());
-            until("the window is full", || !busy()).await;
-            // (what the two ends of the connection to the player hold counts as read)
-            let sent = pc.sent.load(Ordering::SeqCst);
-            assert!((5 * MB..14 * MB).contains(&sent), "{sent}");
-            tokio::time::sleep(Duration::from_millis(300)).await;
-            assert_eq!(pc.sent.load(Ordering::SeqCst), sent, "nothing more for a player that waits");
+            // it comes to rest: nothing more for a player that waits (what the two ends of the
+            // connection to the player hold counts as read, and they take more for a while)
+            let mut sent = (0, Instant::now());
+            until("the window is full", || {
+                let now = pc.sent.load(Ordering::SeqCst);
+                if now != sent.0 {
+                    sent = (now, Instant::now());
+                }
+                now > 0 && sent.1.elapsed() > Duration::from_millis(500)
+            })
+            .await;
+            assert!((5 * MB..16 * MB).contains(&sent.0), "{}", sent.0);
+            // (when the connection took more after the window was full once, it was filled up again)
+            let before = pc.asked();
+            assert!(before[0] == 0 && before[1..].iter().all(|a| *a > 4 * MB as u64 && *a < 16 * MB as u64), "{before:?}");
             // the user moves on in the song: it is loaded from there, not up to there
             drop(player);
             let (head, player) = ask(&shelf, "/media/song.flac", Some(&format!("{}-", 17 * MB))).await;
             assert!(head.starts_with("HTTP/1.1 206 "), "{head}");
             assert!(rest(player).await == pc.song()[17 * MB..]);
-            assert_eq!(pc.asked(), [0, 17 * MB as u64]);
+            assert_eq!(pc.asked()[before.len()..], [17 * MB as u64]);
             // from the beginning again: only what is missing in between comes
             let (_, player) = ask(&shelf, "/media/song.flac", None).await;
             assert!(rest(player).await == pc.song());

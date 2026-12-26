@@ -1,23 +1,16 @@
 ## What's new in <version>
 
-### Your PC's songs play without gaps on a weak signal
+### Download your PC's songs to the phone
 
-On mobile data, songs from your PC could stutter: the phone kept only about two seconds of a song ready. It now loads a song ahead while it plays, up to the whole song, so the music goes on when the signal drops for a moment.
+While the phone uses your PC's library, **⋯** on a song, an album, an artist or a playlist has **Download to This Phone** (hold a card for its menu; it is also there for songs you have chosen). The songs are saved in their original quality and play without the PC.
 
-- If the connection is lost, the song goes on loading from where it stopped as soon as your PC is back.
-- The beginning of the next song is loaded too, so the change to it does not wait for the network.
-- Each song crosses the network once. Until now the phone fetched it a second time to draw its waveform.
-- What was loaded is temporary and goes away by itself. It takes at most about 256 MB besides the song that plays.
+- A line at the top shows how far it is, with **Stop**. It goes on with the screen off and while you listen.
+- The songs go into the phone's music folder, sorted by artist and album, with their lyrics and cover.
+- Songs already on the phone are not downloaded again, and nothing is overwritten.
+- If the connection is lost, a song goes on from where it stopped. If the phone has too little room for what you chose, it says so before it begins.
+- After **Disconnect** the songs are in the phone's own library.
 
-### The box for the code is where you need it
-
-When your PC can't be reached, the **Network** page asked you to type a code "here", but the box was hidden behind **Add a Computer…**. It is now right under the message. On the PC, open **Network** in the player, choose **Show a Code…**, and type the code on the phone once. From then on the phone opens your PC's library from any network with one tap.
-
-### The ⋯ menu of your PC's songs
-
-In the full-screen player, **⋯** on a song from your PC held only a note. It now has **Go to the album** and **Go to the artist**.
-
-This version also brings what was new in 1.9.1: **Disconnect** ends the connection to your PC within seconds, and your PC's songs show their lyrics (the PC needs desktop version 2.55.1 for the lyrics).
+Your PC needs nothing new for this. Downloading on Wi-Fi saves mobile data later.
 
 ## Download and install
 
