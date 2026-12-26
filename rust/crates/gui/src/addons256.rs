@@ -15,7 +15,7 @@ use crate::addons27::{add_ons_page, button, click, has, isolate, last, press, ru
 use crate::decks242::song;
 use crate::player::{Page, Player};
 
-const RELAY: &str = "test.relay";
+pub const RELAY: &str = "test.relay";
 
 fn parse(text: &str) -> Value {
     json::parse(text).unwrap_or_else(|e| panic!("{text}: {e:?}"))
@@ -36,7 +36,7 @@ fn text<'v>(v: &'v Value, key: &str) -> &'v str {
     at(v, key).as_str().unwrap_or_else(|| panic!("{key} of {v:?}"))
 }
 
-fn quoted(text: &str) -> String {
+pub fn quoted(text: &str) -> String {
     json::dumps(&Value::Str(text.to_string()), json::Style::COMPACT)
 }
 
@@ -65,22 +65,33 @@ fn refused(ctx: &egui::Context, p: &mut Player, call: &str, why: &str) {
 }
 
 /// The add-on answers with this.
-fn says(ctx: &egui::Context, p: &mut Player, answer: &str) {
+pub fn says(ctx: &egui::Context, p: &mut Player, answer: &str) {
     p.addons.list.send(RELAY, &parse(&format!(r#"{{"type": "say", "say": {answer}}}"#)), Want::Everything);
     let n = p.addons.reach.answers.len();
     run_until(ctx, p, answer, |p| p.addons.reach.answers.len() > n);
     settle(ctx, p);
 }
 
-/// Waits until the add-on has been sent a message `of` picks, and gives it.
+/// Waits until the add-on has been sent a message `of` picks, and gives it.  The add-on tells
+/// each message once, so the others that came with it are gone: `told_each()` waits for several.
 fn told(ctx: &egui::Context, p: &mut Player, what: &str, of: impl Fn(&Value) -> bool) -> Value {
+    let [m] = told_each(ctx, p, what, [&of]);
+    m
+}
+
+/// ... a message for each of `of`, which may come together and in any order.
+fn told_each<const N: usize>(ctx: &egui::Context, p: &mut Player, what: &str, of: [&dyn Fn(&Value) -> bool; N]) -> [Value; N] {
     let t0 = std::time::Instant::now();
+    let mut found = [const { None }; N];
     loop {
         let heard = answered(ctx, p, r#"{"type": "heard"}"#, "heard");
-        if let Some(m) = heard.as_array().unwrap().iter().find(|m| of(m)) {
-            return m.clone();
+        for (m, of) in found.iter_mut().zip(of).filter(|(m, _)| m.is_none()) {
+            *m = heard.as_array().unwrap().iter().find(|m| of(m)).cloned();
         }
-        assert!(t0.elapsed().as_secs() < 60, "the add-on was not told {what}: {heard:?}");
+        if found.iter().all(Option::is_some) {
+            return found.map(Option::unwrap);
+        }
+        assert!(t0.elapsed().as_secs() < 60, "the add-on was not told {what}: {heard:?}, {found:?}");
         settle(ctx, p);
     }
 }
@@ -89,8 +100,12 @@ fn input(ctx: &egui::Context, p: &mut Player, key: &str) -> Value {
     told(ctx, p, key, |m| m.get("type").and_then(Value::as_str) == Some("input") && m.get("key").and_then(Value::as_str) == Some(key))
 }
 
+fn change_of(topic: &str) -> impl Fn(&Value) -> bool + '_ {
+    move |m| m.get("what").and_then(Value::as_array).is_some_and(|w| w.iter().any(|t| t.as_str() == Some(topic)))
+}
+
 fn changed(ctx: &egui::Context, p: &mut Player, topic: &str) {
-    told(ctx, p, topic, |m| m.get("what").and_then(Value::as_array).is_some_and(|w| w.iter().any(|t| t.as_str() == Some(topic))));
+    told(ctx, p, topic, change_of(topic));
 }
 
 fn key(ctx: &egui::Context, p: &mut Player, key: Key, modifiers: Modifiers) {
@@ -99,7 +114,7 @@ fn key(ctx: &egui::Context, p: &mut Player, key: Key, modifiers: Modifiers) {
     }
 }
 
-fn player(tmp: &std::path::Path) -> Option<(egui::Context, Player, Vec<String>)> {
+pub fn player(tmp: &std::path::Path) -> Option<(egui::Context, Player, Vec<String>)> {
     i18n::set_thread_language("en");
     isolate(tmp);
     let built = a::test_addons::build(&tmp.join("built"))?;
@@ -218,10 +233,10 @@ fn an_add_on_reaches_the_whole_player_and_the_users_files_only_after_a_question_
     done(ctx, p, &call);
     run_until(ctx, p, "the question again", |p| p.confirm.is_some());
     button(ctx, p, "Change");
-    let m = told(ctx, p, "the yes", finished);
+    // (the library changes while the tags are written: the add-on can hear of it first)
+    let [m, _] = told_each(ctx, p, "the yes and the library's change", [&finished, &change_of("library")]);
     assert_eq!((at(&m, "saved").as_i64(), at(&m, "failed").as_i64()), (Some(1), Some(0)));
     run_until(ctx, p, "the new title", |p| title(p) == "Daybreak");
-    changed(ctx, p, "library");
 
     // ---- lyrics, and songs put into the bin
     done(ctx, p, &format!(r#"{{"call": "save_lyrics", "path": {noon}, "text": "[00:01.00] High up\n[00:02.00] It stands"}}"#));

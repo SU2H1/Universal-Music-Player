@@ -1686,6 +1686,9 @@ pub struct Engine {
     /// it plays on; `unsaid`: it was made ready while the device was lent (or never heard before),
     /// so `Event::Started` is still to come
     lent: bool,
+    /// 2.57: the song plays without a sound and without the sound device, while its music video is
+    /// heard (`set_silent()`)
+    silent: bool,
     unsaid: bool,
 }
 
@@ -1948,6 +1951,7 @@ impl Engine {
             remote: None,
             remote_track: None,
             lent: false,
+            silent: false,
             unsaid: false,
         }
     }
@@ -2020,10 +2024,10 @@ impl Engine {
         if let Some(cur) = self.heard_segment().or_else(|| self.current.clone()) {
             let pos = self.position().unwrap_or(cur.start);
             let paused = self.is_paused();
-            self.output = Output::None;
+            self.close_output();
             self.start(&cur.path, pos, cur.song, Some(cur.token), paused);
         } else {
-            self.output = Output::None;
+            self.close_output();
         }
     }
 
@@ -2595,7 +2599,8 @@ impl Engine {
     /// player's, the song's own or the output device's preset), the DSP chain, the VST plugins
     /// and the add-ons change the samples.
     fn fidelity_facts(&self, playing: Option<&Segment>, info: &OutputInfo, exclusive: bool, gain: Option<&replaygain::Applied>) -> realhires::fidelity::Facts {
-        let Some(s) = playing else { return realhires::fidelity::Facts::default() };
+        // (2.57: a silent song has none)
+        let Some(s) = playing.filter(|_| !self.silent) else { return realhires::fidelity::Facts::default() };
         let own = self.shared.song_eq.lock().unwrap().get(&s.path).cloned();
         let eq = match own {
             Some(own) => own.unwrap_or_default(),
@@ -2795,7 +2800,7 @@ impl Engine {
     /// device the sound goes to, and once when the chosen one is there again.  (The phone's own
     /// media output menu says where its sound goes.)
     fn tell_device(&mut self) {
-        if cfg!(target_os = "android") {
+        if cfg!(target_os = "android") || self.silent {
             return;
         }
         let Some(info) = self.output.info() else { return };
@@ -2820,6 +2825,9 @@ impl Engine {
         if self.shared.dead.load(Ordering::Relaxed) {
             self.output = Output::None;
             self.shared.dead.store(false, Ordering::Relaxed);
+        }
+        if self.silent {
+            return Ok(self.open_silent(song));
         }
         if self.manual || null_backend() {
             return Ok(self.open_test_output(song));
@@ -3358,6 +3366,51 @@ impl Engine {
             self.unsaid |= self.heard_segment().is_none() && self.current.as_ref().is_some_and(|c| c.announce);
             self.close_output();
         }
+    }
+
+    /// 2.57 (the user's ask of 2026-12-26: "you could play the music video with sound but the song
+    /// will be muted"): the song goes on without a sound (`on`), at its place and in its time, and
+    /// leaves the sound device to the video, also one this app has for itself (`Output::alone()`);
+    /// then it is heard again, on its device.  Returns whether the device had been this app's
+    /// alone.  A song on another device is left as it is.
+    pub fn set_silent(&mut self, on: bool) -> bool {
+        if self.silent == on {
+            return false;
+        }
+        let alone = self.output.alone();
+        self.silent = on;
+        if self.remote.is_none() {
+            self.unsaid |= self.heard_segment().is_none() && self.current.as_ref().is_some_and(|c| c.announce);
+            self.restart_here();
+        }
+        alone
+    }
+
+    pub fn is_silent(&self) -> bool {
+        self.silent
+    }
+
+    /// The output of a silent song: a timer.
+    fn open_silent(&mut self, song: &Song) -> Opened {
+        let rate = if song.rate == 0 { 48_000 } else { song.rate };
+        let key: OutKey = (rate, Format::F32, CHANNELS as u16, false);
+        if self.output.key() != Some(key) || !matches!(self.output, Output::Null { .. }) {
+            self.close_output();
+            let info = OutputInfo {
+                device: n_!("None (the music video is heard)").to_string(),
+                rate,
+                channels: CHANNELS as u16,
+                format: bitperfect::format_label(Format::F32, 0),
+                soxr: has_soxr(),
+                sample_format: Format::F32,
+                ..Default::default()
+            };
+            debug_opened(&info);
+            let stop = Arc::new(AtomicBool::new(false));
+            spawn_null(self.shared.clone(), rate, stop.clone(), Format::F32);
+            self.output = Output::Null { stop, info, key, bp: None };
+        }
+        Opened { rate, plan: None, native: false, key, fixed: 0 }
     }
 
     /// Closes the output (the null output's thread is told to stop, as when the engine goes).
@@ -4877,6 +4930,61 @@ pub(crate) mod tests {
         let _ = take(&mut e, 4_410);
         assert_eq!(started(&e.take_events(), &a), 1);
         assert!((e.position().unwrap() - 3.1).abs() < 0.1);
+        drop(e);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// 2.57 (the user's ask of 2026-12-26): while its music video is heard, a song goes on without a
+    /// sound and without its device, moves and pauses as always, and is heard again where it is.
+    #[test]
+    fn a_silent_song_goes_on_without_its_device_257() {
+        let dir = std::env::temp_dir().join(format!("rhr-silent-257-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let (a, b) = (tone(&dir, "a.flac", 30.0, 44_100, &[]), tone(&dir, "b.flac", 6.0, 48_000, &[]));
+        let mut e = Engine::manual_device(TestDevice { rates: vec![44_100, 48_000], formats: vec![Format::F32], ..Default::default() });
+        for exclusive in [true, false] {
+            e.set_bit_perfect(exclusive);
+            let token = e.play(&a, 0.0, rate(44_100));
+            let _ = take(&mut e, 2 * 44_100);
+            e.take_events();
+            let device = e.info().unwrap().device;
+            assert_eq!(e.set_silent(true), exclusive, "it had the device for itself");
+            assert!(e.is_silent() && !e.is_paused() && e.now() == Some((token, a.clone())));
+            assert_ne!(e.info().unwrap().device, device);
+            // (a timer plays it, nobody takes its samples here)
+            let wait = |e: &Engine, to: f64| {
+                let t0 = Instant::now();
+                while e.position().unwrap() < to {
+                    assert!(t0.elapsed() < Duration::from_secs(60), "{:?}", e.position());
+                    std::thread::sleep(Duration::from_millis(20));
+                }
+            };
+            wait(&e, 2.6);
+            assert!(!e.set_silent(true));
+            e.seek(8.0);
+            wait(&e, 8.3);
+            assert!(e.position().unwrap() < 12.0);
+            e.pause();
+            std::thread::sleep(Duration::from_millis(200));
+            let at = e.position().unwrap();
+            std::thread::sleep(Duration::from_millis(300));
+            assert!((e.position().unwrap() - at).abs() < 0.05);
+            // heard again, still paused, then played on: the same song at the same place
+            assert!(!e.set_silent(false) && e.is_paused());
+            assert_eq!(e.info().unwrap().device, device);
+            e.resume();
+            let _ = take(&mut e, 44_100);
+            assert!((e.position().unwrap() - at - 1.0).abs() < 0.2, "{at} then {:?}", e.position());
+            assert!(!e.take_events().iter().any(|x| matches!(x, Event::Started { .. })), "it did not begin again");
+            // another song begins in silence, and is said to
+            e.set_silent(true);
+            e.play(&b, 0.0, rate(48_000));
+            wait(&e, 0.3);
+            assert!(e.take_events().iter().any(|x| matches!(x, Event::Started { path, .. } if *path == b)));
+            e.stop();
+            e.set_silent(false);
+            assert!(!e.is_silent() && e.now().is_none());
+        }
         drop(e);
         let _ = std::fs::remove_dir_all(&dir);
     }

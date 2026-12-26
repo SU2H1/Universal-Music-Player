@@ -1,9 +1,10 @@
 //! Issue #13 item 31 in the player (the test), headlessly: where the system has a web view
 //! (`webview::fake::AVAILABLE`), Watch Music Video opens the Music Video window instead of the
-//! browser and the song playing pauses; the window has a place for the page inside it, the page
+//! browser beside the song playing; the window has a place for the page inside it, the page
 //! hides while another window lies over it, a second song's search takes the window over, Open
 //! in Browser hands the page to the browser and closes it, and Esc closes it too.  2.54: a song's
 //! own video takes the place of its cover instead, on Now Playing and in the full-screen player.
+//! 2.57 (what is heard, the small window, video files): `video257.rs`.
 //! The real view is tested by `tests/webview_window.rs`.
 
 use egui::{pos2, vec2, Event, PointerButton, Rect};
@@ -20,7 +21,7 @@ const W: f32 = 1024.0;
 const H: f32 = 768.0;
 
 /// One frame, as `GuiApp::ui()` draws it: the texts, and where the page goes.
-fn run(ctx: &egui::Context, p: &mut Player, events: Vec<Event>) -> (Vec<(String, Rect)>, Option<Rect>) {
+pub fn run(ctx: &egui::Context, p: &mut Player, events: Vec<Event>) -> (Vec<(String, Rect)>, Option<Rect>) {
     let raw = egui::RawInput { screen_rect: Some(Rect::from_min_size(pos2(0.0, 0.0), vec2(W, H))), events, ..Default::default() };
     let mut page = None;
     let out = ctx.run_ui(raw, |ui| {
@@ -41,14 +42,14 @@ fn run(ctx: &egui::Context, p: &mut Player, events: Vec<Event>) -> (Vec<(String,
     (v, page)
 }
 
-fn settle(ctx: &egui::Context, p: &mut Player) -> (Vec<(String, Rect)>, Option<Rect>) {
+pub fn settle(ctx: &egui::Context, p: &mut Player) -> (Vec<(String, Rect)>, Option<Rect>) {
     for _ in 0..4 {
         run(ctx, p, vec![]);
     }
     run(ctx, p, vec![])
 }
 
-fn run_until(ctx: &egui::Context, p: &mut Player, what: &str, done: impl Fn(&Player) -> bool) {
+pub fn run_until(ctx: &egui::Context, p: &mut Player, what: &str, done: impl Fn(&Player) -> bool) {
     let t0 = Instant::now();
     while !done(p) {
         assert!(t0.elapsed() < Duration::from_secs(120), "timed out waiting for {what}");
@@ -59,7 +60,7 @@ fn run_until(ctx: &egui::Context, p: &mut Player, what: &str, done: impl Fn(&Pla
 
 /// A player with these songs of Band, 30 seconds each, playing into a timer that it has for itself
 /// (as bit-perfect playback has a device); the first has synced lyrics.
-fn player(name: &str, titles: &[&str]) -> (std::path::PathBuf, egui::Context, Player, Vec<String>) {
+pub fn player(name: &str, titles: &[&str]) -> (std::path::PathBuf, egui::Context, Player, Vec<String>) {
     i18n::set_thread_language("en");
     let tmp = std::env::temp_dir().join(format!("rhr-{name}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&tmp);
@@ -97,7 +98,7 @@ fn player(name: &str, titles: &[&str]) -> (std::path::PathBuf, egui::Context, Pl
     (tmp, ctx, p, files)
 }
 
-fn done(tmp: std::path::PathBuf, p: Player) {
+pub fn done(tmp: std::path::PathBuf, p: Player) {
     i18n::set_thread_language("en");
     crate::webview::fake::AVAILABLE.with(|a| a.set(false));
     std::env::remove_var(realhires::trash::TRASH_ENV);
@@ -105,15 +106,15 @@ fn done(tmp: std::path::PathBuf, p: Player) {
     let _ = std::fs::remove_dir_all(&tmp);
 }
 
-fn shown(t: &[(String, Rect)], s: &str) -> bool {
+pub fn shown(t: &[(String, Rect)], s: &str) -> bool {
     t.iter().any(|(x, _)| x == s)
 }
 
-fn at(t: &[(String, Rect)], s: &str) -> Rect {
+pub fn at(t: &[(String, Rect)], s: &str) -> Rect {
     t.iter().rev().find(|(x, _)| x == s).unwrap_or_else(|| panic!("no {s:?} in {t:?}")).1
 }
 
-fn click(ctx: &egui::Context, p: &mut Player, at: egui::Pos2) {
+pub fn click(ctx: &egui::Context, p: &mut Player, at: egui::Pos2) {
     run(ctx, p, vec![Event::PointerMoved(at)]);
     for pressed in [true, false] {
         run(ctx, p, vec![Event::PointerButton { pos: at, button: PointerButton::Primary, pressed, modifiers: Default::default() }]);
@@ -121,11 +122,11 @@ fn click(ctx: &egui::Context, p: &mut Player, at: egui::Pos2) {
     run(ctx, p, vec![Event::PointerMoved(pos2(W - 5.0, H - 5.0))]);
 }
 
-fn escape(ctx: &egui::Context, p: &mut Player) {
+pub fn escape(ctx: &egui::Context, p: &mut Player) {
     run(ctx, p, vec![Event::Key { key: egui::Key::Escape, physical_key: None, pressed: true, repeat: false, modifiers: Default::default() }]);
 }
 
-fn window() -> Rect {
+pub fn window() -> Rect {
     Rect::from_min_size(pos2(0.0, 0.0), vec2(W, H))
 }
 
@@ -140,8 +141,7 @@ fn video_31_plays_inside_the_player_where_the_system_can() {
     assert_eq!(fake::opened().len(), opened + 1);
     assert!(p.video_win.is_none());
 
-    // ---- with one: the window, and the song pauses and leaves the sound device to the video
-    // (the user's report of 2026-12-25: bit-perfect playback kept it, so a video had no sound)
+    // ---- with one: the window, beside the song, which plays on (2.57)
     crate::webview::fake::AVAILABLE.with(|a| a.set(true));
     p.play_list(files.clone(), Some(&files[0]), "All Songs");
     run_until(&ctx, &mut p, "the song playing", |p| p.is_playing() && p.engine.position().unwrap_or(0.0) > 0.2);
@@ -149,7 +149,8 @@ fn video_31_plays_inside_the_player_where_the_system_can() {
     p.watch_music_video(&files[0]);
     let (t, page) = settle(&ctx, &mut p);
     assert_eq!(fake::opened().len(), opened + 1, "no browser");
-    assert!(!p.is_playing() && !p.engine.has_output(), "the song pauses, and its device is free");
+    assert!(p.is_playing() && p.engine.has_output() && !p.engine.is_silent(), "the song plays on");
+    assert!(!shown(&t, "Hear the Video"), "no video is chosen yet: {t:?}");
     assert!(shown(&t, "Music Video") && shown(&t, "Open in Browser") && shown(&t, "Alpha — Band"), "{t:?}");
     let page = page.expect("a place for the page");
     assert!(window().contains_rect(page), "{page:?}");
@@ -165,29 +166,33 @@ fn video_31_plays_inside_the_player_where_the_system_can() {
     settle(&ctx, &mut p);
     assert!(!p.video_win.as_ref().unwrap().covered);
 
-    // ---- another song's search takes the window over
+    // ---- another song's search takes the window over, and that song plays
     p.watch_music_video(&files[1]);
     let (t, _) = settle(&ctx, &mut p);
-    assert!(shown(&t, "Bravo — Band"));
+    assert!(shown(&t, "Bravo — Band") && p.is_playing() && p.now.as_ref().unwrap().path == files[1]);
     let search = p.music_video_url(&files[1]).unwrap();
     assert_eq!(p.video_win.as_ref().unwrap().shown(), Show::Address(search.clone()));
 
-    // ---- Open in Browser
+    // ---- Open in Browser: the song pauses and leaves the sound device to the browser (the user's
+    // report of 2026-12-25: bit-perfect playback kept it, so a video had no sound)
     click(&ctx, &mut p, at(&t, "Open in Browser").center());
     assert!(p.video_win.is_none());
     assert_eq!(fake::opened().last(), Some(&search));
-    assert!(!p.is_playing(), "the song stays paused");
+    assert!(!p.is_playing() && !p.engine.has_output());
 
-    // ---- Esc; and a song that plays closes the video, for it takes the device back
+    // ---- Esc closes it, and the song plays on; Play and Pause leave it open
     p.watch_music_video(&files[1]);
     settle(&ctx, &mut p);
+    assert!(p.is_playing() && p.engine.has_output(), "it took its device back");
     escape(&ctx, &mut p);
-    assert!(p.video_win.is_none() && !p.is_playing());
+    assert!(p.video_win.is_none() && p.is_playing());
     p.watch_music_video(&files[1]);
     settle(&ctx, &mut p);
     p.toggle_play();
-    assert!(p.video_win.is_none() && p.is_playing() && p.engine.has_output());
-    assert_eq!(p.now.as_ref().unwrap().path, files[0], "the song that was playing");
+    settle(&ctx, &mut p);
+    assert!(p.video_win.is_some() && !p.is_playing());
+    p.toggle_play();
+    assert!(p.video_win.is_some() && p.is_playing());
 
     // ---- 2.54: a video chosen in the search is shown in place of the cover, and stays the song's
     p.watch_music_video(&files[1]);
@@ -220,15 +225,15 @@ fn a_songs_own_video_takes_the_place_of_its_cover_254() {
     p.set_video_url(charlie, code).unwrap();
     p.set_video_url(alpha, "https://player.vimeo.com/video/1").unwrap();
 
-    // ---- a song that is not the one playing: Now Playing shows it, paused, with the video where
-    // its cover is; the songs that were to come still are
+    // ---- a song that is not the one playing: it plays (2.57), and Now Playing shows it with the
+    // video where its cover is; the songs that were to come still are
     p.play_list(files.clone(), Some(alpha), "All Songs");
     run_until(&ctx, &mut p, "the song playing", |p| p.is_playing() && p.engine.position().unwrap_or(0.0) > 0.2);
     p.go(Page::AllSongs);
     p.watch_music_video(charlie);
     let (t, page) = settle(&ctx, &mut p);
     assert!(p.page == Page::NowPlaying && p.now.as_ref().unwrap().path == *charlie);
-    assert!(!p.is_playing() && !p.engine.has_output());
+    assert!(p.is_playing() && p.engine.has_output() && !p.engine.is_silent());
     assert_eq!(p.queue.as_ref().unwrap().up_next(5).first(), Some(&files[1]), "Bravo still follows");
     let page = page.expect("the video's place");
     let wide = |r: Rect| (r.width() / r.height() - 16.0 / 9.0).abs() < 0.03;
@@ -253,15 +258,11 @@ fn a_songs_own_video_takes_the_place_of_its_cover_254() {
     p.video_win.as_ref().unwrap().tell.send(Heard::Said(Said::Refused(150))).unwrap();
     let (t, page) = settle(&ctx, &mut p);
     assert!(shown(&t, "This video plays only on YouTube's own page."), "{t:?}");
-    assert_eq!(p.video_win.as_ref().unwrap().shown(), Show::Address("https://www.youtube.com/watch?v=dQw4w9WgXcQ&t=43s".into()));
+    // (from the second of the song: 43 is its first)
+    let Show::Address(url) = p.video_win.as_ref().unwrap().shown() else { panic!("YouTube's page") };
+    let start: u32 = url.strip_prefix("https://www.youtube.com/watch?v=dQw4w9WgXcQ&t=").and_then(|t| t.strip_suffix('s')).unwrap().parse().unwrap();
+    assert!((43..43 + 30).contains(&start), "{url}");
     assert!(window().contains_rect(page.unwrap()) && !wide(page.unwrap()), "room for the page around it: {page:?}");
-
-    // ---- another page: out of sight, then back
-    p.go(Page::AllSongs);
-    let (_, page) = settle(&ctx, &mut p);
-    assert!(page.is_none() && p.video_win.is_some());
-    p.go(Page::NowPlaying);
-    assert!(settle(&ctx, &mut p).1.is_some());
 
     // ---- Watch Music Video again, or Back to the Cover, or Esc: the cover
     let (button, _) = p.np_hits.video.unwrap();
@@ -281,13 +282,7 @@ fn a_songs_own_video_takes_the_place_of_its_cover_254() {
     escape(&ctx, &mut p);
     assert!(p.video_win.is_none() && p.page == Page::NowPlaying);
 
-    // ---- Play: the song, from its start, with its cover
-    p.watch_music_video(charlie);
-    settle(&ctx, &mut p);
-    p.toggle_play();
-    assert!(p.video_win.is_none() && p.is_playing() && p.engine.has_output());
-    run_until(&ctx, &mut p, "the song playing", |p| p.engine.position().unwrap_or(0.0) > 0.2);
-    // (and Next while a video is shown plays the next song)
+    // ---- Next while a video is shown plays the next song, with its cover
     p.watch_music_video(charlie);
     settle(&ctx, &mut p);
     p.next();
@@ -331,6 +326,10 @@ fn a_songs_own_video_takes_the_place_of_its_cover_254() {
     p.scanner.cfg.output_device = "FiiO".into();
     p.watch_music_video(alpha);
     p.video_win.as_ref().unwrap().tell.send(Heard::Output("Speakers".into())).unwrap();
+    let (t, _) = settle(&ctx, &mut p);
+    let note = "The video is heard on Speakers, this computer's default output.";
+    assert!(!shown(&t, note), "the song is heard: {t:?}");
+    p.hear_video(true);
     let (t, _) = settle(&ctx, &mut p);
     assert!(shown(&t, "The video is heard on Speakers, this computer's default output."), "{t:?}");
     done(tmp, p);

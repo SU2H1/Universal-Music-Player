@@ -9,13 +9,14 @@
 // Universal Music Player: a song's music video where its cover is (videowin.rs), in YouTube's own
 // player for other sites, through its documented interface (the IFrame Player API).  A video that
 // its owner lets play on YouTube only (101, 150), or that cannot play here for another reason, is
-// said to the player, which then shows YouTube's own page of it.
+// said to the player, which then shows YouTube's own page of it.  It begins without its sound:
+// `videofollow.js`, which is in every page, has it follow the song.
 let player;
 const refused = n => window.ipc.postMessage('error ' + n);
 function onYouTubeIframeAPIReady() {
   player = new YT.Player('video', {
     width: '100%', height: '100%', videoId: '{id}',
-    playerVars: { autoplay: 1, start: {start}, rel: 0, playsinline: 1, hl: '{lang}', origin: location.origin },
+    playerVars: { autoplay: 1, mute: 1, start: {start}, rel: 0, playsinline: 1, hl: '{lang}', origin: location.origin },
     events: { onError: e => refused(e.data) },
   });
 }

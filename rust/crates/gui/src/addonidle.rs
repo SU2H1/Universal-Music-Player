@@ -144,6 +144,7 @@ impl Player {
     /// Whether a window, a question or a menu of the player's is open.
     fn window_open(&self, ctx: &egui::Context) -> bool {
         self.confirm.is_some()
+            || self.video_win.as_ref().is_some_and(|w| !w.staged) // 2.57: a music video is watched
             || ctx.memory(|m| m.layer_ids().any(|l| matches!(l.order, Order::Middle | Order::Foreground) && m.areas().is_visible(&l)))
     }
 

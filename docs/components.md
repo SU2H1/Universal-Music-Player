@@ -576,10 +576,14 @@ Until then the player asks for one picture after the other, at most one at a tim
 | `image` (2.56) | a picture in `x`, `y`, `w`, `h`, `round`: the `file`, or the `pixels` handed over under that name; `fit`: `contain` (whole, the default), `cover` (cut to fill) or `stretch`, `alpha` (0 to 1) and `turn` (degrees around its middle). A file is read once: give a changed one another name |
 | `icon` (2.56) | one of the player's icons around `x` and `y`: its `name` (see "Icons"), `size`, `fill`. Over a `button` it makes one that looks like the player's own |
 | `area` (2.56) | a part where the add-on follows the pointer itself: `key`, `x`, `y`, `w`, `h`, `hand` (the pointer is a hand there) and `wheel` (the wheel too). Its `input` is `{"do", "x", "y"}` from its top left corner: `down`, `move`, `up`, `leave`, or `wheel` with `by` |
+| `video` (2.57) | the place of the song's own music video: `x`, `y`, `w`, `h` (see "The song's music video"). On a stage only |
 
 Positions are points from the top left corner, colours `#rrggbb` or `#rrggbbaa`, and later shapes lie over earlier ones
 (at most 2,000, a path at most 4,000 points). A window's or page's `picture` (2.56) is made of the same shapes, those of the next section too. `background` is a picture or a video (played without its sound, over and
-over), made darker by `dim`; without a `file` it is the song's cover out of focus. `controls` are those of a window (at
+over), made darker by `dim`; without a `file` it is the song's cover out of focus. With `"follow": true` (2.57) the video is where the
+song is: at the song's own second, also after a jump, standing while the song is paused, and from its beginning again where
+it is shorter than the song (the cover stays until its first picture is there). It is for the song's own music video: when the
+user has given the song a video file, the message for each picture names it as `video_file` (2.57). `controls` are those of a window (at
 most 200, 40 before 2.56), without `song` and `waveform`, and what the user does with them comes as `input`. `hold` keeps the stage at the
 end of a song (`ended` is then `true`) instead of going on to the next. Shapes of a kind the player does not know are left
 out. `"songs": {"key": "song", "title": "Choose a song to sing"}` (2.46) shows the player's own list of the library's songs
@@ -604,6 +608,23 @@ add-on puts in it what the user works with, in its own look. The Karaoke add-on 
 | `field` | a line to type in: `key`, `x`, `y`, `w`, `h`, `size`, `fill` (the letters), `value`, `hint` (shown while it is empty), `focus` (ready to type in when it appears) | the text as it is typed |
 | `scroll` | a part that scrolls: `key`, `x`, `y`, `w`, `h`, `long` (how high all of it is) and its own `shapes`, measured from its top left corner; not inside another `scroll` | none; the next picture's message says how far it was moved |
 | `cover` | `x`, `y`, `w`, `h`, `round` and `song` (a path): the song's cover | none |
+
+#### The song's music video (2.57)
+
+A song can have a music video of its own, which the user gives it with a right-click on **Watch Music Video**: an address, for
+one of YouTube or another site, or a video file. The message for each picture says so in `video`:
+
+| `video` | |
+| --- | --- |
+| `none` | the song has no address of a video, or this computer cannot show one inside the player (Linux) |
+| `ready` | it has one; the shape `video` shows it |
+| `loading`, `shown` | it is on the picture, and does not run yet, or runs |
+| `failed` | it could not be shown; go on without it (until the stage is opened again) |
+
+The shape `video` gives it its place, and the player does the rest: it plays, pauses, moves and repeats with the song, always
+without its sound. It is a view of the system that lies **over** every other shape, so leave its place free, and it has to be
+200 points high or more and wholly inside the picture (YouTube wants both; a smaller one is left out). A picture without
+the shape pauses and hides the video. Whatever the player draws over it, such as a menu or a tooltip, hides it meanwhile.
 
 A `path` with `fill` is a filled shape (without dents), and `text` with `"cut": true` ends with … instead of becoming smaller.
 Every `key` may stand only once in a picture. The message for each picture then also holds `full_screen` and, for the parts

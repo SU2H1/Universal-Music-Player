@@ -299,7 +299,7 @@ static char *whole_stage(const char *message) {
 
 static char *stage(const char *type, const char *message) {
     static char out[20000];
-    char key[64] = "", state[32] = "", title[256] = "";
+    char key[64] = "", state[32] = "", title[256] = "", video[32] = "";
     if (strcmp(type, "command") == 0) {
         text_after(message, "id", key, sizeof key);
         if (strcmp(key, "heard") == 0) {
@@ -357,6 +357,9 @@ static char *stage(const char *type, const char *message) {
     text_after(message, "state", state, sizeof state);
     text_after(message, "title", title, sizeof title);
     path_of(message, on_stage, sizeof on_stage);
+    /* 2.57: the song's own music video, where it has one */
+    text_after(message, "video", video, sizeof video);
+    if (strcmp(video, "none") == 0) video[0] = 0;
     if (choosing || !on_stage[0])
         return copy_text("{\"stage\": {\"songs\": {\"key\": \"song\", \"title\": \"Pick one\"}}}");
     snprintf(out, sizeof out,
@@ -365,7 +368,7 @@ static char *stage(const char *type, const char *message) {
              "{\"kind\": \"circle\", \"x\": 40, \"y\": 40, \"r\": 8, \"line\": \"#ffffff\", \"thick\": 2},"
              "{\"kind\": \"path\", \"points\": [0, 0, 50, 50, 90, 20], \"line\": \"#00ffff\", \"thick\": 3},"
              "{\"kind\": \"text\", \"x\": 500, \"y\": 120, \"w\": 900, \"size\": 24, \"align\": \"center\", \"fill\": \"#ffffff\","
-             " \"text\": \"%s is %s, %s, mic %s%s\"},"
+             " \"text\": \"%s is %s, %s, mic %s%s%s%s\"},%s"
              "{\"kind\": \"lyric\", \"x\": 980, \"y\": 400, \"w\": 900, \"size\": 50, \"align\": \"right\", \"from\": \"#ffffff\","
              " \"to\": \"#3090ff\", \"edge\": \"#101010\", \"runs\": [{\"text\": \"sing\", \"ruby\": \"voice\", \"fill\": 1},"
              " {\"text\": \" along\", \"fill\": 0.5}]}],"
@@ -373,7 +376,8 @@ static char *stage(const char *type, const char *message) {
              "{\"kind\": \"file\", \"key\": \"back\", \"label\": \"Back\", \"value\": \"\", \"choose\": \"Find\", \"none\": \"The cover\", \"types\": [\"png\"]},"
              "{\"kind\": \"number\", \"key\": \"level\", \"label\": \"Level\", \"value\": %.2f, \"min\": 0, \"max\": 10, \"unit\": \"%%\"},"
              "{\"kind\": \"buttons\", \"buttons\": [{\"key\": \"again\", \"title\": \"Again\"}, {\"key\": \"other\", \"title\": \"Another\"}, {\"key\": \"whole\", \"title\": \"Whole\"}, {\"key\": \"leave\", \"title\": \"Leave\"}]}]}}",
-             title, state, happened, mic, strstr(message, "\"ended\":true") ? ", over" : "", mic, stage_level);
+             title, state, happened, mic, strstr(message, "\"ended\":true") ? ", over" : "", video[0] ? ", video " : "", video,
+             video[0] ? "{\"kind\": \"video\", \"x\": 300, \"y\": 160, \"w\": 400, \"h\": 225}," : "", mic, stage_level);
     return copy_text(out);
 }
 

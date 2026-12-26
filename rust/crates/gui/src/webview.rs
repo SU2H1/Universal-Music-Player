@@ -15,6 +15,10 @@
 //! macOS as the page's base address.  What the page says (`window.ipc.postMessage()`) comes back
 //! as `Said`.
 //!
+//! 2.57: the video follows the song (`View::follow()`): `videofollow.js`, which is in every page of
+//! the view, mutes, plays, moves and repeats the video as the player says (`Follow`), and says what
+//! the user did on the page.
+//!
 //! `tests/webview_window.rs` opens a real one on CI's Windows and macOS runners.
 
 /// Whether a page can be shown inside the player on this system.
@@ -65,6 +69,50 @@ pub enum Said {
     Refused(i32),
     /// the page went into full screen, or left it
     Full(bool),
+    /// 2.57: the page's own button gave the video its sound (true) or took it
+    Sound(bool),
+    /// 2.57: the video is heard, and was played (true) or paused on the page
+    Plays(bool),
+    /// 2.57: the video has reached its end after the song's
+    Over,
+    /// 2.57: the video runs
+    Shown,
+    /// 2.57: the page has the keyboard now
+    Focus,
+}
+
+/// 2.57: what the song does, for its video (`videofollow.js` says what the page makes of it).
+#[derive(Clone, Copy, Debug, PartialEq)]
+#[cfg_attr(not(any(windows, target_os = "macos")), allow(dead_code))]
+pub struct Follow {
+    /// seconds into the song
+    pub at: f64,
+    pub playing: bool,
+    /// where the song begins in the video (its address says so)
+    pub start: u32,
+    /// whether it is this song's video (false: one of a search, while another song plays)
+    pub follow: bool,
+    /// the video is heard, and the song is not
+    pub sound: bool,
+    /// the player's volume (0..1)
+    pub volume: f32,
+    /// the song has ended, and the video goes on to its own end
+    pub over: bool,
+}
+
+impl Follow {
+    /// Whether the page has to be told, when it was told `before` this long ago (it counts the
+    /// seconds of the song itself).
+    pub fn news(&self, before: &Follow, ago: std::time::Duration) -> bool {
+        let at = before.at + if before.playing { ago.as_secs_f64() } else { 0.0 };
+        ago.as_secs() >= 1 || (self.at - at).abs() > 0.3 || *self != Follow { at: self.at, ..*before }
+    }
+
+    #[cfg_attr(not(any(windows, target_os = "macos", test)), allow(dead_code))]
+    pub fn script(&self) -> String {
+        let Follow { at, playing, start, follow, sound, volume, over } = self;
+        format!("window.ump && ump({{ at: {at:.3}, playing: {playing}, start: {start}, follow: {follow}, sound: {sound}, volume: {volume:.3}, over: {over} }})")
+    }
 }
 
 /// The message `text` of the page at `from` (None: nothing the player listens to; any page may
@@ -74,6 +122,13 @@ pub fn said(from: &str, text: &str) -> Option<Said> {
     match text {
         "full" => Some(Said::Full(true)),
         "unfull" => Some(Said::Full(false)),
+        "sound" => Some(Said::Sound(true)),
+        "silence" => Some(Said::Sound(false)),
+        "play" => Some(Said::Plays(true)),
+        "pause" => Some(Said::Plays(false)),
+        "over" => Some(Said::Over),
+        "shown" => Some(Said::Shown),
+        "focus" => Some(Said::Focus),
         _ if from.starts_with(HOME) => text.strip_prefix("error ").and_then(|n| n.trim().parse().ok()).map(Said::Refused),
         _ => None,
     }
@@ -90,7 +145,7 @@ mod native {
     use wry::raw_window_handle::HasWindowHandle;
     use wry::{NewWindowResponse, PermissionResponse, Rect, WebContext, WebView, WebViewBuilder};
 
-    use super::{Said, Show};
+    use super::{Follow, Said, Show};
 
     /// A place in the window, in its pixels: left, top, width, height.
     pub type Place = [i32; 4];
@@ -108,8 +163,9 @@ mod native {
         zoom: f64,
     }
 
-    /// The player's own page has YouTube's `player`; any other page has its videos.
-    const PAUSE: &str = "if (typeof player == 'object' && player && player.pauseVideo) player.pauseVideo(); else document.querySelectorAll('video').forEach(v => v.pause());";
+    /// The video follows the song (in the pages inside a page too: YouTube's player in the
+    /// player's own page).
+    const FOLLOW: &str = include_str!("videofollow.js");
 
     /// WebView2 keeps a page's full screen inside the view: the player is told, and gives the
     /// view the whole screen (WKWebView has a full screen of its own).
@@ -143,6 +199,7 @@ mod native {
                 })
                 .with_download_started_handler(|_, _| false)
                 .with_permission_handler(|_| PermissionResponse::Deny)
+                .with_initialization_script_for_main_only(FOLLOW, false)
                 .with_ipc_handler(move |r| {
                     if let Some(said) = super::said(&r.uri().to_string(), r.body()) {
                         tell(said);
@@ -223,9 +280,9 @@ mod native {
             self.view.url().ok().filter(|u| super::allowed(u) && !u.starts_with("about:") && !u.starts_with(super::HOME))
         }
 
-        /// Pauses the video of the page (it is out of sight).
-        pub fn pause(&self) {
-            let _ = self.view.evaluate_script(PAUSE);
+        /// 2.57: tells the page what the song does.
+        pub fn follow(&self, song: &Follow) {
+            let _ = self.view.evaluate_script(&song.script());
         }
 
         /// Draws the page smaller (below 1.0): a page made for a whole browser window, in a place
@@ -253,8 +310,26 @@ mod tests {
         assert_eq!(said("https://www.youtube.com/watch?v=x", "error 150"), None);
         assert_eq!(said("https://www.youtube.com/watch?v=x", "full"), Some(Said::Full(true)));
         assert_eq!(said(HOME, "unfull"), Some(Said::Full(false)));
-        for no in ["", "error", "error x", "play", "Full"] {
+        // 2.57: what the user did with the video
+        assert_eq!([said(HOME, "sound"), said("https://a.b/", "silence")], [Some(Said::Sound(true)), Some(Said::Sound(false))]);
+        assert_eq!([said(HOME, "play"), said(HOME, "pause"), said(HOME, "over")], [Some(Said::Plays(true)), Some(Said::Plays(false)), Some(Said::Over)]);
+        assert_eq!([said(HOME, "shown"), said(HOME, "focus")], [Some(Said::Shown), Some(Said::Focus)]);
+        for no in ["", "error", "error x", "stop", "Full"] {
             assert_eq!(said(HOME, no), None, "{no}");
+        }
+    }
+
+    /// 2.57: what a page gets of the song, as `videofollow.js` reads it.
+    #[test]
+    fn the_song_as_the_page_gets_it_257() {
+        let song = super::Follow { at: 61.23456, playing: true, start: 43, follow: true, sound: false, volume: 0.25, over: false };
+        assert_eq!(song.script(), "window.ump && ump({ at: 61.235, playing: true, start: 43, follow: true, sound: false, volume: 0.250, over: false })");
+        let (soon, later) = (std::time::Duration::from_millis(400), std::time::Duration::from_secs(1));
+        assert!(!super::Follow { at: 61.6, ..song }.news(&song, soon) && super::Follow { at: 62.2, ..song }.news(&song, later));
+        assert!(super::Follow { at: 90.0, ..song }.news(&song, soon) && super::Follow { at: 61.6, sound: true, ..song }.news(&song, soon));
+        let script = include_str!("videofollow.js");
+        for name in ["at", "playing", "start", "follow", "sound", "volume", "over"] {
+            assert!(script.contains(&format!("song.{name}")) || script.contains(&format!("s.{name}")), "{name}");
         }
     }
 

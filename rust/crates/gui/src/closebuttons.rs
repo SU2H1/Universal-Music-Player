@@ -419,6 +419,13 @@ fn every_window_has_a_close_button_that_closes_it() {
     p.open_video(&a, "https://example.com/video");
     close_with_x(&ctx, &mut p, "Music Video");
     assert!(p.video_win.is_none());
+    // 2.57: the small window of a video whose cover is not on the page
+    p.watch_in_cover(&a, "https://example.com/video");
+    p.go(crate::player::Page::AllSongs);
+    settle(&ctx, &mut p);
+    assert!(p.video_win.as_ref().is_some_and(|w| w.corner));
+    close_with_x(&ctx, &mut p, "Music Video");
+    assert!(p.video_win.is_none());
 
     // ---- 2.6 (12): Show Log…
     p.show_log();
