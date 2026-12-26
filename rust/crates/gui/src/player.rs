@@ -1191,6 +1191,8 @@ pub struct Player {
     pub play_on: crate::playon::PlayOn,
     /// 2.13 (item 10, batch 3): the paired remote, controlled and controlling
     pub remote: crate::remotectl::RemoteCtl,
+    /// 2.55: the connection from any network (`linkctl.rs`)
+    pub link: crate::linkctl::LinkCtl,
     /// 2.43: a phone's receiving of songs from a computer (`phonereceive.rs`), and the computer's
     /// pages of the phones it copies songs to (`phonesend.rs`)
     pub receiving: crate::phonereceive::Receiving,
@@ -1542,6 +1544,7 @@ impl Player {
             net: Default::default(),
             play_on: Default::default(),
             remote: Default::default(),
+            link: Default::default(),
             receiving: Default::default(),
             phones: Default::default(),
             tray: Default::default(),
@@ -3957,6 +3960,7 @@ impl Player {
         self.recap_tick(&ctx); // 2.22 (item 20): the year's recap on 2 December
         self.apply_settings_due(&ctx);
         self.theme_tick(); // 2.12: the theme used before the one in use
+        self.link_tick(); // 2.55: the devices and computers paired by a code
         self.net_tick(); // 2.13 (item 10): sharing the library, the Network page's answers
         self.play_on_tick(); // 2.13 (batch 2): the network players found, one given up
         self.remote_tick(); // 2.13 (batch 3): the paired remote
@@ -4174,6 +4178,7 @@ impl Player {
         self.dsp_tick();
         self.addons_tick();
         self.scrobble_tick();
+        self.link_tick();
         self.net_tick();
         self.play_on_tick();
         self.remote_tick();
@@ -5508,6 +5513,7 @@ impl Player {
 
     pub fn on_exit(&mut self) {
         self.scanner.close_fixes(); // 2.50.4: no song is left half replaced
+        self.link.close(); // 2.55
         self.flush_listening();
         self.save_state();
         self.libdata_exit(); // 2.8 (item 13): the library folders' own data, if anything changed
@@ -9588,6 +9594,7 @@ pub(crate) mod tests {
         std::fs::write(tabs.join("notes.json"), "{not a tab").unwrap();
         let mut cfg = Settings::default();
         cfg.library_folders = vec![music.to_string_lossy().into_owned()];
+        cfg.analyse_moods = false; // (as in the other tests: nothing changes the pages meanwhile)
         realhires::settings::save(&cfg, None).unwrap();
         let ctx = egui::Context::default();
         ctx.enable_accesskit();
@@ -9622,8 +9629,9 @@ pub(crate) mod tests {
         // a click on the sidebar's tab opens its page
         let row = p.tab_hits.sidebar.iter().find(|(n, _)| n == "Hi-Res").map(|(_, r)| r.center()).expect("the sidebar's tab");
         click_at(&ctx, &mut p, row, egui::PointerButton::Primary);
-        assert_eq!(p.page, Page::Tab("Hi-Res".into()));
         let shown = texts(&ctx, &mut p);
+        // (missed once on CI, on 2026-12-25, and never here: then this names what was in the way)
+        assert_eq!(p.page, Page::Tab("Hi-Res".into()), "a question open: {}, the row at {row:?}, now {:?}: {shown}", p.confirm.is_some(), p.tab_hits.sidebar);
         assert!(shown.contains("1 song, 0 minutes") && shown.contains("Tidewater"), "{shown}");
         assert!(!shown.contains("Paper in the Rain"));
         assert_eq!(p.page_songs(), vec![b1.clone()]);
@@ -9900,8 +9908,9 @@ pub(crate) mod tests {
             let ctx = egui::Context::default();
             let mut p = Player::new(&ctx, cfg.clone(), vec![]);
             assert!(p.check_after_update, "the check follows the library update");
+            // (can_refresh(): saved results can arrive while the folder is still being listed)
             run_until(&ctx, &mut p, "the check at start-up", |p| {
-                p.lib_rx.is_none() && !p.check_after_update && !p.scanner.scanning && p.scanner.results.len() == songs
+                p.lib_rx.is_none() && !p.check_after_update && p.scanner.can_refresh() && p.scanner.results.len() == songs
             });
             run_until(&ctx, &mut p, "the check's lyrics", |p| {
                 p.scanner.scan_lyrics_counts().is_none_or(|c| c.left == 0)

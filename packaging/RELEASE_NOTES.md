@@ -1,19 +1,23 @@
 **Desktop version.** This release is the desktop app for Windows, macOS and Linux. The Android app is separate and is not part of this release.
 
-## What's new in 2.54.0
+## What's new in 2.55.0
 
-### Music videos have sound, and play in place of the cover
+### Your library on your phone, from anywhere
 
-On Windows and macOS. On Linux a video still opens in your web browser.
+Your phone can open this computer's library from any network, at home or on mobile data, whenever the computer is on and the app is open. No VPN app, no addresses and no settings.
 
-- **Videos have sound with bit-perfect playback.** With **Bit-perfect playback** (WASAPI's exclusive mode) or an ASIO driver the player had the sound device for itself, and a paused song kept it, so a music video played in silence. The song now gives the device back while a video is shown and takes it again when it plays on.
-- **The video replaces the cover.** For a song with a video of its own, **Watch Music Video** shows the video on Now Playing where the cover is, beside the lyrics, and in the full-screen player too. **Back to the Cover**, **Esc** or **Play** brings the cover back.
-- **Paste an address or an embed code.** Right-click the Watch Music Video button and choose the video: its web address, or the embed code that YouTube (**Share → Embed**), Vimeo, Niconico and other sites give.
-- **Or pick it from the search.** For a song without a video of its own, Watch Music Video opens the YouTube search as before. Choose a video there, then press **Show in Place of the Cover**: the song keeps it.
-- **Some videos play only on YouTube.** Their owners do not allow them in other apps. YouTube's own page of the video is then shown in the same place, smaller.
-- **Where the sound comes from.** A video is heard on your computer's default output. When your songs go to another device, a line above the video names the one the video uses.
+1. On the computer, open **Network** and choose **Show a Code…**. The first time, Windows asks once whether the app may be reached; choose **Yes**.
+2. On the phone (Android app 1.9.0), open **☰ → Network**, type the code and tap **Connect**.
 
-A video pauses when you go to another page, and playing a song closes it.
+That is all. From then on the library is one tap away under **☰ → Network**, with your playlists and likes, and **Play On** can play your phone's songs on the computer.
+
+- **It connects only while you use it**, and ends by itself about a minute later.
+- **Hi-res plays too**, wherever the two find a direct way to each other. In a test with Proton VPN on the computer it carried 64 Mbit/s on Wi-Fi and 38 Mbit/s on mobile data; a 24-bit/192 kHz FLAC needs up to about 9.
+- **Some networks let no direct way through.** Then connect **Proton VPN with port forwarding** on the computer, or turn on **UPnP** in the router; the app finds the port by itself. Without either, the library opens but its songs cannot play, and the app says so and what helps.
+- **Only the devices you paired get in**, and everything is encrypted from device to device. Your library does not have to be shared on the local network for this. **Remove** on the Network page ends a pairing at once.
+- Another computer with this app can be paired the same way.
+
+The way of connecting was measured with a test program on a real PC and phone; the finished feature was tried with two running copies of the app.
 
 ## Download
 

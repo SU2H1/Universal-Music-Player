@@ -154,7 +154,7 @@ fn songs_play_on_a_paired_computer_253() {
     let ctx = egui::Context::default();
     let mut p = player(&ctx, &music, 3, |_| {});
     p.play_on.covers = Some(tmp.join("play-on-covers"));
-    p.state.remote_links = vec![Link { name, location: format!("{base}/description.xml"), udn, token, phone: false }];
+    p.state.remote_links = vec![Link { name, location: format!("{base}/description.xml"), udn, token, phone: false, key: String::new() }];
 
     // ---- in the Play On menu, under This Computer
     settle(&ctx, &mut p);
