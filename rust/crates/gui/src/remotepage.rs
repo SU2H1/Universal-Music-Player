@@ -88,7 +88,7 @@ impl Player {
             tr_text(error) // 2.55: paired by a code: it says itself what to check
         } else if remote::unreachable(error) {
             tr!(
-                "{name} can't be reached. Check that it is on with this app open there, and that both devices are on the same network. To use it from any network, choose Show a Code… on the Network page there and type the code here.",
+                "{name} can't be reached. Check that it is on with this app open there, and that both devices are on the same network. To use it from any network, choose Show a Code… on the Network page there and type the code on the Network page here.",
                 name = name
             )
             .to_string()

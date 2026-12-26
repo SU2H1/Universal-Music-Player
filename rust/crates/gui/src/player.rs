@@ -2108,9 +2108,14 @@ impl Player {
             Some(p) => {
                 let song = song_of(self.lib.track(&p));
                 let blend = self.blend(&p); // 2.42: the setting Crossfade
+                let plays = self.now.as_ref().is_some_and(|n| n.active);
+                self.link.load_next(plays.then_some(&p)); // Android 1.9.2: ahead of the music
                 self.engine.set_next_blended(Some((&p, song)), blend);
             }
-            None => self.engine.set_next(None),
+            None => {
+                self.link.load_next(None);
+                self.engine.set_next(None);
+            }
         }
     }
 

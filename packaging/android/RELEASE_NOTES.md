@@ -1,21 +1,23 @@
 ## What's new in <version>
 
-### Disconnect ends the connection to your PC
+### Your PC's songs play without gaps on a weak signal
 
-Tap **Disconnect** and the app's own connection to your PC ends within a few seconds. Before, it stayed open for about a minute after its last use. Tap the PC's library again and it is back.
+On mobile data, songs from your PC could stutter: the phone kept only about two seconds of a song ready. It now loads a song ahead while it plays, up to the whole song, so the music goes on when the signal drops for a moment.
 
-This is the connection the app makes itself, after you paired with a code from the PC (**☰ → Network**). It needs no VPN app on the phone, and the app can't switch off a VPN app such as ZeroTier.
+- If the connection is lost, the song goes on loading from where it stopped as soon as your PC is back.
+- The beginning of the next song is loaded too, so the change to it does not wait for the network.
+- Each song crosses the network once. Until now the phone fetched it a second time to draw its waveform.
+- What was loaded is temporary and goes away by itself. It takes at most about 256 MB besides the song that plays.
 
-### Lyrics with your PC's songs
+### The box for the code is where you need it
 
-Swipe up on the full-screen player and the lyrics of a song from your PC's library are there, as for the songs on the phone. Until now the PC did not send them, so the swipe did nothing.
+When your PC can't be reached, the **Network** page asked you to type a code "here", but the box was hidden behind **Add a Computer…**. It is now right under the message. On the PC, open **Network** in the player, choose **Show a Code…**, and type the code on the phone once. From then on the phone opens your PC's library from any network with one tap.
 
-- The lyrics are the PC's own: those beside the song (`.lrc`, `.txt`) or inside it.
-- The next song's lyrics are fetched ahead, so they are there when it begins.
-- **The PC needs desktop version 2.55.1 or later for this.**
-- The ⋯ menu of the full-screen player no longer begins with an empty line for these songs.
+### The ⋯ menu of your PC's songs
 
-This version also brings everything of 1.9.0, whose page describes how to open your PC's library from any network.
+In the full-screen player, **⋯** on a song from your PC held only a note. It now has **Go to the album** and **Go to the artist**.
+
+This version also brings what was new in 1.9.1: **Disconnect** ends the connection to your PC within seconds, and your PC's songs show their lyrics (the PC needs desktop version 2.55.1 for the lyrics).
 
 ## Download and install
 

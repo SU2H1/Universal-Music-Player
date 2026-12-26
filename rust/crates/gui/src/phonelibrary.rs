@@ -165,9 +165,25 @@ impl Player {
                 }
             }
         }
+        // (Android 1.9.2) paired without a code, it is found on its own network only: the box for
+        // the code that reaches it from anywhere is right here, not behind Add a Computer…
+        let mut boxed = false;
         if let Some((location, name, error, used)) = note {
+            boxed = remote::unreachable(&error) && self.remote_link(&location).is_some_and(|l| l.key.is_empty());
+            let why = if boxed {
+                tr!(
+                    "{name} can't be reached on this network. To reach it from anywhere, open Network in this app on {name}, choose Show a Code…, and type the code here once.",
+                    name = name
+                )
+                .to_string()
+            } else {
+                self.library_error(&name, &error)
+            };
             ui.add_space(4.0);
-            ui.label(RichText::new(self.library_error(&name, &error)).color(pal.accent));
+            ui.label(RichText::new(why).color(pal.accent));
+            if boxed {
+                self.link_box(ui, pal);
+            }
             ui.add_space(4.0);
             if error == remote::NOT_PAIRED {
                 if ui.button(tr!("Pair Again…")).clicked() {
@@ -179,7 +195,9 @@ impl Player {
         }
         // 2.55: another computer, or this one anew, by the code it shows
         ui.add_space(8.0);
-        if self.link.adding {
+        if boxed {
+            // (the box above takes the code of any computer)
+        } else if self.link.adding {
             self.link_code(ui, pal);
         } else if ui.button(tr!("Add a Computer…")).clicked() {
             self.link.adding = true;
