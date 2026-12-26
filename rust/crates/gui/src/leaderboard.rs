@@ -1260,6 +1260,21 @@ mod tests {
         p.most_rows().0.into_iter().map(|r| r.name).collect()
     }
 
+    /// Waits while midnight is near.  The plays these tests write a few seconds in the past must
+    /// be today's, and today must not end before the test does: a release's tests that began five
+    /// seconds after midnight found no songs under "Day".
+    fn away_from_midnight() {
+        const AFTER: f64 = 15.0;
+        const BEFORE: f64 = 60.0;
+        let now = super::now();
+        let (start, end) = stats::span_range("day", 0, now);
+        let left = end.unwrap() - now;
+        let wait = if left < BEFORE { left + AFTER } else { AFTER - (now - start) };
+        if wait > 0.0 {
+            std::thread::sleep(std::time::Duration::from_secs_f64(wait));
+        }
+    }
+
     #[test]
     fn cards_lead_on_and_most_played_sorts_and_filters() {
         let _env = crate::TEST_ENV.lock().unwrap_or_else(|e| e.into_inner());
@@ -1268,6 +1283,7 @@ mod tests {
         let (a1, a2, b1, c1, d1) = (s[0].clone(), s[1].clone(), s[2].clone(), s[3].clone(), s[4].clone());
         // today: a1 three times (2 minutes in all) and b1 once for 10 minutes; yesterday: a2
         // twice; 40 days ago: c1; June of last year: d1
+        away_from_midnight();
         let now = super::now();
         let day0 = stats::span_range("day", 0, now).0;
         let today = stats::local_parts(now - 6.0);
@@ -1497,6 +1513,7 @@ mod tests {
         let (tmp, ctx, mut p, s) = library("genre");
         let (a1, a2, b1) = (s[0].clone(), s[1].clone(), s[2].clone());
         // today: a1 three times (40 s each) and b1 once; yesterday: a2 twice (60 s each)
+        away_from_midnight();
         let now = super::now();
         let day0 = stats::span_range("day", 0, now).0;
         for (path, started, secs) in [

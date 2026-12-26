@@ -1,23 +1,20 @@
 **Desktop version.** This release is the desktop app for Windows, macOS and Linux. The Android app is separate and is not part of this release.
 
-## What's new in 2.55.0
+## What's new in 2.55.1
 
-### Your library on your phone, from anywhere
+### Disconnect ends the connection
 
-Your phone can open this computer's library from any network, at home or on mobile data, whenever the computer is on and the app is open. No VPN app, no addresses and no settings.
+When this computer uses another computer's library from any network, **Disconnect** now ends the connection between the two within a few seconds. Before, it stayed open for about a minute after its last use.
 
-1. On the computer, open **Network** and choose **Show a Code…**. The first time, Windows asks once whether the app may be reached; choose **Yes**.
-2. On the phone (Android app 1.9.0), open **☰ → Network**, type the code and tap **Connect**.
+### Lyrics with your PC's songs on the phone and on another computer
 
-That is all. From then on the library is one tap away under **☰ → Network**, with your playlists and likes, and **Play On** can play your phone's songs on the computer.
+Songs that a phone or another computer plays from this computer's library now show their lyrics there. Until now they counted as songs without lyrics, so swiping up on the phone's full-screen player did nothing.
 
-- **It connects only while you use it**, and ends by itself about a minute later.
-- **Hi-res plays too**, wherever the two find a direct way to each other. In a test with Proton VPN on the computer it carried 64 Mbit/s on Wi-Fi and 38 Mbit/s on mobile data; a 24-bit/192 kHz FLAC needs up to about 9.
-- **Some networks let no direct way through.** Then connect **Proton VPN with port forwarding** on the computer, or turn on **UPnP** in the router; the app finds the port by itself. Without either, the library opens but its songs cannot play, and the app says so and what helps.
-- **Only the devices you paired get in**, and everything is encrypted from device to device. Your library does not have to be shared on the local network for this. **Remove** on the Network page ends a pairing at once.
-- Another computer with this app can be paired the same way.
+- The lyrics are those beside the song (`.lrc`, `.txt`) or inside it, exactly as this computer shows them.
+- The next song's lyrics are fetched ahead, so they are there when it begins.
+- **Both sides need this update**: 2.55.1 here, and Android 1.9.1 on the phone (or 2.55.1 on the other computer).
 
-The way of connecting was measured with a test program on a real PC and phone; the finished feature was tried with two running copies of the app.
+This version also brings everything of 2.55.0, whose page describes how to open this library on a phone from any network.
 
 ## Download
 

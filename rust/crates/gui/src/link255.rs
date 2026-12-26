@@ -369,6 +369,10 @@ fn a_code_brings_a_computers_library_to_the_phone_255() {
     let own_key = "library:own".to_string();
     tap_row(&ctx, &mut p, &own_key);
     until(&ctx, &mut p, &pc, "the phone's library", |p| p.connlib.connected.is_none() && p.lib.tracks.len() == 1 && p.lib.tracks[0].path == own.path);
+    // (2.55.1: the connection ends with it, long before the minute without use)
+    let left = Instant::now();
+    until(&ctx, &mut p, &pc, "the end of the connection", |p| p.link.way(&link.key).is_none());
+    assert!(left.elapsed() < Duration::from_secs(30), "{:?}", left.elapsed());
 
     // ---- one tap, and it is in use again
     p.go(Page::Network(String::new()));

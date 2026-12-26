@@ -151,6 +151,8 @@ pub struct ConnLib {
     quiet: Option<Instant>,
     /// 2.53: the window was hidden at the last tick
     hidden: bool,
+    /// 2.55.1: the lyrics of its songs
+    pub(crate) lyrics: crate::connlyrics::ConnLyrics,
     tx: Sender<Msg>,
     rx: Receiver<Msg>,
 }
@@ -170,6 +172,7 @@ impl Default for ConnLib {
             heard: false,
             quiet: None,
             hidden: false,
+            lyrics: Default::default(),
             tx,
             rx,
         }
@@ -312,6 +315,7 @@ impl Player {
         };
         let (jobs_tx, jobs_rx) = mpsc::channel();
         let (tx, ctx, loc) = (self.connlib.tx.clone(), self.ctx.clone(), location.to_string());
+        self.link.done_with(&link.key, false);
         // (`location` may be a newer address of the paired player than the pairing's)
         let (base, token) = (remote::Link { location: location.to_string(), ..Default::default() }.base(), link.token);
         let door = upnp::split_url(location).map(|(_, port, _)| port).filter(|_| !link.key.is_empty());
@@ -421,6 +425,7 @@ impl Player {
             }
         }
         self.connlib_again();
+        self.connected_lyrics_tick();
         // 2.55: a phone put away without music leaves the computer it reaches from any network alone,
         // and the connection ends by itself
         let resting = self.connlib.hidden && !self.is_playing();
@@ -606,6 +611,16 @@ impl Player {
 
     /// Back to this computer's own library.
     pub fn disconnect_library(&mut self) {
+        // 2.55.1 (the user's ask of 2026-12-26, "VPN auto disconnects when disconnecting from
+        // windows library"): the connection made for it ends too, unless songs play there (Play On)
+        let key = self.remote_link(&self.state.connected_library).map(|l| l.key.clone()).unwrap_or_default();
+        self.leave_library();
+        if !self.engine.on_computer() {
+            self.link.done_with(&key, true);
+        }
+    }
+
+    fn leave_library(&mut self) {
         self.connlib.connecting = None;
         self.connlib.error.clear();
         self.connlib.retry_at = None;
@@ -747,7 +762,10 @@ impl Player {
     /// is in use (true: the menu ends here).
     pub(crate) fn menu_elsewhere(&self, ui: &mut Ui) -> bool {
         let Some(c) = &self.connlib.connected else { return false };
-        crate::popmenu::sep(ui);
+        // (2.55.1: not as the first thing of a menu: the full-screen player's holds nothing else)
+        if ui.min_rect().height() > 1.0 {
+            crate::popmenu::sep(ui);
+        }
         let text = tr!("The songs' tags, lyrics, covers and files are changed on {name} itself.", name = c.name);
         if crate::phone::is_phone(ui.ctx()) {
             crate::popmenu::note(ui, &text); // (in a phone's pop-out, APK 1.2)

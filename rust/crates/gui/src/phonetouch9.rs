@@ -92,13 +92,13 @@ fn run_until(ctx: &egui::Context, p: &mut Player, what: &str, done: impl Fn(&Pla
     }
 }
 
-fn touch(phase: TouchPhase, pos: Pos2) -> Event {
+pub(crate) fn touch(phase: TouchPhase, pos: Pos2) -> Event {
     Event::Touch { device_id: TouchDeviceId(1), id: TouchId(0), phase, pos, force: None }
 }
 
 /// A finger put down at `from`, moved to `to` in `steps` frames 16 ms apart, then lifted, as
 /// egui-winit reports it on Android.
-fn swipe(ctx: &egui::Context, p: &mut Player, from: Pos2, to: Pos2, steps: usize) {
+pub(crate) fn swipe(ctx: &egui::Context, p: &mut Player, from: Pos2, to: Pos2, steps: usize) {
     let press = |pressed| Event::PointerButton { pos: from, button: PointerButton::Primary, pressed, modifiers: Default::default() };
     run(ctx, p, vec![touch(TouchPhase::Start, from), Event::PointerMoved(from), press(true)]);
     for i in 1..=steps {
