@@ -5165,6 +5165,9 @@ impl Player {
         if crate::tabs::tab_window(self, ctx, pal) {
             return; // Esc and Enter belong to the tab window while it is open (2.3)
         }
+        if crate::connsong::connected_song_window(self, ctx, pal) {
+            return; // Esc belongs to the Properties of another computer's song while they are open (2.59)
+        }
         if crate::pastelyrics::paste_window(self, ctx, pal) {
             return; // Esc belongs to the Paste Lyrics window while it is open (2.6, 1g)
         }

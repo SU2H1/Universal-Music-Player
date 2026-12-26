@@ -420,6 +420,13 @@ fn touch_scrolls_the_phone_pages_9() {
     // enough: their plays are dropped, and nothing plays meanwhile)
     p.flush_listening();
     p.history.as_ref().unwrap().clear_history();
+    // (Android 1.12.0: one song of each album, the one played last, so the others are not there)
+    let (others, songs): (Vec<_>, Vec<_>) = songs.into_iter().enumerate().partition(|(i, _)| i % 2 == 0);
+    let songs: Vec<String> = songs.into_iter().map(|(_, s)| s).collect();
+    for (i, path) in others.iter().take(4) {
+        let track = p.lib.track(path).unwrap().clone();
+        assert!(p.history.as_ref().unwrap().add_play(&track, start - 100.0 + *i as f64, 30.0));
+    }
     for (i, path) in songs.iter().take(8).enumerate() {
         let track = p.lib.track(path).unwrap().clone();
         assert!(p.history.as_ref().unwrap().add_play(&track, start + i as f64 * 10.0, 30.0));

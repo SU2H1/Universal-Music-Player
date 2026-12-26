@@ -175,6 +175,7 @@ impl Player {
                     ui.close();
                 }
             }
+            self.audiobook_item(ui, paths); // 2.59
             self.menu_elsewhere(ui);
             return;
         }

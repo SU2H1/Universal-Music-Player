@@ -1,20 +1,15 @@
 **Desktop version.** This release is the desktop app for Windows, macOS and Linux. The Android app is separate and is not part of this release.
 
-## What's new in 2.58.0
+## What's new in 2.59.0
 
-### For your phone, and other computers that use this library
+### More for the songs of another computer's library
 
-These need Android 1.11.0 on the phone (or 2.58.0 on the other computer).
+When a phone or another computer uses this computer's library:
 
-- **Moods are shared.** This computer's songs show their moods there too. A mood that is changed there, or one of your own that is made, renamed or deleted, is saved here.
-- **Everyone has their own profile.** When this computer has several profiles, the phone asks whose likes, playlists, moods and history it should use. That can be a different profile from the one in use here, and both stay apart. **Add Profile** makes a new one here from the phone or the other computer.
-- **Less mobile data.** While the phone is on mobile data, this computer sends lossless songs in a smaller version (Opus, 256 kbps), about 115 MB an hour. On Wi-Fi the songs go out exactly as they are.
-- A like, or a song that was played, no longer sends the whole library list again.
+- **Add to Audiobooks** and **Remove from Audiobooks** work there and are saved here. Songs that are audiobooks here now stay out of All Songs there too.
+- **Properties…** in a song's menu shows its tags, format, size, plays and mood. Tags, lyrics and covers are still edited on the computer that has the songs.
 
-### A simpler Network page
-
-- **Your devices** is at the top, with both ways to pair: **Show a Code…** for a phone or computer that should open this library, and **Add a Computer…** for one whose library you want here.
-- Under it are **Copy songs to a phone** and **Music on the local network**. Everything the page had before is still there.
+On the phone this needs Android 1.12.0, on another computer 2.59.0.
 
 ## Download
 

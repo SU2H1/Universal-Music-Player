@@ -97,18 +97,18 @@ fn a_computers_songs_show_their_lyrics_on_a_phone_2551() {
     run_until(&ctx, &mut p, "the new lyrics", |p| p.lyrics_of_now().is_some());
     assert_eq!(p.connlib.lyrics.of(&far[2]).map(|l| l.0), Some(Status::Synced));
 
-    // ---- the ⋯ menu: the song's album and artist, then where the rest is changed; no line at
-    //      its top
+    // ---- the ⋯ menu: Pin to Home, the song's album and artist, what leaves its files alone
+    //      (Android 1.12), then where the rest is changed; no line at its top
     p.full_screen.as_mut().unwrap().lyrics = false;
     settle(&ctx, &mut p);
     let more = p.full_screen.as_ref().and_then(|f| f.hits.buttons.iter().find(|b| b.0 == "more")).expect("⋯").1.center();
     tap(&ctx, &mut p, more);
     let (t, lines) = (settle(&ctx, &mut p), lines_across(&ctx, &mut p));
     let said = "Tags, lyrics and covers are edited on Office PC.";
-    assert!(shows(&t, said) && !shows(&t, "Properties…"), "{t:?}");
-    let (album, artist) = (at(&t, "Go to the album"), at(&t, "Go to the artist"));
-    assert!(album.bottom() <= artist.top() && artist.bottom() < at(&t, said).top(), "{t:?}");
-    assert!(!lines.iter().any(|y| (album.top() - 40.0..album.top()).contains(y)), "a line at the menu's top: {lines:?}, {album:?}");
+    assert!(shows(&t, said) && shows(&t, "Properties…") && !shows(&t, "Delete Song…"), "{t:?}");
+    let (first, album, artist) = (at(&t, "Pin to Home"), at(&t, "Go to the album"), at(&t, "Go to the artist"));
+    assert!(first.bottom() <= album.top() && album.bottom() <= artist.top() && artist.bottom() < at(&t, said).top(), "{t:?}");
+    assert!(!lines.iter().any(|y| (first.top() - 40.0..first.top()).contains(y)), "a line at the menu's top: {lines:?}, {first:?}");
     tap(&ctx, &mut p, artist.center());
     settle(&ctx, &mut p);
     assert!(p.full_screen.is_none() && matches!(&p.page, Page::Group("artists", _)), "{:?}", p.page);

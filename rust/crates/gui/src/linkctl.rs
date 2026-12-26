@@ -470,9 +470,9 @@ impl Player {
         let c = self.connlib.connected.as_ref();
         let again = c.is_some_and(|c| c.location == location)
             || (c.is_none() && self.state.remote_links.iter().any(|l| !a.id.is_empty() && l.udn == a.id && l.location == self.state.connected_library));
-        let profile = self.chosen_profile(&location, &a.id);
+        let (profile, home) = self.kept_of(&location, &a.id);
         self.state.remote_links.retain(|l| l.location != location && l.key != a.key && (a.id.is_empty() || l.udn != a.id));
-        self.state.remote_links.insert(0, Link { name: a.name, location: location.clone(), udn: a.id, token: a.token, phone: false, key: a.key, profile });
+        self.state.remote_links.insert(0, Link { name: a.name, location: location.clone(), udn: a.id, token: a.token, phone: false, key: a.key, profile, home });
         self.state.remote_links.truncate(crate::remotectl::MAX_LINKS);
         if again {
             self.disconnect_library();

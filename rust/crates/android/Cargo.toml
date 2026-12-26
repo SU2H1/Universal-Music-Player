@@ -3,7 +3,7 @@ name = "universal-music-player-android"
 description = "Universal Music Player for Android (issue #13 item 9): the desktop app's code built as the library an Android activity starts."
 # the Android version's own version line (APK 1.0 and on; the desktop is 2.x): the APK's
 # versionName, its release tag android-vX.Y.Z (build.yml) and the version the app shows on a phone
-version = "1.11.0"
+version = "1.12.0"
 license.workspace = true
 repository.workspace = true
 edition.workspace = true

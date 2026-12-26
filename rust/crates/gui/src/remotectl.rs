@@ -490,12 +490,12 @@ impl Player {
                         v.error.clear();
                         v.asked = None;
                         let name = if name.is_empty() { found_name } else { name };
-                        let profile = self.chosen_profile(&location, &udn);
+                        let (profile, home) = self.kept_of(&location, &udn);
                         self.state.remote_links.retain(|l| l.location != location && (udn.is_empty() || l.udn != udn));
                         // 2.43: a phone (it receives songs) is asked what it has right away
                         let phone = self.remote.players.iter().any(|p| p.location == location && p.receives);
                         self.phones.forget_answer(&location);
-                        self.state.remote_links.insert(0, Link { name, location, udn, token, phone, key: String::new(), profile });
+                        self.state.remote_links.insert(0, Link { name, location, udn, token, phone, key: String::new(), profile, home });
                         self.state.remote_links.truncate(MAX_LINKS);
                         self.save_state();
                     }

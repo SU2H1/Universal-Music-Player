@@ -4145,6 +4145,16 @@ which turned out to be what makes it fast enough on their residence's network.
   itself. It is on from the start and has a setting on the phone. The song that plays stays what it is when the network
   changes; the next one follows the network. Bit-perfect playback is not possible with a smaller song, and Playback info
   says why.
+- **The ⋯ menu of the PC's songs** (2.59 and Android 1.12, "limited options for ...", with a picture of the full-screen
+  player's menu): everything the phone's own songs have there that leaves the PC's files alone, so Pin to Home, Properties…
+  to read and Add to Audiobooks. Asked whether tags, lyrics and covers should be edited from the phone, the user said "No
+  need to edit meta data from phone", so there is no such entry, only the line that says where they are edited. Home's pins
+  are the phone's, one set for its own songs and one for each PC. An audiobook is one for every profile of the PC, as one
+  marked there is.
+- **One song per album in Home's grid** (Android 1.12, "For 3x3 one song per album"): the one played last. Pins stay,
+  two of one album too, and stand for their album. Songs without an album are not one album together. Remove from Home
+  takes the album off until one of its songs is played again, since another song of it has the same jacket. The rows of
+  the Ethical and Skin Head layouts that show the same songs follow it; the Recently Played page keeps every song.
 - **One way to add a device** (2.58 and Android 1.11, "Current UI is kind of unintuitive"): the Network page begins with
   the devices and the code that pairs them. The code is what everybody needs, so the box for an address is behind a link
   under it. What is used now and then (copying songs, sharing, the music of other devices) is one row until it is opened on

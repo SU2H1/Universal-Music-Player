@@ -228,6 +228,7 @@ mod remotectl;
 mod remotepage; // 2.53: the page of a paired player
 mod connlib;
 mod connlyrics; // 2.55.1: the lyrics of the songs of another computer's library
+mod connsong; // 2.59 / Android 1.12.0: Properties…, audiobooks and Home's pins of its songs
 mod mediacontrols;
 mod deviceeq;
 mod scores;
@@ -271,6 +272,10 @@ mod playthere253;
 mod connlyrics2551;
 #[cfg(test)]
 mod phonedownload110;
+#[cfg(test)]
+mod connsong259; // 2.59 / Android 1.12.0: the rest of the ⋯ menu of its songs
+#[cfg(test)]
+mod homegrid112;
 #[cfg(test)]
 mod connmoods258; // 2.58 / Android 1.11.0: the moods and profiles of a computer whose library is in use
 #[cfg(test)]

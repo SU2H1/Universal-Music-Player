@@ -237,6 +237,9 @@ impl Player {
 
     /// Make `paths` audiobooks or not (saved in player.json).
     pub fn set_audiobooks(&mut self, paths: &[String], on: bool) {
+        if self.audiobooks_elsewhere() {
+            return; // 2.59: they are that computer's, which is too old
+        }
         let mut changed = false;
         for p in paths {
             let Some(natural) = self.lib.track(p).map(|t| self.natural_audiobook(t)) else { continue };

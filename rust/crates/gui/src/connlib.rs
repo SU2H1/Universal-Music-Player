@@ -138,6 +138,10 @@ pub struct Connected {
     making: Option<(String, Instant)>,
     /// 2.58: the choices for the songs' moods that are in the moods it told
     moods_with: BTreeMap<String, Vec<String>>,
+    /// 2.59: that computer tells its audiobooks and takes changes of them
+    pub tells_audiobooks: bool,
+    /// Android 1.12: what this phone has pinned to Home of its own songs, back on Disconnect
+    own_home: remote::Home,
 }
 
 impl Connected {
@@ -217,6 +221,8 @@ pub struct ConnLib {
     /// 2.58: the button that opens it, and its profiles, as drawn last (tests)
     pub profile_button: Option<egui::Rect>,
     pub tiles: Vec<(String, egui::Rect)>,
+    /// 2.59: the song whose Properties are open (`connsong.rs`)
+    pub(crate) song: Option<String>,
     tx: Sender<Msg>,
     rx: Receiver<Msg>,
 }
@@ -238,6 +244,7 @@ impl Default for ConnLib {
             hidden: false,
             lyrics: Default::default(),
             picker: false,
+            song: None,
             profile_button: None,
             tiles: vec![],
             tx,
@@ -583,12 +590,14 @@ impl Player {
     }
 
     fn enter_connected(&mut self, location: String, snap: Snapshot, jobs: Sender<Job>) {
+        self.keep_connected_home(); // (of the library in use until now, before its address changes)
         self.link_moved(&location);
         let host = upnp::split_url(&location).map(|(h, _, _)| h).unwrap_or_default();
         let local = snap.for_host(&host);
         let name = if snap.name.trim().is_empty() { self.remote_name(&location) } else { snap.name.clone() };
         let prefix = prefix_of(&host, snap.media_port);
-        let (key, wanted) = self.remote_link(&location).map(|l| (l.key.clone(), l.profile.clone())).unwrap_or_default();
+        let link = self.remote_link(&location).cloned().unwrap_or_default();
+        let (key, wanted) = (link.key, link.profile);
         self.leave_playing();
         // 2.53: from one computer's library to another's: this computer's own lists first
         if let Some(c) = self.connlib.connected.take() {
@@ -603,8 +612,12 @@ impl Player {
         let (mirror, history) = new_mirror(&local.plays);
         let own_history = std::mem::replace(&mut self.history, history);
         local.data.put_into(&mut self.state);
+        let own_home = remote::Home::of(&self.state);
+        link.home.put_into(&mut self.state);
         self.state.connected_library = location.clone();
         self.show_connected_tracks(local.tracks);
+        self.connected_home_follows();
+        self.autolists.gen += 1;
         self.history_gen += 1;
         self.likes_gen += 1;
         realhires::applog::info("Network", &format!("Using the library of {name} ({} songs).", self.lib.tracks.len()));
@@ -634,6 +647,8 @@ impl Player {
             tells_moods: local.moods.is_some(),
             moods_with: self.state.song_moods.clone(),
             making: None,
+            tells_audiobooks: local.tells_audiobooks,
+            own_home,
         };
         connected.take_profiles(snap.profiles, snap.profile);
         // 2.58: the first time, whose library it is on this device
@@ -673,6 +688,10 @@ impl Player {
         };
         if tags_changed {
             self.show_connected_tracks(local.tracks);
+            self.connected_home_follows();
+        }
+        if self.state.audiobooks != local.data.audiobooks {
+            self.autolists.gen += 1; // (the lists without them are made again)
         }
         let own_moods = std::mem::take(&mut self.state.own_moods);
         local.data.put_into(&mut self.state);
@@ -681,6 +700,7 @@ impl Player {
         drop(old);
         let c = self.connlib.connected.as_mut().unwrap();
         c.tells_moods = local.moods.is_some();
+        c.tells_audiobooks = local.tells_audiobooks;
         c.moods_with = local.data.song_moods.clone();
         let moods = local.moods.unwrap_or_default(); // (none any more: an older version was started there)
         if own_moods != local.data.own_moods || moods != *self.moods.map {
@@ -738,11 +758,11 @@ impl Player {
         true
     }
 
-    /// 2.58: the profile chosen for the paired computer at `location` or with this `udn`, which a
-    /// new pairing with it keeps.
-    pub(crate) fn chosen_profile(&self, location: &str, udn: &str) -> String {
+    /// 2.58: what a new pairing with the paired computer at `location` or with this `udn` keeps:
+    /// the profile chosen for it, and Home's pins of its library.
+    pub(crate) fn kept_of(&self, location: &str, udn: &str) -> (String, remote::Home) {
         let link = self.state.remote_links.iter().find(|l| l.location == location || (!udn.is_empty() && l.udn == udn));
-        link.map(|l| l.profile.clone()).unwrap_or_default()
+        link.map(|l| (l.profile.clone(), l.home.clone())).unwrap_or_default()
     }
 
     /// 2.58: shows the lists of the profile `id` of the other computer, now and whenever its
@@ -829,6 +849,7 @@ impl Player {
         }
         // the play of the song heard until now goes to the other computer first
         self.leave_playing();
+        self.keep_connected_home();
         let Some(c) = self.connlib.connected.take() else { return };
         realhires::applog::info("Network", &format!("Back to this computer's library from {}'s.", c.name));
         self.put_own_back(c);
@@ -851,7 +872,10 @@ impl Player {
             let _ = c.jobs.send(Job::Send(whose.clone(), changes.clone()));
         }
         self.connlib.picker = false;
+        self.connlib.song = None;
         c.own.put_into(&mut self.state);
+        c.own_home.put_into(&mut self.state);
+        self.autolists.gen += 1;
         self.load_moods(); // 2.58
         self.moods_changed();
         let mirror_lib = std::mem::replace(&mut self.history, c.own_history);
@@ -891,12 +915,17 @@ impl Player {
     }
 
     /// What player.json keeps: this computer's own likes, dislikes and playlists while
-    /// another computer's library is in use.
+    /// another computer's library is in use (and Home's pins of that library with its pairing).
     pub(crate) fn state_to_save(&self) -> std::borrow::Cow<'_, realhires::playerstate::PlayerState> {
         match &self.connlib.connected {
             Some(c) => {
                 let mut s = self.state.clone();
+                let home = remote::Home::of(&s).by_code();
+                if let Some(l) = s.remote_links.iter_mut().find(|l| l.location == c.location) {
+                    l.home = home;
+                }
                 c.own.put_into(&mut s);
+                c.own_home.put_into(&mut s);
                 std::borrow::Cow::Owned(s)
             }
             None => std::borrow::Cow::Borrowed(&self.state),
@@ -952,15 +981,23 @@ impl Player {
         }
         let Some(songs) = self.remote.hub.as_ref().map(|h| h.songs()) else { return };
         let path_of = |code: &str| songs.path_of(code).map(str::to_string);
+        let (mut here, mut its) = (changes.to_vec(), vec![]);
         if !whose.is_empty() && whose != self.profile_in_use() {
-            return self.apply_to_profile(whose, changes, &path_of);
+            // (2.59: a song is an audiobook for every profile, which the one in use keeps)
+            (here, its) = here.into_iter().partition(|c| matches!(c, Change::Audiobook { .. }));
         }
-        let applied = connlib::apply(changes, &mut self.state, &path_of);
+        if !its.is_empty() {
+            self.apply_to_profile(whose, &its, &path_of);
+        }
+        let applied = connlib::apply(&here, &mut self.state, &path_of);
         if !applied.plays.is_empty() {
             if let Some(h) = &self.history {
                 h.add_plays(&applied.plays);
             }
             self.history_gen += 1;
+        }
+        if applied.audiobooks {
+            self.autolists.gen += 1;
         }
         if applied.changed {
             self.likes_gen += 1;

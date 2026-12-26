@@ -54,6 +54,8 @@ pub struct Phone {
     /// where the full-screen page open over everything (Updates, Who's Listening?) drew its
     /// Back and its title (tests): "back", "title"
     pub page_hits: Vec<(&'static str, Rect)>,
+    /// Android 1.12: `last_of_albums()` (`phonehome.rs`), made for (the history, the library)
+    pub last_of_albums: Option<((u64, u64), std::sync::Arc<Vec<(String, f64)>>)>,
     /// the songs' rows drawn last in a phone's list (tests): the path, the row, its ⋮ button
     pub rows: Vec<(String, Rect, Rect)>,
     /// Settings: a tab is open over the whole width (false: the list of tabs)

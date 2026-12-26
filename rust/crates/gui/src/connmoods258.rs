@@ -32,15 +32,15 @@ fn mood(name: &str, bpm: i64) -> Mood {
 
 /// The computer: Parent's profile is in use, and Kid has a profile too.  (Kid's lists are read of the
 /// computer's own files, which are this process's: `profiles::peek_state()`.)
-struct Office {
-    hub: Arc<Hub>,
-    offer: Offer,
-    kid: String,
-    kid_file: std::path::PathBuf,
-    media: netshare::Server,
+pub(crate) struct Office {
+    pub(crate) hub: Arc<Hub>,
+    pub(crate) offer: Offer,
+    pub(crate) kid: String,
+    pub(crate) kid_file: std::path::PathBuf,
+    pub(crate) media: netshare::Server,
 }
 
-fn office(tmp: &std::path::Path, songs: &[Track]) -> Office {
+pub(crate) fn office(tmp: &std::path::Path, songs: &[Track]) -> Office {
     let media = netshare::Server::start(
         netshare::Config { name: "Office PC".into(), port: 0, ssdp_port: free_udp_port(), announce: false, udn: netshare::udn_for("office-media"), covers: Some(tmp.join("pc-covers")) },
         Library::new(songs, &[], &Titles::default()),

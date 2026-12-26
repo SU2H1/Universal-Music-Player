@@ -1,29 +1,18 @@
 ## What's new in <version>
 
-### Less mobile data
+### More in the ⋯ menu of your PC's songs
 
-While your phone is on mobile data, your PC sends its lossless songs in a smaller version (Opus, 256 kbps): about 115 MB an hour, where a CD-quality song collection takes about 300 to 450 MB and hi-res more than 1 GB.
+While the phone uses your PC's library, a song's **⋯** menu, also the one in the full-screen player, now has:
 
-- On Wi-Fi the songs come exactly as they are, and downloads always do.
-- **Playback info** says when a song came in its smaller version.
-- **Settings → Network → Save mobile data** turns it off.
-- A like, or a song you played, no longer makes the phone load the whole library list again.
+- **Pin to Home**, for songs and albums. The PC's pins are kept apart from the ones for the songs on your phone, which come back when you tap **Disconnect**.
+- **Properties…** shows the song's tags, format, size, plays and mood.
+- **Add to Audiobooks** is saved on the PC. **Your PC needs 2.59.0 or newer** for this one. Songs that are audiobooks on the PC now stay out of All Songs on the phone too.
 
-### Your own profile of the PC
+Tags, lyrics and covers are still edited on the PC.
 
-If your PC has several profiles, the phone asks **Who's Listening on** your PC the first time you open its library. From then on it uses that profile's likes, playlists, moods and history, whichever profile is in use on the PC. The picture beside **Disconnect** changes it.
+### Home
 
-**Add Profile** makes a new profile on the PC right from the phone, also when the PC has none yet (**⋯** beside the PC on the Network page).
-
-### Moods are saved on the PC
-
-The PC's songs show their moods on the phone. A mood you change there, or one of your own that you make, rename or delete, is saved on the PC.
-
-**Your PC needs 2.58.0 or newer** for these three.
-
-### A simpler Network page
-
-**☰ → Network** now shows your libraries and **Add a Computer…** first. Copying songs from a computer, sharing this phone's library and the music of other devices are one row each, which open with a tap.
+- The jackets on Home show one song of each album, the one you played last, so the same jacket is no longer there several times. What you have pinned stays.
 
 ## Download and install
 

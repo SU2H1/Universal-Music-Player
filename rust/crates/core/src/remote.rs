@@ -39,6 +39,7 @@ use std::time::{Duration, Instant};
 use crate::json::{self, Obj, Value};
 use crate::musiclib::Track;
 use crate::netshare::{self, Request};
+use crate::playerstate::PlayerState;
 use crate::playthere::Trouble;
 use crate::upnp::{self, SSDP_ADDR, SSDP_PORT};
 
@@ -502,6 +503,66 @@ pub struct Link {
     pub key: String,
     /// 2.58: the profile of that computer chosen on this device ("": the one in use there)
     pub profile: String,
+    /// Android 1.12: what a phone has pinned to Home, and taken off it, while it uses that
+    /// computer's library
+    pub home: Home,
+}
+
+/// Android 1.12: the part of a phone's state that is Home's (`PlayerState::home_pins` and
+/// `home_removed`).  The songs of a paired computer are named by their code there, because their
+/// addresses change.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Home {
+    pub pins: Vec<String>,
+    pub removed: Vec<(String, f64)>,
+}
+
+impl Home {
+    pub fn of(state: &PlayerState) -> Home {
+        Home { pins: state.home_pins.clone(), removed: state.home_removed.clone() }
+    }
+
+    /// Puts it into `state` in place of its own.
+    pub fn put_into(&self, state: &mut PlayerState) {
+        state.home_pins = self.pins.clone();
+        state.home_removed = self.removed.clone();
+    }
+
+    /// With every song's name turned into another one by `name` (None: it stays as it is, for a
+    /// song that is not there now).
+    fn renamed(&self, name: impl Fn(&str) -> Option<String>) -> Home {
+        let item = |i: &String| i.strip_prefix("song:").and_then(&name).map_or_else(|| i.clone(), |n| format!("song:{n}"));
+        Home { pins: self.pins.iter().map(item).collect(), removed: self.removed.iter().map(|(i, t)| (item(i), *t)).collect() }
+    }
+
+    /// Its songs by code, as it is kept.
+    pub fn by_code(&self) -> Home {
+        self.renamed(crate::connlib::code_of_url)
+    }
+
+    /// Its songs by the address each has among `tracks` now.
+    pub fn by_address(&self, tracks: &[Track]) -> Home {
+        if self.pins.is_empty() && self.removed.is_empty() {
+            return Home::default();
+        }
+        let at: HashMap<String, &str> = tracks.iter().filter_map(|t| Some((crate::connlib::code_of_url(&t.path)?, t.path.as_str()))).collect();
+        self.by_code().renamed(|code| at.get(code).map(|p| p.to_string()))
+    }
+
+    fn to_json(&self) -> Value {
+        // (as player.json has a phone's own)
+        let mut st = PlayerState::default();
+        self.put_into(&mut st);
+        Obj::new().put("home_pins", st.home_pins_json()).put("home_removed", st.home_removed_json()).build()
+    }
+
+    fn from_json(v: Option<&Value>) -> Home {
+        let mut st = PlayerState::default();
+        if let Some(v) = v {
+            st.home_from(v);
+        }
+        Home::of(&st)
+    }
 }
 
 /// The key of a pairing, when it has one that can be used.
@@ -528,13 +589,14 @@ impl Link {
             .put_if("phone", self.phone, || Value::Bool(true))
             .put_if("key", !self.key.is_empty(), || self.key.as_str().into())
             .put_if("profile", !self.profile.is_empty(), || self.profile.as_str().into())
+            .put_if("home", self.home != Home::default(), || self.home.to_json())
             .build()
     }
 
     pub fn from_json(v: &Value) -> Option<Link> {
         let s = |k: &str| v.get(k).and_then(Value::as_str).unwrap_or("").to_string();
         let phone = v.get("phone").and_then(Value::as_bool).unwrap_or(false);
-        let l = Link { name: s("name"), location: s("location"), udn: s("udn"), token: s("token"), phone, key: link_key(v), profile: s("profile") };
+        let l = Link { name: s("name"), location: s("location"), udn: s("udn"), token: s("token"), phone, key: link_key(v), profile: s("profile"), home: Home::from_json(v.get("home")) };
         (upnp::is_local_url(&l.location) && l.token.len() == 64).then_some(l)
     }
 }
@@ -753,7 +815,8 @@ impl Hub {
                 Err(()) if since.is_some() => return Some(None), // (its file is being written: later)
                 state => state.unwrap_or_default(),
             };
-            offer.data = connlib::Data::of(&state);
+            // (2.59: a song is an audiobook for every profile, as it is for the one in use)
+            offer.data = connlib::Data { audiobooks: offer.data.audiobooks, ..connlib::Data::of(&state) };
             let mut h = std::collections::hash_map::DefaultHasher::new();
             std::hash::Hash::hash(&(offer.songs_generation, &id, lib.as_ref().map(|l| l.plays_mark(&key))), &mut h);
             offer.data.hash_into(&mut h);
@@ -1735,6 +1798,25 @@ mod tests {
     use super::*;
 
     /// 2.53: an address nobody answers at is told from a refusal.
+    /// Android 1.12: what a phone pinned to Home of a computer's library, kept by code.
+    #[test]
+    fn home_is_kept_with_the_pairing() {
+        let at = |port: u16| crate::connlib::media_url("h", port, "ab12", "flac");
+        let mut st = PlayerState::default();
+        st.set_home_pinned(&format!("song:{}", at(7)), true);
+        st.set_home_pinned("album:k", true);
+        st.set_home_pinned("song:gone", true);
+        st.remove_from_home("album:k2", 5.0);
+        let kept = Home::of(&st).by_code();
+        assert_eq!(kept.pins, ["song:ab12", "album:k", "song:gone"]);
+        let link = Link { location: "http://127.0.0.1:9/d.xml".into(), token: "a".repeat(64), home: kept.clone(), ..Default::default() };
+        assert_eq!(Link::from_json(&link.to_json()), Some(link.clone()));
+        let now = kept.by_address(&[Track { path: at(8), ..Default::default() }]);
+        assert_eq!((now.pins.clone(), now.removed), (vec![format!("song:{}", at(8)), "album:k".into(), "song:gone".into()], vec![("album:k2".to_string(), 5.0)]));
+        // (without any, nothing is written)
+        assert!(Link { home: Home::default(), ..link }.to_json().get("home").is_none());
+    }
+
     #[test]
     fn a_device_that_is_not_there_is_unreachable_253() {
         let port = {

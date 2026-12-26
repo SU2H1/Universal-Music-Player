@@ -109,9 +109,16 @@ fn button(ui: &mut Ui, hits: &mut Vec<(&'static str, egui::Rect)>, english: &'st
 }
 
 /// A date of the File tab ("24 Nov 2026"), from Unix seconds.
-fn day_text(secs: f64) -> String {
+pub(crate) fn day_text(secs: f64) -> String {
     let p = realhires::stats::local_parts(secs);
     tr_text(&realhires::stats::day_label(&format!("{:04}-{:02}-{:02}", p.year, p.month, p.day)))
+}
+
+/// When a song was played last ("Never" for None).
+pub(crate) fn played_text(at: Option<f64>) -> String {
+    let Some(at) = at else { return tr!("Never").to_string() };
+    let p = realhires::stats::local_parts(at);
+    tr!("{day}, {time}", day = day_text(at), time = format!("{:02}:{:02}", p.hour, p.minute))
 }
 
 /// "−6.20 dB, peak 0.988" (or "—").
@@ -394,14 +401,7 @@ impl Player {
                     ui.end_row();
                 }
                 ui.label(RichText::new(tr!("Last played")).color(pal.secondary));
-                let last = match plays.1 {
-                    Some(at) => {
-                        let p = realhires::stats::local_parts(at);
-                        tr!("{day}, {time}", day = day_text(at), time = format!("{:02}:{:02}", p.hour, p.minute))
-                    }
-                    None => tr!("Never").to_string(),
-                };
-                ui.label(RichText::new(last).color(pal.text));
+                ui.label(RichText::new(played_text(plays.1)).color(pal.text));
                 ui.end_row();
             });
         }

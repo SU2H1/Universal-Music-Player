@@ -1202,16 +1202,16 @@ impl Player {
                 ui.close();
             }
         });
-        // 2.16: a song of another computer's library in use is liked and put in playlists (and
-        // 2.58, moods) there; its pins, labels and files stay that computer's
+        // 2.16: a song of another computer's library in use is liked and put in playlists (2.58:
+        // moods, 2.59: audiobooks) there; its pins, labels and files stay that computer's
         let elsewhere = self.connlib.is_connected();
         if !elsewhere {
             self.pin_entry(ui, "song", path); // 2.10
-            if phone {
-                self.home_pin_entry(ui, path); // issue #13 item 9: a phone's Home grid
-            } else {
-                self.label_menu(ui, "song", path); // 2.3 (none on a phone)
-            }
+        }
+        if phone {
+            self.home_pin_entry(ui, path); // issue #13 item 9: a phone's Home grid
+        } else if !elsewhere {
+            self.label_menu(ui, "song", path); // 2.3 (none on a phone)
         }
         self.mood_menu(ui, &[path.to_string()]); // 2.6 (1am): Add to Mood, Remove from this mood
         if !elsewhere && !phone {
@@ -1243,7 +1243,13 @@ impl Player {
                 ui.close();
             }
         }
-        if self.menu_elsewhere(ui) {
+        if elsewhere {
+            self.audiobook_item(ui, &[path.to_string()]); // 2.59
+            if ui.button(tr!("Properties…")).clicked() {
+                self.open_connected_song(path); // 2.59: to read
+                ui.close();
+            }
+            self.menu_elsewhere(ui);
             return;
         }
         let title = self.lib.track(path).map(|t| t.display_title()).unwrap_or_else(|| realhires::paths::file_name(path));
