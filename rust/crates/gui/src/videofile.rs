@@ -541,6 +541,11 @@ pub mod tests {
         file
     }
 
+    /// Removes a film once nothing reads it (Windows refuses a file that FFmpeg, just ended, still has).
+    pub fn remove(film: &std::path::Path) {
+        realhires::embed::retrying(&[film.to_str().unwrap()], None, || std::fs::remove_file(film)).unwrap();
+    }
+
     /// The number of the picture in the film (the brightness that `film()` gave it).
     fn number(image: &ColorImage) -> i32 {
         let all: f64 = image.pixels.iter().map(|p| p.g() as f64).sum::<f64>() / image.pixels.len() as f64;
@@ -624,7 +629,8 @@ pub mod tests {
         // forward and back again
         near(&look(&mut f, 4.2, true, 1.2), 4.8);
         near(&look(&mut f, 0.5, true, 1.2), 1.1);
-        std::fs::remove_file(&file).unwrap();
+        drop(f);
+        remove(&file);
     }
 
     #[test]
@@ -642,7 +648,8 @@ pub mod tests {
         // no gap where it begins again
         let gap = shown.windows(2).filter(|w| w[0].0 > 4.6).map(|w| w[1].0 - w[0].0).fold(0.0, f64::max);
         assert!(gap < 0.3, "{gap}: {shown:?}");
-        std::fs::remove_file(&file).unwrap();
+        drop(f);
+        remove(&file);
     }
 
     #[test]
@@ -683,6 +690,6 @@ pub mod tests {
         assert_eq!(v.texture.as_ref().unwrap().size(), [80, 46]);
         assert!((v.length().unwrap() - 2.0).abs() < 0.05);
         drop(v);
-        std::fs::remove_file(&file).unwrap();
+        remove(&file);
     }
 }

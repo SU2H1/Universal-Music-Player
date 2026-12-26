@@ -8,7 +8,7 @@ use realhires::i18n;
 use crate::addons256::{player, quoted, says};
 use crate::addons27::{run_until, settle};
 use crate::player::Player;
-use crate::videofile::tests::film;
+use crate::videofile::tests::{film, remove};
 
 /// The song's second of the picture shown behind the stage.
 fn shown(p: &Player) -> Option<f64> {
@@ -49,5 +49,5 @@ fn a_video_behind_a_stage_goes_along_with_the_song_257() {
     p.close_addon_stage();
     p.engine.stop();
     i18n::set_thread_language("en");
-    std::fs::remove_file(&video).unwrap();
+    remove(&video);
 }

@@ -384,7 +384,7 @@ fn a_video_file_is_a_songs_video_257() {
 
     // ---- a file that is gone says so
     p.set_video_file(alpha, Some(&short));
-    std::fs::remove_file(&short).unwrap();
+    crate::videofile::tests::remove(std::path::Path::new(&short));
     p.watch_music_video(alpha);
     assert!(p.video_win.is_none());
     assert!(matches!(&p.confirm, Some(ConfirmAction::Notice { text, .. }) if text.contains(&short)));
