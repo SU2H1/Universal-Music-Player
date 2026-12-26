@@ -545,7 +545,7 @@ impl Player {
 
     /// The head of an album's or artist's pop-out menu: the picture, the title, the line under
     /// it, the small line.
-    fn sheet_head(&mut self, ui: &mut Ui, pal: &Palette, picture: Option<egui::TextureHandle>, round: bool, title: &str, line: &str, small: &str) {
+    pub(crate) fn sheet_head(&mut self, ui: &mut Ui, pal: &Palette, picture: Option<egui::TextureHandle>, round: bool, title: &str, line: &str, small: &str) {
         self.sheet_head_with(ui, pal, |_, p, r| crate::player::cover(p, r, picture.as_ref(), title, if round { 32 } else { 6 }), title, line, small);
     }
 
@@ -712,18 +712,19 @@ impl Player {
                 done = true;
             }
         }
-        if self.connlib.is_connected() {
-            done |= self.download_row(ui, pal, "sheet_download", &paths);
-            // 2.16: another computer's library: its songs' tags, covers and files are changed there
-            self.menu_elsewhere(ui);
-            return done;
-        }
+        // (Android 1.12: of another computer's library too, `connsong.rs`)
         let item = format!("album:{key}");
         let home = self.state.is_home_pinned(&item);
         if sheet_row(ui, pal, Icon::Home, if home { tr!("Unpin from Home") } else { tr!("Pin to Home") }, true, "sheet_home") {
             self.state.set_home_pinned(&item, !home);
             self.save_state();
             done = true;
+        }
+        if self.connlib.is_connected() {
+            done |= self.download_row(ui, pal, "sheet_download", &paths);
+            // 2.16: another computer's library: its songs' tags, covers and files are changed there
+            self.menu_elsewhere(ui);
+            return done;
         }
         if sheet_row(ui, pal, Icon::Info, tr!("Album Properties…"), self.edit_info.is_none(), "sheet_properties") {
             self.edit_album_info(&a);
@@ -1084,16 +1085,14 @@ impl Player {
                 done = true;
             }
         }
-        // 2.16: a song of another computer's library in use: its pins, labels and files stay there
+        // 2.16: a song of another computer's library in use: its files stay as they are
         let elsewhere = self.connlib.is_connected();
-        if !elsewhere {
-            let item = format!("song:{path}");
-            let home = self.state.is_home_pinned(&item);
-            if sheet_row(ui, pal, Icon::Home, if home { tr!("Unpin from Home") } else { tr!("Pin to Home") }, true, "sheet_home") {
-                self.state.set_home_pinned(&item, !home);
-                self.save_state();
-                done = true;
-            }
+        let item = format!("song:{path}");
+        let home = self.state.is_home_pinned(&item);
+        if sheet_row(ui, pal, Icon::Home, if home { tr!("Unpin from Home") } else { tr!("Pin to Home") }, true, "sheet_home") {
+            self.state.set_home_pinned(&item, !home);
+            self.save_state();
+            done = true;
         }
         if let Some(id) = playlist {
             if sheet_row(ui, pal, Icon::Close, tr!("Remove from this playlist"), true, "sheet_list_remove") {
@@ -1122,7 +1121,7 @@ impl Player {
             }
         }
         if in_player && elsewhere {
-            // (Android 1.9.2) nothing else is in this menu for a song of another computer's library
+            // (Android 1.9.2: this menu was empty for a song of another computer's library)
             if let Some(key) = album {
                 if sheet_row(ui, pal, Icon::Albums, tr!("Go to the album"), true, "sheet_album") {
                     self.full_screen_go(Page::Album(key));
@@ -1141,7 +1140,14 @@ impl Player {
         // Android 1.10 (the full-screen player hides the line that says how far it is, so its
         // menu stays open and says it)
         done |= self.download_row(ui, pal, "sheet_download", &one) && !in_player;
-        if self.menu_elsewhere(ui) {
+        if elsewhere {
+            // Android 1.12 (the user's report of 2026-12-26): what leaves its files alone
+            if sheet_row(ui, pal, Icon::Info, tr!("Properties…"), track.is_some(), "sheet_properties") {
+                self.open_connected_song(path);
+                done = true;
+            }
+            done |= self.audiobook_row(ui, pal, &track);
+            self.menu_elsewhere(ui);
             return done;
         }
         if sheet_row(ui, pal, Icon::Info, tr!("Properties…"), self.edit_info.is_none(), "sheet_properties") {
@@ -1164,13 +1170,7 @@ impl Player {
                 self.mark_instrumental(path);
                 done = true;
             }
-            if let Some(t) = &track {
-                let book = self.is_audiobook(t);
-                if sheet_row(ui, pal, Icon::Book, if book { tr!("Remove from Audiobooks") } else { tr!("Add to Audiobooks") }, true, "sheet_audiobook") {
-                    self.set_audiobooks(&one, !book);
-                    done = true;
-                }
-            }
+            done |= self.audiobook_row(ui, pal, &track);
             // (no music video on a phone: the user's word of 2026-12-14 "remove music video
             // related stuff")
             // 2.18 (item 5): the song's track gain and peak written into it
@@ -1194,6 +1194,17 @@ impl Player {
             done = true;
         }
         done
+    }
+
+    /// Add to Audiobooks or Remove from Audiobooks in a song's menu.  True when it was tapped.
+    fn audiobook_row(&mut self, ui: &mut Ui, pal: &Palette, track: &Option<realhires::musiclib::Track>) -> bool {
+        let Some(t) = track else { return false };
+        let book = self.is_audiobook(t);
+        let chosen = menu_row(ui, pal, Icon::Book, if book { tr!("Remove from Audiobooks") } else { tr!("Add to Audiobooks") }, true, "sheet_audiobook");
+        if chosen {
+            self.set_audiobooks(&[t.path.clone()], !book);
+        }
+        chosen
     }
 
     /// The options of an artist (album artist) on a phone.

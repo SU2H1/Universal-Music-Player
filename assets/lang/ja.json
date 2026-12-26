@@ -1403,6 +1403,7 @@
   "On the computer, open Network, choose “{name}” under Copy songs to a phone, and type this code. It works for {minutes} more minutes, once.": "コンピュータで「ネットワーク」を開き、「スマートフォンに曲をコピー」の下の「{name}」を選んで、このコードを入力してください。あと {minutes} 分間、1回だけ使えます。",
   "Choose a Profile…": "プロフィールを選ぶ…",
   "{name} did not make the profile “{profile}”. Try again when it can be reached.": "「{name}」でプロフィール「{profile}」を作成できませんでした。接続できるときにもう一度お試しください。",
+  "The audiobooks of {name} can be changed here once it has version {version} or newer.": "{name}がバージョン{version}以降になると、そのオーディオブックをここで変更できます。",
   "# (track number)": "#（トラック番号）",
   ", ": "、",
   "1 album artist": "アルバムアーティスト1組",

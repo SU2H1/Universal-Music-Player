@@ -703,6 +703,34 @@ impl PlayerState {
         }
     }
 
+    pub(crate) fn home_pins_json(&self) -> Value {
+        Value::Array(self.home_pins.iter().cloned().map(Value::Str).collect())
+    }
+
+    pub(crate) fn home_removed_json(&self) -> Value {
+        Value::Array(self.home_removed.iter().map(|(i, t)| Value::Array(vec![Value::Str(i.clone()), Value::Float(*t)])).collect())
+    }
+
+    /// The pins of Home and what was taken off it, from "home_pins" and "home_removed" of `data`.
+    pub(crate) fn home_from(&mut self, data: &Value) {
+        if let Some(Value::Array(given)) = data.get("home_pins") {
+            for item in given.iter().filter_map(Value::as_str) {
+                self.set_home_pinned(item, true);
+            }
+        }
+        if let Some(Value::Array(given)) = data.get("home_removed") {
+            for pair in given {
+                if let Value::Array(pair) = pair {
+                    if let [Value::Str(item), t] = pair.as_slice() {
+                        if home_item_ok(item) {
+                            self.home_removed.push((item.clone(), t.as_f64().unwrap_or(0.0)));
+                        }
+                    }
+                }
+            }
+        }
+    }
+
     // ------------------------------------------- a phone's recent searches ---
     /// Words searched for: first among the recent searches (once).
     pub fn note_search(&mut self, words: &str) -> bool {
@@ -1347,12 +1375,10 @@ impl PlayerState {
                     self.pins.iter().map(|(k, key)| Value::Array(vec![Value::Str(k.clone()), Value::Str(key.clone())])).collect(),
                 )
             })
-            .put_if("home_pins", !self.home_pins.is_empty(), || Value::Array(self.home_pins.iter().cloned().map(Value::Str).collect()))
+            .put_if("home_pins", !self.home_pins.is_empty(), || self.home_pins_json())
             .put_if("recent_searches", !self.recent_searches.is_empty(), || Value::Array(self.recent_searches.iter().cloned().map(Value::Str).collect()))
             .put_if("recent_found", !self.recent_found.is_empty(), || Value::Array(self.recent_found.iter().cloned().map(Value::Str).collect()))
-            .put_if("home_removed", !self.home_removed.is_empty(), || {
-                Value::Array(self.home_removed.iter().map(|(i, t)| Value::Array(vec![Value::Str(i.clone()), Value::Float(*t)])).collect())
-            })
+            .put_if("home_removed", !self.home_removed.is_empty(), || self.home_removed_json())
             .put_if("quality_short", self.quality_short, || Value::Bool(true))
             .put_if("eq_locked", self.eq_locked, || Value::Bool(true))
             .put_if("monthly_mix", !self.monthly_mix.is_empty(), || Value::Str(self.monthly_mix.clone()))
@@ -1576,11 +1602,7 @@ impl PlayerState {
                 }
             }
         }
-        if let Some(Value::Array(given)) = data.get("home_pins") {
-            for item in given.iter().filter_map(Value::as_str) {
-                st.set_home_pinned(item, true);
-            }
-        }
+        st.home_from(data);
         if let Some(Value::Array(given)) = data.get("recent_searches") {
             for words in given.iter().filter_map(Value::as_str).rev() {
                 st.note_search(words);
@@ -1593,17 +1615,6 @@ impl PlayerState {
         }
         st.quality_short = matches!(data.get("quality_short"), Some(Value::Bool(true)));
         st.eq_locked = matches!(data.get("eq_locked"), Some(Value::Bool(true)));
-        if let Some(Value::Array(given)) = data.get("home_removed") {
-            for pair in given {
-                if let Value::Array(pair) = pair {
-                    if let [Value::Str(item), t] = pair.as_slice() {
-                        if home_item_ok(item) {
-                            st.home_removed.push((item.clone(), t.as_f64().unwrap_or(0.0)));
-                        }
-                    }
-                }
-            }
-        }
         if let Some(m) = data.get("monthly_mix").and_then(Value::as_str) {
             // "YYYY-MM" only
             let ok = m.len() == 7 && m.as_bytes()[4] == b'-' && m.bytes().enumerate().all(|(i, b)| i == 4 || b.is_ascii_digit());

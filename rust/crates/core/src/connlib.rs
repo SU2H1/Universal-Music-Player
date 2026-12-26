@@ -18,6 +18,8 @@
 //! * 2.58 (the same ask, "If there are profiles on PC, you should be able to select them"): the
 //!   snapshot names the profiles of the computer with the songs.  The other one may ask for the
 //!   lists of any of them, whichever is in use there, and its changes say whose they are.
+//! * 2.59 (the user's report of 2026-12-26, "limited options for ..."): the songs the user made
+//!   audiobooks, or took out of them, for every profile (`PlayerState::audiobooks`).
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 
@@ -44,8 +46,8 @@ pub const OPENING: &str = "That computer is still opening its library.";
 pub const SENTENCES: [&str; 3] = [NOT_SHARED, BAD_LIBRARY, OPENING];
 
 /// The part of a player's state that belongs to its library and is shared: likes, dislikes,
-/// playlists and (2.58) the user's choices for the songs' moods and own moods (paths, or the
-/// song's addresses on the other computer).
+/// playlists, (2.58) the user's choices for the songs' moods and own moods, and (2.59) for the
+/// audiobooks (paths, or the song's addresses on the other computer).
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Data {
     pub liked: Vec<String>,
@@ -53,6 +55,7 @@ pub struct Data {
     pub playlists: Vec<Playlist>,
     pub song_moods: BTreeMap<String, Vec<String>>,
     pub own_moods: Vec<OwnMood>,
+    pub audiobooks: BTreeMap<String, bool>,
 }
 
 impl Data {
@@ -63,6 +66,7 @@ impl Data {
             playlists: state.playlists.clone(),
             song_moods: state.song_moods.clone(),
             own_moods: state.own_moods.clone(),
+            audiobooks: state.audiobooks.clone(),
         }
     }
 
@@ -73,12 +77,13 @@ impl Data {
         state.playlists = self.playlists.clone();
         state.song_moods = self.song_moods.clone();
         state.own_moods = self.own_moods.clone();
+        state.audiobooks = self.audiobooks.clone();
     }
 
     /// 2.58: its part of an offer's generation: another one when any of it changed.
     pub fn hash_into(&self, h: &mut impl std::hash::Hasher) {
         use std::hash::Hash;
-        (&self.liked, &self.disliked, &self.song_moods).hash(h);
+        (&self.liked, &self.disliked, &self.song_moods, &self.audiobooks).hash(h);
         for p in &self.playlists {
             (&p.id, &p.name, &p.songs, p.created.to_bits()).hash(h);
         }
@@ -266,6 +271,9 @@ pub struct Snapshot {
     pub plays: Vec<Play>,
     /// 2.58: the moods (None: from an older version, which does not tell them)
     pub moods: Option<Moods>,
+    /// 2.59: the user's choices for the audiobooks, by code (None: from an older version, which
+    /// does not tell them)
+    pub audiobooks: Option<BTreeMap<String, bool>>,
     /// 2.58: that computer's profiles (none: they are off there, or it is an older version), and
     /// the id of the one whose likes, playlists, moods and plays these are
     pub profiles: Vec<Profile>,
@@ -283,6 +291,8 @@ pub struct Local {
     pub plays: Vec<Play>,
     /// 2.58: each song's mood as it is shown there (None: that computer does not tell them)
     pub moods: Option<HashMap<String, Mood>>,
+    /// 2.59: whether that computer tells its audiobooks (they are in `data`)
+    pub tells_audiobooks: bool,
 }
 
 impl Snapshot {
@@ -316,6 +326,7 @@ impl Snapshot {
             playlists,
             plays,
             moods: None,
+            audiobooks: Some(data.audiobooks.iter().filter_map(|(p, v)| Some((code_of.get(p.as_str())?.clone(), *v))).collect()),
             profiles: vec![],
             profile: String::new(),
         }
@@ -361,6 +372,9 @@ impl Snapshot {
             .put("plays", plays_json(&self.plays[known..], true))
             .put_if("moods", moods.is_some() && !has_moods, || moods.unwrap_or(Value::Null))
             .put_if("moods_mark", !moods_mark.is_empty(), || moods_mark.as_str().into())
+            .put_if("audiobooks", self.audiobooks.is_some(), || {
+                Value::Object(self.audiobooks.iter().flatten().map(|(c, v)| (c.clone(), Value::Bool(*v))).collect())
+            })
             .put_if("profiles", !self.profiles.is_empty(), || crate::profiles::shared_json(&self.profiles))
             .put_if("profile", !self.profile.is_empty(), || self.profile.as_str().into())
             .build();
@@ -423,6 +437,7 @@ impl Snapshot {
             playlists,
             plays,
             moods,
+            audiobooks: v.get("audiobooks").and_then(Value::as_object).map(|o| o.iter().filter_map(|(c, v)| Some((c.clone(), v.as_bool()?))).collect()),
             profiles: crate::profiles::shared_from(v.get("profiles")),
             profile: v.get("profile").and_then(Value::as_str).unwrap_or("").to_string(),
         };
@@ -466,9 +481,11 @@ impl Snapshot {
                 playlists: self.playlists.iter().map(|p| Playlist { songs: urls(&p.songs), ..p.clone() }).collect(),
                 song_moods,
                 own_moods: moods.map(|m| m.own.clone()).unwrap_or_default(),
+                audiobooks: self.audiobooks.iter().flatten().filter_map(|(c, v)| Some((of_code(c)?, *v))).collect(),
             },
             plays: self.plays.iter().filter_map(|p| Some(Play { path: url(&p.path)?, ..p.clone() })).collect(),
             moods: moods.map(|m| m.shown.iter().filter_map(|(c, v)| Some((of_code(c)?, v.clone()))).collect()),
+            tells_audiobooks: self.audiobooks.is_some(),
         }
     }
 }
@@ -493,6 +510,9 @@ pub enum Change {
     SongMoods { code: String, choices: Vec<String> },
     /// 2.58: a new profile of that computer (its app makes it, `apply()` leaves it out)
     NewProfile { name: String },
+    /// 2.59: the user's choice whether a song is an audiobook (None: its genre or file type
+    /// decides again), for every profile of that computer
+    Audiobook { code: String, choice: Option<bool> },
 }
 
 /// 2.58: what changed in the moods, the own moods first: the songs' choices name them.
@@ -561,6 +581,13 @@ pub fn diff(before: &Data, after: &Data) -> Vec<Change> {
     if (&before.own_moods, &before.song_moods) != (&after.own_moods, &after.song_moods) {
         diff_moods(before, after, &mut out);
     }
+    let songs: std::collections::BTreeSet<&String> = before.audiobooks.keys().chain(after.audiobooks.keys()).collect();
+    for url in songs {
+        let choice = after.audiobooks.get(url).copied();
+        if before.audiobooks.get(url).copied() != choice {
+            out.extend(code_of_url(url).map(|code| Change::Audiobook { code, choice }));
+        }
+    }
     out
 }
 
@@ -601,6 +628,9 @@ pub fn changes_to_json(changes: &[Change], profile: &str) -> String {
                 .build(),
             Change::DeleteOwnMood { name } => Obj::new().put("kind", "delete_own_mood").put("name", name.as_str()).build(),
             Change::NewProfile { name } => Obj::new().put("kind", "new_profile").put("name", name.as_str()).build(),
+            Change::Audiobook { code, choice } => {
+                Obj::new().put("kind", "audiobook").put("code", code.as_str()).put_if("on", choice.is_some(), || Value::Bool(*choice == Some(true))).build()
+            }
             Change::SongMoods { code, choices } => Obj::new().put("kind", "song_moods").put("code", code.as_str()).put("choices", strs(choices)).build(),
         })
         .collect();
@@ -638,6 +668,7 @@ pub fn changes_from_json(text: &str) -> Option<(String, Vec<Change>)> {
             "delete_own_mood" => Change::DeleteOwnMood { name: s(c, "name") },
             "new_profile" => Change::NewProfile { name: s(c, "name") },
             "song_moods" => Change::SongMoods { code: s(c, "code"), choices: strs(c, "choices").unwrap_or_default() },
+            "audiobook" => Change::Audiobook { code: s(c, "code"), choice: c.get("on").and_then(Value::as_bool) },
             _ => continue, // a kind of a newer version
         };
         out.push(change);
@@ -657,6 +688,8 @@ pub struct Applied {
     /// 2.58: the own moods that have another name now (before, after), and the deleted ones
     pub renamed_moods: Vec<(String, String)>,
     pub deleted_moods: Vec<String>,
+    /// 2.59: the choices for the audiobooks changed (they are among what is `changed`)
+    pub audiobooks: bool,
 }
 
 /// The songs of a playlist (`current`) after the other computer changed it to `songs` (codes)
@@ -770,9 +803,18 @@ pub fn apply(changes: &[Change], state: &mut PlayerState, path_of: &dyn Fn(&str)
                 }
             }
             Change::NewProfile { .. } => {}
+            Change::Audiobook { code, choice } => {
+                let Some(path) = path_of(code) else { continue };
+                let before = state.audiobooks.get(&path).copied();
+                match choice {
+                    Some(on) => state.audiobooks.insert(path, *on),
+                    None => state.audiobooks.remove(&path),
+                };
+                out.audiobooks |= before != *choice;
+            }
         }
     }
-    out.changed |= out.moods;
+    out.changed |= out.moods || out.audiobooks;
     out
 }
 
@@ -901,6 +943,41 @@ mod tests {
         // what is refused changes nothing
         let refused = [Change::OwnMood { old: None, name: "Focus".into(), auto: false }, Change::DeleteOwnMood { name: "?".into() }, Change::SongMoods { code: "?".into(), choices: vec![] }];
         assert_eq!(apply(&refused, &mut pc, &path_of), Applied::default());
+    }
+
+    /// 2.59: the user's choices for the audiobooks, there and back.
+    #[test]
+    fn audiobooks_come_and_go_back() {
+        let track = |p: &str| Track { path: p.into(), title: p.into(), ..Default::default() };
+        let tracks = [track("/m/a.flac"), track("/m/b.flac"), track("/m/c.flac")];
+        let path_of = |code: &str| tracks.iter().find(|t| song_hash(&t.path) == code).map(|t| t.path.clone());
+        let mut pc = PlayerState::default();
+        pc.audiobooks = [("/m/a.flac".to_string(), true), ("/m/gone.flac".to_string(), true)].into();
+        let snap = Snapshot::of("PC", 1, 7, &tracks, &Data::of(&pc), &[]);
+        let there = Snapshot::from_json(&snap.to_json()).unwrap().for_host("h");
+        let url = |i: usize| there.tracks[i].path.clone();
+        assert!(there.tells_audiobooks);
+        assert_eq!(there.data.audiobooks, [(url(0), true)].into());
+
+        let mut phone = PlayerState::default();
+        there.data.put_into(&mut phone);
+        let before = Data::of(&phone);
+        phone.set_audiobook(&url(0), false, false); // (as its genre says)
+        phone.set_audiobook(&url(1), true, false);
+        phone.set_audiobook(&url(2), false, true);
+        let (_, changes) = changes_from_json(&changes_to_json(&diff(&before, &Data::of(&phone)), "")).unwrap();
+        assert_eq!(changes.len(), 3);
+        for (path, choice) in [("/m/a.flac", None), ("/m/b.flac", Some(true)), ("/m/c.flac", Some(false))] {
+            assert!(changes.contains(&Change::Audiobook { code: song_hash(path), choice }), "{changes:?}");
+        }
+        let applied = apply(&changes, &mut pc, &path_of);
+        assert!(applied.changed && applied.audiobooks && !applied.moods);
+        assert_eq!(pc.audiobooks, [("/m/b.flac".to_string(), true), ("/m/c.flac".to_string(), false), ("/m/gone.flac".to_string(), true)].into());
+        assert_eq!(apply(&changes, &mut pc, &path_of), Applied::default(), "the second time nothing changes");
+
+        // an older version tells none
+        let old = "{\"format\": \"".to_string() + FORMAT + "\", \"songs\": []}";
+        assert!(!Snapshot::from_json(&old).unwrap().for_host("h").tells_audiobooks);
     }
 
     #[test]

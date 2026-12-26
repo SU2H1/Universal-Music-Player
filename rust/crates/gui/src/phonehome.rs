@@ -12,7 +12,8 @@
 //! tab's page: a tap opens Settings, whose list starts with the profile in use and Switch
 //! Profile…; holding the picture opens the profile picker at once.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
+use std::sync::Arc;
 
 use egui::{pos2, vec2, Color32, CornerRadius, Rect, RichText, Sense, Ui};
 use realhires::{i18n, tr};
@@ -448,9 +449,11 @@ impl Player {
     }
 
     /// Home's 3 × 3 grid: the albums and songs pinned to it first, in the order pinned, then the
-    /// songs played last, newest first, each once, without the ones taken off Home (until they
-    /// are played again). Android 1.3.0: songs, not their albums (the user's report of
-    /// 2026-12-15, "Recently played are all albums instead of songs").
+    /// songs played last, newest first, without the ones taken off Home (until they are played
+    /// again). Android 1.3.0: songs, not their albums (the user's report of 2026-12-15, "Recently
+    /// played are all albums instead of songs"). Android 1.12.0: one song of each album, the one
+    /// played last ("For 3x3 one song per album", 2026-12-26), and none of an album that is there
+    /// already as a pin; what is pinned stays as it is.
     pub(crate) fn home_grid(&mut self) -> Vec<HomeTile> {
         let mut out: Vec<HomeTile> = vec![];
         for item in self.state.home_pins.clone() {
@@ -465,20 +468,62 @@ impl Player {
                 }
             }
         }
-        for (path, last) in self.recently_played() {
+        let recent = self.last_of_albums();
+        // (what the pages show of the songs without an album is none)
+        let named = |a: &usize| self.lib.albums[*a].tracks.first().is_some_and(|t| !t.album.trim().is_empty());
+        let album_of = |path: &str| self.lib.track(path).and_then(|t| self.lib.album_index.get(&t.song().album_key()).copied());
+        let there: HashSet<usize> = out.iter().filter_map(|t| t.album).filter(named).collect();
+        // when an album or a song of it was taken off: another of its songs would bring the
+        // jacket back at once
+        let mut off: HashMap<usize, f64> = HashMap::new();
+        for (item, at) in &self.state.home_removed {
+            let album = match item.strip_prefix("album:") {
+                Some(key) => self.lib.album_index.get(key).copied(),
+                None => item.strip_prefix("song:").and_then(album_of),
+            };
+            if let Some(a) = album.filter(named) {
+                let t = off.entry(a).or_insert(*at);
+                *t = t.max(*at);
+            }
+        }
+        for (path, last) in recent.iter() {
             if out.len() >= HOME_GRID {
                 break;
             }
-            let Some(t) = self.lib.track(&path) else { continue };
             let item = format!("song:{path}");
-            if out.iter().any(|t| t.item == item) || self.state.home_removed_at(&item).is_some_and(|t| t >= last) {
+            let album = album_of(path);
+            let taken_off = self.state.home_removed_at(&item).is_some_and(|t| t >= *last) || album.is_some_and(|a| off.get(&a).is_some_and(|t| t >= last));
+            if taken_off || album.is_some_and(|a| there.contains(&a)) || out.iter().any(|t| t.item == item) {
                 continue;
             }
-            let album = self.lib.album_index.get(&t.song().album_key()).copied();
-            out.push(HomeTile { item, album, song: Some(path), title: t.display_title(), pinned: false });
+            let title = self.lib.track(path).map(|t| t.display_title()).unwrap_or_default();
+            out.push(HomeTile { item, album, song: Some(path.clone()), title, pinned: false });
         }
         out.truncate(HOME_GRID);
         out
+    }
+
+    /// Of each album the song played last, newest first, with when; songs without an album have
+    /// nothing in common, so each of them. Made again after a play and when the library changes.
+    fn last_of_albums(&mut self) -> Arc<Vec<(String, f64)>> {
+        let now = (self.history_gen, self.lib.gen);
+        if let Some((made, list)) = &self.phone.last_of_albums {
+            if *made == now {
+                return list.clone();
+            }
+        }
+        let mut last: HashMap<String, f64> = HashMap::new();
+        for play in self.history.as_ref().map(|h| h.plays(0.0, None)).unwrap_or_default() {
+            let t = last.entry(play.path).or_insert(play.started);
+            *t = t.max(play.started);
+        }
+        let mut songs: Vec<(String, f64)> = last.into_iter().filter(|(path, _)| self.lib.has(path)).collect();
+        songs.sort_by(|a, b| b.1.total_cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
+        let mut there: HashSet<String> = HashSet::new();
+        songs.retain(|(path, _)| self.lib.track(path).is_some_and(|t| t.album.trim().is_empty() || there.insert(t.song().album_key())));
+        let list = Arc::new(songs);
+        self.phone.last_of_albums = Some((now, list.clone()));
+        list
     }
 
     /// Pin to Home / Unpin from Home in a song's menu (a phone's; the user's ask of 2026-12-13:
