@@ -357,7 +357,7 @@ impl Player {
     /// finds it; None when the library has no such artist.
     pub fn artist_link(&self, name: &str) -> Option<Link> {
         let mut names = vec![name.to_string()];
-        names.extend(self.state.same_names_of(name)); // 2.61
+        names.extend(self.state.same_names_of(name)); // 2.62
         names.extend(musiclib::split_artists(name, &self.lib.known).into_iter().take(1));
         for n in &names {
             for kind in ["artists", "album_artists"] {
@@ -375,7 +375,7 @@ impl Player {
     /// featured artist is a link as the first one is.  One range over all of `shown` (the
     /// link `artist_link()` gives) when the field names one artist, or when `shown` is not
     /// the field itself ("Unknown Artist" in the language in use).  `album`: the key of the
-    /// album it is about, or of the song's (2.61: which of two artists with the same name).
+    /// album it is about, or of the song's (2.62: which of two artists with the same name).
     pub fn artist_spans(&self, shown: &str, field: &str, album: Option<&str>) -> Vec<(usize, usize, Option<Link>)> {
         let link = |name: &str| self.artist_link(&samename::page_name(name, || album.unwrap_or_default().to_string()));
         let mut spans = vec![];

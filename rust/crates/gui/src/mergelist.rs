@@ -93,7 +93,7 @@ impl NameDialog {
     fn kind(&self) -> &'static str {
         match &self.action {
             NameAction::MergeGroups(k, _) | NameAction::RenameGroup(k, _) => k,
-            NameAction::SameName { .. } => "artists", // 2.61
+            NameAction::SameName { .. } => "artists", // 2.62
             _ => "genres",
         }
     }

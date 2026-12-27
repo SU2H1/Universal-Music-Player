@@ -983,7 +983,7 @@ impl Player {
         self.search_title(ui, pal, if recents { tr!("Recents") } else { tr!("Recently Played") }, count);
         if recents && !list.is_empty() && !self.page_filtering() {
             let played: HashMap<String, f64> = rows.into_iter().collect();
-            return self.phone_song_rows_under(ui, pal, &list, "Recently Played", &[], Some(&played), Some(&|me, ui| me.skinhead_recents(ui, pal, &list)));
+            return self.phone_song_rows_under(ui, pal, &list, "Recently Played", &[], Some(&played), crate::phone::Rows::Under(&|me, ui| me.skinhead_recents(ui, pal, &list)));
         }
         if rows.is_empty() {
             ui.label(RichText::new(tr!("Songs you play appear here.")).color(pal.secondary));

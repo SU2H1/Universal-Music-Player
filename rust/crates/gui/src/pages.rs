@@ -877,7 +877,7 @@ impl Player {
             ui.close();
         }
         self.hide_album_entry(ui, album); // 2.42
-        self.same_name_entries(ui, album); // 2.61
+        self.same_name_entries(ui, album); // 2.62
         if self.menu_elsewhere(ui) {
             return; // 2.16
         }
@@ -992,6 +992,27 @@ impl Player {
                 }
             },
         );
+    }
+
+    /// 2.61: `album_grid()` as a part of a page that scrolls as a whole (a composer's).
+    fn album_rows_in_page(&mut self, ui: &mut Ui, pal: &Palette, albums: &[usize]) {
+        let gap = 22.0;
+        let width = ui.available_width();
+        let cols = ((width + gap) / (180.0 + gap)).floor().max(1.0) as usize;
+        let size = ((width + gap) / cols as f32 - gap).min(240.0);
+        // (a row's height with the gap under it, less the spacing `rows_in_page()` adds)
+        let rh = size + 44.0 + gap - ui.spacing().item_spacing.y;
+        rows_in_page(ui, rh, albums.len().div_ceil(cols), &mut |ui, range| {
+            for r in range {
+                ui.horizontal(|ui| {
+                    ui.spacing_mut().item_spacing.x = gap;
+                    for &a in albums.iter().skip(r * cols).take(cols) {
+                        self.album_card(ui, pal, a, size);
+                    }
+                });
+                ui.add_space(gap - ui.spacing().item_spacing.y);
+            }
+        });
     }
 
     fn album_page(&mut self, ui: &mut Ui, pal: &Palette, key: &str) {
@@ -1799,7 +1820,7 @@ impl Player {
     // ------------------------------------------------------ grouping pages ---
 
     /// Artists, Album Artists, Genres, Years and Composers: a card each, like the albums
-    /// (a mosaic of up to four of its album covers, the name, "N albums · M songs"); a
+    /// (its picture, `group_picture()`, the name, "N albums · M songs"); a
     /// click opens its page.  On Genres (2.3) the title row has Select: in select mode a
     /// click selects a card, and the row shows "N selected", Merge… (two or more),
     /// Rename… (one) and Done; Ctrl-click (Cmd-click on macOS) selects without it.
@@ -1906,6 +1927,29 @@ impl Player {
         }
     }
 
+    /// The picture of a group's card.  2.61 (the user's asks of 2026-12-27): an artist, album
+    /// artist or composer has its photo (`webinfo.rs person_picture()`), or, where there is none
+    /// or album covers were chosen, its covers, as the genres and years have: up to four of
+    /// them, or in a `round` picture (the Skin Head layout, a phone) one.
+    fn group_picture(&mut self, p: &egui::Painter, rect: Rect, kind: &'static str, name: &str, albums: &[usize], round: bool) {
+        use crate::webinfo::Picture;
+        let radius = if round { (rect.width() / 2.0).min(255.0) as u8 } else { 8 };
+        if crate::webinfo::is_person(kind, name) {
+            match self.person_picture(kind, name, albums) {
+                Picture::Chosen(tex, _) | Picture::Photo { tex, .. } => return cover(p, rect, Some(&tex), name, radius),
+                Picture::Wait => return cover(p, rect, None, name, radius),
+                Picture::Covers => {}
+            }
+        }
+        if !round {
+            return self.group_mosaic(p, rect, albums, name);
+        }
+        // (a phone's: the cover of the latest album, as on the artist's own page)
+        let one = if crate::phone::is_phone(p.ctx()) { self.latest_album(albums) } else { albums.first().copied() };
+        let tex = one.and_then(|a| self.covers.get(&self.lib.albums[a].key, &self.lib.album_paths[a]));
+        cover(p, rect, tex.as_ref(), name, radius);
+    }
+
     fn group_card(&mut self, ui: &mut Ui, pal: &Palette, kind: &'static str, i: usize, size: f32) {
         // 2.5: a genre's card can be dragged onto another (`genredrag.rs`); 2.6 (1o): so can the
         // cards of the other pages whose cards are chosen (not where they are shown elsewhere)
@@ -1923,10 +1967,9 @@ impl Player {
         let folder = crate::player::is_folder_group(kind, &name);
         self.group_cards.push((name.clone(), rect.intersect(ui.clip_rect()), folder));
         let crect = Rect::from_min_size(rect.min, vec2(size, size));
-        // issue #13 item 9: a phone's artists are round too, with the artist's photo (Android
-        // 1.3.1; before, their latest album's cover)
+        // issue #13 item 9: a phone's artists are round too (2.61: and the composers)
         let phone = crate::phone::is_phone(ui.ctx());
-        let round = (self.state.layout.skinhead() || phone) && matches!(kind, "artists" | "album_artists") && !folder;
+        let round = (self.state.layout.skinhead() || phone) && crate::webinfo::is_person(kind, &name);
         let radius = if round { (size / 2.0).min(255.0) as u8 } else { 8 };
         let drag = if multi { self.genre_card(ui, &resp, crect, kind, &name, &albums) } else { Default::default() };
         if drag.target {
@@ -1934,21 +1977,12 @@ impl Player {
             // (`genredrag::target_painter()`: past the grid's edges, which leave room for it)
             let big = crect.expand(size * (crate::genredrag::GROW - 1.0) / 2.0);
             let painter = crate::genredrag::target_painter(ui, crect);
-            self.group_mosaic(&painter, big, &albums, &name);
+            self.group_picture(&painter, big, kind, &name, &albums, false);
             painter.rect_stroke(big, CornerRadius::same(8), Stroke::new(3.0, pal.accent), egui::StrokeKind::Inside);
         } else if folder {
             folder_cover(ui.painter(), crect, pal);
-        } else if round {
-            // 2.11: the Skin Head layout's artists are round, with one cover (a phone's: the
-            // artist's photo, else the cover of the artist's latest album, `artist_icon()`)
-            let tex = if phone {
-                self.artist_icon(&name, &albums)
-            } else {
-                albums.first().copied().and_then(|a| self.covers.get(&self.lib.albums[a].key, &self.lib.album_paths[a]))
-            };
-            cover(ui.painter(), crect, tex.as_ref(), &name, radius);
         } else {
-            self.group_mosaic(ui.painter(), crect, &albums, &name);
+            self.group_picture(ui.painter(), crect, kind, &name, &albums, round);
         }
         if let Some(c) = label_kind(kind).and_then(|k| self.label_of(k, &name)) {
             crate::labels::paint_cover_dot(ui.painter(), crect, c, pal); // 2.3: its colour label
@@ -2079,6 +2113,9 @@ impl Player {
             }
             ui.close();
         }
+        if crate::webinfo::is_person(kind, name) {
+            ui.menu_button(tr!("Picture"), |ui| self.picture_menu(ui, kind, name)); // 2.61
+        }
         if self.menu_elsewhere(ui) {
             return; // 2.16
         }
@@ -2149,11 +2186,12 @@ impl Player {
         }
     }
 
-    /// One artist, album artist, genre, year or composer: its albums (artists) or songs,
-    /// Play, Shuffle and "…" (its menu).
+    /// One artist, album artist, genre, year or composer: its albums (artists), its songs
+    /// (genres, years) or both (composers, 2.61), Play, Shuffle and "…" (its menu).
     fn group_item_page(&mut self, ui: &mut Ui, pal: &Palette, kind: &'static str, name: &str) {
         // issue #13 item 9: a phone's artist page has the cover of the artist's latest album at its top
-        if crate::phone::is_phone(ui.ctx()) && matches!(kind, "artists" | "album_artists") {
+        // (Android 1.18.0: and a composer's)
+        if crate::phone::is_phone(ui.ctx()) && crate::webinfo::is_person(kind, name) {
             if let Some(gi) = self.lib.find_group(kind, name) {
                 return self.phone_artist_page(ui, pal, kind, gi);
             }
@@ -2186,6 +2224,10 @@ impl Player {
         let albums = self.lib.group_albums.get(kind).and_then(|v| v.get(gi)).cloned().unwrap_or_default();
         let songs = self.lib.groups(kind)[gi].tracks.len();
         let cards = matches!(kind, "artists" | "album_artists");
+        // 2.61 (the user's ask of 2026-12-27, "Composer page should also be like artist page"): a
+        // composer's page has an artist page's head and album cards, and its songs under them
+        // (an album often has songs of several composers)
+        let both = kind == "composers" && crate::webinfo::is_person(kind, &gname);
         let id = format!("group:{kind}:{gname}");
         let sort = Some(self.song_sort);
         let all = self.cached_list(&id, if cards { None } else { sort }, |p| {
@@ -2202,7 +2244,11 @@ impl Player {
         // 2.6 (1ac): an artist's album cards by title, a genre's (year's, composer's) songs
         // as a song list; Play and Shuffle play what is shown
         let filtering = self.page_filtering();
-        let shown_albums = if cards { self.filter_albums(&id, &albums) } else { albums.clone() };
+        let shown_albums = match () {
+            _ if cards => self.filter_albums(&id, &albums),
+            _ if both => self.filter_albums(&format!("{id}:albums"), &albums),
+            _ => albums.clone(),
+        };
         let list = if cards { all.clone() } else { self.filter_songs(&id, all.clone()) };
         // what Play and Shuffle play (worked out on the click): an artist's songs on the albums shown
         let play = |p: &Player| -> Vec<String> {
@@ -2227,7 +2273,7 @@ impl Player {
             crate::player::plural(songs, "song")
         } else if cards && filtering {
             format!("{word} · {}", of_count(shown_albums.len(), albums.len(), "album"))
-        } else if cards {
+        } else if cards || (both && !filtering) {
             let counts =
                 tr!("{a}, {b}", a = crate::player::plural(albums.len(), "album"), b = crate::player::plural(songs, "song"));
             format!("{word} · {counts}")
@@ -2237,6 +2283,30 @@ impl Player {
             format!("{word} · {}", crate::player::plural(songs, "song"))
         };
         let title_text = crate::player::group_label(kind, &gname);
+        if both {
+            let colour = self.artist_header(ui, pal, kind, &gname, &albums, &title_text, &sub, qname, &play);
+            crate::webinfo::paint_backdrop(ui, pal, backdrop, colour, ui.cursor().top() + 40.0);
+            ui.add_space(18.0);
+            if shown_albums.is_empty() && list.is_empty() {
+                return self.nothing_matches(ui, pal);
+            }
+            // (one page scrolling as a whole, as the Search page: only what is in view is drawn)
+            egui::ScrollArea::vertical().id_salt(("composer", &gname)).auto_shrink([false, false]).show(ui, |ui| {
+                if !shown_albums.is_empty() {
+                    ui.label(RichText::new(tr!("Albums")).font(look::title(17.0)).color(pal.text));
+                    ui.add_space(6.0);
+                    self.album_rows_in_page(ui, pal, &shown_albums);
+                }
+                if !list.is_empty() {
+                    ui.label(RichText::new(tr!("Songs")).font(look::title(17.0)).color(pal.text));
+                    ui.add_space(4.0);
+                    self.table_in_page = true;
+                    self.song_table(ui, pal, &list, qname, true);
+                    ui.add_space(12.0);
+                }
+            });
+            return;
+        }
         if cards {
             // 2.32: the artist's photo (else its latest album's cover) at the left, then the name,
             // the counts, Play and Shuffle, as on an album page
@@ -2367,9 +2437,8 @@ impl Player {
     }
 
     /// The Search page's Artists (2.6, issue #13): a tile each in one row, as large as the
-    /// Albums row's jackets and drawn as the Artists page's cards are (`group_card()`: a mosaic
-    /// of up to four of the artist's album covers, since the app has no pictures of artists,
-    /// the name, "N albums · M songs"); a click opens the artist's page, a right-click gives
+    /// Albums row's jackets and drawn as the Artists page's cards are (`group_card()`: the
+    /// artist's picture, the name, "N albums · M songs"); a click opens the artist's page, a right-click gives
     /// the artist's menu.  Each tile is also kept in `search_memo.links`.
     fn search_artists(&mut self, ui: &mut Ui, pal: &Palette, items: &[usize]) {
         ui.label(RichText::new(tr!("Artists")).font(look::title(17.0)).color(pal.text));
@@ -2987,7 +3056,7 @@ impl Player {
         let (comment, verdict) = self.details_extra(&track.path);
         let n_album = self.lib.album_of(&track.path).map(|a| a.tracks.len()).unwrap_or(0);
         let artists = if track.artist.is_empty() { vec![] } else { musiclib::split_artists(&track.artist, &self.lib.known) };
-        let pages = realhires::samename::page_names(artists.clone(), track); // 2.61
+        let pages = realhires::samename::page_names(artists.clone(), track); // 2.62
         let mut rows = song_details(track, n_album, &comment, verdict.as_ref(), &artists);
         rows.extend(crate::moodpages::detail_rows(self.moods.map.get(&track.path))); // 2.4: the estimated mood, tempo and key
         let genres = self.lib.genre_parts(&track.genre); // 2.6 (1d): each genre a link

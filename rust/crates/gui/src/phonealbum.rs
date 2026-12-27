@@ -22,6 +22,7 @@ use realhires::{n_, tr};
 use crate::icons::{self, Icon};
 use crate::look::{self, Palette};
 use crate::player::{Page, Player};
+use crate::webinfo::Picture;
 
 /// Whose options pop out of an album's or artist's page's ⋯ (`hero_buttons()`).
 #[derive(Clone, Debug, PartialEq)]
@@ -169,7 +170,7 @@ impl Player {
     pub(crate) fn phone_hero(&self) -> bool {
         match &self.page {
             Page::Album(k) => self.lib.album_index.contains_key(k),
-            Page::Group(kind, name) => matches!(*kind, "artists" | "album_artists") && self.lib.find_group(kind, name).is_some(),
+            Page::Group(kind, name) => crate::webinfo::is_person(kind, name) && self.lib.find_group(kind, name).is_some(),
             _ => false,
         }
     }
@@ -410,25 +411,22 @@ impl Player {
     /// then the artist's albums, two across. The picture is the photo the user chose, else the
     /// artist's photo from the internet, else the cover of the artist's latest album (Android
     /// 1.3.0, the user's ask of 2026-12-15: "Also get artist picture", as the desktop's pages
-    /// have had since 2.32).
+    /// have had since 2.32), or album covers where those were chosen (`person_picture()`).
+    /// Android 1.18.0 (the user's ask of 2026-12-27, "Composer page should also be like artist
+    /// page"): a composer's page too, with the composer's songs under the albums.
     pub(crate) fn phone_artist_page(&mut self, ui: &mut Ui, pal: &Palette, kind: &'static str, gi: usize) {
         let name = self.lib.groups(kind)[gi].name.clone();
         let albums = self.lib.group_albums.get(kind).and_then(|v| v.get(gi)).cloned().unwrap_or_default();
         let songs = self.lib.groups(kind)[gi].tracks.len();
         let panel = ui.max_rect();
-        let known = self.artist_known(&name, &albums).map(|k| (k.tex.clone(), k.colour, k.entry.clone()));
-        let about = known.as_ref().map(|k| k.2.clone()).filter(|e| !e.text.trim().is_empty());
-        let photo = match self.artist_chosen(&name) {
-            Some((tex, colour)) => Some((tex, colour)),
-            None => known.and_then(|(tex, colour, _)| tex.map(|t| (t, colour))),
-        };
-        let (bg, picture) = match (photo, self.latest_album(&albums)) {
-            (Some((tex, colour)), _) => (colour_tint(colour, pal), Some(tex)),
-            (None, Some(i)) => {
+        let about = self.artist_known(kind, &name, &albums).map(|k| k.entry.clone()).filter(|e| !e.text.trim().is_empty());
+        let (bg, picture) = match (self.person_picture(kind, &name, &albums), self.latest_album(&albums)) {
+            (Picture::Chosen(tex, colour) | Picture::Photo { tex, colour, .. }, _) => (colour_tint(colour, pal), Some(tex)),
+            (Picture::Covers, Some(i)) => {
                 let key = self.lib.albums[i].key.clone();
                 (tint(self, &key, pal), self.covers.get_large(&key, &self.lib.album_paths[i]))
             }
-            (None, None) => (pal.bg, None),
+            _ => (pal.bg, None),
         };
         let counts = tr!("{a} · {b}", a = crate::player::plural(albums.len(), "album"), b = crate::player::plural(songs, "song"));
         let title = crate::player::group_label(kind, &name);
@@ -468,6 +466,16 @@ impl Player {
                         }
                     });
                     ui.add_space(8.0);
+                }
+                if kind == "composers" {
+                    let sort = Some(self.song_sort);
+                    let list = self.cached_list(&format!("group:{kind}:{name}"), sort, |p| {
+                        crate::player::sort_tracks(p.lib.groups(kind)[gi].tracks.iter().collect(), sort).iter().map(|t| t.path.clone()).collect()
+                    });
+                    ui.add_space(8.0);
+                    ui.label(RichText::new(tr!("Songs")).font(look::title(20.0)).color(pal.text));
+                    ui.add_space(4.0);
+                    self.phone_song_rows_in_page(ui, pal, &list, &name);
                 }
                 ui.add_space(24.0);
             });
@@ -709,7 +717,7 @@ impl Player {
                 done = true;
             }
         }
-        // 2.61: or by another artist of that name
+        // 2.62: or by another artist of that name
         if let Some((artist, tag)) = self.same_name_offer(idx) {
             if let Some(tag) = tag {
                 if sheet_row(ui, pal, Icon::Person, &tr!("Same Artist as “{name}”", name = tag), true, "sheet_same_artist") {
@@ -1221,9 +1229,9 @@ impl Player {
     fn group_sheet(&mut self, ui: &mut Ui, pal: &Palette, kind: &'static str, name: &str, card: bool) -> bool {
         let Some(gi) = self.lib.find_group(kind, name) else { return true };
         let albums = self.lib.group_albums.get(kind).and_then(|v| v.get(gi)).cloned().unwrap_or_default();
-        let round = matches!(kind, "artists" | "album_artists");
-        // (an artist's photo, Android 1.3.1)
-        let picture = if round { self.artist_icon(name, &albums) } else { self.latest_album(&albums).and_then(|i| self.covers.get(&self.lib.albums[i].key, &self.lib.album_paths[i])) };
+        let round = crate::webinfo::is_person(kind, name);
+        // (an artist's photo, Android 1.3.1; a composer's, 1.18.0)
+        let picture = if round { self.artist_icon(kind, name, &albums) } else { self.latest_album(&albums).and_then(|i| self.covers.get(&self.lib.albums[i].key, &self.lib.album_paths[i])) };
         let paths = self.group_songs(kind, name);
         let small = format!("{} | {}", crate::player::plural(albums.len(), "album"), crate::player::plural(paths.len(), "song"));
         let word = match kind {
@@ -1253,6 +1261,9 @@ impl Player {
             done = true;
         }
         // (no Add to a Playlist: the page's + does it)
+        if round {
+            crate::popmenu::sub(ui, Icon::Person, tr!("Picture"), |ui| self.picture_menu(ui, kind, name)); // Android 1.18.0
+        }
         if self.connlib.is_connected() {
             done |= self.download_row(ui, pal, "sheet_download", &paths);
             self.menu_elsewhere(ui);

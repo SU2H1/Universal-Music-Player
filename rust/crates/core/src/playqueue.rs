@@ -530,7 +530,7 @@ impl PlayQueue {
         }
         let key = |s: &Song| match mode {
             "genre" => s.genre_key(),
-            // 2.61: of two artists with the same name the one of the song playing
+            // 2.62: of two artists with the same name the one of the song playing
             "artist" => samename::name_key(&samename::page_name(&s.artist_key(), || s.album_key())),
             _ => s.album_key(),
         };

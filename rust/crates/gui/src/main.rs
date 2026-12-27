@@ -140,7 +140,7 @@ mod pins210;
 mod pastelyrics;
 mod places;
 mod renaming;
-mod samenames; // 2.61: two artists with the same name kept apart
+mod samenames; // 2.62: two artists with the same name kept apart
 mod songselect;
 mod player;
 mod pointer;

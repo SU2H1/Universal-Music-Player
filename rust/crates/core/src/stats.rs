@@ -499,7 +499,7 @@ fn play_genres(p: &Play, known: &std::collections::HashSet<String>) -> Vec<Strin
     if v.is_empty() { vec!["Unknown Genre".to_string()] } else { v }
 }
 
-/// 2.61: the artist of a play as the app calls them, so that two with the same name are two
+/// 2.62: the artist of a play as the app calls them, so that two with the same name are two
 /// (`samename.rs`).
 fn page_of(p: &Play, artist: &str) -> String {
     samename::page_name(artist, || samename::album_key(&p.album, &p.album_artist, &p.artist))

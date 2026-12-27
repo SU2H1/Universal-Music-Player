@@ -348,7 +348,7 @@ pub enum NameAction {
     NewConnectedProfile,
     /// 2.30 (issue #13 item 31): the address of this song's music video
     VideoUrl(String),
-    /// 2.61: what the app calls the artist of this album (its key), who only shares the name of
+    /// 2.62: what the app calls the artist of this album (its key), who only shares the name of
     /// the artist whose page is shown
     SameName { artist: String, album: String },
     /// 2.44: New Mood… (these songs go into it) and Edit Mood… (its name), and whether the app
@@ -570,7 +570,7 @@ impl LibView {
     }
 
     /// The artists of a song's artist field (`musiclib::split_artists()`), each a link: the
-    /// names of their pages (2.61: two artists with the same name have a page each, and
+    /// names of their pages (2.62: two artists with the same name have a page each, and
     /// `samenames::shown_name()` is what a song shows).
     pub fn artists_of(&self, t: &Track) -> Vec<String> {
         self.artist_pages_of(t).into_iter().map(|(_, page)| page).collect()
@@ -1380,7 +1380,7 @@ impl Player {
         let profile_list = realhires::profiles::Profiles::load(None);
         realhires::profiles::set_active(profile_list.in_use());
         let mut state = realhires::profiles::load_state();
-        // 2.61: the artists that share a name, before the library is grouped
+        // 2.62: the artists that share a name, before the library is grouped
         realhires::samename::use_names(&state.same_names);
         phone_volume(&mut state);
         let tracks = Library::open(None).map(|l| l.tracks()).unwrap_or_default();
@@ -1750,7 +1750,7 @@ impl Player {
             let mut read = LibView::new(tracks);
             self.hidden_albums_follow(&read); // 2.42
             if self.same_names_follow(&read) {
-                read = LibView::new(read.tracks); // 2.61: grouped again with the albums' new keys
+                read = LibView::new(read.tracks); // 2.62: grouped again with the albums' new keys
             }
             self.lib = read.keeping(&mut self.lib).hiding(&self.state.hidden_albums);
             self.follow_album_page();
@@ -2768,7 +2768,7 @@ impl Player {
     /// artist of the library opens the first artist `split_artists()` gives.
     pub fn open_artist(&mut self, name: &str) {
         let mut names = vec![name.to_string()];
-        names.extend(self.state.same_names_of(name)); // 2.61: all of their songs may be another's
+        names.extend(self.state.same_names_of(name)); // 2.62: all of their songs may be another's
         names.extend(musiclib::split_artists(name, &self.lib.known).into_iter().take(1));
         for n in &names {
             for kind in ["artists", "album_artists"] {
@@ -2813,7 +2813,7 @@ impl Player {
             i18n::fill(i18n::tr(texts.prompt), &[("name", name.to_string())])
         };
         let initial = if unknown { "" } else { name };
-        // 2.61: an artist the app calls by a name of its own: no tag is written
+        // 2.62: an artist the app calls by a name of its own: no tag is written
         if let Some(tag) = realhires::samename::tag_name(name).filter(|_| kind != "genres" && kind != "years") {
             let prompt = tr!("What should the app call “{name}”? The files keep the name “{tag}”.", name = name, tag = tag);
             return self.ask_name_with(i18n::tr(texts.title), &prompt, initial, NameAction::RenameGroup(kind, name.to_string()), vec![]);
@@ -2889,7 +2889,7 @@ impl Player {
         if crate::renaming::per_song(kind) && self.tag_job.as_ref().is_some_and(|j| !j.done()) {
             return Err(tr!("Songs are still being changed; try again when that has finished.").into());
         }
-        // 2.61: artists with the same name, renamed or made one again only in the app
+        // 2.62: artists with the same name, renamed or made one again only in the app
         if matches!(kind, "artists" | "album_artists" | "composers") {
             if let Some(done) = self.same_names_only(names, text, merge) {
                 return done;
@@ -2917,7 +2917,7 @@ impl Player {
                     realhires::tagedit::clean_value(&musiclib::renamed_genres(&t.genre, &from, &new, &self.lib.known_genres))
                 } else if kind == "composers" && !realhires::pyunicode::strip(&t.composer).is_empty() {
                     // 2.9.1: in a field of several composers only the composers renamed change
-                    let from = realhires::samename::in_tags(&from, t); // 2.61
+                    let from = realhires::samename::in_tags(&from, t); // 2.62
                     realhires::tagedit::clean_value(&musiclib::renamed_artists(&t.composer, &from, &new, &self.lib.known_composers))
                 } else {
                     new.clone()
@@ -3575,7 +3575,7 @@ impl Player {
             NameAction::RenameProfile(id) => self.rename_profile(&id, text)?,
             NameAction::NewConnectedProfile => self.new_connected_profile(text)?,
             NameAction::VideoUrl(path) => self.set_video_url(&path, text)?,
-            NameAction::SameName { artist, album } => self.same_name_given(&artist, &album, text)?, // 2.61
+            NameAction::SameName { artist, album } => self.same_name_given(&artist, &album, text)?, // 2.62
             NameAction::NewMood { songs, auto } => self.new_mood(text, auto, &songs)?, // 2.44
             NameAction::EditMood { name, auto } => self.edit_mood(&name, text, auto)?,
             NameAction::RenameTheme(old) => {

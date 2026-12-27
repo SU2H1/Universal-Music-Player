@@ -46,9 +46,10 @@ fn texts_of(out: &egui::FullOutput) -> (Texts, usize) {
                 out.push((t.galley.text().to_string(), Rect::from_min_size(t.pos, t.galley.size())))
             }
             egui::Shape::Mesh(m) if m.texture_id == egui::TextureId::default() && m.vertices.len() == 4 => {
-                // the header's backdrop: four vertices, the top two of one colour
+                // the header's backdrop: four vertices, the top two of one colour (none seen
+                // through, as those of the fade at the edge of a page that scrolls)
                 let v = &m.vertices;
-                let wide = v[1].pos.x - v[0].pos.x > 500.0;
+                let wide = v[1].pos.x - v[0].pos.x > 500.0 && v.iter().all(|v| v.color.a() == 255);
                 if wide && v[0].color == v[1].color && v[2].color == v[3].color && v[0].color != v[2].color {
                     *meshes += 1;
                 }
@@ -225,6 +226,11 @@ fn fake_services() -> Fake {
                     json(r#"{"id":"a1","relations":[{"type":"wikidata","url":{"resource":"https://www.wikidata.org/wiki/Q201"}}]}"#.into())
                 } else if path.starts_with("/ws/2/artist?") {
                     json(r#"{"artists":[]}"#.into())
+                } else if path.starts_with("/ws/2/work?") && path.contains("Slow+Rain") {
+                    // 2.61: the composer, who has the band's photo and article here
+                    json(r#"{"works":[{"id":"w1","score":100,"title":"Slow Rain","relations":[{"type":"composer","artist":{"id":"a1","name":"Ada Writer"}}]}]}"#.into())
+                } else if path.starts_with("/ws/2/work?") {
+                    json(r#"{"works":[]}"#.into())
                 } else if path.starts_with("/wikidata/w/api.php")
                     && path.contains("wbgetentities")
                     && path.contains("Q101")
@@ -281,6 +287,16 @@ fn fake_services() -> Fake {
     Fake { url, seen, slow, refuse }
 }
 
+/// 2.61: who wrote the songs of the tests about composers ("": the others have no composer).
+fn composer_of(title: &str) -> &'static str {
+    match title {
+        "Slow Rain" | "Small Hours" => "Ada Writer",
+        "Overture" => "The Example Band", // an artist of the library too
+        "Coda" => "Nobody Known",
+        _ => "",
+    }
+}
+
 /// A player whose library holds `songs` (title, artist, album, year), each a short tone; a
 /// red cover.png beside the songs of `covered`.
 fn player(ctx: &egui::Context, tmp: &std::path::Path, songs: &[(&str, &str, &str, &str)], covered: &str) -> Player {
@@ -304,6 +320,7 @@ fn player_with(ctx: &egui::Context, tmp: &std::path::Path, songs: &[(&str, &str,
             format!("album={album}"),
             format!("date={year}"),
             format!("track={}", i + 1),
+            format!("composer={}", composer_of(title)),
         ];
         let mut args: Vec<&str> = vec!["-v", "error", "-y", "-f", "lavfi", "-i", &src];
         for m in &meta {
@@ -593,13 +610,13 @@ fn a_hidden_album_looks_the_artist_up_again_242() {
     let _ = std::fs::remove_dir_all(&tmp);
 }
 
-/// 2.61: two artists with the same name are looked up each by their own albums, under the name in
+/// 2.62: two artists with the same name are looked up each by their own albums, under the name in
 /// the tags, and keep what was found apart; a photo the user chose goes with a new name.
 #[test]
-fn two_artists_with_one_name_are_looked_up_apart_261() {
+fn two_artists_with_one_name_are_looked_up_apart_262() {
     let _env = crate::TEST_ENV.lock().unwrap_or_else(|e| e.into_inner());
     i18n::set_thread_language("English");
-    let tmp = std::env::temp_dir().join(format!("rhr-webinfo261-{}", std::process::id()));
+    let tmp = std::env::temp_dir().join(format!("rhr-webinfo262-{}", std::process::id()));
     isolate(&tmp);
     let fake = fake_services();
     let _server = Server;
@@ -969,4 +986,271 @@ fn the_artist_cards_show_the_photo_131() {
     }
     drop(p);
     let _ = std::fs::remove_dir_all(&tmp);
+}
+
+/// Where the pictures of the page with the texture `id` are drawn (the desktop's window).
+fn drawn(ctx: &egui::Context, p: &mut Player, id: egui::TextureId) -> Vec<Rect> {
+    fn walk(shape: &egui::Shape, id: egui::TextureId, out: &mut Vec<Rect>) {
+        match shape {
+            egui::Shape::Rect(r) if r.fill_texture_id() == id => out.push(r.rect),
+            egui::Shape::Vec(v) => v.iter().for_each(|s| walk(s, id, out)),
+            _ => {}
+        }
+    }
+    let raw = egui::RawInput { screen_rect: Some(Rect::from_min_size(pos2(0.0, 0.0), vec2(W, H))), ..Default::default() };
+    let out = ctx.run_ui(raw, |ui| p.ui(ui));
+    let mut v = vec![];
+    out.shapes.iter().for_each(|s| walk(&s.shape, id, &mut v));
+    out.drop_without_applying_deltas();
+    v
+}
+
+/// A right click (a secondary press and release) at `at`.
+fn right_click(ctx: &egui::Context, p: &mut Player, at: egui::Pos2) {
+    let button = |pressed| Event::PointerButton { pos: at, button: egui::PointerButton::Secondary, pressed, modifiers: Default::default() };
+    run(ctx, p, vec![Event::PointerMoved(at)]);
+    run(ctx, p, vec![button(true)]);
+    run(ctx, p, vec![button(false)]);
+    settle(ctx, p, 2);
+}
+
+/// Click the text `what`, the last one drawn (a menu is over the page).
+fn click_text(ctx: &egui::Context, p: &mut Player, what: &str) {
+    let (texts, _) = settle(ctx, p, 1);
+    let at = texts.iter().rev().find(|(t, _)| t == what).map(|(_, r)| r.center());
+    click(ctx, p, at.unwrap_or_else(|| panic!("{what:?} is not drawn: {texts:?}")));
+}
+
+/// 2.61 (the user's asks of 2026-12-27: "you should be able to pick whether jacket image or wiki
+/// image", "default should be wiki image, no wiki image fall back is jacket image", "Composer page
+/// should also be like artist page"): the cards of Artists and Composers show the photo from
+/// Wikipedia, or the album covers where there is none; the button beside Select chooses for the
+/// page, the card's Picture menu for one of them; both are kept; a composer's page has the photo,
+/// the description, the album cards and the songs.
+#[test]
+fn photos_or_covers_on_artists_and_composers_261() {
+    let _env = crate::TEST_ENV.lock().unwrap_or_else(|e| e.into_inner());
+    i18n::set_thread_language("English");
+    let tmp = std::env::temp_dir().join(format!("rhr-webinfo262-{}", std::process::id()));
+    isolate(&tmp);
+    let fake = fake_services();
+    let _server = Server;
+    std::env::set_var(realhires::webinfo::SERVER_ENV, &fake.url);
+    let ctx = egui::Context::default();
+    let songs = [
+        ("Headlights", "The Example Band", "Night Drive", "2024"),
+        ("Overture", "The Example Band", "Night Drive", "2024"),
+        ("Slow Rain", "Lone Fiddler", "Quiet Hours", "2010"),
+        ("Small Hours", "Lone Fiddler", "Quiet Hours", "2010"),
+        ("Coda", "Lone Fiddler", "Unknown Shores", "2021"),
+    ];
+    let mut p = player(&ctx, &tmp, &songs, "Night Drive");
+    let photo = |p: &Player, key: &str| p.webinfo.artists.get(key).and_then(|a| a.as_ref()).and_then(|a| a.tex.as_ref()).map(|t| t.id());
+    let (band, writer) = (realhires::webinfo::artist_key("The Example Band", &["en"]), realhires::webinfo::composer_key("Ada Writer", &["en"]));
+    let card = |p: &Player, name: &str| p.group_cards.iter().find(|c| c.0 == name).unwrap_or_else(|| panic!("the card of {name}: {:?}", p.group_cards)).1;
+    let night = p.lib.albums.iter().position(|a| a.title == "Night Drive").unwrap();
+    let cover = |p: &mut Player| {
+        let (key, paths) = (p.lib.albums[night].key.clone(), p.lib.album_paths[night].clone());
+        p.covers.get(&key, &paths).map(|t| t.id())
+    };
+
+    // ---- Artists: the photo by itself; the fiddler has none, so a cover (here a placeholder)
+    p.go(Page::Artists);
+    run_until(&ctx, &mut p, "the band's photo", |p| photo(p, &band).is_some());
+    let tex = photo(&p, &band).unwrap();
+    let at = drawn(&ctx, &mut p, tex);
+    assert_eq!(at.len(), 1, "one photo: {at:?}");
+    let on = card(&p, "The Example Band");
+    assert!(on.expand(1.0).contains_rect(at[0]) && at[0].width() > 100.0, "on the band's card {on:?}: {at:?}");
+    assert!(!p.state.to_json().get("card_pictures").is_some(), "nothing is written before something is chosen");
+
+    // ---- the page's button: Album Covers, kept, and back
+    let button = p.webinfo.page_button.expect("the button beside Select");
+    assert!(button.right() < W && button.bottom() < 200.0, "{button:?}");
+    click(&ctx, &mut p, button.center());
+    click_text(&ctx, &mut p, "Album Covers");
+    assert_eq!(p.state.page_picture("artists"), playerstate::PICTURE_COVER);
+    assert!(drawn(&ctx, &mut p, tex).is_empty(), "no photo on the page of covers");
+    run_until(&ctx, &mut p, "the cover", |p| p.covers.colour(&p.lib.albums[night].key).is_some());
+    let jacket = cover(&mut p).expect("the cover's texture");
+    assert!(!drawn(&ctx, &mut p, jacket).is_empty(), "the jacket is on the band's card");
+    let cfg = p.scanner.cfg.clone();
+    drop(p);
+    let mut p = restart(&ctx, songs.len(), cfg);
+    p.go(Page::Artists);
+    settle(&ctx, &mut p, 3);
+    assert_eq!(p.state.page_picture("artists"), playerstate::PICTURE_COVER, "kept");
+    assert_eq!(p.state.page_picture("composers"), playerstate::PICTURE_PHOTO, "each page its own");
+
+    // ---- one artist its own: the photo although the page shows covers
+    let at = card(&p, "The Example Band").center();
+    right_click(&ctx, &mut p, at);
+    click_text(&ctx, &mut p, "Picture");
+    click_text(&ctx, &mut p, "Wikipedia Photo");
+    assert_eq!(p.state.own_picture("the example band"), Some(playerstate::PICTURE_PHOTO));
+    run_until(&ctx, &mut p, "the photo again", |p| photo(p, &band).is_some());
+    let tex = photo(&p, &band).unwrap();
+    assert_eq!(drawn(&ctx, &mut p, tex).len(), 1, "the photo on that card");
+    // its page follows, with the description whatever the picture
+    p.go(Page::Group("artists", "The Example Band".into()));
+    settle(&ctx, &mut p, 3);
+    assert_eq!(drawn(&ctx, &mut p, tex).len(), 1, "and at the top of its page");
+    let picture = p.webinfo.picture_rect.unwrap().center();
+    right_click(&ctx, &mut p, picture);
+    click_text(&ctx, &mut p, "Album Covers");
+    assert_eq!(p.state.own_picture("The Example Band"), None, "the page's own choice is kept as none");
+    let (texts, _) = settle(&ctx, &mut p, 2);
+    assert!(drawn(&ctx, &mut p, tex).is_empty() && has(&texts, "The Example Band is an English band"), "the cover, and the description");
+
+    // ---- a photo of the user's own comes first, until another picture is chosen for the artist
+    let mine = tmp.join("mine.png");
+    std::fs::write(&mine, picture_of_mine()).unwrap();
+    p.set_artist_photo("The Example Band", &mine);
+    let own = p.artist_chosen("The Example Band").expect("the chosen photo").0.id();
+    assert_eq!(drawn(&ctx, &mut p, own).len(), 1);
+    right_click(&ctx, &mut p, picture);
+    click_text(&ctx, &mut p, "Album Covers");
+    assert!(drawn(&ctx, &mut p, own).is_empty() && p.artist_chosen("The Example Band").is_some(), "the file is kept");
+    right_click(&ctx, &mut p, picture);
+    click_text(&ctx, &mut p, "Your Photo");
+    assert_eq!(drawn(&ctx, &mut p, own).len(), 1, "and chosen again");
+
+    // ---- Composers: the writer's photo, found through a song; the band's own photo
+    p.reset_artist_photo("The Example Band");
+    p.go(Page::Composers);
+    run_until(&ctx, &mut p, "the composer's photo", |p| photo(p, &writer).is_some() && photo(p, &band).is_some());
+    let (w, b) = (photo(&p, &writer).unwrap(), photo(&p, &band).unwrap());
+    let (at_w, at_b) = (drawn(&ctx, &mut p, w), drawn(&ctx, &mut p, b));
+    assert!(at_w.len() == 1 && card(&p, "Ada Writer").expand(1.0).contains_rect(at_w[0]), "{at_w:?}");
+    assert!(at_b.len() == 1 && card(&p, "The Example Band").expand(1.0).contains_rect(at_b[0]), "a composer who is an artist: {at_b:?}");
+    assert!(p.group_cards.last().is_some_and(|c| c.2), "the songs without a composer stay a folder, last");
+    let seen = fake.seen.lock().unwrap().clone();
+    assert!(seen.iter().any(|(x, _)| x.starts_with("/ws/2/work?") && x.contains("Slow+Rain") && x.contains("Ada+Writer")), "{seen:?}");
+    assert!(!seen.iter().any(|(x, _)| x.starts_with("/ws/2/work?") && x.contains("Overture")), "an artist is not looked up twice");
+    // the Sort button, as Artists has it
+    assert_eq!(p.card_order("composers"), ("name", false));
+    p.set_card_order("composers", "songs", true);
+    settle(&ctx, &mut p, 2);
+    assert_eq!(p.group_cards[0].0, "Ada Writer", "two songs");
+    assert!(p.group_cards.last().is_some_and(|c| c.2), "the folder last in any order");
+
+    // ---- a composer's page: the photo, the description, the albums and the songs
+    p.go(Page::Group("composers", "Ada Writer".into()));
+    let (texts, backdrops) = settle(&ctx, &mut p, 4);
+    assert_eq!((drawn(&ctx, &mut p, w).len(), backdrops), (1, 1), "the photo on its colour");
+    assert!(has(&texts, "Composer · 1 album, 2 songs") && has(&texts, "The Example Band is an English band"), "{texts:?}");
+    let y = |what: &str| texts.iter().find(|(t, _)| t == what).map(|(_, r)| r.top()).unwrap_or_else(|| panic!("{what}: {texts:?}"));
+    assert!(y("Albums") < y("Quiet Hours") && y("Quiet Hours") < y("Songs"), "the album cards, then the songs");
+    assert!(y("Slow Rain") > y("Songs"), "{texts:?}");
+    // (the page scrolls as a whole under its head: the songs come up on a low window)
+    run(&ctx, &mut p, vec![Event::PointerMoved(pos2(600.0, 600.0)), wheel(-2000.0)]);
+    let (texts, _) = settle(&ctx, &mut p, 3);
+    let bottom = |what: &str| texts.iter().find(|(t, _)| t == what).map(|(_, r)| r.bottom()).unwrap_or(f32::MAX);
+    assert!(bottom("Small Hours") < H && bottom("Composer · 1 album, 2 songs") < 300.0, "{texts:?}");
+    assert!(!has(&texts, "Coda"), "only the composer's songs");
+    // the folder of the songs without one keeps its plain list
+    p.go(Page::Group("composers", p.lib.composers.last().unwrap().name.clone()));
+    let (texts, backdrops) = settle(&ctx, &mut p, 3);
+    assert!(backdrops == 0 && p.webinfo.picture_rect.is_none() && has(&texts, "Headlights"), "{texts:?}");
+
+    // ---- photos beyond the limit leave the memory unless they are shown, and come back
+    p.go(Page::Composers);
+    settle(&ctx, &mut p, 3);
+    p.webinfo_let_photos_go(0);
+    assert!(photo(&p, &writer).is_some() && photo(&p, &band).is_some(), "both are on the page");
+    p.go(Page::AllSongs);
+    settle(&ctx, &mut p, 3);
+    p.webinfo_let_photos_go(1);
+    assert_eq!([photo(&p, &writer), photo(&p, &band)].iter().flatten().count(), 1, "one is kept");
+    let n = fake.seen.lock().unwrap().len();
+    p.go(Page::Composers);
+    run_until(&ctx, &mut p, "the photo from the store", |p| photo(p, &writer).is_some() && photo(p, &band).is_some());
+    assert_eq!(fake.seen.lock().unwrap().len(), n, "nothing is asked again");
+    drop(p);
+    let _ = std::fs::remove_dir_all(&tmp);
+}
+
+fn picture_of_mine() -> Vec<u8> {
+    picture(120, 120, [20, 40, 220])
+}
+
+/// Android 1.18.0: the same on a phone: a composer's page has the photo across its top, the albums
+/// and the songs; its ⋯ has Picture; the button beside the page's search chooses for the page.
+#[test]
+fn the_phone_composer_page_118() {
+    let _env = crate::TEST_ENV.lock().unwrap_or_else(|e| e.into_inner());
+    i18n::set_thread_language("English");
+    let tmp = std::env::temp_dir().join(format!("rhr-webinfo118-{}", std::process::id()));
+    isolate(&tmp);
+    let fake = fake_services();
+    let _server = Server;
+    let _metered = Metered;
+    Metered::on(false);
+    std::env::set_var(realhires::webinfo::SERVER_ENV, &fake.url);
+    let ctx = egui::Context::default();
+    let songs = [("Slow Rain", "Lone Fiddler", "Quiet Hours", "2010"), ("Small Hours", "Lone Fiddler", "Quiet Hours", "2010")];
+    let mut p = player(&ctx, &tmp, &songs, "Quiet Hours");
+    for _ in 0..3 {
+        phone_frame(&ctx, &mut p, vec![]);
+    }
+    let writer = realhires::webinfo::composer_key("Ada Writer", &["en"]);
+    p.go(Page::Composers);
+    let t0 = Instant::now();
+    let photo = loop {
+        let (_, pictures) = phone_frame(&ctx, &mut p, vec![]);
+        let tex = p.webinfo.artists.get(&writer).and_then(|a| a.as_ref()).and_then(|a| a.tex.as_ref()).map(|t| t.id());
+        if let Some(tex) = tex.filter(|t| pictures.iter().any(|(id, _)| id == t)) {
+            break tex;
+        }
+        assert!(t0.elapsed() < Duration::from_secs(20), "timed out waiting for the card's photo: {:?}", fake.seen.lock().unwrap());
+        std::thread::sleep(Duration::from_millis(10));
+    };
+    // the composer's page
+    p.go(Page::Group("composers", "Ada Writer".into()));
+    for _ in 0..3 {
+        phone_frame(&ctx, &mut p, vec![]);
+    }
+    let (texts, pictures) = phone_frame(&ctx, &mut p, vec![]);
+    assert!(pictures.iter().any(|(id, r)| *id == photo && r.width() >= 411.0 && r.top() <= 0.5), "the photo at the top: {pictures:?}");
+    assert!(p.phone.hit("artist_about").is_some() && has(&texts, "Albums"), "{texts:?}");
+    // its songs, further down the page
+    for _ in 0..3 {
+        phone_frame(&ctx, &mut p, vec![Event::PointerMoved(pos2(200.0, 600.0)), wheel(-2000.0)]);
+    }
+    let (texts, _) = phone_frame(&ctx, &mut p, vec![]);
+    assert!(has(&texts, "Songs") && has(&texts, "Slow Rain") && has(&texts, "Small Hours"), "{texts:?}");
+    let row = p.phone.rows.iter().find(|(path, _, _)| p.lib.track(path).is_some_and(|t| t.title == "Small Hours")).expect("the song's row").1;
+    assert!(row.bottom() < 915.0, "{row:?}");
+    phone_tap(&ctx, &mut p, pos2(row.left() + 120.0, row.center().y));
+    assert!(p.now.as_ref().is_some_and(|n| p.lib.track(&n.path).is_some_and(|t| t.title == "Small Hours")), "a tap plays it");
+    // Picture in its ⋯
+    let more = p.phone.hit("hero_more").expect("⋯").center();
+    phone_tap(&ctx, &mut p, more);
+    let tap_text = |p: &mut Player, what: &str| {
+        let (texts, _) = phone_frame(&ctx, p, vec![]);
+        let at = texts.iter().rev().find(|(t, _)| t == what).map(|(_, r)| r.center());
+        phone_tap(&ctx, p, at.unwrap_or_else(|| panic!("{what:?} is not drawn: {texts:?}")));
+    };
+    tap_text(&mut p, "Picture");
+    tap_text(&mut p, "Album Covers");
+    assert_eq!(p.state.own_picture("Ada Writer"), Some(playerstate::PICTURE_COVER));
+    let (_, pictures) = phone_frame(&ctx, &mut p, vec![]);
+    assert!(!pictures.iter().any(|(id, _)| *id == photo), "the album's cover instead: {pictures:?}");
+    // the page's button
+    p.phone_back();
+    p.go(Page::Composers);
+    for _ in 0..3 {
+        phone_frame(&ctx, &mut p, vec![]);
+    }
+    let button = p.webinfo.page_button.expect("the button beside the search icon");
+    assert!(button.right() < 412.0 && button.bottom() < 200.0, "{button:?}");
+    phone_tap(&ctx, &mut p, button.center());
+    tap_text(&mut p, "Album Covers");
+    assert_eq!(p.state.page_picture("composers"), playerstate::PICTURE_COVER);
+    drop(p);
+    let _ = std::fs::remove_dir_all(&tmp);
+}
+
+fn wheel(dy: f32) -> Event {
+    Event::MouseWheel { unit: egui::MouseWheelUnit::Point, delta: vec2(0.0, dy), phase: egui::TouchPhase::Move, modifiers: Default::default(), source: egui::MouseWheelSource::Unknown }
 }

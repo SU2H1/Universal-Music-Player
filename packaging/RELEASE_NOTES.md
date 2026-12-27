@@ -1,17 +1,17 @@
 **Desktop version.** This release is the desktop app for Windows, macOS and Linux. The Android app is separate and is not part of this release.
 
-## What's new in 2.60.0
+## What's new in 2.62.0
 
-### Your phone as the remote for Karaoke
+### Two artists with the same name
 
-Every phone and computer that is paired with this player can now work the Karaoke add-on here. It needs Karaoke 1.9.0 (**Settings → Add-ons → Browse add-ons…**), and Android 1.16.0 on the phone.
+When two artists share a name, their albums were on one page: Doja Cat's "Planet Her" on the page of Eve, the Japanese singer, because the American rapper Eve is a guest on it. Now each of them can have a page, and you do not have to edit any tags.
 
-- **While a song is sung**: change the key, skip an instrumental part, turn the original singer on, off or down, pause, jump in the song, finish and see the score.
-- **The next songs**: look for a song in your library and sing it now, or reserve it. The list of reservations shows the songs in their order, on the phone and on this computer, and the next one begins by itself.
+- **Tell them apart:** open the artist's page, right-click the album that is not theirs and choose **Different Artist with the Same Name…**. The app asks what it should call the other artist ("Eve (2)" is filled in), and the album moves to that artist's own page. If you had hidden the album, **Show 1 hidden album** under the page's counts brings it into view first.
+- **They are two artists everywhere:** on Artists, Album Artists and Composers, in the search, Your Stats, shuffle and For You, each with their own photo and description.
+- **Your files stay as they are:** only the app uses the new name, and your songs and albums go on showing the name in their tags.
+- **Changed your mind?** **Same Artist as “Eve”** in the album's menu takes it back. **Rename artist…** changes what the app calls the other one, and choosing both artists and **Merge…** makes them one again.
 
-In the phone's app it is on the Library page while this computer's library is in use, and in the **⋯** menu beside this computer on the **Network** page. A phone without the app opens the address shown under **Settings → Network** in its browser and finds a tab for Karaoke there. **Let paired computers control this player** has to be on, on the same page.
-
-Other add-ons can have a remote of this kind too: see "A remote" in [docs/components.md](https://github.com/SU2H1/Universal-Music-Player/blob/main/docs/components.md).
+To find the photo and description of the other artist, the app may also send the title and the album of one or two of their songs to MusicBrainz, together with the artist's name in the tags.
 
 ## Download
 

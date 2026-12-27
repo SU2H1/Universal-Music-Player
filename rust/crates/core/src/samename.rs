@@ -1,4 +1,4 @@
-//! 2.61 (the user's ask of 2026-12-27, "Same name but different artist, how to fix?"): two
+//! 2.62 (the user's ask of 2026-12-27, "Same name but different artist, how to fix?"): two
 //! artists with the same name kept apart, without changing a tag.
 //!
 //! The tags of a song only say "Eve", whichever Eve it is.  The user says which albums are by
@@ -134,7 +134,7 @@ mod tests {
 
     /// Two artists called Ysolde (a name no other test has: the names are the whole process's).
     #[test]
-    fn two_artists_with_one_name_261() {
+    fn two_artists_with_one_name_262() {
         let tracks = vec![
             track("a", "Ysolde", "Smile", "Ysolde"),
             track("b", "ysolde feat. Quill", "Smile", "Ysolde"),

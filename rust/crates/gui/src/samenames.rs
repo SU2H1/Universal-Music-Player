@@ -1,4 +1,4 @@
-//! 2.61 (the user's ask of 2026-12-27, "Same name but different artist, how to fix?", and the
+//! 2.62 (the user's ask of 2026-12-27, "Same name but different artist, how to fix?", and the
 //! "Yes please" to a "different artist with the same name" option): an album on an artist's page
 //! that is by another artist of that name goes to a page of its own artist, and no tag changes.
 //!
@@ -374,10 +374,10 @@ mod tests {
     }
 
     #[test]
-    fn two_artists_with_the_same_name_261() {
+    fn two_artists_with_the_same_name_262() {
         let _env = crate::TEST_ENV.lock().unwrap_or_else(|e| e.into_inner());
         realhires::i18n::set_thread_language("en");
-        let tmp = std::env::temp_dir().join(format!("rhr-samenames261-{}", std::process::id()));
+        let tmp = std::env::temp_dir().join(format!("rhr-samenames262-{}", std::process::id()));
         isolate(&tmp);
         let music = tmp.join("Music");
         let files: Vec<String> = SONGS.iter().enumerate().map(|(n, s)| song(&music, n, *s)).collect();

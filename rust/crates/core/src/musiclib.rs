@@ -1649,7 +1649,7 @@ fn group_by_many(tracks: &[Track], names_of: impl Fn(&Track) -> Vec<String>) -> 
 }
 
 /// Per performing artist: each artist of the track's artist field (`split_artists()`), two
-/// with the same name apart (2.61, `samename.rs`; album artists and composers too).
+/// with the same name apart (2.62, `samename.rs`; album artists and composers too).
 pub fn artists(tracks: &[Track]) -> Vec<Group> {
     let known = known_artists(tracks);
     let mut cache: HashMap<String, Vec<String>> = HashMap::new();

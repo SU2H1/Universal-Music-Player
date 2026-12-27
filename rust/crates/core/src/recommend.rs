@@ -322,7 +322,7 @@ pub fn song_stats(plays: &[Play], liked: &[String], disliked: &[String], now: f6
 // --------------------------------------------------------------- artists ---
 
 /// The artist a song counts for in the mixes' limits: the first name of its artist
-/// field (else of its album artist), in any case; "" without one.  2.61: two artists with the
+/// field (else of its album artist), in any case; "" without one.  2.62: two artists with the
 /// same name are two (`samename.rs`).
 pub fn artist_key(t: &Track) -> String {
     let mut pieces = artist_pieces(&t.artist);
